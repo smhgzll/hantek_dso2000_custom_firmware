@@ -1,0 +1,16 @@
+#!/bin/sh
+# bmp2png_daemon - converts the scope's *.bmp screenshots on the USB stick to PNG.
+# dsomod rewrite of DavidAlfa's "bmp2png Daemon" (same behaviour): the original
+# started 2 processes every second (ls + sleep); this one starts none while idle
+# (shell glob + "read -t" on a fifo as the sleep).
+T=/tmp/bmp2png.tick
+rm -f "$T"; mkfifo "$T"; exec 3<> "$T"
+while :; do
+  set -- /mnt/udisk/*.bmp
+  if [ -e "$1" ]; then
+    read -t 2 _x <&3                  # let the scope finish writing the file
+    bmp2png -4ET /mnt/udisk/*.bmp
+    sync
+  fi
+  read -t 1 _x <&3
+done

@@ -1,0 +1,448 @@
+/* phook.c - phoenix hooks in nograb.so: trace / grid / background colours.
+ *
+ * Settings: /etc/dsomod/colors.conf (dsomod menu "Display colors" or
+ * "dsomod colors"), read once when phoenix starts:
+ *   CH1=RRGGBB  CH2=  MATH=   trace colour; phoenix also uses it for the
+ *                             trigger level text and the side menus
+ *   GRID=RRGGBB               graticule (phoenix's grid brightness still
+ *                             scales it)
+ *   BG=RRGGBB                 screen background behind the traces
+ * A missing key keeps phoenix's own colour.
+ *
+ * How (phoenix 20250418 + its libanolis only; anything else is left alone):
+ *  - phoenix gets channel colours from two copies of one function, 0x71d78
+ *    (traces) and 0x71ef8 (label boxes, markers, menus): channel 0..8 ->
+ *    palette[settings.colour_index[ch]]. After checking their code both are
+ *    replaced by a jump to chn_color() below.
+ *    Channels: 0 CH1, 1 CH2, 8 Math (2..7: other models' CH3/4, refs).
+ *  - phoenix never sets the grid colour (libanolis default), so
+ *    anolis_wave_plot_create() is wrapped to set it on every new plot.
+ *  - anolis_wave_plot_backgroud() copies the plot's RGB565 background
+ *    picture (black + grid) under the traces every frame; its black pixels
+ *    are painted with BG whenever a new picture shows up.
+ *  - the channel label boxes, position / trigger markers and menu items are
+ *    pictures, drawn in the stock colour. phoenix loads them two ways: by
+ *    file (anolis_picture_create_with_file("res/drawable/NAME.ico")) and from
+ *    res_drawable.bin (all pictures back to back, mapped MAP_PRIVATE by
+ *    anolis_mmap_create()). Both are recoloured in memory as they load:
+ *    pixels near the stock hue take the new colour, same brightness.
+ * Real libanolis functions are found in their DT_HASH symbol tables
+ * (dlsym@GLIBC_2.34 from the build container would not load on glibc 2.23).
+ *
+ * pscpi.c (same .so): SCPI over a unix socket for "dsomod web".
+ */
+#define _GNU_SOURCE                    /* struct dl_phdr_info */
+#include <stdint.h>
+#include <stddef.h>
+#include <elf.h>
+#include <link.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+
+#define COLORS_CONF  "/etc/dsomod/colors.conf"
+#define PHOENIX_EXE  "/dso/app/phoenix"
+
+/* ---- phoenix 20250418 */
+#define SETTINGS     0x9976ccu         /* colour index of channel c: +36+c */
+#define PALETTE      (0xcb1b4u + 52)   /* uint32 0xAARRGGBB */
+/* The two copies of "channel -> 0xAARRGGBB" (traces / labels, markers) */
+#define CHN_COLOR_FN  0x71d78u
+#define CHN_COLOR_FN2 0x71ef8u
+static const uint32_t chn_color_code[11] = {
+    0xe59f201c, 0xe59f301c, 0xe0820000, 0xe5d02024, 0xe24dd008, 0xe0833102,
+    0xe5930034, 0xe28dd008, 0xe12fff1e, SETTINGS, 0xcb1b4,
+};
+static const uint32_t chn_color_code2[18] = {
+    0xe59f3038, 0xe59f2038, 0xe0830000, 0xe5d03024, 0xe24dd008, 0xe0821103,
+    0xe7d22103, 0xe5d13001, 0xe5d1c002, 0xe1823403, 0xe5d10003, 0xe183380c,
+    0xe3c334ff, 0xe1830c00, 0xe28dd008, 0xe12fff1e, SETTINGS, PALETTE,
+};
+/* ---- its libanolis: wave plot fields read by anolis_wave_plot_backgroud */
+#define PLOT_BG_PIX  0xb0              /* uint16_t *: background picture */
+#define PLOT_W       0x9c
+#define PLOT_H       0xa0
+
+#define NCHN 9
+static uint32_t g_chn[NCHN];
+static unsigned g_chn_set;             /* bit c: CHn colour configured */
+static uint32_t g_grid, g_bg;
+static int g_grid_set, g_bg_set, g_phoenix;
+
+/* ------------------------------------------------------------ small libc */
+static int s_eq(const char *a, const char *b)
+{
+    while (*a && *a == *b) a++, b++;
+    return *a == *b;
+}
+
+static int s_has(const char *s, const char *sub)
+{
+    for (; *s; s++) {
+        const char *a = s, *b = sub;
+        while (*b && *a == *b) a++, b++;
+        if (!*b) return 1;
+    }
+    return 0;
+}
+
+static int s_ends(const char *s, const char *tail)
+{
+    const char *a = s, *b = tail;
+    while (*a) a++;
+    while (*b) b++;
+    while (b > tail && a > s && a[-1] == b[-1]) a--, b--;
+    return b == tail && (a == s || a[-1] == '/');
+}
+
+static int hexval(const char *s, uint32_t *out)
+{
+    uint32_t v = 0; int n = 0;
+    if (*s == '#') s++;
+    for (; n < 6; n++, s++) {
+        int d = *s >= '0' && *s <= '9' ? *s - '0' : *s >= 'a' && *s <= 'f' ? *s - 'a' + 10 :
+                *s >= 'A' && *s <= 'F' ? *s - 'A' + 10 : -1;
+        if (d < 0) return -1;
+        v = v << 4 | (uint32_t)d;
+    }
+    *out = 0xff000000u | v;
+    return 0;
+}
+
+static int read_small(const char *path, char *buf, int max)
+{
+    int fd = syscall(SYS_open, path, O_RDONLY);
+    if (fd < 0) return -1;
+    int n = syscall(SYS_read, fd, buf, max - 1);
+    syscall(SYS_close, fd);
+    if (n < 0) n = 0;
+    buf[n] = 0;
+    return n;
+}
+
+/* ------------------------------------------------------------ settings */
+/* PANEL_RB_SWAP in dsomod.conf (default 1): colors.conf holds colours as the
+ * panel shows them, and the panel swaps red and blue of the framebuffer */
+static int panel_swap(void)
+{
+    static char buf[4096];
+    if (read_small("/etc/dsomod/dsomod.conf", buf, sizeof buf) <= 0) return 1;
+    int sw = 1;
+    for (char *l = buf; *l; ) {
+        char *e = l;
+        while (*e && *e != '\n') e++;
+        const char *k = "PANEL_RB_SWAP=", *a = l;
+        while (*k && *a == *k) a++, k++;
+        if (!*k) sw = *a != '0';
+        l = *e ? e + 1 : e;
+    }
+    return sw;
+}
+
+static uint32_t to_fb(uint32_t c, int sw)
+{
+    return sw ? (c & 0xff00ff00u) | (c >> 16 & 0xffu) | (c & 0xffu) << 16 : c;
+}
+
+static void load_colors(void)
+{
+    static char buf[1024];
+    if (read_small(COLORS_CONF, buf, sizeof buf) <= 0) return;
+    int sw = panel_swap();
+    for (char *l = buf; *l; ) {
+        char *e = l;
+        while (*e && *e != '\n') e++;
+        char save = *e; *e = 0;
+        char *eq = l;
+        while (*eq && *eq != '=') eq++;
+        if (*eq == '=' && *l != '#') {
+            *eq = 0;
+            char *k = l, *v = eq + 1;
+            while (*v == ' ' || *v == '"') v++;
+            uint32_t c;
+            if (hexval(v, &c) == 0) {
+                c = to_fb(c, sw);
+                if (s_eq(k, "CH1"))       { g_chn[0] = c; g_chn_set |= 1u << 0; }
+                else if (s_eq(k, "CH2"))  { g_chn[1] = c; g_chn_set |= 1u << 1; }
+                else if (s_eq(k, "MATH")) { g_chn[8] = c; g_chn_set |= 1u << 8; }
+                else if (s_eq(k, "GRID")) { g_grid = c; g_grid_set = 1; }
+                else if (s_eq(k, "BG"))   { g_bg = c; g_bg_set = 1; }
+            }
+        }
+        *e = save;
+        l = *e ? e + 1 : e;
+    }
+}
+
+/* ------------------------------------------- real function lookup */
+struct sym_req { const char *lib, *name; void *addr; };
+
+static int sym_cb(struct dl_phdr_info *info, size_t size, void *data)
+{
+    struct sym_req *r = data;
+    (void)size;
+    if (!info->dlpi_name || !s_has(info->dlpi_name, r->lib)) return 0;
+    ElfW(Addr) base = info->dlpi_addr;
+    const ElfW(Dyn) *dyn = NULL;
+    for (int i = 0; i < info->dlpi_phnum; i++)
+        if (info->dlpi_phdr[i].p_type == PT_DYNAMIC)
+            dyn = (const void *)(base + info->dlpi_phdr[i].p_vaddr);
+    if (!dyn) return 0;
+    const ElfW(Sym) *sym = NULL; const char *str = NULL; const uint32_t *hash = NULL;
+    for (; dyn->d_tag != DT_NULL; dyn++) {
+        ElfW(Addr) p = dyn->d_un.d_ptr;
+        if (p < base) p += base;               /* ld.so may or may not relocate these */
+        if (dyn->d_tag == DT_SYMTAB) sym = (const void *)p;
+        else if (dyn->d_tag == DT_STRTAB) str = (const void *)p;
+        else if (dyn->d_tag == DT_HASH) hash = (const void *)p;
+    }
+    if (!sym || !str || !hash) return 0;
+    for (uint32_t i = 0; i < hash[1]; i++)      /* nchain = number of symbols */
+        if (sym[i].st_shndx != SHN_UNDEF && sym[i].st_value &&
+            ELF32_ST_TYPE(sym[i].st_info) == STT_FUNC && s_eq(str + sym[i].st_name, r->name)) {
+            r->addr = (void *)(base + sym[i].st_value);
+            return 1;
+        }
+    return 0;
+}
+
+static void *real_fn(const char *lib, const char *name)
+{
+    struct sym_req r = { lib, name, NULL };
+    dl_iterate_phdr(sym_cb, &r);
+    return r.addr;
+}
+
+/* --------------------------------------------- phoenix channel colours */
+static uint32_t chn_color(unsigned chn) __attribute__((used, noinline));
+static uint32_t chn_color(unsigned chn)
+{
+    if (chn < NCHN && (g_chn_set >> chn & 1)) return g_chn[chn];
+    uint8_t idx = *(volatile uint8_t *)(SETTINGS + 36 + chn);   /* phoenix's own code */
+    return *(volatile uint32_t *)(PALETTE + idx * 4u);
+}
+
+static int code_is(uint32_t at, const uint32_t *code, int n)
+{
+    const volatile uint32_t *p = (const volatile uint32_t *)at;
+    for (int i = 0; i < n; i++) if (p[i] != code[i]) return 0;
+    return 1;
+}
+
+/* both functions sit in one page: check both, then jump both to chn_color */
+static void patch_chn_color(void)
+{
+    if (!code_is(CHN_COLOR_FN, chn_color_code, 11) ||
+        !code_is(CHN_COLOR_FN2, chn_color_code2, 18)) return;        /* other phoenix */
+    uintptr_t pg = CHN_COLOR_FN & ~0xfffu;
+    if ((CHN_COLOR_FN2 & ~0xfffu) != pg ||
+        syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC)) return;
+    const uint32_t fns[2] = { CHN_COLOR_FN, CHN_COLOR_FN2 };
+    for (int i = 0; i < 2; i++) {
+        volatile uint32_t *p = (volatile uint32_t *)fns[i];
+        p[1] = (uint32_t)(uintptr_t)chn_color;
+        p[0] = 0xe51ff004;                     /* ldr pc, [pc, #-4] */
+    }
+    syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_EXEC);
+    for (int i = 0; i < 2; i++)
+        syscall(0x0f0002, fns[i], fns[i] + 8, 0);   /* __ARM_NR_cacheflush */
+}
+
+/* ----------------------------------------------- channel pictures */
+#define RES_DIR "/dso/app/res/drawable/"
+static const struct { const char *name; uint8_t chn; } ICONS[] = {
+    { "ch1_item", 0 }, { "ch1_on", 0 }, { "vb_ch1_dn", 0 }, { "vb_ch1_no", 0 },
+    { "vb_ch1_up", 0 }, { "vb_trig1_dn", 0 }, { "vb_trig1_no", 0 }, { "vb_trig1_up", 0 },
+    { "ch2_item", 1 }, { "ch2_on", 1 }, { "vb_ch2_dn", 1 }, { "vb_ch2_no", 1 },
+    { "vb_ch2_up", 1 }, { "vb_trig2_dn", 1 }, { "vb_trig2_no", 1 }, { "vb_trig2_up", 1 },
+    { "chn2_btn_check_on_pressed", 1 },
+    { "vb_math_dn", 8 }, { "vb_math_no", 8 }, { "vb_math_up", 8 },
+    { "math_btn_check_on_pressed", 8 },
+};
+#define N_ICONS ((int)(sizeof ICONS / sizeof ICONS[0]))
+
+/* hues in framebuffer terms (the panel swaps red and blue): CH1 pictures are
+ * 0x00ffff in memory and yellow on the panel */
+static int stock_hue(unsigned chn) { return chn == 0 ? 180 : chn == 1 ? 120 : 300; }
+
+/* hue in degrees, -1 for grey / dark pixels */
+static int hue_of(int r, int g, int b)
+{
+    int mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    int mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    if (mx < 60 || (mx - mn) * 100 < 45 * mx) return -1;
+    int d = mx - mn, h;
+    if (mx == r) h = 60 * (g - b) / d;
+    else if (mx == g) h = 120 + 60 * (b - r) / d;
+    else h = 240 + 60 * (r - g) / d;
+    return (h + 360) % 360;
+}
+
+/* BGRA pixels within 30 degrees of channel chn's stock hue take its colour */
+static void recolor(uint8_t *px, uint32_t n, unsigned chn)
+{
+    uint32_t rgb = g_chn[chn];
+    int hue = stock_hue(chn);
+    for (; n--; px += 4) {
+        if (!px[3]) continue;
+        int h = hue_of(px[2], px[1], px[0]);
+        if (h < 0) continue;
+        int dh = h > hue ? h - hue : hue - h;
+        if (dh > 180) dh = 360 - dh;
+        if (dh > 30) continue;
+        unsigned k = px[2] > px[1] ? (px[2] > px[0] ? px[2] : px[0]) : (px[1] > px[0] ? px[1] : px[0]);
+        px[2] = (uint8_t)((rgb >> 16 & 255) * k / 255);
+        px[1] = (uint8_t)((rgb >> 8 & 255) * k / 255);
+        px[0] = (uint8_t)((rgb & 255) * k / 255);
+    }
+}
+
+/* channel of a picture name ("NAME" or ".../NAME.ico"), -1 if not ours */
+static int icon_chn(const char *path)
+{
+    const char *n = path;
+    for (const char *p = path; *p; p++) if (*p == '/') n = p + 1;
+    for (int i = 0; i < N_ICONS; i++) {
+        const char *a = n, *b = ICONS[i].name;
+        while (*b && *a == *b) a++, b++;
+        if (!*b && (!*a || s_eq(a, ".ico"))) return ICONS[i].chn;
+    }
+    return -1;
+}
+
+static uint32_t rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+
+static int open_icon(int i)
+{
+    char path[96], *d = path;
+    for (const char *s = RES_DIR; *s; ) *d++ = *s++;
+    for (const char *s = ICONS[i].name; *s && d < path + 88; ) *d++ = *s++;
+    for (const char *s = ".ico"; *s; ) *d++ = *s++;
+    *d = 0;
+    return syscall(SYS_open, path, O_RDONLY);
+}
+
+/* is the picture at p (sz bytes) the file of ICONS[i]? */
+static int same_as_file(int i, const uint8_t *p, uint32_t sz)
+{
+    static uint8_t buf[4096];
+    int fd = open_icon(i), same = fd >= 0;
+    for (uint32_t at = 0; same && at < sz; ) {
+        int n = syscall(SYS_read, fd, buf, sz - at < sizeof buf ? sz - at : sizeof buf);
+        if (n <= 0) { same = 0; break; }
+        for (int k = 0; k < n; k++) if (buf[k] != p[at + k]) { same = 0; break; }
+        at += (uint32_t)n;
+    }
+    if (fd >= 0) syscall(SYS_close, fd);
+    return same;
+}
+
+/* res_drawable.bin: w, h, BGRA[w*h], next picture, ... */
+static void recolor_bin(uint8_t *base, uint32_t len)
+{
+    uint32_t dim[N_ICONS][2];
+    for (int i = 0; i < N_ICONS; i++) {
+        uint8_t h[8];
+        int fd = (g_chn_set >> ICONS[i].chn & 1) ? open_icon(i) : -1;
+        dim[i][0] = dim[i][1] = 0;
+        if (fd >= 0 && syscall(SYS_read, fd, h, 8) == 8) { dim[i][0] = rd32(h); dim[i][1] = rd32(h + 4); }
+        if (fd >= 0) syscall(SYS_close, fd);
+    }
+    if (syscall(SYS_mprotect, base, len, PROT_READ | PROT_WRITE)) return;   /* MAP_PRIVATE */
+    for (uint32_t o = 0; o + 8 <= len; ) {
+        uint32_t w = rd32(base + o), h = rd32(base + o + 4);
+        uint64_t sz = 8 + 4ull * w * h;
+        if (!w || !h || o + sz > len) break;
+        for (int i = 0; i < N_ICONS; i++)
+            if (dim[i][0] == w && dim[i][1] == h && same_as_file(i, base + o, (uint32_t)sz)) {
+                recolor(base + o + 8, w * h, ICONS[i].chn);
+                break;
+            }
+        o += (uint32_t)sz;
+    }
+    syscall(SYS_mprotect, base, len, PROT_READ);
+}
+
+/* -------------------------------------------------- wrappers */
+typedef void *(*plot_create_t)(void *, void *);
+typedef int (*plot_bg_t)(void *);
+typedef int (*plot_set_grid_color_t)(void *, uint32_t);
+
+void *anolis_wave_plot_create(void *a, void *b)
+{
+    static plot_create_t real;
+    if (!real) real = (plot_create_t)real_fn("libanolis", "anolis_wave_plot_create");
+    if (!real) return NULL;
+    void *plot = real(a, b);
+    if (plot && g_phoenix && g_grid_set) {
+        plot_set_grid_color_t set = (plot_set_grid_color_t)
+            real_fn("libanolis", "anolis_wave_plot_set_grid_color");
+        if (set) set(plot, g_grid);
+    }
+    return plot;
+}
+
+void pscpi_start(void) __attribute__((visibility("hidden")));
+
+int anolis_wave_plot_backgroud(void *plot)
+{
+    static plot_bg_t real;
+    if (!real) real = (plot_bg_t)real_fn("libanolis", "anolis_wave_plot_backgroud");
+    if (g_phoenix) pscpi_start();              /* SCPI for dsomod web (pscpi.c), once */
+    if (plot && g_phoenix && g_bg_set) {
+        uint16_t *pix = *(uint16_t **)((char *)plot + PLOT_BG_PIX);
+        int w = *(int *)((char *)plot + PLOT_W), h = *(int *)((char *)plot + PLOT_H);
+        uint16_t bg = (uint16_t)((g_bg >> 8 & 0xf800) | (g_bg >> 5 & 0x07e0) | (g_bg >> 3 & 0x001f));
+        /* The picture holds the grid too; libanolis redraws it on black
+         * when the grid changes. A sparse look for black pixels finds a new
+         * picture; then all of its black pixels are painted. */
+        if (pix && bg && w > 0 && h > 0 && w <= 2048 && h <= 2048) {
+            int n = w * h, black = 0;
+            for (int i = 0; i < n && !black; i += 61) black = !pix[i];
+            if (black) for (int i = 0; i < n; i++) if (!pix[i]) pix[i] = bg;
+        }
+    }
+    return real ? real(plot) : -1;
+}
+
+/* returns { int fd; void *addr; uint32_t len; } of a MAP_PRIVATE mapping */
+typedef uint32_t *(*mmap_create_t)(const char *, unsigned, unsigned);
+uint32_t *anolis_mmap_create(const char *path, unsigned off, unsigned len)
+{
+    static mmap_create_t real;
+    if (!real) real = (mmap_create_t)real_fn("libanolis", "anolis_mmap_create");
+    if (!real) return NULL;
+    uint32_t *m = real(path, off, len);
+    if (m && g_phoenix && g_chn_set && !off && path && s_ends(path, "res_drawable.bin") &&
+        m[1] && m[1] != (uint32_t)(uintptr_t)MAP_FAILED && !(m[1] & 0xfff))
+        recolor_bin((uint8_t *)(uintptr_t)m[1], m[2]);
+    return m;
+}
+
+/* returns { int type; uint32_t w, h; BGRA pixels[w*h]; } */
+typedef uint32_t *(*pic_create_t)(const char *);
+uint32_t *anolis_picture_create_with_file(const char *path)
+{
+    static pic_create_t real;
+    if (!real) real = (pic_create_t)real_fn("libanolis", "anolis_picture_create_with_file");
+    if (!real) return NULL;
+    uint32_t *pic = real(path);
+    int c = pic && g_phoenix && g_chn_set && path ? icon_chn(path) : -1;
+    if (c >= 0 && (g_chn_set >> c & 1) && pic[1] <= 2048 && pic[2] <= 2048)
+        recolor((uint8_t *)(pic + 3), pic[1] * pic[2], (unsigned)c);
+    return pic;
+}
+
+/* ------------------------------------------------------------ init */
+__attribute__((constructor)) static void phook_init(void)
+{
+    char exe[64];
+    int n = syscall(SYS_readlink, "/proc/self/exe", exe, sizeof exe - 1);
+    if (n <= 0) return;
+    exe[n] = 0;
+    if (!s_eq(exe, PHOENIX_EXE)) return;       /* children of phoenix inherit LD_PRELOAD */
+    g_phoenix = 1;
+    load_colors();
+    if (g_chn_set) patch_chn_color();
+}

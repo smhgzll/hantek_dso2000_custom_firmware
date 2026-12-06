@@ -1,0 +1,37 @@
+--- a/drivers/mtd/nand/spi/gigadevice.c
++++ b/drivers/mtd/nand/spi/gigadevice.c
+@@ -197,6 +197,23 @@
+ 		     0,
+ 		     SPINAND_ECCINFO(&gd5fxgq4uexxg_ooblayout,
+ 				     gd5fxgq4uexxg_ecc_get_status)),
++	/*
++	 * dsomod: newer scopes ship a GD5F1GQ5UEYIG. Hantek's later kernels
++	 * (5.2.0-licheepi-nano #146 2023-06-12, #156 2024-01-02) add exactly
++	 * this entry: a copy of GD5F1GQ4UExxG with device ID 0x51 (same
++	 * memorg, ECC 8/512, ECC status decoding, OOB layout and ops). Their
++	 * U-Boot of 2023-06-12 adds the chip too. Without it this kernel
++	 * cannot read the NAND of such a scope (no rootfs).
++	 */
++	SPINAND_INFO("GD5F1GQ5UExxG", 0x51,
++		     NAND_MEMORG(1, 2048, 128, 64, 1024, 20, 1, 1, 1),
++		     NAND_ECCREQ(8, 512),
++		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants,
++					      &write_cache_variants,
++					      &update_cache_variants),
++		     0,
++		     SPINAND_ECCINFO(&gd5fxgq4uexxg_ooblayout,
++				     gd5fxgq4uexxg_ecc_get_status)),
+ };
+ 
+ static int gigadevice_spinand_detect(struct spinand_device *spinand)
+@@ -217,6 +234,10 @@
+ 	if (ret)
+ 		return ret;
+ 
++	/* dsomod: name the chip (the stock kernel prints only the maker) */
++	dev_info(&spinand->spimem->spi->dev, "GigaDevice device ID 0x%02x\n",
++		 id[2]);
++
+ 	return 1;
+ }
+ 

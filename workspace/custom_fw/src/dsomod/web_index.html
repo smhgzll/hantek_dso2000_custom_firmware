@@ -1,0 +1,980 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsomod scope</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#0b0e13;--panel:#151a22;--panel2:#1d2430;--line:#2a3342;--text:#e6e9ef;--dim:#8a93a3;--acc:#f5b800;--ok:#3fbf6f;--err:#e5534b;--key:#262f3d;--keyh:#33405a;--c1:#f5e000;--c2:#ff70b8;--cm:#7aa8ff}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,select,input{font:inherit}
+header{display:flex;align-items:center;gap:12px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0;font-weight:600;white-space:nowrap}
+header h1 b{color:var(--acc)}
+.pill{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--dim);background:var(--panel2);white-space:nowrap}
+.pill.run{color:#06140b;background:var(--ok);border-color:var(--ok);font-weight:600;cursor:pointer}
+.pill.stop{color:#fff;background:var(--err);border-color:var(--err);font-weight:600;cursor:pointer}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--err);display:inline-block;margin-right:6px;vertical-align:middle}
+.dot.on{background:var(--ok)}
+#conn{color:var(--dim);font-size:12px;white-space:nowrap}
+nav{display:flex;gap:4px;margin-left:auto}
+nav button{background:none;border:1px solid transparent;color:var(--dim);padding:6px 12px;border-radius:6px;cursor:pointer}
+nav button.act{color:var(--text);border-color:var(--line);background:var(--panel2)}
+main{padding:12px;max-width:1500px;margin:0 auto}
+section{display:none}section.act{display:block}
+
+/* scope tab */
+.work{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:12px;align-items:start}
+.screenrow{display:flex;gap:8px;align-items:stretch}
+.lcdbox{flex:1;min-width:0;background:#000;border:1px solid var(--line);border-radius:6px;padding:4px;position:relative;overflow:hidden}
+#lcd{width:100%;height:auto;display:block;image-rendering:pixelated;aspect-ratio:800/480;cursor:zoom-in}
+#lcdmsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);pointer-events:none}
+.ovl{position:absolute;top:8px;right:8px;display:flex;gap:6px;opacity:0;transition:opacity .2s}
+.lcdbox:hover .ovl{opacity:1}
+.ob{background:rgba(20,26,34,.85);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 9px;cursor:pointer;font-size:15px}
+.ob:hover{background:var(--keyh)}
+.fkeys{display:flex;flex-direction:column;gap:5px;width:70px}
+.fkeys .fk{flex:1}
+button.k{background:var(--key);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 6px;cursor:pointer;font-size:13px;user-select:none;touch-action:manipulation}
+button.k:hover{background:var(--keyh)}
+button.k:active,button.k.hit{background:var(--acc);color:#000}
+.actions{display:flex;gap:6px;align-items:center;margin:10px 0 0;flex-wrap:wrap}
+.actions .big{padding:9px 16px;font-weight:600}
+.actions .sp{flex:1}
+#fps{color:var(--dim);font-size:12px;margin-right:4px}
+.k.runk{color:var(--ok)}.k.sgl{color:#ffb347}
+.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer}
+.btn:hover{background:var(--keyh)}
+.btn.pri{background:var(--acc);color:#000;border-color:var(--acc);font-weight:600}
+.btn.sm{padding:4px 9px;font-size:12px}
+
+/* full screen + monitor view */
+.fsbar{display:none;position:absolute;top:10px;left:50%;transform:translateX(-50%);gap:6px;background:rgba(15,19,26,.88);border:1px solid var(--line);border-radius:8px;padding:6px;z-index:3;transition:opacity .3s}
+.mstrip{display:none;flex-direction:column;gap:2px;background:#000;padding:4px 14px 8px;font:600 clamp(12px,1.7vw,30px)/1.3 ui-monospace,Consolas,monospace}
+.mstrip .ml{display:flex;flex-wrap:wrap;gap:0 1.3em;align-items:baseline}
+.mstrip .ml>b{min-width:2.6em}
+.mstrip i{font-style:normal;color:var(--dim);font-weight:500;margin-right:.35em}
+.lcdbox:fullscreen,.view .lcdbox{display:flex;flex-direction:column;justify-content:center;border:0;border-radius:0;padding:0;background:#000}
+.lcdbox:fullscreen #lcd,.view #lcd{flex:1 1 0;min-height:0;width:100%;height:100%;object-fit:contain;aspect-ratio:auto;cursor:default}
+.lcdbox:fullscreen .fsbar,.view .fsbar{display:flex}
+.lcdbox:fullscreen .ovl,.view .ovl{display:none}
+.lcdbox.idle .fsbar{opacity:0;pointer-events:none}
+.lcdbox.idle{cursor:none}
+.lcdbox:fullscreen .mstrip.on,.view .mstrip.on{display:flex}
+body.view{overflow:hidden}
+body.view header,body.view .fkeys,body.view .actions,body.view aside{display:none}
+body.view main{padding:0;max-width:none;height:100%}
+body.view section#scope,body.view .work,body.view .left,body.view .screenrow,body.view .lcdbox{height:100%}
+body.view .work{display:block}
+
+/* side panel */
+aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.ptabs{display:flex;border-bottom:1px solid var(--line);background:var(--panel2)}
+.ptabs button{flex:1;background:none;border:0;border-bottom:2px solid transparent;color:var(--dim);padding:9px 4px;cursor:pointer}
+.ptabs button.act{color:var(--text);border-bottom-color:var(--acc)}
+.pane{display:none;padding:10px;max-height:calc(100vh - 140px);overflow:auto}
+.pane.act{display:block}
+.grp{margin-bottom:12px}
+.grp h3{margin:0 0 6px;font-size:11px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.07em;display:flex;align-items:center;gap:8px}
+.grp h3 .sp{flex:1}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.knob{display:flex;align-items:center;gap:5px;background:var(--panel2);border-radius:6px;padding:3px 5px;margin-top:5px}
+.knob span{flex:1;font-size:13px}
+.knob button.k{width:36px;padding:4px 0}
+.knob.wheel{outline:1px dashed var(--acc)}
+.ch1{color:var(--c1)}.ch2{color:var(--c2)}.mth{color:var(--cm)}
+.row{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid #1f2733}
+.row:last-child{border-bottom:0}
+.row label{flex:1;color:var(--dim);font-size:13px}
+.row .ctl{width:150px;display:flex;justify-content:flex-end}
+.row select,.row input[type=text]{width:150px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
+.row input[type=text]{text-align:right}
+.row input.err{border-color:var(--err)}
+.tog{position:relative;width:44px;height:24px;background:#3a4354;border-radius:12px;cursor:pointer;border:0;padding:0}
+.tog::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#cfd5df;transition:left .15s}
+.tog.on{background:var(--ok)}.tog.on::after{left:23px}
+.card2{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:10px}
+.card2 h4{margin:0 0 4px;font-size:13px;display:flex;align-items:center;gap:8px}
+.card2 h4 .sp{flex:1}
+.note{color:var(--dim);font-size:12px}
+.na{color:var(--dim);padding:14px;text-align:center}
+#mtab{width:100%;border-collapse:collapse}
+#mtab th,#mtab td{padding:5px 6px;border-bottom:1px solid #1f2733;text-align:right;font-variant-numeric:tabular-nums}
+#mtab th:first-child,#mtab td:first-child{text-align:left;color:var(--dim);font-weight:500}
+#mtab td{font:600 15px ui-monospace,Consolas,monospace}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.chip{border:1px solid var(--line);background:var(--panel2);color:var(--dim);border-radius:999px;padding:3px 9px;cursor:pointer;font-size:12px}
+.chip.on{color:#000;background:var(--acc);border-color:var(--acc)}
+
+/* SCPI */
+.scpi{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:12px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px}
+.card h2{margin:0 0 10px;font-size:15px;display:flex;align-items:center;gap:8px}
+.card h2 .sp{flex:1}
+#slog{height:calc(100vh - 290px);min-height:240px;overflow:auto;background:#07090d;border:1px solid var(--line);border-radius:6px;padding:8px;font:13px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+#slog .c{color:var(--acc)}#slog .a{color:var(--text)}#slog .e{color:var(--err)}#slog .m{color:var(--dim)}
+#slog a{color:#7ab8ff}
+.sform{display:flex;gap:6px;margin-top:8px;position:relative}
+#sin{flex:1;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:14px ui-monospace,Consolas,monospace}
+#sug{position:absolute;left:0;bottom:100%;margin-bottom:4px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;max-height:260px;overflow:auto;display:none;z-index:5;min-width:320px;font:13px ui-monospace,Consolas,monospace}
+#sug div{padding:4px 10px;cursor:pointer}
+#sug div.sel,#sug div:hover{background:var(--keyh)}
+.qgrp{margin-bottom:10px}
+.qgrp h3{margin:0 0 5px;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.07em}
+.q{display:inline-block;margin:0 4px 4px 0;background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:3px 7px;cursor:pointer;font:12px ui-monospace,Consolas,monospace;color:var(--text)}
+.q:hover{background:var(--keyh)}
+
+/* colors / info */
+table.t{border-collapse:collapse;width:100%}
+table.t td,table.t th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+table.t th{color:var(--dim);font-weight:500;width:34%}
+.cols{display:grid;grid-template-columns:minmax(300px,1fr) minmax(280px,420px);gap:14px;align-items:start}
+.cols select,input[type=color]{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px}
+input[type=color]{width:46px;height:32px;padding:2px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+#prev{width:100%;border:1px solid var(--line);border-radius:6px;background:#000}
+kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:12px}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:8px 14px;border-radius:6px;display:none;z-index:9}
+@media (max-width:1100px){.work{grid-template-columns:1fr}.pane{max-height:none}.scpi{grid-template-columns:1fr}}
+@media (max-width:700px){.screenrow{flex-direction:column}.fkeys{flex-direction:row;width:auto}.cols{grid-template-columns:1fr}nav{margin-left:0}}
+</style>
+</head>
+<body>
+<header>
+  <h1><b>dsomod</b> <span id="model">scope</span></h1>
+  <span class="pill" id="runpill" title="Run / Stop" hidden>-</span>
+  <span class="pill" id="trigpill" title="Trigger status" hidden>-</span>
+  <span id="conn"><span class="dot" id="dot"></span><span id="conntxt">connecting</span></span>
+  <nav>
+    <button data-tab="scope" class="act">Scope</button>
+    <button data-tab="scpi">SCPI</button>
+    <button data-tab="colors">Colors</button>
+    <button data-tab="info">Info</button>
+  </nav>
+</header>
+<main>
+<section id="scope" class="act">
+ <div class="work">
+  <div class="left">
+   <div class="screenrow">
+    <div class="lcdbox" id="lcdbox">
+      <canvas id="lcd" width="800" height="480" title="Double-click: full screen"></canvas>
+      <div id="lcdmsg">waiting for the screen</div>
+      <div class="ovl">
+        <button class="ob" id="ofs" title="Full screen (double-click the screen or Shift+F)">&#x26F6;</button>
+        <button class="ob" id="oshot" title="Save a screenshot">&#x2913;</button>
+      </div>
+      <div class="fsbar" id="fsbar">
+        <button class="btn sm" data-k="run">Run/Stop</button>
+        <button class="btn sm" data-k="single">Single</button>
+        <button class="btn sm" data-k="auto">AutoSet</button>
+        <button class="btn sm" id="fsvals" title="Measurement values under the screen (pick them in Measure)">Values</button>
+        <button class="btn sm" id="fsshot">Screenshot</button>
+        <button class="btn sm" id="fsexit">Exit full screen</button>
+      </div>
+      <div class="mstrip" id="mstrip"></div>
+    </div>
+    <div class="fkeys">
+      <button class="k fk" data-k="f1">F1</button><button class="k fk" data-k="f2">F2</button>
+      <button class="k fk" data-k="f3">F3</button><button class="k fk" data-k="f4">F4</button>
+      <button class="k fk" data-k="f5">F5</button>
+      <button class="k" data-k="page">Page</button><button class="k" data-k="menu">Menu</button>
+    </div>
+   </div>
+   <div class="actions">
+     <button class="k big runk" data-k="run" title="Run / Stop (R, Space)">Run / Stop</button>
+     <button class="k big sgl" data-k="single" title="Single (S)">Single</button>
+     <button class="k big" data-k="auto" title="AutoSet (A)">AutoSet</button>
+     <button class="k" data-k="force" title="Force trigger (F)">Force</button>
+     <button class="k" data-k="default" title="Default setup (X)">Default</button>
+     <span class="sp"></span><span id="fps"></span>
+     <button class="btn" id="shot">Screenshot</button>
+     <button class="btn" id="fs">Full screen</button>
+     <button class="btn" id="dmenu" title="Holds Menu for 3.5 s">dsomod menu</button>
+   </div>
+  </div>
+  <aside>
+   <div class="ptabs">
+     <button data-p="panel" class="act">Panel</button>
+     <button data-p="set">Settings</button>
+     <button data-p="meas">Measure</button>
+     <button data-p="gen" id="gentab">Generator</button>
+   </div>
+   <div class="pane act" id="p-panel">
+     <div class="grp"><h3>Vertical</h3>
+       <div class="keys"><button class="k ch1" data-k="ch1">CH1</button><button class="k ch2" data-k="ch2">CH2</button><button class="k mth" data-k="math">Math</button></div>
+       <div class="knob" data-n="ch1scale"><span class="ch1">CH1 volts/div</span></div>
+       <div class="knob" data-n="ch1pos"><span class="ch1">CH1 position</span></div>
+       <div class="knob" data-n="ch2scale"><span class="ch2">CH2 volts/div</span></div>
+       <div class="knob" data-n="ch2pos"><span class="ch2">CH2 position</span></div>
+     </div>
+     <div class="grp"><h3>Horizontal / Trigger</h3>
+       <div class="keys"><button class="k" data-k="horizontal">Horizontal</button><button class="k" data-k="trigger">Trigger</button><button class="k" data-k="force">Force</button></div>
+       <div class="knob" data-n="tbase"><span>Time/div</span></div>
+       <div class="knob" data-n="hpos"><span>H position</span></div>
+       <div class="knob" data-n="level"><span>Trigger level</span></div>
+     </div>
+     <div class="grp"><h3>Menus</h3>
+       <div class="keys">
+         <button class="k" data-k="measure">Measure</button><button class="k" data-k="cursor">Cursor</button><button class="k" data-k="acquire">Acquire</button>
+         <button class="k" data-k="display">Display</button><button class="k" data-k="save">Save/Recall</button><button class="k" data-k="utility">Utility</button>
+         <button class="k" data-k="decode">Decode</button><button class="k" data-k="wavegen">Wave gen</button><button class="k" data-k="usb">Save to USB</button>
+         <button class="k" data-k="help">Help</button>
+       </div>
+       <div class="knob" data-n="multi"><span>V0 (multi purpose)</span></div>
+     </div>
+     <p class="note">Mouse wheel over a knob turns it. Keyboard: see Info. The scope's own menus work as on the
+       front panel: F1&ndash;F5 next to the screen.</p>
+   </div>
+   <div class="pane" id="p-set"><div id="setbody"></div>
+     <p class="note">Changes go straight to the scope (SCPI). Values refresh every few seconds.</p></div>
+   <div class="pane" id="p-meas">
+     <div class="grp"><h3>Live measurements<span class="sp"></span><span class="note" id="mage"></span></h3>
+       <p class="note" id="mnote" hidden></p>
+       <table id="mtab"><thead><tr><th></th><th class="ch1">CH1</th><th class="ch2">CH2</th></tr></thead><tbody></tbody></table>
+     </div>
+     <div class="grp"><h3>Show</h3><div class="chips" id="mitems"></div></div>
+     <div class="grp"><h3>Channels</h3><div class="chips" id="mchans"></div></div>
+     <p class="note">The scope's own measurements, once a second, whatever its screen shows (its four measurement
+       slots stay as they are). "Values" in the full screen view shows them under the screen in big type.</p>
+   </div>
+   <div class="pane" id="p-gen"><div id="genbody"></div>
+     <p class="note">The built-in signal generator (DSO2D models), output on the "Gen Out" connector.</p></div>
+  </aside>
+ </div>
+</section>
+
+<section id="scpi">
+ <div class="scpi">
+  <div class="card">
+    <h2>SCPI console<span class="sp"></span>
+      <button class="btn sm" id="serr" title=":SYSTem:ERRor?">Errors</button>
+      <button class="btn sm" id="ssave">Save log</button>
+      <button class="btn sm" id="sclr">Clear</button></h2>
+    <div id="slog"></div>
+    <form class="sform" id="sform" autocomplete="off">
+      <div id="sug"></div>
+      <input id="sin" spellcheck="false" placeholder=":CHANnel1:SCALe?   (Tab completes, &uarr;&darr; history)">
+      <button class="btn pri">Send</button>
+    </form>
+    <p class="note">The same commands as over USB (DSO2000 SCPI manual). Commands without "?" answer nothing;
+      errors are read back from <kbd>:SYSTem:ERRor?</kbd>. Pasting several lines sends them one by one.
+      Factory commands (PRIVate, DDS:CAL) are refused here.</p>
+  </div>
+  <div class="card"><h2>Commands</h2><div id="qcmds"></div></div>
+ </div>
+</section>
+
+<section id="colors">
+  <div class="cols">
+    <div class="card"><h2>Display colors</h2>
+      <table class="t" id="ctab"></table>
+      <div class="btns">
+        <button class="btn pri" id="csave">Save + restart scope</button>
+        <button class="btn" id="csave2">Save only</button>
+        <button class="btn" id="cstock">All to stock</button>
+      </div>
+      <p class="note">The scope app reads the colors when it starts: "Save + restart scope" restarts it
+        (about 10 s, the waveform settings stay). Same as Tools &rarr; Display colors in the dsomod menu.</p>
+    </div>
+    <div class="card"><h2>Preview</h2><canvas id="prev" width="400" height="290"></canvas></div>
+  </div>
+</section>
+
+<section id="info">
+  <div class="cols">
+    <div class="card"><h2>Scope</h2><table class="t" id="itab"></table>
+      <p class="note">SSH: <kbd>ssh admin@<span class="ipv">scope</span></kbd> with this page's password
+        (user <kbd>admin</kbd>, password <kbd>admin</kbd> until <kbd>WEB_PASSWORD=</kbd> in dsomod_wifi.txt
+        sets another one; shown in dsomod menu &rarr; Network). <kbd>root</kbd> logs in only with a key from
+        <kbd>authorized_keys</kbd> on the USB stick next to <kbd>dsomod_wifi.txt</kbd>.
+        SCPI from the shell: <kbd>dsomod scpi '*IDN?'</kbd>; from a PC: TCP port 5025
+        (<kbd>TCPIP::<span class="ipv">scope</span>::5025::SOCKET</kbd>, no password).</p>
+      <p class="note">Monitor / kiosk: open <kbd><span class="ipv">scope</span>/?view</kbd> (add <kbd>&amp;values</kbd>
+        for the measurement strip); a click makes it full screen.</p>
+    </div>
+    <div class="card"><h2>Keyboard (Scope tab)</h2><table class="t" id="ktab"></table></div>
+  </div>
+</section>
+</main>
+<div id="toast"></div>
+<script type="text/plain" id="scpilist">
+@SCPI_LIST@
+</script>
+<script>
+"use strict";
+const $ = s => document.querySelector(s), $$ = s => document.querySelectorAll(s);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const store = { get(k, d) { try { const v = localStorage.getItem("dso." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+                set(k, v) { try { localStorage.setItem("dso." + k, JSON.stringify(v)); } catch (e) { /* private mode */ } } };
+const params = new URLSearchParams(location.search);
+let toastT;
+function toast(m) { const t = $("#toast"); t.textContent = m; t.style.display = "block"; clearTimeout(toastT); toastT = setTimeout(() => t.style.display = "none", 3500); }
+/* 401: the password changed (or this tab has an old one). Stop asking with
+ * it - the scope locks out an address after a few wrong ones - and reload,
+ * so the browser asks for the new one. */
+let reloading = false;
+function authGone(r) {
+  if (r.status !== 401) return false;
+  if (!reloading) { reloading = true; toast("Login changed - reloading"); setTimeout(() => location.reload(), 800); }
+  return true;
+}
+async function post(url, body, type) {
+  const r = await fetch(url, { method: "POST", headers: { "X-DSO": "1", "Content-Type": type || "application/x-www-form-urlencoded" }, body: body || "" });
+  if (authGone(r)) throw new Error("login changed");
+  if (!r.ok) throw new Error(((await r.text()).trim()) || ("HTTP " + r.status));
+  return r;
+}
+
+/* ------------------------------------------------------------ SCPI helpers */
+let scpiOK = false, isD = true;
+async function scpi(cmd) {                       /* raw answer as text ("" for none) */
+  const r = await post("/api/scpi", "c=" + encodeURIComponent(cmd));
+  return (await r.text()).replace(/[\r\n]+$/, "");
+}
+async function scpiBatch(cmds) {                 /* answers, null where it failed */
+  if (!cmds.length) return [];
+  const r = await post("/api/scpi/batch", cmds.join("\n"), "text/plain");
+  return (await r.json()).a;
+}
+const SI = [[1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"], [1e-12, "p"]];
+function eng(v, unit, digits) {
+  if (v === null || !isFinite(v)) return "—";
+  if (Math.abs(v) >= 9.9e36) return "—";
+  if (unit === "%") return (+v.toFixed(2)) + " %";
+  const a = Math.abs(v);
+  let p = SI.find(([m]) => a >= m * 0.9995) || SI[SI.length - 1];
+  if (a === 0) p = [1, ""];
+  const x = v / p[0], d = digits === undefined ? 4 : digits;
+  return (+x.toPrecision(d)) + " " + p[1] + unit;
+}
+function parseEng(s) {                           /* "1k", "2.5 m", "100u", "1M" -> number */
+  const m = String(s).trim().replace(",", ".").match(/^([-+]?\d*\.?\d+(?:e[-+]?\d+)?)\s*([pnµumkKMG]?)/i);
+  if (!m) return NaN;
+  const mul = { p: 1e-12, n: 1e-9, u: 1e-6, "µ": 1e-6, m: 1e-3, k: 1e3, K: 1e3, M: 1e6, G: 1e9 }[m[2]];
+  return parseFloat(m[1]) * (m[2] ? mul : 1);
+}
+const seq125 = (lo, hi) => { const o = []; for (let e = -12; e <= 4; e++) for (const m of [1, 2, 5]) { const v = +(m * Math.pow(10, e)).toPrecision(3); if (v >= lo * 0.999 && v <= hi * 1.001) o.push(v); } return o; };
+
+/* ---------------------------------------------------------------- keys */
+function key(k, n, hold) {
+  let b = "k=" + encodeURIComponent(k) + "&n=" + (n || 1);
+  if (hold) b += "&hold=" + hold;
+  post("/api/key", b).catch(e => toast(e.message));
+}
+function hit(el) { if (!el) return; el.classList.add("hit"); setTimeout(() => el.classList.remove("hit"), 150); }
+$$("[data-k]").forEach(b => b.addEventListener("click", () => { key(b.dataset.k); setTimeout(pollRun, 400); }));
+const KNOB_TITLES = { "-": "turn left (counter-clockwise)", "+": "turn right (clockwise)", ".push": "push" };
+$$(".knob").forEach(kn => {
+  const n = kn.dataset.n;
+  for (const [t, label] of [["-", "⟲"], [".push", "●"], ["+", "⟳"]]) {
+    const b = document.createElement("button");
+    b.className = "k"; b.textContent = label; b.title = KNOB_TITLES[t]; b.dataset.kk = n + t;
+    b.addEventListener("click", () => key(n + t));
+    kn.appendChild(b);
+  }
+  let acc = 0, timer = null;
+  kn.addEventListener("wheel", ev => {
+    ev.preventDefault();
+    acc += ev.deltaY < 0 ? 1 : -1;
+    kn.classList.add("wheel");
+    if (!timer) timer = setTimeout(() => {
+      timer = null; kn.classList.remove("wheel");
+      if (acc) key(n + (acc > 0 ? "+" : "-"), Math.min(Math.abs(acc), 20));
+      acc = 0;
+    }, 160);
+  }, { passive: false });
+});
+$("#dmenu").addEventListener("click", () => {
+  if (confirm("Open the dsomod menu on the scope? The scope app stops until you leave the menu (Menu key = back)."))
+    key("menu", 1, 3500);
+});
+
+/* VNC-style keyboard map (same as the emulator) */
+const KMAP = {
+  Escape: "menu", F1: "f1", F2: "f2", F3: "f3", F4: "f4", F5: "f5", F6: "page",
+  t: "trigger", v: "save", q: "acquire", d: "display", h: "horizontal", o: "decode", u: "utility",
+  "1": "ch1", "2": "ch2", m: "math", e: "measure", a: "auto", s: "single", r: "run", " ": "run",
+  f: "force", w: "wavegen", c: "cursor", "/": "help", p: "usb", x: "default", "5": "level.push",
+  Enter: "multi.push", ArrowUp: "multi-", ArrowLeft: "multi-", ArrowDown: "multi+", ArrowRight: "multi+",
+  "[": "ch1pos-", "]": "ch1pos+", ",": "ch2pos-", ".": "ch2pos+", Home: "hpos-", End: "hpos+",
+  Delete: "level-", Insert: "level+", "-": "ch1scale-", "=": "ch1scale+", ";": "ch2scale-", "'": "ch2scale+",
+  PageUp: "tbase-", PageDown: "tbase+"
+};
+document.addEventListener("keydown", ev => {
+  if (!$("#scope").classList.contains("act") || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
+  if (ev.key === "F" && ev.shiftKey) { ev.preventDefault(); toggleFs(); return; }
+  const k = KMAP[ev.key.length === 1 ? ev.key.toLowerCase() : ev.key];
+  if (!k) return;
+  ev.preventDefault();
+  key(k);
+  hit(document.querySelector('[data-k="' + k + '"], [data-kk="' + k + '"]'));
+});
+(function () {
+  const rows = {}, names = { "multi.push": "V0 push", "level.push": "Trigger level push" };
+  for (const [kb, k] of Object.entries(KMAP)) {
+    const base = k.replace(/[+-]$/, ""), btn = document.querySelector('button.k[data-k="' + k + '"]');
+    const kn = document.querySelector('.knob[data-n="' + base + '"] span');
+    const label = names[k] || (base !== k && kn ? kn.textContent + " knob" : btn ? btn.textContent : k);
+    const shown = kb === " " ? "Space" : kb.replace("Arrow", "");
+    (rows[label] = rows[label] || []).push("<kbd>" + esc(shown) + "</kbd>");
+  }
+  rows["Full screen"] = ["<kbd>Shift+F</kbd> or double-click the screen"];
+  $("#ktab").innerHTML = Object.entries(rows).map(([l, ks]) => "<tr><th>" + esc(l) + "</th><td>" + ks.join(" ") + "</td></tr>").join("");
+})();
+
+/* -------------------------------------------------------------- screen */
+const lcd = $("#lcd"), ctx = lcd.getContext("2d"), box = $("#lcdbox");
+const LUT = new Uint32Array(65536);
+for (let c = 0; c < 65536; c++) {
+  const r = c >> 11, g = (c >> 5) & 63, b = c & 31;
+  LUT[c] = 0xff000000 | (((b << 3) | (b >> 2)) << 16) | (((g << 2) | (g >> 4)) << 8) | ((r << 3) | (r >> 2));
+}
+let last = "", img = null, frames = 0, okConn = false;
+function setConn(ok, txt) {
+  okConn = ok;
+  $("#dot").classList.toggle("on", ok);
+  $("#conntxt").textContent = txt || (ok ? "live" : "no connection");
+}
+function draw(buf) {
+  const dv = new DataView(buf), w = dv.getUint16(0, true), h = dv.getUint16(2, true);
+  last = dv.getUint32(4, true).toString(16).padStart(8, "0");
+  if (lcd.width !== w || lcd.height !== h) { lcd.width = w; lcd.height = h; img = null; }
+  if (!img) img = ctx.createImageData(w, h);
+  const px = new Uint32Array(img.data.buffer), end = w * h;
+  let o = 0;
+  for (let p = 8; p + 3 < buf.byteLength && o < end; p += 4) {
+    const n = dv.getUint16(p, true);
+    px.fill(LUT[dv.getUint16(p + 2, true)], o, Math.min(o + n, end));
+    o += n;
+  }
+  ctx.putImageData(img, 0, 0);
+  $("#lcdmsg").style.display = "none";
+  frames++;
+}
+async function screenLoop() {
+  for (;;) {
+    if (document.hidden || !$("#scope").classList.contains("act")) { await sleep(400); continue; }
+    const t0 = performance.now();
+    try {
+      const r = await fetch("/api/screen?h=" + last, { cache: "no-store" });
+      if (authGone(r)) return;
+      if (r.status === 200) draw(await r.arrayBuffer());
+      else if (r.status !== 204) throw new Error("HTTP " + r.status);
+      if (!okConn) setConn(true);
+    } catch (e) {
+      setConn(false); await sleep(1500); continue;
+    }
+    await sleep(Math.max(40, 120 - (performance.now() - t0)));
+  }
+}
+setInterval(() => { $("#fps").textContent = frames ? frames + " frames/s" : "screen unchanged"; frames = 0; }, 1000);
+function screenshot() {
+  const d = new Date(), z = n => String(n).padStart(2, "0");
+  lcd.toBlob(b => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(b);
+    a.download = "dso_" + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + "_" + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds()) + ".png";
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }, "image/png");
+}
+["#shot", "#oshot", "#fsshot"].forEach(s => $(s).addEventListener("click", screenshot));
+
+/* ---------------------------------------------------- full screen / view */
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+function toggleFs() {
+  if (fsEl()) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+  const req = box.requestFullscreen || box.webkitRequestFullscreen;
+  if (req) req.call(box).catch(() => document.body.classList.toggle("view"));
+  else document.body.classList.toggle("view");          /* iPhone: fill the window instead */
+}
+["#fs", "#ofs"].forEach(s => $(s).addEventListener("click", toggleFs));
+lcd.addEventListener("dblclick", toggleFs);
+$("#fsexit").addEventListener("click", () => { if (fsEl()) toggleFs(); else if (!params.has("view")) document.body.classList.remove("view"); });
+let idleT;
+function wake() { box.classList.remove("idle"); clearTimeout(idleT); idleT = setTimeout(() => { if (fsEl() || document.body.classList.contains("view")) box.classList.add("idle"); }, 2500); }
+box.addEventListener("mousemove", wake); box.addEventListener("touchstart", wake, { passive: true });
+document.addEventListener("fullscreenchange", wake);
+let stripOn = store.get("strip", false);
+function setStrip(on) { stripOn = on; store.set("strip", on); $("#mstrip").classList.toggle("on", on); $("#fsvals").classList.toggle("pri", on); }
+$("#fsvals").addEventListener("click", () => setStrip(!stripOn));
+if (params.has("view")) {
+  document.body.classList.add("view");
+  if (params.has("values")) stripOn = true;
+  box.addEventListener("click", () => { if (!fsEl()) { const req = box.requestFullscreen || box.webkitRequestFullscreen; if (req) req.call(box).catch(() => {}); } });
+}
+setStrip(stripOn);
+wake();
+
+/* ---------------------------------------------------------- side panes */
+let pane = "panel";
+$$(".ptabs button").forEach(b => b.addEventListener("click", () => {
+  pane = b.dataset.p;
+  $$(".ptabs button").forEach(x => x.classList.toggle("act", x === b));
+  $$(".pane").forEach(p => p.classList.toggle("act", p.id === "p-" + pane));
+  if (pane === "set") refreshSet(true);
+  if (pane === "gen") refreshGen(true);
+  if (pane === "meas") pollMeas();
+}));
+
+/* settings: [label, kind, SCPI header, extra] - query = header + "?", set = header + " " + value */
+const vdivs = probe => seq125(1e-3 * probe, 10 * probe);
+const SETTINGS = [
+  { t: "CH1", cls: "ch1", rows: [["On", "tog", ":CHANnel1:DISPlay"], ["Volts/div", "vdiv", ":CHANnel1:SCALe", 1], ["Offset", "num", ":CHANnel1:OFFSet", "V"],
+    ["Coupling", "sel", ":CHANnel1:COUPling", ["DC", "AC", "GND"]], ["Probe", "sel", ":CHANnel1:PROBe", [[1, "1×"], [10, "10×"], [100, "100×"], [1000, "1000×"]]],
+    ["20 MHz limit", "tog", ":CHANnel1:BWLimit"], ["Invert", "tog", ":CHANnel1:INVert"]] },
+  { t: "CH2", cls: "ch2", rows: [["On", "tog", ":CHANnel2:DISPlay"], ["Volts/div", "vdiv", ":CHANnel2:SCALe", 2], ["Offset", "num", ":CHANnel2:OFFSet", "V"],
+    ["Coupling", "sel", ":CHANnel2:COUPling", ["DC", "AC", "GND"]], ["Probe", "sel", ":CHANnel2:PROBe", [[1, "1×"], [10, "10×"], [100, "100×"], [1000, "1000×"]]],
+    ["20 MHz limit", "tog", ":CHANnel2:BWLimit"], ["Invert", "tog", ":CHANnel2:INVert"]] },
+  { t: "Horizontal", rows: [["Time/div", "sel", ":TIMebase:SCALe", seq125(2e-9, 1000).map(v => [v, eng(v, "s", 3)])],
+    ["Position", "num", ":TIMebase:POSition", "s"], ["Mode", "sel", ":TIMebase:MODE", [["MAIN", "Y-T"], ["XY", "X-Y"], ["ROLL", "Roll"]]]] },
+  { t: "Trigger", rows: [["Sweep", "sel", ":TRIGger:SWEep", [["AUTO", "Auto"], ["NORMal", "Normal"], ["SINGle", "Single"]]],
+    ["Source", "sel", ":TRIGger:EDGe:SOURce", [["CHANnel1", "CH1"], ["CHANnel2", "CH2"]]],
+    ["Slope", "sel", ":TRIGger:EDGe:SLOPe", [["RISIng", "Rising"], ["FALLing", "Falling"], ["EITHer", "Either"]]],
+    ["Level", "num", ":TRIGger:EDGe:LEVel", "V"], ["Holdoff", "num", ":TRIGger:HOLDoff", "s"]] },
+  { t: "Acquire", rows: [["Mode", "sel", ":ACQuire:TYPE", [["NORMal", "Normal"], ["PEAK", "Peak detect"], ["AVERage", "Average"], ["HRESolution", "High resolution"]]],
+    ["Averages", "sel", ":ACQuire:COUNt", [4, 8, 16, 32, 64, 128].map(v => [v, String(v)])],
+    ["Memory depth", "sel", ":ACQuire:POINts", [[4000, "4K"], [40000, "40K"], [400000, "400K"], [4000000, "4M"], [8000000, "8M"]]]] },
+];
+const GEN = [{ t: "Generator", rows: [["Output", "tog", ":DDS:SWITch"],
+  ["Wave", "sel", ":DDS:TYPE", [["SINE", "Sine"], ["SQUAre", "Square"], ["RAMP", "Ramp"], ["EXP", "Exponential"], ["NOISe", "Noise"], ["DC", "DC"], ["ARB1", "Arb 1"], ["ARB2", "Arb 2"], ["ARB3", "Arb 3"], ["ARB4", "Arb 4"]]],
+  ["Frequency", "num", ":DDS:FREQ", "Hz"], ["Amplitude", "num", ":DDS:AMP", "V"], ["Offset", "num", ":DDS:OFFSet", "V"], ["Duty", "num", ":DDS:DUTY", "%"]] },
+  { t: "Modulation", rows: [["On", "tog", ":DDS:WAVE:MODE"], ["Type", "sel", ":DDS:MODE:TYPE", [["AM", "AM"], ["FM", "FM"]]],
+  ["Shape", "sel", ":DDS:MODE:WAVE:TYPE", [["SINE", "Sine"], ["SQUAre", "Square"], ["RAMP", "Ramp"]]], ["Frequency", "num", ":DDS:MODE:FREQ", "Hz"],
+  ["Depth / deviation", "num", ":DDS:MODE:DEPThordeviation", ""]] }];
+
+const ctls = { set: [], gen: [] };
+function optList(sel, list, fmt) {
+  sel.innerHTML = "";
+  for (const o of list) {
+    const [v, l] = Array.isArray(o) ? o : [o, o];
+    const op = document.createElement("option"); op.value = v; op.textContent = fmt ? fmt(v) : l; sel.appendChild(op);
+  }
+}
+function buildPane(spec, root, list) {
+  root.innerHTML = "";
+  for (const g of spec) {
+    const card = document.createElement("div"); card.className = "card2";
+    const h = document.createElement("h4"); h.innerHTML = '<span class="' + (g.cls || "") + '">' + esc(g.t) + '</span><span class="sp"></span>';
+    card.appendChild(h);
+    for (const [label, kind, hdr, extra] of g.rows) {
+      const row = document.createElement("div"); row.className = "row";
+      const lab = document.createElement("label"); lab.textContent = label;
+      const ctl = document.createElement("div"); ctl.className = "ctl";
+      const c = { kind, hdr, extra, el: null, probe: 1, val: null };
+      if (kind === "tog") {
+        c.el = document.createElement("button"); c.el.className = "tog"; c.el.type = "button";
+        c.el.addEventListener("click", () => apply(c, c.el.classList.contains("on") ? "OFF" : "ON", list));
+      } else if (kind === "sel" || kind === "vdiv") {
+        c.el = document.createElement("select");
+        if (kind === "sel") optList(c.el, extra); else optList(c.el, vdivs(1), v => eng(v, "V", 3));
+        c.el.addEventListener("change", () => apply(c, c.el.value, list));
+      } else {
+        c.el = document.createElement("input"); c.el.type = "text"; c.el.title = "Number, k / m / u suffixes work (e.g. 1.5k, 200m)";
+        const go = () => {
+          const v = extra === "%" || extra === "" ? parseFloat(c.el.value) : parseEng(c.el.value);
+          if (!isFinite(v)) { c.el.classList.add("err"); return; }
+          c.el.classList.remove("err"); apply(c, String(v), list);
+        };
+        c.el.addEventListener("keydown", e => { if (e.key === "Enter") { go(); c.el.blur(); } if (e.key === "Escape") { c.el.blur(); show(c); } });
+        c.el.addEventListener("change", go);
+      }
+      ctl.appendChild(c.el); row.append(lab, ctl); card.appendChild(row);
+      list.push(c);
+    }
+    root.appendChild(card);
+  }
+}
+function show(c) {
+  const a = c.val;
+  if (a === null || a === undefined) return;
+  if (document.activeElement === c.el) return;              /* being edited */
+  if (c.kind === "tog") c.el.classList.toggle("on", /^(1|ON)$/i.test(a));
+  else if (c.kind === "num") c.el.value = c.extra === "%" || c.extra === "" ? String(+parseFloat(a).toPrecision(6)) : eng(parseFloat(a), c.extra);
+  else {
+    const num = parseFloat(a), opts = [...c.el.options];
+    let o = opts.find(op => isFinite(num) && /^[-+\d.e]+$/i.test(op.value) ? Math.abs(parseFloat(op.value) - num) <= Math.abs(num) * 1e-3 : op.value.toUpperCase() === a.toUpperCase());
+    if (!o) { o = document.createElement("option"); o.value = a; o.textContent = c.kind === "vdiv" || c.hdr === ":TIMebase:SCALe" ? eng(num, c.kind === "vdiv" ? "V" : "s", 4) : a; c.el.appendChild(o); }
+    c.el.value = o.value;
+  }
+}
+let refreshing = false;
+async function refresh(list, force) {
+  if (!scpiOK || !list.length || refreshing) return;
+  refreshing = true;
+  try { return await refreshNow(list, force); } finally { refreshing = false; }
+}
+async function refreshNow(list, force) {
+  const qs = list.map(c => c.hdr + "?");
+  const probes = list.filter(c => c.kind === "vdiv").map(c => ":CHANnel" + c.extra + ":PROBe?");
+  try {
+    const a = await scpiBatch(qs.concat(probes));
+    list.forEach((c, i) => { c.val = a[i]; });
+    list.filter(c => c.kind === "vdiv").forEach((c, i) => {
+      const p = parseFloat(a[qs.length + i]) || 1;
+      if (p !== c.probe || force) { c.probe = p; optList(c.el, vdivs(p), v => eng(v, "V", 3)); }
+    });
+    list.forEach(show);
+    return a;
+  } catch (e) { if (force) toast(e.message); }
+}
+let applying = 0;
+async function apply(c, v, list) {
+  applying++;
+  try {
+    await scpi(c.hdr + " " + v);
+    const err = await scpi(":SYSTem:ERRor?");
+    if (err && !/^0\s*,/.test(err)) toast("Scope: " + err.replace(/^-?\d+\s*,\s*/, "").replace(/"/g, ""));
+  } catch (e) { toast(e.message); }
+  applying--;
+  await sleep(250);
+  refresh(list);
+}
+const refreshSet = f => refresh(ctls.set, f), refreshGen = f => refresh(ctls.gen, f);
+setInterval(() => {
+  if (document.hidden || applying || fsEl() || document.body.classList.contains("view") || !$("#scope").classList.contains("act")) return;
+  if (pane === "set") refreshSet();
+  if (pane === "gen") refreshGen();
+}, 5000);
+
+/* measurements: phoenix's names for :MEASure:CHANnel<n>:ITEM?, in its order
+ * (the bit of an item in /api/meas?m= is its index here) */
+const PHX = ["FREQuency", "PERIod", "VAVG", "VMAX", "VMIN", "VPP", "VTOP", "VMID", "VBASE", "VAMP", "RMS", "OVERshoot",
+  "PREShoot", "PERIodRMS", "PERIodMEAN", "RTIMe", "FTIMe", "PPULses", "NPULses", "PDUTy", "NDUTy", "FRR", "FFF",
+  "FOVshoot", "RPREshoot", "BWIDth", "FRF", "FFR", "LRR", "LRF", "LFR", "LFF"];
+const MEAS = [["FREQuency", "Frequency", "Hz"], ["PERIod", "Period", "s"], ["VPP", "Vpp", "V"], ["VMAX", "Vmax", "V"], ["VMIN", "Vmin", "V"],
+  ["VAMP", "Vamp", "V"], ["VTOP", "Vtop", "V"], ["VBASE", "Vbase", "V"], ["VMID", "Vmid", "V"], ["VAVG", "Mean", "V"], ["RMS", "RMS", "V"],
+  ["PERIodRMS", "Cycle RMS", "V"], ["PERIodMEAN", "Cycle mean", "V"], ["RTIMe", "Rise time", "s"], ["FTIMe", "Fall time", "s"],
+  ["PPULses", "+Width", "s"], ["NPULses", "−Width", "s"], ["PDUTy", "+Duty", "%"], ["NDUTy", "−Duty", "%"],
+  ["OVERshoot", "Overshoot", "%"], ["PREShoot", "Preshoot", "%"], ["BWIDth", "Burst width", "s"]];
+let mSel = store.get("meas", ["FREQuency", "PERIod", "VPP", "VMAX", "VMIN", "VAVG", "RMS", "PDUTy"]);
+let mCh = store.get("mch", [1, 2]);
+let chOn = { 1: true, 2: true }, mVals = {}, mState = 1;
+function chipBar(root, items, isOn, toggle) {
+  root.innerHTML = "";
+  for (const [id, label] of items) {
+    const b = document.createElement("button"); b.className = "chip" + (isOn(id) ? " on" : ""); b.textContent = label;
+    b.addEventListener("click", () => { toggle(id); b.classList.toggle("on", isOn(id)); renderMeas(); pollMeas(); });
+    root.appendChild(b);
+  }
+}
+chipBar($("#mitems"), MEAS, id => mSel.includes(id), id => { mSel = mSel.includes(id) ? mSel.filter(x => x !== id) : MEAS.map(m => m[0]).filter(x => x === id || mSel.includes(x)); store.set("meas", mSel); });
+chipBar($("#mchans"), [[1, "CH1"], [2, "CH2"]], id => mCh.includes(id), id => { mCh = mCh.includes(id) ? mCh.filter(x => x !== id) : [...mCh, id].sort(); store.set("mch", mCh); });
+function renderMeas() {
+  const chs = mCh.filter(n => chOn[n]);
+  const st = { 0: 'Measurements are off on the scope. <button class="btn sm" id="mon">Turn on</button>',
+               2: "Starting\u2026", "-1": "This scope app version has no fast measurements." }[mState];
+  $("#mnote").innerHTML = st || "";
+  $("#mnote").hidden = !st;
+  if ($("#mon")) $("#mon").onclick = () => scpi(":MEASure:ENABle ON").then(pollMeas).catch(e => toast(e.message));
+  $("#mtab thead tr").innerHTML = "<th></th>" + chs.map(n => '<th class="ch' + n + '">CH' + n + "</th>").join("");
+  $("#mtab tbody").innerHTML = MEAS.filter(m => mSel.includes(m[0])).map(([id, label, unit]) =>
+    "<tr><td>" + esc(label) + "</td>" + chs.map(n => "<td>" + esc(eng(mVals[n + id], unit)) + "</td>").join("") + "</tr>").join("") ||
+    '<tr><td colspan="3" class="note">Pick measurements below.</td></tr>';
+  $("#mstrip").innerHTML = chs.map(n => '<div class="ml"><b class="ch' + n + '">CH' + n + "</b>" +
+    MEAS.filter(m => mSel.includes(m[0])).map(([id, label, unit]) =>
+      "<span><i>" + esc(label === "Frequency" ? "Freq" : label) + '</i><span class="ch' + n + '">' + esc(eng(mVals[n + id], unit)) + "</span></span>").join("") + "</div>").join("") ||
+    (mState === 0 ? '<div class="ml"><i>Measurements are off on the scope</i></div>' : "");
+}
+/* all values in one request (~0.1 s); phoenix's own ITEM? query takes ~1 s per value */
+let mBusy = false, mAt = 0;
+async function pollMeas() {
+  if (!scpiOK || mBusy) return;
+  mBusy = true;
+  try {
+    let bits = 0;
+    for (const id of mSel) bits |= 1 << PHX.indexOf(id);
+    const m = [1, 2].map(n => mCh.includes(n) ? (bits >>> 0).toString(16) : "0").join(",");
+    const r = await fetch("/api/meas?m=" + m, { cache: "no-store" });
+    if (authGone(r) || !r.ok) throw new Error("HTTP " + r.status);
+    const j = await r.json();
+    mState = j.state;
+    if (j.state === 1) {
+      for (const n of [1, 2]) for (const id of mSel) { const a = j.ch[n - 1]; mVals[n + id] = a ? a[PHX.indexOf(id)] : null; }
+      mAt = Date.now();
+    }
+    renderMeas();
+  } catch (e) { /* shown by "not updating" and the connection state */ }
+  mBusy = false;
+}
+setInterval(() => {
+  if (document.hidden) return;
+  const want = (pane === "meas" && $("#scope").classList.contains("act")) || (stripOn && (fsEl() || document.body.classList.contains("view")));
+  if (want) pollMeas();
+  $("#mage").textContent = mAt && Date.now() - mAt > 4000 ? "not updating" : "";
+}, 1000);
+
+/* run state in the header */
+let runBusy = false;
+async function pollRun() {
+  if (!scpiOK || document.hidden || runBusy) return;
+  runBusy = true;
+  try {
+    const [run, trig, c1, c2] = await scpiBatch(["RUNning?", ":TRIGger:STATus?", ":CHANnel1:DISPlay?", ":CHANnel2:DISPlay?"]);
+    if (c1 !== null && c2 !== null) {
+      const on = { 1: /^(1|ON)$/i.test(c1), 2: /^(1|ON)$/i.test(c2) };
+      if (on[1] !== chOn[1] || on[2] !== chOn[2]) { chOn = on; renderMeas(); }
+    }
+    const rp = $("#runpill"), tp = $("#trigpill");
+    rp.hidden = run === null; tp.hidden = trig === null;
+    if (run !== null) { const on = /^(1|ON)$/i.test(run); rp.textContent = on ? "RUN" : "STOP"; rp.className = "pill " + (on ? "run" : "stop"); }
+    if (trig !== null) tp.textContent = "Trig: " + ({ TRIGED: "triggered", WAIT: "waiting", AUTO: "auto", STOP: "stopped", READY: "ready" }[trig.toUpperCase()] || trig);
+  } catch (e) { /* ignore */ }
+  runBusy = false;
+}
+$("#runpill").addEventListener("click", async () => {
+  try { await scpi("RUNning " + ($("#runpill").textContent === "RUN" ? "OFF" : "ON")); } catch (e) { key("run"); }
+  setTimeout(pollRun, 300);
+});
+setInterval(pollRun, 2000);
+
+/* --------------------------------------------------------------- SCPI tab */
+const ALL = $("#scpilist").textContent.trim().split(/\s+/).filter(Boolean);
+const QUICK = [
+  ["Identify", ["*IDN?", ":SYSTem:ERRor?", "*RST"]],
+  ["Run control", ["RUNning?", "RUNning ON", "RUNning OFF", "SINGle", "AUToset", "TFORce", ":TRIGger:STATus?"]],
+  ["Channels", [":CHANnel1:SCALe?", ":CHANnel1:SCALe 0.5", ":CHANnel1:OFFSet 0", ":CHANnel1:COUPling DC", ":CHANnel1:PROBe 10", ":CHANnel2:DISPlay ON"]],
+  ["Timebase", [":TIMebase:SCALe?", ":TIMebase:SCALe 0.001", ":TIMebase:POSition 0", ":ACQuire:SRATe?", ":ACQuire:POINts?"]],
+  ["Trigger", [":TRIGger:SWEep NORMal", ":TRIGger:EDGe:SOURce CHANnel1", ":TRIGger:EDGe:SLOPe RISIng", ":TRIGger:EDGe:LEVel 0.5"]],
+  ["Measure", [":MEASure:CHANnel1:ITEM? FREQuency", ":MEASure:CHANnel1:ITEM? VPP", ":MEASure:CHANnel1:ITEM? RMS", ":MEASure:CHANnel1:ITEM? PDUTy", ":MEASure:ENABle ON"]],
+  ["Generator", [":DDS:SWITch ON", ":DDS:TYPE SQUAre", ":DDS:FREQ 1000", ":DDS:AMP 2", ":DDS:SETUp:ALL?"]],
+  ["Waveform", [":WAVeform:PREamble?", ":WAVeform:DATA:ALL?", ":SETUp:ALL?"]],
+];
+$("#qcmds").innerHTML = QUICK.map(([t, cs]) => '<div class="qgrp"><h3>' + esc(t) + "</h3>" + cs.map(c => '<span class="q">' + esc(c) + "</span>").join("") + "</div>").join("") +
+  '<p class="note">Click: send. Shift+click: copy into the input. All ' + ALL.length + " commands of this firmware are in the Tab completion.</p>";
+$$("#qcmds .q").forEach(q => q.addEventListener("click", ev => { if (ev.shiftKey) { $("#sin").value = q.textContent; $("#sin").focus(); } else runCmd(q.textContent); }));
+const slog = $("#slog");
+let hist = store.get("hist", []), hpos = -1, logText = [];
+function logLine(cls, html, text) {
+  const d = document.createElement("div"); d.className = cls; d.innerHTML = html; slog.appendChild(d);
+  while (slog.childNodes.length > 600) slog.removeChild(slog.firstChild);
+  slog.scrollTop = slog.scrollHeight;
+  logText.push(text); if (logText.length > 2000) logText.shift();
+}
+function isBinary(b) {
+  if (b.length && b[0] === 0x23 && b.length > 2 && b[1] >= 0x30 && b[1] <= 0x39) return true;   /* #N... block */
+  for (let i = 0; i < Math.min(b.length, 4096); i++) { const c = b[i]; if (c < 9 || (c > 13 && c < 32)) return true; }
+  return false;
+}
+let queue = Promise.resolve();
+function runCmd(cmd) {
+  cmd = cmd.trim(); if (!cmd) return;
+  if (hist[hist.length - 1] !== cmd) { hist.push(cmd); if (hist.length > 100) hist.shift(); store.set("hist", hist); }
+  hpos = -1;
+  queue = queue.then(() => runOne(cmd));
+  return queue;
+}
+async function runOne(cmd) {
+  logLine("c", "&gt; " + esc(cmd), "> " + cmd);
+  const t0 = performance.now();
+  try {
+    const r = await post("/api/scpi", "c=" + encodeURIComponent(cmd));
+    const b = new Uint8Array(await r.arrayBuffer()), ms = Math.round(performance.now() - t0);
+    if (!b.length) {
+      const err = cmd.endsWith("?") || /\?\s/.test(cmd) ? "" : await scpi(":SYSTem:ERRor?");
+      if (err && !/^0\s*,/.test(err)) logLine("e", esc(err), err);
+      else logLine("m", (cmd.includes("?") ? "(no answer)" : "ok") + " · " + ms + " ms", "ok");
+    } else if (isBinary(b)) {
+      const url = URL.createObjectURL(new Blob([b], { type: "application/octet-stream" }));
+      logLine("a", "binary answer, " + b.length + ' bytes · <a href="' + url + '" download="scpi_' + Date.now() + '.bin">download</a> · ' + ms + " ms", "(binary " + b.length + " bytes)");
+    } else {
+      const t = new TextDecoder().decode(b).replace(/[\r\n]+$/, "");
+      logLine("a", esc(t) + ' <span class="m">· ' + ms + " ms</span>", t);
+    }
+  } catch (e) { logLine("e", esc(e.message), "! " + e.message); }
+}
+const sin = $("#sin"), sug = $("#sug");
+let sugSel = -1, sugList = [];
+/* SCPI keywords: long form (CHANNEL1) or short form (CHAN1), any case */
+const NODES = ALL.map(c => c.replace(/^:/, "").split(":").map(k => {
+  const m = k.match(/^(\*?[A-Z]*)([a-z]*)(\d*[?]?)$/);
+  return m ? { l: (m[1] + m[2] + m[3]).toUpperCase(), s: m[1] + m[3] } : { l: k.toUpperCase(), s: k.toUpperCase() };
+}));
+function scpiMatch(typed) {
+  const t = typed.replace(/^:/, "").split(":"), out = [];
+  ALL.forEach((c, i) => {
+    const n = NODES[i];
+    if (t.length > n.length) return;
+    for (let k = 0; k < t.length; k++) {
+      const last = k === t.length - 1;
+      if (last ? !(n[k].l.startsWith(t[k]) || n[k].s.startsWith(t[k])) : !(n[k].l === t[k] || n[k].s === t[k])) return;
+    }
+    out.push(c);
+  });
+  return out;
+}
+function suggest() {
+  const v = sin.value.trim().toUpperCase().replace(/\s.*$/, "");
+  sugList = [];
+  if (v.length >= 2) {
+    sugList = scpiMatch(v);
+    if (!sugList.length) sugList = ALL.filter(c => c.toUpperCase().includes(v));
+    sugList = sugList.slice(0, 40);
+  }
+  sugSel = sugList.length ? 0 : -1;
+  sug.innerHTML = sugList.map((c, i) => '<div class="' + (i === sugSel ? "sel" : "") + '">' + esc(c) + "</div>").join("");
+  sug.style.display = sugList.length && !(sugList.length === 1 && sugList[0].toUpperCase() === sin.value.trim().toUpperCase()) ? "block" : "none";
+  [...sug.children].forEach((d, i) => d.addEventListener("mousedown", ev => { ev.preventDefault(); pick(i); }));
+}
+function pick(i) { if (i < 0 || !sugList[i]) return; sin.value = sugList[i] + (sugList[i].endsWith("?") ? "" : " "); sug.style.display = "none"; sin.focus(); }
+function moveSug(d) { if (sug.style.display !== "block") return false; sugSel = (sugSel + d + sugList.length) % sugList.length; [...sug.children].forEach((x, i) => x.classList.toggle("sel", i === sugSel)); sug.children[sugSel].scrollIntoView({ block: "nearest" }); return true; }
+sin.addEventListener("input", suggest);
+sin.addEventListener("blur", () => setTimeout(() => sug.style.display = "none", 100));
+sin.addEventListener("keydown", ev => {
+  if (ev.key === "Tab") { if (sug.style.display === "block") { ev.preventDefault(); pick(sugSel); } return; }
+  if (ev.key === "Escape") { sug.style.display = "none"; return; }
+  if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
+    ev.preventDefault();
+    if (moveSug(ev.key === "ArrowUp" ? -1 : 1)) return;
+    if (!hist.length) return;
+    hpos = hpos < 0 ? hist.length : hpos;
+    hpos = Math.max(0, Math.min(hist.length, hpos + (ev.key === "ArrowUp" ? -1 : 1)));
+    sin.value = hist[hpos] || "";
+  }
+});
+sin.addEventListener("paste", ev => {
+  const t = (ev.clipboardData || window.clipboardData).getData("text");
+  if (!/\n/.test(t.trim())) return;
+  ev.preventDefault();
+  t.split(/\r?\n/).map(s => s.trim()).filter(Boolean).forEach(runCmd);
+});
+$("#sform").addEventListener("submit", ev => { ev.preventDefault(); sug.style.display = "none"; runCmd(sin.value); sin.value = ""; });
+$("#serr").addEventListener("click", () => runCmd(":SYSTem:ERRor?"));
+$("#sclr").addEventListener("click", () => { slog.innerHTML = ""; logText = []; });
+$("#ssave").addEventListener("click", () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([logText.join("\n") + "\n"], { type: "text/plain" }));
+  a.download = "scpi_log.txt"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+
+/* -------------------------------------------------------------- colors */
+let slots = [];
+const hex = v => "#" + v;
+function cval(s) { return s.cur === null ? s.stock : s.cur; }
+function renderColors() {
+  $("#ctab").innerHTML = "";
+  slots.forEach(s => {
+    const tr = document.createElement("tr");
+    const sel = document.createElement("select");
+    sel.innerHTML = '<option value="">Stock</option>' + s.choices.map(([n, v]) => '<option value="' + v + '">' + esc(n) + "</option>").join("") + '<option value="custom">Custom</option>';
+    const inp = document.createElement("input"); inp.type = "color";
+    const sync = () => {
+      const known = s.cur === null ? "" : (s.choices.some(c => c[1] === s.cur) ? s.cur : "custom");
+      sel.value = known; inp.value = hex(cval(s)); drawPreview();
+    };
+    sel.addEventListener("change", () => { s.cur = sel.value === "" ? null : sel.value === "custom" ? cval(s) : sel.value; sync(); });
+    inp.addEventListener("input", () => { s.cur = inp.value.slice(1).toLowerCase(); sync(); });
+    const th = document.createElement("th"); th.textContent = s.label;
+    const td = document.createElement("td"); td.append(sel, " ", inp);
+    tr.append(th, td); $("#ctab").appendChild(tr);
+    sync();
+  });
+}
+function applyChanColors() {                     /* page accents follow the scope's colors */
+  const c = k => { const s = slots.find(x => x.key === k); return s ? hex(s.value === null ? s.stock : s.value) : null; };
+  const root = document.documentElement.style;
+  if (c("CH1")) root.setProperty("--c1", c("CH1"));
+  if (c("CH2")) root.setProperty("--c2", c("CH2"));
+  if (c("MATH")) root.setProperty("--cm", c("MATH"));
+}
+async function loadColors() {
+  const r = await fetch("/api/colors", { cache: "no-store" });
+  if (authGone(r)) return;
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  slots = (await r.json()).slots.map(s => Object.assign(s, { cur: s.value }));
+  applyChanColors();
+  renderColors();
+}
+function drawPreview() {
+  const cv = $("#prev"), g = cv.getContext("2d"), W = cv.width, H = 220;
+  const c = k => hex(cval(slots.find(s => s.key === k) || { cur: null, stock: "000000" }));
+  if (!slots.length) return;
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, cv.height);
+  g.fillStyle = c("BG"); g.fillRect(0, 0, W, H);
+  g.fillStyle = c("GRID");
+  for (let i = 1; i < 8; i++) for (let y = 0; y < H; y += 3) g.fillRect(Math.round(W * i / 8), y, 1, 1);
+  for (let i = 1; i < 6; i++) for (let x = 0; x < W; x += 3) g.fillRect(x, Math.round(H * i / 6), 1, 1);
+  const line = (col, f) => { g.strokeStyle = col; g.lineWidth = 1.5; g.beginPath(); for (let x = 0; x < W; x++) { const y = f(x); x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); };
+  line(c("CH1"), x => H * 0.22 - Math.sin(x / W * 6 * Math.PI) * H * 0.11);
+  line(c("MATH"), x => H * 0.5 - Math.sin(x / W * 12 * Math.PI) * H * 0.07);
+  line(c("CH2"), x => H * 0.75 + ((x / W * 3) % 1 < 0.5 ? -1 : 1) * H * 0.08);
+  [["1 DC", "CH1"], ["2 DC", "CH2"], ["Math", "MATH"]].forEach(([t, k], i) => {
+    const bw = (W - 16) / 3, x = i * (bw + 8);
+    g.fillStyle = c(k); g.fillRect(x, H + 14, bw, 28);
+    g.fillStyle = "#000"; g.font = "15px system-ui"; g.fillText(t, x + 8, H + 33);
+  });
+}
+function colorBody() { return slots.map(s => s.key + "=" + (s.cur === null ? "stock" : s.cur)).join("&"); }
+$("#csave2").addEventListener("click", async () => {
+  try { await post("/api/colors", colorBody()); toast("Saved. The scope shows them after its next start."); } catch (e) { toast(e.message); }
+});
+$("#csave").addEventListener("click", async () => {
+  try {
+    await post("/api/colors", colorBody());
+    toast("Saved, restarting the scope app...");
+    await post("/api/restart");
+    last = ""; toast("Scope app restarted.");
+    loadColors().catch(() => {});
+  } catch (e) { toast(e.message); }
+});
+$("#cstock").addEventListener("click", () => { slots.forEach(s => s.cur = null); renderColors(); });
+
+/* ---------------------------------------------------------------- info */
+function fmtUp(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + "d " : "") + h + "h " + m + "m"; }
+let built = false;
+async function loadStatus() {
+  try {
+    const r = await fetch("/api/status", { cache: "no-store" });
+    if (authGone(r) || !r.ok) return;
+    const s = await r.json(), n = s.net || {};
+    $("#model").textContent = s.model || "scope";
+    const was = scpiOK;
+    scpiOK = !!s.scpi;
+    isD = !s.model || /D/i.test(s.model.replace(/^DSO/i, ""));
+    $("#gentab").hidden = !isD;
+    if (!built || was !== scpiOK) {
+      built = true;
+      if (scpiOK) { buildPane(SETTINGS, $("#setbody"), ctls.set = []); buildPane(GEN, $("#genbody"), ctls.gen = []); }
+      else {
+        const m = '<div class="na">Needs SCPI: ' + (s.phoenix ? "this scope app version has no dsomod SCPI bridge." : "the scope app is not running (dsomod menu open?).") + "</div>";
+        $("#setbody").innerHTML = m; $("#genbody").innerHTML = m;
+      }
+      if (scpiOK) { pollRun(); if (pane === "set") refreshSet(true); if (pane === "gen") refreshGen(true); }
+    }
+    const ip = (n.IP || "").split("/")[0];
+    $$(".ipv").forEach(e => e.textContent = ip || location.host);
+    const rows = [
+      ["Model", (s.model || "-") + (s.serial ? ", serial " + s.serial : "")],
+      ["Scope app", s.phoenix ? "running" : "stopped (dsomod menu open?)"],
+      ["SCPI", scpiOK ? "available (web page, dsomod scpi" + (s.scpi_port ? ", TCP port " + s.scpi_port : "") + ")" : "not available"],
+      ["dsomod", s.version], ["Uptime", fmtUp(s.uptime)],
+      ["Network", (n.STATE || "-") + (n.MODE ? " (" + n.MODE + ")" : "")],
+      ["WiFi", (n.SSID || "-") + (n.IFACE ? " on " + n.IFACE : "")], ["Address", n.IP || "-"],
+      ["Signal", n.SIGNAL || "-"], ["SSH", n.SSH || "-"]
+    ];
+    for (const k of Object.keys(n)) if (/^ETH\d+$/.test(k)) rows.push(["Wired", n[k]]);
+    $("#itab").innerHTML = rows.map(([a]) => "<tr><th>" + esc(a) + "</th><td></td></tr>").join("");
+    $$("#itab td").forEach((td, i) => td.textContent = rows[i][1]);
+  } catch (e) { /* screen loop shows the connection state */ }
+}
+
+/* ---------------------------------------------------------------- tabs */
+$$("nav button").forEach(b => b.addEventListener("click", () => {
+  $$("nav button").forEach(x => x.classList.toggle("act", x === b));
+  $$("section").forEach(s => s.classList.toggle("act", s.id === b.dataset.tab));
+  if (b.dataset.tab === "colors") loadColors().catch(e => toast(e.message));
+  if (b.dataset.tab === "info") loadStatus();
+  if (b.dataset.tab === "scpi") { sin.focus(); if (!slog.childNodes.length) logLine("m", scpiOK ? "Type a command, e.g. *IDN?" : "SCPI is not available right now.", ""); }
+}));
+loadStatus(); setInterval(loadStatus, 10000);
+fetch("/api/colors", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => { if (j) { slots = j.slots.map(s => Object.assign(s, { cur: s.value })); applyChanColors(); } }).catch(() => {});
+renderMeas();
+screenLoop();
+</script>
+</body>
+</html>

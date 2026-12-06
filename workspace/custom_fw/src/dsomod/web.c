@@ -1,0 +1,1181 @@
+/* web.c - the scope in a browser: live screen, front panel, display colours.
+ *
+ *   dsomod web [-p PORT] [-s SCPI_PORT] [-P PIDFILE]
+ *
+ * Started by dsomod-net (mod 70-network) once the scope has an address, so it
+ * only runs with the network kernel. One process, poll() loop, no threads;
+ * SCPI requests (they wait for phoenix, up to seconds) are answered by a
+ * child process that takes the connection over, so the screen keeps going.
+ *
+ * Screen: /dev/fb0 as run-length coded RGB565, only when it changed.
+ * Keys:   written to the front panel's evdev node like the panel driver
+ *         reports them (1 press / 0 release); phoenix, the dsomod menu and the
+ *         hotkey watcher all read them from there. Knob detents are sent as a
+ *         press + release. Queued keys go out 250 ms apart: phoenix drops a
+ *         detent that follows the previous one within ~100 ms, and input
+ *         that arrives while it switches the time base.
+ * SCPI:   POST /api/scpi (c=COMMAND: the raw answer) and /api/scpi/batch
+ *         (text, one command per line: JSON {"a":[answer|null,...]}) run
+ *         commands in phoenix's own SCPI parser through nograb.so (pscpi.c,
+ *         scpi.c), the same as over USB. Factory commands (PRIVate:..., the
+ *         generator's DDS:CAL:...) are refused. GET /api/meas?m=M1,M2:
+ *         automatic measurements at once (pscpi.c "#MEAS"); Mn = hex mask of
+ *         the items wanted for CHn (bit = index in phoenix's ITEM? names),
+ *         switched on in phoenix if needed. JSON {"state":S,"ch":[CH1, CH2,
+ *         CH3, CH4, Math]}, each null or 32 values (null: not computed / no
+ *         value). S 1 = values, 0 = measurements off, 2 = no frame yet or
+ *         items just switched on, -1 = not this phoenix.
+ * SCPI over TCP: port 5025 (-s, 0 = off), the raw socket protocol of LAN
+ *         instruments (VISA "TCPIP::<ip>::5025::SOCKET"): commands end in
+ *         '\n', every non-empty answer is sent back followed by '\n'. No
+ *         password, like any instrument; factory commands are swapped for an
+ *         undefined header (error -113 in :SYSTem:ERRor?, no answer). One
+ *         child process per connection (at most 8), killed with the server.
+ * Auth:   HTTP Basic, user "admin", the password in /etc/dsomod/web_password
+ *         ("admin" until WEB_PASSWORD in dsomod_wifi.txt sets another one;
+ *         shown in the menu's Network screen; SSH user "admin" has the same
+ *         one, see passwd.c). POSTs also need the header "X-DSO: 1", which a
+ *         page on another site cannot send.
+ */
+#include "dsomod.h"
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <time.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <netinet/tcp.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <linux/fb.h>
+#include <linux/input.h>
+#include "web_html.h"                 /* WEB_HTML: web_index.html */
+
+#define NET_STATUS        "/tmp/dsomod-net/status"
+#define MAX_CLIENTS 8
+#define MAX_KIDS    8                 /* SCPI children at once (they queue in pscpi) */
+#define MAX_SCPI_TCP 8                /* port 5025 connections */
+#define SCPI_TCP_LINE 4096
+#define REQ_MAX     8192
+#define IDLE_MS     30000
+#define KNOB_GAP_MS 250
+#define KEY_DOWN_MS 60
+
+/* ------------------------------------------------------------ front panel */
+/* names as in emu/suniv/README.md; evdev code = index + 1 */
+static const char *const KEYS[] = {
+    "menu", "f1", "f2", "f3", "f4", "f5", "page", "trigger", "save", "acquire",
+    "display", "horizontal", "decode", "utility", "ch1", "ch2", "math", "measure",
+    "auto", "single", "run", "force", "wavegen", "cursor", "key25", "help", "usb",
+    "default",
+    "ch1pos.push", "ch2pos.push", "hpos.push", "level.push", "multi.push",
+    "ch1scale.push", "ch2scale.push", "tbase.push",
+    "ch1pos+", "ch1pos-", "ch2pos+", "ch2pos-", "hpos+", "hpos-", "level+", "level-",
+    "multi+", "multi-", "ch1scale+", "ch1scale-", "ch2scale+", "ch2scale-", "tbase+", "tbase-",
+};
+#define N_KEYS ((int)(sizeof KEYS / sizeof KEYS[0]))
+
+static int key_code(const char *name)
+{
+    for (int i = 0; i < N_KEYS; i++) if (!strcmp(KEYS[i], name)) return i + 1;
+    return -1;
+}
+
+typedef struct { long long due; uint16_t code; uint8_t value; } kev_t;
+#define KQ 256
+static kev_t g_kq[KQ];
+static int g_kq_head, g_kq_n;
+static long long g_kq_tail;           /* when the last queued event is sent */
+static int g_kbd = -1;
+
+static long long now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static int kbd_open(void)
+{
+    if (g_kbd >= 0) return g_kbd;
+    DIR *d = opendir("/dev/input");
+    struct dirent *e;
+    while (d && (e = readdir(d))) {
+        if (strncmp(e->d_name, "event", 5)) continue;
+        char p[300], name[64] = "";
+        snprintf(p, sizeof p, "/dev/input/%s", e->d_name);
+        int fd = open(p, O_RDWR | O_CLOEXEC);
+        if (fd < 0) continue;
+        ioctl(fd, EVIOCGNAME(sizeof name - 1), name);
+        if (!strcmp(name, PANEL_NAME)) { g_kbd = fd; break; }
+        close(fd);
+    }
+    if (d) closedir(d);
+    return g_kbd;
+}
+
+static void kbd_send(int code, int value)
+{
+    if (kbd_open() < 0) return;
+    struct input_event ev[2];
+    memset(ev, 0, sizeof ev);
+    ev[0].type = EV_KEY; ev[0].code = code; ev[0].value = value;
+    ev[1].type = EV_SYN; ev[1].code = SYN_REPORT;
+    if (write(g_kbd, ev, sizeof ev) < 0) { close(g_kbd); g_kbd = -1; }
+}
+
+static int kq_push(long long due, int code, int value)
+{
+    if (g_kq_n >= KQ) return -1;
+    kev_t *k = &g_kq[(g_kq_head + g_kq_n++) % KQ];
+    k->due = due; k->code = code; k->value = value;
+    if (due > g_kq_tail) g_kq_tail = due;
+    return 0;
+}
+
+/* queue n presses of a key (knobs: n detents); hold_ms keeps a button down */
+static int key_queue(int code, int n, int hold_ms)
+{
+    int knob = code >= PANEL_KNOB_FIRST;
+    long long t = now_ms();
+    if (g_kq_n && g_kq_tail + KNOB_GAP_MS > t) t = g_kq_tail + KNOB_GAP_MS;
+    if (g_kq_n + 2 * n > KQ) return -1;
+    for (int i = 0; i < n; i++) {
+        kq_push(t, code, 1);
+        kq_push(t + (hold_ms > 0 ? hold_ms : knob ? 20 : KEY_DOWN_MS), code, 0);
+        t = g_kq_tail + KNOB_GAP_MS;
+    }
+    return 0;
+}
+
+/* send what is due; returns ms until the next event (-1: none) */
+static int kq_run(void)
+{
+    long long t = now_ms();
+    while (g_kq_n && g_kq[g_kq_head].due <= t) {
+        kbd_send(g_kq[g_kq_head].code, g_kq[g_kq_head].value);
+        g_kq_head = (g_kq_head + 1) % KQ; g_kq_n--;
+    }
+    if (!g_kq_n) return -1;
+    long long d = g_kq[g_kq_head].due - t;
+    return d > 1000 ? 1000 : (int)d;
+}
+
+/* ----------------------------------------------------------------- screen */
+static int g_fb = -1;
+static uint8_t *g_fbmem;
+static size_t g_fblen;
+static uint8_t *g_rle;                /* worst case: 4 bytes per pixel + header */
+static size_t g_rlecap;
+
+/* "<w u16><h u16><hash u32>" then runs of "<count u16><RGB565 u16>", little endian */
+static int screen_rle(uint32_t *hash_out, size_t *len_out)
+{
+    struct fb_var_screeninfo v;
+    struct fb_fix_screeninfo f;
+    if (g_fb < 0) {
+        g_fb = open("/dev/fb0", O_RDONLY | O_CLOEXEC);
+        if (g_fb < 0) return -1;
+        if (ioctl(g_fb, FBIOGET_FSCREENINFO, &f) || ioctl(g_fb, FBIOGET_VSCREENINFO, &v)) goto fail;
+        g_fblen = (size_t)f.line_length * v.yres_virtual;
+        g_fbmem = mmap(NULL, g_fblen, PROT_READ, MAP_SHARED, g_fb, 0);
+        if (g_fbmem == MAP_FAILED) { g_fbmem = NULL; goto fail; }
+    }
+    if (ioctl(g_fb, FBIOGET_FSCREENINFO, &f) || ioctl(g_fb, FBIOGET_VSCREENINFO, &v)) return -1;
+    int w = v.xres, h = v.yres, bpp = v.bits_per_pixel, stride = f.line_length;
+    if ((bpp != 16 && bpp != 32) || w <= 0 || h <= 0 || w > 2048 || h > 2048 ||
+        (size_t)stride * (v.yoffset + h) > g_fblen) return -1;
+    size_t need = 8 + (size_t)w * h * 4;
+    if (need > g_rlecap) {
+        free(g_rle); g_rle = malloc(need); g_rlecap = g_rle ? need : 0;
+        if (!g_rle) return -1;
+    }
+    uint8_t *o = g_rle + 8;
+    uint32_t hash = 2166136261u;
+    /* send what the panel shows: it swaps red and blue (panel_rb_swap) */
+    int sw = panel_rb_swap(), ri = sw ? 0 : 2, bi = sw ? 2 : 0;
+    uint16_t cur = 0; uint32_t run = 0;
+    for (int y = 0; y < h; y++) {
+        const uint8_t *row = g_fbmem + (size_t)(v.yoffset + y) * stride + (size_t)v.xoffset * (bpp / 8);
+        for (int x = 0; x < w; x++) {
+            uint16_t p;
+            if (bpp == 16) {
+                p = row[2 * x] | row[2 * x + 1] << 8;
+                if (sw) p = (uint16_t)((p & 0x1f) << 11 | (p & 0x07e0) | p >> 11);
+            } else {
+                const uint8_t *q = row + 4 * x;      /* XRGB8888 little endian: B G R X */
+                p = (uint16_t)((q[ri] & 0xf8) << 8 | (q[1] & 0xfc) << 3 | q[bi] >> 3);
+            }
+            if (p == cur && run && run < 0xffff) { run++; continue; }
+            if (run) {
+                o[0] = run; o[1] = run >> 8; o[2] = cur; o[3] = cur >> 8; o += 4;
+                hash = (hash ^ (run << 16 | cur)) * 16777619u;
+            }
+            cur = p; run = 1;
+        }
+    }
+    if (run) {
+        o[0] = run; o[1] = run >> 8; o[2] = cur; o[3] = cur >> 8; o += 4;
+        hash = (hash ^ (run << 16 | cur)) * 16777619u;
+    }
+    g_rle[0] = w; g_rle[1] = w >> 8; g_rle[2] = h; g_rle[3] = h >> 8;
+    for (int i = 0; i < 4; i++) g_rle[4 + i] = hash >> (8 * i);
+    *hash_out = hash;
+    *len_out = o - g_rle;
+    return 0;
+fail:
+    close(g_fb); g_fb = -1;
+    return -1;
+}
+
+/* -------------------------------------------- gzip (one fixed-Huffman block)
+ * Greedy LZ77 with a one-entry hash table: about level 1 of zlib, which makes
+ * the run-length frames 10..40 times smaller (8..15 KB a frame). */
+static uint32_t g_crc[256];
+static uint32_t crc32_buf(const uint8_t *p, size_t n)
+{
+    if (!g_crc[1])
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t c = i;
+            for (int k = 0; k < 8; k++) c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
+            g_crc[i] = c;
+        }
+    uint32_t c = ~0u;
+    while (n--) c = g_crc[(c ^ *p++) & 255] ^ (c >> 8);
+    return ~c;
+}
+
+typedef struct { uint8_t *o; size_t n; uint32_t bits; int nb; } bw_t;
+static void bw_put(bw_t *b, uint32_t v, int n)              /* LSB first */
+{
+    b->bits |= v << b->nb; b->nb += n;
+    while (b->nb >= 8) { b->o[b->n++] = (uint8_t)b->bits; b->bits >>= 8; b->nb -= 8; }
+}
+static void bw_code(bw_t *b, uint32_t code, int n)          /* Huffman codes: MSB first */
+{
+    uint32_t r = 0;
+    for (int i = 0; i < n; i++) r = r << 1 | (code >> i & 1);
+    bw_put(b, r, n);
+}
+static void put_sym(bw_t *b, int v)
+{
+    if (v < 144) bw_code(b, 0x30 + v, 8);
+    else if (v < 256) bw_code(b, 0x190 + v - 144, 9);
+    else if (v < 280) bw_code(b, v - 256, 7);
+    else bw_code(b, 0xc0 + v - 280, 8);
+}
+static const uint16_t LBASE[29] = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
+    35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 };
+static const uint8_t LEXT[29] = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3,
+    4, 4, 4, 4, 5, 5, 5, 5, 0 };
+static const uint16_t DBASE[30] = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
+    257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 };
+static const uint8_t DEXT[30] = { 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8,
+    9, 9, 10, 10, 11, 11, 12, 12, 13, 13 };
+
+#define HBITS 14
+static uint32_t g_head[1 << HBITS];
+static uint32_t hash3(const uint8_t *p)
+{
+    return ((uint32_t)p[0] << 16 | p[1] << 8 | p[2]) * 2654435761u >> (32 - HBITS);
+}
+
+/* out needs n * 9 / 8 + 64 bytes */
+static size_t gzip_buf(const uint8_t *in, size_t n, uint8_t *out)
+{
+    static const uint8_t hdr[10] = { 0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3 };
+    memcpy(out, hdr, sizeof hdr);
+    bw_t b = { out, sizeof hdr, 0, 0 };
+    bw_put(&b, 1, 1);                          /* last block */
+    bw_put(&b, 1, 2);                          /* fixed Huffman codes */
+    memset(g_head, 0xff, sizeof g_head);
+    for (size_t i = 0; i < n; ) {
+        size_t len = 0, dist = 0;
+        if (i + 3 <= n) {
+            uint32_t h = hash3(in + i), cand = g_head[h];
+            g_head[h] = (uint32_t)i;
+            if (cand != 0xffffffffu && i - cand <= 32768) {
+                size_t max = n - i < 258 ? n - i : 258;
+                while (len < max && in[i + len] == in[cand + len]) len++;
+                if (len < 3) len = 0; else dist = i - cand;
+            }
+        }
+        if (!len) { put_sym(&b, in[i++]); continue; }
+        int l = 28, d = 29;
+        while (LBASE[l] > len) l--;
+        while (DBASE[d] > dist) d--;
+        put_sym(&b, 257 + l);
+        if (LEXT[l]) bw_put(&b, (uint32_t)(len - LBASE[l]), LEXT[l]);
+        bw_code(&b, d, 5);
+        if (DEXT[d]) bw_put(&b, (uint32_t)(dist - DBASE[d]), DEXT[d]);
+        for (size_t k = i + 1; k < i + len && k < i + 4 && k + 3 <= n; k++) g_head[hash3(in + k)] = (uint32_t)k;
+        i += len;
+    }
+    put_sym(&b, 256);
+    if (b.nb) bw_put(&b, 0, 8 - b.nb);
+    uint32_t crc = crc32_buf(in, n);
+    for (int i = 0; i < 4; i++) out[b.n++] = (uint8_t)(crc >> (8 * i));
+    for (int i = 0; i < 4; i++) out[b.n++] = (uint8_t)(n >> (8 * i));
+    return b.n;
+}
+
+/* ----------------------------------------------------------------- clients */
+typedef struct {
+    int fd;
+    uint32_t ip;
+    char in[REQ_MAX + 1];
+    int inlen;
+    char *out;
+    size_t outlen, outpos, outcap;
+    int keep;
+    int handed;                       /* a child process answers: just close */
+    long long last;
+} client_t;
+
+static client_t g_cl[MAX_CLIENTS];
+static char g_password[64];
+static int g_ls = -1, g_sls = -1;     /* HTTP, SCPI TCP listeners */
+static pid_t g_kid[MAX_KIDS];
+static pid_t g_tkid[MAX_SCPI_TCP];
+static int g_sport;                   /* SCPI TCP port listening, 0 = none */
+static void client_close(client_t *c);
+
+static int out_put(client_t *c, const void *p, size_t n)
+{
+    if (c->outlen + n > c->outcap) {
+        size_t cap = c->outcap ? c->outcap : 4096;
+        while (cap < c->outlen + n) cap *= 2;
+        char *b = realloc(c->out, cap);
+        if (!b) return -1;
+        c->out = b; c->outcap = cap;
+    }
+    memcpy(c->out + c->outlen, p, n);
+    c->outlen += n;
+    return 0;
+}
+
+static void out_printf(client_t *c, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void out_printf(client_t *c, const char *fmt, ...)
+{
+    char b[1024];
+    va_list ap; va_start(ap, fmt);
+    int n = vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    if (n > (int)sizeof b - 1) n = sizeof b - 1;
+    if (n > 0) out_put(c, b, n);
+}
+
+static void reply(client_t *c, int code, const char *status, const char *type,
+                  const void *body, size_t len, const char *extra)
+{
+    out_printf(c, "HTTP/1.1 %d %s\r\nContent-Length: %zu\r\nCache-Control: no-store\r\n"
+                  "X-Content-Type-Options: nosniff\r\n%s%s%s%s%s\r\n",
+               code, status, len, type ? "Content-Type: " : "", type ? type : "",
+               type ? "\r\n" : "", extra ? extra : "", c->keep ? "" : "Connection: close\r\n");
+    if (len) out_put(c, body, len);
+}
+
+static void reply_text(client_t *c, int code, const char *status, const char *msg)
+{
+    reply(c, code, status, "text/plain; charset=utf-8", msg, strlen(msg), NULL);
+}
+
+/* JSON string body built in a growing buffer */
+typedef struct { char *b; size_t n, cap; } sbuf_t;
+static void sb_add(sbuf_t *s, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void sb_add(sbuf_t *s, const char *fmt, ...)
+{
+    for (;;) {
+        va_list ap; va_start(ap, fmt);
+        int n = vsnprintf(s->b ? s->b + s->n : NULL, s->b ? s->cap - s->n : 0, fmt, ap);
+        va_end(ap);
+        if (n < 0) return;
+        if (s->b && s->n + n < s->cap) { s->n += n; return; }
+        size_t cap = s->cap ? s->cap * 2 : 1024;
+        while (cap <= s->n + n) cap *= 2;
+        char *b = realloc(s->b, cap);
+        if (!b) return;
+        s->b = b; s->cap = cap;
+    }
+}
+static void sb_str(sbuf_t *s, const char *v)       /* JSON string literal */
+{
+    sb_add(s, "\"");
+    for (const unsigned char *p = (const unsigned char *)v; *p; p++) {
+        if (*p == '"' || *p == '\\') sb_add(s, "\\%c", *p);
+        else if (*p < 0x20) sb_add(s, "\\u%04x", *p);
+        else sb_add(s, "%c", *p);
+    }
+    sb_add(s, "\"");
+}
+static void reply_json(client_t *c, sbuf_t *s)
+{
+    reply(c, 200, "OK", "application/json", s->b ? s->b : "{}", s->b ? s->n : 2, NULL);
+    free(s->b);
+}
+
+/* ------------------------------------------------------------------- auth */
+static int b64val(int ch)
+{
+    if (ch >= 'A' && ch <= 'Z') return ch - 'A';
+    if (ch >= 'a' && ch <= 'z') return ch - 'a' + 26;
+    if (ch >= '0' && ch <= '9') return ch - '0' + 52;
+    if (ch == '+') return 62;
+    if (ch == '/') return 63;
+    return -1;
+}
+
+static int b64dec(const char *s, char *out, int max)
+{
+    int n = 0, bits = 0; uint32_t acc = 0;
+    for (; *s && *s != '='; s++) {
+        int v = b64val((unsigned char)*s);
+        if (v < 0) return -1;
+        acc = acc << 6 | v; bits += 6;
+        if (bits >= 8) { bits -= 8; if (n >= max - 1) return -1; out[n++] = (char)(acc >> bits); }
+    }
+    out[n] = 0;
+    return n;
+}
+
+static int auth_ok(const char *hdr)
+{
+    char dec[160];
+    if (!hdr || strncasecmp(hdr, "Basic ", 6) || b64dec(hdr + 6, dec, sizeof dec) < 0) return 0;
+    char *pw = strchr(dec, ':');
+    if (!pw || !g_password[0]) return 0;
+    *pw++ = 0;
+    size_t a = strlen(pw), b = strlen(g_password);
+    unsigned diff = (a != b) | (strcmp(dec, WEB_USER) != 0);
+    for (size_t i = 0; i < b; i++) diff |= (unsigned char)g_password[i] ^ (unsigned char)(i < a ? pw[i] : 0);
+    return !diff;
+}
+
+/* a few wrong passwords from one address: that address waits 30 s. The same
+ * wrong one again (a browser tab left open after the password changed keeps
+ * sending it) is not another guess and does not count. */
+static struct { uint32_t ip, last; int fails; long long until; } g_fail[16];
+static int fail_blocked(uint32_t ip)
+{
+    for (int i = 0; i < 16; i++)
+        if (g_fail[i].ip == ip && g_fail[i].fails >= 5 && g_fail[i].until > now_ms()) return 1;
+    return 0;
+}
+static uint32_t fnv(const char *p)
+{
+    uint32_t h = 2166136261u;
+    while (*p && *p != '\r' && *p != '\n') h = (h ^ (unsigned char)*p++) * 16777619u;   /* one header line */
+    return h;
+}
+static void fail_note(uint32_t ip, int ok, const char *cred)
+{
+    int slot = -1, old = 0;
+    for (int i = 0; i < 16; i++) {
+        if (g_fail[i].ip == ip) { slot = i; break; }
+        if (g_fail[i].until < g_fail[old].until) old = i;
+    }
+    if (ok) { if (slot >= 0) g_fail[slot].fails = 0; return; }
+    if (slot < 0) { slot = old; g_fail[slot].ip = ip; g_fail[slot].fails = 0; }
+    if (g_fail[slot].until < now_ms()) { g_fail[slot].fails = 0; g_fail[slot].last = 0; }
+    uint32_t h = fnv(cred);
+    if (g_fail[slot].fails && g_fail[slot].last == h) { g_fail[slot].until = now_ms() + 30000; return; }
+    g_fail[slot].last = h;
+    g_fail[slot].fails++;
+    g_fail[slot].until = now_ms() + 30000;
+}
+
+/* the password of the web page and of SSH user "admin": the file, or
+ * WEB_DEFAULT_PASSWORD (then also written to the file, 600) */
+void web_password_get(char *out, size_t n)
+{
+    FILE *f = fopen(WEB_PASSWORD_FILE, "r");
+    out[0] = 0;
+    if (f) {
+        if (fgets(out, (int)n, f)) out[strcspn(out, "\r\n")] = 0;
+        fclose(f);
+    }
+    if (out[0]) return;
+    snprintf(out, n, "%s", WEB_DEFAULT_PASSWORD);
+    mkdir(CONF_DIR, 0755);
+    mode_t old = umask(077);
+    f = fopen(WEB_PASSWORD_FILE ".new", "w");
+    if (f) {
+        fprintf(f, "%s\n", out);
+        if (fclose(f) == 0) rename(WEB_PASSWORD_FILE ".new", WEB_PASSWORD_FILE);
+        sync();
+    }
+    umask(old);
+}
+
+static void load_password(void) { web_password_get(g_password, sizeof g_password); }
+
+/* ------------------------------------------------------------------ helpers */
+static const char *hdr_get(const char *hdrs, const char *name)
+{
+    size_t n = strlen(name);
+    for (const char *l = hdrs; l && *l; ) {
+        if (!strncasecmp(l, name, n) && l[n] == ':') {
+            const char *v = l + n + 1;
+            while (*v == ' ') v++;
+            return v;
+        }
+        l = strchr(l, '\n');
+        if (l) l++;
+    }
+    return NULL;
+}
+
+/* value of k in "a=1&b=2" (url decoded into out) */
+static int form_get(const char *q, const char *k, char *out, size_t max)
+{
+    size_t kl = strlen(k);
+    for (const char *p = q; p && *p; ) {
+        if (!strncmp(p, k, kl) && p[kl] == '=') {
+            p += kl + 1;
+            size_t n = 0;
+            while (*p && *p != '&' && n < max - 1) {
+                int ch = *p++;
+                if (ch == '+') ch = ' ';
+                else if (ch == '%' && p[0] && p[1]) {
+                    char hx[3] = { p[0], p[1], 0 };
+                    ch = (int)strtol(hx, NULL, 16); p += 2;
+                }
+                out[n++] = (char)ch;
+            }
+            out[n] = 0;
+            return 1;
+        }
+        p = strchr(p, '&');
+        if (p) p++;
+    }
+    return 0;
+}
+
+static int proc_running(const char *comm)
+{
+    DIR *d = opendir("/proc");
+    struct dirent *e;
+    int found = 0;
+    while (d && !found && (e = readdir(d))) {
+        if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
+        char p[300], b[64] = "";
+        snprintf(p, sizeof p, "/proc/%s/comm", e->d_name);
+        FILE *f = fopen(p, "r");
+        if (!f) continue;
+        if (fgets(b, sizeof b, f)) b[strcspn(b, "\n")] = 0;
+        fclose(f);
+        found = !strcmp(b, comm);
+    }
+    if (d) closedir(d);
+    return found;
+}
+
+/* dsomod menu open: its screen replaces phoenix's */
+static int menu_open(void)
+{
+    return !proc_running("phoenix");
+}
+
+/* --------------------------------------------------------------- handlers */
+static void api_status(client_t *c)
+{
+    sbuf_t s = {0};
+    char m[32] = "", ser[32] = "";
+    sysinf_get("Model", m, sizeof m);
+    sysinf_get("Serial", ser, sizeof ser);
+    double up = 0;
+    FILE *f = fopen("/proc/uptime", "r");
+    if (f) { if (fscanf(f, "%lf", &up) != 1) up = 0; fclose(f); }
+    sb_add(&s, "{\"version\":"); sb_str(&s, DSOMOD_VERSION);
+    sb_add(&s, ",\"model\":"); sb_str(&s, m);
+    sb_add(&s, ",\"serial\":"); sb_str(&s, ser);
+    sb_add(&s, ",\"uptime\":%ld,\"phoenix\":%s,\"scpi\":%s,\"scpi_port\":%d,\"net\":{", (long)up,
+           proc_running("phoenix") ? "true" : "false", scpi_available() ? "true" : "false", g_sport);
+    f = fopen(NET_STATUS, "r");
+    char line[160]; int first = 1, neth = 0;
+    while (f && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char *eq = strchr(line, '=');
+        if (!eq || eq == line) continue;
+        *eq = 0;
+        char key[24];
+        if (!strcmp(line, "ETH")) snprintf(key, sizeof key, "ETH%d", neth++);
+        else snprintf(key, sizeof key, "%.23s", line);
+        sb_add(&s, first ? "" : ","); first = 0;
+        sb_str(&s, key); sb_add(&s, ":"); sb_str(&s, eq + 1);
+    }
+    if (f) fclose(f);
+    sb_add(&s, "}}");
+    reply_json(c, &s);
+}
+
+static void api_colors_get(client_t *c)
+{
+    conf_t cf = {0};
+    conf_load(&cf, COLORS_CONF);
+    sbuf_t s = {0};
+    sb_add(&s, "{\"slots\":[");
+    for (int i = 0; i < N_COLOR_SLOTS; i++) {
+        const color_slot_t *cs = &COLOR_SLOTS[i];
+        uint32_t v;
+        int set = colors_get(&cf, i, &v);
+        sb_add(&s, "%s{\"key\":", i ? "," : ""); sb_str(&s, cs->key);
+        sb_add(&s, ",\"label\":"); sb_str(&s, cs->label);
+        sb_add(&s, ",\"stock\":\"%06x\",\"value\":", cs->stock);
+        if (set) sb_add(&s, "\"%06x\"", v); else sb_add(&s, "null");
+        sb_add(&s, ",\"choices\":[");
+        for (int k = 0; k < cs->n; k++) {
+            sb_add(&s, "%s[", k ? "," : ""); sb_str(&s, cs->choices[k].name);
+            sb_add(&s, ",\"%06x\"]", cs->choices[k].rgb);
+        }
+        sb_add(&s, "]}");
+    }
+    sb_add(&s, "]}");
+    reply_json(c, &s);
+}
+
+static void api_colors_set(client_t *c, const char *body)
+{
+    conf_t cf = {0};
+    conf_load(&cf, COLORS_CONF);
+    for (int i = 0; i < N_COLOR_SLOTS; i++) {
+        char v[16];
+        if (!form_get(body, COLOR_SLOTS[i].key, v, sizeof v)) continue;
+        const char *p = v[0] == '#' ? v + 1 : v;
+        if (!strcmp(p, "stock")) p = "";
+        if (*p && (strlen(p) != 6 || strspn(p, "0123456789abcdefABCDEF") != 6)) {
+            reply_text(c, 400, "Bad Request", "colour must be RRGGBB or stock\n");
+            return;
+        }
+        char low[8]; size_t k = 0;
+        for (; p[k] && k < 6; k++) low[k] = (char)(p[k] >= 'A' && p[k] <= 'F' ? p[k] + 32 : p[k]);
+        low[k] = 0;
+        conf_set(&cf, COLOR_SLOTS[i].key, low);
+    }
+    if (colors_save(&cf)) { reply_text(c, 500, "Error", "cannot write " COLORS_CONF "\n"); return; }
+    reply_text(c, 200, "OK", "saved\n");
+}
+
+static void api_restart(client_t *c)
+{
+    if (menu_open()) {
+        reply_text(c, 409, "Conflict", "phoenix is not running (dsomod menu open?)\n");
+        return;
+    }
+    phoenix_stop();
+    signal(SIGPIPE, SIG_DFL);                  /* phoenix must not inherit SIG_IGN */
+    phoenix_start();
+    signal(SIGPIPE, SIG_IGN);
+    reply_text(c, 200, "OK", "phoenix restarted\n");
+}
+
+static void api_key(client_t *c, const char *body)
+{
+    char k[32], v[16];
+    if (!form_get(body, "k", k, sizeof k)) { reply_text(c, 400, "Bad Request", "k=?\n"); return; }
+    size_t kl = strlen(k);
+    if (kl && k[kl - 1] == ' ') k[kl - 1] = '+';    /* "k=tbase+" unencoded (curl -d) */
+    int code = key_code(k);
+    if (code < 0) { reply_text(c, 400, "Bad Request", "unknown key\n"); return; }
+    int n = form_get(body, "n", v, sizeof v) ? atoi(v) : 1;
+    int hold = form_get(body, "hold", v, sizeof v) ? atoi(v) : 0;
+    if (n < 1) n = 1;
+    if (n > 20) n = 20;
+    if (hold < 0 || hold > 6000 || code >= PANEL_KNOB_FIRST) hold = 0;
+    if (kbd_open() < 0) { reply_text(c, 503, "Unavailable", "no front panel input device\n"); return; }
+    if (key_queue(code, n, hold)) { reply_text(c, 503, "Busy", "key queue full\n"); return; }
+    reply_text(c, 200, "OK", "ok\n");
+}
+
+/* factory commands: serial number, model, EEPROM, calibration data */
+static int scpi_factory(const char *cmd, size_t n)
+{
+    char up[SCPI_TCP_LINE + 1];
+    size_t i = 0;
+    for (; i < n && cmd[i] && i < sizeof up - 1; i++) up[i] = (char)toupper((unsigned char)cmd[i]);
+    up[i] = 0;
+    return strstr(up, "PRIV") || strstr(up, "DDS:CAL") || strstr(up, "CLEA:EE") || i < n;
+}
+
+/* the web page: factory commands, or longer than 255 characters */
+static int scpi_refused(const char *cmd)
+{
+    size_t n = strlen(cmd);
+    return n > 255 || scpi_factory(cmd, n);
+}
+
+static void api_scpi(client_t *c, char *body)
+{
+    char cmd[256];
+    if (!form_get(body, "c", cmd, sizeof cmd) || !cmd[0]) { reply_text(c, 400, "Bad Request", "c=COMMAND\n"); return; }
+    if (scpi_refused(cmd)) { reply_text(c, 403, "Forbidden", "factory command (or longer than 255 characters): not from the web page\n"); return; }
+    long long t0 = now_ms();
+    char *ans; size_t n;
+    int rc = scpi_call(cmd, strlen(cmd), &ans, &n, 10000);
+    if (rc) {
+        char m[200]; snprintf(m, sizeof m, "%s\n", scpi_strerror(rc));
+        reply_text(c, rc == SCPI_NOSOCK ? 503 : 504, rc == SCPI_NOSOCK ? "Unavailable" : "Timeout", m);
+        return;
+    }
+    char extra[48]; snprintf(extra, sizeof extra, "X-SCPI-Ms: %lld\r\n", now_ms() - t0);
+    reply(c, 200, "OK", "application/octet-stream", ans ? ans : "", n, extra);
+    free(ans);
+}
+
+/* several queries for the settings / measurement panels */
+static void api_scpi_batch(client_t *c, char *body)
+{
+    sbuf_t s = {0};
+    sb_add(&s, "{\"a\":[");
+    int n = 0;
+    for (char *l = body, *e; l && *l && n < 48; l = e ? e + 1 : NULL, n++) {
+        e = strchr(l, '\n');
+        if (e) *e = 0;
+        size_t len = strcspn(l, "\r");
+        l[len] = 0;
+        if (n) sb_add(&s, ",");
+        char *ans = NULL; size_t an = 0;
+        int rc = !len || scpi_refused(l) ? SCPI_FAIL : scpi_call(l, len, &ans, &an, 8000);
+        if (rc == SCPI_NOSOCK) {
+            free(s.b);
+            reply_text(c, 503, "Unavailable", "SCPI not available\n");
+            return;
+        }
+        if (rc) { sb_add(&s, "null"); continue; }
+        if (an > 400) an = 400;                     /* panel values, not waveforms */
+        while (an && (ans[an - 1] == '\n' || ans[an - 1] == '\r')) an--;
+        if (ans) ans[an] = 0;
+        sb_str(&s, ans ? ans : "");
+        free(ans);
+    }
+    sb_add(&s, "]}");
+    reply_json(c, &s);
+}
+
+/* all automatic measurements (pscpi.c "#MEAS") */
+#define MEAS_CH    5
+#define MEAS_ITEMS 32
+static void api_meas(client_t *c, char *query)
+{
+    char m[64] = "", cmd[80];
+    if (query) form_get(query, "m", m, sizeof m);
+    for (char *p = m; *p; p++) if (*p == ',') *p = ' '; else if (!isxdigit((unsigned char)*p)) *p = 0;
+    int cl = snprintf(cmd, sizeof cmd, "#MEAS %s", m);
+    char *ans; size_t n;
+    int rc = scpi_call(cmd, (size_t)cl, &ans, &n, 10000);   /* (may wait behind a batch) */
+    if (rc) {
+        reply_text(c, rc == SCPI_NOSOCK ? 503 : 504, rc == SCPI_NOSOCK ? "Unavailable" : "Timeout",
+                   rc == SCPI_NOSOCK ? "SCPI not available\n" : "no answer\n");
+        return;
+    }
+    const uint8_t *a = (const uint8_t *)ans;
+    int st = n ? a[0] : -1;
+    if (st == 1 && n < 1 + MEAS_CH * (1 + 4 + 8 * MEAS_ITEMS)) st = -1;
+    sbuf_t s = {0};
+    sb_add(&s, "{\"state\":%d,\"ch\":[", st);
+    for (int ch = 0; st == 1 && ch < MEAS_CH; ch++) {
+        const uint8_t *p = a + 1 + ch * (1 + 4 + 8 * MEAS_ITEMS);
+        uint32_t mask = p[1] | p[2] << 8 | p[3] << 16 | (uint32_t)p[4] << 24;
+        if (ch) sb_add(&s, ",");
+        if (!p[0] || !mask) { sb_add(&s, "null"); continue; }
+        sb_add(&s, "[");
+        for (int i = 0; i < MEAS_ITEMS; i++) {
+            double v;
+            memcpy(&v, p + 5 + 8 * i, 8);
+            if (!(mask >> i & 1) || v != v || v > 1e30 || v < -1e30)    /* not computed, NaN, "no value" */
+                sb_add(&s, "%snull", i ? "," : "");
+            else sb_add(&s, "%s%.6g", i ? "," : "", v);
+        }
+        sb_add(&s, "]");
+    }
+    sb_add(&s, "]}");
+    free(ans);
+    reply_json(c, &s);
+}
+
+/* in a child: keep only the connection fd */
+static void child_setup(int keep)
+{
+    signal(SIGTERM, SIG_DFL); signal(SIGINT, SIG_DFL); signal(SIGHUP, SIG_DFL);
+    signal(SIGCHLD, SIG_DFL);
+    prctl(PR_SET_PDEATHSIG, SIGTERM);          /* the server is gone: so are we */
+    if (g_ls >= 0) close(g_ls);
+    if (g_sls >= 0) close(g_sls);
+    for (int i = 0; i < MAX_CLIENTS; i++) if (g_cl[i].fd >= 0 && g_cl[i].fd != keep) close(g_cl[i].fd);
+    if (g_kbd >= 0) { close(g_kbd); g_kbd = -1; }
+}
+
+/* fn(c, body) answers from a child process, which takes the connection over;
+ * the parent only closes it (c->handed). */
+static void in_child(client_t *c, void (*fn)(client_t *, char *), char *body)
+{
+    int slot = -1;
+    for (int i = 0; i < MAX_KIDS; i++) if (!g_kid[i]) { slot = i; break; }
+    if (slot < 0) { reply_text(c, 503, "Busy", "too many SCPI requests at once\n"); return; }
+    c->keep = 0;                                /* the child closes it after the answer */
+    pid_t p = fork();
+    if (p < 0) { reply_text(c, 503, "Busy", "fork failed\n"); return; }
+    if (p) { g_kid[slot] = p; c->handed = 1; return; }
+    child_setup(c->fd);
+    fn(c, body);
+    fcntl(c->fd, F_SETFL, fcntl(c->fd, F_GETFL) & ~O_NONBLOCK);
+    struct timeval tv = { 10, 0 };
+    setsockopt(c->fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    for (size_t off = 0; off < c->outlen; ) {
+        ssize_t w = write(c->fd, c->out + off, c->outlen - off);
+        if (w <= 0) break;
+        off += (size_t)w;
+    }
+    _exit(0);
+}
+
+static void kids_reap(void)
+{
+    pid_t p;
+    while ((p = waitpid(-1, NULL, WNOHANG)) > 0) {
+        for (int i = 0; i < MAX_KIDS; i++) if (g_kid[i] == p) g_kid[i] = 0;
+        for (int i = 0; i < MAX_SCPI_TCP; i++) if (g_tkid[i] == p) g_tkid[i] = 0;
+    }
+}
+
+/* ------------------------------------------------------------ SCPI over TCP */
+static int write_all(int fd, const void *p, size_t n)
+{
+    const char *b = p;
+    while (n) {
+        ssize_t w = write(fd, b, n);
+        if (w <= 0) { if (w < 0 && errno == EINTR) continue; return -1; }
+        b += w; n -= (size_t)w;
+    }
+    return 0;
+}
+
+/* one command line; -1: close the connection */
+static int scpi_tcp_one(int fd, const char *cmd, size_t len)
+{
+    static const char REFUSED[] = ":DSOMOD:FACTory:REFused";   /* -113 Undefined header */
+    if (scpi_factory(cmd, len)) { cmd = REFUSED; len = sizeof REFUSED - 1; }
+    char *ans; size_t n;
+    int rc = scpi_call(cmd, len, &ans, &n, 30000);
+    if (rc == SCPI_NOSOCK) return -1;          /* phoenix not running (dsomod menu?) */
+    if (rc) return 0;                          /* no answer in time: the client times out */
+    if (n && ans[n - 1] != '\n') ans[n++] = '\n';  /* scpi_call leaves room for its NUL */
+    int bad = n && write_all(fd, ans, n);
+    free(ans);
+    return bad ? -1 : 0;
+}
+
+static void scpi_tcp_session(int fd)
+{
+    int one = 1, idle = 60, intvl = 20, cnt = 3;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+    setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof one);      /* peer gone: end */
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof idle);
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &intvl, sizeof intvl);
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &cnt, sizeof cnt);
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
+    static char buf[SCPI_TCP_LINE + 1];
+    size_t have = 0;
+    int skip = 0;                              /* in a line that was too long */
+    for (;;) {
+        ssize_t r = read(fd, buf + have, SCPI_TCP_LINE - have);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) return;
+        have += (size_t)r;
+        char *p = buf, *e;
+        while ((e = memchr(p, '\n', (size_t)(buf + have - p)))) {
+            size_t len = (size_t)(e - p);
+            while (len && (p[len - 1] == '\r' || p[len - 1] == ' ' || p[len - 1] == '\t')) len--;
+            while (len && (*p == ' ' || *p == '\t')) { p++; len--; }
+            if (!skip && len && scpi_tcp_one(fd, p, len)) return;
+            skip = 0;
+            p = e + 1;
+        }
+        have -= (size_t)(p - buf);
+        memmove(buf, p, have);
+        if (have == SCPI_TCP_LINE) { have = 0; skip = 1; }   /* no command is that long: drop it */
+    }
+}
+
+static void scpi_tcp_accept(void)
+{
+    struct sockaddr_in ca; socklen_t cl = sizeof ca;
+    int fd = accept(g_sls, (struct sockaddr *)&ca, &cl);
+    if (fd < 0) return;
+    int slot = -1;
+    for (int i = 0; i < MAX_SCPI_TCP; i++) if (!g_tkid[i]) { slot = i; break; }
+    pid_t p = slot < 0 ? -1 : fork();
+    if (p == 0) {
+        child_setup(fd);
+        scpi_tcp_session(fd);
+        _exit(0);
+    }
+    if (p > 0) g_tkid[slot] = p;
+    else fprintf(stderr, "web: SCPI connection refused (%s)\n", slot < 0 ? "8 open already" : "fork failed");
+    close(fd);
+}
+
+static int scpi_tcp_listen(int port)
+{
+    int ls = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0), one = 1;
+    if (ls < 0) return -1;
+    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = INADDR_ANY };
+    if (bind(ls, (struct sockaddr *)&a, sizeof a) || listen(ls, 4)) {
+        fprintf(stderr, "web: SCPI port %d: %s (web page only)\n", port, strerror(errno));
+        close(ls);
+        return -1;
+    }
+    fcntl(ls, F_SETFL, O_NONBLOCK);
+    fprintf(stderr, "web: SCPI on TCP port %d\n", port);
+    return ls;
+}
+
+static void api_screen(client_t *c, const char *query, const char *hdrs)
+{
+    static uint8_t *gz;
+    static size_t gzcap;
+    uint32_t h; size_t len;
+    char since[16] = "";
+    if (query) form_get(query, "h", since, sizeof since);
+    if (screen_rle(&h, &len)) { reply_text(c, 503, "Unavailable", "no framebuffer\n"); return; }
+    char hx[16]; snprintf(hx, sizeof hx, "%08x", h);
+    if (!strcmp(hx, since)) { reply(c, 204, "No Content", NULL, NULL, 0, NULL); return; }
+    const char *ae = hdr_get(hdrs, "Accept-Encoding");
+    if (ae && strstr(ae, "gzip")) {
+        size_t need = len * 9 / 8 + 64;
+        if (need > gzcap) { free(gz); gz = malloc(need); gzcap = gz ? need : 0; }
+        if (gz) {
+            size_t n = gzip_buf(g_rle, len, gz);
+            reply(c, 200, "OK", "application/octet-stream", gz, n, "Content-Encoding: gzip\r\n");
+            return;
+        }
+    }
+    reply(c, 200, "OK", "application/octet-stream", g_rle, len, NULL);
+}
+
+/* one complete request in c->in (headers end at hend, body follows) */
+static void handle(client_t *c, char *hend, int blen)
+{
+    char *body = hend + 4;
+    body[blen] = 0;
+    *hend = 0;
+    char *sp1 = strchr(c->in, ' '), *sp2 = sp1 ? strchr(sp1 + 1, ' ') : NULL;
+    char *eol = strchr(c->in, '\n');
+    if (!sp1 || !sp2 || (eol && sp2 > eol)) { reply_text(c, 400, "Bad Request", "bad request\n"); c->keep = 0; return; }
+    *sp1 = 0; *sp2 = 0;
+    const char *method = c->in;
+    char *path = sp1 + 1, *query = strchr(path, '?');
+    if (query) *query++ = 0;
+    const char *hdrs = eol ? eol + 1 : "";
+    const char *conn = hdr_get(hdrs, "Connection");
+    c->keep = !(conn && !strncasecmp(conn, "close", 5)) && strstr(sp2 + 1, "HTTP/1.1");
+
+    if (fail_blocked(c->ip)) { reply_text(c, 429, "Too Many Requests", "wait 30 s\n"); c->keep = 0; return; }
+    const char *cred = hdr_get(hdrs, "Authorization");
+    int ok = auth_ok(cred);
+    if (cred) fail_note(c->ip, ok, cred);
+    if (!ok) {
+        const char *m = "password needed (dsomod menu: Network)\n";
+        reply(c, 401, "Unauthorized", "text/plain", m, strlen(m),
+              "WWW-Authenticate: Basic realm=\"dsomod scope\", charset=\"UTF-8\"\r\n");
+        return;
+    }
+    int get = !strcmp(method, "GET"), post = !strcmp(method, "POST");
+    if (post) {
+        const char *x = hdr_get(hdrs, "X-DSO");
+        if (!x || *x != '1') { reply_text(c, 403, "Forbidden", "missing X-DSO header\n"); return; }
+    }
+    if (get && !strcmp(path, "/")) {
+        static uint8_t *gz;                    /* the page, compressed once */
+        static size_t gzn;
+        const char *ae = hdr_get(hdrs, "Accept-Encoding");
+        if (!gz && (gz = malloc((sizeof WEB_HTML) * 9 / 8 + 64)))
+            gzn = gzip_buf((const uint8_t *)WEB_HTML, sizeof WEB_HTML - 1, gz);
+        if (gz && ae && strstr(ae, "gzip"))
+            reply(c, 200, "OK", "text/html; charset=utf-8", gz, gzn, "Content-Encoding: gzip\r\n");
+        else
+            reply(c, 200, "OK", "text/html; charset=utf-8", WEB_HTML, sizeof WEB_HTML - 1, NULL);
+    }
+    else if (get && !strcmp(path, "/api/screen")) api_screen(c, query, hdrs);
+    else if (get && !strcmp(path, "/api/status")) api_status(c);
+    else if (get && !strcmp(path, "/api/colors")) api_colors_get(c);
+    else if (post && !strcmp(path, "/api/colors")) api_colors_set(c, body);
+    else if (post && !strcmp(path, "/api/key")) api_key(c, body);
+    else if (post && !strcmp(path, "/api/restart")) api_restart(c);
+    else if (post && !strcmp(path, "/api/scpi")) in_child(c, api_scpi, body);
+    else if (post && !strcmp(path, "/api/scpi/batch")) in_child(c, api_scpi_batch, body);
+    else if (get && !strcmp(path, "/api/meas")) in_child(c, api_meas, query);
+    else if (get || post) reply_text(c, 404, "Not Found", "not found\n");
+    else { reply_text(c, 405, "Method Not Allowed", "GET or POST\n"); c->keep = 0; }
+}
+
+/* returns 1 when a whole request was handled */
+static int try_request(client_t *c)
+{
+    c->in[c->inlen] = 0;
+    char *hend = strstr(c->in, "\r\n\r\n");
+    if (!hend) {
+        if (c->inlen >= REQ_MAX) { reply_text(c, 431, "Too Large", "headers too large\n"); c->keep = 0; return 1; }
+        return 0;
+    }
+    char save = hend[0]; hend[0] = 0;
+    const char *cl = hdr_get(strchr(c->in, '\n') ? strchr(c->in, '\n') + 1 : "", "Content-Length");
+    hend[0] = save;
+    long blen = cl ? strtol(cl, NULL, 10) : 0;
+    int hlen = (int)(hend - c->in) + 4;
+    if (blen < 0 || hlen + blen > REQ_MAX) { reply_text(c, 413, "Too Large", "body too large\n"); c->keep = 0; return 1; }
+    if (c->inlen < hlen + blen) return 0;
+    int extra = c->inlen - hlen - (int)blen;
+    char rest[REQ_MAX + 1];
+    if (extra > 0) memcpy(rest, c->in + hlen + blen, extra);   /* pipelined next request */
+    handle(c, hend, (int)blen);
+    if (c->handed) { client_close(c); return 1; }  /* a child answers this one */
+    if (extra > 0) memcpy(c->in, rest, extra);
+    c->inlen = extra > 0 ? extra : 0;
+    return 1;
+}
+
+static void client_close(client_t *c)
+{
+    if (c->fd >= 0) close(c->fd);
+    free(c->out);
+    memset(c, 0, sizeof *c);
+    c->fd = -1;
+}
+
+static volatile sig_atomic_t g_stop;
+static void on_term(int s) { g_stop = s; }
+static void on_chld(int s) { (void)s; }         /* wakes poll(): reap at once */
+static void on_crash(int s)
+{
+    static const char m[] = "web: crashed (signal ";
+    char b[sizeof m + 8];
+    memcpy(b, m, sizeof m - 1);
+    int n = sizeof m - 1;
+    if (s >= 10) b[n++] = '0' + s / 10;
+    b[n++] = '0' + s % 10; b[n++] = ')'; b[n++] = '\n';
+    if (write(2, b, n) < 0) {}
+    _exit(128 + s);
+}
+
+int cmd_web(int argc, char **argv)
+{
+    int port = 80, sport = 5025;
+    const char *pidfile = NULL;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-p") && i + 1 < argc) port = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-s") && i + 1 < argc) sport = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-P") && i + 1 < argc) pidfile = argv[++i];
+        else { fprintf(stderr, "usage: dsomod web [-p PORT] [-s SCPI_PORT, 0 = off] [-P PIDFILE]\n"); return 2; }
+    }
+    signal(SIGPIPE, SIG_IGN);
+    signal(SIGTERM, on_term);
+    signal(SIGINT, on_term);
+    signal(SIGHUP, on_term);
+    signal(SIGCHLD, on_chld);
+    signal(SIGSEGV, on_crash);
+    signal(SIGBUS, on_crash);
+    signal(SIGILL, on_crash);
+    signal(SIGABRT, on_crash);
+    load_password();
+    if (!g_password[0]) return 1;
+
+    int ls = g_ls = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    int one = 1;
+    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = INADDR_ANY };
+    if (ls < 0 || bind(ls, (struct sockaddr *)&a, sizeof a) || listen(ls, 8)) {
+        fprintf(stderr, "web: port %d: %s\n", port, strerror(errno));
+        return 1;
+    }
+    fcntl(ls, F_SETFL, O_NONBLOCK);
+    if (sport > 0 && sport < 65536 && sport != port && (g_sls = scpi_tcp_listen(sport)) >= 0) g_sport = sport;
+    if (pidfile) { FILE *f = fopen(pidfile, "w"); if (f) { fprintf(f, "%d\n", (int)getpid()); fclose(f); } }
+    fprintf(stderr, "web: listening on port %d\n", port);
+    for (int i = 0; i < MAX_CLIENTS; i++) { memset(&g_cl[i], 0, sizeof g_cl[i]); g_cl[i].fd = -1; }
+
+    while (!g_stop) {
+        struct pollfd pf[MAX_CLIENTS + 2];
+        int map[MAX_CLIENTS + 2], n = 0;
+        pf[n].fd = ls; pf[n].events = POLLIN; map[n++] = -1;
+        if (g_sls >= 0) { pf[n].fd = g_sls; pf[n].events = POLLIN; map[n++] = -2; }
+        for (int i = 0; i < MAX_CLIENTS; i++) {
+            client_t *c = &g_cl[i];
+            if (c->fd < 0) continue;
+            pf[n].fd = c->fd;
+            pf[n].events = c->outpos < c->outlen ? POLLOUT : POLLIN;
+            map[n++] = i;
+        }
+        int kt = kq_run();
+        int to = kt >= 0 ? kt : 1000;
+        int pr = poll(pf, n, to), perr = errno;
+        kids_reap();                                /* (sets errno) */
+        if (pr < 0) {
+            if (perr == EINTR) continue;            /* SIGCHLD: revents not set */
+            errno = perr;
+            fprintf(stderr, "web: poll: %s\n", strerror(errno));
+            break;
+        }
+        long long t = now_ms();
+        for (int k = 0; k < n; k++) {
+            if (map[k] == -2) { if (pf[k].revents & POLLIN) scpi_tcp_accept(); continue; }
+            if (map[k] < 0) {
+                if (!(pf[k].revents & POLLIN)) continue;
+                struct sockaddr_in ca; socklen_t cl = sizeof ca;
+                int fd = accept(ls, (struct sockaddr *)&ca, &cl);
+                if (fd < 0) continue;
+                int slot = -1;
+                for (int i = 0; i < MAX_CLIENTS; i++) if (g_cl[i].fd < 0) { slot = i; break; }
+                if (slot < 0) {                       /* full: drop the idlest */
+                    slot = 0;
+                    for (int i = 1; i < MAX_CLIENTS; i++) if (g_cl[i].last < g_cl[slot].last) slot = i;
+                    client_close(&g_cl[slot]);
+                }
+                fcntl(fd, F_SETFL, O_NONBLOCK);
+                fcntl(fd, F_SETFD, FD_CLOEXEC);
+                g_cl[slot].fd = fd; g_cl[slot].ip = ca.sin_addr.s_addr; g_cl[slot].last = t;
+                continue;
+            }
+            client_t *c = &g_cl[map[k]];
+            if (pf[k].revents & (POLLERR | POLLHUP | POLLNVAL) && !(pf[k].revents & POLLIN)) { client_close(c); continue; }
+            if (pf[k].revents & POLLOUT) {
+                ssize_t w = write(c->fd, c->out + c->outpos, c->outlen - c->outpos);
+                if (w < 0 && errno != EAGAIN) { client_close(c); continue; }
+                if (w > 0) { c->outpos += w; c->last = t; }
+                if (c->outpos >= c->outlen) {
+                    c->outpos = c->outlen = 0;
+                    if (!c->keep) { client_close(c); continue; }
+                    if (c->inlen) try_request(c);     /* pipelined */
+                }
+            } else if (pf[k].revents & POLLIN) {
+                ssize_t r = read(c->fd, c->in + c->inlen, REQ_MAX - c->inlen);
+                if (r <= 0) { if (r == 0 || errno != EAGAIN) client_close(c); continue; }
+                c->inlen += r; c->last = t;
+                try_request(c);
+            }
+        }
+        for (int i = 0; i < MAX_CLIENTS; i++)
+            if (g_cl[i].fd >= 0 && t - g_cl[i].last > IDLE_MS) client_close(&g_cl[i]);
+    }
+    if (g_stop) fprintf(stderr, "web: stopped (signal %d)\n", (int)g_stop);
+    for (int i = 0; i < MAX_CLIENTS; i++) if (g_cl[i].fd >= 0) client_close(&g_cl[i]);
+    for (int i = 0; i < MAX_SCPI_TCP; i++) if (g_tkid[i]) kill(g_tkid[i], SIGTERM);
+    if (g_sls >= 0) close(g_sls);
+    close(ls);
+    if (pidfile) unlink(pidfile);
+    return 0;
+}

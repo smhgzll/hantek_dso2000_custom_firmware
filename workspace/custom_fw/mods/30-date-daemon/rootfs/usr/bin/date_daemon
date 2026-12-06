@@ -1,0 +1,33 @@
+#!/bin/sh
+# date_daemon - keeps the clock across reboots (the scope has no RTC battery)
+# and sets it from a file named "date" on the USB stick (its timestamp is used).
+# dsomod rewrite of DavidAlfa's "Date Daemon", same behaviour, but:
+#   - no processes started while idle (the original ran 3-4 "date" every 5 s)
+#   - saved time is written to flash once a minute without flooding dmesg
+T=/tmp/date_daemon.tick
+[ -f /etc/last_date_stamp ] || touch /etc/last_date_stamp
+if [ -f /etc/last_date ]; then
+  date -s "$(date -r /etc/last_date +'%Y-%m-%d %T')" >/dev/null
+else
+  touch /etc/last_date
+fi
+STAMP=$(date -r /etc/last_date_stamp +%s)
+rm -f "$T"; mkfifo "$T"; exec 3<> "$T"
+n=0
+while :; do
+  if [ -f /mnt/udisk/date ]; then
+    NEW=$(date -r /mnt/udisk/date +%s)
+    if [ "$NEW" != "$STAMP" ]; then
+      STAMP=$NEW
+      NEW=$(date -r /mnt/udisk/date +'%Y-%m-%d %T')
+      touch -d "$NEW" /etc/last_date_stamp
+      touch -d "$NEW" /etc/last_date
+      date -s "$NEW" >/dev/null
+      echo "Date Daemon: Updated system time to \"$(date)\"" > /dev/kmsg
+      n=0
+    fi
+  fi
+  n=$((n + 1))
+  if [ $n -ge 12 ]; then n=0; touch /etc/last_date; fi     # every ~60 s
+  read -t 5 _x <&3
+done

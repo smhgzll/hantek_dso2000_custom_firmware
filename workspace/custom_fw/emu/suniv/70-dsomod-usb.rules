@@ -1,0 +1,9 @@
+# Lets the logged-in desktop user open the WiFi dongles used with
+# HOSTUSB=<vid:pid> suniv/run.sh (QEMU usb-host in a rootless container).
+# uaccess: an ACL for the user at the seat, nothing for other users.
+# Install (as root), then unplug and replug the dongles:
+#   sudo cp 70-dsomod-usb.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload
+# The name must sort before 73-seat-late.rules, which applies uaccess.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0cf3", ATTR{idProduct}=="9271", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="148f", ATTR{idProduct}=="5370", TAG+="uaccess"

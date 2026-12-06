@@ -1,0 +1,912 @@
+/*
+ * Hantek DSO2C10/DSO2D10 acquisition FPGA (Gowin GW2A-18) on SPI1.
+ *
+ * Configuration port, SPI1 CS1 (spi-fpga-tn652.ko, run by cfg_fpga with
+ * psram_board_test.fs.bin from load_fpga_kb.sh). Gowin SSPI commands, each
+ * in its own chip-select frame, 1-byte dummy "clock" frames in between:
+ *   0x11 READ ID (the next frame reads the 32-bit IDCODE)
+ *   0x15 ENABLE CONFIG, 0x3B WRITE SRAM (following frames: the bitstream,
+ *   20480 bytes each), 0x3A DISABLE CONFIG
+ * The driver then waits up to 10 ms for CONF_DONE (PE6). Without it the
+ * module logs "FPGA CONFIGURE timeout", keeps gpio135 (PE7) requested and
+ * phoenix's sysfs accesses to that pin fail ("gpio_output:open ... error").
+ * nCONFIG (PE5) low clears the configuration.
+ *
+ * Run-time port, SPI1 CS0 (/dev/spidev1.0, 50 MHz, one full-duplex
+ * transfer per frame; phoenix also pulses PE7 low around each frame).
+ * From phoenix's code (stripped; addresses of the 20250418 build):
+ *   A8 rr hh ll        write register rr = hhll            (bf6a8)
+ *   A0 rr<<2 x x ...   read: rx[2..3] = register rr, little endian;
+ *                      longer reads continue with rr+1...  (bf3f0, bf43c)
+ *   A4 00 00           command                              (bf3bc)
+ *   A9 ...             bulk write, 2048-byte chunks        (bf2d4)
+ *   A1 A2 A3 A5 A7 a2 a1 a0 p q   bulk read of acquisition memory at a
+ *                      24-bit address, rx length n + 16    (bf240)
+ * Known registers: the self test (9da60) writes 0x5a5a to 30 and expects
+ * it back from 17; register 13 bit 11 = FPGA PLL locked, bit 6 = ADC PLL
+ * locked, bit 1 = a capture is ready (b6004). Phoenix polls bit 1 about
+ * every 0.6 s; once it is set it loops: reads 13, 14, 15, then one A1 bulk
+ * read of 4000 samples per enabled channel at base + channel (CH1
+ * 0x012080, CH2 0x012081 at 500 kSa/s), about 11 times a second.
+ * Timing: 0x0f:0x0e:0x0d = pre-trigger time, 0x12:0x11:0x10 = post-trigger
+ * time, both in 125 MHz clocks (48 bit); 3:2 = 125 MHz / rate - 1 at slow
+ * rates. Writing 0x7f starts the next capture (5c0e4,
+ * 5c5ec, 5c6c0: once per capture). Register 0x2c bit 0 = auto trigger
+ * (Trigger > Mode Auto; 0 for Normal and Single), bit 2 scan (YT at
+ * >= 100 ms/div), bit 1 roll (Horizontal > Mode > ROLL): in both phoenix
+ * polls 13 bits 7-10 (> 2 to start) and reads the new part of a
+ * 0x14000-byte ring (CH1/CH2 interleaved) up to the write pointer in 14
+ * (8-byte units). Its acquisition mode (0x9b96f8 + 48) is 2 for scan:
+ * after 4000 samples it starts the next capture with 0x7f (5c594) and
+ * the ring starts over; 1 for roll: it reads the ring endlessly (b9a44).
+ * Edge trigger: 0x13/0x14 CH1 and 0x15/0x16 CH2 levels in ADC codes,
+ * 0x1f source (bits 2-3) and slope (bits 5-6), 0x2f bit 7 Force Trig;
+ * 13 bit 0 = triggered (phoenix's "TD" / "AUTO" label, 56994), bits 7-10
+ * = 1 pre-trigger, 2 waiting for the trigger. Front end: 0x7a relays and
+ * gain (both channels), 0x27/0x3e channel zero, 0x00 bits 2-3 channels on
+ * (fpga_input, fpga_single).
+ * Model: with "acquire" on (default, also settable at run time) captures
+ * run on the virtual clock with an edge trigger on test signals (CH1
+ * sine, CH2 square, 1 kHz or "freq-millihz") at the programmed rate; at
+ * slow time bases the ring write pointer runs. The signals go through a
+ * calibrated front end (volts/div, position, DC/AC/GND). There is no
+ * holdoff, other trigger types, bandwidth limit or deep memory.
+ * Everything else reads 0 unless set with "poke". debug=1 logs every
+ * frame (identical frames in a row folded into one line).
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+#include "qemu/osdep.h"
+#include <math.h>
+#include "qapi/error.h"
+#include "qemu/bswap.h"
+#include "qemu/log.h"
+#include "qemu/module.h"
+#include "qemu/timer.h"
+#include "hw/core/irq.h"
+#include "hw/core/qdev-properties.h"
+#include "hw/misc/hantek-dso-fpga.h"
+
+#define GW_READ_ID          0x11
+#define GW_ENABLE_CONFIG    0x15
+#define GW_WRITE_SRAM       0x3b
+#define GW_DISABLE_CONFIG   0x3a
+#define GW_SYNC             0xffffa5c3u     /* preamble end + sync word */
+#define GW_MIN_BITSTREAM    500             /* the driver refuses less */
+
+#define DPRINTF(s, lvl, fmt, ...) do {                              \
+        if ((s)->debug >= (lvl)) {                                  \
+            qemu_log("dso-fpga: " fmt "\n", ## __VA_ARGS__);         \
+        }                                                           \
+    } while (0)
+
+/* ------------------------------------------------------------ config port */
+
+static void fpga_cfg_set_done(HantekDsoFpgaCfgState *s, bool done)
+{
+    s->configured = done;
+    qemu_set_irq(s->done, done);
+}
+
+static void fpga_cfg_clear(HantekDsoFpgaCfgState *s)
+{
+    s->enabled = s->writing = s->id_next = false;
+    fpga_cfg_set_done(s, false);
+}
+
+static uint32_t fpga_cfg_transfer(SSIPeripheral *ss, uint32_t tx)
+{
+    HantekDsoFpgaCfgState *s = HANTEK_DSO_FPGA_CFG(ss);
+    uint32_t pos = s->frame_pos++;
+    uint8_t rx = 0xff;
+
+    if (pos == 0) {
+        s->cmd = tx;
+    }
+    if (s->writing) {
+        s->bits_len++;
+        s->sync = (s->sync << 8) | (tx & 0xff);
+        if (s->sync == GW_SYNC) {
+            s->sync_seen = true;
+        }
+    } else if (s->id_next && pos < 4) {
+        rx = s->id[pos];                    /* frame after READ ID */
+    } else if (s->cmd == GW_READ_ID && pos >= 4 && pos < 8) {
+        rx = s->id[pos - 4];                /* READ ID + read in one frame */
+    }
+    return rx;
+}
+
+static void fpga_cfg_frame_end(HantekDsoFpgaCfgState *s)
+{
+    uint32_t len = s->frame_pos;
+
+    if (len == 0) {
+        return;
+    }
+    if (s->writing) {
+        /* bitstream frames are 20480 bytes (and the rest); the commands
+         * around them are 1-byte dummies and the 2-byte DISABLE CONFIG */
+        if (len <= 4 && s->cmd == GW_DISABLE_CONFIG) {
+            s->writing = s->enabled = false;
+            fpga_cfg_set_done(s, s->sync_seen &&
+                              s->bits_len >= GW_MIN_BITSTREAM);
+            DPRINTF(s, 1, "config: %u bitstream bytes, sync %s -> %s",
+                    s->bits_len, s->sync_seen ? "found" : "MISSING",
+                    s->configured ? "CONF_DONE" : "not configured");
+        }
+        return;
+    }
+    if (s->id_next && len >= 4) {
+        s->id_next = false;
+        DPRINTF(s, 1, "config: IDCODE read");
+        return;
+    }
+    switch (s->cmd) {
+    case GW_READ_ID:
+        s->id_next = len <= 4;
+        break;
+    case GW_ENABLE_CONFIG:
+        if (len >= 2) {
+            fpga_cfg_set_done(s, false);
+            s->enabled = true;
+            DPRINTF(s, 1, "config: enable");
+        }
+        break;
+    case GW_WRITE_SRAM:
+        if (s->enabled && len >= 2) {
+            s->writing = true;
+            s->bits_len = 0;
+            s->sync = 0;
+            s->sync_seen = false;
+        }
+        break;
+    case GW_DISABLE_CONFIG:
+        if (len >= 2) {
+            s->enabled = false;
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static int fpga_cfg_set_cs(SSIPeripheral *ss, bool level)
+{
+    HantekDsoFpgaCfgState *s = HANTEK_DSO_FPGA_CFG(ss);
+
+    if (level) {                /* deselected: frame complete */
+        fpga_cfg_frame_end(s);
+    }
+    s->frame_pos = 0;
+    return 0;
+}
+
+static void fpga_cfg_nconfig(void *opaque, int n, int level)
+{
+    HantekDsoFpgaCfgState *s = opaque;
+
+    if (s->nconfig && !level) {
+        DPRINTF(s, 1, "config: nCONFIG pulse, configuration cleared");
+        fpga_cfg_clear(s);
+    }
+    s->nconfig = level;
+}
+
+static void fpga_cfg_reset(DeviceState *dev)
+{
+    HantekDsoFpgaCfgState *s = HANTEK_DSO_FPGA_CFG(dev);
+
+    s->nconfig = true;
+    s->frame_pos = 0;
+    s->bits_len = 0;
+    fpga_cfg_clear(s);
+}
+
+static void fpga_cfg_realize(SSIPeripheral *ss, Error **errp)
+{
+    HantekDsoFpgaCfgState *s = HANTEK_DSO_FPGA_CFG(ss);
+
+    stl_be_p(s->id, HANTEK_FPGA_IDCODE);
+    qdev_init_gpio_out_named(DEVICE(ss), &s->done, "conf-done", 1);
+    qdev_init_gpio_in_named(DEVICE(ss), fpga_cfg_nconfig, "nconfig", 1);
+}
+
+static const Property fpga_cfg_props[] = {
+    DEFINE_PROP_UINT32("debug", HantekDsoFpgaCfgState, debug, 0),
+};
+
+static void fpga_cfg_class_init(ObjectClass *klass, const void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(klass);
+    SSIPeripheralClass *k = SSI_PERIPHERAL_CLASS(klass);
+
+    k->realize = fpga_cfg_realize;
+    k->transfer = fpga_cfg_transfer;
+    k->set_cs = fpga_cfg_set_cs;
+    k->cs_polarity = SSI_CS_LOW;
+    device_class_set_legacy_reset(dc, fpga_cfg_reset);
+    device_class_set_props(dc, fpga_cfg_props);
+    dc->desc = "Hantek DSO FPGA configuration port (Gowin SSPI)";
+    dc->user_creatable = false;
+}
+
+/* ---------------------------------------------------------- run-time port */
+
+static uint8_t fpga_last[HANTEK_FPGA_LOG_BYTES];
+static uint32_t fpga_last_len, fpga_repeat;
+
+static void fpga_log_frame(HantekDsoFpgaState *s)
+{
+    uint32_t n = MIN(s->frame_len, HANTEK_FPGA_LOG_BYTES);
+    GString *hex;
+
+    if (s->frame_len == fpga_last_len && !memcmp(s->frame_tx, fpga_last, n)) {
+        fpga_repeat++;
+        return;
+    }
+    if (fpga_repeat) {
+        qemu_log("dso-fpga:   (same frame %u more times)\n", fpga_repeat);
+        fpga_repeat = 0;
+    }
+    hex = g_string_new(NULL);
+    for (uint32_t i = 0; i < n; i++) {
+        g_string_append_printf(hex, " %02x", s->frame_tx[i]);
+    }
+    if (s->frame_tx[0] == 0xa0 && s->frame_len >= 4) {
+        g_string_append_printf(hex, " -> 0x%04x", s->rd_value);
+    }
+    qemu_log("dso-fpga: #%" PRIu64 " pe7=%d len %u tx%s%s\n", s->frames,
+             s->cs_aux, s->frame_len, hex->str,
+             s->frame_len > n ? " ..." : "");
+    g_string_free(hex, true);
+    memcpy(fpga_last, s->frame_tx, n);
+    fpga_last_len = s->frame_len;
+}
+
+#define FPGA_OP_READ        0xa0
+#define FPGA_OP_WRITE       0xa8
+#define FPGA_R_STATUS       13
+#define FPGA_R_RING_WP      14      /* scan/roll: write pointer, 8 bytes */
+#define FPGA_R_SCRATCH      17
+#define FPGA_W_CHANNELS     0x00    /* bit 2 CH1 on, bit 3 CH2 on */
+#define FPGA_W_DIV          0x02    /* .. 0x03: 125 MHz / rate - 1 */
+#define FPGA_W_PRE          0x0d    /* .. 0x0f: pre-trigger, clocks */
+#define FPGA_W_POST         0x10    /* .. 0x12: post-trigger, clocks */
+#define FPGA_W_SCRATCH      30
+#define FPGA_W_LEVEL        0x13    /* .. 0x16: CH1, CH2 trigger levels */
+#define FPGA_W_TRIG         0x1f    /* bits 2-3 source, 5-6 slope */
+#define FPGA_W_ZERO1        0x27    /* bits 4-15: CH1 zero, ADC code */
+#define FPGA_W_MODE         0x2c    /* 1 = auto, 3 = roll, 5 = scan */
+#define FPGA_W_FORCE        0x2f    /* bit 7: force a trigger */
+#define FPGA_W_ZERO2        0x3e    /* bits 4-15: CH2 zero */
+#define FPGA_W_AFE          0x7a    /* front end, CH1 low byte, CH2 high */
+#define FPGA_W_RESTART      0x7f    /* start the next capture */
+#define FPGA_MODE_AUTO      BIT(0)  /* trigger by itself after a while */
+#define FPGA_MODE_ROLL      BIT(1)
+#define FPGA_MODE_SCAN      BIT(2)
+#define FPGA_FORCE          BIT(7)
+#define FPGA_ST_TRIGGERED   BIT(0)  /* the capture had a real trigger */
+#define FPGA_ST_DATA_READY  BIT(1)  /* a capture can be read */
+#define FPGA_ST_ADC_PLL     BIT(6)
+#define FPGA_ST_STATE       0x0780  /* bits 7-10; scan/roll need > 2 */
+#define FPGA_ST_STATE_PRE   0x0080  /* 1: filling the pre-trigger part */
+#define FPGA_ST_STATE_WAIT  0x0100  /* 2: waiting for the trigger */
+#define FPGA_ST_STATE_RING  0x0180
+#define FPGA_ST_FPGA_PLL    BIT(11)
+#define FPGA_RING_BYTES     0x14000 /* CH1/CH2 bytes interleaved */
+#define FPGA_CH1_ON         BIT(2)  /* in FPGA_W_CHANNELS */
+#define FPGA_CH2_ON         BIT(3)
+
+/*
+ * Capture timing, in 125 MHz clocks: pre-trigger and post-trigger times.
+ * At 4K memory a capture is 4080 samples, 2048 before the trigger and
+ * 2032 after it with the trigger mid-screen; the horizontal position
+ * moves time from one to the other (5 us/div, 0 / 3.7 us: 0x1400 + 0x13d8,
+ * 0x1231 + 0x15a6 clocks), the sum stays.
+ */
+#define FPGA_CLOCK_NS       8
+#define FPGA_CAPTURE        4080
+#define FPGA_PRE_SAMPLES    2048
+#define FPGA_POST_SAMPLES   (FPGA_CAPTURE - FPGA_PRE_SAMPLES)
+
+static uint64_t fpga_wreg48(HantekDsoFpgaState *s, unsigned reg)
+{
+    return ((uint64_t)s->wreg[reg + 2] << 32) |
+           ((uint64_t)s->wreg[reg + 1] << 16) | s->wreg[reg];
+}
+
+/* sample period, seconds */
+static double fpga_ts(HantekDsoFpgaState *s)
+{
+    uint64_t pre = fpga_wreg48(s, FPGA_W_PRE);
+    uint64_t post = fpga_wreg48(s, FPGA_W_POST);
+    uint32_t div = (s->wreg[FPGA_W_DIV + 1] << 16) | s->wreg[FPGA_W_DIV];
+
+    if (pre && post) {
+        return (pre + post) * FPGA_CLOCK_NS * 1e-9 / FPGA_CAPTURE;
+    }
+    if (pre) {
+        return pre * FPGA_CLOCK_NS * 1e-9 / FPGA_PRE_SAMPLES;
+    }
+    /* roll mode at power-on programs only the divider (one clock a step) */
+    return (div ? div + 1.0 : 250) * FPGA_CLOCK_NS * 1e-9;  /* 500 kSa/s */
+}
+
+/* pre-/post-trigger time, seconds */
+static double fpga_part(HantekDsoFpgaState *s, unsigned reg, unsigned dflt)
+{
+    uint64_t clocks = fpga_wreg48(s, reg);
+
+    return clocks ? clocks * FPGA_CLOCK_NS * 1e-9 : dflt * fpga_ts(s);
+}
+
+static bool fpga_ring_mode(HantekDsoFpgaState *s)
+{
+    return s->acquire &&
+        (s->wreg[FPGA_W_MODE] & (FPGA_MODE_ROLL | FPGA_MODE_SCAN));
+}
+
+/*
+ * With one channel on, the memory holds only that channel, one byte a
+ * sample (phoenix reads 4000 bytes from 14 * 8 - 4032; at fast time bases
+ * the rate doubles to 1 GSa/s, which the capture timing already says).
+ * Returns that channel, -1 with both on (CH1/CH2 bytes interleaved).
+ */
+static int fpga_single(HantekDsoFpgaState *s)
+{
+    switch (s->wreg[FPGA_W_CHANNELS] & (FPGA_CH1_ON | FPGA_CH2_ON)) {
+    case FPGA_CH1_ON:
+        return 0;
+    case FPGA_CH2_ON:
+        return 1;
+    default:
+        return -1;
+    }
+}
+
+static unsigned fpga_bytes_per_sample(HantekDsoFpgaState *s)
+{
+    return fpga_single(s) < 0 ? 2 : 1;
+}
+
+/*
+ * Slow time bases: the ring restarts at 0 when phoenix writes the mode
+ * register or starts a capture (0x7f: scan mode does that every 4000
+ * samples); samples per channel taken since then, at the programmed rate.
+ */
+static int64_t fpga_ring_samples(HantekDsoFpgaState *s)
+{
+    int64_t dt = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - s->roll_t0;
+
+    return MAX(dt, 0) * 1e-9 / fpga_ts(s);
+}
+
+/*
+ * Analog front end, from what phoenix writes per channel (CH1 bits, CH2
+ * the same 8 bits higher, except the x2.5 stage):
+ *   0x7a bit 1     /50 attenuator (500 mV/div and up)
+ *        bit 2     1 = DC, 0 = AC coupling
+ *        bits 3-5  amplifier gain, 20 mV/div x 1, 2, 2.5, 0.5, 5, 0.25, 10;
+ *                  7 = input grounded (GND coupling)
+ *        bit 6     0 = an extra x2.5 (2 mV/div); CH2: bit 7
+ *        bit 0     set with GND and per channel otherwise (BW 20M?), unused
+ *   0x27 / 0x3e bits 4-15: the channel's zero as an ADC code, 128 +
+ *                  position (25 codes a division, signed)
+ * Phoenix takes 2 mV .. 10 V/div from its table at 0xdaa90 (bb990) and
+ * also writes an offset DAC per channel (0x73 CH1, 0x72 CH2, c0174) and a
+ * fine gain (0x40 CH1, 0x41 CH2; 0x7b/0x7c the same, 0x44/0x46 an offset
+ * term), both from the unit's calibration (/dso/app/root/cali.dat). The
+ * model takes the front end as calibrated: those registers are accepted
+ * but not used, 0 V lands on the zero code and a division is 25 codes.
+ * "Fine" volts/div is phoenix's own scaling, it writes nothing for it.
+ */
+#define AFE_ATTEN           BIT(1)
+#define AFE_DC              BIT(2)
+#define AFE_GAIN_SHIFT      3
+#define AFE_GAIN_GND        7
+#define AFE_NO_BOOST        BIT(6)  /* CH1; CH2 BIT(7) */
+#define ADC_MID             128
+#define ADC_PER_DIV         25
+
+typedef struct FpgaInput {
+    double zero;                    /* code at 0 V */
+    double per_volt;                /* codes per volt, 0 when grounded */
+    bool ac;                        /* DC level removed */
+} FpgaInput;
+
+static void fpga_input(HantekDsoFpgaState *s, unsigned ch, FpgaInput *in)
+{
+    static const double gain_div[8] = { 1, 2, 2.5, 0.5, 5, 0.25, 10, 0 };
+    uint16_t afe = s->wreg[FPGA_W_AFE];
+    unsigned bits = ch ? afe >> 8 : afe;
+    uint16_t zero = s->wreg[ch ? FPGA_W_ZERO2 : FPGA_W_ZERO1];
+    double vdiv = 0.020 * gain_div[(bits >> AFE_GAIN_SHIFT) & 7];
+
+    if (bits & AFE_ATTEN) {
+        vdiv *= 50;
+    }
+    if (!(afe & (ch ? AFE_NO_BOOST << 1 : AFE_NO_BOOST))) {
+        vdiv /= 2.5;
+    }
+    /* before phoenix sets the channel up: mid-screen */
+    in->zero = zero ? (int16_t)zero >> 4 : ADC_MID;
+    in->per_volt = vdiv ? ADC_PER_DIV / vdiv : 0;
+    in->ac = !(bits & AFE_DC);
+}
+
+static uint8_t fpga_code(const FpgaInput *in, double volts)
+{
+    return CLAMP(lround(in->zero + in->per_volt * volts), 0, 255);
+}
+
+/*
+ * Test signals at the inputs: CH1 a sine of "sine-mv" amplitude, CH2 a
+ * square from 0 V to "square-mv" (AC coupling: +- half of it), both at
+ * "freq-millihz".
+ */
+static double fpga_phase(HantekDsoFpgaState *s, double t)
+{
+    double phase = fmod(t * s->freq_mhz / 1000.0, 1.0);
+
+    return phase < 0 ? phase + 1 : phase;
+}
+
+/* the CH2 square's two levels, volts as the front end passes them */
+static void fpga_square(HantekDsoFpgaState *s, const FpgaInput *in,
+                        double *lo, double *hi)
+{
+    double v = s->square_mv * 1e-3;
+
+    *lo = in->ac ? -v / 2 : 0;
+    *hi = in->ac ? v / 2 : v;
+}
+
+static uint8_t fpga_signal(HantekDsoFpgaState *s, unsigned ch, double t)
+{
+    double phase = fpga_phase(s, t), lo, hi;
+    FpgaInput in;
+
+    fpga_input(s, ch, &in);
+    if (ch) {
+        fpga_square(s, &in, &lo, &hi);
+        return fpga_code(&in, phase < 0.5 ? hi : lo);
+    }
+    return fpga_code(&in, s->sine_mv * 1e-3 * sin(2 * M_PI * phase));
+}
+
+/*
+ * Edge trigger, from what phoenix writes: per channel two registers,
+ * (level, level - h) and (level + h, level), h = 7 codes of hysteresis,
+ * in ADC codes, so after the front end. Rising: the signal goes below
+ * level - h, then reaches level; falling: above level + h, then down to
+ * level. Returns the phase of the test signal where the trigger fires,
+ * or -1 if it never does.
+ */
+static double fpga_edge_phase(HantekDsoFpgaState *s, unsigned ch,
+                              bool rising, int arm, int fire)
+{
+    double amp = s->sine_mv * 1e-3, vlo = -amp, vhi = amp, c0, ac, x;
+    FpgaInput in;
+    int lo, hi;
+
+    fpga_input(s, ch, &in);
+    if (ch) {
+        fpga_square(s, &in, &vlo, &vhi);
+    }
+    lo = fpga_code(&in, vlo);
+    hi = fpga_code(&in, vhi);
+    if (rising ? !(lo < arm && hi >= fire) : !(hi > arm && lo <= fire)) {
+        return -1;                  /* also grounded: lo == hi */
+    }
+    if (ch) {
+        return rising ? 0 : 0.5;
+    }
+    /* sample = round(c0 + ac sin): the first one >= / <= fire */
+    c0 = in.zero;
+    ac = in.per_volt * amp;
+    if (rising) {
+        x = CLAMP((fire - 0.5 - c0) / ac, -1.0, 1.0);
+        return fmod(asin(x) / (2 * M_PI) + 1, 1.0);
+    }
+    x = CLAMP((fire + 0.5 - c0) / ac, -1.0, 1.0);
+    return 0.5 - asin(x) / (2 * M_PI);
+}
+
+/* first trigger at or after t (seconds), INFINITY if there is none */
+static double fpga_next_trigger(HantekDsoFpgaState *s, double t)
+{
+    unsigned src = (s->wreg[FPGA_W_TRIG] >> 2) & 3;
+    unsigned slope = (s->wreg[FPGA_W_TRIG] >> 5) & 3;   /* 2 = either */
+    double f = s->freq_mhz / 1000.0, best = INFINITY;
+    uint16_t up, down;
+
+    if (src > 1 || f <= 0) {
+        return INFINITY;            /* only CH1 and CH2 have a signal */
+    }
+    up = s->wreg[FPGA_W_LEVEL + 2 * src];
+    down = s->wreg[FPGA_W_LEVEL + 2 * src + 1];
+    for (unsigned falling = 0; falling < 2; falling++) {
+        double ph;
+
+        if (slope != 2 && slope != falling) {
+            continue;
+        }
+        ph = falling ? fpga_edge_phase(s, src, false, down >> 8, down & 0xff)
+                     : fpga_edge_phase(s, src, true, up & 0xff, up >> 8);
+        if (ph >= 0) {
+            best = MIN(best, (ceil(t * f - ph) + ph) / f);
+        }
+    }
+    return best;
+}
+
+/*
+ * Captures at normal time bases. 0x7f arms: the pre-trigger part fills
+ * (state 1), then the FPGA waits for the trigger (state 2). In auto mode
+ * (0x2c bit 0) it triggers by itself after FPGA_AUTO_NS, a force (0x2f
+ * bit 7) triggers at once. Once the post-trigger part is in, data ready
+ * is set and bit 0 tells whether the trigger was real. Bulk reads then
+ * show the signal around that trigger instant. Evaluated lazily, when
+ * phoenix reads the status.
+ */
+#define FPGA_AUTO_NS        (100 * SCALE_MS)
+
+static double fpga_now(void)
+{
+    return qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) * 1e-9;
+}
+
+static double fpga_pre_end(HantekDsoFpgaState *s)
+{
+    return s->arm_ns * 1e-9 + fpga_part(s, FPGA_W_PRE, FPGA_PRE_SAMPLES);
+}
+
+/* the trigger lands on a sample */
+static void fpga_set_trigger(HantekDsoFpgaState *s, double t, bool real)
+{
+    double ts = fpga_ts(s);
+
+    s->trig_s = ceil(t / ts) * ts;
+    s->trig_real = real;
+}
+
+static void fpga_capture_poll(HantekDsoFpgaState *s)
+{
+    double now = fpga_now(), pre_end = fpga_pre_end(s), post;
+
+    if (s->cap_done || now < pre_end) {
+        return;
+    }
+    if (isnan(s->trig_s)) {
+        double t = fpga_next_trigger(s, pre_end);
+        double t_auto = s->wreg[FPGA_W_MODE] & FPGA_MODE_AUTO ?
+                        pre_end + FPGA_AUTO_NS * 1e-9 : INFINITY;
+
+        if (t <= now && t <= t_auto) {
+            fpga_set_trigger(s, t, true);
+        } else if (t_auto <= now) {
+            fpga_set_trigger(s, t_auto, false);
+        } else {
+            return;
+        }
+    }
+    post = fpga_part(s, FPGA_W_POST, FPGA_POST_SAMPLES);
+    if (now >= s->trig_s + post) {
+        /* the capture stops at 14 (8-byte units), "post" after the
+         * trigger; CH1/CH2 bytes interleaved, or one channel */
+        unsigned bps = fpga_bytes_per_sample(s);
+        int64_t back = bps * lround(post / fpga_ts(s));
+
+        s->cap_done = true;
+        s->data_bps = bps;
+        s->data_trig_s = s->trig_s;
+        s->data_trig_real = s->trig_real;
+        s->data_trig_addr = ((int64_t)s->rreg[FPGA_R_RING_WP] * 8 - back) %
+                            FPGA_RING_BYTES;
+        s->data_trig_addr += s->data_trig_addr < 0 ? FPGA_RING_BYTES : 0;
+    }
+}
+
+static void fpga_arm(HantekDsoFpgaState *s)
+{
+    s->arm_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    s->trig_s = NAN;
+    s->cap_done = false;
+}
+
+static void fpga_force(HantekDsoFpgaState *s)
+{
+    if (!s->cap_done && isnan(s->trig_s)) {
+        fpga_set_trigger(s, MAX(fpga_now(), fpga_pre_end(s)), false);
+    }
+}
+
+static uint16_t fpga_read_reg(HantekDsoFpgaState *s, unsigned reg)
+{
+    uint16_t v;
+
+    reg %= HANTEK_FPGA_REGS;
+    v = s->rreg[reg];
+    switch (reg) {
+    case FPGA_R_SCRATCH:
+        return s->wreg[FPGA_W_SCRATCH];
+    case FPGA_R_STATUS:
+        /* acquire=off: the "status" value as it is (nothing ever ready) */
+        if (!s->acquire) {
+            return v;
+        }
+        if (fpga_ring_mode(s)) {
+            /* scan/roll: data ready, running (no trigger) */
+            return (v & ~FPGA_ST_STATE) | FPGA_ST_DATA_READY |
+                   FPGA_ST_STATE_RING;
+        }
+        v &= ~(FPGA_ST_STATE | FPGA_ST_DATA_READY | FPGA_ST_TRIGGERED);
+        fpga_capture_poll(s);
+        if (s->cap_done) {
+            v |= FPGA_ST_DATA_READY;
+        } else {
+            v |= fpga_now() < fpga_pre_end(s) ? FPGA_ST_STATE_PRE
+                                               : FPGA_ST_STATE_WAIT;
+        }
+        if (s->data_trig_real) {
+            v |= FPGA_ST_TRIGGERED;
+        }
+        return v;
+    case FPGA_R_RING_WP:
+        if (fpga_ring_mode(s)) {
+            /* 2 bytes (CH1, CH2) or 1 per sample, in 8-byte units */
+            return (fpga_ring_samples(s) * fpga_bytes_per_sample(s) / 8) %
+                   (FPGA_RING_BYTES / 8);
+        }
+        return v;
+    default:
+        return v;
+    }
+}
+
+/*
+ * Bulk reads of the acquisition memory (A1 A2 A3 A5 A7, see above): the
+ * data starts at byte 16 of the frame, test signals, one 8-bit ADC code
+ * per byte. With both channels on the memory holds CH1 and CH2 bytes
+ * interleaved: phoenix reads a channel at base + channel (run: CH1
+ * 0x012080 CH2 0x012081; stop: base & 3 == 2; scan and roll: ring
+ * positions), so the address parity picks the channel and address / 2 is
+ * the sample. With one channel on, address = sample (fpga_single). The
+ * sample period comes from the capture timing phoenix programs ((pre +
+ * post) / 4080 samples, see above; at slow rates before any pre-trigger
+ * time, the 3:2 divider), so the signals keep their frequency at every
+ * time base (fpga_signal). A capture ends at 14 (always 0 here) and its
+ * trigger sample lies the post-trigger time before that; the other
+ * samples are timed from the trigger instant. At slow time bases a ring
+ * position is turned back into the time it was taken at, so the signal
+ * continues across reads, ring wraps and restarts.
+ */
+#define FPGA_BULK_DATA      16
+
+static bool fpga_is_bulk_read(uint8_t op)
+{
+    return op == 0xa1 || op == 0xa2 || op == 0xa3 || op == 0xa5 || op == 0xa7;
+}
+
+static uint8_t fpga_sample(HantekDsoFpgaState *s, uint32_t addr, uint32_t i)
+{
+    int single = fpga_single(s);
+    unsigned bps = single < 0 ? 2 : 1;
+    int64_t ring = FPGA_RING_BYTES / bps;                   /* samples */
+    int64_t n = (addr / bps + i) % ring;
+    unsigned ch = single < 0 ? addr & 1 : single;
+    double t;
+
+    if (fpga_ring_mode(s)) {
+        int64_t w = fpga_ring_samples(s);
+
+        n = w - (w % ring + ring - n) % ring;   /* since the restart */
+        t = s->roll_t0 * 1e-9 + n * fpga_ts(s);
+    } else {
+        /* samples from the trigger sample, -ring/2 .. ring/2 (the capture
+         * was taken with data_bps; a channel switched on since then reads
+         * the same instants) */
+        n = (n - s->data_trig_addr / (int64_t)s->data_bps + ring + ring / 2)
+            % ring - ring / 2;
+        t = s->data_trig_s + n * fpga_ts(s);
+    }
+    return fpga_signal(s, ch, t);
+}
+
+static uint32_t fpga_transfer(SSIPeripheral *ss, uint32_t tx)
+{
+    HantekDsoFpgaState *s = HANTEK_DSO_FPGA(ss);
+    uint32_t pos = s->frame_len++;
+    const uint8_t *f = s->frame_tx;
+    uint8_t rx = 0;
+
+    if (pos < HANTEK_FPGA_LOG_BYTES) {
+        s->frame_tx[pos] = tx;
+    }
+    if (pos >= 2 && f[0] == FPGA_OP_READ) {
+        uint16_t v = fpga_read_reg(s, (f[1] >> 2) + (pos - 2) / 2);
+        rx = (pos & 1) ? v >> 8 : v;
+        if (pos == 2) {
+            s->rd_value = v;                /* for the debug log */
+        }
+    } else if (pos >= FPGA_BULK_DATA && fpga_is_bulk_read(f[0])) {
+        rx = fpga_sample(s, (f[1] << 16) | (f[2] << 8) | f[3],
+                         pos - FPGA_BULK_DATA);
+    }
+    return rx;
+}
+
+static void fpga_frame_end(HantekDsoFpgaState *s)
+{
+    const uint8_t *f = s->frame_tx;
+
+    if (f[0] == FPGA_OP_WRITE && s->frame_len >= 4) {
+        s->wreg[f[1]] = (f[2] << 8) | f[3];
+        if (f[1] == FPGA_W_MODE || f[1] == FPGA_W_RESTART) {
+            s->roll_t0 = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        }
+        if (f[1] == FPGA_W_RESTART) {
+            fpga_arm(s);
+        } else if (f[1] == FPGA_W_FORCE && (f[3] & FPGA_FORCE)) {
+            fpga_force(s);
+        }
+    }
+}
+
+static int fpga_set_cs(SSIPeripheral *ss, bool level)
+{
+    HantekDsoFpgaState *s = HANTEK_DSO_FPGA(ss);
+
+    if (level && s->frame_len) {
+        s->frames++;
+        fpga_frame_end(s);
+        if (s->debug) {
+            fpga_log_frame(s);
+        }
+    }
+    s->frame_len = 0;
+    return 0;
+}
+
+static void fpga_cs_aux(void *opaque, int n, int level)
+{
+    HantekDsoFpgaState *s = opaque;
+
+    if (s->debug >= 2 && s->cs_aux != !!level) {
+        qemu_log("dso-fpga: pe7 -> %d\n", !!level);
+    }
+    s->cs_aux = level;
+}
+
+static void fpga_reset(DeviceState *dev)
+{
+    HantekDsoFpgaState *s = HANTEK_DSO_FPGA(dev);
+
+    memset(s->wreg, 0, sizeof(s->wreg));
+    memset(s->rreg, 0, sizeof(s->rreg));
+    s->rreg[FPGA_R_STATUS] = FPGA_ST_ADC_PLL | FPGA_ST_FPGA_PLL;
+    s->frame_len = 0;
+    s->arm_ns = 0;
+    s->trig_s = s->data_trig_s = 0;
+    s->trig_real = s->data_trig_real = false;
+    s->data_trig_addr = FPGA_RING_BYTES - 2 * FPGA_POST_SAMPLES;
+    s->data_bps = 2;
+    s->cap_done = true;                 /* until phoenix arms */
+}
+
+static void fpga_realize(SSIPeripheral *ss, Error **errp)
+{
+    qdev_init_gpio_in_named(DEVICE(ss), fpga_cs_aux, "pe7", 1);
+}
+
+/* "poke": "REG=VALUE" sets a register phoenix reads (0xA0), for experiments */
+static void fpga_set_poke(Object *obj, const char *str, Error **errp)
+{
+    HantekDsoFpgaState *s = HANTEK_DSO_FPGA(obj);
+    char *end;
+    unsigned long reg, val;
+
+    reg = strtoul(str, &end, 0);
+    if (*end != '=' || reg >= HANTEK_FPGA_REGS) {
+        error_setg(errp, "poke: expected REG=VALUE, REG < %d",
+                   HANTEK_FPGA_REGS);
+        return;
+    }
+    val = strtoul(end + 1, &end, 0);
+    if (*end || val > 0xffff) {
+        error_setg(errp, "poke: VALUE must be 0..0xffff");
+        return;
+    }
+    s->rreg[reg] = val;
+}
+
+static char *fpga_get_poke(Object *obj, Error **errp)
+{
+    HantekDsoFpgaState *s = HANTEK_DSO_FPGA(obj);
+    GString *str = g_string_new(NULL);
+
+    /* what phoenix would read now (computed registers included) */
+    for (unsigned i = 0; i < HANTEK_FPGA_REGS; i++) {
+        uint16_t rd = fpga_read_reg(s, i);
+
+        if (rd || s->wreg[i]) {
+            g_string_append_printf(str, "%s0x%02x: rd 0x%04x wr 0x%04x",
+                                   str->len ? ", " : "", i, rd, s->wreg[i]);
+        }
+    }
+    return g_string_free(str, false);
+}
+
+static bool fpga_get_acquire(Object *obj, Error **errp)
+{
+    return HANTEK_DSO_FPGA(obj)->acquire;
+}
+
+static void fpga_set_acquire(Object *obj, bool on, Error **errp)
+{
+    HANTEK_DSO_FPGA(obj)->acquire = on;
+}
+
+static void fpga_instance_init(Object *obj)
+{
+    HantekDsoFpgaState *s = HANTEK_DSO_FPGA(obj);
+
+    /* acquire: also at run time (qom-set), so not a qdev property */
+    s->acquire = true;
+    object_property_add_bool(obj, "acquire", fpga_get_acquire,
+                             fpga_set_acquire);
+    /* test signal frequency in mHz, e.g. 700 at slow time bases */
+    s->freq_mhz = 1000 * 1000;
+    object_property_add_uint32_ptr(obj, "freq-millihz", &s->freq_mhz,
+                                   OBJ_PROP_FLAG_READWRITE);
+    /* test signal levels at the inputs, mV */
+    s->sine_mv = 1500;
+    object_property_add_uint32_ptr(obj, "sine-mv", &s->sine_mv,
+                                   OBJ_PROP_FLAG_READWRITE);
+    s->square_mv = 2000;
+    object_property_add_uint32_ptr(obj, "square-mv", &s->square_mv,
+                                   OBJ_PROP_FLAG_READWRITE);
+
+    /* for experiments: qom-set /machine/fpga status 0x... */
+    object_property_add_uint16_ptr(obj, "status", &s->rreg[FPGA_R_STATUS],
+                                   OBJ_PROP_FLAG_READWRITE);
+    object_property_add_str(obj, "poke", fpga_get_poke, fpga_set_poke);
+}
+
+static const Property fpga_props[] = {
+    DEFINE_PROP_UINT32("debug", HantekDsoFpgaState, debug, 0),
+};
+
+static void fpga_class_init(ObjectClass *klass, const void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(klass);
+    SSIPeripheralClass *k = SSI_PERIPHERAL_CLASS(klass);
+
+    k->realize = fpga_realize;
+    k->transfer = fpga_transfer;
+    k->set_cs = fpga_set_cs;
+    k->cs_polarity = SSI_CS_LOW;
+    device_class_set_legacy_reset(dc, fpga_reset);
+    device_class_set_props(dc, fpga_props);
+    dc->desc = "Hantek DSO acquisition FPGA, run-time port";
+    dc->user_creatable = false;
+}
+
+static const TypeInfo hantek_dso_fpga_types[] = {
+    {
+        .name          = TYPE_HANTEK_DSO_FPGA_CFG,
+        .parent        = TYPE_SSI_PERIPHERAL,
+        .instance_size = sizeof(HantekDsoFpgaCfgState),
+        .class_init    = fpga_cfg_class_init,
+    }, {
+        .name          = TYPE_HANTEK_DSO_FPGA,
+        .parent        = TYPE_SSI_PERIPHERAL,
+        .instance_size = sizeof(HantekDsoFpgaState),
+        .instance_init = fpga_instance_init,
+        .class_init    = fpga_class_init,
+    },
+};
+
+DEFINE_TYPES(hantek_dso_fpga_types)

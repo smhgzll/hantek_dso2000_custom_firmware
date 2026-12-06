@@ -1,0 +1,51 @@
+# dsomod: static ARMv5TE (armel soft-float) binary for the DSO2x1x
+# Normally invoked via ../../Makefile inside the dsomod-env container.
+CROSS_COMPILE ?= arm-linux-gnueabi-
+CC      := $(CROSS_COMPILE)gcc
+STRIP   := $(CROSS_COMPILE)strip
+VERSION ?= dev
+CFLAGS  ?= -Os -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -march=armv5te -mtune=arm926ej-s -mfloat-abi=soft
+CFLAGS  += -DDSOMOD_VERSION=\"$(VERSION)\"
+LDFLAGS ?= -static
+OUT     ?= build
+
+SRCS := main.c conf.c fb.c input.c oc.c hw.c ui.c kflash.c colors.c web.c passwd.c scpi.c
+OBJS := $(SRCS:%.c=$(OUT)/%.o)
+
+all: $(OUT)/dsomod $(OUT)/nograb.so
+
+$(OUT)/%.o: %.c dsomod.h font8x16.h | $(OUT)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+# the web page, as the C string WEB_HTML
+# (the line @SCPI_LIST@ becomes scpi_cmds.txt: the SCPI tab's Tab completion)
+$(OUT)/web_html.h: web_index.html scpi_cmds.txt | $(OUT)
+	{ echo 'static const char WEB_HTML[] ='; \
+	  sed -e '/^@SCPI_LIST@$$/{r scpi_cmds.txt' -e 'd;}' $< | \
+	  sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/^/"/' -e 's/$$/\\n"/'; echo ';'; } > $@
+
+$(OUT)/web.o: web.c $(OUT)/web_html.h dsomod.h | $(OUT)
+	$(CC) $(CFLAGS) -I$(OUT) -c $< -o $@
+
+$(OUT)/dsomod: $(OBJS)
+	$(CC) $(LDFLAGS) $(OBJS) -o $@
+	$(STRIP) $@
+
+# LD_PRELOAD shim for phoenix (dynamic, glibc 2.23 on the scope): no stack
+# protector / fortify, so it only needs old symbols (syscall, dl_iterate_phdr
+# @GLIBC_2.4) from libc. -marm: phook.c patches a jump into ARM code.
+SHIM_SRCS := nograb.c phook.c pscpi.c
+$(OUT)/nograb.so: $(SHIM_SRCS) | $(OUT)
+	$(CC) -O2 -Wall -Wextra -march=armv5te -marm -mfloat-abi=soft -fPIC -shared \
+	  -fno-stack-protector -U_FORTIFY_SOURCE -nostartfiles -o $@ $(SHIM_SRCS)
+	$(STRIP) $@
+	@! $(CROSS_COMPILE)objdump -T $@ | grep -E 'GLIBC_2\.(2[4-9]|[3-9][0-9])' || \
+	  { echo "nograb.so needs a glibc newer than the scope's 2.23" >&2; rm -f $@; exit 1; }
+
+$(OUT):
+	mkdir -p $@
+
+clean:
+	rm -rf $(OUT)
+
+.PHONY: all clean

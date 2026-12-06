@@ -1,0 +1,464 @@
+#!/bin/sh
+# dsomod-net - WiFi / USB-ethernet networking for Hantek DSO2xxx (mod 70-network)
+#
+#   dsomod-net import [file]   read dsomod_wifi.txt (USB stick), store settings,
+#                              remove the password from the stick
+#   dsomod-net daemon          supervisor loop (started by /etc/init.d/S98network.sh)
+#   dsomod-net stop            stop daemon + all connections
+#   dsomod-net reconnect       drop and re-establish connections
+#   dsomod-net enable|disable  persistent on/off switch
+#   dsomod-net status          human readable status
+# Status for other programs: /tmp/dsomod-net/status (KEY=VALUE). Touch
+# /tmp/dsomod-net/want_status and write a line to the fifo /tmp/dsomod-net/tick
+# to get it refreshed right away.
+#
+# Settings live in /etc/dsomod/network.conf (KEY=VALUE, never sourced as shell).
+# The WiFi password is stored only as the WPA PSK hash.
+#
+# The daemon loop is written to fork (almost) nothing while idle: settings are
+# parsed once into C_* variables, pid checks use the "read" builtin and the
+# 2 s tick is "read -t" on a fifo (which also lets the CLI/menu wake it up).
+
+PATH=/bin:/sbin:/usr/bin:/usr/sbin
+CONF_DIR=/etc/dsomod
+CONF=$CONF_DIR/network.conf
+SSH_DIR=$CONF_DIR/ssh
+RUN=/tmp/dsomod-net
+LOG=$RUN/log
+STATUS=$RUN/status
+TICK=$RUN/tick
+USB=${DSOMOD_USB:-/mnt/udisk}
+SHARE=/usr/share/dsomod-net
+DEFAULT_DRIVERS="ath9k_htc rt2800usb asix ax88179_178a r8152 cdc_ether"
+CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT SCPI_PORT"
+WEB_PASSWORD_FILE=$CONF_DIR/web_password
+mkdir -p "$RUN"
+
+NLOG=0
+log() {
+  echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"
+  [ -n "$VERBOSE" ] && echo "$*"
+  NLOG=$((NLOG + 1))
+  if [ $((NLOG % 50)) = 0 ] && [ "$(wc -c < "$LOG")" -gt 65536 ]; then
+    tail -n 200 "$LOG" > "$LOG.1"; mv "$LOG.1" "$LOG"
+  fi
+}
+
+# ---------------------------------------------------------------- settings
+# load_conf: network.conf -> C_KEY variables (values are never evaluated)
+load_conf() {
+  for k in $CONF_KEYS; do eval "C_$k="; done
+  HAVE_CONF=""
+  [ -f "$CONF" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in \#*|'') continue ;; esac
+    k=${line%%=*}; v=${line#*=}
+    case "$k" in ''|*[!A-Z0-9_]*) continue ;; esac
+    eval "C_$k=\$v"
+  done < "$CONF"
+  HAVE_CONF=1
+}
+cfg_set() {      # cfg_set KEY VALUE  (CLI only)
+  [ -f "$CONF" ] || return 1
+  grep -v "^$1=" "$CONF" > "$CONF.new"; printf '%s=%s\n' "$1" "$2" >> "$CONF.new"
+  chmod 600 "$CONF.new"; mv "$CONF.new" "$CONF"; sync
+}
+# wake the daemon now (opening the fifo read-write never blocks)
+wake() { [ -p "$TICK" ] && { echo x >&4; } 4<>"$TICK" 2>/dev/null; return 0; }
+
+has_inet() { [ -d /proc/sys/net/ipv4 ]; }
+alive()    { [ -f "$1" ] || return 1; _p=""; read -r _p < "$1" 2>/dev/null; [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null; }
+killpid()  { [ -f "$1" ] || return 0; _p=""; read -r _p < "$1" 2>/dev/null; [ -n "$_p" ] && kill "$_p" 2>/dev/null; rm -f "$1"; }
+hexstr()   { printf '%s' "$1" | hexdump -v -e '/1 "%02x"'; }
+my_hostname() {
+  h=$C_HOSTNAME; [ -n "$h" ] || read -r h < /etc/hostname 2>/dev/null
+  echo "${h:-hantek-dso}"
+}
+resolv_update() { cat "$RUN"/resolv.* > /tmp/resolv.conf 2>/dev/null || : > /tmp/resolv.conf; }
+
+# ================================================================== import
+trim()    { sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+unquote() { sed 's/^"\(.*\)"$/\1/'; }
+# raw value of KEY in the import file: whitespace trimmed, "quotes" removed
+iget()    { sed -n "s/^[[:space:]]*$1[[:space:]]*=//p" "$IMP" | tail -n 1 | trim | unquote; }
+# same, plus "  # comment" stripped (not used for SSID/PASSWORD)
+iopt()    { sed -n "s/^[[:space:]]*$1[[:space:]]*=//p" "$IMP" | tail -n 1 | sed 's/[[:space:]]#.*//' | trim | unquote; }
+
+find_usb_file() {
+  for f in "$USB/dsomod_wifi.txt" "$USB/DSOMOD_WIFI.TXT"; do [ -f "$f" ] && { echo "$f"; return 0; }; done
+  return 1
+}
+
+# psk_of SSID PASSWORD -> 64 hex chars ("" = open network)
+psk_of() {
+  [ -z "$2" ] && return 0
+  if [ ${#2} -eq 64 ] && echo "$2" | grep -qE '^[0-9a-fA-F]{64}$'; then echo "$2" | tr A-F a-f; return 0; fi
+  [ ${#2} -ge 8 ] && [ ${#2} -le 63 ] || return 1
+  printf '%s\n' "$2" | wpa_passphrase "$1" 2>/dev/null | sed -n 's/^[[:space:]]*psk=\([0-9a-f]\{64\}\)$/\1/p'
+}
+
+cmd_import() {
+  src=${1:-$(find_usb_file)} || { echo "no dsomod_wifi.txt on $USB"; return 1; }
+  IMP=$RUN/import.txt
+  tr -d '\r' < "$src" > "$IMP"
+  err=""
+  mode=$(iopt MODE | tr A-Z a-z); mode=${mode:-client}
+  ssid=$(iget SSID); pass=$(iget PASSWORD)
+  ip=$(iopt IP | tr A-Z a-z); ip=${ip:-dhcp}
+  case "$mode" in client|ap) ;; *) err="MODE must be client or ap" ;; esac
+  case "$ip" in dhcp) ;; *.*.*.*/*) ;; *) [ -z "$err" ] && err="IP must be dhcp or a.b.c.d/nn" ;; esac
+  [ ${#ssid} -le 32 ] || err="SSID longer than 32 bytes"
+  [ "$mode" = ap ] && [ -z "$ssid" ] && ssid="DSO-$(my_hostname)"
+  [ "$mode" = ap ] && [ ${#pass} -lt 8 ] && [ -z "$err" ] && err="MODE=ap needs a PASSWORD of 8..63 characters"
+  psk=""
+  if [ -z "$err" ] && [ -n "$ssid" ] && [ -n "$pass" ]; then
+    psk=$(psk_of "$ssid" "$pass") || err="PASSWORD must be 8..63 characters (or 64 hex digits)"
+    [ -z "$err" ] && [ -z "$psk" ] && err="wpa_passphrase failed"
+  fi
+  ssh=$(iopt SSH); ssh=${ssh:-1}
+  web=$(iopt WEB); web=${web:-1}
+  webpw=$(iget WEB_PASSWORD)
+  webport=$(iopt WEB_PORT)
+  case "$webport" in ''|*[!0-9]*) [ -n "$webport" ] && [ -z "$err" ] && err="WEB_PORT must be a number"; webport="" ;; esac
+  scpiport=$(iopt SCPI_PORT)
+  case "$scpiport" in ''|*[!0-9]*) [ -n "$scpiport" ] && [ -z "$err" ] && err="SCPI_PORT must be a number (0 = off)"; scpiport="" ;; esac
+  [ -n "$webpw" ] && [ ${#webpw} -lt 4 ] && [ -z "$err" ] && err="WEB_PASSWORD needs 4 or more characters"
+
+  if [ -z "$err" ]; then
+    mkdir -p "$CONF_DIR"; umask 077
+    {
+      echo "# written by 'dsomod-net import' $(date '+%Y-%m-%d %H:%M') - edit dsomod_wifi.txt on a USB stick and plug it in to change"
+      echo "ENABLED=1"
+      echo "MODE=$mode"
+      echo "SSID=$ssid"
+      echo "SSID_HEX=$(hexstr "$ssid")"
+      echo "PSK=$psk"
+      for k in COUNTRY GATEWAY DNS HOSTNAME DRIVERS IFACE AP_CHANNEL AP_IP SSH_PASSWORD; do
+        v=$(iopt $k); [ -n "$v" ] && echo "$k=$v"
+      done
+      echo "IP=$ip"
+      echo "SSH=$ssh"
+      echo "WEB=$web"
+      [ -n "$webport" ] && echo "WEB_PORT=$webport"
+      [ -n "$scpiport" ] && echo "SCPI_PORT=$scpiport"
+    } > "$CONF.new"
+    mv "$CONF.new" "$CONF"
+    [ -n "$webpw" ] && { printf '%s\n' "$webpw" > "$WEB_PASSWORD_FILE.new"; mv "$WEB_PASSWORD_FILE.new" "$WEB_PASSWORD_FILE"; }
+    umask 022
+    # SSH user "admin" gets the same password right away
+    [ -n "$webpw" ] && [ -x /usr/bin/dsomod ] && /usr/bin/dsomod ssh-user >> "$LOG" 2>&1
+    keys=""
+    for k in "$USB/authorized_keys" "$USB/dsomod_authorized_keys" "$USB/AUTHORIZED_KEYS"; do [ -f "$k" ] && { keys=$k; break; }; done
+    if [ -n "$keys" ]; then
+      mkdir -p /root/.ssh; chmod 700 /root /root/.ssh
+      tr -d '\r' < "$keys" > /root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys
+      nkeys=$(grep -c '^ssh-rsa \|^ecdsa-' /root/.ssh/authorized_keys)
+    fi
+    result="OK: mode=$mode ssid='$ssid' ip=$ip ssh=$ssh${keys:+ keys=$nkeys} web=$web${webpw:+ (new web password)}"
+    out="$src.applied"
+  else
+    result="ERROR: $err"
+    out="$src.failed"
+  fi
+  # never leave the password on the stick
+  {
+    echo "# dsomod-net import $(date '+%Y-%m-%d %H:%M'): $result"
+    echo "# fix/edit below, rename back to dsomod_wifi.txt and plug the stick in again"
+    sed -e 's/^\([[:space:]]*PASSWORD[[:space:]]*=\).*/\1/' \
+        -e 's/^\([[:space:]]*WEB_PASSWORD[[:space:]]*=\).*/\1/' "$IMP"
+  } > "$out.tmp" && mv "$out.tmp" "$out" && rm -f "$src"
+  rm -f "$IMP"; sync
+  log "import: $result"
+  echo "$result" > "$RUN/last_import"
+  echo "$result"
+  [ -z "$err" ] && { touch "$RUN/reload"; wake; }
+  [ -z "$err" ]
+}
+
+# =================================================================== links
+wpa_conf() {      # $1 = file
+  {
+    echo "ctrl_interface=/var/run/wpa_supplicant"
+    echo "ap_scan=1"
+    [ -n "$C_COUNTRY" ] && echo "country=$C_COUNTRY"
+    echo "network={"
+    echo "	ssid=$C_SSID_HEX"
+    echo "	scan_ssid=1"
+    if [ -n "$C_PSK" ]; then echo "	psk=$C_PSK"; else echo "	key_mgmt=NONE"; fi
+    echo "}"
+  } > "$1"
+  chmod 600 "$1"
+}
+
+ap_conf() {       # $1 = iface
+  apip=${C_AP_IP:-192.168.4.1}; net=${apip%.*}
+  {
+    echo "interface=$1"; echo "driver=nl80211"; echo "ctrl_interface=/var/run/hostapd"
+    echo "ssid2=$C_SSID_HEX"; echo "hw_mode=g"; echo "channel=${C_AP_CHANNEL:-6}"
+    [ -n "$C_COUNTRY" ] && { echo "country_code=$C_COUNTRY"; echo "ieee80211d=1"; }
+    echo "wpa=2"; echo "wpa_key_mgmt=WPA-PSK"; echo "rsn_pairwise=CCMP"; echo "wpa_psk=$C_PSK"
+  } > "$RUN/hostapd.conf"
+  {
+    echo "start $net.100"; echo "end $net.150"; echo "interface $1"
+    echo "lease_file $RUN/udhcpd.leases"; echo "pidfile $RUN/udhcpd.pid"
+    echo "option subnet 255.255.255.0"; echo "option lease 86400"
+  } > "$RUN/udhcpd.conf"
+  chmod 600 "$RUN/hostapd.conf"; touch "$RUN/udhcpd.leases"
+}
+
+dhcp_start() {    # udhcpc in the background, retries forever (never blocks the loop)
+  udhcpc -f -i "$1" -p "$RUN/udhcpc.$1.pid" -s "$SHARE/udhcpc.script" \
+         -x "hostname:$(my_hostname)" -t 3 -T 2 -A 3 >> "$LOG" 2>&1 &
+  echo $! > "$RUN/udhcpc.$1.pid"
+}
+
+ip_setup() {      # $1 = iface; DHCP or static address
+  ifc=$1
+  if [ "${C_IP:-dhcp}" = dhcp ]; then
+    alive "$RUN/udhcpc.$ifc.pid" || dhcp_start "$ifc"
+  else
+    ip addr flush dev "$ifc" 2>/dev/null
+    ip addr add "$C_IP" dev "$ifc"
+    echo "$C_IP" > "$RUN/ip.$ifc"
+    [ -n "$C_GATEWAY" ] && route add default gw "$C_GATEWAY" dev "$ifc" 2>/dev/null
+    : > "$RUN/resolv.$ifc"; for d in $(echo "$C_DNS" | tr ',' ' '); do echo "nameserver $d" >> "$RUN/resolv.$ifc"; done
+    resolv_update
+  fi
+}
+
+wifi_up() {       # $1 = iface
+  ifc=$1; WIFI_IF=$ifc; echo "$ifc" > "$RUN/wifi_if"
+  ip link set "$ifc" up 2>> "$LOG"
+  if [ "${C_MODE:-client}" = ap ]; then
+    ap_conf "$ifc"
+    apip=${C_AP_IP:-192.168.4.1}
+    ip addr flush dev "$ifc" 2>/dev/null; ip addr add "$apip/24" dev "$ifc"; echo "$apip/24" > "$RUN/ip.$ifc"
+    hostapd -B -P "$RUN/hostapd.pid" "$RUN/hostapd.conf" >> "$LOG" 2>&1 || log "hostapd failed on $ifc"
+    udhcpd "$RUN/udhcpd.conf" >> "$LOG" 2>&1
+    log "$ifc: access point '$C_SSID' on $apip"
+  elif [ -n "$C_SSID_HEX" ]; then
+    wpa_conf "$RUN/wpa_supplicant.conf"
+    wpa_supplicant -B -D nl80211 -i "$ifc" -c "$RUN/wpa_supplicant.conf" -P "$RUN/wpa.pid" >> "$LOG" 2>&1 \
+      || log "wpa_supplicant failed on $ifc"
+    ip_setup "$ifc"
+    log "$ifc: joining '$C_SSID' (${C_IP:-dhcp})"
+  else
+    log "$ifc: no SSID configured"
+  fi
+}
+
+if_down() {       # $1 = iface (also after the device disappeared)
+  ifc=$1
+  killpid "$RUN/udhcpc.$ifc.pid"
+  if [ "$WIFI_IF" = "$ifc" ]; then
+    killpid "$RUN/wpa.pid"; killpid "$RUN/hostapd.pid"; killpid "$RUN/udhcpd.pid"
+    WIFI_IF=""; rm -f "$RUN/wifi_if"
+  fi
+  rm -f "$RUN/resolv.$ifc" "$RUN/eth.$ifc" "$RUN/ip.$ifc"
+  resolv_update
+  [ -e "/sys/class/net/$ifc" ] && { ip addr flush dev "$ifc" 2>/dev/null; ip link set "$ifc" down 2>/dev/null; }
+  log "$ifc: down"
+}
+
+all_down() {
+  [ -n "$WIFI_IF" ] && if_down "$WIFI_IF"
+  for f in "$RUN"/eth.*; do [ -f "$f" ] && if_down "${f#$RUN/eth.}"; done
+  alive "$RUN/dropbear.pid" && { killpid "$RUN/dropbear.pid"; log "ssh: stopped"; }
+  alive "$RUN/web.pid" && { killpid "$RUN/web.pid"; log "web: stopped"; }
+  rm -f "$RUN/ssh_nokeys"; WEB_FAILS=0
+}
+
+wifi_candidate() {   # sets CAND (no subshell: called every loop)
+  CAND=""
+  if [ -n "$C_IFACE" ] && [ "$C_IFACE" != auto ]; then
+    [ -e "/sys/class/net/$C_IFACE" ] && CAND=$C_IFACE; return
+  fi
+  for d in /sys/class/net/wlan*; do [ -e "$d" ] && { CAND=${d##*/}; return; }; done
+}
+
+DRIVERS_DONE=""
+load_drivers() {
+  [ -n "$DRIVERS_DONE" ] && return
+  DRIVERS_DONE=1
+  kv=$(uname -r)
+  [ -f "/lib/modules/$kv/modules.dep" ] || { log "no modules for kernel $kv (built-in drivers only)"; return; }
+  for m in $(echo "${C_DRIVERS:-$DEFAULT_DRIVERS}" | tr ',' ' '); do
+    [ "$m" = none ] && continue
+    modprobe "$m" >> "$LOG" 2>&1 && log "loaded $m" || log "modprobe $m failed"
+  done
+}
+
+ssh_check() {
+  [ "${C_SSH:-1}" = 1 ] || { alive "$RUN/dropbear.pid" && killpid "$RUN/dropbear.pid"; return; }
+  alive "$RUN/dropbear.pid" && return
+  # password logins (user "admin", the web page's password) unless SSH_PASSWORD=0;
+  # root has no password on this scope, so root stays key-only either way
+  pwopt=-s; [ "${C_SSH_PASSWORD:-1}" = 1 ] && pwopt=""
+  if [ -n "$pwopt" ] && [ ! -s /root/.ssh/authorized_keys ]; then
+    [ -f "$RUN/ssh_nokeys" ] || { log "ssh: no /root/.ssh/authorized_keys (put authorized_keys next to dsomod_wifi.txt)"; touch "$RUN/ssh_nokeys"; }
+    return
+  fi
+  for f in "$RUN"/ip.*; do [ -f "$f" ] && break; f=""; done
+  [ -n "$f" ] || return                       # no address yet
+  [ -z "$pwopt" ] && [ -x /usr/bin/dsomod ] && /usr/bin/dsomod ssh-user >> "$LOG" 2>&1
+  mkdir -p "$SSH_DIR"; chmod 700 "$SSH_DIR"
+  [ -f "$SSH_DIR/dropbear_ecdsa_host_key" ] || dropbearkey -t ecdsa -s 256 -f "$SSH_DIR/dropbear_ecdsa_host_key" >> "$LOG" 2>&1
+  dropbear $pwopt -r "$SSH_DIR/dropbear_ecdsa_host_key" -P "$RUN/dropbear.pid" -p 22 >> "$LOG" 2>&1 \
+    && log "ssh: dropbear started" || log "ssh: dropbear failed"
+  sleep 1
+}
+
+# dsomod web (mod 60-dsomod): the scope in a browser, once there is an address
+WEB_FAILS=0
+web_check() {
+  if [ "${C_WEB:-1}" != 1 ] || [ ! -x /usr/bin/dsomod ]; then
+    alive "$RUN/web.pid" && { killpid "$RUN/web.pid"; log "web: stopped"; }
+    return
+  fi
+  alive "$RUN/web.pid" && { WEB_FAILS=0; return; }
+  [ -f "$RUN/web.pid" ] && { rm -f "$RUN/web.pid"; log "web: not running any more"; }
+  for f in "$RUN"/ip.*; do [ -f "$f" ] && break; f=""; done
+  [ -n "$f" ] || return                       # no address yet
+  [ "$WEB_FAILS" -ge 3 ] && return            # e.g. port taken: until settings change
+  WEB_FAILS=$((WEB_FAILS + 1))
+  /usr/bin/dsomod web -p "${C_WEB_PORT:-80}" -s "${C_SCPI_PORT:-5025}" >> "$LOG" 2>&1 &
+  echo $! > "$RUN/web.pid"
+  log "web: started on port ${C_WEB_PORT:-80}, SCPI on ${C_SCPI_PORT:-5025}"
+}
+
+write_status() {
+  st=$1; w=$WIFI_IF; wip=""; link=""; sig=""; ncl=""
+  [ -n "$w" ] && [ -f "$RUN/ip.$w" ] && read -r wip < "$RUN/ip.$w"
+  if [ -n "$w" ] && [ "$st" != disabled ]; then
+    if [ "${C_MODE:-client}" = client ]; then
+      iw dev "$w" link > "$RUN/iw" 2>/dev/null
+      while read -r a b c d; do
+        case "$a" in Connected) link=$c ;; signal:) sig="$b $c" ;; esac
+      done < "$RUN/iw"
+    else
+      iw dev "$w" station dump > "$RUN/iw" 2>/dev/null
+      ncl=0; while read -r a b; do [ "$a" = Station ] && ncl=$((ncl + 1)); done < "$RUN/iw"
+    fi
+  fi
+  {
+    echo "STATE=$st"
+    echo "MODE=${C_MODE:-client}"
+    echo "SSID=$C_SSID"
+    echo "IFACE=$w"
+    echo "IP=$wip"
+    echo "LINK=$link"
+    echo "SIGNAL=$sig"
+    [ -n "$ncl" ] && echo "CLIENTS=$ncl"
+    for f in "$RUN"/eth.*; do
+      [ -f "$f" ] || continue; e=${f#$RUN/eth.}; eip=""
+      [ -f "$RUN/ip.$e" ] && read -r eip < "$RUN/ip.$e"
+      echo "ETH=$e ${eip:-(no address)}"
+    done
+    alive "$RUN/dropbear.pid" && echo "SSH=on" || echo "SSH=off"
+    alive "$RUN/web.pid" && echo "WEB=on" || echo "WEB=off"
+    echo "WEB_PORT=${C_WEB_PORT:-80}"
+    alive "$RUN/web.pid" && echo "SCPI_PORT=${C_SCPI_PORT:-5025}"
+    if [ -f "$RUN/last_import" ]; then read -r li < "$RUN/last_import"; echo "IMPORT=$li"; fi
+  } > "$STATUS.new"
+  mv "$STATUS.new" "$STATUS"
+}
+
+# ================================================================== daemon
+step() {          # one supervisor pass while enabled; echoes nothing, sets ST
+  load_drivers
+  # --- WiFi: bring up the dongle when it appears, clean up when it is pulled
+  if [ -n "$WIFI_IF" ] && [ ! -e "/sys/class/net/$WIFI_IF" ]; then
+    log "$WIFI_IF: device removed"; if_down "$WIFI_IF"
+  fi
+  if [ -z "$WIFI_IF" ]; then
+    wifi_candidate; [ -n "$CAND" ] && { log "$CAND: device found"; wifi_up "$CAND"; }
+  elif [ "${C_MODE:-client}" = client ] && [ -n "$C_SSID_HEX" ] && ! alive "$RUN/wpa.pid"; then
+    log "$WIFI_IF: wpa_supplicant died, restarting"; if_down "$WIFI_IF"
+  fi
+  # --- wired: USB-ethernet adapters (eth*, usb*) get DHCP
+  for d in /sys/class/net/eth* /sys/class/net/usb*; do
+    [ -e "$d" ] || continue; e=${d##*/}
+    [ -f "$RUN/eth.$e" ] && continue
+    log "$e: wired interface found"; touch "$RUN/eth.$e"
+    ip link set "$e" up
+    killpid "$RUN/udhcpc.$e.pid"; dhcp_start "$e"
+  done
+  for f in "$RUN"/eth.*; do
+    [ -f "$f" ] || continue; e=${f#$RUN/eth.}
+    [ -e "/sys/class/net/$e" ] || { log "$e: removed"; if_down "$e"; }
+  done
+  ssh_check
+  web_check
+  ST=waiting-device
+  if [ -n "$WIFI_IF" ]; then
+    if [ "${C_MODE:-client}" = ap ]; then ST=ap
+    elif [ -f "$RUN/ip.$WIFI_IF" ]; then ST=connected
+    else ST=connecting; fi
+  else
+    for f in "$RUN"/ip.*; do [ -f "$f" ] && ST=wired; break; done
+  fi
+}
+
+cmd_daemon() {
+  alive "$RUN/daemon.pid" && { echo "already running"; return 0; }
+  echo $$ > "$RUN/daemon.pid"
+  rm -f "$TICK" "$RUN"/eth.* "$RUN"/ip.* "$RUN"/resolv.* "$RUN/wifi_if" "$RUN/reload" "$RUN/reconnect"
+  mkfifo "$TICK"; exec 3<> "$TICK"
+  trap 'all_down; rm -f "$RUN/daemon.pid" "$TICK"; exit 0' TERM INT
+  log "daemon start (kernel $(uname -r), inet=$(has_inet && echo yes || echo no))"
+  has_inet && ip link set lo up 2>/dev/null
+  WIFI_IF=""; load_conf
+  last=""; n=0; active=""
+  while :; do
+    n=$((n + 1))
+    # settings file on the USB stick (signature check: a read-only stick is imported once)
+    for f in "$USB/dsomod_wifi.txt" "$USB/DSOMOD_WIFI.TXT"; do
+      [ -f "$f" ] || continue
+      sig=$(md5sum < "$f"); osig=""; [ -f "$RUN/import_sig" ] && read -r osig < "$RUN/import_sig"
+      [ "$sig" != "$osig" ] && { echo "$sig" > "$RUN/import_sig"; cmd_import "$f" >/dev/null 2>&1; }
+      break
+    done
+    if [ -f "$RUN/reload" ]; then
+      rm -f "$RUN/reload"; [ -n "$active" ] && { log "settings changed: reconnecting"; all_down; active=""; }
+      load_conf
+    fi
+    if [ -f "$RUN/reconnect" ]; then
+      rm -f "$RUN/reconnect"; log "reconnect requested"; all_down; active=""
+    fi
+    if ! has_inet; then ST=no-kernel
+    elif [ -z "$HAVE_CONF" ]; then ST=no-config
+    elif [ "${C_ENABLED:-1}" != 1 ]; then
+      [ -n "$active" ] && { all_down; active=""; }
+      ST=disabled
+    else
+      active=1; step
+    fi
+    # status file: on change, when someone is looking (menu / "status"), else once a minute
+    want=""; [ -f "$RUN/want_status" ] && { rm -f "$RUN/want_status"; want=1; }
+    if [ "$ST" != "$last" ] || [ -n "$want" ] || [ $((n % 30)) = 0 ]; then write_status "$ST"; last=$ST; fi
+    read -t 2 _x <&3
+  done
+}
+
+cmd_stop() {
+  alive "$RUN/daemon.pid" && { read -r p < "$RUN/daemon.pid"; kill "$p"; }
+  i=0; while alive "$RUN/daemon.pid" && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done
+  rm -f "$RUN/daemon.pid"
+}
+
+cmd_status() {
+  alive "$RUN/daemon.pid" && { touch "$RUN/want_status"; wake; sleep 1; }
+  if [ -f "$STATUS" ] && alive "$RUN/daemon.pid"; then cat "$STATUS"; else echo "STATE=stopped"; fi
+  echo "--- log"; tail -n 15 "$LOG" 2>/dev/null
+}
+
+case "$1" in
+  import)    VERBOSE=1 cmd_import "$2" ;;
+  daemon)    cmd_daemon ;;
+  stop)      cmd_stop ;;
+  reconnect) touch "$RUN/reconnect"; wake; echo "reconnect requested" ;;
+  enable)    cfg_set ENABLED 1 && touch "$RUN/reload" && wake && echo "network enabled" ;;
+  disable)   cfg_set ENABLED 0 && touch "$RUN/reload" && wake && echo "network disabled" ;;
+  status)    cmd_status ;;
+  *) sed -n '2,14p' "$0"; exit 2 ;;
+esac

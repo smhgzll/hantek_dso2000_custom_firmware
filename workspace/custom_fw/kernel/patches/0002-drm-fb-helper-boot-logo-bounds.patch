@@ -1,0 +1,20 @@
+--- a/drivers/gpu/drm/drm_fb_helper.c
++++ b/drivers/gpu/drm/drm_fb_helper.c
+@@ -2942,11 +2942,16 @@
+     //zgt
+     void *rsr = phys_to_virt(0x81fc0000);
+     {
++        /* dsomod: never read past the logo array (the GPL tree's logo.h
++         * is 320x240, the fb 800x480: the rest showed as snow at boot) */
++        size_t n = min_t(size_t, sizeof(uImage_logo), info->screen_size);
++
+         dev_err(dev->dev, "%s:%p, %p, %d, %p\n", __func__, info->screen_buffer, rsr, info->screen_size, uImage_logo);
+ #if 0
+         memcpy(info->screen_buffer, rsr, info->screen_size);
+ #else
+-        memcpy(info->screen_buffer, (void *)uImage_logo, info->screen_size);
++        memcpy(info->screen_buffer, (void *)uImage_logo, n);
++        memset((u8 *)info->screen_buffer + n, 0, info->screen_size - n);
+ #endif
+     }
+ 

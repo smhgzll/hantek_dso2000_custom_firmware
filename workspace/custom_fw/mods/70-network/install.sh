@@ -1,0 +1,26 @@
+# runs on the scope (sourced, cwd = this mod's package dir)
+chmod 755 /usr/sbin/dsomod-net /usr/share/dsomod-net/udhcpc.script /etc/init.d/S98network.sh
+# Stock mdev rule "wlan[0-9] ... @(/etc/mdev/mount.sh $INTERFACE)" calls mount.sh
+# without a mount point, which then loops forever (mount + dbus_snd every second)
+# for every WiFi interface. Shadow it with a plain rule (mdev uses the first match).
+if [ -f /etc/mdev.conf ] && ! grep -q '^# dsomod 70-network' /etc/mdev.conf; then
+  { printf '# dsomod 70-network: stock wlan rule below would loop forever in mount.sh\n'
+    printf 'wlan[0-9]*\t0:0\t0660\n'
+    cat /etc/mdev.conf; } > /etc/mdev.conf.new && mv /etc/mdev.conf.new /etc/mdev.conf
+fi
+# Newer Hantek factory images ship OpenSSH sshd and rpcbind init scripts (seen on a
+# DSO2D15 with kernel #156). They are inert on the stock kernel (no TCP/IP). With the
+# network kernel, sshd would take port 22 from dsomod's dropbear (and ignore the SSH
+# on/off setting) and rpcbind would listen on port 111. Park them while this mod is
+# installed; uninstall.sh puts them back.
+for s in S50sshd S30rpcbind; do
+  if [ -f /etc/init.d/$s ]; then
+    mkdir -p /etc/dsomod/parked-init && mv /etc/init.d/$s /etc/dsomod/parked-init/$s \
+      && echo "    parked /etc/init.d/$s (restored on uninstall)"
+  fi
+done
+killall sshd rpcbind 2>/dev/null
+kv=$(cat /usr/share/dsomod-net/kernel_release 2>/dev/null)
+[ -n "$kv" ] && echo "    network modules for kernel $kv; running kernel $(uname -r)"
+[ -d /proc/sys/net/ipv4 ] || echo "    NOTE: running kernel has no TCP/IP - install the dsomod network kernel package"
+true

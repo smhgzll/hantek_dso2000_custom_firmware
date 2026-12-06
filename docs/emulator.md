@@ -1,0 +1,213 @@
+# The emulators
+
+dsomod comes with two QEMU emulators, so packages and kernels can be tried before they
+reach a real scope. Both run in podman containers. Paths are inside
+`workspace/custom_fw/emu/` unless they start with `/` (a path in the emulated scope).
+
+| | suniv (`suniv/`) | versatilepb (this folder) |
+|---|---|---|
+| What it is | A model of the scope's own chip (Allwinner F1C200s), added to QEMU 11.1.4 | QEMU's stock `versatilepb` board, which has the same CPU core (ARM926EJ-S) |
+| Kernel | The scope's own kernel and DTB, loaded from the flash image | Linux 6.6, built for the emulator |
+| Flash | The scope's SPI NAND, with the real partitions and UBI file systems | An ext4 copy of the root file system |
+| Use it for | Installing packages through the scope's Update menu, kernel packages, the menu and front panel, USB devices | Network tests with virtual WiFi (`mac80211_hwsim` and `hostapd`) |
+
+For most work, use suniv. The rest of this page is about it; versatilepb is described in
+[emu/README.md](../workspace/custom_fw/emu/README.md) (in Turkish).
+
+## What suniv models
+
+| Part of the scope | Model |
+|---|---|
+| CPU and 64 MiB RAM | QEMU `arm926` |
+| Interrupt controller, clock unit, GPIO | new models; clocks lock at once |
+| SPI controllers | new model, with FIFO, bursts and chip select |
+| SPI NAND flash | new model: Winbond W25N01GV by default, 128 MiB image. Can act as the GigaDevice chips of newer scopes |
+| Measurement FPGA | new model: loads the bitstream like the real Gowin FPGA, speaks phoenix's register protocol and returns test signals (time base, edge trigger, calibrated front end, one or two channels) |
+| Front panel (keys, knobs, LEDs) | new model: 36 keys and 8 knobs, from the VNC keyboard or a script |
+| EEPROM (24C02) | QEMU's `at24c-eeprom`, only when you give it a dump (`EEPROM=`) |
+| LCD | new model: 800 × 480 at 60 Hz, on VNC; red and blue are swapped as on the real panel |
+| USB port | new model of the Mentor MUSB controller in host mode, with a QEMU USB bus behind it |
+| Timer, watchdog, I2C, serial ports | QEMU's existing models |
+| Everything else (DMA, PWM, SD card, audio) | reads return 0, writes are ignored |
+
+The models are in `suniv/qemu/` (copied into the QEMU source tree when it is built).
+`suniv/patches/0001-usb-storage-short-pad.patch` fixes a bug in QEMU's USB stick model
+that the MUSB controller exposes.
+
+### Boot
+
+The emulator does not run the scope's boot ROM or U-Boot. Instead, on every reset it does
+what the scope's U-Boot boot command does:
+
+- reads **only 3 MiB** of the kernel partition (0xF00000) and the DTB from 0xD00000;
+- checks the uImage magic, header checksum, **data checksum** and type fields. An image
+  larger than 3 MiB fails the data checksum, as on the scope;
+- writes the kernel command line into the DTB and starts the kernel.
+
+So a kernel written to the flash image boots on the next reset, the same way as on the
+scope. Changes to the boot partition (`mtd0`: boot loader) cannot be tested here.
+
+## Building
+
+Host tools: podman and the `dsomod-env` image (built by any `make` in
+`workspace/custom_fw/`).
+
+```sh
+cd workspace/custom_fw/emu
+make suniv-qemu              # downloads QEMU 11.1.4 to dl/, builds it (container limited to 5 GB RAM)
+```
+
+`suniv/build-qemu.sh` unpacks QEMU, runs `suniv/apply-overlay.sh` (copies the models,
+adds them to the build files, applies `suniv/patches/`) and builds only `qemu-system-arm`
+with this machine. `JOBS=3` is the default number of parallel jobs.
+
+## A flash image
+
+The emulator needs an image of a scope's 128 MiB flash. Make it from your own full
+backup ([README](../README.md#backups)): in the `<serial>_<date>_full` folder, run
+
+```sh
+cat mtd0_boot.bin mtd1_cache.bin mtd2_dtb.bin mtd3_kernel.bin mtd4_rootfs.bin mtd5_data.bin \
+  > <repository>/workspace/custom_fw/emu/build/nand.bin
+```
+
+The emulator writes to this image, as the scope writes to its flash. Keep the backup
+files as they are and make a new image when you want a clean start. The image must be
+inside the `workspace` folder, because only that folder is visible in the container.
+
+Your backup also has `eeprom.bin`. Pass it with `EEPROM=` to give the emulated scope your
+EEPROM contents. Without it, the EEPROM does not answer.
+
+### Your scope's flash chip
+
+The flash model is a Winbond W25N01GV unless you choose another chip. Newer scopes
+(kernel #146 or #156) can have a GigaDevice GD5F1GQ5UExxG, which old kernels do not know
+([kernel.md](kernel.md#how-the-scope-boots)). When you test a kernel for such a scope,
+emulate that chip:
+
+```sh
+QEMU_EXTRA="-global spi-nand.jedec-id=0xc85100 -global spi-nand.oob-size=128"   # GD5F1GQ5UExxG
+QEMU_EXTRA="-global spi-nand.jedec-id=0xc8d100 -global spi-nand.oob-size=128"   # GD5F1GQ4UExxG
+```
+
+If you do not know which chip your scope has, test with each of them.
+
+## Running
+
+```sh
+NAND=build/nand.bin suniv/run.sh              # console in this terminal (root, no password); Ctrl-A X quits
+NAND=build/nand.bin suniv/run.sh --headless   # in the background, container "dsomod-suniv"
+make suniv-stop                               # stop the background emulator
+```
+
+The screen is on `vnc://127.0.0.1:5901`. The VNC keyboard drives the front panel. In
+headless mode the console log is `build/suniv/console.log`.
+
+`suniv/run.sh` reads these settings from the environment:
+
+| Setting | Meaning |
+|---|---|
+| `NAND=<file>` | Flash image. Default: `build/suniv/nand.bin`, a copy of a DSO2C10 flash dump that is not in this repository |
+| `FRESH=1` | Make the default image again from that dump |
+| `KERNEL=<uImage>` | Erase the kernel partition of the image and write this kernel there before booting |
+| `EEPROM=<file>` | 256-byte EEPROM dump. The emulator works on a copy |
+| `USB=1` or `USB=<file>` | Boot with a USB stick plugged in. `1` means `build/usb.img`, which `make usb` writes (FAT32, holding `../out/*.upk`) |
+| `USBNET=1` | A USB Ethernet adapter (handled by `cdc_ether` in the network kernel) on QEMU's user network. Host `127.0.0.1:2223` goes to SSH, `127.0.0.1:8080` to the web UI and `127.0.0.1:5025` to network SCPI (`SSH=`, `WEB=`, `SCPI=` change the ports) |
+| `HOSTUSB=<vid:pid>` | Pass a real USB device from your PC to the scope's port (see below) |
+| `VNC=<port>` | VNC port; `VNC=0` turns it off |
+| `APPEND='...'` | Replace the kernel command line |
+| `USB_DEBUG=1` or `2` | Log every USB transfer of the MUSB model (`podman logs dsomod-suniv`) |
+| `GDB=<port>` | QEMU's GDB server on that port |
+| `QEMU_EXTRA='...'` | Extra QEMU arguments, such as the flash chip above |
+
+`USB` and `USBNET` can be used together; both then sit behind a USB hub.
+
+## Scripting it
+
+`suniv/sunivctl.py` controls a headless emulator. Run it inside the container, so that
+paths are the same as QEMU's:
+
+```sh
+X="podman exec dsomod-suniv python3 suniv/sunivctl.py"
+$X wait 'spi_fpga_tn652'                 # wait for a console line (here: phoenix loaded its modules)
+$X sh 'cat /proc/mtd'                    # run a command as root; prints the output, returns its exit code
+$X stopapp                               # stop phoenix and D-Bus, as the installers do
+$X push ../build/dsomod/dsomod /tmp/dsomod   # copy a file in over the console (checked, about 40 KB/s)
+$X key 'utility wait1500 f3'             # press front-panel keys
+$X screenshot build/suniv/shot.png       # save the LCD
+$X usb-unplug; $X usb-plug               # pull the USB stick out and put it back
+$X quit                                  # stop QEMU
+```
+
+Other commands: `login`, `leds` (front-panel LEDs), `qom` (read or set a property of a
+QEMU device). The key names are listed in
+[emu/suniv/README.md](../workspace/custom_fw/emu/suniv/README.md) (in Turkish). Stop
+phoenix before you push large files: it fills the console with messages.
+
+## Installing a package
+
+Exactly as on the scope, through the Update menu:
+
+```sh
+make usb                                        # build/usb.img with ../out/*.upk
+NAND=build/nand.bin USB=1 suniv/run.sh --headless
+$X key 'utility wait1500 f3 wait1500 f1'        # Utility → Update → Update Firmware
+$X key 'multi-'                                 # knob V0 moves the selection (multi+ goes up)
+$X key 'multi.push'                             # select the file
+$X key 'f3'                                     # Start update
+$X wait 'dsomod-install: Done'
+```
+
+The file list is in alphabetical order. You can also do the same with the VNC keyboard.
+The install log and any backups are written to the virtual stick. Kernel packages refuse
+to run without a stick, as on the scope.
+
+## Testing a kernel
+
+1. Make a flash image from your own backup and choose your scope's flash chip (above).
+2. Boot it with the stick and install `dso3kb_dsomod_kernel_net.upk` through the Update
+   menu, as above:
+   ```sh
+   NAND=build/nand.bin EEPROM=<backup>/eeprom.bin USB=1 \
+     QEMU_EXTRA="-global spi-nand.jedec-id=0xc85100 -global spi-nand.oob-size=128" \
+     suniv/run.sh --headless
+   ```
+3. After the reboot, check which kernel was loaded and that the scope came up:
+   ```sh
+   podman logs dsomod-suniv | grep 'Booting kernel'
+   $X wait 'spi_fpga_tn652'
+   $X sh 'cat /proc/version; ls /proc/sys/net/ipv4 >/dev/null && echo TCP/IP ok'
+   ```
+4. Install `dso3kb_dsomod_kernel_stock.upk` the same way and check that the original
+   kernel boots again.
+
+To boot a kernel without the package, pass it directly:
+`KERNEL=../kernel/build/out-net/arch/arm/boot/uImage NAND=build/nand.bin suniv/run.sh`.
+
+## A real USB device from your PC
+
+`HOSTUSB=<vid:pid>` hands a USB device on your PC to the emulated scope, through QEMU's
+`usb-host`. This is how WiFi dongles are tested: the network kernel, the driver, the
+firmware and `dsomod-net` run as they would on the scope. For example `0cf3:9271` (AR9271)
+or `148f:5370` (RT5370).
+
+- Once, as root, let your user open USB devices:
+  `sudo cp suniv/70-dsomod-usb.rules /etc/udev/rules.d/ && sudo udevadm control --reload`.
+  Then unplug the device and plug it in again.
+- The device takes the only port, so `HOSTUSB` cannot be combined with `USB` or `USBNET`.
+  (QEMU's hub is full speed only; the dongles need high speed.) Install packages first,
+  then restart the emulator with the dongle.
+- Your PC loses the device while the emulator runs, and gets it back when QEMU exits.
+- If you unplug the device, restart the emulator.
+- **AR9271:** run `rmmod ath9k_htc` in the emulated scope before you quit or reboot it.
+  Otherwise the dongle keeps running its firmware, and the PC has trouble taking it back.
+
+## What the emulator cannot tell you
+
+- Whether the boot loader (`mtd0`) works: it is not run.
+- Real timing: clocks, RAM speed, overclocking. The clock model accepts every setting.
+- How much current the front USB port gives a dongle.
+- Radio range and signal quality.
+
+A kernel that boots in the emulator with your own flash image and chip is a good sign,
+not a guarantee.

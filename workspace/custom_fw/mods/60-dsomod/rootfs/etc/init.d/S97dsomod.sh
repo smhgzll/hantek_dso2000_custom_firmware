@@ -1,0 +1,16 @@
+#!/bin/sh
+# dsomod services: overclock-at-boot (with crash failsafe) + menu hotkey watcher
+case "$1" in
+  start)
+        mkdir -p /etc/dsomod
+        /usr/bin/dsomod oc boot  >/dev/null 2>&1 &
+        /usr/bin/dsomod watch    >/dev/null 2>&1 &
+        ;;
+  stop)
+        killall dsomod 2>/dev/null
+        ;;
+  restart|reload)
+        "$0" stop; "$0" start ;;
+  *)
+        echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

@@ -1,0 +1,75 @@
+# dsomod custom firmware for Hantek DSO2C10/2C15/2D10/2D15 (dso3kb)
+#
+#   make            build dsomod + all three UPKs into out/
+#   make dsomod     only the on-device tool (static armv5te)
+#   make net-modules  stage network kernel modules + firmware for 70-network
+#   make upk        dso3kb_dsomod_<ver>.upk   (official base + mods)
+#   make backup     dso3kb_dsomod_backup.upk  (standalone USB system dump)
+#   make uninstall  dso3kb_dsomod_uninstall.upk
+#   make kernel-upk dso3kb_dsomod_kernel_net.upk + _kernel_stock.upk (writes the kernel partition!)
+#   make emu        build + boot the QEMU emulator (see emu/README.md)
+#   make shell      shell inside the build container
+#
+# Everything that needs the ARM toolchain runs in the podman image
+# "dsomod-env" (workspace/toolchain/Containerfile); it is built on first use.
+include config.mk
+export FW_NAME FW_VERSION BASE_FW MODS
+
+WS       := $(abspath ..)
+IMAGE    := dsomod-env
+ENGINE   ?= podman
+# inside the container already? then run directly
+ifeq ($(wildcard /.dockerenv /run/.containerenv),)
+RUN      := $(ENGINE) run --rm -i -v $(WS):/work:Z -w /work/custom_fw $(IMAGE)
+else
+RUN      :=
+endif
+
+all: dsomod upk backup uninstall
+	@ls -la out/
+
+image:
+	@$(ENGINE) image exists $(IMAGE) 2>/dev/null || $(ENGINE) build -t $(IMAGE) -f $(WS)/toolchain/Containerfile $(WS)/toolchain
+
+dsomod: image
+	$(RUN) make -C src/dsomod OUT=/work/custom_fw/build/dsomod VERSION=$(FW_VERSION)
+	mkdir -p build/generated/60-dsomod/usr/bin build/generated/60-dsomod/usr/lib/dsomod
+	cp build/dsomod/dsomod build/generated/60-dsomod/usr/bin/dsomod
+	cp build/dsomod/nograb.so build/generated/60-dsomod/usr/lib/dsomod/nograb.so
+
+# Network kernel (kernel/build.sh net) from Hantek's GPL source
+# (../extracted/sources/SourceCode/linux_220412.tar.gz); ~1.3GB build tree.
+# JOBS = parallel compile jobs (default 4).
+kernel: image
+	$(RUN) env JOBS=$(or $(JOBS),4) ./kernel/build.sh net
+
+# 70-network ships the network kernel's modules + AR9271 firmware
+# (needs "make kernel" once)
+net-modules: image
+	$(RUN) ./kernel/stage_modules.sh
+
+upk: dsomod $(if $(filter 70-network,$(MODS)),net-modules)
+	scripts/mkpkg.sh install
+
+backup: dsomod
+	scripts/mkpkg.sh backup
+
+uninstall: dsomod
+	scripts/mkpkg.sh uninstall
+
+# Kernel partition packages - NOT part of "make all": they rewrite the
+# scope's kernel (see docs/NETWORK.md, "Kernel package").
+kernel-upk: dsomod
+	scripts/mkpkg.sh kernel
+	scripts/mkpkg.sh kernel-stock
+
+emu: dsomod
+	$(MAKE) -C emu
+
+shell: image
+	$(ENGINE) run --rm -it -v $(WS):/work:Z -w /work/custom_fw $(IMAGE) bash
+
+clean:
+	rm -rf build out
+
+.PHONY: all image dsomod kernel net-modules kernel-upk upk backup uninstall emu shell clean

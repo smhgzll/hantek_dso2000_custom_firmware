@@ -1,0 +1,69 @@
+/* dsomod - multi-call tool for the Hantek DSO2x1x custom firmware */
+#include "dsomod.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int cmd_eeprom(int argc, char **argv)
+{
+    const char *out = argc > 1 ? argv[1] : "-";
+    const char *bus = argc > 2 ? argv[2] : "/dev/i2c-0";
+    int addr = argc > 3 ? (int)strtol(argv[3], NULL, 0) : 0x50;
+    int n = eeprom_dump(bus, addr, out, 256);
+    if (n < 0) return 1;
+    fprintf(stderr, "%d bytes from %s@0x%02x -> %s\n", n, bus, addr, out);
+    return 0;
+}
+
+static int cmd_info(void)
+{
+    char m[32], s[32];
+    sysinf_get("Model", m, sizeof m); sysinf_get("Serial", s, sizeof s);
+    printf("dsomod %s\nmodel=%s serial=%s\nsuniv_hw=%d\n", DSOMOD_VERSION, m, s, hw_is_suniv());
+    char *a[] = { "oc", "status" };
+    return cmd_oc(2, a);
+}
+
+static void usage(void)
+{
+    fprintf(stderr,
+        "dsomod %s - Hantek DSO2x1x custom firmware tool\n\n"
+        "  dsomod menu [--no-stop]   on-screen menu (stops phoenix unless --no-stop)\n"
+        "  dsomod watch              daemon: opens the menu on hotkey / USB trigger file\n"
+        "  dsomod oc [status|boot|stock|cpu N|ddr N]\n"
+        "  dsomod keytest [secs] [--stop]  print input key codes (for dsomod.conf);\n"
+        "                            --stop: pause phoenix, which grabs the keypad\n"
+        "  dsomod eeprom-dump [out|-] [bus] [addr]\n"
+        "  dsomod showlog [title]    show stdin as a log on the screen\n"
+        "  dsomod kernel info|check FILE|backup FILE|flash FILE [--backup F]... [--backup-once F]\n"
+        "  dsomod colors [show | set CH1|CH2|MATH|GRID|BG RRGGBB|stock | reset]\n"
+        "                            display colours (phoenix shows them after a restart)\n"
+        "  dsomod web [-p PORT] [-P PIDFILE]\n"
+        "                            web page: live screen, front panel, colours\n"
+        "                            (dsomod-net starts it when the network is up)\n"
+        "  dsomod ssh-user           SSH login \"admin\" with the web page's password\n"
+        "  dsomod scpi ['CMD'...]    SCPI to the scope app (no args: commands from stdin)\n"
+        "  dsomod info\n", DSOMOD_VERSION);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 2) { usage(); return 2; }
+    const char *c = argv[1];
+    argc--; argv++;
+    if (!strcmp(c, "menu"))        return cmd_menu(argc, argv);
+    if (!strcmp(c, "watch"))       return cmd_watch(argc, argv);
+    if (!strcmp(c, "oc"))          return cmd_oc(argc, argv);
+    if (!strcmp(c, "keytest"))     return cmd_keytest(argc, argv);
+    if (!strcmp(c, "eeprom-dump")) return cmd_eeprom(argc, argv);
+    if (!strcmp(c, "info"))        return cmd_info();
+    if (!strcmp(c, "showlog"))     return cmd_showlog(argc, argv);
+    if (!strcmp(c, "kernel"))      return cmd_kernel(argc, argv);
+    if (!strcmp(c, "colors"))      return cmd_colors(argc, argv);
+    if (!strcmp(c, "web"))         return cmd_web(argc, argv);
+    if (!strcmp(c, "ssh-user"))    return cmd_ssh_user(argc, argv);
+    if (!strcmp(c, "scpi"))        return cmd_scpi(argc, argv);
+    if (!strcmp(c, "version"))     { puts(DSOMOD_VERSION); return 0; }
+    usage();
+    return 2;
+}

@@ -1,0 +1,25 @@
+#!/bin/sh
+# udhcpc event script for dsomod-net (no dbus/avahi side effects, unlike the stock one)
+RUN=/tmp/dsomod-net
+[ -n "$1" ] || exit 1
+case "$1" in
+  deconfig)
+    ip addr flush dev "$interface" 2>/dev/null
+    ip link set "$interface" up
+    rm -f "$RUN/resolv.$interface" "$RUN/ip.$interface"
+    ;;
+  bound|renew)
+    ifconfig "$interface" "$ip" ${subnet:+netmask $subnet} ${broadcast:+broadcast $broadcast}
+    if [ -n "$router" ]; then
+      while route del default gw 0.0.0.0 dev "$interface" 2>/dev/null; do :; done
+      for r in $router; do route add default gw "$r" dev "$interface"; break; done
+    fi
+    echo "$ip" > "$RUN/ip.$interface"
+    : > "$RUN/resolv.$interface"
+    for d in $dns; do echo "nameserver $d" >> "$RUN/resolv.$interface"; done
+    echo "$(date '+%m-%d %H:%M:%S') $interface: dhcp $1 $ip router=$router dns=$dns" >> "$RUN/log"
+    ;;
+  leasefail|nak) exit 0 ;;
+esac
+cat "$RUN"/resolv.* > /tmp/resolv.conf 2>/dev/null
+exit 0

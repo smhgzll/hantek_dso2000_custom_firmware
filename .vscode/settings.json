@@ -1,0 +1,41 @@
+{
+  // The workspace holds multi-GB generated trees (kernel builds, extracted
+  // firmware/rootfs dumps with absolute symlinks into "/"). Indexing them made
+  // VS Code's file search (rg) use ~3GB and the window crash. Keep them out of
+  // search, file watching and C/C++ indexing; they stay visible in Explorer.
+  // resources/ = downloaded third-party material (firmware, community pack,
+  // PC software, flash tools, a 3 GB VM image).
+  "search.followSymlinks": false,
+  "search.exclude": {
+    "workspace/extracted/**": true,
+    "workspace/custom_fw/build/**": true,
+    "workspace/custom_fw/out/**": true,
+    "workspace/custom_fw/kernel/build/**": true,
+    "workspace/custom_fw/kernel/dl/**": true,
+    "workspace/custom_fw/emu/build/**": true,
+    "workspace/custom_fw/emu/dl/**": true,
+    "resources/**": true,
+    "dsomod_backup/**": true
+  },
+  "files.watcherExclude": {
+    "**/workspace/extracted/**": true,
+    "**/workspace/custom_fw/build/**": true,
+    "**/workspace/custom_fw/out/**": true,
+    "**/workspace/custom_fw/kernel/build/**": true,
+    "**/workspace/custom_fw/kernel/dl/**": true,
+    "**/workspace/custom_fw/emu/build/**": true,
+    "**/workspace/custom_fw/emu/dl/**": true,
+    "**/resources/**": true,
+    "**/dsomod_backup/**": true
+  },
+  "C_Cpp.files.exclude": {
+    "**/workspace/extracted/**": true,
+    "**/workspace/custom_fw/kernel/**": true,
+    "**/workspace/custom_fw/emu/**": true,
+    "**/workspace/custom_fw/build/**": true
+  },
+  "files.exclude": {
+    "**/workspace/custom_fw/emu/build/linux-*": true,
+    "**/workspace/custom_fw/kernel/build/linux": true
+  }
+}

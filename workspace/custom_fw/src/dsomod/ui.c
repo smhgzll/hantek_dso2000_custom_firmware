@@ -1,0 +1,803 @@
+/* dsomod on-screen menu: Overclock / Tools / System info */
+#include "dsomod.h"
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/sysinfo.h>
+#include <sys/utsname.h>
+#include <sys/wait.h>
+#include <linux/input.h>
+
+/* ---- palette (scope-like dark theme) */
+#define C_BG     0x0b0f14
+#define C_PANEL  0x141b24
+#define C_TITLE  0xf2c230   /* CH1 yellow */
+#define C_TEXT   0xd8dee9
+#define C_DIM    0x7b8794
+#define C_SEL_BG 0x1f6feb
+#define C_SEL_FG 0xffffff
+#define C_OK     0x3fb950
+#define C_WARN   0xf0883e
+#define C_ERR    0xf85149
+#define C_CYAN   0x39c5cf   /* CH2 cyan */
+
+typedef struct { fb_t fb; input_t in; conf_t cf; } ui_t;
+
+/* layout helpers ---------------------------------------------------------*/
+static int S(ui_t *u) { return u->fb.w >= 640 ? 2 : 1; }      /* text scale */
+static int LH(ui_t *u) { return FONT_H * S(u) + 8; }          /* line height */
+
+static void frame(ui_t *u, const char *title, const char *footer)
+{
+    fb_t *f = &u->fb;
+    fb_fill(f, 0, 0, f->w, f->h, C_BG);
+    fb_fill(f, 0, 0, f->w, FONT_H * S(u) + 16, C_PANEL);
+    fb_text(f, 12, 8, title, C_TITLE, S(u));
+    char v[48]; snprintf(v, sizeof v, "dsomod %s%s", DSOMOD_VERSION, oc_hw_ok() ? "" : " [EMU]");
+    fb_text(f, f->w - 12 - (int)strlen(v) * FONT_W, 8 + (FONT_H * S(u) - FONT_H) / 2, v, C_DIM, 1);
+    fb_fill(f, 0, FONT_H * S(u) + 16, f->w, 2, C_TITLE);
+    if (footer) {
+        fb_fill(f, 0, f->h - FONT_H - 12, f->w, FONT_H + 12, C_PANEL);
+        fb_text(f, 12, f->h - FONT_H - 6, footer, C_DIM, 1);
+    }
+}
+
+static int body_y(ui_t *u) { return FONT_H * S(u) + 30; }
+
+/* footer hints: the scope's front panel has no arrow/OK/back keys, name its
+ * knobs instead (PANEL_* defaults in input.c) */
+static int has_panel(ui_t *u)
+{
+    for (int i = 0; i < u->in.n; i++) if (u->in.panel[i]) return 1;
+    return 0;
+}
+#define HINT(u, pc, panel) (has_panel(u) ? (panel) : (pc))
+
+/* generic list menu --------------------------------------------------------*/
+typedef struct {
+    const char *label;
+    char value[40];        /* optional right-aligned value */
+    uint32_t vcolor;
+    int adjustable;        /* LEFT/RIGHT change value */
+} item_t;
+
+typedef void (*draw_fn)(ui_t *, void *);
+
+/* returns: index selected with OK, -1 on BACK.
+ * *adj receives -1/+1 when LEFT/RIGHT pressed on an adjustable item
+ * (the item index is returned in that case too). */
+static int list(ui_t *u, const char *title, item_t *it, int n, int *sel, int *adj,
+                draw_fn extra, void *ctx, int list_w)
+{
+    if (adj) *adj = 0;
+    for (;;) {
+        frame(u, title, HINT(u, "UP/DOWN: select   LEFT/RIGHT: change   OK: enter   BACK: return",
+                                "V0 knob: select   H-POS knob: change   V0 push: enter   MENU: back"));
+        int y = body_y(u), lw = list_w ? list_w : u->fb.w - 24;
+        for (int i = 0; i < n; i++) {
+            int selc = i == *sel;
+            if (selc) fb_fill(&u->fb, 8, y - 4, lw, LH(u), C_SEL_BG);
+            char lab[64];
+            snprintf(lab, sizeof lab, "%s", it[i].label);
+            if (it[i].value[0]) {
+                char b[48];
+                snprintf(b, sizeof b, it[i].adjustable ? "< %s >" : "%s", it[i].value);
+                /* a long label + value: value in small text, then shorten the label */
+                int vs = S(u), lab_end = 20 + (int)strlen(lab) * FONT_W * S(u);
+                int x = 8 + lw - 12 - (int)strlen(b) * FONT_W * vs;
+                if (x < lab_end + FONT_W && vs > 1) {
+                    vs = 1;
+                    x = 8 + lw - 12 - (int)strlen(b) * FONT_W;
+                }
+                int fit = (x - FONT_W - 20) / (FONT_W * S(u));
+                if (fit < 1) fit = 1;
+                if ((int)strlen(lab) > fit && fit < (int)sizeof lab) {
+                    lab[fit] = 0;
+                    if (fit > 1) lab[fit - 1] = '~';
+                }
+                fb_text(&u->fb, x, y + (FONT_H * S(u) - FONT_H * vs) / 2, b,
+                        selc ? C_SEL_FG : (it[i].vcolor ? it[i].vcolor : C_CYAN), vs);
+            }
+            fb_text(&u->fb, 20, y, lab, selc ? C_SEL_FG : C_TEXT, S(u));
+            y += LH(u);
+        }
+        if (extra) extra(u, ctx);
+        fb_flush(&u->fb);
+
+        int k = input_wait(&u->in, 1000, NULL);
+        switch (k) {
+        case K_UP:    *sel = (*sel + n - 1) % n; break;
+        case K_DOWN:  *sel = (*sel + 1) % n; break;
+        case K_LEFT:  case K_RIGHT:
+            if (it[*sel].adjustable && adj) { *adj = k == K_LEFT ? -1 : 1; return *sel; }
+            break;
+        case K_OK:    return *sel;
+        case K_BACK:  return -1;
+        case K_NONE:  if (extra) return -2;   /* periodic refresh request */
+                      break;
+        }
+    }
+}
+
+static int confirm(ui_t *u, const char *title, const char *q)
+{
+    for (;;) {
+        frame(u, title, HINT(u, "OK: yes      BACK: no", "V0 push: yes      MENU: no"));
+        fb_text(&u->fb, 20, body_y(u) + 20, q, C_WARN, S(u));
+        fb_text(&u->fb, 20, body_y(u) + 20 + 3 * LH(u), "Press OK to continue, BACK to cancel.", C_TEXT, 1);
+        fb_flush(&u->fb);
+        int k = input_wait(&u->in, -1, NULL);
+        if (k == K_OK) return 1;
+        if (k == K_BACK) return 0;
+    }
+}
+
+/* run a shell command, streaming its output to a scrolling log -----------*/
+#define LOG_LINES 64
+static char g_log[LOG_LINES][128];
+static int g_nlog;
+static ui_t *g_ui;
+static const char *g_title;
+
+static void log_draw(ui_t *u, const char *title, const char *status, uint32_t sc)
+{
+    frame(u, title, status ? HINT(u, "OK / BACK: return", "V0 push / MENU: return")
+                           : "working... please wait, do not remove the USB drive");
+    int rows = (u->fb.h - body_y(u) - FONT_H - 24) / (FONT_H + 2);
+    int first = g_nlog > rows ? g_nlog - rows : 0;
+    int y = body_y(u);
+    for (int i = first; i < g_nlog; i++, y += FONT_H + 2)
+        fb_text(&u->fb, 16, y, g_log[i % LOG_LINES], C_TEXT, 1);
+    if (status) fb_text(&u->fb, u->fb.w - 16 - (int)strlen(status) * FONT_W * 2, body_y(u), status, sc, 2);
+    fb_flush(&u->fb);
+}
+
+static void log_add(const char *s)
+{
+    snprintf(g_log[g_nlog % LOG_LINES], sizeof g_log[0], "%s", s);
+    g_nlog++;
+    if (g_ui) log_draw(g_ui, g_title, NULL, 0);
+}
+
+static void log_begin(ui_t *u, const char *title) { g_ui = u; g_title = title; g_nlog = 0; log_draw(u, title, NULL, 0); }
+
+static void log_end(ui_t *u, int ok)
+{
+    log_draw(u, g_title, ok ? "DONE" : "FAILED", ok ? C_OK : C_ERR);
+    g_ui = NULL;
+    for (;;) { int k = input_wait(&u->in, -1, NULL); if (k == K_OK || k == K_BACK) break; }
+}
+
+static int run_cmd(ui_t *u, const char *title, const char *cmd)
+{
+    log_begin(u, title);
+    char line[256];
+    snprintf(line, sizeof line, "$ %s", cmd); log_add(line);
+    FILE *p = popen(cmd, "r");
+    if (!p) { log_add(strerror(errno)); log_end(u, 0); return -1; }
+    while (fgets(line, sizeof line, p)) { line[strcspn(line, "\r\n")] = 0; log_add(line); }
+    int st = pclose(p);
+    int ok = WIFEXITED(st) && WEXITSTATUS(st) == 0;
+    log_end(u, ok);
+    return ok ? 0 : -1;
+}
+
+/* ======================================================= OVERCLOCK screen */
+static const int cpu_presets[] = { 16, 18, 20, 22, 24, 26, 27, 28, 29 };   /* 408..720 */
+static const int ddr_presets[] = { 12, 13, 14, 15, 16 };                  /* 312..408 */
+
+static int step_preset(const int *p, int n, int cur, int dir)
+{
+    int i;
+    for (i = 0; i < n && p[i] < cur; i++) ;
+    if (i < n && p[i] == cur) i += dir;
+    else if (dir < 0) i--;
+    if (i < 0) i = 0;
+    if (i >= n) i = n - 1;
+    return p[i];
+}
+
+typedef struct { conf_t oc; int cpu_n, ddr_n; } oc_ctx_t;
+
+static void oc_panel(ui_t *u, void *vctx)
+{
+    oc_ctx_t *c = vctx;
+    pll_t cpu = {0}, ddr = {0};
+    oc_read(&cpu, &ddr);
+    fb_t *f = &u->fb;
+    int x = f->w / 2 + 20, y = body_y(u), w = f->w - x - 12;
+    fb_fill(f, x - 8, y - 6, w + 8, 8 * (FONT_H + 6) + 16, C_PANEL);
+    fb_text(f, x, y, "Current clocks", C_TITLE, 1); y += FONT_H + 10;
+    fb_textf(f, x, y, C_TEXT, 1, "CPU : %3d MHz  N=%d %s", pll_mhz(&cpu), cpu.n, cpu.locked ? "lock" : "UNLOCK"); y += FONT_H + 6;
+    fb_textf(f, x, y, C_TEXT, 1, "DDR : %3d MHz  N=%d %s", pll_mhz(&ddr), ddr.n, ddr.locked ? "lock" : "UNLOCK"); y += FONT_H + 6;
+    fb_textf(f, x, y, C_DIM, 1, "stock: CPU 408, DDR 312"); y += FONT_H + 12;
+    int en = conf_int(&c->oc, "ENABLED", 0);
+    fb_text(f, x, y, "At boot", C_TITLE, 1); y += FONT_H + 10;
+    fb_textf(f, x, y, en ? C_OK : C_DIM, 1, "%s: CPU %ld / DDR %ld MHz", en ? "ENABLED" : "disabled",
+             24 * (conf_int(&c->oc, "CPU_N", CPU_N_STOCK) + 1), 24 * (conf_int(&c->oc, "MEM_N", DDR_N_STOCK) + 1));
+    y += FONT_H + 6;
+    fb_textf(f, x, y, C_DIM, 1, "failsafe: auto-off if no %lds uptime", conf_int(&c->oc, "STABLE_SECS", 120));
+    y += FONT_H + 16;
+    if (!oc_hw_ok()) fb_text(f, x, y, "EMULATOR: registers simulated", C_WARN, 1);
+    else if (c->cpu_n > 26) fb_text(f, x, y, ">648MHz: often unstable!", C_WARN, 1);
+    else if (c->ddr_n > 13) fb_text(f, x, y, "DDR OC: may crash when cold", C_WARN, 1);
+}
+
+static void screen_overclock(ui_t *u)
+{
+    oc_ctx_t c = {0};
+    conf_load(&c.oc, OC_CONF);
+    c.cpu_n = conf_int(&c.oc, "CPU_N", CPU_N_STOCK);
+    c.ddr_n = conf_int(&c.oc, "MEM_N", DDR_N_STOCK);
+    int sel = 0, adj;
+    for (;;) {
+        item_t it[] = {
+            { "CPU clock" , "", 0, 1 },
+            { "DDR clock" , "", 0, 1 },
+            { "Apply now (test)" },
+            { "Save + enable at boot" },
+            { "Disable at boot" },
+            { "Restore stock clocks" },
+            { "Back" },
+        };
+        snprintf(it[0].value, sizeof it[0].value, "%d MHz", 24 * (c.cpu_n + 1));
+        snprintf(it[1].value, sizeof it[1].value, "%d MHz", 24 * (c.ddr_n + 1));
+        it[0].vcolor = c.cpu_n > 26 ? C_WARN : 0;
+        it[1].vcolor = c.ddr_n > 13 ? C_WARN : 0;
+        int r = list(u, "Overclock", it, 7, &sel, &adj, oc_panel, &c, u->fb.w / 2);
+        if (r == -2) continue;
+        if (r < 0 || r == 6) return;
+        if (r == 0 && adj) { c.cpu_n = step_preset(cpu_presets, 9, c.cpu_n, adj); continue; }
+        if (r == 1 && adj) { c.ddr_n = step_preset(ddr_presets, 5, c.ddr_n, adj); continue; }
+        if (r == 0 || r == 1) continue;
+        if (r == 2) {
+            if (!confirm(u, "Overclock", "Apply these clocks now?\nIf the scope freezes, just\npower-cycle: nothing is saved.")) continue;
+            log_begin(u, "Overclock: apply");
+            int e = oc_set_cpu_n(c.cpu_n, log_add);
+            if (!e) e = oc_set_ddr_n(c.ddr_n, log_add);
+            log_end(u, !e);
+        } else if (r == 3) {
+            if (!confirm(u, "Overclock", "Use these clocks on every boot?\nFailsafe turns it off if the\nnext boot does not survive.")) continue;
+            conf_set_int(&c.oc, "ENABLED", 1);
+            conf_set_int(&c.oc, "CPU_N", c.cpu_n);
+            conf_set_int(&c.oc, "MEM_N", c.ddr_n);
+            unlink(OC_PENDING);
+            mkdir(CONF_DIR, 0755);
+            log_begin(u, "Overclock: save");
+            log_add(conf_save(&c.oc, OC_CONF, "# dsomod overclock settings - edited by the menu\n") ? "write failed!" : "saved " OC_CONF);
+            log_end(u, 1);
+        } else if (r == 4) {
+            conf_set_int(&c.oc, "ENABLED", 0);
+            conf_save(&c.oc, OC_CONF, "# dsomod overclock settings - edited by the menu\n");
+        } else if (r == 5) {
+            log_begin(u, "Overclock: stock");
+            int e = oc_set_ddr_n(DDR_N_STOCK, log_add);
+            e |= oc_set_cpu_n(CPU_N_STOCK, log_add);
+            c.cpu_n = CPU_N_STOCK; c.ddr_n = DDR_N_STOCK;
+            log_end(u, !e);
+        }
+    }
+}
+
+/* ============================================================ TOOLS screen */
+static int usb_ok(void)
+{
+    char m[4096];
+    return read_file("/proc/mounts", m, sizeof m) > 0 && strstr(m, " " USB_ROOT " ");
+}
+
+static int console_installed(void) { return file_exists("/etc/acm_module/acm_gadget.sh"); }
+static int console_enabled(void)
+{
+    struct stat st;
+    return stat("/etc/init.d/S30_usb_serial.sh", &st) == 0 && (st.st_mode & S_IXUSR);
+}
+
+static void screen_colors(ui_t *u);
+
+static void screen_tools(ui_t *u)
+{
+    int sel = 0;
+    for (;;) {
+        item_t it[] = {
+            { "Full system backup -> USB" },
+            { "Logs + system info -> USB" },
+            { "USB serial console" },
+            { "Reset scope UI settings" },
+            { "Display colors" },
+            { "Reboot" },
+            { "Back" },
+        };
+        int usb = usb_ok();
+        snprintf(it[0].value, sizeof it[0].value, usb ? "" : "no USB");
+        snprintf(it[1].value, sizeof it[1].value, usb ? "" : "no USB");
+        it[0].vcolor = it[1].vcolor = C_ERR;
+        if (!console_installed()) { snprintf(it[2].value, sizeof it[2].value, "not installed"); it[2].vcolor = C_DIM; }
+        else { snprintf(it[2].value, sizeof it[2].value, console_enabled() ? "ON" : "OFF"); it[2].vcolor = console_enabled() ? C_OK : C_DIM; }
+        {
+            conf_t cc = {0}; int custom = 0;
+            conf_load(&cc, COLORS_CONF);
+            for (int s = 0; s < N_COLOR_SLOTS; s++) { uint32_t v; custom += colors_get(&cc, s, &v); }
+            snprintf(it[4].value, sizeof it[4].value, custom ? "custom" : "stock");
+            it[4].vcolor = custom ? C_CYAN : C_DIM;
+        }
+
+        int r = list(u, "Tools", it, 7, &sel, NULL, NULL, NULL, 0);
+        if (r < 0 || r == 6) return;
+        switch (r) {
+        case 0: case 1:
+            if (!usb) { confirm(u, "Tools", "Insert a USB drive first."); break; }
+            if (r == 0 && !confirm(u, "Backup", "Full backup needs ~250MB on the\nUSB drive and takes several\nminutes. Continue?")) break;
+            run_cmd(u, r ? "Logs -> USB" : "Full backup -> USB",
+                    r ? "sh " SHARE_DIR "/backup.sh logs 2>&1" : "sh " SHARE_DIR "/backup.sh full 2>&1");
+            break;
+        case 2:
+            if (!console_installed()) break;
+            if (console_enabled())
+                run_cmd(u, "USB console", "chmod -x /etc/init.d/S30_usb_serial.sh && sed -i '/ttyGS0/d' /etc/inittab && sync && echo 'disabled - reboot to apply'");
+            else
+                run_cmd(u, "USB console", "chmod +x /etc/init.d/S30_usb_serial.sh && (grep -q ttyGS0 /etc/inittab || echo 'console::respawn:/sbin/getty -L ttyGS0 0 linux' >> /etc/inittab) && sync && echo 'enabled - reboot to apply'");
+            break;
+        case 3:
+            if (confirm(u, "Reset", "Delete saved scope settings\n(/data/setup/last.pho, aslf)?"))
+                run_cmd(u, "Reset UI settings", "rm -rfv /data/setup/last.pho /dso/etc/aslf/* 2>&1; sync");
+            break;
+        case 4:
+            screen_colors(u);
+            break;
+        case 5:
+            if (confirm(u, "Reboot", "Reboot the oscilloscope now?")) { sync(); system("reboot"); }
+            break;
+        }
+    }
+}
+
+/* ========================================================== NETWORK screen */
+#define NET_TOOL   "/usr/sbin/dsomod-net"
+#define NET_STATUS "/tmp/dsomod-net/status"
+#define NET_CONF   CONF_DIR "/network.conf"
+
+/* ask dsomod-net for a fresh status file (it only rewrites it on demand) */
+static void net_poke(void)
+{
+    int fd = open("/tmp/dsomod-net/want_status", O_WRONLY | O_CREAT, 0644);
+    if (fd >= 0) close(fd);
+    fd = open("/tmp/dsomod-net/tick", O_RDWR | O_NONBLOCK);   /* never blocks */
+    if (fd >= 0) { if (write(fd, "x\n", 2) < 0) {} close(fd); }
+}
+
+static void net_panel(ui_t *u, void *vctx)
+{
+    (void)vctx;
+    net_poke();
+    conf_t st = {0}, nc = {0};
+    int have_status = conf_load(&st, NET_STATUS) == 0;
+    int have_conf = conf_load(&nc, NET_CONF) == 0;
+    fb_t *f = &u->fb;
+    int x = f->w / 2 + 20, y = body_y(u), w = f->w - x - 12, lh = FONT_H + 6;
+    fb_fill(f, x - 8, y - 6, w + 8, 15 * lh + 16, C_PANEL);
+    fb_text(f, x, y, "Status", C_TITLE, 1); y += FONT_H + 10;
+    if (!file_exists(NET_TOOL)) {
+        fb_text(f, x, y, "70-network mod not installed", C_WARN, 1);
+        return;
+    }
+    const char *s = have_status ? conf_get(&st, "STATE", "?") : "stopped";
+    uint32_t sc = !strcmp(s, "connected") || !strcmp(s, "ap") || !strcmp(s, "wired") ? C_OK :
+                  !strcmp(s, "connecting") || !strcmp(s, "waiting-device") ? C_WARN : C_DIM;
+    #define NROW(k, c, ...) do { fb_text(f, x, y, k, C_DIM, 1); fb_textf(f, x + 72, y, c, 1, __VA_ARGS__); y += lh; } while (0)
+    NROW("State", sc, "%s", s);
+    if (!strcmp(s, "no-kernel")) {
+        fb_text(f, x, y, "This kernel has no TCP/IP.", C_WARN, 1); y += lh;
+        fb_text(f, x, y, "Install the dsomod network", C_WARN, 1); y += lh;
+        fb_text(f, x, y, "kernel package first.", C_WARN, 1); y += lh;
+    }
+    if (!have_conf) {
+        fb_text(f, x, y, "No settings yet: put", C_TEXT, 1); y += lh;
+        fb_text(f, x, y, "dsomod_wifi.txt on a USB stick", C_CYAN, 1); y += lh;
+        fb_text(f, x, y, "and plug it into the front port.", C_TEXT, 1); y += lh;
+        return;
+    }
+    const char *mode = conf_get(&nc, "MODE", "client");
+    NROW("Mode", C_TEXT, "%s", !strcmp(mode, "ap") ? "access point" : "WiFi client");
+    NROW("SSID", C_TEXT, "%.30s", conf_get(&nc, "SSID", "-"));
+    if (have_status) {
+        const char *ifc = conf_get(&st, "IFACE", "");
+        NROW("Device", C_TEXT, "%s", ifc[0] ? ifc : "no dongle");
+        NROW("IP", C_TEXT, "%s", conf_get(&st, "IP", "")[0] ? conf_get(&st, "IP", "") : "-");
+        if (!strcmp(mode, "ap")) NROW("Clients", C_TEXT, "%s", conf_get(&st, "CLIENTS", "0"));
+        else NROW("Signal", C_TEXT, "%s", conf_get(&st, "SIGNAL", "")[0] ? conf_get(&st, "SIGNAL", "") : "-");
+        const char *eth = conf_get(&st, "ETH", "");
+        if (eth[0]) NROW("Wired", C_TEXT, "%.30s", eth);
+        NROW("SSH", C_TEXT, "%s", conf_get(&st, "SSH", "off"));
+        /* web page: address of WiFi, else of the first wired interface */
+        if (!strcmp(conf_get(&st, "WEB", "off"), "on")) {
+            char ip[40] = "";
+            const char *a = conf_get(&st, "IP", "");
+            if (!a[0] && (a = strchr(eth, ' '))) a++;
+            snprintf(ip, sizeof ip, "%s", a ? a : "");
+            ip[strcspn(ip, "/ ")] = 0;
+            const char *port = conf_get(&st, "WEB_PORT", "80");
+            NROW("Web", C_CYAN, "http://%s%s%s/", ip[0] ? ip : "?", strcmp(port, "80") ? ":" : "",
+                 strcmp(port, "80") ? port : "");
+            char pw[40];
+            web_password_get(pw, sizeof pw);
+            NROW("Login", C_TEXT, "%s / %.24s", WEB_USER, pw);
+            const char *sp = conf_get(&st, "SCPI_PORT", "0");
+            if (strcmp(sp, "0")) NROW("SCPI", C_TEXT, "%s:%s (TCP)", ip[0] ? ip : "?", sp);
+        } else NROW("Web", C_TEXT, "off");
+    }
+    const char *imp = have_status ? conf_get(&st, "IMPORT", "") : "";
+    if (imp[0]) { y += 6; fb_textf(f, x, y, strncmp(imp, "OK", 2) ? C_ERR : C_DIM, 1, "%.44s", imp); }
+}
+
+static void screen_network(ui_t *u)
+{
+    int sel = 0;
+    for (;;) {
+        item_t it[] = {
+            { "Network" },
+            { "Reconnect" },
+            { "Import dsomod_wifi.txt" },
+            { "Show log" },
+            { "Back" },
+        };
+        conf_t nc = {0};
+        int inst = file_exists(NET_TOOL), have = conf_load(&nc, NET_CONF) == 0;
+        int en = have && conf_int(&nc, "ENABLED", 1);
+        snprintf(it[0].value, sizeof it[0].value, !inst ? "-" : !have ? "not set up" : en ? "ON" : "OFF");
+        it[0].vcolor = en ? C_OK : C_DIM;
+        int usb = usb_ok();
+        if (!usb) { snprintf(it[2].value, sizeof it[2].value, "no USB"); it[2].vcolor = C_ERR; }
+
+        int r = list(u, "Network", it, 5, &sel, NULL, net_panel, NULL, u->fb.w / 2);
+        if (r == -2) continue;
+        if (r < 0 || r == 4) return;
+        if (!inst) { confirm(u, "Network", "Install the 70-network mod first."); continue; }
+        switch (r) {
+        case 0:
+            if (!have) { confirm(u, "Network", "No settings yet. Put dsomod_wifi.txt\non a USB stick and use Import."); break; }
+            system(en ? NET_TOOL " disable >/dev/null 2>&1" : NET_TOOL " enable >/dev/null 2>&1");
+            break;
+        case 1:
+            system(NET_TOOL " reconnect >/dev/null 2>&1");
+            break;
+        case 2:
+            if (!usb) { confirm(u, "Network", "Insert a USB drive with\ndsomod_wifi.txt first."); break; }
+            run_cmd(u, "Import network settings", NET_TOOL " import 2>&1");
+            break;
+        case 3:
+            run_cmd(u, "Network log", "tail -n 40 /tmp/dsomod-net/log 2>&1");
+            break;
+        }
+    }
+}
+
+/* ===================================================== DISPLAY COLORS screen */
+/* sin(deg) * 1000 (Bhaskara I), no libm */
+static int isin(int deg)
+{
+    deg %= 360; if (deg < 0) deg += 360;
+    int sg = 1; if (deg >= 180) { deg -= 180; sg = -1; }
+    int t = deg * (180 - deg);
+    return sg * 4000 * t / (40500 - t);
+}
+
+typedef struct { conf_t c; int dirty; } col_ctx_t;
+
+static uint32_t col_of(col_ctx_t *x, int slot) { uint32_t v; colors_get(&x->c, slot, &v); return v; }
+
+static void col_panel(ui_t *u, void *vctx)
+{
+    col_ctx_t *x = vctx;
+    fb_t *f = &u->fb;
+    int x0 = f->w / 2 + 20, y0 = body_y(u), pw = f->w - x0 - 12, ph = pw * 5 / 8;
+    if (ph > f->h - y0 - 90) ph = f->h - y0 - 90;
+    uint32_t c1 = col_of(x, 0), c2 = col_of(x, 1), cm = col_of(x, 2), cg = col_of(x, 3), cb = col_of(x, 4);
+    fb_fill(f, x0 - 2, y0 - 2, pw + 4, ph + 4, C_DIM);
+    fb_fill(f, x0, y0, pw, ph, cb);
+    for (int i = 1; i < 8; i++)                       /* dotted graticule, 8 x 6 */
+        for (int y = y0; y < y0 + ph; y += 3) fb_fill(f, x0 + pw * i / 8, y, 1, 1, cg);
+    for (int i = 1; i < 6; i++)
+        for (int xx = x0; xx < x0 + pw; xx += 3) fb_fill(f, xx, y0 + ph * i / 6, 1, 1, cg);
+    int py1 = -1, py2 = -1, pym = -1;
+    for (int i = 0; i < pw; i++) {
+        int deg = i * 360 * 3 / pw;
+        int y1 = y0 + ph * 2 / 9 - isin(deg) * ph / 9 / 1000;
+        int y2 = y0 + ph * 13 / 18 + ((deg % 360) < 180 ? -ph / 12 : ph / 12);
+        int ym = y0 + ph / 2 - isin(deg * 2) * ph / 14 / 1000;
+        #define VSEG(prev, y, col) do { int a = prev < 0 ? y : prev, b = y; if (a > b) { int t = a; a = b; b = t; } \
+                                        fb_fill(f, x0 + i, a, 1, b - a + 2, col); prev = y; } while (0)
+        VSEG(py1, y1, c1); VSEG(py2, y2, c2); VSEG(pym, ym, cm);
+    }
+    int ly = y0 + ph + 10, lw = (pw - 16) / 3;            /* label boxes like phoenix's */
+    const char *lab[3] = { "1 DC", "2 DC", "Math" };
+    uint32_t lc[3] = { c1, c2, cm };
+    for (int i = 0; i < 3; i++) {
+        fb_fill(f, x0 + i * (lw + 8), ly, lw, FONT_H + 8, lc[i]);
+        fb_text(f, x0 + i * (lw + 8) + 6, ly + 4, lab[i], 0x000000, 1);
+    }
+    fb_text(f, x0, ly + FONT_H + 16, x->dirty ? "not saved yet" : "shown after leaving the menu",
+            x->dirty ? C_WARN : C_DIM, 1);
+}
+
+static void screen_colors(ui_t *u)
+{
+    static col_ctx_t x;
+    memset(&x, 0, sizeof x);
+    conf_load(&x.c, COLORS_CONF);
+    int sel = 0, adj;
+    for (;;) {
+        item_t it[8] = {{0}};
+        for (int s = 0; s < N_COLOR_SLOTS; s++) {
+            uint32_t v; char b[16];
+            int set = colors_get(&x.c, s, &v);
+            it[s].label = COLOR_SLOTS[s].label;
+            it[s].adjustable = 1;
+            snprintf(it[s].value, sizeof it[s].value, "%s", colors_name(s, v, set, b, sizeof b));
+            it[s].vcolor = !set ? C_DIM : strcmp(COLOR_SLOTS[s].key, "BG") ? v : C_TEXT;
+        }
+        it[5].label = "Save";
+        it[6].label = "All to stock";
+        it[7].label = "Back";
+        int r = list(u, "Display colors", it, 8, &sel, &adj, col_panel, &x, u->fb.w / 2);
+        if (r == -2) continue;
+        if (r >= 0 && r < N_COLOR_SLOTS && adj) {
+            const color_slot_t *cs = &COLOR_SLOTS[r];
+            uint32_t v; int set = colors_get(&x.c, r, &v), idx = -1;
+            if (set) for (int i = 0; i < cs->n; i++) if (cs->choices[i].rgb == v) idx = i;
+            idx += adj;                               /* -1 = stock */
+            if (idx < -1) idx = cs->n - 1;
+            if (idx >= cs->n) idx = -1;
+            char b[8] = "";
+            if (idx >= 0) snprintf(b, sizeof b, "%06x", cs->choices[idx].rgb);
+            conf_set(&x.c, cs->key, b);
+            x.dirty = 1;
+            continue;
+        }
+        if (r >= 0 && r < N_COLOR_SLOTS) continue;
+        if (r == 6) {
+            for (int s = 0; s < N_COLOR_SLOTS; s++) conf_set(&x.c, COLOR_SLOTS[s].key, "");
+            x.dirty = 1;
+            continue;
+        }
+        if (r == 5) {
+            log_begin(u, "Display colors: save");
+            int e = colors_save(&x.c);
+            log_add(e ? "cannot write " COLORS_CONF : "saved " COLORS_CONF);
+            if (!e) log_add("the scope shows them after you leave the menu");
+            log_end(u, !e);
+            if (!e) x.dirty = 0;
+            continue;
+        }
+        /* Back */
+        if (x.dirty && !confirm(u, "Display colors", "Leave without saving?")) continue;
+        return;
+    }
+}
+
+/* ======================================================= SYSTEM INFO screen */
+static void screen_info(ui_t *u)
+{
+    for (;;) {
+        char model[32], serial[32], pcb[48], ver[64] = "", buf[4096];
+        sysinf_get("Model", model, sizeof model);
+        sysinf_get("Serial", serial, sizeof serial);
+        sysinf_get("Pcb", pcb, sizeof pcb);
+        read_file(CONF_DIR "/version", ver, sizeof ver); ver[strcspn(ver, "\n")] = 0;
+        struct utsname un; uname(&un);
+        struct sysinfo si; sysinfo(&si);
+        pll_t c = {0}, d = {0}; oc_read(&c, &d);
+
+        frame(u, "System info", HINT(u, "BACK: return", "MENU: return"));
+        int y = body_y(u), lh = FONT_H + 6, x = 20;
+        #define ROW(k, ...) do { fb_text(&u->fb, x, y, k, C_DIM, 1); fb_textf(&u->fb, x + 150, y, C_TEXT, 1, __VA_ARGS__); y += lh; } while (0)
+        ROW("Model",    "%s", model[0] ? model : "?");
+        ROW("Serial",   "%s", serial[0] ? serial : "?");
+        ROW("PCB",      "%s", pcb[0] ? pcb : "?");
+        ROW("Firmware", "%s", ver[0] ? ver : "(dsomod not installed)");
+        ROW("Kernel",   "%s %s", un.release, un.machine);
+        ROW("Uptime",   "%ldh %02ldm %02lds", si.uptime / 3600, si.uptime / 60 % 60, si.uptime % 60);
+        ROW("Memory",   "%lu KB free / %lu KB", si.freeram * si.mem_unit / 1024, si.totalram * si.mem_unit / 1024);
+        ROW("CPU",      "%d MHz (PLL N=%d)%s", pll_mhz(&c), c.n, oc_hw_ok() ? "" : " simulated");
+        ROW("DDR",      "%d MHz (PLL N=%d)", pll_mhz(&d), d.n);
+        ROW("USB drive","%s", usb_ok() ? "mounted at " USB_ROOT : "not present");
+        if (read_file("/proc/cpuinfo", buf, sizeof buf) > 0) {
+            char *m = strstr(buf, "model name"); if (!m) m = strstr(buf, "Processor");
+            if (m) { m = strchr(m, ':'); if (m) { m += 2; m[strcspn(m, "\n")] = 0; ROW("Core", "%s", m); } }
+        }
+        fb_flush(&u->fb);
+        int k = input_wait(&u->in, 1000, NULL);
+        if (k == K_BACK || k == K_OK) return;
+    }
+}
+
+/* ================================================================ main menu */
+static volatile sig_atomic_t g_quit;
+static void on_sig(int s) { (void)s; g_quit = 1; }
+
+int cmd_menu(int argc, char **argv)
+{
+    int no_stop = 0;
+    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--no-stop")) no_stop = 1;
+    static ui_t u;
+    conf_load(&u.cf, MAIN_CONF);
+    if (!no_stop) phoenix_stop();
+    if (fb_open(&u.fb, getenv("DSOMOD_FB") ? getenv("DSOMOD_FB") : "/dev/fb0")) {
+        perror("fb0"); if (!no_stop) phoenix_start(); return 1;
+    }
+    if (input_open(&u.in, &u.cf)) {
+        fprintf(stderr, "no input devices\n"); fb_close(&u.fb); if (!no_stop) phoenix_start(); return 1;
+    }
+    input_grab(&u.in, 1);
+    signal(SIGINT, on_sig); signal(SIGTERM, on_sig);
+    frame(&u, "dsomod", NULL);
+    fb_text(&u.fb, 20, body_y(&u), "release the key...", C_DIM, S(&u));
+    fb_flush(&u.fb);
+    input_settle(&u.in, 15000);
+    klog("menu opened");
+
+    int sel = 0;
+    const char *exit_action = conf_get(&u.cf, "EXIT_ACTION", "reboot");
+    while (!g_quit) {
+        item_t it[] = {
+            { "Overclock" }, { "Tools" }, { "Network" }, { "System info" }, { "Exit" },
+        };
+        snprintf(it[4].value, sizeof it[4].value, no_stop ? "" : (!strcmp(exit_action, "restart") ? "restart scope" : "reboot"));
+        it[4].vcolor = C_DIM;
+        int r = list(&u, "dsomod", it, 5, &sel, NULL, NULL, NULL, 0);
+        if (r == 0) screen_overclock(&u);
+        else if (r == 1) screen_tools(&u);
+        else if (r == 2) screen_network(&u);
+        else if (r == 3) screen_info(&u);
+        else if (r == 4 || r == -1) break;
+    }
+    fb_fill(&u.fb, 0, 0, u.fb.w, u.fb.h, 0);
+    fb_text(&u.fb, 20, 20, no_stop ? "bye" : "Leaving dsomod...", C_TEXT, S(&u));
+    fb_flush(&u.fb);
+    input_close(&u.in);
+    fb_close(&u.fb);
+    klog("menu closed");
+    if (!no_stop) {
+        if (!strcmp(exit_action, "restart")) phoenix_start();
+        else { sync(); system("reboot"); }
+    }
+    return 0;
+}
+
+/* ======================================================= keytest / watcher */
+int cmd_keytest(int argc, char **argv)
+{
+    int secs = 30, stop = 0;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--stop")) stop = 1;
+        else secs = atoi(argv[i]);
+    }
+    if (stop) phoenix_stop();
+    conf_t cf = {0}; input_t in;
+    if (input_open(&in, &cf)) { fprintf(stderr, "no /dev/input/event*\n"); return 1; }
+    /* phoenix (libanolis) takes the keypad with EVIOCGRAB after its first key
+     * event; from then on nobody else sees key events */
+    for (int i = 0; i < in.n; i++) {
+        if (ioctl(in.fds[i], EVIOCGRAB, 1) == 0) ioctl(in.fds[i], EVIOCGRAB, 0);
+        else if (errno == EBUSY)
+            printf("WARNING: another program (phoenix) holds %s input device %d - "
+                   "no events will show; run 'dsomod keytest --stop'\n",
+                   in.panel[i] ? "the front panel" : "an", i);
+    }
+    printf("Press keys / turn knobs on the scope (%ds)... (codes for %s)\n", secs, MAIN_CONF);
+    fflush(stdout);
+    time_t end = time(NULL) + secs;
+    while (time(NULL) < end) {
+        int t, c, v;
+        if (input_raw(&in, 500, &t, &c, &v))
+            printf("%s code=%d (0x%x) value=%d%s\n", t == EV_KEY ? "KEY" : "REL", c, c, v,
+                   !in.last_panel ? "" :
+                   input_is_knob(&in, c) ? "  [front panel knob: PANEL_*]" : "  [front panel: PANEL_*]"),
+            fflush(stdout);
+    }
+    input_close(&in);
+    if (stop) phoenix_start();
+    return 0;
+}
+
+static long now_ms(void)
+{
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000L + ts.tv_nsec / 1000000;
+}
+
+/* number of /dev/input/event* nodes: the front panel driver is loaded by
+ * phoenix's start script long after S97dsomod, USB keyboards come and go */
+static int count_event_devs(void)
+{
+    DIR *d = opendir("/dev/input");
+    if (!d) return 0;
+    int n = 0; struct dirent *e;
+    while ((e = readdir(d))) if (!strncmp(e->d_name, "event", 5)) n++;
+    closedir(d);
+    return n;
+}
+
+int cmd_watch(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    conf_t cf = {0};
+    conf_load(&cf, MAIN_CONF);
+    int hot = conf_int(&cf, "HOTKEY", 0);
+    long hold = conf_int(&cf, "HOTKEY_HOLD_MS", 3000);
+    int usb_trig = conf_int(&cf, "USB_TRIGGER", 1);
+    char self[256] = "/usr/bin/dsomod";
+    ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1); if (n > 0) self[n] = 0;
+    klog("watcher started (hotkey=%d hold=%ldms usb_trigger=%d)", hot, hold, usb_trig);
+
+    for (;;) {
+        input_t in; int ndev = count_event_devs();
+        int have_in = !input_open(&in, &cf);
+        long down = 0, last_usb = 0, last_scan = now_ms();
+        int launch = 0;
+        while (!launch) {
+            int t, c, v;
+            if (hot && now_ms() - last_scan > 2000) {
+                last_scan = now_ms();
+                int nd = count_event_devs();
+                if (nd != ndev) {           /* devices appeared / went away */
+                    if (have_in) input_close(&in);
+                    have_in = !input_open(&in, &cf);
+                    ndev = nd; down = 0;
+                    klog("watcher: %d input device(s)", have_in ? in.n : 0);
+                }
+            }
+            if (have_in && hot && input_raw(&in, 250, &t, &c, &v)) {
+                if (t == EV_KEY && c == hot) down = v ? (down ? down : now_ms()) : 0;
+            } else if (!have_in || !hot) usleep(250000);
+            long now = now_ms();
+            if (down && now - down >= hold) { launch = 1; klog("hotkey held"); }
+            if (usb_trig && now - last_usb > 2000) {
+                last_usb = now;
+                if (file_exists(USB_ROOT "/dsomod_menu")) {
+                    /* rename so a drive left plugged in doesn't reopen it every boot */
+                    rename(USB_ROOT "/dsomod_menu", USB_ROOT "/dsomod_menu.used");
+                    sync();
+                    launch = 1; klog("USB trigger file found");
+                }
+            }
+        }
+        if (have_in) input_close(&in);
+        pid_t p = fork();
+        if (p == 0) { execl(self, "dsomod", "menu", (char *)NULL); _exit(127); }
+        if (p > 0) waitpid(p, NULL, 0);
+    }
+    return 0;
+}
+
+/* ============================================ showlog: stdin -> screen log
+ * Used by the UPK installers so the user sees progress after phoenix is
+ * stopped.  Never fails: without a framebuffer it just copies stdin. */
+int cmd_showlog(int argc, char **argv)
+{
+    static ui_t u;
+    const char *title = argc > 1 ? argv[1] : "dsomod";
+    char line[256];
+    int have_fb = !fb_open(&u.fb, getenv("DSOMOD_FB") ? getenv("DSOMOD_FB") : "/dev/fb0");
+    if (have_fb) log_begin(&u, title);
+    while (fgets(line, sizeof line, stdin)) {
+        fputs(line, stdout); fflush(stdout);
+        line[strcspn(line, "\r\n")] = 0;
+        if (have_fb) log_add(line);
+    }
+    if (have_fb) {
+        int ok = !(argc > 2 && !strcmp(argv[2], "--failed"));
+        log_draw(&u, title, ok ? "DONE" : "FAILED", ok ? C_OK : C_ERR);
+        g_ui = NULL;
+        fb_close(&u.fb);
+    }
+    return 0;
+}

@@ -1,0 +1,39 @@
+usb-storage: pad a short SCSI reply only up to the CBW data length
+
+When the SCSI layer returns less data than the CBW asked for (csw.residue
+!= 0), usb-storage zero-fills the rest of the IN packet. It filled the whole
+packet buffer, not just what is left of dCBWDataTransferLength. EHCI/xHCI
+hand the device TDs no longer than the remaining URB, so nothing shows; a
+MUSB host offers wMaxPacketSize (512) per IN, and Linux musb_host then sees
+512 bytes for a 96-byte REQUEST SENSE: -EOVERFLOW, port reset. A real stick
+never sends more than the CBW length.
+
+--- a/hw/usb/dev-storage.c	2026-12-06 12:38:47.710716088 +0300
++++ b/hw/usb/dev-storage.c	2026-12-06 12:38:47.745281336 +0300
+@@ -285,10 +285,10 @@
+         } else {
+             if (s->data_len) {
+                 int len = (p->iov.size - p->actual_length);
+-                usb_packet_skip(p, len);
+                 if (len > s->data_len) {
+                     len = s->data_len;
+                 }
++                usb_packet_skip(p, len);
+                 s->data_len -= len;
+             }
+             if (s->data_len == 0) {
+@@ -526,11 +526,11 @@
+             }
+             if (le32_to_cpu(s->csw.residue)) {
+                 len = p->iov.size - p->actual_length;
++                if (len > s->data_len) {
++                    len = s->data_len;
++                }
+                 if (len) {
+                     usb_packet_skip(p, len);
+-                    if (len > s->data_len) {
+-                        len = s->data_len;
+-                    }
+                     s->data_len -= len;
+                     if (s->data_len == 0) {
+                         s->mode = USB_MSDM_CSW;

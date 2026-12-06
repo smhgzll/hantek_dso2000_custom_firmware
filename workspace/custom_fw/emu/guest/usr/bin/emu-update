@@ -1,0 +1,20 @@
+#!/bin/sh
+# EMULATOR ONLY: mimics phoenix "Utility -> Update" for a dso3kb_*.upk
+#   emu-update /mnt/udisk/dso3kb_xxx.upk
+# Steps are the same as the stock updater: gpg -> tar.gz -> dso3kb.upk.tar
+# -> /dso/var/run/package, then run the <cmd> lines of Manifest.xml.
+UPK="$1"
+[ -f "$UPK" ] || { echo "usage: emu-update /mnt/udisk/dso3kb_xxx.upk"; ls /mnt/udisk/*.upk 2>/dev/null; exit 1; }
+W=/dso/var/run
+rm -rf $W/package $W/dso3kb.upk.tar; mkdir -p $W /tmp/.gnupg; chmod 700 /tmp/.gnupg
+echo "[emu-update] decrypting $UPK"
+gpg --homedir /tmp/.gnupg --batch --quiet --passphrase dso3000c -d "$UPK" 2>/dev/null | tar -xz -C $W || { echo "decrypt failed"; exit 1; }
+tar -xf $W/dso3kb.upk.tar -C $W && rm -f $W/dso3kb.upk.tar
+# EMU_NOREBOOT=1: keep the guest running after the package (tests that must
+# inspect state that a reboot would lose, e.g. the RAM-backed nandsim flash)
+if [ "${EMU_NOREBOOT:-0}" = 1 ]; then
+  sed -i 's/^\([[:space:]]*\)reboot -f/\1echo "[emu] reboot -f suppressed (EMU_NOREBOOT)"/' $W/package/do_update.sh
+fi
+sed -n 's:.*<cmd>\(.*\)</cmd>.*:\1:p' $W/package/Manifest.xml | while read -r c; do
+  echo "[emu-update] $c"; sh -c "$c"
+done

@@ -1,0 +1,370 @@
+/* pscpi.c - SCPI for "dsomod web", in nograb.so (phoenix 20250418 only).
+ *
+ * phoenix runs SCPI only for USB: when a PC is plugged into the device port
+ * it switches the (only) USB controller to peripheral mode, opens
+ * /dev/usb_tmc and starts a thread (0x8dbe4) that reads commands and feeds
+ * them to its parser:
+ *     lock(anolis_default_event_source())
+ *     G->out = 0x80d68        G = *(0x9a6450 + 0x64); 0x80d68 writes the
+ *                             answer to /dev/usb_tmc
+ *     0xaaf7c(0x9a6488, buf, len)
+ *     unlock
+ * The parser is j123b567's scpi-parser: 0xaaf7c is SCPI_Input(), G is the
+ * context's interface (ctx + 0x2c), G[1] its write callback. phoenix sets it
+ * up (SCPI_Init in 0x94684) only when a PC is plugged in the first time
+ * (flag 0x9ae430 + 0xbb0); before that G is NULL. This file then does the
+ * same: flag = 1, call 0x94684 (only touches the USB fields, all 0 then).
+ * With a WiFi dongle the controller is a host, so the USB path never runs.
+ * This file does the same from its own thread for clients of the abstract
+ * unix socket "@dsomod-scpi", with an output callback that sends the answer
+ * to that client. The front panel lock ("remote") the USB thread sets is
+ * left out: the panel keeps working.
+ *
+ * Protocol: the client sends one command line ending in '\n'; the answer
+ * comes back as chunks <u32 length, little endian><bytes>, ended by a chunk
+ * of length 0. A client that gets no end chunk (connection closed) means
+ * phoenix is not ready.
+ *
+ * "#MEAS" (not SCPI) returns all automatic measurements at once, for the web
+ * page's Measure panel. phoenix's own :MEASure:CHANnel<n>:ITEM? takes about
+ * a second for each value, holding the event lock (the scope's screen and
+ * keys stop meanwhile): it sets a flag (0xea838 + 0x169) that makes the
+ * acquisition thread hand copies of its frames to a one-slot queue, sleeps
+ * 600 ms, then polls the queue (0x9313c, non-blocking) every 50 ms until it
+ * has a frame made after the request. A frame holds 32 doubles for each
+ * channel at [frame + 0x204 + 4 * ch] (ch 0-3 = CH1-4, 4 = Math), in the
+ * order of the ITEM? names; 0x544d0(item, value) converts to the unit the
+ * query answers in; 0x5af1c frees the frame. "#MEAS" does the same without
+ * the event lock (the queue has its own mutex and the acquisition thread does
+ * not take the event lock - phoenix's own query waits for it while holding
+ * it), and leaves the flag set while it is asked again within a few seconds,
+ * so a frame is ready at once.
+ * phoenix computes only the items whose bit is set in a 64-bit mask per
+ * channel (0x98ce90 + 0x1d0 + 8 * ch); 0x541b8 sets one when an item is put
+ * on the screen or asked for over SCPI, and the bits stay when the screen's
+ * four slots move on. "#MEAS m1 m2 m3 m4 m5" (hex, optional) sets the bits
+ * of the items the page shows in the same way (under the event lock, as
+ * phoenix does); nothing else changes, the screen's measurements stay.
+ * Answer: 1 byte status (0 = measurements off, 1 = values follow, 2 = no
+ * frame yet / items just switched on), then 5 x (1 byte present, u32 mask,
+ * 32 doubles), little endian.
+ *
+ * Everything phoenix-specific is checked before use (PLT stubs it calls
+ * through, the USB thread's call sequence and its addresses); with any other
+ * phoenix nothing starts. Functions are called through phoenix's own PLT
+ * (fixed addresses, non-PIE), so no symbol lookup in libpthread is needed.
+ */
+#define _GNU_SOURCE
+#include <stdint.h>
+#include <stddef.h>
+#include <time.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/syscall.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+/* ---- phoenix 20250418 */
+#define P_EVSRC   0x191d4u   /* anolis_default_event_source@plt */
+#define P_DETACH  0x192a0u   /* pthread_detach@plt */
+#define P_UNLOCK  0x19c3cu   /* anolis_event_src_unlock@plt */
+#define P_LOCK    0x1a428u   /* anolis_event_src_lock@plt */
+#define P_THREAD  0x1a998u   /* pthread_create@plt */
+#define SCPI_G    0x9a6450u  /* +0x64: output struct; its +4: answer callback */
+#define SCPI_CTX  0x9a6488u  /* parser state */
+#define SCPI_EXEC 0xaaf7cu   /* SCPI_Input(ctx, buf, len) */
+#define SCPI_INIT 0x94684u   /* SCPI_Init(...) + interface->write = USB writer */
+#define SCPI_INITED (0x9ae430u + 0xbb0)   /* uint8: 0x94684 has run */
+
+static const struct { uint32_t at, word; } CHECK[] = {
+    { 0x191d4, 0xe28fc600 }, { 0x191d8, 0xe28ccac6 }, { 0x191dc, 0xe5bcffb4 },
+    { 0x192a0, 0xe28fc600 }, { 0x192a4, 0xe28ccac6 }, { 0x192a8, 0xe5bcff2c },
+    { 0x19c3c, 0xe28fc600 }, { 0x19c40, 0xe28ccac6 }, { 0x19c44, 0xe5bcf8c4 },
+    { 0x1a428, 0xe28fc600 }, { 0x1a42c, 0xe28ccac6 }, { 0x1a430, 0xe5bcf37c },
+    { 0x1a998, 0xe28fc600 }, { 0x1a99c, 0xe28ccac5 }, { 0x1a9a0, 0xe5bcffdc },
+    /* the USB thread: bl default_event_source ... lock; G->out = ...;
+     * exec(ctx, buf, n); unlock - and the literals it loads G and ctx from */
+    { 0x8dbf0, 0xebfe2d77 },
+    { 0x8dc9c, 0xe1a00008 }, { 0x8dca0, 0xebfe31e0 }, { 0x8dca4, 0xe5953064 },
+    { 0x8dca8, 0xe1a02004 }, { 0x8dcac, 0xe583a004 }, { 0x8dcb0, 0xe59f10e8 },
+    { 0x8dcb4, 0xe59f00f4 }, { 0x8dcb8, 0xeb0074af }, { 0x8dcbc, 0xe1a00008 },
+    { 0x8dcc0, 0xebfe2fdd },
+    { 0x8dd94, SCPI_G }, { 0x8ddb0, SCPI_CTX },
+    /* first USB connection: flag = 1; bl 0x94684 */
+    { 0x94848, 0xe3a03001 }, { 0x9484c, 0xe5c43bb0 }, { 0x94850, 0xebffff8b },
+    { 0x949b4, 0x009ae430 },
+    /* 0x94684: ... bl SCPI_Init; G = [0x9a6450 + 0x64]; G->write = 0x80d68 */
+    { 0x94684, 0xe59f3088 }, { 0x946fc, 0xeb005ab0 }, { 0x94700, 0xe5943064 },
+    { 0x94704, 0xe59f2028 }, { 0x94708, 0xe5832004 }, { 0x9471c, SCPI_G },
+    { 0x94714, 0x009ae430 }, { 0x94734, 0x00080d68 },
+};
+
+/* ---- phoenix 20250418: measurements (see "#MEAS" above) */
+#define M_ENABLED 0x98ce90u            /* int: :MEASure:ENABle */
+#define M_FLAG    (0xea838u + 0x169)   /* uint8: acquisition fills the SCPI frame queue */
+#define M_POP     0x9313cu             /* frame *(void), non-blocking */
+#define M_DRAIN   0x31d28u             /* empty the queue (pop + free) */
+#define M_FREE    0x5af1cu             /* frame_free(frame) */
+#define M_CONV    0x544d0u             /* double (int item, double raw) */
+#define M_VALUES  0x204                /* frame: double *[5] */
+#define M_MASKS   (0x98ce90u + 0x1d0)  /* uint64 per channel: items computed */
+#define M_CH      5
+#define M_ITEMS   32
+#define M_IDLE_MS 4000                 /* flag off when not asked for this long */
+
+static const struct { uint32_t at, word; } MCHECK[] = {
+    /* 0x33930(on): strb r0, [0xea838 + 0x169] */
+    { 0x33930, 0xe59f3004 }, { 0x33934, 0xe5c30169 }, { 0x3393c, 0x000ea838 },
+    /* 0x543c4: return [0x98ce90] (ITEM? answers an error when 0) */
+    { 0x543c4, 0xe59f3004 }, { 0x543c8, 0xe5930000 }, { 0x543d0, 0x0098ce90 },
+    /* pop: 0x42618(queue 0xea9a8, {0, 200 ms}) - absolute time, so no wait */
+    { 0x9313c, 0xe59f3020 }, { 0x93150, 0xebfe7af1 }, { 0x93158, 0xebfebd2e },
+    { 0x93164, 0x0bebc200 }, { 0x31d1c, 0xe59f0000 }, { 0x31d24, 0x000ea9a8 },
+    /* drain: while (!empty(q)) free(pop(q)) */
+    { 0x31d28, 0xe92d4010 }, { 0x31d30, 0xeb004217 }, { 0x31d34, 0xeb00a478 }, { 0x31d50, 0x000ea9a8 },
+    /* 0x541b8(item, ch): mask[ch] |= 1 << item, mask[ch] = [0x98ce90 + (ch + 58) * 8];
+     * 0x54228 clears it the same way */
+    { 0x541c0, 0xe59fe038 }, { 0x541d8, 0xe283303a }, { 0x541e0, 0xe1a03183 },
+    { 0x541e8, 0xe18e40d3 }, { 0x541f8, 0xe18e00f3 }, { 0x54200, 0x0098ce90 },
+    { 0x542a8, 0xe18620f1 }, { 0x542b8, 0x0098ce90 },
+    /* frame free */
+    { 0x5af1c, 0xe3500000 }, { 0x5af2c, 0xe59001ac }, { 0x5af34, 0xe5d53203 }, { 0x5af40, 0xe2854c02 },
+    /* unit conversion: by the type byte of each item */
+    { 0x544d0, 0xe350001f }, { 0x544e4, 0xe1d0c1d4 }, { 0x54538, 0x000ca27c },
+    /* the ITEM? handler: 0x33930(1); usleep; ... value = [[frame + 0x204 + 4*ch] + 8*item]
+     * (item 0 and 31 shown); 0x33930(0); free(frame); conv(item, value) */
+    { 0x931bc, 0xebfe81db }, { 0x931c4, 0xebfe1d75 }, { 0x93300, 0xe0848108 },
+    { 0x93304, 0xe5983204 }, { 0x93308, 0xe1c38fd8 }, { 0x93324, 0xebfe8181 },
+    { 0x9332c, 0xebff1efa }, { 0x9334c, 0xebff045f }, { 0x93388, 0xe0848108 },
+    { 0x9338c, 0xe5983204 }, { 0x93390, 0xe1c380d0 },
+};
+
+typedef void *(*pop_fn)(void);
+typedef void (*free_fn)(void *);
+typedef void (*drain_fn)(void);
+typedef double (*conv_fn)(int, double);
+
+typedef void *(*evsrc_fn)(void);
+typedef void (*init_fn)(void);
+typedef int (*lock_fn)(void *);
+typedef int (*exec_fn)(void *, const char *, int);
+typedef int (*thread_fn)(unsigned long *, const void *, void *(*)(void *), void *);
+typedef int (*detach_fn)(unsigned long);
+
+#define SOCK_NAME "dsomod-scpi"
+#define CMD_MAX   4096
+
+static int g_cfd = -1;                 /* client of the command being run */
+static int g_meas_ok;                  /* MCHECK matched */
+static int g_meas_on;                  /* we set M_FLAG */
+static long long g_meas_at;            /* last "#MEAS", ms */
+
+static int send_all(int fd, const void *p, int n)
+{
+    const char *b = p;
+    while (n > 0) {
+        int k = syscall(SYS_sendto, fd, b, n, MSG_NOSIGNAL, NULL, 0);
+        if (k <= 0) return -1;
+        b += k; n -= k;
+    }
+    return 0;
+}
+
+static int send_chunk(int fd, const void *p, int n)
+{
+    uint8_t h[4] = { (uint8_t)n, (uint8_t)(n >> 8), (uint8_t)(n >> 16), (uint8_t)(n >> 24) };
+    return send_all(fd, h, 4) || (n && send_all(fd, p, n)) ? -1 : 0;
+}
+
+/* phoenix's answer callback: (self, buf, len), 0 = written */
+static int scpi_out(void *self, const char *buf, int len) __attribute__((used, noinline));
+static int scpi_out(void *self, const char *buf, int len)
+{
+    (void)self;
+    if (g_cfd >= 0 && buf && len > 0 && send_chunk(g_cfd, buf, len)) g_cfd = -1;
+    return 0;
+}
+
+/* one command (NUL-terminated, ends in '\n'); 0 = ran, -1 = phoenix not ready */
+static int run(int cfd, const char *cmd, int n)
+{
+    void *ev = ((evsrc_fn)P_EVSRC)();
+    if (!ev) return -1;
+    ((lock_fn)P_LOCK)(ev);
+    if (!*(void *volatile *)(SCPI_G + 0x64) && !*(volatile uint8_t *)SCPI_INITED) {
+        *(volatile uint8_t *)SCPI_INITED = 1;            /* what phoenix does for USB */
+        ((init_fn)SCPI_INIT)();
+    }
+    void *volatile *out = *(void *volatile *volatile *)(SCPI_G + 0x64);
+    if (!out) { ((lock_fn)P_UNLOCK)(ev); return -1; }
+    void *old = out[1];
+    out[1] = (void *)scpi_out;
+    g_cfd = cfd;
+    ((exec_fn)SCPI_EXEC)((void *)SCPI_CTX, cmd, n);
+    g_cfd = -1;
+    out[1] = old;
+    ((lock_fn)P_UNLOCK)(ev);
+    return 0;
+}
+
+static void nap(int ms);
+
+static long long mono_ms(void)
+{
+    struct timespec ts;
+    syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static void meas_off(void)
+{
+    if (!g_meas_on) return;
+    *(volatile uint8_t *)M_FLAG = 0;
+    ((drain_fn)M_DRAIN)();
+    g_meas_on = 0;
+}
+
+/* "#MEAS m1 m2 ...": the item masks wanted per channel, hex */
+static void meas_want(const char *p, uint32_t *want)
+{
+    for (int ch = 0; ch < M_CH; ch++) {
+        while (*p == ' ') p++;
+        uint32_t v = 0;
+        int any = 0;
+        for (;; p++) {
+            int d = *p >= '0' && *p <= '9' ? *p - '0' : (*p | 32) >= 'a' && (*p | 32) <= 'f' ? (*p | 32) - 'a' + 10 : -1;
+            if (d < 0) break;
+            v = v << 4 | (uint32_t)d; any = 1;
+        }
+        want[ch] = any ? v : 0;
+    }
+}
+
+static int meas(int c, const char *args)
+{
+    static uint8_t out[1 + M_CH * (1 + 4 + 8 * M_ITEMS)];
+    uint32_t want[M_CH], mask[M_CH];
+    int n = 1, changed = 0;
+    out[0] = 0;
+    meas_want(args, want);
+    if (g_meas_ok && *(volatile int *)M_ENABLED) {
+        volatile uint32_t *mk = (volatile uint32_t *)M_MASKS;      /* low words: items 0-31 */
+        for (int ch = 0; ch < M_CH; ch++) if ((mk[2 * ch] & want[ch]) != want[ch]) changed = 1;
+        if (changed) {
+            void *ev = ((evsrc_fn)P_EVSRC)();
+            if (ev) {
+                ((lock_fn)P_LOCK)(ev);
+                for (int ch = 0; ch < M_CH; ch++) mk[2 * ch] |= want[ch];
+                ((lock_fn)P_UNLOCK)(ev);
+            }
+        }
+        for (int ch = 0; ch < M_CH; ch++) mask[ch] = mk[2 * ch];
+        *(volatile uint8_t *)M_FLAG = 1;
+        g_meas_on = 1;
+        g_meas_at = mono_ms();
+        /* what is queued may be old: take a frame made after this request */
+        void *f = ((pop_fn)M_POP)(), *g = NULL;
+        for (int i = 0; i < 16 && !changed && !(g = ((pop_fn)M_POP)()); i++) nap(50);
+        if (g) { if (f) ((free_fn)M_FREE)(f); f = g; }
+        out[0] = 2;
+        if (f && !changed) {                      /* (else made before the new bits: next time) */
+            out[0] = 1;
+            for (int ch = 0; ch < M_CH; ch++) {
+                const double *v = *(const double *const *)((const char *)f + M_VALUES + 4 * ch);
+                out[n++] = v != NULL;
+                for (int k = 0; k < 4; k++) out[n++] = (uint8_t)(mask[ch] >> (8 * k));
+                for (int i = 0; i < M_ITEMS; i++) {
+                    union { double d; uint8_t b[8]; } u;
+                    u.d = v ? ((conv_fn)M_CONV)(i, v[i]) : 0;
+                    for (int k = 0; k < 8; k++) out[n++] = u.b[k];
+                }
+            }
+        }
+        if (f) ((free_fn)M_FREE)(f);
+    }
+    return send_chunk(c, out, n);
+}
+
+static void serve(int c)
+{
+    static char buf[CMD_MAX + 1], cmd[CMD_MAX + 2];
+    struct timeval tv = { 120, 0 };
+    syscall(SYS_setsockopt, c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    int have = 0;
+    for (;;) {
+        int k = syscall(SYS_recvfrom, c, buf + have, CMD_MAX - have, 0, NULL, NULL);
+        if (k <= 0) return;
+        have += k;
+        for (;;) {
+            int e = 0;
+            while (e < have && buf[e] != '\n') e++;
+            if (e == have && have < CMD_MAX) break;          /* line not complete yet */
+            int len = e < have ? e + 1 : have;
+            if (len < 1 || len > CMD_MAX) return;
+            for (int i = 0; i < len; i++) cmd[i] = buf[i];
+            if (cmd[len - 1] != '\n') cmd[len++] = '\n';
+            cmd[len] = 0;
+            int used = e < have ? e + 1 : have;
+            for (int i = used; i < have; i++) buf[i - used] = buf[i];
+            have -= used;
+            if (cmd[0] == '#' && cmd[1] == 'M' && cmd[2] == 'E' && cmd[3] == 'A' && cmd[4] == 'S' &&
+                (cmd[5] == '\n' || cmd[5] == ' ')) {
+                if (meas(c, cmd + 5)) return;
+            } else if (run(c, cmd, len)) return;             /* not ready: no end chunk */
+            if (send_chunk(c, NULL, 0)) return;
+            if (!have) break;
+        }
+    }
+}
+
+static void nap(int ms)
+{
+    struct timespec ts = { ms / 1000, (ms % 1000) * 1000000L };
+    syscall(SYS_nanosleep, &ts, NULL);
+}
+
+static void *scpi_main(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        int ls = syscall(SYS_socket, AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        struct sockaddr_un a;
+        char *p = (char *)&a;
+        for (size_t i = 0; i < sizeof a; i++) p[i] = 0;
+        a.sun_family = AF_UNIX;
+        int n = 0;
+        for (const char *s = SOCK_NAME; *s; s++) a.sun_path[1 + n++] = *s;   /* abstract */
+        socklen_t al = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + n);
+        if (ls < 0 || syscall(SYS_bind, ls, &a, al) || syscall(SYS_listen, ls, 16)) {
+            if (ls >= 0) syscall(SYS_close, ls);
+            nap(2000);                 /* an old phoenix still holds the name */
+            continue;
+        }
+        struct timeval tv = { 1, 0 };      /* accept() returns each second: measurements idle? */
+        syscall(SYS_setsockopt, ls, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+        for (;;) {
+            if (g_meas_on && mono_ms() - g_meas_at > M_IDLE_MS) meas_off();
+            int c = syscall(SYS_accept, ls, NULL, NULL);
+            if (c < 0) { nap(20); continue; }          /* timeout, or an error: no busy loop */
+            serve(c);
+            syscall(SYS_close, c);
+        }
+    }
+    return NULL;
+}
+
+/* called by phook.c from the GUI thread once phoenix draws (libpthread and
+ * phoenix are initialised by then) */
+__attribute__((visibility("hidden"))) void pscpi_start(void)
+{
+    static int started;
+    if (started) return;
+    started = 1;
+    for (size_t i = 0; i < sizeof CHECK / sizeof CHECK[0]; i++)
+        if (*(const volatile uint32_t *)CHECK[i].at != CHECK[i].word) return;   /* other phoenix */
+    g_meas_ok = 1;
+    for (size_t i = 0; i < sizeof MCHECK / sizeof MCHECK[0]; i++)
+        if (*(const volatile uint32_t *)MCHECK[i].at != MCHECK[i].word) g_meas_ok = 0;
+    unsigned long tid;
+    if (((thread_fn)P_THREAD)(&tid, NULL, scpi_main, NULL) == 0) ((detach_fn)P_DETACH)(tid);
+}

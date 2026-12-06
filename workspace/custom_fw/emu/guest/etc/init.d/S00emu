@@ -1,0 +1,13 @@
+#!/bin/sh
+# EMULATOR ONLY
+case "$1" in
+  start)
+    echo "dsomod emulator: QEMU versatilepb (ARM926EJ-S), no FPGA/ADC - phoenix will not fully work" >/dev/kmsg
+    # keep the virtual USB stick (sdb1) "plugged in" at /mnt/udisk
+    ( sleep 20
+      while true; do
+        grep -q " /mnt/udisk " /proc/mounts || mount -t vfat /dev/sdb1 /mnt/udisk 2>/dev/null
+        sleep 3
+      done ) &
+    ;;
+esac

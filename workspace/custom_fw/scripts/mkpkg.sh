@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Assemble a UPK package directory and build the .upk
+#   mkpkg.sh install|uninstall|backup
+# Reads config.mk values from the environment (exported by the Makefile).
+set -euo pipefail
+KIND="${1:?install|uninstall|backup|kernel|kernel-stock}"
+
+FW="$(cd "$(dirname "$0")/.." && pwd)"          # custom_fw/
+WS="$(cd "$FW/.." && pwd)"                       # workspace/
+B="$FW/build"
+OUTDIR="$FW/out"
+DSOMOD_BIN="$B/dsomod/dsomod"
+: "${FW_NAME:?}" "${FW_VERSION:?}"
+BASE_FW="${BASE_FW:-}"
+MODS="${MODS:-}"
+BUILD_DATE="$(date +%Y-%m-%d)"
+
+[ -x "$DSOMOD_BIN" ] || { echo "missing $DSOMOD_BIN - run 'make dsomod' first" >&2; exit 1; }
+
+STAGE="$B/pkg_$KIND"
+rm -rf "$STAGE"; mkdir -p "$STAGE/package/tools" "$OUTDIR"
+P="$STAGE/package"
+
+# Manifest: identical to the official one (the updater checks it)
+MANIFEST="$WS/extracted/official/${BASE_FW:-20250418}/package/Manifest.xml"
+[ -f "$MANIFEST" ] || MANIFEST="$(ls "$WS"/extracted/official/*/package/Manifest.xml | tail -1)"
+cp "$MANIFEST" "$P/Manifest.xml"
+cp "$DSOMOD_BIN" "$P/tools/dsomod"
+
+subst() {   # template -> do_update.sh
+  sed -e "s|@FW_NAME@|$FW_NAME|g" -e "s|@FW_VERSION@|$FW_VERSION|g" \
+      -e "s|@BASE_FW@|${BASE_FW:-none}|g" -e "s|@MODS@|$MODS|g" \
+      -e "s|@BUILD_DATE@|$BUILD_DATE|g" "$1" > "$P/do_update.sh"
+  chmod 755 "$P/do_update.sh"
+}
+
+case "$KIND" in
+install)
+  subst "$FW/templates/do_update_install.sh"
+  # ---- official base, run with its own do_update.sh (WORKPATH re-pointed)
+  if [ -n "$BASE_FW" ]; then
+    SRC="$WS/extracted/official/$BASE_FW/package"
+    [ -f "$SRC/do_update.sh" ] || { echo "official $BASE_FW not extracted (run tools/extract_all.sh)" >&2; exit 1; }
+    if grep -q 'backup.tar.gz' "$SRC/do_update.sh"; then
+      echo "BASE_FW=$BASE_FW is a full /dso backup image, not a regular official update - refusing" >&2; exit 1
+    fi
+    mkdir -p "$P/official"
+    cp -a "$SRC" "$P/official/package"
+    rm -f "$P/official/package/.upk_info"
+    sed -i 's|^WORKPATH=/dso/var/run$|WORKPATH=/dso/var/run/package/official|' "$P/official/package/do_update.sh"
+    grep -q '^WORKPATH=/dso/var/run/package/official$' "$P/official/package/do_update.sh" \
+      || { echo "could not re-point WORKPATH in official do_update.sh" >&2; exit 1; }
+  fi
+  # ---- mods
+  for m in $MODS; do
+    SRC="$FW/mods/$m"; DST="$P/mods/$m"
+    [ -d "$SRC" ] || { echo "unknown mod: $m" >&2; exit 1; }
+    mkdir -p "$DST"
+    cp "$SRC"/*.sh "$SRC/mod.conf" "$DST/" 2>/dev/null || true
+    ROOT="$B/rootfs_$m"; rm -rf "$ROOT"; mkdir -p "$ROOT"
+    [ -d "$SRC/rootfs" ] && cp -a "$SRC/rootfs/." "$ROOT/"
+    [ -d "$B/generated/$m" ] && cp -a "$B/generated/$m/." "$ROOT/"
+    if [ -n "$(ls -A "$ROOT")" ]; then
+      find "$ROOT" -path '*/init.d/*' -type f -exec chmod 755 {} +
+      # files/links only: never touch permissions of existing dirs on the scope
+      (cd "$ROOT" && find . ! -type d -print0 | sort -z | \
+        tar --owner=0 --group=0 --numeric-owner --no-recursion --null -T - -cf "$DST/rootfs.tar")
+    fi
+  done
+  NAME="dso3kb_${FW_NAME}_${FW_VERSION}"
+  ;;
+uninstall)
+  subst "$FW/templates/do_update_uninstall.sh"
+  NAME="dso3kb_${FW_NAME}_uninstall"
+  ;;
+backup)
+  subst "$FW/templates/do_update_backup.sh"
+  cp "$FW/mods/60-dsomod/rootfs/usr/share/dsomod/backup.sh" "$P/tools/backup.sh"
+  NAME="dso3kb_${FW_NAME}_backup"
+  ;;
+kernel|kernel-stock)
+  # kernel partition packages. The image is checked here too (CRC, name,
+  # U-Boot's 3 MiB read limit); the scope's flasher repeats every check.
+  if [ "$KIND" = kernel ]; then
+    subst "$FW/templates/do_update_kernel.sh"
+    IMG="$FW/kernel/build/out-net/arch/arm/boot/uImage"; DSTN=uImage; NAME="dso3kb_${FW_NAME}_kernel_net"
+    [ -f "$IMG" ] || { echo "network kernel not built: run 'make kernel'" >&2; exit 1; }
+    # every SPI NAND Hantek's newest kernel (#156) knows must be in ours too, or
+    # the scope cannot mount its rootfs (kernel/patches/0001, docs/NETWORK.md)
+    for chip in GD5F1GQ4xA GD5F2GQ4xA GD5F4GQ4xA GD5F1GQ4UExxG GD5F1GQ5UExxG W25N01GV \
+                MX35LF1GE4AB MX35LF2GE4AB MT29F2G01ABAGD TC58CVG0S3 TC58CVG1S3 TC58CVG2S0 \
+                TC58CYG0S3 TC58CYG1S3 TC58CYG2S0; do
+      LC_ALL=C grep -qa "$chip" "$FW/kernel/build/out-net/vmlinux" \
+        || { echo "network kernel lacks SPI NAND $chip - it would not boot on scopes with that chip" >&2; exit 1; }
+    done
+  else
+    subst "$FW/templates/do_update_kernel_stock.sh"
+    # last-resort image (the package prefers the scope's own saved kernel):
+    # Hantek's #156 knows every NAND the scopes use; #127 (platform-tools)
+    # cannot read the GD5F1GQ5UExxG of newer scopes and would not boot there
+    IMG="$WS/extracted/dumps/hantek-kernel-156/uImage"; DSTN=stock.uImage; NAME="dso3kb_${FW_NAME}_kernel_stock"
+    [ -f "$IMG" ] || { echo "missing $IMG (Hantek kernel #156, see docs/NETWORK.md)" >&2; exit 1; }
+  fi
+  python3 - "$IMG" "$KIND" <<'PY'
+import struct, sys, zlib
+d = open(sys.argv[1], 'rb').read()
+m, hc, t, size, load, ep, dc, os_, arch, typ, comp = struct.unpack('>IIIIIIIBBBB', d[:32])
+name = d[32:64].split(b'\0')[0].decode()
+h = bytearray(d[:64]); h[4:8] = b'\0' * 4
+ok = (m == 0x27051956 and zlib.crc32(bytes(h)) & 0xffffffff == hc and zlib.crc32(d[64:64 + size]) & 0xffffffff == dc
+      and (os_, arch, typ, comp) == (5, 2, 2, 0) and load == ep == 0x80008000 and size + 64 <= 0x300000
+      and name.startswith('Linux-5.2.0-licheepi-nano') and (('+' in name) == (sys.argv[2] == 'kernel')))
+print(f"[{'ok' if ok else 'BAD'}] {name}: {size + 64} bytes (U-Boot limit 3145728)")
+sys.exit(0 if ok else 1)
+PY
+  mkdir -p "$P/kernel"; cp "$IMG" "$P/kernel/$DSTN"
+  ;;
+*) echo "unknown kind $KIND" >&2; exit 1 ;;
+esac
+
+sh -n "$P/do_update.sh"                     # syntax check
+"$WS/tools/upk_build.sh" "$STAGE" "$OUTDIR/$NAME.upk"
+# round-trip check: the upk must extract back to the same tree
+CHK="$B/verify_$KIND"; rm -rf "$CHK"
+"$WS/tools/upk_extract.sh" "$OUTDIR/$NAME.upk" "$CHK" >/dev/null
+diff -r "$P" "$CHK/package" >/dev/null && echo "[ok] verified $NAME.upk"
+rm -rf "$CHK"

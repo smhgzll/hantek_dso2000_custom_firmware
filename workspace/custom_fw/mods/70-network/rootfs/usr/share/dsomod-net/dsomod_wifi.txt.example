@@ -1,0 +1,42 @@
+# dsomod network settings. Copy to the root of a FAT32 USB stick as
+# dsomod_wifi.txt and plug the stick into the scope's front USB port.
+# The scope stores the settings (password only as a WPA hash), deletes the
+# password from the stick and renames the file to dsomod_wifi.txt.applied
+# (or .failed with the reason in the first line).
+# Then unplug the stick and plug in the WiFi dongle (TP-Link TL-WN722N v1 /
+# Atheros AR9271, or a Ralink RT5370 one) or a USB-ethernet adapter.
+#
+# Values: KEY=VALUE, one per line. Use "quotes" if the SSID/password starts
+# or ends with spaces. No comments on the SSID/PASSWORD lines.
+SSID=MyNetwork
+PASSWORD=my-wifi-password
+#COUNTRY=TR
+# dhcp (default) or a static address, e.g. 192.168.1.50/24
+IP=dhcp
+#GATEWAY=192.168.1.1
+#DNS=1.1.1.1
+# Login for the web page AND for SSH: user "admin", password "admin" until
+# you set WEB_PASSWORD below (4+ characters; removed from the stick like
+# PASSWORD). Anyone on your network who knows it controls the scope: change it.
+# SSH: ssh admin@<scope address>. Root logs in only with a key: put your
+# public key(s) into a file named "authorized_keys" next to this file.
+# SSH_PASSWORD=0 turns password logins off (keys only).
+SSH=1
+#SSH_PASSWORD=0
+# Web page (live screen, front panel, display colors): http://<scope address>/
+WEB=1
+#WEB_PASSWORD=
+#WEB_PORT=80
+# SCPI over the network (needs WEB=1): raw TCP socket, as on LAN instruments
+# (VISA "TCPIP::<scope address>::5025::SOCKET"). It has NO password: anyone
+# on your network can control the scope with it. 0 turns it off.
+#SCPI_PORT=5025
+# MODE=ap: the scope creates its own WiFi (SSID/PASSWORD above, 8+ chars),
+# address 192.168.4.1, clients get 192.168.4.100-150.
+#MODE=ap
+#AP_CHANNEL=6
+#AP_IP=192.168.4.1
+# Kernel drivers loaded at start, separated by commas or spaces. Without this
+# line the scope loads: ath9k_htc rt2800usb asix ax88179_178a r8152 cdc_ether
+# A list here replaces that one; DRIVERS=none loads none.
+#DRIVERS=ath9k_htc,rt2800usb

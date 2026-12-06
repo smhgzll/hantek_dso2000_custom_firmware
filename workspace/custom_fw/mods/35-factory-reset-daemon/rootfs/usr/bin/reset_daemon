@@ -1,0 +1,42 @@
+# Detect system power cycles faster than 10 seconds
+# Reset the system to defaults on 3rd time.
+
+# Read count from file
+if [ -f /data/reset ]; then
+  COUNT=$(cat /data/reset)
+else
+  COUNT=0
+fi
+
+# Increase count
+echo $(($COUNT + 1)) >/data/reset
+sync
+
+
+echo "Reset Daemon: count=$COUNT"
+# Blink if existing count
+i=$COUNT;
+while [ $i -gt 0 ]; do
+  echo 0 >/sys/devices/platform/backlight/backlight/backlight/brightness
+  sleep .1
+  echo 99 >sys/devices/platform/backlight/backlight/backlight/brightness
+  sleep .1
+  i=$(($i - 1))
+done
+
+
+# 10-second delay, powering off the system now will increase COUNT on next boot
+sleep 10
+
+# Delay expired, clear count
+echo 0 >/data/reset
+
+# If more than 2 resets detected, reset defaults
+if [ $COUNT -gt 2 ]; then
+    echo "Reset Daemon: Resetting"
+    pidof dbus-daemon phoenix | xargs kill -9
+    rm -rf /data/setup/last.pho /dso/etc/aslf/*
+    sync
+    reboot -f
+fi
+sync

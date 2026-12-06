@@ -1,0 +1,21 @@
+/usr/sbin/dsomod-net stop >/dev/null 2>&1
+if [ -f /etc/mdev.conf ]; then
+  grep -vxF -e '# dsomod 70-network: stock wlan rule below would loop forever in mount.sh' \
+            -e "$(printf 'wlan[0-9]*\t0:0\t0660')" /etc/mdev.conf > /etc/mdev.conf.new \
+    && mv /etc/mdev.conf.new /etc/mdev.conf
+fi
+rm -f /usr/sbin/dsomod-net /etc/init.d/S98network.sh /lib/firmware/ath9k_htc/htc_9271-1.4.0.fw \
+      /lib/firmware/rt2870.bin /lib/firmware/regulatory.db /lib/firmware/regulatory.db.p7s
+rmdir /lib/firmware/ath9k_htc 2>/dev/null
+kv=$(cat /usr/share/dsomod-net/kernel_release 2>/dev/null)
+[ -n "$kv" ] && [ -f "/lib/modules/$kv/modules.dep" ] && rm -rf "/lib/modules/$kv"
+# the SSH login "admin" (dsomod ssh-user), only if it is ours
+if grep -q '^admin:x:0:0:dsomod admin:' /etc/passwd 2>/dev/null; then
+  grep -v '^admin:' /etc/passwd > /etc/passwd.dsomod && mv /etc/passwd.dsomod /etc/passwd
+  grep -v '^admin:' /etc/shadow > /etc/shadow.dsomod && chmod 600 /etc/shadow.dsomod && mv /etc/shadow.dsomod /etc/shadow
+fi
+# Hantek's sshd / rpcbind init scripts parked by install.sh
+for s in /etc/dsomod/parked-init/S*; do [ -f "$s" ] && mv "$s" /etc/init.d/; done
+rmdir /etc/dsomod/parked-init 2>/dev/null
+rm -rf /usr/share/dsomod-net /etc/dsomod/network.conf /etc/dsomod/ssh /etc/dsomod/web_password /tmp/dsomod-net
+true

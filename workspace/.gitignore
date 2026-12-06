@@ -1,0 +1,8 @@
+# generated
+extracted/
+custom_fw/build/
+custom_fw/out/
+custom_fw/emu/build/
+custom_fw/emu/dl/
+custom_fw/emu/*.log
+toolchain/build.log
