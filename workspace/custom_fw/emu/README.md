@@ -1,43 +1,47 @@
-# dsomod emülatörü (QEMU)
+# dsomod emulator (QEMU)
 
-Upstream QEMU'da Allwinner F1C100s/suniv makinesi **yok**. Ama CPU çekirdeği aynı olan
-**`versatilepb` (ARM926EJ-S)** makinesi var. Cihazın kendi ARMv5 EABI userspace'i
-(glibc 2.23, busybox, phoenix, dsomod) burada değiştirilmeden çalışır:
+Upstream QEMU has **no** Allwinner F1C100s/suniv machine. It does have **`versatilepb`**,
+which has the same CPU core (ARM926EJ-S). The scope's own ARMv5 EABI userspace (glibc 2.23,
+busybox, phoenix, dsomod) runs on it unchanged:
 
-| Cihaz | Emülatör |
+| Scope | Emulator |
 |---|---|
 | F1C100s, ARM926EJ-S | versatilepb, `-cpu arm926` |
 | Linux 5.2 licheepi | Linux 6.6 LTS (`versatile_defconfig` + `kernel.config`) |
-| SPI-NAND UBIFS rootfs/cache/data | `build/rootfs.ext4` (gerçek DSO2C10 flash dump'ından) |
-| sun4i-drm 800x480 fb0 | PL110 CLCD → fb0 (VNC'den görünür) |
-| FPGA klavye (event0) | PS/2 klavye (VNC) → event* |
-| USB bellek `/mnt/udisk` | 2. SCSI disk `build/usb.img` (FAT32, `../out/*.upk` içinde), mdev otomatik bağlar |
-| FPGA / ADC / SPI / EEPROM | **yok** – phoenix GUI açılır ama ölçüm yapamaz, overclock register'ları simüle |
-| ekran 800x480 | PL110 800x600 (phoenix üstteki 800x480'i kullanır) |
+| SPI-NAND UBIFS rootfs/cache/data | `build/rootfs.ext4` (from a real DSO2C10 flash dump) |
+| sun4i-drm 800x480 fb0 | PL110 CLCD → fb0 (visible over VNC) |
+| FPGA keypad (event0) | PS/2 keyboard (VNC) → event* |
+| USB stick `/mnt/udisk` | second SCSI disk `build/usb.img` (FAT32, holding `../out/*.upk`), mounted by mdev |
+| FPGA / ADC / SPI / EEPROM | **none** – the phoenix GUI starts but cannot measure; the overclock registers are simulated |
+| 800x480 screen | PL110 800x600 (phoenix uses the top 800x480) |
 
-## Kullanım
+This emulator needs a DSO2C10 flash dump (`workspace/extracted/dumps/`), which is not in
+the repository. For most work use the suniv emulator instead (see the note below and
+[docs/emulator.md](../../../docs/emulator.md)).
+
+## Usage
 
 ```bash
-make            # kernel (ilk sefer ~140MB indirir, birkaç dk) + disk imajları
-make run        # ttyAMA1 root kabuğu bu terminalde, ekran VNC 127.0.0.1:5900, çıkış: Ctrl-A X
-                # kernel konsolu + phoenix çıktısı (FPGA GPIO hataları) → build/console.log
-make usb        # ../out/*.upk değişince sanal USB'yi yenile
-make fresh      # rootfs'i dump'tan sıfırdan kur (kurulu modlar gider)
+make            # kernel (the first run downloads ~140 MB and takes a few minutes) + disk images
+make run        # root shell on ttyAMA1 in this terminal, screen on VNC 127.0.0.1:5900, quit: Ctrl-A X
+                # kernel console + phoenix output (FPGA GPIO errors) → build/console.log
+make usb        # refresh the virtual USB stick after ../out/*.upk changed
+make fresh      # rebuild the rootfs from the dump (installed mods are lost)
 ```
 
-Emülatörde firmware kurulumunu denemek (phoenix'in Update menüsünün yaptığının aynısı):
+To try a firmware install in the emulator (the same steps as phoenix's Update menu):
 
 ```sh
-emu-update /mnt/udisk/dso3kb_dsomod_backup.upk     # yedek → /mnt/udisk/dsomod_backup/
-emu-update /mnt/udisk/dso3kb_dsomod_0.1.0.upk      # kurulum, sonra reboot
-dsomod menu --no-stop                              # menü (VNC'de; ok tuşları, Enter, Esc)
+emu-update /mnt/udisk/dso3kb_dsomod_backup.upk     # backup → /mnt/udisk/dsomod_backup/
+emu-update /mnt/udisk/dso3kb_dsomod_0.1.0.upk      # install, then reboot
+dsomod menu --no-stop                              # menu (on VNC; arrow keys, Enter, Esc)
 dsomod oc status
 ```
 
-Betikli kullanım (CI / otomatik test):
+Scripted use (CI / automated tests):
 
 ```bash
-./run.sh --headless                 # arka planda (podman container "dsomod-emu")
+./run.sh --headless                 # in the background (podman container "dsomod-emu")
 podman exec dsomod-emu python3 emuctl.py login
 podman exec dsomod-emu python3 emuctl.py sh 'dsomod info'
 podman exec dsomod-emu python3 emuctl.py key down ret
@@ -45,39 +49,50 @@ podman exec dsomod-emu python3 emuctl.py screenshot build/shot.png
 make stop
 ```
 
-Not: Gerçek SoC'nin kendisi (F1C200s: INTC, CCU, SPI-NAND, LCD, watchdog) artık ayrı bir QEMU
-makinesi olarak da var: **`suniv/README.md`** (`make suniv-qemu`, `make suniv-run`). Orada cihazın
-kendi kerneli ve NAND dump'ı değişmeden açılıyor; kernel bölümüne yazan işler (net kernel,
-`dsomod kernel`) önce orada denenir. Ön panel (tuşlar, knob'lar) de orada
-modelli; dsomod menüsü ve HOTKEY gerçek panel sürücüsüyle denenebilir. USB OTG de modelli:
-`USB=1` ile `build/usb.img` bellek olarak takılır, stok kernelin MUSB sürücüsü onu `/mnt/udisk`'e
-bağlar ve UPK'lar phoenix'in kendi Utility → Update menüsünden kurulur (kurulum, yedek, kaldırma ve
-kernel paketleri gerçek NAND'de denendi). Aynı `build/usb.img`'yi iki emülatörde aynı anda
-kullanmayın. Sanal WiFi (mac80211_hwsim) ve TCP/IP testleri için bu versatilepb emülatörü
-kullanılmaya devam ediyor (stok kernelde TCP/IP yok, gerçek WiFi dongle'ı emüle edilemiyor).
+Note: the real SoC (F1C200s: INTC, CCU, SPI NAND, LCD, watchdog) is now also available as
+a separate QEMU machine: **`suniv/README.md`** (`make suniv-qemu`, `make suniv-run`). It
+boots the scope's own kernel and NAND dump unchanged, so anything that writes the kernel
+partition (the network kernel, `dsomod kernel`) is tried there first. The front panel
+(keys, knobs) is modeled there too, so the dsomod menu and HOTKEY can be tested with the
+real panel driver. USB OTG is modeled as well: with `USB=1`, `build/usb.img` is attached as
+a USB stick, the stock kernel's MUSB driver mounts it on `/mnt/udisk`, and UPKs are
+installed from phoenix's own Utility → Update menu (the install, backup, uninstall and
+kernel packages were tested on the real NAND image). Do not use the same `build/usb.img` in
+both emulators at the same time. This versatilepb emulator is still used for virtual WiFi
+(mac80211_hwsim) and TCP/IP tests (the stock kernel has no TCP/IP, and a real WiFi dongle
+cannot be emulated).
 
-## Doğrulanmış senaryolar (2026-12-06)
+## Verified scenarios (2026-12-06)
 
-* Stok sistem (DSO2C10 dump) boot → phoenix GUI açılıyor
-* `dso3kb_dsomod_backup.upk` → USB'ye tam yedek (EEPROM hariç: emülatörde i2c yok)
-* `dso3kb_dsomod_0.1.0.upk` → resmi 20250418 + 4 mod kurulumu, reboot, servisler çalışıyor
-* USB `dsomod_menu` tetikleyici → menü; Overclock apply/save; Tools → logs; Exit → phoenix geri geliyor
-* OC failsafe: OC açıkken stabil olmadan reboot → sonraki boot'ta OC otomatik kapandı
-* `dso3kb_dsomod_uninstall.upk` → tüm modlar temizlendi
-* HOTKEY + nograb.so (2026-12-06): phoenix'e tuş gittikten sonra Esc'yi 3,5 sn basılı tutmak
-  (PC klavyesinde kod 1 = Esc) menüyü açtı; PC alt bilgisi, Overclock ekranı, Exit → reboot;
-  phoenix çalışırken `dsomod keytest` tuşları görüyor
-* **70-network (mac80211_hwsim ile sanal WiFi, SMC91C111 = sanal USB-Ethernet):**
-  * USB'deki `dsomod_wifi.txt` (CRLF, yorumlar) → ayarlar kaydedildi, PSK host'ta hesaplananla aynı,
-    USB'deki şifre silindi → `.applied`; hatalı dosya → `.failed`, mevcut ayarlar korunuyor
-  * "dongle takma" (`modprobe mac80211_hwsim radios=2`) → wlan0 WPA2 ile sahte AP'ye bağlandı, DHCP
-  * dongle çıkar/tak → temizlik + yeniden bağlanma; menüden Network OFF/ON
-  * AP modu: scope 192.168.4.1'de WPA2 AP, istemci 192.168.4.100 aldı, durum `CLIENTS=1`
-  * kablolu DHCP + dropbear: host'tan `ssh -p 2222 root@127.0.0.1` ecdsa anahtarla girdi,
-    şifreyle giriş reddedildi (ed25519 anahtar dropbear 2017.75'te desteklenmiyor)
-  * boşta CPU: dsomod-net ~%0.9 (ilk sürüm %26'ydı), date/bmp2png daemon'ları birkaç tick
-  * uninstall → mdev.conf birebir eski hali, modüller/firmware silindi
+* Stock system (DSO2C10 dump) boots → the phoenix GUI starts
+* `dso3kb_dsomod_backup.upk` → full backup on the USB stick (except the EEPROM: no I2C in
+  this emulator)
+* `dso3kb_dsomod_0.1.0.upk` → official 20250418 + 4 mods installed, reboot, services running
+* `dsomod_menu` trigger file on the stick → menu; Overclock apply/save; Tools → logs;
+  Exit → phoenix comes back
+* OC failsafe: reboot with OC on before it became stable → OC was turned off automatically
+  at the next boot
+* `dso3kb_dsomod_uninstall.upk` → all mods removed
+* HOTKEY + nograb.so (2026-12-06): after phoenix had received keys, holding Esc for 3.5 s
+  (code 1 = Esc on a PC keyboard) opened the menu; PC footer, Overclock screen,
+  Exit → reboot; `dsomod keytest` sees the keys while phoenix runs
+* **70-network (virtual WiFi with mac80211_hwsim, SMC91C111 = virtual USB Ethernet):**
+  * `dsomod_wifi.txt` on the stick (CRLF, comments) → settings stored, the PSK matches the
+    one computed on the host, the password removed from the stick → `.applied`; a broken
+    file → `.failed`, the existing settings are kept
+  * "plugging in a dongle" (`modprobe mac80211_hwsim radios=2`) → wlan0 connected to a
+    fake AP with WPA2, DHCP
+  * dongle out/in → cleanup + reconnect; Network OFF/ON from the menu
+  * AP mode: WPA2 AP on the scope at 192.168.4.1, the client got 192.168.4.100, status
+    `CLIENTS=1`
+  * wired DHCP + dropbear: `ssh -p 2222 root@127.0.0.1` from the host logged in with an
+    ecdsa key, password login was refused (ed25519 keys are not supported by dropbear
+    2017.75)
+  * idle CPU: dsomod-net about 0.9 % (the first version used 26 %), the date/bmp2png
+    daemons a few ticks
+  * uninstall → mdev.conf exactly as before, modules and firmware removed
 
-Ağ testleri için kısayollar: emülatör `NET=1` (varsayılan) ile SMC91C111 + QEMU user-net açar,
-guest'in 22 portu host'ta 127.0.0.1:2222. `USB_EXTRA=<dizin> ./mkimages.sh usb` ile sanal USB'ye
-test dosyaları (örn. `dsomod_wifi.txt`, `authorized_keys`) konur.
+Shortcuts for network tests: with `NET=1` (the default) the emulator adds an SMC91C111 and
+QEMU user networking; the guest's port 22 is on the host at 127.0.0.1:2222.
+`USB_EXTRA=<dir> ./mkimages.sh usb` puts test files (for example `dsomod_wifi.txt`,
+`authorized_keys`) on the virtual USB stick.

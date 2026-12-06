@@ -1,145 +1,184 @@
 # dsomod – Hantek DSO2x1x custom firmware
 
-Resmi Hantek güncellemesi (taban) + seçilmiş topluluk modları + kendi aracımız **dsomod**
-(Overclock ve Tools ekranları), tek bir `.upk` güncelleme paketi olarak.
+The official Hantek update (the base), a selection of community mods and our own tool
+**dsomod** (menu with Overclock, Tools and Network screens), in one `.upk` update
+package.
 
-```
+```text
 custom_fw/
-├── config.mk          FW_VERSION, BASE_FW (resmi taban), MODS (dahil edilecek modlar)
-├── Makefile           make / make upk / make backup / make uninstall / make emu / make shell
-├── mods/NN-isim/      her mod: mod.conf, rootfs/ (cihazda / altına kopyalanır),
-│                      preinstall.sh, install.sh, uninstall.sh (opsiyonel, cihazda source edilir)
-├── src/dsomod/        C kaynak: menü (fb + evdev), overclock, eeprom, watcher
-├── templates/         do_update.sh şablonları (install / uninstall / backup)
-├── scripts/mkpkg.sh   paket dizinini kurar → tools/upk_build.sh → doğrulama (round-trip)
-├── emu/               QEMU versatilepb emülatörü (bkz. emu/README.md)
-├── build/             (üretilen)
-└── out/               ★ çıktı: dso3kb_dsomod_<ver>.upk, dso3kb_dsomod_backup.upk, dso3kb_dsomod_uninstall.upk
+├── config.mk          FW_VERSION, BASE_FW (official base), MODS (mods to include)
+├── Makefile           make / make upk / make backup / make uninstall / make kernel / make kernel-upk / make emu / make shell
+├── mods/NN-name/      one folder per mod: mod.conf, rootfs/ (copied under / on the scope),
+│                      preinstall.sh, install.sh, uninstall.sh (optional, sourced on the scope)
+├── src/dsomod/        C source: menu (fb + evdev), overclock, EEPROM, watcher, web UI, SCPI, kernel flasher
+├── kernel/            network kernel: config fragments, patches, build, module staging
+├── templates/         do_update.sh templates (install / uninstall / backup / kernel)
+├── scripts/mkpkg.sh   assembles the package folder → tools/upk_build.sh → round-trip check
+├── emu/               QEMU emulators (versatilepb here, suniv/ = model of the scope's SoC; see emu/README.md)
+├── docs/NETWORK.md    network and kernel design notes
+├── build/             (generated)
+└── out/               ★ output: dso3kb_dsomod_<ver>.upk, dso3kb_dsomod_backup.upk, dso3kb_dsomod_uninstall.upk
 ```
 
-## Derleme
+The developer documentation in the repository's [docs/](../../docs/README.md) folder
+explains all of this in more detail.
 
-Gereken: `podman` (ilk `make` "dsomod-env" imajını kurar), `gpg`.
+## Building
+
+Needed: `podman` (the first `make` builds the "dsomod-env" image) and `gpg`.
 
 ```bash
-make            # hepsi
-make dsomod     # sadece cihaz aracı (statik armv5te, ~550KB)
-make shell      # container içinde kabuk
+make            # everything
+make dsomod     # only the on-device tool (static armv5te, about 550 KB)
+make shell      # shell inside the container
 ```
 
-## Paketler
+## Packages
 
-| Dosya | Ne yapar |
+| File | What it does |
 |---|---|
-| `dso3kb_dsomod_backup.upk` | **Önce bunu çalıştırın.** Stok cihazda çalışır, hiçbir şey değiştirmez. USB'ye tam sistem yedeği alır: tüm MTD bölümleri (ham), `/`, `/dso`, `/cache`, `/data` tar.gz, EEPROM (model/seri/kalibrasyon), sistem bilgisi, MD5SUMS. ~250MB boş alan ister, birkaç dakika sürer. Çıktı: `USB:/dsomod_backup/<seri>_<tarih>_full/` |
-| `dso3kb_dsomod_<ver>.upk` | 1) resmi `BASE_FW` güncellemesini **kendi orijinal do_update.sh'ı ile** uygular, 2) önceki sürümde olup artık olmayan modları kaldırır, 3) `MODS`'u kurar, 4) `/etc/dsomod/version` yazar, reboot. Kurulum logu ekranda görünür, ayrıca `USB:/dsomod_install.log`. |
-| `dso3kb_dsomod_uninstall.upk` | Tüm dsomod modlarını kaldırır (resmi firmware kalır). |
+| `dso3kb_dsomod_backup.upk` | **Run this first.** Works on a stock scope and changes nothing. Writes a full system backup to the USB stick: all MTD partitions (raw), `/`, `/dso`, `/cache`, `/data` as tar.gz, the EEPROM (model, serial, calibration), system information, MD5SUMS. Needs about 250 MB free and takes a few minutes. Output: `USB:/dsomod_backup/<serial>_<date>_full/` |
+| `dso3kb_dsomod_<ver>.upk` | 1) applies the official `BASE_FW` update **with its own original do_update.sh**, 2) removes mods that were in the previous version but are not in this one, 3) installs `MODS`, 4) writes `/etc/dsomod/version` and reboots. The install log is shown on the screen and also saved as `USB:/dsomod_install.log`. |
+| `dso3kb_dsomod_uninstall.upk` | Removes all dsomod mods (the official firmware stays). |
 
-## Modlar (varsayılan: config.mk → MODS)
+## Mods (default: config.mk → MODS)
 
-| Mod | Varsayılan | Kaynak |
+| Mod | Default | Source |
 |---|---|---|
-| 10-usb-console | ✔ | DavidAlfa – USB CDC-ACM root konsolu (inittab artık ezilmiyor, satır ekleniyor) |
-| 20-bmp2png | ✔ | DavidAlfa – USB'deki ekran görüntülerini PNG'ye çevirir (daemon yeniden yazıldı: boştayken süreç açmıyor) |
-| 30-date-daemon | ✔ | DavidAlfa – RTC yokken tarihi korur (USB'de `date` dosyası ile ayar; daemon yeniden yazıldı: 5 sn'de 3-4 `date` süreci ve dakikada bir dmesg mesajı yok) |
-| 35-factory-reset-daemon | – | DavidAlfa – 3x hızlı güç kesme → UI ayarlarını sıfırla |
-| 40-small-english-font | – | DavidAlfa – küçük İngilizce font (eski FW'den, önce test edin) |
-| 60-dsomod | ✔ | bizim menü: Overclock + Tools (ekran renkleri dahil) + Network + System info |
-| 70-network | ✔ | bizim: WiFi (TL-WN722N v1 / AR9271, RT5370) + USB-Ethernet + SSH + **web arayüzü** (tarayıcıdan canlı ekran, ön panel, renkler), ayarlar USB'deki `dsomod_wifi.txt`'den. **Ağ kernel'i olmadan sadece ayarları saklar** (stok kernel'de TCP/IP yok) – bkz. `docs/NETWORK.md` |
+| 10-usb-console | ✔ | DavidAlfa – USB CDC-ACM root console (inittab is no longer overwritten; a line is added) |
+| 20-bmp2png | ✔ | DavidAlfa – converts screenshots on the USB stick to PNG (daemon rewritten: starts no processes while idle) |
+| 30-date-daemon | ✔ | DavidAlfa – keeps the date without an RTC (set it with a `date` file on the stick; daemon rewritten: no more 3–4 `date` processes every 5 s and a dmesg line every minute) |
+| 35-factory-reset-daemon | – | DavidAlfa – cut the power 3 times quickly → reset the UI settings |
+| 40-small-english-font | – | DavidAlfa – small English font (from an older firmware; test it first) |
+| 60-dsomod | ✔ | ours: menu with Overclock + Tools (including display colors) + Network + System info |
+| 70-network | ✔ | ours: WiFi (TL-WN722N v1 / AR9271, RT5370) + USB Ethernet + SSH + **web UI** (live screen in the browser, front panel, colors), settings from `dsomod_wifi.txt` on the stick. **Without the network kernel it only stores the settings** (the stock kernel has no TCP/IP) – see `docs/NETWORK.md` |
 
-Yeni mod eklemek: `mods/NN-isim/` oluşturun, `config.mk` → `MODS`'a ekleyin, `make upk`.
+To add a mod: create `mods/NN-name/`, add it to `MODS` in `config.mk`, run `make upk`.
 
-## dsomod menüsü
+## dsomod menu
 
-Açma yolları (phoenix durdurulur, çıkışta reboot – `EXIT_ACTION=restart` ile phoenix yeniden başlatılır):
-* USB'nin köküne **`dsomod_menu`** adında boş bir dosya koyup takmak (2 sn içinde açılır, dosya `dsomod_menu.used` olur)
-* USB konsoldan: `dsomod menu`
-* Ön panelden: **Menu tuşunu 3 sn basılı tutmak** (`/etc/dsomod/dsomod.conf` → `HOTKEY=1`,
-  `HOTKEY_HOLD_MS=3000`; `HOTKEY=0` kapatır). Menü açılınca tuş bırakılana kadar bekler, basılı
-  tutulan tuş menüde iş yapmaz. Phoenix ilk tuştan sonra tuş takımını kendine alır (EVIOCGRAB);
-  60-dsomod bunu `/usr/lib/dsomod/nograb.so` ile engeller (`/dso/app/app`'e phoenix'i `LD_PRELOAD`
-  ile başlatan iki satır ekler, kaldırıcı siler). Not: `dsomod.conf` yalnızca ilk kurulumda
-  yazılır; eski bir kurulumun üstüne kurulursa eski `HOTKEY=0` kalır, elle `1` yapın.
+Ways to open it (phoenix is stopped; on exit the scope reboots, or with
+`EXIT_ACTION=restart` phoenix is started again):
 
-Ön panelle kullanım (kodlar suniv emülatöründe, gerçek `fpga_i2c_kb.ko` ve phoenix'in kendi yardım
-ekranlarıyla bulundu; `emu/suniv/README.md`):
-**V0 knob** seçim, **yatay konum (H-POS) knob'u** değer değiştirme, **V0'a basmak** giriş,
-**Menu** (menüyü kapatan) tuşu geri. `dsomod.conf` → `PANEL_*` ile değiştirilebilir; `KEY_*`
-PC/USB klavyeler içindir. Kodları cihazda görmek: `dsomod keytest 60` (shim'siz eski kurulumda
-`--stop` ekleyin: phoenix'i test süresince durdurur, yoksa olaylar görünmez).
+* Put an empty file named **`dsomod_menu`** in the root of a USB stick and plug it in
+  (the menu opens within 2 s; the file is renamed to `dsomod_menu.used`).
+* From the USB console: `dsomod menu`.
+* From the front panel: **hold the Menu key for 3 s** (`/etc/dsomod/dsomod.conf` →
+  `HOTKEY=1`, `HOTKEY_HOLD_MS=3000`; `HOTKEY=0` turns it off). When the menu opens it waits
+  until the key is released, so the held key does nothing in the menu. After the first key
+  press phoenix takes the keypad for itself (EVIOCGRAB); 60-dsomod prevents that with
+  `/usr/lib/dsomod/nograb.so` (it adds two lines to `/dso/app/app` that start phoenix with
+  `LD_PRELOAD`; the uninstaller removes them). Note: `dsomod.conf` is written only on the
+  first install. If you install over an old installation, an old `HOTKEY=0` stays; set it
+  to `1` by hand.
+
+Front panel use (the codes were found in the suniv emulator with the real
+`fpga_i2c_kb.ko` and phoenix's own help screens; see `emu/suniv/README.md`):
+the **V0 knob** selects, the **horizontal position (H-POS) knob** changes the value,
+**pressing V0** enters, and the **Menu** key (the one that closes menus) goes back. Change
+them with `PANEL_*` in `dsomod.conf`; `KEY_*` is for PC/USB keyboards. To see the codes on
+the scope: `dsomod keytest 60` (on an old install without the shim add `--stop`: it stops
+phoenix during the test, otherwise no events are seen).
 
 ### Overclock
-* CPU: 408 (stok) → 456 … 648 … 720 MHz; DDR: 312 (stok) → 336 … 408 MHz. `f = 24 MHz × (N+1)`.
-* PLL'ler N bir adım değiştirilerek, her adımda lock beklenerek ayarlanır (DavidAlfa oc_manager mantığı, C'ye taşındı).
-* **Apply now** – sadece şimdilik, kaydedilmez (kilitlenirse güç kapat-aç yeter).
-* **Save + enable at boot** – `/etc/dsomod/oc.conf`; açılışta `BOOT_DELAY` (30 sn) sonra uygulanır.
-* **Failsafe:** OC uygulandıktan sonra `STABLE_SECS` (120 sn) dolmadan sistem çökerse/kapanırsa
-  bir sonraki açılışta OC otomatik kapatılır. Ayrıca USB kökünde `DISABLE_OC` dosyası varsa uygulanmaz.
-* Gerçek suniv donanımı değilse (QEMU) register'lar **simüle edilir** – versatilepb'de 0x01C20000 RAM'dir.
-* Topluluğun eski overclock modu (S99overclock.sh) kurulumda kaldırılır, ikisi aynı anda çalışmamalı.
+
+* CPU: 408 (stock) → 456 … 648 … 720 MHz; DDR PLL: 312 (stock) → 336 … 408 MHz.
+  `f = 24 MHz × (N+1)`. Safe limits: see "Overclocking: safe limits" in the root README
+  (CPU up to 648 MHz; DDR PLL at most 336).
+* The PLLs are changed one N step at a time, waiting for lock at each step (the logic of
+  DavidAlfa's oc_manager, ported to C).
+* **Apply now** – for now only, not saved (if the scope freezes, power-cycling it is
+  enough).
+* **Save + enable at boot** – `/etc/dsomod/oc.conf`; applied `BOOT_DELAY` (30 s) after
+  boot.
+* **Failsafe:** if the system crashes or is switched off before `STABLE_SECS` (120 s)
+  have passed after the overclock was applied, overclocking is turned off automatically
+  at the next boot. It is also skipped if a `DISABLE_OC` file is in the root of the USB
+  stick.
+* On anything other than real suniv hardware (QEMU) the registers are **simulated**; on
+  versatilepb 0x01C20000 is RAM.
+* The community's older overclock mod (S99overclock.sh) is removed on install; the two
+  must not run at the same time.
 
 ### Tools
-* Full system backup → USB (yukarıdaki backup paketiyle aynı betik: `/usr/share/dsomod/backup.sh full`)
-* Logs + system info → USB (hızlı)
+
+* Full system backup → USB (the same script as the backup package above:
+  `/usr/share/dsomod/backup.sh full`)
+* Logs + system info → USB (quick)
 * USB serial console ON/OFF
 * Reset scope UI settings (`/data/setup/last.pho`, `/dso/etc/aslf/*`)
-* Display colors (aşağıda)
+* Display colors (below)
 * Reboot
 
-### Display colors (Tools içinde)
-CH1 / CH2 / Math iz rengi, ızgara ve arka plan: H-POS knob'u ile hazır renkler arasında gezilir
-(`stock` = phoenix'in kendi rengi), sağda canlı önizleme vardır. **Save** `/etc/dsomod/colors.conf`'u
-yazar; phoenix renkleri açılışta okuduğu için menüden çıkınca (reboot / restart) görünür.
-Konsoldan: `dsomod colors`, `dsomod colors set CH1 ff8000` (anahtarlar `CH1 CH2 MATH GRID BG`,
-değer `RRGGBB` ya da `stock`), `dsomod colors reset`.
-Değerler panelde görünen renktir. Panel kırmızı/maviyi ters bağlanmış olduğundan dsomod, menüyü
-çizerken, renkleri phoenix'e verirken ve web ekranında ikisini değiştirir (`PANEL_RB_SWAP=1`,
-`/etc/dsomod/dsomod.conf`).
+### Display colors (under Tools)
 
-Renkleri phoenix'in içinde `nograb.so` uygular (`src/dsomod/phook.c`); yalnızca phoenix
-20250418'de çalışır, başka sürümde dokunduğu kodu tanımaz ve hiçbir şeyi değiştirmez:
-* kanal rengi: phoenix'in "kanal → renk" fonksiyonunun iki kopyası (0x71d78 izler, 0x71ef8
-  etiketler) kontrol edilip `chn_color()`'a yönlendirilir. Tetik seviyesi yazısı da bu rengi alır.
-* kanal resimleri (alttaki `1 DC` / `2 DC` kutuları, soldaki konum ve tetik işaretleri, menü
-  öğeleri): phoenix bunları hem `res/drawable/*.ico` dosyalarından hem `res_drawable.bin`'den
-  yükler. İkisi de yüklenirken bellekte yeniden boyanır (stok tonun ±30°'si yeni renge, parlaklık
-  korunur). Diskte kopya yoktur.
-* ızgara: her yeni dalga alanına `anolis_wave_plot_set_grid_color`. Phoenix'in grid parlaklık
-  ayarı rengi ölçeklemeye devam eder.
-* arka plan: dalga alanının arka plan resmindeki (siyah + ızgara) siyah pikseller boyanır.
-  Ekranın üst/alt çubukları siyah kalır.
+CH1 / CH2 / Math trace colors, grid and background: the H-POS knob steps through preset
+colors (`stock` = phoenix's own color), with a live preview on the right. **Save** writes
+`/etc/dsomod/colors.conf`. phoenix reads the colors when it starts, so they show after you
+leave the menu (reboot / restart).
+From the console: `dsomod colors`, `dsomod colors set CH1 ff8000` (keys `CH1 CH2 MATH GRID
+BG`, value `RRGGBB` or `stock`), `dsomod colors reset`.
+The values are the colors as seen on the panel. The panel has red and blue wired the other
+way round, so dsomod swaps them when it draws the menu, when it hands colors to phoenix and
+on the web screen (`PANEL_RB_SWAP=1`, `/etc/dsomod/dsomod.conf`).
+
+`nograb.so` applies the colors inside phoenix (`src/dsomod/phook.c`). It works only with
+phoenix 20250418; on any other version it does not recognise the code it patches and
+changes nothing:
+
+* channel color: both copies of phoenix's "channel → color" function (0x71d78 for the
+  traces, 0x71ef8 for the labels) are checked and redirected to `chn_color()`. The trigger
+  level text takes this color too.
+* channel images (the `1 DC` / `2 DC` boxes at the bottom, the position and trigger markers
+  on the left, menu items): phoenix loads them both from the `res/drawable/*.ico` files and
+  from `res_drawable.bin`. Both are recolored in memory while they load (stock hue ±30° →
+  the new color, brightness kept). Nothing is changed on disk.
+* grid: `anolis_wave_plot_set_grid_color` on every new wave area. phoenix's grid
+  brightness setting still scales the color.
+* background: the black pixels of the wave area's background image (black + grid) are
+  recolored. The bars at the top and bottom of the screen stay black.
 
 ### Network
-Sağda canlı durum (bağlantı, SSID, IP, sinyal, kablolu, SSH, web adresi ve parolası). Network ON/OFF
-(kalıcı), Reconnect, USB'den `dsomod_wifi.txt` içe aktarma, log. Kurulum ve dosya formatı:
-`docs/NETWORK.md`.
 
-### Ağdan erişim
-Kullanıcı **`admin`**, parola **`admin`** (web ve SSH aynı; `dsomod_wifi.txt` → `WEB_PASSWORD=` ile
-değiştirin, menü → Network gösterir).
-* **SSH:** `ssh admin@<IP>`. `root` yalnız anahtarla (USB'de `dsomod_wifi.txt`'nin yanındaki
-  `authorized_keys`); `SSH_PASSWORD=0` parolayla girişi kapatır.
-* **Web:** `http://<IP>/` – canlı ekran, ön panelin tüm tuşları ve knob'ları, Run/Stop/Single/AutoSet,
-  ayar paneli (kanallar, zaman tabanı, tetik, acquire, sinyal üreteci), canlı ölçüm tablosu,
-  **SCPI konsolu**, **tam ekran** (monitör/TV için; `http://<IP>/?view` doğrudan tam ekran görünümü,
-  `?view&values` altta büyük ölçüm değerleriyle), ekran görüntüsü, renk ayarı, dsomod menüsü.
-  Ayrıntı: `docs/NETWORK.md` → "Web arayüzü".
-* **SCPI:** USB'deki komutların aynısı, ağdan: **TCP 5025** (LAN cihazlarının ham soket protokolü,
-  VISA `TCPIP::<IP>::5025::SOCKET`; parolasız, `SCPI_PORT=0` kapatır), web'in SCPI sekmesi ya da SSH'de
-  `dsomod scpi '*IDN?'` (yalnız phoenix 20250418; `docs/NETWORK.md` → "SCPI ağdan").
+Live status on the right (connection, SSID, IP, signal, wired, SSH, web address and
+password). Network ON/OFF (persistent), Reconnect, import `dsomod_wifi.txt` from the USB
+stick, log. Setup and file format: `docs/NETWORK.md`.
 
-## Ağ kernel'i (opsiyonel, ayrı paket)
-`make kernel-upk` → `dso3kb_dsomod_kernel_net.upk` / `dso3kb_dsomod_kernel_stock.upk`. Kernel bölümünü
-yazar – önce `docs/NETWORK.md` → "Kernel paketi" ve "Kurtarma" bölümlerini okuyun.
-`dso3kb_dsomod_uninstall.upk` kernel'e dokunmaz: ağ kernel'i kuruluysa yerinde kalır ve orijinal
-kernel yedeği (`/etc/dsomod/kernel_orig.uImage`) korunur. Orijinal kernel'e dönmek için
-`dso3kb_dsomod_kernel_stock.upk`. Paketlerin hepsi suniv emülatöründe cihazın kendi NAND
-dump'ı üzerinde denendi (`emu/suniv/README.md`).
+### Network access
 
-## Geri dönüş / kurtarma
+User **`admin`**, password **`admin`** (the same for web and SSH; change it with
+`WEB_PASSWORD=` in `dsomod_wifi.txt`; menu → Network shows it).
 
-1. Mod sorunu → `dso3kb_dsomod_uninstall.upk`.
-2. Overclock ile açılmıyor → USB'ye `DISABLE_OC` koyun; ya da failsafe zaten kapatır.
-3. Sistem açılmıyor → FEL + platform-tools (`resources/tools/FlashTools/`), sonra yedekteki `fs_*.tar.gz` / EEPROM.
-   Ham `mtdX_*.bin` dosyalarından boot/dtb/kernel fastboot ile yazılabilir; UBI bölümleri (cache/rootfs/data)
-   ham olarak geri yazılmamalı, tar.gz'lerden dönülmeli.
+* **SSH:** `ssh admin@<IP>`. `root` logs in only with a key (`authorized_keys` next to
+  `dsomod_wifi.txt` on the stick); `SSH_PASSWORD=0` turns password logins off.
+* **Web:** `http://<IP>/` – live screen, every front-panel key and knob,
+  Run/Stop/Single/AutoSet, a settings panel (channels, time base, trigger, acquire, signal
+  generator), a live measurement table, an **SCPI console**, **full screen** (for a monitor
+  or TV; `http://<IP>/?view` opens the full-screen view directly, `?view&values` adds large
+  measurement values at the bottom), screenshots, color settings, the dsomod menu.
+  Details: `docs/NETWORK.md` → "Web UI".
+* **SCPI:** the same commands as over USB, over the network: **TCP 5025** (the raw socket
+  protocol of LAN instruments, VISA `TCPIP::<IP>::5025::SOCKET`; no password,
+  `SCPI_PORT=0` turns it off), the SCPI tab of the web UI, or `dsomod scpi '*IDN?'` over
+  SSH (phoenix 20250418 only; `docs/NETWORK.md` → "SCPI over the network").
+
+## Network kernel (optional, separate package)
+
+`make kernel-upk` → `dso3kb_dsomod_kernel_net.upk` / `dso3kb_dsomod_kernel_stock.upk`.
+These write the kernel partition: read `docs/NETWORK.md` → "Kernel package" and
+"Recovery" first (or the English [docs/kernel.md](../../docs/kernel.md)).
+`dso3kb_dsomod_uninstall.upk` does not touch the kernel: if the network kernel is
+installed it stays, and the backup of the original kernel
+(`/etc/dsomod/kernel_orig.uImage`) is kept. To go back to the original kernel, use
+`dso3kb_dsomod_kernel_stock.upk`. All packages were tested in the suniv emulator on the
+scope's own NAND dump (`emu/suniv/README.md`).
+
+## Going back / recovery
+
+1. A problem with a mod → `dso3kb_dsomod_uninstall.upk`.
+2. The scope does not start because of overclocking → put `DISABLE_OC` on the USB stick;
+   the failsafe turns it off anyway.
+3. The system does not boot → FEL + platform-tools (`resources/tools/FlashTools/`), then
+   `fs_*.tar.gz` / EEPROM from the backup. boot/dtb/kernel can be written from the raw
+   `mtdX_*.bin` files with fastboot; the UBI partitions (cache/rootfs/data) must not be
+   written back raw: restore them from the tar.gz files.

@@ -33,10 +33,11 @@ build/generated/<NN-name>/ ─────────────────�
 `make` and `make kernel-upk` in `workspace/custom_fw/` run these steps (see "Building
 from source" in the README).
 
-## Older notes
+## Working notes
 
-The design notes written while the work was done are in Turkish:
+The notes written while the work was done have more detail on some topics that these
+pages leave out, such as the web UI, network SCPI and the model of the measurement FPGA:
 [workspace/custom_fw/docs/NETWORK.md](../workspace/custom_fw/docs/NETWORK.md),
 [emu/suniv/README.md](../workspace/custom_fw/emu/suniv/README.md) and the other README
-files under `workspace/`. They have more detail on some topics that these pages leave
-out, such as the web UI, network SCPI and the model of the measurement FPGA.
+files under `workspace/`. They are dated logs of what was found and tested, so some
+details may be older than these pages.

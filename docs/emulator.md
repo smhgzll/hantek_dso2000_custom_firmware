@@ -12,7 +12,7 @@ reach a real scope. Both run in podman containers. Paths are inside
 | Use it for | Installing packages through the scope's Update menu, kernel packages, the menu and front panel, USB devices | Network tests with virtual WiFi (`mac80211_hwsim` and `hostapd`) |
 
 For most work, use suniv. The rest of this page is about it; versatilepb is described in
-[emu/README.md](../workspace/custom_fw/emu/README.md) (in Turkish).
+[emu/README.md](../workspace/custom_fw/emu/README.md).
 
 ## What suniv models
 
@@ -141,7 +141,7 @@ $X quit                                  # stop QEMU
 
 Other commands: `login`, `leds` (front-panel LEDs), `qom` (read or set a property of a
 QEMU device). The key names are listed in
-[emu/suniv/README.md](../workspace/custom_fw/emu/suniv/README.md) (in Turkish). Stop
+[emu/suniv/README.md](../workspace/custom_fw/emu/suniv/README.md). Stop
 phoenix before you push large files: it fills the console with messages.
 
 ## Installing a package

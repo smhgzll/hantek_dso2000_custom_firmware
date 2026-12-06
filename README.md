@@ -472,8 +472,9 @@ Developer documentation is in [docs/](docs/README.md):
 - [Adding a USB network driver](docs/adding-drivers.md)
 - [The emulators](docs/emulator.md)
 
-The older design notes (`workspace/custom_fw/docs/NETWORK.md` and the README files under
-`workspace/`) are in Turkish.
+More detailed working notes are in `workspace/custom_fw/docs/NETWORK.md` (network and
+kernel design) and the README files under `workspace/` (emulators, front-panel codes, the
+FPGA protocol).
 
 ## Credits
 

@@ -20,7 +20,7 @@ extract() {  # $1=upk  $2=outdir
 }
 
 # ---- official firmwares --------------------------------------------------
-R="$ROOT/resources"   # downloaded material (see ../README.md, "Klasörler")
+R="$ROOT/resources"   # downloaded material (see ../README.md, "Folders")
 for f in "$R"/firmware/*/dso3kb_*.upk \
          "$R/community/Hantek DSO2x1x/Firmware/System updates/"*.upk; do
   [ -f "$f" ] || continue

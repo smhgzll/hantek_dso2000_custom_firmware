@@ -1,369 +1,370 @@
-# WiFi / ağ desteği – inceleme (2026-12-06)
+# WiFi / network support: design notes (2026-12-06)
 
-Hedef: ön USB porta **TP-Link TL-WN722N v1 (Atheros AR9271, `ath9k_htc`)** takınca scope ağa bağlansın.
-İkinci desteklenen dongle: **Ralink RT5370 (`148f:5370`, `rt2800usb`, firmware `rt2870.bin`)**.
-WiFi ayarları USB bellekteki bir metin dosyasından okunup saklansın.
+Goal: plug a **TP-Link TL-WN722N v1 (Atheros AR9271, `ath9k_htc`)** into the front USB port, and the scope joins the network.
+Second supported dongle: **Ralink RT5370 (`148f:5370`, `rt2800usb`, firmware `rt2870.bin`)**.
+The WiFi settings are read from a text file on a USB stick and stored on the scope.
 
-## Bulgular
+## Findings
 
-| Konu | Durum | Kanıt |
+| Topic | Status | Evidence |
 |---|---|---|
-| Stok kernel'de TCP/IP | **YOK** – `# CONFIG_INET is not set`, `# CONFIG_NETDEVICES is not set`, `# CONFIG_WIRELESS is not set` | Hantek GPL kaynağı `.config`; stok dmesg'de "protocol family 2" yok |
-| Modülle eklenebilir mi | **Hayır** – `CONFIG_INET` bool, built-in olmak zorunda → **kernel değişmeli** | |
-| Kernel kaynağı | ✔ Hantek GPL paketi `SourceCode.rar` → `linux_220412.tar.gz` (5.2.0-licheepi-nano + `.config`) | `workspace/extracted/sources/` |
-| Modern toolchain ile derleme | ✔ gcc 12 ile derlendi (stok 2.97MB, ağ'lı 3.29MB; kernel bölümü 6MB) | `kernel/build.sh stock|net` |
-| Hantek kapalı modülleri (FPGA SPI, klavye, usbtmc) | ✔ **ABI uyumlu**: kaynakları stok ve ağ'lı config'e karşı derlenince nesne kodu bit-bit aynı, `struct module` aynı | `kernel/abi_check.sh` |
-| vermagic | ✔ `5.2.0-licheepi-nano mod_unload ARMv5` – aynı, MODVERSIONS kapalı | |
-| Kablosuz modüller | ✔ derlendi: cfg80211, mac80211, ath9k_htc (+rtl8xxxu, rt2800usb, mt7601u, hwsim), USB-Ethernet (asix, ax88179, r8152, cdc_ether) | `kernel/build/out-net` |
-| Userspace | ✔ cihazda hazır: `wpa_supplicant` 2.6 (nl80211, libnl, libcrypto), `wpa_passphrase`, `hostapd`, `iw`, `udhcpc`, `dropbear`, `lighttpd`, `/www` (LXI), mdev'de `wlan[0-9]` kuralı | DSO2C10 dump rootfs |
-| Kernel yazma araçları | ✔ cihazda `flash_erase`, `nandwrite`, `nanddump`, `flashcp` | |
-| USB denetleyici | MUSB (tek OTG, ön/arka port GPIO mux ile), 5 TX + 5 RX EP (ep0 hariç; 4+4 olan H3 yapılandırması, suniv onu kullanmıyor), 512B FIFO, PIO. QEMU modeli: `emu/suniv` (`allwinner-suniv-musb`). `ath9k_htc` 2 OUT + 2 IN pipe → **sığıyor**. Hız: birkaç Mbit/s beklenir (PIO, 408MHz) | `drivers/usb/musb/sunxi.c` |
-| Ön port akımı | **bilinmiyor** – şemada limit görünmüyor; AR9271 TX'te ~250-300mA. Sahada test | |
-| phoenix ağ özelliği | TCP portu **dinlemiyor** (emülatörde netstat). SCPI-over-LAN için ileride köprü gerekir | |
-| AndrewBCN/Hantek_DSO2x1x_Linux | FEL ile RAM'den açılan ayrı bir Buildroot Linux; NAND'e dokunmuyor, phoenix'ten bahsetmiyor, ağ/WiFi içermiyor | GitHub README |
+| TCP/IP in the stock kernel | **NO** – `# CONFIG_INET is not set`, `# CONFIG_NETDEVICES is not set`, `# CONFIG_WIRELESS is not set` | Hantek GPL source `.config`; no "protocol family 2" in the stock dmesg |
+| Can it be added as a module? | **No** – `CONFIG_INET` is a bool and must be built in → **the kernel must change** | |
+| Kernel source | ✔ Hantek GPL package `SourceCode.rar` → `linux_220412.tar.gz` (5.2.0-licheepi-nano + `.config`) | `workspace/extracted/sources/` |
+| Build with a modern toolchain | ✔ built with gcc 12 (stock 2.97MB, with networking 3.29MB; kernel partition 6MB) | `kernel/build.sh stock\|net` |
+| Hantek's closed modules (FPGA SPI, keypad, usbtmc) | ✔ **ABI compatible**: when their sources are built against the stock config and the network config, the object code is bit-for-bit identical, and `struct module` is the same | `kernel/abi_check.sh` |
+| vermagic | ✔ `5.2.0-licheepi-nano mod_unload ARMv5` – the same; MODVERSIONS is off | |
+| Wireless modules | ✔ built: cfg80211, mac80211, ath9k_htc (+rtl8xxxu, rt2800usb, mt7601u, hwsim), USB-Ethernet (asix, ax88179, r8152, cdc_ether) | `kernel/build/out-net` |
+| Userspace | ✔ already on the scope: `wpa_supplicant` 2.6 (nl80211, libnl, libcrypto), `wpa_passphrase`, `hostapd`, `iw`, `udhcpc`, `dropbear`, `lighttpd`, `/www` (LXI), a `wlan[0-9]` rule in mdev | DSO2C10 dump rootfs |
+| Tools to write the kernel | ✔ on the scope: `flash_erase`, `nandwrite`, `nanddump`, `flashcp` | |
+| USB controller | MUSB (a single OTG port; front/back port selected by a GPIO mux), 5 TX + 5 RX EP (not counting ep0; 4+4 is the H3 configuration, which suniv does not use), 512B FIFO, PIO. QEMU model: `emu/suniv` (`allwinner-suniv-musb`). `ath9k_htc` needs 2 OUT + 2 IN pipes → **it fits**. Speed: expect a few Mbit/s (PIO, 408MHz) | `drivers/usb/musb/sunxi.c` |
+| Front port current | **unknown** – the schematic shows no limit; the AR9271 draws ~250-300mA on TX. Test in the field | |
+| phoenix network feature | phoenix does **not listen** on any TCP port (netstat in the emulator). SCPI-over-LAN will need a bridge later | |
+| AndrewBCN/Hantek_DSO2x1x_Linux | A separate Buildroot Linux that boots from RAM via FEL. It does not touch the NAND, does not mention phoenix, and has no network/WiFi | GitHub README |
+| Stock mdev bug | The `wlan[0-9] … @(/etc/mdev/mount.sh $INTERFACE)` rule in `mdev.conf` calls the script without a mount point → an **endless loop** that runs `mount`+`dbus_snd` once a second for each wlan interface. 70-network adds a harmless `wlan[0-9]*` rule at the top (removing it restores the file exactly) | `ps` in the emulator: 4× `mdev net` |
+| dropbear 2017.75 | ecdsa / rsa keys work, **ed25519 is not supported** (it arrived in 2020.79) | tested in the emulator |
 
-| Stok mdev hatası | `mdev.conf`'taki `wlan[0-9] … @(/etc/mdev/mount.sh $INTERFACE)` kuralı mount noktası vermeden çağırıyor → her wlan arayüzü için saniyede bir `mount`+`dbus_snd` yapan **sonsuz döngü**. 70-network en üste zararsız bir `wlan[0-9]*` kuralı ekler (kaldırınca birebir geri alınır) | emülatörde `ps`: 4× `mdev net` |
-| dropbear 2017.75 | ecdsa / rsa anahtarlar çalışır, **ed25519 desteklenmez** (2020.79'da geldi) | emülatörde test |
-
-## Mimari (uygulandı: mod `70-network`, Faz 1 – emülatörde doğrulandı)
+## Architecture (implemented: mod `70-network`, phase 0, verified in the emulator)
 
 ```
-USB bellek: dsomod_wifi.txt ─┐
-                             ▼  (dsomod watch, USB takılınca)
-            /etc/dsomod/wifi.conf  +  /etc/dsomod/wpa_supplicant.conf (PSK hash'li)
-            USB'deki dosyadaki şifre silinir → dsomod_wifi.txt.applied
+USB stick: dsomod_wifi.txt ──┐
+                             ▼  (dsomod watch, when the USB stick is plugged in)
+            /etc/dsomod/wifi.conf  +  /etc/dsomod/wpa_supplicant.conf (with the PSK hash)
+            the password in the file on the USB stick is deleted → dsomod_wifi.txt.applied
                              │
-WiFi dongle takılınca ───────▼  mdev: wlan0 eklendi
+WiFi dongle plugged in ──────▼  mdev: wlan0 added
    modprobe ath9k_htc (firmware: /lib/firmware/htc_9271-1.4.0.fw)
          rt2800usb (RT5370, firmware: /lib/firmware/rt2870.bin)
    wpa_supplicant -B -D nl80211 -i wlan0 -c /etc/dsomod/wpa_supplicant.conf
-   udhcpc -i wlan0 (veya statik IP)
-   → dropbear (SSH: admin + parola, root yalnız anahtarla) + dsomod web (tarayıcıdan ekran/panel/renkler)
-   + SCPI: TCP 5025 (LAN cihazlarının ham soket protokolü) ve web/SSH üzerinden
-   ileride: NTP saat
-Menü → "Network": durum, SSID, IP, sinyal; Bağlan/Kes; AP modu
+   udhcpc -i wlan0 (or a static IP)
+   → dropbear (SSH: admin + password, root by key only) + dsomod web (screen/panel/colors from a browser)
+   + SCPI: TCP 5025 (the raw socket protocol of LAN instruments) and over web/SSH
+   later: NTP time
+Menu → "Network": status, SSID, IP, signal; Connect/Disconnect; AP mode
 ```
 
-`dsomod_wifi.txt` örneği:
+Example `dsomod_wifi.txt`:
 
 ```
 SSID=MyNetwork
-PASSWORD=gizli-sifre
+PASSWORD=secret-password
 COUNTRY=TR
-IP=dhcp              # veya 192.168.1.50/24
+IP=dhcp              # or 192.168.1.50/24
 #GATEWAY=192.168.1.1
 #DNS=1.1.1.1
-SSH=1                # ssh admin@<IP>, parola web'inkiyle aynı; authorized_keys varsa root'a kopyalanır
-#SSH_PASSWORD=0      # parolayla girişi kapatır (yalnız anahtar)
-WEB=1                # web sayfası (http://<scope>/), varsayılan açık
-#WEB_PASSWORD=...    # web + SSH parolası, 4+ karakter; verilmezse "admin" (menü → Network)
+SSH=1                # ssh admin@<IP>, same password as the web page; authorized_keys, if present, is copied to root
+#SSH_PASSWORD=0      # turns off password login (key only)
+WEB=1                # web page (http://<scope>/), on by default
+#WEB_PASSWORD=...    # web + SSH password, 4+ characters; "admin" if not given (menu → Network)
 #WEB_PORT=80
-#SCPI_PORT=5025      # ağdan SCPI (ham TCP, PAROLASIZ – LAN cihazlarında olduğu gibi); 0 = kapalı; WEB=1 ister
-#MODE=ap             # scope kendi WiFi'ını yayınlar (hostapd), router gerekmez
+#SCPI_PORT=5025      # SCPI over the network (raw TCP, NO PASSWORD – as on LAN instruments); 0 = off; needs WEB=1
+#MODE=ap             # the scope broadcasts its own WiFi (hostapd), no router needed
 ```
 
-Not: ön port tek; dosyayı önce USB bellekle okut, sonra dongle'ı tak (kullanıcının önerdiği akış). Hub ile ikisi aynı anda da olabilir.
+Note: there is only one front port. Let the scope read the file from the USB stick first, then plug in the dongle (the author's suggested flow). With a hub, both can be plugged in at the same time.
 
-## Kullanım
+## Usage
 
-1. `make upk` (config.mk'de `70-network` var) – mod, ağ kernel'inin modüllerini (`kernel/stage_modules.sh`:
-   cfg80211, mac80211, ath9k_htc yığını, rt2800usb yığını, usbnet/asix/ax88179/r8152/cdc_ether),
-   açık kaynak AR9271 firmware'ini (`ath9k_htc/htc_9271-1.4.0.fw`) ve RT5370 için Ralink
-   firmware'ini (`rt2870.bin`, 8 KB, yalnız ikili; ikisi de linux-firmware'den, lisansları
-   `/usr/share/dsomod-net/` içinde) kurar. RT5370'in USB kimliği `CONFIG_RT2800USB_RT53XX=y`
-   ile gelir (`kernel/net.config`; seçenek yalnız `rt2800usb.c`'ye ID ekler).
-2. USB belleğe `dsomod_wifi.txt` (örnek: `/usr/share/dsomod-net/dsomod_wifi.txt.example`) ve
-   istenirse `authorized_keys` (ecdsa/rsa) koy, ön porta tak → ayarlar alınır, dosya `.applied` olur.
-3. Belleği çıkar, dongle'ı tak → bağlanır. Durum: menü → Network, ya da USB konsoldan `dsomod-net status`.
+1. `make upk` (`70-network` is in config.mk) – the mod installs the network kernel's modules (`kernel/stage_modules.sh`:
+   cfg80211, mac80211, the ath9k_htc stack, the rt2800usb stack, usbnet/asix/ax88179/r8152/cdc_ether),
+   the open-source AR9271 firmware (`ath9k_htc/htc_9271-1.4.0.fw`) and the Ralink firmware for the
+   RT5370 (`rt2870.bin`, 8 KB, binary only). Both firmware files come from linux-firmware; their licenses
+   are in `/usr/share/dsomod-net/`. The RT5370's USB ID comes from `CONFIG_RT2800USB_RT53XX=y`
+   (`kernel/net.config`; the option only adds IDs to `rt2800usb.c`).
+2. Put `dsomod_wifi.txt` (example: `/usr/share/dsomod-net/dsomod_wifi.txt.example`) and,
+   if you want, `authorized_keys` (ecdsa/rsa) on a USB stick, and plug it into the front port → the settings are imported, and the file is renamed to `.applied`.
+3. Remove the stick and plug in the dongle → the scope connects. Status: menu → Network, or `dsomod-net status` from the USB console.
 
-Bileşenler:
+Components:
 
-| Dosya | Görev |
+| File | Role |
 |---|---|
 | `/usr/sbin/dsomod-net` | `import`, `daemon`, `stop`, `reconnect`, `enable/disable`, `status` |
-| `/etc/init.d/S98network.sh` | açılışta daemon |
-| `/etc/dsomod/network.conf` | ayarlar (şifre yok, sadece WPA PSK hash'i; shell olarak *source edilmez*) |
-| `/etc/dsomod/ssh/` | kalıcı dropbear host anahtarı (`/etc/dropbear` tmpfs'e bağlı) |
-| `/etc/dsomod/web_password` | web sayfasının ve SSH `admin`'in parolası (600, yoksa `admin`) |
-| `/etc/passwd`, `/etc/shadow` → `admin` | `dsomod ssh-user`: uid 0, GECOS `dsomod admin`, `$5$` (SHA-256 crypt) hash; kaldırıcı siler |
-| `/usr/bin/dsomod web` | web sunucusu (mod 60-dsomod'un ikilisinde; daemon başlatır) |
-| `/tmp/dsomod-net/` | `status` (KEY=VALUE, menü okur), `log`, pid'ler, `tick` fifo |
-| `/usr/share/dsomod-net/udhcpc.script` | stok script yerine (dbus/avahi yan etkisi yok) |
+| `/etc/init.d/S98network.sh` | starts the daemon at boot |
+| `/etc/dsomod/network.conf` | settings (no password, only the WPA PSK hash; it is *not sourced* as shell) |
+| `/etc/dsomod/ssh/` | persistent dropbear host key (`/etc/dropbear` is linked to tmpfs) |
+| `/etc/dsomod/web_password` | password of the web page and of the SSH user `admin` (600; `admin` if the file is missing) |
+| `/etc/passwd`, `/etc/shadow` → `admin` | `dsomod ssh-user`: uid 0, GECOS `dsomod admin`, `$5$` (SHA-256 crypt) hash; the uninstaller removes it |
+| `/usr/bin/dsomod web` | web server (in the binary of mod 60-dsomod; the daemon starts it) |
+| `/tmp/dsomod-net/` | `status` (KEY=VALUE, read by the menu), `log`, pids, `tick` fifo |
+| `/usr/share/dsomod-net/udhcpc.script` | replaces the stock script (no dbus/avahi side effects) |
 
-Davranış: daemon 2 sn'de bir (fifo üzerinde `read -t`, boştayken süreç açmaz) USB'deki ayar
-dosyasına, wlan*/eth*/usb* arayüzlerine bakar; dongle takılınca wpa_supplicant (veya AP modunda
-hostapd+udhcpd) + udhcpc başlatır, çıkarılınca temizler; ilk IP alınınca dropbear'ı açar
-(önce `dsomod ssh-user` ile `admin` hesabını web parolasıyla eşitler; `SSH_PASSWORD=0` ise `-s` ile
-yalnız anahtar, o zaman `authorized_keys` şart); aynı anda `dsomod web`'i başlatır. Stok
-kernel'de (TCP/IP yok) sadece ayar alır, durum `no-kernel` olur.
+Behavior: every 2 s (`read -t` on the fifo, so it starts no processes while idle) the daemon checks
+for the settings file on the USB stick and for wlan*/eth*/usb* interfaces. When a dongle is plugged in,
+it starts wpa_supplicant (or hostapd+udhcpd in AP mode) + udhcpc; when the dongle is removed, it cleans up.
+When it gets the first IP, it starts dropbear. Before that, it syncs the `admin` account with the web
+password using `dsomod ssh-user`. If `SSH_PASSWORD=0`, dropbear runs with `-s` (key only), and then
+`authorized_keys` is required. At the same time it starts `dsomod web`. On the stock kernel (no TCP/IP)
+it only imports the settings, and the status becomes `no-kernel`.
 
-## Web arayüzü (`dsomod web`, `src/dsomod/web.c`)
+## Web UI (`dsomod web`, `src/dsomod/web.c`)
 
-Adres alınınca daemon başlatır (`WEB=0` kapatır), bağlantı gidince durdurur. Tarayıcıda
-`http://<scope IP>/`, kullanıcı `admin`, parola `admin` (`WEB_PASSWORD=` ile değişir; menü → Network). Tek süreç, poll döngüsü, ek bağımlılık yok
-(SCPI istekleri phoenix'i beklediği için bağlantıyı devralan bir alt süreçte cevaplanır, ekran akmaya devam eder).
+The daemon starts it when the scope gets an address (`WEB=0` turns it off) and stops it when the connection goes away.
+In a browser: `http://<scope IP>/`, user `admin`, password `admin` (change it with `WEB_PASSWORD=`, or in menu → Network). One process, a poll loop, no extra dependencies.
+SCPI requests wait for phoenix, so a child process takes over the connection and answers them, and the screen keeps streaming.
 
-* **Üst çubuk:** model, RUN/STOP (tıklayınca değiştirir), tetik durumu, bağlantı.
-* **Scope sekmesi:** canlı ekran (`/dev/fb0`, değiştiğinde), yanında F1–F5 / Page / Menu, altında
-  Run/Stop, Single, AutoSet, Force, Default, Screenshot, Full screen, dsomod menu. Sağdaki panel:
-  * **Panel:** gruplu ön panel tuşları ve 8 knob (⟲ ● ⟳, üzerinde fare tekerleği, klavye: emülatörün
-    VNC eşlemesiyle aynı). "dsomod menu" Menu'yü 3,5 sn basılı tutar (HOTKEY).
-  * **Settings:** CH1/CH2 (açık, V/div – probe'a göre, offset, kuplaj, probe, 20 MHz, invert), zaman
-    tabanı (s/div, konum, Y-T/X-Y/Roll), tetik (sweep, kaynak, kenar, seviye, holdoff), acquire
-    (mod, ortalama, bellek). SCPI ile doğrudan ayarlanır, 5 sn'de bir okunur; sayılarda `k m u`
-    ekleri geçer (`1.5k`, `200m`). Hata olursa `:SYSTem:ERRor?` mesajı gösterilir.
-  * **Measure:** seçilen ölçümler CH1/CH2 tablosu, saniyede bir (aşağıda "Ölçümler").
-  * **Generator** (D modelleri): DDS çıkışı, dalga, frekans, genlik, offset, duty, modülasyon.
-* **Tam ekran:** "Full screen", ekrana çift tık ya da `Shift+F`: yalnız ekran, siyah zemin, oran
-  korunur (monitör/TV için). Fare durunca üstteki çubuk (Run/Stop, Single, AutoSet, Values,
-  Screenshot, Exit) gizlenir. "Values" seçili ölçümleri ekranın altında büyük yazar.
-  **Kiosk/monitör adresi:** `http://<IP>/?view` doğrudan bu görünümle açılır (`?view&values` ölçüm
-  şeridiyle); bir tıklama gerçek tam ekrana geçirir (tarayıcılar tam ekranı yalnız tıklamayla açar).
-* **SCPI sekmesi:** komut konsolu: geçmiş (↑↓, tarayıcıda saklanır), `Tab` tamamlama (bu
-  firmware'in 519 komutu; kısa biçim de olur: `chan1:sc` → `:CHANnel1:SCALe`), süre, soru işaretsiz
-  komuttan sonra otomatik `:SYSTem:ERRor?`, ikili cevaplar (`:WAVeform:DATA:ALL?`) indirme bağlantısı
-  olarak, çok satır yapıştırınca satır satır gönderir, log kaydetme, hazır komut grupları.
-  Fabrika komutları (`PRIVate:*` – seri no/model/EEPROM, `DDS:CAL:*`) web'den reddedilir.
-* **Colors sekmesi:** Tools → Display colors ile aynı ayarlar + istenen renk (renk seçici), önizleme;
-  "Save + restart scope" phoenix'i yeniden başlatır (~10 sn, dalga ayarları kalır).
-* **Info sekmesi:** model, ağ durumu, SSH, klavye kısayolları.
+* **Top bar:** model, RUN/STOP (click to toggle), trigger status, connection.
+* **Scope tab:** live screen (`/dev/fb0`, updated when it changes), F1–F5 / Page / Menu beside it, and below it
+  Run/Stop, Single, AutoSet, Force, Default, Screenshot, Full screen, dsomod menu. The panel on the right:
+  * **Panel:** front panel keys in groups and 8 knobs (⟲ ● ⟳; the mouse wheel works over them; keyboard: the same
+    mapping as the emulator's VNC). "dsomod menu" holds Menu down for 3.5 s (HOTKEY).
+  * **Settings:** CH1/CH2 (on, V/div – scaled by the probe, offset, coupling, probe, 20 MHz, invert), time
+    base (s/div, position, Y-T/X-Y/Roll), trigger (sweep, source, edge, level, holdoff), acquire
+    (mode, averages, memory). The page sets them directly over SCPI and reads them every 5 s; numbers accept the
+    `k m u` suffixes (`1.5k`, `200m`). On an error, the page shows the `:SYSTem:ERRor?` message.
+  * **Measure:** a CH1/CH2 table of the selected measurements, updated once a second (see "Measurements" below).
+  * **Generator** (D models): DDS output, waveform, frequency, amplitude, offset, duty, modulation.
+* **Full screen:** "Full screen", a double click on the screen, or `Shift+F`: only the screen, on a black background,
+  aspect ratio kept (for a monitor/TV). When the mouse stops, the top bar (Run/Stop, Single, AutoSet, Values,
+  Screenshot, Exit) hides. "Values" shows the selected measurements in large text at the bottom of the screen.
+  **Kiosk/monitor address:** `http://<IP>/?view` opens directly in this view (`?view&values` adds the
+  measurement strip). One click switches to real full screen (browsers open full screen only after a click).
+* **SCPI tab:** a command console: history (↑↓, stored in the browser), `Tab` completion (the 519 commands of this
+  firmware; the short form works too: `chan1:sc` → `:CHANnel1:SCALe`), elapsed time, an automatic
+  `:SYSTem:ERRor?` after a command without a question mark, binary answers (`:WAVeform:DATA:ALL?`) as a download
+  link, pasted multi-line text sent line by line, log saving, ready-made command groups.
+  Factory commands (`PRIVate:*` – serial number/model/EEPROM, `DDS:CAL:*`) are rejected from the web.
+* **Colors tab:** the same settings as Tools → Display colors, plus any color you want (color picker), and a preview.
+  "Save + restart scope" restarts phoenix (~10 s; the waveform settings are kept).
+* **Info tab:** model, network status, SSH, keyboard shortcuts.
 
-Nasıl:
-* Tuşlar ön panelin evdev düğümüne (`afg3050_kbd`) yazılır (`EV_KEY` 1/0 + `SYN`); phoenix, dsomod
-  menüsü ve HOTKEY izleyicisi olayları oradan okur, phoenix'te değişiklik yok. Knob tıkı da 1+0 olarak
-  yazılır (input çekirdeği basılmamış tuşun tek başına 0'ını düşürür); phoenix 1'i yok sayar, dsomod
-  menüsü knob kodlarında yalnız 0'ı sayar. Kuyruktaki tuşlar 250 ms arayla gider (phoenix ~100 ms
-  içindeki ikinci tıkı ve zaman tabanı değişirken gelen girişi düşürüyor).
-* Ekran: RGB565 run-length + gzip (sabit Huffman, kendi kodlayıcımız) → kare başına 8–17 KB
-  (ham 768 KB, yalnız RLE 80–550 KB). Değişmediyse `204`. Tarayıcı 120 ms'de bir sorar.
-  Panel kırmızı ile maviyi ters bağlanmış: bellekteki `0x00ffff` panelde sarı (CH1) görünür. Web
-  ekranı kırmızı/maviyi değiştirip panelde görüneni gösterir (`PANEL_RB_SWAP=1`,
-  `/etc/dsomod/dsomod.conf`, varsayılan; 0 = düz kanal sırası).
-* API (hepsi parola ister; POST'lar ayrıca `X-DSO: 1` başlığı – başka bir sitenin sayfası bunu
-  gönderemez): `GET /api/screen?h=<son hash>`, `GET /api/status`, `GET|POST /api/colors`,
-  `POST /api/key` (`k=<ad>&n=<adet>&hold=<ms>`, adlar `emu/suniv/README.md` tablosundaki gibi),
-  `POST /api/restart`, `POST /api/scpi` (`c=<komut>` → ham cevap), `POST /api/scpi/batch` (gövde:
-  satır başına bir komut, en çok 48 → `{"a":[cevap|null,...]}`), `GET /api/meas?m=<CH1 maske>,<CH2
-  maske>` (aşağıda). Örnekler: `curl -u admin:admin -H X-DSO:1 -d 'k=tbase%2B&n=2' http://scope/api/key`,
+How it works:
+
+* Keys are written to the evdev node of the front panel (`afg3050_kbd`) (`EV_KEY` 1/0 + `SYN`). phoenix, the dsomod
+  menu and the HOTKEY watcher read the events from there, so phoenix needs no change. A knob tick is also written as 1+0
+  (the input core drops a lone 0 for a key that is not pressed); phoenix ignores the 1, and the dsomod
+  menu counts only the 0 for knob codes. Queued keys are sent 250 ms apart (phoenix drops a second tick within
+  ~100 ms, and it drops input that arrives while the time base is changing).
+* Screen: RGB565 run-length + gzip (fixed Huffman, our own encoder) → 8–17 KB per frame
+  (raw 768 KB, RLE alone 80–550 KB). If the screen has not changed, the answer is `204`. The browser polls every 120 ms.
+  The panel has red and blue wired the wrong way round: `0x00ffff` in memory shows as yellow (CH1) on the panel.
+  The web screen swaps red and blue, so it shows what the panel shows (`PANEL_RB_SWAP=1`,
+  `/etc/dsomod/dsomod.conf`, the default; 0 = plain channel order).
+* API (all of it needs the password; POSTs also need the `X-DSO: 1` header, which a page from another site
+  cannot send): `GET /api/screen?h=<last hash>`, `GET /api/status`, `GET|POST /api/colors`,
+  `POST /api/key` (`k=<name>&n=<count>&hold=<ms>`, names as in the table in `emu/suniv/README.md`),
+  `POST /api/restart`, `POST /api/scpi` (`c=<command>` → raw answer), `POST /api/scpi/batch` (body:
+  one command per line, at most 48 → `{"a":[answer|null,...]}`), `GET /api/meas?m=<CH1 mask>,<CH2
+  mask>` (see below). Examples: `curl -u admin:admin -H X-DSO:1 -d 'k=tbase%2B&n=2' http://scope/api/key`,
   `curl -u admin:admin -H X-DSO:1 --data-urlencode 'c=*IDN?' http://scope/api/scpi`.
-* Güvenlik: HTTP Basic, şifresiz HTTP (yerel ağ için); 5 farklı yanlış parola → o adres 30 sn
-  bekler (aynı yanlış parolanın tekrarı sayılmaz: parola değişince açık kalan eski bir sekme onu
-  gönderip durur; sayfa 401 alınca kendini yeniler, tarayıcı yeni parolayı sorar). Varsayılan
-  admin/admin ağdaki herkese açık demek – değiştirin. Parola `/etc/dsomod/web_password`'da düz metin
-  (600) çünkü menüde gösteriliyor; `dsomod_wifi.txt` içindeki `WEB_PASSWORD=` içe aktarılınca USB'den
-  silinir.
-* SSH aynı kullanıcı/parola: `ssh admin@<IP>`. `admin` root'un ikinci adı (uid 0). Stok `root`'un
-  parolası boş (seri konsol parolasız açılıyor) ve dropbear boş parolayı kabul etmez, o yüzden root'a
-  dokunulmadı: SSH'de root yalnız anahtarla girer. Araç zincirinde statik `libcrypt` olmadığı için
-  hash `passwd.c`'de üretiliyor (`openssl passwd -5` ile birebir aynı çıktığı doğrulandı).
-* Emülatörde doğrulandı (USBNET=1, `http://127.0.0.1:8080/`, headless Chrome): ekran, tuş/knob,
-  HOTKEY ile dsomod menüsü, renk kaydet + phoenix yeniden başlat, 401/403/204 yolları, SCPI konsolu,
-  Settings/Generator, ölçümler, tam ekran ve `?view`.
+* Security: HTTP Basic over unencrypted HTTP (meant for a local network). After 5 different wrong passwords, that
+  address must wait 30 s. Repeats of the same wrong password do not count: after a password change, an old tab
+  that is still open keeps sending it; when the page gets a 401, it reloads itself, and the browser asks for the
+  new password. The default admin/admin means anyone on the network can get in – change it. The password is
+  stored in plain text in `/etc/dsomod/web_password` (600) because the menu shows it; `WEB_PASSWORD=` in
+  `dsomod_wifi.txt` is deleted from the USB stick after import.
+* SSH uses the same user and password: `ssh admin@<IP>`. `admin` is a second name for root (uid 0). The stock `root`
+  has an empty password (the serial console logs in without a password), and dropbear does not accept an empty
+  password, so root was left untouched: over SSH, root can log in only with a key. The toolchain has no static
+  `libcrypt`, so the hash is generated in `passwd.c` (verified to give exactly the same output as `openssl passwd -5`).
+* Verified in the emulator (USBNET=1, `http://127.0.0.1:8080/`, headless Chrome): screen, keys/knobs,
+  dsomod menu via HOTKEY, saving colors + restarting phoenix, the 401/403/204 paths, the SCPI console,
+  Settings/Generator, measurements, full screen and `?view`.
 
-### SCPI ağdan (`src/dsomod/pscpi.c`, `scpi.c`)
+### SCPI over the network (`src/dsomod/pscpi.c`, `scpi.c`)
 
-Phoenix SCPI'yi yalnız USB'den çalıştırır: PC takılınca tek USB denetleyicisini cihaz moduna alır
-(WiFi dongle'ı ile aynı anda olmaz), `/dev/usb_tmc`'den okuyan bir thread komutları kendi
-ayrıştırıcısına (j123b567 scpi-parser) verir. `nograb.so` (yalnız phoenix 20250418, kullandığı her
-adresi önce kontrol eder) aynı ayrıştırıcıyı kendi thread'inden çağırır: abstract unix soketi
-`@dsomod-scpi`, cevap çıktısı o istemciye. USB'deki gibi her komut phoenix'in olay kilidi altında
-çalışır; USB'nin ön panel kilidi ("remote") konmaz, panel çalışmaya devam eder.
+Phoenix runs SCPI only over USB. When a PC is plugged in, phoenix switches the single USB controller to device
+mode (so it cannot be used at the same time as a WiFi dongle), and a thread that reads `/dev/usb_tmc` passes the
+commands to phoenix's own parser (j123b567 scpi-parser). `nograb.so` (phoenix 20250418 only; it checks every
+address it uses before using it) calls the same parser from its own thread: an abstract unix socket
+`@dsomod-scpi`, with the answer output going to that client. As over USB, every command runs under phoenix's
+event lock. The USB front panel lock ("remote") is not set, so the panel keeps working.
 
-* Cihazda: `dsomod scpi '*IDN?' ':CHANnel1:SCALe?'` ya da stdin'den satır satır.
-* Web: SCPI sekmesi, `/api/scpi`, `/api/scpi/batch`.
-* **TCP 5025** (`dsomod web -s`, `dsomod_wifi.txt` → `SCPI_PORT=`, `0` kapatır): LAN osiloskoplarının
-  ham soket protokolü. VISA adresi `TCPIP::<IP>::5025::SOCKET` (pyvisa: `read_termination='\n'`,
-  `write_termination='\n'`), ya da düz TCP: komut `\n` ile biter, boş olmayan her cevap `\n` ile
-  döner (`;` ile birleşik sorgular tek satır). Aynı anda en çok 8 bağlantı, her biri ayrı bir alt
-  süreç (web sunucusu durunca kapanır); phoenix çalışmıyorsa (dsomod menüsü açık) bağlantı kapanır.
-  **Parola yok** (her LAN cihazı gibi): ağdaki herkes osiloskopu yönetebilir. Fabrika komutları
-  (`PRIVate:*`, `DDS:CAL:*`) tanımsız bir başlıkla değiştirilir: cevap gelmez,
-  `:SYSTem:ERRor?` → `-113,"Undefined header..."`. 4096 karakterden uzun satırlar atılır.
-  Örnek (Python, kütüphanesiz):
+* On the scope: `dsomod scpi '*IDN?' ':CHANnel1:SCALe?'`, or line by line from stdin.
+* Web: the SCPI tab, `/api/scpi`, `/api/scpi/batch`.
+* **TCP 5025** (`dsomod web -s`, `dsomod_wifi.txt` → `SCPI_PORT=`, `0` turns it off): the raw socket protocol
+  of LAN oscilloscopes. VISA address `TCPIP::<IP>::5025::SOCKET` (pyvisa: `read_termination='\n'`,
+  `write_termination='\n'`), or plain TCP: a command ends with `\n`, and every non-empty answer comes back
+  ending with `\n` (queries joined with `;` give a single line). At most 8 connections at a time, each in its own
+  child process (they close when the web server stops). If phoenix is not running (the dsomod menu is open), the connection closes.
+  **No password** (like every LAN instrument): anyone on the network can control the oscilloscope. Factory commands
+  (`PRIVate:*`, `DDS:CAL:*`) are replaced with an undefined header: no answer comes back, and
+  `:SYSTem:ERRor?` → `-113,"Undefined header..."`. Lines longer than 4096 characters are dropped.
+  Example (Python, no libraries):
   ```python
   import socket
   s = socket.create_connection(("192.168.1.50", 5025)); f = s.makefile("rb")
   s.sendall(b"*IDN?\n"); print(f.readline())
   s.sendall(b":CHANnel1:SCALe 0.5\n:CHANnel1:SCALe?\n"); print(f.readline())
   ```
-  `:WAVeform:DATA:ALL?` Hantek'in paketi: `#9` + 9 hane, ama bu sayı IEEE bloğundaki gibi kalan
-  veri değil, **başlık dahil paketin tamamı** (kılavuz 7.1); ilk çağrı 128 baytlık başlık paketi,
-  sonrakiler veri.
-* Belgelenmemiş ama çalışan: `RUNning ON|OFF|?`, `SINGle`, `AUToset`, `TFORce`, `*RST`.
-* Ölçüm adları phoenix'inkiler: `FREQuency PERIod VAVG VMAX VMIN VPP VTOP VMID VBASE VAMP RMS
-  OVERshoot PREShoot PERIodRMS PERIodMEAN RTIMe FTIMe PPULses NPULses PDUTy NDUTy ...` (kılavuzdaki
-  `VRMS` gibi adlar sessizce frekansa düşer).
+  `:WAVeform:DATA:ALL?` returns Hantek's packet: `#9` + 9 digits. Unlike an IEEE block, this number is not the
+  length of the remaining data but **the length of the whole packet, header included** (manual 7.1). The first call
+  returns the 128-byte header packet; later calls return data.
+* Undocumented but working: `RUNning ON|OFF|?`, `SINGle`, `AUToset`, `TFORce`, `*RST`.
+* Measurement names are phoenix's: `FREQuency PERIod VAVG VMAX VMIN VPP VTOP VMID VBASE VAMP RMS
+  OVERshoot PREShoot PERIodRMS PERIodMEAN RTIMe FTIMe PPULses NPULses PDUTy NDUTy ...` (names from the manual
+  such as `VRMS` silently fall back to frequency).
 
-**Ölçümler.** Phoenix'in `:MEASure:CHANnel<n>:ITEM? X` sorgusu değer başına ~1 sn sürer ve bu
-sürede olay kilidini tutar (ekran ve tuşlar durur): ölçüm kuyruğunu açar, 600 ms uyur, sonra yeni bir
-kare gelene kadar 50 ms'de bir yoklar. Ayrıca sorgulanan öğeyi ekranın 4 ölçüm yuvasına ekler.
-Web'in Measure paneli bunun yerine `#MEAS` (shim'e özel) kullanır: aynı kuyruktan kareyi kilitsiz
-alır (kuyruğun kendi mutex'i var), karedeki 5 kanal × 32 değerin hepsini tek seferde döner
-(~0,1–0,2 sn), sorulduğu sürece kuyruk açık kalır (4 sn sorulmazsa kapanır, boşaltılır). Phoenix
-yalnız kanal başına bir bit maskesinde açık olan öğeleri hesaplar; `/api/meas?m=` sayfanın gösterdiği
-öğelerin bitlerini phoenix'in kendi yaptığı gibi (olay kilidi altında) açar, ekrandaki ölçüm
-yuvalarına dokunmaz. Açılan bitler phoenix yeniden başlayana kadar açık kalır (biraz daha hesap).
+**Measurements.** Phoenix's `:MEASure:CHANnel<n>:ITEM? X` query takes ~1 s per value and holds the event lock
+for that time (the screen and the keys freeze): it opens the measurement queue, sleeps 600 ms, then polls every
+50 ms until a new frame arrives. It also adds the queried item to the 4 measurement slots on the screen.
+The Measure panel of the web UI uses `#MEAS` (specific to the shim) instead. It takes the frame from the same
+queue without the lock (the queue has its own mutex), returns all 5 channels × 32 values of the frame at once
+(~0.1–0.2 s), and keeps the queue open as long as the page keeps asking (if nobody asks for 4 s, the queue is
+closed and emptied). Phoenix computes only the items that are enabled in a bit mask per channel; `/api/meas?m=`
+enables the bits of the items the page shows, the same way phoenix does it (under the event lock), and does not
+touch the measurement slots on the screen. Enabled bits stay on until phoenix restarts (a little more computation).
 
-## Fazlar
+## Phases
 
-0. ✔ **Emülatör (risksiz) – tamamlandı 2026-12-06** (bkz. `emu/README.md`): emu kernel'e cfg80211/mac80211/`mac80211_hwsim` ekle; `hostapd` ile sahte AP kur, `70-network` modunu (dosya okuma, wpa_supplicant, udhcpc, dropbear, menü) uçtan uca test et.
-1. ✔ **Kernel paketi – hazır, emülatörde doğrulandı 2026-12-06** (aşağıda "Kernel paketi"). Eski plan: `dso3kb_dsomod_kernel_net.upk` → mevcut kernel bölümünü (`mtd3`) USB'ye ve `/data`'ya yedekle, yeni uImage'ı `flash_erase`+`nandwrite` ile yaz, `nanddump` ile geri okuyup md5 doğrula; uninstall orijinali geri yazar. Kurtarma: FEL + platform-tools `fastboot flash kernel images/uImage`.
-2. **Cihaz testi:** TL-WN722N v1, güç, MUSB host kararlılığı, hız, RAM (55MB'ın ne kadarı kalıyor).
-3. **Ekstralar:** AP modu, arka USB'den RNDIS/ECM ağ (PC'ye kablo ile ağ), USB-Ethernet adaptörleri, NTP ile saat (RTC yok). (Web'den ekran görüntüsü, HTTP ve TCP 5025 üzerinden SCPI: yapıldı.)
+0. ✔ **Emulator (no risk) – done 2026-12-06** (see `emu/README.md`): add cfg80211/mac80211/`mac80211_hwsim` to the emu kernel; set up a fake AP with `hostapd`, and test the `70-network` mod (file reading, wpa_supplicant, udhcpc, dropbear, menu) end to end.
+1. ✔ **Kernel package – ready, verified in the emulator 2026-12-06** (see "Kernel package" below). Old plan: `dso3kb_dsomod_kernel_net.upk` → back up the current kernel partition (`mtd3`) to USB and to `/data`, write the new uImage with `flash_erase`+`nandwrite`, read it back with `nanddump` and verify the md5; uninstall writes the original back. Recovery: FEL + platform-tools `fastboot flash kernel images/uImage`.
+2. **Test on the scope:** TL-WN722N v1, power, MUSB host stability, speed, RAM (how much of the 55MB is left).
+3. **Extras:** AP mode, RNDIS/ECM network over the back USB port (network to a PC over a cable), USB-Ethernet adapters, time from NTP (there is no RTC). (Screenshots from the web, and SCPI over HTTP and TCP 5025: done.)
 
-## Kernel paketi (Faz 2)
+## Kernel package (phase 1)
 
-`make kernel-upk` → `out/dso3kb_dsomod_kernel_net.upk` (ağ kernel'ini yazar) ve
-`out/dso3kb_dsomod_kernel_stock.upk` (orijinal kernel'i geri yazar). `make all` bunları **üretmez**.
+`make kernel-upk` → `out/dso3kb_dsomod_kernel_net.upk` (writes the network kernel) and
+`out/dso3kb_dsomod_kernel_stock.upk` (writes the original kernel back). `make all` does **not** build them.
 
-### Bulgular (neden böyle)
+### Findings (why it is done this way)
 
-| Konu | Bulgu |
+| Topic | Finding |
 |---|---|
-| U-Boot | `bootcmd=spi_nand probe 0 40000000; spi_nand read 80500000 f00000 300000; …; bootm 80500000 - 80c00000` → kernel bölümünün **sadece ilk 3 MiB'ı** okunur, bad block atlanmaz. Env flash'ta ayrıca saklanmıyor (sadece U-Boot'un içinde) |
-| Stok kernel | 3.071.480 bayt (gzip), 5.2.0-licheepi-nano #127 2021-04-30 – platform-tools `images/uImage` ile birebir aynı |
-| Yeni cihazlar (gerçek DSO2D15 yedeği, 2026-12-06) | Kernel **#156 2024-01-02**, U-Boot 2018.01 **2023-06-12** (bootcmd aynı: 3 MiB okur). #156 = #127 + tek bir SPI NAND kaydı: **GigaDevice GD5F1GQ5UExxG (ID 0x51)**, GD5F1GQ4UExxG kaydının kopyası. Hantek bunu 2023'te eklemiş (#146 2023-06 dump'ında da var, U-Boot 2023'e de "GD5F1GQ" eklenmiş): yeni üretim bu çipi kullanıyor. Diğer her şey #127 ile aynı (dizeler bazında). Yedekte çip ayırt edilemiyor (OOB 128: ya 0xd1 ya 0x51) |
-| GPL kaynak (2022) ve Q5 | GPL kaynağında 0x51 **yok** → eski ağ kernel'i ve #127 böyle bir cihazda NAND'i tanımaz, rootfs bağlanmaz: emülatörde `unknown raw ID 00c85100` + `VFS: Unable to mount root` panic. Kurtarma da zor (aşağıda). **Düzeltme:** `kernel/patches/0001-spinand-gigadevice-GD5F1GQ5UExxG.patch` Hantek'in kaydını birebir ekler (+ dmesg'e `GigaDevice device ID 0x..` yazar). `build.sh` yamaları uygular; `mkpkg.sh`, #156'nın bildiği 15 SPI NAND çipinin hepsini ağ kernel'inde arar, biri eksikse paket üretmez |
-| Açılış logosu (karlı ekran) | Hantek'in `drm_fb_helper.c` değişikliği, sun4i-drm açılınca kernel'e gömülü bir logoyu framebuffer'a kopyalar (phoenix çizene kadar ekranda kalır). GPL kaynağındaki `drivers/gpu/drm/logo.h` ise boş bir 320x240 dizi (153.600 bayt); kopya 768.000 bayt (800x480 RGB565) olduğundan geri kalanı arkasındaki kernel verisi → ağ kernel'inde açılışta karlı ekran (emülatörde de). **Düzeltme:** `kernel/boot_logo.py` logoyu stok #156'dan (açılmış Image'da 0x6174cc, md5 `12e606b6…`, stok açılış ekranıyla bayt bayt aynı) alıp `logo.h`'yi yazar; yoksa kaynağın 800x480 `logo_hantek.h`'si. `patches/0002-drm-fb-helper-boot-logo-bounds.patch` kopyayı dizinin boyuyla sınırlar, kalanı siyah yapar. uImage +2.9 KB |
-| Stok paketin son çaresi | `kernel_stock.upk` önce cihazın kendi kaydettiği kernel'i kullanır; o yoksa pakete gömülü kernel'i. Gömülü kernel artık **#156** (`extracted/dumps/hantek-kernel-156/`); #127 yeni cihazda açılmazdı |
-| İlk ağ kernel'i | 3.451.008 bayt (gzip) → **açılmazdı** (U-Boot kesik okur, CRC hatası) |
-| Çözüm | `CONFIG_KERNEL_XZ=y` → **2.475.688 bayt** (670 KB pay). Derleme 3 MiB'ı aşarsa `kernel/build.sh` hata verir |
-| GPL kaynak ↔ cihaz | Cihaz kernel'i ile GPL derlemesinin dizeleri karşılaştırıldı: tek fark `DMA_SUN4I` + suniv codec (DTB'de düğümleri yok, hiçbir zaman probe olmazlar) → `kernel/device.config` ile kapatıldı |
-| Hantek modülleri | `spi-fpga-tn652`, `fpga_i2c_kb`, `usbtmc` yeni config'e karşı birebir aynı derleniyor (`abi_check.sh`); vermagic aynı. `tp-adc.ko` hiç yüklenmiyor (load_fpga_kb.sh'ta yorumda) |
-| XZ açıcı | ağ zImage'ı QEMU ARM926'da kendini açtı: RAM'deki kernel derleme `Image`'ı ile %98,2 sayfa aynı (kalan = çalışan kernel'in değiştirdiği veri; gzip'li stok ile aynı oran) |
+| U-Boot | `bootcmd=spi_nand probe 0 40000000; spi_nand read 80500000 f00000 300000; …; bootm 80500000 - 80c00000` → U-Boot reads **only the first 3 MiB** of the kernel partition and does not skip bad blocks. The env is not stored separately on the flash (it exists only inside U-Boot) |
+| Stock kernel | 3,071,480 bytes (gzip), 5.2.0-licheepi-nano #127 2021-04-30 – identical to platform-tools `images/uImage` |
+| Newer scopes (a real DSO2D15 backup, 2026-12-06) | Kernel **#156 2024-01-02**, U-Boot 2018.01 **2023-06-12** (same bootcmd: reads 3 MiB). #156 = #127 + a single SPI NAND entry: **GigaDevice GD5F1GQ5UExxG (ID 0x51)**, a copy of the GD5F1GQ4UExxG entry. Hantek added it in 2023 (it is also in a #146 2023-06 dump, and "GD5F1GQ" was added to U-Boot 2023 too): new production uses this chip. Everything else is the same as #127 (compared by strings). The backup does not show which chip the scope has (OOB 128: either 0xd1 or 0x51) |
+| GPL source (2022) and Q5 | 0x51 is **not** in the GPL source → the old network kernel and #127 do not recognize the NAND on such a scope, and the rootfs does not mount: in the emulator, `unknown raw ID 00c85100` + `VFS: Unable to mount root` panic. Recovery is hard too (see below). **Fix:** `kernel/patches/0001-spinand-gigadevice-GD5F1GQ5UExxG.patch` adds Hantek's entry exactly (+ writes `GigaDevice device ID 0x..` to dmesg). `build.sh` applies the patches; `mkpkg.sh` checks the network kernel for all 15 SPI NAND chips that #156 knows, and builds no package if one is missing |
+| Boot logo (snowy screen) | Hantek's change to `drm_fb_helper.c` copies a logo embedded in the kernel to the framebuffer when sun4i-drm starts (it stays on the screen until phoenix draws). But `drivers/gpu/drm/logo.h` in the GPL source is an empty 320x240 array (153,600 bytes). The copy is 768,000 bytes (800x480 RGB565), so the rest of it is the kernel data that follows the array → a snowy screen at boot with the network kernel (in the emulator too). **Fix:** `kernel/boot_logo.py` takes the logo from stock #156 (0x6174cc in the decompressed Image, md5 `12e606b6…`, byte for byte the same as the stock boot screen) and writes `logo.h`; if that is not available, it uses the source's 800x480 `logo_hantek.h`. `patches/0002-drm-fb-helper-boot-logo-bounds.patch` limits the copy to the size of the array and makes the rest black. uImage +2.9 KB |
+| Last resort of the stock package | `kernel_stock.upk` first uses the kernel that the scope saved itself; if there is none, it uses the kernel embedded in the package. The embedded kernel is now **#156** (`extracted/dumps/hantek-kernel-156/`); #127 would not boot on a newer scope |
+| First network kernel | 3,451,008 bytes (gzip) → **would not boot** (U-Boot reads it cut off, CRC error) |
+| Solution | `CONFIG_KERNEL_XZ=y` → **2,475,688 bytes** (670 KB headroom). If the build is larger than 3 MiB, `kernel/build.sh` fails with an error |
+| GPL source ↔ scope | The strings of the scope's kernel and of the GPL build were compared. The only difference is `DMA_SUN4I` + the suniv codec (they have no nodes in the DTB, so they never probe) → turned off with `kernel/device.config` |
+| Hantek modules | `spi-fpga-tn652`, `fpga_i2c_kb`, `usbtmc` build identically against the new config (`abi_check.sh`); vermagic is the same. `tp-adc.ko` is never loaded (it is commented out in load_fpga_kb.sh) |
+| XZ decompressor | the network zImage decompressed itself on QEMU ARM926: the kernel in RAM matches the build's `Image` on 98.2% of pages (the rest = data the running kernel changed; the same ratio as the gzipped stock kernel) |
 
-### Paketin yaptığı (`dsomod kernel flash`, C, `src/dsomod/kflash.c`)
+### What the package does (`dsomod kernel flash`, C, `src/dsomod/kflash.c`)
 
-1. Scope uygulamasını durdurur; **USB yoksa reddeder** (yedek oraya yazılır).
-2. `/proc/mtd`'de adı `kernel` olan bölümü bulur; 6 MiB, NAND, yazılabilir olmalı.
-3. Yeni imaj: uImage magic, başlık+veri CRC, ARM/Linux/kernel/sıkıştırmasız, load=entry=0x80008000, ad `Linux-5.2.0-licheepi-nano…`, **≤ 3 MiB**.
-4. U-Boot'un okuduğu 3 MiB'ta bad block varsa **reddeder**.
-5. Mevcut kernel geçerli uImage değilse reddeder; zaten aynıysa "already installed".
-6. Yedek: `USB/dsomod_backup/kernel/<seri>_<tarih>_kernel.uImage` (her seferinde) ve
-   `/data/dsomod/kernel_orig.uImage` (sadece bir kez; çalışan kernel dsomod'unsa – adı `+net` – yazılmaz). Yedekler geri okunup doğrulanır.
-7. 3 MiB'ı siler, yazar, **geri okuyup bayt bayt karşılaştırır**, sonra CRC ile bir daha.
-8. Hata → bir kez daha dener → yine olmazsa eski kernel'i geri yazar (kod 2). O da olmazsa (kod 3)
-   **reboot etmez**, scope uygulamasını geri açar (güncelleme tekrar denenebilsin).
-9. Kritik bölümde SIGINT/TERM/HUP/PIPE yok sayılır. Log: USB'de `dsomod_kernel.log`.
+1. Stops the scope application; **refuses if there is no USB stick** (the backup is written there).
+2. Finds the partition named `kernel` in `/proc/mtd`; it must be 6 MiB, NAND and writable.
+3. Checks the new image: uImage magic, header+data CRC, ARM/Linux/kernel/uncompressed, load=entry=0x80008000, name `Linux-5.2.0-licheepi-nano…`, **≤ 3 MiB**.
+4. **Refuses** if there is a bad block in the 3 MiB that U-Boot reads.
+5. Refuses if the current kernel is not a valid uImage; if it is already the same kernel, reports "already installed".
+6. Backup: `USB/dsomod_backup/kernel/<serial>_<date>_kernel.uImage` (every time) and
+   `/data/dsomod/kernel_orig.uImage` (only once; not written if the running kernel is dsomod's, whose name has `+net`). The backups are read back and verified.
+7. Erases the 3 MiB, writes, **reads back and compares byte by byte**, then checks the CRC once more.
+8. On an error → tries once more → if it still fails, writes the old kernel back (code 2). If that also fails (code 3),
+   it **does not reboot** and starts the scope application again (so that the update can be retried).
+9. In the critical section, SIGINT/TERM/HUP/PIPE are ignored. Log: `dsomod_kernel.log` on the USB stick.
 
-### Emülatörde doğrulananlar (nandsim, cihazla aynı bölüm adları/geometri: 2 KB sayfa, 128 KB blok)
+### Verified in the emulator (nandsim, same partition names/geometry as the scope: 2 KB page, 128 KB block)
 
-* stok kernel (cihaz dump'ı) → ağ kernel paketi: yazıldı; flash içeriği host'taki uImage ile aynı md5,
-  3 MiB'ın kalanı 0xFF, iki yedek de stok kernel ile aynı md5
-* aynı paket tekrar → "already installed"; `/data` yedeği korunuyor
-* stok paket → cihazın kendi yedeğinden geri yazdı, md5 = stok
-* bad block (bölüm içi 0xA0000) → reddedildi, flash değişmedi
-* silme hatası (weak block) → 2 deneme + geri yükleme denemesi → kod 3, reboot yok, phoenix geri geldi
+* stock kernel (scope dump) → network kernel package: written; the flash content has the same md5 as the uImage on the host,
+  the rest of the 3 MiB is 0xFF, and both backups have the same md5 as the stock kernel
+* the same package again → "already installed"; the `/data` backup is kept
+* stock package → wrote the kernel back from the scope's own backup, md5 = stock
+* bad block (0xA0000 inside the partition) → refused, flash unchanged
+* erase error (weak block) → 2 tries + a restore attempt → code 3, no reboot, phoenix came back
 
-### suniv emülatöründe doğrulananlar (cihazın kendi kernel'i, DTB'si ve NAND dump'ı; `emu/suniv/README.md`)
+### Verified in the suniv emulator (the scope's own kernel, DTB and NAND dump; `emu/suniv/README.md`)
 
-Paketler phoenix'in Update adımlarıyla (`emu-update`) kuruldu. USB bellek yerine tmpfs kullanıldı.
+The packages were installed through phoenix's Update steps (`emu-update`). A tmpfs was used instead of a USB stick.
 
-* Fabrika dump'ı → `dso3kb_dsomod_kernel_net.upk`:
-  * Yedekler USB'ye ve `/etc/dsomod/kernel_orig.uImage`'a yazıldı ve doğrulandı. Dump'ta `/data`
-    bağlı değil, bu yüzden yedek `/etc`'ye gidiyor.
-  * 24 blok silindi, yazıldı, geri okunup doğrulandı.
-  * Reboot'ta emüle U-Boot ağ kernel'ini NAND'den yükledi ve kernel açıldı.
-  * Stok `.ko`'lar yüklendi; phoenix ve ön panel çalışıyor.
-* `dso3kb_dsomod_kernel_stock.upk`, cihazın kendi yedeğinden geri yazdı. Kernel bölümü fabrika
-  dump'ıyla bayt bayt aynı.
-* **NAND çipi matrisi (2026-12-06):** gerçek DSO2D15'in tam yedeğinden NAND imajı
-  (`cat mtd0..mtd5` = 128 MiB). Kernel bölümüne sırayla her kernel yazıldı. Model çip kimliği
-  `-global spi-nand.jedec-id=… -global spi-nand.oob-size=…` ile seçildi.
-  Ölçüt: UBIFS bağlandı + `login:`.
+* Factory dump → `dso3kb_dsomod_kernel_net.upk`:
+  * The backups were written to USB and to `/etc/dsomod/kernel_orig.uImage`, and verified. `/data` is not
+    mounted in the dump, so the backup goes to `/etc`.
+  * 24 blocks were erased, written, read back and verified.
+  * On reboot, the emulated U-Boot loaded the network kernel from NAND, and the kernel booted.
+  * The stock `.ko` files loaded; phoenix and the front panel work.
+* `dso3kb_dsomod_kernel_stock.upk` wrote the kernel back from the scope's own backup. The kernel partition is byte for
+  byte the same as in the factory dump.
+* **NAND chip matrix (2026-12-06):** a NAND image from the full backup of a real DSO2D15
+  (`cat mtd0..mtd5` = 128 MiB). Each kernel was written to the kernel partition in turn. The chip ID of the model
+  was selected with `-global spi-nand.jedec-id=… -global spi-nand.oob-size=…`.
+  Pass criterion: UBIFS mounts + `login:`.
 
-  | Çip | Kernel | Sonuç |
+  | Chip | Kernel | Result |
   |---|---|---|
-  | GD5F1GQ5UExxG (0xc851) | cihazın #156'sı | açıldı |
+  | GD5F1GQ5UExxG (0xc851) | the scope's own #156 | boots |
   | GD5F1GQ5UExxG | #127 (platform-tools) | **panic** (unknown raw ID) |
-  | GD5F1GQ5UExxG | ağ kernel'i, yamasız (eski `kernel_net.upk`) | **panic** |
-  | GD5F1GQ5UExxG | ağ kernel'i, yamalı | açıldı, `GigaDevice device ID 0x51` |
-  | GD5F1GQ4UExxG (0xc8d1) | ağ kernel'i, yamalı / #156 | açıldı |
-  | W25N01GV (model varsayılanı) | ağ kernel'i, yamalı | açıldı |
-* Ağ kernel'i kuruluyken `dso3kb_dsomod_uninstall.upk`: modlar gidiyor, ağ kernel'i ve
-  `/etc/dsomod/kernel*` (orijinal kernel yedeği) **kalıyor**. Ardından stok paketi kernel'i geri
-  yazıp `/etc/dsomod`'u tamamen siliyor (hiç mod kurulu değilse).
+  | GD5F1GQ5UExxG | network kernel, unpatched (old `kernel_net.upk`) | **panic** |
+  | GD5F1GQ5UExxG | network kernel, patched | boots, `GigaDevice device ID 0x51` |
+  | GD5F1GQ4UExxG (0xc8d1) | network kernel, patched / #156 | boots |
+  | W25N01GV (model default) | network kernel, patched | boots |
+* `dso3kb_dsomod_uninstall.upk` with the network kernel installed: the mods are removed, but the network kernel and
+  `/etc/dsomod/kernel*` (the original kernel backup) **stay**. After that, the stock package writes the kernel
+  back and removes `/etc/dsomod` completely (if no mod is installed).
 
-**Uçtan uca, gerçek USB yığını üzerinden (2026-12-06):** `USB=1 USBNET=1 suniv/run.sh`. Kök
-porta bir hub, arkasında USB bellek (1.1) ve QEMU `usb-net` (1.2, CDC ECM) bağlı.
+**End to end, over the real USB stack (2026-12-06):** `USB=1 USBNET=1 suniv/run.sh`. A hub is attached to the root
+port, with a USB stick (1.1) and QEMU `usb-net` (1.2, CDC ECM) behind it.
 
-* Fabrika dump'ı → phoenix'in **Utility → Update** menüsünden önce `dso3kb_dsomod_0.1.0.upk`,
-  sonra `dso3kb_dsomod_kernel_net.upk` kuruldu. Kernel yedeği belleğe yazıldı ve doğrulandı,
-  ağ kernel'i NAND'dan açıldı.
-* `cdc_ether` → `usb0`. dsomod-net belleğe konan `dsomod_wifi.txt`'i (`IP=dhcp`, `SSH=1`) ve
-  `authorized_keys`'i aldı; DHCP `10.0.2.15`, dropbear açıldı (`STATE=wired`, `SSH=on`).
-* Host'tan `ssh -p 2223 root@127.0.0.1` anahtarla girdi; şifreyle giriş reddedildi
-  ("Permission denied (publickey)"). 2 MB'lık dosya gidip geri geldi, md5 aynı (4 MB 5.6 sn).
-* Bu test MUSB modelinde bir hata buldu: periyodik (interrupt) uç noktalar aralık beklemeden
-  işleniyordu. `usb-net`'in hiç NAK dönmeyen bildirim uç noktası saniyede yüz binlerce kesmeye yol
-  açıyordu, misafir neredeyse durmuştu. Düzeltildi: kesme hızı ~32/s, açılışta USB tanıma ~2 sn.
-* Bilinen davranış: `ssh scope 'komut'` biçiminde (giriş kabuğu yok) dropbear 2017.75'in derleme
-  anındaki `PATH=/usr/bin:/bin` geçerli. `ip`, `ifconfig`, `reboot` bulunmaz. Etkileşimli
-  oturumda `/etc/profile` PATH'e `/sbin:/usr/sbin`'i ekliyor. Komut verirken tam yol ya da
-  `ssh scope '. /etc/profile; ip addr'` kullanın.
+* Factory dump → from phoenix's **Utility → Update** menu, first `dso3kb_dsomod_0.1.0.upk`,
+  then `dso3kb_dsomod_kernel_net.upk` were installed. The kernel backup was written to the stick and verified,
+  and the network kernel booted from NAND.
+* `cdc_ether` → `usb0`. dsomod-net imported `dsomod_wifi.txt` (`IP=dhcp`, `SSH=1`) and
+  `authorized_keys` from the stick; DHCP gave `10.0.2.15`, and dropbear started (`STATE=wired`, `SSH=on`).
+* From the host, `ssh -p 2223 root@127.0.0.1` logged in with a key; password login was refused
+  ("Permission denied (publickey)"). A 2 MB file went there and back with the same md5 (4 MB in 5.6 s).
+* This test found a bug in the MUSB model: periodic (interrupt) endpoints were processed without waiting for
+  their interval. The notification endpoint of `usb-net` never returns NAK, so it caused hundreds of thousands of
+  interrupts per second, and the guest nearly stopped. Fixed: the interrupt rate is now ~32/s, and USB enumeration at boot takes ~2 s.
+* Known behavior: in the `ssh scope 'command'` form (no login shell), the compile-time `PATH=/usr/bin:/bin` of
+  dropbear 2017.75 applies, so `ip`, `ifconfig` and `reboot` are not found. In an interactive
+  session, `/etc/profile` adds `/sbin:/usr/sbin` to PATH. When you pass a command, use the full path or
+  `ssh scope '. /etc/profile; ip addr'`.
 
-**Gerçek WiFi dongle ile (2026-12-06):** `HOSTUSB=0cf3:9271 suniv/run.sh` (TL-WN722N v1, PC'nin
-USB'sinden QEMU `usb-host` ile scope'un MUSB portuna). Ağ kernel'i ve 0.1.0 kurulu NAND.
+**With a real WiFi dongle (2026-12-06):** `HOSTUSB=0cf3:9271 suniv/run.sh` (TL-WN722N v1, passed from the PC's
+USB to the scope's MUSB port with QEMU `usb-host`). The NAND has the network kernel and 0.1.0 installed.
 
-* musb-hdrc dongle'ı high speed tanıdı; `modprobe ath9k_htc` → `htc_9271-1.4.0.fw` (51008 B)
-  kontrol transferleriyle yüklendi, "HTC initialized with 33 credits", FW 1.4, `phy0: Atheros
+* musb-hdrc detected the dongle at high speed; `modprobe ath9k_htc` → `htc_9271-1.4.0.fw` (51008 B)
+  was loaded with control transfers, "HTC initialized with 33 credits", FW 1.4, `phy0: Atheros
   AR9271 Rev:1`, `wlan0`.
-* `iw dev wlan0 scan`: 2.4 GHz'de 8 erişim noktası (-55…-69 dBm). Boşta MUSB kesmesi ~1.6/s.
-* Bu test bir paketleme hatası buldu: `cfg80211` kernel'de modül olan `rfkill`'e, `ath9k_htc` ve
-  `rt2800usb` de `led-class`'a bağlı, ama ikisi pakette yoktu ("Unknown symbol rfkill_register").
-  `stage_modules.sh` bağımlılıkları yalnızca gönderilen modüllere depmod çalıştırarak
-  hesaplıyordu; depmod olmayan modülü listeye hiç yazmadığı için kontrol bunu kaçırdı. Artık
-  liste tam derlemenin `modules.dep`'inden kapanıyor, `depmod -e -F System.map` çözülemeyen
-  sembolde derlemeyi durduruyor. Düzeltmeden önceki 0.1.0 paketiyle (18:13) WiFi yüklenemiyordu.
-* `regulatory.db`: 70-network artık wireless-regdb 2026.09.03'ü (Fedora paketi, ISC, `rpm -V`
-  temiz) `regulatory.db` + `.p7s` olarak kuruyor. Bu sürüm Chen-Yu Tsai'nin (`wens`) anahtarıyla
-  imzalı; Hantek'in 5.2'si yalnızca `sforshee`'ye güveniyordu ("regulatory.db is malformed or
-  signature is missing/invalid"). Upstream `net/wireless/certs/wens.hex` (kernel.org; parmak izi
-  p7s'deki imzacıyla aynı) `kernel/certs/` altında, `build.sh` kaynak ağacına kopyalıyor.
-  cfg80211 modül olduğundan yalnızca `cfg80211.ko` değişti; çekirdek kodu aynı (yalnızca sürüm
-  damgası #5 oldu), kernel UPK'sı yeniden yapılmadı. Emülatörde #4 kernel ile: "Loaded X.509 cert
-  'wens: …'", `iw reg set TR` → `country TR: DFS-ETSI (2400 - 2483 @ 40), 20 dBm`; AR9271 ile
-  `iw list`: kanal 12-13 20 dBm açık, 14 kapalı.
-  dsomod-net `COUNTRY=` ayarını wpa_supplicant/hostapd'ye geçiriyor.
-* RT5370 (`HOSTUSB=148f:5370`): tanındı ("RT chipset 5390, rev 0502", "RF chipset 5370"),
-  `rt2800usb` bağlandı, `wlan0`. `ip link set wlan0 up` ile `rt2870.bin` (sürüm 0.36) yüklendi,
-  `iw scan` 6 BSS. Sinyal -85…-97 dBm: aynı dongle PC'de de %9-29 gösteriyor (AR9271 %55-85),
-  yani zayıflık dongle'ın kendi küçük anteninden, emülatörden değil. Boşta (arayüz açık, bağlı
-  değil) MUSB kesmesi ~42/s: rt2x00'ın saniyelik bağlantı ayarı register okumaları.
-* PC tarafında: RT5370 ön portta kendi kendine -71 (EPROTO) ile düştü; arka portta çalıştı.
-* **Tuzak (AR9271):** misafir firmware yükledikten sonra QEMU dongle'ı sıfırlarsa (QEMU'dan çıkış
-  ya da misafir reboot'u), firmware çalışmaya devam ediyor; PC "device firmware changed" görüp
-  kendi ath9k_htc'siyle çalışan firmware'in üzerine yeniden yüklüyor. 18:56'da bu dongle'ı -71
-  ile düşürdü (ön port sanılmıştı), 19:14'te PC sürücüsünü "HTC initialized" sonrası D durumunda
-  kilitledi; sonraki QEMU açılışı da sürücüyü ayırırken onu bekleyip takıldı. Çözüm: dongle'ı
-  çıkarıp takmak (güç kesilince firmware ROM'a döner). Önlem (doğrulandı): QEMU'dan çıkmadan ya da
-  misafiri reboot etmeden önce misafirde `rmmod ath9k_htc`; sürücü firmware'i ROM'a döndürüyor,
-  sonraki sıfırlama temiz geçiyor. Gerçek scope'ta reboot'ta VBUS kesiliyorsa
-  sorun olmaz; ön portun VBUS'unun reboot'ta kesildiği doğrulanmadı.
+* `iw dev wlan0 scan`: 8 access points on 2.4 GHz (-55…-69 dBm). MUSB interrupts while idle: ~1.6/s.
+* This test found a packaging bug: `cfg80211` depends on `rfkill`, which is a module in this kernel, and
+  `ath9k_htc` and `rt2800usb` depend on `led-class`, but neither module was in the package ("Unknown symbol rfkill_register").
+  `stage_modules.sh` computed the dependencies by running depmod only on the modules it shipped. depmod never
+  wrote a missing module into the list, so the check missed it. Now the list is closed over the
+  `modules.dep` of the full build, and `depmod -e -F System.map` stops the build on an unresolved
+  symbol. With the 0.1.0 package from before the fix (18:13), WiFi could not load.
+* `regulatory.db`: 70-network now installs wireless-regdb 2026.09.03 (Fedora package, ISC, `rpm -V`
+  clean) as `regulatory.db` + `.p7s`. This version is signed with the key of Chen-Yu Tsai (`wens`);
+  Hantek's 5.2 trusted only `sforshee` ("regulatory.db is malformed or
+  signature is missing/invalid"). The upstream `net/wireless/certs/wens.hex` (kernel.org; its fingerprint matches
+  the signer in the p7s) is under `kernel/certs/`, and `build.sh` copies it into the source tree.
+  cfg80211 is a module, so only `cfg80211.ko` changed. The core kernel code is the same (only the version
+  stamp became #5), so the kernel UPK was not rebuilt. In the emulator with the #4 kernel: "Loaded X.509 cert
+  'wens: …'", `iw reg set TR` → `country TR: DFS-ETSI (2400 - 2483 @ 40), 20 dBm`; `iw list` with the AR9271:
+  channels 12-13 enabled at 20 dBm, channel 14 disabled.
+  dsomod-net passes the `COUNTRY=` setting to wpa_supplicant/hostapd.
+* RT5370 (`HOSTUSB=148f:5370`): detected ("RT chipset 5390, rev 0502", "RF chipset 5370"),
+  `rt2800usb` bound, `wlan0`. `ip link set wlan0 up` loaded `rt2870.bin` (version 0.36),
+  and `iw scan` found 6 BSS. Signal -85…-97 dBm: the same dongle shows only 9-29% on the PC too (AR9271: 55-85%),
+  so the weak signal comes from the dongle's own small antenna, not from the emulator. MUSB interrupts while idle
+  (interface up, not connected): ~42/s, from the register reads of rt2x00's once-a-second link tuning.
+* On the PC side: on the PC's front port, the RT5370 dropped off by itself with -71 (EPROTO); on the back port it worked.
+* **Pitfall (AR9271):** if QEMU resets the dongle after the guest has loaded the firmware (QEMU exit
+  or guest reboot), the firmware keeps running. The PC sees "device firmware changed", and its own ath9k_htc
+  loads the firmware again on top of the running firmware. At 18:56 this dropped the dongle with -71
+  (the front port was blamed at first). At 19:14 it hung the PC driver in D state after "HTC initialized", and the
+  next QEMU start also hung, waiting for that driver while detaching it. Fix: unplug the dongle and plug it back in
+  (when the power is cut, the firmware returns to ROM). Precaution (verified): before you exit QEMU or
+  reboot the guest, run `rmmod ath9k_htc` in the guest. The driver returns the firmware to ROM, and the
+  next reset goes through cleanly. On a real scope this is not a problem if VBUS is cut on reboot;
+  it has not been verified that the front port's VBUS is cut on reboot.
 
-Emülatörde test **edilemeyen**: gerçek donanımda açılış (saat/DRAM zamanlaması, gerçek SPI-NAND),
-ön portun dongle'a yetecek akımı verip vermediği.
+What **cannot** be tested in the emulator: booting on real hardware (clock/DRAM timing, real SPI-NAND), and
+whether the front port supplies enough current for the dongle.
 
-### Kurtarma (yeni kernel açılmazsa)
+### Recovery (if the new kernel does not boot)
 
-Sadece kernel bölümü değiştiği için tam restore gerekmez, seri/model bilgileri etkilenmez:
+Only the kernel partition changes, so a full restore is not needed, and the serial number/model data is not affected:
 
-1. Ön USB boş, arka USB → PC. Hantek belgesindeki tuşa basılı tutarak aç, 2 sn sonra bırak (ekran karanlık kalır = FEL modu).
-   Sürücüler: `resources/community/Hantek DSO2x1x/Firmware/FEL_Fastboot Driver/` (Windows); Linux'ta `sunxi-tools` + `fastboot`.
-2. `resources/tools/FlashTools/platform-tools_2D1XX/` içinde:
+1. Front USB port empty, back USB port → PC. Power on while holding the key given in Hantek's document, and release it after 2 s (the screen stays dark = FEL mode).
+   Drivers: `resources/community/Hantek DSO2x1x/Firmware/FEL_Fastboot Driver/` (Windows); on Linux, `sunxi-tools` + `fastboot`.
+2. In `resources/tools/FlashTools/platform-tools_2D1XX/`:
    ```
    sunxi-fel uboot images/uboot_fb.bin
    fastboot flash kernel images/uImage
    fastboot reboot
    ```
-   (`images/uImage` cihazın stok kernel'iyle birebir aynı.) Ya da USB'deki
-   `dsomod_backup/kernel/*.uImage` yedeğini `fastboot flash kernel <dosya>` ile yaz.
+   (`images/uImage` is identical to the stock kernel of older scopes, #127.) Or write the `dsomod_backup/kernel/*.uImage`
+   backup from the USB stick with `fastboot flash kernel <file>`.
 
-   **Yeni cihazlarda (kernel #146/#156, U-Boot 2023) dikkat:**
-   * platform-tools'un U-Boot'ları (2018.01 2020/2021 ve `uboot_fb.bin` 2020.07) GD5F1GQ5UExxG'yi
-     tanımıyor. Cihazda bu çip varsa yukarıdaki FEL + fastboot yolu büyük olasılıkla NAND'i
-     açamaz.
-   * `images/uImage` (#127) de o çipte açılmaz. Yazılacak kernel cihazın kendi yedeği
-     (`mtd3_kernel.bin` / `dsomod_backup/kernel/*.uImage`) ya da #156 olmalı.
-   * Bu yüzden böyle bir cihaza yalnız yukarıdaki matristen geçmiş (yamalı) ağ kernel'i
-     yazılmalı. Önce cihazın kendi yedeğiyle emülatörde prova et (`emu/suniv/README.md`).
+   **Caution on newer scopes (kernel #146/#156, U-Boot 2023):**
+   * The U-Boots in platform-tools (2018.01 from 2020/2021, and `uboot_fb.bin` 2020.07) do not recognize the
+     GD5F1GQ5UExxG. If the scope has this chip, the FEL + fastboot path above most likely cannot
+     access the NAND.
+   * `images/uImage` (#127) does not boot with that chip either. The kernel you write must be the scope's own backup
+     (`mtd3_kernel.bin` / `dsomod_backup/kernel/*.uImage`) or #156.
+   * So on such a scope, write only a (patched) network kernel that passed the matrix above.
+     First rehearse in the emulator with the scope's own backup (`emu/suniv/README.md`).
