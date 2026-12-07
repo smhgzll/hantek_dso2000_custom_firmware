@@ -50,6 +50,7 @@ WEB=1
 #AP_CHANNEL=6
 #AP_IP=192.168.4.1
 # Kernel drivers loaded at start, separated by commas or spaces. Without this
-# line the scope loads: ath9k_htc rt2800usb asix ax88179_178a r8152 cdc_ether
+# line the scope loads: ath9k_htc rt2800usb rtl8xxxu mt7601u asix ax88179_178a
+# r8152 cdc_ether (rtl8xxxu and mt7601u are not tested with real dongles yet)
 # A list here replaces that one; DRIVERS=none loads none.
 #DRIVERS=ath9k_htc,rt2800usb

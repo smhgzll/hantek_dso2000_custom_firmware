@@ -5,8 +5,11 @@ if [ -f /etc/mdev.conf ]; then
     && mv /etc/mdev.conf.new /etc/mdev.conf
 fi
 rm -f /usr/sbin/dsomod-net /etc/init.d/S98network.sh /lib/firmware/ath9k_htc/htc_9271-1.4.0.fw \
-      /lib/firmware/rt2870.bin /lib/firmware/regulatory.db /lib/firmware/regulatory.db.p7s
-rmdir /lib/firmware/ath9k_htc 2>/dev/null
+      /lib/firmware/rt2870.bin /lib/firmware/regulatory.db /lib/firmware/regulatory.db.p7s \
+      /lib/firmware/mt7601u.bin
+for f in rtl8192cufw_A rtl8192cufw_B rtl8192cufw_TMSC rtl8192eu_nic rtl8723aufw_A rtl8723aufw_B \
+         rtl8723aufw_B_NoBT rtl8723bu_nic; do rm -f "/lib/firmware/rtlwifi/$f.bin"; done
+rmdir /lib/firmware/ath9k_htc /lib/firmware/rtlwifi 2>/dev/null
 kv=$(cat /usr/share/dsomod-net/kernel_release 2>/dev/null)
 [ -n "$kv" ] && [ -f "/lib/modules/$kv/modules.dep" ] && rm -rf "/lib/modules/$kv"
 # the SSH login "admin" (dsomod ssh-user), only if it is ours
