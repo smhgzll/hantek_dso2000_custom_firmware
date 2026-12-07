@@ -122,7 +122,13 @@ cmd_import() {
   case "$webport" in ''|*[!0-9]*) [ -n "$webport" ] && [ -z "$err" ] && err="WEB_PORT must be a number"; webport="" ;; esac
   scpiport=$(iopt SCPI_PORT)
   case "$scpiport" in ''|*[!0-9]*) [ -n "$scpiport" ] && [ -z "$err" ] && err="SCPI_PORT must be a number (0 = off)"; scpiport="" ;; esac
-  [ -n "$webpw" ] && [ ${#webpw} -lt 4 ] && [ -z "$err" ] && err="WEB_PASSWORD needs 4 or more characters"
+  # the same rules as the web page's password form (web.c web_password_check)
+  if [ -n "$webpw" ] && [ -z "$err" ]; then
+    if [ ${#webpw} -lt 6 ] || [ ${#webpw} -gt 63 ]; then err="WEB_PASSWORD needs 6 to 63 characters"
+    elif [ "$webpw" = admin ]; then err="WEB_PASSWORD must not be the default (admin)"
+    else case "$webpw" in *[!\ -~]*) err="WEB_PASSWORD: only printable ASCII characters" ;; esac
+    fi
+  fi
 
   if [ -z "$err" ]; then
     mkdir -p "$CONF_DIR"; umask 077

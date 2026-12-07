@@ -42,6 +42,7 @@ static void usage(void)
         "                            web page: live screen, front panel, colours\n"
         "                            (dsomod-net starts it when the network is up)\n"
         "  dsomod ssh-user           SSH login \"admin\" with the web page's password\n"
+        "  dsomod password [NEW|-]   login of the web page and SSH user admin: state, or set it\n"
         "  dsomod scpi ['CMD'...]    SCPI to the scope app (no args: commands from stdin)\n"
         "  dsomod phoenix-restart    restart the scope app (reloads colours, menu items)\n"
         "  dsomod phoenix-stop|phoenix-start   stop it (the watchdog leaves it stopped) / start it\n"
@@ -69,6 +70,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "colors"))      return cmd_colors(argc, argv);
     if (!strcmp(c, "web"))         return cmd_web(argc, argv);
     if (!strcmp(c, "ssh-user"))    return cmd_ssh_user(argc, argv);
+    if (!strcmp(c, "password"))    return cmd_password(argc, argv);
     if (!strcmp(c, "scpi"))        return cmd_scpi(argc, argv);
     if (!strcmp(c, "native"))      return cmd_native(argc, argv);
     if (!strcmp(c, "phoenix-restart")) { phoenix_stop(); phoenix_start(); return 0; }

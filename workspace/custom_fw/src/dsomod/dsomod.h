@@ -126,8 +126,13 @@ int         cmd_colors(int argc, char **argv);
 /* ------------------------------------------------------------------ web.c */
 #define WEB_PASSWORD_FILE CONF_DIR "/web_password"
 #define WEB_USER "admin"                 /* web page and SSH (passwd.c) */
-#define WEB_DEFAULT_PASSWORD "admin"
-void web_password_get(char *out, size_t n);
+#define WEB_DEFAULT_PASSWORD "admin"     /* until a new one is set: see web.c */
+#define WEB_PASSWORD_MIN 6
+#define WEB_PASSWORD_MAX 63
+void        web_password_get(char *out, size_t n);
+int         web_password_is_default(void);
+const char *web_password_check(const char *pw);   /* NULL = ok, else why not */
+int         web_password_set(const char *pw);     /* + SSH user admin; 0 = ok */
 int  cmd_web(int argc, char **argv);
 
 /* ------------------------------------------------------------------ scpi.c */
@@ -144,6 +149,7 @@ int  cmd_scpi(int argc, char **argv);
 
 /* ------------------------------------------------------------------ passwd.c */
 int  cmd_ssh_user(int argc, char **argv);
+int  cmd_password(int argc, char **argv);
 
 /* ------------------------------------------------------------------ native.c */
 int  cmd_native(int argc, char **argv);

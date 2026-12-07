@@ -138,6 +138,12 @@ input[type=color]{width:46px;height:32px;padding:2px}
 #prev{width:100%;border:1px solid var(--line);border-radius:6px;background:#000}
 kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:12px}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:8px 14px;border-radius:6px;display:none;z-index:9}
+#pwgate{position:fixed;inset:0;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;z-index:20;padding:12px}
+#pwgate[hidden]{display:none}
+#pwgate .card{max-width:480px}
+.pwform{display:flex;flex-direction:column;gap:8px;margin-top:10px;max-width:360px}
+.pwform input{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
+.pwform .btn{align-self:flex-start}
 @media (max-width:1100px){.work{grid-template-columns:1fr}.pane{max-height:none}.scpi{grid-template-columns:1fr}}
 @media (max-width:700px){.screenrow{flex-direction:column}.fkeys{flex-direction:row;width:auto}.cols{grid-template-columns:1fr}nav{margin-left:0}}
 </style>
@@ -288,8 +294,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
   <div class="cols">
     <div class="card"><h2>Scope</h2><table class="t" id="itab"></table>
       <p class="note">SSH: <kbd>ssh admin@<span class="ipv">scope</span></kbd> with this page's password
-        (user <kbd>admin</kbd>, password <kbd>admin</kbd> until <kbd>WEB_PASSWORD=</kbd> in dsomod_wifi.txt
-        sets another one; shown in dsomod menu &rarr; Network). <kbd>root</kbd> logs in only with a key from
+        (shown on the scope in dsomod menu &rarr; Network). <kbd>root</kbd> logs in only with a key from
         <kbd>authorized_keys</kbd> on the USB stick next to <kbd>dsomod_wifi.txt</kbd>.
         SCPI from the shell: <kbd>dsomod scpi '*IDN?'</kbd>; from a PC: TCP port 5025
         (<kbd>TCPIP::<span class="ipv">scope</span>::5025::SOCKET</kbd>, no password).</p>
@@ -297,9 +302,33 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
         for the measurement strip); a click makes it full screen.</p>
     </div>
     <div class="card"><h2>Keyboard (Scope tab)</h2><table class="t" id="ktab"></table></div>
+    <div class="card"><h2>Password</h2>
+      <p class="note">The login of this page and of SSH user <kbd>admin</kbd> (user name <kbd>admin</kbd>).
+        <kbd>WEB_PASSWORD=</kbd> in dsomod_wifi.txt or <kbd>dsomod password</kbd> on the scope set it too.</p>
+      <form class="pwform" autocomplete="off">
+        <input type="password" name="a" placeholder="new password (6 to 63 characters)" autocomplete="new-password" maxlength="63" required>
+        <input type="password" name="b" placeholder="the same again" autocomplete="new-password" maxlength="63" required>
+        <button class="btn pri">Change password</button>
+        <span class="pwmsg note"></span>
+      </form>
+    </div>
   </div>
 </section>
 </main>
+<div id="pwgate" hidden>
+  <div class="card"><h2>Set a new password</h2>
+    <p class="note">This scope still uses the default login <kbd>admin</kbd> / <kbd>admin</kbd>: anyone on your
+      network could control it. Choose a new password first. It becomes the login of this page and of
+      SSH user <kbd>admin</kbd>, which accepts no password until then (keys still work). The scope shows it
+      in dsomod menu &rarr; Network.</p>
+    <form class="pwform" autocomplete="off">
+      <input type="password" name="a" placeholder="new password (6 to 63 characters)" autocomplete="new-password" maxlength="63" required>
+      <input type="password" name="b" placeholder="the same again" autocomplete="new-password" maxlength="63" required>
+      <button class="btn pri">Set password</button>
+      <span class="pwmsg note"></span>
+    </form>
+  </div>
+</div>
 <div id="toast"></div>
 <script type="text/plain" id="scpilist">
 @SCPI_LIST@
@@ -459,7 +488,7 @@ function draw(buf) {
 }
 async function screenLoop() {
   for (;;) {
-    if (document.hidden || !$("#scope").classList.contains("act")) { await sleep(400); continue; }
+    if (gated || document.hidden || !$("#scope").classList.contains("act")) { await sleep(400); continue; }
     const t0 = performance.now();
     try {
       const r = await fetch("/api/screen?h=" + last, { cache: "no-store" });
@@ -468,7 +497,8 @@ async function screenLoop() {
       else if (r.status !== 204) throw new Error("HTTP " + r.status);
       if (!okConn) setConn(true);
     } catch (e) {
-      setConn(false); await sleep(1500); continue;
+      if (!gated) setConn(false);
+      await sleep(1500); continue;
     }
     await sleep(Math.max(40, 120 - (performance.now() - t0)));
   }
@@ -924,6 +954,29 @@ $("#csave").addEventListener("click", async () => {
 });
 $("#cstock").addEventListener("click", () => { slots.forEach(s => s.cur = null); renderColors(); });
 
+/* ------------------------------------------------------------ password */
+let gated = false;                               /* default password: only the form */
+function showGate(on) {
+  if (on === gated) return;
+  gated = on; $("#pwgate").hidden = !on;
+  if (on) { setConn(false, "set a new password"); $("#pwgate input").focus(); }
+}
+$$(".pwform").forEach(f => f.addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const a = f.elements.a.value, msg = f.querySelector(".pwmsg");
+  if (a !== f.elements.b.value) { msg.textContent = "The two entries differ."; return; }
+  if (a.length < 6 || a.length > 63) { msg.textContent = "6 to 63 characters, please."; return; }
+  if (!/^[\x20-\x7e]+$/.test(a)) { msg.textContent = "Only printable ASCII characters (no accents)."; return; }
+  if (a === "admin") { msg.textContent = "Not the default password."; return; }
+  try {
+    await post("/api/password", "pw=" + encodeURIComponent(a));
+    f.reset();
+    reloading = true;                            /* the 401s that follow are expected */
+    msg.textContent = "Password set. The browser now asks for it (user admin).";
+    setTimeout(() => location.reload(), 2500);
+  } catch (e) { msg.textContent = e.message; }
+}));
+
 /* ---------------------------------------------------------------- info */
 function fmtUp(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + "d " : "") + h + "h " + m + "m"; }
 let built = false;
@@ -933,6 +986,8 @@ async function loadStatus() {
     if (authGone(r) || !r.ok) return;
     const s = await r.json(), n = s.net || {};
     $("#model").textContent = s.model || "scope";
+    showGate(!!s.default_password);
+    if (gated) return;
     const was = scpiOK;
     scpiOK = !!s.scpi;
     isD = !s.model || /D/i.test(s.model.replace(/^DSO/i, ""));

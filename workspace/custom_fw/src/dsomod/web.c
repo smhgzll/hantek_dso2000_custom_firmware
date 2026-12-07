@@ -32,10 +32,12 @@
  *         undefined header (error -113 in :SYSTem:ERRor?, no answer). One
  *         child process per connection (at most 8), killed with the server.
  * Auth:   HTTP Basic, user "admin", the password in /etc/dsomod/web_password
- *         ("admin" until WEB_PASSWORD in dsomod_wifi.txt sets another one;
- *         shown in the menu's Network screen; SSH user "admin" has the same
+ *         (shown in the menu's Network screen; SSH user "admin" has the same
  *         one, see passwd.c). POSTs also need the header "X-DSO: 1", which a
- *         page on another site cannot send.
+ *         page on another site cannot send. While the password is still the
+ *         default "admin", only the page, /api/status and POST /api/password
+ *         (pw=NEW) answer: the page asks for a new password first. The file
+ *         is read again when it changes (dsomod password, a USB import).
  */
 #include "dsomod.h"
 #include <ctype.h>
@@ -347,6 +349,7 @@ typedef struct {
 
 static client_t g_cl[MAX_CLIENTS];
 static char g_password[64];
+static int g_default;                 /* g_password is WEB_DEFAULT_PASSWORD */
 static int g_ls = -1, g_sls = -1;     /* HTTP, SCPI TCP listeners */
 static pid_t g_kid[MAX_KIDS];
 static pid_t g_tkid[MAX_SCPI_TCP];
@@ -441,7 +444,9 @@ static int b64val(int ch)
 static int b64dec(const char *s, char *out, int max)
 {
     int n = 0, bits = 0; uint32_t acc = 0;
-    for (; *s && *s != '='; s++) {
+    /* the value ends at '=' padding or at the end of the header line (no
+     * padding when "admin:PASSWORD" is a multiple of 3 bytes long) */
+    for (; *s && *s != '=' && *s != '\r' && *s != '\n' && *s != ' '; s++) {
         int v = b64val((unsigned char)*s);
         if (v < 0) return -1;
         acc = acc << 6 | v; bits += 6;
@@ -497,8 +502,26 @@ static void fail_note(uint32_t ip, int ok, const char *cred)
     g_fail[slot].until = now_ms() + 30000;
 }
 
+/* the password file, 600, written under another name and renamed */
+static int password_write(const char *pw)
+{
+    mkdir(CONF_DIR, 0755);
+    mode_t old = umask(077);
+    int rc = -1;
+    FILE *f = fopen(WEB_PASSWORD_FILE ".new", "w");
+    if (f) {
+        fprintf(f, "%s\n", pw);
+        int bad = fflush(f) || fsync(fileno(f));
+        if (fclose(f) == 0 && !bad) rc = rename(WEB_PASSWORD_FILE ".new", WEB_PASSWORD_FILE);
+        if (rc) unlink(WEB_PASSWORD_FILE ".new");
+        sync();
+    }
+    umask(old);
+    return rc;
+}
+
 /* the password of the web page and of SSH user "admin": the file, or
- * WEB_DEFAULT_PASSWORD (then also written to the file, 600) */
+ * WEB_DEFAULT_PASSWORD (then also written to the file) */
 void web_password_get(char *out, size_t n)
 {
     FILE *f = fopen(WEB_PASSWORD_FILE, "r");
@@ -509,18 +532,50 @@ void web_password_get(char *out, size_t n)
     }
     if (out[0]) return;
     snprintf(out, n, "%s", WEB_DEFAULT_PASSWORD);
-    mkdir(CONF_DIR, 0755);
-    mode_t old = umask(077);
-    f = fopen(WEB_PASSWORD_FILE ".new", "w");
-    if (f) {
-        fprintf(f, "%s\n", out);
-        if (fclose(f) == 0) rename(WEB_PASSWORD_FILE ".new", WEB_PASSWORD_FILE);
-        sync();
-    }
-    umask(old);
+    password_write(out);
 }
 
-static void load_password(void) { web_password_get(g_password, sizeof g_password); }
+int web_password_is_default(void)
+{
+    char pw[WEB_PASSWORD_MAX + 2];
+    web_password_get(pw, sizeof pw);
+    return !strcmp(pw, WEB_DEFAULT_PASSWORD);
+}
+
+/* NULL if pw can be the new password, else why not */
+const char *web_password_check(const char *pw)
+{
+    size_t n = strlen(pw);
+    if (n < WEB_PASSWORD_MIN || n > WEB_PASSWORD_MAX) return "the password needs 6 to 63 characters";
+    for (const char *p = pw; *p; p++)
+        if (*p < 0x20 || *p > 0x7e) return "only printable ASCII characters (no accents, no control characters)";
+    if (!strcmp(pw, WEB_DEFAULT_PASSWORD)) return "not the default password";
+    return NULL;
+}
+
+/* a new password for the web page and SSH user "admin" (passwd.c) */
+int web_password_set(const char *pw)
+{
+    if (web_password_check(pw) || password_write(pw)) return -1;
+    char *av[] = { "ssh-user", NULL };
+    fflush(stdout);
+    cmd_ssh_user(1, av);
+    fflush(stdout);
+    return 0;
+}
+
+/* (re)load g_password when the file is new or changed */
+static void load_password(void)
+{
+    static struct stat seen;
+    struct stat st;
+    if (!stat(WEB_PASSWORD_FILE, &st) && g_password[0] && st.st_ino == seen.st_ino &&
+        st.st_mtime == seen.st_mtime && st.st_size == seen.st_size) return;
+    web_password_get(g_password, sizeof g_password);
+    g_default = !strcmp(g_password, WEB_DEFAULT_PASSWORD);
+    if (stat(WEB_PASSWORD_FILE, &st)) memset(&st, 0, sizeof st);
+    seen = st;
+}
 
 /* ------------------------------------------------------------------ helpers */
 static const char *hdr_get(const char *hdrs, const char *name)
@@ -601,7 +656,13 @@ static void api_status(client_t *c)
     if (f) { if (fscanf(f, "%lf", &up) != 1) up = 0; fclose(f); }
     sb_add(&s, "{\"version\":"); sb_str(&s, DSOMOD_VERSION);
     sb_add(&s, ",\"model\":"); sb_str(&s, m);
+    if (g_default) {                   /* the default login gets no more than the page needs */
+        sb_add(&s, ",\"default_password\":true}");
+        reply_json(c, &s);
+        return;
+    }
     sb_add(&s, ",\"serial\":"); sb_str(&s, ser);
+    sb_add(&s, ",\"default_password\":%s", g_default ? "true" : "false");
     sb_add(&s, ",\"uptime\":%ld,\"phoenix\":%s,\"scpi\":%s,\"scpi_port\":%d,\"net\":{", (long)up,
            proc_running("phoenix") ? "true" : "false", scpi_available() ? "true" : "false", g_sport);
     f = fopen(NET_STATUS, "r");
@@ -620,6 +681,24 @@ static void api_status(client_t *c)
     if (f) fclose(f);
     sb_add(&s, "}}");
     reply_json(c, &s);
+}
+
+/* POST pw=NEW: the login of the web page and of SSH user "admin". The
+ * browser then asks for the new one (its next request gets a 401). */
+static void api_password(client_t *c, const char *body)
+{
+    char pw[128];
+    if (!form_get(body, "pw", pw, sizeof pw)) { reply_text(c, 400, "Bad Request", "pw= missing\n"); return; }
+    const char *why = web_password_check(pw);
+    char m[160];
+    if (why) { snprintf(m, sizeof m, "%s\n", why); reply_text(c, 400, "Bad Request", m); }
+    else if (web_password_set(pw)) reply_text(c, 500, "Internal Server Error", "could not write the password file\n");
+    else {
+        load_password();
+        klog("web: password changed");
+        reply_text(c, 200, "OK", "password changed\n");
+    }
+    memset(pw, 0, sizeof pw);
 }
 
 static void api_colors_get(client_t *c)
@@ -985,6 +1064,7 @@ static void handle(client_t *c, char *hend, int blen)
     c->keep = !(conn && !strncasecmp(conn, "close", 5)) && strstr(sp2 + 1, "HTTP/1.1");
 
     if (fail_blocked(c->ip)) { reply_text(c, 429, "Too Many Requests", "wait 30 s\n"); c->keep = 0; return; }
+    load_password();
     const char *cred = hdr_get(hdrs, "Authorization");
     int ok = auth_ok(cred);
     if (cred) fail_note(c->ip, ok, cred);
@@ -998,6 +1078,12 @@ static void handle(client_t *c, char *hend, int blen)
     if (post) {
         const char *x = hdr_get(hdrs, "X-DSO");
         if (!x || *x != '1') { reply_text(c, 403, "Forbidden", "missing X-DSO header\n"); return; }
+    }
+    /* the default password: nothing but the page's "set a new password" */
+    if (g_default && !(get && (!strcmp(path, "/") || !strcmp(path, "/api/status"))) &&
+        !(post && !strcmp(path, "/api/password"))) {
+        reply_text(c, 403, "Forbidden", "set a new password first (the default one is still in use)\n");
+        return;
     }
     if (get && !strcmp(path, "/")) {
         static uint8_t *gz;                    /* the page, compressed once */
@@ -1016,6 +1102,7 @@ static void handle(client_t *c, char *hend, int blen)
     else if (post && !strcmp(path, "/api/colors")) api_colors_set(c, body);
     else if (post && !strcmp(path, "/api/key")) api_key(c, body);
     else if (post && !strcmp(path, "/api/restart")) api_restart(c);
+    else if (post && !strcmp(path, "/api/password")) api_password(c, body);
     else if (post && !strcmp(path, "/api/scpi")) in_child(c, api_scpi, body);
     else if (post && !strcmp(path, "/api/scpi/batch")) in_child(c, api_scpi_batch, body);
     else if (get && !strcmp(path, "/api/meas")) in_child(c, api_meas, query);

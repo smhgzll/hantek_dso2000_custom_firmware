@@ -429,7 +429,9 @@ static void net_panel(ui_t *u, void *vctx)
                  strcmp(port, "80") ? port : "");
             char pw[40];
             web_password_get(pw, sizeof pw);
-            NROW("Login", C_TEXT, "%s / %.24s", WEB_USER, pw);
+            if (!strcmp(pw, WEB_DEFAULT_PASSWORD))
+                NROW("Login", C_ERR, "%s / %s: the web page asks for a new one", WEB_USER, pw);
+            else NROW("Login", C_TEXT, "%s / %.24s", WEB_USER, pw);
             const char *sp = conf_get(&st, "SCPI_PORT", "0");
             if (strcmp(sp, "0")) NROW("SCPI", C_TEXT, "%s:%s (TCP)", ip[0] ? ip : "?", sp);
         } else NROW("Web", C_TEXT, "off");

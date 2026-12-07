@@ -2,14 +2,19 @@
  *
  *   dsomod ssh-user     give /etc/passwd + /etc/shadow an "admin" account
  *                       with the web page's password (run by dsomod-net)
+ *   dsomod password [NEW|-]   is the default still in use? / set a new one
+ *                       (- reads it from stdin)
  *
  * The stock root account has an empty password (the serial console logs in
  * without one). dropbear never accepts an empty password, so over SSH root
  * stays key-only and the serial console keeps working as before. "admin" is
  * a second name for uid 0 ("dsomod admin" in the GECOS field marks it as
- * ours), its password is the one in /etc/dsomod/web_password (default
- * "admin"), hashed as SHA-256 crypt ("$5$", known to the scope's glibc 2.23;
- * the toolchain has no static libcrypt, so the hash is made here).
+ * ours), its password is the one in /etc/dsomod/web_password, hashed as
+ * SHA-256 crypt ("$5$", known to the scope's glibc 2.23; the toolchain has
+ * no static libcrypt, so the hash is made here). While that is still the
+ * default "admin", admin's hash is "*": no password logs in over SSH (keys
+ * in /root/.ssh/authorized_keys still do) until the web page, WEB_PASSWORD=
+ * in dsomod_wifi.txt or "dsomod password" sets a new one.
  */
 #include "dsomod.h"
 #include <errno.h>
@@ -200,6 +205,7 @@ int cmd_ssh_user(int argc, char **argv)
         return 0;
     }
     web_password_get(pw, sizeof pw);
+    int locked = !strcmp(pw, WEB_DEFAULT_PASSWORD);
     size_t plen, slen;
     char *pwd = slurp("/etc/passwd", &plen), *sh = slurp("/etc/shadow", &slen);
     if (!pwd || !sh) { fprintf(stderr, "ssh-user: cannot read /etc/passwd or /etc/shadow\n"); free(pwd); free(sh); return 1; }
@@ -214,11 +220,23 @@ int cmd_ssh_user(int argc, char **argv)
     char hash[128] = "";
     if (find_admin(sh, line, sizeof line)) {
         char *h = line + 6, *end = strchr(h, ':');
-        if (end && !strncmp(h, "$5$", 3)) {
+        if (end) {
             *end = 0;
-            sha256_crypt(pw, h + 3, hash, sizeof hash);
-            if (!strcmp(hash, h)) { printf("ssh-user: admin is up to date\n"); free(pwd); free(sh); return rc; }
+            if (locked && !strcmp(h, "*")) {
+                printf("ssh-user: admin has no SSH password while the default one is in use\n");
+                free(pwd); free(sh); return rc;
+            }
+            if (!locked && !strncmp(h, "$5$", 3)) {
+                sha256_crypt(pw, h + 3, hash, sizeof hash);
+                if (!strcmp(hash, h)) { printf("ssh-user: admin is up to date\n"); free(pwd); free(sh); return rc; }
+            }
         }
+    }
+    if (locked) {
+        if (rewrite("/etc/shadow", sh, "admin:*::0:99999:7:::", 0600)) rc = 1;
+        else printf("ssh-user: admin has no SSH password until the default one is changed\n");
+        free(pwd); free(sh);
+        return rc;
     }
     unsigned char r[16];
     char salt[17];
@@ -237,4 +255,26 @@ int cmd_ssh_user(int argc, char **argv)
     else printf("ssh-user: admin password set (same as the web page)\n");
     free(pwd); free(sh);
     return rc;
+}
+
+/* "dsomod password": state, or a new password for the web page + SSH admin */
+int cmd_password(int argc, char **argv)
+{
+    if (argc < 2) {
+        printf("login: user %s, %s\n", WEB_USER, web_password_is_default()
+               ? "still the default password: set a new one (web page, WEB_PASSWORD= or dsomod password NEW)"
+               : "own password set");
+        return 0;
+    }
+    char pw[128];
+    if (!strcmp(argv[1], "-")) {
+        if (!fgets(pw, sizeof pw, stdin)) return 1;
+        pw[strcspn(pw, "\r\n")] = 0;
+    } else snprintf(pw, sizeof pw, "%s", argv[1]);
+    const char *why = web_password_check(pw);
+    if (why) { fprintf(stderr, "password: %s\n", why); return 2; }
+    if (web_password_set(pw)) { fprintf(stderr, "password: could not write %s\n", WEB_PASSWORD_FILE); return 1; }
+    memset(pw, 0, sizeof pw);
+    puts("password: changed (web page and SSH user admin)");
+    return 0;
 }

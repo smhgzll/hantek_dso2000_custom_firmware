@@ -15,9 +15,10 @@ PASSWORD=my-wifi-password
 IP=dhcp
 #GATEWAY=192.168.1.1
 #DNS=1.1.1.1
-# Login for the web page AND for SSH: user "admin", password "admin" until
-# you set WEB_PASSWORD below (4+ characters; removed from the stick like
-# PASSWORD). Anyone on your network who knows it controls the scope: change it.
+# Login for the web page AND for SSH: user "admin". Until it has a password of
+# its own, the web page asks for one before anything else and SSH takes no
+# password for admin. WEB_PASSWORD below sets it here (6 to 63 printable ASCII
+# characters, not "admin"; removed from the stick like PASSWORD).
 # SSH: ssh admin@<scope address>. Root logs in only with a key: put your
 # public key(s) into a file named "authorized_keys" next to this file.
 # SSH_PASSWORD=0 turns password logins off (keys only).
