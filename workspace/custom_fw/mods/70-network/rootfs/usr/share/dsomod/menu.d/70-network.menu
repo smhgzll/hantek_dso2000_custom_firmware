@@ -1,0 +1,19 @@
+# 70-network items in phoenix's own side menus (see 60-dsomod.menu).
+
+# Utility > Network Off/On: the same switch as the dsomod menu's Network screen
+item
+menu = utility_menu.xml
+type = choose
+text = Network
+units = Off,On
+values = 0,1
+state = /etc/dsomod/network.conf ENABLED
+default = 1
+exec = /usr/bin/dsomod native network {}
+
+# Utility > Net Info: state, address and web page
+item
+menu = utility_menu.xml
+type = button
+text = Net Info
+exec = /usr/bin/dsomod native net-info

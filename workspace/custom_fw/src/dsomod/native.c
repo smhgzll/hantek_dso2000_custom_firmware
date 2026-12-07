@@ -1,0 +1,206 @@
+/* native.c - "dsomod native ...": what dsomod's items in phoenix's own menus
+ * do (nograb.so menuext.c runs these and shows their output as phoenix's
+ * toast message). They must return within a second or two and print one
+ * line of up to ~60 characters: the toast shows one line. Also usable from
+ * a console.
+ *
+ *   dsomod native open-menu     ask the watcher ("dsomod watch") to open the
+ *                               dsomod menu (it stops phoenix)
+ *   dsomod native usb           USB devices on the front port
+ *   dsomod native net-info      network state, address, web page
+ *   dsomod native network 0|1   network off / on (dsomod-net disable / enable)
+ */
+#include "dsomod.h"
+#include <dirent.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#define NET_TOOL   "/usr/sbin/dsomod-net"
+#define NET_STATUS "/tmp/dsomod-net/status"
+#define NET_CONF   CONF_DIR "/network.conf"
+
+/* is "dsomod watch" running? */
+static int watcher_running(void)
+{
+    DIR *d = opendir("/proc");
+    if (!d) return 0;
+    struct dirent *e; int found = 0;
+    while (!found && (e = readdir(d))) {
+        if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
+        char p[300], cmd[128];
+        snprintf(p, sizeof p, "/proc/%s/cmdline", e->d_name);
+        int fd = open(p, O_RDONLY);
+        if (fd < 0) continue;
+        ssize_t n = read(fd, cmd, sizeof cmd - 1);
+        close(fd);
+        if (n <= 0) continue;
+        cmd[n] = 0;
+        /* argv[0] ends in "dsomod", argv[1] == "watch" */
+        size_t l0 = strlen(cmd);
+        if (l0 >= 6 && !strcmp(cmd + l0 - 6, "dsomod") && (ssize_t)l0 + 1 < n &&
+            !strcmp(cmd + l0 + 1, "watch"))
+            found = 1;
+    }
+    closedir(d);
+    return found;
+}
+
+static int open_menu(void)
+{
+    if (!watcher_running()) {
+        puts("dsomod is not running (/etc/init.d/S97dsomod.sh)");
+        return 1;
+    }
+    int fd = open(MENU_REQUEST, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) { puts("dsomod: cannot ask for the menu"); return 1; }
+    close(fd);
+    puts("Opening the dsomod menu ...");
+    return 0;
+}
+
+static int read_line(const char *path, char *out, size_t n)
+{
+    out[0] = 0;
+    if (read_file(path, out, n) < 0) return -1;
+    out[strcspn(out, "\r\n")] = 0;
+    return 0;
+}
+
+static int usb_list(void)
+{
+    DIR *d = opendir("/sys/bus/usb/devices");
+    if (!d) { puts("No USB host port (USB is in device mode?)"); return 0; }
+    char names[16][256]; int n = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) && n < 16) {
+        /* devices are "1-1", "1-1.2"; "usb1" are root hubs, "1-1:1.0" interfaces */
+        if (e->d_name[0] < '0' || e->d_name[0] > '9' || strchr(e->d_name, ':')) continue;
+        snprintf(names[n++], sizeof names[0], "%s", e->d_name);
+    }
+    closedir(d);
+    qsort(names, n, sizeof names[0], (int (*)(const void *, const void *))strcmp);
+    /* one line: "2 devices: AR9271 (0cf3:9271), Flash Disk (058f:6387)" */
+    char line[512]; size_t len = 0; int shown = 0;
+    for (int i = 0; i < n; i++) {
+        char base[320], vid[16], pid[16], prod[64], cls[8], p[360];
+        snprintf(base, sizeof base, "/sys/bus/usb/devices/%.63s", names[i]);
+        snprintf(p, sizeof p, "%s/idVendor", base);  read_line(p, vid, sizeof vid);
+        snprintf(p, sizeof p, "%s/idProduct", base); read_line(p, pid, sizeof pid);
+        snprintf(p, sizeof p, "%s/product", base);   read_line(p, prod, sizeof prod);
+        snprintf(p, sizeof p, "%s/bDeviceClass", base); read_line(p, cls, sizeof cls);
+        const char *what = prod[0] ? prod : !strcmp(cls, "09") ? "USB hub" : "device";
+        int w = snprintf(line + len, sizeof line - len, "%s%.24s (%s:%s)", shown ? ", " : "",
+                         what, vid, pid);
+        if (w > 0 && (size_t)w < sizeof line - len) len += w;
+        shown++;
+    }
+    if (!shown) puts("No USB devices");
+    else printf("%d device%s: %s\n", shown, shown == 1 ? "" : "s", line);
+    return 0;
+}
+
+/* ask dsomod-net for a fresh status file (as the dsomod menu does) */
+static void net_poke(void)
+{
+    int fd = open("/tmp/dsomod-net/want_status", O_WRONLY | O_CREAT, 0644);
+    if (fd >= 0) close(fd);
+    fd = open("/tmp/dsomod-net/tick", O_RDWR | O_NONBLOCK);   /* never blocks */
+    if (fd >= 0) { if (write(fd, "x\n", 2) < 0) {} close(fd); }
+}
+
+static time_t mtime(const char *p)
+{
+    struct stat st;
+    return stat(p, &st) ? 0 : st.st_mtime;
+}
+
+static int net_info(void)
+{
+    if (!file_exists(NET_TOOL)) { puts("Network mod (70-network) not installed"); return 0; }
+    if (!file_exists("/proc/sys/net/ipv4")) {
+        puts("No TCP/IP in this kernel: install the network kernel");
+        return 0;
+    }
+    if (!file_exists(NET_CONF)) {
+        puts("No network settings: put dsomod_wifi.txt on a USB stick");
+        return 0;
+    }
+    /* a status file older than 10 s: ask for a fresh one, wait up to 0.6 s
+     * (phoenix's screen stands still meanwhile) */
+    time_t before = mtime(NET_STATUS);
+    if (time(NULL) - before > 10) {
+        net_poke();
+        for (int i = 0; i < 6 && mtime(NET_STATUS) == before; i++) usleep(100000);
+    }
+
+    conf_t st = {0}, nc = {0};
+    if (conf_load(&st, NET_STATUS)) { puts("Network service not running"); return 0; }
+    conf_load(&nc, NET_CONF);
+    const char *s = conf_get(&st, "STATE", "?");
+    const char *ip = conf_get(&st, "IP", "");
+    const char *eth = conf_get(&st, "ETH", "");      /* "usb0 10.0.2.15" */
+    if (!strcmp(s, "disabled")) { puts("Network is off"); return 0; }
+    /* one line: "WiFi Home -52 dBm | http://192.168.1.20/ | SSH on" */
+    char what[80];
+    if (!strcmp(s, "connected"))
+        snprintf(what, sizeof what, "WiFi %.20s %s", conf_get(&nc, "SSID", ""), conf_get(&st, "SIGNAL", ""));
+    else if (!strcmp(s, "ap"))
+        snprintf(what, sizeof what, "AP %.20s, %s client(s)", conf_get(&nc, "SSID", ""),
+                 conf_get(&st, "CLIENTS", "0"));
+    else if (!strcmp(s, "wired"))
+        snprintf(what, sizeof what, "Wired %.*s", (int)strcspn(eth, " "), eth);
+    else if (!strcmp(s, "waiting-device"))
+        snprintf(what, sizeof what, "No network adapter plugged in");
+    else
+        snprintf(what, sizeof what, "WiFi %s", s);
+    char addr[40] = "";
+    const char *a = ip[0] ? ip : (strchr(eth, ' ') ? strchr(eth, ' ') + 1 : "");
+    snprintf(addr, sizeof addr, "%s", a);
+    addr[strcspn(addr, "/ (")] = 0;
+    if (!addr[0]) { puts(what); return 0; }
+    const char *port = conf_get(&st, "WEB_PORT", "80");
+    if (!strcmp(conf_get(&st, "WEB", "off"), "on"))
+        printf("%s | http://%s%s%s/ | SSH %s\n", what, addr, strcmp(port, "80") ? ":" : "",
+               strcmp(port, "80") ? port : "", conf_get(&st, "SSH", "off"));
+    else
+        printf("%s | %s | SSH %s\n", what, addr, conf_get(&st, "SSH", "off"));
+    return 0;
+}
+
+static int network(const char *v)
+{
+    if (!file_exists(NET_TOOL)) { puts("Network mod (70-network) not installed"); return 1; }
+    if (!file_exists(NET_CONF)) {
+        puts("No network settings: put dsomod_wifi.txt on a USB stick");
+        return 1;
+    }
+    const char *arg = !strcmp(v, "1") || !strcmp(v, "on") ? "enable" :
+                      !strcmp(v, "0") || !strcmp(v, "off") ? "disable" : NULL;
+    if (!arg) { puts("usage: dsomod native network 0|1"); return 2; }
+    fflush(stdout);
+    pid_t p = fork();
+    if (p == 0) {
+        execl(NET_TOOL, "dsomod-net", arg, (char *)NULL);
+        _exit(127);
+    }
+    int st = 0;
+    if (p < 0 || waitpid(p, &st, 0) < 0) return 1;
+    return WIFEXITED(st) ? WEXITSTATUS(st) : 1;
+}
+
+int cmd_native(int argc, char **argv)
+{
+    const char *c = argc > 1 ? argv[1] : "";
+    if (!strcmp(c, "open-menu")) return open_menu();
+    if (!strcmp(c, "usb"))       return usb_list();
+    if (!strcmp(c, "net-info"))  return net_info();
+    if (!strcmp(c, "network"))   return network(argc > 2 ? argv[2] : "");
+    fprintf(stderr, "dsomod native open-menu | usb | net-info | network 0|1\n");
+    return 2;
+}

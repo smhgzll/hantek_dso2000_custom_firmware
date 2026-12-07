@@ -43,6 +43,9 @@ static void usage(void)
         "                            (dsomod-net starts it when the network is up)\n"
         "  dsomod ssh-user           SSH login \"admin\" with the web page's password\n"
         "  dsomod scpi ['CMD'...]    SCPI to the scope app (no args: commands from stdin)\n"
+        "  dsomod phoenix-restart    restart the scope app (reloads colours, menu items)\n"
+        "  dsomod native open-menu|usb|net-info|network 0|1\n"
+        "                            what dsomod's items in phoenix's menus run\n"
         "  dsomod info\n", DSOMOD_VERSION);
 }
 
@@ -63,6 +66,8 @@ int main(int argc, char **argv)
     if (!strcmp(c, "web"))         return cmd_web(argc, argv);
     if (!strcmp(c, "ssh-user"))    return cmd_ssh_user(argc, argv);
     if (!strcmp(c, "scpi"))        return cmd_scpi(argc, argv);
+    if (!strcmp(c, "native"))      return cmd_native(argc, argv);
+    if (!strcmp(c, "phoenix-restart")) { phoenix_stop(); phoenix_start(); return 0; }
     if (!strcmp(c, "version"))     { puts(DSOMOD_VERSION); return 0; }
     usage();
     return 2;

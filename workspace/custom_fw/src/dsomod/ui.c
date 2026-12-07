@@ -760,6 +760,10 @@ int cmd_watch(int argc, char **argv)
             } else if (!have_in || !hot) usleep(250000);
             long now = now_ms();
             if (down && now - down >= hold) { launch = 1; klog("hotkey held"); }
+            if (file_exists(MENU_REQUEST)) {  /* phoenix's Utility > dsomod (native.c) */
+                unlink(MENU_REQUEST);
+                launch = 1; klog("menu asked for from phoenix");
+            }
             if (usb_trig && now - last_usb > 2000) {
                 last_usb = now;
                 if (file_exists(USB_ROOT "/dsomod_menu")) {

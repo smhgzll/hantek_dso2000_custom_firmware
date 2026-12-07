@@ -15,6 +15,7 @@
 #define COLORS_CONF   CONF_DIR "/colors.conf"
 #define SHARE_DIR     "/usr/share/dsomod"
 #define USB_ROOT      "/mnt/udisk"
+#define MENU_REQUEST  "/tmp/dsomod_menu_request"   /* watcher opens the menu (native.c) */
 #define FONT_W        8     /* font8x16.h glyph size */
 #define FONT_H        16
 
@@ -130,6 +131,9 @@ int  cmd_scpi(int argc, char **argv);
 
 /* ------------------------------------------------------------------ passwd.c */
 int  cmd_ssh_user(int argc, char **argv);
+
+/* ------------------------------------------------------------------ native.c */
+int  cmd_native(int argc, char **argv);
 
 /* ------------------------------------------------------------------ ui.c */
 int  cmd_menu(int argc, char **argv);

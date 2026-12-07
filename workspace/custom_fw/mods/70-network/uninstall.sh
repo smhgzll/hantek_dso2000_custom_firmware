@@ -17,5 +17,6 @@ fi
 # Hantek's sshd / rpcbind init scripts parked by install.sh
 for s in /etc/dsomod/parked-init/S*; do [ -f "$s" ] && mv "$s" /etc/init.d/; done
 rmdir /etc/dsomod/parked-init 2>/dev/null
+rm -f /usr/share/dsomod/menu.d/70-network.menu
 rm -rf /usr/share/dsomod-net /etc/dsomod/network.conf /etc/dsomod/ssh /etc/dsomod/web_password /tmp/dsomod-net
 true

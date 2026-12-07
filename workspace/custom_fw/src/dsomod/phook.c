@@ -30,6 +30,7 @@
  * (dlsym@GLIBC_2.34 from the build container would not load on glibc 2.23).
  *
  * pscpi.c (same .so): SCPI over a unix socket for "dsomod web".
+ * menuext.c (same .so): dsomod items in phoenix's own menus.
  */
 #define _GNU_SOURCE                    /* struct dl_phdr_info */
 #include <stdint.h>
@@ -213,6 +214,13 @@ static void *real_fn(const char *lib, const char *name)
     dl_iterate_phdr(sym_cb, &r);
     return r.addr;
 }
+
+/* for menuext.c (same .so) */
+__attribute__((visibility("hidden"))) void *phook_real_fn(const char *lib, const char *name)
+{
+    return real_fn(lib, name);
+}
+__attribute__((visibility("hidden"))) int phook_in_phoenix(void) { return g_phoenix; }
 
 /* --------------------------------------------- phoenix channel colours */
 static uint32_t chn_color(unsigned chn) __attribute__((used, noinline));

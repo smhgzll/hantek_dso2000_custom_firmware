@@ -1,0 +1,18 @@
+# dsomod items in phoenix's own side menus (nograb.so menuext.c).
+# Format: docs/NATIVE_UI_INTEGRATION.md in the repository. Local additions go in
+# /etc/dsomod/menu.d/*.menu; NATIVE_MENU=0 in /etc/dsomod/dsomod.conf turns
+# all of them off.
+
+# Utility > dsomod: opens the dsomod menu (overclock, tools, network setup)
+item
+menu = utility_menu.xml
+type = button
+text = dsomod
+exec = /usr/bin/dsomod native open-menu
+
+# Utility > USB Devices: what is plugged into the front USB port
+item
+menu = utility_menu.xml
+type = button
+text = USB Devices
+exec = /usr/bin/dsomod native usb
