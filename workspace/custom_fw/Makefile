@@ -40,6 +40,8 @@ dsomod: image
 	mkdir -p build/generated/60-dsomod/usr/bin build/generated/60-dsomod/usr/lib/dsomod
 	cp build/dsomod/dsomod build/generated/60-dsomod/usr/bin/dsomod
 	cp build/dsomod/nograb.so build/generated/60-dsomod/usr/lib/dsomod/nograb.so
+	mkdir -p build/generated/60-dsomod/usr/share/dsomod/fx2lafw
+	cp firmware/fx2lafw/*.fw firmware/fx2lafw/COPYING build/generated/60-dsomod/usr/share/dsomod/fx2lafw/
 
 # Network kernel (kernel/build.sh net) from Hantek's GPL source
 # (../extracted/sources/SourceCode/linux_220412.tar.gz); ~1.3GB build tree.
