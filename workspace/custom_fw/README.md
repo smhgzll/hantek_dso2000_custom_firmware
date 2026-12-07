@@ -7,13 +7,15 @@ package.
 ```text
 custom_fw/
 ├── config.mk          FW_VERSION, BASE_FW (official base), MODS (mods to include)
-├── Makefile           make / make upk / make backup / make uninstall / make kernel / make kernel-upk / make emu / make shell
+├── Makefile           make / make upk / make backup / make uninstall / make kernel / make kernel-upk / make release / make test-native / make emu / make shell
 ├── mods/NN-name/      one folder per mod: mod.conf, rootfs/ (copied under / on the scope),
 │                      preinstall.sh, install.sh, uninstall.sh (optional, sourced on the scope)
-├── src/dsomod/        C source: menu (fb + evdev), overclock, EEPROM, watcher, web UI, SCPI, kernel flasher
+├── src/dsomod/        C source: menu (fb + evdev), overclock, EEPROM, watcher, web UI, SCPI, kernel flasher;
+│                      nograb.so (phoenix hooks: keypad, colors, SCPI, items in phoenix's menus)
 ├── kernel/            network kernel: config fragments, patches, build, module staging
 ├── templates/         do_update.sh templates (install / uninstall / backup / kernel)
 ├── scripts/mkpkg.sh   assembles the package folder → tools/upk_build.sh → round-trip check
+├── scripts/release_files.sh  out/SHA256SUMS + out/compatibility.json (make release)
 ├── emu/               QEMU emulators (versatilepb here, suniv/ = model of the scope's SoC; see emu/README.md)
 ├── docs/NETWORK.md    network and kernel design notes
 ├── build/             (generated)
@@ -55,6 +57,25 @@ make shell      # shell inside the container
 
 To add a mod: create `mods/NN-name/`, add it to `MODS` in `config.mk`, run `make upk`.
 
+## Items in phoenix's own menus
+
+dsomod adds items to phoenix's side menus (`nograb.so`, `src/dsomod/menuext.c`), so the
+scope's own interface stays in use:
+
+| Menu | Item | What it does |
+|---|---|---|
+| Utility, page 2 | dsomod | opens the dsomod menu |
+| Utility, page 2 | USB Devices | lists the USB devices, in one line |
+| Utility, page 3 | Network | Off / On (70-network) |
+| Utility, page 3 | Net Info | network state, address, web page, SSH (70-network) |
+
+The items come from `/usr/share/dsomod/menu.d/*.menu` (installed by the mods) and
+`/etc/dsomod/menu.d/*.menu` (your own). They run `dsomod native ...` commands and show
+the answer as phoenix's own message. `NATIVE_MENU=0` in `/etc/dsomod/dsomod.conf` turns
+them all off, and `NATIVE_MENU_DEBUG=1` logs to `/tmp/dsomod-menuext/log`. After a
+change, run `dsomod phoenix-restart`. Details, the file format and the test:
+[docs/NATIVE_UI_INTEGRATION.md](../../docs/NATIVE_UI_INTEGRATION.md).
+
 ## dsomod menu
 
 Ways to open it (phoenix is stopped; on exit the scope reboots, or with
@@ -63,6 +84,7 @@ Ways to open it (phoenix is stopped; on exit the scope reboots, or with
 * Put an empty file named **`dsomod_menu`** in the root of a USB stick and plug it in
   (the menu opens within 2 s; the file is renamed to `dsomod_menu.used`).
 * From the USB console: `dsomod menu`.
+* From phoenix: **Utility → page 2 → dsomod**.
 * From the front panel: **hold the Menu key for 3 s** (`/etc/dsomod/dsomod.conf` →
   `HOTKEY=1`, `HOTKEY_HOLD_MS=3000`; `HOTKEY=0` turns it off). When the menu opens it waits
   until the key is released, so the held key does nothing in the menu. After the first key

@@ -11,6 +11,16 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [kernel.md](kernel.md) | Why the kernel had to change; how the network kernel is configured, patched and built; how it is written to the scope and put back |
 | [adding-drivers.md](adding-drivers.md) | Step by step: add a USB WiFi or Ethernet driver |
 | [emulator.md](emulator.md) | The QEMU emulators: what they model, how to run them, how to test packages and kernels before they reach a real scope |
+| [NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md) | How dsomod puts its items in phoenix's own menus, the `menu.d` format, how to test an item |
+| [PHOENIX_HOOKS.md](PHOENIX_HOOKS.md) | Every hook into phoenix, the checks that guard it, and how to turn it off |
+| [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) | What is done, where it is in the menus, and what was tested in the emulator and on a real scope |
+| [ROADMAP.md](ROADMAP.md) | The phases of the work and the rules every feature follows |
+| [COMPATIBILITY.md](COMPATIBILITY.md) | Models, phoenix and kernel versions, NAND chips, USB adapters |
+| [COMMUNITY_MODS.md](COMMUNITY_MODS.md) | The community's mods and fixes and how each one relates to dsomod |
+| [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | Known problems that are not fixed yet |
+| [BENCHMARKS.md](BENCHMARKS.md) | Measured numbers, real scope and emulator kept apart |
+
+The changes from version to version are in the [CHANGELOG](../CHANGELOG.md).
 
 Paths are given from the repository root. "The scope" means a Hantek DSO2C10, DSO2C15,
 DSO2D10 or DSO2D15. Hantek's internal name for this family is `dso3kb`, which is why every

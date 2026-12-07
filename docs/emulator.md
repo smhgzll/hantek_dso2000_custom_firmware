@@ -144,6 +144,20 @@ QEMU device). The key names are listed in
 [emu/suniv/README.md](../workspace/custom_fw/emu/suniv/README.md). Stop
 phoenix before you push large files: it fills the console with messages.
 
+### Regression tests
+
+`suniv/tests/` holds tests that drive the emulated front panel. With dsomod installed in
+the emulated NAND:
+
+```sh
+podman exec dsomod-suniv python3 -u suniv/tests/native_menu.py   # or: make test-native
+```
+
+`native_menu.py` checks dsomod's items in phoenix's Utility menu
+([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md)) and phoenix's own items next to
+them. It takes about five minutes, restarts phoenix three times and puts the settings
+back at the end. Its exit status is the number of failed checks.
+
 ## Installing a package
 
 Exactly as on the scope, through the Update menu:

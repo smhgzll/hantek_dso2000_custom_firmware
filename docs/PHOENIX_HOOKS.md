@@ -1,0 +1,118 @@
+# Hooks into phoenix
+
+`phoenix` is Hantek's scope application (`/dso/app/phoenix`). Its GUI library is
+`libanolis` (`/dso/lib/libanolis.so.0`). dsomod does not change either file on flash. All
+its changes happen in memory, from `nograb.so`, which the 60-dsomod mod loads into phoenix
+with `LD_PRELOAD`. The install adds two lines to `/dso/app/app`, the script that starts
+phoenix, and the uninstall removes them.
+
+This page lists every hook and what protects it.
+
+## What dsomod was built against
+
+| File | From | SHA-256 |
+|---|---|---|
+| `/dso/app/phoenix` | official update 20250418 | `bae89011b8b9b7061caa798e39adb87e304f5cc036166dec68d7eade8c1fa856` |
+| `/dso/lib/libanolis.so.0.0.0` | official update 20250418 | `272745a70c1263fae0354a754599c89d6940c0e1d2371a97cf1a7462ec8412c6` |
+
+The main dsomod package installs this phoenix and libanolis. Hooks that use fixed
+addresses check phoenix's code at those addresses first. With any other build they do
+nothing (see the tables). Hooks that only use exported function names work as long as
+those functions exist and behave the same.
+
+## Kinds of hook
+
+1. **Interposed functions**: `nograb.so` exports a function with the same name as one in
+   libanolis or libc. phoenix and libanolis call it through the PLT, so the dsomod
+   function runs first. It finds the real one in libanolis's own `DT_HASH` symbol table
+   (`phook_real_fn`) and calls it. `dlsym` is not used: the build container's glibc would
+   tie it to `GLIBC_2.34`, and the scope has 2.23.
+2. **Code patches**: two phoenix functions are replaced by a jump, after every word of
+   their code has been compared with the expected code.
+3. **Calls into phoenix**: the SCPI thread calls phoenix functions at fixed addresses,
+   after checking the instructions and literals it relies on.
+
+`nograb.so` checks `/proc/self/exe` when it loads. In any process other than
+`/dso/app/phoenix` it does nothing. Programs started by phoenix inherit `LD_PRELOAD`,
+and this check keeps the hooks out of them.
+
+## Interposed functions
+
+| Function | File | What dsomod does | Off when |
+|---|---|---|---|
+| `ioctl` | nograb.c | `EVIOCGRAB` returns 0 without grabbing the keypad. Everything else goes to the kernel. | never (needed for the menu hotkey) |
+| `anolis_wave_plot_create` | phook.c | sets the grid color on each new wave area | no `GRID=` in colors.conf |
+| `anolis_wave_plot_backgroud` | phook.c | paints the black pixels of the wave background with `BG`; starts the SCPI thread once | no `BG=`; SCPI: checks below |
+| `anolis_mmap_create` | phook.c | recolors channel pictures in `res_drawable.bin` while it is mapped | no channel color set |
+| `anolis_picture_create_with_file` | phook.c | recolors channel pictures loaded from `res/drawable/*.ico` | no channel color set |
+| `util_xml_parser_create` | menuext.c | serves a copy of a menu file with dsomod items added | `NATIVE_MENU=0`, no items for this menu |
+| `anolis_menu_builder_build_with_rootpath` | menuext.c | after the build: finds, checks, renumbers the dsomod items | as above |
+| `anolis_menu_set_on_options_item_selected` | menuext.c | puts the dsomod dispatcher in front of phoenix's callback | `NATIVE_MENU=0` |
+| `anolis_menu_set_item_status` | menuext.c | passes through; with `NATIVE_MENU_DEBUG=1` logs changes to dsomod items | always passes through |
+| `anolis_menu_turn_page`, `anolis_menu_turn_page_num` | menuext.c | pass through; with `NATIVE_MENU_DEBUG=1` log the page | always pass through |
+
+The menu hooks are described in [NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md).
+
+## Code patches (phook.c)
+
+| Address | phoenix function | Checked | Patch |
+|---|---|---|---|
+| `0x71d78` | channel → color, used for traces | 11 words (code and literals) | `ldr pc, [pc, #-4]` → `chn_color()` |
+| `0x71ef8` | channel → color, used for labels, markers, menus | 18 words | same |
+
+Both are patched only if both match and lie in the same page. Otherwise neither is
+patched. The patch is made only when a channel color is set in
+`/etc/dsomod/colors.conf`. `chn_color()` returns phoenix's own palette color for channels
+without a setting. Data addresses used: settings `0x9976cc` (color index at `+36+ch`) and
+palette `0xcb1b4+52`.
+
+## Calls into phoenix (pscpi.c)
+
+SCPI over the network (`dsomod web`, port 5025) runs phoenix's own SCPI parser from a
+dsomod thread. It uses these addresses:
+
+| Address | What it is |
+|---|---|
+| `0x191d4`, `0x192a0`, `0x19c3c`, `0x1a428`, `0x1a998` | PLT stubs: `anolis_default_event_source`, `pthread_detach`, `anolis_event_src_unlock`, `anolis_event_src_lock`, `pthread_create` |
+| `0xaaf7c` | `SCPI_Input(ctx, buf, len)` (j123b567's scpi-parser) |
+| `0x94684` | phoenix's SCPI setup, which normally runs on the first USB connection |
+| `0x9a6450`, `0x9a6488`, `0x9ae430+0xbb0` | SCPI output struct, parser context, "set up" flag |
+
+Before it starts, it checks 40 words in the PLT stubs, in the USB SCPI thread
+(`0x8dbe4`) and in the setup function. If any word differs, the thread does not start
+and phoenix behaves as stock.
+
+The fast measurement command `#MEAS` (used by the web page) uses another set of
+addresses: `0x33930`, `0x543c4`, `0x9313c`, `0x31d28`, `0x541b8`, `0x5af1c`, `0x544d0`
+and data at `0x98ce90` and `0xea838`. They are checked by a second table of 42 words. If
+it does not match, `#MEAS` answers "measurements off" and plain SCPI still works. The
+details are in the comment at the top of `pscpi.c`.
+
+## Files phoenix is pointed to
+
+| Path | Written by | Why |
+|---|---|---|
+| `/tmp/dsomod-menuext/<menu>.xml` | menuext.c | menu file with dsomod items (rewritten at each build) |
+| `/tmp/dsomod-menuext/log` | menuext.c | menu log, below 32 KB |
+| `@dsomod-scpi` (abstract unix socket) | pscpi.c | SCPI requests from `dsomod web` |
+
+## Turning hooks off
+
+| What | How |
+|---|---|
+| everything | uninstall 60-dsomod (removes the `LD_PRELOAD` lines from `/dso/app/app`) |
+| menu items | `NATIVE_MENU=0` in `/etc/dsomod/dsomod.conf`, then `dsomod phoenix-restart` |
+| colors | `dsomod colors reset`, then restart phoenix |
+| network SCPI | stop the network (`dsomod-net disable`); the thread still waits on its socket but nothing connects |
+
+## Adding a hook
+
+* Prefer interposing an exported libanolis or libc function to patching phoenix code.
+* If an address is unavoidable, check the code and literals you rely on before using it,
+  as `code_is()` and `CHECK[]` do. If the check fails, do nothing.
+* Never call `stat`, `dlsym` or other functions that bind to a glibc newer than 2.23. The
+  `make` target checks `nograb.so`'s symbol versions and fails the build.
+* Keep work on phoenix's UI thread short. Anything slow belongs in a separate process or
+  thread.
+* Write the hook into the tables above, and test it in the suniv emulator
+  ([emulator.md](emulator.md)) before it goes into a package.

@@ -1,0 +1,89 @@
+# Roadmap
+
+The aim is not a separate scope application. The scope should keep Hantek's own interface,
+with new features in the menus where a user would look for them:
+
+* logic analyzer under Decode;
+* FFT additions under Math;
+* new measurements under Measure;
+* Bode plot under the generator;
+* persistence under Acquire/Display;
+* waveform transfer under Save/Recall.
+
+The dsomod menu stays a small menu for system matters: overclock, backups, mods,
+developer tools. How features get into phoenix's menus:
+[NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md).
+
+What is already done, item by item: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+
+## Rules for every feature
+
+1. Check what already exists and whether the hardware can do it: an ARM926 at 408 MHz with
+   no FPU, 64 MB RAM, one USB controller, and an FPGA whose registers are only partly
+   known.
+2. Find the phoenix menu it belongs to and the point where phoenix can be extended. Use
+   the first possible way: a native menu item; an overlay opened from a native item; a
+   dsomod screen opened from a native item; the web page; the dsomod menu.
+3. Build it, test it in the suniv emulator, run the regression tests, document it, build
+   the packages.
+4. No menu item for a feature that does not work yet. No made-up test results,
+   benchmarks or hardware support claims. An emulator test is not a hardware test.
+5. Kernel, bootloader, FPGA and calibration changes go in separate packages that the user
+   installs by hand after a backup. Nothing writes to a real scope automatically.
+6. No Hantek firmware files and no personal calibration data in the repository or in CI
+   artifacts.
+
+## Phases
+
+### Phase 1: native menu infrastructure (in progress)
+
+| Item | State |
+|---|---|
+| Menu extension API (`menu.d` files) | done, emulator-tested |
+| Firmware checks | done for all hooks (code/literal checks for fixed addresses; exported names for menus) |
+| Native menu injection | done (copy of the menu file with items appended) |
+| Callback hooks | done (dispatcher in front of phoenix's callback) |
+| Shared state | choice items read `KEY=VALUE` setting files; done for the current needs |
+| Native rendering (overlays over phoenix) | **not started** |
+| Input handling | phoenix's own buttons only; no new keys or knob handling yet |
+| QEMU native menu tests | done (`emu/suniv/tests/native_menu.py`) |
+| Fallbacks | done (stock menu on any mismatch, `NATIVE_MENU=0`) |
+| First items | Utility: `dsomod`, `USB Devices`, `Network`, `Net Info` |
+
+Left in phase 1: test the items on a real scope; a way to draw over phoenix's screen
+(overlay), which several later features need; tests for menus other than Utility.
+
+### Phase 2: stability and community fixes
+
+Forum fixes (generator calibration, USB lock fix; see
+[COMMUNITY_MODS.md](COMMUNITY_MODS.md)), NAND health and recovery, backup and restore,
+a phoenix watchdog, Quick Fetch (fast waveform transfer), a USB health check, security
+(first-boot password instead of `admin`, CSRF review).
+
+### Phase 3: USB and networking
+
+More WiFi drivers, USB Ethernet (already in, emulator-tested), USB networking gadget,
+USB hubs, USB keyboard/mouse, NTP and mDNS, more Utility items.
+
+### Phase 4: logic analyzer
+
+FX2LP capture, Decode menu integration, D0–D7, digital traces in phoenix's wave area,
+more protocols, a web logic analyzer, PulseView, a virtual analyzer in QEMU.
+
+### Phase 5: more instruments
+
+Math/FFT, Bode plot, AWG editor, Acquire additions, persistence, measurement statistics,
+data logger, pass/fail.
+
+### Phase 6: web analyzer
+
+Binary waveform API, waveform drawing in the browser, FFT, waterfall, virtual channels,
+reports, an SDK.
+
+### Phase 7: experiments
+
+SDR, analog TV, USB audio, curve tracer, external ESP32/RP2040, several scopes together,
+segmented memory, a plugin platform.
+
+Phases 2–7 have not been started. Each phase will be split into features that can be
+released on their own.

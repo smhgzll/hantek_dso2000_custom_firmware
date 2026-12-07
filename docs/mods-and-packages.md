@@ -60,8 +60,8 @@ The mods in this repository:
 | `30-date-daemon` | `/usr/bin/date_daemon`, `/etc/init.d/S99_Date_Daemon.sh` | uninstall (one line) |
 | `35-factory-reset-daemon` | `reset_daemon`, init script | uninstall |
 | `40-small-english-font` | replacement font (not in the repository: you add it) | preinstall (keeps the stock font), uninstall (puts it back) |
-| `60-dsomod` | init script, backup script, default settings; the build adds the `dsomod` binary and `nograb.so` | install, uninstall |
-| `70-network` | `dsomod-net`, init script, DHCP script, example settings file; the build adds kernel modules and firmware | install, uninstall |
+| `60-dsomod` | init script, backup script, default settings, Utility menu items (`menu.d/60-dsomod.menu`); the build adds the `dsomod` binary and `nograb.so` | install, uninstall |
+| `70-network` | `dsomod-net`, init script, DHCP script, example settings file, Utility menu items (`menu.d/70-network.menu`); the build adds kernel modules and firmware | install, uninstall |
 
 ### How mkpkg.sh packs a mod
 
@@ -133,8 +133,12 @@ kernel package needs (`/etc/dsomod/kernel`, `kernel_orig.uImage`, `kernel_instal
    echo 'rm -f /usr/bin/hello' > mods/50-hello/uninstall.sh
    ```
 2. Add `50-hello` to `MODS` in `config.mk`.
-3. Run `make upk`. The build prints `[ok] verified dso3kb_dsomod_<version>.upk`.
-4. Install the package in the emulator ([emulator.md](emulator.md)) and check
+3. If the mod has something the user should reach from the scope, give it an item in
+   the phoenix menu where it belongs: `mods/50-hello/rootfs/usr/share/dsomod/menu.d/50-hello.menu`,
+   and an `rm -f` of that file in `uninstall.sh`. The format and the rules for the
+   command are in [NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md).
+4. Run `make upk`. The build prints `[ok] verified dso3kb_dsomod_<version>.upk`.
+5. Install the package in the emulator ([emulator.md](emulator.md)) and check
    `/etc/dsomod/install.log`. Then install the uninstall package and check that nothing
    is left behind.
 

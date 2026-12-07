@@ -83,7 +83,8 @@ def utility_items(c):
 
 def current_page(lg):
     """page shown after the last Utility build (the shim logs "page N" with
-    NATIVE_MENU_DEBUG=1; phoenix puts a rebuilt menu back on its old page)"""
+    NATIVE_MENU_DEBUG=1 after the page key and anolis_menu_turn_page_num;
+    a fresh build starts on page 0)"""
     i = lg.rfind('utility_menu.xml')
     pages = re.findall(r'^page (\d+)$', lg[i:] if i >= 0 else lg, re.M)
     return int(pages[-1]) if pages else 0

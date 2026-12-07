@@ -12,7 +12,7 @@ DSO2D10 and DSO2D15 (firmware family `dso3kb`). It installs through the scope's 
 - custom trace colours.
 
 > [!IMPORTANT]
-> **Early stage.** This is the first release (0.1.0), and the project is not mature yet.
+> **Early stage.** The project is at version 0.x and is not mature yet.
 > It has been tested on only one real scope, so expect bugs, and expect features and
 > packages to change between versions. Use it only if you are prepared to recover your
 > scope yourself.
@@ -68,11 +68,27 @@ model names are trademarks of their owners.
 
 ## Features
 
+### In the scope's own menus
+
+New features go into phoenix's own side menus, so the scope keeps Hantek's interface:
+
+- **Utility → dsomod** opens the dsomod menu.
+- **Utility → USB Devices** lists what is plugged into the USB port.
+- **Utility → Network** turns the network off or on, and **Net Info** shows its state,
+  address and web page.
+
+These are new in 0.2.0. They are tested in the emulator only, not yet on a real scope.
+Mods can add their own items; see
+[docs/NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md). What is done and what is
+planned: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md),
+[docs/ROADMAP.md](docs/ROADMAP.md).
+
 ### dsomod menu (on the scope)
 
 To open the menu, do one of these:
 - hold the **MENU** key for 3 seconds;
-- plug in a USB stick that has an empty file named `dsomod_menu` in its root.
+- plug in a USB stick that has an empty file named `dsomod_menu` in its root;
+- choose **Utility → dsomod** (page 2).
 
 | Control | Action |
 |---|---|
