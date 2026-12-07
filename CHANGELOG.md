@@ -24,7 +24,11 @@ emulator only, not on a real scope yet. The network kernel did not change.
 * **Network over the back USB port** (`USB_NET=ecm` or `rndis`, `USB_NET_IP`): the PC
   gets a network adapter next to USBTMC, and an address from the scope. Not tested with
   a PC. It cannot run together with the USB serial console (the USB controller has too
-  few endpoints for both), so it is refused while the console is on.
+  few endpoints for both), so turning one on turns the other off.
+* dsomod menu → Tools → **Back USB port** replaces *USB serial console*: USBTMC with the
+  serial console, with network (ECM or RNDIS), or alone. `dsomod usbport` does the same
+  from a console. `USB_NET=ecm|rndis` in `dsomod_wifi.txt` turns the console off by
+  itself; a file without a `USB_NET` line keeps the setting.
 * **More WiFi drivers**: `rtl8xxxu` (RTL8188CUS, RTL8192CU/EU, RTL8723AU/BU) and
   `mt7601u` (MT7601U), with their firmware from linux-firmware. They load, but no such
   dongle has been tried. RTL8188EUS (TL-WN722N v2/v3, TL-WN725N) still does not work.
@@ -33,9 +37,11 @@ emulator only, not on a real scope yet. The network kernel did not change.
 
 ### Fixed
 
-* dsomod menu → Tools → USB serial console **Off** now really keeps the console out of
+* Turning the USB serial console **off** in the dsomod menu now really keeps it out of
   the USB gadget. Before, only the login prompt was removed: the scope's `rcS` runs
   `S30_usb_serial.sh` whether or not it is executable.
+* A USB serial console that was turned off stays off when the dsomod package is installed
+  again. Before, the package put back its files and the console was on again.
 
 ## 0.4.0 (not released yet)
 

@@ -117,7 +117,7 @@ The menu has these pages:
 - **Tools**
   - full system backup to USB;
   - logs and system info to USB;
-  - USB serial console on/off;
+  - back USB port: USBTMC with the serial console, with network (ECM or RNDIS), or alone;
   - reset the scope's UI settings;
   - display colours (CH1, CH2, Math, grid, background);
   - reboot.
@@ -183,8 +183,9 @@ The stock kernel has no TCP/IP, so networking needs `dso3kb_dsomod_kernel_net.up
   from the internet; the scope answers to `http://<hostname>.local/` and announces its
   web page, SSH and SCPI.
 - **Network over the back USB port** (0.5.0, `USB_NET=ecm` or `rndis`, not tested with a
-  PC yet): a cable to a PC is enough for the web page, SSH and SCPI. It cannot be used
-  while the USB serial console is on.
+  PC yet): a cable to a PC is enough for the web page, SSH and SCPI. The USB serial
+  console and this network do not fit on the port together, so turning one on turns the
+  other off (dsomod menu → Tools → Back USB port).
 
 ### Bundled community mods
 

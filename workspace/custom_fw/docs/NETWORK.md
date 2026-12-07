@@ -63,7 +63,7 @@ WEB=1                # web page (http://<scope>/), on by default
 #NTP_SERVER=pool.ntp.org
 #TIMEZONE=+03:00     # or a POSIX TZ string: CET-1CEST,M3.5.0,M10.5.0/3
 #MDNS=1              # <hostname>.local and DNS-SD services (on by default)
-#USB_NET=ecm         # network over the back USB port: ecm (Linux, macOS) or rndis (Windows); not with the USB console
+#USB_NET=ecm         # network over the back USB port: ecm (Linux, macOS) or rndis (Windows); turns the USB console off
 #USB_NET_IP=192.168.7.1
 ```
 
@@ -307,24 +307,39 @@ to "interface association" (0xEF/2/1), stable MAC addresses (`/etc/dsomod/usbnet
 for RNDIS, Microsoft OS descriptors so that Windows picks its RNDIS driver by itself.
 `dsomod-net` then gives the gadget's interface its address and starts `udhcpd`; it does not
 treat that interface as a wired adapter. A change of `USB_NET` takes effect at the next
-start.
+start. A `dsomod_wifi.txt` without a `USB_NET` line keeps the setting it has.
 
-**Not with the USB serial console.** The USB controller has 5 IN endpoints for all
+**The console or the network, not both.** The USB controller has 5 IN endpoints for all
 functions together. `gtmc` takes 2, ECM/RNDIS 2, the console (`acm`) 2. With all three the
 gadget did not start in the emulator (`usb_ep_autoconfig for ep_int_in failed`,
 `failed to start g1: -19`): no USBTMC, no console, and the front port found no devices
-either. So `S30usbnet.sh` adds nothing while the console is on, or while any other function
-is in the gadget, and the status says why (`USBNET_OFF=`, dsomod menu → Network). Turn
-the console off in dsomod menu → Tools → USB serial console first. (Since 0.5.0 that
-switch really keeps the console's function out of the gadget; before, the stock `rcS`
-ran the script anyway and only the login was gone.)
+either. So turning one on turns the other off:
+
+* dsomod menu → Tools → **Back USB port**: *USBTMC + serial console*, *USBTMC + network
+  (ECM)*, *USBTMC + network (RNDIS)* or *USBTMC only*, then restart. The network choices
+  say "no net kernel" or "no 70-network" when they cannot work.
+* From a console or SSH: `dsomod usbport console|ecm|rndis|usbtmc` (`dsomod usbport`
+  alone shows the setting, and what runs until the restart).
+* `USB_NET=ecm` or `rndis` in `dsomod_wifi.txt` turns the console off by itself, on the
+  network kernel. The result line in `dsomod_wifi.txt.applied` says so.
+
+Turning the console off removes the execute bit of `/etc/acm_module/acm_gadget.sh` and
+`/etc/init.d/S30_usb_serial.sh`, and its login from `/etc/inittab`. It stays off when the
+dsomod package is installed again. If both are on anyway (files changed by hand),
+`S30usbnet.sh` adds nothing: the console wins, and the status says why (`USBNET_OFF=`,
+dsomod menu → Network). It adds nothing either while any other function is in the
+gadget.
 
 Tested in the emulator (its USB controller works only as a host, so no PC was connected):
 with the console off, the gadget started with `ecm.usb0` and `gtmc.0`, `usb0` got
 `192.168.7.1/24` and `udhcpd`, and a QEMU USB network adapter on the front port became
 `usb1` and got its address by DHCP as before. With the console on, `USB_NET=ecm` was
-refused and the gadget started as stock (`acm.0`, `gtmc.0`). Not tested: a PC on the back
-port (Linux, macOS, Windows), USBTMC from a PC while the network function is in.
+refused and the gadget started as stock (`acm.0`, `gtmc.0`). Switching (dsomod menu and
+`dsomod usbport`): console → ECM gave `ecm.usb0` + `gtmc.0` and no login on `ttyGS0` after
+the restart, ECM → console gave `acm.0` + `gtmc.0` back; `USB_NET=rndis` in a
+`dsomod_wifi.txt` turned the console off; reinstalling the 0.5.0 package with ECM set kept
+the console off and ECM on. Not tested: a PC on the back port (Linux, macOS, Windows),
+USBTMC from a PC while the network function is in.
 
 ## Phases
 

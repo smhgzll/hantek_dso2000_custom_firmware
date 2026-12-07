@@ -58,7 +58,7 @@ the back port (`USB_NET`) uses it as device.
 | USB stick (FAT) | usb-storage | works (updates and backups use it) |
 | USB hub | hub | emulator only (QEMU usb-hub with stick and network) |
 | USB keyboard, mouse | usbhid (stock kernel) | emulator only (QEMU usb-kbd, usb-mouse; [USB_INPUT.md](USB_INPUT.md)) |
-| PC on the back port, network (`USB_NET=ecm` / `rndis`) | ECM / RNDIS gadget (network kernel) | not tested with a PC; not together with the USB serial console |
+| PC on the back port, network (`USB_NET=ecm` / `rndis`) | ECM / RNDIS gadget (network kernel) | not tested with a PC; not together with the USB serial console (turning one on turns the other off) |
 
 Adding another driver: [adding-drivers.md](adding-drivers.md).
 

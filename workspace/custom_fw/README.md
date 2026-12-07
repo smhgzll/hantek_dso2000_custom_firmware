@@ -135,7 +135,9 @@ phoenix during the test, otherwise no events are seen).
 * Restore from USB backup: checks `dsomod_restore.txt` and shows the plan; after a
   confirmation it restores (the same script as the restore package)
 * Logs + system info → USB (quick)
-* USB serial console ON/OFF
+* Back USB port: USBTMC + serial console, USBTMC + network (ECM or RNDIS), or USBTMC only.
+  The console and the network do not fit together, so choosing one turns the other off
+  (`dsomod usbport`; takes effect after a restart)
 * Reset scope UI settings (`/data/setup/last.pho`, `/dso/etc/aslf/*`)
 * Display colors (below)
 * Reboot
@@ -221,6 +223,9 @@ not `admin`). Details: [docs/SECURITY.md](../../docs/SECURITY.md).
 * **USB keyboard and mouse:** `dsomod usbkeys` (started at boot; `USB_KEYS=0` in
   `dsomod.conf` turns it off) makes them work the front panel
   ([docs/USB_INPUT.md](../../docs/USB_INPUT.md)).
+* **Back USB port:** `dsomod usbport [console|ecm|rndis|usbtmc]`: USBTMC with the serial
+  console, with network, or alone (after a restart). Turning one on turns the other off
+  (`docs/NETWORK.md` → "Network over the back USB port").
 
 ## Network kernel (optional, separate package)
 

@@ -80,10 +80,9 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
 * **Network over the back USB port (`USB_NET`) has not been tested with a PC**, and not at
   the same time as the USB serial console: they do not fit in the USB controller together
   (see [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#network-over-the-back-usb-port-phase-3-050-not-tested-with-a-pc)).
-  With the console on, `USB_NET` is refused. If the back port misbehaves with `USB_NET`
-  on, set `USB_NET=0` (a new `dsomod_wifi.txt`, or by hand) and restart.
-* Turning the USB serial console off or on in the dsomod menu and then reinstalling the
-  dsomod package turns it on again: the package puts back its files.
+  Turning the network on turns the console off, and the other way round (dsomod menu →
+  Tools → Back USB port). If the back port misbehaves with `USB_NET` on, choose the
+  console or *USBTMC only* there (or `dsomod usbport console`) and restart.
 * NTP: the change to and from summer time (POSIX TZ rules) was not tested; the clock is
   set from the rule that applies at the moment of the request. Time Sync works only as a
   WiFi client or wired, not as an access point.

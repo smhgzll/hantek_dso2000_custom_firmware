@@ -37,7 +37,7 @@ Last updated for version 0.5.0 (not released yet).
 | Guided restore (settings, identity, calibration, EEPROM, `/dso`, kernel) | separate restore package; dsomod menu → Tools → Restore | yes | not yet | restore |
 | Generator calibration (reset, compute, write file and EEPROM) | separate gencal package; `dsomod gencal` | yes (the emulator has no generator output) | not yet | gencal |
 | `dsomod eeprom-write` (own serial only, changed bytes, read back) | console, SSH; used by restore and gencal | yes (no write delay modelled) | not yet | 60-dsomod |
-| USB serial console | dsomod menu → Tools | yes | not yet (the user's scope already had DavidAlfa's) | 10-usb-console |
+| USB serial console | dsomod menu → Tools → Back USB port | yes | not yet (the user's scope already had DavidAlfa's) | 10-usb-console |
 | Trace, grid, background colors | dsomod menu → Tools → Display colors; web page | yes | not yet in phoenix; the panel's red/blue swap was found on the DSO2D15 | 60-dsomod |
 | Network kernel (TCP/IP, USB WiFi/Ethernet drivers) | separate kernel package | yes | **yes** (DSO2D15) | kernel_net |
 | WiFi client, TL-WN722N v1 (AR9271) | `dsomod_wifi.txt` on a USB stick; dsomod menu → Network | yes (real dongle passed through) | **yes** (DSO2D15) | 70-network |
@@ -52,7 +52,7 @@ Last updated for version 0.5.0 (not released yet).
 | Time from NTP (`NTP=1`, `TIMEZONE`, every 6 h) | `dsomod_wifi.txt`; automatic | yes (local test server; `pool.ntp.org` through QEMU) | not yet | 60-dsomod + 70-network |
 | mDNS: `<hostname>.local`, web/SSH/SCPI announced | automatic with the network; `MDNS=0` | yes (unicast queries from the host) | not yet | 70-network |
 | USB keyboard and mouse work the front panel | front USB port; `USB_KEYS=0`, `usbkeys.conf` | yes (QEMU usb-kbd, usb-mouse) | not yet | 60-dsomod |
-| Network over the back USB port (`USB_NET=ecm`/`rndis`) | `dsomod_wifi.txt`; refused with the USB console on | the scope's side only (the emulator's USB controller cannot be a device; no PC) | not yet | 70-network |
+| Network over the back USB port (`USB_NET=ecm`/`rndis`) | dsomod menu → Tools → Back USB port; `dsomod_wifi.txt`; `dsomod usbport` (turns the USB console off) | the scope's side only (the emulator's USB controller cannot be a device; no PC) | not yet | 70-network |
 | WiFi drivers `rtl8xxxu`, `mt7601u` (+ firmware) | plug in | the modules load; no dongle | not yet | 70-network |
 
 ### Notes on the new items
@@ -126,8 +126,10 @@ input device, so phoenix cannot tell them from the real keys.
 
 **Network over the back USB port.** Not together with the USB serial console (USB
 endpoints; [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#network-over-the-back-usb-port-phase-3-050-not-tested-with-a-pc)).
-Since 0.5.0 the console's Off switch in the dsomod menu really keeps its function out of
-the USB gadget.
+Turning one on turns the other off (dsomod menu → Tools → Back USB port, `dsomod
+usbport`, or `USB_NET=` in `dsomod_wifi.txt`), and the choice survives a reinstall of the
+package. Since 0.5.0 the console's Off switch really keeps its function out of the USB
+gadget.
 
 ### Test results
 
