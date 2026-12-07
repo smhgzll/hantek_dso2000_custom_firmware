@@ -9,6 +9,8 @@
  *   dsomod native usb           USB devices on the front port
  *   dsomod native net-info      network state, address, web page
  *   dsomod native network 0|1   network off / on (dsomod-net disable / enable)
+ *   dsomod native quick-save    the waveform record -> USB stick, in the
+ *                               background (wave.c); a toast says when done
  */
 #include "dsomod.h"
 #include <dirent.h>
@@ -201,6 +203,7 @@ int cmd_native(int argc, char **argv)
     if (!strcmp(c, "usb"))       return usb_list();
     if (!strcmp(c, "net-info"))  return net_info();
     if (!strcmp(c, "network"))   return network(argc > 2 ? argv[2] : "");
-    fprintf(stderr, "dsomod native open-menu | usb | net-info | network 0|1\n");
+    if (!strcmp(c, "quick-save")) return wave_quick_save_bg();
+    fprintf(stderr, "dsomod native open-menu | usb | net-info | network 0|1 | quick-save\n");
     return 2;
 }

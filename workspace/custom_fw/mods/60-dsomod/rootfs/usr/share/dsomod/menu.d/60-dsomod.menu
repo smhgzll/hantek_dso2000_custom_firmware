@@ -16,3 +16,12 @@ menu = utility_menu.xml
 type = button
 text = USB Devices
 exec = /usr/bin/dsomod native usb
+
+# Save/Recall > Quick Save: the whole waveform record to the USB stick, fast
+# (dsomod wave --usb; docs/QUICK_FETCH.md). Runs in the background; a message
+# says when the file is written.
+item
+menu = sr_menu.xml
+type = button
+text = Quick Save
+exec = /usr/bin/dsomod native quick-save

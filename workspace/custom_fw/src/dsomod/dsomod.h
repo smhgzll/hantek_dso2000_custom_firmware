@@ -136,6 +136,8 @@ int  cmd_web(int argc, char **argv);
 #define SCPI_FAIL    (-3)
 #define SCPI_MAX_ANSWER (16u << 20)
 int  scpi_call(const char *cmd, size_t n, char **out, size_t *outlen, int timeout_ms);
+int  scpi_open(void);                    /* fd, or SCPI_NOSOCK */
+int  scpi_ask(int fd, const char *cmd, size_t n, char **out, size_t *outlen, int timeout_ms);
 const char *scpi_strerror(int rc);
 int  scpi_available(void);
 int  cmd_scpi(int argc, char **argv);
@@ -145,6 +147,10 @@ int  cmd_ssh_user(int argc, char **argv);
 
 /* ------------------------------------------------------------------ native.c */
 int  cmd_native(int argc, char **argv);
+
+/* ------------------------------------------------------------------ wave.c */
+int  cmd_wave(int argc, char **argv);
+int  wave_quick_save_bg(void);
 
 /* ------------------------------------------------------------------ ui.c */
 int  cmd_menu(int argc, char **argv);

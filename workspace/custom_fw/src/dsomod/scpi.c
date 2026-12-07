@@ -33,9 +33,9 @@ static int read_full(int fd, void *p, size_t n, int timeout_ms)
     return 0;
 }
 
-int scpi_call(const char *cmd, size_t n, char **out, size_t *outlen, int timeout_ms)
+/* connection to nograb.so's SCPI socket; several commands may be sent on it */
+int scpi_open(void)
 {
-    *out = NULL; *outlen = 0;
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return SCPI_NOSOCK;
     struct sockaddr_un a;
@@ -44,35 +44,54 @@ int scpi_call(const char *cmd, size_t n, char **out, size_t *outlen, int timeout
     memcpy(a.sun_path + 1, SCPI_SOCK, strlen(SCPI_SOCK));
     socklen_t al = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + strlen(SCPI_SOCK));
     if (connect(fd, (struct sockaddr *)&a, al)) { close(fd); return SCPI_NOSOCK; }
+    return fd;
+}
+
+/* one command on an open connection; the answer in *out (malloc'd, 0 ended) */
+int scpi_ask(int fd, const char *cmd, size_t n, char **out, size_t *outlen, int timeout_ms)
+{
+    *out = NULL; *outlen = 0;
     while (n && (cmd[n - 1] == '\n' || cmd[n - 1] == '\r')) n--;
     char *line = malloc(n + 1);
-    if (!line) { close(fd); return SCPI_FAIL; }
+    if (!line) return SCPI_FAIL;
     memcpy(line, cmd, n); line[n] = '\n';
     for (size_t i = 0; i < n; i++) if (line[i] == '\n' || line[i] == '\r') line[i] = ' ';
     ssize_t w = send(fd, line, n + 1, MSG_NOSIGNAL);
     free(line);
-    if (w != (ssize_t)(n + 1)) { close(fd); return SCPI_FAIL; }
+    if (w != (ssize_t)(n + 1)) return SCPI_FAIL;
     size_t cap = 0, len = 0;
     char *buf = NULL;
     for (;;) {
         uint8_t h[4];
-        if (read_full(fd, h, 4, timeout_ms)) { free(buf); close(fd); return SCPI_TIMEOUT; }
+        if (read_full(fd, h, 4, timeout_ms)) { free(buf); return SCPI_TIMEOUT; }
         uint32_t k = h[0] | h[1] << 8 | h[2] << 16 | (uint32_t)h[3] << 24;
         if (!k) break;
-        if (k > SCPI_MAX_ANSWER || len + k > SCPI_MAX_ANSWER) { free(buf); close(fd); return SCPI_FAIL; }
+        if (k > SCPI_MAX_ANSWER || len + k > SCPI_MAX_ANSWER) { free(buf); return SCPI_FAIL; }
         if (len + k + 1 > cap) {
             cap = (len + k + 1) * 2;
             char *nb = realloc(buf, cap);
-            if (!nb) { free(buf); close(fd); return SCPI_FAIL; }
+            if (!nb) { free(buf); return SCPI_FAIL; }
             buf = nb;
         }
-        if (read_full(fd, buf + len, k, timeout_ms)) { free(buf); close(fd); return SCPI_TIMEOUT; }
+        if (read_full(fd, buf + len, k, timeout_ms)) { free(buf); return SCPI_TIMEOUT; }
         len += k;
     }
-    close(fd);
-    if (buf) buf[len] = 0;
+    if (!buf) buf = calloc(1, 1);
+    if (!buf) return SCPI_FAIL;
+    buf[len] = 0;
     *out = buf; *outlen = len;
     return 0;
+}
+
+int scpi_call(const char *cmd, size_t n, char **out, size_t *outlen, int timeout_ms)
+{
+    *out = NULL; *outlen = 0;
+    int fd = scpi_open();
+    if (fd < 0) return fd;
+    int rc = scpi_ask(fd, cmd, n, out, outlen, timeout_ms);
+    close(fd);
+    if (!rc && !*outlen) { free(*out); *out = NULL; }     /* as before: no answer = NULL */
+    return rc;
 }
 
 /* nograb.so's SCPI socket is there (phoenix 20250418 running with it) */

@@ -1,0 +1,120 @@
+# Quick Fetch: the waveform record, fast
+
+phoenix keeps the whole record of the last acquisition in memory: up to 4M points per
+channel, depending on Acquire → memory depth. Reading it over USB SCPI from a PC takes
+one round trip per packet of a few KB, so a long record takes minutes. Quick Fetch reads
+it inside the scope, where a round trip costs little, and writes it to a USB stick or
+sends it over the network as one file.
+
+| | |
+|---|---|
+| Where | Save/Recall → **Quick Save**; `dsomod wave` in a console or over SSH |
+| Package | 60-dsomod (the network part also needs 70-network) |
+| Firmware | phoenix 20250418 with `nograb.so` (its SCPI socket, `pscpi.c`) |
+| Emulator | tested (2026-12-07) |
+| Real scope | **not tested yet** |
+| Fallback | phoenix's own Save → waveform; `PRIVate:WAVeform:DATA:ALL?` over USB from a PC |
+
+## Use
+
+* **On the scope:** plug in a USB stick and press Save/Recall → **Quick Save**. A message
+  says "Quick save: saving the record to USB ...". When the file is written, a second
+  message gives its name, size and the time it took, for example `Saved
+  dsomod_wave_001.bin (7 KB, 1.2 s)`. Files are numbered `dsomod_wave_001.bin` to
+  `dsomod_wave_999.bin`. Without a stick the message says so.
+* **Over the network:** `ssh admin@SCOPE dsomod wave - > rec.bin`.
+* **In a console on the scope:** `dsomod wave FILE` (or `-` for stdout); `dsomod wave
+  --usb` does what the menu item does. `WAVE_DEBUG=1` prints each answer's header to
+  stderr.
+* **On the PC:** `workspace/tools/dsomod_wave.py rec.bin > rec.csv` writes time (s) and
+  volts per channel. `--raw` gives ADC counts, and `--info` prints only the record's
+  settings. It needs Python 3 and nothing else.
+
+## How it works
+
+`dsomod wave` sends phoenix's own command `PRIVate:WAVeform:DATA:ALL?` again and again on
+one connection to `nograb.so`'s SCPI socket. That is the same parser a PC reaches over
+USB. Each answer is one packet of the record, and the position field says which.
+`dsomod` stops when it has as many bytes as the header's total. The file it writes is the
+first answer's 128-byte header followed by the data of all answers.
+
+The menu item must return at once: phoenix waits for it, and the fetch needs phoenix. So
+`dsomod native quick-save` starts `dsomod wave --usb` as a detached process and returns.
+That process reports through the toast file (`/tmp/dsomod-toast`, see
+[NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md)).
+
+## File format
+
+What phoenix 20250418 sends, checked in the emulator against phoenix's own settings and
+measurements. The SCPI manual's description differs in places, marked below.
+
+Header (128 bytes; ASCII fields are not NUL-terminated):
+
+| Bytes | Content |
+|---|---|
+| 0–1 | `#9` |
+| 2–10 | length of this answer, header included (9 digits) |
+| 11–19 | total bytes of samples in the record (9 digits) |
+| 20–28 | position of this answer's samples in the record (9 digits) |
+| 29 | running state (`0`/`1`) |
+| 30 | trigger state |
+| 31–34 | time base in picoseconds, unsigned 32-bit little-endian. The manual calls bytes 31–46 "channel offsets"; these 4 bytes follow the time base (2 µs/div → 2,000,000; 200 µs/div → 200,000,000). |
+| 35–38 | not understood (zero in every test) |
+| 39–46 | offset (position) of CH1 to CH4 in ADC counts, signed 16-bit little-endian each (CH1 at 0.5 V offset and 0.5 V/div → 25) |
+| 47–74 | V/div of CH1 to CH4, 7 characters each (`5.0e-01`); the probe factor is included (10x probe at 0.5 V/div → `5.0e+00`) |
+| 75–78 | channels on, `1`/`0` for CH1 to CH4 |
+| 79–87 | sample rate in Sa/s (`1.250e+08`) |
+| 88–93 | "sampling multiple" (6 digits) |
+| 94–102 | trigger time of the frame (NUL in every test) |
+| 103–111 | start time of the frame (`+0.00e+00` in every test) |
+| 112–127 | reserved |
+
+The manual says the answers after the first have a 29-byte header. phoenix 20250418
+sends the full 128-byte header on every answer. `dsomod wave` checks the position field
+of each answer, so a different layout ends with an error, not with a corrupt file.
+
+Samples: signed bytes, 25 counts per vertical division. They come in blocks of 2000
+bytes that take turns between the channels that are on: CH1, CH2, CH1, CH2, ... With one
+channel on, all blocks are that channel.
+
+```text
+volts = (sample - offset) / 25 * V/div
+```
+
+## Checks done (emulator)
+
+All in the suniv emulator ([emulator.md](emulator.md)) with its test signals: on CH1 a
+1 kHz sine of 1.5 V amplitude, on CH2 a 1 kHz square from 0 to 2 V.
+
+| Setting | phoenix's measurement | From the file |
+|---|---|---|
+| 200 µs/div, 1 V/div, offsets 0 | CH1 Vmax 1.48, Vmin −1.48; CH2 Vmax 2.00, Vmin 0.00 | the same |
+| CH1 0.5 V/div offset 0.5 V; CH2 1 V/div offset −1 V | CH1 ±1.50; CH2 0.00 to 2.00 | the same; offsets in the header 25 and −25 |
+| CH1 10x probe (5 V/div), CH2 off, 40k points | CH1 ±15.0 | V/div in the header `5.0e+00`, enabled `1000`, 40,000 bytes, all CH1 |
+| CH1 + CH2, 40k points | — | 80,000 bytes in 40 blocks; CH1 is continuous across its blocks |
+| 200 µs/div | — | rising zero crossings of the sine exactly 1.000 ms apart |
+
+Speed is not listed: the emulator's numbers say nothing about a real scope
+([BENCHMARKS.md](BENCHMARKS.md)).
+
+## Limits and known problems
+
+* When the record has not been read for a while, phoenix first answers `#9000000000` (no
+  data yet). In the emulator it took 3 answers, about 1 s. `dsomod wave` asks again for
+  up to 10 s.
+* In the emulator phoenix stopped once, about 10 s after a Quick Save from the menu. The
+  watchdog started it again. It did not happen in later tries; see
+  [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+* Whether a new acquisition can replace the record halfway through a fetch, while the scope
+  keeps running, has not been checked. In the emulator, records fetched while running
+  were continuous. Press Stop first to be sure.
+* The time column of the CSV counts from the first sample. It is not relative to the
+  trigger, because the trigger fields of the header were empty in every test.
+* Records of more than 64 MB are refused (2 × 4M points is about 8 MB).
+
+## Credits
+
+The command, the 2000-byte channel blocks and the 25 counts per division come from
+phmarek's [hantek-dso2000-quick-fetch](https://github.com/phmarek/hantek-dso2000-quick-fetch)
+(GPL-3.0). dsomod's code (`src/dsomod/wave.c`, `workspace/tools/dsomod_wave.py`) is a
+separate implementation; no code was taken from it.
