@@ -1,5 +1,6 @@
 /* dsomod on-screen menu: Overclock / Tools / System info */
 #include "dsomod.h"
+#include "ui.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -16,20 +17,7 @@
 #include <sys/wait.h>
 #include <linux/input.h>
 
-/* ---- palette (scope-like dark theme) */
-#define C_BG     0x0b0f14
-#define C_PANEL  0x141b24
-#define C_TITLE  0xf2c230   /* CH1 yellow */
-#define C_TEXT   0xd8dee9
-#define C_DIM    0x7b8794
-#define C_SEL_BG 0x1f6feb
-#define C_SEL_FG 0xffffff
-#define C_OK     0x3fb950
-#define C_WARN   0xf0883e
-#define C_ERR    0xf85149
-#define C_CYAN   0x39c5cf   /* CH2 cyan */
-
-typedef struct { fb_t fb; input_t in; conf_t cf; } ui_t;
+/* palette and ui_t: ui.h */
 
 /* layout helpers ---------------------------------------------------------*/
 static int S(ui_t *u) { return u->fb.w >= 640 ? 2 : 1; }      /* text scale */
@@ -139,6 +127,12 @@ static int confirm(ui_t *u, const char *title, const char *q)
         if (k == K_BACK) return 0;
     }
 }
+
+/* for the other screens (ui.h) */
+int  ui_scale(ui_t *u) { return S(u); }
+int  ui_body_y(ui_t *u) { return body_y(u); }
+void ui_frame(ui_t *u, const char *title, const char *footer) { frame(u, title, footer); }
+int  ui_has_panel(ui_t *u) { return has_panel(u); }
 
 /* run a shell command, streaming its output to a scrolling log -----------*/
 #define LOG_LINES 64
