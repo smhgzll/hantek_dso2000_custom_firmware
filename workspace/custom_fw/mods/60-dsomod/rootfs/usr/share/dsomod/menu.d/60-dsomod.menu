@@ -17,6 +17,13 @@ type = button
 text = USB Devices
 exec = /usr/bin/dsomod native usb
 
+# Utility > Flash Health: NAND bad blocks, ECC errors since boot, erase counts
+item
+menu = utility_menu.xml
+type = button
+text = Flash Health
+exec = /usr/bin/dsomod native flash
+
 # Save/Recall > Quick Save: the whole waveform record to the USB stick, fast
 # (dsomod wave --usb; docs/QUICK_FETCH.md). Runs in the background; a message
 # says when the file is written.

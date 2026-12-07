@@ -49,7 +49,7 @@ static void usage(void)
         "  dsomod watchdog           phoenix watchdog settings and its log\n"
         "  dsomod toast 'TEXT'       show TEXT as phoenix's message (one line, ~60 chars)\n"
         "  dsomod wave [FILE|-]|--usb  the waveform record, fast (docs/QUICK_FETCH.md)\n"
-        "  dsomod native open-menu|usb|net-info|network 0|1|quick-save\n"
+        "  dsomod native open-menu|usb|net-info|network 0|1|quick-save|flash [-v]\n"
         "                            what dsomod's items in phoenix's menus run\n"
         "  dsomod info\n", DSOMOD_VERSION);
 }

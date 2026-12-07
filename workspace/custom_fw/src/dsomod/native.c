@@ -11,6 +11,8 @@
  *   dsomod native network 0|1   network off / on (dsomod-net disable / enable)
  *   dsomod native quick-save    the waveform record -> USB stick, in the
  *                               background (wave.c); a toast says when done
+ *   dsomod native flash [-v]    NAND health: bad blocks, ECC errors since
+ *                               boot, UBI erase counts (-v: per partition)
  */
 #include "dsomod.h"
 #include <dirent.h>
@@ -18,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/klog.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -74,6 +77,30 @@ static int read_line(const char *path, char *out, size_t n)
     return 0;
 }
 
+/* USB trouble in the kernel log (the newest 64 KB of the ring buffer):
+ * enumeration failures, over-current, transfer errors */
+static int usb_errors(char *last, size_t n)
+{
+    static char buf[1 << 16];
+    int len = klogctl(3, buf, sizeof buf - 1);      /* SYSLOG_ACTION_READ_ALL */
+    if (len <= 0) return 0;
+    buf[len] = 0;
+    int count = 0;
+    for (char *l = buf, *e; *l; l = e + (*e != 0)) {
+        e = l + strcspn(l, "\n");
+        char c = *e; *e = 0;
+        if ((strstr(l, "usb ") || strstr(l, "hub ")) &&
+            (strstr(l, "error") || strstr(l, "not accepting address") || strstr(l, "unable to enumerate") ||
+             strstr(l, "over-current") || strstr(l, "babble"))) {
+            count++;
+            const char *m = strstr(l, "usb ") ? strstr(l, "usb ") : strstr(l, "hub ");
+            snprintf(last, n, "%s", m);
+        }
+        *e = c;
+    }
+    return count;
+}
+
 static int usb_list(void)
 {
     DIR *d = opendir("/sys/bus/usb/devices");
@@ -102,8 +129,63 @@ static int usb_list(void)
         if (w > 0 && (size_t)w < sizeof line - len) len += w;
         shown++;
     }
-    if (!shown) puts("No USB devices");
-    else printf("%d device%s: %s\n", shown, shown == 1 ? "" : "s", line);
+    char last[96] = "";
+    int errs = usb_errors(last, sizeof last);
+    char head[64] = "";                          /* first: the toast may be cut */
+    if (errs) snprintf(head, sizeof head, "%d USB error%s in the kernel log; ", errs, errs == 1 ? "" : "s");
+    if (!shown) printf("%sNo USB devices\n", head);
+    else printf("%s%d device%s: %s\n", head, shown, shown == 1 ? "" : "s", line);
+    if (errs && isatty(1)) printf("last: %s\n", last);
+    return 0;
+}
+
+/* -1 if the file is missing or empty */
+static long sys_num(const char *dir, const char *name)
+{
+    char p[160], b[32];
+    snprintf(p, sizeof p, "%s/%s", dir, name);
+    if (read_line(p, b, sizeof b) || !b[0]) return -1;
+    return strtol(b, NULL, 10);
+}
+
+/* NAND health from the MTD and UBI counters of the kernel. bad_blocks: the
+ * bad block table (factory + grown); ecc_failures / corrected_bits: reads
+ * since boot that could not be / were corrected. */
+static int flash_info(int verbose)
+{
+    long bad = 0, ecc = 0, fixed = 0;
+    int parts = 0, missing = 0;
+    for (int i = 0; i < 16; i++) {
+        char d[48], p[64], name[32];
+        snprintf(d, sizeof d, "/sys/class/mtd/mtd%d", i);
+        snprintf(p, sizeof p, "%s/name", d);
+        if (read_line(p, name, sizeof name)) continue;
+        long b = sys_num(d, "bad_blocks"), e = sys_num(d, "ecc_failures"), c = sys_num(d, "corrected_bits");
+        long sz = sys_num(d, "size");
+        if (b < 0 || e < 0 || c < 0) missing = 1;
+        if (b > 0) bad += b;
+        if (e > 0) ecc += e;
+        if (c > 0) fixed += c;
+        parts++;
+        if (verbose)
+            printf("mtd%d %-8.16s %6ld KB  bad blocks %ld  ECC errors %ld  corrected bits %ld\n",
+                   i, name, sz / 1024, b, e, c);
+    }
+    const char *u = "/sys/class/ubi/ubi0";
+    long ubad = sys_num(u, "bad_peb_count"), resv = sys_num(u, "reserved_for_bad");
+    long maxec = sys_num(u, "max_ec"), total = sys_num(u, "total_eraseblocks");
+    if (verbose && total >= 0)
+        printf("ubi0 (rootfs): %ld erase blocks, %ld bad, %ld kept for bad blocks, highest erase count %ld\n",
+               total, ubad, resv, maxec);
+    if (!parts) { puts("No NAND information (no /sys/class/mtd)"); return 1; }
+    char tail[48] = "";
+    if (maxec >= 0) snprintf(tail, sizeof tail, ", max erases %ld", maxec);
+    if (ecc)
+        printf("NAND WARNING: %ld uncorrectable read%s since boot, bad blocks %ld%s\n",
+               ecc, ecc == 1 ? "" : "s", bad, tail);
+    else
+        printf("NAND %s: bad blocks %ld, ECC errors 0, fixed bits %ld%s\n",
+               missing ? "(some counters missing)" : "OK", bad, fixed, tail);
     return 0;
 }
 
@@ -204,6 +286,7 @@ int cmd_native(int argc, char **argv)
     if (!strcmp(c, "net-info"))  return net_info();
     if (!strcmp(c, "network"))   return network(argc > 2 ? argv[2] : "");
     if (!strcmp(c, "quick-save")) return wave_quick_save_bg();
-    fprintf(stderr, "dsomod native open-menu | usb | net-info | network 0|1 | quick-save\n");
+    if (!strcmp(c, "flash"))     return flash_info(argc > 2 && !strcmp(argv[2], "-v"));
+    fprintf(stderr, "dsomod native open-menu | usb | net-info | network 0|1 | quick-save | flash [-v]\n");
     return 2;
 }
