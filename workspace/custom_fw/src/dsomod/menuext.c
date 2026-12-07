@@ -582,6 +582,36 @@ static int run_item(int idx, void *item)
     return 0;
 }
 
+/* ------------------------------------------------------------ messages */
+#define TOAST_FILE "/tmp/dsomod-toast"   /* dsomod.h: "dsomod toast", watchdog.c */
+
+/* phook.c calls this for every frame phoenix draws (also in safe mode).
+ * Once phoenix has drawn for 8 s, TOAST_FILE is looked at about once a
+ * second; its text is shown as a toast and the file removed. Background
+ * jobs (the watchdog, quick save) tell the user this way. */
+HIDDEN void menuext_tick(void);
+void menuext_tick(void)
+{
+    static struct timespec t0;
+    static long last;
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    if (!t0.tv_sec && !t0.tv_nsec) { t0 = t; return; }
+    long ms = (t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000;
+    if (ms < 8000 || ms - last < 1000) return;
+    last = ms;
+    int fd = open(TOAST_FILE, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    char msg[OUT_MAX + 1];
+    ssize_t n = read(fd, msg, sizeof msg - 1);
+    close(fd);
+    unlink(TOAST_FILE);
+    if (n <= 0) return;
+    msg[n] = 0;
+    char *m = trim(msg);
+    if (*m && LOOKUP(toast, "anolis_make_toast")) show(m);
+}
+
 /* ------------------------------------------------------------ status */
 /* NATIVE_MENU_DEBUG=1: log phoenix changing the state of a dsomod item */
 typedef void (*set_status_t)(void *, void *, int);

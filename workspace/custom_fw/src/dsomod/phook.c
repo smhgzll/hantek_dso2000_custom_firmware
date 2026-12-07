@@ -31,6 +31,8 @@
  *
  * pscpi.c (same .so): SCPI over a unix socket for "dsomod web".
  * menuext.c (same .so): dsomod items in phoenix's own menus.
+ * Safe mode (/tmp/dsomod-safe-mode, set by the dsomod watchdog after phoenix
+ * died twice right after a restart): none of the above, only nograb.c.
  */
 #define _GNU_SOURCE                    /* struct dl_phdr_info */
 #include <stdint.h>
@@ -43,6 +45,7 @@
 #include <sys/syscall.h>
 
 #define COLORS_CONF  "/etc/dsomod/colors.conf"
+#define SAFE_MODE_FILE "/tmp/dsomod-safe-mode"   /* dsomod.h, watchdog.c */
 #define PHOENIX_EXE  "/dso/app/phoenix"
 
 /* ---- phoenix 20250418 */
@@ -69,7 +72,9 @@ static const uint32_t chn_color_code2[18] = {
 static uint32_t g_chn[NCHN];
 static unsigned g_chn_set;             /* bit c: CHn colour configured */
 static uint32_t g_grid, g_bg;
-static int g_grid_set, g_bg_set, g_phoenix;
+static int g_grid_set, g_bg_set;
+static int g_phoenix;                  /* in phoenix, hooks on */
+static int g_exe_phoenix;              /* in phoenix (also in safe mode) */
 
 /* ------------------------------------------------------------ small libc */
 static int s_eq(const char *a, const char *b)
@@ -392,12 +397,14 @@ void *anolis_wave_plot_create(void *a, void *b)
 }
 
 void pscpi_start(void) __attribute__((visibility("hidden")));
+void menuext_tick(void) __attribute__((visibility("hidden")));
 
 int anolis_wave_plot_backgroud(void *plot)
 {
     static plot_bg_t real;
     if (!real) real = (plot_bg_t)real_fn("libanolis", "anolis_wave_plot_backgroud");
     if (g_phoenix) pscpi_start();              /* SCPI for dsomod web (pscpi.c), once */
+    if (g_exe_phoenix) menuext_tick();         /* the watchdog's message (menuext.c) */
     if (plot && g_phoenix && g_bg_set) {
         uint16_t *pix = *(uint16_t **)((char *)plot + PLOT_BG_PIX);
         int w = *(int *)((char *)plot + PLOT_W), h = *(int *)((char *)plot + PLOT_H);
@@ -450,6 +457,10 @@ __attribute__((constructor)) static void phook_init(void)
     if (n <= 0) return;
     exe[n] = 0;
     if (!s_eq(exe, PHOENIX_EXE)) return;       /* children of phoenix inherit LD_PRELOAD */
+    g_exe_phoenix = 1;
+    /* safe mode: the dsomod watchdog saw phoenix die right after starting it,
+     * twice; only the keypad fix (nograb.c) stays */
+    if (syscall(SYS_access, SAFE_MODE_FILE, 0) == 0) return;
     g_phoenix = 1;
     load_colors();
     if (g_chn_set) patch_chn_color();

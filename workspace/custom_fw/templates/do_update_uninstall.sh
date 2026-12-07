@@ -10,6 +10,7 @@ log "Removing @FW_NAME@ mods"
 touch /tmp/kill_my_daemons
 sleep 2
 /dso/etc/S30dbus stop >/dev/null 2>&1
+touch /tmp/dsomod_phoenix_stopped   # the dsomod watchdog leaves phoenix stopped
 pidof phoenix dbus-daemon vga_test | xargs kill -9 2>/dev/null
 killall dsomod 2>/dev/null
 for u in /etc/dsomod/mods/*.uninstall; do

@@ -737,6 +737,8 @@ int cmd_watch(int argc, char **argv)
     char self[256] = "/usr/bin/dsomod";
     ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1); if (n > 0) self[n] = 0;
     klog("watcher started (hotkey=%d hold=%ldms usb_trigger=%d)", hot, hold, usb_trig);
+    wd_init(&cf);                       /* phoenix watchdog (watchdog.c) */
+    long last_wd = 0;
 
     for (;;) {
         input_t in; int ndev = count_event_devs();
@@ -759,6 +761,7 @@ int cmd_watch(int argc, char **argv)
                 if (t == EV_KEY && c == hot) down = v ? (down ? down : now_ms()) : 0;
             } else if (!have_in || !hot) usleep(250000);
             long now = now_ms();
+            if (now - last_wd >= 2000) { last_wd = now; wd_poll(); }
             if (down && now - down >= hold) { launch = 1; klog("hotkey held"); }
             if (file_exists(MENU_REQUEST)) {  /* phoenix's Utility > dsomod (native.c) */
                 unlink(MENU_REQUEST);

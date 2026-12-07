@@ -1,0 +1,183 @@
+/* watchdog.c - phoenix watchdog, run by "dsomod watch" (S97dsomod).
+ *
+ * If phoenix (Hantek's scope application) disappears and nobody stopped it
+ * on purpose, it is started again after WATCHDOG_DELAY seconds (default 10).
+ * "On purpose" means any of:
+ *   - PHOENIX_STOPPED exists: phoenix_stop() (dsomod menu, web restart,
+ *     "dsomod phoenix-stop") and the dsomod installers create it
+ *   - /dso/var/run/package exists: an update package is being installed
+ *     (the stock updater and every community package kill phoenix there)
+ *   - vga_test runs (Hantek's factory screen test)
+ * phoenix must have been seen once since the watcher started, so the boot
+ * script always starts it first.
+ *
+ * Crash loop: if phoenix dies within CRASH_WINDOW_MS of a watchdog restart
+ * twice in a row, the next start is in safe mode (SAFE_MODE_FILE: nograb.so
+ * leaves phoenix alone except for the keypad fix). Two more quick deaths and
+ * the watchdog gives up until the next boot.
+ *
+ * Every restart is logged to WATCHDOG_LOG (kept small) and the kernel log,
+ * and phoenix shows a toast about it a few seconds after it starts
+ * (TOAST_FILE, read by nograb.so). WATCHDOG=0 in dsomod.conf turns it
+ * off. A hung phoenix (still running, not drawing) is not detected.
+ */
+#include "dsomod.h"
+#include <dirent.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#define CRASH_WINDOW_MS 60000
+#define LOG_MAX         16384
+
+static long now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000L + t.tv_nsec / 1000000;
+}
+
+static struct {
+    int enabled, delay_ms;
+    int seen;              /* phoenix seen running since the watcher started */
+    long gone_since;       /* first poll that found it gone (0 = running) */
+    long last_start;       /* our last restart (0 = none, or it ran long enough) */
+    int quick;             /* quick deaths in a row after our restarts */
+    int restarts, gave_up;
+} wd;
+
+/* /proc/<pid>/comm == name? returns the first pid or 0 */
+static int pid_of(const char *name)
+{
+    DIR *d = opendir("/proc");
+    if (!d) return 0;
+    struct dirent *e; int found = 0;
+    while (!found && (e = readdir(d))) {
+        if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
+        char p[64], comm[32];
+        snprintf(p, sizeof p, "/proc/%.20s/comm", e->d_name);
+        if (read_file(p, comm, sizeof comm) < 0) continue;
+        comm[strcspn(comm, "\n")] = 0;
+        if (!strcmp(comm, name)) found = atoi(e->d_name);
+    }
+    closedir(d);
+    return found;
+}
+
+int phoenix_pid(void) { return pid_of("phoenix"); }
+
+static void wd_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void wd_log(const char *fmt, ...)
+{
+    char msg[200];
+    va_list ap; va_start(ap, fmt); vsnprintf(msg, sizeof msg, fmt, ap); va_end(ap);
+    klog("watchdog: %s", msg);
+    /* keep the log small: start over when it is full (the last lines matter) */
+    FILE *f = fopen(WATCHDOG_LOG, "a");
+    if (!f) return;
+    if (ftell(f) > LOG_MAX) { fclose(f); f = fopen(WATCHDOG_LOG, "w"); if (!f) return; }
+    time_t t = time(NULL);
+    struct tm tm; localtime_r(&t, &tm);
+    char ts[32]; strftime(ts, sizeof ts, "%Y-%m-%d %H:%M:%S", &tm);
+    fprintf(f, "%s %s\n", ts, msg);
+    fclose(f);
+}
+
+/* phoenix (nograb.so menuext.c) shows TOAST_FILE as a toast once it has run
+ * for a few seconds; written under another name and renamed, so it never
+ * sees half a message */
+int toast_post(const char *text)
+{
+    char tmp[64];
+    snprintf(tmp, sizeof tmp, "%s.%d", TOAST_FILE, (int)getpid());
+    FILE *f = fopen(tmp, "w");
+    if (!f) return -1;
+    fputs(text, f);
+    if (fclose(f) || rename(tmp, TOAST_FILE)) { unlink(tmp); return -1; }
+    return 0;
+}
+
+void wd_init(conf_t *cf)
+{
+    memset(&wd, 0, sizeof wd);
+    wd.enabled = conf_int(cf, "WATCHDOG", 1) != 0;
+    wd.delay_ms = 1000 * (int)conf_int(cf, "WATCHDOG_DELAY", 10);
+    if (wd.delay_ms < 3000) wd.delay_ms = 3000;
+    unlink(SAFE_MODE_FILE);            /* a new watcher (boot): normal start */
+    if (wd.enabled) klog("watchdog on (%d s)", wd.delay_ms / 1000);
+}
+
+static int stopped_on_purpose(void)
+{
+    return file_exists(PHOENIX_STOPPED) || file_exists("/dso/var/run/package") ||
+           pid_of("vga_test");
+}
+
+/* call every second or two */
+void wd_poll(void)
+{
+    if (!wd.enabled || wd.gave_up) return;
+    long now = now_ms();
+    if (phoenix_pid()) {
+        wd.seen = 1; wd.gone_since = 0;
+        if (wd.last_start && now - wd.last_start > CRASH_WINDOW_MS) { wd.last_start = 0; wd.quick = 0; }
+        return;
+    }
+    if (!wd.seen) return;
+    if (stopped_on_purpose()) { wd.gone_since = 0; return; }
+    if (!wd.gone_since) {
+        wd.gone_since = now;
+        if (wd.last_start && now - wd.last_start < CRASH_WINDOW_MS) wd.quick++;
+        else wd.quick = 0;
+        klog("watchdog: phoenix is gone (quick deaths in a row: %d)", wd.quick);
+        return;
+    }
+    if (now - wd.gone_since < wd.delay_ms) return;
+
+    if (wd.quick >= 4) {
+        wd.gave_up = 1;
+        wd_log("phoenix keeps dying, also in safe mode: given up until the next boot");
+        return;
+    }
+    const char *mode = "";
+    if (wd.quick >= 2 && !file_exists(SAFE_MODE_FILE)) {
+        int fd = open(SAFE_MODE_FILE, O_WRONLY | O_CREAT, 0644);
+        if (fd >= 0) close(fd);
+        mode = ", safe mode (dsomod hooks off)";
+    } else if (file_exists(SAFE_MODE_FILE)) mode = ", still in safe mode";
+    wd.restarts++;
+    wd_log("phoenix was gone for %ld s: restart %d%s", (now - wd.gone_since) / 1000, wd.restarts, mode);
+    char text[120];
+    snprintf(text, sizeof text, "dsomod: the scope app stopped and was restarted%s",
+             file_exists(SAFE_MODE_FILE) ? " (safe mode)" : "");
+    toast_post(text);
+    phoenix_stop();                    /* dbus too: phoenix_start() starts it again */
+    phoenix_start();
+    wd.last_start = now_ms();
+    wd.gone_since = 0;
+}
+
+/* "dsomod watchdog": settings and the log */
+int cmd_watchdog(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    conf_t cf = {0};
+    conf_load(&cf, MAIN_CONF);
+    printf("watchdog: %s, delay %ld s\n", conf_int(&cf, "WATCHDOG", 1) ? "on" : "off (WATCHDOG=0)",
+           conf_int(&cf, "WATCHDOG_DELAY", 10));
+    printf("phoenix: %s%s%s\n", phoenix_pid() ? "running" : "not running",
+           file_exists(PHOENIX_STOPPED) ? ", stopped on purpose" : "",
+           file_exists(SAFE_MODE_FILE) ? ", safe mode" : "");
+    char buf[LOG_MAX + 4096];
+    if (read_file(WATCHDOG_LOG, buf, sizeof buf) < 0) { puts("no restarts logged"); return 0; }
+    /* the last 10 lines */
+    int lines = 0; char *p = buf + strlen(buf);
+    while (p > buf && lines <= 10) if (*--p == '\n') lines++;
+    if (lines > 10) p++;
+    fputs(p, stdout);
+    return 0;
+}

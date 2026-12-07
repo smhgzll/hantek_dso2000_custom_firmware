@@ -10,6 +10,7 @@ touch /tmp/kill_my_daemons
 sleep 2
 # stop the scope app: consistent filesystem state and more free RAM
 /dso/etc/S30dbus stop >/dev/null 2>&1
+touch /tmp/dsomod_phoenix_stopped   # the dsomod watchdog leaves phoenix stopped
 pidof phoenix dbus-daemon vga_test | xargs kill -9 2>/dev/null
 
 ( sh /tmp/backup.sh full /mnt/udisk; echo "exit=$?" ) 2>&1 | ( /tmp/dsomod showlog "@FW_NAME@ system backup" || cat >/dev/null )

@@ -44,6 +44,9 @@ static void usage(void)
         "  dsomod ssh-user           SSH login \"admin\" with the web page's password\n"
         "  dsomod scpi ['CMD'...]    SCPI to the scope app (no args: commands from stdin)\n"
         "  dsomod phoenix-restart    restart the scope app (reloads colours, menu items)\n"
+        "  dsomod phoenix-stop|phoenix-start   stop it (the watchdog leaves it stopped) / start it\n"
+        "  dsomod watchdog           phoenix watchdog settings and its log\n"
+        "  dsomod toast 'TEXT'       show TEXT as phoenix's message (one line, ~60 chars)\n"
         "  dsomod native open-menu|usb|net-info|network 0|1\n"
         "                            what dsomod's items in phoenix's menus run\n"
         "  dsomod info\n", DSOMOD_VERSION);
@@ -68,6 +71,10 @@ int main(int argc, char **argv)
     if (!strcmp(c, "scpi"))        return cmd_scpi(argc, argv);
     if (!strcmp(c, "native"))      return cmd_native(argc, argv);
     if (!strcmp(c, "phoenix-restart")) { phoenix_stop(); phoenix_start(); return 0; }
+    if (!strcmp(c, "phoenix-stop"))    { phoenix_stop(); return 0; }
+    if (!strcmp(c, "phoenix-start"))   { if (!phoenix_pid()) phoenix_start(); return 0; }
+    if (!strcmp(c, "watchdog"))        return cmd_watchdog(argc, argv);
+    if (!strcmp(c, "toast"))           return argc > 2 ? -toast_post(argv[2]) : 2;
     if (!strcmp(c, "version"))     { puts(DSOMOD_VERSION); return 0; }
     usage();
     return 2;

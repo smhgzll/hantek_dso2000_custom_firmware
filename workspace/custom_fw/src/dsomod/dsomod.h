@@ -92,8 +92,19 @@ int  read_file(const char *path, char *buf, size_t len);
 int  sysinf_get(const char *key, char *out, size_t len);
 void klog(const char *fmt, ...);
 int  file_exists(const char *p);
-void phoenix_stop(void);
+void phoenix_stop(void);                 /* and keep it stopped (PHOENIX_STOPPED) */
 void phoenix_start(void);
+
+/* ------------------------------------------------------------------ watchdog.c */
+#define PHOENIX_STOPPED "/tmp/dsomod_phoenix_stopped"   /* stopped on purpose */
+#define SAFE_MODE_FILE  "/tmp/dsomod-safe-mode"         /* nograb.so: no hooks */
+#define TOAST_FILE      "/tmp/dsomod-toast"             /* nograb.so shows it as a toast */
+#define WATCHDOG_LOG    CONF_DIR "/watchdog.log"
+int  phoenix_pid(void);
+void wd_init(conf_t *cf);
+void wd_poll(void);
+int  cmd_watchdog(int argc, char **argv);
+int  toast_post(const char *text);       /* message for phoenix's toast (menuext.c) */
 
 /* ------------------------------------------------------------------ kflash.c */
 int  cmd_kernel(int argc, char **argv);

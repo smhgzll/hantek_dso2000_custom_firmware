@@ -94,6 +94,8 @@ int eeprom_dump(const char *bus, int addr, const char *out, int len)
 void phoenix_stop(void)
 {
     klog("stopping phoenix");
+    int fd = open(PHOENIX_STOPPED, O_WRONLY | O_CREAT, 0644);   /* the watchdog leaves it */
+    if (fd >= 0) close(fd);
     system("killall -9 phoenix vga_test >/dev/null 2>&1; "
            "[ -x /dso/etc/S30dbus ] && /dso/etc/S30dbus stop >/dev/null 2>&1");
     usleep(300000);
@@ -102,6 +104,7 @@ void phoenix_stop(void)
 void phoenix_start(void)
 {
     klog("starting phoenix");
+    unlink(PHOENIX_STOPPED);
     system("[ -x /dso/etc/S30dbus ] && /dso/etc/S30dbus start >/dev/null 2>&1; "
            "[ -f /tmp/dbus_session_bus_address ] && "
            "export DBUS_SESSION_BUS_ADDRESS=$(cat /tmp/dbus_session_bus_address); "

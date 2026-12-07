@@ -249,7 +249,8 @@ def main(a):
     if cmd == 'push':
         return 0 if push(c, a[1], a[2]) else 1
     if cmd == 'stopapp':
-        rc, out = c.sh('touch /tmp/kill_my_daemons; /dso/etc/S30dbus stop >/dev/null 2>&1; '
+        rc, out = c.sh('touch /tmp/kill_my_daemons /tmp/dsomod_phoenix_stopped; '
+                       '/dso/etc/S30dbus stop >/dev/null 2>&1; '
                        'pidof phoenix dbus-daemon vga_test | xargs kill -9 2>/dev/null; sleep 1; true')
         return rc
     sys.exit(__doc__)
