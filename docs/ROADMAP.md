@@ -85,10 +85,20 @@ Left in phase 2: real-scope tests of everything above.
 Left in phase 3: real-scope tests of everything above, a PC on the back port, real WiFi
 dongles for the new drivers.
 
-### Phase 4: logic analyzer
+### Phase 4: logic analyzer (done in the emulator, version 0.6.0)
 
-FX2LP capture, Decode menu integration, D0–D7, digital traces in phoenix's wave area,
-more protocols, a web logic analyzer, PulseView, a virtual analyzer in QEMU.
+| Item | State |
+|---|---|
+| FX2 capture | done: `dsomod la`, fx2lafw (sigrok, GPL) loaded into the analyzer, Linux usbfs without libusb; 20 kHz – 24 MHz, edge and level triggers, pre-trigger ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) |
+| Decode menu integration | done: Decode → Logic Analyzer in each decode type's menu |
+| D0–D7 | done on the analyzer's own screen; not in phoenix's wave area (no rendering hook) |
+| Protocols | UART, I2C, SPI on the screen and in `dsomod la decode` |
+| PulseView | `.sr` files on the USB stick; no live connection |
+| Virtual analyzer in QEMU | done: `FX2LA=1` / `realtime`, a known pattern, `fx2la_check.py` |
+| Web logic analyzer | not done (phase 6) |
+
+Left in phase 4: a real analyzer on a real scope (and how fast the scope can read), D0–D7
+in phoenix's wave area, mixed analog/digital triggers.
 
 ### Phase 5: more instruments
 

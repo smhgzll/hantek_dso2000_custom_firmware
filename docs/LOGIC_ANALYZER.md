@@ -1,0 +1,236 @@
+# USB logic analyzer (Decode → Logic Analyzer)
+
+dsomod 0.6.0 adds 8 digital channels, D0–D7, to the scope. They come from a cheap USB logic
+analyzer on the front USB port. You can capture, trigger on an edge, decode UART, I2C and
+SPI, and save the capture for sigrok's PulseView.
+
+**Status:** tested in the suniv emulator only, against a virtual analyzer (below). No real
+analyzer has been tried on a real scope yet. In particular, nobody knows yet how high a
+sample rate the scope's USB host can keep up with.
+
+## Supported analyzers
+
+Analyzers built on the Cypress FX2 (CY7C68013A) chip, with sigrok's open firmware fx2lafw.
+These analyzers have no firmware of their own. dsomod loads it into the chip each time the
+analyzer is plugged in, so the analyzer is not changed.
+
+| USB ID | What it is sold as | Firmware file |
+|---|---|---|
+| `0925:3881` | "Saleae Logic" clones, "24MHz 8CH" analyzers | `fx2lafw-saleae-logic.fw` |
+| `08a9:0014` | "USBee AX" clones | `fx2lafw-cwav-usbeeax.fw` |
+| `04b4:8613` | bare FX2 boards without an EEPROM (CY7C68013A "mini board") | `fx2lafw-cypress-fx2.fw` |
+| `1d50:608c` | sigrok's own FX2 board | `fx2lafw-sigrok-fx2-8ch.fw` |
+
+Check your board's input levels before connecting it (the FX2 works with 3.3 V logic).
+Connect the analyzer's ground to the circuit's ground. The scope's analog channels keep working as before; they are not
+synchronised with D0–D7.
+
+## Opening it
+
+**Decode → (any decode type) → Logic Analyzer**, on the last page of the Decode side menu.
+phoenix's Decode menu has one menu file per type (UART, LIN, CAN, SPI, IIC), so the item is
+in each of them.
+
+The analyzer has a screen of its own. While it is open, phoenix (the scope application) is
+stopped, as with the dsomod menu; **MENU** (or Exit) closes the screen and phoenix starts
+again with its settings. `dsomod la screen` opens the same screen from a console.
+
+Why not in phoenix's wave area: dsomod's order of preference is a native menu item, then
+drawing over phoenix, then a screen of its own. The entry is a native item. phoenix has
+no hook yet that would let dsomod draw traces into its wave area
+([IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), "Overlay drawing over phoenix"), so
+the traces go on their own screen.
+
+## The screen
+
+Left: the settings. Right: D0–D7 of the last capture, with the decoded bytes under their
+channel.
+
+| Control | Does |
+|---|---|
+| V0 knob | select a setting |
+| H-POS knob | change it |
+| V0 push | Capture / Save to USB / Exit, or the next value |
+| RUN/STOP or SINGLE | capture |
+| T/DIV knob | zoom in (clockwise) and out |
+| LEVEL knob | move the view |
+| MENU | cancel a capture that is running; otherwise close the screen |
+
+A USB keyboard should work as in the dsomod menu (arrows, Enter, Esc;
+[USB_INPUT.md](USB_INPUT.md)); it has not been tried on this screen.
+
+| Setting | Values |
+|---|---|
+| Rate | 20 kHz … 24 MHz (20k, 25k, 50k, 100k, 200k, 250k, 500k, 1M, 2M, 3M, 4M, 6M, 8M, 12M, 16M, 24M) |
+| Samples | 10k … 20M, as far as free memory allows (half of the free RAM, at most 32M); the time it covers is shown |
+| Trigger | none, or a rising or falling edge on one channel |
+| Pre-trigger | 0–90 % of the samples before the trigger |
+| Decode | off, UART (RX channel, baud rate), I2C (SCL, SDA), SPI (CLK, MOSI, CS or none, mode 0–3) |
+| Zoom, Position | the view |
+
+The settings are kept in `/etc/dsomod/la.conf`. Changing the decoder decodes the last
+capture again; there is no need to capture again.
+
+A capture that fails or is cancelled leaves the last good one on the screen, if there is
+memory for both. With a trigger, the screen waits for it until you cancel. The dashed
+line and "T" on the time axis mark the trigger; times are counted from it.
+
+**Save to USB** writes `dsomod_la_001.sr`, `_002`, … to the USB stick. PulseView opens
+these files (File → Open), as does `sigrok-cli -i`.
+
+## Sample rate and the USB host
+
+The analyzer cannot pause. It sends the samples as it takes them, and the scope must read
+them as fast. If the scope reads too slowly, the FX2's 2 KB FIFO fills and fx2lafw stops
+the acquisition. Nothing after that point arrives, and nothing before it is missing. dsomod
+notices the silence and says so: "the analyzer stopped after N samples: the scope read too
+slowly (FIFO overflow). Choose a lower sample rate", or, if nothing came at all, "no
+samples from the analyzer within 3 s". A capture is therefore either complete or refused;
+it never has silent gaps.
+
+How fast the scope can read is not known yet:
+
+* With the analyzer straight on the front port, the link is USB 2.0 high speed (480 Mbit/s).
+  The scope's CPU (ARM9, 408 MHz) and its MUSB controller set the real limit.
+* Behind a USB hub, the link is full speed (12 Mbit/s). That carries at most about 1 MB/s,
+  so the highest usable rate is about 1 MHz or less.
+* In the emulator, 500 kHz always worked, 1 MHz sometimes, 2 MHz and above never. That is
+  a limit of QEMU's MUSB model, not a measurement of the scope.
+
+Start at 1 MHz and go up. The screen and `dsomod la capture` say when a rate is too high.
+
+## Decoders
+
+| Protocol | Reads | Shown |
+|---|---|---|
+| UART | 8 data bits, no parity, 1 stop bit, idle high, LSB first, each bit in its middle. Needs at least 3 samples per bit. It locks on after a full idle frame or a good stop bit, so it does not decode noise at the start. | each byte in hex; a missing stop bit in red |
+| I2C | START and STOP (SDA changing while SCL is high), bits on SCL rising, the 9th bit ACK/NAK, 7-bit addresses | `S`, `@50 W` (address and direction), data bytes, NAK in red, `P` |
+| SPI | mode 0–3 (CPOL, CPHA), MSB first, 8-bit words, chip select low (or no CS) | each MOSI byte |
+
+The screen shows at most 20,000 decoded items per capture. `dsomod la decode` has no such
+limit.
+
+## From a console or SSH
+
+```sh
+dsomod la                                  # the analyzers that are plugged in
+dsomod la capture -r 4M -n 2M -t 7f -o /mnt/udisk/spi.sr   # D7 falling, 4 MHz, 2M samples
+dsomod la capture -r 1M -n 500k --usb      # dsomod_la_NNN.sr on the USB stick
+dsomod la capture -r 1M -n 100k -o - > raw.bin   # raw samples to stdout (one byte per sample, D0 = bit 0)
+dsomod la decode /mnt/udisk/spi.sr spi:5:6:7:0
+dsomod la decode capture.bin -r 1M uart:2:115200
+dsomod la decode capture.sr i2c:3:4
+```
+
+| Option | Meaning |
+|---|---|
+| `-r RATE` | samples per second, 20k … 24M (a divisor of 48 MHz or 30 MHz); default 1M |
+| `-n SAMPLES` | default 1M; `k` and `M` suffixes |
+| `-t TRIGGER` | per channel: `r` rise, `f` fall, `e` either edge, `=0` / `=1` level; several conditions must all hold, e.g. `2f,3=1` (D2 falling while D3 is high) |
+| `-p PERCENT` | samples before the trigger, default 10 |
+| `-w SECONDS` | wait this long for the trigger, default 10; `0` waits until Ctrl-C |
+| `-o FILE` | `.sr` (sigrok session), `.vcd`, `.csv` or raw; `-` = raw to stdout |
+| `--usb` | the next free `dsomod_la_NNN.sr` on the USB stick |
+| `-q` | no summary |
+
+Exit status: 0 done, 1 failed (no analyzer, no trigger in time, read too slowly, …),
+2 usage error. One capture runs at a time; while the screen is open, `dsomod la capture`
+refuses to start.
+
+The summary after a capture gives the analyzer, the firmware version, the link speed, the
+trigger position and the number of edges per channel.
+
+## How it works
+
+* **Finding the analyzer:** `/sys/bus/usb/devices`, matching the four USB IDs above.
+* **Firmware:** the FX2's built-in loader (vendor request `0xA0`) writes fx2lafw into its
+  RAM, holding the CPU in reset (`CPUCS`, `0xE600`). The chip then disconnects and comes
+  back as "sigrok fx2lafw". dsomod waits for it (up to 6 s).
+* **Capture:** the same commands as libsigrok's fx2lafw driver: `0xB0` firmware version
+  (major 1 required), `0xB2` chip revision, `0xB1` start (clock 48 or 30 MHz, divider). The
+  samples arrive on bulk endpoint `0x82`. dsomod queues 4–16 transfers of about 10 ms each
+  before it sends the start, as libsigrok does.
+* **Trigger:** in software, on the samples as they arrive. The pre-trigger samples come
+  from a ring buffer, so the trigger is always at `pre %` of the capture.
+* **No libusb:** everything goes through Linux usbfs (`/dev/bus/usb`). If mdev made no
+  node, dsomod makes a temporary one. The scope's own kernel registers usbfs (seen in the
+  DSO2D15's boot log), so the network kernel is not needed.
+* **Files:** `.sr` is a sigrok session (zip, format version 2: `version`, `metadata`,
+  `logic-1-1`), written to `NAME.part` first and renamed when complete.
+
+Source: `workspace/custom_fw/src/dsomod/la.c` (capture, files), `la_decode.c` (decoders),
+`la_ui.c` (screen). The Decode menu items are in 60-dsomod's
+`usr/share/dsomod/menu.d/60-dsomod.menu`: they run `dsomod native open-la`, which asks the
+dsomod watcher to open the screen, as Utility → dsomod does for the dsomod menu.
+
+## fx2lafw licence
+
+The four `.fw` files are from sigrok-firmware-fx2lafw 0.1.7, unchanged. fx2lafw is free
+software under the GNU GPL, version 2 or later. The firmware, its licence (`COPYING`) and
+the complete source of that version are in
+[`workspace/custom_fw/firmware/fx2lafw/`](../workspace/custom_fw/firmware/fx2lafw/README.md),
+with download addresses and SHA-256 sums. The dsomod package installs the firmware and
+`COPYING` in `/usr/share/dsomod/fx2lafw/`.
+
+## Testing in the emulator
+
+The suniv emulator has a virtual FX2 analyzer, `usb-fx2la`
+(`emu/suniv/qemu/hw/usb/dev-fx2la.c`):
+
+```sh
+FX2LA=1 NAND=build/nand.bin suniv/run.sh --headless          # on the front port, high speed
+FX2LA=1 USB=1 NAND=build/nand.bin suniv/run.sh --headless    # with a USB stick, behind a hub (full speed)
+FX2LA=realtime ...                                           # samples come at the real rate
+```
+
+It starts as a bare FX2 (`04b4:8613`), takes the firmware over `0xA0`, comes back as
+"sigrok fx2lafw" if the image is fx2lafw, and answers `0xB0`, `0xB1` and `0xB2`. It stops
+the acquisition the way fx2lafw does: once the host has not read for longer than the FIFO
+lasts. With `FX2LA=realtime` the samples come at the set rate, and reading too slowly
+overflows the FIFO (`podman logs dsomod-suniv` shows it). Without it, they come as fast as
+the guest reads.
+
+The samples are a fixed pattern, computed from the time since the start command: D0 10 kHz,
+D1 1 kHz, D2 UART 115200 baud `dsomod fx2la\r\n`, D3/D4 I2C (100 kHz, a write of `00 A5` to
+address `0x50` every 1 ms), D5–D7 SPI SCLK/MOSI/CS (1 MHz, `9F 5A` every 500 µs).
+`emu/suniv/tools/fx2la_check.py` compares a capture with that pattern sample by sample:
+
+```sh
+$X pull /mnt/udisk/dsomod_la_001.sr build/la.sr     # copy a file out of the guest
+python3 suniv/tools/fx2la_check.py build/la.sr
+python3 suniv/tools/fx2la_check.py capture.bin --rate 1000000
+```
+
+### Results (suniv emulator, 2026-12-08)
+
+* `dsomod la capture`: 1 MHz and 4 MHz, without a trigger and with `7f` and `3=1,4f`,
+  saved as `.sr` and raw. Every file matched the pattern sample for sample (0 differ).
+  `.vcd` and `.csv` were written. A trigger that never comes ends after `-w`; bad
+  options give exit status 2.
+* Decoders (on those files): UART `dsomod fx2la\r\n` with no errors; I2C
+  `S @50 W ACK 00 ACK A5 ACK P` every 1 ms; SPI `9F 5A` every 500 µs at 4 MHz.
+* The screen, opened from Decode → UART (page 2, F5) and Decode → SPI (page 2, F4): UART,
+  I2C and SPI decoded on the screen; zoom, move and the trigger mark worked. Save to USB
+  with the stick and the analyzer behind the emulator's hub (full speed): the `.sr` file
+  matched the pattern (100,000 samples, 0 differ). Cancelling a capture kept the last
+  one. `dsomod la capture` was refused while the screen was open. Without an analyzer,
+  the screen said so and listed the supported ones. MENU went back to phoenix.
+* `FX2LA=realtime`, 1M samples each: 500 kHz completed in 2 of 2 runs, 1 MHz in 1 of 3
+  (the other two overflowed after 16,384 and 989,696 samples), 2 MHz and 4 MHz overflowed
+  at the start. dsomod's message matched the model every time: "stopped after N samples"
+  after an overflow during the capture, "no samples from the analyzer within 3 s" after
+  one at the start. The guest kernel logged `musb_host_rx: Rx interrupt with no errors
+  or packet!` during these captures, on the emulated controller.
+* `make test-native`: all 12 checks passed with the five new Decode items loaded (13
+  items in all).
+
+None of this says anything about a real analyzer or the real scope's USB speed.
+
+## Not done yet
+
+* D0–D7 in phoenix's own wave area, next to CH1/CH2 (needs a drawing hook into phoenix).
+* Triggering the analog channels from D0–D7, or the other way round.
+* Combined triggers on the screen (the console has them), protocol triggers.
+* MISO, 16-bit SPI words, 10-bit I2C addresses, UART parity and inverted levels.
+* A live view (capture again and again).
+* The web page and network access for PulseView (sigrok has no network driver for this).

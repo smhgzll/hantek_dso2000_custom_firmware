@@ -21,6 +21,7 @@ Nothing measured yet. Planned:
 |---|---|---|
 | `dsomod native network 1` | 0.70 s | `time` in the guest console, network already set up (2026-12-07) |
 | Web screen frame, compressed | 8 to 17 KB per frame | sizes of `/api/screen` answers while traces were moving (2026-12-06) |
+| Logic analyzer, highest rate the guest kept up with | 500 kHz in 2 of 2 runs; 1 MHz in 1 of 3; 2 MHz never | `FX2LA=realtime`, `dsomod la capture -n 1M`, analyzer alone on the port (2026-12-08). Says nothing about the real scope's USB host |
 
 ## How to add a result
 

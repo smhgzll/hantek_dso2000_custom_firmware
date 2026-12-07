@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.6.0 (not released yet)
+
+Phase 4 of the [roadmap](docs/ROADMAP.md): the logic analyzer. Tested in the suniv
+emulator only, with a virtual analyzer; no real analyzer has been tried on a real scope.
+
+### Added
+
+* **Decode → Logic Analyzer**: 8 digital channels, D0–D7, from a USB logic analyzer with
+  the Cypress FX2 on the front port ("Saleae Logic" and USBee AX clones, bare FX2 boards).
+  The item is on the last page of every decode type's menu. It opens a screen of its own
+  (phoenix stops while it is open): 20 kHz – 24 MHz, up to 20M samples, a trigger on a
+  rising or falling edge with pre-trigger, zoom with T/DIV, move with LEVEL, capture with
+  RUN/STOP or SINGLE. See [docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md).
+* **UART, I2C and SPI decoding** of the captures, drawn under their channel.
+* **Save to USB**: `dsomod_la_NNN.sr` on the stick, a sigrok session for PulseView.
+* `dsomod la` from a console or SSH: list analyzers, `capture` (triggers with several
+  conditions, `.sr`, `.vcd`, `.csv`, raw, stdout), `decode`, `screen`.
+* The analyzers need no firmware of their own: dsomod loads sigrok's **fx2lafw** 0.1.7
+  (GPL; source included under `workspace/custom_fw/firmware/fx2lafw/`) each time one is
+  plugged in. A sample rate the scope cannot keep up with ends the capture with a message;
+  a capture never has silent gaps.
+* Emulator: a virtual FX2 analyzer (`FX2LA=1` or `realtime`) with a known test pattern,
+  `emu/suniv/tools/fx2la_check.py` to check captures against it, and `sunivctl.py pull` to
+  copy files out of the guest.
+
 ## 0.5.0 (not released yet)
 
 Phase 3 of the [roadmap](docs/ROADMAP.md): USB and networking. Tested in the suniv

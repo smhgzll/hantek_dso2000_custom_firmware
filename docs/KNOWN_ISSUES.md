@@ -99,6 +99,20 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
 * Keyboards and mice were tested in the emulator only (QEMU's `usb-kbd` and `usb-mouse`).
   See [USB_INPUT.md](USB_INPUT.md).
 
+## Logic analyzer
+
+* Only tested with the emulator's virtual analyzer. No real FX2 analyzer has been used
+  with a real scope, so the highest sample rate that works is not known. A rate that is
+  too high is reported, not hidden: the capture stops with a message
+  ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#sample-rate-and-the-usb-host)).
+* Behind a USB hub the analyzer runs at full speed (12 Mbit/s): about 1 MHz at most.
+* The analyzer needs one of the USB controller's five endpoints (see the keyboard section
+  below). With a hub full of other devices it may get none.
+* phoenix is stopped while the analyzer screen is open; the analog channels do not run
+  then.
+* `.sr` files have been checked with Python's `zipfile` and the format description, not yet
+  opened in PulseView.
+
 ## Installation
 
 * `/etc/dsomod/dsomod.conf` is only written on the first install. An installation that

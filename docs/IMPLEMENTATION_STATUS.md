@@ -13,7 +13,7 @@ Test columns:
 * **Real scope**: confirmed on a real scope, which so far means one DSO2D15. "not yet"
   means nobody has reported it. An emulator test does not count as a hardware test.
 
-Last updated for version 0.5.0 (not released yet).
+Last updated for version 0.6.0 (not released yet).
 
 ## Done
 
@@ -54,6 +54,9 @@ Last updated for version 0.5.0 (not released yet).
 | USB keyboard and mouse work the front panel | front USB port; `USB_KEYS=0`, `usbkeys.conf` | yes (QEMU usb-kbd, usb-mouse) | not yet | 60-dsomod |
 | Network over the back USB port (`USB_NET=ecm`/`rndis`) | dsomod menu → Tools → Back USB port; `dsomod_wifi.txt`; `dsomod usbport` (turns the USB console off) | the scope's side only (the emulator's USB controller cannot be a device; no PC) | not yet | 70-network |
 | WiFi drivers `rtl8xxxu`, `mt7601u` (+ firmware) | plug in | the modules load; no dongle | not yet | 70-network |
+| USB logic analyzer, D0–D7 (FX2 + fx2lafw): capture, edge trigger, zoom ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) | Decode → Logic Analyzer (own screen); `dsomod la` | yes (virtual analyzer `usb-fx2la`) | not yet; no real analyzer tried | 60-dsomod |
+| UART, I2C, SPI decoding of analyzer captures | the analyzer screen; `dsomod la decode` | yes | not yet | 60-dsomod |
+| Analyzer captures for PulseView (`.sr`), `.vcd`, `.csv` | the analyzer screen → Save to USB; `dsomod la capture -o` | yes (format checked with Python's zipfile; not opened in PulseView yet) | not yet | 60-dsomod |
 
 ### Notes on the new items
 
@@ -228,6 +231,20 @@ script (7 minutes, 156 MB on the emulated stick).
   checks passed, Utility → Gen Cal included (exit 0); the first Network change took the
   expected two presses.
 
+### Test results, 0.6.0 additions
+
+2026-12-08, suniv emulator, with the virtual FX2 analyzer. Details and numbers are in
+[LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#results-suniv-emulator-2026-12-08).
+
+* Every capture matched the virtual analyzer's pattern sample for sample (1 and 4 MHz,
+  with and without triggers, `.sr` and raw), also one saved from the screen through the
+  emulator's full-speed hub.
+* The Logic Analyzer item opened the screen from Decode → UART and Decode → SPI; the
+  screen decoded UART, I2C and SPI, and MENU went back to phoenix.
+* `make test-native`: all 12 checks passed, 13 items loaded.
+* With samples at the real rate, the emulator kept up with 500 kHz but not always with
+  1 MHz. This is the emulator's USB model; the real scope has not been measured.
+
 ### Test results, 0.5.0 additions
 
 2026-12-07, suniv emulator. Details are in
@@ -265,7 +282,7 @@ first known obstacle are noted.
 
 | Feature | Planned place | Known obstacle |
 |---|---|---|
-| USB logic analyzer (FX2LP, D0–D7) | Decode | needs capture from userspace (libusb, fx2lafw firmware) and a way to draw digital traces into phoenix's wave area. There is no hook for that yet. |
+| D0–D7 in phoenix's wave area, next to CH1/CH2 | Decode | the analyzer has its own screen ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)); drawing into phoenix's wave area needs a rendering hook |
 | More protocol decoders | Decode / Trigger | phoenix's decoder code is not mapped yet |
 | FFT / DSP extensions | Math | no FPU (soft float, 408 MHz); phoenix's FFT path is not mapped |
 | Bode plot / frequency response | Generator (AWG) | needs control of the generator and timed measurements; the 2D models only |
@@ -275,7 +292,7 @@ first known obstacle are noted.
 | Trigger and cursor additions | Trigger / Cursor | FPGA trigger registers beyond edge are not known |
 | Community USB fix | separate package | studied, not built; see [COMMUNITY_MODS.md](COMMUNITY_MODS.md). It deletes user data; a narrower fix needs someone with the problem to test it. |
 | MQTT | dsomod menu → Network | — |
-| sigrok / PulseView support | — | depends on the logic analyzer |
+| Live PulseView / sigrok over the network | — | captures are saved as `.sr` files for PulseView; sigrok has no network driver for this analyzer setup |
 | SDR, TV, audio, curve tracer | — | experimental; no work yet |
 | External ESP32 / RP2040 | — | no work yet |
 | Multi-device | — | no work yet |

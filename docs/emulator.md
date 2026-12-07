@@ -113,6 +113,7 @@ headless mode the console log is `build/suniv/console.log`.
 | `EEPROM=<file>` | 256-byte EEPROM dump. The emulator works on a copy |
 | `USB=1` or `USB=<file>` | Boot with a USB stick plugged in. `1` means `build/usb.img`, which `make usb` writes (FAT32, holding `../out/*.upk`) |
 | `USBNET=1` | A USB Ethernet adapter (handled by `cdc_ether` in the network kernel) on QEMU's user network. Host `127.0.0.1:2223` goes to SSH, `127.0.0.1:8080` to the web UI and `127.0.0.1:5025` to network SCPI (`SSH=`, `WEB=`, `SCPI=` change the ports) |
+| `FX2LA=1` or `realtime` | A virtual FX2 logic analyzer (`usb-fx2la`) with a known test pattern on D0–D7; `realtime` sends the samples at the real rate. See [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#testing-in-the-emulator) |
 | `HOSTUSB=<vid:pid>` | Pass a real USB device from your PC to the scope's port (see below) |
 | `VNC=<port>` | VNC port; `VNC=0` turns it off |
 | `APPEND='...'` | Replace the kernel command line |
@@ -120,7 +121,8 @@ headless mode the console log is `build/suniv/console.log`.
 | `GDB=<port>` | QEMU's GDB server on that port |
 | `QEMU_EXTRA='...'` | Extra QEMU arguments, such as the flash chip above |
 
-`USB` and `USBNET` can be used together; both then sit behind a USB hub.
+`USB`, `USBNET` and `FX2LA` can be used together; they then sit behind a USB hub (full
+speed).
 
 ## Scripting it
 
@@ -133,6 +135,7 @@ $X wait 'spi_fpga_tn652'                 # wait for a console line (here: phoeni
 $X sh 'cat /proc/mtd'                    # run a command as root; prints the output, returns its exit code
 $X stopapp                               # stop phoenix and D-Bus, as the installers do
 $X push ../build/dsomod/dsomod /tmp/dsomod   # copy a file in over the console (checked, about 40 KB/s)
+$X pull /mnt/udisk/dsomod_la_001.sr build/la.sr   # copy a file out (checked)
 $X key 'utility wait1500 f3'             # press front-panel keys
 $X screenshot build/suniv/shot.png       # save the LCD
 $X usb-unplug; $X usb-plug               # pull the USB stick out and put it back

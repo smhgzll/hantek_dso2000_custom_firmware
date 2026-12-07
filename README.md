@@ -83,10 +83,14 @@ New features go into phoenix's own side menus, so the scope keeps Hantek's inter
   separate gencal package recalibrates it ([docs/GENCAL.md](docs/GENCAL.md)).
 - **Save/Recall → Quick Save** writes the whole waveform record to the USB stick, for a
   PC to turn into CSV ([docs/QUICK_FETCH.md](docs/QUICK_FETCH.md)).
+- **Decode → Logic Analyzer** adds 8 digital channels from a cheap USB logic analyzer
+  (Cypress FX2, "Saleae Logic" clones) on the front port: capture, edge trigger, UART,
+  I2C and SPI decoding, and `.sr` files for PulseView, on a screen of its own
+  ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md)). Not tried with a real analyzer yet.
 - A **watchdog** starts the scope application again if it crashes, and says so on the
   screen.
 
-These are new in 0.2.0 to 0.5.0. They are tested in the emulator only, not yet on a real
+These are new in 0.2.0 to 0.6.0. They are tested in the emulator only, not yet on a real
 scope.
 
 A **USB keyboard or mouse** on the front port works the front panel (0.5.0, emulator
@@ -547,6 +551,9 @@ FPGA protocol).
   procedure, and the firmware collection.
 - **Hantek's GPL source release**: Linux 5.2.0-licheepi-nano, the base of the network
   kernel.
+- **sigrok**: the fx2lafw firmware for the logic analyzers (GPL-2.0-or-later; the source is
+  in `workspace/custom_fw/firmware/fx2lafw/`), and libsigrok's fx2lafw driver as the
+  reference for the analyzer's commands.
 - **Other upstream projects:** QEMU, Linux, linux-firmware (the open ath9k_htc firmware
   and the Ralink RT2870 firmware), wireless-regdb, and the Terminus font used by the menu.
 

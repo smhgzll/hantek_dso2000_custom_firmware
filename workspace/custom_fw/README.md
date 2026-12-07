@@ -54,7 +54,7 @@ make shell      # shell inside the container
 | 30-date-daemon | ✔ | DavidAlfa – keeps the date without an RTC (set it with a `date` file on the stick; daemon rewritten: no more 3–4 `date` processes every 5 s and a dmesg line every minute) |
 | 35-factory-reset-daemon | – | DavidAlfa – cut the power 3 times quickly → reset the UI settings |
 | 40-small-english-font | – | DavidAlfa – small English font (from an older firmware; test it first) |
-| 60-dsomod | ✔ | ours: menu with Overclock + Tools (including display colors) + Network + System info |
+| 60-dsomod | ✔ | ours: menu with Overclock + Tools (including display colors) + Network + System info; items in phoenix's menus; USB logic analyzer (`dsomod la`, with sigrok's fx2lafw firmware, GPL: `firmware/fx2lafw/`) |
 | 70-network | ✔ | ours: WiFi (TL-WN722N v1 / AR9271, RT5370; untested: rtl8xxxu, mt7601u) + USB Ethernet + SSH + **web UI** (live screen in the browser, front panel, colors), settings from `dsomod_wifi.txt` on the stick, NTP, mDNS, network over the back USB port (`USB_NET`). **Without the network kernel it only stores the settings** (the stock kernel has no TCP/IP) – see `docs/NETWORK.md` |
 
 To add a mod: create `mods/NN-name/`, add it to `MODS` in `config.mk`, run `make upk`.
@@ -74,6 +74,7 @@ scope's own interface stays in use:
 | Utility, page 3 | Net Info | network state, address, web page, SSH (70-network) |
 | Utility, page 3 | Time Sync | sets the clock from NTP now (`NTP=1`; 70-network) |
 | Save/Recall | Quick Save | the whole waveform record → `dsomod_wave_NNN.bin` on the USB stick ([docs/QUICK_FETCH.md](../../docs/QUICK_FETCH.md)) |
+| Decode (each type, last page) | Logic Analyzer | the USB logic analyzer's screen, D0–D7 (`dsomod la screen`; [docs/LOGIC_ANALYZER.md](../../docs/LOGIC_ANALYZER.md)) |
 
 The items come from `/usr/share/dsomod/menu.d/*.menu` (installed by the mods) and
 `/etc/dsomod/menu.d/*.menu` (your own). They run `dsomod native ...` commands and show
