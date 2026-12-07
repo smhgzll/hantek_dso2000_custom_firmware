@@ -2,7 +2,7 @@
 # dsomod custom firmware - build configuration
 # ---------------------------------------------------------------------------
 FW_NAME    := dsomod
-FW_VERSION := 0.1.0
+FW_VERSION := 0.2.0
 
 # Official Hantek package bundled in the installer (folder name under
 # workspace/extracted/official). Empty = mods-only package.

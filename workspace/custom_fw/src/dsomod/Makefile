@@ -14,7 +14,11 @@ OBJS := $(SRCS:%.c=$(OUT)/%.o)
 
 all: $(OUT)/dsomod $(OUT)/nograb.so
 
-$(OUT)/%.o: %.c dsomod.h font8x16.h | $(OUT)
+# rewritten only when VERSION changes (it is compiled in as DSOMOD_VERSION)
+$(OUT)/version.stamp: FORCE | $(OUT)
+	@[ "$$(cat $@ 2>/dev/null)" = "$(VERSION)" ] || echo "$(VERSION)" > $@
+
+$(OUT)/%.o: %.c dsomod.h font8x16.h $(OUT)/version.stamp | $(OUT)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # the web page, as the C string WEB_HTML
@@ -24,7 +28,7 @@ $(OUT)/web_html.h: web_index.html scpi_cmds.txt | $(OUT)
 	  sed -e '/^@SCPI_LIST@$$/{r scpi_cmds.txt' -e 'd;}' $< | \
 	  sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/^/"/' -e 's/$$/\\n"/'; echo ';'; } > $@
 
-$(OUT)/web.o: web.c $(OUT)/web_html.h dsomod.h | $(OUT)
+$(OUT)/web.o: web.c $(OUT)/web_html.h dsomod.h $(OUT)/version.stamp | $(OUT)
 	$(CC) $(CFLAGS) -I$(OUT) -c $< -o $@
 
 $(OUT)/dsomod: $(OBJS)
@@ -48,4 +52,5 @@ $(OUT):
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all clean
+FORCE:
+.PHONY: all clean FORCE

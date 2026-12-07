@@ -7,6 +7,8 @@
 #   make backup     dso3kb_dsomod_backup.upk  (standalone USB system dump)
 #   make uninstall  dso3kb_dsomod_uninstall.upk
 #   make kernel-upk dso3kb_dsomod_kernel_net.upk + _kernel_stock.upk (writes the kernel partition!)
+#   make release    out/SHA256SUMS + out/compatibility.json for the packages in out/
+#   make test-native  emulator test of dsomod's items in phoenix menus (emulator running)
 #   make emu        build + boot the QEMU emulator (see emu/README.md)
 #   make shell      shell inside the build container
 #
@@ -63,6 +65,13 @@ kernel-upk: dsomod
 	scripts/mkpkg.sh kernel
 	scripts/mkpkg.sh kernel-stock
 
+release:
+	scripts/release_files.sh
+
+# needs the suniv emulator running with dsomod installed (emu/README.md)
+test-native:
+	$(ENGINE) exec dsomod-suniv python3 -u suniv/tests/native_menu.py
+
 emu: dsomod
 	$(MAKE) -C emu
 
@@ -72,4 +81,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk upk backup uninstall emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk upk backup uninstall release test-native emu shell clean
