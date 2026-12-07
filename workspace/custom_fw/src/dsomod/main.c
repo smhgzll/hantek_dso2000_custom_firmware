@@ -59,13 +59,15 @@ static void usage(void)
         "                            (dsomod-net starts it when the network is up)\n"
         "  dsomod ssh-user           SSH login \"admin\" with the web page's password\n"
         "  dsomod password [NEW|-]   login of the web page and SSH user admin: state, or set it\n"
+        "  dsomod ntp [--set] [--server HOST] [--tz TZ]\n"
+        "                            time from an NTP server; --set sets the clock\n"
         "  dsomod scpi ['CMD'...]    SCPI to the scope app (no args: commands from stdin)\n"
         "  dsomod phoenix-restart    restart the scope app (reloads colours, menu items)\n"
         "  dsomod phoenix-stop|phoenix-start   stop it (the watchdog leaves it stopped) / start it\n"
         "  dsomod watchdog           phoenix watchdog settings and its log\n"
         "  dsomod toast 'TEXT'       show TEXT as phoenix's message (one line, ~60 chars)\n"
         "  dsomod wave [FILE|-]|--usb  the waveform record, fast (docs/QUICK_FETCH.md)\n"
-        "  dsomod native open-menu|usb|net-info|network 0|1|quick-save|flash [-v]\n"
+        "  dsomod native open-menu|usb|net-info|network 0|1|time-sync|quick-save|flash [-v]\n"
         "                            what dsomod's items in phoenix's menus run\n"
         "  dsomod info\n", DSOMOD_VERSION);
 }
@@ -82,6 +84,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "eeprom-dump")) return cmd_eeprom(argc, argv);
     if (!strcmp(c, "eeprom-write")) return cmd_eeprom_write(argc, argv);
     if (!strcmp(c, "gencal"))      return cmd_gencal(argc, argv);
+    if (!strcmp(c, "ntp"))         return cmd_ntp(argc, argv);
     if (!strcmp(c, "info"))        return cmd_info();
     if (!strcmp(c, "showlog"))     return cmd_showlog(argc, argv);
     if (!strcmp(c, "kernel"))      return cmd_kernel(argc, argv);

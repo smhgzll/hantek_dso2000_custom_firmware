@@ -9,6 +9,8 @@
  *   dsomod native usb           USB devices on the front port
  *   dsomod native net-info      network state, address, web page
  *   dsomod native network 0|1   network off / on (dsomod-net disable / enable)
+ *   dsomod native time-sync     ask dsomod-net to set the clock from NTP now;
+ *                               a toast gives the result (ntp.c)
  *   dsomod native quick-save    the waveform record -> USB stick, in the
  *                               background (wave.c); a toast says when done
  *   dsomod native flash [-v]    NAND health: bad blocks, ECC errors since
@@ -278,6 +280,28 @@ static int network(const char *v)
     return WIFEXITED(st) ? WEXITSTATUS(st) : 1;
 }
 
+static int time_sync(void)
+{
+    if (!file_exists(NET_TOOL)) { puts("Network mod (70-network) not installed"); return 0; }
+    if (!file_exists("/proc/sys/net/ipv4")) {
+        puts("No TCP/IP in this kernel: install the network kernel");
+        return 0;
+    }
+    conf_t nc = {0}, st = {0};
+    if (conf_load(&nc, NET_CONF)) { puts("No network settings: put dsomod_wifi.txt on a USB stick"); return 0; }
+    if (strcmp(conf_get(&nc, "NTP", "0"), "1")) { puts("Time sync is off: NTP=1 in dsomod_wifi.txt"); return 0; }
+    if (conf_load(&st, NET_STATUS)) { puts("Network service not running"); return 0; }
+    const char *s = conf_get(&st, "STATE", "?");
+    if (strcmp(s, "connected") && strcmp(s, "wired")) { puts("Time sync needs a network connection"); return 0; }
+    int fd = open("/tmp/dsomod-net/ntp_now", O_WRONLY | O_CREAT, 0644);
+    if (fd < 0) { puts("Network service not running"); return 0; }
+    close(fd);
+    net_poke();
+    const char *srv = conf_get(&nc, "NTP_SERVER", "");
+    printf("Time sync with %.40s started\n", srv[0] ? srv : "pool.ntp.org");
+    return 0;
+}
+
 int cmd_native(int argc, char **argv)
 {
     const char *c = argc > 1 ? argv[1] : "";
@@ -285,8 +309,9 @@ int cmd_native(int argc, char **argv)
     if (!strcmp(c, "usb"))       return usb_list();
     if (!strcmp(c, "net-info"))  return net_info();
     if (!strcmp(c, "network"))   return network(argc > 2 ? argv[2] : "");
+    if (!strcmp(c, "time-sync")) return time_sync();
     if (!strcmp(c, "quick-save")) return wave_quick_save_bg();
     if (!strcmp(c, "flash"))     return flash_info(argc > 2 && !strcmp(argv[2], "-v"));
-    fprintf(stderr, "dsomod native open-menu | usb | net-info | network 0|1 | quick-save | flash [-v]\n");
+    fprintf(stderr, "dsomod native open-menu | usb | net-info | network 0|1 | time-sync | quick-save | flash [-v]\n");
     return 2;
 }

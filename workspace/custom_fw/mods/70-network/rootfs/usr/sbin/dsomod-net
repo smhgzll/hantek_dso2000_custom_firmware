@@ -30,7 +30,7 @@ TICK=$RUN/tick
 USB=${DSOMOD_USB:-/mnt/udisk}
 SHARE=/usr/share/dsomod-net
 DEFAULT_DRIVERS="ath9k_htc rt2800usb asix ax88179_178a r8152 cdc_ether"
-CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT SCPI_PORT"
+CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT SCPI_PORT NTP NTP_SERVER TIMEZONE"
 WEB_PASSWORD_FILE=$CONF_DIR/web_password
 mkdir -p "$RUN"
 
@@ -122,6 +122,16 @@ cmd_import() {
   case "$webport" in ''|*[!0-9]*) [ -n "$webport" ] && [ -z "$err" ] && err="WEB_PORT must be a number"; webport="" ;; esac
   scpiport=$(iopt SCPI_PORT)
   case "$scpiport" in ''|*[!0-9]*) [ -n "$scpiport" ] && [ -z "$err" ] && err="SCPI_PORT must be a number (0 = off)"; scpiport="" ;; esac
+  ntp=$(iopt NTP); ntp=${ntp:-0}
+  case "$ntp" in 0|1) ;; *) [ -z "$err" ] && err="NTP must be 0 or 1" ;; esac
+  ntpsrv=$(iopt NTP_SERVER)
+  case "$ntpsrv" in *[!A-Za-z0-9.:-]*) [ -z "$err" ] && err="NTP_SERVER must be a host name or an address (and :port)" ;; esac
+  tz=$(iopt TIMEZONE)
+  case "$tz" in
+    *[!A-Za-z0-9+:.,\<\>/-]*) [ -z "$err" ] && err="TIMEZONE: a POSIX TZ string (CET-1CEST,M3.5.0,M10.5.0/3) or an offset (+03:00)" ;;
+    */*) case "$tz" in *,*) ;; *) [ -z "$err" ] && err="TIMEZONE: zone names like Europe/Berlin cannot be used; write CET-1CEST,M3.5.0,M10.5.0/3 or +01:00" ;; esac ;;
+  esac
+  [ ${#tz} -le 60 ] || { [ -z "$err" ] && err="TIMEZONE is too long"; }
   # the same rules as the web page's password form (web.c web_password_check)
   if [ -n "$webpw" ] && [ -z "$err" ]; then
     if [ ${#webpw} -lt 6 ] || [ ${#webpw} -gt 63 ]; then err="WEB_PASSWORD needs 6 to 63 characters"
@@ -147,6 +157,9 @@ cmd_import() {
       echo "WEB=$web"
       [ -n "$webport" ] && echo "WEB_PORT=$webport"
       [ -n "$scpiport" ] && echo "SCPI_PORT=$scpiport"
+      echo "NTP=$ntp"
+      [ -n "$ntpsrv" ] && echo "NTP_SERVER=$ntpsrv"
+      [ -n "$tz" ] && echo "TIMEZONE=$tz"
     } > "$CONF.new"
     mv "$CONF.new" "$CONF"
     [ -n "$webpw" ] && { printf '%s\n' "$webpw" > "$WEB_PASSWORD_FILE.new"; mv "$WEB_PASSWORD_FILE.new" "$WEB_PASSWORD_FILE"; }
@@ -160,7 +173,7 @@ cmd_import() {
       tr -d '\r' < "$keys" > /root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys
       nkeys=$(grep -c '^ssh-rsa \|^ecdsa-' /root/.ssh/authorized_keys)
     fi
-    result="OK: mode=$mode ssid='$ssid' ip=$ip ssh=$ssh${keys:+ keys=$nkeys} web=$web${webpw:+ (new web password)}"
+    result="OK: mode=$mode ssid='$ssid' ip=$ip ssh=$ssh${keys:+ keys=$nkeys} web=$web ntp=$ntp${webpw:+ (new web password)}"
     out="$src.applied"
   else
     result="ERROR: $err"
@@ -332,6 +345,27 @@ web_check() {
   log "web: started on port ${C_WEB_PORT:-80}, SCPI on ${C_SCPI_PORT:-5025}"
 }
 
+# time from NTP (dsomod ntp --set, ntp.c): soon after a connection comes up,
+# then every 6 hours; 5 minutes after a failure. ntp_now (the Utility item)
+# asks for it at once, with a message on phoenix's screen.
+NTP_NEXT=0
+ntp_check() {    # $1 = loop counter (2 s ticks)
+  [ "${C_NTP:-0}" = 1 ] || return 0
+  alive "$RUN/ntp.pid" && return 0
+  if [ -f "$RUN/ntp.done" ]; then
+    rm -f "$RUN/ntp.done" "$RUN/ntp.pid"; r=""
+    [ -f "$RUN/ntp" ] && read -r r _x < "$RUN/ntp"
+    if [ "$r" = ok ]; then NTP_NEXT=$(($1 + 10800)); else NTP_NEXT=$(($1 + 150)); fi
+    log "ntp: $(cat "$RUN/ntp" 2>/dev/null)"
+  fi
+  toast=""
+  [ -f "$RUN/ntp_now" ] && { rm -f "$RUN/ntp_now"; NTP_NEXT=0; toast=--toast; }
+  [ "$1" -ge "$NTP_NEXT" ] || return 0
+  NTP_NEXT=$(($1 + 150))
+  ( /usr/bin/dsomod ntp --set --quiet $toast >/dev/null 2>&1; : > "$RUN/ntp.done" ) &
+  echo $! > "$RUN/ntp.pid"
+}
+
 write_status() {
   st=$1; w=$WIFI_IF; wip=""; link=""; sig=""; ncl=""
   [ -n "$w" ] && [ -f "$RUN/ip.$w" ] && read -r wip < "$RUN/ip.$w"
@@ -365,6 +399,7 @@ write_status() {
     echo "WEB_PORT=${C_WEB_PORT:-80}"
     alive "$RUN/web.pid" && echo "SCPI_PORT=${C_SCPI_PORT:-5025}"
     if [ -f "$RUN/last_import" ]; then read -r li < "$RUN/last_import"; echo "IMPORT=$li"; fi
+    if [ "${C_NTP:-0}" = 1 ] && [ -f "$RUN/ntp" ]; then read -r li < "$RUN/ntp"; echo "NTP=$li"; fi
   } > "$STATUS.new"
   mv "$STATUS.new" "$STATUS"
 }
@@ -408,7 +443,8 @@ step() {          # one supervisor pass while enabled; echoes nothing, sets ST
 cmd_daemon() {
   alive "$RUN/daemon.pid" && { echo "already running"; return 0; }
   echo $$ > "$RUN/daemon.pid"
-  rm -f "$TICK" "$RUN"/eth.* "$RUN"/ip.* "$RUN"/resolv.* "$RUN/wifi_if" "$RUN/reload" "$RUN/reconnect"
+  rm -f "$TICK" "$RUN"/eth.* "$RUN"/ip.* "$RUN"/resolv.* "$RUN/wifi_if" "$RUN/reload" "$RUN/reconnect" \
+        "$RUN/ntp.pid" "$RUN/ntp.done" "$RUN/ntp_now"
   mkfifo "$TICK"; exec 3<> "$TICK"
   trap 'all_down; rm -f "$RUN/daemon.pid" "$TICK"; exit 0' TERM INT
   log "daemon start (kernel $(uname -r), inet=$(has_inet && echo yes || echo no))"
@@ -438,6 +474,9 @@ cmd_daemon() {
       ST=disabled
     else
       active=1; step
+      case "$ST" in
+        connected|wired) [ "$ST" != "$last" ] && NTP_NEXT=$((n + 3)); ntp_check $n ;;
+      esac
     fi
     # status file: on change, when someone is looking (menu / "status"), else once a minute
     want=""; [ -f "$RUN/want_status" ] && { rm -f "$RUN/want_status"; want=1; }

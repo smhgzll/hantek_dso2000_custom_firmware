@@ -17,3 +17,11 @@ menu = utility_menu.xml
 type = button
 text = Net Info
 exec = /usr/bin/dsomod native net-info
+
+# Utility > Time Sync: set the clock from NTP now (NTP=1 in dsomod_wifi.txt);
+# a second message gives the result
+item
+menu = utility_menu.xml
+type = button
+text = Time Sync
+exec = /usr/bin/dsomod native time-sync

@@ -32,6 +32,15 @@ WEB=1
 # (VISA "TCPIP::<scope address>::5025::SOCKET"). It has NO password: anyone
 # on your network can control the scope with it. 0 turns it off.
 #SCPI_PORT=5025
+# Time from the internet (NTP), soon after the connection is up and then
+# every 6 hours. The scope's clock holds local time, so give your time zone:
+# an offset (+03:00, -05:00) or a POSIX TZ string with summer time, e.g.
+# Central Europe CET-1CEST,M3.5.0,M10.5.0/3, UK GMT0BST,M3.5.0/1,M10.5.0,
+# US Eastern EST5EDT,M3.2.0,M11.1.0. Names like Europe/Berlin do not work.
+# Without TIMEZONE the clock is set to UTC.
+#NTP=1
+#NTP_SERVER=pool.ntp.org
+#TIMEZONE=+03:00
 # MODE=ap: the scope creates its own WiFi (SSID/PASSWORD above, 8+ chars),
 # address 192.168.4.1, clients get 192.168.4.100-150.
 #MODE=ap
