@@ -54,7 +54,7 @@ Left in phase 1: test the items on a real scope; a way to draw over phoenix's sc
 (overlay), which several later features need; regression tests for menus other than
 Utility.
 
-### Phase 2: stability and community fixes (done in the emulator, version 0.3.0)
+### Phase 2: stability and community fixes (done in the emulator, versions 0.3.0 and 0.4.0)
 
 | Item | State |
 |---|---|
@@ -64,11 +64,11 @@ Utility.
 | NAND health | done: Utility → Flash Health |
 | Security | done: new password before first use, SSH lock while the default is set, review of the rest ([SECURITY.md](SECURITY.md)) |
 | Messages from any program | done: `dsomod toast`, used by the watchdog and Quick Save |
-| Backup and restore | backup: done since 0.1.0; guided restore: **not done** |
-| Forum fixes | studied, not built: the USB fix and the generator calibration ([COMMUNITY_MODS.md](COMMUNITY_MODS.md)); the EEVblog and 4PDA threads are not worked through yet |
+| Backup and restore | backup: done since 0.1.0; guided restore: done in 0.4.0, separate package and dsomod menu → Tools ([RESTORE.md](RESTORE.md)) |
+| Generator calibration | done in 0.4.0: separate gencal package with a backup first; Utility → Gen Cal shows the values ([GENCAL.md](GENCAL.md)) |
+| Forum fixes | generator calibration: built (above); restore after a FEL recovery: the restore package's `identity` item; recovery notes from the forum in the README. The USB fix: studied, not built. Survey: [COMMUNITY_MODS.md](COMMUNITY_MODS.md#forum-survey) |
 
-Left in phase 2: a guided restore; a separate, manual package for the generator
-calibration (with a backup); real-scope tests of everything above.
+Left in phase 2: real-scope tests of everything above.
 
 ### Phase 3: USB and networking
 

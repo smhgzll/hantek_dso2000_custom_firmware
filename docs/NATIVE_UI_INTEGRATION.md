@@ -38,6 +38,7 @@ there yet, or that only shows "not implemented", is not allowed.
 | Utility (page 2) | `dsomod` | button | opens the dsomod menu (phoenix stops; on exit the scope reboots or phoenix starts again) | 60-dsomod |
 | Utility (page 2) | `USB Devices` | button | lists the USB devices on the front port, in one line, and counts USB errors in the kernel log | 60-dsomod |
 | Utility (page 3) | `Flash Health` | button | NAND bad blocks, ECC errors since boot, highest erase count | 60-dsomod |
+| Utility (page 3) | `Gen Cal` | button | the signal generator's calibration coefficients and whether the file and the EEPROM agree; only reads ([GENCAL.md](GENCAL.md)) | 60-dsomod |
 | Utility (page 3) | `Network` | choice Off/On | turns the network service off or on (`dsomod-net disable/enable`) | 70-network |
 | Utility (page 3) | `Net Info` | button | network state, address, web page, SSH, in one line | 70-network |
 | Save/Recall | `Quick Save` | button | writes the waveform record to the USB stick in the background; a second message says when it is done ([QUICK_FETCH.md](QUICK_FETCH.md)) | 60-dsomod |

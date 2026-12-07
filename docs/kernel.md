@@ -293,6 +293,13 @@ calibration, settings) is untouched. Writing a working kernel back is enough.
    For `<kernel image>`, use your own backup (`dsomod_backup/kernel/*.uImage`, or the
    kernel cut out of `mtd3_kernel.bin` as in the README).
 
+   Use a USB 2.0 port on the PC if you can: forum users report problems with USB 3.0
+   ports during FEL recovery.
+
+Platform-tools' full recovery scripts write the whole NAND, not only the kernel. After
+one, the model and serial number in `/cache/system.inf` and the calibration files are
+gone. The restore package puts them back from your backup ([RESTORE.md](RESTORE.md#after-a-fel-recovery)).
+
 > [!WARNING]
 > **Newer scopes (kernel #146 or #156, U-Boot from 2023):** the U-Boot files in
 > platform-tools are older than the GD5F1GQ5UExxG chip and do not know it. On a scope

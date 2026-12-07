@@ -13,7 +13,7 @@ Test columns:
 * **Real scope**: confirmed on a real scope, which so far means one DSO2D15. "not yet"
   means nobody has reported it. An emulator test does not count as a hardware test.
 
-Last updated for version 0.3.0 (not released yet).
+Last updated for version 0.4.0 (not released yet).
 
 ## Done
 
@@ -23,6 +23,7 @@ Last updated for version 0.3.0 (not released yet).
 | Utility → `dsomod` (open the dsomod menu) | Utility, page 2 | yes | not yet | 60-dsomod |
 | Utility → `USB Devices` (one-line list, USB error count) | Utility, page 2 | yes | not yet | 60-dsomod |
 | Utility → `Flash Health` (NAND bad blocks, ECC errors, erase counts) | Utility, page 3 | yes (the emulated NAND has no errors) | not yet | 60-dsomod |
+| Utility → `Gen Cal` (generator calibration, file and EEPROM agree) | Utility, page 3 | yes | not yet | 60-dsomod |
 | Utility → `Network` Off/On | Utility, page 3 | yes | not yet | 70-network |
 | Utility → `Net Info` (state, address, web, SSH) | Utility, page 3 | yes | not yet | 70-network |
 | Save/Recall → `Quick Save` (waveform record → USB stick) | Save/Recall | yes | not yet | 60-dsomod |
@@ -33,6 +34,9 @@ Last updated for version 0.3.0 (not released yet).
 | dsomod menu (framebuffer menu) | Menu key held 3 s; `dsomod_menu` file on a USB stick; Utility → dsomod | yes | not yet | 60-dsomod |
 | Overclock CPU/DDR with failsafe | dsomod menu → Overclock | registers simulated only | not yet | 60-dsomod |
 | Full backup to USB | separate backup package; dsomod menu → Tools | yes | **yes** (DSO2D15 backup, 37/37 checksums) | backup |
+| Guided restore (settings, identity, calibration, EEPROM, `/dso`, kernel) | separate restore package; dsomod menu → Tools → Restore | yes | not yet | restore |
+| Generator calibration (reset, compute, write file and EEPROM) | separate gencal package; `dsomod gencal` | yes (the emulator has no generator output) | not yet | gencal |
+| `dsomod eeprom-write` (own serial only, changed bytes, read back) | console, SSH; used by restore and gencal | yes (no write delay modelled) | not yet | 60-dsomod |
 | USB serial console | dsomod menu → Tools | yes | not yet (the user's scope already had DavidAlfa's) | 10-usb-console |
 | Trace, grid, background colors | dsomod menu → Tools → Display colors; web page | yes | not yet in phoenix; the panel's red/blue swap was found on the DSO2D15 | 60-dsomod |
 | Network kernel (TCP/IP, USB WiFi/Ethernet drivers) | separate kernel package | yes | **yes** (DSO2D15) | kernel_net |
@@ -80,6 +84,22 @@ phoenix that hangs but still runs. Details: `src/dsomod/watchdog.c`, and
 [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 **First login.** See [SECURITY.md](SECURITY.md).
+
+**Guided restore.** [RESTORE.md](RESTORE.md). The first run only checks and writes a plan.
+Identity, calibration and EEPROM are restored only from a backup of this scope: the
+serial number in its `system.inf` or its `eeprom.bin` (checksum correct) is the scope's.
+The EEPROM way covers a scope whose `/cache` a FEL recovery reset. `/dso` is refused while dsomod is
+installed (uninstall first). The root file system and the boot partitions are not
+restored; they need FEL.
+
+**Gen Cal and the gencal package.** [GENCAL.md](GENCAL.md). The Utility item only reads.
+Whether the new coefficients make the generator's output right was not measured: the
+emulator has no generator output.
+
+**`dsomod eeprom-write`.** Refuses an image unless both the chip's and the image's
+serial numbers are readable and equal. Writes only the bytes that differ, one per write,
+and reads the whole chip back. The emulated EEPROM answers at once, so the retries for a
+busy chip were not exercised.
 
 **Network / Net Info.**
 * Need 70-network, the network kernel and network settings (`dsomod_wifi.txt`, imported
@@ -139,6 +159,52 @@ Other checks, done by hand in the emulator during development:
 
 These are emulator results, not real-scope results.
 
+### Test results, 0.4.0 additions
+
+2026-12-07, suniv emulator, with a made-up EEPROM (model `DSO2D15`, serial
+`TEST00000000001`) and a full backup made in the emulator with the backup package's
+script (7 minutes, 156 MB on the emulated stick).
+
+* **`eeprom-write`:** see [RESTORE.md](RESTORE.md#tests).
+* **Restore plan:** found the backup, said it was made on this scope, refused `app` while
+  dsomod was installed, and found the backup's kernel equal to the installed one.
+* **Restore apply:** refused while phoenix ran. With phoenix stopped it restored
+  `gnd.dat`, `last.pho` and the EEPROM (the chip equalled the backup's `eeprom.bin`). A
+  file saved after the backup was kept. The safety copy passed `md5sum -c`, and
+  `dsomod_restore.txt` was renamed to `.done`.
+* **Restore refusals:** several backups of this scope and no `BACKUP=` → asked to choose; a backup with
+  another serial → calibration and EEPROM refused, settings alone allowed; a backup with
+  one changed byte → refused (checksum); an unknown item → refused; the same kernel →
+  "already installed", nothing written.
+* **Restore undo:** from the `_prerestore` copy, calibration came back.
+* **After a simulated FEL recovery:** `/cache/system.inf` set to serial and model
+  "undefined", `board.data` changed, the three calibration files deleted, the EEPROM
+  left alone. The plan found the backups by the EEPROM's serial number ("same serial
+  number in the EEPROM"); a backup whose `eeprom.bin` had another serial was refused;
+  `RESTORE=identity calibration` put back all five files, each equal to the backup's
+  copy, and the safety copy passed `md5sum -c`. A real FEL recovery was not done.
+* **Kernel round trip:** a test backup holding the stock #156 kernel was restored (written
+  and verified, with the note that WiFi needs the network kernel); then the safety copy
+  put the network kernel back (verified). The emulator was not rebooted in between.
+* **gencal:** `show`, `short`, `compute` (and its refusals: a x10 probe mistake, a missing
+  minus sign). Package: without `dsomod_gencal.txt` it wrote the template and changed
+  nothing; `calibrate` before `reset` was refused; `reset` wrote the flag and
+  `1.0000000.000000`, with the file in agreement; `calibrate` (REF 1000, HI 513, LO −532)
+  wrote `0.9569381.985500`. The restore package with the `_gencal` copy put the file and
+  the EEPROM back exactly. With the model set to DSO2C15, `set` and `reset` were refused.
+* **The packages, through the installer** (`emu-update`: the same steps as the scope's
+  Update menu), after installing `dso3kb_dsomod_0.4.0.upk` (`dsomod`, `nograb.so`,
+  `restore.sh`, `gencal.sh` with the build's MD5):
+  * restore package without `dsomod_restore.txt`: listed the backups, asked for
+    `BACKUP=`, wrote the template, changed nothing, rebooted;
+  * restore package with `RESTORE=settings`: "made on this scope", the safety copy,
+    `/data` restored (`last.pho` equal to the backup's copy), `.done`, rebooted;
+  * gencal package without `dsomod_gencal.txt`: showed the values, wrote the template,
+    changed nothing, rebooted.
+* **`make test-native` on 0.4.0** (`dsomod` and `nograb.so` with the build's MD5): all 11
+  checks passed, Utility → Gen Cal included (exit 0); the first Network change took the
+  expected two presses.
+
 ## Partly done
 
 | Area | What exists | What is missing |
@@ -147,7 +213,7 @@ These are emulator results, not real-scope results.
 | Shared state | choice items read and show `KEY=VALUE` setting files | change notification while a menu is open |
 | Firmware signatures | code and data checked before each fixed-address hook (colors, SCPI); menus use only exported functions | one manifest of all checks, a startup report |
 | Security | web: Basic auth, new password required before first use, `X-DSO: 1` header required on POST, a wait after 5 wrong passwords; SSH: `root` by key only, `admin` without a password until one is set ([SECURITY.md](SECURITY.md)) | network SCPI has no password (as on LAN instruments); no firewall (the kernel has no netfilter); plain HTTP |
-| Backup and recovery | full backup package; FEL recovery documented; kernel backup before flashing; NAND health (Utility → Flash Health) | guided restore |
+| Backup and recovery | full backup package; guided restore package (settings, identity, calibration, EEPROM, `/dso`, kernel); FEL recovery documented; kernel backup before flashing; NAND health (Utility → Flash Health) | restoring the root file system or the boot partitions without FEL; neither package tested on a real scope |
 | Web analysis | live screen, keys, measurements | waveform data API, FFT, logger |
 
 ## Not started
@@ -165,7 +231,7 @@ first known obstacle are noted.
 | Measurement statistics, data logger, pass/fail additions | Measure | the measurement frame layout is known (`#MEAS`); the UI is not done |
 | AWG waveform editor | Generator | phoenix's arbitrary-wave file format not studied |
 | Trigger and cursor additions | Trigger / Cursor | FPGA trigger registers beyond edge are not known |
-| Community fixes (generator calibration, USB fix) | separate package | studied, not built; see [COMMUNITY_MODS.md](COMMUNITY_MODS.md). Calibration changes need a separate package with a backup and manual steps. |
+| Community USB fix | separate package | studied, not built; see [COMMUNITY_MODS.md](COMMUNITY_MODS.md). It deletes user data; a narrower fix needs someone with the problem to test it. |
 | USB gadget networking (CDC/RNDIS) | Utility | the scope has one USB controller; in device mode phoenix uses it for USBTMC |
 | USB keyboard / mouse | — | phoenix reads only the keypad's input device |
 | NTP, mDNS, MQTT | dsomod menu → Network | — |

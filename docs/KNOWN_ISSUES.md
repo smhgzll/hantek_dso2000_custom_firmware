@@ -20,8 +20,8 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
 * In the emulator, keys pressed while a toast was still shown sometimes did not rebuild
   the menu: phoenix went back to page 1 of Utility. The regression test waits for the
   toast to go away. Whether a real scope does the same is not known.
-* In the emulator, a press on `Network` sometimes did nothing. In 3 of the 5 full runs of
-  the test recorded so far (0.2.0 and 0.3.0), the first change needed one press more than
+* In the emulator, a press on `Network` sometimes did nothing. In 3 of the 7 full runs of
+  the test recorded so far (0.2.0 to 0.4.0), the first change needed one press more than
   expected. In the other runs, and in three tries by hand, it took the expected two. The
   cause is not known yet. The test allows one extra press and prints how many it needed.
 
@@ -49,6 +49,20 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
   not known.
 * Not tested on a real scope. Real records are up to 4M points per channel; only records
   of up to 40k points could be tried in the emulator.
+
+## Restore and generator calibration
+
+* Neither package has been run on a real scope yet. Make a fresh backup before using
+  either.
+* The emulated EEPROM answers at once. A real 24C02 is busy for a few milliseconds after
+  each byte; `dsomod eeprom-write` retries for up to 50 ms per byte, but that path has
+  not run yet.
+* The restore package does not restore the root file system or the boot partitions, and
+  it refuses `/dso` (`app`) while dsomod is installed. Those need the uninstall package
+  first, or FEL ([RESTORE.md](RESTORE.md)).
+* Whether the gencal coefficients make the generator output right was not measured: the
+  emulator has no generator output. The formula and the data layout are DavidAlfa's,
+  checked against a real DSO2D15's stored values only.
 
 ## Network
 

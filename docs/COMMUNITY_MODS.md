@@ -26,20 +26,21 @@ binaries and original scripts are DavidAlfa's.
 | Small_English_Font | `40-small-english-font` | smaller English UI font (replaces `lan_english.so`) | off |
 | Overclocking | dsomod menu → Overclock | the same PLL stepping procedure, ported to C, with a failsafe. The install removes the old `S99overclock.sh`; the two must not run together. | — |
 | Backup_Builder (backup part) | backup package, dsomod menu → Tools | full system backup to USB | — |
+| Backup_Builder (restore part) | restore package, dsomod menu → Tools ([RESTORE.md](RESTORE.md)) | settings, calibration files, EEPROM, `/dso`, kernel from a backup. dsomod's own code: it plans first, saves the present state, and takes calibration and EEPROM data only from a backup of the same scope. No FPGA or model restore. | — |
+| Generator_Calibration (`calibrate_gen`) | gencal package, Utility → Gen Cal ([GENCAL.md](GENCAL.md)) | the same procedure, formula and data layout, in dsomod's own code. It saves the present values first, checks its inputs, and writes the EEPROM one byte at a time. | — |
 
 ## Not included, and why
 
 | Mod | What its script does | Status in dsomod |
 |---|---|---|
-| Generator_Calibration (`calibrate_gen`) | Without a `cal_values` file on the stick: `cal -r` resets the generator calibration. With `REF`, `CAL_A`, `CAL_B` (measured peaks in mV): `cal -c` writes a new one. Then it reboots. See below. | Not included. It changes calibration data, so it can only come as a separate package that backs up first and needs manual steps. Not built yet. |
 | Official `usb_fix` (Hantek) | deletes `/dso/app/home/*` (saved user data) and `/dso/app/Square_cusp.tmp`, creates `home/ref` again, runs `do_other_update` from the stick | Not included. See below. |
 | Patcher | patches the phoenix binary on flash: the UART decoder's sync/monitor format strings, and the CH1/CH2/FFT colors (found with `bgrep`, written with `dd`; a backup is kept) | Not included. dsomod installs a clean phoenix 20250418 and changes colors in memory instead (PHOENIX_HOOKS.md). The UART decoder fix is a candidate for an in-memory hook. |
 | FW_Changer | copies another FPGA bitstream (FW 2015, 3200, 3204, 3205) over the installed one | Not included. FPGA changes would only come as a separate, manual package. |
 | 2D15_conversion | changes `Model=` to DSO2D15 and the PCB code in `system.inf` | Not included. It changes the scope's identity. |
+| Generator calibration fix | installs a generator calibration taken from another scope, for scopes that lost theirs | Not included. dsomod never installs another scope's calibration. The gencal package measures this scope's own ([GENCAL.md](GENCAL.md)). |
 | RTC_Mod | installs a daemon for a DS1307 or DS3231 RTC chip added on I2C | Not included. It needs a hardware change, and it conflicts with the date daemon. |
 | Script_Launcher | runs `do_other_update` from the USB stick | Not included. The USB console and SSH cover this. |
 | Themes 001–006 | replace menu pictures and colors | Not included. dsomod's colors cover the traces and grid. |
-| Backup_Builder (restore part) | restore scripts for software, calibration, EEPROM, FPGA, model | Not included yet. A guided restore is planned (phase 2). |
 | Doom | starts Doom from a USB stick | Not included. |
 
 ## Studied in phase 2
@@ -75,18 +76,46 @@ come later, once someone with the problem can test it.
 
 ### Generator calibration (`calibrate_gen`)
 
-The `cal` tool's own help, and the strings in it, say it:
+What the `cal` tool does, read from its code:
 
-* writes `/cache/dds_calbration.dat` (Hantek's spelling);
-* writes two coefficients (A and B, 8-byte doubles) and a "calibration present" flag into
-  the EEPROM with `i2cset -y 0 ...`;
-* `cal -r` resets both. `cal -c REF HI LO` computes new coefficients from a 1 kHz sine
-  measured on a calibrated channel, and `cal -s A B` sets them directly.
+* writes `/cache/dds_calbration.dat` (Hantek's spelling): two coefficients A and B as
+  little-endian doubles;
+* writes a "calibration present" flag (`0xDC`) and A and B as 16 characters of text
+  (`0xE0`) into the EEPROM, with `i2cset -y 0 0x50 ... i` (one 16-byte block);
+* `cal -r` resets both to A 1, B 0. `cal -c REF HI LO` computes new coefficients from a
+  1 kHz sine measured on a calibrated channel (A = REF / (HI − LO), B = −(HI + LO) / A /
+  10), and `cal -s A B` sets them directly. It accepts 0 < A ≤ 10 and |B| < 500.
 
-dsomod will not run this from the main package. The plan is a separate package that:
-saves the current `dds_calbration.dat` and the EEPROM to the stick first, refuses to run
-without that backup, asks for the measured values from a file on the stick, and logs
-every byte it writes. Not built yet.
+dsomod's gencal package (phase 2) is a separate implementation of the same layout and
+formula. It saves `/cache` and the EEPROM to the stick first, reads the steps and the
+measured values from `dsomod_gencal.txt`, accepts only A 0.5–2 and |B| ≤ 100, writes the
+EEPROM one byte at a time and reads it back, and logs the bytes before and after. The
+layout was checked against a real DSO2D15's file and EEPROM; the package was tested in
+the emulator only. Details: [GENCAL.md](GENCAL.md).
+
+### Forum survey
+
+Read on 2026-12-07: the first post and FAQ of DavidAlfa's
+[Hantek DSO2000 master thread](https://www.eevblog.com/forum/testgear/hantek-dso2x1x-models-master-thread/)
+on EEVblog. The post says its information comes from the author's tests and user reports
+and may not be 100% correct. The long "Hacking the DSO2X1X" thread and the 4PDA thread
+were searched, not read page by page.
+
+| Problem reported | Community answer | dsomod |
+|---|---|---|
+| The USB stick is not recognised until you press Update | Hantek's USB fix (above) | not shipped; studied above |
+| The updater stops with error -3 | spaces or special characters in a file or folder name | noted in the README's installation steps |
+| Stuck at the boot logo, or no response, after a settings problem | the factory reset daemon; `rm -rf /data/setup/last.pho /dso/etc/aslf/*` in a shell; SCPI `PRIVate:FACTORY:RESET`; FEL | dsomod menu → Tools → Reset scope UI settings does the same `rm` (opens from a `dsomod_menu` file on a stick); the restore package's `settings` item; noted in the README |
+| After a Platform-tools (FEL) recovery: model, serial number and generator calibration show "undefined" or are lost | restore them with Backup_Builder's backup package | the restore package's `identity` and `calibration` items find the backup by the EEPROM's serial number ([RESTORE.md](RESTORE.md#after-a-fel-recovery)) |
+| Generator calibration lost | the "Generator calibration fix" (another scope's values), or DavidAlfa's `cal` script | the gencal package ([GENCAL.md](GENCAL.md)); another scope's values: refused |
+| Decoder broken with FPGA FW 3204; noise at 4M/8M depth before 3203 | use 3202, 3205 or newer | phoenix 20250418 ships FW 3209 ([COMPATIBILITY.md](COMPATIBILITY.md)); dsomod does not change the FPGA |
+| Problems with USB 3.0 ports during FEL recovery | use a USB 2.0 port | noted in [kernel.md](kernel.md#if-the-scope-does-not-boot) |
+| Random crashes when using the controls | the latest firmware | dsomod installs 20250418; the watchdog restarts a phoenix that exits, but not one that hangs |
+| Zoom bug since 2021.01.05, a freeze when zooming the time base | none | not looked at |
+
+The post names 2025.05.09 as the latest software release. As noted in
+[COMPATIBILITY.md](COMPATIBILITY.md), the 20250509 package that circulates is a full
+backup of one scope; dsomod stays on 20250418.
 
 ## Rules for taking in a community fix
 

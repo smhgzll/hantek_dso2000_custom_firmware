@@ -12,6 +12,8 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [adding-drivers.md](adding-drivers.md) | Step by step: add a USB WiFi or Ethernet driver |
 | [emulator.md](emulator.md) | The QEMU emulators: what they model, how to run them, how to test packages and kernels before they reach a real scope |
 | [NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md) | How dsomod puts its items in phoenix's own menus, the `menu.d` format, how to test an item |
+| [RESTORE.md](RESTORE.md) | Putting settings, calibration, the EEPROM, `/dso` or the kernel back from a backup |
+| [GENCAL.md](GENCAL.md) | The signal generator's calibration: where it is stored, how the gencal package changes it |
 | [PHOENIX_HOOKS.md](PHOENIX_HOOKS.md) | Every hook into phoenix, the checks that guard it, and how to turn it off |
 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) | What is done, where it is in the menus, and what was tested in the emulator and on a real scope |
 | [ROADMAP.md](ROADMAP.md) | The phases of the work and the rules every feature follows |

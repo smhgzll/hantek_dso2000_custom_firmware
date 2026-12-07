@@ -12,10 +12,12 @@ the install script does on the scope, and how to write a new mod. Paths below ar
 | `dso3kb_dsomod_<version>.upk` | `make upk` | `do_update_install.sh` | Installs the official firmware (`BASE_FW`) and the mods in `MODS` |
 | `dso3kb_dsomod_backup.upk` | `make backup` | `do_update_backup.sh` | Copies the whole system to the USB stick (see "Backups" in the README) |
 | `dso3kb_dsomod_uninstall.upk` | `make uninstall` | `do_update_uninstall.sh` | Removes all mods |
+| `dso3kb_dsomod_restore.upk` | `make restore` | `do_update_restore.sh` | Puts chosen parts of a backup back, after a plan run ([RESTORE.md](RESTORE.md)); runs `tools/restore.sh` |
+| `dso3kb_dsomod_gencal.upk` | `make gencal` | `do_update_gencal.sh` | Signal generator calibration, step by step ([GENCAL.md](GENCAL.md)); runs `tools/gencal.sh` |
 | `dso3kb_dsomod_kernel_net.upk` | `make kernel-upk` | `do_update_kernel.sh` | Writes the network kernel ([kernel.md](kernel.md)) |
 | `dso3kb_dsomod_kernel_stock.upk` | `make kernel-upk` | `do_update_kernel_stock.sh` | Writes the original kernel back |
 
-`make` builds the first three. The kernel packages are built only on request because
+`make` builds all but the kernel packages. Those are built only on request because
 they rewrite the kernel partition.
 
 Every package carries `tools/dsomod`, the on-device program. The scripts copy it to

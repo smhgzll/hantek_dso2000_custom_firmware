@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.4.0 (not released yet)
+
+The rest of phase 2: restore and the generator calibration. Tested in the suniv emulator
+only, not on a real scope yet.
+
+### Added
+
+* **`dso3kb_dsomod_restore.upk`**: puts parts of a full backup back: `settings`
+  (`/data`, `anolis.conf`), `identity` (`system.inf`, `board.data`), `calibration`
+  (`cali.dat`, `gnd.dat`, `dds_calbration.dat`), `eeprom`, `app` (`/dso`) and `kernel`. The first run only checks and writes a plan
+  (`dsomod_restore.txt`, `dsomod_restore_plan.txt` on the stick). It restores what you
+  then list, all or nothing, after saving the present state to
+  `dsomod_backup/<serial>_<date>_prerestore/`. Identity, calibration and EEPROM data are
+  taken only from a backup of the same scope, with correct checksums. The scope is
+  recognised by the serial number in `system.inf` or in the EEPROM, so this also works
+  after a FEL recovery has reset `/cache`. See
+  [docs/RESTORE.md](docs/RESTORE.md).
+* dsomod menu → Tools → **Restore from USB backup**: the same, with the plan on the screen
+  and a confirmation.
+* **`dso3kb_dsomod_gencal.upk`**: signal generator calibration for DSO2D models, step by
+  step through `dsomod_gencal.txt`: reset to neutral values, measure, compute, write.
+  Saves the present values first. The method is DavidAlfa's. See
+  [docs/GENCAL.md](docs/GENCAL.md).
+* **Utility → Gen Cal**: shows the generator's coefficients and whether the file and the
+  EEPROM agree.
+* `dsomod gencal [show|short|compute|set|reset]`.
+* `dsomod eeprom-write FILE [--check]`: writes an EEPROM image back, only if its serial
+  number is the scope's own; only the changed bytes, then reads the chip back.
+
 ## 0.3.0 (not released yet)
 
 Phase 2 of the [roadmap](docs/ROADMAP.md): stability, recovery and security. Tested in

@@ -7,19 +7,19 @@ package.
 ```text
 custom_fw/
 ├── config.mk          FW_VERSION, BASE_FW (official base), MODS (mods to include)
-├── Makefile           make / make upk / make backup / make uninstall / make kernel / make kernel-upk / make release / make test-native / make emu / make shell
+├── Makefile           make / make upk / make backup / make restore / make gencal / make uninstall / make kernel / make kernel-upk / make release / make test-native / make emu / make shell
 ├── mods/NN-name/      one folder per mod: mod.conf, rootfs/ (copied under / on the scope),
 │                      preinstall.sh, install.sh, uninstall.sh (optional, sourced on the scope)
 ├── src/dsomod/        C source: menu (fb + evdev), overclock, EEPROM, watcher, web UI, SCPI, kernel flasher;
 │                      nograb.so (phoenix hooks: keypad, colors, SCPI, items in phoenix's menus)
 ├── kernel/            network kernel: config fragments, patches, build, module staging
-├── templates/         do_update.sh templates (install / uninstall / backup / kernel)
+├── templates/         do_update.sh templates (install / uninstall / backup / restore / gencal / kernel)
 ├── scripts/mkpkg.sh   assembles the package folder → tools/upk_build.sh → round-trip check
 ├── scripts/release_files.sh  out/SHA256SUMS + out/compatibility.json (make release)
 ├── emu/               QEMU emulators (versatilepb here, suniv/ = model of the scope's SoC; see emu/README.md)
 ├── docs/NETWORK.md    network and kernel design notes
 ├── build/             (generated)
-└── out/               ★ output: dso3kb_dsomod_<ver>.upk, dso3kb_dsomod_backup.upk, dso3kb_dsomod_uninstall.upk
+└── out/               ★ output: dso3kb_dsomod_<ver>.upk and the _backup, _restore, _gencal, _uninstall packages
 ```
 
 The developer documentation in the repository's [docs/](../../docs/README.md) folder
@@ -42,6 +42,8 @@ make shell      # shell inside the container
 | `dso3kb_dsomod_backup.upk` | **Run this first.** Works on a stock scope and changes nothing. Writes a full system backup to the USB stick: all MTD partitions (raw), `/`, `/dso`, `/cache`, `/data` as tar.gz, the EEPROM (model, serial, calibration), system information, MD5SUMS. Needs about 250 MB free and takes a few minutes. Output: `USB:/dsomod_backup/<serial>_<date>_full/` |
 | `dso3kb_dsomod_<ver>.upk` | 1) applies the official `BASE_FW` update **with its own original do_update.sh**, 2) removes mods that were in the previous version but are not in this one, 3) installs `MODS`, 4) writes `/etc/dsomod/version` and reboots. The install log is shown on the screen and also saved as `USB:/dsomod_install.log`. |
 | `dso3kb_dsomod_uninstall.upk` | Removes all dsomod mods (the official firmware stays). |
+| `dso3kb_dsomod_restore.upk` | Puts chosen parts of a backup back (`settings identity calibration eeprom app kernel`), driven by `dsomod_restore.txt` on the stick. The first run only writes a plan. Identity (`system.inf`, `board.data`), calibration and EEPROM only from a backup of the same scope (serial in `system.inf` or in the EEPROM); the present state is saved first (`<serial>_<date>_prerestore`). Script: `/usr/share/dsomod/restore.sh`. [docs/RESTORE.md](../../docs/RESTORE.md) |
+| `dso3kb_dsomod_gencal.upk` | Signal generator calibration (DSO2D), driven by `dsomod_gencal.txt`: reset to A 1 / B 0, measure, compute and write. Saves the present calibration first (`<serial>_<date>_gencal`). Script: `/usr/share/dsomod/gencal.sh`. [docs/GENCAL.md](../../docs/GENCAL.md) |
 
 ## Mods (default: config.mk → MODS)
 
@@ -67,6 +69,7 @@ scope's own interface stays in use:
 | Utility, page 2 | dsomod | opens the dsomod menu |
 | Utility, page 2 | USB Devices | lists the USB devices, in one line, and counts USB errors in the kernel log |
 | Utility, page 3 | Flash Health | NAND bad blocks, ECC errors since boot, highest erase count |
+| Utility, page 3 | Gen Cal | the signal generator's calibration, and whether file and EEPROM agree (shows only) |
 | Utility, page 3 | Network | Off / On (70-network) |
 | Utility, page 3 | Net Info | network state, address, web page, SSH (70-network) |
 | Save/Recall | Quick Save | the whole waveform record → `dsomod_wave_NNN.bin` on the USB stick ([docs/QUICK_FETCH.md](../../docs/QUICK_FETCH.md)) |
@@ -128,6 +131,8 @@ phoenix during the test, otherwise no events are seen).
 
 * Full system backup → USB (the same script as the backup package above:
   `/usr/share/dsomod/backup.sh full`)
+* Restore from USB backup: checks `dsomod_restore.txt` and shows the plan; after a
+  confirmation it restores (the same script as the restore package)
 * Logs + system info → USB (quick)
 * USB serial console ON/OFF
 * Reset scope UI settings (`/data/setup/last.pho`, `/dso/etc/aslf/*`)
@@ -205,6 +210,11 @@ not `admin`). Details: [docs/SECURITY.md](../../docs/SECURITY.md).
 * **Waveform record:** `dsomod wave FILE|-` (`--usb`: to the stick, like Quick Save);
   `workspace/tools/dsomod_wave.py` turns it into CSV.
 * **Health:** `dsomod native flash -v` (NAND, per partition), `dsomod native usb`.
+* **EEPROM:** `dsomod eeprom` (decoded), `dsomod eeprom-dump FILE|-`,
+  `dsomod eeprom-write FILE [--check]`: writes an image back, only if its serial is the
+  scope's own; only the changed bytes, then read back.
+* **Generator calibration:** `dsomod gencal [show|short|compute REF HI LO|set A B|reset]`
+  ([docs/GENCAL.md](../../docs/GENCAL.md)).
 
 ## Network kernel (optional, separate package)
 
@@ -219,7 +229,8 @@ scope's own NAND dump (`emu/suniv/README.md`).
 
 ## Going back / recovery
 
-1. A problem with a mod → `dso3kb_dsomod_uninstall.upk`.
+1. A problem with a mod → `dso3kb_dsomod_uninstall.upk`. Settings, calibration files or
+   the EEPROM changed → `dso3kb_dsomod_restore.upk` with a backup.
 2. The scope does not start because of overclocking → put `DISABLE_OC` on the USB stick;
    the failsafe turns it off anyway.
 3. The system does not boot → FEL + platform-tools (`resources/tools/FlashTools/`), then

@@ -79,12 +79,14 @@ New features go into phoenix's own side menus, so the scope keeps Hantek's inter
 - **Utility → Network** turns the network off or on, and **Net Info** shows its state,
   address and web page.
 - **Utility → Flash Health** shows the NAND's bad blocks and errors.
+- **Utility → Gen Cal** shows the signal generator's calibration (DSO2D models). The
+  separate gencal package recalibrates it ([docs/GENCAL.md](docs/GENCAL.md)).
 - **Save/Recall → Quick Save** writes the whole waveform record to the USB stick, for a
   PC to turn into CSV ([docs/QUICK_FETCH.md](docs/QUICK_FETCH.md)).
 - A **watchdog** starts the scope application again if it crashes, and says so on the
   screen.
 
-These are new in 0.2.0 and 0.3.0. They are tested in the emulator only, not yet on a real
+These are new in 0.2.0 to 0.4.0. They are tested in the emulator only, not yet on a real
 scope.
 Mods can add their own items; see
 [docs/NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md). What is done and what is
@@ -202,6 +204,8 @@ touches real hardware.
 | `dso3kb_dsomod_kernel_net.upk` | Optional. Writes the network kernel; read the warnings first. |
 | `dso3kb_dsomod_kernel_stock.upk` | Writes the original kernel back. |
 | `dso3kb_dsomod_uninstall.upk` | Removes all mods. The official firmware and the kernel stay. |
+| `dso3kb_dsomod_restore.upk` | Puts parts of a full backup back: settings, model and serial number (`system.inf`), calibration, EEPROM, `/dso`, kernel. The first run only checks and writes a plan to the stick; it restores only what you then list in `dsomod_restore.txt`, after saving the present state. See [docs/RESTORE.md](docs/RESTORE.md). |
+| `dso3kb_dsomod_gencal.upk` | Signal generator calibration (DSO2D models), step by step through `dsomod_gencal.txt`. Saves the present calibration first. See [docs/GENCAL.md](docs/GENCAL.md). |
 
 ## Installation
 
@@ -209,7 +213,9 @@ Get the packages from this repository's Releases page, or build them yourself (s
 [Building from source](#building-from-source)).
 
 You need a USB stick formatted as FAT32. Every package installs the same way:
-1. Copy the `.upk` file to the stick.
+1. Copy the `.upk` file to the stick. Keep its name as it is: spaces or other special
+   characters in a file or folder name (a browser's ` (1)` on a second download counts)
+   make the updater stop with error -3.
 2. Plug the stick into the front USB port.
 3. On the scope, open **Utility → Update → Update Firmware**, select the file and confirm.
 4. Wait until the scope reboots.
@@ -303,6 +309,14 @@ The network kernel package saves the kernel automatically, in two places:
 - **On the scope, once:** `/data/dsomod/kernel_orig.uImage`, the original kernel.
   `dso3kb_dsomod_kernel_stock.upk` restores from this copy.
 
+### Restore
+
+`dso3kb_dsomod_restore.upk` (or dsomod menu → Tools → Restore from USB backup) puts back
+settings, the model and serial number, calibration files, the EEPROM, `/dso` or the
+kernel from a backup. It also puts them back after a FEL recovery. Identity, calibration
+and EEPROM data are only taken from a backup of the same scope. The first run changes
+nothing and writes a plan to the stick. Step by step: [docs/RESTORE.md](docs/RESTORE.md).
+
 ### When to make a new backup
 
 - before you install a kernel package or a new version;
@@ -312,9 +326,18 @@ The network kernel package saves the kernel automatically, in two places:
 
 - **Remove the mods:** install `dso3kb_dsomod_uninstall.upk`. The official firmware and
   the kernel stay.
+- **Put back settings, calibration or files from a backup:** `dso3kb_dsomod_restore.upk`
+  ([docs/RESTORE.md](docs/RESTORE.md)).
 - **Go back to the original kernel:** install `dso3kb_dsomod_kernel_stock.upk`. It uses
   the copy your scope saved when the network kernel was installed. The kernel inside the
   package is only a last resort.
+- **The scope hangs at the boot logo or freezes after a settings change:** the saved UI
+  settings may be damaged. Put an empty `dsomod_menu` file on a stick and plug it in, then
+  dsomod menu → Tools → Reset scope UI settings. Over SSH or the USB console the same is
+  `rm -f /data/setup/last.pho /dso/etc/aslf/*` and `reboot`. Without dsomod, the
+  community's factory reset daemon (`35-factory-reset-daemon`, off by default) or the SCPI
+  command `PRIVate:FACTORY:RESET` do the same (forum reports; dsomod has not tested
+  either on a hung scope).
 - **The scope hangs after overclocking:** power-cycle it. Put an empty `DISABLE_OC` file
   on the stick if needed; the failsafe also switches overclock off after a crash.
 - **The scope does not boot after a kernel install:** use FEL recovery. See
@@ -413,7 +436,7 @@ scope's boot loader reads only the first 3 MiB.
 ### 6. Build the packages
 
 ```sh
-make             # dsomod, then out/dso3kb_dsomod_<version>.upk, _backup.upk and _uninstall.upk
+make             # dsomod, then out/dso3kb_dsomod_<version>.upk, _backup, _restore, _gencal and _uninstall.upk
 make kernel-upk  # out/dso3kb_dsomod_kernel_net.upk and _kernel_stock.upk
 ls -l out/
 ```
