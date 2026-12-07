@@ -14,7 +14,7 @@ UPKS=(dso3kb_*.upk)
 [ ${#UPKS[@]} -gt 0 ] || { echo "no packages in $OUT - run make first" >&2; exit 1; }
 for f in "${UPKS[@]}"; do      # an old version's package would be listed as this one's
   case "$f" in
-    dso3kb_${FW_NAME}_${FW_VERSION}.upk|dso3kb_${FW_NAME}_backup.upk|dso3kb_${FW_NAME}_restore.upk|\
+    dso3kb_${FW_NAME}_${FW_VERSION}.upk|dso3kb_${FW_NAME}_backup.upk|dso3kb_${FW_NAME}_restore.upk|dso3kb_${FW_NAME}_gencal.upk|\
     dso3kb_${FW_NAME}_uninstall.upk|\
     dso3kb_${FW_NAME}_kernel_net.upk|dso3kb_${FW_NAME}_kernel_stock.upk) ;;
     *) echo "out/$f is not a $FW_VERSION package: move it away first" >&2; exit 1 ;;
@@ -30,6 +30,7 @@ ANOLIS=$(hash_of "$BASE/dso/lib/libanolis.so.0.0.0")
 kind_of() {
   case "$1" in
     *_backup.upk) echo backup ;;
+    *_gencal.upk) echo "signal generator calibration; writes only what dsomod_gencal.txt on the stick asks for" ;;
     *_restore.upk) echo "restore from a backup; writes only what dsomod_restore.txt on the stick lists" ;;
     *_uninstall.upk) echo uninstall ;;
     *_kernel_net.upk) echo "kernel (network); writes the kernel partition" ;;

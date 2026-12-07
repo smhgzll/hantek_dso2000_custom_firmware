@@ -6,6 +6,7 @@
 #   make upk        dso3kb_dsomod_<ver>.upk   (official base + mods)
 #   make backup     dso3kb_dsomod_backup.upk  (standalone USB system dump)
 #   make restore    dso3kb_dsomod_restore.upk (guided restore from that dump)
+#   make gencal     dso3kb_dsomod_gencal.upk  (signal generator calibration)
 #   make uninstall  dso3kb_dsomod_uninstall.upk
 #   make kernel-upk dso3kb_dsomod_kernel_net.upk + _kernel_stock.upk (writes the kernel partition!)
 #   make release    out/SHA256SUMS + out/compatibility.json for the packages in out/
@@ -28,7 +29,7 @@ else
 RUN      :=
 endif
 
-all: dsomod upk backup restore uninstall
+all: dsomod upk backup restore gencal uninstall
 	@ls -la out/
 
 image:
@@ -60,6 +61,9 @@ backup: dsomod
 restore: dsomod
 	scripts/mkpkg.sh restore
 
+gencal: dsomod
+	scripts/mkpkg.sh gencal
+
 uninstall: dsomod
 	scripts/mkpkg.sh uninstall
 
@@ -85,4 +89,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk upk backup restore uninstall release test-native emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk upk backup restore gencal uninstall release test-native emu shell clean

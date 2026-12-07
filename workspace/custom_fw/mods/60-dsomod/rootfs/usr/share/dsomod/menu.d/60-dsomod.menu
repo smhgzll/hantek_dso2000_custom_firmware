@@ -24,6 +24,15 @@ type = button
 text = Flash Health
 exec = /usr/bin/dsomod native flash
 
+# Utility > Gen Cal: the signal generator's calibration coefficients, and
+# whether the file and the EEPROM agree. Shows only; the gencal package
+# changes them (docs/GENCAL.md).
+item
+menu = utility_menu.xml
+type = button
+text = Gen Cal
+exec = /usr/bin/dsomod gencal short
+
 # Save/Recall > Quick Save: the whole waveform record to the USB stick, fast
 # (dsomod wave --usb; docs/QUICK_FETCH.md). Runs in the background; a message
 # says when the file is written.

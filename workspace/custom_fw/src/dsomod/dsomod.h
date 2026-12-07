@@ -158,6 +158,9 @@ int  cmd_password(int argc, char **argv);
 /* ------------------------------------------------------------------ native.c */
 int  cmd_native(int argc, char **argv);
 
+/* ------------------------------------------------------------------ gencal.c */
+int  cmd_gencal(int argc, char **argv);
+
 /* ------------------------------------------------------------------ wave.c */
 int  cmd_wave(int argc, char **argv);
 int  wave_quick_save_bg(void);

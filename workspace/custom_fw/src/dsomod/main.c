@@ -48,6 +48,8 @@ static void usage(void)
         "                            --stop: pause phoenix, which grabs the keypad\n"
         "  dsomod eeprom-dump [out|-] [bus] [addr]\n"
         "  dsomod eeprom-write FILE [--check]  put this scope's own EEPROM image back\n"
+        "  dsomod gencal [show] | compute REF HI LO | set A B | reset\n"
+        "                            signal generator calibration (docs/GENCAL.md)\n"
         "  dsomod showlog [title]    show stdin as a log on the screen\n"
         "  dsomod kernel info|check FILE|backup FILE|flash FILE [--backup F]... [--backup-once F]\n"
         "  dsomod colors [show | set CH1|CH2|MATH|GRID|BG RRGGBB|stock | reset]\n"
@@ -79,6 +81,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "keytest"))     return cmd_keytest(argc, argv);
     if (!strcmp(c, "eeprom-dump")) return cmd_eeprom(argc, argv);
     if (!strcmp(c, "eeprom-write")) return cmd_eeprom_write(argc, argv);
+    if (!strcmp(c, "gencal"))      return cmd_gencal(argc, argv);
     if (!strcmp(c, "info"))        return cmd_info();
     if (!strcmp(c, "showlog"))     return cmd_showlog(argc, argv);
     if (!strcmp(c, "kernel"))      return cmd_kernel(argc, argv);
