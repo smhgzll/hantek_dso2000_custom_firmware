@@ -168,6 +168,12 @@ int  cmd_ntp(int argc, char **argv);
 int  cmd_usbkeys(int argc, char **argv);
 int  panel_key_code(const char *name);   /* web.c: "f1", "multi+" ... -> evdev code, -1 */
 
+/* ------------------------------------------------------------------ usbport.c */
+int  cmd_usbport(int argc, char **argv);
+int  usbport_console_installed(void);
+int  usbport_console_enabled(void);
+const char *usbport_net_mode(void);      /* USB_NET: "0", "ecm", "rndis" */
+
 /* ------------------------------------------------------------------ wave.c */
 int  cmd_wave(int argc, char **argv);
 int  wave_quick_save_bg(void);

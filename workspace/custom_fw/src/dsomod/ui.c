@@ -295,18 +295,46 @@ static int usb_ok(void)
     return read_file("/proc/mounts", m, sizeof m) > 0 && strstr(m, " " USB_ROOT " ");
 }
 
-static int console_installed(void) { return file_exists("/etc/acm_module/acm_gadget.sh"); }
-/* rcS sources S*.sh scripts, so S30_usb_serial.sh's x bit changes nothing; it
- * starts acm_gadget.sh as a program, and that one's x bit decides whether the
- * console's function goes into the USB gadget */
-static int console_enabled(void)
-{
-    struct stat st;
-    return file_exists("/etc/init.d/S30_usb_serial.sh") &&
-           stat("/etc/acm_module/acm_gadget.sh", &st) == 0 && (st.st_mode & S_IXUSR);
-}
-
 static void screen_colors(ui_t *u);
+
+/* Back USB port: the serial console OR network next to USBTMC, never both
+ * (USB endpoints; usbport.c). Each choice runs "dsomod usbport". */
+static void screen_usbport(ui_t *u)
+{
+    static const char *mode[] = { "console", "ecm", "rndis", "usbtmc" };
+    int sel = 0;
+    for (;;) {
+        item_t it[] = {
+            { "USBTMC + serial console" },
+            { "USBTMC + network (ECM)" },
+            { "USBTMC + network (RNDIS)" },
+            { "USBTMC only" },
+            { "Back" },
+        };
+        int con_inst = usbport_console_installed(), con = usbport_console_enabled();
+        /* the network needs 70-network and the network kernel (TCP/IP) */
+        const char *no_net = !file_exists("/usr/sbin/dsomod-net") ? "no 70-network" :
+                             !file_exists("/proc/sys/net/ipv4") ? "no net kernel" : NULL;
+        const char *net = usbport_net_mode();
+        int cur = con ? 0 : !strcmp(net, "ecm") ? 1 : !strcmp(net, "rndis") ? 2 : 3;
+        for (int i = 0; i < 4; i++) {
+            if (i == 0 && !con_inst) { snprintf(it[i].value, sizeof it[i].value, "not installed"); it[i].vcolor = C_DIM; }
+            else if ((i == 1 || i == 2) && no_net) { snprintf(it[i].value, sizeof it[i].value, "%s", no_net); it[i].vcolor = C_DIM; }
+            else if (i == cur) { snprintf(it[i].value, sizeof it[i].value, "selected"); it[i].vcolor = C_OK; }
+        }
+        int r = list(u, "Back USB port", it, 5, &sel, NULL, NULL, NULL, 0);
+        if (r < 0 || r == 4) return;
+        if (r == cur || (r == 0 && !con_inst) || ((r == 1 || r == 2) && no_net)) continue;
+        const char *q =
+            r == 0 ? "Serial console on the back port.\nNetwork over the back port\nis turned off. Restart to apply." :
+            r == 3 ? "USBTMC only on the back port.\nConsole and network over the\nback port off. Restart to apply." :
+                     "Network over the back port.\nThe USB serial console is\nturned off. Restart to apply.";
+        if (!confirm(u, "Back USB port", q)) continue;
+        char cmd[96];
+        snprintf(cmd, sizeof cmd, "/usr/bin/dsomod usbport %s 2>&1", mode[r]);
+        run_cmd(u, "Back USB port", cmd);
+    }
+}
 
 static void screen_tools(ui_t *u)
 {
@@ -316,7 +344,7 @@ static void screen_tools(ui_t *u)
             { "Full system backup -> USB" },
             { "Logs + system info -> USB" },
             { "Restore from USB backup" },
-            { "USB serial console" },
+            { "Back USB port" },
             { "Reset scope UI settings" },
             { "Display colors" },
             { "Reboot" },
@@ -327,8 +355,12 @@ static void screen_tools(ui_t *u)
         snprintf(it[1].value, sizeof it[1].value, usb ? "" : "no USB");
         snprintf(it[2].value, sizeof it[2].value, usb ? "" : "no USB");
         it[0].vcolor = it[1].vcolor = it[2].vcolor = C_ERR;
-        if (!console_installed()) { snprintf(it[3].value, sizeof it[3].value, "not installed"); it[3].vcolor = C_DIM; }
-        else { snprintf(it[3].value, sizeof it[3].value, console_enabled() ? "ON" : "OFF"); it[3].vcolor = console_enabled() ? C_OK : C_DIM; }
+        {
+            const char *net = usbport_net_mode();
+            snprintf(it[3].value, sizeof it[3].value, "%s", usbport_console_enabled() ? "console" :
+                     !strcmp(net, "ecm") ? "net ECM" : !strcmp(net, "rndis") ? "net RNDIS" : "USBTMC");
+            it[3].vcolor = C_CYAN;
+        }
         {
             conf_t cc = {0}; int custom = 0;
             conf_load(&cc, COLORS_CONF);
@@ -362,11 +394,7 @@ static void screen_tools(ui_t *u)
             }
             break;
         case 3:
-            if (!console_installed()) break;
-            if (console_enabled())
-                run_cmd(u, "USB console", "chmod -x /etc/init.d/S30_usb_serial.sh /etc/acm_module/acm_gadget.sh && sed -i '/ttyGS0/d' /etc/inittab && sync && echo 'disabled - reboot to apply'");
-            else
-                run_cmd(u, "USB console", "chmod +x /etc/init.d/S30_usb_serial.sh /etc/acm_module/acm_gadget.sh && (grep -q ttyGS0 /etc/inittab || echo 'console::respawn:/sbin/getty -L ttyGS0 0 linux' >> /etc/inittab) && sync && echo 'enabled - reboot to apply'");
+            screen_usbport(u);
             break;
         case 4:
             if (confirm(u, "Reset", "Delete saved scope settings\n(/data/setup/last.pho, aslf)?"))

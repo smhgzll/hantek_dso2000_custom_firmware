@@ -8,6 +8,7 @@
 #   dsomod-net reconnect       drop and re-establish connections
 #   dsomod-net enable|disable  persistent on/off switch
 #   dsomod-net status          human readable status
+#   dsomod-net usb-net 0|ecm|rndis  USB_NET for the next boot ("dsomod usbport")
 # Status for other programs: /tmp/dsomod-net/status (KEY=VALUE). Touch
 # /tmp/dsomod-net/want_status and write a line to the fifo /tmp/dsomod-net/tick
 # to get it refreshed right away.
@@ -122,9 +123,11 @@ cmd_import() {
   case "$webport" in ''|*[!0-9]*) [ -n "$webport" ] && [ -z "$err" ] && err="WEB_PORT must be a number"; webport="" ;; esac
   scpiport=$(iopt SCPI_PORT)
   case "$scpiport" in ''|*[!0-9]*) [ -n "$scpiport" ] && [ -z "$err" ] && err="SCPI_PORT must be a number (0 = off)"; scpiport="" ;; esac
-  usbnet=$(iopt USB_NET | tr A-Z a-z); usbnet=${usbnet:-0}
+  # no USB_NET / USB_NET_IP line: keep what is set (dsomod menu > Tools > Back USB port)
+  oldusb=$(sed -n 's/^USB_NET=//p' "$CONF" 2>/dev/null | tail -1)
+  usbnet=$(iopt USB_NET | tr A-Z a-z); usbnet=${usbnet:-${oldusb:-0}}
   case "$usbnet" in 0|ecm|rndis) ;; *) [ -z "$err" ] && err="USB_NET must be 0, ecm or rndis" ;; esac
-  usbip=$(iopt USB_NET_IP)
+  usbip=$(iopt USB_NET_IP); [ -n "$usbip" ] || usbip=$(sed -n 's/^USB_NET_IP=//p' "$CONF" 2>/dev/null | tail -1)
   case "$usbip" in
     '') ;;
     *[!0-9.]*|*..*|.*|*.) [ -z "$err" ] && err="USB_NET_IP must be an address like 192.168.7.1" ;;
@@ -132,7 +135,6 @@ cmd_import() {
     *.*.*.*) ;;
     *) [ -z "$err" ] && err="USB_NET_IP must be an address like 192.168.7.1" ;;
   esac
-  oldusb=$(sed -n 's/^USB_NET=//p' "$CONF" 2>/dev/null | tail -1)
   mdns=$(iopt MDNS); mdns=${mdns:-1}
   case "$mdns" in 0|1) ;; *) [ -z "$err" ] && err="MDNS must be 0 or 1" ;; esac
   ntp=$(iopt NTP); ntp=${ntp:-0}
@@ -190,9 +192,16 @@ cmd_import() {
       nkeys=$(grep -c '^ssh-rsa \|^ecdsa-' /root/.ssh/authorized_keys)
     fi
     result="OK: mode=$mode ssid='$ssid' ip=$ip ssh=$ssh${keys:+ keys=$nkeys} web=$web ntp=$ntp usb_net=$usbnet${webpw:+ (new web password)}"
+    # the back port has the serial console OR the network (USB endpoints):
+    # the file asks for the network, so the console goes off (dsomod usbport)
+    if [ "$usbnet" != 0 ] && [ -f /etc/init.d/S30_usb_serial.sh ] && [ -x /etc/acm_module/acm_gadget.sh ]; then
+      if has_inet && [ -x /usr/bin/dsomod ] && /usr/bin/dsomod usbport "$usbnet" --quiet >> "$LOG" 2>&1; then
+        result="$result - USB serial console turned off"
+      else
+        result="$result - USB_NET needs the USB serial console off (dsomod menu > Tools > Back USB port)"
+      fi
+    fi
     [ "${oldusb:-0}" != "$usbnet" ] && result="$result - USB_NET takes effect after a restart"
-    [ "$usbnet" != 0 ] && [ -f /etc/init.d/S30_usb_serial.sh ] && [ -x /etc/acm_module/acm_gadget.sh ] \
-      && result="$result - USB_NET needs the USB serial console off (dsomod menu > Tools)"
     out="$src.applied"
   else
     result="ERROR: $err"
@@ -606,6 +615,16 @@ cmd_stop() {
   rm -f "$RUN/daemon.pid"
 }
 
+cmd_usbnet() {   # usb-net 0|ecm|rndis: USB_NET for the next boot; "dsomod usbport"
+                 # also turns the serial console off or on, use that instead
+  case "$1" in 0|ecm|rndis) ;; *) echo "usage: dsomod-net usb-net 0|ecm|rndis" >&2; return 2 ;; esac
+  if [ ! -f "$CONF" ]; then
+    mkdir -p "$CONF_DIR"
+    ( umask 077; echo "# written by 'dsomod-net usb-net'; dsomod_wifi.txt on a USB stick sets the rest" > "$CONF" )
+  fi
+  cfg_set USB_NET "$1" && echo "USB_NET=$1 (after a restart)"
+}
+
 cmd_status() {
   alive "$RUN/daemon.pid" && { touch "$RUN/want_status"; wake; sleep 1; }
   if [ -f "$STATUS" ] && alive "$RUN/daemon.pid"; then cat "$STATUS"; else echo "STATE=stopped"; fi
@@ -620,5 +639,6 @@ case "$1" in
   enable)    cfg_set ENABLED 1 && touch "$RUN/reload" && wake && echo "network enabled" ;;
   disable)   cfg_set ENABLED 0 && touch "$RUN/reload" && wake && echo "network disabled" ;;
   status)    cmd_status ;;
-  *) sed -n '2,14p' "$0"; exit 2 ;;
+  usb-net)   cmd_usbnet "$2" ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
 esac
