@@ -231,6 +231,7 @@ static int net_info(void)
     const char *s = conf_get(&st, "STATE", "?");
     const char *ip = conf_get(&st, "IP", "");
     const char *eth = conf_get(&st, "ETH", "");      /* "usb0 10.0.2.15" */
+    const char *usbnet = conf_get(&st, "USBNET", ""); /* "usb0 192.168.7.1", back port */
     if (!strcmp(s, "disabled")) { puts("Network is off"); return 0; }
     /* one line: "WiFi Home -52 dBm | http://192.168.1.20/ | SSH on" */
     char what[80];
@@ -242,11 +243,12 @@ static int net_info(void)
     else if (!strcmp(s, "wired"))
         snprintf(what, sizeof what, "Wired %.*s", (int)strcspn(eth, " "), eth);
     else if (!strcmp(s, "waiting-device"))
-        snprintf(what, sizeof what, "No network adapter plugged in");
+        snprintf(what, sizeof what, "%s", usbnet[0] ? "USB cable network" : "No network adapter plugged in");
     else
         snprintf(what, sizeof what, "WiFi %s", s);
     char addr[40] = "";
-    const char *a = ip[0] ? ip : (strchr(eth, ' ') ? strchr(eth, ' ') + 1 : "");
+    const char *a = ip[0] ? ip : strchr(eth, ' ') ? strchr(eth, ' ') + 1 :
+                    strchr(usbnet, ' ') ? strchr(usbnet, ' ') + 1 : "";
     snprintf(addr, sizeof addr, "%s", a);
     addr[strcspn(addr, "/ (")] = 0;
     if (!addr[0]) { puts(what); return 0; }

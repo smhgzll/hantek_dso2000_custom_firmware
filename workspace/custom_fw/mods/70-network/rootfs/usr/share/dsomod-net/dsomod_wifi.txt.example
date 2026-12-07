@@ -44,6 +44,12 @@ WEB=1
 # mDNS: the scope answers to <HOSTNAME>.local (http://phoenix.local/) and
 # announces its web page, SSH and SCPI to the network. 0 turns it off.
 #MDNS=1
+# Network over the back USB port (cable to a PC), next to USBTMC. ecm: Linux,
+# macOS; rndis: Windows (Linux too). The scope is USB_NET_IP, the PC gets an
+# address from it (.100-.110, no internet route). Needs a restart of the
+# scope. Not tested with a PC yet: if the back port misbehaves, set USB_NET=0.
+#USB_NET=ecm
+#USB_NET_IP=192.168.7.1
 # MODE=ap: the scope creates its own WiFi (SSID/PASSWORD above, 8+ chars),
 # address 192.168.4.1, clients get 192.168.4.100-150.
 #MODE=ap

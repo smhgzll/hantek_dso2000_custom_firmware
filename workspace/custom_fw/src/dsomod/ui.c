@@ -296,10 +296,14 @@ static int usb_ok(void)
 }
 
 static int console_installed(void) { return file_exists("/etc/acm_module/acm_gadget.sh"); }
+/* rcS sources S*.sh scripts, so S30_usb_serial.sh's x bit changes nothing; it
+ * starts acm_gadget.sh as a program, and that one's x bit decides whether the
+ * console's function goes into the USB gadget */
 static int console_enabled(void)
 {
     struct stat st;
-    return stat("/etc/init.d/S30_usb_serial.sh", &st) == 0 && (st.st_mode & S_IXUSR);
+    return file_exists("/etc/init.d/S30_usb_serial.sh") &&
+           stat("/etc/acm_module/acm_gadget.sh", &st) == 0 && (st.st_mode & S_IXUSR);
 }
 
 static void screen_colors(ui_t *u);
@@ -360,9 +364,9 @@ static void screen_tools(ui_t *u)
         case 3:
             if (!console_installed()) break;
             if (console_enabled())
-                run_cmd(u, "USB console", "chmod -x /etc/init.d/S30_usb_serial.sh && sed -i '/ttyGS0/d' /etc/inittab && sync && echo 'disabled - reboot to apply'");
+                run_cmd(u, "USB console", "chmod -x /etc/init.d/S30_usb_serial.sh /etc/acm_module/acm_gadget.sh && sed -i '/ttyGS0/d' /etc/inittab && sync && echo 'disabled - reboot to apply'");
             else
-                run_cmd(u, "USB console", "chmod +x /etc/init.d/S30_usb_serial.sh && (grep -q ttyGS0 /etc/inittab || echo 'console::respawn:/sbin/getty -L ttyGS0 0 linux' >> /etc/inittab) && sync && echo 'enabled - reboot to apply'");
+                run_cmd(u, "USB console", "chmod +x /etc/init.d/S30_usb_serial.sh /etc/acm_module/acm_gadget.sh && (grep -q ttyGS0 /etc/inittab || echo 'console::respawn:/sbin/getty -L ttyGS0 0 linux' >> /etc/inittab) && sync && echo 'enabled - reboot to apply'");
             break;
         case 4:
             if (confirm(u, "Reset", "Delete saved scope settings\n(/data/setup/last.pho, aslf)?"))
@@ -434,12 +438,16 @@ static void net_panel(ui_t *u, void *vctx)
         else NROW("Signal", C_TEXT, "%s", conf_get(&st, "SIGNAL", "")[0] ? conf_get(&st, "SIGNAL", "") : "-");
         const char *eth = conf_get(&st, "ETH", "");
         if (eth[0]) NROW("Wired", C_TEXT, "%.30s", eth);
+        const char *un = conf_get(&st, "USBNET", "");      /* "usb0 192.168.7.1" */
+        if (un[0]) NROW("USB net", C_TEXT, "%.30s (back port)", un);
+        else if ((un = conf_get(&st, "USBNET_OFF", ""))[0]) NROW("USB net", C_WARN, "off: %.30s", un);
         NROW("SSH", C_TEXT, "%s", conf_get(&st, "SSH", "off"));
         /* web page: address of WiFi, else of the first wired interface */
         if (!strcmp(conf_get(&st, "WEB", "off"), "on")) {
             char ip[40] = "";
             const char *a = conf_get(&st, "IP", "");
             if (!a[0] && (a = strchr(eth, ' '))) a++;
+            if ((!a || !a[0]) && (a = strchr(conf_get(&st, "USBNET", ""), ' '))) a++;
             snprintf(ip, sizeof ip, "%s", a ? a : "");
             ip[strcspn(ip, "/ ")] = 0;
             const char *port = conf_get(&st, "WEB_PORT", "80");

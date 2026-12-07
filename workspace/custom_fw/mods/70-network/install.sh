@@ -1,5 +1,6 @@
 # runs on the scope (sourced, cwd = this mod's package dir)
-chmod 755 /usr/sbin/dsomod-net /usr/share/dsomod-net/udhcpc.script /etc/init.d/S98network.sh
+chmod 755 /usr/sbin/dsomod-net /usr/share/dsomod-net/udhcpc.script /etc/init.d/S98network.sh \
+          /etc/init.d/S30usbnet.sh
 # Stock mdev rule "wlan[0-9] ... @(/etc/mdev/mount.sh $INTERFACE)" calls mount.sh
 # without a mount point, which then loops forever (mount + dbus_snd every second)
 # for every WiFi interface. Shadow it with a plain rule (mdev uses the first match).

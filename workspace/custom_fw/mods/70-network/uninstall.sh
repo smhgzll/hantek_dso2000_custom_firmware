@@ -4,7 +4,7 @@ if [ -f /etc/mdev.conf ]; then
             -e "$(printf 'wlan[0-9]*\t0:0\t0660')" /etc/mdev.conf > /etc/mdev.conf.new \
     && mv /etc/mdev.conf.new /etc/mdev.conf
 fi
-rm -f /usr/sbin/dsomod-net /etc/init.d/S98network.sh /lib/firmware/ath9k_htc/htc_9271-1.4.0.fw \
+rm -f /usr/sbin/dsomod-net /etc/init.d/S98network.sh /etc/init.d/S30usbnet.sh /etc/dsomod/usbnet_mac /lib/firmware/ath9k_htc/htc_9271-1.4.0.fw \
       /lib/firmware/rt2870.bin /lib/firmware/regulatory.db /lib/firmware/regulatory.db.p7s \
       /lib/firmware/mt7601u.bin
 for f in rtl8192cufw_A rtl8192cufw_B rtl8192cufw_TMSC rtl8192eu_nic rtl8723aufw_A rtl8723aufw_B \

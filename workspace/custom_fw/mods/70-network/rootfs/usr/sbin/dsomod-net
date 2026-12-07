@@ -30,7 +30,7 @@ TICK=$RUN/tick
 USB=${DSOMOD_USB:-/mnt/udisk}
 SHARE=/usr/share/dsomod-net
 DEFAULT_DRIVERS="ath9k_htc rt2800usb rtl8xxxu mt7601u asix ax88179_178a r8152 cdc_ether"
-CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT SCPI_PORT NTP NTP_SERVER TIMEZONE MDNS"
+CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT SCPI_PORT NTP NTP_SERVER TIMEZONE MDNS USB_NET USB_NET_IP"
 WEB_PASSWORD_FILE=$CONF_DIR/web_password
 mkdir -p "$RUN"
 
@@ -122,6 +122,17 @@ cmd_import() {
   case "$webport" in ''|*[!0-9]*) [ -n "$webport" ] && [ -z "$err" ] && err="WEB_PORT must be a number"; webport="" ;; esac
   scpiport=$(iopt SCPI_PORT)
   case "$scpiport" in ''|*[!0-9]*) [ -n "$scpiport" ] && [ -z "$err" ] && err="SCPI_PORT must be a number (0 = off)"; scpiport="" ;; esac
+  usbnet=$(iopt USB_NET | tr A-Z a-z); usbnet=${usbnet:-0}
+  case "$usbnet" in 0|ecm|rndis) ;; *) [ -z "$err" ] && err="USB_NET must be 0, ecm or rndis" ;; esac
+  usbip=$(iopt USB_NET_IP)
+  case "$usbip" in
+    '') ;;
+    *[!0-9.]*|*..*|.*|*.) [ -z "$err" ] && err="USB_NET_IP must be an address like 192.168.7.1" ;;
+    *.*.*.*.*) [ -z "$err" ] && err="USB_NET_IP must be an address like 192.168.7.1" ;;
+    *.*.*.*) ;;
+    *) [ -z "$err" ] && err="USB_NET_IP must be an address like 192.168.7.1" ;;
+  esac
+  oldusb=$(sed -n 's/^USB_NET=//p' "$CONF" 2>/dev/null | tail -1)
   mdns=$(iopt MDNS); mdns=${mdns:-1}
   case "$mdns" in 0|1) ;; *) [ -z "$err" ] && err="MDNS must be 0 or 1" ;; esac
   ntp=$(iopt NTP); ntp=${ntp:-0}
@@ -160,6 +171,8 @@ cmd_import() {
       [ -n "$webport" ] && echo "WEB_PORT=$webport"
       [ -n "$scpiport" ] && echo "SCPI_PORT=$scpiport"
       echo "MDNS=$mdns"
+      echo "USB_NET=$usbnet"
+      [ -n "$usbip" ] && echo "USB_NET_IP=$usbip"
       echo "NTP=$ntp"
       [ -n "$ntpsrv" ] && echo "NTP_SERVER=$ntpsrv"
       [ -n "$tz" ] && echo "TIMEZONE=$tz"
@@ -176,7 +189,10 @@ cmd_import() {
       tr -d '\r' < "$keys" > /root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys
       nkeys=$(grep -c '^ssh-rsa \|^ecdsa-' /root/.ssh/authorized_keys)
     fi
-    result="OK: mode=$mode ssid='$ssid' ip=$ip ssh=$ssh${keys:+ keys=$nkeys} web=$web ntp=$ntp${webpw:+ (new web password)}"
+    result="OK: mode=$mode ssid='$ssid' ip=$ip ssh=$ssh${keys:+ keys=$nkeys} web=$web ntp=$ntp usb_net=$usbnet${webpw:+ (new web password)}"
+    [ "${oldusb:-0}" != "$usbnet" ] && result="$result - USB_NET takes effect after a restart"
+    [ "$usbnet" != 0 ] && [ -f /etc/init.d/S30_usb_serial.sh ] && [ -x /etc/acm_module/acm_gadget.sh ] \
+      && result="$result - USB_NET needs the USB serial console off (dsomod menu > Tools)"
     out="$src.applied"
   else
     result="ERROR: $err"
@@ -288,6 +304,7 @@ all_down() {
   alive "$RUN/dropbear.pid" && { killpid "$RUN/dropbear.pid"; log "ssh: stopped"; }
   alive "$RUN/web.pid" && { killpid "$RUN/web.pid"; log "web: stopped"; }
   mdns_stop
+  usbnet_down
   rm -f "$RUN/ssh_nokeys"; WEB_FAILS=0
 }
 
@@ -396,6 +413,45 @@ mdns_stop() {
   rm -f "$RUN/avahi.pid"
 }
 
+# network over the back USB port: /etc/init.d/S30usbnet.sh put an ecm or rndis
+# function into the gadget at boot (USB_NET); its interface (usbN, registered
+# when phoenix binds the gadget) gets USB_NET_IP and a DHCP server that gives
+# the PC one address: no router, no DNS, so the PC keeps its own internet.
+GADGET_IF=""
+gadget_if() {    # the gadget's interface, whatever USB_NET says now
+  for f in /sys/kernel/config/usb_gadget/g1/functions/ecm.usb0/ifname \
+           /sys/kernel/config/usb_gadget/g1/functions/rndis.usb0/ifname; do
+    [ -f "$f" ] || continue
+    read -r g < "$f"
+    case "$g" in usb[0-9]*) [ -e "/sys/class/net/$g" ] && GADGET_IF=$g ;; esac
+  done
+}
+usbnet_check() {
+  [ -n "$GADGET_IF" ] || gadget_if
+  [ -n "$GADGET_IF" ] && [ ! -f "$RUN/usbnet" ] || return 0
+  case "$C_USB_NET" in ecm|rndis) ;; *) return 0 ;; esac
+  uip=${C_USB_NET_IP:-192.168.7.1}; unet=${uip%.*}
+  ip addr flush dev "$GADGET_IF" 2>/dev/null
+  ip addr add "$uip/24" dev "$GADGET_IF"
+  ip link set "$GADGET_IF" up
+  {
+    echo "start $unet.100"; echo "end $unet.110"; echo "interface $GADGET_IF"
+    echo "lease_file $RUN/udhcpd.usb.leases"; echo "pidfile $RUN/udhcpd.usb.pid"
+    echo "option subnet 255.255.255.0"; echo "option lease 86400"
+  } > "$RUN/udhcpd.usb.conf"
+  touch "$RUN/udhcpd.usb.leases"
+  udhcpd "$RUN/udhcpd.usb.conf" >> "$LOG" 2>&1 || log "udhcpd failed on $GADGET_IF"
+  echo "$GADGET_IF $uip" > "$RUN/usbnet"
+  last=""     # status file now
+  log "$GADGET_IF: network over the back USB port ($C_USB_NET), $uip; the PC gets $unet.100-110"
+}
+usbnet_down() {
+  [ -f "$RUN/usbnet" ] || return 0
+  killpid "$RUN/udhcpd.usb.pid"
+  [ -n "$GADGET_IF" ] && { ip addr flush dev "$GADGET_IF" 2>/dev/null; ip link set "$GADGET_IF" down 2>/dev/null; }
+  rm -f "$RUN/usbnet"; log "usb network: stopped"
+}
+
 # time from NTP (dsomod ntp --set, ntp.c): soon after a connection comes up,
 # then every 6 hours; 5 minutes after a failure. ntp_now (the Utility item)
 # asks for it at once, with a message on phoenix's screen.
@@ -450,6 +506,8 @@ write_status() {
     echo "WEB_PORT=${C_WEB_PORT:-80}"
     alive "$RUN/web.pid" && echo "SCPI_PORT=${C_SCPI_PORT:-5025}"
     alive "$RUN/avahi.pid" && echo "MDNS=$(my_hostname).local"
+    if [ -f "$RUN/usbnet" ]; then read -r un < "$RUN/usbnet"; echo "USBNET=$un"
+    elif [ -f /tmp/dsomod-usbnet.off ]; then read -r un < /tmp/dsomod-usbnet.off; echo "USBNET_OFF=$un"; fi
     if [ -f "$RUN/last_import" ]; then read -r li < "$RUN/last_import"; echo "IMPORT=$li"; fi
     if [ "${C_NTP:-0}" = 1 ] && [ -f "$RUN/ntp" ]; then read -r li < "$RUN/ntp"; echo "NTP=$li"; fi
   } > "$STATUS.new"
@@ -468,9 +526,12 @@ step() {          # one supervisor pass while enabled; echoes nothing, sets ST
   elif [ "${C_MODE:-client}" = client ] && [ -n "$C_SSID_HEX" ] && ! alive "$RUN/wpa.pid"; then
     log "$WIFI_IF: wpa_supplicant died, restarting"; if_down "$WIFI_IF"
   fi
+  # --- the back USB port first: its usbN is not a wired adapter
+  usbnet_check
   # --- wired: USB-ethernet adapters (eth*, usb*) get DHCP
   for d in /sys/class/net/eth* /sys/class/net/usb*; do
     [ -e "$d" ] || continue; e=${d##*/}
+    [ "$e" = "$GADGET_IF" ] && continue
     [ -f "$RUN/eth.$e" ] && continue
     log "$e: wired interface found"; touch "$RUN/eth.$e"
     ip link set "$e" up
@@ -496,7 +557,7 @@ cmd_daemon() {
   alive "$RUN/daemon.pid" && { echo "already running"; return 0; }
   echo $$ > "$RUN/daemon.pid"
   rm -f "$TICK" "$RUN"/eth.* "$RUN"/ip.* "$RUN"/resolv.* "$RUN/wifi_if" "$RUN/reload" "$RUN/reconnect" \
-        "$RUN/ntp.pid" "$RUN/ntp.done" "$RUN/ntp_now"
+        "$RUN/ntp.pid" "$RUN/ntp.done" "$RUN/ntp_now" "$RUN/usbnet"
   mkfifo "$TICK"; exec 3<> "$TICK"
   trap 'all_down; rm -f "$RUN/daemon.pid" "$TICK"; exit 0' TERM INT
   log "daemon start (kernel $(uname -r), inet=$(has_inet && echo yes || echo no))"
@@ -529,7 +590,7 @@ cmd_daemon() {
       case "$ST" in
         connected|wired) [ "$ST" != "$last" ] && NTP_NEXT=$((n + 3)); ntp_check $n; mdns_check ;;
         ap) mdns_check ;;
-        *) mdns_stop ;;
+        *) if [ -f "$RUN/usbnet" ]; then mdns_check; else mdns_stop; fi ;;
       esac
     fi
     # status file: on change, when someone is looking (menu / "status"), else once a minute
