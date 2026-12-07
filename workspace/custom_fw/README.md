@@ -55,7 +55,7 @@ make shell      # shell inside the container
 | 35-factory-reset-daemon | – | DavidAlfa – cut the power 3 times quickly → reset the UI settings |
 | 40-small-english-font | – | DavidAlfa – small English font (from an older firmware; test it first) |
 | 60-dsomod | ✔ | ours: menu with Overclock + Tools (including display colors) + Network + System info |
-| 70-network | ✔ | ours: WiFi (TL-WN722N v1 / AR9271, RT5370) + USB Ethernet + SSH + **web UI** (live screen in the browser, front panel, colors), settings from `dsomod_wifi.txt` on the stick. **Without the network kernel it only stores the settings** (the stock kernel has no TCP/IP) – see `docs/NETWORK.md` |
+| 70-network | ✔ | ours: WiFi (TL-WN722N v1 / AR9271, RT5370; untested: rtl8xxxu, mt7601u) + USB Ethernet + SSH + **web UI** (live screen in the browser, front panel, colors), settings from `dsomod_wifi.txt` on the stick, NTP, mDNS, network over the back USB port (`USB_NET`). **Without the network kernel it only stores the settings** (the stock kernel has no TCP/IP) – see `docs/NETWORK.md` |
 
 To add a mod: create `mods/NN-name/`, add it to `MODS` in `config.mk`, run `make upk`.
 
@@ -72,6 +72,7 @@ scope's own interface stays in use:
 | Utility, page 3 | Gen Cal | the signal generator's calibration, and whether file and EEPROM agree (shows only) |
 | Utility, page 3 | Network | Off / On (70-network) |
 | Utility, page 3 | Net Info | network state, address, web page, SSH (70-network) |
+| Utility, page 3 | Time Sync | sets the clock from NTP now (`NTP=1`; 70-network) |
 | Save/Recall | Quick Save | the whole waveform record → `dsomod_wave_NNN.bin` on the USB stick ([docs/QUICK_FETCH.md](../../docs/QUICK_FETCH.md)) |
 
 The items come from `/usr/share/dsomod/menu.d/*.menu` (installed by the mods) and
@@ -215,6 +216,11 @@ not `admin`). Details: [docs/SECURITY.md](../../docs/SECURITY.md).
   scope's own; only the changed bytes, then read back.
 * **Generator calibration:** `dsomod gencal [show|short|compute REF HI LO|set A B|reset]`
   ([docs/GENCAL.md](../../docs/GENCAL.md)).
+* **Time:** `dsomod ntp [--set] [--server HOST[:PORT]] [--tz TZ]` asks an NTP server and,
+  with `--set`, sets the clock (`docs/NETWORK.md` → "Time from NTP").
+* **USB keyboard and mouse:** `dsomod usbkeys` (started at boot; `USB_KEYS=0` in
+  `dsomod.conf` turns it off) makes them work the front panel
+  ([docs/USB_INPUT.md](../../docs/USB_INPUT.md)).
 
 ## Network kernel (optional, separate package)
 

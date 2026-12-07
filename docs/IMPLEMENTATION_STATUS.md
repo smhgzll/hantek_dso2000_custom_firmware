@@ -13,7 +13,7 @@ Test columns:
 * **Real scope**: confirmed on a real scope, which so far means one DSO2D15. "not yet"
   means nobody has reported it. An emulator test does not count as a hardware test.
 
-Last updated for version 0.4.0 (not released yet).
+Last updated for version 0.5.0 (not released yet).
 
 ## Done
 
@@ -48,6 +48,12 @@ Last updated for version 0.4.0 (not released yet).
 | Web page: live screen, keys, settings | `http://<scope>/` | yes | **yes** (DSO2D15, before the color fix) | 70-network |
 | SCPI over the network, port 5025 | network | yes | not yet | 60-dsomod + 70-network |
 | Fast measurements (`#MEAS`) for the web page | web page → Measure | yes | not yet | 60-dsomod + 70-network |
+| Utility → `Time Sync` (NTP now, result as a message) | Utility, page 3 | yes | not yet | 70-network |
+| Time from NTP (`NTP=1`, `TIMEZONE`, every 6 h) | `dsomod_wifi.txt`; automatic | yes (local test server; `pool.ntp.org` through QEMU) | not yet | 60-dsomod + 70-network |
+| mDNS: `<hostname>.local`, web/SSH/SCPI announced | automatic with the network; `MDNS=0` | yes (unicast queries from the host) | not yet | 70-network |
+| USB keyboard and mouse work the front panel | front USB port; `USB_KEYS=0`, `usbkeys.conf` | yes (QEMU usb-kbd, usb-mouse) | not yet | 60-dsomod |
+| Network over the back USB port (`USB_NET=ecm`/`rndis`) | `dsomod_wifi.txt`; refused with the USB console on | the scope's side only (the emulator's USB controller cannot be a device; no PC) | not yet | 70-network |
+| WiFi drivers `rtl8xxxu`, `mt7601u` (+ firmware) | plug in | the modules load; no dongle | not yet | 70-network |
 
 ### Notes on the new items
 
@@ -107,6 +113,21 @@ busy chip were not exercised.
 * `Network` runs `dsomod-net disable/enable`. That stops or starts WiFi, the web page,
   SSH and SCPI, and the item shows the setting read back from `network.conf`.
 * Turning the network off from the web page or over SSH ends that session.
+
+**Time Sync / NTP.** [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#time-from-ntp-phase-3-050).
+The item only asks `dsomod-net` to try now; the result comes as a second message. It
+says what is missing when `NTP=1`, the settings or a WiFi/wired connection are not there.
+
+**mDNS.** Uses the scope's own `avahi-daemon` without D-Bus. Hantek's ssh/sftp-ssh
+service files are set aside while 70-network is installed.
+
+**USB keyboard and mouse.** [USB_INPUT.md](USB_INPUT.md). The keys go through the panel's
+input device, so phoenix cannot tell them from the real keys.
+
+**Network over the back USB port.** Not together with the USB serial console (USB
+endpoints; [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#network-over-the-back-usb-port-phase-3-050-not-tested-with-a-pc)).
+Since 0.5.0 the console's Off switch in the dsomod menu really keeps its function out of
+the USB gadget.
 
 ### Test results
 
@@ -205,6 +226,25 @@ script (7 minutes, 156 MB on the emulated stick).
   checks passed, Utility → Gen Cal included (exit 0); the first Network change took the
   expected two presses.
 
+### Test results, 0.5.0 additions
+
+2026-12-07, suniv emulator. Details are in
+[NETWORK.md](../workspace/custom_fw/docs/NETWORK.md) (NTP, mDNS, drivers, back port) and
+[USB_INPUT.md](USB_INPUT.md).
+
+* **Package:** `dso3kb_dsomod_0.5.0.upk` installed through `emu-update` over 0.4.0
+  (`dsomod` with the build's MD5, version 0.5.0). After the reboot: `S30usbnet.sh` in
+  place, Hantek's two avahi service files parked and dsomod's three announced, the
+  Realtek and MediaTek firmware in `/lib/firmware`, `rtl8xxxu` and `mt7601u` loaded with
+  the other drivers, `dsomod usbkeys` running, mDNS up on the wired connection,
+  `net-info` and `time-sync` answering (NTP was off).
+* **`make test-native`:** all 12 checks passed: 8 items loaded, 15 in Utility (dsomod's
+  from 9), every button ran its command with exit 0 (Time Sync included), the Network
+  choice changed with the expected two presses and back with one.
+* **NTP, mDNS, USB keyboard and mouse, USB_NET:** as listed in the linked pages. Not
+  tested anywhere: a real WiFi dongle for the new drivers, a PC on the back port, Bonjour
+  clients, the change to summer time.
+
 ## Partly done
 
 | Area | What exists | What is missing |
@@ -232,9 +272,7 @@ first known obstacle are noted.
 | AWG waveform editor | Generator | phoenix's arbitrary-wave file format not studied |
 | Trigger and cursor additions | Trigger / Cursor | FPGA trigger registers beyond edge are not known |
 | Community USB fix | separate package | studied, not built; see [COMMUNITY_MODS.md](COMMUNITY_MODS.md). It deletes user data; a narrower fix needs someone with the problem to test it. |
-| USB gadget networking (CDC/RNDIS) | Utility | the scope has one USB controller; in device mode phoenix uses it for USBTMC |
-| USB keyboard / mouse | — | phoenix reads only the keypad's input device |
-| NTP, mDNS, MQTT | dsomod menu → Network | — |
+| MQTT | dsomod menu → Network | — |
 | sigrok / PulseView support | — | depends on the logic analyzer |
 | SDR, TV, audio, curve tracer | — | experimental; no work yet |
 | External ESP32 / RP2040 | — | no work yet |

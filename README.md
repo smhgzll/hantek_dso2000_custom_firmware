@@ -77,7 +77,7 @@ New features go into phoenix's own side menus, so the scope keeps Hantek's inter
 - **Utility → dsomod** opens the dsomod menu.
 - **Utility → USB Devices** lists what is plugged into the USB port.
 - **Utility → Network** turns the network off or on, and **Net Info** shows its state,
-  address and web page.
+  address and web page. **Time Sync** sets the clock from the internet (NTP).
 - **Utility → Flash Health** shows the NAND's bad blocks and errors.
 - **Utility → Gen Cal** shows the signal generator's calibration (DSO2D models). The
   separate gencal package recalibrates it ([docs/GENCAL.md](docs/GENCAL.md)).
@@ -86,8 +86,12 @@ New features go into phoenix's own side menus, so the scope keeps Hantek's inter
 - A **watchdog** starts the scope application again if it crashes, and says so on the
   screen.
 
-These are new in 0.2.0 to 0.4.0. They are tested in the emulator only, not yet on a real
+These are new in 0.2.0 to 0.5.0. They are tested in the emulator only, not yet on a real
 scope.
+
+A **USB keyboard or mouse** on the front port works the front panel (0.5.0, emulator
+only): F1–F5 for the side keys, letters for the menus, arrows and the wheel for the knobs
+([docs/USB_INPUT.md](docs/USB_INPUT.md)).
 Mods can add their own items; see
 [docs/NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md). What is done and what is
 planned: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md),
@@ -157,6 +161,8 @@ The stock kernel has no TCP/IP, so networking needs `dso3kb_dsomod_kernel_net.up
 - **Tested WiFi adapter:** TP-Link **TL-WN722N v1** (Atheros AR9271). This is the only
   adapter tested so far. Versions v2 and v3 of the TL-WN722N use a Realtek chip and do
   not work.
+- **More WiFi drivers** (0.5.0, no adapter tried yet): Ralink RT5370, Realtek
+  RTL8188CUS/RTL8192CU/RTL8192EU/RTL8723AU/RTL8723BU (`rtl8xxxu`), MediaTek MT7601U.
 - **USB Ethernet:** drivers for ASIX, AX88179, Realtek r8152 and CDC Ethernet adapters are
   included. So far they are tested only in the emulator, not with a real adapter.
 - **Settings** are read from a `dsomod_wifi.txt` file on a USB stick: WPA2, DHCP or a static
@@ -173,6 +179,12 @@ The stock kernel has no TCP/IP, so networking needs `dso3kb_dsomod_kernel_net.up
   - screenshots, the colour editor and the dsomod menu.
 - **SCPI over the network:** raw socket on TCP port 5025 (VISA
   `TCPIP::<ip>::5025::SOCKET`). It takes the same commands as SCPI over USB.
+- **Time from NTP** and **mDNS** (0.5.0): with `NTP=1` and `TIMEZONE=` the clock is set
+  from the internet; the scope answers to `http://<hostname>.local/` and announces its
+  web page, SSH and SCPI.
+- **Network over the back USB port** (0.5.0, `USB_NET=ecm` or `rndis`, not tested with a
+  PC yet): a cable to a PC is enough for the web page, SSH and SCPI. It cannot be used
+  while the USB serial console is on.
 
 ### Bundled community mods
 

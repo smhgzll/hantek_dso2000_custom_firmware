@@ -41,6 +41,7 @@ there yet, or that only shows "not implemented", is not allowed.
 | Utility (page 3) | `Gen Cal` | button | the signal generator's calibration coefficients and whether the file and the EEPROM agree; only reads ([GENCAL.md](GENCAL.md)) | 60-dsomod |
 | Utility (page 3) | `Network` | choice Off/On | turns the network service off or on (`dsomod-net disable/enable`) | 70-network |
 | Utility (page 3) | `Net Info` | button | network state, address, web page, SSH, in one line | 70-network |
+| Utility (page 3) | `Time Sync` | button | sets the clock from NTP now; a second message gives the result. Needs `NTP=1` and a WiFi or wired connection; otherwise it says what is missing ([NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#time-from-ntp-phase-3-050)) | 70-network |
 | Save/Recall | `Quick Save` | button | writes the waveform record to the USB stick in the background; a second message says when it is done ([QUICK_FETCH.md](QUICK_FETCH.md)) | 60-dsomod |
 
 phoenix's own Utility items keep their places on page 1 and page 2. Save/Recall has two

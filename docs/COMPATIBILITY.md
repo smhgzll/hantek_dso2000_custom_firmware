@@ -44,16 +44,21 @@ that lacks any of the 15 chips.
 ## USB devices
 
 The scope has one USB controller, used either as host (front USB-A port) or as device
-(USB-B port to a PC). WiFi and USB Ethernet need it as host.
+(USB-B port to a PC). WiFi, USB Ethernet, keyboards and mice need it as host; network over
+the back port (`USB_NET`) uses it as device.
 
 | Device | Driver | Status |
 |---|---|---|
 | TP-Link TL-WN722N **v1** (Atheros AR9271) | ath9k_htc | **works on a real DSO2D15** (client) |
 | Ralink/MediaTek RT5370 | rt2800usb | emulator only (real dongle passed through to QEMU: detected, scans) |
-| TP-Link TL-WN722N v2 / v3 (Realtek RTL8188EUS) | — | **does not work**: no driver in the network kernel |
+| Realtek RTL8188CUS, RTL8192CU, RTL8192EU, RTL8723AU, RTL8723BU | rtl8xxxu | not tested (0.5.0: the driver and firmware are installed and load; no dongle tried). Some RTL8188CUS/8192CU IDs are left out of kernel 5.2's driver |
+| MediaTek MT7601U | mt7601u | not tested (0.5.0: installed, loads; no dongle tried) |
+| TP-Link TL-WN722N v2 / v3, TL-WN725N (Realtek RTL8188EUS) | — | **does not work**: kernel 5.2 has only a staging driver that needs a different network kernel |
 | USB Ethernet: ASIX AX88xxx, AX88179, Realtek RTL8152/8153, CDC Ethernet | asix, ax88179_178a, r8152, cdc_ether | emulator only (QEMU usb-net = CDC Ethernet) |
 | USB stick (FAT) | usb-storage | works (updates and backups use it) |
 | USB hub | hub | emulator only (QEMU usb-hub with stick and network) |
+| USB keyboard, mouse | usbhid (stock kernel) | emulator only (QEMU usb-kbd, usb-mouse; [USB_INPUT.md](USB_INPUT.md)) |
+| PC on the back port, network (`USB_NET=ecm` / `rndis`) | ECM / RNDIS gadget (network kernel) | not tested with a PC; not together with the USB serial console |
 
 Adding another driver: [adding-drivers.md](adding-drivers.md).
 

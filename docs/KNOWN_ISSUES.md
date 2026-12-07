@@ -74,7 +74,31 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
 * The web page uses plain HTTP; passwords cross the network readably.
 * Network SCPI (port 5025) has no password, as on most LAN instruments.
 * Only the TP-Link TL-WN722N **v1** has been used on a real scope. RT5370 and USB Ethernet
-  adapters have only been tested in the emulator. TL-WN722N v2/v3 (Realtek) do not work.
+  adapters have only been tested in the emulator. The `rtl8xxxu` and `mt7601u` drivers
+  (0.5.0) were only loaded in the emulator, with no dongle. TL-WN722N v2/v3 and TL-WN725N
+  (Realtek RTL8188EUS) do not work: kernel 5.2 has no usable driver for them.
+* **Network over the back USB port (`USB_NET`) has not been tested with a PC**, and not at
+  the same time as the USB serial console: they do not fit in the USB controller together
+  (see [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#network-over-the-back-usb-port-phase-3-050-not-tested-with-a-pc)).
+  With the console on, `USB_NET` is refused. If the back port misbehaves with `USB_NET`
+  on, set `USB_NET=0` (a new `dsomod_wifi.txt`, or by hand) and restart.
+* Turning the USB serial console off or on in the dsomod menu and then reinstalling the
+  dsomod package turns it on again: the package puts back its files.
+* NTP: the change to and from summer time (POSIX TZ rules) was not tested; the clock is
+  set from the rule that applies at the moment of the request. Time Sync works only as a
+  WiFi client or wired, not as an access point.
+* mDNS was tested with unicast queries in the emulator only, not with Bonjour or
+  `avahi-browse` on a real network.
+
+## USB keyboard and mouse
+
+* The USB controller has five endpoints for all devices. A hub with a USB stick, a USB
+  network adapter, a keyboard and a mouse was one device too many in the emulator
+  (`int hwep alloc failed`): the last one plugged in got no endpoint and does nothing.
+* After phoenix builds a menu again, the first "next page" press (F6, or the panel's own
+  key) is ignored. Press it again.
+* Keyboards and mice were tested in the emulator only (QEMU's `usb-kbd` and `usb-mouse`).
+  See [USB_INPUT.md](USB_INPUT.md).
 
 ## Installation
 

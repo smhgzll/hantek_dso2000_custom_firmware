@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.5.0 (not released yet)
+
+Phase 3 of the [roadmap](docs/ROADMAP.md): USB and networking. Tested in the suniv
+emulator only, not on a real scope yet. The network kernel did not change.
+
+### Added
+
+* **Time from NTP.** `NTP=1` in `dsomod_wifi.txt`: the clock is set soon after the
+  connection comes up, then every 6 hours. `TIMEZONE` takes an offset (`+03:00`) or a POSIX
+  TZ string with summer time (`CET-1CEST,M3.5.0,M10.5.0/3`); `NTP_SERVER` another server.
+  Answers that do not match the request, from an unsynchronised server, or with a
+  kiss-of-death code are refused. `dsomod ntp` does the same from a console.
+* **Utility → Time Sync**: asks the NTP server now; a second message gives the result.
+* **mDNS**: the scope answers to `<hostname>.local` and announces its web page, SSH and
+  SCPI port (DNS-SD), using its own `avahi-daemon`. `MDNS=0` turns it off. Hantek's
+  service files for SSH and SFTP (there is no SFTP server) are set aside while 70-network
+  is installed.
+* **USB keyboard and mouse** on the front port work the front panel, in phoenix and in
+  the dsomod menu: F1–F5 the side keys, letters for the menus, arrows and the wheel for
+  the knobs, Esc held 3 s opens the dsomod menu. `/etc/dsomod/usbkeys.conf` changes keys;
+  `USB_KEYS=0` turns it off. See [docs/USB_INPUT.md](docs/USB_INPUT.md).
+* **Network over the back USB port** (`USB_NET=ecm` or `rndis`, `USB_NET_IP`): the PC
+  gets a network adapter next to USBTMC, and an address from the scope. Not tested with
+  a PC. It cannot run together with the USB serial console (the USB controller has too
+  few endpoints for both), so it is refused while the console is on.
+* **More WiFi drivers**: `rtl8xxxu` (RTL8188CUS, RTL8192CU/EU, RTL8723AU/BU) and
+  `mt7601u` (MT7601U), with their firmware from linux-firmware. They load, but no such
+  dongle has been tried. RTL8188EUS (TL-WN722N v2/v3, TL-WN725N) still does not work.
+* Emulator: QEMU is built with USB keyboard and mouse support;
+  `emu/suniv/tools/usbinput.py` and `emu/suniv/tools/mdns.py`.
+
+### Fixed
+
+* dsomod menu → Tools → USB serial console **Off** now really keeps the console out of
+  the USB gadget. Before, only the login prompt was removed: the scope's `rcS` runs
+  `S30_usb_serial.sh` whether or not it is executable.
+
 ## 0.4.0 (not released yet)
 
 The rest of phase 2: restore and the generator calibration. Tested in the suniv emulator

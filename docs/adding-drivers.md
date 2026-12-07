@@ -104,7 +104,7 @@ a fixed list with `modprobe` when it starts
 (`mods/70-network/rootfs/usr/sbin/dsomod-net`):
 
 ```sh
-DEFAULT_DRIVERS="ath9k_htc rt2800usb asix ax88179_178a r8152 cdc_ether"
+DEFAULT_DRIVERS="ath9k_htc rt2800usb rtl8xxxu mt7601u asix ax88179_178a r8152 cdc_ether"
 ```
 
 Add your driver to this list to load it on every scope.
@@ -120,7 +120,8 @@ DRIVERS=ath9k_htc,rt2800usb,asix
 This works only if the module is already on the scope (step 3).
 
 `dsomod-net` uses the first `wlan*` interface for WiFi (set `IFACE=` to choose another),
-and gives every `eth*` and `usb*` interface an address by DHCP.
+and gives every `eth*` and `usb*` interface an address by DHCP, except the back port's
+own interface when `USB_NET` is on.
 
 ### 6. Build the packages
 

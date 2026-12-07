@@ -39,7 +39,7 @@ WiFi dongle plugged in ──────▼  mdev: wlan0 added
    udhcpc -i wlan0 (or a static IP)
    → dropbear (SSH: admin + password, root by key only) + dsomod web (screen/panel/colors from a browser)
    + SCPI: TCP 5025 (the raw socket protocol of LAN instruments) and over web/SSH
-   later: NTP time
+   + time from NTP, mDNS (<hostname>.local), network over the back USB port (phase 3)
 Menu → "Network": status, SSID, IP, signal; Connect/Disconnect; AP mode
 ```
 
@@ -59,6 +59,12 @@ WEB=1                # web page (http://<scope>/), on by default
 #WEB_PORT=80
 #SCPI_PORT=5025      # SCPI over the network (raw TCP, NO PASSWORD – as on LAN instruments); 0 = off; needs WEB=1
 #MODE=ap             # the scope broadcasts its own WiFi (hostapd), no router needed
+#NTP=1               # time from NTP after the connection comes up, then every 6 h
+#NTP_SERVER=pool.ntp.org
+#TIMEZONE=+03:00     # or a POSIX TZ string: CET-1CEST,M3.5.0,M10.5.0/3
+#MDNS=1              # <hostname>.local and DNS-SD services (on by default)
+#USB_NET=ecm         # network over the back USB port: ecm (Linux, macOS) or rndis (Windows); not with the USB console
+#USB_NET_IP=192.168.7.1
 ```
 
 Note: there is only one front port. Let the scope read the file from the USB stick first, then plug in the dongle (the author's suggested flow). With a hub, both can be plugged in at the same time.
@@ -66,9 +72,11 @@ Note: there is only one front port. Let the scope read the file from the USB sti
 ## Usage
 
 1. `make upk` (`70-network` is in config.mk) – the mod installs the network kernel's modules (`kernel/stage_modules.sh`:
-   cfg80211, mac80211, the ath9k_htc stack, the rt2800usb stack, usbnet/asix/ax88179/r8152/cdc_ether),
-   the open-source AR9271 firmware (`ath9k_htc/htc_9271-1.4.0.fw`) and the Ralink firmware for the
-   RT5370 (`rt2870.bin`, 8 KB, binary only). Both firmware files come from linux-firmware; their licenses
+   cfg80211, mac80211, the ath9k_htc stack, the rt2800usb stack, rtl8xxxu, mt7601u,
+   usbnet/asix/ax88179/r8152/cdc_ether),
+   the open-source AR9271 firmware (`ath9k_htc/htc_9271-1.4.0.fw`), the Ralink firmware for the
+   RT5370 (`rt2870.bin`, 8 KB, binary only) and, since 0.5.0, the Realtek (`rtlwifi/*.bin`) and
+   MediaTek (`mt7601u.bin`) firmware. All firmware files come from linux-firmware; their licenses
    are in `/usr/share/dsomod-net/`. The RT5370's USB ID comes from `CONFIG_RT2800USB_RT53XX=y`
    (`kernel/net.config`; the option only adds IDs to `rt2800usb.c`).
 2. Put `dsomod_wifi.txt` (example: `/usr/share/dsomod-net/dsomod_wifi.txt.example`) and,
@@ -208,12 +216,122 @@ closed and emptied). Phoenix computes only the items that are enabled in a bit m
 enables the bits of the items the page shows, the same way phoenix does it (under the event lock), and does not
 touch the measurement slots on the screen. Enabled bits stay on until phoenix restarts (a little more computation).
 
+## More WiFi dongles (phase 3, 0.5.0)
+
+The network kernel always had `rtl8xxxu` and `mt7601u` built as modules (`kernel/net.config`).
+Since 0.5.0 the 70-network package ships them with their firmware, and `dsomod-net` loads
+them with the others (`DRIVERS` in `dsomod_wifi.txt` replaces the list). The kernel image
+did not change: `kernel/build/out-net/arch/arm/boot/uImage` has the same SHA-256 as before.
+
+| Driver | Chips (examples) | Firmware (linux-firmware 20241210) | Tested |
+|---|---|---|---|
+| `rtl8xxxu` | RTL8188CUS, RTL8192CU, RTL8192EU, RTL8723AU, RTL8723BU | `rtlwifi/rtl8192cufw_{A,B,TMSC}.bin`, `rtl8192eu_nic.bin`, `rtl8723aufw_{A,B,B_NoBT}.bin`, `rtl8723bu_nic.bin` | loads in the emulator; no dongle tested |
+| `mt7601u` | MediaTek MT7601U | `mt7601u.bin` | loads in the emulator; no dongle tested |
+
+* The firmware files were checked byte for byte against the host's own linux-firmware.
+  `rtl8xxxu` also names `rtlwifi/rtl8723bu_bt.bin`; linux-firmware has never had that file.
+* Loaded, the two modules take about 150 KB of RAM (`lsmod`: 94 KB + 61 KB). A driver only
+  binds to its own USB IDs, so they do nothing without such a dongle.
+* In kernel 5.2, `rtl8xxxu` lists many RTL8188CUS/8192CU IDs only with
+  `CONFIG_RTL8XXXU_UNTESTED`, which is off. A dongle whose ID is missing is not seen.
+* **Not supported:** RTL8188EUS (TL-WN725N v2/v3 and many "nano" dongles). Kernel 5.2 has it
+  only in the staging driver `r8188eu`, which needs wireless extensions (`CONFIG_WEXT_*`)
+  built into the kernel. That would mean a new network kernel, so it is left out.
+
+## Time from NTP (phase 3, 0.5.0)
+
+The scope has no real-time clock: the 30-date-daemon mod keeps the last time in
+`/etc/last_date`. With `NTP=1`, `dsomod-net` asks an NTP server 6 s after the connection
+comes up (WiFi client or wired), then every 6 hours; after a failure, again in 5 minutes.
+Utility → **Time Sync** asks at once and shows the result as a message (WiFi client or
+wired only: in access point mode the scope has no way to the internet).
+
+* `dsomod ntp [--set] [--server HOST[:PORT]] [--tz TZ]` (`src/dsomod/ntp.c`): one SNTP
+  request (RFC 4330). The scope's glibc is static and has no name service, so `ntp.c`
+  sends its own DNS query to the servers in `/etc/resolv.conf`.
+* An answer is used only if it is a server answer (mode 4, version 3 or 4) to this request
+  (the origin time is the request's random transmit time), with stratum 1 to 15, a
+  synchronised clock (leap indicator not 3), a round trip under 2 s and a date after 2024.
+  A kiss-of-death answer (stratum 0) is reported with its code.
+* The scope's clock holds local time (phoenix shows the clock as it is). `TIMEZONE` is an
+  offset (`+03:00`, `-05:00`, `+0530`) or a POSIX TZ string with summer time
+  (`CET-1CEST,M3.5.0,M10.5.0/3`). Zone names (`Europe/Berlin`) are refused: there is no
+  zone database on the scope. Without `TIMEZONE` the clock is set to UTC.
+* After setting the clock, `/etc/last_date` is touched, so the date daemon keeps the new
+  time over a restart.
+* Status: `NTP=ok ...` or `NTP=failed: ...` in `dsomod-net status`; the log has a line for
+  each attempt.
+
+Tested in the emulator: a local test server (good answer; wrong origin time, kiss code and
+unsynchronised clock all refused; no answer), `pool.ntp.org` through QEMU's DNS,
+an unknown host name, the offsets above, `CET-1CEST,…` in winter (UTC+1) and
+`EST5EDT,…` (UTC−5), the daemon after the connection came up, Utility → Time Sync with
+`NTP=1` and with `NTP=0` ("Time sync is off"). The change to summer time was not tested.
+
+## mDNS (phase 3, 0.5.0)
+
+With the network up (WiFi client, access point, wired or the back USB port), `dsomod-net`
+starts the scope's own `avahi-daemon` with a configuration of its own
+(`/tmp/dsomod-net/avahi.conf`: host name from `HOSTNAME` or `/etc/hostname`, IPv4 only,
+no D-Bus, no wide-area, no HINFO). The scope answers to `<hostname>.local` and announces:
+
+| Service file (`/etc/avahi/services/`) | Type | When |
+|---|---|---|
+| `dsomod-http.service` | `_http._tcp`, `WEB_PORT` | `WEB=1` |
+| `dsomod-ssh.service` | `_ssh._tcp`, 22 | `SSH=1` |
+| `dsomod-scpi.service` | `_scpi-raw._tcp`, `SCPI_PORT` | `WEB=1` and `SCPI_PORT` not 0 |
+
+The stock `ssh.service` and `sftp-ssh.service` (the scope has no SFTP server) are moved
+to `/etc/dsomod/parked-avahi/` while 70-network is installed; the uninstaller puts them
+back. `MDNS=0` turns mDNS off.
+
+Tested in the emulator: avahi started on `usb0` and loaded the three files; from the host,
+unicast mDNS queries through a QEMU UDP forward got `phoenix.local` → the guest's address,
+the PTR/SRV/TXT records of `_http._tcp` (port 80) and `_scpi-raw._tcp` (port 5025), and
+the service list. `MDNS=0` stopped avahi; `WEB=0` removed the http and SCPI files. Not
+tested: a real network with Bonjour or `avahi-browse`.
+
+## Network over the back USB port (phase 3, 0.5.0, not tested with a PC)
+
+`USB_NET=ecm` (Linux, macOS) or `USB_NET=rndis` (Windows, Linux) gives the PC a network
+adapter on the back USB port, next to the scope's USBTMC interface. The scope is
+`USB_NET_IP` (default `192.168.7.1/24`); the PC gets `.100`–`.110` from a DHCP server
+(no router, no DNS: the PC keeps its own internet). Then `http://192.168.7.1/`,
+`ssh admin@192.168.7.1`, SCPI on port 5025, and mDNS.
+
+How: the network kernel has the ECM and RNDIS gadget functions built in.
+`/etc/init.d/S30usbnet.sh` adds `ecm.usb0` or `rndis.usb0` to Hantek's gadget `g1` at boot,
+before phoenix adds its `gtmc` (USBTMC) function and starts the gadget
+(`/dso/etc/insmod_usb_driver`): a gadget cannot change after that. It sets the device class
+to "interface association" (0xEF/2/1), stable MAC addresses (`/etc/dsomod/usbnet_mac`) and,
+for RNDIS, Microsoft OS descriptors so that Windows picks its RNDIS driver by itself.
+`dsomod-net` then gives the gadget's interface its address and starts `udhcpd`; it does not
+treat that interface as a wired adapter. A change of `USB_NET` takes effect at the next
+start.
+
+**Not with the USB serial console.** The USB controller has 5 IN endpoints for all
+functions together. `gtmc` takes 2, ECM/RNDIS 2, the console (`acm`) 2. With all three the
+gadget did not start in the emulator (`usb_ep_autoconfig for ep_int_in failed`,
+`failed to start g1: -19`): no USBTMC, no console, and the front port found no devices
+either. So `S30usbnet.sh` adds nothing while the console is on, or while any other function
+is in the gadget, and the status says why (`USBNET_OFF=`, dsomod menu → Network). Turn
+the console off in dsomod menu → Tools → USB serial console first. (Since 0.5.0 that
+switch really keeps the console's function out of the gadget; before, the stock `rcS`
+ran the script anyway and only the login was gone.)
+
+Tested in the emulator (its USB controller works only as a host, so no PC was connected):
+with the console off, the gadget started with `ecm.usb0` and `gtmc.0`, `usb0` got
+`192.168.7.1/24` and `udhcpd`, and a QEMU USB network adapter on the front port became
+`usb1` and got its address by DHCP as before. With the console on, `USB_NET=ecm` was
+refused and the gadget started as stock (`acm.0`, `gtmc.0`). Not tested: a PC on the back
+port (Linux, macOS, Windows), USBTMC from a PC while the network function is in.
+
 ## Phases
 
 0. ✔ **Emulator (no risk) – done 2026-12-06** (see `emu/README.md`): add cfg80211/mac80211/`mac80211_hwsim` to the emu kernel; set up a fake AP with `hostapd`, and test the `70-network` mod (file reading, wpa_supplicant, udhcpc, dropbear, menu) end to end.
 1. ✔ **Kernel package – ready, verified in the emulator 2026-12-06** (see "Kernel package" below). Old plan: `dso3kb_dsomod_kernel_net.upk` → back up the current kernel partition (`mtd3`) to USB and to `/data`, write the new uImage with `flash_erase`+`nandwrite`, read it back with `nanddump` and verify the md5; uninstall writes the original back. Recovery: FEL + platform-tools `fastboot flash kernel images/uImage`.
 2. **Test on the scope:** TL-WN722N v1, power, MUSB host stability, speed, RAM (how much of the 55MB is left).
-3. **Extras:** AP mode, RNDIS/ECM network over the back USB port (network to a PC over a cable), USB-Ethernet adapters, time from NTP (there is no RTC). (Screenshots from the web, and SCPI over HTTP and TCP 5025: done.)
+3. **Extras:** AP mode, USB-Ethernet adapters, screenshots from the web, SCPI over HTTP and TCP 5025: done. Phase 3 (0.5.0): time from NTP, mDNS, more WiFi drivers, RNDIS/ECM network over the back USB port: done in the emulator (above).
 
 ## Kernel package (phase 1)
 

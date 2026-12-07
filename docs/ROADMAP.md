@@ -70,10 +70,20 @@ Utility.
 
 Left in phase 2: real-scope tests of everything above.
 
-### Phase 3: USB and networking
+### Phase 3: USB and networking (done in the emulator, version 0.5.0)
 
-More WiFi drivers, USB Ethernet (already in, emulator-tested), USB networking gadget,
-USB hubs, USB keyboard/mouse, NTP and mDNS, more Utility items.
+| Item | State |
+|---|---|
+| More WiFi drivers | `rtl8xxxu` and `mt7601u` with firmware in 70-network, loaded by default; no dongle tested. RTL8188EUS needs a new network kernel: not done |
+| USB Ethernet | done before phase 3 (asix, ax88179, r8152, cdc_ether), emulator-tested |
+| USB networking gadget | done: `USB_NET=ecm` or `rndis`; not with the USB serial console (USB endpoints); no PC tested |
+| USB hubs | nothing to add: the kernel has hub support, and in the emulator the USB stick and the network adapter sit behind a hub when both are plugged in; the endpoint limit is in [KNOWN_ISSUES.md](KNOWN_ISSUES.md#usb-keyboard-and-mouse). Not tested on a real scope |
+| USB keyboard/mouse | done: `dsomod usbkeys`, keys and wheel work the front panel ([USB_INPUT.md](USB_INPUT.md)) |
+| NTP and mDNS | done: `NTP=1` and `TIMEZONE`, Utility → Time Sync; avahi with web, SSH and SCPI services |
+| More Utility items | Time Sync |
+
+Left in phase 3: real-scope tests of everything above, a PC on the back port, real WiFi
+dongles for the new drivers.
 
 ### Phase 4: logic analyzer
 

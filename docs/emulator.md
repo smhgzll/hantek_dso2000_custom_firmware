@@ -144,6 +144,33 @@ QEMU device). The key names are listed in
 [emu/suniv/README.md](../workspace/custom_fw/emu/suniv/README.md). Stop
 phoenix before you push large files: it fills the console with messages.
 
+### USB keyboard, mouse and mDNS
+
+`suniv/tools/` has two helpers for the phase 3 features. Both run in the container, like
+`sunivctl.py`, with the emulator started with `USB=1 USBNET=1` (that is what puts the
+hub on port 1).
+
+```sh
+T="podman exec dsomod-suniv python3 suniv/tools"
+$T/usbinput.py net-off                   # unplug the network adapter: too few USB endpoints for all four
+$T/usbinput.py add                       # usb-kbd on hub port 1.3, usb-mouse on 1.4
+$T/usbinput.py key u                     # u = Utility (QEMU key names: esc, f6, ret, up, ...)
+$T/usbinput.py key esc 3600              # Esc held 3.6 s: the dsomod menu opens
+$T/usbinput.py wheel down 3; $T/usbinput.py click left
+$T/usbinput.py del; $T/usbinput.py net-on
+$T/mdns.py fwd                           # UDP 127.0.0.1:5354 in the container -> guest port 5353
+$T/mdns.py q phoenix.local A             # unicast mDNS query; also PTR, SRV, TXT
+```
+
+- QEMU needs `CONFIG_USB_HID` for `usb-kbd` and `usb-mouse`. `suniv/apply-overlay.sh`
+  turns it on; a QEMU built before dsomod 0.5.0 must be built again (`make suniv-qemu` in `emu/`).
+- `input-send-event` with a `device` argument crashes QEMU 11 on this headless machine
+  ("qemu-fixed-text-console.device not found"). `usbinput.py` sends events without it;
+  the USB keyboard and mouse are then the only receivers.
+- With the stick, the network adapter, a keyboard and a mouse all plugged in, the guest's
+  MUSB driver runs out of endpoints (`int hwep alloc failed for 1x4`), as the real scope's
+  would.
+
 ### Regression tests
 
 `suniv/tests/` holds tests that drive the emulated front panel. With dsomod installed in
