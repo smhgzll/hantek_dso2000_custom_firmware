@@ -20,6 +20,15 @@ for s in S50sshd S30rpcbind; do
   fi
 done
 killall sshd rpcbind 2>/dev/null
+# Hantek's avahi service files announce ssh and sftp-ssh on port 22, but there
+# is no sftp server. dsomod-net writes its own (dsomod-*.service: web, ssh,
+# SCPI) for what really runs; park the stock ones, uninstall.sh puts them back.
+for f in /etc/avahi/services/ssh.service /etc/avahi/services/sftp-ssh.service; do
+  if [ -f "$f" ]; then
+    mkdir -p /etc/dsomod/parked-avahi && mv "$f" /etc/dsomod/parked-avahi/ \
+      && echo "    parked $f (restored on uninstall)"
+  fi
+done
 kv=$(cat /usr/share/dsomod-net/kernel_release 2>/dev/null)
 [ -n "$kv" ] && echo "    network modules for kernel $kv; running kernel $(uname -r)"
 [ -d /proc/sys/net/ipv4 ] || echo "    NOTE: running kernel has no TCP/IP - install the dsomod network kernel package"

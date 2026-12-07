@@ -30,7 +30,7 @@ TICK=$RUN/tick
 USB=${DSOMOD_USB:-/mnt/udisk}
 SHARE=/usr/share/dsomod-net
 DEFAULT_DRIVERS="ath9k_htc rt2800usb asix ax88179_178a r8152 cdc_ether"
-CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT SCPI_PORT NTP NTP_SERVER TIMEZONE"
+CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT SCPI_PORT NTP NTP_SERVER TIMEZONE MDNS"
 WEB_PASSWORD_FILE=$CONF_DIR/web_password
 mkdir -p "$RUN"
 
@@ -122,6 +122,8 @@ cmd_import() {
   case "$webport" in ''|*[!0-9]*) [ -n "$webport" ] && [ -z "$err" ] && err="WEB_PORT must be a number"; webport="" ;; esac
   scpiport=$(iopt SCPI_PORT)
   case "$scpiport" in ''|*[!0-9]*) [ -n "$scpiport" ] && [ -z "$err" ] && err="SCPI_PORT must be a number (0 = off)"; scpiport="" ;; esac
+  mdns=$(iopt MDNS); mdns=${mdns:-1}
+  case "$mdns" in 0|1) ;; *) [ -z "$err" ] && err="MDNS must be 0 or 1" ;; esac
   ntp=$(iopt NTP); ntp=${ntp:-0}
   case "$ntp" in 0|1) ;; *) [ -z "$err" ] && err="NTP must be 0 or 1" ;; esac
   ntpsrv=$(iopt NTP_SERVER)
@@ -157,6 +159,7 @@ cmd_import() {
       echo "WEB=$web"
       [ -n "$webport" ] && echo "WEB_PORT=$webport"
       [ -n "$scpiport" ] && echo "SCPI_PORT=$scpiport"
+      echo "MDNS=$mdns"
       echo "NTP=$ntp"
       [ -n "$ntpsrv" ] && echo "NTP_SERVER=$ntpsrv"
       [ -n "$tz" ] && echo "TIMEZONE=$tz"
@@ -284,6 +287,7 @@ all_down() {
   for f in "$RUN"/eth.*; do [ -f "$f" ] && if_down "${f#$RUN/eth.}"; done
   alive "$RUN/dropbear.pid" && { killpid "$RUN/dropbear.pid"; log "ssh: stopped"; }
   alive "$RUN/web.pid" && { killpid "$RUN/web.pid"; log "web: stopped"; }
+  mdns_stop
   rm -f "$RUN/ssh_nokeys"; WEB_FAILS=0
 }
 
@@ -345,6 +349,53 @@ web_check() {
   log "web: started on port ${C_WEB_PORT:-80}, SCPI on ${C_SCPI_PORT:-5025}"
 }
 
+# mDNS / DNS-SD with the scope's own avahi-daemon (no D-Bus): <hostname>.local
+# and the services that really run (web, SSH, SCPI). The service files go to
+# /etc/avahi/services (avahi's fixed place) and are rewritten only on a change.
+AVAHI=/usr/sbin/avahi-daemon
+AV_SVC=/etc/avahi/services
+mdns_svc() {     # file type port name
+  t="$AV_SVC/$1.tmp"
+  printf '<?xml version="1.0" standalone="no"?>\n<!DOCTYPE service-group SYSTEM "avahi-service.dtd">\n<service-group>\n  <name replace-wildcards="yes">%s on %%h</name>\n  <service>\n    <type>%s</type>\n    <port>%s</port>\n  </service>\n</service-group>\n' "$4" "$2" "$3" > "$t"
+  if cmp -s "$t" "$AV_SVC/$1"; then rm -f "$t"; else mv "$t" "$AV_SVC/$1"; fi
+}
+mdns_services() {
+  mkdir -p "$AV_SVC"
+  if [ "${C_WEB:-1}" = 1 ]; then mdns_svc dsomod-http.service _http._tcp "${C_WEB_PORT:-80}" "Oscilloscope web page"
+  else rm -f "$AV_SVC/dsomod-http.service"; fi
+  if [ "${C_SSH:-1}" = 1 ]; then mdns_svc dsomod-ssh.service _ssh._tcp 22 "SSH"
+  else rm -f "$AV_SVC/dsomod-ssh.service"; fi
+  if [ "${C_WEB:-1}" = 1 ] && [ "${C_SCPI_PORT:-5025}" != 0 ]; then
+    mdns_svc dsomod-scpi.service _scpi-raw._tcp "${C_SCPI_PORT:-5025}" "Oscilloscope SCPI"
+  else rm -f "$AV_SVC/dsomod-scpi.service"; fi
+}
+mdns_check() {
+  [ "${C_MDNS:-1}" = 1 ] && [ -x "$AVAHI" ] || { mdns_stop; return 0; }
+  alive "$RUN/avahi.pid" && return 0
+  mdns_services
+  {
+    echo "[server]"
+    echo "host-name=$(my_hostname)"
+    echo "use-ipv4=yes"
+    echo "use-ipv6=no"
+    echo "enable-dbus=no"
+    echo "ratelimit-interval-usec=1000000"
+    echo "ratelimit-burst=1000"
+    echo "[wide-area]"
+    echo "enable-wide-area=no"
+    echo "[publish]"
+    echo "publish-hinfo=no"
+    echo "publish-workstation=no"
+  } > "$RUN/avahi.conf"
+  "$AVAHI" -f "$RUN/avahi.conf" --no-rlimits >> "$LOG" 2>&1 &
+  echo $! > "$RUN/avahi.pid"
+  log "mdns: avahi-daemon started ($(my_hostname).local)"
+}
+mdns_stop() {
+  alive "$RUN/avahi.pid" && { killpid "$RUN/avahi.pid"; log "mdns: stopped"; }
+  rm -f "$RUN/avahi.pid"
+}
+
 # time from NTP (dsomod ntp --set, ntp.c): soon after a connection comes up,
 # then every 6 hours; 5 minutes after a failure. ntp_now (the Utility item)
 # asks for it at once, with a message on phoenix's screen.
@@ -398,6 +449,7 @@ write_status() {
     alive "$RUN/web.pid" && echo "WEB=on" || echo "WEB=off"
     echo "WEB_PORT=${C_WEB_PORT:-80}"
     alive "$RUN/web.pid" && echo "SCPI_PORT=${C_SCPI_PORT:-5025}"
+    alive "$RUN/avahi.pid" && echo "MDNS=$(my_hostname).local"
     if [ -f "$RUN/last_import" ]; then read -r li < "$RUN/last_import"; echo "IMPORT=$li"; fi
     if [ "${C_NTP:-0}" = 1 ] && [ -f "$RUN/ntp" ]; then read -r li < "$RUN/ntp"; echo "NTP=$li"; fi
   } > "$STATUS.new"
@@ -475,7 +527,9 @@ cmd_daemon() {
     else
       active=1; step
       case "$ST" in
-        connected|wired) [ "$ST" != "$last" ] && NTP_NEXT=$((n + 3)); ntp_check $n ;;
+        connected|wired) [ "$ST" != "$last" ] && NTP_NEXT=$((n + 3)); ntp_check $n; mdns_check ;;
+        ap) mdns_check ;;
+        *) mdns_stop ;;
       esac
     fi
     # status file: on change, when someone is looking (menu / "status"), else once a minute

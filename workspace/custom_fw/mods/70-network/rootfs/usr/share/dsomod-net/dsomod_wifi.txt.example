@@ -41,6 +41,9 @@ WEB=1
 #NTP=1
 #NTP_SERVER=pool.ntp.org
 #TIMEZONE=+03:00
+# mDNS: the scope answers to <HOSTNAME>.local (http://phoenix.local/) and
+# announces its web page, SSH and SCPI to the network. 0 turns it off.
+#MDNS=1
 # MODE=ap: the scope creates its own WiFi (SSID/PASSWORD above, 8+ chars),
 # address 192.168.4.1, clients get 192.168.4.100-150.
 #MODE=ap
