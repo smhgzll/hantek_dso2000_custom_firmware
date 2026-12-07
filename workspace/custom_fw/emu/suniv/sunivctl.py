@@ -11,6 +11,8 @@ QEMU sees match:
   push LOCAL GUEST          copy a file into the guest over the console, in
                             verified 256 KB parts (resent if corrupted)
                             (busybox uudecode, begin-base64), md5 checked
+  pull GUEST LOCAL          copy a file out of the guest (busybox uuencode -m),
+                            md5 checked; slow (console), for files up to a few MB
   stopapp                   stop phoenix + dbus like the UPK installers do
   key 'NAMES'               front panel: keys/encoders (see suniv/README.md), e.g.
                             key 'utility multi+*3 multi.push'; returns when sent
@@ -116,6 +118,29 @@ def push_part(c, data, guest, chunk=2048, pause=0.03):
         c.send('\x03\nstty echo\n')
         time.sleep(1)
     return guest_md5(c, guest) == hashlib.md5(data).hexdigest()
+
+
+def pull(c, guest, local, tries=3):
+    """uuencode -m in the guest, decoded here; retried if the md5 differs"""
+    want = guest_md5(c, guest)
+    if not want:
+        print('%s: not found' % guest)
+        return False
+    t0 = time.time()
+    for t in range(tries):
+        rc, out = c.sh('uuencode -m %s f' % guest, 600)
+        m = re.search(r'begin-base64 \d+ f\n(.*?)\n====', out, re.S)
+        try:
+            data = base64.b64decode(m.group(1).replace('\n', '')) if m and rc == 0 else None
+        except ValueError:
+            data = None
+        if data is not None and hashlib.md5(data).hexdigest() == want:
+            with open(local, 'wb') as f:
+                f.write(data)
+            print('%s: %d bytes in %.0fs, md5 OK' % (local, len(data), time.time() - t0))
+            return True
+        print('%s: transfer %d corrupted, again' % (guest, t + 1))
+    return False
 
 
 def push(c, local, guest, part=256 * 1024, tries=4):
@@ -248,6 +273,8 @@ def main(a):
         return rc
     if cmd == 'push':
         return 0 if push(c, a[1], a[2]) else 1
+    if cmd == 'pull':
+        return 0 if pull(c, a[1], a[2]) else 1
     if cmd == 'stopapp':
         rc, out = c.sh('touch /tmp/kill_my_daemons /tmp/dsomod_phoenix_stopped; '
                        '/dso/etc/S30dbus stop >/dev/null 2>&1; '

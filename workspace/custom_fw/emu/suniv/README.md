@@ -67,6 +67,13 @@ make suniv-stop
   `127.0.0.1:2223` on the host (`SSH=<port>`), port 80 at `127.0.0.1:8080` (`WEB=<port>`), SCPI 5025 at
   `127.0.0.1:5025` (`SCPI=<port>`). Works only on the network kernel (the stock kernel has no
   TCP/IP). When given together with `USB=`, a `usb-hub` is put in between: stick 1.1, network 1.2.
+* `FX2LA=1`: a virtual FX2 USB logic analyzer (`hw/usb/dev-fx2la.c`, `04b4:8613`). It takes
+  fx2lafw over vendor request `0xA0`, comes back as "sigrok fx2lafw" and streams a fixed
+  pattern (UART, I2C, SPI, two clocks) on endpoint `0x82`; `tools/fx2la_check.py` checks a
+  capture against it. `FX2LA=realtime` sends at the real sample rate, so a guest that reads
+  too slowly overflows the FIFO, as on real fx2lafw. Alone it is on root port 1 (high
+  speed); with `USB=`/`USBNET=` it is behind the hub on port 1.5 (full speed).
+  See `docs/LOGIC_ANALYZER.md` in the repository root.
 * `HOSTUSB=<vid:pid>`: passes a real USB device plugged into the PC (e.g. the WiFi dongles `0cf3:9271`
   AR9271, `148f:5370` RT5370) to the scope's USB port with QEMU `usb-host` (libusb). It takes root
   port 1 and cannot be given together with `USB=`/`USBNET=`: QEMU's `usb-hub` is full speed, and the

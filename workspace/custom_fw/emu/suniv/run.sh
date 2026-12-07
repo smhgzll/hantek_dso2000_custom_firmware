@@ -26,6 +26,13 @@
 #                 port 80 (dsomod web) on 127.0.0.1:8080 (WEB=<port>),
 #                 SCPI port 5025 on 127.0.0.1:5025 (SCPI=<port>).
 #                 With USB too, both sit behind a usb-hub (full speed).
+#   FX2LA=1       virtual FX2 logic analyzer for "dsomod la" (usb-fx2la: a bare
+#                 FX2 that takes fx2lafw and then sends a test pattern, see
+#                 suniv/qemu/hw/usb/dev-fx2la.c). FX2LA=realtime: samples are
+#                 made at the sample rate, and a guest that reads too slowly
+#                 stops the acquisition (FIFO overflow), as on a real
+#                 analyzer. Alone it is on root port 1 (high speed); with USB
+#                 or USBNET on hub port 1.5.
 #   HOSTUSB=<vid:pid>  a real USB device of this PC on the OTG port, through
 #                 QEMU usb-host (libusb), e.g. the WiFi dongles 0cf3:9271
 #                 (AR9271) and 148f:5370 (RT5370). It takes root port 1, so not
@@ -97,10 +104,16 @@ fi
 # root port 1: the stick, the adapter, or a hub with both (QEMU's own
 # automatic hub would take the port otherwise). sunivctl usb-plug reads the
 # stick's port path from $B/usbstick.port.
-STICKPORT=1; NETPORT=1
-if [ -n "${USB:-}" ] && [ "${USBNET:-0}" = 1 ]; then
+STICKPORT=1; NETPORT=1; LAPORT=1
+[ "${FX2LA:-0}" = 0 ] && FX2LA=""
+NUSB=0
+[ -n "${USB:-}" ] && NUSB=$((NUSB + 1))
+[ "${USBNET:-0}" = 1 ] && NUSB=$((NUSB + 1))
+[ -n "$FX2LA" ] && NUSB=$((NUSB + 1))
+if [ "$NUSB" -ge 2 ]; then
+  # 1.3 and 1.4 stay free for suniv/tools/usbinput.py (keyboard, mouse)
   ARGS+=(-device usb-hub,port=1,id=usbhub0)
-  STICKPORT=1.1; NETPORT=1.2
+  STICKPORT=1.1; NETPORT=1.2; LAPORT=1.5
 fi
 echo "$STICKPORT" > "$B/usbstick.port"
 if [ -n "${USB:-}" ]; then
@@ -124,10 +137,18 @@ if [ "${USBNET:-0}" = 1 ]; then
   PUB+=(-p "127.0.0.1:$SSHPORT:2223" -p "127.0.0.1:$WEBPORT:2280" -p "127.0.0.1:$SCPIPORT:2225")
   echo "USB ethernet: guest ssh on 127.0.0.1:$SSHPORT, web on http://127.0.0.1:$WEBPORT/, SCPI on 127.0.0.1:$SCPIPORT"
 fi
+if [ -n "$FX2LA" ]; then
+  case "$FX2LA" in
+    1) ARGS+=(-device "usb-fx2la,id=fx2la0,port=$LAPORT") ;;
+    realtime) ARGS+=(-device "usb-fx2la,id=fx2la0,port=$LAPORT,realtime=on") ;;
+    *) echo "FX2LA: want 1 or realtime" >&2; exit 1 ;;
+  esac
+  echo "FX2 logic analyzer (virtual, FX2LA=$FX2LA): port $LAPORT"
+fi
 DEV=()
 if [ -n "${HOSTUSB:-}" ]; then
-  { [ -z "${USB:-}" ] && [ "${USBNET:-0}" != 1 ]; } || \
-    { echo "HOSTUSB: not with USB/USBNET (one high-speed root port)" >&2; exit 1; }
+  { [ -z "${USB:-}" ] && [ "${USBNET:-0}" != 1 ] && [ -z "$FX2LA" ]; } || \
+    { echo "HOSTUSB: not with USB/USBNET/FX2LA (one high-speed root port)" >&2; exit 1; }
   [[ "$HOSTUSB" =~ ^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$ ]] || \
     { echo "HOSTUSB: want vid:pid, e.g. 0cf3:9271" >&2; exit 1; }
   HVID=${HOSTUSB%:*}; HVID=${HVID,,}; HPID=${HOSTUSB#*:}; HPID=${HPID,,}
