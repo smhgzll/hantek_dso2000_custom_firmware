@@ -288,6 +288,7 @@ static void screen_overclock(ui_t *u)
 }
 
 /* ============================================================ TOOLS screen */
+#define RESTORE_READY "/tmp/dsomod_restore.ready"   /* restore.sh plan: items to apply */
 static int usb_ok(void)
 {
     char m[4096];
@@ -310,6 +311,7 @@ static void screen_tools(ui_t *u)
         item_t it[] = {
             { "Full system backup -> USB" },
             { "Logs + system info -> USB" },
+            { "Restore from USB backup" },
             { "USB serial console" },
             { "Reset scope UI settings" },
             { "Display colors" },
@@ -319,19 +321,20 @@ static void screen_tools(ui_t *u)
         int usb = usb_ok();
         snprintf(it[0].value, sizeof it[0].value, usb ? "" : "no USB");
         snprintf(it[1].value, sizeof it[1].value, usb ? "" : "no USB");
-        it[0].vcolor = it[1].vcolor = C_ERR;
-        if (!console_installed()) { snprintf(it[2].value, sizeof it[2].value, "not installed"); it[2].vcolor = C_DIM; }
-        else { snprintf(it[2].value, sizeof it[2].value, console_enabled() ? "ON" : "OFF"); it[2].vcolor = console_enabled() ? C_OK : C_DIM; }
+        snprintf(it[2].value, sizeof it[2].value, usb ? "" : "no USB");
+        it[0].vcolor = it[1].vcolor = it[2].vcolor = C_ERR;
+        if (!console_installed()) { snprintf(it[3].value, sizeof it[3].value, "not installed"); it[3].vcolor = C_DIM; }
+        else { snprintf(it[3].value, sizeof it[3].value, console_enabled() ? "ON" : "OFF"); it[3].vcolor = console_enabled() ? C_OK : C_DIM; }
         {
             conf_t cc = {0}; int custom = 0;
             conf_load(&cc, COLORS_CONF);
             for (int s = 0; s < N_COLOR_SLOTS; s++) { uint32_t v; custom += colors_get(&cc, s, &v); }
-            snprintf(it[4].value, sizeof it[4].value, custom ? "custom" : "stock");
-            it[4].vcolor = custom ? C_CYAN : C_DIM;
+            snprintf(it[5].value, sizeof it[5].value, custom ? "custom" : "stock");
+            it[5].vcolor = custom ? C_CYAN : C_DIM;
         }
 
-        int r = list(u, "Tools", it, 7, &sel, NULL, NULL, NULL, 0);
-        if (r < 0 || r == 6) return;
+        int r = list(u, "Tools", it, 8, &sel, NULL, NULL, NULL, 0);
+        if (r < 0 || r == 7) return;
         switch (r) {
         case 0: case 1:
             if (!usb) { confirm(u, "Tools", "Insert a USB drive first."); break; }
@@ -340,20 +343,35 @@ static void screen_tools(ui_t *u)
                     r ? "sh " SHARE_DIR "/backup.sh logs 2>&1" : "sh " SHARE_DIR "/backup.sh full 2>&1");
             break;
         case 2:
+            /* restore.sh plan changes nothing; when dsomod_restore.txt on the
+             * stick lists items that can be restored, ask, then apply */
+            if (!usb) { confirm(u, "Tools", "Insert a USB drive first."); break; }
+            unlink(RESTORE_READY);
+            run_cmd(u, "Restore: plan", "sh " SHARE_DIR "/restore.sh plan 2>&1; r=$?; [ $r = 10 ] && r=0; exit $r");
+            {
+                char want[128], q[256];
+                if (read_file(RESTORE_READY, want, sizeof want) <= 0) break;
+                want[strcspn(want, "\r\n")] = 0;
+                snprintf(q, sizeof q, "Restore now:\n%.60s\nThe present state is saved\nto the USB drive first.", want);
+                if (confirm(u, "Restore", q))
+                    run_cmd(u, "Restore", "sh " SHARE_DIR "/restore.sh apply 2>&1");
+            }
+            break;
+        case 3:
             if (!console_installed()) break;
             if (console_enabled())
                 run_cmd(u, "USB console", "chmod -x /etc/init.d/S30_usb_serial.sh && sed -i '/ttyGS0/d' /etc/inittab && sync && echo 'disabled - reboot to apply'");
             else
                 run_cmd(u, "USB console", "chmod +x /etc/init.d/S30_usb_serial.sh && (grep -q ttyGS0 /etc/inittab || echo 'console::respawn:/sbin/getty -L ttyGS0 0 linux' >> /etc/inittab) && sync && echo 'enabled - reboot to apply'");
             break;
-        case 3:
+        case 4:
             if (confirm(u, "Reset", "Delete saved scope settings\n(/data/setup/last.pho, aslf)?"))
                 run_cmd(u, "Reset UI settings", "rm -rfv /data/setup/last.pho /dso/etc/aslf/* 2>&1; sync");
             break;
-        case 4:
+        case 5:
             screen_colors(u);
             break;
-        case 5:
+        case 6:
             if (confirm(u, "Reboot", "Reboot the oscilloscope now?")) { sync(); system("reboot"); }
             break;
         }

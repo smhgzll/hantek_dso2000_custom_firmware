@@ -15,6 +15,19 @@ static int cmd_eeprom(int argc, char **argv)
     return 0;
 }
 
+/* dsomod eeprom-write FILE [--check]: only this scope's own image (hw.c) */
+static int cmd_eeprom_write(int argc, char **argv)
+{
+    if (argc < 2) { fprintf(stderr, "usage: dsomod eeprom-write FILE [--check]\n"); return 1; }
+    int check = argc > 2 && !strcmp(argv[2], "--check");
+    unsigned char img[257];
+    FILE *f = fopen(argv[1], "rb");
+    if (!f) { perror(argv[1]); return 1; }
+    int n = (int)fread(img, 1, sizeof img, f);
+    fclose(f);
+    return eeprom_write("/dev/i2c-0", 0x50, img, n, check);
+}
+
 static int cmd_info(void)
 {
     char m[32], s[32];
@@ -34,6 +47,7 @@ static void usage(void)
         "  dsomod keytest [secs] [--stop]  print input key codes (for dsomod.conf);\n"
         "                            --stop: pause phoenix, which grabs the keypad\n"
         "  dsomod eeprom-dump [out|-] [bus] [addr]\n"
+        "  dsomod eeprom-write FILE [--check]  put this scope's own EEPROM image back\n"
         "  dsomod showlog [title]    show stdin as a log on the screen\n"
         "  dsomod kernel info|check FILE|backup FILE|flash FILE [--backup F]... [--backup-once F]\n"
         "  dsomod colors [show | set CH1|CH2|MATH|GRID|BG RRGGBB|stock | reset]\n"
@@ -64,6 +78,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "oc"))          return cmd_oc(argc, argv);
     if (!strcmp(c, "keytest"))     return cmd_keytest(argc, argv);
     if (!strcmp(c, "eeprom-dump")) return cmd_eeprom(argc, argv);
+    if (!strcmp(c, "eeprom-write")) return cmd_eeprom_write(argc, argv);
     if (!strcmp(c, "info"))        return cmd_info();
     if (!strcmp(c, "showlog"))     return cmd_showlog(argc, argv);
     if (!strcmp(c, "kernel"))      return cmd_kernel(argc, argv);

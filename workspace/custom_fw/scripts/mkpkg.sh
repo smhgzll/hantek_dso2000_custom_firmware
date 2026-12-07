@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Assemble a UPK package directory and build the .upk
-#   mkpkg.sh install|uninstall|backup
+#   mkpkg.sh install|uninstall|backup|restore|kernel|kernel-stock
 # Reads config.mk values from the environment (exported by the Makefile).
 set -euo pipefail
-KIND="${1:?install|uninstall|backup|kernel|kernel-stock}"
+KIND="${1:?install|uninstall|backup|restore|kernel|kernel-stock}"
 
 FW="$(cd "$(dirname "$0")/.." && pwd)"          # custom_fw/
 WS="$(cd "$FW/.." && pwd)"                       # workspace/
@@ -77,6 +77,12 @@ backup)
   subst "$FW/templates/do_update_backup.sh"
   cp "$FW/mods/60-dsomod/rootfs/usr/share/dsomod/backup.sh" "$P/tools/backup.sh"
   NAME="dso3kb_${FW_NAME}_backup"
+  ;;
+restore)
+  subst "$FW/templates/do_update_restore.sh"
+  cp "$FW/mods/60-dsomod/rootfs/usr/share/dsomod/restore.sh" "$P/tools/restore.sh"
+  sh -n "$P/tools/restore.sh"
+  NAME="dso3kb_${FW_NAME}_restore"
   ;;
 kernel|kernel-stock)
   # kernel partition packages. The image is checked here too (CRC, name,

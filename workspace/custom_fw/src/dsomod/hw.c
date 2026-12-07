@@ -66,28 +66,110 @@ int sysinf_get(const char *key, char *out, size_t len)
     return -1;
 }
 
-/* 24C02-style EEPROM on i2c-0 @0x50 (holds model/serial/calibration) */
+/* 24C02-style EEPROM on i2c-0 @0x50 (holds model/serial/calibration).
+ * Layout seen on a DSO2D15: model at 0 ("DSO2D15"), serial number at 8,
+ * the rest calibration. */
+static int ee_open(const char *bus, int addr)
+{
+    int fd = open(bus, O_RDWR);
+    if (fd < 0) { perror(bus); return -1; }
+    if (ioctl(fd, I2C_SLAVE_FORCE, addr) < 0) { perror("I2C_SLAVE"); close(fd); return -1; }
+    return fd;
+}
+
+/* len bytes from offset 0; -1 = no answer (also while a write cycle runs) */
+static int ee_read(int fd, unsigned char *buf, int len)
+{
+    unsigned char off = 0;
+    if (write(fd, &off, 1) != 1) return -1;
+    int got = 0;
+    while (got < len) {                      /* sequential read, 32-byte chunks */
+        int n = read(fd, buf + got, (len - got) > 32 ? 32 : (len - got));
+        if (n <= 0) return -1;
+        got += n;
+    }
+    return got;
+}
+
+int eeprom_read(const char *bus, int addr, unsigned char *buf, int len)
+{
+    int fd = ee_open(bus, addr);
+    if (fd < 0) return -1;
+    int n = ee_read(fd, buf, len);
+    if (n < 0) perror("i2c read");
+    close(fd);
+    return n;
+}
+
 int eeprom_dump(const char *bus, int addr, const char *out, int len)
 {
     unsigned char buf[256];
     if (len > (int)sizeof buf) len = sizeof buf;
-    int fd = open(bus, O_RDWR);
-    if (fd < 0) { perror(bus); return -1; }
-    if (ioctl(fd, I2C_SLAVE_FORCE, addr) < 0) { perror("I2C_SLAVE"); close(fd); return -1; }
-    unsigned char off = 0;
-    if (write(fd, &off, 1) != 1) { perror("i2c write"); close(fd); return -1; }
-    int got = 0;
-    while (got < len) {                      /* sequential read, 32-byte chunks */
-        int n = read(fd, buf + got, (len - got) > 32 ? 32 : (len - got));
-        if (n <= 0) { perror("i2c read"); close(fd); return -1; }
-        got += n;
-    }
-    close(fd);
+    int got = eeprom_read(bus, addr, buf, len);
+    if (got < 0) return -1;
     FILE *f = strcmp(out, "-") ? fopen(out, "wb") : stdout;
     if (!f) { perror(out); return -1; }
     fwrite(buf, 1, got, f);
     if (f != stdout) fclose(f);
     return got;
+}
+
+/* the serial number field: printable, NUL-padded, at least 4 characters */
+static int ee_serial_ok(const unsigned char *e)
+{
+    int n = 0;
+    while (n < EE_SERIAL_LEN && e[EE_SERIAL_OFF + n] >= 0x21 && e[EE_SERIAL_OFF + n] <= 0x7e) n++;
+    for (int i = n; i < EE_SERIAL_LEN; i++) if (e[EE_SERIAL_OFF + i] && e[EE_SERIAL_OFF + i] != 0xff) return 0;
+    return n >= 4;
+}
+
+/* Put a 256-byte image back into the EEPROM. Only an image of this scope's
+ * own EEPROM is taken: its serial number field must equal the chip's. Only
+ * the bytes that differ are written, one per write (any page size), and the
+ * whole chip is read back afterwards. check = compare only.
+ * 0 = done or already the same (check: may be written), 1 = refused,
+ * nothing written, 2 = a write or the read-back failed */
+int eeprom_write(const char *bus, int addr, const unsigned char *img, int len, int check)
+{
+    unsigned char cur[256], now[256];
+    if (len != 256) { printf("EEPROM: refused, the image has %d bytes, not 256\n", len); return 1; }
+    if (eeprom_read(bus, addr, cur, 256) != 256) { printf("EEPROM: refused, the chip cannot be read\n"); return 1; }
+    if (!ee_serial_ok(cur)) { printf("EEPROM: refused, the chip has no readable serial number\n"); return 1; }
+    if (!ee_serial_ok(img)) { printf("EEPROM: refused, the image has no readable serial number\n"); return 1; }
+    if (memcmp(cur + EE_SERIAL_OFF, img + EE_SERIAL_OFF, EE_SERIAL_LEN)) {
+        printf("EEPROM: refused, the image is from another scope (serial number differs)\n");
+        return 1;
+    }
+    int diff = 0;
+    for (int i = 0; i < 256; i++) diff += cur[i] != img[i];
+    if (!diff) { printf("EEPROM: the same as the image, nothing to write\n"); return 0; }
+    if (memcmp(cur, img, EE_SERIAL_OFF))
+        printf("EEPROM: note: the model field differs\n");
+    if (check) { printf("EEPROM: %d byte(s) differ from the image\n", diff); return 0; }
+
+    klog("eeprom: writing %d byte(s)", diff);
+    int fd = ee_open(bus, addr), rc = 0;
+    if (fd < 0) return 1;
+    for (int i = 0; i < 256 && !rc; i++) {
+        if (cur[i] == img[i]) continue;
+        unsigned char w[2] = { (unsigned char)i, img[i] };
+        int t = 0;            /* the chip does not answer during its write cycle (~5 ms) */
+        while (write(fd, w, 2) != 2)
+            if (++t > 50) { printf("EEPROM: write at 0x%02x failed\n", i); rc = 2; break; }
+            else usleep(1000);
+    }
+    int ok = 0;
+    for (int t = 0; t < 50 && !ok; t++) {
+        if (ee_read(fd, now, 256) == 256) ok = 1; else usleep(2000);
+    }
+    close(fd);
+    if (!ok) { printf("EEPROM: read-back failed\n"); return 2; }
+    for (int i = 0; i < 256; i++)
+        if (now[i] != img[i]) { printf("EEPROM: read-back differs at 0x%02x\n", i); return 2; }
+    if (rc) return rc;
+    printf("EEPROM: %d byte(s) written and verified\n", diff);
+    klog("eeprom: %d byte(s) written and verified", diff);
+    return 0;
 }
 
 /* stop / start the stock scope application */

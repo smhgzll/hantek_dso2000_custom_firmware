@@ -87,7 +87,11 @@ int  cmd_oc(int argc, char **argv);
 
 /* ------------------------------------------------------------------ hw.c */
 int  hw_is_suniv(void);
+#define EE_SERIAL_OFF 8                    /* serial number field in the EEPROM */
+#define EE_SERIAL_LEN 16
 int  eeprom_dump(const char *bus, int addr, const char *out, int len);
+int  eeprom_read(const char *bus, int addr, unsigned char *buf, int len);
+int  eeprom_write(const char *bus, int addr, const unsigned char *img, int len, int check);
 int  read_file(const char *path, char *buf, size_t len);
 int  sysinf_get(const char *key, char *out, size_t len);
 void klog(const char *fmt, ...);
