@@ -817,6 +817,10 @@ int cmd_watch(int argc, char **argv)
                 unlink(MENU_REQUEST);
                 launch = 1; klog("menu asked for from phoenix");
             }
+            if (file_exists(LA_REQUEST)) {    /* phoenix's Decode > Logic Analyzer */
+                unlink(LA_REQUEST);
+                launch = 2; klog("logic analyzer asked for from phoenix");
+            }
             if (usb_trig && now - last_usb > 2000) {
                 last_usb = now;
                 if (file_exists(USB_ROOT "/dsomod_menu")) {
@@ -829,7 +833,11 @@ int cmd_watch(int argc, char **argv)
         }
         if (have_in) input_close(&in);
         pid_t p = fork();
-        if (p == 0) { execl(self, "dsomod", "menu", (char *)NULL); _exit(127); }
+        if (p == 0) {
+            if (launch == 2) execl(self, "dsomod", "la", "screen", (char *)NULL);
+            else execl(self, "dsomod", "menu", (char *)NULL);
+            _exit(127);
+        }
         if (p > 0) waitpid(p, NULL, 0);
     }
     return 0;

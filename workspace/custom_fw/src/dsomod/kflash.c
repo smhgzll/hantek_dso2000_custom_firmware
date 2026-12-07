@@ -46,7 +46,7 @@ static void say(const char *fmt, ...)
 }
 
 /* ------------------------------------------------------------------ crc32 (zlib) */
-static uint32_t crc32_buf(uint32_t crc, const uint8_t *p, size_t n)
+uint32_t zcrc32(uint32_t crc, const uint8_t *p, size_t n)
 {
     static uint32_t t[256];
     if (!t[1]) for (uint32_t i = 0; i < 256; i++) {
@@ -76,7 +76,7 @@ static int uimg_header(const uint8_t *b, uimg_t *h, char *err, size_t el)
     h->total = h->size + 64;
     if (h->magic != UIMAGE_MAGIC) { snprintf(err, el, "no uImage header (magic %08x)", h->magic); return -1; }
     uint8_t c[64]; memcpy(c, b, 64); memset(c + 4, 0, 4);
-    if (crc32_buf(0, c, 64) != h->hcrc) { snprintf(err, el, "uImage header CRC mismatch"); return -1; }
+    if (zcrc32(0, c, 64) != h->hcrc) { snprintf(err, el, "uImage header CRC mismatch"); return -1; }
     if (h->size == 0 || h->total > KPART_SIZE) { snprintf(err, el, "bad image size %u", h->size); return -1; }
     return 0;
 }
@@ -87,7 +87,7 @@ static int uimg_check(const uint8_t *b, size_t len, uimg_t *h, int strict, int a
     if (len < 64) { snprintf(err, el, "file too small"); return -1; }
     if (uimg_header(b, h, err, el)) return -1;
     if (h->total > len) { snprintf(err, el, "truncated: header says %u bytes, have %zu", h->total, len); return -1; }
-    if (crc32_buf(0, b + 64, h->size) != h->dcrc) { snprintf(err, el, "image data CRC mismatch"); return -1; }
+    if (zcrc32(0, b + 64, h->size) != h->dcrc) { snprintf(err, el, "image data CRC mismatch"); return -1; }
     if (!strict) return 0;
     if (h->os != 5 || h->arch != 2 || h->type != 2 || h->comp != 0) {
         snprintf(err, el, "not an uncompressed ARM Linux kernel uImage (os %d arch %d type %d comp %d)", h->os, h->arch, h->type, h->comp);

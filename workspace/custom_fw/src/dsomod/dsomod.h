@@ -16,6 +16,7 @@
 #define SHARE_DIR     "/usr/share/dsomod"
 #define USB_ROOT      "/mnt/udisk"
 #define MENU_REQUEST  "/tmp/dsomod_menu_request"   /* watcher opens the menu (native.c) */
+#define LA_REQUEST    "/tmp/dsomod_la_request"     /* watcher opens "dsomod la screen" */
 #define FONT_W        8     /* font8x16.h glyph size */
 #define FONT_H        16
 
@@ -93,6 +94,7 @@ int  eeprom_dump(const char *bus, int addr, const char *out, int len);
 int  eeprom_read(const char *bus, int addr, unsigned char *buf, int len);
 int  eeprom_write(const char *bus, int addr, const unsigned char *img, int len, int check);
 int  read_file(const char *path, char *buf, size_t len);
+uint32_t zcrc32(uint32_t crc, const uint8_t *p, size_t n);   /* zlib's crc32 (kflash.c) */
 int  sysinf_get(const char *key, char *out, size_t len);
 void klog(const char *fmt, ...);
 int  file_exists(const char *p);
@@ -163,6 +165,70 @@ int  cmd_gencal(int argc, char **argv);
 
 /* ------------------------------------------------------------------ ntp.c */
 int  cmd_ntp(int argc, char **argv);
+
+/* ------------------------------------------------------------------ la.c */
+#define LA_MAX_SAMPLES (32 << 20)
+enum { LA_PH_FIRMWARE, LA_PH_WAIT, LA_PH_CAPTURE };     /* progress phases */
+typedef struct {
+    char port[32];                       /* sysfs name, e.g. "1-1.5" */
+    uint16_t vid, pid;
+    int busnum, devnum, speed, lafw;     /* lafw: fx2lafw is running */
+    const char *name, *fw;
+} la_dev_t;
+typedef struct { uint8_t lvl_mask, lvl_val, rise, fall, edge; } la_trig_t;
+typedef struct {
+    uint32_t rate, samples;
+    int pre_pct, timeout_s;              /* timeout_s 0: wait for the trigger forever */
+    la_trig_t trig;
+} la_cfg_t;
+typedef struct {
+    uint32_t n, trig;                    /* samples, index of the trigger sample */
+    int triggered, high_speed;
+    int stopped;                         /* the analyzer stopped: read too slowly */
+    unsigned fw_major, fw_minor, revid;
+    double secs_read, read_rate;         /* samples/s, from the first to the last transfer */
+    uint64_t bytes_read;
+    char dev[96];
+} la_res_t;
+extern const uint32_t la_rates[];
+extern const int la_nrates;
+int  la_find(la_dev_t *list, int max);
+int  la_rate_ok(uint32_t rate);
+int  la_parse_trigger(const char *s, la_trig_t *t);
+void la_trigger_text(const la_trig_t *t, char *out, size_t n);
+/* 0 ok, 1 no trigger in time, -1 error (err); progress returns non-zero to cancel */
+int  la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
+                int (*progress)(void *ctx, int phase, uint64_t got), void *ctx,
+                char *err, size_t el);
+int  la_save(const char *path, const uint8_t *buf, const la_res_t *r, uint32_t rate,
+             char *err, size_t el);       /* .sr .vcd .csv, else raw */
+int  la_usb_name(char *path, size_t n);  /* next /mnt/udisk/dsomod_la_NNN.sr */
+void la_activity(const uint8_t *buf, uint32_t n, uint32_t edges[8]);
+int  la_max_samples(void);
+int  la_lock(void);                      /* fd, -1: the analyzer is in use */
+int  cmd_la(int argc, char **argv);
+int  la_screen(void);                    /* la_ui.c */
+
+/* ------------------------------------------------------------------ la_decode.c */
+enum { LA_DEC_OFF, LA_DEC_UART, LA_DEC_I2C, LA_DEC_SPI };
+enum { LA_ANN_DATA, LA_ANN_ADDR, LA_ANN_START, LA_ANN_STOP, LA_ANN_ERROR };
+typedef struct {
+    int proto;
+    int uart_ch; uint32_t baud;          /* 8N1, idle high */
+    int scl, sda;
+    int clk, mosi, miso, cs, spi_mode;   /* cs, miso < 0: not used */
+} la_dec_cfg_t;
+typedef struct {
+    uint32_t s, e;                       /* first and last sample */
+    uint16_t value;                      /* the byte (I2C address: with R/W bit) */
+    uint8_t row, kind;                   /* row: the channel it is drawn on */
+    char text[10];
+} la_ann_t;
+/* number of annotations, or -1 (err: e.g. too few samples per bit) */
+int  la_decode(const la_dec_cfg_t *c, const uint8_t *buf, uint32_t n, uint32_t rate,
+               la_ann_t *out, int max, char *err, size_t el);
+int  la_parse_decoder(const char *s, la_dec_cfg_t *c);   /* "uart:2:115200" ... */
+int  cmd_la_decode(int argc, char **argv);
 
 /* ------------------------------------------------------------------ usbkeys.c */
 int  cmd_usbkeys(int argc, char **argv);

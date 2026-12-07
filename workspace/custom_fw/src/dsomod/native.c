@@ -6,6 +6,8 @@
  *
  *   dsomod native open-menu     ask the watcher ("dsomod watch") to open the
  *                               dsomod menu (it stops phoenix)
+ *   dsomod native open-la       the same for the Logic Analyzer screen
+ *                               (dsomod la screen, la_ui.c)
  *   dsomod native usb           USB devices on the front port
  *   dsomod native net-info      network state, address, web page
  *   dsomod native network 0|1   network off / on (dsomod-net disable / enable)
@@ -58,16 +60,16 @@ static int watcher_running(void)
     return found;
 }
 
-static int open_menu(void)
+static int open_screen(const char *req, const char *what)
 {
     if (!watcher_running()) {
         puts("dsomod is not running (/etc/init.d/S97dsomod.sh)");
         return 1;
     }
-    int fd = open(MENU_REQUEST, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd < 0) { puts("dsomod: cannot ask for the menu"); return 1; }
+    int fd = open(req, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) { printf("dsomod: cannot open the %s\n", what); return 1; }
     close(fd);
-    puts("Opening the dsomod menu ...");
+    printf("Opening the %s ...\n", what);
     return 0;
 }
 
@@ -307,13 +309,14 @@ static int time_sync(void)
 int cmd_native(int argc, char **argv)
 {
     const char *c = argc > 1 ? argv[1] : "";
-    if (!strcmp(c, "open-menu")) return open_menu();
+    if (!strcmp(c, "open-menu")) return open_screen(MENU_REQUEST, "dsomod menu");
+    if (!strcmp(c, "open-la")) return open_screen(LA_REQUEST, "Logic Analyzer");
     if (!strcmp(c, "usb"))       return usb_list();
     if (!strcmp(c, "net-info"))  return net_info();
     if (!strcmp(c, "network"))   return network(argc > 2 ? argv[2] : "");
     if (!strcmp(c, "time-sync")) return time_sync();
     if (!strcmp(c, "quick-save")) return wave_quick_save_bg();
     if (!strcmp(c, "flash"))     return flash_info(argc > 2 && !strcmp(argv[2], "-v"));
-    fprintf(stderr, "dsomod native open-menu | usb | net-info | network 0|1 | time-sync | quick-save | flash [-v]\n");
+    fprintf(stderr, "dsomod native open-menu | open-la | usb | net-info | network 0|1 | time-sync | quick-save | flash [-v]\n");
     return 2;
 }

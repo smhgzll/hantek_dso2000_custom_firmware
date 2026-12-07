@@ -41,3 +41,37 @@ menu = sr_menu.xml
 type = button
 text = Quick Save
 exec = /usr/bin/dsomod native quick-save
+
+# Decode > Logic Analyzer: the FX2 USB logic analyzer on the front USB port
+# (dsomod la screen; docs/LOGIC_ANALYZER.md). phoenix stops while that screen
+# is open and starts again when it closes. One item in each decode type's menu
+# (phoenix has one menu file per type).
+item
+menu = trig_decode_uart_menu.xml
+type = button
+text = Logic Analyzer
+exec = /usr/bin/dsomod native open-la
+
+item
+menu = trig_decode_lin_menu.xml
+type = button
+text = Logic Analyzer
+exec = /usr/bin/dsomod native open-la
+
+item
+menu = trig_decode_can_menu.xml
+type = button
+text = Logic Analyzer
+exec = /usr/bin/dsomod native open-la
+
+item
+menu = trig_decode_spi_menu.xml
+type = button
+text = Logic Analyzer
+exec = /usr/bin/dsomod native open-la
+
+item
+menu = trig_decode_iic_menu.xml
+type = button
+text = Logic Analyzer
+exec = /usr/bin/dsomod native open-la
