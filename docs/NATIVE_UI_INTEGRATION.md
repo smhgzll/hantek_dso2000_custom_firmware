@@ -36,11 +36,14 @@ there yet, or that only shows "not implemented", is not allowed.
 | Menu | Item | Kind | What it does | Comes with |
 |---|---|---|---|---|
 | Utility (page 2) | `dsomod` | button | opens the dsomod menu (phoenix stops; on exit the scope reboots or phoenix starts again) | 60-dsomod |
-| Utility (page 2) | `USB Devices` | button | lists the USB devices on the front port, in one line | 60-dsomod |
+| Utility (page 2) | `USB Devices` | button | lists the USB devices on the front port, in one line, and counts USB errors in the kernel log | 60-dsomod |
+| Utility (page 3) | `Flash Health` | button | NAND bad blocks, ECC errors since boot, highest erase count | 60-dsomod |
 | Utility (page 3) | `Network` | choice Off/On | turns the network service off or on (`dsomod-net disable/enable`) | 70-network |
 | Utility (page 3) | `Net Info` | button | network state, address, web page, SSH, in one line | 70-network |
+| Save/Recall | `Quick Save` | button | writes the waveform record to the USB stick in the background; a second message says when it is done ([QUICK_FETCH.md](QUICK_FETCH.md)) | 60-dsomod |
 
-phoenix's own Utility items keep their places on page 1 and page 2.
+phoenix's own Utility items keep their places on page 1 and page 2. Save/Recall has two
+items of its own (Save, Recall); Quick Save is the third.
 
 ## How it works
 
@@ -134,6 +137,14 @@ units, or a units/values count mismatch.
 `dsomod native ...` ([native.c](../workspace/custom_fw/src/dsomod/native.c)) holds the
 commands of the current items. New built-in commands belong there.
 
+### Messages from other programs
+
+Programs that are not a menu command can show a message too: `dsomod toast 'TEXT'`, or
+write the text to a file and rename it to `/tmp/dsomod-toast` (so phoenix never reads half
+of it). `nograb.so` checks for the file about once a second, from 8 s after phoenix drew
+its first frame, shows it as phoenix's toast (line breaks become ` | `) and deletes it. A new file
+replaces one that has not been shown yet. The watchdog and Quick Save use it.
+
 ## How phoenix treats the items
 
 These were seen in the emulator. They are phoenix's own behaviour, the same as for its own
@@ -151,13 +162,14 @@ items:
 * Keys pressed while a toast message was still shown sometimes did not rebuild the menu.
   phoenix then showed page 1 without any of the calls above. Wait for the toast to go
   away.
-* Each menu key opens its own file. Utility opens `utility_menu.xml`. The Display key
-  opened `utility_disp_menu.xml` in the test log. Use `NATIVE_MENU_DEBUG=1` to see which
+* Each menu key opens its own file. Utility opens `utility_menu.xml`, and Save/Recall
+  opens `sr_menu.xml`. The Display key opened `utility_disp_menu.xml` in the test log. Use `NATIVE_MENU_DEBUG=1` to see which
   file a key opens before choosing the `menu =` value.
 * The side menu hides itself after a while. When it is hidden, the V0 knob moves the
   trigger level.
 
-phoenix 20250418 has 113 menu files. Only `utility_menu.xml` has been tested so far. The
+phoenix 20250418 has 113 menu files. `utility_menu.xml` is covered by the regression
+test, and `sr_menu.xml` was tested by hand. The
 others are built the same way, but each needs its own test before a mod relies on it. A
 menu whose screen greys out items by number, or that rebuilds itself while it is shown,
 may behave differently.

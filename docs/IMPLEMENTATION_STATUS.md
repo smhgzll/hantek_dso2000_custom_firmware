@@ -13,7 +13,7 @@ Test columns:
 * **Real scope**: confirmed on a real scope, which so far means one DSO2D15. "not yet"
   means nobody has reported it. An emulator test does not count as a hardware test.
 
-Last updated for version 0.2.0 (not released yet).
+Last updated for version 0.3.0 (not released yet).
 
 ## Done
 
@@ -21,9 +21,15 @@ Last updated for version 0.2.0 (not released yet).
 |---|---|---|---|---|
 | dsomod items in phoenix menus (`menu.d`) | phoenix side menus | yes (Utility) | not yet | 60-dsomod |
 | Utility → `dsomod` (open the dsomod menu) | Utility, page 2 | yes | not yet | 60-dsomod |
-| Utility → `USB Devices` (one-line list) | Utility, page 2 | yes | not yet | 60-dsomod |
+| Utility → `USB Devices` (one-line list, USB error count) | Utility, page 2 | yes | not yet | 60-dsomod |
+| Utility → `Flash Health` (NAND bad blocks, ECC errors, erase counts) | Utility, page 3 | yes (the emulated NAND has no errors) | not yet | 60-dsomod |
 | Utility → `Network` Off/On | Utility, page 3 | yes | not yet | 70-network |
 | Utility → `Net Info` (state, address, web, SSH) | Utility, page 3 | yes | not yet | 70-network |
+| Save/Recall → `Quick Save` (waveform record → USB stick) | Save/Recall | yes | not yet | 60-dsomod |
+| `dsomod wave` (record over SSH) + `dsomod_wave.py` (CSV on the PC) | console, SSH | yes | not yet | 60-dsomod |
+| Phoenix watchdog (restart, safe mode, give up) | automatic; `dsomod watchdog` | yes | not yet | 60-dsomod |
+| Messages on phoenix's screen (`dsomod toast`) | phoenix's own toast | yes | not yet | 60-dsomod |
+| First login: new password before anything else | web page; `dsomod password` | yes | not yet | 60-dsomod + 70-network |
 | dsomod menu (framebuffer menu) | Menu key held 3 s; `dsomod_menu` file on a USB stick; Utility → dsomod | yes | not yet | 60-dsomod |
 | Overclock CPU/DDR with failsafe | dsomod menu → Overclock | registers simulated only | not yet | 60-dsomod |
 | Full backup to USB | separate backup package; dsomod menu → Tools | yes | **yes** (DSO2D15 backup, 37/37 checksums) | backup |
@@ -54,6 +60,27 @@ Last updated for version 0.2.0 (not released yet).
 interfaces or root hubs. With a PC on the device port the controller is in device mode
 and the list is empty. The toast shows one line, so a long list is cut off.
 
+**Flash Health.** Sums the kernel's MTD counters over all partitions: `bad_blocks` (bad
+block table, factory and grown), `ecc_failures` and `corrected_bits` (reads since boot that
+could not be, or were, corrected), and UBI's highest erase count on the rootfs. Says
+"WARNING" when any read could not be corrected. `dsomod native flash -v` lists each
+partition. The emulated NAND never has errors, so only the reading was tested.
+
+**USB error count.** `USB Devices` adds "N USB errors in the kernel log" when the kernel
+log has lines from `usb`/`hub` with "error", "not accepting address", "unable to
+enumerate", "over-current" or "babble". The kernel log is a ring buffer, so old errors
+drop out. Tested in the emulator with a line written to `/dev/kmsg`.
+
+**Quick Save / `dsomod wave`.** Reads phoenix's record with its own
+`PRIVate:WAVeform:DATA:ALL?` over `nograb.so`'s SCPI socket. Format, checks and limits:
+[QUICK_FETCH.md](QUICK_FETCH.md). Speed on a real scope: not measured.
+
+**Watchdog.** Checks every 2 s whether a process named `phoenix` exists. It cannot see a
+phoenix that hangs but still runs. Details: `src/dsomod/watchdog.c`, and
+[KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+
+**First login.** See [SECURITY.md](SECURITY.md).
+
 **Network / Net Info.**
 * Need 70-network, the network kernel and network settings (`dsomod_wifi.txt`, imported
   once). Without them the items say what is missing.
@@ -63,22 +90,52 @@ and the list is empty. The toast shows one line, so a long list is cut off.
 
 ### Test results
 
-2026-12-07, dsomod 0.2.0. `dso3kb_dsomod_0.2.0.upk` (SHA-256 in `out/SHA256SUMS`) was
-installed in the suniv emulator with the network kernel and network settings, then
+2026-12-07, dsomod 0.3.0. `dso3kb_dsomod_0.3.0.upk` (SHA-256 in `out/SHA256SUMS`) was
+installed in the suniv emulator with the network kernel and network settings. After the
+reboot, `dsomod` and `nograb.so` had the same MD5 as the build, the watchdog was on, and
+the default password was in use with admin's SSH password locked (`*`). Then
 `make test-native` ran (the details in brackets are shortened):
 
 ```text
-PASS  items loaded  (4 item(s) loaded)
-PASS  Utility menu extended  (12 items, dsomod's from 9)
+PASS  items loaded  (6 item(s) loaded)
+PASS  Utility menu extended  (13 items, dsomod's from 9)
 PASS  stock items keep their numbers  (first dsomod item = 9)
 PASS  button "USB Devices" runs its command  (exit 0)
+PASS  button "Flash Health" runs its command  (exit 0)
 PASS  button "Net Info" runs its command  (exit 0)
-PASS  Network choice switches the setting  (ENABLED=1 -> ENABLED=0, 2 press(es))
+PASS  Network choice switches the setting  (ENABLED=1 -> ENABLED=0, 3 press(es))
 PASS  Network choice switches back  (ENABLED=1, 1 press(es))
 PASS  phoenix Pass/Fail sub-menu still opens
 PASS  NATIVE_MENU=0 leaves the menus stock
 all checks passed
 ```
+
+The first Network change took one press more than expected; see
+[KNOWN_ISSUES.md](KNOWN_ISSUES.md). The run just before, with the same build deployed by
+hand, took the expected two.
+
+Other checks, done by hand in the emulator during development:
+
+* **Watchdog:** phoenix killed with SIGSEGV was started again after 10 s, with a message
+  on the screen and a line in `watchdog.log`. After two quick deaths it was started in
+  safe mode, and after four the watchdog gave up. It did not restart phoenix after
+  `dsomod phoenix-stop`, while an update package was being installed, or after
+  `sunivctl stopapp`.
+* **Quick Fetch:** the table in [QUICK_FETCH.md](QUICK_FETCH.md#checks-done-emulator).
+* **First login:**
+  * With the default password, only the page, `/api/status` (model and version) and
+    the password form worked; every other request got 403. Headless Chrome showed only
+    the "set a new password" form.
+  * Refused: shorter than 6 characters, longer than 63, `admin`, non-ASCII.
+  * After a change on the web page, the old login got 401 and the new one 200.
+  * Passwords whose length is a multiple of 3 worked (the decoder fix).
+  * SSH: `admin` with `admin` was refused, and the new password was accepted. Keys
+    worked for `root` and `admin`.
+  * A change with `dsomod password` was used by the running web server without a
+    restart.
+* **Flash Health:** exit 0 and plausible numbers on the emulated NAND, which has no
+  errors.
+* **USB error count:** counted after a test line was written to `/dev/kmsg`.
 
 These are emulator results, not real-scope results.
 
@@ -89,8 +146,8 @@ These are emulator results, not real-scope results.
 | Plugin system | `menu.d` files add menu items that run commands | packaging rules, versions, isolation, a plugin list in the UI |
 | Shared state | choice items read and show `KEY=VALUE` setting files | change notification while a menu is open |
 | Firmware signatures | code and data checked before each fixed-address hook (colors, SCPI); menus use only exported functions | one manifest of all checks, a startup report |
-| Security | web: Basic auth, `X-DSO: 1` header required on POST (blocks plain cross-site forms), a wait after 5 wrong passwords; SSH: `root` by key only | the default password of the web page and of the SSH user `admin` (uid 0) is `admin`; no first-boot password; network SCPI has no password (as on LAN instruments); plain HTTP |
-| Backup and recovery | full backup package; FEL recovery documented; kernel backup before flashing | guided restore, NAND health check |
+| Security | web: Basic auth, new password required before first use, `X-DSO: 1` header required on POST, a wait after 5 wrong passwords; SSH: `root` by key only, `admin` without a password until one is set ([SECURITY.md](SECURITY.md)) | network SCPI has no password (as on LAN instruments); no firewall (the kernel has no netfilter); plain HTTP |
+| Backup and recovery | full backup package; FEL recovery documented; kernel backup before flashing; NAND health (Utility → Flash Health) | guided restore |
 | Web analysis | live screen, keys, measurements | waveform data API, FFT, logger |
 
 ## Not started
@@ -100,7 +157,6 @@ first known obstacle are noted.
 
 | Feature | Planned place | Known obstacle |
 |---|---|---|
-| Quick Fetch (fast waveform transfer) | Save/Recall | phoenix's waveform buffers and phmarek's work have not been studied yet |
 | USB logic analyzer (FX2LP, D0–D7) | Decode | needs capture from userspace (libusb, fx2lafw firmware) and a way to draw digital traces into phoenix's wave area. There is no hook for that yet. |
 | More protocol decoders | Decode / Trigger | phoenix's decoder code is not mapped yet |
 | FFT / DSP extensions | Math | no FPU (soft float, 408 MHz); phoenix's FFT path is not mapped |
@@ -109,8 +165,7 @@ first known obstacle are noted.
 | Measurement statistics, data logger, pass/fail additions | Measure | the measurement frame layout is known (`#MEAS`); the UI is not done |
 | AWG waveform editor | Generator | phoenix's arbitrary-wave file format not studied |
 | Trigger and cursor additions | Trigger / Cursor | FPGA trigger registers beyond edge are not known |
-| Community fixes (generator calibration, USB lock fix) | Utility / separate package | see [COMMUNITY_MODS.md](COMMUNITY_MODS.md); calibration changes need a separate package with a backup and manual steps |
-| Phoenix watchdog | dsomod menu | — |
+| Community fixes (generator calibration, USB fix) | separate package | studied, not built; see [COMMUNITY_MODS.md](COMMUNITY_MODS.md). Calibration changes need a separate package with a backup and manual steps. |
 | USB gadget networking (CDC/RNDIS) | Utility | the scope has one USB controller; in device mode phoenix uses it for USBTMC |
 | USB keyboard / mouse | — | phoenix reads only the keypad's input device |
 | NTP, mDNS, MQTT | dsomod menu → Network | — |
@@ -126,4 +181,6 @@ first known obstacle are noted.
 * DavidAlfa and the EEVblog "Hacking the DSO2X1X" thread: the overclock logic
   (oc_manager), the USB console mod, and much of the knowledge about this scope.
 * j123b567's scpi-parser: the SCPI parser inside phoenix that network SCPI feeds.
+* phmarek's [hantek-dso2000-quick-fetch](https://github.com/phmarek/hantek-dso2000-quick-fetch):
+  the waveform command and record layout that Quick Fetch builds on (no code taken).
 * Hantek: phoenix, libanolis and the GPL kernel source the network kernel is built from.

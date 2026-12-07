@@ -155,7 +155,7 @@ $X screenshot build/suniv/shot.png     # LCD
 $X stopapp                             # stop phoenix + dbus (as UPK installers do)
 $X push ../build/dsomod/dsomod /tmp/dsomod   # file over the console (below)
 $X usb-unplug; $X usb-plug             # unplug / replug the USB stick (if booted with USB=...)
-# with USBNET=1: dsomod web http://127.0.0.1:8080/ (WEB=<port>), ssh -p 2223 admin@127.0.0.1 (admin/admin),
+# with USBNET=1: dsomod web http://127.0.0.1:8080/ (WEB=<port>), ssh -p 2223 admin@127.0.0.1 (the web password; with the default, keys only),
 #   SCPI TCP 127.0.0.1:5025 (SCPI=<port>)
 $X quit
 ```

@@ -55,7 +55,7 @@ IP=dhcp              # or 192.168.1.50/24
 SSH=1                # ssh admin@<IP>, same password as the web page; authorized_keys, if present, is copied to root
 #SSH_PASSWORD=0      # turns off password login (key only)
 WEB=1                # web page (http://<scope>/), on by default
-#WEB_PASSWORD=...    # web + SSH password, 4+ characters; "admin" if not given (menu → Network)
+#WEB_PASSWORD=...    # web + SSH password, 6-63 printable ASCII, not "admin"; without it the web page asks for one
 #WEB_PORT=80
 #SCPI_PORT=5025      # SCPI over the network (raw TCP, NO PASSWORD – as on LAN instruments); 0 = off; needs WEB=1
 #MODE=ap             # the scope broadcasts its own WiFi (hostapd), no router needed
@@ -83,7 +83,7 @@ Components:
 | `/etc/init.d/S98network.sh` | starts the daemon at boot |
 | `/etc/dsomod/network.conf` | settings (no password, only the WPA PSK hash; it is *not sourced* as shell) |
 | `/etc/dsomod/ssh/` | persistent dropbear host key (`/etc/dropbear` is linked to tmpfs) |
-| `/etc/dsomod/web_password` | password of the web page and of the SSH user `admin` (600; `admin` if the file is missing) |
+| `/etc/dsomod/web_password` | password of the web page and of the SSH user `admin` (600; `admin` if the file is missing, which only reaches the "set a new password" form) |
 | `/etc/passwd`, `/etc/shadow` → `admin` | `dsomod ssh-user`: uid 0, GECOS `dsomod admin`, `$5$` (SHA-256 crypt) hash; the uninstaller removes it |
 | `/usr/bin/dsomod web` | web server (in the binary of mod 60-dsomod; the daemon starts it) |
 | `/tmp/dsomod-net/` | `status` (KEY=VALUE, read by the menu), `log`, pids, `tick` fifo |
@@ -100,7 +100,9 @@ it only imports the settings, and the status becomes `no-kernel`.
 ## Web UI (`dsomod web`, `src/dsomod/web.c`)
 
 The daemon starts it when the scope gets an address (`WEB=0` turns it off) and stops it when the connection goes away.
-In a browser: `http://<scope IP>/`, user `admin`, password `admin` (change it with `WEB_PASSWORD=`, or in menu → Network). One process, a poll loop, no extra dependencies.
+In a browser: `http://<scope IP>/`, user `admin`. While the password is still the default `admin`, the page
+shows only a "Set a new password" form (`POST /api/password`, `pw=NEW`), and every other request gets 403
+(`../../docs/SECURITY.md`). The Info tab can change it later. One process, a poll loop, no extra dependencies.
 SCPI requests wait for phoenix, so a child process takes over the connection and answers them, and the screen keeps streaming.
 
 * **Top bar:** model, RUN/STOP (click to toggle), trigger status, connection.
@@ -143,17 +145,18 @@ How it works:
 * API (all of it needs the password; POSTs also need the `X-DSO: 1` header, which a page from another site
   cannot send): `GET /api/screen?h=<last hash>`, `GET /api/status`, `GET|POST /api/colors`,
   `POST /api/key` (`k=<name>&n=<count>&hold=<ms>`, names as in the table in `emu/suniv/README.md`),
-  `POST /api/restart`, `POST /api/scpi` (`c=<command>` → raw answer), `POST /api/scpi/batch` (body:
+  `POST /api/restart`, `POST /api/password` (`pw=<new>`), `POST /api/scpi` (`c=<command>` → raw answer), `POST /api/scpi/batch` (body:
   one command per line, at most 48 → `{"a":[answer|null,...]}`), `GET /api/meas?m=<CH1 mask>,<CH2
-  mask>` (see below). Examples: `curl -u admin:admin -H X-DSO:1 -d 'k=tbase%2B&n=2' http://scope/api/key`,
-  `curl -u admin:admin -H X-DSO:1 --data-urlencode 'c=*IDN?' http://scope/api/scpi`.
+  mask>` (see below). Examples: `curl -u admin:PASSWORD -H X-DSO:1 -d 'k=tbase%2B&n=2' http://scope/api/key`,
+  `curl -u admin:PASSWORD -H X-DSO:1 --data-urlencode 'c=*IDN?' http://scope/api/scpi`.
 * Security: HTTP Basic over unencrypted HTTP (meant for a local network). After 5 different wrong passwords, that
   address must wait 30 s. Repeats of the same wrong password do not count: after a password change, an old tab
   that is still open keeps sending it; when the page gets a 401, it reloads itself, and the browser asks for the
-  new password. The default admin/admin means anyone on the network can get in – change it. The password is
+  new password. The default `admin` only reaches the password form; whoever opens the page first can set it. The password is
   stored in plain text in `/etc/dsomod/web_password` (600) because the menu shows it; `WEB_PASSWORD=` in
   `dsomod_wifi.txt` is deleted from the USB stick after import.
-* SSH uses the same user and password: `ssh admin@<IP>`. `admin` is a second name for root (uid 0). The stock `root`
+* SSH uses the same user and password: `ssh admin@<IP>`; while the password is the default, `admin`'s hash is `*`
+  and only keys log in. `admin` is a second name for root (uid 0). The stock `root`
   has an empty password (the serial console logs in without a password), and dropbear does not accept an empty
   password, so root was left untouched: over SSH, root can log in only with a key. The toolchain has no static
   `libcrypt`, so the hash is generated in `passwd.c` (verified to give exactly the same output as `openssl passwd -5`).

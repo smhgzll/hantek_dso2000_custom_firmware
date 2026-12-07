@@ -65,9 +65,11 @@ scope's own interface stays in use:
 | Menu | Item | What it does |
 |---|---|---|
 | Utility, page 2 | dsomod | opens the dsomod menu |
-| Utility, page 2 | USB Devices | lists the USB devices, in one line |
+| Utility, page 2 | USB Devices | lists the USB devices, in one line, and counts USB errors in the kernel log |
+| Utility, page 3 | Flash Health | NAND bad blocks, ECC errors since boot, highest erase count |
 | Utility, page 3 | Network | Off / On (70-network) |
 | Utility, page 3 | Net Info | network state, address, web page, SSH (70-network) |
+| Save/Recall | Quick Save | the whole waveform record → `dsomod_wave_NNN.bin` on the USB stick ([docs/QUICK_FETCH.md](../../docs/QUICK_FETCH.md)) |
 
 The items come from `/usr/share/dsomod/menu.d/*.menu` (installed by the mods) and
 `/etc/dsomod/menu.d/*.menu` (your own). They run `dsomod native ...` commands and show
@@ -168,8 +170,11 @@ stick, log. Setup and file format: `docs/NETWORK.md`.
 
 ### Network access
 
-User **`admin`**, password **`admin`** (the same for web and SSH; change it with
-`WEB_PASSWORD=` in `dsomod_wifi.txt`; menu → Network shows it).
+User **`admin`**, the same password for web and SSH; menu → Network shows it. Until it
+has a password of its own, the web page asks for one before anything else, and SSH takes
+no password for `admin` (keys work). Set it there, with `WEB_PASSWORD=` in
+`dsomod_wifi.txt`, or with `dsomod password NEW` (6 to 63 printable ASCII characters,
+not `admin`). Details: [docs/SECURITY.md](../../docs/SECURITY.md).
 
 * **SSH:** `ssh admin@<IP>`. `root` logs in only with a key (`authorized_keys` next to
   `dsomod_wifi.txt` on the stick); `SSH_PASSWORD=0` turns password logins off.
@@ -183,6 +188,23 @@ User **`admin`**, password **`admin`** (the same for web and SSH; change it with
   protocol of LAN instruments, VISA `TCPIP::<IP>::5025::SOCKET`; no password,
   `SCPI_PORT=0` turns it off), the SCPI tab of the web UI, or `dsomod scpi '*IDN?'` over
   SSH (phoenix 20250418 only; `docs/NETWORK.md` → "SCPI over the network").
+
+## Watchdog, messages and other commands
+
+* **Watchdog** (in `dsomod watch`, on by default): if phoenix disappears without being
+  stopped on purpose, it is started again after `WATCHDOG_DELAY` seconds (default 10), and
+  a message on the screen says so. Two quick deaths in a row after a restart → the next
+  start is in safe mode (dsomod's hooks off except the keypad fix); two more → it gives up
+  until the next boot. `dsomod watchdog` shows the settings and the last restarts
+  (`/etc/dsomod/watchdog.log`). `WATCHDOG=0` in `dsomod.conf` turns it off.
+* **Stopping phoenix on purpose:** `dsomod phoenix-stop` and `dsomod phoenix-start` (the
+  watchdog leaves a stopped phoenix alone), `dsomod phoenix-restart`. Scripts that kill
+  phoenix themselves should create `/tmp/dsomod_phoenix_stopped` first; update packages
+  are recognised on their own.
+* **Messages:** `dsomod toast 'TEXT'` shows TEXT as phoenix's own message.
+* **Waveform record:** `dsomod wave FILE|-` (`--usb`: to the stick, like Quick Save);
+  `workspace/tools/dsomod_wave.py` turns it into CSV.
+* **Health:** `dsomod native flash -v` (NAND, per partition), `dsomod native usb`.
 
 ## Network kernel (optional, separate package)
 

@@ -40,10 +40,12 @@ model names are trademarks of their owners.
   corrupt data that the scope writes to flash, such as its calibration. See
   [Overclocking: safe limits](#overclocking-safe-limits). Set overclock back to stock
   before you install any update.
-- **Network security is basic.** Use the network features only on a network you trust,
-  and change the default password.
-  - The web UI is plain HTTP with a password. The default login is `admin` / `admin`.
-  - The `admin` SSH account has root rights.
+- **Network security is basic.** Use the network features only on a network you trust.
+  Details: [docs/SECURITY.md](docs/SECURITY.md).
+  - The web UI is plain HTTP with a password. Until you set one (`WEB_PASSWORD=` in
+    `dsomod_wifi.txt`, or on the web page), the page asks for one before anything else,
+    and whoever opens it first can choose it.
+  - The `admin` SSH account has root rights. It takes no password until one is set.
   - SCPI on TCP port 5025 has no password, like most LAN instruments.
 - **USB power:** the current limit of the front USB port is unknown. A WiFi dongle draws
   about 250–300 mA while transmitting.
@@ -76,8 +78,14 @@ New features go into phoenix's own side menus, so the scope keeps Hantek's inter
 - **Utility → USB Devices** lists what is plugged into the USB port.
 - **Utility → Network** turns the network off or on, and **Net Info** shows its state,
   address and web page.
+- **Utility → Flash Health** shows the NAND's bad blocks and errors.
+- **Save/Recall → Quick Save** writes the whole waveform record to the USB stick, for a
+  PC to turn into CSV ([docs/QUICK_FETCH.md](docs/QUICK_FETCH.md)).
+- A **watchdog** starts the scope application again if it crashes, and says so on the
+  screen.
 
-These are new in 0.2.0. They are tested in the emulator only, not yet on a real scope.
+These are new in 0.2.0 and 0.3.0. They are tested in the emulator only, not yet on a real
+scope.
 Mods can add their own items; see
 [docs/NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md). What is done and what is
 planned: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md),
@@ -227,6 +235,9 @@ Install in this order:
    IP=dhcp
    WEB_PASSWORD=choose-a-password
    ```
+   `WEB_PASSWORD` is the login of the web page and of SSH user `admin`: 6 to 63 printable
+   ASCII characters, not `admin`. Without it, the web page asks for one on the first
+   visit.
    [The example file](workspace/custom_fw/mods/70-network/rootfs/usr/share/dsomod-net/dsomod_wifi.txt.example)
    lists all the options: static IP, country, SSH, ports and access-point mode.
 

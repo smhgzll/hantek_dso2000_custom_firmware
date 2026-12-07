@@ -35,7 +35,7 @@ What is already done, item by item: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_ST
 
 ## Phases
 
-### Phase 1: native menu infrastructure (in progress)
+### Phase 1: native menu infrastructure (done in the emulator)
 
 | Item | State |
 |---|---|
@@ -51,14 +51,24 @@ What is already done, item by item: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_ST
 | First items | Utility: `dsomod`, `USB Devices`, `Network`, `Net Info` |
 
 Left in phase 1: test the items on a real scope; a way to draw over phoenix's screen
-(overlay), which several later features need; tests for menus other than Utility.
+(overlay), which several later features need; regression tests for menus other than
+Utility.
 
-### Phase 2: stability and community fixes
+### Phase 2: stability and community fixes (done in the emulator, version 0.3.0)
 
-Forum fixes (generator calibration, USB lock fix; see
-[COMMUNITY_MODS.md](COMMUNITY_MODS.md)), NAND health and recovery, backup and restore,
-a phoenix watchdog, Quick Fetch (fast waveform transfer), a USB health check, security
-(first-boot password instead of `admin`, CSRF review).
+| Item | State |
+|---|---|
+| Phoenix watchdog | done: restart, safe mode after quick deaths, give up after four; log; message on screen |
+| Quick Fetch | done: Save/Recall → Quick Save, `dsomod wave`, PC converter ([QUICK_FETCH.md](QUICK_FETCH.md)) |
+| USB health check | done: USB error count from the kernel log in Utility → USB Devices |
+| NAND health | done: Utility → Flash Health |
+| Security | done: new password before first use, SSH lock while the default is set, review of the rest ([SECURITY.md](SECURITY.md)) |
+| Messages from any program | done: `dsomod toast`, used by the watchdog and Quick Save |
+| Backup and restore | backup: done since 0.1.0; guided restore: **not done** |
+| Forum fixes | studied, not built: the USB fix and the generator calibration ([COMMUNITY_MODS.md](COMMUNITY_MODS.md)); the EEVblog and 4PDA threads are not worked through yet |
+
+Left in phase 2: a guided restore; a separate, manual package for the generator
+calibration (with a backup); real-scope tests of everything above.
 
 ### Phase 3: USB and networking
 
@@ -85,5 +95,5 @@ reports, an SDK.
 SDR, analog TV, USB audio, curve tracer, external ESP32/RP2040, several scopes together,
 segmented memory, a plugin platform.
 
-Phases 2–7 have not been started. Each phase will be split into features that can be
+Phases 3–7 have not been started. Each phase will be split into features that can be
 released on their own.

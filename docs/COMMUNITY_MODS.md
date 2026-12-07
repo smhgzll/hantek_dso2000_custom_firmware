@@ -31,8 +31,8 @@ binaries and original scripts are DavidAlfa's.
 
 | Mod | What its script does | Status in dsomod |
 |---|---|---|
-| Generator_Calibration (`calibrate_gen`) | Without a `cal_values` file on the stick: `cal -r` resets the generator calibration. With `REF`, `CAL_A`, `CAL_B` (measured peaks in mV): `cal -c` writes a new one. Then it reboots. | Not included. It changes calibration data. Following the project rules, it would only come as a separate package that makes a backup first and needs manual steps. Under study for phase 2. |
-| Official `usb_fix` (Hantek) | deletes `/dso/app/home/*` (saved user data) and `/dso/app/Square_cusp.tmp`, creates `home/ref` again, runs `do_other_update` from the stick | Not included. It circulates as the fix for USB problems (`dso3kb_usb_fix.upk`). What `Square_cusp.tmp` holds, and which problem deleting it fixes, has not been studied yet. |
+| Generator_Calibration (`calibrate_gen`) | Without a `cal_values` file on the stick: `cal -r` resets the generator calibration. With `REF`, `CAL_A`, `CAL_B` (measured peaks in mV): `cal -c` writes a new one. Then it reboots. See below. | Not included. It changes calibration data, so it can only come as a separate package that backs up first and needs manual steps. Not built yet. |
+| Official `usb_fix` (Hantek) | deletes `/dso/app/home/*` (saved user data) and `/dso/app/Square_cusp.tmp`, creates `home/ref` again, runs `do_other_update` from the stick | Not included. See below. |
 | Patcher | patches the phoenix binary on flash: the UART decoder's sync/monitor format strings, and the CH1/CH2/FFT colors (found with `bgrep`, written with `dd`; a backup is kept) | Not included. dsomod installs a clean phoenix 20250418 and changes colors in memory instead (PHOENIX_HOOKS.md). The UART decoder fix is a candidate for an in-memory hook. |
 | FW_Changer | copies another FPGA bitstream (FW 2015, 3200, 3204, 3205) over the installed one | Not included. FPGA changes would only come as a separate, manual package. |
 | 2D15_conversion | changes `Model=` to DSO2D15 and the PCB code in `system.inf` | Not included. It changes the scope's identity. |
@@ -41,6 +41,52 @@ binaries and original scripts are DavidAlfa's.
 | Themes 001–006 | replace menu pictures and colors | Not included. dsomod's colors cover the traces and grid. |
 | Backup_Builder (restore part) | restore scripts for software, calibration, EEPROM, FPGA, model | Not included yet. A guided restore is planned (phase 2). |
 | Doom | starts Doom from a USB stick | Not included. |
+
+## Studied in phase 2
+
+### The USB fix (`dso3kb_usb_fix.upk`)
+
+It circulates as the fix for a front USB port that stopped working. What its script does:
+
+* deletes everything in `/dso/app/home/`: saved waveforms, settings and references;
+* deletes `/dso/app/Square_cusp.tmp`;
+* creates `/dso/app/home/ref` again;
+* runs `do_other_update` from the stick, if there is one.
+
+What `Square_cusp.tmp` does, read from phoenix 20250418 (not tested on a scope):
+
+* phoenix only checks whether the file exists. Nothing reads its content.
+* It is checked in three places. One is the code that switches the USB controller between
+  host mode (USB stick) and device mode (USB-TMC to a PC), with `echo host` / `echo
+  peripheral` into `/sys/devices/platform/soc/1c13000.usb/musb-hdrc.1.auto/mode`. With
+  the file present, that code takes another path. The exact conditions were not worked
+  out.
+* The other two are a key handler in a full-screen window (`sing_wnd`) and a settings
+  handler. What they do with the file has not been worked out either.
+* Hantek's own update scripts handle the file too. 20211108, 20211217 and 20211221
+  delete it. 20250509, which puts back `/dso/*` from an archive, deletes it at the end.
+  Most of the others from 20210223 on, 20250418 included, have `touch`, `rm` or `cp` lines for it
+  that are commented out.
+
+So deleting the file plausibly changes how the port picks host or device mode. Deleting
+`/dso/app/home/*` is a separate step, and it loses the user's saved data. dsomod does not
+ship this fix. A narrower one, which removes only `Square_cusp.tmp` after a backup, could
+come later, once someone with the problem can test it.
+
+### Generator calibration (`calibrate_gen`)
+
+The `cal` tool's own help, and the strings in it, say it:
+
+* writes `/cache/dds_calbration.dat` (Hantek's spelling);
+* writes two coefficients (A and B, 8-byte doubles) and a "calibration present" flag into
+  the EEPROM with `i2cset -y 0 ...`;
+* `cal -r` resets both. `cal -c REF HI LO` computes new coefficients from a 1 kHz sine
+  measured on a calibrated channel, and `cal -s A B` sets them directly.
+
+dsomod will not run this from the main package. The plan is a separate package that:
+saves the current `dds_calbration.dat` and the EEPROM to the stick first, refuses to run
+without that backup, asks for the measured values from a file on the stick, and logs
+every byte it writes. Not built yet.
 
 ## Rules for taking in a community fix
 

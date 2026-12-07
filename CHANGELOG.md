@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.3.0 (not released yet)
+
+Phase 2 of the [roadmap](docs/ROADMAP.md): stability, recovery and security. Tested in
+the suniv emulator only, not on a real scope yet.
+
+### Added
+
+* **Phoenix watchdog** in `dsomod watch`. If phoenix (the scope application) disappears
+  and was not stopped on purpose, it is started again after 10 s, and a message on the
+  screen says so. If it dies again within 60 s twice in a row, it is started in safe
+  mode, with dsomod's hooks off except the keypad fix. After two more quick deaths the
+  watchdog gives up until the next boot. Every restart is logged in
+  `/etc/dsomod/watchdog.log`. Settings: `WATCHDOG=0` (off), `WATCHDOG_DELAY=10`. "On
+  purpose" means stopped by dsomod (`dsomod phoenix-stop`, the dsomod menu, the web
+  page), by an update package (stock or community), or by Hantek's screen test.
+* **Messages on phoenix's screen from any program**: `dsomod toast 'TEXT'`, or write
+  `/tmp/dsomod-toast`. `nograb.so` shows it as phoenix's own message.
+* **Quick Fetch**: Save/Recall → **Quick Save** writes the whole waveform record to the
+  USB stick as `dsomod_wave_NNN.bin`. `dsomod wave` does the same from a console or over
+  SSH (`ssh admin@SCOPE dsomod wave - > rec.bin`). `workspace/tools/dsomod_wave.py`
+  turns the file into CSV (time, volts per channel). See
+  [docs/QUICK_FETCH.md](docs/QUICK_FETCH.md).
+* **Utility → Flash Health** (`dsomod native flash`, `-v` per partition): NAND bad
+  blocks, ECC errors and corrected bits since boot, UBI erase counts.
+* `dsomod native usb` also counts USB errors in the kernel log (enumeration failures,
+  over-current, transfer errors).
+* `dsomod password [NEW|-]`: state of the login, or set a new password for the web page
+  and SSH user `admin`.
+* `dsomod phoenix-stop`, `dsomod phoenix-start`, `dsomod watchdog` (settings and log).
+* [docs/SECURITY.md](docs/SECURITY.md): what protects the network services, item by
+  item.
+
+### Changed
+
+* **The default password `admin` is no longer a working login.** While it is in use, the
+  web page only offers a "set a new password" form, and every other request gets 403.
+  SSH accepts no password for `admin` until a new one is set (keys still work). Set it on
+  the web page, with `WEB_PASSWORD=` in `dsomod_wifi.txt`, or with `dsomod password`.
+* Passwords need 6 to 63 printable ASCII characters and must not be `admin` (was: 4 or
+  more characters). A `dsomod_wifi.txt` with a shorter `WEB_PASSWORD=` is now refused
+  with a message in `dsomod_wifi.txt.failed`.
+* The web server reads the password file again when it changes, so a new password
+  applies without a restart.
+* The Info tab of the web page can change the password.
+* Every dsomod installer and update script now tells the watchdog that phoenix is
+  stopped on purpose.
+
+### Fixed
+
+* Web login failed for every password whose length is a multiple of 3. The decoder read
+  past the end of the `Authorization` value when it had no `=` padding.
+
 ## 0.2.0 (not released yet)
 
 New features live in the scope's own menus from now on; see
@@ -31,7 +83,8 @@ tested in the suniv emulator only, not on a real scope yet.
 
 ### Unchanged
 
-* The kernel packages are the same as in 0.1.0. No new kernel needs to be flashed.
+* The kernel packages are the same as in 0.1.0. No new kernel needs to be flashed. This
+  is still true in 0.3.0.
 
 ## 0.1.0 (2026-12-07, pre-release)
 

@@ -36,13 +36,18 @@ those functions exist and behave the same.
 `/dso/app/phoenix` it does nothing. Programs started by phoenix inherit `LD_PRELOAD`,
 and this check keeps the hooks out of them.
 
+**Safe mode.** If `/tmp/dsomod-safe-mode` exists when phoenix starts, `nograb.so` turns
+off every hook except the keypad fix (`EVIOCGRAB`) and the message file. The watchdog
+creates it after phoenix died quickly twice in a row after a restart, and deletes it at
+the next boot. It rules dsomod's hooks out as the cause of the crashes.
+
 ## Interposed functions
 
 | Function | File | What dsomod does | Off when |
 |---|---|---|---|
 | `ioctl` | nograb.c | `EVIOCGRAB` returns 0 without grabbing the keypad. Everything else goes to the kernel. | never (needed for the menu hotkey) |
 | `anolis_wave_plot_create` | phook.c | sets the grid color on each new wave area | no `GRID=` in colors.conf |
-| `anolis_wave_plot_backgroud` | phook.c | paints the black pixels of the wave background with `BG`; starts the SCPI thread once | no `BG=`; SCPI: checks below |
+| `anolis_wave_plot_backgroud` | phook.c | paints the black pixels of the wave background with `BG`; starts the SCPI thread once; shows `/tmp/dsomod-toast` (`menuext_tick()`, about once a second) | no `BG=`; SCPI: checks below; the toast file is read even in safe mode |
 | `anolis_mmap_create` | phook.c | recolors channel pictures in `res_drawable.bin` while it is mapped | no channel color set |
 | `anolis_picture_create_with_file` | phook.c | recolors channel pictures loaded from `res/drawable/*.ico` | no channel color set |
 | `util_xml_parser_create` | menuext.c | serves a copy of a menu file with dsomod items added | `NATIVE_MENU=0`, no items for this menu |
@@ -94,6 +99,8 @@ details are in the comment at the top of `pscpi.c`.
 |---|---|---|
 | `/tmp/dsomod-menuext/<menu>.xml` | menuext.c | menu file with dsomod items (rewritten at each build) |
 | `/tmp/dsomod-menuext/log` | menuext.c | menu log, below 32 KB |
+| `/tmp/dsomod-toast` | `dsomod toast`, watchdog, Quick Save | one message for phoenix's toast; deleted when shown |
+| `/tmp/dsomod-safe-mode` | watchdog | read at startup: safe mode (above) |
 | `@dsomod-scpi` (abstract unix socket) | pscpi.c | SCPI requests from `dsomod web` |
 
 ## Turning hooks off
@@ -101,6 +108,7 @@ details are in the comment at the top of `pscpi.c`.
 | What | How |
 |---|---|
 | everything | uninstall 60-dsomod (removes the `LD_PRELOAD` lines from `/dso/app/app`) |
+| everything but the keypad fix, for one run | create `/tmp/dsomod-safe-mode`, then `dsomod phoenix-restart` |
 | menu items | `NATIVE_MENU=0` in `/etc/dsomod/dsomod.conf`, then `dsomod phoenix-restart` |
 | colors | `dsomod colors reset`, then restart phoenix |
 | network SCPI | stop the network (`dsomod-net disable`); the thread still waits on its socket but nothing connects |
