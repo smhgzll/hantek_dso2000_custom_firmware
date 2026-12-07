@@ -74,6 +74,8 @@ CONFIG_ARM_GICV5=y
 CONFIG_USB_STORAGE_CLASSIC=y
 CONFIG_USB_HUB=y
 CONFIG_USB_NETWORK=y
+# USB keyboard and mouse (-device usb-kbd / usb-mouse) for dsomod usbkeys
+CONFIG_USB_HID=y
 EOF
 # 4. fixes to QEMU's own files, each applied once (a patch that reverses
 #    cleanly is already in)

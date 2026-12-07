@@ -164,6 +164,10 @@ int  cmd_gencal(int argc, char **argv);
 /* ------------------------------------------------------------------ ntp.c */
 int  cmd_ntp(int argc, char **argv);
 
+/* ------------------------------------------------------------------ usbkeys.c */
+int  cmd_usbkeys(int argc, char **argv);
+int  panel_key_code(const char *name);   /* web.c: "f1", "multi+" ... -> evdev code, -1 */
+
 /* ------------------------------------------------------------------ wave.c */
 int  cmd_wave(int argc, char **argv);
 int  wave_quick_save_bg(void);

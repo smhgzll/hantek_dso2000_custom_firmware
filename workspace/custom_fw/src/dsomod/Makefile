@@ -9,7 +9,7 @@ CFLAGS  += -DDSOMOD_VERSION=\"$(VERSION)\"
 LDFLAGS ?= -static
 OUT     ?= build
 
-SRCS := main.c conf.c fb.c input.c oc.c hw.c ui.c kflash.c colors.c web.c passwd.c scpi.c native.c watchdog.c wave.c gencal.c ntp.c
+SRCS := main.c conf.c fb.c input.c oc.c hw.c ui.c kflash.c colors.c web.c passwd.c scpi.c native.c watchdog.c wave.c gencal.c ntp.c usbkeys.c
 OBJS := $(SRCS:%.c=$(OUT)/%.o)
 
 all: $(OUT)/dsomod $(OUT)/nograb.so

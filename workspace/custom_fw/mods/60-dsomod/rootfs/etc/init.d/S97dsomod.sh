@@ -1,10 +1,12 @@
 #!/bin/sh
-# dsomod services: overclock-at-boot (with crash failsafe) + menu hotkey watcher
+# dsomod services: overclock-at-boot (with crash failsafe), menu hotkey watcher,
+# USB keyboards/mice -> front panel (USB_KEYS=0 in dsomod.conf: off)
 case "$1" in
   start)
         mkdir -p /etc/dsomod
         /usr/bin/dsomod oc boot  >/dev/null 2>&1 &
         /usr/bin/dsomod watch    >/dev/null 2>&1 &
+        /usr/bin/dsomod usbkeys  >/dev/null 2>&1 &
         ;;
   stop)
         killall dsomod 2>/dev/null

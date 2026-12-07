@@ -43,6 +43,7 @@ static void usage(void)
         "dsomod %s - Hantek DSO2x1x custom firmware tool\n\n"
         "  dsomod menu [--no-stop]   on-screen menu (stops phoenix unless --no-stop)\n"
         "  dsomod watch              daemon: opens the menu on hotkey / USB trigger file\n"
+        "  dsomod usbkeys            daemon: USB keyboards and mice work the front panel\n"
         "  dsomod oc [status|boot|stock|cpu N|ddr N]\n"
         "  dsomod keytest [secs] [--stop]  print input key codes (for dsomod.conf);\n"
         "                            --stop: pause phoenix, which grabs the keypad\n"
@@ -85,6 +86,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "eeprom-write")) return cmd_eeprom_write(argc, argv);
     if (!strcmp(c, "gencal"))      return cmd_gencal(argc, argv);
     if (!strcmp(c, "ntp"))         return cmd_ntp(argc, argv);
+    if (!strcmp(c, "usbkeys"))     return cmd_usbkeys(argc, argv);
     if (!strcmp(c, "info"))        return cmd_info();
     if (!strcmp(c, "showlog"))     return cmd_showlog(argc, argv);
     if (!strcmp(c, "kernel"))      return cmd_kernel(argc, argv);

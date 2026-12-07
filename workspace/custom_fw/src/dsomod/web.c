@@ -90,7 +90,7 @@ static const char *const KEYS[] = {
 };
 #define N_KEYS ((int)(sizeof KEYS / sizeof KEYS[0]))
 
-static int key_code(const char *name)
+int panel_key_code(const char *name)
 {
     for (int i = 0; i < N_KEYS; i++) if (!strcmp(KEYS[i], name)) return i + 1;
     return -1;
@@ -767,7 +767,7 @@ static void api_key(client_t *c, const char *body)
     if (!form_get(body, "k", k, sizeof k)) { reply_text(c, 400, "Bad Request", "k=?\n"); return; }
     size_t kl = strlen(k);
     if (kl && k[kl - 1] == ' ') k[kl - 1] = '+';    /* "k=tbase+" unencoded (curl -d) */
-    int code = key_code(k);
+    int code = panel_key_code(k);
     if (code < 0) { reply_text(c, 400, "Bad Request", "unknown key\n"); return; }
     int n = form_get(body, "n", v, sizeof v) ? atoi(v) : 1;
     int hold = form_get(body, "hold", v, sizeof v) ? atoi(v) : 0;
