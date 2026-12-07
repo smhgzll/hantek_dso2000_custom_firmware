@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Regression test: dsomod's items in phoenix's own side menus
+(nograb.so, src/dsomod/menuext.c; docs/NATIVE_UI_INTEGRATION.md).
+
+Needs a headless suniv emulator (suniv/run.sh --headless) whose NAND has the
+dsomod install (60-dsomod; 70-network and the network kernel for the network
+checks). Run inside the container, from custom_fw/emu:
+
+  podman exec dsomod-suniv python3 suniv/tests/native_menu.py
+
+What it does, through the emulated front panel only:
+  1. restarts phoenix with NATIVE_MENU_DEBUG=1 and checks that the items were
+     loaded and bound to the Utility menu
+  2. presses each Utility item of 60-dsomod / 70-network except "dsomod"
+     (that one stops phoenix): the command must run (exit 0 in the log)
+  3. Network Off/On: network.conf ENABLED must follow, and is put back
+  4. phoenix's own Pass/Fail sub-menu must still open
+  5. NATIVE_MENU=0: the Utility menu must stay stock
+Settings are put back at the end. Exit status: number of failed checks.
+"""
+import os, re, sys, time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import sunivctl as S   # noqa: E402
+
+PER_PAGE = 5            # side menu buttons F1..F5
+LOG = '/tmp/dsomod-menuext/log'
+FAILS = []
+
+
+def key(names):
+    S.qmp('qom-set', path='/machine/keypad', property='key', value=names)
+    t0 = time.time()
+    while S.qmp('qom-get', path='/machine/keypad', property='busy').get('return') \
+            and time.time() - t0 < 60:
+        time.sleep(0.2)
+
+
+def check(name, ok, detail=''):
+    print('%s  %s%s' % ('PASS' if ok else 'FAIL', name, ('  (%s)' % detail) if detail else ''))
+    if not ok:
+        FAILS.append(name)
+
+
+def sh(c, cmd, timeout=60):
+    rc, out = c.sh(cmd, timeout)
+    return out
+
+
+def log(c):
+    return sh(c, 'cat %s 2>/dev/null' % LOG)
+
+
+def restart_phoenix(c):
+    sh(c, ': > %s 2>/dev/null; dsomod phoenix-restart' % LOG)
+    # phoenix needs ~15 s before it takes keys; the shim logs when it loads
+    t0 = time.time()
+    while time.time() - t0 < 90:
+        if 'item(s) loaded' in log(c) or 'left stock' in log(c):
+            break
+        time.sleep(2)
+    time.sleep(25)                      # until phoenix reacts to keys
+
+
+def utility_items(c):
+    """[(text, type)] of the Utility items, in load order"""
+    out = sh(c, 'cat /usr/share/dsomod/menu.d/*.menu /etc/dsomod/menu.d/*.menu 2>/dev/null')
+    items, cur = [], None
+    for line in out.splitlines():
+        line = line.strip()
+        if line == 'item':
+            if cur:
+                items.append(cur)
+            cur = {}
+        elif cur is not None and '=' in line and not line.startswith('#'):
+            k, v = line.split('=', 1)
+            cur[k.strip()] = v.strip()
+    if cur:
+        items.append(cur)
+    return [(i['text'], i.get('type', 'button')) for i in items
+            if i.get('menu') == 'utility_menu.xml' and 'feature' not in i]
+
+
+def current_page(lg):
+    """page shown after the last Utility build (the shim logs "page N" with
+    NATIVE_MENU_DEBUG=1; phoenix puts a rebuilt menu back on its old page)"""
+    i = lg.rfind('utility_menu.xml')
+    pages = re.findall(r'^page (\d+)$', lg[i:] if i >= 0 else lg, re.M)
+    return int(pages[-1]) if pages else 0
+
+
+def open_utility(c):
+    """Utility, built again (via Display). Keys pressed while a toast is
+    shown may not rebuild it: phoenix then shows page 1 without the calls the
+    shim logs, so a fresh "menu file" line is required."""
+    for _ in range(3):
+        n0 = log(c).count('utility_menu.xml')
+        key('menu wait1500 display wait1500 utility wait2000')
+        if log(c).count('utility_menu.xml') > n0:
+            return True
+        time.sleep(3)
+    return False
+
+
+def press_item(c, number, nitems, times=1):
+    """rebuild Utility, go to the page of item `number`, press its button;
+    returns False if the page could not be confirmed"""
+    if not open_utility(c):
+        return False
+    npages = (nitems + PER_PAGE - 1) // PER_PAGE
+    target, slot = (number - 1) // PER_PAGE, (number - 1) % PER_PAGE + 1
+    steps = (target - current_page(log(c))) % npages
+    if steps:
+        key(' '.join(['page wait1500'] * steps))
+    if current_page(log(c)) != target:
+        return False
+    key(' '.join(['f%d wait1500' % slot] * times))
+    return True
+
+
+def wait_for(c, cond, timeout):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if cond(log(c)):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def press_until_run(c, fkey, runs, tries):
+    """press `fkey` until the log shows one more Network run (each run logs
+    "/ Network = v: exit n"); a key the emulated panel drops leaves no line, so
+    one more press is allowed. Returns the number of presses."""
+    for i in range(1, tries + 1):
+        key(fkey)
+        if wait_for(c, lambda lg: lg.count('/ Network =') > runs, 6):
+            time.sleep(1)                   # the command ends before the log line
+            return i
+    return tries
+
+
+def main():
+    c = S.Console()
+    S.login(c)
+    conf = sh(c, 'cat /etc/dsomod/dsomod.conf')
+    added_debug = 'NATIVE_MENU_DEBUG=1' not in conf
+    if added_debug:
+        sh(c, 'echo NATIVE_MENU_DEBUG=1 >> /etc/dsomod/dsomod.conf')
+    sh(c, 'sed -i "/^NATIVE_MENU=0$/d" /etc/dsomod/dsomod.conf')
+    try:
+        run(c)
+    finally:
+        if added_debug:
+            sh(c, 'sed -i "/^NATIVE_MENU_DEBUG=1$/d" /etc/dsomod/dsomod.conf')
+            sh(c, 'dsomod phoenix-restart')
+    print('%d check(s) failed' % len(FAILS) if FAILS else 'all checks passed')
+    return len(FAILS)
+
+
+def run(c):
+    restart_phoenix(c)
+    items = utility_items(c)
+    lg = log(c)
+    m = re.search(r'(\d+) item\(s\) loaded', lg)
+    check('items loaded', m and int(m.group(1)) >= len(items) > 0, m.group(0) if m else lg[-200:])
+
+    key('menu wait1500 display wait1500 utility wait2000')
+    lg = log(c)
+    m = re.search(r'menu file \S*utility_menu.xml\n\s+(\d+) items, dsomod\'s from (\d+)', lg)
+    check('Utility menu extended', bool(m) and 'inactive' not in lg, m.group(0).strip() if m else lg[-300:])
+    if not m:
+        return
+    nitems, first = int(m.group(1)), int(m.group(2))
+    check('stock items keep their numbers', first == 9, 'first dsomod item = %d' % first)
+
+    for n, (text, typ) in enumerate(items):
+        if text == 'dsomod' or typ != 'button':
+            continue                        # "dsomod" stops phoenix
+        before = log(c).count('/ %s:' % text)
+        if not press_item(c, first + n, nitems):
+            check('button "%s": page found' % text, False)
+            continue
+        time.sleep(1)
+        lg = log(c)
+        ok = lg.count('/ %s: exit 0' % text) > 0 and lg.count('/ %s:' % text) > before
+        check('button "%s" runs its command' % text, ok, lg.strip().splitlines()[-1])
+        time.sleep(3)                       # until its toast is gone
+
+    names = [t for t, _ in items]
+    has_conf = 'ENABLED' in sh(c, 'cat /etc/dsomod/network.conf 2>/dev/null')
+    if 'Network' in names and has_conf:
+        n = first + names.index('Network')
+        fkey = 'f%d wait500' % ((n - 1) % PER_PAGE + 1)
+        enabled = lambda: sh(c, 'grep ^ENABLED= /etc/dsomod/network.conf').strip() or 'ENABLED=1'
+        was = enabled()
+        # a press on a choice that is not selected only selects it (as with
+        # phoenix's own); the next press changes it
+        runs = log(c).count('/ Network =')
+        if not press_item(c, n, nitems):
+            check('Network choice: page found', False)
+            return
+        if wait_for(c, lambda lg: lg.count('/ Network =') > runs, 3):
+            presses = 1                             # it was selected already
+            time.sleep(1)
+        else:
+            presses = 1 + press_until_run(c, fkey, runs, 2)
+        now = enabled()
+        check('Network choice switches the setting', now != was,
+              '%s -> %s, %d press(es)' % (was, now, presses))
+        presses = press_until_run(c, fkey, log(c).count('/ Network ='), 2)  # still selected
+        back = enabled()
+        check('Network choice switches back', back == was, '%s, %d press(es)' % (back, presses))
+        if back != was:                              # put the setting back
+            sh(c, 'dsomod native network %s' % was.split('=')[1])
+    else:
+        print('SKIP  Network choice (70-network or its settings missing)')
+
+    # phoenix's own sub-menu (item 4 on page 1) through dsomod's dispatcher
+    sh(c, ': > %s' % LOG)
+    press_item(c, 4, nitems)
+    time.sleep(1)
+    check('phoenix Pass/Fail sub-menu still opens', 'pass_fail_menu.xml' in log(c), log(c).strip()[-120:])
+    key('menu wait1000')
+
+    # kill switch
+    sh(c, 'echo NATIVE_MENU=0 >> /etc/dsomod/dsomod.conf')
+    restart_phoenix(c)
+    key('menu wait1500 display wait1500 utility wait2000')
+    lg = log(c)
+    check('NATIVE_MENU=0 leaves the menus stock', 'left stock' in lg and "dsomod's from" not in lg,
+          lg.strip()[-120:])
+    sh(c, 'sed -i "/^NATIVE_MENU=0$/d" /etc/dsomod/dsomod.conf')
+    restart_phoenix(c)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
