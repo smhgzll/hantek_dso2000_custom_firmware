@@ -34,6 +34,7 @@ Uninstalling dsomod removes both files with `/etc/dsomod`.
 |---|---|---|
 | `AUDIO` | [Audio analyzer](#audio-analyzer) | Save/Recall → Save WAV; web Analyzer → Audio |
 | `SDR` | [SDR receiver](#sdr) | web Analyzer → SDR, under the FFT |
+| `CURVE` | [Curve tracer](#curve-tracer) | Wave Gen → Curve Tracer, Curve R (page 4; D models) |
 
 For developers:
 * The list is `g_features` in
@@ -72,7 +73,7 @@ record is read out over phoenix's SCPI path between acquisitions
 | USB audio | as a USB sound card: only with a kernel package; as an audio stream from the scope: no | not done; see [USB audio](#usb-audio) |
 | SDR | offline, on one record | done: [SDR](#sdr) |
 | Analog TV | offline, one composite video frame from one record | planned: web Analyzer → TV |
-| Curve tracer | yes, with the generator (D models) and a resistor | planned: Wave Gen → Curve Tracer |
+| Curve tracer | yes, with the generator (D models) and a resistor | done: [Curve tracer](#curve-tracer) |
 | Segmented memory | in software: one record per trigger, with dead time between them | planned: Acquire → Segments |
 | External ESP32 / RP2040 | yes, over TCP or USB (in user space) | planned: optional backend |
 | Several scopes | yes, from a PC, without a shared clock | planned: SDK tool |
@@ -212,3 +213,65 @@ analysis, which needs 256. `make test-web` checks the receiver with synthetic si
 
 Not done: continuous reception (the nearest is the Analyzer's Auto read every 2 s: the
 SDR row follows each record), a squelch, noise reduction, digital modes.
+
+## Curve tracer
+
+Feature `CURVE`, D models (it needs the signal generator). **Wave Gen → Curve Tracer**
+(page 4) draws the current through a part against the voltage across it, in the wave
+area, live. It is meant for diodes, LEDs, Zener diodes below the generator's voltage,
+transistor junctions and resistors.
+
+**Wiring:** one resistor R and the part in series between the generator and ground:
+
+```text
+generator ──┬── part ──┬── R ── ground
+            CH1        CH2
+```
+
+The voltage across the part is CH1 − CH2, its current CH2 / R. Set **Curve R** to the
+resistor you used: 100 Ω (the first choice), 1 kΩ, 10 kΩ or 10 Ω. The value must be
+right: the current is computed from it. The resistor limits the current to about the
+generator's peak voltage / R, so choose it for the current the part can take. Both
+probes at 1×, or set the probe factor in the channel menu (it is read).
+
+**Use:** set the generator's amplitude and offset in Wave Gen first: they set the
+voltage range (a 3 Vpp sine sweeps from −1.5 V to +1.5 V; an offset moves the range). Then
+Curve Tracer → On. The curve tracer:
+* sets the generator to a 100 Hz sine and turns it on, the time base to 2 ms/div with 4K
+  memory, both channels on, DC coupled, offsets 0, the trigger on CH1;
+* sets each channel's V/div so its signal fills 2 to 7 divisions without clipping;
+* about every 1.5 s, reads the record and draws the curve: the samples of the rising half
+  of the sine in cyan, of the falling half in orange (they differ where the part stores
+  charge, a capacitor for instance), each averaged in 100 voltage bins;
+* writes above the plot the voltage and current ranges and either the resistance (when
+  a straight line fits with R² above 0.998) or the voltage at which the current reaches
+  1 mA (or a tenth of its peak when that is below 2 mA), forward and reverse.
+
+Curve Tracer → Off puts every setting back as it was. With a USB stick in, the last
+curve goes to `dsomod_curve_NNN.csv` (voltage, current, half). Bode Plot and the curve
+tracer share the generator and the plot area: Bode Plot refuses to start while the curve
+tracer runs, and the curve tracer takes the plot of a finished sweep away.
+
+Console: `dsomod curve start|stop|status`, `dsomod curve r OHMS`,
+`dsomod curve run [-r OHMS] [-n COUNT] [-o FILE.csv]` (in the foreground; three curves by
+default, then the settings go back).
+
+**Limits:** the generator's amplitude limits the voltage (a few volts, no Zener diodes
+above that); its output current limits the current; an 8-bit channel gives a current
+step of V/div / 25 / R (with CH2 at 200 mV/div and 100 Ω, 80 µA), so small currents
+(leakage, the reverse direction) read 0. 100 Hz is slow enough for most parts; the
+curve of a part that stores much charge opens into a loop.
+
+Tested in the emulator (`DUT_FC=1000 DUT_DIODE=100`: a silicon diode, Is 1e-14 A, n 1,
+in series with 100 Ω; [emulator.md](emulator.md)), generator 3 Vpp:
+
+| Setting | Result | Expected (the model) |
+|---|---|---|
+| R 100 Ω (`dsomod curve run`) | V −1.48 … +0.728 V, I 0 … 7.92 mA, 1 mA at +0.649 V | 1 mA at 0.655 V; peak current (1.5 − 0.71) V / 100 Ω ≈ 7.9 mA |
+| R 1 kΩ, the model's resistor at 1 kΩ | I 0 … 848 µA, 84.8 µA at +0.582 V | peak 849.5 µA, 0.591 V at 84.8 µA (CH1 steps are 40 mV at 1 V/div) |
+| R 1 kΩ, the model's resistor still 100 Ω | the current a tenth of the truth | Curve R must match the resistor |
+| From the menu: On, Off | the plot as above; CH2 went to 200 mV/div; Off put back ARB2, 1 kHz, 1 ms/div, CH2 1 V/div and wrote `dsomod_curve_001.csv` (118 rows) | |
+
+Not tested: a real part on a real scope; the generator's real output limits. Not done:
+a step generator for transistor families (the generator has one output), a pulsed
+measurement, Zener voltages above the generator's range.

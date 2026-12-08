@@ -529,6 +529,20 @@ static int sweep(double f1, double f2, int ppd, int bg)
 }
 
 /* ------------------------------------------------------------- commands */
+/* the curve tracer (curve.c) takes the graph panel: a finished sweep's plot
+ * goes, and the Bode Plot item shows Off */
+void bode_hide(void)
+{
+    if (bode_alive()) return;
+    bstate_t s;
+    state_read(&s);
+    if (!s.shown) return;
+    s.shown = 0;
+    state_write(&s);
+    ovl_t *o = ovl_map();
+    if (o) ovl_hide(o, OVL_P_GRAPH);
+}
+
 static int start(void)
 {
     if (bode_alive()) {
@@ -538,6 +552,7 @@ static int start(void)
         return 0;
     }
     if (!scpi_available()) { puts("Bode: phoenix's SCPI hook is not running"); return 1; }
+    if (curve_busy()) { puts("Bode: the curve tracer is on (Wave Gen > Curve Tracer)"); return 1; }
     char self[256] = "/usr/bin/dsomod";
     ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
     if (n > 0) self[n] = 0;
@@ -647,6 +662,7 @@ int cmd_bode(int argc, char **argv)
             return 2;
         }
         g_fg = !bg;
+        if (!bg && curve_busy()) { fprintf(stderr, "bode: the curve tracer is on\n"); return 1; }
         return sweep(f1, f2, ppd, bg);
     }
     fprintf(stderr, "usage: dsomod bode start | stop | status | range 0-3 | run [-f F1] [-t F2] [-n PPD]\n");

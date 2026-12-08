@@ -18,6 +18,7 @@
 const feature_t g_features[] = {
     { "AUDIO", "Audio analyzer", "Save/Recall > Save WAV; web Analyzer > Audio" },
     { "SDR",   "SDR receiver",   "web Analyzer > SDR (under the FFT)" },
+    { "CURVE", "Curve tracer",   "Wave Gen > Curve Tracer, Curve R (D models)" },
 };
 const int g_nfeatures = (int)(sizeof g_features / sizeof g_features[0]);
 

@@ -176,6 +176,32 @@ state = /etc/dsomod/bode.conf RANGE
 default = 0
 exec = /usr/bin/dsomod native bode-range {}
 
+# experimental (docs/EXPERIMENTAL.md#curve-tracer): the current against the
+# voltage of a part between the generator (CH1) and a resistor to ground (CH2)
+item
+menu = dds_menu.xml
+type = choose
+text = Curve Tracer
+units = Off,On
+values = 0,1
+state = /tmp/dsomod-curve.state SHOWN
+default = 0
+exec = /usr/bin/dsomod native curve {}
+feature = CURVE
+
+# Curve R: the resistor from the part to ground. 100 ohm first: without
+# /etc/dsomod/curve.conf the item shows its first choice (the knob cycles)
+item
+menu = dds_menu.xml
+type = choose
+text = Curve R
+units = 100 ohm,1 kohm,10 kohm,10 ohm
+values = 100,1000,10000,10
+state = /etc/dsomod/curve.conf R
+default = 100
+exec = /usr/bin/dsomod native curve-r {}
+feature = CURVE
+
 # Math > Harmonics (Operator + - x /): THD, THD+N and the harmonics 2-10 of CH1 or
 # CH2, live at the top left of the wave area (dsomod harmonics;
 # docs/HARMONICS.md). In both Math menus, so it can be turned off from either.

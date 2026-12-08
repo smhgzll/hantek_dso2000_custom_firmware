@@ -21,6 +21,13 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   and LSB from the samples in view of one record (not live): tune by typing or by
   clicking the FFT; carrier level and AM depth, FM carrier and deviation; a spectrogram
   of the band and the demodulated signal; play it, save it as WAV, save the band as I/Q.
+* **Curve tracer** (feature `CURVE`, D models): Wave Gen → **Curve Tracer** and **Curve R**
+  draw the current-voltage curve of a part in series with a resistor on the generator,
+  live in the wave area (rising and falling halves apart), with the resistance or the
+  voltage at 1 mA; the settings go back and the last curve goes to the USB stick at Off.
+  `dsomod curve`.
+* Emulator: `DUT_DIODE=<ohms>`, a silicon diode in series with a resistor on the
+  generator, for the curve tracer.
 
 ## 0.8.0 (not released yet)
 

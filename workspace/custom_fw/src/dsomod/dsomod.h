@@ -325,6 +325,13 @@ int  cmd_bode(int argc, char **argv);
 int  bode_switch(const char *v);         /* Wave Gen > Bode Plot Off/On */
 int  bode_set_range(const char *v);
 int  bode_busy(void);                    /* a sweep is running */
+void bode_hide(void);                    /* curve.c: a finished sweep's plot goes */
+
+/* ----------------------------------------------------------------- curve.c */
+int  cmd_curve(int argc, char **argv);
+int  curve_switch(const char *v);        /* Wave Gen > Curve Tracer Off/On */
+int  curve_set_r(const char *v);         /* Wave Gen > Curve R (ohms) */
+int  curve_busy(void);                   /* the curve tracer runs */
 
 /* ------------------------------------------------------------------ arb.c */
 int  cmd_arb(int argc, char **argv);
