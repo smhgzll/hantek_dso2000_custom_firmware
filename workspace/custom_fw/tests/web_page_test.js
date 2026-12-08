@@ -1,7 +1,7 @@
 /* Unit tests of the web page's pure functions: the DSOW parser, FFT, spectrum,
  * peaks, statistics, the virtual channel expressions, the Arb editor's helpers and
  * the Logic tab's parser, decoders and file writers, the audio analyzer, the
- * SDR and the analog TV decoder
+ * SDR, the analog TV decoder and the measurement logger
  * (the code between "ana:pure begin" and "ana:pure end" in web_index.html).
  *
  *   node tests/web_page_test.js src/dsomod/web_index.html      (make test-web)
@@ -323,6 +323,43 @@ for (const w of Object.keys(WINDOWS)) {
      "plugin decoder: marks clamped and sorted " + JSON.stringify(d.anns));
   ok(/broken/.test(plugDecode(PLUG.decs[1], ch1, 1000).err) && /did not give a list/.test(plugDecode(PLUG.decs[2], ch1, 1000).err), "plugin decoder errors");
   ok(PLUG.cards.length === 1 && PLUG.cards[0].title === "Demo", "plugin card");
+}
+// measurement logger: statistics, CSV, plot decimation, ticks
+{
+  const L = logNew(["CH1 Frequency (Hz)", 'odd "name", here']);
+  const base = 1e12;
+  for (let i = 0; i < 1000; i++) logAdd(L, base + i * 1000, [1000 + (i % 10), i === 4 ? null : i % 2 ? NaN : 2.5]);
+  const s0 = logStat(L, 0), s1 = logStat(L, 1);
+  let m = 0, v = 0; for (let i = 0; i < 1000; i++) m += 1000 + (i % 10); m /= 1000; for (let i = 0; i < 1000; i++) v += (1000 + (i % 10) - m) ** 2; v = Math.sqrt(v / 999);
+  ok(L.n === 1000 && s0.n === 1000 && s0.min === 1000 && s0.max === 1009 && near(s0.avg, 1004.5, 1e-9) && near(s0.sd, v, 1e-9) && s0.last === 1009,
+     "logger stats " + JSON.stringify(s0));
+  ok(s1.n === 499 && s1.min === 2.5 && s1.max === 2.5 && s1.sd === 0 && s1.last !== s1.last, "logger: no value (null, NaN) is not counted, last row has none");
+  const big = logNew(["x"]); for (let i = 0; i < 5; i++) logAdd(big, i, [1e9 + i * 1e-3]);
+  ok(near(logStat(big, 0).sd, Math.sqrt(2.5) * 1e-3, 1e-6), "logger std dev of small changes on a large value " + logStat(big, 0).sd);
+  const csv = logCsv(L, base), lines = csv.split("\r\n");
+  ok(lines[0] === 'time,seconds,CH1 Frequency (Hz),"odd ""name"", here"' && lines.length === 1002 && lines[1001] === "" &&
+     /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.000,0\.000,1000,2\.5$/.test(lines[1]) && /,5\.000,1005,$/.test(lines[6]) && /,1\.000,1001,$/.test(lines[2]) && /,4\.000,1004,$/.test(lines[5]),
+     "logger CSV: " + lines[0] + " | " + lines[1] + " | " + lines[6]);
+  const d = new Date(base), z = x => String(x).padStart(2, "0");
+  ok(logTime(base + 7) === d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()) + " " + z(d.getHours()) + ":" + z(d.getMinutes()) + ":" + z(d.getSeconds()) + ".007",
+     "logger time " + logTime(base + 7));
+  ok(logCsv(logNew(["a"]), 0) === "time,seconds,a\r\n", "logger CSV without rows");
+  // plot: few rows -> all of them; many -> at most 4 per pixel, keeping min and max; gaps break the line
+  const all = logPlot(L, 0, base, base + 99000, 200, 3000);
+  ok(all.length === 100 && all.every(p => p) && all[0][1] === 1000, "logger plot: 100 rows on 200 px, all kept (" + all.length + ")");
+  const dec = logPlot(L, 0, base, base + 999000, 50, 3000), vals = dec.filter(p => p).map(p => p[1]);
+  ok(dec.length <= 4 * 51 && Math.min(...vals) === 1000 && Math.max(...vals) === 1009 && dec.every((p, i) => !i || !p || !dec[i - 1] || p[0] >= dec[i - 1][0]),
+     "logger plot: 1000 rows on 50 px -> " + dec.length + " points, min and max kept, in time order");
+  const G = logNew(["g"]);
+  [0, 1000, 2000, 30000, 31000, 32000].forEach(t => logAdd(G, t, [t / 1000]));
+  logAdd(G, 33000, [null]); logAdd(G, 34000, [5]);
+  const gp = logPlot(G, 0, 0, 40000, 400, 3000);
+  ok(JSON.stringify(gp) === "[[0,0],[1000,1],[2000,2],null,[30000,30],[31000,31],[32000,32],null,[34000,5]]", "logger plot gaps " + JSON.stringify(gp));
+  const win = logPlot(G, 0, 30500, 31500, 400, 3000);
+  ok(win.length === 3 && win[0][0] === 30000 && win[2][0] === 32000, "logger plot window takes one row either side " + JSON.stringify(win));
+  const tk = niceTicks(0.013, 0.0871, 5), tk2 = niceTicks(-3, 7, 5);
+  ok(near(tk[0], 0.02, 1e-12) && near(tk[tk.length - 1], 0.08, 1e-12) && tk.length === 4 && JSON.stringify(tk2) === "[-2,0,2,4,6]",
+     "nice ticks " + JSON.stringify(tk.map(x => +x.toFixed(6))) + " " + JSON.stringify(tk2));
 }
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

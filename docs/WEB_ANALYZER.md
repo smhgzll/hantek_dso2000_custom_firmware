@@ -10,6 +10,9 @@ in the browser:
 * CSV, binary and PNG export;
 * a report in one HTML file.
 
+The [Logger tab](#the-logger-tab) of the same page logs the scope's automatic
+measurements over time.
+
 The scope only sends the record ([`GET /api/wave`](WEB_API.md#waveforms-get-apiwave)).
 Everything else runs in the browser, so the scope does no extra work.
 
@@ -173,3 +176,94 @@ and through the RC into CH2. Headless Chrome drove the page.
 * **Unit tests** (`make test-web`): 39 checks of the DSOW parser, the FFT against a plain
   DFT, the spectrum level of a 1 V sine, the peak finder, the statistics, the expression
   evaluator and the Arb editor's helpers.
+
+## The Logger tab
+
+The Logger tab logs phoenix's automatic measurements in the browser: one row per
+interval, a chart, the lowest, highest and average value of each column, and a CSV file.
+It is the web counterpart of the scope's own logger (Measure → Logger,
+[LOGGER.md](LOGGER.md)), which writes to a USB stick.
+
+Code: the `<section id="log">` part of
+[`web_index.html`](../workspace/custom_fw/src/dsomod/web_index.html) and its last
+`<script>`; `logNew`, `logAdd`, `logStat`, `logCsv`, `logPlot` and `niceTicks` are
+between the `ana:pure` markers and have unit tests. The scope side is the existing
+[`GET /api/meas`](WEB_API.md#measurements); nothing new runs on the scope.
+
+### Use
+
+1. On the right, pick the measurements (the 22 of the Scope tab's Measure panel) and the
+   channels. Each channel gets each measurement: CH1's columns first, then CH2's.
+2. Pick the interval: 0.5, 1, 2, 5, 10, 30 or 60 s.
+3. `Start`. `Stop` ends it; `Continue` goes on in the same log. The measurements cannot
+   change while the log has rows: `Clear` first (it asks when the rows were not saved).
+
+| Control | What it does |
+|---|---|
+| `pause while stopped` | the scope's own logger's rule: when the scope stops (STOP, or a Single capture that is done), one more row, then none until it runs again. phoenix measures a stopped record again and again, so without it the log fills with copies of one row. Off: a row every interval whatever the scope does |
+| `CSV` | every row: `time` (the PC's local time, with ms), `seconds` from the start, then one column per measurement, `CH1 Frequency (Hz)` and so on. Values in V, s, Hz or %, the unit the scope's SCPI answers in; an empty cell is no value. Lines end in CR LF |
+| `PNG` | the chart |
+| chart: left, right | a column on each axis, each scaled to its own values. Click a row of the table to put it on the left axis, Shift+click for the right axis |
+| time shown | all rows, or the last minute, 10 minutes, hour or 24 hours |
+| table | per column: the last value, the lowest, the highest, the average, the standard deviation and the number of values |
+
+The line breaks where rows are missing for more than three intervals (a pause, the scope
+stopped); a row on its own is drawn as a dot. Hover over the chart for the time and
+values of the nearest row.
+
+### How it works
+
+Each row is one `GET /api/meas` with the items of the log for each channel: every value
+of one frame comes in one answer (pscpi.c `#MEAS`). With `pause while stopped`, a
+`RUNning?` comes before it. The time of a row is the PC's clock when the answer came.
+
+* **Next to the scope's own logger.** Both ask `#MEAS`. Asking for an item sets its bit
+  in the mask of the items phoenix computes; it does not touch the list of measurements
+  on the screen, which is what the scope's logger's columns follow. So the scope's logger
+  does not start a new file because of the web page, and it does not lose rows: phoenix
+  answers one request at a time and each takes a new frame. Neither logger takes the
+  other's lock (`/tmp/dsomod-logger.lock` belongs to the scope's logger only).
+* **No record reads.** The Logger tab never reads the record (`/api/wave`,
+  `DATA:ALL?`), which pauses the acquisition and can freeze phoenix's UI
+  ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch)). `#MEAS` does not take phoenix's event
+  lock, except for a moment when it switches an item on.
+* **One request at a time.** A row starts only when the one before it is complete. When
+  the scope answers more slowly than the interval, the next row starts as soon as the
+  last one is complete, and the line above the chart gives the real time between rows.
+* **Timing.** The ticks come from a Web Worker, because browsers slow down the timers of
+  a page that is not shown; a worker's timers keep their pace.
+
+### Limits
+
+* The rows live in the browser tab. Closing or reloading it loses them; the page asks
+  first while there are rows not saved as CSV. A log stops at about 4 million values
+  (for example 1,000,000 rows of 3 columns, or 88,888 rows of all 44).
+* The time is the PC's clock, not the scope's.
+* While the scope's analyzer screen or the dsomod menu is open, phoenix does not run:
+  the rows fail and the line above the chart says why. Logging goes on once phoenix
+  is back.
+* Only CH1 and CH2, the values phoenix computes (the same as its screen's).
+
+### Tested in the emulator
+
+2026-12-09, suniv emulator (instance 6, `USB=1 USBNET=1 DUT_FC=1000`), phoenix
+20250418, headless Chrome on the page; the scope's logger ran at the same time
+(`dsomod logger start`, a row every 1 s, the screen's measurements PKPk, Freq, +Duty
+of CH1).
+
+* **Values.** The generator played a 1 kHz sine, then 2 kHz, 500 Hz and 1 kHz again
+  (`:DDS:FREQ` over the web API); the CH1 Frequency column followed with 1000, 2000,
+  500 and 1000 Hz, CH1 Vpp 0.992 V. Table: min 500 Hz, max 2 kHz.
+* **Pause while stopped.** `RUNning OFF` during the log: one more row, then none for 16 s
+  until `RUNning ON`; the chart broke its line there.
+* **The scope's logger** wrote all its rows into one file (`dsomod_log_002.csv`, 74 rows
+  in the same time), with its own columns: the web log did not change them.
+* **phoenix stayed responsive:** during the log, 23 `:TIMebase:SCALe?` queries answered
+  in 0.69 s on average (at most 1.43 s), and the screen changed 21 times in 75 s.
+* **Rate.** Alone, 1 s gave 15 rows in 14 s. With the scope's logger and the queries above
+  at the same time, the emulated scope answered about every 1.7 s, and the line above
+  the chart said so.
+* **CSV**: the header `time,seconds,CH1 Frequency (Hz),CH1 Vpp (V),CH1 RMS (V)`, CR LF.
+* **Unit tests** (`make test-web`): the statistics (with values missing, and the standard
+  deviation of small changes on a large value), the CSV, the chart's reduction to at most
+  four points per pixel column with its gaps, and the axis ticks.

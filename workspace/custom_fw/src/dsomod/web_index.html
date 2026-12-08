@@ -136,6 +136,10 @@ select.win{flex:1;min-width:0}
 #wmsg.bad,#wtrinfo.bad{color:var(--err)}
 #weread{left:auto;right:8px;bottom:auto;top:6px}
 #lw{height:440px;cursor:crosshair}
+#gc{height:380px}#ginfo.bad{color:var(--err)}#gread{left:80px;bottom:30px}
+#gtab tr[data-k]{cursor:pointer}#gtab tr[data-k]:hover td{background:#18202b}
+#gtab .sw{display:inline-block;width:10px;height:3px;vertical-align:middle;margin-right:6px}
+.chip:disabled{opacity:.55;cursor:default}
 #ltrig select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:3px 2px;font-size:12px}
 #ltrig label{font-size:12px;color:var(--dim);display:flex;align-items:center;gap:3px}
 .drow{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin:6px 0}
@@ -193,6 +197,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
   <nav>
     <button data-tab="scope" class="act">Scope</button>
     <button data-tab="ana">Analyzer</button>
+    <button data-tab="log">Logger</button>
     <button data-tab="arb" id="arbtab">Arb</button>
     <button data-tab="la">Logic</button>
     <button data-tab="scpi">SCPI</button>
@@ -406,6 +411,48 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    <div class="qane" id="q-nt"><textarea id="anotes" placeholder="Notes for the report"></textarea>
      <p class="note">Report: one HTML file with these notes, the scope's screen, the plots, the values in view, the FFT peaks and the
        scope's settings. Open it and print it to PDF if you need one. It holds the model and the dsomod version, not the serial number.</p></div>
+  </aside>
+ </div>
+</section>
+
+<section id="log">
+ <div class="work">
+  <div class="left">
+   <div class="atool">
+     <button class="btn pri" id="gstart" title="Log the measurements picked on the right, from the scope's own measurement results">Start</button>
+     <select id="gevery" title="Time between rows">
+       <option value="500">every 0.5 s</option><option value="1000">every 1 s</option><option value="2000">every 2 s</option><option value="5000">every 5 s</option>
+       <option value="10000">every 10 s</option><option value="30000">every 30 s</option><option value="60000">every 60 s</option></select>
+     <label class="note" title="As the scope's own logger: one more row when the scope stops (STOP, or a Single capture done), then none until it runs again. phoenix measures a stopped record again and again."><input type="checkbox" id="gpause"> pause while stopped</label>
+     <span class="note" id="ginfo">Not logging.</span>
+     <button class="btn sm" id="gmon" hidden title=":MEASure:ENABle ON">Turn measurements on</button><span class="sp"></span>
+     <button class="btn sm" id="gcsv" title="All rows as CSV">CSV</button>
+     <button class="btn sm" id="gpng" title="The chart as a PNG image">PNG</button>
+     <button class="btn sm" id="gclr" title="Clear the rows (to change the measurements)">Clear</button>
+   </div>
+   <div class="atool">
+     <b class="note">Chart</b>
+     <label class="note">left <select id="gl" title="Left axis"></select></label>
+     <label class="note">right <select id="gr" title="Right axis"></select></label>
+     <select id="gspan" title="Time shown"><option value="0">All</option><option value="60000">Last minute</option><option value="600000">Last 10 min</option>
+       <option value="3600000">Last hour</option><option value="86400000">Last 24 h</option></select>
+     <span class="note" id="gnote"></span>
+   </div>
+   <div class="plot"><canvas id="gc"></canvas><div class="pread" id="gread"></div></div>
+   <table class="ct" id="gtab"></table>
+  </div>
+  <aside>
+   <div class="qtabs"><button class="act">Measurements</button></div>
+   <div class="qane act">
+     <div class="grp"><h3>Log</h3><div class="chips" id="gitems"></div></div>
+     <div class="grp"><h3>Channels</h3><div class="chips" id="gchans"></div></div>
+     <p class="note" id="glock" hidden>Clear the log to change the measurements.</p>
+     <p class="note">The scope's own automatic measurements (the same values as Measure on the Scope tab), all of them in one
+       request per row. Picking an item here makes the scope compute it; its four measurement slots on the screen stay as they
+       are. The rows stay in this browser tab: save them with CSV before you close it.</p>
+     <p class="note">The scope's own logger (Measure &rarr; Logger, rows to a USB stick) can run at the same time: both get their
+       values. Click a row of the table: left axis. Shift+click: right axis.</p>
+   </div>
   </aside>
  </div>
 </section>
@@ -2392,6 +2439,86 @@ function plugDecode(d, x, fs) {
   out.sort((p, q) => p.a - q.a);
   return { anns: out };
 }
+/* ---- measurement logger (Logger tab): rows of {time, one value per column} in
+ * growing typed arrays (NaN = no value), running statistics (Welford), CSV */
+function logNew(names) {
+  return { names: names.slice(), n: 0, cap: 0, t: new Float64Array(0), c: names.map(() => new Float64Array(0)),
+           acc: names.map(() => ({ n: 0, mean: 0, m2: 0, min: Infinity, max: -Infinity, last: NaN })) };
+}
+function logAdd(L, t, vals) {
+  if (L.n === L.cap) {
+    const cap = Math.max(256, L.cap * 2), grow = a => { const b = new Float64Array(cap); b.set(a); return b; };
+    L.t = grow(L.t); L.c = L.c.map(grow); L.cap = cap;
+  }
+  L.t[L.n] = t;
+  for (let k = 0; k < L.c.length; k++) {
+    const v = vals[k], x = v === null || v === undefined || !isFinite(v) ? NaN : +v, a = L.acc[k];
+    L.c[k][L.n] = x; a.last = x;
+    if (x !== x) continue;
+    a.n++;
+    const d = x - a.mean;
+    a.mean += d / a.n; a.m2 += d * (x - a.mean);
+    if (x < a.min) a.min = x;
+    if (x > a.max) a.max = x;
+  }
+  L.n++;
+}
+function logStat(L, k) {                                  /* -> {n, last, min, max, avg, sd}; NaN when there is no value */
+  const a = L.acc[k];
+  return a.n ? { n: a.n, last: a.last, min: a.min, max: a.max, avg: a.mean, sd: a.n > 1 ? Math.sqrt(a.m2 / (a.n - 1)) : 0 }
+             : { n: 0, last: NaN, min: NaN, max: NaN, avg: NaN, sd: NaN };
+}
+function logTime(ms) {                                    /* local time, as the scope's own logger writes it (with ms) */
+  const d = new Date(ms), z = (v, w) => String(v).padStart(w || 2, "0");
+  return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()) + " " + z(d.getHours()) + ":" + z(d.getMinutes()) + ":" +
+    z(d.getSeconds()) + "." + z(d.getMilliseconds(), 3);
+}
+function logCsv(L, t0) {                                  /* time, seconds from t0, the columns; CR LF */
+  const q = s => /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s, o = ["time,seconds," + L.names.map(q).join(",")];
+  for (let i = 0; i < L.n; i++) {
+    let r = logTime(L.t[i]) + "," + ((L.t[i] - t0) / 1000).toFixed(3);
+    for (let k = 0; k < L.c.length; k++) { const v = L.c[k][i]; r += "," + (v === v ? String(+v.toPrecision(9)) : ""); }
+    o.push(r);
+  }
+  return o.join("\r\n") + "\r\n";
+}
+/* column k between times x0 and x1 for a plot W pixels wide: every row when there
+ * are few, else the first, lowest, highest and last value of each pixel column, in
+ * the order they came. [t, v] pairs; null breaks the line (no value, or a pause
+ * longer than gap ms). */
+function logPlot(L, k, x0, x1, W, gap) {
+  const t = L.t.subarray(0, L.n), c = L.c[k], out = [];
+  const i0 = Math.max(0, lowerBound(t, x0) - 1), i1 = Math.min(L.n, lowerBound(t, x1) + 1);
+  const brk = () => { if (out.length && out[out.length - 1] !== null) out.push(null); };
+  const paused = i => i > 0 && t[i] - t[i - 1] > gap;
+  if (i1 - i0 <= 2 * W) {
+    for (let i = i0; i < i1; i++) { if (paused(i) || c[i] !== c[i]) brk(); if (c[i] === c[i]) out.push([t[i], c[i]]); }
+    return out;
+  }
+  for (let i = i0; i < i1; ) {
+    const px = Math.floor((t[i] - x0) / (x1 - x0) * W);
+    let j = i, first = -1, lo = -1, hi = -1, last = -1;
+    for (; j < i1 && Math.floor((t[j] - x0) / (x1 - x0) * W) === px; j++) {
+      if (c[j] !== c[j]) continue;                           /* (a row without a value inside a pixel does not break it) */
+      if (first < 0) first = j;
+      if (lo < 0 || c[j] < c[lo]) lo = j;
+      if (hi < 0 || c[j] > c[hi]) hi = j;
+      last = j;
+    }
+    if (paused(i) || first < 0) brk();
+    if (first >= 0) for (const m of [...new Set([first, lo, hi, last])].sort((a, b) => a - b)) out.push([t[m], c[m]]);
+    i = j;
+  }
+  return out;
+}
+/* about n round tick values from lo to hi */
+function niceTicks(lo, hi, n) {
+  if (!(hi > lo)) return [lo];
+  const raw = (hi - lo) / Math.max(1, n), e = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / e;
+  const step = (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e, o = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) o.push(Math.abs(v) < step * 1e-9 ? 0 : v);
+  return o;
+}
 /* ana:pure end */
 
 /* ---------------------------------------------------------------- analyzer */
@@ -3747,6 +3874,271 @@ $("#lbin").addEventListener("click", () => { if (L.cap) download(new Blob([L.cap
 laDecUI();
 $$("nav button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "la") setTimeout(() => { laLoad(); laDraw(); }, 0); }));
 window.addEventListener("resize", () => { if ($("#la").classList.contains("act")) laDraw(); });
+</script>
+<script>
+"use strict";
+
+/* ---------------------------------------------------------------- measurement logger
+ * /api/meas (pscpi.c "#MEAS": every value of one frame, without phoenix's
+ * event lock) once per interval; RUNning? for the pause rule. No record
+ * reads (/api/wave), so the scope's acquisition and screen are not paused. */
+const LG = { on: false, log: null, cols: [], t0: 0, max: 0, busy: false, due: false, worker: null, timer: null,
+             run: null, runAt: 0, stopRow: false, note: "", saved: 0, state: 1, vx: null, hover: -1 };
+const GCOL = ["#4dd0e1", "#ffb74d"];
+let gcfg = Object.assign({ items: ["FREQuency", "VPP", "RMS"], ch: [1], every: 1000, pause: true, left: 0, right: -1, span: 0 }, store.get("logger", {}));
+const lgSave = () => store.set("logger", gcfg);
+const fmtDur = s => s < 60 ? Math.round(s) + " s" : s < 3600 ? Math.floor(s / 60) + " min " + String(Math.floor(s % 60)).padStart(2, "0") + " s" :
+  Math.floor(s / 3600) + " h " + String(Math.floor(s % 3600 / 60)).padStart(2, "0") + " min";
+function lgCols() {                                   /* CH1 items, then CH2 items, in the Measure list's order */
+  const o = [];
+  for (const ch of gcfg.ch) for (const [id, label, unit] of MEAS)
+    if (gcfg.items.includes(id)) o.push({ ch, id, unit, short: "CH" + ch + " " + label, name: "CH" + ch + " " + label + " (" + unit + ")" });
+  return o;
+}
+function lgChips() {
+  const lock = LG.on || !!(LG.log && LG.log.n);
+  const bar = (root, items, isOn, toggle) => {
+    root.innerHTML = "";
+    for (const [id, lab] of items) {
+      const b = document.createElement("button");
+      b.className = "chip" + (isOn(id) ? " on" : ""); b.textContent = lab; b.disabled = lock;
+      b.addEventListener("click", () => { toggle(id); lgSave(); lgChips(); lgAxes(); lgTable(); });
+      root.appendChild(b);
+    }
+  };
+  bar($("#gitems"), MEAS.map(m => [m[0], m[1]]), id => gcfg.items.includes(id),
+      id => { gcfg.items = gcfg.items.includes(id) ? gcfg.items.filter(x => x !== id) : [...gcfg.items, id]; });
+  bar($("#gchans"), [[1, "CH1"], [2, "CH2"]], id => gcfg.ch.includes(id),
+      id => { gcfg.ch = gcfg.ch.includes(id) ? gcfg.ch.filter(x => x !== id) : [...gcfg.ch, id].sort(); });
+  $("#glock").hidden = !lock || LG.on;
+}
+const lgShown = () => LG.log ? LG.cols : lgCols();
+function lgAxes() {
+  const cols = lgShown(), o = '<option value="-1">–</option>' + cols.map((c, k) => '<option value="' + k + '">' + esc(c.short) + "</option>").join("");
+  $("#gl").innerHTML = o; $("#gr").innerHTML = o;
+  if (gcfg.left >= cols.length) gcfg.left = cols.length ? 0 : -1;
+  if (gcfg.right >= cols.length) gcfg.right = -1;
+  $("#gl").value = gcfg.left; $("#gr").value = gcfg.right;
+}
+function lgTable() {
+  const cols = lgShown();
+  if (!cols.length) { $("#gtab").innerHTML = '<tr><td class="note">Pick measurements and channels on the right.</td></tr>'; return; }
+  $("#gtab").innerHTML = "<tr><th>Measurement</th><th>Last</th><th>Min</th><th>Max</th><th>Average</th><th>Std dev</th><th>Values</th></tr>" +
+    cols.map((c, k) => {
+      const s = LG.log ? logStat(LG.log, k) : null, f = v => s && v === v ? esc(eng(v, c.unit, 5)) : "—";
+      const sw = k === gcfg.left ? GCOL[0] : k === gcfg.right ? GCOL[1] : "transparent";
+      return '<tr data-k="' + k + '"><td><span class="sw" style="background:' + sw + '"></span><span class="ch' + c.ch + '">' + esc(c.short) +
+        "</span></td><td>" + f(s && s.last) + "</td><td>" + f(s && s.min) + "</td><td>" + f(s && s.max) + "</td><td>" + f(s && s.avg) +
+        "</td><td>" + f(s && s.sd) + "</td><td>" + (s ? s.n.toLocaleString("en") : "—") + "</td></tr>";
+    }).join("");
+  $$("#gtab tr[data-k]").forEach(tr => tr.addEventListener("click", ev => {
+    const k = +tr.dataset.k;
+    if (ev.shiftKey) { gcfg.right = gcfg.right === k ? -1 : k; if (gcfg.left === k) gcfg.left = -1; }
+    else { gcfg.left = k; if (gcfg.right === k) gcfg.right = -1; }
+    lgSave(); lgAxes(); lgTable(); lgDraw();
+  }));
+}
+function lgInfo() {
+  const L = LG.log, n = L ? L.n : 0;
+  let t = LG.on ? "Logging: " : n ? "Stopped: " : "Not logging.";
+  if (LG.on || n) {
+    t += n.toLocaleString("en") + " row" + (n === 1 ? "" : "s");
+    if (n > 1) t += " in " + fmtDur((L.t[n - 1] - L.t[0]) / 1000);
+    const md = lgStep();
+    if (LG.on && n > 3 && md > gcfg.every * 1.2)
+      t += ", one every " + eng(md / 1000, "s", 2) + ": the scope answers more slowly than every " + eng(gcfg.every / 1000, "s", 2);
+  }
+  if (LG.note) t += " · " + LG.note;
+  $("#ginfo").textContent = t;
+  $("#ginfo").classList.toggle("bad", LG.state !== 1);
+  $("#gmon").hidden = LG.state !== 0;
+  $("#gstart").textContent = LG.on ? "Stop" : n ? "Continue" : "Start";
+  $("#gclr").disabled = LG.on;
+}
+async function lgMeas() {
+  let bits = 0;
+  for (const c of LG.cols) bits |= 1 << PHX.indexOf(c.id);
+  const m = [1, 2].map(n => LG.cols.some(c => c.ch === n) ? (bits >>> 0).toString(16) : "0").join(",");
+  const r = await fetch("/api/meas?m=" + m, { cache: "no-store" });
+  if (authGone(r)) throw new Error("login changed");
+  if (!r.ok) throw new Error("HTTP " + r.status + ": " + (await r.text()).trim());
+  return r.json();
+}
+/* the median time between the last rows (ms) */
+function lgStep() {
+  const L = LG.log;
+  if (!L || L.n < 2) return gcfg.every;
+  const d = [];
+  for (let i = Math.max(1, L.n - 200); i < L.n; i++) d.push(L.t[i] - L.t[i - 1]);
+  d.sort((a, b) => a - b);
+  return d[d.length >> 1];
+}
+/* a tick: one row now, or right after the row being read (no two requests at once) */
+function lgTick() {
+  if (!LG.on) return;
+  if (LG.busy) { LG.due = true; return; }
+  lgRow();
+}
+async function lgRow() {
+  LG.busy = true; LG.due = false;
+  try {
+    if (gcfg.pause) {                                 /* the scope's own logger's rule (LOGGER.md) */
+      if (Date.now() - LG.runAt >= 900) {
+        const [run] = await scpiBatch(["RUNning?"]);
+        LG.runAt = Date.now();
+        LG.run = run === null ? null : /^(1|ON)$/i.test(run);
+      }
+      if (LG.run === false && LG.stopRow) { LG.note = "the scope is stopped: no rows until it runs"; return; }
+    } else LG.stopRow = false;
+    let j = await lgMeas();
+    if (j.state === 2) { await sleep(300); j = await lgMeas(); }   /* items just switched on, or no frame yet */
+    LG.state = j.state;
+    if (j.state !== 1) {
+      LG.note = j.state === 0 ? "measurements are off on the scope" : j.state === 2 ? "no new frame from the scope" : "this scope app has no fast measurements";
+      return;
+    }
+    logAdd(LG.log, Date.now(), LG.cols.map(c => { const a = j.ch[c.ch - 1]; return a ? a[PHX.indexOf(c.id)] : null; }));
+    LG.stopRow = gcfg.pause && LG.run === false;
+    LG.note = LG.stopRow ? "the scope stopped: this was the last row until it runs" : "";
+    if (LG.log.n >= LG.max) { lgStop(); LG.note = "the browser's limit of " + LG.max.toLocaleString("en") + " rows is reached: save the CSV and clear"; }
+  } catch (e) { LG.note = e.message; }
+  finally {
+    LG.busy = false;
+    lgInfo(); lgTable();
+    if (!document.hidden && $("#log").classList.contains("act")) lgDraw();
+    if (LG.on && LG.due) setTimeout(lgTick, 0);
+  }
+}
+/* the ticks come from a worker: browsers slow down timers of a page that is not shown, not those of a worker */
+function lgTimer(ms) {
+  if (LG.worker === null) {
+    try {
+      LG.worker = new Worker(URL.createObjectURL(new Blob(["let t;onmessage=e=>{clearInterval(t);if(e.data>0)t=setInterval(()=>postMessage(0),e.data)}"],
+                                                         { type: "text/javascript" })));
+      LG.worker.onmessage = () => lgTick();
+    } catch (e) { LG.worker = false; }
+  }
+  if (LG.worker) LG.worker.postMessage(ms);
+  else { clearInterval(LG.timer); LG.timer = ms > 0 ? setInterval(lgTick, ms) : null; }
+}
+function lgStop() { LG.on = false; lgTimer(0); lgInfo(); lgChips(); }
+$("#gstart").addEventListener("click", () => {
+  if (LG.on) { lgStop(); LG.note = ""; lgInfo(); return; }
+  if (!scpiOK) { toast("Needs SCPI: the scope app is not running (dsomod menu open?)"); return; }
+  if (!LG.log) {
+    LG.cols = lgCols();
+    if (!LG.cols.length) { toast("Pick at least one measurement and one channel"); return; }
+    LG.log = logNew(LG.cols.map(c => c.name)); LG.t0 = Date.now(); LG.saved = 0;
+    LG.max = Math.max(20000, Math.floor(4e6 / (LG.cols.length + 1)));
+  }
+  Object.assign(LG, { on: true, run: null, runAt: 0, stopRow: false, note: "", state: 1 });
+  lgTimer(gcfg.every); lgTick(); lgInfo(); lgChips(); lgAxes();
+});
+$("#gclr").addEventListener("click", () => {
+  if (LG.on || !LG.log) return;
+  if (LG.log.n > LG.saved && !confirm("Clear " + LG.log.n + " rows that were not saved as CSV?")) return;
+  LG.log = null; LG.cols = []; LG.note = ""; LG.state = 1; LG.hover = -1;
+  lgChips(); lgAxes(); lgTable(); lgInfo(); lgDraw();
+});
+$("#gcsv").addEventListener("click", () => {
+  if (!LG.log || !LG.log.n) { toast("No rows yet"); return; }
+  download(new Blob([logCsv(LG.log, LG.t0)], { type: "text/csv" }), "dsomod_weblog_" + stamp() + ".csv");
+  LG.saved = LG.log.n;
+});
+$("#gpng").addEventListener("click", () => $("#gc").toBlob(b => download(b, "dsomod_weblog_" + stamp() + ".png")));
+$("#gmon").addEventListener("click", () => scpi(":MEASure:ENABle ON").then(() => { LG.state = 1; lgInfo(); }).catch(e => toast(e.message)));
+$("#gevery").addEventListener("change", () => { gcfg.every = +$("#gevery").value; lgSave(); if (LG.on) lgTimer(gcfg.every); });
+$("#gpause").addEventListener("change", () => { gcfg.pause = $("#gpause").checked; lgSave(); });
+$("#gl").addEventListener("change", () => { gcfg.left = +$("#gl").value; lgSave(); lgTable(); lgDraw(); });
+$("#gr").addEventListener("change", () => { gcfg.right = +$("#gr").value; lgSave(); lgTable(); lgDraw(); });
+$("#gspan").addEventListener("change", () => { gcfg.span = +$("#gspan").value; lgSave(); lgDraw(); });
+window.addEventListener("beforeunload", ev => { if (LG.log && LG.log.n > LG.saved) { ev.preventDefault(); ev.returnValue = ""; } });
+
+function lgDraw() {
+  const cv = $("#gc"), [W, H, d] = fitCanvas(cv), g = cv.getContext("2d");
+  const ml = 70 * d, mr = 70 * d, mt = 22 * d, mb = 22 * d, PW = W - ml - mr, PH = H - mt - mb, L = LG.log;
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  g.font = (11 * d) + "px ui-monospace,Consolas,monospace";
+  LG.vx = null;
+  if (!L || !L.n) {
+    g.fillStyle = "#8a93a3";
+    g.fillText(L ? "Waiting for the first row…" : "Pick measurements on the right, then Start.", ml + 10 * d, mt + 20 * d);
+    return;
+  }
+  let x1 = LG.on ? Math.max(L.t[L.n - 1], Date.now()) : L.t[L.n - 1], x0 = gcfg.span ? x1 - gcfg.span : L.t[0];
+  if (x1 - x0 < 10000) x1 = x0 + 10000;
+  const X = t => ml + (t - x0) / (x1 - x0) * PW;
+  LG.vx = { x0, x1, ml: ml / d, pw: PW / d };
+  /* time grid: round steps of the local clock */
+  const span = (x1 - x0) / 1000, steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400];
+  const step = (steps.find(s => span / s <= 8) || 86400) * 1000, off = -new Date(x0).getTimezoneOffset() * 60000;
+  g.fillStyle = "#2a3342";
+  for (let t = Math.ceil((x0 + off) / step) * step - off; t <= x1; t += step) {
+    const x = Math.round(X(t));
+    for (let y = mt; y < mt + PH; y += 4 * d) g.fillRect(x, y, d, d);
+    const s = logTime(t).slice(11, step < 60000 ? 19 : 16), w = g.measureText(s).width;
+    g.fillStyle = "#8a93a3"; g.fillText(s, Math.min(W - w - 2 * d, Math.max(2 * d, x - w / 2)), H - 6 * d); g.fillStyle = "#2a3342";
+  }
+  g.strokeStyle = "#2a3342"; g.lineWidth = d; g.strokeRect(ml, mt, PW, PH);
+  const gap = 3 * Math.max(gcfg.every, lgStep()) + 1000;          /* a longer pause breaks the line */
+  [[0, gcfg.left], [1, gcfg.right]].forEach(([side, k]) => {
+    if (k < 0 || k >= L.c.length) return;
+    const pts = logPlot(L, k, x0, x1, Math.max(1, Math.round(PW)), gap), unit = LG.cols[k].unit;
+    let lo = Infinity, hi = -Infinity;
+    for (const p of pts) if (p) { if (p[1] < lo) lo = p[1]; if (p[1] > hi) hi = p[1]; }
+    g.fillStyle = GCOL[side];
+    const name = LG.cols[k].short;
+    if (side) g.fillText(name, W - mr - g.measureText(name).width, 15 * d); else g.fillText(name, ml, 15 * d);
+    if (!(lo <= hi)) return;
+    const pad = hi > lo ? (hi - lo) * 0.08 : Math.abs(lo) * 0.05 || 1;
+    lo -= pad; hi += pad;
+    const Y = v => mt + PH - (v - lo) / (hi - lo) * PH;
+    for (const v of niceTicks(lo, hi, 5)) {
+      const y = Math.round(Y(v)), s = eng(v, unit, 4);
+      if (!side) { g.fillStyle = "#2a3342"; for (let x = ml; x < ml + PW; x += 4 * d) g.fillRect(x, y, d, d); }
+      g.fillStyle = GCOL[side];
+      g.fillText(s, side ? W - mr + 5 * d : ml - 5 * d - g.measureText(s).width, y + 4 * d);
+    }
+    g.save(); g.beginPath(); g.rect(ml, mt, PW, PH); g.clip();
+    g.strokeStyle = GCOL[side]; g.lineWidth = 1.5 * d; g.beginPath();
+    const dots = [];
+    let pen = false;
+    pts.forEach((p, i) => {
+      if (!p) { pen = false; return; }
+      const x = X(p[0]), y = Y(p[1]);
+      if (pen) g.lineTo(x, y); else { g.moveTo(x, y); if (!pts[i + 1]) dots.push([x, y]); }
+      pen = true;
+    });
+    g.stroke();
+    g.fillStyle = GCOL[side];
+    for (const [x, y] of dots) g.fillRect(x - 1.5 * d, y - 1.5 * d, 3 * d, 3 * d);
+    g.restore();
+  });
+  if (LG.hover >= 0 && LG.hover < L.n) {
+    const x = Math.round(X(L.t[LG.hover]));
+    g.fillStyle = "#e6e9ef"; for (let y = mt; y < mt + PH; y += 6 * d) g.fillRect(x, y, d, 3 * d);
+  }
+}
+(function () {
+  const cv = $("#gc");
+  cv.addEventListener("mousemove", ev => {
+    const v = LG.vx, L = LG.log;
+    if (!v || !L || !L.n) return;
+    const b = cv.getBoundingClientRect(), t = v.x0 + (ev.clientX - b.left - v.ml) / v.pw * (v.x1 - v.x0);
+    let i = Math.min(L.n - 1, lowerBound(L.t.subarray(0, L.n), t));
+    if (i > 0 && t - L.t[i - 1] < L.t[i] - t) i--;
+    LG.hover = i;
+    $("#gread").textContent = logTime(L.t[i]) + "  " + [gcfg.left, gcfg.right].filter(k => k >= 0 && k < L.c.length)
+      .map(k => LG.cols[k].short + " " + eng(L.c[k][i], LG.cols[k].unit, 6)).join("  ");
+    lgDraw();
+  });
+  cv.addEventListener("mouseleave", () => { LG.hover = -1; $("#gread").textContent = ""; lgDraw(); });
+})();
+$("#gevery").value = gcfg.every; $("#gpause").checked = gcfg.pause; $("#gspan").value = gcfg.span;
+lgChips(); lgAxes(); lgTable(); lgInfo();
+$$("nav button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "log") setTimeout(() => { lgAxes(); lgTable(); lgDraw(); }, 0); }));
+window.addEventListener("resize", () => { if ($("#log").classList.contains("act")) lgDraw(); });
+setInterval(() => { if (LG.on && !document.hidden && $("#log").classList.contains("act")) lgDraw(); }, 1000);
 </script>
 </body>
 </html>
