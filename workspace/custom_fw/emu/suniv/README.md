@@ -315,7 +315,7 @@ Known registers (read and written registers are separate spaces):
 | write 0x7f | start the next capture (once per capture; once in Single) | `b5f44` |
 | write 0x50 | signal generator: bit 0 = output off (`:DDS:SWITch OFF`) | |
 | write 0x54:0x53:0x52 | signal generator phase increment, 48 bit: f = inc × 200 MHz / 2^48 | |
-| write 0x56, bulk `A9` | signal generator wave table, 4 × 2048 bytes, loaded when the waveform changes | |
+| write 0x56, bulk `A9` | signal generator wave table: 0x56 = 1, then 4 frames `A9 <1 in the first frame, then 0> <2048 bytes>`, then 0x56 = 0. One period, 4096 codes, 12-bit two's complement, little endian (phoenix's buffer at `0x9a00bc`; an ARB slot's sample u becomes (u + 2048) mod 4096). Loaded when the waveform or an ARB slot changes | `bc6ac`, `bc69c`, `bf2d4`, `bc6b8`, `77cc8` |
 | write 0x57 | signal generator amplitude; the scale comes from the generator calibration in the EEPROM (244 per Vpp with the emulator's EEPROM: 1.5 Vpp → 366) | |
 | write 0x58 / 0x59 | signal generator offset, after calibration | |
 
@@ -383,9 +383,14 @@ amplitude `sine-mv` (1.5 V), on CH2 a square between 0 V and `square-mv` (2 V), 
 * With `dut-fc-hz` set (`DUT_FC=`), the test signals follow the signal generator instead: CH1 is a
   sine at the frequency in 0x52–0x54 with the amplitude in 0x57 (`dds-lsb-per-vpp` per Vpp,
   default 244), 0 when 0x50 bit 0 is set; CH2 is the same sine through an RC low-pass with that
-  corner (gain 1/√(1 + (f/fc)²), phase −atan(f/fc)). The wave table and the offset are ignored:
-  the generator is always a sine around 0 V there. CH2 has no trigger in this mode. The frequency
-  is kept in mHz in 32 bits, so the model stops at 4.29 MHz.
+  corner (gain 1/√(1 + (f/fc)²), phase −atan(f/fc)). A wave table that is not a sine (Square,
+  Ramp, Exp, an ARB slot …: more than 3 codes rms from a fitted sine) is played instead: CH1 is
+  the table, interpolated, times the amplitude; CH2 is the table through the RC (each harmonic
+  times 1/(1 + j·k·f/fc), worked out again when the frequency or the table changes), and the
+  edge trigger fires where the table's codes cross the level. A sine table keeps the analytic
+  sine. `$X qom /machine/fpga wave` describes the last table. The offset is ignored: the
+  generator is always around 0 V there. CH2 has no trigger in this mode. The frequency is kept
+  in mHz in 32 bits, so the model stops at 4.29 MHz.
   Other registers read 0 (changed with `poke`).
 
 ```bash

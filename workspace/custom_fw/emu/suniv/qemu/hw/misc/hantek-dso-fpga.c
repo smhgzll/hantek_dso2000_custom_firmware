@@ -58,8 +58,10 @@
  * The generator is part of this FPGA: 0x54:0x53:0x52 = phase increment,
  * f = inc * 200 MHz / 2^48; 0x57 = amplitude, "dds-lsb-per-vpp" per Vpp
  * (244 with the emulator's EEPROM: 1.5 Vpp -> 366); 0x50 bit 0 = output
- * off. 0x56 and bulk writes (0xA9) load the wave table, which the model
- * ignores: the generator is always a sine here. No trigger on CH2 then.
+ * off. 0x56 and bulk writes (0xA9) load the wave table (fpga_wt_finish):
+ * a table that is not a sine (Square, Ramp, an ARB slot ...) is played
+ * on CH1 and, filtered by the RC, on CH2; for a sine the model keeps its
+ * analytic sine. The generator offset is not modelled. No trigger on CH2.
  * Everything else reads 0 unless set with "poke". debug=1 logs every
  * frame (identical frames in a row folded into one line).
  *
@@ -474,7 +476,127 @@ static void fpga_square(HantekDsoFpgaState *s, const FpgaInput *in,
 
 #define FPGA_W_DDS_CTRL     0x50    /* bit 0: generator output off */
 #define FPGA_W_DDS_INC      0x52    /* .. 0x54: phase increment, 48 bit */
+#define FPGA_W_DDS_TABLE    0x56    /* 1 while the wave table is loaded */
 #define FPGA_W_DDS_AMP      0x57
+#define FPGA_OP_TABLE       0xa9
+
+/*
+ * The generator's wave table. phoenix writes 0x56 = 1, sends 8192 bytes in
+ * 0xA9 frames ([A9, 1 in the first frame and 0 after, up to 2048 data
+ * bytes]) and writes 0x56 = 0 (bc6ac, bc69c -> bf2d4, bc6b8): its wave
+ * buffer at 0x9a00bc, one period of 4096 12-bit two's complement codes
+ * (0 = 0 V, 2047 = +Amp/2, 2049 = -Amp/2: phoenix's Sine, Square and Ramp
+ * as seen in its memory in the emulator; an ARB slot's unsigned sample u
+ * becomes (u + 2048) mod 4096, 0x77cc8). The byte order is taken from the
+ * data: the order in which every code is below 4096 (little endian).
+ */
+#define WT_N                HANTEK_FPGA_WT_LEN
+#define WT_SINE_CODES       3.0     /* rms from a fitted sine: still a sine */
+
+static void fpga_wt_finish(HantekDsoFpgaState *s)
+{
+    const uint8_t *b = s->wt_raw;
+    bool le_ok = true, be_ok = true;
+    double mean = 0, as = 0, ac = 0, res = 0;
+
+    if (s->wt_pos < 2 * WT_N) {
+        DPRINTF(s, 1, "wave table: only %u bytes, ignored", s->wt_pos);
+        return;
+    }
+    for (unsigned i = 0; i < WT_N; i++) {
+        le_ok &= (b[2 * i] | b[2 * i + 1] << 8) < 4096;
+        be_ok &= (b[2 * i] << 8 | b[2 * i + 1]) < 4096;
+    }
+    s->wt_be = !le_ok && be_ok;
+    for (unsigned i = 0; i < WT_N; i++) {
+        unsigned code = s->wt_be ? b[2 * i] << 8 | b[2 * i + 1]
+                                 : b[2 * i] | b[2 * i + 1] << 8;
+        int v = (code & 0x800) ? (int)(code & 0xfff) - 4096 : (int)(code & 0x7ff);
+        double w = CLAMP(v / 2047.0, -1.0, 1.0);
+
+        s->wt[i] = w;
+        mean += w;
+    }
+    mean /= WT_N;
+    for (unsigned i = 0; i < WT_N; i++) {
+        as += (s->wt[i] - mean) * sin(2 * M_PI * i / WT_N);
+        ac += (s->wt[i] - mean) * cos(2 * M_PI * i / WT_N);
+    }
+    as *= 2.0 / WT_N;
+    ac *= 2.0 / WT_N;
+    for (unsigned i = 0; i < WT_N; i++) {
+        double d = s->wt[i] - mean - as * sin(2 * M_PI * i / WT_N) -
+                   ac * cos(2 * M_PI * i / WT_N);
+        res += d * d;
+    }
+    s->wt_resid = sqrt(res / WT_N) * 2047;
+    s->wt_mean = mean;
+    s->wt_play = s->wt_resid > WT_SINE_CODES;
+    s->wt_loads++;
+    DPRINTF(s, 1, "wave table %u: %s, %.1f codes from a sine", s->wt_loads,
+            s->wt_play ? "played" : "a sine", s->wt_resid);
+}
+
+static double fpga_wt_at(const float *w, double phase)
+{
+    double p = phase * WT_N, fl = floor(p);
+    unsigned i = (unsigned)((int64_t)fl % WT_N);
+
+    return w[i] + (w[(i + 1) % WT_N] - w[i]) * (p - fl);
+}
+
+/* the table through the RC low-pass at the generator's frequency: each
+ * harmonic k times 1 / (1 + j k f / fc), the DC passes */
+static void fpga_wt_rc(HantekDsoFpgaState *s)
+{
+    static double c[WT_N], sn[WT_N];
+    static bool init;
+    double r = s->freq_mhz / 1000.0 / s->dut_fc_hz;
+
+    if (s->wt_rc_loads == s->wt_loads && s->wt_rc_mhz == s->freq_mhz &&
+        s->wt_rc_fc == s->dut_fc_hz) {
+        return;
+    }
+    if (!init) {
+        for (unsigned i = 0; i < WT_N; i++) {
+            c[i] = cos(2 * M_PI * i / WT_N);
+            sn[i] = sin(2 * M_PI * i / WT_N);
+        }
+        init = true;
+    }
+    for (unsigned i = 0; i < WT_N; i++) {
+        s->wt_rc[i] = s->wt_mean;
+    }
+    for (unsigned k = 1; k < WT_N / 2; k++) {
+        double re = 0, im = 0, hr, hi, d, yr, yi;
+
+        for (unsigned i = 0; i < WT_N; i++) {
+            unsigned m = (unsigned)((uint64_t)k * i % WT_N);
+
+            re += (s->wt[i] - s->wt_mean) * c[m];
+            im -= (s->wt[i] - s->wt_mean) * sn[m];
+        }
+        d = 1 + (k * r) * (k * r);
+        hr = 1 / d;
+        hi = -(double)k * r / d;          /* (k is unsigned) */
+        yr = (re * hr - im * hi) * 2 / WT_N;
+        yi = (re * hi + im * hr) * 2 / WT_N;
+        for (unsigned i = 0; i < WT_N; i++) {
+            unsigned m = (unsigned)((uint64_t)k * i % WT_N);
+
+            s->wt_rc[i] += yr * c[m] - yi * sn[m];
+        }
+    }
+    s->wt_rc_loads = s->wt_loads;
+    s->wt_rc_mhz = s->freq_mhz;
+    s->wt_rc_fc = s->dut_fc_hz;
+}
+
+/* the generator plays its table (dut-fc-hz mode, not a sine) */
+static bool fpga_wt_on(HantekDsoFpgaState *s)
+{
+    return s->dut_fc_hz && s->wt_play;
+}
 
 /* dut-fc-hz mode: the test signal follows the generator's registers */
 static void fpga_dut_update(HantekDsoFpgaState *s)
@@ -500,6 +622,17 @@ static uint8_t fpga_signal(HantekDsoFpgaState *s, unsigned ch, double t)
     FpgaInput in;
 
     fpga_input(s, ch, &in);
+    if (fpga_wt_on(s)) {
+        double v;
+
+        if (ch) {
+            fpga_wt_rc(s);
+            v = fpga_wt_at(s->wt_rc, phase);
+        } else {
+            v = fpga_wt_at(s->wt, phase);
+        }
+        return fpga_code(&in, s->sine_mv * 1e-3 * (v - (in.ac ? s->wt_mean : 0)));
+    }
     if (ch && s->dut_fc_hz) {
         double r = s->freq_mhz / 1000.0 / s->dut_fc_hz;
 
@@ -511,6 +644,29 @@ static uint8_t fpga_signal(HantekDsoFpgaState *s, unsigned ch, double t)
         return fpga_code(&in, phase < 0.5 ? hi : lo);
     }
     return fpga_code(&in, s->sine_mv * 1e-3 * sin(2 * M_PI * phase));
+}
+
+/* the edge trigger (below) on the wave table: the first place in a
+ * period where it fires, found by stepping through two periods of codes */
+static double fpga_wt_edge(HantekDsoFpgaState *s, const FpgaInput *in,
+                           bool rising, int arm, int fire)
+{
+    double amp = s->sine_mv * 1e-3, off = in->ac ? s->wt_mean : 0;
+    bool armed = false;
+
+    for (unsigned j = 0; j < 2 * WT_N; j++) {
+        int c = fpga_code(in, amp * (s->wt[j % WT_N] - off));
+
+        if (rising ? c < arm : c > arm) {
+            armed = true;
+        } else if (armed && (rising ? c >= fire : c <= fire)) {
+            if (j >= WT_N) {
+                return (double)(j - WT_N) / WT_N;
+            }
+            armed = false;
+        }
+    }
+    return -1;
 }
 
 /*
@@ -532,6 +688,9 @@ static double fpga_edge_phase(HantekDsoFpgaState *s, unsigned ch,
         return -1;                  /* (no trigger on the RC output) */
     }
     fpga_input(s, ch, &in);
+    if (!ch && fpga_wt_on(s)) {
+        return fpga_wt_edge(s, &in, rising, arm, fire);
+    }
     if (ch) {
         fpga_square(s, &in, &vlo, &vhi);
     }
@@ -772,6 +931,13 @@ static uint32_t fpga_transfer(SSIPeripheral *ss, uint32_t tx)
         if (pos == 2) {
             s->rd_value = v;                /* for the debug log */
         }
+    } else if (pos >= 2 && f[0] == FPGA_OP_TABLE && s->wt_loading) {
+        if (pos == 2 && f[1] == 1) {
+            s->wt_pos = 0;                  /* the first frame of a table */
+        }
+        if (s->wt_pos < HANTEK_FPGA_WT_BYTES) {
+            s->wt_raw[s->wt_pos++] = tx;
+        }
     } else if (pos >= FPGA_BULK_DATA && fpga_is_bulk_read(f[0])) {
         rx = fpga_sample(s, (f[1] << 16) | (f[2] << 8) | f[3],
                          pos - FPGA_BULK_DATA);
@@ -788,6 +954,13 @@ static void fpga_frame_end(HantekDsoFpgaState *s)
         if (f[1] == FPGA_W_DDS_CTRL || f[1] == FPGA_W_DDS_AMP ||
             (f[1] >= FPGA_W_DDS_INC && f[1] <= FPGA_W_DDS_INC + 2)) {
             fpga_dut_update(s);
+        }
+        if (f[1] == FPGA_W_DDS_TABLE && (f[3] & 1)) {
+            s->wt_loading = true;
+            s->wt_pos = 0;
+        } else if (f[1] == FPGA_W_DDS_TABLE && s->wt_loading) {
+            s->wt_loading = false;
+            fpga_wt_finish(s);
         }
         if (f[1] == FPGA_W_MODE || f[1] == FPGA_W_RESTART) {
             s->roll_t0 = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
@@ -839,6 +1012,8 @@ static void fpga_reset(DeviceState *dev)
     s->data_trig_addr = FPGA_RING_BYTES - 2 * FPGA_POST_SAMPLES;
     s->data_bps = 2;
     s->cap_done = true;                 /* until phoenix arms */
+    s->wt_loading = s->wt_play = false;
+    s->wt_pos = s->wt_loads = s->wt_rc_loads = 0;
 }
 
 static void fpga_realize(SSIPeripheral *ss, Error **errp)
@@ -884,6 +1059,28 @@ static char *fpga_get_poke(Object *obj, Error **errp)
     return g_string_free(str, false);
 }
 
+/* "wave": the last wave table phoenix loaded, for tests */
+static char *fpga_get_wave(Object *obj, Error **errp)
+{
+    HantekDsoFpgaState *s = HANTEK_DSO_FPGA(obj);
+    float mn = 1, mx = -1;
+
+    if (!s->wt_loads) {
+        return g_strdup("no table loaded");
+    }
+    for (unsigned i = 0; i < WT_N; i++) {
+        mn = MIN(mn, s->wt[i]);
+        mx = MAX(mx, s->wt[i]);
+    }
+    return g_strdup_printf("table %u (%s endian): %s, %.1f codes rms from a "
+                           "sine, min %.4f max %.4f mean %.4f, "
+                           "[0] %.4f [1024] %.4f [2048] %.4f [3072] %.4f",
+                           s->wt_loads, s->wt_be ? "big" : "little",
+                           s->wt_play ? "played" : "a sine (analytic sine kept)",
+                           s->wt_resid, mn, mx, s->wt_mean, s->wt[0],
+                           s->wt[1024], s->wt[2048], s->wt[3072]);
+}
+
 static bool fpga_get_acquire(Object *obj, Error **errp)
 {
     return HANTEK_DSO_FPGA(obj)->acquire;
@@ -924,6 +1121,7 @@ static void fpga_instance_init(Object *obj)
     object_property_add_uint16_ptr(obj, "status", &s->rreg[FPGA_R_STATUS],
                                    OBJ_PROP_FLAG_READWRITE);
     object_property_add_str(obj, "poke", fpga_get_poke, fpga_set_poke);
+    object_property_add_str(obj, "wave", fpga_get_wave, NULL);
 }
 
 static const Property fpga_props[] = {

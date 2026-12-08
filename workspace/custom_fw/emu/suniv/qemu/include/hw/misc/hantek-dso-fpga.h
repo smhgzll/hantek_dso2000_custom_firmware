@@ -40,6 +40,8 @@ struct HantekDsoFpgaCfgState {
 };
 
 #define HANTEK_FPGA_REGS        256
+#define HANTEK_FPGA_WT_BYTES    8192            /* generator table: 4096 codes */
+#define HANTEK_FPGA_WT_LEN      4096            /* one period */
 
 struct HantekDsoFpgaState {
     SSIPeripheral parent_obj;
@@ -67,6 +69,18 @@ struct HantekDsoFpgaState {
     bool data_trig_real;
     int32_t data_trig_addr;             /* its trigger sample's address */
     uint32_t data_bps;                  /* its bytes per sample: 2, 1 */
+    /* the generator's wave table (0x56 = 1, 0xA9 frames, 0x56 = 0) */
+    bool wt_loading;
+    uint32_t wt_pos;                    /* bytes received */
+    uint32_t wt_loads;                  /* tables taken */
+    uint8_t wt_raw[HANTEK_FPGA_WT_BYTES];
+    bool wt_play;                       /* not a sine: CH1 plays it */
+    bool wt_be;                         /* its codes are big endian */
+    double wt_resid;                    /* rms difference from a sine, codes */
+    float wt[HANTEK_FPGA_WT_LEN];       /* one period, -1..1 */
+    float wt_mean;
+    float wt_rc[HANTEK_FPGA_WT_LEN];    /* the same through the RC low-pass */
+    uint32_t wt_rc_mhz, wt_rc_fc, wt_rc_loads;  /* what wt_rc is for */
     uint32_t debug;
 };
 
