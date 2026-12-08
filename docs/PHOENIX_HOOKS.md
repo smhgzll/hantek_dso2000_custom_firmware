@@ -85,9 +85,9 @@ Before the first drawing, the first two words of `anolis_wave_plot_get_canvas_pi
 in the loaded libanolis must be `0xe92d47f0 0xe59070ac` (`push {r4-sl, lr}`,
 `ldr r7, [r0, #172]`). If they differ, the overlay stays off; phoenix is not affected.
 
-dsomod writes the overlay to `/tmp/dsomod-overlay` (`overlay.h`): four panels (the
-measurement logger's line, the Bode plot's graph, `dsomod overlay`, Math → Harmonics), each
-with its own writer. The file starts with its size, and povl.c maps it only when that is
+dsomod writes the overlay to `/tmp/dsomod-overlay` (`overlay.h`): five panels (the
+measurement logger's line, the Bode plot's graph, `dsomod overlay`, Math → Harmonics, the
+arbitrary waveform preview), each with its own writer. The file starts with its size, and povl.c maps it only when that is
 its own size: a `nograb.so` from another version draws nothing rather than the wrong
 panels. A panel is drawn only while
 its writer keeps stamping it (`ttl` seconds), so a writer that dies leaves nothing on the
@@ -122,6 +122,21 @@ works. Its answer ends with the measurements on the screen (Measure → Type), f
 list at `0x98ce90 + 0x40`; the measurement logger ([LOGGER.md](LOGGER.md)) uses it. The
 details are in the comment at the top of `pscpi.c`.
 
+**Binary blocks and the arbitrary waveform command.** A command may hold a definite-length
+block (`#<d><len>` and then `len` bytes, newlines included), up to 16 KiB a command.
+phoenix's `:DDS:ARB:DAC16:BIN` (`0x8c668`) appends its block to an 8192-byte buffer
+(`0x9aad64`, its fill level at `0x9aa440 + 0x920`) and does not check the length, so a
+longer block would overwrite what follows. pscpi.c searches the whole line for
+`DAC16:BIN` (any case) and refuses the line (nothing runs, no answer) when the block after
+it is longer than 8192 bytes, when the text is there twice, when no well-formed block
+follows it, or when a third table of 14 words (the command table's entry and the
+handler's code and literals) does not match. Otherwise it sets the fill level back to 0
+when the block would not fit after what an unfinished transfer left.
+`#CAPS` (not SCPI) answers `blocks arb` (`blocks` alone when the table did not match);
+an older `nograb.so` passes it to phoenix, which answers nothing. `dsomod arb` sends no
+block without `arb` ([AWG.md](AWG.md)). phoenix's own USB path (`/dev/usb_tmc`) has no
+such check and is not changed.
+
 ## Files phoenix is pointed to
 
 | Path | Written by | Why |
@@ -130,9 +145,10 @@ details are in the comment at the top of `pscpi.c`.
 | `/tmp/dsomod-menuext/log` | menuext.c | menu log, below 32 KB |
 | `/tmp/dsomod-toast` | `dsomod toast`, watchdog, Quick Save | one message for phoenix's toast; deleted when shown |
 | `/tmp/dsomod-safe-mode` | watchdog | read at startup: safe mode (above) |
-| `/tmp/dsomod-overlay` | `dsomod overlay`, the measurement logger, the Bode plot, Math → Harmonics (`ovl.c`) | mapped read-only by povl.c: what to draw in the wave area |
+| `/tmp/dsomod-overlay` | `dsomod overlay`, the measurement logger, the Bode plot, Math → Harmonics, `dsomod arb` (`ovl.c`) | mapped read-only by povl.c: what to draw in the wave area |
 | `/tmp/dsomod-overlay.log` | povl.c | at most 20 lines: hook state, plot sizes |
 | `@dsomod-scpi` (abstract unix socket) | pscpi.c | SCPI requests from `dsomod web` |
+| `/dso/app/home/wave/N.arb` | phoenix, after `:DDS:ARB:DAC16:BIN` from `dsomod arb` | phoenix's own files for the slots ARB1–ARB4; read back by dsomod to check the write ([AWG.md](AWG.md#how-it-works)) |
 
 ## Turning hooks off
 

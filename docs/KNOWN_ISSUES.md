@@ -128,6 +128,24 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
 * `.sr` files open in sigrok-cli 0.7.2 (libsigrok, the library PulseView uses); the
   PulseView window itself has not been tried.
 
+## Arbitrary waveforms
+
+* Not tested on a real scope yet. The emulator's generator plays the slot's samples
+  exactly; a real generator's DAC and output filter are not modelled, so how sharp edges
+  (`Exp Fall`, `Stairs`, `Trapezoid`) come out is not known. See [AWG.md](AWG.md#limits).
+* Writing a slot sets Wave to that slot, and the output changes at once. Switching to a
+  slot that has never been filled makes phoenix show "Please download data from the host
+  computer or get data from the U disk" until the block has arrived.
+* dsomod waits 1.5 s after it switches Wave before it sends the block. Without the wait,
+  phoenix's two table loads mixed in the emulator (2 of 3 writes). The wait was enough in
+  7 of 7 writes there; on a real scope it has not been measured.
+* `Arb Slot` does not follow Wave Gen → Wave; it shows its own choice.
+* Only the latest menu request waits to run: a shape for another slot within 1.2 s
+  replaces the first.
+* phoenix's own `:DDS:ARB:DAC16:BIN` from a PC over USB does not check the block's
+  length (an 8192-byte buffer). dsomod's network and console SCPI check it; phoenix's USB
+  path is phoenix's own and is not changed.
+
 ## Installation
 
 * `/etc/dsomod/dsomod.conf` is only written on the first install. An installation that

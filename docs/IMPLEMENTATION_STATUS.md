@@ -61,6 +61,7 @@ Last updated for version 0.6.0 (not released yet).
 | Measurement logger: the screen's measurements → CSV on the USB stick ([LOGGER.md](LOGGER.md)) | Measure → Logger, Log Every (page 2); `dsomod logger` | yes | not yet | 60-dsomod |
 | Bode plot: the generator swept, gain and phase of CH2/CH1 in the wave area, CSV on the USB stick ([BODE.md](BODE.md)); D models only | Wave Gen → Bode Plot (page 2), Bode Range (page 3); `dsomod bode` | yes (a modelled RC low-pass, `DUT_FC=`) | not yet | 60-dsomod |
 | Harmonics: THD, THD+N, harmonics 2–10 of CH1 or CH2 in the wave area ([HARMONICS.md](HARMONICS.md)) | Math → Harmonics (page 2; page 3 with FFT); `dsomod harmonics` | yes (the emulator's ideal sine and square, 4K memory) | not yet | 60-dsomod |
+| Arbitrary waveforms: 12 shapes, one period of CH1, a CSV file or a formula into the generator's ARB1–ARB4 ([AWG.md](AWG.md)); D models only | Wave Gen → Arb Slot, Arb Shape, CH1 to Arb, USB to Arb (page 3); `dsomod arb` | yes (the emulator's generator plays the table on CH1, through the RC on CH2) | not yet | 60-dsomod |
 
 ### Notes on the new items
 
@@ -279,6 +280,18 @@ script (7 minutes, 156 MB on the emulated stick).
   (its FPGA model makes 4K captures). Twice in 4 tries, a record read after 400K → 4K → 40K
   never ended, and phoenix's UI froze until phoenix was restarted
   ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch)).
+* **Arbitrary waveforms**, `DUT_FC=1000`, 4K memory. The emulator's FPGA model now plays
+  the generator's table. A slot written by dsomod reached the generator as written
+  (`Gauss`, `Cardiac`, `Trapezoid` with the expected means). `Sine+H3` at 1 kHz: H3 at
+  −20.3 dBc on CH1 and −26.7 dBc after the RC on CH2 (theory −20.0 and −27.0). One period
+  of CH1 captured back into another slot correlated 0.9990 with the original. From the
+  menu: Arb Slot, three quick Arb Shape presses (only the last shape written), CH1 to Arb
+  (the generator set to 1 kHz, 1.52 Vpp, 0 mV) and USB to Arb, each with its message and
+  preview. nograb.so's check of the block: too long, twice in a line, malformed and after
+  `;` refused, phoenix's buffer never overrun. `make test-native` passed. Details in
+  [AWG.md](AWG.md#tested-in-the-emulator).
+* Found while testing: phoenix's slots are unsigned (2048 = 0 V), not signed; a block
+  sent right after `:DDS:TYPE` mixed two table loads (dsomod now waits 1.5 s).
 
 ### Test results, 0.6.0 additions
 
@@ -347,7 +360,6 @@ first known obstacle are noted.
 | FFT / DSP extensions | Math | no FPU (soft float, 408 MHz); phoenix's FFT path is not mapped |
 | Segmented capture | Acquire | FPGA capture model not known beyond what the emulator needs (persistence: phoenix has it, Display → Persist) |
 | Pass/fail additions | Utility → Pass/Fail | phoenix has its own pass/fail test (mask, messages, stop on fail); what to add is not decided |
-| AWG waveform editor | Generator | phoenix's arbitrary-wave file format not studied |
 | Trigger and cursor additions | Trigger / Cursor | FPGA trigger registers beyond edge are not known |
 | Community USB fix | separate package | studied, not built; see [COMMUNITY_MODS.md](COMMUNITY_MODS.md). It deletes user data; a narrower fix needs someone with the problem to test it. |
 | MQTT | dsomod menu → Network | — |

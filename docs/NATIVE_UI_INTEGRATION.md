@@ -47,6 +47,10 @@ there yet, or that only shows "not implemented", is not allowed.
 | Measure (page 2) | `Logger` | choice Off/On | writes the measurements on the screen to a CSV file on the USB stick; the overlay shows the file and the rows ([LOGGER.md](LOGGER.md)) | 60-dsomod |
 | Measure (page 2) | `Log Every` | choice 1 s … 60 s | time between the logger's rows | 60-dsomod |
 | Wave Gen (page 2) | `Bode Plot` | choice Off/On | sweeps the signal generator and plots the gain and phase of CH2 against CH1 in the wave area; Off cancels a sweep or takes the plot away ([BODE.md](BODE.md)) | 60-dsomod |
+| Wave Gen (page 3) | `Arb Slot` | choice ARB1–ARB4 | the arbitrary waveform slot the next three items write; the message says what it holds ([AWG.md](AWG.md)) | 60-dsomod |
+| Wave Gen (page 3) | `Arb Shape` | choice `-` and 12 shapes | writes the shape into the slot 1.2 s after the last press and sets Wave to it | 60-dsomod |
+| Wave Gen (page 3) | `CH1 to Arb` | button | one period of CH1 into the slot; the generator's frequency, amplitude and offset follow CH1 | 60-dsomod |
+| Wave Gen (page 3) | `USB to Arb` | button | `arbN.csv` from the USB stick into the slot | 60-dsomod |
 | Wave Gen (page 3) | `Bode Range` | choice 100-100k, 10-10k, 1k-1M, 10-1M | the Bode sweep's frequencies (Hz) | 60-dsomod |
 | Math (page 2) | `Harmonics` | choice Off/CH1/CH2 | THD, THD+N and the harmonics 2–10 of a channel, live in a box at the top left of the wave area ([HARMONICS.md](HARMONICS.md)) | 60-dsomod |
 | Math with operator FFT (page 3) | `Harmonics` | choice Off/CH1/CH2 | the same item and setting: with FFT, phoenix uses another menu file | 60-dsomod |
@@ -58,8 +62,8 @@ menu file per decode type (`trig_decode_uart_menu.xml`, `_lin_`, `_can_`, `_spi_
 of each. phoenix's Measure menu has eight items (Source, Type, DVM, Statistics, Clear All;
 All Measure, Settings, Gate); Logger and Log Every fill its second page. phoenix's Wave
 Gen menu has eight (Wave, Frequency, Amplitude, Offset, Recall; Duty, Impedance,
-Modulation); Bode Plot is the last item of its second page, and Bode Range is alone on a
-third page. Wave Gen opens on the page it was left on. phoenix's Math menu has five items
+Modulation); Bode Plot is the last item of its second page. The third page holds Arb Slot,
+Arb Shape, CH1 to Arb, USB to Arb and Bode Range. Wave Gen opens on the page it was left on. phoenix's Math menu has five items
 (Operator, Source 1, Source 2, Offset, Scale), so Harmonics is alone on page 2. With the
 FFT operator, phoenix shows another menu file with ten items (Operator, Source, Center,
 Span, Ref Level; Scale, Vertical Units, Window, Show-Only, AutoScale), and Harmonics is
@@ -143,7 +147,7 @@ item
 menu   = utility_menu.xml           # the phoenix menu file (name only)
 type   = choose                     # button (default) or choose
 text   = Network                    # label, up to 31 characters, no < > & "
-units  = Off,On                     # choose: the shown choices (2 to 8)
+units  = Off,On                     # choose: the shown choices (2 to 16)
 values = 0,1                        # choose: the value of each choice (default: the labels)
 state  = /etc/dsomod/network.conf ENABLED   # choose: KEY=VALUE file and key that hold the setting
 default = 1                         # choose: the value when the key is missing
@@ -174,7 +178,8 @@ units, or a units/values count mismatch.
   stderr both go to the toast.
 * For a choose item, it gets the new value through `{}`. After it ends, the item shows
   what the state file now says. If the command refused the change, the item goes back to
-  the old choice.
+  the old choice. The other choice items of the same menu are read again too, so a
+  command may change their state (Arb Slot sets what Arb Shape shows).
 
 `dsomod native ...` ([native.c](../workspace/custom_fw/src/dsomod/native.c)) holds the
 commands of the current items. New built-in commands belong there.

@@ -30,8 +30,18 @@ suniv emulator only.
   6 dB of the noise floor are shown as `<` the floor. It warns about clipping, too few
   periods, harmonics above half the sample rate, and records over 40K points (not read).
   `dsomod harmonics` from a console. See [docs/HARMONICS.md](docs/HARMONICS.md).
+* **Arbitrary waveforms** (D models): Wave Gen → **Arb Slot**, **Arb Shape**, **CH1 to
+  Arb** and **USB to Arb** (page 3) fill the generator's ARB1–ARB4 slots from the scope:
+  12 shapes (Sinc, Gauss, Lorentz, Exp Fall, Half Rect, Full Rect, Trapezoid, Stairs,
+  Damped, Cardiac, AM, Sine+H3), one period of CH1 (the generator's frequency, amplitude
+  and offset follow it), or `arbN.csv` from the USB stick. A preview of the slot is shown
+  in the wave area. `dsomod arb` from a console also takes a formula, a CSV file, CH2 or
+  several periods, and exports a slot as CSV or as phoenix's `.arb` file. See
+  [docs/AWG.md](docs/AWG.md).
 * The emulator can put an RC low-pass between the generator and CH2 (`DUT_FC=<Hz>`). Its
-  FPGA model now follows the generator's frequency, amplitude and on/off registers.
+  FPGA model now follows the generator's frequency, amplitude and on/off registers, and
+  plays the generator's wave table when it is not a sine (on CH1, and through the RC on
+  CH2).
 
 ### Changed
 
@@ -41,6 +51,12 @@ suniv emulator only.
 
 * `#MEAS` (`nograb.so`'s fast measurement command) ends its answer with the list of
   measurements on the screen. The web page ignores the extra bytes.
+* `nograb.so`'s SCPI passes binary blocks (`#<d><len>...`) to phoenix, up to 16 KiB a
+  command. A `:DDS:ARB:DAC16:BIN` block is checked first: phoenix copies it into an
+  8192-byte buffer without checking its length, so a longer or malformed one is refused.
+  `#CAPS` tells which of these the running `nograb.so` can do.
+* After a menu command, the other choice items of the same menu show their state file
+  again. A choice item may have up to 16 choices (was 8).
 
 ## 0.6.0 (not released yet)
 

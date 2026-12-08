@@ -31,7 +31,7 @@ overlay ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-overlay-povlc)).
 
 ## Use
 
-1. **Wave Gen → Bode Range** (page 3) picks the frequencies: `100-100k` (the default),
+1. **Wave Gen → Bode Range** (page 3, the last item) picks the frequencies: `100-100k` (the default),
    `10-10k`, `1k-1M` or `10-1M`. Each range has 10 points per decade.
 2. **Wave Gen → Bode Plot** (page 2): `On`. The sweep starts in the background. The plot
    grows point by point. The second line of the plot says which point is being measured

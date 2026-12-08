@@ -114,12 +114,12 @@ Some of these phoenix already has. dsomod adds only what is missing.
 | Acquire additions | phoenix has Normal, Average, Peak, High resolution, 4K–8M points; nothing planned yet |
 | Persistence | phoenix has it: Display → Persist (page 2): Off, Infinite, 1, 5, 10, 30 s; nothing added |
 | Bode plot | done: Wave Gen → Bode Plot, Bode Range; the plot in the wave area, CSV on the USB stick ([BODE.md](BODE.md)) |
-| AWG editor | phoenix has the slots arb1–arb4; an editor: not done |
+| AWG editor | done: Wave Gen → Arb Slot, Arb Shape, CH1 to Arb, USB to Arb; 12 shapes, one period of CH1, a CSV file, a formula from the console ([AWG.md](AWG.md)). A web editor: phase 6 |
 
 ### Phase 6: web analyzer
 
 Binary waveform API, waveform drawing in the browser, FFT, waterfall, virtual channels,
-reports, an SDK.
+reports, an SDK, an editor for the arbitrary waveforms.
 
 ### Phase 7: experiments
 
