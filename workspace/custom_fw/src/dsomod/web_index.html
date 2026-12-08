@@ -126,6 +126,14 @@ aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;ove
 .vrow input{flex:1;min-width:0;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 7px;font:13px ui-monospace,Consolas,monospace}
 .verr{color:var(--err);font-size:12px;margin-left:80px}
 #anotes{width:100%;min-height:220px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit;resize:vertical}
+#we{height:400px;cursor:crosshair;touch-action:none}#wh{height:170px}
+.win{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 7px}
+input.win{flex:1;min-width:0;font:13px ui-monospace,Consolas,monospace}
+#wname{flex:0 1 280px;font:inherit}
+select.win{flex:1;min-width:0}
+#wmsg.bad,#wtrinfo.bad{color:var(--err)}
+#weread{left:auto;right:8px;bottom:auto;top:6px}
+.wfoot{padding:0 10px 10px;border-top:1px solid var(--line)}
 
 /* SCPI */
 .scpi{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:12px;align-items:start}
@@ -175,6 +183,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
   <nav>
     <button data-tab="scope" class="act">Scope</button>
     <button data-tab="ana">Analyzer</button>
+    <button data-tab="arb" id="arbtab">Arb</button>
     <button data-tab="scpi">SCPI</button>
     <button data-tab="colors">Colors</button>
     <button data-tab="info">Info</button>
@@ -325,6 +334,74 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    <div class="qane" id="q-nt"><textarea id="anotes" placeholder="Notes for the report"></textarea>
      <p class="note">Report: one HTML file with these notes, the scope's screen, the plots, the values in view, the FFT peaks and the
        scope's settings. Open it and print it to PDF if you need one. It holds the model and the dsomod version, not the serial number.</p></div>
+  </aside>
+ </div>
+</section>
+
+<section id="arb">
+ <div class="work">
+  <div class="left">
+   <div class="atool">
+     <select id="wslot" title="The generator's slot"></select>
+     <button class="btn sm" id="wload" title="Put the slot's wave into the editor">Load slot</button>
+     <span class="note" id="wsinfo"></span><span class="sp"></span>
+     <button class="btn sm" id="wundo" title="Undo (Ctrl+Z)">Undo</button>
+     <button class="btn sm" id="wcsv" title="The wave as CSV, one value per line, -1..1 (USB to Arb reads it back)">CSV</button>
+     <button class="btn sm" id="warbf" title="The wave as a slot file, the way phoenix keeps it (N.arb)">.arb</button>
+   </div>
+   <div class="plot"><canvas id="we"></canvas><div class="pread" id="weread"></div></div>
+   <div class="atool"><b class="note">Harmonics</b><span class="note" id="whinfo"></span></div>
+   <div class="plot"><canvas id="wh"></canvas></div>
+   <div class="atool">
+     <input id="wname" class="win" placeholder="Name (shown in the slot's status)" maxlength="60">
+     <button class="btn pri" id="wwrite">Write to ARB1</button>
+     <label class="note" id="wgenl" hidden><input type="checkbox" id="wgen" checked> and set the generator to <span id="wgent"></span></label>
+     <span class="note" id="wmsg"></span>
+   </div>
+  </div>
+  <aside>
+   <div class="qtabs"><button data-q="wm" class="act">Make</button><button data-q="wd">Edit</button></div>
+   <div class="qane act" id="q-wm">
+     <div class="grp"><h3>Built-in shape</h3>
+       <div class="vrow"><select id="wshape" class="win"></select><button class="btn sm" id="wshapego">Use</button></div>
+       <p class="note" id="wshapewhat"></p></div>
+     <div class="grp"><h3>Formula of x</h3>
+       <div class="vrow"><input id="wexpr" class="win" spellcheck="false"><button class="btn sm" id="wexprgo">Use</button></div>
+       <div class="verr" id="wexprerr"></div>
+       <p class="note">x goes 0..1 over one period. <kbd>+ - * / % ^</kbd>, comparisons (1 or 0), <kbd>pi e</kbd>;
+         <kbd>sin cos tan asin acos atan sinh cosh tanh exp ln log10 sqrt abs sgn floor ceil round frac</kbd>,
+         <kbd>sinc gauss rect tri saw sq</kbd>, <kbd>min max pow atan2</kbd> (two values), <kbd>rnd()</kbd> noise.
+         Made on the scope, the same as <kbd>dsomod arb write N -e</kbd>.</p></div>
+     <div class="grp"><h3>File</h3>
+       <input type="file" id="wfile" accept=".csv,.txt,.arb">
+       <p class="note">CSV or text: the last number on each line, 2 to 1,000,000 values, one period (resampled to 4096).
+         .arb: a slot file (from the .arb button or the scope's <kbd>/dso/app/home/wave</kbd>).</p></div>
+     <div class="grp"><label class="note"><input type="checkbox" id="wfull" checked> scale min..max to the full range (formula, file)</label></div>
+     <div class="grp"><h3>From the Analyzer</h3>
+       <div class="vrow"><select id="wtr" class="win"></select><button class="btn sm" id="wtrgo">Use</button></div>
+       <p class="note">The samples between cursors A and B when both are set (mark one period), else those in view, scaled to the
+         full range. The frequency, amplitude and offset to match them are offered for the generator.</p>
+       <div class="note" id="wtrinfo"></div></div>
+   </div>
+   <div class="qane" id="q-wd">
+     <div class="grp"><h3>Draw</h3><p class="note">Drag over the wave to draw it. Shift+drag: a straight line. Ctrl+Z: undo.</p></div>
+     <div class="grp"><h3>Whole wave</h3><div class="chips" id="wops">
+       <button class="chip" data-op="norm" title="min..max to the full range">Normalize</button>
+       <button class="chip" data-op="inv" title="Upside down">Invert</button>
+       <button class="chip" data-op="rev" title="Back to front">Reverse</button>
+       <button class="chip" data-op="smooth" title="Moving average of 32 samples (over the period's end)">Smooth</button>
+       <button class="chip" data-op="dc" title="Subtract the mean">Remove DC</button>
+       <button class="chip" data-op="shift" title="A quarter period later">Shift &frac14;</button>
+       <button class="chip" data-op="twice" title="Two periods in one">&times;2 cycles</button>
+       <button class="chip" data-op="half" title="Half the amplitude">&times;&frac12;</button>
+       <button class="chip" data-op="dbl" title="Twice the amplitude (values past the edge are cut when written)">&times;2</button>
+       <button class="chip" data-op="zero" title="0 V">Zero</button></div></div>
+     <div class="grp"><h3>Values</h3><table class="ct" id="wstat"></table>
+       <p class="note">Relative to the generator's amplitude: 1 = +Amp/2. THD: harmonics 2 to 32 against the first.</p></div>
+   </div>
+   <div class="wfoot"><p class="note">Writing sets the generator's Wave to the slot and
+     replaces what the slot holds; phoenix saves it and keeps it after a restart. The scope shows the wave for a few seconds.
+     The amplitude, frequency and offset are Wave Gen's own settings.</p></div>
   </aside>
  </div>
 </section>
@@ -1070,6 +1147,7 @@ async function loadStatus() {
     scpiOK = !!s.scpi;
     isD = !s.model || /D/i.test(s.model.replace(/^DSO/i, ""));
     $("#gentab").hidden = !isD;
+    $("#arbtab").hidden = !isD;
     if (!built || was !== scpiOK) {
       built = true;
       if (scpiOK) { buildPane(SETTINGS, $("#setbody"), ctls.set = []); buildPane(GEN, $("#genbody"), ctls.gen = []); }
@@ -1341,6 +1419,71 @@ function veval(e, env) {
     case "pp": { let lo = Infinity, hi = -Infinity; for (let i = 0; i < L; i++) { if (x[i] < lo) lo = x[i]; if (x[i] > hi) hi = x[i]; } return hi - lo; }
   }
   throw new Error("unknown function " + e.f);
+}
+
+/* Arb editor (docs/WEB_AWG.md): a wave is 4096 values, -1..1 = -Amp/2..+Amp/2;
+ * a slot holds u = 0..4095 (2048 = 0 V) as u16 little endian */
+const ARB_N = 4096, ARB_FULL = 2047;
+function arbToBytes(v) {
+  const b = new Uint8Array(2 * ARB_N);
+  let clipped = 0;
+  for (let i = 0; i < ARB_N; i++) {
+    let x = v[i];
+    if (x !== x) x = 0;                                          /* NaN */
+    else if (x > 1) { x = 1; clipped++; }
+    else if (x < -1) { x = -1; clipped++; }
+    const u = Math.round(x * ARB_FULL) + 2048;
+    b[2 * i] = u & 255; b[2 * i + 1] = u >> 8;
+  }
+  return { b, clipped };
+}
+function arbFromBytes(b, off) {
+  const v = new Float64Array(ARB_N);
+  off = off || 0;
+  for (let i = 0; i < ARB_N; i++) v[i] = ((b[off + 2 * i] | b[off + 2 * i + 1] << 8) - 2048) / ARB_FULL;
+  return v;
+}
+/* n values, one period -> 4096: linear between them (periodic) when fewer,
+ * the average of each stretch when more (as arb.c's resample) */
+function arbResample(a) {
+  const n = a.length, out = new Float64Array(ARB_N);
+  for (let i = 0; i < ARB_N; i++) {
+    if (n <= ARB_N) {
+      const pos = i * n / ARB_N, j = Math.floor(pos), f = pos - j;
+      out[i] = a[j % n] * (1 - f) + a[(j + 1) % n] * f;
+    } else {
+      const lo = Math.floor(i * n / ARB_N), hi = Math.max(lo + 1, Math.floor((i + 1) * n / ARB_N));
+      let s = 0;
+      for (let j = lo; j < hi; j++) s += a[j];
+      out[i] = s / (hi - lo);
+    }
+  }
+  return out;
+}
+/* min..max -> -1..1; null when flat */
+function arbNormalize(v) {
+  let lo = Infinity, hi = -Infinity;
+  for (const x of v) { if (x < lo) lo = x; if (x > hi) hi = x; }
+  if (!(hi - lo > 1e-12)) return null;
+  return v.map(x => 2 * (x - lo) / (hi - lo) - 1);
+}
+/* the last number on each line ('.' decimal point), as arb.c reads a CSV */
+function csvValues(text) {
+  const out = [], re = /[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(re);
+    if (m) out.push(parseFloat(m[m.length - 1]));
+  }
+  return out;
+}
+/* harmonics 0..K of one period: peak amplitudes (h[0]: the mean, signed) */
+function harmonics(v, K) {
+  const re = Float64Array.from(v), im = new Float64Array(v.length);
+  fft(re, im);
+  const h = new Float64Array(K + 1);
+  h[0] = re[0] / v.length;
+  for (let k = 1; k <= K; k++) h[k] = 2 * Math.hypot(re[k], im[k]) / v.length;
+  return h;
 }
 /* ana:pure end */
 
@@ -1748,8 +1891,9 @@ $("#fhold").addEventListener("click", () => { $("#fhold").classList.toggle("pri"
 $("#fwf").addEventListener("click", () => { const on = $("#fwf").classList.toggle("pri"); $("#wfbox").hidden = !on; if (on) { clearWf(); A.wfSeq = -1; } });
 $("#fclr").addEventListener("click", () => { A.specs = []; A.hold = null; clearWf(); updateFFT(false); });
 $$(".qtabs button").forEach(b => b.addEventListener("click", () => {
-  $$(".qtabs button").forEach(x => x.classList.toggle("act", x === b));
-  $$(".qane").forEach(p => p.classList.toggle("act", p.id === "q-" + b.dataset.q));
+  const box = b.closest("aside");
+  box.querySelectorAll(".qtabs button").forEach(x => x.classList.toggle("act", x === b));
+  box.querySelectorAll(".qane").forEach(p => p.classList.toggle("act", p.id === "q-" + b.dataset.q));
 }));
 window.addEventListener("resize", () => { if ($("#ana").classList.contains("act")) { drawWave(); drawSpec(); } });
 (async function anaLoop() {
@@ -1815,6 +1959,320 @@ async function makeReport() {
 }
 $("#arep").addEventListener("click", () => makeReport().catch(e => toast(e.message)));
 $$("nav button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "ana") setTimeout(() => { drawWave(); drawSpec(); }, 0); }));
+</script>
+<script>
+"use strict";
+
+/* ---------------------------------------------------------------- Arb editor */
+const AW = { v: null, undo: [], st: null, gen: null, pen: null, hover: null, auto: "", started: false };
+function awStore() { store.set("arbw", Array.from(AW.v, x => Math.round(x * 1e5) / 1e5)); }
+function awPush() { AW.undo.push(Float64Array.from(AW.v)); if (AW.undo.length > 30) AW.undo.shift(); }
+function awName(n) {                                   /* the name follows the source until it is typed */
+  const el = $("#wname");
+  if (!el.value || el.value === AW.auto) el.value = n;
+  AW.auto = n;
+  store.set("arbname", [el.value, AW.auto]);
+}
+$("#wname").addEventListener("change", () => store.set("arbname", [$("#wname").value, AW.auto]));
+function awSet(v, name, gen) {
+  if (AW.v) awPush();
+  AW.v = v; AW.gen = gen || null;
+  awName(name);
+  awGenUI();
+  awChanged();
+}
+function awChanged() { awStore(); awDraw(); awHarm(); awStats(); }
+function awGenUI() {
+  const g = AW.gen;
+  $("#wgenl").hidden = !g;
+  if (g) $("#wgent").textContent = eng(g.f, "Hz", 5) + ", " + eng(g.vpp, "V", 4) + "pp, offset " + eng(Math.abs(g.mid) < 5e-4 ? 0 : g.mid, "V", 3);
+}
+const awY = (H, d) => v => H / 2 - v / 1.2 * (H / 2 - 2 * d);
+function awDraw() {
+  const cv = $("#we"), [W, H, d] = fitCanvas(cv), g = cv.getContext("2d"), Y = awY(H, d);
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  g.fillStyle = "rgba(229,83,75,.10)"; g.fillRect(0, 0, W, Y(1)); g.fillRect(0, Y(-1), W, H - Y(-1));
+  g.fillStyle = "#3a4250";
+  for (let i = 1; i < 8; i++) { const x = Math.round(W * i / 8); for (let y = 0; y < H; y += 4 * d) g.fillRect(x, y, d, d); }
+  for (const v of [-0.5, 0, 0.5]) { const y = Math.round(Y(v)); for (let x = 0; x < W; x += 4 * d) g.fillRect(x, y, d, d); }
+  g.fillStyle = "#7b6320";
+  for (const v of [-1, 1]) { const y = Math.round(Y(v)); for (let x = 0; x < W; x += 8 * d) g.fillRect(x, y, 4 * d, d); }
+  g.strokeStyle = "#2a3342"; g.lineWidth = d; g.strokeRect(0, 0, W, H);
+  g.font = (11 * d) + "px ui-monospace,Consolas,monospace";
+  if (!AW.v) return;
+  const v = AW.v, spp = ARB_N / W;
+  g.strokeStyle = "#7fd17f"; g.lineWidth = 1.5 * d; g.beginPath();
+  if (spp > 1) {
+    for (let px = 0; px < W; px++) {
+      const s = Math.floor(px * spp), e = Math.max(s + 1, Math.floor((px + 1) * spp));
+      let lo = Infinity, hi = -Infinity;
+      for (let i = s; i < e && i < ARB_N; i++) { if (v[i] < lo) lo = v[i]; if (v[i] > hi) hi = v[i]; }
+      if (px) g.lineTo(px, Y(hi)); else g.moveTo(px, Y(hi));
+      if (lo !== hi) g.lineTo(px, Y(lo));
+    }
+  } else for (let i = 0; i < ARB_N; i++) { const x = (i + 0.5) / spp; if (i) g.lineTo(x, Y(v[i])); else g.moveTo(x, Y(v[i])); }
+  g.stroke();
+  label(g, "+Amp/2", 6 * d, Y(1) - 4 * d, d, "#c9a227");
+  label(g, "0", 6 * d, Y(0) - 4 * d, d, "#8a93a3");
+  label(g, "-Amp/2", 6 * d, Y(-1) + 15 * d, d, "#c9a227");
+  label(g, "1 period, 4096 samples", W - 6 * d, H - 6 * d, d, "#8a93a3", true);
+}
+function awHarm() {
+  const cv = $("#wh"), [W, H, d] = fitCanvas(cv), g = cv.getContext("2d");
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  if (!AW.v) return;
+  const K = 32, h = harmonics(AW.v, K), top = 0, bot = -80, pad = 28 * d, bw = (W - pad) / K;
+  const Y = db => 6 * d + (top - Math.max(bot, Math.min(top, db))) / (top - bot) * (H - 24 * d);
+  g.font = (10 * d) + "px ui-monospace,Consolas,monospace";
+  g.fillStyle = "#3a4250";
+  for (let db = top; db >= bot; db -= 20) { const y = Math.round(Y(db)); for (let x = pad; x < W; x += 4 * d) g.fillRect(x, y, d, d); g.fillStyle = "#8a93a3"; g.fillText(String(db), 2 * d, y + 4 * d); g.fillStyle = "#3a4250"; }
+  for (let k = 1; k <= K; k++) {
+    const db = dbv(h[k]), x = pad + (k - 1) * bw;
+    g.fillStyle = k === 1 ? "#7fd17f" : "#4dd0e1";
+    if (db > bot) g.fillRect(x + bw * 0.15, Y(db), bw * 0.7, Y(bot) - Y(db));
+    if (k === 1 || k % 4 === 0) { g.fillStyle = "#8a93a3"; g.fillText(String(k), x + bw * 0.2, H - 4 * d); }
+  }
+  let s2 = 0;
+  for (let k = 2; k <= K; k++) s2 += h[k] * h[k];
+  const thd = h[1] > 1e-9 ? Math.sqrt(s2) / h[1] : null;
+  $("#whinfo").textContent = "dB of +Amp/2, harmonics 1–32 · THD " + (thd === null ? "—" : (100 * thd).toPrecision(3) + " % (" + dbv(thd).toFixed(1) + " dB)") +
+    " · DC " + h[0].toFixed(3);
+  AW.thd = thd;
+}
+function awStats() {
+  const v = AW.v;
+  if (!v) { $("#wstat").innerHTML = ""; return; }
+  const s = stats(v, 0), cut = arbToBytes(v).clipped, peak = Math.max(Math.abs(s.min), Math.abs(s.max));
+  const row = (k, x) => "<tr><td>" + k + "</td><td>" + esc(x) + "</td></tr>";
+  $("#wstat").innerHTML = row("Min", s.min.toFixed(4)) + row("Max", s.max.toFixed(4)) + row("Mean (DC)", s.mean.toFixed(4)) +
+    row("RMS", s.rms.toFixed(4)) + row("Crest factor", s.rms > 1e-9 ? (peak / s.rms).toFixed(3) : "—") +
+    row("THD", AW.thd === null || AW.thd === undefined ? "—" : (100 * AW.thd).toPrecision(3) + " %") +
+    row("Cut when written", cut ? cut + " samples past ±1" : "none");
+}
+
+/* drawing: i = sample (float), v = -1..1 */
+function awPt(e) {
+  const cv = $("#we"), r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1, H = cv.height;
+  const y = (e.clientY - r.top) * d, v = (H / 2 - y) / (H / 2 - 2 * d) * 1.2;
+  return { i: Math.max(0, Math.min(ARB_N - 1, (e.clientX - r.left) / r.width * ARB_N)), v: Math.max(-1, Math.min(1, v)) };
+}
+function awPaint(a, b) {
+  if (a.i > b.i) [a, b] = [b, a];
+  const i0 = Math.round(a.i), i1 = Math.round(b.i);
+  for (let i = i0; i <= i1; i++) AW.v[i] = i1 === i0 ? b.v : a.v + (b.v - a.v) * (i - i0) / (i1 - i0);
+}
+$("#we").addEventListener("pointerdown", e => {
+  if (e.button !== 0 || !AW.v) return;
+  $("#we").setPointerCapture(e.pointerId);
+  awPush();
+  const p = awPt(e);
+  AW.pen = { last: p, start: p, base: e.shiftKey ? Float64Array.from(AW.v) : null };
+  awPaint(p, p); awDraw();
+});
+$("#we").addEventListener("pointermove", e => {
+  const p = awPt(e);
+  $("#weread").textContent = "x " + (p.i / ARB_N).toFixed(4) + " (" + Math.round(p.i) + ")  " + p.v.toFixed(3) +
+    (AW.v ? "  wave " + AW.v[Math.round(p.i)].toFixed(3) : "");
+  if (!AW.pen) return;
+  if (AW.pen.base) { AW.v.set(AW.pen.base); awPaint(AW.pen.start, p); } else { awPaint(AW.pen.last, p); AW.pen.last = p; }
+  awDraw();
+});
+const awPenUp = () => { if (AW.pen) { AW.pen = null; AW.gen = null; awGenUI(); awChanged(); } };
+$("#we").addEventListener("pointerup", awPenUp);
+$("#we").addEventListener("pointercancel", awPenUp);
+$("#we").addEventListener("pointerleave", () => { if (!AW.pen) $("#weread").textContent = ""; });
+function awUndo() {
+  if (!AW.undo.length) { toast("Nothing to undo"); return; }
+  AW.v = AW.undo.pop(); awChanged();
+}
+$("#wundo").addEventListener("click", awUndo);
+document.addEventListener("keydown", e => {
+  if (!$("#arb").classList.contains("act") || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "z") return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+  e.preventDefault(); awUndo();
+});
+
+/* whole-wave operations */
+const AW_OPS = {
+  norm: v => arbNormalize(v),
+  inv: v => v.map(x => -x),
+  rev: v => v.map((x, i) => v[ARB_N - 1 - i]),
+  smooth: v => { const n = 32, o = new Float64Array(ARB_N); for (let i = 0; i < ARB_N; i++) { let s = 0; for (let j = -n / 2; j < n / 2; j++) s += v[(i + j + ARB_N) % ARB_N]; o[i] = s / n; } return o; },
+  dc: v => { let s = 0; for (const x of v) s += x; s /= ARB_N; return v.map(x => x - s); },
+  shift: v => v.map((x, i) => v[(i - ARB_N / 4 + ARB_N) % ARB_N]),
+  twice: v => v.map((x, i) => (v[(2 * i) % ARB_N] + v[(2 * i + 1) % ARB_N]) / 2),
+  half: v => v.map(x => x / 2),
+  dbl: v => v.map(x => x * 2),
+  zero: v => new Float64Array(ARB_N)
+};
+$$("#wops [data-op]").forEach(b => b.addEventListener("click", () => {
+  if (!AW.v) return;
+  const o = AW_OPS[b.dataset.op](AW.v);
+  if (!o) { toast("The wave is flat: nothing to scale"); return; }
+  awPush(); AW.v = o;
+  if (b.dataset.op !== "shift" && b.dataset.op !== "rev") { AW.gen = null; awGenUI(); }
+  awChanged();
+}));
+
+/* sources */
+async function awFetch(q) {                           /* GET /api/arb?q -> [wave, clipped] */
+  const r = await fetch("/api/arb?" + q, { cache: "no-store" });
+  if (authGone(r)) throw new Error("login changed");
+  if (!r.ok) throw new Error((await r.text()).trim() || "HTTP " + r.status);
+  const b = new Uint8Array(await r.arrayBuffer());
+  if (b.length !== 2 * ARB_N) throw new Error("the answer is " + b.length + " bytes, not 8192");
+  return [arbFromBytes(b), +(r.headers.get("X-Clipped") || 0)];
+}
+async function loadArb() {
+  try {
+    const r = await fetch("/api/arb", { cache: "no-store" });
+    if (authGone(r) || !r.ok) return;
+    const j = AW.st = await r.json(), sel = $("#wslot"), was = +sel.value || store.get("arbslot", j.menu || 1);
+    sel.innerHTML = j.slots.map((s, i) => '<option value="' + (i + 1) + '">ARB' + (i + 1) + "</option>").join("");
+    sel.value = was;
+    if (!$("#wshape").options.length) {
+      $("#wshape").innerHTML = j.shapes.map(s => '<option value="' + esc(s.key) + '">' + esc(s.name) + "</option>").join("");
+      $("#wshape").value = store.get("arbshape", j.shapes.length ? j.shapes[0].key : "");
+      awShapeWhat();
+    }
+    awSlotInfo();
+  } catch (e) { /* the next opening tries again */ }
+}
+function awSlotInfo() {
+  const n = +$("#wslot").value, s = AW.st && AW.st.slots[n - 1];
+  $("#wsinfo").textContent = s ? s.desc + (AW.st.busy ? " · the menu is writing a slot" : "") : "";
+  $("#wload").disabled = !s || s.state !== "ok";
+  $("#wwrite").textContent = "Write to ARB" + n;
+}
+function awShapeWhat() {
+  const k = $("#wshape").value, s = AW.st && AW.st.shapes.find(x => x.key === k);
+  $("#wshapewhat").textContent = s ? s.what : "";
+}
+$("#wslot").addEventListener("change", () => { store.set("arbslot", +$("#wslot").value); awSlotInfo(); });
+$("#wshape").addEventListener("change", () => { store.set("arbshape", $("#wshape").value); awShapeWhat(); });
+$("#wload").addEventListener("click", async () => {
+  const n = +$("#wslot").value;
+  try { const [v] = await awFetch("slot=" + n); awSet(v, "ARB" + n + " as it was"); toast("ARB" + n + " loaded"); }
+  catch (e) { toast("ARB" + n + ": " + e.message); }
+});
+$("#wshapego").addEventListener("click", async () => {
+  const k = $("#wshape").value;
+  try { const [v] = await awFetch("shape=" + encodeURIComponent(k)); awSet(v, $("#wshape").selectedOptions[0].textContent); }
+  catch (e) { toast(e.message); }
+});
+async function awExpr() {
+  const ex = $("#wexpr").value.trim();
+  if (!ex) return;
+  store.set("arbexpr", ex);
+  $("#wexprerr").textContent = "";
+  try {
+    const [v, cut] = await awFetch("expr=" + encodeURIComponent(ex) + ($("#wfull").checked ? "" : "&raw=1"));
+    awSet(v, ex.length > 40 ? ex.slice(0, 39) + "…" : ex);
+    if (cut) toast(cut + " values past ±1 were cut");
+  } catch (e) { $("#wexprerr").textContent = e.message; }
+}
+$("#wexprgo").addEventListener("click", awExpr);
+$("#wexpr").addEventListener("keydown", e => { if (e.key === "Enter") awExpr(); });
+$("#wexpr").value = store.get("arbexpr", "sin(2*pi*x) + 0.3*sin(6*pi*x)");
+$("#wfile").addEventListener("change", async () => {
+  const f = $("#wfile").files[0];
+  $("#wfile").value = "";
+  if (!f) return;
+  try {
+    const buf = new Uint8Array(await f.arrayBuffer());
+    let v;
+    if (buf.length === 8 + 2 * ARB_N && buf[0] === 0x61 && buf[1] === 0x72 && buf[2] === 0x62 && buf[3] === 0) v = arbFromBytes(buf, 8);
+    else {
+      if (buf.length > 32 << 20) throw new Error("the file is over 32 MB");
+      const vals = csvValues(new TextDecoder().decode(buf));
+      if (vals.length < 2 || vals.length > 1000000) throw new Error(vals.length + " values: a wave needs 2 to 1,000,000");
+      v = arbResample(vals);
+      if ($("#wfull").checked && !(v = arbNormalize(v))) throw new Error("the wave is flat");
+      toast(f.name + ": " + vals.length + " values");
+    }
+    awSet(v, f.name.replace(/\.(csv|txt|arb)$/i, ""));
+  } catch (e) { toast(f.name + ": " + e.message); }
+});
+function awTraces() {
+  const sel = $("#wtr"), was = sel.value, ok = A.rec ? A.tr.filter(t => !t.dec && t.v) : [];
+  sel.innerHTML = ok.map(t => '<option value="' + t.id + '">' + t.id + "</option>").join("");
+  if (ok.some(t => t.id === was)) sel.value = was;
+  $("#wtrgo").disabled = !ok.length;
+  if (!ok.length) awTrInfo(A.rec ? "The Analyzer shows a min/max overview: zoom in there first." : "Read a record in the Analyzer first.", false);
+}
+function awTrInfo(m, bad) { const el = $("#wtrinfo"); el.textContent = m; el.classList.toggle("bad", !!bad); }
+$("#wtrgo").addEventListener("click", () => {
+  const r = A.rec, t = r && A.tr.find(x => x.id === $("#wtr").value);
+  if (!t || t.dec) { awTraces(); return; }
+  const cur = A.curA !== null && A.curB !== null && A.curA !== A.curB;
+  const span = cur ? [Math.min(A.curA, A.curB), Math.max(A.curA, A.curB)] : A.view;
+  const [c0, c1] = cover(span[0], span[1]);
+  if (c1 - c0 < 8) { awTrInfo("Fewer than 8 samples there.", true); return; }
+  const seg = t.v.subarray(c0 - r.a, c1 - r.a), v = arbNormalize(arbResample(seg));
+  if (!v) { awTrInfo(t.id + " is flat there.", true); return; }
+  let lo = Infinity, hi = -Infinity;
+  for (const x of seg) { if (x < lo) lo = x; if (x > hi) hi = x; }
+  const T = (c1 - c0) / r.fs, gen = t.virt ? null : { f: 1 / T, vpp: hi - lo, mid: (hi + lo) / 2 };
+  awSet(v, t.id + (cur ? " A-B" : " in view"), gen);
+  awTrInfo(eng(T, "s", 4) + " (" + (c1 - c0) + " samples) as one period" + (gen ? "" : "; a virtual channel has no volts to give the generator"), false);
+});
+
+/* out */
+function awBytes() { return arbToBytes(AW.v).b; }
+function awFile(ext) { return "dsomod_arb_" + ($("#wname").value.replace(/[^\w.-]+/g, "_").replace(/^[_.]+|[_.]+$/g, "").slice(0, 40) || "wave") + "." + ext; }
+$("#wcsv").addEventListener("click", () => {
+  if (!AW.v) return;
+  const v = arbFromBytes(awBytes());
+  download(new Blob([Array.from(v, x => x.toFixed(5)).join("\n") + "\n"], { type: "text/csv" }), awFile("csv"));
+});
+$("#warbf").addEventListener("click", () => {
+  if (!AW.v) return;
+  download(new Blob([new Uint8Array([0x61, 0x72, 0x62, 0, 0x00, 0x11, 0, 0]), awBytes()], { type: "application/octet-stream" }), awFile("arb"));
+});
+function awMsg(m, bad) { const el = $("#wmsg"); el.textContent = m; el.classList.toggle("bad", !!bad); }
+$("#wwrite").addEventListener("click", async () => {
+  if (!AW.v) return;
+  const n = +$("#wslot").value, { b, clipped } = arbToBytes(AW.v), btn = $("#wwrite");
+  if (!confirm("Write this wave into ARB" + n + "?\nIt replaces what the slot holds, and the generator's Wave becomes ARB" + n + "." +
+               (clipped ? "\n" + clipped + " values past ±1 are cut." : ""))) return;
+  let bin = "";
+  for (let i = 0; i < b.length; i++) bin += String.fromCharCode(b[i]);
+  const d = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  btn.disabled = true; awMsg("Writing ARB" + n + "…");
+  try {
+    const r = await post("/api/arb", "slot=" + n + "&name=" + encodeURIComponent($("#wname").value.trim()) + "&d=" + d);
+    let m = (await r.json()).msg;
+    const g = AW.gen;
+    if (g && $("#wgen").checked) {
+      await post("/api/scpi/batch", [":DDS:FREQ " + g.f.toPrecision(6), ":DDS:AMP " + g.vpp.toPrecision(4),
+                                     ":DDS:OFFSet " + (Math.abs(g.mid) < 5e-4 ? 0 : g.mid).toFixed(4)].join("\n"), "text/plain");
+      m += "; generator set to " + $("#wgent").textContent;
+    }
+    awMsg(m); toast(m);
+  } catch (e) { awMsg(e.message, true); }
+  btn.disabled = false;
+  loadArb();
+});
+
+async function arbOpen() {
+  await loadArb();
+  if (!AW.started) {
+    AW.started = true;
+    const s = store.get("arbw", null);
+    if (Array.isArray(s) && s.length === ARB_N) {
+      const nm = store.get("arbname", ["wave", "wave"]);
+      AW.v = Float64Array.from(s); $("#wname").value = nm[0]; AW.auto = nm[1];
+    }
+    else {
+      const n = +$("#wslot").value, st = AW.st && AW.st.slots[n - 1];
+      if (st && st.state === "ok") { try { AW.v = (await awFetch("slot=" + n))[0]; awName("ARB" + n + " as it was"); } catch (e) { /* zeros */ } }
+      if (!AW.v) { AW.v = new Float64Array(ARB_N); awName("wave"); }
+    }
+  }
+  awTraces(); awChanged();
+}
+$$("nav button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "arb") setTimeout(arbOpen, 0); }));
+window.addEventListener("resize", () => { if ($("#arb").classList.contains("act")) { awDraw(); awHarm(); } });
 </script>
 </body>
 </html>
