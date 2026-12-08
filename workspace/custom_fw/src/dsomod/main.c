@@ -52,6 +52,8 @@ static void usage(void)
         "                            text and graphs in phoenix's wave area\n"
         "  dsomod logger [start|stop|status|every N|run]\n"
         "                            the screen's measurements -> CSV on the USB stick\n"
+        "  dsomod bode [start|stop|status|range N|run [-f F1] [-t F2] [-n PPD]]\n"
+        "                            Bode plot with the generator: CH1 in, CH2 out\n"
         "  dsomod oc [status|boot|stock|cpu N|ddr N]\n"
         "  dsomod keytest [secs] [--stop]  print input key codes (for dsomod.conf);\n"
         "                            --stop: pause phoenix, which grabs the keypad\n"
@@ -99,6 +101,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "la"))          return cmd_la(argc, argv);
     if (!strcmp(c, "overlay"))     return cmd_overlay(argc, argv);
     if (!strcmp(c, "logger"))      return cmd_logger(argc, argv);
+    if (!strcmp(c, "bode"))        return cmd_bode(argc, argv);
     if (!strcmp(c, "info"))        return cmd_info();
     if (!strcmp(c, "showlog"))     return cmd_showlog(argc, argv);
     if (!strcmp(c, "kernel"))      return cmd_kernel(argc, argv);

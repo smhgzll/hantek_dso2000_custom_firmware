@@ -9,7 +9,7 @@ CFLAGS  += -DDSOMOD_VERSION=\"$(VERSION)\"
 LDFLAGS ?= -static
 OUT     ?= build
 
-SRCS := main.c conf.c fb.c input.c oc.c hw.c ui.c kflash.c colors.c web.c passwd.c scpi.c native.c watchdog.c wave.c gencal.c ntp.c usbkeys.c usbport.c la.c la_decode.c la_ui.c ovl.c logger.c
+SRCS := main.c conf.c fb.c input.c oc.c hw.c ui.c kflash.c colors.c web.c passwd.c scpi.c native.c watchdog.c wave.c gencal.c ntp.c usbkeys.c usbport.c la.c la_decode.c la_ui.c ovl.c logger.c bode.c
 OBJS := $(SRCS:%.c=$(OUT)/%.o)
 
 all: $(OUT)/dsomod $(OUT)/nograb.so
@@ -32,7 +32,7 @@ $(OUT)/web.o: web.c $(OUT)/web_html.h dsomod.h $(OUT)/version.stamp | $(OUT)
 	$(CC) $(CFLAGS) -I$(OUT) -c $< -o $@
 
 $(OUT)/dsomod: $(OBJS)
-	$(CC) $(LDFLAGS) $(OBJS) -o $@
+	$(CC) $(LDFLAGS) $(OBJS) -lm -o $@
 	$(STRIP) $@
 
 # LD_PRELOAD shim for phoenix (dynamic, glibc 2.23 on the scope): no stack

@@ -99,3 +99,27 @@ values = 1,2,5,10,30,60
 state = /etc/dsomod/logger.conf EVERY
 default = 1
 exec = /usr/bin/dsomod native logger-every {}
+
+# Wave Gen > Bode Plot: sweep the generator and plot CH2/CH1 (gain, phase) in
+# the wave area (dsomod bode; docs/BODE.md). On starts a sweep; Off cancels
+# it (the settings are put back) or takes the plot away.
+item
+menu = dds_menu.xml
+type = choose
+text = Bode Plot
+units = Off,On
+values = 0,1
+state = /tmp/dsomod-bode.state SHOWN
+default = 0
+exec = /usr/bin/dsomod native bode {}
+
+# Wave Gen > Bode Range: the sweep's frequencies (10 points per decade)
+item
+menu = dds_menu.xml
+type = choose
+text = Bode Range
+units = 100-100k,10-10k,1k-1M,10-1M
+values = 0,1,2,3
+state = /etc/dsomod/bode.conf RANGE
+default = 0
+exec = /usr/bin/dsomod native bode-range {}

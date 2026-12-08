@@ -134,6 +134,20 @@ static int fetch(FILE *out, size_t *total, char *err, size_t errn)
     return 0;
 }
 
+/* the record (the first 128-byte header, then the samples) into memory, for
+ * bode.c; 0 ok, else an error text in err */
+int wave_fetch_mem(char **buf, size_t *len, char *err, size_t errn)
+{
+    *buf = NULL; *len = 0;
+    FILE *f = open_memstream(buf, len);
+    if (!f) { snprintf(err, errn, "out of memory"); return -1; }
+    size_t total;
+    int rc = fetch(f, &total, err, errn);
+    if (fclose(f) && !rc) { snprintf(err, errn, "out of memory"); rc = -1; }
+    if (rc) { free(*buf); *buf = NULL; *len = 0; }
+    return rc;
+}
+
 /* next free /mnt/udisk/dsomod_wave_NNN.bin */
 static int usb_name(char *path, size_t n)
 {

@@ -251,6 +251,13 @@ const char *usbport_net_mode(void);      /* USB_NET: "0", "ecm", "rndis" */
 int  cmd_wave(int argc, char **argv);
 int  wave_quick_save_bg(void);
 int  usb_mounted(void);                  /* a stick at USB_ROOT */
+int  wave_fetch_mem(char **buf, size_t *len, char *err, size_t errn);   /* header + samples */
+#define WAVE_HDR 128
+
+/* ------------------------------------------------------------------ bode.c */
+int  cmd_bode(int argc, char **argv);
+int  bode_switch(const char *v);         /* Wave Gen > Bode Plot Off/On */
+int  bode_set_range(const char *v);
 
 /* ------------------------------------------------------------------ logger.c */
 int  cmd_logger(int argc, char **argv);

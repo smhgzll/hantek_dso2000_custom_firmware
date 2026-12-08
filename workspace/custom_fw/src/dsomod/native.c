@@ -20,6 +20,8 @@
  *   dsomod native logger 0|1    Measure > Logger: measurements -> CSV on the
  *                               USB stick (logger.c)
  *   dsomod native logger-every N  Measure > Log Every: seconds between rows
+ *   dsomod native bode 0|1      Wave Gen > Bode Plot: sweep / take the plot away
+ *   dsomod native bode-range N  Wave Gen > Bode Range (bode.c)
  */
 #include "dsomod.h"
 #include <dirent.h>
@@ -326,6 +328,8 @@ int cmd_native(int argc, char **argv)
         if (!strcmp(v, "0")) return logger_stop();
     }
     if (!strcmp(c, "logger-every")) return logger_set_every(argc > 2 ? argv[2] : NULL);
-    fprintf(stderr, "dsomod native open-menu | open-la | usb | net-info | network 0|1 | time-sync | quick-save | flash [-v] | logger 0|1 | logger-every N\n");
+    if (!strcmp(c, "bode"))      return bode_switch(argc > 2 ? argv[2] : "");
+    if (!strcmp(c, "bode-range")) return bode_set_range(argc > 2 ? argv[2] : NULL);
+    fprintf(stderr, "dsomod native open-menu | open-la | usb | net-info | network 0|1 | time-sync | quick-save | flash [-v] | logger 0|1 | logger-every N | bode 0|1 | bode-range N\n");
     return 2;
 }
