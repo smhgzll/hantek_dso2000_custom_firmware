@@ -69,6 +69,22 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
 * Native menu: a background job can make choice items show their state file again
   (`/tmp/dsomod-menusync`), so an item goes back to Off when its job ends by itself. The
   menu is drawn again then, so an open menu shows the change at once.
+* **Display themes** ([docs/THEME_SPECIFICATION.md](docs/THEME_SPECIFICATION.md)): Neon
+  Lab, Ocean Blue, Candy Scope, Retro CRT, Amber Classic, Daylight, Spectrum HD and
+  Stacked MSO, plus your own (`custom`, import, export). A theme sets colours of the
+  traces, widgets and menus, a background gradient, a grid style, a trace look (classic,
+  soft, glow, phosphor with intensity grades), card corners and the logo. Display →
+  **Theme**, **Wave Look**, **Grid Style**, **Effects**; `dsomod theme`. Stock stays the
+  default until a theme is picked.
+* **dsomod's graphics engine** ([docs/UI_ARCHITECTURE.md](docs/UI_ARCHITECTURE.md)):
+  with a theme, nograb.so draws the screen itself inside phoenix's own frame. Traces are
+  anti-aliased lines of any width with glow and persistence from phoenix's own samples
+  (nothing interpolated). Text everywhere uses anti-aliased Inter faces with tabular
+  digits ([docs/FONTS.md](docs/FONTS.md)). Channel and generator boxes become cards
+  with original waveform icons. The status bar gets a gradient, a state badge and H/D/T
+  badges. Measurement and cursor readouts become caption-and-value cards. Display →
+  **Renderer** (Theme, dsomod, Stock) switches live; Stock is phoenix's own drawing.
+  Timings from the emulator only ([docs/GRAPHICS_BENCHMARKS.md](docs/GRAPHICS_BENCHMARKS.md)).
 
 ### Fixed
 

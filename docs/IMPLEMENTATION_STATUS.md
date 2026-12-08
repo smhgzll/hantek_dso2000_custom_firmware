@@ -76,6 +76,8 @@ Last updated for version 0.9.0 (not released yet).
 | External ESP32 / RP2040 module (`EXT`) over USB or Wi-Fi ([EXT_MODULE.md](EXT_MODULE.md)) | Utility → Ext Module (page 3); web Info; `dsomod ext`; `/api/ext` | yes (the simulator over TCP and an emulated FTDI adapter; no real board) | not yet | 60-dsomod |
 | Several scopes from one PC, no shared clock ([EXPERIMENTAL.md](EXPERIMENTAL.md#several-scopes)) | on a PC: `dsomod_multi.py` | yes (one emulated scope given twice; simulated scopes in `make test-sdk`) | not yet | — |
 | Plugins (`PLUGINS`): menu items, events, SCPI, measurements, web parts ([PLUGINS.md](PLUGINS.md)) | the plugins' items; Measure → Plugin Meas (page 3); dsomod menu → Tools → Plugins; web Info and Analyzer → Plugins; `dsomod plugin`; `/api/plugins` | yes (the two examples, bad and hanging test plugins) | not yet | 60-dsomod |
+| Display themes: 9 themes, your own, import and export ([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md)) | Display → Theme, Wave Look, Grid Style, Effects (page 2); `dsomod theme` | yes (Neon Lab and Candy Scope looked at closely) | not yet | 60-dsomod |
+| dsomod's graphics engine: anti-aliased traces and text, cards, bars and badges inside phoenix's frame ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md)) | Display → Renderer (page 3); the theme's `engine` | yes (timings from QEMU only, [GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) | not yet | 60-dsomod |
 
 ### Notes on the new items
 

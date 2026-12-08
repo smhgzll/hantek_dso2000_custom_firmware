@@ -1,0 +1,186 @@
+# dsomod's graphics engine inside phoenix
+
+dsomod draws the scope's screen in a new style without changing what the scope measures.
+phoenix (Hantek's scope application) still owns everything behind the screen:
+acquisition, measurements, trigger, generator, SCPI, device control and the menu state
+machine. dsomod replaces how phoenix's screen is *drawn*:
+
+| Part of the screen | Stock drawing | dsomod's drawing | File |
+|---|---|---|---|
+| Traces | 1-pixel steps, flat colour | anti-aliased lines of any width, glow, sample markers, intensity-graded persistence | `pwave.c` |
+| Text, everywhere | four 1-bit bitmap fonts | anti-aliased Inter faces with tabular digits | `ptext.c`, `dfonts.h` |
+| Channel and generator boxes | pictures (`ch1_on`, `gen_on`, ...) | rounded cards: channel tab, coupling, value in the channel's colour, waveform icons | `pui.c` |
+| Status bar | flat colour, picture badges | gradient bar, pill state badge (TRIG'D, AUTO, STOP, ...), H/D/T badges | `pui.c` |
+| Measurement and cursor readouts | `Freq=15.6KHz` text | small cards: caption + value | `pui.c` |
+| Grid and background | stock graticule | theme grid styles, gradients | `ptheme.c` |
+| Colours of phoenix's widgets and menus | stock skin | theme colours | `ptheme.c`, `phook.c` |
+| Logo | Hantek picture | dsomod logo (anti-aliased) | `ptheme.c` |
+
+All of it lives in `nograb.so`, the library the 60-dsomod mod loads into phoenix with
+`LD_PRELOAD` ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md)). Each part replaces libanolis's
+drawing calls at the moment phoenix makes them. What dsomod draws is part of phoenix's
+own frame: there is no second framebuffer, no layer drawn on top later, so nothing
+flickers or tears, and phoenix's menus and dialogs stay where phoenix puts them.
+
+The renderer is switched with **Display > Renderer** (Theme, dsomod, Stock), with
+`dsomod theme engine dsomod|stock|theme`, or with the theme file's `engine` key
+([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md)). The switch is live. `Stock` is the
+fallback: every call then goes straight to libanolis, as without dsomod (theme colours
+still apply). With `THEME=stock` and Renderer Theme (the default) all of it is off;
+Renderer dsomod then still draws the traces and text, in phoenix's colours.
+
+## Why inside phoenix
+
+A new UI program would have to re-create phoenix's menu state machine and read its
+state for every value it shows. A layer drawn over phoenix's framebuffer afterwards
+would flicker and would not know what phoenix means by each pixel. Replacing the drawing
+calls keeps phoenix's own values, layout and timing, and anything dsomod does not know
+how to draw is left to libanolis. See [GRAPHICS_ENGINE_RESEARCH.md](GRAPHICS_ENGINE_RESEARCH.md)
+for the libraries that were considered.
+
+## How a frame is drawn
+
+```
+phoenix main loop
+ ├─ wave area (libanolis wave plot, RGB565 frame plot+0xac, 770 x 400)
+ │   ├─ anolis_wave_plot_backgroud  copies the background picture (grid)   ptheme.c draws it
+ │   ├─ phoenix draws FFT/label text on the plot canvas                     ptext.c (into the frame)
+ │   ├─ anolis_wave_plot_waves      traces                                  pwave.c
+ │   └─ anolis_wave_plot_foregroud  panels: cursors, measurements           ptext.c, pui.c; povl.c overlay after
+ │       phoenix copies the frame to the screen
+ └─ window (800 x 480, 32-bit picture), repainted widget by widget
+     ├─ anolis_canvas_draw_rect      widget backgrounds                     pui.c (status/bottom bars)
+     ├─ anolis_canvas_draw_picture   icons, boxes, badges                   pui.c (known pictures)
+     ├─ anolis_canvas_draw_string_ex text                                   ptext.c (+ pui.c styles)
+     └─ anolis_window_update → anolis_picture_copy_to_data_rgb565 → framebuffer
+```
+
+## Traces (pwave.c)
+
+phoenix gives libanolis each channel's samples before a frame
+(`anolis_wave_plot_set_wave_data`) and then calls `anolis_wave_plot_waves(plot)`.
+dsomod's hook points the plot's frame at a scratch buffer, lets libanolis draw there
+(so all its own bookkeeping stays as it was), puts the frame back and draws the same
+samples itself:
+
+- **Mapping**: x and y come from libanolis's own numbers: segment start and span, the
+  dot space's centre, scale and x range. x = x0 + (i − start) · (x1 − x0 + 1) / span;
+  a sample's value v covers rows cy − ys·v .. cy − ys·v + ys.
+- **Lines**: between two samples a straight line, as libanolis draws. Nothing is
+  smoothed or interpolated (no sin x/x), so no edge or ringing appears that the samples
+  do not have. With many samples per pixel each column is drawn as the span of its
+  samples (min..max), so glitches stay visible.
+- **Anti-aliasing**: coverage per sub-column (up to 4 per pixel) in fixed point (Q8/Q16,
+  64-bit slopes); a disc brush gives the line width (`line_width`, 0.5 to 4 px).
+- **Glow**: a Chebyshev dilation of the line's coverage with a falling alpha, then the
+  core, then a hot centre.
+- **Dots mode** (Display > Type = Dots): each sample as an anti-aliased dot.
+- **Sample markers**: when samples are 8 px or more apart, each is marked.
+- **Persistence**: a per-channel phosphor buffer, decayed only when new data arrives
+  (the samples' hash changes), so a stopped scope stays still. Display > Persist's time
+  (or infinite) sets the decay; without it the theme's `decay`. Intensity grades use the
+  theme's `palette` (mono, thermal, rainbow).
+- **Fallback**: XY mode, a channel with a draw callback, extra display-type parameters,
+  an unexpected plot size → libanolis draws that frame. `/tmp/dsomod-wave.stats` counts
+  these (`fallback_frames`, `last_fallback`).
+
+## Text (ptext.c)
+
+libanolis draws all text through `anolis_canvas_draw_string_ex` with a bitmap font picked
+by the paint's font size. dsomod draws it with the face that keeps that font's line height
+and baseline ([FONTS.md](FONTS.md)), so every label stays where phoenix laid it out;
+`anolis_canvas_get_extent` returns the new widths, so phoenix centres and right-aligns
+for them. Fonts phoenix makes itself from the same bitmap tables
+(`anolis_font_dot_array_create`: measurements, cursors) are recognised too.
+
+Text libanolis draws through a canvas's draw-one-byte function (the wave plot canvas:
+FFT dB and frequency labels go straight into the RGB565 frame) is drawn into that frame.
+A canvas with any other such function, another font, a line break or a character the
+faces lack (other languages) is left to libanolis.
+
+## Cards, bars and badges (pui.c)
+
+`pui.c` knows phoenix's pictures by name: `phook.c` records the name of every picture
+phoenix loads from a file or resource, and identifies the copies the window builder makes
+itself by comparing their pixels with the named drawables in `res_drawable.bin`.
+
+| Picture (phoenix's) | dsomod draws |
+|---|---|
+| `ch1_on`, `ch1_off`, `ch2_on`, `ch2_off` | a card in the channel's colour (off: dimmed), a tab with the channel number |
+| `gen_on`, `gen_off`, `burst_on`, `burst_off` | the generator's card, tab "G" |
+| `DCC` | "DC" on the card |
+| `sin_on`, `square_on`, `ramp_on`, `rab_on`, `DC6`, `EXP5` | dsomod's own waveform icons (sine, square, ramp, arbitrary, DC, exponential) |
+| `TD`, `au`, `nomal`, `roll`, `sigle`, `ready`, `arm`, `arm1`, `stop` | the state badge: TRIG'D, AUTO, NORMAL, ROLL, SINGLE, READY, ARM, STOP, in the theme's run / accent / stop colour |
+| `H`, `D`, `T` | accent badges with the letter |
+| `background` (cursor readout boxes) | readout cards |
+
+The status bar (`draw_rect` 0,0 800×31) and the bottom bar (0,431 800×49) get the
+theme's gradient and hairlines; any widget background inside them is repainted with the
+same, so a value that changes leaves no trace. Text inside a card takes the card's colour
+(channel values in the channel's colour). Measurement and cursor strings of the form
+`NAME=VALUE` become a caption (small, dim) and a value. Every value is phoenix's own
+string.
+
+A picture `pui.c` does not know is drawn by libanolis, so a phoenix update that adds
+pictures shows them in the stock look rather than wrongly.
+
+After Display > Renderer changes, `pui.c` invalidates each window once
+(`anolis_window_update` hook), so the next repaint is all in one look.
+
+## Shapes (pdraw.c)
+
+Fixed-point, anti-aliased primitives on libanolis's 32-bit pictures: rounded rectangles
+(vertical gradient, corner coverage from the distance to the corner circle, integer
+square root), rounded outlines, polylines of any width (distance to segments), text
+(through ptext.c). Pictures with transparent pixels (the wave area's panels) are blended
+with straight alpha, as libanolis composites them.
+
+## libanolis 20250418 structures used
+
+| Structure | Offset | Meaning |
+|---|---|---|
+| wave plot | +0x00 | mode: 0 YT, 1 XY |
+| | +0x9c, +0xa0 | width, height (770 × 400) |
+| | +0xac | frame, RGB565 |
+| | +0xb0 | background picture, RGB565 |
+| | +0xb4 | plot canvas (its text goes into the frame through a draw-one-byte function) |
+| | +0xc8 | display type: 0 dots, 1 vectors |
+| | +0x10c | extra display-type parameters (NULL normally) |
+| | +0x14c + 4·c, +0x170 + 4·c | channel c's wave data, dot space |
+| | +0x260 | panel list (cursors, measurements; composited with straight alpha) |
+| | +0x264, +0x268 | persistence mode (0 off, 1 timed, 2 infinite), time in ms |
+| | +0x69a30, +0x69a34 | channel order on, order[9] |
+| | +0x69a3d + 4·c | channel colour B, G, R (intensity applied) |
+| wave data | +0x48, +0x50 | first segment, count |
+| | +0x54, +0x58 | draw callback, its argument |
+| segment | +0x04, +0x08 | int16 samples, count |
+| | +0x10, +0x18 | start, span (double) |
+| | +0x48 | next |
+| dot space | +0x04, +0x10 | centre y, y scale (double) |
+| | +0x18, +0x1c, +0x28, +0x2c | y0, y1, x0, x1 |
+| canvas | +0, +4, +8 | width, height, pixels (0xAARRGGBB) |
+| | +16, +20, +24, +28 | font size, background, foreground, font |
+| | +36 | picture |
+| | +44 | clip list: x, y, w, h, next at +16 |
+| | +0x464, +0x468 | draw-one-byte function, its argument (NULL: libanolis's own) |
+| picture | +0, +4, +8, +12 | format (1), width, height, BGRA pixels |
+
+Functions: `anolis_canvas_draw_picture(cv, pic, const int src[4], x, y)`,
+`anolis_canvas_draw_rect(cv, const int rect[4], fill)` (the paint's foreground colour),
+`anolis_picture_copy_to_data_rgb565(pic, rect, dst, dx, dy, dst_w, dst_h)` (the window
+to the framebuffer), `anolis_window_invalidate(win, const int rect[4])`.
+
+Layout (phoenix 20250418): window 800 × 480; status bar 0,0 800×31; wave area 15,30
+770×400; bottom bar 0,431 800×49 with the channel cards at x 15, 220 and the generator
+at 425 (200×38 each); menu 667,0 133×480 (`/dso/app/anolis_layout.conf`).
+
+## Debugging
+
+| File | Gives |
+|---|---|
+| `/tmp/dsomod-wave.stats` | trace renderer: frames, fps, average and worst time of dsomod's drawing and of libanolis's (into the scratch frame), fallback frames |
+| `/tmp/dsomod-theme.stats` | theme: background redraw time, effects |
+| `touch /tmp/dsomod-text-debug`, restart phoenix | `/tmp/dsomod-text.log`: each distinct string once, who drew it (`MINE` / `real`), canvas, size, colour |
+
+Testing so far is in the QEMU emulator only ([emulator.md](emulator.md)): its timings
+are not the scope's. See [GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md).

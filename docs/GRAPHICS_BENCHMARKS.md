@@ -1,0 +1,77 @@
+# Costs of dsomod's graphics engine
+
+**Measured in the QEMU emulator only.** The emulator runs the scope's ARM code under
+QEMU's TCG on a PC. Its timings show where the time goes and how the parts compare with
+each other. They do not show how fast a real scope is. Real-scope numbers go in the
+table at the end once they are measured ([BENCHMARKS.md](BENCHMARKS.md)).
+
+## What is measured
+
+nograb.so writes these files while phoenix runs ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md)):
+
+| File | Key | Meaning |
+|---|---|---|
+| `/tmp/dsomod-wave.stats` (every 5 s, Renderer dsomod only) | `frames`, `fps` | wave area frames drawn in the last 5 s, per second |
+| | `stock_avg_us`, `stock_max_us` | libanolis drawing the traces into the scratch frame: the stock renderer's cost |
+| | `engine_avg_us`, `engine_max_us` | dsomod drawing the same samples on the real frame |
+| | `fallback_frames`, `last_fallback` | frames left to libanolis, and why |
+| `/tmp/dsomod-theme.stats` | `restyle_us` | redrawing the wave area's background (grid, gradient) after a theme or grid change |
+| | `fx_avg_us`, `fx_max_us` | the trace effects in the stock renderer (Wave Look with Renderer Stock) |
+
+With Renderer dsomod a frame costs `stock_avg_us` + `engine_avg_us`. libanolis still
+draws into the scratch frame, so its bookkeeping stays as it was. The extra cost of
+dsomod's look is `engine_avg_us`.
+
+The cards, bars, badges and text (pui.c, ptext.c) are drawn only when phoenix repaints
+a widget, not every frame. Their cost is part of phoenix's own repaint.
+
+## Emulator results
+
+dsomod 0.9.0 (development), suniv emulator, traces from the emulator's FPGA model.
+
+| Date | Setting | fps | stock avg / max | engine avg / max | Notes |
+|---|---|---|---|---|---|
+| 2026-12-08 | Candy Scope, Wave Look glow, Effects Balanced, FFT and cursors on | 9.9 | 9.3 / 57.4 ms | 13.6 / 50.0 ms | `/tmp/dsomod-wave.stats`, one 5 s window, guest load average 3.3 |
+| 2026-12-08 | Neon Lab and Candy Scope, glow, Balanced, several 5 s windows | about 12 | 7 to 10 ms average | 8 to 13 ms average, up to about 60 ms | read while testing the renderer |
+| 2026-12-08 | Candy Scope background redraw (`restyle_us`) | | | 125 ms | once per theme or grid change, not per frame |
+
+What this suggests (to be confirmed on a scope):
+
+- In the emulator, dsomod's anti-aliased traces with glow cost about as much as
+  libanolis's own trace drawing, or up to 1.5 times as much. A frame then takes about
+  twice the stock trace time.
+- The worst frames come from both renderers alike. They follow the guest's load (FFT,
+  web server, scheduling), not the trace drawing.
+- **Effects Fast** (`dsomod theme perf performance`) halves the sub-columns per pixel
+  (2 instead of 4) and draws fewer glow rings. Use it if a scope's frame rate drops.
+
+## How the engine keeps its costs down
+
+- Integer and fixed-point arithmetic only (Q4, Q8, Q16, 64-bit products for slopes): the
+  scope's ARM926EJ-S (ARMv5TEJ) has no FPU.
+- Traces: per-column spans when there are more samples than pixels (min to max), so the
+  cost follows the plot's width, not the record length.
+- Persistence: decays only when new data arrives (the samples' hash changes); a stopped
+  scope costs nothing.
+- Glyphs: 4-bit coverage in tables, blended with 5-bit alpha into RGB565 (spread
+  fields, one multiply per pixel) or 8-bit alpha into the 32-bit window.
+- Cards and badges: drawn on repaint only. A window is invalidated as a whole once,
+  after a Renderer change.
+
+## On a real scope (to do)
+
+Nothing has been measured on a scope yet. To measure (shell over SSH or the USB console):
+
+1. Display > Renderer = dsomod, a theme with Wave Look glow, CH1 and CH2 on, a moving
+   signal.
+2. `cat /tmp/dsomod-wave.stats` three times, 5 s apart. Write down fps and the four
+   times.
+3. Repeat with Effects = Fast and Effects = Quality, and with Wave Look classic.
+4. Display > Renderer = Stock. Compare how smooth the screen looks, and phoenix's CPU
+   time: `top -b -n 2 -d 5 | grep phoenix` (second sample), with dsomod and
+   with Stock.
+5. Add a row below: scope model, dsomod version, date, settings, results.
+
+| Date | Scope | Version | Setting | fps | stock avg / max | engine avg / max | phoenix CPU |
+|---|---|---|---|---|---|---|---|
+| | | | | | | | |

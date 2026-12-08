@@ -160,3 +160,20 @@ why).
 
 Left in phase 7: real-scope tests of all of it (deep memory in particular), a real ESP32
 or RP2040 board, two real scopes, the 0.9.0 package installed in the emulator.
+
+### Themes and dsomod's graphics engine (in progress, with 0.9.0)
+
+A new look drawn inside phoenix's own frame; phoenix keeps acquisition, measurements,
+trigger, generator, SCPI and its menu logic ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md)).
+
+| Item | State |
+|---|---|
+| Themes | done: 9 themes with their own colours, grid, trace look and card shape; custom, import, export ([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md)) |
+| Traces | done: anti-aliased, any width, glow, sample markers, intensity-graded persistence (`pwave.c`) |
+| Fonts | done: anti-aliased Inter faces with tabular digits for all English text, FFT labels included ([FONTS.md](FONTS.md)) |
+| Channel/generator boxes, status bar, badges, readouts | done: cards, gradient bar, state badge, original waveform icons (`pui.c`) |
+| Renderer switch and stock fallback | done: Display → Renderer, live |
+| Side menus and softkeys | left: still phoenix's pictures, recoloured |
+| Dialogs, trigger and cursor markers | left: phoenix's drawing in theme colours |
+| phoenix's FFT view | text done; its grid stays stock |
+| Real-scope timings | left ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) |

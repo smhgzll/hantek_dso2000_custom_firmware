@@ -46,18 +46,34 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | Function | File | What dsomod does | Off when |
 |---|---|---|---|
 | `ioctl` | nograb.c | `EVIOCGRAB` returns 0 without grabbing the keypad. Everything else goes to the kernel. | never (needed for the menu hotkey) |
-| `anolis_wave_plot_create` | phook.c | sets the grid color on each new wave area | no `GRID=` in colors.conf |
-| `anolis_wave_plot_backgroud` | phook.c | paints the black pixels of the wave background with `BG`; starts the SCPI thread once; shows `/tmp/dsomod-toast` (`menuext_tick()`, about once a second) | no `BG=`; SCPI: checks below; the toast file is read even in safe mode |
-| `anolis_wave_plot_foregroud` | povl.c | after phoenix's own call: draws dsomod's overlay (text boxes, graphs: `overlay.h`) into the wave area's RGB565 frame, `plot + 0xac`, before phoenix copies it to the screen | no live overlay panel; libanolis check below fails; plot smaller than 400 × 200 |
-| `anolis_mmap_create` | phook.c | recolors channel pictures in `res_drawable.bin` while it is mapped | no channel color set |
-| `anolis_picture_create_with_file` | phook.c | recolors channel pictures loaded from `res/drawable/*.ico` | no channel color set |
-| `util_xml_parser_create` | menuext.c | serves a copy of a menu file with dsomod items added | `NATIVE_MENU=0`, no items for this menu |
+| `anolis_wave_plot_create` | phook.c | sets the grid color on each new wave area (white with a theme's grid style, which ptheme.c then colours) | no `GRID=` in colors.conf and no theme |
+| `anolis_wave_plot_backgroud` | phook.c | paints the black pixels of the wave background with `BG`, or with a theme redraws the background picture (`plot + 0xb0`: gradient, grid style; ptheme.c `theme_bg()`) once per new picture; reads theme.conf's live settings; starts the SCPI thread once; shows `/tmp/dsomod-toast` (`menuext_tick()`, about once a second) | no `BG=` and no theme; SCPI: checks below; the toast file is read even in safe mode |
+| `anolis_wave_plot_foregroud` | povl.c | before phoenix's own call: the theme's trace effects on libanolis's traces (soft, glow, phosphor; ptheme.c `theme_fx()`, renderer Stock only). After it: draws dsomod's overlay (text boxes, graphs: `overlay.h`) into the wave area's RGB565 frame, `plot + 0xac`, before phoenix copies it to the screen | no live overlay panel; libanolis check below fails; plot smaller than 400 × 200 |
+| `anolis_mmap_create` | phook.c | recolors channel pictures in `res_drawable.bin` while it is mapped, and with a theme the menu, badge and logo pictures (ptheme.c `theme_picture()`); remembers where each known picture is (for pui.c) | no channel color set and no theme |
+| `anolis_picture_create_with_file` | phook.c | recolors channel pictures loaded from `res/drawable/*.ico`; with a theme recolours the others (`theme_picture()`); records each picture's name for pui.c | recolouring: no channel color set and no theme |
+| `anolis_picture_create_with_res` | phook.c | records the name of each picture made from `res_drawable.bin` (the key is its name) | never changes the picture |
+| `anolis_res_default_get_drawable` | phook.c | remembers where each named drawable is, so pui.c can recognise copies the window builder makes by their pixels | never changes the drawable |
+| `anolis_paint_set_fg_color`, `anolis_paint_set_bg_color`, `anolis_widget_set_text_color`, `anolis_widget_set_bg_color` | ptheme.c | swaps phoenix's fixed stock colours (exact values only) for the theme's | no theme |
+| `anolis_get_wave_plot_persistence_color_by_chn` | ptheme.c | Display > Persist's earlier traces: the channel colour mixed towards the theme's background | no theme, or the channel's colour not in the theme |
+| `anolis_wave_plot_waves` | pwave.c | lets libanolis draw the traces into a scratch frame, then draws the same samples anti-aliased on the real frame ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md#traces-pwavec)) | renderer Stock; XY mode, a draw callback, extra display-type parameters: that frame |
+| `anolis_wave_plot_persist_reset` | pwave.c | clears dsomod's persistence with phoenix's | always passes through |
+| `anolis_canvas_draw_string_ex` | ptext.c | draws the string anti-aliased with dsomod's faces ([FONTS.md](FONTS.md)), into the canvas or the wave plot's RGB565 frame; pui.c picks the colour or a card | renderer Stock; another font, a line break, a character the faces lack, a canvas with another draw-one-byte function |
+| `anolis_canvas_get_extent` | ptext.c | the width of a string in dsomod's face, so phoenix centres and aligns for it | as above |
+| `anolis_font_dot_array_create` | ptext.c | remembers fonts phoenix makes from the stock bitmap tables, so they are recognised | never changes the font |
+| `anolis_canvas_draw_picture` | pui.c | known pictures (channel and generator boxes, state badge, H/D/T, waveform icons, readout boxes) are drawn as cards and badges | renderer Stock, theme `ui = stock`, a picture pui.c does not know |
+| `anolis_canvas_draw_rect` | pui.c | fills inside the status and bottom bars get the theme's gradient, fills inside a card the card | as above |
+| `anolis_window_update` | pui.c | after a renderer change: invalidates the whole window once, so the next repaint is all in one look | always passes through |
+| `util_xml_parser_create` | menuext.c | serves a copy of a menu file with dsomod items added; with a theme, a copy of `res/skin/def_themes.xml` with the theme's colours (ptheme.c `theme_skin()`) | `NATIVE_MENU=0`, no items for this menu; skin: no theme |
 | `anolis_menu_builder_build_with_rootpath` | menuext.c | after the build: finds, checks, renumbers the dsomod items | as above |
 | `anolis_menu_set_on_options_item_selected` | menuext.c | puts the dsomod dispatcher in front of phoenix's callback | `NATIVE_MENU=0` |
 | `anolis_menu_set_item_status` | menuext.c | passes through; with `NATIVE_MENU_DEBUG=1` logs changes to dsomod items | always passes through |
 | `anolis_menu_turn_page`, `anolis_menu_turn_page_num` | menuext.c | pass through; with `NATIVE_MENU_DEBUG=1` log the page | always pass through |
 
-The menu hooks are described in [NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md).
+The menu hooks are described in [NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md), the
+theme and graphics engine hooks in [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) and
+[THEME_SPECIFICATION.md](THEME_SPECIFICATION.md). The engine's hooks rely on libanolis
+20250418's structure layout (listed in UI_ARCHITECTURE.md). They run only when phook.c
+found phoenix 20250418, and each checks the sizes it reads before using them.
 
 ## Code patches (phook.c)
 
@@ -151,6 +167,9 @@ such check and is not changed.
 | `/tmp/dsomod-safe-mode` | watchdog | read at startup: safe mode (above) |
 | `/tmp/dsomod-overlay` | `dsomod overlay`, the measurement logger, the Bode plot, Math → Harmonics, `dsomod arb` (`ovl.c`) | mapped read-only by povl.c: what to draw in the wave area |
 | `/tmp/dsomod-overlay.log` | povl.c | at most 20 lines: hook state, plot sizes |
+| `/tmp/dsomod-theme/` | ptheme.c | phoenix's skin file with the theme's colours |
+| `/tmp/dsomod-wave.stats`, `/tmp/dsomod-theme.stats` | pwave.c, ptheme.c | timings ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) |
+| `/tmp/dsomod-text.log` | ptext.c | with `/tmp/dsomod-text-debug`: each distinct string once, who drew it |
 | `@dsomod-scpi` (abstract unix socket) | pscpi.c | SCPI requests from `dsomod web` |
 | `/dso/app/home/wave/N.arb` | phoenix, after `:DDS:ARB:DAC16:BIN` from `dsomod arb` | phoenix's own files for the slots ARB1–ARB4; read back by dsomod to check the write ([AWG.md](AWG.md#how-it-works)) |
 
@@ -162,6 +181,8 @@ such check and is not changed.
 | everything but the keypad fix, for one run | create `/tmp/dsomod-safe-mode`, then `dsomod phoenix-restart` |
 | menu items | `NATIVE_MENU=0` in `/etc/dsomod/dsomod.conf`, then `dsomod phoenix-restart` |
 | colors | `dsomod colors reset`, then restart phoenix |
+| dsomod's graphics engine | Display > Renderer = Stock, or `dsomod theme engine stock` (live) |
+| themes | `dsomod theme set stock` (phoenix restarts) |
 | network SCPI | stop the network (`dsomod-net disable`); the thread still waits on its socket but nothing connects |
 
 ## Adding a hook

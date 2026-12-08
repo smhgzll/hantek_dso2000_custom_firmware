@@ -194,6 +194,22 @@ Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
   2 s to hand over the record, as for every record read. The plugins get at most 20,000
   samples a channel (every k-th sample of a longer record).
 
+## Themes and graphics engine
+
+* Picking a theme restarts phoenix (about 10 seconds): phoenix reads its pictures and
+  skin colours only when it starts. Wave Look, Grid Style, Effects and Renderer change at
+  once.
+* phoenix's side menus are still its own pictures, recoloured. Dialogs and the trigger
+  and cursor markers are still phoenix's drawing, in theme colours.
+* In phoenix's FFT view the grid stays the stock one; its labels use dsomod's fonts.
+* Text in a language other than English, and any character the faces lack, is drawn
+  with phoenix's bitmap fonts ([FONTS.md](FONTS.md)).
+* The cards in the bottom bar are drawn again whenever phoenix repaints it, about three
+  times a second in the emulator. What that costs on a scope is not measured yet.
+* All timings come from the emulator ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)).
+* With a phoenix other than 20250418, the engine stays off, because it depends on that
+  libanolis's structure layout ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md)).
+
 ## For developers
 
 * Replacing `/usr/lib/dsomod/nograb.so` while phoenix runs crashes phoenix, because the
