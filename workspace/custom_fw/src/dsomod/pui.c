@@ -1,0 +1,410 @@
+/* pui.c - nograb.so: dsomod's presentation layer for phoenix's screen.
+ *
+ * pwave.c draws the traces and ptext.c the text; this draws what phoenix
+ * shows around the wave area, in the theme's style (ui = cards):
+ *   - the status bar's background and the acquisition state badge (TD,
+ *     AUTO, STOP, ... pictures) and the H, D, T letters;
+ *   - the channel and generator boxes along the bottom (ch1_on, ch2_off,
+ *     gen_on, ... pictures) become rounded cards; their coupling (DCC)
+ *     and waveform (sin_on, square_on, ...) pictures become text and
+ *     dsomod's own icons; the values on them keep phoenix's strings;
+ *   - phoenix's measurement and cursor readouts ("Freq=15.6KHz",
+ *     "AY = 400mV") become small cards: caption and value.
+ * It replaces libanolis's drawing calls as phoenix makes them (exported,
+ * reached through the PLT, so nograb.so interposes them): what it draws is
+ * part of phoenix's own frame (no flicker, no second buffer), and is drawn
+ * only when phoenix repaints that widget. A picture it does not know is
+ * drawn by libanolis as always.
+ *
+ * libanolis 20250418:
+ *   anolis_canvas_draw_picture(cv, pic, const int src[4], x, y)
+ *     src = { x, y, w, h } of the picture; pic = { 1, w, h, BGRA[w*h] }
+ *   anolis_canvas_draw_rect(cv, const int rect[4], fill), the paint's colour
+ *   canvas: +0 w, +4 h, +8 pixels (0xAARRGGBB), +44 clip list { x, y, w, h,
+ *   next at +16 }
+ * The pictures' names come from phook.c (the files and resources phoenix
+ * loads them from). The layout (800 x 480 window, status bar 0,0 800x31,
+ * bottom bar 0,431 800x49) is phoenix 20250418's.
+ */
+#define _GNU_SOURCE
+#include <stdint.h>
+#include <string.h>
+#include "theme.h"
+#include "pdraw.h"
+#define DFONTS_IDS_ONLY
+#include "dfonts.h"
+
+void *phook_real_fn(const char *lib, const char *name) HIDDEN;
+const char *phook_pic_identify(const void *pic) HIDDEN;
+void theme_ui(ui_params_t *u) HIDDEN;
+void theme_wave_params(wave_params_t *p) HIDDEN;
+
+#define WIN_W 800
+#define WIN_H 480
+#define BAR_H 31            /* status bar */
+#define BOT_Y 431           /* bottom bar */
+
+static int rd_int(const void *p, int off) { int v; memcpy(&v, (const char *)p + off, sizeof v); return v; }
+static void *rd_ptr(const void *p, int off) { void *v; memcpy(&v, (const char *)p + off, sizeof v); return v; }
+
+static int is_window(void *cv)
+{
+    return rd_int(cv, 0) == WIN_W && rd_int(cv, 4) == WIN_H && rd_ptr(cv, 8);
+}
+
+/* the canvas's clip rectangles, cut to its size and to (rx, ry, rw, rh) */
+static int surfs(void *cv, surf_t *s, int max, int rx, int ry, int rw, int rh)
+{
+    uint32_t *px = rd_ptr(cv, 8);
+    int w = rd_int(cv, 0), h = rd_int(cv, 4), n = 0;
+    if (!px || w <= 0 || h <= 0) return 0;
+    const char *cl = (const char *)cv + 44;
+    for (int i = 0; cl && i < 4 && n < max; i++) {
+        int x0 = rd_int(cl, 0), y0 = rd_int(cl, 4);
+        int x1 = x0 + rd_int(cl, 8), y1 = y0 + rd_int(cl, 12);
+        if (x0 < rx) x0 = rx;
+        if (y0 < ry) y0 = ry;
+        if (x1 > rx + rw) x1 = rx + rw;
+        if (y1 > ry + rh) y1 = ry + rh;
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x1 > w) x1 = w;
+        if (y1 > h) y1 = h;
+        if (x1 > x0 && y1 > y0) {
+            s[n].px = px; s[n].stride = w;
+            s[n].x0 = x0; s[n].y0 = y0; s[n].x1 = x1; s[n].y1 = y1;
+            n++;
+        }
+        cl = rd_ptr(cl, 16);
+    }
+    return n;
+}
+
+/* ------------------------------------------------------------- cards */
+enum { K_CH, K_GEN, K_READOUT };
+typedef struct { void *cv; int x, y, w, h, kind, on; uint32_t col; char label[4]; } card_t;
+#define MAXCARD 12
+static card_t g_card[MAXCARD];
+static unsigned g_ncard;
+
+static card_t *card_put(void *cv, int x, int y, int w, int h)
+{
+    for (int i = 0; i < MAXCARD; i++)
+        if (g_card[i].cv == cv && g_card[i].x == x && g_card[i].y == y) return &g_card[i];
+    card_t *c = &g_card[g_ncard++ % MAXCARD];
+    memset(c, 0, sizeof *c);
+    c->cv = cv; c->x = x; c->y = y; c->w = w; c->h = h;
+    return c;
+}
+
+static const card_t *card_at(void *cv, int x, int y)
+{
+    for (int i = 0; i < MAXCARD; i++) {
+        const card_t *c = &g_card[i];
+        if (c->cv == cv && x >= c->x && x < c->x + c->w && y >= c->y && y < c->y + c->h) return c;
+    }
+    return NULL;
+}
+
+/* ------------------------------------------------------------ the bars */
+static void status_bg(const surf_t *s, const ui_params_t *u)
+{
+    uint32_t top = pd_mix(u->c[TC_SCREEN], u->c[TC_PANEL], 200), bot = u->c[TC_SCREEN];
+    pd_rrect(s, 0, 0, WIN_W, BAR_H, 0, top, bot, 256);
+    pd_rrect(s, 0, BAR_H - 1, WIN_W, 1, 0, u->c[TC_ACCENT], u->c[TC_ACCENT], 60);
+}
+
+static void bottom_bg(const surf_t *s, const ui_params_t *u)
+{
+    pd_rrect(s, 0, BOT_Y, WIN_W, WIN_H - BOT_Y, 0, u->c[TC_SCREEN], u->c[TC_SCREEN], 256);
+    pd_rrect(s, 0, BOT_Y, WIN_W, 1, 0, u->c[TC_PANEL_HI], u->c[TC_PANEL_HI], 110);
+}
+
+/* what is under a widget at (x, y): the bars' background */
+static void under(const surf_t *s, int y, const ui_params_t *u)
+{
+    if (y < BAR_H) status_bg(s, u);
+    else if (y >= BOT_Y) bottom_bg(s, u);
+}
+
+/* ------------------------------------------------------- card drawing */
+static void card_bg(const surf_t *s, const card_t *c, const ui_params_t *u)
+{
+    under(s, c->y, u);
+    int r = u->radius;
+    uint32_t top = pd_mix(u->c[TC_PANEL], u->c[TC_PANEL_HI], 150), bot = u->c[TC_PANEL];
+    if (c->on && c->kind != K_READOUT) top = pd_mix(top, c->col, 26);
+    pd_rrect(s, c->x, c->y, c->w, c->h, r, top, bot, 256);
+    pd_rrect_line(s, c->x, c->y, c->w, c->h, r, c->on ? c->col : u->c[TC_TEXT_DIM], c->on ? 170 : 80);
+    if (c->kind == K_READOUT || !c->label[0]) return;
+    /* the channel's tab: a disc with its number */
+    int d = 20, tx = c->x + 5, ty = c->y + (c->h - d) / 2;
+    uint32_t tc = c->on ? c->col : pd_mix(u->c[TC_PANEL], u->c[TC_TEXT_DIM], 150);
+    pd_rrect(s, tx, ty, d, d, d / 2, tc, tc, 256);
+    int lw = pd_text_w(DFACE_UI14, c->label);
+    pd_text(s, DFACE_UI14, c->label, tx + (d - lw + 1) / 2, ty + 15, c->on ? u->c[TC_SCREEN] : u->c[TC_PANEL]);
+}
+
+/* ------------------------------------------------------------ icons */
+/* 1/16 pixel points in a 39 x 17 box */
+static const int16_t IC_SINE[] = {
+    64, 136, 85, 115, 105, 96, 126, 79, 147, 67, 167, 59, 188, 56, 209, 59, 229, 67, 250, 79, 271, 96,
+    291, 115, 312, 136, 333, 157, 353, 176, 374, 193, 395, 205, 415, 213, 436, 216, 457, 213, 477, 205,
+    498, 193, 519, 176, 539, 157, 560, 136,
+};
+static const int16_t IC_SQUARE[] = {
+    64, 208, 64, 64, 192, 64, 192, 208, 320, 208, 320, 64, 448, 64, 448, 208, 560, 208,
+};
+static const int16_t IC_RAMP[] = { 64, 208, 288, 64, 288, 208, 512, 64, 512, 208 };
+static const int16_t IC_ARB[] = {
+    64, 144, 128, 64, 192, 176, 240, 112, 304, 192, 368, 80, 432, 144, 496, 96, 560, 160,
+};
+static const int16_t IC_DC[] = { 64, 136, 560, 136 };
+static const int16_t IC_EXP[] = { 64, 208, 160, 195, 256, 176, 352, 154, 448, 122, 512, 93, 560, 64 };
+
+static const struct { const char *name; const int16_t *pts; int n; } ICONS[] = {
+    { "sin_on", IC_SINE, sizeof IC_SINE / 4 }, { "square_on", IC_SQUARE, sizeof IC_SQUARE / 4 },
+    { "ramp_on", IC_RAMP, sizeof IC_RAMP / 4 }, { "rab_on", IC_ARB, sizeof IC_ARB / 4 },
+    { "DC6", IC_DC, sizeof IC_DC / 4 }, { "EXP5", IC_EXP, sizeof IC_EXP / 4 },
+};
+
+/* ------------------------------------------------------------ pictures */
+static const struct { const char *name; int kind, col, on; const char *label; } CARDS[] = {
+    { "ch1_on", K_CH, TC_CH1, 1, "1" }, { "ch1_off", K_CH, TC_CH1, 0, "1" },
+    { "ch2_on", K_CH, TC_CH2, 1, "2" }, { "ch2_off", K_CH, TC_CH2, 0, "2" },
+    { "gen_on", K_GEN, TC_MATH, 1, "G" }, { "gen_off", K_GEN, TC_MATH, 0, "G" },
+    { "burst_on", K_GEN, TC_MATH, 1, "G" }, { "burst_off", K_GEN, TC_MATH, 0, "G" },
+};
+static const struct { const char *name; const char *text; int col; } STATES[] = {
+    { "TD", "TRIG'D", TC_RUN }, { "au", "AUTO", TC_RUN }, { "nomal", "NORMAL", TC_RUN },
+    { "roll", "ROLL", TC_RUN }, { "sigle", "SINGLE", TC_RUN }, { "ready", "READY", TC_ACCENT },
+    { "arm", "ARM", TC_ACCENT }, { "arm1", "ARM", TC_ACCENT }, { "stop", "STOP", TC_STOP },
+};
+static const struct { const char *name; const char *text; } COUPLINGS[] = { { "DCC", "DC" } };
+
+#define N_OF(a) ((int)(sizeof a / sizeof a[0]))
+
+static int pui_picture(void *cv, const char *nm, int pw, int ph, int x, int y, const int *src,
+                       const ui_params_t *u)
+{
+    surf_t s[4];
+    int n, win = is_window(cv);
+    if (win) {
+        for (int i = 0; i < N_OF(CARDS); i++)
+            if (!strcmp(nm, CARDS[i].name)) {
+                card_t *c = card_put(cv, x, y, pw, ph);
+                c->kind = CARDS[i].kind; c->on = CARDS[i].on; c->col = u->c[CARDS[i].col];
+                memcpy(c->label, CARDS[i].label, 2);
+                n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
+                for (int k = 0; k < n; k++) card_bg(&s[k], c, u);
+                return 1;
+            }
+        const card_t *c = card_at(cv, x + pw / 2, y + ph / 2);
+        if (c) {
+            for (int i = 0; i < N_OF(COUPLINGS); i++)
+                if (!strcmp(nm, COUPLINGS[i].name)) {
+                    n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
+                    uint32_t tc = c->on ? c->col : u->c[TC_TEXT_DIM];
+                    for (int k = 0; k < n; k++) {
+                        card_bg(&s[k], c, u);
+                        pd_text(&s[k], DFACE_UI14, COUPLINGS[i].text, x + 3, y + ph / 2 + 6, tc);
+                    }
+                    return 1;
+                }
+            for (int i = 0; i < N_OF(ICONS); i++)
+                if (!strcmp(nm, ICONS[i].name) && pw == 39 && ph == 17) {
+                    n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
+                    uint32_t tc = c->on ? c->col : u->c[TC_TEXT_DIM];
+                    for (int k = 0; k < n; k++) {
+                        card_bg(&s[k], c, u);
+                        pd_poly(&s[k], ICONS[i].pts, ICONS[i].n, x, y, 26, tc, 256);
+                    }
+                    return 1;
+                }
+        }
+        if (y < BAR_H) {
+            for (int i = 0; i < N_OF(STATES); i++)
+                if (!strcmp(nm, STATES[i].name)) {
+                    uint32_t col = u->c[STATES[i].col];
+                    n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
+                    for (int k = 0; k < n; k++) {
+                        status_bg(&s[k], u);
+                        pd_rrect(&s[k], x, y + 1, pw, ph - 2, (ph - 2) / 2, col, col, 52);
+                        pd_rrect_line(&s[k], x, y + 1, pw, ph - 2, (ph - 2) / 2, col, 210);
+                        pd_rrect(&s[k], x + 8, y + ph / 2 - 3, 6, 6, 3, col, col, 256);
+                        int tw = pd_text_w(DFACE_UI12, STATES[i].text);
+                        int tx = x + 17 + (pw - 21 - tw) / 2;
+                        pd_text(&s[k], DFACE_UI12, STATES[i].text, tx, y + ph / 2 + 5, col);
+                    }
+                    return 1;
+                }
+            if ((nm[0] == 'H' || nm[0] == 'D' || nm[0] == 'T' || nm[0] == 'W') && !nm[1]) {
+                uint32_t col = u->c[TC_ACCENT];
+                n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
+                for (int k = 0; k < n; k++) {
+                    status_bg(&s[k], u);
+                    pd_rrect(&s[k], x + 1, y + 1, pw - 2, ph - 2, 6, col, col, 256);
+                    int tw = pd_text_w(DFACE_UI14, nm);
+                    pd_text(&s[k], DFACE_UI14, nm, x + (pw - tw + 1) / 2, y + ph / 2 + 6, u->c[TC_SCREEN]);
+                }
+                return 1;
+            }
+        }
+        return 0;
+    }
+    /* the cursor readouts' boxes */
+    if (!strcmp(nm, "background") && pw >= 60 && ph >= 14 && ph <= 40) {
+        card_t *c = card_put(cv, x, y, pw, ph);
+        c->kind = K_READOUT; c->on = 1; c->col = u->c[TC_PANEL_HI];
+        n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
+        for (int k = 0; k < n; k++) card_bg(&s[k], c, u);
+        return 1;
+    }
+    return 0;
+}
+
+typedef int (*dp_t)(void *, void *, const int *, int, int);
+int anolis_canvas_draw_picture(void *cv, void *pic, const int *src, int x, int y)
+{
+    static dp_t real;
+    if (!real) real = (dp_t)phook_real_fn("libanolis", "anolis_canvas_draw_picture");
+    if (cv && pic && src) {
+        ui_params_t u;
+        theme_ui(&u);
+        const uint32_t *p = pic;
+        const char *nm;
+        if (u.on && p[0] == 1 && (nm = phook_pic_identify(pic)) &&
+            pui_picture(cv, nm, (int)p[1], (int)p[2], x - src[0], y - src[1], src, &u))
+            return 0;
+    }
+    return real ? real(cv, pic, src, x, y) : -1;
+}
+
+typedef int (*dr_t)(void *, const int *, int);
+int anolis_canvas_draw_rect(void *cv, const int *r, int fill)
+{
+    static dr_t real;
+    if (!real) real = (dr_t)phook_real_fn("libanolis", "anolis_canvas_draw_rect");
+    if (cv && r && fill && is_window(cv)) {
+        ui_params_t u;
+        theme_ui(&u);
+        int in_bar = r[1] >= 0 && r[1] + r[3] <= BAR_H, in_bottom = r[1] >= BOT_Y && r[1] + r[3] <= WIN_H;
+        if (u.on && (in_bar || in_bottom)) {
+            surf_t s[4];
+            int n = surfs(cv, s, 4, r[0], r[1], r[2], r[3]);
+            for (int k = 0; k < n; k++) {
+                if (in_bar) status_bg(&s[k], &u);
+                else bottom_bg(&s[k], &u);
+                /* a card's own background (a value repainted on it) */
+                const card_t *c = card_at(cv, r[0] + r[2] / 2, r[1] + r[3] / 2);
+                if (c) card_bg(&s[k], c, &u);
+            }
+            return 0;
+        }
+    }
+    return real ? real(cv, r, fill) : -1;
+}
+
+/* ------------------------------------------------------------ text */
+/* "Freq=15.62KHz", "AY    = 400mV" -> name, value */
+static int split(const char *s, int n, char *name, int nmax, char *val, int vmax)
+{
+    int len = 0;
+    while ((n < 0 || len < n) && s[len]) len++;
+    int eq = -1;
+    for (int i = 0; i < len && i < 24; i++) if (s[i] == '=') { eq = i; break; }
+    if (eq <= 0) return 0;
+    int a = 0, b = eq;
+    while (b > a && s[b - 1] == ' ') b--;
+    if (b - a <= 0 || b - a >= nmax) return 0;
+    for (int i = a; i < b; i++) {
+        char ch = s[i];
+        name[i - a] = ch >= 'a' && ch <= 'z' ? (char)(ch - 32) : ch;
+    }
+    name[b - a] = 0;
+    int c = eq + 1;
+    while (c < len && s[c] == ' ') c++;
+    if (len - c <= 0 || len - c >= vmax) return 0;
+    memcpy(val, s + c, (size_t)(len - c));
+    val[len - c] = 0;
+    return 1;
+}
+
+/* from ptext.c, for each string it draws: 0 as it is, 1 with *fg changed,
+ * 2 drawn here */
+HIDDEN int pui_text(void *cv, int x, int y, const char *s, int n, uint32_t *fg)
+{
+    ui_params_t u;
+    theme_ui(&u);
+    if (!u.on) return 0;
+    const card_t *c = card_at(cv, x, y + 6);
+    if (is_window(cv)) {
+        if (!c) return 0;
+        uint32_t col = !c->on ? u.c[TC_TEXT_DIM] : c->kind == K_CH ? c->col : u.c[TC_TEXT];
+        *fg = col | 0xff000000u;
+        return 1;
+    }
+    char name[24], val[48];
+    if (!split(s, n, name, sizeof name, val, sizeof val)) return 0;
+    uint32_t vc = c ? u.c[TC_TEXT] : *fg & 0xffffff;
+    int cw = pd_text_w(DFACE_UI12, name), vw = pd_text_w(DFACE_UI15, val);
+    if (cw < 0 || vw < 0) return 0;
+    surf_t ss[4];
+    int k = surfs(cv, ss, 4, 0, 0, 4096, 4096);
+    int r = u.radius > 6 ? 6 : u.radius;
+    for (int i = 0; i < k; i++) {
+        if (!c) {                             /* a measurement: its own card */
+            int w = cw + vw + 20;
+            if (w < 176) w = 176;
+            uint32_t top = pd_mix(u.c[TC_PANEL], u.c[TC_PANEL_HI], 150);
+            pd_rrect(&ss[i], x - 6, y - 1, w, 21, r, top, u.c[TC_PANEL], 256);
+            pd_rrect_line(&ss[i], x - 6, y - 1, w, 21, r, vc, 120);
+        }
+        pd_text(&ss[i], DFACE_UI12, name, x, y + 14, u.c[TC_TEXT_DIM]);
+        pd_text(&ss[i], DFACE_UI15, val, x + cw + 6, y + 14, vc);
+    }
+    return 2;
+}
+
+/* ------------------------------------------------------ live switches */
+/* Display > Renderer changes the engine while phoenix runs: phoenix only
+ * repaints the widgets that change, so after a switch each window is
+ * invalidated whole once, or the screen would mix both looks. */
+typedef int (*wupd_t)(void *, void *);
+typedef int (*winv_t)(void *, const int *);
+typedef int (*wrect_t)(void *, int *);
+int anolis_window_update(void *win, void *arg)
+{
+    static wupd_t real;
+    static winv_t inv;
+    static wrect_t rect;
+    static struct { void *win; int sig; } seen[8];
+    static unsigned nseen;
+    if (!real) {
+        real = (wupd_t)phook_real_fn("libanolis", "anolis_window_update");
+        inv = (winv_t)phook_real_fn("libanolis", "anolis_window_invalidate");
+        rect = (wrect_t)phook_real_fn("libanolis", "anolis_widget_rect");
+    }
+    if (win && inv && rect) {
+        ui_params_t u;
+        wave_params_t wp;
+        theme_ui(&u);
+        theme_wave_params(&wp);
+        int sig = u.on << 1 | wp.engine, i = 0;
+        while (i < 8 && seen[i].win != win) i++;
+        if (i == 8) {                         /* a new window: as it is */
+            i = (int)(nseen++ & 7);
+            seen[i].win = win;
+            seen[i].sig = sig;
+        } else if (seen[i].sig != sig) {
+            int r[4] = { 0, 0, 0, 0 };
+            rect(win, r);
+            if (r[2] > 0 && r[3] > 0) {
+                r[0] = r[1] = 0;              /* the window's own coordinates */
+                inv(win, r);
+            }
+            seen[i].sig = sig;
+        }
+    }
+    return real ? real(win, arg) : -1;
+}

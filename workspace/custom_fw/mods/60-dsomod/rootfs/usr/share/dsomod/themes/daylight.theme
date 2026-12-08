@@ -1,0 +1,32 @@
+# dsomod theme: Daylight
+# light background for sunlight and printing
+# Keys and how they are used: docs/THEME_SPECIFICATION.md in the dsomod repository.
+
+name = Daylight
+bg         = F2F5F9
+bg2        = E8EDF4
+screen     = DCE4EE
+panel      = DCE4EE
+panel_hi   = C9D4E2
+field      = FFFFFF
+field_text = 243548
+text       = 243548
+text_dim   = 7A8899
+grid       = C2CDDA
+axis       = 9AAABD
+ch1        = B27300
+ch2        = 0079C9
+math       = B53C91
+run        = 167846
+stop       = C62F3A
+accent     = 0079C9
+grid_style = solid
+wave       = classic
+glow       = 30
+palette    = mono
+decay      = 24
+logo       = dsomod
+engine     = dsomod
+line_width = 1.5
+ui         = cards
+radius     = 8

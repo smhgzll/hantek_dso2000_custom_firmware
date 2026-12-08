@@ -29,6 +29,10 @@
  * Real libanolis functions are found in their DT_HASH symbol tables
  * (dlsym@GLIBC_2.34 from the build container would not load on glibc 2.23).
  *
+ * Themes (ptheme.c, theme.h): the theme's colours come first and
+ * colors.conf's win over them; the theme also restyles the wave area's
+ * background picture, the skin and some pictures (docs/UI_ARCHITECTURE.md).
+ *
  * povl.c (same .so): dsomod's overlay in the wave area (overlay.h).
  * pscpi.c (same .so): SCPI over a unix socket for "dsomod web".
  * menuext.c (same .so): dsomod items in phoenix's own menus.
@@ -44,6 +48,8 @@
 #include <unistd.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
+#include <sys/uio.h>
+#include <string.h>
 
 #define COLORS_CONF  "/etc/dsomod/colors.conf"
 #define SAFE_MODE_FILE "/tmp/dsomod-safe-mode"   /* dsomod.h, watchdog.c */
@@ -70,6 +76,18 @@ static const uint32_t chn_color_code2[18] = {
 #define PLOT_H       0xa0
 
 #define NCHN 9
+#define HIDDEN __attribute__((visibility("hidden")))
+void theme_init(void) HIDDEN;
+int  theme_on(void) HIDDEN;
+int  theme_color(int k, uint32_t *fb) HIDDEN;
+void theme_override(int k, uint32_t fb) HIDDEN;
+int  theme_wants_bg(void) HIDDEN;
+void theme_grid_ref(uint32_t fb, int white) HIDDEN;
+const char *theme_picture_name(int i) HIDDEN;
+void theme_picture(const char *name, uint8_t *px, uint32_t w, uint32_t h) HIDDEN;
+int  theme_bg(void *plot) HIDDEN;
+void theme_tick(void) HIDDEN;
+enum { TK_BG = 0, TK_GRID = 9, TK_CH1 = 11, TK_CH2 = 12, TK_MATH = 13 };   /* theme.h TC_* */
 static uint32_t g_chn[NCHN];
 static unsigned g_chn_set;             /* bit c: CHn colour configured */
 static uint32_t g_grid, g_bg;
@@ -155,6 +173,12 @@ static uint32_t to_fb(uint32_t c, int sw)
 static void load_colors(void)
 {
     static char buf[1024];
+    uint32_t t;                                /* the theme's first */
+    if (theme_color(TK_CH1, &t))  { g_chn[0] = t | 0xff000000u; g_chn_set |= 1u << 0; }
+    if (theme_color(TK_CH2, &t))  { g_chn[1] = t | 0xff000000u; g_chn_set |= 1u << 1; }
+    if (theme_color(TK_MATH, &t)) { g_chn[8] = t | 0xff000000u; g_chn_set |= 1u << 8; }
+    if (theme_color(TK_GRID, &t)) { g_grid = t | 0xff000000u; g_grid_set = 1; }
+    if (theme_color(TK_BG, &t))   { g_bg = t | 0xff000000u; g_bg_set = 1; }
     if (read_small(COLORS_CONF, buf, sizeof buf) <= 0) return;
     int sw = panel_swap();
     for (char *l = buf; *l; ) {
@@ -170,11 +194,11 @@ static void load_colors(void)
             uint32_t c;
             if (hexval(v, &c) == 0) {
                 c = to_fb(c, sw);
-                if (s_eq(k, "CH1"))       { g_chn[0] = c; g_chn_set |= 1u << 0; }
-                else if (s_eq(k, "CH2"))  { g_chn[1] = c; g_chn_set |= 1u << 1; }
-                else if (s_eq(k, "MATH")) { g_chn[8] = c; g_chn_set |= 1u << 8; }
-                else if (s_eq(k, "GRID")) { g_grid = c; g_grid_set = 1; }
-                else if (s_eq(k, "BG"))   { g_bg = c; g_bg_set = 1; }
+                if (s_eq(k, "CH1"))       { g_chn[0] = c; g_chn_set |= 1u << 0; theme_override(TK_CH1, c & 0xffffff); }
+                else if (s_eq(k, "CH2"))  { g_chn[1] = c; g_chn_set |= 1u << 1; theme_override(TK_CH2, c & 0xffffff); }
+                else if (s_eq(k, "MATH")) { g_chn[8] = c; g_chn_set |= 1u << 8; theme_override(TK_MATH, c & 0xffffff); }
+                else if (s_eq(k, "GRID")) { g_grid = c; g_grid_set = 1; theme_override(TK_GRID, c & 0xffffff); }
+                else if (s_eq(k, "BG"))   { g_bg = c; g_bg_set = 1; theme_override(TK_BG, c & 0xffffff); }
             }
         }
         *e = save;
@@ -227,6 +251,14 @@ __attribute__((visibility("hidden"))) void *phook_real_fn(const char *lib, const
     return real_fn(lib, name);
 }
 __attribute__((visibility("hidden"))) int phook_in_phoenix(void) { return g_phoenix; }
+
+/* for ptheme.c: a colour as the panel shows it -> framebuffer order */
+__attribute__((visibility("hidden"))) uint32_t phook_fb(uint32_t rgb)
+{
+    static int sw = -1;
+    if (sw < 0) sw = panel_swap();
+    return to_fb(rgb, sw) & 0xffffffu;
+}
 
 /* for povl.c: a colour as the panel shows it -> the framebuffer's RGB565 */
 __attribute__((visibility("hidden"))) uint16_t phook_rgb565(uint32_t rgb)
@@ -336,21 +368,21 @@ static int icon_chn(const char *path)
 
 static uint32_t rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 
-static int open_icon(int i)
+static int open_pic(const char *name)
 {
     char path[96], *d = path;
     for (const char *s = RES_DIR; *s; ) *d++ = *s++;
-    for (const char *s = ICONS[i].name; *s && d < path + 88; ) *d++ = *s++;
+    for (const char *s = name; *s && d < path + 88; ) *d++ = *s++;
     for (const char *s = ".ico"; *s; ) *d++ = *s++;
     *d = 0;
     return syscall(SYS_open, path, O_RDONLY);
 }
 
-/* is the picture at p (sz bytes) the file of ICONS[i]? */
-static int same_as_file(int i, const uint8_t *p, uint32_t sz)
+/* is the picture at p (sz bytes) the file res/drawable/NAME.ico? */
+static int same_as_file(const char *name, const uint8_t *p, uint32_t sz)
 {
     static uint8_t buf[4096];
-    int fd = open_icon(i), same = fd >= 0;
+    int fd = open_pic(name), same = fd >= 0;
     for (uint32_t at = 0; same && at < sz; ) {
         int n = syscall(SYS_read, fd, buf, sz - at < sizeof buf ? sz - at : sizeof buf);
         if (n <= 0) { same = 0; break; }
@@ -361,25 +393,37 @@ static int same_as_file(int i, const uint8_t *p, uint32_t sz)
     return same;
 }
 
-/* res_drawable.bin: w, h, BGRA[w*h], next picture, ... */
+/* res_drawable.bin: w, h, BGRA[w*h], next picture, ... in no useful order:
+ * each wanted picture is found by its size, then by its bytes against the
+ * file of the same name in res/drawable */
+static void res_remember(const uint32_t *d, const char *name);
+
+#define MAX_CAND (N_ICONS + 64)
 static void recolor_bin(uint8_t *base, uint32_t len)
 {
-    uint32_t dim[N_ICONS][2];
-    for (int i = 0; i < N_ICONS; i++) {
+    struct { const char *name; int chn; uint32_t w, h; } c[MAX_CAND];
+    int nc = 0;
+    for (int i = 0; i < N_ICONS; i++)
+        if (g_chn_set >> ICONS[i].chn & 1) { c[nc].name = ICONS[i].name; c[nc++].chn = ICONS[i].chn; }
+    const char *tn;
+    for (int i = 0; nc < MAX_CAND && (tn = theme_picture_name(i)); i++) { c[nc].name = tn; c[nc++].chn = -1; }
+    for (int i = 0; i < nc; i++) {
         uint8_t h[8];
-        int fd = (g_chn_set >> ICONS[i].chn & 1) ? open_icon(i) : -1;
-        dim[i][0] = dim[i][1] = 0;
-        if (fd >= 0 && syscall(SYS_read, fd, h, 8) == 8) { dim[i][0] = rd32(h); dim[i][1] = rd32(h + 4); }
+        int fd = open_pic(c[i].name);
+        c[i].w = c[i].h = 0;
+        if (fd >= 0 && syscall(SYS_read, fd, h, 8) == 8) { c[i].w = rd32(h); c[i].h = rd32(h + 4); }
         if (fd >= 0) syscall(SYS_close, fd);
     }
-    if (syscall(SYS_mprotect, base, len, PROT_READ | PROT_WRITE)) return;   /* MAP_PRIVATE */
+    if (!nc || syscall(SYS_mprotect, base, len, PROT_READ | PROT_WRITE)) return;   /* MAP_PRIVATE */
     for (uint32_t o = 0; o + 8 <= len; ) {
         uint32_t w = rd32(base + o), h = rd32(base + o + 4);
         uint64_t sz = 8 + 4ull * w * h;
         if (!w || !h || o + sz > len) break;
-        for (int i = 0; i < N_ICONS; i++)
-            if (dim[i][0] == w && dim[i][1] == h && same_as_file(i, base + o, (uint32_t)sz)) {
-                recolor(base + o + 8, w * h, ICONS[i].chn);
+        for (int i = 0; i < nc; i++)
+            if (c[i].w == w && c[i].h == h && same_as_file(c[i].name, base + o, (uint32_t)sz)) {
+                if (c[i].chn >= 0) recolor(base + o + 8, w * h, (unsigned)c[i].chn);
+                else theme_picture(c[i].name, base + o + 8, w, h);
+                res_remember((const uint32_t *)(base + o), c[i].name);
                 break;
             }
         o += (uint32_t)sz;
@@ -398,11 +442,16 @@ void *anolis_wave_plot_create(void *a, void *b)
     if (!real) real = (plot_create_t)real_fn("libanolis", "anolis_wave_plot_create");
     if (!real) return NULL;
     void *plot = real(a, b);
-    if (plot && g_phoenix && g_grid_set) {
+    /* with a theme or a grid style, ptheme.c draws the graticule itself in
+     * its own colour: libanolis then draws it white, so its grey levels give
+     * phoenix's graticule brightness */
+    int white = g_phoenix && theme_wants_bg();
+    if (plot && g_phoenix && (g_grid_set || white)) {
         plot_set_grid_color_t set = (plot_set_grid_color_t)
             real_fn("libanolis", "anolis_wave_plot_set_grid_color");
-        if (set) set(plot, g_grid);
+        if (set) set(plot, white ? 0xffffffffu : g_grid);
     }
+    if (g_phoenix) theme_grid_ref(white ? 0xffffffu : g_grid_set ? g_grid & 0xffffffu : 0x808080u, white);
     return plot;
 }
 
@@ -415,7 +464,8 @@ int anolis_wave_plot_backgroud(void *plot)
     if (!real) real = (plot_bg_t)real_fn("libanolis", "anolis_wave_plot_backgroud");
     if (g_phoenix) pscpi_start();              /* SCPI for dsomod web (pscpi.c), once */
     if (g_exe_phoenix) menuext_tick();         /* the watchdog's message (menuext.c) */
-    if (plot && g_phoenix && g_bg_set) {
+    if (plot && g_phoenix) theme_tick();       /* theme.conf's live settings */
+    if (plot && g_phoenix && !theme_bg(plot) && g_bg_set) {
         uint16_t *pix = *(uint16_t **)((char *)plot + PLOT_BG_PIX);
         int w = *(int *)((char *)plot + PLOT_W), h = *(int *)((char *)plot + PLOT_H);
         uint16_t bg = (uint16_t)((g_bg >> 8 & 0xf800) | (g_bg >> 5 & 0x07e0) | (g_bg >> 3 & 0x001f));
@@ -439,10 +489,36 @@ uint32_t *anolis_mmap_create(const char *path, unsigned off, unsigned len)
     if (!real) real = (mmap_create_t)real_fn("libanolis", "anolis_mmap_create");
     if (!real) return NULL;
     uint32_t *m = real(path, off, len);
-    if (m && g_phoenix && g_chn_set && !off && path && s_ends(path, "res_drawable.bin") &&
+    if (m && g_phoenix && (g_chn_set || theme_on()) && !off && path && s_ends(path, "res_drawable.bin") &&
         m[1] && m[1] != (uint32_t)(uintptr_t)MAP_FAILED && !(m[1] & 0xfff))
         recolor_bin((uint8_t *)(uintptr_t)m[1], m[2]);
     return m;
+}
+
+/* the names of the pictures phoenix loaded from files (res/drawable/NAME.ico),
+ * so the presentation layer (pui.c) knows which icon is drawn where */
+#define PIC_NAMES 512
+static struct { const void *pic; char name[28]; } g_pic_names[PIC_NAMES];
+static int g_npic;
+
+static void name_pic(const void *pic, const char *nm)
+{
+    int i = 0;
+    while (i < g_npic && g_pic_names[i].pic != pic) i++;
+    if (i == g_npic) {
+        if (g_npic == PIC_NAMES) return;
+        g_npic++;
+    }
+    g_pic_names[i].pic = pic;
+    int n = 0;
+    for (; nm[n] && n < 27; n++) g_pic_names[i].name[n] = nm[n];
+    g_pic_names[i].name[n] = 0;
+}
+
+__attribute__((visibility("hidden"))) const char *phook_pic_name(const void *pic)
+{
+    for (int i = 0; pic && i < g_npic; i++) if (g_pic_names[i].pic == pic) return g_pic_names[i].name;
+    return NULL;
 }
 
 /* returns { int type; uint32_t w, h; BGRA pixels[w*h]; } */
@@ -456,7 +532,102 @@ uint32_t *anolis_picture_create_with_file(const char *path)
     int c = pic && g_phoenix && g_chn_set && path ? icon_chn(path) : -1;
     if (c >= 0 && (g_chn_set >> c & 1) && pic[1] <= 2048 && pic[2] <= 2048)
         recolor((uint8_t *)(pic + 3), pic[1] * pic[2], (unsigned)c);
+    if (pic && g_phoenix && path) {
+        char nm[48];                           /* ".../NAME.ico" -> NAME */
+        const char *b = path;
+        for (const char *p = path; *p; p++) if (*p == '/') b = p + 1;
+        int n = 0;
+        while (b[n] && b[n] != '.' && n < 47) { nm[n] = b[n]; n++; }
+        nm[n] = 0;
+        name_pic(pic, nm);
+        if (theme_on() && pic[1] <= 2048 && pic[2] <= 2048) theme_picture(nm, (uint8_t *)(pic + 3), pic[1], pic[2]);
+    }
     return pic;
+}
+
+/* a resource key -> its name: the key is a string (the picture's name);
+ * it is copied through process_vm_readv, so a key that is not a readable
+ * string gives 0 */
+static int key_name(const void *key, char nm[28])
+{
+    if (!key) return 0;
+    for (int at = 0; at < 27; at += 9) {
+        struct iovec l = { nm + at, 9 }, r = { (char *)key + at, 9 };
+        if (at + 9 > 27) l.iov_len = r.iov_len = 27 - at;
+        if (syscall(SYS_process_vm_readv, (int)syscall(SYS_getpid), &l, 1, &r, 1, 0) != (long)l.iov_len) return 0;
+        for (int i = at; i < at + (int)l.iov_len; i++) {
+            if (!nm[i]) return i > 0;
+            if (nm[i] <= ' ' || nm[i] >= 127) return 0;
+        }
+    }
+    return 0;
+}
+
+/* pictures from res_drawable.bin (status badges, widget backgrounds) */
+typedef void *(*pic_res_t)(const void *);
+void *anolis_picture_create_with_res(const void *key)
+{
+    static pic_res_t real;
+    if (!real) real = (pic_res_t)real_fn("libanolis", "anolis_picture_create_with_res");
+    if (!real) return NULL;
+    void *pic = real(key);
+    char nm[28];
+    if (pic && g_phoenix && key_name(key, nm)) name_pic(pic, nm);
+    return pic;
+}
+
+/* The window builder copies some of them itself (the H, D, T letters):
+ * remember where each named drawable is ({ w, h, BGRA[w * h] } in the
+ * mapped res_drawable.bin), so phook_pic_identify() can find such a copy
+ * by its pixels. */
+#define RES_SEEN 256
+static struct { const uint32_t *d; char name[28]; } g_res[RES_SEEN];
+static int g_nres;
+
+typedef const uint32_t *(*get_drawable_t)(void *, const void *);
+const uint32_t *anolis_res_default_get_drawable(void *res, const void *key)
+{
+    static get_drawable_t real;
+    if (!real) real = (get_drawable_t)real_fn("libanolis", "anolis_res_default_get_drawable");
+    if (!real) return NULL;
+    const uint32_t *d = real(res, key);
+    char nm[28];
+    if (d && g_phoenix && key_name(key, nm)) res_remember(d, nm);
+    return d;
+}
+
+static void res_remember(const uint32_t *d, const char *name)
+{
+    int i = 0;
+    while (i < g_nres && g_res[i].d != d) i++;
+    if (i < g_nres || g_nres == RES_SEEN) return;
+    g_res[g_nres].d = d;
+    int n = 0;
+    for (; name[n] && n < 27; n++) g_res[g_nres].name[n] = name[n];
+    g_res[g_nres].name[n] = 0;
+    g_nres++;
+}
+
+/* the name of a picture: one phoenix loaded by name, or a copy of a
+ * drawable seen above (compared once; "" when unknown) */
+__attribute__((visibility("hidden"))) const char *phook_pic_identify(const void *pic)
+{
+    static const void *unknown[64];          /* compared already, no match */
+    static unsigned nunknown;
+    const char *nm = phook_pic_name(pic);
+    if (nm || !pic) return nm;
+    for (int i = 0; i < 64; i++) if (unknown[i] == pic) return NULL;
+    const uint32_t *p = pic;
+    if (p[0] == 1 && p[1] <= 256 && p[2] <= 256)
+        for (int i = 0; i < g_nres; i++) {
+            const uint32_t *d = g_res[i].d;
+            if (d[0] == p[1] && d[1] == p[2] && !memcmp(d + 2, p + 3, (size_t)d[0] * d[1] * 4)) {
+                name_pic(pic, g_res[i].name);
+                return g_res[i].name;
+            }
+        }
+    unknown[nunknown++ & 63] = pic;
+    return NULL;
 }
 
 /* ------------------------------------------------------------ init */
@@ -472,6 +643,7 @@ __attribute__((constructor)) static void phook_init(void)
      * twice; only the keypad fix (nograb.c) stays */
     if (syscall(SYS_access, SAFE_MODE_FILE, 0) == 0) return;
     g_phoenix = 1;
+    theme_init();                              /* ptheme.c: theme.conf, the theme file */
     load_colors();
     if (g_chn_set) patch_chn_color();
 }

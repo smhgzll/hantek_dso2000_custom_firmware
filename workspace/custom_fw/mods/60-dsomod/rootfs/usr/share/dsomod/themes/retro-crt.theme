@@ -1,0 +1,32 @@
+# dsomod theme: Retro CRT
+# green phosphor tube: darker corners, traces that fade out
+# Keys and how they are used: docs/THEME_SPECIFICATION.md in the dsomod repository.
+
+name = Retro CRT
+bg         = 07130B
+bg2        = 0A1A0F
+screen     = 050D07
+panel      = 14291B
+panel_hi   = 1F3D29
+field      = 9FDFA2
+field_text = 07130B
+text       = 9FDFA2
+text_dim   = 5E8F63
+grid       = 20422B
+axis       = 2F6040
+ch1        = 8BFF69
+ch2        = FFE08A
+math       = 79E7ED
+run        = 7AFF65
+stop       = FF6F5E
+accent     = 8BFF69
+grid_style = crt
+wave       = phosphor
+glow       = 50
+palette    = mono
+decay      = 30
+logo       = dsomod
+engine     = dsomod
+line_width = 1.4
+ui         = cards
+radius     = 2

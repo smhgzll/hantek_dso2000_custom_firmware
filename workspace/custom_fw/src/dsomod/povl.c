@@ -267,9 +267,12 @@ static void overlay_draw(void *plot)
         }
 }
 
+void theme_fx(void *plot) HIDDEN;
+
 int anolis_wave_plot_foregroud(void *plot)
 {
     if (!A.fg) A.fg = (fg_t)phook_real_fn("libanolis", "anolis_wave_plot_foregroud");
+    if (plot && phook_in_phoenix() && api()) theme_fx(plot);   /* ptheme.c: soft, glow, phosphor */
     int r = A.fg ? A.fg(plot) : -1;
     static int once;
     if (!once++) dlog(phook_in_phoenix() ? "foregroud hook active" : "foregroud hook off (not phoenix 20250418)", 0, 0);

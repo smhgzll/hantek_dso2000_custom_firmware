@@ -1,0 +1,32 @@
+# dsomod theme: Candy Scope
+# soft violet panels, pastel traces, a fine graticule
+# Keys and how they are used: docs/THEME_SPECIFICATION.md in the dsomod repository.
+
+name = Candy Scope
+bg         = 1C172D
+bg2        = 241C38
+screen     = 151122
+panel      = 302644
+panel_hi   = 44365E
+field      = E8DFF6
+field_text = 1C172D
+text       = E8DFF6
+text_dim   = 9A8DB3
+grid       = 423656
+axis       = 5E4C7A
+ch1        = FFD36E
+ch2        = 6EF7CF
+math       = F58CDB
+run        = 8AEFAD
+stop       = FF7A9C
+accent     = C59BFF
+grid_style = fine
+wave       = glow
+glow       = 45
+palette    = mono
+decay      = 24
+logo       = dsomod
+engine     = dsomod
+line_width = 2.0
+ui         = cards
+radius     = 12

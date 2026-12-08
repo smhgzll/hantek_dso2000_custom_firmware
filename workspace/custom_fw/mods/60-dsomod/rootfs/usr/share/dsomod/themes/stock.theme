@@ -1,0 +1,6 @@
+# dsomod theme: Stock Classic
+# phoenix's own look: nothing is changed (no file is read for it)
+# Keys and how they are used: docs/THEME_SPECIFICATION.md in the dsomod repository.
+
+name = Stock Classic
+# The stock theme is never read: THEME=stock turns all theming off.

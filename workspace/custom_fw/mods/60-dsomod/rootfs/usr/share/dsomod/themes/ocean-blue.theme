@@ -1,0 +1,32 @@
+# dsomod theme: Ocean Blue
+# blue-green water tones, a dotted graticule, soft trace edges
+# Keys and how they are used: docs/THEME_SPECIFICATION.md in the dsomod repository.
+
+name = Ocean Blue
+bg         = 102739
+bg2        = 0C1F2E
+screen     = 0A1A27
+panel      = 204158
+panel_hi   = 2E5773
+field      = E0F4FF
+field_text = 102739
+text       = E0F4FF
+text_dim   = 8FB0C4
+grid       = 35556D
+axis       = 4D7591
+ch1        = FFD166
+ch2        = 65F5CE
+math       = F898CE
+run        = 7EF7C1
+stop       = FF7A85
+accent     = 6FC8FF
+grid_style = dotted
+wave       = soft
+glow       = 40
+palette    = mono
+decay      = 24
+logo       = dsomod
+engine     = dsomod
+line_width = 1.6
+ui         = cards
+radius     = 10

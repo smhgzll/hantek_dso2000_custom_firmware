@@ -1,0 +1,32 @@
+# dsomod theme: Amber Classic
+# warm amber on brown, like an old bench instrument
+# Keys and how they are used: docs/THEME_SPECIFICATION.md in the dsomod repository.
+
+name = Amber Classic
+bg         = 1A120A
+bg2        = 22180D
+screen     = 140D07
+panel      = 352719
+panel_hi   = 4A3823
+field      = EFDBB7
+field_text = 1A120A
+text       = EFDBB7
+text_dim   = A08A68
+grid       = 493725
+axis       = 64503A
+ch1        = FFB339
+ch2        = 62E8E2
+math       = FD778A
+run        = ABD782
+stop       = FF6A4D
+accent     = FFB339
+grid_style = solid
+wave       = soft
+glow       = 40
+palette    = mono
+decay      = 24
+logo       = dsomod
+engine     = dsomod
+line_width = 1.4
+ui         = cards
+radius     = 0

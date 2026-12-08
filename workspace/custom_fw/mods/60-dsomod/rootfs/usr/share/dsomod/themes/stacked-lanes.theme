@@ -1,0 +1,32 @@
+# dsomod theme: Stacked Lanes
+# graphite with shaded lanes, one per division: for channels set apart with their positions
+# Keys and how they are used: docs/THEME_SPECIFICATION.md in the dsomod repository.
+
+name = Stacked Lanes
+bg         = 0C0E12
+bg2        = 0C0E12
+screen     = 090A0D
+panel      = 1B1F27
+panel_hi   = 2A303B
+field      = E4E7EC
+field_text = 0C0E12
+text       = E4E7EC
+text_dim   = 858C99
+grid       = 2A303B
+axis       = 454E5E
+ch1        = F5D547
+ch2        = 4FC3F7
+math       = E07BFF
+run        = 6EE7A0
+stop       = FF6B6B
+accent     = F5D547
+grid_style = lanes
+wave       = classic
+glow       = 40
+palette    = mono
+decay      = 24
+logo       = dsomod
+engine     = dsomod
+line_width = 1.5
+ui         = cards
+radius     = 6

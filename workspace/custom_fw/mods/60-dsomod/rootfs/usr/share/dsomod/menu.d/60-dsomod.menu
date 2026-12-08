@@ -47,6 +47,66 @@ default = 0
 exec = /usr/bin/dsomod native ext {}
 feature = EXT
 
+# Display > Theme, Wave Look, Grid Style, Effects (page 2, after Persist):
+# dsomod's display themes (nograb.so ptheme.c; docs/THEME_SPECIFICATION.md).
+# A new theme restarts the scope app (about 10 s): phoenix reads its pictures
+# and widget colours when it starts. The other three change at once.
+item
+menu = utility_disp_menu.xml
+type = choose
+text = Theme
+units = Stock,Neon Lab,Ocean,Candy,Retro CRT,Amber,Daylight,Spectrum,Lanes,Custom
+values = stock,neon-lab,ocean-blue,candy-scope,retro-crt,amber-classic,daylight,spectrum-hd,stacked-lanes,custom
+state = /etc/dsomod/theme.conf THEME
+default = stock
+exec = /usr/bin/dsomod theme set {} --menu
+
+item
+menu = utility_disp_menu.xml
+type = choose
+text = Wave Look
+units = Theme,Classic,Soft,Glow,Phosphor
+values = theme,classic,soft,glow,phosphor
+state = /etc/dsomod/theme.conf WAVE
+default = theme
+exec = /usr/bin/dsomod theme wave {}
+
+item
+menu = utility_disp_menu.xml
+type = choose
+text = Grid Style
+units = Theme,Stock,Solid,Dotted,Fine,Minimal,Axes,CRT,Lanes,Hidden
+values = theme,stock,solid,dotted,fine,minimal,axes,crt,lanes,hidden
+state = /etc/dsomod/theme.conf GRID
+default = theme
+exec = /usr/bin/dsomod theme grid {}
+
+# how much drawing time the trace effects may take: Fast draws fewer glow
+# rings (docs/GRAPHICS_BENCHMARKS.md)
+item
+menu = utility_disp_menu.xml
+type = choose
+text = Effects
+units = Balanced,Fast,Quality
+values = balanced,performance,quality
+state = /etc/dsomod/theme.conf PERF
+default = balanced
+exec = /usr/bin/dsomod theme perf {}
+
+# Display > Renderer: who draws the traces, the text and the cards around
+# the wave area: dsomod's engine (anti-aliased, nograb.so pwave.c, ptext.c,
+# pui.c) or phoenix's own drawing; Theme = what the theme file says.
+# Changes at once; docs/UI_ARCHITECTURE.md.
+item
+menu = utility_disp_menu.xml
+type = choose
+text = Renderer
+units = Theme,dsomod,Stock
+values = theme,dsomod,stock
+state = /etc/dsomod/theme.conf ENGINE
+default = theme
+exec = /usr/bin/dsomod theme engine {}
+
 # Save/Recall > Quick Save: the whole waveform record to the USB stick, fast
 # (dsomod wave --usb; docs/QUICK_FETCH.md). Runs in the background; a message
 # says when the file is written.

@@ -393,9 +393,16 @@ static int merge_menu(const char *path, char *dst, size_t dstn)
     return 0;
 }
 
+const char *theme_skin(const char *path) HIDDEN;
+
 void *util_xml_parser_create(const char *path)
 {
     if (!LOOKUP(xml_create, "util_xml_parser_create")) return NULL;
+    const char *skin = phook_in_phoenix() ? theme_skin(path) : NULL;   /* ptheme.c */
+    if (skin) {
+        void *p = A.xml_create(skin);
+        if (p) return p;
+    }
     char merged[128];
     if (g_in_build && path && ext_on() && g_debug) mlog("menu file %s", path);
     if (g_in_build && path && ext_on() && !merge_menu(path, merged, sizeof merged)) {

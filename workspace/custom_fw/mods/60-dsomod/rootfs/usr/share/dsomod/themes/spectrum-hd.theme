@@ -1,0 +1,32 @@
+# dsomod theme: Spectrum HD
+# near-black with a thermal phosphor: how often each pixel is hit
+# Keys and how they are used: docs/THEME_SPECIFICATION.md in the dsomod repository.
+
+name = Spectrum HD
+bg         = 05070D
+bg2        = 0B1226
+screen     = 04060B
+panel      = 121A2C
+panel_hi   = 1E2A45
+field      = E6ECF5
+field_text = 05070D
+text       = E6ECF5
+text_dim   = 7F8BA3
+grid       = 1C2740
+axis       = 2E3D60
+ch1        = FFD24A
+ch2        = 4AD8FF
+math       = B6FF5C
+run        = 5CFFA8
+stop       = FF5C6C
+accent     = 4AD8FF
+grid_style = fine
+wave       = phosphor
+glow       = 50
+palette    = thermal
+decay      = 24
+logo       = dsomod
+engine     = dsomod
+line_width = 1.4
+ui         = cards
+radius     = 6
