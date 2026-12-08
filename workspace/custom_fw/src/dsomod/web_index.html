@@ -115,7 +115,7 @@ aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;ove
 .atool select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 6px}
 .plot{position:relative;background:#000;border:1px solid var(--line);border-radius:6px;margin-bottom:10px;overflow:hidden}
 .plot canvas{display:block;width:100%;cursor:crosshair}
-#wv{height:380px}#sp{height:260px}#wf{height:180px}#rg{height:320px}
+#wv{height:380px}#sp{height:260px}#wf{height:180px}#rg{height:320px}#tvc{height:440px}
 .atool input[type=text]{width:112px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 6px;text-align:right}
 .pread{position:absolute;left:8px;bottom:22px;font:12px ui-monospace,Consolas,monospace;color:var(--text);pointer-events:none;background:rgba(0,0,0,.65);padding:0 4px}
 #stab,#ptab,.ct{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
@@ -340,6 +340,18 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
      <span class="note" id="rinfo"></span>
    </div>
    <div class="plot"><canvas id="rg"></canvas><div class="pread" id="rgread"></div></div>
+   </div>
+   <div data-feat="TV" hidden>
+   <div class="atool">
+     <b class="note">TV</b>
+     <select id="tsrc" title="Source"><option>CH1</option><option>CH2</option></select>
+     <select id="tstd" title="Line standard: found from the line length, or set here"><option value="auto">Auto</option><option value="PAL">625 lines (PAL, SECAM)</option><option value="NTSC">525 lines (NTSC)</option></select>
+     <label class="note" title="Average over one period of the colour subcarrier: takes the colour's dot pattern away, and a little sharpness. Works from about 10 MSa/s."><input type="checkbox" id="tchroma"> colour filter</label>
+     <label class="note" title="For a signal whose sync pulses go up"><input type="checkbox" id="tinv"> invert</label>
+     <button class="btn sm" id="tpng" title="The picture as a PNG file, 4:3">PNG</button>
+     <span class="note" id="tinfo"></span>
+   </div>
+   <div class="plot"><canvas id="tvc"></canvas><div class="pread" id="tvread"></div></div>
    </div>
   </div>
   <aside>
@@ -1234,6 +1246,7 @@ function applyFeat() {
   $$("[data-feat]").forEach(e => e.hidden = !FEAT.has(e.dataset.feat));
   $$("aside").forEach(a => { const b = a.querySelector(".qtabs button.act"); if (b && b.hidden) a.querySelector(".qtabs button").click(); });
   if (FEAT.has("SDR") && A.rec) { sdrUpdate(); drawSpec(); }
+  if (FEAT.has("TV")) tvUpdate();
   if (FEAT.has("SEGMENTS")) segLoad(); else if (SG.cur) { SG.cur = 0; if (A.rec) readRec(); }
 }
 async function loadFeatures() {
@@ -1978,6 +1991,149 @@ function sdrResample(y, fi, fo) {
   }
   return o;
 }
+/* ---- Analog TV (experimental feature TV): composite video (CVBS), brightness only.
+ * Line timing and levels of ITU-R BT.470 / SMPTE 170M. t units below: lines (H).
+ * first: lines from the first broad (field sync) pulse to the first picture line, for a
+ * field whose broad pulses start on a line start (0) or half a line later (1); top: which
+ * of the two fields holds the frame's top line; white: white level above blank in units
+ * of the sync depth; setup: black above blank, as a part of white (NTSC 7.5 IRE). */
+const TV_STD = {
+  PAL: { name: "625 lines, 50 Hz", H: 64e-6, lines: 625, act0: 10.5e-6, actW: 52e-6, first: [22, 22.5], line1: [23, 336], rows: 288, top: 0, white: 7 / 3, setup: 0, fsc: 4433618.75 },
+  NTSC: { name: "525 lines, 60 Hz", H: 63.5556e-6, lines: 525, act0: 9.4e-6, actW: 52.6e-6, first: [17, 16.5], line1: [21, 283], rows: 243, top: 1, white: 2.5, setup: 0.075, fsc: 3579545.45 },
+};
+/* sync pulses below th (hysteresis h): [{t: falling edge in samples, w: width in samples}] */
+function tvPulses(x, th, h) {
+  const out = [], n = x.length, lo = th - h, hi = th + h;
+  let low = x[0] < th, t0 = 0;
+  const cross = i => {                                   /* where x crossed th, at or before i */
+    let k = i;
+    while (k > 0 && i - k < 64 && (x[k - 1] < th) === (x[i] < th)) k--;
+    if (k === 0) return 0;
+    const a = x[k - 1], b = x[k];
+    return a === b ? k : k - 1 + (a - th) / (a - b);
+  };
+  for (let i = 1; i < n; i++) {
+    if (!low && x[i] < lo) { low = true; t0 = cross(i); }
+    else if (low && x[i] > hi) { low = false; if (t0 > 0) out.push({ t: t0, w: cross(i) - t0 }); }
+  }
+  return out;
+}
+function tvMedian(a) {
+  if (!a.length) return NaN;
+  const s = Float64Array.from(a).sort();
+  return s[s.length >> 1];
+}
+/* x: samples (V), fs: Sa/s; opt: {std: "auto"|"PAL"|"NTSC", chroma: true (average over a
+ * subcarrier period), invert: false, width: 720}. A picture of the record: a frame of two
+ * fields, else one field, else the lines in order (no field sync in the record). */
+function tvDecode(x, fs, opt) {
+  opt = opt || {};
+  const n = x.length;
+  if (!(fs >= 2e6)) return { err: "sample rate " + (fs / 1e6).toPrecision(3) + " MSa/s: at least 2 MSa/s needed (5 or more for a sharp picture)" };
+  if (n < fs * 200e-6) return { err: "too short: at least a few lines (0.2 ms) needed" };
+  if (opt.invert) { const y = new Float32Array(n); for (let i = 0; i < n; i++) y[i] = -x[i]; x = y; }
+  const step = Math.max(1, Math.floor(n / 100000)), sub = [];
+  for (let i = 0; i < n; i += step) sub.push(x[i]);
+  sub.sort((a, b) => a - b);
+  const q = p => sub[Math.floor(p * (sub.length - 1))];
+  let tip = q(0.005), top = q(0.995);
+  if (!(top - tip > 1e-6)) return { err: "no signal" };
+  const us = fs * 1e-6, kind = w => w >= 3.4 * us && w <= 6.5 * us ? "h" : w >= 1.4 * us && w < 3.4 * us ? "e" : w >= 15 * us && w <= 31 * us ? "b" : "";
+  /* sync tip and blank level from the line sync pulses, then the 50 % threshold */
+  let P = tvPulses(x, tip + 0.25 * (top - tip), 0.04 * (top - tip)), blank = NaN;
+  for (let pass = 0; pass < 2; pass++) {
+    const hs = P.filter(p => kind(p.w) === "h").slice(0, 400), tv = [], bv = [];
+    if (hs.length < 3) return { err: "no line sync pulses (negative pulses about 4.7 µs wide): is it composite video?" };
+    for (const p of hs) {
+      for (let i = Math.ceil(p.t + 1 * us); i < p.t + p.w - 1 * us; i++) tv.push(x[i]);
+      const e = p.t + p.w;
+      for (let i = Math.ceil(e + 0.4 * us); i < Math.min(n, e + 3.6 * us); i++) bv.push(x[i]);
+    }
+    tip = tvMedian(tv); blank = tvMedian(bv);
+    if (!(blank - tip > 1e-6)) return { err: "no sync depth" };
+    P = tvPulses(x, (tip + blank) / 2, 0.1 * (blank - tip));
+  }
+  for (const p of P) p.k = kind(p.w);
+  const hs = P.filter(p => p.k === "h"), dl = [];
+  for (let i = 1; i < hs.length; i++) { const d = (hs[i].t - hs[i - 1].t) / fs; if (d > 50e-6 && d < 80e-6) dl.push(d); }
+  if (dl.length < 2) return { err: "no regular line sync" };
+  const md = tvMedian(dl), near = dl.filter(d => Math.abs(d - md) < 0.5e-6);
+  const Hs = near.reduce((a, d) => a + d, 0) / near.length, key = opt.std === "PAL" || opt.std === "NTSC" ? opt.std : Hs < 63.78e-6 ? "NTSC" : "PAL";
+  const st = TV_STD[key], H = Hs * fs, sync = blank - tip, white = blank + sync * st.white;
+  /* field syncs: groups of broad pulses half a line apart */
+  const fields = [];
+  for (let i = 0; i < P.length; i++) {
+    /* the first broad pulse of a group comes half a line after an equalizing pulse (a
+     * group cut by the record's start would give the wrong field and lines) */
+    if (P[i].k !== "b" || !i || P[i - 1].k !== "e" || P[i].t - P[i - 1].t > 0.75 * H) continue;
+    let j = i;
+    while (j + 1 < P.length && P[j + 1].k === "b" && P[j + 1].t - P[j].t < 0.75 * H) j++;
+    if (j - i < 2) continue;
+    const tv = P[i].t, after = hs.find(p => p.t > P[j].t);
+    if (!after) continue;
+    const f = ((after.t - tv) / H) % 1, ph = f > 0.25 && f < 0.75 ? 1 : 0;
+    fields.push({ tv, ph, lines: new Array(st.rows).fill(null), count: 0 });
+  }
+  const W = Math.max(32, Math.min(opt.width || 720, Math.round(st.actW * fs)));
+  /* brightness of the picture part of a line starting at sample t0, W pixels: the mean
+   * over each pixel, or over a colour subcarrier period when that is longer */
+  const S = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) S[i + 1] = S[i] + x[i];
+  const I = t => { const i = Math.max(0, Math.min(n - 1, Math.floor(t))); return S[i] + (Math.max(0, Math.min(n, t)) - i) * x[i]; };
+  const span = Math.max(st.actW * fs / W, opt.chroma === false ? 0 : fs / st.fsc, 1);
+  const k0 = st.setup, gain = 1 / ((white - blank) * (1 - k0));
+  const line = t0 => {
+    const y = new Float32Array(W), a = t0 + st.act0 * fs, pw = st.actW * fs / W;
+    for (let j = 0; j < W; j++) {
+      const c = a + (j + 0.5) * pw, l = c - span / 2, r = c + span / 2;
+      y[j] = ((I(r) - I(l)) / (r - l) - blank) * gain - k0 / (1 - k0);
+    }
+    return y;
+  };
+  const ok = t0 => t0 + (st.act0 + st.actW) * fs <= n;
+  for (let fi = 0; fi < fields.length; fi++) {
+    const f = fields[fi], end = fi + 1 < fields.length ? fields[fi + 1].tv : n;
+    for (const p of hs) {
+      if (p.t < f.tv || p.t >= end) continue;
+      const k = (p.t - f.tv) / H - st.first[f.ph], idx = Math.round(k);
+      if (Math.abs(k - idx) > 0.25 || idx < 0 || idx >= st.rows || f.lines[idx] || !ok(p.t)) continue;
+      f.lines[idx] = { t: p.t, y: line(p.t) }; f.count++;
+    }
+  }
+  const res = { std: key, name: st.name, H: Hs, fs, tip, blank, white, sync, W, fields: fields.length, notes: [] };
+  if (opt.chroma !== false && fs < 2 * st.fsc) res.notes.push("the colour filter needs " + (2 * st.fsc / 1e6).toFixed(1) + " MSa/s or more");
+  const full = f => f.count >= st.rows * 0.98;
+  let rows = [];
+  let pair = null;
+  for (let i = 0; i + 1 < fields.length; i++) if (fields[i].ph !== fields[i + 1].ph && full(fields[i]) && full(fields[i + 1])) { pair = [fields[i], fields[i + 1]]; break; }
+  if (!pair) for (let i = 0; i + 1 < fields.length; i++)
+    if (fields[i].ph !== fields[i + 1].ph && (!pair || fields[i].count + fields[i + 1].count > pair[0].count + pair[1].count)) pair = [fields[i], fields[i + 1]];
+  const lineNo = (f, i) => st.line1[f.ph] + i;
+  const anyFull = fields.find(full);
+  if (pair && (full(pair[0]) && full(pair[1]) || !anyFull)) {
+    const tf = pair[0].ph === st.top ? pair[0] : pair[1], bf = tf === pair[0] ? pair[1] : pair[0];
+    for (let i = 0; i < st.rows; i++) for (const f of [tf, bf]) rows.push(f.lines[i] ? { t: f.lines[i].t, y: f.lines[i].y, line: lineNo(f, i), field: f.ph + 1 } : null);
+    res.mode = "frame";
+    const c = pair[0].count + pair[1].count;
+    if (c < 2 * st.rows) res.notes.push("frame incomplete: " + c + " of " + 2 * st.rows + " lines");
+  } else if (fields.length) {
+    const f = anyFull || fields.reduce((a, b) => b.count > a.count ? b : a);
+    for (let i = 0; i < st.rows; i++) rows.push(f.lines[i] ? { t: f.lines[i].t, y: f.lines[i].y, line: lineNo(f, i), field: f.ph + 1 } : null);
+    res.mode = "field";
+    if (f.count < st.rows) res.notes.push("field incomplete: " + f.count + " of " + st.rows + " lines");
+  } else {
+    for (const p of hs) if (ok(p.t) && rows.length < 1200) rows.push({ t: p.t, y: line(p.t), line: null, field: null });
+    res.mode = "lines";
+    res.notes.push("no field sync in the record: the lines in the order they came");
+  }
+  if (!rows.some(r => r)) return { err: "no complete line in the record" };
+  res.rows = rows; res.Hh = rows.length;
+  res.lines = rows.filter(r => r).length;
+  const img = new Uint8ClampedArray(W * rows.length);
+  rows.forEach((r, i) => { if (r) for (let j = 0; j < W; j++) img[i * W + j] = Math.round(r.y[j] * 255); });
+  res.img = img;
+  return res;
+}
 /* ana:pure end */
 
 /* ---------------------------------------------------------------- analyzer */
@@ -2133,6 +2289,7 @@ function viewStats() {
   curText();
   audioUpdate();
   sdrUpdate();
+  tvUpdate();
 }
 function curText() {
   const r = A.rec, el = $("#curs");
@@ -2613,7 +2770,94 @@ $("#auwav").addEventListener("click", () => {
   const cmt = "dsomod web: " + (cs.length === 2 ? "left CH1, right CH2" : "CH" + cs[0]) + "; 3200 counts per division; " + cs.map(c => "CH" + c + " " + r.vdiv[c - 1] + " V/div").join(", ");
   download(new Blob([wavBytes(chans, r.fs, cmt)], { type: "audio/wav" }), "dsomod_audio_" + stamp() + ".wav");
 });
-window.addEventListener("resize", () => { if ($("#ana").classList.contains("act")) { drawWave(); drawSpec(); sdrDraw(); } });
+/* ---- Analog TV (experimental feature TV): the whole record read, not the view */
+const TVS = { v: null, o: "", res: null, rect: null, sel: -1, cfg: store.get("tv", { src: "CH1", std: "auto", chroma: true, inv: false }) };
+$("#tsrc").value = TVS.cfg.src; $("#tstd").value = TVS.cfg.std; $("#tchroma").checked = TVS.cfg.chroma; $("#tinv").checked = TVS.cfg.inv;
+function tvUpdate() {
+  if (!FEAT.has("TV")) return;
+  const r = A.rec, info = $("#tinfo");
+  const done = m => { TVS.res = TVS.v = null; info.textContent = m; tvDraw(); };
+  if (!r) return done("Read a record first.");
+  const t = A.tr.find(x => x.id === $("#tsrc").value);
+  if (!t) return done($("#tsrc").value + " is off.");
+  if (t.dec) return done("Needs every sample: set the sample limit to the record's size (" + r.n.toLocaleString("en") + ") or more, and read again.");
+  const o = { std: $("#tstd").value, chroma: $("#tchroma").checked, invert: $("#tinv").checked }, os = JSON.stringify(o);
+  if (TVS.v === t.v && TVS.o === os) return tvDraw();
+  const res = tvDecode(t.v, r.fs, o);
+  if (res.err) { done(res.err); return; }
+  TVS.v = t.v; TVS.o = os; TVS.sel = -1;
+  res.a = r.a; res.src = t.id; TVS.res = res;
+  const what = res.mode === "frame" ? "a frame (two fields)" : res.mode === "field" ? "one field" : "lines";
+  info.textContent = res.name + " (" + (res.std === "PAL" ? "PAL, SECAM" : "NTSC") + "), " + what + ": " + res.W + " × " + res.Hh +
+    (res.mode === "lines" ? "" : ", " + res.lines + " lines") + "; line " + (res.H * 1e6).toFixed(2) + " µs, sync " + eng(res.sync, "V", 3) +
+    ", white " + eng(res.white - res.blank, "V", 3) + " above blank" + (r.count < r.n ? "; samples " + r.a.toLocaleString("en") + "–" + (r.a + r.count).toLocaleString("en") + " only" : "") +
+    (res.notes.length ? "; " + res.notes.join("; ") : "");
+  tvDraw();
+}
+function tvImage(res) {
+  if (res.canvas) return res.canvas;
+  const c = document.createElement("canvas"), im = new ImageData(res.W, res.Hh);
+  c.width = res.W; c.height = res.Hh;
+  for (let k = 0; k < res.img.length; k++) { const v = res.img[k]; im.data[4 * k] = im.data[4 * k + 1] = im.data[4 * k + 2] = v; im.data[4 * k + 3] = 255; }
+  c.getContext("2d").putImageData(im, 0, 0);
+  return res.canvas = c;
+}
+function tvDraw() {
+  const cv = $("#tvc");
+  if (!cv.offsetParent) return;
+  const [W, H, d] = fitCanvas(cv), g = cv.getContext("2d"), res = TVS.res;
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  TVS.rect = null;
+  if (!res) return;
+  let dw = W, dh = H;
+  if (res.mode !== "lines") { dw = Math.min(W, H * 4 / 3); dh = dw * 3 / 4; }
+  const x0 = Math.round((W - dw) / 2), y0 = Math.round((H - dh) / 2);
+  g.imageSmoothingEnabled = dh / res.Hh < 2.5;        /* a few lines: sharp rows */
+  g.drawImage(tvImage(res), x0, y0, dw, dh);
+  TVS.rect = [x0 / d, y0 / d, dw / d, dh / d];
+  if (TVS.sel >= 0) {
+    const y = Math.round(y0 + (TVS.sel + 0.5) * dh / res.Hh);
+    g.fillStyle = "#ffaa28"; g.fillRect(x0, y, 14 * d, d); g.fillRect(x0 + dw - 14 * d, y, 14 * d, d);
+  }
+  g.font = (11 * d) + "px ui-monospace,Consolas,monospace";
+  label(g, res.src + " " + res.name + ", " + res.mode, x0 + 6 * d, y0 + 15 * d, d, "#e6e9ef");
+}
+function tvRow(ev) {
+  const res = TVS.res, q = TVS.rect;
+  if (!res || !q) return -1;
+  const b = $("#tvc").getBoundingClientRect(), x = ev.clientX - b.left - q[0], y = ev.clientY - b.top - q[1];
+  return x < 0 || y < 0 || x > q[2] || y > q[3] ? -1 : Math.min(res.Hh - 1, Math.floor(y / q[3] * res.Hh));
+}
+$("#tvc").addEventListener("mousemove", ev => {
+  const i = tvRow(ev), r = i >= 0 ? TVS.res.rows[i] : null;
+  $("#tvread").textContent = r ? (r.line ? "line " + r.line + " (field " + r.field + ")" : "line " + (i + 1) + " of the record") + "; click: show it above" : "";
+});
+$("#tvc").addEventListener("mouseleave", () => { $("#tvread").textContent = ""; });
+$("#tvc").addEventListener("click", ev => {
+  const i = tvRow(ev), res = TVS.res, r = i >= 0 ? res.rows[i] : null;
+  if (!r || !A.rec) return;
+  const s = res.a + r.t, L = res.H * res.fs;
+  TVS.sel = i;
+  A.view = [Math.max(0, s - 0.05 * L), Math.min(A.rec.n, s + 1.05 * L)];
+  viewChanged(); tvDraw();
+  $("#wv").scrollIntoView({ block: "nearest", behavior: "smooth" });
+});
+$("#tpng").addEventListener("click", () => {
+  const res = TVS.res;
+  if (!res) { toast($("#tinfo").textContent || "Nothing decoded."); return; }
+  const lines = res.mode === "lines", h = lines ? Math.max(res.Hh, Math.round(res.W * 3 / 4)) : res.mode === "field" ? 2 * res.Hh : res.Hh;
+  const c = document.createElement("canvas"), w = lines ? res.W : Math.round(h * 4 / 3);
+  c.width = w; c.height = h;
+  const g = c.getContext("2d");
+  g.imageSmoothingEnabled = !lines; g.drawImage(tvImage(res), 0, 0, w, h);
+  c.toBlob(b => download(b, "dsomod_tv_" + stamp() + ".png"), "image/png");
+});
+["#tsrc", "#tstd", "#tchroma", "#tinv"].forEach(q => $(q).addEventListener("change", () => {
+  TVS.cfg = { src: $("#tsrc").value, std: $("#tstd").value, chroma: $("#tchroma").checked, inv: $("#tinv").checked };
+  store.set("tv", TVS.cfg); tvUpdate();
+}));
+
+window.addEventListener("resize", () => { if ($("#ana").classList.contains("act")) { drawWave(); drawSpec(); sdrDraw(); tvDraw(); } });
 (async function anaLoop() {
   for (;;) {
     const ms = +$("#aauto").value;

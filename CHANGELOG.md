@@ -32,6 +32,10 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   press stops it; the records go to the USB stick. The web Analyzer's **Segments** pane
   lists them, starts and stops a capture, and shows any record in the Analyzer.
   `dsomod segments`, `GET`/`POST /api/seg`, `GET /api/wave?seg=N`.
+* **Analog TV** (feature `TV`): the web Analyzer's **TV** row turns a record of composite
+  video (PAL, SECAM, NTSC) into its picture, black and white: a frame (two fields), one
+  field or the lines in order; line standard found from the line length; a colour
+  filter; a click on a line shows it in the waveform plot; PNG.
 * Emulator: `DUT_DIODE=<ohms>`, a silicon diode in series with a resistor on the
   generator, for the curve tracer.
 * Overlay text boxes can sit at the top in the middle (`dsomod overlay text -c tc`).

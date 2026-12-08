@@ -1,7 +1,7 @@
 /* Unit tests of the web page's pure functions: the DSOW parser, FFT, spectrum,
  * peaks, statistics, the virtual channel expressions, the Arb editor's helpers and
- * the Logic tab's parser, decoders and file writers, the audio analyzer and the
- * SDR
+ * the Logic tab's parser, decoders and file writers, the audio analyzer, the
+ * SDR and the analog TV decoder
  * (the code between "ana:pure begin" and "ana:pure end" in web_index.html).
  *
  *   node tests/web_page_test.js src/dsomod/web_index.html      (make test-web)
@@ -205,6 +205,94 @@ for (const w of Object.keys(WINDOWS)) {
   ok(g.rows === 64 && near((kmax - g.N / 2) * 20000 / g.N, -3000, 20000 / g.N), "sdr spectrogram: " + g.N + " bins, carrier at " + ((kmax - g.N / 2) * 20000 / g.N).toFixed(0) + " Hz");
   const rs = sdrResample(Float64Array.from({ length: 2000 }, (_, i) => Math.sin(2 * Math.PI * 1000 * i / 200000)), 200000, 48000);
   ok(rs.length === 480 && near(rs[12], Math.sin(2 * Math.PI * 1000 * 12 / 48000), 0.01), "sdr resample 200k -> 48k: " + rs.length + " samples");
+}
+// Analog TV: synthetic composite video (brightness only), BT.470 / SMPTE 170M timing
+{
+  const BARS = [1, 0.886, 0.701, 0.587, 0.413, 0.299, 0.114, 0];
+  /* the picture: frame row r of R, x 0..1: bars in the top half (row 101 all white),
+   * a ramp in the bottom half */
+  const pic = (x, r, R) => r === 101 ? 1 : r < R / 2 ? BARS[Math.min(7, Math.floor(x * 8))] : x;
+  /* volts: blank 0, sync tip -sync; t0 in lines from line 1's start; vsync: false = no
+   * field sync (lines only) */
+  function tvSynth(key, fs, dur, o) {
+    o = o || {};
+    const st = TV_STD[key], H = st.H, N = st.lines, sync = key === "PAL" ? 0.3 : 0.2857, white = sync * st.white;
+    const slot = new Array(2 * N).fill("");              /* half-line slots of a frame */
+    const put = (t0, k, c) => { for (let i = 0; i < c; i++) slot[Math.round(2 * t0) + i] = k; };
+    for (let L = 0; L < N; L++) slot[2 * L] = "h";
+    if (o.vsync !== false) {
+      if (key === "PAL") { put(-2.5 + N, "e", 5); put(0, "b", 5); put(2.5, "e", 5); put(310, "e", 5); put(312.5, "b", 5); put(315, "e", 5); }
+      else { put(0, "e", 6); put(3, "b", 6); put(6, "e", 6); put(262.5, "e", 6); put(265.5, "b", 6); put(268.5, "e", 6); }
+    }
+    const R = 2 * st.rows, rowOf = L => {               /* frame row of line L (1-based), or -1 */
+      const [a, b] = st.line1, f1 = L >= a && L < a + st.rows, f2 = L >= b && L < b + st.rows;
+      if (!f1 && !f2) return -1;
+      const ph = f1 ? 0 : 1, i = L - st.line1[ph];
+      return 2 * i + (ph === st.top ? 0 : 1);
+    };
+    const n = Math.round(dur * fs), x = new Float64Array(n), t0 = o.t0 || 0;
+    let seed = 12345;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 - 0.5; };
+    let y = 0;
+    const a = 1 - Math.exp(-2 * Math.PI * 6e6 / fs);    /* 6 MHz, one pole */
+    for (let i = 0; i < n; i++) {
+      const tl = (t0 + i / fs / H) % N, L = Math.floor(tl), u = (tl - L) * H;
+      const s0 = slot[2 * L], s1 = slot[2 * L + 1];
+      let v = 0;
+      if (u < H / 2) {
+        if (s0 === "h" && u < 4.7e-6 || s0 === "e" && u < 2.35e-6 || s0 === "b" && u < H / 2 - 4.7e-6) v = -sync;
+      } else {
+        const w = u - H / 2;
+        if (s1 === "e" && w < 2.35e-6 || s1 === "b" && w < H / 2 - 4.7e-6) v = -sync;
+      }
+      if (v === 0 && s0 === "h" && u >= st.act0 && u < st.act0 + st.actW && (o.vsync === false || rowOf(L + 1) >= 0)) {
+        const r = o.vsync === false ? L % 4 * 50 : rowOf(L + 1), Y = pic((u - st.act0) / st.actW, r, R);
+        v = white * (st.setup + (1 - st.setup) * Y);
+        if (o.burst !== false) v += 0.1 * white * Math.sin(2 * Math.PI * st.fsc * (i / fs));   /* colour on everything */
+      } else if (v === 0 && o.burst !== false && u > 5.6e-6 && u < 7.9e-6 && s0 === "h") v = 0.15 * Math.sin(2 * Math.PI * st.fsc * (i / fs));
+      y += a * (v - y);
+      x[i] = y;
+    }
+    const g = o.gain || 1, off = o.off || 0, vdiv = o.vdiv || 0.2, ns = o.noise === undefined ? 0.01 : o.noise;
+    for (let i = 0; i < n; i++) {                       /* the scope: 8 bits, 25 codes a division */
+      const c = Math.max(-128, Math.min(127, Math.round((x[i] * g + off + ns * rnd() * 3.46) / vdiv * 25)));
+      x[i] = c * vdiv / 25;
+    }
+    return x;
+  }
+  const bar = (r, row, k) => { const W = r.W, j = Math.floor((k + 0.5) / 8 * W); return r.rows[row].y[j]; };
+  for (const [key, fs, dur, o] of [["PAL", 10e6, 0.062, { t0: 137.3 }], ["NTSC", 10e6, 0.052, { t0: 400.7 }],
+                                   ["PAL", 20e6, 0.062, { t0: 450.2, gain: 0.5, off: -0.1, vdiv: 0.1 }], ["NTSC", 5e6, 0.052, { t0: 10, burst: false }]]) {
+    const x = tvSynth(key, fs, dur, o), r = tvDecode(x, fs, {}), st = TV_STD[key];
+    if (r.err) { ok(false, "tv " + key + ": " + r.err); continue; }
+    const g = r.sync / (o.gain || 1), lv = BARS.map((_, k) => bar(r, 40, k)), errB = Math.max(...lv.map((v, k) => Math.abs(v - BARS[k])));
+    const ramp = [0.25, 0.75].map(p => r.rows[2 * st.rows - 40].y[Math.floor(p * r.W)]);
+    const mk = [bar(r, 101, 6), bar(r, 100, 6), bar(r, 102, 6)];
+    ok(r.std === key && r.mode === "frame" && r.Hh === 2 * st.rows && r.lines === 2 * st.rows && Math.abs(r.H - st.H) < 0.05e-6 &&
+       Math.abs(g - (key === "PAL" ? 0.3 : 0.2857)) < 0.02 && errB < 0.06 && Math.abs(ramp[0] - 0.25) < 0.05 && Math.abs(ramp[1] - 0.75) < 0.05 &&
+       mk[0] > 0.9 && mk[1] < 0.3 && mk[2] < 0.3,
+       "tv " + key + " " + fs / 1e6 + " MSa/s" + (o.gain ? " (half size, offset)" : "") + ": " + r.mode + " " + r.W + " x " + r.Hh + ", line " + (r.H * 1e6).toFixed(2) + " µs, sync " +
+       (g * 1000).toFixed(0) + " mV, bars ±" + errB.toFixed(3) + ", ramp " + ramp.map(v => v.toFixed(3)) + ", row 101 " + mk.map(v => v.toFixed(2)));
+  }
+  { /* one field only, and the lines only */
+    const x = tvSynth("PAL", 10e6, 0.03, { t0: 310 }), r = tvDecode(x, 10e6, {});
+    ok(!r.err && r.mode === "field" && r.Hh === 288 && r.lines === 288, "tv one field: " + (r.err || r.mode + ", " + r.lines + " lines"));
+    const y = tvSynth("PAL", 10e6, 0.0008, { vsync: false, t0: 0.5 }), q = tvDecode(y, 10e6, {});
+    ok(!q.err && q.mode === "lines" && q.lines >= 11 && q.lines <= 12 && Math.abs(q.rows[0].y[Math.floor(q.W / 16)] - 1) < 0.06,
+       "tv lines only: " + (q.err || q.mode + ", " + q.lines + " lines, first bar " + q.rows[0].y[Math.floor(q.W / 16)].toFixed(3)));
+  }
+  { /* the colour filter: a 4.43 MHz pattern on grey */
+    const x = tvSynth("PAL", 25e6, 0.062, { t0: 50, noise: 0.003 }), a = tvDecode(x, 25e6, {}), b = tvDecode(x, 25e6, { chroma: false });
+    const ripple = r => { const y = r.rows[2 * 288 - 40].y; let m = 0; for (let j = 300; j < 320; j++) m = Math.max(m, Math.abs(y[j] - y[j - 1])); return m; };
+    ok(!a.err && !b.err && ripple(a) < 0.02 && ripple(b) > 0.05, "tv colour filter: pixel steps " + (a.err || ripple(a).toFixed(3)) + " with, " + (b.err || ripple(b).toFixed(3)) + " without");
+  }
+  { /* inverted, and refusals */
+    const x = tvSynth("NTSC", 10e6, 0.052, { t0: 99 }).map(v => -v), r = tvDecode(x, 10e6, { invert: true });
+    ok(!r.err && r.mode === "frame" && r.std === "NTSC", "tv inverted: " + (r.err || r.mode));
+    ok(/at least 2 MSa\/s/.test(tvDecode(new Float64Array(10000), 1e6, {}).err || ""), "tv refuses 1 MSa/s");
+    const s = new Float64Array(200000).map((_, i) => Math.sin(i / 50));
+    ok(/no line sync/.test(tvDecode(s, 10e6, {}).err || ""), "tv refuses a sine: " + tvDecode(s, 10e6, {}).err);
+  }
 }
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

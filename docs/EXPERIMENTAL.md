@@ -36,6 +36,7 @@ Uninstalling dsomod removes both files with `/etc/dsomod`.
 | `SDR` | [SDR receiver](#sdr) | web Analyzer → SDR, under the FFT |
 | `CURVE` | [Curve tracer](#curve-tracer) | Wave Gen → Curve Tracer, Curve R (page 4; D models) |
 | `SEGMENTS` | [Segmented memory](#segmented-memory) | Acquire → Segments; web Analyzer → Segments |
+| `TV` | [Analog TV](#analog-tv) | web Analyzer → TV, under the FFT |
 
 For developers:
 * The list is `g_features` in
@@ -73,7 +74,7 @@ record is read out over phoenix's SCPI path between acquisitions
 | Audio analyzer | yes, from records | done: [AUDIO](#audio-analyzer) |
 | USB audio | as a USB sound card: only with a kernel package; as an audio stream from the scope: no | not done; see [USB audio](#usb-audio) |
 | SDR | offline, on one record | done: [SDR](#sdr) |
-| Analog TV | offline, one composite video frame from one record | planned: web Analyzer → TV |
+| Analog TV | offline, one composite video frame from one record, black and white | done: [TV](#analog-tv) |
 | Curve tracer | yes, with the generator (D models) and a resistor | done: [Curve tracer](#curve-tracer) |
 | Segmented memory | in software: one record per trigger, with dead time between them | done: [SEGMENTS](#segmented-memory) |
 | External ESP32 / RP2040 | yes, over TCP or USB (in user space) | planned: optional backend |
@@ -358,3 +359,85 @@ command until it was restarted; the capture ended with "phoenix does not answer"
 
 Not tested: a real scope (its dead time, a trigger that does not come, deep memory with
 real data), events that come faster than the dead time.
+
+## Analog TV
+
+Feature `TV`. The web Analyzer's **TV** row (under the FFT and the SDR) turns one record
+of a composite video signal (CVBS: PAL, SECAM or NTSC, from a camera, a VCR, a game
+console, a test pattern generator) into its picture, in **black and white**. It is not
+live: one picture per record read.
+
+**Connect** the video signal to CH1 or CH2, DC coupled. Terminated with 75 Ω (a T-piece
+with the TV still on the other side, or a 75 Ω termination) it is 1 Vpp: 200 mV/div.
+Open, it is 2 Vpp: 500 mV/div. The decoder takes its levels from the sync pulses, so
+either works, and so does a probe at 10×.
+
+**The record** must hold what you want to see, with enough samples:
+
+| To see | Record length | |
+|---|---|---|
+| the whole picture (a frame: both fields, interlaced) | 62 ms (625 lines), 52 ms (525) | the frame may start anywhere in the record |
+| half the lines (one field), shown twice as high | 42 ms, 35 ms | |
+| a few lines | anything from 0.2 ms | no picture: the lines in the order they came, one row each |
+
+The sample rate must be at least 2 MSa/s. It sets the picture's width: 5 MSa/s gives
+about 260 pixels across, 10 MSa/s 520, 14 MSa/s or more 720. Length = points / sample
+rate, so 400K points at 5 MSa/s are 80 ms, and 1M points at 12.5 MSa/s are 80 ms. Choose
+the memory depth and time base for that; the Analyzer's info line shows the sample rate
+and the number of points. Set the Analyzer's sample limit (**Samples: up to …**) to the
+record's size or more: the decoder needs every sample, not the min/max overview. It reads
+the whole record that was read, not only the part in view.
+
+**What it shows:**
+* The picture, in its 4:3 shape. The info line: the line standard (625 lines, 50 Hz for
+  PAL and SECAM; 525 lines, 60 Hz for NTSC; found from the line length, or set in the
+  second selector), frame or field, the picture's size, the line length, the sync depth
+  and white level found, and what is missing (an incomplete frame or field).
+* A click on a line of the picture shows that line in the waveform plot above (an orange
+  mark shows which); the line's number (625 or 525 numbering) shows under the pointer.
+* **colour filter** (on by default): each pixel is the mean over one period of the colour
+  subcarrier (4.43 MHz PAL, 3.58 MHz NTSC), which takes colour's dot pattern away and
+  some sharpness. It needs 8.9 MSa/s (PAL) or 7.2 MSa/s (NTSC); below that the info line
+  says so, and colour shows as a pattern. SECAM's colour (FM, about 4.3 MHz) is only
+  partly taken away.
+* **invert**: for a signal whose sync pulses go up.
+* **PNG**: the picture at its own resolution, 4:3 (768 × 576 for a 625-line frame).
+
+**How it works:** the lowest level (sync tip) and the level just after the line sync
+pulses (blank) give the 50 % threshold; the pulses are sorted by width into line sync
+(4.7 µs), equalizing (2.35 µs) and field sync (27 µs) pulses. A group of field sync
+pulses starts a field; whether it starts on a line or half a line later tells the two
+fields apart and which holds the top line. Each line starts at its own sync pulse.
+Brightness: 0 at black
+(blank, or 7.5 % above it for NTSC), 1 at white (the sync depth × 7/3, × 2.5 for NTSC).
+
+**Limits:** black and white only (no colour decoding); one record, not a moving picture;
+interlaced fields are put together as they are (moving objects comb). Signals with
+other line counts (old 405 or 819 lines, 240p game consoles, which have no half-line
+field sync) give only lines. The scope's 8 bits give about 87 grey steps from black to white at 200 mV/div.
+
+Tested with synthetic signals (in `make test-web`: PAL and NTSC with BT.470 / SMPTE 170M
+sync, a picture of luminance bars over a ramp, a white line on frame row 101, a colour
+subcarrier on the picture, 8-bit samples with noise):
+
+| Signal | Result |
+|---|---|
+| PAL, 10 MSa/s, 62 ms from line 137 | frame 520 × 576, line 64.00 µs, sync 304 mV (300), bars within 0.032, ramp 0.242 and 0.732 at 25 % and 75 %, row 101 white and rows 100 and 102 not |
+| NTSC, 10 MSa/s, 52 ms | frame 526 × 486, line 63.56 µs, bars within 0.019, row 101 as above |
+| PAL at half size with a 0.1 V offset, 20 MSa/s | frame 720 × 576, the same values |
+| NTSC, 5 MSa/s, no colour | frame 263 × 486, bars within 0.025 |
+| PAL, 30 ms starting just before field 2 | one field, 288 lines |
+| 0.8 ms of PAL lines without field sync | 12 lines |
+| colour on the picture, PAL at 25 MSa/s | largest step between neighbouring pixels 0.007 with the colour filter, 0.119 without |
+| NTSC inverted, with **invert** | frame |
+| 1 MSa/s; a sine | refused ("at least 2 MSa/s"; "no line sync pulses") |
+
+Tested in the emulator: four PAL lines (bars, ramp, black, white) as one table in the
+generator's ARB4 at 3906.25 Hz, 1 Vpp, on CH1 at 200 mV/div, 50 µs/div, 4K at 5 MSa/s:
+"625 lines, 50 Hz, lines: 260 × 12; line 64.00 µs, sync 296 mV, white 691 mV above blank";
+the bars 1.02, 0.90, 0.71, 0.59, 0.42, 0.30, 0.12, 0.00 (expected 1, 0.886, 0.701, 0.587,
+0.413, 0.299, 0.114, 0); a click on the second line showed samples 332–684 (one line is
+320 samples). The emulator makes no frame: it models 4K records only, and a frame needs
+400K or more.
+
+Not tested: a real video signal on a real scope, records of 400K and more, SECAM.

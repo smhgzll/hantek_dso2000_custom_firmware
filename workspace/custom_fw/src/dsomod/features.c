@@ -20,6 +20,7 @@ const feature_t g_features[] = {
     { "SDR",   "SDR receiver",   "web Analyzer > SDR (under the FFT)" },
     { "CURVE", "Curve tracer",   "Wave Gen > Curve Tracer, Curve R (D models)" },
     { "SEGMENTS", "Segments",    "Acquire > Segments; web Analyzer > Segments" },
+    { "TV",       "Analog TV",   "web Analyzer > TV (under the FFT)" },
 };
 const int g_nfeatures = (int)(sizeof g_features / sizeof g_features[0]);
 
@@ -73,7 +74,9 @@ int cmd_feature(int argc, char **argv)
     const feature_t *f = feature_find(argv[2]);
     if (!f) { fprintf(stderr, "feature: no feature %s (dsomod feature lists them)\n", argv[2]); return 2; }
     if (feature_set(f->name, on)) { fprintf(stderr, "feature: cannot write %s\n", FEATURES_CONF); return 1; }
-    printf("%s %s. Its menu items change at phoenix's next start (dsomod phoenix-restart).\n",
-           f->title, on ? "on" : "off");
+    /* (a feature on the web page only has "web" first in where it shows) */
+    if (!strncmp(f->where, "web ", 4)) printf("%s %s: the web page follows within 10 s.\n", f->title, on ? "on" : "off");
+    else printf("%s %s. Its menu items change at phoenix's next start (dsomod phoenix-restart).\n",
+                f->title, on ? "on" : "off");
     return 0;
 }
