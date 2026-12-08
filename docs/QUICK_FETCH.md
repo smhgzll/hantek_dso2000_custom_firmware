@@ -26,6 +26,10 @@ sends it over the network as one file.
 * **In a console on the scope:** `dsomod wave FILE` (or `-` for stdout); `dsomod wave
   --usb` does what the menu item does. `WAVE_DEBUG=1` prints each answer's header to
   stderr.
+* **As a WAV file:** `dsomod wave --wav FILE` (or `--wav --usb`, which writes
+  `dsomod_audio_NNN.wav`) writes 16-bit PCM at the record's sample rate, CH1 left and CH2
+  right. With the experimental feature `AUDIO` on, Save/Recall → **Save WAV** does it
+  from the menu ([EXPERIMENTAL.md](EXPERIMENTAL.md#audio-analyzer)).
 * **On the PC:** `workspace/tools/dsomod_wave.py rec.bin > rec.csv` writes time (s) and
   volts per channel. `--raw` gives ADC counts, and `--info` prints only the record's
   settings. It needs Python 3 and nothing else.

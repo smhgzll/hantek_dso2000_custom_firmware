@@ -152,12 +152,17 @@ values = 0,1                        # choose: the value of each choice (default:
 state  = /etc/dsomod/network.conf ENABLED   # choose: KEY=VALUE file and key that hold the setting
 default = 1                         # choose: the value when the key is missing
 exec   = /usr/bin/dsomod native network {}   # absolute path; {} = the chosen value
-feature = NAME                      # optional: only if FEATURE_NAME=1 in dsomod.conf
+feature = NAME                      # optional: only while the experimental feature NAME is on
 ```
 
 An item that is incomplete or invalid is skipped, and the reason is written to the log.
 That covers a relative `exec`, a `menu` with a `/` in it, a choose item with fewer than 2
 units, or a units/values count mismatch.
+
+`feature = NAME` ties the item to an experimental feature
+([EXPERIMENTAL.md](EXPERIMENTAL.md)): it is shown only while `FEATURE_NAME=1` is set in
+`/etc/dsomod/features.conf` (what `dsomod feature on NAME` writes) or, when that file does
+not have the key, in `/etc/dsomod/dsomod.conf`.
 
 ### What the command must do
 
@@ -229,7 +234,7 @@ may behave differently.
 |---|---|
 | `NATIVE_MENU=0` | no dsomod items in any phoenix menu: every menu stays stock (after `dsomod phoenix-restart`) |
 | `NATIVE_MENU_DEBUG=1` | logs every menu file phoenix opens, the item count, the page shown and phoenix changing the state of a dsomod item |
-| `FEATURE_<NAME>=1` | turns on items that have `feature = <NAME>` |
+| `FEATURE_<NAME>=1` | turns on items that have `feature = <NAME>`, when `/etc/dsomod/features.conf` does not set it ([EXPERIMENTAL.md](EXPERIMENTAL.md#turning-a-feature-on)) |
 
 The log is `/tmp/dsomod-menuext/log`, kept below 32 KB. Each command run is logged as
 `utility_menu.xml / Network = 1: exit 0`.

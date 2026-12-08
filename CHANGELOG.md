@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.0 (not released yet)
+
+Phase 7 of the [roadmap](docs/ROADMAP.md): experiments. Every feature of this phase is off
+until turned on, and was tested in the suniv emulator only. See
+[docs/EXPERIMENTAL.md](docs/EXPERIMENTAL.md), which also explains what this hardware does
+not allow (live SDR or TV, the scope as a USB sound card) and why.
+
+### Added
+
+* **Experimental feature flags**: dsomod menu → Tools → Experimental, the web page's
+  Info tab, `dsomod feature on|off NAME`, `GET`/`POST /api/features`. Kept in
+  `/etc/dsomod/features.conf`. A `menu.d` item with `feature = NAME` follows the flag;
+  `/api/status` lists the flags that are on.
+* **Audio analyzer** (feature `AUDIO`): Save/Recall → **Save WAV** writes the record to the
+  USB stick as a 16-bit WAV file (CH1 left, CH2 right; also `dsomod wave --wav`); the web
+  Analyzer's **Audio** pane gives level, THD, THD+N, SNR, SINAD, ENOB, H2–H5 and CH2
+  against CH1 (level, phase, correlation) for the samples in view, and saves them as WAV.
+
 ## 0.8.0 (not released yet)
 
 Phase 6 of the [roadmap](docs/ROADMAP.md): the web analyzer. Tested in the suniv emulator

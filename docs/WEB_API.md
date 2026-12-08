@@ -30,7 +30,7 @@ tested on a real scope.**
 | Request | Answer |
 |---|---|
 | `GET /` | the web page |
-| `GET /api/status` | JSON: `model`, `version`, `serial`, `uptime`, `net`, `phoenix`, `scpi`, `scpi_port`, `default_password`. It includes the serial number |
+| `GET /api/status` | JSON: `model`, `version`, `serial`, `features` (the [experimental features](EXPERIMENTAL.md) that are on), `uptime`, `net`, `phoenix`, `scpi`, `scpi_port`, `default_password`. It includes the serial number |
 | `GET /api/screen?h=HASH` | the screen, run-length coded ([below](#screen)); `204` when it still has hash `HASH` |
 | `POST /api/key` | `k=NAME&n=COUNT&hold=MS`: a front panel key or knob ([names](#keys)) |
 | `POST /api/scpi` | `c=COMMAND`: one SCPI command through phoenix's own parser; the raw answer (`X-SCPI-Ms` header: how long it took) |
@@ -42,6 +42,7 @@ tested on a real scope.**
 | `GET /api/la` | the USB logic analyzer: devices, rates, the largest capture ([below](#logic-analyzer-apila)) |
 | `POST /api/la` | one logic analyzer capture, binary |
 | `GET`, `POST /api/colors` | the display colours (Tools → Display colors) |
+| `GET`, `POST /api/features` | the experimental features ([below](#experimental-features-apifeatures)) |
 | `POST /api/restart` | restart phoenix (about 10 s) |
 | `POST /api/password` | `pw=NEW`: a new web and SSH password (6 to 63 printable ASCII characters, not `admin`) |
 
@@ -210,6 +211,20 @@ ch2scale.push tbase.push`; the knob turns `ch1pos+ ch1pos- ch2pos+ ch2pos- hpos+
 level+ level- multi+ multi- ch1scale+ ch1scale- ch2scale+ ch2scale- tbase+ tbase-`.
 `n` (1–20) presses it that many times, 250 ms apart. `hold` (ms, up to 6000) holds a key
 down; holding Menu for 3.5 s opens the dsomod menu.
+
+## Experimental features: /api/features
+
+`GET /api/features` lists every [experimental feature](EXPERIMENTAL.md), on or off:
+
+```json
+{"features": [{"name": "AUDIO", "title": "Audio analyzer", "where": "Save/Recall > Save WAV; web Analyzer > Audio", "on": true}]}
+```
+
+`POST /api/features` with `name=NAME&on=1` (or `on=0`) turns one on or off, as
+`dsomod feature on|off NAME` does, and answers `{"msg": "..."}`. An unknown name or a
+missing `on` gives `400`; a settings file that cannot be written, `503`. The scope's menus
+change at phoenix's next start (`POST /api/restart`); the web page shows or hides the
+feature's panels at once.
 
 ## Measurements
 

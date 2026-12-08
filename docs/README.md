@@ -23,6 +23,7 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [AWG.md](AWG.md) | The generator's arbitrary waveforms ARB1–ARB4: the Wave Gen items, shapes, CSV files, formulas, the web editor, phoenix's slot format |
 | [WEB_API.md](WEB_API.md) | The web server's API: login rules, every endpoint, the binary waveform format, the Arb slots; the Python SDK |
 | [WEB_ANALYZER.md](WEB_ANALYZER.md) | The web page's Analyzer tab: waveform view, values, cursors, FFT, waterfall, virtual channels, report |
+| [EXPERIMENTAL.md](EXPERIMENTAL.md) | Phase 7: the experimental features, how to turn them on, what this hardware allows and what not; the audio analyzer |
 | [PHOENIX_HOOKS.md](PHOENIX_HOOKS.md) | Every hook into phoenix, the checks that guard it, and how to turn it off |
 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) | What is done, where it is in the menus, and what was tested in the emulator and on a real scope |
 | [ROADMAP.md](ROADMAP.md) | The phases of the work and the rules every feature follows |
