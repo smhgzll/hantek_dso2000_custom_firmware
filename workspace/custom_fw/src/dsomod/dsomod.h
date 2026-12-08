@@ -160,6 +160,14 @@ int  scpi_ask_block(int fd, const char *head, const void *data, size_t dlen,
 const char *scpi_strerror(int rc);
 int  scpi_available(void);
 int  cmd_scpi(int argc, char **argv);
+/* network SCPI (web.c's port 5025, one process per connection): the
+ * password, docs/SECURITY.md. scpi_net_begin once per connection, then
+ * scpi_net_filter for each command line: 0 = send it to phoenix as it is;
+ * 1 = handled here, *ans (malloc'd, ends in '\n') or NULL to send back */
+#define SCPI_AUTH_CONF CONF_DIR "/scpi_auth.conf"
+void scpi_net_begin(uint32_t peer_be);
+int  scpi_net_filter(const char *cmd, size_t len, char **ans, size_t *an);
+int  cmd_scpi_password(int argc, char **argv);
 
 /* ------------------------------------------------------------------ netacl.c */
 /* NET_ALLOW in network.conf: the addresses that may use the network services */
@@ -179,6 +187,12 @@ int  cmd_net_allow(int argc, char **argv);
 /* ------------------------------------------------------------------ passwd.c */
 int  cmd_ssh_user(int argc, char **argv);
 int  cmd_password(int argc, char **argv);
+
+/* the SCPI password (scpi.c) as a "$5$" hash; pw_random: readable characters */
+int  pw_hash(const char *pw, char *out, size_t n);       /* random salt; 0 ok */
+int  pw_hash_ok(const char *pw, const char *hash);       /* 1: the password */
+int  pw_equal(const char *a, const char *b);             /* constant time */
+int  pw_random(char *out, int n);                        /* out[n + 1]; 0 ok */
 
 /* ------------------------------------------------------------------ native.c */
 int  cmd_native(int argc, char **argv);

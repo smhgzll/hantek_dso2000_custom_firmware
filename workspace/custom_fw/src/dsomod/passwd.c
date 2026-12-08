@@ -150,6 +150,64 @@ static void sha256_crypt(const char *key, const char *salt, char *out, size_t ou
     memset(p, 0, sizeof p);
 }
 
+/* ------------------------------------------- hashes for other passwords */
+/* the SCPI password (scpi.c) is kept as a "$5$" hash like admin's in
+ * /etc/shadow: pw_hash makes one with a random salt, pw_hash_ok checks a
+ * password against one in constant time */
+static int urandom(void *buf, size_t n)
+{
+    int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    ssize_t k = read(fd, buf, n);
+    close(fd);
+    return k == (ssize_t)n ? 0 : -1;
+}
+
+int pw_hash(const char *pw, char *out, size_t n)
+{
+    unsigned char r[16];
+    char salt[17];
+    if (urandom(r, sizeof r)) return -1;
+    for (int i = 0; i < 16; i++) salt[i] = B64[r[i] & 63];
+    salt[16] = 0;
+    sha256_crypt(pw, salt, out, n);
+    return 0;
+}
+
+int pw_equal(const char *a, const char *b)       /* constant time for equal lengths */
+{
+    size_t la = strlen(a), lb = strlen(b);
+    unsigned d = la != lb;
+    for (size_t i = 0; i < la && i < lb; i++) d |= (unsigned char)(a[i] ^ b[i]);
+    return !d;
+}
+
+int pw_hash_ok(const char *pw, const char *hash)
+{
+    if (strncmp(hash, "$5$", 3) || !strchr(hash + 3, '$')) return 0;
+    char h[128];
+    sha256_crypt(pw, hash + 3, h, sizeof h);
+    int ok = pw_equal(h, hash);
+    memset(h, 0, sizeof h);
+    return ok;
+}
+
+/* n characters a person can read off the screen and type: no 0/O, 1/l/I */
+int pw_random(char *out, int n)
+{
+    static const char A[] = "23456789abcdefghjkmnpqrstuvwxyz";   /* 31 */
+    unsigned char r[64];
+    if (n < 1 || n > 63) return -1;
+    for (int i = 0; i < n; ) {
+        if (urandom(r, sizeof r)) return -1;
+        for (size_t k = 0; k < sizeof r && i < n; k++)
+            if (r[k] < 248) out[i++] = A[r[k] % 31];   /* 248 = 8 * 31: no bias */
+    }
+    out[n] = 0;
+    memset(r, 0, sizeof r);
+    return 0;
+}
+
 /* ------------------------------------------------------------ the account */
 #define ADMIN_PW_LINE "admin:x:0:0:dsomod admin:/root:/bin/sh"
 
