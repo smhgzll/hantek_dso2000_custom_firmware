@@ -4,9 +4,10 @@ dsomod 0.6.0 adds 8 digital channels, D0–D7, to the scope. They come from a ch
 analyzer on the front USB port. You can capture, trigger on an edge, decode UART, I2C and
 SPI, and save the capture for sigrok's PulseView.
 
-**Status:** tested in the suniv emulator only, against a virtual analyzer (below). No real
-analyzer has been tried on a real scope yet. In particular, nobody knows yet how high a
-sample rate the scope's USB host can keep up with.
+**Status:** tested in the suniv emulator against a virtual analyzer, and with a real
+"Saleae Logic" clone on a PC and passed through to the emulator (below). Not tried on a
+real scope yet. In particular, nobody knows yet how high a sample rate the scope's USB host
+can keep up with.
 
 ## Supported analyzers
 
@@ -224,7 +225,50 @@ python3 suniv/tools/fx2la_check.py capture.bin --rate 1000000
 * `make test-native`: all 12 checks passed with the five new Decode items loaded (13
   items in all).
 
-None of this says anything about a real analyzer or the real scope's USB speed.
+### Results with a real analyzer (2026-12-08)
+
+A "24MHz 8CH" clone with the USB ID `0925:3881` (its EEPROM holds only the ID). Its inputs
+were not connected and read high all the time, so these tests show the USB side, not
+signals.
+
+* **On a PC** (dsomod built for x86, see below; high-speed port): `dsomod la` found it,
+  the first capture loaded fx2lafw, and the analyzer came back as fx2lafw 1.4 at high
+  speed. 1, 4, 8, 12, 16 and 24 MHz, 2M samples each: all completed, and the measured
+  read rate equalled the sample rate (24.0M samples/s at 24 MHz), so the clock divider
+  is right.
+* **Too slow a reader:** dsomod was frozen for 1 s (SIGSTOP) during a 24 MHz capture.
+  fx2lafw stopped the stream when its FIFO filled, and dsomod ended with "the analyzer
+  stopped after 5963776 samples: the scope read too slowly (FIFO overflow)" and exit
+  status 1. The next capture started clean and completed at 24 MHz.
+* **sigrok-cli 0.7.2** found the analyzer as "fx2lafw … Saleae Logic" with the firmware
+  dsomod had loaded, and captured from it. It read dsomod's `.sr` files (one from this
+  analyzer, one from the emulator): sample rate, 8 channels and sample count were right.
+  Its UART, I2C and SPI decoders gave the same bytes as dsomod's on the emulator file
+  (its UART also decoded a broken frame at the start, which dsomod skips).
+* **Passed through to the emulator** (`HOSTUSB=0925:3881`): `dsomod la` in the emulated
+  scope found it, with fx2lafw already loaded. 200 kHz (1M samples) completed. 500 kHz,
+  1 MHz and 2 MHz stopped with the FIFO message, after 56,320, 737,280 and 671,744
+  samples. QEMU's path to a real device is slower than the virtual analyzer.
+
+None of this says how fast the real scope's USB host can read.
+
+### On a PC
+
+`dsomod la` builds and runs on a Linux PC, which is the quickest way to try an analyzer.
+The firmware path is set at build time; your user needs write access to the analyzer's
+`/dev/bus/usb` node (for example sigrok's udev rules).
+
+```sh
+cd workspace/custom_fw/src/dsomod
+gcc -std=gnu11 -O2 -DDSOMOD_VERSION='"pc"' \
+    -DSHARE_DIR="\"$PWD/../../firmware\"" -I ../../build/dsomod \
+    -o /tmp/dsomod $(sed -n 's/^SRCS := //p' Makefile)
+/tmp/dsomod la
+/tmp/dsomod la capture -r 24M -n 2M -o /tmp/la.sr
+sigrok-cli -i /tmp/la.sr --show
+```
+
+`-I ../../build/dsomod` is for `web.c`, whose page header `make dsomod` generates.
 
 ## Not done yet
 

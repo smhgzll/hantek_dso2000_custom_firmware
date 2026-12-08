@@ -54,9 +54,9 @@ Last updated for version 0.6.0 (not released yet).
 | USB keyboard and mouse work the front panel | front USB port; `USB_KEYS=0`, `usbkeys.conf` | yes (QEMU usb-kbd, usb-mouse) | not yet | 60-dsomod |
 | Network over the back USB port (`USB_NET=ecm`/`rndis`) | dsomod menu → Tools → Back USB port; `dsomod_wifi.txt`; `dsomod usbport` (turns the USB console off) | the scope's side only (the emulator's USB controller cannot be a device; no PC) | not yet | 70-network |
 | WiFi drivers `rtl8xxxu`, `mt7601u` (+ firmware) | plug in | the modules load; no dongle | not yet | 70-network |
-| USB logic analyzer, D0–D7 (FX2 + fx2lafw): capture, edge trigger, zoom ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) | Decode → Logic Analyzer (own screen); `dsomod la` | yes (virtual analyzer `usb-fx2la`) | not yet; no real analyzer tried | 60-dsomod |
+| USB logic analyzer, D0–D7 (FX2 + fx2lafw): capture, edge trigger, zoom ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) | Decode → Logic Analyzer (own screen); `dsomod la` | yes (virtual analyzer `usb-fx2la`; a real Saleae Logic clone passed through) | not yet (the real clone works on a PC up to 24 MHz) | 60-dsomod |
 | UART, I2C, SPI decoding of analyzer captures | the analyzer screen; `dsomod la decode` | yes | not yet | 60-dsomod |
-| Analyzer captures for PulseView (`.sr`), `.vcd`, `.csv` | the analyzer screen → Save to USB; `dsomod la capture -o` | yes (format checked with Python's zipfile; not opened in PulseView yet) | not yet | 60-dsomod |
+| Analyzer captures for PulseView (`.sr`), `.vcd`, `.csv` | the analyzer screen → Save to USB; `dsomod la capture -o` | yes (opened with sigrok-cli 0.7.2, PulseView's library) | not yet | 60-dsomod |
 
 ### Notes on the new items
 
@@ -251,6 +251,10 @@ script (7 minutes, 156 MB on the emulated stick).
   install).
 * With samples at the real rate, the emulator kept up with 500 kHz but not always with
   1 MHz. This is the emulator's USB model; the real scope has not been measured.
+* A real "Saleae Logic" clone (`0925:3881`): on a PC every rate up to 24 MHz completed,
+  and a reader frozen for 1 s got the FIFO-overflow message, not a gap; passed through to
+  the emulator, 200 kHz completed. sigrok-cli read dsomod's `.sr` files and decoded the
+  same bytes.
 
 ### Test results, 0.5.0 additions
 

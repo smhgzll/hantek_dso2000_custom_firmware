@@ -86,7 +86,8 @@ New features go into phoenix's own side menus, so the scope keeps Hantek's inter
 - **Decode → Logic Analyzer** adds 8 digital channels from a cheap USB logic analyzer
   (Cypress FX2, "Saleae Logic" clones) on the front port: capture, edge trigger, UART,
   I2C and SPI decoding, and `.sr` files for PulseView, on a screen of its own
-  ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md)). Not tried with a real analyzer yet.
+  ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md)). Tried with a real analyzer on a PC
+  and in the emulator, not yet on a real scope.
 - A **watchdog** starts the scope application again if it crashes, and says so on the
   screen.
 

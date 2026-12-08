@@ -3,7 +3,8 @@
 ## 0.6.0 (not released yet)
 
 Phase 4 of the [roadmap](docs/ROADMAP.md): the logic analyzer. Tested in the suniv
-emulator only, with a virtual analyzer; no real analyzer has been tried on a real scope.
+emulator with a virtual analyzer, and with a real "Saleae Logic" clone on a PC and passed
+through to the emulator; not yet on a real scope.
 
 ### Added
 
@@ -21,6 +22,8 @@ emulator only, with a virtual analyzer; no real analyzer has been tried on a rea
   (GPL; source included under `workspace/custom_fw/firmware/fx2lafw/`) each time one is
   plugged in. A sample rate the scope cannot keep up with ends the capture with a message;
   a capture never has silent gaps.
+* `dsomod la` also builds for a Linux PC (`-DSHARE_DIR=` for the firmware path), to try an
+  analyzer there.
 * Emulator: a virtual FX2 analyzer (`FX2LA=1` or `realtime`) with a known test pattern,
   `emu/suniv/tools/fx2la_check.py` to check captures against it, and `sunivctl.py pull` to
   copy files out of the guest.

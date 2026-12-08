@@ -101,17 +101,18 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
 
 ## Logic analyzer
 
-* Only tested with the emulator's virtual analyzer. No real FX2 analyzer has been used
-  with a real scope, so the highest sample rate that works is not known. A rate that is
-  too high is reported, not hidden: the capture stops with a message
+* Not tested on a real scope yet. A real FX2 analyzer (a "Saleae Logic" clone) worked on
+  a PC at every rate up to 24 MHz and through the emulator, but the highest rate the
+  scope's own USB host can read is not known. A rate that is too high is reported, not
+  hidden: the capture stops with a message
   ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#sample-rate-and-the-usb-host)).
 * Behind a USB hub the analyzer runs at full speed (12 Mbit/s): about 1 MHz at most.
 * The analyzer needs one of the USB controller's five endpoints (see the keyboard section
   below). With a hub full of other devices it may get none.
 * phoenix is stopped while the analyzer screen is open; the analog channels do not run
   then.
-* `.sr` files have been checked with Python's `zipfile` and the format description, not yet
-  opened in PulseView.
+* `.sr` files open in sigrok-cli 0.7.2 (libsigrok, the library PulseView uses); the
+  PulseView window itself has not been tried.
 
 ## Installation
 

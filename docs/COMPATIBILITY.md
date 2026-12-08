@@ -58,7 +58,7 @@ the back port (`USB_NET`) uses it as device.
 | USB stick (FAT) | usb-storage | works (updates and backups use it) |
 | USB hub | hub | emulator only (QEMU usb-hub with stick and network) |
 | USB keyboard, mouse | usbhid (stock kernel) | emulator only (QEMU usb-kbd, usb-mouse; [USB_INPUT.md](USB_INPUT.md)) |
-| USB logic analyzers with the Cypress FX2: `0925:3881` (Saleae Logic clones), `08a9:0014` (USBee AX clones), `04b4:8613`, `1d50:608c` | usbfs (`dsomod la`, fx2lafw firmware loaded by dsomod) | emulator only (virtual analyzer); no real analyzer tried ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) |
+| USB logic analyzers with the Cypress FX2: `0925:3881` (Saleae Logic clones), `08a9:0014` (USBee AX clones), `04b4:8613`, `1d50:608c` | usbfs (`dsomod la`, fx2lafw firmware loaded by dsomod) | a real `0925:3881` clone works on a PC (every rate up to 24 MHz) and passed through to the emulator; not yet on a real scope; the other IDs not tried ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) |
 | PC on the back port, network (`USB_NET=ecm` / `rndis`) | ECM / RNDIS gadget (network kernel) | not tested with a PC; not together with the USB serial console (turning one on turns the other off) |
 
 Adding another driver: [adding-drivers.md](adding-drivers.md).
