@@ -229,6 +229,7 @@ static int save_usb(char *out, size_t on)
     if (d) closedir(d);
     sync();
     snprintf(out, on, "%s", dir + sizeof USB_ROOT);
+    if (!bad && n) plugin_event("saved", dir);
     return bad || !n ? -1 : 0;
 }
 

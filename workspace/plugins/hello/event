@@ -1,0 +1,4 @@
+#!/bin/sh
+# run as "event EVENT [ARG]" for the events in EVENTS (here: all of them)
+mkdir -p /tmp/dsomod-plugin
+echo "$(date '+%H:%M:%S') $1${2:+ $2}" >> /tmp/dsomod-plugin/hello.events

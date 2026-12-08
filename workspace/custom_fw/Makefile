@@ -11,6 +11,7 @@
 #   make kernel-upk dso3kb_dsomod_kernel_net.upk + _kernel_stock.upk (writes the kernel partition!)
 #   make release    out/SHA256SUMS + out/compatibility.json for the packages in out/
 #   make test-native  emulator test of dsomod's items in phoenix menus (emulator running)
+#   make plugins    out/plugins/<name>.tar of the example plugins (../plugins)
 #   make emu        build + boot the QEMU emulator (see emu/README.md)
 #   make shell      shell inside the build container
 #
@@ -102,6 +103,19 @@ test-ext:
 	g++ -std=gnu++17 -fsyntax-only -Wall -I$(EXT_FW)/test/arduino_stub -I$(EXT_FW)/dsomod_ext -DARDUINO_ARCH_ESP32 -DESP_ARDUINO_VERSION_MAJOR=2 -x c++ $(EXT_FW)/dsomod_ext/dsomod_ext.ino
 	python3 -I ../ext/sim/dsomod_ext_sim.py --test
 
+# the example plugins (../plugins, docs/PLUGINS.md) as tar files for the web
+# page's Install (ustar, the format dsomod reads)
+plugins:
+	mkdir -p out/plugins
+	for d in ../plugins/*/; do n=$$(basename $$d); \
+	  tar --format=ustar --owner=0 --group=0 --numeric-owner --sort=name --mtime=@0 \
+	      -C ../plugins -cf out/plugins/$$n.tar $$n || exit 1; done
+	ls -l out/plugins
+
+# the example plugins' scripts and web.js on the host (sh, awk, node)
+test-plugins:
+	python3 -I tests/plugin_test.py ../plugins
+
 emu: dsomod
 	$(MAKE) -C emu
 
@@ -111,4 +125,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk upk backup restore gencal uninstall release test-native test-web test-sdk emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk upk backup restore gencal uninstall release test-native test-web test-sdk test-ext plugins test-plugins emu shell clean

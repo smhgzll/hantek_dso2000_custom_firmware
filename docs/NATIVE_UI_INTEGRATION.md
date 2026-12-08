@@ -70,6 +70,12 @@ Span, Ref Level; Scale, Vertical Units, Window, Show-Only, AutoScale), and Harmo
 alone on its page 3. Both Harmonics items read and write the same state file, so they
 always show the same setting.
 
+The items of the experimental features (Save WAV, Segments, Curve Tracer, Ext Module,
+Plugin Meas, ...) are shown only while their feature is on; the list is in
+[EXPERIMENTAL.md](EXPERIMENTAL.md#turning-a-feature-on). [Plugins](PLUGINS.md#menu-items)
+add items of their own: `dsomod plugin enable` writes them to
+`/etc/dsomod/menu.d/90-plugin-NAME.menu`, each with `feature = PLUGINS`.
+
 The file name does not always say which key opens it. Seen in the emulator:
 
 | Key | Menu file |
@@ -259,7 +265,9 @@ or these settings.
   it. In the last case the dsomod items are present but do nothing, and the log says why.
 * The stock menu files are never written. Removing the `.menu` files, `NATIVE_MENU=0` or
   uninstalling 60-dsomod gives back phoenix's own menus.
-* At most 32 items and 8 menus with dsomod callbacks. Beyond that, a menu stays stock.
+* At most 64 items (dsomod's own are about 30; the rest are for mods and
+  [plugins](PLUGINS.md)) and 16 menus with dsomod callbacks. Beyond that, a menu stays
+  stock.
 
 ## Testing
 

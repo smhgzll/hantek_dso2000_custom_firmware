@@ -1,0 +1,47 @@
+#!/bin/sh
+# Measure > Plugin Meas runs this every 2 s with the record as CSV:
+#   DSOMOD_CSV       t,CH1,CH2 (the channels that are on), volts
+#   DSOMOD_FS        the rows' sample rate
+#   DSOMOD_CHANNELS  e.g. "CH1,CH2"
+# It prints "name=value unit;..." lines; each pair is a line of the overlay.
+# Here: the first channel's pulses, split at the middle of its min and max,
+# with a hysteresis of 10 % of the swing.
+exec awk -F, -v fs="$DSOMOD_FS" -v chs="$DSOMOD_CHANNELS" '
+function eng(v, u,   a, p) {
+  a = v < 0 ? -v : v
+  if (a >= 1e6) return sprintf("%.4g M%s", v / 1e6, u)
+  if (a >= 1e3) return sprintf("%.4g k%s", v / 1e3, u)
+  if (a >= 1 || a == 0) return sprintf("%.4g %s", v, u)
+  if (a >= 1e-3) return sprintf("%.4g m%s", v * 1e3, u)
+  if (a >= 1e-6) return sprintf("%.4g u%s", v * 1e6, u)
+  return sprintf("%.4g n%s", v * 1e9, u)
+}
+NR == 1 { next }
+{ v[n++] = $2 + 0; if (n == 1 || $2 < lo) lo = $2 + 0; if (n == 1 || $2 > hi) hi = $2 + 0 }
+END {
+  ch = chs; sub(/,.*/, "", ch)
+  if (n < 16 || fs <= 0) { print "record=too short"; exit }
+  sw = hi - lo
+  printf "%s Vpp=%s\n", ch, eng(sw, "V")
+  if (sw < 0.02) { print "pulses=none"; exit }
+  mid = (hi + lo) / 2; hy = sw / 10
+  st = v[0] > mid; rise = -1; fall = -1; nw = 0; nper = 0; sumw = 0; sump = 0; cnt = 0
+  for (i = 1; i < n; i++) {
+    if (!st && v[i] > mid + hy) {
+      st = 1; cnt++
+      if (rise >= 0) { sump += i - rise; nper++ }
+      rise = i
+    } else if (st && v[i] < mid - hy) {
+      st = 0
+      if (rise >= 0) { sumw += i - rise; nw++ }
+      fall = i
+    }
+  }
+  printf "pulses=%d\n", cnt
+  if (nw) printf "width=%s\n", eng(sumw / nw / fs, "s")
+  if (nper) {
+    per = sump / nper / fs
+    printf "period=%s;freq=%s\n", eng(per, "s"), eng(1 / per, "Hz")
+    if (nw) printf "duty=%.1f %%\n", 100 * (sumw / nw) / (sump / nper)
+  }
+}' "$DSOMOD_CSV"

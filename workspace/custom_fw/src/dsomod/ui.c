@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
@@ -363,6 +364,128 @@ static void screen_features(ui_t *u)
     }
 }
 
+/* Tools > Plugins (experimental feature PLUGINS, plugin.c, docs/PLUGINS.md):
+ * turn a plugin on or off, remove it, or install a .tar from the USB stick's
+ * top folder. Their menu items change when phoenix starts again, which it
+ * does when the dsomod menu closes. */
+#define PLUG_SHOWN 8
+
+static void say(ui_t *u, const char *title, const char *msg)
+{
+    char b[512];
+    size_t o = 0, col = 0;
+    for (const char *s = msg; *s && o + 2 < sizeof b; s++) {   /* lines of 44 */
+        if (*s == ' ' && col && col + 1 + strcspn(s + 1, " \n") > 44) { b[o++] = '\n'; col = 0; continue; }
+        b[o++] = *s;
+        col = *s == '\n' ? 0 : col + 1;
+    }
+    b[o] = 0;
+    for (;;) {
+        frame(u, title, HINT(u, "OK or BACK: return", "V0 push or MENU: return"));
+        int y = body_y(u) + 20;
+        for (char *l = b, *nl; l; l = nl ? nl + 1 : NULL, y += LH(u)) {
+            nl = strchr(l, '\n');
+            if (nl) *nl = 0;
+            fb_text(&u->fb, 20, y, l, C_TEXT, S(u));
+            if (nl) *nl = '\n';
+        }
+        fb_flush(&u->fb);
+        int k = input_wait(&u->in, -1, NULL);
+        if (k == K_OK || k == K_BACK) return;
+    }
+}
+
+typedef struct { plugin_info_t *p; int n, *sel; } plugctx_t;
+
+static void plug_about(ui_t *u, void *ctx)
+{
+    plugctx_t *c = ctx;
+    int y = body_y(u) + (c->n + 2) * LH(u) + 4;
+    char t[160];
+    if (*c->sel < c->n) {                        /* name, version, description: 2 lines of 94 */
+        const plugin_info_t *p = &c->p[*c->sel];
+        snprintf(t, sizeof t, "%s %s: %s", p->name, p->version, p->desc);
+        char *cut = NULL;
+        if (strlen(t) > 94) {
+            for (char *s = t + 94; s > t && !cut; s--) if (*s == ' ') cut = s;
+            if (cut) *cut = 0;
+        }
+        fb_text(&u->fb, 20, y, t, C_DIM, 1);
+        if (cut) fb_text(&u->fb, 20, y + FONT_H + 2, cut + 1, C_DIM, 1);
+        if (p->problem[0]) fb_text(&u->fb, 20, y + 2 * (FONT_H + 2), p->problem, C_ERR, 1);
+    } else if (*c->sel == c->n)
+        fb_text(&u->fb, 20, y, "A plugin's .tar file in the USB stick's top folder.", C_DIM, 1);
+    fb_text(&u->fb, 20, y + 4 * FONT_H, "Plugins run programs as root: install only plugins you trust (docs/PLUGINS.md).", C_DIM, 1);
+}
+
+static void screen_plugin_install(ui_t *u)
+{
+    if (!usb_ok()) { say(u, "Install a plugin", "Insert a USB stick with the plugin's .tar file in its top folder."); return; }
+    char names[PLUG_SHOWN][64];
+    int n = 0;
+    DIR *d = opendir(USB_ROOT);
+    struct dirent *e;
+    while (d && n < PLUG_SHOWN && (e = readdir(d))) {
+        size_t l = strlen(e->d_name);
+        if (e->d_name[0] == '.' || l < 5 || l >= sizeof names[0] || strcasecmp(e->d_name + l - 4, ".tar")) continue;
+        snprintf(names[n++], sizeof names[0], "%.63s", e->d_name);
+    }
+    if (d) closedir(d);
+    if (!n) { say(u, "Install a plugin", "No .tar file in the USB stick's top folder."); return; }
+    item_t it[PLUG_SHOWN + 1];
+    memset(it, 0, sizeof it);
+    for (int i = 0; i < n; i++) it[i].label = names[i];
+    it[n].label = "Back";
+    int sel = 0, r = list(u, "Install a plugin", it, n + 1, &sel, NULL, NULL, NULL, 0);
+    if (r < 0 || r == n) return;
+    char q[160], path[128], msg[256];
+    snprintf(q, sizeof q, "Install %.40s?\nIts programs run as root:\ninstall only plugins you trust.", names[r]);
+    if (!confirm(u, "Install a plugin", q)) return;
+    snprintf(path, sizeof path, USB_ROOT "/%s", names[r]);
+    plugin_install(path, 1, msg, sizeof msg);
+    say(u, "Install a plugin", msg);
+}
+
+static void screen_plugins(ui_t *u)
+{
+    if (!feature_on("PLUGINS")) {
+        say(u, "Plugins", "The experimental feature Plugins is off: turn it on in Tools > Experimental first.");
+        return;
+    }
+    int sel = 0;
+    for (;;) {
+        plugin_info_t p[PLUG_SHOWN];
+        int n = plugin_infos(p, PLUG_SHOWN);
+        item_t it[PLUG_SHOWN + 2];
+        memset(it, 0, sizeof it);
+        for (int i = 0; i < n; i++) {
+            it[i].label = p[i].title[0] ? p[i].title : p[i].name;
+            snprintf(it[i].value, sizeof it[i].value, p[i].problem[0] ? "problem" : p[i].on ? "On" : "Off");
+            it[i].vcolor = p[i].problem[0] ? C_ERR : p[i].on ? C_OK : C_DIM;
+        }
+        it[n].label = "Install from USB";
+        it[n + 1].label = "Back";
+        if (sel > n + 1) sel = n + 1;
+        plugctx_t c = { p, n, &sel };
+        int r = list(u, "Plugins", it, n + 2, &sel, NULL, plug_about, &c, 0);
+        if (r == -2) continue;
+        if (r < 0 || r == n + 1) return;
+        if (r == n) { screen_plugin_install(u); continue; }
+        item_t a[] = { { p[r].on ? "Turn off" : "Turn on" }, { "Remove" }, { "Back" } };
+        int as = 0, k = list(u, it[r].label, a, 3, &as, NULL, NULL, NULL, 0);
+        char msg[256], q[96];
+        if (k == 0) {
+            plugin_enable(p[r].name, !p[r].on, msg, sizeof msg);
+            say(u, "Plugins", msg);
+        } else if (k == 1) {
+            snprintf(q, sizeof q, "Remove the plugin %s?", p[r].name);
+            if (!confirm(u, "Plugins", q)) continue;
+            plugin_remove(p[r].name, msg, sizeof msg);
+            say(u, "Plugins", msg);
+        }
+    }
+}
+
 static void screen_tools(ui_t *u)
 {
     int sel = 0;
@@ -375,6 +498,7 @@ static void screen_tools(ui_t *u)
             { "Reset scope UI settings" },
             { "Display colors" },
             { "Experimental" },
+            { "Plugins" },
             { "Reboot" },
             { "Back" },
         };
@@ -404,8 +528,19 @@ static void screen_tools(ui_t *u)
             it[6].vcolor = on ? C_CYAN : C_DIM;
         }
 
-        int r = list(u, "Tools", it, 9, &sel, NULL, NULL, NULL, 0);
-        if (r < 0 || r == 8) return;
+        if (feature_on("PLUGINS")) {
+            plugin_info_t p[PLUG_SHOWN];
+            int n = plugin_infos(p, PLUG_SHOWN), on = 0;
+            for (int i = 0; i < n; i++) on += p[i].on;
+            snprintf(it[7].value, sizeof it[7].value, "%d of %d on", on, n);
+            it[7].vcolor = C_CYAN;
+        } else {
+            snprintf(it[7].value, sizeof it[7].value, "feature off");
+            it[7].vcolor = C_DIM;
+        }
+
+        int r = list(u, "Tools", it, 10, &sel, NULL, NULL, NULL, 0);
+        if (r < 0 || r == 9) return;
         switch (r) {
         case 0: case 1:
             if (!usb) { confirm(u, "Tools", "Insert a USB drive first."); break; }
@@ -442,6 +577,9 @@ static void screen_tools(ui_t *u)
             screen_features(u);
             break;
         case 7:
+            screen_plugins(u);
+            break;
+        case 8:
             if (confirm(u, "Reboot", "Reboot the oscilloscope now?")) { sync(); system("reboot"); }
             break;
         }
@@ -855,7 +993,16 @@ int cmd_watch(int argc, char **argv)
                 if (t == EV_KEY && c == hot) down = v ? (down ? down : now_ms()) : 0;
             } else if (!have_in || !hot) usleep(250000);
             long now = now_ms();
-            if (now - last_wd >= 2000) { last_wd = now; wd_poll(); }
+            if (now - last_wd >= 2000) {
+                last_wd = now;
+                wd_poll();
+                static int usb_was = -1, ph_was = -1;   /* plugins' usb-in, usb-out, phoenix-start */
+                int um = usb_mounted(), ph = phoenix_pid();
+                if (usb_was >= 0 && um != usb_was) plugin_event(um ? "usb-in" : "usb-out", USB_ROOT);
+                if (ph_was >= 0 && ph && ph != ph_was) plugin_event("phoenix-start", NULL);
+                usb_was = um;
+                ph_was = ph;
+            }
             if (down && now - down >= hold) { launch = 1; klog("hotkey held"); }
             if (file_exists(MENU_REQUEST)) {  /* phoenix's Utility > dsomod (native.c) */
                 unlink(MENU_REQUEST);

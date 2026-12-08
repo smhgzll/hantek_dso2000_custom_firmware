@@ -124,6 +124,19 @@ state = /etc/dsomod/logger.conf EVERY
 default = 1
 exec = /usr/bin/dsomod native logger-every {}
 
+# experimental (docs/PLUGINS.md#measurements): the measurements of the plugins
+# that are on, from the record every 2 s, at the bottom left of the wave area
+item
+menu = measure_all_menu.xml
+type = choose
+text = Plugin Meas
+units = Off,On
+values = 0,1
+state = /tmp/dsomod-plugmeas.state SHOWN
+default = 0
+exec = /usr/bin/dsomod native plugin-meas {}
+feature = PLUGINS
+
 # Wave Gen > Bode Plot: sweep the generator and plot CH2/CH1 (gain, phase) in
 # the wave area (dsomod bode; docs/BODE.md). On starts a sweep; Off cancels
 # it (the settings are put back) or takes the plot away.

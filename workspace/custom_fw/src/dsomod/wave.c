@@ -382,6 +382,7 @@ static int to_usb(int quiet, int wav)
         long ms = mono_ms() - t0;
         snprintf(msg, sizeof msg, "Saved %s (%zu KB, %ld.%ld s)", path + strlen(USB_ROOT) + 1,
                  total / 1024, ms / 1000, ms % 1000 / 100);
+        plugin_event("saved", path);
     }
     toast_post(msg);
     if (!quiet) puts(msg);

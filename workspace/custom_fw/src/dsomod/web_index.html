@@ -356,7 +356,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    </div>
   </div>
   <aside>
-   <div class="qtabs"><button data-q="tr" class="act">Values</button><button data-q="vc">Virtual</button><button data-q="au" data-feat="AUDIO" hidden>Audio</button><button data-q="sg" data-feat="SEGMENTS" hidden>Segments</button><button data-q="nt">Notes</button></div>
+   <div class="qtabs"><button data-q="tr" class="act">Values</button><button data-q="vc">Virtual</button><button data-q="au" data-feat="AUDIO" hidden>Audio</button><button data-q="sg" data-feat="SEGMENTS" hidden>Segments</button><button data-q="pl" data-feat="PLUGINS" hidden>Plugins</button><button data-q="nt">Notes</button></div>
    <div class="qane act" id="q-tr">
      <div class="grp"><h3>In view</h3><table id="stab"></table></div>
      <div class="grp"><h3>Cursors</h3><div id="curs" class="note"></div></div>
@@ -370,7 +370,8 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
        Names: <kbd>CH1</kbd> <kbd>CH2</kbd> (volts), <kbd>t</kbd> (s), <kbd>dt</kbd>, <kbd>fs</kbd>, <kbd>pi</kbd>, <kbd>e</kbd>, and M1–M3 above it.
        Operators <kbd>+ - * / ^</kbd>. Functions: <kbd>abs sqrt exp ln log10 sin cos tan asin acos atan sinh cosh tanh floor ceil round sign</kbd>;
        <kbd>min max pow atan2</kbd> (two values); <kbd>diff(x)</kbd> d/dt; <kbd>integ(x)</kbd> running integral; <kbd>avg(x, n)</kbd> moving average of n samples;
-       <kbd>lpf(x, fc)</kbd>, <kbd>hpf(x, fc)</kbd> one-pole filters (Hz); <kbd>mean rms pp</kbd> (one number).</p>
+       <kbd>lpf(x, fc)</kbd>, <kbd>hpf(x, fc)</kbd> one-pole filters (Hz); <kbd>mean rms pp</kbd> (one number);
+       and the functions of the plugins that are on (Info &rarr; Plugins).</p>
      <p class="note">Examples: <kbd>CH1*CH2/0.1</kbd> power with a 0.1 Ω shunt on CH2; <kbd>CH1-CH2</kbd> a differential signal;
        <kbd>integ(CH1)</kbd>; <kbd>CH1^2</kbd>. They need the samples, not the min/max overview.</p>
    </div>
@@ -392,6 +393,15 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
        the record, again and again (trigger sweep Normal while it runs). Between two records it does not capture: the time column shows how
        long. Times are when each record came, to about 0.1 s. 4K or 40K memory, up to 4 MB in all; a new capture replaces the last one.
        On the scope: Acquire &rarr; Segments. With a USB stick in, they are also copied to it. Click a row to show it.</p>
+   </div>
+   <div class="qane" id="q-pl">
+     <div class="grp"><h3>Plugin measurements, in view</h3><table class="ct" id="plmtab"></table></div>
+     <div class="grp"><h3>Decoder<span class="sp"></span><select id="pldec" title="A plugin's decoder"><option value="">Off</option></select>
+       <select id="plsrc" title="The channel it decodes"></select></h3>
+       <div class="note" id="plmsg"></div><table class="ct" id="platab"></table></div>
+     <p class="note">Experimental (dsomod feature PLUGINS). The web parts of the plugins that are on (Info &rarr; Plugins): measurements of the
+       samples in view, decoders that mark the whole record of a channel (drawn under the waveform; click a row to go there), and functions
+       for the virtual channels. They run in this page.</p>
    </div>
    <div class="qane" id="q-nt"><textarea id="anotes" placeholder="Notes for the report"></textarea>
      <p class="note">Report: one HTML file with these notes, the scope's screen, the plots, the values in view, the FFT peaks and the
@@ -564,6 +574,14 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
       <p class="note">Off until turned on here, in dsomod menu &rarr; Tools &rarr; Experimental or with <kbd>dsomod feature on NAME</kbd>.
         Tested in the emulator only. This page shows their panels at once; the scope's menus show their items after the scope app restarts.</p>
       <button class="btn sm" id="frestart">Restart the scope app</button> <span class="note" id="fmsg"></span>
+    </div>
+    <div class="card" data-feat="PLUGINS" hidden><h2>Plugins</h2>
+      <table class="t" id="pltab"></table>
+      <p><input type="file" id="plfile" accept=".tar,application/x-tar"> <label class="note"><input type="checkbox" id="plen" checked> turn it on</label>
+        <button class="btn sm" id="plinst">Install</button> <span class="note" id="plimsg"></span></p>
+      <p class="note">A plugin is a folder packed as a <kbd>.tar</kbd> file (docs/PLUGINS.md). It runs programs as root on the scope and
+        scripts in this page, with your login: install only plugins you trust. Its menu items change when the scope app starts again
+        (Restart the scope app, under Experimental features); its parts of this page when the page is loaded again.</p>
     </div>
     <div class="card" data-feat="EXT" hidden><h2>External module</h2>
       <table class="t" id="xtab"></table>
@@ -1259,6 +1277,7 @@ function applyFeat() {
   if (FEAT.has("SDR") && A.rec) { sdrUpdate(); drawSpec(); }
   if (FEAT.has("TV")) tvUpdate();
   if (FEAT.has("SEGMENTS")) segLoad(); else if (SG.cur) { SG.cur = 0; if (A.rec) readRec(); }
+  if (FEAT.has("PLUGINS") && !PL.asked) { PL.asked = true; plugList(); }
 }
 async function loadFeatures() {
   try {
@@ -1315,6 +1334,138 @@ $("#xform").addEventListener("submit", async ev => {
   log.textContent = ("> " + c + "\n" + a + "\n" + log.textContent).split("\n").slice(0, 24).join("\n");
 });
 
+/* ----------------------------------------------------- plugins (feature PLUGINS) */
+const PL = { list: [], loaded: {}, key: "", anns: [], msg: "" };
+window.dsomod = {
+  version: "",
+  /* a plugin's web.js calls this once: dsomod.register({ measures, decoders, processors, card }) */
+  register(spec) {
+    const cs = document.currentScript, name = (cs && cs.dataset.plugin) || (spec && spec.name) || "?";
+    const errs = plugRegister(name, spec);
+    if (errs.length) toast("Plugin " + name + ": " + errs[0]);
+    plugCards(); plugDecUI();
+    if (A.rec) { buildTraces(); redraw(false); }
+    return errs;
+  },
+  scpi: cmd => scpi(cmd),
+  post: (url, body) => post(url, body),
+  toast: m => toast(String(m)),
+  /* the Analyzer's record in volts: { fs, a (first sample), CH1, CH2 } (null when not read or only the overview) */
+  record() {
+    const r = A.rec;
+    if (!r || r.dec) return null;
+    const o = { fs: r.fs, a: r.a, CH1: null, CH2: null };
+    for (const t of A.tr) if (!t.virt && t.v) o[t.id] = Float64Array.from(t.v);
+    return o;
+  },
+};
+async function plugList() {
+  try {
+    const r = await fetch("/api/plugins", { cache: "no-store" });
+    if (authGone(r) || !r.ok) return;
+    const j = await r.json();
+    PL.list = j.plugins;
+    $("#pltab").innerHTML = PL.list.map(p => "<tr><th><label><input type='checkbox' data-pl='" + esc(p.name) + "'" + (p.on ? " checked" : "") + "> " +
+      esc(p.title || p.name) + "</label></th><td>" + esc(p.name + " " + p.version) + "<br><span class='note'>" + esc(p.description) +
+      (p.parts.length ? " [" + esc(p.parts.join(", ")) + "]" : "") + "</span>" + (p.problem ? "<br><span class='bad'>" + esc(p.problem) + "</span>" : "") +
+      "</td><td><button class='btn sm' data-plrm='" + esc(p.name) + "'>Remove</button></td></tr>").join("") ||
+      "<tr><td class='note'>No plugins installed.</td></tr>";
+    $$("#pltab [data-pl]").forEach(cb => cb.addEventListener("change", async () => {
+      try { $("#plimsg").textContent = (await (await post("/api/plugins", "name=" + encodeURIComponent(cb.dataset.pl) + "&on=" + (cb.checked ? 1 : 0))).json()).msg; }
+      catch (e) { $("#plimsg").textContent = e.message; }
+      plugList();
+    }));
+    $$("#pltab [data-plrm]").forEach(b => b.addEventListener("click", async () => {
+      if (!confirm("Remove the plugin " + b.dataset.plrm + "?")) return;
+      try { $("#plimsg").textContent = (await (await post("/api/plugins", "remove=" + encodeURIComponent(b.dataset.plrm))).json()).msg; }
+      catch (e) { $("#plimsg").textContent = e.message; }
+      plugList();
+    }));
+    plugLoad();
+  } catch (e) { /* again when the tab opens */ }
+}
+function plugLoad() {                              /* the web.js of each plugin that is on, once */
+  for (const p of PL.list) {
+    if (!p.on || p.problem || !p.parts.includes("web") || PL.loaded[p.name]) continue;
+    PL.loaded[p.name] = true;
+    const s = document.createElement("script");
+    s.src = "/plugins/" + encodeURIComponent(p.name) + "/web.js?v=" + encodeURIComponent(p.version);
+    s.dataset.plugin = p.name;
+    s.onerror = () => { PLUG.errs.push(p.name + ": web.js did not load"); toast("Plugin " + p.name + ": web.js did not load"); };
+    document.head.appendChild(s);
+  }
+}
+function plugCards() {
+  for (const c of PLUG.cards) {
+    if (c.el) continue;
+    c.el = document.createElement("div");
+    c.el.className = "card"; c.el.dataset.feat = "PLUGINS"; c.el.dataset.plugin = c.plugin;
+    c.el.innerHTML = "<h2>" + esc(c.title) + " <span class='note'>(" + esc(c.plugin) + ")</span></h2><div></div>";
+    c.el.lastChild.innerHTML = c.html;
+    $("#info .cols").appendChild(c.el);
+    if (c.init) try { c.init(c.el.lastChild); } catch (e) { PLUG.errs.push(c.plugin + ": card: " + e.message); }
+  }
+}
+function plugDecUI() {
+  const sel = $("#pldec"), was = sel.value;
+  sel.innerHTML = '<option value="">Off</option>' + PLUG.decs.map((d, i) => '<option value="' + i + '">' + esc(d.name) + "</option>").join("");
+  if (was && PLUG.decs[was]) sel.value = was;
+}
+function plugUpdate() {
+  if (!FEAT.has("PLUGINS")) return;
+  const r = A.rec, tr = A.tr.filter(t => !t.dec && t.v);
+  /* measurements of the samples in view */
+  if (!r || !PLUG.meas.length) $("#plmtab").innerHTML = "<tr><td class='note'>" + (PLUG.meas.length ? "No record yet." : "No plugin that is on measures here.") + "</td></tr>";
+  else if (!tr.length) $("#plmtab").innerHTML = "<tr><td class='note'>The samples are needed, not the min/max overview: zoom in.</td></tr>";
+  else {
+    const [c0, c1] = cover(A.view[0], A.view[1]);
+    $("#plmtab").innerHTML = "<tr><th></th>" + tr.map(t => "<th style='color:" + t.color + "'>" + t.id + "</th>").join("") + "</tr>" +
+      PLUG.meas.map(m => "<tr><td title='" + esc(m.plugin) + "'>" + esc(m.name) + "</td>" + tr.map(t => {
+        const v = c1 > c0 ? plugMeasure(m, t.v.subarray(c0 - r.a, c1 - r.a), r.fs) : null;
+        return "<td>" + esc(v === null ? "—" : eng(v, m.unit)) + "</td>";
+      }).join("") + "</tr>").join("");
+  }
+  /* the decoder, on the whole record of one channel (again only when they change) */
+  const src = $("#plsrc"), was = src.value;
+  src.innerHTML = tr.map(t => '<option value="' + t.id + '">' + t.id + "</option>").join("");
+  if (tr.some(t => t.id === was)) src.value = was;
+  const d = PLUG.decs[$("#pldec").value], t = tr.find(x => x.id === src.value);
+  const key = r && d && t ? A.seq + "|" + $("#pldec").value + "|" + t.id : "";
+  if (key !== PL.key) {
+    PL.key = key; PL.anns = []; PL.msg = "";
+    if (key) {
+      const res = plugDecode(d, t.v, r.fs);
+      if (res.err) PL.msg = res.err;
+      else { PL.anns = res.anns.map(m => ({ a: m.a + r.a, b: m.b + r.a, text: m.text })); PL.msg = res.anns.length + " mark" + (res.anns.length === 1 ? "" : "s"); }
+      drawWave();
+    }
+  }
+  $("#plmsg").textContent = PL.msg || (PLUG.decs.length ? "" : "No plugin that is on decodes.") + (PLUG.errs.length ? " " + PLUG.errs.slice(-3).join("; ") : "");
+  const vis = PL.anns.filter(m => m.b >= A.view[0] && m.a <= A.view[1]).slice(0, 60);
+  $("#platab").innerHTML = vis.map(m => "<tr data-pa='" + m.a + "'><td>" + esc(eng(m.a / r.fs, "s", 5)) + "</td><td>" + esc(m.text) + "</td></tr>").join("");
+  $$("#platab [data-pa]").forEach(row => row.addEventListener("click", () => {
+    const a = +row.dataset.pa, w = A.view[1] - A.view[0];
+    A.view = [a - w / 2, a + w / 2]; viewChanged();
+  }));
+}
+$("#pldec").addEventListener("change", () => { PL.key = "x"; plugUpdate(); drawWave(); });
+$("#plsrc").addEventListener("change", () => { PL.key = "x"; plugUpdate(); drawWave(); });
+$("#plinst").addEventListener("click", async () => {
+  const f = $("#plfile").files[0], msg = $("#plimsg");
+  if (!f) { msg.textContent = "Choose a .tar file first."; return; }
+  if (f.size > 8 << 20) { msg.textContent = "8 MB at most."; return; }
+  try {
+    const buf = new Uint8Array(await f.arrayBuffer()), PART = 12000;
+    for (let o = 0; o < buf.length || o === 0; o += PART) {
+      msg.textContent = "Sending… " + Math.round(100 * Math.min(o, buf.length) / (buf.length || 1)) + " %";
+      await post("/api/plugins?up=" + o, buf.subarray(o, o + PART), "application/octet-stream");
+      if (!buf.length) break;
+    }
+    msg.textContent = (await (await post("/api/plugins", "install=1&enable=" + ($("#plen").checked ? 1 : 0))).json()).msg;
+  } catch (e) { msg.textContent = e.message; }
+  plugList();
+});
+
 /* ---------------------------------------------------------------- info */
 function fmtUp(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + "d " : "") + h + "h " + m + "m"; }
 let built = false, scopeVer = "";
@@ -1364,7 +1515,7 @@ $$("nav button").forEach(b => b.addEventListener("click", () => {
   $$("nav button").forEach(x => x.classList.toggle("act", x === b));
   $$("section").forEach(s => s.classList.toggle("act", s.id === b.dataset.tab));
   if (b.dataset.tab === "colors") loadColors().catch(e => toast(e.message));
-  if (b.dataset.tab === "info") { loadStatus(); loadFeatures(); extLoad(); }
+  if (b.dataset.tab === "info") { loadStatus(); loadFeatures(); extLoad(); if (FEAT.has("PLUGINS")) plugList(); }
   if (b.dataset.tab === "scpi") { sin.focus(); if (!slog.childNodes.length) logLine("m", scpiOK ? "Type a command, e.g. *IDN?" : "SCPI is not available right now.", ""); }
 }));
 loadStatus(); setInterval(loadStatus, 10000);
@@ -1533,7 +1684,7 @@ function vparse(src) {
         const args = [];
         if (!isOp(")")) { args.push(expr()); while (isOp(",")) { p++; args.push(expr()); } }
         need(")");
-        const f = t.id.toLowerCase(), want = VF1[f] ? 1 : VF2[f] ? 2 : VFA[f];
+        const f = t.id.toLowerCase(), want = VF1[f] ? 1 : VF2[f] ? 2 : VFA[f] || (PLUG.fns[f] && PLUG.fns[f].args);
         if (!want) throw new Error("unknown function " + t.id);
         if (args.length !== want) throw new Error(t.id + "() takes " + want + " argument" + (want > 1 ? "s" : ""));
         return { f, args };
@@ -1574,6 +1725,7 @@ function veval(e, env) {
   const args = e.args.map(a => veval(a, env)), dt = 1 / env.fs;
   if (VF1[e.f]) return map1(args[0], VF1[e.f]);
   if (VF2[e.f]) return map2(args[0], args[1], VF2[e.f]);
+  if (PLUG.fns[e.f]) return plugCall(e.f, vec(args[0]), env.fs, args.slice(1).map((a, i) => num(a, e.f + "()'s argument " + (i + 2))));
   const x = vec(args[0]), o = new Float64Array(L);
   switch (e.f) {
     case "diff":                                   /* dx/dt, central difference */
@@ -2179,6 +2331,67 @@ function tvDecode(x, fs, opt) {
   res.img = img;
   return res;
 }
+
+/* plugins' parts of this page (docs/PLUGINS.md#the-web-page): processors are
+ * functions for the virtual channels, measures give a value of the samples in
+ * view, decoders mark parts of a channel's record */
+const PLUG = { fns: {}, meas: [], decs: [], cards: [], errs: [] };
+const PLUG_FN = /^[a-z][a-z0-9_]{0,23}$/;
+function plugRegister(plugin, spec) {                /* -> the problems, [] if none */
+  const errs = [], s = spec || {}, str = (v, n) => String(v === undefined ? "" : v).slice(0, n);
+  for (const p of s.processors || []) {
+    const n = str(p && p.name, 40).toLowerCase(), args = p && p.args !== undefined ? p.args : 1;
+    if (!PLUG_FN.test(n)) errs.push("processor " + n + ": a name of a-z 0-9 _");
+    else if (VF1[n] || VF2[n] || VFA[n] || PLUG.fns[n] || n === "pi" || n === "e") errs.push("processor " + n + ": the name is taken");
+    else if (typeof p.fn !== "function") errs.push("processor " + n + ": no fn");
+    else if (!(Number.isInteger(args) && args >= 1 && args <= 4)) errs.push("processor " + n + ": args 1 to 4");
+    else PLUG.fns[n] = { plugin, args, fn: p.fn };
+  }
+  for (const m of s.measures || []) {
+    if (!m || !m.name || typeof m.fn !== "function") { errs.push("measure " + str(m && m.name, 24) + ": a name and an fn"); continue; }
+    PLUG.meas.push({ plugin, name: str(m.name, 24), unit: str(m.unit, 8), fn: m.fn });
+  }
+  for (const d of s.decoders || []) {
+    if (!d || !d.name || typeof d.fn !== "function") { errs.push("decoder " + str(d && d.name, 24) + ": a name and an fn"); continue; }
+    PLUG.decs.push({ plugin, name: str(d.name, 24), fn: d.fn });
+  }
+  if (s.card) {
+    if (typeof s.card !== "object") errs.push("card: an object");
+    else PLUG.cards.push({ plugin, title: str(s.card.title || plugin, 60), html: str(s.card.html, 20000), init: typeof s.card.init === "function" ? s.card.init : null });
+  }
+  errs.forEach(e => PLUG.errs.push(plugin + ": " + e));
+  return errs;
+}
+/* a processor in an expression: x is a copy of the signal; the result is a
+ * number or one value per sample */
+function plugCall(name, x, fs, extra) {
+  const P = PLUG.fns[name];
+  let y;
+  try { y = P.fn(Float64Array.from(x), fs, ...extra); } catch (err) { throw new Error(name + "(): " + (err && err.message || err)); }
+  if (typeof y === "number") return y;
+  if (!y || y.length !== x.length) throw new Error(name + "() must give a number or " + x.length + " values");
+  return Float64Array.from(y, v => +v);
+}
+function plugMeasure(m, x, fs) {                     /* -> a number, or null */
+  try { const v = m.fn(Float64Array.from(x), fs); return typeof v === "number" && isFinite(v) ? v : null; } catch (e) { return null; }
+}
+/* a decoder's marks on x: [{a, b, text}] in samples of x, checked; or {err} */
+function plugDecode(d, x, fs) {
+  let r;
+  try { r = d.fn(Float64Array.from(x), fs); } catch (e) { return { err: d.name + ": " + (e && e.message || e) }; }
+  if (!Array.isArray(r)) return { err: d.name + ": did not give a list" };
+  const out = [];
+  for (const m of r) {
+    if (out.length >= 5000) break;
+    const a = +(m && m.a), b = m && m.b !== undefined ? +m.b : a;
+    if (!isFinite(a) || !isFinite(b)) continue;
+    const lo = Math.max(0, Math.min(a, b)), hi = Math.min(x.length - 1, Math.max(a, b));
+    if (lo > x.length - 1 || hi < 0) continue;
+    out.push({ a: lo, b: hi, text: String(m.text === undefined ? "" : m.text).slice(0, 40) });
+  }
+  out.sort((p, q) => p.a - q.a);
+  return { anns: out };
+}
 /* ana:pure end */
 
 /* ---------------------------------------------------------------- analyzer */
@@ -2298,6 +2511,21 @@ function drawWave() {
     }
     g.stroke();
   }
+  if (PL.anns.length && PL.key.startsWith(A.seq + "|")) {         /* a plugin decoder's marks */
+    const yb = H - 22 * d, hb = 16 * d;
+    g.font = (10 * d) + "px ui-monospace,Consolas,monospace";
+    let shown = 0;
+    for (const m of PL.anns) {
+      const xa = X(m.a), xb = Math.max(X(m.b), xa + 2 * d);
+      if (xb < 0 || xa > W) continue;
+      if (++shown > 400) break;
+      g.fillStyle = "rgba(47,111,143,.85)"; g.fillRect(xa, yb, xb - xa, hb);
+      g.strokeStyle = "#8fd3f4"; g.lineWidth = d; g.strokeRect(xa, yb, xb - xa, hb);
+      const tw = g.measureText(m.text).width;
+      if (tw < xb - xa - 4 * d) { g.fillStyle = "#e6e9ef"; g.fillText(m.text, xa + 2 * d, yb + 12 * d); }
+    }
+    g.font = (11 * d) + "px ui-monospace,Consolas,monospace";
+  }
   const cur = (i, lab) => {
     if (i === null) return;
     const x = Math.round(X(i));
@@ -2335,6 +2563,7 @@ function viewStats() {
   audioUpdate();
   sdrUpdate();
   tvUpdate();
+  plugUpdate();
 }
 function curText() {
   const r = A.rec, el = $("#curs");

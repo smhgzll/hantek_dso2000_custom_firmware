@@ -294,5 +294,35 @@ for (const w of Object.keys(WINDOWS)) {
     ok(/no line sync/.test(tvDecode(s, 10e6, {}).err || ""), "tv refuses a sine: " + tvDecode(s, 10e6, {}).err);
   }
 }
+// plugins: processors in expressions, measures, decoders, refusals
+{
+  const e1 = plugRegister("demo", {
+    processors: [{ name: "Clip", args: 2, fn: (x, fs, lim) => x.map(v => Math.max(-lim, Math.min(lim, v))) },
+                 { name: "count", fn: x => x.length }, { name: "abs", fn: x => x }, { name: "bad name!", fn: x => x },
+                 { name: "short", fn: x => [1, 2] }, { name: "boom", fn: () => { throw new Error("no"); } }],
+    measures: [{ name: "Max", unit: "V", fn: x => Math.max(...x) }, { name: "NaN", fn: () => NaN }, { name: "nofn" }],
+    decoders: [{ name: "Edges", fn: x => { const o = []; for (let i = 1; i < x.length; i++) if (x[i - 1] < 0 && x[i] >= 0) o.push({ a: i, text: "rise" }); o.push({ a: -5, b: 1e9, text: "all" }, { a: "x" }); return o; } },
+               { name: "Throws", fn: () => { throw new Error("broken"); } }, { name: "NotList", fn: () => 5 }],
+    card: { title: "Demo", html: "<p>hi</p>" },
+  });
+  ok(e1.length === 3 && /abs: the name is taken/.test(e1.join()) && /bad name/.test(e1.join()) && /measure nofn/.test(e1.join()),
+     "plugin register: 3 refusals (" + e1.join("; ") + ")");
+  ok(plugRegister("other", { processors: [{ name: "clip", fn: x => x }] }).length === 1, "plugin register: a taken processor name is refused");
+  const L = 8, ch1 = Float64Array.from([-2, -1, 0, 1, 2, 1, 0, -1]), env = { L, fs: 1000, vars: { CH1: ch1, CH2: null, t: null, dt: 1e-3, fs: 1000 } };
+  const y = veval(vparse("clip(CH1, 1) * 2"), env);
+  ok(Array.from(y).join() === "-2,-2,0,2,2,2,0,-2" && ch1[0] === -2, "plugin processor in an expression: " + Array.from(y).join());
+  ok(veval(vparse("count(CH1) + 1"), env) === 9, "plugin processor giving a number");
+  let m1 = ""; try { vparse("clip(CH1)"); } catch (e) { m1 = e.message; }
+  ok(/takes 2 arguments/.test(m1), "plugin processor argument count: " + m1);
+  let m2 = ""; try { veval(vparse("short(CH1)"), env); } catch (e) { m2 = e.message; }
+  let m3 = ""; try { veval(vparse("boom(CH1)"), env); } catch (e) { m3 = e.message; }
+  ok(/must give a number or 8 values/.test(m2) && /boom\(\): no/.test(m3), "plugin processor errors: " + m2 + "; " + m3);
+  ok(plugMeasure(PLUG.meas[0], ch1, 1000) === 2 && plugMeasure(PLUG.meas[1], ch1, 1000) === null, "plugin measures (a NaN gives none)");
+  const d = plugDecode(PLUG.decs[0], ch1, 1000);
+  ok(!d.err && d.anns.length === 2 && d.anns[0].a === 0 && d.anns[0].b === 7 && d.anns[1].a === 2 && d.anns[1].text === "rise",
+     "plugin decoder: marks clamped and sorted " + JSON.stringify(d.anns));
+  ok(/broken/.test(plugDecode(PLUG.decs[1], ch1, 1000).err) && /did not give a list/.test(plugDecode(PLUG.decs[2], ch1, 1000).err), "plugin decoder errors");
+  ok(PLUG.cards.length === 1 && PLUG.cards[0].title === "Demo", "plugin card");
+}
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

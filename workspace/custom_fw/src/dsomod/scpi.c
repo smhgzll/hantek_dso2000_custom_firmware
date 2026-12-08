@@ -118,6 +118,12 @@ static int ask_line(int fd, const char *line, size_t n, char **out, size_t *outl
 int scpi_call(const char *cmd, size_t n, char **out, size_t *outlen, int timeout_ms)
 {
     *out = NULL; *outlen = 0;
+    /* :PLUGin:NAME:... goes to the plugin (plugin.c), not to phoenix: port
+     * 5025, the web page's SCPI and dsomod scpi all come through here */
+    if (plugin_scpi(cmd, n, out, outlen)) {
+        if (!*outlen) { free(*out); *out = NULL; }
+        return 0;
+    }
     int fd = scpi_open();
     if (fd < 0) return fd;
     int rc = scpi_ask(fd, cmd, n, out, outlen, timeout_ms);

@@ -192,7 +192,8 @@ static void draw_panel(surf_t *s, const ovl_panel_t *p)
         if (!cols) return;
         bw = cols * FONT_W + 8; bh = nl * FONT_H + 6;
         bx = p->corner == OVL_TR || p->corner == OVL_BR ? s->w - bw - 6 : p->corner == OVL_TC ? (s->w - bw) / 2 : 6;
-        by = p->corner == OVL_BL || p->corner == OVL_BR ? s->h - bh - 6 : 6;
+        /* (the bottom corners stay above phoenix's row of measurements) */
+        by = p->corner == OVL_BL || p->corner == OVL_BR ? s->h - bh - 30 : 6;
     }
     if (bw < 8 || bh < 8) return;
     if (p->box == OVL_BOX_DIM) dim(s, bx, by, bw, bh);

@@ -47,10 +47,25 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   ext status|read|ask|devices|show`; `GET`/`POST /api/ext`. A line protocol (GPIO, PWM,
   frequency, pulses, readings) with a reference Arduino firmware and a Python simulator
   in `workspace/ext`; `make test-ext`. See [docs/EXT_MODULE.md](docs/EXT_MODULE.md).
+* **Plugins** (feature `PLUGINS`): a folder with a manifest (`plugin.conf`: name,
+  version, the dsomod version and the plugins it needs, the events it wants) and any of:
+  items for phoenix's menus, an `event` program (boot, phoenix-start, network-up,
+  usb-in, usb-out, saved), an `scpi` program for `:PLUGin:NAME:...` commands, a
+  `measure` program whose readings Measure → **Plugin Meas** shows in the wave area, and
+  `www/web.js` for the web page (`dsomod.register()`: functions for the virtual channels,
+  measurements and decoders in the Analyzer's **Plugins** pane, a card on the Info tab).
+  Installed from a checked `.tar` (or a folder), turned on and off, removed: dsomod menu
+  → Tools → **Plugins** (from the USB stick), the web page's Info → **Plugins**, `dsomod
+  plugin`, `/api/plugins`. Programs run as root with time limits. Two examples in
+  `workspace/plugins`, `make plugins`, `make test-plugins`. See
+  [docs/PLUGINS.md](docs/PLUGINS.md).
 * Emulator: `DUT_DIODE=<ohms>`, a silicon diode in series with a resistor on the
   generator, for the curve tracer. `EXTSERIAL=<port>`, an FTDI USB serial adapter whose
   other end is a socket (QEMU now builds `usb-serial`: `make suniv-qemu` again).
 * Overlay text boxes can sit at the top in the middle (`dsomod overlay text -c tc`).
+* Native menu: up to 64 items in 16 menus (was 32 in 8), room for the plugins' items.
+* Overlay text boxes at the bottom corners sit higher, clear of phoenix's row of
+  measurements.
 * Native menu: a background job can make choice items show their state file again
   (`/tmp/dsomod-menusync`), so an item goes back to Off when its job ends by itself. The
   menu is drawn again then, so an open menu shows the change at once.

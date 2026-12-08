@@ -85,10 +85,12 @@ Before the first drawing, the first two words of `anolis_wave_plot_get_canvas_pi
 in the loaded libanolis must be `0xe92d47f0 0xe59070ac` (`push {r4-sl, lr}`,
 `ldr r7, [r0, #172]`). If they differ, the overlay stays off; phoenix is not affected.
 
-dsomod writes the overlay to `/tmp/dsomod-overlay` (`overlay.h`): seven panels (the
+dsomod writes the overlay to `/tmp/dsomod-overlay` (`overlay.h`): eight panels (the
 measurement logger's line, the graph of the Bode plot or the curve tracer, `dsomod overlay`,
 Math → Harmonics, the arbitrary waveform preview, Acquire → Segments, the external
-module's readings), each with its own writer. A text box sits at a corner or at the top in the middle; the wave area's right
+module's readings, the plugins' measurements), each with its own writer. A text box sits
+at a corner or at the top in the middle; the bottom corners stay 30 pixels above the
+bottom, clear of phoenix's row of measurements. The wave area's right
 part is under phoenix's menu while one is open. The file starts with its size, and povl.c maps it only when that is
 its own size: a `nograb.so` from another version draws nothing rather than the wrong
 panels. A panel is drawn only while

@@ -1,0 +1,7 @@
+# Utility > Hello: what the plugin has seen. A button's output is shown as a
+# message on the scope. %PLUGIN% is this plugin's folder on the scope.
+item
+menu = utility_menu.xml
+type = button
+text = Hello
+exec = %PLUGIN%/bin/hello

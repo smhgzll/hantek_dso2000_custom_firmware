@@ -38,6 +38,7 @@ Uninstalling dsomod removes both files with `/etc/dsomod`.
 | `SEGMENTS` | [Segmented memory](#segmented-memory) | Acquire → Segments; web Analyzer → Segments |
 | `TV` | [Analog TV](#analog-tv) | web Analyzer → TV, under the FFT |
 | `EXT` | [External module](#external-module) | Utility → Ext Module (page 3); web Info → External module |
+| `PLUGINS` | [Plugins](#plugins) | the plugins' own items; Measure → Plugin Meas (page 3); dsomod menu → Tools → Plugins; web Info → Plugins, Analyzer → Plugins |
 
 For developers:
 * The list is `g_features` in
@@ -81,7 +82,7 @@ record is read out over phoenix's SCPI path between acquisitions
 | Segmented memory | in software: one record per trigger, with dead time between them | done: [SEGMENTS](#segmented-memory) |
 | External ESP32 / RP2040 | yes, over TCP, or USB driven from user space (CDC-ACM and FTDI) | done: [EXT](#external-module), reference firmware and a simulator |
 | Several scopes | yes, from a PC, without a shared clock | done: [SDK tool](#several-scopes), no flag (nothing runs on the scope) |
-| Plugin platform | yes | planned |
+| Plugin platform | yes: separate programs and page scripts, run with full rights | done: [PLUGINS](#plugins), two examples |
 
 ### USB audio
 
@@ -454,6 +455,27 @@ line protocol; this repository has its reference firmware
 ([`workspace/ext/firmware`](../workspace/ext/firmware)) and a simulator. Optional: nothing
 needs it. Tested with the simulator in the emulator only, over TCP and over an emulated
 FTDI adapter. Everything is in [EXT_MODULE.md](EXT_MODULE.md).
+
+## Plugins
+
+A plugin adds menu items in phoenix's menus, event handlers, `:PLUGin:NAME:...` SCPI
+commands, measurements in the wave area (Measure → **Plugin Meas**) and parts of the web
+page (functions for the virtual channels, measurements, decoders, a card), without
+rebuilding dsomod. It is a folder with a manifest (name, version, the dsomod version and
+the other plugins it needs, the events it wants) and programs, installed from a `.tar`
+from the dsomod menu (Tools → **Plugins**, from the USB stick), the web page (Info →
+Plugins) or `dsomod plugin`. Plugins are turned on and off one by one; one that another
+needs cannot be turned off or removed.
+
+**What it cannot do:** a plugin is not loaded into dsomod or phoenix. Its parts on the
+scope are separate programs that dsomod runs for a moment with a time limit, so a plugin
+cannot hook into phoenix's drawing or its acquisition, or keep running in the background
+on its own. They run as root, and its page script with the web login: there is no
+sandbox and nothing is signed, so install only plugins you trust.
+
+Two examples are in [`workspace/plugins`](../workspace/plugins) (hello: every part on the
+scope; pulse: pulse measurements on the scope and on the page). Tested in the emulator
+only. Everything is in [PLUGINS.md](PLUGINS.md).
 
 ## Several scopes
 

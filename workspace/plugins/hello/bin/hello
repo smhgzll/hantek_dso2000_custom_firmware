@@ -1,0 +1,5 @@
+#!/bin/sh
+# Utility > Hello: one line for the scope's message
+N=$(wc -l < /tmp/dsomod-plugin/hello.events 2>/dev/null || echo 0)
+LAST=$(tail -n 1 /tmp/dsomod-plugin/hello.events 2>/dev/null)
+echo "Hello from a plugin. Events seen: $N${LAST:+ (last: $LAST)}"

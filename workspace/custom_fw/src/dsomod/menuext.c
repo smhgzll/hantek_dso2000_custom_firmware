@@ -70,7 +70,7 @@ int phook_in_phoenix(void) HIDDEN;
 #define LOG_FILE    RUN_DIR "/log"
 static const char *const MENU_DIRS[] = { "/usr/share/dsomod/menu.d", "/etc/dsomod/menu.d" };
 
-#define MAX_ITEMS   32
+#define MAX_ITEMS   64             /* dsomod's own about 30, the rest for mods and plugins */
 #define MAX_UNITS   16
 #define MAX_ARGS    16
 #define CMD_MS      3000
@@ -693,7 +693,7 @@ void anolis_menu_turn_page_num(void *menu, int n)
 
 /* ------------------------------------------------------------ selection */
 /* One trampoline per menu, so each knows which phoenix callback it stands for */
-#define NSLOT 8
+#define NSLOT 16
 static struct { void *menu; sel_t orig; } g_slot[NSLOT];
 static int dispatch(int s, void *activity, void *item)
 {
@@ -704,7 +704,9 @@ static int dispatch(int s, void *activity, void *item)
 }
 #define TRAMP(n) static int tramp##n(void *a, void *i) { return dispatch(n, a, i); }
 TRAMP(0) TRAMP(1) TRAMP(2) TRAMP(3) TRAMP(4) TRAMP(5) TRAMP(6) TRAMP(7)
-static const sel_t g_tramp[NSLOT] = { tramp0, tramp1, tramp2, tramp3, tramp4, tramp5, tramp6, tramp7 };
+TRAMP(8) TRAMP(9) TRAMP(10) TRAMP(11) TRAMP(12) TRAMP(13) TRAMP(14) TRAMP(15)
+static const sel_t g_tramp[NSLOT] = { tramp0, tramp1, tramp2, tramp3, tramp4, tramp5, tramp6, tramp7,
+                                      tramp8, tramp9, tramp10, tramp11, tramp12, tramp13, tramp14, tramp15 };
 
 static sel_t orig_of(sel_t fn)
 {

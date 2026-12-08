@@ -180,6 +180,20 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
 * Overclocking has not been confirmed on a real scope by this project. The community's
   safe limits are in the root README.
 
+## Plugins
+
+Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
+
+* A plugin's programs run as root and its page script with the web login: there is no
+  isolation and no signature. Install only plugins you trust.
+* `phoenix-start` is not sent at boot: phoenix starts before dsomod's services, which
+  send `boot` then.
+* A plugin's script stays in an open web page after the plugin is turned off or removed,
+  until the page is loaded again.
+* While Measure → Plugin Meas is on, phoenix pauses its acquisition for a moment every
+  2 s to hand over the record, as for every record read. The plugins get at most 20,000
+  samples a channel (every k-th sample of a longer record).
+
 ## For developers
 
 * Replacing `/usr/lib/dsomod/nograb.so` while phoenix runs crashes phoenix, because the
@@ -187,7 +201,9 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
   file. Copy it into the same folder under another name, rename it, then run `dsomod
   phoenix-restart`.
 * The same applies to `/usr/bin/dsomod` while `dsomod web` runs: stop the network first
-  (`dsomod-net stop`, which also ends SSH sessions).
+  (`dsomod-net stop`, which also ends SSH sessions). The `dsomod watch` started at boot
+  keeps running the old binary (the hotkey, the plugins' `usb-in`, `usb-out` and
+  `phoenix-start` events): kill it and start `/usr/bin/dsomod watch` again, or reboot.
 * Emulator with a real AR9271 dongle passed through: run `rmmod ath9k_htc` in the guest
   before quitting QEMU or rebooting the guest. Otherwise the host's driver can hang on the
   dongle (see [emulator.md](emulator.md)).

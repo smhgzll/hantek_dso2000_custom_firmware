@@ -45,6 +45,8 @@ tested on a real scope.**
 | `POST /api/la` | one logic analyzer capture, binary |
 | `GET`, `POST /api/colors` | the display colours (Tools → Display colors) |
 | `GET`, `POST /api/features` | the experimental features ([below](#experimental-features-apifeatures)) |
+| `GET`, `POST /api/plugins` | the plugins: list, upload, install, on/off, remove ([below](#plugins-apiplugins)) |
+| `GET /plugins/NAME/PATH` | a file of a plugin's `www/` folder ([below](#plugins-apiplugins)) |
 | `POST /api/restart` | restart phoenix (about 10 s) |
 | `POST /api/password` | `pw=NEW`: a new web and SSH password (6 to 63 printable ASCII characters, not `admin`) |
 
@@ -275,6 +277,45 @@ text, as the module sent them.
 missing `on` gives `400`; a settings file that cannot be written, `503`. The scope's menus
 change at phoenix's next start (`POST /api/restart`); the web page shows or hides the
 feature's panels at once.
+
+## Plugins: /api/plugins
+
+The [plugins](PLUGINS.md) (experimental feature `PLUGINS`; every request here answers
+`403` while it is off).
+
+`GET /api/plugins` lists the installed plugins, the events and whether Plugin Meas runs:
+
+```json
+{"plugins": [{"name": "pulse", "version": "1.0.0", "title": "Pulse", "description": "...",
+  "author": "dsomod", "dsomod": "0.9.0", "requires": "", "events": "", "problem": "",
+  "on": true, "parts": ["measure", "web"]}],
+ "events": ["boot", "phoenix-start", "network-up", "usb-in", "usb-out", "saved"],
+ "measuring": false}
+```
+
+`problem` says why a plugin cannot be turned on (a manifest that is wrong, a dsomod that is
+too old); `parts` are those of `menu`, `event`, `scpi`, `measure`, `web` that it has.
+
+A `.tar` is uploaded in parts, because a request may be 16 KB at most:
+`POST /api/plugins?up=OFFSET` with the bytes as the body (`application/octet-stream`).
+`OFFSET` is 0 for the first part, which starts a new upload, and then the size so far;
+the answer is `{"size": N}`. A wrong offset, or more than 8 MB in all, gives `400`. The
+page sends parts of 12,000 bytes.
+
+`POST /api/plugins` with a form:
+* `install=1`, and `enable=1` to turn it on: installs the uploaded file and deletes it;
+* `name=NAME&on=1` or `on=0`: turns a plugin on or off;
+* `remove=NAME`: removes one.
+
+They answer `{"msg": "..."}`, or `409` with the reason as text when it was refused (a bad
+`.tar`, a missing requirement, a plugin that another one needs). Menu items change at
+phoenix's next start (`POST /api/restart`).
+
+`GET /plugins/NAME/PATH` serves `www/PATH` of a plugin that is on (up to 1 MB; names of
+`A-Z a-z 0-9 . _ -` that do not start with `.`; `404` otherwise), with a content type by
+the extension (`.js .css .html .json .svg .png .txt .csv`, else
+`application/octet-stream`). The plugins' SCPI commands go through `/api/scpi` like any
+other.
 
 ## Measurements
 

@@ -359,6 +359,30 @@ typedef struct { char name[16], value[24], unit[12]; } ext_reading_t;
 int  ext_parse(const char *line, ext_reading_t *r, int max);   /* READ?'s answer */
 void ext_link(char *out, size_t n);      /* EXT_LINK: "usb" or "tcp:HOST:PORT" */
 
+/* --------------------------------------------------------------- plugin.c */
+#define PLUGIN_DIR     CONF_DIR "/plugins"                 /* one folder per plugin */
+#define PLUGINS_CONF   CONF_DIR "/plugins.conf"            /* PLUGIN_<NAME>=1: on */
+#define PLUGIN_UPLOAD  "/tmp/dsomod-plugin/upload.tar"     /* web.c: the page's upload */
+#define PLUGMEAS_STATE "/tmp/dsomod-plugmeas.state"        /* SHOWN (the item), PID, ERROR */
+int  cmd_plugin(int argc, char **argv);
+int  plugin_on(const char *name);
+int  plugin_install(const char *src, int enable, char *msg, size_t ml);   /* 0 ok */
+int  plugin_enable(const char *name, int on, char *msg, size_t ml);
+int  plugin_remove(const char *name, char *msg, size_t ml);
+/* EVENT for the plugins that want it, in the background (returns at once) */
+void plugin_event(const char *ev, const char *arg);
+/* the installed plugins, sorted by name, for the dsomod menu (ui.c) */
+typedef struct { char name[25], version[16], title[64], desc[96], problem[112]; int on; } plugin_info_t;
+int  plugin_infos(plugin_info_t *out, int max);
+/* ":PLUGin:NAME:..." -> 1 and the plugin's answer (malloc'd); 2: no such
+ * plugin that is on, an "ERR ..." answer for a query; 0: not :PLUGin (or the
+ * feature is off) */
+int  plugin_scpi(const char *cmd, size_t len, char **ans, size_t *an);
+int  plugin_meas_switch(const char *v);  /* Measure > Plugin Meas Off/On */
+int  plugin_meas_busy(void);
+char *plugin_json(void);                 /* GET /api/plugins, malloc'd */
+int  plugin_web_file(const char *name, const char *rel, char *path, size_t n);   /* 0: path is it */
+
 /* ------------------------------------------------------------------ arb.c */
 int  cmd_arb(int argc, char **argv);
 int  arb_native(const char *what, const char *v);   /* the Wave Gen items */

@@ -846,6 +846,89 @@ static void api_ext_set(client_t *c, char *body)
     reply_json(c, &s);
 }
 
+/* plugins (plugin.c, docs/PLUGINS.md; experimental feature PLUGINS, 403
+ * while it is off):
+ *   GET /api/plugins            {"plugins": [{name, version, title, description,
+ *                               author, dsomod, requires, events, problem, on,
+ *                               parts}], "events", "measuring"}
+ *   POST /api/plugins?up=OFF    a piece of a plugin archive (the body, binary)
+ *                               at byte OFF of the upload (0 starts a new one)
+ *   POST /api/plugins           install=1[&enable=1]: install the upload;
+ *                               name=NAME&on=0|1; remove=NAME
+ *   GET /plugins/NAME/PATH      the file www/PATH of a plugin that is on */
+static void api_plugins_get(client_t *c)
+{
+    char *j = plugin_json();
+    if (!j) { reply_text(c, 503, "Unavailable", "out of memory\n"); return; }
+    reply(c, 200, "OK", "application/json", j, strlen(j), NULL);
+    free(j);
+}
+
+static int write_all(int fd, const void *p, size_t n);
+static void api_plugins_upload(client_t *c, const char *query, const char *body, int blen)
+{
+    char v[24];
+    long off = form_get(query, "up", v, sizeof v) && v[0] && v[strspn(v, "0123456789")] == 0 ? atol(v) : -1;
+    struct stat st;
+    long have = stat(PLUGIN_UPLOAD, &st) ? 0 : (long)st.st_size;
+    if (off < 0 || off != (off ? have : 0) || off + blen > (8L << 20)) {
+        reply_text(c, 400, "Bad Request", "up=OFFSET: the size so far (0 for a new upload), 8 MB at most\n");
+        return;
+    }
+    mkdir("/tmp/dsomod-plugin", 0755);
+    int fd = open(PLUGIN_UPLOAD, O_WRONLY | O_CREAT | O_CLOEXEC | (off ? O_APPEND : O_TRUNC), 0600);
+    int ok = fd >= 0 && (!blen || write_all(fd, body, (size_t)blen) == 0);
+    if (fd >= 0 && close(fd)) ok = 0;
+    if (!ok) { reply_text(c, 503, "Unavailable", "cannot write the upload\n"); return; }
+    char m[64];
+    snprintf(m, sizeof m, "{\"size\":%ld}", off + blen);
+    reply(c, 200, "OK", "application/json", m, strlen(m), NULL);
+}
+
+static void api_plugins_set(client_t *c, char *body)
+{
+    char name[40], v[8], msg[256];
+    int rc;
+    if (form_get(body, "install", v, sizeof v)) {
+        char e[8];
+        rc = plugin_install(PLUGIN_UPLOAD, form_get(body, "enable", e, sizeof e) && e[0] == '1', msg, sizeof msg);
+        unlink(PLUGIN_UPLOAD);
+    } else if (form_get(body, "remove", name, sizeof name)) rc = plugin_remove(name, msg, sizeof msg);
+    else if (form_get(body, "name", name, sizeof name) && form_get(body, "on", v, sizeof v) && (!strcmp(v, "0") || !strcmp(v, "1")))
+        rc = plugin_enable(name, v[0] == '1', msg, sizeof msg);
+    else { reply_text(c, 400, "Bad Request", "install=1, remove=NAME or name=NAME&on=0|1\n"); return; }
+    if (rc) { char m[264]; snprintf(m, sizeof m, "%s\n", msg); reply_text(c, 409, "Conflict", m); return; }
+    sbuf_t s = {0};
+    sb_add(&s, "{\"msg\":"); sb_str(&s, msg); sb_add(&s, "}");
+    reply_json(c, &s);
+}
+
+static void plugin_file(client_t *c, const char *path)
+{
+    char name[32], file[320];
+    const char *p = path + 9, *sl = strchr(p, '/');        /* "/plugins/" */
+    if (!sl || sl - p >= (long)sizeof name) { reply_text(c, 404, "Not Found", "not found\n"); return; }
+    memcpy(name, p, (size_t)(sl - p));
+    name[sl - p] = 0;
+    if (plugin_web_file(name, sl + 1, file, sizeof file)) { reply_text(c, 404, "Not Found", "not found (a plugin that is on, its www/ folder)\n"); return; }
+    int fd = open(file, O_RDONLY | O_CLOEXEC);
+    struct stat st;
+    if (fd < 0 || fstat(fd, &st) || st.st_size > (1L << 20)) { if (fd >= 0) close(fd); reply_text(c, 413, "Too Large", "1 MB at most\n"); return; }
+    char *b = malloc((size_t)st.st_size + 1);
+    size_t got = 0;
+    while (b && got < (size_t)st.st_size) { ssize_t r = read(fd, b + got, (size_t)st.st_size - got); if (r <= 0) break; got += (size_t)r; }
+    close(fd);
+    if (!b || got != (size_t)st.st_size) { free(b); reply_text(c, 503, "Unavailable", "cannot read it\n"); return; }
+    static const char *const T[][2] = {
+        { ".js", "text/javascript; charset=utf-8" }, { ".css", "text/css; charset=utf-8" },
+        { ".html", "text/html; charset=utf-8" }, { ".json", "application/json" }, { ".svg", "image/svg+xml" },
+        { ".png", "image/png" }, { ".txt", "text/plain; charset=utf-8" }, { ".csv", "text/csv; charset=utf-8" } };
+    const char *type = "application/octet-stream", *dot = strrchr(file, '.');
+    for (size_t i = 0; dot && i < sizeof T / sizeof *T; i++) if (!strcasecmp(dot, T[i][0])) type = T[i][1];
+    reply(c, 200, "OK", type, b, got, NULL);
+    free(b);
+}
+
 /* experimental features (features.c, docs/EXPERIMENTAL.md):
  *   GET /api/features    {"features": [{name, title, where, on}, ...]}
  *   POST /api/features   name=NAME&on=0|1; menu items follow at phoenix's
@@ -1701,6 +1784,12 @@ static void handle(client_t *c, char *hend, int blen)
     else if (get && !strcmp(path, "/api/ext")) in_child(c, api_ext_get, query);
     else if (post && !strcmp(path, "/api/ext")) in_child(c, api_ext_set, body);
     else if (post && !strcmp(path, "/api/la")) in_child(c, api_la_capture, body);
+    else if ((get || post) && (!strcmp(path, "/api/plugins") || !strncmp(path, "/plugins/", 9)) && !feature_on("PLUGINS"))
+        reply_text(c, 403, "Forbidden", "the experimental feature PLUGINS is off (dsomod feature on PLUGINS)\n");
+    else if (get && !strcmp(path, "/api/plugins")) api_plugins_get(c);
+    else if (post && !strcmp(path, "/api/plugins") && query && strstr(query, "up=")) api_plugins_upload(c, query, body, blen);
+    else if (post && !strcmp(path, "/api/plugins")) in_child(c, api_plugins_set, body);
+    else if (get && !strncmp(path, "/plugins/", 9)) plugin_file(c, path);
     else if (get || post) reply_text(c, 404, "Not Found", "not found\n");
     else { reply_text(c, 405, "Method Not Allowed", "GET or POST\n"); c->keep = 0; }
 }
@@ -1788,6 +1877,7 @@ int cmd_web(int argc, char **argv)
     if (sport > 0 && sport < 65536 && sport != port && (g_sls = scpi_tcp_listen(sport)) >= 0) g_sport = sport;
     if (pidfile) { FILE *f = fopen(pidfile, "w"); if (f) { fprintf(f, "%d\n", (int)getpid()); fclose(f); } }
     fprintf(stderr, "web: listening on port %d\n", port);
+    plugin_event("network-up", NULL);           /* the scope has an address */
     for (int i = 0; i < MAX_CLIENTS; i++) { memset(&g_cl[i], 0, sizeof g_cl[i]); g_cl[i].fd = -1; }
 
     while (!g_stop) {
