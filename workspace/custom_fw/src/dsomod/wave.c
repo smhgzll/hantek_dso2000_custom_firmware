@@ -148,6 +148,59 @@ int wave_fetch_mem(char **buf, size_t *len, char *err, size_t errn)
     return rc;
 }
 
+static double hfield(const char *h, int at, int len)
+{
+    char b[16];
+    memcpy(b, h + at, (size_t)len); b[len] = 0;
+    return strtod(b, NULL);
+}
+
+/* the record, split into its channels (docs/QUICK_FETCH.md): 2000-byte
+ * blocks take turns between the channels that are on. CH1 and CH2 only. */
+int wave_record(rec_t *r, char *err, size_t errn)
+{
+    char *buf;
+    size_t len;
+    memset(r, 0, sizeof *r);
+    if (wave_fetch_mem(&buf, &len, err, errn)) return -1;
+    const char *h = buf;
+    int on[2] = { len >= HDR && h[75] == '1', len >= HDR && h[76] == '1' }, non = on[0] + on[1];
+    if (len < HDR + 2000 || !non) {
+        free(buf);
+        snprintf(err, errn, len < HDR + 2000 ? "record too short" : "no channel on");
+        return -1;
+    }
+    r->fs = hfield(h, 79, 9);
+    size_t data = len - HDR, per = data / (size_t)non;
+    for (int c = 0; c < 2; c++) {
+        r->vdiv[c] = hfield(h, 47 + 7 * c, 7);
+        r->off[c] = (int16_t)((unsigned char)h[39 + 2 * c] | (unsigned char)h[40 + 2 * c] << 8);
+        if (on[c] && !(r->x[c] = malloc(per))) {
+            wave_record_free(r); free(buf);
+            snprintf(err, errn, "out of memory");
+            return -1;
+        }
+    }
+    if (r->fs <= 0) { wave_record_free(r); free(buf); snprintf(err, errn, "unexpected record header"); return -1; }
+    const int8_t *d = (const int8_t *)(buf + HDR);
+    int k[2] = { 0, 0 }, turn = 0;
+    for (size_t b = 0; b * 2000 < data; b++) {
+        int ch = non == 2 ? turn : on[0] ? 0 : 1;
+        turn ^= 1;
+        size_t m = data - b * 2000 < 2000 ? data - b * 2000 : 2000;
+        for (size_t i = 0; i < m && (size_t)k[ch] < per; i++) r->x[ch][k[ch]++] = d[b * 2000 + i];
+    }
+    r->n = non == 2 ? (k[0] < k[1] ? k[0] : k[1]) : k[on[0] ? 0 : 1];
+    free(buf);
+    return 0;
+}
+
+void wave_record_free(rec_t *r)
+{
+    free(r->x[0]); free(r->x[1]);
+    r->x[0] = r->x[1] = NULL;
+}
+
 /* next free /mnt/udisk/dsomod_wave_NNN.bin */
 static int usb_name(char *path, size_t n)
 {

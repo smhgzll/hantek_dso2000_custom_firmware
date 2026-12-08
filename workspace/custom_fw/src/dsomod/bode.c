@@ -141,58 +141,19 @@ static void restore_settings(void)
 }
 
 /* ------------------------------------------------------------- the record */
-typedef struct {
-    double fs, vdiv[2];
-    int n;                               /* samples per channel */
-    int8_t *x[2];
-} rec_t;
-
-static double hfield(const char *h, int at, int len)
-{
-    char b[16];
-    memcpy(b, h + at, (size_t)len); b[len] = 0;
-    return strtod(b, NULL);
-}
-
-/* both channels of the record now in memory; 0 ok */
+/* both channels of the record now in memory (wave.c); 0 ok */
 static int read_record(rec_t *r, char *err, size_t el)
 {
-    char *buf;
-    size_t len;
-    memset(r, 0, sizeof *r);
-    if (wave_fetch_mem(&buf, &len, err, el)) return -1;
-    const char *h = buf;
-    if (len < WAVE_HDR + 4000 || h[75] != '1' || h[76] != '1') {
-        free(buf);
-        snprintf(err, el, len < WAVE_HDR + 4000 ? "record too short" : "CH1 and CH2 are not both on");
+    if (wave_record(r, err, el)) return -1;
+    if (!r->x[0] || !r->x[1]) {
+        wave_record_free(r);
+        snprintf(err, el, "CH1 and CH2 are not both on");
         return -1;
     }
-    r->fs = hfield(h, 79, 9);
-    r->vdiv[0] = hfield(h, 47, 7);
-    r->vdiv[1] = hfield(h, 54, 7);
-    size_t data = len - WAVE_HDR;
-    r->n = (int)(data / 2);
-    r->x[0] = malloc((size_t)r->n);
-    r->x[1] = malloc((size_t)r->n);
-    if (!r->x[0] || !r->x[1] || r->fs <= 0 || r->vdiv[0] <= 0 || r->vdiv[1] <= 0) {
-        free(r->x[0]); free(r->x[1]); free(buf);
-        snprintf(err, el, "unexpected record header");
-        return -1;
-    }
-    /* 2000-byte blocks, CH1 and CH2 in turn */
-    const int8_t *d = (const int8_t *)(buf + WAVE_HDR);
-    int k[2] = { 0, 0 };
-    for (size_t b = 0; b * 2000 < data; b++) {
-        int ch = (int)(b & 1);
-        size_t m = data - b * 2000 < 2000 ? data - b * 2000 : 2000;
-        for (size_t i = 0; i < m && k[ch] < r->n; i++) r->x[ch][k[ch]++] = d[b * 2000 + i];
-    }
-    r->n = k[0] < k[1] ? k[0] : k[1];
-    free(buf);
     return 0;
 }
 
-static void free_record(rec_t *r) { free(r->x[0]); free(r->x[1]); }
+static void free_record(rec_t *r) { wave_record_free(r); }
 
 /* DFT of one channel at w (radians per sample), Hann window, mean removed;
  * result in samples (ADC codes), scaled to the sine's peak amplitude */
@@ -240,32 +201,6 @@ static double rescale(const int8_t *x, int n, double vdiv, double lo, double hi)
     if (want < lo) want = lo;
     if (want > hi) want = hi;
     return fabs(want - vdiv) > vdiv * 0.01 ? want : 0;
-}
-
-/* CH1's frequency from its rising crossings of the mean, with a hysteresis of
- * a quarter of the peak-to-peak and linear interpolation; 0 if there is no
- * signal or not one full period. It tells a record taken after the generator
- * changed frequency from one taken before. */
-static double est_freq(const int8_t *x, int n, double fs)
-{
-    int mn = 127, mx = -128;
-    double mean = 0;
-    for (int i = 0; i < n; i++) { mean += x[i]; if (x[i] < mn) mn = x[i]; if (x[i] > mx) mx = x[i]; }
-    mean /= n;
-    if (mx - mn < 16) return 0;
-    double hy = (mx - mn) / 4.0, first = -1, last = -1, cand = -1;
-    int armed = 0, periods = 0;
-    for (int i = 1; i < n; i++) {
-        if (x[i] < mean - hy) { armed = 1; cand = -1; continue; }
-        if (!armed) continue;
-        if (x[i - 1] < mean && x[i] >= mean)
-            cand = i - 1 + (mean - x[i - 1]) / (double)(x[i] - x[i - 1]);
-        if (x[i] > mean + hy && cand >= 0) {
-            if (first < 0) first = cand; else periods++;
-            last = cand; armed = 0; cand = -1;
-        }
-    }
-    return periods && last > first ? periods * fs / (last - first) : 0;
 }
 
 /* ------------------------------------------------------------- state */
@@ -519,7 +454,7 @@ static int sweep(double f1, double f2, int ppd, int bg)
                 if (nv[0]) setf(":TRIGger:EDGe:LEVel %g", level);   /* (in case it moved) */
                 continue;
             }
-            double fe = est_freq(r.x[0], r.n, r.fs);
+            double fe = dsp_est_freq(r.x[0], r.n, r.fs);
             if (fe > 0 && fabs(fe / f - 1) < tol) { ok = 1; break; }
             free_record(&r);
             why = fe > 0 ? "CH1 is not at the generator frequency" : "no signal on CH1";
@@ -529,7 +464,7 @@ static int sweep(double f1, double f2, int ppd, int bg)
         if (!ok && err[0]) { snprintf(st.error, sizeof st.error, "%.90s", err); break; }
         if (!ok && !why[0]) {                            /* V/div did not settle: take what there is */
             if (read_record(&r, err, sizeof err)) { snprintf(st.error, sizeof st.error, "%.90s", err); break; }
-            double fe = est_freq(r.x[0], r.n, r.fs);
+            double fe = dsp_est_freq(r.x[0], r.n, r.fs);
             if (fe > 0 && fabs(fe / f - 1) < tol) ok = 1;
             else { free_record(&r); why = fe > 0 ? "CH1 is not at the generator frequency" : "no signal on CH1"; }
         }

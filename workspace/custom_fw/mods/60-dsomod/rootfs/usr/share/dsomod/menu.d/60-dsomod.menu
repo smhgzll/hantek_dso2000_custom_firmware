@@ -123,3 +123,29 @@ values = 0,1,2,3
 state = /etc/dsomod/bode.conf RANGE
 default = 0
 exec = /usr/bin/dsomod native bode-range {}
+
+# Math > Harmonics (Operator + - x /): THD, THD+N and the harmonics 2-10 of CH1 or
+# CH2, live at the top left of the wave area (dsomod harmonics;
+# docs/HARMONICS.md). In both Math menus, so it can be turned off from either.
+item
+menu = math_menu.xml
+type = choose
+text = Harmonics
+units = Off,CH1,CH2
+values = 0,1,2
+state = /tmp/dsomod-harm.state SOURCE
+default = 0
+exec = /usr/bin/dsomod native harmonics {}
+
+# Math > Harmonics (Operator FFT): THD, THD+N and the harmonics 2-10 of CH1 or
+# CH2, live at the top left of the wave area (dsomod harmonics;
+# docs/HARMONICS.md). In both Math menus, so it can be turned off from either.
+item
+menu = math_fft_menu.xml
+type = choose
+text = Harmonics
+units = Off,CH1,CH2
+values = 0,1,2
+state = /tmp/dsomod-harm.state SOURCE
+default = 0
+exec = /usr/bin/dsomod native harmonics {}

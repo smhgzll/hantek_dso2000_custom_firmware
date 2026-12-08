@@ -254,6 +254,40 @@ int  usb_mounted(void);                  /* a stick at USB_ROOT */
 int  wave_fetch_mem(char **buf, size_t *len, char *err, size_t errn);   /* header + samples */
 #define WAVE_HDR 128
 
+/* a record read as Quick Fetch reads it (wave.c) */
+typedef struct {
+    double fs, vdiv[2];                  /* Sa/s; V/div with the probe */
+    int    off[2];                       /* position, ADC codes */
+    int    n;                            /* samples per channel */
+    int8_t *x[2];                        /* NULL: channel off */
+} rec_t;
+int  wave_record(rec_t *r, char *err, size_t errn);
+void wave_record_free(rec_t *r);
+
+/* ------------------------------------------------------------------ dsp.c */
+#define HARM_MAX         10              /* harmonics up to H10 */
+#define HARM_CLIP        124             /* |code| at or above: clipped */
+#define HARM_MIN_PERIODS 6.0
+#define HARM_NYQ         0.45            /* harmonics measured below 0.45 fs */
+enum { HARM_OK, HARM_NOSIG, HARM_FEW };
+typedef struct {
+    int    err;                          /* HARM_* */
+    double f0, periods;                  /* Hz; periods in the record */
+    double a1;                           /* fundamental, codes (peak) */
+    int    kmax;                         /* highest harmonic measured */
+    double dbc[HARM_MAX + 1];            /* H2..Hkmax, dB below the fundamental */
+    int    below[HARM_MAX + 1];          /* within 6 dB of the noise floor */
+    double thd, thdn, thd_floor;         /* ratios */
+    double floor_dbc;                    /* noise in one harmonic's measurement */
+    int    pp, clipped;                  /* codes; clipped samples */
+} harm_t;
+double dsp_est_freq(const int8_t *x, int n, double fs);   /* 0: none */
+int    harm_analyze(const int8_t *x, int n, double fs, harm_t *h);
+
+/* ------------------------------------------------------------------ harm.c */
+int  cmd_harmonics(int argc, char **argv);
+int  harm_switch(const char *v);         /* Math > Harmonics: 0 off, 1 CH1, 2 CH2 */
+
 /* ------------------------------------------------------------------ bode.c */
 int  cmd_bode(int argc, char **argv);
 int  bode_switch(const char *v);         /* Wave Gen > Bode Plot Off/On */
