@@ -87,7 +87,9 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   Timings from the emulator only ([docs/GRAPHICS_BENCHMARKS.md](docs/GRAPHICS_BENCHMARKS.md)).
   The side menu gets item cards, value pills and an accent focus; the level markers at
   the wave area's edge become discs with the channel's number. phoenix's FFT view
-  draws its dB grid and labels in the theme's colours instead of the stock blue.
+  draws its dB grid and labels in the theme's colours instead of the stock blue. The
+  trigger's marks and level lines take the theme's accent colour, the cursor lines and
+  cursor marks its text colour (readable on Daylight too).
 * **Network sign**: while the scope is on Wi-Fi, its own access point or a wired/USB
   network, a small sign next to the USB sign in the bottom bar (Wi-Fi arcs by signal
   strength; a green dot when there is a default route). With or without a theme.

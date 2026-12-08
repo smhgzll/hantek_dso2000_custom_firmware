@@ -200,9 +200,9 @@ Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
   skin colours only when it starts. Wave Look, Grid Style, Effects and Renderer change at
   once.
 * Side menu items, arrows and the level markers are dsomod's; other pictures in menus
-  (the Grid item's icon, the Sound item's speaker) are phoenix's, recoloured. Dialogs,
-  the trigger position marker and the cursor lines are still phoenix's drawing, in theme
-  colours.
+  (the Grid item's icon, the Sound item's speaker) are phoenix's, recoloured. Dialogs
+  are still phoenix's drawing, in theme colours. The cursor and trigger lines keep
+  phoenix's dashes and marks; only their colours follow the theme.
 * In phoenix's FFT view the dB grid keeps phoenix's solid lines; only their colour
   follows the theme (the theme's grid colour tinted towards its math colour), not the
   theme's grid style.

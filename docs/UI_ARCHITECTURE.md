@@ -16,6 +16,7 @@ machine. dsomod replaces how phoenix's screen is *drawn*:
 | Level markers (left edge) | channel pictures | discs in the channel's colour with its number | `pui.c` |
 | Network sign | none | Wi-Fi / wired sign next to the USB sign ([NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#the-network-sign-on-the-scopes-screen-090)) | `pnet.c`, `pui.c` |
 | Grid and background | stock graticule | theme grid styles, gradients | `ptheme.c` |
+| Trigger and cursor marks | white dashes, orange/green/blue marks | trigger position and level marks and lines in the accent colour; cursor lines and marks in the text colour | `ptheme.c` |
 | FFT view's dB grid and labels | fixed blue | the theme's grid colour tinted towards its math colour; labels in its dim text colour, tinted the same way | `ptheme.c` |
 | Colours of phoenix's widgets and menus | stock skin | theme colours | `ptheme.c`, `phook.c` |
 | Logo | Hantek picture | dsomod logo (anti-aliased) | `ptheme.c` |

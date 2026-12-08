@@ -409,7 +409,7 @@ HIDDEN const char *theme_skin(const char *path)
 }
 
 /* ------------------------------------------------------------- pictures */
-enum { R_PANEL = 1, R_RUN, R_STOP, R_ACCENT, R_LOGO };
+enum { R_PANEL = 1, R_RUN, R_STOP, R_ACCENT, R_LOGO, R_TEXT };
 static const struct { const char *name; uint8_t rule; } PICS[] = {
     { "menu_item_focus_bg", R_PANEL }, { "menu_item_normal_bg", R_PANEL },
     { "menu_item_radio_focus_bg", R_PANEL }, { "menu_item_radio_normal_bg", R_PANEL },
@@ -424,6 +424,11 @@ static const struct { const char *name; uint8_t rule; } PICS[] = {
     { "roll", R_RUN }, { "arm", R_RUN }, { "arm1", R_RUN }, { "TD", R_RUN },
     { "stop", R_STOP },
     { "H", R_ACCENT }, { "D", R_ACCENT }, { "T", R_ACCENT }, { "W", R_ACCENT },
+    /* the trigger's marks on the wave area: position (and off-screen arrows),
+     * level arrow; the cursors' marks in the text colour (theme_marks()) */
+    { "time_arrow", R_ACCENT }, { "time_arrow_left", R_ACCENT }, { "time_arrow_right", R_ACCENT },
+    { "trig_arrow", R_ACCENT },
+    { "voltage1", R_TEXT }, { "voltage2", R_TEXT }, { "time1", R_TEXT }, { "time2", R_TEXT },
     { "logo", R_LOGO }, { "logo_ODM", R_LOGO },
 };
 #define N_PICS ((int)(sizeof PICS / sizeof PICS[0]))
@@ -474,7 +479,7 @@ HIDDEN void theme_picture(const char *name, uint8_t *px, uint32_t w, uint32_t h)
     int rule = rule_of(name);
     if (!rule) return;
     if (rule == R_LOGO) { if (T.logo == LG_DSOMOD) draw_logo(px, w, h); return; }
-    int key = rule == R_RUN ? TC_RUN : rule == R_STOP ? TC_STOP : TC_ACCENT;
+    int key = rule == R_RUN ? TC_RUN : rule == R_STOP ? TC_STOP : rule == R_TEXT ? TC_TEXT : TC_ACCENT;
     if (rule != R_PANEL && !(T.set >> key & 1)) return;
     for (uint32_t n = w * h; n--; px += 4) {
         if (!px[3]) continue;
@@ -768,11 +773,69 @@ static int chan_of(uint16_t v, const uint16_t *cc)
     return best;
 }
 
+/* ------------------------------------------- cursor and trigger lines */
+/* phoenix makes its cursor lines and trigger level lines once, as pictures
+ * from anolis_picture_draw_dotted_line(_with_interval) (white dashes), and
+ * paints the cursors' dashes white again whenever it moves them, before the
+ * wave plot draws its panels. Those pictures are remembered here and their
+ * dashes get the theme's colours just before the panels are drawn
+ * (theme_marks()): the cursors its text colour, the trigger lines its accent
+ * (as the T badge and the trigger's level marker). A libanolis picture: 1, w,
+ * h, then w x h 0xAARRGGBB in framebuffer order. */
+#define MAXDOT 24
+static uint32_t *g_dot[MAXDOT];
+static int g_ndot;
+
+static void *dot_keep(void *pic)
+{
+    if (!pic || !T.on || !phook_in_phoenix()) return pic;
+    for (int i = 0; i < g_ndot; i++) if (g_dot[i] == pic) return pic;
+    if (g_ndot < MAXDOT) g_dot[g_ndot++] = pic;
+    if (syscall(SYS_access, "/tmp/dsomod-theme-debug", 0) == 0)
+        tlog("dotted %dx%d #%d", (int)((uint32_t *)pic)[1], (int)((uint32_t *)pic)[2], g_ndot);
+    return pic;
+}
+
+typedef void *(*dotl_t)(int, int, uint32_t);
+typedef void *(*doti_t)(int, int, uint32_t, int);
+void *anolis_picture_draw_dotted_line(int w, int h, uint32_t c)
+{
+    static dotl_t real;
+    if (!real) real = (dotl_t)phook_real_fn("libanolis", "anolis_picture_draw_dotted_line");
+    return real ? dot_keep(real(w, h, c)) : NULL;
+}
+
+void *anolis_picture_draw_dotted_line_with_interval(int w, int h, uint32_t c, int iv)
+{
+    static doti_t real;
+    if (!real) real = (doti_t)phook_real_fn("libanolis", "anolis_picture_draw_dotted_line_with_interval");
+    return real ? dot_keep(real(w, h, c, iv)) : NULL;
+}
+
+/* the lines of this plot (pw x ph): a cursor line spans it exactly; a
+ * trigger level line is about as wide (phoenix 20250418: 771 on a 770 plot) */
+static void theme_marks(int pw, int ph)
+{
+    uint32_t tc = T.set >> TC_TEXT & 1 ? T.c[TC_TEXT] : 0xffffff;
+    uint32_t ac = T.set >> TC_ACCENT & 1 ? T.c[TC_ACCENT] : tc;
+    for (int i = 0; i < g_ndot; i++) {
+        uint32_t *d = g_dot[i];
+        int w = (int)d[1], h = (int)d[2];
+        uint32_t c;
+        if ((h == 1 && w == pw) || (w == 1 && h == ph)) c = tc;
+        else if (h == 1 && w >= pw - 32 && w <= pw + 32) c = ac;
+        else continue;
+        for (uint32_t *p = d + 3, *e = p + w * h; p < e; p++)
+            if (*p & 0xffffffu) *p = (*p & 0xff000000u) | c;
+    }
+}
+
 /* the frame (plot + 0xac) holds the background picture and phoenix's traces
  * now; cursors and panels come after this */
 int wave_engine_drew(void) HIDDEN;
 HIDDEN void theme_fx(void *plot)
 {
+    if (T.on && g_ndot) theme_marks(*(int *)((char *)plot + PLOT_W), *(int *)((char *)plot + PLOT_H));
     uint16_t *fr = *(uint16_t **)((char *)plot + PLOT_PIX);
     uint16_t *pic = *(uint16_t **)((char *)plot + PLOT_BG);
     int w = *(int *)((char *)plot + PLOT_W), h = *(int *)((char *)plot + PLOT_H);
