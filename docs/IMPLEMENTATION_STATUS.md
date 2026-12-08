@@ -13,7 +13,7 @@ Test columns:
 * **Real scope**: confirmed on a real scope, which so far means one DSO2D15. "not yet"
   means nobody has reported it. An emulator test does not count as a hardware test.
 
-Last updated for version 0.8.0 (not released yet).
+Last updated for version 0.9.0 (not released yet).
 
 ## Done
 
@@ -67,6 +67,15 @@ Last updated for version 0.8.0 (not released yet).
 | Web Arb editor: draw, shapes, formulas, files, from the Analyzer, write ARB1–ARB4 ([AWG.md](AWG.md#web-editor)); D models only | web page → Arb; `/api/arb` | yes (headless Chrome, curl) | not yet | 60-dsomod + 70-network |
 | Web logic analyzer: capture, combined triggers, UART/I2C/SPI (MISO too) decoded in the browser, `.sr`/`.vcd`/`.bin` ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#web-page)) | web page → Logic; `/api/la` | yes (virtual analyzer, headless Chrome, curl) | not yet | 60-dsomod + 70-network |
 | Python SDK for the web API ([workspace/sdk/python](../workspace/sdk/python/README.md)) | on a PC | yes (against the emulator) | not yet | — |
+| Experimental feature flags: phase 7's features off until turned on ([EXPERIMENTAL.md](EXPERIMENTAL.md)) | dsomod menu → Tools → Experimental; web Info; `dsomod feature`; `/api/features` | yes | not yet | 60-dsomod |
+| Audio analyzer (`AUDIO`): WAV files, level, THD, SNR, SINAD, ENOB ([EXPERIMENTAL.md](EXPERIMENTAL.md#audio-analyzer)) | Save/Recall → Save WAV; web Analyzer → Audio | yes (4K records) | not yet | 60-dsomod (+ 70-network) |
+| SDR receiver (`SDR`): AM, FM, USB, LSB from one record, offline ([EXPERIMENTAL.md](EXPERIMENTAL.md#sdr)) | web Analyzer → SDR | yes (an arbitrary waveform holding a modulated carrier) | not yet | 60-dsomod + 70-network |
+| Curve tracer (`CURVE`): I-V curve with the generator and a resistor; D models only ([EXPERIMENTAL.md](EXPERIMENTAL.md#curve-tracer)) | Wave Gen → Curve Tracer, Curve R (page 4); `dsomod curve` | yes (a modelled diode, `DUT_DIODE=`) | not yet | 60-dsomod |
+| Segmented memory (`SEGMENTS`): one record per trigger, in software ([EXPERIMENTAL.md](EXPERIMENTAL.md#segmented-memory)) | Acquire → Segments; web Analyzer → Segments; `dsomod segments`; `/api/seg` | yes (4K and 40K) | not yet | 60-dsomod |
+| Analog TV (`TV`): a composite video frame from one record, black and white, offline ([EXPERIMENTAL.md](EXPERIMENTAL.md#analog-tv)) | web Analyzer → TV | lines only (the emulator's 4K records hold no frame); frames with synthetic signals in `make test-web` | not yet | 60-dsomod + 70-network |
+| External ESP32 / RP2040 module (`EXT`) over USB or Wi-Fi ([EXT_MODULE.md](EXT_MODULE.md)) | Utility → Ext Module (page 3); web Info; `dsomod ext`; `/api/ext` | yes (the simulator over TCP and an emulated FTDI adapter; no real board) | not yet | 60-dsomod |
+| Several scopes from one PC, no shared clock ([EXPERIMENTAL.md](EXPERIMENTAL.md#several-scopes)) | on a PC: `dsomod_multi.py` | yes (one emulated scope given twice; simulated scopes in `make test-sdk`) | not yet | — |
+| Plugins (`PLUGINS`): menu items, events, SCPI, measurements, web parts ([PLUGINS.md](PLUGINS.md)) | the plugins' items; Measure → Plugin Meas (page 3); dsomod menu → Tools → Plugins; web Info and Analyzer → Plugins; `dsomod plugin`; `/api/plugins` | yes (the two examples, bad and hanging test plugins) | not yet | 60-dsomod |
 
 ### Notes on the new items
 
@@ -241,6 +250,16 @@ script (7 minutes, 156 MB on the emulated stick).
   checks passed, Utility → Gen Cal included (exit 0); the first Network change took the
   expected two presses.
 
+### Test results, 0.9.0 additions
+
+2026-12-08, suniv emulator, phoenix 20250418, 4K memory unless noted; every feature of
+this version is experimental and off until turned on. What was tried and what came out
+is listed with each feature: [EXPERIMENTAL.md](EXPERIMENTAL.md) (audio, SDR, curve
+tracer, segments, TV, several scopes), [EXT_MODULE.md](EXT_MODULE.md#tests) and
+[PLUGINS.md](PLUGINS.md#tests). `make test-web`, `make test-sdk`, `make test-ext` and
+`make test-plugins` passed. The 0.9.0 package itself has not been installed in the
+emulator yet: the features were tested with development builds copied in.
+
 ### Test results, 0.8.0 additions
 
 2026-12-08, suniv emulator with the network kernel (`USBNET=1`, `DUT_FC=1000`), phoenix
@@ -395,7 +414,7 @@ script (7 minutes, 156 MB on the emulated stick).
 
 | Area | What exists | What is missing |
 |---|---|---|
-| Plugin system | `menu.d` files add menu items that run commands | packaging rules, versions, isolation, a plugin list in the UI |
+| Plugin system | plugins with a manifest, versions, requirements, menu items, events, SCPI commands, measurements and web parts; lists in the dsomod menu and on the web page ([PLUGINS.md](PLUGINS.md); experimental) | isolation (their programs run as root, their scripts with the web login), signatures, tests on a real scope |
 | Shared state | choice items read and show `KEY=VALUE` setting files | change notification while a menu is open |
 | Firmware signatures | code and data checked before each fixed-address hook (colors, SCPI); menus use only exported functions | one manifest of all checks, a startup report |
 | Security | web: Basic auth, new password required before first use, `X-DSO: 1` header required on POST, a wait after 5 wrong passwords; SSH: `root` by key only, `admin` without a password until one is set ([SECURITY.md](SECURITY.md)) | network SCPI has no password (as on LAN instruments); no firewall (the kernel has no netfilter); plain HTTP |
@@ -412,15 +431,13 @@ first known obstacle are noted.
 | D0–D7 in phoenix's wave area, next to CH1/CH2 | Decode | the analyzer has its own screen ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)); the overlay can draw into the wave area now, but capturing while phoenix runs and lining the samples up with phoenix's time base are not done |
 | More protocol decoders | Decode / Trigger | phoenix's decoder code is not mapped yet |
 | FFT / DSP extensions | Math | no FPU (soft float, 408 MHz); phoenix's FFT path is not mapped |
-| Segmented capture | Acquire | FPGA capture model not known beyond what the emulator needs (persistence: phoenix has it, Display → Persist) |
+| Segmented capture in hardware (no dead time between records) | Acquire | FPGA capture model not known beyond what the emulator needs; the software version is the experimental `SEGMENTS` |
 | Pass/fail additions | Utility → Pass/Fail | phoenix has its own pass/fail test (mask, messages, stop on fail); what to add is not decided |
 | Trigger and cursor additions | Trigger / Cursor | FPGA trigger registers beyond edge are not known |
 | Community USB fix | separate package | studied, not built; see [COMMUNITY_MODS.md](COMMUNITY_MODS.md). It deletes user data; a narrower fix needs someone with the problem to test it. |
 | MQTT | dsomod menu → Network | — |
 | Live PulseView / sigrok over the network | — | captures are saved as `.sr` files for PulseView; sigrok has no network driver for this analyzer setup |
-| SDR, TV, audio, curve tracer | — | experimental; no work yet |
-| External ESP32 / RP2040 | — | no work yet |
-| Multi-device | — | no work yet |
+| Live SDR, live TV, the scope as a USB sound card | — | not possible as it is: records come one at a time with gaps, and USB audio needs a kernel with the audio gadget ([EXPERIMENTAL.md](EXPERIMENTAL.md#what-the-hardware-allows)) |
 | Overclock profiles | dsomod menu → Overclock | — |
 
 ## Credits

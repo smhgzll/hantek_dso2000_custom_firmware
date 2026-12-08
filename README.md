@@ -106,6 +106,15 @@ scope.
 A **USB keyboard or mouse** on the front port works the front panel (0.5.0, emulator
 only): F1–F5 for the side keys, letters for the menus, arrows and the wheel for the knobs
 ([docs/USB_INPUT.md](docs/USB_INPUT.md)).
+
+**Experimental features** (0.9.0, emulator only) are off until turned on in the dsomod
+menu → Tools → Experimental or on the web page ([docs/EXPERIMENTAL.md](docs/EXPERIMENTAL.md)):
+an audio analyzer and WAV files, an offline SDR receiver and analog TV decoder on the web
+page, a curve tracer with the generator, segmented memory (one record per trigger), an
+ESP32 or RP2040 module on USB or Wi-Fi ([docs/EXT_MODULE.md](docs/EXT_MODULE.md)), and
+plugins that add menu items, events, SCPI commands, measurements and web page parts
+([docs/PLUGINS.md](docs/PLUGINS.md)). Several scopes can be worked together from a PC,
+without a shared clock.
 Mods can add their own items; see
 [docs/NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md). What is done and what is
 planned: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md),
@@ -134,6 +143,7 @@ The menu has these pages:
   - back USB port: USBTMC with the serial console, with network (ECM or RNDIS), or alone;
   - reset the scope's UI settings;
   - display colours (CH1, CH2, Math, grid, background);
+  - experimental features on or off, and the plugins (on, off, remove, install from USB);
   - reboot.
 - **Network**: status (SSID, IP, signal, SSH, web address and password), on/off,
   reconnect, import settings.

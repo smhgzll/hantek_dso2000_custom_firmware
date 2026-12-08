@@ -140,10 +140,23 @@ from phase 4.
 Left in phase 6: real-scope tests (records of millions of points over WiFi in
 particular), records over 4K points in the emulator.
 
-### Phase 7: experiments
+### Phase 7: experiments (done in the emulator, version 0.9.0)
 
-SDR, analog TV, USB audio, curve tracer, external ESP32/RP2040, several scopes together,
-segmented memory, a plugin platform.
+Every feature is an experimental feature, off until it is turned on
+([EXPERIMENTAL.md](EXPERIMENTAL.md), which also says what this hardware does not allow and
+why).
 
-Phase 7 has not been started. Each phase will be split into features that can be
-released on their own.
+| Item | State |
+|---|---|
+| Feature flags | done: dsomod menu → Tools → Experimental, the web page, `dsomod feature`, `feature = NAME` for menu items |
+| Audio | done: the audio analyzer (`AUDIO`); the scope as a USB sound card is not possible without a kernel package ([why](EXPERIMENTAL.md#usb-audio)) |
+| SDR | done offline, from one record (`SDR`); live reception is not possible |
+| Analog TV | done offline, one frame from one record, black and white (`TV`) |
+| Curve tracer | done: the generator and a resistor, D models (`CURVE`) |
+| External ESP32 / RP2040 | done: USB (CDC-ACM, FTDI) or Wi-Fi, a reference firmware and a simulator (`EXT`, [EXT_MODULE.md](EXT_MODULE.md)) |
+| Several scopes | done from a PC, without a shared clock (`dsomod_multi.py`) |
+| Segmented memory | done in software, with dead time between records (`SEGMENTS`) |
+| Plugin platform | done: manifest, versions, requirements, menu items, events, SCPI, measurements, web parts (`PLUGINS`, [PLUGINS.md](PLUGINS.md)) |
+
+Left in phase 7: real-scope tests of all of it (deep memory in particular), a real ESP32
+or RP2040 board, two real scopes, the 0.9.0 package installed in the emulator.
