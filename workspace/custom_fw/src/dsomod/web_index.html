@@ -115,7 +115,8 @@ aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;ove
 .atool select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 6px}
 .plot{position:relative;background:#000;border:1px solid var(--line);border-radius:6px;margin-bottom:10px;overflow:hidden}
 .plot canvas{display:block;width:100%;cursor:crosshair}
-#wv{height:380px}#sp{height:260px}#wf{height:180px}
+#wv{height:380px}#sp{height:260px}#wf{height:180px}#rg{height:320px}
+.atool input[type=text]{width:112px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 6px;text-align:right}
 .pread{position:absolute;left:8px;bottom:22px;font:12px ui-monospace,Consolas,monospace;color:var(--text);pointer-events:none;background:rgba(0,0,0,.65);padding:0 4px}
 #stab,#ptab,.ct{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 #stab td,#stab th,#ptab td,#ptab th,.ct td,.ct th{padding:4px 5px;border-bottom:1px solid #1f2733;text-align:right;font-size:12px}
@@ -319,6 +320,24 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    </div>
    <div class="plot"><canvas id="sp"></canvas><div class="pread" id="spread"></div></div>
    <div class="plot" id="wfbox" hidden><canvas id="wf"></canvas></div>
+   <div data-feat="SDR" hidden>
+   <div class="atool">
+     <b class="note">SDR</b>
+     <select id="rsrc" title="Source"><option>CH1</option><option>CH2</option></select>
+     <input type="text" id="rf" spellcheck="false" title="Frequency to tune to (Hz; k and M allowed). Or click the FFT: it tunes to the nearest peak.">
+     <select id="rbw" title="Bandwidth: AM and FM take the band around the frequency, USB above it, LSB below it">
+       <option value="1000">1 kHz</option><option value="3000">3 kHz</option><option value="10000" selected>10 kHz</option><option value="30000">30 kHz</option>
+       <option value="100000">100 kHz</option><option value="200000">200 kHz</option><option value="1000000">1 MHz</option><option value="5000000">5 MHz</option></select>
+     <select id="rmode" title="Demodulator"><option>AM</option><option>FM</option><option>USB</option><option>LSB</option></select>
+     <button class="btn sm" id="rpk" title="Tune to the FFT's strongest peak">Peak</button>
+     <button class="btn sm pri" id="rplay" title="Play the demodulated signal (as long as the samples in view)">Play</button>
+     <label class="note" title="Play it again and again"><input type="checkbox" id="rloop"> loop</label>
+     <button class="btn sm" id="rwav" title="The demodulated signal as a WAV file">WAV</button>
+     <button class="btn sm" id="riq" title="The tuned band as I/Q: a 16-bit stereo WAV file, I left, Q right">I/Q</button>
+     <span class="note" id="rinfo"></span>
+   </div>
+   <div class="plot"><canvas id="rg"></canvas><div class="pread" id="rgread"></div></div>
+   </div>
   </div>
   <aside>
    <div class="qtabs"><button data-q="tr" class="act">Values</button><button data-q="vc">Virtual</button><button data-q="au" data-feat="AUDIO" hidden>Audio</button><button data-q="nt">Notes</button></div>
@@ -1200,6 +1219,7 @@ let FEAT = new Set();
 function applyFeat() {
   $$("[data-feat]").forEach(e => e.hidden = !FEAT.has(e.dataset.feat));
   $$("aside").forEach(a => { const b = a.querySelector(".qtabs button.act"); if (b && b.hidden) a.querySelector(".qtabs button").click(); });
+  if (FEAT.has("SDR") && A.rec) { sdrUpdate(); drawSpec(); }
 }
 async function loadFeatures() {
   try {
@@ -1823,6 +1843,126 @@ function wavBytes(chans, fs, comment) {
   for (let i = 0; i < n; i++) for (let c = 0; c < nch; c++) { dv.setInt16(p, chans[c][i], true); p += 2; }
   return b;
 }
+/* SDR (experimental feature SDR, docs/EXPERIMENTAL.md#sdr), offline on the
+ * samples of one record. sdrDdc: x (volts, sampled at fs) mixed down by fc,
+ * low-passed to +-bw/2 by a Blackman-windowed sinc, every D-th sample kept
+ * (D: the most that keeps fs / D >= 2 bw): the complex baseband i + jq at
+ * fs / D, scaled so that |i + jq| is the peak amplitude (V) of a carrier at fc */
+function sdrDdc(x, fs, fc, bw) {
+  const n = x.length;
+  if (!(Math.abs(fc) <= fs / 2) || !(bw > 0 && bw <= fs)) return { err: "frequency or bandwidth out of range" };
+  const D = Math.max(1, Math.floor(fs / (2 * bw)));
+  const half = Math.max(4, Math.min(16 * D, Math.floor(n / 8))), L = 2 * half + 1;
+  const m = Math.floor((n - L) / D) + 1;
+  if (!(m >= 64)) return { err: "too few samples in view for this bandwidth: a wider bandwidth, or zoom out" };
+  const h = new Float64Array(L), fcn = bw / 2 / fs;
+  let sum = 0;
+  for (let k = -half; k <= half; k++) {
+    const w = 0.42 + 0.5 * Math.cos(Math.PI * k / (half + 1)) + 0.08 * Math.cos(2 * Math.PI * k / (half + 1));
+    h[k + half] = (k ? Math.sin(2 * Math.PI * fcn * k) / (Math.PI * k) : 2 * fcn) * w;
+    sum += h[k + half];
+  }
+  for (let k = 0; k < L; k++) h[k] *= 2 / sum;
+  const used = (m - 1) * D + L, mi = new Float32Array(used), mq = new Float32Array(used), w0 = 2 * Math.PI * fc / fs;
+  for (let j = 0; j < used; j++) { const ph = w0 * j; mi[j] = x[j] * Math.cos(ph); mq[j] = -x[j] * Math.sin(ph); }
+  const I = new Float64Array(m), Q = new Float64Array(m);
+  for (let o = 0; o < m; o++) {
+    let a = 0, b = 0;
+    for (let k = 0, j = o * D; k < L; k++, j++) { a += h[k] * mi[j]; b += h[k] * mq[j]; }
+    I[o] = a; Q[o] = b;
+  }
+  return { i: I, q: Q, fs: fs / D, D, fc, t0: half / fs };
+}
+/* demodulate the baseband b: AM (the envelope, V), FM (the frequency, Hz) or
+ * USB/LSB (b is tuned to the middle of the side band; sh Hz shifts it back);
+ * y without its mean. carrier: mean amplitude (V peak); AM depth from the
+ * envelope's 1st and 99th percentiles; FM offset (Hz from the tuned
+ * frequency) and peak deviation from the 0.5th and 99.5th percentiles of the
+ * frequency: the middle and half the width of its range (the mean would
+ * depend on where the record cuts the modulation; sdrRun does better for a
+ * single tone) */
+function sdrDemod(b, mode, sh) {
+  const n = b.i.length, I = b.i, Q = b.q, y = new Float64Array(n), r = { y, fs: b.fs, mode };
+  let env = 0;
+  for (let k = 0; k < n; k++) env += Math.hypot(I[k], Q[k]);
+  r.carrier = env / n;
+  if (mode === "AM") {
+    for (let k = 0; k < n; k++) y[k] = Math.hypot(I[k], Q[k]);
+    const o = Float64Array.from(y).sort(), lo = o[Math.floor((n - 1) * 0.01)], hi = o[Math.ceil((n - 1) * 0.99)];
+    r.depth = hi + lo > 0 ? (hi - lo) / (hi + lo) : null;
+  } else if (mode === "FM") {
+    for (let k = 1; k < n; k++) y[k] = Math.atan2(Q[k] * I[k - 1] - I[k] * Q[k - 1], I[k] * I[k - 1] + Q[k] * Q[k - 1]) * b.fs / (2 * Math.PI);
+    y[0] = n > 1 ? y[1] : 0;
+    const o = Float64Array.from(y).sort(), lo = o[Math.floor((n - 1) * 0.005)], hi = o[Math.ceil((n - 1) * 0.995)];
+    r.offset = (lo + hi) / 2; r.dev = (hi - lo) / 2;
+  } else {
+    const w = 2 * Math.PI * sh / b.fs;
+    for (let k = 0; k < n; k++) y[k] = I[k] * Math.cos(w * k) - Q[k] * Math.sin(w * k);
+  }
+  let mean = 0;
+  for (let k = 0; k < n; k++) mean += y[k];
+  mean /= n;
+  for (let k = 0; k < n; k++) y[k] -= mean;
+  r.mean = mean;
+  return r;
+}
+/* tune to fc (Hz), take bw (Hz): around fc for AM and FM, above it for USB,
+ * below it for LSB; demodulate */
+function sdrRun(x, fs, fc, bw, mode) {
+  if (!(fc >= 0 && fc <= fs / 2)) return { err: "the frequency must be between 0 and half the sample rate (" + fs / 2 + " Hz)" };
+  const sh = mode === "USB" ? bw / 2 : mode === "LSB" ? -bw / 2 : 0;
+  const b = sdrDdc(x, fs, fc + sh, bw);
+  if (b.err) return b;
+  const r = sdrDemod(b, mode, sh);
+  r.b = b; r.center = fc + sh;
+  r.au = r.y.length >= 256 ? audioAnalyze(r.y, r.fs) : { err: "fewer than 256 samples" };
+  if (mode === "FM" && !r.au.err && r.au.thd < 0.1) {
+    /* one tone: the mean over whole periods of it, the peak of its sine
+     * (noise at the extremes no longer counts) */
+    const per = r.fs / r.au.f0, len = Math.round(Math.floor(r.y.length / per) * per);
+    if (len > 0) {
+      let m = 0;
+      for (let k = 0; k < len; k++) m += r.y[k];
+      r.offset = r.mean + m / len; r.dev = r.au.fund * Math.SQRT2; r.tone = true;
+    }
+  }
+  return r;
+}
+/* the baseband's spectrogram: rows (up to rmax, spread over the samples) of N
+ * bins from -fs/2 to fs/2 (bin k: (k - N/2) fs / N), dB of the peak
+ * amplitude in volts, Hann window */
+function sdrGram(b, rmax) {
+  const n = b.i.length;
+  let N = 16;
+  while (N * 2 <= 512 && N * 2 <= n / 4) N *= 2;
+  const rows = Math.max(1, Math.min(rmax, n - N + 1)), hop = rows > 1 ? (n - N) / (rows - 1) : 0;
+  const db = new Float32Array(rows * N), re = new Float64Array(N), im = new Float64Array(N), w = new Float64Array(N);
+  let sw = 0;
+  for (let k = 0; k < N; k++) { w[k] = 0.5 - 0.5 * Math.cos(2 * Math.PI * (k + 0.5) / N); sw += w[k]; }
+  for (let r = 0; r < rows; r++) {
+    const s0 = Math.round(r * hop);
+    for (let k = 0; k < N; k++) { re[k] = b.i[s0 + k] * w[k]; im[k] = b.q[s0 + k] * w[k]; }
+    fft(re, im);
+    for (let k = 0; k < N; k++) { const kk = (k + N / 2) % N; db[r * N + k] = 20 * Math.log10(Math.max(Math.hypot(re[kk], im[kk]) / sw, 1e-12)); }
+  }
+  return { N, rows, db, dt: hop / b.fs };
+}
+/* y at fi to fo (linear; a moving average first when it goes down) */
+function sdrResample(y, fi, fo) {
+  let v = y;
+  const k = Math.round(fi / fo);
+  if (k > 1) {
+    v = new Float64Array(y.length);
+    let acc = 0;
+    for (let i = 0; i < y.length; i++) { acc += y[i]; if (i >= k) acc -= y[i - k]; v[i] = acc / Math.min(i + 1, k); }
+  }
+  const n = Math.max(1, Math.floor((v.length - 1) * fo / fi) + 1), o = new Float32Array(n);
+  for (let j = 0; j < n; j++) {
+    const t = j * fi / fo, i = Math.floor(t), f = t - i;
+    o[j] = i + 1 < v.length ? v[i] * (1 - f) + v[i + 1] * f : v[v.length - 1];
+  }
+  return o;
+}
 /* ana:pure end */
 
 /* ---------------------------------------------------------------- analyzer */
@@ -1977,6 +2117,7 @@ function viewStats() {
   }));
   curText();
   audioUpdate();
+  sdrUpdate();
 }
 function curText() {
   const r = A.rec, el = $("#curs");
@@ -2048,6 +2189,7 @@ function drawSpec() {
   line(sp.v, sp.color, 1.25);
   g.fillStyle = "#e6e9ef";
   A.peaks.forEach((p, i) => { const x = ax.fx(p.f), yy = ax.y(Math.pow(10, p.db / 20)); g.fillStyle = "#e6e9ef"; g.fillRect(x - 2 * d, yy - 2 * d, 4 * d, 4 * d); if (i < 3) label(g, eng(p.f, "Hz", 4), x + 6 * d, Math.max(30 * d, yy - 4 * d), d, "#e6e9ef"); });
+  sdrMark(g, ax, W, H, d);
   label(g, ax.db ? ax.top + " dBV top, 10 dB/div" : eng(ax.top, "V", 3) + " rms top", 8 * d, 15 * d, d, "#c3c9d4");
   label(g, ax.log ? eng(ax.fa, "Hz", 3) + " … " + eng(ax.fb, "Hz", 3) + " (log)" : "0 … " + eng(ax.fb, "Hz", 4) + ", " + eng(ax.fb / 10, "Hz", 3) + "/div", 8 * d, H - 6 * d, d, "#c3c9d4");
 }
@@ -2236,6 +2378,136 @@ $$(".qtabs button").forEach(b => b.addEventListener("click", () => {
   if (b.dataset.q === "au") audioUpdate();
 }));
 
+/* ---- SDR (experimental feature SDR) */
+const R = { res: null, ctx: null, node: null, cfg: store.get("sdr", { f: "50k", bw: "10000", mode: "AM", src: "CH1" }) };
+$("#rf").value = R.cfg.f; $("#rbw").value = R.cfg.bw; $("#rmode").value = R.cfg.mode; $("#rsrc").value = R.cfg.src;
+function sdrSave() { R.cfg = { f: $("#rf").value, bw: $("#rbw").value, mode: $("#rmode").value, src: $("#rsrc").value }; store.set("sdr", R.cfg); }
+function sdrBand() {                                     /* [lo, hi, fc] of the tuned band, or null */
+  const fc = parseEng($("#rf").value), bw = +$("#rbw").value, m = $("#rmode").value;
+  if (!(fc >= 0)) return null;
+  return m === "USB" ? [fc, fc + bw, fc] : m === "LSB" ? [fc - bw, fc, fc] : [fc - bw / 2, fc + bw / 2, fc];
+}
+function sdrMark(g, ax, W, H, d) {
+  if (!FEAT.has("SDR")) return;
+  const b = sdrBand();
+  if (!b) return;
+  const x0 = ax.fx(Math.max(b[0], ax.fa)), x1 = ax.fx(Math.min(b[1], ax.fb)), xc = ax.fx(b[2]);
+  if (x1 < 0 || x0 > W) return;
+  g.fillStyle = "rgba(255,170,40,.16)"; g.fillRect(x0, 0, Math.max(d, x1 - x0), H);
+  g.fillStyle = "#ffaa28"; g.fillRect(Math.round(xc), 0, d, H);
+}
+function sdrUpdate() {
+  if (!FEAT.has("SDR")) return;
+  const r = A.rec, info = $("#rinfo");
+  R.res = null;
+  const done = m => { info.textContent = m; sdrDraw(); };
+  if (!r) return done("Read a record first.");
+  const t = A.tr.find(x => x.id === $("#rsrc").value);
+  if (!t) return done($("#rsrc").value + " is off.");
+  if (t.dec) return done("Needs the samples: zoom in, or raise the sample limit.");
+  const fc = parseEng($("#rf").value), bw = +$("#rbw").value, mode = $("#rmode").value;
+  if (!(fc >= 0)) return done("Frequency: a number of Hz, for example 455k.");
+  const [c0, c1] = cover(A.view[0], A.view[1]);
+  const res = sdrRun(t.v.subarray(c0 - r.a, c1 - r.a), r.fs, fc, bw, mode);
+  if (res.err) return done(res.err);
+  res.fc = fc; res.bw = bw; res.src = t.id; res.gram = sdrGram(res.b, 160);
+  R.res = res;
+  const au = res.au.err ? "" : ", tone " + eng(res.au.f0, "Hz", 4) + " (THD " + (res.au.thd * 100).toFixed(1) + " %)";
+  const what = mode === "AM" ? "carrier " + eng(res.carrier / Math.SQRT2, "V", 3) + " rms, depth " + (res.depth === null ? "—" : (res.depth * 100).toFixed(1) + " %")
+    : mode === "FM" ? "carrier " + eng(fc + res.offset, "Hz", 7) + ", deviation ±" + eng(res.dev, "Hz", 4) + (res.tone ? " (of the tone)" : "")
+    : "level " + eng(Math.sqrt(res.y.reduce((a, v) => a + v * v, 0) / res.y.length), "V", 3) + " rms";
+  done(mode + ": " + what + au + "; " + res.y.length + " samples at " + eng(res.fs, "Sa/s", 4) + " (" + eng(res.y.length / res.fs, "s", 3) + ")");
+}
+function sdrDraw() {
+  const cv = $("#rg");
+  if (!cv.offsetParent) return;
+  const [W, H, d] = fitCanvas(cv), g = cv.getContext("2d"), res = R.res, GH = Math.round(H * 0.62);
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  g.font = (11 * d) + "px ui-monospace,Consolas,monospace";
+  if (!res) return;
+  const gr = res.gram, img = new ImageData(gr.N, gr.rows);
+  let mx = -Infinity;
+  for (let k = 0; k < gr.db.length; k++) if (gr.db[k] > mx) mx = gr.db[k];
+  for (let k = 0; k < gr.db.length; k++) { const c = wfColor((gr.db[k] - mx + 70) / 70); img.data[4 * k] = c[0]; img.data[4 * k + 1] = c[1]; img.data[4 * k + 2] = c[2]; img.data[4 * k + 3] = 255; }
+  const off = document.createElement("canvas");
+  off.width = gr.N; off.height = gr.rows; off.getContext("2d").putImageData(img, 0, 0);
+  g.imageSmoothingEnabled = gr.N < W; g.drawImage(off, 0, 0, W, GH);
+  const fx = f => (f - res.center) / res.fs * W + W / 2;
+  const band = res.mode === "USB" ? [res.fc, res.fc + res.bw] : res.mode === "LSB" ? [res.fc - res.bw, res.fc] : [res.fc - res.bw / 2, res.fc + res.bw / 2];
+  g.fillStyle = "#ffaa28";
+  for (const f of band) g.fillRect(Math.round(fx(f)), 0, d, GH);
+  g.fillRect(0, GH, W, d);
+  label(g, eng(res.center - res.fs / 2, "Hz", 6), 6 * d, GH - 6 * d, d, "#c3c9d4");
+  label(g, eng(res.center + res.fs / 2, "Hz", 6), W - 6 * d, GH - 6 * d, d, "#c3c9d4", true);
+  label(g, res.src + " " + res.mode + " " + eng(res.fc, "Hz", 7) + ", " + eng(res.bw, "Hz", 3) + "; time runs down, " + eng(res.y.length / res.fs, "s", 3), 6 * d, 15 * d, d, "#e6e9ef");
+  const y = res.y, n = y.length, top = GH + 4 * d, h = H - top - 4 * d;
+  let a = 0;
+  for (let k = 0; k < n; k++) a = Math.max(a, Math.abs(y[k]));
+  a = a || 1;
+  g.strokeStyle = "#ffaa28"; g.lineWidth = d; g.beginPath();
+  for (let k = 0; k < n; k++) { const xx = k / Math.max(1, n - 1) * W, yy = top + h / 2 - y[k] / a * h / 2; if (k) g.lineTo(xx, yy); else g.moveTo(xx, yy); }
+  g.stroke();
+  label(g, "demodulated, ±" + eng(a, res.mode === "FM" ? "Hz" : "V", 3), 6 * d, top + 13 * d, d, "#ffaa28");
+}
+function sdrAudio() {                                    /* Float32 at a rate a browser plays, peak 0.9 */
+  const res = R.res;
+  let fs = res.fs, y = Float32Array.from(res.y);
+  if (fs < 8000 || fs > 96000) { y = sdrResample(res.y, fs, 48000); fs = 48000; }
+  let a = 0;
+  for (let k = 0; k < y.length; k++) a = Math.max(a, Math.abs(y[k]));
+  if (a > 0) for (let k = 0; k < y.length; k++) y[k] *= 0.9 / a;
+  return { y, fs };
+}
+function sdrStop() { if (R.node) { try { R.node.stop(); } catch (e) { /* ended */ } R.node = null; } $("#rplay").textContent = "Play"; }
+$("#rplay").addEventListener("click", () => {
+  if (R.node) { sdrStop(); return; }
+  if (!R.res) { toast($("#rinfo").textContent || "Nothing to play."); return; }
+  const au = sdrAudio();
+  R.ctx = R.ctx || new (window.AudioContext || window.webkitAudioContext)();
+  const buf = R.ctx.createBuffer(1, au.y.length, au.fs), src = R.ctx.createBufferSource();
+  buf.getChannelData(0).set(au.y);
+  src.buffer = buf; src.loop = $("#rloop").checked; src.connect(R.ctx.destination);
+  src.onended = () => { if (R.node === src) { R.node = null; $("#rplay").textContent = "Play"; } };
+  R.ctx.resume(); src.start(); R.node = src; $("#rplay").textContent = "Stop";
+});
+$("#rloop").addEventListener("change", () => { if (R.node) R.node.loop = $("#rloop").checked; });
+$("#rwav").addEventListener("click", () => {
+  if (!R.res) { toast($("#rinfo").textContent || "Nothing to save."); return; }
+  const au = sdrAudio(), v = Int16Array.from(au.y, x => Math.round(x * 32767)), res = R.res;
+  download(new Blob([wavBytes([v], au.fs, "dsomod web SDR: " + res.src + " " + res.mode + " at " + res.fc + " Hz, bandwidth " + res.bw + " Hz; scaled to 90 % of full scale")], { type: "audio/wav" }),
+    "dsomod_sdr_" + res.mode + "_" + stamp() + ".wav");
+});
+$("#riq").addEventListener("click", () => {
+  if (!R.res) { toast($("#rinfo").textContent || "Nothing to save."); return; }
+  const b = R.res.b, res = R.res;
+  let a = 0;
+  for (let k = 0; k < b.i.length; k++) a = Math.max(a, Math.abs(b.i[k]), Math.abs(b.q[k]));
+  const k = a > 0 ? 32000 / a : 1, I = Int16Array.from(b.i, x => Math.round(x * k)), Q = Int16Array.from(b.q, x => Math.round(x * k));
+  download(new Blob([wavBytes([I, Q], b.fs, "dsomod web SDR I/Q: " + res.src + ", centre " + res.center + " Hz, " + +b.fs.toPrecision(9) + " samples/s; I left, Q right; one count is " + (1 / k).toPrecision(4) + " V of carrier amplitude")], { type: "audio/wav" }),
+    "dsomod_" + stamp() + "_" + Math.round(res.center) + "Hz_IQ.wav");
+});
+$("#rpk").addEventListener("click", () => {
+  if (!A.peaks.length) { toast("No FFT peaks: read a record first."); return; }
+  $("#rf").value = eng(A.peaks[0].f, "Hz", 7); sdrSave(); sdrUpdate(); drawSpec();
+});
+["#rf", "#rbw", "#rmode", "#rsrc"].forEach(q => $(q).addEventListener("change", () => { sdrStop(); sdrSave(); sdrUpdate(); drawSpec(); }));
+$("#sp").addEventListener("click", ev => {
+  if (!FEAT.has("SDR") || !A.spec) return;
+  const cv = $("#sp"), [W, H, d] = fitCanvas(cv), ax = specAxes(W, H), x = (ev.clientX - cv.getBoundingClientRect().left) * d;
+  let f = ax.xf(x);
+  const near = A.peaks.filter(p => Math.abs(ax.fx(p.f) - x) < 8 * d).sort((p, q) => Math.abs(ax.fx(p.f) - x) - Math.abs(ax.fx(q.f) - x))[0];
+  if (near) f = near.f;
+  $("#rf").value = eng(f, "Hz", 7); sdrStop(); sdrSave(); sdrUpdate(); drawSpec();
+});
+$("#rg").addEventListener("mousemove", ev => {
+  const res = R.res, cv = $("#rg");
+  if (!res) return;
+  const r = cv.getBoundingClientRect(), fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height;
+  $("#rgread").textContent = fy < 0.62 ? eng(res.center + (fx - 0.5) * res.fs, "Hz", 7) + ", " + eng(fy / 0.62 * res.y.length / res.fs, "s", 4)
+    : eng(fx * res.y.length / res.fs, "s", 4) + "  " + eng(res.y[Math.min(res.y.length - 1, Math.round(fx * (res.y.length - 1)))], res.mode === "FM" ? "Hz" : "V", 4);
+});
+$("#rg").addEventListener("mouseleave", () => { $("#rgread").textContent = ""; });
+
 /* ---- Audio pane (experimental feature AUDIO) */
 function audioUpdate() {
   if (!FEAT.has("AUDIO") || !$("#q-au").classList.contains("act")) return;
@@ -2275,7 +2547,7 @@ $("#auwav").addEventListener("click", () => {
   const cmt = "dsomod web: " + (cs.length === 2 ? "left CH1, right CH2" : "CH" + cs[0]) + "; 3200 counts per division; " + cs.map(c => "CH" + c + " " + r.vdiv[c - 1] + " V/div").join(", ");
   download(new Blob([wavBytes(chans, r.fs, cmt)], { type: "audio/wav" }), "dsomod_audio_" + stamp() + ".wav");
 });
-window.addEventListener("resize", () => { if ($("#ana").classList.contains("act")) { drawWave(); drawSpec(); } });
+window.addEventListener("resize", () => { if ($("#ana").classList.contains("act")) { drawWave(); drawSpec(); sdrDraw(); } });
 (async function anaLoop() {
   for (;;) {
     const ms = +$("#aauto").value;

@@ -1,6 +1,7 @@
 /* Unit tests of the web page's pure functions: the DSOW parser, FFT, spectrum,
  * peaks, statistics, the virtual channel expressions, the Arb editor's helpers and
- * the Logic tab's parser, decoders and file writers, and the audio analyzer
+ * the Logic tab's parser, decoders and file writers, the audio analyzer and the
+ * SDR
  * (the code between "ana:pure begin" and "ana:pure end" in web_index.html).
  *
  *   node tests/web_page_test.js src/dsomod/web_index.html      (make test-web)
@@ -168,6 +169,42 @@ for (const w of Object.keys(WINDOWS)) {
   ok(d.toString("latin1", 0, 4) === "RIFF" && d.readUInt32LE(4) === d.length - 8 && d.toString("latin1", 8, 16) === "WAVEfmt " && d.readUInt16LE(22) === 2 &&
      d.readUInt32LE(24) === 250000 && d.readUInt32LE(28) === 1000000 && d.readUInt16LE(34) === 16 && d.indexOf("dsomod test") > 0 &&
      d.readUInt32LE(di + 4) === 12 && d.readInt16LE(di + 8) === 1 && d.readInt16LE(di + 10) === -32768 && d.readInt16LE(di + 16) === 300 && di + 8 + 12 === d.length, "wav, " + d.length + " bytes");
+}
+// SDR: a 100 kHz carrier at 1 MS/s, 0.1 s: AM (depth 0.5), FM (deviation 5 kHz), two side band tones
+{
+  const fs = 1e6, n = 100000, tt = i => i / fs, fc = 100000, fm = 1000;
+  const am = Float64Array.from({ length: n }, (_, i) => (1 + 0.5 * Math.cos(2 * Math.PI * fm * tt(i))) * Math.cos(2 * Math.PI * fc * tt(i)));
+  let r = sdrRun(am, fs, fc, 10000, "AM"), au = audioAnalyze(r.y, r.fs);
+  ok(r.b.D === 50 && near(r.fs, 20000, 1e-9) && near(r.depth, 0.5, 0.005) && near(r.carrier, 1, 0.01) && near(au.f0, 1000, 0.5) && near(au.fund, 0.5 * Math.SQRT1_2, 0.005) && au.thd < 0.01,
+     "sdr AM: D " + r.b.D + ", depth " + r.depth.toFixed(4) + ", carrier " + r.carrier.toFixed(4) + " V, tone " + au.f0.toFixed(2) + " Hz " + au.fund.toFixed(4) + " V rms, THD " + (au.thd * 100).toFixed(3) + " %");
+  const fmx = Float64Array.from({ length: n }, (_, i) => 0.8 * Math.cos(2 * Math.PI * fc * tt(i) + 5 * Math.sin(2 * Math.PI * fm * tt(i))));
+  r = sdrRun(fmx, fs, fc, 30000, "FM"); au = audioAnalyze(r.y, r.fs);
+  ok(near(r.dev, 5000, 20) && Math.abs(r.offset) < 2 && near(r.carrier, 0.8, 0.01) && near(au.f0, 1000, 0.5) && au.thd < 0.01,
+     "sdr FM: deviation " + r.dev.toFixed(1) + " Hz, offset " + r.offset.toFixed(2) + " Hz, carrier " + r.carrier.toFixed(3) + " V, tone " + au.f0.toFixed(2) + " Hz, THD " + (au.thd * 100).toFixed(3) + " %");
+  r = sdrRun(fmx, fs, fc + 2000, 30000, "FM");
+  ok(near(r.offset, -2000, 5), "sdr FM tuned 2 kHz high: offset " + r.offset.toFixed(1) + " Hz");
+  /* as the emulator records it: 250 kS/s, 4000 samples, 8 bits (0.04 V steps) */
+  const q8 = Float64Array.from({ length: 4000 }, (_, i) => Math.round(0.76 * Math.cos(2 * Math.PI * 50000 * i / 250000 + 5 * Math.sin(2 * Math.PI * 1000 * i / 250000)) / 0.04) * 0.04);
+  r = sdrRun(q8, 250000, 52000, 30000, "FM");
+  ok(r.tone && near(r.offset, -2000, 5) && near(r.dev, 5000, 25), "sdr FM of an 8-bit record (one tone): offset " + r.offset.toFixed(1) + " Hz, deviation " + r.dev.toFixed(1) + " Hz");
+  const ssb = Float64Array.from({ length: n }, (_, i) => Math.cos(2 * Math.PI * (fc + 1500) * tt(i)) + 0.5 * Math.cos(2 * Math.PI * (fc - 700) * tt(i)));
+  r = sdrRun(ssb, fs, fc, 3000, "USB"); au = audioAnalyze(r.y, r.fs);
+  const usbF = au.f0, usbV = au.fund;
+  r = sdrRun(ssb, fs, fc, 3000, "LSB"); const al = audioAnalyze(r.y, r.fs);
+  ok(near(usbF, 1500, 0.5) && near(usbV, Math.SQRT1_2, 0.01) && near(al.f0, 700, 0.5) && near(al.fund, 0.5 * Math.SQRT1_2, 0.01) && al.thd < 0.01,
+     "sdr USB " + usbF.toFixed(2) + " Hz " + usbV.toFixed(4) + " V rms, LSB " + al.f0.toFixed(2) + " Hz " + al.fund.toFixed(4) + " V rms, THD " + (al.thd * 100).toFixed(3) + " %");
+  /* the other side band is rejected: the USB output with only the LSB tone */
+  const lo = Float64Array.from({ length: n }, (_, i) => Math.cos(2 * Math.PI * (fc - 700) * tt(i)));
+  r = sdrRun(lo, fs, fc, 3000, "USB");
+  const rmsU = Math.sqrt(r.y.reduce((s, v) => s + v * v, 0) / r.y.length);
+  ok(20 * Math.log10(rmsU / Math.SQRT1_2) < -60, "sdr USB rejects a tone 700 Hz below: " + (20 * Math.log10(rmsU / Math.SQRT1_2)).toFixed(1) + " dB");
+  ok(!!sdrRun(am.subarray(0, 300), fs, fc, 1000, "AM").err && !!sdrRun(am, fs, 600000, 10000, "AM").err, "sdr refuses too few samples and a frequency above fs/2");
+  const g = sdrGram(sdrRun(am, fs, fc + 3000, 10000, "AM").b, 64);
+  let kmax = 0;
+  for (let k = 0; k < g.N; k++) if (g.db[k] > g.db[kmax]) kmax = k;
+  ok(g.rows === 64 && near((kmax - g.N / 2) * 20000 / g.N, -3000, 20000 / g.N), "sdr spectrogram: " + g.N + " bins, carrier at " + ((kmax - g.N / 2) * 20000 / g.N).toFixed(0) + " Hz");
+  const rs = sdrResample(Float64Array.from({ length: 2000 }, (_, i) => Math.sin(2 * Math.PI * 1000 * i / 200000)), 200000, 48000);
+  ok(rs.length === 480 && near(rs[12], Math.sin(2 * Math.PI * 1000 * 12 / 48000), 0.01), "sdr resample 200k -> 48k: " + rs.length + " samples");
 }
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

@@ -17,6 +17,10 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   USB stick as a 16-bit WAV file (CH1 left, CH2 right; also `dsomod wave --wav`); the web
   Analyzer's **Audio** pane gives level, THD, THD+N, SNR, SINAD, ENOB, H2–H5 and CH2
   against CH1 (level, phase, correlation) for the samples in view, and saves them as WAV.
+* **SDR receiver** (feature `SDR`): the web Analyzer's **SDR** row demodulates AM, FM, USB
+  and LSB from the samples in view of one record (not live): tune by typing or by
+  clicking the FFT; carrier level and AM depth, FM carrier and deviation; a spectrogram
+  of the band and the demodulated signal; play it, save it as WAV, save the band as I/Q.
 
 ## 0.8.0 (not released yet)
 

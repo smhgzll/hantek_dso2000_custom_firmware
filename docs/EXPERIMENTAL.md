@@ -33,6 +33,7 @@ Uninstalling dsomod removes both files with `/etc/dsomod`.
 | Name | Feature | Where it shows |
 |---|---|---|
 | `AUDIO` | [Audio analyzer](#audio-analyzer) | Save/Recall → Save WAV; web Analyzer → Audio |
+| `SDR` | [SDR receiver](#sdr) | web Analyzer → SDR, under the FFT |
 
 For developers:
 * The list is `g_features` in
@@ -69,7 +70,7 @@ record is read out over phoenix's SCPI path between acquisitions
 |---|---|---|
 | Audio analyzer | yes, from records | done: [AUDIO](#audio-analyzer) |
 | USB audio | as a USB sound card: only with a kernel package; as an audio stream from the scope: no | not done; see [USB audio](#usb-audio) |
-| SDR | offline, on one record | planned: web Analyzer → SDR |
+| SDR | offline, on one record | done: [SDR](#sdr) |
 | Analog TV | offline, one composite video frame from one record | planned: web Analyzer → TV |
 | Curve tracer | yes, with the generator (D models) and a resistor | planned: Wave Gen → Curve Tracer |
 | Segmented memory | in software: one record per trigger, with dead time between them | planned: Acquire → Segments |
@@ -145,3 +146,69 @@ too few periods, two channels 6 dB and 30° apart, and the WAV layout.
 
 Not done: a frequency sweep (that is [Bode Plot](BODE.md)), weighting filters (A, C),
 averaging over several records.
+
+## SDR
+
+Feature `SDR`. The web page's Analyzer gets an **SDR** row under the FFT: a receiver for
+AM, FM and single side band (USB, LSB) that works on the samples in view of one record.
+
+It is not a live radio. A record holds a few milliseconds of signal at the rates that
+radio needs (4M points at 250 MSa/s is 16 ms), and the scope does not acquire while the
+record is read. So each record is demodulated on its own: you see and hear what was on
+the air during that record, as often as you read one. There is no antenna input or
+preamplifier: the signal must reach the 8-bit ADC at a few divisions to be demodulated
+with little noise, which means a signal generator, a test transmitter or a strong local
+source, not a weak station off an antenna. The front end's bandwidth and the sample rate
+limit the frequency: below half the sample rate, and below the model's bandwidth.
+
+**Use:**
+1. Read a record whose sample rate is at least 2.5 times the frequency to receive, and
+   which holds the samples, not a min/max overview (Samples: up to 1M, or zoom in).
+2. Pick the source (CH1 or CH2), type the frequency (`455k`, `10.7M`) or click the FFT:
+   a click tunes to the nearest peak, **Peak** to the strongest one. The FFT shows the
+   tuned band in orange.
+3. Pick the bandwidth and the mode. AM and FM take the band around the frequency, USB
+   the band above it, LSB the band below it.
+
+The row then shows what was measured:
+
+| Mode | Values |
+|---|---|
+| AM | carrier level (rms), modulation depth (from the 1st and 99th percentiles of the envelope) |
+| FM | carrier frequency and peak deviation. With one modulating tone: the mean frequency over whole periods of the tone and the tone's peak, so the result does not depend on where the record cuts the tone; otherwise the middle and half the width of the frequency's range (0.5th to 99.5th percentile) |
+| USB, LSB | level of the demodulated signal (rms) |
+| all | the strongest tone of the demodulated signal and its THD, when there are at least 256 samples; how many samples, at what rate, how long |
+
+The plot shows the tuned band as a spectrogram (frequency across, time down; the band's
+edges in orange) and the demodulated signal under it. **Play** plays the demodulated
+signal (resampled to 48 kHz when its rate is outside 8–96 kHz; **loop** repeats it).
+**WAV** saves it as a 16-bit mono WAV file. **I/Q** saves the tuned band as a 16-bit
+stereo WAV file, I left and Q right, at the band's sample rate. Its name ends in
+`_<centre>Hz_IQ.wav` and its comment gives the centre, the rate and the volts per count.
+
+**How it works** (`sdrDdc`, `sdrDemod`, `sdrRun` in the page): the samples are multiplied by
+a complex oscillator at the frequency (the middle of the side band for USB and LSB),
+low-passed to half the bandwidth by a Blackman-windowed sinc of 32 × D + 1 taps (shorter
+when the view is short) and every D-th sample is kept, D being the largest that keeps the
+new rate at least twice the bandwidth. AM is the magnitude of the result, FM the phase
+difference of successive samples, USB and LSB the real part after shifting the side band
+back. Everything runs in the browser: 4M samples take about one second on a desktop PC.
+
+Tested in the emulator: CH1 from the generator playing an arbitrary waveform that holds
+a modulated carrier, 1 ms/div, 4K memory, 250 kSa/s:
+
+| Signal in ARB3 | Settings | Result | Expected |
+|---|---|---|---|
+| AM: 50 carrier periods per table, depth 0.5, generator 1 kHz, 1.52 Vpp | 50 kHz, 10 kHz, AM | carrier 354 mV rms, depth 50.0 %, tone 1 kHz (THD 0.7 %) | 358 mV, 50 %, 1 kHz |
+| FM: 50 carrier periods, β = 5, 1 kHz | 48, 50 and 52 kHz, 30 kHz, FM | carrier 50.001 kHz, deviation ±5 kHz, tone 1 kHz, the same at all three settings | 50 kHz, ±5 kHz |
+| Two tones, 103 and 99 periods (the second at half amplitude), 500 Hz | 50 kHz, 3 kHz, USB / LSB | 354 mV / 176 mV rms; the other tone outside the band in the spectrogram | 358 mV, 179 mV |
+| the same | WAV, I/Q | mono 20,833 Hz and stereo 20,833 Hz files, 302 frames, comments as above | |
+
+With 4K records only 74 samples are left at 3 kHz bandwidth: too few for the tone
+analysis, which needs 256. `make test-web` checks the receiver with synthetic signals at
+1 MSa/s: AM depth and carrier, FM deviation and offset (also tuned 2 kHz off, and from an
+8-bit record as the emulator makes it), USB and LSB tones, the other side band at least
+60 dB down (79 dB measured), the spectrogram, the resampler.
+
+Not done: continuous reception (the nearest is the Analyzer's Auto read every 2 s: the
+SDR row follows each record), a squelch, noise reduction, digital modes.
