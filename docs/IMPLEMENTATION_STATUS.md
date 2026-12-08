@@ -267,6 +267,19 @@ script (7 minutes, 156 MB on the emulated stick).
   ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#results-web-page-suniv-emulator-2026-12-08)).
 * `make test-web`: the page's pure functions passed (DSOW parser, FFT, statistics,
   expressions, Arb helpers, DSOL parser, the logic decoders, VCD and `.sr` writers).
+* **Package:** `dso3kb_dsomod_0.8.0.upk` installed from the USB stick through `emu-update`
+  over 0.7.0 (with development builds of `dsomod` copied in by hand). After the reboot:
+  `dsomod` and `nograb.so` with the build's MD5, version 0.8.0. `make test-native`: all
+  12 checks passed, 23 items loaded. With the installed package:
+  * the SDK read the record (4,000 points a channel) and phoenix's measurements, wrote
+    sin³ to ARB3 and read it back (largest difference 0.0004, one 12-bit step);
+  * the Analyzer tab read the record in 0.7 s, and its FFT put sin³'s H3 9.3 dB below the
+    fundamental (9.54 dB in theory);
+  * after a restart with the virtual analyzer instead of the stick: 24 MHz captures with
+    `7f` through the SDK and the Logic tab matched the pattern, SPI decoded `9F 5A`, Stop
+    freed the analyzer, and 20 SDK captures in a row all succeeded. Before a fix in this
+    version, 4 of 40 requests sent right after the previous answer got `409`: the lock
+    was freed only when the request's process ended.
 
 ### Test results, 0.7.0 additions
 

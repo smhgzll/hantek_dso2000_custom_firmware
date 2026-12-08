@@ -120,7 +120,7 @@ Left in phase 5: real-scope tests of everything above (the generator's real outp
 arbitrary waveforms in particular), records over 4K points in the emulator, acquire
 additions.
 
-### Phase 6: web analyzer (done in the emulator)
+### Phase 6: web analyzer (done in the emulator, version 0.8.0)
 
 Binary waveform API, waveform drawing in the browser, FFT, waterfall, virtual channels,
 reports, an SDK, an editor for the arbitrary waveforms; and the web logic analyzer left
