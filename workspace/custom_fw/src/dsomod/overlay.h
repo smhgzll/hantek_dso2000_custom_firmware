@@ -16,14 +16,14 @@
 
 #define OVL_PATH    "/tmp/dsomod-overlay"
 #define OVL_MAGIC   0x314c564fu          /* "OVL1" */
-#define OVL_PANELS  4
+#define OVL_PANELS  5
 #define OVL_LINES   12
 #define OVL_COLS    48
 #define OVL_SERIES  4
 #define OVL_PTS     400
 #define OVL_LABELS  16
 
-enum { OVL_P_MEAS, OVL_P_GRAPH, OVL_P_USER, OVL_P_HARM }; /* panel numbers */
+enum { OVL_P_MEAS, OVL_P_GRAPH, OVL_P_USER, OVL_P_HARM, OVL_P_ARB }; /* panel numbers */
 enum { OVL_TL, OVL_TR, OVL_BL, OVL_BR };                 /* text box corner */
 enum { OVL_BOX_NONE, OVL_BOX_DIM, OVL_BOX_SOLID };       /* box background */
 

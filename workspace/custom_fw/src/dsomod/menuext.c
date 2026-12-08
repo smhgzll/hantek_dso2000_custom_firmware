@@ -71,7 +71,7 @@ int phook_in_phoenix(void) HIDDEN;
 static const char *const MENU_DIRS[] = { "/usr/share/dsomod/menu.d", "/etc/dsomod/menu.d" };
 
 #define MAX_ITEMS   32
-#define MAX_UNITS   8
+#define MAX_UNITS   16
 #define MAX_ARGS    16
 #define CMD_MS      3000
 #define OUT_MAX     400
@@ -574,10 +574,18 @@ static int run_item(int idx, void *item)
     if (rc == -2) show(timed_out);
     else if (rc == 127 && !*msg) show(not_found);
     else show(msg);
-    /* choice items show what really happened (the command may refuse) */
-    if (it->type == T_CHOOSE) {
-        int u = unit_of_state(it);
-        if (u >= 0) A.set_focus(item, u);
+    /* choice items show what really happened (the command may refuse); the
+     * command may also change what other choice items of the menu show
+     * (Arb Slot sets Arb Shape) */
+    void *menu = NULL;
+    for (int i = 0; i < g_nlive; i++)
+        if (g_live[i].item == item) { menu = g_live[i].menu; break; }
+    for (int i = 0; i < g_nlive; i++) {
+        if (g_live[i].item != item && (!menu || g_live[i].menu != menu)) continue;
+        const struct ext_item *o = &g_items[g_live[i].idx];
+        if (o->type != T_CHOOSE) continue;
+        int u = unit_of_state(o);
+        if (u >= 0 && u != A.get_focus(g_live[i].item)) A.set_focus(g_live[i].item, u);
     }
     return 0;
 }

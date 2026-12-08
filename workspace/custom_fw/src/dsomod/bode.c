@@ -239,6 +239,8 @@ static int bode_alive(void)
     return busy;
 }
 
+int bode_busy(void) { return bode_alive(); }     /* arb.c: a sweep owns the generator */
+
 static int bode_range(void)
 {
     conf_t c = {0};

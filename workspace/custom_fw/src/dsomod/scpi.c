@@ -47,6 +47,8 @@ int scpi_open(void)
     return fd;
 }
 
+static int ask_line(int fd, const char *line, size_t n, char **out, size_t *outlen, int timeout_ms);
+
 /* one command on an open connection; the answer in *out (malloc'd, 0 ended) */
 int scpi_ask(int fd, const char *cmd, size_t n, char **out, size_t *outlen, int timeout_ms)
 {
@@ -56,9 +58,39 @@ int scpi_ask(int fd, const char *cmd, size_t n, char **out, size_t *outlen, int 
     if (!line) return SCPI_FAIL;
     memcpy(line, cmd, n); line[n] = '\n';
     for (size_t i = 0; i < n; i++) if (line[i] == '\n' || line[i] == '\r') line[i] = ' ';
-    ssize_t w = send(fd, line, n + 1, MSG_NOSIGNAL);
+    int rc = ask_line(fd, line, n + 1, out, outlen, timeout_ms);
     free(line);
-    if (w != (ssize_t)(n + 1)) return SCPI_FAIL;
+    return rc;
+}
+
+/* "HEAD #<d><len><data>\n": a command with a binary block (IEEE 488.2
+ * definite length), sent as it is; nograb.so takes the block whole */
+int scpi_ask_block(int fd, const char *head, const void *data, size_t dlen,
+                   char **out, size_t *outlen, int timeout_ms)
+{
+    *out = NULL; *outlen = 0;
+    char pre[96], num[16];
+    int nd = snprintf(num, sizeof num, "%zu", dlen);
+    int np = snprintf(pre, sizeof pre, "%s #%d%s", head, nd, num);
+    if (np <= 0 || (size_t)np >= sizeof pre) return SCPI_FAIL;
+    char *line = malloc((size_t)np + dlen + 1);
+    if (!line) return SCPI_FAIL;
+    memcpy(line, pre, (size_t)np);
+    memcpy(line + np, data, dlen);
+    line[np + dlen] = '\n';
+    int rc = ask_line(fd, line, (size_t)np + dlen + 1, out, outlen, timeout_ms);
+    free(line);
+    return rc;
+}
+
+static int ask_line(int fd, const char *line, size_t n, char **out, size_t *outlen, int timeout_ms)
+{
+    *out = NULL; *outlen = 0;
+    for (size_t at = 0; at < n; ) {
+        ssize_t w = send(fd, line + at, n - at, MSG_NOSIGNAL);
+        if (w <= 0) return SCPI_FAIL;
+        at += (size_t)w;
+    }
     size_t cap = 0, len = 0;
     char *buf = NULL;
     for (;;) {

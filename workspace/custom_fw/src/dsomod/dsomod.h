@@ -151,6 +151,8 @@ int  cmd_web(int argc, char **argv);
 int  scpi_call(const char *cmd, size_t n, char **out, size_t *outlen, int timeout_ms);
 int  scpi_open(void);                    /* fd, or SCPI_NOSOCK */
 int  scpi_ask(int fd, const char *cmd, size_t n, char **out, size_t *outlen, int timeout_ms);
+int  scpi_ask_block(int fd, const char *head, const void *data, size_t dlen,
+                    char **out, size_t *outlen, int timeout_ms);
 const char *scpi_strerror(int rc);
 int  scpi_available(void);
 int  cmd_scpi(int argc, char **argv);
@@ -292,6 +294,11 @@ int  harm_switch(const char *v);         /* Math > Harmonics: 0 off, 1 CH1, 2 CH
 int  cmd_bode(int argc, char **argv);
 int  bode_switch(const char *v);         /* Wave Gen > Bode Plot Off/On */
 int  bode_set_range(const char *v);
+int  bode_busy(void);                    /* a sweep is running */
+
+/* ------------------------------------------------------------------ arb.c */
+int  cmd_arb(int argc, char **argv);
+int  arb_native(const char *what, const char *v);   /* the Wave Gen items */
 
 /* ------------------------------------------------------------------ logger.c */
 int  cmd_logger(int argc, char **argv);

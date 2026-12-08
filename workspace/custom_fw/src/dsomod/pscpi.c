@@ -23,7 +23,27 @@
  * Protocol: the client sends one command line ending in '\n'; the answer
  * comes back as chunks <u32 length, little endian><bytes>, ended by a chunk
  * of length 0. A client that gets no end chunk (connection closed) means
- * phoenix is not ready.
+ * phoenix is not ready. A definite-length block in a command ("#<d><len>"
+ * then len bytes, IEEE 488.2) is taken whole, newlines included; a command
+ * is at most CMD_MAX bytes.
+ *
+ * DDS:ARB:DAC16:BIN (0x8c668) appends its block to a buffer of 8192 bytes
+ * (offset at 0x9aa440 + 0x920, buffer at 0x9aad64) and, once the offset
+ * reaches 8192, turns it into the current arb slot's 4096 samples. It does
+ * not check the length: a block that goes past 8192 overwrites what follows
+ * the buffer. Here a line that holds "DAC16:BIN" is refused (it does not
+ * run, the answer is empty) when the block after it is longer than 8192,
+ * when it is there twice, when no well-formed block follows it, or when
+ * ACHECK did not match. Otherwise the offset is set back to 0 when the
+ * block would not fit (a transfer left unfinished earlier). dsomod arb
+ * sends all 8192 bytes in one block, so it always starts at 0. phoenix's
+ * own USB path (/dev/usb_tmc) has no such check.
+ *
+ * "#CAPS" (not SCPI) answers what this file can do, one word each:
+ * "blocks" (definite-length blocks are taken whole) and "arb" (the
+ * DAC16:BIN guard is on: phoenix's handler is the expected one). An older
+ * nograb.so passes "#CAPS" to phoenix, which answers nothing: dsomod arb
+ * sends no block then.
  *
  * "#MEAS" (not SCPI) returns all automatic measurements at once, for the web
  * page's Measure panel. phoenix's own :MEASure:CHANnel<n>:ITEM? takes about
@@ -148,6 +168,20 @@ static const struct { uint32_t at, word; } MCHECK[] = {
     { 0x9338c, 0xe5983204 }, { 0x93390, 0xe1c380d0 },
 };
 
+/* ---- phoenix 20250418: DDS:ARB:DAC16:BIN (see above) */
+#define A_OFFSET  (0x9aa440u + 0x920)  /* int: bytes received so far */
+#define A_BUF     8192
+static const struct { uint32_t at, word; } ACHECK[] = {
+    /* the table entry: "DDS:ARB:DAC16:BIN" -> 0x8c668 */
+    { 0xce37c, 0x000ce3d4 }, { 0xce380, 0x0008c668 },
+    /* r6 = 0x9aa440; r4 = 0x9aad64; r5 = [r6 + 0x920]; memcpy(r4 + r5, block, n);
+     * [r6 + 0x920] = r5 + n; if ([r6 + 0x920] >= 8192) convert, [+0x920] = 0 */
+    { 0x8c668, 0xe92d40f0 }, { 0x8c66c, 0xe59f6098 }, { 0x8c684, 0xe59f4084 },
+    { 0x8c68c, 0xe5965920 }, { 0x8c69c, 0xebfe3803 }, { 0x8c6ac, 0xe5865920 },
+    { 0x8c6b4, 0xe596e920 }, { 0x8c6b8, 0xe35e0a02 }, { 0x8c6f8, 0xe5823920 },
+    { 0x8c70c, 0x009aa440 }, { 0x8c710, 0x009aad64 }, { 0x8c718, 0x009acd62 },
+};
+
 typedef void *(*pop_fn)(void);
 typedef void (*free_fn)(void *);
 typedef void (*drain_fn)(void);
@@ -161,10 +195,11 @@ typedef int (*thread_fn)(unsigned long *, const void *, void *(*)(void *), void 
 typedef int (*detach_fn)(unsigned long);
 
 #define SOCK_NAME "dsomod-scpi"
-#define CMD_MAX   4096
+#define CMD_MAX   16384
 
 static int g_cfd = -1;                 /* client of the command being run */
 static int g_meas_ok;                  /* MCHECK matched */
+static int g_arb_ok;                   /* ACHECK matched */
 static int g_meas_on;                  /* we set M_FLAG */
 static long long g_meas_at;            /* last "#MEAS", ms */
 
@@ -194,12 +229,47 @@ static int scpi_out(void *self, const char *buf, int len)
     return 0;
 }
 
+/* A line with "DAC16:BIN" anywhere in it (any case; the bytes are searched,
+ * not parsed: a quoted string or a command after ';' cannot hide it): the
+ * length of the block that follows it; -1: no such text; A_BUF + 1 (refuse):
+ * it is there twice, or not followed by a well-formed "#<d><len>" block. */
+static int arb_block(const char *cmd, int n)
+{
+    static const char H[] = "DAC16:BIN";
+    int h = -1;
+    for (int k = 0; k + 9 <= n; k++) {
+        int j = 0;
+        while (j < 9 && (cmd[k + j] & ~32) == (H[j] & ~32)) j++;
+        if (j < 9) continue;
+        if (h >= 0) return A_BUF + 1;
+        h = k;
+    }
+    if (h < 0) return -1;
+    int i = h + 9;
+    while (i < n && (cmd[i] == ' ' || cmd[i] == '\t')) i++;
+    if (i + 2 > n || cmd[i] != '#' || cmd[i + 1] < '1' || cmd[i + 1] > '9') return A_BUF + 1;
+    int d = cmd[i + 1] - '0', len = 0;
+    for (int k = 0; k < d; k++) {
+        char c = i + 2 + k < n ? cmd[i + 2 + k] : 0;
+        if (c < '0' || c > '9') return A_BUF + 1;
+        len = len * 10 + (c - '0');
+        if (len > A_BUF) return A_BUF + 1;
+    }
+    return len;
+}
+
 /* one command (NUL-terminated, ends in '\n'); 0 = ran, -1 = phoenix not ready */
 static int run(int cfd, const char *cmd, int n)
 {
+    int arb = arb_block(cmd, n);
+    if (arb > A_BUF || (arb >= 0 && !g_arb_ok)) return 0;   /* could overflow phoenix's buffer */
     void *ev = ((evsrc_fn)P_EVSRC)();
     if (!ev) return -1;
     ((lock_fn)P_LOCK)(ev);
+    if (arb >= 0) {
+        volatile int *off = (volatile int *)A_OFFSET;
+        if (*off < 0 || *off > A_BUF || *off + arb > A_BUF) *off = 0;   /* left over */
+    }
     if (!*(void *volatile *)(SCPI_G + 0x64) && !*(volatile uint8_t *)SCPI_INITED) {
         *(volatile uint8_t *)SCPI_INITED = 1;            /* what phoenix does for USB */
         ((init_fn)SCPI_INIT)();
@@ -302,6 +372,32 @@ static int meas(int c, const char *args)
     return send_chunk(c, out, n);
 }
 
+/* where the command at buf[0..have) ends: the index of its '\n', have if it
+ * is not complete yet, -1 if it is longer than CMD_MAX. A definite-length
+ * block "#<d><len>" is skipped whole. */
+static int line_end(const char *buf, int have)
+{
+    int e = 0;
+    while (e < have && buf[e] != '\n') {
+        if (buf[e] == '#' && e + 1 < have && buf[e + 1] >= '1' && buf[e + 1] <= '9') {
+            int d = buf[e + 1] - '0', len = 0, k;
+            if (e + 2 + d > have) return e + 2 + d > CMD_MAX ? -1 : have;
+            for (k = 0; k < d && buf[e + 2 + k] >= '0' && buf[e + 2 + k] <= '9'; k++) {
+                len = len * 10 + (buf[e + 2 + k] - '0');
+                if (len > CMD_MAX) return -1;
+            }
+            if (k == d) {                                /* a block: skip its bytes */
+                e += 2 + d + len;
+                if (e > CMD_MAX) return -1;
+                if (e >= have) return have;
+                continue;
+            }
+        }
+        e++;
+    }
+    return e < CMD_MAX ? e : -1;
+}
+
 static void serve(int c)
 {
     static char buf[CMD_MAX + 1], cmd[CMD_MAX + 2];
@@ -313,8 +409,8 @@ static void serve(int c)
         if (k <= 0) return;
         have += k;
         for (;;) {
-            int e = 0;
-            while (e < have && buf[e] != '\n') e++;
+            int e = line_end(buf, have);
+            if (e < 0) return;                           /* too long: drop the client */
             if (e == have && have < CMD_MAX) break;          /* line not complete yet */
             int len = e < have ? e + 1 : have;
             if (len < 1 || len > CMD_MAX) return;
@@ -327,6 +423,9 @@ static void serve(int c)
             if (cmd[0] == '#' && cmd[1] == 'M' && cmd[2] == 'E' && cmd[3] == 'A' && cmd[4] == 'S' &&
                 (cmd[5] == '\n' || cmd[5] == ' ')) {
                 if (meas(c, cmd + 5)) return;
+            } else if (cmd[0] == '#' && cmd[1] == 'C' && cmd[2] == 'A' && cmd[3] == 'P' && cmd[4] == 'S' &&
+                       cmd[5] == '\n') {
+                if (g_arb_ok ? send_chunk(c, "blocks arb\n", 11) : send_chunk(c, "blocks\n", 7)) return;
             } else if (run(c, cmd, len)) return;             /* not ready: no end chunk */
             if (send_chunk(c, NULL, 0)) return;
             if (!have) break;
@@ -382,6 +481,9 @@ __attribute__((visibility("hidden"))) void pscpi_start(void)
     g_meas_ok = 1;
     for (size_t i = 0; i < sizeof MCHECK / sizeof MCHECK[0]; i++)
         if (*(const volatile uint32_t *)MCHECK[i].at != MCHECK[i].word) g_meas_ok = 0;
+    g_arb_ok = 1;
+    for (size_t i = 0; i < sizeof ACHECK / sizeof ACHECK[0]; i++)
+        if (*(const volatile uint32_t *)ACHECK[i].at != ACHECK[i].word) g_arb_ok = 0;
     unsigned long tid;
     if (((thread_fn)P_THREAD)(&tid, NULL, scpi_main, NULL) == 0) ((detach_fn)P_DETACH)(tid);
 }

@@ -113,6 +113,48 @@ state = /tmp/dsomod-bode.state SHOWN
 default = 0
 exec = /usr/bin/dsomod native bode {}
 
+# Wave Gen > Arb Slot: which of the generator's ARB1-ARB4 the next three
+# items write (dsomod arb; docs/AWG.md). Only chooses; the message says what
+# the slot holds.
+item
+menu = dds_menu.xml
+type = choose
+text = Arb Slot
+units = ARB1,ARB2,ARB3,ARB4
+values = 1,2,3,4
+state = /etc/dsomod/arb.conf SLOT
+default = 1
+exec = /usr/bin/dsomod native arb-slot {}
+
+# Wave Gen > Arb Shape: a built-in shape into the slot. It is written once the
+# item rests for 1.2 s, and Wave becomes that ARB. "-": the slot is left as it
+# is (or holds something that is not one of these shapes).
+item
+menu = dds_menu.xml
+type = choose
+text = Arb Shape
+units = -,Sinc,Gauss,Lorentz,Exp Fall,Half Rect,Full Rect,Trapezoid,Stairs,Damped,Cardiac,AM,Sine+H3
+values = -,sinc,gauss,lorentz,expfall,halfrect,fullrect,trapezoid,stairs,damped,cardiac,am,sineh3
+state = /etc/dsomod/arb.conf SHAPE
+default = -
+exec = /usr/bin/dsomod native arb-shape {}
+
+# Wave Gen > CH1 to Arb: one period of CH1's record into the slot; the
+# generator's frequency, amplitude and offset are set to match
+item
+menu = dds_menu.xml
+type = button
+text = CH1 to Arb
+exec = /usr/bin/dsomod native arb-capture
+
+# Wave Gen > USB to Arb: /mnt/udisk/arbN.csv (N = the slot) into the slot,
+# one value per line
+item
+menu = dds_menu.xml
+type = button
+text = USB to Arb
+exec = /usr/bin/dsomod native arb-usb
+
 # Wave Gen > Bode Range: the sweep's frequencies (10 points per decade)
 item
 menu = dds_menu.xml
