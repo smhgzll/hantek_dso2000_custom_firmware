@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.0 (not released yet)
+
+Phase 5 of the [roadmap](docs/ROADMAP.md): more instruments, in progress. Tested in the
+suniv emulator only.
+
+### Added
+
+* **Overlay**: dsomod can draw text boxes and graphs into phoenix's wave area, under
+  phoenix's menus (`nograb.so` hooks `anolis_wave_plot_foregroud`). It stays off if
+  libanolis is not the expected one. `dsomod overlay text|clear|show|selftest` for scripts.
+  See [docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#the-overlay-povlc).
+* **Measure → Logger** and **Log Every** (second page of the Measure menu): the
+  measurements on the screen, a CSV row every 1–60 s, to `dsomod_log_NNN.csv` on the USB
+  stick. Rows only while the scope runs (one more when it stops); a new file when the
+  measurements change; the overlay shows the file and the rows; a pulled stick ends the
+  logger at once so that phoenix can unmount it. `dsomod logger` from a console. See
+  [docs/LOGGER.md](docs/LOGGER.md).
+
+### Changed
+
+* `#MEAS` (`nograb.so`'s fast measurement command) ends its answer with the list of
+  measurements on the screen. The web page ignores the extra bytes.
+
 ## 0.6.0 (not released yet)
 
 Phase 4 of the [roadmap](docs/ROADMAP.md): the logic analyzer. Tested in the suniv

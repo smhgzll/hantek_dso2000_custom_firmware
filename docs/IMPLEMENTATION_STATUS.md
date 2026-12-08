@@ -57,6 +57,8 @@ Last updated for version 0.6.0 (not released yet).
 | USB logic analyzer, D0–D7 (FX2 + fx2lafw): capture, edge trigger, zoom ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) | Decode → Logic Analyzer (own screen); `dsomod la` | yes (virtual analyzer `usb-fx2la`; a real Saleae Logic clone passed through) | not yet (the real clone works on a PC up to 24 MHz) | 60-dsomod |
 | UART, I2C, SPI decoding of analyzer captures | the analyzer screen; `dsomod la decode` | yes | not yet | 60-dsomod |
 | Analyzer captures for PulseView (`.sr`), `.vcd`, `.csv` | the analyzer screen → Save to USB; `dsomod la capture -o` | yes (opened with sigrok-cli 0.7.2, PulseView's library) | not yet | 60-dsomod |
+| Overlay: text and graphs drawn into phoenix's wave area ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-overlay-povlc)) | used by the logger; `dsomod overlay` | yes (selftest: text box and graph; phoenix's menus stay on top) | not yet | 60-dsomod |
+| Measurement logger: the screen's measurements → CSV on the USB stick ([LOGGER.md](LOGGER.md)) | Measure → Logger, Log Every (page 2); `dsomod logger` | yes | not yet | 60-dsomod |
 
 ### Notes on the new items
 
@@ -231,6 +233,24 @@ script (7 minutes, 156 MB on the emulated stick).
   checks passed, Utility → Gen Cal included (exit 0); the first Network change took the
   expected two presses.
 
+### Test results, 0.7.0 additions (so far)
+
+2026-12-08, suniv emulator, with a USB stick image.
+
+* **Overlay:** `dsomod overlay selftest` drew its text box at the top right and its graph
+  at the bottom left of the wave area; an open Utility menu stayed on top of both, and
+  `dsomod overlay clear all` removed them.
+* **Logger:** Measure → Logger On wrote `dsomod_log_001.csv` with one column per ticked
+  measurement and a row every second; the item showed On, the overlay the file and row
+  count. Log Every changed to 2 s from the menu (`logger.conf`), Logger Off ended it with
+  the message `Logger off: 50 rows in dsomod_log_002.csv` and took the overlay away.
+* A measurement added over SCPI (`ITEM? PDUTy` adds it to the screen's list in phoenix)
+  started a new file with the new column.
+* STOP: one more row after the scope stopped, then none (overlay `scope stopped`).
+* The stick pulled while logging (`usb-unplug`), rows every 60 s: the logger stopped
+  within 2 s with `Logger stopped: USB stick removed`, and phoenix's unmount then worked.
+  Before the fix, the open file kept the stick mounted and phoenix's unmount failed.
+
 ### Test results, 0.6.0 additions
 
 2026-12-08, suniv emulator, with the virtual FX2 analyzer. Details and numbers are in
@@ -293,12 +313,12 @@ first known obstacle are noted.
 
 | Feature | Planned place | Known obstacle |
 |---|---|---|
-| D0–D7 in phoenix's wave area, next to CH1/CH2 | Decode | the analyzer has its own screen ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)); drawing into phoenix's wave area needs a rendering hook |
+| D0–D7 in phoenix's wave area, next to CH1/CH2 | Decode | the analyzer has its own screen ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)); the overlay can draw into the wave area now, but capturing while phoenix runs and lining the samples up with phoenix's time base are not done |
 | More protocol decoders | Decode / Trigger | phoenix's decoder code is not mapped yet |
 | FFT / DSP extensions | Math | no FPU (soft float, 408 MHz); phoenix's FFT path is not mapped |
 | Bode plot / frequency response | Generator (AWG) | needs control of the generator and timed measurements; the 2D models only |
 | Persistence, segmented capture | Acquire / Display | FPGA capture model not known beyond what the emulator needs |
-| Measurement statistics, data logger, pass/fail additions | Measure | the measurement frame layout is known (`#MEAS`); the UI is not done |
+| Pass/fail additions | Utility → Pass/Fail | phoenix has its own pass/fail test (mask, messages, stop on fail); what to add is not decided |
 | AWG waveform editor | Generator | phoenix's arbitrary-wave file format not studied |
 | Trigger and cursor additions | Trigger / Cursor | FPGA trigger registers beyond edge are not known |
 | Community USB fix | separate package | studied, not built; see [COMMUNITY_MODS.md](COMMUNITY_MODS.md). It deletes user data; a narrower fix needs someone with the problem to test it. |
@@ -308,7 +328,6 @@ first known obstacle are noted.
 | External ESP32 / RP2040 | — | no work yet |
 | Multi-device | — | no work yet |
 | Overclock profiles | dsomod menu → Overclock | — |
-| Overlay drawing over phoenix | any menu | no rendering hook yet; needed by several features above |
 
 ## Credits
 

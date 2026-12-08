@@ -91,7 +91,7 @@ dongles for the new drivers.
 |---|---|
 | FX2 capture | done: `dsomod la`, fx2lafw (sigrok, GPL) loaded into the analyzer, Linux usbfs without libusb; 20 kHz – 24 MHz, edge and level triggers, pre-trigger ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) |
 | Decode menu integration | done: Decode → Logic Analyzer in each decode type's menu |
-| D0–D7 | done on the analyzer's own screen; not in phoenix's wave area (no rendering hook) |
+| D0–D7 | done on the analyzer's own screen; not in phoenix's wave area (the overlay of 0.7.0 can draw there; not done) |
 | Protocols | UART, I2C, SPI on the screen and in `dsomod la decode` |
 | PulseView | `.sr` files on the USB stick; no live connection |
 | Virtual analyzer in QEMU | done: `FX2LA=1` / `realtime`, a known pattern, `fx2la_check.py` |
@@ -100,10 +100,21 @@ dongles for the new drivers.
 Left in phase 4: a real analyzer on a real scope (and how fast the scope can read), D0–D7
 in phoenix's wave area, mixed analog/digital triggers.
 
-### Phase 5: more instruments
+### Phase 5: more instruments (in progress, version 0.7.0)
 
-Math/FFT, Bode plot, AWG editor, Acquire additions, persistence, measurement statistics,
-data logger, pass/fail.
+Some of these phoenix already has. dsomod adds only what is missing.
+
+| Item | State |
+|---|---|
+| Overlay (needed by several items) | done: text and graphs in phoenix's wave area ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-overlay-povlc)) |
+| Data logger | done: Measure → Logger, CSV on the USB stick ([LOGGER.md](LOGGER.md)) |
+| Measurement statistics | phoenix has it: Measure → Statistics (Cur, Avg, Max, Min, Rmse of the first measurement); nothing added |
+| Pass/fail | phoenix has it: Utility → Pass/Fail; nothing added |
+| Math/FFT | phoenix has + − × ÷ and FFT (6 windows, Vrms or dB); additions such as harmonics and THD: not done |
+| Acquire additions | phoenix has Normal, Average, Peak, High resolution, 4K–8M points; nothing planned yet |
+| Persistence | not in phoenix's Display menu; not done |
+| Bode plot | not done |
+| AWG editor | phoenix has the slots arb1–arb4; an editor: not done |
 
 ### Phase 6: web analyzer
 
@@ -115,5 +126,5 @@ reports, an SDK.
 SDR, analog TV, USB audio, curve tracer, external ESP32/RP2040, several scopes together,
 segmented memory, a plugin platform.
 
-Phases 3–7 have not been started. Each phase will be split into features that can be
+Phases 6 and 7 have not been started. Each phase will be split into features that can be
 released on their own.
