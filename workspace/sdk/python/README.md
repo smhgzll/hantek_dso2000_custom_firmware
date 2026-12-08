@@ -1,0 +1,94 @@
+# dsomod_web: the scope's web API from Python
+
+`dsomod_web.py` is one file that uses only Python's standard library (Python 3.8 or
+newer). It works with a Hantek DSO2000 that runs dsomod 0.8.0 or newer with the network
+kernel. The API it uses is described in [docs/WEB_API.md](../../../docs/WEB_API.md).
+
+Copy the file next to your script, or add this folder to `sys.path`.
+
+## Log in
+
+The user is `admin`. The password is the web page's password, which the scope's DSOMOD
+menu shows under Network. The command line tool takes it from `--password`, from the
+`DSOMOD_PASSWORD` environment variable, or from a prompt.
+
+The scope locks out an address for 30 s after a few wrong passwords.
+
+## From Python
+
+```python
+from dsomod_web import Scope
+
+s = Scope("192.168.1.50", password="...")      # "host:port" when it is not port 80
+
+w = s.wave()                    # the record in the scope's memory
+print(w.n, w.fs, w.channels)    # samples per channel, Sa/s, [1, 2]
+volts = w.volts(1)              # CH1 in volts
+t = w.times()                   # seconds from the first sample
+w.to_csv("rec.csv")
+
+w = s.wave(a=1000, b=2000)                  # a window of the record
+w = s.wave(pts=1000, max_points=1000)       # a 1000-point min/max overview if it is longer
+s.wave_raw("rec.bin")           # phoenix's own record file (workspace/tools/dsomod_wave.py)
+
+s.screenshot("screen.png")
+print(s.scpi(":TIMebase:SCALe?"))
+print(s.scpi_batch([":CHANnel1:SCALe?", ":CHANnel2:SCALe?"]))
+print(s.measure(1, ["FREQuency", "VPP", "RMS"]))    # phoenix's own measurements
+s.key("run")                    # a front panel key (KEYS); knobs: "tbase+", "multi-", ...
+```
+
+The arbitrary waveform generator is only on DSO2D models:
+
+```python
+import math
+from dsomod_web import ARB_N
+
+print(s.arb_status())                       # the ARB1..ARB4 slots and the built-in shapes
+v = s.arb_read(2)                           # 4096 values, -1..1 (-Amp/2..+Amp/2)
+v = s.arb_shape("gauss")                    # made by the scope, as Wave Gen > Arb Shape
+v = s.arb_formula("sin(2*pi*x)^3")          # made by the scope, as "dsomod arb write -e"
+s.arb_write(3, [math.sin(2 * math.pi * i / ARB_N) ** 3 for i in range(ARB_N)], name="sin^3")
+```
+
+`arb_write` takes any number of values from 2 upwards for one period and resamples them to
+4096. Values outside -1..1 are cut. Writing sets the generator's Wave to that slot. The
+generator's own Amp, Frequency and Offset settings apply to it.
+
+An error answer raises `ScopeError`. Its `status` attribute holds the HTTP status and its
+`message` attribute holds the scope's text.
+
+`status()` returns dsomod's status. That status includes the scope's serial number, so
+don't post its output.
+
+## Command line
+
+```
+dsomod_web.py SCOPE wave                      a summary of the record
+dsomod_web.py SCOPE wave --csv rec.csv        the record as CSV (time, volts)
+dsomod_web.py SCOPE wave --raw rec.bin        phoenix's own record file
+dsomod_web.py SCOPE screenshot screen.png
+dsomod_web.py SCOPE scpi ":TIMebase:SCALe?" ":CHANnel1:SCALe?"
+dsomod_web.py SCOPE meas -c 1 FREQuency VPP RMS
+dsomod_web.py SCOPE key run
+dsomod_web.py SCOPE arb status
+dsomod_web.py SCOPE arb read 2 arb2.csv
+dsomod_web.py SCOPE arb write 2 wave.csv --name "my wave"
+```
+
+## Examples
+
+| Script | What it does |
+|---|---|
+| [examples/spectrum.py](examples/spectrum.py) | the strongest frequencies of a channel (needs numpy) |
+| [examples/log_meas.py](examples/log_meas.py) | phoenix's measurements to CSV once a second |
+| [examples/arb_harmonics.py](examples/arb_harmonics.py) | a sum of harmonics into an ARB slot |
+
+## Limits
+
+- Each record read pauses the scope's acquisition and its screen for a moment. The scope
+  keeps reads at least 0.5 s apart.
+- `wave()` holds the whole answer in memory as Python lists. For a few million samples,
+  use `wave_raw()` and numpy instead.
+- Tested against the dsomod emulator (QEMU, 4K-point records). It has not been tested on
+  a real scope yet.

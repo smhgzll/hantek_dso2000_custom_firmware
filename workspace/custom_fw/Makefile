@@ -82,6 +82,10 @@ release:
 test-native:
 	$(ENGINE) exec dsomod-suniv python3 -u suniv/tests/native_menu.py
 
+# the web page's pure functions (needs node on the host)
+test-web:
+	node tests/web_page_test.js src/dsomod/web_index.html
+
 emu: dsomod
 	$(MAKE) -C emu
 
@@ -91,4 +95,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk upk backup restore gencal uninstall release test-native emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk upk backup restore gencal uninstall release test-native test-web emu shell clean
