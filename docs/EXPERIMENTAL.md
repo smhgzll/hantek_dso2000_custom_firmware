@@ -37,6 +37,7 @@ Uninstalling dsomod removes both files with `/etc/dsomod`.
 | `CURVE` | [Curve tracer](#curve-tracer) | Wave Gen → Curve Tracer, Curve R (page 4; D models) |
 | `SEGMENTS` | [Segmented memory](#segmented-memory) | Acquire → Segments; web Analyzer → Segments |
 | `TV` | [Analog TV](#analog-tv) | web Analyzer → TV, under the FFT |
+| `EXT` | [External module](#external-module) | Utility → Ext Module (page 3); web Info → External module |
 
 For developers:
 * The list is `g_features` in
@@ -67,7 +68,8 @@ record is read out over phoenix's SCPI path between acquisitions
   Mbit/s ([adding-drivers.md](adding-drivers.md#before-you-start)).
 * **No USB serial, USB audio or audio gadget drivers** in either kernel. Adding a driver
   means a new kernel, which only a separate, manually installed package may write
-  ([kernel.md](kernel.md)).
+  ([kernel.md](kernel.md)). A device can still be driven from user space through usbfs,
+  as the logic analyzer and the [external module](#external-module) are.
 
 | Item | Possible? | What dsomod does |
 |---|---|---|
@@ -77,7 +79,7 @@ record is read out over phoenix's SCPI path between acquisitions
 | Analog TV | offline, one composite video frame from one record, black and white | done: [TV](#analog-tv) |
 | Curve tracer | yes, with the generator (D models) and a resistor | done: [Curve tracer](#curve-tracer) |
 | Segmented memory | in software: one record per trigger, with dead time between them | done: [SEGMENTS](#segmented-memory) |
-| External ESP32 / RP2040 | yes, over TCP or USB (in user space) | planned: optional backend |
+| External ESP32 / RP2040 | yes, over TCP, or USB driven from user space (CDC-ACM and FTDI) | done: [EXT](#external-module), reference firmware and a simulator |
 | Several scopes | yes, from a PC, without a shared clock | done: [SDK tool](#several-scopes), no flag (nothing runs on the scope) |
 | Plugin platform | yes | planned |
 
@@ -441,6 +443,17 @@ the bars 1.02, 0.90, 0.71, 0.59, 0.42, 0.30, 0.12, 0.00 (expected 1, 0.886, 0.70
 400K or more.
 
 Not tested: a real video signal on a real scope, records of 400K and more, SECAM.
+
+## External module
+
+An ESP32 or RP2040 board on the front USB port or on Wi-Fi adds 3.3 V digital outputs and
+inputs, PWM, a frequency counter, pulses and readings (temperature, ADC pins) to the
+scope: Utility → **Ext Module** shows the readings in the wave area, the web page's Info
+tab sends commands, `dsomod ext` does both from the console. The module speaks a small
+line protocol; this repository has its reference firmware
+([`workspace/ext/firmware`](../workspace/ext/firmware)) and a simulator. Optional: nothing
+needs it. Tested with the simulator in the emulator only, over TCP and over an emulated
+FTDI adapter. Everything is in [EXT_MODULE.md](EXT_MODULE.md).
 
 ## Several scopes
 

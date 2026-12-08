@@ -1,0 +1,32 @@
+# dsomod external module protocol, version 1: test vectors (docs/EXT_MODULE.md).
+# One line each: the command | the answer, as a regular expression for the whole
+# line. Run in order against a module whose pins 0..7 are looped back: GPIO? n
+# answers what GPIO n,v set, FREQ? n the frequency PWM n set (0 when stopped).
+# Used by firmware/test/test_proto.cpp (the firmware's protocol code) and by
+# sim/dsomod_ext_sim.py --test (the simulator).
+HELLO? | DSOMOD-EXT 1 [!-~]+ [!-~]+
+CAPS? | READ,GPIO,PWM,FREQ,PULSE
+READ? | [A-Za-z0-9_]{1,12}=-?[0-9]+(\.[0-9]+)?( [!-~]+)?(;[A-Za-z0-9_]{1,12}=-?[0-9]+(\.[0-9]+)?( [!-~]+)?){0,7}
+GPIO 0,1 | OK
+GPIO? 0 | 1
+GPIO 0,0 | OK
+GPIO? 0 | 0
+GPIO 7,1 | OK
+GPIO? 7 | 1
+GPIO 8,1 | ERR .+
+GPIO 0,2 | ERR .+
+GPIO 0 | ERR .+
+GPIO? x | ERR .+
+PWM 1,1000,50 | OK
+FREQ? 1 | 1000
+PWM 1,25000,12.5 | OK
+FREQ? 1 | 25000
+PWM 1,0,0 | OK
+FREQ? 1 | 0
+PWM 1,1000,101 | ERR .+
+PWM 1,-5,50 | ERR .+
+PULSE 2,100 | OK
+PULSE 2,0 | ERR .+
+PULSE 2,1000001 | ERR .+
+FOO | ERR unknown command
+hello? | ERR unknown command

@@ -33,6 +33,20 @@ type = button
 text = Gen Cal
 exec = /usr/bin/dsomod gencal short
 
+# experimental (docs/EXT_MODULE.md): an ESP32 or RP2040 board on the front USB
+# port (or on Wi-Fi, EXT_LINK in dsomod.conf); On shows its readings at the
+# top left of the wave area, every second
+item
+menu = utility_menu.xml
+type = choose
+text = Ext Module
+units = Off,On
+values = 0,1
+state = /tmp/dsomod-ext.state SHOWN
+default = 0
+exec = /usr/bin/dsomod native ext {}
+feature = EXT
+
 # Save/Recall > Quick Save: the whole waveform record to the USB stick, fast
 # (dsomod wave --usb; docs/QUICK_FETCH.md). Runs in the background; a message
 # says when the file is written.

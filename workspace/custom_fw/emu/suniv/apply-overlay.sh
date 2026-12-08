@@ -77,6 +77,9 @@ CONFIG_USB_HUB=y
 CONFIG_USB_NETWORK=y
 # USB keyboard and mouse (-device usb-kbd / usb-mouse) for dsomod usbkeys
 CONFIG_USB_HID=y
+# FTDI USB serial adapter (-device usb-serial) for dsomod's external module
+# (run.sh EXTSERIAL=)
+CONFIG_USB_SERIAL=y
 EOF
 # 4. fixes to QEMU's own files, each applied once (a patch that reverses
 #    cleanly is already in)

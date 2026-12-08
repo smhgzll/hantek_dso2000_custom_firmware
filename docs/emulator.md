@@ -115,6 +115,7 @@ headless mode the console log is `build/suniv/console.log`.
 | `USBNET=1` | A USB Ethernet adapter (handled by `cdc_ether` in the network kernel) on QEMU's user network. Host `127.0.0.1:2223` goes to SSH, `127.0.0.1:8080` to the web UI and `127.0.0.1:5025` to network SCPI (`SSH=`, `WEB=`, `SCPI=` change the ports) |
 | `FX2LA=1` or `realtime` | A virtual FX2 logic analyzer (`usb-fx2la`) with a known test pattern on D0–D7; `realtime` sends the samples at the real rate. See [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#testing-in-the-emulator) |
 | `HOSTUSB=<vid:pid>` | Pass a real USB device from your PC to the scope's port (see below) |
+| `EXTSERIAL=<port>` | An FTDI USB serial adapter (QEMU `usb-serial`, 0403:6001) whose other end is a socket on `127.0.0.1:<port>` inside the container: run the [external module](EXT_MODULE.md) simulator there with `podman exec -d dsomod-suniv python3 /work/ext/sim/dsomod_ext_sim.py --connect 127.0.0.1:<port>` |
 | `DUT_FC=<Hz>` | CH1 sees the D model's signal generator, CH2 the same through an RC low-pass with this corner frequency: a circuit to test the Bode plot on ([BODE.md](BODE.md#tested-in-the-emulator)). The generator plays its wave table when it is not a sine (Square, Ramp, ARB slots: [AWG.md](AWG.md#tested-in-the-emulator)) |
 | `DUT_DIODE=<ohms>` | with `DUT_FC=`: CH2 sees instead the voltage across a resistor of that many ohms in series with a silicon diode from the generator to ground (Is 1e-14 A, n 1): a part to test the curve tracer on ([EXPERIMENTAL.md](EXPERIMENTAL.md#curve-tracer)). `qom /machine/fpga dut-diode-ohm N` changes it while the emulator runs |
 | `VNC=<port>` | VNC port; `VNC=0` turns it off |
@@ -123,8 +124,8 @@ headless mode the console log is `build/suniv/console.log`.
 | `GDB=<port>` | QEMU's GDB server on that port |
 | `QEMU_EXTRA='...'` | Extra QEMU arguments, such as the flash chip above |
 
-`USB`, `USBNET` and `FX2LA` can be used together; they then sit behind a USB hub (full
-speed).
+`USB`, `USBNET`, `FX2LA` and `EXTSERIAL` can be used together; they then sit behind a USB
+hub (full speed), on ports 1.1, 1.2, 1.5 and 1.6.
 
 ## Scripting it
 

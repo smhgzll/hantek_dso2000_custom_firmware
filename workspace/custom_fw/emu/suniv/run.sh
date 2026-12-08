@@ -33,6 +33,12 @@
 #                 stops the acquisition (FIFO overflow), as on a real
 #                 analyzer. Alone it is on root port 1 (high speed); with USB
 #                 or USBNET on hub port 1.5.
+#   EXTSERIAL=<port>  an FTDI USB serial adapter (QEMU usb-serial, 0403:6001)
+#                 whose other end is a socket on 127.0.0.1:<port> inside the
+#                 container, for dsomod's external module (docs/EXT_MODULE.md):
+#                 podman exec dsomod-suniv python3 ../../ext/sim/dsomod_ext_sim.py
+#                 --connect 127.0.0.1:<port> is the module. Alone on root port 1,
+#                 with USB/USBNET/FX2LA on hub port 1.6.
 #   HOSTUSB=<vid:pid>  a real USB device of this PC on the OTG port, through
 #                 QEMU usb-host (libusb), e.g. the WiFi dongles 0cf3:9271
 #                 (AR9271) and 148f:5370 (RT5370). It takes root port 1, so not
@@ -111,16 +117,17 @@ fi
 # root port 1: the stick, the adapter, or a hub with both (QEMU's own
 # automatic hub would take the port otherwise). sunivctl usb-plug reads the
 # stick's port path from $B/usbstick.port.
-STICKPORT=1; NETPORT=1; LAPORT=1
+STICKPORT=1; NETPORT=1; LAPORT=1; EXTPORT=1
 [ "${FX2LA:-0}" = 0 ] && FX2LA=""
 NUSB=0
 [ -n "${USB:-}" ] && NUSB=$((NUSB + 1))
 [ "${USBNET:-0}" = 1 ] && NUSB=$((NUSB + 1))
 [ -n "$FX2LA" ] && NUSB=$((NUSB + 1))
+[ -n "${EXTSERIAL:-}" ] && NUSB=$((NUSB + 1))
 if [ "$NUSB" -ge 2 ]; then
   # 1.3 and 1.4 stay free for suniv/tools/usbinput.py (keyboard, mouse)
   ARGS+=(-device usb-hub,port=1,id=usbhub0)
-  STICKPORT=1.1; NETPORT=1.2; LAPORT=1.5
+  STICKPORT=1.1; NETPORT=1.2; LAPORT=1.5; EXTPORT=1.6
 fi
 echo "$STICKPORT" > "$B/usbstick.port"
 if [ -n "${USB:-}" ]; then
@@ -152,10 +159,16 @@ if [ -n "$FX2LA" ]; then
   esac
   echo "FX2 logic analyzer (virtual, FX2LA=$FX2LA): port $LAPORT"
 fi
+if [ -n "${EXTSERIAL:-}" ]; then
+  [[ "$EXTSERIAL" =~ ^[0-9]+$ ]] || { echo "EXTSERIAL: want a TCP port, e.g. 5556" >&2; exit 1; }
+  ARGS+=(-chardev "socket,id=extser,host=127.0.0.1,port=$EXTSERIAL,server=on,wait=off"
+         -device "usb-serial,chardev=extser,id=extser0,port=$EXTPORT")
+  echo "FTDI serial adapter (external module): port $EXTPORT, other end 127.0.0.1:$EXTSERIAL in the container"
+fi
 DEV=()
 if [ -n "${HOSTUSB:-}" ]; then
-  { [ -z "${USB:-}" ] && [ "${USBNET:-0}" != 1 ] && [ -z "$FX2LA" ]; } || \
-    { echo "HOSTUSB: not with USB/USBNET/FX2LA (one high-speed root port)" >&2; exit 1; }
+  { [ -z "${USB:-}" ] && [ "${USBNET:-0}" != 1 ] && [ -z "$FX2LA" ] && [ -z "${EXTSERIAL:-}" ]; } || \
+    { echo "HOSTUSB: not with USB/USBNET/FX2LA/EXTSERIAL (one high-speed root port)" >&2; exit 1; }
   [[ "$HOSTUSB" =~ ^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$ ]] || \
     { echo "HOSTUSB: want vid:pid, e.g. 0cf3:9271" >&2; exit 1; }
   HVID=${HOSTUSB%:*}; HVID=${HVID,,}; HPID=${HOSTUSB#*:}; HPID=${HPID,,}

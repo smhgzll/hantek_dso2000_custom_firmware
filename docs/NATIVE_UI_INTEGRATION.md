@@ -185,9 +185,12 @@ not have the key, in `/etc/dsomod/dsomod.conf`.
   what the state file now says. If the command refused the change, the item goes back to
   the old choice. The other choice items of the same menu are read again too, so a
   command may change their state (Arb Slot sets what Arb Shape shows).
-* A background job that changes a state file by itself (a capture that ends) calls
+* A background job that changes a state file by itself (a capture that ends), or a
+  command from the web page or the console that turns an item's job on or off, calls
   `menu_sync()`: it creates `/tmp/dsomod-menusync`, and within about a second every
-  choice item already built shows its state file's choice again.
+  choice item already built shows its state file's choice again. A menu whose item
+  changed is drawn again (`anolis_widget_invalidate` on the menu, as phoenix does after
+  it sets a choice itself), so an open menu shows it at once.
 
 `dsomod native ...` ([native.c](../workspace/custom_fw/src/dsomod/native.c)) holds the
 commands of the current items. New built-in commands belong there.

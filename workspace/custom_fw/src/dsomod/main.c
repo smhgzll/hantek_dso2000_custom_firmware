@@ -89,6 +89,8 @@ static void usage(void)
         "                            curve tracer (experimental feature CURVE)\n"
         "  dsomod segments start N|stop|status|save|run N\n"
         "                            one record per trigger (experimental feature SEGMENTS)\n"
+        "  dsomod ext status|read|ask COMMAND...|devices|show 0|1|run\n"
+        "                            an ESP32/RP2040 module (experimental feature EXT)\n"
         "  dsomod native open-menu|usb|net-info|network 0|1|time-sync|quick-save|save-wav|flash [-v]\n"
         "                            what dsomod's items in phoenix's menus run\n"
         "  dsomod info\n", DSOMOD_VERSION);
@@ -132,6 +134,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "feature"))         return cmd_feature(argc, argv);
     if (!strcmp(c, "curve"))           return cmd_curve(argc, argv);
     if (!strcmp(c, "segments"))        return cmd_segments(argc, argv);
+    if (!strcmp(c, "ext"))             return cmd_ext(argc, argv);
     if (!strcmp(c, "toast"))           return argc > 2 ? -toast_post(argv[2]) : 2;
     if (!strcmp(c, "version"))     { puts(DSOMOD_VERSION); return 0; }
     usage();

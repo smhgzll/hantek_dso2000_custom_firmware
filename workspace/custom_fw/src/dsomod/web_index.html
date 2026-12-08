@@ -178,6 +178,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
 #pwgate .card{max-width:480px}
 .pwform{display:flex;flex-direction:column;gap:8px;margin-top:10px;max-width:360px}
 .pwform input{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
+#xform{display:flex;gap:6px}#xcmd{flex:1;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 9px;font:13px ui-monospace,Consolas,monospace}
 .pwform .btn{align-self:flex-start}
 @media (max-width:1100px){.work{grid-template-columns:1fr}.pane{max-height:none}.scpi{grid-template-columns:1fr}}
 @media (max-width:700px){.screenrow{flex-direction:column}.fkeys{flex-direction:row;width:auto}.cols{grid-template-columns:1fr}nav{margin-left:0}}
@@ -563,6 +564,16 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
       <p class="note">Off until turned on here, in dsomod menu &rarr; Tools &rarr; Experimental or with <kbd>dsomod feature on NAME</kbd>.
         Tested in the emulator only. This page shows their panels at once; the scope's menus show their items after the scope app restarts.</p>
       <button class="btn sm" id="frestart">Restart the scope app</button> <span class="note" id="fmsg"></span>
+    </div>
+    <div class="card" data-feat="EXT" hidden><h2>External module</h2>
+      <table class="t" id="xtab"></table>
+      <p><button class="btn sm" id="xshow">Show on the scope</button> <span class="note" id="xmsg"></span></p>
+      <form id="xform" autocomplete="off"><input id="xcmd" placeholder="a command, e.g. GPIO 0,1 or FREQ? 1" maxlength="200" spellcheck="false">
+        <button class="btn sm">Send</button></form>
+      <pre class="note" id="xlog"></pre>
+      <p class="note">An ESP32 or RP2040 board with the reference firmware: on the front USB port, or on Wi-Fi
+        (<kbd>EXT_LINK=tcp:HOST:PORT</kbd> in dsomod.conf). Its pins are 3.3 V: never connect them to the probe tips.
+        Commands: HELLO? CAPS? READ? GPIO n,0|1 GPIO? n PWM n,hz,duty FREQ? n PULSE n,us.</p>
     </div>
     <div class="card"><h2>Password</h2>
       <p class="note">The login of this page and of SSH user <kbd>admin</kbd> (user name <kbd>admin</kbd>).
@@ -1270,6 +1281,40 @@ $("#frestart").addEventListener("click", async () => {
   try { await post("/api/restart"); $("#fmsg").textContent = "The scope app has started again."; } catch (e) { $("#fmsg").textContent = e.message; }
 });
 
+/* ------------------------------------------- external module (feature EXT) */
+const X = { shown: false, t: 0, busy: false };
+async function extLoad() {
+  if (!FEAT.has("EXT") || X.busy || !$("#info").classList.contains("act")) return;
+  X.busy = true;
+  try {
+    const r = await fetch("/api/ext", { cache: "no-store" });
+    if (authGone(r)) return;
+    if (!r.ok) { $("#xmsg").textContent = (await r.text()).trim(); return; }
+    const j = await r.json();
+    X.shown = j.shown;
+    $("#xshow").textContent = j.shown ? "Hide on the scope" : "Show on the scope";
+    const rows = [["Link", j.link + (j.shown ? " (shown on the scope)" : "")], ["Module", j.hello || "—"]];
+    if (j.error) rows.push(["Error", j.error]);
+    j.readings.forEach(x => rows.push([x.name, x.value + (x.unit ? " " + x.unit : "")]));
+    if (j.t) rows.push(["Read at", new Date(j.t).toLocaleTimeString()]);
+    $("#xtab").innerHTML = rows.map(([k, v]) => "<tr><th>" + esc(k) + "</th><td>" + esc(v) + "</td></tr>").join("");
+  } catch (e) { $("#xmsg").textContent = e.message; } finally { X.busy = false; }
+}
+setInterval(extLoad, 2000);
+$("#xshow").addEventListener("click", async () => {
+  try { $("#xmsg").textContent = (await (await post("/api/ext", "show=" + (X.shown ? 0 : 1))).json()).msg; } catch (e) { $("#xmsg").textContent = e.message; }
+  extLoad();
+});
+$("#xform").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const c = $("#xcmd").value.trim();
+  if (!c) return;
+  const log = $("#xlog");
+  let a;
+  try { a = (await (await post("/api/ext", "c=" + encodeURIComponent(c))).json()).answer; } catch (e) { a = "(" + e.message + ")"; }
+  log.textContent = ("> " + c + "\n" + a + "\n" + log.textContent).split("\n").slice(0, 24).join("\n");
+});
+
 /* ---------------------------------------------------------------- info */
 function fmtUp(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + "d " : "") + h + "h " + m + "m"; }
 let built = false, scopeVer = "";
@@ -1319,7 +1364,7 @@ $$("nav button").forEach(b => b.addEventListener("click", () => {
   $$("nav button").forEach(x => x.classList.toggle("act", x === b));
   $$("section").forEach(s => s.classList.toggle("act", s.id === b.dataset.tab));
   if (b.dataset.tab === "colors") loadColors().catch(e => toast(e.message));
-  if (b.dataset.tab === "info") { loadStatus(); loadFeatures(); }
+  if (b.dataset.tab === "info") { loadStatus(); loadFeatures(); extLoad(); }
   if (b.dataset.tab === "scpi") { sin.focus(); if (!slog.childNodes.length) logLine("m", scpiOK ? "Type a command, e.g. *IDN?" : "SCPI is not available right now.", ""); }
 }));
 loadStatus(); setInterval(loadStatus, 10000);

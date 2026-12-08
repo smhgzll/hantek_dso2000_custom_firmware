@@ -115,7 +115,7 @@ static int dns_skip_name(const unsigned char *m, int len, int o)
 }
 
 /* A records of host; returns how many (0: none) */
-static int dns_lookup(const char *host, uint32_t *out, int max, char *err, size_t errlen)
+int dns_lookup(const char *host, uint32_t *out, int max, char *err, size_t errlen)
 {
     uint32_t ns[3];
     int nns = nameservers(ns, 3);

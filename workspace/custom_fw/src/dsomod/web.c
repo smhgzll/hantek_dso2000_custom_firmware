@@ -760,6 +760,92 @@ static void api_seg_set(client_t *c, char *body)
     reply_json(c, &s);
 }
 
+/* the external module (ext.c, docs/EXT_MODULE.md; experimental feature EXT,
+ * 403 while it is off):
+ *   GET /api/ext    {"link", "shown", "hello", "error", "t" (unix ms of the
+ *                   readings), "line" (READ?'s answer), "readings":
+ *                   [{"name", "value", "unit"}]}; while the readings are shown
+ *                   (Utility > Ext Module) from that job, else asked now
+ *   POST /api/ext   c=COMMAND: one command of the protocol, {"answer"} (502
+ *                   when the module does not answer); show=0|1: the readings
+ *                   in the wave area off or on */
+static void ext_json(sbuf_t *s, const char *line)
+{
+    ext_reading_t r[8];
+    int n = ext_parse(line, r, 8);
+    sb_add(s, ",\"line\":"); sb_str(s, line);
+    sb_add(s, ",\"readings\":[");
+    for (int i = 0; i < n; i++) {
+        sb_add(s, "%s{\"name\":", i ? "," : ""); sb_str(s, r[i].name);
+        sb_add(s, ",\"value\":"); sb_str(s, r[i].value);
+        sb_add(s, ",\"unit\":"); sb_str(s, r[i].unit);
+        sb_add(s, "}");
+    }
+    sb_add(s, "]");
+}
+
+static void api_ext_get(client_t *c, char *query)
+{
+    (void)query;
+    char link[96], ans[256] = "", err[160] = "", hello[160] = "";
+    long long t = 0;
+    ext_link(link, sizeof link);
+    int shown = ext_busy();
+    if (shown) {
+        conf_t st = {0};
+        conf_load(&st, EXT_STATE);
+        snprintf(hello, sizeof hello, "%s", conf_get(&st, "HELLO", ""));
+        snprintf(err, sizeof err, "%s", conf_get(&st, "ERROR", ""));
+        char b[320];
+        if (!err[0] && read_file(EXT_READ, b, sizeof b) > 0) {
+            char *nl = strchr(b, '\n');
+            if (nl) {
+                *nl = 0;
+                t = atoll(b);
+                snprintf(ans, sizeof ans, "%.*s", (int)strcspn(nl + 1, "\n"), nl + 1);
+            }
+        }
+    } else if (!ext_ask("HELLO?", hello, sizeof hello, err, sizeof err)) {
+        if (strncmp(hello, "DSOMOD-EXT ", 11)) snprintf(err, sizeof err, "not a dsomod module: %.100s", hello);
+        else if (ext_ask("READ?", ans, sizeof ans, err, sizeof err)) ans[0] = 0;
+        else if (!strncmp(ans, "ERR", 3)) { snprintf(err, sizeof err, "%.150s", ans); ans[0] = 0; }
+        else t = (long long)time(NULL) * 1000;
+    }
+    sbuf_t s = {0};
+    sb_add(&s, "{\"link\":"); sb_str(&s, link);
+    sb_add(&s, ",\"shown\":%s,\"hello\":", shown ? "true" : "false"); sb_str(&s, hello);
+    sb_add(&s, ",\"error\":"); sb_str(&s, err);
+    sb_add(&s, ",\"t\":%lld", t);
+    ext_json(&s, ans);
+    sb_add(&s, "}");
+    reply_json(c, &s);
+}
+
+static void api_ext_set(client_t *c, char *body)
+{
+    char cmd[208], v[8], ans[256], err[160];
+    if (form_get(body, "show", v, sizeof v)) {
+        if (strcmp(v, "0") && strcmp(v, "1")) { reply_text(c, 400, "Bad Request", "show=0|1\n"); return; }
+        fflush(stdout);
+        int rc = ext_switch(v);
+        if (rc) { reply_text(c, 503, "Unavailable", "cannot start the job\n"); return; }
+        sbuf_t s = {0};
+        sb_add(&s, "{\"msg\":"); sb_str(&s, v[0] == '1' ? "readings shown" : "readings off"); sb_add(&s, "}");
+        reply_json(c, &s);
+        return;
+    }
+    if (!form_get(body, "c", cmd, sizeof cmd) || !cmd[0]) { reply_text(c, 400, "Bad Request", "c=COMMAND or show=0|1\n"); return; }
+    if (ext_ask(cmd, ans, sizeof ans, err, sizeof err)) {
+        char m[200];
+        snprintf(m, sizeof m, "%.190s\n", err);
+        reply_text(c, 502, "Bad Gateway", m);
+        return;
+    }
+    sbuf_t s = {0};
+    sb_add(&s, "{\"answer\":"); sb_str(&s, ans); sb_add(&s, "}");
+    reply_json(c, &s);
+}
+
 /* experimental features (features.c, docs/EXPERIMENTAL.md):
  *   GET /api/features    {"features": [{name, title, where, on}, ...]}
  *   POST /api/features   name=NAME&on=0|1; menu items follow at phoenix's
@@ -1610,6 +1696,10 @@ static void handle(client_t *c, char *hend, int blen)
     else if (post && !strcmp(path, "/api/features")) api_features_set(c, body);
     else if (get && !strcmp(path, "/api/seg")) api_seg_get(c);
     else if (post && !strcmp(path, "/api/seg")) in_child(c, api_seg_set, body);
+    else if ((get || post) && !strcmp(path, "/api/ext") && !feature_on("EXT"))
+        reply_text(c, 403, "Forbidden", "the experimental feature EXT is off (dsomod feature on EXT)\n");
+    else if (get && !strcmp(path, "/api/ext")) in_child(c, api_ext_get, query);
+    else if (post && !strcmp(path, "/api/ext")) in_child(c, api_ext_set, body);
     else if (post && !strcmp(path, "/api/la")) in_child(c, api_la_capture, body);
     else if (get || post) reply_text(c, 404, "Not Found", "not found\n");
     else { reply_text(c, 405, "Method Not Allowed", "GET or POST\n"); c->keep = 0; }

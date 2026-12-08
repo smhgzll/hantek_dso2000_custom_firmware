@@ -172,6 +172,9 @@ int  cmd_gencal(int argc, char **argv);
 
 /* ------------------------------------------------------------------ ntp.c */
 int  cmd_ntp(int argc, char **argv);
+/* A records of host from resolv.conf's servers (a static binary cannot use
+ * getaddrinfo: it loads the scope's own NSS libraries); how many, 0 with err */
+int  dns_lookup(const char *host, uint32_t *out, int max, char *err, size_t errlen);
 
 /* ------------------------------------------------------------------ ovl.c */
 /* the overlay in phoenix's wave area: overlay.h (types), povl.c (drawing) */
@@ -342,6 +345,19 @@ int  cmd_segments(int argc, char **argv);
 int  seg_switch(const char *v);          /* Acquire > Segments: 0 or a count */
 int  seg_busy(void);
 int  panel_press(const char *name);      /* web.c: one press of a front panel key */
+
+/* ------------------------------------------------------------------ ext.c */
+#define EXT_STATE "/tmp/dsomod-ext.state" /* SHOWN (the item), PID, HELLO, ERROR */
+#define EXT_READ  "/tmp/dsomod-ext.read"  /* the job's last READ?: wall ms, the line */
+int  cmd_ext(int argc, char **argv);
+int  ext_switch(const char *v);          /* Utility > Ext Module Off/On */
+int  ext_busy(void);                     /* the readings are shown */
+/* one command of the module protocol, its answer line (may be "ERR ...");
+ * 0, or -1 with err (no link, no answer) */
+int  ext_ask(const char *cmd, char *ans, size_t an, char *err, size_t el);
+typedef struct { char name[16], value[24], unit[12]; } ext_reading_t;
+int  ext_parse(const char *line, ext_reading_t *r, int max);   /* READ?'s answer */
+void ext_link(char *out, size_t n);      /* EXT_LINK: "usb" or "tcp:HOST:PORT" */
 
 /* ------------------------------------------------------------------ arb.c */
 int  cmd_arb(int argc, char **argv);

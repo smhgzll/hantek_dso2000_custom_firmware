@@ -89,6 +89,19 @@ test-web:
 test-sdk:
 	python3 -I ../sdk/python/test_multi.py
 
+# the external module's protocol (../ext): the reference firmware's core on
+# the host (g++), the sketch type-checked against stand-in Arduino headers
+# for both boards, and the simulator against the same vectors
+EXT_FW := ../ext/firmware
+test-ext:
+	mkdir -p build/ext
+	g++ -std=c++11 -Wall -Wextra -Werror -I$(EXT_FW)/dsomod_ext -o build/ext/test_proto $(EXT_FW)/test/test_proto.cpp $(EXT_FW)/dsomod_ext/ext_proto.cpp
+	build/ext/test_proto ../ext/protocol_v1.txt
+	g++ -std=gnu++17 -fsyntax-only -Wall -I$(EXT_FW)/test/arduino_stub -I$(EXT_FW)/dsomod_ext -DARDUINO_ARCH_RP2040 -x c++ $(EXT_FW)/dsomod_ext/dsomod_ext.ino
+	g++ -std=gnu++17 -fsyntax-only -Wall -I$(EXT_FW)/test/arduino_stub -I$(EXT_FW)/dsomod_ext -DARDUINO_ARCH_ESP32 -DESP_ARDUINO_VERSION_MAJOR=3 -x c++ $(EXT_FW)/dsomod_ext/dsomod_ext.ino
+	g++ -std=gnu++17 -fsyntax-only -Wall -I$(EXT_FW)/test/arduino_stub -I$(EXT_FW)/dsomod_ext -DARDUINO_ARCH_ESP32 -DESP_ARDUINO_VERSION_MAJOR=2 -x c++ $(EXT_FW)/dsomod_ext/dsomod_ext.ino
+	python3 -I ../ext/sim/dsomod_ext_sim.py --test
+
 emu: dsomod
 	$(MAKE) -C emu
 

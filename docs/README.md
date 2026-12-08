@@ -24,6 +24,7 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [WEB_API.md](WEB_API.md) | The web server's API: login rules, every endpoint, the binary waveform format, the Arb slots; the Python SDK |
 | [WEB_ANALYZER.md](WEB_ANALYZER.md) | The web page's Analyzer tab: waveform view, values, cursors, FFT, waterfall, virtual channels, report |
 | [EXPERIMENTAL.md](EXPERIMENTAL.md) | Phase 7: the experimental features, how to turn them on, what this hardware allows and what not; the audio analyzer |
+| [EXT_MODULE.md](EXT_MODULE.md) | The external module: an ESP32 or RP2040 board on USB or Wi-Fi, its firmware, protocol and tests |
 | [PHOENIX_HOOKS.md](PHOENIX_HOOKS.md) | Every hook into phoenix, the checks that guard it, and how to turn it off |
 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) | What is done, where it is in the menus, and what was tested in the emulator and on a real scope |
 | [ROADMAP.md](ROADMAP.md) | The phases of the work and the rules every feature follows |

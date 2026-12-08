@@ -21,6 +21,7 @@ const feature_t g_features[] = {
     { "CURVE", "Curve tracer",   "Wave Gen > Curve Tracer, Curve R (D models)" },
     { "SEGMENTS", "Segments",    "Acquire > Segments; web Analyzer > Segments" },
     { "TV",       "Analog TV",   "web Analyzer > TV (under the FFT)" },
+    { "EXT",      "Ext module",  "Utility > Ext Module; web Info > External module" },
 };
 const int g_nfeatures = (int)(sizeof g_features / sizeof g_features[0]);
 

@@ -38,6 +38,7 @@ tested on a real scope.**
 | `GET /api/meas?m=M1,M2` | phoenix's automatic measurements, all at once ([below](#measurements)) |
 | `GET /api/wave` | the record in the scope's memory, binary ([below](#waveforms-get-apiwave)) |
 | `GET`, `POST /api/seg` | the records of Acquire → Segments ([below](#segmented-memory-apiseg)) |
+| `GET`, `POST /api/ext` | the external module: its readings, a command ([below](#external-module-apiext)) |
 | `GET /api/arb` | the generator's arbitrary waveform slots ([below](#arbitrary-waveforms-apiarb)) |
 | `POST /api/arb` | write a slot |
 | `GET /api/la` | the USB logic analyzer: devices, rates, the largest capture ([below](#logic-analyzer-apila)) |
@@ -234,6 +235,32 @@ why the last capture stopped early. A record itself: `GET /api/wave?seg=N`.
 `POST /api/seg` with `n=N` (2 to 1000) starts a capture of `N` records, `n=0` stops one.
 It answers `{"msg": "..."}`; `400` for another `n`, `409` when a capture runs already,
 `503` when phoenix's SCPI hook is not running.
+
+## External module: /api/ext
+
+The [external module](EXT_MODULE.md) (experimental feature `EXT`; both requests answer
+`403` while it is off).
+
+`GET /api/ext` gives the link, the module and its readings:
+
+```json
+{"link": "usb", "shown": true, "hello": "DSOMOD-EXT 1 rp2040 0.9.0", "error": "",
+ "t": 1796702446870, "line": "temp=27.4 C;adc0=1650 mV",
+ "readings": [{"name": "temp", "value": "27.4", "unit": "C"}, {"name": "adc0", "value": "1650", "unit": "mV"}]}
+```
+
+`shown` is true while the scope shows the readings (Utility → Ext Module): they are then
+the scope's last read (`t`, its clock in ms since 1970), and `error` is why its last read
+failed. Otherwise the request asks the module `HELLO?` and `READ?` itself (up to about
+5 s when it does not answer); `error` then says why there is no reading. Values stay
+text, as the module sent them.
+
+`POST /api/ext`:
+* `c=COMMAND`: one command of the [protocol](EXT_MODULE.md#protocol), answered as
+  `{"answer": "OK"}`. An `ERR ...` answer is still `200`; no answer, no module or no link
+  is `502` with the reason as text.
+* `show=1` or `show=0`: the readings on the scope on or off (as the menu item),
+  `{"msg": "..."}`.
 
 ## Experimental features: /api/features
 

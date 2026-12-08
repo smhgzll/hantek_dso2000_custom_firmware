@@ -40,11 +40,20 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   scopes alike, arm them all and read every record; `--align CH` puts the records on one
   time axis by cross-correlating a signal every scope sees (no shared clock or trigger:
   no sample-exact synchronization). `make test-sdk`.
+* **External module** (feature `EXT`): an ESP32 or RP2040 board on the front USB port
+  (CDC-ACM or FTDI, driven through usbfs: the kernels have no USB serial drivers) or on
+  Wi-Fi (`EXT_LINK=tcp:HOST:PORT`). Utility → **Ext Module** shows its readings in the
+  wave area every second; the web page's Info tab shows them and sends commands; `dsomod
+  ext status|read|ask|devices|show`; `GET`/`POST /api/ext`. A line protocol (GPIO, PWM,
+  frequency, pulses, readings) with a reference Arduino firmware and a Python simulator
+  in `workspace/ext`; `make test-ext`. See [docs/EXT_MODULE.md](docs/EXT_MODULE.md).
 * Emulator: `DUT_DIODE=<ohms>`, a silicon diode in series with a resistor on the
-  generator, for the curve tracer.
+  generator, for the curve tracer. `EXTSERIAL=<port>`, an FTDI USB serial adapter whose
+  other end is a socket (QEMU now builds `usb-serial`: `make suniv-qemu` again).
 * Overlay text boxes can sit at the top in the middle (`dsomod overlay text -c tc`).
 * Native menu: a background job can make choice items show their state file again
-  (`/tmp/dsomod-menusync`), so an item goes back to Off when its job ends by itself.
+  (`/tmp/dsomod-menusync`), so an item goes back to Off when its job ends by itself. The
+  menu is drawn again then, so an open menu shows the change at once.
 
 ### Fixed
 
