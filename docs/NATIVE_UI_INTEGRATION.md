@@ -46,13 +46,18 @@ there yet, or that only shows "not implemented", is not allowed.
 | Decode (each type, last page) | `Logic Analyzer` | button | opens the USB logic analyzer screen (phoenix stops while it is open and starts again when it closes; [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) | 60-dsomod |
 | Measure (page 2) | `Logger` | choice Off/On | writes the measurements on the screen to a CSV file on the USB stick; the overlay shows the file and the rows ([LOGGER.md](LOGGER.md)) | 60-dsomod |
 | Measure (page 2) | `Log Every` | choice 1 s … 60 s | time between the logger's rows | 60-dsomod |
+| Wave Gen (page 2) | `Bode Plot` | choice Off/On | sweeps the signal generator and plots the gain and phase of CH2 against CH1 in the wave area; Off cancels a sweep or takes the plot away ([BODE.md](BODE.md)) | 60-dsomod |
+| Wave Gen (page 3) | `Bode Range` | choice 100-100k, 10-10k, 1k-1M, 10-1M | the Bode sweep's frequencies (Hz) | 60-dsomod |
 
 phoenix's own Utility items keep their places on page 1 and page 2. Save/Recall has two
 items of its own (Save, Recall); Quick Save is the third. phoenix's Decode menu has one
 menu file per decode type (`trig_decode_uart_menu.xml`, `_lin_`, `_can_`, `_spi_`,
 `_iic_`), so Logic Analyzer is listed five times in `60-dsomod.menu`; it is the last item
 of each. phoenix's Measure menu has eight items (Source, Type, DVM, Statistics, Clear All;
-All Measure, Settings, Gate); Logger and Log Every fill its second page.
+All Measure, Settings, Gate); Logger and Log Every fill its second page. phoenix's Wave
+Gen menu has eight (Wave, Frequency, Amplitude, Offset, Recall; Duty, Impedance,
+Modulation); Bode Plot is the last item of its second page, and Bode Range is alone on a
+third page. Wave Gen opens on the page it was left on.
 
 The file name does not always say which key opens it. Seen in the emulator:
 
@@ -63,6 +68,7 @@ The file name does not always say which key opens it. Seen in the emulator:
 | Display | `utility_disp_menu.xml` (Type, Intensity, Grid, Graticule, Brightness; Persist on page 2). `display_menu.xml` is not opened by any key |
 | Save/Recall | `sr_menu.xml` |
 | Decode | `trig_decode_<type>_menu.xml`, one per decode type |
+| Wave Gen | `dds_menu.xml` |
 
 `NATIVE_MENU_DEBUG=1` logs each menu file phoenix opens; check there before adding an item
 to a menu that is not in this table.
@@ -146,6 +152,12 @@ units, or a units/values count mismatch.
 * Return quickly. It runs on phoenix's UI thread, and the screen does not update until it
   ends. After **3 s** it is killed and the toast says "dsomod: command timed out". Start
   longer work in the background.
+* Do not use SCPI, and do not wait for a process that does. phoenix's SCPI, as
+  `dsomod scpi`, the web page and the network use it, needs phoenix's event lock
+  (`pscpi.c`), and the UI thread does not let go of it while it waits for the command. In
+  the emulator a test button running `dsomod scpi :TIMebase:SCALe?`, which takes about
+  0.25 s from the console, timed out. Start such work in a detached process, as Quick
+  Save and Bode Plot do.
 * Print **one line of up to about 60 characters**. The output becomes phoenix's own toast
   message (`anolis_make_toast`). The toast draws one line, and for text with a line break
   it shows nothing at all, so `menuext.c` joins lines with ` | `. Longer text is cut off.

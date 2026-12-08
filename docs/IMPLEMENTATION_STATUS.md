@@ -57,8 +57,9 @@ Last updated for version 0.6.0 (not released yet).
 | USB logic analyzer, D0–D7 (FX2 + fx2lafw): capture, edge trigger, zoom ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) | Decode → Logic Analyzer (own screen); `dsomod la` | yes (virtual analyzer `usb-fx2la`; a real Saleae Logic clone passed through) | not yet (the real clone works on a PC up to 24 MHz) | 60-dsomod |
 | UART, I2C, SPI decoding of analyzer captures | the analyzer screen; `dsomod la decode` | yes | not yet | 60-dsomod |
 | Analyzer captures for PulseView (`.sr`), `.vcd`, `.csv` | the analyzer screen → Save to USB; `dsomod la capture -o` | yes (opened with sigrok-cli 0.7.2, PulseView's library) | not yet | 60-dsomod |
-| Overlay: text and graphs drawn into phoenix's wave area ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-overlay-povlc)) | used by the logger; `dsomod overlay` | yes (selftest: text box and graph; phoenix's menus stay on top) | not yet | 60-dsomod |
+| Overlay: text and graphs drawn into phoenix's wave area ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-overlay-povlc)) | used by the logger and the Bode plot; `dsomod overlay` | yes (selftest: text box and graph; phoenix's menus stay on top) | not yet | 60-dsomod |
 | Measurement logger: the screen's measurements → CSV on the USB stick ([LOGGER.md](LOGGER.md)) | Measure → Logger, Log Every (page 2); `dsomod logger` | yes | not yet | 60-dsomod |
+| Bode plot: the generator swept, gain and phase of CH2/CH1 in the wave area, CSV on the USB stick ([BODE.md](BODE.md)); D models only | Wave Gen → Bode Plot (page 2), Bode Range (page 3); `dsomod bode` | yes (a modelled RC low-pass, `DUT_FC=`) | not yet | 60-dsomod |
 
 ### Notes on the new items
 
@@ -250,6 +251,19 @@ script (7 minutes, 156 MB on the emulated stick).
 * The stick pulled while logging (`usb-unplug`), rows every 60 s: the logger stopped
   within 2 s with `Logger stopped: USB stick removed`, and phoenix's unmount then worked.
   Before the fix, the open file kept the stick mounted and phoenix's unmount failed.
+* **Bode plot**, emulator started with `DUT_FC=1000` (an RC low-pass, corner 1 kHz,
+  between the generator and CH2): Wave Gen → Bode Plot On swept 100 Hz – 100 kHz, 31
+  points in 76 s, and wrote `dsomod_bode_005.csv`. −3.007 dB and −44.94° at 1 kHz
+  (expected −3.010 dB, −45.00°); within 0.07 dB and 0.07° of the expected values from
+  10 Hz to 1 MHz, down to −60 dB. Bode Range changed from the menu; Bode Plot Off during
+  a sweep returned at once, and the sweep put the settings back. Nine changed settings
+  (Stop, CH2 off, Average, V/div, offset, time base, Normal trigger, square wave, its
+  frequency) were all back after a sweep. Numbers in [BODE.md](BODE.md#tested-in-the-emulator).
+* Found while testing: with the trigger level above the signal, phoenix gave no record for
+  10 s and more at 20 and 50 ms/div (the sweep now sets the level to the generator's
+  offset); a record taken right after a frequency change could still hold the old
+  frequency (the sweep now checks CH1's frequency); a menu command that uses SCPI times
+  out ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#what-the-command-must-do)).
 
 ### Test results, 0.6.0 additions
 
@@ -316,7 +330,6 @@ first known obstacle are noted.
 | D0–D7 in phoenix's wave area, next to CH1/CH2 | Decode | the analyzer has its own screen ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)); the overlay can draw into the wave area now, but capturing while phoenix runs and lining the samples up with phoenix's time base are not done |
 | More protocol decoders | Decode / Trigger | phoenix's decoder code is not mapped yet |
 | FFT / DSP extensions | Math | no FPU (soft float, 408 MHz); phoenix's FFT path is not mapped |
-| Bode plot / frequency response | Generator (AWG) | needs control of the generator and timed measurements; the 2D models only |
 | Segmented capture | Acquire | FPGA capture model not known beyond what the emulator needs (persistence: phoenix has it, Display → Persist) |
 | Pass/fail additions | Utility → Pass/Fail | phoenix has its own pass/fail test (mask, messages, stop on fail); what to add is not decided |
 | AWG waveform editor | Generator | phoenix's arbitrary-wave file format not studied |

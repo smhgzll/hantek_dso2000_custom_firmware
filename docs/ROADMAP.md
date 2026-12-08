@@ -113,7 +113,7 @@ Some of these phoenix already has. dsomod adds only what is missing.
 | Math/FFT | phoenix has + − × ÷ and FFT (6 windows, Vrms or dB); additions such as harmonics and THD: not done |
 | Acquire additions | phoenix has Normal, Average, Peak, High resolution, 4K–8M points; nothing planned yet |
 | Persistence | phoenix has it: Display → Persist (page 2): Off, Infinite, 1, 5, 10, 30 s; nothing added |
-| Bode plot | not done |
+| Bode plot | done: Wave Gen → Bode Plot, Bode Range; the plot in the wave area, CSV on the USB stick ([BODE.md](BODE.md)) |
 | AWG editor | phoenix has the slots arb1–arb4; an editor: not done |
 
 ### Phase 6: web analyzer

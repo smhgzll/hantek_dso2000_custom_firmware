@@ -17,6 +17,15 @@ suniv emulator only.
   measurements change; the overlay shows the file and the rows; a pulled stick ends the
   logger at once so that phoenix can unmount it. `dsomod logger` from a console. See
   [docs/LOGGER.md](docs/LOGGER.md).
+* **Wave Gen → Bode Plot** and **Bode Range** (D models): sweeps the signal generator
+  (100 Hz–100 kHz, 10 Hz–10 kHz, 1 kHz–1 MHz or 10 Hz–1 MHz, 10 points per decade) and
+  plots the gain and phase of CH2 against CH1 in the wave area. Each point sets its own
+  time base and V/div, and is measured with a DFT at the generator's frequency. Every
+  setting the sweep changes is put back at the end, also after Off. The points go to
+  `dsomod_bode_NNN.csv` on the USB stick. `dsomod bode` from a console. See
+  [docs/BODE.md](docs/BODE.md).
+* The emulator can put an RC low-pass between the generator and CH2 (`DUT_FC=<Hz>`). Its
+  FPGA model now follows the generator's frequency, amplitude and on/off registers.
 
 ### Changed
 
