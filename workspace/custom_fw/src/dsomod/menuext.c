@@ -203,10 +203,12 @@ static int kv_get(const char *path, const char *key, char *out, size_t outn)
     return found;
 }
 
+/* features.conf (dsomod feature) first, then dsomod.conf */
 static int feature_on(const char *name)
 {
     char key[48], v[16];
     snprintf(key, sizeof key, "FEATURE_%s", name);
+    if (kv_get("/etc/dsomod/features.conf", key, v, sizeof v) == 1) return v[0] == '1';
     return kv_get(MAIN_CONF, key, v, sizeof v) == 1 && v[0] == '1';
 }
 

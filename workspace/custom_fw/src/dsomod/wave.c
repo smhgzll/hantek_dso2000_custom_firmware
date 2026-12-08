@@ -2,6 +2,9 @@
  *
  *   dsomod wave [FILE|-]      the record in memory -> FILE (default: stdout)
  *   dsomod wave --usb         -> /mnt/udisk/dsomod_wave_NNN.bin, toast when done
+ *   dsomod wave --wav [FILE|-] / --usb --wav (-> dsomod_audio_NNN.wav): the
+ *                             channels that are on as a 16-bit WAV file
+ *                             (experimental feature AUDIO, docs/EXPERIMENTAL.md)
  *
  * phoenix's own PRIVate:WAVeform:DATA:ALL? is asked over nograb.so's SCPI
  * socket (pscpi.c), on one connection, until the whole record is read. Over
@@ -265,14 +268,76 @@ void wave_record_free(rec_t *r)
     r->x[0] = r->x[1] = NULL;
 }
 
-/* next free /mnt/udisk/dsomod_wave_NNN.bin */
-static int usb_name(char *path, size_t n)
+/* next free /mnt/udisk/dsomod_wave_NNN.bin or dsomod_audio_NNN.wav */
+static int usb_name(char *path, size_t n, int wav)
 {
     for (int i = 1; i < 1000; i++) {
-        snprintf(path, n, USB_ROOT "/dsomod_wave_%03d.bin", i);
+        snprintf(path, n, wav ? USB_ROOT "/dsomod_audio_%03d.wav" : USB_ROOT "/dsomod_wave_%03d.bin", i);
         if (!file_exists(path)) return 0;
     }
     return -1;
+}
+
+static void put16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
+static void put32(uint8_t *p, uint32_t v) { put16(p, v & 0xffff); put16(p + 2, v >> 16); }
+
+/* WAV: 16-bit PCM of the channels that are on (CH1 left, CH2 right), at the
+ * record's sample rate. A sample is (code - position) * 128: 3200 counts are
+ * one division, and the V/div go in the file's comment (LIST/INFO/ICMT). */
+static int write_wav(FILE *f, const rec_t *r, size_t *bytes, char *err, size_t errn)
+{
+    int nch = (r->x[0] != NULL) + (r->x[1] != NULL);
+    if (!nch || r->n <= 0) { snprintf(err, errn, "no channel is on"); return -1; }
+    if (r->fs < 1 || r->fs > 4.0e9) { snprintf(err, errn, "sample rate %g not possible in a WAV file", r->fs); return -1; }
+    char cmt[192];
+    int cl = snprintf(cmt, sizeof cmt, "dsomod %s: %s; 3200 counts per division; CH1 %g V/div, CH2 %g V/div",
+                      DSOMOD_VERSION, nch == 2 ? "left CH1, right CH2" : r->x[0] ? "CH1" : "CH2",
+                      r->vdiv[0], r->vdiv[1]) + 1;               /* with its NUL */
+    if (cl > (int)sizeof cmt) cl = sizeof cmt;
+    int pad = cl & 1;
+    uint32_t data = (uint32_t)r->n * (uint32_t)nch * 2, list = 4 + 8 + (uint32_t)(cl + pad);
+    uint8_t h[44 + 12];
+    memcpy(h, "RIFF", 4); put32(h + 4, 4 + 24 + 8 + list + 8 + data);
+    memcpy(h + 8, "WAVEfmt ", 8); put32(h + 16, 16);
+    put16(h + 20, 1); put16(h + 22, (uint32_t)nch);
+    uint32_t fs = (uint32_t)(r->fs + 0.5);
+    put32(h + 24, fs); put32(h + 28, fs * (uint32_t)nch * 2);
+    put16(h + 32, (uint32_t)nch * 2); put16(h + 34, 16);
+    memcpy(h + 36, "LIST", 4); put32(h + 40, list);
+    memcpy(h + 44, "INFOICMT", 8); put32(h + 52, (uint32_t)(cl + pad));
+    if (fwrite(h, 1, sizeof h, f) != sizeof h || fwrite(cmt, 1, (size_t)cl, f) != (size_t)cl ||
+        (pad && fputc(0, f) == EOF)) goto bad;
+    uint8_t d[8];
+    memcpy(d, "data", 4); put32(d + 4, data);
+    if (fwrite(d, 1, 8, f) != 8) goto bad;
+    static uint8_t o[8192];
+    size_t q = 0;
+    for (int i = 0; i < r->n; i++)
+        for (int c = 0; c < 2; c++) {
+            if (!r->x[c]) continue;
+            put16(o + q, (uint32_t)(uint16_t)(int16_t)((r->x[c][i] - r->off[c]) * 128));
+            q += 2;
+            if (q == sizeof o) { if (fwrite(o, 1, q, f) != q) goto bad; q = 0; }
+        }
+    if (q && fwrite(o, 1, q, f) != q) goto bad;
+    *bytes = sizeof h + (size_t)cl + (size_t)pad + 8 + data;
+    return 0;
+bad:
+    snprintf(err, errn, "write failed");
+    return -1;
+}
+
+/* the record as a WAV file */
+static int fetch_wav(FILE *f, size_t *bytes, char *what, size_t whatn, char *err, size_t errn)
+{
+    rec_t r;
+    if (wave_record(&r, err, errn)) return -1;
+    int rc = write_wav(f, &r, bytes, err, errn);
+    if (!rc && what)
+        snprintf(what, whatn, "%s, %d samples at %g Sa/s", r.x[0] && r.x[1] ? "CH1+CH2" : r.x[0] ? "CH1" : "CH2",
+                 r.n, r.fs);
+    wave_record_free(&r);
+    return rc;
 }
 
 int usb_mounted(void)
@@ -282,23 +347,25 @@ int usb_mounted(void)
     return strstr(m, " " USB_ROOT " ") != NULL;
 }
 
-static int to_usb(int quiet)
+static int to_usb(int quiet, int wav)
 {
     char path[64], err[160];
-    if (!usb_mounted()) { toast_post("Quick save: no USB stick"); return 1; }
-    if (usb_name(path, sizeof path)) { toast_post("Quick save: no free file name on the stick"); return 1; }
+    const char *what = wav ? "Save WAV" : "Quick save";
+    char m0[96];
+    if (!usb_mounted()) { snprintf(m0, sizeof m0, "%s: no USB stick", what); toast_post(m0); return 1; }
+    if (usb_name(path, sizeof path, wav)) { snprintf(m0, sizeof m0, "%s: no free file name on the stick", what); toast_post(m0); return 1; }
     char tmp[80];
     snprintf(tmp, sizeof tmp, "%s.part", path);
     FILE *f = fopen(tmp, "wb");
-    if (!f) { toast_post("Quick save: cannot write to the stick"); return 1; }
+    if (!f) { snprintf(m0, sizeof m0, "%s: cannot write to the stick", what); toast_post(m0); return 1; }
     long t0 = mono_ms();
     size_t total;
-    int rc = fetch(f, &total, err, sizeof err);
+    int rc = wav ? fetch_wav(f, &total, NULL, 0, err, sizeof err) : fetch(f, &total, err, sizeof err);
     if (fclose(f)) rc = -1, snprintf(err, sizeof err, "write failed");
     char msg[160];
     if (rc || rename(tmp, path)) {
         unlink(tmp);
-        snprintf(msg, sizeof msg, "Quick save failed: %.120s", err);
+        snprintf(msg, sizeof msg, "%s failed: %.120s", what, err);
     } else {
         sync();
         long ms = mono_ms() - t0;
@@ -310,53 +377,57 @@ static int to_usb(int quiet)
     return rc ? 1 : 0;
 }
 
-/* "dsomod native quick-save": the menu command must return at once (phoenix
- * waits for it, and the fetch needs phoenix's event lock), so the save runs
- * in a detached process and reports through a toast */
-int wave_quick_save_bg(void)
+/* "dsomod native quick-save" / "save-wav": the menu command must return at
+ * once (phoenix waits for it, and the fetch needs phoenix's event lock), so
+ * the save runs in a detached process and reports through a toast */
+int wave_save_bg(int wav)
 {
-    if (!usb_mounted()) { puts("Quick save: no USB stick"); return 1; }
+    const char *what = wav ? "Save WAV" : "Quick save";
+    if (!usb_mounted()) { printf("%s: no USB stick\n", what); return 1; }
     char self[256] = "/usr/bin/dsomod";
     ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
     if (n > 0) self[n] = 0;
     pid_t p = fork();
-    if (p < 0) { puts("Quick save: cannot start"); return 1; }
+    if (p < 0) { printf("%s: cannot start\n", what); return 1; }
     if (p == 0) {
         setsid();
         if (fork() == 0) {
             int nul = open("/dev/null", O_RDWR);
             if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); if (nul > 2) close(nul); }
-            execl(self, "dsomod", "wave", "--usb", "--quiet", (char *)NULL);
+            execl(self, "dsomod", "wave", "--usb", "--quiet", wav ? "--wav" : (char *)NULL, (char *)NULL);
             _exit(127);
         }
         _exit(0);
     }
     waitpid(p, NULL, 0);
-    puts("Quick save: saving the record to USB ...");
+    printf("%s: saving the record to USB ...\n", what);
     return 0;
 }
 
 int cmd_wave(int argc, char **argv)
 {
-    int usb = 0, quiet = 0;
+    int usb = 0, quiet = 0, wav = 0;
     const char *out = "-";
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--usb")) usb = 1;
         else if (!strcmp(argv[i], "--quiet")) quiet = 1;
+        else if (!strcmp(argv[i], "--wav")) wav = 1;
         else out = argv[i];
     }
-    if (usb) return to_usb(quiet);
+    if (usb) return to_usb(quiet, wav);
     FILE *f = strcmp(out, "-") ? fopen(out, "wb") : stdout;
     if (!f) { perror(out); return 1; }
-    char err[160];
+    char err[160], what[96] = "";
     size_t total;
     long t0 = mono_ms();
-    int rc = fetch(f, &total, err, sizeof err);
+    int rc = wav ? fetch_wav(f, &total, what, sizeof what, err, sizeof err) : fetch(f, &total, err, sizeof err);
     if (f != stdout && fclose(f)) rc = -1, snprintf(err, sizeof err, "write failed");
     else if (f == stdout) fflush(stdout);
     if (rc) { fprintf(stderr, "wave: %s\n", err); return 1; }
     long ms = mono_ms() - t0;
-    if (!quiet)
+    if (!quiet && wav)
+        fprintf(stderr, "wave: WAV, %s, %zu bytes in %ld ms\n", what, total, ms);
+    else if (!quiet)
         fprintf(stderr, "wave: %zu bytes of samples in %ld ms (%ld KB/s)\n", total, ms,
                 ms ? (long)(total / 1024 * 1000 / ms) : 0);
     return 0;

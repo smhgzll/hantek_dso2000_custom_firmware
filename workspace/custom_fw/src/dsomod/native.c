@@ -325,7 +325,8 @@ int cmd_native(int argc, char **argv)
     if (!strcmp(c, "net-info"))  return net_info();
     if (!strcmp(c, "network"))   return network(argc > 2 ? argv[2] : "");
     if (!strcmp(c, "time-sync")) return time_sync();
-    if (!strcmp(c, "quick-save")) return wave_quick_save_bg();
+    if (!strcmp(c, "quick-save")) return wave_save_bg(0);
+    if (!strcmp(c, "save-wav"))   return wave_save_bg(1);
     if (!strcmp(c, "flash"))     return flash_info(argc > 2 && !strcmp(argv[2], "-v"));
     if (!strcmp(c, "logger")) {
         const char *v = argc > 2 ? argv[2] : "";
@@ -340,6 +341,6 @@ int cmd_native(int argc, char **argv)
     if (!strcmp(c, "arb-shape")) return arb_native("shape", argc > 2 ? argv[2] : NULL);
     if (!strcmp(c, "arb-capture")) return arb_native("capture", NULL);
     if (!strcmp(c, "arb-usb"))   return arb_native("usb", NULL);
-    fprintf(stderr, "dsomod native open-menu | open-la | usb | net-info | network 0|1 | time-sync | quick-save | flash [-v] | logger 0|1 | logger-every N | bode 0|1 | bode-range N | harmonics 0|1|2 | arb-slot N | arb-shape S | arb-capture | arb-usb\n");
+    fprintf(stderr, "dsomod native open-menu | open-la | usb | net-info | network 0|1 | time-sync | quick-save | save-wav | flash [-v] | logger 0|1 | logger-every N | bode 0|1 | bode-range N | harmonics 0|1|2 | arb-slot N | arb-shape S | arb-capture | arb-usb\n");
     return 2;
 }

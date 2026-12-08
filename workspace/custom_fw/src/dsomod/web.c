@@ -674,6 +674,10 @@ static void api_status(client_t *c)
     }
     sb_add(&s, ",\"serial\":"); sb_str(&s, ser);
     sb_add(&s, ",\"default_password\":%s", g_default ? "true" : "false");
+    sb_add(&s, ",\"features\":[");
+    for (int i = 0, k = 0; i < g_nfeatures; i++)
+        if (feature_on(g_features[i].name)) { sb_add(&s, k++ ? "," : ""); sb_str(&s, g_features[i].name); }
+    sb_add(&s, "]");
     sb_add(&s, ",\"uptime\":%ld,\"phoenix\":%s,\"scpi\":%s,\"scpi_port\":%d,\"net\":{", (long)up,
            proc_running("phoenix") ? "true" : "false", scpi_available() ? "true" : "false", g_sport);
     f = fopen(NET_STATUS, "r");
@@ -691,6 +695,41 @@ static void api_status(client_t *c)
     }
     if (f) fclose(f);
     sb_add(&s, "}}");
+    reply_json(c, &s);
+}
+
+/* experimental features (features.c, docs/EXPERIMENTAL.md):
+ *   GET /api/features    {"features": [{name, title, where, on}, ...]}
+ *   POST /api/features   name=NAME&on=0|1; menu items follow at phoenix's
+ *                        next start (POST /api/restart) */
+static void api_features_get(client_t *c)
+{
+    sbuf_t s = {0};
+    sb_add(&s, "{\"features\":[");
+    for (int i = 0; i < g_nfeatures; i++) {
+        sb_add(&s, "%s{\"name\":", i ? "," : ""); sb_str(&s, g_features[i].name);
+        sb_add(&s, ",\"title\":"); sb_str(&s, g_features[i].title);
+        sb_add(&s, ",\"where\":"); sb_str(&s, g_features[i].where);
+        sb_add(&s, ",\"on\":%s}", feature_on(g_features[i].name) ? "true" : "false");
+    }
+    sb_add(&s, "]}");
+    reply_json(c, &s);
+}
+
+static void api_features_set(client_t *c, char *body)
+{
+    char n[24], v[8];
+    if (!form_get(body, "name", n, sizeof n) || !form_get(body, "on", v, sizeof v) || (strcmp(v, "0") && strcmp(v, "1"))) {
+        reply_text(c, 400, "Bad Request", "name=NAME&on=0|1\n");
+        return;
+    }
+    const feature_t *f = feature_find(n);
+    if (!f) { reply_text(c, 400, "Bad Request", "no such feature (GET /api/features lists them)\n"); return; }
+    if (feature_set(f->name, v[0] == '1')) { reply_text(c, 503, "Unavailable", "cannot write " FEATURES_CONF "\n"); return; }
+    char m[160];
+    snprintf(m, sizeof m, "%s %s. The scope's menus change when phoenix starts again.", f->title, v[0] == '1' ? "on" : "off");
+    sbuf_t s = {0};
+    sb_add(&s, "{\"msg\":"); sb_str(&s, m); sb_add(&s, "}");
     reply_json(c, &s);
 }
 
@@ -1477,6 +1516,8 @@ static void handle(client_t *c, char *hend, int blen)
     else if (get && !strcmp(path, "/api/arb")) api_arb_get(c, query);
     else if (post && !strcmp(path, "/api/arb")) in_child(c, api_arb_put, body);
     else if (get && !strcmp(path, "/api/la")) api_la_get(c);
+    else if (get && !strcmp(path, "/api/features")) api_features_get(c);
+    else if (post && !strcmp(path, "/api/features")) api_features_set(c, body);
     else if (post && !strcmp(path, "/api/la")) in_child(c, api_la_capture, body);
     else if (get || post) reply_text(c, 404, "Not Found", "not found\n");
     else { reply_text(c, 405, "Method Not Allowed", "GET or POST\n"); c->keep = 0; }

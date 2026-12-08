@@ -1,6 +1,6 @@
 /* Unit tests of the web page's pure functions: the DSOW parser, FFT, spectrum,
  * peaks, statistics, the virtual channel expressions, the Arb editor's helpers and
- * the Logic tab's parser, decoders and file writers
+ * the Logic tab's parser, decoders and file writers, and the audio analyzer
  * (the code between "ana:pure begin" and "ana:pure end" in web_index.html).
  *
  *   node tests/web_page_test.js src/dsomod/web_index.html      (make test-web)
@@ -138,6 +138,36 @@ for (const w of Object.keys(WINDOWS)) {
   ok(crc32(new TextEncoder().encode("123456789")) === 0xcbf43926, "crc32");
   const parts = laSr(Uint8Array.from([1, 2, 3]), 24e6), z = Buffer.concat(parts.map(p => Buffer.from(p)));
   ok(z.readUInt32LE(0) === 0x04034b50 && z.indexOf("samplerate=24 MHz") > 0 && z.indexOf("logic-1-1") > 0 && z.readUInt32LE(z.length - 22) === 0x06054b50 && z.readUInt16LE(z.length - 12) === 3, ".sr zip, " + z.length + " bytes");
+}
+// audio analyzer: a 1 V peak sine at 1 kHz (fs 100 kHz), with H3 at 10 %, with noise, 8-bit
+{
+  const fs_ = 100000, n = 65536, sine = (amp, f, ph) => Float64Array.from({ length: n }, (_, i) => amp * Math.sin(2 * Math.PI * f * i / fs_ + (ph || 0)));
+  let r = audioAnalyze(sine(1, 1000.3), fs_);
+  ok(near(r.fund, Math.SQRT1_2, 0.002) && near(r.f0, 1000.3, 0.05) && r.thd < 1e-4 && r.snr > 80, "audio sine (window floor above 80 dB): " + r.fund.toFixed(4) + " V rms, " + r.f0.toFixed(3) + " Hz, SNR " + r.snr.toFixed(0) + " dB");
+  const h3 = sine(1, 1000.3), x3 = sine(0.1, 3000.9); for (let i = 0; i < n; i++) h3[i] += x3[i];
+  r = audioAnalyze(h3, fs_);
+  const hh = r.harm.find(q => q.h === 3);
+  ok(near(r.thd, 0.1, 0.002) && near(hh.dbc, -20, 0.1), "audio THD " + (r.thd * 100).toFixed(2) + " %, H3 " + hh.dbc.toFixed(2) + " dBc");
+  const nz = sine(1, 1000.3); let seed = 12345;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648 - 0.5;
+  for (let i = 0; i < n; i++) nz[i] += 0.02 * rnd() * Math.sqrt(12);     /* 20 mV rms */
+  r = audioAnalyze(nz, fs_);
+  ok(near(r.snr, 20 * Math.log10(Math.SQRT1_2 / 0.02), 0.5), "audio SNR " + r.snr.toFixed(2) + " dB (expected " + (20 * Math.log10(Math.SQRT1_2 / 0.02)).toFixed(2) + ")");
+  const q8 = sine(127, 1000.3).map(Math.round);
+  r = audioAnalyze(q8, fs_);
+  ok(r.enob > 7.7 && r.enob < 8.3, "audio ENOB of an 8-bit sine " + r.enob.toFixed(2) + " bits");
+  ok(!!audioAnalyze(new Float64Array(100), fs_).err, "audio refuses too few samples");
+  const s4 = Float64Array.from({ length: 4000 }, (_, i) => Math.sin(2 * Math.PI * 1000 * i / 250000) + 0.05 * Math.sin(2 * Math.PI * 2000 * i / 250000));
+  r = audioAnalyze(s4, 250000);
+  ok(r.N === 4096 && near(r.fund, Math.SQRT1_2, 0.004) && near(r.f0, 1000, 0.5) && near(r.thd, 0.05, 0.002), "audio, 4000 samples zero-padded: " + r.fund.toFixed(4) + " V rms, " + r.f0.toFixed(2) + " Hz, THD " + (r.thd * 100).toFixed(2) + " %");
+  ok(/periods/.test(audioAnalyze(s4.subarray(0, 1000), 250000).err || ""), "audio asks for more periods");
+  const st = stereoAnalyze(sine(1, 1000.3), sine(0.5, 1000.3, Math.PI / 6), fs_, 1000.3);
+  ok(near(st.diff, -6.02, 0.01) && near(st.phase, 30, 0.5) && near(st.corr, Math.cos(Math.PI / 6), 0.01), "stereo " + st.diff.toFixed(2) + " dB, " + st.phase.toFixed(2) + "°, corr " + st.corr.toFixed(3));
+  const w = wavBytes([Int16Array.from([1, -2, 300]), Int16Array.from([-32768, 32767, 0])], 250000, "dsomod test"), d = Buffer.from(w);
+  const di = d.indexOf("data");
+  ok(d.toString("latin1", 0, 4) === "RIFF" && d.readUInt32LE(4) === d.length - 8 && d.toString("latin1", 8, 16) === "WAVEfmt " && d.readUInt16LE(22) === 2 &&
+     d.readUInt32LE(24) === 250000 && d.readUInt32LE(28) === 1000000 && d.readUInt16LE(34) === 16 && d.indexOf("dsomod test") > 0 &&
+     d.readUInt32LE(di + 4) === 12 && d.readInt16LE(di + 8) === 1 && d.readInt16LE(di + 10) === -32768 && d.readInt16LE(di + 16) === 300 && di + 8 + 12 === d.length, "wav, " + d.length + " bytes");
 }
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

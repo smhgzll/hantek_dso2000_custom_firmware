@@ -42,6 +42,16 @@ type = button
 text = Quick Save
 exec = /usr/bin/dsomod native quick-save
 
+# Save/Recall > Save WAV (experimental feature AUDIO, docs/EXPERIMENTAL.md):
+# the channels that are on as a 16-bit WAV file on the USB stick (CH1 left,
+# CH2 right, the record's sample rate). In the background, like Quick Save.
+item
+menu = sr_menu.xml
+type = button
+text = Save WAV
+exec = /usr/bin/dsomod native save-wav
+feature = AUDIO
+
 # Decode > Logic Analyzer: the FX2 USB logic analyzer on the front USB port
 # (dsomod la screen; docs/LOGIC_ANALYZER.md). phoenix stops while that screen
 # is open and starts again when it closes. One item in each decode type's menu

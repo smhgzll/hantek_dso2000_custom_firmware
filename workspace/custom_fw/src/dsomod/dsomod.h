@@ -13,6 +13,7 @@
 #define OC_CONF       CONF_DIR "/oc.conf"
 #define OC_PENDING    CONF_DIR "/oc_pending"
 #define COLORS_CONF   CONF_DIR "/colors.conf"
+#define FEATURES_CONF CONF_DIR "/features.conf"  /* experimental features (features.c) */
 #ifndef SHARE_DIR                /* -DSHARE_DIR=... for a build on a PC */
 #define SHARE_DIR     "/usr/share/dsomod"
 #endif
@@ -253,7 +254,6 @@ const char *usbport_net_mode(void);      /* USB_NET: "0", "ecm", "rndis" */
 
 /* ------------------------------------------------------------------ wave.c */
 int  cmd_wave(int argc, char **argv);
-int  wave_quick_save_bg(void);
 int  usb_mounted(void);                  /* a stick at USB_ROOT */
 int  wave_fetch_mem(char **buf, size_t *len, char *err, size_t errn);   /* header + samples */
 #define WAVE_HDR 128
@@ -285,6 +285,16 @@ typedef struct {
 } rec_t;
 int  wave_record(rec_t *r, char *err, size_t errn);
 void wave_record_free(rec_t *r);
+int  wave_save_bg(int wav);              /* Quick Save / Save WAV from the menu */
+
+/* -------------------------------------------------------------- features.c */
+typedef struct { const char *name, *title, *where; } feature_t;
+extern const feature_t g_features[];
+extern const int g_nfeatures;
+const feature_t *feature_find(const char *name);
+int  feature_on(const char *name);       /* FEATURE_<NAME>=1 */
+int  feature_set(const char *name, int on);
+int  cmd_feature(int argc, char **argv);
 
 /* ------------------------------------------------------------------ dsp.c */
 #define HARM_MAX         10              /* harmonics up to H10 */

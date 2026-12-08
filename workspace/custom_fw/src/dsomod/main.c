@@ -81,8 +81,11 @@ static void usage(void)
         "  dsomod phoenix-stop|phoenix-start   stop it (the watchdog leaves it stopped) / start it\n"
         "  dsomod watchdog           phoenix watchdog settings and its log\n"
         "  dsomod toast 'TEXT'       show TEXT as phoenix's message (one line, ~60 chars)\n"
-        "  dsomod wave [FILE|-]|--usb  the waveform record, fast (docs/QUICK_FETCH.md)\n"
-        "  dsomod native open-menu|usb|net-info|network 0|1|time-sync|quick-save|flash [-v]\n"
+        "  dsomod wave [--wav] [FILE|-]|--usb  the waveform record, fast (docs/QUICK_FETCH.md);\n"
+        "                            --wav: as a WAV file (CH1 left, CH2 right)\n"
+        "  dsomod feature [list] | on NAME | off NAME\n"
+        "                            experimental features (docs/EXPERIMENTAL.md)\n"
+        "  dsomod native open-menu|usb|net-info|network 0|1|time-sync|quick-save|save-wav|flash [-v]\n"
         "                            what dsomod's items in phoenix's menus run\n"
         "  dsomod info\n", DSOMOD_VERSION);
 }
@@ -122,6 +125,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "phoenix-start"))   { if (!phoenix_pid()) phoenix_start(); return 0; }
     if (!strcmp(c, "watchdog"))        return cmd_watchdog(argc, argv);
     if (!strcmp(c, "wave"))            return cmd_wave(argc, argv);
+    if (!strcmp(c, "feature"))         return cmd_feature(argc, argv);
     if (!strcmp(c, "toast"))           return argc > 2 ? -toast_post(argv[2]) : 2;
     if (!strcmp(c, "version"))     { puts(DSOMOD_VERSION); return 0; }
     usage();

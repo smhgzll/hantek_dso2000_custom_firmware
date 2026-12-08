@@ -321,7 +321,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    <div class="plot" id="wfbox" hidden><canvas id="wf"></canvas></div>
   </div>
   <aside>
-   <div class="qtabs"><button data-q="tr" class="act">Values</button><button data-q="vc">Virtual</button><button data-q="nt">Notes</button></div>
+   <div class="qtabs"><button data-q="tr" class="act">Values</button><button data-q="vc">Virtual</button><button data-q="au" data-feat="AUDIO" hidden>Audio</button><button data-q="nt">Notes</button></div>
    <div class="qane act" id="q-tr">
      <div class="grp"><h3>In view</h3><table id="stab"></table></div>
      <div class="grp"><h3>Cursors</h3><div id="curs" class="note"></div></div>
@@ -338,6 +338,14 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
        <kbd>lpf(x, fc)</kbd>, <kbd>hpf(x, fc)</kbd> one-pole filters (Hz); <kbd>mean rms pp</kbd> (one number).</p>
      <p class="note">Examples: <kbd>CH1*CH2/0.1</kbd> power with a 0.1 Ω shunt on CH2; <kbd>CH1-CH2</kbd> a differential signal;
        <kbd>integ(CH1)</kbd>; <kbd>CH1^2</kbd>. They need the samples, not the min/max overview.</p>
+   </div>
+   <div class="qane" id="q-au">
+     <div class="grp"><h3>Audio, samples in view<span class="sp"></span><button class="btn sm" id="auwav" title="The channels in view as a 16-bit WAV file at the record's sample rate (CH1 left, CH2 right)">WAV</button></h3><table class="ct" id="autab"></table></div>
+     <div class="grp"><h3>CH2 against CH1</h3><table class="ct" id="austab"></table></div>
+     <p class="note">Experimental (dsomod feature AUDIO). Computed here from the 8-bit record: a Blackman-Harris FFT of up to 262,144 samples;
+       THD over H2–H10 below half the sample rate; the noise is the rest. An 8-bit ADC limits SNR and SINAD to roughly 45–50 dB.
+       WAV: 3200 counts per division, the V/div in the file's comment; Save/Recall &rarr; Save WAV writes the same file on the scope.
+       Frequency response: Wave Gen &rarr; Bode Plot.</p>
    </div>
    <div class="qane" id="q-nt"><textarea id="anotes" placeholder="Notes for the report"></textarea>
      <p class="note">Report: one HTML file with these notes, the scope's screen, the plots, the values in view, the FFT peaks and the
@@ -506,6 +514,11 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
         for the measurement strip); a click makes it full screen.</p>
     </div>
     <div class="card"><h2>Keyboard (Scope tab)</h2><table class="t" id="ktab"></table></div>
+    <div class="card"><h2>Experimental features</h2><table class="t" id="ftab"></table>
+      <p class="note">Off until turned on here, in dsomod menu &rarr; Tools &rarr; Experimental or with <kbd>dsomod feature on NAME</kbd>.
+        Tested in the emulator only. This page shows their panels at once; the scope's menus show their items after the scope app restarts.</p>
+      <button class="btn sm" id="frestart">Restart the scope app</button> <span class="note" id="fmsg"></span>
+    </div>
     <div class="card"><h2>Password</h2>
       <p class="note">The login of this page and of SSH user <kbd>admin</kbd> (user name <kbd>admin</kbd>).
         <kbd>WEB_PASSWORD=</kbd> in dsomod_wifi.txt or <kbd>dsomod password</kbd> on the scope set it too.</p>
@@ -1182,6 +1195,33 @@ $$(".pwform").forEach(f => f.addEventListener("submit", async ev => {
   } catch (e) { msg.textContent = e.message; }
 }));
 
+/* ------------------------------------------- experimental features (phase 7) */
+let FEAT = new Set();
+function applyFeat() {
+  $$("[data-feat]").forEach(e => e.hidden = !FEAT.has(e.dataset.feat));
+  $$("aside").forEach(a => { const b = a.querySelector(".qtabs button.act"); if (b && b.hidden) a.querySelector(".qtabs button").click(); });
+}
+async function loadFeatures() {
+  try {
+    const r = await fetch("/api/features", { cache: "no-store" });
+    if (authGone(r) || !r.ok) return;
+    const j = await r.json();
+    FEAT = new Set(j.features.filter(f => f.on).map(f => f.name)); applyFeat();
+    $("#ftab").innerHTML = j.features.map(f => '<tr><th><label><input type="checkbox" data-f="' + esc(f.name) + '"' + (f.on ? " checked" : "") + "> " +
+      esc(f.title) + "</label></th><td>" + esc(f.where) + "</td></tr>").join("") || '<tr><td class="note">none</td></tr>';
+    $$("#ftab input").forEach(cb => cb.addEventListener("change", async () => {
+      try {
+        const a = await (await post("/api/features", "name=" + encodeURIComponent(cb.dataset.f) + "&on=" + (cb.checked ? 1 : 0))).json();
+        $("#fmsg").textContent = a.msg; loadFeatures();
+      } catch (e) { $("#fmsg").textContent = e.message; cb.checked = !cb.checked; }
+    }));
+  } catch (e) { /* tried again when the tab opens */ }
+}
+$("#frestart").addEventListener("click", async () => {
+  $("#fmsg").textContent = "Restarting the scope app…";
+  try { await post("/api/restart"); $("#fmsg").textContent = "The scope app has started again."; } catch (e) { $("#fmsg").textContent = e.message; }
+});
+
 /* ---------------------------------------------------------------- info */
 function fmtUp(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + "d " : "") + h + "h " + m + "m"; }
 let built = false, scopeVer = "";
@@ -1192,6 +1232,7 @@ async function loadStatus() {
     const s = await r.json(), n = s.net || {};
     $("#model").textContent = s.model || "scope";
     scopeVer = s.version || "";
+    if (s.features) { FEAT = new Set(s.features); applyFeat(); }
     showGate(!!s.default_password);
     if (gated) return;
     const was = scpiOK;
@@ -1230,7 +1271,7 @@ $$("nav button").forEach(b => b.addEventListener("click", () => {
   $$("nav button").forEach(x => x.classList.toggle("act", x === b));
   $$("section").forEach(s => s.classList.toggle("act", s.id === b.dataset.tab));
   if (b.dataset.tab === "colors") loadColors().catch(e => toast(e.message));
-  if (b.dataset.tab === "info") loadStatus();
+  if (b.dataset.tab === "info") { loadStatus(); loadFeatures(); }
   if (b.dataset.tab === "scpi") { sin.focus(); if (!slog.childNodes.length) logLine("m", scpiOK ? "Type a command, e.g. *IDN?" : "SCPI is not available right now.", ""); }
 }));
 loadStatus(); setInterval(loadStatus, 10000);
@@ -1680,6 +1721,108 @@ function laSr(raw, rate) {
   z.setUint32(0, 0x06054b50, true); z.setUint16(8, 3, true); z.setUint16(10, 3, true); z.setUint32(12, cdl, true); z.setUint32(16, off, true);
   return parts.concat(cd, [new Uint8Array(z.buffer)]);
 }
+/* ---- audio analyzer (experimental feature AUDIO, docs/EXPERIMENTAL.md#audio-analyzer) */
+/* level, THD, THD+N, SNR, SINAD and ENOB of x (volts) sampled at fs: a
+ * Blackman-Harris window over the first n samples (up to nmax), zero-padded
+ * to a power of two N; the fundamental and each harmonic (H2-H10 below fs/2)
+ * are the power within the window's main lobe (5 * N / n bins) of their
+ * peaks, the noise is everything else above the DC lobe */
+function audioAnalyze(x, fs, nmax) {
+  const n = Math.min(x.length, nmax || 262144);
+  if (n < 256) return { err: "fewer than 256 samples" };
+  let N = 1;
+  while (N < n) N *= 2;
+  let mean = 0, pk = 0, s2 = 0;
+  for (let i = 0; i < x.length; i++) mean += x[i];
+  mean /= x.length;
+  for (let i = 0; i < x.length; i++) { const v = x[i] - mean; s2 += v * v; if (Math.abs(v) > pk) pk = Math.abs(v); }
+  const rmsT = Math.sqrt(s2 / x.length);
+  const c = WINDOWS.bh4[1], re = new Float64Array(N), im = new Float64Array(N);
+  let m2 = 0, sw2 = 0;
+  for (let i = 0; i < n; i++) m2 += x[i];
+  m2 /= n;
+  for (let i = 0; i < n; i++) {
+    let w = 0;
+    for (let j = 0; j < c.length; j++) w += c[j] * Math.cos(2 * Math.PI * j * i / n);
+    re[i] = (x[i] - m2) * w; sw2 += w * w;
+  }
+  fft(re, im);
+  const H = N / 2, L = Math.ceil(5 * N / n), P = new Float64Array(H + 1), used = new Uint8Array(H + 1);
+  for (let k = 0; k <= H; k++) P[k] = re[k] * re[k] + im[k] * im[k];
+  const toV = p => Math.sqrt(2 * p / (N * sw2));                 /* lobe power -> V rms */
+  let total = 0;
+  for (let k = L + 1; k <= H; k++) total += P[k];
+  let k0 = L + 1;
+  for (let k = L + 1; k <= H; k++) if (P[k] > P[k0]) k0 = k;
+  if (P[k0] <= 0) return { err: "no signal", N };
+  if (k0 <= 2 * L) return { err: "fewer than " + Math.ceil(2 * L * n / N) + " periods in view: zoom out, or a slower time base", N };
+  const lobe = k => {
+    let p = 0, pf = 0;
+    for (let j = Math.max(L + 1, k - L); j <= Math.min(H, k + L); j++) if (!used[j]) { p += P[j]; pf += P[j] * j; used[j] = 1; }
+    return [p, p > 0 ? pf / p : k];
+  };
+  const [pf, kc] = lobe(k0), f0 = kc * fs / N, harm = [];
+  let ph = 0;
+  for (let h = 2; h <= 10; h++) {
+    const kh = Math.round(h * kc);
+    if (kh + L > H) break;
+    let kp = kh;
+    for (let j = kh - 2; j <= kh + 2; j++) if (P[j] > P[kp]) kp = j;
+    const [p] = lobe(kp);
+    ph += p;
+    harm.push({ h, f: h * f0, dbc: 10 * Math.log10(Math.max(p, 1e-300) / pf) });
+  }
+  const noise = Math.max(total - pf - ph, total * 1e-15), db = r => 10 * Math.log10(r);
+  const sinad = db(pf / Math.max(total - pf, total * 1e-15));
+  return { N, fs, f0, dc: mean, rms: rmsT, fund: toV(pf), peak: pk, crest: rmsT > 0 ? pk / rmsT : null,
+           thd: Math.sqrt(ph / pf), thdn: Math.sqrt(Math.max(total - pf, 0) / pf), snr: db(pf / noise), sinad,
+           enob: (sinad - 1.76) / 6.02, harm };
+}
+/* two channels: level difference (dB, right against left), phase of the
+ * right channel against the left at f0 (degrees, Hann-windowed DFT), and the
+ * correlation of the two (1: the same, -1: inverted) */
+function stereoAnalyze(l, r, fs, f0) {
+  const n = Math.min(l.length, r.length);
+  if (n < 16) return null;
+  let ml = 0, mr = 0;
+  for (let i = 0; i < n; i++) { ml += l[i]; mr += r[i]; }
+  ml /= n; mr /= n;
+  let ll = 0, rr = 0, lr = 0, lre = 0, lim = 0, rre = 0, rim = 0;
+  const w0 = 2 * Math.PI * f0 / fs;
+  for (let i = 0; i < n; i++) {
+    const a = l[i] - ml, b = r[i] - mr;
+    ll += a * a; rr += b * b; lr += a * b;
+    if (f0 > 0) {
+      const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n), cs = Math.cos(w0 * i), sn = Math.sin(w0 * i);
+      lre += w * a * cs; lim -= w * a * sn; rre += w * b * cs; rim -= w * b * sn;
+    }
+  }
+  let ph = null;
+  if (f0 > 0 && (lre || lim) && (rre || rim)) {
+    ph = (Math.atan2(rim, rre) - Math.atan2(lim, lre)) * 180 / Math.PI;
+    while (ph > 180) ph -= 360;
+    while (ph <= -180) ph += 360;
+  }
+  return { diff: ll > 0 && rr > 0 ? 10 * Math.log10(rr / ll) : null, phase: ph, corr: ll > 0 && rr > 0 ? lr / Math.sqrt(ll * rr) : null };
+}
+/* a 16-bit PCM WAV file: chans is a list of Int16Array (left first), fs in
+ * Hz; comment goes into LIST/INFO/ICMT */
+function wavBytes(chans, fs, comment) {
+  const nch = chans.length, n = nch ? chans[0].length : 0, te = new TextEncoder();
+  const cm = te.encode((comment || "") + "\0"), cl = cm.length + (cm.length & 1), list = 4 + 8 + cl, data = n * nch * 2;
+  const b = new Uint8Array(12 + 24 + 8 + list + 8 + data), dv = new DataView(b.buffer);
+  const tag = (at, t) => { for (let i = 0; i < 4; i++) b[at + i] = t.charCodeAt(i); };
+  tag(0, "RIFF"); dv.setUint32(4, b.length - 8, true); tag(8, "WAVE");
+  tag(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, nch, true);
+  dv.setUint32(24, Math.round(fs), true); dv.setUint32(28, Math.round(fs) * nch * 2, true);
+  dv.setUint16(32, nch * 2, true); dv.setUint16(34, 16, true);
+  tag(36, "LIST"); dv.setUint32(40, list, true); tag(44, "INFO"); tag(48, "ICMT"); dv.setUint32(52, cl, true);
+  b.set(cm, 56);
+  let p = 56 + cl;
+  tag(p, "data"); dv.setUint32(p + 4, data, true); p += 8;
+  for (let i = 0; i < n; i++) for (let c = 0; c < nch; c++) { dv.setInt16(p, chans[c][i], true); p += 2; }
+  return b;
+}
 /* ana:pure end */
 
 /* ---------------------------------------------------------------- analyzer */
@@ -1833,6 +1976,7 @@ function viewStats() {
     t.on = !t.on; trOn[t.id] = t.on; store.set("tron", trOn); drawWave(); viewStats();
   }));
   curText();
+  audioUpdate();
 }
 function curText() {
   const r = A.rec, el = $("#curs");
@@ -2089,7 +2233,48 @@ $$(".qtabs button").forEach(b => b.addEventListener("click", () => {
   const box = b.closest("aside");
   box.querySelectorAll(".qtabs button").forEach(x => x.classList.toggle("act", x === b));
   box.querySelectorAll(".qane").forEach(p => p.classList.toggle("act", p.id === "q-" + b.dataset.q));
+  if (b.dataset.q === "au") audioUpdate();
 }));
+
+/* ---- Audio pane (experimental feature AUDIO) */
+function audioUpdate() {
+  if (!FEAT.has("AUDIO") || !$("#q-au").classList.contains("act")) return;
+  const r = A.rec, tab = $("#autab"), st = $("#austab"), note = t => '<tr><td class="note" style="text-align:left">' + esc(t) + "</td></tr>";
+  st.innerHTML = "";
+  if (!r) { tab.innerHTML = note("Read a record first."); return; }
+  const chans = A.tr.filter(t => /^CH[12]$/.test(t.id));
+  if (!chans.length) { tab.innerHTML = note("No channel is on."); return; }
+  if (chans.some(t => t.dec)) { tab.innerHTML = note("Needs the samples: zoom in, or raise the sample limit."); return; }
+  const [c0, c1] = cover(A.view[0], A.view[1]);
+  const res = chans.map(t => audioAnalyze(t.v.subarray(c0 - r.a, c1 - r.a), r.fs));
+  const f = (v, d, u) => v === null || v === undefined || !isFinite(v) ? "—" : v.toFixed(d) + (u || "");
+  const rows = [
+    ["Level", a => eng(a.rms, "V rms", 4)], ["", a => f(dbv(a.rms), 2, " dBV")], ["", a => f(20 * Math.log10(Math.max(a.rms, 1e-12) / 0.7746), 2, " dBu")],
+    ["Fundamental", a => eng(a.fund, "V rms", 4)], ["Frequency", a => eng(a.f0, "Hz", 6)], ["DC", a => eng(Math.abs(a.dc) < 1e-6 * Math.max(a.peak, 1e-9) ? 0 : a.dc, "V", 3)],
+    ["Peak", a => eng(a.peak, "V", 3)], ["Crest factor", a => f(a.crest, 2)],
+    ["THD", a => f(a.thd * 100, 3, " %")], ["", a => f(20 * Math.log10(Math.max(a.thd, 1e-12)), 1, " dB")],
+    ["THD+N", a => f(a.thdn * 100, 3, " %")], ["SNR", a => f(a.snr, 1, " dB")], ["SINAD", a => f(a.sinad, 1, " dB")], ["ENOB", a => f(a.enob, 2, " bits")]
+  ];
+  for (let h = 2; h <= 5; h++) rows.push(["H" + h, a => { const x = (a.harm || []).find(q => q.h === h); return x ? f(x.dbc, 1, " dBc") : "—"; }]);
+  tab.innerHTML = "<tr><th></th>" + chans.map(t => '<th style="color:' + t.color + '">' + t.id + "</th>").join("") + "</tr>" +
+    rows.map(([lab, fn]) => "<tr><td>" + esc(lab) + "</td>" + res.map(a => "<td>" + esc(a.err ? "—" : fn(a)) + "</td>").join("") + "</tr>").join("") +
+    (res.some(a => a.err) ? "<tr><td colspan='3' class='note' style='text-align:left'>" + esc(res.filter(a => a.err).map(a => a.err).join("; ")) + "</td></tr>" : "") +
+    "<tr><td colspan='3' class='note' style='text-align:left'>" + esc((res[0].N || 0) + "-point FFT of " + Math.min(c1 - c0, 262144) + " samples, " + eng(r.fs / (res[0].N || 1), "Hz", 3) + " per bin") + "</td></tr>";
+  if (chans.length === 2 && !res[0].err) {
+    const sa = stereoAnalyze(chans[0].v.subarray(c0 - r.a, c1 - r.a), chans[1].v.subarray(c0 - r.a, c1 - r.a), r.fs, res[0].f0);
+    if (sa) st.innerHTML = "<tr><td>Level difference</td><td>" + f(sa.diff, 2, " dB") + "</td></tr><tr><td>Phase at " + esc(eng(res[0].f0, "Hz", 4)) +
+      "</td><td>" + f(sa.phase, 1, "°") + "</td></tr><tr><td>Correlation</td><td>" + f(sa.corr, 3) + "</td></tr>";
+  } else st.innerHTML = note("Needs CH1 and CH2.");
+}
+$("#auwav").addEventListener("click", () => {
+  const r = A.rec;
+  if (!r || r.dec) { toast("Read the record's samples first."); return; }
+  const [c0, c1] = cover(A.view[0], A.view[1]), cs = [1, 2].filter(c => r.ch[c]);
+  if (!cs.length || c1 <= c0) return;
+  const chans = cs.map(c => { const x = r.ch[c], o = r.off[c - 1], v = new Int16Array(c1 - c0); for (let i = c0; i < c1; i++) v[i - c0] = (x[i - r.a] - o) * 128; return v; });
+  const cmt = "dsomod web: " + (cs.length === 2 ? "left CH1, right CH2" : "CH" + cs[0]) + "; 3200 counts per division; " + cs.map(c => "CH" + c + " " + r.vdiv[c - 1] + " V/div").join(", ");
+  download(new Blob([wavBytes(chans, r.fs, cmt)], { type: "audio/wav" }), "dsomod_audio_" + stamp() + ".wav");
+});
 window.addEventListener("resize", () => { if ($("#ana").classList.contains("act")) { drawWave(); drawSpec(); } });
 (async function anaLoop() {
   for (;;) {

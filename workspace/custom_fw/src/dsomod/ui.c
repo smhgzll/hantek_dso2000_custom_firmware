@@ -330,6 +330,39 @@ static void screen_usbport(ui_t *u)
     }
 }
 
+/* Experimental: the phase 7 features (features.c), off until turned on here,
+ * with "dsomod feature" or on the web page. phoenix starts again when the
+ * dsomod menu closes and then shows or hides their menu items. */
+static void feat_where(ui_t *u, void *ctx)
+{
+    int i = *(int *)ctx;
+    if (i < 0 || i >= g_nfeatures) return;
+    int y = body_y(u) + (g_nfeatures + 2) * LH(u);
+    fb_text(&u->fb, 20, y, g_features[i].where, C_DIM, 1);
+    fb_text(&u->fb, 20, y + 2 * FONT_H, "Experimental: tested in the emulator only (docs/EXPERIMENTAL.md).", C_DIM, 1);
+}
+
+static void screen_features(ui_t *u)
+{
+    int sel = 0;
+    for (;;) {
+        item_t it[16 + 1];
+        int n = g_nfeatures < 16 ? g_nfeatures : 16;
+        memset(it, 0, sizeof it);
+        for (int i = 0; i < n; i++) {
+            int on = feature_on(g_features[i].name);
+            it[i].label = g_features[i].title;
+            snprintf(it[i].value, sizeof it[i].value, on ? "On" : "Off");
+            it[i].vcolor = on ? C_OK : C_DIM;
+        }
+        it[n].label = "Back";
+        int r = list(u, "Experimental", it, n + 1, &sel, NULL, feat_where, &sel, 0);
+        if (r == -2) continue;
+        if (r < 0 || r == n) return;
+        feature_set(g_features[r].name, !feature_on(g_features[r].name));
+    }
+}
+
 static void screen_tools(ui_t *u)
 {
     int sel = 0;
@@ -341,6 +374,7 @@ static void screen_tools(ui_t *u)
             { "Back USB port" },
             { "Reset scope UI settings" },
             { "Display colors" },
+            { "Experimental" },
             { "Reboot" },
             { "Back" },
         };
@@ -363,8 +397,15 @@ static void screen_tools(ui_t *u)
             it[5].vcolor = custom ? C_CYAN : C_DIM;
         }
 
-        int r = list(u, "Tools", it, 8, &sel, NULL, NULL, NULL, 0);
-        if (r < 0 || r == 7) return;
+        {
+            int on = 0;
+            for (int i = 0; i < g_nfeatures; i++) on += feature_on(g_features[i].name);
+            snprintf(it[6].value, sizeof it[6].value, on ? "%d on" : "off", on);
+            it[6].vcolor = on ? C_CYAN : C_DIM;
+        }
+
+        int r = list(u, "Tools", it, 9, &sel, NULL, NULL, NULL, 0);
+        if (r < 0 || r == 8) return;
         switch (r) {
         case 0: case 1:
             if (!usb) { confirm(u, "Tools", "Insert a USB drive first."); break; }
@@ -398,6 +439,9 @@ static void screen_tools(ui_t *u)
             screen_colors(u);
             break;
         case 6:
+            screen_features(u);
+            break;
+        case 7:
             if (confirm(u, "Reboot", "Reboot the oscilloscope now?")) { sync(); system("reboot"); }
             break;
         }
