@@ -100,7 +100,7 @@ dongles for the new drivers.
 Left in phase 4: a real analyzer on a real scope (and how fast the scope can read), D0–D7
 in phoenix's wave area, mixed analog/digital triggers.
 
-### Phase 5: more instruments (in progress, version 0.7.0)
+### Phase 5: more instruments (done in the emulator, version 0.7.0)
 
 Some of these phoenix already has. dsomod adds only what is missing.
 
@@ -115,6 +115,10 @@ Some of these phoenix already has. dsomod adds only what is missing.
 | Persistence | phoenix has it: Display → Persist (page 2): Off, Infinite, 1, 5, 10, 30 s; nothing added |
 | Bode plot | done: Wave Gen → Bode Plot, Bode Range; the plot in the wave area, CSV on the USB stick ([BODE.md](BODE.md)) |
 | AWG editor | done: Wave Gen → Arb Slot, Arb Shape, CH1 to Arb, USB to Arb; 12 shapes, one period of CH1, a CSV file, a formula from the console ([AWG.md](AWG.md)). A web editor: phase 6 |
+
+Left in phase 5: real-scope tests of everything above (the generator's real output with
+arbitrary waveforms in particular), records over 4K points in the emulator, acquire
+additions.
 
 ### Phase 6: web analyzer
 

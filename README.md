@@ -88,10 +88,19 @@ New features go into phoenix's own side menus, so the scope keeps Hantek's inter
   I2C and SPI decoding, and `.sr` files for PulseView, on a screen of its own
   ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md)). Tried with a real analyzer on a PC
   and in the emulator, not yet on a real scope.
+- **Measure → Logger** writes the measurements on the screen to a CSV file on the USB
+  stick, a row every 1–60 s ([docs/LOGGER.md](docs/LOGGER.md)).
+- **Wave Gen → Bode Plot** sweeps the signal generator and plots a circuit's gain and
+  phase (CH2 against CH1) in the wave area (DSO2D models, [docs/BODE.md](docs/BODE.md)).
+- **Math → Harmonics** shows THD, THD+N and the harmonics 2–10 of a channel
+  ([docs/HARMONICS.md](docs/HARMONICS.md)).
+- **Wave Gen → Arb Shape, CH1 to Arb, USB to Arb** fill the generator's ARB1–ARB4
+  slots from the scope: 12 shapes, one period of CH1, or a CSV file (DSO2D models,
+  [docs/AWG.md](docs/AWG.md)).
 - A **watchdog** starts the scope application again if it crashes, and says so on the
   screen.
 
-These are new in 0.2.0 to 0.6.0. They are tested in the emulator only, not yet on a real
+These are new in 0.2.0 to 0.7.0. They are tested in the emulator only, not yet on a real
 scope.
 
 A **USB keyboard or mouse** on the front port works the front panel (0.5.0, emulator

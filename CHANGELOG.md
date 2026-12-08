@@ -2,8 +2,8 @@
 
 ## 0.7.0 (not released yet)
 
-Phase 5 of the [roadmap](docs/ROADMAP.md): more instruments, in progress. Tested in the
-suniv emulator only.
+Phase 5 of the [roadmap](docs/ROADMAP.md): more instruments. Tested in the suniv emulator
+only, not yet on a real scope.
 
 ### Added
 

@@ -13,7 +13,7 @@ Test columns:
 * **Real scope**: confirmed on a real scope, which so far means one DSO2D15. "not yet"
   means nobody has reported it. An emulator test does not count as a hardware test.
 
-Last updated for version 0.6.0 (not released yet).
+Last updated for version 0.7.0 (not released yet).
 
 ## Done
 
@@ -236,9 +236,18 @@ script (7 minutes, 156 MB on the emulated stick).
   checks passed, Utility → Gen Cal included (exit 0); the first Network change took the
   expected two presses.
 
-### Test results, 0.7.0 additions (so far)
+### Test results, 0.7.0 additions
 
 2026-12-08, suniv emulator, with a USB stick image.
+
+* **Package:** `dso3kb_dsomod_0.7.0.upk` installed from the USB stick through `emu-update`
+  over 0.6.0 (with development builds of `dsomod` copied in by hand). After the reboot:
+  `dsomod` and `nograb.so` with the build's MD5, version 0.7.0, `#CAPS` answered `blocks
+  arb`, the Wave Gen menu built with Bode Plot, Bode Range and the four Arb items.
+  `make test-native`: all 12 checks passed, 23 items loaded. With the installed package:
+  the overlay selftest; `Sine+H3` written to ARB2 and Harmonics on CH1 (H3 −20.2 dBc,
+  THD 9.81 %); a Bode run 100 Hz–10 kHz (−3.011 dB, −44.98° at 1 kHz), after which Wave
+  was ARB2 again; the logger on and off (5 rows).
 
 * **Overlay:** `dsomod overlay selftest` drew its text box at the top right and its graph
   at the bottom left of the wave area; an open Utility menu stayed on top of both, and
