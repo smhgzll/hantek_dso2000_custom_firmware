@@ -111,10 +111,14 @@ def main(a):
     if first is None:
         first = 0
         if data[:64] != bytes(sample(first + i, rate) for i in range(min(64, len(data)))):
-            # triggered capture: find where the file starts in the pattern
+            # triggered capture: find where the file starts in the pattern.
+            # 64 samples are 2.7 us at 24 MHz, often a stretch where nothing
+            # changes, so a position must also match a longer stretch
             want = data[:64]
+            longer = min(len(data), 1 << 16)
             for n in range(0, rate):
-                if all(sample(n + i, rate) == want[i] for i in range(len(want))):
+                if all(sample(n + i, rate) == want[i] for i in range(len(want))) and \
+                        all(sample(n + i, rate) == data[i] for i in range(len(want), longer)):
                     first = n
                     break
             else:
