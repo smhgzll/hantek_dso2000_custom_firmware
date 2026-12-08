@@ -51,6 +51,15 @@
  * slow time bases the ring write pointer runs. The signals go through a
  * calibrated front end (volts/div, position, DC/AC/GND). There is no
  * holdoff, other trigger types, bandwidth limit or deep memory.
+ * With "dut-fc-hz" set (run.sh DUT_FC=), the inputs see the D models'
+ * signal generator instead: CH1 its sine, CH2 the same through a
+ * first-order RC low-pass with that corner frequency (gain 1/sqrt(1 +
+ * (f/fc)^2), phase -atan(f/fc)), a device under test for a Bode plot.
+ * The generator is part of this FPGA: 0x54:0x53:0x52 = phase increment,
+ * f = inc * 200 MHz / 2^48; 0x57 = amplitude, "dds-lsb-per-vpp" per Vpp
+ * (244 with the emulator's EEPROM: 1.5 Vpp -> 366); 0x50 bit 0 = output
+ * off. 0x56 and bulk writes (0xA9) load the wave table, which the model
+ * ignores: the generator is always a sine here. No trigger on CH2 then.
  * Everything else reads 0 unless set with "poke". debug=1 logs every
  * frame (identical frames in a row folded into one line).
  *
@@ -463,12 +472,40 @@ static void fpga_square(HantekDsoFpgaState *s, const FpgaInput *in,
     *hi = in->ac ? v / 2 : v;
 }
 
+#define FPGA_W_DDS_CTRL     0x50    /* bit 0: generator output off */
+#define FPGA_W_DDS_INC      0x52    /* .. 0x54: phase increment, 48 bit */
+#define FPGA_W_DDS_AMP      0x57
+
+/* dut-fc-hz mode: the test signal follows the generator's registers */
+static void fpga_dut_update(HantekDsoFpgaState *s)
+{
+    uint64_t inc;
+    double f, vpp;
+
+    if (!s->dut_fc_hz) {
+        return;
+    }
+    inc = ((uint64_t)s->wreg[FPGA_W_DDS_INC + 2] << 32) |
+          ((uint64_t)s->wreg[FPGA_W_DDS_INC + 1] << 16) | s->wreg[FPGA_W_DDS_INC];
+    f = inc * 200e6 / 281474976710656.0;
+    vpp = (s->wreg[FPGA_W_DDS_CTRL] & 1) || !s->dds_lsb_per_vpp ? 0 :
+          (double)s->wreg[FPGA_W_DDS_AMP] / s->dds_lsb_per_vpp;
+    s->freq_mhz = (uint32_t)MIN(f * 1000 + 0.5, (double)UINT32_MAX);
+    s->sine_mv = (uint32_t)(vpp * 500 + 0.5);
+}
+
 static uint8_t fpga_signal(HantekDsoFpgaState *s, unsigned ch, double t)
 {
     double phase = fpga_phase(s, t), lo, hi;
     FpgaInput in;
 
     fpga_input(s, ch, &in);
+    if (ch && s->dut_fc_hz) {
+        double r = s->freq_mhz / 1000.0 / s->dut_fc_hz;
+
+        return fpga_code(&in, s->sine_mv * 1e-3 / sqrt(1 + r * r) *
+                         sin(2 * M_PI * phase - atan(r)));
+    }
     if (ch) {
         fpga_square(s, &in, &lo, &hi);
         return fpga_code(&in, phase < 0.5 ? hi : lo);
@@ -491,6 +528,9 @@ static double fpga_edge_phase(HantekDsoFpgaState *s, unsigned ch,
     FpgaInput in;
     int lo, hi;
 
+    if (ch && s->dut_fc_hz) {
+        return -1;                  /* (no trigger on the RC output) */
+    }
     fpga_input(s, ch, &in);
     if (ch) {
         fpga_square(s, &in, &vlo, &vhi);
@@ -611,6 +651,7 @@ static void fpga_capture_poll(HantekDsoFpgaState *s)
 
 static void fpga_arm(HantekDsoFpgaState *s)
 {
+    fpga_dut_update(s);
     s->arm_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->trig_s = NAN;
     s->cap_done = false;
@@ -744,6 +785,10 @@ static void fpga_frame_end(HantekDsoFpgaState *s)
 
     if (f[0] == FPGA_OP_WRITE && s->frame_len >= 4) {
         s->wreg[f[1]] = (f[2] << 8) | f[3];
+        if (f[1] == FPGA_W_DDS_CTRL || f[1] == FPGA_W_DDS_AMP ||
+            (f[1] >= FPGA_W_DDS_INC && f[1] <= FPGA_W_DDS_INC + 2)) {
+            fpga_dut_update(s);
+        }
         if (f[1] == FPGA_W_MODE || f[1] == FPGA_W_RESTART) {
             s->roll_t0 = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
         }
@@ -867,6 +912,12 @@ static void fpga_instance_init(Object *obj)
                                    OBJ_PROP_FLAG_READWRITE);
     s->square_mv = 2000;
     object_property_add_uint32_ptr(obj, "square-mv", &s->square_mv,
+                                   OBJ_PROP_FLAG_READWRITE);
+    /* a device under test on the generator (see the top of this file) */
+    object_property_add_uint32_ptr(obj, "dut-fc-hz", &s->dut_fc_hz,
+                                   OBJ_PROP_FLAG_READWRITE);
+    s->dds_lsb_per_vpp = 244;
+    object_property_add_uint32_ptr(obj, "dds-lsb-per-vpp", &s->dds_lsb_per_vpp,
                                    OBJ_PROP_FLAG_READWRITE);
 
     /* for experiments: qom-set /machine/fpga status 0x... */

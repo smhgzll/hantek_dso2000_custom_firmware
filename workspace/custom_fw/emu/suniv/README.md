@@ -83,6 +83,10 @@ make suniv-stop
   `sudo cp suniv/70-dsomod-usb.rules /etc/udev/rules.d/ && sudo udevadm control --reload`,
   then unplug and replug the dongle. Only that node is given to the container (`--device`):
   if the dongle is unplugged and replugged, the node number changes and the emulator must be restarted.
+* `DUT_FC=<Hz>`: a device under test on the D models' signal generator, for the Bode plot
+  (`docs/BODE.md`). CH1 then sees the generator's sine, and CH2 the same sine through a
+  first-order RC low-pass with this corner frequency. It sets `hantek-dso-fpga.dut-fc-hz`,
+  which `qom` can also change while the emulator runs (0 = off).
 * `GDB=1234`: QEMU gdbstub on `127.0.0.1:1234` (`gdb -ex 'set architecture arm' -ex
   'target remote :1234'`). Breakpoints are set by virtual address and hit in every process.
 * `QEMU_EXTRA='...'`: extra arguments for QEMU, e.g. `"-trace usb_msd_* -trace scsi_req_parsed"`.
@@ -171,7 +175,8 @@ $X quit
 fixed in the program; `/dso/app/root` → `/cache`). The dump comes from a DSO2C10. To match the
 author's DSO2D15, the copy in the emulator was changed to DSO2D15 (the original is
 `/cache/system.inf.dso2c10` in the guest). On the D model the bottom bar shows the signal generator
-(G, 1 kHz 1.5 Vpp); the generator hardware is not modeled. `FRESH=1` goes back to the dump; to
+(G, 1 kHz 1.5 Vpp). The generator's output reaches the inputs only with `DUT_FC=` (see the FPGA
+section). `FRESH=1` goes back to the dump; to
 change it again:
 
 ```sh
@@ -308,6 +313,11 @@ Known registers (read and written registers are separate spaces):
 | write 0x2c | bit 0 **Auto** (the FPGA triggers by itself; 0 in Normal and Single), bit 2 **scan** (YT, ≥ 100 ms/div), bit 1 **roll** (Horizontal → Mode → ROLL) | |
 | write 0x2f | bit 7: Force Trig pulse (0x80, then 0) | |
 | write 0x7f | start the next capture (once per capture; once in Single) | `b5f44` |
+| write 0x50 | signal generator: bit 0 = output off (`:DDS:SWITch OFF`) | |
+| write 0x54:0x53:0x52 | signal generator phase increment, 48 bit: f = inc × 200 MHz / 2^48 | |
+| write 0x56, bulk `A9` | signal generator wave table, 4 × 2048 bytes, loaded when the waveform changes | |
+| write 0x57 | signal generator amplitude; the scale comes from the generator calibration in the EEPROM (244 per Vpp with the emulator's EEPROM: 1.5 Vpp → 366) | |
+| write 0x58 / 0x59 | signal generator offset, after calibration | |
 
 The measurement memory holds CH1/CH2 bytes interleaved. Phoenix reads a channel from base + channel
 address (normal: CH1 `0x012080`, CH2 `0x012081`), so the address's oddness selects the channel and
@@ -370,6 +380,12 @@ amplitude `sine-mv` (1.5 V), on CH2 a square between 0 V and `square-mv` (2 V), 
   scale too.
 * With one channel on (0x00 bit 2/3), the memory address is the sample directly, with that
   channel's signal.
+* With `dut-fc-hz` set (`DUT_FC=`), the test signals follow the signal generator instead: CH1 is a
+  sine at the frequency in 0x52–0x54 with the amplitude in 0x57 (`dds-lsb-per-vpp` per Vpp,
+  default 244), 0 when 0x50 bit 0 is set; CH2 is the same sine through an RC low-pass with that
+  corner (gain 1/√(1 + (f/fc)²), phase −atan(f/fc)). The wave table and the offset are ignored:
+  the generator is always a sine around 0 V there. CH2 has no trigger in this mode. The frequency
+  is kept in mHz in 32 bits, so the model stops at 4.29 MHz.
   Other registers read 0 (changed with `poke`).
 
 ```bash
@@ -378,6 +394,7 @@ QEMU_EXTRA="-global hantek-dso-fpga.freq-millihz=700" ...  # 0.7 Hz for slow tim
 $X qom /machine/fpga freq-millihz 50000    # can also change while running (50 Hz)
 $X qom /machine/fpga sine-mv 5             # CH1 sine amplitude 5 mV (to try 2 mV/div)
 $X qom /machine/fpga square-mv 3300        # CH2 square 0 .. 3.3 V
+$X qom /machine/fpga dut-fc-hz 5000        # the generator through a 5 kHz RC low-pass to CH2 (0 = off)
 $X qom /machine/fpga acquire false         # data ready goes low, the trace is not updated ("-global ...acquire=off")
 $X qom /machine/fpga status 0x842          # base value of 13
 $X qom /machine/fpga poke 26=0x100         # read value of any register
