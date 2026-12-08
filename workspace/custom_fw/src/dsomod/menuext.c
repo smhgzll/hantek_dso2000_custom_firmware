@@ -130,6 +130,7 @@ typedef int   (*get_focus_t)(void *);
 typedef void  (*set_focus_t)(void *, int);
 typedef void  (*toast_t)(const char *);
 typedef void  (*set_id_t)(void *, int);
+typedef void  (*invalidate_t)(void *);
 
 static struct {
     xml_create_t xml_create;
@@ -141,6 +142,7 @@ static struct {
     set_focus_t set_focus;
     toast_t toast;
     set_id_t set_id;
+    invalidate_t invalidate;     /* optional: a menu drawn again (sync_items) */
 } A;
 
 #define LOOKUP(f, n) (A.f ? (void *)A.f : (void *)(A.f = phook_real_fn("libanolis", n)))
@@ -153,6 +155,7 @@ static int api_ok(void)
     LOOKUP(set_focus, "anolis_menu_item_set_focus_unit");
     LOOKUP(toast, "anolis_make_toast");
     LOOKUP(set_id, "anolis_menu_item_set_id");
+    LOOKUP(invalidate, "anolis_widget_invalidate");
     return A.item_by_id && A.item_text && A.get_focus && A.set_focus && A.toast && A.set_id;
 }
 
@@ -604,7 +607,13 @@ static void sync_items(void)
         const struct ext_item *o = &g_items[g_live[i].idx];
         if (o->type != T_CHOOSE) continue;
         int u = unit_of_state(o);
-        if (u >= 0 && u != A.get_focus(g_live[i].item)) A.set_focus(g_live[i].item, u);
+        if (u < 0 || u == A.get_focus(g_live[i].item)) continue;
+        A.set_focus(g_live[i].item, u);
+        /* set_focus only stores the choice: phoenix draws the menu again
+         * after it changes one itself (anolis_widget_invalidate on the menu,
+         * as phoenix's own handlers do). Without it the item shows the old
+         * choice until something else draws the menu. */
+        if (A.invalidate) A.invalidate(g_live[i].menu);
     }
 }
 
