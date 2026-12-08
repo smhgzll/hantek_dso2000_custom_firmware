@@ -31,7 +31,7 @@ TICK=$RUN/tick
 USB=${DSOMOD_USB:-/mnt/udisk}
 SHARE=/usr/share/dsomod-net
 DEFAULT_DRIVERS="ath9k_htc rt2800usb rtl8xxxu mt7601u asix ax88179_178a r8152 cdc_ether"
-CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT SCPI_PORT NTP NTP_SERVER TIMEZONE MDNS USB_NET USB_NET_IP"
+CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT SCPI_PORT NTP NTP_SERVER TIMEZONE MDNS USB_NET USB_NET_IP NET_ALLOW"
 WEB_PASSWORD_FILE=$CONF_DIR/web_password
 mkdir -p "$RUN"
 
@@ -135,6 +135,13 @@ cmd_import() {
     *.*.*.*) ;;
     *) [ -z "$err" ] && err="USB_NET_IP must be an address like 192.168.7.1" ;;
   esac
+  # NET_ALLOW: addresses / a.b.c.d/N blocks that may use web, SCPI and SSH (netacl.c)
+  netallow=$(iopt NET_ALLOW | tr ',;\t' '   ' | tr -s ' ')
+  case "$netallow" in *[!0-9./\ ]*) [ -z "$err" ] && err="NET_ALLOW: IPv4 addresses or a.b.c.d/N blocks, separated by spaces" ;; esac
+  if [ -n "$netallow" ] && [ -z "$err" ] && [ -x /usr/bin/dsomod ] && ! /usr/bin/dsomod net-allow --test "$netallow" > /dev/null 2>&1; then
+    err="NET_ALLOW: $(/usr/bin/dsomod net-allow --test "$netallow" 2>&1 >/dev/null | sed 's/^net-allow: //' | head -n 1)"
+  fi
+  [ ${#netallow} -le 500 ] || { [ -z "$err" ] && err="NET_ALLOW is too long (500 characters at most)"; }
   mdns=$(iopt MDNS); mdns=${mdns:-1}
   case "$mdns" in 0|1) ;; *) [ -z "$err" ] && err="MDNS must be 0 or 1" ;; esac
   ntp=$(iopt NTP); ntp=${ntp:-0}
@@ -178,6 +185,7 @@ cmd_import() {
       echo "NTP=$ntp"
       [ -n "$ntpsrv" ] && echo "NTP_SERVER=$ntpsrv"
       [ -n "$tz" ] && echo "TIMEZONE=$tz"
+      [ -n "$netallow" ] && echo "NET_ALLOW=$netallow"
     } > "$CONF.new"
     mv "$CONF.new" "$CONF"
     [ -n "$webpw" ] && { printf '%s\n' "$webpw" > "$WEB_PASSWORD_FILE.new"; mv "$WEB_PASSWORD_FILE.new" "$WEB_PASSWORD_FILE"; }

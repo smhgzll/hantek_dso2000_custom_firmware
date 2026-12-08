@@ -79,6 +79,7 @@ static void usage(void)
         "  dsomod ntp [--set] [--server HOST] [--tz TZ]\n"
         "                            time from an NTP server; --set sets the clock\n"
         "  dsomod scpi ['CMD'...]    SCPI to the scope app (no args: commands from stdin)\n"
+        "  dsomod net-allow [ADDR...]  NET_ALLOW: who may use the web page, SCPI and SSH\n"
         "  dsomod phoenix-restart    restart the scope app (reloads colours, menu items)\n"
         "  dsomod phoenix-stop|phoenix-start   stop it (the watchdog leaves it stopped) / start it\n"
         "  dsomod watchdog           phoenix watchdog settings and its log\n"
@@ -130,6 +131,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "ssh-user"))    return cmd_ssh_user(argc, argv);
     if (!strcmp(c, "password"))    return cmd_password(argc, argv);
     if (!strcmp(c, "scpi"))        return cmd_scpi(argc, argv);
+    if (!strcmp(c, "net-allow"))   return cmd_net_allow(argc, argv);
     if (!strcmp(c, "native"))      return cmd_native(argc, argv);
     if (!strcmp(c, "phoenix-restart")) { phoenix_stop(); phoenix_start(); return 0; }
     if (!strcmp(c, "phoenix-stop"))    { phoenix_stop(); return 0; }

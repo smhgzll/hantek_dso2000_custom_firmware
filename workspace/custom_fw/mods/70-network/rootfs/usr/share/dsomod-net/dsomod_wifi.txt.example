@@ -32,6 +32,12 @@ WEB=1
 # (VISA "TCPIP::<scope address>::5025::SOCKET"). It has NO password: anyone
 # on your network can control the scope with it. 0 turns it off.
 #SCPI_PORT=5025
+# Who may use the web page, SCPI and SSH: IPv4 addresses and a.b.c.d/N blocks,
+# separated by spaces, e.g. "192.168.1.0/24 10.0.0.5". Without it (or empty)
+# every address may. Connections from other addresses are closed at once.
+# This is a check in the scope's own services, not a firewall (the kernel has
+# none): a typo that leaves no valid entry allows nobody.
+#NET_ALLOW=192.168.1.0/24
 # Time from the internet (NTP), soon after the connection is up and then
 # every 6 hours. The scope's clock holds local time, so give your time zone:
 # an offset (+03:00, -05:00) or a POSIX TZ string with summer time, e.g.

@@ -161,6 +161,21 @@ const char *scpi_strerror(int rc);
 int  scpi_available(void);
 int  cmd_scpi(int argc, char **argv);
 
+/* ------------------------------------------------------------------ netacl.c */
+/* NET_ALLOW in network.conf: the addresses that may use the network services */
+#define NET_ACL_MAX  32                  /* entries */
+#define NET_ACL_TEXT 512                 /* the setting's text */
+typedef struct {
+    uint32_t net[NET_ACL_MAX], mask[NET_ACL_MAX];   /* host byte order */
+    int n, given, bad;                   /* valid entries; entries written; skipped */
+    char text[NET_ACL_TEXT];
+} net_acl_t;
+int  net_allow_ok(uint32_t addr_be);     /* sin_addr.s_addr; 1 = may connect */
+int  net_allow_text(char *out, size_t n);   /* the list in use; 0 = none (everyone) */
+int  net_acl_parse(const char *s, net_acl_t *acl, char *err, size_t el);   /* -1: skipped entries */
+int  net_acl_ok(const net_acl_t *acl, uint32_t addr_be);
+int  cmd_net_allow(int argc, char **argv);
+
 /* ------------------------------------------------------------------ passwd.c */
 int  cmd_ssh_user(int argc, char **argv);
 int  cmd_password(int argc, char **argv);
