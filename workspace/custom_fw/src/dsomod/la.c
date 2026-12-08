@@ -663,15 +663,24 @@ static int cli_progress(void *ctx, int phase, uint64_t got)
     return 0;
 }
 
-/* one user of the analyzer at a time: held until exit (the fd stays open) */
+/* one user of the analyzer at a time: held until exit (the fd stays open)
+ * or until la_unlock() */
+static int la_lock_fd = -1;
+
 int la_lock(void)
 {
-    static int fd = -1;
-    if (fd >= 0) return fd;
+    if (la_lock_fd >= 0) return la_lock_fd;
     int f = open(LA_TMP ".lock", O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     if (f < 0) return -1;
     if (lockf(f, F_TLOCK, 0)) { close(f); return -1; }
-    return fd = f;
+    return la_lock_fd = f;
+}
+
+/* the web's capture is done: free the analyzer before the answer goes out,
+ * so that a client asking again at once does not find it still held */
+void la_unlock(void)
+{
+    if (la_lock_fd >= 0) { close(la_lock_fd); la_lock_fd = -1; }
 }
 
 /* someone holds the analyzer (a capture, the screen); for web.c's status */

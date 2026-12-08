@@ -1359,7 +1359,7 @@ static void api_la_capture(client_t *c, char *body)
         return;
     }
     uint8_t *buf = malloc(cfg.samples);
-    if (!buf) { reply_text(c, 503, "Unavailable", "out of memory\n"); return; }
+    if (!buf) { la_unlock(); reply_text(c, 503, "Unavailable", "out of memory\n"); return; }
     fcntl(c->fd, F_SETFL, fcntl(c->fd, F_GETFL) & ~O_NONBLOCK);
     struct timeval tv = { 20, 0 };
     setsockopt(c->fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
@@ -1369,6 +1369,7 @@ static void api_la_capture(client_t *c, char *body)
     int fd = c->fd;
     long long t0 = now_ms();
     int rc = la_capture(&cfg, buf, &r, la_gone, &fd, err, sizeof err);
+    la_unlock();                                    /* the samples are in buf */
     int partial = rc && r.stopped && r.n > 0;
     if (rc && !partial) {
         free(buf);
