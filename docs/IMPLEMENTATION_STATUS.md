@@ -317,7 +317,7 @@ first known obstacle are noted.
 | More protocol decoders | Decode / Trigger | phoenix's decoder code is not mapped yet |
 | FFT / DSP extensions | Math | no FPU (soft float, 408 MHz); phoenix's FFT path is not mapped |
 | Bode plot / frequency response | Generator (AWG) | needs control of the generator and timed measurements; the 2D models only |
-| Persistence, segmented capture | Acquire / Display | FPGA capture model not known beyond what the emulator needs |
+| Segmented capture | Acquire | FPGA capture model not known beyond what the emulator needs (persistence: phoenix has it, Display → Persist) |
 | Pass/fail additions | Utility → Pass/Fail | phoenix has its own pass/fail test (mask, messages, stop on fail); what to add is not decided |
 | AWG waveform editor | Generator | phoenix's arbitrary-wave file format not studied |
 | Trigger and cursor additions | Trigger / Cursor | FPGA trigger registers beyond edge are not known |

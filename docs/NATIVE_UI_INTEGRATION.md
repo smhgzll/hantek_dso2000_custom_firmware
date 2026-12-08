@@ -54,6 +54,19 @@ menu file per decode type (`trig_decode_uart_menu.xml`, `_lin_`, `_can_`, `_spi_
 of each. phoenix's Measure menu has eight items (Source, Type, DVM, Statistics, Clear All;
 All Measure, Settings, Gate); Logger and Log Every fill its second page.
 
+The file name does not always say which key opens it. Seen in the emulator:
+
+| Key | Menu file |
+|---|---|
+| Utility | `utility_menu.xml` |
+| Measure | `measure_all_menu.xml` |
+| Display | `utility_disp_menu.xml` (Type, Intensity, Grid, Graticule, Brightness; Persist on page 2). `display_menu.xml` is not opened by any key |
+| Save/Recall | `sr_menu.xml` |
+| Decode | `trig_decode_<type>_menu.xml`, one per decode type |
+
+`NATIVE_MENU_DEBUG=1` logs each menu file phoenix opens; check there before adding an item
+to a menu that is not in this table.
+
 ## How it works
 
 phoenix builds every side menu at run time from an XML file under `/dso/app/res/menu/`.

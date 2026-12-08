@@ -112,7 +112,7 @@ Some of these phoenix already has. dsomod adds only what is missing.
 | Pass/fail | phoenix has it: Utility → Pass/Fail; nothing added |
 | Math/FFT | phoenix has + − × ÷ and FFT (6 windows, Vrms or dB); additions such as harmonics and THD: not done |
 | Acquire additions | phoenix has Normal, Average, Peak, High resolution, 4K–8M points; nothing planned yet |
-| Persistence | not in phoenix's Display menu; not done |
+| Persistence | phoenix has it: Display → Persist (page 2): Off, Infinite, 1, 5, 10, 30 s; nothing added |
 | Bode plot | not done |
 | AWG editor | phoenix has the slots arb1–arb4; an editor: not done |
 
