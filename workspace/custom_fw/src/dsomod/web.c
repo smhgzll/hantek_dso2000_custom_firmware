@@ -41,6 +41,8 @@
  *         password, like any instrument; factory commands are swapped for an
  *         undefined header (error -113 in :SYSTem:ERRor?, no answer). One
  *         child process per connection (at most 8), killed with the server.
+ * Access: NET_ALLOW (netacl.c): a connection from an address that is not
+ *         on the list is closed right after accept(), on port 80 and 5025.
  * Auth:   HTTP Basic, user "admin", the password in /etc/dsomod/web_password
  *         (shown in the menu's Network screen; SSH user "admin" has the same
  *         one, see passwd.c). POSTs also need the header "X-DSO: 1", which a
@@ -691,6 +693,9 @@ static void api_status(client_t *c)
     for (int i = 0, k = 0; i < g_nfeatures; i++)
         if (feature_on(g_features[i].name)) { sb_add(&s, k++ ? "," : ""); sb_str(&s, g_features[i].name); }
     sb_add(&s, "]");
+    char allow[512];
+    net_allow_text(allow, sizeof allow);
+    sb_add(&s, ",\"net_allow\":"); sb_str(&s, allow);
     sb_add(&s, ",\"uptime\":%ld,\"phoenix\":%s,\"scpi\":%s,\"scpi_port\":%d,\"net\":{", (long)up,
            proc_running("phoenix") ? "true" : "false", scpi_available() ? "true" : "false", g_sport);
     f = fopen(NET_STATUS, "r");
@@ -1275,6 +1280,7 @@ static void scpi_tcp_accept(void)
     struct sockaddr_in ca; socklen_t cl = sizeof ca;
     int fd = accept(g_sls, (struct sockaddr *)&ca, &cl);
     if (fd < 0) return;
+    if (!net_allow_ok(ca.sin_addr.s_addr)) { close(fd); return; }      /* NET_ALLOW (netacl.c) */
     int slot = -1;
     for (int i = 0; i < MAX_SCPI_TCP; i++) if (!g_tkid[i]) { slot = i; break; }
     pid_t p = slot < 0 ? -1 : fork();
@@ -1910,6 +1916,7 @@ int cmd_web(int argc, char **argv)
                 struct sockaddr_in ca; socklen_t cl = sizeof ca;
                 int fd = accept(ls, (struct sockaddr *)&ca, &cl);
                 if (fd < 0) continue;
+                if (!net_allow_ok(ca.sin_addr.s_addr)) { close(fd); continue; }   /* NET_ALLOW (netacl.c) */
                 int slot = -1;
                 for (int i = 0; i < MAX_CLIENTS; i++) if (g_cl[i].fd < 0) { slot = i; break; }
                 if (slot < 0) {                       /* full: drop the idlest */

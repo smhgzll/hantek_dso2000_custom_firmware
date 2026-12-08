@@ -12,6 +12,11 @@ tested on a real scope.**
 
 ## Rules for every request
 
+* **Addresses:** with `NET_ALLOW` set (space-separated IPv4 addresses or `a.b.c.d/N`
+  blocks in `dsomod_wifi.txt`, imported into `/etc/dsomod/network.conf`), the server
+  closes a connection from any other address right after it is accepted, without an
+  answer. The scope itself (`127.0.0.1`) is always allowed; empty allows everyone. The
+  same list applies to SCPI over TCP (port 5025). See [SECURITY.md](SECURITY.md).
 * **Login:** HTTP Basic, user `admin`, the web password. The DSOMOD menu shows it under
   Network. After 5 different wrong passwords, the scope refuses that address for 30 s
   (`429`).
@@ -30,7 +35,7 @@ tested on a real scope.**
 | Request | Answer |
 |---|---|
 | `GET /` | the web page |
-| `GET /api/status` | JSON: `model`, `version`, `serial`, `features` (the [experimental features](EXPERIMENTAL.md) that are on), `uptime`, `net`, `phoenix`, `scpi`, `scpi_port`, `default_password`. It includes the serial number |
+| `GET /api/status` | JSON: `model`, `version`, `serial`, `features` (the [experimental features](EXPERIMENTAL.md) that are on), `net_allow` (the `NET_ALLOW` list in use, empty = everyone), `uptime`, `net`, `phoenix`, `scpi`, `scpi_port`, `default_password`. It includes the serial number |
 | `GET /api/screen?h=HASH` | the screen, run-length coded ([below](#screen)); `204` when it still has hash `HASH` |
 | `POST /api/key` | `k=NAME&n=COUNT&hold=MS`: a front panel key or knob ([names](#keys)) |
 | `POST /api/scpi` | `c=COMMAND`: one SCPI command through phoenix's own parser; the raw answer (`X-SCPI-Ms` header: how long it took) |
@@ -327,3 +332,17 @@ FRR FFF FOVshoot RPREshoot BWIDth FRF FFR LRR LRF LFR LFF`. The answer is JSON
 computed). `S`: 1 values, 0 measurements are off on the scope, 2 no frame yet (try again),
 −1 this phoenix has no fast measurements. The items asked for are switched on in phoenix.
 How it works: [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#scpi-over-the-network-srcdsomodpscpic-scpic).
+
+## Address list (NET_ALLOW): tested in the emulator
+
+2026-12-09, suniv emulator (instance 6, `USBNET=1`). The PC's connections reach the
+emulated scope through QEMU's user network and podman, from the PC's own address.
+
+* `NET_ALLOW=10.9.9.0/24` (without the PC's address): `curl` to the web port got an
+  empty reply (exit 52), and a connection to port 5025 was closed without an answer.
+  Through an SSH tunnel (`ssh -L ...:127.0.0.1:80`, so from `127.0.0.1` in the scope),
+  `/api/la` answered `200` and `:TIMebase:SCALe?` answered on port 5025.
+* `NET_ALLOW=garbage 300.1.1.1`: both entries skipped, only the scope itself allowed; the
+  PC was refused.
+* A changed `network.conf` applied to the next connection, without a restart.
+* `/api/status` gave `net_allow` as the list in use, and `""` without one.
