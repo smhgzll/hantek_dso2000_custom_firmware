@@ -13,9 +13,8 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
   longer text is cut off.
 * **The first press on a choice item only selects it**, as with phoenix's own items, so
   `Network` needs two presses the first time.
-* **Only the Utility and Save/Recall menus have been tested.** Items in other menus are
-  possible, but each menu needs its own test. Save/Recall was tried by hand (Quick
-  Save); the regression test covers Utility only.
+* **The regression test covers the Utility menu only.** The items in Save/Recall,
+  Decode, Measure, Wave Gen and Math were tried by hand in the emulator.
 * **Not tested on a real scope yet**, only in the emulator.
 * In the emulator, keys pressed while a toast was still shown sometimes did not rebuild
   the menu: phoenix went back to page 1 of Utility. The regression test waits for the
@@ -47,6 +46,21 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
   answered "no data yet" is not known. Later Quick Saves did not stop phoenix: from the
   menu, from the shell, after 600 s without a read, and with those answers. The cause is
   not known.
+* **In the emulator, phoenix's UI froze twice while a record was read**, in 4 tries of
+  the same steps: memory depth 400K, then 4K, then 40K, then a record read (`dsomod
+  wave`). The read never ended, every later SCPI call timed out, and keys did nothing until
+  phoenix was restarted (`dsomod phoenix-restart`; the watchdog does not notice a hung
+  phoenix). phoenix's SCPI handler for the record first waited for phoenix's acquisition
+  task, and then for a lock that phoenix's FPGA thread held almost all the time while it
+  polled the FPGA. Meanwhile the SCPI thread held phoenix's event lock, which the UI needs.
+  phoenix's own USB SCPI thread holds the same lock, so a PC reading the record over USB
+  would be stuck the same way. The emulator does not model memory above 4K, so this may
+  not happen on a real scope. Without the 400K step it was not seen. Do not change the
+  memory depth while Quick Save, the Bode plot or Math → Harmonics reads a record.
+* In the emulator, records of more than 4K points have the wrong sample spacing: the FPGA
+  model makes its samples as for a 4K capture. A 40K record shows the signal ten times
+  too fast. The 40K checks in [QUICK_FETCH.md](QUICK_FETCH.md) are about the layout of the
+  record, not its timing.
 * Not tested on a real scope. Real records are up to 4M points per channel; only records
   of up to 40k points could be tried in the emulator.
 

@@ -57,9 +57,10 @@ Last updated for version 0.6.0 (not released yet).
 | USB logic analyzer, D0–D7 (FX2 + fx2lafw): capture, edge trigger, zoom ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) | Decode → Logic Analyzer (own screen); `dsomod la` | yes (virtual analyzer `usb-fx2la`; a real Saleae Logic clone passed through) | not yet (the real clone works on a PC up to 24 MHz) | 60-dsomod |
 | UART, I2C, SPI decoding of analyzer captures | the analyzer screen; `dsomod la decode` | yes | not yet | 60-dsomod |
 | Analyzer captures for PulseView (`.sr`), `.vcd`, `.csv` | the analyzer screen → Save to USB; `dsomod la capture -o` | yes (opened with sigrok-cli 0.7.2, PulseView's library) | not yet | 60-dsomod |
-| Overlay: text and graphs drawn into phoenix's wave area ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-overlay-povlc)) | used by the logger and the Bode plot; `dsomod overlay` | yes (selftest: text box and graph; phoenix's menus stay on top) | not yet | 60-dsomod |
+| Overlay: text and graphs drawn into phoenix's wave area ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-overlay-povlc)) | used by the logger, the Bode plot and Harmonics; `dsomod overlay` | yes (selftest: text box and graph; phoenix's menus stay on top) | not yet | 60-dsomod |
 | Measurement logger: the screen's measurements → CSV on the USB stick ([LOGGER.md](LOGGER.md)) | Measure → Logger, Log Every (page 2); `dsomod logger` | yes | not yet | 60-dsomod |
 | Bode plot: the generator swept, gain and phase of CH2/CH1 in the wave area, CSV on the USB stick ([BODE.md](BODE.md)); D models only | Wave Gen → Bode Plot (page 2), Bode Range (page 3); `dsomod bode` | yes (a modelled RC low-pass, `DUT_FC=`) | not yet | 60-dsomod |
+| Harmonics: THD, THD+N, harmonics 2–10 of CH1 or CH2 in the wave area ([HARMONICS.md](HARMONICS.md)) | Math → Harmonics (page 2; page 3 with FFT); `dsomod harmonics` | yes (the emulator's ideal sine and square, 4K memory) | not yet | 60-dsomod |
 
 ### Notes on the new items
 
@@ -264,6 +265,20 @@ script (7 minutes, 156 MB on the emulated stick).
   offset); a record taken right after a frequency change could still hold the old
   frequency (the sweep now checks CH1's frequency); a menu command that uses SCPI times
   out ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#what-the-command-must-do)).
+* **Harmonics**, 4K memory, the emulator's 1 kHz test signals at 1 ms/div. CH1 (sine,
+  1.5 V): 1.059 Vrms, odd harmonics at −53 to −57 dBc, which is what rounding an ideal sine
+  to 8 bits gives. CH2 (square, 0–2 V): 0.9003 Vrms, H3/H5/H7/H9 at −9.5/−14.0/−16.9/−19.1
+  dBc (theory −9.54/−13.98/−16.90/−19.08), THD 42.9 %. Math → Harmonics CH1, CH2 and Off
+  from the Math menu and from the FFT menu; every warning produced by its cause (channel
+  off, a 0.3 div signal, clipped, 1.6 periods, `H6+ over fs/2` at 20 ms/div, 400K memory).
+  The Bode plot after the shared record reader: 100 Hz–10 kHz within 0.03 dB and 0.07° of
+  the RC model. `make test-native` passed.
+* Found while testing: phoenix pauses its acquisition while it hands over a record (its
+  label shows STOP; 4 of 12 screenshots with a read every second, 2 of 20 with every 2 s,
+  so Harmonics reads every 2 s). The emulator's 40K records have the wrong sample spacing
+  (its FPGA model makes 4K captures). Twice in 4 tries, a record read after 400K → 4K → 40K
+  never ended, and phoenix's UI froze until phoenix was restarted
+  ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch)).
 
 ### Test results, 0.6.0 additions
 

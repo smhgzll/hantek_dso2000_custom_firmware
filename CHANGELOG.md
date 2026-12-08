@@ -24,10 +24,20 @@ suniv emulator only.
   setting the sweep changes is put back at the end, also after Off. The points go to
   `dsomod_bode_NNN.csv` on the USB stick. `dsomod bode` from a console. See
   [docs/BODE.md](docs/BODE.md).
+* **Math → Harmonics** (page 2 of the Math menu, page 3 with the FFT operator): THD,
+  THD+N and the harmonics 2–10 of CH1 or CH2 in dBc, with the fundamental's frequency and
+  RMS voltage, live in a box at the top left of the wave area, every 2 s. Harmonics within
+  6 dB of the noise floor are shown as `<` the floor. It warns about clipping, too few
+  periods, harmonics above half the sample rate, and records over 40K points (not read).
+  `dsomod harmonics` from a console. See [docs/HARMONICS.md](docs/HARMONICS.md).
 * The emulator can put an RC low-pass between the generator and CH2 (`DUT_FC=<Hz>`). Its
   FPGA model now follows the generator's frequency, amplitude and on/off registers.
 
 ### Changed
+
+* The Bode plot and Harmonics share one record reader (`wave_record` in `wave.c`) and the
+  frequency estimate (`dsp.c`). The Bode plot measures the same as before (checked
+  against the emulator's RC low-pass).
 
 * `#MEAS` (`nograb.so`'s fast measurement command) ends its answer with the list of
   measurements on the screen. The web page ignores the extra bytes.

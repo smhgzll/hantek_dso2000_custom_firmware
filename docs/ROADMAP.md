@@ -110,7 +110,7 @@ Some of these phoenix already has. dsomod adds only what is missing.
 | Data logger | done: Measure → Logger, CSV on the USB stick ([LOGGER.md](LOGGER.md)) |
 | Measurement statistics | phoenix has it: Measure → Statistics (Cur, Avg, Max, Min, Rmse of the first measurement); nothing added |
 | Pass/fail | phoenix has it: Utility → Pass/Fail; nothing added |
-| Math/FFT | phoenix has + − × ÷ and FFT (6 windows, Vrms or dB); additions such as harmonics and THD: not done |
+| Math/FFT | phoenix has + − × ÷ and FFT (6 windows, Vrms or dB). Added: Math → Harmonics, THD, THD+N and the harmonics 2–10 in a box in the wave area ([HARMONICS.md](HARMONICS.md)) |
 | Acquire additions | phoenix has Normal, Average, Peak, High resolution, 4K–8M points; nothing planned yet |
 | Persistence | phoenix has it: Display → Persist (page 2): Off, Infinite, 1, 5, 10, 30 s; nothing added |
 | Bode plot | done: Wave Gen → Bode Plot, Bode Range; the plot in the wave area, CSV on the USB stick ([BODE.md](BODE.md)) |

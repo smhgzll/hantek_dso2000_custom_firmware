@@ -108,6 +108,15 @@ Speed is not listed: the emulator's numbers say nothing about a real scope
 * Whether a new acquisition can replace the record halfway through a fetch, while the scope
   keeps running, has not been checked. In the emulator, records fetched while running
   were continuous. Press Stop first to be sure.
+* While phoenix hands over a record, it pauses its acquisition, and its status label
+  shows STOP. Its UI waits until each answer is sent (the SCPI hook holds phoenix's event
+  lock, as phoenix's USB SCPI thread does).
+* In the emulator, phoenix's UI froze twice when a record was read after the memory depth
+  had gone 400K → 4K → 40K ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch)). Do not change
+  the memory depth during a read.
+* In the emulator, a record of more than 4K points has the right layout but the wrong
+  timing: the FPGA model spaces the samples as for 4K. The 40k rows in the table above
+  checked the layout only.
 * The time column of the CSV counts from the first sample. It is not relative to the
   trigger, because the trigger fields of the header were empty in every test.
 * Records of more than 64 MB are refused (2 × 4M points is about 8 MB).

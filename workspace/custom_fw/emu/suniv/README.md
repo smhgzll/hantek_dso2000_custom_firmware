@@ -550,7 +550,10 @@ the breakpoints and the VM stays in the "debug" state at the next hit: `gdb -bat
   * If an off channel is the trigger source, the model sees that channel with phoenix's off-channel
     setting (10 V/div), and the level is never reached ("AUTO"); how the real scope behaves is unknown.
   * Deep memory (above 4K: 26/28, 8 MiB ring) and bits 2-4 of 13 (trigger position inside the sub-group)
-    are not modeled; there is no real data for measurements and decoding.
+    are not modeled; there is no real data for measurements and decoding. The sample period assumes a
+    4080-sample capture, so at 40K (pre + post 10 times as long) the samples are 10 times too far apart:
+    at 200 µs/div phoenix's record header says 12.5 MSa/s, and the 1 kHz test sine shows up as 10.2 kHz.
+    After 400K → 4K → 40K, a record read twice never ended (docs/KNOWN_ISSUES.md, Quick Fetch).
   * When the source changes, phoenix does not write the new source's level registers until the level
     knob is turned. The model follows the registers, so in the meantime it triggers with the old level
     (this may be the same on the real scope; not verified).

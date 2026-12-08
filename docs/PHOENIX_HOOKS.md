@@ -85,8 +85,11 @@ Before the first drawing, the first two words of `anolis_wave_plot_get_canvas_pi
 in the loaded libanolis must be `0xe92d47f0 0xe59070ac` (`push {r4-sl, lr}`,
 `ldr r7, [r0, #172]`). If they differ, the overlay stays off; phoenix is not affected.
 
-dsomod writes the overlay to `/tmp/dsomod-overlay` (`overlay.h`): three panels (the
-measurement logger's line, a graph, `dsomod overlay`), each with its own writer. A panel is drawn only while
+dsomod writes the overlay to `/tmp/dsomod-overlay` (`overlay.h`): four panels (the
+measurement logger's line, the Bode plot's graph, `dsomod overlay`, Math → Harmonics), each
+with its own writer. The file starts with its size, and povl.c maps it only when that is
+its own size: a `nograb.so` from another version draws nothing rather than the wrong
+panels. A panel is drawn only while
 its writer keeps stamping it (`ttl` seconds), so a writer that dies leaves nothing on the
 screen. `/tmp/dsomod-overlay.log` gets at most 20 lines about what the hook found.
 
@@ -101,6 +104,11 @@ dsomod thread. It uses these addresses:
 | `0xaaf7c` | `SCPI_Input(ctx, buf, len)` (j123b567's scpi-parser) |
 | `0x94684` | phoenix's SCPI setup, which normally runs on the first USB connection |
 | `0x9a6450`, `0x9a6488`, `0x9ae430+0xbb0` | SCPI output struct, parser context, "set up" flag |
+
+Like phoenix's USB SCPI thread, it holds phoenix's event lock (the lock the UI thread
+takes for each event) while phoenix handles a command. So the UI waits while a command
+runs, and a command that never ends freezes the UI; see the Quick Fetch entry in
+[KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch).
 
 Before it starts, it checks 40 words in the PLT stubs, in the USB SCPI thread
 (`0x8dbe4`) and in the setup function. If any word differs, the thread does not start
@@ -122,7 +130,7 @@ details are in the comment at the top of `pscpi.c`.
 | `/tmp/dsomod-menuext/log` | menuext.c | menu log, below 32 KB |
 | `/tmp/dsomod-toast` | `dsomod toast`, watchdog, Quick Save | one message for phoenix's toast; deleted when shown |
 | `/tmp/dsomod-safe-mode` | watchdog | read at startup: safe mode (above) |
-| `/tmp/dsomod-overlay` | `dsomod overlay`, the measurement logger, graphs (`ovl.c`) | mapped read-only by povl.c: what to draw in the wave area |
+| `/tmp/dsomod-overlay` | `dsomod overlay`, the measurement logger, the Bode plot, Math → Harmonics (`ovl.c`) | mapped read-only by povl.c: what to draw in the wave area |
 | `/tmp/dsomod-overlay.log` | povl.c | at most 20 lines: hook state, plot sizes |
 | `@dsomod-scpi` (abstract unix socket) | pscpi.c | SCPI requests from `dsomod web` |
 

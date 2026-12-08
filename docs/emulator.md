@@ -252,6 +252,9 @@ or `148f:5370` (RT5370).
 - Whether the boot loader (`mtd0`) works: it is not run.
 - Real timing: clocks, RAM speed, overclocking. The clock model accepts every setting.
 - How much current the front USB port gives a dongle.
+- Records above 4K memory. The FPGA model makes 4K captures; at 40K phoenix reads 40K
+  samples, but they are spaced as at 4K, so the signal looks ten times too fast. Deep
+  memory (400K and up) is not modelled at all ([suniv/README.md](../workspace/custom_fw/emu/suniv/README.md)).
 - Radio range and signal quality.
 
 A kernel that boots in the emulator with your own flash image and chip is a good sign,

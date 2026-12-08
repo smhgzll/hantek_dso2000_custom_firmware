@@ -48,6 +48,8 @@ there yet, or that only shows "not implemented", is not allowed.
 | Measure (page 2) | `Log Every` | choice 1 s … 60 s | time between the logger's rows | 60-dsomod |
 | Wave Gen (page 2) | `Bode Plot` | choice Off/On | sweeps the signal generator and plots the gain and phase of CH2 against CH1 in the wave area; Off cancels a sweep or takes the plot away ([BODE.md](BODE.md)) | 60-dsomod |
 | Wave Gen (page 3) | `Bode Range` | choice 100-100k, 10-10k, 1k-1M, 10-1M | the Bode sweep's frequencies (Hz) | 60-dsomod |
+| Math (page 2) | `Harmonics` | choice Off/CH1/CH2 | THD, THD+N and the harmonics 2–10 of a channel, live in a box at the top left of the wave area ([HARMONICS.md](HARMONICS.md)) | 60-dsomod |
+| Math with operator FFT (page 3) | `Harmonics` | choice Off/CH1/CH2 | the same item and setting: with FFT, phoenix uses another menu file | 60-dsomod |
 
 phoenix's own Utility items keep their places on page 1 and page 2. Save/Recall has two
 items of its own (Save, Recall); Quick Save is the third. phoenix's Decode menu has one
@@ -57,7 +59,12 @@ of each. phoenix's Measure menu has eight items (Source, Type, DVM, Statistics, 
 All Measure, Settings, Gate); Logger and Log Every fill its second page. phoenix's Wave
 Gen menu has eight (Wave, Frequency, Amplitude, Offset, Recall; Duty, Impedance,
 Modulation); Bode Plot is the last item of its second page, and Bode Range is alone on a
-third page. Wave Gen opens on the page it was left on.
+third page. Wave Gen opens on the page it was left on. phoenix's Math menu has five items
+(Operator, Source 1, Source 2, Offset, Scale), so Harmonics is alone on page 2. With the
+FFT operator, phoenix shows another menu file with ten items (Operator, Source, Center,
+Span, Ref Level; Scale, Vertical Units, Window, Show-Only, AutoScale), and Harmonics is
+alone on its page 3. Both Harmonics items read and write the same state file, so they
+always show the same setting.
 
 The file name does not always say which key opens it. Seen in the emulator:
 
@@ -69,6 +76,7 @@ The file name does not always say which key opens it. Seen in the emulator:
 | Save/Recall | `sr_menu.xml` |
 | Decode | `trig_decode_<type>_menu.xml`, one per decode type |
 | Wave Gen | `dds_menu.xml` |
+| Math | `math_menu.xml` (operators + − × ÷); `math_fft_menu.xml` when the operator is FFT |
 
 `NATIVE_MENU_DEBUG=1` logs each menu file phoenix opens; check there before adding an item
 to a menu that is not in this table.
