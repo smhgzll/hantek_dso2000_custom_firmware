@@ -30,6 +30,9 @@
  *         overview; ?fmt=raw is phoenix's own Quick Fetch file. Read the way
  *         Quick Fetch reads it (wave.c), so it pauses the acquisition for a
  *         moment; reads are at least 500 ms apart. The Analyzer tab uses it.
+ * Arb:    GET /api/arb (the slots, the shapes; ?slot=N a slot's samples;
+ *         ?shape=/?expr= a wave made as the menu makes it) and POST /api/arb
+ *         (a wave from the page's Arb tab into ARBn; arb.c writes it).
  * SCPI over TCP: port 5025 (-s, 0 = off), the raw socket protocol of LAN
  *         instruments (VISA "TCPIP::<ip>::5025::SOCKET"): commands end in
  *         '\n', every non-empty answer is sent back followed by '\n'. No
@@ -77,7 +80,7 @@
 #define MAX_KIDS    8                 /* SCPI children at once (they queue in pscpi) */
 #define MAX_SCPI_TCP 8                /* port 5025 connections */
 #define SCPI_TCP_LINE 4096
-#define REQ_MAX     8192
+#define REQ_MAX     16384             /* a request, headers and body (an Arb slot: 11 KB) */
 #define IDLE_MS     30000
 #define KNOB_GAP_MS 250
 #define KEY_DOWN_MS 60
@@ -442,8 +445,8 @@ static int b64val(int ch)
     if (ch >= 'A' && ch <= 'Z') return ch - 'A';
     if (ch >= 'a' && ch <= 'z') return ch - 'a' + 26;
     if (ch >= '0' && ch <= '9') return ch - '0' + 52;
-    if (ch == '+') return 62;
-    if (ch == '/') return 63;
+    if (ch == '+' || ch == '-') return 62;     /* '-' '_': base64url (POST /api/arb) */
+    if (ch == '/' || ch == '_') return 63;
     return -1;
 }
 
@@ -1192,6 +1195,101 @@ static void api_wave(client_t *c, char *query)
     free(buf);
 }
 
+/* ------------------------------------------------------------------- arb
+ * The generator's ARB1..ARB4 slots (D models; arb.c, docs/AWG.md). A slot
+ * is 8192 bytes: 4096 u16 little endian, u = 0..4095, 2048 = 0 V.
+ *   GET  /api/arb               JSON: the slots, Arb Slot's value, the shapes
+ *   GET  /api/arb?slot=N        the slot's bytes (404: no file)
+ *   GET  /api/arb?shape=KEY     a built-in shape, or ?expr=FORMULA [&raw=1]
+ *                               a formula of x, made as the menu and "dsomod
+ *                               arb write" make them; nothing is written
+ *   POST /api/arb               slot=N&name=TEXT&d=BYTES (base64url): into
+ *                               the slot, in a child (SCPI, a few seconds);
+ *                               409 while the menu or the console writes */
+#define ARB_BYTES 8192
+
+static int slot_param(const char *s)
+{
+    return s[0] >= '1' && s[0] <= '4' && !s[1] ? s[0] - '0' : 0;
+}
+
+static void api_arb_get(client_t *c, const char *query)
+{
+    static uint8_t b[ARB_BYTES];
+    char v[400], err[200];
+    if (query && form_get(query, "slot", v, sizeof v)) {
+        int n = slot_param(v);
+        if (!n) { reply_text(c, 400, "Bad Request", "slot=1..4\n"); return; }
+        int r = arb_slot_get(n, b, NULL, 0, NULL);
+        if (r) {
+            reply_text(c, 404, "Not Found", r > 0 ? "the slot has no file (never written)\n"
+                                                  : "the slot's file is not in phoenix's format\n");
+            return;
+        }
+        reply(c, 200, "OK", "application/octet-stream", b, sizeof b, NULL);
+        return;
+    }
+    int shape = query && form_get(query, "shape", v, sizeof v);
+    if (shape || (query && form_get(query, "expr", v, sizeof v))) {
+        char r[8] = "";
+        if (query) form_get(query, "raw", r, sizeof r);
+        int clipped = 0;
+        if (arb_render(shape ? v : NULL, shape ? NULL : v, r[0] == '1', b, &clipped, err, sizeof err)) {
+            char m[220]; snprintf(m, sizeof m, "%s\n", err);
+            reply_text(c, 422, "Unprocessable Entity", m);
+            return;
+        }
+        char x[40]; snprintf(x, sizeof x, "X-Clipped: %d\r\n", clipped);
+        reply(c, 200, "OK", "application/octet-stream", b, sizeof b, x);
+        return;
+    }
+    sbuf_t s = {0};
+    sb_add(&s, "{\"menu\":%d,\"busy\":%s,\"slots\":[", arb_menu_slot(), arb_busy() ? "true" : "false");
+    for (int n = 1; n <= 4; n++) {
+        char d[96]; int mine = 0;
+        int r = arb_slot_get(n, NULL, d, sizeof d, &mine);
+        sb_add(&s, "%s{\"state\":\"%s\",\"mine\":%s,\"desc\":", n > 1 ? "," : "",
+               r == 0 ? "ok" : r > 0 ? "none" : "bad", mine ? "true" : "false");
+        sb_str(&s, d);
+        sb_add(&s, "}");
+    }
+    sb_add(&s, "],\"shapes\":[");
+    const char *k, *nm, *w;
+    for (int i = 0; arb_shape_at(i, &k, &nm, &w); i++) {
+        sb_add(&s, "%s{\"key\":", i ? "," : ""); sb_str(&s, k);
+        sb_add(&s, ",\"name\":"); sb_str(&s, nm);
+        sb_add(&s, ",\"what\":"); sb_str(&s, w);
+        sb_add(&s, "}");
+    }
+    sb_add(&s, "]}");
+    reply_json(c, &s);
+}
+
+static void api_arb_put(client_t *c, char *body)
+{
+    static char d[ARB_BYTES / 3 * 4 + 16];
+    static uint8_t b[ARB_BYTES + 2];
+    char v[8], name[80], msg[200];
+    int slot = form_get(body, "slot", v, sizeof v) ? slot_param(v) : 0;
+    if (!slot) { reply_text(c, 400, "Bad Request", "slot=1..4\n"); return; }
+    if (!form_get(body, "name", name, sizeof name)) name[0] = 0;
+    if (!form_get(body, "d", d, sizeof d) || b64dec(d, (char *)b, sizeof b) != ARB_BYTES) {
+        reply_text(c, 400, "Bad Request", "d: the slot's 8192 bytes, base64url\n");
+        return;
+    }
+    int rc = arb_put(slot, b, name, msg, sizeof msg);
+    if (rc) {
+        char m[220]; snprintf(m, sizeof m, "%s\n", msg);
+        if (rc == 1) reply_text(c, 409, "Conflict", m);
+        else if (rc == 2) reply_text(c, 400, "Bad Request", m);
+        else reply_text(c, 503, "Unavailable", m);
+        return;
+    }
+    sbuf_t s = {0};
+    sb_add(&s, "{\"msg\":"); sb_str(&s, msg); sb_add(&s, "}");
+    reply_json(c, &s);
+}
+
 /* one complete request in c->in (headers end at hend, body follows) */
 static void handle(client_t *c, char *hend, int blen)
 {
@@ -1253,6 +1351,8 @@ static void handle(client_t *c, char *hend, int blen)
     else if (post && !strcmp(path, "/api/scpi/batch")) in_child(c, api_scpi_batch, body);
     else if (get && !strcmp(path, "/api/meas")) in_child(c, api_meas, query);
     else if (get && !strcmp(path, "/api/wave")) in_child(c, api_wave, query);
+    else if (get && !strcmp(path, "/api/arb")) api_arb_get(c, query);
+    else if (post && !strcmp(path, "/api/arb")) in_child(c, api_arb_put, body);
     else if (get || post) reply_text(c, 404, "Not Found", "not found\n");
     else { reply_text(c, 405, "Method Not Allowed", "GET or POST\n"); c->keep = 0; }
 }

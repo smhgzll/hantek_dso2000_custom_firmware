@@ -317,6 +317,14 @@ int  bode_busy(void);                    /* a sweep is running */
 /* ------------------------------------------------------------------ arb.c */
 int  cmd_arb(int argc, char **argv);
 int  arb_native(const char *what, const char *v);   /* the Wave Gen items */
+/* web.c's /api/arb: slots as 8192 bytes (u16 LE, 2048 = 0 V) */
+int  arb_shape_at(int i, const char **key, const char **name, const char **what);
+int  arb_menu_slot(void);                /* Arb Slot's value */
+int  arb_busy(void);                     /* the menu's job is running */
+int  arb_slot_get(int n, uint8_t *b, char *desc, size_t dn, int *mine);
+int  arb_render(const char *shape, const char *expr, int raw, uint8_t *b, int *clipped,
+                char *err, size_t el);
+int  arb_put(int slot, const uint8_t *b, const char *name, char *msg, size_t mn);
 
 /* ------------------------------------------------------------------ logger.c */
 int  cmd_logger(int argc, char **argv);

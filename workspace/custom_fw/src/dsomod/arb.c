@@ -39,6 +39,10 @@
  * result in a toast. A shape is written once the item has rested for
  * 1.2 s, so stepping through the shapes writes only the last one.
  *
+ * The web page's Arb tab (web.c /api/arb) draws and edits a wave in the
+ * browser and writes it with arb_put(), the same way as the console;
+ * shapes and formulas for it are made here (arb_render).
+ *
  * /etc/dsomod/arb.conf: SLOT and SHAPE (what the items show) and, for each
  * slot dsomod wrote, SHAPEn, CRCn (of the 8192 bytes) and SRCn (what it was
  * made from). A slot file without that CRC was changed by phoenix (Recall)
@@ -821,6 +825,15 @@ static int request(int slot, const char *src, int rest_ms)
     return 0;
 }
 
+/* a console or web write lets go of the job's lock: a menu request made
+ * meanwhile found the lock taken and its job left it, so start one */
+static void unlock_kick(int lk)
+{
+    close(lk);
+    req_t r;
+    if (!req_read(&r) && r.seq > state_done() && !job_alive()) start_job();
+}
+
 /* the job: one request, from the menu */
 static int run_request(const req_t *r, char *msg, size_t mn)
 {
@@ -969,6 +982,83 @@ int arb_native(const char *what, const char *v)
     return 2;
 }
 
+/* ------------------------------------------------------------- web
+ * web.c's /api/arb (the page's Arb tab). A slot travels as phoenix keeps
+ * it: 4096 u16 little endian, u = 0..4095, 2048 = 0 V. Shapes and formulas
+ * are made here, so they come out as from the menu and the console. */
+int arb_shape_at(int i, const char **key, const char **name, const char **what)
+{
+    if (i < 0 || i >= NSHAPES) return 0;
+    *key = SHAPES[i].key; *name = SHAPES[i].name; *what = SHAPES[i].what;
+    return 1;
+}
+
+int arb_menu_slot(void) { return conf_slot_now(); }
+int arb_busy(void) { return job_alive(); }
+
+/* 0: the slot's bytes in b (when b), 1 no file, -1 not phoenix's format;
+ * desc/mine as slot_describe (when desc) */
+int arb_slot_get(int n, uint8_t *b, char *desc, size_t dn, int *mine)
+{
+    static int16_t s[ARB_N];
+    int r = slot_read(n, s);
+    if (!r && b) samples_bytes(s, b);
+    if (desc) {
+        int m = slot_describe(n, desc, dn);
+        if (mine) *mine = m;
+    }
+    return r;
+}
+
+/* a shape (key or name) or else a formula of x into b: min..max scaled to
+ * the full range, or raw (-1..1 as it is, *clipped values cut). 0 ok */
+int arb_render(const char *shape, const char *expr, int raw, uint8_t *b, int *clipped,
+               char *err, size_t el)
+{
+    static double v[ARB_N];
+    static int16_t s[ARB_N];
+    if (shape) {
+        int k = shape_find(shape);
+        if (k < 0) { snprintf(err, el, "unknown shape %.40s", shape); return -1; }
+        for (int i = 0; i < ARB_N; i++) v[i] = SHAPES[k].f(i / (double)ARB_N);
+    } else if (formula(expr ? expr : "", v, err, el)) return -1;
+    int cl = 0;
+    if (to_samples(v, raw, s, &cl, err, el)) return -1;
+    if (clipped) *clipped = cl;
+    samples_bytes(s, b);
+    return 0;
+}
+
+/* b (the 8192 bytes of a slot) into ARBn, as the console writes: 0 written,
+ * 1 another write holds the lock, 2 a sample above 4095, -1 failed. msg:
+ * one line for the page */
+int arb_put(int slot, const uint8_t *b, const char *name, char *msg, size_t mn)
+{
+    static int16_t s[ARB_N];
+    for (int i = 0; i < ARB_N; i++) {
+        unsigned u = b[2 * i] | (unsigned)b[2 * i + 1] << 8;
+        if (u > 4095) { snprintf(msg, mn, "sample %d is %u: a slot holds 0..4095", i, u); return 2; }
+        s[i] = (int16_t)((int)u - ARB_ZERO);
+    }
+    int lk = open(ARB_LOCK, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (lk < 0 || flock(lk, LOCK_EX | LOCK_NB)) {
+        if (lk >= 0) close(lk);
+        snprintf(msg, mn, "ARB%d: another write is running (the menu or the console); try again", slot);
+        return 1;
+    }
+    if (!scpi_available()) {
+        unlock_kick(lk);
+        snprintf(msg, mn, "ARB%d: phoenix's SCPI hook is not running", slot);
+        return -1;
+    }
+    char src[80];
+    snprintf(src, sizeof src, "web: %.60s", name && *name ? name : "editor");
+    for (char *p = src; *p; p++) if ((unsigned char)*p < 0x20 || *p == 0x7f) *p = ' ';
+    int rc = slot_write(slot, s, "-", src, NULL, 1, msg, mn);
+    unlock_kick(lk);
+    return rc ? -1 : 0;
+}
+
 /* ------------------------------------------------------------- console */
 static int slot_arg(const char *s)
 {
@@ -1049,7 +1139,8 @@ static int console_write(int argc, char **argv, int cap)
 
     int lk = open(ARB_LOCK, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
     if (lk < 0 || flock(lk, LOCK_EX | LOCK_NB)) {
-        fprintf(stderr, "arb: the menu's job is writing a slot; try again\n");
+        if (lk >= 0) close(lk);
+        fprintf(stderr, "arb: another write is running (the menu, the web page); try again\n");
         return 1;
     }
     static double v[ARB_N];
@@ -1083,11 +1174,11 @@ static int console_write(int argc, char **argv, int cap)
     if (clipped) fprintf(stderr, "arb: %d values outside -1..1 were cut\n", clipped);
     rc = slot_write(slot, s, shape, src, &g, !quiet, msg, sizeof msg) ? 1 : 0;
     puts(msg);
-    close(lk);
+    unlock_kick(lk);
     return rc;
 fail:
     fprintf(stderr, "arb: %s\n", err);
-    close(lk);
+    unlock_kick(lk);
     return 1;
 }
 
