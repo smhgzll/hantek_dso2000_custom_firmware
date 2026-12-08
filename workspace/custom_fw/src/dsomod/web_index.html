@@ -133,6 +133,13 @@ input.win{flex:1;min-width:0;font:13px ui-monospace,Consolas,monospace}
 select.win{flex:1;min-width:0}
 #wmsg.bad,#wtrinfo.bad{color:var(--err)}
 #weread{left:auto;right:8px;bottom:auto;top:6px}
+#lw{height:440px;cursor:crosshair}
+#ltrig select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:3px 2px;font-size:12px}
+#ltrig label{font-size:12px;color:var(--dim);display:flex;align-items:center;gap:3px}
+.drow{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.drow select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:3px 4px;font-size:12px}
+.drow input{width:78px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:3px 5px;font-size:12px}
+#latab tr{cursor:pointer}#latab tr:hover td{background:#1f2733}
 .wfoot{padding:0 10px 10px;border-top:1px solid var(--line)}
 
 /* SCPI */
@@ -184,6 +191,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
     <button data-tab="scope" class="act">Scope</button>
     <button data-tab="ana">Analyzer</button>
     <button data-tab="arb" id="arbtab">Arb</button>
+    <button data-tab="la">Logic</button>
     <button data-tab="scpi">SCPI</button>
     <button data-tab="colors">Colors</button>
     <button data-tab="info">Info</button>
@@ -402,6 +410,48 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    <div class="wfoot"><p class="note">Writing sets the generator's Wave to the slot and
      replaces what the slot holds; phoenix saves it and keeps it after a restart. The scope shows the wave for a few seconds.
      The amplitude, frequency and offset are Wave Gen's own settings.</p></div>
+  </aside>
+ </div>
+</section>
+
+<section id="la">
+ <div class="work">
+  <div class="left">
+   <div class="atool">
+     <select id="lrate" title="Samples per second"></select>
+     <select id="ln" title="Samples to capture"></select>
+     <select id="lpre" title="Samples kept from before the trigger">
+       <option value="0">Pre-trigger 0 %</option><option value="10" selected>Pre-trigger 10 %</option><option value="25">Pre-trigger 25 %</option>
+       <option value="50">Pre-trigger 50 %</option><option value="75">Pre-trigger 75 %</option><option value="90">Pre-trigger 90 %</option></select>
+     <select id="lwait" title="How long to wait for the trigger">
+       <option value="1">Wait 1 s</option><option value="5">Wait 5 s</option><option value="10" selected>Wait 10 s</option><option value="30">Wait 30 s</option><option value="60">Wait 60 s</option></select>
+     <button class="btn pri" id="lcap">Capture</button>
+     <span class="note" id="linfo">No capture yet.</span><span class="sp"></span>
+     <button class="btn sm" id="lsr" title="A sigrok session for PulseView">.sr</button>
+     <button class="btn sm" id="lvcd" title="Value change dump (GTKWave and others)">.vcd</button>
+     <button class="btn sm" id="lbin" title="One byte a sample, D0 = bit 0 (dsomod la decode reads it with -r)">.bin</button>
+   </div>
+   <div class="atool" id="ltrig"><b class="note">Trigger</b></div>
+   <div class="plot"><canvas id="lw"></canvas><div class="pread" id="lwread"></div></div>
+  </div>
+  <aside>
+   <div class="qtabs"><button data-q="ld" class="act">Decode</button><button data-q="li">Info</button></div>
+   <div class="qane act" id="q-ld">
+     <div id="ldecs"></div>
+     <div class="grp"><h3>Decoded<span class="sp"></span><span class="note" id="lacnt"></span></h3><table class="ct" id="latab"></table></div>
+     <p class="note">Click a row to zoom to it. The decoders work as on the scope's analyzer screen: UART 8N1, idle high;
+       I2C with START/STOP and ACK; SPI mode 0–3, MSB first, CS low.</p>
+   </div>
+   <div class="qane" id="q-li">
+     <div class="grp"><h3>Analyzer</h3><div class="note" id="ldev">—</div></div>
+     <div class="grp"><h3>Cursors</h3><div id="lcurs" class="note"></div></div>
+     <div class="grp"><h3>Edges</h3><table class="ct" id="ledges"></table></div>
+     <p class="note">Wheel over the traces: zoom. Drag: move. Double-click: the whole capture. Click: cursor A,
+       Shift+click: cursor B. Times count from the trigger.</p>
+   </div>
+   <div class="wfoot"><p class="note">A USB logic analyzer with the Cypress FX2 (fx2lafw) on the scope's front USB port.
+     With the network on a front-port adapter, both need a USB hub, which limits the rate to about 1 MHz.
+     A capture uses the analyzer the same way as Decode &rarr; Logic Analyzer, which must be closed.</p></div>
   </aside>
  </div>
 </section>
@@ -1485,6 +1535,150 @@ function harmonics(v, K) {
   for (let k = 1; k <= K; k++) h[k] = 2 * Math.hypot(re[k], im[k]) / v.length;
   return h;
 }
+
+/* Logic tab (docs/LOGIC_ANALYZER.md#web-page): POST /api/la's "DSOL" answer
+ * -> { n, rate, trig (sample index or -1), triggered, highSpeed, partial,
+ *      readRate, raw: one byte a sample, D0 = bit 0 } */
+function dsolParse(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf);
+  if (buf.byteLength < 32 || dv.getUint32(0, true) !== 0x4c4f5344) throw new Error("not a logic analyzer answer");
+  const n = dv.getUint32(8, true), t = dv.getUint32(16, true), fl = dv.getUint32(20, true), runs = dv.getUint32(24, true);
+  const raw = new Uint8Array(n);
+  let p = dv.getUint16(6, true), at = 0;
+  for (let k = 0; k < runs; k++) {
+    if (p >= u8.length) throw new Error("the answer ended early");
+    const v = u8[p++];
+    let len = 0, sh = 0, b;
+    do { b = u8[p++]; len += (b & 0x7f) * Math.pow(2, sh); sh += 7; } while (b & 0x80 && sh < 35);
+    if (at + len > n) throw new Error("runs longer than the capture");
+    raw.fill(v, at, at + len); at += len;
+  }
+  if (at !== n || p !== u8.length) throw new Error("the answer holds " + at + " of " + n + " samples");
+  return { n, rate: dv.getUint32(12, true), trig: t === 0xffffffff ? -1 : t, triggered: !!(fl & 1), highSpeed: !!(fl & 2),
+           partial: !!(fl & 4), readRate: dv.getUint32(28, true), raw };
+}
+/* per channel: the level of the first sample and the samples where it changes */
+function laEdges(raw) {
+  const n = raw.length, cnt = new Uint32Array(8);
+  for (let i = 1; i < n; i++) { const x = raw[i] ^ raw[i - 1]; if (x) for (let c = 0; c < 8; c++) cnt[c] += x >> c & 1; }
+  const e = Array.from(cnt, k => new Uint32Array(k)), at = new Uint32Array(8);
+  for (let i = 1; i < n; i++) { const x = raw[i] ^ raw[i - 1]; if (x) for (let c = 0; c < 8; c++) if (x >> c & 1) e[c][at[c]++] = i; }
+  return Array.from(e, (edges, c) => ({ l0: n ? raw[0] >> c & 1 : 0, edges }));
+}
+/* first index in sorted a with a[i] >= x */
+function lowerBound(a, x) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < x) lo = m + 1; else hi = m; } return lo; }
+/* decoders, as la_decode.c: annotations { s, e, row, kind: data|addr|start|stop|error, text, v } */
+const hex2 = v => (v < 16 ? "0" : "") + v.toString(16).toUpperCase();
+function laUart(raw, rate, ch, baud) {
+  const n = raw.length, bit = rate / baud, out = [], B = i => raw[i] >> ch & 1;
+  if (bit < 3) throw new Error(rate + " Sa/s is too slow for " + baud + " baud (want 3 or more samples per bit)");
+  let high = 0, sync = false;
+  const need = Math.floor(bit * 10);
+  for (let i = 1; i < n; i++) {
+    if (B(i)) { high++; continue; }
+    const edge = B(i - 1) === 1, wasHigh = high;
+    high = 0;
+    if (!edge || (!sync && wasHigh < need)) continue;
+    const s = i, mid = Math.floor(s + bit / 2), stop = Math.floor(s + bit * 9.5);
+    if (mid >= n) break;
+    if (B(mid)) continue;
+    if (stop >= n) break;
+    let v = 0;
+    for (let j = 0; j < 8; j++) v |= B(Math.floor(s + bit * (1.5 + j))) << j;
+    const ok = B(stop) === 1;
+    out.push({ s, e: Math.floor(s + bit * 10), row: ch, kind: ok ? "data" : "error", v, text: hex2(v) + (ok ? "" : "!") });
+    sync = ok; i = stop; high = 1;
+  }
+  return out;
+}
+function laI2c(raw, scl, sda) {
+  const n = raw.length, out = [];
+  let state = 0, bits = 0, v = 0, bs = 0;
+  for (let i = 1; i < n; i++) {
+    const c0 = raw[i - 1] >> scl & 1, c1 = raw[i] >> scl & 1, d0 = raw[i - 1] >> sda & 1, d1 = raw[i] >> sda & 1;
+    if (c0 && c1 && d0 !== d1) {
+      if (d0 && !d1) { out.push({ s: i, e: i + 1, row: sda, kind: "start", v: 0, text: "S" }); state = 1; bits = 0; v = 0; }
+      else { out.push({ s: i, e: i + 1, row: sda, kind: "stop", v: 0, text: "P" }); state = 0; }
+      continue;
+    }
+    if (!state || c0 || !c1) continue;
+    if (bits < 8) { if (!bits) bs = i; v = v << 1 | d1; bits++; continue; }
+    const ack = !d1;
+    if (state === 1) { out.push({ s: bs, e: i, row: sda, kind: ack ? "addr" : "error", v, text: "@" + hex2(v >> 1) + (v & 1 ? " R" : " W") }); state = 2; }
+    else out.push({ s: bs, e: i, row: sda, kind: ack ? "data" : "error", v, text: hex2(v) + (ack ? "" : "!") });
+    bits = 0; v = 0;
+  }
+  return out;
+}
+/* mode 0..3; cs, miso < 0: not used; MSB first, CS low = selected */
+function laSpi(raw, clk, mosi, miso, cs, mode) {
+  const n = raw.length, out = [], rising = ((mode >> 1 & 1) ^ (mode & 1)) === 0;
+  let bits = 0, vo = 0, vi = 0, bs = 0;
+  for (let i = 1; i < n; i++) {
+    if (cs >= 0) {
+      const s0 = raw[i - 1] >> cs & 1, s1 = raw[i] >> cs & 1;
+      if (s0 !== s1) { bits = 0; vo = vi = 0; }
+      if (s1) continue;
+    }
+    const k0 = raw[i - 1] >> clk & 1, k1 = raw[i] >> clk & 1;
+    if (k0 === k1 || k1 !== (rising ? 1 : 0)) continue;
+    if (!bits) bs = i;
+    vo = vo << 1 | (raw[i] >> mosi & 1);
+    if (miso >= 0) vi = vi << 1 | (raw[i] >> miso & 1);
+    if (++bits === 8) {
+      out.push({ s: bs, e: i, row: mosi, kind: "data", v: vo, text: hex2(vo) });
+      if (miso >= 0) out.push({ s: bs, e: i, row: miso, kind: "data", v: vi, text: hex2(vi) });
+      bits = 0; vo = vi = 0;
+    }
+  }
+  return out;
+}
+/* VCD, as la.c writes it (1 ns steps when the period is a whole number of them) */
+function laVcd(raw, rate, ver) {
+  const ns = 1e9 % rate === 0, step = ns ? 1e9 / rate : 1e12 / rate, o = [];
+  o.push("$version dsomod la " + ver + " $end\n$timescale 1 " + (ns ? "ns" : "ps") + " $end\n$scope module logic $end\n");
+  for (let c = 0; c < 8; c++) o.push("$var wire 1 " + String.fromCharCode(33 + c) + " D" + c + " $end\n");
+  o.push("$upscope $end\n$enddefinitions $end\n");
+  let prev = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const s = raw[i], ch = i ? s ^ prev : 255;
+    if (!ch) continue;
+    let t = "#" + Math.round(i * step) + "\n";
+    for (let c = 0; c < 8; c++) if (ch >> c & 1) t += (s >> c & 1) + String.fromCharCode(33 + c) + "\n";
+    o.push(t); prev = s;
+  }
+  o.push("#" + Math.round(raw.length * step) + "\n");
+  return o.join("");
+}
+let crcT = null;
+function crc32(u8) {
+  if (!crcT) { crcT = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ c >>> 1 : c >>> 1; crcT[i] = c >>> 0; } }
+  let c = 0xffffffff;
+  for (let i = 0; i < u8.length; i++) c = crcT[(c ^ u8[i]) & 255] ^ c >>> 8;
+  return (c ^ 0xffffffff) >>> 0;
+}
+const laRateText = r => r % 1e6 === 0 ? r / 1e6 + " MHz" : r % 1e3 === 0 ? r / 1e3 + " kHz" : r + " Hz";
+/* a sigrok session (.sr, a zip without compression), as la.c's save_sr */
+function laSr(raw, rate) {
+  const te = new TextEncoder(), meta = te.encode("[global]\nsigrok version=0.5.2\n\n[device 1]\ncapturefile=logic-1\n" +
+    "total probes=8\nsamplerate=" + laRateText(rate) + "\ntotal analog=0\n" +
+    "probe1=D0\nprobe2=D1\nprobe3=D2\nprobe4=D3\nprobe5=D4\nprobe6=D5\nprobe7=D6\nprobe8=D7\nunitsize=1\n");
+  const files = [["version", te.encode("2")], ["metadata", meta], ["logic-1-1", raw]], parts = [], cd = [];
+  let off = 0;
+  for (const [name, data] of files) {
+    const nm = te.encode(name), crc = crc32(data), h = new DataView(new ArrayBuffer(30)), c = new DataView(new ArrayBuffer(46));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 10, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true);
+    h.setUint32(22, data.length, true); h.setUint16(26, nm.length, true);
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 0x031e, true); c.setUint16(6, 10, true); c.setUint32(16, crc, true);
+    c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nm.length, true);
+    c.setUint32(38, 0o100644 << 16 >>> 0, true); c.setUint32(42, off, true);
+    parts.push(new Uint8Array(h.buffer), nm, data); cd.push(new Uint8Array(c.buffer), nm);
+    off += 30 + nm.length + data.length;
+  }
+  const cdl = cd.reduce((a, x) => a + x.length, 0), z = new DataView(new ArrayBuffer(22));
+  z.setUint32(0, 0x06054b50, true); z.setUint16(8, 3, true); z.setUint16(10, 3, true); z.setUint32(12, cdl, true); z.setUint32(16, off, true);
+  return parts.concat(cd, [new Uint8Array(z.buffer)]);
+}
 /* ana:pure end */
 
 /* ---------------------------------------------------------------- analyzer */
@@ -2273,6 +2467,244 @@ async function arbOpen() {
 }
 $$("nav button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "arb") setTimeout(arbOpen, 0); }));
 window.addEventListener("resize", () => { if ($("#arb").classList.contains("act")) { awDraw(); awHarm(); } });
+</script>
+<script>
+"use strict";
+
+/* ---------------------------------------------------------------- logic analyzer */
+const L = { st: null, cap: null, edges: null, view: null, curA: null, curB: null, anns: [], abort: null };
+const LCOL = ["#f5e000", "#ff70b8", "#4dd0e1", "#aed581", "#ffb74d", "#ce93d8", "#7aa8ff", "#e6e9ef"];
+const LKIND = { data: "#2f6f8f", addr: "#8a6d1f", start: "#2f7a45", stop: "#7a2f2f", error: "#a33a3a" };
+let lcfg = Object.assign({ rate: 1000000, n: 1000000, pre: 10, wait: 10, trig: ["", "", "", "", "", "", "", ""],
+  decs: [{ p: "off" }, { p: "off" }, { p: "off" }] }, store.get("la", {}));
+const laSave = () => store.set("la", lcfg);
+const laT = i => (i - (L.cap && L.cap.trig >= 0 ? L.cap.trig : 0)) / L.cap.rate;   /* s from the trigger */
+const chOpts = (sel, none) => (none ? '<option value="-1">–</option>' : "") + [0, 1, 2, 3, 4, 5, 6, 7].map(c => '<option value="' + c + '"' + (c === sel ? " selected" : "") + ">D" + c + "</option>").join("");
+
+/* trigger: one select per channel */
+(function () {
+  const box = $("#ltrig"), T = [["", "–"], ["r", "↑ rise"], ["f", "↓ fall"], ["e", "↕ edge"], ["=0", "0"], ["=1", "1"]];
+  for (let c = 0; c < 8; c++) {
+    const l = document.createElement("label");
+    l.innerHTML = "D" + c + ' <select data-c="' + c + '">' + T.map(([v, t]) => '<option value="' + v + '">' + t + "</option>").join("") + "</select>";
+    box.appendChild(l);
+  }
+  box.querySelectorAll("select").forEach(s => {
+    s.value = lcfg.trig[+s.dataset.c] || "";
+    s.addEventListener("change", () => { lcfg.trig[+s.dataset.c] = s.value; laSave(); });
+  });
+})();
+const laTrig = () => lcfg.trig.map((t, c) => t ? c + t : "").filter(Boolean).join(",");
+
+/* decoders: three rows */
+function laDecUI() {
+  $("#ldecs").innerHTML = lcfg.decs.map((d, k) => {
+    let h = '<div class="drow" data-k="' + k + '"><select data-f="p">' + [["off", "Off"], ["uart", "UART"], ["i2c", "I2C"], ["spi", "SPI"]]
+      .map(([v, t]) => '<option value="' + v + '"' + (d.p === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select>";
+    if (d.p === "uart") h += 'RX <select data-f="ch">' + chOpts(d.ch ?? 0) + '</select> baud <input data-f="baud" value="' + (d.baud || 115200) + '">';
+    if (d.p === "i2c") h += 'SCL <select data-f="scl">' + chOpts(d.scl ?? 0) + '</select> SDA <select data-f="sda">' + chOpts(d.sda ?? 1) + "</select>";
+    if (d.p === "spi") h += 'CLK <select data-f="clk">' + chOpts(d.clk ?? 0) + '</select> MOSI <select data-f="mosi">' + chOpts(d.mosi ?? 1) +
+      '</select> MISO <select data-f="miso">' + chOpts(d.miso ?? -1, true) + '</select> CS <select data-f="cs">' + chOpts(d.cs ?? -1, true) +
+      '</select> mode <select data-f="mode">' + [0, 1, 2, 3].map(m => "<option" + ((d.mode || 0) === m ? " selected" : "") + ">" + m + "</option>").join("") + "</select>";
+    return h + '<span class="verr" style="margin:0" data-err></span></div>';
+  }).join("");
+  $$("#ldecs [data-f]").forEach(el => el.addEventListener("change", () => {
+    const k = +el.closest(".drow").dataset.k, f = el.dataset.f;
+    lcfg.decs[k][f] = f === "p" ? el.value : +el.value;
+    if (f === "p") lcfg.decs[k] = { p: el.value };
+    laSave();
+    if (f === "p") laDecUI();
+    laDecode(); laDraw();
+  }));
+}
+function laDecode() {
+  L.anns = [];
+  const cap = L.cap;
+  lcfg.decs.forEach((d, k) => {
+    const err = $('#ldecs .drow[data-k="' + k + '"] [data-err]');
+    if (err) err.textContent = "";
+    if (!cap || d.p === "off") return;
+    try {
+      let a = [];
+      if (d.p === "uart") a = laUart(cap.raw, cap.rate, d.ch ?? 0, d.baud || 115200);
+      if (d.p === "i2c") a = laI2c(cap.raw, d.scl ?? 0, d.sda ?? 1);
+      if (d.p === "spi") a = laSpi(cap.raw, d.clk ?? 0, d.mosi ?? 1, d.miso ?? -1, d.cs ?? -1, d.mode || 0);
+      a.forEach(x => { x.dec = d.p.toUpperCase(); L.anns.push(x); });
+    } catch (e) { if (err) err.textContent = e.message; }
+  });
+  L.anns.sort((a, b) => a.s - b.s);
+  const max = 1000, rows = L.anns.slice(0, max);
+  $("#lacnt").textContent = L.anns.length ? L.anns.length.toLocaleString("en") + (L.anns.length > max ? " (first " + max + " listed)" : "") : "";
+  $("#latab").innerHTML = rows.length ? "<tr><th>Time</th><th></th><th>Value</th><th></th></tr>" + rows.map((a, i) =>
+    '<tr data-i="' + i + '"><td>' + esc(eng(laT(a.s), "s", 5)) + "</td><td>" + a.dec + " D" + a.row + "</td><td>" + esc(a.text) + "</td><td>" +
+    (a.dec === "UART" && a.kind === "data" && a.v >= 32 && a.v < 127 ? esc(String.fromCharCode(a.v)) : "") + "</td></tr>").join("") : "";
+  $$("#latab tr[data-i]").forEach(tr => tr.addEventListener("click", () => {
+    const a = L.anns[+tr.dataset.i], w = Math.max(64, (a.e - a.s) * 6), c = (a.s + a.e) / 2;
+    L.view = [Math.max(0, c - w / 2), Math.min(cap.n, c + w / 2)]; laDraw();
+  }));
+}
+
+function laDraw() {
+  const cv = $("#lw"), [W, H, d] = fitCanvas(cv), g = cv.getContext("2d"), top = 18 * d, lane = (H - top) / 8, gx = 34 * d, PW = W - gx;
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  g.font = (11 * d) + "px ui-monospace,Consolas,monospace";
+  for (let c = 0; c < 8; c++) {
+    const y0 = top + c * lane;
+    g.fillStyle = "#151a22"; g.fillRect(0, y0, gx - 2 * d, lane - d);
+    g.fillStyle = LCOL[c]; g.fillText("D" + c, 6 * d, y0 + lane * 0.42);
+    g.fillStyle = "#1f2733"; g.fillRect(gx, y0 + lane - d, PW, d);
+  }
+  const cap = L.cap;
+  if (!cap) { g.fillStyle = "#8a93a3"; g.fillText("No capture yet: choose a rate and press Capture.", gx + 10 * d, top + 20 * d); return; }
+  const [x0, x1] = L.view, X = i => gx + (i - x0) / (x1 - x0) * PW, spp = (x1 - x0) / PW;
+  g.fillStyle = "#2a3342";
+  for (let k = 1; k < 10; k++) { const x = Math.round(gx + PW * k / 10); for (let y = top; y < H; y += 4 * d) g.fillRect(x, y, d, d); }
+  for (let c = 0; c < 8; c++) {
+    const y0 = top + c * lane, hiY = y0 + 4 * d, loY = y0 + lane * 0.5, Y = b => b ? hiY : loY;
+    const E = L.edges[c].edges, l0 = L.edges[c].l0, lev = i => l0 ^ (lowerBound(E, Math.floor(i) + 1) & 1);
+    const k0 = lowerBound(E, Math.floor(x0) + 1), k1 = lowerBound(E, Math.floor(x1) + 1);
+    g.strokeStyle = LCOL[c]; g.lineWidth = 1.25 * d; g.beginPath();
+    let b = lev(x0);
+    g.moveTo(gx, Y(b));
+    if (k1 - k0 < 3 * PW) {
+      for (let k = k0; k < k1; k++) { const x = X(E[k]); g.lineTo(x, Y(b)); b ^= 1; g.lineTo(x, Y(b)); }
+      g.lineTo(W, Y(b));
+    } else {
+      for (let px = 0; px < PW; px++) {
+        const s = x0 + px * spp, e = s + spp, a = lowerBound(E, Math.floor(s) + 1), z = lowerBound(E, Math.floor(e) + 1), x = gx + px + 0.5;
+        if (z === a) { g.lineTo(x, Y(b)); continue; }
+        g.lineTo(x, Y(b)); g.lineTo(x, Y(b ^ 1));
+        b = l0 ^ (z & 1);
+        g.lineTo(x, Y(b));
+      }
+    }
+    g.stroke();
+  }
+  /* annotations in the lower half of their channel's lane */
+  for (const a of L.anns) {
+    if (a.e < x0 || a.s > x1) continue;
+    const y0 = top + a.row * lane + lane * 0.56, h = lane * 0.4, xa = Math.max(gx, X(a.s)), xb = Math.min(W, Math.max(X(a.e), xa + 2 * d));
+    g.fillStyle = LKIND[a.kind] || LKIND.data; g.fillRect(xa, y0, xb - xa, h);
+    const tw = g.measureText(a.text).width;
+    if (xb - xa > tw + 4 * d) { g.fillStyle = "#e6e9ef"; g.fillText(a.text, (xa + xb - tw) / 2, y0 + h / 2 + 4 * d); }
+  }
+  if (cap.trig >= 0 && cap.trig >= x0 && cap.trig <= x1) {
+    const x = Math.round(X(cap.trig));
+    g.fillStyle = "#f5b800"; for (let y = top; y < H; y += 6 * d) g.fillRect(x, y, d, 3 * d);
+    g.fillText("T", x + 3 * d, top + 11 * d);
+  }
+  const cur = (i, t) => { if (i === null) return; const x = Math.round(X(i)); g.fillStyle = "#e6e9ef"; for (let y = top; y < H; y += 6 * d) g.fillRect(x, y, d, 3 * d); g.fillText(t, x + 3 * d, H - 5 * d); };
+  cur(L.curA, "A"); cur(L.curB, "B");
+  label(g, eng((x1 - x0) / 10 / cap.rate, "s", 3) + "/div   " + eng(laT(x0), "s", 4) + " … " + eng(laT(x1), "s", 4) + "   " + laRateText(cap.rate), gx + 4 * d, 13 * d, d, "#e6e9ef");
+}
+function laInfo() {
+  const cap = L.cap;
+  if (!cap) return;
+  const secs = cap.n / cap.rate;
+  $("#linfo").textContent = cap.n.toLocaleString("en") + " samples at " + laRateText(cap.rate) + " (" + eng(secs, "s", 4) + ")" +
+    (cap.triggered ? ", triggered" : cap.trig < 0 && laTrig() ? ", no trigger" : "") + " · " + eng(cap.ms / 1000, "s", 3) + ", " +
+    eng(cap.bytes, "B", 3) + " sent" + (cap.partial ? " · " + cap.note : "");
+  $("#linfo").classList.toggle("bad", cap.partial);
+  $("#ldev").textContent = cap.dev + (cap.highSpeed ? ", high speed" : ", full speed") + (cap.readRate ? "; read " + eng(cap.readRate, "B/s", 3) : "");
+  $("#ledges").innerHTML = "<tr><th></th><th>Edges</th><th>Mean freq.</th></tr>" + L.edges.map((e, c) =>
+    '<tr><td style="color:' + LCOL[c] + '">D' + c + "</td><td>" + e.edges.length.toLocaleString("en") + "</td><td>" +
+    (e.edges.length > 2 ? esc(eng((e.edges.length - 1) / 2 / ((e.edges[e.edges.length - 1] - e.edges[0]) / cap.rate), "Hz", 4)) : "—") + "</td></tr>").join("");
+  laCurs();
+}
+function laCurs() {
+  const el = $("#lcurs");
+  if (!L.cap || (L.curA === null && L.curB === null)) { el.textContent = "Click the traces: cursor A. Shift+click: cursor B."; return; }
+  const t = i => i === null ? "—" : eng(laT(i), "s", 6);
+  el.innerHTML = "A " + esc(t(L.curA)) + "<br>B " + esc(t(L.curB)) + (L.curA !== null && L.curB !== null ?
+    "<br>B−A " + esc(eng(Math.abs(L.curB - L.curA) / L.cap.rate, "s", 6)) + " · " + esc(eng(L.cap.rate / Math.abs(L.curB - L.curA || NaN), "Hz", 5)) : "");
+}
+(function () {
+  const cv = $("#lw");
+  let drag = null;
+  const at = ev => { const b = cv.getBoundingClientRect(), gx = 34; return L.view[0] + (ev.clientX - b.left - gx) / (b.width - gx) * (L.view[1] - L.view[0]); };
+  cv.addEventListener("wheel", ev => {
+    if (!L.cap) return;
+    ev.preventDefault();
+    const c = at(ev), f = ev.deltaY > 0 ? 1.25 : 0.8, n = L.cap.n;
+    let w = Math.min(n, Math.max(16, (L.view[1] - L.view[0]) * f)), a = c - (c - L.view[0]) * w / (L.view[1] - L.view[0]);
+    a = Math.max(0, Math.min(n - w, a));
+    L.view = [a, a + w]; laDraw();
+  }, { passive: false });
+  cv.addEventListener("mousedown", ev => { if (L.cap) drag = { x: ev.clientX, v: L.view.slice(), moved: false }; });
+  window.addEventListener("mousemove", ev => {
+    if (L.cap) {
+      const i = Math.round(at(ev));
+      if (i >= 0 && i < L.cap.n && ev.target === cv) {
+        const s = L.cap.raw[i];
+        $("#lwread").textContent = eng(laT(i), "s", 6) + "  #" + i + "  D7…D0 " + s.toString(2).padStart(8, "0");
+      }
+    }
+    if (!drag) return;
+    const b = cv.getBoundingClientRect(), dx = (ev.clientX - drag.x) / b.width * (drag.v[1] - drag.v[0]);
+    if (Math.abs(ev.clientX - drag.x) > 3) drag.moved = true;
+    if (!drag.moved) return;
+    const w = drag.v[1] - drag.v[0], a = Math.max(0, Math.min(L.cap.n - w, drag.v[0] - dx));
+    L.view = [a, a + w]; laDraw();
+  });
+  window.addEventListener("mouseup", ev => {
+    if (!drag) return;
+    if (!drag.moved && ev.target === cv) { const i = Math.round(at(ev)); if (ev.shiftKey) L.curB = i; else L.curA = i; laCurs(); laDraw(); }
+    drag = null;
+  });
+  cv.addEventListener("dblclick", () => { if (L.cap) { L.view = [0, L.cap.n]; laDraw(); } });
+  cv.addEventListener("mouseleave", () => { $("#lwread").textContent = ""; });
+})();
+
+async function laLoad() {
+  try {
+    const r = await fetch("/api/la", { cache: "no-store" });
+    if (authGone(r) || !r.ok) return;
+    const j = L.st = await r.json();
+    $("#lrate").innerHTML = j.rates.map(v => '<option value="' + v + '">' + laRateText(v) + "</option>").join("");
+    $("#lrate").value = j.rates.includes(lcfg.rate) ? lcfg.rate : 1000000;
+    const ns = [10000, 100000, 1000000, 2000000, 4000000, 10000000, 20000000, 32000000].filter(v => v <= j.max);
+    $("#ln").innerHTML = ns.map(v => '<option value="' + v + '">' + eng(v, "", 3).replace(/\s/g, "") + " samples</option>").join("");
+    $("#ln").value = ns.includes(lcfg.n) ? lcfg.n : 1000000;
+    $("#lpre").value = lcfg.pre; $("#lwait").value = lcfg.wait;
+    const dv = j.devices[0];
+    if (!L.cap) {
+      $("#linfo").textContent = dv ? dv.name + " " + dv.id + " on " + dv.port + (dv.speed >= 480 ? " (high speed)" : " (full speed: about 1 MHz at most)") +
+        (j.busy ? " · in use" : "") : "No FX2 logic analyzer on the front USB port.";
+      $("#ldev").textContent = dv ? dv.name + ", " + dv.id + ", " + (dv.fw ? "fx2lafw loaded" : "fx2lafw is loaded at the first capture") : "—";
+    }
+  } catch (e) { /* tried again when the tab opens */ }
+}
+["lrate", "ln", "lpre", "lwait"].forEach(id => $("#" + id).addEventListener("change", () => {
+  lcfg.rate = +$("#lrate").value; lcfg.n = +$("#ln").value; lcfg.pre = +$("#lpre").value; lcfg.wait = +$("#lwait").value; laSave();
+}));
+$("#lcap").addEventListener("click", async () => {
+  if (L.abort) { L.abort.abort(); return; }
+  lcfg.rate = +$("#lrate").value; lcfg.n = +$("#ln").value; lcfg.pre = +$("#lpre").value; lcfg.wait = +$("#lwait").value; laSave();
+  const body = "rate=" + lcfg.rate + "&n=" + lcfg.n + "&pre=" + lcfg.pre + "&wait=" + lcfg.wait + "&trig=" + encodeURIComponent(laTrig());
+  L.abort = new AbortController();
+  $("#lcap").textContent = "Stop";
+  $("#linfo").classList.remove("bad");
+  $("#linfo").textContent = laTrig() ? "waiting for the trigger (" + laTrig() + ")…" : "capturing…";
+  try {
+    const res = await fetch("/api/la", { method: "POST", headers: { "X-DSO": "1", "Content-Type": "application/x-www-form-urlencoded" }, body, signal: L.abort.signal });
+    if (authGone(res)) return;
+    if (!res.ok) throw new Error((await res.text()).trim() || "HTTP " + res.status);
+    const buf = await res.arrayBuffer(), cap = dsolParse(buf);
+    Object.assign(cap, { dev: res.headers.get("X-LA-Device") || "", ms: +res.headers.get("X-LA-Ms") || 0, note: res.headers.get("X-LA-Note") || "", bytes: buf.byteLength });
+    L.cap = cap; L.edges = laEdges(cap.raw); L.view = [0, cap.n]; L.curA = L.curB = null;
+    laDecode(); laInfo(); laDraw();
+  } catch (e) {
+    $("#linfo").textContent = e.name === "AbortError" ? "Stopped." : "Capture failed: " + e.message;
+    $("#linfo").classList.toggle("bad", e.name !== "AbortError");
+  } finally { L.abort = null; $("#lcap").textContent = "Capture"; }
+});
+const laName = ext => "dsomod_la_" + stamp() + "." + ext;
+$("#lsr").addEventListener("click", () => { if (L.cap) download(new Blob(laSr(L.cap.raw, L.cap.rate), { type: "application/zip" }), laName("sr")); });
+$("#lvcd").addEventListener("click", () => { if (L.cap) download(new Blob([laVcd(L.cap.raw, L.cap.rate, scopeVer || "web")], { type: "text/plain" }), laName("vcd")); });
+$("#lbin").addEventListener("click", () => { if (L.cap) download(new Blob([L.cap.raw], { type: "application/octet-stream" }), laName("bin")); });
+laDecUI();
+$$("nav button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "la") setTimeout(() => { laLoad(); laDraw(); }, 0); }));
+window.addEventListener("resize", () => { if ($("#la").classList.contains("act")) laDraw(); });
 </script>
 </body>
 </html>

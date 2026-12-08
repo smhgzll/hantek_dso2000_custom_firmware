@@ -1,5 +1,6 @@
 /* Unit tests of the web page's pure functions: the DSOW parser, FFT, spectrum,
- * peaks, statistics, the virtual channel expressions and the Arb editor's helpers
+ * peaks, statistics, the virtual channel expressions, the Arb editor's helpers and
+ * the Logic tab's parser, decoders and file writers
  * (the code between "ana:pure begin" and "ana:pure end" in web_index.html).
  *
  *   node tests/web_page_test.js src/dsomod/web_index.html      (make test-web)
@@ -96,6 +97,47 @@ for (const w of Object.keys(WINDOWS)) {
   ok(JSON.stringify(csvValues("t,v\n0,1.5\n1;-2e-1\n\n2 3 .5\nfoo")) === "[1.5,-0.2,0.5]", "csv values");
   const h = harmonics(Float64Array.from({ length: ARB_N }, (x, i) => 0.25 + Math.sin(2 * Math.PI * i / ARB_N) + 0.1 * Math.sin(6 * Math.PI * i / ARB_N)), 8);
   ok(near(h[0], 0.25, 1e-9) && near(harmonics(new Float64Array(ARB_N).fill(-0.5), 1)[0], -0.5, 1e-12) && near(h[1], 1, 1e-9) && near(h[3], 0.1, 1e-9) && h[2] < 1e-9, "harmonics " + Array.from(h.slice(0, 4), x => x.toFixed(3)));
+}
+// Logic tab
+{
+  // DSOL: runs 0x01 x3, 0x00 x200 (LEB128 two bytes), 0x81 x1
+  const body = [1, 3, 0, 200 & 127 | 128, 200 >> 7, 0x81, 1], buf = new ArrayBuffer(32 + body.length), dv = new DataView(buf);
+  new Uint8Array(buf).set([68, 83, 79, 76]); dv.setUint16(4, 1, true); dv.setUint16(6, 32, true); dv.setUint32(8, 204, true);
+  dv.setUint32(12, 1e6, true); dv.setUint32(16, 3, true); dv.setUint32(20, 5, true); dv.setUint32(24, 3, true); new Uint8Array(buf).set(body, 32);
+  const r = dsolParse(buf);
+  ok(r.n === 204 && r.rate === 1e6 && r.trig === 3 && r.triggered && !r.highSpeed && r.partial && r.raw[2] === 1 && r.raw[3] === 0 && r.raw[203] === 0x81, "dsol parse");
+  let thrown = ""; try { dsolParse(buf.slice(0, buf.byteLength - 1)); } catch (e) { thrown = e.message; } ok(/ended early|holds/.test(thrown), "dsol short: " + thrown);
+  const ed = laEdges(r.raw);
+  ok(ed[0].l0 === 1 && JSON.stringify(Array.from(ed[0].edges)) === "[3,203]" && JSON.stringify(Array.from(ed[7].edges)) === "[203]" && ed[1].edges.length === 0, "edges");
+  ok(lowerBound(Uint32Array.from([3, 203]), 3) === 0 && lowerBound(Uint32Array.from([3, 203]), 4) === 1 && lowerBound(Uint32Array.from([3, 203]), 999) === 2, "lower bound");
+  // UART on D2, 10 samples a bit: idle, 'A' (0x41), idle, then a bad stop bit
+  const bits = [], frame = (v, stop) => { bits.push(0); for (let j = 0; j < 8; j++) bits.push(v >> j & 1); bits.push(stop); };
+  for (let k = 0; k < 12; k++) bits.push(1);
+  frame(0x41, 1); bits.push(1, 1); frame(0x5a, 0); for (let k = 0; k < 12; k++) bits.push(1);
+  const u = new Uint8Array(bits.length * 10); bits.forEach((b, i) => u.fill(b << 2, i * 10, i * 10 + 10));
+  const ua = laUart(u, 1e6, 2, 1e5);
+  ok(ua.length === 2 && ua[0].text === "41" && ua[0].kind === "data" && ua[0].row === 2 && ua[1].text === "5A!" && ua[1].kind === "error", "uart " + ua.map(a => a.text));
+  thrown = ""; try { laUart(u, 1e6, 2, 5e5); } catch (e) { thrown = e.message; } ok(/too slow/.test(thrown), "uart rate check");
+  // I2C: SCL D3, SDA D4: START, address 0x50 write (ACK), 0xA5 (NAK), STOP
+  const seq = [], st = (c, d) => seq.push(c << 3 | d << 4);
+  st(1, 1); st(1, 1); st(1, 0); st(0, 0);
+  const byte = (v, ack) => { for (let j = 7; j >= -1; j--) { const d = j >= 0 ? v >> j & 1 : (ack ? 0 : 1); st(0, d); st(1, d); st(1, d); st(0, d); } };
+  byte(0x50 << 1, true); byte(0xa5, false); st(0, 0); st(1, 0); st(1, 1); st(1, 1);
+  const ia = laI2c(Uint8Array.from(seq), 3, 4);
+  ok(ia.map(a => a.text).join(" ") === "S @50 W A5! P" && ia[1].kind === "addr" && ia[2].kind === "error", "i2c " + ia.map(a => a.text).join(" "));
+  // SPI mode 0: CLK D5, MOSI D6, MISO D1, CS D7: 0x9F out, 0x3C in
+  const sp = [], sv = (k, o, i, cs) => sp.push(k << 5 | o << 6 | i << 1 | cs << 7);
+  sv(0, 0, 0, 1); sv(0, 0, 0, 0);
+  for (let j = 7; j >= 0; j--) { const o = 0x9f >> j & 1, i = 0x3c >> j & 1; sv(0, o, i, 0); sv(1, o, i, 0); }
+  sv(0, 0, 0, 0); sv(0, 0, 0, 1);
+  const sa = laSpi(Uint8Array.from(sp), 5, 6, 1, 7, 0);
+  ok(sa.length === 2 && sa[0].text === "9F" && sa[0].row === 6 && sa[1].text === "3C" && sa[1].row === 1, "spi " + sa.map(a => a.text));
+  // VCD and .sr
+  const v = laVcd(Uint8Array.from([0, 1, 1, 3]), 1e6, "x");
+  ok(/\$timescale 1 ns/.test(v) && /#0\n0!\n0"/.test(v) && /#1000\n1!\n/.test(v) && /#3000\n1"\n/.test(v) && /#4000\n$/.test(v), "vcd");
+  ok(crc32(new TextEncoder().encode("123456789")) === 0xcbf43926, "crc32");
+  const parts = laSr(Uint8Array.from([1, 2, 3]), 24e6), z = Buffer.concat(parts.map(p => Buffer.from(p)));
+  ok(z.readUInt32LE(0) === 0x04034b50 && z.indexOf("samplerate=24 MHz") > 0 && z.indexOf("logic-1-1") > 0 && z.readUInt32LE(z.length - 22) === 0x06054b50 && z.readUInt16LE(z.length - 12) === 3, ".sr zip, " + z.length + " bytes");
 }
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);
