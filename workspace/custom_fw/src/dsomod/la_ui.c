@@ -17,6 +17,7 @@
 #include "dsomod.h"
 #include "ui.h"
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -111,9 +112,13 @@ static void fmt_count(uint32_t v, char *out, size_t n)
     else snprintf(out, n, "%u", (unsigned)v);
 }
 
-static void set_status(las_t *L, uint32_t col, const char *fmt, const char *arg)
+__attribute__((format(printf, 3, 4)))
+static void set_status(las_t *L, uint32_t col, const char *fmt, ...)
 {
-    snprintf(L->status, sizeof L->status, fmt, arg);
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(L->status, sizeof L->status, fmt, ap);
+    va_end(ap);
     L->status_col = col;
 }
 
@@ -491,15 +496,15 @@ static void capture(las_t *L)
         buf = c.samples <= (uint32_t)la_max_samples() ? malloc(c.samples) : NULL;
     }
     if (!buf) { set_status(L, C_ERR, "%s", "Not enough free memory for this many samples"); return; }
-    char err[160], m[200];
+    char err[160];
     la_res_t r;
     int rc = la_capture(&c, buf, &r, progress, L, err, sizeof err);
     scan(L);
     if (rc) {
         free(buf);
         if (err[0] >= 'a' && err[0] <= 'z') err[0] -= 'a' - 'A';
-        snprintf(m, sizeof m, "%s%s", err, L->buf ? ". The last capture is kept." : "");
-        set_status(L, rc > 0 || !strcmp(err, "Cancelled") ? C_WARN : C_ERR, "%s", m);
+        set_status(L, rc > 0 || !strcmp(err, "Cancelled") ? C_WARN : C_ERR, "%s%s", err,
+                   L->buf ? ". The last capture is kept." : "");
         return;
     }
     free(L->buf);

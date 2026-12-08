@@ -13,7 +13,9 @@
 #define OC_CONF       CONF_DIR "/oc.conf"
 #define OC_PENDING    CONF_DIR "/oc_pending"
 #define COLORS_CONF   CONF_DIR "/colors.conf"
+#ifndef SHARE_DIR                /* -DSHARE_DIR=... for a build on a PC */
 #define SHARE_DIR     "/usr/share/dsomod"
+#endif
 #define USB_ROOT      "/mnt/udisk"
 #define MENU_REQUEST  "/tmp/dsomod_menu_request"   /* watcher opens the menu (native.c) */
 #define LA_REQUEST    "/tmp/dsomod_la_request"     /* watcher opens "dsomod la screen" */
