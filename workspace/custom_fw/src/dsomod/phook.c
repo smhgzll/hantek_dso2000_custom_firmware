@@ -29,6 +29,7 @@
  * Real libanolis functions are found in their DT_HASH symbol tables
  * (dlsym@GLIBC_2.34 from the build container would not load on glibc 2.23).
  *
+ * povl.c (same .so): dsomod's overlay in the wave area (overlay.h).
  * pscpi.c (same .so): SCPI over a unix socket for "dsomod web".
  * menuext.c (same .so): dsomod items in phoenix's own menus.
  * Safe mode (/tmp/dsomod-safe-mode, set by the dsomod watchdog after phoenix
@@ -226,6 +227,15 @@ __attribute__((visibility("hidden"))) void *phook_real_fn(const char *lib, const
     return real_fn(lib, name);
 }
 __attribute__((visibility("hidden"))) int phook_in_phoenix(void) { return g_phoenix; }
+
+/* for povl.c: a colour as the panel shows it -> the framebuffer's RGB565 */
+__attribute__((visibility("hidden"))) uint16_t phook_rgb565(uint32_t rgb)
+{
+    static int sw = -1;
+    if (sw < 0) sw = panel_swap();
+    uint32_t c = to_fb(rgb, sw);
+    return (uint16_t)((c >> 8 & 0xf800) | (c >> 5 & 0x07e0) | (c >> 3 & 0x001f));
+}
 
 /* --------------------------------------------- phoenix channel colours */
 static uint32_t chn_color(unsigned chn) __attribute__((used, noinline));

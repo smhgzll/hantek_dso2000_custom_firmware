@@ -168,6 +168,11 @@ int  cmd_gencal(int argc, char **argv);
 /* ------------------------------------------------------------------ ntp.c */
 int  cmd_ntp(int argc, char **argv);
 
+/* ------------------------------------------------------------------ ovl.c */
+/* the overlay in phoenix's wave area: overlay.h (types), povl.c (drawing) */
+uint32_t ovl_now(void);
+int  cmd_overlay(int argc, char **argv);
+
 /* ------------------------------------------------------------------ la.c */
 #define LA_MAX_SAMPLES (32 << 20)
 enum { LA_PH_FIRMWARE, LA_PH_WAIT, LA_PH_CAPTURE };     /* progress phases */

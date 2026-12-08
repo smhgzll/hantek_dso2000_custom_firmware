@@ -48,6 +48,7 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | `ioctl` | nograb.c | `EVIOCGRAB` returns 0 without grabbing the keypad. Everything else goes to the kernel. | never (needed for the menu hotkey) |
 | `anolis_wave_plot_create` | phook.c | sets the grid color on each new wave area | no `GRID=` in colors.conf |
 | `anolis_wave_plot_backgroud` | phook.c | paints the black pixels of the wave background with `BG`; starts the SCPI thread once; shows `/tmp/dsomod-toast` (`menuext_tick()`, about once a second) | no `BG=`; SCPI: checks below; the toast file is read even in safe mode |
+| `anolis_wave_plot_foregroud` | povl.c | after phoenix's own call: draws dsomod's overlay (text boxes, graphs: `overlay.h`) into the wave area's RGB565 frame, `plot + 0xac`, before phoenix copies it to the screen | no live overlay panel; libanolis check below fails; plot smaller than 400 × 200 |
 | `anolis_mmap_create` | phook.c | recolors channel pictures in `res_drawable.bin` while it is mapped | no channel color set |
 | `anolis_picture_create_with_file` | phook.c | recolors channel pictures loaded from `res/drawable/*.ico` | no channel color set |
 | `util_xml_parser_create` | menuext.c | serves a copy of a menu file with dsomod items added | `NATIVE_MENU=0`, no items for this menu |
@@ -70,6 +71,24 @@ patched. The patch is made only when a channel color is set in
 `/etc/dsomod/colors.conf`. `chn_color()` returns phoenix's own palette color for channels
 without a setting. Data addresses used: settings `0x9976cc` (color index at `+36+ch`) and
 palette `0xcb1b4+52`.
+
+## The overlay (povl.c)
+
+phoenix draws a frame of the wave area with `anolis_wave_plot_backgroud`,
+`anolis_wave_plot_waves` and `anolis_wave_plot_foregroud`, then copies it to the screen
+with `anolis_wave_plot_get_canvas_pixcels_rgb565`, clipped by the open menus. The copy reads
+the plot's RGB565 frame at `plot + 0xac` (width at `+ 0x9c`, height at `+ 0xa0`; both
+buffers are allocated by `anolis_wave_plot_create`). The plot's canvas at `+ 0xb4` is 8 bits
+per pixel and is not what reaches the screen.
+
+Before the first drawing, the first two words of `anolis_wave_plot_get_canvas_pixcels_rgb565`
+in the loaded libanolis must be `0xe92d47f0 0xe59070ac` (`push {r4-sl, lr}`,
+`ldr r7, [r0, #172]`). If they differ, the overlay stays off; phoenix is not affected.
+
+dsomod writes the overlay to `/tmp/dsomod-overlay` (`overlay.h`): three panels (Measure
+statistics, a graph, `dsomod overlay`), each with its own writer. A panel is drawn only while
+its writer keeps stamping it (`ttl` seconds), so a writer that dies leaves nothing on the
+screen. `/tmp/dsomod-overlay.log` gets at most 20 lines about what the hook found.
 
 ## Calls into phoenix (pscpi.c)
 
@@ -101,6 +120,8 @@ details are in the comment at the top of `pscpi.c`.
 | `/tmp/dsomod-menuext/log` | menuext.c | menu log, below 32 KB |
 | `/tmp/dsomod-toast` | `dsomod toast`, watchdog, Quick Save | one message for phoenix's toast; deleted when shown |
 | `/tmp/dsomod-safe-mode` | watchdog | read at startup: safe mode (above) |
+| `/tmp/dsomod-overlay` | `dsomod overlay`, Measure statistics, graphs (`ovl.c`) | mapped read-only by povl.c: what to draw in the wave area |
+| `/tmp/dsomod-overlay.log` | povl.c | at most 20 lines: hook state, plot sizes |
 | `@dsomod-scpi` (abstract unix socket) | pscpi.c | SCPI requests from `dsomod web` |
 
 ## Turning hooks off

@@ -9,7 +9,7 @@ CFLAGS  += -DDSOMOD_VERSION=\"$(VERSION)\"
 LDFLAGS ?= -static
 OUT     ?= build
 
-SRCS := main.c conf.c fb.c input.c oc.c hw.c ui.c kflash.c colors.c web.c passwd.c scpi.c native.c watchdog.c wave.c gencal.c ntp.c usbkeys.c usbport.c la.c la_decode.c la_ui.c
+SRCS := main.c conf.c fb.c input.c oc.c hw.c ui.c kflash.c colors.c web.c passwd.c scpi.c native.c watchdog.c wave.c gencal.c ntp.c usbkeys.c usbport.c la.c la_decode.c la_ui.c ovl.c
 OBJS := $(SRCS:%.c=$(OUT)/%.o)
 
 all: $(OUT)/dsomod $(OUT)/nograb.so
@@ -18,7 +18,7 @@ all: $(OUT)/dsomod $(OUT)/nograb.so
 $(OUT)/version.stamp: FORCE | $(OUT)
 	@[ "$$(cat $@ 2>/dev/null)" = "$(VERSION)" ] || echo "$(VERSION)" > $@
 
-$(OUT)/%.o: %.c dsomod.h font8x16.h $(OUT)/version.stamp | $(OUT)
+$(OUT)/%.o: %.c dsomod.h ui.h overlay.h font8x16.h $(OUT)/version.stamp | $(OUT)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # the web page, as the C string WEB_HTML
@@ -38,8 +38,8 @@ $(OUT)/dsomod: $(OBJS)
 # LD_PRELOAD shim for phoenix (dynamic, glibc 2.23 on the scope): no stack
 # protector / fortify, so it only needs old symbols (syscall, dl_iterate_phdr
 # @GLIBC_2.4) from libc. -marm: phook.c patches a jump into ARM code.
-SHIM_SRCS := nograb.c phook.c pscpi.c menuext.c
-$(OUT)/nograb.so: $(SHIM_SRCS) | $(OUT)
+SHIM_SRCS := nograb.c phook.c pscpi.c menuext.c povl.c
+$(OUT)/nograb.so: $(SHIM_SRCS) overlay.h font8x16.h | $(OUT)
 	$(CC) -O2 -Wall -Wextra -march=armv5te -marm -mfloat-abi=soft -fPIC -shared \
 	  -fno-stack-protector -U_FORTIFY_SOURCE -nostartfiles -o $@ $(SHIM_SRCS)
 	$(STRIP) $@
