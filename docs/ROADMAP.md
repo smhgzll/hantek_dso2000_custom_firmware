@@ -44,15 +44,14 @@ What is already done, item by item: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_ST
 | Native menu injection | done (copy of the menu file with items appended) |
 | Callback hooks | done (dispatcher in front of phoenix's callback) |
 | Shared state | choice items read `KEY=VALUE` setting files; done for the current needs |
-| Native rendering (overlays over phoenix) | **not started** |
+| Native rendering (overlays over phoenix) | done later: the overlay in phase 5 ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-overlay-povlc)), then dsomod's graphics engine |
 | Input handling | phoenix's own buttons only; no new keys or knob handling yet |
 | QEMU native menu tests | done (`emu/suniv/tests/native_menu.py`) |
 | Fallbacks | done (stock menu on any mismatch, `NATIVE_MENU=0`) |
 | First items | Utility: `dsomod`, `USB Devices`, `Network`, `Net Info` |
 
-Left in phase 1: test the items on a real scope; a way to draw over phoenix's screen
-(overlay), which several later features need; regression tests for menus other than
-Utility.
+Left in phase 1: test the items on a real scope; regression tests for menus other than
+Utility. (The overlay that was listed here was built in phase 5.)
 
 ### Phase 2: stability and community fixes (done in the emulator, versions 0.3.0 and 0.4.0)
 
