@@ -255,6 +255,24 @@ int  wave_quick_save_bg(void);
 int  usb_mounted(void);                  /* a stick at USB_ROOT */
 int  wave_fetch_mem(char **buf, size_t *len, char *err, size_t errn);   /* header + samples */
 #define WAVE_HDR 128
+/* the record piece by piece: put(ctx, NULL, size) first, then the bytes */
+typedef int (*wave_put_fn)(void *ctx, const void *p, size_t n);
+int  wave_fetch(wave_put_fn put, void *ctx, size_t *total, char *err, size_t errn);
+/* a record read with wave_fetch_mem: its header, and where its samples are */
+typedef struct {
+    double fs, tdiv, vdiv[2];            /* Sa/s; s/div; V/div with the probe */
+    int    off[2];                       /* position, ADC codes */
+    int    on[2], non;                   /* channels on */
+    int    run, trig;                    /* header bytes 29, 30, as sent */
+    size_t n;                            /* samples per channel */
+    const int8_t *d;                     /* 2000-byte blocks, taking turns */
+} wave_hdr_t;
+int  wave_parse(const char *buf, size_t len, wave_hdr_t *w, char *err, size_t errn);
+static inline int8_t wave_at(const wave_hdr_t *w, int ch, size_t i)   /* ch 0, 1; i < n */
+{
+    size_t b = i / 2000 * (size_t)w->non + (w->non == 2 ? (size_t)ch : 0);
+    return w->d[b * 2000 + i % 2000];
+}
 
 /* a record read as Quick Fetch reads it (wave.c) */
 typedef struct {

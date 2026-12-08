@@ -26,12 +26,14 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 
 #define WAVE_CMD   "PRIVate:WAVeform:DATA:ALL?"
 #define HDR        128
 #define WAVE_MAX   (64u << 20)          /* larger than any record (2 x 4M + header) */
+#define WAVE_LOCK  "/tmp/dsomod-wave.lock"  /* one record reader at a time */
 
 static long field(const char *h, int at, int len)
 {
@@ -76,8 +78,13 @@ static int ask(int fd, char **a, size_t *n, int i)
     }
 }
 
-/* the record -> out; *total = data bytes. 0 ok, else an error text in err */
-static int fetch(FILE *out, size_t *total, char *err, size_t errn)
+/* the record -> put(): put(ctx, NULL, size) first (header + samples, the
+ * size of everything that follows), then the first answer whole (its
+ * 128-byte header and samples), then the samples of the others. One reader
+ * at a time (WAVE_LOCK): phoenix keeps a single read position, so two
+ * readers would take each other's packets. *total = sample bytes. 0 ok,
+ * else an error text in err (and put() may have had part of the record). */
+static int fetch_locked(wave_put_fn put, void *ctx, size_t *total, char *err, size_t errn)
 {
     *total = 0;
     int fd = scpi_open();
@@ -99,7 +106,10 @@ static int fetch(FILE *out, size_t *total, char *err, size_t errn)
         return -1;
     }
     size_t got = n - HDR;
-    if (fwrite(a, 1, n, out) != n) { free(a); close(fd); snprintf(err, errn, "write failed"); return -1; }
+    if (got > want) { got = want; n = HDR + want; }
+    if (put(ctx, NULL, HDR + want) || put(ctx, a, n)) {
+        free(a); close(fd); snprintf(err, errn, "write failed"); return -1;
+    }
     free(a);
     int empty = 0, i = 0;
     while (got < want) {
@@ -125,7 +135,7 @@ static int fetch(FILE *out, size_t *total, char *err, size_t errn)
             return -1;
         }
         if (k > want - got) k = want - got;
-        if (k && fwrite(a + HDR, 1, k, out) != k) { free(a); close(fd); snprintf(err, errn, "write failed"); return -1; }
+        if (k && put(ctx, a + HDR, k)) { free(a); close(fd); snprintf(err, errn, "write failed"); return -1; }
         got += k;
         free(a);
     }
@@ -134,18 +144,55 @@ static int fetch(FILE *out, size_t *total, char *err, size_t errn)
     return 0;
 }
 
-/* the record (the first 128-byte header, then the samples) into memory, for
- * bode.c; 0 ok, else an error text in err */
+int wave_fetch(wave_put_fn put, void *ctx, size_t *total, char *err, size_t errn)
+{
+    int lk = open(WAVE_LOCK, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (lk >= 0) while (flock(lk, LOCK_EX) && errno == EINTR) {}
+    int rc = fetch_locked(put, ctx, total, err, errn);
+    if (lk >= 0) close(lk);
+    return rc;
+}
+
+static int put_file(void *ctx, const void *p, size_t n)
+{
+    return p && n && fwrite(p, 1, n, (FILE *)ctx) != n ? -1 : 0;
+}
+
+static int fetch(FILE *out, size_t *total, char *err, size_t errn)
+{
+    return wave_fetch(put_file, out, total, err, errn);
+}
+
+/* into one buffer of the size announced */
+typedef struct { char *b; size_t n, cap; } membuf_t;
+static int put_mem(void *ctx, const void *p, size_t n)
+{
+    membuf_t *m = ctx;
+    if (!p) {
+        if (m->b) return -1;
+        m->b = malloc(n ? n : 1); m->cap = n;
+        return m->b ? 0 : -1;
+    }
+    if (!m->b || m->n + n > m->cap) return -1;
+    memcpy(m->b + m->n, p, n);
+    m->n += n;
+    return 0;
+}
+
+/* the record (the first 128-byte header, then the samples) into memory; 0
+ * ok, else an error text in err */
 int wave_fetch_mem(char **buf, size_t *len, char *err, size_t errn)
 {
-    *buf = NULL; *len = 0;
-    FILE *f = open_memstream(buf, len);
-    if (!f) { snprintf(err, errn, "out of memory"); return -1; }
+    membuf_t m = { 0 };
     size_t total;
-    int rc = fetch(f, &total, err, errn);
-    if (fclose(f) && !rc) { snprintf(err, errn, "out of memory"); rc = -1; }
-    if (rc) { free(*buf); *buf = NULL; *len = 0; }
-    return rc;
+    *buf = NULL; *len = 0;
+    if (wave_fetch(put_mem, &m, &total, err, errn)) {
+        if (!m.b && !strcmp(err, "write failed")) snprintf(err, errn, "out of memory");
+        free(m.b);
+        return -1;
+    }
+    *buf = m.b; *len = m.n;
+    return 0;
 }
 
 static double hfield(const char *h, int at, int len)
@@ -155,42 +202,59 @@ static double hfield(const char *h, int at, int len)
     return strtod(b, NULL);
 }
 
-/* the record, split into its channels (docs/QUICK_FETCH.md): 2000-byte
- * blocks take turns between the channels that are on. CH1 and CH2 only. */
+/* the header of a record read with wave_fetch_mem (docs/QUICK_FETCH.md) and
+ * where its samples are: 2000-byte blocks that take turns between the
+ * channels that are on. CH1 and CH2 only. */
+int wave_parse(const char *buf, size_t len, wave_hdr_t *w, char *err, size_t errn)
+{
+    const unsigned char *h = (const unsigned char *)buf;
+    memset(w, 0, sizeof *w);
+    if (len < HDR + 2000) { snprintf(err, errn, "record too short"); return -1; }
+    w->on[0] = h[75] == '1'; w->on[1] = h[76] == '1';
+    w->non = w->on[0] + w->on[1];
+    if (!w->non) { snprintf(err, errn, "no channel on"); return -1; }
+    w->fs = hfield(buf, 79, 9);
+    if (!(w->fs > 0)) { snprintf(err, errn, "unexpected record header"); return -1; }
+    uint64_t ps = 0;
+    for (int i = 7; i >= 0; i--) ps = ps << 8 | h[31 + i];
+    w->tdiv = (double)ps * 1e-12;
+    w->run = h[29];
+    w->trig = h[30];
+    for (int c = 0; c < 2; c++) {
+        w->vdiv[c] = hfield(buf, 47 + 7 * c, 7);
+        w->off[c] = (int16_t)(h[39 + 2 * c] | h[40 + 2 * c] << 8);
+    }
+    size_t data = len - HDR, k[2] = { 0, 0 };
+    for (size_t b = 0; b * 2000 < data; b++) {
+        size_t m = data - b * 2000 < 2000 ? data - b * 2000 : 2000;
+        k[w->non == 2 ? b & 1 : 0] += m;
+    }
+    w->n = w->non == 2 ? (k[0] < k[1] ? k[0] : k[1]) : k[0];
+    w->d = (const int8_t *)(buf + HDR);
+    return 0;
+}
+
 int wave_record(rec_t *r, char *err, size_t errn)
 {
     char *buf;
     size_t len;
+    wave_hdr_t w;
     memset(r, 0, sizeof *r);
     if (wave_fetch_mem(&buf, &len, err, errn)) return -1;
-    const char *h = buf;
-    int on[2] = { len >= HDR && h[75] == '1', len >= HDR && h[76] == '1' }, non = on[0] + on[1];
-    if (len < HDR + 2000 || !non) {
-        free(buf);
-        snprintf(err, errn, len < HDR + 2000 ? "record too short" : "no channel on");
-        return -1;
-    }
-    r->fs = hfield(h, 79, 9);
-    size_t data = len - HDR, per = data / (size_t)non;
+    if (wave_parse(buf, len, &w, err, errn)) { free(buf); return -1; }
+    r->fs = w.fs;
     for (int c = 0; c < 2; c++) {
-        r->vdiv[c] = hfield(h, 47 + 7 * c, 7);
-        r->off[c] = (int16_t)((unsigned char)h[39 + 2 * c] | (unsigned char)h[40 + 2 * c] << 8);
-        if (on[c] && !(r->x[c] = malloc(per))) {
+        r->vdiv[c] = w.vdiv[c];
+        r->off[c] = w.off[c];
+        if (!w.on[c]) continue;
+        if (!(r->x[c] = malloc(w.n ? w.n : 1))) {
             wave_record_free(r); free(buf);
             snprintf(err, errn, "out of memory");
             return -1;
         }
+        for (size_t i = 0; i < w.n; i++) r->x[c][i] = wave_at(&w, c, i);
     }
-    if (r->fs <= 0) { wave_record_free(r); free(buf); snprintf(err, errn, "unexpected record header"); return -1; }
-    const int8_t *d = (const int8_t *)(buf + HDR);
-    int k[2] = { 0, 0 }, turn = 0;
-    for (size_t b = 0; b * 2000 < data; b++) {
-        int ch = non == 2 ? turn : on[0] ? 0 : 1;
-        turn ^= 1;
-        size_t m = data - b * 2000 < 2000 ? data - b * 2000 : 2000;
-        for (size_t i = 0; i < m && (size_t)k[ch] < per; i++) r->x[ch][k[ch]++] = d[b * 2000 + i];
-    }
-    r->n = non == 2 ? (k[0] < k[1] ? k[0] : k[1]) : k[on[0] ? 0 : 1];
+    r->n = (int)w.n;
     free(buf);
     return 0;
 }

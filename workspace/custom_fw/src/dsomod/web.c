@@ -25,6 +25,11 @@
  *         CH3, CH4, Math]}, each null or 32 values (null: not computed / no
  *         value). S 1 = values, 0 = measurements off, 2 = no frame yet or
  *         items just switched on, -1 = not this phoenix.
+ * Wave:   GET /api/wave: the record in phoenix's memory as one binary answer
+ *         ("DSOW", see api_wave and docs/WEB_API.md), whole or as a min/max
+ *         overview; ?fmt=raw is phoenix's own Quick Fetch file. Read the way
+ *         Quick Fetch reads it (wave.c), so it pauses the acquisition for a
+ *         moment; reads are at least 500 ms apart. The Analyzer tab uses it.
  * SCPI over TCP: port 5025 (-s, 0 = off), the raw socket protocol of LAN
  *         instruments (VISA "TCPIP::<ip>::5025::SOCKET"): commands end in
  *         '\n', every non-empty answer is sent back followed by '\n'. No
@@ -58,6 +63,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <netinet/tcp.h>
 #include <sys/stat.h>
@@ -1046,6 +1052,146 @@ static void api_screen(client_t *c, const char *query, const char *hdrs)
     reply(c, 200, "OK", "application/octet-stream", g_rle, len, NULL);
 }
 
+/* ------------------------------------------------------------- waveforms
+ * GET /api/wave: the record phoenix holds, read as Quick Fetch reads it
+ * (wave.c), in a child process. A record read pauses phoenix's acquisition
+ * and holds its UI for the moment, so the page's reads are at least
+ * WAVE_GAP_MS apart (whoever asks).
+ *   fmt=raw   phoenix's own data: the 128-byte header, then the samples
+ *             (the file Quick Save writes; workspace/tools/dsomod_wave.py)
+ *   default   "DSOW": a 64-byte header, then each channel that is on (CH1
+ *             first): count samples (int8), or m min/max pairs when the
+ *             window [a, b) has more than max samples. pts = m (16..65536,
+ *             default 2000), max (default 2 * pts). docs/WEB_API.md */
+#define WAVE_GAP_MS   500
+#define WEB_WAVE_TIME "/tmp/dsomod-web-wave"     /* lock + time of the last read */
+#define DSOW_HDR      64
+
+static int wave_turn(void)
+{
+    int fd = open(WEB_WAVE_TIME, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) return -1;
+    while (flock(fd, LOCK_EX) && errno == EINTR) {}
+    char b[24] = "";
+    ssize_t r = pread(fd, b, sizeof b - 1, 0);
+    long long last = r > 0 ? atoll(b) : 0, d = now_ms() - last;
+    if (last > 0 && d >= 0 && d < WAVE_GAP_MS) usleep((useconds_t)(WAVE_GAP_MS - d) * 1000);
+    return fd;
+}
+
+static void wave_done(int fd)
+{
+    if (fd < 0) return;
+    char b[24];
+    int n = snprintf(b, sizeof b, "%lld\n", now_ms());
+    if (ftruncate(fd, 0) || pwrite(fd, b, (size_t)n, 0) < 0) {}
+    close(fd);
+}
+
+typedef struct { int fd, started; } rawsink_t;
+static int put_http(void *ctx, const void *p, size_t n)
+{
+    rawsink_t *s = ctx;
+    if (p) return write_all(s->fd, p, n);
+    char h[320];
+    int k = snprintf(h, sizeof h, "HTTP/1.1 200 OK\r\nContent-Length: %zu\r\nContent-Type: application/octet-stream\r\n"
+                     "Content-Disposition: attachment; filename=\"dsomod_wave.bin\"\r\nCache-Control: no-store\r\n"
+                     "X-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n", n);
+    s->started = 1;
+    return write_all(s->fd, h, (size_t)k);
+}
+
+static void le16(uint8_t *p, unsigned v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
+static void le32(uint8_t *p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> 8 * i); }
+
+static void api_wave(client_t *c, char *query)
+{
+    char v[24];
+    long pts = 2000, max = -1, a = 0, b = -1;
+    int raw = 0;
+    if (query) {
+        if (form_get(query, "pts", v, sizeof v)) pts = atol(v);
+        if (form_get(query, "max", v, sizeof v)) max = atol(v);
+        if (form_get(query, "a", v, sizeof v)) a = atol(v);
+        if (form_get(query, "b", v, sizeof v)) b = atol(v);
+        if (form_get(query, "fmt", v, sizeof v)) {
+            if (!strcmp(v, "raw")) raw = 1;
+            else if (strcmp(v, "bin")) { reply_text(c, 400, "Bad Request", "fmt=bin or fmt=raw\n"); return; }
+        }
+    }
+    if (pts < 16) pts = 16;
+    if (pts > 65536) pts = 65536;
+    if (max < 0) max = 2 * pts;
+    fcntl(c->fd, F_SETFL, fcntl(c->fd, F_GETFL) & ~O_NONBLOCK);
+    struct timeval tv = { 20, 0 };
+    setsockopt(c->fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+
+    char err[160];
+    size_t total;
+    long long t0 = now_ms();
+    int lk = wave_turn();
+    if (raw) {
+        rawsink_t s = { c->fd, 0 };
+        int rc = wave_fetch(put_http, &s, &total, err, sizeof err);
+        wave_done(lk);
+        if (rc && !s.started) { char m[200]; snprintf(m, sizeof m, "%s\n", err); reply_text(c, 503, "Unavailable", m); }
+        return;                                /* a short body tells the client it failed */
+    }
+    char *buf;
+    size_t len;
+    int rc = wave_fetch_mem(&buf, &len, err, sizeof err);
+    wave_done(lk);
+    wave_hdr_t w;
+    if (rc || wave_parse(buf, len, &w, err, sizeof err)) {
+        if (!rc) free(buf);
+        char m[200]; snprintf(m, sizeof m, "%s\n", err);
+        reply_text(c, 503, "Unavailable", m);
+        return;
+    }
+    long long ms = now_ms() - t0;
+    size_t n = w.n, wa = a < 0 ? 0 : (size_t)a, wb = b < 0 || (size_t)b > n ? n : (size_t)b;
+    if (wa >= wb) { free(buf); reply_text(c, 416, "Range Not Satisfiable", "empty window (a, b)\n"); return; }
+    size_t count = wb - wa, m = count;
+    int dec = count > (size_t)max;
+    if (dec) m = (size_t)pts < count ? (size_t)pts : count;
+    uint8_t h[DSOW_HDR] = { 'D', 'S', 'O', 'W' };
+    le16(h + 4, 1); le16(h + 6, DSOW_HDR);
+    le32(h + 8, (uint32_t)n); le32(h + 12, (uint32_t)wa); le32(h + 16, (uint32_t)count); le32(h + 20, (uint32_t)m);
+    le32(h + 24, (uint32_t)dec);
+    memcpy(h + 28, &w.fs, 8); memcpy(h + 36, &w.tdiv, 8);
+    for (int ch = 0; ch < 2; ch++) {
+        float f = (float)w.vdiv[ch];
+        memcpy(h + 44 + 4 * ch, &f, 4);
+        le16(h + 52 + 2 * ch, (unsigned)(uint16_t)w.off[ch]);
+    }
+    h[56] = (uint8_t)(w.on[0] | w.on[1] << 1);
+    h[57] = (uint8_t)w.run;                   /* phoenix's header bytes 29, 30, as sent */
+    h[58] = (uint8_t)w.trig;
+    size_t body = DSOW_HDR + (size_t)w.non * (dec ? 2 * m : m);
+    char hd[256];
+    int k = snprintf(hd, sizeof hd, "HTTP/1.1 200 OK\r\nContent-Length: %zu\r\nContent-Type: application/octet-stream\r\n"
+                     "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Wave-Ms: %lld\r\nConnection: close\r\n\r\n",
+                     body, ms);
+    int bad = write_all(c->fd, hd, (size_t)k) || write_all(c->fd, h, sizeof h);
+    static int8_t o[4096];
+    for (int ch = 0; ch < 2 && !bad; ch++) {
+        if (!w.on[ch]) continue;
+        size_t q = 0;
+        for (size_t j = 0; j < m && !bad; j++) {
+            if (!dec) o[q++] = wave_at(&w, ch, wa + j);
+            else {
+                size_t s = wa + (size_t)((uint64_t)j * count / m), e = wa + (size_t)((uint64_t)(j + 1) * count / m);
+                int8_t lo = 127, hi = -128;
+                for (size_t i = s; i < e; i++) { int8_t x = wave_at(&w, ch, i); if (x < lo) lo = x; if (x > hi) hi = x; }
+                o[q++] = lo; o[q++] = hi;
+            }
+            if (q >= sizeof o - 1) { bad = write_all(c->fd, o, q); q = 0; }
+        }
+        if (q && !bad) bad = write_all(c->fd, o, q);
+    }
+    free(buf);
+}
+
 /* one complete request in c->in (headers end at hend, body follows) */
 static void handle(client_t *c, char *hend, int blen)
 {
@@ -1106,6 +1252,7 @@ static void handle(client_t *c, char *hend, int blen)
     else if (post && !strcmp(path, "/api/scpi")) in_child(c, api_scpi, body);
     else if (post && !strcmp(path, "/api/scpi/batch")) in_child(c, api_scpi_batch, body);
     else if (get && !strcmp(path, "/api/meas")) in_child(c, api_meas, query);
+    else if (get && !strcmp(path, "/api/wave")) in_child(c, api_wave, query);
     else if (get || post) reply_text(c, 404, "Not Found", "not found\n");
     else { reply_text(c, 405, "Method Not Allowed", "GET or POST\n"); c->keep = 0; }
 }
