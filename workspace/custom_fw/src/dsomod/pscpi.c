@@ -47,7 +47,11 @@
  * phoenix does); nothing else changes, the screen's measurements stay.
  * Answer: 1 byte status (0 = measurements off, 1 = values follow, 2 = no
  * frame yet / items just switched on), then 5 x (1 byte present, u32 mask,
- * 32 doubles), little endian.
+ * 32 doubles), little endian. With values, the measurements on the screen
+ * follow (the items ticked in Measure > Type, in their order; Statistics
+ * shows the first): 1 byte count, then count x (1 byte channel, 1 byte
+ * item). phoenix keeps them at 0x98ce90 + 0x40 (int count) and + 0x44
+ * ({int ch, int item} each); 0x54228 adds or removes one there.
  *
  * Everything phoenix-specific is checked before use (PLT stubs it calls
  * through, the USB thread's call sequence and its addresses); with any other
@@ -110,6 +114,8 @@ static const struct { uint32_t at, word; } CHECK[] = {
 #define M_MASKS   (0x98ce90u + 0x1d0)  /* uint64 per channel: items computed */
 #define M_CH      5
 #define M_ITEMS   32
+#define M_SLOTS   (0x98ce90u + 0x40)   /* int count, then {int ch, int item} each */
+#define M_NSLOTS  32                   /* at most this many are passed on */
 #define M_IDLE_MS 4000                 /* flag off when not asked for this long */
 
 static const struct { uint32_t at, word; } MCHECK[] = {
@@ -127,6 +133,9 @@ static const struct { uint32_t at, word; } MCHECK[] = {
     { 0x541c0, 0xe59fe038 }, { 0x541d8, 0xe283303a }, { 0x541e0, 0xe1a03183 },
     { 0x541e8, 0xe18e40d3 }, { 0x541f8, 0xe18e00f3 }, { 0x54200, 0x0098ce90 },
     { 0x542a8, 0xe18620f1 }, { 0x542b8, 0x0098ce90 },
+    /* 0x54228(item, ch): for (i < [base + 0x40]) if ([+0x48 + 8i] == item &&
+     * [+0x44 + 8i] == ch) remove ... else add */
+    { 0x54230, 0xe596e040 }, { 0x54254, 0xe593c048 }, { 0x54264, 0xe593c044 },
     /* frame free */
     { 0x5af1c, 0xe3500000 }, { 0x5af2c, 0xe59001ac }, { 0x5af34, 0xe5d53203 }, { 0x5af40, 0xe2854c02 },
     /* unit conversion: by the type byte of each item */
@@ -242,7 +251,7 @@ static void meas_want(const char *p, uint32_t *want)
 
 static int meas(int c, const char *args)
 {
-    static uint8_t out[1 + M_CH * (1 + 4 + 8 * M_ITEMS)];
+    static uint8_t out[1 + M_CH * (1 + 4 + 8 * M_ITEMS) + 1 + 2 * M_NSLOTS];
     uint32_t want[M_CH], mask[M_CH];
     int n = 1, changed = 0;
     out[0] = 0;
@@ -279,6 +288,14 @@ static int meas(int c, const char *args)
                     for (int k = 0; k < 8; k++) out[n++] = u.b[k];
                 }
             }
+            const volatile int *sl = (const volatile int *)M_SLOTS;
+            int cnt = sl[0], at = n++, m = 0;
+            for (int i = 0; i < cnt && i < M_NSLOTS; i++) {
+                int ch = sl[1 + 2 * i], item = sl[2 + 2 * i];
+                if (ch < 0 || ch >= M_CH || item < 0 || item >= M_ITEMS) continue;
+                out[n++] = (uint8_t)ch; out[n++] = (uint8_t)item; m++;
+            }
+            out[at] = (uint8_t)m;
         }
         if (f) ((free_fn)M_FREE)(f);
     }
