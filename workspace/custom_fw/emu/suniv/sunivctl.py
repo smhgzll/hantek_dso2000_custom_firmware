@@ -24,7 +24,7 @@ QEMU sees match:
 """
 import base64, hashlib, json, os, re, socket, struct, sys, threading, time, zlib
 
-B = 'build/suniv'
+B = os.environ.get('SUNIV_B', 'build/suniv')   # INSTANCE=2: build/suniv2
 
 
 class Console:

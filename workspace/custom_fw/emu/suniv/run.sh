@@ -61,6 +61,11 @@
 #                 and do not patch guest memory.
 #   QEMU_EXTRA=.. extra QEMU arguments (word-split), e.g. "-trace usb_msd_*"
 #   APPEND=...    replace the kernel command line (U-Boot bootargs)
+#   INSTANCE=2    a second emulator beside the first: its files in
+#                 build/suniv2 (copy build/suniv/nand.bin there first to start
+#                 from the first one's flash), container dsomod-suniv2, default
+#                 host ports +1 (VNC) and +10 (SSH, WEB, SCPI), USB=1 is
+#                 build/usb2.img. sunivctl.py and the tools: SUNIV_B=build/suniv2.
 #   VNC=<port>    host port for the LCD (VNC, localhost only; default 5901,
 #                 VNC=0 turns it off). Also: QMP screendump in headless mode.
 #
@@ -70,7 +75,9 @@ set -euo pipefail
 [ -n "${EEPROM:-}" ] && [ "$EEPROM" != 1 ] && EEPROM=$(realpath "$EEPROM")
 [ -n "${USB:-}" ] && [ "$USB" != 1 ] && USB=$(realpath "$USB")
 cd "$(dirname "$0")/.."          # emu/
-B=build/suniv
+SFX=""; [ "${INSTANCE:-1}" != 1 ] && SFX="$INSTANCE"
+IOFF=$(( ${INSTANCE:-1} - 1 ))
+B=build/suniv$SFX
 Q=build/qemu-suniv/qemu-system-arm
 DUMP=../../extracted/dumps/DSO2C10_DUMP_ORIGINAL/DSO2C10_DUMP_ORIGINAL.bin
 MODE="${1:-}"
@@ -97,7 +104,7 @@ fi
 ARGS=(-M hantek-dso2c10 -m 64
       -drive "if=mtd,format=raw,file=$NANDIMG"
       -display none)
-VNCPORT="${VNC:-5901}"
+VNCPORT="${VNC:-$((5901 + IOFF))}"
 PUB=()
 if [ "$VNCPORT" != 0 ]; then
   ARGS+=(-vnc 0.0.0.0:1)
@@ -131,7 +138,7 @@ if [ "$NUSB" -ge 2 ]; then
 fi
 echo "$STICKPORT" > "$B/usbstick.port"
 if [ -n "${USB:-}" ]; then
-  [ "$USB" = 1 ] && USB=$(realpath build/usb.img)
+  [ "$USB" = 1 ] && USB=$(realpath "build/usb$SFX.img")
   case "$USB" in
     "$(cd ../.. && pwd)"/*) ;;
     *) echo "USB: $USB must be inside the workspace (the container sees only that)" >&2; exit 1 ;;
@@ -143,9 +150,9 @@ if [ -n "${USB:-}" ]; then
   echo "USB stick: $USB"
 fi
 if [ "${USBNET:-0}" = 1 ]; then
-  SSHPORT="${SSH:-2223}"
-  WEBPORT="${WEB:-8080}"
-  SCPIPORT="${SCPI:-5025}"
+  SSHPORT="${SSH:-$((2223 + 10 * IOFF))}"
+  WEBPORT="${WEB:-$((8080 + 10 * IOFF))}"
+  SCPIPORT="${SCPI:-$((5025 + 10 * IOFF))}"
   ARGS+=(-netdev "user,id=usbnet,hostfwd=tcp::2223-:22,hostfwd=tcp::2280-:80,hostfwd=tcp::2225-:5025"
          -device "usb-net,netdev=usbnet,id=usbnet0,port=$NETPORT")
   PUB+=(-p "127.0.0.1:$SSHPORT:2223" -p "127.0.0.1:$WEBPORT:2280" -p "127.0.0.1:$SCPIPORT:2225")
@@ -208,7 +215,7 @@ else
 fi
 
 WS="$(cd ../.. && pwd)"
-NAME=dsomod-suniv
+NAME=dsomod-suniv$SFX
 IT=-it; [ "$MODE" = "--headless" ] && IT=-d
 podman rm -f "$NAME" >/dev/null 2>&1 || true
 exec podman run $IT --rm --name "$NAME" --memory=1g "${PUB[@]}" "${DEV[@]}" \

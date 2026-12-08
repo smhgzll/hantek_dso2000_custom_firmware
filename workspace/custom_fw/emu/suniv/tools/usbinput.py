@@ -13,7 +13,7 @@ hub exists; QEMU built with CONFIG_USB_HID, see apply-overlay.sh):
 """
 import json, os, socket, sys, time
 
-B = 'build/suniv'
+B = os.environ.get('SUNIV_B', 'build/suniv')   # INSTANCE=2: build/suniv2
 
 
 def qmp(calls):

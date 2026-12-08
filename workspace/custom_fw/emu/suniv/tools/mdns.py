@@ -8,7 +8,7 @@ Avahi answers a query sent from a port other than 5353 directly to the sender
 (RFC 6762 section 6.7), so slirp carries the answer back."""
 import json, os, random, socket, struct, sys
 
-B = 'build/suniv'
+B = os.environ.get('SUNIV_B', 'build/suniv')   # INSTANCE=2: build/suniv2
 
 
 def hmp(cmd):
