@@ -146,6 +146,21 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
   length (an 8192-byte buffer). dsomod's network and console SCPI check it; phoenix's USB
   path is phoenix's own and is not changed.
 
+## Web Analyzer and Arb editor
+
+* Not tested on a real scope yet, and only with 4K-point records in the emulator. How
+  long a record of millions of points takes over WiFi, and how the browser copes with it,
+  is not known. The sample limit (default 400K) makes a larger record come as an overview.
+* Each record read pauses phoenix's acquisition and screen for a moment, like Quick Fetch.
+  `Auto` does it every 2, 5 or 10 s. Don't change the memory depth while a read runs: the
+  freeze seen in the emulator ([Quick Fetch](#quick-fetch)) applies to every reader.
+* The Analyzer's values and FFT come from the 8-bit record. They are not phoenix's
+  measurements and have an 8-bit ADC's resolution.
+* The Analyzer's time axis starts at the record's first sample, not at the trigger.
+* A name for an Arb slot that has characters other than ASCII shows `?` for each of them in
+  the scope's preview; the page and `dsomod arb status` show the name as it was typed.
+* The Arb editor keeps its wave in the browser (`localStorage`), per browser and address.
+
 ## Installation
 
 * `/etc/dsomod/dsomod.conf` is only written on the first install. An installation that

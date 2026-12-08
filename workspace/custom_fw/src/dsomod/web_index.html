@@ -1421,7 +1421,7 @@ function veval(e, env) {
   throw new Error("unknown function " + e.f);
 }
 
-/* Arb editor (docs/WEB_AWG.md): a wave is 4096 values, -1..1 = -Amp/2..+Amp/2;
+/* Arb editor (docs/AWG.md#web-editor): a wave is 4096 values, -1..1 = -Amp/2..+Amp/2;
  * a slot holds u = 0..4095 (2048 = 0 V) as u16 little endian */
 const ARB_N = 4096, ARB_FULL = 2047;
 function arbToBytes(v) {

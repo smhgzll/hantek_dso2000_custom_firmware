@@ -48,10 +48,9 @@ def parse_header(h):
         "running": chr(h[29]),
         "trigger": chr(h[30]),
         # the manual calls bytes 31..46 "channel offsets"; this firmware puts
-        # the time base (ps, uint32) at 31, then 4 bytes not understood, then
-        # the offsets of CH1..CH4 in ADC counts (int16) at 39, 41, 43, 45
-        "timebase_s": float("%g" % (struct.unpack_from("<I", h, 31)[0] * 1e-12)),
-        "unknown_35": h[35:39].hex(),
+        # the time base (ps, uint64: 10 ms/div is 1e10) at 31, then the
+        # offsets of CH1..CH4 in ADC counts (int16) at 39, 41, 43, 45
+        "timebase_s": float("%g" % (struct.unpack_from("<Q", h, 31)[0] * 1e-12)),
         "offset": list(struct.unpack_from("<4h", h, 39)),
         "vdiv": [num(h[47 + 7 * i:54 + 7 * i]) for i in range(4)],
         "enabled": [h[75 + i:76 + i] == b"1" for i in range(4)],

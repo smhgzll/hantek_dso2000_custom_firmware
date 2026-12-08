@@ -58,8 +58,7 @@ Header (128 bytes; ASCII fields are not NUL-terminated):
 | 20–28 | position of this answer's samples in the record (9 digits) |
 | 29 | running state (`0`/`1`) |
 | 30 | trigger state |
-| 31–34 | time base in picoseconds, unsigned 32-bit little-endian. The manual calls bytes 31–46 "channel offsets"; these 4 bytes follow the time base (2 µs/div → 2,000,000; 200 µs/div → 200,000,000). |
-| 35–38 | not understood (zero in every test) |
+| 31–38 | time base in picoseconds, unsigned 64-bit little-endian. The manual calls bytes 31–46 "channel offsets"; these 8 bytes follow the time base (2 µs/div → 2,000,000; 200 µs/div → 200,000,000; 10 ms/div → 10,000,000,000, which needs more than 32 bits) |
 | 39–46 | offset (position) of CH1 to CH4 in ADC counts, signed 16-bit little-endian each (CH1 at 0.5 V offset and 0.5 V/div → 25) |
 | 47–74 | V/div of CH1 to CH4, 7 characters each (`5.0e-01`); the probe factor is included (10x probe at 0.5 V/div → `5.0e+00`) |
 | 75–78 | channels on, `1`/`0` for CH1 to CH4 |

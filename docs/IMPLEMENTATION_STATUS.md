@@ -13,7 +13,7 @@ Test columns:
 * **Real scope**: confirmed on a real scope, which so far means one DSO2D15. "not yet"
   means nobody has reported it. An emulator test does not count as a hardware test.
 
-Last updated for version 0.7.0 (not released yet).
+Last updated for version 0.8.0 (not released yet).
 
 ## Done
 
@@ -62,6 +62,10 @@ Last updated for version 0.7.0 (not released yet).
 | Bode plot: the generator swept, gain and phase of CH2/CH1 in the wave area, CSV on the USB stick ([BODE.md](BODE.md)); D models only | Wave Gen → Bode Plot (page 2), Bode Range (page 3); `dsomod bode` | yes (a modelled RC low-pass, `DUT_FC=`) | not yet | 60-dsomod |
 | Harmonics: THD, THD+N, harmonics 2–10 of CH1 or CH2 in the wave area ([HARMONICS.md](HARMONICS.md)) | Math → Harmonics (page 2; page 3 with FFT); `dsomod harmonics` | yes (the emulator's ideal sine and square, 4K memory) | not yet | 60-dsomod |
 | Arbitrary waveforms: 12 shapes, one period of CH1, a CSV file or a formula into the generator's ARB1–ARB4 ([AWG.md](AWG.md)); D models only | Wave Gen → Arb Slot, Arb Shape, CH1 to Arb, USB to Arb (page 3); `dsomod arb` | yes (the emulator's generator plays the table on CH1, through the RC on CH2) | not yet | 60-dsomod |
+| The record over the network: `GET /api/wave`, binary, whole, a window or a min/max overview ([WEB_API.md](WEB_API.md#waveforms-get-apiwave)) | web API | yes (4K records) | not yet | 60-dsomod + 70-network |
+| Web Analyzer: waveform view, values, cursors, FFT, waterfall, virtual channels, CSV/PNG/report ([WEB_ANALYZER.md](WEB_ANALYZER.md)) | web page → Analyzer | yes (headless Chrome) | not yet | 60-dsomod + 70-network |
+| Web Arb editor: draw, shapes, formulas, files, from the Analyzer, write ARB1–ARB4 ([AWG.md](AWG.md#web-editor)); D models only | web page → Arb; `/api/arb` | yes (headless Chrome, curl) | not yet | 60-dsomod + 70-network |
+| Python SDK for the web API ([workspace/sdk/python](../workspace/sdk/python/README.md)) | on a PC | yes (against the emulator) | not yet | — |
 
 ### Notes on the new items
 
@@ -236,6 +240,26 @@ script (7 minutes, 156 MB on the emulated stick).
   checks passed, Utility → Gen Cal included (exit 0); the first Network change took the
   expected two presses.
 
+### Test results, 0.8.0 additions
+
+2026-12-08, suniv emulator with the network kernel (`USBNET=1`, `DUT_FC=1000`), phoenix
+20250418, 4K memory; the page driven by headless Chrome, the API by curl and the SDK.
+
+* **`/api/wave`:** a whole record 8,064 bytes (0.57 s on the scope); CH1 0.6005 V rms and
+  CH2 0.4225 V rms with `Sine+H3` in ARB2; 500-point overview; a 100-sample window;
+  `fmt=raw` the same 8,128 bytes as the Quick Fetch file; `416`, `400`. The header's time
+  base read 0.01 s/div at 10 ms/div (it is 64-bit; [QUICK_FETCH.md](QUICK_FETCH.md)).
+* **Analyzer:** values, cursors, FFT (H3 −20.0 dB), averaging, max hold, waterfall, four
+  virtual channels with one error, CSV, `.bin`, report (no serial number in it), auto read
+  every 2 s ([WEB_ANALYZER.md](WEB_ANALYZER.md#tested-in-the-emulator)).
+* **Arb editor and `/api/arb`:** every source, the edits, both exports, writes with the
+  check of the saved slot, `409` while a console write held the lock, the generator set
+  from the Analyzer's cursors ([AWG.md](AWG.md#tested-in-the-emulator)).
+* **SDK:** `wave` (samples and overview, CSV), `wave --raw`, `screenshot` (PNG), `scpi`,
+  `meas`, `arb status/read/write`, the formula and shape calls, `ScopeError` for `422`,
+  `416` and `401`; the examples `spectrum.py` (numpy) and `arb_harmonics.py`.
+* `make test-web`: 39 checks of the page's pure functions passed.
+
 ### Test results, 0.7.0 additions
 
 2026-12-08, suniv emulator, with a USB stick image.
@@ -355,7 +379,7 @@ script (7 minutes, 156 MB on the emulated stick).
 | Firmware signatures | code and data checked before each fixed-address hook (colors, SCPI); menus use only exported functions | one manifest of all checks, a startup report |
 | Security | web: Basic auth, new password required before first use, `X-DSO: 1` header required on POST, a wait after 5 wrong passwords; SSH: `root` by key only, `admin` without a password until one is set ([SECURITY.md](SECURITY.md)) | network SCPI has no password (as on LAN instruments); no firewall (the kernel has no netfilter); plain HTTP |
 | Backup and recovery | full backup package; guided restore package (settings, identity, calibration, EEPROM, `/dso`, kernel); FEL recovery documented; kernel backup before flashing; NAND health (Utility → Flash Health) | restoring the root file system or the boot partitions without FEL; neither package tested on a real scope |
-| Web analysis | live screen, keys, measurements | waveform data API, FFT, logger |
+| Web analysis | live screen, keys, measurements, the record (`/api/wave`), the Analyzer and Arb tabs, a Python SDK | a logic analyzer view; a logger in the browser; tests on a real scope |
 
 ## Not started
 

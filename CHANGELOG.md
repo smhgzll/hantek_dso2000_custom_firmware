@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.8.0 (not released yet)
+
+Phase 6 of the [roadmap](docs/ROADMAP.md): the web analyzer. Tested in the suniv emulator
+only, not yet on a real scope.
+
+### Added
+
+* **`GET /api/wave`**: the record in phoenix's memory in one binary answer ("DSOW": a
+  64-byte header with the record length, window, sample rate, time base, V/div and
+  offsets, then int8 samples per channel). Whole, a window (`a`, `b`), or a min/max
+  overview of `pts` points when the window is longer than `max`; `fmt=raw` gives phoenix's
+  own Quick Fetch file. Reads are at least 0.5 s apart. See
+  [docs/WEB_API.md](docs/WEB_API.md).
+* **The Analyzer tab** of the web page: a waveform view that zooms to single samples (a
+  zoomed overview is read again as samples), values and cursors, an FFT with five windows,
+  averaging, max hold, a log axis, a peak table and a waterfall, four virtual channels
+  (expressions of CH1 and CH2 with d/dt, integrals, moving averages and filters), CSV,
+  `.bin` and PNG export, a one-file HTML report, and a read every 2, 5 or 10 s. See
+  [docs/WEB_ANALYZER.md](docs/WEB_ANALYZER.md).
+* **The Arb tab** (D models): a waveform editor for the generator's ARB1–ARB4. Draw with the
+  mouse; start from a slot, a built-in shape, a formula (made on the scope), a CSV or
+  `.arb` file, or the samples between the Analyzer's cursors (with the generator's
+  frequency, amplitude and offset to match); normalize, invert, reverse, smooth, remove
+  DC, shift, scale, undo; harmonics and THD of the wave; export CSV or `.arb`; write to a
+  slot. **`/api/arb`** reads the slots, makes shapes and formulas, and writes a slot. See
+  [docs/AWG.md](docs/AWG.md#web-editor).
+* **A Python SDK**, `workspace/sdk/python/dsomod_web.py` (standard library only): records,
+  screenshots as PNG, SCPI, measurements, keys, the Arb slots; a command line tool and
+  three examples. See [workspace/sdk/python/README.md](workspace/sdk/python/README.md).
+* `make test-web`: unit tests of the web page's pure functions (node).
+
+### Changed
+
+* Every reader of the record (Quick Save, Math → Harmonics, the Bode plot, CH1 to Arb, the
+  web) holds `/tmp/dsomod-wave.lock` while it reads: phoenix keeps one read position, and
+  two readers at once would mix their parts.
+* Bytes 31–38 of the record's header are the time base in picoseconds as one 64-bit
+  number (10 ms/div does not fit in 32 bits). `dsomod_wave.py` and
+  [docs/QUICK_FETCH.md](docs/QUICK_FETCH.md) are corrected.
+* A console or web write of an Arb slot starts the menu's job afterwards if a menu
+  request came in meanwhile; before, that request waited for the next one.
+* The overlay shows one `?` for each character outside ASCII, not one per byte.
+* The web server takes requests of up to 16 KB (was 8 KB).
+
 ## 0.7.0 (not released yet)
 
 Phase 5 of the [roadmap](docs/ROADMAP.md): more instruments. Tested in the suniv emulator

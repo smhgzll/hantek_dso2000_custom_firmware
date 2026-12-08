@@ -8,7 +8,8 @@ Wave Gen → Recall. dsomod fills a slot from the scope itself:
 * one of 12 built-in shapes;
 * one period of CH1;
 * a CSV file on the USB stick;
-* from a console, also a formula.
+* from a console, also a formula;
+* from the web page, a wave drawn and edited in the browser ([below](#web-editor)).
 
 Status: **tested in the suniv emulator with phoenix 20250418. Not yet tested on a real
 scope.** D models only (DSO2D10, DSO2D15); the C models have no generator.
@@ -147,8 +148,54 @@ dsomod arb write 3 -e 'sin(2*pi*x) + 0.3*rnd()'       # a noisy sine
 dsomod arb write 4 -e '0.5*sin(2*pi*x)' -r            # half the amplitude, not scaled
 ```
 
-A console write takes the same lock as the menu's job. While the job is writing it says
-`the menu's job is writing a slot; try again`.
+A console write takes the same lock as the menu's job and the web page. While one of
+them is writing, it says `another write is running (the menu, the web page); try again`.
+
+## Web editor
+
+The **Arb** tab of the web page (with the network kernel; D models only) edits one period
+in the browser and writes it into a slot. Code: the `<section id="arb">` part of
+[`web_index.html`](../workspace/custom_fw/src/dsomod/web_index.html), `/api/arb` in
+[`web.c`](../workspace/custom_fw/src/dsomod/web.c) and `arb_put`/`arb_render` in `arb.c`.
+The API is in [WEB_API.md](WEB_API.md#arbitrary-waveforms-apiarb).
+
+Start from one of these (Make tab):
+
+| Source | What it gives |
+|---|---|
+| `Load slot` | what ARBn holds now |
+| Built-in shape | one of the 12 shapes above, made by the scope as `Arb Shape` makes it |
+| Formula of x | made by the scope, the same syntax as `dsomod arb write N -e` ([Console](#console)) |
+| File | a CSV or text file (the last number on each line, 2 to 1,000,000 values, resampled to 4096) or an `.arb` slot file |
+| From the Analyzer | the samples between the Analyzer's cursors A and B (or the samples in view), resampled to one period; mark one period with the cursors ([WEB_ANALYZER.md](WEB_ANALYZER.md)) |
+
+`scale min..max to the full range` applies to formulas and files; without it, their
+values are used as they are (−1 … 1). A wave from the Analyzer is always scaled. The page
+then offers the generator's frequency (1 / the time between the cursors, or across the view), amplitude
+(the peak-to-peak) and offset (the middle) that reproduce the channel; they are set after
+the write when `and set the generator to …` is ticked.
+
+Edit it (Edit tab):
+
+* Drag over the wave to draw it; Shift+drag draws a straight line.
+* `Normalize` (min..max to the full range), `Invert`, `Reverse`, `Smooth` (a moving average
+  of 32 samples around the period's end), `Remove DC`, `Shift ¼` (a quarter period later),
+  `×2 cycles` (two periods in one), `×½`, `×2`, `Zero`.
+* `Undo` (or Ctrl+Z) goes back up to 30 steps.
+
+The plot shows the wave between −Amp/2 and +Amp/2 of Wave Gen's amplitude; values beyond
+them (red bands) are cut when the wave is written. Under it, the harmonics 1 to 32 in dB
+of +Amp/2, the THD (harmonics 2 to 32 against the first) and the DC. The Edit tab lists
+min, max, mean, rms, crest factor, THD and how many samples would be cut.
+
+`Write to ARBn` asks first, then writes the slot through `/api/arb` the same way the console
+does. Wave becomes ARBn, the slot is checked, the scope shows the wave for 10 s, and the
+status says `web: NAME`. `CSV` saves the wave as `dsomod arb export` does (one value per
+line, −1 … 1; `USB to Arb` reads it back); `.arb` saves phoenix's slot file. The wave and
+its name are kept in the browser between visits.
+
+The scope's font has ASCII only: in the preview on the scope, each other character of the
+name shows as `?`.
 
 ## How it works
 
@@ -234,7 +281,8 @@ Files:
   needs samples that spell it out in ASCII.
 * Recall in phoenix loads `.arb` files. `dsomod arb export N FILE.arb` writes them, but
   phoenix's Recall of such a file has not been tested.
-* A web editor is planned for phase 6 ([ROADMAP.md](ROADMAP.md)).
+* Drawing in the web editor follows the mouse at the plot's resolution: one screen pixel
+  is about 4 samples on a 1000-pixel plot. Fine detail comes from a formula or a file.
 
 ## Tested in the emulator
 
@@ -270,3 +318,18 @@ model now plays the generator's table on CH1, and on CH2 through the RC
 * Errors: the formula's (`')' expected`, `unknown function`), a flat formula, a file with
   no numbers, a missing file, CH2 off for a capture, a wrong slot or shape.
 * `make test-native` passed.
+* **Web editor** (2026-12-08, the network kernel, headless Chrome and curl):
+  * `GET /api/arb` listed the four slots and 12 shapes. `?shape=sinc` and `?expr=` gave
+    8192 bytes. `?expr=2*sin(2*pi*x)&raw=1` said 2730 values were cut. An unknown shape
+    and a broken formula gave `422` with arb.c's message, and `slot=9` gave `400`.
+  * `POST /api/arb` wrote ARB3 in 2.8 s; `GET ?slot=3` gave back the same 8192 bytes.
+    A sample above 4095, a short body and a missing `X-DSO` header were refused (`400`,
+    `400`, `403`). While a console write held the lock, the web write got `409`.
+  * In the page: shape, formula (scaled and as it is), a CSV, an `.arb` file, invert,
+    undo, normalize, freehand and Shift+drag lines, CSV and `.arb` export (8200 bytes, the
+    header `arb\0` 0x1100). The wave and its name came back after a reload.
+  * From the Analyzer: cursors one period (250 samples) apart on a 1 kHz, 1.52 Vpp CH1
+    gave `1 kHz, 1.52 Vpp, offset 0 V`. The write set Wave to ARB4, and `:DDS:FREQ?`,
+    `:DDS:AMP?` and `:DDS:OFFSet?` read back 1000, 1.52 and 0.
+  * A name with `ü` and `ç` showed as `??gen dalga` in the scope's preview, one `?` per
+    character.

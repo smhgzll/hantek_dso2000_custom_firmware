@@ -136,6 +136,9 @@ SCPI requests wait for phoenix, so a child process takes over the connection and
   Factory commands (`PRIVate:*` – serial number/model/EEPROM, `DDS:CAL:*`) are rejected from the web.
 * **Colors tab:** the same settings as Tools → Display colors, plus any color you want (color picker), and a preview.
   "Save + restart scope" restarts phoenix (~10 s; the waveform settings are kept).
+* **Analyzer tab** (0.8.0): the record from `/api/wave`, drawn, measured and transformed in the browser:
+  zoom, cursors, FFT, waterfall, virtual channels, CSV, report (`../../../docs/WEB_ANALYZER.md`).
+* **Arb tab** (0.8.0, D models): a waveform editor for ARB1–ARB4 through `/api/arb` (`../../../docs/AWG.md`).
 * **Info tab:** model, network status, SSH, keyboard shortcuts.
 
 How it works:
@@ -155,7 +158,8 @@ How it works:
   `POST /api/key` (`k=<name>&n=<count>&hold=<ms>`, names as in the table in `emu/suniv/README.md`),
   `POST /api/restart`, `POST /api/password` (`pw=<new>`), `POST /api/scpi` (`c=<command>` → raw answer), `POST /api/scpi/batch` (body:
   one command per line, at most 48 → `{"a":[answer|null,...]}`), `GET /api/meas?m=<CH1 mask>,<CH2
-  mask>` (see below). Examples: `curl -u admin:PASSWORD -H X-DSO:1 -d 'k=tbase%2B&n=2' http://scope/api/key`,
+  mask>` (see below), `GET /api/wave` and `GET|POST /api/arb` (0.8.0). All of them, with the binary
+  formats, are in `../../../docs/WEB_API.md`. Examples: `curl -u admin:PASSWORD -H X-DSO:1 -d 'k=tbase%2B&n=2' http://scope/api/key`,
   `curl -u admin:PASSWORD -H X-DSO:1 --data-urlencode 'c=*IDN?' http://scope/api/scpi`.
 * Security: HTTP Basic over unencrypted HTTP (meant for a local network). After 5 different wrong passwords, that
   address must wait 30 s. Repeats of the same wrong password do not count: after a password change, an old tab

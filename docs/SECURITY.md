@@ -54,7 +54,7 @@ stop working until then.
 | Firewall | **not possible yet**: the network kernel has no netfilter (`CONFIG_NETFILTER` is not set). It would need a new kernel package. |
 | Web authentication | **done**: HTTP Basic |
 | Session management | **none**: Basic auth has no sessions; the browser keeps the password until it is closed. After a password change the page reloads and the browser asks again. |
-| CSRF protection | **done for POST**: every POST needs the header `X-DSO: 1`, which a page on another site cannot send without a CORS preflight that the server never allows. Some GETs have side effects: `/api/meas` turns measurements on in phoenix. |
+| CSRF protection | **done for POST**: every POST needs the header `X-DSO: 1`, which a page on another site cannot send without a CORS preflight that the server never allows. Some GETs have side effects: `/api/meas` turns measurements on in phoenix, and `/api/wave` pauses the acquisition for a moment. Writing an Arb slot is a POST. |
 | Brute-force protection | **done**: after 5 wrong passwords an address waits 30 s; the same wrong password sent again (an old browser tab) is not counted twice |
 | Config file permissions | **done**: `web_password`, `network.conf` (WiFi key as a WPA hash) and `/etc/shadow` are mode 600 |
 | Secret masking | **done for files and logs**: the WiFi password is stored only as a WPA hash, and `PASSWORD=` and `WEB_PASSWORD=` are blanked on the stick after the import. The web password is shown on the scope's own screen (dsomod menu → Network), on purpose. `/api/status` gives the serial number to logged-in users. |

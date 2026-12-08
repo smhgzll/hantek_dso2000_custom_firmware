@@ -190,7 +190,15 @@ The stock kernel has no TCP/IP, so networking needs `dso3kb_dsomod_kernel_net.up
   - live measurements;
   - SCPI console;
   - full-screen view for a monitor or TV (`http://<ip>/?view`);
-  - screenshots, the colour editor and the dsomod menu.
+  - screenshots, the colour editor and the dsomod menu;
+  - **Analyzer** (0.8.0): the record in the browser, zoom to single samples, cursors,
+    FFT with a waterfall, virtual channels (`CH1*CH2`, `integ(CH1)`, ...), CSV and a
+    report ([docs/WEB_ANALYZER.md](docs/WEB_ANALYZER.md));
+  - **Arb** (0.8.0, D models): draw or edit the generator's arbitrary waveforms and write
+    them to ARB1–ARB4 ([docs/AWG.md](docs/AWG.md#web-editor)).
+- **Web API and Python SDK** (0.8.0): everything the page does, from scripts; the record
+  as one binary answer ([docs/WEB_API.md](docs/WEB_API.md),
+  [workspace/sdk/python](workspace/sdk/python/README.md)).
 - **SCPI over the network:** raw socket on TCP port 5025 (VISA
   `TCPIP::<ip>::5025::SOCKET`). It takes the same commands as SCPI over USB.
 - **Time from NTP** and **mDNS** (0.5.0): with `NTP=1` and `TIMEZONE=` the clock is set
@@ -536,6 +544,7 @@ workspace/
 │   ├── emu/                QEMU emulators (suniv/ = model of the scope's SoC)
 │   └── docs/NETWORK.md     network and kernel design notes, recovery
 ├── tools/                  .upk unpack/pack, firmware and flash dump extraction
+├── sdk/python/             the web API from Python (dsomod_web.py)
 └── toolchain/              container image with the cross compiler
 gallery/                    photos
 ```

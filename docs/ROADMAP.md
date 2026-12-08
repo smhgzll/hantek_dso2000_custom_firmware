@@ -114,21 +114,34 @@ Some of these phoenix already has. dsomod adds only what is missing.
 | Acquire additions | phoenix has Normal, Average, Peak, High resolution, 4K–8M points; nothing planned yet |
 | Persistence | phoenix has it: Display → Persist (page 2): Off, Infinite, 1, 5, 10, 30 s; nothing added |
 | Bode plot | done: Wave Gen → Bode Plot, Bode Range; the plot in the wave area, CSV on the USB stick ([BODE.md](BODE.md)) |
-| AWG editor | done: Wave Gen → Arb Slot, Arb Shape, CH1 to Arb, USB to Arb; 12 shapes, one period of CH1, a CSV file, a formula from the console ([AWG.md](AWG.md)). A web editor: phase 6 |
+| AWG editor | done: Wave Gen → Arb Slot, Arb Shape, CH1 to Arb, USB to Arb; 12 shapes, one period of CH1, a CSV file, a formula from the console ([AWG.md](AWG.md)). The web editor: phase 6 |
 
 Left in phase 5: real-scope tests of everything above (the generator's real output with
 arbitrary waveforms in particular), records over 4K points in the emulator, acquire
 additions.
 
-### Phase 6: web analyzer
+### Phase 6: web analyzer (done in the emulator)
 
 Binary waveform API, waveform drawing in the browser, FFT, waterfall, virtual channels,
 reports, an SDK, an editor for the arbitrary waveforms.
+
+| Item | State |
+|---|---|
+| Binary waveform API | done: `GET /api/wave`, whole or a window, samples or min/max ([WEB_API.md](WEB_API.md#waveforms-get-apiwave)) |
+| Waveform drawing in the browser | done: the Analyzer tab, zoom to single samples, cursors, values ([WEB_ANALYZER.md](WEB_ANALYZER.md)) |
+| FFT, waterfall | done: five windows, averaging, max hold, log axis, peaks, waterfall |
+| Virtual channels | done: M1–M4, expressions of CH1/CH2 with d/dt, integrals and filters |
+| Reports | done: one HTML file with the notes, screen, plots, values and settings |
+| SDK | done: Python, standard library only ([workspace/sdk/python](../workspace/sdk/python/README.md)) |
+| Editor for the arbitrary waveforms | done: the Arb tab, drawing, shapes, formulas, files, from the Analyzer ([AWG.md](AWG.md#web-editor)) |
+
+Left in phase 6: real-scope tests (records of millions of points over WiFi in
+particular), records over 4K points in the emulator.
 
 ### Phase 7: experiments
 
 SDR, analog TV, USB audio, curve tracer, external ESP32/RP2040, several scopes together,
 segmented memory, a plugin platform.
 
-Phases 6 and 7 have not been started. Each phase will be split into features that can be
+Phase 7 has not been started. Each phase will be split into features that can be
 released on their own.

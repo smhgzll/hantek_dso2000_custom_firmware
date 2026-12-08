@@ -20,7 +20,9 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [LOGGER.md](LOGGER.md) | Measure → Logger: the screen's measurements to a CSV file on the USB stick |
 | [BODE.md](BODE.md) | Wave Gen → Bode Plot: the sweep, how each point is measured, the emulator's test circuit |
 | [HARMONICS.md](HARMONICS.md) | Math → Harmonics: THD, THD+N and the harmonics of a channel, how they are computed |
-| [AWG.md](AWG.md) | The generator's arbitrary waveforms ARB1–ARB4: the Wave Gen items, shapes, CSV files, formulas, phoenix's slot format |
+| [AWG.md](AWG.md) | The generator's arbitrary waveforms ARB1–ARB4: the Wave Gen items, shapes, CSV files, formulas, the web editor, phoenix's slot format |
+| [WEB_API.md](WEB_API.md) | The web server's API: login rules, every endpoint, the binary waveform format, the Arb slots; the Python SDK |
+| [WEB_ANALYZER.md](WEB_ANALYZER.md) | The web page's Analyzer tab: waveform view, values, cursors, FFT, waterfall, virtual channels, report |
 | [PHOENIX_HOOKS.md](PHOENIX_HOOKS.md) | Every hook into phoenix, the checks that guard it, and how to turn it off |
 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) | What is done, where it is in the menus, and what was tested in the emulator and on a real scope |
 | [ROADMAP.md](ROADMAP.md) | The phases of the work and the rules every feature follows |

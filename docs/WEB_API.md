@@ -1,0 +1,163 @@
+# The web API
+
+The dsomod web server (`dsomod web`,
+[`web.c`](../workspace/custom_fw/src/dsomod/web.c)) runs with the network kernel. It serves
+the web page and the API below on port 80 (`WEB_PORT=` in `dsomod_wifi.txt`). The page
+uses this API and nothing else, so a script can do everything the page does.
+
+A Python module for it is in [workspace/sdk/python](../workspace/sdk/python/README.md).
+
+Status: **tested in the suniv emulator with phoenix 20250418 (4K-point records). Not yet
+tested on a real scope.**
+
+## Rules for every request
+
+* **Login:** HTTP Basic, user `admin`, the web password. The DSOMOD menu shows it under
+  Network. After 5 different wrong passwords, the scope refuses that address for 30 s
+  (`429`).
+* **POST** requests also need the header `X-DSO: 1`. A page on another site cannot send
+  it (`403 missing X-DSO header`).
+* While the password is still the default `admin`, the server answers only `/`,
+  `/api/status` and `POST /api/password`. Everything else gets `403`.
+* A request may be at most 16 KB, headers and body together (`431`/`413`).
+* Errors come back as `text/plain` with a one-line message and the status code shown
+  below.
+* Plain HTTP: the password and the data cross the network readably. See
+  [SECURITY.md](SECURITY.md).
+
+## Endpoints
+
+| Request | Answer |
+|---|---|
+| `GET /` | the web page |
+| `GET /api/status` | JSON: `model`, `version`, `serial`, `uptime`, `net`, `phoenix`, `scpi`, `scpi_port`, `default_password`. It includes the serial number |
+| `GET /api/screen?h=HASH` | the screen, run-length coded ([below](#screen)); `204` when it still has hash `HASH` |
+| `POST /api/key` | `k=NAME&n=COUNT&hold=MS`: a front panel key or knob ([names](#keys)) |
+| `POST /api/scpi` | `c=COMMAND`: one SCPI command through phoenix's own parser; the raw answer (`X-SCPI-Ms` header: how long it took) |
+| `POST /api/scpi/batch` | text body, one command per line (at most 48): JSON `{"a": [answer or null, ...]}` |
+| `GET /api/meas?m=M1,M2` | phoenix's automatic measurements, all at once ([below](#measurements)) |
+| `GET /api/wave` | the record in the scope's memory, binary ([below](#waveforms-get-apiwave)) |
+| `GET /api/arb` | the generator's arbitrary waveform slots ([below](#arbitrary-waveforms-apiarb)) |
+| `POST /api/arb` | write a slot |
+| `GET`, `POST /api/colors` | the display colours (Tools → Display colors) |
+| `POST /api/restart` | restart phoenix (about 10 s) |
+| `POST /api/password` | `pw=NEW`: a new web and SSH password (6 to 63 printable ASCII characters, not `admin`) |
+
+Factory commands (`PRIVate:...`, the generator's `DDS:CAL:...`, `CLEA:EE...`) are refused
+by `/api/scpi` and `/api/scpi/batch` (`403`). So are commands longer than 255 characters.
+
+Examples with curl:
+
+```sh
+curl -u admin:PASSWORD http://SCOPE/api/wave -o rec.dsow
+curl -u admin:PASSWORD -H X-DSO:1 --data-urlencode 'c=:TIMebase:SCALe?' http://SCOPE/api/scpi
+curl -u admin:PASSWORD -H X-DSO:1 -d 'k=tbase%2B&n=2' http://SCOPE/api/key
+```
+
+## Waveforms: GET /api/wave
+
+The record that phoenix holds is read the same way as Quick Fetch reads it
+([QUICK_FETCH.md](QUICK_FETCH.md)), in one binary answer.
+
+| Parameter | Meaning |
+|---|---|
+| `a`, `b` | the window: samples `a` to `b - 1` of each channel (default: the whole record) |
+| `max` | the window comes as samples when it has at most `max` of them (default `2 * pts`) |
+| `pts` | otherwise, it comes as `pts` (min, max) pairs per channel: 16 to 65536, default 2000 |
+| `fmt=raw` | phoenix's own data instead: the file that Quick Save writes ([QUICK_FETCH.md](QUICK_FETCH.md#file-format)); [`dsomod_wave.py`](../workspace/tools/dsomod_wave.py) turns it into CSV |
+
+The answer (`application/octet-stream`, "DSOW") has a 64-byte header, little endian:
+
+| Bytes | Content |
+|---|---|
+| 0–3 | `DSOW` |
+| 4–5 | version, u16: 1 |
+| 6–7 | header length, u16: 64. The data start here |
+| 8–11 | `n`, u32: samples per channel in the whole record |
+| 12–15 | `a`, u32: the first sample of the window |
+| 16–19 | `count`, u32: samples in the window |
+| 20–23 | `m`, u32: points per channel in this answer |
+| 24–27 | flags, u32: bit 0 set = min/max pairs |
+| 28–35 | sample rate in Sa/s, f64 |
+| 36–43 | time base in s/div, f64 |
+| 44–51 | V/div of CH1 and CH2, f32 each; the probe factor is included |
+| 52–55 | offset of CH1 and CH2 in ADC codes, i16 each |
+| 56 | channels in the answer: bit 0 CH1, bit 1 CH2 |
+| 57 | byte 29 of phoenix's header (running state, as phoenix sends it) |
+| 58 | byte 30 of phoenix's header (trigger state) |
+| 59–63 | zero |
+
+Then, for each channel in the answer (CH1 first), `m` signed bytes (ADC codes), or `m`
+pairs of (min, max) when bit 0 of the flags is set: pair `j` covers samples
+`a + j * count / m` up to, but not including, `a + (j + 1) * count / m`.
+
+```text
+volts = (code - offset) / 25 * V/div          25 codes per division
+time  = sample / sample rate                  from the record's first sample
+```
+
+* Byte 57 reads `0` even while the scope runs: phoenix stops for the read. The page does
+  not use it.
+* Each read pauses phoenix's acquisition and its screen for a moment. Reads are at least
+  500 ms apart: a request that comes sooner waits. The `X-Wave-Ms` header gives the time
+  the scope took.
+* Only one program reads the record at a time: Quick Save, Math → Harmonics, the Bode
+  plot, `CH1 to Arb` and the web all take the same lock (`/tmp/dsomod-wave.lock`).
+  phoenix keeps one read position for the record, and two readers would mix their parts.
+
+| Status | Cause |
+|---|---|
+| `400` | `fmt` other than `bin` or `raw` |
+| `416` | an empty window: `a` is not below `b` or beyond the record |
+| `503` | the record could not be read (phoenix's SCPI hook not running, no data, out of memory); the message says which |
+
+## Arbitrary waveforms: /api/arb
+
+The four slots ARB1 to ARB4 of the generator (D models, [AWG.md](AWG.md)). A slot is 8192
+bytes: 4096 samples, u16 little endian, 0 to 4095, 2048 = 0 V; 1 is −Amp/2 and 4095 is
++Amp/2 of Wave Gen's amplitude.
+
+| Request | Answer |
+|---|---|
+| `GET /api/arb` | JSON: `menu` (Arb Slot's value), `busy` (a menu write is running), `slots` (four of `{state: "ok" \| "none" \| "bad", mine, desc}`: `mine` is true when dsomod wrote what the slot holds, `desc` says what it holds), `shapes` (`{key, name, what}`) |
+| `GET /api/arb?slot=N` | the slot's 8192 bytes; `404` when it has no file or one that is not in phoenix's format |
+| `GET /api/arb?shape=KEY` | a built-in shape, scaled to the full range; `422` for an unknown one |
+| `GET /api/arb?expr=FORMULA` | a formula of `x`, the same as `dsomod arb write N -e` ([AWG.md](AWG.md#console)); scaled so that its min..max is the full range, or with `&raw=1` taken as it is (−1..1; the `X-Clipped` header counts the values cut). `422` with the formula's error |
+| `POST /api/arb` | `slot=N&name=TEXT&d=DATA`: `DATA` is the 8192 bytes in base64url (`-` and `_`, no `=` needed). Writes the slot as `dsomod arb write` does: Wave becomes ARBn, phoenix saves the slot, the scope shows the wave for 10 s. JSON `{"msg": "ARBn: web: TEXT"}`. `400` for bad data, `409` while the menu or the console writes a slot, `503` when the write failed (the message says why) |
+
+`GET` requests write nothing. A write takes about 3 s (phoenix needs 1.5 s after Wave
+changes).
+
+## Screen
+
+`GET /api/screen` answers the framebuffer as it shows on the panel (red and blue as the
+panel shows them), little endian:
+
+```text
+u16 width, u16 height, u32 hash, then runs of (u16 count, u16 RGB565 colour)
+```
+
+With `?h=HASH` (the hash of the last answer, as 8 hex digits) the answer is `204` while
+the screen is unchanged. With `Accept-Encoding: gzip` the answer is gzipped (8–17 KB a
+frame).
+
+## Keys
+
+`k` is one of: `menu f1 f2 f3 f4 f5 page trigger save acquire display horizontal decode
+utility ch1 ch2 math measure auto single run force wavegen cursor key25 help usb default`;
+the knob pushes `ch1pos.push ch2pos.push hpos.push level.push multi.push ch1scale.push
+ch2scale.push tbase.push`; the knob turns `ch1pos+ ch1pos- ch2pos+ ch2pos- hpos+ hpos-
+level+ level- multi+ multi- ch1scale+ ch1scale- ch2scale+ ch2scale- tbase+ tbase-`.
+`n` (1–20) presses it that many times, 250 ms apart. `hold` (ms, up to 6000) holds a key
+down; holding Menu for 3.5 s opens the dsomod menu.
+
+## Measurements
+
+`GET /api/meas?m=M1,M2`: `Mn` is a hex mask of the items wanted for CHn. The bit of an
+item is its index in phoenix's list: `FREQuency PERIod VAVG VMAX VMIN VPP VTOP VMID VBASE
+VAMP RMS OVERshoot PREShoot PERIodRMS PERIodMEAN RTIMe FTIMe PPULses NPULses PDUTy NDUTy
+FRR FFF FOVshoot RPREshoot BWIDth FRF FFR LRR LRF LFR LFF`. The answer is JSON
+`{"state": S, "ch": [CH1, CH2, CH3, CH4, Math]}`, each `null` or 32 values (`null`: not
+computed). `S`: 1 values, 0 measurements are off on the scope, 2 no frame yet (try again),
+−1 this phoenix has no fast measurements. The items asked for are switched on in phoenix.
+How it works: [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#scpi-over-the-network-srcdsomodpscpic-scpic).
