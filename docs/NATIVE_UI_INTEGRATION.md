@@ -44,12 +44,15 @@ there yet, or that only shows "not implemented", is not allowed.
 | Utility (page 3) | `Time Sync` | button | sets the clock from NTP now; a second message gives the result. Needs `NTP=1` and a WiFi or wired connection; otherwise it says what is missing ([NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#time-from-ntp-phase-3-050)) | 70-network |
 | Save/Recall | `Quick Save` | button | writes the waveform record to the USB stick in the background; a second message says when it is done ([QUICK_FETCH.md](QUICK_FETCH.md)) | 60-dsomod |
 | Decode (each type, last page) | `Logic Analyzer` | button | opens the USB logic analyzer screen (phoenix stops while it is open and starts again when it closes; [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) | 60-dsomod |
+| Measure (page 2) | `Logger` | choice Off/On | writes the measurements on the screen to a CSV file on the USB stick; the overlay shows the file and the rows ([LOGGER.md](LOGGER.md)) | 60-dsomod |
+| Measure (page 2) | `Log Every` | choice 1 s … 60 s | time between the logger's rows | 60-dsomod |
 
 phoenix's own Utility items keep their places on page 1 and page 2. Save/Recall has two
 items of its own (Save, Recall); Quick Save is the third. phoenix's Decode menu has one
 menu file per decode type (`trig_decode_uart_menu.xml`, `_lin_`, `_can_`, `_spi_`,
 `_iic_`), so Logic Analyzer is listed five times in `60-dsomod.menu`; it is the last item
-of each.
+of each. phoenix's Measure menu has eight items (Source, Type, DVM, Statistics, Clear All;
+All Measure, Settings, Gate); Logger and Log Every fill its second page.
 
 ## How it works
 

@@ -2,7 +2,7 @@
  *
  * The overlay is a shared file (overlay.h) that nograb.so in phoenix
  * (povl.c) draws into the wave area every frame. Each panel has one writer:
- * Measure statistics (measstat.c), a graph, or "dsomod overlay" for scripts.
+ * the measurement logger (logger.c), a graph, or "dsomod overlay" for scripts.
  *
  *   dsomod overlay text [-c tl|tr|bl|br] [-t SECONDS] LINE...
  *                               lines in a box at a corner (default top
@@ -106,7 +106,7 @@ static int corner_of(const char *s)
 static void show(const ovl_t *o)
 {
     uint32_t now = ovl_now();
-    static const char *const names[OVL_PANELS] = { "statistics", "graph", "user" };
+    static const char *const names[OVL_PANELS] = { "measure", "graph", "user" };
     for (int k = 0; k < OVL_PANELS; k++) {
         const ovl_panel_t *p = &o->panel[k];
         int live = p->show && (int32_t)(now - p->alive) <= p->ttl;

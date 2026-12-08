@@ -250,6 +250,13 @@ const char *usbport_net_mode(void);      /* USB_NET: "0", "ecm", "rndis" */
 /* ------------------------------------------------------------------ wave.c */
 int  cmd_wave(int argc, char **argv);
 int  wave_quick_save_bg(void);
+int  usb_mounted(void);                  /* a stick at USB_ROOT */
+
+/* ------------------------------------------------------------------ logger.c */
+int  cmd_logger(int argc, char **argv);
+int  logger_start(void);
+int  logger_stop(void);
+int  logger_set_every(const char *v);
 
 /* ------------------------------------------------------------------ ui.c */
 int  cmd_menu(int argc, char **argv);

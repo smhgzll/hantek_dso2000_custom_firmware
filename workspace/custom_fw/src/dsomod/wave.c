@@ -144,7 +144,7 @@ static int usb_name(char *path, size_t n)
     return -1;
 }
 
-static int usb_mounted(void)
+int usb_mounted(void)
 {
     char m[4096];
     if (read_file("/proc/mounts", m, sizeof m) < 0) return 0;

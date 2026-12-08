@@ -75,3 +75,27 @@ menu = trig_decode_iic_menu.xml
 type = button
 text = Logic Analyzer
 exec = /usr/bin/dsomod native open-la
+
+# Measure > Logger: the measurements on the screen (Measure > Type), a CSV row
+# for each new frame, to /mnt/udisk/dsomod_log_NNN.csv (dsomod logger;
+# docs/LOGGER.md). The overlay shows the file and the rows while it runs.
+item
+menu = measure_all_menu.xml
+type = choose
+text = Logger
+units = Off,On
+values = 0,1
+state = /tmp/dsomod-logger.state RUNNING
+default = 0
+exec = /usr/bin/dsomod native logger {}
+
+# Measure > Log Every: seconds between the logger's rows
+item
+menu = measure_all_menu.xml
+type = choose
+text = Log Every
+units = 1 s,2 s,5 s,10 s,30 s,60 s
+values = 1,2,5,10,30,60
+state = /etc/dsomod/logger.conf EVERY
+default = 1
+exec = /usr/bin/dsomod native logger-every {}

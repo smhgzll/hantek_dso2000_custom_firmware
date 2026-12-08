@@ -50,6 +50,8 @@ static void usage(void)
         "                            FX2 USB logic analyzer (fx2lafw), D0..D7\n"
         "  dsomod overlay [text LINE...|clear|show|selftest]\n"
         "                            text and graphs in phoenix's wave area\n"
+        "  dsomod logger [start|stop|status|every N|run]\n"
+        "                            the screen's measurements -> CSV on the USB stick\n"
         "  dsomod oc [status|boot|stock|cpu N|ddr N]\n"
         "  dsomod keytest [secs] [--stop]  print input key codes (for dsomod.conf);\n"
         "                            --stop: pause phoenix, which grabs the keypad\n"
@@ -96,6 +98,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "usbport"))     return cmd_usbport(argc, argv);
     if (!strcmp(c, "la"))          return cmd_la(argc, argv);
     if (!strcmp(c, "overlay"))     return cmd_overlay(argc, argv);
+    if (!strcmp(c, "logger"))      return cmd_logger(argc, argv);
     if (!strcmp(c, "info"))        return cmd_info();
     if (!strcmp(c, "showlog"))     return cmd_showlog(argc, argv);
     if (!strcmp(c, "kernel"))      return cmd_kernel(argc, argv);

@@ -17,6 +17,9 @@
  *                               background (wave.c); a toast says when done
  *   dsomod native flash [-v]    NAND health: bad blocks, ECC errors since
  *                               boot, UBI erase counts (-v: per partition)
+ *   dsomod native logger 0|1    Measure > Logger: measurements -> CSV on the
+ *                               USB stick (logger.c)
+ *   dsomod native logger-every N  Measure > Log Every: seconds between rows
  */
 #include "dsomod.h"
 #include <dirent.h>
@@ -317,6 +320,12 @@ int cmd_native(int argc, char **argv)
     if (!strcmp(c, "time-sync")) return time_sync();
     if (!strcmp(c, "quick-save")) return wave_quick_save_bg();
     if (!strcmp(c, "flash"))     return flash_info(argc > 2 && !strcmp(argv[2], "-v"));
-    fprintf(stderr, "dsomod native open-menu | open-la | usb | net-info | network 0|1 | time-sync | quick-save | flash [-v]\n");
+    if (!strcmp(c, "logger")) {
+        const char *v = argc > 2 ? argv[2] : "";
+        if (!strcmp(v, "1")) return logger_start();
+        if (!strcmp(v, "0")) return logger_stop();
+    }
+    if (!strcmp(c, "logger-every")) return logger_set_every(argc > 2 ? argv[2] : NULL);
+    fprintf(stderr, "dsomod native open-menu | open-la | usb | net-info | network 0|1 | time-sync | quick-save | flash [-v] | logger 0|1 | logger-every N\n");
     return 2;
 }

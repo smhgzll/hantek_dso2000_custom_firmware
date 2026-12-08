@@ -23,7 +23,7 @@
 #define OVL_PTS     400
 #define OVL_LABELS  16
 
-enum { OVL_P_STATS, OVL_P_GRAPH, OVL_P_USER };          /* panel numbers */
+enum { OVL_P_MEAS, OVL_P_GRAPH, OVL_P_USER };           /* panel numbers */
 enum { OVL_TL, OVL_TR, OVL_BL, OVL_BR };                 /* text box corner */
 enum { OVL_BOX_NONE, OVL_BOX_DIM, OVL_BOX_SOLID };       /* box background */
 
@@ -44,3 +44,12 @@ typedef struct {
     uint32_t magic, size;                /* OVL_MAGIC, sizeof(ovl_t) */
     ovl_panel_t panel[OVL_PANELS];
 } ovl_t;
+
+/* the writer's side (dsomod, ovl.c) */
+ovl_t       *ovl_map(void);              /* creates the file; NULL on error */
+ovl_panel_t *ovl_begin(ovl_t *o, int k); /* seq odd: the panel is being changed */
+void         ovl_end(ovl_t *o, int k);   /* stamp alive, seq even */
+void         ovl_stamp(ovl_t *o, int k); /* still alive, unchanged */
+void         ovl_hide(ovl_t *o, int k);
+void         ovl_line(ovl_panel_t *p, int i, uint32_t rgb, const char *fmt, ...)
+    __attribute__((format(printf, 4, 5)));
