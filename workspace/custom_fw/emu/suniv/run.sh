@@ -45,6 +45,9 @@
 #                 a Bode plot: CH1 sees the generator's sine, CH2 the same
 #                 through an RC low-pass with this corner frequency
 #                 (hantek-dso-fpga dut-fc-hz; also qom-set at run time)
+#   DUT_DIODE=<ohm>  with DUT_FC: CH2 sees the voltage across a resistor of
+#                 this many ohms in series with a silicon diode from the
+#                 generator, for the curve tracer (dut-diode-ohm; qom-set too)
 #   USB_DEBUG=1   log the MUSB model's USB transactions (podman logs);
 #                 USB_DEBUG=2 also NAK retries and CSR0 writes
 #   GDB=<port>    QEMU gdbstub on host 127.0.0.1:<port> (gdb: set architecture
@@ -172,6 +175,7 @@ if [ -n "${HOSTUSB:-}" ]; then
 fi
 [ "${USB_DEBUG:-0}" != 0 ] && ARGS+=(-global "allwinner-suniv-musb.debug=$USB_DEBUG")
 [ "${DUT_FC:-0}" != 0 ] && ARGS+=(-global "hantek-dso-fpga.dut-fc-hz=$DUT_FC")
+[ "${DUT_DIODE:-0}" != 0 ] && ARGS+=(-global "hantek-dso-fpga.dut-diode-ohm=$DUT_DIODE")
 if [ -n "${GDB:-}" ]; then
   ARGS+=(-gdb tcp::1234)
   PUB+=(-p "127.0.0.1:$GDB:1234")

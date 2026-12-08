@@ -57,6 +57,8 @@ struct HantekDsoFpgaState {
     uint32_t sine_mv;                   /* CH1 sine amplitude, mV */
     uint32_t square_mv;                 /* CH2 square high level, mV */
     uint32_t dut_fc_hz;                 /* != 0: CH1 = generator, CH2 = RC low-pass */
+    uint32_t dut_diode_ohm;             /* != 0 (with dut_fc_hz): CH2 = a resistor's
+                                         * voltage, in series with a diode (curve tracer) */
     uint32_t dds_lsb_per_vpp;           /* generator amplitude register per Vpp */
     uint16_t rd_value;                  /* first register of the read */
     int64_t roll_t0;                    /* slow time bases: ring restart */

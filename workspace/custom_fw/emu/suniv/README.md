@@ -87,6 +87,10 @@ make suniv-stop
   (`docs/BODE.md`). CH1 then sees the generator's sine, and CH2 the same sine through a
   first-order RC low-pass with this corner frequency. It sets `hantek-dso-fpga.dut-fc-hz`,
   which `qom` can also change while the emulator runs (0 = off).
+* `DUT_DIODE=<ohms>` (with `DUT_FC=`): a curve tracer's device under test
+  (`docs/EXPERIMENTAL.md`). CH2 then sees the voltage across a resistor of that many ohms, in
+  series with a silicon diode from the generator to ground (anode on the generator side).
+  CH1 still sees the generator. It sets `hantek-dso-fpga.dut-diode-ohm` (`qom` too; 0 = off).
 * `GDB=1234`: QEMU gdbstub on `127.0.0.1:1234` (`gdb -ex 'set architecture arm' -ex
   'target remote :1234'`). Breakpoints are set by virtual address and hit in every process.
 * `QEMU_EXTRA='...'`: extra arguments for QEMU, e.g. `"-trace usb_msd_* -trace scsi_req_parsed"`.
@@ -391,6 +395,10 @@ amplitude `sine-mv` (1.5 V), on CH2 a square between 0 V and `square-mv` (2 V), 
   sine. `$X qom /machine/fpga wave` describes the last table. The offset is ignored: the
   generator is always around 0 V there. CH2 has no trigger in this mode. The frequency is kept
   in mHz in 32 bits, so the model stops at 4.29 MHz.
+* With `dut-diode-ohm` set as well (`DUT_DIODE=`), CH2 is the voltage across that resistor in a
+  series circuit generator → silicon diode → resistor → ground: the diode is
+  Is(e^(Vd/Vt) − 1) with Is = 1e-14 A, n = 1, Vt = 25.85 mV (about 0.655 V at 1 mA and 0.714 V
+  at 10 mA), solved by Newton's method for each sample. CH1 is the generator (sine or table).
   Other registers read 0 (changed with `poke`).
 
 ```bash
@@ -400,6 +408,7 @@ $X qom /machine/fpga freq-millihz 50000    # can also change while running (50 H
 $X qom /machine/fpga sine-mv 5             # CH1 sine amplitude 5 mV (to try 2 mV/div)
 $X qom /machine/fpga square-mv 3300        # CH2 square 0 .. 3.3 V
 $X qom /machine/fpga dut-fc-hz 5000        # the generator through a 5 kHz RC low-pass to CH2 (0 = off)
+$X qom /machine/fpga dut-diode-ohm 100     # CH2: 100 ohms in series with a diode (needs dut-fc-hz; 0 = off)
 $X qom /machine/fpga acquire false         # data ready goes low, the trace is not updated ("-global ...acquire=off")
 $X qom /machine/fpga status 0x842          # base value of 13
 $X qom /machine/fpga poke 26=0x100         # read value of any register

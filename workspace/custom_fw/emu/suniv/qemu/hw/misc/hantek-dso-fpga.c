@@ -62,6 +62,10 @@
  * a table that is not a sine (Square, Ramp, an ARB slot ...) is played
  * on CH1 and, filtered by the RC, on CH2; for a sine the model keeps its
  * analytic sine. The generator offset is not modelled. No trigger on CH2.
+ * With "dut-diode-ohm" set as well (run.sh DUT_DIODE=), CH2 sees instead
+ * the voltage across a resistor of that many ohms, in series with a silicon
+ * diode (Is 1e-14 A, n 1, Vt 25.85 mV; anode on the generator) between the
+ * generator and ground: a device under test for the curve tracer.
  * Everything else reads 0 unless set with "poke". debug=1 logs every
  * frame (identical frames in a row folded into one line).
  *
@@ -592,6 +596,27 @@ static void fpga_wt_rc(HantekDsoFpgaState *s)
     s->wt_rc_fc = s->dut_fc_hz;
 }
 
+/* dut-diode-ohm: v (the generator) across a silicon diode in series with r
+ * ohms; returns the voltage across r. Newton on v = vd + r Is (e^(vd/Vt) - 1),
+ * from vd = min(v, 0.9): convex and rising, so it converges (Vd stays below
+ * 0.83 V up to 1 A) */
+static double fpga_diode_vr(double v, double r)
+{
+    const double is = 1e-14, vt = 0.02585;
+    double vd = MIN(v, 0.9);
+
+    for (int k = 0; k < 80; k++) {
+        double e = exp(vd / vt), f = vd + r * is * (e - 1) - v;
+        double step = f / (1 + r * is * e / vt);
+
+        vd -= step;
+        if (fabs(step) < 1e-10) {
+            break;
+        }
+    }
+    return v - vd;
+}
+
 /* the generator plays its table (dut-fc-hz mode, not a sine) */
 static bool fpga_wt_on(HantekDsoFpgaState *s)
 {
@@ -622,6 +647,11 @@ static uint8_t fpga_signal(HantekDsoFpgaState *s, unsigned ch, double t)
     FpgaInput in;
 
     fpga_input(s, ch, &in);
+    if (ch && s->dut_fc_hz && s->dut_diode_ohm) {
+        double v = s->sine_mv * 1e-3 * (fpga_wt_on(s) ? fpga_wt_at(s->wt, phase) : sin(2 * M_PI * phase));
+
+        return fpga_code(&in, fpga_diode_vr(v, s->dut_diode_ohm));
+    }
     if (fpga_wt_on(s)) {
         double v;
 
@@ -1112,6 +1142,8 @@ static void fpga_instance_init(Object *obj)
                                    OBJ_PROP_FLAG_READWRITE);
     /* a device under test on the generator (see the top of this file) */
     object_property_add_uint32_ptr(obj, "dut-fc-hz", &s->dut_fc_hz,
+                                   OBJ_PROP_FLAG_READWRITE);
+    object_property_add_uint32_ptr(obj, "dut-diode-ohm", &s->dut_diode_ohm,
                                    OBJ_PROP_FLAG_READWRITE);
     s->dds_lsb_per_vpp = 244;
     object_property_add_uint32_ptr(obj, "dds-lsb-per-vpp", &s->dds_lsb_per_vpp,
