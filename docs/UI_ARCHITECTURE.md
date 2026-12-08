@@ -12,6 +12,9 @@ machine. dsomod replaces how phoenix's screen is *drawn*:
 | Channel and generator boxes | pictures (`ch1_on`, `gen_on`, ...) | rounded cards: channel tab, coupling, value in the channel's colour, waveform icons | `pui.c` |
 | Status bar | flat colour, picture badges | gradient bar, pill state badge (TRIG'D, AUTO, STOP, ...), H/D/T badges | `pui.c` |
 | Measurement and cursor readouts | `Freq=15.6KHz` text | small cards: caption + value | `pui.c` |
+| Side menu | flat panel, item pictures | gradient panel, rounded item cards, value pills, accent focus with a double border, own arrows and knob sign | `pui.c` |
+| Level markers (left edge) | channel pictures | discs in the channel's colour with its number | `pui.c` |
+| Network sign | none | Wi-Fi / wired sign next to the USB sign ([NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#the-network-sign-on-the-scopes-screen-090)) | `pnet.c`, `pui.c` |
 | Grid and background | stock graticule | theme grid styles, gradients | `ptheme.c` |
 | Colours of phoenix's widgets and menus | stock skin | theme colours | `ptheme.c`, `phook.c` |
 | Logo | Hantek picture | dsomod logo (anti-aliased) | `ptheme.c` |
@@ -113,6 +116,11 @@ itself by comparing their pixels with the named drawables in `res_drawable.bin`.
 | `TD`, `au`, `nomal`, `roll`, `sigle`, `ready`, `arm`, `arm1`, `stop` | the state badge: TRIG'D, AUTO, NORMAL, ROLL, SINGLE, READY, ARM, STOP, in the theme's run / accent / stop colour |
 | `H`, `D`, `T` | accent badges with the letter |
 | `background` (cursor readout boxes) | readout cards |
+| `menu_item_normal_bg`, `menu_item_focus_bg` | side menu item cards (focused: accent tint, double border) |
+| `menu_item_radio_normal_bg`, `menu_item_radio_focus_bg` | item cards with a value pill (6,34 113×28) where phoenix writes the value |
+| `menu_id`, `sanjiao`, `rotate` | dsomod's arrows (sub-menu, back) and knob sign |
+| `vb_ch1*`, `vb_ch2*`, `vb_math*`, `vb_trig*` | level marker discs: 1, 2, M, T |
+| `usb_conn` | while the network sign is on: a smaller USB sign beside it |
 
 The status bar (`draw_rect` 0,0 800×31) and the bottom bar (0,431 800×49) get the
 theme's gradient and hairlines; any widget background inside them is repainted with the
@@ -123,6 +131,9 @@ string.
 
 A picture `pui.c` does not know is drawn by libanolis, so a phoenix update that adds
 pictures shows them in the stock look rather than wrongly.
+
+The side menu's panel (`draw_rect` inside 667,0 133×480 in the menu's colour) gets a
+gradient, a hairline on its left and a line under the title.
 
 After Display > Renderer changes, `pui.c` invalidates each window once
 (`anolis_window_update` hook), so the next repaint is all in one look.
@@ -172,7 +183,10 @@ to the framebuffer), `anolis_window_invalidate(win, const int rect[4])`.
 
 Layout (phoenix 20250418): window 800 × 480; status bar 0,0 800×31; wave area 15,30
 770×400; bottom bar 0,431 800×49 with the channel cards at x 15, 220 and the generator
-at 425 (200×38 each); menu 667,0 133×480 (`/dso/app/anolis_layout.conf`).
+at 425 (200×38 each), the USB sign at 630,446; menu 667,0 133×480
+(`/dso/app/anolis_layout.conf`) with its items' pictures at 667, 38 + 83·i (125×72).
+phoenix calls `anolis_window_update` only when something on the window changes, so work
+that must run on its own (the network sign) runs from `theme_tick` (about once a second).
 
 ## Debugging
 

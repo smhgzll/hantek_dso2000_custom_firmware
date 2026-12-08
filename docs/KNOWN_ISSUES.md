@@ -199,8 +199,10 @@ Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
 * Picking a theme restarts phoenix (about 10 seconds): phoenix reads its pictures and
   skin colours only when it starts. Wave Look, Grid Style, Effects and Renderer change at
   once.
-* phoenix's side menus are still its own pictures, recoloured. Dialogs and the trigger
-  and cursor markers are still phoenix's drawing, in theme colours.
+* Side menu items, arrows and the level markers are dsomod's; other pictures in menus
+  (the Grid item's icon, the Sound item's speaker) are phoenix's, recoloured. Dialogs,
+  the trigger position marker and the cursor lines are still phoenix's drawing, in theme
+  colours.
 * In phoenix's FFT view the grid stays the stock one; its labels use dsomod's fonts.
 * Text in a language other than English, and any character the faces lack, is drawn
   with phoenix's bitmap fonts ([FONTS.md](FONTS.md)).

@@ -173,7 +173,9 @@ trigger, generator, SCPI and its menu logic ([UI_ARCHITECTURE.md](UI_ARCHITECTUR
 | Fonts | done: anti-aliased Inter faces with tabular digits for all English text, FFT labels included ([FONTS.md](FONTS.md)) |
 | Channel/generator boxes, status bar, badges, readouts | done: cards, gradient bar, state badge, original waveform icons (`pui.c`) |
 | Renderer switch and stock fallback | done: Display → Renderer, live |
-| Side menus and softkeys | left: still phoenix's pictures, recoloured |
-| Dialogs, trigger and cursor markers | left: phoenix's drawing in theme colours |
+| Side menus and softkeys | done: item cards, value pills, focus, arrows, knob sign |
+| Level markers | done: discs with the channel's number |
+| Network sign | done: Wi-Fi / wired next to the USB sign, also without a theme |
+| Dialogs, trigger position marker, cursor lines | left: phoenix's drawing in theme colours |
 | phoenix's FFT view | text done; its grid stays stock |
 | Real-scope timings | left ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) |

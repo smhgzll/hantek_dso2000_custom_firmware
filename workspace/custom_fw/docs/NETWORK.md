@@ -105,6 +105,25 @@ password using `dsomod ssh-user`. If `SSH_PASSWORD=0`, dropbear runs with `-s` (
 `authorized_keys` is required. At the same time it starts `dsomod web`. On the stock kernel (no TCP/IP)
 it only imports the settings, and the status becomes `no-kernel`.
 
+## The network sign on the scope's screen (0.9.0)
+
+While the scope is on a network, a small sign sits in the bottom bar right of the USB
+stick's sign (left of the side menu, so it is seen with the menu open too):
+
+| Sign | When |
+|---|---|
+| Wi-Fi, 1–3 arcs | connected to a Wi-Fi network (`STATE=connected`); arcs from the signal: −60 dBm or better 3, −70 dBm or better 2, weaker 1 |
+| Wi-Fi, all arcs | the scope's own access point (`STATE=ap`) |
+| Wi-Fi, dim | connecting (`STATE=connecting`) |
+| three joined boxes | a wired or USB network adapter (`STATE=wired`) |
+| green dot | a default route exists (a way out of the local network); without it the sign is dimmed |
+
+With a USB stick in, phoenix's USB sign is drawn smaller to make room. The sign comes
+from `/tmp/dsomod-net/status` and `/proc/net/route`, read about once a second by nograb.so
+(`pnet.c`, drawn by `pui.c`); nothing is sent on the network to find out. It works with
+and without a display theme. Tested in the emulator only: the wired sign with QEMU's USB
+network adapter, the Wi-Fi sign from a hand-written status file.
+
 ## Web UI (`dsomod web`, `src/dsomod/web.c`)
 
 The daemon starts it when the scope gets an address (`WEB=0` turns it off) and stops it when the connection goes away.

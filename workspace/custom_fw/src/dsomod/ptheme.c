@@ -674,12 +674,15 @@ static void render(pstate_t *s)
 static long long g_tick_next;
 
 /* called by phook.c's backgroud hook every frame */
+void pui_tick(void) HIDDEN;
+
 HIDDEN void theme_tick(void)
 {
     long long t = now_us();
     if (t < g_tick_next) return;
     g_tick_next = t + 1000000;
     read_conf();
+    pui_tick();                                 /* pui.c: the network sign */
 }
 
 /* the plot's background picture, before libanolis copies it into the frame */

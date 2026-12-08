@@ -9,7 +9,13 @@
  *     and waveform (sin_on, square_on, ...) pictures become text and
  *     dsomod's own icons; the values on them keep phoenix's strings;
  *   - phoenix's measurement and cursor readouts ("Freq=15.6KHz",
- *     "AY = 400mV") become small cards: caption and value.
+ *     "AY = 400mV") become small cards: caption and value;
+ *   - the side menu (667,0 133x480): a gradient panel, its items
+ *     (menu_item_*_bg pictures) rounded cards, a value item's box a pill,
+ *     the focused item tinted with the accent, with a double border; the
+ *     arrows (menu_id, sanjiao) and the knob sign (rotate) dsomod's own;
+ *   - the channel, math and trigger level markers at the wave area's left
+ *     edge (vb_* pictures): discs in the channel's colour.
  * It replaces libanolis's drawing calls as phoenix makes them (exported,
  * reached through the PLT, so nograb.so interposes them): what it draws is
  * part of phoenix's own frame (no flicker, no second buffer), and is drawn
@@ -38,11 +44,21 @@ void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 const char *phook_pic_identify(const void *pic) HIDDEN;
 void theme_ui(ui_params_t *u) HIDDEN;
 void theme_wave_params(wave_params_t *p) HIDDEN;
+int phook_in_phoenix(void) HIDDEN;
+int pnet_poll(void) HIDDEN;
+int pnet_on(void) HIDDEN;
+void pnet_draw(const surf_t *s, int x, int y, const ui_params_t *u) HIDDEN;
+void pnet_usb(const surf_t *s, int x, int y, const ui_params_t *u) HIDDEN;
 
 #define WIN_W 800
 #define WIN_H 480
 #define BAR_H 31            /* status bar */
 #define BOT_Y 431           /* bottom bar */
+#define MENU_X 667          /* side menu: 667,0 133x480 */
+#define MENU_W 133
+#define USB_X 628           /* phoenix's USB stick sign (usb_conn) */
+#define NET_X 648           /* the network sign (pnet.c), right of it */
+#define NET_Y 448
 
 static int rd_int(const void *p, int off) { int v; memcpy(&v, (const char *)p + off, sizeof v); return v; }
 static void *rd_ptr(const void *p, int off) { void *v; memcpy(&v, (const char *)p + off, sizeof v); return v; }
@@ -81,9 +97,9 @@ static int surfs(void *cv, surf_t *s, int max, int rx, int ry, int rw, int rh)
 }
 
 /* ------------------------------------------------------------- cards */
-enum { K_CH, K_GEN, K_READOUT };
+enum { K_CH, K_GEN, K_READOUT, K_MENU, K_VALUE };
 typedef struct { void *cv; int x, y, w, h, kind, on; uint32_t col; char label[4]; } card_t;
-#define MAXCARD 12
+#define MAXCARD 24
 static card_t g_card[MAXCARD];
 static unsigned g_ncard;
 
@@ -118,6 +134,7 @@ static void bottom_bg(const surf_t *s, const ui_params_t *u)
 {
     pd_rrect(s, 0, BOT_Y, WIN_W, WIN_H - BOT_Y, 0, u->c[TC_SCREEN], u->c[TC_SCREEN], 256);
     pd_rrect(s, 0, BOT_Y, WIN_W, 1, 0, u->c[TC_PANEL_HI], u->c[TC_PANEL_HI], 110);
+    pnet_draw(s, NET_X, NET_Y, u);
 }
 
 /* what is under a widget at (x, y): the bars' background */
@@ -125,6 +142,38 @@ static void under(const surf_t *s, int y, const ui_params_t *u)
 {
     if (y < BAR_H) status_bg(s, u);
     else if (y >= BOT_Y) bottom_bg(s, u);
+}
+
+/* the side menu's panel: a gradient, a hairline on its left, a line under
+ * the title */
+static void menu_bg(const surf_t *s, const ui_params_t *u)
+{
+    uint32_t a = u->c[TC_ACCENT];
+    uint32_t top = pd_mix(u->c[TC_PANEL], u->c[TC_SCREEN], 60), bot = pd_mix(u->c[TC_PANEL], u->c[TC_SCREEN], 150);
+    pd_rrect(s, MENU_X, 0, MENU_W, WIN_H, 0, top, bot, 256);
+    pd_rrect(s, MENU_X, 0, 1, WIN_H, 0, a, a, 70);
+    pd_rrect(s, MENU_X + 12, 33, MENU_W - 24, 1, 0, a, a, 110);
+}
+
+/* a menu item (picture 125 x 72): a card; with a value (K_VALUE) a pill at
+ * 6,34 113x28, where phoenix writes the value; focused (on): accent */
+static void menu_card(const surf_t *s, const card_t *c, const ui_params_t *u)
+{
+    menu_bg(s, u);
+    uint32_t a = u->c[TC_ACCENT];
+    int r = u->radius, x = c->x + 2, y = c->y + 1, w = c->w - 4, h = c->h - 2;
+    uint32_t top = pd_mix(u->c[TC_PANEL], u->c[TC_PANEL_HI], 170), bot = pd_mix(u->c[TC_PANEL], u->c[TC_PANEL_HI], 70);
+    if (c->on) { top = pd_mix(top, a, 70); bot = pd_mix(bot, a, 40); }
+    pd_rrect(s, x, y, w, h, r, top, bot, 256);
+    pd_rrect_line(s, x, y, w, h, r, c->on ? a : u->c[TC_PANEL_HI], c->on ? 230 : 150);
+    if (c->on) pd_rrect_line(s, x + 1, y + 1, w - 2, h - 2, r > 1 ? r - 1 : 0, a, 140);
+    if (c->kind != K_VALUE) return;
+    int pr = r >= 6 ? 14 : r + 2;
+    uint32_t f = u->c[TC_FIELD];
+    uint32_t ft = c->on ? pd_mix(u->c[TC_PANEL_HI], a, 170) : f;
+    uint32_t fb = c->on ? pd_mix(u->c[TC_PANEL], a, 140) : pd_mix(f, u->c[TC_PANEL_HI], 60);
+    pd_rrect(s, c->x + 6, c->y + 34, 113, 28, pr, ft, fb, 256);
+    pd_rrect_line(s, c->x + 6, c->y + 34, 113, 28, pr, c->on ? a : u->c[TC_PANEL_HI], 200);
 }
 
 /* ------------------------------------------------------- card drawing */
@@ -182,6 +231,19 @@ static const struct { const char *name; const char *text; int col; } STATES[] = 
 };
 static const struct { const char *name; const char *text; } COUPLINGS[] = { { "DCC", "DC" } };
 
+static const struct { const char *name; int kind, on; } MENU_ITEMS[] = {
+    { "menu_item_normal_bg", K_MENU, 0 }, { "menu_item_focus_bg", K_MENU, 1 },
+    { "menu_item_radio_normal_bg", K_VALUE, 0 }, { "menu_item_radio_focus_bg", K_VALUE, 1 },
+};
+/* 9 x 12 arrows, 16 x 16 knob sign (a ring with a pointer), 1/16 pixels */
+static const int16_t IC_NEXT[] = { 40, 32, 104, 96, 40, 160 };
+static const int16_t IC_BACK[] = { 104, 32, 40, 96, 104, 160 };
+static const int16_t IC_KNOB[] = { 128, 128, 182, 74 };
+/* level markers at the wave area's left edge */
+static const struct { const char *prefix; int col; const char *label; } MARKERS[] = {
+    { "vb_ch1", TC_CH1, "1" }, { "vb_ch2", TC_CH2, "2" }, { "vb_math", TC_MATH, "M" }, { "vb_trig", TC_ACCENT, "T" },
+};
+
 #define N_OF(a) ((int)(sizeof a / sizeof a[0]))
 
 static int pui_picture(void *cv, const char *nm, int pw, int ph, int x, int y, const int *src,
@@ -199,7 +261,47 @@ static int pui_picture(void *cv, const char *nm, int pw, int ph, int x, int y, c
                 for (int k = 0; k < n; k++) card_bg(&s[k], c, u);
                 return 1;
             }
+        if (pw == 125 && ph == 72 && x >= MENU_X - 4)
+            for (int i = 0; i < N_OF(MENU_ITEMS); i++)
+                if (!strcmp(nm, MENU_ITEMS[i].name)) {
+                    card_t *c = card_put(cv, x, y, pw, ph);
+                    c->kind = MENU_ITEMS[i].kind; c->on = MENU_ITEMS[i].on; c->col = u->c[TC_ACCENT];
+                    n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
+                    for (int k = 0; k < n; k++) menu_card(&s[k], c, u);
+                    return 1;
+                }
+        if (x < 15 && pw <= 17 && ph <= 19 && !strncmp(nm, "vb_", 3))
+            for (int i = 0; i < N_OF(MARKERS); i++)
+                if (!strncmp(nm, MARKERS[i].prefix, strlen(MARKERS[i].prefix))) {
+                    /* phoenix clears the strip before it draws the markers */
+                    uint32_t col = u->c[MARKERS[i].col];
+                    int d = pw - 2, cy = y + ph / 2;
+                    n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
+                    for (int k = 0; k < n; k++) {
+                        pd_rrect(&s[k], x, cy - d / 2, d, d, d / 2, col, col, 256);
+                        pd_rrect(&s[k], x + d - 1, cy - 1, pw - d + 1, 2, 0, col, col, 256);
+                        int tw = pd_text_w(DFACE_UI12, MARKERS[i].label);
+                        pd_text(&s[k], DFACE_UI12, MARKERS[i].label, x + (d - tw + 1) / 2, cy + 5, u->c[TC_SCREEN]);
+                    }
+                    return 1;
+                }
         const card_t *c = card_at(cv, x + pw / 2, y + ph / 2);
+        if (c && (c->kind == K_MENU || c->kind == K_VALUE)) {
+            const int16_t *pts = NULL, *head = NULL;
+            int np = 0;
+            if (!strcmp(nm, "menu_id") && pw == 9 && ph == 12) { pts = IC_NEXT; np = N_OF(IC_NEXT) / 2; }
+            else if (!strcmp(nm, "sanjiao") && pw == 9 && ph == 12) { pts = IC_BACK; np = N_OF(IC_BACK) / 2; }
+            else if (!strcmp(nm, "rotate") && pw == 16 && ph == 16) { pts = IC_KNOB; np = N_OF(IC_KNOB) / 2; head = IC_KNOB; }
+            if (!pts) return 0;
+            uint32_t col = c->on ? u->c[TC_TEXT] : head ? u->c[TC_ACCENT] : u->c[TC_TEXT_DIM];
+            n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
+            for (int k = 0; k < n; k++) {
+                menu_card(&s[k], c, u);
+                if (head) pd_rrect_line(&s[k], x + 2, y + 2, 13, 13, 6, col, 256);
+                pd_poly(&s[k], pts, np, x, y, head ? 28 : 24, col, 256);
+            }
+            return 1;
+        }
         if (c) {
             for (int i = 0; i < N_OF(COUPLINGS); i++)
                 if (!strcmp(nm, COUPLINGS[i].name)) {
@@ -263,6 +365,22 @@ static int pui_picture(void *cv, const char *nm, int pw, int ph, int x, int y, c
     return 0;
 }
 
+/* phoenix's USB stick sign (27 x 27 at 630,446): while the network sign is
+ * on, a smaller USB sign and the network sign side by side in its place */
+static int usb_and_net(void *cv, const char *nm, int x, int y, const int *src, const ui_params_t *u)
+{
+    if (strcmp(nm, "usb_conn") || !pnet_on() || !is_window(cv) || y < BOT_Y || x < USB_X - 4 || x > NET_X)
+        return 0;
+    surf_t s[4];
+    int n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
+    for (int k = 0; k < n; k++) {
+        if (u->on) bottom_bg(&s[k], u);
+        pnet_usb(&s[k], USB_X, NET_Y - 3, u);
+        pnet_draw(&s[k], NET_X, NET_Y, u);
+    }
+    return 1;
+}
+
 typedef int (*dp_t)(void *, void *, const int *, int, int);
 int anolis_canvas_draw_picture(void *cv, void *pic, const int *src, int x, int y)
 {
@@ -273,6 +391,9 @@ int anolis_canvas_draw_picture(void *cv, void *pic, const int *src, int x, int y
         theme_ui(&u);
         const uint32_t *p = pic;
         const char *nm;
+        if (p[0] == 1 && phook_in_phoenix() && pnet_on() && (nm = phook_pic_identify(pic)) &&
+            usb_and_net(cv, nm, x - src[0], y - src[1], src, &u))
+            return 0;
         if (u.on && p[0] == 1 && (nm = phook_pic_identify(pic)) &&
             pui_picture(cv, nm, (int)p[1], (int)p[2], x - src[0], y - src[1], src, &u))
             return 0;
@@ -289,6 +410,19 @@ int anolis_canvas_draw_rect(void *cv, const int *r, int fill)
         ui_params_t u;
         theme_ui(&u);
         int in_bar = r[1] >= 0 && r[1] + r[3] <= BAR_H, in_bottom = r[1] >= BOT_Y && r[1] + r[3] <= WIN_H;
+        /* the side menu's panel colour, inside the menu */
+        int in_menu = r[0] >= MENU_X && r[0] + r[2] <= WIN_W &&
+                      (rd_int(cv, 24) & 0xffffff) == (int)(u.c[TC_PANEL] & 0xffffff);
+        if (u.on && in_menu) {
+            surf_t s[4];
+            int n = surfs(cv, s, 4, r[0], r[1], r[2], r[3]);
+            for (int k = 0; k < n; k++) {
+                menu_bg(&s[k], &u);
+                const card_t *c = card_at(cv, r[0] + r[2] / 2, r[1] + r[3] / 2);
+                if (c && (c->kind == K_MENU || c->kind == K_VALUE) && r[2] < MENU_W) menu_card(&s[k], c, &u);
+            }
+            return 0;
+        }
         if (u.on && (in_bar || in_bottom)) {
             surf_t s[4];
             int n = surfs(cv, s, 4, r[0], r[1], r[2], r[3]);
@@ -300,6 +434,14 @@ int anolis_canvas_draw_rect(void *cv, const int *r, int fill)
                 if (c) card_bg(&s[k], c, &u);
             }
             return 0;
+        }
+        /* phoenix's own look: its bar, then the network sign on it */
+        if (!u.on && in_bottom && phook_in_phoenix() && r[0] + r[2] > NET_X) {
+            int ret = real ? real(cv, r, fill) : -1;
+            surf_t s[4];
+            int n = surfs(cv, s, 4, r[0], r[1], r[2], r[3]);
+            for (int k = 0; k < n; k++) pnet_draw(&s[k], NET_X, NET_Y, &u);
+            return ret;
         }
     }
     return real ? real(cv, r, fill) : -1;
@@ -340,6 +482,12 @@ HIDDEN int pui_text(void *cv, int x, int y, const char *s, int n, uint32_t *fg)
     const card_t *c = card_at(cv, x, y + 6);
     if (is_window(cv)) {
         if (!c) return 0;
+        if (c->kind == K_MENU || c->kind == K_VALUE) {
+            /* a focused item's label: the text colour on the accent tint */
+            if (!c->on || (c->kind == K_VALUE && y + 6 >= c->y + 34)) return 0;
+            *fg = u.c[TC_TEXT] | 0xff000000u;
+            return 1;
+        }
         uint32_t col = !c->on ? u.c[TC_TEXT_DIM] : c->kind == K_CH ? c->col : u.c[TC_TEXT];
         *fg = col | 0xff000000u;
         return 1;
@@ -373,6 +521,19 @@ HIDDEN int pui_text(void *cv, int x, int y, const char *s, int n, uint32_t *fg)
 typedef int (*wupd_t)(void *, void *);
 typedef int (*winv_t)(void *, const int *);
 typedef int (*wrect_t)(void *, int *);
+static winv_t g_inv;
+static void *g_main_win;
+
+/* from ptheme.c's theme_tick (about once a second, phoenix's own thread,
+ * while it draws the wave area): the network sign's state; when it changes
+ * its two places are invalidated, so phoenix repaints them. phoenix calls
+ * anolis_window_update only when something on the window changes. */
+HIDDEN void pui_tick(void)
+{
+    if (!pnet_poll() || !g_main_win || !g_inv) return;
+    int a[4] = { USB_X, BOT_Y + 1, MENU_X - USB_X, WIN_H - BOT_Y - 1 };
+    g_inv(g_main_win, a);
+}
 int anolis_window_update(void *win, void *arg)
 {
     static wupd_t real;
@@ -384,6 +545,12 @@ int anolis_window_update(void *win, void *arg)
         real = (wupd_t)phook_real_fn("libanolis", "anolis_window_update");
         inv = (winv_t)phook_real_fn("libanolis", "anolis_window_invalidate");
         rect = (wrect_t)phook_real_fn("libanolis", "anolis_widget_rect");
+        g_inv = inv;
+    }
+    if (win && rect && !g_main_win && phook_in_phoenix()) {
+        int r[4] = { 0, 0, 0, 0 };
+        rect(win, r);
+        if (r[2] == WIN_W && r[3] == WIN_H) g_main_win = win;   /* the scope's screen */
     }
     if (win && inv && rect) {
         ui_params_t u;
