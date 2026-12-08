@@ -537,12 +537,14 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
      <select id="lwait" title="How long to wait for the trigger">
        <option value="1">Wait 1 s</option><option value="5">Wait 5 s</option><option value="10" selected>Wait 10 s</option><option value="30">Wait 30 s</option><option value="60">Wait 60 s</option></select>
      <button class="btn pri" id="lcap">Capture</button>
+     <button class="btn" id="llive" title="Capture again and again with these settings and the trigger; the view, zoom and cursors stay">Live</button>
      <span class="note" id="linfo">No capture yet.</span><span class="sp"></span>
      <button class="btn sm" id="lsr" title="A sigrok session for PulseView">.sr</button>
      <button class="btn sm" id="lvcd" title="Value change dump (GTKWave and others)">.vcd</button>
      <button class="btn sm" id="lbin" title="One byte a sample, D0 = bit 0 (dsomod la decode reads it with -r)">.bin</button>
    </div>
    <div class="atool" id="ltrig"><b class="note">Trigger</b></div>
+   <div class="atool" id="llstat" hidden><b class="note">Live</b><span class="note" id="llrate"></span></div>
    <div class="plot"><canvas id="lw"></canvas><div class="pread" id="lwread"></div></div>
   </div>
   <aside>
@@ -2440,6 +2442,20 @@ function plugDecode(d, x, fs) {
   out.sort((p, q) => p.a - q.a);
   return { anns: out };
 }
+/* Logic tab, live: the means of the last cycles {cycle, win, stream, scope, net, browser, wait} (ms).
+ * A cycle runs from one capture shown to the next; "sampled" is the time the analyzer
+ * sent samples (X-LA-Stream-Ms: the wait for the trigger and the window), at least the
+ * window itself (n / rate; the stream is timed from its first transfer, and the
+ * emulator's analyzer can be faster than real time); the rest is dead time:
+ * the scope's own part beyond the stream (USB start and stop, coding), the network,
+ * the browser (parsing, decoding, drawing, the gap before the next request). */
+function laLiveStats(h) {
+  const n = h.length, m = f => h.reduce((a, x) => a + f(x), 0) / n;
+  if (!n) return null;
+  const cycle = m(x => x.cycle), stream = m(x => Math.min(Math.max(x.stream === x.stream ? x.stream : 0, x.win || 0), x.scope));
+  return { rate: 1000 / cycle, cycle, stream, dead: cycle - stream, scope: m(x => x.scope) - stream, net: m(x => x.net),
+           browser: m(x => x.browser + x.wait) };
+}
 /* ---- measurement logger (Logger tab): rows of {time, one value per column} in
  * growing typed arrays (NaN = no value), running statistics (Welford), CSV */
 function logNew(names) {
@@ -3847,26 +3863,84 @@ async function laLoad() {
 ["lrate", "ln", "lpre", "lwait"].forEach(id => $("#" + id).addEventListener("change", () => {
   lcfg.rate = +$("#lrate").value; lcfg.n = +$("#ln").value; lcfg.pre = +$("#lpre").value; lcfg.wait = +$("#lwait").value; laSave();
 }));
-$("#lcap").addEventListener("click", async () => {
-  if (L.abort) { L.abort.abort(); return; }
+/* one capture with the settings on the page -> cap, with the times of its parts (ms) */
+async function laFetch(signal) {
   lcfg.rate = +$("#lrate").value; lcfg.n = +$("#ln").value; lcfg.pre = +$("#lpre").value; lcfg.wait = +$("#lwait").value; laSave();
   const body = "rate=" + lcfg.rate + "&n=" + lcfg.n + "&pre=" + lcfg.pre + "&wait=" + lcfg.wait + "&trig=" + encodeURIComponent(laTrig());
+  const t0 = performance.now();
+  const res = await fetch("/api/la", { method: "POST", headers: { "X-DSO": "1", "Content-Type": "application/x-www-form-urlencoded" }, body, signal });
+  if (authGone(res)) throw new Error("login changed");
+  if (!res.ok) { const e = new Error((await res.text()).trim() || "HTTP " + res.status); e.status = res.status; throw e; }
+  const buf = await res.arrayBuffer(), t2 = performance.now(), cap = dsolParse(buf), h = k => res.headers.get(k);
+  return Object.assign(cap, { dev: h("X-LA-Device") || "", ms: +h("X-LA-Ms") || 0, stream: h("X-LA-Stream-Ms") === null ? NaN : +h("X-LA-Stream-Ms"),
+    note: h("X-LA-Note") || "", bytes: buf.byteLength, t0, t2 });
+}
+/* show a capture; keep the view and cursors when it is as long as the last one */
+function laShow(cap, keep) {
+  keep = keep && L.cap && L.cap.n === cap.n && L.view;
+  L.cap = cap; L.edges = laEdges(cap.raw);
+  if (!keep) { L.view = [0, cap.n]; L.curA = L.curB = null; }
+  laDecode(); laInfo(); laDraw();
+}
+$("#lcap").addEventListener("click", async () => {
+  if (L.abort) { L.abort.abort(); return; }
   L.abort = new AbortController();
-  $("#lcap").textContent = "Stop";
+  $("#lcap").textContent = "Stop"; $("#llive").disabled = true;
   $("#linfo").classList.remove("bad");
   $("#linfo").textContent = laTrig() ? "waiting for the trigger (" + laTrig() + ")…" : "capturing…";
-  try {
-    const res = await fetch("/api/la", { method: "POST", headers: { "X-DSO": "1", "Content-Type": "application/x-www-form-urlencoded" }, body, signal: L.abort.signal });
-    if (authGone(res)) return;
-    if (!res.ok) throw new Error((await res.text()).trim() || "HTTP " + res.status);
-    const buf = await res.arrayBuffer(), cap = dsolParse(buf);
-    Object.assign(cap, { dev: res.headers.get("X-LA-Device") || "", ms: +res.headers.get("X-LA-Ms") || 0, note: res.headers.get("X-LA-Note") || "", bytes: buf.byteLength });
-    L.cap = cap; L.edges = laEdges(cap.raw); L.view = [0, cap.n]; L.curA = L.curB = null;
-    laDecode(); laInfo(); laDraw();
-  } catch (e) {
+  try { laShow(await laFetch(L.abort.signal), false); }
+  catch (e) {
     $("#linfo").textContent = e.name === "AbortError" ? "Stopped." : "Capture failed: " + e.message;
     $("#linfo").classList.toggle("bad", e.name !== "AbortError");
-  } finally { L.abort = null; $("#lcap").textContent = "Capture"; }
+  } finally { L.abort = null; $("#lcap").textContent = "Capture"; $("#llive").disabled = false; }
+});
+/* live: capture again and again; the rate and the dead time (the time per cycle
+ * in which no sample was taken: the scope's setup, the network, the browser) */
+const LV = { on: false, hist: [], noTrig: 0, last: 0 };
+function laLiveText() {
+  const h = LV.hist, n = h.length;
+  if (!n) return LV.noTrig ? "no trigger yet (" + LV.noTrig + " × " + lcfg.wait + " s)" : "first capture…";
+  const st = laLiveStats(h);
+  let t = (st.rate >= 10 ? st.rate.toFixed(0) : st.rate.toPrecision(2)) + " captures/s · " + eng(st.cycle / 1000, "s", 3) + " a cycle: sampled " +
+    eng(st.stream / 1000, "s", 3) + " (" + Math.round(100 * st.stream / st.cycle) + " %), dead " + eng(st.dead / 1000, "s", 3) +
+    " (" + Math.round(100 * st.dead / st.cycle) + " %) = scope " + eng(st.scope / 1000, "s", 2) + " + network " + eng(st.net / 1000, "s", 2) +
+    " + browser " + eng(st.browser / 1000, "s", 2);
+  if (LV.noTrig) t += " · " + LV.noTrig + " without a trigger";
+  return t + " · last " + n + " captures";
+}
+async function laLive() {
+  LV.on = true; LV.hist = []; LV.noTrig = 0; LV.last = 0;
+  $("#llive").textContent = "Stop"; $("#llive").classList.add("pri"); $("#lcap").disabled = true; $("#llstat").hidden = false;
+  $("#linfo").classList.remove("bad");
+  let prevEnd = 0;
+  while (LV.on) {
+    L.abort = new AbortController();
+    $("#llrate").textContent = laLiveText();
+    try {
+      const cap = await laFetch(L.abort.signal);
+      laShow(cap, true);
+      const t3 = performance.now();
+      if (prevEnd) {
+        LV.hist.push({ end: t3, cycle: t3 - prevEnd, win: cap.n / cap.rate * 1000, stream: cap.stream, scope: cap.ms, net: cap.t2 - cap.t0 - cap.ms, browser: t3 - cap.t2,
+                       wait: cap.t0 - prevEnd });
+        if (LV.hist.length > 20) LV.hist.shift();
+      }
+      prevEnd = t3;
+    } catch (e) {
+      if (e.name === "AbortError") break;
+      if (e.status === 504) { LV.noTrig++; prevEnd = 0; continue; }       /* armed again at once */
+      $("#linfo").textContent = "Live stopped: " + e.message; $("#linfo").classList.add("bad");
+      break;
+    } finally { L.abort = null; }
+    if (document.hidden) await sleep(500);                                 /* nobody looks: slower */
+  }
+  LV.on = false; L.abort = null;
+  $("#llrate").textContent = LV.hist.length || LV.noTrig ? "stopped · " + laLiveText() : "stopped";
+  $("#llive").textContent = "Live"; $("#llive").classList.remove("pri"); $("#lcap").disabled = false;
+}
+$("#llive").addEventListener("click", () => {
+  if (LV.on) { LV.on = false; if (L.abort) L.abort.abort(); return; }
+  laLive();
 });
 const laName = ext => "dsomod_la_" + stamp() + "." + ext;
 $("#lsr").addEventListener("click", () => { if (L.cap) download(new Blob(laSr(L.cap.raw, L.cap.rate), { type: "application/zip" }), laName("sr")); });

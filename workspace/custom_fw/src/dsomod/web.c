@@ -1697,11 +1697,11 @@ static void api_la_capture(client_t *c, char *body)
     le32(h + 24, runs); le32(h + 28, (uint32_t)(r.read_rate + 0.5));
     for (char *p = r.dev; *p; p++) if ((unsigned char)*p < 0x20 || *p == 0x7f) *p = ' ';
     for (char *p = err; *p; p++) if ((unsigned char)*p < 0x20 || *p == 0x7f) *p = ' ';
-    char hd[640];
+    char hd[700];
     int k = snprintf(hd, sizeof hd, "HTTP/1.1 200 OK\r\nContent-Length: %zu\r\nContent-Type: application/octet-stream\r\n"
                      "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-LA-Device: %s\r\n"
-                     "X-LA-Ms: %lld\r\n%s%s%sConnection: close\r\n\r\n",
-                     DSOL_HDR + len, r.dev, now_ms() - t0,
+                     "X-LA-Ms: %lld\r\nX-LA-Stream-Ms: %lld\r\n%s%s%sConnection: close\r\n\r\n",
+                     DSOL_HDR + len, r.dev, now_ms() - t0, (long long)(r.secs_read * 1000 + 0.5),
                      partial ? "X-LA-Note: " : "", partial ? err : "", partial ? "\r\n" : "");
     if (k < 0 || k >= (int)sizeof hd || write_all(c->fd, hd, (size_t)k) || write_all(c->fd, h, sizeof h)) { free(buf); return; }
     static uint8_t o[65536];

@@ -11,7 +11,7 @@ in the browser:
 * a report in one HTML file.
 
 The [Logger tab](#the-logger-tab) of the same page logs the scope's automatic
-measurements over time.
+measurements over time, and the Logic tab has a [live view](#the-logic-tab-live-view).
 
 The scope only sends the record ([`GET /api/wave`](WEB_API.md#waveforms-get-apiwave)).
 Everything else runs in the browser, so the scope does no extra work.
@@ -267,3 +267,59 @@ of CH1).
 * **Unit tests** (`make test-web`): the statistics (with values missing, and the standard
   deviation of small changes on a large value), the CSV, the chart's reduction to at most
   four points per pixel column with its gaps, and the axis ticks.
+
+## The Logic tab: live view
+
+`Live` next to `Capture` on the Logic tab ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#web-page))
+captures again and again with the settings and the trigger on the page, and shows each
+capture as it comes: the decoders run on it, and the zoom, the position and the cursors
+stay while the captures keep the same length. `Stop` ends it (and frees the analyzer at
+once when a capture waits for its trigger). When a capture's trigger does not come
+within `Wait`, the next one starts at once, and the line counts the misses.
+
+Code: `laFetch`, `laShow` and `laLive` in the Logic tab's script of
+[`web_index.html`](../workspace/custom_fw/src/dsomod/web_index.html), `laLiveStats`
+between the `ana:pure` markers (unit-tested), and the `X-LA-Stream-Ms` header of
+[`POST /api/la`](WEB_API.md#logic-analyzer-apila) in `web.c`.
+
+### Rate and dead time
+
+The line under the trigger gives the means of the last 20 captures:
+
+```text
+Live 0.66 captures/s · 1.51 s a cycle: sampled 371 ms (25 %), dead 1.14 s (75 %)
+     = scope 660 ms + network 460 ms + browser 20 ms · last 19 captures
+```
+
+| Part | What it is |
+|---|---|
+| captures/s, cycle | from one capture shown to the next |
+| sampled | the time the analyzer sent samples: the wait for the trigger and the capture's own window (`X-LA-Stream-Ms`, at least `n / rate`) |
+| dead | the rest of the cycle: nothing was sampled, a trigger in this time is missed |
+| scope | the scope's time beyond the sampling: starting the analyzer over USB, stopping it, coding the runs (`X-LA-Ms` less the sampling) |
+| network | the request and the answer on the network |
+| browser | reading the answer, the decoders, drawing, and the gap to the next request |
+
+Each capture is a separate one on the scope: the analyzer is started, streams until the
+capture is complete, and stops. There is no sampling between captures, which is the dead
+time above. It shrinks with longer captures (more of each cycle is sampled) and with
+fewer samples to send.
+
+### Tested in the emulator
+
+2026-12-09, suniv emulator (instance 6), the virtual FX2 analyzer, the page in headless
+Chrome.
+
+* `FX2LA=realtime USBNET=1` (samples at the real rate): 50 kHz, 20,000 samples (a
+  400 ms window), trigger D1 rise, 30 s live: 0.66 captures a second, 1.51 s a cycle,
+  371 ms sampled (25 %), dead time 1.14 s (scope 660 ms, network 460 ms, browser 20 ms).
+  The emulated scope's USB and network are slow, and the analyzer stops there above
+  about 100 kHz (QEMU's MUSB model); these numbers say how the page measures, not how
+  fast a real scope is.
+* `FX2LA=1 USBNET=1` (samples as fast as the guest reads): 1 MHz, 100,000 samples,
+  trigger D0 rise, UART on D2 decoded every capture (796 items); the zoom (samples
+  20,000 to 40,000) and cursor A stayed through 20 captures.
+* An impossible trigger (`5r,7=1`) with Wait 1 s: three misses counted in 6 s; `Stop`
+  ended it and the analyzer was free (`GET /api/la`: `busy` false) 1.5 s later.
+* Unit tests: the means, the dead time and its parts, and a stream shorter than the
+  window (the emulator's) counted as the window.

@@ -361,5 +361,16 @@ for (const w of Object.keys(WINDOWS)) {
   ok(near(tk[0], 0.02, 1e-12) && near(tk[tk.length - 1], 0.08, 1e-12) && tk.length === 4 && JSON.stringify(tk2) === "[-2,0,2,4,6]",
      "nice ticks " + JSON.stringify(tk.map(x => +x.toFixed(6))) + " " + JSON.stringify(tk2));
 }
+// Logic tab live view: rate and dead time from the cycles
+{
+  const h = [{ cycle: 500, stream: 100, scope: 250, net: 150, browser: 80, wait: 20 }, { cycle: 300, stream: 100, scope: 150, net: 100, browser: 40, wait: 10 }];
+  const st = laLiveStats(h);
+  ok(st.rate === 2.5 && st.cycle === 400 && st.stream === 100 && st.dead === 300 && st.scope === 100 && st.net === 125 && st.browser === 75 &&
+     near(st.scope + st.net + st.browser, st.dead, 1e-9), "live stats " + JSON.stringify(st));
+  const o = laLiveStats([{ cycle: 300, win: 40, stream: NaN, scope: 120, net: 100, browser: 70, wait: 10 }]);
+  ok(o.stream === 40 && o.dead === 260 && laLiveStats([]) === null, "live stats without X-LA-Stream-Ms: the window counts as sampled");
+  const q = laLiveStats([{ cycle: 300, win: 100, stream: 52, scope: 150, net: 100, browser: 40, wait: 10 }]);
+  ok(q.stream === 100 && q.dead === 200, "live stats: a stream shorter than the window (emulator) counts as the window");
+}
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

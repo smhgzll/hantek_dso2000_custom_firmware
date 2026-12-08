@@ -187,8 +187,9 @@ unsigned LEB128 number (7 bits a byte, low bits first, bit 7 set when another by
 follows). The lengths add up to `n`.
 
 Headers: `X-LA-Device` names the analyzer and its port, `X-LA-Ms` gives the time the scope
-took, and on a partial capture `X-LA-Note` says why it stopped (for example a read too
-slow for the rate).
+took, `X-LA-Stream-Ms` the time from the analyzer's first transfer of samples to its last
+(the wait for the trigger and the capture, less about one transfer), and on a partial
+capture `X-LA-Note` says why it stopped (for example a read too slow for the rate).
 
 | Status | Cause |
 |---|---|
