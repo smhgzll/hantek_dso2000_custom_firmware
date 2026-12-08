@@ -3,6 +3,14 @@
 # /etc/dsomod/menu.d/*.menu; NATIVE_MENU=0 in /etc/dsomod/dsomod.conf turns
 # all of them off.
 
+# Utility > Apps: opens the Apps side menu (below), dsomod's screens and tools
+# in one place. phoenix keeps running; its Return item (always the last one)
+# goes back to Utility.
+item
+menu = utility_menu.xml
+type = apps
+text = Apps
+
 # Utility > dsomod: opens the dsomod menu (overclock, tools, network setup)
 item
 menu = utility_menu.xml
@@ -46,6 +54,67 @@ state = /tmp/dsomod-ext.state SHOWN
 default = 0
 exec = /usr/bin/dsomod native ext {}
 feature = EXT
+
+# Apps (Utility > Apps): every item with "menu = apps", from any .menu file,
+# in load order; Return comes last by itself. The same commands and state
+# files as the items in the other menus, so both always show the same setting.
+item
+menu = apps
+type = button
+text = Logic Analyzer
+exec = /usr/bin/dsomod native open-la
+
+item
+menu = apps
+type = choose
+text = Bode Plot
+units = Off,On
+values = 0,1
+state = /tmp/dsomod-bode.state SHOWN
+default = 0
+exec = /usr/bin/dsomod native bode {}
+
+item
+menu = apps
+type = choose
+text = Harmonics
+units = Off,CH1,CH2
+values = 0,1,2
+state = /tmp/dsomod-harm.state SOURCE
+default = 0
+exec = /usr/bin/dsomod native harmonics {}
+
+item
+menu = apps
+type = choose
+text = Logger
+units = Off,On
+values = 0,1
+state = /tmp/dsomod-logger.state RUNNING
+default = 0
+exec = /usr/bin/dsomod native logger {}
+
+item
+menu = apps
+type = choose
+text = Log Every
+units = 1 s,2 s,5 s,10 s,30 s,60 s
+values = 1,2,5,10,30,60
+state = /etc/dsomod/logger.conf EVERY
+default = 1
+exec = /usr/bin/dsomod native logger-every {}
+
+item
+menu = apps
+type = button
+text = Quick Save
+exec = /usr/bin/dsomod native quick-save
+
+item
+menu = apps
+type = button
+text = dsomod
+exec = /usr/bin/dsomod native open-menu
 
 # Display > Theme, Wave Look, Grid Style, Effects (page 2, after Persist):
 # dsomod's display themes (nograb.so ptheme.c; docs/THEME_SPECIFICATION.md).

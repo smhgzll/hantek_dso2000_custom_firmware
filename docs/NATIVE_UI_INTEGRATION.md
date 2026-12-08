@@ -11,8 +11,9 @@ covers:
 
 Code: [`workspace/custom_fw/src/dsomod/menuext.c`](../workspace/custom_fw/src/dsomod/menuext.c)
 (inside `nograb.so`) and [`native.c`](../workspace/custom_fw/src/dsomod/native.c)
-(`dsomod native ...`). Test:
-[`emu/suniv/tests/native_menu.py`](../workspace/custom_fw/emu/suniv/tests/native_menu.py).
+(`dsomod native ...`). Tests:
+[`emu/suniv/tests/native_menu.py`](../workspace/custom_fw/emu/suniv/tests/native_menu.py)
+and [`apps_menu.py`](../workspace/custom_fw/emu/suniv/tests/apps_menu.py) (the Apps menu).
 
 Status: **tested in the suniv emulator with phoenix 20250418, not yet on a real scope.**
 See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
@@ -35,13 +36,14 @@ there yet, or that only shows "not implemented", is not allowed.
 
 | Menu | Item | Kind | What it does | Comes with |
 |---|---|---|---|---|
+| Utility (page 2) | `Apps` | sub-menu | opens the [Apps menu](#the-apps-menu): Logic Analyzer, Bode Plot, Harmonics, Logger, Log Every, Quick Save and dsomod in one side menu; phoenix keeps running | 60-dsomod |
 | Utility (page 2) | `dsomod` | button | opens the dsomod menu (phoenix stops; on exit the scope reboots or phoenix starts again) | 60-dsomod |
-| Utility (page 2) | `USB Devices` | button | lists the USB devices on the front port, in one line, and counts USB errors in the kernel log | 60-dsomod |
+| Utility (page 3) | `USB Devices` | button | lists the USB devices on the front port, in one line, and counts USB errors in the kernel log | 60-dsomod |
 | Utility (page 3) | `Flash Health` | button | NAND bad blocks, ECC errors since boot, highest erase count | 60-dsomod |
 | Utility (page 3) | `Gen Cal` | button | the signal generator's calibration coefficients and whether the file and the EEPROM agree; only reads ([GENCAL.md](GENCAL.md)) | 60-dsomod |
 | Utility (page 3) | `Network` | choice Off/On | turns the network service off or on (`dsomod-net disable/enable`) | 70-network |
 | Utility (page 3) | `Net Info` | button | network state, address, web page, SSH, in one line | 70-network |
-| Utility (page 3) | `Time Sync` | button | sets the clock from NTP now; a second message gives the result. Needs `NTP=1` and a WiFi or wired connection; otherwise it says what is missing ([NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#time-from-ntp-phase-3-050)) | 70-network |
+| Utility (page 4) | `Time Sync` | button | sets the clock from NTP now; a second message gives the result. Needs `NTP=1` and a WiFi or wired connection; otherwise it says what is missing ([NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#time-from-ntp-phase-3-050)) | 70-network |
 | Save/Recall | `Quick Save` | button | writes the waveform record to the USB stick in the background; a second message says when it is done ([QUICK_FETCH.md](QUICK_FETCH.md)) | 60-dsomod |
 | Decode (each type, last page) | `Logic Analyzer` | button | opens the USB logic analyzer screen (phoenix stops while it is open and starts again when it closes; [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) | 60-dsomod |
 | Measure (page 2) | `Logger` | choice Off/On | writes the measurements on the screen to a CSV file on the USB stick; the overlay shows the file and the rows ([LOGGER.md](LOGGER.md)) | 60-dsomod |
@@ -60,7 +62,9 @@ there yet, or that only shows "not implemented", is not allowed.
 | Display (page 2) | `Effects` | choice Balanced/Fast/Quality | how much drawing time the trace effects may take ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) | 60-dsomod |
 | Display (page 3) | `Renderer` | choice Theme/dsomod/Stock | who draws traces, text and cards: dsomod's engine or phoenix, live ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md)) | 60-dsomod |
 
-phoenix's own Utility items keep their places on page 1 and page 2. Save/Recall has two
+phoenix's own Utility items keep their places on page 1 and page 2; Apps and dsomod fill
+page 2, and with an experimental feature on (Ext Module) the items after it move one place
+on. Save/Recall has two
 items of its own (Save, Recall); Quick Save is the third. phoenix's Decode menu has one
 menu file per decode type (`trig_decode_uart_menu.xml`, `_lin_`, `_can_`, `_spi_`,
 `_iic_`), so Logic Analyzer is listed five times in `60-dsomod.menu`; it is the last item
@@ -92,9 +96,101 @@ The file name does not always say which key opens it. Seen in the emulator:
 | Decode | `trig_decode_<type>_menu.xml`, one per decode type |
 | Wave Gen | `dds_menu.xml` |
 | Math | `math_menu.xml` (operators + − × ÷); `math_fft_menu.xml` when the operator is FFT |
+| Utility → Apps | `dmm_menu.xml`, which dsomod serves as its Apps menu (`/tmp/dsomod-menuext/apps_menu.xml`); use `menu = apps` |
 
 `NATIVE_MENU_DEBUG=1` logs each menu file phoenix opens; check there before adding an item
 to a menu that is not in this table.
+
+## The Apps menu
+
+`Utility → Apps` (page 2) opens a side menu of dsomod's own. It looks and works like
+phoenix's sub-menus (Pass/Fail, Calibrate): F1 to F5 press the items, F6 turns the page,
+the theme draws it like any other menu, and phoenix keeps running behind it. Its last item
+is phoenix's own Return item (the return arrow), which goes back to Utility.
+
+| Page | Item | Kind | Same as |
+|---|---|---|---|
+| 1 | `Logic Analyzer` | button | Decode → Logic Analyzer: opens the analyzer screen (phoenix stops while it is open) |
+| 1 | `Bode Plot` | choice Off/On | Wave Gen → Bode Plot (D models) |
+| 1 | `Harmonics` | choice Off/CH1/CH2 | Math → Harmonics |
+| 1 | `Logger` | choice Off/On | Measure → Logger |
+| 1 | `Log Every` | choice 1 s … 60 s | Measure → Log Every |
+| 2 | `Quick Save` | button | Save/Recall → Quick Save |
+| 2 | `dsomod` | button | Utility → dsomod (phoenix stops) |
+| 2 | Return | phoenix's Return | back to Utility, on the page that has Apps |
+
+Each item runs the same command with the same state file as the item in the other menu, so
+both always show the same setting (Harmonics set to CH1 here shows CH1 in Math too). The
+items in the other menus stay where they are.
+
+Tested in the emulator only, not yet on a real scope. `apps_menu.py` (below) opens Apps,
+runs Quick Save, Log Every and Harmonics, goes back with Return and leaves Apps with
+phoenix's menu keys. By hand: Logic Analyzer opened its screen (phoenix came back after
+MENU), Bode Plot started a sweep and was switched off again, and Logger without a USB
+stick said "Logger: no USB stick".
+
+### Adding an item to Apps
+
+Any `.menu` file can add one: `menu = apps` instead of a menu file name. The items appear in
+load order (file name order, `/usr/share/dsomod/menu.d` first), before Return. The rest of
+the format is the same:
+
+```text
+item
+menu = apps
+type = button
+text = My Tool
+exec = /usr/bin/my-tool --start
+```
+
+Return is not listed in any file; `menuext.c` always adds it last. Five items fit on a
+page; the seventh item and Return are on page 2 now, so a new item lands on page 2 (or 3).
+An item with `feature = NAME` is in Apps only while that feature is on.
+
+The item that opens Apps has `type = apps`:
+
+```text
+item
+menu = utility_menu.xml
+type = apps
+text = Apps
+```
+
+It has no `exec`. It is only accepted in `utility_menu.xml`, because Return goes back to
+Utility.
+
+### How Apps works
+
+* **Where it lives.** phoenix builds side menus from resource ids. Apps uses the id of
+  `dmm_menu.xml`, a menu file that phoenix 20250418 never opens: no phoenix function
+  reads its id, and the stock file is not even well-formed XML (an `<item>` is not
+  closed), so phoenix could not build it. When the builder opens that file,
+  `util_xml_parser_create` serves `/tmp/dsomod-menuext/apps_menu.xml`, written from the
+  `menu = apps` items, with `<menu text="Apps">` as its title. The stock file is not read
+  or changed. The ids of `dmm_menu.xml` and `utility_menu.xml` are found with libanolis's
+  `anolis_res_default_get_res_id_by_str(res, "@menu/NAME")` and checked back with
+  `anolis_res_default_get_menu_name`.
+* **Opening and Return.** phoenix keeps the id of the menu it shows, and its menu keys use
+  it: the Utility key builds Utility again only when the menu shown is not Utility. A menu
+  rebuilt with libanolis functions alone would leave that id at Utility's, so the Utility
+  key would keep showing Apps and run Utility's value sync on Apps' items. So Apps and
+  Return go through phoenix's own `menu_open(activity, menu id, sync)` (`0x41e8c`), the
+  function phoenix's own sub-menus use. Apps passes a dsomod sync function (it sets the
+  choice items from their state files; phoenix calls it after the build and whenever it
+  refreshes the shown menu). Return passes Utility's id and phoenix's Utility sync
+  (`0x6ca50`), as phoenix's Return items in Utility's sub-menus do, so Language, Sound and
+  the other values are right again. Return has phoenix's label (`@string/ret`), so
+  `menu_open` puts Utility back on the page it was left on, as after phoenix's own Return
+  items.
+* **Checks.** These are the only two phoenix addresses that `menuext.c` calls. Before the
+  first use, an FNV-1a hash of each whole function (396 and 1776 bytes, code and literal
+  pool) is compared with phoenix 20250418's. If either differs, or a resource or libanolis
+  function is missing, the log says why ("apps: ... no Apps menu") and the Apps item is
+  not added; the other items are not affected. The activity passed to `menu_open` must hold
+  the side menu that the item is in.
+* **Keys while Apps is shown.** phoenix's menu keys work as from any of its sub-menus:
+  Utility builds Utility, Measure builds Measure, and so on. The side menu hides itself
+  after 15 s without a key, like the others.
 
 ## How it works
 
@@ -137,7 +233,9 @@ name in an `LD_PRELOAD` library (`nograb.so`) runs in between.
 
 Only exported libanolis functions are used, found by name in libanolis's symbol table. No
 fixed phoenix addresses are involved, so a different phoenix build is not patched blindly.
-The checks and fallbacks are listed under "Safety" below.
+The one exception is opening and leaving the [Apps menu](#how-apps-works), which calls two
+phoenix functions after checking their code. The checks and fallbacks are listed under
+"Safety" below.
 
 ## Adding an item
 
@@ -155,8 +253,8 @@ starts. Run `dsomod phoenix-restart` after changing them.
 ```text
 # comment
 item
-menu   = utility_menu.xml           # the phoenix menu file (name only)
-type   = choose                     # button (default) or choose
+menu   = utility_menu.xml           # the phoenix menu file (name only), or apps (the Apps menu)
+type   = choose                     # button (default), choose, or apps (opens Apps; Utility only)
 text   = Network                    # label, up to 31 characters, no < > & "
 units  = Off,On                     # choose: the shown choices (2 to 16)
 values = 0,1                        # choose: the value of each choice (default: the labels)
@@ -270,7 +368,11 @@ or these settings.
   it. In the last case the dsomod items are present but do nothing, and the log says why.
 * The stock menu files are never written. Removing the `.menu` files, `NATIVE_MENU=0` or
   uninstalling 60-dsomod gives back phoenix's own menus.
-* At most 64 items (dsomod's own are about 30; the rest are for mods and
+* The Apps menu calls two phoenix functions by address, each checked byte for byte (a hash
+  of the whole function) before the first call; with any other phoenix, or without the
+  resources it needs, the Apps item is left out and the log says why. Return and phoenix's
+  own menu keys leave Apps the way they leave phoenix's sub-menus.
+* At most 64 items (dsomod's own are about 40; the rest are for mods and
   [plugins](PLUGINS.md)) and 16 menus with dsomod callbacks. Beyond that, a menu stays
   stock.
 
@@ -292,5 +394,18 @@ The test uses only the emulated front panel and the log. It checks that:
 * phoenix's own Pass/Fail sub-menu still opens;
 * `NATIVE_MENU=0` leaves the menu stock.
 
-It puts the settings back at the end. On a real scope, check the same things by hand
+The Apps menu has its own test:
+
+```bash
+podman exec dsomod-suniv python3 suniv/tests/apps_menu.py
+```
+
+It checks that phoenix's code and resources are as expected ("apps: on"), that Apps opens
+with every item bound and Return last, that Quick Save runs, that Log Every and Harmonics
+change their state files and Math's Harmonics then shows the same choice, that Return
+goes back to Utility on the page with Apps, and that the Utility and Measure keys build
+their own menus while Apps is shown. It does not press Logic Analyzer or dsomod (both stop
+phoenix) and does not switch Bode Plot or Logger.
+
+Both tests put the settings back at the end. On a real scope, check the same things by hand
 before trusting an item. The emulator does not prove that the real panel behaves the same.
