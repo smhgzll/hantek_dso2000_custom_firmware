@@ -19,6 +19,8 @@
  *  - wave area background and graticule: theme_bg(), from phook.c's
  *    anolis_wave_plot_backgroud() hook, redraws the plot's background
  *    picture (plot + 0xb0, RGB565) once each time libanolis makes a new one;
+ *  - the FFT view's dB grid and labels: the grid colour hooks here
+ *    (anolis_wave_plot_set_grid_color / _grid / _grid_color);
  *  - trace effects (soft, glow, phosphor) on libanolis's own traces
  *    (renderer stock): theme_fx(), from povl.c's anolis_wave_plot_foregroud()
  *    hook, before phoenix's cursors and panels;
@@ -48,6 +50,7 @@
 #define HIDDEN __attribute__((visibility("hidden")))
 uint32_t phook_fb(uint32_t rgb) HIDDEN;      /* panel colour -> framebuffer order */
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
+int phook_in_phoenix(void) HIDDEN;
 
 #define PLOT_PIX 0xac                          /* uint16_t *: the frame */
 #define PLOT_BG  0xb0                          /* uint16_t *: background picture */
@@ -927,6 +930,67 @@ uint16_t anolis_get_wave_plot_persistence_color_by_chn(void *plot, int level, in
         return real ? real(plot, level, chn) : 0;
     uint32_t bg = T.set >> TC_BG & 1 ? T.c[TC_BG] : 0;
     return to565(mix888(bg, T.c[k], (unsigned)(level * 256 / 100 + 40 > 256 ? 256 : level * 256 / 100 + 40)));
+}
+
+/* phoenix's FFT view (Math > FFT) puts a dB graticule over the time one:
+ * it sets the plot's grid colour to a fixed blue, has libanolis draw the
+ * grid with it (anolis_wave_plot_grid: plain pixels, the colour's hue at
+ * the graticule brightness given in the grid settings' first word), writes
+ * the dB and frequency labels in anolis_wave_plot_grid_color(), then puts
+ * the old colour back. With a theme the lines are the theme's grid colour
+ * tinted towards its math (FFT trace) colour, at the brightness the time
+ * graticule has, and the labels its dim text tinted the same way. */
+#define FFT_BLUE 0xffff0000u               /* framebuffer order, as phoenix passes it */
+typedef void (*gset_t)(void *, uint32_t);
+typedef uint32_t (*gget_t)(void *);
+typedef void (*gdraw_t)(void *, int *, void *);
+static void *g_fft_plot;                    /* the plot phoenix is drawing an FFT grid on */
+static gset_t g_gset;
+
+static uint32_t fft_tint(int k, uint32_t fallback)
+{
+    uint32_t c = T.set >> k & 1 ? T.c[k] : fallback;
+    return T.set >> TC_MATH & 1 ? mix888(c, T.c[TC_MATH], 80) : c;
+}
+
+void anolis_wave_plot_set_grid_color(void *plot, uint32_t c)
+{
+    if (!g_gset) g_gset = (gset_t)phook_real_fn("libanolis", "anolis_wave_plot_set_grid_color");
+    if (!g_gset) return;
+    if (c == FFT_BLUE && T.on && phook_in_phoenix()) g_fft_plot = plot;
+    else if (plot == g_fft_plot) g_fft_plot = NULL;
+    g_gset(plot, c);
+}
+
+void anolis_wave_plot_grid(void *plot, int *gs, void *b)
+{
+    static gdraw_t real;
+    if (!real) real = (gdraw_t)phook_real_fn("libanolis", "anolis_wave_plot_grid");
+    if (!real) return;
+    if (!T.on || plot != g_fft_plot || !gs || !g_gset || gs[0] < 0 || gs[0] > 100) { real(plot, gs, b); return; }
+    /* the time graticule's rule (render()): phoenix's 60 % shows the colour,
+     * less fades into the background, more goes lighter */
+    uint32_t bg = T.set >> TC_BG & 1 ? T.c[TC_BG] : 0;
+    uint32_t c = fft_tint(TC_GRID, phook_fb(0x808080));
+    unsigned k = (unsigned)gs[0] * 255 / 100 * 256 / 153;
+    c = k <= 256 ? mix888(bg, c, k) : mix888(c, mix888(c, 0xffffff, 110), k - 256 > 256 ? 256 : k - 256);
+    unsigned v = c & 255;
+    if ((c >> 8 & 255) > v) v = c >> 8 & 255;
+    if ((c >> 16 & 255) > v) v = c >> 16 & 255;
+    int keep = gs[0];
+    g_gset(plot, 0xff000000u | c);          /* the hue; libanolis sets the brightness */
+    gs[0] = (int)((v * 100 + 254) / 255);
+    real(plot, gs, b);
+    gs[0] = keep;
+}
+
+uint32_t anolis_wave_plot_grid_color(void *plot)
+{
+    static gget_t real;
+    if (!real) real = (gget_t)phook_real_fn("libanolis", "anolis_wave_plot_grid_color");
+    if (T.on && plot && plot == g_fft_plot)
+        return 0xff000000u | fft_tint(T.set >> TC_TEXT_DIM & 1 ? TC_TEXT_DIM : TC_TEXT, phook_fb(0xa0a0a0));
+    return real ? real(plot) : 0;
 }
 
 int anolis_paint_set_fg_color(void *p, uint32_t c)

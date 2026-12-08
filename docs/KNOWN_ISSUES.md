@@ -203,7 +203,9 @@ Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
   (the Grid item's icon, the Sound item's speaker) are phoenix's, recoloured. Dialogs,
   the trigger position marker and the cursor lines are still phoenix's drawing, in theme
   colours.
-* In phoenix's FFT view the grid stays the stock one; its labels use dsomod's fonts.
+* In phoenix's FFT view the dB grid keeps phoenix's solid lines; only their colour
+  follows the theme (the theme's grid colour tinted towards its math colour), not the
+  theme's grid style.
 * Text in a language other than English, and any character the faces lack, is drawn
   with phoenix's bitmap fonts ([FONTS.md](FONTS.md)).
 * The cards in the bottom bar are drawn again whenever phoenix repaints it, about three

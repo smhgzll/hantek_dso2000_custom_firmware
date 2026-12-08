@@ -86,7 +86,8 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   **Renderer** (Theme, dsomod, Stock) switches live; Stock is phoenix's own drawing.
   Timings from the emulator only ([docs/GRAPHICS_BENCHMARKS.md](docs/GRAPHICS_BENCHMARKS.md)).
   The side menu gets item cards, value pills and an accent focus; the level markers at
-  the wave area's edge become discs with the channel's number.
+  the wave area's edge become discs with the channel's number. phoenix's FFT view
+  draws its dB grid and labels in the theme's colours instead of the stock blue.
 * **Network sign**: while the scope is on Wi-Fi, its own access point or a wired/USB
   network, a small sign next to the USB sign in the bottom bar (Wi-Fi arcs by signal
   strength; a green dot when there is a default route). With or without a theme.
