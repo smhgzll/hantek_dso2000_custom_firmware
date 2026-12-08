@@ -15,7 +15,11 @@
  *     the focused item tinted with the accent, with a double border; the
  *     arrows (menu_id, sanjiao) and the knob sign (rotate) dsomod's own;
  *   - the channel, math and trigger level markers at the wave area's left
- *     edge (vb_* pictures): discs in the channel's colour.
+ *     edge (vb_* pictures): discs in the channel's colour;
+ *   - the status bar: phoenix's layout file is served compacted
+ *     (pui_layout()), so all of it stays visible beside an open side menu,
+ *     and where the logo was there is an overview of the record (the record
+ *     bar, below).
  * It replaces libanolis's drawing calls as phoenix makes them (exported,
  * reached through the PLT, so nograb.so interposes them): what it draws is
  * part of phoenix's own frame (no flicker, no second buffer), and is drawn
@@ -35,6 +39,9 @@
 #define _GNU_SOURCE
 #include <stdint.h>
 #include <string.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/syscall.h>
 #include "theme.h"
 #include "pdraw.h"
 #define DFONTS_IDS_ONLY
@@ -59,6 +66,8 @@ void pnet_usb(const surf_t *s, int x, int y, const ui_params_t *u) HIDDEN;
 #define USB_X 628           /* phoenix's USB stick sign (usb_conn) */
 #define NET_X 648           /* the network sign (pnet.c), right of it */
 #define NET_Y 448
+
+#define N_OF(a) ((int)(sizeof a / sizeof a[0]))
 
 static int rd_int(const void *p, int off) { int v; memcpy(&v, (const char *)p + off, sizeof v); return v; }
 static void *rd_ptr(const void *p, int off) { void *v; memcpy(&v, (const char *)p + off, sizeof v); return v; }
@@ -217,6 +226,213 @@ static const struct { const char *name; const int16_t *pts; int n; } ICONS[] = {
     { "DC6", IC_DC, sizeof IC_DC / 4 }, { "EXP5", IC_EXP, sizeof IC_EXP / 4 },
 };
 
+/* ------------------------------------------------------- the status bar */
+/* phoenix 20250418's layout of the scope's screen (res/layout/
+ * ia_sing_wnd_layout.xml) puts a 129 pixel logo at the left of the status
+ * bar and its values up to x 765, under the side menu when that is open.
+ * With the theme's cards, phoenix reads a copy instead where the logo's box
+ * is 118 pixels (the record bar) and the values sit closer, ending at 654:
+ * texts are centred in their boxes, and each box still holds phoenix's
+ * longest string. Only xpos and width change; nothing else in the file. */
+#define LAYOUT_OUT "/tmp/dsomod-theme/ia_sing_wnd_layout.xml"
+static const struct { const char *id; int x, w; } LAYOUT[] = {
+    { "iv_sing_wnd_hantek", 6, 118 }, { "iv_sing_wnd_acq_status", 130, 68 },
+    { "iv_sing_wnd_time_base", 204, 20 }, { "tv_sing_wnd_time_base", 226, 64 },
+    { "tv_sing_wnd_sample_rate", 294, 92 }, { "tv_sing_wnd_store_depth", 390, 56 },
+    { "iv_sing_wnd_delay", 452, 20 }, { "tv_sing_wnd_trigtime", 474, 82 },
+    { "iv_sing_wnd_trig_value", 560, 20 }, { "iv_sing_wnd_trig_info", 584, 70 },
+};
+#define DELAY_FROM 420      /* a time at x >= this in the status bar is D */
+
+/* attr="N" in the element whose id is id: N becomes v; 0 if not there */
+static int set_attr(char *b, int cap, const char *id, const char *attr, int v)
+{
+    char key[64], val[16];
+    int kl = 0, vl = 0;
+    for (const char *p = "id=\"@+id/"; *p && kl < 60; ) key[kl++] = *p++;
+    for (const char *p = id; *p && kl < 60; ) key[kl++] = *p++;
+    if (kl >= 60) return 0;
+    key[kl++] = '"'; key[kl] = 0;
+    char *e = strstr(b, key);
+    if (!e || strstr(e + 1, key)) return 0;           /* exactly once */
+    char *end = strchr(e, '>');
+    size_t al = strlen(attr);
+    char *a = e;
+    while ((a = strstr(a + 1, attr)) && end && a < end && !(a[al] == '=' && a[al + 1] == '"')) ;
+    if (!a || !end || a > end) return 0;
+    char *q0 = a + al + 2, *q1 = strchr(q0, '"');
+    if (!q1 || q1 > end) return 0;
+    if (v < 0 || v > 9999) return 0;
+    char t[8]; int tl = 0;
+    do { t[tl++] = (char)('0' + v % 10); v /= 10; } while (v);
+    while (tl) val[vl++] = t[--tl];
+    int len = (int)strlen(b), d = vl - (int)(q1 - q0);
+    if (len + d >= cap) return 0;
+    memmove(q1 + d, q1, (size_t)(len - (q1 - b)) + 1);
+    memcpy(q0, val, (size_t)vl);
+    return 1;
+}
+
+/* util_xml_parser_create (through ptheme.c's theme_skin()): the scope
+ * screen's layout -> the compact copy, while the theme's cards are on when
+ * phoenix starts; NULL keeps phoenix's own */
+HIDDEN const char *pui_layout(const char *path)
+{
+    static const char tail[] = "layout/ia_sing_wnd_layout.xml";
+    static int made;                                   /* 1 made, -1 failed */
+    size_t pl = path ? strlen(path) : 0, tl = sizeof tail - 1;
+    if (pl < tl || strcmp(path + pl - tl, tail) || !phook_in_phoenix()) return NULL;
+    if (made) return made > 0 ? LAYOUT_OUT : NULL;
+    made = -1;
+    ui_params_t u;
+    theme_ui(&u);
+    if (!u.on) return NULL;
+    static char b[12288];
+    int fd = (int)syscall(SYS_open, path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return NULL;
+    int n = (int)syscall(SYS_read, fd, b, sizeof b / 2);
+    syscall(SYS_close, fd);
+    if (n <= 0 || n >= (int)sizeof b / 2) return NULL;
+    b[n] = 0;
+    for (int i = 0; i < N_OF(LAYOUT); i++)
+        if (!set_attr(b, sizeof b, LAYOUT[i].id, "xpos", LAYOUT[i].x) ||
+            !set_attr(b, sizeof b, LAYOUT[i].id, "width", LAYOUT[i].w)) return NULL;
+    syscall(SYS_mkdir, "/tmp/dsomod-theme", 0755);
+    fd = (int)syscall(SYS_open, LAYOUT_OUT ".tmp", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0) return NULL;
+    int len = (int)strlen(b), w = (int)syscall(SYS_write, fd, b, len);
+    syscall(SYS_close, fd);
+    if (w != len || syscall(SYS_rename, LAYOUT_OUT ".tmp", LAYOUT_OUT)) return NULL;
+    made = 1;
+    return LAYOUT_OUT;
+}
+
+/* ------------------------------------------------------- the record bar */
+/* An overview of the record, as bench scopes show one: the record as a
+ * track, the part the screen shows as a bracket, the trigger as a mark.
+ * Everything comes from what phoenix writes in the status bar: H (time a
+ * division; the wave area is 770 pixels at 50 a division, 15.4 divisions),
+ * D (the screen's centre from the trigger), the sample rate and the record
+ * length (points), and the state badge. While the scope runs, the record is
+ * centred on the screen (the FPGA's pre- and post-trigger times move with D,
+ * their sum stays: emu/suniv/README.md), so record = points / rate around D.
+ * When it stops, that record is kept, and changing H or D then moves the
+ * bracket over it. In roll mode the screen is the record. */
+#define DIVS_HALF 7.7
+static struct {
+    double tb, sr, pts, delay;          /* from the texts; 0 = not seen yet */
+    int stopped, roll;
+    double rec_t, rec_c;                /* the record: length, centre (s from the trigger) */
+    int rec_ok;
+    int bx, by, bw, bh;                 /* the box last drawn in (the logo's) */
+    uint32_t drawn, want;               /* geometry signatures */
+} RB = { .bx = 6, .by = 2, .bw = 118, .bh = 26 };
+
+/* "-1.2us", "5.00MSa/s", "4Kpt": the value in base units and what follows */
+static int si_value(const char *s, int n, double *out, const char **unit)
+{
+    if (n < 0) n = (int)strlen(s);
+    int i = 0, digits = 0, neg = 0;
+    double v = 0, f = 0.1, m = 1;
+    while (i < n && s[i] == ' ') i++;
+    if (i < n && (s[i] == '-' || s[i] == '+')) neg = s[i++] == '-';
+    while (i < n && s[i] >= '0' && s[i] <= '9') { v = v * 10 + (s[i++] - '0'); digits++; }
+    if (i < n && s[i] == '.')
+        for (i++; i < n && s[i] >= '0' && s[i] <= '9'; i++, f /= 10) { v += (s[i] - '0') * f; digits++; }
+    if (!digits) return 0;
+    if (i + 1 < n && (unsigned char)s[i] == 0xc2 && (unsigned char)s[i + 1] == 0xb5) { m = 1e-6; i += 2; }
+    else if (i < n) switch (s[i]) {
+        case 'n': m = 1e-9; i++; break;
+        case 'u': m = 1e-6; i++; break;
+        case 'm': m = 1e-3; i++; break;
+        case 'k': case 'K': m = 1e3; i++; break;
+        case 'M': m = 1e6; i++; break;
+        case 'G': m = 1e9; i++; break;
+    }
+    *out = (neg ? -v : v) * m;
+    *unit = s + i;
+    return 1;
+}
+
+static void rec_update(void)
+{
+    if (RB.roll && RB.tb > 0) { RB.rec_t = 2 * DIVS_HALF * RB.tb; RB.rec_c = RB.delay; RB.rec_ok = 1; }
+    else if ((!RB.stopped || !RB.rec_ok) && RB.sr > 0 && RB.pts > 0) {
+        RB.rec_t = RB.pts / RB.sr; RB.rec_c = RB.delay; RB.rec_ok = 1;
+    }
+}
+
+/* the bar's pixels in a box bw wide: record [r0, r1], screen [w0, w1],
+ * trigger t (-1 left of the box, bw right of it); 0 if not known */
+typedef struct { int r0, r1, w0, w1, t; } rgeo_t;
+static int rec_geo(int bw, rgeo_t *g)
+{
+    if (!RB.rec_ok || !(RB.tb > 0) || !(RB.rec_t > 0)) return 0;
+    double ws = RB.delay - DIVS_HALF * RB.tb, we = RB.delay + DIVS_HALF * RB.tb;
+    double rs = RB.rec_c - RB.rec_t / 2, re = RB.rec_c + RB.rec_t / 2;
+    double lo = rs < ws ? rs : ws, hi = re > we ? re : we;
+    if (!(hi > lo)) return 0;
+    double k = (bw - 8) / (hi - lo);
+    g->r0 = 4 + (int)((rs - lo) * k + 0.5); g->r1 = 4 + (int)((re - lo) * k + 0.5);
+    g->w0 = 4 + (int)((ws - lo) * k + 0.5); g->w1 = 4 + (int)((we - lo) * k + 0.5);
+    double t = (0 - lo) * k;
+    g->t = t < -0.5 ? -1 : t > bw - 8 + 0.5 ? bw : 4 + (int)(t + 0.5);
+    if (g->w1 - g->w0 < 3) { int c = (g->w0 + g->w1) / 2; g->w0 = c - 1; g->w1 = c + 2; }
+    return 1;
+}
+
+static uint32_t rec_sig(void)
+{
+    rgeo_t g;
+    if (!rec_geo(RB.bw, &g)) return 1;
+    return (uint32_t)(g.r0 * 7 + g.r1 * 131 + g.w0 * 1031 + g.w1 * 8191 + (g.t + 2) * 65521) ^ (uint32_t)RB.stopped << 31;
+}
+
+/* a text phoenix writes in the status bar (pui_text) */
+static void rec_text(int x, const char *s, int n)
+{
+    double v;
+    const char *un;
+    if (!si_value(s, n, &v, &un)) return;
+    if (!strncmp(un, "Sa/s", 4)) RB.sr = v;
+    else if (!strncmp(un, "pt", 2)) RB.pts = v;
+    else if (un[0] == 's' && (n < 0 ? !un[1] : un + 1 == s + n)) { if (x >= DELAY_FROM) RB.delay = v; else RB.tb = v; }
+    else return;
+    rec_update();
+    RB.want = rec_sig();
+}
+
+/* the state badge's picture (pui_picture) */
+static void rec_state(const char *nm)
+{
+    int st = !strcmp(nm, "stop"), ro = !strcmp(nm, "roll");
+    if (st == RB.stopped && ro == RB.roll) return;
+    RB.stopped = st; RB.roll = ro;
+    rec_update();
+    RB.want = rec_sig();
+}
+
+/* the bar in the logo's box (x, y, w, h) */
+static void rec_draw(const surf_t *s, int x, int y, int w, int h, const ui_params_t *u)
+{
+    status_bg(s, u);
+    rgeo_t g;
+    int cy = y + h / 2;
+    uint32_t tr = pd_mix(u->c[TC_PANEL_HI], u->c[TC_TEXT_DIM], 90), tc = u->c[TC_TEXT], ac = u->c[TC_ACCENT];
+    pd_rrect_line(s, x + 4, cy - 3, w - 8, 7, 3, tr, 110);             /* the whole time span */
+    if (!rec_geo(w, &g)) return;
+    pd_rrect(s, x + g.r0, cy - 3, g.r1 - g.r0, 7, 3, tr, tr, 230);       /* the record */
+    pd_rrect(s, x + g.w0, cy - 7, g.w1 - g.w0, 15, 3, tc, tc, 45);      /* the screen */
+    pd_rrect_line(s, x + g.w0, cy - 7, g.w1 - g.w0, 15, 3, tc, 235);
+    if (g.t >= 0 && g.t < w) {                                          /* the trigger */
+        for (int i = 0; i < 4; i++) pd_rrect(s, x + g.t - 3 + i, y + 1 + i, 7 - 2 * i, 1, 0, ac, ac, 256);
+        pd_rrect(s, x + g.t, y + 5, 1, h - 7, 0, ac, ac, 200);
+    } else {                                                            /* off the bar: an arrow */
+        int ex = g.t < 0 ? x + 1 : x + w - 2, d = g.t < 0 ? 1 : -1;
+        for (int i = 0; i < 4; i++) pd_rrect(s, ex + d * i, cy - 3 + i, 1, 7 - 2 * i, 0, ac, ac, 256);
+    }
+}
+
 /* ------------------------------------------------------------ pictures */
 static const struct { const char *name; int kind, col, on; const char *label; } CARDS[] = {
     { "ch1_on", K_CH, TC_CH1, 1, "1" }, { "ch1_off", K_CH, TC_CH1, 0, "1" },
@@ -244,7 +460,6 @@ static const struct { const char *prefix; int col; const char *label; } MARKERS[
     { "vb_ch1", TC_CH1, "1" }, { "vb_ch2", TC_CH2, "2" }, { "vb_math", TC_MATH, "M" }, { "vb_trig", TC_ACCENT, "T" },
 };
 
-#define N_OF(a) ((int)(sizeof a / sizeof a[0]))
 
 static int pui_picture(void *cv, const char *nm, int pw, int ph, int x, int y, const int *src,
                        const ui_params_t *u)
@@ -324,9 +539,17 @@ static int pui_picture(void *cv, const char *nm, int pw, int ph, int x, int y, c
                     return 1;
                 }
         }
+        if (y < BAR_H && (!strcmp(nm, "logo") || !strcmp(nm, "logo_ODM"))) {
+            RB.bx = x + src[0]; RB.by = y + src[1]; RB.bw = src[2]; RB.bh = src[3];
+            n = surfs(cv, s, 4, RB.bx, RB.by, RB.bw, RB.bh);
+            for (int k = 0; k < n; k++) rec_draw(&s[k], RB.bx, RB.by, RB.bw, RB.bh, u);
+            RB.drawn = RB.want = rec_sig();
+            return 1;
+        }
         if (y < BAR_H) {
             for (int i = 0; i < N_OF(STATES); i++)
                 if (!strcmp(nm, STATES[i].name)) {
+                    rec_state(nm);
                     uint32_t col = u->c[STATES[i].col];
                     n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
                     for (int k = 0; k < n; k++) {
@@ -481,6 +704,7 @@ HIDDEN int pui_text(void *cv, int x, int y, const char *s, int n, uint32_t *fg)
     if (!u.on) return 0;
     const card_t *c = card_at(cv, x, y + 6);
     if (is_window(cv)) {
+        if (y < BAR_H && s) rec_text(x, s, n);
         if (!c) return 0;
         if (c->kind == K_MENU || c->kind == K_VALUE) {
             /* a focused item's label: the text colour on the accent tint */
@@ -523,6 +747,16 @@ typedef int (*winv_t)(void *, const int *);
 typedef int (*wrect_t)(void *, int *);
 static winv_t g_inv;
 static void *g_main_win;
+
+/* every frame (ptheme.c's theme_tick): the record bar again when what it
+ * shows changed */
+HIDDEN void pui_frame(void)
+{
+    if (RB.want == RB.drawn || !g_main_win || !g_inv) return;
+    RB.drawn = RB.want;
+    int a[4] = { RB.bx, RB.by, RB.bw, RB.bh };
+    g_inv(g_main_win, a);
+}
 
 /* from ptheme.c's theme_tick (about once a second, phoenix's own thread,
  * while it draws the wave area): the network sign's state; when it changes

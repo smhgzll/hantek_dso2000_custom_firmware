@@ -369,9 +369,13 @@ static int skin_map(int fg, uint32_t v)
     return -1;
 }
 
-/* res/skin/def_themes.xml -> a copy with the theme's colours, or NULL */
+/* res/skin/def_themes.xml -> a copy with the theme's colours, or NULL;
+ * the scope screen's layout -> pui.c's compact copy */
+const char *pui_layout(const char *path) HIDDEN;
 HIDDEN const char *theme_skin(const char *path)
 {
+    const char *lay = pui_layout(path);
+    if (lay) return lay;
     static int made;                           /* 1 made, -1 failed */
     size_t pl = path ? strlen(path) : 0;
     if (!T.on || pl < 19 || strcmp(path + pl - 19, "skin/def_themes.xml")) return NULL;
@@ -683,9 +687,11 @@ static long long g_tick_next;
 
 /* called by phook.c's backgroud hook every frame */
 void pui_tick(void) HIDDEN;
+void pui_frame(void) HIDDEN;
 
 HIDDEN void theme_tick(void)
 {
+    pui_frame();                                /* pui.c: the record bar */
     long long t = now_us();
     if (t < g_tick_next) return;
     g_tick_next = t + 1000000;

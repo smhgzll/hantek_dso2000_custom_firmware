@@ -14,6 +14,8 @@ machine. dsomod replaces how phoenix's screen is *drawn*:
 | Measurement and cursor readouts | `Freq=15.6KHz` text | small cards: caption + value | `pui.c` |
 | Side menu | flat panel, item pictures | gradient panel, rounded item cards, value pills, accent focus with a double border, own arrows and knob sign | `pui.c` |
 | Level markers (left edge) | channel pictures | discs in the channel's colour with its number | `pui.c` |
+| Status bar layout | logo at the left, values up to x 765 (the T value is under an open side menu) | values closer together, ending at x 654, so all of them stay visible beside the side menu | `pui.c` |
+| Record bar | Hantek logo | an overview of the record where the logo was: the record, the part on the screen, the trigger | `pui.c` |
 | Network sign | none | Wi-Fi / wired sign next to the USB sign ([NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#the-network-sign-on-the-scopes-screen-090)) | `pnet.c`, `pui.c` |
 | Grid and background | stock graticule | theme grid styles, gradients | `ptheme.c` |
 | Trigger and cursor marks | white dashes, orange/green/blue marks | trigger position and level marks and lines in the accent colour; cursor lines and marks in the text colour | `ptheme.c` |
@@ -137,6 +139,40 @@ pictures shows them in the stock look rather than wrongly.
 The side menu's panel (`draw_rect` inside 667,0 133×480 in the menu's colour) gets a
 gradient, a hairline on its left and a line under the title.
 
+### Status bar layout and the record bar
+
+phoenix builds its screen from `res/layout/ia_sing_wnd_layout.xml`. While the theme's
+cards are on when phoenix starts, `util_xml_parser_create` (through `theme_skin()`) gives
+it a copy in `/tmp/dsomod-theme/` where only `xpos` and `width` of ten status bar
+elements change: the logo's box becomes 6,2 118×26, and the state badge, H, the sample
+rate, the record length, D and T follow at 130 … 654. phoenix centres each text in its
+box, and each box still holds phoenix's longest string. If any of the ten elements is not
+found exactly once, phoenix gets its own file. The layout is read only when phoenix
+starts: after Display > Renderer → Stock it stays compact until the next restart, and
+phoenix then draws its logo, cut to 118 pixels.
+
+In the logo's box `pui.c` draws an overview of the record, as bench scopes show one: a
+track for the record, a bracket for the part on the screen and a mark for the trigger (an
+arrow at the end when the trigger is outside both). It uses only what phoenix writes in
+the status bar:
+
+| Value | From |
+|---|---|
+| time a division (H) | the time text left of x 420 |
+| D, the screen's centre from the trigger | the time text right of x 420 |
+| sample rate, record length | the `Sa/s` and `pt` texts |
+| running, stopped, roll | the state badge's picture (`stop`, `roll`, the others run) |
+
+The screen is 15.4 divisions (770 pixels at 50 a division; 3850 samples at 5 MSa/s and
+50 µs a division in the emulator). While the scope runs, the record is centred on the
+screen: the FPGA's pre- and post-trigger times move with D and their sum stays
+([emu/suniv/README.md](../workspace/custom_fw/emu/suniv/README.md)), so the record is
+points ÷ rate long around D. When the scope stops, that record is kept; H and D then move
+and size the bracket over it (stopped at 5 µs a division, the bracket is 77 µs of the
+320 µs record). In roll mode the screen is the record. If phoenix started stopped, the
+record is assumed centred. The bar is drawn again only when what it shows changes:
+`theme_tick` calls `pui_frame()` each frame, which invalidates the logo's box then.
+
 After Display > Renderer changes, `pui.c` invalidates each window once
 (`anolis_window_update` hook), so the next repaint is all in one look.
 
@@ -188,7 +224,9 @@ Layout (phoenix 20250418): window 800 × 480; status bar 0,0 800×31; wave area 
 at 425 (200×38 each), the USB sign at 630,446; menu 667,0 133×480
 (`/dso/app/anolis_layout.conf`) with its items' pictures at 667, 38 + 83·i (125×72).
 phoenix calls `anolis_window_update` only when something on the window changes, so work
-that must run on its own (the network sign) runs from `theme_tick` (about once a second).
+that must run on its own runs from `theme_tick`: the network sign about once a second,
+the record bar each frame. With the theme's cards the status bar's positions differ (see
+"Status bar layout and the record bar").
 
 ## Debugging
 

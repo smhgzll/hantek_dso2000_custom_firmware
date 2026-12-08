@@ -203,6 +203,13 @@ Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
   (the Grid item's icon, the Sound item's speaker) are phoenix's, recoloured. Dialogs
   are still phoenix's drawing, in theme colours. The cursor and trigger lines keep
   phoenix's dashes and marks; only their colours follow the theme.
+* The record bar is worked out from the values phoenix shows (H, D, sample rate, record
+  length, state). That the record is centred on the screen while running comes from the
+  emulator's FPGA model; on a scope, and with record lengths other than 4K (the emulator
+  has 4K only), it is not checked yet. "4Kpt" is taken as 4000 points (the emulator's
+  record has 4064), so the bracket can be a pixel or two off.
+* The compact status bar layout is read when phoenix starts: after Display > Renderer →
+  Stock it stays until the next restart, with phoenix's logo cut to 118 pixels.
 * In phoenix's FFT view the dB grid keeps phoenix's solid lines; only their colour
   follows the theme (the theme's grid colour tinted towards its math colour), not the
   theme's grid style.

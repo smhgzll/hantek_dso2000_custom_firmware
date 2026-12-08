@@ -90,6 +90,11 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   draws its dB grid and labels in the theme's colours instead of the stock blue. The
   trigger's marks and level lines take the theme's accent colour, the cursor lines and
   cursor marks its text colour (readable on Daylight too).
+* **Record bar and a compact status bar** (with the theme's cards): where the logo was,
+  an overview of the record as bench scopes show one (the record, the part on the screen
+  and the trigger), from the H, D, sample rate and record length phoenix shows; it
+  follows zoom and position when the scope is stopped. The status bar's values sit
+  closer, so all of them stay visible beside an open side menu.
 * **Network sign**: while the scope is on Wi-Fi, its own access point or a wired/USB
   network, a small sign next to the USB sign in the bottom bar (Wi-Fi arcs by signal
   strength; a green dot when there is a default route). With or without a theme.
