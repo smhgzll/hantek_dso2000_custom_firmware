@@ -72,11 +72,11 @@ body.view .work{display:block}
 
 /* side panel */
 aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.ptabs{display:flex;border-bottom:1px solid var(--line);background:var(--panel2)}
-.ptabs button{flex:1;background:none;border:0;border-bottom:2px solid transparent;color:var(--dim);padding:9px 4px;cursor:pointer}
-.ptabs button.act{color:var(--text);border-bottom-color:var(--acc)}
-.pane{display:none;padding:10px;max-height:calc(100vh - 140px);overflow:auto}
-.pane.act{display:block}
+.ptabs,.qtabs{display:flex;border-bottom:1px solid var(--line);background:var(--panel2)}
+.ptabs button,.qtabs button{flex:1;background:none;border:0;border-bottom:2px solid transparent;color:var(--dim);padding:9px 4px;cursor:pointer}
+.ptabs button.act,.qtabs button.act{color:var(--text);border-bottom-color:var(--acc)}
+.pane,.qane{display:none;padding:10px;max-height:calc(100vh - 140px);overflow:auto}
+.pane.act,.qane.act{display:block}
 .grp{margin-bottom:12px}
 .grp h3{margin:0 0 6px;font-size:11px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.07em;display:flex;align-items:center;gap:8px}
 .grp h3 .sp{flex:1}
@@ -108,6 +108,24 @@ aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;ove
 .chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
 .chip{border:1px solid var(--line);background:var(--panel2);color:var(--dim);border-radius:999px;padding:3px 9px;cursor:pointer;font-size:12px}
 .chip.on{color:#000;background:var(--acc);border-color:var(--acc)}
+
+/* analyzer */
+.atool{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 8px}
+.atool .sp{flex:1}
+.atool select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 6px}
+.plot{position:relative;background:#000;border:1px solid var(--line);border-radius:6px;margin-bottom:10px;overflow:hidden}
+.plot canvas{display:block;width:100%;cursor:crosshair}
+#wv{height:380px}#sp{height:260px}#wf{height:180px}
+.pread{position:absolute;left:8px;bottom:22px;font:12px ui-monospace,Consolas,monospace;color:var(--text);pointer-events:none;background:rgba(0,0,0,.65);padding:0 4px}
+#stab,#ptab,.ct{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#stab td,#stab th,#ptab td,#ptab th,.ct td,.ct th{padding:4px 5px;border-bottom:1px solid #1f2733;text-align:right;font-size:12px}
+#stab th,#ptab th,.ct th{color:var(--dim);font-weight:500}
+#stab td:first-child,.ct td:first-child{text-align:left}
+.vrow{display:flex;gap:6px;align-items:center;margin-top:8px}
+.vrow b{width:24px}
+.vrow input{flex:1;min-width:0;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 7px;font:13px ui-monospace,Consolas,monospace}
+.verr{color:var(--err);font-size:12px;margin-left:80px}
+#anotes{width:100%;min-height:220px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit;resize:vertical}
 
 /* SCPI */
 .scpi{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:12px;align-items:start}
@@ -156,6 +174,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
   <span id="conn"><span class="dot" id="dot"></span><span id="conntxt">connecting</span></span>
   <nav>
     <button data-tab="scope" class="act">Scope</button>
+    <button data-tab="ana">Analyzer</button>
     <button data-tab="scpi">SCPI</button>
     <button data-tab="colors">Colors</button>
     <button data-tab="info">Info</button>
@@ -249,6 +268,63 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    </div>
    <div class="pane" id="p-gen"><div id="genbody"></div>
      <p class="note">The built-in signal generator (DSO2D models), output on the "Gen Out" connector.</p></div>
+  </aside>
+ </div>
+</section>
+
+<section id="ana">
+ <div class="work">
+  <div class="left">
+   <div class="atool">
+     <button class="btn pri" id="aread" title="Read the record from the scope's memory">Read</button>
+     <select id="aauto" title="Read again by itself while this tab is open. Each read pauses the scope's acquisition for a moment.">
+       <option value="0">Auto: off</option><option value="2000">Auto: every 2 s</option><option value="5000">Auto: every 5 s</option><option value="10000">Auto: every 10 s</option></select>
+     <select id="alim" title="A record (or zoomed window) with more points comes as a min/max overview: zoom in to get its samples">
+       <option value="100000">Samples: up to 100K</option><option value="400000" selected>Samples: up to 400K</option><option value="1000000">Samples: up to 1M</option><option value="0">Overview only</option></select>
+     <span class="note" id="ainfo">No record yet.</span><span class="sp"></span>
+     <button class="btn sm" id="acsv" title="The samples in view, as CSV">CSV</button>
+     <button class="btn sm" id="abin" title="phoenix's own record file (a new read); workspace/tools/dsomod_wave.py turns it into CSV">.bin</button>
+     <button class="btn sm" id="apng" title="The plots as a PNG image">PNG</button>
+     <button class="btn sm pri" id="arep" title="One HTML file: settings, screen, plots, values and notes (print it to PDF from the browser)">Report</button>
+   </div>
+   <div class="plot"><canvas id="wv"></canvas><div class="pread" id="wvread"></div></div>
+   <div class="atool">
+     <b class="note">FFT</b>
+     <select id="fsrc" title="Source"></select>
+     <select id="fwin" title="Window"><option value="hann">Hann</option><option value="bh4">Blackman-Harris</option><option value="flattop">Flat top</option><option value="hamming">Hamming</option><option value="rect">Rectangular</option></select>
+     <select id="favg" title="Records averaged (rms average of the spectra)"><option value="1">No averaging</option><option value="4">Average 4</option><option value="16">Average 16</option><option value="64">Average 64</option></select>
+     <select id="fscl" title="Vertical scale"><option value="db">dBV</option><option value="lin">V rms</option></select>
+     <select id="fx" title="Frequency axis"><option value="lin">Linear</option><option value="log">Log</option></select>
+     <button class="btn sm" id="fhold" title="Keep the highest level of each frequency">Max hold</button>
+     <button class="btn sm" id="fwf" title="One row per record, newest on top">Waterfall</button>
+     <button class="btn sm" id="fclr" title="Clear the average, max hold and waterfall">Reset</button>
+     <span class="note" id="finfo"></span>
+   </div>
+   <div class="plot"><canvas id="sp"></canvas><div class="pread" id="spread"></div></div>
+   <div class="plot" id="wfbox" hidden><canvas id="wf"></canvas></div>
+  </div>
+  <aside>
+   <div class="qtabs"><button data-q="tr" class="act">Values</button><button data-q="vc">Virtual</button><button data-q="nt">Notes</button></div>
+   <div class="qane act" id="q-tr">
+     <div class="grp"><h3>In view</h3><table id="stab"></table></div>
+     <div class="grp"><h3>Cursors</h3><div id="curs" class="note"></div></div>
+     <div class="grp"><h3>FFT peaks</h3><table id="ptab"></table></div>
+     <p class="note">Wheel over the waveform: zoom. Drag: move. Double-click: the whole record. Click a channel's name to hide it.
+       These values are computed here from the record in the scope's memory; the scope's own measurements are on the Scope tab.</p>
+   </div>
+   <div class="qane" id="q-vc">
+     <div id="vlist"></div>
+     <p class="note">Each virtual channel is an expression of whole records, drawn on its own scale (top right of the plot); Enter applies.
+       Names: <kbd>CH1</kbd> <kbd>CH2</kbd> (volts), <kbd>t</kbd> (s), <kbd>dt</kbd>, <kbd>fs</kbd>, <kbd>pi</kbd>, <kbd>e</kbd>, and M1–M3 above it.
+       Operators <kbd>+ - * / ^</kbd>. Functions: <kbd>abs sqrt exp ln log10 sin cos tan asin acos atan sinh cosh tanh floor ceil round sign</kbd>;
+       <kbd>min max pow atan2</kbd> (two values); <kbd>diff(x)</kbd> d/dt; <kbd>integ(x)</kbd> running integral; <kbd>avg(x, n)</kbd> moving average of n samples;
+       <kbd>lpf(x, fc)</kbd>, <kbd>hpf(x, fc)</kbd> one-pole filters (Hz); <kbd>mean rms pp</kbd> (one number).</p>
+     <p class="note">Examples: <kbd>CH1*CH2/0.1</kbd> power with a 0.1 Ω shunt on CH2; <kbd>CH1-CH2</kbd> a differential signal;
+       <kbd>integ(CH1)</kbd>; <kbd>CH1^2</kbd>. They need the samples, not the min/max overview.</p>
+   </div>
+   <div class="qane" id="q-nt"><textarea id="anotes" placeholder="Notes for the report"></textarea>
+     <p class="note">Report: one HTML file with these notes, the scope's screen, the plots, the values in view, the FFT peaks and the
+       scope's settings. Open it and print it to PDF if you need one. It holds the model and the dsomod version, not the serial number.</p></div>
   </aside>
  </div>
 </section>
@@ -653,9 +729,10 @@ async function refreshNow(list, force) {
     return a;
   } catch (e) { if (force) toast(e.message); }
 }
-let applying = 0;
+let applying = 0, depthAt = 0;                   /* depthAt: memory depth changed (the analyzer waits) */
 async function apply(c, v, list) {
   applying++;
+  if (c.hdr === ":ACQuire:POINts") depthAt = Date.now();
   try {
     await scpi(c.hdr + " " + v);
     const err = await scpi(":SYSTem:ERRor?");
@@ -979,13 +1056,14 @@ $$(".pwform").forEach(f => f.addEventListener("submit", async ev => {
 
 /* ---------------------------------------------------------------- info */
 function fmtUp(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + "d " : "") + h + "h " + m + "m"; }
-let built = false;
+let built = false, scopeVer = "";
 async function loadStatus() {
   try {
     const r = await fetch("/api/status", { cache: "no-store" });
     if (authGone(r) || !r.ok) return;
     const s = await r.json(), n = s.net || {};
     $("#model").textContent = s.model || "scope";
+    scopeVer = s.version || "";
     showGate(!!s.default_password);
     if (gated) return;
     const was = scpiOK;
@@ -1030,6 +1108,713 @@ loadStatus(); setInterval(loadStatus, 10000);
 fetch("/api/colors", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => { if (j) { slots = j.slots.map(s => Object.assign(s, { cur: s.value })); applyChanColors(); } }).catch(() => {});
 renderMeas();
 screenLoop();
+</script>
+<script>
+"use strict";
+/* ana:pure begin - no DOM below this line until "ana:pure end" (tested in node) */
+/* GET /api/wave answer (docs/WEB_API.md) */
+function dsowParse(buf) {
+  const dv = new DataView(buf);
+  if (buf.byteLength < 64 || dv.getUint32(0, true) !== 0x574f5344) throw new Error("not a waveform answer");
+  const hl = dv.getUint16(6, true), r = {
+    n: dv.getUint32(8, true), a: dv.getUint32(12, true), count: dv.getUint32(16, true), m: dv.getUint32(20, true),
+    dec: !!(dv.getUint32(24, true) & 1), fs: dv.getFloat64(28, true), tdiv: dv.getFloat64(36, true),
+    vdiv: [dv.getFloat32(44, true), dv.getFloat32(48, true)], off: [dv.getInt16(52, true), dv.getInt16(54, true)],
+    mask: dv.getUint8(56), ch: {}
+  };
+  let p = hl;
+  for (let c = 0; c < 2; c++) if (r.mask >> c & 1) { const k = r.dec ? 2 * r.m : r.m; r.ch[c + 1] = new Int8Array(buf, p, k); p += k; }
+  if (p !== buf.byteLength) throw new Error("waveform answer: " + buf.byteLength + " bytes, expected " + p);
+  return r;
+}
+/* ADC codes -> volts: 25 codes per division */
+function toVolts(r, c, codes) {
+  const o = r.off[c - 1], k = r.vdiv[c - 1] / 25, v = new Float64Array(codes.length);
+  for (let i = 0; i < codes.length; i++) v[i] = (codes[i] - o) * k;
+  return v;
+}
+
+/* FFT: radix 2, in place, length a power of two */
+const twCache = {};
+function fft(re, im) {
+  const n = re.length;
+  let tw = twCache[n];
+  if (!tw) { tw = twCache[n] = new Float64Array(n); for (let k = 0; k < n / 2; k++) { tw[2 * k] = Math.cos(-2 * Math.PI * k / n); tw[2 * k + 1] = Math.sin(-2 * Math.PI * k / n); } }
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const h = len >> 1, step = n / len;
+    for (let i = 0; i < n; i += len)
+      for (let k = 0; k < h; k++) {
+        const a = i + k, b = a + h, wr = tw[2 * k * step], wi = tw[2 * k * step + 1];
+        const tr = re[b] * wr - im[b] * wi, ti = re[b] * wi + im[b] * wr;
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+      }
+  }
+}
+const WINDOWS = {
+  hann: ["Hann", [0.5, -0.5]],
+  bh4: ["Blackman-Harris", [0.35875, -0.48829, 0.14128, -0.01168]],
+  flattop: ["Flat top", [0.21557895, -0.41663158, 0.277263158, -0.083578947, 0.006947368]],
+  hamming: ["Hamming", [0.54, -0.46]],
+  rect: ["Rectangular", [1]]
+};
+/* single-sided spectrum of x (volts) in V rms per bin: N = the largest power
+ * of two up to x.length and nmax; bin k is k * fs / N */
+function spectrum(x, win, nmax) {
+  let N = 1;
+  while (N * 2 <= x.length && N * 2 <= nmax) N *= 2;
+  if (N < 64) return null;
+  const c = WINDOWS[win][1], re = new Float64Array(N), im = new Float64Array(N);
+  let sw = 0;
+  for (let i = 0; i < N; i++) {
+    let w = 0;
+    for (let j = 0; j < c.length; j++) w += c[j] * Math.cos(2 * Math.PI * j * i / N);
+    re[i] = x[i] * w; sw += w;
+  }
+  fft(re, im);
+  const v = new Float64Array(N / 2 + 1);
+  for (let k = 0; k <= N / 2; k++) {
+    const amp = Math.hypot(re[k], im[k]) / sw;                    /* peak amplitude / 2 */
+    v[k] = k === 0 || k === N / 2 ? amp : amp * Math.SQRT2;      /* rms: 2 amp / sqrt 2 */
+  }
+  return { N, v };
+}
+const dbv = v => 20 * Math.log10(Math.max(v, 1e-12));
+/* the highest local maxima above bin 1, frequency interpolated (parabola in dB) */
+function peaks(v, f0, count, skipDC) {
+  const out = [];
+  for (let k = skipDC ? 2 : 1; k < v.length - 1; k++) {
+    if (!(v[k] > v[k - 1] && v[k] >= v[k + 1])) continue;
+    const a = dbv(v[k - 1]), b = dbv(v[k]), c = dbv(v[k + 1]), d = a - 2 * b + c;
+    const dk = d < 0 ? 0.5 * (a - c) / d : 0;
+    out.push({ f: (k + dk) * f0, db: b - 0.25 * (a - c) * dk, k });
+  }
+  out.sort((p, q) => q.db - p.db);
+  /* keep peaks at least 3 bins apart (window side lobes) */
+  const kept = [];
+  for (const p of out) { if (kept.every(q => Math.abs(q.k - p.k) > 3)) kept.push(p); if (kept.length >= count) break; }
+  return kept;
+}
+
+/* min, max, mean, rms and the frequency (rising crossings of the middle level, pp/8 hysteresis) */
+function stats(x, fs) {
+  const n = x.length;
+  if (!n) return null;
+  let lo = Infinity, hi = -Infinity, s = 0, s2 = 0;
+  for (let i = 0; i < n; i++) { const v = x[i]; if (v < lo) lo = v; if (v > hi) hi = v; s += v; s2 += v * v; }
+  const r = { min: lo, max: hi, pp: hi - lo, mean: s / n, rms: Math.sqrt(s2 / n), freq: null };
+  const mid = (hi + lo) / 2, h = (hi - lo) / 8;
+  if (h > 0 && fs > 0) {
+    let armed = false, first = -1, last = -1, cnt = 0;
+    for (let i = 1; i < n; i++) {
+      if (x[i] < mid - h) armed = true;
+      if (armed && x[i - 1] < mid && x[i] >= mid) {
+        const t = i - 1 + (mid - x[i - 1]) / (x[i] - x[i - 1]);
+        if (first < 0) first = t; else cnt++;
+        last = t; armed = false;
+      }
+    }
+    if (cnt > 0) r.freq = fs * cnt / (last - first);
+  }
+  return r;
+}
+
+/* virtual channels: an expression of whole records (docs/WEB_ANALYZER.md) */
+const VF1 = { abs: Math.abs, sqrt: Math.sqrt, exp: Math.exp, ln: Math.log, log10: Math.log10, sin: Math.sin, cos: Math.cos,
+  tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
+  floor: Math.floor, ceil: Math.ceil, round: Math.round, sign: Math.sign };
+const VF2 = { min: Math.min, max: Math.max, pow: Math.pow, atan2: Math.atan2 };
+const VFA = { diff: 1, integ: 1, avg: 2, lpf: 2, hpf: 2, mean: 1, rms: 1, pp: 1 };
+function vparse(src) {
+  const toks = [], re = /\s*(?:(\d+\.?\d*(?:[eE][-+]?\d+)?|\.\d+(?:[eE][-+]?\d+)?)|([A-Za-z_]\w*)|(\S))/gy;
+  let m;
+  while (re.lastIndex < src.length && (m = re.exec(src))) {
+    if (m[1] !== undefined) toks.push({ n: parseFloat(m[1]) });
+    else if (m[2] !== undefined) toks.push({ id: m[2] });
+    else if (m[3] !== undefined) toks.push({ op: m[3] });
+  }
+  let p = 0;
+  const peek = () => toks[p], isOp = o => toks[p] && toks[p].op === o;
+  const need = o => { if (!isOp(o)) throw new Error("'" + o + "' expected"); p++; };
+  function expr() {
+    let a = term();
+    while (isOp("+") || isOp("-")) { const o = toks[p++].op; a = { o, a, b: term() }; }
+    return a;
+  }
+  function term() {
+    let a = unary();
+    while (isOp("*") || isOp("/")) { const o = toks[p++].op; a = { o, a, b: unary() }; }
+    return a;
+  }
+  function unary() {
+    if (isOp("-")) { p++; return { o: "neg", a: unary() }; }
+    if (isOp("+")) { p++; return unary(); }
+    const a = prim();
+    if (isOp("^")) { p++; return { o: "^", a, b: unary() }; }
+    return a;
+  }
+  function prim() {
+    const t = peek();
+    if (!t) throw new Error("the expression ends too early");
+    if (t.n !== undefined) { p++; return { k: t.n }; }
+    if (t.op === "(") { p++; const e = expr(); need(")"); return e; }
+    if (t.id !== undefined) {
+      p++;
+      if (isOp("(")) {
+        p++;
+        const args = [];
+        if (!isOp(")")) { args.push(expr()); while (isOp(",")) { p++; args.push(expr()); } }
+        need(")");
+        const f = t.id.toLowerCase(), want = VF1[f] ? 1 : VF2[f] ? 2 : VFA[f];
+        if (!want) throw new Error("unknown function " + t.id);
+        if (args.length !== want) throw new Error(t.id + "() takes " + want + " argument" + (want > 1 ? "s" : ""));
+        return { f, args };
+      }
+      return { v: t.id };
+    }
+    throw new Error("unexpected '" + t.op + "'");
+  }
+  const e = expr();
+  if (p < toks.length) throw new Error("unexpected " + (toks[p].op ? "'" + toks[p].op + "'" : toks[p].id || toks[p].n));
+  return e;
+}
+/* env: { L: samples, fs, vars: { NAME: Float64Array | number } } -> Float64Array or number */
+function veval(e, env) {
+  const L = env.L, arr = x => typeof x === "number" ? null : x;
+  const map1 = (x, f) => { if (typeof x === "number") return f(x); const o = new Float64Array(L); for (let i = 0; i < L; i++) o[i] = f(x[i]); return o; };
+  const map2 = (x, y, f) => {
+    if (typeof x === "number" && typeof y === "number") return f(x, y);
+    const o = new Float64Array(L), xa = arr(x), ya = arr(y);
+    for (let i = 0; i < L; i++) o[i] = f(xa ? xa[i] : x, ya ? ya[i] : y);
+    return o;
+  };
+  const num = (x, what) => { if (typeof x !== "number") throw new Error(what + " must be a number"); return x; };
+  const vec = x => { if (typeof x === "number") { const o = new Float64Array(L); o.fill(x); return o; } return x; };
+  if (e.k !== undefined) return e.k;
+  if (e.v !== undefined) {
+    const lc = e.v.toLowerCase(), name = Object.keys(env.vars).find(k => k.toLowerCase() === lc);
+    if (!name) { if (lc === "pi") return Math.PI; if (lc === "e") return Math.E; throw new Error("unknown name " + e.v); }
+    const x = env.vars[name];
+    if (x === null) throw new Error(name + " is off");
+    return x;
+  }
+  if (e.o === "neg") return map1(veval(e.a, env), a => -a);
+  if (e.o) {
+    const a = veval(e.a, env), b = veval(e.b, env);
+    return map2(a, b, { "+": (x, y) => x + y, "-": (x, y) => x - y, "*": (x, y) => x * y, "/": (x, y) => x / y, "^": Math.pow }[e.o]);
+  }
+  const args = e.args.map(a => veval(a, env)), dt = 1 / env.fs;
+  if (VF1[e.f]) return map1(args[0], VF1[e.f]);
+  if (VF2[e.f]) return map2(args[0], args[1], VF2[e.f]);
+  const x = vec(args[0]), o = new Float64Array(L);
+  switch (e.f) {
+    case "diff":                                   /* dx/dt, central difference */
+      for (let i = 0; i < L; i++) o[i] = (x[Math.min(i + 1, L - 1)] - x[Math.max(i - 1, 0)]) / ((Math.min(i + 1, L - 1) - Math.max(i - 1, 0)) * dt || 1);
+      return o;
+    case "integ": {                                /* running integral, trapezoids */
+      let s = 0;
+      for (let i = 0; i < L; i++) { if (i) s += (x[i] + x[i - 1]) * dt / 2; o[i] = s; }
+      return o;
+    }
+    case "avg": {                                  /* moving average of n samples, centred */
+      const n = Math.max(1, Math.round(num(args[1], "avg()'s n"))), h = Math.floor(n / 2);
+      const c = new Float64Array(L + 1);
+      for (let i = 0; i < L; i++) c[i + 1] = c[i] + x[i];
+      for (let i = 0; i < L; i++) { const a = Math.max(0, i - h), b = Math.min(L, i - h + n); o[i] = (c[b] - c[a]) / (b - a); }
+      return o;
+    }
+    case "lpf": case "hpf": {                      /* one pole, corner fc (Hz) */
+      const fc = num(args[1], e.f + "()'s fc");
+      if (!(fc > 0)) throw new Error(e.f + "()'s fc must be above 0");
+      const al = 1 - Math.exp(-2 * Math.PI * fc * dt);
+      let y = x[0];
+      for (let i = 0; i < L; i++) { y += al * (x[i] - y); o[i] = e.f === "lpf" ? y : x[i] - y; }
+      return o;
+    }
+    case "mean": { let s = 0; for (let i = 0; i < L; i++) s += x[i]; return s / L; }
+    case "rms": { let s = 0; for (let i = 0; i < L; i++) s += x[i] * x[i]; return Math.sqrt(s / L); }
+    case "pp": { let lo = Infinity, hi = -Infinity; for (let i = 0; i < L; i++) { if (x[i] < lo) lo = x[i]; if (x[i] > hi) hi = x[i]; } return hi - lo; }
+  }
+  throw new Error("unknown function " + e.f);
+}
+/* ana:pure end */
+
+/* ---------------------------------------------------------------- analyzer */
+const A = { rec: null, view: null, tr: [], reading: false, seq: 0, curA: null, curB: null, hover: null,
+            specs: [], hold: null, spKey: "", spec: null, peaks: [], wfSeq: -1 };
+const VCOL = ["#4dd0e1", "#ffb74d", "#aed581", "#ce93d8"];
+const FFT_MAX = 262144;
+const cssv = k => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+let vch = store.get("vch", [{ on: false, src: "CH1-CH2" }, { on: false, src: "CH1*CH2" }, { on: false, src: "integ(CH1)" }, { on: false, src: "lpf(CH1, 1000)" }]);
+let trOn = store.get("tron", {});
+const nice125 = x => { const e = Math.pow(10, Math.floor(Math.log10(x))), m = x / e; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e; };
+function fitCanvas(cv) {
+  const d = window.devicePixelRatio || 1, w = Math.max(1, Math.round(cv.clientWidth * d)), h = Math.max(1, Math.round(cv.clientHeight * d));
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  return [w, h, d];
+}
+function label(g, txt, x, y, d, col, right) {           /* text on a dark box; y = baseline */
+  const w = g.measureText(txt).width;
+  if (right) x -= w;
+  g.fillStyle = "rgba(0,0,0,.72)"; g.fillRect(x - 3 * d, y - 11 * d, w + 6 * d, 14 * d);
+  g.fillStyle = col; g.fillText(txt, x, y);
+}
+function grid(g, W, H, nx, ny, d) {
+  g.fillStyle = "#3a4250";
+  for (let i = 1; i < nx; i++) { const x = Math.round(W * i / nx); for (let y = 0; y < H; y += 4 * d) g.fillRect(x, y, d, d); }
+  for (let i = 1; i < ny; i++) { const y = Math.round(H * i / ny); for (let x = 0; x < W; x += 4 * d) g.fillRect(x, y, d, d); }
+  g.strokeStyle = "#2a3342"; g.lineWidth = d; g.strokeRect(0, 0, W, H);
+}
+
+/* traces of the record: CH1, CH2 (volts) and the virtual channels M1..M4 */
+function buildTraces() {
+  const r = A.rec;
+  A.tr = [];
+  if (!r) return;
+  const vars = { CH1: null, CH2: null, t: null, dt: 1 / r.fs, fs: r.fs };
+  for (const c of [1, 2]) {
+    const codes = r.ch[c];
+    if (!codes) continue;
+    const id = "CH" + c, t = { id, color: cssv("--c" + c) || "#ff0", unit: "V", scale: r.vdiv[c - 1], dec: r.dec, on: trOn[id] !== false,
+      div: v => v / r.vdiv[c - 1] + r.off[c - 1] / 25, lab: eng(r.vdiv[c - 1], "V", 3) + "/div" };
+    if (r.dec) {
+      const v = toVolts(r, c, codes);
+      t.lo = new Float64Array(r.m); t.hi = new Float64Array(r.m);
+      for (let j = 0; j < r.m; j++) { t.lo[j] = v[2 * j]; t.hi[j] = v[2 * j + 1]; }
+    } else vars[id] = t.v = toVolts(r, c, codes);
+    A.tr.push(t);
+  }
+  if (!r.dec) { vars.t = new Float64Array(r.m); for (let i = 0; i < r.m; i++) vars.t[i] = (r.a + i) / r.fs; }
+  vch.forEach((v, i) => {
+    const id = "M" + (i + 1);
+    v.err = "";
+    vars[id] = null;
+    if (!v.on || !v.src.trim()) return;
+    if (r.dec) { v.err = "needs the samples, not the min/max overview: zoom in"; return; }
+    try {
+      let y = veval(vparse(v.src), { L: r.m, fs: r.fs, vars });
+      if (typeof y === "number") y = new Float64Array(r.m).fill(y);
+      vars[id] = y;
+      let lo = Infinity, hi = -Infinity;
+      for (let k = 0; k < y.length; k++) if (isFinite(y[k])) { if (y[k] < lo) lo = y[k]; if (y[k] > hi) hi = y[k]; }
+      if (!isFinite(lo)) { lo = -1; hi = 1; }
+      const sc = nice125(Math.max(hi - lo, Math.abs(hi) * 1e-6, 1e-12) / 8), ctr = Math.round((hi + lo) / 2 / sc) * sc;
+      A.tr.push({ id, color: VCOL[i], unit: "", v: y, virt: true, scale: sc, on: trOn[id] !== false, div: x => (x - ctr) / sc,
+        lab: eng(sc, "", 3) + "/div" + (ctr ? ", centre " + eng(ctr, "", 3) : "") });
+    } catch (e) { v.err = e.message; }
+  });
+  renderVch(false);
+  const fsel = $("#fsrc"), was = fsel.value || store.get("fsrc", "CH1");
+  fsel.innerHTML = A.tr.map(t => '<option value="' + t.id + '">' + t.id + "</option>").join("");
+  if (A.tr.some(t => t.id === was)) fsel.value = was;
+}
+/* the trace's samples [i0, i1) of the record that this answer covers */
+function cover(i0, i1) {
+  const r = A.rec;
+  return [Math.max(Math.floor(i0), r.a), Math.min(Math.ceil(i1), r.a + r.count)];
+}
+function traceAt(t, i) {                              /* value at sample i (interpolated), or null */
+  const r = A.rec;
+  if (t.dec || i < r.a || i > r.a + r.count - 1) return null;
+  const k = i - r.a, k0 = Math.floor(k), f = k - k0;
+  return k0 + 1 < t.v.length ? t.v[k0] * (1 - f) + t.v[k0 + 1] * f : t.v[k0];
+}
+
+function drawWave() {
+  const cv = $("#wv"), [W, H, d] = fitCanvas(cv), g = cv.getContext("2d"), r = A.rec;
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  grid(g, W, H, 10, 10, d);
+  g.font = (11 * d) + "px ui-monospace,Consolas,monospace";
+  if (!r) { g.fillStyle = "#8a93a3"; g.fillText("No record yet: press Read.", 12 * d, 22 * d); return; }
+  const [x0, x1] = A.view, spp = (x1 - x0) / W, X = i => (i - x0) / (x1 - x0) * W, Y = dv => H / 2 - dv * H / 10;
+  for (const t of A.tr) {
+    if (!t.on) continue;
+    g.strokeStyle = t.color; g.lineWidth = 1.25 * d; g.beginPath();
+    let started = false;
+    const pt = (x, y) => { if (started) g.lineTo(x, y); else { g.moveTo(x, y); started = true; } };
+    if (t.dec) {
+      for (let j = 0; j < r.m; j++) {
+        const s = r.a + j * r.count / r.m, e = r.a + (j + 1) * r.count / r.m;
+        if (e < x0 || s > x1) continue;
+        const x = X((s + e) / 2);
+        pt(x, Y(t.div(t.hi[j]))); pt(x, Y(t.div(t.lo[j])));
+      }
+    } else if (spp > 1) {
+      const [c0, c1] = cover(x0, x1);
+      for (let px = Math.max(0, Math.floor(X(c0))); px < W; px++) {
+        const s = Math.max(c0, Math.floor(x0 + px * spp)), e = Math.min(c1, Math.floor(x0 + (px + 1) * spp));
+        if (s >= c1) break;
+        if (e <= s) continue;
+        let lo = Infinity, hi = -Infinity;
+        for (let i = s; i < e; i++) { const v = t.v[i - r.a]; if (v < lo) lo = v; if (v > hi) hi = v; }
+        if (!isFinite(lo)) continue;
+        pt(px, Y(t.div(hi))); if (lo !== hi) pt(px, Y(t.div(lo)));
+      }
+    } else {
+      const [c0, c1] = cover(x0 - 1, x1 + 1);
+      for (let i = c0; i < c1; i++) { const v = t.v[i - r.a]; if (isFinite(v)) pt(X(i), Y(t.div(v))); }
+    }
+    g.stroke();
+  }
+  const cur = (i, lab) => {
+    if (i === null) return;
+    const x = Math.round(X(i));
+    g.fillStyle = "#e6e9ef"; for (let y = 0; y < H; y += 6 * d) g.fillRect(x, y, d, 3 * d);
+    g.fillText(lab, x + 4 * d, H - 6 * d);
+  };
+  cur(A.curA, "A"); cur(A.curB, "B");
+  label(g, eng((x1 - x0) / 10 / r.fs, "s", 3) + "/div   " + eng(r.fs, "Sa/s", 4) + (r.dec ? "   min/max overview" : ""), 8 * d, 15 * d, d, "#e6e9ef");
+  let ly = 15 * d;
+  for (const t of A.tr) if (t.on) { label(g, t.id + "  " + t.lab, W - 8 * d, ly, d, t.color, true); ly += 15 * d; }
+}
+
+function viewStats() {
+  const r = A.rec, rows = [];
+  if (!r) { $("#stab").innerHTML = ""; return; }
+  const [c0, c1] = cover(A.view[0], A.view[1]);
+  for (const t of A.tr) {
+    let s = null;
+    if (t.dec) {
+      let lo = Infinity, hi = -Infinity;
+      for (let j = 0; j < r.m; j++) { const a = r.a + j * r.count / r.m; if (a + r.count / r.m < A.view[0] || a > A.view[1]) continue; lo = Math.min(lo, t.lo[j]); hi = Math.max(hi, t.hi[j]); }
+      if (isFinite(lo)) s = { min: lo, max: hi, pp: hi - lo, mean: null, rms: null, freq: null };
+    } else if (c1 > c0) s = stats(t.v.subarray(c0 - r.a, c1 - r.a), r.fs);
+    rows.push([t, s]);
+  }
+  const u = t => t.unit, cell = (v, unit, s) => "<td>" + esc(v === null || v === undefined ? "—" : eng(Math.abs(v) < 1e-6 * s.pp ? 0 : v, unit)) + "</td>";
+  $("#stab").innerHTML = "<tr><th></th><th>Vpp</th><th>RMS</th><th>Mean</th><th>Freq</th></tr>" + rows.map(([t, s]) =>
+    '<tr><td><button class="chip' + (t.on ? " on" : "") + '" data-tr="' + t.id + '" style="' + (t.on ? "background:" + t.color + ";border-color:" + t.color : "color:" + t.color) + '">' + t.id + "</button></td>" +
+    (s ? cell(s.pp, u(t), s) + cell(s.rms, u(t), s) + cell(s.mean, u(t), s) + cell(s.freq, "Hz", s) : '<td colspan="4" class="note">—</td>') + "</tr>").join("");
+  $$("#stab [data-tr]").forEach(b => b.addEventListener("click", () => {
+    const t = A.tr.find(x => x.id === b.dataset.tr);
+    t.on = !t.on; trOn[t.id] = t.on; store.set("tron", trOn); drawWave(); viewStats();
+  }));
+  curText();
+}
+function curText() {
+  const r = A.rec, el = $("#curs");
+  if (!r || (A.curA === null && A.curB === null)) { el.innerHTML = "Click the waveform: cursor A. Shift+click: cursor B."; return; }
+  const tt = i => i === null ? "—" : eng(i / r.fs, "s", 5);
+  let h = "<table class='ct'><tr><th></th><th>A</th><th>B</th><th>B−A</th></tr><tr><td>t</td><td>" + tt(A.curA) + "</td><td>" + tt(A.curB) + "</td><td>" +
+    (A.curA !== null && A.curB !== null ? eng((A.curB - A.curA) / r.fs, "s", 5) + "<br>" + eng(r.fs / Math.abs(A.curB - A.curA || NaN), "Hz", 5) : "—") + "</td></tr>";
+  for (const t of A.tr) {
+    if (!t.on || t.dec) continue;
+    const a = A.curA === null ? null : traceAt(t, A.curA), b = A.curB === null ? null : traceAt(t, A.curB);
+    h += '<tr><td style="color:' + t.color + '">' + t.id + "</td><td>" + esc(eng(a, t.unit)) + "</td><td>" + esc(eng(b, t.unit)) + "</td><td>" + esc(a !== null && b !== null ? eng(b - a, t.unit) : "—") + "</td></tr>";
+  }
+  el.innerHTML = h + "</table>";
+}
+
+/* spectrum of the FFT source over the view; a new record adds to the average */
+function updateFFT(newRec) {
+  const r = A.rec, src = $("#fsrc").value, t = A.tr.find(x => x.id === src), info = $("#finfo");
+  A.spec = null; A.peaks = [];
+  if (!r || !t) { info.textContent = ""; drawSpec(); return; }
+  if (t.dec) { info.textContent = "needs the samples: zoom in, or raise the sample limit"; drawSpec(); return; }
+  const [c0, c1] = cover(A.view[0], A.view[1]), s = c1 - c0 >= 64 ? spectrum(t.v.subarray(c0 - r.a, c1 - r.a), $("#fwin").value, FFT_MAX) : null;
+  if (!s) { info.textContent = "fewer than 64 samples in view"; drawSpec(); return; }
+  const key = [src, $("#fwin").value, s.N, r.fs].join("|"), K = +$("#favg").value;
+  if (key !== A.spKey) { A.specs = []; A.hold = null; clearWf(); A.spKey = key; }
+  if (newRec || !A.specs.length) A.specs.push(s.v); else A.specs[A.specs.length - 1] = s.v;
+  while (A.specs.length > K) A.specs.shift();
+  const n = s.v.length, v = new Float64Array(n);
+  for (const sp of A.specs) for (let k = 0; k < n; k++) v[k] += sp[k] * sp[k];
+  for (let k = 0; k < n; k++) v[k] = Math.sqrt(v[k] / A.specs.length);
+  if ($("#fhold").classList.contains("pri")) { if (!A.hold || A.hold.length !== n) A.hold = v.slice(); else for (let k = 0; k < n; k++) A.hold[k] = Math.max(A.hold[k], v[k]); }
+  A.spec = { v, N: s.N, f0: r.fs / s.N, fs: r.fs, color: t.color };
+  A.peaks = peaks(v, A.spec.f0, 6, true);
+  info.textContent = s.N + " points, " + eng(A.spec.f0, "Hz", 4) + " per bin" + (A.specs.length > 1 ? ", " + A.specs.length + " averaged" : "") + (c1 - c0 > s.N ? " (first " + s.N + " of " + (c1 - c0) + " samples)" : "");
+  $("#ptab").innerHTML = A.peaks.length ? "<tr><th>Frequency</th><th>Level</th><th>vs. first</th></tr>" + A.peaks.map(p => "<tr><td>" + esc(eng(p.f, "Hz", 6)) + "</td><td>" + p.db.toFixed(2) + " dBV</td><td>" + (p.db - A.peaks[0].db).toFixed(1) + " dB</td></tr>").join("") : "";
+  if (newRec && $("#fwf").classList.contains("pri") && A.seq !== A.wfSeq) { A.wfSeq = A.seq; wfRow(); }
+  drawSpec();
+}
+function specAxes(W, H) {
+  const sp = A.spec, log = $("#fx").value === "log", db = $("#fscl").value === "db", ny = sp.fs / 2;
+  const fa = log ? sp.f0 : 0, fb = ny;
+  const fx = f => log ? Math.log(f / fa) / Math.log(fb / fa) * W : f / fb * W, xf = x => log ? fa * Math.pow(fb / fa, x / W) : x / W * fb;
+  let top, bot;
+  const v = A.hold || sp.v;
+  let mx = 0; for (let k = 1; k < v.length; k++) if (v[k] > mx) mx = v[k];
+  if (db) { top = Math.ceil((dbv(mx) + 5) / 10) * 10; bot = top - 100; } else { top = nice125(mx * 1.1 || 1e-3) * 1.0; bot = 0; }
+  const lv = x => db ? dbv(x) : x, y = val => H - (lv(val) - bot) / (top - bot) * H;
+  return { log, db, fx, xf, y, top, bot, fa, fb };
+}
+function drawSpec() {
+  const cv = $("#sp"), [W, H, d] = fitCanvas(cv), g = cv.getContext("2d"), sp = A.spec;
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  grid(g, W, H, 10, 10, d);
+  g.font = (11 * d) + "px ui-monospace,Consolas,monospace";
+  if (!sp) return;
+  const ax = specAxes(W, H), n = sp.v.length;
+  const line = (v, col, wd) => {
+    g.strokeStyle = col; g.lineWidth = wd * d; g.beginPath();
+    let px = -1, best = -Infinity, first = true;
+    const flush = () => { if (px < 0) return; const yy = Math.min(H, ax.y(best)); if (first) { g.moveTo(px, yy); first = false; } else g.lineTo(px, yy); };
+    for (let k = ax.log ? 1 : 0; k < n; k++) {
+      const x = Math.round(ax.fx(k * sp.f0));
+      if (x !== px) { flush(); px = x; best = -Infinity; }
+      if (v[k] > best) best = v[k];
+    }
+    flush(); g.stroke();
+  };
+  if (A.hold) line(A.hold, "#5a6475", 1);
+  line(sp.v, sp.color, 1.25);
+  g.fillStyle = "#e6e9ef";
+  A.peaks.forEach((p, i) => { const x = ax.fx(p.f), yy = ax.y(Math.pow(10, p.db / 20)); g.fillStyle = "#e6e9ef"; g.fillRect(x - 2 * d, yy - 2 * d, 4 * d, 4 * d); if (i < 3) label(g, eng(p.f, "Hz", 4), x + 6 * d, Math.max(30 * d, yy - 4 * d), d, "#e6e9ef"); });
+  label(g, ax.db ? ax.top + " dBV top, 10 dB/div" : eng(ax.top, "V", 3) + " rms top", 8 * d, 15 * d, d, "#c3c9d4");
+  label(g, ax.log ? eng(ax.fa, "Hz", 3) + " … " + eng(ax.fb, "Hz", 3) + " (log)" : "0 … " + eng(ax.fb, "Hz", 4) + ", " + eng(ax.fb / 10, "Hz", 3) + "/div", 8 * d, H - 6 * d, d, "#c3c9d4");
+}
+/* waterfall: one row per record, newest on top */
+function wfColor(t) {
+  t = Math.max(0, Math.min(1, t));
+  const st = [[0, 0, 0, 0], [0.25, 20, 30, 140], [0.5, 0, 170, 200], [0.75, 245, 210, 40], [1, 255, 60, 40]];
+  for (let i = 1; i < st.length; i++) if (t <= st[i][0]) { const a = st[i - 1], b = st[i], f = (t - a[0]) / (b[0] - a[0]); return [0, 1, 2].map(k => Math.round(a[k + 1] + (b[k + 1] - a[k + 1]) * f)); }
+  return [255, 60, 40];
+}
+function clearWf() { const cv = $("#wf"), g = cv.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, cv.width, cv.height); }
+function wfRow() {
+  const cv = $("#wf"), sp = A.spec;
+  if (!sp) return;
+  const d = window.devicePixelRatio || 1, W = Math.max(1, Math.round(cv.clientWidth * d)), H = Math.max(1, Math.round(cv.clientHeight * d));
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; clearWf(); }
+  const g = cv.getContext("2d"), rh = Math.max(4, Math.round(4 * d)), ax = specAxes(W, 100), n = sp.v.length;
+  g.drawImage(cv, 0, rh);
+  const row = g.createImageData(W, 1), col = new Float64Array(W).fill(-1);
+  for (let k = ax.log ? 1 : 0; k < n; k++) { const x = Math.round(ax.fx(k * sp.f0)); if (x >= 0 && x < W && sp.v[k] > col[x]) col[x] = sp.v[k]; }
+  let lastv = 0;
+  for (let x = 0; x < W; x++) {
+    const v = col[x] >= 0 ? (lastv = col[x]) : lastv, t = ax.db ? (dbv(v) - ax.bot) / (ax.top - ax.bot) : v / ax.top, c = wfColor(t);
+    row.data.set([c[0], c[1], c[2], 255], 4 * x);
+  }
+  for (let y = 0; y < rh; y++) g.putImageData(row, 0, y);
+}
+
+function redraw(newRec) {
+  drawWave(); viewStats(); updateFFT(!!newRec);
+}
+let viewT = 0;
+function viewChanged() {
+  clearTimeout(viewT);
+  viewT = setTimeout(() => {
+    redraw(false);
+    const r = A.rec;
+    if (r && (r.dec || A.view[0] < r.a - 0.5 || A.view[1] > r.a + r.count + 0.5) && +$("#alim").value > 0) readRec();
+  }, 250);
+  drawWave();
+}
+
+async function readRec() {
+  if (A.reading || gated) return;
+  A.reading = true;
+  const lim = +$("#alim").value, W = $("#wv").width || 1000, pts = Math.min(65536, Math.max(256, W));
+  const r0 = A.rec, zoomed = r0 && A.view && (A.view[0] > 0 || A.view[1] < r0.n);
+  let q = "pts=" + pts + "&max=" + lim;
+  if (zoomed && r0.n > lim) q += "&a=" + Math.max(0, Math.floor(A.view[0])) + "&b=" + Math.min(r0.n, Math.ceil(A.view[1]));
+  $("#ainfo").textContent = "reading the record…";
+  try {
+    const t0 = performance.now(), res = await fetch("/api/wave?" + q, { cache: "no-store" });
+    if (authGone(res)) return;
+    if (!res.ok) throw new Error((await res.text()).trim() || "HTTP " + res.status);
+    const r = dsowParse(await res.arrayBuffer()), ms = Math.round(performance.now() - t0);
+    if (!r0 || r0.n !== r.n || Math.abs(r0.fs - r.fs) > 1e-6 * r.fs || !A.view) { A.view = [0, r.n]; A.curA = A.curB = null; }
+    A.rec = r; A.seq++;
+    const chs = [1, 2].filter(c => r.ch[c]).map(c => "CH" + c).join("+");
+    $("#ainfo").textContent = chs + ", " + r.n.toLocaleString("en") + " points each, " + eng(r.fs, "Sa/s", 4) +
+      (r.count < r.n ? ", samples " + r.a.toLocaleString("en") + "–" + (r.a + r.count).toLocaleString("en") : "") +
+      (r.dec ? ", min/max overview" : "") + " · " + new Date().toLocaleTimeString() + ", " + ms + " ms (scope " + res.headers.get("X-Wave-Ms") + " ms)";
+    buildTraces(); redraw(true);
+  } catch (e) { $("#ainfo").textContent = "Read failed: " + e.message; }
+  finally { A.reading = false; }
+}
+
+/* wave plot mouse: wheel zoom, drag move, click cursors, double-click whole record */
+(function () {
+  const cv = $("#wv");
+  let drag = null;
+  const sampleAt = ev => { const b = cv.getBoundingClientRect(); return A.view[0] + (ev.clientX - b.left) / b.width * (A.view[1] - A.view[0]); };
+  cv.addEventListener("wheel", ev => {
+    if (!A.rec) return;
+    ev.preventDefault();
+    const n = A.rec.n, s = sampleAt(ev), f = ev.deltaY < 0 ? 1 / 1.25 : 1.25;
+    let span = Math.min(n, Math.max(10, (A.view[1] - A.view[0]) * f)), a = s - (s - A.view[0]) * span / (A.view[1] - A.view[0]);
+    a = Math.max(0, Math.min(n - span, a));
+    A.view = [a, a + span]; viewChanged();
+  }, { passive: false });
+  cv.addEventListener("mousedown", ev => { if (A.rec) drag = { x: ev.clientX, v: A.view.slice(), moved: false }; });
+  window.addEventListener("mousemove", ev => {
+    if (drag) {
+      const b = cv.getBoundingClientRect(), dx = ev.clientX - drag.x;
+      if (Math.abs(dx) > 3) drag.moved = true;
+      if (!drag.moved) return;
+      const span = drag.v[1] - drag.v[0], n = A.rec.n;
+      let a = drag.v[0] - dx / b.width * span;
+      a = Math.max(0, Math.min(n - span, a));
+      A.view = [a, a + span]; viewChanged();
+    } else if (ev.target === cv && A.rec) {
+      const i = sampleAt(ev), r = A.rec;
+      $("#wvread").textContent = eng(i / r.fs, "s", 5) + "  " + A.tr.filter(t => t.on && !t.dec).map(t => t.id + " " + eng(traceAt(t, i), t.unit, 4)).join("  ");
+    }
+  });
+  window.addEventListener("mouseup", ev => {
+    if (!drag) return;
+    const moved = drag.moved;
+    drag = null;
+    if (moved || ev.target !== cv) return;
+    const i = sampleAt(ev);
+    if (ev.shiftKey) A.curB = i; else A.curA = i;
+    drawWave(); curText();
+  });
+  cv.addEventListener("mouseleave", () => { $("#wvread").textContent = ""; });
+  cv.addEventListener("dblclick", () => {
+    if (!A.rec) return;
+    A.view = [0, A.rec.n]; A.curA = A.curB = null; viewChanged(); curText();
+  });
+  $("#sp").addEventListener("mousemove", ev => {
+    if (!A.spec) return;
+    const b = ev.target.getBoundingClientRect(), d = window.devicePixelRatio || 1, ax = specAxes(b.width * d, b.height * d), f = ax.xf((ev.clientX - b.left) * d);
+    const k = Math.max(0, Math.min(A.spec.v.length - 1, Math.round(f / A.spec.f0)));
+    $("#spread").textContent = eng(k * A.spec.f0, "Hz", 5) + "  " + dbv(A.spec.v[k]).toFixed(2) + " dBV (" + eng(A.spec.v[k], "V", 4) + " rms)";
+  });
+  $("#sp").addEventListener("mouseleave", () => { $("#spread").textContent = ""; });
+})();
+
+/* virtual channels */
+function renderVch(full) {
+  const box = $("#vlist");
+  if (full || !box.children.length) {
+    box.innerHTML = vch.map((v, i) => '<div class="vrow"><button class="tog' + (v.on ? " on" : "") + '" data-i="' + i + '" title="On / off"></button>' +
+      '<b style="color:' + VCOL[i] + '">M' + (i + 1) + '</b><input type="text" spellcheck="false" data-i="' + i + '" value="' + esc(v.src) + '"></div><div class="verr" id="verr' + i + '"></div>').join("");
+    $$("#vlist .tog").forEach(b => b.addEventListener("click", () => { const v = vch[+b.dataset.i]; v.on = !v.on; b.classList.toggle("on", v.on); vchChanged(); }));
+    $$("#vlist input").forEach(inp => {
+      const go = () => { vch[+inp.dataset.i].src = inp.value; vch[+inp.dataset.i].on = true; renderVch(true); vchChanged(); };
+      inp.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+      inp.addEventListener("change", go);
+    });
+  }
+  vch.forEach((v, i) => { const e = $("#verr" + i); if (e) e.textContent = v.err || ""; });
+}
+function vchChanged() { store.set("vch", vch.map(v => ({ on: v.on, src: v.src }))); buildTraces(); redraw(false); }
+
+/* exports */
+function stamp() { const d = new Date(), z = n => String(n).padStart(2, "0"); return d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + "_" + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds()); }
+function download(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+$("#acsv").addEventListener("click", () => {
+  const r = A.rec;
+  if (!r) return toast("Read a record first.");
+  const [c0, c1] = cover(A.view[0], A.view[1]), tr = A.tr, out = [];
+  if (r.dec) {
+    out.push("time_s," + tr.map(t => t.id + "_min_V," + t.id + "_max_V").join(","));
+    for (let j = 0; j < r.m; j++) { const s = r.a + j * r.count / r.m; if (s < c0 - r.count / r.m || s > c1) continue; out.push((s / r.fs).toPrecision(9) + "," + tr.map(t => t.lo[j].toPrecision(5) + "," + t.hi[j].toPrecision(5)).join(",")); }
+  } else {
+    out.push("time_s," + tr.map(t => t.id + (t.virt ? "" : "_V")).join(","));
+    for (let i = c0; i < c1; i++) out.push((i / r.fs).toPrecision(9) + "," + tr.map(t => +t.v[i - r.a].toPrecision(6)).join(","));
+  }
+  download(new Blob([out.join("\n") + "\n"], { type: "text/csv" }), "dsomod_" + stamp() + ".csv");
+});
+$("#abin").addEventListener("click", async () => {
+  toast("Reading the record…");
+  try {
+    const res = await fetch("/api/wave?fmt=raw", { cache: "no-store" });
+    if (authGone(res)) return;
+    if (!res.ok) throw new Error((await res.text()).trim() || "HTTP " + res.status);
+    const b = await res.blob();
+    if (b.size !== +res.headers.get("Content-Length")) throw new Error("the read ended early");
+    download(b, "dsomod_wave_" + stamp() + ".bin");
+  } catch (e) { toast("Read failed: " + e.message); }
+});
+function plotsPng() {
+  const cs = [$("#wv"), $("#sp")].concat($("#wfbox").hidden ? [] : [$("#wf")]), W = Math.max(...cs.map(c => c.width)), pad = 6;
+  const out = document.createElement("canvas");
+  out.width = W; out.height = cs.reduce((s, c) => s + c.height + pad, 0);
+  const g = out.getContext("2d"); g.fillStyle = "#0b0e13"; g.fillRect(0, 0, out.width, out.height);
+  let y = 0; for (const c of cs) { g.drawImage(c, 0, y); y += c.height + pad; }
+  return out;
+}
+$("#apng").addEventListener("click", () => plotsPng().toBlob(b => download(b, "dsomod_" + stamp() + ".png"), "image/png"));
+
+/* controls */
+$("#aread").addEventListener("click", () => readRec());
+["#fwin", "#favg", "#fscl", "#fx"].forEach(s => $(s).addEventListener("change", () => { store.set(s.slice(1), $(s).value); A.specs = []; A.hold = null; clearWf(); updateFFT(false); }));
+$("#fsrc").addEventListener("change", () => { store.set("fsrc", $("#fsrc").value); updateFFT(false); });
+["#fwin", "#favg", "#fscl", "#fx", "#aauto", "#alim"].forEach(s => { const v = store.get(s.slice(1), null); if (v !== null && [...$(s).options].some(o => o.value === v)) $(s).value = v; });
+$("#aauto").addEventListener("change", () => store.set("aauto", $("#aauto").value));
+$("#alim").addEventListener("change", () => { store.set("alim", $("#alim").value); if (A.rec) readRec(); });
+$("#fhold").addEventListener("click", () => { $("#fhold").classList.toggle("pri"); A.hold = null; updateFFT(false); });
+$("#fwf").addEventListener("click", () => { const on = $("#fwf").classList.toggle("pri"); $("#wfbox").hidden = !on; if (on) { clearWf(); A.wfSeq = -1; } });
+$("#fclr").addEventListener("click", () => { A.specs = []; A.hold = null; clearWf(); updateFFT(false); });
+$$(".qtabs button").forEach(b => b.addEventListener("click", () => {
+  $$(".qtabs button").forEach(x => x.classList.toggle("act", x === b));
+  $$(".qane").forEach(p => p.classList.toggle("act", p.id === "q-" + b.dataset.q));
+}));
+window.addEventListener("resize", () => { if ($("#ana").classList.contains("act")) { drawWave(); drawSpec(); } });
+(async function anaLoop() {
+  for (;;) {
+    const ms = +$("#aauto").value;
+    if (ms && $("#ana").classList.contains("act") && !document.hidden && !gated && Date.now() - depthAt > 5000) await readRec();
+    await sleep(ms || 1000);
+  }
+})();
+renderVch(true);
+
+/* report: one HTML file with the settings, the screen, the plots, the values and the notes */
+const REPORT_Q = [["Time/div", ":TIMebase:SCALe?", "s"], ["Horizontal position", ":TIMebase:POSition?", "s"], ["Memory depth", ":ACQuire:POINts?", ""],
+  ["Acquire mode", ":ACQuire:TYPE?"], ["Sample rate", ":ACQuire:SRATe?", "Sa/s"], ["Trigger sweep", ":TRIGger:SWEep?"], ["Trigger source", ":TRIGger:EDGe:SOURce?"],
+  ["Trigger slope", ":TRIGger:EDGe:SLOPe?"], ["Trigger level", ":TRIGger:EDGe:LEVel?", "V"]];
+for (const c of [1, 2]) REPORT_Q.push(["CH" + c, ":CHANnel" + c + ":DISPlay?", "on"], ["CH" + c + " volts/div", ":CHANnel" + c + ":SCALe?", "V"],
+  ["CH" + c + " offset", ":CHANnel" + c + ":OFFSet?", "V"], ["CH" + c + " coupling", ":CHANnel" + c + ":COUPling?"], ["CH" + c + " probe", ":CHANnel" + c + ":PROBe?", "x"]);
+const REPORT_GEN = [["Generator output", ":DDS:SWITch?", "on"], ["Generator wave", ":DDS:TYPE?"], ["Generator frequency", ":DDS:FREQ?", "Hz"],
+  ["Generator amplitude", ":DDS:AMP?", "V"], ["Generator offset", ":DDS:OFFSet?", "V"]];
+function rleCanvas(buf) {
+  const dv = new DataView(buf), w = dv.getUint16(0, true), h = dv.getUint16(2, true), c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const g = c.getContext("2d"), img = g.createImageData(w, h), px = new Uint32Array(img.data.buffer), end = w * h;
+  for (let p = 8, o = 0; p + 3 < buf.byteLength && o < end; p += 4) { const n = dv.getUint16(p, true); px.fill(LUT[dv.getUint16(p + 2, true)], o, Math.min(o + n, end)); o += n; }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+async function makeReport() {
+  const r = A.rec;
+  if (!r) return toast("Read a record first.");
+  toast("Making the report…");
+  const qs = REPORT_Q.concat(isD ? REPORT_GEN : []);
+  let ans = [];
+  try { ans = await scpiBatch(qs.map(q => q[1])); } catch (e) { ans = []; }
+  let shot = "";
+  try { const res = await fetch("/api/screen", { cache: "no-store" }); if (res.ok) shot = rleCanvas(await res.arrayBuffer()).toDataURL("image/png"); } catch (e) { /* no screen */ }
+  const fmt = (a, unit) => a === null || a === undefined ? "—" : unit === "on" ? (/^(1|ON)$/i.test(a.trim()) ? "on" : "off") :
+    unit !== undefined && /^[-+\d.eE]+$/.test(a.trim()) ? (unit === "" ? String(+a) : unit === "x" ? +a + "×" : eng(parseFloat(a), unit, 5)) : a;
+  const rows = qs.map((q, i) => "<tr><th>" + esc(q[0]) + "</th><td>" + esc(fmt(ans[i], q[2])) + "</td></tr>").join("");
+  const [c0, c1] = cover(A.view[0], A.view[1]);
+  const vals = A.tr.map(t => {
+    const s = t.dec ? null : c1 > c0 ? stats(t.v.subarray(c0 - r.a, c1 - r.a), r.fs) : null;
+    const cl = v => "<td>" + esc(s ? eng(Math.abs(v) < 1e-6 * s.pp ? 0 : v, t.unit) : "—") + "</td>";
+    return "<tr><th>" + t.id + "</th>" + (s ? cl(s.pp) + cl(s.rms) + cl(s.mean) + cl(s.min) + cl(s.max) + "<td>" + esc(eng(s.freq, "Hz", 6)) + "</td>" : '<td colspan="6">— (min/max overview)</td>') + "</tr>";
+  }).join("");
+  const virt = vch.map((v, i) => v.on && v.src.trim() ? "<tr><th>M" + (i + 1) + "</th><td><code>" + esc(v.src) + "</code>" + (v.err ? " — " + esc(v.err) : "") + "</td></tr>" : "").join("");
+  const pk = A.peaks.map(p => "<tr><td>" + esc(eng(p.f, "Hz", 6)) + "</td><td>" + p.db.toFixed(2) + " dBV</td></tr>").join("");
+  const notes = $("#anotes").value.trim(), when = new Date();
+  const html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Scope report ' + esc(when.toLocaleString()) + "</title><style>" +
+    "body{font:14px/1.45 system-ui,sans-serif;max-width:1000px;margin:24px auto;padding:0 16px;color:#111}h1{font-size:22px;margin:0}h2{font-size:16px;margin:22px 0 6px;border-bottom:1px solid #ccc}" +
+    "table{border-collapse:collapse}td,th{padding:3px 10px 3px 0;text-align:left;vertical-align:top}th{font-weight:600;color:#333}.v td{text-align:right}img{max-width:100%;border:1px solid #888}" +
+    ".m{color:#555;font-size:12px}.notes{white-space:pre-wrap;border-left:3px solid #999;padding-left:10px}@media print{h2{break-after:avoid}img{break-inside:avoid}}</style></head><body>" +
+    "<h1>Oscilloscope report</h1><p class=\"m\">" + esc(when.toLocaleString()) + " · " + esc($("#model").textContent || "scope") + (scopeVer ? " · dsomod " + esc(scopeVer) : "") + "</p>" +
+    (notes ? "<h2>Notes</h2><div class=\"notes\">" + esc(notes) + "</div>" : "") +
+    (shot ? "<h2>Screen</h2><img alt=\"scope screen\" src=\"" + shot + "\">" : "") +
+    "<h2>Waveform" + (A.spec ? " and spectrum" : "") + "</h2><img alt=\"plots\" src=\"" + plotsPng().toDataURL("image/png") + "\"><p class=\"m\">" + esc($("#ainfo").textContent) +
+    "; in view: " + esc(eng((A.view[1] - A.view[0]) / r.fs, "s", 4)) + " from " + esc(eng(A.view[0] / r.fs, "s", 4)) + ". " + esc($("#finfo").textContent) + "</p>" +
+    "<h2>Values in view</h2><table class=\"v\"><tr><th></th><th>Vpp</th><th>RMS</th><th>Mean</th><th>Min</th><th>Max</th><th>Frequency</th></tr>" + vals + "</table>" +
+    (virt ? "<h2>Virtual channels</h2><table>" + virt + "</table>" : "") + (pk ? "<h2>Spectrum peaks (" + esc($("#fsrc").value) + ", " + esc(WINDOWS[$("#fwin").value][0]) + ")</h2><table class=\"v\">" + pk + "</table>" : "") +
+    "<h2>Settings</h2><table>" + rows + "</table>" +
+    "<p class=\"m\">Made in the dsomod web page (unofficial firmware) from the record in the scope's memory. The values in view and the spectrum were computed in the browser, not by the scope.</p></body></html>";
+  download(new Blob([html], { type: "text/html" }), "dsomod_report_" + stamp() + ".html");
+}
+$("#arep").addEventListener("click", () => makeReport().catch(e => toast(e.message)));
+$$("nav button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "ana") setTimeout(() => { drawWave(); drawSpec(); }, 0); }));
 </script>
 </body>
 </html>
