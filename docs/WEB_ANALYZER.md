@@ -144,8 +144,9 @@ the model and the dsomod version. It does not include the serial number.
 * A record of millions of points takes as long to send as Quick Fetch does
   ([QUICK_FETCH.md](QUICK_FETCH.md)), and the browser holds it in memory. The sample limit
   (default 400K) keeps a whole-record read to an overview.
-* CH1 and CH2 only (the DSO2000 has two channels). The logic analyzer
-  ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) has no web view yet.
+* CH1 and CH2 only (the DSO2000 has two channels). D0–D7 of the USB logic analyzer are on
+  the page's Logic tab ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#web-page)), not synchronised
+  with CH1 and CH2.
 
 ## Tested in the emulator
 

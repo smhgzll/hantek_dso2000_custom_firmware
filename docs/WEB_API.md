@@ -39,6 +39,8 @@ tested on a real scope.**
 | `GET /api/wave` | the record in the scope's memory, binary ([below](#waveforms-get-apiwave)) |
 | `GET /api/arb` | the generator's arbitrary waveform slots ([below](#arbitrary-waveforms-apiarb)) |
 | `POST /api/arb` | write a slot |
+| `GET /api/la` | the USB logic analyzer: devices, rates, the largest capture ([below](#logic-analyzer-apila)) |
+| `POST /api/la` | one logic analyzer capture, binary |
 | `GET`, `POST /api/colors` | the display colours (Tools → Display colors) |
 | `POST /api/restart` | restart phoenix (about 10 s) |
 | `POST /api/password` | `pw=NEW`: a new web and SSH password (6 to 63 printable ASCII characters, not `admin`) |
@@ -127,6 +129,64 @@ bytes: 4096 samples, u16 little endian, 0 to 4095, 2048 = 0 V; 1 is −Amp/2 and
 
 `GET` requests write nothing. A write takes about 3 s (phoenix needs 1.5 s after Wave
 changes).
+
+## Logic analyzer: /api/la
+
+The USB logic analyzer on the scope's front port ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)).
+
+`GET /api/la` answers JSON:
+
+| Key | Meaning |
+|---|---|
+| `busy` | a capture is running (the web, the console or the analyzer's screen) |
+| `max` | the most samples a capture may take: half the free memory, at most 32M |
+| `rates` | the sample rates, in Hz |
+| `devices` | `{port, name, id, speed, fw}` for each FX2 analyzer: `id` is the USB ID (`04b4:8613`), `speed` the link in Mbit/s, `fw` whether fx2lafw is loaded |
+
+`POST /api/la` takes one capture:
+
+| Parameter | Meaning |
+|---|---|
+| `rate` | samples per second, one of `rates` (default 1000000) |
+| `n` | samples, 16 up to `max` (default 1000000) |
+| `trig` | conditions such as `0r` or `2f,3=1`: per channel `r` rise, `f` fall, `e` either edge, `=0` / `=1` level; all must hold. Empty: no trigger |
+| `pre` | percent of the samples before the trigger, 0 to 90 (default 10) |
+| `wait` | seconds to wait for the trigger, 1 to 60 (default 10) |
+
+The scope captures into its memory first and answers when the capture is complete. To
+cancel a capture that waits for its trigger, close the connection. The answer
+(`application/octet-stream`, "DSOL") is run-length coded, little endian:
+
+| Bytes | Content |
+|---|---|
+| 0–3 | `DSOL` |
+| 4–5 | version, u16: 1 |
+| 6–7 | header length, u16: 32. The runs start here |
+| 8–11 | `n`, u32: samples |
+| 12–15 | sample rate in Hz, u32 |
+| 16–19 | the trigger's sample, u32; `0xffffffff` without a trigger |
+| 20–23 | flags, u32: bit 0 triggered, bit 1 high-speed link, bit 2 partial (the analyzer stopped early) |
+| 24–27 | number of runs, u32 |
+| 28–31 | the rate the scope read at, samples per second, u32 |
+
+Then each run: one byte, the value of D0–D7 (D0 = bit 0), and its length in samples as an
+unsigned LEB128 number (7 bits a byte, low bits first, bit 7 set when another byte
+follows). The lengths add up to `n`.
+
+Headers: `X-LA-Device` names the analyzer and its port, `X-LA-Ms` gives the time the scope
+took, and on a partial capture `X-LA-Note` says why it stopped (for example a read too
+slow for the rate).
+
+| Status | Cause |
+|---|---|
+| `400` | a parameter out of range; the message names it |
+| `409` | the analyzer is in use: another capture, or its screen on the scope |
+| `503` | no analyzer, a USB error, or out of memory; the message says which |
+| `504` | the trigger did not come within `wait` |
+
+```sh
+curl -u admin:PASSWORD -H X-DSO:1 -d 'rate=4000000&n=2000000&trig=7f' http://SCOPE/api/la -o cap.dsol
+```
 
 ## Screen
 

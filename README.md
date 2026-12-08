@@ -195,7 +195,9 @@ The stock kernel has no TCP/IP, so networking needs `dso3kb_dsomod_kernel_net.up
     FFT with a waterfall, virtual channels (`CH1*CH2`, `integ(CH1)`, ...), CSV and a
     report ([docs/WEB_ANALYZER.md](docs/WEB_ANALYZER.md));
   - **Arb** (0.8.0, D models): draw or edit the generator's arbitrary waveforms and write
-    them to ARB1–ARB4 ([docs/AWG.md](docs/AWG.md#web-editor)).
+    them to ARB1–ARB4 ([docs/AWG.md](docs/AWG.md#web-editor));
+  - **Logic** (0.8.0): capture with the USB logic analyzer, decode UART, I2C and SPI in the
+    browser, save `.sr` for PulseView ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#web-page)).
 - **Web API and Python SDK** (0.8.0): everything the page does, from scripts; the record
   as one binary answer ([docs/WEB_API.md](docs/WEB_API.md),
   [workspace/sdk/python](workspace/sdk/python/README.md)).

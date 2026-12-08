@@ -26,9 +26,15 @@ only, not yet on a real scope.
   DC, shift, scale, undo; harmonics and THD of the wave; export CSV or `.arb`; write to a
   slot. **`/api/arb`** reads the slots, makes shapes and formulas, and writes a slot. See
   [docs/AWG.md](docs/AWG.md#web-editor).
+* **The Logic tab**: the USB logic analyzer from the web page. Capture with a trigger
+  per channel (edges and levels, all of them must hold), stop a capture that waits for
+  its trigger, zoom, cursors, edge counts; UART, I2C and SPI (MOSI and MISO) decoded in
+  the browser, with a table that zooms to each item; `.sr` (PulseView), `.vcd` and `.bin`
+  export. **`/api/la`** lists the analyzers and takes a capture, sent run-length coded
+  ("DSOL"). See [docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#web-page).
 * **A Python SDK**, `workspace/sdk/python/dsomod_web.py` (standard library only): records,
-  screenshots as PNG, SCPI, measurements, keys, the Arb slots; a command line tool and
-  three examples. See [workspace/sdk/python/README.md](workspace/sdk/python/README.md).
+  screenshots as PNG, SCPI, measurements, keys, the Arb slots, logic analyzer captures; a
+  command line tool and three examples. See [workspace/sdk/python/README.md](workspace/sdk/python/README.md).
 * `make test-web`: unit tests of the web page's pure functions (node).
 
 ### Changed

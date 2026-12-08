@@ -2,7 +2,8 @@
 
 dsomod 0.6.0 adds 8 digital channels, D0–D7, to the scope. They come from a cheap USB logic
 analyzer on the front USB port. You can capture, trigger on an edge, decode UART, I2C and
-SPI, and save the capture for sigrok's PulseView.
+SPI, and save the capture for sigrok's PulseView. Since 0.8.0 the web page has a Logic tab
+for the same analyzer ([below](#web-page)).
 
 **Status:** tested in the suniv emulator against a virtual analyzer, and with a real
 "Saleae Logic" clone on a PC and passed through to the emulator (below). Not tried on a
@@ -93,8 +94,11 @@ How fast the scope can read is not known yet:
 
 * With the analyzer straight on the front port, the link is USB 2.0 high speed (480 Mbit/s).
   The scope's CPU (ARM9, 408 MHz) and its MUSB controller set the real limit.
-* Behind a USB hub, the link is full speed (12 Mbit/s). That carries at most about 1 MB/s,
-  so the highest usable rate is about 1 MHz or less.
+* Behind a full-speed hub (USB 1.1, and the emulator's hub), the link is full speed
+  (12 Mbit/s). That carries at most about 1 MB/s, so the highest usable rate is about 1 MHz
+  or less. Behind a USB 2.0 hub the analyzer should stay at high speed, sharing it with the
+  other devices on the hub; that has not been tried on the scope. The web page and
+  `dsomod la` show the link speed.
 * In the emulator, 500 kHz always worked, 1 MHz sometimes, 2 MHz and above never. That is
   a limit of QEMU's MUSB model, not a measurement of the scope.
 
@@ -141,6 +145,42 @@ refuses to start.
 The summary after a capture gives the analyzer, the firmware version, the link speed, the
 trigger position and the number of edges per channel.
 
+## Web page
+
+The **Logic** tab of the web page ([NETWORK.md](../workspace/custom_fw/docs/NETWORK.md),
+network kernel) captures with the same analyzer and decodes in the browser. The scope
+captures into its memory and then sends the capture, run-length coded
+([`POST /api/la`](WEB_API.md#logic-analyzer-apila)), so the network does not need to keep
+up with the sample rate.
+
+| Control | What it does |
+|---|---|
+| Rate, Samples | as on the screen; the samples offered stop at what the scope's free memory allows |
+| Pre-trigger | 0 to 90 % of the samples before the trigger |
+| Wait | how long the scope waits for the trigger: 1 to 60 s |
+| Trigger | one choice per channel: rise, fall, either edge, 0 or 1. All the conditions set must hold at once, as with `-t` on the console |
+| `Capture` / `Stop` | Stop ends a capture that is still waiting for its trigger |
+| `.sr`, `.vcd`, `.bin` | save the capture: a sigrok session for PulseView, a value change dump, or one byte a sample (D0 = bit 0) |
+
+* Mouse wheel over the traces: zoom. Drag: move. Double-click: the whole capture.
+  Click: cursor A, Shift+click: cursor B. Times count from the trigger.
+* **Decode**: three decoders at once, each UART (RX, baud), I2C (SCL, SDA) or SPI (CLK,
+  MOSI, MISO, CS, mode). They work as the screen's decoders do; the web page also decodes
+  MISO. The bytes are drawn under their channel and listed in a table: click a row to zoom
+  to it. The table lists the first 1,000; the count above it gives them all.
+* **Info**: the analyzer, its USB ID, port and link speed, the rate the scope read at, the
+  cursors (A and B from the trigger, Δt, 1/Δt), and for each channel the number of edges
+  and the mean frequency over the whole capture.
+* The settings and decoders are kept in the browser.
+
+One capture runs at a time on the scope. While the analyzer's screen is open or the
+console captures, the page gets "the analyzer is in use" (`409`). The page needs a
+network. A WiFi dongle or a wired USB adapter sits on the front port too, so the adapter
+and the analyzer share the port through a hub (see the hub note
+[above](#sample-rate-and-the-usb-host)). Only a network over the back port (`USB_NET`,
+[NETWORK.md](../workspace/custom_fw/docs/NETWORK.md)) leaves the front port to the
+analyzer.
+
 ## How it works
 
 * **Finding the analyzer:** `/sys/bus/usb/devices`, matching the four USB IDs above.
@@ -160,7 +200,8 @@ trigger position and the number of edges per channel.
   `logic-1-1`), written to `NAME.part` first and renamed when complete.
 
 Source: `workspace/custom_fw/src/dsomod/la.c` (capture, files), `la_decode.c` (decoders),
-`la_ui.c` (screen). The Decode menu items are in 60-dsomod's
+`la_ui.c` (screen); `api_la_get` and `api_la_capture` in `web.c` and the `la` part of
+`web_index.html` (web page). The Decode menu items are in 60-dsomod's
 `usr/share/dsomod/menu.d/60-dsomod.menu`: they run `dsomod native open-la`, which asks the
 dsomod watcher to open the screen, as Utility → dsomod does for the dsomod menu.
 
@@ -225,6 +266,31 @@ python3 suniv/tools/fx2la_check.py capture.bin --rate 1000000
 * `make test-native`: all 12 checks passed with the five new Decode items loaded (13
   items in all).
 
+### Results: web page (suniv emulator, 2026-12-08)
+
+The virtual analyzer as a bare FX2 behind the emulator's hub (`FX2LA=1 USBNET=1`, so full
+speed, samples as fast as the guest reads), the page in headless Chrome, the API with curl
+and the SDK.
+
+* **API:** 100,000 samples at 1 MHz with trigger `0r` came as 27,480 bytes, the trigger
+  at sample 10,000; 4M samples at 24 MHz as 68,991 bytes. Both matched the pattern (0
+  differ). `400` for a bad rate, sample count, trigger, pre-trigger or wait; `504` when the
+  trigger did not come; `409` while another capture ran. Closing the connection during the
+  wait for the trigger freed the analyzer 33 ms later.
+* **Page:** 1M samples at 1 MHz with `D0 rise` in 1.8 s (274 kB sent). UART decoded
+  `dsomod fx2la\r\n`; I2C gave 1,000 starts and stops and 999 addresses (one cut by the
+  end of the capture). At 24 MHz with `D7 fall`, SPI gave `9F 5A`. (At 1 MHz the
+  pattern's 1 MHz SPI clock is undersampled and nothing decodes, as expected.) Zooming
+  from the table, cursors (Δt 198 µs, 5.05 kHz), and Stop while the page waited for
+  `5r,7=1` (the analyzer was free again within 1 s) worked.
+* **Exports** of the 1 MHz capture: `.sr` and `.bin` matched the pattern (0 differ);
+  `.vcd` was written (1.98 MB).
+* **SDK** (`dsomod_web.py la capture`): 2M samples at 4 MHz with `7f` saved as `.sr`, and
+  100,000 at 1 MHz as `.bin`, matched the pattern; `504` and `400` came back as
+  `ScopeError`.
+* `make test-web`: the DSOL parser, edges, the UART, I2C and SPI decoders, VCD, CRC-32
+  and the `.sr` writer.
+
 ### Results with a real analyzer (2026-12-08)
 
 A "24MHz 8CH" clone with the USB ID `0925:3881` (its EEPROM holds only the ID). Its inputs
@@ -274,7 +340,10 @@ sigrok-cli -i /tmp/la.sr --show
 
 * D0–D7 in phoenix's own wave area, next to CH1/CH2 (needs a drawing hook into phoenix).
 * Triggering the analog channels from D0–D7, or the other way round.
-* Combined triggers on the screen (the console has them), protocol triggers.
-* MISO, 16-bit SPI words, 10-bit I2C addresses, UART parity and inverted levels.
-* A live view (capture again and again).
-* The web page and network access for PulseView (sigrok has no network driver for this).
+* Combined triggers on the screen (the console and the web page have them), protocol
+  triggers.
+* MISO on the screen and in `dsomod la decode` (the web page decodes it), 16-bit SPI
+  words, 10-bit I2C addresses, UART parity and inverted levels.
+* A live view (capture again and again), on the screen or on the web page.
+* A live connection for PulseView (sigrok has no network driver for this); the web page
+  and the SDK save `.sr` files instead.

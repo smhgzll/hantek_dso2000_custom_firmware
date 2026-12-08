@@ -120,13 +120,19 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
   scope's own USB host can read is not known. A rate that is too high is reported, not
   hidden: the capture stops with a message
   ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#sample-rate-and-the-usb-host)).
-* Behind a USB hub the analyzer runs at full speed (12 Mbit/s): about 1 MHz at most.
+* Behind a full-speed (USB 1.1) hub the analyzer runs at 12 Mbit/s: about 1 MHz at most.
+  A USB 2.0 hub has not been tried on the scope. The web page's Logic tab with a WiFi
+  dongle or a wired USB adapter needs a hub, as both sit on the front port; only a network
+  over the back port (`USB_NET`) leaves the front port to the analyzer.
 * The analyzer needs one of the USB controller's five endpoints (see the keyboard section
   below). With a hub full of other devices it may get none.
 * phoenix is stopped while the analyzer screen is open; the analog channels do not run
   then.
 * `.sr` files open in sigrok-cli 0.7.2 (libsigrok, the library PulseView uses); the
   PulseView window itself has not been tried.
+* The web page's Logic tab was tested in the emulator only. It holds the whole capture in
+  the browser (one byte a sample, plus the edges); a capture of tens of millions of
+  samples needs that much memory in the browser.
 
 ## Arbitrary waveforms
 

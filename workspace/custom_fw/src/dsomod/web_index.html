@@ -450,7 +450,8 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
        Shift+click: cursor B. Times count from the trigger.</p>
    </div>
    <div class="wfoot"><p class="note">A USB logic analyzer with the Cypress FX2 (fx2lafw) on the scope's front USB port.
-     With the network on a front-port adapter, both need a USB hub, which limits the rate to about 1 MHz.
+     A WiFi dongle or wired USB adapter sits on the front port as well, so the two share it through a USB hub; behind a
+     full-speed (USB 1.1) hub the analyzer reads about 1 MHz at most. Network over the back port (USB_NET) leaves the front port to the analyzer.
      A capture uses the analyzer the same way as Decode &rarr; Logic Analyzer, which must be closed.</p></div>
   </aside>
  </div>

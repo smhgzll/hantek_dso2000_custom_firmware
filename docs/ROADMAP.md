@@ -95,7 +95,7 @@ dongles for the new drivers.
 | Protocols | UART, I2C, SPI on the screen and in `dsomod la decode` |
 | PulseView | `.sr` files on the USB stick; no live connection |
 | Virtual analyzer in QEMU | done: `FX2LA=1` / `realtime`, a known pattern, `fx2la_check.py` |
-| Web logic analyzer | not done (phase 6) |
+| Web logic analyzer | done in phase 6: the web page's Logic tab ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#web-page)) |
 
 Left in phase 4: a real analyzer on a real scope (and how fast the scope can read), D0–D7
 in phoenix's wave area, mixed analog/digital triggers.
@@ -123,7 +123,8 @@ additions.
 ### Phase 6: web analyzer (done in the emulator)
 
 Binary waveform API, waveform drawing in the browser, FFT, waterfall, virtual channels,
-reports, an SDK, an editor for the arbitrary waveforms.
+reports, an SDK, an editor for the arbitrary waveforms; and the web logic analyzer left
+from phase 4.
 
 | Item | State |
 |---|---|
@@ -132,8 +133,9 @@ reports, an SDK, an editor for the arbitrary waveforms.
 | FFT, waterfall | done: five windows, averaging, max hold, log axis, peaks, waterfall |
 | Virtual channels | done: M1–M4, expressions of CH1/CH2 with d/dt, integrals and filters |
 | Reports | done: one HTML file with the notes, screen, plots, values and settings |
-| SDK | done: Python, standard library only ([workspace/sdk/python](../workspace/sdk/python/README.md)) |
+| SDK | done: Python, standard library only, the logic analyzer included ([workspace/sdk/python](../workspace/sdk/python/README.md)) |
 | Editor for the arbitrary waveforms | done: the Arb tab, drawing, shapes, formulas, files, from the Analyzer ([AWG.md](AWG.md#web-editor)) |
+| Web logic analyzer | done: `/api/la` and the Logic tab: capture with combined triggers, UART/I2C/SPI decoding in the browser, `.sr`/`.vcd`/`.bin` ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#web-page)) |
 
 Left in phase 6: real-scope tests (records of millions of points over WiFi in
 particular), records over 4K points in the emulator.

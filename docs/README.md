@@ -13,7 +13,7 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [emulator.md](emulator.md) | The QEMU emulators: what they model, how to run them, how to test packages and kernels before they reach a real scope |
 | [NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md) | How dsomod puts its items in phoenix's own menus, the `menu.d` format, how to test an item |
 | [RESTORE.md](RESTORE.md) | Putting settings, calibration, the EEPROM, `/dso` or the kernel back from a backup |
-| [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md) | The USB logic analyzer under Decode: supported analyzers, the screen, the console commands, how capture and decoding work, the emulator's virtual analyzer |
+| [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md) | The USB logic analyzer under Decode: supported analyzers, the screen, the console commands, the web page's Logic tab, how capture and decoding work, the emulator's virtual analyzer |
 | [USB_INPUT.md](USB_INPUT.md) | USB keyboards and mice on the front port: the key map, your own keys, the limits |
 | [GENCAL.md](GENCAL.md) | The signal generator's calibration: where it is stored, how the gencal package changes it |
 | [QUICK_FETCH.md](QUICK_FETCH.md) | Reading phoenix's whole waveform record: Quick Save, `dsomod wave`, the record's format |

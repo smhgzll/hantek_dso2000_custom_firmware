@@ -65,6 +65,7 @@ Last updated for version 0.8.0 (not released yet).
 | The record over the network: `GET /api/wave`, binary, whole, a window or a min/max overview ([WEB_API.md](WEB_API.md#waveforms-get-apiwave)) | web API | yes (4K records) | not yet | 60-dsomod + 70-network |
 | Web Analyzer: waveform view, values, cursors, FFT, waterfall, virtual channels, CSV/PNG/report ([WEB_ANALYZER.md](WEB_ANALYZER.md)) | web page → Analyzer | yes (headless Chrome) | not yet | 60-dsomod + 70-network |
 | Web Arb editor: draw, shapes, formulas, files, from the Analyzer, write ARB1–ARB4 ([AWG.md](AWG.md#web-editor)); D models only | web page → Arb; `/api/arb` | yes (headless Chrome, curl) | not yet | 60-dsomod + 70-network |
+| Web logic analyzer: capture, combined triggers, UART/I2C/SPI (MISO too) decoded in the browser, `.sr`/`.vcd`/`.bin` ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#web-page)) | web page → Logic; `/api/la` | yes (virtual analyzer, headless Chrome, curl) | not yet | 60-dsomod + 70-network |
 | Python SDK for the web API ([workspace/sdk/python](../workspace/sdk/python/README.md)) | on a PC | yes (against the emulator) | not yet | — |
 
 ### Notes on the new items
@@ -257,8 +258,15 @@ script (7 minutes, 156 MB on the emulated stick).
   from the Analyzer's cursors ([AWG.md](AWG.md#tested-in-the-emulator)).
 * **SDK:** `wave` (samples and overview, CSV), `wave --raw`, `screenshot` (PNG), `scpi`,
   `meas`, `arb status/read/write`, the formula and shape calls, `ScopeError` for `422`,
-  `416` and `401`; the examples `spectrum.py` (numpy) and `arb_harmonics.py`.
-* `make test-web`: 39 checks of the page's pure functions passed.
+  `416` and `401`; the examples `spectrum.py` (numpy) and `arb_harmonics.py`. `la` and
+  `la capture` (`.sr` and `.bin`, both matching the virtual analyzer's pattern; `504`, `400`).
+* **Logic tab and `/api/la`** (virtual analyzer behind the emulator's hub): 1 MHz and
+  24 MHz captures with triggers, matching the pattern sample for sample; UART, I2C and SPI
+  decoded; cursors; `.sr` and `.bin` exports matching the pattern; Stop during the wait
+  for a trigger; `400`, `409`, `504`
+  ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#results-web-page-suniv-emulator-2026-12-08)).
+* `make test-web`: the page's pure functions passed (DSOW parser, FFT, statistics,
+  expressions, Arb helpers, DSOL parser, the logic decoders, VCD and `.sr` writers).
 
 ### Test results, 0.7.0 additions
 
@@ -379,7 +387,7 @@ script (7 minutes, 156 MB on the emulated stick).
 | Firmware signatures | code and data checked before each fixed-address hook (colors, SCPI); menus use only exported functions | one manifest of all checks, a startup report |
 | Security | web: Basic auth, new password required before first use, `X-DSO: 1` header required on POST, a wait after 5 wrong passwords; SSH: `root` by key only, `admin` without a password until one is set ([SECURITY.md](SECURITY.md)) | network SCPI has no password (as on LAN instruments); no firewall (the kernel has no netfilter); plain HTTP |
 | Backup and recovery | full backup package; guided restore package (settings, identity, calibration, EEPROM, `/dso`, kernel); FEL recovery documented; kernel backup before flashing; NAND health (Utility → Flash Health) | restoring the root file system or the boot partitions without FEL; neither package tested on a real scope |
-| Web analysis | live screen, keys, measurements, the record (`/api/wave`), the Analyzer and Arb tabs, a Python SDK | a logic analyzer view; a logger in the browser; tests on a real scope |
+| Web analysis | live screen, keys, measurements, the record (`/api/wave`), the Analyzer, Arb and Logic tabs, a Python SDK | a logger in the browser; a live (repeating) logic view; tests on a real scope |
 
 ## Not started
 

@@ -139,6 +139,8 @@ SCPI requests wait for phoenix, so a child process takes over the connection and
 * **Analyzer tab** (0.8.0): the record from `/api/wave`, drawn, measured and transformed in the browser:
   zoom, cursors, FFT, waterfall, virtual channels, CSV, report (`../../../docs/WEB_ANALYZER.md`).
 * **Arb tab** (0.8.0, D models): a waveform editor for ARB1–ARB4 through `/api/arb` (`../../../docs/AWG.md`).
+* **Logic tab** (0.8.0): the USB logic analyzer through `/api/la`: capture, triggers, UART/I2C/SPI decoding,
+  `.sr`/`.vcd`/`.bin` (`../../../docs/LOGIC_ANALYZER.md`).
 * **Info tab:** model, network status, SSH, keyboard shortcuts.
 
 How it works:
