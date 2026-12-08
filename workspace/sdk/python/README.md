@@ -55,6 +55,21 @@ s.arb_write(3, [math.sin(2 * math.pi * i / ARB_N) ** 3 for i in range(ARB_N)], n
 4096. Values outside -1..1 are cut. Writing sets the generator's Wave to that slot. The
 generator's own Amp, Frequency and Offset settings apply to it.
 
+The USB logic analyzer on the scope's front port ([LOGIC_ANALYZER.md](../../../docs/LOGIC_ANALYZER.md)):
+
+```python
+print(s.la_status())                        # analyzers, rates, the largest capture
+c = s.la_capture(rate=4000000, n=2000000, trig="7f", pre=10, wait=10)   # D7 falling
+print(c.n, c.rate, c.trig, c.device)        # trig: the trigger's sample (None without one)
+level, edges = c.edges(2)                   # D2: its first level, the samples where it changes
+c.save_sr("spi.sr")                         # for PulseView and sigrok-cli
+c.save_bin("spi.bin")                       # one byte a sample, D0 = bit 0
+```
+
+`trig` takes the console's conditions: `r` rise, `f` fall, `e` either edge, `=0` / `=1`
+level, several at once separated by commas. A trigger that does not come within `wait`
+seconds raises `ScopeError` with status 504.
+
 An error answer raises `ScopeError`. Its `status` attribute holds the HTTP status and its
 `message` attribute holds the scope's text.
 
@@ -74,6 +89,8 @@ dsomod_web.py SCOPE key run
 dsomod_web.py SCOPE arb status
 dsomod_web.py SCOPE arb read 2 arb2.csv
 dsomod_web.py SCOPE arb write 2 wave.csv --name "my wave"
+dsomod_web.py SCOPE la                        the logic analyzer
+dsomod_web.py SCOPE la capture -r 4M -n 2M -t 7f -o spi.sr
 ```
 
 ## Examples

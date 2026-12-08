@@ -21,6 +21,7 @@ As a command line tool:
     dsomod_web.py HOST meas [-c 1|2] ITEM...
     dsomod_web.py HOST key NAME [-n N]
     dsomod_web.py HOST arb status | read N FILE.csv | write N FILE.csv [--name NAME]
+    dsomod_web.py HOST la [capture -r 1M -n 100k -t 0r -o FILE.sr|.bin]
 
 The password comes from --password, the DSOMOD_PASSWORD environment variable
 or a prompt. The user is "admin" (the scope's Network screen shows the
@@ -151,6 +152,111 @@ class Wave:
                 f.close()
 
 
+def la_rate_text(hz):
+    """20000 -> "20 kHz", the way sigrok writes sample rates."""
+    hz = int(hz)
+    if hz % 1000000 == 0:
+        return "%d MHz" % (hz // 1000000)
+    if hz % 1000 == 0:
+        return "%d kHz" % (hz // 1000)
+    return "%d Hz" % hz
+
+
+def parse_count(text):
+    """"1M", "500k", "24000000" -> int (k and M are 1e3 and 1e6)."""
+    t = str(text).strip()
+    m = {"k": 1000, "K": 1000, "M": 1000000}.get(t[-1:], 1)
+    return int(round(float(t[:-1] if m > 1 else t) * m))
+
+
+class Logic:
+    """A logic analyzer capture, as POST /api/la answers it ("DSOL").
+
+    n          samples (each a byte: bit c is Dc)
+    rate       samples per second
+    trig       the trigger's sample, or None without a trigger
+    triggered  the trigger came; partial: the analyzer stopped early (note says why)
+    high_speed the analyzer is on a high-speed (480 Mbit/s) link
+    read_rate  samples per second the scope read
+    runs       [(value, length), ...] as the scope sent them
+    device, ms the analyzer, and the time the scope took (ms)
+    """
+
+    HDR = 32
+
+    def __init__(self, data, device="", ms=0, note=""):
+        if len(data) < self.HDR or data[:4] != b"DSOL":
+            raise ValueError("not a DSOL answer")
+        (_, ver, hl, self.n, self.rate, trig, flags, nruns, self.read_rate) = \
+            struct.unpack_from("<4sHHIIIIII", data, 0)
+        self.version = ver
+        self.trig = None if trig == 0xFFFFFFFF else trig
+        self.triggered = bool(flags & 1)
+        self.high_speed = bool(flags & 2)
+        self.partial = bool(flags & 4)
+        self.device, self.ms, self.note = device, ms, note
+        runs, p, total = [], hl, 0
+        for _ in range(nruns):
+            if p >= len(data):
+                raise ValueError("the DSOL answer ended early")
+            v = data[p]
+            p += 1
+            ln = sh = 0
+            while True:
+                if p >= len(data) or sh > 28:
+                    raise ValueError("the DSOL answer ended early")
+                b = data[p]
+                p += 1
+                ln |= (b & 0x7F) << sh
+                sh += 7
+                if not b & 0x80:
+                    break
+            runs.append((v, ln))
+            total += ln
+        if total != self.n:
+            raise ValueError("the DSOL answer holds %d of %d samples" % (total, self.n))
+        if p != len(data):
+            raise ValueError("the DSOL answer has %d bytes after its runs" % (len(data) - p))
+        self.runs = runs
+        self._raw = None
+
+    @property
+    def raw(self):
+        """The samples as bytes, one a sample, D0 = bit 0."""
+        if self._raw is None:
+            self._raw = b"".join(bytes((v,)) * ln for v, ln in self.runs)
+        return self._raw
+
+    def time(self, i):
+        """Seconds of sample i from the trigger (from the first sample without one)."""
+        return (i - (self.trig or 0)) / self.rate
+
+    def edges(self, ch):
+        """(level of the first sample, [samples where Dch changes])."""
+        out, at, last = [], 0, None
+        for v, ln in self.runs:
+            b = v >> ch & 1
+            if last is not None and b != last:
+                out.append(at)
+            last, at = b, at + ln
+        return (self.runs[0][0] >> ch & 1 if self.runs else 0), out
+
+    def save_bin(self, path):
+        with open(path, "wb") as f:
+            f.write(self.raw)
+
+    def save_sr(self, path):
+        """A sigrok session file (PulseView, sigrok-cli), as the scope writes it."""
+        import zipfile
+        meta = ("[global]\nsigrok version=0.5.2\n\n[device 1]\ncapturefile=logic-1\n"
+                "total probes=8\nsamplerate=%s\ntotal analog=0\n" % la_rate_text(self.rate) +
+                "".join("probe%d=D%d\n" % (c + 1, c) for c in range(8)) + "unitsize=1\n")
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:
+            z.writestr("version", "2")
+            z.writestr("metadata", meta)
+            z.writestr("logic-1-1", self.raw)
+
+
 def rle_to_rgb(data):
     """/api/screen's answer -> (width, height, RGB bytes)."""
     w, h, _hash = struct.unpack_from("<HHI", data, 0)
@@ -229,7 +335,7 @@ class Scope:
         self._auth = "Basic " + tok
 
     # -------------------------------------------------------------- HTTP
-    def _req(self, method, path, body=None, ctype=None):
+    def _req(self, method, path, body=None, ctype=None, timeout=None):
         h = {"Authorization": self._auth}
         if method == "POST":
             h["X-DSO"] = "1"
@@ -238,7 +344,7 @@ class Scope:
             body = body.encode()
         r = urllib.request.Request(self.base + path, data=body, headers=h, method=method)
         try:
-            with urllib.request.urlopen(r, timeout=self.timeout) as a:
+            with urllib.request.urlopen(r, timeout=timeout or self.timeout) as a:
                 data = a.read()
                 cl = a.headers.get("Content-Length")
                 if cl is not None and len(data) != int(cl):
@@ -362,6 +468,23 @@ class Scope:
         body = "slot=%d&name=%s&d=%s" % (slot, urllib.parse.quote(name), d)
         return json.loads(self._req("POST", "/api/arb", body)[2])["msg"]
 
+    # ------------------------------------------------------ logic analyzer
+    def la_status(self):
+        """The analyzers on the scope's USB ports, the sample rates, the
+        largest capture and whether one is running."""
+        return json.loads(self.get("/api/la"))
+
+    def la_capture(self, rate=1000000, n=1000000, trig="", pre=10, wait=10):
+        """One capture: rate (Sa/s, one of la_status()["rates"]), n samples,
+        trig such as "0r" or "2f,3=1" (r rise, f fall, e edge, =0 / =1
+        level; all must hold), pre (% before the trigger), wait (s for the
+        trigger, 1..60). Returns a Logic. ScopeError 504: no trigger in time,
+        409: the analyzer is in use, 503: no analyzer or a USB error."""
+        form = {"rate": int(rate), "n": int(n), "trig": trig, "pre": int(pre), "wait": int(wait)}
+        t = max(self.timeout, wait + 30 + n / rate)
+        st, h, data = self._req("POST", "/api/la", urllib.parse.urlencode(form), timeout=t)
+        return Logic(data, h.get("X-LA-Device", ""), int(h.get("X-LA-Ms") or 0), h.get("X-LA-Note", ""))
+
 
 # ------------------------------------------------------------------ CLI
 def _csv_values(path):
@@ -401,6 +524,14 @@ def main(argv=None):
     a.add_argument("slot", nargs="?", type=int, choices=(1, 2, 3, 4))
     a.add_argument("file", nargs="?")
     a.add_argument("--name", default="")
+    la = sub.add_parser("la", help="the USB logic analyzer on the scope")
+    la.add_argument("what", nargs="?", default="status", choices=("status", "capture"))
+    la.add_argument("-r", "--rate", default="1M", help="samples per second (default 1M)")
+    la.add_argument("-n", "--samples", default="1M", help="default 1M; k and M suffixes")
+    la.add_argument("-t", "--trigger", default="", help="such as 0r or 2f,3=1")
+    la.add_argument("-p", "--pre", type=int, default=10, help="%% before the trigger (default 10)")
+    la.add_argument("-w", "--wait", type=int, default=10, help="s to wait for the trigger (default 10)")
+    la.add_argument("-o", "--out", help=".sr (sigrok session) or raw bytes")
     o = p.parse_args(argv)
     pw = o.password or os.environ.get("DSOMOD_PASSWORD") or getpass.getpass("dsomod password: ")
     sc = Scope(o.host, pw)
@@ -442,6 +573,27 @@ def main(argv=None):
                 print(o.file)
             else:
                 print(sc.arb_write(o.slot, _csv_values(o.file), o.name or os.path.basename(o.file)))
+        elif o.cmd == "la":
+            if o.what == "status":
+                st = sc.la_status()
+                for d in st["devices"]:
+                    print("%s %s on %s, %d Mbit/s, %s" % (d["name"], d["id"], d["port"], d["speed"],
+                          "fx2lafw loaded" if d["fw"] else "fx2lafw not loaded yet"))
+                if not st["devices"]:
+                    print("no analyzer")
+                print("rates: " + ", ".join(la_rate_text(r) for r in st["rates"]))
+                print("at most %d samples%s" % (st["max"], "; a capture is running" if st["busy"] else ""))
+            else:
+                c = sc.la_capture(parse_count(o.rate), parse_count(o.samples), o.trigger, o.pre, o.wait)
+                if o.out:
+                    (c.save_sr if o.out.endswith(".sr") else c.save_bin)(o.out)
+                print("%d samples at %s from %s in %d ms%s%s%s" % (
+                      c.n, la_rate_text(c.rate), c.device, c.ms,
+                      ", trigger at sample %d" % c.trig if c.trig is not None else "",
+                      "; " + c.note if c.partial else "", "; " + o.out if o.out else ""))
+                for ch in range(8):
+                    lv, e = c.edges(ch)
+                    print("D%d: starts %d, %d edges" % (ch, lv, len(e)))
     except ScopeError as e:
         print("dsomod_web: " + str(e), file=sys.stderr)
         return 1
