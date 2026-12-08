@@ -158,16 +158,18 @@ static void line(surf_t *s, int x0, int y0, int x1, int y1, uint16_t c)
 
 static int text(surf_t *s, int x, int y, const char *t, int max, uint16_t c)
 {
-    int n = 0;
-    for (; n < max && t[n]; n++) {
+    int col = 0;
+    for (int n = 0; n < max && t[n]; n++) {
         unsigned ch = (unsigned char)t[n];
+        if ((ch & 0xc0) == 0x80) continue;       /* UTF-8: one '?' a character */
         if (ch >= 128) ch = '?';
         const unsigned char *g = font_glyphs[ch];
         for (int j = 0; j < FONT_H; j++)
             for (int i = 0; i < FONT_W; i++)
-                if (g[j] >> (7 - i) & 1) pset(s, x + n * FONT_W + i, y + j, c);
+                if (g[j] >> (7 - i) & 1) pset(s, x + col * FONT_W + i, y + j, c);
+        col++;
     }
-    return n;
+    return col;
 }
 
 static int slen(const char *t, int max)
