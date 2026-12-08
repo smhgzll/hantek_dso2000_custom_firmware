@@ -23,6 +23,10 @@ applies from the next row, also while the logger runs. The setting is kept in
 As with every dsomod choice item, the first press on `Logger` only selects it. The next
 press changes it.
 
+The web page has a Logger tab too: the same measurements logged in the browser, with a
+chart and a CSV download ([WEB_ANALYZER.md](WEB_ANALYZER.md#the-logger-tab)). Both can run
+at the same time.
+
 ## The file
 
 Files are named `dsomod_log_001.csv`, `dsomod_log_002.csv` and so on, at the top of the
