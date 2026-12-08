@@ -101,6 +101,17 @@ int toast_post(const char *text)
     return 0;
 }
 
+/* a background job that changed a choice item's state file by itself (a
+ * capture that ended): phoenix shows the item's choice from the file again
+ * within about a second (menuext.c) */
+int menu_sync(void)
+{
+    int fd = open(MENU_SYNC_FILE, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+    if (fd < 0) return -1;
+    close(fd);
+    return 0;
+}
+
 void wd_init(conf_t *cf)
 {
     memset(&wd, 0, sizeof wd);

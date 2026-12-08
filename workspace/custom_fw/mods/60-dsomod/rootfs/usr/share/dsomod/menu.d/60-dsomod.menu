@@ -227,3 +227,18 @@ values = 0,1,2
 state = /tmp/dsomod-harm.state SOURCE
 default = 0
 exec = /usr/bin/dsomod native harmonics {}
+
+# experimental (docs/EXPERIMENTAL.md#segmented-memory): one record per
+# trigger, N of them, with their times (Single again and again; dead time
+# between them). A press while it captures stops it. The web page's
+# Analyzer shows them.
+item
+menu = acquire_menu.xml
+type = choose
+text = Segments
+units = Off,10,50,100,500
+values = 0,10,50,100,500
+state = /tmp/dsomod-seg.state SHOWN
+default = 0
+exec = /usr/bin/dsomod native segments {}
+feature = SEGMENTS

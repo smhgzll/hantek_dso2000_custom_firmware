@@ -26,8 +26,23 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   live in the wave area (rising and falling halves apart), with the resistance or the
   voltage at 1 mA; the settings go back and the last curve goes to the USB stick at Off.
   `dsomod curve`.
+* **Segmented memory** (feature `SEGMENTS`): Acquire → **Segments** keeps 10 to 500
+  records, one per trigger, with their times (in software: Single again and again, with
+  dead time between records; 4K or 40K memory). Progress at the top of the wave area; a
+  press stops it; the records go to the USB stick. The web Analyzer's **Segments** pane
+  lists them, starts and stops a capture, and shows any record in the Analyzer.
+  `dsomod segments`, `GET`/`POST /api/seg`, `GET /api/wave?seg=N`.
 * Emulator: `DUT_DIODE=<ohms>`, a silicon diode in series with a resistor on the
   generator, for the curve tracer.
+* Overlay text boxes can sit at the top in the middle (`dsomod overlay text -c tc`).
+* Native menu: a background job can make choice items show their state file again
+  (`/tmp/dsomod-menusync`), so an item goes back to Off when its job ends by itself.
+
+### Fixed
+
+* A record read that was cut short (a reader stopped, a web client that went away) left
+  phoenix half way through the record, and every later read could fail with "answer at
+  position 0" until phoenix was restarted. Readers now skip the rest of such a record.
 
 ## 0.8.0 (not released yet)
 

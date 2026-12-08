@@ -6,7 +6,7 @@
  * "dsomod overlay" for scripts, the harmonics (harm.c), or the preview
  * of an arbitrary waveform (arb.c).
  *
- *   dsomod overlay text [-c tl|tr|bl|br] [-t SECONDS] LINE...
+ *   dsomod overlay text [-c tl|tr|bl|br|tc] [-t SECONDS] LINE...
  *                               lines in a box at a corner (default top
  *                               left, 600 s); "#RRGGBB " at the start of a
  *                               line sets its colour
@@ -102,13 +102,14 @@ static int corner_of(const char *s)
     if (!strcmp(s, "tr")) return OVL_TR;
     if (!strcmp(s, "bl")) return OVL_BL;
     if (!strcmp(s, "br")) return OVL_BR;
+    if (!strcmp(s, "tc")) return OVL_TC;
     return -1;
 }
 
 static void show(const ovl_t *o)
 {
     uint32_t now = ovl_now();
-    static const char *const names[OVL_PANELS] = { "measure", "graph", "user", "harmonics", "arb" };
+    static const char *const names[OVL_PANELS] = { "measure", "graph", "user", "harmonics", "arb", "segments" };
     for (int k = 0; k < OVL_PANELS; k++) {
         const ovl_panel_t *p = &o->panel[k];
         int live = p->show && (int32_t)(now - p->alive) <= p->ttl;
@@ -195,6 +196,6 @@ int cmd_overlay(int argc, char **argv)
         ovl_end(o, OVL_P_USER);
         return 0;
     }
-    fprintf(stderr, "usage: dsomod overlay text [-c tl|tr|bl|br] [-t SECONDS] LINE... | clear [all] | show | selftest\n");
+    fprintf(stderr, "usage: dsomod overlay text [-c tl|tr|bl|br|tc] [-t SECONDS] LINE... | clear [all] | show | selftest\n");
     return 2;
 }

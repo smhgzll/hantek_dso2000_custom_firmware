@@ -122,6 +122,7 @@ aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;ove
 #stab td,#stab th,#ptab td,#ptab th,.ct td,.ct th{padding:4px 5px;border-bottom:1px solid #1f2733;text-align:right;font-size:12px}
 #stab th,#ptab th,.ct th{color:var(--dim);font-weight:500}
 #stab td:first-child,.ct td:first-child{text-align:left}
+#sgtab tr[data-i]{cursor:pointer}#sgtab tr[data-i]:hover td{background:#18202b}#sgtab tr.sel td{background:var(--keyh)}
 .vrow{display:flex;gap:6px;align-items:center;margin-top:8px}
 .vrow b{width:24px}
 .vrow input{flex:1;min-width:0;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 7px;font:13px ui-monospace,Consolas,monospace}
@@ -299,6 +300,8 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
        <option value="0">Auto: off</option><option value="2000">Auto: every 2 s</option><option value="5000">Auto: every 5 s</option><option value="10000">Auto: every 10 s</option></select>
      <select id="alim" title="A record (or zoomed window) with more points comes as a min/max overview: zoom in to get its samples">
        <option value="100000">Samples: up to 100K</option><option value="400000" selected>Samples: up to 400K</option><option value="1000000">Samples: up to 1M</option><option value="0">Overview only</option></select>
+     <span data-feat="SEGMENTS" hidden><select id="aseg" title="The scope's record, or one of the segments that Acquire &rarr; Segments captured"><option value="0">Live record</option></select>
+       <button class="btn sm" id="asegp" title="Previous segment">&#9664;</button><button class="btn sm" id="asegn" title="Next segment">&#9654;</button></span>
      <span class="note" id="ainfo">No record yet.</span><span class="sp"></span>
      <button class="btn sm" id="acsv" title="The samples in view, as CSV">CSV</button>
      <button class="btn sm" id="abin" title="phoenix's own record file (a new read); workspace/tools/dsomod_wave.py turns it into CSV">.bin</button>
@@ -340,7 +343,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    </div>
   </div>
   <aside>
-   <div class="qtabs"><button data-q="tr" class="act">Values</button><button data-q="vc">Virtual</button><button data-q="au" data-feat="AUDIO" hidden>Audio</button><button data-q="nt">Notes</button></div>
+   <div class="qtabs"><button data-q="tr" class="act">Values</button><button data-q="vc">Virtual</button><button data-q="au" data-feat="AUDIO" hidden>Audio</button><button data-q="sg" data-feat="SEGMENTS" hidden>Segments</button><button data-q="nt">Notes</button></div>
    <div class="qane act" id="q-tr">
      <div class="grp"><h3>In view</h3><table id="stab"></table></div>
      <div class="grp"><h3>Cursors</h3><div id="curs" class="note"></div></div>
@@ -365,6 +368,17 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
        THD over H2–H10 below half the sample rate; the noise is the rest. An 8-bit ADC limits SNR and SINAD to roughly 45–50 dB.
        WAV: 3200 counts per division, the V/div in the file's comment; Save/Recall &rarr; Save WAV writes the same file on the scope.
        Frequency response: Wave Gen &rarr; Bode Plot.</p>
+   </div>
+   <div class="qane" id="q-sg">
+     <div class="grp"><h3>Capture<span class="sp"></span>
+       <select id="sgn" title="How many records, one per trigger"><option>10</option><option selected>50</option><option>100</option><option>500</option></select>
+       <button class="btn sm pri" id="sggo">Start</button><button class="btn sm" id="sgstop">Stop</button></h3>
+       <div class="note" id="sgmsg"></div></div>
+     <div class="grp"><h3>Segments<span class="sp"></span><button class="btn sm" id="sgcsv" title="The table as CSV">CSV</button></h3><table class="ct" id="sgtab"></table></div>
+     <p class="note">Experimental (dsomod feature SEGMENTS). One record per trigger: the scope presses Single, waits for the trigger and keeps
+       the record, again and again (trigger sweep Normal while it runs). Between two records it does not capture: the time column shows how
+       long. Times are when each record came, to about 0.1 s. 4K or 40K memory, up to 4 MB in all; a new capture replaces the last one.
+       On the scope: Acquire &rarr; Segments. With a USB stick in, they are also copied to it. Click a row to show it.</p>
    </div>
    <div class="qane" id="q-nt"><textarea id="anotes" placeholder="Notes for the report"></textarea>
      <p class="note">Report: one HTML file with these notes, the scope's screen, the plots, the values in view, the FFT peaks and the
@@ -1220,6 +1234,7 @@ function applyFeat() {
   $$("[data-feat]").forEach(e => e.hidden = !FEAT.has(e.dataset.feat));
   $$("aside").forEach(a => { const b = a.querySelector(".qtabs button.act"); if (b && b.hidden) a.querySelector(".qtabs button").click(); });
   if (FEAT.has("SDR") && A.rec) { sdrUpdate(); drawSpec(); }
+  if (FEAT.has("SEGMENTS")) segLoad(); else if (SG.cur) { SG.cur = 0; if (A.rec) readRec(); }
 }
 async function loadFeatures() {
   try {
@@ -2237,7 +2252,7 @@ async function readRec() {
   A.reading = true;
   const lim = +$("#alim").value, W = $("#wv").width || 1000, pts = Math.min(65536, Math.max(256, W));
   const r0 = A.rec, zoomed = r0 && A.view && (A.view[0] > 0 || A.view[1] < r0.n);
-  let q = "pts=" + pts + "&max=" + lim;
+  let q = "pts=" + pts + "&max=" + lim + (SG.cur ? "&seg=" + SG.cur : "");
   if (zoomed && r0.n > lim) q += "&a=" + Math.max(0, Math.floor(A.view[0])) + "&b=" + Math.min(r0.n, Math.ceil(A.view[1]));
   $("#ainfo").textContent = "reading the record…";
   try {
@@ -2247,10 +2262,10 @@ async function readRec() {
     const r = dsowParse(await res.arrayBuffer()), ms = Math.round(performance.now() - t0);
     if (!r0 || r0.n !== r.n || Math.abs(r0.fs - r.fs) > 1e-6 * r.fs || !A.view) { A.view = [0, r.n]; A.curA = A.curB = null; }
     A.rec = r; A.seq++;
-    const chs = [1, 2].filter(c => r.ch[c]).map(c => "CH" + c).join("+");
-    $("#ainfo").textContent = chs + ", " + r.n.toLocaleString("en") + " points each, " + eng(r.fs, "Sa/s", 4) +
+    const chs = [1, 2].filter(c => r.ch[c]).map(c => "CH" + c).join("+"), sg = SG.cur ? SG.list.find(x => x.i === SG.cur) : null;
+    $("#ainfo").textContent = (sg ? "Segment " + sg.i + " (+" + ((sg.t - SG.list[0].t) / 1000).toFixed(2) + " s): " : "") + chs + ", " + r.n.toLocaleString("en") + " points each, " + eng(r.fs, "Sa/s", 4) +
       (r.count < r.n ? ", samples " + r.a.toLocaleString("en") + "–" + (r.a + r.count).toLocaleString("en") : "") +
-      (r.dec ? ", min/max overview" : "") + " · " + new Date().toLocaleTimeString() + ", " + ms + " ms (scope " + res.headers.get("X-Wave-Ms") + " ms)";
+      (r.dec ? ", min/max overview" : "") + " · " + (sg ? "taken " + new Date(sg.t).toLocaleTimeString() + " (scope clock)" : new Date().toLocaleTimeString()) + ", " + ms + " ms (scope " + res.headers.get("X-Wave-Ms") + " ms)";
     buildTraces(); redraw(true);
   } catch (e) { $("#ainfo").textContent = "Read failed: " + e.message; }
   finally { A.reading = false; }
@@ -2376,7 +2391,58 @@ $$(".qtabs button").forEach(b => b.addEventListener("click", () => {
   box.querySelectorAll(".qtabs button").forEach(x => x.classList.toggle("act", x === b));
   box.querySelectorAll(".qane").forEach(p => p.classList.toggle("act", p.id === "q-" + b.dataset.q));
   if (b.dataset.q === "au") audioUpdate();
+  if (b.dataset.q === "sg") segLoad();
 }));
+
+/* ---- Segments (experimental feature SEGMENTS) */
+const SG = { cur: 0, list: [], capturing: false, t: 0 };
+async function segLoad() {
+  if (!FEAT.has("SEGMENTS")) return;
+  try {
+    const r = await fetch("/api/seg", { cache: "no-store" });
+    if (authGone(r) || !r.ok) return;
+    const j = await r.json();
+    SG.list = j.segments; SG.capturing = j.capturing;
+    const sel = $("#aseg"), was = SG.cur;
+    sel.innerHTML = '<option value="0">Live record</option>' + SG.list.map(x => '<option value="' + x.i + '">Segment ' + x.i + " (+" + ((x.t - SG.list[0].t) / 1000).toFixed(2) + " s)</option>").join("");
+    if (was && !SG.list.some(x => x.i === was)) { SG.cur = 0; if (A.rec) readRec(); }
+    sel.value = String(SG.cur);
+    $("#sgmsg").textContent = (j.capturing ? "Capturing: " + j.count + " of " + j.want : j.count ? j.count + " captured" : "None captured yet") + (j.error ? "; stopped: " + j.error : "");
+    const vpp = (x, c) => x.max[c] - x.min[c] ? eng(x.max[c] - x.min[c], "V", 3) : "—";
+    $("#sgtab").innerHTML = SG.list.length ? "<tr><th>#</th><th>Time</th><th>Gap</th><th>CH1 Vpp</th><th>CH2 Vpp</th></tr>" + SG.list.map((x, k) =>
+      '<tr data-i="' + x.i + '"' + (x.i === SG.cur ? ' class="sel"' : "") + "><td>" + x.i + "</td><td>+" + ((x.t - SG.list[0].t) / 1000).toFixed(2) + " s</td><td>" +
+      (k ? ((x.t - SG.list[k - 1].t) / 1000).toFixed(2) + " s" : "—") + "</td><td>" + vpp(x, 0) + "</td><td>" + vpp(x, 1) + "</td></tr>").join("") : "";
+    $$("#sgtab tr[data-i]").forEach(tr => tr.addEventListener("click", () => segShow(+tr.dataset.i)));
+  } catch (e) { /* again on the next tick */ }
+}
+function segShow(i) {
+  SG.cur = i; $("#aseg").value = String(i);
+  $$("#sgtab tr[data-i]").forEach(tr => tr.classList.toggle("sel", +tr.dataset.i === i));
+  A.view = null; readRec();
+}
+$("#aseg").addEventListener("change", () => segShow(+$("#aseg").value));
+$("#asegp").addEventListener("click", () => { const k = SG.list.findIndex(x => x.i === SG.cur); if (SG.list.length) segShow(SG.list[k <= 0 ? SG.list.length - 1 : k - 1].i); });
+$("#asegn").addEventListener("click", () => { const k = SG.list.findIndex(x => x.i === SG.cur); if (SG.list.length) segShow(SG.list[k < 0 || k >= SG.list.length - 1 ? 0 : k + 1].i); });
+$("#sggo").addEventListener("click", async () => {
+  try { const a = await (await post("/api/seg", "n=" + $("#sgn").value)).json(); $("#sgmsg").textContent = a.msg; SG.t = Date.now(); segLoad(); }
+  catch (e) { $("#sgmsg").textContent = e.message; }
+});
+$("#sgstop").addEventListener("click", async () => {
+  try { await post("/api/seg", "n=0"); segLoad(); } catch (e) { $("#sgmsg").textContent = e.message; }
+});
+$("#sgcsv").addEventListener("click", () => {
+  if (!SG.list.length) return;
+  const rows = ["segment,unix time (ms),time (s),gap (s),CH1 min (V),CH1 max (V),CH2 min (V),CH2 max (V)"].concat(SG.list.map((x, k) =>
+    [x.i, x.t, ((x.t - SG.list[0].t) / 1000).toFixed(3), k ? ((x.t - SG.list[k - 1].t) / 1000).toFixed(3) : "", x.min[0], x.max[0], x.min[1], x.max[1]].join(",")));
+  download(new Blob([rows.join("\r\n") + "\r\n"], { type: "text/csv" }), "dsomod_segments_" + stamp() + ".csv");
+});
+(async function segLoop() {
+  for (;;) {
+    const vis = $("#ana").classList.contains("act") && !document.hidden && FEAT.has("SEGMENTS");
+    if (vis && (SG.capturing || Date.now() - SG.t < 8000 || !SG.list.length && !SG.loaded)) { SG.loaded = true; await segLoad(); }
+    await sleep(2000);
+  }
+})();
 
 /* ---- SDR (experimental feature SDR) */
 const R = { res: null, ctx: null, node: null, cfg: store.get("sdr", { f: "50k", bw: "10000", mode: "AM", src: "CH1" }) };
@@ -2551,7 +2617,7 @@ window.addEventListener("resize", () => { if ($("#ana").classList.contains("act"
 (async function anaLoop() {
   for (;;) {
     const ms = +$("#aauto").value;
-    if (ms && $("#ana").classList.contains("act") && !document.hidden && !gated && Date.now() - depthAt > 5000) await readRec();
+    if (ms && !SG.cur && $("#ana").classList.contains("act") && !document.hidden && !gated && Date.now() - depthAt > 5000) await readRec();
     await sleep(ms || 1000);
   }
 })();

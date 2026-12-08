@@ -57,6 +57,10 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
   would be stuck the same way. The emulator does not model memory above 4K, so this may
   not happen on a real scope. Without the 400K step it was not seen. Do not change the
   memory depth while Quick Save, the Bode plot or Math → Harmonics reads a record.
+  Seen once more while testing segmented memory (0.9.0): memory depth 40K, a capture,
+  400K, 4K, all over SCPI, then Acquire → Segments. Keys still worked, but every SCPI call
+  timed out and phoenix used about 75 % of the CPU; the capture ended with "phoenix does
+  not answer". `dsomod phoenix-restart` ended it.
 * In the emulator, records of more than 4K points have the wrong sample spacing: the FPGA
   model makes its samples as for a 4K capture. A 40K record shows the signal ten times
   too fast. The 40K checks in [QUICK_FETCH.md](QUICK_FETCH.md) are about the layout of the

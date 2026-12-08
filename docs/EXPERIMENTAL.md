@@ -35,6 +35,7 @@ Uninstalling dsomod removes both files with `/etc/dsomod`.
 | `AUDIO` | [Audio analyzer](#audio-analyzer) | Save/Recall → Save WAV; web Analyzer → Audio |
 | `SDR` | [SDR receiver](#sdr) | web Analyzer → SDR, under the FFT |
 | `CURVE` | [Curve tracer](#curve-tracer) | Wave Gen → Curve Tracer, Curve R (page 4; D models) |
+| `SEGMENTS` | [Segmented memory](#segmented-memory) | Acquire → Segments; web Analyzer → Segments |
 
 For developers:
 * The list is `g_features` in
@@ -74,7 +75,7 @@ record is read out over phoenix's SCPI path between acquisitions
 | SDR | offline, on one record | done: [SDR](#sdr) |
 | Analog TV | offline, one composite video frame from one record | planned: web Analyzer → TV |
 | Curve tracer | yes, with the generator (D models) and a resistor | done: [Curve tracer](#curve-tracer) |
-| Segmented memory | in software: one record per trigger, with dead time between them | planned: Acquire → Segments |
+| Segmented memory | in software: one record per trigger, with dead time between them | done: [SEGMENTS](#segmented-memory) |
 | External ESP32 / RP2040 | yes, over TCP or USB (in user space) | planned: optional backend |
 | Several scopes | yes, from a PC, without a shared clock | planned: SDK tool |
 | Plugin platform | yes | planned |
@@ -275,3 +276,85 @@ in series with 100 Ω; [emulator.md](emulator.md)), generator 3 Vpp:
 Not tested: a real part on a real scope; the generator's real output limits. Not done:
 a step generator for transistor families (the generator has one output), a pulsed
 measurement, Zener voltages above the generator's range.
+
+## Segmented memory
+
+Feature `SEGMENTS`. **Acquire → Segments** keeps a series of records, one per trigger,
+each with the time it came. Use it for events that come now and then (a glitch, a burst,
+a start-up): the scope keeps every one of them, not only the last.
+
+**How it works.** The scope has no segmented memory in its FPGA (nothing in phoenix or
+its SCPI commands points to one). So dsomod does it in software:
+1. It sets the trigger sweep to Normal.
+2. It presses **Single** (as the front panel key does) and waits until phoenix has
+   stopped: a trigger came and the record is complete.
+3. It reads the record (as Quick Fetch does) and keeps it in `/tmp/dsomod-seg/`, with
+   the time and each channel's lowest and highest voltage.
+4. Again, until it has as many as asked for.
+
+Then it puts the trigger sweep back and, if the scope was running, starts it again.
+
+**Dead time:** between two records the scope does not capture. Reading a record and
+pressing Single again takes time, so an event that comes during that time is lost. The
+table's **Gap** column shows the time between records. In the emulator it was 0.7–2.0 s
+with 4K memory and 2.4–3.5 s with 40K. The time of a record is when dsomod read it,
+not the trigger's own time: about 0.1 s later.
+
+**Use:** set up the trigger for the event (level, edge, the channel), with 4K or 40K
+memory. Then Acquire → **Segments** → 10, 50, 100 or 500. The scope shows
+"Segments N/M" at the top of the wave area while it captures, with the mean gap. A press
+on the item while it captures stops it; it then keeps what it has. At the end:
+* the item goes back to Off;
+* with a USB stick in, the records go to `dsomod_seg_NNN/` on it: `001.bin`, `002.bin`, ...
+  (phoenix's own record files: [QUICK_FETCH.md](QUICK_FETCH.md#file-format);
+  [`dsomod_wave.py`](../workspace/tools/dsomod_wave.py) turns one into CSV) and
+  `times.csv`.
+
+A new capture replaces the records of the last one in `/tmp/dsomod-seg/`. They are kept
+until the scope is turned off (the stick keeps its copy).
+
+**On the web page:** Analyzer → **Segments** (on the right) starts and stops a capture
+and lists the records: time from the first one, gap, CH1 and CH2 Vpp. A click on a row,
+or the record selector and ◀ ▶ above the plot, shows that record. Everything in the
+Analyzer then works on it (values, FFT, cursors, CSV, the report). **Live record** goes
+back to the scope's record. **CSV** saves the table.
+
+Console: `dsomod segments start N`, `stop`, `status`, `save` (to the stick), and
+`dsomod segments run N` (in the foreground: one line per record, the time from the first
+one in ms, its size).
+API: `GET /api/seg`, `POST /api/seg`, `GET /api/wave?seg=N`
+([WEB_API.md](WEB_API.md#segmented-memory-apiseg)).
+
+**Limits:**
+* Memory 4K or 40K points. Deeper records are refused: they take seconds each to read.
+* At most 4 MB of records: about 500 at 4K with both channels on, 50 at 40K. The capture
+  stops when they are full.
+* The dead time above. Not for events closer together than that.
+* The capture changes the trigger sweep while it runs. Do not change settings during it.
+* The scope does not show the records itself. Look at them on the web page or a PC.
+
+Tested in the emulator (1 kHz triangle on CH1, generator on, 4K memory unless given):
+
+| Test | Result |
+|---|---|
+| `dsomod segments run 5` | 5 records of 8128 bytes, gaps 0.73–1.72 s; sweep and Run put back; `dsomod_seg_001` on the stick (5 records, `times.csv`) |
+| Acquire → Segments → 10 | "Segments 3/10 +3.6 s every 1.80 s" at the top of the wave area; at the end "10 captured, in dsomod_seg_004", the item back to Off; gaps 0.82–1.97 s |
+| A press on the item while it captures | stopped after 8 of 10, item Off, the 8 records on the stick, sweep Auto and Run as before |
+| Stop from the console after 2, 3, 4, 5, 6, 7 s | 1 to 4 records each time, no error, sweep Auto and Run as before |
+| 40K memory, 3 records | 80128 bytes each, gaps 2.4–3.5 s |
+| 400K memory | refused: "memory 400K: use 4K or 40K" |
+| `GET /api/wave?seg=3&fmt=raw` | the same bytes as `/tmp/dsomod-seg/003.bin` (MD5) |
+| `GET /api/wave?seg=9` of 5 | `404` |
+| Web page: list, a click on row 3, ▶, Live record, CSV | the table of 10; "Segment 3 (+2.71 s)", then segment 4; the live record again; a CSV of 10 rows |
+| Web page: Start 50, Stop after 7 s | "Capturing: 4 of 50", then "5 captured"; sweep and Run as before |
+
+Found while testing and fixed: a stop that came while a record was being read left
+phoenix half way through that record, and every later read failed
+("answer at position 0, expected 4000"). A stop now waits for the read, and every reader
+skips the rest of such a record ([QUICK_FETCH.md](QUICK_FETCH.md#file-format)).
+Also seen: after the memory depth went 40K → 400K → 4K over SCPI, phoenix answered no SCPI
+command until it was restarted; the capture ended with "phoenix does not answer"
+([KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch)).
+
+Not tested: a real scope (its dead time, a trigger that does not come, deep memory with
+real data), events that come faster than the dead time.

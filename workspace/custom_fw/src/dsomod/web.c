@@ -174,6 +174,19 @@ static int key_queue(int code, int n, int hold_ms)
     return 0;
 }
 
+/* one press of a front panel key, now, from another process (seg.c);
+ * 0 ok */
+int panel_press(const char *name)
+{
+    int code = panel_key_code(name);
+    if (code < 0 || kbd_open() < 0) return -1;
+    kbd_send(code, 1);
+    struct timespec t = { 0, KEY_DOWN_MS * 1000000L };
+    nanosleep(&t, NULL);
+    kbd_send(code, 0);
+    return g_kbd >= 0 ? 0 : -1;
+}
+
 /* send what is due; returns ms until the next event (-1: none) */
 static int kq_run(void)
 {
@@ -698,6 +711,55 @@ static void api_status(client_t *c)
     reply_json(c, &s);
 }
 
+/* Acquire > Segments (seg.c; experimental feature SEGMENTS):
+ *   GET /api/seg    {"capturing", "want", "count", "error", "segments":
+ *                   [{"i", "t" (unix ms), "bytes", "min": [CH1, CH2],
+ *                   "max": [CH1, CH2]}, ...]}; a segment's record is
+ *                   GET /api/wave?seg=N
+ *   POST /api/seg   n=N (2..1000) starts a capture (409 while one runs), n=0 ends it */
+static void api_seg_get(client_t *c)
+{
+    conf_t st = {0};
+    conf_load(&st, SEG_STATE);
+    sbuf_t s = {0};
+    sb_add(&s, "{\"capturing\":%s,\"want\":%ld,\"count\":%ld,\"error\":", seg_busy() ? "true" : "false",
+           conf_int(&st, "WANT", 0), conf_int(&st, "COUNT", 0));
+    sb_str(&s, conf_get(&st, "ERROR", ""));
+    sb_add(&s, ",\"segments\":[");
+    FILE *f = fopen(SEG_DIR "/index", "r");
+    char line[256];
+    int first = 1;
+    while (f && fgets(line, sizeof line, f)) {
+        int i;
+        long long t;
+        unsigned long bytes;
+        double v[4];
+        if (sscanf(line, "%d,%lld,%lu,%lf,%lf,%lf,%lf", &i, &t, &bytes, &v[0], &v[1], &v[2], &v[3]) != 7) continue;
+        sb_add(&s, "%s{\"i\":%d,\"t\":%lld,\"bytes\":%lu,\"min\":[%.4g,%.4g],\"max\":[%.4g,%.4g]}",
+               first ? "" : ",", i, t, bytes, v[0], v[2], v[1], v[3]);
+        first = 0;
+    }
+    if (f) fclose(f);
+    sb_add(&s, "]}");
+    reply_json(c, &s);
+}
+
+static void api_seg_set(client_t *c, char *body)
+{
+    char v[16];
+    long n = form_get(body, "n", v, sizeof v) ? atol(v) : -1;
+    if (n != 0 && (n < 2 || n > 1000)) { reply_text(c, 400, "Bad Request", "n=0 or n=2..1000\n"); return; }
+    if (n && seg_busy()) { reply_text(c, 409, "Conflict", "a capture runs: stop it first\n"); return; }
+    fflush(stdout);
+    int rc = seg_switch(v);
+    sbuf_t s = {0};
+    sb_add(&s, "{\"msg\":");
+    sb_str(&s, rc ? "could not start: phoenix's SCPI hook is not running" : n ? "capturing" : "stopped");
+    sb_add(&s, "}");
+    if (rc) { reply_text(c, 503, "Unavailable", "phoenix's SCPI hook is not running\n"); free(s.b); return; }
+    reply_json(c, &s);
+}
+
 /* experimental features (features.c, docs/EXPERIMENTAL.md):
  *   GET /api/features    {"features": [{name, title, where, on}, ...]}
  *   POST /api/features   name=NAME&on=0|1; menu items follow at phoenix's
@@ -1148,12 +1210,28 @@ static int put_http(void *ctx, const void *p, size_t n)
 static void le16(uint8_t *p, unsigned v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 static void le32(uint8_t *p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> 8 * i); }
 
+/* a segment of Acquire > Segments (seg.c): phoenix's record file */
+static int read_seg(long i, char **buf, size_t *len)
+{
+    char p[64];
+    snprintf(p, sizeof p, SEG_DIR "/%03ld.bin", i);
+    FILE *f = fopen(p, "rb");
+    if (!f) return -1;
+    long n = fseek(f, 0, SEEK_END) ? -1 : ftell(f);
+    if (n <= 0 || n > (64L << 20) || fseek(f, 0, SEEK_SET) || !(*buf = malloc((size_t)n))) { fclose(f); return -1; }
+    if (fread(*buf, 1, (size_t)n, f) != (size_t)n) { free(*buf); fclose(f); return -1; }
+    fclose(f);
+    *len = (size_t)n;
+    return 0;
+}
+
 static void api_wave(client_t *c, char *query)
 {
     char v[24];
-    long pts = 2000, max = -1, a = 0, b = -1;
+    long pts = 2000, max = -1, a = 0, b = -1, seg = 0;
     int raw = 0;
     if (query) {
+        if (form_get(query, "seg", v, sizeof v)) seg = atol(v);
         if (form_get(query, "pts", v, sizeof v)) pts = atol(v);
         if (form_get(query, "max", v, sizeof v)) max = atol(v);
         if (form_get(query, "a", v, sizeof v)) a = atol(v);
@@ -1173,6 +1251,19 @@ static void api_wave(client_t *c, char *query)
     char err[160];
     size_t total;
     long long t0 = now_ms();
+    char *buf;
+    size_t len;
+    int rc = 0;
+    if (seg) {                                 /* a kept segment: phoenix is not asked */
+        if (read_seg(seg, &buf, &len)) { reply_text(c, 404, "Not Found", "no such segment (GET /api/seg lists them)\n"); return; }
+        if (raw) {
+            rawsink_t s = { c->fd, 0 };
+            if (!put_http(&s, NULL, len)) put_http(&s, buf, len);
+            free(buf);
+            return;
+        }
+        goto parse;
+    }
     int lk = wave_turn();
     if (raw) {
         rawsink_t s = { c->fd, 0 };
@@ -1181,10 +1272,9 @@ static void api_wave(client_t *c, char *query)
         if (rc && !s.started) { char m[200]; snprintf(m, sizeof m, "%s\n", err); reply_text(c, 503, "Unavailable", m); }
         return;                                /* a short body tells the client it failed */
     }
-    char *buf;
-    size_t len;
-    int rc = wave_fetch_mem(&buf, &len, err, sizeof err);
+    rc = wave_fetch_mem(&buf, &len, err, sizeof err);
     wave_done(lk);
+parse:;
     wave_hdr_t w;
     if (rc || wave_parse(buf, len, &w, err, sizeof err)) {
         if (!rc) free(buf);
@@ -1518,6 +1608,8 @@ static void handle(client_t *c, char *hend, int blen)
     else if (get && !strcmp(path, "/api/la")) api_la_get(c);
     else if (get && !strcmp(path, "/api/features")) api_features_get(c);
     else if (post && !strcmp(path, "/api/features")) api_features_set(c, body);
+    else if (get && !strcmp(path, "/api/seg")) api_seg_get(c);
+    else if (post && !strcmp(path, "/api/seg")) in_child(c, api_seg_set, body);
     else if (post && !strcmp(path, "/api/la")) in_child(c, api_la_capture, body);
     else if (get || post) reply_text(c, 404, "Not Found", "not found\n");
     else { reply_text(c, 405, "Method Not Allowed", "GET or POST\n"); c->keep = 0; }

@@ -75,6 +75,9 @@ Header (128 bytes; ASCII fields are not NUL-terminated):
 The manual says the answers after the first have a 29-byte header. phoenix 20250418
 sends the full 128-byte header on every answer. `dsomod wave` checks the position field
 of each answer, so a different layout ends with an error, not with a corrupt file.
+A reader that stopped half way (killed, or its web client went away) leaves phoenix in
+the middle of a record, and the next answers are the rest of it. dsomod's readers then
+read and drop answers until one at position 0 comes, and read from there.
 
 Samples: signed bytes, 25 counts per vertical division. They come in blocks of 2000
 bytes that take turns between the channels that are on: CH1, CH2, CH1, CH2, ... With one

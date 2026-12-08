@@ -24,6 +24,7 @@
  *   dsomod native bode-range N  Wave Gen > Bode Range (bode.c)
  *   dsomod native curve 0|1     Wave Gen > Curve Tracer (curve.c)
  *   dsomod native curve-r OHMS  Wave Gen > Curve R
+ *   dsomod native segments 0|N  Acquire > Segments (seg.c)
  *   dsomod native harmonics 0|1|2  Math > Harmonics: off, CH1, CH2 (harm.c)
  *   dsomod native arb-slot N    Wave Gen > Arb Slot: ARB1-ARB4 (arb.c)
  *   dsomod native arb-shape S   Wave Gen > Arb Shape: a shape into the slot
@@ -340,11 +341,12 @@ int cmd_native(int argc, char **argv)
     if (!strcmp(c, "bode-range")) return bode_set_range(argc > 2 ? argv[2] : NULL);
     if (!strcmp(c, "curve"))     return curve_switch(argc > 2 ? argv[2] : "");
     if (!strcmp(c, "curve-r"))   return curve_set_r(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(c, "segments"))  return seg_switch(argc > 2 ? argv[2] : NULL);
     if (!strcmp(c, "harmonics")) return harm_switch(argc > 2 ? argv[2] : "");
     if (!strcmp(c, "arb-slot"))  return arb_native("slot", argc > 2 ? argv[2] : NULL);
     if (!strcmp(c, "arb-shape")) return arb_native("shape", argc > 2 ? argv[2] : NULL);
     if (!strcmp(c, "arb-capture")) return arb_native("capture", NULL);
     if (!strcmp(c, "arb-usb"))   return arb_native("usb", NULL);
-    fprintf(stderr, "dsomod native open-menu | open-la | usb | net-info | network 0|1 | time-sync | quick-save | save-wav | flash [-v] | logger 0|1 | logger-every N | bode 0|1 | bode-range N | curve 0|1 | curve-r OHMS | harmonics 0|1|2 | arb-slot N | arb-shape S | arb-capture | arb-usb\n");
+    fprintf(stderr, "dsomod native open-menu | open-la | usb | net-info | network 0|1 | time-sync | quick-save | save-wav | flash [-v] | logger 0|1 | logger-every N | bode 0|1 | bode-range N | curve 0|1 | curve-r OHMS | segments 0|N | harmonics 0|1|2 | arb-slot N | arb-shape S | arb-capture | arb-usb\n");
     return 2;
 }

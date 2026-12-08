@@ -108,12 +108,14 @@ void phoenix_start(void);
 #define PHOENIX_STOPPED "/tmp/dsomod_phoenix_stopped"   /* stopped on purpose */
 #define SAFE_MODE_FILE  "/tmp/dsomod-safe-mode"         /* nograb.so: no hooks */
 #define TOAST_FILE      "/tmp/dsomod-toast"             /* nograb.so shows it as a toast */
+#define MENU_SYNC_FILE  "/tmp/dsomod-menusync"          /* nograb.so: choice items read their state again */
 #define WATCHDOG_LOG    CONF_DIR "/watchdog.log"
 int  phoenix_pid(void);
 void wd_init(conf_t *cf);
 void wd_poll(void);
 int  cmd_watchdog(int argc, char **argv);
 int  toast_post(const char *text);       /* message for phoenix's toast (menuext.c) */
+int  menu_sync(void);                    /* a job changed a choice item's state file itself */
 
 /* ------------------------------------------------------------------ kflash.c */
 int  cmd_kernel(int argc, char **argv);
@@ -332,6 +334,14 @@ int  cmd_curve(int argc, char **argv);
 int  curve_switch(const char *v);        /* Wave Gen > Curve Tracer Off/On */
 int  curve_set_r(const char *v);         /* Wave Gen > Curve R (ohms) */
 int  curve_busy(void);                   /* the curve tracer runs */
+
+/* ------------------------------------------------------------------- seg.c */
+#define SEG_DIR "/tmp/dsomod-seg"        /* NNN.bin (phoenix's record files), index */
+#define SEG_STATE "/tmp/dsomod-seg.state" /* SHOWN (the item), PID, WANT, COUNT, RUNNING, ERROR */
+int  cmd_segments(int argc, char **argv);
+int  seg_switch(const char *v);          /* Acquire > Segments: 0 or a count */
+int  seg_busy(void);
+int  panel_press(const char *name);      /* web.c: one press of a front panel key */
 
 /* ------------------------------------------------------------------ arb.c */
 int  cmd_arb(int argc, char **argv);

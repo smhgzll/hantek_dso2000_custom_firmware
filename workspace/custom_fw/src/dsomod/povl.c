@@ -191,7 +191,7 @@ static void draw_panel(surf_t *s, const ovl_panel_t *p)
         for (int i = 0; i < nl; i++) { int l = slen(p->line[i].text, OVL_COLS); if (l > cols) cols = l; }
         if (!cols) return;
         bw = cols * FONT_W + 8; bh = nl * FONT_H + 6;
-        bx = p->corner == OVL_TR || p->corner == OVL_BR ? s->w - bw - 6 : 6;
+        bx = p->corner == OVL_TR || p->corner == OVL_BR ? s->w - bw - 6 : p->corner == OVL_TC ? (s->w - bw) / 2 : 6;
         by = p->corner == OVL_BL || p->corner == OVL_BR ? s->h - bh - 6 : 6;
     }
     if (bw < 8 || bh < 8) return;

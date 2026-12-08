@@ -95,6 +95,17 @@ static int fetch_locked(wave_put_fn put, void *ctx, size_t *total, char *err, si
     char *a; size_t n;
     int rc = ask(fd, &a, &n, 0);
     if (rc) { close(fd); snprintf(err, errn, "%s", scpi_strerror(rc)); return -1; }
+    /* A reader that stopped half way (killed, or its web client went away)
+     * leaves phoenix in the middle of a record: its next answers are the
+     * rest of that one, and every later reader would be out of step. Those
+     * are read and dropped until a record starts again (position 0). */
+    for (long skip = 0, most = 0; n >= HDR && a[0] == '#' && a[1] == '9' && field(a, 20, 9) != 0; skip++) {
+        if (!most) most = 8 + field(a, 11, 9) / 1000;
+        free(a);
+        if (skip >= most) { close(fd); snprintf(err, errn, "phoenix's record does not start over"); return -1; }
+        rc = ask(fd, &a, &n, 0);
+        if (rc) { close(fd); snprintf(err, errn, "%s", scpi_strerror(rc)); return -1; }
+    }
     if (n < HDR || a[0] != '#' || a[1] != '9') {
         int none = n >= 11 && !memcmp(a, EMPTY_ANSWER, 11);
         free(a); close(fd);

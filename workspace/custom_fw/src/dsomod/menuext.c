@@ -594,11 +594,25 @@ static int run_item(int idx, void *item)
 
 /* ------------------------------------------------------------ messages */
 #define TOAST_FILE "/tmp/dsomod-toast"   /* dsomod.h: "dsomod toast", watchdog.c */
+#define MENU_SYNC  "/tmp/dsomod-menusync" /* dsomod.h MENU_SYNC_FILE, menu_sync() */
+
+/* every choice item of the menus built so far shows its state file's choice
+ * again: a background job ended and changed the file by itself */
+static void sync_items(void)
+{
+    for (int i = 0; i < g_nlive; i++) {
+        const struct ext_item *o = &g_items[g_live[i].idx];
+        if (o->type != T_CHOOSE) continue;
+        int u = unit_of_state(o);
+        if (u >= 0 && u != A.get_focus(g_live[i].item)) A.set_focus(g_live[i].item, u);
+    }
+}
 
 /* phook.c calls this for every frame phoenix draws (also in safe mode).
  * Once phoenix has drawn for 8 s, TOAST_FILE is looked at about once a
  * second; its text is shown as a toast and the file removed. Background
- * jobs (the watchdog, quick save) tell the user this way. */
+ * jobs (the watchdog, quick save) tell the user this way. MENU_SYNC, when
+ * there, is removed and the choice items follow their state files again. */
 HIDDEN void menuext_tick(void);
 void menuext_tick(void)
 {
@@ -610,6 +624,7 @@ void menuext_tick(void)
     long ms = (t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000;
     if (ms < 8000 || ms - last < 1000) return;
     last = ms;
+    if (g_nlive && !unlink(MENU_SYNC)) sync_items();
     int fd = open(TOAST_FILE, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return;
     char msg[OUT_MAX + 1];

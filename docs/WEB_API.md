@@ -37,6 +37,7 @@ tested on a real scope.**
 | `POST /api/scpi/batch` | text body, one command per line (at most 48): JSON `{"a": [answer or null, ...]}` |
 | `GET /api/meas?m=M1,M2` | phoenix's automatic measurements, all at once ([below](#measurements)) |
 | `GET /api/wave` | the record in the scope's memory, binary ([below](#waveforms-get-apiwave)) |
+| `GET`, `POST /api/seg` | the records of Acquire → Segments ([below](#segmented-memory-apiseg)) |
 | `GET /api/arb` | the generator's arbitrary waveform slots ([below](#arbitrary-waveforms-apiarb)) |
 | `POST /api/arb` | write a slot |
 | `GET /api/la` | the USB logic analyzer: devices, rates, the largest capture ([below](#logic-analyzer-apila)) |
@@ -68,6 +69,7 @@ The record that phoenix holds is read the same way as Quick Fetch reads it
 | `max` | the window comes as samples when it has at most `max` of them (default `2 * pts`) |
 | `pts` | otherwise, it comes as `pts` (min, max) pairs per channel: 16 to 65536, default 2000 |
 | `fmt=raw` | phoenix's own data instead: the file that Quick Save writes ([QUICK_FETCH.md](QUICK_FETCH.md#file-format)); [`dsomod_wave.py`](../workspace/tools/dsomod_wave.py) turns it into CSV |
+| `seg=N` | record `N` of the last [segment capture](#segmented-memory-apiseg) instead of the scope's record (from 1; `404` when there is none). It is not read from phoenix, so it does not pause the scope |
 
 The answer (`application/octet-stream`, "DSOW") has a 64-byte header, little endian:
 
@@ -107,6 +109,8 @@ time  = sample / sample rate                  from the record's first sample
 * Only one program reads the record at a time: Quick Save, Math → Harmonics, the Bode
   plot, `CH1 to Arb` and the web all take the same lock (`/tmp/dsomod-wave.lock`).
   phoenix keeps one read position for the record, and two readers would mix their parts.
+  A reader that stops half way (a client that goes away) leaves phoenix in the middle of
+  the record; the next reader skips the rest of it.
 
 | Status | Cause |
 |---|---|
@@ -211,6 +215,25 @@ ch2scale.push tbase.push`; the knob turns `ch1pos+ ch1pos- ch2pos+ ch2pos- hpos+
 level+ level- multi+ multi- ch1scale+ ch1scale- ch2scale+ ch2scale- tbase+ tbase-`.
 `n` (1–20) presses it that many times, 250 ms apart. `hold` (ms, up to 6000) holds a key
 down; holding Menu for 3.5 s opens the dsomod menu.
+
+## Segmented memory: /api/seg
+
+[Segmented memory](EXPERIMENTAL.md#segmented-memory) (experimental feature `SEGMENTS`).
+
+`GET /api/seg` gives the state and the records of the last capture:
+
+```json
+{"capturing": false, "want": 10, "count": 10, "error": "",
+ "segments": [{"i": 1, "t": 1796699255662, "bytes": 8128, "min": [-1.48, 0], "max": [1.48, 0.8]}]}
+```
+
+`t` is the scope's clock in ms since 1970 when the record was read; `min` and `max` are
+CH1's and CH2's lowest and highest voltages (0 for a channel that was off); `error` says
+why the last capture stopped early. A record itself: `GET /api/wave?seg=N`.
+
+`POST /api/seg` with `n=N` (2 to 1000) starts a capture of `N` records, `n=0` stops one.
+It answers `{"msg": "..."}`; `400` for another `n`, `409` when a capture runs already,
+`503` when phoenix's SCPI hook is not running.
 
 ## Experimental features: /api/features
 
