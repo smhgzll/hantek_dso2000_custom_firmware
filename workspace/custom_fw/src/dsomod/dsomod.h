@@ -215,6 +215,7 @@ int  la_usb_name(char *path, size_t n);  /* next /mnt/udisk/dsomod_la_NNN.sr */
 void la_activity(const uint8_t *buf, uint32_t n, uint32_t edges[8]);
 int  la_max_samples(void);
 int  la_lock(void);                      /* fd, -1: the analyzer is in use */
+int  la_busy(void);                      /* another process holds it */
 int  cmd_la(int argc, char **argv);
 int  la_screen(void);                    /* la_ui.c */
 

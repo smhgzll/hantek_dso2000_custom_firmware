@@ -33,6 +33,8 @@
  * Arb:    GET /api/arb (the slots, the shapes; ?slot=N a slot's samples;
  *         ?shape=/?expr= a wave made as the menu makes it) and POST /api/arb
  *         (a wave from the page's Arb tab into ARBn; arb.c writes it).
+ * Logic:  GET /api/la (the FX2 analyzers, rates) and POST /api/la (one
+ *         capture with la.c, sent as runs; the page's Logic tab).
  * SCPI over TCP: port 5025 (-s, 0 = off), the raw socket protocol of LAN
  *         instruments (VISA "TCPIP::<ip>::5025::SOCKET"): commands end in
  *         '\n', every non-empty answer is sent back followed by '\n'. No
@@ -1290,6 +1292,126 @@ static void api_arb_put(client_t *c, char *body)
     reply_json(c, &s);
 }
 
+/* -------------------------------------------------------- logic analyzer
+ * The FX2 analyzer on the front USB port (la.c, docs/LOGIC_ANALYZER.md).
+ *   GET  /api/la   JSON: the analyzers plugged in, the sample rates, the
+ *                  largest capture (half the free memory), busy (a capture
+ *                  or the analyzer's screen holds it)
+ *   POST /api/la   rate=HZ&n=SAMPLES&trig=T&pre=PCT&wait=S: one capture, in
+ *                  a child. "DSOL": a 32-byte header, then the samples as
+ *                  runs (u8 value, LEB128 length). Closing the connection
+ *                  cancels the wait for the trigger. docs/WEB_API.md */
+#define DSOL_HDR 32
+
+static void api_la_get(client_t *c)
+{
+    la_dev_t d[8];
+    int n = la_find(d, 8);
+    sbuf_t s = {0};
+    sb_add(&s, "{\"busy\":%s,\"max\":%d,\"rates\":[", la_busy() ? "true" : "false", la_max_samples());
+    for (int i = 0; i < la_nrates; i++) sb_add(&s, "%s%u", i ? "," : "", (unsigned)la_rates[i]);
+    sb_add(&s, "],\"devices\":[");
+    for (int i = 0; i < n; i++) {
+        sb_add(&s, "%s{\"port\":", i ? "," : ""); sb_str(&s, d[i].port);
+        sb_add(&s, ",\"name\":"); sb_str(&s, d[i].name ? d[i].name : "");
+        sb_add(&s, ",\"id\":\"%04x:%04x\",\"speed\":%d,\"fw\":%s}", d[i].vid, d[i].pid, d[i].speed,
+               d[i].lafw ? "true" : "false");
+    }
+    sb_add(&s, "]}");
+    reply_json(c, &s);
+}
+
+/* la_capture's progress: the page closed the connection (Stop) */
+static int la_gone(void *ctx, int phase, uint64_t got)
+{
+    (void)phase; (void)got;
+    char b;
+    ssize_t r = recv(*(int *)ctx, &b, 1, MSG_PEEK | MSG_DONTWAIT);
+    return r == 0 || (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR);
+}
+
+static size_t leb128(uint8_t *o, uint32_t v)
+{
+    size_t k = 0;
+    do { o[k] = v & 0x7f; v >>= 7; if (v) o[k] |= 0x80; k++; } while (v);
+    return k;
+}
+
+static void api_la_capture(client_t *c, char *body)
+{
+    char v[40];
+    la_cfg_t cfg = { .rate = 1000000, .samples = 1000000, .pre_pct = 10, .timeout_s = 10 };
+    if (form_get(body, "rate", v, sizeof v)) cfg.rate = (uint32_t)strtoul(v, NULL, 10);
+    if (form_get(body, "n", v, sizeof v)) cfg.samples = (uint32_t)strtoul(v, NULL, 10);
+    if (form_get(body, "pre", v, sizeof v)) cfg.pre_pct = atoi(v);
+    if (form_get(body, "wait", v, sizeof v)) cfg.timeout_s = atoi(v);
+    int max = la_max_samples();
+    const char *bad = NULL;
+    if (form_get(body, "trig", v, sizeof v) && v[0] && la_parse_trigger(v, &cfg.trig))
+        bad = "trig: conditions such as 0r or 2f,3=1 (r rise, f fall, e edge, =0 / =1 level)\n";
+    else if (!la_rate_ok(cfg.rate)) bad = "rate: one of GET /api/la's rates\n";
+    else if (cfg.samples < 16 || cfg.samples > (uint32_t)max) bad = "n: 16 up to GET /api/la's max (half the free memory)\n";
+    else if (cfg.pre_pct < 0 || cfg.pre_pct > 90) bad = "pre: 0..90 %\n";
+    else if (cfg.timeout_s < 1 || cfg.timeout_s > 60) bad = "wait: 1..60 s\n";
+    if (bad) { reply_text(c, 400, "Bad Request", bad); return; }
+    if (la_lock() < 0) {
+        reply_text(c, 409, "Conflict", "the analyzer is in use (a capture, or its screen on the scope)\n");
+        return;
+    }
+    uint8_t *buf = malloc(cfg.samples);
+    if (!buf) { reply_text(c, 503, "Unavailable", "out of memory\n"); return; }
+    fcntl(c->fd, F_SETFL, fcntl(c->fd, F_GETFL) & ~O_NONBLOCK);
+    struct timeval tv = { 20, 0 };
+    setsockopt(c->fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+
+    la_res_t r;
+    char err[200] = "";
+    int fd = c->fd;
+    long long t0 = now_ms();
+    int rc = la_capture(&cfg, buf, &r, la_gone, &fd, err, sizeof err);
+    int partial = rc && r.stopped && r.n > 0;
+    if (rc && !partial) {
+        free(buf);
+        if (la_gone(&fd, 0, 0)) return;                     /* the page went away */
+        char m[220]; snprintf(m, sizeof m, "%s\n", err);
+        reply_text(c, rc == 1 ? 504 : 503, rc == 1 ? "No Trigger" : "Unavailable", m);
+        return;
+    }
+    uint32_t runs = 0;
+    size_t len = 0;
+    uint8_t t[8];
+    for (uint32_t i = 0, j; i < r.n; i = j) {
+        for (j = i + 1; j < r.n && buf[j] == buf[i]; j++) ;
+        runs++;
+        len += 1 + leb128(t, j - i);
+    }
+    uint8_t h[DSOL_HDR] = { 'D', 'S', 'O', 'L' };
+    le16(h + 4, 1); le16(h + 6, DSOL_HDR);
+    le32(h + 8, r.n); le32(h + 12, cfg.rate); le32(h + 16, r.triggered ? r.trig : 0xffffffffu);
+    le32(h + 20, (uint32_t)(r.triggered | (r.high_speed ? 2 : 0) | (partial ? 4 : 0)));
+    le32(h + 24, runs); le32(h + 28, (uint32_t)(r.read_rate + 0.5));
+    for (char *p = r.dev; *p; p++) if ((unsigned char)*p < 0x20 || *p == 0x7f) *p = ' ';
+    for (char *p = err; *p; p++) if ((unsigned char)*p < 0x20 || *p == 0x7f) *p = ' ';
+    char hd[640];
+    int k = snprintf(hd, sizeof hd, "HTTP/1.1 200 OK\r\nContent-Length: %zu\r\nContent-Type: application/octet-stream\r\n"
+                     "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-LA-Device: %s\r\n"
+                     "X-LA-Ms: %lld\r\n%s%s%sConnection: close\r\n\r\n",
+                     DSOL_HDR + len, r.dev, now_ms() - t0,
+                     partial ? "X-LA-Note: " : "", partial ? err : "", partial ? "\r\n" : "");
+    if (k < 0 || k >= (int)sizeof hd || write_all(c->fd, hd, (size_t)k) || write_all(c->fd, h, sizeof h)) { free(buf); return; }
+    static uint8_t o[65536];
+    size_t q = 0;
+    int fail = 0;
+    for (uint32_t i = 0, j; i < r.n && !fail; i = j) {
+        for (j = i + 1; j < r.n && buf[j] == buf[i]; j++) ;
+        o[q++] = buf[i];
+        q += leb128(o + q, j - i);
+        if (q > sizeof o - 16) { fail = write_all(c->fd, o, q); q = 0; }
+    }
+    if (q && !fail) write_all(c->fd, o, q);
+    free(buf);
+}
+
 /* one complete request in c->in (headers end at hend, body follows) */
 static void handle(client_t *c, char *hend, int blen)
 {
@@ -1353,6 +1475,8 @@ static void handle(client_t *c, char *hend, int blen)
     else if (get && !strcmp(path, "/api/wave")) in_child(c, api_wave, query);
     else if (get && !strcmp(path, "/api/arb")) api_arb_get(c, query);
     else if (post && !strcmp(path, "/api/arb")) in_child(c, api_arb_put, body);
+    else if (get && !strcmp(path, "/api/la")) api_la_get(c);
+    else if (post && !strcmp(path, "/api/la")) in_child(c, api_la_capture, body);
     else if (get || post) reply_text(c, 404, "Not Found", "not found\n");
     else { reply_text(c, 405, "Method Not Allowed", "GET or POST\n"); c->keep = 0; }
 }

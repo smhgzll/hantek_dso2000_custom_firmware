@@ -674,6 +674,16 @@ int la_lock(void)
     return fd = f;
 }
 
+/* someone holds the analyzer (a capture, the screen); for web.c's status */
+int la_busy(void)
+{
+    int f = open(LA_TMP ".lock", O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    if (f < 0) return 0;
+    int busy = lockf(f, F_TEST, 0) != 0;
+    close(f);
+    return busy;
+}
+
 int cmd_la(int argc, char **argv)
 {
     /* main() passes argv from the command name: argv[0] == "la" */
