@@ -86,6 +86,9 @@ test-native:
 test-web:
 	node tests/web_page_test.js src/dsomod/web_index.html
 
+test-sdk:
+	python3 -I ../sdk/python/test_multi.py
+
 emu: dsomod
 	$(MAKE) -C emu
 
@@ -95,4 +98,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk upk backup restore gencal uninstall release test-native test-web emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk upk backup restore gencal uninstall release test-native test-web test-sdk emu shell clean

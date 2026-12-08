@@ -78,7 +78,7 @@ record is read out over phoenix's SCPI path between acquisitions
 | Curve tracer | yes, with the generator (D models) and a resistor | done: [Curve tracer](#curve-tracer) |
 | Segmented memory | in software: one record per trigger, with dead time between them | done: [SEGMENTS](#segmented-memory) |
 | External ESP32 / RP2040 | yes, over TCP or USB (in user space) | planned: optional backend |
-| Several scopes | yes, from a PC, without a shared clock | planned: SDK tool |
+| Several scopes | yes, from a PC, without a shared clock | done: [SDK tool](#several-scopes), no flag (nothing runs on the scope) |
 | Plugin platform | yes | planned |
 
 ### USB audio
@@ -441,3 +441,69 @@ the bars 1.02, 0.90, 0.71, 0.59, 0.42, 0.30, 0.12, 0.00 (expected 1, 0.886, 0.70
 400K or more.
 
 Not tested: a real video signal on a real scope, records of 400K and more, SECAM.
+
+## Several scopes
+
+[`dsomod_multi.py`](../workspace/sdk/python/dsomod_multi.py), next to the Python SDK,
+works several scopes with dsomod from one PC over the network. It uses only the web API
+that every scope with dsomod and the network kernel has, so nothing changes on the
+scopes and there is no feature flag to turn on.
+
+**What it cannot do:** the scopes have no shared clock and no shared trigger. Each one
+samples with its own clock (they drift apart by their crystals' tolerance), and they
+are armed and read one network request apart (a few milliseconds to tens of
+milliseconds). So there is **no sample-exact synchronization**. Two records line up
+only through a signal that both saw, as below.
+
+```sh
+export DSOMOD_PASSWORD=...                    # the same password on every scope
+dsomod_multi.py 192.168.1.50,192.168.1.51 status
+dsomod_multi.py 192.168.1.50,192.168.1.51 same
+dsomod_multi.py 192.168.1.50,192.168.1.51 single --align 2 -o run
+dsomod_multi.py 192.168.1.50,192.168.1.51 read -o now
+```
+
+| Command | What it does |
+|---|---|
+| `status` | each scope's model, dsomod version, running or not, time base, memory depth, trigger sweep, source, level and state |
+| `same` | sets the others like the first: time base, memory depth, acquisition type, which channels are on, V/div, offset, coupling, trigger sweep, source and level. Then reads them back and says which did not take. Probe factors are not copied |
+| `single` | presses Single on every scope at once (one thread each), waits until each has triggered and stopped (`--timeout`, 10 s), then reads every record whole. The scopes stay stopped, as after the Single key |
+| `read` | reads every record as it is now |
+
+`-o PREFIX` writes `PREFIX_1.csv`, `PREFIX_2.csv`, ... (each scope's record, its own time
+axis) and `PREFIX.json`: per scope the samples, sample rate, when the read started (the
+PC's clock) and how long it took; for `single` also how many ms after the first press
+each scope got its press and how long until it stopped.
+
+**`--align CH`**: give every scope the same signal on channel CH (split it with a T-piece),
+for instance the event itself or a signal that comes with it. The tool cross-correlates
+that channel of each record with the first scope's (with the FFT on a decimated copy,
+then sample by sample around the peak, then a parabola through it for a fraction of a
+sample) and gives each record's time offset against the first and the correlation
+there. With `-o` it also writes `PREFIX_all.csv`: every channel of every scope on the
+first scope's time axis (linear interpolation; empty where a record does not reach).
+* The shared signal must be different along the record: an event, a burst, noise. A
+  signal that repeats gives the repeat nearest to no offset, which is right only when
+  the scopes triggered on the same edge (trigger every scope on that channel).
+* A correlation below 0.5 is reported as weak: the signals do not look alike (the wrong
+  channel, a record without the event).
+* The offset is one number per record: the scopes' clocks drifting apart within a record
+  are not corrected (with crystals of ±50 ppm, at most 0.1 µs in a 1 ms record).
+* Records with different sample rates are put on the first one's rate first.
+
+Tests (`make test-sdk` in `workspace/custom_fw`; no scope needed):
+
+| Test | Result |
+|---|---|
+| FFT against a direct DFT, 64 points | error 7.3e-13 |
+| a burst and a bump with noise, delayed by 123.4, −57.25 and 0 samples of 4000 | 123.397, −57.261, −0.009; correlation 0.99 |
+| the same, 1234.6 samples of 100,000 | 1234.656, correlation 0.91 |
+| two unrelated noises | correlation 0.058 |
+| `single --align 2 -o` on two simulated scopes, the second seeing the shared signal 37.5 µs earlier | offset 37.501 µs, correlation 0.996; in `PREFIX_all.csv` the two CH2 columns agree (median 0 V; at most 0.08 V, where the burst starts between two samples) |
+| `same` on two simulated scopes | the 14 settings read from the first and set on the second |
+
+In the emulator, with the same scope given twice: `status` and `same` (14 settings) worked;
+`single --align 1 -o` pressed Single 3 ms apart, both "scopes" stopped after 1.7 s, and the
+two reads of the one record gave offset 0 and correlation 1.0.
+
+Not tested: two real scopes; how far apart real presses and reads land on a real network.

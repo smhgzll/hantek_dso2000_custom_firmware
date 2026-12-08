@@ -36,6 +36,10 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   video (PAL, SECAM, NTSC) into its picture, black and white: a frame (two fields), one
   field or the lines in order; line standard found from the line length; a colour
   filter; a click on a line shows it in the waveform plot; PNG.
+* **Several scopes** (SDK): `dsomod_multi.py HOST,HOST status|same|single|read`: set the
+  scopes alike, arm them all and read every record; `--align CH` puts the records on one
+  time axis by cross-correlating a signal every scope sees (no shared clock or trigger:
+  no sample-exact synchronization). `make test-sdk`.
 * Emulator: `DUT_DIODE=<ohms>`, a silicon diode in series with a resistor on the
   generator, for the curve tracer.
 * Overlay text boxes can sit at the top in the middle (`dsomod overlay text -c tc`).

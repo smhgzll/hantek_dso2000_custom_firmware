@@ -101,6 +101,15 @@ dsomod_web.py SCOPE la capture -r 4M -n 2M -t 7f -o spi.sr
 | [examples/log_meas.py](examples/log_meas.py) | phoenix's measurements to CSV once a second |
 | [examples/arb_harmonics.py](examples/arb_harmonics.py) | a sum of harmonics into an ARB slot |
 
+## Several scopes
+
+[`dsomod_multi.py`](dsomod_multi.py) (experimental) works several scopes at once:
+`status`, `same` (set the others like the first), `single` (arm all, wait for every
+trigger, read every record) and `read`, with `--align CH` to put the records on one time
+axis through a signal that every scope sees on channel CH. There is no shared clock or
+trigger: see [docs/EXPERIMENTAL.md](../../../docs/EXPERIMENTAL.md#several-scopes).
+`python3 -I test_multi.py` tests it without a scope.
+
 ## Limits
 
 - Each record read pauses the scope's acquisition and its screen for a moment. The scope
