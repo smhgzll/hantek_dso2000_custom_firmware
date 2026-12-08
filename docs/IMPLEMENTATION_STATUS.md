@@ -236,12 +236,19 @@ script (7 minutes, 156 MB on the emulated stick).
 2026-12-08, suniv emulator, with the virtual FX2 analyzer. Details and numbers are in
 [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#results-suniv-emulator-2026-12-08).
 
+* **Package:** `dso3kb_dsomod_0.6.0.upk` installed through `emu-update` over 0.5.0 (with
+  development builds of `dsomod` copied in by hand). After the reboot: `dsomod` with the
+  build's MD5, version 0.6.0, the four fx2lafw files and `COPYING` in
+  `/usr/share/dsomod/fx2lafw/`, the five Decode items in `60-dsomod.menu`. The first
+  capture loaded fx2lafw from there; 4 MHz with the trigger `3=1,4f` matched the pattern
+  (1M samples, 0 differ).
 * Every capture matched the virtual analyzer's pattern sample for sample (1 and 4 MHz,
   with and without triggers, `.sr` and raw), also one saved from the screen through the
   emulator's full-speed hub.
 * The Logic Analyzer item opened the screen from Decode → UART and Decode → SPI; the
   screen decoded UART, I2C and SPI, and MENU went back to phoenix.
-* `make test-native`: all 12 checks passed, 13 items loaded.
+* `make test-native`: all 12 checks passed, 13 items loaded (before and after the package
+  install).
 * With samples at the real rate, the emulator kept up with 500 kHz but not always with
   1 MHz. This is the emulator's USB model; the real scope has not been measured.
 
