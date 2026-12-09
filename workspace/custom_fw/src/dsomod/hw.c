@@ -199,6 +199,7 @@ void phoenix_start(void)
            "[ -f /tmp/dbus_session_bus_address ] && "
            "export DBUS_SESSION_BUS_ADDRESS=$(cat /tmp/dbus_session_bus_address); "
            "export LD_LIBRARY_PATH=/dso/lib:$LD_LIBRARY_PATH; "
-           "[ -f /usr/lib/dsomod/nograb.so ] && export LD_PRELOAD=/usr/lib/dsomod/nograb.so; "
+           "[ -f /usr/lib/dsomod/nograb.so ] && [ ! -f " SAFEBOOT_FILE " ] && "
+           "export LD_PRELOAD=/usr/lib/dsomod/nograb.so; "
            "cd /dso/app && [ -x ./phoenix ] && (./phoenix >/dev/null 2>&1 &)");
 }

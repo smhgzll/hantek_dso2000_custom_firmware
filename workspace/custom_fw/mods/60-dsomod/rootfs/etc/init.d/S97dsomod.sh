@@ -4,6 +4,7 @@
 # the plugins' boot event (experimental feature PLUGINS)
 case "$1" in
   start)
+        [ -f /tmp/dsomod-safeboot ] && { echo "dsomod services: off in safe mode (dsomod-boot status)"; exit 0; }
         mkdir -p /etc/dsomod
         /usr/bin/dsomod oc boot  >/dev/null 2>&1 &
         /usr/bin/dsomod watch    >/dev/null 2>&1 &

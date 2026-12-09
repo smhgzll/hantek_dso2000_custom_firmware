@@ -13,6 +13,7 @@
 # NOT TESTED WITH A PC: the emulator's USB controller is host-only. Set
 # USB_NET=0 and restart to get the stock back port back.
 case "$1" in start) ;; *) exit 0 ;; esac
+[ -f /tmp/dsomod-safeboot ] && exit 0      # safe mode (dsomod-boot): no dsomod services
 CONF=/etc/dsomod/network.conf
 v=$(sed -n 's/^USB_NET=//p' "$CONF" 2>/dev/null | tail -1)
 case "$v" in ecm|rndis) ;; *) exit 0 ;; esac

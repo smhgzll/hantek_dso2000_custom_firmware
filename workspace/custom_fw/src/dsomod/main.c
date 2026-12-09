@@ -103,6 +103,8 @@ static void usage(void)
         "                            plugins (experimental feature PLUGINS)\n"
         "  dsomod native open-menu|usb|net-info|network 0|1|time-sync|quick-save|save-wav|flash [-v]\n"
         "                            what dsomod's items in phoenix's menus run\n"
+        "  dsomod safe [status|on|off|once]   safe mode: no dsomod in phoenix, no services\n"
+        "  dsomod boot [status|log|...]       boot counter, safe mode, recovery (dsomod-boot)\n"
         "  dsomod info\n", DSOMOD_VERSION);
 }
 
@@ -146,6 +148,9 @@ int main(int argc, char **argv)
     if (!strcmp(c, "phoenix-stop"))    { phoenix_stop(); return 0; }
     if (!strcmp(c, "phoenix-start"))   { if (!phoenix_pid()) phoenix_start(); return 0; }
     if (!strcmp(c, "watchdog"))        return cmd_watchdog(argc, argv);
+    if (!strcmp(c, "bootkey"))         return cmd_bootkey(argc, argv);
+    if (!strcmp(c, "safe"))            return cmd_safe(argc, argv);
+    if (!strcmp(c, "boot"))            return cmd_boot(argc, argv);
     if (!strcmp(c, "wave"))            return cmd_wave(argc, argv);
     if (!strcmp(c, "feature"))         return cmd_feature(argc, argv);
     if (!strcmp(c, "curve"))           return cmd_curve(argc, argv);

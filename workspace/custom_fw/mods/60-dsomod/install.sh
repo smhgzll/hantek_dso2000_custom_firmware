@@ -1,21 +1,42 @@
+# runs on the scope (sourced by do_update.sh, cwd = this mod's package dir);
+# rootfs/ is already in place. Safe to run again after a power cut.
 mkdir -p /etc/dsomod
+# settings: only when missing, and never left empty (write, sync, rename)
 for f in dsomod.conf oc.conf; do
-  [ -f /etc/dsomod/$f ] || cp /usr/share/dsomod/defaults/$f /etc/dsomod/$f
+  if [ ! -s /etc/dsomod/$f ]; then
+    cp /usr/share/dsomod/defaults/$f /etc/dsomod/$f.new && sync && mv -f /etc/dsomod/$f.new /etc/dsomod/$f
+  fi
 done
-chmod +x /usr/bin/dsomod /usr/share/dsomod/*.sh /etc/init.d/S97dsomod.sh
+chmod +x /usr/bin/dsomod /usr/sbin/dsomod-boot /usr/share/dsomod/*.sh /etc/init.d/S97dsomod.sh \
+         /etc/init.d/S04dsomod-boot.sh 2>/dev/null
 # the community overclock mod uses the same registers - never run both
 rm -f /etc/init.d/S99overclock.sh /usr/bin/oc_manager
 # phoenix (libanolis) grabs the keypad after its first key press, which hides
 # every key from the "dsomod watch" hotkey: preload a shim that makes
-# EVIOCGRAB a no-op. Guarded by [ -f ], so a missing shim is harmless.
+# EVIOCGRAB a no-op. Guarded by [ -f ], so a missing shim is harmless, and
+# off in safe mode (/tmp/dsomod-safeboot, dsomod-boot).
 APP=/dso/app/app
 M='# dsomod 60-dsomod: keep phoenix from grabbing the keypad (menu hotkey)'
-L='[ -f /usr/lib/dsomod/nograb.so ] && export LD_PRELOAD=/usr/lib/dsomod/nograb.so'
+L='[ -f /usr/lib/dsomod/nograb.so ] && [ ! -f /tmp/dsomod-safeboot ] && export LD_PRELOAD=/usr/lib/dsomod/nograb.so'
 chmod 644 /usr/lib/dsomod/nograb.so 2>/dev/null
-if [ -f $APP ] && ! grep -qxF "$M" $APP; then
+if [ -f $APP ] && grep -q 'APP_REL_NAME' $APP; then
+  # the stock script without dsomod's lines: dsomod-boot puts it back if
+  # /dso/app/app is ever found empty or cut short
+  if [ ! -s /etc/dsomod/app.orig ]; then
+    grep -vF -e "$M" -e 'LD_PRELOAD=/usr/lib/dsomod/nograb.so' $APP > /etc/dsomod/app.orig.new \
+      && sync && mv -f /etc/dsomod/app.orig.new /etc/dsomod/app.orig
+  fi
   if grep -qx 'cd \$APP_DIR' $APP; then
-    awk -v m="$M" -v l="$L" '$0 == "cd $APP_DIR" && !d { print m; print l; d = 1 } { print }' $APP > $APP.new \
-      && chmod 755 $APP.new && mv $APP.new $APP
+    # old and new forms of dsomod's lines out, the current one in, before "cd $APP_DIR"
+    grep -vF -e "$M" -e 'LD_PRELOAD=/usr/lib/dsomod/nograb.so' $APP \
+      | awk -v m="$M" -v l="$L" '$0 == "cd $APP_DIR" && !d { print m; print l; d = 1 } { print }' > $APP.new
+    if grep -qxF "$L" $APP.new && grep -q 'APP_REL_NAME' $APP.new && sh -n $APP.new; then
+      if cmp -s $APP.new $APP; then rm -f $APP.new
+      else chmod 755 $APP.new && sync && mv -f $APP.new $APP && sync; fi
+    else
+      rm -f $APP.new
+      echo "    NOTE: could not edit $APP - left as it was"
+    fi
   else
     echo "    NOTE: $APP has no 'cd \$APP_DIR' line - menu hotkey works only until phoenix's first key"
   fi

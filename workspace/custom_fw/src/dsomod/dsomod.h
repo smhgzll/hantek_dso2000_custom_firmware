@@ -110,6 +110,14 @@ void phoenix_start(void);
 #define TOAST_FILE      "/tmp/dsomod-toast"             /* nograb.so shows it as a toast */
 #define MENU_SYNC_FILE  "/tmp/dsomod-menusync"          /* nograb.so: choice items read their state again */
 #define WATCHDOG_LOG    CONF_DIR "/watchdog.log"
+/* safe mode at boot (dsomod-boot, bootkey.c, docs/RECOVERY.md): this start
+ * runs phoenix without LD_PRELOAD and without dsomod's services */
+#define SAFEBOOT_FILE   "/tmp/dsomod-safeboot"
+#define NOMODS_FILE     "/tmp/dsomod-nomods"            /* also no other mods */
+int  cmd_bootkey(int argc, char **argv);  /* bootkey.c: boot key check, boot menu */
+void boot_safe_now(const char *why);      /* safe mode now: services off, phoenix without LD_PRELOAD */
+int  cmd_safe(int argc, char **argv);     /* dsomod safe ... = dsomod-boot safe ... */
+int  cmd_boot(int argc, char **argv);     /* dsomod boot ... = dsomod-boot ... */
 int  phoenix_pid(void);
 void wd_init(conf_t *cf);
 void wd_poll(void);

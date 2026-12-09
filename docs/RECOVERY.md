@@ -24,13 +24,118 @@ easy to fix and which need a PC.
 | Way back | What it needs | Works for |
 |---|---|---|
 | Power-cycle | nothing | hangs that do not come back at the next start |
-| dsomod's own failsafes | nothing | phoenix crashes (the watchdog), overclocking that crashes (its failsafe) |
+| dsomod's own failsafes | nothing | phoenix crashes (the watchdog), overclocking that crashes (its failsafe), starts that fail again and again (the [boot counter](#the-boot-counter)) |
+| [Safe mode and the boot menu](#safe-mode-and-the-boot-menu) | the Help key, a USB keyboard or a USB stick | anything dsomod does inside phoenix or in its services; dsomod's settings; phoenix's saved UI settings |
 | A file on a USB stick | a stick | `dsomod_menu` opens the dsomod menu (Tools → Reset scope UI settings); `DISABLE_OC` turns overclocking off |
 | Phoenix's Update menu | a stick and a working phoenix | the uninstall, restore and kernel packages |
 | The factory reset daemon (`35-factory-reset-daemon`, off by default) | the power switch | damaged phoenix UI settings: switch on and off 3 times within 10 s at the second logo |
 | USB console or SSH | a PC and a USB cable to the back port (the `10-usb-console` mod), or the network kernel and WiFi | any problem in the root file system while Linux still boots |
 | U-Boot prompt on the internal UART | opening the case and a 3.3 V serial adapter | booting with another kernel command line (for example `init=/bin/sh`); see below |
 | FEL | a PC, `sunxi-fel`, `fastboot`, Hantek's platform-tools | anything, if FEL knows the scope's flash chip; see [kernel.md](kernel.md#if-the-scope-does-not-boot). Probably **not** on newer scopes with the GD5F1GQ5UExxG chip |
+
+## Safe mode and the boot menu
+
+**Safe mode** starts the scope without dsomod. phoenix runs without dsomod's `nograb.so`:
+no dsomod items in phoenix's menus, no hooks, themes or toasts. None of dsomod's services
+start: no watchdog, menu hotkey, USB keyboard, web page, network SCPI, WiFi, SSH or USB
+network. The scope works like a stock scope, and every setting stays as it was. Safe mode
+lasts for one start, unless you turned it on with `dsomod safe on`.
+
+**All mods off** also keeps the other mods' services off (`bmp2png`, the date daemon).
+If the small English font mod is installed, phoenix gets the stock font for that start.
+Two things stay on so that you can still repair the scope: the USB console
+(`10-usb-console`) and the factory reset daemon.
+
+Nothing on this page ever touches Hantek's calibration, the model and serial number in
+`/cache`, or the EEPROM.
+
+### How to get there
+
+| Way | What to do | What happens |
+|---|---|---|
+| Front panel key | Hold **Help**, see [below](#the-boot-key-on-a-real-scope) | the boot menu |
+| USB keyboard (front port) | Hold **F12** for 2 s, at the same time as the Help key below | the boot menu |
+| USB stick | Put a file named `dsomod_safe` (it may be empty) in the stick's top folder. Have the stick in the front port while the scope starts | This start goes on in safe mode, with no menu. Every start does this while the stick is in |
+| By itself | Nothing. A start counts as good when phoenix has run for 45 s | After 3 starts in a row that did not get there, the next start is in safe mode. If that one fails too, the next one has all mods off |
+| Console or SSH | `dsomod safe once` (next start), `dsomod safe on` (until `dsomod safe off`), `dsomod boot mods once`, `dsomod boot mods off` (until `dsomod boot mods on`) | From the next start |
+
+### The boot key on a real scope
+
+1. Switch the scope on.
+2. Wait until the scope's normal screen (the grid and the menus) appears.
+3. Right then, press **Help** and hold it for 3 seconds. The boot menu replaces the scope
+   screen.
+4. If it does not appear, let go of Help, then press and hold it again for 3 seconds. You
+   have about 20 seconds after the scope screen appears.
+
+Holding Help from the moment you switch on does not help. No key can be read until phoenix
+has loaded the FPGA and its keypad driver, and that is about when the scope screen appears.
+The check starts then and stays open for 20 seconds. phoenix may show its help page for a
+moment while you hold the key; that does no harm.
+
+> [!WARNING]
+> The boot key was tested in the emulator only. On a real scope it is not yet known whether
+> the keypad reports a key that is already held down when the FPGA starts. That is why
+> step 4 says to let go and press again. If the key never works on your scope, use the USB
+> stick file `dsomod_safe` instead.
+
+You can change the key, the hold time and the window in `/etc/dsomod/dsomod.conf`:
+`BOOTKEY` (front panel key code, 26 = Help, 0 = off), `BOOTKEY_USB` (USB keyboard key
+code, 88 = F12, 0 = off), `BOOTKEY_HOLD_MS` (2000) and `BOOTKEY_WINDOW` (20 s).
+
+### The boot menu
+
+| Key | Item | What it does |
+|---|---|---|
+| F1 | Normal start | phoenix with dsomod, as usual |
+| F2 | Safe mode (this start) | Safe mode at once, with no restart. dsomod's services are stopped and phoenix starts again without dsomod |
+| F3 | Start without any mods | Restarts the scope with all mods off, for one start |
+| F4 | Reset dsomod settings | Sets dsomod's settings back to the defaults, then restarts. The network settings, WiFi, passwords and SSH keys stay |
+| F5 | Reset scope UI settings | Deletes phoenix's saved setup (`/data/setup/last.pho` and `/dso/etc/aslf/`), then restarts. Calibration, saved waveforms and setups on the stick stay |
+
+The side menu buttons F1 to F5 choose an item. You can also turn the V0 knob and push it;
+on a USB keyboard, use F1 to F5, the arrow keys and Enter. If no key is pressed for 60
+seconds, the menu picks safe mode. From the console, `dsomod bootkey menu` opens the same
+menu.
+
+### How to tell, and how to leave
+
+- While the scope starts, dsomod's boot picture shows `SAFE MODE:` and the reason. With
+  the stick file or the boot menu, a notice says so for 5 seconds.
+- On the console: `dsomod safe` shows what this start is, why, and how many starts failed.
+- To leave safe mode, switch the scope off and on. Take out the stick with `dsomod_safe`
+  first. After `dsomod safe on`, run `dsomod safe off`; after `dsomod boot mods off`, run
+  `dsomod boot mods on`.
+
+### The boot counter
+
+`S04dsomod-boot.sh` runs first among dsomod's start scripts, at every start. It:
+
+- counts the start in `/etc/dsomod/boot/count`. A start is **confirmed** when phoenix has
+  run for `BOOT_STABLE_SECS` (45) seconds without a restart, or when dsomod stopped
+  phoenix on purpose (its menu, the logic analyzer, an install) for 10 seconds. A
+  confirmed start sets the count to 0;
+- picks safe mode after `BOOT_SAFE_AFTER` (3) unconfirmed starts in a row, and all mods
+  off after 2 more. After a safe mode start that it chose itself, one more failure is
+  enough for each step. `BOOT_SAFE_AFTER=0` turns the automatic steps off;
+- stops a start script that runs for longer than `BOOT_STEP_MAX` (90) seconds, so that
+  the scripts after it, and phoenix, still start. This applies to every script in
+  `/etc/init.d`, not only dsomod's;
+- repairs what a power cut can leave behind. It removes an old `/dso/var/run` (an update
+  that was cut off) and puts back `/dso/app/app` from `/etc/dsomod/app.orig` if the start
+  script is empty or cut short;
+- starts the boot key check (`dsomod bootkey`), which waits for the keypad in the
+  background.
+
+`dsomod boot log` shows the last boot events: safe mode starts and why, failed starts,
+stopped scripts, reverts and the boot menu. `/etc/dsomod/boot/` holds the state; deleting
+the folder is harmless.
+
+For developers, `dsomod-boot arm NAME 'COMMAND'` gives "confirm or revert" for a risky
+change, such as an overclock. The next normal start is the trial. If it is not confirmed,
+the start after it runs `COMMAND` (at most 10 s) early, before dsomod's services, to undo
+the change. A safe mode start is not a trial: it waits for the next normal start.
+`dsomod-boot disarm NAME` cancels it.
 
 ## How the scope starts
 
@@ -119,12 +224,13 @@ How to read the status columns:
 - **FEL**: only FEL helps.
 - **Not covered**: nothing helps yet, other than FEL.
 
-"Before" is the state of dsomod 0.8.0 found by this audit. "Planned" names the item of
-the safety work that changes it. The [test results](#worst-case-tests) are at the end.
+"Before" is the state of dsomod 0.8.0 found by this audit. "Safety work" says what has
+changed since then (**done**) and what is still to come (planned, with the item of the
+safety work). The [test results](#worst-case-tests) are at the end.
 
 ### Unbootable
 
-| # | What goes wrong | What happens | Before | Planned |
+| # | What goes wrong | What happens | Before | Safety work |
 |---|---|---|---|---|
 | U1 | Power cut while a kernel package writes the kernel (`dsomod kernel flash`) | The first 3 MiB are partly erased or written; U-Boot stops with `Bad Data CRC` at the first logo | Not prevented; the window is the erase, write and read-back time. **FEL** | Test the cut in the emulator and say what FEL needs (item 6) |
 | U2 | The kernel write fails while the scope runs | `kflash` tries again, then writes the old kernel back and reads it back | Detected. Exit code 3 (CRITICAL) if the old kernel could not be written back: the scope stays up, so install the stock kernel package before switching off. **No tools**, if done before the power goes off | none |
@@ -138,20 +244,20 @@ the safety work that changes it. The [test results](#worst-case-tests) are at th
 
 ### Boots, but no usable phoenix
 
-| # | What goes wrong | What happens | Before | Planned |
+| # | What goes wrong | What happens | Before | Safety work |
 |---|---|---|---|---|
 | B1 | Power cut during the official firmware step of the main package. Hantek's `do_update.sh` copies phoenix, `libanolis.so`, the resources and the FPGA bitstream over the old files with `cp` | Half-written files: phoenix crashes, or the FPGA does not load and no key works | Not prevented, even when the same files are already installed. **Console** (run the package's steps by hand) or **FEL** | Skip files that are already identical; write the others under a temporary name, sync, then rename; finish an interrupted switch at the next boot (item 4) |
-| B2 | Power cut while the mods are unpacked (`tar` over `/usr/bin/dsomod`, `nograb.so`, init scripts) | A half-written `nograb.so` can crash phoenix when it loads; a half-written init script can fail | Not prevented. The watchdog's safe mode still loads `nograb.so`, so it cannot help. **Console** | Staging and rename (item 4); a start without `LD_PRELOAD` (item 2) |
-| B3 | Power cut while `60-dsomod/install.sh` or `uninstall.sh` rewrites `/dso/app/app` (new file, then `mv`, no sync before the `mv`) | An empty `/dso/app/app`: phoenix never starts | Not prevented. **Console** or **FEL** | Sync before the rename; keep the original as `/etc/dsomod/app.orig`; the boot script puts it back if `/dso/app/app` is empty or broken (items 2 and 4) |
+| B2 | Power cut while the mods are unpacked (`tar` over `/usr/bin/dsomod`, `nograb.so`, init scripts) | A half-written `nograb.so` can crash phoenix when it loads; a half-written init script can fail | Not prevented. The watchdog's safe mode still loads `nograb.so`, so it cannot help. **Console** | **Done**: [safe mode](#safe-mode-and-the-boot-menu) starts phoenix without `nograb.so`, by hand or after 3 failed starts. Planned: staging and rename (item 4) |
+| B3 | Power cut while `60-dsomod/install.sh` or `uninstall.sh` rewrites `/dso/app/app` (new file, then `mv`, no sync before the `mv`) | An empty `/dso/app/app`: phoenix never starts | Not prevented. **Console** or **FEL** | **Done**: `install.sh` and `uninstall.sh` sync the new file before the rename and check it first (`sh -n`); the original is kept as `/etc/dsomod/app.orig`; `S04dsomod-boot.sh` puts it back if `/dso/app/app` is empty or cut short. Power-cut test: item 6 |
 | B4 | Other files replaced by rename without a sync first: `/etc/mdev.conf` (70-network), `/etc/passwd` and `/etc/shadow` (70-network uninstall), dsomod's settings (`conf_save` syncs only after the rename) | The file can be empty after a cut. Empty `mdev.conf`: no USB stick; empty `passwd`: no console login | Not prevented. **Console**, or the uninstall package | Sync first (item 4) |
-| B5 | `nograb.so` crashes when phoenix loads it, or in a hook | phoenix dies | Detected: the watchdog restarts phoenix. After 2 quick deaths it starts it in safe mode (hooks off, but `nograb.so` still loaded); after 4 it gives up until the next start, and every start does the same. A crash in `nograb.so`'s start-up code is not helped. **Console** | The watchdog's next step is a start without `nograb.so`; the boot counter starts the scope in safe mode (items 2, 3) |
-| B6 | phoenix crashes again and again (stock phoenix, for example damaged UI settings) | as B5 | Detected, then given up. Reset the UI settings: `dsomod_menu` stick file → Tools → Reset scope UI settings, or the factory reset daemon. **No tools** | Reset from the boot menu (item 5) |
+| B5 | `nograb.so` crashes when phoenix loads it, or in a hook | phoenix dies | Detected: the watchdog restarts phoenix. After 2 quick deaths it starts it in safe mode (hooks off, but `nograb.so` still loaded); after 4 it gives up until the next start, and every start does the same. A crash in `nograb.so`'s start-up code is not helped. **Console** | **Done**: the boot counter starts the scope in safe mode (no `nograb.so`) after 3 failed starts; safe mode by hand. Planned: the watchdog's next step is a start without `nograb.so` (item 3) |
+| B6 | phoenix crashes again and again (stock phoenix, for example damaged UI settings) | as B5 | Detected, then given up. Reset the UI settings: `dsomod_menu` stick file → Tools → Reset scope UI settings, or the factory reset daemon. **No tools** | **Done**: boot menu F5 (Reset scope UI settings), no stick needed. Planned: also in the dsomod menu (item 5) |
 | B7 | phoenix hangs: still running, but no longer draws or reads keys | | Not detected (see [KNOWN_ISSUES.md](KNOWN_ISSUES.md#watchdog)). Power-cycle. **No tools** | A heartbeat from `nograb.so`; restart, then safe mode (item 3) |
 | B8 | A settings file is damaged or missing | dsomod's settings (`KEY=VALUE`): bad lines are skipped, missing keys and files give defaults. phoenix's own UI settings (`/data/setup/last.pho`, `/dso/etc/aslf/`): phoenix can hang at the logo (forum reports) | dsomod: prevented, to be tested for every file (item 6). phoenix's: **No tools** (B6) | Test every file with garbage and empty contents (item 6) |
-| B9 | The flash (UBIFS) is full | Writes fail. `conf_save` keeps the old file; files written in place are cut short. phoenix's Update copies the `.upk` to `/dso/var/run` and unpacks it there, so it needs about three times the package size; when that fails, the leftovers stay. While `/dso/var/run/package` exists the watchdog believes an update is running and no longer restarts phoenix | Not handled. **Console** to delete files | Free-space check before an install; the boot script removes a stale `/dso/var/run` (items 2, 4); test (item 6) |
+| B9 | The flash (UBIFS) is full | Writes fail. `conf_save` keeps the old file; files written in place are cut short. phoenix's Update copies the `.upk` to `/dso/var/run` and unpacks it there, so it needs about three times the package size; when that fails, the leftovers stay. While `/dso/var/run/package` exists the watchdog believes an update is running and no longer restarts phoenix | Not handled. **Console** to delete files | **Done**: `S04dsomod-boot.sh` removes a stale `/dso/var/run` at every start. Planned: free-space check before an install (item 4); test (item 6) |
 | B10 | Out of memory (64 MB, no swap) | The kernel's OOM killer ends the largest process, usually phoenix | Detected: the watchdog restarts phoenix. If the OOM killer ends `dsomod watch`, there is no watchdog any more | Protect the watchdog from the OOM killer (item 3) |
 | B11 | A dsomod daemon hangs (`dsomod watch`, `web`, `scpi`, `usbkeys`, `dsomod-net`) | They are separate processes; phoenix keeps working. A hung `dsomod watch` means no watchdog and no menu hotkey | Not detected. Power-cycle. **No tools** | Documented; the watchdog's own loop is kept small |
-| B12 | A boot script blocks (`rcS` waits for each script in turn, and phoenix is started by `S31local.sh`) | Everything after the blocked script, phoenix included, never starts | dsomod's own scripts start their programs in the background, except `S30usbnet.sh` (quick `configfs` writes). WiFi, NTP and USB devices are handled in the background (`dsomod-net daemon`, mdev). No guard against a script that blocks. **Console** | A boot monitor that ends a boot step after 90 s (item 2); test with a script that never ends (item 6) |
+| B12 | A boot script blocks (`rcS` waits for each script in turn, and phoenix is started by `S31local.sh`) | Everything after the blocked script, phoenix included, never starts | dsomod's own scripts start their programs in the background, except `S30usbnet.sh` (quick `configfs` writes). WiFi, NTP and USB devices are handled in the background (`dsomod-net daemon`, mdev). No guard against a script that blocks. **Console** | **Done**: `dsomod-boot monitor` stops a start script that runs for longer than `BOOT_STEP_MAX` (90 s); tested with a script that never ends |
 | B13 | The USB stick is pulled during a write | The stick's FAT file system can be damaged; the scope's flash is not touched. The Update menu copies the package to `/dso/var/run` before it runs it. A restore reads the backup while it writes | Install: prevented. Restore: a half-done restore (FAILED) is possible; the copy made before it is on the stick. **No tools** if phoenix still runs | Test (item 6) |
 | B14 | A package for another model | dsomod's packages hold the same phoenix 20250418 for the DSO2C10, 2C15, 2D10 and 2D15. A `dso3kb_` package built for a different Hantek series would replace phoenix and the FPGA bitstream | dsomod's installer checks nothing. Other people's packages: phoenix's Update runs any `dso3kb_*.upk`. **Console** or **FEL** | The installer refuses a board that is not a suniv DSO2000 (device tree, partitions, model) (item 4). Other people's packages: not covered |
 | B15 | Two installers at once | phoenix's Update menu runs one package at a time, and the dsomod menu stops phoenix before restore or gencal. Package scripts started by hand from a console are not locked against each other | Not prevented, but needs a console to happen | A lock in the install and uninstall scripts and in the recovery commands (item 4) |
@@ -162,12 +268,12 @@ the safety work that changes it. The [test results](#worst-case-tests) are at th
 
 ### Stuck in a loop
 
-| # | What goes wrong | What happens | Before | Planned |
+| # | What goes wrong | What happens | Before | Safety work |
 |---|---|---|---|---|
-| L1 | The same crash at every start (B1, B2, B5, B6, a boot script that crashes the kernel) | Every start fails the same way; a power-cycle changes nothing | Not detected across starts. **Console** | A boot counter: after 3 starts in a row that did not reach "phoenix up and stable", a safe start without dsomod; after 5, no mods at all (item 2) |
+| L1 | The same crash at every start (B1, B2, B5, B6, a boot script that crashes the kernel) | Every start fails the same way; a power-cycle changes nothing | Not detected across starts. **Console** | **Done**: the [boot counter](#the-boot-counter): after 3 starts in a row that did not reach "phoenix up and stable", a safe mode start; if that fails too, all mods off. Tested with power cuts in the emulator |
 | L2 | Overclocking that crashes | `dsomod oc boot` marks a pending overclock; a start that does not stay up for `STABLE_SECS` turns it off at the next start | Detected, reverts itself. `DISABLE_OC` on a stick also turns it off. **No tools** | Offer the boot counter's "confirm or revert" to the overclock code (platform) |
 | L3 | phoenix restarts again and again | The watchdog gives up after 4 quick deaths | Prevented (it stops) | Go on to a start without `nograb.so` before giving up (item 3) |
-| L4 | A reboot loop caused by a reboot from software (the factory reset daemon, an optional hardware watchdog, a kernel panic reboot) | | The reset daemon reboots once after 3 quick power cycles. dsomod has no watchdog reboots yet | Every automatic reboot is counted by the boot counter, so it cannot loop (items 2, 3) |
+| L4 | A reboot loop caused by a reboot from software (the factory reset daemon, an optional hardware watchdog, a kernel panic reboot) | | The reset daemon reboots once after 3 quick power cycles. dsomod has no watchdog reboots yet | **Done**: every start is counted, so a reboot loop ends in safe mode, then all mods off. Planned: the optional hardware watchdog (item 3) |
 
 ## Not covered, and why
 

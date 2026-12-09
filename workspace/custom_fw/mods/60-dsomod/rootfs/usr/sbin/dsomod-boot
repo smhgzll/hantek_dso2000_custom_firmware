@@ -1,0 +1,329 @@
+#!/bin/sh
+# dsomod-boot - boot guard, boot counter, safe mode and recovery (60-dsomod).
+# Plain BusyBox sh on purpose: it must work when /usr/bin/dsomod is damaged.
+# docs/RECOVERY.md explains the whole scheme.
+#
+#   dsomod-boot early          S04dsomod-boot.sh, every start, before phoenix
+#   dsomod-boot monitor        background: boot confirmation + boot step guard
+#   dsomod-boot status         what this start is and why
+#   dsomod-boot confirm        mark this start as good (count = 0)
+#   dsomod-boot arm NAME 'CMD' the next normal start is a trial: if it is not
+#                              confirmed, the start after it runs CMD (at most
+#                              10 s) to undo the change (e.g. an overclock)
+#   dsomod-boot disarm NAME
+#   dsomod-boot safe [on|off|once|status]   safe mode (no dsomod in phoenix,
+#                              no dsomod services): until "off" / next start only
+#   dsomod-boot mods [off|on|once|status]   all mods off (USB console and the
+#                              factory reset daemon stay): until "on" / next start
+#   dsomod-boot reset-settings [--network]  dsomod's settings to defaults
+#   dsomod-boot ui-reset       phoenix's saved UI settings (last.pho, aslf)
+#   dsomod-boot log            the last boot events
+#   dsomod-boot note TEXT      add a line to them
+#
+# Runtime flags (tmpfs, this start only):
+#   /tmp/dsomod-safeboot   safe mode; first line = reason. /dso/app/app and
+#                          dsomod's phoenix_start() then use no LD_PRELOAD,
+#                          S97dsomod, S98network and S30usbnet do nothing
+#   /tmp/dsomod-nomods     also the other mods' init scripts do nothing
+#   /tmp/dsomod-boot-ok    this start reached "phoenix up and stable"
+# Persistent (/etc/dsomod): safe, nomods (until turned off), boot/count,
+#   boot/safe.once, boot/nomods.once, boot/auto, boot/pending/NAME[.tried], boot/log
+D=/etc/dsomod
+B=$D/boot
+CONF=$D/dsomod.conf
+SAFE=/tmp/dsomod-safeboot
+NOMODS=/tmp/dsomod-nomods
+OK=/tmp/dsomod-boot-ok
+FONT=/dso/app/font/lan_english.so
+
+conf() {  # conf KEY DEFAULT: a number from dsomod.conf (anything odd: DEFAULT)
+  v=$(sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p" "$CONF" 2>/dev/null | tail -1)
+  echo "${v:-$2}"
+}
+
+log() {   # one line to the boot log (last 40 kept) and the kernel log
+  echo "dsomod-boot: $*" > /dev/kmsg 2>/dev/null
+  mkdir -p $B 2>/dev/null
+  echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> $B/log 2>/dev/null
+  if [ "$(wc -l < $B/log 2>/dev/null)" -gt 60 ] 2>/dev/null; then
+    tail -n 40 $B/log > $B/log.new 2>/dev/null && mv $B/log.new $B/log
+  fi
+}
+
+# put FILE's new contents in place so that a power cut leaves the old or the
+# new file, never an empty one: UBIFS writes file data some seconds after a
+# rename, so sync before it (and after, so the rename itself is on the flash)
+put() {   # put FILE TEXT
+  printf '%s\n' "$2" > "$1.new" 2>/dev/null && sync && mv -f "$1.new" "$1" && sync
+}
+
+count() { n=$(cat $B/count 2>/dev/null); case "$n" in ''|*[!0-9]*) n=0 ;; esac; [ "$n" -gt 99 ] && n=99; echo $n; }
+
+# run a revert command for at most 10 s (sh functions share their variables
+# with the caller: names of their own)
+run_limited() {
+  sh "$1" </dev/null >/dev/null 2>&1 &
+  rl_pid=$!; rl_i=0
+  while kill -0 $rl_pid 2>/dev/null && [ $rl_i -lt 10 ]; do sleep 1; rl_i=$((rl_i + 1)); done
+  kill -9 $rl_pid 2>/dev/null
+}
+
+# ----------------------------------------------------------------- early
+early() {
+  mkdir -p $B $B/pending 2>/dev/null
+  rm -f $SAFE $NOMODS $OK
+
+  # An update package that was cut off leaves /dso/var/run behind. Nothing
+  # can be installing now, and while it exists the watchdog thinks an update
+  # runs (and phoenix's Update needs the space).
+  if [ -e /dso/var/run ]; then rm -rf /dso/var/run; log "removed a leftover /dso/var/run"; fi
+
+  # An install that was cut off while it switched files: finish it (the new
+  # files were complete and synced before the list was written)
+  if [ -f $B/switch.list ]; then
+    nf=0
+    while read -r f; do
+      [ -n "$f" ] && [ -f "$f.dsomod-new" ] && mv -f "$f.dsomod-new" "$f" && nf=$((nf + 1))
+    done < $B/switch.list
+    sync; rm -f $B/switch.list; sync
+    log "finished an interrupted install: $nf file(s) switched"
+  fi
+
+  # phoenix's start script must not be empty or cut short (a power cut while
+  # it was rewritten): put back the copy the installer kept
+  if [ -f $D/app.orig ] && ! grep -q 'APP_REL_NAME' /dso/app/app 2>/dev/null; then
+    cp $D/app.orig /dso/app/app.new && chmod 755 /dso/app/app.new && sync \
+      && mv -f /dso/app/app.new /dso/app/app && sync && log "/dso/app/app was damaged: stock copy put back"
+  fi
+
+  # the start before this one: did it get confirmed?
+  n=$(count)
+  safe_at=$(conf BOOT_SAFE_AFTER 3); nomods_at=$((safe_at + 2))
+  # failed again after an automatic safe start: no need to wait 3 starts
+  [ -f $B/auto ] && [ "$safe_at" -gt 0 ] && { safe_at=1; nomods_at=3; }
+  why=""; level=0
+  if [ -f $D/nomods ]; then level=2; why="all mods off (dsomod-boot mods on)"
+  elif [ -f $B/nomods.once ]; then level=2; why="all mods off for this start"
+  elif [ "$safe_at" -gt 0 ] && [ "$n" -ge "$nomods_at" ]; then level=2; why="$n starts failed in a row"; : > $B/auto
+  elif [ -f $D/safe ]; then level=1; why="turned on (dsomod safe off)"
+  elif [ -f $B/safe.once ]; then level=1; why="asked for this start"
+  elif [ "$safe_at" -gt 0 ] && [ "$n" -ge "$safe_at" ]; then level=1; why="$n starts failed in a row"; : > $B/auto
+  fi
+  rm -f $B/safe.once $B/nomods.once
+  put $B/count $((n + 1))
+
+  # armed changes: tried in the start before this one and not confirmed there
+  # -> revert now; not tried yet -> this start is their trial (a safe start
+  # does not count as a trial: it runs without the services that apply them)
+  for p in $B/pending/*; do
+    case "$p" in *.tried|*'*') continue ;; esac
+    [ -f "$p" ] || continue
+    if [ -f "$p.tried" ]; then
+      log "start after '${p##*/}' was not confirmed: reverting"
+      run_limited "$p"
+      rm -f "$p" "$p.tried"; sync
+    elif [ $level = 0 ]; then
+      : > "$p.tried"; sync
+    fi
+  done
+
+  if [ $level -ge 1 ]; then
+    echo "$why" > $SAFE
+    log "safe mode (level $level): $why"
+  fi
+  if [ $level -ge 2 ]; then
+    echo "$why" > $NOMODS
+    # the small-font mod replaced a phoenix font: show phoenix the stock one
+    [ -f $FONT.dsomod_bak ] && mount -o bind $FONT.dsomod_bak $FONT 2>/dev/null
+  fi
+
+  # optional: a kernel panic reboots after 10 s (HWWD=1), but never in the
+  # no-mods level, so a panic at every start cannot become a reboot loop
+  if [ "$(conf HWWD 0)" = 1 ] && [ $level -lt 2 ]; then echo 10 > /proc/sys/kernel/panic; fi
+
+  setsid sh /usr/sbin/dsomod-boot monitor </dev/null >/dev/null 2>&1 &
+  # front-panel key / USB keyboard / USB stick check (needs phoenix's keypad
+  # driver, so it waits in the background)
+  [ -x /usr/bin/dsomod ] && setsid /usr/bin/dsomod bootkey </dev/null >/dev/null 2>&1 &
+  return 0
+}
+
+# ----------------------------------------------------------------- monitor
+pid_rcs() {
+  for d in /proc/[0-9]*; do
+    read -r st < $d/stat 2>/dev/null || continue
+    set -- $st
+    [ "$4" = 1 ] || continue
+    case "$(tr '\0' ' ' < $d/cmdline 2>/dev/null)" in *init.d/rcS*) echo ${d#/proc/}; return ;; esac
+  done
+}
+
+children() {   # children PID
+  want=$1
+  for d in /proc/[0-9]*; do
+    read -r st < $d/stat 2>/dev/null || continue
+    set -- $st
+    [ "$4" = "$want" ] && echo ${d#/proc/}
+  done
+}
+
+step_name() {  # the init script a boot step reads (ash keeps a sourced file open)
+  for f in /proc/$1/fd/*; do
+    l=$(readlink $f 2>/dev/null)
+    case "$l" in /etc/init.d/S*) echo "${l##*/}"; return ;; esac
+  done
+  tr '\0' ' ' < /proc/$1/cmdline 2>/dev/null
+}
+
+confirm() {
+  cf_n=$(count)
+  : > $OK
+  [ "$cf_n" != 0 ] && put $B/count 0
+  # entries armed before this start were tried in it: they are confirmed now
+  for cf_p in $B/pending/*.tried; do [ -f "$cf_p" ] && rm -f "${cf_p%.tried}" "$cf_p"; done
+  sync
+  [ -f $SAFE ] || rm -f $B/auto
+  [ "$cf_n" -gt 1 ] && log "start confirmed after $((cf_n - 1)) failed start(s)"
+  return 0
+}
+
+monitor() {
+  stable=$(conf BOOT_STABLE_SECS 45); stepmax=$(conf BOOT_STEP_MAX 90)
+  [ "$stepmax" -lt 30 ] && stepmax=30
+  rcs=$(pid_rcs); step=""; since=0; t=0; ppid=""; pt=0; st=0
+  while [ $t -lt 7200 ]; do
+    # 1. a boot step that blocks: rcS waits for each script in turn, and
+    #    phoenix (S31local.sh) comes after most of them
+    if [ -n "$rcs" ] && [ -d /proc/$rcs ]; then
+      c=$(children $rcs | head -1)
+      if [ "$c" != "$step" ]; then step=$c; since=$t
+      elif [ -n "$c" ] && [ $((t - since)) -ge $stepmax ]; then
+        log "boot step $(step_name $c) still running after $stepmax s: stopped"
+        kill -9 $c 2>/dev/null; step=""
+      fi
+    else
+      rcs=""
+    fi
+    # 2. confirmation: phoenix ran for BOOT_STABLE_SECS with the same pid, or
+    #    dsomod stopped it on purpose (menu, logic analyzer, an install)
+    if [ ! -f $OK ]; then
+      p=$(pidof phoenix | cut -d' ' -f1)
+      if [ -n "$p" ] && [ "$p" = "$ppid" ]; then
+        [ $((t - pt)) -ge $stable ] && confirm
+      else
+        ppid=$p; pt=$t
+      fi
+      if [ -f /tmp/dsomod_phoenix_stopped ]; then
+        [ $st = 0 ] && st=$t
+        [ $((t - st)) -ge 10 ] && confirm
+      else
+        st=0
+      fi
+    fi
+    [ -f $OK ] && [ -z "$rcs" ] && return 0
+    sleep 2; t=$((t + 2))
+  done
+}
+
+# ----------------------------------------------------------------- commands
+status() {
+  n=$(count)
+  if [ -f $NOMODS ]; then echo "this start: ALL MODS OFF ($(head -1 $NOMODS))"
+  elif [ -f $SAFE ]; then echo "this start: SAFE MODE ($(head -1 $SAFE))"
+  else echo "this start: normal"; fi
+  [ -f /tmp/dsomod-safe-mode ] && echo "watchdog: phoenix runs with dsomod's hooks off"
+  if [ -f $OK ]; then echo "confirmed: yes"; else echo "confirmed: not yet (phoenix up and stable for $(conf BOOT_STABLE_SECS 45) s)"; fi
+  echo "unconfirmed starts in a row: $n (safe mode at $(conf BOOT_SAFE_AFTER 3)$([ -f $B/auto ] && echo ', 1 after an automatic safe start'))"
+  [ -f $D/safe ] && echo "safe mode: on until 'dsomod safe off'"
+  [ -f $D/nomods ] && echo "mods: off until 'dsomod-boot mods on'"
+  [ -f $B/safe.once ] && echo "next start: safe mode"
+  [ -f $B/nomods.once ] && echo "next start: all mods off"
+  for p in $B/pending/*; do
+    case "$p" in *.tried|*'*') continue ;; esac
+    [ -f "$p" ] && echo "armed: ${p##*/}$([ -f "$p.tried" ] && echo ' (this start is its trial)')"
+  done
+  return 0
+}
+
+arm() {
+  case "$1" in ''|*[!A-Za-z0-9_-]*) echo "usage: dsomod-boot arm NAME 'COMMAND'" >&2; return 2 ;; esac
+  [ -n "$2" ] || { echo "usage: dsomod-boot arm NAME 'COMMAND'" >&2; return 2; }
+  mkdir -p $B/pending
+  rm -f "$B/pending/$1.tried"
+  put "$B/pending/$1" "$2"
+}
+
+disarm() {
+  case "$1" in ''|*[!A-Za-z0-9_-]*) echo "usage: dsomod-boot disarm NAME" >&2; return 2 ;; esac
+  rm -f "$B/pending/$1" "$B/pending/$1.tried"; sync
+}
+
+safe() {
+  mkdir -p $B
+  case "${1:-status}" in
+    on)     put $D/safe "on"; echo "safe mode is on from the next start until 'dsomod safe off'" ;;
+    once)   put $B/safe.once "once"; echo "the next start is in safe mode" ;;
+    off)    rm -f $D/safe $B/safe.once $B/auto; put $B/count 0
+            if [ -f $SAFE ]; then echo "safe mode is off from the next start (reboot to leave it now)"
+            else echo "safe mode is off"; fi ;;
+    status) status ;;
+    *)      echo "usage: dsomod safe [on|off|once|status]" >&2; return 2 ;;
+  esac
+}
+
+mods() {
+  mkdir -p $B
+  case "${1:-status}" in
+    off)    put $D/nomods "off"; echo "all mods are off from the next start until 'dsomod-boot mods on'" ;;
+    once)   put $B/nomods.once "once"; echo "the next start runs without any mods" ;;
+    on)     rm -f $D/nomods $B/nomods.once $B/auto; put $B/count 0
+            if [ -f $NOMODS ]; then echo "mods are on from the next start (reboot now)"
+            else echo "mods are on"; fi ;;
+    status) status ;;
+    *)      echo "usage: dsomod-boot mods [off|on|once|status]" >&2; return 2 ;;
+  esac
+}
+
+# dsomod's settings back to the defaults. Never touched: Hantek's
+# calibration, /cache, the EEPROM, phoenix's own settings, the install state.
+reset_settings() {
+  S=/usr/share/dsomod/defaults
+  for f in dsomod.conf oc.conf; do
+    if [ -f $S/$f ]; then cp $S/$f $D/$f.new && sync && mv -f $D/$f.new $D/$f; else rm -f $D/$f; fi
+  done
+  rm -f $D/oc_pending $D/colors.conf $D/features.conf $D/theme.conf $D/arb.conf $D/bode.conf \
+        $D/curve.conf $D/la.conf $D/logger.conf $D/plugins.conf $D/usbkeys.conf $D/spectrum.conf \
+        $D/menu.d/*
+  if [ "$1" = --network ]; then
+    rm -f $D/network.conf $D/web_password $D/usbnet_mac $D/scpi_auth.conf
+    rm -rf $D/ssh
+    echo "dsomod settings reset (network, passwords and SSH keys too)"
+  else
+    echo "dsomod settings reset (network settings and passwords kept)"
+  fi
+  sync
+  log "dsomod settings reset${1:+ $1}"
+}
+
+ui_reset() {
+  rm -f /data/setup/last.pho /dso/etc/aslf/*
+  sync
+  log "phoenix UI settings reset"
+  echo "phoenix's UI settings removed: they are the defaults after the next start"
+}
+
+case "$1" in
+  early)          early ;;
+  monitor)        monitor ;;
+  status|"")      status ;;
+  confirm)        confirm; echo "this start is confirmed" ;;
+  arm)            arm "$2" "$3" ;;
+  disarm)         disarm "$2" ;;
+  safe)           safe "$2" ;;
+  mods)           mods "$2" ;;
+  reset-settings) reset_settings "$2" ;;
+  ui-reset)       ui_reset ;;
+  log)            cat $B/log 2>/dev/null ;;
+  note)           shift; log "$*" ;;
+  *)              sed -n '2,25s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+esac
