@@ -13,7 +13,8 @@ from [`pscpi.c`](../workspace/custom_fw/src/dsomod/pscpi.c) (`#MEAS`).
 2. Tick the measurements in **Measure → Type**, as for the screen.
 3. **Measure → Logger** (page 2): `On`. The message says how often a row is written. At the
    top right of the wave area, `LOG dsomod_log_001.csv: 12 rows, every 1 s` shows the file
-   and its rows.
+   and its rows (with a display theme, on a rounded card in its colours:
+   [OWN_SCREENS.md](OWN_SCREENS.md#the-overlays-panels)).
 4. **Measure → Logger**: `Off`. The message gives the rows and the file.
 
 **Measure → Log Every** sets the time between rows: 1, 2, 5, 10, 30 or 60 s. A change

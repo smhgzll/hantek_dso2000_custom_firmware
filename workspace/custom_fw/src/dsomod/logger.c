@@ -254,6 +254,7 @@ static void show(ovl_t *o, uint32_t rgb, const char *fmt, ...)
     p->seq = seq;
     ovl_line(p, 0, rgb, "%s", text);
     p->corner = OVL_TR; p->box = OVL_BOX_DIM; p->ttl = 75; p->show = 1;
+    p->style = OVL_ST_PROP;
     ovl_end(o, OVL_P_MEAS);
 }
 
@@ -296,7 +297,7 @@ static int run(int bg)
         int run_now = running();
         meas_t m;
         if (run_now == 0 && !was_running) {
-            show(o, 0xd8dee9, "LOG %s: %ld rows, scope stopped", path[0] ? path + sizeof USB_ROOT : "-", st.rows);
+            show(o, ovl_col(OC_TEXT), "LOG %s: %ld rows, scope stopped", path[0] ? path + sizeof USB_ROOT : "-", st.rows);
             continue;
         }
         if (run_now >= 0) meas_get(&m); else m.status = -1;
@@ -305,12 +306,12 @@ static int run(int bg)
             continue;
         }
         phx_gone = 0;
-        if (m.status == 0) { show(o, 0xf2c230, "LOG: measurements are off"); continue; }
+        if (m.status == 0) { show(o, ovl_col(OC_WARN), "LOG: measurements are off"); continue; }
         if (m.status == 2) {
-            show(o, 0xd8dee9, "LOG %s: %ld rows, no new frame", path[0] ? path + sizeof USB_ROOT : "-", st.rows);
+            show(o, ovl_col(OC_TEXT), "LOG %s: %ld rows, no new frame", path[0] ? path + sizeof USB_ROOT : "-", st.rows);
             continue;
         }
-        if (!m.slots.n) { show(o, 0xf2c230, "LOG: no measurement on (Measure>Type)"); continue; }
+        if (!m.slots.n) { show(o, ovl_col(OC_WARN), "LOG: no measurement on (Measure>Type)"); continue; }
         if (!f || m.slots.n != cols.n || memcmp(m.slots.ch, cols.ch, (size_t)cols.n) ||
             memcmp(m.slots.item, cols.item, (size_t)cols.n)) {
             if (f && fclose(f)) { f = NULL; write_failed(why, sizeof why); break; }
@@ -336,7 +337,7 @@ static int run(int bg)
             last_sync = t;
         }
         state_write(&st);
-        show(o, 0xff5a5a, "LOG %s: %ld rows, every %d s", st.file, st.rows, st.every);
+        show(o, ovl_col(OC_ERR), "LOG %s: %ld rows, every %d s", st.file, st.rows, st.every);
     }
     if (f) {
         fflush(f); fsync(fileno(f));

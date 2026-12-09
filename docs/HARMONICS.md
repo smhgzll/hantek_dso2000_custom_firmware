@@ -63,6 +63,10 @@ H8   <-37   H9  -19.1   H10  <-37
 | 3–5 | each harmonic in dB below the fundamental (dBc). `<-64` means it is within 6 dB of the noise floor, which is −70 dBc here: it is not measured, only known to be smaller than −64 dBc |
 | 6 | periods in the record, points, and the noise floor of one harmonic; or a warning (below) |
 
+With a display theme, the box is a rounded card in the theme's colours, the first line in
+Inter and the columns in JetBrains Mono, so they stay aligned
+([OWN_SCREENS.md](OWN_SCREENS.md#the-overlays-panels)).
+
 The square wave shows the numbers to expect from theory: the odd harmonics of a square
 wave are 1/3, 1/5, 1/7, 1/9 of the fundamental (−9.54, −13.98, −16.90, −19.08 dBc), the
 even ones are zero, and its THD up to the 9th harmonic is 42.9 %.

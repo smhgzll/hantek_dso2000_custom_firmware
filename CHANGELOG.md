@@ -127,6 +127,12 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   toasts, message boxes and file browser become cards with a title band, sunken tracks
   and the theme's text colour; the delay/offset popup a small pill. Positions, text and
   keys stay phoenix's.
+* The overlay's panels follow the theme too ([docs/OWN_SCREENS.md](docs/OWN_SCREENS.md#the-overlays-panels)):
+  the Bode plot, the Harmonics box, the logger's line, the ARB preview, the curve tracer
+  and `dsomod overlay`. They become rounded cards with a title line, Inter text (column
+  text in JetBrains Mono), a shaded plotting area and anti-aliased curves, in the
+  theme's colours. Positions and values are unchanged; with `THEME=stock` they look as
+  before.
 * **Record bar and a compact status bar** (with the theme's cards): where the logo was,
   an overview of the record as bench scopes show one (the record, the part on the screen
   and the trigger), from the H, D, sample rate and record length phoenix shows; it

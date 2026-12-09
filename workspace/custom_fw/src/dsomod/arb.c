@@ -493,12 +493,13 @@ static void preview(int slot, const int16_t *s, const char *l1, const char *l2, 
     uint32_t seq = q->seq;
     memset(q, 0, sizeof *q);
     q->seq = seq;
-    ovl_line(q, 0, 0xd8dee9, "ARB%d  %.40s", slot, l1);
+    ovl_line(q, 0, ovl_col(OC_TITLE), "ARB%d  %.40s", slot, l1);
     if (l2 && *l2) ovl_line(q, 1, c2, "%.46s", l2);
+    q->style = OVL_ST_TITLE | OVL_ST_PROP;
     q->x = 300; q->y = 40; q->w = 500; q->h = 440;
-    q->box = OVL_BOX_SOLID; q->box_rgb = 0x0c1218; q->frame_rgb = 0x7b8794; q->grid_rgb = 0x39424e;
+    q->box = OVL_BOX_SOLID; q->box_rgb = ovl_col(OC_BOX); q->frame_rgb = ovl_col(OC_FRAME); q->grid_rgb = ovl_col(OC_GRID);
     q->grid_x = 8; q->grid_y = 4;
-    q->series[0].rgb = 0x7fd17f;
+    q->series[0].rgb = ovl_col(OC_S3);
     int k = 0;
     double last = 0;
     for (int c = 0; c < 200; c++) {
@@ -514,10 +515,10 @@ static void preview(int slot, const int16_t *s, const char *l1, const char *l2, 
     q->nseries = 1;
     static const char *const L[3] = { "+Amp/2", "0", "-Amp/2" };
     for (int i = 0; i < 3; i++) {
-        q->label[i].x = 0; q->label[i].y = map01(i / 2.0); q->label[i].rgb = 0x7b8794;
+        q->label[i].x = 0; q->label[i].y = map01(i / 2.0); q->label[i].rgb = ovl_col(OC_DIM);
         snprintf(q->label[i].text, sizeof q->label[i].text, "%s", L[i]);
     }
-    q->label[3].x = 65535; q->label[3].y = 65535; q->label[3].rgb = 0x7b8794;
+    q->label[3].x = 65535; q->label[3].y = 65535; q->label[3].rgb = ovl_col(OC_DIM);
     snprintf(q->label[3].text, sizeof q->label[3].text, "1 period");
     q->nlabels = 4;
     q->ttl = PREVIEW_S; q->show = 1;
@@ -661,7 +662,7 @@ static int slot_write(int slot, const int16_t *s, const char *shape, const char 
     if (show) {
         char l2[64];
         snprintf(l2, sizeof l2, "written, Wave = %s%s", want, off ? ", output off" : "");
-        preview(slot, s, src, l2, 0x7fd17f);
+        preview(slot, s, src, l2, ovl_col(OC_OK));
     }
     return 0;
 }
@@ -1206,7 +1207,7 @@ int cmd_arb(int argc, char **argv)
         if (r) { fprintf(stderr, "arb: ARB%d: %s\n", n, r > 0 ? "no file" : "not in phoenix's format"); return 1; }
         char d[96];
         slot_describe(n, d, sizeof d);
-        preview(n, s, d, "the slot's file", 0x9aa5b1);
+        preview(n, s, d, "the slot's file", ovl_col(OC_AXIS));
         printf("ARB%d: %s; shown for %d s\n", n, d, PREVIEW_S);
         return 0;
     }

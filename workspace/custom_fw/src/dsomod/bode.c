@@ -300,14 +300,15 @@ static void plot(ovl_t *o, const point_t *p, int np, double f1, double f2, const
     q->seq = seq;
     char a[16], b[16];
     fmt_hz(a, sizeof a, f1); fmt_hz(b, sizeof b, f2);
-    ovl_line(q, 0, 0xd8dee9, "Bode CH2/CH1  %s-%s Hz   gain dB   phase deg", a, b);
+    ovl_line(q, 0, ovl_col(OC_TITLE), "Bode CH2/CH1  %s-%s Hz   gain dB   phase deg", a, b);
     ovl_line(q, 1, scol, "%s", status);
+    q->style = OVL_ST_TITLE | OVL_ST_PROP;
     q->x = 20; q->y = 30; q->w = 960; q->h = 940;
-    q->box = OVL_BOX_SOLID; q->box_rgb = 0x0c1218; q->frame_rgb = 0x7b8794; q->grid_rgb = 0x39424e;
+    q->box = OVL_BOX_SOLID; q->box_rgb = ovl_col(OC_BOX); q->frame_rgb = ovl_col(OC_FRAME); q->grid_rgb = ovl_col(OC_GRID);
     int decades = (int)(lx2 - lx1 + 0.5);
     q->grid_x = (uint8_t)(decades > 0 ? decades : 1); q->grid_y = BODE_DIV;
-    q->series[0].rgb = 0x39c5cf;                 /* gain */
-    q->series[1].rgb = 0xf2a03d;                 /* phase */
+    q->series[0].rgb = ovl_col(OC_S1);           /* gain */
+    q->series[1].rgb = ovl_col(OC_S2);           /* phase */
     int n = np > OVL_PTS ? OVL_PTS : np;
     for (int i = 0; i < n; i++) {
         uint16_t x = map01((log10(p[i].f) - lx1) / (lx2 - lx1));
@@ -319,15 +320,15 @@ static void plot(ovl_t *o, const point_t *p, int np, double f1, double f2, const
     q->nseries = 2;
     int k = 0;
     for (int g = 0; g <= BODE_DIV && k < OVL_LABELS; g++, k++) {
-        q->label[k].x = 0; q->label[k].y = map01(g / (double)BODE_DIV); q->label[k].rgb = 0x39c5cf;
+        q->label[k].x = 0; q->label[k].y = map01(g / (double)BODE_DIV); q->label[k].rgb = ovl_col(OC_S1);
         snprintf(q->label[k].text, sizeof q->label[k].text, "%+.0f", dtop - g * step);
     }
     for (int g = 0; g <= BODE_DIV && k < OVL_LABELS; g++, k++) {
-        q->label[k].x = 65535; q->label[k].y = map01(g / (double)BODE_DIV); q->label[k].rgb = 0xf2a03d;
+        q->label[k].x = 65535; q->label[k].y = map01(g / (double)BODE_DIV); q->label[k].rgb = ovl_col(OC_S2);
         snprintf(q->label[k].text, sizeof q->label[k].text, "%+.0f", ptop - g * pstep);
     }
     for (int d = 1; d < decades && k < OVL_LABELS; d++, k++) {   /* inner decade lines */
-        q->label[k].x = map01((double)d / decades); q->label[k].y = 65535; q->label[k].rgb = 0x9aa5b1;
+        q->label[k].x = map01((double)d / decades); q->label[k].y = 65535; q->label[k].rgb = ovl_col(OC_AXIS);
         fmt_hz(q->label[k].text, sizeof q->label[k].text, f1 * pow(10, d));
     }
     q->nlabels = (uint8_t)k;
@@ -388,10 +389,10 @@ static int sweep(double f1, double f2, int ppd, int bg)
     char err[160] = "", status[128], path[96] = "";
     FILE *csv = NULL;
 
-    plot(o, pts, 0, f1, f2, "reading the settings ...", 0xd8dee9);
+    plot(o, pts, 0, f1, f2, "reading the settings ...", ovl_col(OC_TEXT));
     if (save_settings(err, sizeof err)) {
         st.running = 0; snprintf(st.error, sizeof st.error, "%.90s", err); sweep_state(&st);
-        plot(o, pts, 0, f1, f2, "phoenix does not answer", 0xff5a5a);
+        plot(o, pts, 0, f1, f2, "phoenix does not answer", ovl_col(OC_ERR));
         say(bg, o, "Bode: %s", err);
         close(lk);
         return 1;
@@ -437,7 +438,7 @@ static int sweep(double f1, double f2, int ppd, int bg)
         char hz[16];
         fmt_hz(hz, sizeof hz, f);
         snprintf(status, sizeof status, "%d/%d  %s Hz ...", i + 1, total, hz);
-        plot(o, pts, np, f1, f2, status, 0xd8dee9);
+        plot(o, pts, np, f1, f2, status, ovl_col(OC_TEXT));
         /* Read until both channels fit and CH1 is at f: a record can still be
          * one from before the frequency change. */
         rec_t r;
@@ -505,7 +506,7 @@ static int sweep(double f1, double f2, int ppd, int bg)
         }
         if (!bg) { printf("%g\t%.3f\t%.2f\t%.4g\t%.4g\n", p->f, p->db, p->deg, p->v1, p->v2); fflush(stdout); }
         snprintf(status, sizeof status, "%d/%d  %s Hz: %+.1f dB %+.0f deg", i + 1, total, hz, p->db, p->deg);
-        plot(o, pts, np, f1, f2, status, 0xd8dee9);
+        plot(o, pts, np, f1, f2, status, ovl_col(OC_TEXT));
     }
     restore_settings();
     if (csv) { fflush(csv); fsync(fileno(csv)); fclose(csv); sync(); }
@@ -517,7 +518,7 @@ static int sweep(double f1, double f2, int ppd, int bg)
         snprintf(status, sizeof status, "%d points%s%s%.24s", np, skipped ? ", some skipped" : "",
                  csv ? ", " : "", csv ? (base ? base + 1 : st.file) : "");
     }
-    plot(o, pts, np, f1, f2, status, st.error[0] ? 0xff5a5a : 0x7fd17f);
+    plot(o, pts, np, f1, f2, status, st.error[0] ? ovl_col(OC_ERR) : ovl_col(OC_OK));
     if (g_stop) { st.shown = 0; if (o) ovl_hide(o, OVL_P_GRAPH); }
     sweep_state(&st);
     if (!g_stop) {

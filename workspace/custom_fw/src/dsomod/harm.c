@@ -39,12 +39,13 @@
 #define MAX_POINTS  40000
 #define NLINES      6
 
-#define C_TEXT  0xd8dee9u
-#define C_THD   0x39c5cfu
-#define C_HARM  0xb8c4d0u
-#define C_INFO  0x8a96a3u
-#define C_WARN  0xf2c94cu
-#define C_BAD   0xff5a5au
+/* the box's colours: the display theme's (ovl_col_or), these with THEME=stock */
+#define C_TEXT  ovl_col_or(OC_TITLE, 0xd8dee9u)
+#define C_THD   ovl_col_or(OC_S1, 0x39c5cfu)
+#define C_HARM  ovl_col_or(OC_TEXT2, 0xb8c4d0u)
+#define C_INFO  ovl_col_or(OC_DIM, 0x8a96a3u)
+#define C_WARN  ovl_col_or(OC_WARN, 0xf2c94cu)
+#define C_BAD   ovl_col_or(OC_ERR, 0xff5a5au)
 
 static volatile sig_atomic_t g_term, g_kick;
 static void on_term(int s) { (void)s; g_term = 1; }
@@ -220,6 +221,7 @@ static void draw(ovl_t *o, const lines_t *L)
     p->seq = seq;
     for (int i = 0; i < L->n; i++) ovl_line(p, i, L->rgb[i], "%s", L->text[i]);
     p->corner = OVL_TL; p->box = OVL_BOX_DIM; p->ttl = 30; p->show = 1;
+    p->style = OVL_ST_TITLE;                     /* the harmonics' columns: fixed width */
     ovl_end(o, OVL_P_HARM);
 }
 

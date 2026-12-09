@@ -35,7 +35,8 @@ The items are on page 3 of the Wave Gen menu:
 Writing a slot sets Wave to that slot, so the generator plays the new waveform at once, at
 Wave Gen's frequency, amplitude and offset. A message gives the result, for example
 `ARB2: Gauss`, with `(output off)` when the generator's output is off. A preview of the
-slot is shown at the top of the wave area for 10 s.
+slot is shown at the top of the wave area for 10 s (with a display theme, on a rounded card
+in its colours: [OWN_SCREENS.md](OWN_SCREENS.md#the-overlays-panels)).
 
 As with every dsomod choice item, the first press on `Arb Slot` or `Arb Shape` only
 selects it. The next press changes it.
@@ -194,8 +195,8 @@ status says `web: NAME`. `CSV` saves the wave as `dsomod arb export` does (one v
 line, −1 … 1; `USB to Arb` reads it back); `.arb` saves phoenix's slot file. The wave and
 its name are kept in the browser between visits.
 
-The scope's font has ASCII only: in the preview on the scope, each other character of the
-name shows as `?`.
+The scope's font has ASCII only (and so do the theme's fonts, but for a few signs): in the
+preview on the scope, each other character of the name shows as `?`.
 
 ## How it works
 

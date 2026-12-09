@@ -38,9 +38,9 @@ ptext.c picks the matching face the same way.
 | `DFACE_UI14` | Inter SemiBold | 15 | 14, 12 | sizes up to 14 (stock: Arial Black 22) |
 | `DFACE_UI18` | Inter SemiBold | 16 | 18, 15 | sizes 16 to 24 (stock: Arial Black 20) |
 | `DFACE_UI25` | Inter SemiBold | 22 | 20, 18 | sizes 25 and up (stock: Arial 25) |
-| `DFACE_MONO15` | JetBrains Mono NL Medium | 15 | 18, 14 | not used yet (fixed-width readouts) |
+| `DFACE_MONO15` | JetBrains Mono NL Medium | 15 | 18, 14 | fixed-width text: the dsomod menu's command log (ui.c), the overlay's column text such as the Harmonics box (povlui.c) |
 | `DFACE_UI12` | Inter Medium | 12 | 14, 11 | card captions, the state badge (pui.c) |
-| `DFACE_UI28` | Inter SemiBold | 28 | 32, 26 | not used yet (large values) |
+| `DFACE_UI28` | Inter SemiBold | 28 | 32, 26 | the boot splash's wordmark (splash.c) |
 
 All Inter faces have tabular digits: every digit is as wide as the widest one, so
 numbers that change do not shift. Each face has 116 characters: ASCII 0x20 to 0x7E and

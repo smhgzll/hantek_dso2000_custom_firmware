@@ -46,6 +46,30 @@ the card behind them.
 With `THEME=stock`, the screens keep dsomod's own dark palette (the colours they had
 before themes) in the same drawing.
 
+## The overlay's panels
+
+The boxes that dsomod puts over phoenix's wave area (the Bode plot, the Harmonics box, the
+logger's line, the ARB preview, the curve tracer, `dsomod overlay`;
+[PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-overlay-povlc)) follow the theme too, while the
+theme's cards are on (a theme other than `stock`, the dsomod renderer, `ui = cards`):
+
+| Part | Drawing |
+|---|---|
+| box | a rounded card in `panel_hi` to `panel` (radius up to 10), an `accent`-tinted hairline border; a text box over the traces lets them show through a little |
+| title | the first line in Inter SemiBold 16, with an `accent` line under it |
+| text | Inter 14; lines whose columns are made with spaces (the Harmonics box) in JetBrains Mono 15, so the columns stay aligned |
+| plotting area | `bg` mixed with `panel`, grid lines between `grid` and `axis`, a frame in `axis` |
+| curves | anti-aliased lines, about 1.5 pixels wide |
+| axis labels | Inter 12 on small chips, centred on their grid line and kept inside the plotting area |
+
+Positions, sizes, points and labels are the writers' own: only the look changes, and no
+value is drawn anywhere else than before. The writers give each colour a role (title,
+text, dim text, axis, OK, error, warning, first/second/third curve); the panel takes the
+theme's colour for that role when it is drawn (`text`, `text_dim`, `run`, `stop`, a mix
+of `stop` and `ch1`, `ch2`, `math`), so a plot that stays on the screen follows a theme
+change. With `THEME=stock`, or the cards off, the panels are drawn as before: the 8 × 16
+font, square boxes, the same colours as always.
+
 ## Code
 
 | File | What |
@@ -53,6 +77,8 @@ before themes) in the same drawing.
 | `ui.c` | the menu, its screens, the list, questions, messages and the log |
 | `uitheme.c` | reads the theme in use (`/etc/dsomod/theme.conf`, the theme file) for the dsomod program; looks at `theme.conf` again at most every 2 s |
 | `fb.c` | rounded boxes, outlines, gradients, anti-aliased lines and text, the 16-bit dithering |
+| `povlui.c` (nograb.so) | the overlay's panels in the theme; `povl.c` asks it first and draws a panel itself when it declines |
+| `overlay.h`, `ovl.c` | the colour roles (`ovl_col`, `OVL_ROLE`) |
 | `la_ui.c` | the logic analyzer screen ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) gets the same title bar, footer and colours through `ui.h`; its own text is still in the 8 × 16 font |
 
 ## Tested in the emulator
@@ -64,3 +90,10 @@ colors, Experimental, Plugins and "Install from USB" without a stick (a message)
 system info -> USB" without a stick (a question), Back USB port: "USBTMC only" and back to
 the serial console (questions, the command log with DONE), and leaving the menu. The same
 key presses as before reached the same screens.
+
+The overlay's panels, with Candy Scope (2026-12-09): `dsomod overlay selftest` (text box
+and graph), the Harmonics box, the ARB preview, the Bode plot of the emulator's RC
+low-pass (1 kHz) and the curve tracer with the emulator's diode. All were drawn as
+themed cards with their own values. With `THEME=stock`, the selftest's panels were the
+same pixel for pixel as those of the build before this change (the scope stopped, the
+same screen). Not tested: the logger's line (it needs a USB stick).

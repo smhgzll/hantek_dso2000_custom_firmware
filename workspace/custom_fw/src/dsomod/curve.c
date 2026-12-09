@@ -349,11 +349,12 @@ static void plot(ovl_t *o, const curve_t *c, int R, const char *l1, const char *
     q->seq = seq;
     char rr[24];
     fmt_r(rr, sizeof rr, R);
-    ovl_line(q, 0, 0xd8dee9, "Curve tracer  R %s  %.0f Hz   I against V", rr, CURVE_HZ);
-    ovl_line(q, 1, 0xb8c4d0, "%s", l1);
+    ovl_line(q, 0, ovl_col(OC_TITLE), "Curve tracer  R %s  %.0f Hz   I against V", rr, CURVE_HZ);
+    ovl_line(q, 1, ovl_col(OC_TEXT2), "%s", l1);
     ovl_line(q, 2, col2, "%s", l2);
+    q->style = OVL_ST_TITLE | OVL_ST_PROP;
     q->x = 20; q->y = 30; q->w = 960; q->h = 940;
-    q->box = OVL_BOX_SOLID; q->box_rgb = 0x0c1218; q->frame_rgb = 0x7b8794; q->grid_rgb = 0x39424e;
+    q->box = OVL_BOX_SOLID; q->box_rgb = ovl_col(OC_BOX); q->frame_rgb = ovl_col(OC_FRAME); q->grid_rgb = ovl_col(OC_GRID);
     q->grid_x = GX; q->grid_y = GY;
     q->ttl = 30; q->show = 1;
     if (!c || (!c->nb[0] && !c->nb[1])) { ovl_end(o, OVL_P_GRAPH); return; }
@@ -361,7 +362,7 @@ static void plot(ovl_t *o, const curve_t *c, int R, const char *l1, const char *
     axis(c->vmin, c->vmax, GX, &vlo, &vst);
     axis(c->imin, c->imax, GY, &ilo, &ist);
     double vhi = vlo + GX * vst, ihi = ilo + GY * ist;
-    const uint32_t COL[2] = { 0x39c5cf, 0xf2a03d };     /* rising, falling */
+    const uint32_t COL[2] = { ovl_col(OC_S1), ovl_col(OC_S2) };     /* rising, falling */
     for (int half = 0; half < 2; half++) {
         int m = c->nb[half] > OVL_PTS ? OVL_PTS : c->nb[half];
         q->series[half].rgb = COL[half];
@@ -372,7 +373,7 @@ static void plot(ovl_t *o, const curve_t *c, int R, const char *l1, const char *
         q->series[half].n = (uint16_t)m;
     }
     /* the axes through 0 */
-    q->series[2].rgb = q->series[3].rgb = 0x7b8794;
+    q->series[2].rgb = q->series[3].rgb = ovl_col(OC_DIM);
     q->series[2].x[0] = 0; q->series[2].x[1] = 65535;
     q->series[2].y[0] = q->series[2].y[1] = map01(ihi / (ihi - ilo));
     q->series[3].y[0] = 0; q->series[3].y[1] = 65535;
@@ -384,13 +385,13 @@ static void plot(ovl_t *o, const curve_t *c, int R, const char *l1, const char *
     int k = 0;
     double iu = fmax(fabs(ilo), fabs(ihi)) >= 1e-3 ? 1e3 : 1e6;
     for (int g = 1; g < GX && k < OVL_LABELS; g += 2, k++) {
-        q->label[k].x = map01(g / (double)GX); q->label[k].y = 65535; q->label[k].rgb = 0x9aa5b1;
+        q->label[k].x = map01(g / (double)GX); q->label[k].y = 65535; q->label[k].rgb = ovl_col(OC_AXIS);
         char t[32];
         snprintf(t, sizeof t, "%gV", (vlo + g * vst) + 0.0);
         snprintf(q->label[k].text, sizeof q->label[k].text, "%.11s", t);
     }
     for (int g = 0; g <= GY && k < OVL_LABELS; g += 2, k++) {
-        q->label[k].x = 0; q->label[k].y = map01(g / (double)GY); q->label[k].rgb = 0x9aa5b1;
+        q->label[k].x = 0; q->label[k].y = map01(g / (double)GY); q->label[k].rgb = ovl_col(OC_AXIS);
         char t[32];
         snprintf(t, sizeof t, "%g%s", (ihi - g * ist) * iu + 0.0, iu == 1e3 ? "mA" : "uA");
         snprintf(q->label[k].text, sizeof q->label[k].text, "%.11s", t);
@@ -467,9 +468,9 @@ static int job(int fixed_r, int count, int bg, const char *out)
     ovl_t *o = ovl_map();
     char err[160] = "", l1[OVL_COLS] = "", l2[OVL_COLS] = "", l0[OVL_COLS];
     int R = fixed_r ? fixed_r : read_r();
-    plot(o, NULL, R, "reading the settings ...", "", 0xd8dee9);
+    plot(o, NULL, R, "reading the settings ...", "", ovl_col(OC_TEXT));
     if (save_settings(err, sizeof err)) {
-        plot(o, NULL, R, "phoenix does not answer", err, 0xff5a5a);
+        plot(o, NULL, R, "phoenix does not answer", err, ovl_col(OC_ERR));
         if (bg) { toast_post("Curve tracer: phoenix does not answer"); state_write(0, 0); }
         else fprintf(stderr, "curve: %s\n", err);
         close(lk);
@@ -506,11 +507,11 @@ static int job(int fixed_r, int count, int bg, const char *out)
         if (g_kick) continue;                   /* (Curve R changed: again at once) */
         rec_t r;
         if (wave_record(&r, err, sizeof err)) {
-            plot(o, have ? &cur : NULL, R, "cannot read the record", err, 0xff5a5a);
+            plot(o, have ? &cur : NULL, R, "cannot read the record", err, ovl_col(OC_ERR));
             nap_ms(1500);
             continue;
         }
-        if (!r.x[0] || !r.x[1]) { wave_record_free(&r); plot(o, NULL, R, "CH1 and CH2 must both be on", "", 0xf2c94c); continue; }
+        if (!r.x[0] || !r.x[1]) { wave_record_free(&r); plot(o, NULL, R, "CH1 and CH2 must both be on", "", ovl_col_or(OC_WARN, 0xf2c94c)); continue; }
         double nv[2];
         for (int c = 0; c < 2; c++) nv[c] = rescale(r.x[c], r.n, r.vdiv[c], lo[c], hi[c]);
         if (nv[0] || nv[1]) {                   /* a new V/div: a fresh record first */
@@ -522,8 +523,8 @@ static int job(int fixed_r, int count, int bg, const char *out)
         curve_compute(&r, R, &c);
         wave_record_free(&r);
         describe(&c, l1, l2, sizeof l1);
-        uint32_t col = 0x7fd17f;
-        if (c.clipped) { snprintf(l2, sizeof l2, "clipped: the V/div is at its limit"); col = 0xff5a5a; }
+        uint32_t col = ovl_col(OC_OK);
+        if (c.clipped) { snprintf(l2, sizeof l2, "clipped: the V/div is at its limit"); col = ovl_col(OC_ERR); }
         plot(o, &c, R, l1, l2, col);
         char rr[24];
         fmt_r(rr, sizeof rr, R);

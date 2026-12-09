@@ -9,7 +9,8 @@
  *   dsomod overlay text [-c tl|tr|bl|br|tc] [-t SECONDS] LINE...
  *                               lines in a box at a corner (default top
  *                               left, 600 s); "#RRGGBB " at the start of a
- *                               line sets its colour
+ *                               line sets its colour (default: the text
+ *                               colour, the theme's with a theme)
  *   dsomod overlay clear [all]  remove the text (all: every panel)
  *   dsomod overlay show         what the panels hold
  *   dsomod overlay selftest     a text box and a graph for 20 s, to check
@@ -95,6 +96,25 @@ void ovl_line(ovl_panel_t *p, int i, uint32_t rgb, const char *fmt, ...)
     if (p->nlines < i + 1) p->nlines = (uint8_t)(i + 1);
 }
 
+/* a colour by its role (overlay.h): tagged, with the colour the overlay
+ * always had for it; nograb.so gives it the theme's colour */
+uint32_t ovl_col_or(int role, uint32_t stock)
+{
+    if (role < 0 || role >= OC_N) return stock & 0xffffffu;
+    return (uint32_t)(role + 1) << 24 | (stock & 0xffffffu);
+}
+
+uint32_t ovl_col(int role)
+{
+    static const uint32_t OLD[OC_N] = {
+        [OC_TEXT] = 0xd8dee9, [OC_TEXT2] = 0xb8c4d0, [OC_DIM] = 0x7b8794, [OC_AXIS] = 0x9aa5b1,
+        [OC_OK] = 0x7fd17f, [OC_ERR] = 0xff5a5a, [OC_WARN] = 0xf2c230, [OC_BOX] = 0x0c1218,
+        [OC_FRAME] = 0x7b8794, [OC_GRID] = 0x39424e, [OC_S1] = 0x39c5cf, [OC_S2] = 0xf2a03d,
+        [OC_S3] = 0x7fd17f, [OC_TITLE] = 0xd8dee9,
+    };
+    return role >= 0 && role < OC_N ? ovl_col_or(role, OLD[role]) : 0xd8dee9;
+}
+
 /* ------------------------------------------------------------- command */
 static int corner_of(const char *s)
 {
@@ -125,19 +145,21 @@ static int selftest(ovl_t *o)
     ovl_panel_t *p = ovl_begin(o, OVL_P_USER);
     memset(p, 0, sizeof *p);
     p->seq = 1;
-    ovl_line(p, 0, 0xf2c230, "dsomod overlay selftest");
-    ovl_line(p, 1, 0xd8dee9, "text: top right, dimmed box");
+    ovl_line(p, 0, ovl_col_or(OC_TITLE, 0xf2c230), "dsomod overlay selftest");
+    ovl_line(p, 1, ovl_col(OC_TEXT), "text: top right, dimmed box");
     p->corner = OVL_TR; p->box = OVL_BOX_DIM; p->ttl = 20; p->show = 1;
+    p->style = OVL_ST_TITLE | OVL_ST_PROP;
     ovl_end(o, OVL_P_USER);
 
     p = ovl_begin(o, OVL_P_GRAPH);
     memset(p, 0, sizeof *p);
     p->seq = 1;
-    ovl_line(p, 0, 0xd8dee9, "graph: sine and ramp");
+    ovl_line(p, 0, ovl_col(OC_TITLE), "graph: sine and ramp");
+    p->style = OVL_ST_TITLE | OVL_ST_PROP;
     p->x = 50; p->y = 450; p->w = 450; p->h = 500;
-    p->box = OVL_BOX_SOLID; p->box_rgb = 0x101820; p->frame_rgb = 0x7b8794;
-    p->grid_rgb = 0x39424e; p->grid_x = 10; p->grid_y = 4;
-    p->series[0].rgb = 0x39c5cf; p->series[1].rgb = 0xff6ec7;
+    p->box = OVL_BOX_SOLID; p->box_rgb = ovl_col_or(OC_BOX, 0x101820); p->frame_rgb = ovl_col(OC_FRAME);
+    p->grid_rgb = ovl_col(OC_GRID); p->grid_x = 10; p->grid_y = 4;
+    p->series[0].rgb = ovl_col(OC_S1); p->series[1].rgb = ovl_col_or(OC_S2, 0xff6ec7);
     double c = 1, sn = 0;                      /* sine by rotation: no libm */
     const double ca = 0.998026728428272, sa = 0.0627905195293134;   /* 2 pi / 100 */
     for (int i = 0; i < 200; i++) {
@@ -150,9 +172,9 @@ static int selftest(ovl_t *o)
     }
     p->series[0].n = p->series[1].n = 200;
     p->nseries = 2;
-    p->label[0].x = 0; p->label[0].y = 0; p->label[0].rgb = 0x7b8794;
+    p->label[0].x = 0; p->label[0].y = 0; p->label[0].rgb = ovl_col(OC_DIM);
     snprintf(p->label[0].text, sizeof p->label[0].text, "+1");
-    p->label[1].x = 0; p->label[1].y = 65535; p->label[1].rgb = 0x7b8794;
+    p->label[1].x = 0; p->label[1].y = 65535; p->label[1].rgb = ovl_col(OC_DIM);
     snprintf(p->label[1].text, sizeof p->label[1].text, "-1");
     p->nlabels = 2;
     p->ttl = 20; p->show = 1;
@@ -187,7 +209,7 @@ int cmd_overlay(int argc, char **argv)
         p->seq = seq;
         for (int n = 0; i < argc && n < OVL_LINES; i++, n++) {
             const char *t = argv[i];
-            uint32_t rgb = 0xd8dee9;
+            uint32_t rgb = ovl_col(OC_TEXT);
             if (t[0] == '#' && strlen(t) >= 8 && t[7] == ' ') { rgb = (uint32_t)strtoul(t + 1, NULL, 16); t += 8; }
             ovl_line(p, n, rgb, "%s", t);
         }

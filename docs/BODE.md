@@ -47,9 +47,11 @@ press changes it.
 While a side menu is open, it covers the right edge of the plot. That edge holds the
 phase labels.
 
-The plot fills the wave area, on a dark box over phoenix's traces. The first line says
-what is plotted (`Bode CH2/CH1  100-100k Hz   gain dB   phase deg`). The left axis (blue)
-is the gain in dB; the right axis (orange) is the phase in degrees.
+The plot fills the wave area, on a dark box over phoenix's traces; with a display theme, on
+a rounded card in the theme's colours ([OWN_SCREENS.md](OWN_SCREENS.md#the-overlays-panels)).
+The first line says what is plotted (`Bode CH2/CH1  100-100k Hz   gain dB   phase deg`).
+The left axis (blue; with a theme, its CH2 colour) is the gain in dB; the right axis
+(orange; with a theme, its Math colour) is the phase in degrees.
 The vertical lines are decades (1k, 10k). Both axes share the 5 rows of the grid. The
 gain step is 5, 10, 20, 40 or 80 dB, and the phase step 15, 30, 45, 90, 180 or 360°,
 whichever is the smallest that holds all points.
