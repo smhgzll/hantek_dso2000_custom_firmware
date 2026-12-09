@@ -18,7 +18,8 @@
  * This file does the same from its own thread for clients of the abstract
  * unix socket "@dsomod-scpi", with an output callback that sends the answer
  * to that client. The front panel lock ("remote") the USB thread sets is
- * left out: the panel keeps working.
+ * left out: the panel keeps working. Only root clients are served
+ * (SO_PEERCRED): dsomod's own commands are root, a plugin's program is not.
  *
  * Protocol: the client sends one command line ending in '\n'; the answer
  * comes back as chunks <u32 length, little endian><bytes>, ended by a chunk
@@ -462,6 +463,14 @@ static void *scpi_main(void *arg)
             if (g_meas_on && mono_ms() - g_meas_at > M_IDLE_MS) meas_off();
             int c = syscall(SYS_accept, ls, NULL, NULL);
             if (c < 0) { nap(20); continue; }          /* timeout, or an error: no busy loop */
+            /* root only: the socket is reached without the network, so it
+             * must not let a plugin (its own uid) past the SCPI password */
+            struct ucred cr;
+            socklen_t cl = sizeof cr;
+            if (syscall(SYS_getsockopt, c, SOL_SOCKET, SO_PEERCRED, &cr, &cl) || cr.uid != 0) {
+                syscall(SYS_close, c);
+                continue;
+            }
             serve(c);
             syscall(SYS_close, c);
         }
