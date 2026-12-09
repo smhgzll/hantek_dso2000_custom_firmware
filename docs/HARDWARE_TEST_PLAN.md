@@ -1,0 +1,423 @@
+# Hardware test plan
+
+Most of dsomod has run only in the suniv emulator (QEMU). The emulator models the SoC, the
+flash, the keypad and a simplified FPGA. It cannot show the real FPGA's behaviour, real
+timings, the real flash chip or real USB devices
+([IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) says what was tested where). This
+page is a checklist for a first run on a real scope: a DSO2C10, 2C15, 2D10 or 2D15 with
+phoenix 20250418, which the main package installs.
+
+The steps go from the safest to the riskiest:
+
+1. read-only checks on the scope as it is;
+2. packages that leave the kernel alone;
+3. the kernel packages;
+4. the packages that write calibration, the EEPROM or the root file system, and
+   overclocking.
+
+Each step says what to back up first and what counts as a pass.
+
+## Rules
+
+- **Do the stages in order.** A stage assumes that every earlier one passed.
+- **Stop at the first failure.** Note what happened, collect the logs (below) and go back
+  to a known state. Do not go on to a riskier stage with an open problem.
+- **Never cut the power while a package runs.** The scope reboots by itself when it is
+  done.
+- **The logs:** `dsomod_install.log` and `dsomod_kernel.log` on the stick, and dsomod
+  menu → Tools → **Logs + system info -> USB**. These files and every backup hold your
+  scope's serial number and calibration. Keep them private, and remove the serial number
+  before you share any of them.
+- **Ways back**, from easy to hard ([RECOVERY.md](RECOVERY.md)):
+  1. safe mode and the boot menu;
+  2. `dso3kb_dsomod_uninstall.upk`;
+  3. `dso3kb_dsomod_kernel_stock.upk`;
+  4. `dso3kb_dsomod_restore.upk`;
+  5. FEL and a PC. FEL may not work on scopes with the GigaDevice GD5F1GQ5 flash chip:
+     see the [README's warnings](../README.md#-warnings-and-risks-read-this-first).
+
+**What you need:**
+
+- a FAT32 USB stick with at least 1 GB free;
+- a PC;
+- BNC cables, and for the Bode test a resistor and a capacitor.
+
+For some steps you also need:
+
+- a USB keyboard;
+- an FX2 logic analyzer that runs fx2lafw (a "Saleae Logic" clone);
+- a supported WiFi dongle or USB Ethernet adapter
+  ([NETWORK.md](../workspace/custom_fw/docs/NETWORK.md)).
+
+## Stage 0: the scope as it is, nothing changed
+
+### 0.1 Note the starting point
+
+- **Do:** Utility → System Info. Write down the model and the firmware version (keep the
+  serial number to yourself).
+- **Pass:** you have the notes.
+
+### 0.2 Full backup
+
+- **Do:** install `dso3kb_dsomod_backup.upk` (works on a stock scope). Copy
+  `dsomod_backup/<serial>_<date>_full/` to your PC, twice, on two disks.
+- **Pass:**
+  - the scope shows the progress and reboots by itself;
+  - on the PC, `md5sum -c MD5SUMS` in the folder ends every line in `OK`;
+  - `eeprom.bin`, `mtd0_boot.bin`, `mtd2_dtb.bin` and `mtd3_kernel.bin` are there
+    ([README: Backups](../README.md#backups)).
+- **Also note:** the kernel build (the `#` number) in the backup's `info/` folder.
+  [kernel.md](kernel.md) explains what #127, #146 and #156 mean for the flash chip.
+
+Do not go on without a good backup on the PC.
+
+## Stage 1: the main package (the kernel is not changed)
+
+**Back up first:** stage 0.
+
+### 1.1 Install
+
+- **Do:** install `dso3kb_dsomod_<version>.upk`.
+- **Pass:**
+  - the scope reboots by itself;
+  - `dsomod_install.log` on the stick reports no error;
+  - the dsomod boot splash shows before phoenix ([SPLASH.md](SPLASH.md));
+  - phoenix starts;
+  - Utility, page 2, has **Apps** and **dsomod**.
+
+### 1.2 The ways back, before anything else
+
+**a) The boot menu with the Help key.** Follow
+[RECOVERY.md: The boot key on a real scope](RECOVERY.md#the-boot-key-on-a-real-scope).
+
+- **Pass:** the boot menu appears, and "normal start" goes on to phoenix.
+- **Report:** whether a key held from power-on is seen when the FPGA starts. This is not
+  known yet.
+
+**b) Safe mode from a stick.** Start with an empty file `dsomod_safe` on the stick.
+
+- **Pass:** the safe mode notice shows, then phoenix without dsomod. Take the stick out
+  and switch off and on: dsomod is back.
+
+**c) The boot menu from a USB keyboard** (if you have one). Hold F12 together with Help.
+
+- **Pass:** the boot menu.
+
+### 1.3 phoenix still does its own work
+
+This is the most important check of the stage.
+
+- **Do:** use the scope as usual for half an hour: channels, time base, triggers,
+  measurements, cursors, FFT, decode, Save/Recall, and the generator on D models.
+- **Pass:** everything works as before the install, with no freeze and no reboot.
+
+### 1.4 The dsomod menu
+
+- **Do:** Utility → **dsomod**. Open each screen, then leave with Exit.
+- **Pass:** each screen opens and phoenix comes back.
+- **Note:** System info and Network show the serial number and nearby networks. Keep
+  them out of screenshots you share.
+
+### 1.5 Native items that only read
+
+| Item | Pass |
+|---|---|
+| Utility → USB Devices | lists the stick |
+| Utility → Flash Health | shows bad blocks, ECC errors and erase counts. Note the numbers. |
+| Utility → Gen Cal (D models) | reports whether the calibration file and the EEPROM agree |
+| Utility → Net Info | "No TCP/IP in this kernel: install the network kernel" (the stock kernel has no network) |
+| Save/Recall → Quick Save | writes the record to the stick; `dsomod_wave.py` turns it into CSV on the PC ([QUICK_FETCH.md](QUICK_FETCH.md)) |
+
+### 1.6 The watchdog
+
+- **Do:** open a root shell: the USB serial console on the back USB port (CDC-ACM; a
+  terminal on the PC, for example `/dev/ttyACM0`; dsomod menu → Tools → Back USB port
+  turns it on if it is off). Then run `kill -9 $(pidof phoenix)`.
+- **Pass:** phoenix comes back after about 10 s with a message, and
+  `dsomod watchdog` logs the restart.
+
+### 1.7 The display: themes, renderer and record bar
+
+- **Do:**
+  - Display → Theme: try each theme with the scope running, then stopped.
+  - Display → Renderer: switch between Theme, dsomod and Stock.
+  - Watch the record bar, where the Hantek logo was ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md)),
+    while you change the horizontal position and the memory depth.
+- **Pass:**
+  - each theme is readable, and Stock looks like the stock scope;
+  - the renderer switches live;
+  - the record bar shows the record, the part on the screen and the trigger, and follows
+    the changes.
+- **Report:**
+  - whether a theme feels slower than Stock at 4K and at 40K memory. The timings in
+    [GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md) come from QEMU only;
+  - whether the record bar stays empty for a while after phoenix restarts. This was seen
+    in the emulator.
+
+### 1.8 The phase 5 instruments
+
+Bode, Arb and the curve tracer need a D model.
+
+| Step | Do | Pass |
+|---|---|---|
+| Logger | Measure → Logger with a stick in ([LOGGER.md](LOGGER.md)) | the CSV file grows, and its values match the screen |
+| Harmonics | the generator's 1 kHz square wave into CH1; Math → Harmonics ([HARMONICS.md](HARMONICS.md)) | H3 is about a third of H1 (−9.5 dB) and H5 about a fifth (−14 dB); even harmonics are low |
+| Bode plot | generator → R → C to ground, CH1 at the generator, CH2 across C. For example 1.6 kΩ and 100 nF, so fc ≈ 1 kHz. Then Wave Gen → Bode Plot ([BODE.md](BODE.md)) | about −3 dB and −45° near fc; the gain falls by about 20 dB per decade above it |
+| Arbitrary waveforms | Wave Gen → Arb Slot, Arb Shape; CH1 to Arb ([AWG.md](AWG.md)) | the generator plays the shape, and CH1 shows it |
+
+Writing a slot replaces the waveform that was in it. The backup holds the old ones in
+`fs_dso.tar.gz`.
+
+### 1.9 The trigger additions
+
+See [TRIGGER.md](TRIGGER.md).
+
+- **Pattern codes:** Trigger → Pattern → CH1 Code, CH2 Code. Try R, F and D with two
+  square waves.
+  - **Report:** whether the scope triggers on them. Nobody knows yet whether the FPGA
+    acts on R, F and D.
+- **Qualify:**
+  - **Do:** set up the manual cursors' box, then Trigger → Qualify → Zone In.
+  - **Pass:** it stops on a capture whose trace enters the box.
+  - **Report:** the time per try at 4K.
+
+### 1.10 The experimental features
+
+**Do:** turn on one feature at a time (dsomod menu → Tools → Experimental), try it as
+[EXPERIMENTAL.md](EXPERIMENTAL.md) describes, and turn it off again.
+
+The features that do not need the network:
+
+- `AUDIO` (Save WAV);
+- `CURVE` (curve tracer, D models; a diode and a resistor);
+- `SEGMENTS` (Acquire → Segments);
+- `EXT` (an ESP32 or RP2040 module, [EXT_MODULE.md](EXT_MODULE.md));
+- `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
+
+`SPECTRUM` (Math → Spectrum, Apps → Spectrum) is part of 0.10.0, which is still in
+development. Test it only from a build that has it
+([SPECTRUM_KNOWN_LIMITATIONS.md](SPECTRUM_KNOWN_LIMITATIONS.md)).
+
+- **Pass:** each feature does what its section says, and phoenix keeps working with it on.
+- **Report:** the dead time between Segments' records; the emulator gave 0.7–2.0 s at 4K.
+
+### 1.11 The logic analyzer
+
+See [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md).
+
+- **Do:**
+  - Plug the FX2 analyzer into the front port, and connect a known signal to D0, for
+    example the probe calibration output or the generator.
+  - Decode → Logic Analyzer: capture at 1 MHz and at 4 MHz; decode UART, I2C or SPI if
+    you have a source; Save to USB.
+  - Then show the D0–D7 lanes in the wave area.
+- **Pass:**
+  - the capture shows the signal at the right frequency;
+  - the decoded bytes are right;
+  - the `.sr` file opens in PulseView;
+  - the lanes follow the scope's time base.
+- **Report:**
+  - the highest rate that works on the front port;
+  - EXT sync (experimental: a wire from the analyzer's PA1 to EXT): whether the lanes
+    line up with CH1.
+
+### 1.12 USB keyboard, mouse and the back port
+
+- **Do:** see [USB_INPUT.md](USB_INPUT.md). Plug a keyboard and a mouse into the front
+  port. Then try dsomod menu → Tools → Back USB port: USBTMC only, then back to the
+  serial console.
+- **Pass:**
+  - the keys work the front panel;
+  - a PC sees each mode of the back port.
+
+### 1.13 Uninstall and install again
+
+This proves that the way back works before the kernel is touched.
+
+- **Do:** install `dso3kb_dsomod_uninstall.upk`, use the scope a little, then install the
+  main package again.
+- **Pass:**
+  - after the uninstall, the scope looks and works stock, and no dsomod item is left;
+  - after the new install, 1.1 passes again.
+
+## Stage 2: the kernel packages
+
+The network kernel is the most dangerous step of all. If the scope does not boot after it,
+the way back needs the UART or FEL.
+
+**Read first:**
+
+- the README's warnings;
+- [kernel.md](kernel.md);
+- [RECOVERY.md: Booting the kept kernel](RECOVERY.md#booting-the-kept-kernel).
+
+On a scope with the GD5F1GQ5 flash chip, never write an older kernel such as #127.
+
+**Back up first:**
+
+- stage 0's backup, with `mtd3_kernel.bin`, on the PC;
+- the stick in the scope (the package refuses to run without one).
+
+### 2.1 The network kernel
+
+- **Do:** install `dso3kb_dsomod_kernel_net.upk`.
+- **Pass:**
+  - the screen and `dsomod_kernel.log` say `OK - network kernel installed`;
+  - `dsomod_backup/kernel/<serial>_<date>_kernel.uImage` is on the stick. Copy it to the
+    PC;
+  - the scope reboots, and phoenix starts.
+- **If it says `CRITICAL`, do not switch the scope off.** Follow the table in
+  [kernel.md](kernel.md).
+
+### 2.2 Cold starts
+
+- **Do:** switch the scope off and on five times, with a minute off each time.
+- **Pass:** every start reaches phoenix.
+
+### 2.3 The network and its security
+
+See [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md) and [SECURITY.md](SECURITY.md).
+
+**Do:** put `dsomod_wifi.txt` on the stick, as the README shows. Then try:
+
+- WiFi, and USB Ethernet if you have an adapter;
+- the web page, which asks for a new password at the first login;
+- SSH;
+- SCPI on port 5025, with Utility → SCPI Password;
+- `NET_ALLOW`, from an allowed PC and from one that is not allowed;
+- the `.local` name (mDNS);
+- Utility → Time Sync;
+- `HTTPS=1`;
+- `MODE=ap`.
+
+**Pass:**
+
+- each works as its section says;
+- a PC outside `NET_ALLOW` gets no answer;
+- the web page refuses wrong passwords and slows down after five of them.
+
+### 2.4 The web page and the network features
+
+**Do:** see [WEB_ANALYZER.md](WEB_ANALYZER.md), [WEB_API.md](WEB_API.md) and the
+[Python SDK](../workspace/sdk/python/README.md). Try:
+
+- the live screen and keys;
+- Analyzer (the record);
+- Arb (D models);
+- Logic (with the FX2 analyzer);
+- Logger;
+- `/api/wave` from the SDK.
+
+Then the experimental features that need the network: `SDR` and `TV` (web Analyzer), and
+the several-scopes script.
+
+**Pass:**
+
+- the Analyzer shows the same record as the screen;
+- the Arb editor writes a slot that the generator plays;
+- the SDK reads a record.
+
+### 2.5 Network over the back USB port
+
+- **Do:** set `USB_NET=ecm` (or `rndis` for Windows). This turns the USB console off.
+- **Pass:** the PC gets a network interface and reaches the web page through it.
+
+### 2.6 The firewall kernel (optional)
+
+This package has been tested in the emulator only.
+
+- **Do:** install `dso3kb_dsomod_kernel_fw.upk`, then set `FIREWALL=1`
+  ([kernel.md](kernel.md#the-firewall-kernel), [SECURITY.md](SECURITY.md#the-firewall)).
+- **Pass:**
+  - `dsomod-firewall status` lists the rules;
+  - from the PC, a port that is not allowed gets no answer;
+  - SSH stops answering after about 6 quick connections;
+  - an RTL8188EU dongle, if you have one, connects.
+
+### 2.7 Back to the stock kernel
+
+- **Do:** install `dso3kb_dsomod_kernel_stock.upk`.
+- **Pass:**
+  - the scope starts with its original kernel;
+  - Net Info says "No TCP/IP in this kernel" again.
+
+After that, install the network kernel again if you want it.
+
+## Stage 3: calibration, the EEPROM, the root file system, overclocking
+
+### 3.1 Restore, checking only
+
+See [RESTORE.md](RESTORE.md).
+
+- **Do:** install `dso3kb_dsomod_restore.upk`, or dsomod menu → Tools → Restore from USB
+  backup.
+- **Pass:**
+  - the first run changes nothing;
+  - it writes `dsomod_restore_plan.txt` and `dsomod_restore.txt` to the stick;
+  - the plan finds your backup and agrees with the scope.
+
+### 3.2 Restore one small part
+
+- **Do:** in `dsomod_restore.txt`, set `RESTORE=settings`. Run it once with
+  `DRYRUN=yes`, then without.
+- **Pass:**
+  - the present state goes to `dsomod_backup/<serial>_<date>_prerestore/`;
+  - the settings are as they were in the backup;
+  - the scope works.
+
+Restore the identity, calibration, EEPROM, root file system, device tree or kernel only
+when you need to.
+
+### 3.3 Generator calibration (D models)
+
+Do this only if the generator's output is wrong.
+
+- **Do:** follow [GENCAL.md](GENCAL.md).
+- **Pass:**
+  - the package saves the present calibration first;
+  - afterwards the output amplitude and offset are right, measured on CH1.
+
+### 3.4 The USB fix
+
+Do this only on a scope that does not see a stick until you press Update.
+
+- **Do:** install `dso3kb_dsomod_usbfix.upk`
+  ([COMMUNITY_MODS.md](COMMUNITY_MODS.md#dsomods-usb-fix-dso3kb_dsomod_usbfixupk-090)).
+- **Pass:**
+  - the stick is seen at once after the next start;
+  - `ACTION=undo` puts phoenix's file back.
+
+### 3.5 Overclocking
+
+Do this last. Read the README's
+[safe limits](../README.md#overclocking-safe-limits) first.
+
+- **Do:**
+  - Raise the CPU one step at a time, up to 648 MHz at most. Leave the RAM at stock.
+  - Use **Apply now** before **Save + enable at boot**.
+  - At each step, use the scope for a while, as in 1.3.
+- **Pass:**
+  - no freeze;
+  - the measurements of a known signal are the same as at stock.
+- **The failsafe:** a crash within 120 s of applying turns overclocking off at the next
+  start.
+
+## What to report
+
+For each step:
+
+- pass or fail, and what you saw;
+- the dsomod version (shown in the dsomod menu's title bar);
+- the model;
+- which kernel package is installed;
+- the logs of a failed step, with the serial number removed.
+
+Open questions that only a real scope can answer:
+
+- whether a key held from power-on is seen at the boot menu (1.2);
+- whether the pattern codes R, F and D trigger (1.9);
+- the theme and renderer timings, and the empty record bar after a restart (1.7);
+- the dead time of Segments and Qualify (1.9, 1.10);
+- the logic analyzer's highest rate, and EXT sync (1.11);
+- cold starts with the network kernel on each flash chip (2.2);
+- the firewall kernel and the RTL8188EU dongle (2.6).

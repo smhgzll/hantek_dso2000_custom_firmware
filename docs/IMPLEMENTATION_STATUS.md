@@ -38,6 +38,7 @@ Last updated for version 0.9.0 (not released yet).
 | Overclock CPU/DDR with failsafe | dsomod menu → Overclock | registers simulated only | not yet | 60-dsomod |
 | Full backup to USB | separate backup package; dsomod menu → Tools | yes | **yes** (DSO2D15 backup, 37/37 checksums) | backup |
 | Guided restore (settings, identity, calibration, EEPROM, `/dso`, root file system, device tree, kernel; dry run) | separate restore package; dsomod menu → Tools → Restore | yes | not yet | restore |
+| USB fix: only phoenix's factory-mode file `Square_cusp.tmp` removed, saved first ([COMMUNITY_MODS.md](COMMUNITY_MODS.md#dsomods-usb-fix-dso3kb_dsomod_usbfixupk-090)) | `dso3kb_dsomod_usbfix.upk` (manual); `ACTION=undo` | yes (the stick missing until Update, then seen) | not yet (needs a scope with the problem) | usbfix |
 | Generator calibration (reset, compute, write file and EEPROM) | separate gencal package; `dsomod gencal` | yes (the emulator has no generator output) | not yet | gencal |
 | `dsomod eeprom-write` (own serial only, changed bytes, read back) | console, SSH; used by restore and gencal | yes (no write delay modelled) | not yet | 60-dsomod |
 | USB serial console | dsomod menu → Tools → Back USB port | yes | not yet (the user's scope already had DavidAlfa's) | 10-usb-console |
@@ -449,8 +450,7 @@ first known obstacle are noted.
 | FFT / DSP extensions | Math | no FPU (soft float, 408 MHz); phoenix's FFT path is not mapped |
 | Segmented capture in hardware (no dead time between records) | Acquire | FPGA capture model not known beyond what the emulator needs; the software version is the experimental `SEGMENTS` |
 | Pass/fail additions | Utility → Pass/Fail | phoenix has its own pass/fail test (mask, messages, stop on fail); what to add is not decided |
-| Trigger and cursor additions | Trigger / Cursor | FPGA trigger registers beyond edge are not known |
-| Community USB fix | separate package | studied, not built; see [COMMUNITY_MODS.md](COMMUNITY_MODS.md). It deletes user data; a narrower fix needs someone with the problem to test it. |
+| More trigger types, cursor additions | Trigger / Cursor | FPGA trigger registers beyond edge and pattern are not known (the pattern codes and Qualify are done: [TRIGGER.md](TRIGGER.md)) |
 | MQTT | dsomod menu → Network | — |
 | Live PulseView / sigrok over the network | — | captures are saved as `.sr` files for PulseView; sigrok has no network driver for this analyzer setup |
 | Live SDR, live TV, the scope as a USB sound card | — | not possible as it is: records come one at a time with gaps, and USB audio needs a kernel with the audio gadget ([EXPERIMENTAL.md](EXPERIMENTAL.md#what-the-hardware-allows)) |
