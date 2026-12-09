@@ -70,9 +70,40 @@ What `Square_cusp.tmp` does, read from phoenix 20250418 (not tested on a scope):
   that are commented out.
 
 So deleting the file plausibly changes how the port picks host or device mode. Deleting
-`/dso/app/home/*` is a separate step, and it loses the user's saved data. dsomod does not
-ship this fix. A narrower one, which removes only `Square_cusp.tmp` after a backup, could
-come later, once someone with the problem can test it.
+`/dso/app/home/*` is a separate step, and it loses the user's saved data.
+
+### dsomod's USB fix (`dso3kb_dsomod_usbfix.upk`, 0.9.0)
+
+The narrow version: it removes only `/dso/app/Square_cusp.tmp`, after saving it to the
+stick, and it can put it back. Saved waveforms, settings and references stay, and the
+updater's settings reset is skipped. Like the restore package it works on a stock scope
+too and asks first:
+
+1. Install `dso3kb_dsomod_usbfix.upk` (Utility → Update). The first run changes nothing.
+   It writes `dsomod_usbfix_plan.txt` (whether the file is there, the USB port's mode,
+   what a fix would do) and `dsomod_usbfix.txt` to the stick.
+2. On a PC, set `ACTION=fix` in `dsomod_usbfix.txt` and install the package again. It
+   copies the file to `dsomod_backup/<serial>_usbfix/` (with `MD5SUMS`), checks the copy,
+   deletes the file and restarts the scope. The log is `dsomod_usbfix.log`.
+3. `ACTION=undo` puts the saved copy back after checking it against `MD5SUMS`.
+
+It refuses, and writes nothing, when there is no file to delete, when the stick already
+holds a different saved copy, when the saved copy is damaged, and for an `ACTION=` other
+than `fix` or `undo`. The script is `workspace/custom_fw/templates/usbfix.sh`.
+
+From phoenix 20250418's code (not tried on a scope): while the file exists, the port is
+put in device mode every 200 ms, whatever is plugged in, and the file also changes
+Utility → Calibrate (the factory calibration menu) and two functions in the full-screen
+window. SCPI `PRIVate:FACTORY:RESET` deletes it too, with the saved UI settings.
+
+**Tested in the emulator** (2026-12-09, stock firmware, a test file in place of the
+factory one): with the file, phoenix kept the port in device mode (`b_idle`) and the
+stick was not mounted, also after a restart. Opening Utility → Update still read the
+stick, so the package could run. `ACTION=fix` saved and deleted the file and restarted
+the scope; then the port was in host mode (`a_host`) and the stick was mounted, and a
+file in `/dso/app/home` and `/cache/anolis.conf` were unchanged. `ACTION=undo` put the
+same file back (same MD5). The refusals above each wrote nothing. **Not tested on a real
+scope**: whether it cures a real scope's USB problem is open.
 
 ### Generator calibration (`calibrate_gen`)
 
@@ -103,7 +134,7 @@ were searched, not read page by page.
 
 | Problem reported | Community answer | dsomod |
 |---|---|---|
-| The USB stick is not recognised until you press Update | Hantek's USB fix (above) | not shipped; studied above |
+| The USB stick is not recognised until you press Update | Hantek's USB fix (above) | `dso3kb_dsomod_usbfix.upk`: removes only `Square_cusp.tmp`, saved first, undoable (above); emulator only |
 | The updater stops with error -3 | spaces or special characters in a file or folder name | noted in the README's installation steps |
 | Stuck at the boot logo, or no response, after a settings problem | the factory reset daemon; `rm -rf /data/setup/last.pho /dso/etc/aslf/*` in a shell; SCPI `PRIVate:FACTORY:RESET`; FEL | dsomod menu → Tools → Reset scope UI settings does the same `rm` (opens from a `dsomod_menu` file on a stick); the restore package's `settings` item; noted in the README |
 | After a Platform-tools (FEL) recovery: model, serial number and generator calibration show "undefined" or are lost | restore them with Backup_Builder's backup package | the restore package's `identity` and `calibration` items find the backup by the EEPROM's serial number ([RESTORE.md](RESTORE.md#after-a-fel-recovery)) |

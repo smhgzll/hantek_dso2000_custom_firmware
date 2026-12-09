@@ -91,6 +91,8 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
 * The restore package never writes the boot loader (`mtd0`): that needs FEL. It refuses
   `/dso` (`app`) and the root file system (`rootfs`) while dsomod is installed: install the
   uninstall package first ([RESTORE.md](RESTORE.md)).
+* The USB fix package (0.9.0) ran in the emulator only, with a test file in place of the
+  factory one. Whether removing `Square_cusp.tmp` cures a real scope's USB problem is open.
 * `rootfs` and `dtb` (0.9.0) ran in the emulator only. A write that fails part way and a
   power cut during a restore were not tested: the emulated flash does not fail.
 * Whether the gencal coefficients make the generator output right was not measured: the

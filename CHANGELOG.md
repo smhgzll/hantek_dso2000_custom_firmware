@@ -149,6 +149,11 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   flash layout. `DRYRUN=yes` runs every check and writes nothing. The boot loader is
   still never written (FEL only); the plan only compares it. New commands: `dsomod
   rootfs`, `dsomod dtb`, `dsomod part`. See [docs/RESTORE.md](docs/RESTORE.md).
+* **USB fix package** (`dso3kb_dsomod_usbfix.upk`): the narrow version of Hantek's
+  `dso3kb_usb_fix.upk`. It removes only `/dso/app/Square_cusp.tmp` (phoenix's factory-mode
+  file), after saving it to the stick, and `ACTION=undo` puts it back; saved waveforms and
+  settings stay. Tested in the emulator only. See
+  [docs/COMMUNITY_MODS.md](docs/COMMUNITY_MODS.md#dsomods-usb-fix-dso3kb_dsomod_usbfixupk-090).
 * **Apps menu**: Utility → **Apps** (page 2) opens one side menu with Logic Analyzer, Bode
   Plot, Harmonics, Logger, Log Every, Quick Save and dsomod, and phoenix's Return. phoenix
   keeps running behind it, and its menu keys and page memory work as in its own

@@ -251,8 +251,9 @@ touches real hardware.
 | `dso3kb_dsomod_kernel_net.upk` | Optional. Writes the network kernel; read the warnings first. |
 | `dso3kb_dsomod_kernel_stock.upk` | Writes the original kernel back. |
 | `dso3kb_dsomod_uninstall.upk` | Removes all mods. The official firmware and the kernel stay. |
-| `dso3kb_dsomod_restore.upk` | Puts parts of a full backup back: settings, model and serial number (`system.inf`), calibration, EEPROM, `/dso`, kernel. The first run only checks and writes a plan to the stick; it restores only what you then list in `dsomod_restore.txt`, after saving the present state. See [docs/RESTORE.md](docs/RESTORE.md). |
+| `dso3kb_dsomod_restore.upk` | Puts parts of a full backup back: settings, model and serial number (`system.inf`), calibration, EEPROM, `/dso`, the root file system, the device tree, the kernel (never the boot loader). The first run only checks and writes a plan to the stick; it restores only what you then list in `dsomod_restore.txt`, after saving the present state. See [docs/RESTORE.md](docs/RESTORE.md). |
 | `dso3kb_dsomod_gencal.upk` | Signal generator calibration (DSO2D models), step by step through `dsomod_gencal.txt`. Saves the present calibration first. See [docs/GENCAL.md](docs/GENCAL.md). |
+| `dso3kb_dsomod_usbfix.upk` | For a USB port that does not see a stick until you press Update: removes only phoenix's factory-mode file `Square_cusp.tmp`, after saving it to the stick; `ACTION=undo` puts it back. Saved data stays. Tested in the emulator only. See [docs/COMMUNITY_MODS.md](docs/COMMUNITY_MODS.md#dsomods-usb-fix-dso3kb_dsomod_usbfixupk-090). |
 
 ## Installation
 
@@ -483,7 +484,7 @@ scope's boot loader reads only the first 3 MiB.
 ### 6. Build the packages
 
 ```sh
-make             # dsomod, then out/dso3kb_dsomod_<version>.upk, _backup, _restore, _gencal and _uninstall.upk
+make             # dsomod, then out/dso3kb_dsomod_<version>.upk, _backup, _restore, _gencal, _usbfix and _uninstall.upk
 make kernel-upk  # out/dso3kb_dsomod_kernel_net.upk and _kernel_stock.upk
 ls -l out/
 ```

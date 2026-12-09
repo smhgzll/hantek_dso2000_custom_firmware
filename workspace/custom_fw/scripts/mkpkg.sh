@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Assemble a UPK package directory and build the .upk
-#   mkpkg.sh install|uninstall|backup|restore|gencal|kernel|kernel-stock
+#   mkpkg.sh install|uninstall|backup|restore|gencal|usbfix|kernel|kernel-stock
 # Reads config.mk values from the environment (exported by the Makefile).
 set -euo pipefail
-KIND="${1:?install|uninstall|backup|restore|gencal|kernel|kernel-stock}"
+KIND="${1:?install|uninstall|backup|restore|gencal|usbfix|kernel|kernel-stock}"
 
 FW="$(cd "$(dirname "$0")/.." && pwd)"          # custom_fw/
 WS="$(cd "$FW/.." && pwd)"                       # workspace/
@@ -83,6 +83,13 @@ restore)
   cp "$FW/mods/60-dsomod/rootfs/usr/share/dsomod/restore.sh" "$P/tools/restore.sh"
   sh -n "$P/tools/restore.sh"
   NAME="dso3kb_${FW_NAME}_restore"
+  ;;
+usbfix)
+  # the narrow USB fix: only /dso/app/Square_cusp.tmp, saved first, undoable
+  subst "$FW/templates/do_update_usbfix.sh"
+  cp "$FW/templates/usbfix.sh" "$P/tools/usbfix.sh"
+  sh -n "$P/tools/usbfix.sh"
+  NAME="dso3kb_${FW_NAME}_usbfix"
   ;;
 gencal)
   subst "$FW/templates/do_update_gencal.sh"

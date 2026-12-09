@@ -7,6 +7,7 @@
 #   make backup     dso3kb_dsomod_backup.upk  (standalone USB system dump)
 #   make restore    dso3kb_dsomod_restore.upk (guided restore from that dump)
 #   make gencal     dso3kb_dsomod_gencal.upk  (signal generator calibration)
+#   make usbfix     dso3kb_dsomod_usbfix.upk  (removes only Square_cusp.tmp, saved first)
 #   make uninstall  dso3kb_dsomod_uninstall.upk
 #   make kernel-upk dso3kb_dsomod_kernel_net.upk + _kernel_stock.upk (writes the kernel partition!)
 #   make release    out/SHA256SUMS + out/compatibility.json for the packages in out/
@@ -33,7 +34,7 @@ else
 RUN      :=
 endif
 
-all: dsomod upk backup restore gencal uninstall
+all: dsomod upk backup restore gencal usbfix uninstall
 	@ls -la out/
 
 image:
@@ -72,6 +73,9 @@ restore: dsomod
 
 gencal: dsomod
 	scripts/mkpkg.sh gencal
+
+usbfix: dsomod
+	scripts/mkpkg.sh usbfix
 
 uninstall: dsomod
 	scripts/mkpkg.sh uninstall
@@ -152,4 +156,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk upk backup restore gencal uninstall release test-native test-web test-sdk test-ext plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-ext plugins plugin-sign test-plugins emu shell clean
