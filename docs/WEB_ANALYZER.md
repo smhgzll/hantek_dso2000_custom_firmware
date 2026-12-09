@@ -11,7 +11,8 @@ in the browser:
 * a report in one HTML file.
 
 The [Logger tab](#the-logger-tab) of the same page logs the scope's automatic
-measurements over time, and the Logic tab has a [live view](#the-logic-tab-live-view).
+measurements over time, and the Logic tab has a [live view](#the-logic-tab-live-view)
+and [more decoders](#the-logic-tab-more-decoders) than the scope's screen.
 
 The scope only sends the record ([`GET /api/wave`](WEB_API.md#waveforms-get-apiwave)).
 Everything else runs in the browser, so the scope does no extra work.
@@ -323,3 +324,70 @@ Chrome.
   ended it and the analyzer was free (`GET /api/la`: `busy` false) 1.5 s later.
 * Unit tests: the means, the dead time and its parts, and a stream shorter than the
   window (the emulator's) counted as the window.
+
+## The Logic tab: more decoders
+
+Besides UART, I2C and SPI (as on the scope's screen,
+[LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#decoders)), each of the three decoder rows of the
+Logic tab can read the protocols below. They run in the browser only: the scope's screen
+and `dsomod la decode` do not have them. They were written from the protocols'
+specifications and checked against frames built by the unit tests; none of them has seen
+a real device yet.
+
+| Decoder | Settings | Reads | Shown |
+|---|---|---|---|
+| CAN | RX, bit/s, sample point % (default 75) | classic CAN 2.0A and 2.0B (11- and 29-bit IDs, not CAN FD) on the logic side of a transceiver (RX: recessive high). A frame starts with a falling edge after at least 10 recessive bits. Each recessive-to-dominant edge sets the bit timing again (resynchronisation). Stuff bits are taken out up to the CRC (and the one after it). Needs 4 or more samples per bit. | `SOF`, `ID 123` (`EXT` for 29 bits, `RTR`), `DLC n`, data bytes, `CRC xxxx` (`≠ yyyy` in red when it does not match), `ACK` or `NAK`, `EOF`; `stuff error` |
+| LIN | RX, baud (default 19200) | break (at least 11 bits low), sync `55`, the protected ID with its two parity bits, up to 8 data bytes, the checksum: enhanced (LIN 2.x, over the ID and the data) or classic (LIN 1.x, the data only). The last byte of a frame is taken as its checksum. | `BREAK`, `SYNC`, `ID 3C` (`parity!`), data bytes, `CHK xx` (`classic` for a LIN 1.x checksum, `!` when neither matches) |
+| DMX512 | data | 250 kbaud, 8 data bits, 2 stop bits; break (at least 88 µs low), then the start code (slot 0) and slots 1 to 512. Needs 750 kSa/s or more. | `BREAK`, `SC 00`, `1: 255` (slot and value, in decimal) |
+| 1-Wire | DQ, standard or overdrive | reset (a low of 400 µs or more: the specification asks for 480; 50 µs in overdrive) and the presence pulse; then time slots: a low shorter than 15 µs is a 1, a longer one a 0, LSB first. The first byte after a reset is the ROM command; after Read ROM and Match ROM the 8 ROM bytes follow and their CRC-8 is checked. Needs 250 kSa/s or more (2 MSa/s in overdrive). | `RESET`, `PRESENCE`, `33 Read ROM`, `family 28`, bytes, `ROM CRC xx` (`!` when wrong) |
+| I2S / TDM | SCK, WS, SD; format; bits; for TDM slot width and slots | SD on the rising edges of SCK, MSB first, signed. I2S: the data start one clock after WS changes, WS low = left. Left justified: with the change, WS high = left. TDM: a frame starts one clock after the frame sync (WS) rises, or with the rise ("no delay"), then the slots. Bits: 8 to 32 of each word (the rest of a TDM slot is not read). | `L -1234`, `R 567`; TDM `S0 …`, `S1 …` |
+| Manchester | data, bit/s, IEEE 802.3 or G. E. Thomas, MSB or LSB first | a transition in the middle of every bit: low-to-high is a 1 in IEEE 802.3, high-to-low in G. E. Thomas. A gap longer than 1.5 bits ends a group of bits. Needs 4 or more samples per bit. | bytes in hex (8 bits each), the bits left over as `0110`; `no mid-bit edge` in red |
+| PWM | in | each period from one rising edge to the next | `25.0 % 1 kHz` (duty cycle and frequency) |
+
+* As with the other decoders, the results are drawn under their channel and listed in
+  the table; click a row to zoom to it. UART, LIN and Manchester bytes that are printable
+  characters also show as text.
+* A decoder whose settings cannot work with the capture's rate says so next to its row
+  (for example "1000000 Sa/s is too slow for 500000 bit/s").
+* The [live view](#the-logic-tab-live-view) decodes every capture with them too.
+
+Limits:
+
+* **Manchester:** the decoder finds the middle of each bit from the first gap of a whole
+  bit (only edges in the middle of bits can be a whole bit apart). A group of bits that are
+  all the same (a square wave at the bit rate) has no such gap, so it cannot tell where
+  its bits start: it takes the first edge as the middle of a bit, which may read all ones
+  as all zeros. Start the capture before the preamble of a frame.
+* **CAN:** no CAN FD, no error frames or overload frames (shown as a `stuff error` or an
+  `EOF error`), and the bit rate must be right: there is no automatic baud rate.
+* **LIN:** a frame without a response (a header only) shows only `BREAK`, `SYNC` and
+  the ID. A response of one byte is shown as a byte, not checked.
+* **1-Wire:** no Search ROM decoding (its bit triplets are shown as plain bytes), no
+  device commands by name.
+* **I2S / TDM:** WS must change on a rising SCK edge; a gated clock that only runs while
+  WS is low (an SPI bus read as I2S) gives no words.
+
+Code: `laCan`, `laLin`, `laDmx`, `laOneWire`, `laI2s`, `laManchester` and `laPwm`
+between the `ana:pure` markers of
+[`web_index.html`](../workspace/custom_fw/src/dsomod/web_index.html) (unit-tested), and
+`laDecUI` / `laDecRun` in the Logic tab's script.
+
+### Tested
+
+* Unit tests (`make test-web`): frames built by the test itself from the specifications
+  and decoded again. CAN: the CRC-15 check value (`059E` for `123456789`), an 11-bit and
+  a 29-bit frame, a frame full of stuff bits, a stuff bit right after the CRC, a remote
+  frame, a wrong CRC, a NAK, a stuff error, a sender 2 % slow or fast, too few samples a
+  bit; LIN: the protected IDs `00`, `01`, `02`, `03`, `3C`, `3D` and the checksum
+  example of the LIN specification (`E6`), an enhanced and a classic frame, a wrong
+  checksum, a header only; DMX512: break, start code and slots; 1-Wire: the CRC-8 check
+  value, reset, presence, Read ROM with the ROM code of Maxim's application note 27 (CRC
+  `A2`), Match ROM with a wrong CRC; I2S, left justified and both TDM forms with 16-bit
+  words; Manchester in both conventions, MSB and LSB first, a missing mid-bit edge; PWM
+  at 25 %.
+* Emulator, 2026-12-09 (instance 6, `FX2LA=1`, the page in headless Chrome): on the
+  virtual analyzer's pattern, PWM read D0 as `50.0 % 10 kHz` (999 periods in 100 ms) and
+  D1 as `50.0 % 1 kHz`; 1-Wire read each 500 µs low of D1 as `RESET`; UART, I2C and SPI
+  gave the same bytes as before (`dsomod fx2la`, `@50 W 00 A5`, `9F 5A`). CAN, LIN, DMX512
+  and I2S on the pattern's UART and SPI lines gave errors or nothing, without breaking the
+  page. Each decoder took 4 to 45 ms on 1,000,000 samples.

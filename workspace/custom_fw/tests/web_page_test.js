@@ -372,5 +372,106 @@ for (const w of Object.keys(WINDOWS)) {
   const q = laLiveStats([{ cycle: 300, win: 100, stream: 52, scope: 150, net: 100, browser: 40, wait: 10 }]);
   ok(q.stream === 100 && q.dead === 200, "live stats: a stream shorter than the window (emulator) counts as the window");
 }
+// decoders from the protocols' specifications: CAN, LIN, DMX512, 1-Wire, I2S/TDM, Manchester, PWM
+{
+  /* a capture from runs [[level, samples], ...] on channel ch (the other channels 0) */
+  const render = (runs, ch) => { const n = Math.round(runs.reduce((a, r) => a + r[1], 0)), raw = new Uint8Array(n + 2); let t = 0;
+    for (const [lv, d] of runs) { const a = Math.round(t), b = Math.round(t + d); if (lv) for (let i = a; i < b; i++) raw[i] |= 1 << ch; t += d; }
+    raw[n] = raw[n + 1] = raw[n - 1]; return raw; };
+  const bitsOf = (v, w) => Array.from({ length: w }, (_, k) => v / 2 ** (w - 1 - k) & 1);
+  const ascii = "123456789".split("").map(c => c.charCodeAt(0));
+  ok(canCrc(ascii.flatMap(c => bitsOf(c, 8))) === 0x059e, "CRC-15/CAN check value 059E");
+  ok(owCrc(ascii) === 0xa1 && owCrc([0x02, 0x1c, 0xb8, 0x01, 0, 0, 0]) === 0xa2, "CRC-8/MAXIM check value A1, AN27's ROM code CRC A2");
+  ok([0x00, 0x01, 0x02, 0x03, 0x3c, 0x3d].map(linPid).join() === [0x80, 0xc1, 0x42, 0x03, 0x3c, 0x7d].join() && linSum([0x4a, 0x55, 0x93, 0xe5]) === 0xe6,
+     "LIN protected IDs and the enhanced checksum example");
+  // CAN
+  let lastStuffAfterCrc = false;
+  const canBits = (id, ext, rtr, data, opt) => {
+    opt = opt || {};
+    let b = [0];
+    if (!ext) b.push(...bitsOf(id, 11), rtr, 0, 0); else b.push(...bitsOf(Math.floor(id / 262144), 11), 1, 1, ...bitsOf(id % 262144, 18), rtr, 0, 0);
+    b.push(...bitsOf(data.length, 4)); if (!rtr) for (const x of data) b.push(...bitsOf(x, 8));
+    b.push(...bitsOf(opt.crc === undefined ? canCrc(b) : opt.crc, 15));
+    const st = []; let prev = -1, run = 0;
+    b.forEach(x => { st.push(x); run = x === prev ? run + 1 : 1; prev = x; if (run === 5) { st.push(1 - x); prev = 1 - x; run = 1; } });
+    lastStuffAfterCrc = st[st.length - 1] !== b[b.length - 1] || st.length > b.length && run === 1 && b.slice(-5).every(y => y === b[b.length - 1]);
+    if (opt.noStuff) { const i = st.findIndex((x, k) => k >= 5 && st.slice(k - 5, k).every(y => y === st[k - 5]) && x !== st[k - 5]); st.splice(i, 1, st[i - 1]); }
+    return st.concat([1, opt.nak ? 1 : 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+  };
+  const canRaw = (frames, bit) => render([[1, 12 * bit], ...frames.flatMap(f => f.map(x => [x, bit])), [1, 12 * bit]], 0);
+  const txt = a => a.map(x => x.text).join(" ");
+  const f1 = canBits(0x123, 0, 0, [0x11, 0x22, 0x33, 0x44]), d1 = laCan(canRaw([f1], 8), 4e6, 0, 500000);
+  const crc1 = canCrc([0, ...bitsOf(0x123, 11), 0, 0, 0, ...bitsOf(4, 4), ...[0x11, 0x22, 0x33, 0x44].flatMap(x => bitsOf(x, 8))]);
+  ok(txt(d1) === "SOF ID 123 DLC 4 11 22 33 44 CRC " + crc1.toString(16).toUpperCase().padStart(4, "0") + " ACK EOF" && d1.every(x => x.kind !== "error"),
+     "CAN 11-bit frame: " + txt(d1));
+  const f2 = canBits(0x000, 0, 0, [0x00, 0xff, 0x00]), d2 = laCan(canRaw([f2], 8), 4e6, 0, 500000);
+  ok(/^SOF ID 000 DLC 3 00 FF 00 CRC \w{4} ACK EOF$/.test(txt(d2)) && !d2.some(x => x.kind === "error") && f2.length > 15 + 34 + 13, "CAN with stuff bits: " + txt(d2));
+  const f3 = canBits(0x12345678, 1, 0, [0xde, 0xad]), f4 = canBits(0x7ff, 0, 1, [0, 0]), d3 = laCan(canRaw([f3, f4], 10), 5e6, 0, 500000);
+  ok(/^SOF ID 12345678 EXT DLC 2 DE AD CRC \w{4} ACK EOF SOF ID 7FF RTR DLC 2 CRC \w{4} ACK EOF$/.test(txt(d3)) && !d3.some(x => x.kind === "error"),
+     "CAN 29-bit frame, then a remote frame: " + txt(d3));
+  const d4 = laCan(canRaw([canBits(0x55, 0, 0, [1], { crc: 0x1234 }), canBits(0x56, 0, 0, [2], { nak: 1 })], 8), 4e6, 0, 500000);
+  ok(d4.filter(x => x.kind === "error").map(x => x.text.split(" ")[0]).join() === "CRC,NAK", "CAN: a wrong CRC and a NAK are errors: " + txt(d4));
+  const d5 = laCan(canRaw([f1], 8 * 1.02), 4e6, 0, 500000), d6 = laCan(canRaw([f1], 8 * 0.98), 4e6, 0, 500000);
+  ok(txt(d5) === txt(d1) && txt(d6) === txt(d1), "CAN: a sender 2 % slow or fast still decodes (resynchronisation)");
+  const d7 = laCan(canRaw([canBits(0x000, 0, 0, [0x00], { noStuff: 1 })], 8), 4e6, 0, 500000);
+  ok(d7.some(x => x.text === "stuff error"), "CAN: six equal bits are a stuff error: " + txt(d7));
+  let fx = null;
+  for (let id = 0; id < 2048 && !fx; id++) { const f = canBits(id, 0, 0, [id & 255]); if (lastStuffAfterCrc) fx = [id, f]; }
+  const d8 = fx && laCan(canRaw([fx[1]], 8), 4e6, 0, 500000);
+  ok(fx && !d8.some(x => x.kind === "error") && /ACK EOF$/.test(txt(d8)), "CAN: a stuff bit right after the CRC (ID " + (fx && fx[0].toString(16)) + "): " + (d8 && txt(d8)));
+  let thr = ""; try { laCan(new Uint8Array(100), 1e6, 0, 500000); } catch (e) { thr = e.message; }
+  ok(/too slow/.test(thr), "CAN: too few samples a bit refused");
+  // LIN, 19200 baud at 1 MHz
+  const lb = 1e6 / 19200, byteRuns = (v, stops, gap) => [[0, lb], ...bitsOf(v, 8).reverse().map(x => [x, lb]), [1, lb * stops + (gap || 0)]];
+  const linFrame = (id, data, sum) => [[1, 20 * lb], [0, 13 * lb], [1, lb], ...byteRuns(0x55, 1), ...byteRuns(linPid(id), 1, 2 * lb),
+    ...data.flatMap(x => byteRuns(x, 1)), ...(sum === null ? [] : byteRuns(sum, 1)), [1, 20 * lb]];
+  const lr = render([...linFrame(0x0a, [0x55, 0x93, 0xe5], linSum([linPid(0x0a), 0x55, 0x93, 0xe5])), ...linFrame(0x3c, [1, 2], linSum([1, 2])),
+                     ...linFrame(0x10, [7], 0x00), ...linFrame(0x11, [], null)], 0), ld = laLin(lr, 1e6, 0, 19200);
+  ok(txt(ld) === "BREAK SYNC ID 0A 55 93 E5 CHK " + hex2(linSum([0xca, 0x55, 0x93, 0xe5])) + " BREAK SYNC ID 3C 01 02 CHK " + hex2(linSum([1, 2])) +
+     " classic BREAK SYNC ID 10 07 CHK 00! BREAK SYNC ID 11", "LIN: enhanced, classic, wrong checksum, header only: " + txt(ld));
+  // DMX512 at 2 MHz: break 100 µs, mark after break 12 µs, start code 0, three slots
+  const dr = render([[1, 200], [0, 200], [1, 24], ...[0, 255, 128, 0].flatMap(v => byteRuns(v, 2).map(([l, d]) => [l, d / lb * 8])), [1, 100]], 0);
+  ok(txt(laDmx(dr, 2e6, 0)) === "BREAK SC 00 1: 255 2: 128 3: 0", "DMX512: " + txt(laDmx(dr, 2e6, 0)));
+  // 1-Wire at 1 MHz: reset, presence, Read ROM, the ROM code of Maxim's AN27
+  const owBit = b => b ? [[0, 6], [1, 64]] : [[0, 60], [1, 10]];
+  const owByte = v => bitsOf(v, 8).reverse().flatMap(owBit);
+  const or = render([[1, 100], [0, 500], [1, 30], [0, 120], [1, 350], ...[0x33, 0x02, 0x1c, 0xb8, 0x01, 0, 0, 0, 0xa2].flatMap(owByte), [1, 100],
+                     [0, 500], [1, 30], [0, 120], [1, 350], ...[0x55, 0x02, 0x1c, 0xb8, 0x01, 0, 0, 0, 0xa3].flatMap(owByte), [1, 100]], 0);
+  const od = laOneWire(or, 1e6, 0, false);
+  ok(txt(od) === "RESET PRESENCE 33 Read ROM family 02 1C B8 01 00 00 00 ROM CRC A2 RESET PRESENCE 55 Match ROM family 02 1C B8 01 00 00 00 ROM CRC A3!" &&
+     od[od.length - 1].kind === "error", "1-Wire: " + txt(od));
+  // I2S, left justified, TDM: 8 samples a bit clock, 16-bit values
+  const words = [[1000, -1000], [32767, -32768], [-1, 0x1234]];
+  const i2sRaw = (fmt) => {
+    const D = [], CH = [];
+    const list = fmt.startsWith("tdm") ? [[0, 0, 0, 0], [5, -5, 300, -300], [1, 2, 3, 4]] : [[0, 0], ...words];
+    list.forEach((fr, f) => fr.forEach((x, c) => { D.push(...bitsOf(x & 0xffff, 16)); CH.push(...Array(16).fill(c)); }));
+    const N = D.length, raw = new Uint8Array(8 * (N + 2));
+    for (let c = 0; c < N + 1; c++) {
+      let sd, ws;
+      if (fmt === "i2s") { sd = c ? D[c - 1] : 0; ws = CH[Math.min(c, N - 1)]; }
+      else if (fmt === "lj") { sd = D[c] || 0; ws = 1 - CH[Math.min(c, N - 1)]; }
+      else { const d = fmt === "tdm" ? 1 : 0; sd = c >= d ? D[c - d] || 0 : 0; ws = c % 64 === 0 ? 1 : 0; }   /* frame sync: one clock */
+      for (let k = 0; k < 8; k++) raw[8 * c + k] = (k >= 4 ? 1 : 0) | ws << 1 | sd << 2;
+    }
+    return raw;
+  };
+  const vals = a => a.map(x => x.text).join(" ");
+  ok(vals(laI2s(i2sRaw("i2s"), 0, 1, 2, "i2s", 16)) === "R 0 L 1000 R -1000 L 32767 R -32768 L -1 R 4660", "I2S: " + vals(laI2s(i2sRaw("i2s"), 0, 1, 2, "i2s", 16)));
+  ok(vals(laI2s(i2sRaw("lj"), 0, 1, 2, "lj", 16)).endsWith("L 1000 R -1000 L 32767 R -32768 L -1 R 4660"), "left justified: " + vals(laI2s(i2sRaw("lj"), 0, 1, 2, "lj", 16)));
+  ok(vals(laI2s(i2sRaw("tdm"), 0, 1, 2, "tdm", 16, 16, 4)) === "S0 5 S1 -5 S2 300 S3 -300 S0 1 S1 2 S2 3 S3 4", "TDM 4 slots: " + vals(laI2s(i2sRaw("tdm"), 0, 1, 2, "tdm", 16, 16, 4)));
+  ok(vals(laI2s(i2sRaw("tdm0"), 0, 1, 2, "tdm0", 16, 16, 4)) === "S0 5 S1 -5 S2 300 S3 -300 S0 1 S1 2 S2 3 S3 4", "TDM without the delay (the first frame has no sync before it): " + vals(laI2s(i2sRaw("tdm0"), 0, 1, 2, "tdm0", 16, 16, 4)));
+  // Manchester at 100 kbit/s, 1 MHz: two groups, IEEE MSB first / G. E. Thomas LSB first
+  const man = (bytes, ieee, lsb) => bytes.flatMap(v => (lsb ? bitsOf(v, 8).reverse() : bitsOf(v, 8)).flatMap(b => (b ^ !ieee) ? [[0, 5], [1, 5]] : [[1, 5], [0, 5]]));
+  const mr = render([[0, 50], ...man([0xa5, 0x3c], 1, 0), [0, 60], ...man([0xff], 1, 0), [0, 60]], 0);
+  ok(txt(laManchester(mr, 1e6, 0, 100000, true, false)) === "A5 3C FF", "Manchester IEEE: " + txt(laManchester(mr, 1e6, 0, 100000, true, false)));
+  const mt = render([[1, 50], ...man([0xa5, 0x3c, 0x81], 0, 1), [1, 60]], 0);
+  ok(txt(laManchester(mt, 1e6, 0, 100000, false, true)) === "A5 3C 81", "Manchester G. E. Thomas, LSB first: " + txt(laManchester(mt, 1e6, 0, 100000, false, true)));
+  const mb = render([[0, 50], ...man([0xa5], 1, 0), [0, 10], ...man([0x3c], 1, 0), [0, 40]], 0), mbd = laManchester(mb, 1e6, 0, 100000, true, false);
+  ok(txt(mbd) === "A5 no mid-bit edge 3C" && mbd[1].kind === "error", "Manchester: a bit without its mid-bit edge is an error, the next byte reads: " + txt(mbd));
+  // PWM: 1 kHz, 25 % at 1 MHz
+  const pw = laPwm(render([[0, 100], ...Array(5).fill([[1, 250], [0, 750]]).flat(), [1, 10]], 0), 1e6, 0);
+  ok(pw.length === 5 && pw.every(x => Math.abs(x.v - 25) < 1e-9 && Math.abs(x.f - 1000) < 1e-6) && pw[0].text === "25.0 % 1 kHz", "PWM: " + txt(pw));
+}
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

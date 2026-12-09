@@ -178,7 +178,7 @@ input[type=color]{width:46px;height:32px;padding:2px}
 kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:12px}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:8px 14px;border-radius:6px;display:none;z-index:9}
 #pwgate{position:fixed;inset:0;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;z-index:20;padding:12px}
-#pwgate[hidden]{display:none}
+#pwgate[hidden],#llstat[hidden]{display:none}
 #pwgate .card{max-width:480px}
 .pwform{display:flex;flex-direction:column;gap:8px;margin-top:10px;max-width:360px}
 .pwform input{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
@@ -552,8 +552,10 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    <div class="qane act" id="q-ld">
      <div id="ldecs"></div>
      <div class="grp"><h3>Decoded<span class="sp"></span><span class="note" id="lacnt"></span></h3><table class="ct" id="latab"></table></div>
-     <p class="note">Click a row to zoom to it. The decoders work as on the scope's analyzer screen: UART 8N1, idle high;
-       I2C with START/STOP and ACK; SPI mode 0–3, MSB first, CS low.</p>
+     <p class="note">Click a row to zoom to it. UART, I2C and SPI work as on the scope's analyzer screen: UART 8N1, idle high;
+       I2C with START/STOP and ACK; SPI mode 0–3, MSB first, CS low. CAN (2.0A/B on the RX side of a transceiver: stuff bits,
+       CRC, ACK), LIN (break, sync, ID parity, checksum), DMX512, 1-Wire (reset, presence, ROM CRC), I2S / left justified /
+       TDM, Manchester and PWM: see the docs (WEB_ANALYZER.md).</p>
    </div>
    <div class="qane" id="q-li">
      <div class="grp"><h3>Analyzer</h3><div class="note" id="ldev">—</div></div>
@@ -2015,6 +2017,310 @@ function laSr(raw, rate) {
   const cdl = cd.reduce((a, x) => a + x.length, 0), z = new DataView(new ArrayBuffer(22));
   z.setUint32(0, 0x06054b50, true); z.setUint16(8, 3, true); z.setUint16(10, 3, true); z.setUint32(12, cdl, true); z.setUint32(16, off, true);
   return parts.concat(cd, [new Uint8Array(z.buffer)]);
+}
+/* more decoders: CAN, LIN, DMX512, 1-Wire, I2S/TDM, Manchester, PWM (built from the
+ * protocols' specifications; the annotations as above) */
+/* channel ch as its first level and the samples where it changes */
+function laLevels(raw, ch) {
+  const n = raw.length, e = [];
+  for (let i = 1; i < n; i++) if ((raw[i] ^ raw[i - 1]) >> ch & 1) e.push(i);
+  return { l0: n ? raw[0] >> ch & 1 : 1, e };
+}
+/* CRC-15/CAN (x^15+x^14+x^10+x^8+x^7+x^4+x^3+1, init 0) over bits, MSB first */
+function canCrc(bits) {
+  let c = 0;
+  for (const b of bits) { const x = (c >> 14 & 1) ^ b; c = c << 1 & 0x7fff; if (x) c ^= 0x4599; }
+  return c;
+}
+const hexN = (v, w) => v.toString(16).toUpperCase().padStart(w, "0");
+/* CAN 2.0A/B (classic, not FD) on the logic side of a transceiver (RX): recessive 1,
+ * idle high. A frame starts with a falling edge after 10+ recessive bits; the bit is
+ * read at sp (0..1 of a bit, default 0.75) after its start, which each recessive-to-
+ * dominant edge sets again (resynchronisation). Stuff bits are taken out up to the
+ * CRC sequence (and one after it), the CRC-15 checked, then ACK and EOF. */
+function laCan(raw, rate, ch, bitrate, sp) {
+  const n = raw.length, bit = rate / bitrate, out = [];
+  const B = i => raw[Math.min(n - 1, Math.max(0, Math.floor(i)))] >> ch & 1;
+  if (bit < 4) throw new Error(rate + " Sa/s is too slow for " + bitrate + " bit/s (want 4 or more samples per bit)");
+  sp = sp > 0.3 && sp < 0.95 ? sp : 0.75;
+  const ann = (s, e, kind, text, v) => out.push({ s: Math.round(s), e: Math.round(e), row: ch, kind, text, v: v || 0 });
+  let i = 1;
+  while (i < n) {
+    let k = i;
+    while (k < n && !(B(k - 1) === 1 && B(k) === 0)) k++;
+    if (k >= n) break;
+    let hi = 0;
+    for (let j = k - 1; j >= 0 && B(j) === 1 && hi < 10 * bit; j--) hi++;
+    if (hi < 10 * bit && k - hi > 0) { i = k + 1; continue; }       /* not after an idle bus */
+    let edge = k, nb = 0, last = k - 1, prev = 0, run = 0, bstart = k, pos = k;
+    let stuffing = true, err = "", crcEnd = -1, want = 19, ide = 0, dlc = 0, rtr = 0, dataEnd = 0;
+    const bits = [], at = [];
+    const next = () => {                              /* the next bit on the line, -1 at the end */
+      let t = edge + (nb + sp) * bit;
+      if (t >= n) return -1;
+      for (let m = Math.max(Math.ceil(edge + (nb - 0.5) * bit), last + 1, 1); m <= t; m++)
+        if (B(m - 1) === 1 && B(m) === 0) { if (m !== edge) { edge = m; nb = 0; t = edge + sp * bit; } break; }
+      bstart = edge + nb * bit; last = Math.floor(t); nb++; pos = bstart + bit;
+      return B(t);
+    };
+    for (;;) {
+      const v = next();
+      if (v < 0) { err = "end of capture"; break; }
+      if (stuffing && run === 5) {                    /* a stuff bit */
+        if (v === prev) { err = "stuff error"; break; }
+        prev = v; run = 1;
+        if (crcEnd > 0) stuffing = false;
+        continue;
+      }
+      if (crcEnd > 0) stuffing = false;
+      if (stuffing) { run = v === prev && bits.length ? run + 1 : 1; prev = v; }
+      bits.push(v); at.push(bstart);
+      const L = bits.length;
+      if (L === 14) { ide = bits[13]; want = ide ? 39 : 19; if (!ide) rtr = bits[12]; }
+      if (L === want) {                                /* the DLC is complete */
+        if (ide) rtr = bits[32];
+        dlc = bits.slice(L - 4).reduce((a, b) => a << 1 | b, 0);
+        dataEnd = L + (rtr ? 0 : 8 * Math.min(dlc, 8));
+      }
+      if (dataEnd && L === dataEnd + 15) crcEnd = L;
+      if (crcEnd > 0 && L === crcEnd + 10) break;      /* CRC delimiter, ACK slot and delimiter, EOF */
+    }
+    const L = bits.length, val = (a, b) => bits.slice(a, b).reduce((x, y) => x * 2 + y, 0);
+    if (L) ann(at[0], at[0] + bit, "start", "SOF");
+    if (L >= 14 && !ide) { const id = val(1, 12); ann(at[1], at[13] + bit, "addr", "ID " + hexN(id, 3) + (rtr ? " RTR" : ""), id); }
+    if (L >= 33 && ide) { const id = val(1, 12) * 262144 + val(14, 32); ann(at[1], at[Math.min(L - 1, 34)] + bit, "addr", "ID " + hexN(id, 8) + " EXT" + (L > 32 && bits[32] ? " RTR" : ""), id); }
+    if (dataEnd) {
+      ann(at[want - 4], at[want - 1] + bit, "data", "DLC " + dlc, dlc);
+      for (let b = want; b + 8 <= Math.min(L, dataEnd); b += 8) { const x = val(b, b + 8); ann(at[b], at[b + 7] + bit, "data", hex2(x), x); }
+    }
+    if (crcEnd > 0) {
+      const got = val(crcEnd - 15, crcEnd), calc = canCrc(bits.slice(0, crcEnd - 15)), ok = got === calc;
+      ann(at[crcEnd - 15], at[crcEnd - 1] + bit, ok ? "data" : "error", "CRC " + hexN(got, 4) + (ok ? "" : " ≠ " + hexN(calc, 4)), got);
+      if (L > crcEnd && !bits[crcEnd]) ann(at[crcEnd], at[crcEnd] + bit, "error", "CRC delimiter");
+      if (L > crcEnd + 1) ann(at[crcEnd + 1], at[crcEnd + 1] + bit, bits[crcEnd + 1] ? "error" : "start", bits[crcEnd + 1] ? "NAK" : "ACK");
+      if (L >= crcEnd + 10) { const eof = bits.slice(crcEnd + 3, crcEnd + 10).every(x => x); ann(at[crcEnd + 3], at[crcEnd + 9] + bit, eof ? "stop" : "error", eof ? "EOF" : "EOF error"); }
+    }
+    if (err && err !== "end of capture") ann(bstart, bstart + bit, "error", err);
+    i = Math.max(k + 1, Math.floor(pos));
+  }
+  return out;
+}
+/* one asynchronous byte (8 data bits, LSB first, stops stop bits) from the first falling
+ * edge at or after s: { v, s, e, ok } (ok: the stop bits are high), null at the end */
+function uartFrom(raw, ch, bit, s, stops) {
+  const n = raw.length, B = i => raw[Math.min(n - 1, Math.floor(i))] >> ch & 1;
+  s = Math.max(1, Math.ceil(s));
+  while (s < n && !(B(s - 1) === 1 && B(s) === 0)) s++;
+  if (s + bit * (8.5 + stops) >= n) return null;
+  if (B(s + bit / 2)) return { v: -1, s, e: s + 1, ok: false };          /* a glitch, not a start bit */
+  let v = 0, ok = true;
+  for (let j = 0; j < 8; j++) v |= B(s + bit * (1.5 + j)) << j;
+  for (let k = 0; k < stops; k++) if (!B(s + bit * (9.5 + k))) ok = false;
+  return { v, s, e: Math.floor(s + bit * (9.5 + stops - 0.5)), ok };
+}
+/* the low runs of channel ch at least min samples long, not at the capture's start */
+function lowRuns(raw, ch, min) {
+  const n = raw.length, o = [];
+  for (let i = 0; i < n; ) {
+    if (raw[i] >> ch & 1) { i++; continue; }
+    let j = i;
+    while (j < n && !(raw[j] >> ch & 1)) j++;
+    if (j - i >= min && i > 0 && j < n) o.push([i, j]);
+    i = j;
+  }
+  return o;
+}
+/* LIN: break (11+ bits low), sync 0x55, protected ID (ID + 2 parity bits), up to 8 data
+ * bytes and a checksum: enhanced (LIN 2.x: over the PID and the data) or classic (LIN 1.x:
+ * the data only). The frame's last byte is taken as the checksum. */
+function linPid(id) { const b = k => id >> k & 1; return id | (b(0) ^ b(1) ^ b(2) ^ b(4)) << 6 | (1 ^ b(1) ^ b(3) ^ b(4) ^ b(5)) << 7; }
+function linSum(bytes) { let s = 0; for (const x of bytes) { s += x; if (s > 255) s -= 255; } return ~s & 255; }
+function laLin(raw, rate, ch, baud) {
+  const n = raw.length, bit = rate / baud, out = [];
+  if (bit < 3) throw new Error(rate + " Sa/s is too slow for " + baud + " baud (want 3 or more samples per bit)");
+  const brk = lowRuns(raw, ch, Math.floor(bit * 11));
+  brk.forEach(([bs, be], f) => {
+    const end = f + 1 < brk.length ? brk[f + 1][0] : n, bytes = [];
+    out.push({ s: bs, e: be, row: ch, kind: "start", v: 0, text: "BREAK" });
+    for (let s = be; bytes.length < 11; ) {
+      const u = uartFrom(raw, ch, bit, s, 1);
+      if (!u || u.s >= end || u.v < 0) break;
+      if (bytes.length && u.s - bytes[bytes.length - 1].e > bit * 14) break;   /* the frame is over */
+      bytes.push(u); s = u.e;
+      if (!u.ok) break;
+    }
+    if (!bytes.length) return;
+    const [sy, pid, ...rest] = bytes;
+    out.push({ s: sy.s, e: sy.e, row: ch, kind: sy.v === 0x55 && sy.ok ? "data" : "error", v: sy.v, text: sy.v === 0x55 ? "SYNC" : "SYNC " + hex2(sy.v) + "!" });
+    if (!pid) return;
+    const id = pid.v & 0x3f, pok = linPid(id) === pid.v && pid.ok;
+    out.push({ s: pid.s, e: pid.e, row: ch, kind: pok ? "addr" : "error", v: id, text: "ID " + hex2(id) + (pok ? "" : " parity!") });
+    if (!rest.length) return;
+    const data = rest.slice(0, -1), ck = rest[rest.length - 1], dv = data.map(u => u.v);
+    data.forEach(u => out.push({ s: u.s, e: u.e, row: ch, kind: u.ok ? "data" : "error", v: u.v, text: hex2(u.v) + (u.ok ? "" : "!") }));
+    const enh = linSum([pid.v, ...dv]) === ck.v, cls = linSum(dv) === ck.v;
+    out.push({ s: ck.s, e: ck.e, row: ch, kind: !data.length ? "data" : enh || cls ? "stop" : "error", v: ck.v,
+               text: !data.length ? hex2(ck.v) : "CHK " + hex2(ck.v) + (enh ? "" : cls ? " classic" : "!") });
+  });
+  return out;
+}
+/* DMX512: 250 kbaud, 8 data bits, 2 stop bits; break (88 µs+ low), mark after break,
+ * start code (slot 0), then slots 1 to 512 */
+function laDmx(raw, rate, ch) {
+  const n = raw.length, bit = rate / 250000, out = [];
+  if (bit < 3) throw new Error("DMX512 needs 750 kSa/s or more (3 samples per bit)");
+  const brk = lowRuns(raw, ch, Math.floor(rate * 88e-6));
+  brk.forEach(([bs, be], f) => {
+    const end = f + 1 < brk.length ? brk[f + 1][0] : n;
+    out.push({ s: bs, e: be, row: ch, kind: "start", v: 0, text: "BREAK" });
+    for (let s = be, slot = 0; slot <= 512; slot++) {
+      const u = uartFrom(raw, ch, bit, s, 2);
+      if (!u || u.s >= end || u.v < 0) break;
+      out.push({ s: u.s, e: u.e, row: ch, kind: !u.ok ? "error" : slot ? "data" : "addr", v: u.v,
+                 text: (slot ? slot + ": " + u.v : "SC " + hex2(u.v)) + (u.ok ? "" : "!") });
+      if (!u.ok) break;
+      s = u.e;
+    }
+  });
+  return out;
+}
+/* CRC-8/MAXIM (1-Wire ROM codes: x^8+x^5+x^4+1, LSB first) */
+function owCrc(bytes) {
+  let c = 0;
+  for (let x of bytes) for (let k = 0; k < 8; k++) { const m = (c ^ x) & 1; c >>= 1; if (m) c ^= 0x8c; x >>= 1; }
+  return c;
+}
+const OW_ROM = { 0x33: "Read ROM", 0x55: "Match ROM", 0xcc: "Skip ROM", 0xf0: "Search ROM", 0xec: "Alarm Search", 0x3c: "OD Skip ROM", 0x69: "OD Match ROM", 0xa5: "Resume" };
+/* 1-Wire: reset (480 µs+ low), presence (a low 15-60 µs after it, 60-240 µs long), then
+ * time slots: a low shorter than 15 µs is a 1, a longer one a 0; bytes LSB first. The
+ * first byte after a reset is the ROM command; after Read ROM and Match ROM the 8 ROM
+ * bytes follow, the last one their CRC. Overdrive: all times / 8. */
+function laOneWire(raw, rate, ch, overdrive) {
+  const us = rate / 1e6 * (overdrive ? 0.125 : 1), lv = laLevels(raw, ch), E = lv.e, n = raw.length, out = [];
+  if (us < 0.25) throw new Error("1-Wire needs " + (overdrive ? "2 MSa/s" : "250 kSa/s") + " or more");
+  let bits = [], bs = 0, nbytes = 0, cmd = -1, rom = [];
+  for (let k = 0; k < E.length; k++) {
+    if ((lv.l0 ^ ((k + 1) & 1)) !== 0) continue;     /* not a falling edge */
+    const s = E[k], e = k + 1 < E.length ? E[k + 1] : n, w = (e - s) / us;
+    if (w >= 400) {
+      out.push({ s, e, row: ch, kind: "start", v: 0, text: "RESET" });
+      bits = []; nbytes = 0; cmd = -1; rom = [];
+      if (k + 2 < E.length) {
+        const ps = E[k + 2], pe = k + 3 < E.length ? E[k + 3] : n, d = (ps - e) / us, pw = (pe - ps) / us;
+        if (d >= 10 && d <= 70 && pw >= 50 && pw <= 300) { out.push({ s: ps, e: pe, row: ch, kind: "addr", v: 1, text: "PRESENCE" }); k += 2; }
+      }
+      continue;
+    }
+    if (w > 150) { out.push({ s, e, row: ch, kind: "error", v: 0, text: "low " + Math.round(w) + " µs" }); bits = []; continue; }
+    if (!bits.length) bs = s;
+    bits.push(w < 15 ? 1 : 0);
+    if (bits.length < 8) continue;
+    const v = bits.reduce((a, b, j) => a | b << j, 0), end = Math.min(n, s + Math.round(60 * us));
+    let text = hex2(v), kind = "data";
+    if (nbytes === 0) { cmd = v; if (OW_ROM[v]) { text += " " + OW_ROM[v]; kind = "addr"; } }
+    else if ((cmd === 0x33 || cmd === 0x55 || cmd === 0x69) && nbytes <= 8) {
+      rom.push(v);
+      if (nbytes === 1) text = "family " + hex2(v);
+      if (nbytes === 8) { const ok = owCrc(rom.slice(0, 7)) === v; text = "ROM CRC " + hex2(v) + (ok ? "" : "!"); kind = ok ? "stop" : "error"; }
+    }
+    out.push({ s: bs, e: end, row: ch, kind, v, text });
+    nbytes++; bits = [];
+  }
+  return out;
+}
+/* I2S and its relatives, sampled on the rising edges of SCK, MSB first, signed values.
+ * fmt "i2s": the data start one clock after WS changes, WS low = left; "lj" (left
+ * justified): with the change, WS high = left; "tdm": a frame starts one clock after
+ * the frame sync (WS) rises, then slots of slot bits; "tdm0": with the rise. bits: the
+ * bits of a value (up to 32; the rest of a slot is not read). With the one-clock
+ * delay, the clock on which WS changes still carries the last word's LSB. */
+function laI2s(raw, sck, ws, sd, fmt, bits, slot, slots) {
+  const n = raw.length, out = [], tdm = fmt === "tdm" || fmt === "tdm0", B = (i, c) => raw[i] >> c & 1;
+  bits = Math.min(32, Math.max(1, bits || 16)); slot = Math.max(bits, slot || bits); slots = slots || 8;
+  const delay = fmt === "i2s" || fmt === "tdm";
+  let cnt = -2, v = 0, vs = 0, prevWs = -1, chan = 0, next = 0;
+  const emit = e => {
+    const x = v >= 2 ** (bits - 1) ? v - 2 ** bits : v;
+    out.push({ s: vs, e, row: sd, kind: "data", v: x, ch: chan, text: (tdm ? "S" + chan : chan ? "R" : "L") + " " + x });
+  };
+  for (let i = 1; i < n; i++) {
+    if (!B(i, sck) || B(i - 1, sck)) continue;
+    const w = B(i, ws), d = B(i, sd);
+    const start = tdm ? prevWs === 0 && w === 1 : prevWs >= 0 && w !== prevWs;
+    if (start && !tdm) next = fmt === "i2s" ? w : 1 - w;
+    prevWs = w;
+    if (start && !delay) { cnt = 0; chan = next; } else if (cnt > -2) cnt++;
+    if (cnt >= 0) {
+      const k = tdm ? cnt % slot : cnt, sl = tdm ? Math.floor(cnt / slot) : 0;
+      if (!tdm || sl < slots) {
+        if (k === 0) { v = 0; vs = i; if (tdm) chan = sl; }
+        if (k < bits) { v = v * 2 + d; if (k === bits - 1) emit(i); }
+      }
+    }
+    if (start && delay) { cnt = -1; chan = next; }
+  }
+  return out;
+}
+/* Manchester at bitrate: a transition in the middle of every bit, and one at the bit's
+ * start when two bits are the same. ieee: low-to-high is a 1 (IEEE 802.3), else
+ * high-to-low (G. E. Thomas). A group of bits ends at a gap of more than 1.5 bits. The
+ * mid-bit edges are found from the first gap of a whole bit (only mid-bit edges are a
+ * bit apart); a group of equal bits only has no such gap and is read with its first
+ * edge as a mid-bit edge. 8 bits make a byte (lsb: LSB first), the rest is shown as bits. */
+function laManchester(raw, rate, ch, bitrate, ieee, lsb) {
+  const T = rate / bitrate, lv = laLevels(raw, ch), E = lv.e, out = [];
+  if (T < 4) throw new Error(rate + " Sa/s is too slow for " + bitrate + " bit/s (want 4 or more samples per bit)");
+  const one = k => (lv.l0 ^ ((k + 1) & 1)) === (ieee ? 1 : 0), near = (d, x) => d > (x - 0.25) * T && d < (x + 0.25) * T;
+  for (let g0 = 0; g0 < E.length; ) {
+    let g1 = g0 + 1;
+    while (g1 < E.length && E[g1] - E[g1 - 1] <= 1.5 * T) g1++;     /* edges g0 .. g1-1 */
+    let a = g0;
+    for (let j = g0; j + 1 < g1; j++) if (near(E[j + 1] - E[j], 1)) { a = j; break; }
+    const mids = [a];
+    let bad = -1;
+    for (let c = a; ; ) {                            /* forward from the anchor */
+      const q = c + 1;
+      if (q >= g1) break;
+      const d = E[q] - E[c];
+      if (near(d, 1)) { mids.push(q); c = q; continue; }
+      if (near(d, 0.5) && q + 1 < g1 && near(E[q + 1] - E[c], 1)) { mids.push(q + 1); c = q + 1; continue; }
+      if (!(near(d, 0.5) && q + 1 >= g1)) bad = q;   /* (a last edge half a bit on: back to idle) */
+      break;
+    }
+    for (let c = a; ; ) {                            /* back from the anchor */
+      const q = c - 1;
+      if (q < g0) break;
+      const d = E[c] - E[q];
+      if (near(d, 1)) { mids.unshift(q); c = q; continue; }
+      if (near(d, 0.5) && q - 1 >= g0 && near(E[c] - E[q - 1], 1)) { mids.unshift(q - 1); c = q - 1; continue; }
+      break;                                          /* a first edge half a bit early: from idle */
+    }
+    const bits = mids.map(one), at = mids.map(k => E[k] - T / 2);
+    for (let b = 0; b < bits.length; b += 8) {
+      const m = Math.min(8, bits.length - b), gb = bits.slice(b, b + m).map(x => x ? 1 : 0), s = Math.round(at[b]), e = Math.round(at[b + m - 1] + T);
+      if (m === 8) { const v = lsb ? gb.reduce((x, y, q) => x | y << q, 0) : gb.reduce((x, y) => x << 1 | y, 0); out.push({ s, e, row: ch, kind: "data", v, text: hex2(v) }); }
+      else out.push({ s, e, row: ch, kind: "data", v: 0, text: gb.join("") });
+    }
+    if (bad >= 0) out.push({ s: E[bad], e: E[bad] + Math.round(T / 2), row: ch, kind: "error", v: 0, text: "no mid-bit edge" });
+    g0 = bad >= 0 ? bad + 1 : g1;
+  }
+  return out;
+}
+/* PWM: each period from one rising edge to the next, its duty cycle and frequency */
+const fhz = f => f >= 1e6 ? +(f / 1e6).toPrecision(4) + " MHz" : f >= 1e3 ? +(f / 1e3).toPrecision(4) + " kHz" : +f.toPrecision(4) + " Hz";
+function laPwm(raw, rate, ch) {
+  const lv = laLevels(raw, ch), E = lv.e, out = [];
+  let r0 = -1, f = -1;
+  for (let k = 0; k < E.length; k++) {
+    if (lv.l0 ^ ((k + 1) & 1)) {                    /* a rising edge */
+      if (r0 >= 0 && f > r0) {
+        const p = E[k] - r0, duty = (f - r0) / p * 100;
+        out.push({ s: r0, e: E[k], row: ch, kind: "data", v: duty, f: rate / p, text: duty.toFixed(1) + " % " + fhz(rate / p) });
+      }
+      r0 = E[k]; f = -1;
+    } else f = E[k];
+  }
+  return out;
 }
 /* ---- audio analyzer (experimental feature AUDIO, docs/EXPERIMENTAL.md#audio-analyzer) */
 /* level, THD, THD+N, SNR, SINAD and ENOB of x (volts) sampled at fs: a
@@ -3683,25 +3989,57 @@ const chOpts = (sel, none) => (none ? '<option value="-1">–</option>' : "") + 
 const laTrig = () => lcfg.trig.map((t, c) => t ? c + t : "").filter(Boolean).join(",");
 
 /* decoders: three rows */
+const LDEC = [["off", "Off"], ["uart", "UART"], ["i2c", "I2C"], ["spi", "SPI"], ["can", "CAN"], ["lin", "LIN"], ["dmx", "DMX512"],
+  ["ow", "1-Wire"], ["i2s", "I2S / TDM"], ["man", "Manchester"], ["pwm", "PWM"]];
+const LDNAME = { uart: "UART", i2c: "I2C", spi: "SPI", can: "CAN", lin: "LIN", dmx: "DMX", ow: "1-Wire", i2s: "I2S", man: "Manch.", pwm: "PWM" };
 function laDecUI() {
+  const sel = (f, v, opts) => '<select data-f="' + f + '">' + opts.map(([a, t]) => '<option value="' + a + '"' + (String(v) === String(a) ? " selected" : "") + ">" + t + "</option>").join("") + "</select>";
+  const num = (f, v, w) => '<input data-f="' + f + '" value="' + v + '"' + (w ? ' style="width:' + w + 'px"' : "") + ">";
   $("#ldecs").innerHTML = lcfg.decs.map((d, k) => {
-    let h = '<div class="drow" data-k="' + k + '"><select data-f="p">' + [["off", "Off"], ["uart", "UART"], ["i2c", "I2C"], ["spi", "SPI"]]
-      .map(([v, t]) => '<option value="' + v + '"' + (d.p === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select>";
-    if (d.p === "uart") h += 'RX <select data-f="ch">' + chOpts(d.ch ?? 0) + '</select> baud <input data-f="baud" value="' + (d.baud || 115200) + '">';
+    let h = '<div class="drow" data-k="' + k + '">' + sel("p", d.p, LDEC);
+    if (d.p === "uart") h += 'RX <select data-f="ch">' + chOpts(d.ch ?? 0) + "</select> baud " + num("baud", d.baud || 115200);
     if (d.p === "i2c") h += 'SCL <select data-f="scl">' + chOpts(d.scl ?? 0) + '</select> SDA <select data-f="sda">' + chOpts(d.sda ?? 1) + "</select>";
     if (d.p === "spi") h += 'CLK <select data-f="clk">' + chOpts(d.clk ?? 0) + '</select> MOSI <select data-f="mosi">' + chOpts(d.mosi ?? 1) +
       '</select> MISO <select data-f="miso">' + chOpts(d.miso ?? -1, true) + '</select> CS <select data-f="cs">' + chOpts(d.cs ?? -1, true) +
       '</select> mode <select data-f="mode">' + [0, 1, 2, 3].map(m => "<option" + ((d.mode || 0) === m ? " selected" : "") + ">" + m + "</option>").join("") + "</select>";
+    if (d.p === "can") h += 'RX <select data-f="ch">' + chOpts(d.ch ?? 0) + "</select> bit/s " + num("baud", d.baud || 500000) + " sample point % " + num("sp", d.sp || 75, 44);
+    if (d.p === "lin") h += 'RX <select data-f="ch">' + chOpts(d.ch ?? 0) + "</select> baud " + num("baud", d.baud || 19200);
+    if (d.p === "dmx") h += 'data <select data-f="ch">' + chOpts(d.ch ?? 0) + "</select>";
+    if (d.p === "ow") h += 'DQ <select data-f="ch">' + chOpts(d.ch ?? 0) + "</select> " + sel("od", d.od || 0, [[0, "standard"], [1, "overdrive"]]);
+    if (d.p === "i2s") h += 'SCK <select data-f="clk">' + chOpts(d.clk ?? 0) + '</select> WS <select data-f="ws">' + chOpts(d.ws ?? 1) +
+      '</select> SD <select data-f="sd">' + chOpts(d.sd ?? 2) + "</select> " +
+      sel("fmt", d.fmt || "i2s", [["i2s", "I2S"], ["lj", "left justified"], ["tdm", "TDM (1 clock delay)"], ["tdm0", "TDM (no delay)"]]) +
+      " bits " + sel("bits", d.bits || 16, [[8, 8], [16, 16], [24, 24], [32, 32]]) +
+      (/^tdm/.test(d.fmt) ? " slot " + sel("slot", d.slot || 32, [[16, 16], [24, 24], [32, 32]]) + " slots " + sel("slots", d.slots || 8, [[2, 2], [4, 4], [6, 6], [8, 8], [16, 16]]) : "");
+    if (d.p === "man") h += 'data <select data-f="ch">' + chOpts(d.ch ?? 0) + "</select> bit/s " + num("baud", d.baud || 100000) + " " +
+      sel("ieee", d.ieee ?? 1, [[1, "IEEE 802.3"], [0, "G. E. Thomas"]]) + " " + sel("lsb", d.lsb || 0, [[0, "MSB first"], [1, "LSB first"]]);
+    if (d.p === "pwm") h += 'in <select data-f="ch">' + chOpts(d.ch ?? 0) + "</select>";
     return h + '<span class="verr" style="margin:0" data-err></span></div>';
   }).join("");
   $$("#ldecs [data-f]").forEach(el => el.addEventListener("change", () => {
     const k = +el.closest(".drow").dataset.k, f = el.dataset.f;
-    lcfg.decs[k][f] = f === "p" ? el.value : +el.value;
+    lcfg.decs[k][f] = f === "p" || f === "fmt" ? el.value : +el.value;
     if (f === "p") lcfg.decs[k] = { p: el.value };
     laSave();
-    if (f === "p") laDecUI();
+    if (f === "p" || f === "fmt") laDecUI();
     laDecode(); laDraw();
   }));
+}
+function laDecRun(d, cap) {                              /* -> the annotations of one decoder row */
+  const r = cap.raw, rate = cap.rate;
+  switch (d.p) {
+    case "uart": return laUart(r, rate, d.ch ?? 0, d.baud || 115200);
+    case "i2c": return laI2c(r, d.scl ?? 0, d.sda ?? 1);
+    case "spi": return laSpi(r, d.clk ?? 0, d.mosi ?? 1, d.miso ?? -1, d.cs ?? -1, d.mode || 0);
+    case "can": return laCan(r, rate, d.ch ?? 0, d.baud || 500000, (d.sp || 75) / 100);
+    case "lin": return laLin(r, rate, d.ch ?? 0, d.baud || 19200);
+    case "dmx": return laDmx(r, rate, d.ch ?? 0);
+    case "ow": return laOneWire(r, rate, d.ch ?? 0, !!d.od);
+    case "i2s": return laI2s(r, d.clk ?? 0, d.ws ?? 1, d.sd ?? 2, d.fmt || "i2s", d.bits || 16, d.slot || 32, d.slots || 8);
+    case "man": return laManchester(r, rate, d.ch ?? 0, d.baud || 100000, (d.ieee ?? 1) === 1, !!d.lsb);
+    case "pwm": return laPwm(r, rate, d.ch ?? 0);
+  }
+  return [];
 }
 function laDecode() {
   L.anns = [];
@@ -3710,20 +4048,15 @@ function laDecode() {
     const err = $('#ldecs .drow[data-k="' + k + '"] [data-err]');
     if (err) err.textContent = "";
     if (!cap || d.p === "off") return;
-    try {
-      let a = [];
-      if (d.p === "uart") a = laUart(cap.raw, cap.rate, d.ch ?? 0, d.baud || 115200);
-      if (d.p === "i2c") a = laI2c(cap.raw, d.scl ?? 0, d.sda ?? 1);
-      if (d.p === "spi") a = laSpi(cap.raw, d.clk ?? 0, d.mosi ?? 1, d.miso ?? -1, d.cs ?? -1, d.mode || 0);
-      a.forEach(x => { x.dec = d.p.toUpperCase(); L.anns.push(x); });
-    } catch (e) { if (err) err.textContent = e.message; }
+    try { laDecRun(d, cap).forEach(x => { x.dec = LDNAME[d.p] || d.p; L.anns.push(x); }); }
+    catch (e) { if (err) err.textContent = e.message; }
   });
   L.anns.sort((a, b) => a.s - b.s);
   const max = 1000, rows = L.anns.slice(0, max);
   $("#lacnt").textContent = L.anns.length ? L.anns.length.toLocaleString("en") + (L.anns.length > max ? " (first " + max + " listed)" : "") : "";
   $("#latab").innerHTML = rows.length ? "<tr><th>Time</th><th></th><th>Value</th><th></th></tr>" + rows.map((a, i) =>
     '<tr data-i="' + i + '"><td>' + esc(eng(laT(a.s), "s", 5)) + "</td><td>" + a.dec + " D" + a.row + "</td><td>" + esc(a.text) + "</td><td>" +
-    (a.dec === "UART" && a.kind === "data" && a.v >= 32 && a.v < 127 ? esc(String.fromCharCode(a.v)) : "") + "</td></tr>").join("") : "";
+    ((a.dec === "UART" || a.dec === "LIN" || a.dec === "Manch.") && a.kind === "data" && a.v >= 32 && a.v < 127 ? esc(String.fromCharCode(a.v)) : "") + "</td></tr>").join("") : "";
   $$("#latab tr[data-i]").forEach(tr => tr.addEventListener("click", () => {
     const a = L.anns[+tr.dataset.i], w = Math.max(64, (a.e - a.s) * 6), c = (a.s + a.e) / 2;
     L.view = [Math.max(0, c - w / 2), Math.min(cap.n, c + w / 2)]; laDraw();
