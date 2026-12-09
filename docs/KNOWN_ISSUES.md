@@ -30,8 +30,6 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
   when the FPGA starts is not known; hold Help until the boot menu shows.
 * A power cut while a kernel or device tree is written still needs FEL
   ([RECOVERY.md](RECOVERY.md)).
-* The uninstall changes (sync, checked copy of phoenix's start script) were not run in
-  the emulator yet.
 
 ## Watchdog
 
