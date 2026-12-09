@@ -215,6 +215,30 @@ windows), which is why the card fills its corners with the wave area's backgroun
 With Display > Renderer → Stock, or without the theme's cards, all of these calls go to
 libanolis unchanged.
 
+### The wave area's size
+
+The side menu (667,0 133×480) is a window over the wave area: the wave area is 770
+pixels wide (15,31 770×400, `iv_sing_wnd_global` in `ia_sing_wnd_layout.xml`) whether the
+menu is open or closed, so with the menu closed it already uses the screen's width but
+for the 15-pixel strips at both ends (the left one holds the level markers). It cannot
+grow further, nor change with the menu:
+
+- phoenix makes the wave plot once, with the size of that layout element
+  (`anolis_wave_plot_create(w, h)`), and keeps its RGB565 frame and background picture for
+  good. Resizing it when the menu opens or closes would mean making a new plot under
+  phoenix's feet.
+- The plot draws its grid at 50 pixels a division from its middle, but phoenix's time
+  map is fixed at 15.4 divisions across the screen and 7.7 for a half: the frame drawing,
+  the re-windowing of a stopped record and the horizontal position limits use these
+  constants, not the plot's width.
+- Test (emulator, phoenix 20250418): with the layout element 785 wide, the plot became
+  785 pixels and the grid stayed at 50 pixels a division, but the traces were stretched
+  over the 785 pixels (the same record end to end), so they no longer matched the grid,
+  the trigger mark and the measurement positions: about 7 pixels off at the edges.
+
+Doing it would need changes to phoenix's code, which dsomod does not patch, so the layout
+copy (`pui_layout()`) leaves the wave area as it is.
+
 ## Shapes (pdraw.c)
 
 Fixed-point, anti-aliased primitives on libanolis's 32-bit pictures: rounded rectangles
