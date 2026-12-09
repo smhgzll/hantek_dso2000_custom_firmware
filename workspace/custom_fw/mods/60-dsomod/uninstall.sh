@@ -5,7 +5,7 @@ if [ -f $APP ]; then
   # it replaces the old one, so a power cut never leaves an empty start script
   grep -vF -e '# dsomod 60-dsomod: keep phoenix from grabbing the keypad (menu hotkey)' \
            -e 'LD_PRELOAD=/usr/lib/dsomod/nograb.so' $APP > $APP.new
-  if grep -q 'APP_REL_NAME' $APP.new && sh -n $APP.new; then
+  if grep -q '^[^#]*\$APP_REL_NAME *&' $APP.new && sh -n $APP.new; then
     if cmp -s $APP.new $APP; then rm -f $APP.new
     else chmod 755 $APP.new && sync && mv -f $APP.new $APP && sync; fi
   elif [ -s /etc/dsomod/app.orig ]; then

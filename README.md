@@ -358,6 +358,9 @@ You can make a full backup in two ways:
 
 The backup changes nothing on the scope. It needs at least 256 MB free on the stick and
 takes a few minutes. Don't unplug the stick or turn the scope off until it has finished.
+At the end it reads every file back and checks it; if anything could not be written, it
+says "the backup is NOT complete" and what is missing. Such a backup is not a backup:
+make it again.
 
 It is written to `dsomod_backup/<serial>_<date>_full/` on the stick. The scope has no
 clock battery, so the date can show as 1970-01-01.

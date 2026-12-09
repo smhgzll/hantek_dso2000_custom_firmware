@@ -32,6 +32,13 @@ Tests:
   hwwd       HWWD=1: the hardware watchdog runs after a confirmed start, is
              off while phoenix is stopped on purpose, and restarts the scope
              when it is no longer fed
+  app        phoenix's start script empty, then cut short, and the power cut:
+             the next start puts the stock copy back and phoenix runs (B3)
+  conf       every dsomod settings file full of garbage, then empty: the scope
+             starts normally, phoenix runs with the hooks, nothing crashes (B8)
+  usbpull    the USB stick pulled while a restore unpacks from it: none of the
+             files change; while a backup writes to it: the backup ends, the
+             scope runs on (B13). Needs USB=1 (a stick of 512 MB)
 """
 import argparse, os, re, shutil, subprocess, sys, time
 
@@ -479,9 +486,160 @@ def t_switch():
     wait_confirmed()
 
 
+def app_state():
+    """'phoenix start line', 'stock copy put back' count in the boot log"""
+    o = sh("grep -c '^[^#]*\\$APP_REL_NAME *&' /dso/app/app; "
+           "sh /usr/sbin/dsomod-boot log | grep -c 'was damaged: stock copy put back'")
+    v = [x for x in o.split() if x.isdigit()]
+    return (int(v[0]), int(v[1])) if len(v) >= 2 else (-1, -1)
+
+
+def t_app():
+    """B3: a power cut while /dso/app/app is rewritten leaves it empty or cut
+    short; the next start must put the stock copy back"""
+    say('[app] load %s' % load())
+    o = sh('cp -p /dso/app/app /root/app.safety && sync && [ -s /etc/dsomod/app.orig ] && echo saved')
+    if not check('app: start script saved, the stock copy is there', 'saved' in o, o):
+        return
+    for name, cmd in (('empty', ': > /dso/app/app'),
+                      ('cut short (200 bytes: APP_REL_NAME= is in, the start line is not)',
+                       'head -c 200 /root/app.safety > /dso/app/app')):
+        _, before = app_state()
+        sh(cmd + '; sync')
+        kill()
+        start()
+        t = wait_confirmed()
+        line, after = app_state()
+        check('app %s: the start script starts phoenix again' % name, line == 1, str(line))
+        check('app %s: logged "stock copy put back"' % name, after > before, '%d -> %d' % (before, after))
+        check('app %s: phoenix runs, the start is confirmed' % name,
+              t is not None and sh('pidof phoenix') != '', 'confirmed after %s s' % (None if t is None else int(t)))
+    # dsomod's own start script again (the stock copy has no hooks)
+    sh('cp -p /root/app.safety /dso/app/app.new && sync && mv -f /dso/app/app.new /dso/app/app && sync '
+       '&& rm -f /root/app.safety')
+    reboot()
+    wait_confirmed()
+    check('app: back to dsomod\'s start script: hooks on', phoenix_preload() == 'yes')
+
+
+CLI = ['info', 'oc status', 'feature list', 'logger status', 'bode status', 'curve status', 'plugin list',
+       'mqtt status', 'theme', 'colors', 'safe status', 'report short']
+
+
+def conf_round(what):
+    o = sh('sh /root/conf_garbage.sh %s' % what)
+    if not check('conf %s: files written' % what, o.startswith(what), o):
+        return
+    if reboot() is None:
+        check('conf %s: the scope starts' % what, False, 'no init_calibration_result')
+        return
+    t = wait_confirmed()
+    check('conf %s: the start is confirmed' % what, t is not None)
+    s = status()
+    check('conf %s: a normal start (no safe mode)' % what, 'this start: normal' in s, s.split('\n')[0])
+    check('conf %s: phoenix runs with the hooks' % what, phoenix_preload() == 'yes')
+    check('conf %s: dsomod watch runs' % what, 'dsomod watch' in procs())
+    p1 = sh('pidof phoenix')
+    time.sleep(40)
+    p2 = sh('pidof phoenix')
+    check('conf %s: phoenix not restarted in 40 s' % what, p1 != '' and p1 == p2, '%s / %s' % (p1, p2))
+    o = sh('for c in %s; do dsomod $c >/dev/null 2>&1 </dev/null; r=$?; [ $r -ge 128 ] && echo "CRASH $c $r"; done; '
+           'echo cli-done' % ' '.join('"%s"' % c for c in CLI), t=120)
+    check('conf %s: no dsomod command crashes (%d)' % (what, len(CLI)), 'cli-done' in o and 'CRASH' not in o,
+          ' '.join(l for l in o.split('\n') if 'CRASH' in l))
+    o = sh('dsomod oc status | grep "^running"')
+    check('conf %s: the clocks stay at stock' % what, 'stock' in o, o)
+    o = sh('dsomod menu --no-stop >/dev/null 2>&1 </dev/null & p=$!; sleep 5; '
+           'if kill -0 $p 2>/dev/null; then echo alive; kill -9 $p; else wait $p; echo "ended $?"; fi')
+    check('conf %s: the dsomod menu opens' % what, 'alive' in o or 'ended 0' in o, o)
+    o = sh('dmesg | grep -ciE "segfault|unhandled page fault|killed process"')
+    check('conf %s: no crash in the kernel log' % what, o.strip() == '0', o)
+
+
+def t_conf():
+    """B8: dsomod's settings files damaged (garbage, then empty)"""
+    say('[conf] load %s' % load())
+    rc, o = ctl('push', '../tests/safety/conf_garbage.sh', '/root/conf_garbage.sh', t=120)
+    o = sh('sh /root/conf_garbage.sh save')
+    if not check('conf: present files saved', o.startswith('saved'), o):
+        return
+    conf_round('garbage')
+    conf_round('empty')
+    o = sh('sh /root/conf_garbage.sh restore; rm -f /root/conf_garbage.sh')
+    check('conf: files put back', 'restored' in o, o)
+    reboot()
+    check('conf: back to normal, confirmed', wait_confirmed() is not None)
+
+
+def t_usbpull():
+    """B13: the stick pulled during a restore's unpacking and during a backup"""
+    say('[usbpull] load %s' % load())
+    o = sh('mount | grep -c " /mnt/udisk "')
+    if not check('usbpull: a stick is mounted', o.strip() == '1', o):
+        return
+    # a backup of this scope's settings with a 12 MB file, then the scope changed
+    o = sh('SER=$(sed -nr "s/.*Serial=([^ \\r]*).*/\\1/p" /cache/system.inf | head -1); '
+           'B=/mnt/udisk/dsomod_backup/${SER}_20261209_000000_full; rm -rf /mnt/udisk/dsomod_backup; '
+           'head -c 12582912 /dev/urandom > /data/big.bin; mkdir -p $B/info && cp /cache/system.inf $B/info/cache_system.inf '
+           '&& tar -czf $B/fs_data.tar.gz -C / data && tar -czf $B/fs_cache.tar.gz -C / cache '
+           '&& (cd $B && md5sum fs_data.tar.gz fs_cache.tar.gz info/cache_system.inf > MD5SUMS) && rm /data/big.bin '
+           '&& printf "BACKUP=\\nRESTORE=settings calibration\\n" > /mnt/udisk/dsomod_restore.txt '
+           '&& echo x >> /cache/gnd.dat && md5sum /cache/gnd.dat > /root/pull.md5 && sync '
+           '&& echo 3 > /proc/sys/vm/drop_caches && echo made', t=300)
+    if not check('usbpull: backup with a 12 MB file made, the scope changed', 'made' in o, o[-200:]):
+        return
+    sh('dsomod phoenix-stop')
+    off = log_size()
+    ctl('sh', '(setsid sh /usr/share/dsomod/restore.sh apply /mnt/udisk > /root/pull.out 2>&1 &)', '15', t=15)
+    t0 = time.time()
+    while time.time() - t0 < 180 and '[settings] unpacking' not in sh('cat /root/pull.out 2>/dev/null'):
+        time.sleep(1)
+    rc, o = ctl('usb-unplug', t=30)
+    say('  stick pulled: %s' % o.strip().split('\n')[-1])
+    t0 = time.time()
+    while time.time() - t0 < 300 and sh('ps | grep -c "[r]estore.sh apply"').strip() != '0':
+        time.sleep(5)
+    o = sh('cat /root/pull.out')
+    check('usbpull restore: ended', 'restore.sh apply' not in procs())
+    check('usbpull restore: none of the files changed', 'none of the files of settings calibration was changed' in o,
+          ' | '.join(o.split('\n')[-4:]))
+    o = sh('md5sum -c /root/pull.md5 >/dev/null 2>&1 && echo same; ls /data/big.bin 2>&1 | grep -c "No such"; '
+           'ls /cache /data/* 2>/dev/null | grep -c dsomod-new; sh /usr/sbin/dsomod-switch status | head -1; '
+           'ls -d /dso/var/run/restore-stage 2>&1 | grep -c "No such"')
+    v = o.split('\n')
+    check('usbpull restore: the scope as before, nothing half done', len(v) >= 5 and v[0] == 'same' and v[1] == '1'
+          and v[2] == '0' and 'no switch pending' in v[3] and v[4] == '1', ' | '.join(v))
+    ctl('usb-plug', t=30)
+    time.sleep(10)
+    sh('rm -rf /mnt/udisk/dsomod_backup /mnt/udisk/dsomod_restore.txt* /mnt/udisk/dsomod_restore*.log /root/pull.*; '
+       'sed -i "\\$d" /cache/gnd.dat; sync')
+    sh('dsomod phoenix-start')
+    # a backup to the stick, pulled while it writes
+    o = sh('mount | grep -c " /mnt/udisk "')
+    if not check('usbpull: the stick is back', o.strip() == '1', o):
+        return
+    ctl('sh', '(setsid sh -c "sh /usr/share/dsomod/backup.sh full /mnt/udisk; echo exit=\\$?" > /root/pull.out 2>&1 &)',
+        '15', t=15)
+    time.sleep(25)
+    rc, o = ctl('usb-unplug', t=30)
+    t0 = time.time()
+    while time.time() - t0 < 300 and 'backup.sh full' in procs():
+        time.sleep(5)
+    o = sh('tail -3 /root/pull.out')
+    check('usbpull backup: ended after the stick was pulled', 'backup.sh full' not in procs(), o.replace('\n', ' | '))
+    check('usbpull backup: says it is not complete, exit 1', 'NOT complete' in o and 'exit=1' in o)
+    check('usbpull backup: phoenix runs on', sh('pidof phoenix') != '')
+    ctl('usb-plug', t=30)
+    time.sleep(10)
+    o = sh('mount | grep -c " /mnt/udisk "; ls /mnt/udisk >/dev/null && echo readable; '
+           'rm -rf /mnt/udisk/dsomod_backup /root/pull.out; sync')
+    check('usbpull: the stick mounts and reads again', 'readable' in o, o.replace('\n', ' '))
+
+
 TESTS = {'normal': t_normal, 'safe-once': t_safe_once, 'bootcount': t_bootcount, 'nomods': t_nomods,
          'bootkey': t_bootkey, 'stick': t_stick, 'arm': t_arm, 'stepguard': t_stepguard,
-         'hang': t_hang, 'hwwd': t_hwwd, 'switch': t_switch}
+         'hang': t_hang, 'hwwd': t_hwwd, 'switch': t_switch, 'app': t_app, 'conf': t_conf,
+         'usbpull': t_usbpull}
 
 
 def main():

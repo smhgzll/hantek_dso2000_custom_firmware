@@ -42,6 +42,8 @@ conf() {  # conf KEY DEFAULT: a number from dsomod.conf (anything odd: DEFAULT)
   echo "${v:-$2}"
 }
 
+# phoenix's start script is whole: it has the line that starts phoenix and parses
+app_runs() { grep -q '^[^#]*\$APP_REL_NAME *&' "$1" 2>/dev/null && sh -n "$1" 2>/dev/null; }
 log() {   # one line to the boot log (last 40 kept) and the kernel log
   echo "dsomod-boot: $*" > /dev/kmsg 2>/dev/null
   mkdir -p $B 2>/dev/null
@@ -91,8 +93,10 @@ early() {
   fi
 
   # phoenix's start script must not be empty or cut short (a power cut while
-  # it was rewritten): put back the copy the installer kept
-  if [ -f $D/app.orig ] && ! grep -q 'APP_REL_NAME' /dso/app/app 2>/dev/null; then
+  # it was rewritten): put back the copy the installer kept. Whole means: the
+  # line that starts phoenix is there and the script parses (a script cut
+  # after its first lines still names APP_REL_NAME, but starts nothing)
+  if [ -f $D/app.orig ] && app_runs $D/app.orig && ! app_runs /dso/app/app; then
     cp $D/app.orig /dso/app/app.new && chmod 755 /dso/app/app.new && sync \
       && mv -f /dso/app/app.new /dso/app/app && sync && log "/dso/app/app was damaged: stock copy put back"
   fi

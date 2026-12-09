@@ -282,6 +282,13 @@ dsomod uninstalled, a full backup on the stick):
   switch pending, one file new and one old; the next restore run finished the switch
   first, then found nothing left to write.
 
+* **The USB stick pulled** (2026-12-09, emulator, `tests/safety/safety.py usbpull`):
+  with `RESTORE=settings calibration` the stick was pulled as soon as the restore
+  unpacked. It said "none of the files of settings calibration was changed" and FAILED;
+  every file was as before and no switch was left pending. Before this was fixed, the
+  restore read the unreadable backup as one without calibration files, skipped them and
+  reported success.
+
 Not tested: a write that fails part way (the emulated flash does not fail), a real power
 cut during a restore (the switch's own power-cut test is in
 [RECOVERY.md](RECOVERY.md#the-main-packages-file-switch)), the UART boot command.

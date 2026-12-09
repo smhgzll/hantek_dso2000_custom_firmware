@@ -417,17 +417,17 @@ safety work). The [test results](#worst-case-tests) are at the end.
 |---|---|---|---|---|
 | B1 | Power cut during the official firmware step of the main package. Hantek's `do_update.sh` copies phoenix, `libanolis.so`, the resources and the FPGA bitstream over the old files with `cp` | Half-written files: phoenix crashes, or the FPGA does not load and no key works | Not prevented, even when the same files are already installed. **Console** (run the package's steps by hand) or **FEL** | **Done**: the main package no longer runs Hantek's script. Its files go in through `dsomod-switch`: files that are already the same are skipped, the others are put next to the old ones, synced, and renamed only after a journal is on the flash; `S03dsomod-switch.sh` finishes a switch cut short at the next start. The builder refuses an official script with steps it does not know. Power-cut test: `safety.py switch` |
 | B2 | Power cut while the mods are unpacked (`tar` over `/usr/bin/dsomod`, `nograb.so`, init scripts) | A half-written `nograb.so` can crash phoenix when it loads; a half-written init script can fail | Not prevented. The watchdog's safe mode still loads `nograb.so`, so it cannot help. **Console** | **Done**: the mods' files go in through the same switch as B1, so a power cut leaves the old or the new `nograb.so`, never half of it. [Safe mode](#safe-mode-and-the-boot-menu) still starts phoenix without `nograb.so` |
-| B3 | Power cut while `60-dsomod/install.sh` or `uninstall.sh` rewrites `/dso/app/app` (new file, then `mv`, no sync before the `mv`) | An empty `/dso/app/app`: phoenix never starts | Not prevented. **Console** or **FEL** | **Done**: `install.sh` and `uninstall.sh` sync the new file before the rename and check it first (`sh -n`); the original is kept as `/etc/dsomod/app.orig`; `S04dsomod-boot.sh` puts it back if `/dso/app/app` is empty or cut short. Power-cut test: item 6 |
+| B3 | Power cut while `60-dsomod/install.sh` or `uninstall.sh` rewrites `/dso/app/app` (new file, then `mv`, no sync before the `mv`) | An empty `/dso/app/app`: phoenix never starts | Not prevented. **Console** or **FEL** | **Done**: `install.sh` and `uninstall.sh` sync the new file before the rename and check it first (`sh -n`); the original is kept as `/etc/dsomod/app.orig`; `S04dsomod-boot.sh` puts it back if `/dso/app/app` no longer starts phoenix: it must hold the line that starts phoenix and parse (`sh -n`). Tested with an empty and a cut-short script and a power cut ([tests](#a-damaged-start-script-damaged-settings-a-pulled-stick)) |
 | B4 | Other files replaced by rename without a sync first: `/etc/mdev.conf` (70-network), `/etc/passwd` and `/etc/shadow` (70-network uninstall), dsomod's settings (`conf_save` syncs only after the rename) | The file can be empty after a cut. Empty `mdev.conf`: no USB stick; empty `passwd`: no console login | Not prevented. **Console**, or the uninstall package | **Done**: `mdev.conf`, `passwd` and `shadow` the same way, each checked for its own content first (a `root` line, the `70-network` rule); dsomod's settings are synced before the rename (`conf_save`) |
 | B5 | `nograb.so` crashes when phoenix loads it, or in a hook | phoenix dies | Detected: the watchdog restarts phoenix. After 2 quick deaths it starts it with the hooks off (`nograb.so` still loaded). **Console** | **Done**: after 4 the [watchdog](#the-watchdogs) goes to safe mode at once (no `nograb.so`); the boot counter starts the scope in safe mode after 3 failed starts; safe mode by hand |
 | B6 | phoenix crashes again and again (stock phoenix, for example damaged UI settings) | as B5 | Detected, then given up. Reset the UI settings: `dsomod_menu` stick file → Tools → Reset scope UI settings, or the factory reset daemon. **No tools** | **Done**: boot menu F5 (Reset scope UI settings), no stick needed. Planned: also in the dsomod menu (item 5) |
 | B7 | phoenix hangs: still running, but no longer draws or reads keys | | Not detected. Power-cycle. **No tools** | **Done**: the [watchdog](#the-watchdogs) sees a main thread that has not worked for `HANG_SECS` (60 s), ends phoenix and restarts it; hangs count as failures (hooks off, then safe mode). Tested in the emulator with `SIGSTOP` |
-| B8 | A settings file is damaged or missing | dsomod's settings (`KEY=VALUE`): bad lines are skipped, missing keys and files give defaults. phoenix's own UI settings (`/data/setup/last.pho`, `/dso/etc/aslf/`): phoenix can hang at the logo (forum reports) | dsomod: prevented, to be tested for every file (item 6). phoenix's: **No tools** (B6) | Test every file with garbage and empty contents (item 6) |
+| B8 | A settings file is damaged or missing | dsomod's settings (`KEY=VALUE`): bad lines are skipped, missing keys and files give defaults. phoenix's own UI settings (`/data/setup/last.pho`, `/dso/etc/aslf/`): phoenix can hang at the logo (forum reports) | dsomod: prevented, to be tested for every file (item 6). phoenix's: **No tools** (B6) | **Done** for dsomod's files: all 18 tested full of garbage and empty; the scope starts normally, with the hooks, and nothing crashes ([tests](#a-damaged-start-script-damaged-settings-a-pulled-stick)) |
 | B9 | The flash (UBIFS) is full | Writes fail. `conf_save` keeps the old file; files written in place are cut short. phoenix's Update copies the `.upk` to `/dso/var/run` and unpacks it there, so it needs about three times the package size; when that fails, the leftovers stay. While `/dso/var/run/package` exists the watchdog believes an update is running and no longer restarts phoenix | Not handled. **Console** to delete files | **Done**: `S04dsomod-boot.sh` removes a stale `/dso/var/run` at every start; the main package checks the free space before it unpacks anything and stops with nothing changed. The kernel packages check the stick and the flash for the kernel backups, the modules of the firewall kernel and the saved kernel; gencal checks `/cache` ([one package at a time](#one-package-at-a-time-and-the-board-check)) |
 | B10 | Out of memory (64 MB, no swap) | The kernel's OOM killer ends the largest process, usually phoenix | Detected: the watchdog restarts phoenix. If the OOM killer ends `dsomod watch`, there is no watchdog any more | **Done**: `dsomod watch` runs with `oom_score_adj` −900, so the kernel ends other programs first; phoenix, dbus and the menu it starts keep 0 ([the watchdogs](#the-watchdogs)) |
 | B11 | A dsomod daemon hangs (`dsomod watch`, `web`, `scpi`, `usbkeys`, `dsomod-net`) | They are separate processes; phoenix keeps working. A hung `dsomod watch` means no watchdog and no menu hotkey | Not detected. Power-cycle. **No tools** | Documented; the watchdog's own loop is kept small |
 | B12 | A boot script blocks (`rcS` waits for each script in turn, and phoenix is started by `S31local.sh`) | Everything after the blocked script, phoenix included, never starts | dsomod's own scripts start their programs in the background, except `S30usbnet.sh` (quick `configfs` writes). WiFi, NTP and USB devices are handled in the background (`dsomod-net daemon`, mdev). No guard against a script that blocks. **Console** | **Done**: `dsomod-boot monitor` stops a start script that runs for longer than `BOOT_STEP_MAX` (90 s); tested with a script that never ends |
-| B13 | The USB stick is pulled during a write | The stick's FAT file system can be damaged; the scope's flash is not touched. The Update menu copies the package to `/dso/var/run` before it runs it. A restore reads the backup while it writes | Install: prevented. Restore: a half-done restore (FAILED) is possible; the copy made before it is on the stick. **No tools** if phoenix still runs | Test (item 6) |
+| B13 | The USB stick is pulled during a write | The stick's FAT file system can be damaged; the scope's flash is not touched. The Update menu copies the package to `/dso/var/run` before it runs it. A restore reads the backup while it writes | Install: prevented. Restore: a half-done restore (FAILED) is possible; the copy made before it is on the stick. **No tools** if phoenix still runs | **Done**: the restore unpacks its files beside the scope's and switches them only when all are unpacked, so a pulled stick changes none of them; a backup archive it cannot read stops the restore instead of skipping the item. The backup reads its files back and says "NOT complete" (exit 1) when a write failed. Tested ([tests](#a-damaged-start-script-damaged-settings-a-pulled-stick)) |
 | B14 | A package for another model | dsomod's packages hold the same phoenix 20250418 for the DSO2C10, 2C15, 2D10 and 2D15. A `dso3kb_` package built for a different Hantek series would replace phoenix and the FPGA bitstream | dsomod's installer checks nothing. Other people's packages: phoenix's Update runs any `dso3kb_*.upk`. **Console** or **FEL** | **Done**: every dsomod package refuses a board that is not a suniv DSO2000 with its flash layout, and a model other than the DSO2C10, 2C15, 2D10 or 2D15, before it writes anything ([the board check](#one-package-at-a-time-and-the-board-check)). Other people's packages: not covered |
 | B15 | Two installers at once | phoenix's Update menu runs one package at a time, and the dsomod menu stops phoenix before restore or gencal. Package scripts started by hand from a console are not locked against each other | Not prevented, but needs a console to happen | **Done**: one lock for every package, for `restore.sh`, `gencal.sh` and `backup.sh`, and for the commands that write the flash or the EEPROM. A package waits up to 10 minutes for the one before it and changes nothing when it gives up ([one package at a time](#one-package-at-a-time-and-the-board-check)) |
 | B16 | Power cut during the uninstall package | as B3, B4 and U8 (`/dso/app/app`, `/etc/inittab`, `/etc/mdev.conf`, `/etc/passwd`) | as there | **Done** for the files as B3, B4 and U8; the font mod keeps its synced stock copy and never puts back an empty one. Power-cut test: goal 1.6 of the [roadmap](ROADMAP.md#goals-by-priority) |
@@ -457,8 +457,8 @@ safety work). The [test results](#worst-case-tests) are at the end.
 
 ## Worst-case tests
 
-The power-cut tests of the boot guard are in `tests/safety/safety.py`. More are goal 1.6
-of the [roadmap](ROADMAP.md#goals-by-priority); the results go here.
+The power-cut tests of the boot guard are in `tests/safety/safety.py`; the tests of
+goal 1.6 of the [roadmap](ROADMAP.md#goals-by-priority) are there too.
 
 ### The main package's file switch
 
@@ -501,6 +501,39 @@ of the device tree, a damaged tree written back from it, the restore's files thr
 the switch, and a restore stopped in the middle of its switch and finished by the next
 run. A real power cut during a restore was not tried; the switch itself was cut with
 the power above.
+
+### A damaged start script, damaged settings, a pulled stick
+
+`tests/safety/safety.py` (the emulator must run with `USB=1` for `usbpull`):
+
+- `app`: phoenix's start script `/dso/app/app` emptied, then cut after 200 bytes (the
+  variable that names phoenix is still in it, the line that starts it is not), each
+  followed by a power cut. The old check passed the cut-short script, and phoenix never
+  started; it now looks for the start line and runs `sh -n`.
+- `conf`: `tests/safety/conf_garbage.sh` fills all 18 of dsomod's settings files
+  (`/etc/dsomod/*.conf`, the boot counter, the USB network address, the web password and
+  a `menu.d` file) with bytes taken from `/bin/busybox`, then empties them. After each
+  round: the start is confirmed and normal (no safe mode), phoenix runs with the hooks
+  and is not restarted for 40 s, `dsomod watch` runs, 12 dsomod commands and the dsomod
+  menu run without a crash, the clocks stay at stock, the kernel log has no crash.
+- `usbpull`: a full backup is made on the stick with a 12 MB file added to `/data`, the
+  scope's settings are changed, and the restore package's steps run with
+  `RESTORE=settings calibration`; the stick is pulled as soon as the restore unpacks.
+  Then a full backup runs and the stick is pulled after 25 s.
+
+**Tested in the emulator only, 2026-12-09:** `app` 8 of 8, `conf` 25 of 25, `usbpull` 10
+of 10 checks pass. With the stick pulled the restore said "none of the files of settings
+calibration was changed" and FAILED; every file was as before and no switch was left
+pending. The backup said "the backup is NOT complete", named the parts it could not
+write and ended with exit code 1; phoenix ran on, and the stick mounted again when it
+was put back.
+
+Found by these tests and fixed: the cut-short start script above; a restore whose stick
+was pulled read the backup's file list as empty, skipped the calibration as "not in the
+backup" and reported success; a backup whose writes failed said "Done".
+
+A real power cut while the main package installs was not repeated here: the switch's
+test above cuts the power in the middle of it.
 
 ### The mods' edits of system files
 

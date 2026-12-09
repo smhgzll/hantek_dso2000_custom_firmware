@@ -51,7 +51,7 @@ These come before the first install on a real scope. The rows refer to
 | 1.3 | **Done.** The packages refuse a scope that is not a suniv DSO2000 (device tree, flash partitions, model), and a flash or stick without room for what they write | B14, B9 |
 | 1.4 | **Done.** One package or recovery command at a time: a lock that every package, the recovery scripts and the commands that write the flash or the EEPROM take | B15 |
 | 1.5 | **Done.** Writing the device tree in the restore package survives a power cut, as the kernel does (a kept copy, the UART, a repair run); the restore's files go in through the file switch | U5, B17 |
-| 1.6 | Worst-case tests: every settings file damaged or empty, the USB stick pulled during a write, power cuts during an install | B3, B8, B13 |
+| 1.6 | **Done.** Worst-case tests: every settings file damaged or empty, the USB stick pulled during a restore and a backup, phoenix's start script damaged by a power cut | B3, B8, B13 |
 
 ### 2. High
 
@@ -248,4 +248,4 @@ Done in the emulator so far; real-scope tests are left for all of it.
 | Web page | done: Logger tab; in the Logic tab a live view and CAN, LIN, DMX512, 1-Wire, I2S/TDM, Manchester and PWM decoders ([WEB_ANALYZER.md](WEB_ANALYZER.md)), HTTPS ([WEB_API.md](WEB_API.md#https)) |
 | Boot splash | done: dsomod's picture before phoenix, in the theme's colours ([SPLASH.md](SPLASH.md)); not planned: pictures in U-Boot or the kernel (riskiest writes) |
 | FPGA interface | documented from phoenix's and the drivers' code ([FPGA_INTERFACE.md](FPGA_INTERFACE.md), [ACQUISITION.md](ACQUISITION.md)); dsomod reaches the FPGA only through phoenix. Not planned: driving the FPGA directly (a faster read loop would clash with phoenix's own transfers), decoding the bitstream (Project Apicula gives only an unnamed netlist; weeks of tracing) |
-| Recovery | done: brick-risk audit, boot counter, safe mode and boot menu at start, worst-case tests in the emulator, a hung-phoenix check, an optional hardware watchdog, the old kernel kept when a new one is written ([RECOVERY.md](RECOVERY.md)); left: goals 1.1–1.6 above |
+| Recovery | done: brick-risk audit, boot counter, safe mode and boot menu at start, worst-case tests in the emulator, a hung-phoenix check, an optional hardware watchdog, the old kernel and device tree kept when new ones are written, power-cut-safe installs and restores, one package at a time, the board check (goals 1.1–1.6, [RECOVERY.md](RECOVERY.md)); left: tests on a real scope |

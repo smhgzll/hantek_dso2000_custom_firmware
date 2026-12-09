@@ -306,6 +306,14 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
 
 ### Fixed
 
+* A power cut that left phoenix's start script cut short could keep phoenix from
+  starting: the start check took any script that still named phoenix. It now wants the
+  line that starts phoenix and a script that parses, and puts the stock one back
+  otherwise.
+* A restore whose USB stick was pulled could skip the calibration as "not in the backup"
+  and report success. It now stops, and none of the files are changed.
+* The full backup reported "Done" after a failed write. It now reads every file back and
+  says "the backup is NOT complete", with what is missing.
 * The SCPI socket inside phoenix answered any local program; it now serves root only, so
   a plugin cannot get past the SCPI password through it.
 * Uninstalling dsomod syncs before it replaces phoenix's start script and keeps a checked

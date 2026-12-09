@@ -22,6 +22,8 @@ DSOMOD=/usr/bin/dsomod
 
 say() { echo "$*"; echo "dsomod-backup: $*" >/dev/kmsg 2>/dev/null; }
 fail() { say "ERROR: $*"; exit 1; }
+ERRS=""                     # steps that failed: the backup is not complete
+err() { say "    $*"; ERRS="$ERRS; $*"; }
 
 mount | grep -q " $ROOT " || fail "USB drive not mounted at $ROOT"
 # one package or recovery command at a time (docs/RECOVERY.md B15); run by
@@ -67,7 +69,8 @@ for r in 0x01C20000 0x01C20020 0x01C20050 0x01C20054; do
   echo "$r $(devmem $r 32 2>/dev/null)"; done > info/ccu_regs.txt
 
 if [ "$MODE" = logs ]; then
-  md5sum info/* > MD5SUMS 2>/dev/null; sync
+  md5sum info/* > MD5SUMS 2>/dev/null && sync && md5sum -c -s MD5SUMS 2>/dev/null \
+    || fail "the files on the stick do not read back as written"
   say "Done."; exit 0
 fi
 
@@ -76,17 +79,19 @@ say "[2] EEPROM (i2c-0 @0x50)"
 if "$DSOMOD" eeprom-dump eeprom.bin >/dev/null 2>info/eeprom.err; then
   say "    eeprom.bin OK"
 else
-  say "    EEPROM read failed (see info/eeprom.err)"
+  err "EEPROM read failed (see info/eeprom.err)"
 fi
 
 # ---------------------------------------------------------------- mtd raw
 say "[3] Raw MTD partitions (slow)"
 sync
-grep '^mtd' /proc/mtd | while read dev size erase name; do
+grep '^mtd' /proc/mtd > /tmp/dsomod_backup.mtd
+while read dev size erase name; do
   n="${dev%:}"; name="$(echo $name | tr -d '"')"
   say "    $n $name ($((0x$size / 1024))KB)"
-  dd if=/dev/$n of="${n}_${name}.bin" bs=128k 2>>info/dd.log || say "    $n read error"
-done
+  dd if=/dev/$n of="${n}_${name}.bin" bs=128k 2>>info/dd.log || err "$n: read or write error"
+done < /tmp/dsomod_backup.mtd
+rm -f /tmp/dsomod_backup.mtd
 sync
 
 # ---------------------------------------------------------------- tarballs
@@ -94,7 +99,7 @@ say "[4] Filesystems (tar.gz)"
 tarit() { # name dirs...
   n=$1; shift
   say "    fs_$n.tar.gz"
-  tar -czf "fs_$n.tar.gz" -C / "$@" 2>>info/tar.log || say "    warn: tar $n"
+  tar -czf "fs_$n.tar.gz" -C / "$@" 2>>info/tar.log || err "fs_$n.tar.gz: tar failed"
 }
 tarit cache  cache
 tarit data   data
@@ -105,8 +110,13 @@ tarit rootfs $ROOTDIRS
 sync
 
 # ---------------------------------------------------------------- checksums
-say "[5] MD5SUMS"
-md5sum *.bin *.tar.gz info/* > MD5SUMS 2>/dev/null
+say "[5] MD5SUMS, then everything read back"
+md5sum *.bin *.tar.gz info/* > MD5SUMS 2>/dev/null || err "MD5SUMS could not be written"
 sync
-say "Done. $(du -sk . | cut -f1)KB written."
+[ -s MD5SUMS ] && md5sum -c -s MD5SUMS 2>/dev/null || err "the files on the stick do not read back as written"
+if [ -n "$ERRS" ]; then
+  say "ERROR: the backup is NOT complete:${ERRS#;}"
+  exit 1
+fi
+say "Done. $(du -sk . | cut -f1)KB written and checked."
 exit 0

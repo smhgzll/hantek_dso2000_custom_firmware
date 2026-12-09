@@ -19,7 +19,9 @@ APP=/dso/app/app
 M='# dsomod 60-dsomod: keep phoenix from grabbing the keypad (menu hotkey)'
 L='[ -f /usr/lib/dsomod/nograb.so ] && [ ! -f /tmp/dsomod-safeboot ] && export LD_PRELOAD=/usr/lib/dsomod/nograb.so'
 chmod 644 /usr/lib/dsomod/nograb.so 2>/dev/null
-if [ -f $APP ] && grep -q 'APP_REL_NAME' $APP; then
+# whole: the line that starts phoenix is there and the script parses
+app_runs() { grep -q '^[^#]*\$APP_REL_NAME *&' "$1" 2>/dev/null && sh -n "$1" 2>/dev/null; }
+if [ -f $APP ] && app_runs $APP; then
   # the stock script without dsomod's lines: dsomod-boot puts it back if
   # /dso/app/app is ever found empty or cut short
   if [ ! -s /etc/dsomod/app.orig ]; then
@@ -30,7 +32,7 @@ if [ -f $APP ] && grep -q 'APP_REL_NAME' $APP; then
     # old and new forms of dsomod's lines out, the current one in, before "cd $APP_DIR"
     grep -vF -e "$M" -e 'LD_PRELOAD=/usr/lib/dsomod/nograb.so' $APP \
       | awk -v m="$M" -v l="$L" '$0 == "cd $APP_DIR" && !d { print m; print l; d = 1 } { print }' > $APP.new
-    if grep -qxF "$L" $APP.new && grep -q 'APP_REL_NAME' $APP.new && sh -n $APP.new; then
+    if grep -qxF "$L" $APP.new && app_runs $APP.new; then
       if cmp -s $APP.new $APP; then rm -f $APP.new
       else chmod 755 $APP.new && sync && mv -f $APP.new $APP && sync; fi
     else

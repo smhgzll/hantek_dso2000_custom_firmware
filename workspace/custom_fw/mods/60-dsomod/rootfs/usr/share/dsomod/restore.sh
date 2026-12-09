@@ -468,6 +468,7 @@ FREE=$(df -k "$ROOT" | awk 'NR==2 {print $4}')
 [ "${FREE:-0}" -ge $NEED ] || { say "REFUSED: the stick needs $((NEED / 1024)) MB free for the safety copy"; finish 1; }
 # the files are unpacked on the scope's flash before they are switched
 FILES=""; UNP=0
+HAVE_CACHE=0; [ -f "$B/fs_cache.tar.gz" ] && HAVE_CACHE=1
 for it in $OKS; do
   case $it in
     settings)    FILES="$FILES $it"; UNP=$((UNP + $(gunzip -c "$B/fs_data.tar.gz" | wc -c) / 1024 + 64)) ;;
@@ -517,18 +518,28 @@ if [ -n "$FILES" ]; then
   # an earlier switch cut short first, then unpack, stage, switch
   sh "$SW" finish | while read -r l; do say "    $l"; done
   rm -rf "$STG"; mkdir -p "$STG"
+  # what fs_cache.tar.gz holds, read once: a stick pulled now is an error, not
+  # a member that is missing (which would skip the item and report it done)
+  CM=""
+  case " $FILES " in *" settings "*|*" identity "*|*" calibration "*)
+    if [ "$HAVE_CACHE" = 1 ]; then
+      CM=$(tar -tzf "$B/fs_cache.tar.gz" 2>/dev/null) || { say "    cannot read fs_cache.tar.gz"; RC=2; }
+    fi ;;
+  esac
+  in_cache() { echo "$CM" | grep -qx "cache/$1"; }
   for it in $FILES; do
+    [ "$RC" = 0 ] || break
     say "[$it] unpacking"
     case $it in
       settings)
         tar -xzf "$B/fs_data.tar.gz" -C "$STG" || RC=2
-        if has_member "$B/fs_cache.tar.gz" cache/anolis.conf; then
+        if in_cache anolis.conf; then
           tar -xzf "$B/fs_cache.tar.gz" -C "$STG" cache/anolis.conf || RC=2
         fi ;;
       identity|calibration)
         l=$IDENT; [ $it = calibration ] && l=$CAL
         for f in $l; do
-          has_member "$B/fs_cache.tar.gz" "cache/$f" || continue
+          in_cache "$f" || continue
           tar -xzf "$B/fs_cache.tar.gz" -C "$STG" "cache/$f" || RC=2
         done ;;
       app)
