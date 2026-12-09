@@ -31,6 +31,7 @@ before it goes to a scope.
 **The U-Boot step is emulated** (`hantek-dso.c`). BROM, SPL and U-Boot are not run. Instead,
 on every reset the machine does what the scope's `bootcmd` does:
 
+* Shows the boot logo the way the scope's U-Boot does (see "Boot screens" below).
 * Reads **only 0x300000 bytes** (3 MiB) from NAND 0xf00000, and 0x5000 bytes of DTB from 0xd00000.
 * Checks the uImage magic, the header CRC, the **data CRC** and the ARM/Linux/kernel/uncompressed fields.
   An image larger than 3 MiB stops with "Bad Data CRC", as in the real U-Boot.
@@ -40,6 +41,25 @@ on every reset the machine does what the scope's `bootcmd` does:
 Result: a watchdog reboot loads the kernel from NAND again, from the start. So a new image written
 to the kernel partition really boots on the next boot. Work that changes the boot partition
 (mtd0: SPL/U-Boot) **cannot be tested** here.
+
+### Boot screens
+
+What the LCD shows from power-on until phoenix draws, on the scope and in the model:
+
+| Time (emulator, low host load) | What | Where it comes from |
+|---|---|---|
+| 0 – 2 s | U-Boot's logo | U-Boot (2018.01 sunxi; the scope builds of May 2021 and June 2023 do the same): `video_hw_init` puts an 800 × 480 RGB565 framebuffer at the top of DRAM (0x83F44000: 64 MiB minus 768,000 bytes rounded up to 4 KiB), fills it with black, then reads **768,000 bytes raw from NAND 0x200000** (inside mtd0 "boot") into it and shows it on DEBE layer 0. The model does the same from the NAND image at every reset; the picture is not built into QEMU |
+| 2 – 5 s | stripes | the booting kernel reuses that memory (its page tables and memory map are put at the top of RAM); the backend keeps showing it. The model shows the same memory, so the scope very likely shows this too, for about a second (not checked on a scope) |
+| from 5 s | the kernel's logo | sun4i-drm starts (`[drm] Initialized sun4i-drm`) and Hantek's change in `drm_fb_helper.c` copies a logo built into the kernel image into the new framebuffer (0x83700000 in the model); [docs/kernel.md](../../../../docs/kernel.md), patch 0002. This is the "second logo" of the factory reset daemon's description |
+| rcS | the dsomod splash, then phoenix | `/etc/init.d/S05dsomod-splash.sh` ([docs/SPLASH.md](../../../../docs/SPLASH.md)), then phoenix |
+
+Before this, the model left the display off until the kernel set it up, so the first seconds
+were black. The **snow** that the emulator flashes showed after that, until phoenix, is not a
+model problem: their kernel partition holds the first dsomod network kernel (built 6 Dec 2026,
+2,476,312 bytes), from before the boot logo fix of patch 0002. Its logo copy reads 768,000 bytes
+from a 153,600-byte array. Write the current kernel into an instance with
+`KERNEL=../kernel/build/out-net/arch/arm/boot/uImage` (run.sh) to see the scope's real kernel
+logo there.
 
 ## Usage
 

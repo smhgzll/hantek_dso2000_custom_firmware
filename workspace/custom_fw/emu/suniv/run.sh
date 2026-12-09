@@ -68,6 +68,8 @@
 #                 build/usb2.img. sunivctl.py and the tools: SUNIV_B=build/suniv2.
 #   VNC=<port>    host port for the LCD (VNC, localhost only; default 5901,
 #                 VNC=0 turns it off). Also: QMP screendump in headless mode.
+#   QEMU_BIN=<path>  another qemu-system-arm build (relative to emu/), e.g. one
+#                 made from an overlay under test; default build/qemu-suniv/
 #
 # Runs inside the dsomod-env container (the binary is built there).
 set -euo pipefail
@@ -78,7 +80,7 @@ cd "$(dirname "$0")/.."          # emu/
 SFX=""; [ "${INSTANCE:-1}" != 1 ] && SFX="$INSTANCE"
 IOFF=$(( ${INSTANCE:-1} - 1 ))
 B=build/suniv$SFX
-Q=build/qemu-suniv/qemu-system-arm
+Q=${QEMU_BIN:-build/qemu-suniv/qemu-system-arm}
 DUMP=../../extracted/dumps/DSO2C10_DUMP_ORIGINAL/DSO2C10_DUMP_ORIGINAL.bin
 MODE="${1:-}"
 

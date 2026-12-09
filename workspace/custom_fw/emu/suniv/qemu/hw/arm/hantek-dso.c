@@ -28,6 +28,16 @@
  * kernel written to NAND by the guest is what boots after "reboot".
  * -append replaces bootargs.
  *
+ * Before that, the boot logo, as the scope's U-Boot (2018.01 sunxi, the
+ * builds of 2021 and 2023 alike) sets up its LCD in video_hw_init: a
+ * framebuffer at the top of DRAM (800 x 480 RGB565, size rounded up to
+ * 4 KiB), filled with black, then 768000 bytes read raw from NAND 0x200000
+ * into it ("SPI-NAND: read logo") and shown on DEBE layer 0. The picture is
+ * whatever the NAND image holds there; nothing of it is built in here. The
+ * kernel's sun4i-drm clears the backend when it binds and shows its own
+ * buffer from then on; until then the backend keeps reading that memory,
+ * which the booting kernel is free to reuse, as on the scope.
+ *
  * With -kernel the usual QEMU direct boot is used (DTB from -dtb).
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -80,6 +90,27 @@
                             "ubi.fm_autoconvert=1 root=ubi0:rootfs rw "   \
                             "rootfstype=ubifs"
 
+/* U-Boot's LCD: video_hw_init + the logo read */
+#define DSO_LCD_W           800
+#define DSO_LCD_H           480
+#define DSO_LOGO_PART       0x00200000          /* in mtd0 "boot" */
+#define DSO_LOGO_SIZE       (DSO_LCD_W * DSO_LCD_H * 2)
+#define DSO_FB_SIZE         ((DSO_LOGO_SIZE + 0xfff) & ~0xfff)
+#define DSO_FB_ADDR         (AW_SUNIV_DRAM_BASE + DSO_RAM_SIZE - DSO_FB_SIZE)
+#define DEBE_MODCTL         0x800
+#define DEBE_BACKCOLOR      0x804
+#define DEBE_DISSIZE        0x808
+#define DEBE_LAYSIZE0       0x810
+#define DEBE_LAYCOOR0       0x820
+#define DEBE_LAYLINEWIDTH0  0x840
+#define DEBE_LAYFB_L32ADD0  0x850
+#define DEBE_LAYFB_H4ADD    0x860
+#define DEBE_ATTCTL0_0      0x890
+#define DEBE_ATTCTL1_0      0x8a0
+#define DEBE_FMT_RGB565     5
+#define TCON_GCTL           0x000
+#define TCON0_CTL           0x040
+
 #define IH_MAGIC            0x27051956
 #define IH_OS_LINUX         5
 #define IH_ARCH_ARM         2
@@ -113,6 +144,63 @@ static void dso_boot_fail(CPUState *cs, const char *msg)
     cpu_set_pc(cs, AW_SUNIV_SRAM_A_BASE);
 }
 
+static void dso_reg(hwaddr addr, uint32_t v)
+{
+    uint8_t le[4];
+
+    stl_le_p(le, v);
+    dso_write(addr, le, sizeof(le));
+}
+
+/* U-Boot's video_hw_init and logo read, see the top of the file: the
+ * framebuffer's contents (from dso_nand_boot, with the rest of the U-Boot
+ * step) */
+static void dso_uboot_logo(HantekDsoBoot *b)
+{
+    g_autofree uint8_t *fb = g_malloc0(DSO_FB_SIZE);
+
+    if (!spi_nand_read_data(b->nand, DSO_LOGO_PART, fb, DSO_LOGO_SIZE)) {
+        error_report("hantek-dso: SPI-NAND: read logo: ERROR");
+        memset(fb, 0, DSO_FB_SIZE);
+    }
+    dso_write(DSO_FB_ADDR, fb, DSO_FB_SIZE);
+}
+
+/* ... and the display registers. A reset handler of its own, registered
+ * once the machine is complete: reset handlers run in the order they were
+ * registered, and this one must come after the display's own reset, which
+ * clears its registers. */
+static void dso_uboot_lcd(void *opaque)
+{
+    uint64_t dma = DSO_FB_ADDR - AW_SUNIV_DRAM_BASE;  /* DE bus: DRAM at 0 */
+
+    /* backend: layer 0, RGB565, the whole panel; addresses in bits */
+    dso_reg(AW_SUNIV_DEBE_BASE + DEBE_DISSIZE,
+            (DSO_LCD_H - 1) << 16 | (DSO_LCD_W - 1));
+    dso_reg(AW_SUNIV_DEBE_BASE + DEBE_LAYSIZE0,
+            (DSO_LCD_H - 1) << 16 | (DSO_LCD_W - 1));
+    dso_reg(AW_SUNIV_DEBE_BASE + DEBE_LAYCOOR0, 0);
+    dso_reg(AW_SUNIV_DEBE_BASE + DEBE_LAYLINEWIDTH0, DSO_LCD_W * 16);
+    dso_reg(AW_SUNIV_DEBE_BASE + DEBE_LAYFB_L32ADD0, (uint32_t)(dma << 3));
+    dso_reg(AW_SUNIV_DEBE_BASE + DEBE_LAYFB_H4ADD, (uint32_t)(dma >> 29) & 0xf);
+    dso_reg(AW_SUNIV_DEBE_BASE + DEBE_ATTCTL0_0, 0);
+    dso_reg(AW_SUNIV_DEBE_BASE + DEBE_ATTCTL1_0, DEBE_FMT_RGB565 << 8);
+    dso_reg(AW_SUNIV_DEBE_BASE + DEBE_BACKCOLOR, 0);
+    dso_reg(AW_SUNIV_DEBE_BASE + DEBE_MODCTL, BIT(0) | BIT(8));
+    /* timing controller on, no interrupts enabled */
+    dso_reg(AW_SUNIV_TCON_BASE + TCON0_CTL, BIT(31));
+    dso_reg(AW_SUNIV_TCON_BASE + TCON_GCTL, BIT(31));
+}
+
+static void dso_uboot_lcd_register(Notifier *n, void *data)
+{
+    qemu_register_reset(dso_uboot_lcd, NULL);
+}
+
+static Notifier dso_uboot_lcd_notifier = {
+    .notify = dso_uboot_lcd_register,
+};
+
 static void dso_nand_boot(void *opaque)
 {
     HantekDsoBoot *b = opaque;
@@ -127,6 +215,9 @@ static void dso_nand_boot(void *opaque)
     uint8_t hdr[64];
 
     cpu_reset(cs);
+
+    /* board init: the LCD and its logo come up before bootcmd runs */
+    dso_uboot_logo(b);
 
     /* spi_nand read ... (no bad block handling, like the scope's U-Boot) */
     if (!spi_nand_read_data(b->nand, DSO_KERNEL_PART, kbuf, DSO_KERNEL_READ) ||
@@ -349,6 +440,7 @@ static void hantek_dso_init(MachineState *machine)
     boot->cmdline = (machine->kernel_cmdline && machine->kernel_cmdline[0])
                     ? machine->kernel_cmdline : DSO_BOOTARGS;
     qemu_register_reset(dso_nand_boot, boot);
+    qemu_add_machine_init_done_notifier(&dso_uboot_lcd_notifier);
 }
 
 static void hantek_dso_machine_init(MachineClass *mc)
