@@ -307,6 +307,10 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   generated test vectors for UART, I2C, SPI, CAN, LIN, DMX512, 1-Wire, I2S, TDM,
   Manchester and PWM. See
   [docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#decoder-test-vectors).
+* Emulator: `suniv/golden.py` installs the current network kernel and main packages on a
+  fresh copy of the stock dump through the Update menu and copies that image to every
+  instance; `suniv/tools/upkrun.py` installs one package through the Update menu. See
+  [docs/emulator.md](docs/emulator.md#one-current-image-for-every-instance).
 
 ### Fixed
 

@@ -209,6 +209,33 @@ The file list is in alphabetical order. You can also do the same with the VNC ke
 The install log and any backups are written to the virtual stick. Kernel packages refuse
 to run without a stick, as on the scope.
 
+`suniv/tools/upkrun.py` does these steps for one package: it puts the file alone on the
+stick image (the stick is unplugged meanwhile), opens the file list, selects the file and
+starts the update, checking each step on a screenshot. Run it on the PC from `emu/` (it
+needs Pillow and mtools); `--wait` waits for a console line:
+
+```sh
+python3 -I suniv/tools/upkrun.py -i 2 ../out/dso3kb_dsomod_0.9.0.upk --wait 'dsomod-install: Done'
+```
+
+## One current image for every instance
+
+Each instance keeps its own flash image (`build/sunivN/nand.bin`), and with it whatever
+was last installed there. `suniv/golden.py` makes one image with the current packages,
+installed as a user installs them, and copies it to the instances:
+
+```sh
+python3 -I suniv/golden.py make --pkgs ../out   # instance 12: stock dump -> network kernel -> main package
+python3 -I suniv/golden.py use 2 3 4            # build/suniv{2,3,4}/nand.bin <- build/golden/nand.bin
+```
+
+`make` starts a fresh copy of the stock dump as instance 12, installs
+`dso3kb_dsomod_kernel_net.upk` and then the main package through the Update menu
+(`upkrun.py`), waits until dsomod confirms the next start, and keeps the flash as
+`build/golden/nand.bin`; `build/golden/INFO` names the packages and the dsomod version.
+`use` keeps an instance's old image as `nand.bin.prev` and refuses an instance that runs.
+An instance started with `EEPROM=1` keeps its own `eeprom.bin`.
+
 ## Testing a kernel
 
 1. Make a flash image from your own backup and choose your scope's flash chip (above).
