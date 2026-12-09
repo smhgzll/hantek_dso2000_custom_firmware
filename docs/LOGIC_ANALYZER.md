@@ -3,7 +3,8 @@
 dsomod 0.6.0 adds 8 digital channels, D0–D7, to the scope. They come from a cheap USB logic
 analyzer on the front USB port. You can capture, trigger on an edge, decode UART, I2C and
 SPI, and save the capture for sigrok's PulseView. Since 0.8.0 the web page has a Logic tab
-for the same analyzer ([below](#web-page)).
+for the same analyzer ([below](#web-page)). Since 0.9.0 D0–D7 can also be shown in the
+scope's own wave area, under CH1 and CH2 ([below](#d0d7-in-the-scopes-wave-area)).
 
 **Status:** tested in the suniv emulator against a virtual analyzer, and with a real
 "Saleae Logic" clone on a PC and passed through to the emulator (below). Not tried on a
@@ -37,11 +38,10 @@ The analyzer has a screen of its own. While it is open, phoenix (the scope appli
 stopped, as with the dsomod menu; **MENU** (or Exit) closes the screen and phoenix starts
 again with its settings. `dsomod la screen` opens the same screen from a console.
 
-Why not in phoenix's wave area: dsomod's order of preference is a native menu item, then
-drawing over phoenix, then a screen of its own. The entry is a native item. phoenix has
-no hook yet that would let dsomod draw traces into its wave area
-([IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), "Overlay drawing over phoenix"), so
-the traces go on their own screen.
+The screen has all of the analyzer's settings and long captures. For D0–D7 next to CH1
+and CH2 while the scope keeps running, use the lanes in the wave area
+([below](#d0d7-in-the-scopes-wave-area)). The screen turns the lanes off while it is open
+and back on when it closes.
 
 ## The screen
 
@@ -79,6 +79,77 @@ line and "T" on the time axis mark the trigger; times are counted from it.
 
 **Save to USB** writes `dsomod_la_001.sr`, `_002`, … to the USB stick. PulseView opens
 these files (File → Open), as does `sigrok-cli -i`.
+
+## D0–D7 in the scope's wave area
+
+**Decode → (any decode type) → D0-D7 = On**, on the last page of the Decode side menu next
+to Logic Analyzer (or `dsomod la lanes 1` from a console). phoenix keeps running. Up to 8
+lanes are drawn in its wave area, under CH1 and CH2, at phoenix's time base and horizontal
+position. They follow the T/DIV and H-POS knobs, and they keep updating while the scope is
+stopped.
+
+**The lanes are not time-aligned with CH1/CH2.** The analyzer and the scope share no
+clock and no trigger, and the scope cannot see when the analyzer's capture started. So a
+lane edge drawn above or below an analog edge says nothing about which came first. The
+status line over the lanes says so every time: `D0–D7 · 1 MSa/s · not time-aligned with
+CH1/CH2 · D7↓`. What the lanes do share with CH1/CH2 is the time scale (pixels per
+second) and the place of the trigger:
+
+* With an analyzer trigger (the Logic Analyzer screen's Trigger setting, or
+  `dsomod la lanes set trigger`), the analyzer's trigger sample is drawn at the column of
+  phoenix's trigger mark. A small triangle and a dashed line over the lanes mark it.
+* Without one, or when the analyzer's trigger does not come within three screen widths
+  (at least 0.3 s), a capture is shown anyway and the status line says
+  `auto (no D7↓)`. The lanes then show "some recent stretch" of the signals.
+
+Each capture is as long as the wave area is wide (15.4 divisions). The rate is the highest
+of the analyzer's rates that fits 1M samples into that time, up to 1 MSa/s by default
+(`set rate`). If the analyzer stops twice in a row because the scope read too slowly
+(see [below](#sample-rate-and-the-usb-host)), the lanes go one rate lower; after 20 good
+captures they try the next rate up again. At slow time bases a capture takes as long as
+the screen shows, so the lanes update once per screen; they do not roll.
+
+| Drawn | Meaning |
+|---|---|
+| `D0` … `D7` at the left | the lane's channel |
+| a line at the top or bottom of the lane | high or low; a vertical stroke is an edge, a filled column means more than one level in that column |
+| dotted lane | no data for this column (before the capture's first sample, after its last, or no analyzer) |
+| boxes under the lanes | the bytes from the Logic Analyzer screen's decoder (UART, I2C, SPI), up to 96 per capture; a box too narrow for its text is drawn without it |
+| status line, above the lanes | rate, "not time-aligned", the trigger; or what is wrong, in the theme's warning or error colour |
+
+The colours come from the active theme: the lanes get whichever of the theme's run,
+math, accent and text colours is furthest from the CH1 and CH2 colours, the labels the
+dim text colour, the guides the grid colour, the status line the accent, error or run
+colour. Without a theme, the stock colours are used.
+
+Settings (`/etc/dsomod/la.conf`, shared with the Logic Analyzer screen):
+
+```sh
+dsomod la lanes 1                    # on (a background process); 0 = off
+dsomod la lanes status               # what it shows: scope time base, rate, captures
+dsomod la lanes set mask 0f          # only D0..D3 (bit n = Dn)
+dsomod la lanes set height 16        # pixels a lane, 12..50 (default 20)
+dsomod la lanes set place top        # top or bottom of the wave area (default bottom)
+dsomod la lanes set rate 4M          # the highest rate the lanes may use (default 1M)
+dsomod la lanes set trigger 2f,3=1   # as la capture -t; "screen" (default) = the screen's Trigger; "none"
+```
+
+**Sharing the analyzer.** The lanes capture again and again. When the web page's Logic
+tab or `dsomod la capture` wants the analyzer, the lanes cancel their capture and step
+aside (the status line says "paused"); they start again 3 s after the other capture ends.
+The Logic Analyzer screen turns the lanes off while it is open and on again when it
+closes. The lanes are off after each boot.
+
+**Not drawn:** in XY mode (the status line says so), in the zoom view's two halves, in
+phoenix's safe mode, and with any phoenix other than 20250418 (nograb.so checks the
+functions it uses first; [PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#d0d7-lanes-plac)).
+
+How: a background process (`dsomod la lanes run`, `la_lanes.c`) captures and writes, for
+each column of the wave area, which levels each channel had in that column, and the
+decoded bytes, to `/tmp/dsomod-lanes` (`lanes.h`). nograb.so (`pla.c`) reads phoenix's
+time base and position for it and draws the lanes into phoenix's frame just before
+phoenix copies it to the screen, so phoenix's menus stay on top. The menu item is in
+60-dsomod's `usr/share/dsomod/menu.d/62-la.menu`; it runs `dsomod la lanes 0|1`.
 
 ## Sample rate and the USB host
 
@@ -140,7 +211,7 @@ dsomod la decode capture.sr i2c:3:4
 
 Exit status: 0 done, 1 failed (no analyzer, no trigger in time, read too slowly, …),
 2 usage error. One capture runs at a time; while the screen is open, `dsomod la capture`
-refuses to start.
+refuses to start. The D0–D7 lanes step aside for it.
 
 The summary after a capture gives the analyzer, the firmware version, the link speed, the
 trigger position and the number of edges per channel.
@@ -166,15 +237,20 @@ up with the sample rate.
   Click: cursor A, Shift+click: cursor B. Times count from the trigger.
 * **Decode**: three decoders at once, each UART (RX, baud), I2C (SCL, SDA) or SPI (CLK,
   MOSI, MISO, CS, mode). They work as the screen's decoders do; the web page also decodes
-  MISO. The bytes are drawn under their channel and listed in a table: click a row to zoom
-  to it. The table lists the first 1,000; the count above it gives them all.
+  MISO. The web page also has CAN, LIN, DMX512, 1-Wire, I2S/TDM, Manchester and PWM
+  decoders ([WEB_ANALYZER.md](WEB_ANALYZER.md#the-logic-tab-more-decoders)). The bytes
+  are drawn under their channel and listed in a table: click a row to zoom to it. The
+  table lists the first 1,000; the count above it gives them all.
+* **Live**: captures again and again and shows each one, with the capture rate and the
+  dead time ([WEB_ANALYZER.md](WEB_ANALYZER.md#the-logic-tab-live-view)).
 * **Info**: the analyzer, its USB ID, port and link speed, the rate the scope read at, the
   cursors (A and B from the trigger, Δt, 1/Δt), and for each channel the number of edges
   and the mean frequency over the whole capture.
 * The settings and decoders are kept in the browser.
 
 One capture runs at a time on the scope. While the analyzer's screen is open or the
-console captures, the page gets "the analyzer is in use" (`409`). The page needs a
+console captures, the page gets "the analyzer is in use" (`409`). The D0–D7 lanes step
+aside for the page. The page needs a
 network. A WiFi dongle or a wired USB adapter sits on the front port too, so the adapter
 and the analyzer share the port through a hub (see the hub note
 [above](#sample-rate-and-the-usb-host)). Only a network over the back port (`USB_NET`,
@@ -200,7 +276,7 @@ analyzer.
   `logic-1-1`), written to `NAME.part` first and renamed when complete.
 
 Source: `workspace/custom_fw/src/dsomod/la.c` (capture, files), `la_decode.c` (decoders),
-`la_ui.c` (screen); `api_la_get` and `api_la_capture` in `web.c` and the `la` part of
+`la_ui.c` (screen), `la_lanes.c`, `lanes.h` and `pla.c` (the lanes in the wave area); `api_la_get` and `api_la_capture` in `web.c` and the `la` part of
 `web_index.html` (web page). The Decode menu items are in 60-dsomod's
 `usr/share/dsomod/menu.d/60-dsomod.menu`: they run `dsomod native open-la`, which asks the
 dsomod watcher to open the screen, as Utility → dsomod does for the dsomod menu.
@@ -291,6 +367,37 @@ and the SDK.
 * `make test-web`: the DSOL parser, edges, the UART, I2C and SPI decoders, VCD, CRC-32
   and the `.sr` writer.
 
+### Results: D0–D7 lanes (suniv emulator, 2026-12-09)
+
+Tested in the emulator only. `FX2LA=realtime`, the virtual analyzer on the front port
+(high speed), phoenix's default setup (200 µs/div, CH1 sine, CH2 square), the screen's
+trigger D7 falling, I2C decoding.
+
+* **Drawing:** all 8 lanes under CH1/CH2 with their labels, the status line, the trigger
+  mark at column 385 (the middle, as phoenix's), and the I2C bytes `S 00 A5 P` under the
+  lanes (the address box, 22 pixels at this time base, was too narrow for `@50 W` and was
+  drawn without text). The pattern's D0 10 kHz, D1 1 kHz, D2 UART bursts and the SPI
+  chip select on D7 every 500 µs appeared at the right spacing. The lanes' colour (pink
+  in the emulator's theme) differed from CH1 (yellow) and CH2 (teal).
+* **Following phoenix** (time base and position set over SCPI): at 5 µs/div with the
+  trigger 3.3 µs off centre the trigger mark moved to column 418, at 1 ms/div with
+  2 ms to column 285, each where phoenix's own trigger arrow was; the lanes were
+  captured again for the new time base. With the scope stopped, the lanes kept updating
+  without leftovers in the frame.
+* **Rate:** the realtime model overflowed now and then at 1 MSa/s; the lanes went to
+  500 kSa/s after two overflows in a row and back to 1 MSa/s later. The lanes process
+  used about 11 % of the emulated CPU.
+* **Menu:** Decode → LIN, page 2, F4: D0-D7 Off removed the lanes and stopped the
+  process; On started it again (`trig_decode_lin_menu.xml / D0-D7 = 0|1: exit 0` in the
+  menu log). Re-tested at a host load of about 16: phoenix lost key presses shorter than
+  about 400 ms, and the side menu closed when the next key came several seconds later.
+* **No analyzer** (QMP `device_del`): the status line said "D0–D7: no FX2 analyzer on the
+  USB port" in the theme's error colour, with dotted lanes. After `device_add` the lanes
+  loaded fx2lafw again and came back by themselves.
+* **Sharing:** `dsomod la capture -r 1M -n 20000` while the lanes ran took 0.58 s in all
+  and matched the usual summary; the lanes said "paused" and went on afterwards. The
+  Logic Analyzer screen turned the lanes off when it opened and on when it closed.
+
 ### Results with a real analyzer (2026-12-08)
 
 A "24MHz 8CH" clone with the USB ID `0925:3881` (its EEPROM holds only the ID). Its inputs
@@ -338,12 +445,13 @@ sigrok-cli -i /tmp/la.sr --show
 
 ## Not done yet
 
-* D0–D7 in phoenix's own wave area, next to CH1/CH2 (needs a drawing hook into phoenix).
-* Triggering the analog channels from D0–D7, or the other way round.
+* D0–D7 time-aligned with CH1/CH2, and triggering the analog channels from D0–D7 or the
+  other way round. The lanes in the wave area are not aligned.
 * Combined triggers on the screen (the console and the web page have them), protocol
   triggers.
 * MISO on the screen and in `dsomod la decode` (the web page decodes it), 16-bit SPI
   words, 10-bit I2C addresses, UART parity and inverted levels.
-* A live view (capture again and again), on the screen or on the web page.
+* A live view (capture again and again) on the analyzer's own screen (the lanes in the
+  wave area and the web page have one).
 * A live connection for PulseView (sigrok has no network driver for this); the web page
   and the SDK save `.sr` files instead.

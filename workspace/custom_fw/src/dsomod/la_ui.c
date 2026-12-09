@@ -24,7 +24,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#define LA_CONF   CONF_DIR "/la.conf"
 #define MAX_ANN   20000
 
 /* front panel codes (emu/suniv/README.md) */
@@ -536,9 +535,14 @@ int la_screen(void)
     conf_load(&u->cf, MAIN_CONF);
     load_conf(&L);
     L.zoom = 1;
+    /* the lanes in phoenix's wave area use the analyzer too: off while
+     * this screen is open, on again after it */
+    int lanes = lanes_running();
+    if (lanes) lanes_stop(1);
     if (la_lock() < 0) {
         fprintf(stderr, "the analyzer is in use (dsomod la capture)\n");
         klog("la screen: the analyzer is in use");
+        if (lanes) lanes_start();
         return 1;
     }
     phoenix_stop();
@@ -606,5 +610,7 @@ int la_screen(void)
     free(L.ann);
     klog("la screen closed");
     phoenix_start();
+    la_unlock();
+    if (lanes) { fflush(stdout); lanes_start(); }
     return 0;
 }

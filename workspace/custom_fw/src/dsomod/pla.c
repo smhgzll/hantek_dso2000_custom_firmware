@@ -1,0 +1,497 @@
+/* pla.c - nograb.so: the logic analyzer's D0..D7 lanes in phoenix's wave
+ * area, beside CH1 and CH2 (lanes.h; the captures: la_lanes.c).
+ *
+ * Where: phoenix draws each frame of the wave area into the plot's RGB565
+ * frame (plot + 0xac) and copies it to the screen with
+ * anolis_wave_plot_get_canvas_pixcels_rgb565(plot, fb, dst, src), once for
+ * each part of the area that no menu covers. While the scope is stopped
+ * phoenix makes no new frame; it copies the last one again about three
+ * times a second (wave_area_reblit). This wraps that copy: the lanes are
+ * drawn into the frame just before it reaches the screen, so they update
+ * while the scope is stopped too, and phoenix's menus stay on top.
+ *
+ * A frame is drawn on once. pla.c keeps the rows it covers (the backing
+ * store) and a few of the pixels it drew (probes): while the probes still
+ * hold its pixels the frame is the one it drew on; when the analyzer's
+ * lanes change in the meantime, the rows are put back and the lanes drawn
+ * again. A new frame from phoenix has overwritten the probes.
+ *
+ * The lanes are drawn only for the time base they were captured for (the
+ * file says which); the scope's time base and position come from phoenix
+ * 20250418's own getters (horiz_get_timebase_value, horiz_get_position,
+ * horiz_get_mode), each checked first by an FNV-1a hash of its bytes (code
+ * and literal pool). With any other phoenix, or another libanolis copy
+ * function, nothing is drawn; nor in safe mode, nor in XY mode, nor on
+ * plots smaller than 400 x 300 (the zoom view's halves).
+ */
+#define _GNU_SOURCE
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <fcntl.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include "lanes.h"
+#include "theme.h"
+#define DFONTS_IDS_ONLY
+#include "dfonts.h"
+
+#define HIDDEN __attribute__((visibility("hidden")))
+void *phook_real_fn(const char *lib, const char *name) HIDDEN;
+int phook_in_phoenix(void) HIDDEN;
+uint32_t phook_fb(uint32_t rgb) HIDDEN;
+int theme_on(void) HIDDEN;
+int theme_color(int k, uint32_t *fb) HIDDEN;
+int text_put(uint32_t *px, int stride, int x0, int y0, int x1, int y1, int face, const char *s,
+             int x, int base, uint32_t fg) HIDDEN;
+
+#define LOG_FILE  "/tmp/dsomod-lanes.log"
+
+/* libanolis 20250418's wave plot (docs/UI_ARCHITECTURE.md) */
+#define PLOT_MODE 0x00                  /* 0 YT, 1 XY */
+#define PLOT_W    0x9c
+#define PLOT_H    0xa0
+#define PLOT_PIX  0xac                  /* uint16_t *: the RGB565 frame */
+static const uint32_t copy_code[2] = { 0xe92d47f0, 0xe59070ac };   /* push {r4-sl, lr}; ldr r7, [r0, #172] */
+
+/* phoenix 20250418: the horizontal settings' getters (code + literal pool) */
+#define P_TB_FN    0x3e4c0u              /* int64 horiz_get_timebase_value(int main): ps a division */
+#define P_TB_N     136u
+#define P_TB_H     0x574166e1u
+#define P_POS_FN   0x3e768u              /* void horiz_get_position(int64 *ps, int main) */
+#define P_POS_N    40u
+#define P_POS_H    0xf4315e4eu
+#define P_MODE_FN  0x3eb68u              /* int horiz_get_mode(void) */
+#define P_MODE_N   16u
+#define P_MODE_H   0x0acc7a2au
+
+typedef int (*copy_t)(void *, void *, void *, void *);
+typedef int64_t (*tb_t)(int);
+typedef void (*pos_t)(int64_t *, int);
+typedef int (*mode_t_)(void);
+
+static struct {
+    copy_t copy;
+    int ok;                             /* 1: draw; -1: not this libanolis / phoenix */
+    tb_t tb;
+    pos_t pos;
+    mode_t_ mode;
+} A;
+
+static int g_nlog;
+static void plog(const char *fmt, long a, long b)
+{
+    if (g_nlog >= 20) return;
+    char line[128];
+    int n = snprintf(line, sizeof line, fmt, a, b);
+    if (n <= 0) return;
+    if (n > (int)sizeof line - 2) n = (int)sizeof line - 2;
+    line[n++] = '\n';
+    int fd = syscall(SYS_open, LOG_FILE, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    if (fd < 0) return;
+    syscall(SYS_write, fd, line, n);
+    syscall(SYS_close, fd);
+    g_nlog++;
+}
+
+static uint32_t fnv1a(uint32_t at, uint32_t n)
+{
+    const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)at;
+    uint32_t h = 0x811c9dc5u;
+    for (uint32_t i = 0; i < n; i++) h = (h ^ p[i]) * 0x01000193u;
+    return h;
+}
+
+static int api(void)
+{
+    if (A.ok) return A.ok > 0;
+    A.ok = -1;
+    const uint32_t *f = phook_real_fn("libanolis", "anolis_wave_plot_get_canvas_pixcels_rgb565");
+    if (!f || f[0] != copy_code[0] || f[1] != copy_code[1]) { plog("libanolis copy function differs: lanes off", 0, 0); return 0; }
+    if (fnv1a(P_TB_FN, P_TB_N) != P_TB_H || fnv1a(P_POS_FN, P_POS_N) != P_POS_H ||
+        fnv1a(P_MODE_FN, P_MODE_N) != P_MODE_H) { plog("not phoenix 20250418's horizontal getters: lanes off", 0, 0); return 0; }
+    A.tb = (tb_t)(uintptr_t)P_TB_FN;
+    A.pos = (pos_t)(uintptr_t)P_POS_FN;
+    A.mode = (mode_t_)(uintptr_t)P_MODE_FN;
+    A.ok = 1;
+    plog("lanes hook ready", 0, 0);
+    return 1;
+}
+
+static long now_s(void)
+{
+    struct timespec t;
+    if (syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &t)) return 0;
+    return (long)t.tv_sec;
+}
+
+/* ------------------------------------------------------------ the file */
+static lanes_t *g_map;
+static long g_retry;
+
+static lanes_t *lanes_map(long now)
+{
+    if (g_map || now < g_retry) return g_map;
+    g_retry = now + 2;
+    int fd = syscall(SYS_open, LANES_PATH, O_RDWR | O_CLOEXEC);
+    if (fd < 0) return 0;
+    long len = syscall(SYS_lseek, fd, 0, SEEK_END);
+    void *p = len >= (long)sizeof(lanes_t)
+            ? (void *)syscall(SYS_mmap2, 0, sizeof(lanes_t), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0) : MAP_FAILED;
+    syscall(SYS_close, fd);
+    if (p == MAP_FAILED || (unsigned long)p >= (unsigned long)-4096) return 0;
+    lanes_t *l = p;
+    if (l->magic != LANES_MAGIC || l->size != sizeof(lanes_t)) {
+        syscall(SYS_munmap, p, sizeof(lanes_t));
+        plog("lanes file of another version", 0, 0);
+        g_retry = now + 10;
+        return 0;
+    }
+    plog("lanes file mapped", 0, 0);
+    return g_map = l;
+}
+
+/* the analyzer's part, as a consistent copy; 0 if the writer is busy */
+static lanes_la_t g_la;
+static int la_copy(const lanes_t *l)
+{
+    for (int tries = 0; tries < 3; tries++) {
+        uint32_t s = l->la.seq;
+        if (s & 1) continue;
+        __sync_synchronize();
+        memcpy(&g_la, (const void *)&l->la, sizeof g_la);
+        __sync_synchronize();
+        if (l->la.seq == s) return 1;
+    }
+    return 0;
+}
+
+static void scope_publish(lanes_t *l, int w, int h, int xy, int newframe, long now)
+{
+    int64_t pos __attribute__((aligned(8))) = 0;
+    int64_t tb = A.tb(1);
+    A.pos(&pos, 1);
+    int mode = A.mode();
+    lanes_scope_t *s = &l->scope;
+    if (s->tb_ps == tb && s->pos_ps == pos && s->hmode == mode && s->plot_w == w && s->plot_h == h &&
+        s->xy == xy && s->ok == 1 && !newframe && (long)s->alive == now) return;
+    s->seq++;
+    __sync_synchronize();
+    s->tb_ps = tb; s->pos_ps = pos; s->hmode = mode;
+    s->plot_w = w; s->plot_h = h; s->px_div = LANES_PX_DIV; s->xy = xy;
+    s->ok = 1;
+    if (newframe) s->frames++;
+    s->alive = (uint32_t)now;
+    __sync_synchronize();
+    s->seq++;
+}
+
+/* ------------------------------------------------------------ drawing */
+typedef struct { uint16_t *pix; int w, h; } surf16_t;
+
+static inline uint16_t to565(uint32_t c)          /* framebuffer order 0xRRGGBB */
+{
+    return (uint16_t)((c >> 8 & 0xf800) | (c >> 5 & 0x07e0) | (c >> 3 & 0x001f));
+}
+
+static inline uint16_t blend(uint16_t d, uint16_t s, unsigned a)    /* a 0..256 */
+{
+    if (a >= 256) return s;
+    a = (a + 4) >> 3;
+    uint32_t dd = (d | (uint32_t)d << 16) & 0x07e0f81fu, ss = (s | (uint32_t)s << 16) & 0x07e0f81fu;
+    uint32_t m = (dd * (32 - a) + ss * a) >> 5 & 0x07e0f81fu;
+    return (uint16_t)(m | m >> 16);
+}
+
+/* probes: some of the pixels drawn, to know the frame again */
+#define NPROBE 48
+static struct { uint32_t off; uint16_t v; } g_probe[NPROBE];
+static int g_nprobe;
+static unsigned g_pcount;
+
+static inline void put(const surf16_t *s, int x, int y, uint16_t c, unsigned a)
+{
+    if (x < 0 || y < 0 || x >= s->w || y >= s->h) return;
+    uint32_t o = (uint32_t)y * (uint32_t)s->w + (uint32_t)x;
+    uint16_t v = blend(s->pix[o], c, a);
+    s->pix[o] = v;
+    if (++g_pcount % 29 == 0) {                /* spread over what is drawn */
+        int k = g_nprobe < NPROBE ? g_nprobe++ : (int)((g_pcount / 29) % NPROBE);
+        g_probe[k].off = o; g_probe[k].v = v;
+    }
+}
+
+static void fillr(const surf16_t *s, int x, int y, int w, int h, uint16_t c, unsigned a)
+{
+    for (int j = y; j < y + h; j++)
+        for (int i = x; i < x + w; i++) put(s, i, j, c, a);
+}
+
+static void vline(const surf16_t *s, int x, int y0, int y1, uint16_t c, unsigned a)
+{
+    if (y0 > y1) { int t = y0; y0 = y1; y1 = t; }
+    for (int y = y0; y <= y1; y++) put(s, x, y, c, a);
+}
+
+/* text in a dsomod face, through ptext.c's text_put into a coverage
+ * picture (white on black), then blended into the frame in colour c */
+static uint32_t g_tx[24 * 640];
+static int text16(const surf16_t *s, int face, const char *t, int x, int base, uint16_t c, int maxw)
+{
+    int w = text_put(NULL, 0, 0, 0, 0, 0, face, t, 0, 16, 0);
+    if (w <= 0) return 0;
+    if (w > 640) w = 640;
+    if (maxw > 0 && w > maxw) w = maxw;
+    memset(g_tx, 0, sizeof(uint32_t) * 24 * (size_t)w);
+    text_put(g_tx, w, 0, 0, w, 24, face, t, 0, 16, 0xffffffffu);
+    for (int j = 0; j < 24; j++) {
+        int y = base - 16 + j;
+        if (y < 0 || y >= s->h) continue;
+        for (int i = 0; i < w; i++) {
+            unsigned a = g_tx[j * w + i] >> 8 & 0xff;
+            if (a) put(s, x + i, y, c, a + (a >> 7));
+        }
+    }
+    return w;
+}
+
+static int textw(int face, const char *t)
+{
+    int w = text_put(NULL, 0, 0, 0, 0, 0, face, t, 0, 16, 0);
+    return w > 0 ? w : 0;
+}
+
+/* the lanes' colours: until the theme files say how lanes look, the
+ * theme's existing colours (stock: phoenix-like defaults) */
+typedef struct { uint16_t trace, label, guide, accent, warn, err, ok, box, boxtxt, addr; } style_t;
+
+static uint16_t tcol(int k, uint32_t stock)
+{
+    uint32_t fb;
+    if (theme_on() && theme_color(k, &fb)) return to565(fb);
+    return to565(phook_fb(stock));
+}
+
+/* the theme colour least like CH1's and CH2's, so lanes and traces differ */
+static uint16_t distinct(void)
+{
+    static const int cand[] = { TC_RUN, TC_MATH, TC_ACCENT, TC_TEXT };
+    static const uint32_t stock[] = { 0x3ce05a, 0xc070ff, 0xffa040, 0xf0f0f0 };
+    uint32_t c1 = 0xffe363, c2 = 0x38e5ff, fb;
+    if (theme_on() && theme_color(TC_CH1, &fb)) c1 = fb; else c1 = phook_fb(c1);
+    if (theme_on() && theme_color(TC_CH2, &fb)) c2 = fb; else c2 = phook_fb(c2);
+    uint32_t best = 0;
+    long bd = -1;
+    for (int i = 0; i < 4; i++) {
+        uint32_t c = theme_on() && theme_color(cand[i], &fb) ? fb : phook_fb(stock[i]);
+        long d = 1L << 30;
+        for (int k = 0; k < 2; k++) {
+            uint32_t o = k ? c2 : c1;
+            long dr = (long)(c >> 16 & 255) - (long)(o >> 16 & 255), dg = (long)(c >> 8 & 255) - (long)(o >> 8 & 255),
+                 db = (long)(c & 255) - (long)(o & 255), e = dr * dr * 3 + dg * dg * 4 + db * db * 2;
+            if (e < d) d = e;
+        }
+        if (d > bd + bd / 8) { bd = d; best = c; }   /* ties: the earlier (run) */
+    }
+    return to565(best);
+}
+
+static void style(style_t *st)
+{
+    st->trace  = distinct();
+    st->label  = tcol(TC_TEXT_DIM, 0xa8a8a8);
+    st->guide  = tcol(TC_GRID, 0x505050);
+    st->accent = tcol(TC_ACCENT, 0xffa040);
+    st->warn   = tcol(TC_ACCENT, 0xffa040);
+    st->err    = tcol(TC_STOP, 0xff5050);
+    st->ok     = tcol(TC_RUN, 0x3ce05a);
+    st->box    = tcol(TC_PANEL_HI, 0x30405a);
+    st->boxtxt = tcol(TC_TEXT, 0xf0f0f0);
+    st->addr   = tcol(TC_MATH, 0xc070ff);
+}
+
+/* the block the lanes take: rows y0..y1 */
+typedef struct { int n, lane_h, bus, y_status, y_lanes, y_bus, y0, y1; } geo_t;
+
+#define BOTTOM_GAP 32                   /* phoenix's row of measurements */
+#define LABEL_W    24
+#define STATUS_H   15
+#define BUS_H      16
+
+static void geometry(const lanes_la_t *L, int h, geo_t *g)
+{
+    int n = 0;
+    for (int c = 0; c < 8; c++) n += L->mask >> c & 1;
+    int lh = L->lane_h < 12 ? 12 : L->lane_h > 50 ? 50 : L->lane_h;
+    g->n = n; g->lane_h = lh; g->bus = L->bus ? BUS_H : 0;
+    int body = n * lh + g->bus;
+    if (L->place == LN_POS_TOP) {
+        g->y_status = 4;
+        g->y_lanes = g->y_status + STATUS_H;
+    } else {
+        g->y_lanes = h - BOTTOM_GAP - body;
+        g->y_status = g->y_lanes - STATUS_H;
+    }
+    g->y_bus = g->y_lanes + n * lh;
+    g->y0 = g->y_status;
+    g->y1 = g->y_lanes + body;
+    if (g->y0 < 0) g->y0 = 0;
+    if (g->y1 > h) g->y1 = h;
+}
+
+static int ok_data(const lanes_la_t *L, int w, int64_t tb, int64_t pos)
+{
+    return L->ncol == w && L->tb_ps == tb && L->pos_ps == pos && L->x0 >= 0 && L->x1 <= w &&
+           L->x0 < L->x1 && w <= LANES_COLS;
+}
+
+static void draw(const surf16_t *s, const lanes_la_t *L, const geo_t *g, int data)
+{
+    style_t st;
+    style(&st);
+    int w = s->w;
+    /* the status line: what the lanes are, and how they relate to CH1/CH2 */
+    uint16_t sc = L->status_kind == LN_ERR ? st.err : L->status_kind == LN_WARN ? st.warn :
+                  L->status_kind == LN_OK ? st.ok : st.label;
+    char status[sizeof L->status];
+    memcpy(status, L->status, sizeof status);
+    status[sizeof status - 1] = 0;
+    text16(s, DFACE_UI12, status, LABEL_W, g->y_status + 11, sc, w - LABEL_W - 140);
+
+    int row = 0;
+    for (int c = 0; c < 8; c++) {
+        if (!(L->mask >> c & 1)) continue;
+        int ry = g->y_lanes + row * g->lane_h, yh = ry + 3, yl = ry + g->lane_h - 4;
+        char lab[4] = { 'D', (char)('0' + c), 0, 0 };
+        text16(s, DFACE_UI12, lab, 3, (yh + yl) / 2 + 5, st.label, 0);
+        if (data) {
+            int x0 = L->x0 > LABEL_W ? L->x0 : LABEL_W, prev = -1;
+            for (int x = x0; x < L->x1; x++) {
+                int hi = L->hi[x] >> c & 1, lo = L->lo[x] >> c & 1;
+                int lv = hi && lo ? 2 : hi ? 1 : lo ? 0 : -1;
+                if (lv < 0) { prev = -1; continue; }
+                if (lv == 2 || (prev >= 0 && prev != lv)) vline(s, x, yh, yl, st.trace, 256);
+                else put(s, x, lv ? yh : yl, st.trace, 256);
+                if (lv == 1) put(s, x, yh + 1, st.trace, 96);     /* a little weight on the highs */
+                prev = lv == 2 ? -1 : lv;
+            }
+        } else {
+            for (int x = LABEL_W; x < w; x += 4) put(s, x, (yh + yl) / 2, st.guide, 160);
+        }
+        row++;
+    }
+    if (!data) return;
+    /* the decoded bytes, in a row of their own */
+    if (g->bus) {
+        int by = g->y_bus + 1, bh = BUS_H - 2;
+        for (int i = 0; i < L->nann && i < LANES_ANN; i++) {
+            const lanes_ann_t *a = &L->ann[i];
+            int xa = a->x0 < LABEL_W ? LABEL_W : a->x0, xb = a->x1 > w - 1 ? w - 1 : a->x1;
+            if (xb < xa) continue;
+            int mark = a->kind == 2 || a->kind == 3;              /* LA_ANN_START, LA_ANN_STOP */
+            uint16_t bc = a->kind == 4 ? st.err : a->kind == 1 ? st.addr : st.box;
+            char t[sizeof a->text + 1];
+            memcpy(t, a->text, sizeof a->text);
+            t[sizeof a->text] = 0;
+            if (mark) {
+                vline(s, xa, by, by + bh - 1, st.accent, 256);
+                text16(s, DFACE_UI12, t, xa + 2, by + 11, st.accent, 12);
+                continue;
+            }
+            if (xb - xa >= 3) xb--;
+            fillr(s, xa, by, xb - xa + 1, bh, bc, 150);
+            int tw = textw(DFACE_UI12, t);
+            if (tw && xb - xa + 1 >= tw + 2) text16(s, DFACE_UI12, t, (xa + xb + 1 - tw) / 2, by + 11, st.boxtxt, 0);
+        }
+    }
+    /* the analyzer's trigger: a mark over the lanes and a dashed line */
+    if (L->trig_x >= LABEL_W && L->trig_x < w) {
+        int x = L->trig_x, y = g->y_status + 3;
+        for (int k = 0; k < 6; k++) for (int i = -k; i <= k; i++) put(s, x + i, y + 6 - k, st.accent, 256);
+        for (int yy = g->y_lanes; yy < g->y1; yy += 4) vline(s, x, yy, yy + 1, st.accent, 170);
+    }
+}
+
+/* ------------------------------------------------------------ per plot */
+static struct {
+    void *plot;
+    int drawn;                          /* the frame holds our lanes */
+    uint32_t gen;                       /* the lanes data drawn */
+    int y0, y1, w;                      /* rows saved */
+    uint16_t *back;
+    size_t back_n;
+} P;
+
+static int probes_ok(const surf16_t *s)
+{
+    if (!g_nprobe) return 0;
+    uint32_t lim = (uint32_t)s->w * (uint32_t)s->h;
+    for (int i = 0; i < g_nprobe; i++)
+        if (g_probe[i].off >= lim || s->pix[g_probe[i].off] != g_probe[i].v) return 0;
+    return 1;
+}
+
+static void restore(const surf16_t *s)
+{
+    if (P.back && P.w == s->w && P.y1 <= s->h)
+        memcpy(s->pix + P.y0 * s->w, P.back, (size_t)(P.y1 - P.y0) * (size_t)s->w * 2);
+    P.drawn = 0;
+}
+
+static int save(const surf16_t *s, int y0, int y1)
+{
+    size_t n = (size_t)(y1 - y0) * (size_t)s->w;
+    if (n > P.back_n) {
+        if (P.back) syscall(SYS_munmap, P.back, P.back_n * 2);
+        void *m = (void *)syscall(SYS_mmap2, 0, n * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (m == MAP_FAILED || (unsigned long)m >= (unsigned long)-4096) { P.back = 0; P.back_n = 0; return -1; }
+        P.back = m; P.back_n = n;
+    }
+    memcpy(P.back, s->pix + y0 * s->w, n * 2);
+    P.y0 = y0; P.y1 = y1; P.w = s->w;
+    return 0;
+}
+
+static void lanes_frame(void *plot)
+{
+    long now = now_s();
+    lanes_t *l = lanes_map(now);
+    if (!l) return;
+    surf16_t s = { *(uint16_t **)((char *)plot + PLOT_PIX), *(int *)((char *)plot + PLOT_W),
+                   *(int *)((char *)plot + PLOT_H) };
+    if (!s.pix || s.w < 400 || s.h < 300 || s.w > LANES_COLS || s.h > 2048) return;
+    if (plot != P.plot) { P.plot = plot; P.drawn = 0; g_nprobe = 0; plog("wave plot %ld x %ld", s.w, s.h); }
+    int xy = *(int *)((char *)plot + PLOT_MODE) != 0;
+    int intact = P.drawn && probes_ok(&s);
+    if (!intact) P.drawn = 0;
+    scope_publish(l, s.w, s.h, xy, !intact, now);
+
+    int have = la_copy(l);
+    const lanes_la_t *L = &g_la;
+    int want = have && L->show && !xy && (long)(now - L->alive) <= (long)(L->ttl ? L->ttl : 5) && L->mask;
+    int64_t tb = l->scope.tb_ps, pos = l->scope.pos_ps;
+    uint32_t gen = L->seq ^ (L->capture << 1) ^ (uint32_t)tb ^ (uint32_t)(tb >> 32) ^ (uint32_t)pos * 3u;
+    if (intact) {
+        if (want && gen == P.gen) return;          /* already on this frame */
+        restore(&s);
+    }
+    if (!want) return;
+    geo_t g;
+    geometry(L, s.h, &g);
+    if (g.y1 <= g.y0 || save(&s, g.y0, g.y1)) return;
+    g_nprobe = 0; g_pcount = 0;
+    draw(&s, L, &g, ok_data(L, s.w, tb, pos));
+    /* what the probed pixels hold now (later drawing may have covered one) */
+    for (int i = 0; i < g_nprobe; i++) g_probe[i].v = s.pix[g_probe[i].off];
+    P.drawn = g_nprobe > 0;
+    P.gen = gen;
+}
+
+int anolis_wave_plot_get_canvas_pixcels_rgb565(void *plot, void *fb, void *dst, void *src)
+{
+    if (!A.copy) A.copy = (copy_t)phook_real_fn("libanolis", "anolis_wave_plot_get_canvas_pixcels_rgb565");
+    if (plot && phook_in_phoenix() && api()) lanes_frame(plot);
+    return A.copy ? A.copy(plot, fb, dst, src) : -1;
+}

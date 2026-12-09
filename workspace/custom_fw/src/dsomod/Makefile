@@ -11,6 +11,7 @@ OUT     ?= build
 
 SRCS := main.c conf.c fb.c input.c oc.c hw.c ui.c kflash.c colors.c web.c passwd.c scpi.c native.c watchdog.c wave.c gencal.c ntp.c usbkeys.c usbport.c la.c la_decode.c la_ui.c ovl.c logger.c bode.c dsp.c harm.c arb.c features.c curve.c seg.c ext.c plugin.c theme.c netacl.c
 SRCS += splash.c uitheme.c
+SRCS += la_lanes.c
 OBJS := $(SRCS:%.c=$(OUT)/%.o)
 
 all: $(OUT)/dsomod $(OUT)/nograb.so
@@ -21,6 +22,7 @@ $(OUT)/version.stamp: FORCE | $(OUT)
 
 $(OUT)/%.o: %.c dsomod.h ui.h overlay.h font8x16.h theme.h dfonts.h $(OUT)/version.stamp | $(OUT)
 	$(CC) $(CFLAGS) -c $< -o $@
+$(OUT)/la_lanes.o: lanes.h
 
 # the web page, as the C string WEB_HTML
 # (the line @SCPI_LIST@ becomes scpi_cmds.txt: the SCPI tab's Tab completion)
@@ -41,7 +43,8 @@ $(OUT)/dsomod: $(OBJS)
 # @GLIBC_2.4) from libc. -marm: phook.c patches a jump into ARM code.
 SHIM_SRCS := nograb.c phook.c pscpi.c menuext.c povl.c ptheme.c pwave.c ptext.c pdraw.c pui.c pnet.c
 SHIM_SRCS += pspec.c
-$(OUT)/nograb.so: $(SHIM_SRCS) overlay.h font8x16.h theme.h dfonts.h pdraw.h | $(OUT)
+SHIM_SRCS += pla.c
+$(OUT)/nograb.so: $(SHIM_SRCS) overlay.h font8x16.h theme.h dfonts.h pdraw.h lanes.h | $(OUT)
 	$(CC) -O2 -Wall -Wextra -march=armv5te -marm -mfloat-abi=soft -fPIC -shared \
 	  -fno-stack-protector -U_FORTIFY_SOURCE -nostartfiles -o $@ $(SHIM_SRCS)
 	$(STRIP) $@

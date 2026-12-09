@@ -17,6 +17,7 @@
  *       --usb        dsomod_la_NNN.sr on the USB stick
  *       -q           no summary
  *   dsomod la decode FILE ...       UART, I2C, SPI (la_decode.c)
+ *   dsomod la lanes 0|1|status|set  D0..D7 in phoenix's wave area (la_lanes.c)
  *     Exit status 0, 1 error (also: no trigger, read too slowly), 2 usage.
  *
  * How: the analyzers have no firmware of their own. A bare FX2 (04b4:8613)
@@ -361,8 +362,10 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
 
     const la_trig_t *t = &cfg->trig;
     int trig = !trig_none(t);
-    size_t n = cfg->samples, pre = trig ? n * (size_t)cfg->pre_pct / 100 : 0;
+    size_t n = cfg->samples, pre = !trig ? 0 : cfg->pre_samples ? cfg->pre_samples :
+                                   n * (size_t)cfg->pre_pct / 100;
     if (trig && pre >= n) pre = n - 1;
+    int force = 0;                   /* auto: no trigger in auto_ms, the next sample is it */
     size_t have = 0, ring = 0;       /* ring: pre-trigger samples seen (modulo pre) */
     uint64_t seen = 0;
     int triggered = !trig, first = 1;
@@ -387,6 +390,7 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
                 goto stop;
             }
         }
+        if (!triggered && cfg->auto_ms > 0 && (now - t0) * 1000 > cfg->auto_ms) force = 1;
         if (!triggered && cfg->timeout_s > 0 && now - t0 > cfg->timeout_s) {
             snprintf(err, el, "no trigger within %d s", cfg->timeout_s);
             rc = 1;
@@ -423,8 +427,9 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
                 uint8_t s = p[i];
                 if (!triggered) {
                     /* armed once the samples before the trigger are there */
-                    if (!first && seen >= pre && trig_hit(t, prev, s)) {
+                    if (!first && seen >= pre && (force || trig_hit(t, prev, s))) {
                         triggered = 1;
+                        res->forced = !trig_hit(t, prev, s);
                         /* oldest pre-trigger sample first */
                         if (seen > pre) { rev(buf, 0, ring); rev(buf, ring, pre); rev(buf, 0, pre); }
                         have = pre;
@@ -664,15 +669,19 @@ static int cli_progress(void *ctx, int phase, uint64_t got)
 }
 
 /* one user of the analyzer at a time: held until exit (the fd stays open)
- * or until la_unlock() */
-static int la_lock_fd = -1;
+ * or until la_unlock(). The D0..D7 lanes (la_lanes.c) hold it most of the
+ * time; they step aside when asked (lanes_yield). */
+static int la_lock_fd = -1, la_lock_yielded;
 
 int la_lock(void)
 {
     if (la_lock_fd >= 0) return la_lock_fd;
     int f = open(LA_TMP ".lock", O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     if (f < 0) return -1;
-    if (lockf(f, F_TLOCK, 0)) { close(f); return -1; }
+    if (lockf(f, F_TLOCK, 0)) {
+        if (lanes_yield(f)) { close(f); return -1; }
+        la_lock_yielded = 1;
+    }
     return la_lock_fd = f;
 }
 
@@ -681,16 +690,18 @@ int la_lock(void)
 void la_unlock(void)
 {
     if (la_lock_fd >= 0) { close(la_lock_fd); la_lock_fd = -1; }
+    if (la_lock_yielded) { la_lock_yielded = 0; lanes_resume(); }
 }
 
-/* someone holds the analyzer (a capture, the screen); for web.c's status */
+/* someone holds the analyzer (a capture, the screen; not the lanes, which
+ * step aside); for web.c's status */
 int la_busy(void)
 {
     int f = open(LA_TMP ".lock", O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     if (f < 0) return 0;
     int busy = lockf(f, F_TEST, 0) != 0;
     close(f);
-    return busy;
+    return busy && !(lanes_running() && !lanes_paused());
 }
 
 int cmd_la(int argc, char **argv)
@@ -699,9 +710,11 @@ int cmd_la(int argc, char **argv)
     if (argc < 2 || !strcmp(argv[1], "list")) return list();
     if (!strcmp(argv[1], "decode")) return cmd_la_decode(argc - 1, argv + 1);
     if (!strcmp(argv[1], "screen")) return la_screen();
+    if (!strcmp(argv[1], "lanes")) return cmd_la_lanes(argc - 1, argv + 1);
     if (strcmp(argv[1], "capture")) {
         fprintf(stderr, "usage: dsomod la [list] | la screen | la capture [-r RATE] [-n SAMPLES] [-t TRIGGER] [-p PRE%%]\n"
                         "                 [-w SECONDS] [-o FILE.sr|.vcd|.csv|.bin|-] [--usb] [-q]\n"
+                        "       dsomod la lanes 0|1|status|set KEY VALUE\n"
                         "       dsomod la decode FILE [-r RATE] uart:CH[:BAUD] | i2c:SCL:SDA | spi:CLK:MOSI[:CS[:MODE]]\n");
         return 2;
     }

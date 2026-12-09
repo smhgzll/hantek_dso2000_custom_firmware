@@ -1,0 +1,57 @@
+# The FX2 logic analyzer's items in phoenix's Decode menus (nograb.so
+# menuext.c; format: docs/NATIVE_UI_INTEGRATION.md). phoenix has one Decode
+# menu file per type, so each item is in all five.
+
+# Decode > D0-D7: the analyzer's eight channels as lanes in the wave area,
+# beside CH1 and CH2, while the scope keeps running (dsomod la lanes;
+# docs/LOGIC_ANALYZER.md). They are not time-aligned with CH1/CH2 (no
+# common clock or trigger), and the screen says so.
+item
+menu = trig_decode_uart_menu.xml
+type = choose
+text = D0-D7
+units = Off,On
+values = 0,1
+state = /tmp/dsomod-lanes.state SHOWN
+default = 0
+exec = /usr/bin/dsomod la lanes {}
+
+item
+menu = trig_decode_lin_menu.xml
+type = choose
+text = D0-D7
+units = Off,On
+values = 0,1
+state = /tmp/dsomod-lanes.state SHOWN
+default = 0
+exec = /usr/bin/dsomod la lanes {}
+
+item
+menu = trig_decode_can_menu.xml
+type = choose
+text = D0-D7
+units = Off,On
+values = 0,1
+state = /tmp/dsomod-lanes.state SHOWN
+default = 0
+exec = /usr/bin/dsomod la lanes {}
+
+item
+menu = trig_decode_spi_menu.xml
+type = choose
+text = D0-D7
+units = Off,On
+values = 0,1
+state = /tmp/dsomod-lanes.state SHOWN
+default = 0
+exec = /usr/bin/dsomod la lanes {}
+
+item
+menu = trig_decode_iic_menu.xml
+type = choose
+text = D0-D7
+units = Off,On
+values = 0,1
+state = /tmp/dsomod-lanes.state SHOWN
+default = 0
+exec = /usr/bin/dsomod la lanes {}

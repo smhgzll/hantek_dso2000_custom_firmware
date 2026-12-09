@@ -187,6 +187,25 @@ int la_parse_decoder(const char *s, la_dec_cfg_t *c)
     return -1;
 }
 
+/* the decoder the Logic Analyzer screen set (la.conf); the lanes use it too */
+void la_dec_from_conf(const conf_t *c, la_dec_cfg_t *d)
+{
+    memset(d, 0, sizeof *d);
+    d->miso = -1;
+    d->uart_ch = (int)conf_int(c, "UART_CH", 2) & 7;
+    d->baud = (uint32_t)conf_int(c, "BAUD", 115200);
+    if (d->baud < 50) d->baud = 115200;
+    d->scl = (int)conf_int(c, "SCL", 3) & 7;
+    d->sda = (int)conf_int(c, "SDA", 4) & 7;
+    d->clk = (int)conf_int(c, "CLK", 5) & 7;
+    d->mosi = (int)conf_int(c, "MOSI", 6) & 7;
+    d->cs = (int)conf_int(c, "CS", 7);
+    if (d->cs < -1 || d->cs > 7) d->cs = -1;
+    d->spi_mode = (int)conf_int(c, "SPI_MODE", 0) & 3;
+    d->proto = (int)conf_int(c, "PROTO", 0);
+    if (d->proto < 0 || d->proto > LA_DEC_SPI) d->proto = LA_DEC_OFF;
+}
+
 /* our own .sr (stored entries) or raw samples */
 static uint8_t *load(const char *path, uint32_t *n, uint32_t *rate, char *err, size_t el)
 {

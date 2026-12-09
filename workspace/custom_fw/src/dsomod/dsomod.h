@@ -227,11 +227,14 @@ typedef struct {
     uint32_t rate, samples;
     int pre_pct, timeout_s;              /* timeout_s 0: wait for the trigger forever */
     la_trig_t trig;
+    uint32_t pre_samples;                /* > 0: samples before the trigger (instead of pre_pct) */
+    int auto_ms;                         /* > 0: no trigger this long: take the next sample (res.forced) */
 } la_cfg_t;
 typedef struct {
     uint32_t n, trig;                    /* samples, index of the trigger sample */
     int triggered, high_speed;
     int stopped;                         /* the analyzer stopped: read too slowly */
+    int forced;                          /* auto_ms ran out: the trigger sample is not a trigger */
     unsigned fw_major, fw_minor, revid;
     double secs_read, read_rate;         /* samples/s, from the first to the last transfer */
     uint64_t bytes_read;
@@ -257,6 +260,13 @@ int  la_busy(void);                      /* another process holds it */
 void la_unlock(void);                    /* free it before exit (the web, after a capture) */
 int  cmd_la(int argc, char **argv);
 int  la_screen(void);                    /* la_ui.c */
+int  cmd_la_lanes(int argc, char **argv);   /* la_lanes.c: D0..D7 in phoenix's wave area */
+int  lanes_running(void);
+int  lanes_start(void);
+int  lanes_stop(int quiet);
+int  lanes_yield(int lock_fd);           /* la_lock(): ask the lanes to step aside */
+void lanes_resume(void);                 /* la_unlock(): they may go on in 3 s */
+int  lanes_paused(void);
 
 /* ------------------------------------------------------------------ la_decode.c */
 enum { LA_DEC_OFF, LA_DEC_UART, LA_DEC_I2C, LA_DEC_SPI };
@@ -277,6 +287,8 @@ typedef struct {
 int  la_decode(const la_dec_cfg_t *c, const uint8_t *buf, uint32_t n, uint32_t rate,
                la_ann_t *out, int max, char *err, size_t el);
 int  la_parse_decoder(const char *s, la_dec_cfg_t *c);   /* "uart:2:115200" ... */
+void la_dec_from_conf(const conf_t *c, la_dec_cfg_t *d); /* la.conf: the screen's decoder */
+#define LA_CONF CONF_DIR "/la.conf"          /* the Logic Analyzer screen's and the lanes' settings */
 int  cmd_la_decode(int argc, char **argv);
 
 /* ------------------------------------------------------------------ usbkeys.c */

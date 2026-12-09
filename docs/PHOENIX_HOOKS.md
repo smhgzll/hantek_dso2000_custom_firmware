@@ -59,6 +59,7 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | `anolis_get_wave_plot_persistence_color_by_chn` | ptheme.c | Display > Persist's earlier traces: the channel colour mixed towards the theme's background | no theme, or the channel's colour not in the theme |
 | `anolis_wave_plot_waves` | pwave.c | lets libanolis draw the traces into a scratch frame, then draws the same samples anti-aliased on the real frame ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md#traces-pwavec)) | renderer Stock; XY mode, a draw callback, extra display-type parameters: that frame |
 | `anolis_wave_plot_persist_reset` | pwave.c | clears dsomod's persistence with phoenix's | always passes through |
+| `anolis_wave_plot_get_canvas_pixcels_rgb565` | pla.c | before phoenix's copy of the wave area to the screen: draws the logic analyzer's D0–D7 lanes into the plot's RGB565 frame, once per frame ([below](#d0d7-lanes-plac)) | no lanes process running; the copy function's or phoenix's getters' checks fail; XY mode; plot smaller than 400 × 300 or wider than 1024; safe mode |
 | `anolis_canvas_draw_string_ex` | ptext.c | draws the string anti-aliased with dsomod's faces ([FONTS.md](FONTS.md)), into the canvas or the wave plot's RGB565 frame; pui.c picks the colour or a card | renderer Stock; another font, a line break, a character the faces lack, a canvas with another draw-one-byte function |
 | `anolis_canvas_get_extent` | ptext.c | the width of a string in dsomod's face, so phoenix centres and aligns for it | as above |
 | `anolis_canvas_get_char_extent` | ptext.c | the width of one character in dsomod's face, so libanolis breaks toast, dialog and text view lines for it | as above |
@@ -118,6 +119,40 @@ its own size: a `nograb.so` from another version draws nothing rather than the w
 panels. A panel is drawn only while
 its writer keeps stamping it (`ttl` seconds), so a writer that dies leaves nothing on the
 screen. `/tmp/dsomod-overlay.log` gets at most 20 lines about what the hook found.
+
+## D0–D7 lanes (pla.c)
+
+`dsomod la lanes` ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#d0d7-in-the-scopes-wave-area))
+draws the analyzer's channels into the same RGB565 frame as the overlay, but in the copy
+function `anolis_wave_plot_get_canvas_pixcels_rgb565` itself, just before phoenix's copy.
+While the scope is stopped phoenix makes no new frames and copies the last one again about
+three times a second; drawing in the copy keeps the lanes current then too. The copy runs
+once per part of the wave area that no menu covers, so pla.c draws only once per frame:
+it keeps the rows it covers (a backing store) and up to 48 of the pixels it drew. While
+those pixels are unchanged the frame is the one it drew on; if the lanes changed
+meanwhile, it puts the rows back and draws again. A new frame from phoenix has replaced
+those pixels.
+
+The lanes process needs phoenix's time base and horizontal position. pla.c calls
+phoenix 20250418's getters on the UI thread, in the copy hook:
+
+| Address | What it is | Size | FNV-1a 32 |
+|---|---|---|---|
+| `0x3e4c0` | `horiz_get_timebase_value(1)`: picoseconds a division, int64 | 136 bytes | `0x574166e1` |
+| `0x3e768` | `horiz_get_position(int64 *ps, 1)`: the screen's middle from the trigger, picoseconds (the output must be 8-byte aligned) | 40 bytes | `0xf4315e4e` |
+| `0x3eb68` | `horiz_get_mode()` | 16 bytes | `0x0acc7a2a` |
+
+Before the first call, the hash of each whole function (code and literal pool) must match,
+and the copy function must start with the words above. If anything differs, the lanes
+stay off and phoenix is not affected. The wave area is 50 pixels a division, and the
+trigger is at column `width / 2 − position / time base × 50`.
+
+pla.c and the lanes process share `/tmp/dsomod-lanes` (`lanes.h`): one part written by
+pla.c (time base, position, plot size, a frame counter), one by the lanes process (per
+column of the wave area, which levels each channel had; the decoded bytes; the status
+line). Each part has a sequence counter, so neither reads a half-written part. A part is
+used only while its writer keeps stamping it. `/tmp/dsomod-lanes.log` gets at most 20 lines
+about what the hook found.
 
 ## Calls into phoenix (pscpi.c)
 
@@ -188,6 +223,8 @@ item is left out of Utility and nothing is called; the other menu items still wo
 | `/tmp/dsomod-safe-mode` | watchdog | read at startup: safe mode (above) |
 | `/tmp/dsomod-overlay` | `dsomod overlay`, the measurement logger, the Bode plot, Math → Harmonics, `dsomod arb` (`ovl.c`) | mapped read-only by povl.c: what to draw in the wave area |
 | `/tmp/dsomod-overlay.log` | povl.c | at most 20 lines: hook state, plot sizes |
+| `/tmp/dsomod-lanes` | `dsomod la lanes run` (`la_lanes.c`) and pla.c | mapped read-write by both: the D0–D7 lanes, phoenix's time base and position |
+| `/tmp/dsomod-lanes.log` | pla.c | at most 20 lines: hook state |
 | `/tmp/dsomod-theme/` | ptheme.c | phoenix's skin file with the theme's colours |
 | `/tmp/dsomod-wave.stats`, `/tmp/dsomod-theme.stats` | pwave.c, ptheme.c | timings ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) |
 | `/tmp/dsomod-text.log` | ptext.c | with `/tmp/dsomod-text-debug`: each distinct string once, who drew it |
@@ -205,6 +242,7 @@ item is left out of Utility and nothing is called; the other menu items still wo
 | colors | `dsomod colors reset`, then restart phoenix |
 | dsomod's graphics engine | Display > Renderer = Stock, or `dsomod theme engine stock` (live) |
 | themes | `dsomod theme set stock` (phoenix restarts) |
+| D0–D7 lanes | Decode → D0-D7 = Off, or `dsomod la lanes 0` |
 | network SCPI | stop the network (`dsomod-net disable`); the thread still waits on its socket but nothing connects |
 
 ## Adding a hook
