@@ -36,7 +36,8 @@ $(OUT)/web.o: web.c web_tls.h $(OUT)/web_html.h dsomod.h $(OUT)/version.stamp | 
 
 # HTTPS for dsomod web (web_tls.c): BearSSL (MIT; ../bearssl, docs/licenses/BearSSL.txt),
 # as a static library, so only the parts in use are linked in
-BEARSSL ?= ../bearssl
+# (../bearssl from src/dsomod; the container's path for builds elsewhere, such as mkagent's)
+BEARSSL ?= $(firstword $(wildcard ../bearssl /work/custom_fw/src/bearssl) ../bearssl)
 OBJS += $(OUT)/web_tls.o
 BR_SRCS := $(sort $(wildcard $(BEARSSL)/src/*.c $(BEARSSL)/src/*/*.c))
 BR_OBJS := $(BR_SRCS:$(BEARSSL)/src/%.c=$(OUT)/bearssl/%.o)
