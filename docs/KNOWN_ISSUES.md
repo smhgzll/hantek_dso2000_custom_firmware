@@ -28,8 +28,12 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
 
 * Tested in the emulator only. Whether the real keypad reports a key that is already held
   when the FPGA starts is not known; hold Help until the boot menu shows.
-* A power cut while a kernel or device tree is written still needs FEL
-  ([RECOVERY.md](RECOVERY.md)).
+* A power cut while a kernel is written: the kept kernel can be booted from U-Boot's
+  prompt on the internal UART ([RECOVERY.md](RECOVERY.md#booting-the-kept-kernel)).
+  That UART command was not tried, because the emulator does not run U-Boot. Without a
+  UART, and for the device tree, it still needs FEL.
+* No kernel is kept when the upper 3 MiB of the kernel partition have a bad block.
+  `dsomod kernel info` says whether there is one.
 
 ## Watchdog
 

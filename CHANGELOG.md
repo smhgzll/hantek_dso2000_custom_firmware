@@ -127,6 +127,14 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   while the scope starts for a boot menu (normal / safe mode); a `dsomod_safe` file on a USB
   stick also gives safe mode. `dsomod safe`, `dsomod boot`; a blocking boot script is
   stopped. See [docs/RECOVERY.md](docs/RECOVERY.md#safe-mode-and-the-boot-menu).
+* **Kept kernel** (anti-brick): before `dsomod kernel flash` writes a kernel (kernel
+  packages, restore package), it keeps a kernel that booted in the upper 3 MiB of the
+  kernel partition, which U-Boot does not read. The scope's own kernel stays there once it
+  is there. If a new kernel does not boot, the kept one boots from U-Boot's prompt on the
+  internal UART. A kernel package then repairs the partition: the flasher accepts a
+  damaged kernel when the kept one is valid. `dsomod kernel info` shows it. The UART step
+  was not tried, because the emulator does not run U-Boot. See
+  [docs/RECOVERY.md](docs/RECOVERY.md#booting-the-kept-kernel).
 * **Apps menu**: Utility → **Apps** (page 2) opens one side menu with Logic Analyzer, Bode
   Plot, Harmonics, Logger, Log Every, Quick Save and dsomod, and phoenix's Return. phoenix
   keeps running behind it, and its menu keys and page memory work as in its own

@@ -38,6 +38,9 @@ What follows from this:
   cut off and fails U-Boot's checksum test, and the scope does not boot.
 - U-Boot does not skip bad blocks while reading. A bad block in those 3 MiB stops the
   boot.
+- dsomod uses the other 3 MiB for a kept copy of a kernel that booted
+  ([RECOVERY.md](RECOVERY.md#booting-the-kept-kernel)). It can be booted from U-Boot's
+  prompt on the internal UART.
 - The kernel must be a uImage: ARM, Linux, type kernel, not compressed by U-Boot, load
   and entry address 0x80008000.
 - The DTB comes from its own partition (0xD00000). dsomod does not touch it.
@@ -229,18 +232,24 @@ and `out/dso3kb_dsomod_kernel_stock.upk` (writes the original kernel back).
    6 MiB.
 3. Checks the new image again (the same checks as at build time).
 4. Refuses if the 3 MiB that U-Boot reads contain a bad block.
-5. Refuses if the current kernel is not a valid uImage. If it is already the same image,
-   it reports "already installed" and stops.
+5. Refuses if the current kernel is not a valid uImage, unless the kept kernel (step 7)
+   is valid: that is the case after booting the kept kernel from the UART, and then the
+   damaged kernel gets no backup. If the current kernel is already the same image, it
+   reports "already installed" and stops.
 6. Backs up the current kernel, and reads each backup back to check it:
    - every time to the stick: `dsomod_backup/kernel/<serial>_<date>_kernel.uImage`;
    - once to the scope: `/data/dsomod/kernel_orig.uImage` (or
      `/etc/dsomod/kernel_orig.uImage` if `/data` is not mounted). This copy is not made
      when the running kernel is already a dsomod kernel, so it always holds the original.
-7. Erases the 3 MiB, writes the new image, reads it back and compares it byte by byte,
+7. Keeps a kernel that booted in the upper 3 MiB of the partition, which U-Boot does not
+   read. Once the scope's own kernel is there, it stays; otherwise the kernel being
+   replaced is copied there and read back. If the copy fails, the install goes on without
+   it. See [RECOVERY.md](RECOVERY.md#booting-the-kept-kernel).
+8. Erases the 3 MiB, writes the new image, reads it back and compares it byte by byte,
    then checks its checksum.
-8. If anything fails, it tries once more. If that fails too, it writes the old kernel
+9. If anything fails, it tries once more. If that fails too, it writes the old kernel
    back.
-9. Ignores interrupt and hang-up signals while it writes.
+10. Ignores interrupt and hang-up signals while it writes.
 
 The result is shown on the screen and saved as `dsomod_kernel.log` on the stick and
 `/etc/dsomod/kernel_install.log` on the scope:
@@ -278,6 +287,10 @@ kernel that would not boot on the scope does not boot there either. See
 
 Only the kernel partition changed, so the rest of the scope (serial number,
 calibration, settings) is untouched. Writing a working kernel back is enough.
+
+If you can open the case and have a 3.3 V serial adapter, first boot the kept kernel from
+U-Boot's prompt and install a kernel package from it
+([RECOVERY.md](RECOVERY.md#booting-the-kept-kernel)). Otherwise use FEL:
 
 1. Leave the front USB port empty and connect the back USB port to a PC. Hold the key
    named in Hantek's recovery instructions while you switch the scope on and release it

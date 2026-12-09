@@ -276,6 +276,93 @@ static void protect(void)
     signal(SIGINT, SIG_IGN);  signal(SIGTERM, SIG_IGN); signal(SIGQUIT, SIG_IGN);
 }
 
+/* ------------------------------------------------------------------ fallback copy
+ * U-Boot loads only the first 3 MiB of the 6 MiB partition and nothing reads
+ * the upper half. Before a new kernel is written, a kernel that booted is kept
+ * there. If the new one does not boot, the kept one can be started from the
+ * U-Boot prompt on the internal UART (docs/RECOVERY.md, "Booting the kept
+ * kernel"), with the boot command's first read moved by 3 MiB:
+ *   spi_nand probe 0 40000000; spi_nand read 80500000 1200000 300000;
+ *   spi_nand read 80c00000 d00000 5000; bootm 80500000 - 80c00000
+ * A kept kernel that is not a dsomod build (the scope's own) is never replaced;
+ * otherwise the kernel being replaced is kept. Best effort: if the copy cannot
+ * be written, the flash goes on. The lower half, which U-Boot reads, is not
+ * touched while the copy is written. */
+#define KCOPY_OFF   UBOOT_KERNEL_MAX         /* in the partition */
+#define KPART_FLASH 0xF00000u                /* partition offset in the flash (boot command) */
+
+/* the kept kernel, checked as bootable; NULL with err "none" when erased */
+static uint8_t *copy_read(mtd_t *m, uimg_t *h, char *err, size_t el)
+{
+    uint8_t hb[64];
+    if (mtd_read(m, KCOPY_OFF, hb, 64)) { snprintf(err, el, "read failed: %s", strerror(errno)); return NULL; }
+    int blank = 1;
+    for (int i = 0; i < 64; i++) if (hb[i] != 0xff) blank = 0;
+    if (blank) { snprintf(err, el, "none"); return NULL; }
+    if (uimg_header(hb, h, err, el)) return NULL;
+    if (h->total > KPART_SIZE - KCOPY_OFF) { snprintf(err, el, "bad image size %u", h->size); return NULL; }
+    uint8_t *b = malloc(h->total);
+    if (!b) { snprintf(err, el, "out of memory"); return NULL; }
+    if (mtd_read(m, KCOPY_OFF, b, h->total)) { snprintf(err, el, "read failed: %s", strerror(errno)); free(b); return NULL; }
+    if (uimg_check(b, h->total, h, 1, 1, err, el)) { free(b); return NULL; }
+    return b;
+}
+
+static int copy_erase(mtd_t *m, uint32_t len)
+{
+    for (uint32_t off = KCOPY_OFF; off < KCOPY_OFF + len; off += m->mi.erasesize) {
+        struct erase_info_user e = { off, m->mi.erasesize };
+        if (ioctl(m->fd, MEMERASE, &e)) { say("  erase 0x%x failed: %s", off, strerror(errno)); return -1; }
+    }
+    return 0;
+}
+
+static void keep_copy(mtd_t *m, const uint8_t *cur, const uimg_t *ch)
+{
+    char err[200]; uimg_t kh;
+    uint8_t *k = copy_read(m, &kh, err, sizeof err);
+    if (k && kh.total == ch->total && !memcmp(k, cur, ch->total)) {
+        say("fallback copy at 0x%x already holds the current kernel", KCOPY_OFF);
+        free(k); return;
+    }
+    if (k && !uimg_is_dsomod(&kh)) {
+        uimg_describe("fallback copy kept (the scope's own kernel)", &kh);
+        free(k); return;
+    }
+    free(k);
+    if (uimg_check(cur, ch->total, &kh, 1, 1, err, sizeof err)) {
+        say("no fallback copy: the current kernel could not be booted from it (%s)", err);
+        return;
+    }
+    if (KCOPY_OFF % m->mi.erasesize) { say("no fallback copy: odd erase block size"); return; }
+    for (uint32_t off = KCOPY_OFF; off < m->mi.size; off += m->mi.erasesize) {
+        loff_t o = off;                                  /* U-Boot reads all of it, raw */
+        int r = ioctl(m->fd, MEMGETBADBLOCK, &o);
+        if (r < 0 && errno == EOPNOTSUPP) break;
+        if (r > 0) { say("no fallback copy: bad block at 0x%x", off); return; }
+    }
+    uint32_t plen = round_up(ch->total, m->mi.writesize), elen = round_up(plen, m->mi.erasesize);
+    uint8_t *pad = malloc(plen), *rb = malloc(plen);
+    const char *why = NULL;
+    if (!pad || !rb) { why = "out of memory"; goto out; }
+    memset(pad, 0xff, plen); memcpy(pad, cur, ch->total);
+    say("keeping the current kernel as a fallback copy at 0x%x", KCOPY_OFF);
+    if (copy_erase(m, elen)) { why = "erase failed"; goto out; }
+    for (uint32_t off = 0; off < plen; off += m->mi.writesize) {
+        ssize_t w = pwrite(m->fd, pad + off, m->mi.writesize, KCOPY_OFF + off);
+        if (w != (ssize_t)m->mi.writesize) { say("  write 0x%x failed: %s", KCOPY_OFF + off, w < 0 ? strerror(errno) : "short"); why = "write failed"; goto out; }
+    }
+    if (mtd_read(m, KCOPY_OFF, rb, plen)) why = "read back failed";
+    else if (memcmp(rb, pad, plen)) why = "verify mismatch";
+out:
+    if (why) {
+        say("fallback copy FAILED (%s) - going on without it", why);
+        if (pad && rb) copy_erase(m, m->mi.erasesize);   /* no half copy with a valid header */
+    } else
+        say("fallback copy written and verified (%u bytes, flash 0x%x)", ch->total, KPART_FLASH + KCOPY_OFF);
+    free(pad); free(rb);
+}
+
 static int k_info(const char *dev)
 {
     mtd_t m; char err[200], bl[200];
@@ -290,6 +377,14 @@ static int k_info(const char *dev)
         uimg_describe("current image", &h);
         say("U-Boot reads %u bytes: %s", UBOOT_KERNEL_MAX, h.total <= UBOOT_KERNEL_MAX ? "fits" : "DOES NOT FIT");
     }
+    uimg_t kh; uint8_t *k = copy_read(&m, &kh, err, sizeof err);
+    if (!k) say("fallback copy at 0x%x: %s", KCOPY_OFF, strcmp(err, "none") ? err : "none (erased)");
+    else {
+        uimg_describe("fallback copy", &kh);
+        say("  boot it from the U-Boot prompt: spi_nand probe 0 40000000; spi_nand read 80500000 %x 300000;"
+            " spi_nand read 80c00000 d00000 5000; bootm 80500000 - 80c00000", KPART_FLASH + KCOPY_OFF);
+    }
+    free(k);
     free(b); close(m.fd);
     return b ? 0 : 1;
 }
@@ -359,15 +454,29 @@ static int k_flash(const char *file, const char **bk, int nbk, const char *bk_on
     if (bad) { say("REFUSED: %d bad block(s) in the area U-Boot reads:%s", bad, bl); goto refuse; }
 
     uint8_t *cur = mtd_read_image(&m, &ch, err, sizeof err);
-    if (!cur) { say("REFUSED: current kernel is not a valid uImage (%s) - wrong partition?", err); goto refuse; }
-    uimg_describe("current image", &ch);
-    if (ch.total == nh.total && !memcmp(cur, img, nh.total)) {
-        say("this kernel is already installed - nothing to do");
-        free(cur); free(img); close(m.fd); return 0;
+    int damaged = !cur;
+    if (damaged) {
+        /* booted from the fallback copy on the UART (docs/RECOVERY.md): the copy
+         * shows this is the kernel partition, and it is what a failed write
+         * puts back */
+        char e2[200];
+        cur = copy_read(&m, &ch, e2, sizeof e2);
+        if (!cur) { say("REFUSED: current kernel is not a valid uImage (%s) - wrong partition?", err); goto refuse; }
+        say("current image: DAMAGED (%s)", err);
+        uimg_describe("fallback copy", &ch);
+        say("the fallback copy is valid, so this is the kernel partition: going on; if the write fails, the copy is written back");
+    } else {
+        uimg_describe("current image", &ch);
+        if (ch.total == nh.total && !memcmp(cur, img, nh.total)) {
+            say("this kernel is already installed - nothing to do");
+            free(cur); free(img); close(m.fd); return 0;
+        }
     }
-    for (int i = 0; i < nbk; i++)
+    if (damaged && (nbk || bk_once)) say("no backup: the current kernel is damaged");
+    for (int i = 0; !damaged && i < nbk; i++)
         if (do_backup(&m, bk[i], 0)) { say("REFUSED: backup failed"); free(cur); goto refuse; }
-    if (bk_once && do_backup(&m, bk_once, 1)) { say("REFUSED: backup failed"); free(cur); goto refuse; }
+    if (!damaged && bk_once && do_backup(&m, bk_once, 1)) { say("REFUSED: backup failed"); free(cur); goto refuse; }
+    if (!damaged) keep_copy(&m, cur, &ch);
 
     say("writing new kernel - do NOT power off");
     int rc = 0;

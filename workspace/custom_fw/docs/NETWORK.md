@@ -400,9 +400,10 @@ USBTMC from a PC while the network function is in.
 2. Finds the partition named `kernel` in `/proc/mtd`; it must be 6 MiB, NAND and writable.
 3. Checks the new image: uImage magic, header+data CRC, ARM/Linux/kernel/uncompressed, load=entry=0x80008000, name `Linux-5.2.0-licheepi-nano…`, **≤ 3 MiB**.
 4. **Refuses** if there is a bad block in the 3 MiB that U-Boot reads.
-5. Refuses if the current kernel is not a valid uImage; if it is already the same kernel, reports "already installed".
+5. Refuses if the current kernel is not a valid uImage (unless the kept kernel of step 6a is valid, as after booting it from the UART); if it is already the same kernel, reports "already installed".
 6. Backup: `USB/dsomod_backup/kernel/<serial>_<date>_kernel.uImage` (every time) and
    `/data/dsomod/kernel_orig.uImage` (only once; not written if the running kernel is dsomod's, whose name has `+net`). The backups are read back and verified.
+6a. Keeps a kernel that booted in the upper 3 MiB of the partition (U-Boot does not read it): the scope's own kernel stays once it is there, otherwise the kernel being replaced is copied and read back. It can be booted from the UART ([RECOVERY.md](../../../docs/RECOVERY.md#booting-the-kept-kernel)). If the copy fails, the install goes on.
 7. Erases the 3 MiB, writes, **reads back and compares byte by byte**, then checks the CRC once more.
 8. On an error → tries once more → if it still fails, writes the old kernel back (code 2). If that also fails (code 3),
    it **does not reboot** and starts the scope application again (so that the update can be retried).

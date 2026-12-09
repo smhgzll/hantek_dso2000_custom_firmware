@@ -30,7 +30,7 @@ easy to fix and which need a PC.
 | Phoenix's Update menu | a stick and a working phoenix | the uninstall, restore and kernel packages |
 | The factory reset daemon (`35-factory-reset-daemon`, off by default) | the power switch | damaged phoenix UI settings: switch on and off 3 times within 10 s at the second logo |
 | USB console or SSH | a PC and a USB cable to the back port (the `10-usb-console` mod), or the network kernel and WiFi | any problem in the root file system while Linux still boots |
-| U-Boot prompt on the internal UART | opening the case and a 3.3 V serial adapter | booting with another kernel command line (for example `init=/bin/sh`); see below |
+| U-Boot prompt on the internal UART | opening the case and a 3.3 V serial adapter | a kernel that does not boot: [boot the kept kernel](#booting-the-kept-kernel); booting with another kernel command line (for example `init=/bin/sh`); see below |
 | FEL | a PC, `sunxi-fel`, `fastboot`, Hantek's platform-tools | anything, if FEL knows the scope's flash chip; see [kernel.md](kernel.md#if-the-scope-does-not-boot). Probably **not** on newer scopes with the GD5F1GQ5UExxG chip |
 
 ## Safe mode and the boot menu
@@ -149,7 +149,7 @@ use the same layout.
 | `mtd0` boot | 0x0000000 | 3 MiB | boot0 (SPL), U-Boot at 0xD000, first logo at 0x200000 | never |
 | `mtd1` cache | 0x0300000 | 10 MiB | not mounted by the firmware in the emulator | never |
 | `mtd2` dtb | 0x0D00000 | 2 MiB | device tree (12004 bytes, the rest erased) | the restore package (in development) |
-| `mtd3` kernel | 0x0F00000 | 6 MiB | uImage; U-Boot reads only the first 3 MiB | the kernel packages and the restore package |
+| `mtd3` kernel | 0x0F00000 | 6 MiB | uImage; U-Boot reads only the first 3 MiB. The other 3 MiB hold the [kept kernel](#booting-the-kept-kernel) | the kernel packages and the restore package |
 | `mtd4` rootfs | 0x1500000 | 79 MiB | UBI, one UBIFS volume: Linux, `/dso` (phoenix), `/cache` (model, calibration), `/data` (saved setups), `/etc/dsomod` | every package |
 | `mtd5` data | 0x6400000 | 28 MiB | not mounted by the firmware in the emulator | never |
 
@@ -183,7 +183,8 @@ and `run`. It has no command to load a file over the serial line, USB or an SD c
 (none of `loadb`, `loady`, `usb`, `fatload` with a device, `fastboot` or `md`/`mw` were
 found in the binary). So the UART cannot bring in a new kernel. It can:
 
-- boot a kernel that is somewhere else on the flash, if there is one;
+- boot the kernel that `dsomod kernel flash` keeps in the upper half of the kernel
+  partition ([Booting the kept kernel](#booting-the-kept-kernel));
 - boot the normal kernel with another command line, for example
   `setenv bootargs "$bootargs init=/bin/sh"` and then `run bootcmd`. This gives a root
   shell on the UART before any init script runs, which can fix a broken `/etc/inittab`
@@ -192,6 +193,53 @@ found in the binary). So the UART cannot bring in a new kernel. It can:
 U-Boot checks for a key on the UART once (`bootdelay=0`). Send characters while you switch
 the scope on to get the prompt. None of the UART steps was tried: the emulator does not
 run U-Boot.
+
+### Booting the kept kernel
+
+`dsomod kernel flash` writes every kernel: the kernel packages and the restore package
+use it. Before it writes a new kernel, it keeps a kernel that booted in the upper 3 MiB
+of the kernel partition. U-Boot does not read that half.
+
+- If the upper half already holds a kernel that is not a dsomod build (the scope's own
+  kernel), that kernel stays.
+- Otherwise the kernel being replaced is copied there, read back and compared.
+- If that area has a bad block, or the copy fails, the copy is left out with a message
+  and the new kernel is still written. Only the upper half is written while the copy is
+  made, so a power cut at that moment does not touch the kernel that U-Boot reads.
+
+`dsomod kernel info` shows the kept kernel and the command to boot it.
+
+If the scope stops at the first logo after a kernel was written ([U1](#unbootable), U5,
+or a new kernel that does not start), get U-Boot's `=>` prompt on the UART (see above).
+Then type the boot command, with the kernel read from flash address 0x1200000 instead of
+0xF00000:
+
+```text
+spi_nand probe 0 40000000; spi_nand read 80500000 1200000 300000; spi_nand read 80c00000 d00000 5000; bootm 80500000 - 80c00000
+```
+
+This boots the kept kernel once. U-Boot's settings cannot be changed, so the next start
+reads the damaged kernel again. While the scope runs, install a kernel package from the
+USB stick as usual: the stock kernel package, or the network kernel package.
+`dsomod kernel flash` finds a damaged kernel at the start of the partition and a valid
+kept kernel above it. It takes that as proof that it has the right partition, writes the
+new kernel without a backup of the damaged one, and writes the kept kernel back if the
+write fails. Without a valid kept kernel it refuses, as before.
+
+The scope's own kernel has no network ([kernel.md](kernel.md#why-the-kernel-had-to-change)),
+so while it runs, Wi-Fi and SSH do not work.
+
+Tested in the emulator:
+
+- the copy, the three cases above, and the check of the whole partition from the host;
+- booting the 3 MiB that this command loads (the kept stock kernel booted, and phoenix
+  started);
+- after the first erase block of the kernel was erased, as after a power cut: the
+  network kernel was written over it and booted;
+- with both halves erased, the write was refused.
+
+The UART command itself was not tried, because the emulator does not run U-Boot. Nothing
+was tried on a real scope.
 
 ### Linux
 
@@ -232,11 +280,11 @@ safety work). The [test results](#worst-case-tests) are at the end.
 
 | # | What goes wrong | What happens | Before | Safety work |
 |---|---|---|---|---|
-| U1 | Power cut while a kernel package writes the kernel (`dsomod kernel flash`) | The first 3 MiB are partly erased or written; U-Boot stops with `Bad Data CRC` at the first logo | Not prevented; the window is the erase, write and read-back time. **FEL** | Test the cut in the emulator and say what FEL needs (item 6) |
+| U1 | Power cut while a kernel package writes the kernel (`dsomod kernel flash`) | The first 3 MiB are partly erased or written; U-Boot stops with `Bad Data CRC` at the first logo | Not prevented; the window is the erase, write and read-back time. **FEL** | **done**: a kernel that booted is kept in the upper 3 MiB first; it boots from the **UART**, then a kernel package repairs the partition ([Booting the kept kernel](#booting-the-kept-kernel); not tried on a real scope). Still to do: test the cut in the emulator and say what FEL needs (item 6) |
 | U2 | The kernel write fails while the scope runs | `kflash` tries again, then writes the old kernel back and reads it back | Detected. Exit code 3 (CRITICAL) if the old kernel could not be written back: the scope stays up, so install the stock kernel package before switching off. **No tools**, if done before the power goes off | none |
 | U3 | A kernel that does not know the flash chip (#127, an old network kernel on a GD5F1GQ5UExxG scope) | Kernel panic: cannot mount the root file system | Prevented: `mkpkg.sh` refuses a network kernel that lacks one of #156's 15 flash chips, and it was booted in the emulator with each chip. If it happens anyway: **FEL** | none |
 | U4 | A kernel larger than 3 MiB, or a bad block in the 3 MiB U-Boot reads | U-Boot's checksum fails | Prevented: checked at build time and again by `kflash` before it writes | none |
-| U5 | Power cut while the restore package writes the kernel or (in development) the device tree | as U1 | as U1. **FEL** | Test (item 6) |
+| U5 | Power cut while the restore package writes the kernel or (in development) the device tree | as U1 | as U1. **FEL** | **done** for the kernel, as U1; not for the device tree. Test (item 6) |
 | U6 | The boot loader partition | | Prevented: no dsomod code writes `mtd0` | none |
 | U7 | UBIFS damaged by a power cut | UBIFS recovers its journal at the next mount | Prevented by UBIFS. Single files can still come back empty: see B4 | none |
 | U8 | `/etc/inittab` emptied by a power cut. `10-usb-console`'s install and uninstall edit it with `sed -i`, and `dsomod usbport` rewrites it. Neither syncs the new file before the rename | init runs nothing: no phoenix, no console. UBIFS writes file data some seconds after the rename, so a cut in that window can leave an empty file | Not prevented. **UART** (`init=/bin/sh`) or **FEL** | Sync before every rename of a boot file; check the new file before the rename (item 4) |
@@ -279,8 +327,10 @@ safety work). The [test results](#worst-case-tests) are at the end.
 
 - **Anything that breaks the kernel or device tree partition while it is being written
   (U1, U5).** U-Boot has no second kernel and its environment cannot be changed, so the
-  scope cannot fall back by itself. Only FEL helps, and FEL may not know newer scopes'
-  flash chip.
+  scope cannot fall back by itself. For the kernel, the
+  [kept kernel](#booting-the-kept-kernel) can be booted by hand on the UART, which means
+  opening the case. For the device tree, and without a UART, only FEL helps, and FEL may
+  not know newer scopes' flash chip.
 - **Packages from other people (B14).** phoenix runs every `dso3kb_*.upk` as root.
 - **Hardware faults** (a dead flash chip, a failed FPGA) are outside dsomod.
 
