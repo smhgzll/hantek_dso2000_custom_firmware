@@ -14,6 +14,36 @@ menu shows under Network. The command line tool takes it from `--password`, from
 
 The scope locks out an address for 30 s after a few wrong passwords.
 
+## HTTPS
+
+When the scope has HTTPS on ([WEB_API.md](../../../docs/WEB_API.md#https)), give the host
+as `https://...` and the SHA-256 fingerprint of the scope's certificate. Read the
+fingerprint on the scope itself (`dsomod web --cert` on its console or over SSH), not over
+the network you want to protect:
+
+```python
+s = Scope("https://192.168.1.50", password="...",
+          fingerprint="56:F7:B1:BC:...:8D:6A")   # 64 hex digits, colons optional
+```
+
+The module then takes only the certificate with that fingerprint and raises `ScopeError`
+for any other (a different scope, a new certificate, or someone in between). It does not
+check the certificate's issuer or names: the fingerprint is the check. Without a
+fingerprint, an `https://` host gets Python's normal checks: a certificate from a CA your
+system trusts, or one in the file given as `cafile=`.
+
+```text
+dsomod_web.py https://192.168.1.50 fingerprint        # what the scope shows: compare it
+dsomod_web.py https://192.168.1.50 --fingerprint 56:F7:... scpi ":TIMebase:SCALe?"
+```
+
+On the command line the fingerprint can also come from the `DSOMOD_FINGERPRINT`
+environment variable. With HTTP redirected to HTTPS on the scope, an `http://` host gets
+`ScopeError` 301 naming the `https://` address. The module does not follow redirects, so
+a redirect cannot lead it to an address it did not check. That `http://` request has
+already sent the password in clear, though: give `https://` from the start.
+`ScpiSocket` (port 5025) stays plain text.
+
 ## From Python
 
 ```python

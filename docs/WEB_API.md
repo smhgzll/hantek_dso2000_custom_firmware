@@ -30,15 +30,15 @@ tested on a real scope.**
 * A request may be at most 16 KB, headers and body together (`431`/`413`).
 * Errors come back as `text/plain` with a one-line message and the status code shown
   below.
-* Plain HTTP: the password and the data cross the network readably. See
-  [SECURITY.md](SECURITY.md).
+* Plain HTTP by default: the password and the data cross the network readably. Optional
+  [HTTPS](#https) encrypts them. See [SECURITY.md](SECURITY.md).
 
 ## Endpoints
 
 | Request | Answer |
 |---|---|
 | `GET /` | the web page |
-| `GET /api/status` | JSON: `model`, `version`, `serial`, `features` (the [experimental features](EXPERIMENTAL.md) that are on), `net_allow` (the `NET_ALLOW` list in use, empty = everyone), `uptime`, `net`, `phoenix`, `scpi`, `scpi_port`, `default_password`. It includes the serial number |
+| `GET /api/status` | JSON: `model`, `version`, `serial`, `features` (the [experimental features](EXPERIMENTAL.md) that are on), `net_allow` (the `NET_ALLOW` list in use, empty = everyone), `https` ([below](#https); `null` when off), `uptime`, `net`, `phoenix`, `scpi`, `scpi_port`, `default_password`. It includes the serial number |
 | `GET /api/screen?h=HASH` | the screen, run-length coded ([below](#screen)); `204` when it still has hash `HASH` |
 | `POST /api/key` | `k=NAME&n=COUNT&hold=MS`: a front panel key or knob ([names](#keys)) |
 | `POST /api/scpi` | `c=COMMAND`: one SCPI command through phoenix's own parser; the raw answer (`X-SCPI-Ms` header: how long it took) |
@@ -350,3 +350,120 @@ emulated scope through QEMU's user network and podman, from the PC's own address
   PC was refused.
 * A changed `network.conf` applied to the next connection, without a restart.
 * `/api/status` gave `net_allow` as the list in use, and `""` without one.
+
+## HTTPS
+
+Off by default. The web server (`dsomod web`) serves the same page and API over TLS when
+it is started with `-t PORT` (443 is usual). With `-r` as well, a request on port 80 from
+another host gets `301` (`308` for a POST) to the same path on `https://`, before any
+password is asked for. Requests from the scope itself (`127.0.0.1`) are not redirected.
+dsomod-net starts the web server; how its settings turn HTTPS on is in
+[NETWORK.md](../workspace/custom_fw/docs/NETWORK.md).
+
+Everything else is as on port 80: the same login, `NET_ALLOW`, the lock-out after wrong
+passwords (counted for the browser's own address), and the same answers. SCPI over TCP
+(port 5025) stays plain text.
+
+**Certificate.** The scope uses, in this order:
+
+1. your own: `/etc/dsomod/https/own.crt` (the certificate, PEM or DER; a chain in order,
+   the server's first) and `/etc/dsomod/https/own.key` (its private key, PEM or DER,
+   RSA or EC; mode 600). If one of the two is there but they cannot be used (no key in
+   the file, a key of another certificate), the server says why in its log and runs
+   without HTTPS; it does not fall back to its own.
+2. its own: an EC P-256 key (`/etc/dsomod/https/key.der`, mode 600) and a self-signed
+   certificate (`cert.der`) that it makes on first use, in about a second. The
+   certificate names the scope's host name, `<host name>.local` and the addresses it had
+   then; it is valid from 2024 to the year 9999, so a wrong clock does not matter.
+
+A browser warns about a self-signed certificate. Before you accept it, compare the SHA-256
+fingerprint the browser shows with the one the scope gives on its console or over SSH:
+
+```text
+# dsomod web --cert
+certificate: self-made (/etc/dsomod/https/cert.der)
+key:         EC
+chain:       1 certificate(s)
+SHA-256:     56:F7:B1:BC:...:8D:6A
+```
+
+`dsomod web --cert --new` makes a new key and certificate (for example after a change of
+host name); the web server uses it from its next start. `/api/status` gives
+`"https": {"port", "redirect", "cert" ("own" or "self-made"), "sha256", "this" (this
+request came over HTTPS)}`, and the page's Info tab shows the port and the fingerprint
+(a fingerprint read over the connection it is meant to check proves nothing; read it on
+the scope).
+
+**Python:** `Scope("https://192.168.1.50", pw, fingerprint="56:F7:...")` accepts only the
+certificate with that SHA-256 and raises `ScopeError` for any other. Without a fingerprint
+the certificate must pass Python's normal checks (`cafile=` names a file of trusted
+certificates). See [the SDK](../workspace/sdk/python/README.md#https).
+
+**How it works** ([`web_tls.c`](../workspace/custom_fw/src/dsomod/web_tls.c),
+[BearSSL](https://www.bearssl.org/), MIT, in `workspace/custom_fw/src/bearssl`,
+[licence](licenses/BearSSL.txt)): the web server accepts the connection itself (its
+`NET_ALLOW` check, its client table with the browser's address), makes a socket pair,
+keeps one end as an ordinary plain-text client and passes the TCP socket and the other
+end to one TLS process (`dsomod-tls`). That process runs every TLS connection in one
+`poll()` loop with BearSSL's engine and keeps one session cache, so a browser's further
+connections resume the session instead of a full handshake. If it ends, the web server
+starts it again 2 s later. TLS 1.2 only, ECDHE (X25519 or P-256) with
+ChaCha20-Poly1305 first (the ARM926 has no AES instructions), then AES-GCM; no
+renegotiation. No HSTS header: with a self-signed certificate it could lock browsers out.
+
+Limits and costs:
+
+* Each TLS connection takes 28 KB of RAM in the TLS process (BearSSL's context, a 16.7 KB
+  input buffer for a full TLS record, an 8 KB output buffer). The TLS process keeps at
+  most 24 connections and ends the one idle the longest when a 25th comes. The web
+  server's own limit of 8 clients at once applies to HTTP and HTTPS together, as before.
+  Measured: 0.7 MB RSS for the idle TLS process, 0.8 MB at most with six connections.
+* A slow or stuck handshake does not hold anything else up: the TLS process handles all
+  connections in one non-blocking loop, and port 80 and SCPI (5025) do not go through it
+  at all. A connection that has not sent a complete request within 30 s (the web
+  server's idle limit) is closed, handshake or not; the TLS process then ends it within
+  3 s. A handshake's key exchange holds the TLS process for its duration (about 0.2 s
+  in the emulator with the EC key), so a flood of new connections slows HTTPS, not
+  port 80.
+* The private key never leaves the scope: no API answer, log line or `--cert` output
+  contains it; the key file the scope makes is mode 600 in a mode 700 directory.
+* The `dsomod` binary grows by 88 KB (BearSSL is linked as a static library, so only
+  the parts in use are in it).
+
+### HTTPS: tested in the emulator
+
+2026-12-09, suniv emulator (instance 6, `USBNET=1`), at a host load of 15 to 17. The
+emulator forwards only ports 22, 80 and 5025, so the test ran `dsomod web -p 80 -s 0
+-t 5025 -r` (HTTPS on 5025).
+
+* The scope made its key and certificate on `dsomod web --cert`. OpenSSL read it as
+  version 3, `ecdsa-with-SHA256`, `O = dsomod, CN = phoenix`, 2024 to 9999,
+  `CA:FALSE`, key usage digital signature, extended key usage server authentication,
+  `DNS:phoenix.local, DNS:phoenix, IP Address:10.0.2.15`; `openssl verify` with it as its
+  own trust anchor: OK. `curl --cacert` with that certificate connected to
+  `https://phoenix.local` without `-k`.
+* `openssl s_client`: TLS 1.2, `ECDHE-ECDSA-CHACHA20-POLY1305`; `-reconnect`: the next
+  five connections `Reused` (session resumption).
+* A full handshake took 0.19 to 0.27 s with the EC key and 0.54 to 0.57 s with an own
+  RSA-2048 key (`ECDHE-RSA-CHACHA20-POLY1305`), in the emulator.
+* The page (285 KB, not compressed): 1.0 to 1.2 s over HTTP, 1.9 to 3.4 s over HTTPS.
+  Six downloads at once for 40 s: 24 pages; meanwhile `:TIMebase:SCALe?` answered in
+  0.46 s on average (0.33 s without them), at most 1.42 s.
+* Headless Chrome (certificate accepted) on `https://`: the live screen (87 screen
+  requests in 15 s), `/api/scpi`, `/api/wave`, and the Info tab's HTTPS rows.
+* `-r`: `GET` on port 80 from the PC → `301` with `Location: https://127.0.0.1:5025/...`
+  (path and query kept), `POST` → `308`; from `127.0.0.1` (an SSH tunnel) → `200`.
+* Five different wrong passwords over HTTPS from `127.0.0.1` → `429` for the 6th
+  request, as over HTTP; the PC's address was not locked by that. (From the PC the count
+  never reached 5 while the PC's browser tab kept logging in successfully: a good login
+  from an address clears its count, as on port 80.)
+* Own certificates: RSA-2048 and EC P-384 pairs from OpenSSL (PEM, PKCS#8 keys) were
+  taken, `--cert` gave the same SHA-256 as `openssl x509 -fingerprint`; an RSA
+  certificate with an EC key, and with the key of another RSA certificate, were refused
+  ("of different types", "does not belong to the certificate").
+* Python: `fingerprint()` and `Scope(..., fingerprint=...)` read `/api/status`, SCPI and
+  a record; a wrong fingerprint and no fingerprint (self-signed) were refused; an
+  `http://` host with `-r` on gave `ScopeError` 301 naming the `https://` address.
+* `kill -9` of the TLS process: a new one 2 s later, and the next request answered.
+  Stopping the web server ended the TLS process too. The normal start (no `-t`) answered
+  `"https": null`.

@@ -1,6 +1,7 @@
 /* web.c - the scope in a browser: live screen, front panel, display colours.
  *
- *   dsomod web [-p PORT] [-s SCPI_PORT] [-P PIDFILE]
+ *   dsomod web [-p PORT] [-s SCPI_PORT] [-t HTTPS_PORT [-r]] [-P PIDFILE]
+ *   dsomod web --cert [--new]
  *
  * Started by dsomod-net (mod 70-network) once the scope has an address, so it
  * only runs with the network kernel. One process, poll() loop, no threads;
@@ -37,12 +38,21 @@
  *         capture with la.c, sent as runs; the page's Logic tab).
  * SCPI over TCP: port 5025 (-s, 0 = off), the raw socket protocol of LAN
  *         instruments (VISA "TCPIP::<ip>::5025::SOCKET"): commands end in
- *         '\n', every non-empty answer is sent back followed by '\n'. No
- *         password, like any instrument; factory commands are swapped for an
- *         undefined header (error -113 in :SYSTem:ERRor?, no answer). One
- *         child process per connection (at most 8), killed with the server.
+ *         '\n', every non-empty answer is sent back followed by '\n'. An
+ *         optional password (scpi.c, :SYSTem:PASSword); factory commands are
+ *         swapped for an undefined header (error -113 in :SYSTem:ERRor?, no
+ *         answer). One child process per connection (at most 8), killed with
+ *         the server.
+ * HTTPS:  -t PORT (0 = off, the default): the same page and API over TLS
+ *         (web_tls.c, BearSSL). Accepted here like port 80; the encryption
+ *         runs in one TLS process, which gets each connection's socket and
+ *         one end of a socket pair; the other end is the client here (with
+ *         the browser's address). -r: requests on port 80 from other hosts
+ *         are sent to https:// instead (301/308). dsomod web --cert shows the
+ *         certificate's SHA-256 (--new: make a new self-signed one).
  * Access: NET_ALLOW (netacl.c): a connection from an address that is not
- *         on the list is closed right after accept(), on port 80 and 5025.
+ *         on the list is closed right after accept(), on port 80, 5025 and
+ *         the HTTPS port (before any TLS byte).
  * Auth:   HTTP Basic, user "admin", the password in /etc/dsomod/web_password
  *         (shown in the menu's Network screen; SSH user "admin" has the same
  *         one, see passwd.c). POSTs also need the header "X-DSO: 1", which a
@@ -78,6 +88,7 @@
 #include <linux/fb.h>
 #include <linux/input.h>
 #include "web_html.h"                 /* WEB_HTML: web_index.html */
+#include "web_tls.h"
 
 #define NET_STATUS        "/tmp/dsomod-net/status"
 #define MAX_CLIENTS 8
@@ -370,6 +381,7 @@ typedef struct {
     size_t outlen, outpos, outcap;
     int keep;
     int handed;                       /* a child process answers: just close */
+    int tls;                          /* came in over HTTPS (through the TLS process) */
     long long last;
 } client_t;
 
@@ -380,6 +392,10 @@ static int g_ls = -1, g_sls = -1;     /* HTTP, SCPI TCP listeners */
 static pid_t g_kid[MAX_KIDS];
 static pid_t g_tkid[MAX_SCPI_TCP];
 static int g_sport;                   /* SCPI TCP port listening, 0 = none */
+static int g_tls_ls = -1, g_tls_ctl = -1;   /* HTTPS listener, the TLS process's hand-over socket */
+static int g_tport, g_redirect;       /* HTTPS port (0 = off); -r: port 80 sends browsers there */
+static pid_t g_tls_pid;
+static long long g_tls_next;          /* when to start the TLS process again */
 static void client_close(client_t *c);
 
 static int out_put(client_t *c, const void *p, size_t n)
@@ -696,6 +712,12 @@ static void api_status(client_t *c)
     char allow[512];
     net_allow_text(allow, sizeof allow);
     sb_add(&s, ",\"net_allow\":"); sb_str(&s, allow);
+    if (g_tls_ls >= 0) {
+        sb_add(&s, ",\"https\":{\"port\":%d,\"redirect\":%s,\"cert\":", g_tport, g_redirect ? "true" : "false");
+        sb_str(&s, tls_source());
+        sb_add(&s, ",\"sha256\":"); sb_str(&s, tls_fingerprint());
+        sb_add(&s, ",\"this\":%s}", c->tls ? "true" : "false");
+    } else sb_add(&s, ",\"https\":null");
     sb_add(&s, ",\"uptime\":%ld,\"phoenix\":%s,\"scpi\":%s,\"scpi_port\":%d,\"net\":{", (long)up,
            proc_running("phoenix") ? "true" : "false", scpi_available() ? "true" : "false", g_sport);
     f = fopen(NET_STATUS, "r");
@@ -1179,6 +1201,8 @@ static void child_setup(int keep)
     prctl(PR_SET_PDEATHSIG, SIGTERM);          /* the server is gone: so are we */
     if (g_ls >= 0) close(g_ls);
     if (g_sls >= 0) close(g_sls);
+    if (g_tls_ls >= 0) close(g_tls_ls);
+    if (g_tls_ctl >= 0) close(g_tls_ctl);
     for (int i = 0; i < MAX_CLIENTS; i++) if (g_cl[i].fd >= 0 && g_cl[i].fd != keep) close(g_cl[i].fd);
     if (g_kbd >= 0) { close(g_kbd); g_kbd = -1; }
 }
@@ -1213,7 +1237,32 @@ static void kids_reap(void)
     while ((p = waitpid(-1, NULL, WNOHANG)) > 0) {
         for (int i = 0; i < MAX_KIDS; i++) if (g_kid[i] == p) g_kid[i] = 0;
         for (int i = 0; i < MAX_SCPI_TCP; i++) if (g_tkid[i] == p) g_tkid[i] = 0;
+        if (p == g_tls_pid) {
+            fprintf(stderr, "web: https: the TLS process ended; again in 2 s\n");
+            g_tls_pid = 0;
+            if (g_tls_ctl >= 0) { close(g_tls_ctl); g_tls_ctl = -1; }
+            g_tls_next = now_ms() + 2000;
+        }
     }
+}
+
+/* the TLS process (web_tls.c): one for all HTTPS connections */
+static void tls_spawn(void)
+{
+    int sv[2];
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv)) { g_tls_next = now_ms() + 2000; return; }
+    pid_t p = fork();
+    if (p == 0) {
+        child_setup(-1);
+        close(sv[0]);
+        prctl(PR_SET_NAME, "dsomod-tls");
+        tls_worker(sv[1]);
+        _exit(0);
+    }
+    close(sv[1]);
+    if (p < 0) { close(sv[0]); g_tls_next = now_ms() + 2000; return; }
+    fcntl(sv[0], F_SETFL, O_NONBLOCK);
+    g_tls_pid = p; g_tls_ctl = sv[0];
 }
 
 /* ------------------------------------------------------------ SCPI over TCP */
@@ -1720,6 +1769,36 @@ static void api_la_capture(client_t *c, char *body)
     free(buf);
 }
 
+/* -r: a request on port 80 goes to the same place on https:// (308 keeps a
+ * POST a POST); the host as the browser named it, without its port */
+static void redirect_https(client_t *c, const char *method, const char *path, const char *query, const char *hdrs)
+{
+    char host[96] = "", loc[300], extra[400];
+    const char *h = hdr_get(hdrs, "Host");
+    size_t n = 0;
+    if (h && *h == '[') {                              /* [v6]:port */
+        while (h[n] && h[n] != ']' && n < sizeof host - 2) n++;
+        if (h[n] == ']') n++;
+    } else while (h && h[n] && h[n] != ':' && h[n] != '\r' && h[n] != '\n' && n < sizeof host - 1) n++;
+    if (h) memcpy(host, h, n);
+    host[n] = 0;
+    for (size_t i = 0; i < n; i++)
+        if (!(isalnum((unsigned char)host[i]) || strchr(".-[]:", host[i]))) { host[0] = 0; break; }
+    if (!host[0]) {                                    /* no usable Host: this socket's address */
+        struct sockaddr_in a; socklen_t al = sizeof a;
+        if (getsockname(c->fd, (struct sockaddr *)&a, &al) || !inet_ntop(AF_INET, &a.sin_addr, host, sizeof host))
+            snprintf(host, sizeof host, "dsomod.local");
+    }
+    char port[8] = "";
+    if (g_tport != 443) snprintf(port, sizeof port, ":%d", g_tport);
+    snprintf(loc, sizeof loc, "https://%s%s%.150s%s%.100s", host, port, path, query ? "?" : "", query ? query : "");
+    for (char *q = loc; *q; q++) if (*q == '\r' || *q == '\n') *q = 0;
+    snprintf(extra, sizeof extra, "Location: %s\r\n", loc);
+    int get = !strcmp(method, "GET") || !strcmp(method, "HEAD");
+    const char *m = "this scope answers on https:// only\n";
+    reply(c, get ? 301 : 308, get ? "Moved Permanently" : "Permanent Redirect", "text/plain", m, strlen(m), extra);
+}
+
 /* one complete request in c->in (headers end at hend, body follows) */
 static void handle(client_t *c, char *hend, int blen)
 {
@@ -1737,6 +1816,10 @@ static void handle(client_t *c, char *hend, int blen)
     const char *conn = hdr_get(hdrs, "Connection");
     c->keep = !(conn && !strncasecmp(conn, "close", 5)) && strstr(sp2 + 1, "HTTP/1.1");
 
+    if (g_redirect && g_tls_ls >= 0 && !c->tls && (ntohl(c->ip) >> 24) != 127) {
+        redirect_https(c, method, path, query, hdrs);  /* before the login: no password in clear */
+        return;
+    }
     if (fail_blocked(c->ip)) { reply_text(c, 429, "Too Many Requests", "wait 30 s\n"); c->keep = 0; return; }
     load_password();
     const char *cred = hdr_get(hdrs, "Authorization");
@@ -1854,14 +1937,23 @@ static void on_crash(int s)
 
 int cmd_web(int argc, char **argv)
 {
-    int port = 80, sport = 5025;
+    int port = 80, sport = 5025, tport = 0, redir = 0, cert = 0, renew = 0;
     const char *pidfile = NULL;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-p") && i + 1 < argc) port = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-s") && i + 1 < argc) sport = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-t") && i + 1 < argc) tport = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-r")) redir = 1;
+        else if (!strcmp(argv[i], "--cert")) cert = 1;
+        else if (!strcmp(argv[i], "--new")) renew = 1;
         else if (!strcmp(argv[i], "-P") && i + 1 < argc) pidfile = argv[++i];
-        else { fprintf(stderr, "usage: dsomod web [-p PORT] [-s SCPI_PORT, 0 = off] [-P PIDFILE]\n"); return 2; }
+        else {
+            fprintf(stderr, "usage: dsomod web [-p PORT] [-s SCPI_PORT, 0 = off] [-t HTTPS_PORT, 0 = off [-r]] [-P PIDFILE]\n"
+                            "       dsomod web --cert [--new]   the HTTPS certificate (--new: make a new self-signed one)\n");
+            return 2;
+        }
     }
+    if (cert) return tls_cert_cmd(renew);
     signal(SIGPIPE, SIG_IGN);
     signal(SIGTERM, on_term);
     signal(SIGINT, on_term);
@@ -1884,16 +1976,36 @@ int cmd_web(int argc, char **argv)
     }
     fcntl(ls, F_SETFL, O_NONBLOCK);
     if (sport > 0 && sport < 65536 && sport != port && (g_sls = scpi_tcp_listen(sport)) >= 0) g_sport = sport;
+    if (tport > 0 && tport < 65536 && tport != port && tport != g_sport) {
+        char err[200];
+        if (tls_setup(err, sizeof err)) fprintf(stderr, "web: https: %s (no HTTPS)\n", err);
+        else if ((g_tls_ls = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) >= 0) {
+            struct sockaddr_in ta = { .sin_family = AF_INET, .sin_port = htons(tport), .sin_addr.s_addr = INADDR_ANY };
+            setsockopt(g_tls_ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+            if (bind(g_tls_ls, (struct sockaddr *)&ta, sizeof ta) || listen(g_tls_ls, 8)) {
+                fprintf(stderr, "web: https: port %d: %s\n", tport, strerror(errno));
+                close(g_tls_ls); g_tls_ls = -1;
+            } else {
+                fcntl(g_tls_ls, F_SETFL, O_NONBLOCK);
+                g_tport = tport; g_redirect = redir;
+                fprintf(stderr, "web: https on port %d%s, %s certificate, SHA-256 %s\n", tport,
+                        redir ? " (port 80 sends there)" : "", tls_source(), tls_fingerprint());
+                tls_spawn();
+            }
+        }
+    }
     if (pidfile) { FILE *f = fopen(pidfile, "w"); if (f) { fprintf(f, "%d\n", (int)getpid()); fclose(f); } }
     fprintf(stderr, "web: listening on port %d\n", port);
     plugin_event("network-up", NULL);           /* the scope has an address */
     for (int i = 0; i < MAX_CLIENTS; i++) { memset(&g_cl[i], 0, sizeof g_cl[i]); g_cl[i].fd = -1; }
 
     while (!g_stop) {
-        struct pollfd pf[MAX_CLIENTS + 2];
-        int map[MAX_CLIENTS + 2], n = 0;
+        if (g_tls_ls >= 0 && !g_tls_pid && now_ms() >= g_tls_next) tls_spawn();
+        struct pollfd pf[MAX_CLIENTS + 3];
+        int map[MAX_CLIENTS + 3], n = 0;
         pf[n].fd = ls; pf[n].events = POLLIN; map[n++] = -1;
         if (g_sls >= 0) { pf[n].fd = g_sls; pf[n].events = POLLIN; map[n++] = -2; }
+        if (g_tls_ls >= 0) { pf[n].fd = g_tls_ls; pf[n].events = POLLIN; map[n++] = -3; }
         for (int i = 0; i < MAX_CLIENTS; i++) {
             client_t *c = &g_cl[i];
             if (c->fd < 0) continue;
@@ -1916,10 +2028,19 @@ int cmd_web(int argc, char **argv)
             if (map[k] == -2) { if (pf[k].revents & POLLIN) scpi_tcp_accept(); continue; }
             if (map[k] < 0) {
                 if (!(pf[k].revents & POLLIN)) continue;
+                int tls = map[k] == -3;
                 struct sockaddr_in ca; socklen_t cl = sizeof ca;
-                int fd = accept(ls, (struct sockaddr *)&ca, &cl);
+                int fd = accept(tls ? g_tls_ls : ls, (struct sockaddr *)&ca, &cl);
                 if (fd < 0) continue;
                 if (!net_allow_ok(ca.sin_addr.s_addr)) { close(fd); continue; }   /* NET_ALLOW (netacl.c) */
+                if (tls) {                            /* the TLS process encrypts; this end is plain */
+                    int sv[2];
+                    if (g_tls_ctl < 0 || socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv)) { close(fd); continue; }
+                    int bad = tls_hand(g_tls_ctl, fd, sv[1]);
+                    close(fd); close(sv[1]);
+                    if (bad) { close(sv[0]); continue; }
+                    fd = sv[0];
+                }
                 int slot = -1;
                 for (int i = 0; i < MAX_CLIENTS; i++) if (g_cl[i].fd < 0) { slot = i; break; }
                 if (slot < 0) {                       /* full: drop the idlest */
@@ -1930,6 +2051,7 @@ int cmd_web(int argc, char **argv)
                 fcntl(fd, F_SETFL, O_NONBLOCK);
                 fcntl(fd, F_SETFD, FD_CLOEXEC);
                 g_cl[slot].fd = fd; g_cl[slot].ip = ca.sin_addr.s_addr; g_cl[slot].last = t;
+                g_cl[slot].tls = tls;
                 continue;
             }
             client_t *c = &g_cl[map[k]];
@@ -1956,7 +2078,9 @@ int cmd_web(int argc, char **argv)
     if (g_stop) fprintf(stderr, "web: stopped (signal %d)\n", (int)g_stop);
     for (int i = 0; i < MAX_CLIENTS; i++) if (g_cl[i].fd >= 0) client_close(&g_cl[i]);
     for (int i = 0; i < MAX_SCPI_TCP; i++) if (g_tkid[i]) kill(g_tkid[i], SIGTERM);
+    if (g_tls_pid) kill(g_tls_pid, SIGTERM);
     if (g_sls >= 0) close(g_sls);
+    if (g_tls_ls >= 0) close(g_tls_ls);
     close(ls);
     if (pidfile) unlink(pidfile);
     return 0;

@@ -1556,7 +1556,10 @@ async function loadStatus() {
       ["Network", (n.STATE || "-") + (n.MODE ? " (" + n.MODE + ")" : "")],
       ["WiFi", (n.SSID || "-") + (n.IFACE ? " on " + n.IFACE : "")], ["Address", n.IP || "-"],
       ["Signal", n.SIGNAL || "-"], ["SSH", n.SSH || "-"],
-      ["Allowed addresses", s.net_allow === undefined ? "-" : s.net_allow ? s.net_allow + " (and the scope itself)" : "everyone (NET_ALLOW is empty)"]
+      ["Allowed addresses", s.net_allow === undefined ? "-" : s.net_allow ? s.net_allow + " (and the scope itself)" : "everyone (NET_ALLOW is empty)"],
+      ["HTTPS", !s.https ? "off" : "port " + s.https.port + (s.https.redirect ? ", HTTP sends there" : "") + " · " +
+        (s.https.cert === "own" ? "own certificate" : "self-made certificate") + (s.https.this ? " · this page came over HTTPS" : "")],
+      ...(s.https ? [["Certificate SHA-256", s.https.sha256]] : [])
     ];
     for (const k of Object.keys(n)) if (/^ETH\d+$/.test(k)) rows.push(["Wired", n[k]]);
     $("#itab").innerHTML = rows.map(([a]) => "<tr><th>" + esc(a) + "</th><td></td></tr>").join("");

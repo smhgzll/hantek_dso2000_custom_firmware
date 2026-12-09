@@ -31,11 +31,26 @@ $(OUT)/web_html.h: web_index.html scpi_cmds.txt | $(OUT)
 	  sed -e '/^@SCPI_LIST@$$/{r scpi_cmds.txt' -e 'd;}' $< | \
 	  sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/^/"/' -e 's/$$/\\n"/'; echo ';'; } > $@
 
-$(OUT)/web.o: web.c $(OUT)/web_html.h dsomod.h $(OUT)/version.stamp | $(OUT)
+$(OUT)/web.o: web.c web_tls.h $(OUT)/web_html.h dsomod.h $(OUT)/version.stamp | $(OUT)
 	$(CC) $(CFLAGS) -I$(OUT) -c $< -o $@
 
-$(OUT)/dsomod: $(OBJS)
-	$(CC) $(LDFLAGS) $(OBJS) -lm -o $@
+# HTTPS for dsomod web (web_tls.c): BearSSL (MIT; ../bearssl, docs/licenses/BearSSL.txt),
+# as a static library, so only the parts in use are linked in
+BEARSSL ?= ../bearssl
+OBJS += $(OUT)/web_tls.o
+BR_SRCS := $(sort $(wildcard $(BEARSSL)/src/*.c $(BEARSSL)/src/*/*.c))
+BR_OBJS := $(BR_SRCS:$(BEARSSL)/src/%.c=$(OUT)/bearssl/%.o)
+$(OUT)/bearssl/%.o: $(BEARSSL)/src/%.c
+	@mkdir -p $(@D)
+	$(CC) -Os -W -Wall -march=armv5te -mtune=arm926ej-s -mfloat-abi=soft -I$(BEARSSL)/inc -I$(BEARSSL)/src -c $< -o $@
+$(OUT)/libbearssl.a: $(BR_OBJS)
+	rm -f $@
+	$(CROSS_COMPILE)ar rcs $@ $^
+$(OUT)/web_tls.o: web_tls.c web_tls.h dsomod.h | $(OUT)
+	$(CC) $(CFLAGS) -I$(BEARSSL)/inc -c $< -o $@
+
+$(OUT)/dsomod: $(OBJS) $(OUT)/libbearssl.a
+	$(CC) $(LDFLAGS) $(OBJS) $(OUT)/libbearssl.a -lm -o $@
 	$(STRIP) $@
 
 # LD_PRELOAD shim for phoenix (dynamic, glibc 2.23 on the scope): no stack

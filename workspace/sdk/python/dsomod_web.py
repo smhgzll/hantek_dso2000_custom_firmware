@@ -29,6 +29,15 @@ As a command line tool:
     dsomod_web.py HOST arb status | read N FILE.csv | write N FILE.csv [--name NAME]
     dsomod_web.py HOST la [capture -r 1M -n 100k -t 0r -o FILE.sr|.bin]
 
+HTTPS (when the scope has it on, docs/WEB_API.md#https): give the host as
+"https://192.168.1.50" and the certificate's SHA-256 fingerprint (dsomod web
+--cert on the scope, or the scope's Info) as fingerprint=..., or --fingerprint /
+DSOMOD_FINGERPRINT on the command line. The connection is then refused unless the
+scope shows exactly that certificate. Without a fingerprint the certificate must
+pass the normal checks (a CA your system trusts, or cafile=).
+
+    dsomod_web.py https://HOST fingerprint     # what the scope shows (compare it!)
+
 The password comes from --password, the DSOMOD_PASSWORD environment variable
 or a prompt. The user is "admin" (the scope's Network screen shows the
 password). Every read of a record pauses the scope's acquisition for a
@@ -37,9 +46,12 @@ moment; the scope keeps reads at least 0.5 s apart.
 import argparse
 import base64
 import getpass
+import hashlib
+import http.client
 import json
 import os
 import socket
+import ssl
 import struct
 import sys
 import time
@@ -385,15 +397,87 @@ class ScpiSocket:
         self.close()
 
 
-class Scope:
-    """One scope. host: name or address, with ":port" when not 80."""
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
-    def __init__(self, host, password, user="admin", timeout=30):
+
+def norm_fingerprint(fp):
+    """'AB:CD:...' or 'abcd...' (SHA-256, 64 hex digits) -> 'abcd...'"""
+    h = "".join(c for c in fp.lower() if c in "0123456789abcdef")
+    if len(h) != 64 or len(fp.replace(":", "").replace(" ", "")) != 64:
+        raise ValueError("a SHA-256 fingerprint has 64 hex digits (AB:CD:... as the scope shows it)")
+    return h
+
+
+def fmt_fingerprint(h):
+    return ":".join(h[i:i + 2] for i in range(0, 64, 2)).upper()
+
+
+class _PinnedConnection(http.client.HTTPSConnection):
+    """An HTTPS connection that takes the server's certificate only when its
+    SHA-256 is the pinned one (the CA and name checks are replaced by that
+    comparison, which is stricter for one known scope)."""
+    pin = None
+
+    def connect(self):
+        super().connect()
+        der = self.sock.getpeercert(binary_form=True)
+        got = hashlib.sha256(der or b"").hexdigest()
+        if got != self.pin:
+            self.sock.close()
+            raise ScopeError(0, "the scope's certificate is not the pinned one: it has SHA-256 %s"
+                             % fmt_fingerprint(got))
+
+
+class _PinnedHandler(urllib.request.HTTPSHandler):
+    def __init__(self, pin):
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE        # instead: the fingerprint in _PinnedConnection
+        super().__init__(context=ctx)
+        self._ctx, self._pin = ctx, pin
+
+    def https_open(self, req):
+        pin = self._pin
+
+        def conn(host, **kw):
+            c = _PinnedConnection(host, **kw)
+            c.pin = pin
+            return c
+        return self.do_open(conn, req, context=self._ctx)
+
+
+def fingerprint(host, port=443, timeout=10):
+    """The SHA-256 of the certificate a server shows, 'AB:CD:...'. Not a check:
+    compare it with the one the scope itself shows before you pin it."""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    with socket.create_connection((host, port), timeout=timeout) as raw:
+        with ctx.wrap_socket(raw) as t:
+            return fmt_fingerprint(hashlib.sha256(t.getpeercert(binary_form=True)).hexdigest())
+
+
+class Scope:
+    """One scope. host: name or address, with ":port" when not 80; "https://..."
+    for HTTPS. fingerprint: the SHA-256 of the scope's certificate ("AB:CD:...",
+    from dsomod web --cert): only that certificate is taken. cafile: trust the
+    certificates in this file instead of the system's CAs (when no fingerprint)."""
+
+    def __init__(self, host, password, user="admin", timeout=30, fingerprint=None, cafile=None):
         self.base = host if host.startswith("http") else "http://" + host
         self.base = self.base.rstrip("/")
         self.timeout = timeout
         tok = base64.b64encode(("%s:%s" % (user, password)).encode()).decode()
         self._auth = "Basic " + tok
+        if fingerprint and not self.base.startswith("https://"):
+            raise ValueError("a fingerprint needs an https:// host")
+        if fingerprint:
+            handler = _PinnedHandler(norm_fingerprint(fingerprint))
+        else:
+            handler = urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=cafile))
+        self._open = urllib.request.build_opener(handler, _NoRedirect).open
 
     # -------------------------------------------------------------- HTTP
     def _req(self, method, path, body=None, ctype=None, timeout=None):
@@ -405,13 +489,16 @@ class Scope:
             body = body.encode()
         r = urllib.request.Request(self.base + path, data=body, headers=h, method=method)
         try:
-            with urllib.request.urlopen(r, timeout=timeout or self.timeout) as a:
+            with self._open(r, timeout=timeout or self.timeout) as a:
                 data = a.read()
                 cl = a.headers.get("Content-Length")
                 if cl is not None and len(data) != int(cl):
                     raise ScopeError(a.status, "the answer ended early")
                 return a.status, a.headers, data
         except urllib.error.HTTPError as e:
+            if e.code in (301, 308) and e.headers.get("Location", "").startswith("https://"):
+                raise ScopeError(e.code, "the scope answers on HTTPS only: use %s (with its fingerprint)"
+                                 % e.headers["Location"].split("/api")[0]) from None
             raise ScopeError(e.code, e.read().decode("utf-8", "replace").strip() or e.reason) from None
 
     def get(self, path):
@@ -564,7 +651,10 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="The dsomod web API (docs/WEB_API.md).")
     p.add_argument("host")
     p.add_argument("--password", help="default: $DSOMOD_PASSWORD or a prompt")
+    p.add_argument("--fingerprint", help="HTTPS: the SHA-256 of the scope's certificate "
+                   "(default: $DSOMOD_FINGERPRINT)")
     sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("fingerprint", help="show the SHA-256 of the certificate the scope shows (HTTPS)")
     w = sub.add_parser("wave", help="read the record")
     w.add_argument("--csv", help="write it as CSV (default: a summary)")
     w.add_argument("--pts", type=int, default=2000)
@@ -594,8 +684,12 @@ def main(argv=None):
     la.add_argument("-w", "--wait", type=int, default=10, help="s to wait for the trigger (default 10)")
     la.add_argument("-o", "--out", help=".sr (sigrok session) or raw bytes")
     o = p.parse_args(argv)
+    if o.cmd == "fingerprint":
+        u = urllib.parse.urlsplit(o.host if "://" in o.host else "https://" + o.host)
+        print(fingerprint(u.hostname, u.port or 443))
+        return 0
     pw = o.password or os.environ.get("DSOMOD_PASSWORD") or getpass.getpass("dsomod password: ")
-    sc = Scope(o.host, pw)
+    sc = Scope(o.host, pw, fingerprint=o.fingerprint or os.environ.get("DSOMOD_FINGERPRINT") or None)
     try:
         if o.cmd == "wave":
             if o.raw:
