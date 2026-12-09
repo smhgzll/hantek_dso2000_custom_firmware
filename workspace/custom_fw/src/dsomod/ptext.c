@@ -253,16 +253,24 @@ int anolis_canvas_draw_string_ex(void *cv, int x, int y, const char *s, int n, i
     static dsx_t real;
     if (!real) real = (dsx_t)phook_real_fn("libanolis", "anolis_canvas_draw_string_ex");
     uint16_t cp[MAXCP];
-    int k;
+    int k, n0 = n;
     const dface_t *f;
-    int ok = s && mine(cv) && (f = text_face(rd_int(cv, CV_SIZE))) && (k = decode(f, s, n, cp, MAXCP)) >= 0;
+    /* a line break at the end draws nothing (phoenix ends some measurement
+     * strings, "Freq=*****", with one): drawn without it */
+    int m = s && mine(cv);
+    if (m) {
+        int l = n < 0 ? (int)strlen(s) : n, t = l;
+        while (t > 0 && (s[t - 1] == '\n' || s[t - 1] == '\r')) t--;
+        if (t < l) n = t;
+    }
+    int ok = m && (f = text_face(rd_int(cv, CV_SIZE))) && (k = decode(f, s, n, cp, MAXCP)) >= 0;
     if (s && cv && seen_once(s, x, y)) {
         const int *c = cv;
         dlog("%s '%.30s' xy=%d,%d n=%d size=%d fg=%08x wh=%dx%d clip=%d,%d,%d,%d plot=%p",
              ok ? "MINE" : "real", s, x, y, n, c[4], (unsigned)c[6], c[0], c[1], c[11], c[12], c[13], c[14],
              plot_of(cv));
     }
-    if (!ok) return real ? real(cv, x, y, s, n, flag) : -1;
+    if (!ok) return real ? real(cv, x, y, s, n0, flag) : -1;
     if (!k) return 0;
     int w = rd_int(cv, CV_W), h = rd_int(cv, CV_H);
     uint32_t *px = rd_ptr(cv, CV_PIX);

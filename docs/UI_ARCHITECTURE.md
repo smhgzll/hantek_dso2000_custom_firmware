@@ -104,8 +104,11 @@ widths a 58-character toast broke into two lines in a box sized for one). Fonts 
 
 Text libanolis draws through a canvas's draw-one-byte function (the wave plot canvas:
 FFT dB and frequency labels go straight into the RGB565 frame) is drawn into that frame.
-A canvas with any other such function, another font, a line break or a character the
-faces lack (other languages) is left to libanolis.
+A canvas with any other such function, another font, a line break inside the text or a
+character the faces lack (other languages) is left to libanolis. A line break at the end
+of a string draws nothing, so it is dropped: phoenix ends the measurement strings of a
+measurement without a value (`Freq=*****`) with one, and they would otherwise have
+stayed in the stock font, outside the readout cards.
 
 ## Cards, bars and badges (pui.c)
 
