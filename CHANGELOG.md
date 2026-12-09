@@ -142,6 +142,13 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   damaged kernel when the kept one is valid. `dsomod kernel info` shows it. The UART step
   was not tried, because the emulator does not run U-Boot. See
   [docs/RECOVERY.md](docs/RECOVERY.md#booting-the-kept-kernel).
+* **Restore without FEL**: the restore package and menu item can put back the root file
+  system (`rootfs`, file by file from the backup's `fs_rootfs.tar.gz`; each file is either
+  the old or the new one) and the device tree partition (`dtb`, written, read back, the
+  old one written back on a failure). Both only from a backup of this scope with the same
+  flash layout. `DRYRUN=yes` runs every check and writes nothing. The boot loader is
+  still never written (FEL only); the plan only compares it. New commands: `dsomod
+  rootfs`, `dsomod dtb`, `dsomod part`. See [docs/RESTORE.md](docs/RESTORE.md).
 * **Apps menu**: Utility → **Apps** (page 2) opens one side menu with Logic Analyzer, Bode
   Plot, Harmonics, Logger, Log Every, Quick Save and dsomod, and phoenix's Return. phoenix
   keeps running behind it, and its menu keys and page memory work as in its own

@@ -12,7 +12,9 @@
 #          first: one refused item and nothing is written.
 #   auto   apply when dsomod_restore.txt lists items, else plan (the package)
 #
-# Items (always done in this order):
+# Items (always done in this order: files first, each kept whole; then the
+# EEPROM; then the two partitions U-Boot reads, the kernel last. A partition is
+# written only when every item before it worked):
 #   settings     /data (saved setups, references, masks, waveforms) and
 #                /cache/anolis.conf. Files saved after the backup are kept.
 #   identity     /cache/system.inf (model, serial number, PCB) and
@@ -20,12 +22,25 @@
 #                of this scope.
 #   calibration  /cache/cali.dat, gnd.dat, dds_calbration.dat. Only from a
 #                backup of this scope.
+#   app          /dso (phoenix and its files). Not while dsomod is installed.
+#   rootfs       the root file system's files from fs_rootfs.tar.gz, with
+#                dsomod rootfs (each file written beside its target and
+#                renamed over it: old or new, never half). Only from a
+#                backup of this scope with the same flash layout; not while
+#                dsomod is installed. ROOTFS_EXTRA=remove also deletes files
+#                the backup does not have.
 #   eeprom       the EEPROM (model, serial number, calibration). Only this
 #                scope's own image: dsomod eeprom-write compares the serial.
-#   app          /dso (phoenix and its files). Not while dsomod is installed.
+#   dtb          the device tree partition from mtd2_dtb.bin, with dsomod dtb
+#                flash (checks the tree and the board, writes, reads back,
+#                puts the old one back on failure)
 #   kernel       the kernel partition, with dsomod kernel flash (checks the
 #                image, writes, reads back, puts the old one back on failure)
-# Never: the boot loader, the device tree, the root file system (FEL only).
+# Never: the boot loader (mtd0 "boot"). The plan compares it with the backup;
+# writing it needs FEL (docs/RESTORE.md, "The boot loader").
+#
+# DRYRUN=yes in dsomod_restore.txt: apply runs every check and says what it
+# would write, then stops: no safety copy, nothing written.
 #
 # "This scope": the backup's serial number equals the scope's, either the one
 # in system.inf or the one in the EEPROM. The EEPROM is a separate chip that a
@@ -33,8 +48,9 @@
 # when system.inf was reset. Both copies must pass their MD5SUMS check.
 #
 # Exit: 0 ok, 1 refused or nothing to do (nothing written), 2 a write failed,
-#       3 the kernel write failed and the old kernel is not back (FEL),
-#       10 plan: dsomod_restore.txt lists items that can be applied
+#       3 a kernel or device tree write failed and the old one is not back (FEL),
+#       10 plan: dsomod_restore.txt lists items that can be applied,
+#       11 dry run: every check passed, nothing written
 
 MODE="${1:-plan}"
 ROOT="${2:-/mnt/udisk}"
@@ -46,7 +62,9 @@ CFG="$ROOT/dsomod_restore.txt"
 OUT=/tmp/dsomod_restore.out
 READY=/tmp/dsomod_restore.ready
 LIST=/tmp/dsomod_restore.list
-ITEMS="settings identity calibration eeprom app kernel"
+ITEMS="settings identity calibration app rootfs eeprom dtb kernel"
+ROOTDIRS="bin sbin lib usr etc opt root www boot liexec"   # what backup.sh puts in fs_rootfs.tar.gz
+RFLIST=/tmp/dsomod_restore.rootfs
 IDENT="system.inf board.data"
 CAL="cali.dat gnd.dat dds_calbration.dat"
 EETMP=/tmp/dsomod_restore.ee
@@ -91,9 +109,17 @@ template() {                                 # dsomod_restore.txt to fill in
 # Backup folder under dsomod_backup/. Empty: the only backup of this scope.
 BACKUP=$1
 #
-# Items, separated by spaces: settings identity calibration eeprom app kernel
+# Items, separated by spaces:
+#   settings identity calibration app rootfs eeprom dtb kernel
 # dsomod_restore_plan.txt says what each one would change.
 RESTORE=
+#
+# rootfs: files on the scope that the backup does not have stay (keep), or
+# are deleted (remove). dsomod_restore_plan.txt lists them.
+ROOTFS_EXTRA=keep
+#
+# yes: check everything and say what would be written, but write nothing
+DRYRUN=
 EOF
   sync
   say "Wrote dsomod_restore.txt: fill in RESTORE= on a PC."
@@ -158,6 +184,15 @@ if [ -f "$B/MD5SUMS" ]; then
   fi
 else
   say "  no MD5SUMS: the copy cannot be checked, nothing is taken from it"
+fi
+
+if [ "$MODE" = plan ]; then
+  say "[flash] this scope's partitions"
+  "$DSOMOD" part info 2>&1 | while read -r l; do say "    $l"; done
+  if [ -f "$B/info/proc_mtd.txt" ]; then
+    if cmp -s "$B/info/proc_mtd.txt" /proc/mtd; then say "    the backup's flash layout: the same"
+    else say "    the backup's flash layout: DIFFERENT (rootfs, dtb and boot are refused)"; fi
+  fi
 fi
 
 # ------------------------------------------------------------ checks per item
@@ -238,14 +273,122 @@ check_app() {
   return 0
 }
 
+# the flash layout: the backup's copy of /proc/mtd must equal this scope's
+layout_ok() {     # $1 = 1: a backup without the copy is refused
+  if [ ! -f "$B/info/proc_mtd.txt" ]; then
+    [ "$1" = 1 ] && { say "    the backup has no info/proc_mtd.txt: the flash layout cannot be checked"; return 1; }
+    return 0
+  fi
+  md5_ok info/proc_mtd.txt || return 1
+  cmp -s "$B/info/proc_mtd.txt" /proc/mtd && return 0
+  say "    refused: the backup's flash layout (info/proc_mtd.txt) is not this scope's"
+  return 1
+}
+part_size() { awk -v n="\"$1\"" '$4 == n { print $2 }' /proc/mtd; }
+size_ok() {       # $1 backup file, $2 partition: a dump of the whole partition
+  ps=$(part_size "$2"); fs=$(wc -c < "$B/$1")
+  [ -n "$ps" ] && [ "$fs" -eq "$((0x$ps))" ] && return 0
+  say "    refused: $1 is $fs bytes, the $2 partition ${ps:+$((0x$ps)) bytes}"
+  return 1
+}
+model_ok() {      # the backup's model is this scope's (both from system.inf)
+  bm=$(model_of < "$B/info/cache_system.inf" 2>/dev/null); lm=$(model_of < /cache/system.inf 2>/dev/null)
+  [ -z "$bm" ] || [ -z "$lm" ] || [ "$bm" = "$lm" ] && return 0
+  say "    refused: the backup is of a $bm, this scope is a $lm"
+  return 1
+}
+check_rootfs() {
+  [ "$SAME" = 1 ] || { say "    refused: the backup is not from this scope"; return 1; }
+  if [ -f /etc/dsomod/installed ]; then
+    say "    refused while dsomod is installed: install dso3kb_dsomod_uninstall.upk first"
+    return 1
+  fi
+  layout_ok 1 || return 1
+  model_ok || return 1
+  [ -f "$B/fs_rootfs.tar.gz" ] || { say "    no fs_rootfs.tar.gz in the backup"; return 1; }
+  md5_ok fs_rootfs.tar.gz || return 1
+  x=""; [ "$(cfg ROOTFS_EXTRA)" = remove ] && x=" (ROOTFS_EXTRA=remove: deleted)"
+  gunzip -c "$B/fs_rootfs.tar.gz" | "$DSOMOD" rootfs check --extras --list "$RFLIST" > /tmp/dsomod_restore.rfs 2>&1
+  r=$?
+  while read -r l; do say "    $l"; done < /tmp/dsomod_restore.rfs
+  [ "$r" = 0 ] || { say "    refused: the archive cannot be used"; return 1; }
+  n=0
+  while read -r k p; do
+    case $k in differs|missing|link|hardlink|missing-dir|mode) ;; extra|extra-dir) p="$p (extra$x)" ;; *) continue ;; esac
+    n=$((n + 1)); [ $n -le 40 ] && say "      $k $p"
+  done < "$RFLIST"
+  [ $n -gt 40 ] && say "      ... $((n - 40)) more"
+  if tar -tzf "$B/fs_rootfs.tar.gz" 2>/dev/null | grep -qx 'etc/dsomod/installed'; then
+    say "    note: the backup holds dsomod's files: restore app too, or install dsomod again afterwards"
+  fi
+  big=$(sed -n 's/^largest file to write: \([0-9]*\).*/\1/p' /tmp/dsomod_restore.rfs)
+  free=$(df -k / | awk 'NR==2 {print $4}')
+  if [ -n "$big" ] && [ "$((big / 1024 + 512))" -gt "${free:-0}" ]; then
+    say "    refused: the root file system has ${free}KB free, the largest file needs $((big / 1024))KB"
+    return 1
+  fi
+  return 0
+}
+
+check_dtb() {
+  [ "$SAME" = 1 ] || { say "    refused: the backup is not from this scope"; return 1; }
+  layout_ok 1 || return 1
+  [ -f "$B/mtd2_dtb.bin" ] || { say "    no mtd2_dtb.bin in the backup"; return 1; }
+  md5_ok mtd2_dtb.bin || return 1
+  size_ok mtd2_dtb.bin dtb || return 1
+  r=$("$DSOMOD" dtb check "$B/mtd2_dtb.bin" 2>&1) || { say "    refused: $(echo "$r" | tail -1 | sed 's/^REJECTED [^:]*: //')"; return 1; }
+  say "    backup: $(echo "$r" | head -1 | sed 's/^[^:]*: //')"
+  i=$("$DSOMOD" dtb info 2>&1)
+  say "    scope:  $(echo "$i" | grep '^current' | sed 's/^current[^:]*: //')"
+  bb=$(echo "$i" | sed -n 's/^bad blocks: \([0-9]*\).*/\1/p')
+  [ "${bb:-0}" = 0 ] || say "    $(echo "$i" | grep '^bad blocks: ')"
+  uboot_area_ok "$i" || return 1
+  c=$("$DSOMOD" part compare dtb "$B/mtd2_dtb.bin" 2>&1); rc=$?
+  case $rc in
+    0) say "    the same as on the scope" ;;
+    2) say "    differs from the scope's: $(echo "$c" | tail -1 | sed 's/^DIFFERS: //')" ;;
+    *) say "    cannot compare: $(echo "$c" | tail -1)"; return 1 ;;
+  esac
+  return 0
+}
+
+# the boot loader is compared, never written (FEL only)
+check_boot() {
+  layout_ok 1 || return 1
+  [ -f "$B/mtd0_boot.bin" ] || { say "    no mtd0_boot.bin in the backup"; return 1; }
+  md5_ok mtd0_boot.bin || return 1
+  size_ok mtd0_boot.bin boot || return 1
+  c=$("$DSOMOD" part compare boot "$B/mtd0_boot.bin" 2>&1); rc=$?
+  case $rc in
+    0) say "    the same as on the scope: nothing to restore" ;;
+    2) say "    differs from the scope's: $(echo "$c" | tail -1 | sed 's/^DIFFERS: //')" ;;
+    *) say "    cannot compare: $(echo "$c" | tail -1)" ;;
+  esac
+  say "    not written from Linux: a scope that starts Linux has a working boot loader;"
+  say "    one that does not start needs FEL (docs/RESTORE.md, \"The boot loader\")"
+  return 1
+}
+
+# the flashers refuse a bad block where U-Boot reads; refuse it here already,
+# so that nothing is written when the partition could not be written at the end
+uboot_area_ok() { # $1 = the output of dsomod dtb|kernel info
+  ub=$(echo "$1" | sed -n 's/^bad blocks where U-Boot reads: \([0-9]*\).*/\1/p')
+  [ -n "$ub" ] || { say "    refused: dsomod did not say whether U-Boot's area has bad blocks"; return 1; }
+  [ "$ub" = 0 ] && return 0
+  say "    refused: $(echo "$1" | grep '^bad blocks where')"
+  return 1
+}
 kernel_file() { for f in mtd3_kernel.bin kernel.uImage; do [ -f "$B/$f" ] && { echo "$f"; return; }; done; }
 crc_of() { echo "$1" | sed -n 's/.*crc \([0-9a-f]*\).*/\1/p' | head -1; }
 check_kernel() {
+  layout_ok 0 || return 1
   kf=$(kernel_file)
   [ -n "$kf" ] || { say "    no kernel image in the backup"; return 1; }
   md5_ok "$kf" || return 1
   r=$("$DSOMOD" kernel check "$B/$kf" 2>&1) || { say "    refused: $(echo "$r" | tail -1)"; return 1; }
-  c=$("$DSOMOD" kernel info 2>&1 | grep 'current image')
+  i=$("$DSOMOD" kernel info 2>&1)
+  uboot_area_ok "$i" || return 1
+  c=$(echo "$i" | grep 'current image')
   say "    backup: $(echo "$r" | head -1 | sed 's/^[^:]*: //')"
   say "    scope:  ${c#*current image: }"
   if [ -n "$(crc_of "$r")" ] && [ "$(crc_of "$r")" = "$(crc_of "$c")" ]; then
@@ -263,7 +406,13 @@ CHECK="$ITEMS"
 if [ "$MODE" = apply ]; then
   CHECK=""
   for w in $WANT; do
-    case " $ITEMS " in *" $w "*) ;; *) say "ERROR: unknown item '$w' in RESTORE= (items: $ITEMS)"; finish 1 ;; esac
+    case " $ITEMS " in *" $w "*) ;; *)
+      if [ "$w" = boot ]; then
+        say "REFUSED: the boot loader (boot) is never written from Linux; it needs FEL"
+        say "(docs/RESTORE.md, \"The boot loader\"). Nothing was written."
+      else say "ERROR: unknown item '$w' in RESTORE= (items: $ITEMS)"; fi
+      finish 1 ;;
+    esac
   done
   for it in $ITEMS; do case " $WANT " in *" $it "*) CHECK="$CHECK $it" ;; esac; done
 fi
@@ -274,9 +423,11 @@ for it in $CHECK; do
 done
 
 if [ "$MODE" = plan ]; then
+  say "[boot] (compared only)"
+  [ -f "$B/MD5SUMS" ] && check_boot
   say ""
   say "Can be restored:${OKS:- nothing}"
-  say "Never restored here: boot loader, device tree, root file system (FEL, docs/kernel.md)"
+  say "Never restored here: the boot loader (FEL, docs/RESTORE.md)"
   [ -f "$CFG" ] || template "$BK"
   if [ -n "$WANT" ]; then
     for w in $WANT; do
@@ -297,12 +448,23 @@ if pidof phoenix >/dev/null; then
   say "REFUSED: phoenix is running. Use the restore package or the dsomod menu."
   finish 1
 fi
+NEED=65536
+case " $OKS " in *" rootfs "*) NEED=196608 ;; esac
 FREE=$(df -k "$ROOT" | awk 'NR==2 {print $4}')
-[ "${FREE:-0}" -ge 65536 ] || { say "REFUSED: the stick needs 64 MB free for the safety copy"; finish 1; }
+[ "${FREE:-0}" -ge $NEED ] || { say "REFUSED: the stick needs $((NEED / 1024)) MB free for the safety copy"; finish 1; }
+case "$(cfg DRYRUN)" in yes|YES|1)
+  say ""
+  say "DRY RUN (DRYRUN=yes in dsomod_restore.txt): every check passed."
+  say "A run without DRYRUN would save the present state to dsomod_backup/, then restore,"
+  say "in this order:$OKS"
+  say "Nothing was written."
+  finish 11 ;;
+esac
 
 PRE="$ROOT/dsomod_backup/${LIVE:-${LIVE_EE:-unknown}}_$(date +%Y%m%d_%H%M%S)_prerestore"
 say "Safety copy -> dsomod_backup/${PRE##*/}"
 mkdir -p "$PRE/info" && cp /cache/system.inf "$PRE/info/cache_system.inf" \
+  && cp /proc/mtd "$PRE/info/proc_mtd.txt" \
   && tar -czf "$PRE/fs_cache.tar.gz" -C / cache \
   || { say "REFUSED: cannot write the safety copy. Nothing was written."; finish 1; }
 for it in $OKS; do
@@ -310,17 +472,24 @@ for it in $OKS; do
     settings) tar -czf "$PRE/fs_data.tar.gz" -C / data ;;
     eeprom)   "$DSOMOD" eeprom-dump "$PRE/eeprom.bin" 2>/dev/null && [ "$(wc -c < "$PRE/eeprom.bin")" -eq 256 ] ;;
     app)      tar -czf "$PRE/fs_dso.tar.gz" --exclude=dso/var -C / dso ;;
+    rootfs)   d=""; for x in $ROOTDIRS; do [ -e /$x ] && d="$d $x"; done
+              tar -czf "$PRE/fs_rootfs.tar.gz" -C / $d ;;
+    dtb)      "$DSOMOD" dtb backup "$PRE/mtd2_dtb.bin" > /dev/null ;;
     kernel)   "$DSOMOD" kernel backup "$PRE/kernel.uImage" > /dev/null ;;
     *)        true ;;
   esac || { say "REFUSED: the safety copy of $it failed. Nothing was written."; finish 1; }
 done
-( cd "$PRE" && md5sum $(ls *.tar.gz *.bin *.uImage 2>/dev/null) info/cache_system.inf > MD5SUMS )
+( cd "$PRE" && md5sum $(ls *.tar.gz *.bin *.uImage 2>/dev/null) info/cache_system.inf info/proc_mtd.txt > MD5SUMS )
 sync
 say "  done"
 
 RC=0
 klog "restoring$OKS from $BK"
 for it in $OKS; do
+  case $it in dtb|kernel)
+    # a boot partition only after everything before it worked
+    if [ "$RC" != 0 ]; then say "[$it] not written: an item before it failed"; continue; fi ;;
+  esac
   say "[$it] restoring"
   case $it in
     settings)
@@ -343,6 +512,16 @@ for it in $OKS; do
       say "    $r" ;;
     app)
       tar -xzf "$B/fs_dso.tar.gz" --exclude=dso/var -C / || RC=2 ;;
+    rootfs)
+      x=""; [ "$(cfg ROOTFS_EXTRA)" = remove ] && x=--remove-extras
+      { gunzip -c "$B/fs_rootfs.tar.gz" | "$DSOMOD" rootfs apply $x; echo $? > /tmp/dsomod_restore.rrc; } 2>&1 \
+        | while read -r l; do say "    $l"; done
+      [ "$(cat /tmp/dsomod_restore.rrc 2>/dev/null)" = 0 ] || RC=2 ;;
+    dtb)
+      { "$DSOMOD" dtb flash "$B/mtd2_dtb.bin"; echo $? > /tmp/dsomod_restore.krc; } 2>&1 \
+        | while read -r l; do say "    $l"; done
+      k=$(cat /tmp/dsomod_restore.krc 2>/dev/null)
+      case "${k:-3}" in 0) ;; 1|2) RC=2 ;; *) RC=3 ;; esac ;;
     kernel)
       { "$DSOMOD" kernel flash "$B/$(kernel_file)"; echo $? > /tmp/dsomod_restore.krc; } 2>&1 \
         | while read -r l; do say "    $l"; done
@@ -357,7 +536,8 @@ case $RC in
   0) say "DONE: restored$OKS. Restart the scope to use it."
      say "To undo: BACKUP=${PRE##*/} in dsomod_restore.txt." ;;
   2) say "FAILED: not everything was restored. The safety copy is dsomod_backup/${PRE##*/}." ;;
-  *) say "CRITICAL: the kernel partition may be damaged. Do not power off; run the stock kernel package." ;;
+  *) say "CRITICAL: the kernel or device tree partition may be damaged. Do not power off."
+     say "Run the restore again with BACKUP=${PRE##*/} (kernel: or the stock kernel package)." ;;
 esac
 klog "restore finished, code $RC"
 finish $RC

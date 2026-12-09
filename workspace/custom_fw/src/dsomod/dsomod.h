@@ -127,6 +127,11 @@ int  menu_sync(void);                    /* a job changed a choice item's state 
 
 /* ------------------------------------------------------------------ kflash.c */
 int  cmd_kernel(int argc, char **argv);
+int  cmd_dtb(int argc, char **argv);     /* device tree partition */
+int  cmd_part(int argc, char **argv);    /* partitions, read only */
+
+/* ------------------------------------------------------------------ rfs.c */
+int  cmd_rootfs(int argc, char **argv);  /* root file system from a backup's tar */
 
 /* ------------------------------------------------------------------ colors.c */
 typedef struct { const char *name; uint32_t rgb; } named_color_t;

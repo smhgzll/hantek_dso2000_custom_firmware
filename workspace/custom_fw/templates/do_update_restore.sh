@@ -26,14 +26,15 @@ case "$RC" in
   1)  MSG="Nothing was changed - see dsomod_restore_plan.txt or dsomod_restore.log on the stick" ;;
   2)  MSG="FAILED - not everything was restored, see dsomod_restore.log; the safety copy is on the stick" ;;
   10) MSG="Nothing was changed - plan written to the stick" ;;
-  *)  MSG="CRITICAL - kernel partition may be damaged. DO NOT POWER OFF. Install the stock kernel package" ;;
+  11) MSG="Nothing was changed - dry run: every check passed, see dsomod_restore.log" ;;
+  *)  MSG="CRITICAL - kernel or device tree partition may be damaged. DO NOT POWER OFF. Run the restore again with the _prerestore copy (kernel: or the stock kernel package)" ;;
 esac
-FAILOPT=""; case "$RC" in 0|1|10) ;; *) FAILOPT=--failed ;; esac
+FAILOPT=""; case "$RC" in 0|1|10|11) ;; *) FAILOPT=--failed ;; esac
 { tail -n 18 /tmp/dsomod_restore.out 2>/dev/null; echo; echo ">>> $MSG"; } \
   | /tmp/dsomod showlog "restore: result" $FAILOPT >/dev/null 2>&1
 if [ "$RC" = 3 ]; then
   # as in the stock kernel package: keep running from RAM, bring the scope UI
-  # back so the stock kernel package can be installed right away
+  # back so the restore (or the stock kernel package) can be run right away
   rm -rf /dso/var/run/package /tmp/kill_my_daemons
   sleep 10
   /dso/etc/S30dbus start >/dev/null 2>&1

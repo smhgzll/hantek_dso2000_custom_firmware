@@ -1,20 +1,36 @@
-/* kflash.c - safe read/write of the scope's kernel partition (SPI-NAND, mtd "kernel")
+/* kflash.c - safe read/write of the scope's boot partitions (SPI-NAND)
  *
  *   dsomod kernel info   [--dev D]                  partition + current image
  *   dsomod kernel check  FILE                        validate a uImage file
  *   dsomod kernel backup FILE [--dev D]              current kernel -> FILE
  *   dsomod kernel flash  FILE [--backup F]... [--backup-once F] [--dev D] [--any-name]
  *
- * Facts this relies on (from the DSO2C10 flash dump):
- *   - DTB: partition "kernel" at 0xF00000, 6 MiB, not read-only
- *   - U-Boot: "spi_nand read 80500000 f00000 300000; ... bootm 80500000"
- *     -> only the first 3 MiB are loaded, raw (no bad block skipping)
+ *   dsomod dtb info      [--dev D]                  partition + current device tree
+ *   dsomod dtb check     FILE                        validate a device tree (or a dump
+ *                                                    of the dtb partition) for this board
+ *   dsomod dtb backup    FILE [--dev D]              whole dtb partition -> FILE
+ *   dsomod dtb flash     FILE [--backup F]... [--dev D]
+ *
+ *   dsomod part info                                 every partition: size, flags, bad blocks
+ *   dsomod part compare  NAME FILE                   read only: partition NAME == FILE?
+ *
+ * Facts this relies on (DSO2C10 2021 and GD5F1GQ5 2023 flash dumps, DTB):
+ *   - partitions: boot 0 (3 MiB), cache, dtb 0xD00000 (2 MiB), kernel
+ *     0xF00000 (6 MiB), rootfs, data; none is read-only in the DTB
+ *   - U-Boot: "spi_nand read 80500000 f00000 300000; spi_nand read 80c00000
+ *     d00000 5000; bootm 80500000 - 80c00000"
+ *     -> only the first 3 MiB of the kernel partition and the first 0x5000
+ *     bytes of the dtb partition are loaded, raw (no bad block skipping)
  *   - stock image: legacy uImage, ARM/Linux/kernel, uncompressed (zImage
  *     inside), load = entry = 0x80008000, name "Linux-5.2.0-licheepi-nano"
+ *   - the dtb partition holds one flattened device tree (12004 bytes on both
+ *     dumps), the rest is erased (FFh)
+ *   - the boot partition (SPL at 0, U-Boot at 0xD000, boot logo at 0x200000)
+ *     is never written here: see docs/RESTORE.md, "The boot loader"
  *
  * flash exit codes: 0 ok (or already installed), 1 refused - nothing written,
- *                   2 write failed, previous kernel restored and verified,
- *                   3 write failed and previous kernel NOT restored (use FEL)
+ *                   2 write failed, previous contents restored and verified,
+ *                   3 write failed and previous contents NOT restored (use FEL)
  */
 #include "dsomod.h"
 #include <errno.h>
@@ -37,12 +53,13 @@
 #define UIMAGE_MAGIC     0x27051956u
 
 /* ------------------------------------------------------------------ log */
+static const char *g_what = "kernel";          /* log prefix: kernel, dtb, part */
 static void say(const char *fmt, ...)
 {
     char b[256];
     va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
     printf("%s\n", b); fflush(stdout);          /* errors ignored: SIGPIPE is ignored */
-    klog("kernel: %s", b);
+    klog("%s: %s", g_what, b);
 }
 
 /* ------------------------------------------------------------------ crc32 (zlib) */
@@ -157,14 +174,15 @@ static int save_file(const char *path, const uint8_t *b, size_t len)
 /* ------------------------------------------------------------------ mtd */
 typedef struct { int fd; char dev[64]; struct mtd_info_user mi; } mtd_t;
 
-static int find_kernel_mtd(char *dev, size_t dl)
+/* /dev/mtdN of the partition called name in /proc/mtd */
+static int find_mtd(const char *name, char *dev, size_t dl)
 {
     FILE *f = fopen("/proc/mtd", "r");
     if (!f) return -1;
     char l[160]; int found = -1;
     while (fgets(l, sizeof l, f)) {
-        int n; unsigned sz, es; char name[64];
-        if (sscanf(l, "mtd%d: %x %x \"%63[^\"]\"", &n, &sz, &es, name) == 4 && !strcmp(name, "kernel")) {
+        int n; unsigned sz, es; char nm[64];
+        if (sscanf(l, "mtd%d: %x %x \"%63[^\"]\"", &n, &sz, &es, nm) == 4 && !strcmp(nm, name)) {
             snprintf(dev, dl, "/dev/mtd%d", n); found = 0; break;
         }
     }
@@ -172,18 +190,24 @@ static int find_kernel_mtd(char *dev, size_t dl)
     return found;
 }
 
-static int mtd_open(mtd_t *m, const char *dev, int writable, char *err, size_t el)
+/* open partition `name` (or dev), NAND, expected size (0: any) */
+static int mtd_open_part(mtd_t *m, const char *name, const char *dev, uint32_t size, int writable, char *err, size_t el)
 {
     if (dev) snprintf(m->dev, sizeof m->dev, "%s", dev);
-    else if (find_kernel_mtd(m->dev, sizeof m->dev)) { snprintf(err, el, "no mtd partition named \"kernel\" in /proc/mtd"); return -1; }
+    else if (find_mtd(name, m->dev, sizeof m->dev)) { snprintf(err, el, "no mtd partition named \"%s\" in /proc/mtd", name); return -1; }
     m->fd = open(m->dev, writable ? O_RDWR | O_SYNC : O_RDONLY);
     if (m->fd < 0) { snprintf(err, el, "%s: %s", m->dev, strerror(errno)); return -1; }
     if (ioctl(m->fd, MEMGETINFO, &m->mi)) { snprintf(err, el, "%s: MEMGETINFO: %s", m->dev, strerror(errno)); close(m->fd); return -1; }
-    if (m->mi.size != KPART_SIZE) { snprintf(err, el, "%s is %u bytes, expected the 6 MiB kernel partition", m->dev, m->mi.size); close(m->fd); return -1; }
+    if (size && m->mi.size != size) { snprintf(err, el, "%s is %u bytes, expected the %u KiB %s partition", m->dev, m->mi.size, size >> 10, name); close(m->fd); return -1; }
     if (m->mi.type != MTD_NANDFLASH && m->mi.type != MTD_MLCNANDFLASH) { snprintf(err, el, "%s: not NAND (type %d)", m->dev, m->mi.type); close(m->fd); return -1; }
-    if (!m->mi.erasesize || !m->mi.writesize || KPART_SIZE % m->mi.erasesize) { snprintf(err, el, "odd geometry"); close(m->fd); return -1; }
+    if (!m->mi.erasesize || !m->mi.writesize || m->mi.size % m->mi.erasesize) { snprintf(err, el, "odd geometry"); close(m->fd); return -1; }
     if (writable && !(m->mi.flags & MTD_WRITEABLE)) { snprintf(err, el, "%s is read-only", m->dev); close(m->fd); return -1; }
     return 0;
+}
+
+static int mtd_open(mtd_t *m, const char *dev, int writable, char *err, size_t el)
+{
+    return mtd_open_part(m, "kernel", dev, KPART_SIZE, writable, err, el);
 }
 
 static int mtd_bad_blocks(mtd_t *m, uint32_t len, char *list, size_t ll)
@@ -242,11 +266,12 @@ static uint8_t *mtd_read_image(mtd_t *m, uimg_t *h, char *err, size_t el)
     return b;
 }
 
-/* erase the U-Boot region, write img (padded), read back and compare */
-static int program(mtd_t *m, const uint8_t *img, uint32_t len)
+/* erase at least `area` bytes (the region U-Boot reads), write img (padded),
+ * read back and compare */
+static int program_area(mtd_t *m, const uint8_t *img, uint32_t len, uint32_t area)
 {
     uint32_t plen = round_up(len, m->mi.writesize);
-    uint32_t elen = round_up(UBOOT_KERNEL_MAX > plen ? UBOOT_KERNEL_MAX : plen, m->mi.erasesize);
+    uint32_t elen = round_up(area > plen ? area : plen, m->mi.erasesize);
     uint8_t *pad = malloc(plen), *rb = malloc(plen);
     int rc = -1;
     if (!pad || !rb) { say("  out of memory"); goto out; }
@@ -267,6 +292,8 @@ out:
     free(pad); free(rb);
     return rc;
 }
+
+static int program(mtd_t *m, const uint8_t *img, uint32_t len) { return program_area(m, img, len, UBOOT_KERNEL_MAX); }
 
 /* ------------------------------------------------------------------ commands */
 static void protect(void)
@@ -371,6 +398,8 @@ static int k_info(const char *dev)
         m.mi.writesize, (m.mi.flags & MTD_WRITEABLE) ? "writable" : "read-only");
     int bad = mtd_bad_blocks(&m, m.mi.size, bl, sizeof bl);
     say("bad blocks: %d%s", bad, bl);
+    bad = mtd_bad_blocks(&m, round_up(UBOOT_KERNEL_MAX, m.mi.erasesize), bl, sizeof bl);
+    say("bad blocks where U-Boot reads: %d%s%s", bad, bl, bad ? " (flashing is refused)" : "");
     uimg_t h; uint8_t *b = mtd_read_image(&m, &h, err, sizeof err);
     if (!b) say("current image: INVALID (%s)", err);
     else {
@@ -485,7 +514,7 @@ static int k_flash(const char *file, const char **bk, int nbk, const char *bk_on
         if (program(&m, img, nh.total)) {
             say("WRITE FAILED - restoring the previous kernel");
             if (!program(&m, cur, ch.total)) { say("previous kernel restored and verified"); rc = 2; }
-            else { say("RESTORE FAILED: the scope will not boot - recover with FEL (see docs/NETWORK.md)"); rc = 3; }
+            else { say("RESTORE FAILED: the scope will not boot - recover with FEL (see docs/kernel.md)"); rc = 3; }
         }
     }
     if (!rc) {
@@ -518,5 +547,316 @@ int cmd_kernel(int argc, char **argv)
     if (!strcmp(sub, "backup") && file) return k_backup(file, dev);
     if (!strcmp(sub, "flash")  && file) return k_flash(file, bk, nbk, once, dev, any_name);
     fprintf(stderr, "usage: dsomod kernel info|check FILE|backup FILE|flash FILE [--backup F]... [--backup-once F] [--dev /dev/mtdN]\n");
+    return 1;
+}
+
+/* ================================================================== device tree */
+#define DTB_PART_SIZE  0x200000u
+#define UBOOT_DTB_MAX  0x5000u            /* bootcmd: spi_nand read 80c00000 d00000 5000 */
+#define FDT_MAGIC      0xd00dfeedu
+#define DT_PROC        "/proc/device-tree"
+
+typedef struct {
+    uint32_t total, version;
+    char model[64];
+    char compat[160]; size_t compat_len;   /* NUL-separated list, as in the blob */
+} fdt_t;
+
+static uint32_t align4(uint32_t v) { return (v + 3) & ~3u; }
+
+/* header and root node properties of a flattened device tree */
+static int fdt_parse(const uint8_t *b, size_t len, fdt_t *f, char *err, size_t el)
+{
+    memset(f, 0, sizeof *f);
+    if (len < 40) { snprintf(err, el, "too small for a device tree"); return -1; }
+    if (be32(b) != FDT_MAGIC) { snprintf(err, el, "no device tree header (magic %08x)", be32(b)); return -1; }
+    uint32_t total = be32(b + 4), ost = be32(b + 8), ostr = be32(b + 12), ver = be32(b + 20),
+             last = be32(b + 24), sstr = be32(b + 32);
+    uint32_t sst = ver >= 17 ? be32(b + 36) : total - ost;
+    if (total < 40 || total > len) { snprintf(err, el, "device tree size %u, have %zu bytes", total, len); return -1; }
+    if (ver < 16 || last > 17) { snprintf(err, el, "device tree version %u/%u not supported", ver, last); return -1; }
+    if (ost % 4 || ost > total || sst > total - ost || ostr > total || sstr > total - ostr) {
+        snprintf(err, el, "device tree blocks outside its %u bytes", total); return -1;
+    }
+    f->total = total; f->version = ver;
+    uint32_t p = ost, end = ost + sst;
+    if (end - p < 8 || be32(b + p) != 1 || b[p + 4] != 0) { snprintf(err, el, "device tree has no root node"); return -1; }
+    p = align4(p + 5);
+    while (p + 4 <= end) {
+        uint32_t tok = be32(b + p);
+        if (tok == 4) { p += 4; continue; }                       /* NOP */
+        if (tok != 3) break;                                      /* first child or end: done */
+        if (end - p < 12) { snprintf(err, el, "device tree property cut off"); return -1; }
+        uint32_t plen = be32(b + p + 4), noff = be32(b + p + 8);
+        if (plen > end - p - 12 || noff >= sstr) { snprintf(err, el, "device tree property out of bounds"); return -1; }
+        const char *name = (const char *)b + ostr + noff;
+        if (!memchr(name, 0, sstr - noff)) { snprintf(err, el, "device tree string out of bounds"); return -1; }
+        const uint8_t *v = b + p + 12;
+        if (!strcmp(name, "model")) snprintf(f->model, sizeof f->model, "%.*s", (int)strnlen((const char *)v, plen), v);
+        if (!strcmp(name, "compatible") && plen <= sizeof f->compat) { memcpy(f->compat, v, plen); f->compat_len = plen; }
+        p = align4(p + 12 + plen);
+    }
+    if (!f->compat_len) { snprintf(err, el, "device tree has no root \"compatible\""); return -1; }
+    return 0;
+}
+
+static void compat_text(const char *c, size_t n, char *out, size_t ol)
+{
+    size_t o = 0;
+    for (size_t i = 0; i < n && o + 2 < ol; i++) out[o++] = c[i] ? c[i] : (i + 1 < n ? ',' : 0);
+    out[o < ol ? o : ol - 1] = 0;
+}
+
+/* the board this kernel runs on: root "compatible" of the live device tree */
+static int running_compat(char *c, size_t cl, size_t *n)
+{
+    int fd = open(DT_PROC "/compatible", O_RDONLY);
+    if (fd < 0) return -1;
+    ssize_t r = read(fd, c, cl);
+    close(fd);
+    if (r <= 0) return -1;
+    *n = r;
+    return 0;
+}
+
+/* a device tree file: a plain .dtb, or a dump of the dtb partition (the
+ * device tree, then only FFh). Checks that U-Boot loads all of it and that
+ * it is for the board this kernel runs on (unless any_board). */
+static int dtb_check_buf(const uint8_t *b, size_t len, fdt_t *f, int any_board, char *err, size_t el)
+{
+    if (fdt_parse(b, len, f, err, el)) return -1;
+    if (f->total > UBOOT_DTB_MAX) {
+        snprintf(err, el, "device tree is %u bytes but U-Boot loads only %u - it would not boot", f->total, UBOOT_DTB_MAX);
+        return -1;
+    }
+    if (len > DTB_PART_SIZE) { snprintf(err, el, "file is %zu bytes, larger than the dtb partition", len); return -1; }
+    for (size_t i = f->total; i < len; i++)
+        if (b[i] != 0xff) { snprintf(err, el, "data after the device tree at 0x%zx: not a dtb partition dump", i); return -1; }
+    if (!any_board) {
+        char rc[160]; size_t rn;
+        if (running_compat(rc, sizeof rc, &rn)) { snprintf(err, el, "cannot read " DT_PROC "/compatible"); return -1; }
+        if (rn != f->compat_len || memcmp(rc, f->compat, rn)) {
+            char a[100], c[100]; compat_text(f->compat, f->compat_len, a, sizeof a); compat_text(rc, rn, c, sizeof c);
+            snprintf(err, el, "for another board: compatible \"%.90s\", this scope \"%.90s\"", a, c);
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static void dtb_describe(const char *what, const fdt_t *f, const uint8_t *b)
+{
+    char c[170]; compat_text(f->compat, f->compat_len, c, sizeof c);
+    say("%s: device tree %u bytes, model '%s', compatible '%s', crc %08x", what, f->total, f->model, c, zcrc32(0, b, f->total));
+}
+
+static int dtb_open(mtd_t *m, const char *dev, int writable, char *err, size_t el)
+{
+    return mtd_open_part(m, "dtb", dev, DTB_PART_SIZE, writable, err, el);
+}
+
+/* the erase block(s) U-Boot reads, raw (caller frees) */
+static uint8_t *dtb_read_area(mtd_t *m, uint32_t *alen)
+{
+    *alen = round_up(UBOOT_DTB_MAX, m->mi.erasesize);
+    uint8_t *b = malloc(*alen);
+    if (b && mtd_read(m, 0, b, *alen)) { free(b); b = NULL; }
+    return b;
+}
+
+static int dtb_save_part(mtd_t *m, const char *file)
+{
+    uint8_t *b = malloc(m->mi.size);
+    if (!b) { say("ERROR: out of memory"); return -1; }
+    if (mtd_read(m, 0, b, m->mi.size)) { say("ERROR: reading %s: %s", m->dev, strerror(errno)); free(b); return -1; }
+    char dir[256]; snprintf(dir, sizeof dir, "%s", file);
+    char *s = strrchr(dir, '/');
+    if (s && s != dir) {
+        *s = 0;
+        for (char *p = dir + 1; *p; p++) if (*p == '/') { *p = 0; mkdir(dir, 0755); *p = '/'; }
+        mkdir(dir, 0755);
+    }
+    int r = save_file(file, b, m->mi.size);
+    if (r) say("ERROR: writing backup %s failed", file);
+    else say("backup -> %s (%u bytes, verified)", file, m->mi.size);
+    free(b);
+    return r;
+}
+
+static int d_info(const char *dev)
+{
+    mtd_t m; char err[200], bl[200];
+    if (dtb_open(&m, dev, 0, err, sizeof err)) { say("ERROR: %s", err); return 1; }
+    say("partition %s: %u KiB, erase block %u KiB, page %u, %s", m.dev, m.mi.size >> 10, m.mi.erasesize >> 10,
+        m.mi.writesize, (m.mi.flags & MTD_WRITEABLE) ? "writable" : "read-only");
+    say("bad blocks: %d%s", mtd_bad_blocks(&m, m.mi.size, bl, sizeof bl), bl);
+    int bad = mtd_bad_blocks(&m, round_up(UBOOT_DTB_MAX, m.mi.erasesize), bl, sizeof bl);
+    say("bad blocks where U-Boot reads: %d%s%s", bad, bl, bad ? " (flashing is refused)" : "");
+    uint32_t al; uint8_t *b = dtb_read_area(&m, &al); fdt_t f; int rc = 1;
+    if (!b) say("current device tree: unreadable (%s)", strerror(errno));
+    else if (fdt_parse(b, al, &f, err, sizeof err)) say("current device tree: INVALID (%s)", err);
+    else {
+        dtb_describe("current", &f, b);
+        say("U-Boot reads %u bytes: %s", UBOOT_DTB_MAX, f.total <= UBOOT_DTB_MAX ? "fits" : "DOES NOT FIT");
+        rc = 0;
+    }
+    free(b); close(m.fd);
+    return rc;
+}
+
+static int d_check(const char *file, int any_board)
+{
+    size_t len; uint8_t *b = load_file(file, &len); char err[240]; fdt_t f;
+    if (!b) { say("ERROR: %s: %s", file, strerror(errno)); return 1; }
+    int r = dtb_check_buf(b, len, &f, any_board, err, sizeof err);
+    if (r) say("REJECTED %s: %s", file, err);
+    else { dtb_describe(file, &f, b); say("OK: for this board, U-Boot loads all of it"); }
+    free(b);
+    return r ? 1 : 0;
+}
+
+static int d_backup(const char *file, const char *dev)
+{
+    mtd_t m; char err[200];
+    if (dtb_open(&m, dev, 0, err, sizeof err)) { say("ERROR: %s", err); return 1; }
+    int r = dtb_save_part(&m, file);
+    close(m.fd);
+    return r ? 1 : 0;
+}
+
+static int d_flash(const char *file, const char **bk, int nbk, const char *dev, int any_board)
+{
+    protect();
+    char err[240], bl[200]; fdt_t nf, cf;
+    size_t len; uint8_t *img = load_file(file, &len);
+    if (!img) { say("REFUSED: cannot read %s: %s", file, strerror(errno)); return 1; }
+    if (dtb_check_buf(img, len, &nf, any_board, err, sizeof err)) { say("REFUSED: %s: %s", file, err); free(img); return 1; }
+    dtb_describe("new", &nf, img);
+
+    mtd_t m; uint8_t *cur = NULL;
+    if (dtb_open(&m, dev, 1, err, sizeof err)) { say("REFUSED: %s", err); free(img); return 1; }
+    say("partition %s: %u KiB, erase block %u KiB, page %u", m.dev, m.mi.size >> 10, m.mi.erasesize >> 10, m.mi.writesize);
+    uint32_t al;
+    int bad = mtd_bad_blocks(&m, round_up(UBOOT_DTB_MAX, m.mi.erasesize), bl, sizeof bl);
+    if (bad) { say("REFUSED: %d bad block(s) in the area U-Boot reads:%s", bad, bl); goto refuse; }
+    cur = dtb_read_area(&m, &al);
+    if (!cur) { say("REFUSED: the dtb partition cannot be read: %s", strerror(errno)); goto refuse; }
+    if (fdt_parse(cur, al, &cf, err, sizeof err)) say("current device tree: INVALID (%s)", err);
+    else dtb_describe("current", &cf, cur);
+    /* the same when U-Boot's erase block(s) already hold exactly the new tree + FFh */
+    int same = !memcmp(cur, img, nf.total);
+    for (uint32_t i = nf.total; same && i < al; i++) same = cur[i] == 0xff;
+    if (same) { say("this device tree is already in place - nothing to do"); free(cur); free(img); close(m.fd); return 0; }
+    for (int i = 0; i < nbk; i++)
+        if (dtb_save_part(&m, bk[i])) { say("REFUSED: backup failed"); goto refuse; }
+
+    say("writing the device tree - do NOT power off");
+    int rc = 0;
+    if (program_area(&m, img, nf.total, UBOOT_DTB_MAX)) {
+        say("first attempt failed, retrying once");
+        if (program_area(&m, img, nf.total, UBOOT_DTB_MAX)) {
+            say("WRITE FAILED - restoring the previous contents");
+            if (!program_area(&m, cur, al, al)) { say("previous contents restored and verified"); rc = 2; }
+            else { say("RESTORE FAILED: the scope will not boot - recover with FEL (see docs/RESTORE.md)"); rc = 3; }
+        }
+    }
+    if (!rc) {
+        uint32_t cl; uint8_t *chk = dtb_read_area(&m, &cl);
+        if (!chk || fdt_parse(chk, cl, &cf, err, sizeof err) || cf.total != nf.total || memcmp(chk, img, nf.total)) {
+            say("FINAL CHECK FAILED"); rc = 3;
+        } else say("DONE: device tree written and verified (crc %08x)", zcrc32(0, chk, cf.total));
+        free(chk);
+    }
+    free(cur); free(img); close(m.fd); sync();
+    return rc;
+refuse:
+    free(cur); free(img); close(m.fd);
+    return 1;
+}
+
+int cmd_dtb(int argc, char **argv)
+{
+    g_what = "dtb";
+    const char *sub = argc > 1 ? argv[1] : "info", *file = NULL, *dev = NULL;
+    const char *bk[4]; int nbk = 0, any_board = 0;
+    for (int i = 2; i < argc; i++) {
+        if (!strcmp(argv[i], "--dev") && i + 1 < argc) dev = argv[++i];
+        else if (!strcmp(argv[i], "--backup") && i + 1 < argc && nbk < 4) bk[nbk++] = argv[++i];
+        else if (!strcmp(argv[i], "--any-board")) any_board = 1;
+        else if (!file) file = argv[i];
+        else { fprintf(stderr, "unexpected argument %s\n", argv[i]); return 1; }
+    }
+    if (!strcmp(sub, "info"))   return d_info(dev);
+    if (!strcmp(sub, "check")  && file) return d_check(file, any_board);
+    if (!strcmp(sub, "backup") && file) return d_backup(file, dev);
+    if (!strcmp(sub, "flash")  && file) return d_flash(file, bk, nbk, dev, any_board);
+    fprintf(stderr, "usage: dsomod dtb info|check FILE|backup FILE|flash FILE [--backup F]... [--dev /dev/mtdN]\n");
+    return 1;
+}
+
+/* ================================================================== partitions (read only) */
+static int p_info(void)
+{
+    FILE *f = fopen("/proc/mtd", "r");
+    if (!f) { say("ERROR: /proc/mtd: %s", strerror(errno)); return 1; }
+    char l[160];
+    while (fgets(l, sizeof l, f)) {
+        int n; unsigned sz, es; char nm[64];
+        if (sscanf(l, "mtd%d: %x %x \"%63[^\"]\"", &n, &sz, &es, nm) != 4) continue;
+        mtd_t m; char err[200], bl[200];
+        if (mtd_open_part(&m, nm, NULL, 0, 0, err, sizeof err)) { say("mtd%d %-7s %6u KiB  %s", n, nm, sz >> 10, err); continue; }
+        int bad = mtd_bad_blocks(&m, m.mi.size, bl, sizeof bl);
+        say("mtd%d %-7s %6u KiB  erase %u KiB  page %u  %s  bad blocks %d%s", n, nm, m.mi.size >> 10, m.mi.erasesize >> 10,
+            m.mi.writesize, (m.mi.flags & MTD_WRITEABLE) ? "writable" : "read-only", bad, bl);
+        close(m.fd);
+    }
+    fclose(f);
+    return 0;
+}
+
+/* exit 0: the partition holds exactly FILE; 2: it differs; 1: cannot compare */
+static int p_compare(const char *name, const char *file)
+{
+    mtd_t m; char err[200];
+    if (mtd_open_part(&m, name, NULL, 0, 0, err, sizeof err)) { say("ERROR: %s", err); return 1; }
+    int fd = open(file, O_RDONLY); struct stat st;
+    if (fd < 0 || fstat(fd, &st)) { say("ERROR: %s: %s", file, strerror(errno)); if (fd >= 0) close(fd); close(m.fd); return 1; }
+    if ((uint64_t)st.st_size != m.mi.size) {
+        say("SIZE: %s is %lld bytes, partition %s is %u", file, (long long)st.st_size, name, m.mi.size);
+        close(fd); close(m.fd); return 1;
+    }
+    uint32_t es = m.mi.erasesize, nblk = m.mi.size / es, ndiff = 0, nbad = 0, first = 0;
+    uint8_t *a = malloc(es), *b = malloc(es);
+    char ranges[200] = ""; int rc = 0;
+    for (uint32_t i = 0; a && b && i < nblk; i++) {
+        loff_t o = (loff_t)i * es;
+        if (ioctl(m.fd, MEMGETBADBLOCK, &o) > 0) { nbad++; continue; }
+        if (mtd_read(&m, i * es, a, es)) { say("ERROR: reading %s at 0x%x: %s", m.dev, i * es, strerror(errno)); rc = 1; break; }
+        size_t got = 0;
+        while (got < es) { ssize_t r = pread(fd, b + got, es - got, (off_t)i * es + got); if (r <= 0) break; got += r; }
+        if (got != es) { say("ERROR: reading %s", file); rc = 1; break; }
+        if (memcmp(a, b, es)) {
+            if (!ndiff++) first = i;
+            size_t u = strlen(ranges);
+            if (u < sizeof ranges - 24) snprintf(ranges + u, sizeof ranges - u, " 0x%06x", i * es);
+        }
+    }
+    if (!a || !b) { say("ERROR: out of memory"); rc = 1; }
+    free(a); free(b); close(fd); close(m.fd);
+    if (rc) return rc;
+    if (nbad) say("%u bad block(s) in %s not compared", nbad, name);
+    if (!ndiff) { say("SAME: %s holds exactly %s", name, file); return 0; }
+    say("DIFFERS: %u of %u erase blocks, first at 0x%x; blocks at%s%s", ndiff, nblk, first * es, ranges,
+        strlen(ranges) >= sizeof ranges - 24 ? " ..." : "");
+    return 2;
+}
+
+int cmd_part(int argc, char **argv)
+{
+    g_what = "part";
+    const char *sub = argc > 1 ? argv[1] : "info";
+    if (!strcmp(sub, "info")) return p_info();
+    if (!strcmp(sub, "compare") && argc == 4) return p_compare(argv[2], argv[3]);
+    fprintf(stderr, "usage: dsomod part info | compare NAME FILE\n");
     return 1;
 }

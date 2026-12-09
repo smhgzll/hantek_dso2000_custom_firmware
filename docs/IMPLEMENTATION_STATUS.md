@@ -37,7 +37,7 @@ Last updated for version 0.9.0 (not released yet).
 | dsomod menu (framebuffer menu) | Menu key held 3 s; `dsomod_menu` file on a USB stick; Utility → dsomod | yes | not yet | 60-dsomod |
 | Overclock CPU/DDR with failsafe | dsomod menu → Overclock | registers simulated only | not yet | 60-dsomod |
 | Full backup to USB | separate backup package; dsomod menu → Tools | yes | **yes** (DSO2D15 backup, 37/37 checksums) | backup |
-| Guided restore (settings, identity, calibration, EEPROM, `/dso`, kernel) | separate restore package; dsomod menu → Tools → Restore | yes | not yet | restore |
+| Guided restore (settings, identity, calibration, EEPROM, `/dso`, root file system, device tree, kernel; dry run) | separate restore package; dsomod menu → Tools → Restore | yes | not yet | restore |
 | Generator calibration (reset, compute, write file and EEPROM) | separate gencal package; `dsomod gencal` | yes (the emulator has no generator output) | not yet | gencal |
 | `dsomod eeprom-write` (own serial only, changed bytes, read back) | console, SSH; used by restore and gencal | yes (no write delay modelled) | not yet | 60-dsomod |
 | USB serial console | dsomod menu → Tools → Back USB port | yes | not yet (the user's scope already had DavidAlfa's) | 10-usb-console |
@@ -125,8 +125,9 @@ phoenix that hangs but still runs. Details: `src/dsomod/watchdog.c`, and
 Identity, calibration and EEPROM are restored only from a backup of this scope: the
 serial number in its `system.inf` or its `eeprom.bin` (checksum correct) is the scope's.
 The EEPROM way covers a scope whose `/cache` a FEL recovery reset. `/dso` is refused while dsomod is
-installed (uninstall first). The root file system and the boot partitions are not
-restored; they need FEL.
+installed (uninstall first). The root file system comes back file by file and the device
+tree partition is written and read back (0.9.0, [RESTORE.md](RESTORE.md#tests)); the boot
+loader is never written: it needs FEL.
 
 **Gen Cal and the gencal package.** [GENCAL.md](GENCAL.md). The Utility item only reads.
 Whether the new coefficients make the generator's output right was not measured: the

@@ -69,6 +69,10 @@ static void usage(void)
         "                            signal generator calibration (docs/GENCAL.md)\n"
         "  dsomod showlog [title]    show stdin as a log on the screen\n"
         "  dsomod kernel info|check FILE|backup FILE|flash FILE [--backup F]... [--backup-once F]\n"
+        "  dsomod dtb info|check FILE|backup FILE|flash FILE [--backup F]...   device tree partition\n"
+        "  dsomod part info | compare NAME FILE   flash partitions (read only)\n"
+        "  dsomod rootfs check|apply [--list F] [--extras|--remove-extras] < TAR\n"
+        "                            root file system from a backup (docs/RESTORE.md)\n"
         "  dsomod colors [show | set CH1|CH2|MATH|GRID|BG RRGGBB|stock | reset]\n"
         "                            display colours (phoenix shows them after a restart)\n"
         "  dsomod theme [list] | set ID | wave W | grid G | perf P | engine E | check FILE | ...\n"
@@ -133,6 +137,9 @@ int main(int argc, char **argv)
     if (!strcmp(c, "info"))        return cmd_info();
     if (!strcmp(c, "showlog"))     return cmd_showlog(argc, argv);
     if (!strcmp(c, "kernel"))      return cmd_kernel(argc, argv);
+    if (!strcmp(c, "dtb"))         return cmd_dtb(argc, argv);
+    if (!strcmp(c, "part"))        return cmd_part(argc, argv);
+    if (!strcmp(c, "rootfs"))      return cmd_rootfs(argc, argv);
     if (!strcmp(c, "colors"))      return cmd_colors(argc, argv);
     if (!strcmp(c, "theme"))       return cmd_theme(argc, argv);
     if (!strcmp(c, "splash"))      return cmd_splash(argc, argv);

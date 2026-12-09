@@ -88,9 +88,11 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
 * The emulated EEPROM answers at once. A real 24C02 is busy for a few milliseconds after
   each byte; `dsomod eeprom-write` retries for up to 50 ms per byte, but that path has
   not run yet.
-* The restore package does not restore the root file system or the boot partitions, and
-  it refuses `/dso` (`app`) while dsomod is installed. Those need the uninstall package
-  first, or FEL ([RESTORE.md](RESTORE.md)).
+* The restore package never writes the boot loader (`mtd0`): that needs FEL. It refuses
+  `/dso` (`app`) and the root file system (`rootfs`) while dsomod is installed: install the
+  uninstall package first ([RESTORE.md](RESTORE.md)).
+* `rootfs` and `dtb` (0.9.0) ran in the emulator only. A write that fails part way and a
+  power cut during a restore were not tested: the emulated flash does not fail.
 * Whether the gencal coefficients make the generator output right was not measured: the
   emulator has no generator output. The formula and the data layout are DavidAlfa's,
   checked against a real DSO2D15's stored values only.
