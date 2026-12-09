@@ -134,13 +134,15 @@ the model and the dsomod version. It does not include the serial number.
 
 ## Limits
 
-* **Not tested on a real scope.** The emulator models records of up to 4K points. A record
-  of more than 4K points has the right layout there, but the wrong sample spacing
-  ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch)).
+* **Not tested on a real scope.** In the emulator the Analyzer was tested with records of
+  up to 4K points. The emulator gives every memory depth up to 8M points since 0.9.0, and
+  whole records of that size were read with `GET /api/wave?fmt=raw`, but not with this
+  page ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch)).
 * Every read stops the acquisition and the screen for a moment. `Auto` every 2 s does that
   every 2 s.
-* In the emulator, phoenix's UI froze while a record was read after the memory depth went
-  400K → 4K → 40K ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch)). Don't change the memory
+* Older emulator builds froze phoenix's UI while a record was read after the memory depth
+  went 400K → 4K → 40K: a fault of the emulator's FPGA model, not seen any more since it
+  was fixed ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch)). Don't change the memory
   depth during a read. `Auto` waits 5 s after the page itself changes it, but it cannot
   see a change made with the scope's knobs.
 * The samples are 8-bit: the FFT's noise floor is that of an 8-bit ADC.
