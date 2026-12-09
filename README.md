@@ -587,6 +587,10 @@ FPGA protocol).
   reference for the analyzer's commands.
 - **Other upstream projects:** QEMU, Linux, linux-firmware (the open ath9k_htc firmware
   and the Ralink RT2870 firmware), wireless-regdb, and the Terminus font used by the menu.
+- **BearSSL** (Thomas Pornin, MIT): TLS for the optional HTTPS, unmodified in
+  `workspace/custom_fw/src/bearssl/`.
+- **Inter** and **JetBrains Mono** fonts (SIL OFL 1.1) for the graphics engine
+  ([docs/FONTS.md](docs/FONTS.md)).
 
 ## License
 
@@ -599,6 +603,7 @@ GPL-2.0; see [LICENSE](LICENSE).
   - the firmware files in `workspace/custom_fw/kernel/dl/firmware/` (the licence files
     are next to them);
   - the binaries and original scripts of DavidAlfa's mods (their author's terms);
-  - the Terminus font (SIL OFL 1.1).
+  - the Terminus, Inter and JetBrains Mono fonts (SIL OFL 1.1; texts in `docs/licenses/`);
+  - BearSSL (MIT; `docs/licenses/BearSSL.txt`).
 - **Hantek's firmware, kernels and logos** are not part of this repository and are not
   covered by this licence.

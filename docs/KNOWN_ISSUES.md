@@ -91,7 +91,13 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
 * **Until a password is set, anyone on the network who opens the web page first can set
   it.** The default `admin` only reaches the password form ([SECURITY.md](SECURITY.md)).
   Set it right after the network setup, or with `WEB_PASSWORD=` in `dsomod_wifi.txt`.
-* The web page uses plain HTTP; passwords cross the network readably.
+* Without HTTPS (off by default) the web page uses plain HTTP, and passwords cross the
+  network readably.
+* **HTTPS was tested in the emulator only.** The emulator forwards only ports 22, 80 and
+  5025, so it ran on guest port 5025 there. A full handshake took 0.2 s (EC key) and
+  0.55 s (RSA-2048) in the emulator; not measured on a scope. With the certificate the
+  scope makes itself, browsers warn until it is trusted: compare the SHA-256 with
+  `dsomod web --cert`. SCPI over TCP (port 5025) stays plain text, password included.
 * Network SCPI (port 5025) has no password unless one is set (Utility → SCPI Password).
 * **`NET_ALLOW` is a check inside dsomod's services, not a firewall.** The kernel has no
   netfilter, so the ports still answer the TCP handshake from every address. mDNS, DHCP

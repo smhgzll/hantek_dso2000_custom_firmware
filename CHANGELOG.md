@@ -98,6 +98,8 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   and the trigger), from the H, D, sample rate and record length phoenix shows; it
   follows zoom and position when the scope is stopped. The status bar's values sit
   closer, so all of them stay visible beside an open side menu.
+* **Clock** in the compact status bar (with the theme's cards): the time of the scope's
+  clock at the right end, `--:--` while it is clearly not set.
 * **Network sign**: while the scope is on Wi-Fi, its own access point or a wired/USB
   network, a small sign next to the USB sign in the bottom bar (Wi-Fi arcs by signal
   strength; a green dot when there is a default route). With or without a theme.
@@ -121,6 +123,13 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   starts locked until `:SYSTem:PASSword "pw"`; wrong passwords are slowed down and lock
   the address out for a while. An own password is kept only as a hash. The Python SDK's
   `ScpiSocket` sends it. See [docs/SECURITY.md](docs/SECURITY.md#scpi-over-tcp-password).
+* **HTTPS** for the web page and its API (off by default): `dsomod web -t PORT` (`-r`
+  sends `http://` browsers there), TLS 1.2 with BearSSL (MIT). The scope makes an EC P-256
+  key and a self-signed certificate on first use, or uses your own; `dsomod web --cert`
+  prints its SHA-256 to compare with the browser's. The Python SDK pins it
+  (`fingerprint=`). SCPI over TCP and SSH are not changed. About 88 KB more in the
+  `dsomod` program. See [docs/WEB_API.md](docs/WEB_API.md#https).
+* The web page's header shows the dsomod mark, and the page has a favicon.
 * **The web page's Logger tab**: log the scope's measurements from the browser (0.5 to
   60 s), with a chart, per-column statistics, CSV and PNG; beside the scope's own logger.
   See [docs/WEB_ANALYZER.md](docs/WEB_ANALYZER.md#the-logger-tab).
@@ -135,6 +144,8 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   theme; phoenix draws over it when it starts. In safe mode it says so and how to leave
   it. `SPLASH=0` (`dsomod splash off`) turns it off; `dsomod splash show TEXT`. Hantek's
   U-Boot and kernel logos before it stay as they are. See [docs/SPLASH.md](docs/SPLASH.md).
+* [docs/ACQUISITION.md](docs/ACQUISITION.md): memory depth, phoenix's capture loop, and why
+  this FPGA has no segmented memory in hardware.
 * [docs/RECOVERY.md](docs/RECOVERY.md): every known way the scope could be left
   unbootable or in a loop, and what helps in each case.
 * Emulator: the FPGA model gives every memory depth, 4K to 8M points, with the right

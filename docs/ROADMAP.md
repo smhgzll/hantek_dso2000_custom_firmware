@@ -178,6 +178,7 @@ trigger, generator, SCPI and its menu logic ([UI_ARCHITECTURE.md](UI_ARCHITECTUR
 | Status bar | done: compact layout (all values visible beside the side menu), record bar in place of the logo |
 | Trigger marks, cursor lines | done: trigger position and level marks and lines in the accent colour, cursors in the text colour |
 | Dialogs | done: dialogs, popups, toasts and the file browser as the theme's cards |
+| Clock | done: HH:MM at the right end of the compact status bar |
 | phoenix's FFT view | done: text in dsomod's fonts, the dB grid and labels in theme colours |
 | Real-scope timings | left ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) |
 
@@ -188,7 +189,7 @@ Done in the emulator so far; real-scope tests are left for all of it.
 | Item | State |
 |---|---|
 | Apps menu | done: Utility → Apps, one side menu for dsomod's tools ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#the-apps-menu)) |
-| Network security | done: `NET_ALLOW` address list for the web page, SCPI and SSH, optional SCPI password ([SECURITY.md](SECURITY.md)); left: HTTPS, a real firewall (needs a kernel package with netfilter) |
-| Web page | done: Logger tab; in the Logic tab a live view and CAN, LIN, DMX512, 1-Wire, I2S/TDM, Manchester and PWM decoders ([WEB_ANALYZER.md](WEB_ANALYZER.md)); left: HTTPS |
+| Network security | done: `NET_ALLOW` address list for the web page, SCPI and SSH, optional SCPI password, optional HTTPS ([SECURITY.md](SECURITY.md)); left: a real firewall (needs a kernel package with netfilter) |
+| Web page | done: Logger tab; in the Logic tab a live view and CAN, LIN, DMX512, 1-Wire, I2S/TDM, Manchester and PWM decoders ([WEB_ANALYZER.md](WEB_ANALYZER.md)), HTTPS ([WEB_API.md](WEB_API.md#https)) |
 | Boot splash | done: dsomod's picture before phoenix, in the theme's colours ([SPLASH.md](SPLASH.md)); not planned: pictures in U-Boot or the kernel (riskiest writes) |
 | Recovery | done: brick-risk audit ([RECOVERY.md](RECOVERY.md)); left: boot counter, safe mode at boot, worst-case tests |
