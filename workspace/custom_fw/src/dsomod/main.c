@@ -71,6 +71,7 @@ static void usage(void)
         "                            display colours (phoenix shows them after a restart)\n"
         "  dsomod theme [list] | set ID | wave W | grid G | perf P | engine E | check FILE | ...\n"
         "                            display themes (docs/THEME_SPECIFICATION.md)\n"
+        "  dsomod splash [status] | on | off | show   the boot splash (docs/SPLASH.md)\n"
         "  dsomod web [-p PORT] [-P PIDFILE]\n"
         "                            web page: live screen, front panel, colours\n"
         "                            (dsomod-net starts it when the network is up)\n"
@@ -129,6 +130,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "kernel"))      return cmd_kernel(argc, argv);
     if (!strcmp(c, "colors"))      return cmd_colors(argc, argv);
     if (!strcmp(c, "theme"))       return cmd_theme(argc, argv);
+    if (!strcmp(c, "splash"))      return cmd_splash(argc, argv);
     if (!strcmp(c, "web"))         return cmd_web(argc, argv);
     if (!strcmp(c, "ssh-user"))    return cmd_ssh_user(argc, argv);
     if (!strcmp(c, "password"))    return cmd_password(argc, argv);

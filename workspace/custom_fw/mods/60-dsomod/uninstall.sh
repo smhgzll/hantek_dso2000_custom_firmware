@@ -4,6 +4,6 @@ if [ -f $APP ]; then
             -e '[ -f /usr/lib/dsomod/nograb.so ] && export LD_PRELOAD=/usr/lib/dsomod/nograb.so' $APP > $APP.new \
     && chmod 755 $APP.new && mv $APP.new $APP
 fi
-rm -f /usr/bin/dsomod /etc/init.d/S97dsomod.sh
+rm -f /usr/bin/dsomod /etc/init.d/S97dsomod.sh /etc/init.d/S05dsomod-splash.sh
 rm -rf /usr/share/dsomod /usr/lib/dsomod
 # /etc/dsomod is removed by the uninstaller itself

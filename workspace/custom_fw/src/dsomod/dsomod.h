@@ -134,6 +134,7 @@ int         colors_save(const conf_t *c);
 const char *colors_name(int slot, uint32_t rgb, int set, char *buf, size_t n);
 int         cmd_colors(int argc, char **argv);
 int         cmd_theme(int argc, char **argv);      /* theme.c, docs/THEME_SPECIFICATION.md */
+int         cmd_splash(int argc, char **argv);     /* splash.c, docs/SPLASH.md */
 
 /* ------------------------------------------------------------------ web.c */
 #define WEB_PASSWORD_FILE CONF_DIR "/web_password"
