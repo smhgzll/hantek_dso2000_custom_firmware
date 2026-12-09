@@ -343,7 +343,7 @@ safety work). The [test results](#worst-case-tests) are at the end.
 | U6 | The boot loader partition | | Prevented: no dsomod code writes `mtd0` | none |
 | U7 | UBIFS damaged by a power cut | UBIFS recovers its journal at the next mount | Prevented by UBIFS. Single files can still come back empty: see B4 | none |
 | U8 | `/etc/inittab` emptied by a power cut. `10-usb-console`'s install and uninstall edit it with `sed -i`, and `dsomod usbport` rewrites it. Neither syncs the new file before the rename | init runs nothing: no phoenix, no console. UBIFS writes file data some seconds after the rename, so a cut in that window can leave an empty file | Not prevented. **UART** (`init=/bin/sh`) or **FEL** | Sync before every rename of a boot file; check the new file before the rename (item 4) |
-| U9 | A kernel panic while the scope runs | `kernel.panic` is 0: the scope stops until it is switched off | Power-cycle. **No tools** | Optional: reboot after a panic, guarded by the boot counter (item 3) |
+| U9 | A kernel panic while the scope runs | `kernel.panic` is 0: the scope stops until it is switched off | Power-cycle. **No tools** | **Done**: `HWWD=1` in `dsomod.conf` reboots 10 s after a panic, but not when all mods are off, so a panic at every start cannot become a reboot loop; the boot counter counts those starts ([the watchdogs](#the-watchdogs)) |
 
 ### Boots, but no usable phoenix
 
