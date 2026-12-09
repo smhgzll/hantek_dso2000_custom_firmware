@@ -90,7 +90,11 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
   it.** The default `admin` only reaches the password form ([SECURITY.md](SECURITY.md)).
   Set it right after the network setup, or with `WEB_PASSWORD=` in `dsomod_wifi.txt`.
 * The web page uses plain HTTP; passwords cross the network readably.
-* Network SCPI (port 5025) has no password, as on most LAN instruments.
+* Network SCPI (port 5025) has no password unless one is set (Utility → SCPI Password).
+* **`NET_ALLOW` is a check inside dsomod's services, not a firewall.** The kernel has no
+  netfilter, so the ports still answer the TCP handshake from every address. mDNS, DHCP
+  and programs of plugins do not check the list. Open SSH sessions stay open when the
+  list changes ([SECURITY.md](SECURITY.md#who-may-connect-net_allow)).
 * Only the TP-Link TL-WN722N **v1** has been used on a real scope. RT5370 and USB Ethernet
   adapters have only been tested in the emulator. The `rtl8xxxu` and `mt7601u` drivers
   (0.5.0) were only loaded in the emulator, with no dongle. TL-WN722N v2/v3 and TL-WN725N

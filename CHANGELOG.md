@@ -106,8 +106,10 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   Time Sync each move one Utility page later. See
   [docs/NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md#the-apps-menu).
 * **Network access list**: `NET_ALLOW=` in `dsomod_wifi.txt` (IPv4 addresses and
-  `a.b.c.d/N` blocks, up to 32) limits who reaches the web page and SCPI over TCP;
-  connections from other addresses are closed before anything is read. Empty means
+  `a.b.c.d/N` blocks, up to 32) limits who reaches the web page, SCPI over TCP and SSH;
+  connections from other addresses are closed before anything is read. While a list is
+  set, SSH (dropbear) runs behind `dsomod net-gate`, one `dropbear -i` per allowed
+  connection. Empty means
   everyone; the scope itself is always allowed; a list with no valid entry allows only
   the scope. `dsomod net-allow`; the Info tab and `/api/status` show the list. See
   [docs/SECURITY.md](docs/SECURITY.md#who-may-connect-net_allow).
