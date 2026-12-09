@@ -178,6 +178,16 @@ and size the bracket over it (stopped at 5 µs a division, the bracket is 77 µs
 record is assumed centred. The bar is drawn again only when what it shows changes:
 `theme_tick` calls `pui_frame()` each frame, which invalidates the logo's box then.
 
+With the compact layout, the free right end of the status bar (690 … 786) holds a clock:
+HH:MM of the system clock with a small dial in the accent colour. `dsomod ntp` sets the
+system clock to local time (TIMEZONE), as phoenix's own file names expect, so it is shown
+as it is. Before 2024 the clock is clearly not set, and it shows a dim `--:--`. The clock
+is drawn with the status bar's background; when the minute changes, its box is
+invalidated, from `theme_tick` while phoenix makes frames and from the
+`anolis_window_update` hook while the scope is stopped. An open side menu covers it. With
+phoenix's own layout (the theme's cards were off when phoenix started) there is no clock,
+since phoenix's T value sits there.
+
 After Display > Renderer changes, `pui.c` invalidates each window once
 (`anolis_window_update` hook), so the next repaint is all in one look.
 

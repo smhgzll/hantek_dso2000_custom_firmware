@@ -18,8 +18,9 @@
  *     edge (vb_* pictures): discs in the channel's colour;
  *   - the status bar: phoenix's layout file is served compacted
  *     (pui_layout()), so all of it stays visible beside an open side menu,
- *     and where the logo was there is an overview of the record (the record
- *     bar, below).
+ *     where the logo was there is an overview of the record (the record
+ *     bar, below), and at its right end a clock;
+ *   - dialogs, popups and toasts: cards (below).
  * It replaces libanolis's drawing calls as phoenix makes them (exported,
  * reached through the PLT, so nograb.so interposes them): what it draws is
  * part of phoenix's own frame (no flicker, no second buffer), and is drawn
@@ -42,6 +43,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include "theme.h"
 #include "pdraw.h"
 #define DFONTS_IDS_ONLY
@@ -513,10 +515,12 @@ static int set_attr(char *b, int cap, const char *id, const char *attr, int v)
 /* util_xml_parser_create (through ptheme.c's theme_skin()): the scope
  * screen's layout -> the compact copy, while the theme's cards are on when
  * phoenix starts; NULL keeps phoenix's own */
+static int g_layout;                                   /* 1 compact, -1 phoenix's */
+
 HIDDEN const char *pui_layout(const char *path)
 {
     static const char tail[] = "layout/ia_sing_wnd_layout.xml";
-    static int made;                                   /* 1 made, -1 failed */
+#define made g_layout
     size_t pl = path ? strlen(path) : 0, tl = sizeof tail - 1;
     if (pl < tl || strcmp(path + pl - tl, tail) || !phook_in_phoenix()) return NULL;
     if (made) return made > 0 ? LAYOUT_OUT : NULL;
@@ -542,6 +546,7 @@ HIDDEN const char *pui_layout(const char *path)
     if (w != len || syscall(SYS_rename, LAYOUT_OUT ".tmp", LAYOUT_OUT)) return NULL;
     made = 1;
     return LAYOUT_OUT;
+#undef made
 }
 
 /* ------------------------------------------------------- the record bar */
@@ -668,6 +673,45 @@ static void rec_draw(const surf_t *s, int x, int y, int w, int h, const ui_param
         int ex = g.t < 0 ? x + 1 : x + w - 2, d = g.t < 0 ? 1 : -1;
         for (int i = 0; i < 4; i++) pd_rrect(s, ex + d * i, cy - 3 + i, 1, 7 - 2 * i, 0, ac, ac, 256);
     }
+}
+
+/* ------------------------------------------------------------ the clock */
+/* HH:MM in the status bar's free right end (the compact layout ends at 654;
+ * an open side menu covers it). The system clock holds local time (dsomod
+ * ntp sets it with TIMEZONE, as phoenix's file names expect), so it is
+ * shown as it is; before 2024 it is clearly not set: --:--. Drawn with the
+ * status bar's background (draw_rect); clock_poll() invalidates the box
+ * when the minute changes. */
+#define CLK_X 690
+#define CLK_W 96
+#define CLK_UNSET 1704067200LL                  /* 2024-01-01 */
+static char g_clk_shown[6];
+
+static void clock_text(char *t)
+{
+    struct timespec ts = { 0, 0 };
+    syscall(SYS_clock_gettime, CLOCK_REALTIME, &ts);
+    if ((long long)ts.tv_sec < CLK_UNSET) { memcpy(t, "--:--", 6); return; }
+    unsigned d = (unsigned)((long long)ts.tv_sec % 86400), h = d / 3600, m = d / 60 % 60;
+    t[0] = (char)('0' + h / 10); t[1] = (char)('0' + h % 10); t[2] = ':';
+    t[3] = (char)('0' + m / 10); t[4] = (char)('0' + m % 10); t[5] = 0;
+}
+
+/* a 13 x 13 dial's hands at 3:00, 1/16 pixels */
+static const int16_t IC_HANDS[] = { 104, 44, 104, 104, 148, 104 };
+
+static void clock_draw(const surf_t *s, const ui_params_t *u)
+{
+    char t[6];
+    clock_text(t);
+    memcpy(g_clk_shown, t, 6);
+    int unset = t[0] == '-', tw = pd_text_w(DFACE_UI18, t);
+    if (tw < 0) return;
+    int tx = CLK_X + CLK_W - 2 - tw, ix = tx - 19, iy = 10;
+    uint32_t ic = unset ? u->c[TC_TEXT_DIM] : u->c[TC_ACCENT];
+    pd_rrect_line(s, ix, iy, 13, 13, 6, ic, 240);
+    pd_poly(s, IC_HANDS, N_OF(IC_HANDS) / 2, ix, iy, 22, ic, 240);
+    pd_text(s, DFACE_UI18, t, tx, 22, unset ? u->c[TC_TEXT_DIM] : u->c[TC_TEXT]);
 }
 
 /* ------------------------------------------------------------ pictures */
@@ -915,8 +959,12 @@ int anolis_canvas_draw_rect(void *cv, const int *r, int fill)
             surf_t s[4];
             int n = surfs(cv, s, 4, r[0], r[1], r[2], r[3]);
             for (int k = 0; k < n; k++) {
-                if (in_bar) status_bg(&s[k], &u);
-                else bottom_bg(&s[k], &u);
+                if (in_bar) {
+                    status_bg(&s[k], &u);
+                    if (g_layout > 0 && r[0] + r[2] > CLK_X) clock_draw(&s[k], &u);
+                } else {
+                    bottom_bg(&s[k], &u);
+                }
                 /* a card's own background (a value repainted on it) */
                 const card_t *c = card_at(cv, r[0] + r[2] / 2, r[1] + r[3] / 2);
                 if (c) card_bg(&s[k], c, &u);
@@ -1120,8 +1168,25 @@ HIDDEN void pui_frame(void)
  * while it draws the wave area): the network sign's state; when it changes
  * its two places are invalidated, so phoenix repaints them. phoenix calls
  * anolis_window_update only when something on the window changes. */
+/* the clock's box again when its text changed (pui_tick while phoenix
+ * draws frames, anolis_window_update while it is stopped) */
+static void clock_poll(void)
+{
+    if (g_layout <= 0 || !g_main_win || !g_inv || !g_clk_shown[0]) return;
+    ui_params_t u;
+    theme_ui(&u);
+    if (!u.on) return;
+    char t[6];
+    clock_text(t);
+    if (!memcmp(t, g_clk_shown, 6)) return;
+    memcpy(g_clk_shown, t, 6);                   /* once; the repaint draws it */
+    int a[4] = { CLK_X, 0, CLK_W, BAR_H - 1 };
+    g_inv(g_main_win, a);
+}
+
 HIDDEN void pui_tick(void)
 {
+    clock_poll();
     if (!pnet_poll() || !g_main_win || !g_inv) return;
     int a[4] = { USB_X, BOT_Y + 1, MENU_X - USB_X, WIN_H - BOT_Y - 1 };
     g_inv(g_main_win, a);
@@ -1144,6 +1209,7 @@ int anolis_window_update(void *win, void *arg)
         rect(win, r);
         if (r[2] == WIN_W && r[3] == WIN_H) g_main_win = win;   /* the scope's screen */
     }
+    if (win && win == g_main_win) clock_poll();
     if (win && inv && rect) {
         ui_params_t u;
         wave_params_t wp;
