@@ -533,10 +533,35 @@ sigrok-cli -i /tmp/la.sr --show
 
 `-I ../../build/dsomod` is for `web.c`, whose page header `make dsomod` generates.
 
+### Decoder test vectors
+
+`make test-la` (in `workspace/custom_fw`; needs `cc` and `node`) checks the decoders
+against signals with known contents:
+
+- `tests/la/gen_vectors.py` writes the vectors: raw samples (as `dsomod la capture -o
+  x.bin`) and, for each, what it holds (bytes, frames, words, checksums, their verdicts
+  and start times). The signals are built from the protocols' definitions, with their
+  own CRC and checksum code, not from the decoders: UART with a framing error, I2C with
+  a NAK from the slave and from the master, SPI in all four modes, CAN (standard and
+  extended IDs, RTR, stuffing, a bad CRC, no ACK), LIN (enhanced and classic checksums),
+  DMX512, 1-Wire (Read ROM with its CRC, no presence), I2S, left justified, TDM,
+  Manchester (IEEE and Thomas), PWM and SWD.
+- `tests/la/check_vectors.py` runs the scope's decoders (`la_decode.c`, built for the PC
+  with `tests/la/dec_host.c`) and the web page's (`tests/la/web_dec.js`) on them and
+  compares every item in order, its values and verdicts, and its start time.
+
+**Results, 2026-12-10:** all 22 decoder runs agree with the vectors (the scope: UART,
+I2C, SPI in 4 modes; the web page: those and CAN, LIN, DMX512, 1-Wire, I2S, left
+justified, TDM, Manchester in both conventions, PWM). SWD has no decoder yet. The check
+fails when a decoder is broken on purpose (a stop bit not read, the LIN checksum over the
+data only, one CAN ID bit dropped). These are generated signals with clean edges: noise,
+glitches and slow edges are not in them.
+
 ## Not done yet
 
-* D0–D7 time-aligned with CH1/CH2, and triggering the analog channels from D0–D7 or the
-  other way round. The lanes in the wave area are not aligned.
+* D0–D7 time-aligned with CH1/CH2 without the EXT wire ([EXT sync](#ext-sync-lanes-aligned-with-ch1ch2-one-wire-experimental)),
+  and triggering the analog channels from D0–D7 or the other way round.
+* An SWD decoder (the test vectors have an SWD signal).
 * Combined triggers on the screen (the console and the web page have them), protocol
   triggers.
 * MISO on the screen and in `dsomod la decode` (the web page decodes it), 16-bit SPI

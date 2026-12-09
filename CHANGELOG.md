@@ -303,6 +303,10 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
 * Emulator: the U-Boot step shows the logo stored in the flash image (NAND 0x200000) for
   the first seconds of a boot, as the scope does. `run.sh` `QEMU_BIN=` runs another QEMU
   build.
+* `make test-la`: the logic analyzer's decoders, the scope's and the web page's, against
+  generated test vectors for UART, I2C, SPI, CAN, LIN, DMX512, 1-Wire, I2S, TDM,
+  Manchester and PWM. See
+  [docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#decoder-test-vectors).
 
 ### Fixed
 
