@@ -48,6 +48,16 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   press stops it; the records go to the USB stick. The web Analyzer's **Segments** pane
   lists them, starts and stops a capture, and shows any record in the Analyzer.
   `dsomod segments`, `GET`/`POST /api/seg`, `GET /api/wave?seg=N`.
+* **Trigger additions** (see [docs/TRIGGER.md](docs/TRIGGER.md)):
+  * Trigger → Pattern → **CH1 Code** and **CH2 Code** (page 2) set the pattern codes that
+    phoenix's own item hides: X, H, L, R, F, D. Experimental: whether the FPGA acts on R,
+    F and D is not known.
+  * Trigger → **Qualify**, in every trigger type's menu, keeps pressing Single until a
+    capture passes a software test, then stops on it. The tests are: the trace enters
+    or misses the box of the manual cursors, or a measurement moves 5 % or 20 %. The
+    trigger is not changed. There is dead time between captures (about 2 s each in the
+    emulator).
+  * `dsomod trig`.
 * **Analog TV** (feature `TV`): the web Analyzer's **TV** row turns a record of composite
   video (PAL, SECAM, NTSC) into its picture, black and white: a frame (two fields), one
   field or the lines in order; line standard found from the line length; a colour
@@ -231,6 +241,8 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   end, generator), defects found in phoenix's FPGA layer, and what is still unknown.
 * [docs/ACQUISITION.md](docs/ACQUISITION.md): memory depth, phoenix's capture loop, and why
   this FPGA has no segmented memory in hardware.
+* [docs/TRIGGER.md](docs/TRIGGER.md): phoenix's trigger types and their settings, what the
+  FPGA's trigger cannot do, and dsomod's additions.
 * [docs/RECOVERY.md](docs/RECOVERY.md): every known way the scope could be left
   unbootable or in a loop, and what helps in each case.
 * Emulator: the FPGA model gives every memory depth, 4K to 8M points, with the right
@@ -258,6 +270,14 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
 * A record read that was cut short (a reader stopped, a web client that went away) left
   phoenix half way through the record, and every later read could fail with "answer at
   position 0" until phoenix was restarted. Readers now skip the rest of such a record.
+* Acquire → Segments could wait for ever for a record. phoenix answers a sweep change
+  over SCPI before it applies it, and applying it undid the Single pressed right after;
+  Segments now waits until the Normal sweep reads back. phoenix also drops a Single press
+  now and then (seen after `:RUNning ON` over SCPI); a press that phoenix does not take
+  within 2.5 s is made again (Trigger → Qualify does the same).
+* Emulator: the FPGA model read the trigger source from 2 bits instead of 3, so source
+  codes 4 to 6 acted as CH1, CH2 or EXT. They now give no trigger, as codes above EXT
+  did before.
 
 ## 0.8.0 (not released yet)
 

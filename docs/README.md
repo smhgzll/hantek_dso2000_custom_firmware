@@ -17,6 +17,8 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [USB_INPUT.md](USB_INPUT.md) | USB keyboards and mice on the front port: the key map, your own keys, the limits |
 | [GENCAL.md](GENCAL.md) | The signal generator's calibration: where it is stored, how the gencal package changes it |
 | [QUICK_FETCH.md](QUICK_FETCH.md) | Reading phoenix's whole waveform record: Quick Save, `dsomod wave`, the record's format |
+| [ACQUISITION.md](ACQUISITION.md) | Memory depth and sample rate, phoenix's capture loop, the dead time between captures, why there is no segmented memory in hardware |
+| [TRIGGER.md](TRIGGER.md) | phoenix's trigger types, what the FPGA's trigger cannot do, dsomod's pattern codes and Qualify |
 | [LOGGER.md](LOGGER.md) | Measure → Logger: the screen's measurements to a CSV file on the USB stick |
 | [BODE.md](BODE.md) | Wave Gen → Bode Plot: the sweep, how each point is measured, the emulator's test circuit |
 | [HARMONICS.md](HARMONICS.md) | Math → Harmonics: THD, THD+N and the harmonics of a channel, how they are computed |

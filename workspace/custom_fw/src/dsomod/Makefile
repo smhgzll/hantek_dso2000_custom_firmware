@@ -17,6 +17,8 @@ SRCS += splash.c uitheme.c
 SPEC_SRCS := spec.c spec_job.c spec_ui.c spec_io.c spec_tg.c spec_scpi.c sfft.c spec_dsp.c spec_meas.c spec_emi.c spec_vsa.c
 SRCS += $(SPEC_SRCS)
 SRCS += la_lanes.c
+# instruments (docs/TRIGGER.md)
+SRCS += instr.c trig.c
 SRCS += plugsig.c tweetnacl.c
 OBJS := $(SRCS:%.c=$(OUT)/%.o)
 

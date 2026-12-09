@@ -41,7 +41,7 @@
  * after 4000 samples it starts the next capture with 0x7f (5c594) and
  * the ring starts over; 1 for roll: it reads the ring endlessly (b9a44).
  * Edge trigger: 0x13/0x14 CH1 and 0x15/0x16 CH2 levels in ADC codes,
- * 0x1f source (bits 2-3) and slope (bits 5-6), 0x2f bit 7 Force Trig;
+ * 0x1f source (bits 2-4) and slope (bits 5-6), 0x2f bit 7 Force Trig;
  * 13 bit 0 = triggered (phoenix's "TD" / "AUTO" label, 56994), bits 7-10
  * = 1 pre-trigger, 2 waiting for the trigger. Front end: 0x7a relays and
  * gain (both channels), 0x27/0x3e channel zero, 0x00 bits 2-3 channels on
@@ -296,7 +296,7 @@ static void fpga_log_frame(HantekDsoFpgaState *s)
 #define FPGA_W_POST         0x10    /* .. 0x12: post-trigger, clocks */
 #define FPGA_W_SCRATCH      30
 #define FPGA_W_LEVEL        0x13    /* .. 0x16: CH1, CH2 trigger levels */
-#define FPGA_W_TRIG         0x1f    /* bits 2-3 source, 5-6 slope */
+#define FPGA_W_TRIG         0x1f    /* bits 2-4 source, 5-6 slope */
 #define FPGA_W_ZERO1        0x27    /* bits 4-15: CH1 zero, ADC code */
 #define FPGA_W_MODE         0x2c    /* 1 = auto, 3 = roll, 5 = scan */
 #define FPGA_W_FORCE        0x2f    /* bit 7: force a trigger */
@@ -829,7 +829,7 @@ static double fpga_next_ext(HantekDsoFpgaState *s, double t, unsigned slope)
 /* first trigger at or after t (seconds), INFINITY if there is none */
 static double fpga_next_trigger(HantekDsoFpgaState *s, double t)
 {
-    unsigned src = (s->wreg[FPGA_W_TRIG] >> 2) & 3;
+    unsigned src = (s->wreg[FPGA_W_TRIG] >> 2) & 7;
     unsigned slope = (s->wreg[FPGA_W_TRIG] >> 5) & 3;   /* 2 = either */
     double f = s->freq_mhz / 1000.0, best = INFINITY;
     uint16_t up, down;

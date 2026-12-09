@@ -1,5 +1,6 @@
 /* dsomod - multi-call tool for the Hantek DSO2x1x custom firmware */
 #include "dsomod.h"
+#include "instr.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -101,6 +102,8 @@ static void usage(void)
         "                            curve tracer (experimental feature CURVE)\n"
         "  dsomod segments start N|stop|status|save|run N\n"
         "                            one record per trigger (experimental feature SEGMENTS)\n"
+        "  dsomod trig pattern [1|2 X|H|L|R|F|D] | qualify zin|zout|m5|m20|off | status\n"
+        "                            trigger additions (docs/TRIGGER.md)\n"
         "  dsomod ext status|read|ask COMMAND...|devices|show 0|1|run\n"
         "                            an ESP32/RP2040 module (experimental feature EXT)\n"
         "  dsomod plugin [list]|info|install|remove|enable|disable|event|scpi|measure\n"
@@ -162,6 +165,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "feature"))         return cmd_feature(argc, argv);
     if (!strcmp(c, "curve"))           return cmd_curve(argc, argv);
     if (!strcmp(c, "segments"))        return cmd_segments(argc, argv);
+    if (!strcmp(c, "trig"))            return cmd_trig(argc, argv);
     if (!strcmp(c, "ext"))             return cmd_ext(argc, argv);
     if (!strcmp(c, "plugin"))          return cmd_plugin(argc, argv);
     if (!strcmp(c, "toast"))           return argc > 1 ? -toast_post(argv[1]) : 2;   /* argv[0] = "toast" */

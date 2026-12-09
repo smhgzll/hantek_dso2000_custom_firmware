@@ -28,6 +28,7 @@
  * The menu's command only starts the job or signals it (no SCPI there).
  */
 #include "dsomod.h"
+#include "instr.h"
 #include "overlay.h"
 #include <dirent.h>
 #include <errno.h>
@@ -242,23 +243,12 @@ static int running(void)
     return !strncmp(a, "ON", 2);
 }
 
-/* Single, then wait for phoenix to stop. Seen running and then stopped, or
- * stopped again after 1.5 s without being seen running (a trigger that
- * came at once). 0: stopped, -1: no answer or stopped by the user, -2: no
- * key device */
+/* Single, then wait for phoenix to stop (instr.c, which also presses again
+ * when phoenix drops the press). 0: stopped, -1: no answer or stopped by the
+ * user, -2: no key device, -3: phoenix did not take Single */
 static int single_shot(void)
 {
-    if (panel_press("single")) return -2;
-    long long t0 = now_ms();
-    int seen = 0;
-    while (!g_stop) {
-        int r = running();
-        if (r < 0) return -1;
-        if (r) seen = 1;
-        else if (seen || now_ms() - t0 > 1500) return 0;
-        nap_ms(seen ? 100 : 40);
-    }
-    return -1;
+    return ins_single(&g_stop);
 }
 
 static void minmax(const char *buf, size_t len, double v[4])
@@ -307,7 +297,7 @@ static int job(int want, int bg)
         return 1;
     }
     clear_dir();
-    setf(":TRIGger:SWEep NORMal");
+    ins_sweep("NORMal");               /* waits until phoenix applied it (instr.h) */
     FILE *idx = fopen(SEG_DIR "/index", "w");
     long total = 0;
     long long first = 0, prev = 0, gap_sum = 0;
@@ -315,7 +305,7 @@ static int job(int want, int bg)
     while (!g_stop && st.count < want) {
         int r = single_shot();
         if (r) {
-            if (!g_stop) snprintf(st.error, sizeof st.error, r == -2 ? "cannot press Single" : "phoenix does not answer");
+            if (!g_stop) snprintf(st.error, sizeof st.error, r == -2 ? "cannot press Single" : r == -3 ? "phoenix does not take Single" : "phoenix does not answer");
             break;
         }
         long long t = wall_ms();
@@ -383,6 +373,7 @@ static int job(int want, int bg)
 static int start(int want)
 {
     if (seg_alive()) { puts("Segments: a capture runs"); return 0; }
+    if (trig_busy()) { puts("Segments: a qualified capture runs (Trigger > Qualify)"); return 1; }
     if (!scpi_available()) { puts("Segments: phoenix's SCPI hook is not running"); return 1; }
     char self[256] = "/usr/bin/dsomod", n[16];
     ssize_t k = readlink("/proc/self/exe", self, sizeof self - 1);

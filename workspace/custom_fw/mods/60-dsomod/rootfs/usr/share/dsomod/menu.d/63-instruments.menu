@@ -1,0 +1,125 @@
+# instruments' items in phoenix's Trigger menus (trig.c; format:
+# docs/NATIVE_UI_INTEGRATION.md; what they do: docs/TRIGGER.md).
+
+# Trigger > Pattern: the codes phoenix's own Pattern item does not offer.
+# phoenix's :TRIGger:PATTern:PATTern takes them and writes them to the FPGA;
+# whether the FPGA acts on R, F and D is not known. "--": not read yet (the
+# item shows what dsomod last set or read; choosing it reads phoenix's codes).
+
+item
+menu = trig_patter_menu.xml
+type = choose
+text = CH1 Code
+units = --,X,H,L,R,F,D
+values = ?,X,H,L,R,F,D
+state = /tmp/dsomod-pattern.state PAT1
+default = ?
+exec = /usr/bin/dsomod trig menu-pattern 1 {}
+
+item
+menu = trig_patter_menu.xml
+type = choose
+text = CH2 Code
+units = --,X,H,L,R,F,D
+values = ?,X,H,L,R,F,D
+state = /tmp/dsomod-pattern.state PAT2
+default = ?
+exec = /usr/bin/dsomod trig menu-pattern 2 {}
+
+
+# Qualify: a software-qualified capture with the trigger as set. dsomod
+# captures (Single), tests the capture and captures again until one passes:
+# the trace enters (Zone In) or misses (Zone Out) the box of the manual
+# cursors, or a measurement on the screen is 5 % / 20 % away from its value
+# in the first capture. Dead time between captures (about 2 s each in the
+# emulator). A press while it runs stops it.
+
+item
+menu = trig_edge_menu.xml
+type = choose
+text = Qualify
+units = Off,Zone In,Zone Out,Meas 5%,Meas 20%
+values = 0,zin,zout,m5,m20
+state = /tmp/dsomod-qual.state SHOWN
+default = 0
+exec = /usr/bin/dsomod trig menu-qualify {}
+
+item
+menu = trig_pulse_menu.xml
+type = choose
+text = Qualify
+units = Off,Zone In,Zone Out,Meas 5%,Meas 20%
+values = 0,zin,zout,m5,m20
+state = /tmp/dsomod-qual.state SHOWN
+default = 0
+exec = /usr/bin/dsomod trig menu-qualify {}
+
+item
+menu = trig_video_menu.xml
+type = choose
+text = Qualify
+units = Off,Zone In,Zone Out,Meas 5%,Meas 20%
+values = 0,zin,zout,m5,m20
+state = /tmp/dsomod-qual.state SHOWN
+default = 0
+exec = /usr/bin/dsomod trig menu-qualify {}
+
+item
+menu = trig_slope_menu.xml
+type = choose
+text = Qualify
+units = Off,Zone In,Zone Out,Meas 5%,Meas 20%
+values = 0,zin,zout,m5,m20
+state = /tmp/dsomod-qual.state SHOWN
+default = 0
+exec = /usr/bin/dsomod trig menu-qualify {}
+
+item
+menu = trig_ot_menu.xml
+type = choose
+text = Qualify
+units = Off,Zone In,Zone Out,Meas 5%,Meas 20%
+values = 0,zin,zout,m5,m20
+state = /tmp/dsomod-qual.state SHOWN
+default = 0
+exec = /usr/bin/dsomod trig menu-qualify {}
+
+item
+menu = trig_window_menu.xml
+type = choose
+text = Qualify
+units = Off,Zone In,Zone Out,Meas 5%,Meas 20%
+values = 0,zin,zout,m5,m20
+state = /tmp/dsomod-qual.state SHOWN
+default = 0
+exec = /usr/bin/dsomod trig menu-qualify {}
+
+item
+menu = trig_patter_menu.xml
+type = choose
+text = Qualify
+units = Off,Zone In,Zone Out,Meas 5%,Meas 20%
+values = 0,zin,zout,m5,m20
+state = /tmp/dsomod-qual.state SHOWN
+default = 0
+exec = /usr/bin/dsomod trig menu-qualify {}
+
+item
+menu = trig_interval_menu.xml
+type = choose
+text = Qualify
+units = Off,Zone In,Zone Out,Meas 5%,Meas 20%
+values = 0,zin,zout,m5,m20
+state = /tmp/dsomod-qual.state SHOWN
+default = 0
+exec = /usr/bin/dsomod trig menu-qualify {}
+
+item
+menu = trig_under_amp_menu.xml
+type = choose
+text = Qualify
+units = Off,Zone In,Zone Out,Meas 5%,Meas 20%
+values = 0,zin,zout,m5,m20
+state = /tmp/dsomod-qual.state SHOWN
+default = 0
+exec = /usr/bin/dsomod trig menu-qualify {}

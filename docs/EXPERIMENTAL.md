@@ -290,9 +290,13 @@ a start-up): the scope keeps every one of them, not only the last.
 
 **How it works.** The scope has no segmented memory in its FPGA (nothing in phoenix or
 its SCPI commands points to one). So dsomod does it in software:
-1. It sets the trigger sweep to Normal.
+1. It sets the trigger sweep to Normal and waits until phoenix has applied it (phoenix
+   answers before it applies it, and applying it would undo a Single pressed at once).
 2. It presses **Single** (as the front panel key does) and waits until phoenix has
-   stopped: a trigger came and the record is complete.
+   stopped: a trigger came and the record is complete. phoenix sometimes drops the
+   press. While a Single waits, phoenix's sweep reads SINGle. A press that shows
+   neither that nor a stop within 2.5 s is made again, 3 presses at most (the same
+   code as Trigger → Qualify, [TRIGGER.md](TRIGGER.md#qualify-a-software-qualified-capture-trigger--qualify)).
 3. It reads the record (as Quick Fetch does) and keeps it in `/tmp/dsomod-seg/`, with
    the time and each channel's lowest and highest voltage.
 4. Again, until it has as many as asked for.
