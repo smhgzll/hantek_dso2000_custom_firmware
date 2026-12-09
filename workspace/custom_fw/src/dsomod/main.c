@@ -152,7 +152,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "segments"))        return cmd_segments(argc, argv);
     if (!strcmp(c, "ext"))             return cmd_ext(argc, argv);
     if (!strcmp(c, "plugin"))          return cmd_plugin(argc, argv);
-    if (!strcmp(c, "toast"))           return argc > 2 ? -toast_post(argv[2]) : 2;
+    if (!strcmp(c, "toast"))           return argc > 1 ? -toast_post(argv[1]) : 2;   /* argv[0] = "toast" */
     if (!strcmp(c, "version"))     { puts(DSOMOD_VERSION); return 0; }
     usage();
     return 2;

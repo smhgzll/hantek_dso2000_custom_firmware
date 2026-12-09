@@ -294,23 +294,68 @@ not have the key, in `/etc/dsomod/dsomod.conf`.
   what the state file now says. If the command refused the change, the item goes back to
   the old choice. The other choice items of the same menu are read again too, so a
   command may change their state (Arb Slot sets what Arb Shape shows).
-* A background job that changes a state file by itself (a capture that ends), or a
-  command from the web page or the console that turns an item's job on or off, calls
-  `menu_sync()`: it creates `/tmp/dsomod-menusync`, and within about a second every
-  choice item already built shows its state file's choice again. A menu whose item
-  changed is drawn again (`anolis_widget_invalidate` on the menu, as phoenix does after
-  it sets a choice itself), so an open menu shows it at once.
+* Anything else may change the state file too: the console, the web page, SCPI, or a job
+  that ends by itself. The item shown follows it within about a second, without being
+  told ([below](#when-a-setting-changes-elsewhere)).
 
 `dsomod native ...` ([native.c](../workspace/custom_fw/src/dsomod/native.c)) holds the
 commands of the current items. New built-in commands belong there.
+
+### When a setting changes elsewhere
+
+A choice item shows what its state file says. phoenix keeps the menu it shows, so a
+change made somewhere else must reach the item that is already on the screen. Earlier,
+only the jobs that call `menu_sync()` (Ext Module, Segments, Plugin Meas) did that. The
+other items showed the old value until the menu was built again:
+
+| Item (menu) | State file | Changed elsewhere by |
+|---|---|---|
+| Network (Utility) | `/etc/dsomod/network.conf` `ENABLED` | `dsomod-net enable` / `disable` on the console |
+| Theme, Wave Look, Grid Style, Effects, Renderer (Display) | `/etc/dsomod/theme.conf` | `dsomod theme ...` on the console |
+| Bode Plot (Wave Gen, Apps) | `/tmp/dsomod-bode.state` `SHOWN` | a sweep that is cancelled or fails, the console |
+| Bode Range, Curve R (Wave Gen) | `bode.conf` `RANGE`, `curve.conf` `R` | the console |
+| Curve Tracer (Wave Gen) | `/tmp/dsomod-curve.state` `SHOWN` | the tracer ending by itself, the console |
+| Arb Slot, Arb Shape (Wave Gen) | `/etc/dsomod/arb.conf` | an upload into the current slot (web page, `dsomod arb`) |
+| Harmonics (Math, Math FFT, Apps) | `/tmp/dsomod-harm.state` `SOURCE` | the console |
+| Logger, Log Every (Measure, Apps) | `logger.state` `RUNNING`, `logger.conf` `EVERY` | the logger ending by itself (a write error), the console |
+
+Now `nograb.so` reads the state file of every choice item of the menu shown about once a
+second. An item whose file now gives another choice than at the last read shows the new
+one, and the menu is drawn again (`anolis_widget_invalidate`, as phoenix does after it sets
+a choice itself). Nothing that writes a state file needs to tell anyone. An item whose
+file did not change is left alone, so a choice the user is making in the item's pop-up
+list is not undone. A value that is not one of the item's values shows the first choice,
+as when the menu is built.
+
+`menu_sync()` (it creates `/tmp/dsomod-menusync`) still works: within about a second every
+choice item shows its file's choice again, changed or not.
+
+The check runs from phoenix's frame drawing (`phook.c` calls it for every frame). phoenix
+keeps drawing with the scope stopped: in the emulator, with the scope stopped, items followed
+their files within about a second.
+
+The side menu hides itself after 15 s without a key. An item of the hidden menu follows
+its file too, and the menu is not shown again by it: the next key shows the new value.
+
+Tested in the emulator only, at a host load of about 16 (`menu_state.py`, below): Network
+switched with `dsomod-net` and Log Every set on the console while Utility and Measure were
+shown, with the scope running and stopped. The same test with the `nograb.so` from before
+this change fails every "follows" check. By hand, with Utility on its Network page:
+the item went from Off to On on the screen, with no key pressed, when `network.conf` was
+changed on the console; with the menu hidden, it stayed hidden, and the next key showed
+the new value.
 
 ### Messages from other programs
 
 Programs that are not a menu command can show a message too: `dsomod toast 'TEXT'`, or
 write the text to a file and rename it to `/tmp/dsomod-toast` (so phoenix never reads half
 of it). `nograb.so` checks for the file about once a second, from 8 s after phoenix drew
-its first frame, shows it as phoenix's toast (line breaks become ` | `) and deletes it. A new file
-replaces one that has not been shown yet. The watchdog and Quick Save use it.
+its first frame (also while the scope is stopped), shows it as phoenix's toast (line breaks
+become ` | `) and deletes it. A new file replaces one that has not been shown yet. Until
+0.9.0, `dsomod toast` read the wrong argument and posted nothing (exit status 2); the
+watchdog and Quick Save were not affected. In the emulator the toast was seen in copies of
+`/dev/fb0` made in the guest, with the Stock and the theme renderer, for well under a
+second before the wave area was drawn over it, too short for a QMP screenshot. The watchdog and Quick Save use it.
 
 ## How phoenix treats the items
 
@@ -348,7 +393,7 @@ may behave differently.
 | Setting | Effect |
 |---|---|
 | `NATIVE_MENU=0` | no dsomod items in any phoenix menu: every menu stays stock (after `dsomod phoenix-restart`) |
-| `NATIVE_MENU_DEBUG=1` | logs every menu file phoenix opens, the item count, the page shown and phoenix changing the state of a dsomod item |
+| `NATIVE_MENU_DEBUG=1` | logs every menu file phoenix opens, the item count, the page shown, phoenix changing the state of a dsomod item, and an item shown following its state file (`state: Network = Off`) |
 | `FEATURE_<NAME>=1` | turns on items that have `feature = <NAME>`, when `/etc/dsomod/features.conf` does not set it ([EXPERIMENTAL.md](EXPERIMENTAL.md#turning-a-feature-on)) |
 
 The log is `/tmp/dsomod-menuext/log`, kept below 32 KB. Each command run is logged as
@@ -407,5 +452,18 @@ goes back to Utility on the page with Apps, and that the Utility and Measure key
 their own menus while Apps is shown. It does not press Logic Analyzer or dsomod (both stop
 phoenix) and does not switch Bode Plot or Logger.
 
-Both tests put the settings back at the end. On a real scope, check the same things by hand
+A third test checks that the items shown follow their state files:
+
+```bash
+podman exec dsomod-suniv python3 suniv/tests/menu_state.py
+```
+
+With Utility shown it switches Network with `dsomod-net` on the console (not through the
+menu) and back, with Measure shown it sets Log Every on the console and back, and then it
+does the Network part again with the scope stopped and checks that a `dsomod toast`
+message is taken. Each step waits for the shim's `state: ...` log line. Keys are held
+300 ms (`KEY_HOLD`): with the host busy, phoenix lost the panel's 100 ms presses now and
+then, in this test and in `apps_menu.py`.
+
+The tests put the settings back at the end. On a real scope, check the same things by hand
 before trusting an item. The emulator does not prove that the real panel behaves the same.
