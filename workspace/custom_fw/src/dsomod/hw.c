@@ -28,9 +28,17 @@ void klog(const char *fmt, ...)
     char buf[256];
     va_list ap; va_start(ap, fmt);
     int n = vsnprintf(buf, sizeof buf, fmt, ap); va_end(ap);
+    /* one write(): dprintf() fails on /dev/kmsg (glibc's lseek(SEEK_CUR)
+     * there gives EINVAL), so nothing ever reached the kernel log */
+    char line[272];
     int fd = open("/dev/kmsg", O_WRONLY);
-    if (fd >= 0) { dprintf(fd, "dsomod: %s\n", buf); close(fd); }
     (void)n;
+    if (fd >= 0) {
+        int l = snprintf(line, sizeof line, "dsomod: %s\n", buf);
+        if (l > (int)sizeof line - 1) l = (int)sizeof line - 1;
+        if (write(fd, line, (size_t)l) < 0) {}
+        close(fd);
+    }
 }
 
 /* Real Allwinner suniv (F1C100s/F1C200s) hardware?  Everything that pokes
