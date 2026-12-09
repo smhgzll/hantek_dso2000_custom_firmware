@@ -259,6 +259,14 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   Utility → **Hook Report** shows one line; dsomod menu → Tools → **Boot report** shows
   all of it. The check list and the file's format are in
   [docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#check-list-and-boot-report).
+* **Power-cut-safe installs**: the main package puts Hantek's files and the mods' files in
+  place with `dsomod-switch`: files that are already the same are skipped, the others are
+  written next to the old ones, synced, and renamed only after a journal is on the flash.
+  `S03dsomod-switch.sh` finishes a switch that a power cut interrupted. The package
+  checks the free space first and stops with nothing changed. Hantek's `do_update.sh`
+  and its `do_other_update` hook on the stick are no longer run. The mods' edits of
+  `inittab`, `mdev.conf`, `passwd` and `shadow` are checked and synced before the
+  rename. See [docs/RECOVERY.md](docs/RECOVERY.md#the-file-switch).
 * **Overclock profiles**: dsomod menu → Overclock → **Profile** (stock, mild = CPU 552 MHz,
   strong = CPU 648 MHz; the RAM stays at stock in all three) and **Stability test (60 s)**
   (CPU results with known answers, RAM patterns read back; an error puts the stock clocks

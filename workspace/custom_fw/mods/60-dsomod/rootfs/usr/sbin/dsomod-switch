@@ -1,0 +1,118 @@
+#!/bin/sh
+# dsomod-switch - replace a set of files so that a power cut leaves either all
+# the old ones or all the new ones, never a mix or a half-written file
+# (docs/RECOVERY.md B1, B2). Plain BusyBox sh: the main package runs it from
+# the package before anything is installed.
+#
+#   dsomod-switch stage LIST   LIST: lines SRC<TAB>DST<TAB>keep|own
+#                              SRC is moved (same file system: a rename) next
+#                              to DST as DST.dsomod-new, unless DST is the same
+#                              already. keep: DST's mode stays; own: SRC's.
+#                              Prints "staged N same M"; exit 1 on an error
+#   dsomod-switch commit       every staged file replaces its DST
+#   dsomod-switch abort        staged files removed, nothing replaced
+#   dsomod-switch finish       at boot (S03dsomod-switch.sh): finishes a commit
+#                              cut short, removes a staging cut short
+#   dsomod-switch status
+#
+# The switch point is the journal: once it is on the flash, the next start
+# finishes the renames even if the power went off in between.
+D=/etc/dsomod/switch
+STAGED=$D/staged        # DST paths staged, not committed
+JOURNAL=$D/journal      # DST paths being committed
+
+say() { echo "dsomod-switch: $*"; echo "dsomod-switch: $*" > /dev/kmsg 2>/dev/null; }
+note() {                # to the boot log, kept short
+  mkdir -p $D && echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> $D/log
+  tail -n 20 $D/log > $D/log.new 2>/dev/null && mv -f $D/log.new $D/log
+}
+
+same() {                # SRC DST: DST holds the same already
+  if [ -L "$1" ]; then
+    [ -L "$2" ] && [ "$(readlink "$1")" = "$(readlink "$2")" ]
+  else
+    [ -f "$2" ] && [ ! -L "$2" ] && cmp -s "$1" "$2"
+  fi
+}
+
+stage() {
+  [ -f "$1" ] || { say "no list $1"; return 1; }
+  mkdir -p $D || return 1
+  tab=$(printf '\t'); n=0; m=0
+  while IFS="$tab" read -r s d how; do
+    [ -n "$s" ] || continue
+    if [ ! -f "$s" ] && [ ! -L "$s" ]; then say "missing $s"; return 1; fi
+    # staged before in this run (a later entry wins), or not the same yet
+    if [ ! -e "$d.dsomod-new" ] && [ ! -L "$d.dsomod-new" ] && same "$s" "$d"; then
+      m=$((m + 1)); continue
+    fi
+    if [ -d "$d" ] && [ ! -L "$d" ]; then say "$d is a folder, not replaced"; return 1; fi
+    mkdir -p "${d%/*}" || { say "cannot make ${d%/*}"; return 1; }
+    echo "$d" >> $STAGED
+    rm -f "$d.dsomod-new"
+    mv -f "$s" "$d.dsomod-new" || { say "cannot stage $d"; return 1; }
+    if [ "$how" = keep ] && [ -f "$d" ] && [ ! -L "$d" ] && [ ! -L "$d.dsomod-new" ]; then
+      chmod "$(stat -c %a "$d")" "$d.dsomod-new"
+    fi
+    n=$((n + 1))
+  done < "$1"
+  sync
+  echo "staged $n same $m"
+}
+
+apply_journal() {
+  k=0
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    if [ -e "$d.dsomod-new" ] || [ -L "$d.dsomod-new" ]; then mv -f "$d.dsomod-new" "$d"; fi
+    # tests only (tests/safety/safety.py switch): hold after N renames, so
+    # the test can cut the power there
+    k=$((k + 1)); [ "$k" = "${DSOMOD_SWITCH_HOLD:-x}" ] && { say "held after $k renames (test)"; sleep 3600; }
+  done < $JOURNAL
+  sync
+  rm -f $JOURNAL
+  sync
+}
+
+commit() {
+  [ -s $STAGED ] || { rm -f $STAGED; return 0; }
+  sort -u $STAGED > $JOURNAL.new && sync && mv -f $JOURNAL.new $JOURNAL && sync || {
+    say "cannot write the journal: nothing replaced"; abort; return 1; }
+  rm -f $STAGED
+  apply_journal
+}
+
+abort() {
+  [ -f $STAGED ] || return 0
+  while IFS= read -r d; do
+    [ -n "$d" ] && rm -f "$d.dsomod-new"
+  done < $STAGED
+  rm -f $STAGED
+  sync
+}
+
+finish() {
+  if [ -f $JOURNAL ]; then
+    n=$(grep -c . $JOURNAL)
+    apply_journal
+    say "finished a file switch cut short ($n files)"; note "finished a switch cut short ($n files)"
+  fi
+  if [ -f $STAGED ]; then
+    abort
+    say "removed the files of an install cut short before its switch"; note "removed an install cut short"
+  fi
+  return 0
+}
+
+case "$1" in
+  stage)  stage "$2" ;;
+  commit) commit ;;
+  abort)  abort ;;
+  finish) finish ;;
+  status)
+    if [ -f $JOURNAL ]; then echo "a switch is pending: $(grep -c . $JOURNAL) files (finished at the next start)"
+    elif [ -f $STAGED ]; then echo "staged, not switched: $(grep -c . $STAGED) files"
+    else echo "no switch pending"; fi
+    [ -f $D/log ] && tail -n 5 $D/log ;;
+  *) echo "usage: dsomod-switch stage LIST | commit | abort | finish | status" >&2; exit 2 ;;
+esac

@@ -25,6 +25,8 @@ Tests:
   stick      a file dsomod_safe on the USB stick -> safe mode now
   arm        an armed revert command runs after an unconfirmed start only
   stepguard  an init script that blocks: stopped after BOOT_STEP_MAX
+  switch     the main package's file switch: a power cut during it is
+             finished at the next start, one before it leaves the old files
   hang       phoenix stopped (SIGSTOP) 4 times: the watchdog restarts it,
              then turns dsomod's hooks off, then starts it in safe mode
   hwwd       HWWD=1: the hardware watchdog runs after a confirmed start, is
@@ -432,9 +434,54 @@ def t_hwwd():
     check('hwwd: off within seconds of HWWD=0', hwwd_fed().endswith('no'))
 
 
+SWT = ('d=/root/swt; rm -rf $d; mkdir -p $d/src $d/dst; : > $d/list; i=1; while [ $i -le 20 ]; do '
+       'echo old$i > $d/dst/f$i; echo new$i > $d/src/f$i; '
+       'printf "$d/src/f%s\\t$d/dst/f%s\\town\\n" $i $i >> $d/list; i=$((i+1)); done; sync; '
+       'sh /usr/sbin/dsomod-switch stage $d/list')
+
+
+def swt_count(word):
+    """files of /root/swt/dst holding WORD, and leftover .dsomod-new files"""
+    o = sh('n=0; i=1; while [ $i -le 20 ]; do [ "$(cat /root/swt/dst/f$i)" = %s$i ] && n=$((n+1)); '
+           'i=$((i+1)); done; echo $n $(ls /root/swt/dst | grep -c dsomod-new)' % word)
+    return o.split()[-2:] if len(o.split()) >= 2 else ['?', '?']
+
+
+def t_switch():
+    """dsomod-switch, the main package's file switch (RECOVERY.md B1, B2): a
+    power cut during the switch -> finished at the next start; a power cut
+    after the staging, before the switch -> the old files stay"""
+    say('[switch] load %s' % load())
+    o = sh(SWT)
+    check('switch: 20 files staged', 'staged 20 same 0' in o, o)
+    off = log_size()
+    ctl('sh', '(DSOMOD_SWITCH_HOLD=7 setsid sh /usr/sbin/dsomod-switch commit >/dev/null 2>&1 &)', '15', t=15)
+    check('switch: held after 7 of 20 renames', wait_log('held after 7 renames', off, 120) is not None)
+    kill()
+    start()
+    n, left = swt_count('new')
+    check('switch: power cut during the switch: 20 of 20 new after the start', n == '20', n)
+    check('switch: no .dsomod-new left', left == '0', left)
+    o = sh('sh /usr/sbin/dsomod-switch status')
+    check('switch: logged, nothing pending', 'finished a switch cut short (20 files)' in o
+          and 'no switch pending' in o, o.replace('\n', ' '))
+    o = sh(SWT)
+    check('switch: staged again', 'staged 20 same 0' in o, o)
+    kill()
+    start()
+    n, left = swt_count('old')
+    check('switch: power cut before the switch: 20 of 20 old', n == '20', n)
+    check('switch: staged files removed', left == '0', left)
+    o = sh('sh /usr/sbin/dsomod-switch status')
+    check('switch: logged, nothing pending', 'removed an install cut short' in o and 'no switch pending' in o,
+          o.replace('\n', ' '))
+    sh('rm -rf /root/swt')
+    wait_confirmed()
+
+
 TESTS = {'normal': t_normal, 'safe-once': t_safe_once, 'bootcount': t_bootcount, 'nomods': t_nomods,
          'bootkey': t_bootkey, 'stick': t_stick, 'arm': t_arm, 'stepguard': t_stepguard,
-         'hang': t_hang, 'hwwd': t_hwwd}
+         'hang': t_hang, 'hwwd': t_hwwd, 'switch': t_switch}
 
 
 def main():

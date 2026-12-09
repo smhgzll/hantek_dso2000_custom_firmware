@@ -107,9 +107,17 @@ menu.
   first. After `dsomod safe on`, run `dsomod safe off`; after `dsomod boot mods off`, run
   `dsomod boot mods on`.
 
+### The file switch
+
+`S03dsomod-switch.sh` runs first among dsomod's start scripts, at every start, in safe
+mode too. When the main package was cut off while it renamed its new files into place
+(the journal `/etc/dsomod/switch/journal` exists), it finishes the renames; when it was
+cut off before that, it removes the staged `*.dsomod-new` files, so the old files stay.
+`dsomod-switch status` shows what it did last (`/etc/dsomod/switch/log`).
+
 ### The boot counter
 
-`S04dsomod-boot.sh` runs first among dsomod's start scripts, at every start. It:
+`S04dsomod-boot.sh` runs next, at every start. It:
 
 - counts the start in `/etc/dsomod/boot/count`. A start is **confirmed** when phoenix has
   run for `BOOT_STABLE_SECS` (45) seconds without a restart, or when dsomod stopped
@@ -349,15 +357,15 @@ safety work). The [test results](#worst-case-tests) are at the end.
 
 | # | What goes wrong | What happens | Before | Safety work |
 |---|---|---|---|---|
-| B1 | Power cut during the official firmware step of the main package. Hantek's `do_update.sh` copies phoenix, `libanolis.so`, the resources and the FPGA bitstream over the old files with `cp` | Half-written files: phoenix crashes, or the FPGA does not load and no key works | Not prevented, even when the same files are already installed. **Console** (run the package's steps by hand) or **FEL** | Skip files that are already identical; write the others under a temporary name, sync, then rename; finish an interrupted switch at the next boot (item 4) |
-| B2 | Power cut while the mods are unpacked (`tar` over `/usr/bin/dsomod`, `nograb.so`, init scripts) | A half-written `nograb.so` can crash phoenix when it loads; a half-written init script can fail | Not prevented. The watchdog's safe mode still loads `nograb.so`, so it cannot help. **Console** | **Done**: [safe mode](#safe-mode-and-the-boot-menu) starts phoenix without `nograb.so`, by hand or after 3 failed starts. Planned: staging and rename (item 4) |
+| B1 | Power cut during the official firmware step of the main package. Hantek's `do_update.sh` copies phoenix, `libanolis.so`, the resources and the FPGA bitstream over the old files with `cp` | Half-written files: phoenix crashes, or the FPGA does not load and no key works | Not prevented, even when the same files are already installed. **Console** (run the package's steps by hand) or **FEL** | **Done**: the main package no longer runs Hantek's script. Its files go in through `dsomod-switch`: files that are already the same are skipped, the others are put next to the old ones, synced, and renamed only after a journal is on the flash; `S03dsomod-switch.sh` finishes a switch cut short at the next start. The builder refuses an official script with steps it does not know. Power-cut test: `safety.py switch` |
+| B2 | Power cut while the mods are unpacked (`tar` over `/usr/bin/dsomod`, `nograb.so`, init scripts) | A half-written `nograb.so` can crash phoenix when it loads; a half-written init script can fail | Not prevented. The watchdog's safe mode still loads `nograb.so`, so it cannot help. **Console** | **Done**: the mods' files go in through the same switch as B1, so a power cut leaves the old or the new `nograb.so`, never half of it. [Safe mode](#safe-mode-and-the-boot-menu) still starts phoenix without `nograb.so` |
 | B3 | Power cut while `60-dsomod/install.sh` or `uninstall.sh` rewrites `/dso/app/app` (new file, then `mv`, no sync before the `mv`) | An empty `/dso/app/app`: phoenix never starts | Not prevented. **Console** or **FEL** | **Done**: `install.sh` and `uninstall.sh` sync the new file before the rename and check it first (`sh -n`); the original is kept as `/etc/dsomod/app.orig`; `S04dsomod-boot.sh` puts it back if `/dso/app/app` is empty or cut short. Power-cut test: item 6 |
 | B4 | Other files replaced by rename without a sync first: `/etc/mdev.conf` (70-network), `/etc/passwd` and `/etc/shadow` (70-network uninstall), dsomod's settings (`conf_save` syncs only after the rename) | The file can be empty after a cut. Empty `mdev.conf`: no USB stick; empty `passwd`: no console login | Not prevented. **Console**, or the uninstall package | **Done**: `mdev.conf`, `passwd` and `shadow` the same way, each checked for its own content first (a `root` line, the `70-network` rule); dsomod's settings are synced before the rename (`conf_save`) |
 | B5 | `nograb.so` crashes when phoenix loads it, or in a hook | phoenix dies | Detected: the watchdog restarts phoenix. After 2 quick deaths it starts it with the hooks off (`nograb.so` still loaded). **Console** | **Done**: after 4 the [watchdog](#the-watchdogs) goes to safe mode at once (no `nograb.so`); the boot counter starts the scope in safe mode after 3 failed starts; safe mode by hand |
 | B6 | phoenix crashes again and again (stock phoenix, for example damaged UI settings) | as B5 | Detected, then given up. Reset the UI settings: `dsomod_menu` stick file → Tools → Reset scope UI settings, or the factory reset daemon. **No tools** | **Done**: boot menu F5 (Reset scope UI settings), no stick needed. Planned: also in the dsomod menu (item 5) |
 | B7 | phoenix hangs: still running, but no longer draws or reads keys | | Not detected. Power-cycle. **No tools** | **Done**: the [watchdog](#the-watchdogs) sees a main thread that has not worked for `HANG_SECS` (60 s), ends phoenix and restarts it; hangs count as failures (hooks off, then safe mode). Tested in the emulator with `SIGSTOP` |
 | B8 | A settings file is damaged or missing | dsomod's settings (`KEY=VALUE`): bad lines are skipped, missing keys and files give defaults. phoenix's own UI settings (`/data/setup/last.pho`, `/dso/etc/aslf/`): phoenix can hang at the logo (forum reports) | dsomod: prevented, to be tested for every file (item 6). phoenix's: **No tools** (B6) | Test every file with garbage and empty contents (item 6) |
-| B9 | The flash (UBIFS) is full | Writes fail. `conf_save` keeps the old file; files written in place are cut short. phoenix's Update copies the `.upk` to `/dso/var/run` and unpacks it there, so it needs about three times the package size; when that fails, the leftovers stay. While `/dso/var/run/package` exists the watchdog believes an update is running and no longer restarts phoenix | Not handled. **Console** to delete files | **Done**: `S04dsomod-boot.sh` removes a stale `/dso/var/run` at every start. Planned: free-space check before an install (item 4); test (item 6) |
+| B9 | The flash (UBIFS) is full | Writes fail. `conf_save` keeps the old file; files written in place are cut short. phoenix's Update copies the `.upk` to `/dso/var/run` and unpacks it there, so it needs about three times the package size; when that fails, the leftovers stay. While `/dso/var/run/package` exists the watchdog believes an update is running and no longer restarts phoenix | Not handled. **Console** to delete files | **Done**: `S04dsomod-boot.sh` removes a stale `/dso/var/run` at every start; the main package checks the free space before it unpacks anything and stops with nothing changed. The other packages: goal 1.3 |
 | B10 | Out of memory (64 MB, no swap) | The kernel's OOM killer ends the largest process, usually phoenix | Detected: the watchdog restarts phoenix. If the OOM killer ends `dsomod watch`, there is no watchdog any more | **Done**: `dsomod watch` runs with `oom_score_adj` −900, so the kernel ends other programs first; phoenix, dbus and the menu it starts keep 0 ([the watchdogs](#the-watchdogs)) |
 | B11 | A dsomod daemon hangs (`dsomod watch`, `web`, `scpi`, `usbkeys`, `dsomod-net`) | They are separate processes; phoenix keeps working. A hung `dsomod watch` means no watchdog and no menu hotkey | Not detected. Power-cycle. **No tools** | Documented; the watchdog's own loop is kept small |
 | B12 | A boot script blocks (`rcS` waits for each script in turn, and phoenix is started by `S31local.sh`) | Everything after the blocked script, phoenix included, never starts | dsomod's own scripts start their programs in the background, except `S30usbnet.sh` (quick `configfs` writes). WiFi, NTP and USB devices are handled in the background (`dsomod-net daemon`, mdev). No guard against a script that blocks. **Console** | **Done**: `dsomod-boot monitor` stops a start script that runs for longer than `BOOT_STEP_MAX` (90 s); tested with a script that never ends |
@@ -393,6 +401,18 @@ safety work). The [test results](#worst-case-tests) are at the end.
 
 The power-cut tests of the boot guard are in `tests/safety/safety.py`. More are goal 1.6
 of the [roadmap](ROADMAP.md#goals-by-priority); the results go here.
+
+### The main package's file switch
+
+`tests/safety/safety.py switch` stages 20 files with `dsomod-switch`, holds the switch
+after 7 renames and cuts the power there (`podman kill`): after the next start all 20
+files are the new ones and no `.dsomod-new` file is left. A second power cut right after
+the staging, before the switch: all 20 files are the old ones, the staged ones are
+removed. Both are logged.
+
+**Tested in the emulator only, 2026-12-09:** 9 of 9 checks pass. The 0.9.0 main package
+was also installed over 0.8.0 from a console with the new installer: 20 files written,
+562 already the same (all of Hantek's), the next start confirmed, every hook on.
 
 ### The mods' edits of system files
 

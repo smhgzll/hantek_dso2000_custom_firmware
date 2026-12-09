@@ -18,17 +18,85 @@ touch /tmp/dsomod_phoenix_stopped   # the dsomod watchdog leaves phoenix stopped
 pidof phoenix dbus-daemon vga_test | xargs kill -9 2>/dev/null
 killall dsomod 2>/dev/null
 
-# ---------------------------------------------------------------- 1. official base
-if [ -d "$PKG/official/package" ]; then
-  log "[1/3] Official firmware @BASE_FW@ ..."
-  sh "$PKG/official/package/do_update.sh" 2>&1 | while read l; do log "    $l"; done
-else
-  log "[1/3] Official firmware: skipped (mods only package)"
+# Files go in through dsomod-switch: every new file is first put next to the
+# old one (FILE.dsomod-new), then all are renamed at once. A power cut before
+# the switch leaves the old files, during it the next start finishes it
+# (S03dsomod-switch.sh), so phoenix, libanolis, the bitstream and dsomod's own
+# files are never half-written or mixed (docs/RECOVERY.md B1, B2). Files that
+# are already the same are not written at all.
+SWITCH="sh $PKG/tools/dsomod-switch"
+STAGE=/dso/var/run/stage
+LIST=$STAGE/files.list
+TAB=$(printf '\t')
+failed=""
+
+# ---------------------------------------------------------------- 0. the boot finisher first
+put_tool() {   # SRC DST: synced before the rename; 60-dsomod ships the same files
+  cmp -s "$1" "$2" && return 0
+  mkdir -p "${2%/*}" && cp "$1" "$2.new" && chmod 755 "$2.new" && sync && mv -f "$2.new" "$2" && sync
+}
+put_tool "$PKG/tools/dsomod-switch" /usr/sbin/dsomod-switch
+put_tool "$PKG/tools/S03dsomod-switch.sh" /etc/init.d/S03dsomod-switch.sh
+$SWITCH finish | while read l; do log "    $l"; done   # an earlier install cut short
+
+# ---------------------------------------------------------------- 1. room on the flash
+# the mods' files are unpacked next to the package before they are switched
+need=1024
+for t in "$PKG"/mods/*/rootfs.tar; do [ -f "$t" ] && need=$((need + $(wc -c < "$t") / 1024 * 11 / 10)); done
+free=$(df -k /dso 2>/dev/null | tail -1 | awk '{print $(NF-2)}')
+case "$free" in
+  ''|*[!0-9]*) log "[1/5] Free space: unknown, going on" ;;
+  *) if [ "$free" -lt "$need" ]; then
+       failed="not enough room on the flash: $need KB needed, $free KB free"
+     else
+       log "[1/5] Free space: $free KB ($need KB needed)"
+     fi ;;
+esac
+
+# ---------------------------------------------------------------- 2. stage
+if [ -z "$failed" ]; then
+  rm -rf $STAGE; mkdir -p $STAGE; : > $LIST
+  if [ -f "$PKG/official/files.list" ]; then
+    log "[2/5] Official firmware @BASE_FW@: $(grep -c . "$PKG/official/files.list") files"
+    while IFS="$TAB" read -r s d how; do
+      printf '%s\t%s\t%s\n' "$PKG/official/package/$s" "$d" "$how"
+    done < "$PKG/official/files.list" >> $LIST
+  elif [ -d "$PKG/official/package" ]; then
+    # a package without the file list: Hantek's own script (copies in place)
+    log "[2/5] Official firmware @BASE_FW@ (Hantek's script) ..."
+    sh "$PKG/official/package/do_update.sh" 2>&1 | while read l; do log "    $l"; done
+  else
+    log "[2/5] Official firmware: skipped (mods only package)"
+  fi
+  log "      Mods: $(ls -d "$PKG"/mods/*/ 2>/dev/null | wc -l)"
+  for m in "$PKG"/mods/*; do
+    [ -d "$m" ] || continue
+    name=$(basename "$m")
+    [ -f "$m/preinstall.sh" ] && (cd "$m" && . ./preinstall.sh)
+    if [ -f "$m/rootfs.tar" ]; then
+      mkdir -p "$STAGE/$name" && tar -xf "$m/rootfs.tar" -C "$STAGE/$name" \
+        || { failed="cannot unpack $name"; break; }
+      (cd "$STAGE/$name" && find . ! -type d) | while IFS= read -r f; do
+        printf '%s\t%s\t%s\n' "$STAGE/$name/${f#./}" "/${f#./}" own
+      done >> $LIST
+    fi
+  done
+fi
+if [ -z "$failed" ]; then
+  out=$($SWITCH stage $LIST 2>&1) || failed="staging: $(echo "$out" | tail -1)"
+  [ -z "$failed" ] && log "      $(echo "$out" | tail -1 | sed 's/staged \([0-9]*\) same \([0-9]*\)/\1 files to write, \2 the same already/')"
+fi
+if [ -n "$failed" ]; then
+  $SWITCH abort
+  rm -rf $STAGE
+  log "FAILED: $failed"
+  log "Nothing was changed. Rebooting..."
+  return 1
 fi
 
-# ---------------------------------------------------------------- 2. remove dropped mods
+# ---------------------------------------------------------------- 3. remove dropped mods
 mkdir -p /etc/dsomod/mods
-log "[2/3] Checking previously installed mods..."
+log "[3/5] Checking previously installed mods..."
 if [ -f /etc/dsomod/installed ]; then
   for old in $(cat /etc/dsomod/installed); do
     if [ ! -d "$PKG/mods/$old" ] && [ -f "/etc/dsomod/mods/$old.uninstall" ]; then
@@ -39,19 +107,24 @@ if [ -f /etc/dsomod/installed ]; then
   done
 fi
 
-# ---------------------------------------------------------------- 3. install mods
-log "[3/3] Installing mods..."
+# ---------------------------------------------------------------- 4. switch
+log "[4/5] Switching to the new files..."
+$SWITCH commit || { log "FAILED: the switch did not finish; the next start finishes it"; return 1; }
+[ -d /dso/app/home/ref ] || mkdir -p /dso/app/home/ref      # Hantek's step
+rm -rf $STAGE
+
+# ---------------------------------------------------------------- 5. install steps
+log "[5/5] Installing mods..."
 : > /etc/dsomod/installed.new
 for m in "$PKG"/mods/*; do
   [ -d "$m" ] || continue
   name=$(basename "$m")
   log "    $name"
-  [ -f "$m/preinstall.sh" ] && (cd "$m" && . ./preinstall.sh)
-  [ -f "$m/rootfs.tar" ]    && tar -xf "$m/rootfs.tar" -C /
   [ -f "$m/install.sh" ]    && (cd "$m" && . ./install.sh)
   [ -f "$m/uninstall.sh" ]  && cp "$m/uninstall.sh" "/etc/dsomod/mods/$name.uninstall"
   echo "$name" >> /etc/dsomod/installed.new
 done
+sync
 mv /etc/dsomod/installed.new /etc/dsomod/installed
 echo "@FW_NAME@ @FW_VERSION@ base=@BASE_FW@ built=@BUILD_DATE@" > /etc/dsomod/version
 sync

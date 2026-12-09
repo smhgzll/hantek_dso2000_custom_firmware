@@ -51,7 +51,12 @@ install)
     sed -i 's|^WORKPATH=/dso/var/run$|WORKPATH=/dso/var/run/package/official|' "$P/official/package/do_update.sh"
     grep -q '^WORKPATH=/dso/var/run/package/official$' "$P/official/package/do_update.sh" \
       || { echo "could not re-point WORKPATH in official do_update.sh" >&2; exit 1; }
+    # its files go in through dsomod-switch (staged, then renamed), not its cp
+    python3 -I "$FW/scripts/official_files.py" "$P/official/package" > "$P/official/files.list"
+    echo "[ok] official $BASE_FW: $(wc -l < "$P/official/files.list") files"
   fi
+  # the switch tool and its boot finisher, used before 60-dsomod is in place
+  cp "$FW/mods/60-dsomod/rootfs/usr/sbin/dsomod-switch" "$FW/mods/60-dsomod/rootfs/etc/init.d/S03dsomod-switch.sh" "$P/tools/"
   # ---- mods
   for m in $MODS; do
     SRC="$FW/mods/$m"; DST="$P/mods/$m"

@@ -83,21 +83,36 @@ The mods in this repository:
 
 1. Copies `tools/dsomod` to `/tmp/dsomod_ui`, stops phoenix and D-Bus, and stops any
    running `dsomod`.
-2. **[1/3] Official firmware.** Runs Hantek's own `do_update.sh` from
-   `package/official/package/`. `mkpkg.sh` changed its `WORKPATH=` line so it finds its
-   files there. A mods-only package skips this step.
-3. **[2/3] Dropped mods.** Reads `/etc/dsomod/installed`. A mod listed there but missing
+2. Puts `dsomod-switch` and its start script `S03dsomod-switch.sh` in place (each synced
+   before its rename), and lets it finish anything an earlier install left.
+3. **[1/5] Free space.** The mods' files are unpacked next to the package before they
+   are switched; without room for them the install stops here and changes nothing.
+4. **[2/5] Staging.**
+   - Hantek's files: `mkpkg.sh` turns the steps of Hantek's `do_update.sh` into
+     `official/files.list` (`scripts/official_files.py`, which refuses a script with
+     steps it does not know). Hantek's script itself is not run, and neither is its hook
+     that runs `do_other_update` from the USB stick. A mods-only package has no list.
+   - Every mod's `preinstall.sh` runs, then its `rootfs.tar` is unpacked to
+     `/dso/var/run/stage/<mod>/`.
+   - `dsomod-switch stage` moves each new file next to the file it replaces, as
+     `FILE.dsomod-new`, and skips files that are already the same. If anything fails, the
+     staged files are removed and nothing was changed.
+5. **[3/5] Dropped mods.** Reads `/etc/dsomod/installed`. A mod listed there but missing
    from this package is removed with its saved uninstall script.
-4. **[3/3] Mods**, one folder at a time: `preinstall.sh`, unpack `rootfs.tar` to `/`,
-   `install.sh`, then save `uninstall.sh` as `/etc/dsomod/mods/<mod>.uninstall`.
-5. Writes the list of installed mods to `/etc/dsomod/installed` and the version to
+6. **[4/5] Switch.** `dsomod-switch commit` writes its journal to the flash, then
+   renames every staged file over the old one. After a power cut in between,
+   `S03dsomod-switch.sh` finishes the renames at the next start, before anything else of
+   dsomod or phoenix starts.
+7. **[5/5] Install steps.** Every mod's `install.sh`, then its `uninstall.sh` is saved as
+   `/etc/dsomod/mods/<mod>.uninstall`.
+8. Writes the list of installed mods to `/etc/dsomod/installed` and the version to
    `/etc/dsomod/version`.
-6. Saves the log as `/etc/dsomod/install.log` and `dsomod_install.log` on the stick,
+9. Saves the log as `/etc/dsomod/install.log` and `dsomod_install.log` on the stick,
    deletes `/dso/var/run` and reboots. Rebooting here also skips the factory reset that
    the stock updater would do next ([upk-format.md](upk-format.md)).
 
 Installing a newer main package over an older one is the normal way to update: each
-mod's files are overwritten, and mods no longer in `MODS` are removed in step 3.
+mod's files are replaced, and mods no longer in `MODS` are removed in step 5.
 
 The uninstall package (`templates/do_update_uninstall.sh`) stops phoenix, runs every
 `/etc/dsomod/mods/*.uninstall` and deletes `/etc/dsomod`. The official firmware stays.
@@ -108,7 +123,8 @@ kernel package needs (`/etc/dsomod/kernel`, `kernel_orig.uImage`, `kernel_instal
 
 - They run as root in BusyBox `sh`.
 - `preinstall.sh` and `install.sh` are sourced (`.`) in a subshell whose current folder
-  is the mod's folder in the package. `uninstall.sh` is sourced in a subshell whose
+  is the mod's folder in the package. All mods' `preinstall.sh` run before any file is
+  replaced, and all `install.sh` after all files are in place. `uninstall.sh` is sourced in a subshell whose
   current folder is `/`. `exit` ends only that step.
 - A failing command does not stop the install. Check what you depend on and print a
   clear message; the output goes to the screen and the install log.

@@ -16,7 +16,7 @@ if [ -f $APP ]; then
 fi
 umount /dso/app/font/lan_english.so 2>/dev/null     # bound by dsomod-boot when all mods were off
 rm -f /usr/bin/dsomod /usr/sbin/dsomod-boot /etc/init.d/S97dsomod.sh /etc/init.d/S04dsomod-boot.sh \
-      /etc/init.d/S05dsomod-splash.sh
+      /etc/init.d/S05dsomod-splash.sh /usr/sbin/dsomod-switch /etc/init.d/S03dsomod-switch.sh
 rm -rf /usr/share/dsomod /usr/lib/dsomod
 # /etc/dsomod (app.orig, boot state) is removed by the uninstaller itself
 sync
