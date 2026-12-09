@@ -4,6 +4,13 @@
  *   dsomod net-allow ADDR...        is each address allowed?
  *   dsomod net-allow --test LIST [ADDR...]   the same for a list given here
  *                                   (exit 1: the list has entries that are skipped)
+ *   dsomod net-gate -p PORT -- PROGRAM ARGS...
+ *                                   listen on PORT; for each connection from an
+ *                                   allowed address run PROGRAM with the socket
+ *                                   as stdin/stdout (inetd style). dsomod-net
+ *                                   runs SSH through it ("dropbear -i") while
+ *                                   NET_ALLOW is set: dropbear 2017.75 has no
+ *                                   address list of its own.
  *
  * NET_ALLOW in /etc/dsomod/network.conf (dsomod-net imports it from
  * dsomod_wifi.txt): IPv4 addresses and a.b.c.d/N blocks, separated by
@@ -19,10 +26,18 @@
  * netfilter (docs/SECURITY.md).
  */
 #include "dsomod.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <netinet/in.h>
 #include <arpa/inet.h>
 
 #ifndef NET_ALLOW_CONF
@@ -205,4 +220,103 @@ int cmd_net_allow(int argc, char **argv)
         if (!ok && !rc) rc = 1;
     }
     return rc;
+}
+
+/* ------------------------------------------------------------- net-gate */
+#define GATE_MAX     10                  /* connections at once */
+#define GATE_PER_IP  4                   /* from one address at once */
+
+static struct { pid_t pid; uint32_t ip; } g_kids[GATE_MAX];
+static volatile sig_atomic_t g_gate_stop;
+static void gate_stop(int s) { (void)s; g_gate_stop = 1; }
+
+static void gate_reap(void)
+{
+    pid_t p;
+    while ((p = waitpid(-1, NULL, WNOHANG)) > 0)
+        for (int i = 0; i < GATE_MAX; i++) if (g_kids[i].pid == p) g_kids[i].pid = 0;
+}
+
+int cmd_net_gate(int argc, char **argv)
+{
+    int port = 0, i = 1;
+    for (; i < argc && strcmp(argv[i], "--"); i++)
+        if (!strcmp(argv[i], "-p") && i + 1 < argc) port = atoi(argv[++i]);
+        else break;
+    if (port <= 0 || port > 65535 || i >= argc || strcmp(argv[i], "--") || i + 1 >= argc || argv[i + 1][0] != '/') {
+        fprintf(stderr, "usage: dsomod net-gate -p PORT -- /PROGRAM ARGS...\n");
+        return 2;
+    }
+    char **prog = argv + i + 1;
+    int ls = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0), one = 1;
+    if (ls < 0) { perror("net-gate: socket"); return 1; }
+    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = INADDR_ANY };
+    if (bind(ls, (struct sockaddr *)&a, sizeof a) || listen(ls, 8)) {
+        fprintf(stderr, "net-gate: port %d: %s\n", port, strerror(errno));
+        close(ls);
+        return 1;
+    }
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = gate_stop;
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+    sa.sa_handler = SIG_IGN;
+    sigaction(SIGPIPE, &sa, NULL);
+    sigaction(SIGHUP, &sa, NULL);
+    char acl[NET_ACL_TEXT];
+    net_allow_text(acl, sizeof acl);
+    fprintf(stderr, "net-gate: port %d for %s, NET_ALLOW: %s\n", port, prog[0], acl[0] ? acl : "(empty: everyone)");
+    time_t last_log = 0;
+    int quiet = 0;
+    while (!g_gate_stop) {
+        gate_reap();
+        struct sockaddr_in ca;
+        socklen_t cl = sizeof ca;
+        int fd = accept(ls, (struct sockaddr *)&ca, &cl);
+        if (fd < 0) {
+            if (errno != EINTR) { struct timespec t = { 0, 200000000L }; nanosleep(&t, NULL); }
+            continue;
+        }
+        gate_reap();
+        uint32_t ip = ca.sin_addr.s_addr;
+        int n = 0, same = 0, slot = -1;
+        for (int k = 0; k < GATE_MAX; k++) {
+            if (g_kids[k].pid) { n++; same += g_kids[k].ip == ip; }
+            else if (slot < 0) slot = k;
+        }
+        const char *why = !net_allow_ok(ip) ? "not in NET_ALLOW" :
+                          slot < 0 ? "too many connections" : same >= GATE_PER_IP ? "too many from it" : NULL;
+        if (why) {
+            time_t now = time(NULL);                 /* at most one line every 10 s */
+            if (now - last_log >= 10) {
+                char b[INET_ADDRSTRLEN];
+                fprintf(stderr, "net-gate: port %d: %s refused (%s)%s\n", port,
+                        inet_ntop(AF_INET, &ca.sin_addr, b, sizeof b) ? b : "?", why,
+                        quiet ? " and others" : "");
+                last_log = now;
+                quiet = 0;
+            } else quiet = 1;
+            close(fd);
+            continue;
+        }
+        pid_t p = fork();
+        if (p == 0) {
+            close(ls);
+            signal(SIGTERM, SIG_DFL); signal(SIGINT, SIG_DFL);
+            signal(SIGPIPE, SIG_DFL); signal(SIGHUP, SIG_DFL);
+            setsid();
+            dup2(fd, 0);
+            dup2(fd, 1);                     /* stderr stays the log */
+            if (fd > 2) close(fd);
+            execv(prog[0], prog);
+            fprintf(stderr, "net-gate: %s: %s\n", prog[0], strerror(errno));
+            _exit(127);
+        }
+        if (p > 0) { g_kids[slot].pid = p; g_kids[slot].ip = ip; }
+        close(fd);
+    }
+    close(ls);
+    return 0;
 }

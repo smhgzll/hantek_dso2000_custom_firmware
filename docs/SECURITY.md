@@ -121,6 +121,73 @@ the command behind the menu's Own (new password on screen, about 1 s). The menu 
 was shown with its state; pressing it could not be checked in that run, because the F
 keys reached none of phoenix's menu items (phoenix's own items did not react either).
 
+## Who may connect: NET_ALLOW
+
+`NET_ALLOW=` in `dsomod_wifi.txt` limits the network services to some addresses:
+
+```text
+NET_ALLOW=192.168.1.0/24 10.0.0.5
+```
+
+* IPv4 addresses and `a.b.c.d/N` blocks, separated by spaces (commas also work). Up to 32
+  entries and 500 characters. Host bits of a block are ignored (`192.168.1.9/24` is
+  `192.168.1.0/24`).
+* **Empty or missing: every address** may connect, as before.
+* **The scope itself (127.0.0.0/8) is always allowed**, whatever the list says.
+* The import (`dsomod-net import`, a stick with `dsomod_wifi.txt`) refuses a list with an
+  entry that is not an address or a block, and keeps the old settings. A list in
+  `network.conf` (edited by hand) in which no entry is valid allows only the scope itself:
+  a typo never opens the services to everyone.
+* `dsomod net-allow` shows the list in use; `dsomod net-allow ADDR...` says whether each
+  address may connect. Code: `netacl.c` (`net_allow_ok()`, used by every service).
+* **Locked out?** The serial / USB console and a new `dsomod_wifi.txt` on a USB stick
+  still work: the import replaces the list (no `NET_ALLOW` line: everyone again).
+
+**Web page and SCPI over TCP.** With `NET_ALLOW` set, dsomod's web server checks the
+address of every new connection on its web port (80, `WEB_PORT=`) and on SCPI over TCP
+(5025, `SCPI_PORT=`) right after accepting it. When the address is not on the list, it
+closes the connection at once, without an answer: no login prompt, no 429 counter,
+nothing read. The scope itself (127.0.0.1) is always allowed. So an SSH tunnel
+(`ssh -L 8080:127.0.0.1:80 admin@SCOPE`) still reaches the page from an address that is
+not listed, if SSH itself lets that address in. The list in use is shown on the web
+page's Info tab (Allowed addresses) and in `/api/status` (`net_allow`). The list is read
+again when `network.conf` changes.
+
+**SSH.** The scope's SSH server is the stock dropbear 2017.75. It has no configuration
+file (no `AllowUsers` or `Match` as in OpenSSH's `sshd_config`), and its
+`authorized_keys` options do not include `from=`. So while `NET_ALLOW` is set,
+dsomod-net does not start dropbear as a daemon. Instead `dsomod net-gate -p 22 --
+dropbear -i ...` listens on port 22, checks each new connection's address, and starts
+`dropbear -i` (dropbear's inetd mode) for that one connection only when it is allowed.
+A refused connection is closed at once; the log (`/tmp/dsomod-net/log`) gets one line
+every 10 s at most. The gate also allows at most 10 connections at once and 4 from one
+address (dropbear's own limits on unauthenticated connections do not apply in inetd
+mode). Without `NET_ALLOW`, dropbear runs as before. Turning the list on or off (a new
+import) restarts SSH. A change of the list itself applies to the next connection.
+Sessions that are already open stay open.
+
+**It is not a firewall.** The kernel has no netfilter, so the ports still answer a TCP
+handshake from every address, and a refused client sees the connection closed. Other
+programs that listen on the network (mDNS on UDP 5353, DHCP) do not check the list, and
+neither would a program of a plugin or a script that opens a port of its own.
+
+**Tested in the emulator only** (USB ethernet to the host). Web port and port 5025: a
+connection from an address that is not listed is closed without an answer. SSH: with a
+list that leaves the host out, the connection is closed before the SSH banner and the
+log names the address; with a list that has it, a key login works through the gate
+(`dropbear -i`). A change of the list in `network.conf` applied to the next connection
+without a restart. The import refuses a list with a bad entry (`10.1.1.1/40`, `any`).
+
+### A real firewall
+
+A real firewall needs netfilter (`CONFIG_NETFILTER`, `CONFIG_IP_NF_IPTABLES` or
+`CONFIG_NF_TABLES`) in the kernel, and an `iptables` or `nft` program in the rootfs. The
+network kernel that dsomod installs has neither. It cannot be added from a module
+package: netfilter's core is built into the kernel. It would need a new kernel package
+built with it, installed by the user like the other kernel packages
+([kernel.md](kernel.md)). None exists yet; the packages work has it on its list. Until
+then, `NET_ALLOW` covers dsomod's own services.
+
 ## The spec's list, item by item
 
 | Item | State |
@@ -131,7 +198,8 @@ keys reached none of phoenix's menu items (phoenix's own items did not react eit
 | Public key authentication | **done**: `authorized_keys` next to `dsomod_wifi.txt` on the stick → `/root/.ssh/authorized_keys`; works for `root` and `admin` (same home folder; emulator-tested). `SSH_PASSWORD=0` allows keys only. |
 | Service enable/disable | **done**: `SSH=0/1`, `WEB=0/1`, `SCPI_PORT=0`, `SSH_PASSWORD=0` in `dsomod_wifi.txt`; Utility → Network Off/On |
 | SCPI access control | **done**: an optional password ([below](#scpi-over-tcp-password)), on or off (`SCPI_PORT=0`). Factory commands (`PRIVate:...`, generator `DDS:CAL:...`) are refused over the network and from the web page. |
-| Firewall | **not possible yet**: the network kernel has no netfilter (`CONFIG_NETFILTER` is not set). It would need a new kernel package. |
+| Address list | **done**: `NET_ALLOW=` limits the web page, SCPI over TCP and SSH to the addresses and blocks listed ([below](#who-may-connect-net_allow)). A check inside the services, not a firewall |
+| Firewall | **not possible yet**: the network kernel has no netfilter (`CONFIG_NETFILTER` is not set). It needs a separate kernel package with netfilter and iptables or nftables; none exists yet. `NET_ALLOW` covers dsomod's own services meanwhile ([below](#a-real-firewall)) |
 | Web authentication | **done**: HTTP Basic |
 | Session management | **none**: Basic auth has no sessions; the browser keeps the password until it is closed. After a password change the page reloads and the browser asks again. |
 | CSRF protection | **done for POST**: every POST needs the header `X-DSO: 1`, which a page on another site cannot send without a CORS preflight that the server never allows. Some GETs have side effects: `/api/meas` turns measurements on in phoenix, and `/api/wave` pauses the acquisition for a moment. Writing an Arb slot is a POST. |

@@ -360,8 +360,17 @@ ssh_check() {
   [ -z "$pwopt" ] && [ -x /usr/bin/dsomod ] && /usr/bin/dsomod ssh-user >> "$LOG" 2>&1
   mkdir -p "$SSH_DIR"; chmod 700 "$SSH_DIR"
   [ -f "$SSH_DIR/dropbear_ecdsa_host_key" ] || dropbearkey -t ecdsa -s 256 -f "$SSH_DIR/dropbear_ecdsa_host_key" >> "$LOG" 2>&1
-  dropbear $pwopt -r "$SSH_DIR/dropbear_ecdsa_host_key" -P "$RUN/dropbear.pid" -p 22 >> "$LOG" 2>&1 \
-    && log "ssh: dropbear started" || log "ssh: dropbear failed"
+  if [ -n "$C_NET_ALLOW" ] && [ -x /usr/bin/dsomod ]; then
+    # NET_ALLOW: dropbear has no address list of its own; dsomod net-gate
+    # (netacl.c) checks each connection and runs "dropbear -i" for it
+    db=$(command -v dropbear); db=${db:-/usr/sbin/dropbear}
+    /usr/bin/dsomod net-gate -p 22 -- "$db" -i $pwopt -r "$SSH_DIR/dropbear_ecdsa_host_key" >> "$LOG" 2>&1 &
+    echo $! > "$RUN/dropbear.pid"
+    log "ssh: dropbear behind dsomod net-gate (NET_ALLOW)"
+  else
+    dropbear $pwopt -r "$SSH_DIR/dropbear_ecdsa_host_key" -P "$RUN/dropbear.pid" -p 22 >> "$LOG" 2>&1 \
+      && log "ssh: dropbear started" || log "ssh: dropbear failed"
+  fi
   sleep 1
 }
 

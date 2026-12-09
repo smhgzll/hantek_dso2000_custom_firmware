@@ -134,6 +134,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "password"))    return cmd_password(argc, argv);
     if (!strcmp(c, "scpi"))        return cmd_scpi(argc, argv);
     if (!strcmp(c, "net-allow"))   return cmd_net_allow(argc, argv);
+    if (!strcmp(c, "net-gate"))    return cmd_net_gate(argc, argv);
     if (!strcmp(c, "scpi-password")) return cmd_scpi_password(argc, argv);
     if (!strcmp(c, "native"))      return cmd_native(argc, argv);
     if (!strcmp(c, "phoenix-restart")) { phoenix_stop(); phoenix_start(); return 0; }

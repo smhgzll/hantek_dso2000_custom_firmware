@@ -183,6 +183,7 @@ int  net_allow_text(char *out, size_t n);   /* the list in use; 0 = none (everyo
 int  net_acl_parse(const char *s, net_acl_t *acl, char *err, size_t el);   /* -1: skipped entries */
 int  net_acl_ok(const net_acl_t *acl, uint32_t addr_be);
 int  cmd_net_allow(int argc, char **argv);
+int  cmd_net_gate(int argc, char **argv);    /* inetd-style gate for SSH (netacl.c) */
 
 /* ------------------------------------------------------------------ passwd.c */
 int  cmd_ssh_user(int argc, char **argv);
