@@ -127,6 +127,11 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
 * **More decoders in the Logic tab**: CAN 2.0A/B (bit stuffing, CRC-15), LIN, DMX512,
   1-Wire (ROM CRC-8), I2S/left-justified/TDM, Manchester and PWM, in the browser. See
   [docs/WEB_ANALYZER.md](docs/WEB_ANALYZER.md#the-logic-tab-more-decoders).
+* **Boot splash**: early in the boot, before phoenix, dsomod draws its own picture once
+  (its mark, the name, the version and a status line) in the colours of the display
+  theme; phoenix draws over it when it starts. In safe mode it says so and how to leave
+  it. `SPLASH=0` (`dsomod splash off`) turns it off; `dsomod splash show TEXT`. Hantek's
+  U-Boot and kernel logos before it stay as they are. See [docs/SPLASH.md](docs/SPLASH.md).
 * [docs/RECOVERY.md](docs/RECOVERY.md): every known way the scope could be left
   unbootable or in a loop, and what helps in each case.
 * Emulator: the U-Boot step shows the logo stored in the flash image (NAND 0x200000) for

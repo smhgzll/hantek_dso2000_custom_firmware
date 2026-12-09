@@ -190,4 +190,5 @@ Done in the emulator so far; real-scope tests are left for all of it.
 | Apps menu | done: Utility → Apps, one side menu for dsomod's tools ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#the-apps-menu)) |
 | Network security | done: `NET_ALLOW` address list for the web page, SCPI and SSH, optional SCPI password ([SECURITY.md](SECURITY.md)); left: HTTPS, a real firewall (needs a kernel package with netfilter) |
 | Web page | done: Logger tab; in the Logic tab a live view and CAN, LIN, DMX512, 1-Wire, I2S/TDM, Manchester and PWM decoders ([WEB_ANALYZER.md](WEB_ANALYZER.md)); left: HTTPS |
+| Boot splash | done: dsomod's picture before phoenix, in the theme's colours ([SPLASH.md](SPLASH.md)); not planned: pictures in U-Boot or the kernel (riskiest writes) |
 | Recovery | done: brick-risk audit ([RECOVERY.md](RECOVERY.md)); left: boot counter, safe mode at boot, worst-case tests |

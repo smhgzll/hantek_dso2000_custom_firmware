@@ -31,6 +31,7 @@ Last updated for version 0.9.0 (not released yet).
 | `dsomod wave` (record over SSH) + `dsomod_wave.py` (CSV on the PC) | console, SSH | yes | not yet | 60-dsomod |
 | Phoenix watchdog (restart, safe mode, give up) | automatic; `dsomod watchdog` | yes | not yet | 60-dsomod |
 | Messages on phoenix's screen (`dsomod toast`) | phoenix's own toast | yes | not yet | 60-dsomod |
+| Boot splash before phoenix, in the theme's colours; safe-mode notice ([SPLASH.md](SPLASH.md)) | automatic; `SPLASH=0`, `dsomod splash` | yes | not yet | 60-dsomod |
 | First login: new password before anything else | web page; `dsomod password` | yes | not yet | 60-dsomod + 70-network |
 | dsomod menu (framebuffer menu) | Menu key held 3 s; `dsomod_menu` file on a USB stick; Utility → dsomod | yes | not yet | 60-dsomod |
 | Overclock CPU/DDR with failsafe | dsomod menu → Overclock | registers simulated only | not yet | 60-dsomod |

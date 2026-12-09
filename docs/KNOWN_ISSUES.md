@@ -183,6 +183,10 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
   file, so they need no change.
 * Overclocking has not been confirmed on a real scope by this project. The community's
   safe limits are in the root README.
+* **The boot splash makes the boot scripts about 0.8 s slower in the emulator**: it reads
+  its program and data from the flash while rcS runs on the one CPU. From the kernel to
+  phoenix the difference was within the spread between boots. Not measured on a real
+  scope. `SPLASH=0` takes the cost away ([SPLASH.md](SPLASH.md#boot-time)).
 
 ## Plugins
 
