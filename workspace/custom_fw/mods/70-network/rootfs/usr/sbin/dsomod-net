@@ -385,6 +385,7 @@ all_down() {
   for f in "$RUN"/eth.*; do [ -f "$f" ] && if_down "${f#$RUN/eth.}"; done
   alive "$RUN/dropbear.pid" && { killpid "$RUN/dropbear.pid"; log "ssh: stopped"; }
   alive "$RUN/web.pid" && { killpid "$RUN/web.pid"; log "web: stopped"; }
+  mqtt_stop
   mdns_stop
   usbnet_down
   rm -f "$RUN/ssh_nokeys"; WEB_FAILS=0
@@ -467,6 +468,28 @@ web_check() {
   /usr/bin/dsomod web "$@" >> "$LOG" 2>&1 &
   echo $! > "$RUN/web.pid"
   log "web: started on port ${C_WEB_PORT:-80}, SCPI on ${C_SCPI_PORT:-5025}$hs"
+}
+
+# MQTT (dsomod mqtt run, mqtt.c, docs/MQTT.md): while there is an address,
+# the experimental feature MQTT is on and ENABLED=1 in mqtt.conf. Changed
+# settings stop the client ("dsomod mqtt set/switch/import"); it starts again here.
+MQTT_CONF=/etc/dsomod/mqtt.conf
+kv_is() {   # FILE KEY VALUE: the file has the line KEY=VALUE (no subshell)
+  [ -f "$1" ] || return 1
+  while IFS= read -r _l; do [ "$_l" = "$2=$3" ] && return 0; done < "$1"
+  return 1
+}
+mqtt_stop() { alive "$RUN/mqtt.pid" && { killpid "$RUN/mqtt.pid"; log "mqtt: stopped"; }; rm -f "$RUN/mqtt.pid"; }
+mqtt_check() {
+  if [ ! -x /usr/bin/dsomod ] || ! kv_is /etc/dsomod/features.conf FEATURE_MQTT 1 || ! kv_is "$MQTT_CONF" ENABLED 1; then
+    mqtt_stop; return
+  fi
+  for f in "$RUN"/ip.*; do [ -f "$f" ] && break; f=""; done
+  [ -n "$f" ] || { mqtt_stop; return; }       # no address
+  alive "$RUN/mqtt.pid" && return
+  /usr/bin/dsomod mqtt run >> "$LOG" 2>&1 &
+  echo $! > "$RUN/mqtt.pid"
+  log "mqtt: started"
 }
 
 # mDNS / DNS-SD with the scope's own avahi-daemon (no D-Bus): <hostname>.local
@@ -671,6 +694,7 @@ step() {          # one supervisor pass while enabled; echoes nothing, sets ST
   done
   ssh_check
   web_check
+  mqtt_check
   ST=waiting-device
   if [ -n "$WIFI_IF" ]; then
     if [ "${C_MODE:-client}" = ap ]; then ST=ap
@@ -699,6 +723,13 @@ cmd_daemon() {
       [ -f "$f" ] || continue
       sig=$(md5sum < "$f"); osig=""; [ -f "$RUN/import_sig" ] && read -r osig < "$RUN/import_sig"
       [ "$sig" != "$osig" ] && { echo "$sig" > "$RUN/import_sig"; cmd_import "$f" >/dev/null 2>&1; }
+      break
+    done
+    # MQTT settings on the stick (dsomod mqtt import: checked, a toast says how it went)
+    for f in "$USB/dsomod_mqtt.txt" "$USB/DSOMOD_MQTT.TXT"; do
+      [ -f "$f" ] && [ -x /usr/bin/dsomod ] || continue
+      sig=$(md5sum < "$f"); osig=""; [ -f "$RUN/mqtt_import_sig" ] && read -r osig < "$RUN/mqtt_import_sig"
+      [ "$sig" != "$osig" ] && { echo "$sig" > "$RUN/mqtt_import_sig"; /usr/bin/dsomod mqtt import "$f" >> "$LOG" 2>&1; }
       break
     done
     if [ -f "$RUN/reload" ]; then

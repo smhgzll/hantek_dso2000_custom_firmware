@@ -39,6 +39,7 @@ Uninstalling dsomod removes both files with `/etc/dsomod`.
 | `SEGMENTS` | [Segmented memory](#segmented-memory) | Acquire → Segments; web Analyzer → Segments |
 | `TV` | [Analog TV](#analog-tv) | web Analyzer → TV, under the FFT |
 | `EXT` | [External module](#external-module) | Utility → Ext Module (page 3); web Info → External module |
+| `MQTT` | [MQTT client](MQTT.md) | Utility → MQTT, MQTT Info; `dsomod_mqtt.txt` on a USB stick; needs the network mod |
 | `PLUGINS` | [Plugins](#plugins) | the plugins' own items; Measure → Plugin Meas (page 3); dsomod menu → Tools → Plugins; web Info → Plugins, Analyzer → Plugins |
 
 For developers:

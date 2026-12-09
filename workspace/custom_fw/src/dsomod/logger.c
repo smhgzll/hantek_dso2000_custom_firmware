@@ -28,6 +28,7 @@
  */
 #include "dsomod.h"
 #include "overlay.h"
+#include "meas.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -43,28 +44,24 @@
 #define LOG_CONF   CONF_DIR "/logger.conf"
 #define LOG_STATE  "/tmp/dsomod-logger.state"
 #define LOG_LOCK   "/tmp/dsomod-logger.lock"
-#define MEAS_CH    5
-#define MEAS_ITEMS 32
-#define MEAS_SLOTS 32
 #define MEAS_BLOCK (1 + 4 + 8 * MEAS_ITEMS)
 
 static const int EVERY[] = { 1, 2, 5, 10, 30, 60 };
 
 /* phoenix's names on the screen and the unit of each item, by item number
  * (the order of :MEASure:CHANnel<n>:ITEM? names) */
-static const char *const ITEM_NAME[MEAS_ITEMS] = {
+const char *const meas_item_name[MEAS_ITEMS] = {
     "Freq", "Period", "Avg", "Vmax", "Vmin", "PKPk", "Vtop", "Vmid", "Vbase", "Vamp",
     "RMS", "OverShoot", "PreShoot", "PrdRms", "PrdAvg", "RiseTime", "FallTime",
     "+Width", "-Width", "+Duty", "-Duty", "FRR", "FFF", "FOV", "FPRE", "BWidth",
     "FRF", "FFR", "LRR", "LRF", "LFR", "LFF",
 };
-static const char *const ITEM_UNIT[MEAS_ITEMS] = {
+const char *const meas_item_unit[MEAS_ITEMS] = {
     "Hz", "s", "V", "V", "V", "V", "V", "V", "V", "V", "V", "%", "%", "V", "V",
     "s", "s", "s", "s", "%", "%", "s", "s", "%", "%", "s", "s", "s", "s", "s", "s", "s",
 };
-static const char *const CH_NAME[MEAS_CH] = { "CH1", "CH2", "CH3", "CH4", "MATH" };
+const char *const meas_ch_name[MEAS_CH] = { "CH1", "CH2", "CH3", "CH4", "MATH" };
 
-typedef struct { int n; uint8_t ch[MEAS_SLOTS], item[MEAS_SLOTS]; } slots_t;
 
 static volatile sig_atomic_t g_stop;
 static void on_signal(int s) { (void)s; g_stop = 1; }
@@ -155,16 +152,9 @@ static void write_failed(char *why, size_t n)
 }
 
 /* ------------------------------------------------------------- #MEAS */
-typedef struct {
-    int status;                          /* 1 values, 0 measurements off, 2 no new frame, -1 no answer */
-    double v[MEAS_CH][MEAS_ITEMS];
-    uint32_t mask[MEAS_CH];
-    slots_t slots;
-} meas_t;
-
 /* (no item masks asked for: the items on the screen are computed anyway,
  * and asking would keep one computed after it left the screen) */
-static void meas_get(meas_t *m)
+void meas_read(meas_t *m)
 {
     char *a = NULL;
     size_t n = 0;
@@ -213,15 +203,15 @@ static int running(void)
     return on ? 1 : off ? 0 : -1;
 }
 
-static void header(FILE *f, const slots_t *s)
+static void header(FILE *f, const meas_slots_t *s)
 {
     fputs("time,seconds", f);
     for (int i = 0; i < s->n; i++)
-        fprintf(f, ",%s %s (%s)", CH_NAME[s->ch[i]], ITEM_NAME[s->item[i]], ITEM_UNIT[s->item[i]]);
+        fprintf(f, ",%s %s (%s)", meas_ch_name[s->ch[i]], meas_item_name[s->item[i]], meas_item_unit[s->item[i]]);
     fputs("\r\n", f);
 }
 
-static int row(FILE *f, const slots_t *s, const meas_t *m, double secs, char *line, size_t ln)
+static int row(FILE *f, const meas_slots_t *s, const meas_t *m, double secs, char *line, size_t ln)
 {
     char ts[32];
     time_t t = time(NULL);
@@ -278,7 +268,7 @@ static int run(int bg)
     state_write(&st);
     ovl_t *o = ovl_map();
     FILE *f = NULL;
-    slots_t cols = {0};
+    meas_slots_t cols = {0};
     char path[96] = "", line[1024], why[96] = "";
     long t0 = now_ms(), next = t0, last_sync = t0, last_check = 0;
     int phx_gone = 0, was_running = 1;
@@ -300,7 +290,7 @@ static int run(int bg)
             show(o, ovl_col(OC_TEXT), "LOG %s: %ld rows, scope stopped", path[0] ? path + sizeof USB_ROOT : "-", st.rows);
             continue;
         }
-        if (run_now >= 0) meas_get(&m); else m.status = -1;
+        if (run_now >= 0) meas_read(&m); else m.status = -1;
         if (m.status < 0) {                              /* phoenix stopped (dsomod menu ...) */
             if (++phx_gone == 3 && !bg) fprintf(stderr, "logger: phoenix does not answer, waiting\n");
             continue;

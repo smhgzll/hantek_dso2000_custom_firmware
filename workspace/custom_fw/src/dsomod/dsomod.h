@@ -228,6 +228,9 @@ int  cmd_gencal(int argc, char **argv);
 
 /* ------------------------------------------------------------------ ntp.c */
 int  cmd_ntp(int argc, char **argv);
+
+/* ------------------------------------------------------------------ mqtt.c */
+int  cmd_mqtt(int argc, char **argv);    /* experimental feature MQTT (docs/MQTT.md) */
 /* A records of host from resolv.conf's servers (a static binary cannot use
  * getaddrinfo: it loads the scope's own NSS libraries); how many, 0 with err */
 int  dns_lookup(const char *host, uint32_t *out, int max, char *err, size_t errlen);

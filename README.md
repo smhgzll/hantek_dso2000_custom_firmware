@@ -116,7 +116,8 @@ an audio analyzer and WAV files, an offline SDR receiver and analog TV decoder o
 page, a curve tracer with the generator, segmented memory (one record per trigger), an
 ESP32 or RP2040 module on USB or Wi-Fi ([docs/EXT_MODULE.md](docs/EXT_MODULE.md)), and
 plugins that add menu items, events, SCPI commands, measurements and web page parts
-([docs/PLUGINS.md](docs/PLUGINS.md)). Several scopes can be worked together from a PC,
+([docs/PLUGINS.md](docs/PLUGINS.md)), and an MQTT client that sends the measurements to a
+broker ([docs/MQTT.md](docs/MQTT.md)). Several scopes can be worked together from a PC,
 without a shared clock.
 Mods can add their own items; see
 [docs/NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md). What is done and what is

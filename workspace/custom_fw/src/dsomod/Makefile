@@ -21,6 +21,7 @@ SRCS += la_lanes.c
 SRCS += instr.c trig.c
 SRCS += plugsig.c tweetnacl.c
 SRCS += report.c
+SRCS += mqtt.c
 OBJS := $(SRCS:%.c=$(OUT)/%.o)
 
 all: $(OUT)/dsomod $(OUT)/nograb.so
@@ -63,6 +64,10 @@ $(OUT)/libbearssl.a: $(BR_OBJS)
 	$(CROSS_COMPILE)ar rcs $@ $^
 $(OUT)/web_tls.o: web_tls.c web_tls.h dsomod.h | $(OUT)
 	$(CC) $(CFLAGS) -I$(BEARSSL)/inc -c $< -o $@
+# the MQTT client (mqtt.c): TLS with BearSSL as well
+$(OUT)/mqtt.o: mqtt.c meas.h web_tls.h dsomod.h $(OUT)/version.stamp | $(OUT)
+	$(CC) $(CFLAGS) -I$(BEARSSL)/inc -c $< -o $@
+$(OUT)/logger.o: meas.h
 
 $(OUT)/dsomod: $(OBJS) $(OUT)/libbearssl.a
 	$(CC) $(LDFLAGS) $(OBJS) $(OUT)/libbearssl.a -lm -o $@

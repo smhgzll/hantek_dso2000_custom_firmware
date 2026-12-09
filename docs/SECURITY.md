@@ -265,6 +265,16 @@ Without HTTPS, or for SCPI:
 An SSH tunnel (`ssh -L 8080:127.0.0.1:80 admin@SCOPE`) should also work, because
 dropbear allows local port forwarding by default. It has not been tested.
 
+## MQTT
+
+The MQTT client (experimental, off by default, [MQTT.md](MQTT.md)) only connects out to
+the broker in its settings; it opens no port on the scope. Its password is kept in
+`/etc/dsomod/mqtt.conf`, readable by root only. Without `TLS=1` the password and the
+data cross the network in clear text. With TLS, the broker's certificate and name are
+always checked. Commands from the broker (run, stop, single) are off unless
+`COMMANDS=1`; then anyone who may publish to the scope's `cmd` topic can use them, so the
+broker needs a login and access rules.
+
 ## Reporting a problem
 
 Open an issue in the repository. For something that should not be public yet, say so in

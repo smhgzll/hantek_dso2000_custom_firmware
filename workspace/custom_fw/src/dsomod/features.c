@@ -24,6 +24,7 @@ const feature_t g_features[] = {
     { "EXT",      "Ext module",  "Utility > Ext Module; web Info > External module" },
     { "PLUGINS",  "Plugins",     "plugins' items; Measure > Plugin Meas; Tools > Plugins; web Info > Plugins" },
     { "SPECTRUM", "Spectrum analyzer", "Math > Spectrum; Apps > Spectrum; :SPECtrum SCPI; web /api/spec" },
+    { "MQTT",     "MQTT client", "Utility > MQTT, MQTT Info; dsomod_mqtt.txt on a USB stick" },
 };
 const int g_nfeatures = (int)(sizeof g_features / sizeof g_features[0]);
 

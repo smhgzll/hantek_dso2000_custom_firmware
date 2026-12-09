@@ -309,8 +309,9 @@ See [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md) and [SECURITY.md](SECUR
 - Logger;
 - `/api/wave` from the SDK.
 
-Then the experimental features that need the network: `SDR` and `TV` (web Analyzer), and
-the several-scopes script.
+Then the experimental features that need the network: `SDR` and `TV` (web Analyzer), the
+several-scopes script, and `MQTT` with a broker on the network ([MQTT.md](MQTT.md):
+`TOPIC/meas` matches the screen; Utility → MQTT Info).
 
 **Pass:**
 

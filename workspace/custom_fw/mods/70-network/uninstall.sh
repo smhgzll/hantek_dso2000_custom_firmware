@@ -27,6 +27,9 @@ rmdir /etc/dsomod/parked-init 2>/dev/null
 rm -f /etc/avahi/services/dsomod-*.service
 for f in /etc/dsomod/parked-avahi/*.service; do [ -f "$f" ] && mv "$f" /etc/avahi/services/; done
 rmdir /etc/dsomod/parked-avahi 2>/dev/null
-rm -f /usr/share/dsomod/menu.d/70-network.menu
+rm -f /usr/share/dsomod/menu.d/70-network.menu /usr/share/dsomod/menu.d/74-mqtt.menu
+# MQTT's settings hold a password, like network.conf
+rm -f /etc/dsomod/mqtt.conf /etc/dsomod/mqtt-ca.pem
+rm -rf /tmp/dsomod-mqtt
 rm -rf /usr/share/dsomod-net /etc/dsomod/network.conf /etc/dsomod/ssh /etc/dsomod/web_password /tmp/dsomod-net
 true

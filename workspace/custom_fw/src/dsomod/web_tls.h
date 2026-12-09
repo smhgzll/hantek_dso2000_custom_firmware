@@ -22,4 +22,10 @@ int  tls_hand(int ctl, int tcp, int plain);
 /* dsomod web --cert [--new]: show (or make again) the certificate */
 int  tls_cert_cmd(int renew);
 
+/* the objects of a PEM file (or the one object of a DER file): name ("" for
+ * DER) and the decoded bytes (malloc'd). Count (at most max), -1 when the file
+ * cannot be read or is not well-formed PEM. mqtt.c reads its CA file so. */
+typedef struct { char name[64]; unsigned char *der; size_t len; } tls_obj_t;
+int  tls_file_objects(const char *path, tls_obj_t *o, int max);
+
 #endif

@@ -86,6 +86,8 @@ static void usage(void)
         "  dsomod password [NEW|-]   login of the web page and SSH user admin: state, or set it\n"
         "  dsomod ntp [--set] [--server HOST] [--tz TZ]\n"
         "                            time from an NTP server; --set sets the clock\n"
+        "  dsomod mqtt run|info|status|switch 0|1|set KEY VALUE|import FILE\n"
+        "                            MQTT client (experimental feature MQTT, docs/MQTT.md)\n"
         "  dsomod scpi ['CMD'...]    SCPI to the scope app (no args: commands from stdin)\n"
         "  dsomod net-allow [ADDR...]  NET_ALLOW: who may use the web page, SCPI and SSH\n"
         "  dsomod scpi-password [status] | set NEW|- | random | web | off\n"
@@ -130,6 +132,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "eeprom-write")) return cmd_eeprom_write(argc, argv);
     if (!strcmp(c, "gencal"))      return cmd_gencal(argc, argv);
     if (!strcmp(c, "ntp"))         return cmd_ntp(argc, argv);
+    if (!strcmp(c, "mqtt"))        return cmd_mqtt(argc, argv);
     if (!strcmp(c, "usbkeys"))     return cmd_usbkeys(argc, argv);
     if (!strcmp(c, "usbport"))     return cmd_usbport(argc, argv);
     if (!strcmp(c, "la"))          return cmd_la(argc, argv);

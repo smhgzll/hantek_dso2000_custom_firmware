@@ -28,6 +28,7 @@ Last updated for version 0.9.0 (not released yet).
 | Firmware check list and boot report: each hook in phoenix reports on, off or stock with the reason; `dsomod report` adds phoenix's and libanolis's SHA-256 and the libanolis functions `nograb.so` needs ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#check-list-and-boot-report)) | Utility → `Hook Report` (one line); dsomod menu → Tools → Boot report | yes (on, off, stock and safe each made to happen) | not yet | 60-dsomod |
 | Utility → `Network` Off/On | Utility, page 3 | yes | not yet | 70-network |
 | Utility → `Net Info` (state, address, web, SSH) | Utility, page 3 | yes | not yet | 70-network |
+| MQTT client (experimental `MQTT`): measurements and state to a broker, QoS 0/1, login, TLS, optional run/stop/single commands ([MQTT.md](MQTT.md)) | Utility → `MQTT`, `MQTT Info`; `dsomod_mqtt.txt` on a stick | yes (Mosquitto 2.0.11 in a container) | not yet | 60-dsomod + 70-network |
 | Save/Recall → `Quick Save` (waveform record → USB stick) | Save/Recall | yes | not yet | 60-dsomod |
 | `dsomod wave` (record over SSH) + `dsomod_wave.py` (CSV on the PC) | console, SSH | yes | not yet | 60-dsomod |
 | Phoenix watchdog (restart, safe mode, give up) | automatic; `dsomod watchdog` | yes | not yet | 60-dsomod |
@@ -451,7 +452,6 @@ first known obstacle are noted.
 | Segmented capture in hardware (no dead time between records) | Acquire | FPGA capture model not known beyond what the emulator needs; the software version is the experimental `SEGMENTS` |
 | Pass/fail additions | Utility → Pass/Fail | phoenix has its own pass/fail test (mask, messages, stop on fail); what to add is not decided |
 | More trigger types, cursor additions | Trigger / Cursor | FPGA trigger registers beyond edge and pattern are not known (the pattern codes and Qualify are done: [TRIGGER.md](TRIGGER.md)) |
-| MQTT | dsomod menu → Network | — |
 | Live PulseView / sigrok over the network | — | captures are saved as `.sr` files for PulseView; sigrok has no network driver for this analyzer setup |
 | Live SDR, live TV, the scope as a USB sound card | — | not possible as it is: records come one at a time with gaps, and USB audio needs a kernel with the audio gadget ([EXPERIMENTAL.md](EXPERIMENTAL.md#what-the-hardware-allows)) |
 | Overclock profiles | dsomod menu → Overclock | — |

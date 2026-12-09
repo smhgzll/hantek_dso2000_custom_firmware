@@ -245,6 +245,13 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   theme; phoenix draws over it when it starts. In safe mode it says so and how to leave
   it. `SPLASH=0` (`dsomod splash off`) turns it off; `dsomod splash show TEXT`. Hantek's
   U-Boot and kernel logos before it stay as they are. See [docs/SPLASH.md](docs/SPLASH.md).
+* **MQTT client** (feature `MQTT`, needs the network mod): the measurements on the screen
+  (`TOPIC/meas`, JSON, every 1–3600 s), the scope's state (`TOPIC/state`, retained) and
+  `online`/`offline` (`TOPIC/status`, with a will) to an MQTT 3.1.1 broker. QoS 0 or 1,
+  login, TLS with a CA file (BearSSL), reconnects. Optional commands on `TOPIC/cmd`: run,
+  stop, single, meas, state (off by default; retained ones ignored). Utility → **MQTT**
+  and **MQTT Info**; settings from `dsomod_mqtt.txt` on a USB stick or `dsomod mqtt set`.
+  See [docs/MQTT.md](docs/MQTT.md).
 * **Boot report**: every hook in phoenix writes whether it is on, turned off by a setting,
   or left out because phoenix or libanolis is not as expected (`stock`), with the
   reason, to `/tmp/dsomod-report.hooks`. `dsomod report` adds the SHA-256 of phoenix and

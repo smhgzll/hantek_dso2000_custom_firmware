@@ -119,7 +119,7 @@ static void vb_add(void *ctx, const void *p, size_t n)
     memcpy(v->b + v->n, p, n);
     v->n += n;
 }
-typedef struct { char name[64]; unsigned char *der; size_t len; } pobj_t;
+typedef tls_obj_t pobj_t;
 
 /* -> number of objects (at most max), -1 on a PEM error */
 static int pem_objects(const unsigned char *data, size_t len, pobj_t *o, int max)
@@ -162,6 +162,16 @@ static int pem_objects(const unsigned char *data, size_t len, pobj_t *o, int max
     }
     free(v.b);
     return n;
+}
+
+int tls_file_objects(const char *path, tls_obj_t *o, int max)
+{
+    unsigned char *b;
+    size_t n;
+    if (read_all(path, &b, &n)) return -1;
+    int k = pem_objects(b, n, o, max);
+    free(b);
+    return k;
 }
 
 /* --------------------------------------------------------------- the key */
