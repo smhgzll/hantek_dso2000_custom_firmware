@@ -259,6 +259,14 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   Utility → **Hook Report** shows one line; dsomod menu → Tools → **Boot report** shows
   all of it. The check list and the file's format are in
   [docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#check-list-and-boot-report).
+* **Overclock profiles**: dsomod menu → Overclock → **Profile** (stock, mild = CPU 552 MHz,
+  strong = CPU 648 MHz; the RAM stays at stock in all three) and **Stability test (60 s)**
+  (CPU results with known answers, RAM patterns read back; an error puts the stock clocks
+  back). A new setting for every start gets 3 trial starts: a stability test after
+  applying, then 10 minutes; a trial start that fails the test, crashes or is switched
+  off sooner turns overclocking off and the menu shows why. The overclock now waits for
+  the boot counter's confirmation of the start. `dsomod oc profile`, `dsomod oc test`.
+  Not tested on a scope. See [the README](README.md#overclocking-safe-limits).
 * [docs/FPGA_INTERFACE.md](docs/FPGA_INTERFACE.md): the measurement FPGA as phoenix uses it,
   from phoenix's and the drivers' code (nothing measured): bitstream loading, front panel,
   board ID, versions, the register port and register map (acquisition, trigger, front

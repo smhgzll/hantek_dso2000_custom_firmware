@@ -88,6 +88,12 @@ int  cmd_oc(int argc, char **argv);
 #define DDR_N_STOCK 12
 #define CPU_N_MAX   31
 #define DDR_N_MAX   20
+typedef struct { const char *name; int cpu_n, ddr_n; const char *what; } oc_profile_t;
+#define OC_NPROFILES   3                 /* stock, mild, strong */
+#define OC_TRIAL_BOOTS 3                 /* trial starts after a change */
+extern const oc_profile_t oc_profiles[OC_NPROFILES];
+const char *oc_profile_of(int cpu_n, int ddr_n);   /* a profile's name or "custom" */
+int  oc_save_boot(conf_t *c, int cpu_n, int ddr_n);/* for every start (stock: off); 0 ok */
 
 /* ------------------------------------------------------------------ hw.c */
 int  hw_is_suniv(void);
@@ -117,6 +123,8 @@ void oom_adj(int v);
 /* safe mode at boot (dsomod-boot, bootkey.c, docs/RECOVERY.md): this start
  * runs phoenix without LD_PRELOAD and without dsomod's services */
 #define SAFEBOOT_FILE   "/tmp/dsomod-safeboot"
+#define BOOT_OK         "/tmp/dsomod-boot-ok"           /* dsomod-boot: this start is confirmed */
+#define BOOT_GUARD      "/usr/sbin/dsomod-boot"         /* the boot counter (60-dsomod) */
 #define NOMODS_FILE     "/tmp/dsomod-nomods"            /* also no other mods */
 int  cmd_bootkey(int argc, char **argv);  /* bootkey.c: boot key check, boot menu */
 void boot_safe_now(const char *why);      /* safe mode now: services off, phoenix without LD_PRELOAD */

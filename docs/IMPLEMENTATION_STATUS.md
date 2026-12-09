@@ -37,7 +37,7 @@ Last updated for version 0.9.0 (not released yet).
 | Boot splash before phoenix, in the theme's colours; safe-mode notice ([SPLASH.md](SPLASH.md)) | automatic; `SPLASH=0`, `dsomod splash` | yes | not yet | 60-dsomod |
 | First login: new password before anything else | web page; `dsomod password` | yes | not yet | 60-dsomod + 70-network |
 | dsomod menu (framebuffer menu) | Menu key held 3 s; `dsomod_menu` file on a USB stick; Utility → dsomod | yes | not yet | 60-dsomod |
-| Overclock CPU/DDR with failsafe | dsomod menu → Overclock | registers simulated only | not yet | 60-dsomod |
+| Overclock CPU/DDR with failsafe; profiles stock/mild/strong, stability test, 3 trial starts after a change (`dsomod oc profile`, `dsomod oc test`) | dsomod menu → Overclock | yes (the emulator's clock registers: trial starts, a start cut short, a failed test, the menu) | not yet | 60-dsomod |
 | Full backup to USB | separate backup package; dsomod menu → Tools | yes | **yes** (DSO2D15 backup, 37/37 checksums) | backup |
 | Guided restore (settings, identity, calibration, EEPROM, `/dso`, root file system, device tree, kernel; dry run) | separate restore package; dsomod menu → Tools → Restore | yes | not yet | restore |
 | USB fix: only phoenix's factory-mode file `Square_cusp.tmp` removed, saved first ([COMMUNITY_MODS.md](COMMUNITY_MODS.md#dsomods-usb-fix-dso3kb_dsomod_usbfixupk-090)) | `dso3kb_dsomod_usbfix.upk` (manual); `ACTION=undo` | yes (the stick missing until Update, then seen) | not yet (needs a scope with the problem) | usbfix |
@@ -454,7 +454,6 @@ first known obstacle are noted.
 | More trigger types, cursor additions | Trigger / Cursor | FPGA trigger registers beyond edge and pattern are not known (the pattern codes and Qualify are done: [TRIGGER.md](TRIGGER.md)) |
 | Live PulseView / sigrok over the network | — | captures are saved as `.sr` files for PulseView; sigrok has no network driver for this analyzer setup |
 | Live SDR, live TV, the scope as a USB sound card | — | not possible as it is: records come one at a time with gaps, and USB audio needs a kernel with the audio gadget ([EXPERIMENTAL.md](EXPERIMENTAL.md#what-the-hardware-allows)) |
-| Overclock profiles | dsomod menu → Overclock | — |
 
 ## Credits
 

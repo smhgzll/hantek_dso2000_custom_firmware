@@ -118,14 +118,30 @@ phoenix during the test, otherwise no events are seen).
   DavidAlfa's oc_manager, ported to C).
 * **Apply now** – for now only, not saved (if the scope freezes, power-cycling it is
   enough).
+* **Profile** – stock (408/312), mild (CPU 552) and strong (CPU 648); the RAM stays at
+  stock in all of them. Other settings show as `custom`. `dsomod oc profile [NAME [boot]]`.
+* **Stability test (60 s)** – `dsomod oc test [SECS]`: CPU integer work whose answers were
+  computed on a PC (xorshift, multiply, divide, CRC-32), then a buffer of up to 4 MB (well
+  above the 16 KB data cache) written with three patterns, read back, and copied half to
+  half. An error puts the stock clocks back. `DSOMOD_OC_FAULT=1` flips one bit in round 2,
+  to test the failure path.
 * **Save + enable at boot** – `/etc/dsomod/oc.conf`; applied `BOOT_DELAY` (30 s) after
-  boot.
-* **Failsafe:** if the system crashes or is switched off before `STABLE_SECS` (120 s)
-  have passed after the overclock was applied, overclocking is turned off automatically
-  at the next boot. It is also skipped if a `DISABLE_OC` file is in the root of the USB
-  stick.
-* On anything other than real suniv hardware (QEMU) the registers are **simulated**; on
-  versatilepb 0x01C20000 is RAM.
+  boot, and only once dsomod-boot has confirmed the start (`/tmp/dsomod-boot-ok`; at most
+  `CONFIRM_WAIT` (600 s) more, otherwise this start stays at stock). Without dsomod-boot
+  installed, only `BOOT_DELAY` applies.
+* **Trial starts:** a new setting gets `TRIAL=3` trial starts. In each, the stability test
+  runs (`TEST_SECS`, 60 s, at nice 19) right after applying, and the window is
+  `TRIAL_SECS` (600 s). Each trial that lasts its window counts `TRIAL` down; at 0 the
+  setting is confirmed.
+* **Failsafe:** `/etc/dsomod/oc_pending` exists from applying until the end of the window
+  (`TRIAL_SECS`, or `STABLE_SECS` (120 s) once confirmed). Found at the next start, it
+  means that start crashed or was switched off: overclocking is turned off, and
+  `FAILSAFE=` in `oc.conf` says why (also for a failed test or clocks that could not be
+  set). The menu's Overclock page shows it. It is also skipped if a `DISABLE_OC` file is in
+  the root of the USB stick.
+* On anything other than suniv hardware the registers are **simulated** in
+  `/tmp/dsomod_sim_ccu`; on versatilepb 0x01C20000 is RAM. The suniv emulator models the
+  clock registers themselves.
 * The community's older overclock mod (S99overclock.sh) is removed on install; the two
   must not run at the same time.
 

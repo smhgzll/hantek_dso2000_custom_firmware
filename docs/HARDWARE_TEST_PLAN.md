@@ -396,13 +396,20 @@ Do this last. Read the README's
 
 - **Do:**
   - Raise the CPU one step at a time, up to 648 MHz at most. Leave the RAM at stock.
-  - Use **Apply now** before **Save + enable at boot**.
-  - At each step, use the scope for a while, as in 1.3.
+    The profiles mild (552 MHz) and strong (648 MHz) are two of these steps.
+  - At each step: **Apply now**, then **Stability test (60 s)**, then use the scope for a
+    while, as in 1.3.
+  - Then **Save + enable at boot**, and keep the scope on for 10 minutes in each of the
+    next 3 starts.
 - **Pass:**
   - no freeze;
-  - the measurements of a known signal are the same as at stock.
-- **The failsafe:** a crash within 120 s of applying turns overclocking off at the next
-  start.
+  - the stability test passes;
+  - the measurements of a known signal are the same as at stock;
+  - after the 3 trial starts, the Overclock page shows **confirmed**.
+- **The failsafe:** in a trial start, a failed test, a crash or a power-off within
+  10 minutes turns overclocking off, and the Overclock page shows why. Check it once:
+  switch the scope off during a trial start; at the next start the page must show
+  **Turned off by the failsafe** and the stock clocks.
 
 ## What to report
 

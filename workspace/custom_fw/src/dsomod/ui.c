@@ -396,20 +396,38 @@ static void oc_panel(ui_t *u, void *vctx)
     pll_t cpu = {0}, ddr = {0};
     oc_read(&cpu, &ddr);
     fb_t *f = &u->fb;
-    int x = f->w / 2 + 20, y = body_y(u), w = f->w - x - 12;
-    card(u, x - 12, y - 10, w + 12, 8 * (FONT_H + 6) + 20);
+    int x = f->w / 2 + 20, y = body_y(u), w = f->w - x - 12, lh = FONT_H + 6;
+    int en = conf_int(&c->oc, "ENABLED", 0), trial = conf_int(&c->oc, "TRIAL", 0);
+    int bn = conf_int(&c->oc, "CPU_N", CPU_N_STOCK), bd = conf_int(&c->oc, "MEM_N", DDR_N_STOCK);
+    const char *fs = conf_get(&c->oc, "FAILSAFE", "");
+    card(u, x - 12, y - 10, w + 12, 13 * lh + 30);
     T(u, x, y, "Current clocks", C_TITLE, 1); y += FONT_H + 10;
-    Tf(u, x, y, C_TEXT, 1, "CPU : %3d MHz  N=%d %s", pll_mhz(&cpu), cpu.n, cpu.locked ? "lock" : "UNLOCK"); y += FONT_H + 6;
-    Tf(u, x, y, C_TEXT, 1, "DDR : %3d MHz  N=%d %s", pll_mhz(&ddr), ddr.n, ddr.locked ? "lock" : "UNLOCK"); y += FONT_H + 6;
-    Tf(u, x, y, C_DIM, 1, "stock: CPU 408, DDR 312"); y += FONT_H + 12;
-    int en = conf_int(&c->oc, "ENABLED", 0);
+    Tf(u, x, y, C_TEXT, 1, "CPU : %3d MHz  N=%d %s", pll_mhz(&cpu), cpu.n, cpu.locked ? "lock" : "UNLOCK"); y += lh;
+    Tf(u, x, y, C_TEXT, 1, "DDR : %3d MHz  N=%d %s", pll_mhz(&ddr), ddr.n, ddr.locked ? "lock" : "UNLOCK"); y += lh;
+    Tf(u, x, y, C_TEXT, 1, "Profile: %s", oc_profile_of(cpu.n, ddr.n)); y += lh;
+    T(u, x, y, "stock: CPU 408, DDR 312", C_DIM, 1); y += lh + 6;
     T(u, x, y, "At boot", C_TITLE, 1); y += FONT_H + 10;
-    Tf(u, x, y, en ? C_OK : C_DIM, 1, "%s: CPU %ld / DDR %ld MHz", en ? "ENABLED" : "disabled",
-             24 * (conf_int(&c->oc, "CPU_N", CPU_N_STOCK) + 1), 24 * (conf_int(&c->oc, "MEM_N", DDR_N_STOCK) + 1));
-    y += FONT_H + 6;
-    Tf(u, x, y, C_DIM, 1, "failsafe: auto-off if no %lds uptime", conf_int(&c->oc, "STABLE_SECS", 120));
-    y += FONT_H + 16;
-    if (!oc_hw_ok()) T(u, x, y, "EMULATOR: registers simulated", C_WARN, 1);
+    if (en) {
+        Tf(u, x, y, C_OK, 1, "%s: CPU %d / DDR %d MHz", oc_profile_of(bn, bd), 24 * (bn + 1), 24 * (bd + 1));
+        y += lh;
+        if (trial > 0) Tf(u, x, y, C_WARN, 1, "trial: %d of %d starts left", trial, OC_TRIAL_BOOTS);
+        else T(u, x, y, "confirmed", C_OK, 1);
+        y += lh;
+        T(u, x, y, "back to stock if a start ends", C_DIM, 1); y += lh;
+        Tf(u, x, y, C_DIM, 1, "within %ld s (crash, power-off)",
+           trial > 0 ? conf_int(&c->oc, "TRIAL_SECS", 600) : conf_int(&c->oc, "STABLE_SECS", 120));
+    } else T(u, x, y, "off (stock clocks)", C_DIM, 1);
+    y += lh + 12;
+    if (fs[0]) {                              /* the failsafe's reason, on two lines */
+        char a[48], b[48];
+        int cut = (int)strlen(fs) > 40 ? 40 : (int)strlen(fs);
+        while (cut < (int)strlen(fs) && cut > 20 && fs[cut] != ' ') cut--;
+        snprintf(a, sizeof a, "%.*s", cut, fs);
+        snprintf(b, sizeof b, "%.44s", fs[cut] ? fs + cut + 1 : "");
+        T(u, x, y, "Turned off by the failsafe:", C_WARN, 1); y += lh;
+        T(u, x, y, a, C_DIM, 1); y += lh;
+        T(u, x, y, b, C_DIM, 1); y += lh;
+    } else if (!oc_hw_ok()) T(u, x, y, "EMULATOR: registers simulated", C_WARN, 1);
     else if (c->cpu_n > 26) T(u, x, y, ">648MHz: often unstable!", C_WARN, 1);
     else if (c->ddr_n > 13) T(u, x, y, "DDR OC: may crash when cold", C_WARN, 1);
 }
@@ -423,50 +441,72 @@ static void screen_overclock(ui_t *u)
     int sel = 0, adj;
     for (;;) {
         item_t it[] = {
+            { "Profile"   , "", 0, 1 },
             { "CPU clock" , "", 0, 1 },
             { "DDR clock" , "", 0, 1 },
-            { "Apply now (test)" },
+            { "Apply now (until power-off)" },
+            { "Stability test (60 s)" },
             { "Save + enable at boot" },
             { "Disable at boot" },
             { "Restore stock clocks" },
             { "Back" },
         };
-        snprintf(it[0].value, sizeof it[0].value, "%d MHz", 24 * (c.cpu_n + 1));
-        snprintf(it[1].value, sizeof it[1].value, "%d MHz", 24 * (c.ddr_n + 1));
-        it[0].vcolor = c.cpu_n > 26 ? C_WARN : 0;
-        it[1].vcolor = c.ddr_n > 13 ? C_WARN : 0;
-        int r = list(u, "Overclock", it, 7, &sel, &adj, oc_panel, &c, u->fb.w / 2);
+        snprintf(it[0].value, sizeof it[0].value, "%s", oc_profile_of(c.cpu_n, c.ddr_n));
+        snprintf(it[1].value, sizeof it[1].value, "%d MHz", 24 * (c.cpu_n + 1));
+        snprintf(it[2].value, sizeof it[2].value, "%d MHz", 24 * (c.ddr_n + 1));
+        it[1].vcolor = c.cpu_n > 26 ? C_WARN : 0;
+        it[2].vcolor = c.ddr_n > 13 ? C_WARN : 0;
+        int r = list(u, "Overclock", it, 9, &sel, &adj, oc_panel, &c, u->fb.w / 2);
         if (r == -2) continue;
-        if (r < 0 || r == 6) return;
-        if (r == 0 && adj) { c.cpu_n = step_preset(cpu_presets, 9, c.cpu_n, adj); continue; }
-        if (r == 1 && adj) { c.ddr_n = step_preset(ddr_presets, 5, c.ddr_n, adj); continue; }
-        if (r == 0 || r == 1) continue;
-        if (r == 2) {
+        if (r < 0 || r == 8) return;
+        if (r == 0 && adj) {                 /* stock -> mild -> strong; custom: from the ends */
+            int i;
+            for (i = 0; i < OC_NPROFILES; i++)
+                if (oc_profiles[i].cpu_n == c.cpu_n && oc_profiles[i].ddr_n == c.ddr_n) break;
+            i = i < OC_NPROFILES ? i + adj : adj > 0 ? 0 : OC_NPROFILES - 1;
+            if (i < 0) i = 0;
+            if (i >= OC_NPROFILES) i = OC_NPROFILES - 1;
+            c.cpu_n = oc_profiles[i].cpu_n; c.ddr_n = oc_profiles[i].ddr_n;
+            continue;
+        }
+        if (r == 1 && adj) { c.cpu_n = step_preset(cpu_presets, 9, c.cpu_n, adj); continue; }
+        if (r == 2 && adj) { c.ddr_n = step_preset(ddr_presets, 5, c.ddr_n, adj); continue; }
+        if (r <= 2) continue;
+        if (r == 3) {
             if (!confirm(u, "Overclock", "Apply these clocks now?\nIf the scope freezes, just\npower-cycle: nothing is saved.")) continue;
             log_begin(u, "Overclock: apply");
             int e = oc_set_cpu_n(c.cpu_n, log_add);
             if (!e) e = oc_set_ddr_n(c.ddr_n, log_add);
             log_end(u, !e);
-        } else if (r == 3) {
-            if (!confirm(u, "Overclock", "Use these clocks on every boot?\nFailsafe turns it off if the\nnext boot does not survive.")) continue;
-            conf_set_int(&c.oc, "ENABLED", 1);
-            conf_set_int(&c.oc, "CPU_N", c.cpu_n);
-            conf_set_int(&c.oc, "MEM_N", c.ddr_n);
-            unlink(OC_PENDING);
-            mkdir(CONF_DIR, 0755);
-            log_begin(u, "Overclock: save");
-            log_add(conf_save(&c.oc, OC_CONF, "# dsomod overclock settings - edited by the menu\n") ? "write failed!" : "saved " OC_CONF);
-            log_end(u, 1);
         } else if (r == 4) {
-            conf_set_int(&c.oc, "ENABLED", 0);
-            conf_save(&c.oc, OC_CONF, "# dsomod overclock settings - edited by the menu\n");
+            if (!confirm(u, "Overclock", "Test the clocks running now\nfor 60 s? An error puts the\nstock clocks back.")) continue;
+            run_cmd(u, "Overclock: stability test", "/usr/bin/dsomod oc test 60 2>&1");
         } else if (r == 5) {
+            int stock = c.cpu_n == CPU_N_STOCK && c.ddr_n == DDR_N_STOCK;
+            char q[256], m[64];
+            snprintf(q, sizeof q, "Use these clocks at every start?\n"
+                     "The next %d starts are trials: a\nstability test, and a start that\n"
+                     "ends within %ld minutes (crash or\npower-off) turns overclock off.",
+                     OC_TRIAL_BOOTS, (conf_int(&c.oc, "TRIAL_SECS", 600) + 59) / 60);
+            if (!stock && !confirm(u, "Overclock", q)) continue;
+            log_begin(u, "Overclock: save");
+            int e = oc_save_boot(&c.oc, c.cpu_n, c.ddr_n);
+            log_add(e ? "write failed!" : stock ? "stock clocks: overclock off at boot" : "saved " OC_CONF);
+            snprintf(m, sizeof m, "applied %ld s after each confirmed start", conf_int(&c.oc, "BOOT_DELAY", 30));
+            if (!e && !stock) log_add(m);
+            log_end(u, !e);
+        } else if (r == 6) {
+            conf_set_int(&c.oc, "ENABLED", 0);
+            conf_set_int(&c.oc, "TRIAL", 0);
+            conf_save(&c.oc, OC_CONF, "# dsomod overclock settings (dsomod menu > Overclock, dsomod oc)\n");
+        } else if (r == 7) {
             log_begin(u, "Overclock: stock");
             int e = oc_set_ddr_n(DDR_N_STOCK, log_add);
             e |= oc_set_cpu_n(CPU_N_STOCK, log_add);
             c.cpu_n = CPU_N_STOCK; c.ddr_n = DDR_N_STOCK;
             log_end(u, !e);
         }
+        conf_load(&c.oc, OC_CONF);           /* the test or the failsafe may have changed it */
     }
 }
 
