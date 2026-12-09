@@ -1,0 +1,496 @@
+/* spec_meas.c - measurements on a spectrum (spec_meas.h). Pure C; checked
+ * against NumPy by tests/spectrum. */
+#include "spec_meas.h"
+#include "sfft.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+double spm_bin(const spm_t *s, double f) { return (f - s->f0) / s->df; }
+
+static double db(double v) { return v > 1e-300 ? 10 * log10(v) : -3000; }
+
+/* the bins of [fa, fb] inside the valid range; 0 if none */
+static int krange(const spm_t *s, double fa, double fb, int *ka, int *kb)
+{
+    if (fa < s->fmin) fa = s->fmin;
+    if (fb > s->fmax) fb = s->fmax;
+    int a = (int)ceil(spm_bin(s, fa) - 1e-9), b = (int)floor(spm_bin(s, fb) + 1e-9);
+    if (a < 0) a = 0;
+    if (b > s->nbins - 1) b = s->nbins - 1;
+    *ka = a; *kb = b;
+    return a <= b;
+}
+
+void spm_peak_at(const spm_t *s, int k, spm_peak_t *pk)
+{
+    pk->k = k;
+    pk->f = spm_freq(s, k);
+    pk->p = s->p[k];
+    if (k <= 0 || k >= s->nbins - 1 || s->p[k] <= 0) return;
+    double l = db(s->p[k - 1]), m = db(s->p[k]), r = db(s->p[k + 1]), top;
+    if (l > m || r > m) return;
+    double d = sfft_parabolic(l, m, r, &top);
+    pk->f = spm_freq(s, k + d);
+    pk->p = pow(10, top / 10);
+}
+
+int spm_extreme(const spm_t *s, double fa, double fb, int dir, spm_peak_t *pk)
+{
+    int a, b;
+    if (!krange(s, fa, fb, &a, &b)) return -1;
+    int best = a;
+    for (int k = a + 1; k <= b; k++)
+        if (dir >= 0 ? s->p[k] > s->p[best] : s->p[k] < s->p[best]) best = k;
+    if (dir >= 0) spm_peak_at(s, best, pk);
+    else { pk->k = best; pk->f = spm_freq(s, best); pk->p = s->p[best]; }
+    return 0;
+}
+
+/* a local maximum at least thresh that falls by the excursion on both
+ * sides (within [a, b]) before anything higher */
+static int is_peak(const spm_t *s, int k, int a, int b, double thresh, double fall)
+{
+    const float *p = s->p;
+    double v = p[k];
+    if (v < thresh || v <= 0) return 0;
+    if (k > a && p[k - 1] > v) return 0;
+    if (k < b && p[k + 1] >= v) return 0;
+    double need = v * fall, mn = v;
+    for (int j = k - 1; j >= a && p[j] <= v; j--) if (p[j] < mn) mn = p[j];
+    if (mn > need && k > a) return 0;
+    mn = v;
+    for (int j = k + 1; j <= b && p[j] <= v; j++) if (p[j] < mn) mn = p[j];
+    if (mn > need && k < b) return 0;
+    return 1;
+}
+
+int spm_peaks(const spm_t *s, double fa, double fb, double thresh, double exc_db, spm_peak_t *out, int max)
+{
+    int a, b, n = 0;
+    if (max <= 0 || !krange(s, fa, fb, &a, &b)) return 0;
+    double fall = pow(10, -exc_db / 10);
+    for (int k = a; k <= b; k++) {
+        if (!is_peak(s, k, a, b, thresh, fall)) continue;
+        if (n == max && s->p[k] <= out[n - 1].p) continue;
+        spm_peak_t pk;
+        spm_peak_at(s, k, &pk);
+        int i = n < max ? n++ : n - 1;
+        while (i > 0 && out[i - 1].p < pk.p) { out[i] = out[i - 1]; i--; }
+        out[i] = pk;
+    }
+    return n;
+}
+
+int spm_next_peak(const spm_t *s, double f, int dir, double thresh, double exc_db, spm_peak_t *pk)
+{
+    int a, b;
+    if (!krange(s, s->fmin, s->fmax, &a, &b)) return -1;
+    double fall = pow(10, -exc_db / 10);
+    int k = (int)floor(spm_bin(s, f) + 0.5) + (dir < 0 ? -1 : 1);
+    for (; k >= a && k <= b; k += dir < 0 ? -1 : 1)
+        if (is_peak(s, k, a, b, thresh, fall)) { spm_peak_at(s, k, pk); return 0; }
+    return -1;
+}
+
+double spm_band_power(const spm_t *s, double fa, double fb)
+{
+    if (fa < s->fmin) fa = s->fmin;
+    if (fb > s->fmax) fb = s->fmax;
+    if (fb <= fa) return 0;
+    double ba = spm_bin(s, fa), bb = spm_bin(s, fb), sum = 0;
+    if (ba < -0.5) ba = -0.5;
+    if (bb > s->nbins - 0.5) bb = s->nbins - 0.5;
+    int ka = (int)floor(ba + 0.5), kb = (int)floor(bb + 0.5);
+    if (kb > s->nbins - 1) kb = s->nbins - 1;
+    for (int k = ka; k <= kb; k++) {
+        double lo = k - 0.5 > ba ? k - 0.5 : ba, hi = k + 0.5 < bb ? k + 0.5 : bb;
+        if (hi > lo) sum += s->p[k] * (hi - lo);
+    }
+    return sum / s->enbw;
+}
+
+static int cmpf(const void *a, const void *b)
+{
+    float x = *(const float *)a, y = *(const float *)b;
+    return x < y ? -1 : x > y;
+}
+
+double spm_floor(const spm_t *s, double fa, double fb)
+{
+    int a, b;
+    if (!krange(s, fa, fb, &a, &b)) return 0;
+    int n = b - a + 1;
+    float *t = malloc((size_t)n * sizeof *t);
+    if (!t) return 0;
+    memcpy(t, s->p + a, (size_t)n * sizeof *t);
+    qsort(t, (size_t)n, sizeof *t, cmpf);
+    double med = n & 1 ? t[n / 2] : 0.5 * ((double)t[n / 2 - 1] + t[n / 2]);
+    free(t);
+    /* a bin of Gaussian noise: power ~ mean * chi^2(2K) / 2K for K averaged
+     * spectra; its median over its mean: ln 2 for K = 1, else about
+     * (1 - 1 / 9K)^3 (Wilson-Hilferty) */
+    int K = s->avg < 1 ? 1 : s->avg;
+    double r = K == 1 ? log(2.0) : pow(1 - 1.0 / (9.0 * K), 3);
+    return med / r;
+}
+
+int spm_chp(const spm_t *s, double fc, double bw, spm_chp_t *r)
+{
+    if (!(bw > 0)) return -1;
+    r->lo = fc - bw / 2; r->hi = fc + bw / 2;
+    if (r->lo < s->fmin - 1e-9 || r->hi > s->fmax + 1e-9) return -1;
+    r->power = spm_band_power(s, r->lo, r->hi);
+    r->psd = r->power / bw;
+    return 0;
+}
+
+int spm_obw(const spm_t *s, double fa, double fb, double pct, spm_obw_t *r)
+{
+    int a, b;
+    if (!(pct > 0 && pct < 100) || !krange(s, fa, fb, &a, &b)) return -1;
+    double tot = 0;
+    for (int k = a; k <= b; k++) tot += s->p[k];
+    if (!(tot > 0)) return -1;
+    double t_lo = tot * (1 - pct / 100) / 2, t_hi = tot * (1 + pct / 100) / 2, c = 0, lo = a, hi = b;
+    int got_lo = 0;
+    for (int k = a; k <= b; k++) {
+        double v = s->p[k];
+        if (!got_lo && c + v >= t_lo) { lo = k - 0.5 + (v > 0 ? (t_lo - c) / v : 0); got_lo = 1; }
+        if (c + v >= t_hi) { hi = k - 0.5 + (v > 0 ? (t_hi - c) / v : 0); break; }
+        c += v;
+    }
+    r->lo = spm_freq(s, lo);
+    r->hi = spm_freq(s, hi);
+    r->bw = r->hi - r->lo;
+    r->centre = (r->lo + r->hi) / 2;
+    r->total = tot / s->enbw;
+    return 0;
+}
+
+/* the largest bin within +-w bins of bin c (inside the valid range); -1 none */
+static int local_max(const spm_t *s, double c, int w)
+{
+    int a, b;
+    if (!krange(s, spm_freq(s, c - w), spm_freq(s, c + w), &a, &b)) return -1;
+    int best = a;
+    for (int k = a + 1; k <= b; k++) if (s->p[k] > s->p[best]) best = k;
+    return best;
+}
+
+int spm_xdb(const spm_t *s, double f, double xdb, double *lo, double *hi)
+{
+    int k0 = local_max(s, spm_bin(s, f), s->lobe > 1 ? s->lobe : 1), a, b;
+    if (k0 < 0 || !krange(s, s->fmin, s->fmax, &a, &b)) return -1;
+    spm_peak_t pk;
+    spm_peak_at(s, k0, &pk);
+    double t = db(pk.p) - xdb;
+    int j = k0;
+    while (j >= a && db(s->p[j]) > t) j--;
+    if (j < a) return -1;
+    double dl = db(s->p[j]), dr = db(s->p[j + 1]);
+    *lo = spm_freq(s, j + (dr > dl ? (t - dl) / (dr - dl) : 0));
+    j = k0;
+    while (j <= b && db(s->p[j]) > t) j++;
+    if (j > b) return -1;
+    dl = db(s->p[j - 1]); dr = db(s->p[j]);
+    *hi = spm_freq(s, j - 1 + (dl > dr ? (dl - t) / (dl - dr) : 0));
+    return 0;
+}
+
+static double chan(const spm_t *s, double fc, double bw)
+{
+    double a = fc - bw / 2, b = fc + bw / 2;
+    if (a < s->fmin - 1e-9 || b > s->fmax + 1e-9) return -1;
+    return spm_band_power(s, a, b);
+}
+
+int spm_acpr(const spm_t *s, double fc, double bw_main, double spacing, double bw_adj, spm_acpr_t *r)
+{
+    if (!(bw_main > 0 && bw_adj > 0 && spacing > 0)) return -1;
+    r->main = chan(s, fc, bw_main);
+    if (r->main < 0) return -1;
+    for (int i = 0; i < 3; i++) {
+        r->lo[i] = chan(s, fc - (i + 1) * spacing, bw_adj);
+        r->hi[i] = chan(s, fc + (i + 1) * spacing, bw_adj);
+    }
+    return 0;
+}
+
+/* a tone's power: the lobe around the largest bin near bin c */
+static double tone(const spm_t *s, double c, int search, int *kpk)
+{
+    int k = local_max(s, c, search);
+    if (k < 0) return -1;
+    if (kpk) *kpk = k;
+    return spm_band_power(s, spm_freq(s, k - s->lobe - 0.5), spm_freq(s, k + s->lobe + 0.5));
+}
+
+/* the first bin above the DC lobe */
+static double dc_edge(const spm_t *s)
+{
+    double e = s->f0 == 0 ? (s->lobe + 0.5) * s->df : s->fmin;
+    return e > s->fmin ? e : s->fmin;
+}
+
+static int find_f1(const spm_t *s, double f1, double *out)
+{
+    if (f1 > 0) { *out = f1; return 0; }
+    spm_peak_t pk;
+    if (spm_extreme(s, dc_edge(s), s->fmax, 1, &pk)) return -1;
+    *out = pk.f;
+    return 0;
+}
+
+int spm_harmonics(const spm_t *s, double f1, int nh, spm_harm_t *r)
+{
+    memset(r, 0, sizeof *r);
+    if (nh < 1) nh = 1;
+    if (nh > SPM_MAXH) nh = SPM_MAXH;
+    if (find_f1(s, f1, &f1)) return -1;
+    int k1;
+    double p1 = tone(s, spm_bin(s, f1), s->lobe, &k1);
+    if (!(p1 > 0)) return -1;
+    spm_peak_t pk;
+    spm_peak_at(s, k1, &pk);
+    f1 = pk.f;
+    r->n = nh;
+    double hsum = 0;
+    for (int h = 1; h <= nh; h++) {
+        double fh = h * f1;
+        r->f[h] = fh;
+        if (fh + (s->lobe + 0.5) * s->df > s->fmax) { r->valid[h] = 0; r->p[h] = -1; continue; }
+        int kh;
+        r->p[h] = h == 1 ? p1 : tone(s, spm_bin(s, fh), s->lobe, &kh);
+        r->valid[h] = r->p[h] >= 0;
+        if (h > 1 && r->valid[h]) { hsum += r->p[h]; r->nvalid++; }
+    }
+    r->p[1] = p1; r->valid[1] = 1;
+    r->thd = hsum / p1;
+    double tot = spm_band_power(s, dc_edge(s), s->fmax);
+    r->thdn = (tot - p1) / p1;
+    return 0;
+}
+
+int spm_noise(const spm_t *s, double f_sig, spm_noise_t *r)
+{
+    memset(r, 0, sizeof *r);
+    if (find_f1(s, f_sig, &f_sig)) return -1;
+    int ksig;
+    double sig = tone(s, spm_bin(s, f_sig), s->lobe, &ksig);
+    if (!(sig > 0)) return -1;
+    spm_peak_t pk;
+    spm_peak_at(s, ksig, &pk);
+    r->f_sig = pk.f;
+    r->sig = sig;
+    int a, b;
+    if (!krange(s, dc_edge(s), s->fmax, &a, &b)) return -1;
+    /* mark the signal's and the harmonics' bins */
+    unsigned char *ex = calloc((size_t)s->nbins, 1);
+    if (!ex) return -1;
+    int L = s->lobe;
+    for (int k = ksig - L; k <= ksig + L; k++) if (k >= 0 && k < s->nbins) ex[k] = 1;
+    double dist = 0;
+    for (int h = 2; h <= 6; h++) {
+        double fh = h * pk.f;
+        if (fh + (L + 0.5) * s->df > s->fmax) break;
+        int kh;
+        double ph = tone(s, spm_bin(s, fh), L, &kh);
+        if (ph < 0) break;
+        dist += ph;
+        for (int k = kh - L; k <= kh + L; k++) if (k >= 0 && k < s->nbins) ex[k] = 1;
+    }
+    double nsum = 0;
+    int used = 0, all = b - a + 1, kspur = -1;
+    for (int k = a; k <= b; k++) {
+        if (k >= ksig - L && k <= ksig + L) continue;
+        if (kspur < 0 || s->p[k] > s->p[kspur]) kspur = k;
+        if (ex[k]) continue;
+        nsum += s->p[k]; used++;
+    }
+    free(ex);
+    if (!used) return -1;
+    r->noise = nsum / s->enbw * all / used;
+    r->dist = dist;
+    r->snr = db(sig / r->noise);
+    r->sinad = db(sig / (r->noise + dist));
+    r->thd = dist > 0 ? db(dist / sig) : -300;
+    if (kspur >= 0) {
+        spm_peak_t sp;
+        spm_peak_at(s, kspur, &sp);
+        r->sfdr = db(pk.p / sp.p);
+        r->f_spur = sp.f;
+    }
+    r->enob = (r->sinad - 1.76) / 6.02;
+    r->floor_psd = spm_floor(s, dc_edge(s), s->fmax) / (s->enbw * s->df);
+    return 0;
+}
+
+static double product(const spm_t *s, double f)
+{
+    double L = s->lobe + 0.5;
+    if (f - L * s->df < dc_edge(s) || f + L * s->df > s->fmax) return -1;
+    return tone(s, spm_bin(s, f), s->lobe, NULL);
+}
+
+int spm_imd(const spm_t *s, double f1, double f2, spm_imd_t *r)
+{
+    memset(r, 0, sizeof *r);
+    if (f1 <= 0 || f2 <= 0) {
+        spm_peak_t pk[2];
+        if (spm_peaks(s, dc_edge(s), s->fmax, 0, 6, pk, 2) < 2) return -1;
+        f1 = pk[0].f; f2 = pk[1].f;
+    }
+    if (f1 > f2) { double t = f1; f1 = f2; f2 = t; }
+    int k1, k2;
+    r->p1 = tone(s, spm_bin(s, f1), s->lobe, &k1);
+    r->p2 = tone(s, spm_bin(s, f2), s->lobe, &k2);
+    if (!(r->p1 > 0 && r->p2 > 0) || k1 == k2) return -1;
+    spm_peak_t a, b;
+    spm_peak_at(s, k1, &a); spm_peak_at(s, k2, &b);
+    r->f1 = a.f; r->f2 = b.f;
+    r->f3l = 2 * r->f1 - r->f2; r->f3h = 2 * r->f2 - r->f1;
+    r->f2d = r->f2 - r->f1; r->f2s = r->f1 + r->f2;
+    r->p3l = product(s, r->f3l); r->p3h = product(s, r->f3h);
+    r->p2d = product(s, r->f2d); r->p2s = product(s, r->f2s);
+    double pt = sqrt(r->p1 * r->p2);
+    double p3 = r->p3l > r->p3h ? r->p3l : r->p3h, p2 = r->p2d > r->p2s ? r->p2d : r->p2s;
+    r->imd3_dbc = p3 > 0 ? db(p3 / pt) : -300;
+    r->imd2_dbc = p2 > 0 ? db(p2 / pt) : -300;
+    r->oip3_v2 = p3 > 0 ? pt * sqrt(pt / p3) : 0;
+    return 0;
+}
+
+int spm_phase_noise(const spm_t *s, double fc, const double *offs, int n, double *out)
+{
+    int kc;
+    double pc = tone(s, spm_bin(s, fc), s->lobe, &kc);
+    if (!(pc > 0)) return -1;
+    spm_peak_t pk;
+    spm_peak_at(s, kc, &pk);
+    int K = s->avg < 1 ? 1 : s->avg, cnt = 0;
+    double r = K == 1 ? log(2.0) : pow(1 - 1.0 / (9.0 * K), 3);
+    for (int i = 0; i < n; i++) {
+        out[i] = NAN;
+        double o = offs[i];
+        if (o < (s->lobe + 1) * s->df) continue;          /* inside the carrier's lobe */
+        double f = pk.f + o;
+        if (f > s->fmax) continue;
+        int w = (int)(0.1 * o / s->df);
+        if (w < 2) w = 2;
+        double c = spm_bin(s, f);
+        int a, b;
+        if (!krange(s, spm_freq(s, c - w), spm_freq(s, c + w), &a, &b)) continue;
+        int m = b - a + 1;
+        float *t = malloc((size_t)m * sizeof *t);
+        if (!t) return -1;
+        memcpy(t, s->p + a, (size_t)m * sizeof *t);
+        qsort(t, (size_t)m, sizeof *t, cmpf);
+        double med = m & 1 ? t[m / 2] : 0.5 * ((double)t[m / 2 - 1] + t[m / 2]);
+        free(t);
+        out[i] = db(med / r / (s->enbw * s->df) / pc);
+        cnt++;
+    }
+    return cnt;
+}
+
+/* ---------------------------------------------------------------- units */
+const char *const SU_NAMES[SU_N] = { "dBm", "dBV", "dBmV", "dBuV", "dBFS", "Vrms", "W" };
+
+double spu_from_v2(int unit, double v2, double r, double fs2)
+{
+    double l = v2 > 1e-30 ? 10 * log10(v2) : -300;
+    switch (unit) {
+    case SU_DBM: return v2 > 1e-30 ? l - 10 * log10(r > 0 ? r : 50) + 30 : -300;
+    case SU_DBV: return l;
+    case SU_DBMV: return v2 > 1e-30 ? l + 60 : -300;
+    case SU_DBUV: return v2 > 1e-30 ? l + 120 : -300;
+    case SU_DBFS: return v2 > 1e-30 && fs2 > 0 ? l - 10 * log10(fs2) : -300;
+    case SU_VRMS: return v2 > 0 ? sqrt(v2) : 0;
+    case SU_WATT: return v2 / (r > 0 ? r : 50);
+    }
+    return l;
+}
+
+double spu_to_v2(int unit, double v, double r, double fs2)
+{
+    switch (unit) {
+    case SU_DBM: return pow(10, (v - 30) / 10) * (r > 0 ? r : 50);
+    case SU_DBV: return pow(10, v / 10);
+    case SU_DBMV: return pow(10, (v - 60) / 10);
+    case SU_DBUV: return pow(10, (v - 120) / 10);
+    case SU_DBFS: return pow(10, v / 10) * fs2;
+    case SU_VRMS: return v * v;
+    case SU_WATT: return v * (r > 0 ? r : 50);
+    }
+    return 0;
+}
+
+/* ---------------------------------------------------------------- classes */
+const char *const SPC_NAMES[SPC_N] = {
+    "signal", "probable", "alias", "alias?", "harmonic", "interleave", "internal",
+};
+
+double spm_fold(double f, double fs)
+{
+    if (!(fs > 0)) return f;
+    double r = fmod(fabs(f), fs);
+    return r > fs / 2 ? fs - r : r;
+}
+
+/* the peak of b within tol of f whose level is closest to p */
+static const spm_peak_t *near(const spm_peak_t *b, int nb, double f, double tol, double p)
+{
+    const spm_peak_t *best = NULL;
+    for (int j = 0; j < nb; j++)
+        if (fabs(b[j].f - f) <= tol && (!best || fabs(db(b[j].p / p)) < fabs(db(best->p / p)))) best = &b[j];
+    return best;
+}
+
+void spm_classify(const spm_ccfg_t *c, const spm_peak_t *a, int na, const spm_peak_t *b, int nb, spm_class_t *out)
+{
+    double ltol = c->level_tol_db > 0 ? c->level_tol_db : 3;
+    for (int i = 0; i < na; i++) {
+        spm_class_t *o = &out[i];
+        memset(o, 0, sizeof *o);
+        o->f = a[i].f; o->p = a[i].p;
+        if (c->clipped) o->flags |= SPF_CLIPPED;
+        if (c->f_nominal > 0 && o->f > c->f_nominal) o->flags |= SPF_EXTENDED;
+        if (c->f_cal > 0 && o->f > c->f_cal) o->flags |= SPF_UNCAL;
+        int internal = 0;
+        for (int j = 0; j < c->n_spur; j++) if (fabs(c->spur_map[j] - o->f) <= c->tol) internal = 1;
+        if (internal) { o->cls = SPC_INTERNAL; continue; }
+        o->cls = SPC_PROBABLE;
+        if (c->fs_b > 0 && b) {
+            const spm_peak_t *m = near(b, nb, o->f, c->tol, o->p);
+            if (m && fabs(db(m->p / o->p)) <= ltol) o->cls = SPC_SIGNAL;
+            else {
+                o->cls = SPC_ALIAS_POSSIBLE;
+                /* inputs that land on f at fs_a: k fs_a +- f */
+                for (int k = 1; k * c->fs_a - o->f <= c->f_limit && o->cls != SPC_ALIAS; k++) {
+                    for (int sgn = -1; sgn <= 1; sgn += 2) {
+                        double F = k * c->fs_a + sgn * o->f;
+                        if (F <= c->fs_a / 2 || F > c->f_limit) continue;
+                        const spm_peak_t *mb = near(b, nb, spm_fold(F, c->fs_b), c->tol * (k + 1), o->p);
+                        if (mb && fabs(db(mb->p / o->p)) <= ltol) { o->cls = SPC_ALIAS; o->f_true = F; break; }
+                    }
+                }
+            }
+        }
+        if (o->cls == SPC_ALIAS) continue;
+        /* interleaving products of a much stronger peak (20 dB) */
+        for (int j = 0; j < na && o->cls != SPC_INTERLEAVE; j++) {
+            if (j == i || !(a[j].p > o->p * 100)) continue;
+            double cand[3] = { c->fs_a / 2 - a[j].f, c->fs_a / 4 - a[j].f, c->fs_a / 4 + a[j].f };
+            for (int q = 0; q < 3; q++)
+                if (fabs(spm_fold(cand[q], c->fs_a) - o->f) <= c->tol) { o->cls = SPC_INTERLEAVE; break; }
+        }
+        if (o->cls == SPC_INTERLEAVE) continue;
+        /* harmonics of a stronger peak (3 dB), folded at fs_a */
+        for (int j = 0; j < na && o->cls != SPC_HARMONIC; j++) {
+            if (j == i || !(a[j].p > o->p * 2) || a[j].f <= c->tol) continue;
+            for (int k = 2; k <= 10; k++)
+                if (fabs(spm_fold(k * a[j].f, c->fs_a) - o->f) <= c->tol * k) { o->cls = SPC_HARMONIC; o->harm = k; break; }
+        }
+    }
+}

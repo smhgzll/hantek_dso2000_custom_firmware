@@ -69,7 +69,9 @@ typedef struct {
     volatile uint32_t key_r;             /* keys read by the job */
     volatile int32_t keypad_fd;          /* the front panel's fd in phoenix (diagnostics) */
     volatile int32_t plot_w, plot_h;     /* the main plot's size */
-    uint32_t pad[8];
+    volatile uint32_t tapdbg[4];         /* the tap's last look (diagnostics): per channel bit 0 wave data,
+                                          * 1 a draw callback, 2 a first segment; [1] [2] segment samples */
+    uint32_t pad[4];
     spec_key_t keys[SPEC_KEYS];
     spec_frame_t fr[SPEC_FRAMES];
     uint16_t img[2][SPEC_IMG_W * SPEC_IMG_H];

@@ -4,8 +4,8 @@
  * Three small jobs, all only while the dsomod spectrum job runs and asks
  * for them (its shared memory exists, on = 1, its heartbeat is fresh):
  *
- *  1. Tap: every frame phoenix draws (anolis_wave_plot_foregroud, via
- *     povl.c), the samples phoenix handed libanolis for CH1 and CH2 are
+ *  1. Tap: every frame phoenix draws (anolis_wave_plot_waves, via a weak
+ *     call in pwave.c), the samples phoenix handed libanolis for CH1 and CH2 are
  *     copied into the shared ring with the numbers that place them: the
  *     segment's start and span (samples across the screen) and the dot
  *     space's centre and scale. Only a new acquisition (the samples
@@ -114,10 +114,14 @@ static void tap(spec_shm_t *s, const uint8_t *pb, int w, int h, int64_t now)
     static uint32_t last[2];
     uint32_t hs[2] = { 0, 0 };
     const char *first[2] = { 0, 0 };
+    uint32_t dbg = 0;
     for (int c = 0; c < 2; c++) {
         void *wd = rd_ptr(pb, P_WD + 4 * c);
+        if (wd) dbg |= 1u << (8 * c);
+        if (wd && rd_ptr(wd, WD_FN)) dbg |= 2u << (8 * c);
         if (!wd || rd_ptr(wd, WD_FN)) continue;          /* none, or drawn by a callback */
         first[c] = rd_ptr(wd, WD_FIRST);
+        if (first[c]) { dbg |= 4u << (8 * c); s->tapdbg[1 + c] = (uint32_t)rd_int(first[c], SG_N); }
         uint32_t x = 2166136261u;
         int k = 0;
         for (const char *sg = first[c]; sg && k < 16; sg = rd_ptr(sg, SG_NEXT), k++) {
@@ -129,6 +133,7 @@ static void tap(spec_shm_t *s, const uint8_t *pb, int w, int h, int64_t now)
         }
         hs[c] = first[c] ? x : 0;
     }
+    s->tapdbg[0] = dbg;
     if (hs[0] == last[0] && hs[1] == last[1]) return;    /* the same acquisition again */
     last[0] = hs[0]; last[1] = hs[1];
     uint32_t idx = s->frame_w;
@@ -166,6 +171,21 @@ static void tap(spec_shm_t *s, const uint8_t *pb, int w, int h, int64_t now)
     s->frame_w = idx + 1;
 }
 
+/* from pwave.c's anolis_wave_plot_waves, before libanolis draws the
+ * traces: the wave data is attached to the plot only then (by the
+ * foreground call its segment lists are empty) */
+HIDDEN void pspec_waves(void *plot)
+{
+    if (!plot || !phook_in_phoenix()) return;
+    int64_t now = now_us();
+    spec_shm_t *s = shm(now);
+    if (!live(s, now)) return;
+    const uint8_t *pb = plot;
+    int w = rd_int(pb, P_W), h = rd_int(pb, P_H);
+    if (w < 400 || h < 200 || w > SPEC_IMG_W || h > SPEC_IMG_H) return;
+    tap(s, pb, w, h, now);
+}
+
 /* from povl.c's anolis_wave_plot_foregroud, after phoenix drew the frame */
 HIDDEN void pspec_frame(void *plot)
 {
@@ -181,7 +201,6 @@ HIDDEN void pspec_frame(void *plot)
     s->drawn++;
     s->drawn_us = now;
     s->keypad_fd = g_keyfd;
-    tap(s, pb, w, h, now);
     int r = s->img_ready;
     if ((r == 0 || r == 1) && s->img_w == w && s->img_h == h) {
         s->reading = r + 1;

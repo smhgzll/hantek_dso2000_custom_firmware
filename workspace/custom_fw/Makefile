@@ -11,6 +11,7 @@
 #   make kernel-upk dso3kb_dsomod_kernel_net.upk + _kernel_stock.upk (writes the kernel partition!)
 #   make release    out/SHA256SUMS + out/compatibility.json for the packages in out/
 #   make test-native  emulator test of dsomod's items in phoenix menus (emulator running)
+#   make test-spectrum  the spectrum analyzer's engine on the host (gcc, NumPy, SciPy)
 #   make plugins    out/plugins/<name>.tar of the example plugins (../plugins)
 #   make emu        build + boot the QEMU emulator (see emu/README.md)
 #   make shell      shell inside the build container
@@ -89,6 +90,13 @@ test-web:
 
 test-sdk:
 	python3 -I ../sdk/python/test_multi.py
+
+# the spectrum analyzer's engine on the host (gcc, NumPy, SciPy): FFT,
+# windows, measurements, EMI detectors, VSA (tests/spectrum)
+test-spectrum:
+	python3 -I tests/spectrum/test_engine.py
+	python3 -I tests/spectrum/test_emi.py
+	python3 -I tests/spectrum/test_vsa.py
 
 # the external module's protocol (../ext): the reference firmware's core on
 # the host (g++), the sketch type-checked against stand-in Arduino headers

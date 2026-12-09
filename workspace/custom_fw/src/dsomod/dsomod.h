@@ -369,6 +369,15 @@ int    harm_analyze(const int8_t *x, int n, double fs, harm_t *h);
 int  cmd_harmonics(int argc, char **argv);
 int  harm_switch(const char *v);         /* Math > Harmonics: 0 off, 1 CH1, 2 CH2 */
 
+/* ------------------------------------------------------------------ spec.c */
+/* the spectrum analyzer (spec.h, docs/SPECTRUM_ARCHITECTURE.md) */
+int  cmd_spectrum(int argc, char **argv);
+int  spec_scpi(const char *cmd, size_t len, char **ans, size_t *an);   /* 1: a :SPECtrum command */
+char *spec_json(void);                   /* GET /api/spec, malloc'd */
+int  spec_post(const char *key, const char *val, char *msg, size_t ml);   /* POST /api/spec */
+int  spec_busy(void);                    /* the job runs */
+int  spec_tg_busy(void);                 /* its tracking generator owns the generator */
+
 /* ------------------------------------------------------------------ bode.c */
 int  cmd_bode(int argc, char **argv);
 int  bode_switch(const char *v);         /* Wave Gen > Bode Plot Off/On */

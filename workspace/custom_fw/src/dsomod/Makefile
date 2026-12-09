@@ -11,10 +11,14 @@ OUT     ?= build
 
 SRCS := main.c conf.c fb.c input.c oc.c hw.c ui.c kflash.c colors.c web.c passwd.c scpi.c native.c watchdog.c wave.c gencal.c ntp.c usbkeys.c usbport.c la.c la_decode.c la_ui.c ovl.c logger.c bode.c dsp.c harm.c arb.c features.c curve.c seg.c ext.c plugin.c theme.c netacl.c
 SRCS += splash.c uitheme.c
+# the spectrum analyzer (docs/SPECTRUM_ARCHITECTURE.md; engine tests: make test-spectrum)
+SPEC_SRCS := spec.c spec_job.c spec_ui.c spec_io.c spec_tg.c spec_scpi.c sfft.c spec_dsp.c spec_meas.c spec_emi.c spec_vsa.c
+SRCS += $(SPEC_SRCS)
 SRCS += la_lanes.c
 OBJS := $(SRCS:%.c=$(OUT)/%.o)
 
 all: $(OUT)/dsomod $(OUT)/nograb.so
+$(SPEC_SRCS:%.c=$(OUT)/%.o): spec.h sfft.h spec_dsp.h spec_meas.h spec_emi.h spec_vsa.h spec_shm.h
 
 # rewritten only when VERSION changes (it is compiled in as DSOMOD_VERSION)
 $(OUT)/version.stamp: FORCE | $(OUT)
@@ -59,6 +63,7 @@ $(OUT)/dsomod: $(OBJS) $(OUT)/libbearssl.a
 # @GLIBC_2.4) from libc. -marm: phook.c patches a jump into ARM code.
 SHIM_SRCS := nograb.c phook.c pscpi.c menuext.c povl.c ptheme.c pwave.c ptext.c pdraw.c pui.c pnet.c
 SHIM_SRCS += pspec.c
+$(OUT)/nograb.so: spec_shm.h
 SHIM_SRCS += pla.c
 $(OUT)/nograb.so: $(SHIM_SRCS) overlay.h font8x16.h theme.h dfonts.h pdraw.h lanes.h | $(OUT)
 	$(CC) -O2 -Wall -Wextra -march=armv5te -marm -mfloat-abi=soft -fPIC -shared \

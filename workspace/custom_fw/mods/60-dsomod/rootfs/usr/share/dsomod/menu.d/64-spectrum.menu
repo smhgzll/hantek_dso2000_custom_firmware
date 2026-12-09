@@ -1,0 +1,231 @@
+# The spectrum analyzer's items in phoenix's menus (nograb.so menuext.c;
+# format: docs/NATIVE_UI_INTEGRATION.md; the analyzer:
+# docs/SPECTRUM_ARCHITECTURE.md). All of them only while the experimental
+# feature SPECTRUM is on. The commands only write /tmp/dsomod-spec.state or
+# queue an action for the job and poke it: they return at once and never
+# use SCPI. While the spectrum is shown, the knobs set span, centre and
+# level (the job takes them); phoenix's menus stay phoenix's.
+
+# Apps > Spectrum: the analyzer on CH1, CH2 or both
+item
+menu = apps
+type = choose
+text = Spectrum
+units = Off,CH1,CH2,Both
+values = 0,1,2,3
+state = /tmp/dsomod-spec.state MODE
+default = 0
+exec = /usr/bin/dsomod spectrum set MODE {}
+feature = SPECTRUM
+
+# Math > Spectrum, in both Math menus (Operator + - x / and FFT)
+item
+menu = math_menu.xml
+type = choose
+text = Spectrum
+units = Off,CH1,CH2,Both
+values = 0,1,2,3
+state = /tmp/dsomod-spec.state MODE
+default = 0
+exec = /usr/bin/dsomod spectrum set MODE {}
+feature = SPECTRUM
+
+item
+menu = math_fft_menu.xml
+type = choose
+text = Spectrum
+units = Off,CH1,CH2,Both
+values = 0,1,2,3
+state = /tmp/dsomod-spec.state MODE
+default = 0
+exec = /usr/bin/dsomod spectrum set MODE {}
+feature = SPECTRUM
+
+# Math > Spec App: the swept spectrum, the tracking generator (CH1 = the
+# generator's output, CH2 = the DUT's), EMI pre-scan (pre-compliance only)
+# or the vector signal analyzer
+item
+menu = math_fft_menu.xml
+type = choose
+text = Spec App
+units = Spectrum,Track Gen,EMI,VSA
+values = 0,1,2,3
+state = /tmp/dsomod-spec.state APP
+default = 0
+exec = /usr/bin/dsomod spectrum set APP {}
+feature = SPECTRUM
+
+# Math > Spec View: spectrum, waterfall, density (persistence), time, peak
+# table, marker table
+item
+menu = math_fft_menu.xml
+type = choose
+text = Spec View
+units = Spectrum,Waterfall,Density,Time,Peaks,Markers
+values = 0,1,2,3,4,5
+state = /tmp/dsomod-spec.state VIEW
+default = 0
+exec = /usr/bin/dsomod spectrum set VIEW {}
+feature = SPECTRUM
+
+# Acquire > Spec RBW: Auto follows the span; the job takes the nearest RBW
+# the record allows (the header shows the one in use)
+item
+menu = acquire_menu.xml
+type = choose
+text = Spec RBW
+units = Auto,100 Hz,1 kHz,10 kHz,100 kHz,1 MHz
+values = 0,100,1000,10000,100000,1000000
+state = /tmp/dsomod-spec.state RBW
+default = 0
+exec = /usr/bin/dsomod spectrum set RBW {}
+feature = SPECTRUM
+
+item
+menu = acquire_menu.xml
+type = choose
+text = Spec Window
+units = Rect,Hann,Hamming,Blackman,BH4,Flat Top,Kaiser,Gauss,Bartlett,Nuttall,Tukey
+values = 0,1,2,3,4,5,6,7,8,9,10
+state = /tmp/dsomod-spec.state WIN
+default = 4
+exec = /usr/bin/dsomod spectrum set WIN {}
+feature = SPECTRUM
+
+item
+menu = acquire_menu.xml
+type = choose
+text = Spec Average
+units = 1,4,8,16,64,256
+values = 1,4,8,16,64,256
+state = /tmp/dsomod-spec.state AVG
+default = 8
+exec = /usr/bin/dsomod spectrum set AVG {}
+feature = SPECTRUM
+
+item
+menu = acquire_menu.xml
+type = choose
+text = Spec Source
+units = Live,Record,File,Synthetic
+values = 0,1,2,3
+state = /tmp/dsomod-spec.state SRC
+default = 0
+exec = /usr/bin/dsomod spectrum set SRC {}
+feature = SPECTRUM
+
+# Measure > Spec Meas: one measurement at a time, its table under the graph
+item
+menu = measure_all_menu.xml
+type = choose
+text = Spec Meas
+units = Off,Ch Power,OBW,xdB BW,ACPR,Harmonics,Noise,IMD,Phase Noise,Spurs
+values = 0,1,2,3,4,5,6,7,8,9
+state = /tmp/dsomod-spec.state MEAS
+default = 0
+exec = /usr/bin/dsomod spectrum set MEAS {}
+feature = SPECTRUM
+
+item
+menu = measure_all_menu.xml
+type = button
+text = Spec Peak
+exec = /usr/bin/dsomod spectrum do peak
+feature = SPECTRUM
+
+item
+menu = measure_all_menu.xml
+type = button
+text = Spec Next Peak
+exec = /usr/bin/dsomod spectrum do next
+feature = SPECTRUM
+
+item
+menu = measure_all_menu.xml
+type = choose
+text = Spec Unit
+units = dBm,dBV,dBmV,dBuV,dBFS,Vrms,W
+values = 0,1,2,3,4,5,6
+state = /tmp/dsomod-spec.state UNIT
+default = 0
+exec = /usr/bin/dsomod spectrum set UNIT {}
+feature = SPECTRUM
+
+# Display > Spec Palette, Spec Persist, Spec Pers Inf, Spec Auto Scale (density, Rigol's names)
+item
+menu = utility_disp_menu.xml
+type = choose
+text = Spec Palette
+units = Rainbow,Warm,Cool,Thermal,Viridis,Gray,Theme
+values = 0,1,2,3,4,5,6
+state = /tmp/dsomod-spec.state PALETTE
+default = 0
+exec = /usr/bin/dsomod spectrum set PALETTE {}
+feature = SPECTRUM
+
+item
+menu = utility_disp_menu.xml
+type = choose
+text = Spec Persist
+units = 100 ms,300 ms,1 s,3 s,10 s
+values = 100,300,1000,3000,10000
+state = /tmp/dsomod-spec.state DPERS
+default = 300
+exec = /usr/bin/dsomod spectrum set DPERS {}
+feature = SPECTRUM
+
+item
+menu = utility_disp_menu.xml
+type = choose
+text = Spec Pers Inf
+units = Off,On
+values = 0,1
+state = /tmp/dsomod-spec.state DINF
+default = 0
+exec = /usr/bin/dsomod spectrum set DINF {}
+feature = SPECTRUM
+
+item
+menu = utility_disp_menu.xml
+type = button
+text = Spec Auto Scale
+exec = /usr/bin/dsomod spectrum do dens-auto
+feature = SPECTRUM
+
+# Wave Gen > Track Gen: sweep the generator (the analyzer's app becomes
+# Track Gen), normalise to a thru, stop (phoenix's settings come back)
+item
+menu = dds_menu.xml
+type = button
+text = Track Gen Sweep
+exec = /usr/bin/dsomod spectrum do tg-start
+feature = SPECTRUM
+
+item
+menu = dds_menu.xml
+type = button
+text = Track Gen Thru
+exec = /usr/bin/dsomod spectrum do tg-norm
+feature = SPECTRUM
+
+item
+menu = dds_menu.xml
+type = button
+text = Track Gen Stop
+exec = /usr/bin/dsomod spectrum do tg-stop
+feature = SPECTRUM
+
+# Save/Recall > Save Spectrum (CSV + JSON) and Save SigMF (the record) to the USB stick
+item
+menu = sr_menu.xml
+type = button
+text = Save Spectrum
+exec = /usr/bin/dsomod spectrum do save
+feature = SPECTRUM
+
+item
+menu = sr_menu.xml
+type = button
+text = Save SigMF
+exec = /usr/bin/dsomod spectrum do sigmf
+feature = SPECTRUM

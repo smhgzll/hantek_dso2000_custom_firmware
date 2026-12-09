@@ -1,0 +1,1540 @@
+{
+ "generator": "workspace/custom_fw/tests/spectrum/mk_window_ref.py",
+ "numpy": "2.2.4",
+ "scipy": "1.15.2",
+ "n": 4096,
+ "conventions": "Conventions (the same as Harris 1978 and Heinzel et al. 2002): * periodic (\"DFT-even\") windows of length N = 4096: scipy.signal.get_window(name, N), which is periodic by default (fftbins=True); figures are N-independent to the digits given (checked against N = 1024, the largest difference is in \"n_check\"); * the window is scaled to a peak of 1 before the coherent gain is computed; * bins = fs / N; * coherent gain CG = sum(w) / N (amplitude of a bin-centred sine, relative); * ENBW = N * sum(w^2) / sum(w)^2 bins (Heinzel's NENBW); * -3 dB width: full width where |W(f)|^2 = 1/2 of the peak (-3.0103 dB), and also at exactly -3.000 dB (the level Harris and Heinzel tabulate); -6 dB width at -6.0206 dB (half amplitude) and at -6.000 dB; * scalloping loss: -20 log10 |W(0.5 bin)| / |W(0)| (positive = loss); * emax: the largest deviation of the amplitude response from 0 dB inside +-0.5 bin (Heinzel's emax; differs in sign and size from the scalloping loss for flat tops); * worst-case processing loss = scalloping loss + 10 log10(ENBW); * highest side lobe: the largest |W| beyond the first minimum of the main lobe, from a 128x zero-padded FFT, relative to the peak; first minimum = main-lobe half width; * fall-off: least-squares slope of the largest side lobe in each octave between bins 16 and 1024 (dB per octave). A window with a discontinuity at its edge ends at -6 dB/oct, a continuous one at -12 (or -18 with a continuous first derivative); * highest_sidelobe_db_q15: the same with the coefficients rounded to Q15 (round(w * 32767) / 32767), as a fixed-point engine stores them.",
+ "formulas": {
+  "rbw_hz": "ENBW_bins * fs / N  (the noise-equivalent RBW of an FFT analyzer)",
+  "bin_spacing_hz": "fs / N_fft (zero padding makes it smaller without changing the RBW)",
+  "sine_amplitude_from_bin": "A_peak = 2 |X[k]| / (N * CG) for a sine centred on bin k (one-sided; X the FFT of the windowed record, w peak 1)",
+  "power_spectrum_vrms2": "PS[k] = 2 |X[k]|^2 / S1^2, S1 = sum(w)  (Heinzel eq. 23)",
+  "power_spectral_density_v2_per_hz": "PSD[k] = 2 |X[k]|^2 / (fs * S2), S2 = sum(w^2)  (Heinzel eq. 24)",
+  "noise_bandwidth_hz": "ENBW_Hz = fs * S2 / S1^2"
+ },
+ "sources": {
+  "harris1978": "F. J. Harris, 'On the use of windows for harmonic analysis with the discrete Fourier transform', Proc. IEEE 66(1), 1978, Table I (p. 55). Values read from a scan; its 'exact Blackman' line (-51 dB) is a known misprint: the exact Blackman window's highest side lobe is about -68 dB (see computed value)",
+  "heinzel2002": "G. Heinzel, A. Ruediger, R. Schilling, 'Spectrum and spectral density estimation by the Discrete Fourier transform (DFT), including a comprehensive list of window functions and some new flat-top windows', Max-Planck-Institut fuer Gravitationsphysik, 2002, Tables 2 and 4. https://pure.mpg.de/rest/items/item_152164_1/component/file_152163/content"
+ },
+ "windows": {
+  "rect": {
+   "definition": "Rectangular (uniform, boxcar)",
+   "made_with": "scipy.signal.get_window('boxcar', N)",
+   "parameters": {},
+   "coherent_gain": 1.0,
+   "coherent_gain_db": 0.0,
+   "power_gain": 1.0,
+   "enbw_bins": 1.0,
+   "enbw_db": 0.0,
+   "bw_3db_bins": 0.8859,
+   "bw_3db_bins_at_3p00": 0.8845,
+   "bw_6db_bins": 1.2067,
+   "bw_6db_bins_at_6p00": 1.205,
+   "scalloping_loss_db": 3.9224,
+   "emax_db": -3.9224,
+   "worst_case_processing_loss_db": 3.9224,
+   "highest_sidelobe_db": -13.2615,
+   "highest_sidelobe_at_bins": 1.4297,
+   "mainlobe_half_width_bins": 1.0,
+   "falloff_db_per_octave": -5.9357,
+   "highest_sidelobe_db_q15": -13.2615,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 3.19e-06
+   },
+   "w_n16_peak_normalized": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "harris1978": {
+    "published": {
+     "highest_sidelobe_db": -13,
+     "falloff_db_per_octave": -6,
+     "coherent_gain": 1.0,
+     "enbw_bins": 1.0,
+     "bw_3db_bins": 0.89,
+     "scalloping_loss_db": 3.92,
+     "worst_case_processing_loss_db": 3.92,
+     "bw_6db_bins": 1.21
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -0.2615,
+     "falloff_db_per_octave": 0.0643,
+     "coherent_gain": 0.0,
+     "enbw_bins": 0.0,
+     "bw_3db_bins": -0.0055,
+     "scalloping_loss_db": 0.0024,
+     "worst_case_processing_loss_db": 0.0024,
+     "bw_6db_bins": -0.005
+    }
+   },
+   "heinzel2002": {
+    "published": {
+     "highest_sidelobe_db": -13.3,
+     "sldr_f_power": 1,
+     "enbw_bins": 1.0,
+     "bw_3db_bins_at_3p00": 0.8845,
+     "emax_db": -3.9224
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": 0.0385,
+     "sldr_f_power": -0.0141,
+     "enbw_bins": 0.0,
+     "bw_3db_bins_at_3p00": -0.0,
+     "emax_db": 0.0
+    }
+   }
+  },
+  "hann": {
+   "definition": "Hann (Hanning, cos^2): 0.5 - 0.5 cos z",
+   "made_with": "scipy.signal.get_window('hann', N)",
+   "parameters": {},
+   "coherent_gain": 0.5,
+   "coherent_gain_db": -6.0206,
+   "power_gain": 0.375,
+   "enbw_bins": 1.5,
+   "enbw_db": 1.7609,
+   "bw_3db_bins": 1.4406,
+   "bw_3db_bins_at_3p00": 1.4382,
+   "bw_6db_bins": 2.0,
+   "bw_6db_bins_at_6p00": 1.9968,
+   "scalloping_loss_db": 1.4236,
+   "emax_db": -1.4236,
+   "worst_case_processing_loss_db": 3.1845,
+   "highest_sidelobe_db": -31.4676,
+   "highest_sidelobe_at_bins": 2.3594,
+   "mainlobe_half_width_bins": 2.0,
+   "falloff_db_per_octave": -17.9275,
+   "highest_sidelobe_db_q15": -31.4676,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 9.58e-12
+   },
+   "w_n16_peak_normalized": [
+    0.0,
+    0.038060234,
+    0.146446609,
+    0.308658284,
+    0.5,
+    0.691341716,
+    0.853553391,
+    0.961939766,
+    1.0,
+    0.961939766,
+    0.853553391,
+    0.691341716,
+    0.5,
+    0.308658284,
+    0.146446609,
+    0.038060234
+   ],
+   "harris1978": {
+    "published": {
+     "highest_sidelobe_db": -32,
+     "falloff_db_per_octave": -18,
+     "coherent_gain": 0.5,
+     "enbw_bins": 1.5,
+     "bw_3db_bins": 1.44,
+     "scalloping_loss_db": 1.42,
+     "worst_case_processing_loss_db": 3.18,
+     "bw_6db_bins": 2.0
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": 0.5324,
+     "falloff_db_per_octave": 0.0725,
+     "coherent_gain": 0.0,
+     "enbw_bins": 0.0,
+     "bw_3db_bins": -0.0018,
+     "scalloping_loss_db": 0.0036,
+     "worst_case_processing_loss_db": 0.0045,
+     "bw_6db_bins": -0.0032
+    }
+   },
+   "heinzel2002": {
+    "published": {
+     "highest_sidelobe_db": -31.5,
+     "sldr_f_power": 3,
+     "enbw_bins": 1.5,
+     "bw_3db_bins_at_3p00": 1.4382,
+     "emax_db": -1.4236
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": 0.0324,
+     "sldr_f_power": -0.0223,
+     "enbw_bins": 0.0,
+     "bw_3db_bins_at_3p00": 0.0,
+     "emax_db": -0.0
+    }
+   }
+  },
+  "hamming": {
+   "definition": "Hamming: 0.54 - 0.46 cos z",
+   "made_with": "scipy.signal.get_window('hamming', N)",
+   "parameters": {},
+   "coherent_gain": 0.54,
+   "coherent_gain_db": -5.3521,
+   "power_gain": 0.3974,
+   "enbw_bins": 1.3628,
+   "enbw_db": 1.3444,
+   "bw_3db_bins": 1.303,
+   "bw_3db_bins_at_3p00": 1.3008,
+   "bw_6db_bins": 1.8152,
+   "bw_6db_bins_at_6p00": 1.8123,
+   "scalloping_loss_db": 1.7514,
+   "emax_db": -1.7514,
+   "worst_case_processing_loss_db": 3.0958,
+   "highest_sidelobe_db": -42.6752,
+   "highest_sidelobe_at_bins": 4.5,
+   "mainlobe_half_width_bins": 2.0,
+   "falloff_db_per_octave": -5.9048,
+   "highest_sidelobe_db_q15": -42.6759,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 6.09e-07
+   },
+   "w_n16_peak_normalized": [
+    0.08,
+    0.115015415,
+    0.214730881,
+    0.363965621,
+    0.54,
+    0.716034379,
+    0.865269119,
+    0.964984585,
+    1.0,
+    0.964984585,
+    0.865269119,
+    0.716034379,
+    0.54,
+    0.363965621,
+    0.214730881,
+    0.115015415
+   ],
+   "harris1978": {
+    "published": {
+     "highest_sidelobe_db": -43,
+     "falloff_db_per_octave": -6,
+     "coherent_gain": 0.54,
+     "enbw_bins": 1.36,
+     "bw_3db_bins": 1.3,
+     "scalloping_loss_db": 1.78,
+     "worst_case_processing_loss_db": 3.1,
+     "bw_6db_bins": 1.81
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": 0.3248,
+     "falloff_db_per_octave": 0.0952,
+     "coherent_gain": 0.0,
+     "enbw_bins": 0.0028,
+     "bw_3db_bins": 0.0008,
+     "scalloping_loss_db": -0.0286,
+     "worst_case_processing_loss_db": -0.0042,
+     "bw_6db_bins": 0.0023
+    }
+   },
+   "heinzel2002": {
+    "published": {
+     "highest_sidelobe_db": -42.7,
+     "sldr_f_power": 1,
+     "enbw_bins": 1.3628,
+     "bw_3db_bins_at_3p00": 1.3008,
+     "emax_db": -1.7514
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": 0.0248,
+     "sldr_f_power": -0.0192,
+     "enbw_bins": 0.0,
+     "bw_3db_bins_at_3p00": 0.0,
+     "emax_db": -0.0
+    }
+   }
+  },
+  "blackman": {
+   "definition": "Blackman (conventional): 0.42 - 0.5 cos z + 0.08 cos 2z",
+   "made_with": "scipy.signal.get_window('blackman', N)",
+   "parameters": {},
+   "coherent_gain": 0.42,
+   "coherent_gain_db": -7.535,
+   "power_gain": 0.3046,
+   "enbw_bins": 1.7268,
+   "enbw_db": 2.3723,
+   "bw_3db_bins": 1.6437,
+   "bw_3db_bins_at_3p00": 1.6409,
+   "bw_6db_bins": 2.2988,
+   "bw_6db_bins_at_6p00": 2.295,
+   "scalloping_loss_db": 1.0989,
+   "emax_db": -1.0989,
+   "worst_case_processing_loss_db": 3.4712,
+   "highest_sidelobe_db": -58.1088,
+   "highest_sidelobe_at_bins": 3.5469,
+   "mainlobe_half_width_bins": 3.0,
+   "falloff_db_per_octave": -17.8986,
+   "highest_sidelobe_db_q15": -58.1083,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 3.95e-12
+   },
+   "w_n16_peak_normalized": [
+    -0.0,
+    0.014628776,
+    0.066446609,
+    0.172089741,
+    0.34,
+    0.554773174,
+    0.773553391,
+    0.938508309,
+    1.0,
+    0.938508309,
+    0.773553391,
+    0.554773174,
+    0.34,
+    0.172089741,
+    0.066446609,
+    0.014628776
+   ],
+   "harris1978": {
+    "published": {
+     "highest_sidelobe_db": -58,
+     "falloff_db_per_octave": -18,
+     "coherent_gain": 0.42,
+     "enbw_bins": 1.73,
+     "bw_3db_bins": 1.68,
+     "scalloping_loss_db": 1.1,
+     "worst_case_processing_loss_db": 3.47,
+     "bw_6db_bins": 2.35
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -0.1088,
+     "falloff_db_per_octave": 0.1014,
+     "coherent_gain": 0.0,
+     "enbw_bins": -0.0032,
+     "bw_3db_bins": -0.0391,
+     "scalloping_loss_db": -0.0011,
+     "worst_case_processing_loss_db": 0.0012,
+     "bw_6db_bins": -0.055
+    }
+   }
+  },
+  "bh4": {
+   "definition": "Blackman-Harris, minimum 4-term (-92 dB): 0.35875 - 0.48829 cos z + 0.14128 cos 2z - 0.01168 cos 3z (Harris 1978; Heinzel's BH92; the window of dsp.c and the web page)",
+   "made_with": "scipy.signal.get_window('blackmanharris', N)",
+   "parameters": {},
+   "coherent_gain": 0.3588,
+   "coherent_gain_db": -8.9042,
+   "power_gain": 0.258,
+   "enbw_bins": 2.0044,
+   "enbw_db": 3.0197,
+   "bw_3db_bins": 1.8994,
+   "bw_3db_bins_at_3p00": 1.8962,
+   "bw_6db_bins": 2.6664,
+   "bw_6db_bins_at_6p00": 2.662,
+   "scalloping_loss_db": 0.8256,
+   "emax_db": -0.8256,
+   "worst_case_processing_loss_db": 3.8453,
+   "highest_sidelobe_db": -92.0097,
+   "highest_sidelobe_at_bins": 4.5156,
+   "mainlobe_half_width_bins": 4.0,
+   "falloff_db_per_octave": -4.7759,
+   "highest_sidelobe_db_q15": -91.905,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 7.47e-10
+   },
+   "w_n16_peak_normalized": [
+    6e-05,
+    0.003059167,
+    0.021735837,
+    0.082780374,
+    0.21747,
+    0.434919534,
+    0.695764163,
+    0.914240925,
+    1.0,
+    0.914240925,
+    0.695764163,
+    0.434919534,
+    0.21747,
+    0.082780374,
+    0.021735837,
+    0.003059167
+   ],
+   "harris1978": {
+    "published": {
+     "highest_sidelobe_db": -92,
+     "falloff_db_per_octave": -6,
+     "coherent_gain": 0.36,
+     "enbw_bins": 2.0,
+     "bw_3db_bins": 1.9,
+     "scalloping_loss_db": 0.83,
+     "worst_case_processing_loss_db": 3.85,
+     "bw_6db_bins": 2.72
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -0.0097,
+     "falloff_db_per_octave": 1.2241,
+     "coherent_gain": -0.0012,
+     "enbw_bins": 0.0044,
+     "bw_3db_bins": -0.0038,
+     "scalloping_loss_db": -0.0044,
+     "worst_case_processing_loss_db": -0.0047,
+     "bw_6db_bins": -0.058
+    }
+   },
+   "heinzel2002": {
+    "published": {
+     "highest_sidelobe_db": -92.0,
+     "sldr_f_power": 1,
+     "enbw_bins": 2.0044,
+     "bw_3db_bins_at_3p00": 1.8962,
+     "emax_db": -0.8256
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -0.0097,
+     "sldr_f_power": -0.2067,
+     "enbw_bins": -0.0,
+     "bw_3db_bins_at_3p00": 0.0,
+     "emax_db": 0.0
+    }
+   }
+  },
+  "flattop": {
+   "definition": "Flat top, 5-term, coefficients 0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368 (D'Antona and Ferrero 2006; the same as MATLAB's flattopwin and scipy's 'flattop'; the web page's flat top). Not the SRS or HFT window: those are under 'variants'",
+   "made_with": "scipy.signal.get_window('flattop', N)",
+   "parameters": {},
+   "coherent_gain": 0.2156,
+   "coherent_gain_db": -13.3279,
+   "power_gain": 0.1752,
+   "enbw_bins": 3.7702,
+   "enbw_db": 5.7637,
+   "bw_3db_bins": 3.7247,
+   "bw_3db_bins_at_3p00": 3.721,
+   "bw_6db_bins": 4.5829,
+   "bw_6db_bins_at_6p00": 4.5781,
+   "scalloping_loss_db": 0.0098,
+   "emax_db": -0.0098,
+   "worst_case_processing_loss_db": 5.7735,
+   "highest_sidelobe_db": -93.0256,
+   "highest_sidelobe_at_bins": 18.5,
+   "mainlobe_half_width_bins": 5.0,
+   "falloff_db_per_octave": -5.1926,
+   "highest_sidelobe_db_q15": -92.8289,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 7.96e-09
+   },
+   "w_n16_peak_normalized": [
+    -0.000421051,
+    -0.005268058,
+    -0.026872193,
+    -0.062696834,
+    -0.05473684,
+    0.101745415,
+    0.444135356,
+    0.828535274,
+    1.0,
+    0.828535274,
+    0.444135356,
+    0.101745415,
+    -0.05473684,
+    -0.062696834,
+    -0.026872193,
+    -0.005268058
+   ]
+  },
+  "kaiser": {
+   "definition": "Kaiser(-Bessel), beta = 9.0 (alpha = beta / pi = 2.865 in Harris' and Heinzel's notation); the default of the engine's tests",
+   "made_with": "scipy.signal.get_window(('kaiser', 9.0), N)",
+   "parameters": {
+    "beta": 9.0,
+    "alpha": 2.864789
+   },
+   "coherent_gain": 0.4116,
+   "coherent_gain_db": -7.7095,
+   "power_gain": 0.2978,
+   "enbw_bins": 1.7576,
+   "enbw_db": 2.4491,
+   "bw_3db_bins": 1.6704,
+   "bw_3db_bins_at_3p00": 1.6676,
+   "bw_6db_bins": 2.3393,
+   "bw_6db_bins_at_6p00": 2.3355,
+   "scalloping_loss_db": 1.0655,
+   "emax_db": -1.0655,
+   "worst_case_processing_loss_db": 3.5146,
+   "highest_sidelobe_db": -66.3293,
+   "highest_sidelobe_at_bins": 3.2031,
+   "mainlobe_half_width_bins": 3.0312,
+   "falloff_db_per_octave": -5.9357,
+   "highest_sidelobe_db_q15": -66.3255,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 2.23e-07
+   },
+   "w_n16_peak_normalized": [
+    0.000914421,
+    0.014099984,
+    0.058897748,
+    0.157866051,
+    0.322588321,
+    0.539216228,
+    0.764041115,
+    0.935637343,
+    1.0,
+    0.935637343,
+    0.764041115,
+    0.539216228,
+    0.322588321,
+    0.157866051,
+    0.058897748,
+    0.014099984
+   ]
+  },
+  "gauss": {
+   "definition": "Gaussian, alpha = 2.5 (Harris): w = exp(-0.5 (alpha j' / (N/2))^2), i.e. sigma = N / (2 alpha) = 0.2 N samples",
+   "made_with": "scipy.signal.get_window(('gaussian', N / 5), N)",
+   "parameters": {
+    "alpha": 2.5,
+    "sigma_samples": "N/5"
+   },
+   "coherent_gain": 0.4951,
+   "coherent_gain_db": -6.1061,
+   "power_gain": 0.3543,
+   "enbw_bins": 1.4456,
+   "enbw_db": 1.6004,
+   "bw_3db_bins": 1.3732,
+   "bw_3db_bins_at_3p00": 1.3709,
+   "bw_6db_bins": 1.9215,
+   "bw_6db_bins_at_6p00": 1.9183,
+   "scalloping_loss_db": 1.5802,
+   "emax_db": -1.5802,
+   "worst_case_processing_loss_db": 3.1807,
+   "highest_sidelobe_db": -43.2524,
+   "highest_sidelobe_at_bins": 3.6484,
+   "mainlobe_half_width_bins": 3.2031,
+   "falloff_db_per_octave": -5.9253,
+   "highest_sidelobe_db_q15": -43.2523,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 1.05e-06
+   },
+   "w_n16_peak_normalized": [
+    0.043936934,
+    0.091393755,
+    0.172421624,
+    0.295022656,
+    0.457833362,
+    0.644388725,
+    0.822577562,
+    0.9523448,
+    1.0,
+    0.9523448,
+    0.822577562,
+    0.644388725,
+    0.457833362,
+    0.295022656,
+    0.172421624,
+    0.091393755
+   ],
+   "harris1978": {
+    "published": {
+     "highest_sidelobe_db": -42,
+     "falloff_db_per_octave": -6,
+     "coherent_gain": 0.51,
+     "enbw_bins": 1.39,
+     "bw_3db_bins": 1.33,
+     "scalloping_loss_db": 1.69,
+     "worst_case_processing_loss_db": 3.14,
+     "bw_6db_bins": 1.86
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -1.2524,
+     "falloff_db_per_octave": 0.0747,
+     "coherent_gain": -0.0149,
+     "enbw_bins": 0.0556,
+     "bw_3db_bins": 0.0409,
+     "scalloping_loss_db": -0.1098,
+     "worst_case_processing_loss_db": 0.0407,
+     "bw_6db_bins": 0.0583
+    }
+   }
+  },
+  "bartlett": {
+   "definition": "Bartlett (triangle, Fejer), zero at the ends: 1 - |j - N/2| / (N/2)",
+   "made_with": "scipy.signal.get_window('bartlett', N)",
+   "parameters": {},
+   "coherent_gain": 0.5,
+   "coherent_gain_db": -6.0206,
+   "power_gain": 0.3333,
+   "enbw_bins": 1.3333,
+   "enbw_db": 1.2494,
+   "bw_3db_bins": 1.2757,
+   "bw_3db_bins_at_3p00": 1.2736,
+   "bw_6db_bins": 1.7718,
+   "bw_6db_bins_at_6p00": 1.769,
+   "scalloping_loss_db": 1.8242,
+   "emax_db": -1.8242,
+   "worst_case_processing_loss_db": 3.0736,
+   "highest_sidelobe_db": -26.5229,
+   "highest_sidelobe_at_bins": 2.8594,
+   "mainlobe_half_width_bins": 2.0,
+   "falloff_db_per_octave": -11.7794,
+   "highest_sidelobe_db_q15": -26.5215,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 6.39e-06
+   },
+   "w_n16_peak_normalized": [
+    0.0,
+    0.125,
+    0.25,
+    0.375,
+    0.5,
+    0.625,
+    0.75,
+    0.875,
+    1.0,
+    0.875,
+    0.75,
+    0.625,
+    0.5,
+    0.375,
+    0.25,
+    0.125
+   ],
+   "harris1978": {
+    "published": {
+     "highest_sidelobe_db": -27,
+     "falloff_db_per_octave": -12,
+     "coherent_gain": 0.5,
+     "enbw_bins": 1.33,
+     "bw_3db_bins": 1.28,
+     "scalloping_loss_db": 1.82,
+     "worst_case_processing_loss_db": 3.07,
+     "bw_6db_bins": 1.78
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": 0.4771,
+     "falloff_db_per_octave": 0.2206,
+     "coherent_gain": 0.0,
+     "enbw_bins": 0.0033,
+     "bw_3db_bins": -0.0064,
+     "scalloping_loss_db": 0.0042,
+     "worst_case_processing_loss_db": 0.0036,
+     "bw_6db_bins": -0.011
+    }
+   },
+   "heinzel2002": {
+    "published": {
+     "highest_sidelobe_db": -26.5,
+     "sldr_f_power": 2,
+     "enbw_bins": 1.3333,
+     "bw_3db_bins_at_3p00": 1.2736,
+     "emax_db": -1.8242
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -0.0229,
+     "sldr_f_power": -0.0435,
+     "enbw_bins": 0.0,
+     "bw_3db_bins_at_3p00": -0.0,
+     "emax_db": 0.0
+    }
+   }
+  },
+  "nuttall": {
+   "definition": "Nuttall 4-term, minimum side lobes ('Nuttall4c' in Heinzel 2002; Nuttall 1981): 0.3635819 - 0.4891775 cos z + 0.1365995 cos 2z - 0.0106411 cos 3z",
+   "made_with": "scipy.signal.get_window('nuttall', N)",
+   "parameters": {},
+   "coherent_gain": 0.3636,
+   "coherent_gain_db": -8.788,
+   "power_gain": 0.2612,
+   "enbw_bins": 1.9761,
+   "enbw_db": 2.9581,
+   "bw_3db_bins": 1.8719,
+   "bw_3db_bins_at_3p00": 1.8687,
+   "bw_6db_bins": 2.6287,
+   "bw_6db_bins_at_6p00": 2.6243,
+   "scalloping_loss_db": 0.8506,
+   "emax_db": -0.8506,
+   "worst_case_processing_loss_db": 3.8087,
+   "highest_sidelobe_db": -98.1645,
+   "highest_sidelobe_at_bins": 6.4766,
+   "mainlobe_half_width_bins": 4.0,
+   "falloff_db_per_octave": -5.303,
+   "highest_sidelobe_db_q15": -97.7756,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 4.47e-09
+   },
+   "w_n16_peak_normalized": [
+    0.0003628,
+    0.00415908,
+    0.025205567,
+    0.089622437,
+    0.2269824,
+    0.444360497,
+    0.701958233,
+    0.916185585,
+    1.0,
+    0.916185585,
+    0.701958233,
+    0.444360497,
+    0.2269824,
+    0.089622437,
+    0.025205567,
+    0.00415908
+   ],
+   "heinzel2002": {
+    "published": {
+     "highest_sidelobe_db": -98.1,
+     "sldr_f_power": 1,
+     "enbw_bins": 1.9761,
+     "bw_3db_bins_at_3p00": 1.8687,
+     "emax_db": -0.8506
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -0.0645,
+     "sldr_f_power": -0.1192,
+     "enbw_bins": 0.0,
+     "bw_3db_bins_at_3p00": 0.0,
+     "emax_db": 0.0
+    }
+   }
+  },
+  "tukey": {
+   "definition": "Tukey (tapered cosine), alpha = 0.5: the outer alpha/2 of each side is a half Hann, the middle flat (alpha 0 = rectangular, 1 = Hann)",
+   "made_with": "scipy.signal.get_window(('tukey', 0.5), N)",
+   "parameters": {
+    "alpha": 0.5
+   },
+   "coherent_gain": 0.75,
+   "coherent_gain_db": -2.4988,
+   "power_gain": 0.6875,
+   "enbw_bins": 1.2222,
+   "enbw_db": 0.8715,
+   "bw_3db_bins": 1.1501,
+   "bw_3db_bins_at_3p00": 1.1482,
+   "bw_6db_bins": 1.5726,
+   "bw_6db_bins_at_6p00": 1.5702,
+   "scalloping_loss_db": 2.2384,
+   "emax_db": -2.2384,
+   "worst_case_processing_loss_db": 3.1099,
+   "highest_sidelobe_db": -15.1211,
+   "highest_sidelobe_at_bins": 1.8672,
+   "mainlobe_half_width_bins": 1.3359,
+   "falloff_db_per_octave": -17.9174,
+   "highest_sidelobe_db_q15": -15.1211,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 4.79e-11
+   },
+   "w_n16_peak_normalized": [
+    0.0,
+    0.146446609,
+    0.5,
+    0.853553391,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    0.853553391,
+    0.5,
+    0.146446609
+   ],
+   "harris1978": {
+    "published": {
+     "highest_sidelobe_db": -15,
+     "falloff_db_per_octave": -18,
+     "coherent_gain": 0.75,
+     "enbw_bins": 1.22,
+     "bw_3db_bins": 1.15,
+     "scalloping_loss_db": 2.24,
+     "worst_case_processing_loss_db": 3.11,
+     "bw_6db_bins": 1.57
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -0.1211,
+     "falloff_db_per_octave": 0.0826,
+     "coherent_gain": 0.0,
+     "enbw_bins": 0.0022,
+     "bw_3db_bins": -0.0018,
+     "scalloping_loss_db": -0.0016,
+     "worst_case_processing_loss_db": -0.0001,
+     "bw_6db_bins": 0.0002
+    }
+   }
+  }
+ },
+ "variants": {
+  "blackman_exact": {
+   "definition": "Exact Blackman: (7938 - 9240 cos z + 1430 cos 2z) / 18608",
+   "made_with": "cosine sum",
+   "parameters": {},
+   "coherent_gain": 0.4266,
+   "coherent_gain_db": -7.3998,
+   "power_gain": 0.3082,
+   "enbw_bins": 1.6937,
+   "enbw_db": 2.2884,
+   "bw_3db_bins": 1.6087,
+   "bw_3db_bins_at_3p00": 1.606,
+   "bw_6db_bins": 2.254,
+   "bw_6db_bins_at_6p00": 2.2503,
+   "scalloping_loss_db": 1.15,
+   "emax_db": -1.15,
+   "worst_case_processing_loss_db": 3.4384,
+   "highest_sidelobe_db": -68.2358,
+   "highest_sidelobe_at_bins": 8.5,
+   "mainlobe_half_width_bins": 3.0,
+   "falloff_db_per_octave": -5.7851,
+   "highest_sidelobe_db_q15": -68.2414,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 7.35e-08
+   },
+   "w_n16_peak_normalized": [
+    0.006878762,
+    0.022168735,
+    0.075469333,
+    0.182224978,
+    0.349742046,
+    0.562276022,
+    0.777712095,
+    0.93969312,
+    1.0,
+    0.93969312,
+    0.777712095,
+    0.562276022,
+    0.349742046,
+    0.182224978,
+    0.075469333,
+    0.022168735
+   ],
+   "harris1978": {
+    "published": {
+     "highest_sidelobe_db": -51,
+     "falloff_db_per_octave": -6,
+     "coherent_gain": 0.46,
+     "enbw_bins": 1.57,
+     "bw_3db_bins": 1.52,
+     "scalloping_loss_db": 1.33,
+     "worst_case_processing_loss_db": 3.29,
+     "bw_6db_bins": 2.13
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -17.2358,
+     "falloff_db_per_octave": 0.2149,
+     "coherent_gain": -0.0334,
+     "enbw_bins": 0.1237,
+     "bw_3db_bins": 0.086,
+     "scalloping_loss_db": -0.18,
+     "worst_case_processing_loss_db": 0.1484,
+     "bw_6db_bins": 0.1203
+    }
+   }
+  },
+  "kaiser_a2": {
+   "definition": "Kaiser, alpha = 2.0 (beta = 2 pi = 6.2832), as in Harris' and Heinzel's tables",
+   "made_with": "scipy.signal.get_window(('kaiser', 2*pi), N)",
+   "parameters": {
+    "beta": 6.283185,
+    "alpha": 2.0
+   },
+   "coherent_gain": 0.4892,
+   "coherent_gain_db": -6.2104,
+   "power_gain": 0.3581,
+   "enbw_bins": 1.4963,
+   "enbw_db": 1.7503,
+   "bw_3db_bins": 1.4294,
+   "bw_3db_bins_at_3p00": 1.427,
+   "bw_6db_bins": 1.9935,
+   "bw_6db_bins_at_6p00": 1.9903,
+   "scalloping_loss_db": 1.4527,
+   "emax_db": -1.4527,
+   "worst_case_processing_loss_db": 3.203,
+   "highest_sidelobe_db": -45.8528,
+   "highest_sidelobe_at_bins": 2.4609,
+   "mainlobe_half_width_bins": 2.2344,
+   "falloff_db_per_octave": -5.9357,
+   "highest_sidelobe_db_q15": -45.8531,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 1.09e-06
+   },
+   "w_n16_peak_normalized": [
+    0.011479935,
+    0.057966037,
+    0.148514425,
+    0.287248548,
+    0.46486232,
+    0.657907715,
+    0.833117725,
+    0.955853303,
+    1.0,
+    0.955853303,
+    0.833117725,
+    0.657907715,
+    0.46486232,
+    0.287248548,
+    0.148514425,
+    0.057966037
+   ],
+   "harris1978": {
+    "published": {
+     "highest_sidelobe_db": -46,
+     "falloff_db_per_octave": -6,
+     "coherent_gain": 0.49,
+     "enbw_bins": 1.5,
+     "bw_3db_bins": 1.43,
+     "scalloping_loss_db": 1.46,
+     "worst_case_processing_loss_db": 3.2,
+     "bw_6db_bins": 1.99
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": 0.1472,
+     "falloff_db_per_octave": 0.0643,
+     "coherent_gain": -0.0008,
+     "enbw_bins": -0.0037,
+     "bw_3db_bins": -0.003,
+     "scalloping_loss_db": -0.0073,
+     "worst_case_processing_loss_db": 0.003,
+     "bw_6db_bins": 0.0003
+    }
+   },
+   "heinzel2002": {
+    "published": {
+     "highest_sidelobe_db": -45.9,
+     "sldr_f_power": 1,
+     "enbw_bins": 1.4963,
+     "bw_3db_bins_at_3p00": 1.427,
+     "emax_db": -1.4527
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": 0.0472,
+     "sldr_f_power": -0.0141,
+     "enbw_bins": 0.0,
+     "bw_3db_bins_at_3p00": 0.0,
+     "emax_db": -0.0
+    }
+   }
+  },
+  "kaiser_a3": {
+   "definition": "Kaiser, alpha = 3.0 (beta = 3 pi = 9.4248): Heinzel's 'Kaiser3'",
+   "made_with": "scipy.signal.get_window(('kaiser', 3*pi), N)",
+   "parameters": {
+    "beta": 9.424778,
+    "alpha": 3.0
+   },
+   "coherent_gain": 0.4025,
+   "coherent_gain_db": -7.9036,
+   "power_gain": 0.2909,
+   "enbw_bins": 1.7952,
+   "enbw_db": 2.5412,
+   "bw_3db_bins": 1.7053,
+   "bw_3db_bins_at_3p00": 1.7025,
+   "bw_6db_bins": 2.3892,
+   "bw_6db_bins_at_6p00": 2.3853,
+   "scalloping_loss_db": 1.0226,
+   "emax_db": -1.0226,
+   "worst_case_processing_loss_db": 3.5639,
+   "highest_sidelobe_db": -69.6204,
+   "highest_sidelobe_at_bins": 3.3203,
+   "mainlobe_half_width_bins": 3.1641,
+   "falloff_db_per_octave": -5.9357,
+   "highest_sidelobe_db_q15": -69.6275,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 1.68e-07
+   },
+   "w_n16_peak_normalized": [
+    0.000612336,
+    0.011312961,
+    0.0509849,
+    0.143785216,
+    0.304703209,
+    0.522723944,
+    0.753784338,
+    0.932519314,
+    1.0,
+    0.932519314,
+    0.753784338,
+    0.522723944,
+    0.304703209,
+    0.143785216,
+    0.0509849,
+    0.011312961
+   ],
+   "harris1978": {
+    "published": {
+     "highest_sidelobe_db": -69,
+     "falloff_db_per_octave": -6,
+     "coherent_gain": 0.4,
+     "enbw_bins": 1.8,
+     "bw_3db_bins": 1.71,
+     "scalloping_loss_db": 1.02,
+     "worst_case_processing_loss_db": 3.56,
+     "bw_6db_bins": 2.39
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -0.6204,
+     "falloff_db_per_octave": 0.0643,
+     "coherent_gain": 0.0025,
+     "enbw_bins": -0.0048,
+     "bw_3db_bins": -0.0075,
+     "scalloping_loss_db": 0.0026,
+     "worst_case_processing_loss_db": 0.0039,
+     "bw_6db_bins": -0.0047
+    }
+   },
+   "heinzel2002": {
+    "published": {
+     "highest_sidelobe_db": -69.6,
+     "sldr_f_power": 1,
+     "enbw_bins": 1.7952,
+     "bw_3db_bins_at_3p00": 1.7025,
+     "emax_db": -1.0226
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -0.0204,
+     "sldr_f_power": -0.0141,
+     "enbw_bins": 0.0,
+     "bw_3db_bins_at_3p00": -0.0,
+     "emax_db": -0.0
+    }
+   }
+  },
+  "kaiser_a4": {
+   "definition": "Kaiser, alpha = 4.0 (beta = 4 pi = 12.566): Heinzel's 'Kaiser4'",
+   "made_with": "scipy.signal.get_window(('kaiser', 4*pi), N)",
+   "parameters": {
+    "beta": 12.566371,
+    "alpha": 4.0
+   },
+   "coherent_gain": 0.3499,
+   "coherent_gain_db": -9.1211,
+   "power_gain": 0.2514,
+   "enbw_bins": 2.0533,
+   "enbw_db": 3.1245,
+   "bw_3db_bins": 1.945,
+   "bw_3db_bins_at_3p00": 1.9417,
+   "bw_6db_bins": 2.7314,
+   "bw_6db_bins_at_6p00": 2.7268,
+   "scalloping_loss_db": 0.7877,
+   "emax_db": -0.7877,
+   "worst_case_processing_loss_db": 3.9122,
+   "highest_sidelobe_db": -94.4082,
+   "highest_sidelobe_at_bins": 4.25,
+   "mainlobe_half_width_bins": 4.125,
+   "falloff_db_per_octave": -6.0134,
+   "highest_sidelobe_db_q15": -94.496,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 1.75e-08
+   },
+   "w_n16_peak_normalized": [
+    3.0668e-05,
+    0.002225605,
+    0.017560158,
+    0.07209102,
+    0.199895351,
+    0.415493731,
+    0.68212436,
+    0.909792858,
+    1.0,
+    0.909792858,
+    0.68212436,
+    0.415493731,
+    0.199895351,
+    0.07209102,
+    0.017560158,
+    0.002225605
+   ],
+   "heinzel2002": {
+    "published": {
+     "highest_sidelobe_db": -94.4,
+     "sldr_f_power": 1,
+     "enbw_bins": 2.0533,
+     "bw_3db_bins_at_3p00": 1.9417,
+     "emax_db": -0.7877
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -0.0082,
+     "sldr_f_power": -0.0012,
+     "enbw_bins": 0.0,
+     "bw_3db_bins_at_3p00": -0.0,
+     "emax_db": 0.0
+    }
+   }
+  },
+  "gauss_a3": {
+   "definition": "Gaussian, alpha = 3.0 (sigma = N/6)",
+   "made_with": "scipy.signal.get_window(('gaussian', N/6), N)",
+   "parameters": {
+    "alpha": 3.0,
+    "sigma_samples": "N/6"
+   },
+   "coherent_gain": 0.4166,
+   "coherent_gain_db": -7.6047,
+   "power_gain": 0.2954,
+   "enbw_bins": 1.7017,
+   "enbw_db": 2.3088,
+   "bw_3db_bins": 1.6042,
+   "bw_3db_bins_at_3p00": 1.6014,
+   "bw_6db_bins": 2.2593,
+   "bw_6db_bins_at_6p00": 2.2555,
+   "scalloping_loss_db": 1.1632,
+   "emax_db": -1.1632,
+   "worst_case_processing_loss_db": 3.4721,
+   "highest_sidelobe_db": -56.0669,
+   "highest_sidelobe_at_bins": 4.6641,
+   "mainlobe_half_width_bins": 3.4766,
+   "falloff_db_per_octave": -5.9141,
+   "highest_sidelobe_db_q15": -56.0688,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 5.01e-07
+   },
+   "w_n16_peak_normalized": [
+    0.011108997,
+    0.031894793,
+    0.079559509,
+    0.172421624,
+    0.324652467,
+    0.531095991,
+    0.754839602,
+    0.932102492,
+    1.0,
+    0.932102492,
+    0.754839602,
+    0.531095991,
+    0.324652467,
+    0.172421624,
+    0.079559509,
+    0.031894793
+   ],
+   "harris1978": {
+    "published": {
+     "highest_sidelobe_db": -55,
+     "falloff_db_per_octave": -6,
+     "coherent_gain": 0.43,
+     "enbw_bins": 1.64,
+     "bw_3db_bins": 1.55,
+     "scalloping_loss_db": 1.25,
+     "worst_case_processing_loss_db": 3.4,
+     "bw_6db_bins": 2.18
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -1.0669,
+     "falloff_db_per_octave": 0.0859,
+     "coherent_gain": -0.0134,
+     "enbw_bins": 0.0617,
+     "bw_3db_bins": 0.0514,
+     "scalloping_loss_db": -0.0868,
+     "worst_case_processing_loss_db": 0.0721,
+     "bw_6db_bins": 0.0755
+    }
+   }
+  },
+  "gauss_a3p5": {
+   "definition": "Gaussian, alpha = 3.5 (sigma = N/7)",
+   "made_with": "scipy.signal.get_window(('gaussian', N/7), N)",
+   "parameters": {
+    "alpha": 3.5,
+    "sigma_samples": "N/7"
+   },
+   "coherent_gain": 0.3579,
+   "coherent_gain_db": -8.9242,
+   "power_gain": 0.2532,
+   "enbw_bins": 1.9765,
+   "enbw_db": 2.959,
+   "bw_3db_bins": 1.858,
+   "bw_3db_bins_at_3p00": 1.8549,
+   "bw_6db_bins": 2.6248,
+   "bw_6db_bins_at_6p00": 2.6204,
+   "scalloping_loss_db": 0.8702,
+   "emax_db": -0.8702,
+   "worst_case_processing_loss_db": 3.8292,
+   "highest_sidelobe_db": -70.9956,
+   "highest_sidelobe_at_bins": 5.6875,
+   "mainlobe_half_width_bins": 5.2344,
+   "falloff_db_per_octave": -5.8959,
+   "highest_sidelobe_db_q15": -70.9963,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 1.67e-07
+   },
+   "w_n16_peak_normalized": [
+    0.002187491,
+    0.009191711,
+    0.031894793,
+    0.091393755,
+    0.216265167,
+    0.422600443,
+    0.681940751,
+    0.908733756,
+    1.0,
+    0.908733756,
+    0.681940751,
+    0.422600443,
+    0.216265167,
+    0.091393755,
+    0.031894793,
+    0.009191711
+   ],
+   "harris1978": {
+    "published": {
+     "highest_sidelobe_db": -69,
+     "falloff_db_per_octave": -6,
+     "coherent_gain": 0.37,
+     "enbw_bins": 1.9,
+     "bw_3db_bins": 1.79,
+     "scalloping_loss_db": 0.94,
+     "worst_case_processing_loss_db": 3.73,
+     "bw_6db_bins": 2.52
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -1.9956,
+     "falloff_db_per_octave": 0.1041,
+     "coherent_gain": -0.0121,
+     "enbw_bins": 0.0765,
+     "bw_3db_bins": 0.0649,
+     "scalloping_loss_db": -0.0698,
+     "worst_case_processing_loss_db": 0.0992,
+     "bw_6db_bins": 0.1004
+    }
+   }
+  },
+  "tukey_0p25": {
+   "definition": "Tukey, alpha = 0.25",
+   "made_with": "scipy.signal.get_window(('tukey', 0.25), N)",
+   "parameters": {
+    "alpha": 0.25
+   },
+   "coherent_gain": 0.875,
+   "coherent_gain_db": -1.1598,
+   "power_gain": 0.8438,
+   "enbw_bins": 1.102,
+   "enbw_db": 0.422,
+   "bw_3db_bins": 1.0074,
+   "bw_3db_bins_at_3p00": 1.0058,
+   "bw_6db_bins": 1.3733,
+   "bw_6db_bins_at_6p00": 1.3713,
+   "scalloping_loss_db": 2.9628,
+   "emax_db": -2.9628,
+   "worst_case_processing_loss_db": 3.3848,
+   "highest_sidelobe_db": -13.6013,
+   "highest_sidelobe_at_bins": 1.625,
+   "mainlobe_half_width_bins": 1.1406,
+   "falloff_db_per_octave": -17.9926,
+   "highest_sidelobe_db_q15": -13.6013,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 2.01e-10
+   },
+   "w_n16_peak_normalized": [
+    0.0,
+    0.5,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    0.5
+   ],
+   "harris1978": {
+    "published": {
+     "highest_sidelobe_db": -14,
+     "falloff_db_per_octave": -18,
+     "coherent_gain": 0.88,
+     "enbw_bins": 1.1,
+     "bw_3db_bins": 1.01,
+     "scalloping_loss_db": 2.96,
+     "worst_case_processing_loss_db": 3.39,
+     "bw_6db_bins": 1.38
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": 0.3987,
+     "falloff_db_per_octave": 0.0074,
+     "coherent_gain": -0.005,
+     "enbw_bins": 0.002,
+     "bw_3db_bins": -0.0042,
+     "scalloping_loss_db": 0.0028,
+     "worst_case_processing_loss_db": -0.0052,
+     "bw_6db_bins": -0.0087
+    }
+   }
+  },
+  "tukey_0p75": {
+   "definition": "Tukey, alpha = 0.75",
+   "made_with": "scipy.signal.get_window(('tukey', 0.75), N)",
+   "parameters": {
+    "alpha": 0.75
+   },
+   "coherent_gain": 0.625,
+   "coherent_gain_db": -4.0824,
+   "power_gain": 0.5312,
+   "enbw_bins": 1.36,
+   "enbw_db": 1.3354,
+   "bw_3db_bins": 1.3047,
+   "bw_3db_bins_at_3p00": 1.3026,
+   "bw_6db_bins": 1.7958,
+   "bw_6db_bins_at_6p00": 1.7931,
+   "scalloping_loss_db": 1.7298,
+   "emax_db": -1.7298,
+   "worst_case_processing_loss_db": 3.0652,
+   "highest_sidelobe_db": -19.3944,
+   "highest_sidelobe_at_bins": 2.1328,
+   "mainlobe_half_width_bins": 1.6016,
+   "falloff_db_per_octave": -17.4157,
+   "highest_sidelobe_db_q15": -19.3944,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 1.95e-11
+   },
+   "w_n16_peak_normalized": [
+    0.0,
+    0.066987298,
+    0.25,
+    0.5,
+    0.75,
+    0.933012702,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    0.933012702,
+    0.75,
+    0.5,
+    0.25,
+    0.066987298
+   ],
+   "harris1978": {
+    "published": {
+     "highest_sidelobe_db": -19,
+     "falloff_db_per_octave": -18,
+     "coherent_gain": 0.63,
+     "enbw_bins": 1.36,
+     "bw_3db_bins": 1.31,
+     "scalloping_loss_db": 1.73,
+     "worst_case_processing_loss_db": 3.07,
+     "bw_6db_bins": 1.8
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -0.3944,
+     "falloff_db_per_octave": 0.5843,
+     "coherent_gain": -0.005,
+     "enbw_bins": 0.0,
+     "bw_3db_bins": -0.0074,
+     "scalloping_loss_db": -0.0002,
+     "worst_case_processing_loss_db": -0.0048,
+     "bw_6db_bins": -0.0069
+    }
+   }
+  },
+  "hft95": {
+   "definition": "HFT95 flat top (Heinzel 2002, eq. 166): 1 - 1.9383379 cos z + 1.3045202 cos 2z - 0.4028270 cos 3z + 0.0350665 cos 4z; close to the HP/Agilent 35670A flat top",
+   "made_with": "cosine sum",
+   "parameters": {},
+   "coherent_gain": 0.2136,
+   "coherent_gain_db": -13.4063,
+   "power_gain": 0.174,
+   "enbw_bins": 3.8112,
+   "enbw_db": 5.8106,
+   "bw_3db_bins": 3.7629,
+   "bw_3db_bins_at_3p00": 3.7592,
+   "bw_6db_bins": 4.623,
+   "bw_6db_bins_at_6p00": 4.6182,
+   "scalloping_loss_db": 0.0039,
+   "emax_db": 0.0044,
+   "worst_case_processing_loss_db": 5.8145,
+   "highest_sidelobe_db": -95.0038,
+   "highest_sidelobe_at_bins": 5.5469,
+   "mainlobe_half_width_bins": 5.0,
+   "falloff_db_per_octave": -5.1129,
+   "highest_sidelobe_db_q15": -94.2113,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 6.43e-09
+   },
+   "w_n16_peak_normalized": [
+    -0.000337168,
+    -0.004809239,
+    -0.025815655,
+    -0.062391959,
+    -0.057566332,
+    0.095534038,
+    0.438114184,
+    0.826230773,
+    1.0,
+    0.826230773,
+    0.438114184,
+    0.095534038,
+    -0.057566332,
+    -0.062391959,
+    -0.025815655,
+    -0.004809239
+   ],
+   "heinzel2002": {
+    "published": {
+     "highest_sidelobe_db": -95.0,
+     "sldr_f_power": 1,
+     "enbw_bins": 3.8112,
+     "bw_3db_bins_at_3p00": 3.759,
+     "emax_db": 0.0044
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -0.0038,
+     "sldr_f_power": -0.1508,
+     "enbw_bins": 0.0,
+     "bw_3db_bins_at_3p00": 0.0002,
+     "emax_db": 0.0
+    }
+   }
+  },
+  "hft90d": {
+   "definition": "HFT90D flat top (Heinzel 2002, eq. 170): 1 - 1.942604 cos z + 1.340318 cos 2z - 0.440811 cos 3z + 0.043097 cos 4z (side lobes fall as f^-3)",
+   "made_with": "cosine sum",
+   "parameters": {},
+   "coherent_gain": 0.2098,
+   "coherent_gain_db": -13.5646,
+   "power_gain": 0.1709,
+   "enbw_bins": 3.8832,
+   "enbw_db": 5.8919,
+   "bw_3db_bins": 3.8359,
+   "bw_3db_bins_at_3p00": 3.8321,
+   "bw_6db_bins": 4.7119,
+   "bw_6db_bins_at_6p00": 4.707,
+   "scalloping_loss_db": 0.0039,
+   "emax_db": 0.0039,
+   "worst_case_processing_loss_db": 5.8958,
+   "highest_sidelobe_db": -90.2189,
+   "highest_sidelobe_at_bins": 8.5,
+   "mainlobe_half_width_bins": 5.0,
+   "falloff_db_per_octave": -17.7063,
+   "highest_sidelobe_db_q15": -90.1059,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 1.15e-12
+   },
+   "w_n16_peak_normalized": [
+    -0.0,
+    -0.00328839,
+    -0.022032465,
+    -0.059556152,
+    -0.062351919,
+    0.081479339,
+    0.42351647,
+    0.820497288,
+    1.0,
+    0.820497288,
+    0.42351647,
+    0.081479339,
+    -0.062351919,
+    -0.059556152,
+    -0.022032465,
+    -0.00328839
+   ],
+   "heinzel2002": {
+    "published": {
+     "highest_sidelobe_db": -90.2,
+     "sldr_f_power": 3,
+     "enbw_bins": 3.8832,
+     "bw_3db_bins_at_3p00": 3.832,
+     "emax_db": -0.0039
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -0.0189,
+     "sldr_f_power": -0.059,
+     "enbw_bins": -0.0,
+     "bw_3db_bins_at_3p00": 0.0001,
+     "emax_db": 0.0078
+    }
+   }
+  },
+  "ftsrs": {
+   "definition": "Stanford Research SR785 flat top (Heinzel's 'FTSRS', eq. 155): 1 - 1.93 cos z + 1.29 cos 2z - 0.388 cos 3z + 0.028 cos 4z",
+   "made_with": "cosine sum",
+   "parameters": {},
+   "coherent_gain": 0.2157,
+   "coherent_gain_db": -13.3229,
+   "power_gain": 0.1754,
+   "enbw_bins": 3.7702,
+   "enbw_db": 5.7636,
+   "bw_3db_bins": 3.7312,
+   "bw_3db_bins_at_3p00": 3.7274,
+   "bw_6db_bins": 4.5927,
+   "bw_6db_bins_at_6p00": 4.5879,
+   "scalloping_loss_db": 0.0156,
+   "emax_db": -0.0156,
+   "worst_case_processing_loss_db": 5.7792,
+   "highest_sidelobe_db": -76.6172,
+   "highest_sidelobe_at_bins": 5.375,
+   "mainlobe_half_width_bins": 4.7188,
+   "falloff_db_per_octave": -17.7463,
+   "highest_sidelobe_db_q15": -76.57,
+   "n_check": {
+    "n": 1024,
+    "largest_difference_in_cg_enbw_bw3_scallop": 1.51e-12
+   },
+   "w_n16_peak_normalized": [
+    0.0,
+    -0.004184841,
+    -0.02553034,
+    -0.063046056,
+    -0.056514236,
+    0.10093745,
+    0.444857346,
+    0.829106216,
+    1.0,
+    0.829106216,
+    0.444857346,
+    0.10093745,
+    -0.056514236,
+    -0.063046056,
+    -0.02553034,
+    -0.004184841
+   ],
+   "heinzel2002": {
+    "published": {
+     "highest_sidelobe_db": -76.6,
+     "sldr_f_power": 3,
+     "enbw_bins": 3.7702,
+     "bw_3db_bins_at_3p00": 3.7274,
+     "emax_db": -0.0156
+    },
+    "computed_minus_published": {
+     "highest_sidelobe_db": -0.0172,
+     "sldr_f_power": -0.0524,
+     "enbw_bins": -0.0,
+     "bw_3db_bins_at_3p00": 0.0,
+     "emax_db": -0.0
+    }
+   }
+  }
+ }
+}

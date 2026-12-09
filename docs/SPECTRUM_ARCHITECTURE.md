@@ -1,0 +1,364 @@
+# Spectrum analyzer: architecture and decisions
+
+dsomod's spectrum analyzer turns the DSO2000's own samples into a spectrum analyzer
+screen inside phoenix's wave area. It has four applications: the swept-style **Spectrum**
+(with waterfall and density views), a **Tracking Generator**, an **EMI pre-scan** and a
+**Vector Signal Analyzer**.
+
+It is the experimental feature `SPECTRUM` (`dsomod feature on SPECTRUM`). Everything on
+this page was **tested in the emulator only**, not on a real scope. The emulator's signals
+are synthetic, so no level, noise floor or spur figure here describes real hardware.
+
+Related pages:
+
+* [SPECTRUM_ANALYZER_RESEARCH.md](SPECTRUM_ANALYZER_RESEARCH.md): the background, the
+  algorithms and the numbers behind the decisions.
+* [SPECTRUM_FEATURE_MATRIX.md](SPECTRUM_FEATURE_MATRIX.md): every feature, and whether
+  the hardware allows it.
+* [SPECTRUM_SCPI.md](SPECTRUM_SCPI.md): the `:SPECtrum` commands and the web API.
+* [SPECTRUM_KNOWN_LIMITATIONS.md](SPECTRUM_KNOWN_LIMITATIONS.md): what it cannot do, and
+  why.
+
+## The pieces
+
+```text
+ phoenix (nograb.so)                         dsomod spectrum run --bg (the job)
+ ┌─────────────────────────────┐   shm      ┌────────────────────────────────────┐
+ │ pspec.c                     │ /tmp/dsomod│ spec_job.c   sources, analysis,    │
+ │  tap: phoenix's samples ────┼──-spec.shm─┼─> ring        markers, measurements, │
+ │  picture: copy over plot <──┼────────────┼── 2 images    apps (TG, EMI, VSA)   │
+ │  keys: knobs for the job ───┼────────────┼─> key ring    spec_ui.c  the screen │
+ └─────────────────────────────┘            │ spec_tg.c spec_io.c spec_scpi.c    │
+                                            │ engine: sfft.c spec_dsp.c          │
+ menus (64-spectrum.menu),                  │         spec_meas.c spec_emi.c     │
+ :SPECtrum SCPI, web /api/spec              │         spec_vsa.c                 │
+   └─ write /tmp/dsomod-spec.state ────────>│ reads it on SIGUSR1                │
+   └─ append /tmp/dsomod-spec.cmd  ────────>│ runs the actions                   │
+   <── read /tmp/dsomod-spec.last, .trace ──┤ writes them once a second          │
+                                            └────────────────────────────────────┘
+```
+
+**pspec.c** (in `nograb.so`, inside phoenix) does three small jobs, only while the job runs
+and its heartbeat is fresh (under 3 s old):
+
+* **Tap.** Every frame phoenix draws (`anolis_wave_plot_foregroud`, through `povl.c`), it
+  copies the samples phoenix gave libanolis for CH1 and CH2 into a ring of 4 frames. It
+  copies them with the numbers that place them (segment start and span, dot-space centre
+  and scale). A frame goes into the ring only when the samples changed: a new
+  acquisition.
+* **Picture.** It copies the job's finished RGB565 picture over the plot's frame after
+  phoenix drew its own. phoenix's menus and toasts stay on top, and nothing flickers.
+* **Keys.** A `read()` hook on the front panel's fd takes the knob events the job asked
+  for (a key mask) and queues them for the job. The rest goes to phoenix. When the job
+  stops, or its heartbeat is older than 3 s, every key goes to phoenix again.
+
+**The job** (`dsomod spectrum run --bg`, started by `dsomod spectrum on` or a menu item)
+does all the work. It reads samples, runs the FFT and the applications, draws the screen
+and writes its results. It talks to phoenix through SCPI only for settings it must read
+(time base, V/div, probe, run state). It changes phoenix's settings only for the tracking
+generator and the alias check, and puts them back afterwards.
+
+**The settings** are `KEY=VALUE` lines in `/tmp/dsomod-spec.state`; `dsomod spectrum keys`
+lists them. Menu items, SCPI, the web page and the CLI all write that file and poke the job
+with `SIGUSR1`. One-shot actions (peak, save, tg-start, ...) are lines appended to
+`/tmp/dsomod-spec.cmd`. When the job stops, it keeps the settings in
+`/etc/dsomod/spectrum.conf`.
+
+**The results** go to `/tmp/dsomod-spec.last` (`KEY=VALUE` text: `dsomod spectrum status`,
+`:SPECtrum:RESult?`, `/api/spec`) and `/tmp/dsomod-spec.trace` (binary display traces,
+`/api/spec/trace`), once a second.
+
+## Sources
+
+| Source | What | When it is a valid spectrum |
+|---|---|---|
+| **Live** (default) | the tap: what phoenix reads every frame | only while the screen holds **4000 samples or fewer**. phoenix then reads full-rate samples (FPGA command A1). With more, it reads a compressed 4000-point screen record (A7 at 40K, A5/A3 above). The job sees this, since the screen's rate is below phoenix's sample rate, and shows **NOT VALID: compressed screen record** with `VALID=0` in the results. |
+| **Record** | phoenix's record after Stop (Quick Fetch, `wave.c`) | always: full rate, up to 40K points (High Res reads 4K or 40K records); deeper memory is refused, because a long `DATA:ALL?` holds phoenix's UI. The job re-reads it every 2 s. |
+| **File** | a SigMF (`ri8`, `ri16_le`, `rf32_le`, one channel) or CSV file on the USB stick (`FILE=name`) | as good as the file |
+| **Synthetic** | two tones and noise made by the job | a test signal, labelled SYNTHETIC on screen |
+
+These source facts come from the fpga-re agent's reading of phoenix's acquisition code
+(no timing was measured):
+
+* While running, phoenix never reads more than about 4000 samples per channel per frame.
+* Full deep records exist only from a stopped capture.
+* The dead time between captures is read time, plus phoenix's per-frame processing, plus
+  a frame queue paced by drawing, plus 0.5 s after any settings command. It is not a fixed
+  figure.
+
+The header shows `Acq X / capture Y / duty Z %`: how long one capture lasts and how often
+one arrives, both measured. It makes **no real-time or probability-of-intercept claim**.
+
+## The engine
+
+All of it is plain C on the host and on the scope. It is checked on a PC against NumPy and
+SciPy by `make test-spectrum` (`tests/spectrum`).
+
+* **sfft.c**: dsomod's own fixed-point real FFT, radix-2, Q15 twiddles, block
+  floating point. It is not CMSIS-DSP and not any GPL-3 code (the research looked at those
+  as ideas only). It also has the windows (rect, Hann, Hamming, Blackman, 4-term
+  Blackman-Harris, flat top, Kaiser, Gaussian, Bartlett, Nuttall, Tukey) with their ENBW,
+  coherent gain and scalloping loss.
+* **spec_dsp.c**: Welch power spectra in V² per bin, zoom (a digital down-converter, then a
+  complex FFT), zero span, STFT and the frequency counter.
+* **spec_meas.c**: peaks, channel power, OBW, x dB bandwidth, ACPR, harmonics, noise /
+  SNR / SINAD / SFDR / ENOB, IMD / TOI, phase noise, the spur classifier and the units.
+* **spec_emi.c**: the CISPR 16-like detectors (Gaussian IF, peak, quasi-peak with its
+  charge/discharge and meter, CISPR average).
+* **spec_vsa.c**: the VSA (timing recovery, carrier recovery, equaliser-free fit and the
+  Keysight 89600 metrics).
+
+### Conventions
+
+* Power is **V² rms per bin**, with the window's coherent gain taken out, so a sine of
+  amplitude A reads A²/2 at its peak.
+* RBW = ENBW × fs / segment. The available RBWs are those the record allows: the shortest
+  RBW is about ENBW × fs / samples. The **Spec RBW** menu asks for a value, and the job
+  uses the nearest one it can make. The header always shows the one in use.
+* Units: dBm and W need a reference resistance (`RREF`, 50 Ω). The scope's input is
+  1 MΩ, so the footer asks for a 50 Ω feed-through. dBV, dBmV, dBµV, Vrms and dBFS do not
+  need one. dBFS is relative to a full-scale sine (±127 codes).
+* VBW is a video average (an exponential average of the display trace), labelled
+  "(averaging)". It is not an analog video filter.
+
+## Native and Extended
+
+**Native** is DC up to the model's nominal bandwidth: 100 MHz on DSO2x10, 150 MHz on
+DSO2x15, read from the model. **Extended** (`EXT=1`) reaches fs/2: 500 MHz with one
+channel at 1 GSa/s, 250 MHz with two. Above the nominal bandwidth, the front end's
+response is unknown and nothing is calibrated, so that region is tinted and hatched, the
+header says EXTENDED, and measurements there carry "ext".
+
+## The applications
+
+### Spectrum (APP spectrum)
+
+* **Views** (`VIEW`):
+  * spectrum (up to 4 traces: write, max hold, min hold, average, view);
+  * waterfall;
+  * density;
+  * time (the record);
+  * peak table;
+  * marker table.
+* **Markers:** 8 markers (normal, delta, fixed, noise, band), peak, next peak, marker to
+  centre, a counter, harmonic markers.
+* **Measurements** (`MEAS`), one at a time, with a table under the graph: channel power,
+  OBW, x dB bandwidth, ACPR, harmonics, noise / SNR / SINAD / SFDR / ENOB, IMD / TOI,
+  phase noise and spur search.
+* **Also:** limit lines, a reference trace, software triggers after the capture, zero span,
+  calibration profiles, saving to CSV / JSON / SigMF, the internal spur map and the alias
+  check.
+
+**Density** (priority 1, after Rigol RSA). Each spectrum adds one hit to every pixel
+between the trace's neighbouring points in each column, so the trace is drawn as a line.
+Hits are counted in Q8.8, 256 per hit, in a `uint32_t` per graph pixel, and decay by
+exp(−Δt/τ) on the wall clock, with τ the persistence (`DPERS`, 300 ms by default). With
+`DINF=1` they never decay.
+
+The colour of a pixel comes from its hits as a share of the spectra counted, also decayed.
+The settings are Rigol's: Highest Hue (`DHI`, 80 %) and Lowest Hue (`DLO`, 0 %), Curve
+NonLinearity (`DNL`, 65), and the palette (`PALETTE`: rainbow, warm, cool, thermal,
+viridis, gray, or the theme's colours). The share is first scaled between the lowest and
+highest hue and then raised to the power 10^((50 − NL)/50), so 50 is linear.
+**Spec Auto Scale** (`do dens-auto`) sets the hues from the hits now shown. The colour bar
+is on the left, with the dB scale on the right of the graph.
+
+**Waterfall** (priority 2). Each spectrum becomes one row of display points in 0.5 dB
+steps (`uint8`), relative to the row's own base level (the reference level − 63.75 dB).
+Each row stores its capture's time. When captures were missed, or the time since the last
+row is over 1.5 frame times, the row is marked with a gap line. The top 36 % of the area
+shows the current spectrum, the rest the rows with time labels and a colour bar. The time
+axis is the captures' own; the duty cycle in the header says how much signal time the rows
+hold.
+
+**ACPR and channel power** (priority 3, after Siglent):
+
+* **Channel power** marks the channel with lines and bracket arrows. Its table gives the
+  power and the power density, and the channel bandwidth.
+* **ACPR** marks the main channel and up to three adjacent pairs, and gives a table: main,
+  left and right in dBm and dBc, the main channel bandwidth, the adjacent channel
+  bandwidth and the adjacent channel spacing.
+* A channel that falls outside the displayed range shows "—".
+* When the RBW is wider than 4 % of the channel, the footer says so.
+
+### Tracking generator (APP tg, priority 4)
+
+The scope's signal generator steps a sine over `TGSTART`..`TGSTOP` (`TGPTS` points, log
+or linear). CH1 measures the generator's output at the DUT's input, CH2 the DUT's output.
+Each point:
+
+1. Set the generator.
+2. Set the time base so the record holds about 14 periods.
+3. Wait for a settled capture.
+4. Measure both tones with a windowed single-bin DFT.
+5. Keep CH2 within 2 to 7 divisions by changing its V/div, and repeat if needed.
+
+The gain is 20·log10(A2/A1), or CH2 against the generator's set level (`TGMODE ch2`).
+Phase is CH2 − CH1.
+
+**Normalize** (Wave Gen > Track Gen Thru, `do tg-norm`) stores a sweep made with a cable
+in place of the DUT. Later sweeps are shown relative to it. A limit table (`LIMIT=1`,
+`/etc/dsomod/spectrum-limit.csv` in dB) gives a Pass/Fail table with the number of points,
+the passes and the ratio. The results give the insertion loss or gain at the maximum and
+the −3 dB bandwidth, interpolated in log f.
+
+phoenix's settings (acquisition, channels, time base, trigger, generator) are saved before
+the sweep and put back by Stop or by leaving the app. Points that would need scan mode
+(below about 5/(14 × 50 ms)) are skipped and marked.
+
+### EMI pre-scan (APP emi, priority 5)
+
+**This is pre-compliance only. It is not a CISPR 16-1-1 receiver,** and the screen says so
+under the table.
+
+* **Bands** (`EMI`): A (9–150 kHz, 200 Hz), B (0.15–30 MHz, 9 kHz), C/D (30–1000 MHz,
+  120 kHz).
+* **Measurement:**
+  1. A Gaussian window (σ = segment/8) whose −6 dB width matches the band's RBW.
+  2. A peak-hold trace and a CISPR-average-like trace (the average of the magnitude).
+  3. The signal table: the peaks above the limit − margin (`EMIMARGIN`, 6 dB).
+  4. For each signal in turn, the quasi-peak and CISPR-average detectors on the signal's
+     envelope, made by the Gaussian IF of spec_emi.c.
+* **When QP and CAvg are shown.** A quasi-peak meter settles over hundreds of milliseconds,
+  and one record is at most about 0.8 s. QP and CAvg are shown only when the record holds
+  **at least 20 repetitions** of the envelope, or the envelope is a steady carrier. Otherwise
+  the table says "not measured: record too short" with the reason.
+* **Limits** (`EMILIM`): class B or class A conducted presets, or a file. The presets are
+  the values commonly quoted for CISPR 32 / EN 55032; check them against the standard
+  that applies.
+* **Display:**
+  * the table shows a Δ to the limit, in red when over;
+  * a V marker sits on the selected signal;
+  * a bar meter shows peak, QP and average;
+  * the level knob selects the signal.
+* **Units and record length:**
+  * The unit is dBµV, and a 50 Ω feed-through after the LISN is needed. **Never connect
+    the scope to mains.**
+  * The live 4K record cannot make a 9 kHz RBW. The footer gives the record length band B
+    needs (8 × 0.3748 × fs / 9 kHz samples) and suggests Source: Record.
+
+### Vector signal analyzer (APP vsa, priority 6)
+
+* **What it analyses.** It runs on whatever record the source gives, at most 64K samples
+  (`SPEC_VSA_MAXN`).
+* **Formats** (`VFMT`): BPSK, QPSK, 8PSK and 16QAM, with root-raised-cosine shaping (`VALPHA`).
+* **Signal:**
+  * the symbol rate is `VRATE`;
+  * the carrier is `VFC` (0: found from the spectrum).
+* **The run.** At most once a second, the job:
+  1. down-converts the record;
+  2. finds the timing (Oerder–Meyr) and the carrier (M-th power);
+  3. fits the ideal constellation (a widely linear least-squares fit, for I/Q gain and
+     quadrature errors);
+  4. computes the metrics, with Keysight 89600 definitions: EVM rms and peak, magnitude
+     error, phase error, frequency error, clock error, I/Q offset, MER, quadrature error,
+     gain imbalance and Rho.
+* **The screen** has four panes: the constellation, the I/Q vector, the eye and the
+  spectrum. The metrics and a symbol table (hex) are beside them.
+* **Lock check.** The result counts only with at least 100 symbols, EVM ≤ 30 %, and (PSK)
+  phase error ≤ 10°. Otherwise the screen shows **not synchronised** with the reason, and
+  no metrics. Before the run, the job also checks that fs ≥ 4 × the symbol rate and
+  that the record holds 100 symbols.
+
+The record must hold enough symbols at a sample rate that is not too low. The time bases
+at which it does (1 channel; fs = points / (16 × time/div), at most 1 GSa/s up to 40K and
+250 MSa/s above; the window holds at most 64K samples):
+
+| Symbol rate | 4K (live) | 40K (Record) | 400K (Record, 64K analysed; Record refuses > 40K now) |
+|---|---|---|---|
+| 10 kBd | 1 ms – 5 ms | 1 ms – 50 ms | 5 ms – 50 ms |
+| 50 kBd | 200 µs – 1 ms | 200 µs – 10 ms | 1 ms – 50 ms |
+| 100 kBd | 100 µs – 500 µs | 100 µs – 5 ms | 500 µs – 50 ms |
+| 250 kBd | 50 µs – 200 µs | 50 µs – 2 ms | 200 µs – 20 ms |
+| 1 MBd | 10 µs – 50 µs | 10 µs – 500 µs | up to 5 ms |
+| 3.125 MBd | 2 µs – 10 µs | up to 200 µs | up to 2 ms |
+| 10 MBd | 1 µs – 5 µs | up to 50 µs | up to 500 µs |
+
+With 4K the record holds 100 to 800 symbols, enough for the lock check but a coarse EVM.
+Use 40K (Stop + Source Record) for a steadier figure. Two channels halve the top sample
+rate.
+
+## Keys while the spectrum is shown
+
+| Key | Spectrum app | Other apps |
+|---|---|---|
+| Time base knob | span (1-2-5) | phoenix's own (TG: not used) |
+| Time base push | full span | — |
+| Horizontal position | centre | — |
+| CH1/CH2 scale | dB/div | dB/div |
+| CH1/CH2 position | reference level | reference level |
+| CH1 position push | peak to the reference level | — |
+| Level knob | the active marker | EMI: the selected signal |
+| Level push | marker to the peak | — |
+| Auto | auto tune (the strongest signal) | — |
+
+Every other key, and every menu, stays phoenix's.
+
+## Menus
+
+`mods/60-dsomod/rootfs/usr/share/dsomod/menu.d/64-spectrum.menu` holds every item, all with
+`feature = SPECTRUM`:
+
+* Apps > Spectrum; Math > Spectrum (both Math menus);
+* Math (FFT) > Spec App, Spec View;
+* Acquire > Spec RBW, Spec Window, Spec Average, Spec Source;
+* Measure > Spec Meas, Spec Peak, Spec Next Peak, Spec Unit;
+* Display > Spec Palette, Spec Persist, Spec Pers Inf, Spec Auto Scale;
+* Wave Gen > Track Gen Sweep, Track Gen Thru, Track Gen Stop;
+* Save/Recall > Save Spectrum, Save SigMF.
+
+They only write the state file or queue an action, so they return at once and never use
+SCPI ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#what-the-command-must-do)).
+
+## Decisions
+
+Each decision was taken by the implementing agent (the user asked for decisions, not
+questions) and is recorded here.
+
+1. **Priority order.** After the core FFT and display: Density, Waterfall, ACPR/Channel
+   Power, Tracking Generator, EMI, VSA, then the rest. This is the user's order.
+2. **One job, outside phoenix.** All the computing runs in a separate process. nograb.so
+   only copies (samples in, picture out, keys). A crash or a slow FFT cannot hang
+   phoenix's UI, and the job can be killed at any time.
+3. **The picture goes into phoenix's frame, not over the framebuffer.** It does not
+   flicker, phoenix's menus and toasts stay on top, and it costs one memcpy of the plot
+   per frame.
+4. **Own fixed-point FFT.** The CPU has no FPU. A Q15 radix-2 FFT with block floating
+   point is fast enough (`dsomod spectrum bench` measures it on the CPU it runs on).
+   CMSIS-DSP (Apache-2.0) and GPL-3 code were only read for ideas; nothing was copied.
+5. **Compressed screen records are not spectra.** While running, phoenix reads full-rate
+   samples only when the screen holds at most 4000. The job flags anything else as NOT
+   VALID instead of showing a misleading spectrum.
+6. **No real-time claim.** The duty cycle (capture time / time between captures) is shown
+   instead.
+7. **Density: Q8.8 counts with an exponential decay on the wall clock.** The research
+   suggested `uint16` Q8.8. A `uint32` was used: a 770 × 400 graph is 1.2 MB, which fits,
+   and infinite persistence then cannot overflow in practice. The decay follows Rigol's
+   persistence time, not a spectrum count.
+8. **Waterfall: `uint8` rows of 0.5 dB steps, with a time stamp per row and gap marks.**
+   256 rows of 800 points is 200 KB.
+9. **EMI QP/CAvg only with ≥ 20 repetitions in the record, or a steady envelope.**
+   Otherwise the table says "not measured: record too short". Pre-compliance only.
+10. **VSA runs natively, capped at 64K samples, with a lock check.** The research said
+    ≥ 400K-point records would be needed for a full VSA. dsomod analyses what the record
+    gives and shows "not synchronised" when the lock check fails. The table above says
+    which symbol rates and time bases work.
+11. **Tracking generator: one point per settled capture.** Its points per second are
+    emulator figures only. It keeps 2 to 7 divisions on CH2 by changing V/div, and
+    skips points that would need scan mode.
+12. **Settings are one flat `KEY=VALUE` table.** Menu items, SCPI, the web page and the
+    CLI share it, so a key added to `spec.c`'s table is everywhere at once.
+13. **Menu commands never wait.** They write a file and send a signal, because phoenix
+    runs them on its UI thread with a 3 s limit.
+14. **SCPI `:SPECtrum`.** It goes through `scpi_call()` next to the plugins' `:PLUGin`, so
+    port 5025, the web page's SCPI box and `dsomod scpi` all have it. The SCPI password
+    filter runs first: over port 5025 the commands need the password when one is set.
+15. **The trace file for the web page is binary** (float32 levels in the display unit), so
+    a 2 Hz poll costs little. It is rewritten with a rename, so a reader never sees half a
+    file.
+16. **EMI limit presets are a guide.** Class A/B conducted values as commonly quoted,
+    150 kHz–30 MHz only. Band A and the radiated bands have no preset; a limit file
+    covers them.
+17. **Demodulation stays in the web Analyzer's SDR row** (AM/FM/USB/LSB, experimental
+    feature SDR) for now. The spectrum's marker frequency is what to tune it to. A native
+    demodulator to WAV was left for later.
