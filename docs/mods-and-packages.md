@@ -119,6 +119,12 @@ kernel package needs (`/etc/dsomod/kernel`, `kernel_orig.uImage`, `kernel_instal
 - User settings must survive a reinstall. Do not put them in `rootfs/`; create them in
   `install.sh` only when they are missing. `60-dsomod` does this with `dsomod.conf` and
   `oc.conf`.
+- To change a system file (`/etc/inittab`, `/etc/mdev.conf`, `/etc/passwd`,
+  `/etc/shadow`), write `FILE.new` (start it with `cp -p FILE FILE.new` to keep the mode),
+  check it, sync, then rename it: the `put_file` function in `10-usb-console/install.sh`
+  does this. Never `sed -i` or `>>` a boot file: after a power cut it can be empty
+  ([RECOVERY.md](RECOVERY.md), U8 and B4). `tests/safety/sysfiles_test.sh` tests the mods
+  that do it.
 - Programs that start at boot go in `/etc/init.d/` as `S<NN>name.sh`.
 - Programs must be built for the scope: ARMv5TE (ARM926EJ-S), soft float. The scope has
   glibc 2.23; a static binary avoids library mismatches. `src/dsomod/Makefile` shows the

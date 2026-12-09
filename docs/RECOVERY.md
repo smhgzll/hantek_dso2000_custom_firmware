@@ -342,7 +342,7 @@ safety work). The [test results](#worst-case-tests) are at the end.
 | U5 | Power cut while the restore package writes the kernel or (in development) the device tree | as U1 | as U1. **FEL** | **done** for the kernel, as U1; not for the device tree. Test (item 6) |
 | U6 | The boot loader partition | | Prevented: no dsomod code writes `mtd0` | none |
 | U7 | UBIFS damaged by a power cut | UBIFS recovers its journal at the next mount | Prevented by UBIFS. Single files can still come back empty: see B4 | none |
-| U8 | `/etc/inittab` emptied by a power cut. `10-usb-console`'s install and uninstall edit it with `sed -i`, and `dsomod usbport` rewrites it. Neither syncs the new file before the rename | init runs nothing: no phoenix, no console. UBIFS writes file data some seconds after the rename, so a cut in that window can leave an empty file | Not prevented. **UART** (`init=/bin/sh`) or **FEL** | Sync before every rename of a boot file; check the new file before the rename (item 4) |
+| U8 | `/etc/inittab` emptied by a power cut. `10-usb-console`'s install and uninstall edit it with `sed -i`, and `dsomod usbport` rewrites it. Neither syncs the new file before the rename | init runs nothing: no phoenix, no console. UBIFS writes file data some seconds after the rename, so a cut in that window can leave an empty file | Not prevented. **UART** (`init=/bin/sh`) or **FEL** | **Done**: `10-usb-console`'s install and uninstall write a new `inittab`, check that it still has its `::sysinit:` lines, sync it, then rename it; `dsomod usbport` syncs its new file before the rename. Test: `tests/safety/sysfiles_test.sh` |
 | U9 | A kernel panic while the scope runs | `kernel.panic` is 0: the scope stops until it is switched off | Power-cycle. **No tools** | **Done**: `HWWD=1` in `dsomod.conf` reboots 10 s after a panic, but not when all mods are off, so a panic at every start cannot become a reboot loop; the boot counter counts those starts ([the watchdogs](#the-watchdogs)) |
 
 ### Boots, but no usable phoenix
@@ -352,7 +352,7 @@ safety work). The [test results](#worst-case-tests) are at the end.
 | B1 | Power cut during the official firmware step of the main package. Hantek's `do_update.sh` copies phoenix, `libanolis.so`, the resources and the FPGA bitstream over the old files with `cp` | Half-written files: phoenix crashes, or the FPGA does not load and no key works | Not prevented, even when the same files are already installed. **Console** (run the package's steps by hand) or **FEL** | Skip files that are already identical; write the others under a temporary name, sync, then rename; finish an interrupted switch at the next boot (item 4) |
 | B2 | Power cut while the mods are unpacked (`tar` over `/usr/bin/dsomod`, `nograb.so`, init scripts) | A half-written `nograb.so` can crash phoenix when it loads; a half-written init script can fail | Not prevented. The watchdog's safe mode still loads `nograb.so`, so it cannot help. **Console** | **Done**: [safe mode](#safe-mode-and-the-boot-menu) starts phoenix without `nograb.so`, by hand or after 3 failed starts. Planned: staging and rename (item 4) |
 | B3 | Power cut while `60-dsomod/install.sh` or `uninstall.sh` rewrites `/dso/app/app` (new file, then `mv`, no sync before the `mv`) | An empty `/dso/app/app`: phoenix never starts | Not prevented. **Console** or **FEL** | **Done**: `install.sh` and `uninstall.sh` sync the new file before the rename and check it first (`sh -n`); the original is kept as `/etc/dsomod/app.orig`; `S04dsomod-boot.sh` puts it back if `/dso/app/app` is empty or cut short. Power-cut test: item 6 |
-| B4 | Other files replaced by rename without a sync first: `/etc/mdev.conf` (70-network), `/etc/passwd` and `/etc/shadow` (70-network uninstall), dsomod's settings (`conf_save` syncs only after the rename) | The file can be empty after a cut. Empty `mdev.conf`: no USB stick; empty `passwd`: no console login | Not prevented. **Console**, or the uninstall package | Sync first (item 4) |
+| B4 | Other files replaced by rename without a sync first: `/etc/mdev.conf` (70-network), `/etc/passwd` and `/etc/shadow` (70-network uninstall), dsomod's settings (`conf_save` syncs only after the rename) | The file can be empty after a cut. Empty `mdev.conf`: no USB stick; empty `passwd`: no console login | Not prevented. **Console**, or the uninstall package | **Done**: `mdev.conf`, `passwd` and `shadow` the same way, each checked for its own content first (a `root` line, the `70-network` rule); dsomod's settings are synced before the rename (`conf_save`) |
 | B5 | `nograb.so` crashes when phoenix loads it, or in a hook | phoenix dies | Detected: the watchdog restarts phoenix. After 2 quick deaths it starts it with the hooks off (`nograb.so` still loaded). **Console** | **Done**: after 4 the [watchdog](#the-watchdogs) goes to safe mode at once (no `nograb.so`); the boot counter starts the scope in safe mode after 3 failed starts; safe mode by hand |
 | B6 | phoenix crashes again and again (stock phoenix, for example damaged UI settings) | as B5 | Detected, then given up. Reset the UI settings: `dsomod_menu` stick file → Tools → Reset scope UI settings, or the factory reset daemon. **No tools** | **Done**: boot menu F5 (Reset scope UI settings), no stick needed. Planned: also in the dsomod menu (item 5) |
 | B7 | phoenix hangs: still running, but no longer draws or reads keys | | Not detected. Power-cycle. **No tools** | **Done**: the [watchdog](#the-watchdogs) sees a main thread that has not worked for `HANG_SECS` (60 s), ends phoenix and restarts it; hangs count as failures (hooks off, then safe mode). Tested in the emulator with `SIGSTOP` |
@@ -364,7 +364,7 @@ safety work). The [test results](#worst-case-tests) are at the end.
 | B13 | The USB stick is pulled during a write | The stick's FAT file system can be damaged; the scope's flash is not touched. The Update menu copies the package to `/dso/var/run` before it runs it. A restore reads the backup while it writes | Install: prevented. Restore: a half-done restore (FAILED) is possible; the copy made before it is on the stick. **No tools** if phoenix still runs | Test (item 6) |
 | B14 | A package for another model | dsomod's packages hold the same phoenix 20250418 for the DSO2C10, 2C15, 2D10 and 2D15. A `dso3kb_` package built for a different Hantek series would replace phoenix and the FPGA bitstream | dsomod's installer checks nothing. Other people's packages: phoenix's Update runs any `dso3kb_*.upk`. **Console** or **FEL** | The installer refuses a board that is not a suniv DSO2000 (device tree, partitions, model) (item 4). Other people's packages: not covered |
 | B15 | Two installers at once | phoenix's Update menu runs one package at a time, and the dsomod menu stops phoenix before restore or gencal. Package scripts started by hand from a console are not locked against each other | Not prevented, but needs a console to happen | A lock in the install and uninstall scripts and in the recovery commands (item 4) |
-| B16 | Power cut during the uninstall package | as B3, B4 and U8 (`/dso/app/app`, `/etc/inittab`, `/etc/mdev.conf`, `/etc/passwd`) | as there | as there (item 4) |
+| B16 | Power cut during the uninstall package | as B3, B4 and U8 (`/dso/app/app`, `/etc/inittab`, `/etc/mdev.conf`, `/etc/passwd`) | as there | **Done** for the files as B3, B4 and U8; the font mod keeps its synced stock copy and never puts back an empty one. Power-cut test: goal 1.6 of the [roadmap](ROADMAP.md#goals-by-priority) |
 | B17 | Power cut during the restore package | `settings`, `identity`, `calibration`: half-written files in `/cache` or `/data`; `app`: as B1; `eeprom`: only differing bytes are written, and the serial number bytes do not differ for this scope, so a second run is allowed; `kernel`: as U1 | Run the restore again (the copy made before it is on the stick). **No tools** while phoenix runs; `app`: **Console** | none (the packages agent's files) |
 | B18 | Power cut during the gencal package | A half-written `/cache/dds_calbration.dat` or EEPROM bytes 0xDC..0xEF: the generator's level is wrong | Run gencal again. **No tools** | none |
 | B19 | Power cut during the backup package | The backup only reads the scope | Prevented | none |
@@ -391,4 +391,18 @@ safety work). The [test results](#worst-case-tests) are at the end.
 
 ## Worst-case tests
 
-Planned in item 6; the results go here.
+The power-cut tests of the boot guard are in `tests/safety/safety.py`. More are goal 1.6
+of the [roadmap](ROADMAP.md#goals-by-priority); the results go here.
+
+### The mods' edits of system files
+
+`tests/safety/sysfiles_test.sh` runs the real install and uninstall scripts of
+`10-usb-console`, `70-network` and `40-small-english-font` with every path moved under a
+temporary folder. It checks that each file is changed as it should be and keeps its
+mode, that no `.new` file is left, that a second install changes nothing, and that an
+edit is refused when the result would be wrong: an `inittab` without its `::sysinit:`
+lines, or an empty stock font copy.
+
+**Tested on the PC and in the emulator (BusyBox), 2026-12-09:** 19 of 19 checks pass. The
+scripts from before this change fail two of them (a damaged `inittab` is replaced; an
+empty font copy is put back).
