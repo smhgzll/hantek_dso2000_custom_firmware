@@ -39,6 +39,7 @@ $(OUT)/dsomod: $(OBJS)
 # protector / fortify, so it only needs old symbols (syscall, dl_iterate_phdr
 # @GLIBC_2.4) from libc. -marm: phook.c patches a jump into ARM code.
 SHIM_SRCS := nograb.c phook.c pscpi.c menuext.c povl.c ptheme.c pwave.c ptext.c pdraw.c pui.c pnet.c
+SHIM_SRCS += pspec.c
 $(OUT)/nograb.so: $(SHIM_SRCS) overlay.h font8x16.h theme.h dfonts.h pdraw.h | $(OUT)
 	$(CC) -O2 -Wall -Wextra -march=armv5te -marm -mfloat-abi=soft -fPIC -shared \
 	  -fno-stack-protector -U_FORTIFY_SOURCE -nostartfiles -o $@ $(SHIM_SRCS)

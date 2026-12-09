@@ -31,6 +31,8 @@
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 int phook_in_phoenix(void) HIDDEN;
 uint16_t phook_rgb565(uint32_t rgb) HIDDEN;
+/* povlui.c: a panel in the display theme's style (0: not drawn, draw it here) */
+int povl_styled(uint16_t *pix, int w, int h, const ovl_panel_t *p) __attribute__((weak)) HIDDEN;
 
 typedef int (*fg_t)(void *);
 
@@ -263,11 +265,13 @@ static void overlay_draw(void *plot)
     for (int k = 0; k < OVL_PANELS; k++)
         if (live >> k & 1) {
             uint32_t seq = o->panel[k].seq;
-            if (!(seq & 1)) draw_panel(&s, &o->panel[k]);
+            if (!(seq & 1) && !(povl_styled && povl_styled(s.pix, s.w, s.h, &o->panel[k])))
+                draw_panel(&s, &o->panel[k]);
         }
 }
 
 void theme_fx(void *plot) HIDDEN;
+void pspec_frame(void *plot) HIDDEN;
 
 int anolis_wave_plot_foregroud(void *plot)
 {
@@ -276,6 +280,7 @@ int anolis_wave_plot_foregroud(void *plot)
     int r = A.fg ? A.fg(plot) : -1;
     static int once;
     if (!once++) dlog(phook_in_phoenix() ? "foregroud hook active" : "foregroud hook off (not phoenix 20250418)", 0, 0);
+    if (plot && phook_in_phoenix() && api()) pspec_frame(plot);   /* pspec.c: the spectrum screen */
     if (plot && phook_in_phoenix()) overlay_draw(plot);
     return r;
 }
