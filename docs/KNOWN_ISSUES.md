@@ -250,6 +250,9 @@ on a real scope is not known ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#defects-in-p
 * The decoder trigger's source and polarity fields overlap in one register.
 * The burst count sent to the FPGA is cut to 16 bits.
 * The pattern trigger never clears CH4's top bit (no effect on two-channel scopes).
+* The ADC self-test's pattern writes send nothing to the FPGA.
+* The FPGA's configuration driver (`spi-fpga-tn652.ko`) uses a null pointer when the
+  bitstream file is missing, so a damaged `/dso` can also crash the kernel at boot.
 
 ## For developers
 

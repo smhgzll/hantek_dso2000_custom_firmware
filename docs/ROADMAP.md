@@ -192,4 +192,5 @@ Done in the emulator so far; real-scope tests are left for all of it.
 | Network security | done: `NET_ALLOW` address list for the web page, SCPI and SSH, optional SCPI password, optional HTTPS ([SECURITY.md](SECURITY.md)); left: a real firewall (needs a kernel package with netfilter) |
 | Web page | done: Logger tab; in the Logic tab a live view and CAN, LIN, DMX512, 1-Wire, I2S/TDM, Manchester and PWM decoders ([WEB_ANALYZER.md](WEB_ANALYZER.md)), HTTPS ([WEB_API.md](WEB_API.md#https)) |
 | Boot splash | done: dsomod's picture before phoenix, in the theme's colours ([SPLASH.md](SPLASH.md)); not planned: pictures in U-Boot or the kernel (riskiest writes) |
+| FPGA interface | documented from phoenix's and the drivers' code ([FPGA_INTERFACE.md](FPGA_INTERFACE.md), [ACQUISITION.md](ACQUISITION.md)); dsomod reaches the FPGA only through phoenix. Not planned: driving the FPGA directly (a faster read loop would clash with phoenix's own transfers), decoding the bitstream (Project Apicula gives only an unnamed netlist; weeks of tracing) |
 | Recovery | done: brick-risk audit ([RECOVERY.md](RECOVERY.md)); left: boot counter, safe mode at boot, worst-case tests |
