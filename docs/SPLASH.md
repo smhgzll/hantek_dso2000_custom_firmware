@@ -35,6 +35,10 @@ screens"):
 | 4 | the dsomod splash | `S05dsomod-splash.sh`, early in rcS |
 | 5 | phoenix | `S31local.sh` |
 
+The same picture is shown when the dsomod menu closes ("Restarting…" or "Starting the
+oscilloscope…") until the reboot or phoenix takes the screen
+([OWN_SCREENS.md](OWN_SCREENS.md)).
+
 With the "no mods" boot level (`/tmp/dsomod-nomods`, made by `S04dsomod-boot.sh`) the
 splash is not drawn. In safe mode (`/tmp/dsomod-safeboot`) the bottom line says
 "SAFE MODE:" and the reason, and how to leave safe mode.

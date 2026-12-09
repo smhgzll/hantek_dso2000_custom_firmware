@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,24 +19,91 @@
 #include <sys/wait.h>
 #include <linux/input.h>
 
-/* palette and ui_t: ui.h */
+/* palette and ui_t: ui.h. The screens follow the display theme in use
+ * (uitheme.c): its colours, its corner radius, and anti-aliased Inter text
+ * (fb.c). Positions are those of the 8x16 font's cells as before, so
+ * la_ui.c's screen, which shares frame() and body_y(), still fits. */
 
 /* layout helpers ---------------------------------------------------------*/
 static int S(ui_t *u) { return u->fb.w >= 640 ? 2 : 1; }      /* text scale */
 static int LH(ui_t *u) { return FONT_H * S(u) + 8; }          /* line height */
+static int g_lh;                                               /* list(): its row height */
+
+static int radius(int max)
+{
+    int r = ui_theme()->radius;
+    return r > max ? max : r;
+}
+
+/* text where the 8x16 font's cell of this scale has its top left corner at
+ * x, y; '\n' starts a new line. Returns the x after the last line. */
+static int T(ui_t *u, int x, int y, const char *s, uint32_t c, int scale)
+{
+    int face = scale >= 2 ? DFACE_UI25 : DFACE_UI15;
+    int base = scale >= 2 ? 24 : 13, step = scale >= 2 ? 28 : FONT_H;
+    char line[256];
+    int xe = x;
+    for (;;) {
+        size_t n = strcspn(s, "\n");
+        snprintf(line, sizeof line, "%.*s", (int)n, s);
+        xe = x + fb_atext(&u->fb, face, x, y + base, line, c);
+        if (!s[n]) break;
+        s += n + 1;
+        y += step;
+    }
+    return xe;
+}
+
+static int Tf(ui_t *u, int x, int y, uint32_t c, int scale, const char *fmt, ...) __attribute__((format(printf, 6, 7)));
+static int Tf(ui_t *u, int x, int y, uint32_t c, int scale, const char *fmt, ...)
+{
+    char b[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    return T(u, x, y, b, c, scale);
+}
+
+/* a card: the theme's panel, rounded, a hairline border */
+static void card(ui_t *u, int x, int y, int w, int h)
+{
+    const uitheme_t *t = ui_theme();
+    fb_rrect(&u->fb, x, y, w, h, radius(12), ui_mix(t->c[TC_PANEL_HI], t->c[TC_PANEL], 150), t->c[TC_PANEL], 240);
+    fb_rrect_line(&u->fb, x, y, w, h, radius(12), ui_mix(t->c[TC_PANEL_HI], t->c[TC_ACCENT], 50), 200);
+}
+
+/* dsomod's mark, as in the status bar: the pulse, 22 x 12 at x, y */
+static void pulse(ui_t *u, int x, int y, uint32_t c)
+{
+    static const int P[12] = { 0, 192, 80, 192, 80, 16, 208, 16, 208, 192, 336, 192 };
+    int q[12];
+    for (int i = 0; i < 12; i += 2) { q[i] = P[i] + x * 16; q[i + 1] = P[i + 1] + y * 16; }
+    fb_poly(&u->fb, q, 6, 32, c, 256);
+}
+
+static int footer_h(ui_t *u) { (void)u; return FONT_H + 12; }
 
 static void frame(ui_t *u, const char *title, const char *footer)
 {
     fb_t *f = &u->fb;
-    fb_fill(f, 0, 0, f->w, f->h, C_BG);
-    fb_fill(f, 0, 0, f->w, FONT_H * S(u) + 16, C_PANEL);
-    fb_text(f, 12, 8, title, C_TITLE, S(u));
-    char v[48]; snprintf(v, sizeof v, "dsomod %s%s", DSOMOD_VERSION, oc_hw_ok() ? "" : " [EMU]");
-    fb_text(f, f->w - 12 - (int)strlen(v) * FONT_W, 8 + (FONT_H * S(u) - FONT_H) / 2, v, C_DIM, 1);
-    fb_fill(f, 0, FONT_H * S(u) + 16, f->w, 2, C_TITLE);
+    const uitheme_t *t = ui_theme();
+    const uint32_t *c = t->c;
+    int th = FONT_H * S(u) + 16;
+    fb_vgrad(f, 0, 0, f->w, f->h, c[TC_BG], c[TC_BG2]);
+    /* the title bar: as phoenix's status bar in the theme */
+    fb_vgrad(f, 0, 0, f->w, th, ui_mix(c[TC_SCREEN], c[TC_PANEL_HI], 150), c[TC_SCREEN]);
+    pulse(u, 14, th / 2 - 6, c[TC_ACCENT]);
+    int face = S(u) >= 2 ? DFACE_UI25 : DFACE_UI15;
+    fb_atext(f, face, 46, th / 2 + (S(u) >= 2 ? 8 : 5), title, c[TC_TEXT]);
+    char v[48]; snprintf(v, sizeof v, "dsomod %s%s", DSOMOD_VERSION, oc_hw_ok() ? "" : "  EMULATOR");
+    fb_atext(f, DFACE_UI12, f->w - 14 - fb_atext_w(DFACE_UI12, v), th / 2 + 4, v, ui_readable(c[TC_TEXT_DIM], c[TC_SCREEN]));
+    fb_fill(f, 0, th, f->w, 2, c[TC_ACCENT]);
     if (footer) {
-        fb_fill(f, 0, f->h - FONT_H - 12, f->w, FONT_H + 12, C_PANEL);
-        fb_text(f, 12, f->h - FONT_H - 6, footer, C_DIM, 1);
+        int fh = footer_h(u), fy = f->h - fh;
+        fb_vgrad(f, 0, fy, f->w, fh, c[TC_SCREEN], ui_mix(c[TC_SCREEN], c[TC_PANEL_HI], 110));
+        fb_fill(f, 0, fy, f->w, 1, ui_mix(c[TC_PANEL_HI], c[TC_ACCENT], 60));
+        fb_atext(f, DFACE_UI15, 14, fy + fh / 2 + 5, footer, ui_readable(c[TC_TEXT_DIM], c[TC_SCREEN]));
     }
 }
 
@@ -70,33 +138,80 @@ static int list(ui_t *u, const char *title, item_t *it, int n, int *sel, int *ad
     for (;;) {
         frame(u, title, HINT(u, "UP/DOWN: select   LEFT/RIGHT: change   OK: enter   BACK: return",
                                 "V0 knob: select   H-POS knob: change   V0 push: enter   MENU: back"));
-        int y = body_y(u), lw = list_w ? list_w : u->fb.w - 24;
-        for (int i = 0; i < n; i++) {
+        const uitheme_t *t = ui_theme();
+        const uint32_t *c = t->c;
+        fb_t *f = &u->fb;
+        int y0 = body_y(u), lw = list_w ? list_w : f->w - 24;
+        int avail = f->h - footer_h(u) - 8 - (y0 - 6);
+        /* rows of LH (40 px on the LCD), closer when many; a window that
+         * follows the selection when they do not fit */
+        int lh = LH(u), shown = n;
+        if (n * lh > avail) lh = avail / n;
+        if (lh < 26) { lh = 26; shown = avail / lh; }
+        g_lh = lh;
+        int first = 0;
+        if (shown < n) {
+            first = *sel - shown / 2;
+            if (first < 0) first = 0;
+            if (first > n - shown) first = n - shown;
+        }
+        int big = S(u) >= 2 && lh >= 34;
+        int lf = big ? DFACE_UI25 : DFACE_UI18, vf = big ? DFACE_UI18 : DFACE_UI15;
+        for (int k = 0; k < shown; k++) {
+            int i = first + k, y = y0 - 6 + k * lh, h = lh - 4;
             int selc = i == *sel;
-            if (selc) fb_fill(&u->fb, 8, y - 4, lw, LH(u), C_SEL_BG);
+            uint32_t text = c[TC_TEXT];
+            if (selc) {
+                fb_rrect(f, 8, y, lw, h, radius(10), ui_mix(c[TC_PANEL_HI], c[TC_ACCENT], 120),
+                         ui_mix(c[TC_PANEL], c[TC_ACCENT], 90), 256);
+                fb_rrect_line(f, 8, y, lw, h, radius(10), c[TC_ACCENT], 256);
+                fb_rrect_line(f, 9, y + 1, lw - 2, h - 2, radius(10) - 1, ui_mix(c[TC_ACCENT], 0xffffff, 90), 90);
+                fb_fill(f, 8 + 4, y + h / 4, 3, h / 2, c[TC_ACCENT]);
+                text = ui_luma(ui_mix(c[TC_PANEL_HI], c[TC_ACCENT], 105)) > 150 ? c[TC_FIELD_TEXT] : (t->light ? c[TC_TEXT] : 0xffffff);
+            } else {
+                fb_rrect(f, 8, y, lw, h, radius(10), ui_mix(c[TC_PANEL_HI], c[TC_PANEL], 110), c[TC_PANEL], 200);
+            }
+            int base = y + h / 2 + (big ? 8 : 6);
             char lab[64];
             snprintf(lab, sizeof lab, "%s", it[i].label);
+            int lab_max = lw - 40;
             if (it[i].value[0]) {
-                char b[48];
-                snprintf(b, sizeof b, it[i].adjustable ? "< %s >" : "%s", it[i].value);
-                /* a long label + value: value in small text, then shorten the label */
-                int vs = S(u), lab_end = 20 + (int)strlen(lab) * FONT_W * S(u);
-                int x = 8 + lw - 12 - (int)strlen(b) * FONT_W * vs;
-                if (x < lab_end + FONT_W && vs > 1) {
-                    vs = 1;
-                    x = 8 + lw - 12 - (int)strlen(b) * FONT_W;
+                /* the value at the right, in a pill; < > marks when it can change */
+                int vw = fb_atext_w(vf, it[i].value), pw = vw + (it[i].adjustable ? 40 : 18);
+                int ph = h - 10, px = 8 + lw - 8 - pw, py = y + 5;
+                uint32_t vc = it[i].vcolor ? it[i].vcolor : C_CYAN;
+                if (selc) vc = text;
+                else vc = ui_readable(vc, c[TC_PANEL]);
+                fb_rrect(f, px, py, pw, ph, ph / 2 > radius(10) ? radius(10) : ph / 2,
+                         ui_mix(c[TC_BG], c[TC_PANEL], 80), ui_mix(c[TC_BG], c[TC_PANEL], 80), selc ? 110 : 200);
+                int vx = px + (pw - vw) / 2;
+                fb_atext(f, vf, vx, py + ph / 2 + (big ? 6 : 5), it[i].value, vc);
+                if (it[i].adjustable) {
+                    int my = (py + ph / 2) * 16, d = 64;
+                    int l[6] = { (px + 14) * 16, my - d, (px + 10) * 16, my, (px + 14) * 16, my + d };
+                    int r[6] = { (px + pw - 14) * 16, my - d, (px + pw - 10) * 16, my, (px + pw - 14) * 16, my + d };
+                    fb_poly(f, l, 3, 28, vc, 220);
+                    fb_poly(f, r, 3, 28, vc, 220);
                 }
-                int fit = (x - FONT_W - 20) / (FONT_W * S(u));
-                if (fit < 1) fit = 1;
-                if ((int)strlen(lab) > fit && fit < (int)sizeof lab) {
-                    lab[fit] = 0;
-                    if (fit > 1) lab[fit - 1] = '~';
-                }
-                fb_text(&u->fb, x, y + (FONT_H * S(u) - FONT_H * vs) / 2, b,
-                        selc ? C_SEL_FG : (it[i].vcolor ? it[i].vcolor : C_CYAN), vs);
+                lab_max = px - 8 - 22;
             }
-            fb_text(&u->fb, 20, y, lab, selc ? C_SEL_FG : C_TEXT, S(u));
-            y += LH(u);
+            /* a label that does not fit ends in an ellipsis */
+            if (fb_atext_w(lf, lab) > lab_max) {
+                int l = (int)strlen(lab);
+                while (l > 1 && (fb_atext_w(lf, lab) + fb_atext_w(lf, "\xe2\x80\xa6") > lab_max || (lab[l - 1] & 0xc0) == 0x80)) lab[--l] = 0;
+                snprintf(lab + l, sizeof lab - (size_t)l, "\xe2\x80\xa6");
+            }
+            fb_atext(f, lf, 22, base, lab, text);
+        }
+        if (shown < n) {                          /* more rows above / below */
+            uint32_t mc = ui_readable(c[TC_TEXT_DIM], c[TC_BG]);
+            int ax = 8 + lw / 2;
+            if (first > 0) { int a[6] = { (ax - 8) * 16, (y0 - 2) * 16, ax * 16, (y0 - 8) * 16, (ax + 8) * 16, (y0 - 2) * 16 }; fb_poly(f, a, 3, 32, mc, 256); }
+            if (first + shown < n) {
+                int yb = y0 - 6 + shown * lh + 2;
+                int a[6] = { (ax - 8) * 16, yb * 16, ax * 16, (yb + 6) * 16, (ax + 8) * 16, yb * 16 };
+                fb_poly(f, a, 3, 32, mc, 256);
+            }
         }
         if (extra) extra(u, ctx);
         fb_flush(&u->fb);
@@ -116,12 +231,57 @@ static int list(ui_t *u, const char *title, item_t *it, int n, int *sel, int *ad
     }
 }
 
+/* the space under a list's n rows (for the extra panels below it) */
+static int below_list(ui_t *u, int n) { return body_y(u) - 6 + n * (g_lh ? g_lh : LH(u)) + 10; }
+
+/* a dialog card in the middle of the screen: text lines, then two key
+ * labels (what OK and BACK do) */
+static void dialog(ui_t *u, const char *msg, uint32_t col, const char *ok, const char *back)
+{
+    fb_t *f = &u->fb;
+    const uint32_t *c = ui_theme()->c;
+    int nl = 1, w = 0;
+    char b[512];
+    snprintf(b, sizeof b, "%s", msg);
+    for (char *l = b, *e; l; l = e ? e + 1 : NULL) {
+        e = strchr(l, '\n');
+        if (e) *e = 0;
+        int lw = fb_atext_w(DFACE_UI25, l);
+        if (lw > w) w = lw;
+        if (e) { *e = '\n'; nl++; }
+    }
+    int cw = w + 64 < 420 ? 420 : w + 64, ch = nl * 30 + 92;
+    if (cw > f->w - 40) cw = f->w - 40;
+    int y0 = body_y(u), yb = f->h - footer_h(u);
+    int cx = (f->w - cw) / 2, cy = y0 + (yb - y0 - ch) / 2;
+    card(u, cx, cy, cw, ch);
+    fb_fill(f, cx + 16, cy + 14, 4, nl * 30 - 6, col);
+    int y = cy + 14;
+    for (char *l = b, *e; l; l = e ? e + 1 : NULL, y += 30) {
+        e = strchr(l, '\n');
+        if (e) *e = 0;
+        fb_atext(f, DFACE_UI25, cx + 32, y + 20, l, c[TC_TEXT]);
+    }
+    /* the keys */
+    const char *lab[2] = { ok, back };
+    int bx = cx + cw - 16;
+    for (int i = 1; i >= 0; i--) {
+        if (!lab[i]) continue;
+        int bw = fb_atext_w(DFACE_UI15, lab[i]) + 28, bh = 30, by = cy + ch - bh - 14;
+        bx -= bw;
+        if (i == 0) fb_rrect(f, bx, by, bw, bh, radius(15), ui_mix(c[TC_ACCENT], 0xffffff, 30), c[TC_ACCENT], 256);
+        else fb_rrect_line(f, bx, by, bw, bh, radius(15), ui_mix(c[TC_TEXT_DIM], c[TC_PANEL], 60), 256);
+        uint32_t tc = i == 0 ? (ui_luma(c[TC_ACCENT]) > 150 ? c[TC_FIELD_TEXT] : 0xffffff) : c[TC_TEXT];
+        fb_atext(f, DFACE_UI15, bx + 14, by + bh / 2 + 5, lab[i], tc);
+        bx -= 10;
+    }
+}
+
 static int confirm(ui_t *u, const char *title, const char *q)
 {
     for (;;) {
         frame(u, title, HINT(u, "OK: yes      BACK: no", "V0 push: yes      MENU: no"));
-        fb_text(&u->fb, 20, body_y(u) + 20, q, C_WARN, S(u));
-        fb_text(&u->fb, 20, body_y(u) + 20 + 3 * LH(u), "Press OK to continue, BACK to cancel.", C_TEXT, 1);
+        dialog(u, q, C_WARN, HINT(u, "OK: continue", "V0 push: continue"), HINT(u, "BACK: cancel", "MENU: cancel"));
         fb_flush(&u->fb);
         int k = input_wait(&u->in, -1, NULL);
         if (k == K_OK) return 1;
@@ -145,13 +305,41 @@ static const char *g_title;
 static void log_draw(ui_t *u, const char *title, const char *status, uint32_t sc)
 {
     frame(u, title, status ? HINT(u, "OK / BACK: return", "V0 push / MENU: return")
-                           : "working... please wait, do not remove the USB drive");
-    int rows = (u->fb.h - body_y(u) - FONT_H - 24) / (FONT_H + 2);
-    int first = g_nlog > rows ? g_nlog - rows : 0;
-    int y = body_y(u);
-    for (int i = first; i < g_nlog; i++, y += FONT_H + 2)
-        fb_text(&u->fb, 16, y, g_log[i % LOG_LINES], C_TEXT, 1);
-    if (status) fb_text(&u->fb, u->fb.w - 16 - (int)strlen(status) * FONT_W * 2, body_y(u), status, sc, 2);
+                           : "working\xe2\x80\xa6 please wait, do not remove the USB drive");
+    fb_t *f = &u->fb;
+    int lh = fb_face_line(DFACE_MONO15), y0 = body_y(u) - 8;
+    int ch = f->h - footer_h(u) - 8 - y0;
+    card(u, 8, y0, f->w - 16, ch);
+    int rows = (ch - 16) / lh;
+    /* long lines go on in the next row; the last lines that fit are shown */
+    int maxc = (f->w - 40) / fb_atext_w(DFACE_MONO15, "0");
+    if (maxc < 8) maxc = 8;
+    int first = g_nlog, used = 0;
+    while (first > 0 && first > g_nlog - LOG_LINES) {
+        int n = ((int)strlen(g_log[(first - 1) % LOG_LINES]) + maxc - 1) / maxc;
+        if (n < 1) n = 1;
+        if (used + n > rows) break;
+        used += n;
+        first--;
+    }
+    int y = y0 + 8;
+    for (int i = first; i < g_nlog; i++) {
+        const char *l = g_log[i % LOG_LINES];
+        uint32_t lc = l[0] == '$' && l[1] == ' ' ? C_TITLE : C_TEXT;
+        size_t len = strlen(l), o = 0;
+        do {
+            char part[160];
+            snprintf(part, sizeof part, "%.*s", maxc, l + o);
+            fb_atext(f, DFACE_MONO15, 20, y + fb_face_base(DFACE_MONO15), part, lc);
+            y += lh;
+            o += (size_t)maxc;
+        } while (o < len);
+    }
+    if (status) {                                 /* DONE / FAILED: a badge at the top right */
+        int bw = fb_atext_w(DFACE_UI18, status) + 32, bh = 30, bx = f->w - 20 - bw, by = y0 + 10;
+        fb_rrect(f, bx, by, bw, bh, radius(15), ui_mix(sc, 0xffffff, 40), sc, 256);
+        fb_atext(f, DFACE_UI18, bx + 16, by + bh / 2 + 6, status, ui_luma(sc) > 150 ? 0x101010 : 0xffffff);
+    }
     fb_flush(&u->fb);
 }
 
@@ -209,21 +397,21 @@ static void oc_panel(ui_t *u, void *vctx)
     oc_read(&cpu, &ddr);
     fb_t *f = &u->fb;
     int x = f->w / 2 + 20, y = body_y(u), w = f->w - x - 12;
-    fb_fill(f, x - 8, y - 6, w + 8, 8 * (FONT_H + 6) + 16, C_PANEL);
-    fb_text(f, x, y, "Current clocks", C_TITLE, 1); y += FONT_H + 10;
-    fb_textf(f, x, y, C_TEXT, 1, "CPU : %3d MHz  N=%d %s", pll_mhz(&cpu), cpu.n, cpu.locked ? "lock" : "UNLOCK"); y += FONT_H + 6;
-    fb_textf(f, x, y, C_TEXT, 1, "DDR : %3d MHz  N=%d %s", pll_mhz(&ddr), ddr.n, ddr.locked ? "lock" : "UNLOCK"); y += FONT_H + 6;
-    fb_textf(f, x, y, C_DIM, 1, "stock: CPU 408, DDR 312"); y += FONT_H + 12;
+    card(u, x - 12, y - 10, w + 12, 8 * (FONT_H + 6) + 20);
+    T(u, x, y, "Current clocks", C_TITLE, 1); y += FONT_H + 10;
+    Tf(u, x, y, C_TEXT, 1, "CPU : %3d MHz  N=%d %s", pll_mhz(&cpu), cpu.n, cpu.locked ? "lock" : "UNLOCK"); y += FONT_H + 6;
+    Tf(u, x, y, C_TEXT, 1, "DDR : %3d MHz  N=%d %s", pll_mhz(&ddr), ddr.n, ddr.locked ? "lock" : "UNLOCK"); y += FONT_H + 6;
+    Tf(u, x, y, C_DIM, 1, "stock: CPU 408, DDR 312"); y += FONT_H + 12;
     int en = conf_int(&c->oc, "ENABLED", 0);
-    fb_text(f, x, y, "At boot", C_TITLE, 1); y += FONT_H + 10;
-    fb_textf(f, x, y, en ? C_OK : C_DIM, 1, "%s: CPU %ld / DDR %ld MHz", en ? "ENABLED" : "disabled",
+    T(u, x, y, "At boot", C_TITLE, 1); y += FONT_H + 10;
+    Tf(u, x, y, en ? C_OK : C_DIM, 1, "%s: CPU %ld / DDR %ld MHz", en ? "ENABLED" : "disabled",
              24 * (conf_int(&c->oc, "CPU_N", CPU_N_STOCK) + 1), 24 * (conf_int(&c->oc, "MEM_N", DDR_N_STOCK) + 1));
     y += FONT_H + 6;
-    fb_textf(f, x, y, C_DIM, 1, "failsafe: auto-off if no %lds uptime", conf_int(&c->oc, "STABLE_SECS", 120));
+    Tf(u, x, y, C_DIM, 1, "failsafe: auto-off if no %lds uptime", conf_int(&c->oc, "STABLE_SECS", 120));
     y += FONT_H + 16;
-    if (!oc_hw_ok()) fb_text(f, x, y, "EMULATOR: registers simulated", C_WARN, 1);
-    else if (c->cpu_n > 26) fb_text(f, x, y, ">648MHz: often unstable!", C_WARN, 1);
-    else if (c->ddr_n > 13) fb_text(f, x, y, "DDR OC: may crash when cold", C_WARN, 1);
+    if (!oc_hw_ok()) T(u, x, y, "EMULATOR: registers simulated", C_WARN, 1);
+    else if (c->cpu_n > 26) T(u, x, y, ">648MHz: often unstable!", C_WARN, 1);
+    else if (c->ddr_n > 13) T(u, x, y, "DDR OC: may crash when cold", C_WARN, 1);
 }
 
 static void screen_overclock(ui_t *u)
@@ -338,9 +526,9 @@ static void feat_where(ui_t *u, void *ctx)
 {
     int i = *(int *)ctx;
     if (i < 0 || i >= g_nfeatures) return;
-    int y = body_y(u) + (g_nfeatures + 2) * LH(u);
-    fb_text(&u->fb, 20, y, g_features[i].where, C_DIM, 1);
-    fb_text(&u->fb, 20, y + 2 * FONT_H, "Experimental: tested in the emulator only (docs/EXPERIMENTAL.md).", C_DIM, 1);
+    int y = below_list(u, g_nfeatures + 1) + 4;
+    T(u, 20, y, g_features[i].where, C_DIM, 1);
+    T(u, 20, y + 2 * FONT_H, "Experimental: tested in the emulator only (docs/EXPERIMENTAL.md).", C_DIM, 1);
 }
 
 static void screen_features(ui_t *u)
@@ -373,22 +561,21 @@ static void screen_features(ui_t *u)
 static void say(ui_t *u, const char *title, const char *msg)
 {
     char b[512];
-    size_t o = 0, col = 0;
-    for (const char *s = msg; *s && o + 2 < sizeof b; s++) {   /* lines of 44 */
-        if (*s == ' ' && col && col + 1 + strcspn(s + 1, " \n") > 44) { b[o++] = '\n'; col = 0; continue; }
+    size_t o = 0, ls = 0;                         /* lines of at most 600 px */
+    for (const char *s = msg; *s && o + 2 < sizeof b; s++) {
+        if (*s == ' ' && o > ls) {
+            char w[512];
+            size_t n = strcspn(s + 1, " \n");
+            snprintf(w, sizeof w, "%.*s %.*s", (int)(o - ls), b + ls, (int)n, s + 1);
+            if (fb_atext_w(DFACE_UI25, w) > 600) { b[o++] = '\n'; ls = o; continue; }
+        }
         b[o++] = *s;
-        col = *s == '\n' ? 0 : col + 1;
+        if (*s == '\n') ls = o;
     }
     b[o] = 0;
     for (;;) {
         frame(u, title, HINT(u, "OK or BACK: return", "V0 push or MENU: return"));
-        int y = body_y(u) + 20;
-        for (char *l = b, *nl; l; l = nl ? nl + 1 : NULL, y += LH(u)) {
-            nl = strchr(l, '\n');
-            if (nl) *nl = 0;
-            fb_text(&u->fb, 20, y, l, C_TEXT, S(u));
-            if (nl) *nl = '\n';
-        }
+        dialog(u, b, C_TITLE, HINT(u, "OK: return", "V0 push: return"), NULL);
         fb_flush(&u->fb);
         int k = input_wait(&u->in, -1, NULL);
         if (k == K_OK || k == K_BACK) return;
@@ -400,7 +587,7 @@ typedef struct { plugin_info_t *p; int n, *sel; } plugctx_t;
 static void plug_about(ui_t *u, void *ctx)
 {
     plugctx_t *c = ctx;
-    int y = body_y(u) + (c->n + 2) * LH(u) + 4;
+    int y = below_list(u, c->n + 2) + 4;
     char t[160];
     if (*c->sel < c->n) {                        /* name, version, description: 2 lines of 94 */
         const plugin_info_t *p = &c->p[*c->sel];
@@ -410,12 +597,12 @@ static void plug_about(ui_t *u, void *ctx)
             for (char *s = t + 94; s > t && !cut; s--) if (*s == ' ') cut = s;
             if (cut) *cut = 0;
         }
-        fb_text(&u->fb, 20, y, t, C_DIM, 1);
-        if (cut) fb_text(&u->fb, 20, y + FONT_H + 2, cut + 1, C_DIM, 1);
-        if (p->problem[0]) fb_text(&u->fb, 20, y + 2 * (FONT_H + 2), p->problem, C_ERR, 1);
+        T(u, 20, y, t, C_DIM, 1);
+        if (cut) T(u, 20, y + FONT_H + 2, cut + 1, C_DIM, 1);
+        if (p->problem[0]) T(u, 20, y + 2 * (FONT_H + 2), p->problem, C_ERR, 1);
     } else if (*c->sel == c->n)
-        fb_text(&u->fb, 20, y, "A plugin's .tar file in the USB stick's top folder.", C_DIM, 1);
-    fb_text(&u->fb, 20, y + 4 * FONT_H, "Plugins run programs as root: install only plugins you trust (docs/PLUGINS.md).", C_DIM, 1);
+        T(u, 20, y, "A plugin's .tar file in the USB stick's top folder.", C_DIM, 1);
+    T(u, 20, y + 4 * FONT_H, "Plugins run programs as root: install only plugins you trust (docs/PLUGINS.md).", C_DIM, 1);
 }
 
 static void screen_plugin_install(ui_t *u)
@@ -609,26 +796,26 @@ static void net_panel(ui_t *u, void *vctx)
     int have_conf = conf_load(&nc, NET_CONF) == 0;
     fb_t *f = &u->fb;
     int x = f->w / 2 + 20, y = body_y(u), w = f->w - x - 12, lh = FONT_H + 6;
-    fb_fill(f, x - 8, y - 6, w + 8, 15 * lh + 16, C_PANEL);
-    fb_text(f, x, y, "Status", C_TITLE, 1); y += FONT_H + 10;
+    card(u, x - 12, y - 10, w + 12, 15 * lh + 20);
+    T(u, x, y, "Status", C_TITLE, 1); y += FONT_H + 10;
     if (!file_exists(NET_TOOL)) {
-        fb_text(f, x, y, "70-network mod not installed", C_WARN, 1);
+        T(u, x, y, "70-network mod not installed", C_WARN, 1);
         return;
     }
     const char *s = have_status ? conf_get(&st, "STATE", "?") : "stopped";
     uint32_t sc = !strcmp(s, "connected") || !strcmp(s, "ap") || !strcmp(s, "wired") ? C_OK :
                   !strcmp(s, "connecting") || !strcmp(s, "waiting-device") ? C_WARN : C_DIM;
-    #define NROW(k, c, ...) do { fb_text(f, x, y, k, C_DIM, 1); fb_textf(f, x + 72, y, c, 1, __VA_ARGS__); y += lh; } while (0)
+    #define NROW(k, c, ...) do { T(u, x, y, k, C_DIM, 1); Tf(u, x + 72, y, c, 1, __VA_ARGS__); y += lh; } while (0)
     NROW("State", sc, "%s", s);
     if (!strcmp(s, "no-kernel")) {
-        fb_text(f, x, y, "This kernel has no TCP/IP.", C_WARN, 1); y += lh;
-        fb_text(f, x, y, "Install the dsomod network", C_WARN, 1); y += lh;
-        fb_text(f, x, y, "kernel package first.", C_WARN, 1); y += lh;
+        T(u, x, y, "This kernel has no TCP/IP.", C_WARN, 1); y += lh;
+        T(u, x, y, "Install the dsomod network", C_WARN, 1); y += lh;
+        T(u, x, y, "kernel package first.", C_WARN, 1); y += lh;
     }
     if (!have_conf) {
-        fb_text(f, x, y, "No settings yet: put", C_TEXT, 1); y += lh;
-        fb_text(f, x, y, "dsomod_wifi.txt on a USB stick", C_CYAN, 1); y += lh;
-        fb_text(f, x, y, "and plug it into the front port.", C_TEXT, 1); y += lh;
+        T(u, x, y, "No settings yet: put", C_TEXT, 1); y += lh;
+        T(u, x, y, "dsomod_wifi.txt on a USB stick", C_CYAN, 1); y += lh;
+        T(u, x, y, "and plug it into the front port.", C_TEXT, 1); y += lh;
         return;
     }
     const char *mode = conf_get(&nc, "MODE", "client");
@@ -667,7 +854,7 @@ static void net_panel(ui_t *u, void *vctx)
         } else NROW("Web", C_TEXT, "off");
     }
     const char *imp = have_status ? conf_get(&st, "IMPORT", "") : "";
-    if (imp[0]) { y += 6; fb_textf(f, x, y, strncmp(imp, "OK", 2) ? C_ERR : C_DIM, 1, "%.44s", imp); }
+    if (imp[0]) { y += 6; Tf(u, x, y, strncmp(imp, "OK", 2) ? C_ERR : C_DIM, 1, "%.44s", imp); }
 }
 
 static void screen_network(ui_t *u)
@@ -733,7 +920,7 @@ static void col_panel(ui_t *u, void *vctx)
     int x0 = f->w / 2 + 20, y0 = body_y(u), pw = f->w - x0 - 12, ph = pw * 5 / 8;
     if (ph > f->h - y0 - 90) ph = f->h - y0 - 90;
     uint32_t c1 = col_of(x, 0), c2 = col_of(x, 1), cm = col_of(x, 2), cg = col_of(x, 3), cb = col_of(x, 4);
-    fb_fill(f, x0 - 2, y0 - 2, pw + 4, ph + 4, C_DIM);
+    card(u, x0 - 8, y0 - 8, pw + 16, ph + 16);
     fb_fill(f, x0, y0, pw, ph, cb);
     for (int i = 1; i < 8; i++)                       /* dotted graticule, 8 x 6 */
         for (int y = y0; y < y0 + ph; y += 3) fb_fill(f, x0 + pw * i / 8, y, 1, 1, cg);
@@ -753,10 +940,10 @@ static void col_panel(ui_t *u, void *vctx)
     const char *lab[3] = { "1 DC", "2 DC", "Math" };
     uint32_t lc[3] = { c1, c2, cm };
     for (int i = 0; i < 3; i++) {
-        fb_fill(f, x0 + i * (lw + 8), ly, lw, FONT_H + 8, lc[i]);
-        fb_text(f, x0 + i * (lw + 8) + 6, ly + 4, lab[i], 0x000000, 1);
+        fb_rrect(f, x0 + i * (lw + 8), ly, lw, FONT_H + 8, radius(8), lc[i], lc[i], 256);
+        T(u, x0 + i * (lw + 8) + 8, ly + 4, lab[i], 0x000000, 1);
     }
-    fb_text(f, x0, ly + FONT_H + 16, x->dirty ? "not saved yet" : "shown after leaving the menu",
+    T(u, x0, ly + FONT_H + 16, x->dirty ? "not saved yet" : "shown after leaving the menu",
             x->dirty ? C_WARN : C_DIM, 1);
 }
 
@@ -830,7 +1017,7 @@ static void screen_info(ui_t *u)
 
         frame(u, "System info", HINT(u, "BACK: return", "MENU: return"));
         int y = body_y(u), lh = FONT_H + 6, x = 20;
-        #define ROW(k, ...) do { fb_text(&u->fb, x, y, k, C_DIM, 1); fb_textf(&u->fb, x + 150, y, C_TEXT, 1, __VA_ARGS__); y += lh; } while (0)
+        #define ROW(k, ...) do { T(u, x, y, k, C_DIM, 1); Tf(u, x + 150, y, C_TEXT, 1, __VA_ARGS__); y += lh; } while (0)
         ROW("Model",    "%s", model[0] ? model : "?");
         ROW("Serial",   "%s", serial[0] ? serial : "?");
         ROW("PCB",      "%s", pcb[0] ? pcb : "?");
@@ -871,7 +1058,7 @@ int cmd_menu(int argc, char **argv)
     input_grab(&u.in, 1);
     signal(SIGINT, on_sig); signal(SIGTERM, on_sig);
     frame(&u, "dsomod", NULL);
-    fb_text(&u.fb, 20, body_y(&u), "release the key...", C_DIM, S(&u));
+    T(&u, 20, body_y(&u), "release the key...", C_DIM, S(&u));
     fb_flush(&u.fb);
     input_settle(&u.in, 15000);
     klog("menu opened");
@@ -891,8 +1078,7 @@ int cmd_menu(int argc, char **argv)
         else if (r == 3) screen_info(&u);
         else if (r == 4 || r == -1) break;
     }
-    fb_fill(&u.fb, 0, 0, u.fb.w, u.fb.h, 0);
-    fb_text(&u.fb, 20, 20, no_stop ? "bye" : "Leaving dsomod...", C_TEXT, S(&u));
+    splash_draw(&u.fb, no_stop ? "" : !strcmp(exit_action, "restart") ? "Starting the oscilloscope\xe2\x80\xa6" : "Restarting\xe2\x80\xa6");
     fb_flush(&u.fb);
     input_close(&u.in);
     fb_close(&u.fb);
