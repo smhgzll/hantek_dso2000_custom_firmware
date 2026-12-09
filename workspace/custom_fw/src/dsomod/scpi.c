@@ -126,6 +126,11 @@ int scpi_call(const char *cmd, size_t n, char **out, size_t *outlen, int timeout
         if (!*outlen) { free(*out); *out = NULL; }
         return 0;
     }
+    /* :SPECtrum:... is the spectrum analyzer's (spec_scpi.c), not phoenix's */
+    if (spec_scpi(cmd, n, out, outlen)) {
+        if (!*outlen) { free(*out); *out = NULL; }
+        return 0;
+    }
     int fd = scpi_open();
     if (fd < 0) return fd;
     int rc = scpi_ask(fd, cmd, n, out, outlen, timeout_ms);

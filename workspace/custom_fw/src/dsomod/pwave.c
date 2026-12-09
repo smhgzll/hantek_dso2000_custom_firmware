@@ -38,6 +38,8 @@
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 uint32_t phook_fb(uint32_t rgb) HIDDEN;
 void theme_wave_params(wave_params_t *p) HIDDEN;
+/* pspec.c: the spectrum mode's tap of the samples (0: not linked) */
+void pspec_waves(void *plot) __attribute__((weak)) HIDDEN;
 
 /* libanolis 20250418: the wave plot */
 #define P_MODE      0x000       /* int: 0 YT, 1 XY */
@@ -683,6 +685,7 @@ int anolis_wave_plot_waves(void *plot)
     static int scratch_n;
     if (!real) real = (waves_t)phook_real_fn("libanolis", "anolis_wave_plot_waves");
     if (!real) return -1;
+    if (pspec_waves) pspec_waves(plot);       /* the spectrum mode's tap, while the samples are attached */
     wave_params_t wp;
     theme_wave_params(&wp);
     uint8_t *pb = plot;

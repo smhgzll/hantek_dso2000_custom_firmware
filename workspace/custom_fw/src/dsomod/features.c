@@ -23,6 +23,7 @@ const feature_t g_features[] = {
     { "TV",       "Analog TV",   "web Analyzer > TV (under the FFT)" },
     { "EXT",      "Ext module",  "Utility > Ext Module; web Info > External module" },
     { "PLUGINS",  "Plugins",     "plugins' items; Measure > Plugin Meas; Tools > Plugins; web Info > Plugins" },
+    { "SPECTRUM", "Spectrum analyzer", "Math > Spectrum; Apps > Spectrum; :SPECtrum SCPI; web /api/spec" },
 };
 const int g_nfeatures = (int)(sizeof g_features / sizeof g_features[0]);
 
