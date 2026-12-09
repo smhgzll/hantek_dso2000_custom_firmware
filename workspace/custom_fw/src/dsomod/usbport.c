@@ -85,7 +85,11 @@ static int inittab_getty(int on)
         if (n > 0 && buf[n - 1] != '\n') fputc('\n', f);
         fputs(GETTY_LINE "\n", f);
     }
-    if (fclose(f) || rename(INITTAB ".dsomod", INITTAB)) return -1;
+    /* synced before the rename: init must never find an empty inittab */
+    int bad = fflush(f) != 0 || ferror(f) || fsync(fileno(f)) != 0;
+    if (fclose(f) || bad) { unlink(INITTAB ".dsomod"); return -1; }
+    if (rename(INITTAB ".dsomod", INITTAB)) return -1;
+    sync();
     return 0;
 }
 

@@ -39,7 +39,10 @@ int conf_save(const conf_t *c, const char *path, const char *header)
     if (!f) return -1;
     if (header) fputs(header, f);
     for (int i = 0; i < c->n; i++) fprintf(f, "%s=%s\n", c->kv[i].key, c->kv[i].val);
-    fflush(f); fclose(f);
+    /* on the flash before it replaces the old file: a power cut leaves the
+     * old or the new one, never an empty file */
+    int bad = fflush(f) != 0 || ferror(f) || fsync(fileno(f)) != 0;
+    if (fclose(f) || bad) { unlink(tmp); return -1; }
     if (rename(tmp, path)) return -1;
     sync();
     return 0;
