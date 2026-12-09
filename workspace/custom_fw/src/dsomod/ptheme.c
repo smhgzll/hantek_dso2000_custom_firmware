@@ -51,6 +51,7 @@
 uint32_t phook_fb(uint32_t rgb) HIDDEN;      /* panel colour -> framebuffer order */
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 int phook_in_phoenix(void) HIDDEN;
+void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 
 #define PLOT_PIX 0xac                          /* uint16_t *: the frame */
 #define PLOT_BG  0xb0                          /* uint16_t *: background picture */
@@ -309,7 +310,10 @@ HIDDEN void theme_init(void)
             if (!T.name[0]) snprintf(T.name, sizeof T.name, "%s", nm);
         }
         tlog("theme %s: %s, colours %05x", nm, n > 0 ? path : "no file", (unsigned)T.set);
-    }
+        char d[80];
+        snprintf(d, sizeof d, n > 0 ? "%s" : "%s: no theme file, stock look", nm);
+        phook_report("theme", n > 0 ? "on" : "off", d);
+    } else phook_report("theme", "off", "stock look");
     g_conf_last[0] = 1;                         /* make read_conf apply the theme's defaults */
     g_grid = -1;
     read_conf();

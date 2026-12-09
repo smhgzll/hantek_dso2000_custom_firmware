@@ -28,6 +28,7 @@
 #include "font8x16.h"
 
 #define HIDDEN __attribute__((visibility("hidden")))
+void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 int phook_in_phoenix(void) HIDDEN;
 uint16_t phook_rgb565(uint32_t rgb) HIDDEN;
@@ -84,6 +85,8 @@ static int api(void)
     if (A.ok) return A.ok > 0;
     const uint32_t *f = phook_real_fn("libanolis", "anolis_wave_plot_get_canvas_pixcels_rgb565");
     A.ok = f && f[0] == copy_code[0] && f[1] == copy_code[1] ? 1 : -1;
+    if (A.ok > 0) phook_report("frame", "on", "overlay, theme effects, spectrum screen");
+    else phook_report("frame", "stock", f ? "libanolis's canvas copy function differs" : "libanolis's canvas copy function missing");
     return A.ok > 0;
 }
 

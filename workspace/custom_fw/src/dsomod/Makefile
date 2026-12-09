@@ -20,6 +20,7 @@ SRCS += la_lanes.c
 # instruments (docs/TRIGGER.md)
 SRCS += instr.c trig.c
 SRCS += plugsig.c tweetnacl.c
+SRCS += report.c
 OBJS := $(SRCS:%.c=$(OUT)/%.o)
 
 all: $(OUT)/dsomod $(OUT)/nograb.so
@@ -81,6 +82,13 @@ $(OUT)/nograb.so: $(SHIM_SRCS) overlay.h font8x16.h theme.h dfonts.h pdraw.h lan
 	$(STRIP) $@
 	@! $(CROSS_COMPILE)objdump -T $@ | grep -E 'GLIBC_2\.(2[4-9]|[3-9][0-9])' || \
 	  { echo "nograb.so needs a glibc newer than the scope's 2.23" >&2; rm -f $@; exit 1; }
+
+# the libanolis functions nograb.so looks up by name, for "dsomod report"
+# (report.c): every "anolis_..." / "util_..." string in the shim's sources
+$(OUT)/shim_exports.h: $(SHIM_SRCS) | $(OUT)
+	grep -oh '"\(get_\)\?anolis_[a-z0-9_]*"\|"util_[a-z0-9_]*"' $(SHIM_SRCS) | sort -u | sed 's/$$/,/' > $@
+$(OUT)/report.o: report.c $(OUT)/shim_exports.h dsomod.h $(OUT)/version.stamp | $(OUT)
+	$(CC) $(CFLAGS) -I$(OUT) -c $< -o $@
 
 $(OUT):
 	mkdir -p $@

@@ -110,6 +110,8 @@ static void usage(void)
         "                            plugins (experimental feature PLUGINS)\n"
         "  dsomod native open-menu|usb|net-info|network 0|1|time-sync|quick-save|save-wav|flash [-v]\n"
         "                            what dsomod's items in phoenix's menus run\n"
+        "  dsomod report [-v|short]   which of nograb.so's hooks are on in phoenix, and why\n"
+        "                            not (docs/PHOENIX_HOOKS.md)\n"
         "  dsomod safe [status|on|off|once]   safe mode: no dsomod in phoenix, no services\n"
         "  dsomod boot [status|log|...]       boot counter, safe mode, recovery (dsomod-boot)\n"
         "  dsomod info\n", DSOMOD_VERSION);
@@ -154,6 +156,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "net-gate"))    return cmd_net_gate(argc, argv);
     if (!strcmp(c, "scpi-password")) return cmd_scpi_password(argc, argv);
     if (!strcmp(c, "native"))      return cmd_native(argc, argv);
+    if (!strcmp(c, "report"))      return cmd_report(argc, argv);
     if (!strcmp(c, "phoenix-restart")) { phoenix_stop(); phoenix_start(); return 0; }
     if (!strcmp(c, "phoenix-stop"))    { phoenix_stop(); return 0; }
     if (!strcmp(c, "phoenix-start"))   { if (!phoenix_pid()) phoenix_start(); return 0; }

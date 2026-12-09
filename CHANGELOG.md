@@ -245,6 +245,13 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   theme; phoenix draws over it when it starts. In safe mode it says so and how to leave
   it. `SPLASH=0` (`dsomod splash off`) turns it off; `dsomod splash show TEXT`. Hantek's
   U-Boot and kernel logos before it stay as they are. See [docs/SPLASH.md](docs/SPLASH.md).
+* **Boot report**: every hook in phoenix writes whether it is on, turned off by a setting,
+  or left out because phoenix or libanolis is not as expected (`stock`), with the
+  reason, to `/tmp/dsomod-report.hooks`. `dsomod report` adds the SHA-256 of phoenix and
+  libanolis and a check that libanolis has all the functions `nograb.so` looks up.
+  Utility → **Hook Report** shows one line; dsomod menu → Tools → **Boot report** shows
+  all of it. The check list and the file's format are in
+  [docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#check-list-and-boot-report).
 * [docs/FPGA_INTERFACE.md](docs/FPGA_INTERFACE.md): the measurement FPGA as phoenix uses it,
   from phoenix's and the drivers' code (nothing measured): bitstream loading, front panel,
   board ID, versions, the register port and register map (acquisition, trigger, front

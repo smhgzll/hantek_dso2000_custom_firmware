@@ -686,6 +686,7 @@ static void screen_tools(ui_t *u)
             { "Display colors" },
             { "Experimental" },
             { "Plugins" },
+            { "Boot report" },
             { "Reboot" },
             { "Back" },
         };
@@ -726,8 +727,8 @@ static void screen_tools(ui_t *u)
             it[7].vcolor = C_DIM;
         }
 
-        int r = list(u, "Tools", it, 10, &sel, NULL, NULL, NULL, 0);
-        if (r < 0 || r == 9) return;
+        int r = list(u, "Tools", it, 11, &sel, NULL, NULL, NULL, 0);
+        if (r < 0 || r == 10) return;
         switch (r) {
         case 0: case 1:
             if (!usb) { confirm(u, "Tools", "Insert a USB drive first."); break; }
@@ -766,7 +767,10 @@ static void screen_tools(ui_t *u)
         case 7:
             screen_plugins(u);
             break;
-        case 8:
+        case 8:                                   /* report.c: which hooks are on, and why not */
+            run_cmd(u, "Boot report", "/usr/bin/dsomod report 2>&1");
+            break;
+        case 9:
             if (confirm(u, "Reboot", "Reboot the oscilloscope now?")) { sync(); system("reboot"); }
             break;
         }

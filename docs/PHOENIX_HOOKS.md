@@ -246,6 +246,7 @@ item is left out of Utility and nothing is called; the other menu items still wo
 | `/tmp/dsomod-menuext/log` | menuext.c | menu log, below 32 KB |
 | `/tmp/dsomod-toast` | `dsomod toast`, watchdog, Quick Save | one message for phoenix's toast; deleted when shown |
 | `/tmp/dsomod-safe-mode` | watchdog | read at startup: safe mode (above) |
+| `/tmp/dsomod-report.hooks` | phook.c, for every hook (`phook_report`) | the boot report: one line per check ([below](#check-list-and-boot-report)) |
 | `/tmp/dsomod-overlay` | `dsomod overlay`, the measurement logger, the Bode plot, Math → Harmonics, `dsomod arb` (`ovl.c`) | mapped read-only by povl.c: what to draw in the wave area |
 | `/tmp/dsomod-overlay.log` | povl.c | at most 20 lines: hook state, plot sizes |
 | `/tmp/dsomod-lanes` | `dsomod la lanes run` (`la_lanes.c`) and pla.c | mapped read-write by both: the D0–D7 lanes, phoenix's time base and position |
@@ -256,6 +257,80 @@ item is left out of Utility and nothing is called; the other menu items still wo
 | `/tmp/dsomod-draw.log` | pui.c | with `/tmp/dsomod-draw-debug`: each distinct shape or picture call once (function, canvas, clip, rectangle, colour, picture name) |
 | `@dsomod-scpi` (abstract unix socket) | pscpi.c | SCPI requests from `dsomod web` |
 | `/dso/app/home/wave/N.arb` | phoenix, after `:DDS:ARB:DAC16:BIN` from `dsomod arb` | phoenix's own files for the slots ARB1–ARB4; read back by dsomod to check the write ([AWG.md](AWG.md#how-it-works)) |
+
+## Check list and boot report
+
+Every hook that depends on phoenix's or libanolis's code checks that code first, and
+writes one line about the result to `/tmp/dsomod-report.hooks`: on, or why not.
+`dsomod report` puts those lines next to what can be checked from the files.
+
+* **Utility → Hook Report**: one line in phoenix's message box, for example
+  `Hooks 10 on, 0 off, none stock; phoenix known`. If a hook stayed stock, the line
+  names the first one.
+* **dsomod menu → Tools → Boot report**: the whole report.
+* `dsomod report` on a console. `dsomod report -v` adds what each hook checks;
+  `dsomod report short` prints the one line.
+
+In the emulator, with the theme candy-scope:
+
+```
+phoenix    known build 20250418
+libanolis  known build 20250418
+exports    55 of 55 libanolis functions nograb.so uses
+mode       hooks on, phoenix pid 10214
+hooks (/tmp/dsomod-report.hooks):
+  shim       on    pid 10214
+  theme      on    candy-scope
+  chn_colors on    0x71d78 and 0x71ef8 jump to dsomod's colours
+  scpi       on    abstract unix socket @dsomod-scpi
+  meas       on    #MEAS: all measurements at once
+  arb        on    DAC16:BIN with the length guard
+  menus      on    47 item(s) from menu.d
+  apps       on    Utility > Apps
+  frame      on    overlay, theme effects, spectrum screen
+  lanes      on    ready for logic lanes in the wave area
+  extsync    -     not checked yet (EXT sync)
+```
+
+### What is checked
+
+| Check | When | What is compared | If it differs |
+|---|---|---|---|
+| phoenix | `dsomod report` | SHA-256 of `/dso/app/phoenix` with [the table above](#what-dsomod-was-built-against) | `OTHER BUILD` and its hash. The hooks below still check their own code |
+| libanolis | `dsomod report` | SHA-256 of `/dso/lib/libanolis.so.0.0.0` | the same |
+| exports | `dsomod report` | each libanolis function `nograb.so` looks up by name is a defined function in libanolis's dynamic symbol table. The list is made from the shim's sources at build time (`shim_exports.h`), so a new lookup is in it without a manual step | the missing names are listed. A wrapper whose real function is missing cannot pass the call on |
+| `shim` | phoenix starts | `/proc/self/exe` is `/dso/app/phoenix`; `/tmp/dsomod-safe-mode` | `safe`: only the keypad fix |
+| `theme` | phoenix starts | the theme named in `theme.conf` has a file | `off`: the stock look |
+| `chn_colors` | phoenix starts | 11 and 18 code words at 0x71d78 and 0x71ef8 | `stock`: phoenix's own trace colours |
+| `scpi` | first frame | `CHECK[]`: phoenix's PLT stubs and the USB SCPI thread's code | `stock`: no SCPI socket, so `meas` and `arb` are stock too. The web page's SCPI, Measure and Arb get no answer |
+| `meas` | first frame | `MCHECK[]`: the measurement frame queue's code | `stock`: `#MEAS` answers "measurements off" |
+| `arb` | first frame | `ACHECK[]`: `DAC16:BIN`'s handler and buffer | `stock`: lines with `DAC16:BIN` are refused |
+| `menus` | first menu build | libanolis's menu functions; `NATIVE_MENU` in `dsomod.conf` | `off` with `NATIVE_MENU=0`; `stock` when functions are missing. phoenix's menus stay as they are |
+| `apps` | first menu build, if an item opens Apps | the FNV-1a hashes of phoenix's menu_open and Utility sync; the menu resources | `stock`: no Apps item; the other items stay |
+| `frame` | first frame | the first two words of `anolis_wave_plot_get_canvas_pixcels_rgb565` | `stock`: no overlay, theme effects or spectrum screen |
+| `lanes` | first frame | the same words, and the FNV-1a hashes of three horizontal getters | `stock`: no D0–D7 lanes |
+| `extsync` | first EXT sync | four code words before each of the two frame queue calls; a free page for the veneers | `stock`: EXT sync counts arms instead |
+
+### The file
+
+`/tmp/dsomod-report.hooks` is text, one line per check:
+`NAME<TAB>STATE<TAB>DETAIL`. Other programs, such as the web page, can read it as it is.
+
+* `nograb.so` writes it from inside phoenix. Each phoenix start empties it and writes
+  `shim` first, with `pid N` in DETAIL. The other lines follow as each hook is set up.
+  When a name appears twice, the last line counts.
+* STATE is `on` (in use), `off` (a setting turned it off), `stock` (phoenix or libanolis
+  is not as expected: the hook does nothing there, and phoenix behaves as it would
+  without dsomod) or `safe` (`shim` only: watchdog safe mode).
+* A name with no line has not been checked yet. Some hooks check only when they are
+  first needed.
+* The file belongs to the running phoenix only if the `shim` line's pid is phoenix's
+  pid. `dsomod report` compares them and says so. With safe boot (`dsomod safe`),
+  phoenix starts without `nograb.so` and writes no file.
+* NAME and STATE are fixed words. DETAIL is for people and may change.
+
+`dsomod report` keeps the two SHA-256 values in `/tmp/dsomod-report.ident`, with each
+file's size and time, so that only the first run after a boot hashes the files.
 
 ## Turning hooks off
 
@@ -279,5 +354,7 @@ item is left out of Utility and nothing is called; the other menu items still wo
   `make` target checks `nograb.so`'s symbol versions and fails the build.
 * Keep work on phoenix's UI thread short. Anything slow belongs in a separate process or
   thread.
+* Report the check's result with `phook_report(name, state, detail)`, and add the name
+  to `HOOKS[]` in `report.c` and to the [check list](#what-is-checked).
 * Write the hook into the tables above, and test it in the suniv emulator
   ([emulator.md](emulator.md)) before it goes into a package.

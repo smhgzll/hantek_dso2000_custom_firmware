@@ -480,19 +480,36 @@ static void *scpi_main(void *arg)
 
 /* called by phook.c from the GUI thread once phoenix draws (libpthread and
  * phoenix are initialised by then) */
+void phook_report(const char *name, const char *state, const char *detail) __attribute__((visibility("hidden")));
+void phook_report_at(const char *name, const char *state, const char *pre, uint32_t at, const char *post) __attribute__((visibility("hidden")));
+
 __attribute__((visibility("hidden"))) void pscpi_start(void)
 {
     static int started;
     if (started) return;
     started = 1;
     for (size_t i = 0; i < sizeof CHECK / sizeof CHECK[0]; i++)
-        if (*(const volatile uint32_t *)CHECK[i].at != CHECK[i].word) return;   /* other phoenix */
+        if (*(const volatile uint32_t *)CHECK[i].at != CHECK[i].word) {             /* other phoenix */
+            phook_report_at("scpi", "stock", "code word at ", CHECK[i].at, " differs: no SCPI socket");
+            phook_report("meas", "stock", "no SCPI socket");
+            phook_report("arb", "stock", "no SCPI socket");
+            return;
+        }
+    phook_report("scpi", "on", "abstract unix socket @" SOCK_NAME);
     g_meas_ok = 1;
     for (size_t i = 0; i < sizeof MCHECK / sizeof MCHECK[0]; i++)
-        if (*(const volatile uint32_t *)MCHECK[i].at != MCHECK[i].word) g_meas_ok = 0;
+        if (*(const volatile uint32_t *)MCHECK[i].at != MCHECK[i].word) {
+            if (g_meas_ok) phook_report_at("meas", "stock", "code word at ", MCHECK[i].at, " differs: #MEAS answers \"off\"");
+            g_meas_ok = 0;
+        }
+    if (g_meas_ok) phook_report("meas", "on", "#MEAS: all measurements at once");
     g_arb_ok = 1;
     for (size_t i = 0; i < sizeof ACHECK / sizeof ACHECK[0]; i++)
-        if (*(const volatile uint32_t *)ACHECK[i].at != ACHECK[i].word) g_arb_ok = 0;
+        if (*(const volatile uint32_t *)ACHECK[i].at != ACHECK[i].word) {
+            if (g_arb_ok) phook_report_at("arb", "stock", "code word at ", ACHECK[i].at, " differs: DAC16:BIN blocks refused");
+            g_arb_ok = 0;
+        }
+    if (g_arb_ok) phook_report("arb", "on", "DAC16:BIN with the length guard");
     unsigned long tid;
     if (((thread_fn)P_THREAD)(&tid, NULL, scpi_main, NULL) == 0) ((detach_fn)P_DETACH)(tid);
 }

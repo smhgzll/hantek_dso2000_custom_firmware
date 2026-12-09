@@ -122,6 +122,7 @@ This is the most important check of the stage.
 
 | Item | Pass |
 |---|---|
+| Utility → Hook Report | `Hooks N on, N off, none stock; phoenix known`. Any `stock` or `UNKNOWN`: copy the dsomod menu → Tools → Boot report into the report ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#check-list-and-boot-report)) |
 | Utility → USB Devices | lists the stick |
 | Utility → Flash Health | shows bad blocks, ECC errors and erase counts. Note the numbers. |
 | Utility → Gen Cal (D models) | reports whether the calibration file and the EEPROM agree |
@@ -410,6 +411,7 @@ For each step:
 - the dsomod version (shown in the dsomod menu's title bar);
 - the model;
 - which kernel package is installed;
+- the output of `dsomod report` (or the Tools → Boot report screen);
 - the logs of a failed step, with the serial number removed.
 
 Open questions that only a real scope can answer:

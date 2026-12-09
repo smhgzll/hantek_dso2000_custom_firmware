@@ -42,6 +42,7 @@
 #define HIDDEN __attribute__((visibility("hidden")))
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 int phook_in_phoenix(void) HIDDEN;
+void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 uint32_t phook_fb(uint32_t rgb) HIDDEN;
 int theme_on(void) HIDDEN;
 int theme_color(int k, uint32_t *fb) HIDDEN;
@@ -111,14 +112,23 @@ static int api(void)
     if (A.ok) return A.ok > 0;
     A.ok = -1;
     const uint32_t *f = phook_real_fn("libanolis", "anolis_wave_plot_get_canvas_pixcels_rgb565");
-    if (!f || f[0] != copy_code[0] || f[1] != copy_code[1]) { plog("libanolis copy function differs: lanes off", 0, 0); return 0; }
+    if (!f || f[0] != copy_code[0] || f[1] != copy_code[1]) {
+        plog("libanolis copy function differs: lanes off", 0, 0);
+        phook_report("lanes", "stock", "libanolis's canvas copy function differs");
+        return 0;
+    }
     if (fnv1a(P_TB_FN, P_TB_N) != P_TB_H || fnv1a(P_POS_FN, P_POS_N) != P_POS_H ||
-        fnv1a(P_MODE_FN, P_MODE_N) != P_MODE_H) { plog("not phoenix 20250418's horizontal getters: lanes off", 0, 0); return 0; }
+        fnv1a(P_MODE_FN, P_MODE_N) != P_MODE_H) {
+        plog("not phoenix 20250418's horizontal getters: lanes off", 0, 0);
+        phook_report("lanes", "stock", "phoenix's horizontal getters differ (FNV-1a)");
+        return 0;
+    }
     A.tb = (tb_t)(uintptr_t)P_TB_FN;
     A.pos = (pos_t)(uintptr_t)P_POS_FN;
     A.mode = (mode_t_)(uintptr_t)P_MODE_FN;
     A.ok = 1;
     plog("lanes hook ready", 0, 0);
+    phook_report("lanes", "on", "ready for logic lanes in the wave area");
     return 1;
 }
 
@@ -251,6 +261,7 @@ static void queue_hooks(void)
     g_q = -1;
     if (!code_is(Q_PUSH_SITE - 8, q_push_ctx, 4) || !code_is(Q_POP_SITE - 8, q_pop_ctx, 4)) {
         plog("frame queue calls differ: EXT sync uses the arm count", 0, 0);
+        phook_report("extsync", "stock", "frame queue calls differ: EXT sync counts arms");
         return;
     }
     void *m = (void *)syscall(SYS_mmap2, Q_VENEER, 0x1000, PROT_READ | PROT_WRITE,
@@ -258,6 +269,7 @@ static void queue_hooks(void)
     if ((uintptr_t)m != Q_VENEER) {
         if ((unsigned long)m < (unsigned long)-4096) syscall(SYS_munmap, m, 0x1000);
         plog("no page at 0x%lx for the frame queue veneers: EXT sync uses the arm count", Q_VENEER, 0);
+        phook_report("extsync", "stock", "no page for the frame queue veneers: EXT sync counts arms");
         return;
     }
     volatile uint32_t *v = m;
@@ -266,14 +278,20 @@ static void queue_hooks(void)
     syscall(SYS_mprotect, Q_VENEER, 0x1000, PROT_READ | PROT_EXEC);
     syscall(0x0f0002, Q_VENEER, Q_VENEER + 16, 0);
     g_shown_tag = g_arms;
-    if (patch_word(Q_PUSH_SITE, bl_to(Q_PUSH_SITE, Q_VENEER))) { plog("frame queue push: no write", 0, 0); return; }
+    if (patch_word(Q_PUSH_SITE, bl_to(Q_PUSH_SITE, Q_VENEER))) {
+        plog("frame queue push: no write", 0, 0);
+        phook_report("extsync", "stock", "frame queue push: no write: EXT sync counts arms");
+        return;
+    }
     if (patch_word(Q_POP_SITE, bl_to(Q_POP_SITE, Q_VENEER + 8))) {
         patch_word(Q_PUSH_SITE, q_push_ctx[2]);
         plog("frame queue pop: no write", 0, 0);
+        phook_report("extsync", "stock", "frame queue pop: no write: EXT sync counts arms");
         return;
     }
     g_q = 1;
     plog("frame queue tagged", 0, 0);
+    phook_report("extsync", "on", "frames tagged in phoenix's frame queue");
 }
 
 static lanes_t *lanes_map(long now)

@@ -214,6 +214,11 @@ int  pw_hash(const char *pw, char *out, size_t n);       /* random salt; 0 ok */
 int  pw_hash_ok(const char *pw, const char *hash);       /* 1: the password */
 int  pw_equal(const char *a, const char *b);             /* constant time */
 int  pw_random(char *out, int n);                        /* out[n + 1]; 0 ok */
+int  sha256_file(const char *path, char hex[65]);          /* 0 ok */
+
+/* ------------------------------------------------------------------ report.c */
+#define REPORT_FILE "/tmp/dsomod-report.hooks"   /* nograb.so's boot report (phook.c) */
+int  cmd_report(int argc, char **argv);
 
 /* ------------------------------------------------------------------ native.c */
 int  cmd_native(int argc, char **argv);

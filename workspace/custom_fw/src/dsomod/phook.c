@@ -38,6 +38,10 @@
  * menuext.c (same .so): dsomod items in phoenix's own menus.
  * Safe mode (/tmp/dsomod-safe-mode, set by the dsomod watchdog after phoenix
  * died twice right after a restart): none of the above, only nograb.c.
+ *
+ * Boot report (phook_report): each hook writes one line, on or why not, to
+ * /tmp/dsomod-report.hooks; "dsomod report" shows it (report.c,
+ * docs/PHOENIX_HOOKS.md#check-list-and-boot-report).
  */
 #define _GNU_SOURCE                    /* struct dl_phdr_info */
 #include <stdint.h>
@@ -54,6 +58,7 @@
 #define COLORS_CONF  "/etc/dsomod/colors.conf"
 #define SAFE_MODE_FILE "/tmp/dsomod-safe-mode"   /* dsomod.h, watchdog.c */
 #define PHOENIX_EXE  "/dso/app/phoenix"
+#define REPORT_FILE  "/tmp/dsomod-report.hooks"   /* report.c reads it */
 
 /* ---- phoenix 20250418 */
 #define SETTINGS     0x9976ccu         /* colour index of channel c: +36+c */
@@ -269,6 +274,61 @@ __attribute__((visibility("hidden"))) uint16_t phook_rgb565(uint32_t rgb)
     return (uint16_t)((c >> 8 & 0xf800) | (c >> 5 & 0x07e0) | (c >> 3 & 0x001f));
 }
 
+/* ------------------------------------------------------- boot report */
+/* one line "NAME\tSTATE\tDETAIL\n" (STATE: on, off, stock, safe), appended in
+ * one write; the file is started again by each phoenix run (report_start) */
+static void report_write(int flags, const char *name, const char *state, const char *detail)
+{
+    char b[256];
+    const char *f[3] = { name, state, detail ? detail : "" };
+    int n = 0;
+    for (int k = 0; k < 3; k++) {
+        for (const char *s = f[k]; *s && n < (int)sizeof b - 4; s++)
+            b[n++] = *s == '\t' || *s == '\n' ? ' ' : *s;
+        b[n++] = k < 2 ? '\t' : '\n';
+    }
+    int fd = syscall(SYS_open, REPORT_FILE, O_WRONLY | O_CREAT | O_CLOEXEC | flags, 0644);
+    if (fd < 0) return;
+    syscall(SYS_write, fd, b, n);
+    syscall(SYS_close, fd);
+}
+
+__attribute__((visibility("hidden"))) void phook_report(const char *name, const char *state, const char *detail)
+{
+    if (g_exe_phoenix) report_write(O_APPEND, name, state, detail);
+}
+
+/* the same with a word "PRE0xADDRPOST" (shim parts without stdio) */
+__attribute__((visibility("hidden"))) void phook_report_at(const char *name, const char *state,
+                                                           const char *pre, uint32_t at, const char *post)
+{
+    char d[160];
+    int n = 0;
+    while (*pre && n < 100) d[n++] = *pre++;
+    d[n++] = '0'; d[n++] = 'x';
+    int sh = 28;
+    while (sh > 0 && !(at >> sh & 0xf)) sh -= 4;
+    for (; sh >= 0; sh -= 4) d[n++] = "0123456789abcdef"[at >> sh & 0xf];
+    while (*post && n < (int)sizeof d - 1) d[n++] = *post++;
+    d[n] = 0;
+    phook_report(name, state, d);
+}
+
+/* the first line: this phoenix's pid, so the reader knows whose report it is */
+static void report_start(int safe)
+{
+    char d[80] = "pid ";
+    int n = 4;
+    unsigned long pid = (unsigned long)syscall(SYS_getpid);
+    char t[12]; int m = 0;
+    do { t[m++] = (char)('0' + pid % 10); pid /= 10; } while (pid && m < 11);
+    while (m) d[n++] = t[--m];
+    const char *tail = safe ? ", safe mode: only the keypad fix" : "";
+    while (*tail && n < (int)sizeof d - 1) d[n++] = *tail++;
+    d[n] = 0;
+    report_write(O_TRUNC, "shim", safe ? "safe" : "on", d);
+}
+
 /* --------------------------------------------- phoenix channel colours */
 static uint32_t chn_color(unsigned chn) __attribute__((used, noinline));
 static uint32_t chn_color(unsigned chn)
@@ -289,10 +349,16 @@ static int code_is(uint32_t at, const uint32_t *code, int n)
 static void patch_chn_color(void)
 {
     if (!code_is(CHN_COLOR_FN, chn_color_code, 11) ||
-        !code_is(CHN_COLOR_FN2, chn_color_code2, 18)) return;        /* other phoenix */
+        !code_is(CHN_COLOR_FN2, chn_color_code2, 18)) {              /* other phoenix */
+        phook_report("chn_colors", "stock", "code at 0x71d78 / 0x71ef8 differs");
+        return;
+    }
     uintptr_t pg = CHN_COLOR_FN & ~0xfffu;
     if ((CHN_COLOR_FN2 & ~0xfffu) != pg ||
-        syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC)) return;
+        syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC)) {
+        phook_report("chn_colors", "stock", "no write access to the code page");
+        return;
+    }
     const uint32_t fns[2] = { CHN_COLOR_FN, CHN_COLOR_FN2 };
     for (int i = 0; i < 2; i++) {
         volatile uint32_t *p = (volatile uint32_t *)fns[i];
@@ -302,6 +368,7 @@ static void patch_chn_color(void)
     syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_EXEC);
     for (int i = 0; i < 2; i++)
         syscall(0x0f0002, fns[i], fns[i] + 8, 0);   /* __ARM_NR_cacheflush */
+    phook_report("chn_colors", "on", "0x71d78 and 0x71ef8 jump to dsomod's colours");
 }
 
 /* ----------------------------------------------- channel pictures */
@@ -641,9 +708,12 @@ __attribute__((constructor)) static void phook_init(void)
     g_exe_phoenix = 1;
     /* safe mode: the dsomod watchdog saw phoenix die right after starting it,
      * twice; only the keypad fix (nograb.c) stays */
-    if (syscall(SYS_access, SAFE_MODE_FILE, 0) == 0) return;
+    int safe = syscall(SYS_access, SAFE_MODE_FILE, 0) == 0;
+    report_start(safe);
+    if (safe) return;
     g_phoenix = 1;
     theme_init();                              /* ptheme.c: theme.conf, the theme file */
     load_colors();
     if (g_chn_set) patch_chn_color();
+    else phook_report("chn_colors", "off", "no channel colour in the theme or colors.conf");
 }

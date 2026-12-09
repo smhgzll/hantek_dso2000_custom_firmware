@@ -27,3 +27,13 @@ state = /etc/dsomod/plugins.conf UNSIGNED
 default = 0
 exec = /usr/bin/dsomod plugin unsigned {}
 feature = PLUGINS
+
+# Utility > Hook Report: how many of dsomod's hooks in phoenix are on, and the
+# first that stayed stock (phoenix or libanolis not as expected). The whole
+# report: dsomod menu > Tools > Boot report, or "dsomod report"
+# (docs/PHOENIX_HOOKS.md#check-list-and-boot-report).
+item
+menu = utility_menu.xml
+type = button
+text = Hook Report
+exec = /usr/bin/dsomod report short

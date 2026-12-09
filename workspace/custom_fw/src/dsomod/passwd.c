@@ -163,6 +163,24 @@ static int urandom(void *buf, size_t n)
     return k == (ssize_t)n ? 0 : -1;
 }
 
+/* a file's SHA-256 as 64 hex digits (report.c: phoenix's identity) */
+int sha256_file(const char *path, char hex[65])
+{
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    sha256_t x;
+    sha256_init(&x);
+    static uint8_t buf[16384];
+    ssize_t k;
+    while ((k = read(fd, buf, sizeof buf)) > 0) sha256_add(&x, buf, (size_t)k);
+    close(fd);
+    if (k < 0) return -1;
+    uint8_t h[32];
+    sha256_done(&x, h);
+    for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", h[i]);
+    return 0;
+}
+
 int pw_hash(const char *pw, char *out, size_t n)
 {
     unsigned char r[16];

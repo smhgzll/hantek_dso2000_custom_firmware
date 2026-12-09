@@ -85,6 +85,7 @@
 #define HIDDEN __attribute__((visibility("hidden")))
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 int phook_in_phoenix(void) HIDDEN;
+void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 
 #define MAIN_CONF   "/etc/dsomod/dsomod.conf"
 #define RUN_DIR     "/tmp/dsomod-menuext"
@@ -419,6 +420,7 @@ static int apps_ready(void)
     if (h1 != P_MENU_OPEN_H || h2 != P_UTIL_SYNC_H) {
         mlog("apps: phoenix's menu_open/Utility sync are not the known code (%08x %08x): no Apps menu",
              (unsigned)h1, (unsigned)h2);
+        phook_report("apps", "stock", "phoenix's menu_open / Utility sync code differs (FNV-1a)");
         return 0;
     }
     if (!LOOKUP(get_res, "get_anolis_default_res") ||
@@ -426,6 +428,7 @@ static int apps_ready(void)
         !LOOKUP(menu_name, "anolis_res_default_get_menu_name") ||
         !LOOKUP(res_str, "anolis_res_default_get_str")) {
         mlog("apps: libanolis resource functions missing: no Apps menu");
+        phook_report("apps", "stock", "libanolis resource functions missing");
         return 0;
     }
     void *res = A.get_res();
@@ -435,10 +438,12 @@ static int apps_ready(void)
     if (g_apps_host == -1 || g_apps_parent == -1 || !rt) {
         mlog("apps: menu resources not found (%s %d, %s %d, Return %s): no Apps menu",
              APPS_HOST, g_apps_host, APPS_PARENT, g_apps_parent, rt ? "ok" : "missing");
+        phook_report("apps", "stock", "phoenix's menu resources not found");
         return 0;
     }
     mlog("apps: on (%s 0x%x hosts Apps, %s 0x%x, Return \"%s\")",
          APPS_HOST, (unsigned)g_apps_host, APPS_PARENT, (unsigned)g_apps_parent, rt);
+    phook_report("apps", "on", "Utility > Apps");
     g_apps = 1;
     return 1;
 }
@@ -453,13 +458,23 @@ static int ext_on(void)
     char v[16];
     if (kv_get(MAIN_CONF, "NATIVE_MENU", v, sizeof v) == 1 && v[0] == '0') {
         mlog("NATIVE_MENU=0: phoenix menus left stock");
+        phook_report("menus", "off", "NATIVE_MENU=0 in dsomod.conf");
         return 0;
     }
     g_debug = kv_get(MAIN_CONF, "NATIVE_MENU_DEBUG", v, sizeof v) == 1 && v[0] == '1';
-    if (!api_ok()) { mlog("libanolis functions missing: off"); return 0; }
+    if (!api_ok()) {
+        mlog("libanolis functions missing: off");
+        phook_report("menus", "stock", "libanolis menu functions missing");
+        return 0;
+    }
     for (unsigned i = 0; i < sizeof MENU_DIRS / sizeof *MENU_DIRS; i++) load_dir(MENU_DIRS[i]);
     apps_loaded();
     mlog("%d item(s) loaded", g_nitems);
+    {
+        char d[48];
+        snprintf(d, sizeof d, "%d item(s) from menu.d", g_nitems);
+        phook_report("menus", g_nitems > 0 ? "on" : "off", d);
+    }
     g_state = g_nitems > 0 || g_debug;
     return g_state;
 }

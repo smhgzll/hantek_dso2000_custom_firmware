@@ -79,6 +79,9 @@ New features go into phoenix's own side menus, so the scope keeps Hantek's inter
 - **Utility → Network** turns the network off or on, and **Net Info** shows its state,
   address and web page. **Time Sync** sets the clock from the internet (NTP).
 - **Utility → Flash Health** shows the NAND's bad blocks and errors.
+- **Utility → Hook Report** says whether all of dsomod's changes inside phoenix are on.
+  The dsomod menu's Tools → Boot report lists each one, and why it is off if it is
+  ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#check-list-and-boot-report)).
 - **Utility → Gen Cal** shows the signal generator's calibration (DSO2D models). The
   separate gencal package recalibrates it ([docs/GENCAL.md](docs/GENCAL.md)).
 - **Save/Recall → Quick Save** writes the whole waveform record to the USB stick, for a
