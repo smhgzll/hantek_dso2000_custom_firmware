@@ -208,13 +208,29 @@ then, `NET_ALLOW` covers dsomod's own services.
 | Secret masking | **done for files and logs**: the WiFi password is stored only as a WPA hash, and `PASSWORD=` and `WEB_PASSWORD=` are blanked on the stick after the import. The web password is shown on the scope's own screen (dsomod menu → Network), on purpose. `/api/status` gives the serial number to logged-in users. |
 | Firmware hash verification | **partly**: releases come with `SHA256SUMS`; check them on the PC. The scope does not check signatures (the UPK format has none). The kernel packages check the uImage header and CRC before flashing (`dsomod kernel check`). |
 | Update compatibility checks | **partly**: `out/compatibility.json` lists the models and the phoenix version; the kernel packages refuse an image that is not a valid uImage for this scope. The main package does not check the model. |
-| HTTPS | **not done**: see below |
+| HTTPS | **done, off by default**: `HTTPS=1` in `dsomod_wifi.txt` ([below](#https)) |
 
 ## HTTPS
 
-Not built in. The scope has a 408 MHz ARM926 without an FPU or crypto engine and 64 MB of
-RAM. A TLS library would add a few hundred KB, and each new connection would need an
-ECDHE handshake on that CPU. Neither cost has been measured. Instead:
+Off by default. With `HTTPS=1` in `dsomod_wifi.txt`, the web server serves the same page
+and API over TLS 1.2 (BearSSL) on `HTTPS_PORT` (443). With `HTTPS_REDIRECT=1`, browsers
+that come to `http://` are sent there before any password is asked for. How it works and
+what it costs: [WEB_API.md](WEB_API.md#https). The settings:
+[NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#https-090).
+
+* The scope makes its own key and self-signed certificate, so browsers warn. Before you
+  accept it, compare the fingerprint with the one the scope gives:
+  * the dsomod menu → Network shows the first 11 of its 32 bytes;
+  * the network log (Show log) and `dsomod web --cert` (USB console or SSH) give all of it.
+
+  Do not compare it with the Info tab of a page that came over that same connection.
+* Your own certificate: `https.crt` and `https.key` next to `dsomod_wifi.txt`. The import
+  checks that they belong together. It leaves the files on the stick, so take the key
+  off afterwards.
+* Still plain text: SCPI over TCP (port 5025), and port 80 unless `HTTPS_REDIRECT=1`.
+  SSH is encrypted anyway.
+
+Without HTTPS, or for SCPI:
 
 * use the scope only on a trusted network, or in its own access point mode
   (`MODE=ap`, WPA2);

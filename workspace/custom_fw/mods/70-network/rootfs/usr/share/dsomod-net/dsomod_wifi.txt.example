@@ -28,9 +28,18 @@ SSH=1
 WEB=1
 #WEB_PASSWORD=
 #WEB_PORT=80
+# HTTPS: the same page over an encrypted connection, https://<scope address>/
+# (needs WEB=1). The scope makes its own certificate, so browsers warn: compare
+# the SHA-256 they show with the one in the dsomod menu > Network. To use your
+# own, put https.crt and https.key (PEM or DER) next to this file; take the key
+# off the stick afterwards. HTTPS_REDIRECT=1 sends browsers from http:// there.
+#HTTPS=1
+#HTTPS_PORT=443
+#HTTPS_REDIRECT=1
 # SCPI over the network (needs WEB=1): raw TCP socket, as on LAN instruments
-# (VISA "TCPIP::<scope address>::5025::SOCKET"). It has NO password: anyone
-# on your network can control the scope with it. 0 turns it off.
+# (VISA "TCPIP::<scope address>::5025::SOCKET"). Without a password (Utility >
+# SCPI Password, off by default) anyone on your network can control the scope
+# with it. 0 turns it off.
 #SCPI_PORT=5025
 # Who may use the web page, SCPI and SSH: IPv4 addresses and a.b.c.d/N blocks,
 # separated by spaces, e.g. "192.168.1.0/24 10.0.0.5". Without it (or empty)

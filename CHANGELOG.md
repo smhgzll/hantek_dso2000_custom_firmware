@@ -161,6 +161,12 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   prints its SHA-256 to compare with the browser's. The Python SDK pins it
   (`fingerprint=`). SCPI over TCP and SSH are not changed. About 88 KB more in the
   `dsomod` program. See [docs/WEB_API.md](docs/WEB_API.md#https).
+  * Turned on with `HTTPS=1` in `dsomod_wifi.txt` (`HTTPS_PORT`, default 443;
+    `HTTPS_REDIRECT=1`). `https.crt` and `https.key` next to it install your own
+    certificate, which is checked first. mDNS announces `_https._tcp`. Net Info and
+    the dsomod menu's Network screen show the `https://` address, and the Network screen
+    also shows the start of the fingerprint. See
+    [NETWORK.md](workspace/custom_fw/docs/NETWORK.md#https-090).
 * The main package ships the third-party licence texts (BearSSL, the Inter and JetBrains
   Mono fonts) in `/usr/share/dsomod/licenses/`.
 * **dsomod's own mark and logo**: the mark, the wordmark, logo and splash artwork and

@@ -129,6 +129,11 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
   WiFi client or wired, not as an access point.
 * mDNS was tested with unicast queries in the emulator only, not with Bonjour or
   `avahi-browse` on a real network.
+* HTTPS (`HTTPS=1`) was tested only in the emulator, from the PC through QEMU's port
+  forwarding, with HTTPS on port 5025. Not tested: a browser on a real network, port 443,
+  and how long the first handshake takes on a real scope.
+* The dsomod menu's Network screen shows only the first 11 of the 32 bytes of the
+  certificate's SHA-256. The whole fingerprint is in Show log and in `dsomod web --cert`.
 
 ## USB keyboard and mouse
 

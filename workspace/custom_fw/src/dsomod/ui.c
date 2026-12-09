@@ -851,6 +851,15 @@ static void net_panel(ui_t *u, void *vctx)
             else NROW("Login", C_TEXT, "%s / %.24s", WEB_USER, pw);
             const char *sp = conf_get(&st, "SCPI_PORT", "0");
             if (strcmp(sp, "0")) NROW("SCPI", C_TEXT, "%s:%s (TCP)", ip[0] ? ip : "?", sp);
+            if (!strcmp(conf_get(&st, "HTTPS", "off"), "on")) {
+                const char *hp = conf_get(&st, "HTTPS_PORT", "443");
+                NROW("HTTPS", C_CYAN, "https://%s%s%s/", ip[0] ? ip : "?", strcmp(hp, "443") ? ":" : "",
+                     strcmp(hp, "443") ? hp : "");
+                /* the first 11 of 32 bytes: compare with the browser's
+                 * certificate view; the whole one is in the log */
+                const char *fp = conf_get(&st, "HTTPS_SHA256", "");
+                NROW("SHA-256", C_TEXT, "%.32s%s", fp[0] ? fp : "(not known yet)", strlen(fp) > 32 ? "..." : "");
+            }
         } else NROW("Web", C_TEXT, "off");
     }
     const char *imp = have_status ? conf_get(&st, "IMPORT", "") : "";

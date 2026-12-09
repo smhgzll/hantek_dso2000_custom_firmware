@@ -31,7 +31,7 @@ TICK=$RUN/tick
 USB=${DSOMOD_USB:-/mnt/udisk}
 SHARE=/usr/share/dsomod-net
 DEFAULT_DRIVERS="ath9k_htc rt2800usb rtl8xxxu mt7601u asix ax88179_178a r8152 cdc_ether"
-CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT SCPI_PORT NTP NTP_SERVER TIMEZONE MDNS USB_NET USB_NET_IP NET_ALLOW"
+CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT SCPI_PORT NTP NTP_SERVER TIMEZONE MDNS USB_NET USB_NET_IP NET_ALLOW HTTPS HTTPS_PORT HTTPS_REDIRECT"
 WEB_PASSWORD_FILE=$CONF_DIR/web_password
 mkdir -p "$RUN"
 
@@ -98,6 +98,35 @@ psk_of() {
   printf '%s\n' "$2" | wpa_passphrase "$1" 2>/dev/null | sed -n 's/^[[:space:]]*psk=\([0-9a-f]\{64\}\)$/\1/p'
 }
 
+# https.crt / https.key from the stick -> /etc/dsomod/https/own.crt, own.key
+# (the web server prefers them to its self-made certificate). Checked with
+# "dsomod web --cert"; on an error the files that were there stay. The key is
+# never copied anywhere else or logged.
+HTTPS_DIR=$CONF_DIR/https
+https_own() {     # crt key; sets HTTPS_ERR
+  HTTPS_ERR=""
+  [ -x /usr/bin/dsomod ] || { HTTPS_ERR="dsomod is not installed"; return 1; }
+  mkdir -p "$HTTPS_DIR"; chmod 700 "$HTTPS_DIR"
+  for f in own.crt own.key; do
+    rm -f "$HTTPS_DIR/$f.old"; [ -f "$HTTPS_DIR/$f" ] && mv "$HTTPS_DIR/$f" "$HTTPS_DIR/$f.old"
+  done
+  # PEM without the stick's CR characters; DER as it is
+  ( umask 077
+    case "$(head -c 10 "$2")" in -----BEGIN) tr -d '\r' < "$2" ;; *) cat "$2" ;; esac > "$HTTPS_DIR/own.key.new"
+    case "$(head -c 10 "$1")" in -----BEGIN) tr -d '\r' < "$1" ;; *) cat "$1" ;; esac > "$HTTPS_DIR/own.crt.new" )
+  chmod 600 "$HTTPS_DIR/own.key.new"; chmod 644 "$HTTPS_DIR/own.crt.new"
+  mv "$HTTPS_DIR/own.key.new" "$HTTPS_DIR/own.key"; mv "$HTTPS_DIR/own.crt.new" "$HTTPS_DIR/own.crt"
+  out=$(/usr/bin/dsomod web --cert 2>&1)
+  case "$out" in
+    *"certificate: own"*) rm -f "$HTTPS_DIR/own.crt.old" "$HTTPS_DIR/own.key.old"; sync; return 0 ;;
+  esac
+  HTTPS_ERR=$(printf '%s\n' "$out" | sed -n 's/^https: //p' | head -n 1)
+  HTTPS_ERR=${HTTPS_ERR:-not usable}
+  rm -f "$HTTPS_DIR/own.crt" "$HTTPS_DIR/own.key"
+  for f in own.crt own.key; do [ -f "$HTTPS_DIR/$f.old" ] && mv "$HTTPS_DIR/$f.old" "$HTTPS_DIR/$f"; done
+  return 1
+}
+
 cmd_import() {
   src=${1:-$(find_usb_file)} || { echo "no dsomod_wifi.txt on $USB"; return 1; }
   IMP=$RUN/import.txt
@@ -144,6 +173,32 @@ cmd_import() {
   [ ${#netallow} -le 500 ] || { [ -z "$err" ] && err="NET_ALLOW is too long (500 characters at most)"; }
   mdns=$(iopt MDNS); mdns=${mdns:-1}
   case "$mdns" in 0|1) ;; *) [ -z "$err" ] && err="MDNS must be 0 or 1" ;; esac
+  # HTTPS: the web page over TLS too (dsomod web -t PORT [-r])
+  https=$(iopt HTTPS); https=${https:-0}
+  case "$https" in 0|1) ;; *) [ -z "$err" ] && err="HTTPS must be 0 or 1" ;; esac
+  httpsport=$(iopt HTTPS_PORT)
+  case "$httpsport" in
+    '') ;;
+    *[!0-9]*) [ -z "$err" ] && err="HTTPS_PORT must be a number" ;;
+    *) { [ "$httpsport" -ge 1 ] && [ "$httpsport" -le 65535 ]; } || { [ -z "$err" ] && err="HTTPS_PORT must be 1 to 65535"; } ;;
+  esac
+  if [ "$https" = 1 ] && [ -z "$err" ]; then
+    hp=${httpsport:-443}
+    [ "$hp" = "${webport:-80}" ] && err="HTTPS_PORT must not be the web page's port (WEB_PORT)"
+    [ "$hp" = "${scpiport:-5025}" ] && [ -z "$err" ] && err="HTTPS_PORT must not be the SCPI port (SCPI_PORT; 0 turns SCPI off)"
+  fi
+  redirect=$(iopt HTTPS_REDIRECT); redirect=${redirect:-0}
+  case "$redirect" in 0|1) ;; *) [ -z "$err" ] && err="HTTPS_REDIRECT must be 0 or 1" ;; esac
+  [ "$redirect" = 1 ] && [ "$https" != 1 ] && [ -z "$err" ] && err="HTTPS_REDIRECT=1 needs HTTPS=1"
+  # your own certificate: https.crt and https.key next to dsomod_wifi.txt
+  crt=""; key=""
+  for f in "$USB/https.crt" "$USB/dsomod_https.crt" "$USB/HTTPS.CRT"; do [ -f "$f" ] && { crt=$f; break; }; done
+  for f in "$USB/https.key" "$USB/dsomod_https.key" "$USB/HTTPS.KEY"; do [ -f "$f" ] && { key=$f; break; }; done
+  if [ -n "$crt$key" ] && [ -z "$err" ]; then
+    if [ -z "$crt" ] || [ -z "$key" ]; then err="https.crt and https.key must both be on the stick"
+    else https_own "$crt" "$key" || err="https.crt / https.key: $HTTPS_ERR"
+    fi
+  fi
   ntp=$(iopt NTP); ntp=${ntp:-0}
   case "$ntp" in 0|1) ;; *) [ -z "$err" ] && err="NTP must be 0 or 1" ;; esac
   ntpsrv=$(iopt NTP_SERVER)
@@ -186,6 +241,9 @@ cmd_import() {
       [ -n "$ntpsrv" ] && echo "NTP_SERVER=$ntpsrv"
       [ -n "$tz" ] && echo "TIMEZONE=$tz"
       [ -n "$netallow" ] && echo "NET_ALLOW=$netallow"
+      echo "HTTPS=$https"
+      [ -n "$httpsport" ] && echo "HTTPS_PORT=$httpsport"
+      echo "HTTPS_REDIRECT=$redirect"
     } > "$CONF.new"
     mv "$CONF.new" "$CONF"
     [ -n "$webpw" ] && { printf '%s\n' "$webpw" > "$WEB_PASSWORD_FILE.new"; mv "$WEB_PASSWORD_FILE.new" "$WEB_PASSWORD_FILE"; }
@@ -199,7 +257,8 @@ cmd_import() {
       tr -d '\r' < "$keys" > /root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys
       nkeys=$(grep -c '^ssh-rsa \|^ecdsa-' /root/.ssh/authorized_keys)
     fi
-    result="OK: mode=$mode ssid='$ssid' ip=$ip ssh=$ssh${keys:+ keys=$nkeys} web=$web ntp=$ntp usb_net=$usbnet${webpw:+ (new web password)}"
+    hs=""; [ "$https" = 1 ] && hs=" https=${httpsport:-443}${crt:+ (own certificate)}"
+    result="OK: mode=$mode ssid='$ssid' ip=$ip ssh=$ssh${keys:+ keys=$nkeys} web=$web$hs ntp=$ntp usb_net=$usbnet${webpw:+ (new web password)}"
     # the back port has the serial console OR the network (USB endpoints):
     # the file asks for the network, so the console goes off (dsomod usbport)
     if [ "$usbnet" != 0 ] && [ -f /etc/init.d/S30_usb_serial.sh ] && [ -x /etc/acm_module/acm_gadget.sh ]; then
@@ -387,9 +446,16 @@ web_check() {
   [ -n "$f" ] || return                       # no address yet
   [ "$WEB_FAILS" -ge 3 ] && return            # e.g. port taken: until settings change
   WEB_FAILS=$((WEB_FAILS + 1))
-  /usr/bin/dsomod web -p "${C_WEB_PORT:-80}" -s "${C_SCPI_PORT:-5025}" >> "$LOG" 2>&1 &
+  set -- -p "${C_WEB_PORT:-80}" -s "${C_SCPI_PORT:-5025}"
+  hs=""
+  if [ "${C_HTTPS:-0}" = 1 ]; then
+    set -- "$@" -t "${C_HTTPS_PORT:-443}"; hs=", HTTPS on ${C_HTTPS_PORT:-443}"
+    [ "${C_HTTPS_REDIRECT:-0}" = 1 ] && { set -- "$@" -r; hs="$hs (port ${C_WEB_PORT:-80} sends browsers there)"; }
+  fi
+  rm -f "$RUN/https_sha256"; WEB_START=$NPASS
+  /usr/bin/dsomod web "$@" >> "$LOG" 2>&1 &
   echo $! > "$RUN/web.pid"
-  log "web: started on port ${C_WEB_PORT:-80}, SCPI on ${C_SCPI_PORT:-5025}"
+  log "web: started on port ${C_WEB_PORT:-80}, SCPI on ${C_SCPI_PORT:-5025}$hs"
 }
 
 # mDNS / DNS-SD with the scope's own avahi-daemon (no D-Bus): <hostname>.local
@@ -408,6 +474,9 @@ mdns_services() {
   else rm -f "$AV_SVC/dsomod-http.service"; fi
   if [ "${C_SSH:-1}" = 1 ]; then mdns_svc dsomod-ssh.service _ssh._tcp 22 "SSH"
   else rm -f "$AV_SVC/dsomod-ssh.service"; fi
+  if [ "${C_WEB:-1}" = 1 ] && [ "${C_HTTPS:-0}" = 1 ]; then
+    mdns_svc dsomod-https.service _https._tcp "${C_HTTPS_PORT:-443}" "Oscilloscope web page (HTTPS)"
+  else rm -f "$AV_SVC/dsomod-https.service"; fi
   if [ "${C_WEB:-1}" = 1 ] && [ "${C_SCPI_PORT:-5025}" != 0 ]; then
     mdns_svc dsomod-scpi.service _scpi-raw._tcp "${C_SCPI_PORT:-5025}" "Oscilloscope SCPI"
   else rm -f "$AV_SVC/dsomod-scpi.service"; fi
@@ -531,6 +600,15 @@ write_status() {
     alive "$RUN/web.pid" && echo "WEB=on" || echo "WEB=off"
     echo "WEB_PORT=${C_WEB_PORT:-80}"
     alive "$RUN/web.pid" && echo "SCPI_PORT=${C_SCPI_PORT:-5025}"
+    if [ "${C_HTTPS:-0}" = 1 ] && alive "$RUN/web.pid"; then
+      echo "HTTPS=on"; echo "HTTPS_PORT=${C_HTTPS_PORT:-443}"; echo "HTTPS_REDIRECT=${C_HTTPS_REDIRECT:-0}"
+      # the certificate's fingerprint, once the server had time to make it
+      if [ ! -s "$RUN/https_sha256" ] && [ $((NPASS - ${WEB_START:-0})) -ge 3 ]; then
+        /usr/bin/dsomod web --cert 2>/dev/null | sed -n 's/^SHA-256: *//p' > "$RUN/https_sha256"
+        [ -s "$RUN/https_sha256" ] && { read -r fp < "$RUN/https_sha256"; log "https: certificate SHA-256 $fp" > /dev/null; }
+      fi
+      [ -s "$RUN/https_sha256" ] && { read -r fp < "$RUN/https_sha256"; echo "HTTPS_SHA256=$fp"; }
+    else echo "HTTPS=off"; fi
     alive "$RUN/avahi.pid" && echo "MDNS=$(my_hostname).local"
     if [ -f "$RUN/usbnet" ]; then read -r un < "$RUN/usbnet"; echo "USBNET=$un"
     elif [ -f /tmp/dsomod-usbnet.off ]; then read -r un < /tmp/dsomod-usbnet.off; echo "USBNET_OFF=$un"; fi
@@ -591,7 +669,7 @@ cmd_daemon() {
   WIFI_IF=""; load_conf
   last=""; n=0; active=""
   while :; do
-    n=$((n + 1))
+    n=$((n + 1)); NPASS=$n
     # settings file on the USB stick (signature check: a read-only stick is imported once)
     for f in "$USB/dsomod_wifi.txt" "$USB/DSOMOD_WIFI.TXT"; do
       [ -f "$f" ] || continue

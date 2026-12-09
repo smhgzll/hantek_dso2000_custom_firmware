@@ -57,7 +57,10 @@ SSH=1                # ssh admin@<IP>, same password as the web page; authorized
 WEB=1                # web page (http://<scope>/), on by default
 #WEB_PASSWORD=...    # web + SSH password, 6-63 printable ASCII, not "admin"; without it the web page asks for one
 #WEB_PORT=80
-#SCPI_PORT=5025      # SCPI over the network (raw TCP, NO PASSWORD – as on LAN instruments); 0 = off; needs WEB=1
+#HTTPS=1             # the web page over TLS as well: https://<scope>/ (off by default; needs WEB=1)
+#HTTPS_PORT=443      # not WEB_PORT or SCPI_PORT
+#HTTPS_REDIRECT=1    # http:// requests from other hosts are sent to https://
+#SCPI_PORT=5025      # SCPI over the network (raw TCP, as on LAN instruments; optional password: Utility > SCPI Password); 0 = off; needs WEB=1
 #MODE=ap             # the scope broadcasts its own WiFi (hostapd), no router needed
 #NTP=1               # time from NTP after the connection comes up, then every 6 h
 #NTP_SERVER=pool.ntp.org
@@ -197,6 +200,53 @@ How it works:
   dsomod menu via HOTKEY, saving colors + restarting phoenix, the 401/403/204 paths, the SCPI console,
   Settings/Generator, measurements, full screen and `?view`.
 
+### HTTPS (0.9.0)
+
+The web server can serve the same page and API over TLS ([WEB_API.md](../../../docs/WEB_API.md#https));
+`dsomod-net` starts it with `-t HTTPS_PORT`, and `-r` as well, when `dsomod_wifi.txt` says so:
+
+| Key | Values | Default |
+|---|---|---|
+| `HTTPS` | `1` = on | `0` |
+| `HTTPS_PORT` | 1 to 65535; not `WEB_PORT`, not `SCPI_PORT` (set `SCPI_PORT=0` to use 5025) | 443 |
+| `HTTPS_REDIRECT` | `1`: `http://` requests from other hosts get a redirect to `https://` (needs `HTTPS=1`) | `0` |
+
+The import refuses other values and keeps the old settings.
+
+**Your own certificate:** put `https.crt` and `https.key` (PEM or DER; RSA or EC) next to
+`dsomod_wifi.txt`. The import copies them to `/etc/dsomod/https/own.crt` and `own.key`
+(mode 600) and checks them with `dsomod web --cert`. If the key does not belong to the
+certificate, or either file cannot be read, the import fails and the files that were
+there before stay. The key is not logged. The import does not delete files on the stick,
+so take the key off it yourself. Without these files the scope makes its own certificate.
+
+When HTTPS is on:
+
+* the status file has `HTTPS=on`, `HTTPS_PORT`, `HTTPS_REDIRECT` and, a few seconds after
+  the web server starts, `HTTPS_SHA256` (the certificate's fingerprint, from
+  `dsomod web --cert`); the whole fingerprint also goes to the log once (Show log);
+* Utility → Net Info gives the `https://` address;
+* the dsomod menu's Network screen has an HTTPS row and the first 11 bytes of the
+  fingerprint, to compare with what the browser shows;
+* mDNS announces `_https._tcp` ([below](#mdns-phase-3-050)).
+
+Tested in the emulator (instance 7, network over QEMU's USB adapter, HTTPS on port 5025
+because only 22, 80 and 5025 are forwarded):
+
+* `HTTPS=1 HTTPS_PORT=5025 HTTPS_REDIRECT=1 SCPI_PORT=0`: the web server ran with
+  `-p 80 -s 0 -t 5025 -r`. From the host, `https://` answered 401 (login), `http://` got
+  301 to `https://`, and the certificate's SHA-256 (from `openssl s_client`) matched the
+  status file. avahi published the HTTPS service and dropped the SCPI one.
+* Seven bad settings were refused, and `network.conf` stayed the same: `HTTPS=2`;
+  `HTTPS_PORT=80`, `70000` or `8x`; `HTTPS_PORT=5025` with SCPI on; `HTTPS=1` with
+  `WEB_PORT=443`; `HTTPS_REDIRECT=1` without `HTTPS`.
+* Own certificate (EC P-256, PEM with CR LF line ends): installed, with the CRs taken
+  out; the server then sent it. A key of another certificate was refused, and so was a
+  certificate without a key. Each time the files that were there stayed.
+* Net Info and the Network screen showed the `https://` address and the fingerprint.
+
+Not tested: a browser on a real network, port 443, a real scope.
+
 ### SCPI over the network (`src/dsomod/pscpi.c`, `scpi.c`)
 
 Phoenix runs SCPI only over USB. When a PC is plugged in, phoenix switches the single USB controller to device
@@ -305,6 +355,7 @@ no D-Bus, no wide-area, no HINFO). The scope answers to `<hostname>.local` and a
 | `dsomod-http.service` | `_http._tcp`, `WEB_PORT` | `WEB=1` |
 | `dsomod-ssh.service` | `_ssh._tcp`, 22 | `SSH=1` |
 | `dsomod-scpi.service` | `_scpi-raw._tcp`, `SCPI_PORT` | `WEB=1` and `SCPI_PORT` not 0 |
+| `dsomod-https.service` | `_https._tcp`, `HTTPS_PORT` | `WEB=1` and `HTTPS=1` (0.9.0) |
 
 The stock `ssh.service` and `sftp-ssh.service` (the scope has no SFTP server) are moved
 to `/etc/dsomod/parked-avahi/` while 70-network is installed; the uninstaller puts them

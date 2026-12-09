@@ -267,10 +267,13 @@ static int net_info(void)
     snprintf(addr, sizeof addr, "%s", a);
     addr[strcspn(addr, "/ (")] = 0;
     if (!addr[0]) { puts(what); return 0; }
-    const char *port = conf_get(&st, "WEB_PORT", "80");
+    /* HTTPS on: its address, the one to give out */
+    int https = !strcmp(conf_get(&st, "HTTPS", "off"), "on");
+    const char *port = https ? conf_get(&st, "HTTPS_PORT", "443") : conf_get(&st, "WEB_PORT", "80");
+    const char *defp = https ? "443" : "80";
     if (!strcmp(conf_get(&st, "WEB", "off"), "on"))
-        printf("%s | http://%s%s%s/ | SSH %s\n", what, addr, strcmp(port, "80") ? ":" : "",
-               strcmp(port, "80") ? port : "", conf_get(&st, "SSH", "off"));
+        printf("%s | %s://%s%s%s/ | SSH %s\n", what, https ? "https" : "http", addr, strcmp(port, defp) ? ":" : "",
+               strcmp(port, defp) ? port : "", conf_get(&st, "SSH", "off"));
     else
         printf("%s | %s | SSH %s\n", what, addr, conf_get(&st, "SSH", "off"));
     return 0;
