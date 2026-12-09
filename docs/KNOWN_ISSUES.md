@@ -227,6 +227,11 @@ Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
   checked yet (the emulator models them since 0.9.0, but the bar was not tried with
   them). "4Kpt" is taken as 4000 points (the emulator's record has 4064), so the bracket
   can be a pixel or two off.
+* The wave area cannot grow wider than 770 pixels: phoenix's time map is fixed at 15.4
+  divisions ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md)).
+* After a phoenix restart the record bar stays empty for a while.
+* Switching Display → Renderer from Stock to dsomod live keeps the wide status bar until
+  phoenix restarts.
 * The compact status bar layout is read when phoenix starts: after Display > Renderer →
   Stock it stays until the next restart, with phoenix's logo cut to 118 pixels.
 * In phoenix's FFT view the dB grid keeps phoenix's solid lines; only their colour
@@ -240,6 +245,14 @@ Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
 * With a phoenix other than 20250418, the engine stays off, because it depends on that
   libanolis's structure layout ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md)).
 
+## Spectrum analyzer (0.10.0, in development)
+
+* Live only while the screen holds 4000 samples or fewer; with more, phoenix has only a
+  compressed screen record and the spectrum says NOT VALID. Records up to 40K.
+* EMI quasi-peak and CISPR average need at least 20 repetitions; pre-compliance only.
+* Levels are not calibrated; no real-time claim. Tested in the emulator only. See
+  [SPECTRUM_KNOWN_LIMITATIONS.md](SPECTRUM_KNOWN_LIMITATIONS.md).
+
 ## phoenix itself
 
 Defects in phoenix 20250418 that dsomod does not change, found in its code; their effect
@@ -251,6 +264,8 @@ on a real scope is not known ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#defects-in-p
 * The burst count sent to the FPGA is cut to 16 bits.
 * The pattern trigger never clears CH4's top bit (no effect on two-channel scopes).
 * The ADC self-test's pattern writes send nothing to the FPGA.
+* The X cursors' AX/BX readout has the opposite sign of where the cursor is drawn (both
+  renderers; seen in the emulator).
 * The FPGA's configuration driver (`spi-fpga-tn652.ko`) uses a null pointer when the
   bitstream file is missing, so a damaged `/dso` can also crash the kernel at boot.
 

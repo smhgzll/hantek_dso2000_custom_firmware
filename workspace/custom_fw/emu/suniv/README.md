@@ -150,7 +150,7 @@ found with phoenix's Help screens.
 | 22 | `force` | Force Trig | f |
 | 23 | `wavegen` | "Signal source not supported" on the 2C10 (2D10: AFG) | w |
 | 24 | `cursor` | Cursor | c |
-| 25 | `key25` | no function in phoenix | – |
+| 25 | `key25` | Burst (phoenix's Burst function on this unit, seen in the emulator) | – |
 | 26 | `help` | Help | / |
 | 27 | `usb` | Save to USB | p |
 | 28 | `default` | Default setup | x |

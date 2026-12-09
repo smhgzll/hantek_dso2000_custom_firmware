@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.0 (in development)
+
+Started alongside 0.9.0; tested in the suniv emulator only.
+
+### Added
+
+* **Spectrum analyzer** (experimental feature `SPECTRUM`): spectrum with density,
+  waterfall and ACPR/channel power, a tracking generator (D models), an EMI pre-scan
+  (pre-compliance only, not a compliance measurement), VSA; `:SPECtrum` SCPI commands.
+  Math → Spectrum, Apps → Spectrum. Live only while the screen holds 4000 samples or
+  fewer. See [docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md) and
+  [docs/SPECTRUM_KNOWN_LIMITATIONS.md](docs/SPECTRUM_KNOWN_LIMITATIONS.md).
+
 ## 0.9.0 (not released yet)
 
 Phase 7 of the [roadmap](docs/ROADMAP.md): experiments. Every feature of this phase is off
@@ -98,6 +111,11 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   and the trigger), from the H, D, sample rate and record length phoenix shows; it
   follows zoom and position when the scope is stopped. The status bar's values sit
   closer, so all of them stay visible beside an open side menu.
+* **D0–D7 in phoenix's wave area**: the USB logic analyzer's lanes drawn next to CH1/CH2
+  ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#d0d7-in-the-scopes-wave-area)).
+* **The dsomod menu's own screens in the theme's style**: cards, title bar, anti-aliased
+  text, closer rows that scroll, ellipsis for long labels ([docs/OWN_SCREENS.md](docs/OWN_SCREENS.md)).
+* Measurements without a value (`Freq=*****`) are shown as readout cards too.
 * **Clock** in the compact status bar (with the theme's cards): the time of the scope's
   clock at the right end, `--:--` while it is clearly not set.
 * **Network sign**: while the scope is on Wi-Fi, its own access point or a wired/USB
@@ -165,6 +183,9 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
 
 ### Fixed
 
+* Menu items show a setting changed elsewhere (console, web page, a job that ended)
+  within about a second while they are on screen, with the scope running or stopped.
+* `dsomod toast` posts its message again (it exited with status 2).
 * With a theme, a long toast wrapped in a box sized for one line: libanolis measured the
   text with phoenix's font, not the one it is drawn in.
 * dsomod's lines in the kernel log (`dmesg`: overclock, generator calibration, EEPROM
