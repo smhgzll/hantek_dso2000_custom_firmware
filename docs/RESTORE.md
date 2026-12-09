@@ -71,6 +71,13 @@ a separate chip that a FEL recovery of the NAND does not write.
      eeprom, dtb, kernel. Files come first; the two partitions U-Boot reads come last,
      the kernel at the very end. A partition is written only when every item before it
      worked;
+   * the files of settings, identity, calibration and app are unpacked on the scope's
+     flash first, beside the files they replace, and then all renamed at once with
+     `dsomod-switch`, the main package's [file switch](RECOVERY.md#the-file-switch).
+     Files that are already the same are not written. A power cut leaves the old or the
+     new files, never half-written ones; the next start (with dsomod installed) or the
+     next restore run finishes a switch the cut interrupted. The restore refuses to
+     start when the scope's flash has no room to unpack them;
    * the log goes to `dsomod_restore.log`;
    * `dsomod_restore.txt` is renamed to `dsomod_restore.txt.done`, so the next run does
      not repeat the restore.
@@ -164,10 +171,15 @@ dsomod part info | compare NAME FILE
   anything but erased bytes (`FF`) after the tree, and a tree whose `compatible` is not
   the running board's (`/proc/device-tree/compatible`).
 * `flash` refuses a bad block in the area U-Boot reads. It reads the present first erase
-  block, writes the new tree, reads it back and compares. If the write or the comparison
-  fails, it writes the old block back (exit 2), and says "RESTORE FAILED" when that
-  fails too (exit 3: FEL). If the partition already holds the same tree, it writes
-  nothing.
+  block, keeps the present tree at 1 MiB in the partition (flash 0xE00000, which U-Boot
+  does not read), writes the new tree, reads it back and compares. If the write or the
+  comparison fails, it writes the old block back (exit 2), and says "RESTORE FAILED" when
+  that fails too (exit 3: FEL). If the partition already holds the same tree, it writes
+  nothing. After a power cut during the write, the scope boots with the kept tree from
+  the UART ([RECOVERY.md](RECOVERY.md#booting-the-kept-device-tree)), and `flash` then
+  repairs the partition: a damaged tree with a valid kept copy below it is taken as the
+  dtb partition, and the kept copy is what a failed write puts back.
+* `check` also accepts a dump of the partition that holds a kept tree at 1 MiB.
 * `part compare` compares a backup's dump with a partition, erase block by erase block,
   skipping bad blocks, and writes nothing.
 
@@ -258,5 +270,19 @@ dsomod uninstalled, a full backup on the stick):
   refuses it first (`bad blocks where U-Boot reads:` in `dsomod dtb info` and `dsomod
   kernel info`).
 
-Not tested: a write that fails part way (the emulated flash does not fail), the power
-going off during a restore. None of this was tested on a real scope yet.
+* **The kept device tree and the file switch** (2026-12-09, emulator, dsomod 0.9.0):
+  `dsomod dtb flash` with a tree of another model name kept the present one at 1 MiB,
+  byte for byte the tree the scope had started with; a second write in the same start
+  left that copy alone; with the first page of the tree zeroed, as after a cut, `dtb
+  info` showed the tree invalid and the copy valid, and `flash` wrote the tree back
+  from there. A dump with something else at 1 MiB was refused. The restore package
+  with `RESTORE=settings calibration`, after a calibration file and a `/data` file
+  were changed: 2 files written through the switch, 8 already the same, both files the
+  backup's again. A restore held after the first of those renames and killed left the
+  switch pending, one file new and one old; the next restore run finished the switch
+  first, then found nothing left to write.
+
+Not tested: a write that fails part way (the emulated flash does not fail), a real power
+cut during a restore (the switch's own power-cut test is in
+[RECOVERY.md](RECOVERY.md#the-main-packages-file-switch)), the UART boot command.
+None of this was tested on a real scope yet.

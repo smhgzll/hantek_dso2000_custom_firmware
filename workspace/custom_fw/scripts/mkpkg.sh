@@ -90,6 +90,8 @@ backup)
 restore)
   subst "$FW/templates/do_update_restore.sh"
   cp "$FW/mods/60-dsomod/rootfs/usr/share/dsomod/restore.sh" "$P/tools/restore.sh"
+  # its files go in through the same switch as the main package's (B17)
+  cp "$FW/mods/60-dsomod/rootfs/usr/sbin/dsomod-switch" "$P/tools/dsomod-switch"
   sh -n "$P/tools/restore.sh"
   NAME="dso3kb_${FW_NAME}_restore"
   ;;

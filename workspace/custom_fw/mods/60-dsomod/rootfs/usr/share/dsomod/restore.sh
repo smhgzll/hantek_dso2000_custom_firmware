@@ -12,9 +12,13 @@
 #          first: one refused item and nothing is written.
 #   auto   apply when dsomod_restore.txt lists items, else plan (the package)
 #
-# Items (always done in this order: files first, each kept whole; then the
-# EEPROM; then the two partitions U-Boot reads, the kernel last. A partition is
-# written only when every item before it worked):
+# Items (always done in this order: files first; then the EEPROM; then the two
+# partitions U-Boot reads, the kernel last. A partition is written only when
+# every item before it worked). The files of settings, identity, calibration
+# and app are unpacked beside the scope's files first and then all renamed at
+# once with dsomod-switch: a power cut leaves either the old or the new files,
+# never half-written ones, and the next start (S03dsomod-switch.sh) or the next
+# restore run finishes a switch the cut interrupted (docs/RECOVERY.md B17):
 #   settings     /data (saved setups, references, masks, waveforms) and
 #                /cache/anolis.conf. Files saved after the backup are kept.
 #   identity     /cache/system.inf (model, serial number, PCB) and
@@ -58,6 +62,10 @@ ROOT="${2:-/mnt/udisk}"
 # the commands used here
 DSOMOD="$(dirname "$0")/dsomod"
 [ -x "$DSOMOD" ] || DSOMOD=/usr/bin/dsomod
+# the file switch: the package's own first (a stock scope has none)
+SW="$(dirname "$0")/dsomod-switch"
+[ -f "$SW" ] || SW=/usr/sbin/dsomod-switch
+STG=/dso/var/run/restore-stage    # same file system as /cache, /data and /dso
 CFG="$ROOT/dsomod_restore.txt"
 OUT=/tmp/dsomod_restore.out
 READY=/tmp/dsomod_restore.ready
@@ -458,6 +466,20 @@ NEED=65536
 case " $OKS " in *" rootfs "*) NEED=196608 ;; esac
 FREE=$(df -k "$ROOT" | awk 'NR==2 {print $4}')
 [ "${FREE:-0}" -ge $NEED ] || { say "REFUSED: the stick needs $((NEED / 1024)) MB free for the safety copy"; finish 1; }
+# the files are unpacked on the scope's flash before they are switched
+FILES=""; UNP=0
+for it in $OKS; do
+  case $it in
+    settings)    FILES="$FILES $it"; UNP=$((UNP + $(gunzip -c "$B/fs_data.tar.gz" | wc -c) / 1024 + 64)) ;;
+    identity|calibration) FILES="$FILES $it"; UNP=$((UNP + 256)) ;;
+    app)         FILES="$FILES $it"; UNP=$((UNP + $(gunzip -c "$B/fs_dso.tar.gz" | wc -c) / 1024)) ;;
+  esac
+done
+if [ -n "$FILES" ]; then
+  [ -f "$SW" ] || { say "REFUSED: dsomod-switch is missing. Nothing was written."; finish 1; }
+  UNP=$((UNP + 1024)); FREE=$(df -k /dso | awk 'NR==2 {print $4}')
+  [ "${FREE:-0}" -ge $UNP ] || { say "REFUSED: unpacking the files needs ${UNP}KB on the scope, ${FREE}KB free. Nothing was written."; finish 1; }
+fi
 case "$(cfg DRYRUN)" in yes|YES|1)
   say ""
   say "DRY RUN (DRYRUN=yes in dsomod_restore.txt): every check passed."
@@ -491,33 +513,57 @@ say "  done"
 
 RC=0
 klog "restoring$OKS from $BK"
+if [ -n "$FILES" ]; then
+  # an earlier switch cut short first, then unpack, stage, switch
+  sh "$SW" finish | while read -r l; do say "    $l"; done
+  rm -rf "$STG"; mkdir -p "$STG"
+  for it in $FILES; do
+    say "[$it] unpacking"
+    case $it in
+      settings)
+        tar -xzf "$B/fs_data.tar.gz" -C "$STG" || RC=2
+        if has_member "$B/fs_cache.tar.gz" cache/anolis.conf; then
+          tar -xzf "$B/fs_cache.tar.gz" -C "$STG" cache/anolis.conf || RC=2
+        fi ;;
+      identity|calibration)
+        l=$IDENT; [ $it = calibration ] && l=$CAL
+        for f in $l; do
+          has_member "$B/fs_cache.tar.gz" "cache/$f" || continue
+          tar -xzf "$B/fs_cache.tar.gz" -C "$STG" "cache/$f" || RC=2
+        done ;;
+      app)
+        tar -xzf "$B/fs_dso.tar.gz" --exclude=dso/var -C "$STG" || RC=2 ;;
+    esac
+  done
+  if [ "$RC" = 0 ]; then
+    (cd "$STG" && find . ! -type d) | while IFS= read -r f; do
+      printf '%s\t%s\t%s\n' "$STG/${f#./}" "/${f#./}" own
+    done > "$STG.list"
+    o=$(sh "$SW" stage "$STG.list" 2>&1) || { say "    $(echo "$o" | tail -1)"; RC=2; }
+  fi
+  if [ "$RC" = 0 ]; then
+    say "    $(echo "$o" | tail -1 | sed 's/staged \([0-9]*\) same \([0-9]*\)/\1 files to write, \2 the same already/')"
+    sh "$SW" commit || RC=2
+    [ "$RC" = 0 ] && say "[files] switched:$FILES"
+  else
+    sh "$SW" abort
+    say "[files] FAILED: none of the files of$FILES was changed"
+  fi
+  rm -rf "$STG" "$STG.list"
+  # a stock scope keeps no trace of the switch, unless one is pending
+  [ -f /etc/dsomod/installed ] || [ -f /etc/dsomod/switch/journal ] || { rm -rf /etc/dsomod/switch; rmdir /etc/dsomod 2>/dev/null; }
+  sync
+fi
 for it in $OKS; do
-  case $it in dtb|kernel)
+  case $it in settings|identity|calibration|app) continue ;; dtb|kernel)
     # a boot partition only after everything before it worked
     if [ "$RC" != 0 ]; then say "[$it] not written: an item before it failed"; continue; fi ;;
   esac
   say "[$it] restoring"
   case $it in
-    settings)
-      tar -xzf "$B/fs_data.tar.gz" -C / || RC=2
-      if has_member "$B/fs_cache.tar.gz" cache/anolis.conf; then
-        tar -xzf "$B/fs_cache.tar.gz" -C / cache/anolis.conf || RC=2
-      fi ;;
-    identity)
-      for f in $IDENT; do
-        has_member "$B/fs_cache.tar.gz" "cache/$f" || continue
-        tar -xzf "$B/fs_cache.tar.gz" -C / "cache/$f" || RC=2
-      done ;;
-    calibration)
-      for f in $CAL; do
-        has_member "$B/fs_cache.tar.gz" "cache/$f" || continue
-        tar -xzf "$B/fs_cache.tar.gz" -C / "cache/$f" || RC=2
-      done ;;
     eeprom)
       r=$("$DSOMOD" eeprom-write "$B/eeprom.bin" 2>&1) || RC=2
       say "    $r" ;;
-    app)
-      tar -xzf "$B/fs_dso.tar.gz" --exclude=dso/var -C / || RC=2 ;;
     rootfs)
       x=""; [ "$(cfg ROOTFS_EXTRA)" = remove ] && x=--remove-extras
       { gunzip -c "$B/fs_rootfs.tar.gz" | "$DSOMOD" rootfs apply $x; echo $? > /tmp/dsomod_restore.rrc; } 2>&1 \

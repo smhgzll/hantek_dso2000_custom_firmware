@@ -267,6 +267,11 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   and its `do_other_update` hook on the stick are no longer run. The mods' edits of
   `inittab`, `mdev.conf`, `passwd` and `shadow` are checked and synced before the
   rename. See [docs/RECOVERY.md](docs/RECOVERY.md#the-file-switch).
+* **A kept device tree and a power-cut-safe restore**: `dsomod dtb flash` keeps the
+  present device tree at flash 0xE00000 before it writes a new one; after a power cut
+  the scope boots with it from the UART and the restore package repairs the partition.
+  The restore's settings, identity, calibration and app files go in through
+  `dsomod-switch`. See [docs/RECOVERY.md](docs/RECOVERY.md#booting-the-kept-device-tree).
 * **One package at a time, and only on a DSO2000**: every package takes a lock first
   (waits up to 10 minutes for another one, then changes nothing), as do the recovery
   scripts and the commands that write the flash or the EEPROM (`dsomod lock`). Before

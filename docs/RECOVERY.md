@@ -244,7 +244,7 @@ use the same layout.
 |---|---|---|---|---|
 | `mtd0` boot | 0x0000000 | 3 MiB | boot0 (SPL), U-Boot at 0xD000, first logo at 0x200000 | never |
 | `mtd1` cache | 0x0300000 | 10 MiB | not mounted by the firmware in the emulator | never |
-| `mtd2` dtb | 0x0D00000 | 2 MiB | device tree (12004 bytes, the rest erased) | the restore package (in development) |
+| `mtd2` dtb | 0x0D00000 | 2 MiB | device tree (12004 bytes, the rest erased); dsomod keeps the previous tree at 1 MiB (0xE00000) | the restore package |
 | `mtd3` kernel | 0x0F00000 | 6 MiB | uImage; U-Boot reads only the first 3 MiB. The other 3 MiB hold the [kept kernel](#booting-the-kept-kernel) | the kernel packages and the restore package |
 | `mtd4` rootfs | 0x1500000 | 79 MiB | UBI, one UBIFS volume: Linux, `/dso` (phoenix), `/cache` (model, calibration), `/data` (saved setups), `/etc/dsomod` | every package |
 | `mtd5` data | 0x6400000 | 28 MiB | not mounted by the firmware in the emulator | never |
@@ -325,6 +325,31 @@ write fails. Without a valid kept kernel it refuses, as before.
 The scope's own kernel has no network ([kernel.md](kernel.md#why-the-kernel-had-to-change)),
 so while it runs, Wi-Fi and SSH do not work.
 
+### Booting the kept device tree
+
+`dsomod dtb flash` (the restore package's `dtb` item) does the same for the device tree.
+U-Boot reads only the first 0x5000 bytes of the 2 MiB `dtb` partition. Before a new tree
+is written, the present one is kept at 1 MiB in the partition (flash 0xE00000), if it is
+a tree for this board that U-Boot loads whole. A copy that is already the same stays;
+after a tree was written once in a start, the copy of the tree that start booted with
+stays too. `dsomod dtb info` shows the copy and the command to boot with it.
+
+If the power goes while the tree is written, the scope stops after U-Boot (the kernel
+finds no device tree). On U-Boot's prompt on the UART, read the tree from 0xE00000
+instead of 0xD00000:
+
+```text
+spi_nand probe 0 40000000; spi_nand read 80500000 f00000 300000; spi_nand read 80c00000 e00000 5000; bootm 80500000 - 80c00000
+```
+
+Then run the restore package again. `dsomod dtb flash` finds a damaged tree at the start
+of the partition and a valid kept copy above it, takes that as proof that it has the
+right partition, and writes the copy back if the write fails.
+
+Tested in the emulator: the copy is byte for byte the tree the scope started with; with
+the first page of the tree zeroed, the tree was written back from a valid copy. The UART
+command was not tried (the emulator does not run U-Boot), and nothing on a real scope.
+
 Tested in the emulator:
 
 - the copy, the three cases above, and the check of the whole partition from the host;
@@ -380,7 +405,7 @@ safety work). The [test results](#worst-case-tests) are at the end.
 | U2 | The kernel write fails while the scope runs | `kflash` tries again, then writes the old kernel back and reads it back | Detected. Exit code 3 (CRITICAL) if the old kernel could not be written back: the scope stays up, so install the stock kernel package before switching off. **No tools**, if done before the power goes off | none |
 | U3 | A kernel that does not know the flash chip (#127, an old network kernel on a GD5F1GQ5UExxG scope) | Kernel panic: cannot mount the root file system | Prevented: `mkpkg.sh` refuses a network kernel that lacks one of #156's 15 flash chips, and it was booted in the emulator with each chip. If it happens anyway: **FEL** | none |
 | U4 | A kernel larger than 3 MiB, or a bad block in the 3 MiB U-Boot reads | U-Boot's checksum fails | Prevented: checked at build time and again by `kflash` before it writes | none |
-| U5 | Power cut while the restore package writes the kernel or (in development) the device tree | as U1 | as U1. **FEL** | **done** for the kernel, as U1; not for the device tree. Test (item 6) |
+| U5 | Power cut while the restore package writes the kernel or (in development) the device tree | as U1 | as U1. **FEL** | **done**: the kernel as U1; the device tree is kept at flash 0xE00000 before it is written, boots from the **UART**, and the restore package repairs the partition ([Booting the kept device tree](#booting-the-kept-device-tree)) |
 | U6 | The boot loader partition | | Prevented: no dsomod code writes `mtd0` | none |
 | U7 | UBIFS damaged by a power cut | UBIFS recovers its journal at the next mount | Prevented by UBIFS. Single files can still come back empty: see B4 | none |
 | U8 | `/etc/inittab` emptied by a power cut. `10-usb-console`'s install and uninstall edit it with `sed -i`, and `dsomod usbport` rewrites it. Neither syncs the new file before the rename | init runs nothing: no phoenix, no console. UBIFS writes file data some seconds after the rename, so a cut in that window can leave an empty file | Not prevented. **UART** (`init=/bin/sh`) or **FEL** | **Done**: `10-usb-console`'s install and uninstall write a new `inittab`, check that it still has its `::sysinit:` lines, sync it, then rename it; `dsomod usbport` syncs its new file before the rename. Test: `tests/safety/sysfiles_test.sh` |
@@ -406,7 +431,7 @@ safety work). The [test results](#worst-case-tests) are at the end.
 | B14 | A package for another model | dsomod's packages hold the same phoenix 20250418 for the DSO2C10, 2C15, 2D10 and 2D15. A `dso3kb_` package built for a different Hantek series would replace phoenix and the FPGA bitstream | dsomod's installer checks nothing. Other people's packages: phoenix's Update runs any `dso3kb_*.upk`. **Console** or **FEL** | **Done**: every dsomod package refuses a board that is not a suniv DSO2000 with its flash layout, and a model other than the DSO2C10, 2C15, 2D10 or 2D15, before it writes anything ([the board check](#one-package-at-a-time-and-the-board-check)). Other people's packages: not covered |
 | B15 | Two installers at once | phoenix's Update menu runs one package at a time, and the dsomod menu stops phoenix before restore or gencal. Package scripts started by hand from a console are not locked against each other | Not prevented, but needs a console to happen | **Done**: one lock for every package, for `restore.sh`, `gencal.sh` and `backup.sh`, and for the commands that write the flash or the EEPROM. A package waits up to 10 minutes for the one before it and changes nothing when it gives up ([one package at a time](#one-package-at-a-time-and-the-board-check)) |
 | B16 | Power cut during the uninstall package | as B3, B4 and U8 (`/dso/app/app`, `/etc/inittab`, `/etc/mdev.conf`, `/etc/passwd`) | as there | **Done** for the files as B3, B4 and U8; the font mod keeps its synced stock copy and never puts back an empty one. Power-cut test: goal 1.6 of the [roadmap](ROADMAP.md#goals-by-priority) |
-| B17 | Power cut during the restore package | `settings`, `identity`, `calibration`: half-written files in `/cache` or `/data`; `app`: as B1; `eeprom`: only differing bytes are written, and the serial number bytes do not differ for this scope, so a second run is allowed; `kernel`: as U1 | Run the restore again (the copy made before it is on the stick). **No tools** while phoenix runs; `app`: **Console** | none (the packages agent's files) |
+| B17 | Power cut during the restore package | `settings`, `identity`, `calibration`: half-written files in `/cache` or `/data`; `app`: as B1; `eeprom`: only differing bytes are written, and the serial number bytes do not differ for this scope, so a second run is allowed; `kernel`: as U1 | Run the restore again (the copy made before it is on the stick). **No tools** while phoenix runs; `app`: **Console** | **Done**: `settings`, `identity`, `calibration` and `app` go in through the [file switch](#the-file-switch): old or new files, never half-written; the next start or the next restore run finishes a cut switch. `dtb` as U5, `kernel` as U1 |
 | B18 | Power cut during the gencal package | A half-written `/cache/dds_calbration.dat` or EEPROM bytes 0xDC..0xEF: the generator's level is wrong | Run gencal again. **No tools** | none |
 | B19 | Power cut during the backup package | The backup only reads the scope | Prevented | none |
 
@@ -467,6 +492,15 @@ the emulator as the updater runs them, with a folder as the USB stick:
 - the network kernel package with a 2 MB stick: "not enough room on /mnt/udisk",
   nothing written;
 - the main package: board check passed, installed (3 files written, 579 the same).
+
+### The kept device tree and the restore's files
+
+Tested in the emulator only, 2026-12-09; the steps are in
+[RESTORE.md](RESTORE.md#tests) ("The kept device tree and the file switch"): the copy
+of the device tree, a damaged tree written back from it, the restore's files through
+the switch, and a restore stopped in the middle of its switch and finished by the next
+run. A real power cut during a restore was not tried; the switch itself was cut with
+the power above.
 
 ### The mods' edits of system files
 

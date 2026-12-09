@@ -9,7 +9,8 @@
  *   dsomod dtb check     FILE                        validate a device tree (or a dump
  *                                                    of the dtb partition) for this board
  *   dsomod dtb backup    FILE [--dev D]              whole dtb partition -> FILE
- *   dsomod dtb flash     FILE [--backup F]... [--dev D]
+ *   dsomod dtb flash     FILE [--backup F]... [--dev D]   (keeps the current
+ *                                                    device tree at 1 MiB first)
  *
  *   dsomod part info                                 every partition: size, flags, bad blocks
  *   dsomod part compare  NAME FILE                   read only: partition NAME == FILE?
@@ -555,6 +556,12 @@ int cmd_kernel(int argc, char **argv)
 #define UBOOT_DTB_MAX  0x5000u            /* bootcmd: spi_nand read 80c00000 d00000 5000 */
 #define FDT_MAGIC      0xd00dfeedu
 #define DT_PROC        "/proc/device-tree"
+/* the fallback copy of the device tree, in the partition (docs/RECOVERY.md,
+ * "Booting the kept device tree"): flash 0xE00000, which U-Boot does not read */
+#define DCOPY_OFF      0x100000u
+#define DPART_FLASH    0xD00000u
+/* this start has written a device tree already: the one kept stays */
+#define DTB_WRITTEN    "/tmp/dsomod-dtb-written"
 
 typedef struct {
     uint32_t total, version;
@@ -630,7 +637,23 @@ static int dtb_check_buf(const uint8_t *b, size_t len, fdt_t *f, int any_board, 
         return -1;
     }
     if (len > DTB_PART_SIZE) { snprintf(err, el, "file is %zu bytes, larger than the dtb partition", len); return -1; }
-    for (size_t i = f->total; i < len; i++)
+    size_t end = len;
+    if (len > DCOPY_OFF) {
+        /* a dump of the partition may hold the fallback copy */
+        size_t k = DCOPY_OFF;
+        while (k < len && b[k] == 0xff) k++;
+        if (k < len) {
+            fdt_t kf; char e2[120];
+            if (fdt_parse(b + DCOPY_OFF, len - DCOPY_OFF, &kf, e2, sizeof e2) || kf.total > UBOOT_DTB_MAX) {
+                snprintf(err, el, "data at 0x%x is not a kept device tree: not a dtb partition dump", DCOPY_OFF);
+                return -1;
+            }
+            for (k = DCOPY_OFF + kf.total; k < len; k++)
+                if (b[k] != 0xff) { snprintf(err, el, "data after the kept device tree at 0x%zx: not a dtb partition dump", k); return -1; }
+        }
+        end = DCOPY_OFF;
+    }
+    for (size_t i = f->total; i < end; i++)
         if (b[i] != 0xff) { snprintf(err, el, "data after the device tree at 0x%zx: not a dtb partition dump", i); return -1; }
     if (!any_board) {
         char rc[160]; size_t rn;
@@ -683,6 +706,86 @@ static int dtb_save_part(mtd_t *m, const char *file)
     return r;
 }
 
+/* ------------------------------------------------------------------ device tree fallback copy
+ * U-Boot loads only the first 0x5000 bytes of the 2 MiB dtb partition. Before
+ * a new device tree is written, the current one is kept at 1 MiB in the
+ * partition (flash 0xE00000) if it is a device tree for this board that U-Boot
+ * loads whole. After a power cut during the write, the scope boots with it from
+ * the U-Boot prompt on the internal UART, the boot command's second read moved
+ * by 1 MiB:
+ *   spi_nand probe 0 40000000; spi_nand read 80500000 f00000 300000;
+ *   spi_nand read 80c00000 e00000 5000; bootm 80500000 - 80c00000
+ * Then "dtb flash" (the restore package) writes the partition again: it takes
+ * the valid copy as proof that this is the dtb partition and puts it back if
+ * that write fails. Best effort: if the copy cannot be written, the flash goes
+ * on; the area U-Boot reads is not touched while the copy is written. */
+static int dt_erase_at(mtd_t *m, uint32_t off, uint32_t len)
+{
+    for (uint32_t o = off; o < off + len; o += m->mi.erasesize) {
+        struct erase_info_user e = { o, m->mi.erasesize };
+        if (ioctl(m->fd, MEMERASE, &e)) { say("  erase 0x%x failed: %s", o, strerror(errno)); return -1; }
+    }
+    return 0;
+}
+
+/* the kept device tree, checked (for this board, U-Boot loads it whole);
+ * NULL with err "none" when erased */
+static uint8_t *dcopy_read(mtd_t *m, fdt_t *f, char *err, size_t el)
+{
+    uint8_t *b = malloc(UBOOT_DTB_MAX);
+    if (!b) { snprintf(err, el, "out of memory"); return NULL; }
+    if (mtd_read(m, DCOPY_OFF, b, UBOOT_DTB_MAX)) { snprintf(err, el, "read failed: %s", strerror(errno)); free(b); return NULL; }
+    int blank = 1;
+    for (int i = 0; i < 64; i++) if (b[i] != 0xff) blank = 0;
+    if (blank) { snprintf(err, el, "none"); free(b); return NULL; }
+    if (dtb_check_buf(b, UBOOT_DTB_MAX, f, 0, err, el)) { free(b); return NULL; }
+    return b;
+}
+
+static void dkeep_copy(mtd_t *m, const uint8_t *cur, uint32_t clen)
+{
+    char err[240]; fdt_t kf, cf;
+    if (dtb_check_buf(cur, clen, &cf, 0, err, sizeof err)) {
+        say("no fallback copy: the current device tree could not boot this scope (%s)", err);
+        return;
+    }
+    uint8_t *k = dcopy_read(m, &kf, err, sizeof err);
+    if (k && kf.total == cf.total && !memcmp(k, cur, cf.total)) {
+        say("fallback copy at 0x%x already holds the current device tree", DCOPY_OFF);
+        free(k); return;
+    }
+    if (k && file_exists(DTB_WRITTEN)) {
+        /* the current one was written since this start and has not booted yet */
+        dtb_describe("fallback copy kept (the device tree this start booted with)", &kf, k);
+        free(k); return;
+    }
+    free(k);
+    if (DCOPY_OFF % m->mi.erasesize || DCOPY_OFF + m->mi.erasesize > m->mi.size) { say("no fallback copy: odd erase block size"); return; }
+    loff_t o = DCOPY_OFF;
+    int r = ioctl(m->fd, MEMGETBADBLOCK, &o);
+    if (r > 0) { say("no fallback copy: bad block at 0x%x", DCOPY_OFF); return; }
+    uint32_t plen = round_up(cf.total, m->mi.writesize);
+    uint8_t *pad = malloc(plen), *rb = malloc(plen);
+    const char *why = NULL;
+    if (!pad || !rb) { why = "out of memory"; goto out; }
+    memset(pad, 0xff, plen); memcpy(pad, cur, cf.total);
+    say("keeping the current device tree as a fallback copy at 0x%x", DCOPY_OFF);
+    if (dt_erase_at(m, DCOPY_OFF, m->mi.erasesize)) { why = "erase failed"; goto out; }
+    for (uint32_t off = 0; off < plen; off += m->mi.writesize) {
+        ssize_t w = pwrite(m->fd, pad + off, m->mi.writesize, DCOPY_OFF + off);
+        if (w != (ssize_t)m->mi.writesize) { say("  write 0x%x failed: %s", DCOPY_OFF + off, w < 0 ? strerror(errno) : "short"); why = "write failed"; goto out; }
+    }
+    if (mtd_read(m, DCOPY_OFF, rb, plen)) why = "read back failed";
+    else if (memcmp(rb, pad, plen)) why = "verify mismatch";
+out:
+    if (why) {
+        say("fallback copy FAILED (%s) - going on without it", why);
+        if (pad && rb) dt_erase_at(m, DCOPY_OFF, m->mi.erasesize);   /* no half copy */
+    } else
+        say("fallback copy written and verified (%u bytes, flash 0x%x)", cf.total, DPART_FLASH + DCOPY_OFF);
+    free(pad); free(rb);
+}
+
 static int d_info(const char *dev)
 {
     mtd_t m; char err[200], bl[200];
@@ -700,6 +803,14 @@ static int d_info(const char *dev)
         say("U-Boot reads %u bytes: %s", UBOOT_DTB_MAX, f.total <= UBOOT_DTB_MAX ? "fits" : "DOES NOT FIT");
         rc = 0;
     }
+    fdt_t kf; uint8_t *k = dcopy_read(&m, &kf, err, sizeof err);
+    if (!k) say("fallback copy at 0x%x: %s", DCOPY_OFF, strcmp(err, "none") ? err : "none (erased)");
+    else {
+        dtb_describe("fallback copy", &kf, k);
+        say("  boot with it from the U-Boot prompt: spi_nand probe 0 40000000; spi_nand read 80500000 f00000 300000;"
+            " spi_nand read 80c00000 %x 5000; bootm 80500000 - 80c00000", DPART_FLASH + DCOPY_OFF);
+    }
+    free(k);
     free(b); close(m.fd);
     return rc;
 }
@@ -733,7 +844,7 @@ static int d_flash(const char *file, const char **bk, int nbk, const char *dev, 
     if (dtb_check_buf(img, len, &nf, any_board, err, sizeof err)) { say("REFUSED: %s: %s", file, err); free(img); return 1; }
     dtb_describe("new", &nf, img);
 
-    mtd_t m; uint8_t *cur = NULL;
+    mtd_t m; uint8_t *cur = NULL, *kept = NULL; fdt_t kf;
     if (dtb_open(&m, dev, 1, err, sizeof err)) { say("REFUSED: %s", err); free(img); return 1; }
     say("partition %s: %u KiB, erase block %u KiB, page %u", m.dev, m.mi.size >> 10, m.mi.erasesize >> 10, m.mi.writesize);
     uint32_t al;
@@ -741,14 +852,28 @@ static int d_flash(const char *file, const char **bk, int nbk, const char *dev, 
     if (bad) { say("REFUSED: %d bad block(s) in the area U-Boot reads:%s", bad, bl); goto refuse; }
     cur = dtb_read_area(&m, &al);
     if (!cur) { say("REFUSED: the dtb partition cannot be read: %s", strerror(errno)); goto refuse; }
-    if (fdt_parse(cur, al, &cf, err, sizeof err)) say("current device tree: INVALID (%s)", err);
-    else dtb_describe("current", &cf, cur);
+    /* what a failed write puts back: the current contents, or the kept copy
+     * when the current device tree is damaged (booted from the copy on the UART) */
+    const uint8_t *back = cur; uint32_t backlen = al;
+    int damaged = dtb_check_buf(cur, al, &cf, 0, err, sizeof err) != 0;
+    if (!damaged) dtb_describe("current", &cf, cur);
+    else {
+        char e2[240];
+        kept = dcopy_read(&m, &kf, e2, sizeof e2);
+        say("current device tree: %s (%s)", kept ? "DAMAGED" : "INVALID", err);
+        if (kept) {
+            dtb_describe("fallback copy", &kf, kept);
+            say("if the write fails, the fallback copy is written back");
+            back = kept; backlen = kf.total;
+        }
+    }
     /* the same when U-Boot's erase block(s) already hold exactly the new tree + FFh */
     int same = !memcmp(cur, img, nf.total);
     for (uint32_t i = nf.total; same && i < al; i++) same = cur[i] == 0xff;
-    if (same) { say("this device tree is already in place - nothing to do"); free(cur); free(img); close(m.fd); return 0; }
+    if (same) { say("this device tree is already in place - nothing to do"); free(kept); free(cur); free(img); close(m.fd); return 0; }
     for (int i = 0; i < nbk; i++)
         if (dtb_save_part(&m, bk[i])) { say("REFUSED: backup failed"); goto refuse; }
+    if (!damaged) dkeep_copy(&m, cur, al);
 
     say("writing the device tree - do NOT power off");
     int rc = 0;
@@ -756,7 +881,7 @@ static int d_flash(const char *file, const char **bk, int nbk, const char *dev, 
         say("first attempt failed, retrying once");
         if (program_area(&m, img, nf.total, UBOOT_DTB_MAX)) {
             say("WRITE FAILED - restoring the previous contents");
-            if (!program_area(&m, cur, al, al)) { say("previous contents restored and verified"); rc = 2; }
+            if (!program_area(&m, back, backlen, UBOOT_DTB_MAX)) { say("previous contents restored and verified"); rc = 2; }
             else { say("RESTORE FAILED: the scope will not boot - recover with FEL (see docs/RESTORE.md)"); rc = 3; }
         }
     }
@@ -764,13 +889,17 @@ static int d_flash(const char *file, const char **bk, int nbk, const char *dev, 
         uint32_t cl; uint8_t *chk = dtb_read_area(&m, &cl);
         if (!chk || fdt_parse(chk, cl, &cf, err, sizeof err) || cf.total != nf.total || memcmp(chk, img, nf.total)) {
             say("FINAL CHECK FAILED"); rc = 3;
-        } else say("DONE: device tree written and verified (crc %08x)", zcrc32(0, chk, cf.total));
+        } else {
+            say("DONE: device tree written and verified (crc %08x)", zcrc32(0, chk, cf.total));
+            int fd = open(DTB_WRITTEN, O_WRONLY | O_CREAT, 0644);
+            if (fd >= 0) close(fd);
+        }
         free(chk);
     }
-    free(cur); free(img); close(m.fd); sync();
+    free(kept); free(cur); free(img); close(m.fd); sync();
     return rc;
 refuse:
-    free(cur); free(img); close(m.fd);
+    free(kept); free(cur); free(img); close(m.fd);
     return 1;
 }
 

@@ -8,7 +8,7 @@ PKG=/dso/var/run/package
 # one package or recovery command at a time; a busy scope is left as it is
 . "$PKG/tools/pkgcheck.sh"
 pkg_lock "@FW_NAME@ restore package" || exit 1
-cp "$PKG/tools/dsomod" "$PKG/tools/restore.sh" /tmp/
+cp "$PKG/tools/dsomod" "$PKG/tools/restore.sh" "$PKG/tools/dsomod-switch" /tmp/
 chmod +x /tmp/dsomod /tmp/restore.sh
 RCF=/tmp/dsomod_restore.rc
 
