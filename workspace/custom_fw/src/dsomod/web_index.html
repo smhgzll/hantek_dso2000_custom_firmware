@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>dsomod scope</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3ClinearGradient id='t' x2='0' y2='1'%3E%3Cstop stop-color='%233E4979'/%3E%3Cstop offset='1' stop-color='%2319243B'/%3E%3C/linearGradient%3E%3ClinearGradient id='w' x1='16' x2='84' gradientUnits='userSpaceOnUse'%3E%3Cstop stop-color='%2338E5FF'/%3E%3Cstop offset='1' stop-color='%239B8CFF'/%3E%3C/linearGradient%3E%3Crect x='4' y='4' width='92' height='92' rx='24' fill='url(%23t)'/%3E%3Crect x='4.75' y='4.75' width='90.5' height='90.5' rx='23.3' fill='none' stroke='%236263AE' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath d='M16 50C18.58 41.1 21.17 33 23.75 33C26.33 33 28.92 41.1 31.5 50C34.08 58.9 36.67 67 39.25 67C41.83 67 44.42 58.9 47 50V33H67V67H84' fill='none' stroke='url(%23w)' stroke-width='9' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root{--bg:#0b0e13;--panel:#151a22;--panel2:#1d2430;--line:#2a3342;--text:#e6e9ef;--dim:#8a93a3;--acc:#f5b800;--ok:#3fbf6f;--err:#e5534b;--key:#262f3d;--keyh:#33405a;--c1:#f5e000;--c2:#ff70b8;--cm:#7aa8ff}
 *{box-sizing:border-box}
@@ -12,7 +12,9 @@ html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button,select,input{font:inherit}
 header{display:flex;align-items:center;gap:12px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
-header h1{font-size:16px;margin:0;font-weight:600;white-space:nowrap}
+header h1{font-size:16px;margin:0;font-weight:600;white-space:nowrap;display:flex;align-items:center;gap:8px}
+header h1 .mark{width:24px;height:24px;flex:none}
+header h1 #model{font-weight:400;color:var(--dim)}
 header h1 b{color:var(--acc)}
 .pill{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--dim);background:var(--panel2);white-space:nowrap}
 .pill.run{color:#06140b;background:var(--ok);border-color:var(--ok);font-weight:600;cursor:pointer}
@@ -190,7 +192,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
 </head>
 <body>
 <header>
-  <h1><b>dsomod</b> <span id="model">scope</span></h1>
+  <h1><svg viewBox='0 0 100 100' class='mark' aria-hidden='true'><linearGradient id='bm-t' x2='0' y2='1'><stop stop-color='#3E4979'/><stop offset='1' stop-color='#19243B'/></linearGradient><linearGradient id='bm-w' x1='16' x2='84' gradientUnits='userSpaceOnUse'><stop stop-color='#38E5FF'/><stop offset='1' stop-color='#9B8CFF'/></linearGradient><rect x='4' y='4' width='92' height='92' rx='24' fill='url(#bm-t)'/><rect x='4.75' y='4.75' width='90.5' height='90.5' rx='23.3' fill='none' stroke='#6263AE' stroke-opacity='.45' stroke-width='1.5'/><path d='M16 50C18.58 41.1 21.17 33 23.75 33C26.33 33 28.92 41.1 31.5 50C34.08 58.9 36.67 67 39.25 67C41.83 67 44.42 58.9 47 50V33H67V67H84' fill='none' stroke='url(#bm-w)' stroke-width='9' stroke-linejoin='round' stroke-linecap='round'/></svg><span>dso<b>mod</b></span><span id="model">scope</span></h1>
   <span class="pill" id="runpill" title="Run / Stop" hidden>-</span>
   <span class="pill" id="trigpill" title="Trigger status" hidden>-</span>
   <span id="conn"><span class="dot" id="dot"></span><span id="conntxt">connecting</span></span>
