@@ -97,8 +97,7 @@ returns it as `last`. The main keys:
 
 ## Web API
 
-These endpoints are served by `web.c` (the web agent wires them; until then they may be
-missing):
+These endpoints are served by `web.c` ([WEB_API.md](WEB_API.md#spectrum-analyzer-apispec)):
 
 * `GET /api/spec`: `{"feature":0|1,"busy":0|1,"settings":{KEY:"value",...},"keys":[...],"last":{KEY:"value",...}}`.
   `keys` gives each key's type (`i` integer, `d` number, `n` name list, `s` text) with its
@@ -107,7 +106,7 @@ missing):
   * Key `MODE` starts or stops the job.
   * Key `do` with value `ACTION [ARG]` runs an action.
 * `GET /api/spec/trace`: the display traces, binary, little endian, rewritten once a
-  second.
+  second; `404` while the job is off.
 
 The trace file's layout:
 

@@ -46,6 +46,7 @@ tested on a real scope.**
 | `GET /api/meas?m=M1,M2` | phoenix's automatic measurements, all at once ([below](#measurements)) |
 | `GET /api/wave` | the record in the scope's memory, binary ([below](#waveforms-get-apiwave)) |
 | `GET`, `POST /api/seg` | the records of Acquire → Segments ([below](#segmented-memory-apiseg)) |
+| `GET`, `POST /api/spec`, `GET /api/spec/trace` | the spectrum analyzer: settings, results, traces ([below](#spectrum-analyzer-apispec)) |
 | `GET`, `POST /api/ext` | the external module: its readings, a command ([below](#external-module-apiext)) |
 | `GET /api/arb` | the generator's arbitrary waveform slots ([below](#arbitrary-waveforms-apiarb)) |
 | `POST /api/arb` | write a slot |
@@ -246,6 +247,30 @@ why the last capture stopped early. A record itself: `GET /api/wave?seg=N`.
 `POST /api/seg` with `n=N` (2 to 1000) starts a capture of `N` records, `n=0` stops one.
 It answers `{"msg": "..."}`; `400` for another `n`, `409` when a capture runs already,
 `503` when phoenix's SCPI hook is not running.
+
+## Spectrum analyzer: /api/spec
+
+The [spectrum analyzer](SPECTRUM_SCPI.md#web-api) (experimental feature `SPECTRUM`):
+
+* `GET /api/spec`: JSON with `feature`, `busy`, `settings`, `keys` (each setting's type
+  and range or names) and `last` (the job's last results). It answers with the feature
+  off too (`"feature":0`).
+* `POST /api/spec` with `key=KEY&value=VALUE`: one setting; `MODE` (`off`, `ch1`, `ch2`,
+  `both`) starts or stops the job, `do` with `ACTION [ARG]` runs an action. It answers
+  `{"ok":true}`, or `{"ok":false,"error":"..."}` with `400` (no such key, a bad value)
+  or `409` (the job is off or cannot start, or the feature is off). Like every POST it
+  needs `X-DSO: 1`; it runs in a child process, because it may start the job.
+* `GET /api/spec/trace`: the job's trace file as it is (`application/octet-stream`,
+  `DSPT`, its layout in [SPECTRUM_SCPI.md](SPECTRUM_SCPI.md#web-api)); `404` while the job
+  is off (its last file stays in `/tmp`, but is not served then). The job rewrites it
+  once a second, so polling it faster gains nothing; a read costs the server one small
+  file read.
+
+Tested in the emulator, from the PC: with the feature off, `GET` answered `"feature":0`,
+`POST` `409`, the trace `404`, and a `POST` without `X-DSO` `403`. With it on,
+`MODE=ch1` started the job (`200`, `"busy":1`); the trace was a `DSPT` file of 712
+points, 0 to 25 MHz, all of trace 1 filled; `NOPE=1` and `MODE=xyz` gave `400` with the
+reason; `do=peak` gave `200`. After `MODE=off`, `"busy":0` and the trace `404`.
 
 ## External module: /api/ext
 

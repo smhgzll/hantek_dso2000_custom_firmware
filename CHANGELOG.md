@@ -12,6 +12,9 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   Math → Spectrum, Apps → Spectrum. Live only while the screen holds 4000 samples or
   fewer. See [docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md) and
   [docs/SPECTRUM_KNOWN_LIMITATIONS.md](docs/SPECTRUM_KNOWN_LIMITATIONS.md).
+* Web API for the spectrum analyzer: `GET`/`POST /api/spec` (settings, results, start
+  and stop, actions) and `GET /api/spec/trace` (the display traces, binary). No web page
+  tab yet. See [docs/WEB_API.md](docs/WEB_API.md#spectrum-analyzer-apispec).
 
 ## 0.9.0 (not released yet)
 

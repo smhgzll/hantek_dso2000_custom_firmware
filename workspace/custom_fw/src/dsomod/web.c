@@ -36,6 +36,9 @@
  *         (a wave from the page's Arb tab into ARBn; arb.c writes it).
  * Logic:  GET /api/la (the FX2 analyzers, rates) and POST /api/la (one
  *         capture with la.c, sent as runs; the page's Logic tab).
+ * Spectrum: GET /api/spec (spec_json: settings, keys, last results), POST
+ *         /api/spec (key=KEY&value=VALUE: spec_post, in a child: it may start
+ *         the job), GET /api/spec/trace (the job's trace file, "DSPT").
  * SCPI over TCP: port 5025 (-s, 0 = off), the raw socket protocol of LAN
  *         instruments (VISA "TCPIP::<ip>::5025::SOCKET"): commands end in
  *         '\n', every non-empty answer is sent back followed by '\n'. An
@@ -1799,6 +1802,62 @@ static void redirect_https(client_t *c, const char *method, const char *path, co
     reply(c, get ? 301 : 308, get ? "Moved Permanently" : "Permanent Redirect", "text/plain", m, strlen(m), extra);
 }
 
+/* ---------------------------------------------- the spectrum analyzer (spec*.c) */
+#define SPEC_TRACE_FILE "/tmp/dsomod-spec.trace"      /* SPEC_TRACE in spec.h */
+static void spec_answer(client_t *c, int code, const char *status, int ok, const char *err)
+{
+    sbuf_t s = {0};
+    sb_add(&s, "{\"ok\":%s", ok ? "true" : "false");
+    if (err) { sb_add(&s, ",\"error\":"); sb_str(&s, err); }
+    sb_add(&s, "}");
+    reply(c, code, status, "application/json", s.b ? s.b : "{}", s.b ? s.n : 2, NULL);
+    free(s.b);
+}
+
+static void api_spec_get(client_t *c)
+{
+    char *j = spec_json();
+    if (!j) { reply_text(c, 500, "Internal Server Error", "no memory\n"); return; }
+    reply(c, 200, "OK", "application/json", j, strlen(j), NULL);
+    free(j);
+}
+
+static void api_spec_post(client_t *c, char *body)          /* in a child */
+{
+    char key[64], val[256], msg[128] = "";
+    if (!feature_on("SPECTRUM")) { spec_answer(c, 409, "Conflict", 0, "the SPECTRUM feature is off"); return; }
+    if (!form_get(body, "key", key, sizeof key) || !key[0]) {
+        spec_answer(c, 400, "Bad Request", 0, "key=KEY&value=VALUE");
+        return;
+    }
+    if (!form_get(body, "value", val, sizeof val)) val[0] = 0;
+    int r = spec_post(key, val, msg, sizeof msg);
+    if (!r) spec_answer(c, 200, "OK", 1, NULL);
+    else if (r == -3) spec_answer(c, 409, "Conflict", 0, msg[0] ? msg : "cannot do that now");
+    else spec_answer(c, 400, "Bad Request", 0, msg[0] ? msg : "bad key or value");
+}
+
+/* the job rewrites it once a second (renamed into place): one read is enough.
+ * The file stays in /tmp when the job ends: only served while it runs */
+static void api_spec_trace(client_t *c)
+{
+    if (!spec_busy()) { reply_text(c, 404, "Not Found", "no trace (the spectrum job is off)\n"); return; }
+    int fd = open(SPEC_TRACE_FILE, O_RDONLY | O_CLOEXEC);
+    struct stat st;
+    if (fd < 0) { reply_text(c, 404, "Not Found", "no trace yet\n"); return; }
+    if (fstat(fd, &st) || st.st_size < 64 || st.st_size > 1 << 20) {
+        close(fd);
+        reply_text(c, 404, "Not Found", "no trace\n");
+        return;
+    }
+    char *b = malloc((size_t)st.st_size);
+    ssize_t n = b ? read(fd, b, (size_t)st.st_size) : -1;
+    close(fd);
+    if (n < 64) { free(b); reply_text(c, 404, "Not Found", "no trace\n"); return; }
+    reply(c, 200, "OK", "application/octet-stream", b, (size_t)n, NULL);
+    free(b);
+}
+
 /* one complete request in c->in (headers end at hend, body follows) */
 static void handle(client_t *c, char *hend, int blen)
 {
@@ -1870,6 +1929,9 @@ static void handle(client_t *c, char *hend, int blen)
     else if (get && !strcmp(path, "/api/features")) api_features_get(c);
     else if (post && !strcmp(path, "/api/features")) api_features_set(c, body);
     else if (get && !strcmp(path, "/api/seg")) api_seg_get(c);
+    else if (get && !strcmp(path, "/api/spec")) api_spec_get(c);
+    else if (post && !strcmp(path, "/api/spec")) in_child(c, api_spec_post, body);
+    else if (get && !strcmp(path, "/api/spec/trace")) api_spec_trace(c);
     else if (post && !strcmp(path, "/api/seg")) in_child(c, api_seg_set, body);
     else if ((get || post) && !strcmp(path, "/api/ext") && !feature_on("EXT"))
         reply_text(c, 403, "Forbidden", "the experimental feature EXT is off (dsomod feature on EXT)\n");
