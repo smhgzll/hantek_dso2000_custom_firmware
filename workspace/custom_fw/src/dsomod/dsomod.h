@@ -103,6 +103,10 @@ void klog(const char *fmt, ...);
 int  file_exists(const char *p);
 void phoenix_stop(void);                 /* and keep it stopped (PHOENIX_STOPPED) */
 void phoenix_start(void);
+/* this process's /proc/self/oom_score_adj (-1000..1000); children inherit
+ * it. dsomod watch runs at OOM_WATCHER, phoenix and the rest at 0 */
+void oom_adj(int v);
+#define OOM_WATCHER (-900)
 
 /* ------------------------------------------------------------------ watchdog.c */
 #define PHOENIX_STOPPED "/tmp/dsomod_phoenix_stopped"   /* stopped on purpose */

@@ -285,6 +285,9 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   Segments now waits until the Normal sweep reads back. phoenix also drops a Single press
   now and then (seen after `:RUNning ON` over SCPI); a press that phoenix does not take
   within 2.5 s is made again (Trigger → Qualify does the same).
+* The OOM killer could end `dsomod watch`, leaving the scope without its watchdog.
+  `dsomod watch` now runs with `oom_score_adj` −900; phoenix and everything it starts
+  keep 0.
 * Emulator: the FPGA model read the trigger source from 2 bits instead of 3, so source
   codes 4 to 6 acted as CH1, CH2 or EXT. They now give no trigger, as codes above EXT
   did before.

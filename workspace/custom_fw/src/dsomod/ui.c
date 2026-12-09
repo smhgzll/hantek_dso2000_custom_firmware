@@ -1164,6 +1164,7 @@ int cmd_watch(int argc, char **argv)
     char self[256] = "/usr/bin/dsomod";
     ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1); if (n > 0) self[n] = 0;
     klog("watcher started (hotkey=%d hold=%ldms usb_trigger=%d)", hot, hold, usb_trig);
+    oom_adj(OOM_WATCHER);               /* the last to go when memory runs out */
     wd_init(&cf);                       /* phoenix watchdog (watchdog.c) */
     long last_wd = 0;
 
@@ -1220,6 +1221,7 @@ int cmd_watch(int argc, char **argv)
         if (have_in) input_close(&in);
         pid_t p = fork();
         if (p == 0) {
+            oom_adj(0);                 /* the menu and the screen as any program */
             if (launch == 2) execl(self, "dsomod", "la", "screen", (char *)NULL);
             else execl(self, "dsomod", "menu", (char *)NULL);
             _exit(127);

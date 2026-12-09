@@ -151,6 +151,15 @@ restart, or a hang (below). Failures in a row lead to:
 
 `dsomod watchdog` shows its log. `WATCHDOG=0` in `dsomod.conf` turns it off.
 
+**Out of memory.** The scope has 64 MB and no swap. When memory runs out, the kernel's
+OOM killer ends a process, usually the largest: phoenix. `dsomod watch` sets its own
+`oom_score_adj` to −900, so the kernel ends it last and it can start phoenix again.
+The programs it starts do not keep that value: phoenix and dbus (`phoenix_start()`), the
+dsomod menu and the logic analyzer screen run at 0, and plugins at 1000
+([PLUGINS.md](PLUGINS.md)). Checked in the emulator: the watcher at −900; phoenix and
+dbus at 0, after a start and after the watchdog restarted a killed phoenix. Not tried:
+a real out-of-memory case, and the menu started by the watcher.
+
 **A hung phoenix** still runs but no longer draws or reads keys. phoenix's main thread
 runs its event loop, which wakes about 100 times a second. When that thread has not
 worked for `HANG_SECS` (60) seconds (no voluntary context switch in
@@ -349,7 +358,7 @@ safety work). The [test results](#worst-case-tests) are at the end.
 | B7 | phoenix hangs: still running, but no longer draws or reads keys | | Not detected. Power-cycle. **No tools** | **Done**: the [watchdog](#the-watchdogs) sees a main thread that has not worked for `HANG_SECS` (60 s), ends phoenix and restarts it; hangs count as failures (hooks off, then safe mode). Tested in the emulator with `SIGSTOP` |
 | B8 | A settings file is damaged or missing | dsomod's settings (`KEY=VALUE`): bad lines are skipped, missing keys and files give defaults. phoenix's own UI settings (`/data/setup/last.pho`, `/dso/etc/aslf/`): phoenix can hang at the logo (forum reports) | dsomod: prevented, to be tested for every file (item 6). phoenix's: **No tools** (B6) | Test every file with garbage and empty contents (item 6) |
 | B9 | The flash (UBIFS) is full | Writes fail. `conf_save` keeps the old file; files written in place are cut short. phoenix's Update copies the `.upk` to `/dso/var/run` and unpacks it there, so it needs about three times the package size; when that fails, the leftovers stay. While `/dso/var/run/package` exists the watchdog believes an update is running and no longer restarts phoenix | Not handled. **Console** to delete files | **Done**: `S04dsomod-boot.sh` removes a stale `/dso/var/run` at every start. Planned: free-space check before an install (item 4); test (item 6) |
-| B10 | Out of memory (64 MB, no swap) | The kernel's OOM killer ends the largest process, usually phoenix | Detected: the watchdog restarts phoenix. If the OOM killer ends `dsomod watch`, there is no watchdog any more | Protect the watchdog from the OOM killer (item 3) |
+| B10 | Out of memory (64 MB, no swap) | The kernel's OOM killer ends the largest process, usually phoenix | Detected: the watchdog restarts phoenix. If the OOM killer ends `dsomod watch`, there is no watchdog any more | **Done**: `dsomod watch` runs with `oom_score_adj` −900, so the kernel ends other programs first; phoenix, dbus and the menu it starts keep 0 ([the watchdogs](#the-watchdogs)) |
 | B11 | A dsomod daemon hangs (`dsomod watch`, `web`, `scpi`, `usbkeys`, `dsomod-net`) | They are separate processes; phoenix keeps working. A hung `dsomod watch` means no watchdog and no menu hotkey | Not detected. Power-cycle. **No tools** | Documented; the watchdog's own loop is kept small |
 | B12 | A boot script blocks (`rcS` waits for each script in turn, and phoenix is started by `S31local.sh`) | Everything after the blocked script, phoenix included, never starts | dsomod's own scripts start their programs in the background, except `S30usbnet.sh` (quick `configfs` writes). WiFi, NTP and USB devices are handled in the background (`dsomod-net daemon`, mdev). No guard against a script that blocks. **Console** | **Done**: `dsomod-boot monitor` stops a start script that runs for longer than `BOOT_STEP_MAX` (90 s); tested with a script that never ends |
 | B13 | The USB stick is pulled during a write | The stick's FAT file system can be damaged; the scope's flash is not touched. The Update menu copies the package to `/dso/var/run` before it runs it. A restore reads the backup while it writes | Install: prevented. Restore: a half-done restore (FAILED) is possible; the copy made before it is on the stick. **No tools** if phoenix still runs | Test (item 6) |

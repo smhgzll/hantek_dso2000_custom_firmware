@@ -191,11 +191,23 @@ void phoenix_stop(void)
     usleep(300000);
 }
 
+void oom_adj(int v)
+{
+    char b[16];
+    int n = snprintf(b, sizeof b, "%d", v);
+    int fd = open("/proc/self/oom_score_adj", O_WRONLY | O_CLOEXEC);
+    if (fd >= 0) { if (write(fd, b, (size_t)n) != n) {} close(fd); }
+}
+
 void phoenix_start(void)
 {
     klog("starting phoenix");
     unlink(PHOENIX_STOPPED);
-    system("[ -x /dso/etc/S30dbus ] && /dso/etc/S30dbus start >/dev/null 2>&1; "
+    /* the shell first takes oom_score_adj 0, so phoenix and dbus do not
+     * inherit the watcher's protection (OOM_WATCHER): phoenix is the first
+     * to go when memory runs out, and the watcher starts it again */
+    system("echo 0 > /proc/self/oom_score_adj 2>/dev/null; "
+           "[ -x /dso/etc/S30dbus ] && /dso/etc/S30dbus start >/dev/null 2>&1; "
            "[ -f /tmp/dbus_session_bus_address ] && "
            "export DBUS_SESSION_BUS_ADDRESS=$(cat /tmp/dbus_session_bus_address); "
            "export LD_LIBRARY_PATH=/dso/lib:$LD_LIBRARY_PATH; "
