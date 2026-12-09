@@ -129,7 +129,10 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   prints its SHA-256 to compare with the browser's. The Python SDK pins it
   (`fingerprint=`). SCPI over TCP and SSH are not changed. About 88 KB more in the
   `dsomod` program. See [docs/WEB_API.md](docs/WEB_API.md#https).
-* The web page's header shows the dsomod mark, and the page has a favicon.
+* **dsomod's own mark and logo**: the mark, the wordmark, logo and splash artwork and
+  favicons in `workspace/custom_fw/assets/brand`, made by `scripts/brand/mkbrand.py`;
+  rules in [docs/BRAND.md](docs/BRAND.md). The web page's header shows the mark, and the
+  page has a favicon.
 * **The web page's Logger tab**: log the scope's measurements from the browser (0.5 to
   60 s), with a chart, per-column statistics, CSV and PNG; beside the scope's own logger.
   See [docs/WEB_ANALYZER.md](docs/WEB_ANALYZER.md#the-logger-tab).
