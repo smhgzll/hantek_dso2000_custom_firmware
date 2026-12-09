@@ -72,7 +72,11 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   measurements and decoders in the Analyzer's **Plugins** pane, a card on the Info tab).
   Installed from a checked `.tar` (or a folder), turned on and off, removed: dsomod menu
   → Tools → **Plugins** (from the USB stick), the web page's Info → **Plugins**, `dsomod
-  plugin`, `/api/plugins`. Programs run as root with time limits. Two examples in
+  plugin`, `/api/plugins`. Programs run in a sandbox (own user id, no network or USB
+  stick unless `NEEDS=` asks, no access to settings, passwords or hardware, limits on
+  memory, processes, files and time). Plugins must be signed (Ed25519, `plugin.sig`)
+  with a trusted key unless Utility → Unsigned Plugins allows others; `make plugin-sign`
+  builds the PC's signing tool, `make plugins PLUGIN_KEY=` signs. Two examples in
   `workspace/plugins`, `make plugins`, `make test-plugins`. See
   [docs/PLUGINS.md](docs/PLUGINS.md).
 * Emulator: `DUT_DIODE=<ohms>`, a silicon diode in series with a resistor on the

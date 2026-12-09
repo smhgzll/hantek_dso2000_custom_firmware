@@ -102,8 +102,8 @@ answer, so the client times out, as SCPI has it for a refused query. Errors:
 * **A change of the setting locks open connections.** A connection that was opened
   without a password, or unlocked with the old one, is locked again at its next command
   after the setting changes.
-* **The scope itself is not exempt.** Connections from 127.0.0.1 (a plugin, a script on
-  the scope) need the password too. `dsomod scpi`, the web page's SCPI tab and `/api/scpi`
+* **The scope itself is not exempt.** Connections from 127.0.0.1 (a plugin with
+  `NEEDS=network`, a script on the scope) need the password too. `dsomod scpi`, the web page's SCPI tab and `/api/scpi`
   do not go through port 5025 and are not affected: the web page has its own login.
 * **No encryption.** The password crosses the network in clear, like everything else on
   port 5025. It keeps out people who do not know it; it does not protect against someone

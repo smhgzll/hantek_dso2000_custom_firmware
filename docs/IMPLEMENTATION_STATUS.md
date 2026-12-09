@@ -424,7 +424,7 @@ emulator yet: the features were tested with development builds copied in.
 
 | Area | What exists | What is missing |
 |---|---|---|
-| Plugin system | plugins with a manifest, versions, requirements, menu items, events, SCPI commands, measurements and web parts; lists in the dsomod menu and on the web page ([PLUGINS.md](PLUGINS.md); experimental) | isolation (their programs run as root, their scripts with the web login), signatures, tests on a real scope |
+| Plugin system | plugins with a manifest, versions, requirements, menu items, events, SCPI commands, measurements and web parts; lists in the dsomod menu and on the web page; a sandbox for their programs; Ed25519 signatures ([PLUGINS.md](PLUGINS.md); experimental) | their scripts run with the web login; a key shipped with dsomod; tests on a real scope |
 | Shared state | choice items read, show and follow `KEY=VALUE` setting files while shown (within about a second, scope running or stopped) | tests on a real scope |
 | Spectrum analyzer (`SPECTRUM`, 0.10.0 in development) | core in the emulator: spectrum, density, waterfall, ACPR, tracking generator, EMI pre-scan, VSA, `:SPECtrum`, the web API `/api/spec` and `/api/spec/trace` ([SPECTRUM_ARCHITECTURE.md](SPECTRUM_ARCHITECTURE.md), [WEB_API.md](WEB_API.md#spectrum-analyzer-apispec)) | EMI/VSA screens, the web page's tab, SDK, benchmarks, real-scope tests |
 | Firmware signatures | code and data checked before each fixed-address hook (colors, SCPI, the Apps menu's two calls); other menu items use only exported functions | one manifest of all checks, a startup report |

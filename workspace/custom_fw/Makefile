@@ -12,7 +12,9 @@
 #   make release    out/SHA256SUMS + out/compatibility.json for the packages in out/
 #   make test-native  emulator test of dsomod's items in phoenix menus (emulator running)
 #   make test-spectrum  the spectrum analyzer's engine on the host (gcc, NumPy, SciPy)
-#   make plugins    out/plugins/<name>.tar of the example plugins (../plugins)
+#   make plugins    out/plugins/<name>.tar of the example plugins (../plugins);
+#                   PLUGIN_KEY=FILE.key signs them (docs/PLUGINS.md#signatures)
+#   make plugin-sign  out/plugin-sign: the PC's tool that signs plugins
 #   make emu        build + boot the QEMU emulator (see emu/README.md)
 #   make shell      shell inside the build container
 #
@@ -115,13 +117,27 @@ test-ext:
 	python3 -I ../ext/sim/dsomod_ext_sim.py --test
 
 # the example plugins (../plugins, docs/PLUGINS.md) as tar files for the web
-# page's Install (ustar, the format dsomod reads)
-plugins:
-	mkdir -p out/plugins
-	for d in ../plugins/*/; do n=$$(basename $$d); \
+# page's Install (ustar, the format dsomod reads). PLUGIN_KEY=FILE.key signs
+# the copies in build/plugins first (out/plugin-sign keygen NAME makes a key)
+PLUGIN_KEY ?=
+plugins: $(if $(PLUGIN_KEY),out/plugin-sign)
+	rm -rf build/plugins
+	mkdir -p out/plugins build/plugins
+	for d in ../plugins/*/; do cp -r $$d build/plugins/ || exit 1; done
+	if [ -n "$(PLUGIN_KEY)" ]; then for d in build/plugins/*/; do \
+	  out/plugin-sign sign $(PLUGIN_KEY) $$d || exit 1; done; fi
+	for d in build/plugins/*/; do n=$$(basename $$d); \
 	  tar --format=ustar --owner=0 --group=0 --numeric-owner --sort=name --mtime=@0 \
-	      -C ../plugins -cf out/plugins/$$n.tar $$n || exit 1; done
+	      -C build/plugins -cf out/plugins/$$n.tar $$n || exit 1; done
 	ls -l out/plugins
+
+# the PC's plugin signing tool: keygen, sign, verify (src/dsomod/plugsig.c)
+HOSTCC ?= cc
+plugin-sign: out/plugin-sign
+out/plugin-sign: src/dsomod/plugsig.c src/dsomod/plugsig.h src/dsomod/tweetnacl.c src/dsomod/tweetnacl.h
+	mkdir -p out build
+	$(HOSTCC) -O2 -w -c -o build/tweetnacl-host.o src/dsomod/tweetnacl.c
+	$(HOSTCC) -O2 -Wall -Wextra -DPLUGSIG_MAIN -o $@ src/dsomod/plugsig.c build/tweetnacl-host.o
 
 # the example plugins' scripts and web.js on the host (sh, awk, node)
 test-plugins:
@@ -136,4 +152,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk upk backup restore gencal uninstall release test-native test-web test-sdk test-ext plugins test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk upk backup restore gencal uninstall release test-native test-web test-sdk test-ext plugins plugin-sign test-plugins emu shell clean

@@ -1,4 +1,8 @@
 #!/bin/sh
-# run as "event EVENT [ARG]" for the events in EVENTS (here: all of them)
-mkdir -p /tmp/dsomod-plugin
-echo "$(date '+%H:%M:%S') $1${2:+ $2}" >> /tmp/dsomod-plugin/hello.events
+# run as "event EVENT [ARG]" for the events in EVENTS (here: all of them).
+# $DSOMOD_PLUGIN_DATA is the one folder the plugin may write that stays (up
+# to 1 MB): it keeps the last 100 events there. /tmp is its own too, but
+# empty each time a part starts.
+f=$DSOMOD_PLUGIN_DATA/events
+echo "$(date '+%H:%M:%S') $1${2:+ $2}" >> "$f"
+if [ "$(wc -l < "$f")" -gt 100 ]; then tail -n 100 "$f" > "$f.new" && mv "$f.new" "$f"; fi

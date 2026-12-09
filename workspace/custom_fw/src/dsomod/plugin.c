@@ -11,6 +11,12 @@
  *   dsomod plugin measure 0|1          Measure > Plugin Meas: the plugins'
  *                                      measurements in the wave area
  *   dsomod plugin run [--bg]           that, in the foreground
+ *   dsomod plugin exec NAME PROG [ARG...]  PROG in NAME's sandbox (its menu items)
+ *   dsomod plugin verify NAME          its files against its signature
+ *   dsomod plugin keys | key-add FILE.pub [KEYNAME] | key-remove KEYNAME
+ *   dsomod plugin unsigned [on|off]    whether plugins without a trusted
+ *                                      signature may be installed and run
+ *   dsomod plugin sandbox              what the sandbox does on this kernel
  *
  * A plugin is a folder /etc/dsomod/plugins/NAME with a manifest, plugin.conf
  * (NAME, VERSION, TITLE, DESCRIPTION, AUTHOR, DSOMOD, REQUIRES, EVENTS), and
@@ -26,28 +32,52 @@
  *                "name=value unit;..." lines like the external module's READ?
  *   www/         files for the web page, at /plugins/NAME/...; www/web.js is
  *                loaded by the page (the dsomod.register() API)
- * Every program runs as root, in the plugin's folder, with a time limit and
- * its output to /tmp/dsomod-plugin/NAME.log (scpi and measure: to dsomod).
+ * Every program (and a menu item's command) runs in a sandbox (box_run):
+ * a user id of its own, no root, limits on memory, CPU time, file size and
+ * processes, its own /tmp, /dev (null, zero, full, random, urandom only),
+ * /proc and /etc/dsomod (its folder read-only, its data folder
+ * /etc/dsomod/plugin-data/NAME writable), everything else read-only, no
+ * network unless plugin.conf has NEEDS=network, no USB stick unless
+ * NEEDS=usb. Its output goes to /tmp/dsomod-plugin/NAME.log (scpi and
+ * measure: to dsomod). When the program ends, whatever it started ends too.
+ * A plugin is installed and runs only when it is signed with a trusted key
+ * (plugsig.c), or when unsigned plugins are allowed (UNSIGNED=1).
  * Nothing of a plugin runs while the feature is off or the plugin is off.
  */
+#define _GNU_SOURCE                              /* unshare, setresuid */
 #include "dsomod.h"
 #include "overlay.h"
+#include "plugsig.h"
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <poll.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/file.h>
+#include <sys/mount.h>
+#include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
+#define PLUG_DATA_DIR  CONF_DIR "/plugin-data"   /* one writable folder per plugin */
+#define PLUG_SYS       ".dsomod"                 /* in its folder: UID, KEY, SIGNER (dsomod's) */
+#define PLUG_UID0      30001                     /* the plugins' user ids */
+#define PLUG_UID_N     200
+#define PLUG_DATA_MAX  (1024 * 1024)             /* its data folder; also the file size limit */
+#define PLUG_MEM       (32u << 20)               /* address space of each process */
+#define PLUG_NPROC     16
+#define EXEC_MS        2500                      /* a menu item's command (phoenix allows 3 s) */
 #define PLUG_MENU_DIR  CONF_DIR "/menu.d"
 #define PLUG_TMP       "/tmp/dsomod-plugin"
 #define PLUG_UPLOAD    PLUG_TMP "/upload.tar"        /* web.c: the page's upload */
@@ -99,7 +129,11 @@ static int ver_cmp(const int a[3], const int b[3])
 /* ------------------------------------------------------------- plugins */
 typedef struct {
     char name[25], version[16], title[64], desc[96], author[64], dsomod[16], requires[96], events[96];
+    char needs[48];          /* NEEDS: network, usb */
+    int net, usb;
     int on, has_menu, has_event, has_scpi, has_measure, has_web;
+    int uid;                 /* its user id (0: none given yet) */
+    char signer[40];         /* the trusted key it was installed with; "" unsigned */
     char problem[112];
 } plug_t;
 
@@ -164,8 +198,19 @@ static void load_at(const char *dir, const char *name, plug_t *p)
     snprintf(p->dsomod, sizeof p->dsomod, "%s", conf_get(&c, "DSOMOD", ""));
     snprintf(p->requires, sizeof p->requires, "%s", conf_get(&c, "REQUIRES", ""));
     snprintf(p->events, sizeof p->events, "%s", conf_get(&c, "EVENTS", ""));
+    snprintf(p->needs, sizeof p->needs, "%s", conf_get(&c, "NEEDS", ""));
+    int bad_need = 0;
+    {
+        char nb[sizeof p->needs];
+        snprintf(nb, sizeof nb, "%s", p->needs);
+        for (char *s = strtok(nb, ", "); s; s = strtok(NULL, ", "))
+            if (!strcmp(s, "network")) p->net = 1;
+            else if (!strcmp(s, "usb")) p->usb = 1;
+            else bad_need = 1;
+    }
     int v[3];
     if (strcmp(nm, name)) snprintf(p->problem, sizeof p->problem, "NAME in plugin.conf is not the folder's name (%.24s)", name);
+    else if (bad_need) snprintf(p->problem, sizeof p->problem, "NEEDS: network and usb are known");
     else if (!name_ok(nm)) snprintf(p->problem, sizeof p->problem, "NAME: 1 to 24 of a-z 0-9 - _");
     else if (ver_parse(p->version, v)) snprintf(p->problem, sizeof p->problem, "VERSION: like 1.0.0");
     else if (p->dsomod[0] && ver_parse(p->dsomod, v)) snprintf(p->problem, sizeof p->problem, "DSOMOD: a version like 0.9.0");
@@ -174,6 +219,99 @@ static void load_at(const char *dir, const char *name, plug_t *p)
         if (!ver_parse(DSOMOD_VERSION, me) && ver_cmp(me, v) < 0)
             snprintf(p->problem, sizeof p->problem, "needs dsomod %s or later", p->dsomod);
     }
+}
+
+/* ------------------------------------------------------------- trust, user ids */
+static int unsigned_ok(void)
+{
+    conf_t c = {0};
+    if (conf_load(&c, PLUGINS_CONF)) return 0;
+    return conf_get(&c, "UNSIGNED", "0")[0] == '1';
+}
+
+static const char *const KEY_DIRS[] = { PSIG_KEYS_ETC, PSIG_KEYS_FW, NULL };
+#define KEYS_MAX 16
+
+/* the trusted key's name for hex key kh, or NULL */
+static const char *trusted(const char *kh)
+{
+    static psig_key_t k[KEYS_MAX];
+    static int nk = -1;
+    static time_t at;
+    time_t now = time(NULL);
+    if (nk < 0 || now != at) { nk = psig_keys(KEY_DIRS, k, KEYS_MAX); at = now; }
+    unsigned char pk[32];
+    if (!kh[0] || psig_unhex(kh, pk, 32)) return NULL;
+    for (int i = 0; i < nk; i++) if (!memcmp(k[i].pk, pk, 32)) return k[i].name;
+    return NULL;
+}
+
+/* dsomod's record in the plugin's folder (PLUG_SYS) */
+typedef struct { int uid; char key[65], signer[40]; } sys_t;
+
+static void sys_read(const char *dir, sys_t *s)
+{
+    memset(s, 0, sizeof *s);
+    char p[200];
+    snprintf(p, sizeof p, "%s/" PLUG_SYS, dir);
+    conf_t c = {0};
+    if (conf_load(&c, p)) return;
+    long u = conf_int(&c, "UID", 0);
+    if (u >= PLUG_UID0 && u < PLUG_UID0 + PLUG_UID_N) s->uid = (int)u;
+    snprintf(s->key, sizeof s->key, "%s", conf_get(&c, "KEY", ""));
+    snprintf(s->signer, sizeof s->signer, "%s", conf_get(&c, "SIGNER", ""));
+}
+
+static int sys_write(const char *dir, const sys_t *s)
+{
+    char p[200];
+    snprintf(p, sizeof p, "%s/" PLUG_SYS, dir);
+    conf_t c = {0};
+    conf_set_int(&c, "UID", s->uid);
+    if (s->key[0]) { conf_set(&c, "KEY", s->key); conf_set(&c, "SIGNER", s->signer); }
+    return conf_save(&c, p, "# dsomod's record of this plugin (dsomod plugin install): do not edit\n");
+}
+
+/* the smallest user id that no installed plugin has; 0 if none is left */
+static int uid_free(void)
+{
+    char used[PLUG_UID_N] = {0};
+    DIR *d = opendir(PLUGIN_DIR);
+    struct dirent *e;
+    while (d && (e = readdir(d))) {
+        if (e->d_name[0] == '.' || !name_ok(e->d_name)) continue;
+        char dir[160];
+        sys_t s;
+        dir_of(e->d_name, dir, sizeof dir);
+        sys_read(dir, &s);
+        if (s.uid) used[s.uid - PLUG_UID0] = 1;
+    }
+    if (d) closedir(d);
+    for (int i = 0; i < PLUG_UID_N; i++) if (!used[i]) return PLUG_UID0 + i;
+    return 0;
+}
+
+static int uid_lock(void)
+{
+    mkdir(PLUG_TMP, 0755);
+    int lk = open(PLUG_TMP "/uid.lock", O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (lk >= 0) flock(lk, LOCK_EX);
+    return lk;
+}
+
+/* name's user id; one is given to a plugin installed before there were any */
+static int uid_of(const char *name)
+{
+    char dir[160];
+    dir_of(name, dir, sizeof dir);
+    sys_t s;
+    sys_read(dir, &s);
+    if (s.uid) return s.uid;
+    int lk = uid_lock();
+    sys_read(dir, &s);
+    if (!s.uid && (s.uid = uid_free()) && sys_write(dir, &s)) s.uid = 0;
+    if (lk >= 0) close(lk);
+    return s.uid ? s.uid : -1;
 }
 
 static void load(const char *name, plug_t *p)
@@ -188,6 +326,14 @@ static void load(const char *name, plug_t *p)
     p->has_scpi = part_x(nm, "scpi");
     p->has_measure = part_x(nm, "measure");
     p->has_web = part_f(nm, "www/web.js");
+    sys_t s;
+    sys_read(dir, &s);
+    p->uid = s.uid;
+    const char *k = trusted(s.key);
+    if (k) snprintf(p->signer, sizeof p->signer, "%s", k);
+    if (!p->problem[0] && !k && !unsigned_ok())
+        snprintf(p->problem, sizeof p->problem, "%s: it runs only with unsigned plugins allowed",
+                 s.key[0] ? "its signing key is not trusted any more" : "not signed");
 }
 
 static int by_name(const void *a, const void *b) { return strcmp(((const plug_t *)a)->name, ((const plug_t *)b)->name); }
@@ -265,22 +411,307 @@ static plug_t *needed_by(plug_t *all, int n, const char *name, int on)
     return NULL;
 }
 
-/* ------------------------------------------------------------- running parts */
+/* ------------------------------------------------------------- the sandbox */
 static void close_from(int lo) { for (int fd = lo; fd < 256; fd++) close(fd); }
 
-/* runs DIR/prog with args (argv[0] is set here) in DIR; output to a pipe
- * collected into out (cap bytes, NUL ended) or, out NULL, to the log. Kills
- * the process group after ms. Returns the exit status, -2 on timeout, -1 if
- * it could not run. */
-static int run_part(const char *name, const char *prog, char *const args[], char **envs, int ms, char *out, size_t cap)
+typedef struct {
+    const plug_t *p;
+    char dir[160], data[160];
+    const char *path;          /* the program */
+    char **av, **env;
+    const char *csv;           /* a file shown read-only at the same path in its /tmp */
+    int uid, cpu_s;
+} box_t;
+
+static void box_fail(const char *what)
 {
-    char dir[160], path[192], logp[96];
+    dprintf(2, "dsomod plugin sandbox: %s: %s\n", what, strerror(errno));
+    _exit(126);
+}
+
+/* a mount as the sandbox needs it; dies on failure */
+static void mnt(const char *src, const char *dst, const char *type, unsigned long fl, const char *opt)
+{
+    if (mount(src, dst, type, fl, opt)) {
+        char w[200];
+        snprintf(w, sizeof w, "mount %s on %s", type ? type : src, dst);
+        box_fail(w);
+    }
+}
+
+/* the file or folder open as fd at dst, with the flags (MS_RDONLY...) */
+static void bind_fd(int fd, const char *dst, unsigned long fl)
+{
+    char src[40];
+    snprintf(src, sizeof src, "/proc/self/fd/%d", fd);
+    mnt(src, dst, NULL, MS_BIND, NULL);
+    mnt(NULL, dst, NULL, MS_REMOUNT | MS_BIND | fl, NULL);
+}
+
+static void mkd(const char *p, int mode) { if (mkdir(p, (mode_t)mode) && errno != EEXIST) box_fail(p); }
+
+/* every mount read-only, without set-user-id programs or devices (in the
+ * sandbox's own mount namespace only) */
+static void ro_all(void)
+{
+    FILE *f = fopen("/proc/self/mountinfo", "re");
+    if (!f) box_fail("/proc/self/mountinfo");
+    char line[512];
+    while (fgets(line, sizeof line, f)) {
+        char *t = line;
+        for (int i = 0; i < 4 && t; i++) { t = strchr(t, ' '); if (t) t++; }
+        if (!t) continue;
+        char mp[256];
+        size_t n = 0;
+        for (; *t && *t != ' ' && n + 1 < sizeof mp; t++) {
+            if (t[0] == '\\' && t[1] >= '0' && t[1] <= '3' && t[2] >= '0' && t[2] <= '7' && t[3] >= '0' && t[3] <= '7') {
+                mp[n++] = (char)((t[1] - '0') * 64 + (t[2] - '0') * 8 + (t[3] - '0'));
+                t += 3;
+            } else mp[n++] = *t;
+        }
+        mp[n] = 0;
+        mount(NULL, mp, NULL, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID | MS_NODEV, NULL);   /* (best effort) */
+    }
+    fclose(f);
+}
+
+#define BOX "/tmp"                          /* where box_mounts builds the new folders */
+static void box_mounts(const box_t *b, int newproc)
+{
+    static const char *const DEVS[] = { "null", "zero", "full", "random", "urandom" };
+    struct stat dv[5];
+    int fp = open(b->dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    int fd = open(b->data, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    int fc = b->csv ? open(b->csv, O_RDONLY | O_CLOEXEC | O_NOFOLLOW) : -1;
+    if (fp < 0 || fd < 0 || (b->csv && fc < 0)) box_fail("its folders");
+    for (int i = 0; i < 5; i++) {
+        char p[24];
+        snprintf(p, sizeof p, "/dev/%s", DEVS[i]);
+        if (stat(p, &dv[i]) || !S_ISCHR(dv[i].st_mode)) dv[i].st_mode = 0;
+    }
+    ro_all();
+    /* one new tmpfs (a tmpfs mount took 0.2 s in the emulator, a bind 1 ms):
+     * its folders are bound where they belong, t last over /tmp itself */
+    mnt("tmpfs", "/tmp", "tmpfs", MS_NOSUID, "size=4m,nr_inodes=1024,mode=755");
+    char p1[200], p2[200];
+    mkd(BOX "/t", 01777);                 /* its /tmp: 4 MB, gone when it ends */
+    char tp[64], tc[80];                  /* PLUG_TMP and MEAS_CSV are in /tmp: in t */
+    snprintf(tp, sizeof tp, BOX "/t%s", PLUG_TMP + 4);
+    snprintf(tc, sizeof tc, BOX "/t%s", MEAS_CSV + 4);
+    mkd(tp, 0755);
+    if (chmod(BOX "/t", 01777)) box_fail("/tmp");
+    mkd(BOX "/e", 0755);                  /* /etc/dsomod: its folder (read-only), its data folder */
+    mkd(BOX "/e/plugins", 0755);
+    mkd(BOX "/e/plugin-data", 0755);
+    snprintf(p1, sizeof p1, BOX "/e/plugins/%s", b->p->name);
+    snprintf(p2, sizeof p2, BOX "/e/plugin-data/%s", b->p->name);
+    mkd(p1, 0755);
+    mkd(p2, 0755);
+    bind_fd(fp, p1, MS_RDONLY | MS_NOSUID | MS_NODEV);
+    bind_fd(fd, p2, MS_NOSUID | MS_NODEV);
+    mkd(BOX "/d", 0755);                  /* /dev: harmless devices only */
+    for (int i = 0; i < 5; i++) {
+        if (!dv[i].st_mode) continue;
+        char p[40];
+        snprintf(p, sizeof p, BOX "/d/%s", DEVS[i]);
+        if (mknod(p, S_IFCHR | 0666, dv[i].st_rdev) || chmod(p, 0666)) box_fail(p);
+    }
+    if (symlink("/proc/self/fd", BOX "/d/fd") || symlink("/proc/self/fd/0", BOX "/d/stdin") ||
+        symlink("/proc/self/fd/1", BOX "/d/stdout") || symlink("/proc/self/fd/2", BOX "/d/stderr")) box_fail("/dev links");
+    mkd(BOX "/z", 0555);                  /* empty: /sys, /run, and /mnt without NEEDS=usb */
+    if (fc >= 0) {
+        int t = open(tc, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0444);
+        if (t < 0) box_fail(MEAS_CSV);
+        close(t);
+        bind_fd(fc, tc, MS_RDONLY | MS_NOSUID | MS_NODEV);
+    }
+    const unsigned long EMPTY = MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC;
+    mnt(BOX "/e", CONF_DIR, NULL, MS_BIND | MS_REC, NULL);
+    mnt(NULL, CONF_DIR, NULL, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID | MS_NODEV, NULL);
+    mnt(BOX "/d", "/dev", NULL, MS_BIND, NULL);
+    mnt(NULL, "/dev", NULL, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID | MS_NOEXEC, NULL);
+    const char *empty[3] = { "/sys", "/run", b->p->usb ? NULL : "/mnt" };
+    for (int i = 0; i < 3; i++) {
+        struct stat st;
+        if (!empty[i] || stat(empty[i], &st) || !S_ISDIR(st.st_mode)) continue;
+        mnt(BOX "/z", empty[i], NULL, MS_BIND, NULL);
+        mnt(NULL, empty[i], NULL, MS_REMOUNT | MS_BIND | EMPTY, NULL);
+    }
+    mnt(BOX "/t", "/tmp", NULL, MS_BIND | MS_REC, NULL);     /* over the tmpfs' own root */
+    mnt(NULL, "/tmp", NULL, MS_REMOUNT | MS_BIND | MS_NOSUID | MS_NODEV, NULL);
+    if (newproc) mnt("proc", "/proc", "proc", MS_NOSUID | MS_NODEV | MS_NOEXEC, NULL);   /* its own processes */
+    close(fp);
+    close(fd);
+    if (fc >= 0) close(fc);
+}
+
+/* drops root and runs the program; never returns */
+static void box_exec(const box_t *b)
+{
+    struct rlimit r;
+#define LIM(res, cur, max) do { r.rlim_cur = (cur); r.rlim_max = (max); if (setrlimit(res, &r)) box_fail(#res); } while (0)
+    LIM(RLIMIT_AS, PLUG_MEM, PLUG_MEM);
+    LIM(RLIMIT_CPU, (rlim_t)b->cpu_s, (rlim_t)b->cpu_s + 1);
+    LIM(RLIMIT_FSIZE, PLUG_DATA_MAX, PLUG_DATA_MAX);
+    LIM(RLIMIT_NOFILE, 64, 64);
+    LIM(RLIMIT_NPROC, PLUG_NPROC, PLUG_NPROC);
+    LIM(RLIMIT_CORE, 0, 0);
+    LIM(RLIMIT_MEMLOCK, 0, 0);
+#undef LIM
+    int o = open("/proc/self/oom_score_adj", O_WRONLY | O_CLOEXEC);   /* the first to go when memory is short */
+    if (o >= 0) { if (write(o, "1000", 4) != 4) {} close(o); }
+    /* (no nice: phoenix keeps the CPU busy, and at nice 10 a plugin got about a
+     * sixth of the time it gets now, too little for a menu item's 3 s) */
+    if (chdir(b->dir)) box_fail("chdir");
+    gid_t g = (gid_t)b->uid;
+    if (setgroups(0, NULL) || setresgid(g, g, g) || setresuid((uid_t)b->uid, (uid_t)b->uid, (uid_t)b->uid))
+        box_fail("dropping root");
+    if (!setuid(0) || geteuid() != (uid_t)b->uid || getegid() != g) { errno = EPERM; box_fail("still root"); }
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)) box_fail("no_new_privs");   /* set-user-id busybox stays the plugin */
+    execve(b->path, b->av, b->env);
+    dprintf(2, "dsomod plugin: cannot run %s: %s\n", b->path, strerror(errno));
+    _exit(127);
+}
+
+/* the first process of its own process namespace: sets it up, runs the
+ * program, and ends with it (the kernel then ends what it started) */
+static void box_init(const box_t *b)
+{
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
+    box_mounts(b, 1);
+    pid_t c = fork();
+    if (c < 0) box_fail("fork");
+    if (c == 0) box_exec(b);
+    for (;;) {
+        int st;
+        pid_t w = waitpid(-1, &st, 0);
+        if (w < 0 && errno == EINTR) continue;
+        if (w < 0) _exit(126);
+        if (w == c) _exit(WIFEXITED(st) ? WEXITSTATUS(st) : 128 + (WIFSIGNALED(st) ? WTERMSIG(st) : 0));
+    }
+}
+
+/* in the child of run_part: namespaces, then box_init (or, without process
+ * namespaces in the kernel, the mounts and the program in this process) */
+static void box_run(const box_t *b)
+{
+    prctl(PR_SET_PDEATHSIG, SIGKILL);              /* dsomod killed (phoenix's 3 s): it ends too */
+    if (unshare(CLONE_NEWNS)) box_fail("mount namespace");
+    if (!b->p->net && unshare(CLONE_NEWNET)) box_fail("no network namespace in this kernel: it would have the network");
+    int pidns = !unshare(CLONE_NEWPID);
+    if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL)) box_fail("private mounts");
+    if (!pidns) { box_mounts(b, 0); box_exec(b); }
+    pid_t c = fork();
+    if (c < 0) box_fail("fork");
+    if (c == 0) box_init(b);
+    int st;
+    while (waitpid(c, &st, 0) < 0) if (errno != EINTR) _exit(126);
+    _exit(WIFEXITED(st) ? WEXITSTATUS(st) : 128 + (WIFSIGNALED(st) ? WTERMSIG(st) : 0));
+}
+
+/* its data folder, made for its user id; 0 ok */
+static int data_ready(const char *name, int uid, char *data, size_t n)
+{
+    snprintf(data, n, PLUG_DATA_DIR "/%s", name);
+    if (mkdir(PLUG_DATA_DIR, 0755) && errno != EEXIST) return -1;
+    struct stat st;
+    if (lstat(data, &st)) {
+        if (errno != ENOENT || mkdir(data, 0700)) return -1;
+        if (lstat(data, &st)) return -1;
+    }
+    if (!S_ISDIR(st.st_mode)) return -1;
+    if ((st.st_uid != (uid_t)uid || st.st_gid != (gid_t)uid) && lchown(data, (uid_t)uid, (gid_t)uid)) return -1;
+    return (st.st_mode & 07777) != 0700 ? chmod(data, 0700) : 0;
+}
+
+/* bytes in a folder (files, plus 512 for each entry), without following links */
+static long long du(const char *path, int depth)
+{
+    DIR *d = opendir(path);
+    if (!d) return 0;
+    long long sum = 0;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char p[512];
+        snprintf(p, sizeof p, "%s/%s", path, e->d_name);
+        struct stat st;
+        if (lstat(p, &st)) continue;
+        sum += 512;
+        if (S_ISREG(st.st_mode)) sum += st.st_size;
+        else if (S_ISDIR(st.st_mode)) sum += depth < 16 ? du(p, depth + 1) : PLUG_DATA_MAX;
+    }
+    closedir(d);
+    return sum;
+}
+
+static void menu_remove(const char *name);
+
+/* turns it off when its data folder holds more than PLUG_DATA_MAX */
+static void data_check(const plug_t *p, const char *data, const char *logp)
+{
+    long long used = du(data, 0);
+    if (used <= PLUG_DATA_MAX) return;
+    conf_t c = {0};
+    char k[40];
+    snprintf(k, sizeof k, "PLUGIN_%s", p->name);
+    if (conf_load(&c, PLUGINS_CONF) || conf_get(&c, k, "0")[0] != '1') return;
+    conf_t d = {0};
+    for (int i = 0; i < c.n; i++) if (strcmp(c.kv[i].key, k)) conf_set(&d, c.kv[i].key, c.kv[i].val);
+    conf_save(&d, PLUGINS_CONF, "# plugins that are on (dsomod plugin, docs/PLUGINS.md)\n");
+    menu_remove(p->name);
+    klog("plugin %s: turned off, its data folder holds %lld KB (%d KB at most)", p->name, used >> 10, PLUG_DATA_MAX >> 10);
+    FILE *f = fopen(logp, "ae");
+    if (f) { fprintf(f, "dsomod: turned off: %s holds %lld KB, %d KB at most\n", data, used >> 10, PLUG_DATA_MAX >> 10); fclose(f); }
+}
+
+/* runs prog (in the plugin's folder, or an absolute path) with args in the
+ * plugin's sandbox; output to a pipe collected into out (cap bytes, NUL
+ * ended) or, out NULL, to the log. csv: the record for measure. Kills it
+ * after ms. Returns the exit status, -2 on timeout, -1 if it could not run
+ * (126: the sandbox could not be made; the reason is in the log). */
+static int run_part(const plug_t *p, const char *prog, char *const args[], char **envs, int ms, char *out, size_t cap)
+{
+    const char *name = p->name;
+    char dir[160], path[256], logp[96], data[160];
     dir_of(name, dir, sizeof dir);
-    snprintf(path, sizeof path, "%s/%s", dir, prog);
+    if (prog[0] == '/') snprintf(path, sizeof path, "%s", prog);
+    else snprintf(path, sizeof path, "%s/%s", dir, prog);
     mkdir(PLUG_TMP, 0755);
     snprintf(logp, sizeof logp, PLUG_TMP "/%s.log", name);
     struct stat st;
     if (!stat(logp, &st) && st.st_size > LOG_MAX) { int t = open(logp, O_WRONLY | O_TRUNC | O_CLOEXEC); if (t >= 0) close(t); }
+    int uid = uid_of(name);
+    if (uid < 0 || data_ready(name, uid, data, sizeof data)) {
+        klog("plugin %s: no user id or data folder", name);
+        return -1;
+    }
+    /* the environment: only these */
+    char e[6][220], *env[16];
+    int ne = 0;
+    snprintf(e[0], sizeof e[0], "DSOMOD_PLUGIN=%s", name);
+    snprintf(e[1], sizeof e[1], "DSOMOD_PLUGIN_DIR=%s", dir);
+    snprintf(e[2], sizeof e[2], "DSOMOD_PLUGIN_DATA=%s", data);
+    snprintf(e[3], sizeof e[3], "HOME=%s", data);
+    for (int i = 0; i < 4; i++) env[ne++] = e[i];
+    env[ne++] = (char *)"PATH=/usr/bin:/bin:/usr/sbin:/sbin";
+    env[ne++] = (char *)"TMPDIR=/tmp";
+    env[ne++] = (char *)"DSOMOD_VERSION=" DSOMOD_VERSION;
+    const char *csv = NULL;
+    for (int i = 0; envs && envs[i] && ne < 15; i++) {
+        env[ne++] = envs[i];
+        if (!strncmp(envs[i], "DSOMOD_CSV=", 11)) csv = envs[i] + 11;
+    }
+    env[ne] = NULL;
+    char *av[10];
+    int k = 0;
+    const char *base = strrchr(prog, '/');
+    av[k++] = (char *)(base ? base + 1 : prog);
+    for (int i = 0; args && args[i] && k < 9; i++) av[k++] = args[i];
+    av[k] = NULL;
+    box_t b = { .p = p, .path = path, .av = av, .env = env, .csv = csv, .uid = uid, .cpu_s = (ms + 999) / 1000 };
+    snprintf(b.dir, sizeof b.dir, "%s", dir);
+    snprintf(b.data, sizeof b.data, "%s", data);
     int pp[2] = { -1, -1 };
     if (out && pipe(pp)) return -1;
     pid_t pid = fork();
@@ -298,21 +729,8 @@ static int run_part(const char *name, const char *prog, char *const args[], char
         if (out) dup2(pp[1], 1); else if (lg >= 0) dup2(lg, 1);
         if (lg >= 0) dup2(lg, 2);
         close_from(3);
-        if (chdir(dir)) _exit(126);
-        char e1[64], e2[200];
-        snprintf(e1, sizeof e1, "DSOMOD_PLUGIN=%s", name);
-        snprintf(e2, sizeof e2, "DSOMOD_PLUGIN_DIR=%s", dir);
-        putenv(e1); putenv(e2);
-        putenv((char *)"PATH=/usr/bin:/bin:/usr/sbin:/sbin");
-        putenv((char *)"DSOMOD_VERSION=" DSOMOD_VERSION);
-        for (int i = 0; envs && envs[i]; i++) putenv(envs[i]);
-        char *av[8];
-        int k = 0;
-        av[k++] = (char *)prog;
-        for (int i = 0; args && args[i] && k < 7; i++) av[k++] = args[i];
-        av[k] = NULL;
-        execv(path, av);
-        _exit(127);
+        box_run(&b);
+        _exit(126);
     }
     size_t got = 0;
     struct timespec t0;
@@ -353,7 +771,9 @@ static int run_part(const char *name, const char *prog, char *const args[], char
         }
         if (w == 0) { struct timespec s = { 0, 20 * 1000000L }; nanosleep(&s, NULL); }
     }
-    if (timed_out) { kill(-pid, SIGKILL); return -2; }
+    if (timed_out) kill(-pid, SIGKILL);
+    data_check(p, data, logp);
+    if (timed_out) return -2;
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
@@ -383,7 +803,7 @@ static int dispatch(const char *ev, const char *arg, int verbose)
         plug_t *p = &all[i];
         if (!p->on || p->problem[0] || !p->has_event || !wants(p, ev)) continue;
         char *args[3] = { (char *)ev, (char *)arg, NULL };
-        int rc = run_part(p->name, "event", args, NULL, EVENT_MS, NULL, 0);
+        int rc = run_part(p, "event", args, NULL, EVENT_MS, NULL, 0);
         ran++;
         if (verbose) printf("%s: %s\n", p->name, rc == -2 ? "timed out (killed)" : rc ? "failed" : "ok");
         if (rc) klog("plugin %s: event %s: %s", p->name, ev, rc == -2 ? "timed out" : "failed");
@@ -441,13 +861,16 @@ int plugin_scpi(const char *cmd, size_t len, char **ans, size_t *an)
         for (size_t i = 0; i < nl; i++) name[i] = (char)tolower((unsigned char)s[i]);
         name[nl] = 0;
     }
-    if (!name_ok(name) || !plugin_on(name) || !part_x(name, "scpi")) {
+    plug_t pl = {0};
+    if (name_ok(name)) load(name, &pl);
+    if (!name_ok(name) || !pl.on || !pl.has_scpi || pl.problem[0]) {
         /* phoenix does not know :PLUGin either: an answer instead of a
          * query that waits for nothing; a command is dropped */
         if (!strchr(s, '?')) return 2;
         char *m = malloc(96);
         if (!m) return 2;
-        *an = (size_t)snprintf(m, 96, "ERR no plugin %.24s that is on with SCPI commands", name_ok(name) ? name : "of that name");
+        if (name_ok(name) && pl.on && pl.has_scpi) *an = (size_t)snprintf(m, 96, "ERR plugin %.24s: %.60s", name, pl.problem);
+        else *an = (size_t)snprintf(m, 96, "ERR no plugin %.24s that is on with SCPI commands", name_ok(name) ? name : "of that name");
         *ans = m;
         return 2;
     }
@@ -460,7 +883,7 @@ int plugin_scpi(const char *cmd, size_t len, char **ans, size_t *an)
     char *out = malloc(cap + 2);
     if (!out) return 0;
     char *args[2] = { rest, NULL };
-    int rc = run_part(name, "scpi", args, NULL, SCPI_MS, out, cap);
+    int rc = run_part(&pl, "scpi", args, NULL, SCPI_MS, out, cap);
     size_t n = strlen(out);
     while (n && (out[n - 1] == '\n' || out[n - 1] == '\r')) out[--n] = 0;
     if (rc) klog("plugin %s: scpi %s: %s", name, rest, rc == -2 ? "timed out" : "failed");
@@ -485,19 +908,38 @@ static int menu_write(const plug_t *p)
     FILE *o = fopen(tmp, "w");
     if (!o) { fclose(in); return -1; }
     fprintf(o, "# made by dsomod plugin enable %s from %s: do not edit, it is made again\n", p->name, src);
-    char line[512];
+    char line[512], data[160];
+    snprintf(data, sizeof data, PLUG_DATA_DIR "/%s", p->name);
     while (fgets(line, sizeof line, in)) {
         char *q;
-        while ((q = strstr(line, "%PLUGIN%"))) {        /* the plugin's folder */
-            char rest[512];
-            snprintf(rest, sizeof rest, "%s", q + 8);
-            snprintf(q, sizeof line - (size_t)(q - line), "%s%s", dir, rest);
-        }
-        fputs(line, o);
-        if (line[strlen(line) - 1] != '\n') fputc('\n', o);
+        static const char *const PH[2] = { "%PLUGIN%", "%DATA%" };     /* its folder, its data folder */
+        for (int k = 0; k < 2; k++)
+            while ((q = strstr(line, PH[k]))) {
+                char rest[512];
+                snprintf(rest, sizeof rest, "%s", q + strlen(PH[k]));
+                snprintf(q, sizeof line - (size_t)(q - line), "%s%s", k ? data : dir, rest);
+            }
+        size_t ll = strlen(line);
+        while (ll && (line[ll - 1] == '\n' || line[ll - 1] == '\r')) line[--ll] = 0;
         char *t = line;                 /* (a "feature" line of its own adds to it: all must be on) */
         while (*t == ' ' || *t == '\t') t++;
-        if (!strncmp(t, "item", 4) && (t[4] == '\n' || t[4] == '\r' || t[4] == ' ' || !t[4]))
+        size_t kl = strcspn(t, " \t=");
+        char *v = t + kl;
+        while (*v == ' ' || *v == '\t') v++;
+        if (*v == '=') { v++; while (*v == ' ' || *v == '\t') v++; } else v = NULL;
+        if (v && kl == 4 && !strncmp(t, "exec", 4)) {
+            /* the command runs in the plugin's sandbox, not as phoenix's root */
+            if (*v == '/' && strlen(v) + strlen(p->name) + 40 < 256)
+                fprintf(o, "exec = /usr/bin/dsomod plugin exec %s %s\n", p->name, v);
+            else fprintf(o, "# exec refused (an absolute path, the line up to 200 characters): %s\n", v);
+        } else if (v && kl == 5 && !strncmp(t, "state", 5)) {
+            /* phoenix (root) reads it: only a file of the plugin's data folder */
+            size_t dl = strlen(data);
+            if (!strncmp(v, data, dl) && v[dl] == '/' && !strstr(v, "/..") && v[dl + 1] != ' ' && v[dl + 1])
+                fprintf(o, "state = %s\n", v);
+            else fprintf(o, "# state refused (only a file in %%DATA%%, its data folder): %s\n", v);
+        } else fprintf(o, "%s\n", line);
+        if (!strncmp(t, "item", 4) && (t[4] == ' ' || !t[4]))
             fputs("feature = PLUGINS\n", o);          /* off with the feature */
     }
     fclose(in);
@@ -580,6 +1022,7 @@ static int put_entry(inst_t *x, const char *path, int is_dir, const char *data, 
     size_t rl = strlen(r);
     while (rl && r[rl - 1] == '/') r[--rl] = 0;
     if (!rel_ok(r)) { snprintf(x->err, x->el, "%.80s: not a plain file name", path); return -1; }
+    exec = exec || psig_exec_name(r);                      /* (plugsig.c's manifest: the same rule) */
     if (++x->files > TAR_MAX_FILES) { snprintf(x->err, x->el, "more than %d files", TAR_MAX_FILES); return -1; }
     x->bytes += n;
     if (x->bytes > TAR_MAX_BYTES) { snprintf(x->err, x->el, "more than %u MB", TAR_MAX_BYTES >> 20); return -1; }
@@ -704,8 +1147,8 @@ static int copy_tree(const char *src, const char *rel, inst_t *x)
             while (fd >= 0 && got < (size_t)st.st_size) { ssize_t k = read(fd, buf + got, (size_t)st.st_size - got); if (k <= 0) break; got += (size_t)k; }
             if (fd >= 0) close(fd);
             if (got != (size_t)st.st_size) { snprintf(x->err, x->el, "cannot read %.60s", r); rc = -1; }
-            /* a FAT stick has no x bits: the parts dsomod runs become programs */
-            int ex = (st.st_mode & 0111) || !strcmp(r, "event") || !strcmp(r, "scpi") || !strcmp(r, "measure") || !strncmp(r, "bin/", 4);
+            /* a FAT stick has no x bits: the parts dsomod runs become programs (put_entry) */
+            int ex = (st.st_mode & 0111) != 0;
             if (!rc) rc = put_entry(x, full, 0, buf, got, ex);
             free(buf);
         } else { snprintf(x->err, x->el, "%.60s: links and special files are not allowed", r); rc = -1; }
@@ -718,7 +1161,7 @@ static int copy_tree(const char *src, const char *rel, inst_t *x)
 int plugin_install(const char *src, int enable, char *msg, size_t ml)
 {
     static plug_t all[PLUG_MAX];
-    char err[160] = "", stage[96];
+    char err[200] = "", stage[96];
     mkdir(CONF_DIR, 0755);
     mkdir(PLUGIN_DIR, 0755);
     snprintf(stage, sizeof stage, PLUGIN_DIR "/.install-%d", (int)getpid());
@@ -748,9 +1191,39 @@ int plugin_install(const char *src, int enable, char *msg, size_t ml)
         rc = each_req(&p, req_check, &c) ? -1 : 0;
         if (!rc && !find(all, n, p.name) && n >= PLUG_MAX) { snprintf(err, sizeof err, "%d plugins at most", PLUG_MAX); rc = -1; }
     }
+    /* the signature: a bad one never; none or an unknown key only when allowed */
+    psig_res_t sr;
+    memset(&sr, 0, sizeof sr);
+    if (!rc) {
+        static psig_key_t keys[KEYS_MAX];
+        int nk = psig_keys(KEY_DIRS, keys, KEYS_MAX);
+        psig_check(stage, keys, nk, &sr);
+        if (sr.result == PSIG_BAD || sr.result == PSIG_ERR) { snprintf(err, sizeof err, "%s", sr.why); rc = -1; }
+        else if (sr.result != PSIG_OK && !unsigned_ok()) {
+            snprintf(err, sizeof err, "%s: add its key (dsomod plugin key-add) or allow unsigned plugins",
+                     sr.result == PSIG_NONE ? "not signed" : "signed with a key that is not trusted");
+            rc = -1;
+        }
+    }
     if (rc) { rm_tree(stage); snprintf(msg, ml, "not installed: %s", err); return 1; }
     char dir[160], old[176];
     dir_of(p.name, dir, sizeof dir);
+    /* dsomod's record: its user id (kept on an upgrade) and the key */
+    int lk = uid_lock();
+    sys_t sy, prev;
+    memset(&sy, 0, sizeof sy);
+    sys_read(dir, &prev);
+    sy.uid = prev.uid ? prev.uid : uid_free();
+    if (sr.result == PSIG_OK || sr.result == PSIG_UNTRUSTED) {
+        snprintf(sy.key, sizeof sy.key, "%s", sr.keyhex);
+        snprintf(sy.signer, sizeof sy.signer, "%s", sr.signer);
+    }
+    if (!sy.uid || sys_write(stage, &sy)) {
+        if (lk >= 0) close(lk);
+        rm_tree(stage);
+        snprintf(msg, ml, "not installed: %s", sy.uid ? "cannot write its record" : "no user id left");
+        return 1;
+    }
     snprintf(old, sizeof old, PLUGIN_DIR "/.old-%s", p.name);
     plug_t *was = find(all, n, p.name);
     char wasv[16] = "";
@@ -759,16 +1232,19 @@ int plugin_install(const char *src, int enable, char *msg, size_t ml)
     if (was && rename(dir, old)) { rm_tree(stage); snprintf(msg, ml, "not installed: cannot move the old version"); return 1; }
     if (rename(stage, dir)) {
         if (was) rename(old, dir);
+        if (lk >= 0) close(lk);
         rm_tree(stage);
         snprintf(msg, ml, "not installed: cannot move it into place");
         return 1;
     }
+    if (lk >= 0) close(lk);
     rm_tree(old);
     sync();
     load(p.name, &p);
     int on = p.on;
     if (on && p.has_menu) menu_write(&p); else if (!p.has_menu) menu_remove(p.name);
-    int k = snprintf(msg, ml, "%s %s installed%s%s", p.name, p.version, was ? " in place of " : "", was ? wasv : "");
+    int k = snprintf(msg, ml, "%s %s installed%s%s, %s%s", p.name, p.version, was ? " in place of " : "", was ? wasv : "",
+                     sr.result == PSIG_OK ? "signed by " : "not signed", sr.result == PSIG_OK ? sr.signer : "");
     if (enable && !on) {
         char em[160];
         int r = plugin_enable(p.name, 1, em, sizeof em);
@@ -790,6 +1266,14 @@ int plugin_enable(const char *name, int on, char *msg, size_t ml)
         reqctx_t c = { all, n, 1, err, sizeof err };
         if (p->problem[0]) { snprintf(msg, ml, "%s: %s", name, p->problem); return 1; }
         if (each_req(p, req_check, &c)) { snprintf(msg, ml, "%s: %s", name, err); return 1; }
+        if (p->signer[0]) {                      /* its files as they were signed? */
+            static psig_key_t keys[KEYS_MAX];
+            char dir[160];
+            psig_res_t sr;
+            dir_of(name, dir, sizeof dir);
+            psig_check(dir, keys, psig_keys(KEY_DIRS, keys, KEYS_MAX), &sr);
+            if (sr.result != PSIG_OK) { snprintf(msg, ml, "%s: not turned on: %s", name, sr.why); return 1; }
+        }
     } else {
         plug_t *q = needed_by(all, n, name, 1);
         if (q) { snprintf(msg, ml, "%s: plugin %s needs it: disable that first", name, q->name); return 1; }
@@ -818,11 +1302,14 @@ int plugin_remove(const char *name, char *msg, size_t ml)
     snprintf(gone, sizeof gone, PLUGIN_DIR "/.remove-%s", name);
     rm_tree(gone);
     if (rename(dir, gone) || rm_tree(gone)) { snprintf(msg, ml, "%s: could not remove all of it", name); return 1; }
-    char logp[96];
+    char logp[96], data[160];
     snprintf(logp, sizeof logp, PLUG_TMP "/%s.log", name);
     unlink(logp);
+    snprintf(data, sizeof data, PLUG_DATA_DIR "/%s", name);
+    int kept = rm_tree(data);
     sync();
-    snprintf(msg, ml, "%s %s removed%s", name, p->version, p->has_menu ? "; its menu items go at phoenix's next start" : "");
+    snprintf(msg, ml, "%s %s removed%s%s", name, p->version, p->has_menu ? "; its menu items go at phoenix's next start" : "",
+             kept ? "; its data folder could not be removed" : "");
     return 0;
 }
 
@@ -961,7 +1448,7 @@ static int meas_job(int bg)
                 plug_t *p = &all[i];
                 if (!p->on || p->problem[0] || !p->has_measure) continue;
                 char out[1024];
-                int rc = run_part(p->name, "measure", NULL, envs, MEASURE_MS, out, sizeof out);
+                int rc = run_part(p, "measure", NULL, envs, MEASURE_MS, out, sizeof out);
                 if (rc) {
                     snprintf(lines[nl], sizeof lines[nl], "%.20s: %s", p->name, rc == -2 ? "timed out" : "failed");
                     col[nl++] = 0xff5a5a;
@@ -1084,10 +1571,10 @@ char *plugin_json(void)
     js_add(&b, &n, &cap, "{\"plugins\":[");
     for (int i = 0; i < np; i++) {
         const plug_t *p = &all[i];
-        const char *k[] = { "name", "version", "title", "description", "author", "dsomod", "requires", "events", "problem" };
-        const char *v[] = { p->name, p->version, p->title, p->desc, p->author, p->dsomod, p->requires, p->events, p->problem };
+        const char *k[] = { "name", "version", "title", "description", "author", "dsomod", "requires", "events", "problem", "signer", "needs" };
+        const char *v[] = { p->name, p->version, p->title, p->desc, p->author, p->dsomod, p->requires, p->events, p->problem, p->signer, p->needs };
         js_add(&b, &n, &cap, i ? ",{" : "{");
-        for (int j = 0; j < 9; j++) {
+        for (int j = 0; j < 11; j++) {
             snprintf(t, sizeof t, "%s\"%s\":", j ? "," : "", k[j]);
             js_add(&b, &n, &cap, t);
             js_str(&b, &n, &cap, v[j]);
@@ -1134,11 +1621,193 @@ int plugin_infos(plugin_info_t *out, int max)
     return n;
 }
 
+/* ------------------------------------------------------------- trust and sandbox commands */
+/* the menu files as the plugins' state says (after a key or the policy changed) */
+static void menus_refresh(void)
+{
+    static plug_t all[PLUG_MAX];
+    int n = plugin_list(all, PLUG_MAX);
+    for (int i = 0; i < n; i++)
+        if (all[i].on && !all[i].problem[0] && all[i].has_menu) menu_write(&all[i]);
+        else menu_remove(all[i].name);
+}
+
+/* a menu item's command: dsomod plugin exec NAME /PROGRAM [ARG...] */
+static int cmd_exec(int argc, char **argv)
+{
+    if (argc < 4 || argv[3][0] != '/') { puts("usage: dsomod plugin exec NAME /PROGRAM [ARG...]"); return 2; }
+    const char *name = argv[2];
+    if (!feature_on("PLUGINS")) { puts("plugins are off (Experimental: Plugins)"); return 1; }
+    if (!name_ok(name)) { puts("no plugin of that name"); return 1; }
+    static plug_t p;
+    load(name, &p);
+    if (p.problem[0]) { printf("plugin %s: %.70s\n", name, p.problem); return 1; }
+    if (!p.on) { printf("plugin %s is off\n", name); return 1; }
+    char out[1024];
+    int rc = run_part(&p, argv[3], argv + 4, NULL, EXEC_MS, out, sizeof out);
+    char *t = out;
+    size_t n = strlen(t);
+    while (n && (t[n - 1] == '\n' || t[n - 1] == '\r' || t[n - 1] == ' ')) t[--n] = 0;
+    if (n) puts(t);
+    else if (rc == -2) printf("plugin %s: timed out\n", name);
+    else if (rc == 126 || rc == -1) printf("plugin %s: could not run (" PLUG_TMP "/%s.log)\n", name, name);
+    return rc == -2 || rc < 0 ? 1 : rc;
+}
+
+static int cmd_verify(const char *name)
+{
+    char dir[160];
+    struct stat st;
+    dir_of(name, dir, sizeof dir);
+    if (!name_ok(name) || stat(dir, &st)) { fprintf(stderr, "plugin: no plugin %s\n", name); return 1; }
+    static psig_key_t keys[KEYS_MAX];
+    psig_res_t r;
+    psig_check(dir, keys, psig_keys(KEY_DIRS, keys, KEYS_MAX), &r);
+    sys_t s;
+    sys_read(dir, &s);
+    switch (r.result) {
+    case PSIG_OK: printf("%s: good signature, key %s (%.16s...)\n", name, r.signer, r.keyhex); break;
+    case PSIG_UNTRUSTED: printf("%s: the files match the signature, but its key %.16s... is not trusted\n", name, r.keyhex); break;
+    case PSIG_NONE: printf("%s: not signed\n", name); break;
+    default: printf("%s: BAD: %s\n", name, r.why); break;
+    }
+    if (r.keyhex[0] && s.key[0] && strcmp(r.keyhex, s.key)) printf("%s: signed with another key than when it was installed\n", name);
+    return r.result == PSIG_OK ? 0 : 1;
+}
+
+static int key_name_ok(const char *s)
+{
+    size_t n = strlen(s);
+    if (n < 1 || n > 32 || s[0] == '.' || s[0] == '-') return 0;
+    for (size_t i = 0; i < n; i++) if (!(isalnum((unsigned char)s[i]) || s[i] == '.' || s[i] == '_' || s[i] == '-')) return 0;
+    return 1;
+}
+
+static int cmd_keys(void)
+{
+    static psig_key_t k[KEYS_MAX];
+    int n = psig_keys(KEY_DIRS, k, KEYS_MAX);
+    if (!n) puts("no trusted keys (" PSIG_KEYS_ETC ", " PSIG_KEYS_FW ")");
+    for (int i = 0; i < n; i++) {
+        char h[65];
+        psig_hex(k[i].pk, 32, h);
+        printf("%-20s %.16s...  %s\n", k[i].name, h, !strcmp(k[i].dir, PSIG_KEYS_FW) ? "(came with dsomod)" : "");
+    }
+    printf("unsigned plugins: %s\n", unsigned_ok() ? "allowed" : "not allowed");
+    return 0;
+}
+
+static int cmd_key_add(const char *file, const char *kname)
+{
+    unsigned char pk[32];
+    if (psig_read_pub(file, pk)) { fprintf(stderr, "plugin: %s is not a public key (a line \"ed25519 <64 hex digits>\")\n", file); return 1; }
+    char nm[64];
+    if (kname) snprintf(nm, sizeof nm, "%s", kname);
+    else {
+        const char *b = strrchr(file, '/');
+        snprintf(nm, sizeof nm, "%s", b ? b + 1 : file);
+        size_t l = strlen(nm);
+        if (l > 4 && !strcmp(nm + l - 4, ".pub")) nm[l - 4] = 0;
+    }
+    if (!key_name_ok(nm)) { fprintf(stderr, "plugin: a key name is 1 to 32 of A-Z a-z 0-9 . _ -\n"); return 2; }
+    char h[65], p[160], tmp[176], line[160];
+    psig_hex(pk, 32, h);
+    snprintf(p, sizeof p, PSIG_KEYS_ETC "/%s.pub", nm);
+    unsigned char old[32];
+    if (!psig_read_pub(p, old)) {
+        if (!memcmp(old, pk, 32)) { printf("key %s is trusted already\n", nm); return 0; }
+        fprintf(stderr, "plugin: there is another key named %s: key-remove it first\n", nm);
+        return 1;
+    }
+    mkdir(CONF_DIR, 0755);
+    mkdir(PSIG_KEYS_ETC, 0755);
+    snprintf(tmp, sizeof tmp, "%s.tmp", p);
+    snprintf(line, sizeof line, "ed25519 %s %s\n", h, nm);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    size_t ll = strlen(line);
+    if (fd < 0 || write(fd, line, ll) != (ssize_t)ll || fsync(fd) || close(fd) || rename(tmp, p)) {
+        if (fd >= 0) unlink(tmp);
+        fprintf(stderr, "plugin: cannot write %s\n", p);
+        return 1;
+    }
+    sync();
+    menus_refresh();
+    printf("key %s (%.16s...) trusted: plugins signed with it install and run\n", nm, h);
+    return 0;
+}
+
+static int cmd_key_remove(const char *kname)
+{
+    char p[160];
+    if (!key_name_ok(kname)) { fprintf(stderr, "plugin: no key %s\n", kname); return 1; }
+    snprintf(p, sizeof p, PSIG_KEYS_ETC "/%s.pub", kname);
+    if (unlink(p)) {
+        snprintf(p, sizeof p, PSIG_KEYS_FW "/%s.pub", kname);
+        struct stat st;
+        fprintf(stderr, "plugin: %s\n", stat(p, &st) ? "no such key" : "that key came with dsomod (it is in " PSIG_KEYS_FW ")");
+        return 1;
+    }
+    sync();
+    menus_refresh();
+    printf("key %s removed: plugins signed only with it run only while unsigned plugins are allowed\n", kname);
+    return 0;
+}
+
+/* dsomod plugin unsigned [on|off]; also the menu item (one line) */
+static int cmd_unsigned(const char *v)
+{
+    if (!v) { printf("unsigned plugins: %s\n", unsigned_ok() ? "allowed" : "not allowed"); return 0; }
+    int on;
+    if (!strcmp(v, "on") || !strcmp(v, "1")) on = 1;
+    else if (!strcmp(v, "off") || !strcmp(v, "0")) on = 0;
+    else { puts("usage: dsomod plugin unsigned [on|off]"); return 2; }
+    conf_t c = {0};
+    conf_load(&c, PLUGINS_CONF);
+    conf_set(&c, "UNSIGNED", on ? "1" : "0");
+    if (conf_save(&c, PLUGINS_CONF, "# plugins that are on (dsomod plugin, docs/PLUGINS.md)\n")) { puts("cannot write " PLUGINS_CONF); return 1; }
+    menus_refresh();
+    puts(on ? "Unsigned plugins allowed: nobody vouches for them" : "Only plugins signed with a trusted key");
+    return 0;
+}
+
+/* what the kernel lets the sandbox do: bit 0 mount, 1 network, 2 process namespaces */
+int plugin_sandbox_caps(void)
+{
+    pid_t c = fork();
+    if (c < 0) return 0;
+    if (c == 0) {
+        int r = 0;
+        if (!unshare(CLONE_NEWNS)) r |= 1;
+        if (!unshare(CLONE_NEWNET)) r |= 2;
+        if (!unshare(CLONE_NEWPID)) r |= 4;
+        _exit(r);
+    }
+    int st = 0;
+    while (waitpid(c, &st, 0) < 0 && errno == EINTR) {}
+    return WIFEXITED(st) ? WEXITSTATUS(st) : 0;
+}
+
+static int cmd_sandbox(void)
+{
+    int k = plugin_sandbox_caps();
+    printf("mount namespace:   %s\n", k & 1 ? "yes: its own /tmp, /dev, /proc and /etc/dsomod, the rest read-only" : "NO: plugins do not run");
+    printf("network namespace: %s\n", k & 2 ? "yes: no network without NEEDS=network" : "NO: plugins without NEEDS=network do not run");
+    printf("process namespace: %s\n", k & 4 ? "yes: a part's processes end with it; its /proc shows only them" : "no: its processes may outlive it; /proc shows all");
+    printf("user ids:          %d and up, one per plugin; never root (no_new_privs: set-user-id programs do not help)\n", PLUG_UID0);
+    printf("limits:            %u MB address space and %d processes per plugin, CPU time = the part's time limit,\n"
+           "                   %d KB per file and %d KB in its data folder, 64 open files, /tmp 4 MB\n",
+           PLUG_MEM >> 20, PLUG_NPROC, PLUG_DATA_MAX >> 10, PLUG_DATA_MAX >> 10);
+    printf("unsigned plugins:  %s\n", unsigned_ok() ? "allowed" : "not allowed");
+    return (k & 3) == 3 ? 0 : 1;
+}
+
 /* ------------------------------------------------------------- commands */
 static void usage(void)
 {
     fprintf(stderr, "usage: dsomod plugin [list] | info NAME | install FILE.tar|DIR [--enable] | remove NAME |\n"
-                    "       enable NAME | disable NAME | event EVENT [ARG] | scpi COMMAND | measure 0|1 | run\n");
+                    "       enable NAME | disable NAME | event EVENT [ARG] | scpi COMMAND | measure 0|1 | run |\n"
+                    "       exec NAME /PROGRAM [ARG...] | verify NAME | keys | key-add FILE.pub [KEYNAME] |\n"
+                    "       key-remove KEYNAME | unsigned [on|off] | sandbox\n");
 }
 
 static void print_one(const plug_t *p, int full)
@@ -1155,6 +1824,10 @@ static void print_one(const plug_t *p, int full)
     if (p->has_event) printf("  events: %s\n", p->events[0] ? p->events : "(none listed in EVENTS)");
     if (p->has_scpi) printf("  SCPI: :PLUGin:%s:...\n", p->name);
     printf("  folder: " PLUGIN_DIR "/%s, log: " PLUG_TMP "/%s.log\n", p->name, p->name);
+    if (p->signer[0]) printf("  signed by: %s\n", p->signer);
+    else printf("  not signed by a trusted key (runs only while unsigned plugins are allowed)\n");
+    printf("  needs: %s\n", p->net || p->usb ? p->needs : "nothing more than the sandbox gives");
+    if (p->uid) printf("  user id: %d, data folder: " PLUG_DATA_DIR "/%s\n", p->uid, p->name);
 }
 
 int cmd_plugin(int argc, char **argv)
@@ -1217,6 +1890,13 @@ int cmd_plugin(int argc, char **argv)
     }
     if (!strcmp(c, "measure")) return plugin_meas_switch(argc > 2 ? argv[2] : NULL);
     if (!strcmp(c, "run")) return meas_job(argc > 2 && !strcmp(argv[2], "--bg"));
+    if (!strcmp(c, "exec")) return cmd_exec(argc, argv);
+    if (!strcmp(c, "verify") && argc > 2) return cmd_verify(argv[2]);
+    if (!strcmp(c, "keys")) return cmd_keys();
+    if (!strcmp(c, "key-add") && argc > 2) return cmd_key_add(argv[2], argc > 3 ? argv[3] : NULL);
+    if (!strcmp(c, "key-remove") && argc > 2) return cmd_key_remove(argv[2]);
+    if (!strcmp(c, "unsigned")) return cmd_unsigned(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(c, "sandbox")) return cmd_sandbox();
     usage();
     return 2;
 }

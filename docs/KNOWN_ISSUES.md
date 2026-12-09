@@ -218,8 +218,11 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
 
 Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
 
-* A plugin's programs run as root and its page script with the web login: there is no
-  isolation and no signature. Install only plugins you trust.
+* A plugin's page script runs with the web login: it can call every API. Its programs
+  run in a sandbox ([PLUGINS.md](PLUGINS.md#the-sandbox)), tested in the emulator only.
+* dsomod ships no trusted plugin key. The examples are not signed: sign them with your
+  own key or allow unsigned plugins (Utility → Unsigned Plugins). A key is added only at
+  the console or over SSH (`dsomod plugin key-add`).
 * `phoenix-start` is not sent at boot: phoenix starts before dsomod's services, which
   send `boot` then.
 * A plugin's script stays in an open web page after the plugin is turned off or removed,

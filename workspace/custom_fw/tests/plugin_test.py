@@ -99,6 +99,17 @@ def test_hello_scpi(d):
     check(run(["sh", s, "GREET? Ann"]).stdout.strip() == "Hello, Ann", "hello scpi: GREET? Ann")
     check(run(["sh", s, "gree?"]).stdout.strip() == "Hello, world", "hello scpi: gree? (short form, lower case)")
     check(run(["sh", s, "NOPE?"]).stdout.startswith("ERR"), "hello scpi: an unknown command gives ERR")
+    # events go to its data folder ($DSOMOD_PLUGIN_DATA), the last 100 of them
+    with tempfile.TemporaryDirectory() as data:
+        env = {"DSOMOD_PLUGIN_DATA": data}
+        check(run(["sh", s, "EVENTS?"], env).stdout.strip() == "0", "hello scpi: EVENTS? 0 before any event")
+        for i in range(103):
+            run(["sh", os.path.join(d, "event"), "usb-in" if i < 102 else "saved", "/mnt/udisk/x.csv"], env)
+        check(run(["sh", s, "EVENTS?"], env).stdout.strip() == "100", "hello event: keeps the last 100 events")
+        check(run(["sh", s, "LAST?"], env).stdout.strip().endswith("saved /mnt/udisk/x.csv"), "hello scpi: LAST? the last event")
+        m = run(["sh", os.path.join(d, "bin", "hello")], env).stdout.strip()
+        check(m.startswith("Hello from a plugin. Events seen: 100 (last:"), "hello menu command: " + m[:60])
+        check(sorted(os.listdir(data)) == ["events"], "hello: only its events file in the data folder")
 
 
 WEB_RUNNER = r"""

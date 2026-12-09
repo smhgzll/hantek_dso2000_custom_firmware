@@ -13,3 +13,17 @@ values = off,web,own
 state = /etc/dsomod/scpi_auth.conf MODE
 default = off
 exec = /usr/bin/dsomod scpi-password menu {}
+
+# Utility > Unsigned Plugins: whether plugins that are not signed with a trusted
+# key may be installed and run (docs/PLUGINS.md#signatures). Only while the
+# experimental feature PLUGINS is on.
+item
+menu = utility_menu.xml
+type = choose
+text = Unsigned Plugins
+units = Refused,Allowed
+values = 0,1
+state = /etc/dsomod/plugins.conf UNSIGNED
+default = 0
+exec = /usr/bin/dsomod plugin unsigned {}
+feature = PLUGINS

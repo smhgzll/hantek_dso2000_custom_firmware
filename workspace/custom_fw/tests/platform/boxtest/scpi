@@ -1,0 +1,8 @@
+#!/bin/sh
+# PROBE?: bin/probe's lines joined with ";"; LATE?: whether the background job
+# that event started outlived it (it must not)
+case "$1" in
+  PROBE\?|probe\?) "$DSOMOD_PLUGIN_DIR/bin/probe" 2>/dev/null | tr '\n' ';' ;;
+  LATE\?|late\?)   [ -e "$DSOMOD_PLUGIN_DATA/late" ] && echo "late=yes" || echo "late=no" ;;
+  *)               echo "ERR PROBE? or LATE?" ;;
+esac

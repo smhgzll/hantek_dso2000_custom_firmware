@@ -11,3 +11,4 @@ mkdir -p "$B"
 HOSTCC=${HOSTCC:-gcc}
 $HOSTCC -Wall -Wextra -O1 -o "$B/netacl_test" "$T/netacl_test.c" "$S/netacl.c"
 "$B/netacl_test"
+sh "$T/plugsig_test.sh" "$B/plugsig"

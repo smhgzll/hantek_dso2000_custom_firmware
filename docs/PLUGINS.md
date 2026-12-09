@@ -17,11 +17,13 @@ runs and none of their items, cards or commands are shown.
 
 Status: **tested in the suniv emulator only** ([Tests](#tests)), not on a real scope.
 
-> **Trust.** A plugin's programs run **as root** on the scope, and its JavaScript runs in
-> the web page **with your login**. A plugin can do anything that dsomod can: change
-> settings, delete files, write to the flash. Install only plugins whose source you
-> have read or whose author you trust. dsomod checks a plugin's files (names, links,
-> sizes) but not what its programs do. Nothing is signed.
+> **Trust.** A plugin's programs run in a [sandbox](#the-sandbox): a user id of their
+> own, not root; no network and no USB stick unless the plugin asks for them; no access
+> to the scope's settings, passwords, flash or hardware; limits on memory, time, files
+> and processes. A plugin is installed and run only when it is [signed](#signatures)
+> with a key that the scope trusts, unless you allow unsigned plugins. Its JavaScript
+> still runs in the web page **with your login** and can call every API. Install only
+> plugins whose source you have read or whose author you trust.
 
 ## Contents
 
@@ -32,6 +34,8 @@ Status: **tested in the suniv emulator only** ([Tests](#tests)), not on a real s
 * [SCPI commands](#scpi-commands)
 * [Measurements on the scope](#measurements-on-the-scope)
 * [The web page](#the-web-page)
+* [The sandbox](#the-sandbox)
+* [Signatures](#signatures)
 * [Limits](#limits)
 * [Examples](#examples)
 * [Tests](#tests)
@@ -105,15 +109,18 @@ FAT USB stick has no executable bits, so `event`, `scpi`, `measure` and the file
 | `DSOMOD` | | the oldest dsomod version it works with (`0.9.0`). A dsomod built as `dev` takes any |
 | `REQUIRES` | | other plugins it needs, comma separated: `pulse` or `pulse>=1.2.0` |
 | `EVENTS` | | the events its `event` program wants, comma separated, or `*` for all |
+| `NEEDS` | | what the [sandbox](#the-sandbox) should let through, comma separated: `network`, `usb` |
 
 ### How the programs run
 
-`event`, `scpi` and `measure` run:
-* as root, in the plugin's folder, with stdin from `/dev/null`;
+`event`, `scpi`, `measure` and the menu items' commands run:
+* in the plugin's [sandbox](#the-sandbox), as its own user, in its folder (read-only),
+  with stdin from `/dev/null`;
 * with `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, `DSOMOD_PLUGIN` (the name),
-  `DSOMOD_PLUGIN_DIR` (the folder) and `DSOMOD_VERSION` set;
-* with a time limit: when it is over, the program and every process it started (its
-  process group) are killed;
+  `DSOMOD_PLUGIN_DIR` (the folder), `DSOMOD_PLUGIN_DATA` (its data folder, the one place
+  it can keep files) and `DSOMOD_VERSION` set;
+* with a time limit: when it is over, the program is killed. Every process it started
+  ends with it, also one it left in the background;
 * with stderr (and for `event`, stdout too) in `/tmp/dsomod-plugin/NAME.log`, which is
   emptied when it grows over 64 KB.
 
@@ -142,8 +149,15 @@ own adds to that: the item then needs both.
 
 A menu command runs on phoenix's UI thread: it must end within 3 s, print one short line
 (the message phoenix shows) and must not use SCPI
-([what the command must do](NATIVE_UI_INTEGRATION.md#what-the-command-must-do)). It runs
-as phoenix's menu commands do, not in the plugin's folder and without the variables above.
+([what the command must do](NATIVE_UI_INTEGRATION.md#what-the-command-must-do)).
+
+* `exec` must be a program of the plugin (an absolute path after `%PLUGIN%` is
+  replaced). The copy says `exec = /usr/bin/dsomod plugin exec NAME PROGRAM`, so it runs
+  in the sandbox like the other parts, with 2.5 s.
+* `state` (the file a choice item reads) must be a file in its data folder:
+  `state = %DATA%/settings MODE`. phoenix reads it as root.
+
+A line that breaks these rules becomes a comment in the copy, so the item does nothing.
 
 ## Events
 
@@ -258,6 +272,72 @@ taken name, no `fn`) is shown as a message; the others of the same call still wo
 The script runs in the page with your login, like the page's own code: it can call every
 API ([Trust](#plugins)).
 
+## The sandbox
+
+Every program of a plugin runs like this (`dsomod plugin sandbox` says what this kernel
+allows):
+
+| | |
+|---|---|
+| user | its own user id from 30001 up (kept in the plugin's `.dsomod`), never root; `no_new_privs`, so set-user-id programs (busybox) do not help |
+| files | the root file system read-only; its own `/tmp` (4 MB), `/dev` (`null`, `zero`, `full`, `random`, `urandom`, the std streams) and `/proc` (its own processes only); `/etc/dsomod` holds only its folder (read-only) and its data folder `/etc/dsomod/plugin-data/NAME` (writable); `/sys`, `/run` and `/mnt` are empty |
+| network | none: a network namespace of its own, where not even 127.0.0.1 answers; `NEEDS=network`: the scope's network, as a PC on the LAN has it |
+| USB stick | none; `NEEDS=usb`: the stick, read-only |
+| memory | 32 MB of address space per process |
+| processes | 16; everything ends with the program |
+| files | 1 MB per file; 1 MB in its data folder: a plugin that has more there is turned off |
+| CPU | the part's time limit; `oom_score_adj` 1000, so it goes first when memory runs out |
+| open files | 64 |
+
+So a plugin cannot read the web or SSH passwords, `network.conf`, `/etc/shadow` or the
+calibration; cannot write the flash, `/dev/mem`, the I2C bus or the frame buffer; cannot
+use the scope's SCPI socket (it serves only root); and cannot leave a process running.
+It can use CPU time within its limits, read the world-readable files of the root file
+system, and with `NEEDS=network` reach the web page and port 5025 like any computer on
+your network (with their passwords and `NET_ALLOW`).
+
+## Signatures
+
+A signed plugin has `plugin.sig` in its folder:
+
+```text
+key ed25519 <the public key, 64 hex digits>
+sig <the signature, 128 hex digits>
+```
+
+The signature (Ed25519, [TweetNaCl](licenses/TweetNaCl.txt)) covers a list of every file
+in the folder with its SHA-512 and whether dsomod makes it a program. A file added,
+removed, renamed or changed after signing breaks it.
+
+The scope trusts the public keys (`NAME.pub`: `ed25519 HEX`) in
+`/etc/dsomod/plugin-keys` (added on the scope) and `/usr/share/dsomod/plugin-keys` (that
+came with dsomod; dsomod has none yet). It checks the signature when a plugin is
+installed and when it is turned on. A plugin changed on the scope after that (even by
+root) cannot be turned on again until it matches.
+
+On the PC (`make plugin-sign` in `workspace/custom_fw` builds `out/plugin-sign`):
+
+```sh
+out/plugin-sign keygen mykey             # mykey.key (secret, mode 600), mykey.pub
+out/plugin-sign sign mykey.key ../plugins/hello
+out/plugin-sign verify ../plugins/hello mykey.pub
+make plugins PLUGIN_KEY=mykey.key        # out/plugins/*.tar, signed
+```
+
+On the scope, at the console or over SSH:
+
+```sh
+dsomod plugin key-add /mnt/udisk/mykey.pub     # trust a key
+dsomod plugin keys                             # the trusted keys
+dsomod plugin verify hello                     # a plugin against its signature
+dsomod plugin key-remove mykey
+```
+
+Unsigned plugins, or plugins signed with a key that is not trusted, are refused unless
+**Utility → Unsigned Plugins** is **Allowed** (or `dsomod plugin unsigned on`). They
+then run in the same sandbox; `dsomod plugin list` marks them. The examples in
+`workspace/plugins` are not signed: sign them with your key, or allow unsigned plugins.
+
 ## Limits
 
 | | |
@@ -269,6 +349,8 @@ API ([Trust](#plugins)).
 | `scpi` | 10 s, 64 KB answer |
 | `measure` | 5 s each, every 2 s; 20,000 lines of CSV; 8 lines on the screen |
 | web files | 1 MB each |
+| a program | the [sandbox](#the-sandbox)'s limits: 32 MB, 16 processes, 1 MB per file, `/tmp` 4 MB |
+| data folder | 1 MB: more turns the plugin off |
 
 ## Examples
 
@@ -320,5 +402,25 @@ sorted, cards.
 | web page: Analyzer → Plugins | pulse's measures for CH1 and CH2 (the same values as the scope's overlay: 9 pulses, 40 µs, 48.4 %, 12.07 kHz), the decoder's 9 marks under the waveform; `median(CH1, 5)` and `clip(CH1, 0, 0.5)` as virtual channels, `median(CH1)` refused (2 arguments) |
 | web API | `..`, `%2e%2e`, hidden files and plugins that are off: 404; an upload at the wrong offset: 400; without the login: 401; with the feature off: 403 for every plugin request |
 | feature off | no events, `:PLUGin` commands to phoenix, the API answers 403, a running Plugin Meas stops |
+
+**Sandbox and signatures, in the emulator** (suniv, a probe plugin from
+[`tests/platform/boxtest`](../workspace/custom_fw/tests/platform/boxtest), signed):
+
+| Test | Result |
+|---|---|
+| the probe without `NEEDS` | user 30002; `/dev` only the safe nodes; `/sys`, `/run`, `/mnt` empty; `/etc/dsomod` only `plugins/boxtest` and `plugin-data`; `oom_score_adj` 1000; reading `/etc/shadow`, the web password, `network.conf`: refused; `/dev/mtd0`, `/dev/mem`, I2C, `fb0`, the EEPROM in `/sys`: not there; writing `/etc`, `/usr`, `/`, its own folder: refused; `/tmp` and its data folder: allowed; lowering its OOM score, signalling init: refused |
+| limits | a 40 MB buffer refused, 8 MB allowed; a 2 MB file refused, 512 KB written; 12 of 24 background processes started (16 per user) |
+| network | without `NEEDS`: only loopback, "Network is unreachable"; with `NEEDS=network`: the scope's interfaces, a connection refused by the port (so it got there) |
+| SCPI socket | refused with and without `NEEDS=network` (root only) |
+| a background job left by `event` | ended with it (its file was not written 4 s later) |
+| 2 x 1000 KB in its data folder | the plugin was turned off |
+| root changed a file of a signed plugin | `verify`: BAD; turning it on: refused; after the file was put back: good, on |
+| `remove` | its folder and its data folder gone |
+| a menu item | the copy runs `dsomod plugin exec hello .../bin/hello`; run as written: "Hello from a plugin. Events seen: ..." |
+| Utility → Unsigned Plugins | in the Utility menu (phoenix's menu log); `0`/`1` refuse and allow, `plugins.conf` follows |
+
+`tests/platform/plugsig_test.sh` (on the PC) signs the examples and catches a changed
+byte, a file added, removed, renamed or made a program, a symlink, another key's
+signature and damaged signature lines; OpenSSL verifies the signatures (Ed25519).
 
 Not tested: a real scope; plugins with compiled programs; many plugins at once.

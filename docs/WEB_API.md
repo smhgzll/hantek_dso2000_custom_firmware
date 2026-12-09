@@ -328,7 +328,9 @@ The [plugins](PLUGINS.md) (experimental feature `PLUGINS`; every request here an
 ```
 
 `problem` says why a plugin cannot be turned on (a manifest that is wrong, a dsomod that is
-too old); `parts` are those of `menu`, `event`, `scpi`, `measure`, `web` that it has.
+too old, a signature that does not match); `parts` are those of `menu`, `event`, `scpi`,
+`measure`, `web` that it has. `signer` is the name of the trusted key it is signed with
+(empty when it is not), `needs` its `NEEDS` line ([PLUGINS.md](PLUGINS.md#signatures)).
 
 A `.tar` is uploaded in parts, because a request may be 16 KB at most:
 `POST /api/plugins?up=OFFSET` with the bytes as the body (`application/octet-stream`).

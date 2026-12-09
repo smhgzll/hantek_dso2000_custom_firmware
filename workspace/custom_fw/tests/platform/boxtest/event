@@ -1,0 +1,5 @@
+#!/bin/sh
+# usb-in: a job in the background that would write after 4 s
+rm -f "$DSOMOD_PLUGIN_DATA/late"
+( sleep 4; touch "$DSOMOD_PLUGIN_DATA/late" ) &
+echo "event $1: started a background job, exiting"
