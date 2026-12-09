@@ -105,6 +105,49 @@ static int surfs(void *cv, surf_t *s, int max, int rx, int ry, int rw, int rh)
     return n;
 }
 
+/* -------------------------------------------------------------- debug */
+/* touch /tmp/dsomod-draw-debug and restart phoenix: /tmp/dsomod-draw.log
+ * gets each distinct drawing call once (at most 600): function, canvas
+ * size, first clip rectangle, the rectangle, the paint's colour */
+static void ddlog(const char *fn, void *cv, int x, int y, int w, int h, int a, const char *nm)
+{
+    static int on = -1, n;
+    static uint32_t seen[600];
+    if (on < 0) on = syscall(SYS_access, "/tmp/dsomod-draw-debug", 0) == 0;
+    if (!on || n >= 600 || !cv) return;
+    uint32_t v = 2166136261u;
+    const int key[] = { x, y, w, h, a, rd_int(cv, 0), rd_int(cv, 4), rd_int(cv, 24) };
+    for (int i = 0; fn[i]; i++) v = (v ^ (unsigned char)fn[i]) * 16777619u;
+    for (int i = 0; i < 8; i++) v = (v ^ (uint32_t)key[i]) * 16777619u;
+    for (int i = 0; nm && nm[i]; i++) v = (v ^ (unsigned char)nm[i]) * 16777619u;
+    for (int i = 0; i < n; i++) if (seen[i] == v) return;
+    seen[n++] = v;
+    char b[200];
+    int l = 0;
+    const char *parts[] = { fn, " cv=", NULL };
+    for (int i = 0; parts[i]; i++) for (const char *p = parts[i]; *p && l < 60; ) b[l++] = *p++;
+    int nums[] = { rd_int(cv, 0), rd_int(cv, 4), rd_int(cv, 44), rd_int(cv, 48), rd_int(cv, 52), rd_int(cv, 56),
+                   x, y, w, h, a };
+    const char *sep[] = { "x", " clip=", ",", ",", ",", " r=", ",", ",", ",", " a=", " fg=" };
+    for (int i = 0; i < 11; i++) {
+        int v2 = nums[i], neg = v2 < 0;
+        char t[12]; int tl = 0;
+        unsigned u2 = neg ? 0u - (unsigned)v2 : (unsigned)v2;
+        do { t[tl++] = (char)('0' + u2 % 10); u2 /= 10; } while (u2);
+        if (neg) t[tl++] = '-';
+        while (tl) b[l++] = t[--tl];
+        for (const char *p = sep[i]; *p; ) b[l++] = *p++;
+    }
+    uint32_t fg = (uint32_t)rd_int(cv, 24);
+    for (int s = 28; s >= 0; s -= 4) b[l++] = "0123456789abcdef"[fg >> s & 15];
+    if (nm) { b[l++] = ' '; for (int i = 0; nm[i] && l < 190; i++) b[l++] = nm[i]; }
+    b[l++] = '\n';
+    int fd = (int)syscall(SYS_open, "/tmp/dsomod-draw.log", O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    if (fd < 0) return;
+    syscall(SYS_write, fd, b, l);
+    syscall(SYS_close, fd);
+}
+
 /* ------------------------------------------------------------- cards */
 enum { K_CH, K_GEN, K_READOUT, K_MENU, K_VALUE };
 typedef struct { void *cv; int x, y, w, h, kind, on; uint32_t col; char label[4]; } card_t;
@@ -201,6 +244,200 @@ static void card_bg(const surf_t *s, const card_t *c, const ui_params_t *u)
     pd_rrect(s, tx, ty, d, d, d / 2, tc, tc, 256);
     int lw = pd_text_w(DFACE_UI14, c->label);
     pd_text(s, DFACE_UI14, c->label, tx + (d - lw + 1) / 2, ty + 15, c->on ? u->c[TC_SCREEN] : u->c[TC_PANEL]);
+}
+
+/* --------------------------------------------- dialogs, popups, toasts */
+/* libanolis paints a dialog (help, busy/saving popups, toasts, message and
+ * item popups) as a window of its own on the same 800 x 480 picture, with
+ * the canvas clipped to the window: its background is a draw_rect of
+ * exactly the clip rectangle in the widget's colour, then (by widget
+ * attributes) a rounded fill and a border of the same size, children's
+ * fills, pictures and text. The scope screen and the side menu are painted
+ * with other clips (all of the window; 667,0 133x480). So a fill of
+ * exactly a clip that is neither of those is a dialog's background: it
+ * becomes a card (shadow, gradient, border), and the dialog's own borders
+ * are left out. Fills inside it in phoenix's panel colours repaint the card
+ * there (a title row gets a tinted band), a rounded border inside it is a
+ * track (the progress bar), the progress steps (progress_div) are accent
+ * segments. Text keeps phoenix's places; phoenix's fixed bright colours on
+ * it (the toast's 0xf5f5f5, the busy popup's green) become the text colour.
+ * The dialog's window covers the wave area under it (phoenix clips the
+ * wave copy by other windows), so the card's rounded corners show the wave
+ * area's background colour at that row. */
+#define WAVE_Y 30
+#define WAVE_H 401
+#define MAXDLG 4
+typedef struct { int x, y, w, h, band; } dlg_t;
+static dlg_t g_dlg[MAXDLG];
+static unsigned g_ndlg;
+
+static void clip0(void *cv, int *c)
+{
+    c[0] = rd_int(cv, 44); c[1] = rd_int(cv, 48); c[2] = rd_int(cv, 52); c[3] = rd_int(cv, 56);
+}
+
+/* a window's clip that is not the scope screen or the side menu */
+static int dlg_clip(const int *c)
+{
+    if (c[2] <= 0 || c[3] <= 0 || (c[0] == 0 && c[1] == 0 && c[2] >= WIN_W && c[3] >= WIN_H)) return 0;
+    return !(c[0] >= MENU_X - 1 && c[1] == 0 && c[3] == WIN_H);
+}
+
+static dlg_t *dlg_find(const int *c)
+{
+    for (int i = 0; i < MAXDLG; i++)
+        if (g_dlg[i].w && g_dlg[i].x == c[0] && g_dlg[i].y == c[1] && g_dlg[i].w == c[2] && g_dlg[i].h == c[3])
+            return &g_dlg[i];
+    return NULL;
+}
+
+static dlg_t *dlg_add(const int *c)
+{
+    dlg_t *d = dlg_find(c);
+    if (d) return d;
+    d = &g_dlg[g_ndlg++ % MAXDLG];
+    d->x = c[0]; d->y = c[1]; d->w = c[2]; d->h = c[3]; d->band = 0;
+    return d;
+}
+
+/* what the wave area or the bars show at row y */
+static uint32_t backdrop(int y, const ui_params_t *u)
+{
+    if (y < WAVE_Y || y >= WAVE_Y + WAVE_H) return u->c[TC_SCREEN];
+    return pd_mix(u->c[TC_BG], u->c[TC_BG2], (unsigned)((y - WAVE_Y) * 256 / WAVE_H));
+}
+
+static int dlg_radius(const dlg_t *d, const ui_params_t *u)
+{
+    int r = u->radius > 10 ? 10 : u->radius;
+    return r > d->h / 3 ? d->h / 3 : r;
+}
+
+static void dlg_card(const surf_t *s, const dlg_t *d, const ui_params_t *u)
+{
+    int x = d->x, y = d->y, w = d->w - 1, h = d->h - 2, r = dlg_radius(d, u);
+    uint32_t a = u->c[TC_ACCENT], hi = u->c[TC_PANEL_HI];
+    pd_rrect(s, d->x, d->y, d->w, d->h, 0, backdrop(d->y, u), backdrop(d->y + d->h - 1, u), 256);
+    pd_rrect(s, x + 1, y + 2, w, h, r + 1, 0, 0, 110);                          /* shadow */
+    uint32_t top = pd_mix(u->c[TC_PANEL], hi, 120), bot = pd_mix(u->c[TC_PANEL], u->c[TC_SCREEN], 70);
+    pd_rrect(s, x, y, w, h, r, top, bot, 256);
+    if (d->band > 0) {                                                          /* title row */
+        surf_t t = *s;
+        if (t.y1 > y + d->band) t.y1 = y + d->band;
+        pd_rrect(&t, x, y, w, d->band + r + 1, r, pd_mix(top, a, 70), pd_mix(top, a, 36), 256);
+        pd_rrect(s, x + 1, y + d->band, w - 2, 1, 0, a, a, 120);
+    }
+    pd_rrect(s, x + r, y + 1, w - 2 * r, 1, 0, hi, hi, 140);                   /* top light */
+    pd_rrect_line(s, x, y, w, h, r, pd_mix(hi, a, 120), 220);
+}
+
+/* draw_rect on the window inside a dialog: 1 when done here */
+static int dlg_rect(void *cv, const int *r, int fill, const ui_params_t *u)
+{
+    int c[4];
+    clip0(cv, c);
+    if (!dlg_clip(c)) return 0;
+    surf_t s[4];
+    dlg_t *d = dlg_find(c);
+    if (fill && r[0] == c[0] && r[1] == c[1] && r[2] == c[2] && r[3] == c[3]) {
+        d = dlg_add(c);                               /* the dialog's background */
+        int n = surfs(cv, s, 4, c[0], c[1], c[2], c[3]);
+        for (int k = 0; k < n; k++) dlg_card(&s[k], d, u);
+        return 1;
+    }
+    if (!d) return 0;
+    if (!fill) return r[0] == d->x + 1 && r[1] == d->y + 1 && r[2] == d->w - 2 && r[3] == d->h - 2;
+    /* a child's fill in phoenix's panel colours: the card again there */
+    uint32_t f = (uint32_t)rd_int(cv, 24) & 0xffffff;
+    if (f != u->c[TC_PANEL] && f != u->c[TC_SCREEN] && f != u->c[TC_TEXT_DIM] && f != u->c[TC_FIELD_TEXT] &&
+        f != u->c[TC_BG])
+        return 0;
+    if (r[1] <= d->y + 2 && r[3] >= 18 && r[3] <= 44 && r[2] >= d->w / 2) d->band = r[1] + r[3] - d->y;
+    int n = surfs(cv, s, 4, d->band && r[1] <= d->y + 2 ? d->x : r[0], r[1],
+                  d->band && r[1] <= d->y + 2 ? d->w : r[2], r[3]);
+    for (int k = 0; k < n; k++) dlg_card(&s[k], d, u);
+    return 1;
+}
+
+/* the rounded fills and borders libanolis adds to a widget: the dialog's
+ * own ones are left out (the card has them); a row across the top is the
+ * title band; any other one inside it is a sunken track (a list, a
+ * progress bar, a scroll bar's groove). A fill comes before the border of
+ * the same widget, so a border repeats the fill only when there was none */
+static int g_rfill[4];
+
+static int dlg_round(void *cv, int x, int y, int w, int h, int border)
+{
+    ui_params_t u;
+    theme_ui(&u);
+    if (!u.on || !cv || !is_window(cv)) return 0;
+    int c[4];
+    clip0(cv, c);
+    dlg_t *d = dlg_clip(c) ? dlg_find(c) : NULL;
+    if (!d) return 0;
+    if (x == d->x && y == d->y && w == d->w && h == d->h) return 1;
+    int title = y <= d->y + 2 && h >= 18 && h <= 44 && w >= d->w / 2;
+    int same = g_rfill[0] == x && g_rfill[1] == y && g_rfill[2] == w && g_rfill[3] == h;
+    surf_t s[4];
+    int n;
+    if (!border) {
+        g_rfill[0] = x; g_rfill[1] = y; g_rfill[2] = w; g_rfill[3] = h;
+        if (title) {
+            d->band = y + h - d->y;
+            n = surfs(cv, s, 4, d->x, y, d->w, h);
+            for (int k = 0; k < n; k++) dlg_card(&s[k], d, &u);
+            return 1;
+        }
+    } else if (title && same) {
+        return 1;                                   /* the band has its line */
+    }
+    if (w < 8 || h < 8) return 0;
+    int m = w < h ? w : h, rr = m / 2 > 6 ? 6 : m / 2;
+    uint32_t tr = pd_mix(u.c[TC_SCREEN], u.c[TC_PANEL], 90);
+    n = surfs(cv, s, 4, x, y, w, h);
+    for (int k = 0; k < n; k++) {
+        if (!border || !same) pd_rrect(&s[k], x, y, w, h, rr, pd_mix(tr, u.c[TC_SCREEN], 120), tr, 256);
+        if (border) pd_rrect_line(&s[k], x, y, w, h, rr, u.c[TC_PANEL_HI], 220);
+    }
+    return 1;
+}
+
+/* the delay and channel offset popup: phoenix draws it on its own 100 x 28
+ * panel of the wave plot (an outline 150 x 28 in grey, then a fill 149 x 27
+ * in near black, then the text at 5,5); the panel is composited onto the
+ * wave area with straight alpha, so the pill here really is rounded and a
+ * little translucent. Its width follows the text (pui_text). */
+static void *g_pop_cv;
+static int g_pop_skip;
+
+static void pop_draw(void *cv, int w, const ui_params_t *u)
+{
+    uint32_t *px = rd_ptr(cv, 8);
+    if (!px) return;
+    memset(px, 0, 100 * 28 * sizeof *px);
+    surf_t s = { px, 100, 0, 0, 100, 28 };
+    int r = u->radius > 9 ? 9 : u->radius;
+    if (w > 100) w = 100;
+    pd_rrect(&s, 0, 0, w, 27, r, pd_mix(u->c[TC_PANEL], u->c[TC_PANEL_HI], 150), u->c[TC_PANEL], 232);
+    pd_rrect_line(&s, 0, 0, w, 27, r, u->c[TC_ACCENT], 210);
+}
+
+static int pop_rrect(void *cv, const int *r, int fill)
+{
+    if (rd_int(cv, 0) != 100 || rd_int(cv, 4) != 28) return 0;
+    ui_params_t u;
+    theme_ui(&u);
+    if (!u.on) return 0;
+    if (!fill && r[0] == 0 && r[1] == 0 && r[2] == 150 && r[3] == 28) {
+        pop_draw(cv, 100, &u);
+        g_pop_cv = cv; g_pop_skip = 1;
+        return 1;
+    }
+    if (fill && g_pop_skip && cv == g_pop_cv && r[0] == 1 && r[1] == 1 && r[2] == 149 && r[3] == 27) {
+        g_pop_skip = 0;
+        return 1;
+    }
+    return 0;
 }
 
 /* ------------------------------------------------------------ icons */
@@ -466,6 +703,26 @@ static int pui_picture(void *cv, const char *nm, int pw, int ph, int x, int y, c
 {
     surf_t s[4];
     int n, win = is_window(cv);
+    if (win && !strcmp(nm, "progress_div") && pw <= 16 && ph <= 24) {
+        /* a progress step in a busy popup: an accent segment */
+        uint32_t a = u->c[TC_ACCENT];
+        n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
+        for (int k = 0; k < n; k++)
+            pd_rrect(&s[k], x, y, pw, ph, 3, pd_mix(a, u->c[TC_TEXT], 70), pd_mix(a, u->c[TC_PANEL], 40), 256);
+        return 1;
+    }
+    if (win && !strcmp(nm, "scroll_bar_verti") && pw > 8 && pw <= 20) {
+        /* a dialog's scroll bar thumb: phoenix stretches the picture with
+         * 1-row pieces; each piece gets its part of one rounded bar */
+        int cl[4];
+        clip0(cv, cl);
+        if (dlg_clip(cl) && dlg_find(cl)) {
+            uint32_t t = pd_mix(u->c[TC_PANEL_HI], u->c[TC_ACCENT], 140);
+            n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
+            for (int k = 0; k < n; k++) pd_rrect(&s[k], x + 3, y, pw - 6, ph, (pw - 6) / 2, t, t, 256);
+            return 1;
+        }
+    }
     if (win) {
         for (int i = 0; i < N_OF(CARDS); i++)
             if (!strcmp(nm, CARDS[i].name)) {
@@ -614,6 +871,8 @@ int anolis_canvas_draw_picture(void *cv, void *pic, const int *src, int x, int y
         theme_ui(&u);
         const uint32_t *p = pic;
         const char *nm;
+        if (p[0] == 1) ddlog("pic", cv, x - src[0], y - src[1], (int)p[1], (int)p[2], src[2] << 16 | src[3],
+                             phook_pic_identify(pic));
         if (p[0] == 1 && phook_in_phoenix() && pnet_on() && (nm = phook_pic_identify(pic)) &&
             usb_and_net(cv, nm, x - src[0], y - src[1], src, &u))
             return 0;
@@ -629,6 +888,12 @@ int anolis_canvas_draw_rect(void *cv, const int *r, int fill)
 {
     static dr_t real;
     if (!real) real = (dr_t)phook_real_fn("libanolis", "anolis_canvas_draw_rect");
+    if (cv && r) ddlog("rect", cv, r[0], r[1], r[2], r[3], fill, NULL);
+    if (cv && r && is_window(cv)) {
+        ui_params_t u;
+        theme_ui(&u);
+        if (u.on && dlg_rect(cv, r, fill, &u)) return 0;
+    }
     if (cv && r && fill && is_window(cv)) {
         ui_params_t u;
         theme_ui(&u);
@@ -670,6 +935,77 @@ int anolis_canvas_draw_rect(void *cv, const int *r, int fill)
     return real ? real(cv, r, fill) : -1;
 }
 
+/* ------------------------------------------------- other shape calls */
+typedef int (*drr_t)(void *, const int *, int);
+int anolis_canvas_draw_round_rect(void *cv, const int *r, int fill)
+{
+    static drr_t real;
+    if (!real) real = (drr_t)phook_real_fn("libanolis", "anolis_canvas_draw_round_rect");
+    if (cv && r) ddlog("rrect", cv, r[0], r[1], r[2], r[3], fill, NULL);
+    if (cv && r && pop_rrect(cv, r, fill)) return 0;
+    return real ? real(cv, r, fill) : -1;
+}
+
+typedef int (*drrx_t)(void *, const int *, int, int);
+int anolis_canvas_draw_round_rect_ex(void *cv, const int *r, int a, int b)
+{
+    static drrx_t real;
+    if (!real) real = (drrx_t)phook_real_fn("libanolis", "anolis_canvas_draw_round_rect_ex");
+    if (cv && r) ddlog("rrectx", cv, r[0], r[1], r[2], r[3], a << 8 | b, NULL);
+    return real ? real(cv, r, a, b) : -1;
+}
+
+typedef void (*abf_t)(void *, int, unsigned, int, int, int, int);
+void anolis_canvas_draw_arc_border_fill(void *cv, int rad, unsigned corners, int x, int y, int w, int h)
+{
+    static abf_t real;
+    if (!real) real = (abf_t)phook_real_fn("libanolis", "anolis_canvas_draw_arc_border_fill");
+    ddlog("abfill", cv, x, y, w, h, rad << 8 | (int)corners, NULL);
+    if (dlg_round(cv, x, y, w, h, 0)) return;
+    if (real) real(cv, rad, corners, x, y, w, h);
+}
+
+void anolis_canvas_draw_arc_border_fill2(void *cv, int rad, unsigned corners, int x, int y, int w, int h)
+{
+    static abf_t real;
+    if (!real) real = (abf_t)phook_real_fn("libanolis", "anolis_canvas_draw_arc_border_fill2");
+    ddlog("abfill2", cv, x, y, w, h, rad << 8 | (int)corners, NULL);
+    if (dlg_round(cv, x, y, w, h, 0)) return;
+    if (real) real(cv, rad, corners, x, y, w, h);
+}
+
+typedef int (*ab_t)(void *, int, unsigned, int, int, int, int);
+int anolis_canvas_draw_arc_border(void *cv, int rad, unsigned corners, int x, int y, int w, int h)
+{
+    static ab_t real;
+    if (!real) real = (ab_t)phook_real_fn("libanolis", "anolis_canvas_draw_arc_border");
+    ddlog("aborder", cv, x, y, w, h, rad << 8 | (int)corners, NULL);
+    if (dlg_round(cv, x, y, w, h, 1)) return 0;
+    return real ? real(cv, rad, corners, x, y, w, h) : -1;
+}
+
+typedef int (*dbi_t)(void *, void *, int, const int *);
+int anolis_canvas_draw_bg_image(void *cv, void *pic, int mode, const int *r)
+{
+    static dbi_t real;
+    if (!real) real = (dbi_t)phook_real_fn("libanolis", "anolis_canvas_draw_bg_image");
+    if (cv && r && pic) {
+        const uint32_t *p = pic;
+        ddlog("bgimg", cv, r[0], r[1], r[2], r[3], mode << 24 | (int)(p[1] << 12 | p[2]),
+              p[0] == 1 ? phook_pic_identify(pic) : NULL);
+    }
+    return real ? real(cv, pic, mode, r) : -1;
+}
+
+typedef int (*dlin_t)(void *, const int *);
+int anolis_canvas_draw_linear(void *cv, const int *r)
+{
+    static dlin_t real;
+    if (!real) real = (dlin_t)phook_real_fn("libanolis", "anolis_canvas_draw_linear");
+    if (cv && r) ddlog("linear", cv, r[0], r[1], r[2], r[3], 0, NULL);
+    return real ? real(cv, r) : -1;
+}
+
 /* ------------------------------------------------------------ text */
 /* "Freq=15.62KHz", "AY    = 400mV" -> name, value */
 static int split(const char *s, int n, char *name, int nmax, char *val, int vmax)
@@ -702,8 +1038,30 @@ HIDDEN int pui_text(void *cv, int x, int y, const char *s, int n, uint32_t *fg)
     ui_params_t u;
     theme_ui(&u);
     if (!u.on) return 0;
+    if (cv == g_pop_cv && rd_int(cv, 0) == 100 && rd_int(cv, 4) == 28 && s) {
+        /* the delay popup's text: the pill as wide as it */
+        char t[40];
+        int l = 0;
+        while (l < 39 && (n < 0 || l < n) && s[l]) { t[l] = s[l]; l++; }
+        t[l] = 0;
+        int sz = rd_int(cv, 16);
+        int tw = pd_text_w(sz == 15 ? DFACE_UI15 : sz > 14 ? (sz >= 25 ? DFACE_UI25 : DFACE_UI18) : DFACE_UI14, t);
+        if (tw > 0) pop_draw(cv, x + tw + 7, &u);
+        return 0;
+    }
     const card_t *c = card_at(cv, x, y + 6);
     if (is_window(cv)) {
+        int cl[4];
+        clip0(cv, cl);
+        if (dlg_clip(cl) && dlg_find(cl)) {
+            /* phoenix's fixed bright colours in a dialog: the text colour */
+            uint32_t f = *fg & 0xffffff;
+            if (f == 0xf5f5f5 || f == 0xffffff || f == u.c[TC_CH1] || f == u.c[TC_CH2] || f == u.c[TC_FIELD]) {
+                *fg = u.c[TC_TEXT] | 0xff000000u;
+                return 1;
+            }
+            return 0;
+        }
         if (y < BAR_H && s) rec_text(x, s, n);
         if (!c) return 0;
         if (c->kind == K_MENU || c->kind == K_VALUE) {

@@ -96,8 +96,10 @@ samples itself:
 libanolis draws all text through `anolis_canvas_draw_string_ex` with a bitmap font picked
 by the paint's font size. dsomod draws it with the face that keeps that font's line height
 and baseline ([FONTS.md](FONTS.md)), so every label stays where phoenix laid it out;
-`anolis_canvas_get_extent` returns the new widths, so phoenix centres and right-aligns
-for them. Fonts phoenix makes itself from the same bitmap tables
+`anolis_canvas_get_extent` and `anolis_canvas_get_char_extent` return the new widths, so
+phoenix centres, right-aligns and breaks lines for them (libanolis breaks the text of
+toasts, message dialogs and text views by adding up character widths; with the stock
+widths a 58-character toast broke into two lines in a box sized for one). Fonts phoenix makes itself from the same bitmap tables
 (`anolis_font_dot_array_create`: measurements, cursors) are recognised too.
 
 Text libanolis draws through a canvas's draw-one-byte function (the wave plot canvas:
@@ -176,6 +178,30 @@ record is assumed centred. The bar is drawn again only when what it shows change
 After Display > Renderer changes, `pui.c` invalidates each window once
 (`anolis_window_update` hook), so the next repaint is all in one look.
 
+### Dialogs, popups and toasts
+
+libanolis paints a dialog (help, the busy/saving popup, toasts, message and confirm
+dialogs, the file browser) as a window of its own on the same 800 × 480 picture, with the
+canvas clipped to that window. The scope screen and the side menu are painted with other
+clips (the whole window; 667,0 133×480). What `pui.c` does with the theme's cards on:
+
+| phoenix draws | dsomod draws |
+|---|---|
+| `draw_rect` filling exactly a clip that is neither of those (the dialog's background) | a card: the wave area's background at that row behind the corners, a soft shadow, a gradient, a light line on top, a rounded border with a touch of accent |
+| the dialog's own rounded fill and border (`draw_arc_border_fill(2)`, `draw_arc_border` of the same rectangle), its square border (`draw_rect` inset by 1) | nothing (the card has them) |
+| a fill in phoenix's panel colours inside it; a rounded fill 18 … 44 high across the top | the card again there; the top one becomes a title band tinted with the accent, with an accent hairline under it |
+| another rounded fill or border inside it (a list, the progress track, a scroll groove) | a sunken track: rounded, darker, a light outline |
+| `progress_div` (the busy popup's steps) | rounded accent segments |
+| `scroll_bar_verti` (phoenix stretches it with one-row pieces) | each piece's part of one rounded thumb |
+| text in phoenix's fixed bright colours (0xf5f5f5, white, the CH1/CH2 colours: the busy popup's green) | the theme's text colour |
+| the delay and offset popup: a grey outline and a near-black fill on its own 100 × 28 panel of the wave plot | a translucent rounded pill with an accent outline, as wide as the text |
+
+Positions, sizes, text, focus and every key stay phoenix's: only the paint changes. The
+dialog's window covers the wave area under it (phoenix clips the wave copy by the other
+windows), which is why the card fills its corners with the wave area's background colour.
+With Display > Renderer → Stock, or without the theme's cards, all of these calls go to
+libanolis unchanged.
+
 ## Shapes (pdraw.c)
 
 Fixed-point, anti-aliased primitives on libanolis's 32-bit pictures: rounded rectangles
@@ -235,6 +261,7 @@ the record bar each frame. With the theme's cards the status bar's positions dif
 | `/tmp/dsomod-wave.stats` | trace renderer: frames, fps, average and worst time of dsomod's drawing and of libanolis's (into the scratch frame), fallback frames |
 | `/tmp/dsomod-theme.stats` | theme: background redraw time, effects |
 | `touch /tmp/dsomod-text-debug`, restart phoenix | `/tmp/dsomod-text.log`: each distinct string once, who drew it (`MINE` / `real`), canvas, size, colour |
+| `touch /tmp/dsomod-draw-debug`, restart phoenix | `/tmp/dsomod-draw.log`: each distinct shape or picture call once (at most 600): function, canvas size, first clip, rectangle, extra argument, paint colour, picture name |
 
 Testing so far is in the QEMU emulator only ([emulator.md](emulator.md)): its timings
 are not the scope's. See [GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md).

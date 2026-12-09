@@ -61,9 +61,13 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | `anolis_wave_plot_persist_reset` | pwave.c | clears dsomod's persistence with phoenix's | always passes through |
 | `anolis_canvas_draw_string_ex` | ptext.c | draws the string anti-aliased with dsomod's faces ([FONTS.md](FONTS.md)), into the canvas or the wave plot's RGB565 frame; pui.c picks the colour or a card | renderer Stock; another font, a line break, a character the faces lack, a canvas with another draw-one-byte function |
 | `anolis_canvas_get_extent` | ptext.c | the width of a string in dsomod's face, so phoenix centres and aligns for it | as above |
+| `anolis_canvas_get_char_extent` | ptext.c | the width of one character in dsomod's face, so libanolis breaks toast, dialog and text view lines for it | as above |
 | `anolis_font_dot_array_create` | ptext.c | remembers fonts phoenix makes from the stock bitmap tables, so they are recognised | never changes the font |
 | `anolis_canvas_draw_picture` | pui.c | known pictures (channel and generator boxes, state badge, H/D/T, waveform icons, readout boxes) are drawn as cards and badges | renderer Stock, theme `ui = stock`, a picture pui.c does not know |
-| `anolis_canvas_draw_rect` | pui.c | fills inside the status and bottom bars get the theme's gradient, fills inside a card the card | as above |
+| `anolis_canvas_draw_rect` | pui.c | fills inside the status and bottom bars get the theme's gradient, fills inside a card the card; a dialog's background (a fill of exactly its window's clip) becomes a card, its square border is left out | as above |
+| `anolis_canvas_draw_round_rect` | pui.c | the delay/offset popup's box (its 100 × 28 panel) becomes a translucent pill | as above |
+| `anolis_canvas_draw_arc_border_fill`, `anolis_canvas_draw_arc_border_fill2`, `anolis_canvas_draw_arc_border` | pui.c | inside a dialog: the dialog's own ones are left out, a row across the top becomes the title band, others sunken tracks | as above; outside dialogs always passes through |
+| `anolis_canvas_draw_round_rect_ex`, `anolis_canvas_draw_bg_image`, `anolis_canvas_draw_linear` | pui.c | only logged with `/tmp/dsomod-draw-debug` | always passes through |
 | `anolis_window_update` | pui.c | after a renderer change: invalidates the whole window once, so the next repaint is all in one look | always passes through |
 | `util_xml_parser_create` | menuext.c | serves a copy of a menu file with dsomod items added, and dsomod's Apps menu in place of `dmm_menu.xml` (which phoenix never opens); with a theme, a copy of `res/skin/def_themes.xml` with the theme's colours (ptheme.c `theme_skin()`); with the theme's cards, a compact copy of the scope screen's layout `res/layout/ia_sing_wnd_layout.xml` (pui.c `pui_layout()`: status bar `xpos`/`width` only) | `NATIVE_MENU=0`, no items for this menu; skin: no theme; layout: no theme's cards when phoenix starts |
 | `anolis_menu_builder_build_with_rootpath` | menuext.c | after the build: finds, checks, renumbers the dsomod items | as above |
@@ -187,6 +191,7 @@ item is left out of Utility and nothing is called; the other menu items still wo
 | `/tmp/dsomod-theme/` | ptheme.c | phoenix's skin file with the theme's colours |
 | `/tmp/dsomod-wave.stats`, `/tmp/dsomod-theme.stats` | pwave.c, ptheme.c | timings ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) |
 | `/tmp/dsomod-text.log` | ptext.c | with `/tmp/dsomod-text-debug`: each distinct string once, who drew it |
+| `/tmp/dsomod-draw.log` | pui.c | with `/tmp/dsomod-draw-debug`: each distinct shape or picture call once (function, canvas, clip, rectangle, colour, picture name) |
 | `@dsomod-scpi` (abstract unix socket) | pscpi.c | SCPI requests from `dsomod web` |
 | `/dso/app/home/wave/N.arb` | phoenix, after `:DDS:ARB:DAC16:BIN` from `dsomod arb` | phoenix's own files for the slots ARB1–ARB4; read back by dsomod to check the write ([AWG.md](AWG.md#how-it-works)) |
 

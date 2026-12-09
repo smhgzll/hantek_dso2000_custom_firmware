@@ -7,8 +7,9 @@
  * draws the string itself, anti-aliased, with faces made from Inter
  * (dfonts.h, scripts/mkfont.py) that keep each stock font's line height and
  * baseline, so every label stays where phoenix put it.
- * anolis_canvas_get_extent() gives the new faces' widths, so text phoenix
- * centres or right-aligns is laid out for them.
+ * anolis_canvas_get_extent() and anolis_canvas_get_char_extent() give the
+ * new faces' widths, so text phoenix centres, right-aligns or breaks into
+ * lines is laid out for them.
  *
  * Anything it cannot draw goes to libanolis unchanged: another font than
  * the default one, a character the faces do not have (other languages),
@@ -317,4 +318,21 @@ int anolis_canvas_get_extent(void *cv, const char *s, int n)
     if (!s || !mine(cv) || !(f = text_face(rd_int(cv, CV_SIZE))) || (k = decode(f, s, n, cp, MAXCP)) < 0)
         return real ? real(cv, s, n) : 0;
     return width_of(f, cp, k);
+}
+
+/* one character's width: libanolis's line breaking (text views, the
+ * toast and message dialogs: calc_str_drawable_range) adds these up, so
+ * they must be the widths of the face this file draws with, or a toast
+ * that fits on one line wraps at the stock font's wider widths */
+typedef int (*cext_t)(void *, int);
+int anolis_canvas_get_char_extent(void *cv, int code)
+{
+    static cext_t real;
+    if (!real) real = (cext_t)phook_real_fn("libanolis", "anolis_canvas_get_char_extent");
+    const dface_t *f;
+    const dglyph_t *g;
+    if (code > 0 && code != '\n' && code != '\r' && mine(cv) && (f = text_face(rd_int(cv, CV_SIZE))) &&
+        (g = text_glyph(f, (unsigned)code)))
+        return g->adv;
+    return real ? real(cv, code) : 0;
 }
