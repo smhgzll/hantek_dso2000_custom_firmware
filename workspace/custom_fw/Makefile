@@ -44,6 +44,9 @@ dsomod: image
 	cp build/dsomod/nograb.so build/generated/60-dsomod/usr/lib/dsomod/nograb.so
 	mkdir -p build/generated/60-dsomod/usr/share/dsomod/fx2lafw
 	cp firmware/fx2lafw/*.fw firmware/fx2lafw/COPYING build/generated/60-dsomod/usr/share/dsomod/fx2lafw/
+	# third-party licence texts (BearSSL, the fonts): docs/licenses
+	mkdir -p build/generated/60-dsomod/usr/share/dsomod/licenses
+	cp ../../docs/licenses/*.txt build/generated/60-dsomod/usr/share/dsomod/licenses/
 
 # Network kernel (kernel/build.sh net) from Hantek's GPL source
 # (../extracted/sources/SourceCode/linux_220412.tar.gz); ~1.3GB build tree.

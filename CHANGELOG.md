@@ -153,6 +153,8 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   prints its SHA-256 to compare with the browser's. The Python SDK pins it
   (`fingerprint=`). SCPI over TCP and SSH are not changed. About 88 KB more in the
   `dsomod` program. See [docs/WEB_API.md](docs/WEB_API.md#https).
+* The main package ships the third-party licence texts (BearSSL, the Inter and JetBrains
+  Mono fonts) in `/usr/share/dsomod/licenses/`.
 * **dsomod's own mark and logo**: the mark, the wordmark, logo and splash artwork and
   favicons in `workspace/custom_fw/assets/brand`, made by `scripts/brand/mkbrand.py`;
   rules in [docs/BRAND.md](docs/BRAND.md). The web page's header shows the mark, and the
