@@ -13,6 +13,12 @@ This module talks to it with the standard library only (Python 3.8+):
     print(s.measure(1, ["FREQuency", "VPP"]))
     s.arb_write(2, [math.sin(2 * math.pi * i / 4096) for i in range(4096)], name="sine")
 
+SCPI straight over TCP port 5025 (no HTTP, no web password):
+
+    from dsomod_web import ScpiSocket
+    with ScpiSocket("192.168.1.50") as t:   # password="..." when one is set
+        print(t.query(":TIMebase:SCALe?"))
+
 As a command line tool:
 
     dsomod_web.py HOST wave [--csv FILE] [--pts N] [--raw FILE]
@@ -33,6 +39,7 @@ import base64
 import getpass
 import json
 import os
+import socket
 import struct
 import sys
 import time
@@ -322,6 +329,60 @@ def arb_resample(a):
             hi = max(lo + 1, (i + 1) * n // ARB_N)
             out.append(sum(a[lo:hi]) / (hi - lo))
     return out
+
+
+class ScpiSocket:
+    """Raw SCPI over TCP (port 5025), as on LAN instruments: one command per
+    line, every answer one line. This does not use the web server's HTTP
+    API and needs no web password, only the SCPI password when one is set
+    (docs/SECURITY.md#scpi-over-tcp-password): "dsomod scpi-password",
+    Utility > SCPI Password; with the "Web Login" setting it is the web
+    page's password. Without the right password every command is refused
+    (-203) and queries get no answer. A wrong password costs about 1 s;
+    5 wrong ones lock the address out for 30 s or longer.
+
+        with ScpiSocket("192.168.1.50", password="...") as s:
+            print(s.query(":TIMebase:SCALe?"))
+    """
+
+    def __init__(self, host, port=5025, password=None, timeout=10):
+        self.sock = socket.create_connection((host, port), timeout=timeout)
+        self.file = self.sock.makefile("rb")
+        if password is not None:
+            self.write(':SYSTem:PASSword "%s"' % password.replace('"', '""'))
+            if self.query(":SYSTem:PASSword:CENable:STATe?") != "1":
+                err = self.query(":SYSTem:ERRor?")
+                self.close()
+                raise ScopeError(403, "SCPI password refused (%s)" % err)
+
+    def write(self, cmd):
+        """Send one command line (no answer is read)."""
+        self.sock.sendall(cmd.encode() + b"\n")
+
+    def query(self, cmd):
+        """Send one query and return its answer line."""
+        self.write(cmd)
+        line = self.file.readline()
+        if not line:
+            raise ScopeError(0, "connection closed")
+        return line.decode(errors="replace").rstrip("\r\n")
+
+    def locked(self):
+        """True while the connection still needs the password."""
+        return self.query(":SYSTem:PASSword:CENable:STATe?") != "1"
+
+    def close(self):
+        try:
+            self.file.close()
+            self.sock.close()
+        except OSError:
+            pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.close()
 
 
 class Scope:

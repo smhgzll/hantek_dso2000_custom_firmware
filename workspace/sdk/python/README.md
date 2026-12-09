@@ -73,6 +73,22 @@ seconds raises `ScopeError` with status 504.
 An error answer raises `ScopeError`. Its `status` attribute holds the HTTP status and its
 `message` attribute holds the scope's text.
 
+SCPI straight over TCP port 5025, as on LAN instruments, without HTTP and without the web
+password:
+
+```python
+from dsomod_web import ScpiSocket
+
+with ScpiSocket("192.168.1.50", password="...") as t:   # leave out password when none is set
+    print(t.query(":TIMebase:SCALe?"))
+    t.write(":CHANnel1:SCALe 1V")
+```
+
+`password` is the scope's SCPI password, when one is set
+([SECURITY.md](../../../docs/SECURITY.md#scpi-over-tcp-password)). A wrong one raises
+`ScopeError` with status 403 after about 1 s; five wrong ones lock the PC's address out for
+30 s or longer.
+
 `status()` returns dsomod's status. That status includes the scope's serial number, so
 don't post its output.
 

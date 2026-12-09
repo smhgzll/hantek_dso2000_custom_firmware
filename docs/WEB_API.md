@@ -17,6 +17,9 @@ tested on a real scope.**
   closes a connection from any other address right after it is accepted, without an
   answer. The scope itself (`127.0.0.1`) is always allowed; empty allows everyone. The
   same list applies to SCPI over TCP (port 5025). See [SECURITY.md](SECURITY.md).
+* **SCPI over TCP (port 5025)** does not use the web password. An optional password
+  ([SECURITY.md](SECURITY.md#scpi-over-tcp-password)): when one is set, send
+  `:SYSTem:PASSword "..."` first. The Python module's `ScpiSocket` does that.
 * **Login:** HTTP Basic, user `admin`, the web password. The DSOMOD menu shows it under
   Network. After 5 different wrong passwords, the scope refuses that address for 30 s
   (`429`).

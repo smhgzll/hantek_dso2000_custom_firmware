@@ -1232,8 +1232,10 @@ static int write_all(int fd, const void *p, size_t n)
 static int scpi_tcp_one(int fd, const char *cmd, size_t len)
 {
     static const char REFUSED[] = ":DSOMOD:FACTory:REFused";   /* -113 Undefined header */
-    if (scpi_factory(cmd, len)) { cmd = REFUSED; len = sizeof REFUSED - 1; }
     char *ans; size_t n;
+    int own = scpi_net_filter(cmd, len, &ans, &n);  /* the password (scpi.c) */
+    if (own) { int bad = n && write_all(fd, ans, n); free(ans); return bad ? -1 : 0; }
+    if (scpi_factory(cmd, len)) { cmd = REFUSED; len = sizeof REFUSED - 1; }
     int rc = scpi_call(cmd, len, &ans, &n, 30000);
     if (rc == SCPI_NOSOCK) return -1;          /* phoenix not running (dsomod menu?) */
     if (rc) return 0;                          /* no answer in time: the client times out */
@@ -1286,6 +1288,7 @@ static void scpi_tcp_accept(void)
     pid_t p = slot < 0 ? -1 : fork();
     if (p == 0) {
         child_setup(fd);
+        scpi_net_begin(ca.sin_addr.s_addr);   /* the password (scpi.c) */
         scpi_tcp_session(fd);
         _exit(0);
     }
