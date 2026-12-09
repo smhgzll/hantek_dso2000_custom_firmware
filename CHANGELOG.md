@@ -124,6 +124,9 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
 * **Live view in the Logic tab**: capture, decode and draw again and again with the page's
   settings and trigger, with the capture rate and the dead time (scope, network,
   browser) shown. See [docs/WEB_ANALYZER.md](docs/WEB_ANALYZER.md#the-logic-tab-live-view).
+* **More decoders in the Logic tab**: CAN 2.0A/B (bit stuffing, CRC-15), LIN, DMX512,
+  1-Wire (ROM CRC-8), I2S/left-justified/TDM, Manchester and PWM, in the browser. See
+  [docs/WEB_ANALYZER.md](docs/WEB_ANALYZER.md#the-logic-tab-more-decoders).
 * [docs/RECOVERY.md](docs/RECOVERY.md): every known way the scope could be left
   unbootable or in a loop, and what helps in each case.
 * Emulator: the U-Boot step shows the logo stored in the flash image (NAND 0x200000) for

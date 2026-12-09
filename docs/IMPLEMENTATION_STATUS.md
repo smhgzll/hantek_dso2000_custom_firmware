@@ -435,7 +435,7 @@ first known obstacle are noted.
 | Feature | Planned place | Known obstacle |
 |---|---|---|
 | D0–D7 in phoenix's wave area, next to CH1/CH2 | Decode | the analyzer has its own screen ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)); the overlay can draw into the wave area now, but capturing while phoenix runs and lining the samples up with phoenix's time base are not done |
-| More protocol decoders | Decode / Trigger | phoenix's decoder code is not mapped yet |
+| More protocol decoders in phoenix's Decode menu | Decode / Trigger | phoenix's decoder code is not mapped yet. The web page's Logic tab already decodes CAN, LIN, DMX512, 1-Wire, I2S/TDM, Manchester and PWM from the USB analyzer's captures ([WEB_ANALYZER.md](WEB_ANALYZER.md#the-logic-tab-more-decoders)) |
 | FFT / DSP extensions | Math | no FPU (soft float, 408 MHz); phoenix's FFT path is not mapped |
 | Segmented capture in hardware (no dead time between records) | Acquire | FPGA capture model not known beyond what the emulator needs; the software version is the experimental `SEGMENTS` |
 | Pass/fail additions | Utility → Pass/Fail | phoenix has its own pass/fail test (mask, messages, stop on fail); what to add is not decided |
