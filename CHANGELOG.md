@@ -144,6 +144,10 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   theme; phoenix draws over it when it starts. In safe mode it says so and how to leave
   it. `SPLASH=0` (`dsomod splash off`) turns it off; `dsomod splash show TEXT`. Hantek's
   U-Boot and kernel logos before it stay as they are. See [docs/SPLASH.md](docs/SPLASH.md).
+* [docs/FPGA_INTERFACE.md](docs/FPGA_INTERFACE.md): the measurement FPGA as phoenix uses it,
+  from phoenix's and the drivers' code (nothing measured): bitstream loading, front panel,
+  board ID, versions, the register port and register map (acquisition, trigger, front
+  end, generator), defects found in phoenix's FPGA layer, and what is still unknown.
 * [docs/ACQUISITION.md](docs/ACQUISITION.md): memory depth, phoenix's capture loop, and why
   this FPGA has no segmented memory in hardware.
 * [docs/RECOVERY.md](docs/RECOVERY.md): every known way the scope could be left

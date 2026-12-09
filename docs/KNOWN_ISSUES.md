@@ -240,6 +240,17 @@ Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
 * With a phoenix other than 20250418, the engine stays off, because it depends on that
   libanolis's structure layout ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md)).
 
+## phoenix itself
+
+Defects in phoenix 20250418 that dsomod does not change, found in its code; their effect
+on a real scope is not known ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#defects-in-phoenixs-fpga-layer)):
+
+* Setting the video trigger's polarity clears the video mode field, and the polarity bit,
+  once set, is never cleared.
+* The decoder trigger's source and polarity fields overlap in one register.
+* The burst count sent to the FPGA is cut to 16 bits.
+* The pattern trigger never clears CH4's top bit (no effect on two-channel scopes).
+
 ## For developers
 
 * Replacing `/usr/lib/dsomod/nograb.so` while phoenix runs crashes phoenix, because the
