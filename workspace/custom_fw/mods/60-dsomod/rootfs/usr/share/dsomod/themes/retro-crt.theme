@@ -1,5 +1,5 @@
 # dsomod theme: Retro CRT
-# green phosphor tube: darker corners, traces that fade out
+# green phosphor tube: classic graticule with ticks on the centre lines, glowing traces that fade, scanlines
 # Keys and how they are used: docs/THEME_SPECIFICATION.md in the dsomod repository.
 
 name = Retro CRT
@@ -30,3 +30,6 @@ engine     = dsomod
 line_width = 1.4
 ui         = cards
 radius     = 2
+scanlines  = 30
+panels     = flat
+icons      = mono

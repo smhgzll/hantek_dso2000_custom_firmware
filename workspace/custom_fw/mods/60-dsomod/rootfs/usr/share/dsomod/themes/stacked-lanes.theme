@@ -30,3 +30,6 @@ engine     = dsomod
 line_width = 1.5
 ui         = cards
 radius     = 6
+lane_colors = E07BFF,4FC3F7,6EE7A0,F5D547,FF9E57,FF6B6B,B0BEC5,80DEEA
+lane_height = 50
+panels     = flat

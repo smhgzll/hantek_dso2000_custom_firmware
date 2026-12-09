@@ -41,8 +41,9 @@ static const uint32_t baud_opts[] = { 1200, 2400, 4800, 9600, 19200, 38400, 5760
                                       230400, 460800, 921600, 1000000 };
 #define NBAUD ((int)(sizeof baud_opts / sizeof baud_opts[0]))
 static const char *const proto_name[] = { "off", "UART", "I2C", "SPI" };
-static const uint32_t ch_col[8] = { 0xf2c230, 0x39c5cf, 0xff6ec7, 0x3fb950,
-                                    0xf0883e, 0xa371f7, 0x58a6ff, 0xd8dee9 };
+/* the lanes' colours; a theme's lane_colors replace them (la_screen) */
+static uint32_t ch_col[8] = { 0xf2c230, 0x39c5cf, 0xff6ec7, 0x3fb950,
+                              0xf0883e, 0xa371f7, 0x58a6ff, 0xd8dee9 };
 
 enum { I_RATE, I_SAMP, I_TRIG, I_PRE, I_DEC, I_P1, I_P2, I_P3, I_P4,
        I_RUN, I_SAVE, I_ZOOM, I_POS, I_EXIT };
@@ -535,6 +536,9 @@ int la_screen(void)
     conf_load(&u->cf, MAIN_CONF);
     load_conf(&L);
     L.zoom = 1;
+    theme_lanes_t tl;
+    theme_lanes_load(&tl);
+    if (tl.keyed) memcpy(ch_col, tl.trace, sizeof ch_col);
     /* the lanes in phoenix's wave area use the analyzer too: off while
      * this screen is open, on again after it */
     int lanes = lanes_running();

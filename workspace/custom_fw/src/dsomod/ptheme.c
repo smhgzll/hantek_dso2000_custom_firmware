@@ -67,6 +67,10 @@ typedef struct {
     int grid, wave, palette, glow, decay, logo;
     int engine, width;         /* EN_*; line width, pixels * 256 */
     int ui, radius;            /* UI_*; card corner radius */
+    int panels, icons;         /* PN_*, IC_* */
+    int card_tint, scanlines;  /* 0..100 */
+    uint32_t lanes[THEME_LANES];   /* lane_colors, framebuffer order */
+    int nlanes, lane_h;        /* how many given; lane_height */
 } theme_t;
 static theme_t T;
 static int g_grid = GS_STOCK, g_wave = WV_CLASSIC, g_perf = PF_BALANCED, g_engine = EN_STOCK;
@@ -225,6 +229,18 @@ static void theme_kv(const char *k, char *v)
     else if (!strcasecmp(k, "engine")) { if ((n = pick(v, THEME_ENGINES, EN_N)) >= 0) T.engine = n; }
     else if (!strcasecmp(k, "ui")) { if ((n = pick(v, THEME_UIS, UI_N)) >= 0) T.ui = n; }
     else if (!strcasecmp(k, "radius")) { n = atoi(v); T.radius = n < 0 ? 0 : n > 16 ? 16 : n; }
+    else if (!strcasecmp(k, "panels")) { if ((n = pick(v, THEME_PANELS, PN_N)) >= 0) T.panels = n; }
+    else if (!strcasecmp(k, "icons")) { if ((n = pick(v, THEME_ICONS, IC_N)) >= 0) T.icons = n; }
+    else if (!strcasecmp(k, "card_tint")) { n = atoi(v); T.card_tint = n < 0 ? 0 : n > 100 ? 100 : n; }
+    else if (!strcasecmp(k, "scanlines")) { n = atoi(v); T.scanlines = n < 0 ? 0 : n > 100 ? 100 : n; }
+    else if (!strcasecmp(k, "lane_height")) { n = atoi(v); T.lane_h = n < 0 ? 0 : n > 50 ? 50 : n; }
+    else if (!strcasecmp(k, "lane_colors")) {
+        uint32_t lc[THEME_LANES];
+        if ((n = theme_parse_colors(v, lc, THEME_LANES)) > 0) {
+            for (int i = 0; i < n; i++) T.lanes[i] = phook_fb(lc[i]);
+            T.nlanes = n;
+        }
+    }
     else if (!strcasecmp(k, "line_width")) {
         /* "1.6": pixels with one or two decimals */
         int ip = atoi(v), fp = 0;
@@ -324,6 +340,21 @@ HIDDEN void theme_ui(ui_params_t *u)
     u->on = T.on && g_engine == EN_DSOMOD && T.ui == UI_CARDS;
     u->radius = T.radius;
     for (int k = 0; k < TC_N; k++) u->c[k] = T.set >> k & 1 ? T.c[k] : phook_fb(def[k]);
+    u->panels = T.panels;
+    u->icons = T.icons;
+    u->card_tint = T.card_tint;
+}
+
+/* the logic lanes' look (theme.h; pla.c), framebuffer order */
+static void lane_bands(int *pitch, int *top);
+HIDDEN void theme_lanes(theme_lanes_t *l)
+{
+    ui_params_t u;
+    theme_ui(&u);
+    memset(l, 0, sizeof *l);
+    l->on = T.on;
+    theme_lanes_fill(l, u.c, T.set, T.lanes, T.nlanes, T.lane_h);
+    if (T.on && g_grid == GS_LANES) lane_bands(&l->pitch, &l->top);
 }
 
 /* a theme colour (or a colors.conf one) in framebuffer order; 0 if neither
@@ -625,7 +656,8 @@ static void render(pstate_t *s)
     uint16_t g565 = to565(gc), a565 = to565(ac);
     uint16_t gl565 = to565(mix888(gc, 0xffffff, 110)), al565 = to565(mix888(ac, 0xffffff, 110));
     static uint8_t frow[2048], fcol[2048];
-    int fine = st == GS_FINE || st == GS_MINIMAL || st == GS_AXES;
+    int fine = st == GS_FINE || st == GS_MINIMAL || st == GS_AXES || st == GS_CRT;
+    unsigned scan = T.on ? (unsigned)T.scanlines * 128 / 100 : 0;   /* up to half dark */
     if (fine) { fifths(s->row, s->nrow, frow, h); fifths(s->col, s->ncol, fcol, w); }
     int r0 = s->nrow ? s->row[0] : -1, r1 = s->nrow ? s->row[s->nrow - 1] : -1;
     int c0 = s->ncol ? s->col[0] : -1, c1 = s->ncol ? s->col[s->ncol - 1] : -1;
@@ -670,17 +702,32 @@ static void render(pstate_t *s)
                 if (st == GS_FINE && ((frow[y] && fcol[x]) || (frow[y] && !(x & 1) && near_line(s->col, s->ncol, x, 0)) ||
                                       (fcol[x] && !(y & 1) && near_line(s->row, s->nrow, y, 0))))
                     a = 90;
-                else if ((st == GS_MINIMAL || st == GS_AXES) &&
+                else if ((st == GS_MINIMAL || st == GS_AXES || st == GS_CRT) &&
                          ((fcol[x] && s->crow >= 0 && y >= s->crow - 3 && y <= s->crow + 3) ||
                           (frow[y] && s->ccol >= 0 && x >= s->ccol - 3 && x <= s->ccol + 3)))
                     a = 200;
             }
             o[x] = !a ? b : on_crow || on_ccol ? grid_px(b, a565, al565, a) : grid_px(b, g565, gl565, a);
         }
+        if (scan && (y & 1))                    /* a tube's lines */
+            for (int x = 0; x < w; x++) o[x] = mix565(o[x], 0, scan);
     }
     s->sig = signature(s->pix, w * h);
     s->gen = g_gen;
     g_restyle_us = now_us() - t0;
+}
+
+/* grid_style = lanes: the bands are the graticule's rows (the largest
+ * plot's, phoenix's wave area) */
+static void lane_bands(int *pitch, int *top)
+{
+    const pstate_t *b = NULL;
+    for (int i = 0; i < MAXPLOT; i++)
+        if (PS[i].plot && PS[i].nrow > 2 && (!b || PS[i].w * PS[i].h > b->w * b->h)) b = &PS[i];
+    *pitch = *top = 0;
+    if (!b) return;
+    *pitch = (b->row[b->nrow - 1] - b->row[0]) / (b->nrow - 1);
+    *top = b->row[0];
 }
 
 static long long g_tick_next;

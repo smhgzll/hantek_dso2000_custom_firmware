@@ -105,7 +105,11 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   traces, widgets and menus, a background gradient, a grid style, a trace look (classic,
   soft, glow, phosphor with intensity grades), card corners and the logo. Display →
   **Theme**, **Wave Look**, **Grid Style**, **Effects**; `dsomod theme`. Stock stays the
-  default until a theme is picked.
+  default until a theme is picked. Each theme also has its own panel style. The keys
+  `panels` (gradient, flat, soft, glass), `icons` (mono, color), `card_tint` (measurement
+  cards in their channel's colour) and `scanlines` shape cards, menus, dialogs and bars
+  alike. `grid_style = crt` gets ticks on the centre lines. `lane_colors` and
+  `lane_height` style the logic analyzer's lanes, in the wave area and on its own screen.
 * **dsomod's graphics engine** ([docs/UI_ARCHITECTURE.md](docs/UI_ARCHITECTURE.md)):
   with a theme, nograb.so draws the screen itself inside phoenix's own frame. Traces are
   anti-aliased lines of any width with glow and persistence from phoenix's own samples

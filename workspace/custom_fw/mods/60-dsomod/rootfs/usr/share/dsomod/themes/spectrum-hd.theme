@@ -1,5 +1,5 @@
 # dsomod theme: Spectrum HD
-# near-black with a thermal phosphor: how often each pixel is hit
+# near-black with a rainbow phosphor: the colour says how often each pixel is hit
 # Keys and how they are used: docs/THEME_SPECIFICATION.md in the dsomod repository.
 
 name = Spectrum HD
@@ -23,10 +23,12 @@ accent     = 4AD8FF
 grid_style = fine
 wave       = phosphor
 glow       = 50
-palette    = thermal
+palette    = rainbow
 decay      = 24
 logo       = dsomod
 engine     = dsomod
 line_width = 1.4
 ui         = cards
 radius     = 6
+panels     = glass
+icons      = mono

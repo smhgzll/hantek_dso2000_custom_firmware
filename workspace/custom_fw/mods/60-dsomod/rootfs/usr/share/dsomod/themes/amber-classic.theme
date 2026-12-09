@@ -1,5 +1,5 @@
 # dsomod theme: Amber Classic
-# warm amber on brown, like an old bench instrument
+# amber traces on warm dark brown, turquoise CH2, like an old bench instrument, square cards
 # Keys and how they are used: docs/THEME_SPECIFICATION.md in the dsomod repository.
 
 name = Amber Classic
@@ -30,3 +30,6 @@ engine     = dsomod
 line_width = 1.4
 ui         = cards
 radius     = 0
+panels     = gradient
+card_tint  = 20
+icons      = mono

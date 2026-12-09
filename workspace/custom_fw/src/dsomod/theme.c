@@ -107,10 +107,20 @@ static int check_file(const char *path, char *name, size_t nsz, char *err, size_
             if (in_list(v, THEME_ENGINES, EN_N) < 0) PROBLEM("line %d: engine: stock dsomod\n", ln);
         } else if (!strcasecmp(k, "ui")) {
             if (in_list(v, THEME_UIS, UI_N) < 0) PROBLEM("line %d: ui: stock cards\n", ln);
-        } else if (!strcasecmp(k, "glow") || !strcasecmp(k, "decay") || !strcasecmp(k, "radius")) {
+        } else if (!strcasecmp(k, "panels")) {
+            if (in_list(v, THEME_PANELS, PN_N) < 0) PROBLEM("line %d: panels: gradient flat soft glass\n", ln);
+        } else if (!strcasecmp(k, "icons")) {
+            if (in_list(v, THEME_ICONS, IC_N) < 0) PROBLEM("line %d: icons: mono color\n", ln);
+        } else if (!strcasecmp(k, "lane_colors")) {
+            uint32_t lc[THEME_LANES];
+            if (theme_parse_colors(v, lc, THEME_LANES) < 1)
+                PROBLEM("line %d: lane_colors: 1 to 8 colours RRGGBB, separated by commas\n", ln);
+        } else if (!strcasecmp(k, "glow") || !strcasecmp(k, "decay") || !strcasecmp(k, "radius") ||
+                   !strcasecmp(k, "card_tint") || !strcasecmp(k, "scanlines") || !strcasecmp(k, "lane_height")) {
             char *e;
             long n = strtol(v, &e, 10);
-            long max = !strcasecmp(k, "glow") ? 100 : !strcasecmp(k, "radius") ? 16 : 200;
+            long max = !strcasecmp(k, "glow") || !strcasecmp(k, "card_tint") || !strcasecmp(k, "scanlines") ? 100 :
+                       !strcasecmp(k, "radius") ? 16 : !strcasecmp(k, "lane_height") ? 50 : 200;
             if (!*v || *e || n < 0 || n > max) PROBLEM("line %d: %s: a number 0 to %ld\n", ln, k, max);
         } else if (!strcasecmp(k, "line_width")) {
             /* pixels, 0.5 to 4.0, at most two decimals */
@@ -350,13 +360,55 @@ static void json_theme_keys(const char *path)
         for (int i = 0; i < TC_N; i++) if (!strcasecmp(k, THEME_COLOR_KEYS[i])) ok = 1;
         if (!ok && strcasecmp(k, "grid_style") && strcasecmp(k, "wave") && strcasecmp(k, "palette") &&
             strcasecmp(k, "glow") && strcasecmp(k, "decay") && strcasecmp(k, "logo") && strcasecmp(k, "engine") &&
-            strcasecmp(k, "ui") && strcasecmp(k, "radius") && strcasecmp(k, "line_width")) continue;
+            strcasecmp(k, "ui") && strcasecmp(k, "radius") && strcasecmp(k, "line_width") &&
+            strcasecmp(k, "panels") && strcasecmp(k, "icons") && strcasecmp(k, "card_tint") &&
+            strcasecmp(k, "scanlines") && strcasecmp(k, "lane_colors") && strcasecmp(k, "lane_height")) continue;
         printf("%s", first ? "" : ",");
         first = 0;
         json_str(k); putchar(':'); json_str(v);
     }
     if (f) fclose(f);
     printf("}");
+}
+
+/* the logic lanes' look for dsomod's own screens (theme.h), colours as the
+ * panel shows them (0xRRGGBB): from the theme in use; without one (stock)
+ * the default colours below and on = 0 */
+void theme_lanes_load(theme_lanes_t *l)
+{
+    static const uint32_t def[TC_N] = {
+        0x0B1020, 0x0F1830, 0x080C18, 0x19243B, 0x2A3A5C, 0xD8E6F5, 0x0B1020, 0xD8E6F5,
+        0x7C8DA8, 0x293950, 0x3E5478, 0xFFE363, 0x38E5FF, 0xFF70CC, 0x48EFA1, 0xFF5C7A, 0x9B8CFF,
+    };
+    uint32_t c[TC_N], lc[THEME_LANES], set = 0;
+    int nlc = 0, h = 0;
+    memcpy(c, def, sizeof c);
+    memset(l, 0, sizeof *l);
+    conf_t cf;
+    const char *id, *wave, *grid, *perf;
+    current(&cf, &id, &wave, &grid, &perf);
+    char path[128];
+    FILE *f = strcmp(id, THEME_STOCK) && find_theme(id, path, sizeof path, NULL) == 0 ? fopen(path, "r") : NULL;
+    char line[256];
+    while (f && fgets(line, sizeof line, f)) {
+        char *t = trim(line), *eq = strchr(t, '=');
+        if (!eq || *t == '#') continue;
+        *eq = 0;
+        char *k = trim(t), *v = trim(eq + 1), *hash = strchr(v, '#');
+        if (hash && hash != v) { *hash = 0; v = trim(v); }
+        uint32_t one;
+        for (int i = 0; i < TC_N; i++)
+            if (!strcasecmp(k, THEME_COLOR_KEYS[i]) && theme_parse_colors(v, &one, 1) == 1) {
+                c[i] = one;
+                set |= 1u << i;
+            }
+        if (!strcasecmp(k, "lane_colors")) { int n = theme_parse_colors(v, lc, THEME_LANES); nlc = n > 0 ? n : 0; }
+        else if (!strcasecmp(k, "lane_height")) { h = atoi(v); h = h < 0 ? 0 : h > 50 ? 50 : h; }
+    }
+    int had = f != NULL;
+    if (f) fclose(f);
+    theme_lanes_fill(l, c, set, lc, nlc, h);
+    l->on = had;
 }
 
 static int theme_json(void)

@@ -1,5 +1,5 @@
 # dsomod theme: Candy Scope
-# soft violet panels, pastel traces, a fine graticule
+# dark purple with pastel yellow, mint and pink: round soft panels, soft menus, colourful badges
 # Keys and how they are used: docs/THEME_SPECIFICATION.md in the dsomod repository.
 
 name = Candy Scope
@@ -29,4 +29,7 @@ logo       = dsomod
 engine     = dsomod
 line_width = 2.0
 ui         = cards
-radius     = 12
+radius     = 14
+panels     = soft
+icons      = color
+card_tint  = 25

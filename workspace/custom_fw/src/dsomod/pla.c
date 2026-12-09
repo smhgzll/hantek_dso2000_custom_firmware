@@ -45,6 +45,7 @@ int phook_in_phoenix(void) HIDDEN;
 uint32_t phook_fb(uint32_t rgb) HIDDEN;
 int theme_on(void) HIDDEN;
 int theme_color(int k, uint32_t *fb) HIDDEN;
+void theme_lanes(theme_lanes_t *l) HIDDEN;
 int text_put(uint32_t *px, int stride, int x0, int y0, int x1, int y1, int face, const char *s,
              int x, int base, uint32_t fg) HIDDEN;
 
@@ -408,9 +409,11 @@ static int textw(int face, const char *t)
     return w > 0 ? w : 0;
 }
 
-/* the lanes' colours: until the theme files say how lanes look, the
- * theme's existing colours (stock: phoenix-like defaults) */
-typedef struct { uint16_t trace, label, guide, accent, warn, err, ok, box, boxtxt, addr; } style_t;
+/* the lanes' colours: a theme's lane_colors (one per lane) and lane_height
+ * when it has them (theme.h, theme_lanes()); otherwise one colour for every
+ * lane, the theme's least like CH1's and CH2's (stock: phoenix-like
+ * defaults) */
+typedef struct { uint16_t trace, label, guide, accent, warn, err, ok, box, boxtxt, addr; uint16_t lane[8]; int lane_h; } style_t;
 
 static uint16_t tcol(int k, uint32_t stock)
 {
@@ -445,7 +448,11 @@ static uint16_t distinct(void)
 
 static void style(style_t *st)
 {
+    theme_lanes_t tl;
+    theme_lanes(&tl);
     st->trace  = distinct();
+    for (int i = 0; i < 8; i++) st->lane[i] = tl.on && tl.keyed ? to565(tl.trace[i]) : st->trace;
+    st->lane_h = tl.on ? tl.height : 0;
     st->label  = tcol(TC_TEXT_DIM, 0xa8a8a8);
     st->guide  = tcol(TC_GRID, 0x505050);
     st->accent = tcol(TC_ACCENT, 0xffa040);
@@ -465,11 +472,12 @@ typedef struct { int n, lane_h, bus, y_status, y_lanes, y_bus, y0, y1; } geo_t;
 #define STATUS_H   15
 #define BUS_H      16
 
-static void geometry(const lanes_la_t *L, int h, geo_t *g)
+static void geometry(const lanes_la_t *L, int h, int theme_h, geo_t *g)
 {
     int n = 0;
     for (int c = 0; c < 8; c++) n += L->mask >> c & 1;
-    int lh = L->lane_h < 12 ? 12 : L->lane_h > 50 ? 50 : L->lane_h;
+    int lh = theme_h > 0 ? theme_h : L->lane_h;      /* a theme's lane_height wins */
+    lh = lh < 12 ? 12 : lh > 50 ? 50 : lh;
     g->n = n; g->lane_h = lh; g->bus = L->bus ? BUS_H : 0;
     int body = n * lh + g->bus;
     if (L->place == LN_POS_TOP) {
@@ -494,10 +502,9 @@ static int ok_data(const lanes_la_t *L, int w, int64_t tb, int64_t pos, uint32_t
            L->x0 < L->x1 && w <= LANES_COLS && (L->align != LN_ALIGNED || L->arms == arms);
 }
 
-static void draw(const surf16_t *s, const lanes_la_t *L, const geo_t *g, int data)
+static void draw(const surf16_t *s, const lanes_la_t *L, const geo_t *g, int data, const style_t *stp)
 {
-    style_t st;
-    style(&st);
+    style_t st = *stp;
     int w = s->w;
     /* the status line: what the lanes are, and how they relate to CH1/CH2 */
     uint16_t sc = L->status_kind == LN_ERR ? st.err : L->status_kind == LN_WARN ? st.warn :
@@ -519,9 +526,9 @@ static void draw(const surf16_t *s, const lanes_la_t *L, const geo_t *g, int dat
                 int hi = L->hi[x] >> c & 1, lo = L->lo[x] >> c & 1;
                 int lv = hi && lo ? 2 : hi ? 1 : lo ? 0 : -1;
                 if (lv < 0) { prev = -1; continue; }
-                if (lv == 2 || (prev >= 0 && prev != lv)) vline(s, x, yh, yl, st.trace, 256);
-                else put(s, x, lv ? yh : yl, st.trace, 256);
-                if (lv == 1) put(s, x, yh + 1, st.trace, 96);     /* a little weight on the highs */
+                if (lv == 2 || (prev >= 0 && prev != lv)) vline(s, x, yh, yl, st.lane[c], 256);
+                else put(s, x, lv ? yh : yl, st.lane[c], 256);
+                if (lv == 1) put(s, x, yh + 1, st.lane[c], 96);     /* a little weight on the highs */
                 prev = lv == 2 ? -1 : lv;
             }
         } else {
@@ -629,10 +636,12 @@ static void lanes_frame(void *plot)
     }
     if (!want) return;
     geo_t g;
-    geometry(L, s.h, &g);
+    style_t st;
+    style(&st);
+    geometry(L, s.h, st.lane_h, &g);
     if (g.y1 <= g.y0 || save(&s, g.y0, g.y1)) return;
     g_nprobe = 0; g_pcount = 0;
-    draw(&s, L, &g, ok_data(L, s.w, tb, pos, P.arms));
+    draw(&s, L, &g, ok_data(L, s.w, tb, pos, P.arms), &st);
     /* what the probed pixels hold now (later drawing may have covered one) */
     for (int i = 0; i < g_nprobe; i++) g_probe[i].v = s.pix[g_probe[i].off];
     P.drawn = g_nprobe > 0;

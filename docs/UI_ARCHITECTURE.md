@@ -138,6 +138,11 @@ same, so a value that changes leaves no trace. Text inside a card takes the card
 `NAME=VALUE` become a caption (small, dim) and a value. Every value is phoenix's own
 string.
 
+A theme's `panels`, `icons` and `card_tint` keys ([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md))
+change how all of these are filled: the same helpers (`pn_fill`, `pn_line`, `pn_radius`,
+`pn_edge`, `icon_col`) shape the cards, the menu, the dialogs and the bars, so a theme
+looks the same everywhere.
+
 A picture `pui.c` does not know is drawn by libanolis, so a phoenix update that adds
 pictures shows them in the stock look rather than wrongly.
 

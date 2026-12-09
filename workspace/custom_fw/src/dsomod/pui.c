@@ -176,10 +176,63 @@ static const card_t *card_at(void *cv, int x, int y)
     return NULL;
 }
 
+/* ------------------------------------------------------ panels style */
+/* theme.h panels = gradient | flat | soft | glass, on a fill (top, bottom),
+ * a border's alpha and a corner radius */
+static void pn_fill(const ui_params_t *u, uint32_t *top, uint32_t *bot)
+{
+    if (u->panels == PN_FLAT) *top = *bot = pd_mix(*top, *bot, 128);
+    else if (u->panels == PN_SOFT) *top = pd_mix(*top, *bot, 80);
+    else if (u->panels == PN_GLASS) *top = pd_mix(*top, u->c[TC_TEXT], 30);
+}
+
+static unsigned pn_line(const ui_params_t *u, unsigned a)
+{
+    if (u->panels == PN_FLAT) return a * 2 / 5;
+    if (u->panels == PN_SOFT) return a / 4;
+    if (u->panels == PN_GLASS) return a + (256 - a) / 3;
+    return a;
+}
+
+static int pn_radius(const ui_params_t *u, int r)
+{
+    return u->panels == PN_SOFT ? (r + 4 > 16 ? 16 : r + 4) : r;
+}
+
+/* glass: a light edge along a panel's top */
+static void pn_edge(const surf_t *s, const ui_params_t *u, int x, int y, int w, int r)
+{
+    if (u->panels == PN_GLASS && w > 2 * r + 2)
+        pd_rrect(s, x + r, y + 1, w - 2 * r, 1, 0, u->c[TC_TEXT], u->c[TC_TEXT], 70);
+}
+
+/* how dark a shadow may be: less on a light theme */
+static unsigned shadow_alpha(const ui_params_t *u, unsigned a)
+{
+    uint32_t c = u->c[TC_SCREEN];
+    unsigned l = ((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10;
+    if (u->panels == PN_FLAT) return 0;
+    return l > 140 ? a * 2 / 5 : a;
+}
+
+/* icons = color: the badges and signs each in a theme colour */
+static uint32_t icon_col(const ui_params_t *u, char which)
+{
+    if (u->icons != IC_COLOR) return u->c[TC_ACCENT];
+    switch (which) {
+    case 'D': return u->c[TC_MATH];
+    case 'T': return u->c[TC_RUN];
+    case 'W': return u->c[TC_CH2];
+    case 'k': return u->c[TC_MATH];      /* the knob sign, the clock's dial */
+    default:  return u->c[TC_ACCENT];
+    }
+}
+
 /* ------------------------------------------------------------ the bars */
 static void status_bg(const surf_t *s, const ui_params_t *u)
 {
     uint32_t top = pd_mix(u->c[TC_SCREEN], u->c[TC_PANEL], 200), bot = u->c[TC_SCREEN];
+    if (u->panels == PN_FLAT) top = bot = pd_mix(top, bot, 128);
     pd_rrect(s, 0, 0, WIN_W, BAR_H, 0, top, bot, 256);
     pd_rrect(s, 0, BAR_H - 1, WIN_W, 1, 0, u->c[TC_ACCENT], u->c[TC_ACCENT], 60);
 }
@@ -204,6 +257,7 @@ static void menu_bg(const surf_t *s, const ui_params_t *u)
 {
     uint32_t a = u->c[TC_ACCENT];
     uint32_t top = pd_mix(u->c[TC_PANEL], u->c[TC_SCREEN], 60), bot = pd_mix(u->c[TC_PANEL], u->c[TC_SCREEN], 150);
+    if (u->panels == PN_FLAT) top = bot = pd_mix(top, bot, 128);
     pd_rrect(s, MENU_X, 0, MENU_W, WIN_H, 0, top, bot, 256);
     pd_rrect(s, MENU_X, 0, 1, WIN_H, 0, a, a, 70);
     pd_rrect(s, MENU_X + 12, 33, MENU_W - 24, 1, 0, a, a, 110);
@@ -215,30 +269,37 @@ static void menu_card(const surf_t *s, const card_t *c, const ui_params_t *u)
 {
     menu_bg(s, u);
     uint32_t a = u->c[TC_ACCENT];
-    int r = u->radius, x = c->x + 2, y = c->y + 1, w = c->w - 4, h = c->h - 2;
+    int r = pn_radius(u, u->radius), x = c->x + 2, y = c->y + 1, w = c->w - 4, h = c->h - 2;
+    int soft = u->panels == PN_SOFT;
     uint32_t top = pd_mix(u->c[TC_PANEL], u->c[TC_PANEL_HI], 170), bot = pd_mix(u->c[TC_PANEL], u->c[TC_PANEL_HI], 70);
-    if (c->on) { top = pd_mix(top, a, 70); bot = pd_mix(bot, a, 40); }
+    pn_fill(u, &top, &bot);
+    if (c->on) { top = pd_mix(top, a, soft ? 120 : 70); bot = pd_mix(bot, a, soft ? 80 : 40); }
     pd_rrect(s, x, y, w, h, r, top, bot, 256);
-    pd_rrect_line(s, x, y, w, h, r, c->on ? a : u->c[TC_PANEL_HI], c->on ? 230 : 150);
-    if (c->on) pd_rrect_line(s, x + 1, y + 1, w - 2, h - 2, r > 1 ? r - 1 : 0, a, 140);
+    pd_rrect_line(s, x, y, w, h, r, c->on ? a : u->c[TC_PANEL_HI], c->on ? (soft ? 150 : 230) : pn_line(u, 150));
+    if (c->on && !soft) pd_rrect_line(s, x + 1, y + 1, w - 2, h - 2, r > 1 ? r - 1 : 0, a, 140);
+    pn_edge(s, u, x, y, w, r);
     if (c->kind != K_VALUE) return;
     int pr = r >= 6 ? 14 : r + 2;
+    if (u->panels == PN_FLAT) pr = r;
     uint32_t f = u->c[TC_FIELD];
     uint32_t ft = c->on ? pd_mix(u->c[TC_PANEL_HI], a, 170) : f;
     uint32_t fb = c->on ? pd_mix(u->c[TC_PANEL], a, 140) : pd_mix(f, u->c[TC_PANEL_HI], 60);
     pd_rrect(s, c->x + 6, c->y + 34, 113, 28, pr, ft, fb, 256);
-    pd_rrect_line(s, c->x + 6, c->y + 34, 113, 28, pr, c->on ? a : u->c[TC_PANEL_HI], 200);
+    pd_rrect_line(s, c->x + 6, c->y + 34, 113, 28, pr, c->on ? a : u->c[TC_PANEL_HI], c->on ? 200 : pn_line(u, 200));
 }
 
 /* ------------------------------------------------------- card drawing */
 static void card_bg(const surf_t *s, const card_t *c, const ui_params_t *u)
 {
     under(s, c->y, u);
-    int r = u->radius;
+    int r = pn_radius(u, u->radius);
+    unsigned tint = (unsigned)u->card_tint * 256 / 100;
     uint32_t top = pd_mix(u->c[TC_PANEL], u->c[TC_PANEL_HI], 150), bot = u->c[TC_PANEL];
-    if (c->on && c->kind != K_READOUT) top = pd_mix(top, c->col, 26);
+    pn_fill(u, &top, &bot);
+    if (c->on && c->kind != K_READOUT) { top = pd_mix(top, c->col, 26 + tint * 50 / 256); bot = pd_mix(bot, c->col, tint * 24 / 256); }
     pd_rrect(s, c->x, c->y, c->w, c->h, r, top, bot, 256);
-    pd_rrect_line(s, c->x, c->y, c->w, c->h, r, c->on ? c->col : u->c[TC_TEXT_DIM], c->on ? 170 : 80);
+    pd_rrect_line(s, c->x, c->y, c->w, c->h, r, c->on ? c->col : u->c[TC_TEXT_DIM], pn_line(u, c->on ? 170 : 80));
+    pn_edge(s, u, c->x, c->y, c->w, r);
     if (c->kind == K_READOUT || !c->label[0]) return;
     /* the channel's tab: a disc with its number */
     int d = 20, tx = c->x + 5, ty = c->y + (c->h - d) / 2;
@@ -311,7 +372,8 @@ static uint32_t backdrop(int y, const ui_params_t *u)
 
 static int dlg_radius(const dlg_t *d, const ui_params_t *u)
 {
-    int r = u->radius > 10 ? 10 : u->radius;
+    int r = pn_radius(u, u->radius);
+    r = r > 12 ? 12 : r;
     return r > d->h / 3 ? d->h / 3 : r;
 }
 
@@ -320,8 +382,10 @@ static void dlg_card(const surf_t *s, const dlg_t *d, const ui_params_t *u)
     int x = d->x, y = d->y, w = d->w - 1, h = d->h - 2, r = dlg_radius(d, u);
     uint32_t a = u->c[TC_ACCENT], hi = u->c[TC_PANEL_HI];
     pd_rrect(s, d->x, d->y, d->w, d->h, 0, backdrop(d->y, u), backdrop(d->y + d->h - 1, u), 256);
-    pd_rrect(s, x + 1, y + 2, w, h, r + 1, 0, 0, 110);                          /* shadow */
+    unsigned sh = shadow_alpha(u, 110);
+    if (sh) pd_rrect(s, x + 1, y + 2, w, h, r + 1, 0, 0, sh);                   /* shadow */
     uint32_t top = pd_mix(u->c[TC_PANEL], hi, 120), bot = pd_mix(u->c[TC_PANEL], u->c[TC_SCREEN], 70);
+    pn_fill(u, &top, &bot);
     pd_rrect(s, x, y, w, h, r, top, bot, 256);
     if (d->band > 0) {                                                          /* title row */
         surf_t t = *s;
@@ -329,8 +393,9 @@ static void dlg_card(const surf_t *s, const dlg_t *d, const ui_params_t *u)
         pd_rrect(&t, x, y, w, d->band + r + 1, r, pd_mix(top, a, 70), pd_mix(top, a, 36), 256);
         pd_rrect(s, x + 1, y + d->band, w - 2, 1, 0, a, a, 120);
     }
-    pd_rrect(s, x + r, y + 1, w - 2 * r, 1, 0, hi, hi, 140);                   /* top light */
-    pd_rrect_line(s, x, y, w, h, r, pd_mix(hi, a, 120), 220);
+    if (u->panels != PN_FLAT) pd_rrect(s, x + r, y + 1, w - 2 * r, 1, 0, hi, hi, 140);   /* top light */
+    pn_edge(s, u, x, y, w, r);
+    pd_rrect_line(s, x, y, w, h, r, pd_mix(hi, a, 120), pn_line(u, 220));
 }
 
 /* draw_rect on the window inside a dialog: 1 when done here */
@@ -708,7 +773,7 @@ static void clock_draw(const surf_t *s, const ui_params_t *u)
     int unset = t[0] == '-', tw = pd_text_w(DFACE_UI18, t);
     if (tw < 0) return;
     int tx = CLK_X + CLK_W - 2 - tw, ix = tx - 19, iy = 10;
-    uint32_t ic = unset ? u->c[TC_TEXT_DIM] : u->c[TC_ACCENT];
+    uint32_t ic = unset ? u->c[TC_TEXT_DIM] : icon_col(u, 'k');
     pd_rrect_line(s, ix, iy, 13, 13, 6, ic, 240);
     pd_poly(s, IC_HANDS, N_OF(IC_HANDS) / 2, ix, iy, 22, ic, 240);
     pd_text(s, DFACE_UI18, t, tx, 22, unset ? u->c[TC_TEXT_DIM] : u->c[TC_TEXT]);
@@ -809,7 +874,7 @@ static int pui_picture(void *cv, const char *nm, int pw, int ph, int x, int y, c
             else if (!strcmp(nm, "sanjiao") && pw == 9 && ph == 12) { pts = IC_BACK; np = N_OF(IC_BACK) / 2; }
             else if (!strcmp(nm, "rotate") && pw == 16 && ph == 16) { pts = IC_KNOB; np = N_OF(IC_KNOB) / 2; head = IC_KNOB; }
             if (!pts) return 0;
-            uint32_t col = c->on ? u->c[TC_TEXT] : head ? u->c[TC_ACCENT] : u->c[TC_TEXT_DIM];
+            uint32_t col = c->on ? u->c[TC_TEXT] : head ? icon_col(u, 'k') : u->c[TC_TEXT_DIM];
             n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
             for (int k = 0; k < n; k++) {
                 menu_card(&s[k], c, u);
@@ -865,7 +930,7 @@ static int pui_picture(void *cv, const char *nm, int pw, int ph, int x, int y, c
                     return 1;
                 }
             if ((nm[0] == 'H' || nm[0] == 'D' || nm[0] == 'T' || nm[0] == 'W') && !nm[1]) {
-                uint32_t col = u->c[TC_ACCENT];
+                uint32_t col = icon_col(u, nm[0]);
                 n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
                 for (int k = 0; k < n; k++) {
                     status_bg(&s[k], u);
@@ -1129,14 +1194,21 @@ HIDDEN int pui_text(void *cv, int x, int y, const char *s, int n, uint32_t *fg)
     if (cw < 0 || vw < 0) return 0;
     surf_t ss[4];
     int k = surfs(cv, ss, 4, 0, 0, 4096, 4096);
-    int r = u.radius > 6 ? 6 : u.radius;
+    int r = pn_radius(&u, u.radius);
+    r = r > 10 ? 10 : r;
+    unsigned tint = (unsigned)u.card_tint * 256 / 100;
     for (int i = 0; i < k; i++) {
         if (!c) {                             /* a measurement: its own card */
             int w = cw + vw + 20;
             if (w < 176) w = 176;
-            uint32_t top = pd_mix(u.c[TC_PANEL], u.c[TC_PANEL_HI], 150);
-            pd_rrect(&ss[i], x - 6, y - 1, w, 21, r, top, u.c[TC_PANEL], 256);
-            pd_rrect_line(&ss[i], x - 6, y - 1, w, 21, r, vc, 120);
+            uint32_t top = pd_mix(u.c[TC_PANEL], u.c[TC_PANEL_HI], 150), bot = u.c[TC_PANEL];
+            pn_fill(&u, &top, &bot);
+            /* card_tint: the card takes its channel's colour */
+            top = pd_mix(top, vc, tint * 80 / 256);
+            bot = pd_mix(bot, vc, tint * 40 / 256);
+            pd_rrect(&ss[i], x - 6, y - 1, w, 21, r, top, bot, 256);
+            pd_rrect_line(&ss[i], x - 6, y - 1, w, 21, r, vc, pn_line(&u, 120 + tint / 2));
+            pn_edge(&ss[i], &u, x - 6, y - 1, w, r);
         }
         pd_text(&ss[i], DFACE_UI12, name, x, y + 14, u.c[TC_TEXT_DIM]);
         pd_text(&ss[i], DFACE_UI15, val, x + cw + 6, y + 14, vc);

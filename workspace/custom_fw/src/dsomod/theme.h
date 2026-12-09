@@ -74,12 +74,107 @@ static const char *const THEME_ENGINES[EN_N] = { "stock", "dsomod" };
 enum { UI_STOCK, UI_CARDS, UI_N };
 static const char *const THEME_UIS[UI_N] = { "stock", "cards" };
 
+/* panels = gradient | flat | soft | glass: how cards, menus and dialogs are
+ * filled. gradient: light top to dark bottom, a border, a shadow under
+ * dialogs; flat: one colour, faint borders, no shadow; soft: rounder,
+ * borderless, the focus as a fill; glass: a bright top edge and border. */
+enum { PN_GRADIENT, PN_FLAT, PN_SOFT, PN_GLASS, PN_N };
+static const char *const THEME_PANELS[PN_N] = { "gradient", "flat", "soft", "glass" };
+
+/* icons = mono | color: the H, D, T badges, the menu's knob sign, the
+ * clock's dial in one accent colour, or each in its own theme colour */
+enum { IC_MONO, IC_COLOR, IC_N };
+static const char *const THEME_ICONS[IC_N] = { "mono", "color" };
+
+/* card_tint = 0 .. 100: how much a measurement card takes its channel's
+ * colour; scanlines = 0 .. 100: how much every other row of the wave
+ * area's background is darkened (a tube's lines) */
+
 /* what the presentation layer needs (ptheme.c -> pui.c) */
 typedef struct {
     int on;              /* 1: pui.c draws */
     int radius;          /* corner radius, pixels */
     uint32_t c[TC_N];    /* the theme's colours (framebuffer order 0xRRGGBB) */
+    int panels;          /* PN_* */
+    int icons;           /* IC_* */
+    int card_tint;       /* 0..100 */
 } ui_params_t;
+
+/* Logic lanes (D0-D7 of the logic analyzer) in the theme's look, for
+ * whoever draws them: pla.c in phoenix's wave area (theme_lanes() in
+ * nograb.so, colours in framebuffer order) and la_ui.c, dsomod's own
+ * screen (theme_lanes_load() in theme.c, colours as the panel shows them).
+ *   lane_colors = RRGGBB,RRGGBB,...   D0, D1, ... (up to 8; the rest repeat)
+ *   lane_height = 0 .. 50             pixels a lane; 0: the drawer's own
+ * Without lane_colors (keyed 0) trace[] holds the theme's colours (math,
+ * ch2, run, accent, ch1, stop, text, text_dim); pla.c and la_ui.c then
+ * keep their own. band[] are the backgrounds of even and odd lanes
+ * (grid_style = lanes shades every other division row); with
+ * grid_style = lanes, pitch and top give the bands in phoenix's wave area
+ * (pixels; 0 when unknown). No drawer uses band[], pitch or top yet. */
+#define THEME_LANES 8
+typedef struct {
+    int on;                       /* a theme is in use */
+    int keyed;                    /* the theme has lane_colors */
+    int height;                   /* lane_height, 0 = the drawer's own */
+    int pitch, top;               /* the bands: height and first top, pixels */
+    uint32_t trace[THEME_LANES];  /* D0..D7 */
+    uint32_t band[2];             /* even, odd lane backgrounds */
+    uint32_t label, guide;        /* lane names; guide lines */
+} theme_lanes_t;
+
+void theme_lanes_load(theme_lanes_t *l);     /* dsomod (theme.c) */
+/* nograb.so (ptheme.c): void theme_lanes(theme_lanes_t *l), hidden */
+
+/* "RRGGBB,RRGGBB,..." -> up to n colours (0xRRGGBB, as written); the
+ * count read, -1 if malformed */
+static inline int theme_parse_colors(const char *v, uint32_t *out, int n)
+{
+    int k = 0;
+    while (*v) {
+        while (*v == ' ' || *v == '#') v++;
+        uint32_t c = 0;
+        int d = 0;
+        for (; d < 6; d++, v++) {
+            char ch = *v;
+            int x = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 :
+                    ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
+            if (x < 0) return -1;
+            c = c << 4 | (uint32_t)x;
+        }
+        if (k >= n) return -1;
+        out[k++] = c;
+        while (*v == ' ') v++;
+        if (*v == ',') { v++; if (!*v) return -1; }
+        else if (*v) return -1;
+    }
+    return k;
+}
+
+/* the lanes from a theme's colours c[] (bit k of set: c[k] given) and its
+ * lane keys (lc[0..nlc-1], lane_height h), in whatever colour order c[]
+ * and lc[] are in */
+static inline void theme_lanes_fill(theme_lanes_t *l, const uint32_t *c, uint32_t set, const uint32_t *lc,
+                                    int nlc, int h)
+{
+    static const int order[THEME_LANES] = { TC_MATH, TC_CH2, TC_RUN, TC_ACCENT, TC_CH1, TC_STOP, TC_TEXT,
+                                            TC_TEXT_DIM };
+    l->keyed = nlc > 0;
+    l->height = h;
+    for (int i = 0; i < THEME_LANES; i++)
+        l->trace[i] = nlc > 0 ? lc[i % nlc] : c[order[i]];
+    uint32_t bg = c[TC_BG], gr = set >> TC_GRID & 1 ? c[TC_GRID] : c[TC_PANEL];
+    l->band[0] = bg;
+    /* the lanes grid's odd rows: 40/256 of the grid colour over bg */
+    uint32_t b = 0;
+    for (int s = 0; s < 24; s += 8) {
+        unsigned x = bg >> s & 255, y = gr >> s & 255;
+        b |= (uint32_t)((x * 216 + y * 40) >> 8) << s;
+    }
+    l->band[1] = b;
+    l->label = c[TC_TEXT_DIM];
+    l->guide = gr;
+}
 
 /* line_width = 0.5 .. 4.0 (pixels), decay = 1 .. 200 (tenths of a second
  * a phosphor trace takes to fade, without phoenix's Persist) */

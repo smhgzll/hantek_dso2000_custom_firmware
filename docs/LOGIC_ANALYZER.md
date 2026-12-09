@@ -134,6 +134,11 @@ dsomod la lanes set rate 4M          # the highest rate the lanes may use (defau
 dsomod la lanes set trigger 2f,3=1   # as la capture -t; "screen" (default) = the screen's Trigger; "none"
 ```
 
+A display theme can colour the lanes and set their height: `lane_colors` and `lane_height`
+([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md#logic-lanes)). A theme's `lane_height` wins
+over `set height`. Without them all lanes take one colour, the theme's colour least like
+CH1's and CH2's.
+
 **Sharing the analyzer.** The lanes capture again and again. When the web page's Logic
 tab or `dsomod la capture` wants the analyzer, the lanes cancel their capture and step
 aside (the status line says "paused"); they start again 3 s after the other capture ends.

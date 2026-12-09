@@ -1,5 +1,5 @@
 # dsomod theme: Neon Lab
-# deep navy, bright neon traces with a glow
+# deep navy, neon yellow and cyan traces, magenta math, a thin grid, a soft glow, glassy cards tinted by their channel
 # Keys and how they are used: docs/THEME_SPECIFICATION.md in the dsomod repository.
 
 name = Neon Lab
@@ -12,8 +12,8 @@ field      = D8E6F5
 field_text = 0B1020
 text       = D8E6F5
 text_dim   = 7C8DA8
-grid       = 293950
-axis       = 3E5478
+grid       = 1C2840
+axis       = 30446A
 ch1        = FFE363
 ch2        = 38E5FF
 math       = FF70CC
@@ -22,7 +22,7 @@ stop       = FF5C7A
 accent     = 9B8CFF
 grid_style = solid
 wave       = glow
-glow       = 55
+glow       = 40
 palette    = mono
 decay      = 24
 logo       = dsomod
@@ -30,3 +30,6 @@ engine     = dsomod
 line_width = 1.8
 ui         = cards
 radius     = 8
+panels     = glass
+card_tint  = 45
+icons      = mono

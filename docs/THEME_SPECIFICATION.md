@@ -17,14 +17,14 @@ once.
 | Theme | id | Character |
 |---|---|---|
 | Stock Classic | `stock` | phoenix's own look; dsomod changes nothing (with Renderer dsomod: its traces and text in phoenix's colours) |
-| Neon Lab | `neon-lab` | deep navy, neon traces with glow, 8 px cards |
-| Ocean Blue | `ocean-blue` | blue-green water tones, dotted graticule, soft trace edges, 10 px cards |
-| Candy Scope | `candy-scope` | violet panels, pastel traces, fine graticule, round 12 px cards |
-| Retro CRT | `retro-crt` | green phosphor tube: darker corners, traces that fade, nearly square cards |
-| Amber Classic | `amber-classic` | warm amber on brown, like an old bench instrument, square cards |
-| Daylight | `daylight` | light background for sunlight and printing |
-| Spectrum HD | `spectrum-hd` | near-black with a thermal phosphor: how often each pixel is hit |
-| Stacked MSO | `stacked-lanes` | graphite with shaded lanes, one per division, for channels set apart |
+| Neon Lab | `neon-lab` | deep navy; neon yellow and cyan traces, magenta math, with a soft glow; a dim, thin graticule; glassy cards, measurement cards tinted by their channel |
+| Ocean Blue | `ocean-blue` | petrol blue; plain, flat blue-grey panels; dotted graticule, soft trace edges: minimal |
+| Candy Scope | `candy-scope` | dark purple; pastel yellow, mint and pink; round 14 px soft panels and menus (no borders, the focus as a fill); badges and signs each in their own colour |
+| Retro CRT | `retro-crt` | green phosphor tube: darker corners, a classic graticule with ticks on the centre lines, glowing traces that fade, scanlines, flat nearly square panels |
+| Amber Classic | `amber-classic` | amber traces on warm dark brown, turquoise CH2, like an old bench instrument, square cards |
+| Daylight | `daylight` | light background for sunlight and printing: dark, high-contrast traces and text, flat light cards, light shadows |
+| Spectrum HD | `spectrum-hd` | near-black with a rainbow phosphor: the colour says how often each pixel is hit |
+| Stacked MSO | `stacked-lanes` | graphite with shaded lanes, one per division, for channels set apart and for the logic analyzer's D0–D7 lanes (lane colours and height) |
 | Custom | `custom` | your copy (made from the theme in use the first time it is picked) |
 
 ## Files
@@ -58,7 +58,7 @@ default below.
 
 ```
 # dsomod theme: Neon Lab
-name       = Neon Lab
+name = Neon Lab
 bg         = 0B1020
 bg2        = 0F1830
 screen     = 080C18
@@ -68,8 +68,8 @@ field      = D8E6F5
 field_text = 0B1020
 text       = D8E6F5
 text_dim   = 7C8DA8
-grid       = 293950
-axis       = 3E5478
+grid       = 1C2840
+axis       = 30446A
 ch1        = FFE363
 ch2        = 38E5FF
 math       = FF70CC
@@ -78,7 +78,7 @@ stop       = FF5C7A
 accent     = 9B8CFF
 grid_style = solid
 wave       = glow
-glow       = 55
+glow       = 40
 palette    = mono
 decay      = 24
 logo       = dsomod
@@ -86,6 +86,9 @@ engine     = dsomod
 line_width = 1.8
 ui         = cards
 radius     = 8
+panels     = glass
+card_tint  = 45
+icons      = mono
 ```
 
 ### Colours
@@ -123,14 +126,54 @@ aside as `colors.conf.bak`.
 | `line_width` | 0.5 to 4.0 (pixels, up to two decimals) | 1.5 | trace line width with `engine = dsomod` |
 | `ui` | `cards` `stock` | `cards` | cards, bars and badges by dsomod, or phoenix's pictures (recoloured) |
 | `radius` | 0 to 16 (pixels) | 8 | the cards' corner radius |
+| `panels` | `gradient` `flat` `soft` `glass` | `gradient` | how cards, menus and dialogs are filled (below) |
+| `icons` | `mono` `color` | `mono` | the H, D, T badges, the menu's knob sign and the clock's dial in the accent colour, or each in its own colour (H accent, D math, T run) |
+| `card_tint` | 0 to 100 | 0 | how much a measurement card (and a channel card) takes its channel's colour |
+| `scanlines` | 0 to 100 | 0 | how much every other row of the wave area's background is darkened, as on a tube (0: none) |
+| `lane_colors` | 1 to 8 colours `RRGGBB,RRGGBB,…` | none: the analyzer's own colours | the logic analyzer's D0, D1, … lanes (fewer colours repeat) |
+| `lane_height` | 0 to 50 (pixels) | 0 | a logic lane's height in phoenix's wave area; 0 leaves it to `dsomod la lanes set height` |
 
 Grid styles: `solid` lines; `dotted` dotted lines; `fine` lines with sub-division dots;
 `minimal` frame and centre lines; `axes` centre lines with ticks; `crt` darker towards the
 corners; `lanes` alternating bands per division row; `hidden` no grid.
 
+Panels: `gradient` a light top to a dark bottom, a border, a shadow under dialogs; `flat`
+one colour, faint borders, no shadow; `soft` rounder corners (radius + 4), nearly no
+borders, a focused menu item shown by a stronger fill instead of a double border; `glass`
+a brighter top, a light edge along it and brighter borders. On a light `screen` colour
+shadows are lighter.
+
+`grid_style = crt` also puts ticks at each fifth of a division on the centre lines, as a
+classic graticule has them. `scanlines` are part of the wave area's background picture
+(drawn when the grid changes, not each frame), so they cost no time per frame; the traces
+are drawn over them.
+
 Wave looks (with `engine = dsomod` they shape dsomod's renderer; with `stock` they are
 effects on libanolis's traces): `classic` plain lines; `soft` a faint halo; `glow` a
 coloured glow and a hot core; `phosphor` intensity-graded persistence that fades.
+
+### Logic lanes
+
+The logic analyzer's D0–D7 lanes ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) follow two keys:
+
+- `lane_colors` gives each lane its own colour, in both places the lanes are drawn: in
+  phoenix's wave area (Decode → Logic Analyzer) and on dsomod's Logic Analyzer screen,
+  where the D0–D7 names and traces take them. Without the key, the lanes in the wave area
+  all take one colour (the theme's colour least like CH1's and CH2's), and the screen keeps
+  its own eight colours.
+- `lane_height` sets the height of a lane in the wave area; it wins over
+  `dsomod la lanes set height`. dsomod's screen always shares its height among the eight
+  lanes.
+
+Seen in the emulator with Stacked MSO (`lane_colors` and `lane_height = 50`): four lanes
+in the wave area in their own colours, 50 pixels each, and the screen's D0–D7 names in
+the same colours.
+
+The interface (`theme.h`, `theme_lanes_t`) also gives the backgrounds of even and odd
+lanes and, with `grid_style = lanes`, where the shaded bands are in phoenix's wave area.
+No drawer uses those yet: the lanes do not sit on the bands. Inside phoenix (nograb.so)
+`theme_lanes()` gives the values in framebuffer order. dsomod's own screens call
+`theme_lanes_load()` (theme.c), which reads the theme in use from its file.
 
 ## The dsomod command
 
