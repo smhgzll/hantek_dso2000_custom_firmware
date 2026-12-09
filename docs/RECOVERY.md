@@ -137,6 +137,52 @@ the start after it runs `COMMAND` (at most 10 s) early, before dsomod's services
 the change. A safe mode start is not a trial: it waits for the next normal start.
 `dsomod-boot disarm NAME` cancels it.
 
+### The watchdogs
+
+`dsomod watch` restarts phoenix when it is gone and nobody stopped it on purpose, after
+`WATCHDOG_DELAY` (10) seconds. A **failure** is phoenix ending within 60 s of such a
+restart, or a hang (below). Failures in a row lead to:
+
+- 2: the next start of phoenix runs with dsomod's hooks off (`nograb.so` is still
+  loaded and only fixes the keypad);
+- 4: safe mode at once, as in a safe mode start: phoenix without `nograb.so`, dsomod's
+  services stopped (the watchdog itself keeps running);
+- 2 more in safe mode: it gives up until the next start.
+
+`dsomod watchdog` shows its log. `WATCHDOG=0` in `dsomod.conf` turns it off.
+
+**A hung phoenix** still runs but no longer draws or reads keys. phoenix's main thread
+runs its event loop, which wakes about 100 times a second. When that thread has not
+worked for `HANG_SECS` (60) seconds (no voluntary context switch in
+`/proc/<pid>/task/<pid>/status`), the watchdog ends phoenix (`SIGKILL`) and restarts it
+as above. It does not count as a hang while phoenix waits for a program it started (its
+own scripts, an update's `cp` and `tar`), while an update package runs, and before the
+event loop has been seen running after a start. Hangs in a row are forgotten after 10
+minutes without one. `HANG_SECS=0` turns this off; less than 20 counts as 20. The check
+only reads `/proc`, so it also works with the hooks off. Not seen as a hang: a main
+thread that keeps waking up but no longer does its work.
+
+**The hardware watchdog** (`HWWD=1` in `dsomod.conf`, off by default) restarts the
+whole scope when Linux stops running for 16 seconds: a kernel hang, or a kernel panic
+(the scope's kernel does not restart by itself after one). BusyBox's `watchdog` feeds the
+SoC's watchdog every 2 seconds. dsomod-boot starts it only after the start was confirmed
+([the boot counter](#the-boot-counter)), so every start it causes has to reach "phoenix
+up and stable" again before it can cause another. It is turned off (`dsomod-boot status`
+says so) in safe mode, while dsomod stops phoenix on purpose, and while something
+installs or writes the flash (an update package, `dsomod kernel`, `dtb`, `rootfs`,
+`eeprom-write`, the restore, gencal and USB fix scripts, `flash_erase`, `nandwrite`). A
+restart in the middle of a flash write would leave the write unfinished. Turning it on
+takes effect at the next start; turning it off, within 2 seconds.
+
+**Tested in the emulator only** (`tests/safety/safety.py hang hwwd`, 2026-12-09):
+phoenix stopped with `SIGSTOP` 4 times, `HANG_SECS=20`: each hang was seen and phoenix
+restarted after 22 to 27 seconds; after the second the hooks were off, after the fourth
+the scope was in safe mode with phoenix running without `nograb.so`. No hang was reported
+in a normal start. With `HWWD=1` the hardware watchdog came on after the confirmation, went
+off while phoenix was stopped on purpose and on again after it; with its feeder stopped,
+the emulated SoC restarted after 18 seconds, and that start was confirmed; `HWWD=0` turned
+it off within seconds. Not tested: a real kernel hang, and both on a real scope.
+
 ## How the scope starts
 
 ### Flash layout
@@ -298,9 +344,9 @@ safety work). The [test results](#worst-case-tests) are at the end.
 | B2 | Power cut while the mods are unpacked (`tar` over `/usr/bin/dsomod`, `nograb.so`, init scripts) | A half-written `nograb.so` can crash phoenix when it loads; a half-written init script can fail | Not prevented. The watchdog's safe mode still loads `nograb.so`, so it cannot help. **Console** | **Done**: [safe mode](#safe-mode-and-the-boot-menu) starts phoenix without `nograb.so`, by hand or after 3 failed starts. Planned: staging and rename (item 4) |
 | B3 | Power cut while `60-dsomod/install.sh` or `uninstall.sh` rewrites `/dso/app/app` (new file, then `mv`, no sync before the `mv`) | An empty `/dso/app/app`: phoenix never starts | Not prevented. **Console** or **FEL** | **Done**: `install.sh` and `uninstall.sh` sync the new file before the rename and check it first (`sh -n`); the original is kept as `/etc/dsomod/app.orig`; `S04dsomod-boot.sh` puts it back if `/dso/app/app` is empty or cut short. Power-cut test: item 6 |
 | B4 | Other files replaced by rename without a sync first: `/etc/mdev.conf` (70-network), `/etc/passwd` and `/etc/shadow` (70-network uninstall), dsomod's settings (`conf_save` syncs only after the rename) | The file can be empty after a cut. Empty `mdev.conf`: no USB stick; empty `passwd`: no console login | Not prevented. **Console**, or the uninstall package | Sync first (item 4) |
-| B5 | `nograb.so` crashes when phoenix loads it, or in a hook | phoenix dies | Detected: the watchdog restarts phoenix. After 2 quick deaths it starts it in safe mode (hooks off, but `nograb.so` still loaded); after 4 it gives up until the next start, and every start does the same. A crash in `nograb.so`'s start-up code is not helped. **Console** | **Done**: the boot counter starts the scope in safe mode (no `nograb.so`) after 3 failed starts; safe mode by hand. Planned: the watchdog's next step is a start without `nograb.so` (item 3) |
+| B5 | `nograb.so` crashes when phoenix loads it, or in a hook | phoenix dies | Detected: the watchdog restarts phoenix. After 2 quick deaths it starts it with the hooks off (`nograb.so` still loaded). **Console** | **Done**: after 4 the [watchdog](#the-watchdogs) goes to safe mode at once (no `nograb.so`); the boot counter starts the scope in safe mode after 3 failed starts; safe mode by hand |
 | B6 | phoenix crashes again and again (stock phoenix, for example damaged UI settings) | as B5 | Detected, then given up. Reset the UI settings: `dsomod_menu` stick file → Tools → Reset scope UI settings, or the factory reset daemon. **No tools** | **Done**: boot menu F5 (Reset scope UI settings), no stick needed. Planned: also in the dsomod menu (item 5) |
-| B7 | phoenix hangs: still running, but no longer draws or reads keys | | Not detected (see [KNOWN_ISSUES.md](KNOWN_ISSUES.md#watchdog)). Power-cycle. **No tools** | A heartbeat from `nograb.so`; restart, then safe mode (item 3) |
+| B7 | phoenix hangs: still running, but no longer draws or reads keys | | Not detected. Power-cycle. **No tools** | **Done**: the [watchdog](#the-watchdogs) sees a main thread that has not worked for `HANG_SECS` (60 s), ends phoenix and restarts it; hangs count as failures (hooks off, then safe mode). Tested in the emulator with `SIGSTOP` |
 | B8 | A settings file is damaged or missing | dsomod's settings (`KEY=VALUE`): bad lines are skipped, missing keys and files give defaults. phoenix's own UI settings (`/data/setup/last.pho`, `/dso/etc/aslf/`): phoenix can hang at the logo (forum reports) | dsomod: prevented, to be tested for every file (item 6). phoenix's: **No tools** (B6) | Test every file with garbage and empty contents (item 6) |
 | B9 | The flash (UBIFS) is full | Writes fail. `conf_save` keeps the old file; files written in place are cut short. phoenix's Update copies the `.upk` to `/dso/var/run` and unpacks it there, so it needs about three times the package size; when that fails, the leftovers stay. While `/dso/var/run/package` exists the watchdog believes an update is running and no longer restarts phoenix | Not handled. **Console** to delete files | **Done**: `S04dsomod-boot.sh` removes a stale `/dso/var/run` at every start. Planned: free-space check before an install (item 4); test (item 6) |
 | B10 | Out of memory (64 MB, no swap) | The kernel's OOM killer ends the largest process, usually phoenix | Detected: the watchdog restarts phoenix. If the OOM killer ends `dsomod watch`, there is no watchdog any more | Protect the watchdog from the OOM killer (item 3) |
@@ -320,8 +366,8 @@ safety work). The [test results](#worst-case-tests) are at the end.
 |---|---|---|---|---|
 | L1 | The same crash at every start (B1, B2, B5, B6, a boot script that crashes the kernel) | Every start fails the same way; a power-cycle changes nothing | Not detected across starts. **Console** | **Done**: the [boot counter](#the-boot-counter): after 3 starts in a row that did not reach "phoenix up and stable", a safe mode start; if that fails too, all mods off. Tested with power cuts in the emulator |
 | L2 | Overclocking that crashes | `dsomod oc boot` marks a pending overclock; a start that does not stay up for `STABLE_SECS` turns it off at the next start | Detected, reverts itself. `DISABLE_OC` on a stick also turns it off. **No tools** | Offer the boot counter's "confirm or revert" to the overclock code (platform) |
-| L3 | phoenix restarts again and again | The watchdog gives up after 4 quick deaths | Prevented (it stops) | Go on to a start without `nograb.so` before giving up (item 3) |
-| L4 | A reboot loop caused by a reboot from software (the factory reset daemon, an optional hardware watchdog, a kernel panic reboot) | | The reset daemon reboots once after 3 quick power cycles. dsomod has no watchdog reboots yet | **Done**: every start is counted, so a reboot loop ends in safe mode, then all mods off. Planned: the optional hardware watchdog (item 3) |
+| L3 | phoenix restarts again and again | The watchdog gives up after 4 quick deaths | Prevented (it stops) | **Done**: after 4 failures safe mode at once (no `nograb.so`); it gives up only after 2 more there |
+| L4 | A reboot loop caused by a reboot from software (the factory reset daemon, an optional hardware watchdog, a kernel panic reboot) | | The reset daemon reboots once after 3 quick power cycles | **Done**: every start is counted, so a reboot loop ends in safe mode, then all mods off. The optional [hardware watchdog](#the-watchdogs) starts only after a confirmed start, so its restarts cannot follow each other quickly |
 
 ## Not covered, and why
 

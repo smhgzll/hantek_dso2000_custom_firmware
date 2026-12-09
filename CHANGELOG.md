@@ -142,6 +142,13 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   damaged kernel when the kept one is valid. `dsomod kernel info` shows it. The UART step
   was not tried, because the emulator does not run U-Boot. See
   [docs/RECOVERY.md](docs/RECOVERY.md#booting-the-kept-kernel).
+* **Watchdogs** (anti-brick): the phoenix watchdog now also sees a hung phoenix (its
+  main thread has not worked for `HANG_SECS`, 60 s), ends it and restarts it. After 4
+  failures in a row (quick deaths or hangs) it goes to safe mode at once, without
+  `nograb.so` and dsomod's services, and gives up only after 2 more there. An optional
+  hardware watchdog (`HWWD=1`, off by default) restarts the scope when Linux stops running
+  for 16 s; it runs only after a confirmed start and is off while something installs or
+  writes the flash. See [docs/RECOVERY.md](docs/RECOVERY.md#the-watchdogs).
 * **Restore without FEL**: the restore package and menu item can put back the root file
   system (`rootfs`, file by file from the backup's `fs_rootfs.tar.gz`; each file is either
   the old or the new one) and the device tree partition (`dtb`, written, read back, the

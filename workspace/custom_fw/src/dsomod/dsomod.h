@@ -121,6 +121,8 @@ int  cmd_boot(int argc, char **argv);     /* dsomod boot ... = dsomod-boot ... *
 int  phoenix_pid(void);
 void wd_init(conf_t *cf);
 void wd_poll(void);
+void hang_init(conf_t *cf);                /* hang.c: a phoenix that runs but no longer works */
+int  hang_poll(int pid, char *why, int len);  /* 1 = hung (HANG_SECS without work) */
 int  cmd_watchdog(int argc, char **argv);
 int  toast_post(const char *text);       /* message for phoenix's toast (menuext.c) */
 int  menu_sync(void);                    /* a job changed a choice item's state file itself */

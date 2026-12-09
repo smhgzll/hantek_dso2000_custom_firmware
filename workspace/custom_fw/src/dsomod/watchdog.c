@@ -12,18 +12,24 @@
  * script always starts it first.
  *
  * Crash loop: if phoenix dies within CRASH_WINDOW_MS of a watchdog restart
- * twice in a row, the next start is in safe mode (SAFE_MODE_FILE: nograb.so
- * leaves phoenix alone except for the keypad fix). Two more quick deaths and
- * the watchdog gives up until the next boot.
+ * twice in a row, the next start is with dsomod's hooks off (SAFE_MODE_FILE:
+ * nograb.so leaves phoenix alone except for the keypad fix). 4 in a row:
+ * safe mode now (no nograb.so, no dsomod services: bootkey.c); 2 more there:
+ * given up until the next boot.
  *
  * Every restart is logged to WATCHDOG_LOG (kept small) and the kernel log,
  * and phoenix shows a toast about it a few seconds after it starts
  * (TOAST_FILE, read by nograb.so). WATCHDOG=0 in dsomod.conf turns it
- * off. A hung phoenix (still running, not drawing) is not detected.
+ * off.
+ *
+ * A hung phoenix (still running, its main thread no longer working: hang.c,
+ * HANG_SECS) is stopped and then restarted like a crashed one. Hangs in a
+ * row count like quick deaths; they are forgotten after 10 min without one.
  */
 #include "dsomod.h"
 #include <dirent.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,6 +54,8 @@ static struct {
     long last_start;       /* our last restart (0 = none, or it ran long enough) */
     int quick;             /* quick deaths in a row after our restarts */
     int restarts, gave_up;
+    int hung;              /* hangs in a row (hang.c); reset after 10 min without one */
+    long hung_at;
 } wd;
 
 /* /proc/<pid>/comm == name? returns the first pid or 0 */
@@ -119,6 +127,7 @@ void wd_init(conf_t *cf)
     wd.delay_ms = 1000 * (int)conf_int(cf, "WATCHDOG_DELAY", 10);
     if (wd.delay_ms < 3000) wd.delay_ms = 3000;
     unlink(SAFE_MODE_FILE);            /* a new watcher (boot): normal start */
+    hang_init(cf);
     if (wd.enabled) klog("watchdog on (%d s)", wd.delay_ms / 1000);
 }
 
@@ -133,9 +142,17 @@ void wd_poll(void)
 {
     if (!wd.enabled || wd.gave_up) return;
     long now = now_ms();
-    if (phoenix_pid()) {
+    int pid = phoenix_pid();
+    if (pid) {
         wd.seen = 1; wd.gone_since = 0;
         if (wd.last_start && now - wd.last_start > CRASH_WINDOW_MS) { wd.last_start = 0; wd.quick = 0; }
+        if (wd.hung && now - wd.hung_at > 600000) wd.hung = 0;
+        char why[96];
+        if (!stopped_on_purpose() && hang_poll(pid, why, sizeof why)) {
+            wd.hung++; wd.hung_at = now;
+            wd_log("phoenix hung, %s: stopped (hangs in a row: %d)", why, wd.hung);
+            kill(pid, SIGKILL);
+        }
         return;
     }
     if (!wd.seen) return;
@@ -149,13 +166,26 @@ void wd_poll(void)
     }
     if (now - wd.gone_since < wd.delay_ms) return;
 
-    if (wd.quick >= 4) {
+    int fails = wd.quick > wd.hung ? wd.quick : wd.hung;
+    if (fails >= 2 && file_exists(SAFEBOOT_FILE)) {
         wd.gave_up = 1;
-        wd_log("phoenix keeps dying, also in safe mode: given up until the next boot");
+        wd_log("phoenix keeps failing, also without dsomod: given up until the next boot");
+        return;
+    }
+    if (fails >= 4) {
+        /* hooks off did not help: phoenix without nograb.so and without
+         * dsomod's services, as at a safe start (the watcher keeps running) */
+        wd.restarts++;
+        wd_log("phoenix failed %d times in a row: restart %d in safe mode (no dsomod in phoenix)",
+               fails, wd.restarts);
+        boot_safe_now("the watchdog: phoenix kept failing");
+        wd.quick = wd.hung = 0;
+        wd.last_start = now_ms();
+        wd.gone_since = 0;
         return;
     }
     const char *mode = "";
-    if (wd.quick >= 2 && !file_exists(SAFE_MODE_FILE)) {
+    if (fails >= 2 && !file_exists(SAFE_MODE_FILE)) {
         int fd = open(SAFE_MODE_FILE, O_WRONLY | O_CREAT, 0644);
         if (fd >= 0) close(fd);
         mode = ", safe mode (dsomod hooks off)";

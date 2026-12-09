@@ -37,14 +37,17 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
 
 ## Watchdog
 
-* **A hung phoenix is not noticed.** The watchdog only checks that a process named
-  `phoenix` exists. A phoenix that still runs but no longer draws or reacts is left
-  alone.
-* **After four quick deaths in a row it gives up until the next boot**, two of them in
-  safe mode. The log (`dsomod watchdog`) says so. Power-cycle the scope.
-* Safe mode lasts until the next boot (or `dsomod phoenix-restart` after deleting
-  `/tmp/dsomod-safe-mode`). In safe mode the dsomod menu items, colors and network SCPI
-  are off; the menu hotkey still works.
+* **A hang is seen only when phoenix's main thread stops working** for `HANG_SECS`
+  (60 s). A main thread that keeps waking up but no longer does its work is not seen.
+  The hang check was tested with a phoenix stopped by `SIGSTOP` in the emulator, not with
+  a real hang ([RECOVERY.md](RECOVERY.md#the-watchdogs)).
+* **After 4 failures in a row it goes to safe mode, and after 2 more there it gives up
+  until the next boot.** The log (`dsomod watchdog`) says so. Power-cycle the scope.
+* **The hardware watchdog (`HWWD=1`) was tested in the emulator only.** It is off by
+  default. A real kernel hang was not tried.
+* The watchdog's "hooks off" step lasts until the next boot (or `dsomod phoenix-restart`
+  after deleting `/tmp/dsomod-safe-mode`). With the hooks off the dsomod menu items,
+  colors and network SCPI are off; the menu hotkey still works.
 * A program that kills phoenix without telling the watchdog (not one of dsomod's
   scripts, not an update package) sees phoenix come back after 10 s. Create
   `/tmp/dsomod_phoenix_stopped` first, as `dsomod phoenix-stop` does.

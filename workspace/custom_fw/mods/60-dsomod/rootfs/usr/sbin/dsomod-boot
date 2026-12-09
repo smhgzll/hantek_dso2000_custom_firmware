@@ -26,6 +26,7 @@
 #                          S97dsomod, S98network and S30usbnet do nothing
 #   /tmp/dsomod-nomods     also the other mods' init scripts do nothing
 #   /tmp/dsomod-boot-ok    this start reached "phoenix up and stable"
+#   /tmp/dsomod-hwwd       the hardware watchdog's feeder runs (its pid)
 # Persistent (/etc/dsomod): safe, nomods (until turned off), boot/count,
 #   boot/safe.once, boot/nomods.once, boot/auto, boot/pending/NAME[.tried], boot/log
 D=/etc/dsomod
@@ -220,8 +221,55 @@ monitor() {
         st=0
       fi
     fi
-    [ -f $OK ] && [ -z "$rcs" ] && return 0
+    [ -f $OK ] && [ -z "$rcs" ] && break
     sleep 2; t=$((t + 2))
+  done
+  [ -f $OK ] && [ "$(conf HWWD 0)" = 1 ] && hwwd
+  return 0
+}
+
+# ----------------------------------------------------------------- hwwd
+# HWWD=1 (off by default): the SoC's hardware watchdog restarts the scope
+# when Linux stops running for 16 s (a kernel hang or panic: nothing moves).
+# BusyBox's watchdog feeds it every 2 s. It starts only after this start was
+# confirmed, so a start it causes must reach "phoenix up and stable" again
+# before it can cause another. It is turned off (TERM: BusyBox writes the
+# magic 'V', which stops the watchdog) in safe mode, while dsomod stops
+# phoenix on purpose, and while anything installs or writes the flash.
+HWWD_PID=/tmp/dsomod-hwwd
+hwwd_busy() {
+  [ -e /dso/var/run ] && return 0
+  [ -f /tmp/dsomod_phoenix_stopped ] && return 0
+  # [x]: the pattern must not match grep's own command line
+  cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' ' ' | grep -qE \
+    '[d]somod (kernel|dtb|part|rootfs|eeprom-write|gencal)|[r]estore\.sh|[g]encal\.sh|[u]sbfix\.sh|[d]o_update|[f]lash_erase|[n]andwrite|[u]biformat|[u]biupdatevol'
+}
+
+hwwd_stop() {
+  [ -n "$hw_pid" ] || return 0
+  kill $hw_pid 2>/dev/null; wait $hw_pid 2>/dev/null
+  hw_pid=""; rm -f $HWWD_PID
+  log "hardware watchdog off${1:+: $1}"
+}
+
+hwwd() {
+  [ -c /dev/watchdog ] || { log "hardware watchdog: no /dev/watchdog"; return 0; }
+  hw_pid=""; hw_fails=0
+  trap 'hwwd_stop; exit 0' TERM INT HUP
+  while :; do
+    if [ "$(conf HWWD 0)" != 1 ]; then hwwd_stop "HWWD=0"; return 0
+    elif [ -f $SAFE ]; then hwwd_stop "safe mode"; return 0
+    elif hwwd_busy; then hwwd_stop "busy (an install, a flash write or phoenix stopped)"
+    elif [ -z "$hw_pid" ] || ! kill -0 $hw_pid 2>/dev/null; then
+      if [ -n "$hw_pid" ]; then
+        hw_fails=$((hw_fails + 1)); hw_pid=""; rm -f $HWWD_PID
+        [ $hw_fails -ge 5 ] && { log "hardware watchdog: the feeder keeps stopping: left off"; return 0; }
+      fi
+      busybox watchdog -F -T 16 -t 2 /dev/watchdog </dev/null >/dev/null 2>&1 &
+      hw_pid=$!; echo $hw_pid > $HWWD_PID
+      log "hardware watchdog on (16 s)"
+    fi
+    sleep 2
   done
 }
 
@@ -232,6 +280,10 @@ status() {
   elif [ -f $SAFE ]; then echo "this start: SAFE MODE ($(head -1 $SAFE))"
   else echo "this start: normal"; fi
   [ -f /tmp/dsomod-safe-mode ] && echo "watchdog: phoenix runs with dsomod's hooks off"
+  if [ "$(conf HWWD 0)" = 1 ]; then
+    if [ -f $HWWD_PID ] && kill -0 "$(cat $HWWD_PID)" 2>/dev/null; then echo "hardware watchdog: on (16 s)"
+    else echo "hardware watchdog: off now (on after a confirmed start; off in safe mode and while busy)"; fi
+  fi
   if [ -f $OK ]; then echo "confirmed: yes"; else echo "confirmed: not yet (phoenix up and stable for $(conf BOOT_STABLE_SECS 45) s)"; fi
   echo "unconfirmed starts in a row: $n (safe mode at $(conf BOOT_SAFE_AFTER 3)$([ -f $B/auto ] && echo ', 1 after an automatic safe start'))"
   [ -f $D/safe ] && echo "safe mode: on until 'dsomod safe off'"

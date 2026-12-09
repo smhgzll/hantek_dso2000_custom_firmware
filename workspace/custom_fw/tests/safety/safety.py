@@ -27,6 +27,9 @@ Tests:
   stepguard  an init script that blocks: stopped after BOOT_STEP_MAX
   hang       phoenix stopped (SIGSTOP) 4 times: the watchdog restarts it,
              then turns dsomod's hooks off, then starts it in safe mode
+  hwwd       HWWD=1: the hardware watchdog runs after a confirmed start, is
+             off while phoenix is stopped on purpose, and restarts the scope
+             when it is no longer fed
 """
 import argparse, os, re, shutil, subprocess, sys, time
 
@@ -388,9 +391,50 @@ def t_hang():
     wait_confirmed()
 
 
+def hwwd_fed():
+    return sh('P=$(cat /tmp/dsomod-hwwd 2>/dev/null); [ -n "$P" ] && kill -0 $P 2>/dev/null && echo fed || echo no')
+
+
+def wait_status(text, t=40):
+    t0 = time.time()
+    s = ''
+    while time.time() - t0 < t:
+        s = status()
+        if text in s:
+            return s
+        time.sleep(3)
+    return s
+
+
+def t_hwwd():
+    """HWWD=1: on after the confirmation, off while busy, a restart when not fed"""
+    say('[hwwd] load %s' % load())
+    sh('sed -i "/^HWWD=/d" /etc/dsomod/dsomod.conf; echo HWWD=1 >> /etc/dsomod/dsomod.conf; sync')
+    reboot()
+    check('hwwd: start confirmed', wait_confirmed() is not None)
+    s = wait_status('hardware watchdog: on')
+    check('hwwd: on after the confirmation', 'hardware watchdog: on' in s and hwwd_fed().endswith('fed'))
+    sh('touch /tmp/dsomod_phoenix_stopped')        # what dsomod's menu and installers do
+    s = wait_status('hardware watchdog: off now')
+    check('hwwd: off while phoenix is stopped on purpose', 'off now' in s and hwwd_fed().endswith('no'))
+    sh('rm -f /tmp/dsomod_phoenix_stopped')
+    s = wait_status('hardware watchdog: on')
+    check('hwwd: on again after it', 'hardware watchdog: on' in s)
+    off = log_size()
+    sh('kill -STOP $(cat /tmp/dsomod-hwwd)')       # alive but no longer feeding
+    w = wait_log('Booting Linux', off, 240)
+    check('hwwd: the scope restarts when it is not fed', w is not None, '%.0f s' % (w or 0))
+    wait_log('init_calibration_result', off, 400)
+    check('hwwd: the start after it is confirmed', wait_confirmed() is not None)
+    say(bootlog(5))
+    sh('sed -i "/^HWWD=/d" /etc/dsomod/dsomod.conf; sync')
+    time.sleep(10)
+    check('hwwd: off within seconds of HWWD=0', hwwd_fed().endswith('no'))
+
+
 TESTS = {'normal': t_normal, 'safe-once': t_safe_once, 'bootcount': t_bootcount, 'nomods': t_nomods,
          'bootkey': t_bootkey, 'stick': t_stick, 'arm': t_arm, 'stepguard': t_stepguard,
-         'hang': t_hang}
+         'hang': t_hang, 'hwwd': t_hwwd}
 
 
 def main():
