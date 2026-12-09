@@ -65,7 +65,7 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | `anolis_canvas_draw_picture` | pui.c | known pictures (channel and generator boxes, state badge, H/D/T, waveform icons, readout boxes) are drawn as cards and badges | renderer Stock, theme `ui = stock`, a picture pui.c does not know |
 | `anolis_canvas_draw_rect` | pui.c | fills inside the status and bottom bars get the theme's gradient, fills inside a card the card | as above |
 | `anolis_window_update` | pui.c | after a renderer change: invalidates the whole window once, so the next repaint is all in one look | always passes through |
-| `util_xml_parser_create` | menuext.c | serves a copy of a menu file with dsomod items added; with a theme, a copy of `res/skin/def_themes.xml` with the theme's colours (ptheme.c `theme_skin()`); with the theme's cards, a compact copy of the scope screen's layout `res/layout/ia_sing_wnd_layout.xml` (pui.c `pui_layout()`: status bar `xpos`/`width` only) | `NATIVE_MENU=0`, no items for this menu; skin: no theme; layout: no theme's cards when phoenix starts |
+| `util_xml_parser_create` | menuext.c | serves a copy of a menu file with dsomod items added, and dsomod's Apps menu in place of `dmm_menu.xml` (which phoenix never opens); with a theme, a copy of `res/skin/def_themes.xml` with the theme's colours (ptheme.c `theme_skin()`); with the theme's cards, a compact copy of the scope screen's layout `res/layout/ia_sing_wnd_layout.xml` (pui.c `pui_layout()`: status bar `xpos`/`width` only) | `NATIVE_MENU=0`, no items for this menu; skin: no theme; layout: no theme's cards when phoenix starts |
 | `anolis_menu_builder_build_with_rootpath` | menuext.c | after the build: finds, checks, renumbers the dsomod items | as above |
 | `anolis_menu_set_on_options_item_selected` | menuext.c | puts the dsomod dispatcher in front of phoenix's callback | `NATIVE_MENU=0` |
 | `anolis_menu_set_item_status` | menuext.c | passes through; with `NATIVE_MENU_DEBUG=1` logs changes to dsomod items | always passes through |
@@ -158,6 +158,21 @@ when the block would not fit after what an unfinished transfer left.
 an older `nograb.so` passes it to phoenix, which answers nothing. `dsomod arb` sends no
 block without `arb` ([AWG.md](AWG.md)). phoenix's own USB path (`/dev/usb_tmc`) has no
 such check and is not changed.
+
+## Calls into phoenix (menuext.c)
+
+The Apps menu ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#how-apps-works)) calls two
+phoenix functions, on the UI thread, from the menu selection callback (as phoenix's own
+sub-menu items and Return items do):
+
+| Address | What it is | Size |
+|---|---|---|
+| `0x41e8c` | `menu_open(activity, menu id, sync)`: rebuilds the side menu from a menu resource, makes it phoenix's current menu, calls `sync(activity, id)`, shows it | 396 bytes |
+| `0x6ca50` | Utility's sync: writes the current Language, Sound and so on into Utility's items | 1776 bytes |
+
+Before the first call, an FNV-1a 32 hash of each whole function (code and literal pool)
+must match phoenix 20250418's (`0x665e670a`, `0xff893109`). If either differs, the Apps
+item is left out of Utility and nothing is called; the other menu items still work.
 
 ## Files phoenix is pointed to
 

@@ -20,8 +20,9 @@ Last updated for version 0.9.0 (not released yet).
 | Feature | Where in the UI | Emulator | Real scope | Package |
 |---|---|---|---|---|
 | dsomod items in phoenix menus (`menu.d`) | phoenix side menus | yes (Utility) | not yet | 60-dsomod |
+| Utility → `Apps`: one side menu with Logic Analyzer, Bode Plot, Harmonics, Logger, Log Every, Quick Save, dsomod and phoenix's Return ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#the-apps-menu)) | Utility, page 2 | yes | not yet | 60-dsomod |
 | Utility → `dsomod` (open the dsomod menu) | Utility, page 2 | yes | not yet | 60-dsomod |
-| Utility → `USB Devices` (one-line list, USB error count) | Utility, page 2 | yes | not yet | 60-dsomod |
+| Utility → `USB Devices` (one-line list, USB error count) | Utility, page 3 | yes | not yet | 60-dsomod |
 | Utility → `Flash Health` (NAND bad blocks, ECC errors, erase counts) | Utility, page 3 | yes (the emulated NAND has no errors) | not yet | 60-dsomod |
 | Utility → `Gen Cal` (generator calibration, file and EEPROM agree) | Utility, page 3 | yes | not yet | 60-dsomod |
 | Utility → `Network` Off/On | Utility, page 3 | yes | not yet | 70-network |
@@ -48,7 +49,7 @@ Last updated for version 0.9.0 (not released yet).
 | Web page: live screen, keys, settings | `http://<scope>/` | yes | **yes** (DSO2D15, before the color fix) | 70-network |
 | SCPI over the network, port 5025 | network | yes | not yet | 60-dsomod + 70-network |
 | Fast measurements (`#MEAS`) for the web page | web page → Measure | yes | not yet | 60-dsomod + 70-network |
-| Utility → `Time Sync` (NTP now, result as a message) | Utility, page 3 | yes | not yet | 70-network |
+| Utility → `Time Sync` (NTP now, result as a message) | Utility, page 4 | yes | not yet | 70-network |
 | Time from NTP (`NTP=1`, `TIMEZONE`, every 6 h) | `dsomod_wifi.txt`; automatic | yes (local test server; `pool.ntp.org` through QEMU) | not yet | 60-dsomod + 70-network |
 | mDNS: `<hostname>.local`, web/SSH/SCPI announced | automatic with the network; `MDNS=0` | yes (unicast queries from the host) | not yet | 70-network |
 | USB keyboard and mouse work the front panel | front USB port; `USB_KEYS=0`, `usbkeys.conf` | yes (QEMU usb-kbd, usb-mouse) | not yet | 60-dsomod |
@@ -83,12 +84,13 @@ Last updated for version 0.9.0 (not released yet).
 
 **dsomod items in phoenix menus.** The mechanism is in
 [NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md).
-* Firmware: uses exported libanolis functions only.
+* Firmware: uses exported libanolis functions only; the Apps menu also calls two phoenix
+  functions (`menu_open`, Utility's sync), each checked by a hash of its code first.
 * Limits: only `utility_menu.xml` is tested; commands must end within 3 s and print one
   line.
 * Fallback: anything unexpected leaves that menu stock, and `NATIVE_MENU=0` turns it all
   off.
-* Test: `emu/suniv/tests/native_menu.py`.
+* Test: `emu/suniv/tests/native_menu.py`; the Apps menu: `emu/suniv/tests/apps_menu.py`.
 
 **USB Devices.** Reads `/sys/bus/usb/devices` and lists the devices, but not hubs'
 interfaces or root hubs. With a PC on the device port the controller is in device mode
@@ -418,7 +420,7 @@ emulator yet: the features were tested with development builds copied in.
 |---|---|---|
 | Plugin system | plugins with a manifest, versions, requirements, menu items, events, SCPI commands, measurements and web parts; lists in the dsomod menu and on the web page ([PLUGINS.md](PLUGINS.md); experimental) | isolation (their programs run as root, their scripts with the web login), signatures, tests on a real scope |
 | Shared state | choice items read and show `KEY=VALUE` setting files | change notification while a menu is open |
-| Firmware signatures | code and data checked before each fixed-address hook (colors, SCPI); menus use only exported functions | one manifest of all checks, a startup report |
+| Firmware signatures | code and data checked before each fixed-address hook (colors, SCPI, the Apps menu's two calls); other menu items use only exported functions | one manifest of all checks, a startup report |
 | Security | web: Basic auth, new password required before first use, `X-DSO: 1` header required on POST, a wait after 5 wrong passwords; SSH: `root` by key only, `admin` without a password until one is set ([SECURITY.md](SECURITY.md)) | network SCPI has no password (as on LAN instruments); no firewall (the kernel has no netfilter); plain HTTP |
 | Backup and recovery | full backup package; guided restore package (settings, identity, calibration, EEPROM, `/dso`, kernel); FEL recovery documented; kernel backup before flashing; NAND health (Utility → Flash Health) | restoring the root file system or the boot partitions without FEL; neither package tested on a real scope |
 | Web analysis | live screen, keys, measurements, the record (`/api/wave`), the Analyzer, Arb and Logic tabs, a Python SDK | a logger in the browser; a live (repeating) logic view; tests on a real scope |
