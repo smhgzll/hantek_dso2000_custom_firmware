@@ -560,7 +560,11 @@ whether the front port supplies enough current for the dongle.
 
 ### Recovery (if the new kernel does not boot)
 
-Only the kernel partition changes, so a full restore is not needed, and the serial number/model data is not affected:
+Only the kernel partition changes, so a full restore is not needed, and the serial number/model data is not affected.
+
+If you can open the case and have a 3.3 V serial adapter, first boot the kernel that `dsomod kernel flash` kept in the
+partition's upper 3 MiB from U-Boot's prompt, and install a kernel package from it
+([RECOVERY.md](../../../docs/RECOVERY.md#booting-the-kept-kernel); not tried on a real scope). Otherwise FEL:
 
 1. Front USB port empty, back USB port → PC. Power on while holding the key given in Hantek's document, and release it after 2 s (the screen stays dark = FEL mode).
    Drivers: `resources/community/Hantek DSO2x1x/Firmware/FEL_Fastboot Driver/` (Windows); on Linux, `sunxi-tools` + `fastboot`.
