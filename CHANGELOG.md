@@ -98,6 +98,35 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
 * **Network sign**: while the scope is on Wi-Fi, its own access point or a wired/USB
   network, a small sign next to the USB sign in the bottom bar (Wi-Fi arcs by signal
   strength; a green dot when there is a default route). With or without a theme.
+* **Apps menu**: Utility → **Apps** (page 2) opens one side menu with Logic Analyzer, Bode
+  Plot, Harmonics, Logger, Log Every, Quick Save and dsomod, and phoenix's Return. phoenix
+  keeps running behind it, and its menu keys and page memory work as in its own
+  sub-menus. A `.menu` file can add items with `menu = apps`. With a phoenix build whose
+  menu functions do not match, the item is left out (the log says why). USB Devices and
+  Time Sync each move one Utility page later. See
+  [docs/NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md#the-apps-menu).
+* **Network access list**: `NET_ALLOW=` in `dsomod_wifi.txt` (IPv4 addresses and
+  `a.b.c.d/N` blocks, up to 32) limits who reaches the web page and SCPI over TCP;
+  connections from other addresses are closed before anything is read. Empty means
+  everyone; the scope itself is always allowed; a list with no valid entry allows only
+  the scope. `dsomod net-allow`; the Info tab and `/api/status` show the list. See
+  [docs/SECURITY.md](docs/SECURITY.md#who-may-connect-net_allow).
+* **SCPI password** for port 5025: Utility → **SCPI Password** (Off, Web Login, or Own: a
+  new random password shown on the screen for 60 s), `dsomod scpi-password`. A connection
+  starts locked until `:SYSTem:PASSword "pw"`; wrong passwords are slowed down and lock
+  the address out for a while. An own password is kept only as a hash. The Python SDK's
+  `ScpiSocket` sends it. See [docs/SECURITY.md](docs/SECURITY.md#scpi-over-tcp-password).
+* **The web page's Logger tab**: log the scope's measurements from the browser (0.5 to
+  60 s), with a chart, per-column statistics, CSV and PNG; beside the scope's own logger.
+  See [docs/WEB_ANALYZER.md](docs/WEB_ANALYZER.md#the-logger-tab).
+* **Live view in the Logic tab**: capture, decode and draw again and again with the page's
+  settings and trigger, with the capture rate and the dead time (scope, network,
+  browser) shown. See [docs/WEB_ANALYZER.md](docs/WEB_ANALYZER.md#the-logic-tab-live-view).
+* [docs/RECOVERY.md](docs/RECOVERY.md): every known way the scope could be left
+  unbootable or in a loop, and what helps in each case.
+* Emulator: the U-Boot step shows the logo stored in the flash image (NAND 0x200000) for
+  the first seconds of a boot, as the scope does. `run.sh` `QEMU_BIN=` runs another QEMU
+  build.
 
 ### Fixed
 

@@ -48,6 +48,8 @@ Last updated for version 0.9.0 (not released yet).
 | SSH (dropbear, key or password) | network | yes | not yet | 70-network |
 | Web page: live screen, keys, settings | `http://<scope>/` | yes | **yes** (DSO2D15, before the color fix) | 70-network |
 | SCPI over the network, port 5025 | network | yes | not yet | 60-dsomod + 70-network |
+| Utility → `SCPI Password` (Off, Web Login, Own) for port 5025 ([SECURITY.md](SECURITY.md#scpi-over-tcp-password)) | Utility, page 3; `dsomod scpi-password` | yes (`tests/platform/scpi_auth_test.py`) | not yet | 60-dsomod |
+| `NET_ALLOW`: who may reach the web page and SCPI over TCP ([SECURITY.md](SECURITY.md#who-may-connect-net_allow)) | `dsomod_wifi.txt`; `dsomod net-allow`; web Info tab | yes | not yet | 60-dsomod + 70-network |
 | Fast measurements (`#MEAS`) for the web page | web page → Measure | yes | not yet | 60-dsomod + 70-network |
 | Utility → `Time Sync` (NTP now, result as a message) | Utility, page 4 | yes | not yet | 70-network |
 | Time from NTP (`NTP=1`, `TIMEZONE`, every 6 h) | `dsomod_wifi.txt`; automatic | yes (local test server; `pool.ntp.org` through QEMU) | not yet | 60-dsomod + 70-network |
@@ -421,9 +423,9 @@ emulator yet: the features were tested with development builds copied in.
 | Plugin system | plugins with a manifest, versions, requirements, menu items, events, SCPI commands, measurements and web parts; lists in the dsomod menu and on the web page ([PLUGINS.md](PLUGINS.md); experimental) | isolation (their programs run as root, their scripts with the web login), signatures, tests on a real scope |
 | Shared state | choice items read and show `KEY=VALUE` setting files | change notification while a menu is open |
 | Firmware signatures | code and data checked before each fixed-address hook (colors, SCPI, the Apps menu's two calls); other menu items use only exported functions | one manifest of all checks, a startup report |
-| Security | web: Basic auth, new password required before first use, `X-DSO: 1` header required on POST, a wait after 5 wrong passwords; SSH: `root` by key only, `admin` without a password until one is set ([SECURITY.md](SECURITY.md)) | network SCPI has no password (as on LAN instruments); no firewall (the kernel has no netfilter); plain HTTP |
+| Security | web: Basic auth, new password required before first use, `X-DSO: 1` header required on POST, a wait after 5 wrong passwords; SSH: `root` by key only, `admin` without a password until one is set; SCPI over TCP: an optional password with lock-out; an address list for the web page and SCPI (`NET_ALLOW`) ([SECURITY.md](SECURITY.md)) | no firewall (the kernel has no netfilter; `NET_ALLOW` covers dsomod's own services only); plain HTTP |
 | Backup and recovery | full backup package; guided restore package (settings, identity, calibration, EEPROM, `/dso`, kernel); FEL recovery documented; kernel backup before flashing; NAND health (Utility → Flash Health) | restoring the root file system or the boot partitions without FEL; neither package tested on a real scope |
-| Web analysis | live screen, keys, measurements, the record (`/api/wave`), the Analyzer, Arb and Logic tabs, a Python SDK | a logger in the browser; a live (repeating) logic view; tests on a real scope |
+| Web analysis | live screen, keys, measurements, the record (`/api/wave`), the Analyzer, Arb, Logic (with a live view) and Logger tabs, a Python SDK (with `ScpiSocket`) | tests on a real scope |
 
 ## Not started
 
