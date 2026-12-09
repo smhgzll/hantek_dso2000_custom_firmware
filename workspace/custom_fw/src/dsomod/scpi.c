@@ -529,6 +529,23 @@ int scpi_net_filter(const char *cmd, size_t len, char **ans, size_t *an)
 }
 
 /* ------------------------------------------------------------- command */
+#define SHOWN_TITLE "SCPI password (shown for 60 s)"
+
+/* a password still on screen is no longer the one in use: take it away,
+ * and its text out of the shared overlay file too */
+static void hide_shown(void)
+{
+    ovl_t *o = ovl_map();
+    if (!o) return;
+    ovl_panel_t *p = &o->panel[OVL_P_USER];
+    if (strncmp(p->line[0].text, SHOWN_TITLE, sizeof SHOWN_TITLE - 1)) return;
+    p = ovl_begin(o, OVL_P_USER);
+    uint32_t seq = p->seq;
+    memset(p, 0, sizeof *p);
+    p->seq = seq;
+    ovl_end(o, OVL_P_USER);
+}
+
 static int show_once(const char *pw)
 {
     ovl_t *o = ovl_map();
@@ -537,7 +554,7 @@ static int show_once(const char *pw)
     uint32_t seq = p->seq;
     memset(p, 0, sizeof *p);
     p->seq = seq;
-    ovl_line(p, 0, 0xf2c230, "SCPI password (shown for 60 s)");
+    ovl_line(p, 0, 0xf2c230, "%s", SHOWN_TITLE);
     ovl_line(p, 1, 0xd8dee9, "%s", pw);
     ovl_line(p, 2, 0x9aa5b1, ":SYSTem:PASSword \"%s\"", pw);
     p->corner = OVL_TC; p->box = OVL_BOX_DIM; p->ttl = 60;
@@ -571,6 +588,7 @@ int cmd_scpi_password(int argc, char **argv)
     }
     if (!strcmp(sub, "off")) {
         if (auth_save(SA_OFF, NULL)) { printf("cannot write %s\n", SCPI_AUTH_CONF); return 1; }
+        hide_shown();
         puts(menu ? "SCPI password off: anyone on the network" : "SCPI password: off");
         return 0;
     }
@@ -581,6 +599,7 @@ int cmd_scpi_password(int argc, char **argv)
             return 1;
         }
         if (auth_save(SA_WEB, NULL)) { printf("cannot write %s\n", SCPI_AUTH_CONF); return 1; }
+        hide_shown();
         puts(menu ? "SCPI password = web login password" : "SCPI password: the web page's login password");
         return 0;
     }
@@ -602,6 +621,7 @@ int cmd_scpi_password(int argc, char **argv)
         printf("cannot write %s\n", SCPI_AUTH_CONF);
         return 1;
     }
+    hide_shown();
     if (menu) {
         int shown = !show_once(pw);
         printf("SCPI password: %s%s\n", pw, shown ? " (on screen 60 s)" : "");

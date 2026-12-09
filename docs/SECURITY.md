@@ -56,7 +56,9 @@ before: anyone who can reach the port can control the scope, as on most LAN inst
 * **Stored as a hash.** An own password is kept only as a SHA-256 crypt hash (`$5$`, 5000
   rounds, random salt, as in `/etc/shadow`) in `/etc/dsomod/scpi_auth.conf` (mode 600).
   It cannot be shown again. The menu's Own choice therefore shows the new password once:
-  for 60 s at the top of the wave area and in the message line. A phoenix menu has no
+  for 60 s at the top of the wave area and in the message line. Choosing Off or Web
+  Login, or setting another password, takes it off the screen at once (and out of the
+  overlay file, `/tmp/dsomod-overlay`). A phoenix menu has no
   text entry, so the menu can only make a random one (10 characters from
   `23456789abcdefghjkmnpqrstuvwxyz`, about 49 bits). With Web Login nothing new is
   stored: the check reads the web page's password file.
