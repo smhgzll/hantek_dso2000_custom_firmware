@@ -2,8 +2,9 @@
 
 This page describes how the scope's Linux side talks to its FPGA: how the FPGA is loaded at
 boot, how the front panel keys and knobs reach Linux, and how phoenix (Hantek's scope
-application) reads and writes the FPGA's registers. It is written for dsomod developers and
-for anyone who wants to drive the hardware directly.
+application) reads and writes the FPGA's registers, with a map of every register phoenix uses.
+It ends with what is known about the bitstream and what dsomod relies on. It is written for
+dsomod developers and for anyone who wants to drive the hardware directly.
 
 > [!IMPORTANT]
 > Nothing on this page was tested on a real scope. Every fact carries one of these labels:
@@ -209,9 +210,9 @@ Source: code (sha256 prefixes of the files in Hantek's update packages).
 Packages before 2021-02-23 contain neither the configuration module nor the load script;
 how those firmwares loaded the FPGA is not visible in the packages.
 
-The FPGA reports its own version in read register 10 (see below). The bitstream files map to
-these versions (code: the packages' names and phoenix's display of the value; the values
-themselves were not read from a scope):
+The FPGA reports its own version in R 0x0a (see [Register map](#register-map)). The
+bitstream files map to these versions (code: the packages' names and phoenix's display of the
+value; the values themselves were not read from a scope):
 
 | FPGA version | Bitstream sha256 prefix | Packages |
 |---|---|---|
@@ -245,13 +246,362 @@ every transfer).
 | bulk write | `A9 ...` | none (DDS wave table) |
 
 Read and write registers are separate address spaces: write register 0x10 and read
-register 0x10 are unrelated. Wider values are two or four 16-bit registers in a row, low part
-first. phoenix keeps a copy of every value it wrote (the FPGA's write registers cannot be read
-back).
+register 0x10 are unrelated. Wider write values take two or three 16-bit registers in a row,
+low part first; wide reads are described under [Conventions](#conventions). phoenix keeps a
+copy of every value it wrote (the FPGA's write registers cannot be read back).
 
 Bulk reads come in pieces of 4000 data bytes (4016 with the header). This fits spidev's
 default 4096-byte buffer (inferred; log: the 2021 strace shows 4016-byte transfers). The bulk
 opcodes are `A1` (normal memory), `A2` (deep memory), `A3` (compressed result), `A5` (start
 compression) and `A7` (display record).
 
-The register map follows in the next revision of this page.
+## Register map
+
+Source: code (phoenix 20250418), unless a line says otherwise. The function addresses let
+anyone check a fact against the binary; the names in the text are dsomod's descriptions, not
+Hantek's.
+
+### Conventions
+
+- **W 0x2c** is write register 0x2c, **R 0x0d** is read register 0x0d (code).
+- Write registers are 16 bits wide. "W 0x24, 32 bits" means W 0x24 holds the low half and
+  W 0x25 the high half; 48-bit values take three registers the same way (code).
+- phoenix reads 16, 32 or 48 bits from one read address in one transfer of 4, 6 or 8 bytes,
+  low byte first (code: `0xbf3f0`, `0xbf43c`, `0xbf4a4`). The counters at R 0x04 and R 0x05
+  are both read as 32 bits, so a wide read does not simply continue into the next 16-bit
+  register (inferred).
+- phoenix keeps the last value written to each register in a table at `0x9bffac`, two bytes
+  per register, and changes fields with a read-modify-write helper (`0xbf650`): new value =
+  (old value with the mask bits cleared) OR the new bits. The new bits are not masked, so a
+  setter whose mask does not cover its own bits leaves stale bits behind (code; the cases are
+  listed under [Defects](#defects-in-phoenixs-fpga-layer)).
+- The FPGA clock is 125 MHz (code: `0xc32ac` returns 125 000 000). "Cycles" on this page are
+  8 ns. phoenix holds times in picoseconds and converts them with this clock (code).
+- Samples are 8-bit codes with 0x80 at the screen centre; phoenix writes levels and offsets as
+  value + 0x80 (code).
+- The library is written for four channels; the DSO2000 has two. CH3 and CH4 registers are only
+  written with defaults or by functions that nothing calls (code). Some 4-channel read
+  addresses coincide with 2-channel ones (see the read table).
+
+### Status: R 0x0d
+
+| Bit | Meaning | Read by | Source |
+|---|---|---|---|
+| 0 | triggered | `0xb5f50`: `:TRIGger:STATus?`, the run-state badge, the capture loop | code |
+| 1 | capture complete, data ready | `0xb6004`: polled by the capture loop after each start | code |
+| 2-4 | position of the trigger inside an 8-sample word; phoenix adds it to the read start | `0xb602c` | code |
+| 5 | compression done | `0xc061c`, polled after W 0x7e | code |
+| 6 | shown as "adc pll ok" by a self test | `0xc0060` | code |
+| 7-10 | capture state: 1, 2 or more than 2 | `0xb5f74`, `0xb5fa4`, `0xb5fd4` | code |
+| 7-10 | 1 = filling the pre-trigger part, 2 = waiting for the trigger, more = after the trigger | | inferred from how phoenix uses the values |
+| 11 | shown as "fpga pll ok" by a self test | `0xc00a8` | code |
+| 13 | read inverted into every frame (`0xb7d74`); meaning unknown | | code |
+| 14 | 0 = the board samples at up to 1 GSa/s, 1 = at up to 500 MSa/s | `0xb6054`: maximum rate, calibration, offsets | code; meaning inferred from the rate rule |
+| 15 | read by `0xc00f0`, which nothing calls | | code |
+
+The capture loop itself (start, poll, read, pacing) is described in
+[ACQUISITION.md](ACQUISITION.md).
+
+### Other read registers
+
+| Address | Bits | Meaning | Function | Source |
+|---|---|---|---|---|
+| R 0x00 | 64 | 8 bytes, stored with every record as 8 samples (byte − 0x80) | `0xb7bf0` | code |
+| R 0x00 | | the samples of the 8-sample word at the trigger | | inferred |
+| R 0x04, R 0x06 | 32 | frequency of CH1, CH2 in Hz (R 0x08, R 0x0a for CH3, CH4) | `0xbfa10`: `:MEASure:CHANnel<n>:FREQ?`, the on-screen counter, the DVM | code |
+| R 0x05, R 0x07 | 32 | the value of `:MEASure:COUNter?` for CH1, CH2 (R 0x09, R 0x0b for CH3, CH4) | `0xbfaac` | code |
+| R 0x08, R 0x09 | 16 | CH1, CH2 extremes: maximum in the high byte, minimum in the low byte | `0xb79a8`: autoset, self test | code |
+| R 0x0a | 16 | FPGA version (see [Versions](#versions)) | `0xc0040` | code |
+| R 0x0e, R 0x0f | 16 | positions in the small capture ring, in units of 8 samples; phoenix computes the record's start from them | `0xb93e4`, `0xb50dc` | code |
+| R 0x10, R 0x15 | 32 | CH1, CH2 sum: mean code = value ÷ 16 777 728 | `0xb7da8`, `0xb7e20`: DVM, self calibration | code |
+| R 0x12, R 0x17 | 48 | CH1, CH2 sum of squares: RMS code = √(value ÷ 8 388 864) | `0xb7ddc`, `0xb7e54`: DVM | code |
+| R 0x10 to R 0x17 | | the divisors are the number of samples summed | | inferred |
+| R 0x11 | 16 | returns what was written to W 0x1e (a self test writes 0x5a5a and expects it back: "fpga ok") | `0xc0010`, `0xb4e60` | code |
+| R 0x1a | 32 | trigger address in the deep memory (24 bits used) | `0xb881c`, `0xb93e4` | code |
+| R 0x1c | 32 | end address in the deep memory (24 bits used); the deep memory is an 8 MiB ring | `0xb881c`, `0xb93e4`, `0xba47c` | code |
+| R 0x1e | 16 | running count of decoded bus events (at most 0x1fff); phoenix reads each new event as 8 bytes with bulk `A2` | `0xb82b0` | code |
+| R 0x20, R 0x23 | 48 | CH1, CH2: phoenix shows 10⁹ ÷ (8 × value) Hz in the DVM | `0xb7ce4` | code |
+| R 0x20, R 0x23 | | a signal period in 8 ns cycles | | inferred |
+| R 0x32 to R 0x35 | 16 | one per channel (CH2 0x32, CH1 0x33, CH3 0x34, CH4 0x35), read by `0xc0208`, which nothing calls | | code |
+
+The 4-channel readers of R 0x08 and R 0x0a (counters of CH3 and CH4) collide with the extremes
+and the version; on a two-channel scope phoenix never asks for them (inferred). Bulk read
+formats and the read paths per memory depth are in [The register port](#the-register-port) and
+[ACQUISITION.md](ACQUISITION.md).
+
+### Acquisition: write registers
+
+All are written by `dso_acq_control` (`0xb61f8`) unless another function is named.
+
+| Register | Bits | Meaning | Source |
+|---|---|---|---|
+| W 0x00 | 0-1 | 0, 1, 2, 3 for 8, 4, 2, 1 samples per 125 MHz clock over all channels on: rate × channels ÷ 125 MSa/s | code |
+| W 0x00 | 0-1 | the number of ADC lanes in use | inferred |
+| W 0x00 | 2, 3 | CH1 on, CH2 on | code |
+| W 0x00 | 6 | written only with deep memory: 1 when one channel is on and the rate is not 250 MSa/s, else 0; meaning unknown | code |
+| W 0x00 | 7 | Utility → Sound on (`0xba4e4`) | code |
+| W 0x00 | 8 | deep memory: 1 when the depth is more than 40 000 points | code |
+| W 0x00 | 11 | set and cleared by autoset (`0xba500`) | code |
+| W 0x00 | 12 | generator output on (`0x78464`) | code |
+| W 0x01 | 0-7 | four 2-bit fields, one per ADC lane group; each channel sets the fields of its groups (`0xb752c`): 0 = Normal or Average, 1 = Peak, 2 = High Res; phoenix also writes 2 when the channel's volts/div index reads 0 (which setting that is was not checked) | code |
+| W 0x01 | 0-7 | 1 = peak detection and 2 = a smoothing filter in the FPGA | inferred |
+| W 0x01 | 8-15 | three fields (bits 8-9, 10-12, 13-15) chosen from the ratio of the maximum rate to the rate (thresholds 2, 4, 8, 16), the channels on and R 0x0d bit 14 | code |
+| W 0x01 | 13-15 | 7 below ratio 2, then 0, 1, 2, 3 for ratios 2-4, 4-8, 8-16, 16 and more: the decimation stage | inferred |
+| W 0x02 | 32 bits | rate divider: 250 MHz ÷ rate, truncated (0 at 500 MSa/s and 1 GSa/s); the FPGA versions in all known packages get this form. Older versions (low byte up to 0x12) get 125 MHz ÷ rate − 1 | code |
+| W 0x0d | 48 bits | pre-trigger time in cycles: (samples before the trigger + 16) × 125 MHz ÷ rate | code |
+| W 0x10 | 48 bits | post-trigger time in cycles: samples after the trigger × 125 MHz ÷ rate | code |
+| W 0x0d, W 0x10 | | phoenix splits the record at its middle and moves the split by the horizontal position; roll mode writes neither | code |
+| W 0x2c | 0 | 1 for sweep Auto, 0 for Normal and Single (`0xb4eb8`) | code |
+| W 0x2c | 1-2 | 1 = roll, 2 = scan, 0 = normal capture | code |
+| W 0x2c | 3 | bus decode on (`0xbda24`) | code |
+| W 0x2c | 4 | bus event list on, together with W 0x3b bit 0 (`0xbda44`, `0xb7f58`) | code |
+| W 0x2c | 5-15 | decode type (`0xbeb1c`) | code |
+| W 0x2e | 16 | a self test writes R 0x0e − 16 here before a bulk read (`0xb7850`); meaning unknown | code |
+| W 0x7d | 16 | compression window: 2k − 1, where k = (samples in the screen window) ÷ 4000; written only when the window holds more than 4000 samples (`0xb4ea8`) | code |
+| W 0x7e | 16 | written before each compressed read: window length ÷ the read's ratio (`0xc060c`) | code |
+| W 0x7f | 16 | start a capture; phoenix sends its stored copy of the register, which nothing else changes (`0xb5f44`) | code |
+
+### Trigger
+
+**Common registers.**
+
+| Register | Bits | Meaning | Source |
+|---|---|---|---|
+| W 0x2f | 0-7 | trigger type (`0xbda80`): 0 edge, 1 pulse, 2 video, 3 slope, 4 timeout, 5 window, 6 pattern, 7 interval, 8 runt, 9 UART, 10 LIN, 11 CAN, 12 SPI, 13 I²C | code |
+| W 0x2f | 0-7 | 0x80 for Force (phoenix's type 14) | code |
+| W 0x1f | 2-4 | trigger source (`0xbdc7c`): 0 CH1, 1 CH2, 2 EXT, 3 AC line, 4 CH3, 5 CH4 | code |
+| W 0x1f | 5-6 | edge slope (`0xbdd68`): 0 rising, 1 falling, 2 either | code |
+| W 0x1f | 5 | polarity or slope of the pulse, interval and other types (`0xbda10`, `0xbe0f4`, `0xbe178`) | code |
+| W 0x1f | 7-9 | second source, the data line of two-wire buses (`0xbea08`) | code |
+| W 0x1f | 8-9 | three setters write 0, 1 or 2 here; nothing calls them (`0xbfb6c`, `0xbfb88`, `0xbfba4`) | code |
+| W 0x1f | 12 | 1 when the source is CH1 or CH2 and that channel is off; meaning unknown (`0x49cac`) | code |
+| W 0x1f | 13-15 | decode source (`0xbeaf4`) and decode polarity (bits 14-15, `0xbeb08`) | code |
+| W 0x0a | 32 bits | holdoff in cycles, minus 1 (`0xbdbfc`) | code |
+| W 0x13, W 0x14 | 16 each | CH1 level (`0xbe6fc`): with L = level + 0x80 and hysteresis h, W 0x13 = (L − h) + L × 256 and W 0x14 = L + (L + h) × 256, each byte limited to 0..255 | code |
+| W 0x15, W 0x16 | 16 each | the same for CH2 | code |
+| W 0x13 to W 0x16 | | h comes from a table at `0xc9d3c` by the channel's volts/div step: 25, 23, 25, 15, 15, 15, 15, 7, 15 codes for steps 0 to 8, and 7 above | code |
+| W 0x13 to W 0x16 | | the two-level setter (`0xbdcb8`, used by the window trigger and other two-level types) takes levels A and B: W 0x14 = A + (A + h) × 256 and W 0x13 = (B − h) + B × 256 | code |
+| W 0x13 to W 0x16 | | A is the upper level and B the lower one | inferred |
+
+There is no level register for EXT and AC line: the EXT input is a 0 to 3.3 V logic input
+(code: phoenix's message about it). Choosing EXT also switches bits 14-15 of the front-end
+word W 0x7a to 00 (11 for every other source); on generator models phoenix turns the generator
+off first. The EXT input and the generator most likely share one connector (inferred). There is
+no trigger output register and no pass/fail output: `:MASK:OUTPut` only sets a flag in phoenix
+(code).
+
+**Pulse, timeout and interval.** W 0x04 (32 bits) = the time in ns; W 0x06 (32 bits) = the time
+× 1.05; W 0x08 (32 bits) = the time × 0.95 (code: `0xbd7e8`). W 0x1d bits 0-1 = the condition
+(`0xbd9b0`); the SCPI choices are equal, not equal, greater and less (code), and the order of the
+codes most likely follows them (inferred).
+
+**Video.** W 0x0c (`0xbde00`, `0xbdde0`), code:
+
+- bits 0-10: the line, converted by phoenix from the line number to the FPGA's own count for
+  each standard (525 or 625 lines); fixed values for the field modes.
+- bits 11-13: mode, 0 all lines, 1 one line, 2 field 1, 3 field 2, 4 all fields (the SCPI
+  order).
+- bit 14: polarity. See [Defects](#defects-in-phoenixs-fpga-layer).
+
+**Pattern.** W 0x1c bits 0-11: a 3-bit code per channel, CH1 in bits 0-2 (`0xbe228`); bit 12: a
+mode flag (`0xbe208`) (code). phoenix's menu offers two codes per channel, but its SCPI command
+takes six (code, see `workspace/custom_fw/src/dsomod/trig.c`); whether the FPGA acts on the edge
+codes is unknown.
+
+**UART** (code):
+
+| Register | Meaning |
+|---|---|
+| W 0x20, 32 bits | bit time: 125 MHz ÷ baud − 1 (`0xbd8f0`) |
+| W 0x22 | always 0x8442, written with the baud rate and the data width; meaning unknown |
+| W 0x23 | data value, 9 bits (`0xbe388`) |
+| W 0x26 bits 0-3 | data bits − 1, or data bits when a parity bit follows (`0xbe2dc`) |
+| W 0x26 bits 4-7 | data bits − 1 |
+| W 0x26 bits 8-9 | parity: 0, 1 or 2 (`0xbe29c`) |
+| W 0x26 bits 10-11 | data comparison: 0, 3, 1 or 2 for phoenix's choices 0 to 3 (`0xbe388`) |
+| W 0x26 bits 12-15 | condition: 0 to 3, 5 to 7, 8 (`0xbe420`) |
+
+**LIN** (code): W 0x28 bits 0-5 = ID, bits 6-9 = condition 0 to 5 (`0xbe788`, `0xbe7a4`);
+W 0x20 = bit time as for UART; W 0x32 (32 bits) = 13 bit times in cycles (125 MHz × 13 ÷ baud,
+`0xbe734`). 13 bits is the length of a LIN break (inferred).
+
+**CAN** (code): W 0x2a (32 bits) = ID; W 0x29 bits 0-3 = data length, bits 4-7 = condition 0 to
+5 or 8 (`0xbe5ac`, `0xbe5c4`, `0xbe5e4`); W 0x20 = bit time; W 0x32 (32 bits) = 11 bit times in
+cycles, minus 1 (`0xbe54c`).
+
+**SPI** (code): W 0x30 (32 bits) = data; W 0x37 (32 bits) = mask; W 0x36 bits 0-4 = width − 1
+for widths 4, 8, 16, 32 (`0xbe93c`); W 0x32 (32 bits) = timeout in cycles (`0xbe9d4`). A setter
+that nothing calls writes W 0x30 and a byte mask to W 0x34 (`0xbd930`).
+
+**I²C** (code): W 0x35 bits 0-6 = address, bits 7-9 = condition 0 to 5 (`0xbea48`, `0xbea64`).
+
+**Bus decode** (code): W 0x3c (32 bits) = bit time, 125 MHz ÷ baud − 1 (`0xbeb30`); W 0x2c
+bits 3-15 as above; W 0x3b bit 0 = event list (`0xbda44`, `0xba47c`).
+
+### Front end
+
+The relays and gain switches are set through one FPGA register (code); the FPGA most likely
+drives them from its pins (inferred).
+
+**W 0x7a, the front-end word** (code: `0xc3580` and the setters after it):
+
+| Bits (CH1 / CH2) | Meaning |
+|---|---|
+| 0 / 8 | bandwidth limit on |
+| 1 / 9 | input attenuator: on for the five least sensitive volts/div steps, and for GND coupling |
+| (all) | a channel that is off gets the settings of the least sensitive step |
+| 2 / 10 | coupling: 1 = DC, 0 = AC |
+| 3-5 / 11-13 | gain code from a table of 14 volts/div steps at `0xdaa90`; 7 for GND coupling |
+| 6 / 7 | 0 only for volts/div index 2, else 1; 2 is the lowest index phoenix sets, so most likely the most sensitive step (inferred) |
+| 14-15 | 00 when the trigger source is EXT, 11 otherwise and when the generator is switched on |
+
+phoenix waits 5 ms after each gain change (code).
+
+**Offsets and calibration** (code):
+
+| Register | Meaning |
+|---|---|
+| W 0x73, W 0x72, W 0x74, W 0x75 | offset DAC of CH1, CH2, CH3, CH4, 16 bits (`0xc0174`); phoenix waits 5 ms after each write |
+| W 0x27, W 0x3e | CH1, CH2: bits 4-15 = the channel's position + 0x80 (`0xb7c90`, on every offset change); bit 0 = 0 when the DVM type is 1, else 1 (`0xb7c30`) |
+| W 0x40 to W 0x43 | digital gain of CH1 to CH4: 0x400 = 1.0, or 0x8000 = 1.0 when the FPGA version is 0x40xx (`0xbb7ec`, `0xbb774`) |
+| W 0x44, W 0x46, W 0x48, W 0x4a | 32 bits each, CH1 to CH4: an offset term, gain × offset correction, stored as a 25-bit two's complement number |
+| W 0x7b, W 0x7c | a second copy of the CH1, CH2 gain; also set by `:PRIVate:TEST:CH<n>_FACTOR` (`0xbbafc`, `0xbbb0c`) |
+| W 0x3f | 0x8000 when the DVM starts (`0x6d514`); calibration and test routines write other values (`0xb7cd8`, 15 callers); meaning unknown |
+| W 0x24, 32 bits | the DVM's gate time in cycles: 1000 ms → 125 000 000 (`0xbf9a0`) |
+| W 0x1b | 0 when the DVM starts (`0xbf9dc`); meaning unknown |
+
+### Signal generator (DDS)
+
+Written by `dds_hw_apply` (`0x78464`) and `dds_hw_load_wave` (`0x77bbc`) on generator models
+(code):
+
+| Register | Meaning |
+|---|---|
+| W 0x00 bit 12 | output on |
+| W 0x50 bits 0-1 | 0 when the output is on; off writes 1 and then 3 (`0xbc640`) |
+| W 0x51 bits 0-2 | run mode, codes 2 to 7 from phoenix's continuous, modulation, sweep and burst settings (`0x75a48`) |
+| W 0x51 bits 3-5 | a second mode field (`0xbc750`) |
+| W 0x51 bit 6 | set, then cleared 50 µs later, by the generator menu and `:DDS:BURSt:TRIGger` (`0xbc8e8`); a manual burst trigger (inferred) |
+| W 0x52, 48 bits | frequency word: frequency in Hz × 1 407 374 (`0xbc6d0`) |
+| W 0x4c, 48 bits | a second frequency word with the same scale (`0x75b7c`); used by modulation or sweep (inferred) |
+| W 0x4f | burst count − 1 (`0xbc8dc`) |
+| W 0x56 | 1 before a wave table is sent, 0 after it (`0xbc6ac`, `0xbc6b8`) |
+| W 0x57 | amplitude: (Vpp ÷ 2) ÷ 3.5 V × 2048 × a calibration factor; 0 for wave type 5 (`0x759b8`) |
+| W 0x58, 32 bits | offset: offset ÷ 3.5 V × 2048 × a calibration factor, plus a calibration term (`0x75914`) |
+| W 0x5a to W 0x5c | duty cycle and symmetry: duty % ÷ 100 × 1023 in W 0x5a, and a derived value in W 0x5b/0x5c (`0x75be8`, `0xbc7a0`, `0xbc850`) |
+| W 0x5d, 32 bits, and W 0x5f | table length or step values for arbitrary waves (`0xbc8b4`, `0xbc8a8`) |
+| bulk `A9` | wave table, 4096 points per transfer (`0x77bbc`) |
+
+1 407 374 is 2⁴⁸ ÷ 200 MHz rounded down: a 48-bit phase accumulator clocked at 200 MHz
+(inferred). The wave table points are 12-bit values (inferred: phoenix computes them in the
+range ±2047).
+
+### Beeper
+
+The frame `A4 00 00` (3 bytes, no register) beeps once (code: `0xbf3bc`, called for the key
+tone and by the hardware test). W 0x00 bit 7 follows the Sound setting (code); whether the FPGA
+gates the beeper with it is unknown.
+
+### Self test
+
+A routine at `0x9da60` (no caller found, code) runs: the echo test (W 0x1e = 0x5a5a, then
+R 0x11, "fpga ok"), R 0x0d bit 6 ("adc pll ok"), R 0x0d bit 11 ("fpga pll ok"), then an ADC
+test (`0xb7850`): it writes test patterns 0x55 and 0xaa for the ADC, resets W 0x40 to W 0x4b,
+starts a capture, waits up to 10 s for data, and expects the extremes near 0xaa and 0x55. The
+pattern writes go to a routine that only acts on device number 3 and are sent with 0 and 1, so
+they reach nothing (code); on a real scope this test would most likely fail (inferred).
+
+### Defects in phoenix's FPGA layer
+
+All from the code; their effect on a real scope is unknown.
+
+- **Video polarity** (`0xbdde0`) writes bit 14 of W 0x0c with the mask of bits 11-13: it clears
+  the mode field, and bit 14, once set, is never cleared.
+- **Decode source and polarity** (`0xbeaf4`, `0xbeb08`) overlap in W 0x1f (bits 13-15 and
+  14-15), and each clears only its lowest bit before setting the field.
+- **Pattern** (`0xbe228`) writes 12 bits with an 11-bit mask: CH4's top bit is never cleared
+  (no effect on two channels).
+- **Burst** (`0x75a48`) writes 1 999 999 999 as the burst count; W 0x4f is 16 bits, so 0x93ff
+  is sent.
+- **ADC set-up** (`0xc3114`, `0xc31a4`, `0xc31e8`) sends nothing (see Self test).
+- **Configuration driver**: a missing bitstream file makes the kernel use a null pointer (see
+  [spi-fpga-tn652.ko](#spi-fpga-tn652ko)).
+
+### GPIO
+
+phoenix drives GPIO 135 (the FPGA chip select) and reads GPIO 139 (PE11) in its USB device mode
+check (`0x94738`) (code). GPIO 0 (USB board power) is set by the shell script
+`usb_bord_mount.sh`, not by phoenix (code). A function that nothing calls (`0xbc9ec`) writes
+GPIOs 0xc05, 0xc07 and 0xc09, which do not exist on this SoC (code); it comes from another
+product (inferred).
+
+### Unused registers
+
+No function that Ghidra finds in phoenix 20250418 writes 0x17 to 0x1a, 0x2d, 0x39, 0x3a, 0x55
+or 0x60 to 0x71 (code: a scan of every register access). W 0x76 to W 0x79 (one per channel) are
+written only by a function that nothing calls (`0xc04b0`). Read registers that phoenix never
+reads cannot be found from the code.
+
+## The bitstream
+
+What the header of `psram_board_test.fs.bin` (2025-04-18 package) says (code: read with a
+small script that prints only the header's commands; nothing was changed or copied):
+
+- The device is a Gowin GW2A-18: the header's IDCODE is `0x0000081B` (GW2A-18 and GW2A-18C share
+  it).
+- The configuration options word is 0, so the file is not compressed and carries no encryption
+  flag (inferred from the public descriptions of the Gowin format), and the compression key
+  command is unused.
+- The file holds no version, date or design name. The version phoenix shows comes from R 0x0a
+  (see [Versions](#versions)).
+
+**Can it be decoded?** Not done, and not planned:
+
+- An open tool exists: Project Apicula's `gowin_unpack` (MIT licence) lists the GW2A-18 and
+  GW2A-18C among its devices, for uncompressed files (seen in its README and source, checked
+  2026-12-09).
+- Its output is a flat Verilog netlist of the chip's primitives (LUTs, flip-flops, block RAMs,
+  PLLs) named by their row and column. It holds no signal names, no register names and no
+  structure; tens of thousands of cells would have to be traced by hand to learn anything that
+  phoenix does not already show (inferred).
+- The scope's exact package is unknown, and Apicula's GW2A data is made for the 256-ball
+  packages of Sipeed boards; pin names could be wrong for another package (inferred).
+- Apicula was not run for this page: running third-party code on Hantek's bitstream is left for
+  a separate, reviewed step.
+
+What it would take: run Apicula in an isolated environment, check its device data against the
+scope's package, then trace the SPI port's address decoder in the netlist to find read and
+write registers phoenix never touches. That is weeks of work for an uncertain result. dsomod
+never changes or redistributes the bitstream. Gowin's own tools build and load bitstreams but
+do not turn one back into a design (inferred).
+
+## What dsomod uses
+
+dsomod does not talk to the FPGA itself: no dsomod program opens `/dev/spidev1.0`,
+`/dev/tn652_fpga_cfg`, `/dev/msp430` or `/dev/tp_adc` (code: the dsomod sources). It works
+through phoenix and the kernel drivers:
+
+| dsomod feature | What it relies on |
+|---|---|
+| Quick Fetch, the web analyzer's records, Segments | phoenix's record reads (bulk `A1`/`A2` from a stopped capture), through phoenix's SCPI and record files |
+| Pattern codes (`dsomod trig pattern`) | phoenix's SCPI, which writes W 0x1c |
+| AWG, Bode plot | phoenix's generator commands, which write the DDS registers above |
+| Logger, Harmonics, measurements | phoenix's measurements, partly from the FPGA's counters and DVM sums |
+| panel keys, boot key, web keys | the keypad driver's input device (`fpga_i2c_kb.ko`) |
+| logic analyzer | an external USB analyzer; no FPGA path |
+
+The facts on this page matter to dsomod mainly as limits: what phoenix reads per frame, what
+the FPGA can and cannot report, and which settings exist in hardware but not in phoenix's
+menus.
+
+## Unknown
+
+- The meaning of R 0x0d bits 13 and 15, W 0x00 bit 6, W 0x01 bits 8-12, W 0x1b, W 0x1f bit 12,
+  W 0x22 (0x8442), W 0x2e and W 0x3f.
+- The byte order inside a compressed result (`A3`): one minimum and one maximum per window
+  fits the sizes, but phoenix draws the bytes in any order (inferred).
+- The fields `p0` and `p5` of the bulk read header.
+- Whether the pattern trigger acts on the edge codes, and whether the beeper depends on W 0x00
+  bit 7.
+- Everything the FPGA offers beyond what phoenix uses: phoenix is the only source, and the
+  bitstream has not been decoded (see [The bitstream](#the-bitstream)).
