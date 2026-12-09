@@ -330,7 +330,7 @@ Known registers (read and written registers are separate spaces):
 | write 0x12:0x11:0x10 | **post-trigger** time, same unit. With 4K memory the capture is 4080 samples: at D=0, 2048 pre + 2032 post; the horizontal position (D) moves time from one to the other, and the total stays the same (5 µs/div: `0x1400`+`0x13D8`, D=3.7 µs: `0x1231`+`0x15A6`) | |
 | write 0x13 / 0x14 | CH1 trigger level, ADC code: (L, L−7) / (L+7, L), 7 codes of hysteresis | |
 | write 0x15 / 0x16 | CH2 trigger level, same layout | |
-| write 0x1f | bits 2-3 source (0 CH1, 1 CH2, 2 external, 3 Line), bits 5-6 slope (0 rising, 1 falling, 2 both) | |
+| write 0x1f | bits 2-4 source (0 CH1, 1 CH2, 2 external, 3 Line, 4 and 5 CH3 and CH4 of 4-channel models), bits 5-6 slope (0 rising, 1 falling, 2 both); bit 12 is set when the source channel is off (meaning unknown). The model triggers on CH1 and CH2 only | `bdc7c` |
 | write 0x27 / 0x3e | CH1 / CH2 zero: bits 4-15 = 128 + position (ADC code, 25 per division, signed); bit 0 is written too (1) | `b7c90` |
 | write 0x40 / 0x41 | CH1 / CH2 fine gain (0x7b / 0x7c get the same value), Q15: from calibration (`cali.dat`), between 0.7 and 1.1, in 1/30 steps; separate tables for single and dual channel; `0x8000` at GND | `bb7ec`, `ba908` |
 | write 0x44 / 0x46 (32 bit) | CH1 / CH2 offset term (see read 10) | `bb7ec` |
@@ -366,6 +366,7 @@ the V/div index (2 mV .. 10 V = 2 .. 13) to bits with the table at `0xdaa90` (`b
 | 3-5 | gain: 20 mV/div × 1, 2, 2.5, 0.5, 5, 0.25, 10 (codes 0-6); 7 = input grounded (GND) |
 | 6 (CH2: 7) | 0 = extra ×2.5 (2 mV/div only) |
 | 0 (CH2: 8) | 1 at GND, otherwise a flag from the channel settings (most likely BW 20M; not verified) |
+| 14-15 (of the word) | 00 when the trigger source is external, 11 otherwise (`c35b0`). Most likely they switch the D models' generator BNC to the trigger input (inferred; phoenix turns the generator off when external is chosen). The model ignores them |
 
 So 2 mV = (0, 5, ×2.5), 5 mV = (0, 5), 10 mV = (0, 3), 20 mV = (0, 0), 50 mV = (0, 2),
 100 mV = (0, 4), 200 mV = (0, 6), 500 mV = (÷50, 3), 1 V = (÷50, 0), 2 V = (÷50, 1),
