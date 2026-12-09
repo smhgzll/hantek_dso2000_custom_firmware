@@ -121,6 +121,12 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
 * **Network sign**: while the scope is on Wi-Fi, its own access point or a wired/USB
   network, a small sign next to the USB sign in the bottom bar (Wi-Fi arcs by signal
   strength; a green dot when there is a default route). With or without a theme.
+* **Boot guard and safe mode** (anti-brick): starts that never become stable are counted;
+  after 3 in a row the scope starts in safe mode (phoenix without dsomod, no dsomod
+  services), after more all mods are off for a start. Hold Help (or F12 on a USB keyboard)
+  while the scope starts for a boot menu (normal / safe mode); a `dsomod_safe` file on a USB
+  stick also gives safe mode. `dsomod safe`, `dsomod boot`; a blocking boot script is
+  stopped. See [docs/RECOVERY.md](docs/RECOVERY.md#safe-mode-and-the-boot-menu).
 * **Apps menu**: Utility → **Apps** (page 2) opens one side menu with Logic Analyzer, Bode
   Plot, Harmonics, Logger, Log Every, Quick Save and dsomod, and phoenix's Return. phoenix
   keeps running behind it, and its menu keys and page memory work as in its own
@@ -183,6 +189,10 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
 
 ### Fixed
 
+* The SCPI socket inside phoenix answered any local program; it now serves root only, so
+  a plugin cannot get past the SCPI password through it.
+* Uninstalling dsomod syncs before it replaces phoenix's start script and keeps a checked
+  copy, so a power cut cannot leave it empty.
 * Menu items show a setting changed elsewhere (console, web page, a job that ended)
   within about a second while they are on screen, with the scope running or stopped.
 * `dsomod toast` posts its message again (it exited with status 2).

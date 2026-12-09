@@ -30,6 +30,7 @@ Last updated for version 0.9.0 (not released yet).
 | Save/Recall → `Quick Save` (waveform record → USB stick) | Save/Recall | yes | not yet | 60-dsomod |
 | `dsomod wave` (record over SSH) + `dsomod_wave.py` (CSV on the PC) | console, SSH | yes | not yet | 60-dsomod |
 | Phoenix watchdog (restart, safe mode, give up) | automatic; `dsomod watchdog` | yes | not yet | 60-dsomod |
+| Boot guard: failed-start counter, safe mode, all mods off, boot menu (Help / F12), `dsomod_safe` on a stick, arm/revert ([RECOVERY.md](RECOVERY.md#safe-mode-and-the-boot-menu)) | automatic; hold Help at start; `dsomod safe`, `dsomod boot` | yes (`tests/safety/safety.py`, power cuts included) | not yet | 60-dsomod |
 | Messages on phoenix's screen (`dsomod toast`) | phoenix's own toast | yes | not yet | 60-dsomod |
 | Boot splash before phoenix, in the theme's colours; safe-mode notice ([SPLASH.md](SPLASH.md)) | automatic; `SPLASH=0`, `dsomod splash` | yes | not yet | 60-dsomod |
 | First login: new password before anything else | web page; `dsomod password` | yes | not yet | 60-dsomod + 70-network |

@@ -24,6 +24,15 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
   expected. In the other runs, and in three tries by hand, it took the expected two. The
   cause is not known yet. The test allows one extra press and prints how many it needed.
 
+## Boot guard and safe mode
+
+* Tested in the emulator only. Whether the real keypad reports a key that is already held
+  when the FPGA starts is not known; hold Help until the boot menu shows.
+* A power cut while a kernel or device tree is written still needs FEL
+  ([RECOVERY.md](RECOVERY.md)).
+* The uninstall changes (sync, checked copy of phoenix's start script) were not run in
+  the emulator yet.
+
 ## Watchdog
 
 * **A hung phoenix is not noticed.** The watchdog only checks that a process named
