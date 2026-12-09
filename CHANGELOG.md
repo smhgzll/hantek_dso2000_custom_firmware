@@ -120,6 +120,10 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   closer, so all of them stay visible beside an open side menu.
 * **D0–D7 in phoenix's wave area**: the USB logic analyzer's lanes drawn next to CH1/CH2
   ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#d0d7-in-the-scopes-wave-area)).
+  **EXT sync** (experimental, emulator only): with a wire from the analyzer's PA1 to the
+  scope's EXT trigger input the lanes line up with CH1/CH2 (`dsomod la lanes set sync
+  ext`); nograb.so tags phoenix's frames so each capture is drawn only on its own frames
+  ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#ext-sync-lanes-aligned-with-ch1ch2-one-wire-experimental)).
 * **The dsomod menu's own screens in the theme's style**: cards, title bar, anti-aliased
   text, closer rows that scroll, ellipsis for long labels ([docs/OWN_SCREENS.md](docs/OWN_SCREENS.md)).
 * Measurements without a value (`Freq=*****`) are shown as readout cards too.

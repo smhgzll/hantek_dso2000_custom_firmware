@@ -42,6 +42,7 @@ struct HantekDsoFpgaCfgState {
 #define HANTEK_FPGA_REGS        256
 #define HANTEK_FPGA_WT_BYTES    8192            /* generator table: 4096 codes */
 #define HANTEK_FPGA_WT_LEN      4096            /* one period */
+#define HANTEK_FPGA_EXT_EDGES   16              /* EXT input edges kept */
 
 struct HantekDsoFpgaState {
     SSIPeripheral parent_obj;
@@ -91,6 +92,11 @@ struct HantekDsoFpgaState {
     float wt_mean;
     float wt_rc[HANTEK_FPGA_WT_LEN];    /* the same through the RC low-pass */
     uint32_t wt_rc_mhz, wt_rc_fc, wt_rc_loads;  /* what wt_rc is for */
+    /* the EXT trigger input: edges another device reported (usb-fx2la
+     * ext=on: the analyzer's PA1), QEMU virtual time, the last ones */
+    int64_t ext_ns[HANTEK_FPGA_EXT_EDGES];
+    bool ext_rising[HANTEK_FPGA_EXT_EDGES];
+    uint32_t ext_n;                     /* edges so far; slot ext_n % EXT_EDGES */
     uint32_t debug;
 };
 

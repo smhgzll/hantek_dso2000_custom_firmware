@@ -79,6 +79,7 @@
 #include "qemu/osdep.h"
 #include <math.h>
 #include "qapi/error.h"
+#include "qapi/visitor.h"
 #include "qemu/bswap.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
@@ -808,6 +809,23 @@ static double fpga_edge_phase(HantekDsoFpgaState *s, unsigned ch,
     return 0.5 - asin(x) / (2 * M_PI);
 }
 
+/* EXT (source 2): the first reported edge at or after t that the slope
+ * takes (0 rising, 1 falling, 2 either). The input has no level. */
+static double fpga_next_ext(HantekDsoFpgaState *s, double t, unsigned slope)
+{
+    uint32_t n = MIN(s->ext_n, HANTEK_FPGA_EXT_EDGES);
+    double best = INFINITY;
+
+    for (uint32_t i = 0; i < n; i++) {
+        double te = s->ext_ns[i] * 1e-9;
+
+        if ((slope == 2 || slope == !s->ext_rising[i]) && te >= t) {
+            best = MIN(best, te);
+        }
+    }
+    return best;
+}
+
 /* first trigger at or after t (seconds), INFINITY if there is none */
 static double fpga_next_trigger(HantekDsoFpgaState *s, double t)
 {
@@ -816,6 +834,9 @@ static double fpga_next_trigger(HantekDsoFpgaState *s, double t)
     double f = s->freq_mhz / 1000.0, best = INFINITY;
     uint16_t up, down;
 
+    if (src == 2) {
+        return fpga_next_ext(s, t, slope);
+    }
     if (src > 1 || f <= 0) {
         return INFINITY;            /* only CH1 and CH2 have a signal */
     }
@@ -1327,6 +1348,23 @@ static void fpga_set_acquire(Object *obj, bool on, Error **errp)
     HANTEK_DSO_FPGA(obj)->acquire = on;
 }
 
+/* "ext-fall-ns", "ext-rise-ns" (write only): an edge at the EXT trigger
+ * input at this QEMU virtual time (ns), from usb-fx2la ext=on */
+static void fpga_set_ext_edge(Object *obj, Visitor *v, const char *name,
+                              void *opaque, Error **errp)
+{
+    HantekDsoFpgaState *s = HANTEK_DSO_FPGA(obj);
+    int64_t t;
+    uint32_t i;
+
+    if (!visit_type_int(v, name, &t, errp)) {
+        return;
+    }
+    i = s->ext_n++ % HANTEK_FPGA_EXT_EDGES;
+    s->ext_ns[i] = t;
+    s->ext_rising[i] = opaque != NULL;
+}
+
 static void fpga_instance_init(Object *obj)
 {
     HantekDsoFpgaState *s = HANTEK_DSO_FPGA(obj);
@@ -1360,6 +1398,10 @@ static void fpga_instance_init(Object *obj)
                                    OBJ_PROP_FLAG_READWRITE);
     object_property_add_str(obj, "poke", fpga_get_poke, fpga_set_poke);
     object_property_add_str(obj, "wave", fpga_get_wave, NULL);
+    object_property_add(obj, "ext-fall-ns", "int", NULL, fpga_set_ext_edge,
+                        NULL, NULL);
+    object_property_add(obj, "ext-rise-ns", "int", NULL, fpga_set_ext_edge,
+                        NULL, (void *)1);
 }
 
 static const Property fpga_props[] = {

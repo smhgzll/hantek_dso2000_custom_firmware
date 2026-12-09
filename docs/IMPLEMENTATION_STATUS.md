@@ -60,6 +60,8 @@ Last updated for version 0.9.0 (not released yet).
 | Network over the back USB port (`USB_NET=ecm`/`rndis`) | dsomod menu → Tools → Back USB port; `dsomod_wifi.txt`; `dsomod usbport` (turns the USB console off) | the scope's side only (the emulator's USB controller cannot be a device; no PC) | not yet | 70-network |
 | WiFi drivers `rtl8xxxu`, `mt7601u` (+ firmware) | plug in | the modules load; no dongle | not yet | 70-network |
 | USB logic analyzer, D0–D7 (FX2 + fx2lafw): capture, edge trigger, zoom ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) | Decode → Logic Analyzer (own screen); `dsomod la` | yes (virtual analyzer `usb-fx2la`; a real Saleae Logic clone passed through) | not yet (the real clone works on a PC up to 24 MHz) | 60-dsomod |
+| D0–D7 lanes in phoenix's wave area, next to CH1/CH2 ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#d0d7-in-the-scopes-wave-area)) | Decode → (any decode type) → D0-D7, last page; `dsomod la lanes` | yes | not yet | 60-dsomod |
+| EXT sync: lanes lined up with CH1/CH2 through one wire, PA1 → EXT (experimental) | `dsomod la lanes set sync ext` | yes (`usb-fx2la ext=on,mirror=on`; `tests/la/ext_sync_measure.py`) | not yet | 60-dsomod |
 | UART, I2C, SPI decoding of analyzer captures | the analyzer screen; `dsomod la decode` | yes | not yet | 60-dsomod |
 | Analyzer captures for PulseView (`.sr`), `.vcd`, `.csv` | the analyzer screen → Save to USB; `dsomod la capture -o` | yes (opened with sigrok-cli 0.7.2, PulseView's library) | not yet | 60-dsomod |
 | Overlay: text and graphs drawn into phoenix's wave area ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-overlay-povlc)) | used by the logger, the Bode plot and Harmonics; `dsomod overlay` | yes (selftest: text box and graph; phoenix's menus stay on top) | not yet | 60-dsomod |
@@ -440,7 +442,6 @@ first known obstacle are noted.
 
 | Feature | Planned place | Known obstacle |
 |---|---|---|
-| D0–D7 in phoenix's wave area, next to CH1/CH2 | Decode | the analyzer has its own screen ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)); the overlay can draw into the wave area now, but capturing while phoenix runs and lining the samples up with phoenix's time base are not done |
 | More protocol decoders in phoenix's Decode menu | Decode / Trigger | phoenix's decoder code is not mapped yet. The web page's Logic tab already decodes CAN, LIN, DMX512, 1-Wire, I2S/TDM, Manchester and PWM from the USB analyzer's captures ([WEB_ANALYZER.md](WEB_ANALYZER.md#the-logic-tab-more-decoders)) |
 | FFT / DSP extensions | Math | no FPU (soft float, 408 MHz); phoenix's FFT path is not mapped |
 | Segmented capture in hardware (no dead time between records) | Acquire | FPGA capture model not known beyond what the emulator needs; the software version is the experimental `SEGMENTS` |

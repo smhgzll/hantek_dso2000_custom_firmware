@@ -33,6 +33,7 @@
 #include <unistd.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
+#include <linux/spi/spidev.h>
 #include "lanes.h"
 #include "theme.h"
 #define DFONTS_IDS_ONLY
@@ -131,6 +132,149 @@ static long now_s(void)
 static lanes_t *g_map;
 static long g_retry;
 
+/* nograb.c's ioctl passes phoenix's FPGA transfers here, from phoenix's
+ * acquisition thread: count its writes to register 0x7f (A8 7F hi lo),
+ * which arm the next capture (docs/FPGA_INTERFACE.md), and note its reads
+ * of a capture's samples (A1): the capture read while g_arms was n is the
+ * one the n+1-th arm follows. EXT sync pairs an analyzer capture with the
+ * scope capture read before the next arm. */
+static volatile uint32_t g_arms, g_read_tag;
+void pla_spi(const void *xfer) HIDDEN;
+void pla_spi(const void *xfer)
+{
+    const struct spi_ioc_transfer *t = xfer;
+    if (!t || t->len < 2 || !t->tx_buf || !phook_in_phoenix()) return;
+    const uint8_t *tx = (const uint8_t *)(uintptr_t)t->tx_buf;
+    if (tx[0] == 0xa1) { g_read_tag = g_arms + 1; return; }
+    if (tx[0] != 0xa8 || tx[1] != 0x7f) return;
+    uint32_t a = __sync_add_and_fetch(&g_arms, 1);
+    lanes_t *l = g_map;
+    if (l) l->scope.arms = a;
+}
+
+/* Which capture a frame of the wave area shows. phoenix's acquisition
+ * thread reads a capture (A1), arms the FPGA (W 0x7f) and pushes the frame
+ * it built into its frame queue; the wave area's draw task pops the frame
+ * and draws it, later, maybe after the next capture has been read and the
+ * FPGA armed again. So the arm count when a frame reaches the screen does
+ * not say which capture it shows; the tag given at the push does.
+ * The two calls (acquisition thread: frame_queue_push; draw task:
+ * frame_queue_pop_timed) are BLs into phoenix 20250418's code; each is
+ * pointed at a veneer in a page mapped below phoenix (0xf000, inside a
+ * BL's reach of 32 MB), which jumps to q_push / q_pop here, and those call
+ * phoenix's functions. Each call site, with the words around it, is
+ * checked first; with any other phoenix, or when the page cannot be
+ * mapped there, frames take the arm count as before. */
+#define Q_PUSH_SITE 0x5d77cu            /* acq_thread_main: bl frame_queue_push */
+#define Q_PUSH_FN   0x42494u            /* int frame_queue_push(queue, frame) */
+#define Q_POP_SITE  0x31448u            /* sing_wnd_draw_task: bl frame_queue_pop_timed */
+#define Q_POP_FN    0x42618u            /* frame frame_queue_pop_timed(queue, timespec *) */
+#define Q_VENEER    0xf000u
+#ifndef MAP_FIXED_NOREPLACE
+#define MAP_FIXED_NOREPLACE 0x100000
+#endif
+static const uint32_t q_push_ctx[4] = { 0xe1a01005, 0xe2840c07, 0xebff9344, 0xe3500000 };  /* from site - 8 */
+static const uint32_t q_pop_ctx[4]  = { 0xe1a0100d, 0xe1a00006, 0xeb004472, 0xe1a0b000 };
+
+#define NTAG 16
+static struct { volatile uintptr_t f; volatile uint32_t tag; } g_tag[NTAG];
+static unsigned g_tagn;
+static volatile uint32_t g_shown_tag;   /* the frame the draw task popped last */
+static int g_q;                         /* 1: tagging; -1: not here */
+
+static void tag_put(uintptr_t f, uint32_t tag)
+{
+    for (int i = 0; i < NTAG; i++) if (g_tag[i].f == f) { g_tag[i].tag = tag; return; }
+    unsigned k = g_tagn++ % NTAG;
+    g_tag[k].f = 0;
+    __sync_synchronize();
+    g_tag[k].tag = tag;
+    __sync_synchronize();
+    g_tag[k].f = f;
+}
+
+static int tag_get(uintptr_t f, uint32_t *tag)
+{
+    for (int i = 0; i < NTAG; i++) {
+        if (g_tag[i].f != f) continue;
+        uint32_t t = g_tag[i].tag;
+        __sync_synchronize();
+        if (g_tag[i].f == f) { *tag = t; return 1; }
+    }
+    return 0;
+}
+
+typedef int (*qpush_t)(void *, uintptr_t);
+typedef uintptr_t (*qpop_t)(void *, void *);
+static int q_push(void *q, uintptr_t frame) __attribute__((used, noinline));
+static int q_push(void *q, uintptr_t frame)
+{
+    if (frame) tag_put(frame, g_read_tag);      /* before the draw task can pop it */
+    return ((qpush_t)Q_PUSH_FN)(q, frame);
+}
+
+static uintptr_t q_pop(void *q, void *ts) __attribute__((used, noinline));
+static uintptr_t q_pop(void *q, void *ts)
+{
+    uintptr_t f = ((qpop_t)Q_POP_FN)(q, ts);
+    uint32_t t;
+    if (f && tag_get(f, &t)) g_shown_tag = t;
+    return f;
+}
+
+static int code_is(uint32_t at, const uint32_t *code, int n)
+{
+    const volatile uint32_t *p = (const volatile uint32_t *)(uintptr_t)at;
+    for (int i = 0; i < n; i++) if (p[i] != code[i]) return 0;
+    return 1;
+}
+
+static uint32_t bl_to(uint32_t site, uint32_t to)
+{
+    return 0xeb000000u | ((uint32_t)((int32_t)(to - site - 8) >> 2) & 0xffffffu);
+}
+
+static int patch_word(uint32_t at, uint32_t v)
+{
+    uintptr_t pg = at & ~0xfffu;
+    if (syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC)) return -1;
+    *(volatile uint32_t *)(uintptr_t)at = v;
+    syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_EXEC);
+    syscall(0x0f0002, at, at + 4, 0);           /* __ARM_NR_cacheflush */
+    return 0;
+}
+
+static void queue_hooks(void)
+{
+    if (g_q) return;
+    g_q = -1;
+    if (!code_is(Q_PUSH_SITE - 8, q_push_ctx, 4) || !code_is(Q_POP_SITE - 8, q_pop_ctx, 4)) {
+        plog("frame queue calls differ: EXT sync uses the arm count", 0, 0);
+        return;
+    }
+    void *m = (void *)syscall(SYS_mmap2, Q_VENEER, 0x1000, PROT_READ | PROT_WRITE,
+                              MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if ((uintptr_t)m != Q_VENEER) {
+        if ((unsigned long)m < (unsigned long)-4096) syscall(SYS_munmap, m, 0x1000);
+        plog("no page at 0x%lx for the frame queue veneers: EXT sync uses the arm count", Q_VENEER, 0);
+        return;
+    }
+    volatile uint32_t *v = m;
+    v[0] = 0xe51ff004; v[1] = (uint32_t)(uintptr_t)q_push;    /* ldr pc, [pc, #-4] */
+    v[2] = 0xe51ff004; v[3] = (uint32_t)(uintptr_t)q_pop;
+    syscall(SYS_mprotect, Q_VENEER, 0x1000, PROT_READ | PROT_EXEC);
+    syscall(0x0f0002, Q_VENEER, Q_VENEER + 16, 0);
+    g_shown_tag = g_arms;
+    if (patch_word(Q_PUSH_SITE, bl_to(Q_PUSH_SITE, Q_VENEER))) { plog("frame queue push: no write", 0, 0); return; }
+    if (patch_word(Q_POP_SITE, bl_to(Q_POP_SITE, Q_VENEER + 8))) {
+        patch_word(Q_PUSH_SITE, q_push_ctx[2]);
+        plog("frame queue pop: no write", 0, 0);
+        return;
+    }
+    g_q = 1;
+    plog("frame queue tagged", 0, 0);
+}
+
 static lanes_t *lanes_map(long now)
 {
     if (g_map || now < g_retry) return g_map;
@@ -183,6 +327,7 @@ static void scope_publish(lanes_t *l, int w, int h, int xy, int newframe, long n
     s->plot_w = w; s->plot_h = h; s->px_div = LANES_PX_DIV; s->xy = xy;
     s->ok = 1;
     if (newframe) s->frames++;
+    s->arms = g_arms;
     s->alive = (uint32_t)now;
     __sync_synchronize();
     s->seq++;
@@ -341,10 +486,12 @@ static void geometry(const lanes_la_t *L, int h, geo_t *g)
     if (g->y1 > h) g->y1 = h;
 }
 
-static int ok_data(const lanes_la_t *L, int w, int64_t tb, int64_t pos)
+/* the data fits this plot and time base; EXT-synced data also belongs
+ * to the frame on the screen (lanes.h) */
+static int ok_data(const lanes_la_t *L, int w, int64_t tb, int64_t pos, uint32_t arms)
 {
     return L->ncol == w && L->tb_ps == tb && L->pos_ps == pos && L->x0 >= 0 && L->x1 <= w &&
-           L->x0 < L->x1 && w <= LANES_COLS;
+           L->x0 < L->x1 && w <= LANES_COLS && (L->align != LN_ALIGNED || L->arms == arms);
 }
 
 static void draw(const surf16_t *s, const lanes_la_t *L, const geo_t *g, int data)
@@ -418,6 +565,7 @@ static void draw(const surf16_t *s, const lanes_la_t *L, const geo_t *g, int dat
 static struct {
     void *plot;
     int drawn;                          /* the frame holds our lanes */
+    uint32_t arms;                      /* g_arms when phoenix drew this frame */
     uint32_t gen;                       /* the lanes data drawn */
     int y0, y1, w;                      /* rows saved */
     uint16_t *back;
@@ -465,14 +613,16 @@ static void lanes_frame(void *plot)
     if (plot != P.plot) { P.plot = plot; P.drawn = 0; g_nprobe = 0; plog("wave plot %ld x %ld", s.w, s.h); }
     int xy = *(int *)((char *)plot + PLOT_MODE) != 0;
     int intact = P.drawn && probes_ok(&s);
-    if (!intact) P.drawn = 0;
+    if (!intact) { P.drawn = 0; P.arms = g_q > 0 ? g_shown_tag : g_arms; }    /* the capture it shows */
     scope_publish(l, s.w, s.h, xy, !intact, now);
 
     int have = la_copy(l);
     const lanes_la_t *L = &g_la;
     int want = have && L->show && !xy && (long)(now - L->alive) <= (long)(L->ttl ? L->ttl : 5) && L->mask;
+    if (want && !g_q) queue_hooks();            /* only while lanes are shown */
     int64_t tb = l->scope.tb_ps, pos = l->scope.pos_ps;
-    uint32_t gen = L->seq ^ (L->capture << 1) ^ (uint32_t)tb ^ (uint32_t)(tb >> 32) ^ (uint32_t)pos * 3u;
+    uint32_t gen = L->seq ^ (L->capture << 1) ^ (uint32_t)tb ^ (uint32_t)(tb >> 32) ^ (uint32_t)pos * 3u ^
+                   P.arms * 0x9e3779b9u;
     if (intact) {
         if (want && gen == P.gen) return;          /* already on this frame */
         restore(&s);
@@ -482,7 +632,7 @@ static void lanes_frame(void *plot)
     geometry(L, s.h, &g);
     if (g.y1 <= g.y0 || save(&s, g.y0, g.y1)) return;
     g_nprobe = 0; g_pcount = 0;
-    draw(&s, L, &g, ok_data(L, s.w, tb, pos));
+    draw(&s, L, &g, ok_data(L, s.w, tb, pos, P.arms));
     /* what the probed pixels hold now (later drawing may have covered one) */
     for (int i = 0; i < g_nprobe; i++) g_probe[i].v = s.pix[g_probe[i].off];
     P.drawn = g_nprobe > 0;

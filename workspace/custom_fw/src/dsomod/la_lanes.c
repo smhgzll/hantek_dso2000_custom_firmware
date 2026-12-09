@@ -6,7 +6,8 @@
  *   dsomod la lanes status         what it shows
  *   dsomod la lanes set KEY VALUE  mask 0..ff | height 12..50 | place bottom|top |
  *                                  rate 20k..24M (the highest it may use) |
- *                                  trigger screen|none|TRIGGER (as la capture -t)
+ *                                  trigger screen|none|TRIGGER (as la capture -t) |
+ *                                  sync off|ext | ext_offset NS
  *   dsomod la lanes run            the background process itself
  *
  * The process captures again and again, each capture as long as the wave
@@ -20,7 +21,9 @@
  * screen's Trigger, or "set trigger") where phoenix's trigger is, but
  * they are not time-aligned with CH1/CH2, and the screen says so. Without an
  * analyzer trigger, or when it does not come within auto time, a capture
- * is shown anyway (auto), and the status line says "auto".
+ * is shown anyway (auto), and the status line says "auto". With a wire from
+ * the analyzer's PA1 to the scope's EXT input, "set sync ext" aligns them
+ * (EXT sync below).
  *
  * Settings in /etc/dsomod/la.conf (shared with the Logic Analyzer screen,
  * whose Trigger and Decode the lanes use): LANES_MASK, LANES_H, LANES_PLACE,
@@ -219,6 +222,8 @@ typedef struct {
     la_trig_t trig;
     int trig_set;
     la_dec_cfg_t dec;
+    int sync;                                    /* 1: EXT sync (PA1 wired to EXT) */
+    long ext_ns;                                 /* EXT sync: sample 0 this long after the edge */
 } lcfg_t;
 
 static void rate_name(uint32_t r, char *o, size_t n)
@@ -252,6 +257,9 @@ static void load_cfg(lcfg_t *k)
     }
     k->trig_set = (k->trig.lvl_mask | k->trig.rise | k->trig.fall | k->trig.edge) != 0;
     la_dec_from_conf(&c, &k->dec);
+    k->sync = !strcmp(conf_get(&c, "LANES_SYNC", "off"), "ext");
+    k->ext_ns = conf_int(&c, "LANES_EXT_NS", 0);
+    if (k->ext_ns < -1000000 || k->ext_ns > 1000000) k->ext_ns = 0;
 }
 
 /* "D7\u2193", "D2\u2191 D3=1" */
@@ -348,6 +356,45 @@ static void annotations(lanes_la_t *w, const lcfg_t *k, const uint8_t *b, uint32
     }
 }
 
+/* ------------------------------------------------------------ EXT sync */
+/* The analyzer's PA1 is wired to the scope's EXT trigger input, and the
+ * scope triggers on EXT falling in Normal mode. fx2lafw drives PA1 low
+ * just before it starts sampling (its LED), so each capture's first sample
+ * is the scope's next trigger. Captures stay shorter than 120 ms: PA1 goes
+ * low again 125 ms into a capture (the LED blinks). In Normal mode phoenix
+ * arms the FPGA again (scope.arms, pla.c) once it has read a capture; so
+ * the first arm after the analyzer started follows the scope capture its
+ * PA1 edge triggered, and pla.c draws the analyzer's capture only on
+ * frames built from the scope capture read before that arm. */
+#define EXT_MAX_S  0.12
+
+/* until phoenix arms the FPGA again (arms other than a0) or t_end passes:
+ * the arm count (a0: none came); -1: stop, or the time base or position
+ * moved */
+static long wait_arm(lanes_t *m, uint32_t a0, double t_end, const lanes_scope_t *ref)
+{
+    while (!g_stop) {
+        lanes_scope_t s;
+        if (!scope_copy(m, &s)) {
+            if (s.tb_ps != ref->tb_ps || s.pos_ps != ref->pos_ps || s.plot_w != ref->plot_w) return -1;
+        }
+        uint32_t a = m->scope.arms;
+        if (a != a0) return (long)a;
+        if (mono() >= t_end) return (long)a0;
+        m->la.alive = (uint32_t)mono();
+        nap(20);
+    }
+    return -1;
+}
+
+static void period_name(uint32_t rate, char *o, size_t n)
+{
+    double t = 1.0 / rate;
+    if (t >= 1e-3) snprintf(o, n, "%.3g ms", t * 1e3);
+    else if (t >= 1e-6) snprintf(o, n, "%.3g \xc2\xb5s", t * 1e6);
+    else snprintf(o, n, "%.3g ns", t * 1e9);
+}
+
 static int lanes_run(void)
 {
     int lk = open(LANES_LOCK, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
@@ -372,12 +419,13 @@ static int lanes_run(void)
     char rate_note[80];
     lcfg_t k;
     double t_cfg = 0;
+    double tw = 5.0, settle = 0.2;             /* EXT sync: frame wait, pause between captures */
 
     while (!g_stop) {
         double t0 = mono();
         if (t0 - t_cfg > 1.0) { load_cfg(&k); t_cfg = t0; }
         w.mask = (uint8_t)k.mask; w.lane_h = (uint8_t)k.lane_h; w.place = (uint8_t)k.place;
-        w.align = LN_UNALIGNED;
+        if (!k.sync) w.align = LN_UNALIGNED;
         lanes_scope_t s;
         if (scope_copy(m, &s) || !s.ok || (uint32_t)t0 - s.alive > 3 || s.tb_ps <= 0 || s.plot_w <= 0 ||
             s.plot_w > LANES_COLS || s.px_div <= 0) {
@@ -397,14 +445,29 @@ static int lanes_run(void)
         /* the screen: plot_w columns, px_div a division, the trigger at xt */
         double tb = s.tb_ps * 1e-12, span = tb * s.plot_w / s.px_div;
         double xt = s.plot_w / 2.0 - (double)s.pos_ps / (double)s.tb_ps * s.px_div;
+        /* EXT sync: the samples start at the trigger (plus the offset set),
+         * so only the part of the screen right of it is captured */
+        double x_s0 = k.sync ? xt + (double)k.ext_ns * 1000.0 / (double)s.tb_ps * s.px_div : xt;
+        double cap_s = span;
+        if (k.sync) {
+            cap_s = (s.plot_w - (x_s0 > 0 ? x_s0 : 0)) / s.px_div * tb;
+            if (cap_s <= 0) {
+                status(&w, LN_WARN, "D0\xe2\x80\x93" "D7 \xc2\xb7 EXT sync: move the trigger onto the screen");
+                w.ncol = 0;
+                publish(m, &w);
+                nap(500);
+                continue;
+            }
+            if (cap_s > EXT_MAX_S) cap_s = EXT_MAX_S;
+        }
         uint32_t rmax = rate_cap && rate_cap < k.rate_max ? rate_cap : k.rate_max, rate = 0;
         for (int i = la_nrates - 1; i >= 0; i--)
-            if (la_rates[i] <= rmax && (la_rates[i] * span <= LANES_MAX_N || i == 0)) { rate = la_rates[i]; break; }
+            if (la_rates[i] <= rmax && (la_rates[i] * cap_s <= LANES_MAX_N || i == 0)) { rate = la_rates[i]; break; }
         double spp = rate * tb / s.px_div;                     /* samples a column */
-        double need = spp * s.plot_w + 2;
+        double need = k.sync ? cap_s * rate + 2 : spp * s.plot_w + 2;
         uint32_t n = need > LANES_MAX_N ? LANES_MAX_N : need < 16 ? 16 : (uint32_t)need;
         double left = xt * spp;                                /* samples left of the trigger */
-        uint32_t pre = left <= 0 ? 0 : left >= n - 1 ? n - 1 : (uint32_t)left;
+        uint32_t pre = k.sync || left <= 0 ? 0 : left >= n - 1 ? n - 1 : (uint32_t)left;
         if (bufn < n) {
             free(buf);
             buf = malloc(n);
@@ -419,7 +482,8 @@ static int lanes_run(void)
             continue;
         }
         la_cfg_t c = { .rate = rate, .samples = n, .trig = k.trig, .pre_samples = pre, .timeout_s = 0 };
-        if (k.trig_set) {
+        if (k.sync) memset(&c.trig, 0, sizeof c.trig);      /* the first sample is the trigger */
+        else if (k.trig_set) {
             c.auto_ms = (int)(span * 3000);
             if (c.auto_ms < 300) c.auto_ms = 300;
             if (!pre) c.pre_samples = 0, c.pre_pct = 0;
@@ -427,6 +491,8 @@ static int lanes_run(void)
         pctx_t pc = { m, &w, s.tb_ps, s.pos_ps, s.plot_w, mono(), mono() };
         la_res_t r;
         char err[160] = "";
+        uint32_t f0 = m->scope.arms;               /* EXT sync: phoenix's arms before the start */
+        double t_start = mono();
         int rc = la_capture(&c, buf, &r, progress, &pc, err, sizeof err);
         la_unlock();
         if (g_stop) break;
@@ -461,6 +527,55 @@ static int lanes_run(void)
             for (int i = 0; i < la_nrates; i++) if (la_rates[i] > rate_cap) { rate_cap = la_rates[i]; break; }
             if (rate_cap >= k.rate_max) rate_cap = 0;
         }
+        char rn[16], tt[40] = "";
+        rate_name(rate, rn, sizeof rn);
+        if (k.sync) {
+            /* phoenix arms again after it has read the capture PA1 triggered */
+            long fr = wait_arm(m, f0, t_start + tw, &s);
+            if (fr < 0) continue;
+            if (fr == (long)f0) {
+                status(&w, LN_WARN, "D0\xe2\x80\x93" "D7: no scope trigger from PA1 (Trigger: EXT, falling, Normal)");
+                publish(m, &w);
+                fr = wait_arm(m, f0, mono() + tw, &s);           /* a late one is still this capture's */
+                if (fr < 0) continue;
+                if (fr == (long)f0) {
+                    settle = settle * 1.5 > 2.0 ? 2.0 : settle * 1.5;   /* the scope was not armed yet? */
+                    continue;
+                }
+            }
+            if ((uint32_t)fr != f0 + 1) {
+                status(&w, LN_WARN, "D0\xe2\x80\x93" "D7: the scope triggers without PA1 (Trigger Mode: Normal)");
+                publish(m, &w);
+                nap(500);
+                continue;
+            }
+            double d = mono() - t_start;
+            tw = 3 * d < 1.0 ? 1.0 : 3 * d > 10.0 ? 10.0 : 3 * d;
+            double base = 0.1 + 2 * span < 0.2 ? 0.2 : 0.1 + 2 * span > 2.0 ? 2.0 : 0.1 + 2 * span;
+            settle = settle * 0.8 < base ? base : settle * 0.8;
+            columns(&w, buf, r.n, 0, x_s0, spp, s.plot_w);
+            annotations(&w, &k, buf, r.n, rate, 0, x_s0, spp, s.plot_w);
+            w.ncol = (int16_t)s.plot_w;
+            w.tb_ps = s.tb_ps; w.pos_ps = s.pos_ps;
+            w.trig_x = (int16_t)(xt >= 0 && xt < s.plot_w ? xt : -1);
+            w.rate = rate; w.nsamp = r.n;
+            w.capture++;
+            w.align = LN_ALIGNED;
+            w.align_ns = (int32_t)k.ext_ns;
+            w.arms = (uint32_t)fr;
+            char per[24];
+            period_name(rate, per, sizeof per);
+            status(&w, LN_OK, "D0\xe2\x80\x93" "D7 \xc2\xb7 %s \xc2\xb7 EXT sync: aligned \xc2\xb1%s + fx2lafw start delay",
+                   rn, per);
+            publish(m, &w);
+            /* the scope waits for the next PA1 edge: an arm now came without one */
+            long f2 = wait_arm(m, (uint32_t)fr, mono() + settle, &s);
+            if (f2 >= 0 && f2 != fr) {
+                status(&w, LN_WARN, "D0\xe2\x80\x93" "D7: the scope triggers without PA1 (Trigger Mode: Normal)");
+                publish(m, &w);
+            }
+            continue;
+        }
         long ti = r.triggered ? (long)r.trig : (long)pre;
         columns(&w, buf, r.n, ti, xt, spp, s.plot_w);
         annotations(&w, &k, buf, r.n, rate, ti, xt, spp, s.plot_w);
@@ -469,8 +584,7 @@ static int lanes_run(void)
         w.trig_x = (int16_t)(xt >= 0 && xt < s.plot_w ? xt : -1);
         w.rate = rate; w.nsamp = r.n;
         w.capture++;
-        char rn[16], tt[40] = "";
-        rate_name(rate, rn, sizeof rn);
+        w.align = LN_UNALIGNED;
         if (k.trig_set) {
             char t[40];
             trig_name(&k.trig, t, sizeof t);
@@ -558,6 +672,9 @@ static int show_status(void)
         printf("captures: %u, last %u samples at %u Sa/s, columns %d..%d, trigger column %d, %d decoded\n",
                (unsigned)m.la.capture, (unsigned)m.la.nsamp, (unsigned)m.la.rate, m.la.x0, m.la.x1,
                m.la.trig_x, m.la.nann);
+        if (m.la.align == LN_ALIGNED)
+            printf("EXT sync: for the scope capture before arm %u (phoenix is at arm %u), offset %d ns\n",
+                   (unsigned)m.la.arms, (unsigned)m.scope.arms, (int)m.la.align_ns);
     }
     return 0;
 }
@@ -586,6 +703,14 @@ static int set_key(const char *key, const char *val)
         if (*e == 'k' || *e == 'K') v *= 1e3; else if (*e == 'M') v *= 1e6;
         if (!la_rate_ok((uint32_t)v)) { fprintf(stderr, "rate: 20k..24M, a divisor of 48 MHz or 30 MHz\n"); return 2; }
         conf_set_int(&c, "LANES_RATE", (long)v);
+    } else if (!strcmp(key, "sync")) {
+        if (strcmp(val, "off") && strcmp(val, "ext")) { fprintf(stderr, "sync: off | ext (PA1 wired to EXT)\n"); return 2; }
+        conf_set(&c, "LANES_SYNC", val);
+    } else if (!strcmp(key, "ext_offset")) {
+        char *e;
+        long v = strtol(val, &e, 10);
+        if (*e || v < -1000000 || v > 1000000) { fprintf(stderr, "ext_offset: -1000000..1000000 ns\n"); return 2; }
+        conf_set_int(&c, "LANES_EXT_NS", v);
     } else if (!strcmp(key, "trigger")) {
         la_trig_t t;
         if (strcmp(val, "screen") && strcmp(val, "none") && la_parse_trigger(val, &t)) {
@@ -594,7 +719,7 @@ static int set_key(const char *key, const char *val)
         }
         conf_set(&c, "LANES_TRIG", val);
     } else {
-        fprintf(stderr, "keys: mask, height, place, rate, trigger\n");
+        fprintf(stderr, "keys: mask, height, place, rate, trigger, sync, ext_offset\n");
         return 2;
     }
     if (conf_save(&c, LA_CONF, "# dsomod la screen settings (Decode > Logic Analyzer)\n")) {
@@ -614,6 +739,6 @@ int cmd_la_lanes(int argc, char **argv)
     if (!strcmp(a, "status")) return show_status();
     if (!strcmp(a, "run")) return lanes_run();
     if (!strcmp(a, "set") && argc > 3) return set_key(argv[2], argv[3]);
-    fprintf(stderr, "usage: dsomod la lanes 1|0|status | set mask|height|place|rate|trigger VALUE\n");
+    fprintf(stderr, "usage: dsomod la lanes 1|0|status | set mask|height|place|rate|trigger|sync|ext_offset VALUE\n");
     return 2;
 }

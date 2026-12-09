@@ -167,6 +167,10 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
   below). With a hub full of other devices it may get none.
 * phoenix is stopped while the analyzer screen is open; the analog channels do not run
   then.
+* EXT sync of the D0–D7 lanes was tested in the emulator only. fx2lafw's delay from PA1
+  falling to the first sample is not measured (`set ext_offset` corrects it), and the
+  scope's EXT input threshold with the FX2's 3.3 V output has not been tried
+  ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#ext-sync-lanes-aligned-with-ch1ch2-one-wire-experimental)).
 * `.sr` files open in sigrok-cli 0.7.2 (libsigrok, the library PulseView uses); the
   PulseView window itself has not been tried.
 * The web page's Logic tab was tested in the emulator only. It holds the whole capture in

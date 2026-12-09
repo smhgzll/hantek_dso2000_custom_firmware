@@ -45,7 +45,7 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 
 | Function | File | What dsomod does | Off when |
 |---|---|---|---|
-| `ioctl` | nograb.c | `EVIOCGRAB` returns 0 without grabbing the keypad. Everything else goes to the kernel. | never (needed for the menu hotkey) |
+| `ioctl` | nograb.c | `EVIOCGRAB` returns 0 without grabbing the keypad. Everything else goes to the kernel; afterwards phoenix's FPGA transfers (`SPI_IOC_MESSAGE(1)`) are shown to pla.c, which counts the arms of the next capture (`A8 7F`) and the reads of a capture (`A1`) for the D0–D7 lanes' EXT sync ([below](#ext-sync-phoenixs-frame-queue)) | never (needed for the menu hotkey); pla.c: safe mode |
 | `anolis_wave_plot_create` | phook.c | sets the grid color on each new wave area (white with a theme's grid style, which ptheme.c then colours) | no `GRID=` in colors.conf and no theme |
 | `anolis_wave_plot_backgroud` | phook.c | paints the black pixels of the wave background with `BG`, or with a theme redraws the background picture (`plot + 0xb0`: gradient, grid style; ptheme.c `theme_bg()`) once per new picture; reads theme.conf's live settings; starts the SCPI thread once; shows `/tmp/dsomod-toast` (`menuext_tick()`, about once a second) | no `BG=` and no theme; SCPI: checks below; the toast file is read even in safe mode |
 | `anolis_wave_plot_foregroud` | povl.c | before phoenix's own call: the theme's trace effects on libanolis's traces (soft, glow, phosphor; ptheme.c `theme_fx()`, renderer Stock only). After it: draws dsomod's overlay (text boxes, graphs: `overlay.h`) into the wave area's RGB565 frame, `plot + 0xac`, before phoenix copies it to the screen | no live overlay panel; libanolis check below fails; plot smaller than 400 × 200 |
@@ -153,6 +153,31 @@ column of the wave area, which levels each channel had; the decoded bytes; the s
 line). Each part has a sequence counter, so neither reads a half-written part. A part is
 used only while its writer keeps stamping it. `/tmp/dsomod-lanes.log` gets at most 20 lines
 about what the hook found.
+
+### EXT sync: phoenix's frame queue
+
+With EXT sync ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#ext-sync-lanes-aligned-with-ch1ch2-one-wire-experimental))
+an analyzer capture belongs to one scope capture: the one phoenix read before it armed the
+FPGA for the n-th time. phoenix's acquisition thread reads a capture (`A1`), arms the FPGA
+(`A8 7F`) and pushes the frame it built into a queue; the wave area's draw task pops it
+later, often after the next capture has been read and the FPGA armed again. So pla.c tags
+each frame at the push with the arm that follows the capture read last, and takes the tag
+at the pop. Two calls in phoenix 20250418 are redirected:
+
+| Call site | Instruction | Words around it (from site − 8) | Calls |
+|---|---|---|---|
+| `0x5d77c`, `acq_thread_main` | `bl 0x42494` (`frame_queue_push(queue, frame)`) | `e1a01005 e2840c07 ebff9344 e3500000` | pla.c `q_push`: notes the frame's tag, then phoenix's function |
+| `0x31448`, `sing_wnd_draw_task` | `bl 0x42618` (`frame_queue_pop_timed(queue, timespec *)`) | `e1a0100d e1a00006 eb004472 e1a0b000` | pla.c `q_pop`: phoenix's function, then takes the popped frame's tag |
+
+nograb.so is mapped too far away for a `bl` (±32 MB), so it maps one page at `0xf000`,
+just below phoenix's code (`MAP_FIXED_NOREPLACE`), with two veneers
+(`ldr pc, [pc, #-4]` and the address of `q_push` / `q_pop`), and points the two `bl`s
+there. This is done once, the first time lanes are shown, after the words around both
+sites were checked. If they differ, or the page cannot be had, nothing is patched and
+frames take the arm count when they are drawn; `/tmp/dsomod-lanes.log` says which. The
+other callers of the two functions (the SCPI display-data query, the frame tap) are not
+changed. The patch stays until phoenix exits; with the lanes off, the wrappers still note and
+look up the tags (a table of 16 entries) and pass the calls on.
 
 ## Calls into phoenix (pscpi.c)
 

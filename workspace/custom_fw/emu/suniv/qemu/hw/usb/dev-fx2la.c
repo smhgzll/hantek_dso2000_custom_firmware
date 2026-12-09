@@ -44,11 +44,28 @@
  *     virtual time; a host more than 2 KB behind stops the acquisition
  *     (FIFO overflow), counted in the "overflows" property
  *
- * Use: -device usb-fx2la[,vid=0x0925,pid=0x3881][,realtime=on]
+ * Sample n is taken at virtual time t0 + n / rate, t0 being the start
+ * command. Two options tie the analyzer to the scope's FPGA model, for
+ * the D0..D7 lanes' EXT sync (docs/LOGIC_ANALYZER.md):
+ *   - ext=on: PA1 wired to the scope's EXT trigger input. fx2lafw drives
+ *     PA1 low (its LED_OFF) just before it starts the acquisition and high
+ *     again at the next tick of its 125 us timer; the model reports these
+ *     two edges, at t0 and t0 + 125 us, to /machine/fpga ("ext-fall-ns",
+ *     "ext-rise-ns"; ignored if the FPGA model has no such properties).
+ *     The LED's blinking every 125 ms during long acquisitions, and the
+ *     few microseconds of 8051 code between LED_OFF and the first sample,
+ *     are not modelled.
+ *   - mirror=on: D1 carries the FPGA model's CH2 square ("freq-millihz",
+ *     high in the first half of each period of absolute virtual time), as
+ *     if CH2's probe and D1 were on the same signal, instead of the 1 kHz
+ *     square counted from the start.
+ *
+ * Use: -device usb-fx2la[,vid=0x0925,pid=0x3881][,realtime=on][,ext=on][,mirror=on]
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "qemu/osdep.h"
+#include <math.h>
 #include "qapi/error.h"
 #include "qapi/visitor.h"
 #include "qemu/error-report.h"
@@ -161,6 +178,7 @@ struct USBFx2laState {
     /* properties */
     uint16_t vid, pid;
     bool realtime;
+    bool ext, mirror;
     uint64_t overflows;
 
     USBDesc desc_boot, desc_lafw;   /* per device: VID:PID from the properties */
@@ -178,6 +196,7 @@ struct USBFx2laState {
     int64_t last_in;                /* virtual time of the host's last IN request */
     int64_t fifo_ns;                /* FIFO fill time at this rate */
     uint8_t hi_pending;             /* 16-bit mode: high byte of a sample due */
+    double mirror_hz;               /* mirror=on: the FPGA model's signal frequency */
 };
 
 /* ------------------------------------------------------------ test pattern */
@@ -245,11 +264,32 @@ static void spi_lines(uint64_t t_ns, int *sck, int *mosi, int *cs)
 static uint8_t fx2la_sample(USBFx2laState *s, uint64_t n)
 {
     uint64_t t = muldiv64(n, NANOSECONDS_PER_SECOND, s->rate);
-    int scl, sda, sck, mosi, cs;
+    int scl, sda, sck, mosi, cs, d1 = (t / 500000) & 1;
     i2c_lines(t, &scl, &sda);
     spi_lines(t, &sck, &mosi, &cs);
-    return ((t / 50000) & 1) | (((t / 500000) & 1) << 1) | (uart_bit(t) << 2) |
+    if (s->mirror && s->mirror_hz > 0) {
+        /* absolute virtual time, sample n exactly (t is rounded to ns) */
+        double abs_s = s->t0 * 1e-9 + (double)n / s->rate;
+        double ph = fmod(abs_s * s->mirror_hz, 1.0);
+        d1 = ph < 0.5;
+    }
+    return ((t / 50000) & 1) | (d1 << 1) | (uart_bit(t) << 2) |
            (scl << 3) | (sda << 4) | (sck << 5) | (mosi << 6) | (cs << 7);
+}
+
+/* ext=on, mirror=on: the scope's FPGA model, if this machine has one */
+static Object *fx2la_fpga(void)
+{
+    return object_resolve_path("/machine/fpga", NULL);
+}
+
+static void fx2la_ext_edge(const char *prop, int64_t t_ns)
+{
+    Object *fpga = fx2la_fpga();
+
+    if (fpga && object_property_find(fpga, prop)) {
+        object_property_set_int(fpga, prop, t_ns, NULL);
+    }
 }
 
 /* ---------------------------------------------------------- renumeration */
@@ -308,8 +348,21 @@ static void fx2la_start(USBFx2laState *s, const uint8_t *d)
     s->last_in = s->t0;
     s->fifo_ns = muldiv64(FX2_FIFO, NANOSECONDS_PER_SECOND, s->rate);
     s->running = true;
-    info_report("usb-fx2la: start, %" PRIu64 " samples/s, %d bit%s", s->rate,
-                s->wide ? 16 : 8, s->realtime ? ", realtime" : "");
+    if (s->ext) {
+        fx2la_ext_edge("ext-fall-ns", s->t0);           /* LED_OFF, then the start */
+        fx2la_ext_edge("ext-rise-ns", s->t0 + 125000);  /* the next timer tick */
+    }
+    s->mirror_hz = 0;
+    if (s->mirror) {
+        Object *fpga = fx2la_fpga();
+
+        if (fpga && object_property_find(fpga, "freq-millihz")) {
+            s->mirror_hz = object_property_get_uint(fpga, "freq-millihz", NULL) / 1000.0;
+        }
+    }
+    info_report("usb-fx2la: start, %" PRIu64 " samples/s, %d bit%s%s%s", s->rate,
+                s->wide ? 16 : 8, s->realtime ? ", realtime" : "",
+                s->ext ? ", PA1 to EXT" : "", s->mirror_hz > 0 ? ", D1 = CH2" : "");
 }
 
 static void fx2la_handle_control(USBDevice *dev, USBPacket *p, int request,
@@ -470,6 +523,8 @@ static const Property fx2la_properties[] = {
     DEFINE_PROP_UINT16("vid", USBFx2laState, vid, 0x04b4),
     DEFINE_PROP_UINT16("pid", USBFx2laState, pid, 0x8613),
     DEFINE_PROP_BOOL("realtime", USBFx2laState, realtime, false),
+    DEFINE_PROP_BOOL("ext", USBFx2laState, ext, false),
+    DEFINE_PROP_BOOL("mirror", USBFx2laState, mirror, false),
 };
 
 static const VMStateDescription vmstate_usb_fx2la = {

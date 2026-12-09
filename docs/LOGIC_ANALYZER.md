@@ -144,6 +144,62 @@ closes. The lanes are off after each boot.
 phoenix's safe mode, and with any phoenix other than 20250418 (nograb.so checks the
 functions it uses first; [PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#d0d7-lanes-plac)).
 
+### EXT sync: lanes aligned with CH1/CH2 (one wire, experimental)
+
+Untested on a real scope; tested in the emulator only ([below](#results-ext-sync-suniv-emulator-2026-12-09)).
+
+The analyzer can trigger the scope. fx2lafw drives the FX2's pin PA1 (its LED) low just
+before it starts sampling, and high again at the next tick of its 125 µs timer. With a
+wire from PA1 to the scope's EXT trigger input, every capture's first sample is the
+scope's trigger:
+
+1. Wire PA1 to the scope's trigger input and connect the grounds. PA1 is on the pin
+   headers of the bare CY7C68013A boards; the cased "Saleae" clones usually do not bring
+   it out. On the D models the trigger input is the generator's BNC: choosing EXT turns
+   the generator off. phoenix calls the input 3.3 V CMOS with less than 10 kΩ input
+   impedance; the FX2 is a 3.3 V part.
+2. On the scope: Trigger → Edge, Source EXT, Slope Falling, Mode Normal.
+3. `dsomod la lanes set sync ext` (`set sync off` goes back).
+
+Each capture is shown only on the frames phoenix builds from the scope capture that PA1
+triggered; frames of other captures show the lanes empty. nograb.so notes which capture
+each frame was built from when phoenix queues it for the wave area, and which frame is
+drawn when phoenix takes it from the queue
+([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#ext-sync-phoenixs-frame-queue)). The status line says `EXT sync: aligned ±1 µs + fx2lafw start delay`
+(± one sample at the rate used). The start delay is the time from PA1 falling to the
+first sample: a few 8051 instructions in fx2lafw, so a few microseconds by our reading of
+its code, not measured. To correct it, put CH1 and one D channel on the same edge, measure
+the distance between the two edges with the cursors, and enter it in nanoseconds:
+`dsomod la lanes set ext_offset 3000` (the lanes move right by that much).
+
+Limits:
+
+* Only the part of the screen right of the trigger has digital samples: move the trigger
+  to the left with H-POS.
+* A capture is at most 120 ms long. The LED blinks: 125 ms into an acquisition PA1 falls
+  again and would trigger the scope a second time.
+* The analyzer's own trigger is not used in this mode, and the scope's Auto mode cannot
+  be used (it triggers by itself; the status line says so).
+* A few captures a second at most: after each frame the lanes wait for phoenix to arm
+  again (0.2 s, longer at slow time bases or after a missed trigger).
+* nograb.so needs a page of memory at address `0xf000`, just below phoenix's code. Where
+  the kernel refuses it (`vm.mmap_min_addr` above 61440; the emulator's kernel has 4096),
+  frames are matched by the arm count when they are drawn instead, and a frame of the
+  previous capture can then get the lanes when the scope is busy.
+  `/tmp/dsomod-lanes.log` says which of the two is used.
+
+What cannot be done, and why:
+
+* **The scope triggering the analyzer:** no trigger output was found. In phoenix's
+  code the only pins it drives are the FPGA's chip select and the USB power switch, and
+  Pass/Fail's output is only a flag in software (static analysis of phoenix 20250418).
+* **A D0–D7 pattern triggering the scope:** fx2lafw has no hardware trigger. The
+  analyzer learns of a pattern only when the samples have come over USB, milliseconds
+  later; a software Force (`:TRIGger:FORCe`) would come that much too late, with
+  milliseconds of jitter.
+* **Aligning without the wire:** the analyzer and the scope share no clock, and dsomod
+  does not learn when phoenix's capture was triggered to better than milliseconds.
+
 How: a background process (`dsomod la lanes run`, `la_lanes.c`) captures and writes, for
 each column of the wave area, which levels each channel had in that column, and the
 decoded bytes, to `/tmp/dsomod-lanes` (`lanes.h`). nograb.so (`pla.c`) reads phoenix's
@@ -397,6 +453,35 @@ trigger D7 falling, I2C decoding.
 * **Sharing:** `dsomod la capture -r 1M -n 20000` while the lanes ran took 0.58 s in all
   and matched the usual summary; the lanes said "paused" and went on afterwards. The
   Logic Analyzer screen turned the lanes off when it opened and on when it closed.
+
+### Results: EXT sync (suniv emulator, 2026-12-09)
+
+Tested in the emulator only. The virtual analyzer with `ext=on,mirror=on`: it reports
+PA1's two edges at each start to the FPGA model's EXT input (`ext-fall-ns`,
+`ext-rise-ns`), and its D1 copies the square wave on CH2's input (1234.567 Hz,
+`freq-millihz`), so D1 and CH2 must line up. 200 µs/div, position 1.2 ms, Trigger EXT,
+falling, Normal; `set sync ext`, `set mask 02`, `set rate 4M`.
+`tests/la/ext_sync_measure.py` reads a screenshot and gives, for each CH2 edge where D1
+has data, the distance to the nearest D1 edge (1 pixel = 4 µs here).
+
+* **Before frames were tagged** (the arm count when a frame was drawn): 1 of 10 shots
+  showed an analyzer capture on the wrong scope capture (every edge 22 µs off); a later
+  run of 25 shots lined up. A trace of phoenix's FPGA transfers and frame queue showed
+  why: the draw task often drew a frame of the earlier capture after the next arm, and
+  that frame got the new capture's arm count.
+* **With the tags:** 20 shots at low load and 10 more with the build without traces: all
+  lined up, largest difference 0.5 px (2 µs, the measuring step). 15 shots with two busy
+  loops in the guest: 13 lined up (largest difference 1 px), 2 caught a frame of another
+  capture, which showed the lanes empty as it should; none showed the wrong capture.
+  The trace showed every frame carrying the arm that followed the capture read for it,
+  and the analyzer's data only on frames with the paired arm.
+* **`set ext_offset 20000`:** the difference became 4.5–5.5 px (18–22 µs) in 4 shots;
+  `set ext_offset 0` brought it back to 0.5 px.
+* **Scope stopped** (the RUN/STOP key): "D0–D7: no scope trigger from PA1 (Trigger: EXT,
+  falling, Normal)". SCPI `:STOP` did not stop phoenix in the emulator.
+* **Trigger Mode Auto:** "D0–D7: the scope triggers without PA1 (Trigger Mode: Normal)".
+* `/proc/<phoenix>/maps` showed the veneer page at `0000f000-00010000 r-xp`; phoenix ran
+  on with the lanes turned off and on again.
 
 ### Results with a real analyzer (2026-12-08)
 
