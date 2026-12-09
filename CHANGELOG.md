@@ -135,6 +135,9 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
 
 ### Fixed
 
+* dsomod's lines in the kernel log (`dmesg`: overclock, generator calibration, EEPROM
+  writes, the logic analyzer, plugins, the back USB port) were never written: the write
+  failed on `/dev/kmsg` without an error. They are written now.
 * A record read that was cut short (a reader stopped, a web client that went away) left
   phoenix half way through the record, and every later read could fail with "answer at
   position 0" until phoenix was restarted. Readers now skip the rest of such a record.
