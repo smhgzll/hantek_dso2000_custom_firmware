@@ -116,8 +116,8 @@ Some of these phoenix already has. dsomod adds only what is missing.
 | AWG editor | done: Wave Gen → Arb Slot, Arb Shape, CH1 to Arb, USB to Arb; 12 shapes, one period of CH1, a CSV file, a formula from the console ([AWG.md](AWG.md)). The web editor: phase 6 |
 
 Left in phase 5: real-scope tests of everything above (the generator's real output with
-arbitrary waveforms in particular), records over 4K points in the emulator, acquire
-additions.
+arbitrary waveforms in particular), acquire additions. Records over 4K points in the
+emulator: done in 0.9.0 (the FPGA model gives every depth up to 8M).
 
 ### Phase 6: web analyzer (done in the emulator, version 0.8.0)
 
@@ -137,7 +137,7 @@ from phase 4.
 | Web logic analyzer | done: `/api/la` and the Logic tab: capture with combined triggers, UART/I2C/SPI decoding in the browser, `.sr`/`.vcd`/`.bin` ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#web-page)) |
 
 Left in phase 6: real-scope tests (records of millions of points over WiFi in
-particular), records over 4K points in the emulator.
+particular). Records over 4K points in the emulator: done in 0.9.0.
 
 ### Phase 7: experiments (done in the emulator, version 0.9.0)
 

@@ -46,27 +46,29 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
   answered "no data yet" is not known. Later Quick Saves did not stop phoenix: from the
   menu, from the shell, after 600 s without a read, and with those answers. The cause is
   not known.
-* **In the emulator, phoenix's UI froze twice while a record was read**, in 4 tries of
-  the same steps: memory depth 400K, then 4K, then 40K, then a record read (`dsomod
+* **Older emulator builds froze phoenix's UI while a record was read**, in 2 of 4 tries
+  of the same steps: memory depth 400K, then 4K, then 40K, then a record read (`dsomod
   wave`). The read never ended, every later SCPI call timed out, and keys did nothing until
   phoenix was restarted (`dsomod phoenix-restart`; the watchdog does not notice a hung
-  phoenix). phoenix's SCPI handler for the record first waited for phoenix's acquisition
-  task, and then for a lock that phoenix's FPGA thread held almost all the time while it
-  polled the FPGA. Meanwhile the SCPI thread held phoenix's event lock, which the UI needs.
-  phoenix's own USB SCPI thread holds the same lock, so a PC reading the record over USB
-  would be stuck the same way. The emulator does not model memory above 4K, so this may
-  not happen on a real scope. Without the 400K step it was not seen. Do not change the
-  memory depth while Quick Save, the Bode plot or Math → Harmonics reads a record.
-  Seen once more while testing segmented memory (0.9.0): memory depth 40K, a capture,
-  400K, 4K, all over SCPI, then Acquire → Segments. Keys still worked, but every SCPI call
-  timed out and phoenix used about 75 % of the CPU; the capture ended with "phoenix does
-  not answer". `dsomod phoenix-restart` ended it.
-* In the emulator, records of more than 4K points have the wrong sample spacing: the FPGA
-  model makes its samples as for a 4K capture. A 40K record shows the signal ten times
-  too fast. The 40K checks in [QUICK_FETCH.md](QUICK_FETCH.md) are about the layout of the
-  record, not its timing.
-* Not tested on a real scope. Real records are up to 4M points per channel; only records
-  of up to 40k points could be tried in the emulator.
+  phoenix). Seen once more while testing segmented memory (0.9.0): memory depth 40K, a
+  capture, 400K, 4K, all over SCPI, then Acquire → Segments; every SCPI call timed out.
+  The cause was the emulator's FPGA model of that time: it never said that the compressed
+  view of a deep record was ready (status register 13 bit 5), so after the 400K step
+  phoenix's FPGA thread waited for it for ever, holding the lock that phoenix's SCPI
+  handler for the record waits for. The model sets that bit since 0.9.0, and the
+  400K → 4K → 40K steps, each followed by two record reads, did not freeze in 3 tries:
+  not seen any more in the emulator. The Segments steps were not repeated. On a real
+  scope this would need an FPGA that never finishes a compressed view; that is not known
+  to happen. If it did, the UI would stop too: the SCPI handler holds phoenix's event lock
+  while it waits, as phoenix's own USB SCPI thread does. Do not change the memory depth
+  while Quick Save, the Bode plot or Math → Harmonics reads a record.
+* Records of more than 4K points were checked in the emulator only, against its own FPGA
+  model: 40K, 400K, 4M (both channels) and 8M (CH1 alone) have the right length and
+  sample rate and no breaks ([QUICK_FETCH.md](QUICK_FETCH.md#checks-done-emulator)). In
+  the emulator a 400K record took 44 s to read and an 8M one 4.4 min; on a real scope
+  the time is not known.
+* Not tested on a real scope. Records are up to 4M points per channel, 8M with one
+  channel on.
 
 ## Restore and generator calibration
 
@@ -162,12 +164,14 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
 
 ## Web Analyzer and Arb editor
 
-* Not tested on a real scope yet, and only with 4K-point records in the emulator. How
-  long a record of millions of points takes over WiFi, and how the browser copes with it,
-  is not known. The sample limit (default 400K) makes a larger record come as an overview.
+* Not tested on a real scope yet. In the emulator the page was tested with 4K-point
+  records only; whole records of 400K to 8M points were read with `GET /api/wave?fmt=raw`
+  (44 s to 4.4 min in the emulator), not with the page. How long a record of millions of
+  points takes over WiFi, and how the browser copes with it, is not known. The sample
+  limit (default 400K) makes a larger record come as an overview.
 * Each record read pauses phoenix's acquisition and screen for a moment, like Quick Fetch.
   `Auto` does it every 2, 5 or 10 s. Don't change the memory depth while a read runs: the
-  freeze seen in the emulator ([Quick Fetch](#quick-fetch)) applies to every reader.
+  freeze seen in older emulator builds ([Quick Fetch](#quick-fetch)) would hit every reader.
 * The Analyzer's values and FFT come from the 8-bit record. They are not phoenix's
   measurements and have an 8-bit ADC's resolution.
 * The Analyzer's time axis starts at the record's first sample, not at the trigger.
@@ -213,9 +217,10 @@ Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
   phoenix's dashes and marks; only their colours follow the theme.
 * The record bar is worked out from the values phoenix shows (H, D, sample rate, record
   length, state). That the record is centred on the screen while running comes from the
-  emulator's FPGA model; on a scope, and with record lengths other than 4K (the emulator
-  has 4K only), it is not checked yet. "4Kpt" is taken as 4000 points (the emulator's
-  record has 4064), so the bracket can be a pixel or two off.
+  emulator's FPGA model; on a scope, and with record lengths other than 4K, it is not
+  checked yet (the emulator models them since 0.9.0, but the bar was not tried with
+  them). "4Kpt" is taken as 4000 points (the emulator's record has 4064), so the bracket
+  can be a pixel or two off.
 * The compact status bar layout is read when phoenix starts: after Display > Renderer →
   Stock it stays until the next restart, with phoenix's logo cut to 118 pixels.
 * In phoenix's FFT view the dB grid keeps phoenix's solid lines; only their colour

@@ -137,6 +137,10 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   U-Boot and kernel logos before it stay as they are. See [docs/SPLASH.md](docs/SPLASH.md).
 * [docs/RECOVERY.md](docs/RECOVERY.md): every known way the scope could be left
   unbootable or in a loop, and what helps in each case.
+* Emulator: the FPGA model gives every memory depth, 4K to 8M points, with the right
+  sample spacing (40K, 400K, 4M and 8M records checked; reads are slow in QEMU: 400K
+  about 44 s, 8M about 4.4 min). The UI freeze after 400K → 4K → 40K and a record read
+  came from the old model and was not seen any more. `make suniv-qemu` again.
 * Emulator: the U-Boot step shows the logo stored in the flash image (NAND 0x200000) for
   the first seconds of a boot, as the scope does. `run.sh` `QEMU_BIN=` runs another QEMU
   build.

@@ -133,12 +133,12 @@ takes on a real scope has not been measured.
 * **Not tested on a real scope.** The emulator's signals are ideal: no noise, no ADC
   non-linearity, no front-end distortion. A real scope adds its own harmonics. With an
   8-bit ADC, expect a floor around −50 dBc at best.
-* **Only 4K memory was tested.** The emulator's FPGA model makes 4K captures only. At 40K
-  phoenix's sample rate is right, but the model spaces the samples as at 4K, so a 40K
-  record shows the signal ten times too fast ([emulator.md](emulator.md)). 40K is allowed,
-  but untested.
-* **In the emulator, phoenix's UI froze twice** after the memory depth was changed
-  400K → 4K → 40K and a record was read. See
+* **Only 4K memory was tested.** When Harmonics was tested, the emulator's FPGA model made
+  4K captures only. It gives every memory depth since 0.9.0 ([emulator.md](emulator.md)),
+  but Harmonics was not tested again with deeper records. 40K is allowed, but untested.
+* **Older emulator builds froze phoenix's UI** after the memory depth was changed
+  400K → 4K → 40K and a record was read. It came from the emulator's FPGA model and was
+  not seen any more once the model was fixed. See
   [KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch).
 * At slow time bases the record's sample rate is low. Whether a real scope filters before
   it lowers the rate is not known; the emulator does not, and there harmonics above half

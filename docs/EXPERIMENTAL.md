@@ -7,8 +7,9 @@ added as an **experimental feature**. This page explains how to turn one on, wha
 found possible and what not (and why), and how each feature works.
 
 Status: **every feature here was tested in the suniv emulator only, not on a real scope.**
-The emulator's front end gives ideal test signals and models 4K records only
-([emulator.md](emulator.md)).
+The emulator's front end gives ideal test signals. Its FPGA model gives every memory
+depth (4K to 8M points) since 0.9.0, but the features here were tested with 4K records
+unless their section says otherwise ([emulator.md](emulator.md)).
 
 ## Turning a feature on
 
@@ -357,7 +358,9 @@ phoenix half way through that record, and every later read failed
 ("answer at position 0, expected 4000"). A stop now waits for the read, and every reader
 skips the rest of such a record ([QUICK_FETCH.md](QUICK_FETCH.md#file-format)).
 Also seen: after the memory depth went 40K → 400K → 4K over SCPI, phoenix answered no SCPI
-command until it was restarted; the capture ended with "phoenix does not answer"
+command until it was restarted; the capture ended with "phoenix does not answer". This came
+from the emulator's FPGA model of that time; the similar 400K → 4K → 40K freeze was not
+seen any more once the model was fixed, but these steps were not repeated
 ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch)).
 
 Not tested: a real scope (its dead time, a trigger that does not come, deep memory with
@@ -440,8 +443,8 @@ generator's ARB4 at 3906.25 Hz, 1 Vpp, on CH1 at 200 mV/div, 50 µs/div, 4K at 5
 "625 lines, 50 Hz, lines: 260 × 12; line 64.00 µs, sync 296 mV, white 691 mV above blank";
 the bars 1.02, 0.90, 0.71, 0.59, 0.42, 0.30, 0.12, 0.00 (expected 1, 0.886, 0.701, 0.587,
 0.413, 0.299, 0.114, 0); a click on the second line showed samples 332–684 (one line is
-320 samples). The emulator makes no frame: it models 4K records only, and a frame needs
-400K or more.
+320 samples). The emulator made no frame: when this was tested it modelled 4K records
+only, and a frame needs 400K or more.
 
 Not tested: a real video signal on a real scope, records of 400K and more, SECAM.
 

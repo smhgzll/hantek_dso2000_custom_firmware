@@ -66,7 +66,7 @@ Last updated for version 0.9.0 (not released yet).
 | Bode plot: the generator swept, gain and phase of CH2/CH1 in the wave area, CSV on the USB stick ([BODE.md](BODE.md)); D models only | Wave Gen → Bode Plot (page 2), Bode Range (page 3); `dsomod bode` | yes (a modelled RC low-pass, `DUT_FC=`) | not yet | 60-dsomod |
 | Harmonics: THD, THD+N, harmonics 2–10 of CH1 or CH2 in the wave area ([HARMONICS.md](HARMONICS.md)) | Math → Harmonics (page 2; page 3 with FFT); `dsomod harmonics` | yes (the emulator's ideal sine and square, 4K memory) | not yet | 60-dsomod |
 | Arbitrary waveforms: 12 shapes, one period of CH1, a CSV file or a formula into the generator's ARB1–ARB4 ([AWG.md](AWG.md)); D models only | Wave Gen → Arb Slot, Arb Shape, CH1 to Arb, USB to Arb (page 3); `dsomod arb` | yes (the emulator's generator plays the table on CH1, through the RC on CH2) | not yet | 60-dsomod |
-| The record over the network: `GET /api/wave`, binary, whole, a window or a min/max overview ([WEB_API.md](WEB_API.md#waveforms-get-apiwave)) | web API | yes (4K records) | not yet | 60-dsomod + 70-network |
+| The record over the network: `GET /api/wave`, binary, whole, a window or a min/max overview ([WEB_API.md](WEB_API.md#waveforms-get-apiwave)) | web API | yes (4K records; whole raw records up to 8M points) | not yet | 60-dsomod + 70-network |
 | Web Analyzer: waveform view, values, cursors, FFT, waterfall, virtual channels, CSV/PNG/report ([WEB_ANALYZER.md](WEB_ANALYZER.md)) | web page → Analyzer | yes (headless Chrome) | not yet | 60-dsomod + 70-network |
 | Web Arb editor: draw, shapes, formulas, files, from the Analyzer, write ARB1–ARB4 ([AWG.md](AWG.md#web-editor)); D models only | web page → Arb; `/api/arb` | yes (headless Chrome, curl) | not yet | 60-dsomod + 70-network |
 | Web logic analyzer: capture, combined triggers, UART/I2C/SPI (MISO too) decoded in the browser, `.sr`/`.vcd`/`.bin` ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#web-page)) | web page → Logic; `/api/la` | yes (virtual analyzer, headless Chrome, curl) | not yet | 60-dsomod + 70-network |
@@ -76,7 +76,7 @@ Last updated for version 0.9.0 (not released yet).
 | SDR receiver (`SDR`): AM, FM, USB, LSB from one record, offline ([EXPERIMENTAL.md](EXPERIMENTAL.md#sdr)) | web Analyzer → SDR | yes (an arbitrary waveform holding a modulated carrier) | not yet | 60-dsomod + 70-network |
 | Curve tracer (`CURVE`): I-V curve with the generator and a resistor; D models only ([EXPERIMENTAL.md](EXPERIMENTAL.md#curve-tracer)) | Wave Gen → Curve Tracer, Curve R (page 4); `dsomod curve` | yes (a modelled diode, `DUT_DIODE=`) | not yet | 60-dsomod |
 | Segmented memory (`SEGMENTS`): one record per trigger, in software ([EXPERIMENTAL.md](EXPERIMENTAL.md#segmented-memory)) | Acquire → Segments; web Analyzer → Segments; `dsomod segments`; `/api/seg` | yes (4K and 40K) | not yet | 60-dsomod |
-| Analog TV (`TV`): a composite video frame from one record, black and white, offline ([EXPERIMENTAL.md](EXPERIMENTAL.md#analog-tv)) | web Analyzer → TV | lines only (the emulator's 4K records hold no frame); frames with synthetic signals in `make test-web` | not yet | 60-dsomod + 70-network |
+| Analog TV (`TV`): a composite video frame from one record, black and white, offline ([EXPERIMENTAL.md](EXPERIMENTAL.md#analog-tv)) | web Analyzer → TV | lines only (tested with 4K records, which hold no frame); frames with synthetic signals in `make test-web` | not yet | 60-dsomod + 70-network |
 | External ESP32 / RP2040 module (`EXT`) over USB or Wi-Fi ([EXT_MODULE.md](EXT_MODULE.md)) | Utility → Ext Module (page 3); web Info; `dsomod ext`; `/api/ext` | yes (the simulator over TCP and an emulated FTDI adapter; no real board) | not yet | 60-dsomod |
 | Several scopes from one PC, no shared clock ([EXPERIMENTAL.md](EXPERIMENTAL.md#several-scopes)) | on a PC: `dsomod_multi.py` | yes (one emulated scope given twice; simulated scopes in `make test-sdk`) | not yet | — |
 | Plugins (`PLUGINS`): menu items, events, SCPI, measurements, web parts ([PLUGINS.md](PLUGINS.md)) | the plugins' items; Measure → Plugin Meas (page 3); dsomod menu → Tools → Plugins; web Info and Analyzer → Plugins; `dsomod plugin`; `/api/plugins` | yes (the two examples, bad and hanging test plugins) | not yet | 60-dsomod |
@@ -359,7 +359,9 @@ emulator yet: the features were tested with development builds copied in.
   so Harmonics reads every 2 s). The emulator's 40K records have the wrong sample spacing
   (its FPGA model makes 4K captures). Twice in 4 tries, a record read after 400K → 4K → 40K
   never ended, and phoenix's UI froze until phoenix was restarted
-  ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch)).
+  ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch)). Both came from the FPGA model of that
+  time: since 0.9.0 it gives every depth with the right spacing, and the freeze was not
+  seen any more (3 tries).
 * **Arbitrary waveforms**, `DUT_FC=1000`, 4K memory. The emulator's FPGA model now plays
   the generator's table. A slot written by dsomod reached the generator as written
   (`Gauss`, `Cardiac`, `Trapezoid` with the expected means). `Sine+H3` at 1 kHz: H3 at
