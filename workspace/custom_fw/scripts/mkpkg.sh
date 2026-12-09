@@ -26,6 +26,9 @@ MANIFEST="$WS/extracted/official/${BASE_FW:-20250418}/package/Manifest.xml"
 [ -f "$MANIFEST" ] || MANIFEST="$(ls "$WS"/extracted/official/*/package/Manifest.xml | tail -1)"
 cp "$MANIFEST" "$P/Manifest.xml"
 cp "$DSOMOD_BIN" "$P/tools/dsomod"
+# every package: the lock and the board check (docs/RECOVERY.md B14, B15)
+sed "s|@FW_NAME@|$FW_NAME|g" "$FW/templates/pkgcheck.sh" > "$P/tools/pkgcheck.sh"
+sh -n "$P/tools/pkgcheck.sh"
 
 subst() {   # template -> do_update.sh
   sed -e "s|@FW_NAME@|$FW_NAME|g" -e "s|@FW_VERSION@|$FW_VERSION|g" \

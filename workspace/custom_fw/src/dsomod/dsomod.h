@@ -106,6 +106,10 @@ int  read_file(const char *path, char *buf, size_t len);
 uint32_t zcrc32(uint32_t crc, const uint8_t *p, size_t n);   /* zlib's crc32 (kflash.c) */
 int  sysinf_get(const char *key, char *out, size_t len);
 void klog(const char *fmt, ...);
+/* pkgguard.c: one package or recovery command at a time, board checks
+ * (docs/RECOVERY.md B9, B14, B15) */
+int  pkg_lock(const char *who);          /* 0 go on (dropped at exit), 1 busy */
+int  cmd_pkgguard(int argc, char **argv);/* dsomod lock ... | preflight ... */
 int  file_exists(const char *p);
 void phoenix_stop(void);                 /* and keep it stopped (PHOENIX_STOPPED) */
 void phoenix_start(void);

@@ -545,7 +545,7 @@ int cmd_kernel(int argc, char **argv)
     if (!strcmp(sub, "info"))   return k_info(dev);
     if (!strcmp(sub, "check")  && file) return k_check(file, any_name);
     if (!strcmp(sub, "backup") && file) return k_backup(file, dev);
-    if (!strcmp(sub, "flash")  && file) return k_flash(file, bk, nbk, once, dev, any_name);
+    if (!strcmp(sub, "flash")  && file) return pkg_lock("kernel flash") ? 1 : k_flash(file, bk, nbk, once, dev, any_name);
     fprintf(stderr, "usage: dsomod kernel info|check FILE|backup FILE|flash FILE [--backup F]... [--backup-once F] [--dev /dev/mtdN]\n");
     return 1;
 }
@@ -789,7 +789,7 @@ int cmd_dtb(int argc, char **argv)
     if (!strcmp(sub, "info"))   return d_info(dev);
     if (!strcmp(sub, "check")  && file) return d_check(file, any_board);
     if (!strcmp(sub, "backup") && file) return d_backup(file, dev);
-    if (!strcmp(sub, "flash")  && file) return d_flash(file, bk, nbk, dev, any_board);
+    if (!strcmp(sub, "flash")  && file) return pkg_lock("dtb flash") ? 1 : d_flash(file, bk, nbk, dev, any_board);
     fprintf(stderr, "usage: dsomod dtb info|check FILE|backup FILE|flash FILE [--backup F]... [--dev /dev/mtdN]\n");
     return 1;
 }

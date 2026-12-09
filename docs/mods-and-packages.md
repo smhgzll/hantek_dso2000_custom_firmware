@@ -24,6 +24,13 @@ Every package carries `tools/dsomod`, the on-device program. The scripts copy it
 `/tmp/dsomod_ui` and use it to draw the install log on the screen (`showlog`). The kernel
 packages also use it to write the flash.
 
+Every package also carries `tools/pkgcheck.sh` (from `templates/pkgcheck.sh`), which its
+`do_update.sh` sources first: `pkg_lock` takes the lock that lets one package or recovery
+command run at a time, and `pkg_board` runs `dsomod preflight`, the check for a suniv
+DSO2000 with the known flash layout and model and for room on the flash or the stick.
+What each package checks is in
+[RECOVERY.md](RECOVERY.md#one-package-at-a-time-and-the-board-check).
+
 `mkpkg.sh` replaces these placeholders in the template: `@FW_NAME@`, `@FW_VERSION@`,
 `@BASE_FW@`, `@MODS@` and `@BUILD_DATE@`.
 
@@ -81,8 +88,10 @@ The mods in this repository:
 
 `templates/do_update_install.sh`, in order:
 
-1. Copies `tools/dsomod` to `/tmp/dsomod_ui`, stops phoenix and D-Bus, and stops any
-   running `dsomod`.
+1. Takes the package lock (waits up to 10 minutes for another package; changes nothing
+   if it stays taken), copies `tools/dsomod` to `/tmp/dsomod_ui`, stops phoenix and
+   D-Bus, and stops any running `dsomod`. Then checks the board, the flash layout and
+   the model; a refusal changes nothing.
 2. Puts `dsomod-switch` and its start script `S03dsomod-switch.sh` in place (each synced
    before its rename), and lets it finish anything an earlier install left.
 3. **[1/5] Free space.** The mods' files are unpacked next to the package before they

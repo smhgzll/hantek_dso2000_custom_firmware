@@ -24,6 +24,12 @@ say() { echo "$*"; echo "dsomod-backup: $*" >/dev/kmsg 2>/dev/null; }
 fail() { say "ERROR: $*"; exit 1; }
 
 mount | grep -q " $ROOT " || fail "USB drive not mounted at $ROOT"
+# one package or recovery command at a time (docs/RECOVERY.md B15); run by
+# the backup package or the dsomod menu. A dsomod without the lock goes on.
+if "$DSOMOD" lock status >/dev/null 2>&1; then
+  "$DSOMOD" lock take "backup.sh" $$ || fail "another package or recovery command is running"
+  trap '"$DSOMOD" lock drop $$ 2>/dev/null' EXIT
+fi
 
 SERIAL="$(sed -nr 's/.*Serial=([^ \r]*).*/\1/p' /cache/system.inf 2>/dev/null | head -1)"
 [ -n "$SERIAL" ] || SERIAL=unknown

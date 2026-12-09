@@ -21,6 +21,7 @@ SRCS += la_lanes.c
 SRCS += instr.c trig.c
 SRCS += plugsig.c tweetnacl.c
 SRCS += report.c
+SRCS += pkgguard.c
 SRCS += mqtt.c
 OBJS := $(SRCS:%.c=$(OUT)/%.o)
 

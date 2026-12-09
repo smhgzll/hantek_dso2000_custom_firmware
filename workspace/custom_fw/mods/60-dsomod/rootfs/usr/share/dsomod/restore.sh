@@ -88,6 +88,12 @@ member_md5() { tar -xzOf "$1" "$2" 2>/dev/null | md5sum | cut -d' ' -f1; }
 has_member() { tar -tzf "$1" 2>/dev/null | grep -qx "$2"; }
 
 case "$MODE" in plan|apply|auto) ;; *) echo "usage: restore.sh plan|apply|auto [usb_root]"; exit 1 ;; esac
+# one package or recovery command at a time (docs/RECOVERY.md B15); run by
+# the restore package or the dsomod menu. A dsomod without the lock goes on.
+if "$DSOMOD" lock status >/dev/null 2>&1; then
+  "$DSOMOD" lock take "restore.sh" $$ || exit 1
+  trap '"$DSOMOD" lock drop $$ 2>/dev/null' EXIT
+fi
 : > "$OUT"; rm -f "$READY"
 mount | grep -q " $ROOT " || { echo "ERROR: no USB stick at $ROOT"; exit 1; }
 

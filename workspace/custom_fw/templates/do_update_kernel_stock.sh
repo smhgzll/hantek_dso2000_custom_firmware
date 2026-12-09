@@ -6,6 +6,9 @@
 # bundled in this package (Hantek 5.2.0-licheepi-nano #156 2024-01-02: #127
 # of 2021 plus the GD5F1GQ5UExxG NAND of newer scopes, so it boots on all).
 PKG=/dso/var/run/package
+# one package or recovery command at a time; a busy scope is left as it is
+. "$PKG/tools/pkgcheck.sh"
+pkg_lock "@FW_NAME@ stock kernel package" || exit 1
 cp "$PKG/tools/dsomod" /tmp/dsomod_ui && chmod +x /tmp/dsomod_ui
 LOGF=/tmp/dsomod_kernel.log
 RCF=/tmp/dsomod_kernel.rc
@@ -28,6 +31,8 @@ sleep 2
 touch /tmp/dsomod_phoenix_stopped   # the dsomod watchdog leaves phoenix stopped
 pidof phoenix dbus-daemon vga_test | xargs kill -9 2>/dev/null
 killall dsomod 2>/dev/null
+pf=$(pkg_board --model-optional) || { echo "$pf" | while read -r l; do log "$l"; done; echo 1 > $RCF; return; }
+log "$pf"
 sync
 /tmp/dsomod_ui kernel info
 /tmp/dsomod_ui kernel flash "$SRC"

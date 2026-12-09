@@ -21,6 +21,7 @@ static int cmd_eeprom_write(int argc, char **argv)
 {
     if (argc < 2) { fprintf(stderr, "usage: dsomod eeprom-write FILE [--check]\n"); return 1; }
     int check = argc > 2 && !strcmp(argv[2], "--check");
+    if (!check && pkg_lock("eeprom-write")) return 1;
     unsigned char img[257];
     FILE *f = fopen(argv[1], "rb");
     if (!f) { perror(argv[1]); return 1; }
@@ -117,6 +118,10 @@ static void usage(void)
         "                            not (docs/PHOENIX_HOOKS.md)\n"
         "  dsomod safe [status|on|off|once]   safe mode: no dsomod in phoenix, no services\n"
         "  dsomod boot [status|log|...]       boot counter, safe mode, recovery (dsomod-boot)\n"
+        "  dsomod lock take WHO [PID] [--wait SECS] | drop [PID] | status\n"
+        "                            one package or recovery command at a time\n"
+        "  dsomod preflight [--model-optional] [--room PATH KB]...\n"
+        "                            what the packages check first (docs/RECOVERY.md B14)\n"
         "  dsomod info\n", DSOMOD_VERSION);
 }
 
@@ -131,6 +136,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "keytest"))     return cmd_keytest(argc, argv);
     if (!strcmp(c, "eeprom-dump")) return cmd_eeprom(argc, argv);
     if (!strcmp(c, "eeprom-write")) return cmd_eeprom_write(argc, argv);
+    if (!strcmp(c, "lock") || !strcmp(c, "preflight")) return cmd_pkgguard(argc, argv);
     if (!strcmp(c, "gencal"))      return cmd_gencal(argc, argv);
     if (!strcmp(c, "ntp"))         return cmd_ntp(argc, argv);
     if (!strcmp(c, "mqtt"))        return cmd_mqtt(argc, argv);

@@ -227,7 +227,10 @@ and `out/dso3kb_dsomod_kernel_stock.upk` (writes the original kernel back).
 (`src/dsomod/kflash.c`):
 
 1. **No USB stick, no install.** The backup goes to the stick, so the package refuses to
-   run without one.
+   run without one. (The package took the package lock before it stopped phoenix.) Then
+   it checks the board, the flash layout and the model, 4 MB free on the stick, and room
+   on the flash for the firewall kernel's modules and the saved kernel
+   ([RECOVERY.md](RECOVERY.md#one-package-at-a-time-and-the-board-check)).
 2. Finds the partition named `kernel` in `/proc/mtd`. It must be NAND, writable, and
    6 MiB.
 3. Checks the new image again (the same checks as at build time).

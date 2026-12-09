@@ -57,6 +57,12 @@ EOF
   sync
 }
 
+# one package or recovery command at a time (docs/RECOVERY.md B15); run by
+# the gencal package or the dsomod menu. A dsomod without the lock goes on.
+if "$DSOMOD" lock status >/dev/null 2>&1; then
+  "$DSOMOD" lock take "gencal.sh" $$ || exit 1
+  trap '"$DSOMOD" lock drop $$ 2>/dev/null' EXIT
+fi
 : > "$OUT"
 mount | grep -q " $ROOT " || { echo "ERROR: no USB stick at $ROOT"; exit 1; }
 say "dsomod generator calibration"

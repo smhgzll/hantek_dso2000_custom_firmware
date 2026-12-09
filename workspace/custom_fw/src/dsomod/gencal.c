@@ -211,8 +211,8 @@ int cmd_gencal(int argc, char **argv)
     if (!strcmp(c, "compute") && argc == 5 && !num(argv[2], &r) && !num(argv[3], &h) && !num(argv[4], &l))
         return compute(r, h, l, &a, &b) ? 1 : 0;
     if (!strcmp(c, "set") && argc >= 4 && !num(argv[2], &a) && !num(argv[3], &b))
-        return set_gc(a, b, check);
-    if (!strcmp(c, "reset")) return set_gc(1.0, 0.0, check);
+        return !check && pkg_lock("gencal set") ? 1 : set_gc(a, b, check);
+    if (!strcmp(c, "reset")) return !check && pkg_lock("gencal reset") ? 1 : set_gc(1.0, 0.0, check);
     fprintf(stderr, "usage: dsomod gencal [show|short] | compute REF HI LO | set A B [--check] | reset [--check]\n");
     return 1;
 }

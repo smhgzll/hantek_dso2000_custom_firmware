@@ -115,6 +115,39 @@ mode too. When the main package was cut off while it renamed its new files into 
 cut off before that, it removes the staged `*.dsomod-new` files, so the old files stay.
 `dsomod-switch status` shows what it did last (`/etc/dsomod/switch/log`).
 
+### One package at a time and the board check
+
+Every dsomod package starts with `tools/pkgcheck.sh`:
+
+- **The lock.** Before it stops phoenix or touches a file, the package takes the lock
+  `/tmp/dsomod-pkg.lock` (`dsomod lock take`). If another package or recovery command
+  holds it, the package waits up to 10 minutes; if it is still held then, the package
+  ends and changes nothing, not even phoenix. `restore.sh`, `gencal.sh` and `backup.sh`
+  take the same lock when the dsomod menu runs them, and so do the commands that write
+  the flash or the EEPROM: `dsomod kernel flash`, `dtb flash`, `rootfs apply`,
+  `eeprom-write`, and `gencal set` and `reset`. A command run by the holder (the kernel
+  package's `kernel flash`, the restore package's `restore.sh`) goes on under its lock.
+  The lock names its holder; a holder that has ended leaves a stale lock, which the next
+  one removes (kernel log: `lock: removed a stale lock of ...`). `/tmp` is in RAM, so no
+  lock outlives a start. `dsomod lock status` shows it.
+- **The board check** (`dsomod preflight`), after phoenix is stopped and before anything
+  is written. The device tree must be an Allwinner suniv, `/proc/mtd` must hold `boot`,
+  `cache`, `dtb`, `kernel`, `rootfs` and `data` in that order with the
+  [sizes above](#flash-layout) for `boot`, `dtb` and `kernel`, and the model in
+  `/cache/system.inf` must be a DSO2C10, DSO2C15, DSO2D10 or DSO2D15. A refusal ends the
+  package with "REFUSED", nothing written.
+
+| Package | Model | Room checked |
+|---|---|---|
+| main | needed | the mods' files, as before (B9) |
+| uninstall | may be missing | none: its few writes are checked, and a full flash must not stop it |
+| backup | lock only | the stick, as before (`backup.sh`) |
+| restore | may be missing, so a damaged `/cache` can be restored | its own checks (`restore.sh`) |
+| gencal | needed (which models have a generator) | 128 KB in `/cache` |
+| USB fix | may be missing | none (one small file) |
+| network or firewall kernel | needed | 4 MB on the stick; on the flash the kernel's modules and, the first time, 4 MB for the saved kernel |
+| stock kernel | may be missing | none: it writes no files |
+
 ### The boot counter
 
 `S04dsomod-boot.sh` runs next, at every start. It:
@@ -365,13 +398,13 @@ safety work). The [test results](#worst-case-tests) are at the end.
 | B6 | phoenix crashes again and again (stock phoenix, for example damaged UI settings) | as B5 | Detected, then given up. Reset the UI settings: `dsomod_menu` stick file → Tools → Reset scope UI settings, or the factory reset daemon. **No tools** | **Done**: boot menu F5 (Reset scope UI settings), no stick needed. Planned: also in the dsomod menu (item 5) |
 | B7 | phoenix hangs: still running, but no longer draws or reads keys | | Not detected. Power-cycle. **No tools** | **Done**: the [watchdog](#the-watchdogs) sees a main thread that has not worked for `HANG_SECS` (60 s), ends phoenix and restarts it; hangs count as failures (hooks off, then safe mode). Tested in the emulator with `SIGSTOP` |
 | B8 | A settings file is damaged or missing | dsomod's settings (`KEY=VALUE`): bad lines are skipped, missing keys and files give defaults. phoenix's own UI settings (`/data/setup/last.pho`, `/dso/etc/aslf/`): phoenix can hang at the logo (forum reports) | dsomod: prevented, to be tested for every file (item 6). phoenix's: **No tools** (B6) | Test every file with garbage and empty contents (item 6) |
-| B9 | The flash (UBIFS) is full | Writes fail. `conf_save` keeps the old file; files written in place are cut short. phoenix's Update copies the `.upk` to `/dso/var/run` and unpacks it there, so it needs about three times the package size; when that fails, the leftovers stay. While `/dso/var/run/package` exists the watchdog believes an update is running and no longer restarts phoenix | Not handled. **Console** to delete files | **Done**: `S04dsomod-boot.sh` removes a stale `/dso/var/run` at every start; the main package checks the free space before it unpacks anything and stops with nothing changed. The other packages: goal 1.3 |
+| B9 | The flash (UBIFS) is full | Writes fail. `conf_save` keeps the old file; files written in place are cut short. phoenix's Update copies the `.upk` to `/dso/var/run` and unpacks it there, so it needs about three times the package size; when that fails, the leftovers stay. While `/dso/var/run/package` exists the watchdog believes an update is running and no longer restarts phoenix | Not handled. **Console** to delete files | **Done**: `S04dsomod-boot.sh` removes a stale `/dso/var/run` at every start; the main package checks the free space before it unpacks anything and stops with nothing changed. The kernel packages check the stick and the flash for the kernel backups, the modules of the firewall kernel and the saved kernel; gencal checks `/cache` ([one package at a time](#one-package-at-a-time-and-the-board-check)) |
 | B10 | Out of memory (64 MB, no swap) | The kernel's OOM killer ends the largest process, usually phoenix | Detected: the watchdog restarts phoenix. If the OOM killer ends `dsomod watch`, there is no watchdog any more | **Done**: `dsomod watch` runs with `oom_score_adj` −900, so the kernel ends other programs first; phoenix, dbus and the menu it starts keep 0 ([the watchdogs](#the-watchdogs)) |
 | B11 | A dsomod daemon hangs (`dsomod watch`, `web`, `scpi`, `usbkeys`, `dsomod-net`) | They are separate processes; phoenix keeps working. A hung `dsomod watch` means no watchdog and no menu hotkey | Not detected. Power-cycle. **No tools** | Documented; the watchdog's own loop is kept small |
 | B12 | A boot script blocks (`rcS` waits for each script in turn, and phoenix is started by `S31local.sh`) | Everything after the blocked script, phoenix included, never starts | dsomod's own scripts start their programs in the background, except `S30usbnet.sh` (quick `configfs` writes). WiFi, NTP and USB devices are handled in the background (`dsomod-net daemon`, mdev). No guard against a script that blocks. **Console** | **Done**: `dsomod-boot monitor` stops a start script that runs for longer than `BOOT_STEP_MAX` (90 s); tested with a script that never ends |
 | B13 | The USB stick is pulled during a write | The stick's FAT file system can be damaged; the scope's flash is not touched. The Update menu copies the package to `/dso/var/run` before it runs it. A restore reads the backup while it writes | Install: prevented. Restore: a half-done restore (FAILED) is possible; the copy made before it is on the stick. **No tools** if phoenix still runs | Test (item 6) |
-| B14 | A package for another model | dsomod's packages hold the same phoenix 20250418 for the DSO2C10, 2C15, 2D10 and 2D15. A `dso3kb_` package built for a different Hantek series would replace phoenix and the FPGA bitstream | dsomod's installer checks nothing. Other people's packages: phoenix's Update runs any `dso3kb_*.upk`. **Console** or **FEL** | The installer refuses a board that is not a suniv DSO2000 (device tree, partitions, model) (item 4). Other people's packages: not covered |
-| B15 | Two installers at once | phoenix's Update menu runs one package at a time, and the dsomod menu stops phoenix before restore or gencal. Package scripts started by hand from a console are not locked against each other | Not prevented, but needs a console to happen | A lock in the install and uninstall scripts and in the recovery commands (item 4) |
+| B14 | A package for another model | dsomod's packages hold the same phoenix 20250418 for the DSO2C10, 2C15, 2D10 and 2D15. A `dso3kb_` package built for a different Hantek series would replace phoenix and the FPGA bitstream | dsomod's installer checks nothing. Other people's packages: phoenix's Update runs any `dso3kb_*.upk`. **Console** or **FEL** | **Done**: every dsomod package refuses a board that is not a suniv DSO2000 with its flash layout, and a model other than the DSO2C10, 2C15, 2D10 or 2D15, before it writes anything ([the board check](#one-package-at-a-time-and-the-board-check)). Other people's packages: not covered |
+| B15 | Two installers at once | phoenix's Update menu runs one package at a time, and the dsomod menu stops phoenix before restore or gencal. Package scripts started by hand from a console are not locked against each other | Not prevented, but needs a console to happen | **Done**: one lock for every package, for `restore.sh`, `gencal.sh` and `backup.sh`, and for the commands that write the flash or the EEPROM. A package waits up to 10 minutes for the one before it and changes nothing when it gives up ([one package at a time](#one-package-at-a-time-and-the-board-check)) |
 | B16 | Power cut during the uninstall package | as B3, B4 and U8 (`/dso/app/app`, `/etc/inittab`, `/etc/mdev.conf`, `/etc/passwd`) | as there | **Done** for the files as B3, B4 and U8; the font mod keeps its synced stock copy and never puts back an empty one. Power-cut test: goal 1.6 of the [roadmap](ROADMAP.md#goals-by-priority) |
 | B17 | Power cut during the restore package | `settings`, `identity`, `calibration`: half-written files in `/cache` or `/data`; `app`: as B1; `eeprom`: only differing bytes are written, and the serial number bytes do not differ for this scope, so a second run is allowed; `kernel`: as U1 | Run the restore again (the copy made before it is on the stick). **No tools** while phoenix runs; `app`: **Console** | none (the packages agent's files) |
 | B18 | Power cut during the gencal package | A half-written `/cache/dds_calbration.dat` or EEPROM bytes 0xDC..0xEF: the generator's level is wrong | Run gencal again. **No tools** | none |
@@ -413,6 +446,27 @@ removed. Both are logged.
 **Tested in the emulator only, 2026-12-09:** 9 of 9 checks pass. The 0.9.0 main package
 was also installed over 0.8.0 from a console with the new installer: 20 files written,
 562 already the same (all of Hantek's), the next start confirmed, every hook on.
+
+### One package at a time and the board check
+
+`tests/safety/pkgguard_test.sh` (as root, in the emulator) holds the lock from one shell
+and checks that a second taker and `kernel flash`, `dtb flash`, `eeprom-write` and
+`rootfs apply` are refused; that a killed holder's lock is taken over and logged; that
+commands run by the holder go on; that a waiter gets the lock when the holder ends and
+gives up after its time. It then shows `dsomod preflight` other boards by bind-mounting
+small files over `/proc/mtd`, the device tree's `compatible` and `/cache/system.inf`: a
+foreign model, no model, a renamed, resized or missing partition, another SoC.
+
+**Tested in the emulator only, 2026-12-09:** 34 of 34 checks pass. The packages, run in
+the emulator as the updater runs them, with a folder as the USB stick:
+
+- the restore package while a console held the lock for 25 s: phoenix kept running and
+  nothing was stopped while it waited; then it ran (plan written) and rebooted;
+- the gencal and network kernel packages with a foreign model in `system.inf`: refused,
+  nothing written, the kernel partition's checksum unchanged;
+- the network kernel package with a 2 MB stick: "not enough room on /mnt/udisk",
+  nothing written;
+- the main package: board check passed, installed (3 files written, 579 the same).
 
 ### The mods' edits of system files
 

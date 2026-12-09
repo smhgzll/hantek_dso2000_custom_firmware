@@ -5,6 +5,9 @@
 # The firewall kernel's package first installs that kernel's own module set
 # and files (package/rootfs, checked against package/rootfs.md5).
 PKG=/dso/var/run/package
+# one package or recovery command at a time; a busy scope is left as it is
+. "$PKG/tools/pkgcheck.sh"
+pkg_lock "@FW_NAME@ @KREC@ kernel package" || exit 1
 cp "$PKG/tools/dsomod" /tmp/dsomod_ui && chmod +x /tmp/dsomod_ui
 LOGF=/tmp/dsomod_kernel.log
 RCF=/tmp/dsomod_kernel.rc
@@ -24,6 +27,16 @@ if ! mount | grep -q " /mnt/udisk "; then
   log "REFUSED: no USB stick mounted - a backup of the current kernel is written to it"
   echo 1 > $RCF; return
 fi
+if mountpoint -q /data 2>/dev/null; then ORIG=/data/dsomod/kernel_orig.uImage; else ORIG=/etc/dsomod/kernel_orig.uImage; fi
+# a suniv DSO2000 with the known layout and model, and room for the current
+# kernel (the stick and, the first time, the flash) and the modules
+rootneed=0; [ -d "$PKG/rootfs" ] && rootneed=$(( $(du -sk "$PKG/rootfs" | cut -f1) * 11 / 10 + 256 ))
+origneed=0; [ -f "$ORIG" ] || origneed=4096
+case "$ORIG" in /etc/*) rootneed=$((rootneed + origneed)); origneed=0 ;; esac
+set -- --room / $rootneed --room /mnt/udisk 4096
+[ $origneed -gt 0 ] && set -- "$@" --room /data $origneed
+pf=$(pkg_board "$@") || { echo "$pf" | while read -r l; do log "$l"; done; echo 1 > $RCF; return; }
+log "$pf"
 
 if [ -d "$PKG/rootfs" ]; then
   log "Installing the kernel's modules and files..."
@@ -46,7 +59,6 @@ fi
 
 SER=$(/tmp/dsomod_ui info 2>/dev/null | sed -n 's/.*serial=\([^ ]*\).*/\1/p'); SER=${SER:-unknown}
 USBBK="/mnt/udisk/dsomod_backup/kernel/${SER}_$(date +%Y%m%d-%H%M%S)_kernel.uImage"
-if mountpoint -q /data 2>/dev/null; then ORIG=/data/dsomod/kernel_orig.uImage; else ORIG=/etc/dsomod/kernel_orig.uImage; fi
 /tmp/dsomod_ui kernel info
 /tmp/dsomod_ui kernel flash "$PKG/kernel/uImage" --backup "$USBBK" --backup-once "$ORIG"
 echo $? > $RCF

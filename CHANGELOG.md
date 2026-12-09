@@ -267,6 +267,12 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   and its `do_other_update` hook on the stick are no longer run. The mods' edits of
   `inittab`, `mdev.conf`, `passwd` and `shadow` are checked and synced before the
   rename. See [docs/RECOVERY.md](docs/RECOVERY.md#the-file-switch).
+* **One package at a time, and only on a DSO2000**: every package takes a lock first
+  (waits up to 10 minutes for another one, then changes nothing), as do the recovery
+  scripts and the commands that write the flash or the EEPROM (`dsomod lock`). Before
+  writing, every package checks for a suniv DSO2000 with its flash layout and a DSO2C10,
+  2C15, 2D10 or 2D15, and for room on the flash and the stick (`dsomod preflight`). See
+  [docs/RECOVERY.md](docs/RECOVERY.md#one-package-at-a-time-and-the-board-check).
 * **Overclock profiles**: dsomod menu → Overclock → **Profile** (stock, mild = CPU 552 MHz,
   strong = CPU 648 MHz; the RAM stays at stock in all three) and **Stability test (60 s)**
   (CPU results with known answers, RAM patterns read back; an error puts the stock clocks

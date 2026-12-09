@@ -3,6 +3,9 @@
 # Works on a STOCK scope: run this BEFORE installing anything.
 # Changes nothing on the scope. Output: /mnt/udisk/dsomod_backup/<serial>_<date>_full/
 PKG=/dso/var/run/package
+# one package or recovery command at a time; a busy scope is left as it is
+. "$PKG/tools/pkgcheck.sh"
+pkg_lock "@FW_NAME@ backup package" || exit 1
 cp "$PKG/tools/dsomod" "$PKG/tools/backup.sh" /tmp/
 chmod +x /tmp/dsomod /tmp/backup.sh
 

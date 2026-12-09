@@ -48,8 +48,8 @@ These come before the first install on a real scope. The rows refer to
 |---|---|---|
 | 1.1 | **Done.** Boot and system files are synced before they replace the old ones: the `inittab` edits of `10-usb-console`, `mdev.conf`, `passwd` and `shadow` of `70-network`, and the same files in the uninstall package | U8, B4, B16 |
 | 1.2 | **Done.** A power cut while the main package installs leaves either the old or the new files: files that are already identical are skipped, the others are written next to the old ones, synced, then renamed; a switch cut short is finished at the next start. This covers Hantek's firmware step and the mods' files | B1, B2 |
-| 1.3 | The packages refuse a scope that is not a suniv DSO2000 (device tree, flash partitions, model), and a flash without room for the install | B14, B9 |
-| 1.4 | One package or recovery command at a time: a lock | B15 |
+| 1.3 | **Done.** The packages refuse a scope that is not a suniv DSO2000 (device tree, flash partitions, model), and a flash or stick without room for what they write | B14, B9 |
+| 1.4 | **Done.** One package or recovery command at a time: a lock that every package, the recovery scripts and the commands that write the flash or the EEPROM take | B15 |
 | 1.5 | Writing the device tree in the restore package survives a power cut, as the kernel does | U5, B17 |
 | 1.6 | Worst-case tests: every settings file damaged or empty, the USB stick pulled during a write, power cuts during an install | B3, B8, B13 |
 

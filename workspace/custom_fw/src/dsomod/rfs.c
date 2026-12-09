@@ -519,6 +519,7 @@ int cmd_rootfs(int argc, char **argv)
         return 1;
     }
     if (R.remove_extras && !R.apply) R.remove_extras = 0;
+    if (R.apply && pkg_lock("rootfs apply")) return 1;
     if (isatty(0)) { fprintf(stderr, "rootfs: the tar archive goes to stdin\n"); return 1; }
     struct stat rs;
     if (stat(R.root, &rs) || !S_ISDIR(rs.st_mode)) { fprintf(stderr, "rootfs: %s is not a folder\n", R.root); return 1; }

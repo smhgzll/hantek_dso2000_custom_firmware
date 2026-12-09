@@ -1,6 +1,9 @@
 #!/bin/sh
 # @FW_NAME@ uninstaller: removes every dsomod mod, keeps the official firmware.
 PKG=/dso/var/run/package
+# one package or recovery command at a time; a busy scope is left as it is
+. "$PKG/tools/pkgcheck.sh"
+pkg_lock "@FW_NAME@ uninstall package" || exit 1
 cp "$PKG/tools/dsomod" /tmp/dsomod_ui && chmod +x /tmp/dsomod_ui   # different name: survives "killall dsomod"
 LOGF=/tmp/dsomod_uninstall.log
 
@@ -13,6 +16,8 @@ sleep 2
 touch /tmp/dsomod_phoenix_stopped   # the dsomod watchdog leaves phoenix stopped
 pidof phoenix dbus-daemon vga_test | xargs kill -9 2>/dev/null
 killall dsomod 2>/dev/null
+pf=$(pkg_board --model-optional) || { echo "$pf" | while read -r l; do log "$l"; done; log "Nothing was changed. Rebooting..."; return 1; }
+log "$pf"
 for u in /etc/dsomod/mods/*.uninstall; do
   [ -f "$u" ] || continue
   log "    $(basename "$u" .uninstall)"

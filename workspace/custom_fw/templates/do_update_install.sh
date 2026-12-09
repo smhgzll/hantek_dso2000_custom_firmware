@@ -4,6 +4,9 @@
 #   mods                   : @MODS@
 # Runs on the scope from Utility -> Update, package unpacked in /dso/var/run/package
 PKG=/dso/var/run/package
+# one package or recovery command at a time; a busy scope is left as it is
+. "$PKG/tools/pkgcheck.sh"
+pkg_lock "@FW_NAME@ install package" || exit 1
 cp "$PKG/tools/dsomod" /tmp/dsomod_ui && chmod +x /tmp/dsomod_ui   # different name: survives "killall dsomod"
 LOGF=/tmp/dsomod_install.log
 
@@ -17,6 +20,9 @@ sleep 2
 touch /tmp/dsomod_phoenix_stopped   # the dsomod watchdog leaves phoenix stopped
 pidof phoenix dbus-daemon vga_test | xargs kill -9 2>/dev/null
 killall dsomod 2>/dev/null
+# a suniv DSO2000 with the known flash layout and model (docs/RECOVERY.md B14)
+pf=$(pkg_board) || { echo "$pf" | while read -r l; do log "$l"; done; log "Nothing was changed. Rebooting..."; return 1; }
+log "$pf"
 
 # Files go in through dsomod-switch: every new file is first put next to the
 # old one (FILE.dsomod-new), then all are renamed at once. A power cut before

@@ -33,6 +33,7 @@ Last updated for version 0.9.0 (not released yet).
 | `dsomod wave` (record over SSH) + `dsomod_wave.py` (CSV on the PC) | console, SSH | yes | not yet | 60-dsomod |
 | Phoenix watchdog (restart, safe mode, give up) | automatic; `dsomod watchdog` | yes | not yet | 60-dsomod |
 | Boot guard: failed-start counter, safe mode, all mods off, boot menu (Help / F12), `dsomod_safe` on a stick, arm/revert ([RECOVERY.md](RECOVERY.md#safe-mode-and-the-boot-menu)) | automatic; hold Help at start; `dsomod safe`, `dsomod boot` | yes (`tests/safety/safety.py`, power cuts included; the 0.9.0 package installed over 0.8.0 and uninstalled again through the Update menu) | not yet | 60-dsomod |
+| Package safety: power-cut-safe file switch, one package at a time (lock), board and model check, room check ([RECOVERY.md](RECOVERY.md#one-package-at-a-time-and-the-board-check)) | automatic in every package; `dsomod-switch status`, `dsomod lock status`, `dsomod preflight` | yes (`tests/safety/safety.py switch`, `tests/safety/pkgguard_test.sh`; packages refused on a faked model, layout and stick) | not yet | every package, 60-dsomod |
 | Messages on phoenix's screen (`dsomod toast`) | phoenix's own toast | yes | not yet | 60-dsomod |
 | Boot splash before phoenix, in the theme's colours; safe-mode notice ([SPLASH.md](SPLASH.md)) | automatic; `SPLASH=0`, `dsomod splash` | yes | not yet | 60-dsomod |
 | First login: new password before anything else | web page; `dsomod password` | yes | not yet | 60-dsomod + 70-network |
