@@ -1,10 +1,10 @@
 # Quick Fetch: the waveform record, fast
 
-phoenix keeps the whole record of the last acquisition in memory: up to 4M points per
-channel, depending on Acquire → memory depth. Reading it over USB SCPI from a PC takes
-one round trip per packet of a few KB, so a long record takes minutes. Quick Fetch reads
-it inside the scope, where a round trip costs little, and writes it to a USB stick or
-sends it over the network as one file.
+phoenix keeps the whole record of the last acquisition in memory: up to 8M points with
+one channel on and 4M per channel with two, depending on Acquire → memory depth. Reading
+it over USB SCPI from a PC takes one round trip per packet of a few KB, so a long record
+takes minutes. Quick Fetch reads it inside the scope, where a round trip costs little, and
+writes it to a USB stick or sends it over the network as one file.
 
 | | |
 |---|---|
@@ -99,6 +99,19 @@ All in the suniv emulator ([emulator.md](emulator.md)) with its test signals: on
 | CH1 10x probe (5 V/div), CH2 off, 40k points | CH1 ±15.0 | V/div in the header `5.0e+00`, enabled `1000`, 40,000 bytes, all CH1 |
 | CH1 + CH2, 40k points | — | 80,000 bytes in 40 blocks; CH1 is continuous across its blocks |
 | 200 µs/div | — | rising zero crossings of the sine exactly 1.000 ms apart |
+| CH1 + CH2, 40k points, 200 µs/div | — | 12.5 MSa/s in the header, 3.2 ms; the sine at 1000 Hz |
+| CH1 + CH2, 40k points, 5 µs/div, position −3.3 µs | — | 500 MSa/s, 80 µs; no break in the sine (largest step between samples 1 count) |
+| CH1 + CH2, 400k points, 200 µs/div | — | 125 MSa/s, 3.2 ms, 1000 Hz |
+| CH1 + CH2, 4M points, 200 µs/div | — | 4,000,000 samples per channel, 125 MSa/s, 32 ms: 32 periods at 1000 Hz, no break |
+| CH1 alone, 8M points, 200 µs/div | — | 8,000,000 samples, 250 MSa/s, 32 ms, 1000 Hz, no break |
+
+The rows from 40k points on were checked with
+[`tests/instruments/rec_check.py`](../workspace/custom_fw/tests/instruments/rec_check.py)
+(sample rate, length, frequency and breaks from the file alone), and they test the
+emulator's own FPGA model: it computes each sample from its time, as described in
+[suniv/README.md](../workspace/custom_fw/emu/suniv/README.md). They show that phoenix's
+whole path (registers, deep memory, the record) works at every depth; they do not show what
+a real FPGA sends.
 
 Speed is not listed: the emulator's numbers say nothing about a real scope
 ([BENCHMARKS.md](BENCHMARKS.md)).
@@ -117,12 +130,15 @@ Speed is not listed: the emulator's numbers say nothing about a real scope
 * While phoenix hands over a record, it pauses its acquisition, and its status label
   shows STOP. Its UI waits until each answer is sent (the SCPI hook holds phoenix's event
   lock, as phoenix's USB SCPI thread does).
-* In the emulator, phoenix's UI froze twice when a record was read after the memory depth
-  had gone 400K → 4K → 40K ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch)). Do not change
-  the memory depth during a read.
-* In the emulator, a record of more than 4K points has the right layout but the wrong
-  timing: the FPGA model spaces the samples as for 4K. The 40k rows in the table above
-  checked the layout only.
+* An older emulator froze phoenix when a record was read after the memory depth had gone
+  400K → 4K → 40K. The cause was the emulator's FPGA model: it did not say when the
+  compressed view of a deep record was ready, so phoenix waited for it for ever. With the
+  model fixed, the same steps worked three times out of three. Still, do not change the
+  memory depth during a read.
+* Deep records are slow to read through phoenix. In the emulator 400k points with both
+  channels took 44 s and 8M points 4.4 min; on a real scope the time is not known.
+  Everything that reads a record (`dsomod wave`, Quick Save, the web Analyzer) waits that
+  long, and phoenix does not acquire meanwhile.
 * The time column of the CSV counts from the first sample. It is not relative to the
   trigger, because the trigger fields of the header were empty in every test.
 * Records of more than 64 MB are refused (2 × 4M points is about 8 MB).

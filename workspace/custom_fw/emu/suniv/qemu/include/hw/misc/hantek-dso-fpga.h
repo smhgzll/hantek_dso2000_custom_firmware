@@ -71,6 +71,14 @@ struct HantekDsoFpgaState {
     bool data_trig_real;
     int32_t data_trig_addr;             /* its trigger sample's address */
     uint32_t data_bps;                  /* its bytes per sample: 2, 1 */
+    int32_t data_trig_deep;             /* the same in deep memory */
+    int64_t data_post;                  /* its samples after the trigger */
+    /* compressed views (A7; A5 + 0x7e + A3), see fpga_comp_byte */
+    uint32_t comp_start[2];             /* A5 address per channel */
+    bool comp_done;                     /* 13 bit 5 */
+    int64_t comp_pair_k;                /* the (min, max) pair in comp_pair */
+    uint8_t comp_pair[2];
+    uint8_t comp_lo, comp_hi;           /* the codes over one period */
     /* the generator's wave table (0x56 = 1, 0xA9 frames, 0x56 = 0) */
     bool wt_loading;
     uint32_t wt_pos;                    /* bytes received */

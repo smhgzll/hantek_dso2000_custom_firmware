@@ -318,12 +318,14 @@ Known registers (read and written registers are separate spaces):
 | Register | Meaning | phoenix |
 |---|---|---|
 | read 17 / write 30 | self test: writes `0x5A5A` to 30, reads it back from 17 ("fpga ok") | `9da60` |
-| read 10 | FPGA version: if `& 0x7F00` = `0x4000`, the fine gain unit is `0x8000` (Q15) and 0x44/0x46 = 0; otherwise the unit is 1024 (Q10) and 0x44 = zero × (1024 − gain). Used only in the gain path. The model returns 0 (the real value is unknown) | `c0040`, `b7bb8`, `b7bd4`, `bb774` |
+| read 10 | FPGA version: if `& 0x7F00` = `0x4000`, the fine gain unit is `0x8000` (Q15) and 0x44/0x46 = 0; otherwise the unit is 1024 (Q10) and 0x44 = zero × (1024 − gain). `& 0x7F00` above `0x3000` changes the offset handling and the calibration lookup (`b7bd4`, `ba908`). Also chooses the form of the 3:2 divider (`b6640`): `& 0x7FFF` above `0x12` (for `0xAxxx`: the low byte) gives 250 MHz / rate, otherwise 125 MHz / rate − 1. The model returns `0x3209`: the bitstream package that comes with phoenix 20250418 is named 3209, so that is most likely what a scope with this phoenix reads (inferred, not read from a scope; `poke 10=0` gives the old forms) | `c0040`, `b7bb8`, `b7bd4`, `bb774` |
 | read 13 | status: bit 11 FPGA PLL locked, bit 6 ADC PLL locked; bit 1 **data ready**; bit 0 **triggered** ("TD" / "AUTO" label in Auto); field bits 7-10 = state (1 pre-trigger filling → "ARM1", 2 waiting for trigger → "READY", > 2: scan/roll starts); bits 2-4 are added to the read start (probably the trigger's position inside an 8-byte group); bits 13 and 14 (inverted) are read too, their meaning is unknown | `b6004`, `56994`, `b5f74`/`b5fa4`/`b5fd4`, `5c378`, `b602c` |
 | read 14, 15 | normal: address where the capture ended (in 8-byte units); scan/roll: ring write pointer / second pointer (always seen as 0) | `b9ba0` |
-| read 26, 28 (32 bit) | deep memory: 24-bit addresses that wrap at 8 MiB | `b9b44` |
-| write 0x00 | bit 2 CH1 on, bit 3 CH2 on; bits 0-1: 2 dual channel, 3 single channel (at slow rates), 0 at fast rates | |
-| write 3:2 | 125 MHz / sample rate − 1, at slow rates (2.5 kSa/s = `0xC34F`) | |
+| read 13 bit 5 | the compressed view started by A5 + 0x7e is ready (`c061c`) | `b5b74` |
+| read 26, 28 (32 bit) | deep memory (above 40K): 28 = where the capture ended, 26 = where it triggered; 24-bit byte addresses that wrap at 8 MiB. phoenix computes raw read addresses from 28 | `b93e4`, `b881c` |
+| write 0x00 | bit 2 CH1 on, bit 3 CH2 on; bits 0-1: 2 dual channel, 3 single channel (at slow rates), 0 at fast rates; bit 8: memory above 40K (deep memory) | `b61f8` |
+| write 0x01 | decimation from the maximum rate r = maximum / rate, bits 8-15: r = 1 → `0xFF00`, 2 → `0x0200`, 4 → bits 13-15 = 1, 8-15 → 2, 16 and up → 3 (bits 8-12 also depend on the channels). The maximum rate (`b6090`) is 1 GSa/s with one channel and 500 MSa/s with two up to 40K, 250 MSa/s and 125 MSa/s above 40K | `b61f8` |
+| write 3:2 | the rate divider: with a new FPGA (read 10) 250 MHz / sample rate (50 MSa/s = 5, 2.5 kSa/s = 100000); with an old one 125 MHz / sample rate − 1 at 125 MSa/s and below (2.5 kSa/s = `0xC34F`), 0 above | `b61f8` |
 | write 0x0f:0x0e:0x0d | **pre-trigger** time, in 125 MHz clock (8 ns) units, 48 bit | |
 | write 0x12:0x11:0x10 | **post-trigger** time, same unit. With 4K memory the capture is 4080 samples: at D=0, 2048 pre + 2032 post; the horizontal position (D) moves time from one to the other, and the total stays the same (5 µs/div: `0x1400`+`0x13D8`, D=3.7 µs: `0x1231`+`0x15A6`) | |
 | write 0x13 / 0x14 | CH1 trigger level, ADC code: (L, L−7) / (L+7, L), 7 codes of hysteresis | |
@@ -383,7 +385,22 @@ is set, phoenix does not change the read address; it changes only the pre/post-t
 amplitude `sine-mv` (1.5 V), on CH2 a square between 0 V and `square-mv` (2 V), at frequency
 `freq-millihz` (1 kHz)):
 
-* Sample period = (pre + post) × 8 ns / 4080; if neither is set, the 3:2 divider (booting in roll).
+* Sample period: from the rate registers, as the real FPGA must get it: the 3:2 divider when it is
+  not 0 (4 ns × divider with the new form), otherwise the maximum rate for the channels and memory
+  divided by 0x01's decimation (above). A capture holds (pre + post) / sample period samples, so every
+  memory depth (4K, 40K, 400K, 4M, 8M points) has the right length and timing.
+* Memory depth (`b61f8`, `b93e4`, `b5c54`): a capture is depth + 64 + 16 samples (more of the 64
+  when compressed). Up to 40K it is in the `0x14000`-byte ring (40K × 2 channels fit), read raw with
+  A1 from 14 × 8 back. Above 40K (0x00 bit 8) it is in an 8 MiB deep memory: raw reads are A2 at
+  byte addresses from 28 (always 0 in the model; 2 bytes a sample with both channels on, 1 with one).
+  When the screen holds more than 4000 samples, phoenix shows a compressed view of 4000 points per
+  channel: 0x7d = 2 × (samples per point) − 1. Up to 40K it reads the view with A7 at the ring address
+  of the first sample; above 40K it sends A5 (no data) with the start address + channel, writes 0x7e
+  (the record length / the factor, 16 bits), polls 13 bit 5, and reads A3 at address = channel. The
+  model's view is one (min, max) pair, in the order they occur, for each 0x7d + 1 samples: what the
+  register suggests; the real FPGA's format is not known. Whole records (Quick Fetch,
+  `:WAVeform:DATA:ALL?`) are read raw. The model keeps no memory: every sample is computed from its
+  time, so a 4M or 8M record takes no RAM in QEMU.
 * At normal time bases the capture runs on the virtual clock: 0x7f → pre-trigger fills (state 1) →
   waiting for trigger (state 2) → post-trigger fills → data ready, bit 0 = whether it was a real
   trigger. Trigger: the first moment the source's test signal crosses the level with hysteresis,
@@ -550,6 +567,21 @@ the breakpoints and the VM stays in the "debug" state at the next hit: `gdb -bat
   * CH2 AC: the square is ±2 divisions around the marker (500 mV/div); GND: a flat line at the marker.
   * Single channel: CH1 alone at 200 µs and 50 ns/div (1.00 GSa/s, 4 MHz: period 250 px) and CH2 alone
     at 50 ns/div (1 GSa/s) are correct. With two channels, 500 MSa/s. Scan (100 ms/div, 2 Hz) did not change.
+* **Memory depth** (2026-12-09; whole records read with `GET /api/wave?fmt=raw`, which runs
+  phoenix's `:WAVeform:DATA:ALL?`, and checked with `tests/instruments/rec_check.py`):
+  * 40K at 200 µs/div: 12.5 MSa/s in phoenix's header, the sine at 1000 Hz. 40K at 5 µs/div with
+    the position at −3.3 µs: 500 MSa/s, no break in the sine.
+  * 400K, both channels, 200 µs/div: 125 MSa/s, 3.2 ms, 1000 Hz (read in 44 s).
+  * 4M, both channels: 4,000,000 samples per channel at 125 MSa/s, 32 periods, no break (read in
+    4 min). 8M, CH1 alone: 8,000,000 samples at 250 MSa/s, 32 periods, no break (4.4 min).
+  * The screen at 40K, 400K and 4M (200 µs/div; "12.50MSa/s 40Kpt", "125.00MSa/s 4Mpt"): the 1 kHz
+    sine and square as at 4K, phoenix's FREQ 1.00 kHz, "TRIG'D". It is drawn from the compressed
+    views (A7 at 40K, A5/0x7e/A3 above).
+  * Phoenix writes 3:2 in the new form with the model's version: 5 at 50 MSa/s.
+  * Memory depth 400K → 4K → 40K over SCPI, then two record reads, three times: every read ended
+    (3 s each) and was right, and SCPI kept answering. The freeze in docs/KNOWN_ISSUES.md (Quick
+    Fetch) came from the old model: it never set 13 bit 5, so after the 400K step phoenix's FPGA
+    thread waited for the compressed view for ever, holding the lock the record read needs.
 
 * **Real WiFi dongle** (`HOSTUSB=0cf3:9271`, AR9271): high-speed detection, `ath9k_htc` firmware
   load (control transfers), HTC (interrupt + bulk endpoints), `wlan0`, `iw scan` 8 BSS.
@@ -578,16 +610,17 @@ the breakpoints and the VM stays in the "debug" state at the next hit: `gdb -bat
     here. No bandwidth limit: BW 20M (most likely 0x7a bit 0/8) is ignored, and at fast
     time bases phoenix's sin(x)/x draws ringing at the square's edges. AC coupling removes the mean
     fully (no low-frequency corner, no tilt).
-  * The FPGA version (read 10) reads 0. So phoenix takes the "old FPGA" path and writes a value to
-    0x44/0x46 that does not fit the Q15 gain (the model does not use it). The real version is unknown;
-    since the gain table is Q15, it is most likely `0x40xx`.
+  * The FPGA version (read 10) is inferred: `0x3209`, the name of the bitstream package that comes
+    with phoenix 20250418. With it phoenix takes the 250 MHz / rate divider; the old form cannot hold
+    phoenix's own rates (50 MSa/s would be 62.5), so the real FPGAs are most likely new ones.
   * If an off channel is the trigger source, the model sees that channel with phoenix's off-channel
     setting (10 V/div), and the level is never reached ("AUTO"); how the real scope behaves is unknown.
-  * Deep memory (above 4K: 26/28, 8 MiB ring) and bits 2-4 of 13 (trigger position inside the sub-group)
-    are not modeled; there is no real data for measurements and decoding. The sample period assumes a
-    4080-sample capture, so at 40K (pre + post 10 times as long) the samples are 10 times too far apart:
-    at 200 µs/div phoenix's record header says 12.5 MSa/s, and the 1 kHz test sine shows up as 10.2 kHz.
-    After 400K → 4K → 40K, a record read twice never ended (docs/KNOWN_ISSUES.md, Quick Fetch).
+  * Deep memory: the format of the compressed views (A7, A3) is a guess, one (min, max) pair per
+    0x7d + 1 samples in the order they occur; the real FPGA may order the pair differently or
+    average. Read 26 (trigger address) is not set (the reads checked above take their addresses from 28), and bits 2-4 of 13
+    (trigger position inside the 8-byte group) read 0: the model's trigger is always at the start of
+    a group. Reading a whole 4M or 8M
+    record through phoenix's SPI path is slow in QEMU (about 4 minutes for 4M with both channels).
   * When the source changes, phoenix does not write the new source's level registers until the level
     knob is turned. The model follows the registers, so in the meantime it triggers with the old level
     (this may be the same on the real scope; not verified).

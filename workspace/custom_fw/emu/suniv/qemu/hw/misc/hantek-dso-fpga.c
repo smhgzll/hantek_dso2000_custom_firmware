@@ -29,8 +29,9 @@
  * read of 4000 samples per enabled channel at base + channel (CH1
  * 0x012080, CH2 0x012081 at 500 kSa/s), about 11 times a second.
  * Timing: 0x0f:0x0e:0x0d = pre-trigger time, 0x12:0x11:0x10 = post-trigger
- * time, both in 125 MHz clocks (48 bit); 3:2 = 125 MHz / rate - 1 at slow
- * rates. Writing 0x7f starts the next capture (5c0e4,
+ * time, both in 125 MHz clocks (48 bit); 3:2 = 250 MHz / rate with the
+ * FPGA version (read 10) the model reports (FPGA_VERSION), 125 MHz / rate
+ * - 1 with old versions; 0 at the fastest rates. Writing 0x7f starts the next capture (5c0e4,
  * 5c5ec, 5c6c0: once per capture). Register 0x2c bit 0 = auto trigger
  * (Trigger > Mode Auto; 0 for Normal and Single), bit 2 scan (YT at
  * >= 100 ms/div), bit 1 roll (Horizontal > Mode > ROLL): in both phoenix
@@ -49,8 +50,11 @@
  * run on the virtual clock with an edge trigger on test signals (CH1
  * sine, CH2 square, 1 kHz or "freq-millihz") at the programmed rate; at
  * slow time bases the ring write pointer runs. The signals go through a
- * calibrated front end (volts/div, position, DC/AC/GND). There is no
- * holdoff, other trigger types, bandwidth limit or deep memory.
+ * calibrated front end (volts/div, position, DC/AC/GND). Every memory
+ * depth (4K .. 8M points) is modelled, with the deep memory and the
+ * compressed views phoenix reads (see "Memory depth" below); samples are
+ * computed from their time, nothing is stored. There is no holdoff,
+ * other trigger types or bandwidth limit.
  * With "dut-fc-hz" set (run.sh DUT_FC=), the inputs see the D models'
  * signal generator instead: CH1 its sine, CH2 the same through a
  * first-order RC low-pass with that corner frequency (gain 1/sqrt(1 +
@@ -313,13 +317,45 @@ static void fpga_log_frame(HantekDsoFpgaState *s)
 #define FPGA_RING_BYTES     0x14000 /* CH1/CH2 bytes interleaved */
 #define FPGA_CH1_ON         BIT(2)  /* in FPGA_W_CHANNELS */
 #define FPGA_CH2_ON         BIT(3)
+#define FPGA_DEEP           BIT(8)  /* in FPGA_W_CHANNELS: memory > 40K */
+#define FPGA_W_DECIM        0x01    /* bits 13-15 all set: no decimation */
+#define FPGA_W_COMP_WIN     0x7d    /* compressed views: window - 1 */
+#define FPGA_W_COMP_GO      0x7e    /* after A5: start a compressed view */
+#define FPGA_ST_COMP_DONE   BIT(5)  /* the compressed view is ready */
+#define FPGA_R_VERSION      10
+#define FPGA_VERSION        0x3209  /* see fpga_new_divider */
+#define FPGA_DEEP_BYTES     0x800000 /* deep memory: 8 MiB ring */
+
+/*
+ * Memory depth (Acquire > Memory Depth 4K, 40K, 400K, 4M, 8M points; from
+ * phoenix's dso_acq_control b61f8 and its "store_depth" log line). A
+ * capture holds depth + 64 (more when compressed) + 16 samples.
+ *  - Up to 40K the capture is in the 0x14000-byte ring that 14 points
+ *    into (A1 reads; 40K x 2 channels still fit).
+ *  - Above 40K, 0x00 bit 8 is set and the capture goes to an 8 MiB deep
+ *    memory, a ring that wraps at 0x800000; read 28 (0x1c, 32 bit) is
+ *    where the capture ended, read 26 (0x1a) where it triggered; raw reads
+ *    are A2 at a 24-bit byte address (2 bytes a sample with both
+ *    channels, 1 with one). The maximum rate falls to 250 MSa/s with one
+ *    channel, 125 MSa/s with two.
+ *  - When the screen's time range holds more than 4000 samples, phoenix
+ *    shows a compressed view of 4000 points per channel: 0x7d =
+ *    2 x (samples per point) - 1. Up to 40K it reads it with A7 at the
+ *    ring address of the first sample; above, it sends A5 (no data) with
+ *    the deep-memory start address + channel, writes 0x7e, polls 13 bit 5
+ *    (c061c) and then reads A3 at address = channel (acq_read_compressed
+ *    b5c54). Whole records (Quick Fetch, :WAVeform:DATA:ALL?) are read raw.
+ * The model's compressed view: one (min, max) pair per 0x7d + 1 samples,
+ * in the order they occur (the real FPGA's format is not known; a pair
+ * per 2 x factor samples is what the register suggests).
+ */
 
 /*
  * Capture timing, in 125 MHz clocks: pre-trigger and post-trigger times.
  * At 4K memory a capture is 4080 samples, 2048 before the trigger and
  * 2032 after it with the trigger mid-screen; the horizontal position
  * moves time from one to the other (5 us/div, 0 / 3.7 us: 0x1400 + 0x13d8,
- * 0x1231 + 0x15a6 clocks), the sum stays.
+ * 0x1231 + 0x15a6 clocks), the sum stays. Deeper memories: see above.
  */
 #define FPGA_CLOCK_NS       8
 #define FPGA_CAPTURE        4080
@@ -332,21 +368,50 @@ static uint64_t fpga_wreg48(HantekDsoFpgaState *s, unsigned reg)
            ((uint64_t)s->wreg[reg + 1] << 16) | s->wreg[reg];
 }
 
-/* sample period, seconds */
+#define FPGA_R_DEEP_END     28      /* 0x1c, 32 bit: deep capture end */
+
+static uint32_t fpga_rreg32(HantekDsoFpgaState *s, unsigned reg)
+{
+    return ((uint32_t)s->rreg[reg + 1] << 16 | s->rreg[reg]) & 0xffffff;
+}
+
+static int fpga_single(HantekDsoFpgaState *s);
+
+/* phoenix's test for a "new" FPGA (b6640): it then writes 3:2 =
+ * 250 MHz / rate, otherwise 125 MHz / rate - 1 (0 above 125 MSa/s). The
+ * old form cannot hold phoenix's own rates (50 MSa/s -> 1 = 62.5 MSa/s),
+ * so the real FPGAs must be new ones. The model reports FPGA_VERSION:
+ * 0x3209, inferred from the name of the bitstream package that comes
+ * with phoenix 20250418 (not read from a scope); "poke 10=0" brings the
+ * old form back. */
+static bool fpga_new_divider(HantekDsoFpgaState *s)
+{
+    uint16_t v = s->rreg[FPGA_R_VERSION];
+
+    return (v & 0xf000) == 0xa000 ? (v & 0xff) > 0x12 : (v & 0x7fff) > 0x12;
+}
+
+/* sample period, seconds, from the rate registers phoenix writes
+ * (dso_acq_control b61f8): the 3:2 divider when it is set; at 500 MSa/s
+ * and up it is 0 and the rate is the maximum (b6090: 1 GSa/s with one
+ * channel and 500 MSa/s with two up to 40K, 250 / 125 MSa/s with deep
+ * memory; /4 with 3-4 channels) divided by 0x01's decimation code (bits
+ * 13-15: 7 none, 0 /2, 1 /4, 2 /8, 3 /16) */
 static double fpga_ts(HantekDsoFpgaState *s)
 {
-    uint64_t pre = fpga_wreg48(s, FPGA_W_PRE);
-    uint64_t post = fpga_wreg48(s, FPGA_W_POST);
     uint32_t div = (s->wreg[FPGA_W_DIV + 1] << 16) | s->wreg[FPGA_W_DIV];
+    bool deep = s->wreg[FPGA_W_CHANNELS] & FPGA_DEEP;
+    double max = fpga_single(s) >= 0 ? (deep ? 250e6 : 1e9)
+                                     : (deep ? 125e6 : 500e6);
+    unsigned code = s->wreg[FPGA_W_DECIM] >> 13;
 
-    if (pre && post) {
-        return (pre + post) * FPGA_CLOCK_NS * 1e-9 / FPGA_CAPTURE;
+    if (div) {
+        return fpga_new_divider(s) ? div * 4e-9 : (div + 1) * 8e-9;
     }
-    if (pre) {
-        return pre * FPGA_CLOCK_NS * 1e-9 / FPGA_PRE_SAMPLES;
+    if (!s->wreg[FPGA_W_DECIM] && !s->wreg[FPGA_W_CHANNELS]) {
+        return 2e-6;                    /* nothing set up yet: 500 kSa/s */
     }
-    /* roll mode at power-on programs only the divider (one clock a step) */
-    return (div ? div + 1.0 : 250) * FPGA_CLOCK_NS * 1e-9;  /* 500 kSa/s */
+    return (code == 7 ? 1 : 2 << MIN(code, 3)) / max;
 }
 
 /* pre-/post-trigger time, seconds */
@@ -830,11 +895,16 @@ static void fpga_capture_poll(HantekDsoFpgaState *s)
 
         s->cap_done = true;
         s->data_bps = bps;
+        s->data_post = back / bps;
         s->data_trig_s = s->trig_s;
         s->data_trig_real = s->trig_real;
         s->data_trig_addr = ((int64_t)s->rreg[FPGA_R_RING_WP] * 8 - back) %
                             FPGA_RING_BYTES;
         s->data_trig_addr += s->data_trig_addr < 0 ? FPGA_RING_BYTES : 0;
+        /* deep memory: the capture ends at 28 (0 unless poked) */
+        s->data_trig_deep = ((int64_t)fpga_rreg32(s, FPGA_R_DEEP_END) - back) %
+                            FPGA_DEEP_BYTES;
+        s->data_trig_deep += s->data_trig_deep < 0 ? FPGA_DEEP_BYTES : 0;
     }
 }
 
@@ -867,6 +937,7 @@ static uint16_t fpga_read_reg(HantekDsoFpgaState *s, unsigned reg)
         if (!s->acquire) {
             return v;
         }
+        v = (v & ~FPGA_ST_COMP_DONE) | (s->comp_done ? FPGA_ST_COMP_DONE : 0);
         if (fpga_ring_mode(s)) {
             /* scan/roll: data ready, running (no trigger) */
             return (v & ~FPGA_ST_STATE) | FPGA_ST_DATA_READY |
@@ -904,10 +975,8 @@ static uint16_t fpga_read_reg(HantekDsoFpgaState *s, unsigned reg)
  * 0x012080 CH2 0x012081; stop: base & 3 == 2; scan and roll: ring
  * positions), so the address parity picks the channel and address / 2 is
  * the sample. With one channel on, address = sample (fpga_single). The
- * sample period comes from the capture timing phoenix programs ((pre +
- * post) / 4080 samples, see above; at slow rates before any pre-trigger
- * time, the 3:2 divider), so the signals keep their frequency at every
- * time base (fpga_signal). A capture ends at 14 (always 0 here) and its
+ * sample period comes from the rate registers (fpga_ts), so the signals
+ * keep their frequency at every time base and depth (fpga_signal). A capture ends at 14 (always 0 here) and its
  * trigger sample lies the post-trigger time before that; the other
  * samples are timed from the trigger instant. At slow time bases a ring
  * position is turned back into the time it was taken at, so the signal
@@ -915,34 +984,157 @@ static uint16_t fpga_read_reg(HantekDsoFpgaState *s, unsigned reg)
  */
 #define FPGA_BULK_DATA      16
 
+#define FPGA_OP_RD_RING     0xa1    /* raw, the 0x14000-byte ring */
+#define FPGA_OP_RD_DEEP     0xa2    /* raw, deep memory */
+#define FPGA_OP_RD_COMP     0xa3    /* compressed view of deep memory */
+#define FPGA_OP_COMP_START  0xa5    /* (no data) start address of the view */
+#define FPGA_OP_RD_RCOMP    0xa7    /* compressed view of the ring */
+#define FPGA_COMP_PROBES    32      /* points tried in a window < a period */
+
 static bool fpga_is_bulk_read(uint8_t op)
 {
-    return op == 0xa1 || op == 0xa2 || op == 0xa3 || op == 0xa5 || op == 0xa7;
+    return op == FPGA_OP_RD_RING || op == FPGA_OP_RD_DEEP ||
+           op == FPGA_OP_RD_COMP || op == FPGA_OP_COMP_START ||
+           op == FPGA_OP_RD_RCOMP;
 }
 
-static uint8_t fpga_sample(HantekDsoFpgaState *s, uint32_t addr, uint32_t i)
+/*
+ * The time at which sample n of a memory (ring_bytes long) was taken, from
+ * the last capture's trigger sample at byte address trig: the ring holds
+ * the ring samples up to the end of the capture, data_post samples after
+ * the trigger (the capture was taken with data_bps; a channel switched on
+ * since then reads the same instants)
+ */
+static double fpga_sample_time(HantekDsoFpgaState *s, int64_t ring_bytes,
+                               int64_t trig, int64_t n)
+{
+    int64_t ring = ring_bytes / s->data_bps, post = s->data_post;
+
+    n = post - ((post - (n - trig / s->data_bps)) % ring + ring) % ring;
+    return s->data_trig_s + n * fpga_ts(s);
+}
+
+/* the channel a byte address belongs to */
+static unsigned fpga_addr_channel(HantekDsoFpgaState *s, uint32_t addr)
 {
     int single = fpga_single(s);
-    unsigned bps = single < 0 ? 2 : 1;
-    int64_t ring = FPGA_RING_BYTES / bps;                   /* samples */
+
+    return single < 0 ? addr & 1 : single;
+}
+
+/* raw reads: A1 (ring; scan and roll: ring positions) and A2 (deep) */
+static uint8_t fpga_sample(HantekDsoFpgaState *s, uint8_t op, uint32_t addr,
+                           uint32_t i)
+{
+    unsigned bps = fpga_bytes_per_sample(s);
+    bool deep = op == FPGA_OP_RD_DEEP;
+    int64_t bytes = deep ? FPGA_DEEP_BYTES : FPGA_RING_BYTES;
+    int64_t ring = bytes / bps;                             /* samples */
     int64_t n = (addr / bps + i) % ring;
-    unsigned ch = single < 0 ? addr & 1 : single;
+    unsigned ch = fpga_addr_channel(s, addr);
     double t;
 
-    if (fpga_ring_mode(s)) {
+    if (!deep && fpga_ring_mode(s)) {
         int64_t w = fpga_ring_samples(s);
 
         n = w - (w % ring + ring - n) % ring;   /* since the restart */
         t = s->roll_t0 * 1e-9 + n * fpga_ts(s);
     } else {
-        /* samples from the trigger sample, -ring/2 .. ring/2 (the capture
-         * was taken with data_bps; a channel switched on since then reads
-         * the same instants) */
-        n = (n - s->data_trig_addr / (int64_t)s->data_bps + ring + ring / 2)
-            % ring - ring / 2;
-        t = s->data_trig_s + n * fpga_ts(s);
+        t = fpga_sample_time(s, bytes, deep ? s->data_trig_deep
+                                            : s->data_trig_addr, n);
     }
     return fpga_signal(s, ch, t);
+}
+
+/* a compressed read starts: the signal's codes over one period (a window
+ * at least that long holds them all) */
+static void fpga_comp_begin(HantekDsoFpgaState *s, unsigned ch)
+{
+    double f = s->freq_mhz / 1000.0;
+
+    s->comp_pair_k = -1;
+    s->comp_lo = 255;
+    s->comp_hi = 0;
+    for (unsigned j = 0; f > 0 && j < 1024; j++) {
+        uint8_t c = fpga_signal(s, ch, j / (1024 * f));
+
+        s->comp_lo = MIN(s->comp_lo, c);
+        s->comp_hi = MAX(s->comp_hi, c);
+    }
+}
+
+/* byte i of a compressed view: (min, max) of each window of 0x7d + 1
+ * samples from sample "start" on, in the order they come */
+static uint8_t fpga_comp_byte(HantekDsoFpgaState *s, uint8_t op,
+                              uint32_t start, unsigned ch, uint32_t i)
+{
+    bool deep = op == FPGA_OP_RD_COMP;
+    int64_t bytes = deep ? FPGA_DEEP_BYTES : FPGA_RING_BYTES;
+    int64_t trig = deep ? s->data_trig_deep : s->data_trig_addr;
+    unsigned bps = fpga_bytes_per_sample(s);
+    uint32_t w = (uint32_t)s->wreg[FPGA_W_COMP_WIN] + 1;
+    int64_t k = i / 2, n0 = start / bps + k * w;
+    double f = s->freq_mhz / 1000.0, ts = fpga_ts(s);
+
+    if (k != s->comp_pair_k) {
+        uint8_t lo = 255, hi = 0;
+        int64_t ilo = 0, ihi = 0;
+
+        if (f > 0 && w * ts >= 1 / f) {
+            lo = s->comp_lo;
+            hi = s->comp_hi;
+        } else {
+            unsigned np = MIN(w, FPGA_COMP_PROBES);
+
+            for (unsigned j = 0; j < np; j++) {
+                int64_t n = n0 + (np > 1 ? (int64_t)j * (w - 1) / (np - 1) : 0);
+                uint8_t c = fpga_signal(s, ch,
+                                        fpga_sample_time(s, bytes, trig, n));
+
+                if (c < lo) {
+                    lo = c;
+                    ilo = j;
+                }
+                if (c > hi) {
+                    hi = c;
+                    ihi = j;
+                }
+            }
+        }
+        s->comp_pair[0] = ilo <= ihi ? lo : hi;
+        s->comp_pair[1] = ilo <= ihi ? hi : lo;
+        s->comp_pair_k = k;
+    }
+    return s->comp_pair[i & 1];
+}
+
+/* one data byte of a bulk read (byte i after the 16-byte header) */
+static uint8_t fpga_bulk_byte(HantekDsoFpgaState *s, uint8_t op,
+                              uint32_t addr, uint32_t i)
+{
+    unsigned ch;
+
+    switch (op) {
+    case FPGA_OP_RD_RING:
+    case FPGA_OP_RD_DEEP:
+        return fpga_sample(s, op, addr, i);
+    case FPGA_OP_RD_RCOMP:
+        ch = fpga_addr_channel(s, addr);
+        if (i == 0) {
+            fpga_comp_begin(s, ch);
+        }
+        return fpga_comp_byte(s, op, addr, ch, i);
+    case FPGA_OP_RD_COMP:
+        if (addr > 1) {
+            return ADC_MID;                     /* no CH3/CH4 */
+        }
+        if (i == 0) {
+            fpga_comp_begin(s, addr);
+        }
+        return fpga_comp_byte(s, op, s->comp_start[addr], addr, i);
+    default:
+        return 0;
+    }
 }
 
 static uint32_t fpga_transfer(SSIPeripheral *ss, uint32_t tx)
@@ -969,8 +1161,8 @@ static uint32_t fpga_transfer(SSIPeripheral *ss, uint32_t tx)
             s->wt_raw[s->wt_pos++] = tx;
         }
     } else if (pos >= FPGA_BULK_DATA && fpga_is_bulk_read(f[0])) {
-        rx = fpga_sample(s, (f[1] << 16) | (f[2] << 8) | f[3],
-                         pos - FPGA_BULK_DATA);
+        rx = fpga_bulk_byte(s, f[0], (f[1] << 16) | (f[2] << 8) | f[3],
+                            pos - FPGA_BULK_DATA);
     }
     return rx;
 }
@@ -979,6 +1171,15 @@ static void fpga_frame_end(HantekDsoFpgaState *s)
 {
     const uint8_t *f = s->frame_tx;
 
+    if (f[0] == FPGA_OP_COMP_START && s->frame_len >= 4) {
+        uint32_t addr = (f[1] << 16) | (f[2] << 8) | f[3];
+
+        s->comp_start[fpga_addr_channel(s, addr) & 1] = addr;
+        s->comp_done = false;
+    }
+    if (f[0] == FPGA_OP_WRITE && s->frame_len >= 4 && f[1] == FPGA_W_COMP_GO) {
+        s->comp_done = true;            /* the model's view is ready at once */
+    }
     if (f[0] == FPGA_OP_WRITE && s->frame_len >= 4) {
         s->wreg[f[1]] = (f[2] << 8) | f[3];
         if (f[1] == FPGA_W_DDS_CTRL || f[1] == FPGA_W_DDS_AMP ||
@@ -1035,12 +1236,17 @@ static void fpga_reset(DeviceState *dev)
     memset(s->wreg, 0, sizeof(s->wreg));
     memset(s->rreg, 0, sizeof(s->rreg));
     s->rreg[FPGA_R_STATUS] = FPGA_ST_ADC_PLL | FPGA_ST_FPGA_PLL;
+    s->rreg[FPGA_R_VERSION] = FPGA_VERSION;
     s->frame_len = 0;
     s->arm_ns = 0;
     s->trig_s = s->data_trig_s = 0;
     s->trig_real = s->data_trig_real = false;
     s->data_trig_addr = FPGA_RING_BYTES - 2 * FPGA_POST_SAMPLES;
+    s->data_trig_deep = FPGA_DEEP_BYTES - 2 * FPGA_POST_SAMPLES;
+    s->comp_done = false;
+    s->comp_start[0] = s->comp_start[1] = 0;
     s->data_bps = 2;
+    s->data_post = FPGA_POST_SAMPLES;
     s->cap_done = true;                 /* until phoenix arms */
     s->wt_loading = s->wt_play = false;
     s->wt_pos = s->wt_loads = s->wt_rc_loads = 0;
