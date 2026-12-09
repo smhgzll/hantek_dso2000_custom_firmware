@@ -177,7 +177,7 @@ trigger, generator, SCPI and its menu logic ([UI_ARCHITECTURE.md](UI_ARCHITECTUR
 | Network sign | done: Wi-Fi / wired next to the USB sign, also without a theme |
 | Status bar | done: compact layout (all values visible beside the side menu), record bar in place of the logo |
 | Trigger marks, cursor lines | done: trigger position and level marks and lines in the accent colour, cursors in the text colour |
-| Dialogs | left: phoenix's drawing in theme colours |
+| Dialogs | done: dialogs, popups, toasts and the file browser as the theme's cards |
 | phoenix's FFT view | done: text in dsomod's fonts, the dB grid and labels in theme colours |
 | Real-scope timings | left ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) |
 

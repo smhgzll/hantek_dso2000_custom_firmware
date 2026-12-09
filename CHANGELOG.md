@@ -89,7 +89,10 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   the wave area's edge become discs with the channel's number. phoenix's FFT view
   draws its dB grid and labels in the theme's colours instead of the stock blue. The
   trigger's marks and level lines take the theme's accent colour, the cursor lines and
-  cursor marks its text colour (readable on Daylight too).
+  cursor marks its text colour (readable on Daylight too). phoenix's dialogs, popups,
+  toasts, message boxes and file browser become cards with a title band, sunken tracks
+  and the theme's text colour; the delay/offset popup a small pill. Positions, text and
+  keys stay phoenix's.
 * **Record bar and a compact status bar** (with the theme's cards): where the logo was,
   an overview of the record as bench scopes show one (the record, the part on the screen
   and the trigger), from the H, D, sample rate and record length phoenix shows; it
@@ -140,6 +143,8 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
 
 ### Fixed
 
+* With a theme, a long toast wrapped in a box sized for one line: libanolis measured the
+  text with phoenix's font, not the one it is drawn in.
 * dsomod's lines in the kernel log (`dmesg`: overclock, generator calibration, EEPROM
   writes, the logic analyzer, plugins, the back USB port) were never written: the write
   failed on `/dev/kmsg` without an error. They are written now.
