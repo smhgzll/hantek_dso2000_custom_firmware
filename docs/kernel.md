@@ -276,6 +276,89 @@ the same flasher and checks:
 After a successful write it deletes the copy on the scope; the backups on the stick
 stay.
 
+## The firewall kernel
+
+`make kernel-fw` builds a third kernel and its package, `dso3kb_dsomod_kernel_fw.upk`: the
+network kernel plus `kernel/fw.config`:
+
+* netfilter with iptables' filter table, connection tracking and the matches dsomod's
+  firewall uses, as modules. The scope's root file system already has iptables 1.6.1
+  (`xtables-multi`) and its extensions.
+* the staging driver `r8188eu` for RTL8188EU(S) WiFi dongles (TL-WN722N v2/v3, TL-WN725N
+  v2/v3), with `rtlwifi/rtl8188eufw.bin` from linux-firmware. It needs wireless
+  extensions, which can only be built into the kernel.
+
+It is built only on request (not by `make` or `make kernel-upk`) and installed only by its
+own package. Nothing in it is active by default: the packet filter stays off until
+`FIREWALL=1` ([SECURITY.md](SECURITY.md#the-firewall)), and `r8188eu` loads only when
+`DRIVERS=` in `dsomod_wifi.txt` names it.
+
+### Its own module set
+
+Both additions change structures the network modules use (`struct net`,
+`struct net_device`), so no module built for the network kernel may be loaded into the
+firewall kernel. Both kernels keep the release `5.2.0-licheepi-nano`, which Hantek's
+modules check. The build host tells them apart: `/proc/version` reads `(root@dsomod-fw)`
+for the firewall kernel, and its uImage is named `Linux-5.2.0-licheepi-nano+fw`.
+
+* `kernel/stage_modules.sh fw` stages the firewall kernel's set: 44 modules (the network
+  set's drivers built again, the netfilter modules, `r8188eu`, and `crc32c_generic`, which
+  connection tracking asks for by name), for `/lib/modules/dsomod-fw/<release>`.
+* `/etc/init.d/S01kmodset.sh` (in 70-network, and in the package) runs before mdev loads
+  drivers. With the firewall kernel it mounts that set over `/lib/modules/<release>` (a
+  bind mount). Without the set it mounts an empty folder there, so nothing built for the
+  network kernel is loaded. With any other kernel it does nothing.
+* `dsomod-net` loads no drivers on the firewall kernel while nothing is mounted there.
+* 70-network's `preinstall.sh` and `uninstall.sh` unmount the set first: the main package
+  then writes the network kernel's modules to their own folder, never into the set.
+* busybox's `mountpoint` does not see a bind mount within one file system, so these
+  scripts look in `/proc/mounts`.
+
+`./kernel/abi_check.sh fw` builds Hantek's three modules against the stock and the
+firewall kernel: all three identical (2026-12-09).
+
+### Its package
+
+`dso3kb_dsomod_kernel_fw.upk` runs the network kernel's steps ([above](#what-happens-on-the-scope))
+with one more first: it copies its files (the module set, the RTL8188EU firmware, its
+licence and a copy of `S01kmodset.sh` in `/usr/share/dsomod-fw/`, `S01kmodset.sh`) to the
+root file system and checks each against the package's MD5 list. If that fails, the
+previous set is put back and nothing is written (code 1). Then it writes the kernel; when
+that kernel is already there, only the files are updated. `/etc/dsomod/kernel` then starts
+with `fw`.
+
+`mkpkg.sh kernel-fw` refuses to build when the staged set comes from another build of the
+kernel (the uImage's SHA-256 is kept with it), or when its `S01kmodset.sh` differs from
+70-network's.
+
+Going back: `dso3kb_dsomod_kernel_net.upk` or `dso3kb_dsomod_kernel_stock.upk`. The set
+stays in `/lib/modules/dsomod-fw` (3.1 MB), unused by those kernels. The uninstall
+package keeps the set and `S01kmodset.sh` while the firewall kernel is installed, and
+removes the set otherwise.
+
+### Tests (suniv emulator, 2026-12-09)
+
+Tested in the emulator only: instance 9 with the network kernel, 0.9.0's main package
+installed through the Update menu, a USB stick and USB ethernet.
+
+* The package installed 61 files and checked them, wrote the kernel and rebooted. The
+  emulator booted it (`root@dsomod-fw`); `S01kmodset.sh` mounted the set; Hantek's
+  modules loaded (`spi_fpga_tn652`, `fpga_i2c_kb`, `usbtmc`, `tp_adc`, the USB console's
+  `u_serial` and `usb_f_acm`); `dsomod-net` loaded its eight drivers from the set, and the
+  wired network came up.
+* The first run found two faults, both fixed: `nf_conntrack` did not load (`libcrc32c`
+  needs `crc32c_generic`, which only `modules.softdep` names, and busybox's modprobe does
+  not read that file), and `mountpoint` did not see the bind mount.
+* The main package installed again while the firewall kernel ran: `preinstall.sh`
+  unmounted the set, which kept its modules and its `modules.dep` (same MD5); after the
+  reboot it was mounted again.
+* The firewall kernel package run again with the set mounted: the set was replaced,
+  "this kernel is already installed - nothing to do", code 0.
+* The network kernel package afterwards: back on the network kernel, nothing mounted,
+  the network set loaded, `FIREWALL=unavailable`.
+* Not tried: the uninstall package with the firewall kernel, an RTL8188EU dongle (the
+  driver was not loaded), a real scope.
+
 ## Test before you flash
 
 Use the suniv emulator with your own backup and your scope's flash chip. It runs

@@ -117,8 +117,11 @@ Problems we know about and have not fixed. Bugs that were fixed are in the
   scope makes itself, browsers warn until it is trusted: compare the SHA-256 with
   `dsomod web --cert`. SCPI over TCP (port 5025) stays plain text, password included.
 * Network SCPI (port 5025) has no password unless one is set (Utility → SCPI Password).
-* **`NET_ALLOW` is a check inside dsomod's services, not a firewall.** The kernel has no
-  netfilter, so the ports still answer the TCP handshake from every address. mDNS, DHCP
+* **`NET_ALLOW` is a check inside dsomod's services, not a firewall.** The network kernel
+  has no netfilter, so the ports still answer the TCP handshake from every address. The
+  firewall kernel package adds a packet filter (`FIREWALL=1`); it was tested in the
+  emulator only, and so was the package itself
+  ([kernel.md](kernel.md#the-firewall-kernel)). mDNS, DHCP
   and programs of plugins do not check the list. Open SSH sessions stay open when the
   list changes ([SECURITY.md](SECURITY.md#who-may-connect-net_allow)).
 * Only the TP-Link TL-WN722N **v1** has been used on a real scope. RT5370 and USB Ethernet

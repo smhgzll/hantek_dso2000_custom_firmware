@@ -68,6 +68,7 @@ WEB=1                # web page (http://<scope>/), on by default
 #MDNS=1              # <hostname>.local and DNS-SD services (on by default)
 #USB_NET=ecm         # network over the back USB port: ecm (Linux, macOS) or rndis (Windows); turns the USB console off
 #USB_NET_IP=192.168.7.1
+#FIREWALL=1          # packet filter in front of the services; needs the firewall kernel (docs/SECURITY.md#the-firewall)
 ```
 
 Note: there is only one front port. Let the scope read the file from the USB stick first, then plug in the dongle (the author's suggested flow). With a hub, both can be plugged in at the same time.
@@ -302,6 +303,7 @@ did not change: `kernel/build/out-net/arch/arm/boot/uImage` has the same SHA-256
 |---|---|---|---|
 | `rtl8xxxu` | RTL8188CUS, RTL8192CU, RTL8192EU, RTL8723AU, RTL8723BU | `rtlwifi/rtl8192cufw_{A,B,TMSC}.bin`, `rtl8192eu_nic.bin`, `rtl8723aufw_{A,B,B_NoBT}.bin`, `rtl8723bu_nic.bin` | loads in the emulator; no dongle tested |
 | `mt7601u` | MediaTek MT7601U | `mt7601u.bin` | loads in the emulator; no dongle tested |
+| `r8188eu` (firewall kernel only) | RTL8188EU(S): TL-WN722N v2/v3, TL-WN725N v2/v3 | `rtlwifi/rtl8188eufw.bin` | not loaded yet; no dongle tested |
 
 * The firmware files were checked byte for byte against the host's own linux-firmware.
   `rtl8xxxu` also names `rtlwifi/rtl8723bu_bt.bin`; linux-firmware has never had that file.
@@ -309,9 +311,15 @@ did not change: `kernel/build/out-net/arch/arm/boot/uImage` has the same SHA-256
   binds to its own USB IDs, so they do nothing without such a dongle.
 * In kernel 5.2, `rtl8xxxu` lists many RTL8188CUS/8192CU IDs only with
   `CONFIG_RTL8XXXU_UNTESTED`, which is off. A dongle whose ID is missing is not seen.
-* **Not supported:** RTL8188EUS (TL-WN725N v2/v3 and many "nano" dongles). Kernel 5.2 has it
-  only in the staging driver `r8188eu`, which needs wireless extensions (`CONFIG_WEXT_*`)
-  built into the kernel. That would mean a new network kernel, so it is left out.
+* RTL8188EUS (TL-WN725N v2/v3 and many "nano" dongles): kernel 5.2 has it only in the
+  staging driver `r8188eu`, which needs wireless extensions (`CONFIG_WEXT_*`) built into
+  the kernel. The network kernel stays without it; the firewall kernel
+  (`dso3kb_dsomod_kernel_fw.upk`, [kernel.md](../../../docs/kernel.md#the-firewall-kernel))
+  has it. It is loaded only when `DRIVERS=` names it, e.g.
+  `DRIVERS=r8188eu,ath9k_htc,rt2800usb,rtl8xxxu,mt7601u,asix,ax88179_178a,r8152,cdc_ether`.
+  Its firmware `rtlwifi/rtl8188eufw.bin` (15262 bytes, SHA-256 `2ff74315...6360000c4`) is
+  byte for byte the file in Fedora's realtek-firmware 20261019 (linux-firmware); its
+  licence, `LICENCE.rtlwifi_firmware.txt`, comes with it in `/usr/share/dsomod-fw/`.
 
 ## Time from NTP (phase 3, 0.5.0)
 

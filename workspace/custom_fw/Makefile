@@ -10,6 +10,8 @@
 #   make usbfix     dso3kb_dsomod_usbfix.upk  (removes only Square_cusp.tmp, saved first)
 #   make uninstall  dso3kb_dsomod_uninstall.upk
 #   make kernel-upk dso3kb_dsomod_kernel_net.upk + _kernel_stock.upk (writes the kernel partition!)
+#   make kernel-fw  dso3kb_dsomod_kernel_fw.upk: the firewall kernel (netfilter, RTL8188EU),
+#                   built, staged and packed (writes the kernel partition!)
 #   make release    out/SHA256SUMS + out/compatibility.json for the packages in out/
 #   make test-native  emulator test of dsomod's items in phoenix menus (emulator running)
 #   make test-spectrum  the spectrum analyzer's engine on the host (gcc, NumPy, SciPy)
@@ -86,6 +88,14 @@ kernel-upk: dsomod
 	scripts/mkpkg.sh kernel
 	scripts/mkpkg.sh kernel-stock
 
+# The firewall kernel (kernel/build.sh fw: net.config + fw.config) with its own
+# module set (kernel/stage_modules.sh fw) in one package. Only on request:
+# not part of "make all" or "make kernel-upk".
+kernel-fw: dsomod image
+	$(RUN) env JOBS=$(or $(JOBS),4) ./kernel/build.sh fw
+	$(RUN) ./kernel/stage_modules.sh fw
+	scripts/mkpkg.sh kernel-fw
+
 release:
 	scripts/release_files.sh
 
@@ -156,4 +166,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-ext plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-ext plugins plugin-sign test-plugins emu shell clean

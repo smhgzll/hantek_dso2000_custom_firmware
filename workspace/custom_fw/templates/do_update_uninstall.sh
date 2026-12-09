@@ -19,10 +19,19 @@ for u in /etc/dsomod/mods/*.uninstall; do
   (cd / && . "$u")
 done
 if [ -f /etc/dsomod/kernel ]; then
-  # the network kernel stays (the stock scope runs on it); keep what
-  # dso3kb_@FW_NAME@_kernel_stock.upk needs to write the device's own kernel back
-  log "NOTE: the network kernel stays installed. To go back to the original"
+  # the network or firewall kernel stays (the stock scope runs on it); keep
+  # what dso3kb_@FW_NAME@_kernel_stock.upk needs to write the device's own
+  # kernel back. The firewall kernel keeps its module set and S01kmodset.sh
+  # (/lib/modules/dsomod-fw): they belong to the kernel, not to a mod.
+  read -r kk _ < /etc/dsomod/kernel
+  kd="network kernel"; [ "$kk" = fw ] && kd="firewall kernel"
+  log "NOTE: the $kd stays installed. To go back to the original"
   log "      kernel run dso3kb_@FW_NAME@_kernel_stock.upk"
+  if [ "$kk" = fw ]; then
+    [ -f /usr/share/dsomod-fw/S01kmodset.sh ] && cp /usr/share/dsomod-fw/S01kmodset.sh /etc/init.d/ && chmod 755 /etc/init.d/S01kmodset.sh
+  else
+    rm -rf /lib/modules/dsomod-fw /usr/share/dsomod-fw /lib/firmware/rtlwifi/rtl8188eufw.bin
+  fi
   rm -rf /etc/.dsomod_old
   mv /etc/dsomod /etc/.dsomod_old && mkdir -p /etc/dsomod
   for f in kernel kernel_orig.uImage kernel_install.log; do
@@ -30,7 +39,7 @@ if [ -f /etc/dsomod/kernel ]; then
   done
   rm -rf /etc/.dsomod_old
 else
-  rm -rf /etc/dsomod
+  rm -rf /etc/dsomod /lib/modules/dsomod-fw /usr/share/dsomod-fw /lib/firmware/rtlwifi/rtl8188eufw.bin
 fi
 sync
 log "Done. Rebooting..."

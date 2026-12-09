@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Assemble a UPK package directory and build the .upk
-#   mkpkg.sh install|uninstall|backup|restore|gencal|usbfix|kernel|kernel-stock
+#   mkpkg.sh install|uninstall|backup|restore|gencal|usbfix|kernel|kernel-fw|kernel-stock
 # Reads config.mk values from the environment (exported by the Makefile).
 set -euo pipefail
-KIND="${1:?install|uninstall|backup|restore|gencal|usbfix|kernel|kernel-stock}"
+KIND="${1:?install|uninstall|backup|restore|gencal|usbfix|kernel|kernel-fw|kernel-stock}"
 
 FW="$(cd "$(dirname "$0")/.." && pwd)"          # custom_fw/
 WS="$(cd "$FW/.." && pwd)"                       # workspace/
@@ -30,7 +30,8 @@ cp "$DSOMOD_BIN" "$P/tools/dsomod"
 subst() {   # template -> do_update.sh
   sed -e "s|@FW_NAME@|$FW_NAME|g" -e "s|@FW_VERSION@|$FW_VERSION|g" \
       -e "s|@BASE_FW@|${BASE_FW:-none}|g" -e "s|@MODS@|$MODS|g" \
-      -e "s|@BUILD_DATE@|$BUILD_DATE|g" "$1" > "$P/do_update.sh"
+      -e "s|@BUILD_DATE@|$BUILD_DATE|g" -e "s|@KDESC@|${KDESC:-network kernel}|g" \
+      -e "s|@KREC@|${KREC:-net}|g" "$1" > "$P/do_update.sh"
   chmod 755 "$P/do_update.sh"
 }
 
@@ -97,19 +98,35 @@ gencal)
   sh -n "$P/tools/gencal.sh"
   NAME="dso3kb_${FW_NAME}_gencal"
   ;;
-kernel|kernel-stock)
+kernel|kernel-fw|kernel-stock)
   # kernel partition packages. The image is checked here too (CRC, name,
   # U-Boot's 3 MiB read limit); the scope's flasher repeats every check.
-  if [ "$KIND" = kernel ]; then
+  if [ "$KIND" != kernel-stock ]; then
+    OUTK=out-net; NAME="dso3kb_${FW_NAME}_kernel_net"; SUFFIX=+net
+    if [ "$KIND" = kernel-fw ]; then
+      # the firewall kernel: its own module set and files come along
+      # (kernel/stage_modules.sh fw), installed before the kernel is written
+      OUTK=out-fw; NAME="dso3kb_${FW_NAME}_kernel_fw"; SUFFIX=+fw
+      export KDESC="firewall kernel" KREC=fw
+      G="$B/generated/kernel-fw"
+      [ -f "$G/usr/share/dsomod-fw/uImage.sha256" ] || { echo "firewall kernel modules not staged: run 'make kernel-fw'" >&2; exit 1; }
+      [ "$(sha256sum "$FW/kernel/build/out-fw/arch/arm/boot/uImage" | cut -d' ' -f1)" = "$(cat "$G/usr/share/dsomod-fw/uImage.sha256")" ] \
+        || { echo "the staged modules are from another firewall kernel build: run 'make kernel-fw'" >&2; exit 1; }
+      cmp -s "$G/etc/init.d/S01kmodset.sh" "$FW/mods/70-network/rootfs/etc/init.d/S01kmodset.sh" \
+        || { echo "staged S01kmodset.sh differs from 70-network's: run 'make kernel-fw'" >&2; exit 1; }
+      mkdir -p "$P/rootfs"; cp -a "$G/." "$P/rootfs/"
+      (cd "$P/rootfs" && find . -type f | sort | xargs md5sum) > "$P/rootfs.md5"
+    fi
     subst "$FW/templates/do_update_kernel.sh"
-    IMG="$FW/kernel/build/out-net/arch/arm/boot/uImage"; DSTN=uImage; NAME="dso3kb_${FW_NAME}_kernel_net"
-    [ -f "$IMG" ] || { echo "network kernel not built: run 'make kernel'" >&2; exit 1; }
+    IMG="$FW/kernel/build/$OUTK/arch/arm/boot/uImage"; DSTN=uImage
+    [ -f "$IMG" ] || { echo "kernel not built: run 'make kernel' or 'make kernel-fw'" >&2; exit 1; }
+    LC_ALL=C grep -qa "Linux-5.2.0-licheepi-nano$SUFFIX" "$IMG" || { echo "$IMG is not named ...$SUFFIX" >&2; exit 1; }
     # every SPI NAND Hantek's newest kernel (#156) knows must be in ours too, or
     # the scope cannot mount its rootfs (kernel/patches/0001, docs/NETWORK.md)
     for chip in GD5F1GQ4xA GD5F2GQ4xA GD5F4GQ4xA GD5F1GQ4UExxG GD5F1GQ5UExxG W25N01GV \
                 MX35LF1GE4AB MX35LF2GE4AB MT29F2G01ABAGD TC58CVG0S3 TC58CVG1S3 TC58CVG2S0 \
                 TC58CYG0S3 TC58CYG1S3 TC58CYG2S0; do
-      LC_ALL=C grep -qa "$chip" "$FW/kernel/build/out-net/vmlinux" \
+      LC_ALL=C grep -qa "$chip" "$FW/kernel/build/$OUTK/vmlinux" \
         || { echo "network kernel lacks SPI NAND $chip - it would not boot on scopes with that chip" >&2; exit 1; }
     done
   else
@@ -128,7 +145,7 @@ name = d[32:64].split(b'\0')[0].decode()
 h = bytearray(d[:64]); h[4:8] = b'\0' * 4
 ok = (m == 0x27051956 and zlib.crc32(bytes(h)) & 0xffffffff == hc and zlib.crc32(d[64:64 + size]) & 0xffffffff == dc
       and (os_, arch, typ, comp) == (5, 2, 2, 0) and load == ep == 0x80008000 and size + 64 <= 0x300000
-      and name.startswith('Linux-5.2.0-licheepi-nano') and (('+' in name) == (sys.argv[2] == 'kernel')))
+      and name.startswith('Linux-5.2.0-licheepi-nano') and (('+' in name) == (sys.argv[2] != 'kernel-stock')))
 print(f"[{'ok' if ok else 'BAD'}] {name}: {size + 64} bytes (U-Boot limit 3145728)")
 sys.exit(0 if ok else 1)
 PY

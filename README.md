@@ -249,6 +249,7 @@ touches real hardware.
 | `dso3kb_dsomod_backup.upk` | Changes nothing. Writes a full backup to `USB:/dsomod_backup/<serial>_<date>_full/`: raw flash partitions, file systems, EEPROM and MD5 sums. Needs about 250 MB free and takes a few minutes. |
 | `dso3kb_dsomod_<version>.upk` | Main package. Applies official firmware 20250418 with Hantek's own update script, then installs the mods and reboots. The log goes to `USB:/dsomod_install.log`. |
 | `dso3kb_dsomod_kernel_net.upk` | Optional. Writes the network kernel; read the warnings first. |
+| `dso3kb_dsomod_kernel_fw.upk` | Optional. The network kernel plus a packet filter (`FIREWALL=1`) and the RTL8188EU WiFi driver, with its own modules. Tested in the emulator only. See [docs/kernel.md](docs/kernel.md#the-firewall-kernel). |
 | `dso3kb_dsomod_kernel_stock.upk` | Writes the original kernel back. |
 | `dso3kb_dsomod_uninstall.upk` | Removes all mods. The official firmware and the kernel stay. |
 | `dso3kb_dsomod_restore.upk` | Puts parts of a full backup back: settings, model and serial number (`system.inf`), calibration, EEPROM, `/dso`, the root file system, the device tree, the kernel (never the boot loader). The first run only checks and writes a plan to the stick; it restores only what you then list in `dsomod_restore.txt`, after saving the present state. See [docs/RESTORE.md](docs/RESTORE.md). |
@@ -486,6 +487,7 @@ scope's boot loader reads only the first 3 MiB.
 ```sh
 make             # dsomod, then out/dso3kb_dsomod_<version>.upk, _backup, _restore, _gencal, _usbfix and _uninstall.upk
 make kernel-upk  # out/dso3kb_dsomod_kernel_net.upk and _kernel_stock.upk
+make kernel-fw   # out/dso3kb_dsomod_kernel_fw.upk (builds the firewall kernel first)
 ls -l out/
 ```
 

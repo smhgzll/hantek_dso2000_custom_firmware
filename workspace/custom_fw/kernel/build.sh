@@ -3,6 +3,8 @@
 # linux_220412.tar.gz) with network support. Runs in dsomod-env.
 #   ./build.sh stock   : Hantek .config unchanged (toolchain sanity check)
 #   ./build.sh net     : + net.config (INET, WiFi, USB-net)
+#   ./build.sh fw      : + net.config + fw.config (packet filter, RTL8188EU);
+#                        build host "dsomod-fw", so /proc/version tells it apart
 set -euo pipefail
 cd "$(dirname "$0")"
 FLAVOR="${1:-net}"
@@ -39,8 +41,14 @@ cp "$B/hantek.config" "$O/.config"
 export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
 # gcc>=10 defaults to -fno-common; 5.2's dtc relies on common symbols
 MK=(make -C "$S" O="$PWD/$O" ARCH=arm CROSS_COMPILE=arm-linux-gnueabi- HOSTCFLAGS=-fcommon KCFLAGS="-Wno-error")
+# the release (uname -r) must stay 5.2.0-licheepi-nano: Hantek's own modules
+# check it. The build host shows in /proc/version and tells the fw kernel
+# apart from the net kernel at run time (its own module set, docs/kernel.md).
+[ "$FLAVOR" = fw ] && MK+=(KBUILD_BUILD_HOST=dsomod-fw)
+case "$FLAVOR" in stock|net|fw) ;; *) echo "flavor: stock, net or fw" >&2; exit 1 ;; esac
 FRAGS=device.config
 [ "$FLAVOR" = net ] && FRAGS="$FRAGS net.config"
+[ "$FLAVOR" = fw ] && FRAGS="$FRAGS net.config fw.config"
 "$S/scripts/kconfig/merge_config.sh" -m -O "$O" "$O/.config" $FRAGS >/dev/null
 "${MK[@]}" -s olddefconfig
 for f in $FRAGS; do
@@ -57,7 +65,7 @@ grep -E '^CONFIG_LOCALVERSION=' "$O/.config"
 # flasher can tell them from the original kernel (it never stores a dsomod
 # kernel as "the original" backup). The prefix stays Linux-<release>.
 UNAME="Linux-$(cat "$O/include/config/kernel.release")"
-[ "$FLAVOR" = net ] && UNAME="$UNAME+net"
+[ "$FLAVOR" != stock ] && UNAME="$UNAME+$FLAVOR"
 "${MK[@]}" -s uImage LOADADDR=0x80008000 UIMAGE_NAME="$UNAME"
 ls -la "$O/arch/arm/boot/uImage"
 # U-Boot: "spi_nand read 80500000 f00000 300000" -> anything past 3 MiB is never loaded

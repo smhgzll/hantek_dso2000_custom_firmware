@@ -4,13 +4,16 @@ if [ -f /etc/mdev.conf ]; then
             -e "$(printf 'wlan[0-9]*\t0:0\t0660')" /etc/mdev.conf > /etc/mdev.conf.new \
     && mv /etc/mdev.conf.new /etc/mdev.conf
 fi
-rm -f /usr/sbin/dsomod-net /etc/init.d/S98network.sh /etc/init.d/S30usbnet.sh /etc/dsomod/usbnet_mac /lib/firmware/ath9k_htc/htc_9271-1.4.0.fw \
+rm -f /usr/sbin/dsomod-net /usr/sbin/dsomod-firewall /etc/init.d/S98network.sh /etc/init.d/S30usbnet.sh \
+      /etc/init.d/S01kmodset.sh /etc/dsomod/usbnet_mac /lib/firmware/ath9k_htc/htc_9271-1.4.0.fw \
       /lib/firmware/rt2870.bin /lib/firmware/regulatory.db /lib/firmware/regulatory.db.p7s \
       /lib/firmware/mt7601u.bin
 for f in rtl8192cufw_A rtl8192cufw_B rtl8192cufw_TMSC rtl8192eu_nic rtl8723aufw_A rtl8723aufw_B \
          rtl8723aufw_B_NoBT rtl8723bu_nic; do rm -f "/lib/firmware/rtlwifi/$f.bin"; done
 rmdir /lib/firmware/ath9k_htc /lib/firmware/rtlwifi 2>/dev/null
 kv=$(cat /usr/share/dsomod-net/kernel_release 2>/dev/null)
+# the firewall kernel's set mounted over it (S01kmodset.sh) is not ours: unmount it first
+[ -n "$kv" ] && grep -q " /lib/modules/$kv " /proc/mounts && { umount "/lib/modules/$kv" 2>/dev/null || umount -l "/lib/modules/$kv"; }
 [ -n "$kv" ] && [ -f "/lib/modules/$kv/modules.dep" ] && rm -rf "/lib/modules/$kv"
 # the SSH login "admin" (dsomod ssh-user), only if it is ours
 if grep -q '^admin:x:0:0:dsomod admin:' /etc/passwd 2>/dev/null; then

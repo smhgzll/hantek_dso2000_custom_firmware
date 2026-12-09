@@ -31,7 +31,7 @@ TICK=$RUN/tick
 USB=${DSOMOD_USB:-/mnt/udisk}
 SHARE=/usr/share/dsomod-net
 DEFAULT_DRIVERS="ath9k_htc rt2800usb rtl8xxxu mt7601u asix ax88179_178a r8152 cdc_ether"
-CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT SCPI_PORT NTP NTP_SERVER TIMEZONE MDNS USB_NET USB_NET_IP NET_ALLOW HTTPS HTTPS_PORT HTTPS_REDIRECT"
+CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT SCPI_PORT NTP NTP_SERVER TIMEZONE MDNS USB_NET USB_NET_IP NET_ALLOW HTTPS HTTPS_PORT HTTPS_REDIRECT FIREWALL"
 WEB_PASSWORD_FILE=$CONF_DIR/web_password
 mkdir -p "$RUN"
 
@@ -188,6 +188,10 @@ cmd_import() {
     [ "$hp" = "${scpiport:-5025}" ] && [ -z "$err" ] && err="HTTPS_PORT must not be the SCPI port (SCPI_PORT; 0 turns SCPI off)"
   fi
   redirect=$(iopt HTTPS_REDIRECT); redirect=${redirect:-0}
+  # FIREWALL: a packet filter in front of the services (dsomod-firewall; the
+  # firewall kernel, dso3kb_dsomod_kernel_fw.upk)
+  firewall=$(iopt FIREWALL); firewall=${firewall:-0}
+  case "$firewall" in 0|1) ;; *) [ -z "$err" ] && err="FIREWALL must be 0 or 1" ;; esac
   case "$redirect" in 0|1) ;; *) [ -z "$err" ] && err="HTTPS_REDIRECT must be 0 or 1" ;; esac
   [ "$redirect" = 1 ] && [ "$https" != 1 ] && [ -z "$err" ] && err="HTTPS_REDIRECT=1 needs HTTPS=1"
   # your own certificate: https.crt and https.key next to dsomod_wifi.txt
@@ -244,6 +248,7 @@ cmd_import() {
       echo "HTTPS=$https"
       [ -n "$httpsport" ] && echo "HTTPS_PORT=$httpsport"
       echo "HTTPS_REDIRECT=$redirect"
+      echo "FIREWALL=$firewall"
     } > "$CONF.new"
     mv "$CONF.new" "$CONF"
     [ -n "$webpw" ] && { printf '%s\n' "$webpw" > "$WEB_PASSWORD_FILE.new"; mv "$WEB_PASSWORD_FILE.new" "$WEB_PASSWORD_FILE"; }
@@ -258,7 +263,8 @@ cmd_import() {
       nkeys=$(grep -c '^ssh-rsa \|^ecdsa-' /root/.ssh/authorized_keys)
     fi
     hs=""; [ "$https" = 1 ] && hs=" https=${httpsport:-443}${crt:+ (own certificate)}"
-    result="OK: mode=$mode ssid='$ssid' ip=$ip ssh=$ssh${keys:+ keys=$nkeys} web=$web$hs ntp=$ntp usb_net=$usbnet${webpw:+ (new web password)}"
+    fwr=""; [ "$firewall" = 1 ] && fwr=" firewall=1"
+    result="OK: mode=$mode ssid='$ssid' ip=$ip ssh=$ssh${keys:+ keys=$nkeys} web=$web$hs ntp=$ntp usb_net=$usbnet$fwr${webpw:+ (new web password)}"
     # the back port has the serial console OR the network (USB endpoints):
     # the file asks for the network, so the console goes off (dsomod usbport)
     if [ "$usbnet" != 0 ] && [ -f /etc/init.d/S30_usb_serial.sh ] && [ -x /etc/acm_module/acm_gadget.sh ]; then
@@ -397,6 +403,11 @@ load_drivers() {
   [ -n "$DRIVERS_DONE" ] && return
   DRIVERS_DONE=1
   kv=$(uname -r)
+  # the firewall kernel's own set is mounted there (S01kmodset.sh); the set
+  # below it is built for the network kernel and must not be loaded
+  case "$(cat /proc/version 2>/dev/null)" in
+    *@dsomod-fw\)*) grep -q " /lib/modules/$kv " /proc/mounts || { log "firewall kernel without its module set: no drivers loaded"; return; } ;;
+  esac
   [ -f "/lib/modules/$kv/modules.dep" ] || { log "no modules for kernel $kv (built-in drivers only)"; return; }
   for m in $(echo "${C_DRIVERS:-$DEFAULT_DRIVERS}" | tr ',' ' '); do
     [ "$m" = none ] && continue
@@ -551,6 +562,17 @@ usbnet_down() {
 # then every 6 hours; 5 minutes after a failure. ntp_now (the Utility item)
 # asks for it at once, with a message on phoenix's screen.
 NTP_NEXT=0
+fw_apply() {     # FIREWALL=1: dsomod-firewall's rules; else none (from 70-network)
+  [ -x /usr/sbin/dsomod-firewall ] || return 0
+  if [ "${C_FIREWALL:-0}" = 1 ]; then
+    /usr/sbin/dsomod-firewall apply > "$RUN/firewall.out" 2>&1; log "firewall: $(cat "$RUN/firewall.out")"
+  else
+    /usr/sbin/dsomod-firewall off > "$RUN/firewall.out" 2>&1
+    [ -s "$RUN/firewall.out" ] && log "firewall: $(cat "$RUN/firewall.out")"
+  fi
+  return 0
+}
+
 ntp_check() {    # $1 = loop counter (2 s ticks)
   [ "${C_NTP:-0}" = 1 ] || return 0
   alive "$RUN/ntp.pid" && return 0
@@ -614,6 +636,8 @@ write_status() {
     elif [ -f /tmp/dsomod-usbnet.off ]; then read -r un < /tmp/dsomod-usbnet.off; echo "USBNET_OFF=$un"; fi
     if [ -f "$RUN/last_import" ]; then read -r li < "$RUN/last_import"; echo "IMPORT=$li"; fi
     if [ "${C_NTP:-0}" = 1 ] && [ -f "$RUN/ntp" ]; then read -r li < "$RUN/ntp"; echo "NTP=$li"; fi
+    if [ "${C_FIREWALL:-0}" = 1 ] && [ -f "$RUN/firewall" ]; then read -r li < "$RUN/firewall"; echo "FIREWALL=$li"
+    else echo "FIREWALL=off"; fi
   } > "$STATUS.new"
   mv "$STATUS.new" "$STATUS"
 }
@@ -666,7 +690,7 @@ cmd_daemon() {
   trap 'all_down; rm -f "$RUN/daemon.pid" "$TICK"; exit 0' TERM INT
   log "daemon start (kernel $(uname -r), inet=$(has_inet && echo yes || echo no))"
   has_inet && ip link set lo up 2>/dev/null
-  WIFI_IF=""; load_conf
+  WIFI_IF=""; load_conf; has_inet && fw_apply
   last=""; n=0; active=""
   while :; do
     n=$((n + 1)); NPASS=$n
@@ -679,7 +703,7 @@ cmd_daemon() {
     done
     if [ -f "$RUN/reload" ]; then
       rm -f "$RUN/reload"; [ -n "$active" ] && { log "settings changed: reconnecting"; all_down; active=""; }
-      load_conf
+      load_conf; has_inet && fw_apply
     fi
     if [ -f "$RUN/reconnect" ]; then
       rm -f "$RUN/reconnect"; log "reconnect requested"; all_down; active=""

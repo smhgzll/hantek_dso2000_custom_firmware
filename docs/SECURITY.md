@@ -168,8 +168,9 @@ mode). Without `NET_ALLOW`, dropbear runs as before. Turning the list on or off 
 import) restarts SSH. A change of the list itself applies to the next connection.
 Sessions that are already open stay open.
 
-**It is not a firewall.** The kernel has no netfilter, so the ports still answer a TCP
-handshake from every address, and a refused client sees the connection closed. Other
+**It is not a firewall.** The network kernel has no netfilter, so the ports still answer a
+TCP handshake from every address, and a refused client sees the connection closed. The
+firewall kernel adds a packet filter that uses the same list ([below](#the-firewall)). Other
 programs that listen on the network (mDNS on UDP 5353, DHCP) do not check the list, and
 neither would a program of a plugin or a script that opens a port of its own.
 
@@ -180,15 +181,37 @@ log names the address; with a list that has it, a key login works through the ga
 (`dropbear -i`). A change of the list in `network.conf` applied to the next connection
 without a restart. The import refuses a list with a bad entry (`10.1.1.1/40`, `any`).
 
-### A real firewall
+### The firewall
 
-A real firewall needs netfilter (`CONFIG_NETFILTER`, `CONFIG_IP_NF_IPTABLES` or
-`CONFIG_NF_TABLES`) in the kernel, and an `iptables` or `nft` program in the rootfs. The
-network kernel that dsomod installs has neither. It cannot be added from a module
-package: netfilter's core is built into the kernel. It would need a new kernel package
-built with it, installed by the user like the other kernel packages
-([kernel.md](kernel.md)). None exists yet; the packages work has it on its list. Until
-then, `NET_ALLOW` covers dsomod's own services.
+`FIREWALL=1` in `dsomod_wifi.txt` puts a packet filter in front of the scope's services. It
+needs the firewall kernel, `dso3kb_dsomod_kernel_fw.upk` ([kernel.md](kernel.md#the-firewall-kernel)):
+netfilter's core is built into the kernel and cannot come as a module. With the network
+kernel, `dsomod-net status` shows `FIREWALL=unavailable: ...` and nothing changes.
+
+`dsomod-firewall` (70-network) makes the rules from `network.conf` and loads them with
+`iptables-restore`, all at once, when `dsomod-net` starts and after each import. Incoming
+IPv4 only (the kernels have no IPv6); outgoing traffic is not filtered:
+
+1. loopback, and replies to the scope's own connections: let in; broken packets
+   (connection tracking says INVALID): dropped;
+2. ping: 5 a second; DHCP (UDP 67 and 68: the scope as a client, and its own server in
+   access point mode or on the back USB port); mDNS (UDP 5353) with `MDNS=1`;
+3. SSH (22) with `SSH=1`, the web page (`WEB_PORT`), SCPI (`SCPI_PORT`, unless 0) and HTTPS
+   (`HTTPS_PORT`, with `HTTPS=1`): from `NET_ALLOW`'s addresses only when it is set, else
+   from anyone;
+4. SSH: at most 6 new connections a minute from one address;
+5. everything else: dropped, and the kernel log gets `dsomod-fw drop: ...` at most 6
+   times a minute.
+
+`dsomod-firewall status` lists the rules with their counters. `FIREWALL=0`, the default,
+removes them. The check inside the services (`NET_ALLOW`) stays too.
+
+**Tested in the emulator only** (USB ethernet; the host's connections come through QEMU's
+user network). `FIREWALL=1` without a list: the web page answered (401). With a list that
+left the host out: the connection got no answer, and the drop rule's counter and the
+kernel log showed the SYN. With the host added: the web page answered again. Nine SSH
+connections in a row: the first six got dropbear's banner, the rest were dropped.
+`FIREWALL=0` emptied the filter table.
 
 ## The spec's list, item by item
 
@@ -201,7 +224,7 @@ then, `NET_ALLOW` covers dsomod's own services.
 | Service enable/disable | **done**: `SSH=0/1`, `WEB=0/1`, `SCPI_PORT=0`, `SSH_PASSWORD=0` in `dsomod_wifi.txt`; Utility → Network Off/On |
 | SCPI access control | **done**: an optional password ([below](#scpi-over-tcp-password)), on or off (`SCPI_PORT=0`). Factory commands (`PRIVate:...`, generator `DDS:CAL:...`) are refused over the network and from the web page. |
 | Address list | **done**: `NET_ALLOW=` limits the web page, SCPI over TCP and SSH to the addresses and blocks listed ([below](#who-may-connect-net_allow)). A check inside the services, not a firewall |
-| Firewall | **not possible yet**: the network kernel has no netfilter (`CONFIG_NETFILTER` is not set). It needs a separate kernel package with netfilter and iptables or nftables; none exists yet. `NET_ALLOW` covers dsomod's own services meanwhile ([below](#a-real-firewall)) |
+| Firewall | **done, emulator only**: `FIREWALL=1` with the firewall kernel package (`dso3kb_dsomod_kernel_fw.upk`): only the services, DHCP, mDNS and ping get in, from `NET_ALLOW`'s addresses when set ([below](#the-firewall)). The network kernel has no netfilter |
 | Web authentication | **done**: HTTP Basic |
 | Session management | **none**: Basic auth has no sessions; the browser keeps the password until it is closed. After a password change the page reloads and the browser asks again. |
 | CSRF protection | **done for POST**: every POST needs the header `X-DSO: 1`, which a page on another site cannot send without a CORS preflight that the server never allows. Some GETs have side effects: `/api/meas` turns measurements on in phoenix, and `/api/wave` pauses the acquisition for a moment. Writing an Arb slot is a POST. |

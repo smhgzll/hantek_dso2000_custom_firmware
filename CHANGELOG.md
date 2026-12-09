@@ -165,6 +165,14 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   file), after saving it to the stick, and `ACTION=undo` puts it back; saved waveforms and
   settings stay. Tested in the emulator only. See
   [docs/COMMUNITY_MODS.md](docs/COMMUNITY_MODS.md#dsomods-usb-fix-dso3kb_dsomod_usbfixupk-090).
+* **Firewall kernel package** (`dso3kb_dsomod_kernel_fw.upk`, `make kernel-fw`; manual,
+  like the network kernel's): the network kernel plus netfilter and the RTL8188EU(S)
+  driver `r8188eu` with its firmware, and its own module set, which
+  `/etc/init.d/S01kmodset.sh` mounts while it runs. **`FIREWALL=1`** in `dsomod_wifi.txt`
+  then lets in only the services, DHCP, mDNS and ping, from `NET_ALLOW`'s addresses when
+  set, and at most 6 new SSH connections a minute from one address (`dsomod-firewall`).
+  Tested in the emulator only
+  ([docs/kernel.md](docs/kernel.md#the-firewall-kernel), [docs/SECURITY.md](docs/SECURITY.md#the-firewall)).
 * **Apps menu**: Utility → **Apps** (page 2) opens one side menu with Logic Analyzer, Bode
   Plot, Harmonics, Logger, Log Every, Quick Save and dsomod, and phoenix's Return. phoenix
   keeps running behind it, and its menu keys and page memory work as in its own

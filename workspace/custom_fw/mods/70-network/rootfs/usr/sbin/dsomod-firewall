@@ -1,0 +1,132 @@
+#!/bin/sh
+# dsomod-firewall - a packet filter in front of the scope's network services
+# (FIREWALL=1 in dsomod_wifi.txt; docs/SECURITY.md, "The firewall")
+#
+#   dsomod-firewall apply    load the rules for /etc/dsomod/network.conf
+#   dsomod-firewall off      remove them: every packet is let in again
+#   dsomod-firewall status   the rules with their packet counters
+#
+# Needs the firewall kernel (dso3kb_dsomod_kernel_fw.upk: netfilter and the
+# iptables modules); with any other kernel it says so and changes nothing.
+# dsomod-net runs "apply" or "off" when it starts and after the settings
+# changed. The rules replace the whole filter table at once (iptables-restore),
+# so there is no moment with half of them. Incoming IPv4 only (the kernels have
+# no IPv6); outgoing traffic is not filtered. Rules, in order:
+#   - loopback, and replies to the scope's own connections: in
+#   - broken packets (conntrack INVALID): dropped
+#   - ICMP echo (ping): at most 5 a second
+#   - DHCP (UDP 67, 68: the scope as client, and its own DHCP server in access
+#     point mode or on the back USB port); mDNS (UDP 5353) with MDNS=1
+#   - TCP: SSH (22) with SSH=1, the web page (WEB_PORT) with WEB=1, SCPI
+#     (SCPI_PORT unless 0) and HTTPS (HTTPS_PORT with HTTPS=1), from the
+#     addresses in NET_ALLOW only when it is set, else from anyone
+#   - SSH: at most 6 new connections a minute from one address
+#   - everything else: dropped, logged at most 6 times a minute
+#     (dmesg: "dsomod-fw drop: ")
+# State for dsomod-net's status: /tmp/dsomod-net/firewall (one line).
+PATH=/bin:/sbin:/usr/bin:/usr/sbin
+CONF=/etc/dsomod/network.conf
+RUN=/tmp/dsomod-net
+STATE=$RUN/firewall
+RULES=$RUN/firewall.rules
+CH=DSOMOD_IN
+
+mkdir -p "$RUN"
+say() { echo "$*"; echo "$*" > "$STATE"; }
+
+# one value from network.conf (never evaluated as shell)
+conf() { sed -n "s/^$1=//p" "$CONF" 2>/dev/null | tail -n 1; }
+
+port() {   # port VALUE DEFAULT: a number 1..65535, else DEFAULT
+  case "$1" in
+    ''|*[!0-9]*) echo "$2" ;;
+    *) if [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; then echo "$1"; else echo "$2"; fi ;;
+  esac
+}
+
+have_filter() {
+  # crc32c_generic first: libcrc32c (under nf_conntrack) needs it, and
+  # busybox's modprobe does not follow modules.softdep
+  for m in crc32c_generic x_tables ip_tables iptable_filter nf_conntrack xt_conntrack xt_tcpudp xt_limit \
+           xt_recent xt_LOG nf_log_ipv4; do
+    modprobe -q "$m" 2>/dev/null
+  done
+  [ -e /proc/net/ip_tables_names ]
+}
+
+no_filter() {
+  say "unavailable: this kernel has no packet filter (dso3kb_dsomod_kernel_fw.upk)"
+}
+
+rules() {
+  ssh=$(conf SSH); web=$(conf WEB); https=$(conf HTTPS); mdns=$(conf MDNS)
+  wp=$(port "$(conf WEB_PORT)" 80); hp=$(port "$(conf HTTPS_PORT)" 443)
+  sp=$(conf SCPI_PORT); [ "$sp" = 0 ] || sp=$(port "$sp" 5025)
+  allow=$(conf NET_ALLOW)
+  case "$allow" in *[!0-9./\ ]*) allow="" ; echo "NET_ALLOW is not a list of addresses: ignored" >&2 ;; esac
+  ports=""
+  [ "${ssh:-1}" = 1 ] && ports=22
+  if [ "${web:-1}" = 1 ]; then
+    ports="$ports $wp"
+    [ "$sp" != 0 ] && ports="$ports $sp"
+    [ "${https:-0}" = 1 ] && ports="$ports $hp"
+  fi
+  echo "*filter"
+  echo ":INPUT ACCEPT [0:0]"
+  echo ":FORWARD ACCEPT [0:0]"
+  echo ":OUTPUT ACCEPT [0:0]"
+  echo ":$CH - [0:0]"
+  echo "-A INPUT -j $CH"
+  echo "-A $CH -i lo -j ACCEPT"
+  echo "-A $CH -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+  echo "-A $CH -m conntrack --ctstate INVALID -j DROP"
+  echo "-A $CH -p icmp -m icmp --icmp-type 8 -m limit --limit 5/sec --limit-burst 10 -j ACCEPT"
+  echo "-A $CH -p udp -m udp --dport 67:68 -j ACCEPT"
+  [ "${mdns:-1}" = 1 ] && echo "-A $CH -p udp -m udp --dport 5353 -j ACCEPT"
+  if [ "${ssh:-1}" = 1 ]; then
+    echo "-A $CH -p tcp -m tcp --dport 22 --tcp-flags FIN,SYN,RST,ACK SYN -m recent --set --name dsomod_ssh --rsource"
+    echo "-A $CH -p tcp -m tcp --dport 22 --tcp-flags FIN,SYN,RST,ACK SYN -m recent --update --seconds 60 --hitcount 7 --name dsomod_ssh --rsource -j DROP"
+  fi
+  for p in $ports; do
+    if [ -n "$allow" ]; then
+      for a in $allow; do echo "-A $CH -s $a -p tcp -m tcp --dport $p -j ACCEPT"; done
+    else
+      echo "-A $CH -p tcp -m tcp --dport $p -j ACCEPT"
+    fi
+  done
+  echo "-A $CH -m limit --limit 6/min --limit-burst 6 -j LOG --log-prefix \"dsomod-fw drop: \" --log-level 6"
+  echo "-A $CH -j DROP"
+  echo "COMMIT"
+}
+
+cmd_apply() {
+  have_filter || { no_filter; return 1; }
+  rules > "$RULES.new" && mv "$RULES.new" "$RULES"
+  if iptables-restore < "$RULES" 2> "$RUN/firewall.err"; then
+    n=$(grep -c "^-A $CH " "$RULES")
+    say "on ($n rules${allow:+, services from NET_ALLOW only})"
+  else
+    say "FAILED: $(head -n 1 "$RUN/firewall.err") (the rules before stay)"
+    return 1
+  fi
+}
+
+cmd_off() {
+  # nothing to undo while no filter table was ever loaded
+  [ -e /proc/net/ip_tables_names ] || { [ -f "$STATE" ] && say "off"; return 0; }
+  printf '*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n' | iptables-restore \
+    && say "off"
+}
+
+cmd_status() {
+  [ -f "$STATE" ] && cat "$STATE"
+  [ -e /proc/net/ip_tables_names ] && iptables -L $CH -n -v 2>/dev/null
+  true
+}
+
+case "$1" in
+  apply)  cmd_apply ;;
+  off)    cmd_off ;;
+  status) cmd_status ;;
+  *) sed -n '2,8p' "$0"; exit 2 ;;
+esac
