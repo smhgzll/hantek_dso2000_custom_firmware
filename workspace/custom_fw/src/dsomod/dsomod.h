@@ -243,6 +243,9 @@ int  cmd_native(int argc, char **argv);
 /* ------------------------------------------------------------------ gencal.c */
 int  cmd_gencal(int argc, char **argv);
 
+/* ------------------------------------------------------------------ cal.c */
+int  cmd_cal(int argc, char **argv);       /* channel calibration, read only (docs/CALIBRATION.md) */
+
 /* ------------------------------------------------------------------ ntp.c */
 int  cmd_ntp(int argc, char **argv);
 

@@ -84,6 +84,9 @@ New features go into phoenix's own side menus, so the scope keeps Hantek's inter
   ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#check-list-and-boot-report)).
 - **Utility → Gen Cal** shows the signal generator's calibration (DSO2D models). The
   separate gencal package recalibrates it ([docs/GENCAL.md](docs/GENCAL.md)).
+- **Utility → Cal Info** shows when the channels were last calibrated (Self Cal), and
+  whether the stored calibration agrees with the factory's in the EEPROM
+  ([docs/CALIBRATION.md](docs/CALIBRATION.md)).
 - **Save/Recall → Quick Save** writes the whole waveform record to the USB stick, for a
   PC to turn into CSV ([docs/QUICK_FETCH.md](docs/QUICK_FETCH.md)).
 - **Decode → Logic Analyzer** adds 8 digital channels from a cheap USB logic analyzer

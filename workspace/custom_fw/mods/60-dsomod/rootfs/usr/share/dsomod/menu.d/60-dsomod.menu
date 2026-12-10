@@ -41,6 +41,15 @@ type = button
 text = Gen Cal
 exec = /usr/bin/dsomod gencal short
 
+# Utility > Cal Info: the channels' calibration (cali.dat): when Self Cal last
+# stored it, whether it is still the shipped default, whether the EEPROM's
+# factory gains agree. Shows only (docs/CALIBRATION.md).
+item
+menu = utility_menu.xml
+type = button
+text = Cal Info
+exec = /usr/bin/dsomod cal short
+
 # experimental (docs/EXT_MODULE.md): an ESP32 or RP2040 board on the front USB
 # port (or on Wi-Fi, EXT_LINK in dsomod.conf); On shows its readings at the
 # top left of the wave area, every second

@@ -66,13 +66,17 @@ scope's own interface stays in use:
 
 | Menu | Item | What it does |
 |---|---|---|
+| Utility, page 2 | Apps | Logic Analyzer, Bode Plot, Harmonics, Logger, Log Every, Quick Save, dsomod |
 | Utility, page 2 | dsomod | opens the dsomod menu |
-| Utility, page 2 | USB Devices | lists the USB devices, in one line, and counts USB errors in the kernel log |
+| Utility, page 3 | USB Devices | lists the USB devices, in one line, and counts USB errors in the kernel log |
 | Utility, page 3 | Flash Health | NAND bad blocks, ECC errors since boot, highest erase count |
 | Utility, page 3 | Gen Cal | the signal generator's calibration, and whether file and EEPROM agree (shows only) |
+| Utility, page 3 | Cal Info | the channels' calibration: when Self Cal was stored, gains as in the EEPROM or not (shows only; [docs/CALIBRATION.md](../../docs/CALIBRATION.md)) |
 | Utility, page 3 | Network | Off / On (70-network) |
-| Utility, page 3 | Net Info | network state, address, web page, SSH (70-network) |
-| Utility, page 3 | Time Sync | sets the clock from NTP now (`NTP=1`; 70-network) |
+| Utility, page 4 | Net Info | network state, address, web page, SSH (70-network) |
+| Utility, page 4 | Time Sync | sets the clock from NTP now (`NTP=1`; 70-network) |
+| Utility, page 4 | SCPI Password | Off / Web Login / Own, for SCPI on port 5025 |
+| Utility, page 4 | Hook Report | how many of dsomod's hooks in phoenix are on |
 | Save/Recall | Quick Save | the whole waveform record → `dsomod_wave_NNN.bin` on the USB stick ([docs/QUICK_FETCH.md](../../docs/QUICK_FETCH.md)) |
 | Decode (each type, last page) | Logic Analyzer | the USB logic analyzer's screen, D0–D7 (`dsomod la screen`; [docs/LOGIC_ANALYZER.md](../../docs/LOGIC_ANALYZER.md)) |
 

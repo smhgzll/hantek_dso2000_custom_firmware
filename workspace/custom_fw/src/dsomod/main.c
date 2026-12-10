@@ -70,6 +70,8 @@ static void usage(void)
         "  dsomod eeprom-write FILE [--check]  put this scope's own EEPROM image back\n"
         "  dsomod gencal [show] | compute REF HI LO | set A B | reset\n"
         "                            signal generator calibration (docs/GENCAL.md)\n"
+        "  dsomod cal [show|short]   channel calibration: cali.dat, gnd.dat, EEPROM gains;\n"
+        "                            read only (docs/CALIBRATION.md)\n"
         "  dsomod showlog [title]    show stdin as a log on the screen\n"
         "  dsomod kernel info|check FILE|backup FILE|flash FILE [--backup F]... [--backup-once F]\n"
         "  dsomod dtb info|check FILE|backup FILE|flash FILE [--backup F]...   device tree partition\n"
@@ -141,6 +143,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "eeprom-write")) return cmd_eeprom_write(argc, argv);
     if (!strcmp(c, "lock") || !strcmp(c, "preflight")) return cmd_pkgguard(argc, argv);
     if (!strcmp(c, "gencal"))      return cmd_gencal(argc, argv);
+    if (!strcmp(c, "cal"))         return cmd_cal(argc, argv);
     if (!strcmp(c, "ntp"))         return cmd_ntp(argc, argv);
     if (!strcmp(c, "mqtt"))        return cmd_mqtt(argc, argv);
     if (!strcmp(c, "usbkeys"))     return cmd_usbkeys(argc, argv);

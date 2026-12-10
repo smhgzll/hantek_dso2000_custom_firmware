@@ -1,9 +1,9 @@
 # Calibration
 
 What phoenix's calibration covers and how it is stored, and what dsomod could add (roadmap
-goal 2.5). **This page is research.** The facts come from reading phoenix 20250418 (the
-addresses below) and from the files of three scopes' root file systems. Nothing here was
-tried on a real scope, and dsomod writes no calibration data. Rule 5 of the
+goal 2.5), and `dsomod cal`, which shows it. The facts come from reading phoenix 20250418
+(the addresses below) and from the files of three scopes' root file systems. Nothing here
+was tried on a real scope, and dsomod writes no calibration data. Rule 5 of the
 [roadmap](ROADMAP.md) applies to everything proposed at the end: a separate package, run
 by hand, never automatic.
 
@@ -33,7 +33,7 @@ The EEPROM also holds the model at `0x00` and the serial number at `0x08`
 | Offset | Size | Content |
 |---|---|---|
 | 0 | 4 | marker `0x12345678` |
-| 4 | 4 | the same 4 bytes as the EEPROM marker at `0x19` |
+| 4 | 4 | `0x00000101`, the value phoenix also writes as the EEPROM marker at `0x19`; not checked when the file is read |
 | 8 | 0x840 | the tables (below) |
 | 0x848 | 4 | marker `0x89ABCDEF` |
 | 0x84C | 0x2C | the time of the calibration: a C `struct tm` (local time) |
@@ -57,11 +57,14 @@ Which acquisition mode each block is, and the remaining arrays, are not worked o
 `init_calibration_result` (`0x80b9c`, from `hw_init`):
 
 1. `/cache/cali.dat` with both markers: the tables, the time and the flags are taken, and
-   `gnd.dat` when bit 2 is set.
-2. No such file: the gains are read from the EEPROM. If its marker is there, bit 1 is set
-   and `/cache/cali.dat` is written from them. So a scope whose `/cache` was emptied gets
+   `gnd.dat` when bit 2 is set. If the file is there but a marker is not, phoenix stops
+   reading it (after the first marker the tables are already read) and goes on to none of
+   the steps below.
+2. No such file: the gains are read from the EEPROM. If its marker (`0x00000101`) is there,
+   bit 1 is set and `/cache/cali.dat` is written from them. So a scope whose `/cache` was emptied gets
    its gains back from the EEPROM, but not its offsets.
-3. Neither: `/dso/etc/data/cali.dat`, the shipped default.
+3. Neither: `/dso/etc/data/cali.dat`, the shipped default. It is read the same way and not
+   copied to `/cache`.
 4. None of these: built-in defaults (mostly the middle code, 0x8000).
 
 ## What runs a calibration
@@ -86,6 +89,46 @@ Other SCPI commands: `:CALibrate:STATus?`, `:CALibrate:QUIT`, `:CALibrate:GET:CO
 `:CALibrate:GET:TEMPerture?` (built from a constant, 20, and phoenix's calibration
 state; it reads no temperature sensor).
 
+## `dsomod cal`
+
+Shows the above and writes nothing:
+
+```
+dsomod cal [show]    every part
+dsomod cal short     one line: Utility -> Cal Info
+```
+
+It prints no table values (they are the scope's own), only whether each part is there and
+whether the parts agree:
+
+| Line | What it says |
+|---|---|
+| `/cache/cali.dat` | missing (and what phoenix does at its next start), damaged (shorter than 2172 bytes, or a marker missing: phoenix does not fall back then; without the file it would take the EEPROM's gains), or in place |
+| `written` | the time in the file, from the scope's clock when it was stored; a year of 1970 means the clock was not set |
+| `flags` | the four bits by name |
+| `tables` | the same as `/dso/etc/data/cali.dat` (no Self Cal was stored), or different (a calibration was stored) |
+| `/cache/gnd.dat` | in use (flag bit 2) and 8 bytes, in use and missing, or not used |
+| `EEPROM` | the gain marker at `0x19` there or not, and how many of the 44 gains equal the file's |
+
+phoenix reads the EEPROM only when `/cache/cali.dat` is missing, so the file's gains are the
+ones in use. A calibration stores every table phoenix holds, the gains with the offsets
+(`calibration_store_result`), and the Amp step writes the same gains to both places. So the
+two disagree when the file's gains came from somewhere else: a `cali.dat` from another
+scope or an older backup, or the shipped default's gains, stored by a Self Cal after a
+start on which phoenix did not take the EEPROM's.
+
+The one line (`dsomod cal short`) on the Utility → **Cal Info** button reads, for example,
+`Cal stored 2026-05-03 14:22, gains = EEPROM` or `Cal: the shipped default, no Self Cal
+stored`.
+
+Tests: `make test-cal` (host, [tests/cal/cal_test.c](../workspace/custom_fw/tests/cal/cal_test.c))
+runs it on files the test makes up, every case of the table above. It places the EEPROM
+gains the way phoenix's reader walks them, not with `cal.c`'s formulas, and changes each of
+the 44 alone. In the emulator (DSO2C10) the file part was checked; the emulated scope has no
+EEPROM on its I2C bus, so there `dsomod cal` reports `EEPROM: cannot be read`. Utility →
+Cal Info runs from the menu there (`suniv/tests/native_menu.py`, which presses every
+Utility button).
+
 ## What it does not cover
 
 * **Frequency.** One gain per mode, channel and V/div step: no correction across frequency.
@@ -105,10 +148,8 @@ state; it reads no temperature sensor).
 In order of risk. Only the first two are planned; the rest needs a real scope and a
 reference first.
 
-1. **`dsomod cal show`: read only.** Decode `cali.dat`, `gnd.dat` and the EEPROM's gain range:
-   the time of the last Self Cal, the flags, whether the file is still the shipped default
-   (never calibrated), whether the EEPROM gains and the file's agree. Writes nothing; it can
-   go into the main package.
+1. ~~**`dsomod cal show`: read only.**~~ Done in 0.9.0 ([above](#dsomod-cal)), in the main
+   package.
 2. **`dsomod cal check`: compare with a reference, write nothing.** The user connects a
    known DC or a known sine (a calibrator, a good generator; on the D models the
    generator after [GENCAL.md](GENCAL.md)) and steps through the V/div range. The measured

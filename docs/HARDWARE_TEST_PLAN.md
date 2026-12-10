@@ -126,6 +126,7 @@ This is the most important check of the stage.
 | Utility → USB Devices | lists the stick |
 | Utility → Flash Health | shows bad blocks, ECC errors and erase counts. Note the numbers. |
 | Utility → Gen Cal (D models) | reports whether the calibration file and the EEPROM agree |
+| Utility → Cal Info | one line: when Self Cal was stored and whether the gains equal the EEPROM's. Then run Utility → Self Cal; Cal Info must show the new time. `dsomod cal` (console or SSH) gives the whole report; it holds no calibration values, so it can go into the test report ([CALIBRATION.md](CALIBRATION.md#dsomod-cal)) |
 | Utility → Net Info | "No TCP/IP in this kernel: install the network kernel" (the stock kernel has no network) |
 | Save/Recall → Quick Save | writes the record to the stick; `dsomod_wave.py` turns it into CSV on the PC ([QUICK_FETCH.md](QUICK_FETCH.md)) |
 

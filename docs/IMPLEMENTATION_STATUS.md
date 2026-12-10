@@ -25,9 +25,10 @@ Last updated for version 0.9.0 (not released yet).
 | Utility → `USB Devices` (one-line list, USB error count) | Utility, page 3 | yes | not yet | 60-dsomod |
 | Utility → `Flash Health` (NAND bad blocks, ECC errors, erase counts) | Utility, page 3 | yes (the emulated NAND has no errors) | not yet | 60-dsomod |
 | Utility → `Gen Cal` (generator calibration, file and EEPROM agree) | Utility, page 3 | yes | not yet | 60-dsomod |
+| Utility → `Cal Info` (channel calibration: when stored, shipped default or not, gains equal the EEPROM's) | Utility, page 3 | yes (file part; no EEPROM in the emulator) | not yet | 60-dsomod |
 | Firmware check list and boot report: each hook in phoenix reports on, off or stock with the reason; `dsomod report` adds phoenix's and libanolis's SHA-256 and the libanolis functions `nograb.so` needs ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#check-list-and-boot-report)) | Utility → `Hook Report` (one line); dsomod menu → Tools → Boot report | yes (on, off, stock and safe each made to happen) | not yet | 60-dsomod |
 | Utility → `Network` Off/On | Utility, page 3 | yes | not yet | 70-network |
-| Utility → `Net Info` (state, address, web, SSH) | Utility, page 3 | yes | not yet | 70-network |
+| Utility → `Net Info` (state, address, web, SSH) | Utility, page 4 | yes | not yet | 70-network |
 | MQTT client (experimental `MQTT`): measurements and state to a broker, QoS 0/1, login, TLS, optional run/stop/single commands ([MQTT.md](MQTT.md)) | Utility → `MQTT`, `MQTT Info`; `dsomod_mqtt.txt` on a stick | yes (Mosquitto 2.0.11 in a container) | not yet | 60-dsomod + 70-network |
 | Save/Recall → `Quick Save` (waveform record → USB stick) | Save/Recall | yes | not yet | 60-dsomod |
 | `dsomod wave` (record over SSH) + `dsomod_wave.py` (CSV on the PC) | console, SSH | yes | not yet | 60-dsomod |
@@ -54,7 +55,7 @@ Last updated for version 0.9.0 (not released yet).
 | SSH (dropbear, key or password) | network | yes | not yet | 70-network |
 | Web page: live screen, keys, settings | `http://<scope>/` | yes | **yes** (DSO2D15, before the color fix) | 70-network |
 | SCPI over the network, port 5025 | network | yes | not yet | 60-dsomod + 70-network |
-| Utility → `SCPI Password` (Off, Web Login, Own) for port 5025 ([SECURITY.md](SECURITY.md#scpi-over-tcp-password)) | Utility, page 3; `dsomod scpi-password` | yes (`tests/platform/scpi_auth_test.py`) | not yet | 60-dsomod |
+| Utility → `SCPI Password` (Off, Web Login, Own) for port 5025 ([SECURITY.md](SECURITY.md#scpi-over-tcp-password)) | Utility, page 4; `dsomod scpi-password` | yes (`tests/platform/scpi_auth_test.py`) | not yet | 60-dsomod |
 | `NET_ALLOW`: who may reach the web page, SCPI over TCP and SSH ([SECURITY.md](SECURITY.md#who-may-connect-net_allow)) | `dsomod_wifi.txt`; `dsomod net-allow`; web Info tab | yes | not yet | 60-dsomod + 70-network |
 | Fast measurements (`#MEAS`) for the web page | web page → Measure | yes | not yet | 60-dsomod + 70-network |
 | Utility → `Time Sync` (NTP now, result as a message) | Utility, page 4 | yes | not yet | 70-network |
@@ -141,6 +142,10 @@ loader is never written: it needs FEL.
 **Gen Cal and the gencal package.** [GENCAL.md](GENCAL.md). The Utility item only reads.
 Whether the new coefficients make the generator's output right was not measured: the
 emulator has no generator output.
+
+**Cal Info and `dsomod cal`.** [CALIBRATION.md](CALIBRATION.md#dsomod-cal). Reads only.
+The host test covers every case on made-up files; in the emulator only the file part ran
+(the emulated scope has no EEPROM on its I2C bus).
 
 **`dsomod eeprom-write`.** Refuses an image unless both the chip's and the image's
 serial numbers are readable and equal. Writes only the bytes that differ, one per write,
