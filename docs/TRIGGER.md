@@ -38,8 +38,9 @@ Settings shared by all types:
 - **Holdoff:** 16 ns to 10 s, in steps of 8 ns (the FPGA counts a 125 MHz clock).
 - **Levels:** CH1 and CH2 only. The external input and Line have no level; the external input
   is most likely a 3.3 V logic input (inferred).
-- **Hysteresis:** phoenix chooses it from the volts per division, between 7 and 25 ADC codes.
-  The user cannot set it.
+- **Hysteresis:** phoenix chooses it from the volts per division when the level is set,
+  between 7 and 25 ADC codes; a later V/div change does not set it again
+  ([below](#stability-the-band-auto-set-and-jitter-research)). The user cannot set it.
 - **Times and widths:** 8 ns to 10 s in the menus. The FPGA's registers hold at most about
   4.29 s; longer values are cut to that.
 
@@ -157,6 +158,116 @@ Limits:
   then ends with "phoenix does not take Single"; start it again later.
 - Console: `dsomod trig qualify zin|zout|m5|m20|off`, `dsomod trig status`, and
   `dsomod trig qualify run MODE` in the foreground.
+
+## Stability: the band, Auto Set and jitter (research)
+
+Roadmap goal 2.7. **Research**: nothing in this section is built yet, and nothing was tried
+on a real scope. The report it starts from (the owner, on a real DSO2D15): set up by hand, the trace wanders and will not lock; after Auto Set it locks.
+And jitter.
+
+Sources: phoenix's code (addresses below), the register list in
+[FPGA_INTERFACE.md](FPGA_INTERFACE.md#trigger), and the emulator, whose FPGA model takes
+the trigger levels from the registers phoenix writes
+([suniv/README.md](../workspace/custom_fw/emu/suniv/README.md)). Emulator results show what
+phoenix writes; how the real FPGA reacts to it is an assumption of the model.
+
+### The hysteresis
+
+The edge trigger has a band around the level. phoenix writes, per channel, the codes
+L − h, L and L + h (W 0x13/0x14 for CH1, W 0x15/0x16 for CH2; `0xbe6fc`), with 25 codes per
+division. The emulator's model fires on a rising edge when the signal has been below L − h
+and then reaches L (falling: above L + h, then down to L); a signal that does not swing h
+past the level never triggers.
+
+Where h comes from (code):
+
+| Who writes the level | h |
+|---|---|
+| the level knob, `:TRIGger:EDGe:LEVel` (`trig_edge_set_level` `0x46144`) | from a table by the channel's V/div step (`0xc9d3c`): 2 mV/div 25 codes (1 division), 5 to 50 mV/div 15 (0.6 division), 100 mV 7, 200 mV 15, 500 mV/div and up 7 |
+| Auto Set (`set_trig_src_lvl` `0x7a704`, from `autoset_judge_signal` `0x7a878` and `autoset_voltbase_rough_do` `0x7afc8`) | 10 codes in most of its steps, 25 in one; the level 0 |
+
+Seen in the emulator (registers read with `qom /machine/fpga poke`):
+
+* After the level is set at 20 mV/div, h is 15. Changing the V/div to 50 mV, to 500 mV and
+  back to 20 mV, or moving the position, leaves h at 15: **a V/div change does not write
+  the band again.** At 500 mV/div h stayed 15, where the table says 7.
+* Once, after the position and the V/div were changed together (5 V/div → 20 mV/div), h
+  was 7 at 20 mV/div until the level was set again. Which path wrote that was not found.
+* A sine of 20 mV peak-to-peak at 20 mV/div, level 0, h 15: `:TRIGger:STATus?` said
+  `NOTRIG` six times out of six. Its swing is 12.5 codes each side, less than h.
+
+So the band depends on the V/div step at the moment the level was last set, not on the
+step in use. A signal that fills less than about a division can stay untriggered at one
+step and trigger at another, with the same settings on screen. In Auto sweep an
+untriggered trace free-runs: it wanders.
+
+### What Auto Set does differently
+
+`autoset_voltbase_rough_do` (`0x7afc8`, run from the acquisition loop as special task 2)
+sets, among others (code):
+
+* the edge type, Auto sweep, rising slope, holdoff 20000 (phoenix's unit), the first
+  channel that is on as the source;
+* a V/div at which the signal is several divisions high (inferred from its steps, which
+  read the signal's maximum and minimum at each V/div);
+* AC coupling for a channel with an AC signal, DC for a DC one;
+* the level 0 with h = 10 codes (`set_trig_src_lvl`).
+
+AC coupling and level 0 put the level in the middle of the signal, the signal is large, and
+the band is small against it. That is enough to explain the report; it is not confirmed on
+a real scope.
+
+### Horizontal jitter
+
+The FPGA reports the trigger to the sample: status bits 2–4 give its place inside an
+8-sample word, and phoenix adds that to the read start (`0xb602c`;
+[FPGA_INTERFACE.md](FPGA_INTERFACE.md#status-r-0x0d)). Nothing was found that places it
+between samples. At the fastest time bases, where a division holds few samples, each frame
+can then sit up to one sample left or right of the last (inferred; not measured). R 0x00, 8
+samples stored with every record, may be the samples around the trigger (inferred); phoenix
+was not seen using them for that.
+
+### What dsomod could change
+
+In order of risk; none is built.
+
+1. **Keep the band with the V/div step.** When the V/div changes, write the level again so
+   that h follows the table, as the level knob would. phoenix's own values, written at the
+   time it should have written them.
+2. **A smaller band, as an option.** For example Auto Set's 10 codes at every step, or a
+   fixed fraction of a division. More sensitive, so more false triggers on a noisy signal:
+   an option in phoenix's Trigger menu, off by default.
+3. **Level to the middle.** In Auto sweep, when there has been no trigger for a while and a
+   signal is there, offer (or do) what Auto Set does for the level only: put it in the
+   middle of the signal, without touching the rest.
+4. **Sub-sample alignment** in dsomod's renderer at fast time bases: find the crossing near
+   the trigger point by interpolation and shift the trace by the fraction of a sample. Only
+   if a real scope shows the jitter.
+
+### A test on the real scope
+
+No dsomod needed:
+
+1. A small sine (for example 20 mV peak-to-peak, 1 kHz) on CH1, DC coupling, trigger CH1,
+   rising edge, Auto.
+2. Set 20 mV/div and turn the level knob to the middle of the signal. Does it lock?
+3. Now set 5 mV/div (the signal is larger on screen) without touching the level knob. Does
+   it lock? Turn the level knob one step and back: does it lock now?
+4. Go back to 20 mV/div without touching the level knob, then turn it one step and back.
+
+If locking changes in steps 3 and 4 only after the level knob is turned, the band follows
+the level knob and not the V/div, as above.
+
+### Open questions
+
+* Which path wrote h = 7 at 20 mV/div once (above).
+* How the real FPGA uses the three codes (arm and fire as the emulator assumes, or
+  otherwise) (*scope*).
+* How large the horizontal jitter is at each time base (*scope*).
+* Whether the trigger knob has a push action (50 %) on this model: the keypad notes in
+  [FPGA_INTERFACE.md](FPGA_INTERFACE.md) list a "trigger 50 %" key, but no 50 % function was
+  found in phoenix, and the key numbers there and in phoenix's key table do not agree on
+  which key it is (*scope*).
 
 ## Checks done (emulator)
 

@@ -379,7 +379,7 @@ All are written by `dso_acq_control` (`0xb61f8`) unless another function is name
 | W 0x0a | 32 bits | holdoff in cycles, minus 1 (`0xbdbfc`) | code |
 | W 0x13, W 0x14 | 16 each | CH1 level (`0xbe6fc`): with L = level + 0x80 and hysteresis h, W 0x13 = (L − h) + L × 256 and W 0x14 = L + (L + h) × 256, each byte limited to 0..255 | code |
 | W 0x15, W 0x16 | 16 each | the same for CH2 | code |
-| W 0x13 to W 0x16 | | h comes from a table at `0xc9d3c` by the channel's volts/div step: 25, 23, 25, 15, 15, 15, 15, 7, 15 codes for steps 0 to 8, and 7 above | code |
+| W 0x13 to W 0x16 | | h comes from a table at `0xc9d3c` by the channel's volts/div step: 25, 23, 25, 15, 15, 15, 15, 7, 15 codes for steps 0 to 8, and 7 above, when the level is written; Auto Set writes 10 (or 25). A later V/div change does not write it again (emulator; [TRIGGER.md](TRIGGER.md#the-hysteresis)) | code |
 | W 0x13 to W 0x16 | | the two-level setter (`0xbdcb8`, used by the window trigger and other two-level types) takes levels A and B: W 0x14 = A + (A + h) × 256 and W 0x13 = (B − h) + B × 256 | code |
 | W 0x13 to W 0x16 | | A is the upper level and B the lower one | inferred |
 
