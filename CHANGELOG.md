@@ -325,9 +325,9 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   in turn) and `suniv/tests/all_on.py` (phoenix's own menus, knobs and Run/Stop with every
   feature on at once). See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#features-by-model).
 * `dsomod cal` and Utility → **Cal Info**: phoenix's channel calibration, read only. When
-  `/cache/cali.dat` was stored, its flags, whether it is still the shipped default, whether
-  `gnd.dat` is there when it is needed, and whether the EEPROM's factory gains equal the
-  file's. Prints no calibration values. `make test-cal` runs it on made-up files. See
+  `/cache/cali.dat` was stored, its flags, whether phoenix applies its gains, whether it is
+  still the shipped default, whether `gnd.dat` is there when it is needed, and whether the
+  EEPROM's factory gains equal the file's. Prints no calibration values. `make test-cal` runs it on made-up files. See
   [docs/CALIBRATION.md](docs/CALIBRATION.md#dsomod-cal).
 
 ### Changed

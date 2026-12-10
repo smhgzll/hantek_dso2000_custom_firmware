@@ -4,7 +4,10 @@
  * (docs/CALIBRATION.md; init_calibration_result 0x80b9c reads it,
  * calibration_store_result 0xbaba8 writes it):
  *   0      u32 0x12345678
- *   4      u32 0x00000101, the same value phoenix puts at EEPROM 0x19
+ *   4      u32 0x00000101, the same value phoenix puts at EEPROM 0x19; the
+ *          gains are applied only when it is there and flag bit 1 is set
+ *          (the gain getter 0xba908; they go to FPGA registers 0x7B/0x40,
+ *          0x7C/0x41)
  *   8      0x840 bytes of tables (g_cal_tables): three blocks of 0x2C0
  *   0x848  u32 0x89ABCDEF
  *   0x84C  struct tm (0x2C bytes): when it was written, local time
@@ -121,6 +124,8 @@ static int show(int brief)
     int def_ok = def.n >= CAL_SIZE && def.marks;
     int is_default = valid && def_ok && !memcmp(c.d + CAL_TABLES, def.d + CAL_TABLES, CAL_TLEN);
     int agree = valid && ee_mark ? gains_agree(ee, &c) : -1;
+    int word4 = valid && le32(c.d + 4) == EE_MARK;
+    int gains_used = valid && (c.flags & 2) && word4;
     struct stat st;
     int gnd = stat(CAL_GND, &st) == 0 ? (int)st.st_size : -1;
 
@@ -134,6 +139,7 @@ static int show(int brief)
                             : "EEPROM unreadable");
         else if (!valid) printf("Cal: %s is damaged, see dsomod cal\n", CAL_FILE);
         else if (is_default) printf("Cal: the shipped default, no Self Cal stored\n");
+        else if (!gains_used) printf("Cal stored %s, gains NOT in use\n", when);
         else printf("Cal stored %s, %s\n", when,
                     agree == N_GAINS ? "gains = EEPROM" : agree >= 0 ? "gains DIFFER from EEPROM"
                     : ee_ok ? "no gains in EEPROM" : "EEPROM unreadable");
@@ -145,7 +151,8 @@ static int show(int brief)
     if (c.n < 0) {
         printf("%s: missing\n", CAL_FILE);
         printf("  at its next start phoenix %s\n", ee_mark
-               ? "takes the gains from the EEPROM and writes this file (no offsets)"
+               ? "takes the gains from the EEPROM and writes this file (no offsets);\n"
+                 "  by its code the gains take effect from the start after that"
                : ee_ok ? "uses " CAL_DEFAULT " (the EEPROM has no gains)"
                : "takes the EEPROM gains if it can read them, else " CAL_DEFAULT);
     } else if (!valid) {
@@ -163,7 +170,9 @@ static int show(int brief)
         if (!def_ok) printf("  tables:  %s cannot be read to compare\n", CAL_DEFAULT);
         else printf("  tables:  %s\n", is_default ? "the same as the shipped default: no Self Cal stored"
                                                   : "differ from the shipped default: a calibration was stored");
-        if (le32(c.d + 4) != EE_MARK) printf("  word at 4: not 0x%X (phoenix does not check it)\n", EE_MARK);
+        printf("  gains:   %s\n", gains_used ? "in use"
+               : !(c.flags & 2) ? "NOT in use (flag bit 1 clear): the defaults apply"
+               : "NOT in use: the word at offset 4 is not 0x101, the defaults apply");
     }
     if (valid && (c.flags & 4))
         printf("%s: %s\n", CAL_GND, gnd == 8 ? "in use, 8 bytes" : gnd < 0 ? "in use but MISSING"

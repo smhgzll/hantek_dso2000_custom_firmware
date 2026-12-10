@@ -143,6 +143,7 @@ int main(void)
     make_eeprom_from(own, 1); EE_READABLE = 1;
     o = run("show", &rc);
     expect("missing+marker", o, "takes the gains from the EEPROM and writes this file", 1);
+    expect("missing+marker later", o, "take effect from the start after that", 1);
     expect("missing+marker short", run("short", NULL), "phoenix takes the EEPROM gains", 1);
     make_eeprom_from(own, 0);
     expect("missing, no marker", run("show", NULL), "uses " CAL_DEFAULT " (the EEPROM has no gains)", 1);
@@ -166,6 +167,7 @@ int main(void)
     expect("own", o, "differ from the shipped default: a calibration was stored", 1);
     expect("own time", o, "written: 2026-05-03 14:22 (the scope's clock)", 1);
     expect("own flags", o, "flags:   0x3 = offsets, gains\n", 1);
+    expect("own gains used", o, "gains:   in use\n", 1);
     expect("own gains", o, "factory gains present; 44 of 44 equal " CAL_FILE "'s\n", 1);
     expect("own gnd", o, CAL_GND ": not used, none", 1);
     expect("own short", run("short", NULL), "Cal stored 2026-05-03 14:22, gains = EEPROM", 1);
@@ -191,6 +193,15 @@ int main(void)
     EE_READABLE = 0;
     expect("no EEPROM", run("show", NULL), "EEPROM: cannot be read", 1);
     EE_READABLE = 1; make_eeprom_from(own, 1);
+
+    /* gains left out by phoenix: flag bit 1 clear, or the word at offset 4 */
+    make_file(own, 2026, 5, 3, 14, 22, 1); write_bin(CAL_FILE, own, sizeof own);
+    make_eeprom_from(own, 1);
+    expect("bit1 clear", run("show", NULL), "NOT in use (flag bit 1 clear)", 1);
+    expect("bit1 clear short", run("short", NULL), "Cal stored 2026-05-03 14:22, gains NOT in use", 1);
+    make_file(own, 2026, 5, 3, 14, 22, 3); put32(own + 4, 0x102); write_bin(CAL_FILE, own, sizeof own);
+    expect("word4", run("show", NULL), "NOT in use: the word at offset 4 is not 0x101", 1);
+    put32(own + 4, 0x101);
 
     /* gnd.dat */
     make_file(own, 2026, 5, 3, 14, 22, 7); write_bin(CAL_FILE, own, sizeof own);

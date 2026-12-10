@@ -33,7 +33,7 @@ The EEPROM also holds the model at `0x00` and the serial number at `0x08`
 | Offset | Size | Content |
 |---|---|---|
 | 0 | 4 | marker `0x12345678` |
-| 4 | 4 | `0x00000101`, the value phoenix also writes as the EEPROM marker at `0x19`; not checked when the file is read |
+| 4 | 4 | `0x00000101`, the value phoenix also writes as the EEPROM marker at `0x19`. The loader does not check it, but the gains are applied only when it is there ([below](#how-the-gains-are-applied)) |
 | 8 | 0x840 | the tables (below) |
 | 0x848 | 4 | marker `0x89ABCDEF` |
 | 0x84C | 0x2C | the time of the calibration: a C `struct tm` (local time) |
@@ -52,6 +52,22 @@ it belongs to:
 
 Which acquisition mode each block is, and the remaining arrays, are not worked out yet.
 
+### How the gains are applied
+
+phoenix's gain getter (`FUN_000ba908` `0xba908`) returns a channel's gain for the V/div step
+only when the gains flag is set (flag bit 1, or the EEPROM path below) **and** the word at
+offset 4 of the file it read is `0x00000101`; otherwise, and when the entry is empty, it
+returns `0x8000` (a few special cases use `0x400`). V/div steps 12 and 13 use step 11's
+gain. The value is written to the FPGA: registers `0x7B` and `0x40` for CH1, `0x7C` and `0x41`
+for CH2 (`FUN_000bb7ec`, from `verti_set_coupling`). So the samples phoenix gets from the
+FPGA, and everything made from them (the screen, the measurements, dsomod's record reads),
+already include the gains.
+
+The word at offset 4 is kept (at `0x9bff8c`, in `.bss`, so 0 at start) only when a file is
+read. By the code, on a start that took the gains from the EEPROM (step 2 below) the word
+is still 0, and the gains take effect from the next start, which reads the file then
+written. This was not tried.
+
 ### At phoenix's start
 
 `init_calibration_result` (`0x80b9c`, from `hw_init`):
@@ -61,7 +77,8 @@ Which acquisition mode each block is, and the remaining arrays, are not worked o
    reading it (after the first marker the tables are already read) and goes on to none of
    the steps below.
 2. No such file: the gains are read from the EEPROM. If its marker (`0x00000101`) is there,
-   bit 1 is set and `/cache/cali.dat` is written from them. So a scope whose `/cache` was emptied gets
+   bit 1 is set and `/cache/cali.dat` is written from them (the gains apply from the next
+   start: [above](#how-the-gains-are-applied)). So a scope whose `/cache` was emptied gets
    its gains back from the EEPROM, but not its offsets.
 3. Neither: `/dso/etc/data/cali.dat`, the shipped default. It is read the same way and not
    copied to `/cache`.
@@ -106,6 +123,7 @@ whether the parts agree:
 | `/cache/cali.dat` | missing (and what phoenix does at its next start), damaged (shorter than 2172 bytes, or a marker missing: phoenix does not fall back then; without the file it would take the EEPROM's gains), or in place |
 | `written` | the time in the file, from the scope's clock when it was stored; a year of 1970 means the clock was not set |
 | `flags` | the four bits by name |
+| `gains` | in use, or not: flag bit 1 clear, or the word at offset 4 is not `0x101` (then phoenix applies none) |
 | `tables` | the same as `/dso/etc/data/cali.dat` (no Self Cal was stored), or different (a calibration was stored) |
 | `/cache/gnd.dat` | in use (flag bit 2) and 8 bytes, in use and missing, or not used |
 | `EEPROM` | the gain marker at `0x19` there or not, and how many of the 44 gains equal the file's |
@@ -138,7 +156,7 @@ Utility button).
 * **A check.** Nothing compares the scope with a known signal after the factory. Self Cal
   only zeroes the offsets with the inputs open.
 * **All V/div steps.** The EEPROM holds gains for V/div steps 2 to 12 only (11 of the 14
-  entries per channel).
+  entries per channel), and phoenix uses step 11's gain for steps 12 and 13.
 * **The generator's flatness.** [GENCAL.md](GENCAL.md) covers its amplitude and offset at
   one frequency.
 * **Time base and trigger level.** No calibration data was found for them.
@@ -166,6 +184,7 @@ reference first.
 ## Open questions
 
 * Which acquisition mode each table block belongs to, and the arrays not named above.
-* How the gains are applied: an analog gain setting or a digital scale.
+* What the FPGA does with the gain registers: a digital scale of the samples or an analog
+  setting. Either way the record holds the result.
 * What `gnd.dat` holds, and when phoenix sets bit 2 outside the factory menu.
 * How much Self Cal changes on a real scope from cold to warm (*scope*).
