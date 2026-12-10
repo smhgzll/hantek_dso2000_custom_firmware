@@ -50,6 +50,7 @@
 #include "dfonts.h"
 
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
+void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 const char *phook_pic_identify(const void *pic) HIDDEN;
 void theme_ui(ui_params_t *u) HIDDEN;
 void theme_wave_params(wave_params_t *p) HIDDEN;
@@ -577,10 +578,38 @@ static int set_attr(char *b, int cap, const char *id, const char *attr, int v)
     return 1;
 }
 
+/* attr="N" in the element whose id is id -> N; -1 if not there */
+static int get_attr(const char *b, const char *id, const char *attr)
+{
+    char key[64];
+    int kl = 0;
+    for (const char *p = "id=\"@+id/"; *p && kl < 60; ) key[kl++] = *p++;
+    for (const char *p = id; *p && kl < 60; ) key[kl++] = *p++;
+    if (kl >= 60) return -1;
+    key[kl++] = '"'; key[kl] = 0;
+    const char *e = strstr(b, key);
+    if (!e || strstr(e + 1, key)) return -1;           /* exactly once */
+    const char *end = strchr(e, '>'), *a = e;
+    size_t al = strlen(attr);
+    while ((a = strstr(a + 1, attr)) && end && a < end && !(a[al] == '=' && a[al + 1] == '"')) ;
+    if (!a || !end || a > end) return -1;
+    int v = 0, nd = 0;
+    for (const char *q = a + al + 2; *q >= '0' && *q <= '9' && nd < 5; q++, nd++) v = v * 10 + (*q - '0');
+    return nd && a[al + 2 + nd] == '"' ? v : -1;
+}
+
 /* util_xml_parser_create (through ptheme.c's theme_skin()): the scope
  * screen's layout -> the compact copy, while the theme's cards are on when
  * phoenix starts; NULL keeps phoenix's own */
 static int g_layout;                                   /* 1 compact, -1 phoenix's */
+static int g_stock[N_OF(LAYOUT)][4], g_stock_ok;      /* phoenix's x y w h of the ten */
+/* after a renderer switch: the scope screen's updates left in which the
+ * whole window is invalidated again (see full_copy), and whether phoenix has
+ * since begun a new paint of it (its status bar background, drawn first) */
+static int g_repaint, g_repainted, g_repaint_on;
+static int g_repaints;                  /* the last switch's invalidates (theme stats) */
+
+HIDDEN int pui_repaints(void) { return g_repaints; }
 
 HIDDEN const char *pui_layout(const char *path)
 {
@@ -590,9 +619,6 @@ HIDDEN const char *pui_layout(const char *path)
     if (pl < tl || strcmp(path + pl - tl, tail) || !phook_in_phoenix()) return NULL;
     if (made) return made > 0 ? LAYOUT_OUT : NULL;
     made = -1;
-    ui_params_t u;
-    theme_ui(&u);
-    if (!u.on) return NULL;
     static char b[12288];
     int fd = (int)syscall(SYS_open, path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return NULL;
@@ -600,6 +626,16 @@ HIDDEN const char *pui_layout(const char *path)
     syscall(SYS_close, fd);
     if (n <= 0 || n >= (int)sizeof b / 2) return NULL;
     b[n] = 0;
+    /* phoenix's own places, to move the ten back and forth later */
+    g_stock_ok = 1;
+    for (int i = 0; i < N_OF(LAYOUT); i++) {
+        static const char *const at[4] = { "xpos", "ypos", "width", "height" };
+        for (int k = 0; k < 4; k++)
+            if ((g_stock[i][k] = get_attr(b, LAYOUT[i].id, at[k])) < 0) g_stock_ok = 0;
+    }
+    ui_params_t u;
+    theme_ui(&u);
+    if (!u.on) return NULL;
     for (int i = 0; i < N_OF(LAYOUT); i++)
         if (!set_attr(b, sizeof b, LAYOUT[i].id, "xpos", LAYOUT[i].x) ||
             !set_attr(b, sizeof b, LAYOUT[i].id, "width", LAYOUT[i].w)) return NULL;
@@ -612,6 +648,102 @@ HIDDEN const char *pui_layout(const char *path)
     made = 1;
     return LAYOUT_OUT;
 #undef made
+}
+
+/* Display > Renderer switched while phoenix runs: the ten move to the
+ * other layout in place (anolis_widget_move_resize), so the status bar
+ * follows without a restart. They are found among the scope window's
+ * children by the box each has now (x and y exact; width and height within
+ * 1, as anolis_widget_move_resize makes them even): the first child at +0x1c, the next at
+ * +0x14 (libanolis 20250418; its anolis_widget_last_child walks the same
+ * fields, and its code is checked first). Each must be found exactly once,
+ * or nothing moves and the layout stays until phoenix restarts. */
+#define LASTCHILD_N 0x78
+#define LASTCHILD_H 0xb956231eu
+typedef void (*wmove_t)(void *, int, int, int, int);
+
+static void lay_rect(int i, int compact, int r[4])
+{
+    r[0] = compact ? LAYOUT[i].x : g_stock[i][0];
+    r[1] = g_stock[i][1];
+    r[2] = compact ? LAYOUT[i].w : g_stock[i][2];
+    r[3] = g_stock[i][3];
+}
+
+/* 1 when libanolis is the build whose widget and window fields this file
+ * reads (anolis_widget_last_child's code as a fingerprint) */
+static int anolis_known(void)
+{
+    static int known;
+    if (!known) {
+        const uint8_t *lc = phook_real_fn("libanolis", "anolis_widget_last_child");
+        uint32_t h = 2166136261u;
+        for (int i = 0; lc && i < LASTCHILD_N; i++) h = (h ^ lc[i]) * 16777619u;
+        known = lc && h == LASTCHILD_H ? 1 : -1;
+    }
+    return known > 0;
+}
+
+/* libanolis's flush_dirty paints the window, hands the bound of its dirty
+ * rectangles (window data +0xb0) to anolis_window_update, which copies that
+ * part of the canvas to the screen, and only then empties the list: a
+ * rectangle invalidated inside that call is thrown away. 1 when this call
+ * copies the whole window because the list holds our whole-window rectangle,
+ * so the switched screen has reached the LCD. */
+static int full_copy(void *win, const void *arg)
+{
+    const int *a = arg;
+    if (!a || a[0] > 0 || a[1] > 0 || a[0] + a[2] < WIN_W || a[1] + a[3] < WIN_H) return 0;
+    const char *wd = *(const char * const *)((const char *)win + 0x3c);
+    const int *d = wd ? *(const int * const *)(wd + 0xb0) : NULL;
+    for (int k = 0; d && k < 64; k++, d = *(const int * const *)(d + 4))
+        if (d[0] == 0 && d[1] == 0 && d[2] == WIN_W && d[3] == WIN_H) return 1;
+    return 0;
+}
+
+/* 1 when the ten were moved */
+static int layout_switch(void *win, int compact, int (*rect)(void *, int *))
+{
+    static int state;                       /* 0 not checked, 1 can move, -1 cannot */
+    static wmove_t mv;
+    if (!win || !g_layout || !rect || (compact ? g_layout > 0 : g_layout < 0)) return 0;
+    if (!state) {
+        mv = (wmove_t)phook_real_fn("libanolis", "anolis_widget_move_resize");
+        state = g_stock_ok && mv && anolis_known() ? 1 : -1;
+        phook_report("layout_switch", state > 0 ? "on" : "stock",
+                     state > 0 ? "the status bar follows Display > Renderer" :
+                     !g_stock_ok ? "phoenix's layout file not read" : "libanolis's widget code differs");
+    }
+    if (state < 0) return 0;
+    void *w[N_OF(LAYOUT)] = { 0 };
+    int n = 0;
+    void *c = *(void **)((char *)win + 0x1c);
+    for (int k = 0; c && k < 64; k++, c = *(void **)((char *)c + 0x14)) {
+        int r[4] = { 0, 0, 0, 0 };
+        rect(c, r);
+        for (int i = 0; i < N_OF(LAYOUT); i++) {
+            int e[4];
+            lay_rect(i, g_layout > 0, e);
+            if (r[0] == e[0] && r[1] == e[1] && r[2] >= e[2] - 1 && r[2] <= e[2] + 1 &&
+                r[3] >= e[3] - 1 && r[3] <= e[3] + 1) {
+                if (w[i]) { state = -1; phook_report("layout_switch", "stock", "two widgets in one place"); return 0; }
+                w[i] = c;
+                n++;
+            }
+        }
+    }
+    if (n != N_OF(LAYOUT)) {
+        state = -1;
+        phook_report("layout_switch", "stock", "the status bar's widgets were not all found");
+        return 0;
+    }
+    for (int i = 0; i < N_OF(LAYOUT); i++) {
+        int e[4];
+        lay_rect(i, compact, e);
+        mv(w[i], e[0], e[1], e[2], e[3]);
+    }
+    g_layout = compact ? 1 : -1;
+    return 1;
 }
 
 /* ------------------------------------------------------- the record bar */
@@ -998,6 +1130,16 @@ int anolis_canvas_draw_rect(void *cv, const int *r, int fill)
     static dr_t real;
     if (!real) real = (dr_t)phook_real_fn("libanolis", "anolis_canvas_draw_rect");
     if (cv && r) ddlog("rect", cv, r[0], r[1], r[2], r[3], fill, NULL);
+    /* (with the side menu open phoenix draws it only up to the menu) */
+    if (g_repaint > 0 && !g_repainted && cv && r && fill && r[0] <= 0 && r[1] <= 0 &&
+        r[0] + r[2] >= MENU_X && r[1] + r[3] >= BAR_H - 1 && r[3] <= BAR_H && is_window(cv)) {
+        ui_params_t u;
+        int c[4];
+        theme_ui(&u);
+        clip0(cv, c);
+        if (u.on == g_repaint_on && c[0] <= 0 && c[1] <= 0 && c[0] + c[2] >= MENU_X && c[1] + c[3] >= BAR_H - 1)
+            g_repainted = 1;
+    }
     if (cv && r && is_window(cv)) {
         ui_params_t u;
         theme_ui(&u);
@@ -1282,25 +1424,62 @@ int anolis_window_update(void *win, void *arg)
         if (r[2] == WIN_W && r[3] == WIN_H) g_main_win = win;   /* the scope's screen */
     }
     if (win && win == g_main_win) clock_poll();
+    static volatile int in_inv;               /* the thread inside our invalidate */
+    if (in_inv && in_inv == (int)syscall(SYS_gettid)) {
+        /* more than 7 dirty rectangles: libanolis flushes inside it */
+        if (win == g_main_win && g_repaint > 0 && g_repainted && anolis_known() && full_copy(win, arg)) g_repaint = 0;
+        return real ? real(win, arg) : -1;
+    }
     if (win && inv && rect) {
         ui_params_t u;
         wave_params_t wp;
         theme_ui(&u);
         theme_wave_params(&wp);
-        int sig = u.on << 1 | wp.engine, i = 0;
-        while (i < 8 && seen[i].win != win) i++;
-        if (i == 8) {                         /* a new window: as it is */
-            i = (int)(nseen++ & 7);
-            seen[i].win = win;
-            seen[i].sig = sig;
-        } else if (seen[i].sig != sig) {
+        int sig = u.on << 1 | wp.engine, i = 0, again = 0;
+        if (win == g_main_win) {
+            /* the scope's screen has its own entry: the toasts and menus
+             * that come and go would push it out of the ring below */
+            static int main_sig = -1;
+            int fresh = 0;
+            if (layout_switch(win, u.on, rect) || (main_sig >= 0 && main_sig != sig)) {
+                /* again until a flush copies all of it (full_copy); with
+                 * another libanolis once, as before */
+                g_repaint = anolis_known() ? 50 : 1;
+                g_repaints = 0;
+                g_repainted = 0;
+                g_repaint_on = u.on;
+                fresh = 1;
+            }
+            main_sig = sig;
+            if (g_repaint > 0) {
+                if (!fresh && g_repainted && anolis_known() && full_copy(win, arg)) {
+                    g_repaint = 0;
+                } else {
+                    g_repaint--;
+                    g_repaints++;
+                    again = 1;
+                }
+            }
+        } else {
+            while (i < 8 && seen[i].win != win) i++;
+            if (i == 8) {                     /* a new window: as it is */
+                i = (int)(nseen++ & 7);
+                seen[i].win = win;
+                seen[i].sig = sig;
+            } else if (seen[i].sig != sig) {
+                again = 1;
+                seen[i].sig = sig;
+            }
+        }
+        if (again) {
             int r[4] = { 0, 0, 0, 0 };
             rect(win, r);
             if (r[2] > 0 && r[3] > 0) {
                 r[0] = r[1] = 0;              /* the window's own coordinates */
+                in_inv = (int)syscall(SYS_gettid);
                 inv(win, r);
+                in_inv = 0;
             }
-            seen[i].sig = sig;
         }
     }
     return real ? real(win, arg) : -1;

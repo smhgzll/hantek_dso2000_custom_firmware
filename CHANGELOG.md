@@ -345,6 +345,13 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
 * The OOM killer could end `dsomod watch`, leaving the scope without its watchdog.
   `dsomod watch` now runs with `oom_score_adj` −900; phoenix and everything it starts
   keep 0.
+* Display > Renderer changed the status bar's layout only at the next phoenix restart:
+  the wide bar stayed after Stock → dsomod, the compact one (with phoenix's logo cut)
+  after dsomod → Stock. Its ten items now move at once. After a renderer change the
+  screen could also keep the other look's status bar background or logo until something
+  repainted it: libanolis copies only the changed part of its picture to the LCD, and the
+  whole-screen repaint dsomod asked for could be lost. It is asked for again until a
+  fresh picture has been copied whole.
 * Emulator: the FPGA model read the trigger source from 2 bits instead of 3, so source
   codes 4 to 6 acted as CH1, CH2 or EXT. They now give no trigger, as codes above EXT
   did before.

@@ -58,7 +58,7 @@ These come before the first install on a real scope. The rows refer to
 | # | Goal |
 |---|---|
 | 2.1 | Emulator and regression gaps: rebuild the shared emulator, menu tests at low load, the menu-state test, the logger with a USB stick, a current image for every emulator instance, the logic analyzer's test vectors |
-| 2.2 | Graphics problems: the compact layout after a renderer switch needs a restart; phoenix paints over toasts too soon; a fast path for rounded boxes |
+| 2.2 | Graphics problems: ~~the compact layout after a renderer switch needs a restart~~ (done: the status bar follows Display > Renderer at once); phoenix paints over toasts too soon; a fast path for rounded boxes |
 | 2.3 | Benchmarks: the spectrum analyzer, and the graphics engine's CPU time and memory (relative in the emulator; real values *scope*) |
 | 2.4 | Compatibility: every feature checked against the four models and against phoenix's own functions, with all features on at the same time |
 | 2.5 | Calibration: find out what phoenix's calibration covers and how it is stored, then a better calibration system: checks against a reference, frequency-dependent amplitude correction for the spectrum analyzer, the generator. Separate package, never automatic (rule 5) |

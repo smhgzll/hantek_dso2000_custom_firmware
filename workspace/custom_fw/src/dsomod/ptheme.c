@@ -739,6 +739,7 @@ static long long g_tick_next;
 /* called by phook.c's backgroud hook every frame */
 void pui_tick(void) HIDDEN;
 void pui_frame(void) HIDDEN;
+int pui_repaints(void) HIDDEN;
 
 HIDDEN void theme_tick(void)
 {
@@ -796,10 +797,10 @@ static void write_stats(long long t)
     long long fps10 = ST.frames && t > ST.t_first ? ST.frames * 10000000LL / (t - ST.t_first) : 0;
     int n = snprintf(b, sizeof b,
         "theme=%s wave=%s grid=%s perf=%s frames=%lld fps=%lld.%lld fx_avg_us=%lld fx_max_us=%lld "
-        "trace_px=%d over=%d restyle_us=%lld\n",
+        "trace_px=%d over=%d restyle_us=%lld repaints=%d\n",
         T.on ? T.name : THEME_STOCK, THEME_WAVES[g_wave], THEME_GRID_STYLES[g_grid < 0 ? 0 : g_grid],
         THEME_PERFS[g_perf], ST.frames, fps10 / 10, fps10 % 10,
-        ST.frames ? ST.sum_us / ST.frames : 0, ST.max_us, ST.list, ST.over, g_restyle_us);
+        ST.frames ? ST.sum_us / ST.frames : 0, ST.max_us, ST.list, ST.over, g_restyle_us, pui_repaints());
     int fd = syscall(SYS_open, THEME_STATS ".tmp", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd >= 0) {
         syscall(SYS_write, fd, b, n);

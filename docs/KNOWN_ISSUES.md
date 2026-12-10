@@ -263,10 +263,13 @@ Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
 * The wave area cannot grow wider than 770 pixels: phoenix's time map is fixed at 15.4
   divisions ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md)).
 * After a phoenix restart the record bar stays empty for a while.
-* Switching Display → Renderer from Stock to dsomod live keeps the wide status bar until
-  phoenix restarts.
-* The compact status bar layout is read when phoenix starts: after Display > Renderer →
-  Stock it stays until the next restart, with phoenix's logo cut to 118 pixels.
+* The status bar follows Display > Renderer at once only with the libanolis of phoenix
+  20250418 (its code is checked first). With another one, or if the ten status bar items
+  are not where phoenix's layout file puts them, the layout changes at the next phoenix
+  restart; `/tmp/dsomod-report.hooks` says why (`layout_switch`).
+* An open side menu that is not touched keeps the other look when the renderer is changed
+  from the console or the web page (`dsomod theme engine`), until it is drawn again.
+  Changed with Display > Renderer itself, the menu follows.
 * In phoenix's FFT view the dB grid keeps phoenix's solid lines; only their colour
   follows the theme (the theme's grid colour tinted towards its math colour), not the
   theme's grid style.

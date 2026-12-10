@@ -157,9 +157,17 @@ it a copy in `/tmp/dsomod-theme/` where only `xpos` and `width` of ten status ba
 elements change: the logo's box becomes 6,2 118×26, and the state badge, H, the sample
 rate, the record length, D and T follow at 130 … 654. phoenix centres each text in its
 box, and each box still holds phoenix's longest string. If any of the ten elements is not
-found exactly once, phoenix gets its own file. The layout is read only when phoenix
-starts: after Display > Renderer → Stock it stays compact until the next restart, and
-phoenix then draws its logo, cut to 118 pixels.
+found exactly once, phoenix gets its own file.
+
+phoenix reads the file only when it starts, so when Display > Renderer changes while it
+runs, `pui.c` moves the ten itself (`anolis_widget_move_resize`) to the other layout:
+phoenix's own places, read from its file at the start, or the compact ones. It finds them
+among the scope window's children by the box each has now (x and y exact, width and
+height within 1, as libanolis makes them even). This reads libanolis 20250418's widget
+fields (first child +0x1c, next sibling +0x14), so it only runs when the code of
+`anolis_widget_last_child` matches that build. If the libanolis differs or any of the ten
+is not found exactly once, nothing moves and the layout changes at the next phoenix
+restart; `/tmp/dsomod-report.hooks` says which (`layout_switch`).
 
 In the logo's box `pui.c` draws an overview of the record, as bench scopes show one: a
 track for the record, a bracket for the part on the screen and a mark for the trigger (an
@@ -193,8 +201,18 @@ invalidated, from `theme_tick` while phoenix makes frames and from the
 phoenix's own layout (the theme's cards were off when phoenix started) there is no clock,
 since phoenix's T value sits there.
 
-After Display > Renderer changes, `pui.c` invalidates each window once
-(`anolis_window_update` hook), so the next repaint is all in one look.
+After Display > Renderer changes, `pui.c` invalidates each window whole
+(`anolis_window_update` hook), so the next repaint is all in one look. libanolis paints
+the whole window into its canvas but copies only the bound of its dirty rectangles to the
+LCD, and it empties that list after the copy: a rectangle invalidated during the copy is
+thrown away, and phoenix can be half way through a paint when the switch is seen. For the
+scope screen the whole-window invalidate is therefore made again on each of its updates
+(at most 50) until a paint that began after the switch (its status bar background, drawn
+first, in the new look) has been copied whole (the copy's rectangle is the whole window
+and the dirty list holds the whole-window rectangle). In the emulator that takes two of
+phoenix's paints, about 0.3 s; `repaints` in `/tmp/dsomod-theme.stats` counts the
+invalidates. Other windows (the side menu, dialogs) get one invalidate when they are next
+updated.
 
 ### Dialogs, popups and toasts
 

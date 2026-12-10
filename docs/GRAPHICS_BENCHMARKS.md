@@ -16,6 +16,7 @@ nograb.so writes these files while phoenix runs ([UI_ARCHITECTURE.md](UI_ARCHITE
 | | `engine_avg_us`, `engine_max_us` | dsomod drawing the same samples on the real frame |
 | | `fallback_frames`, `last_fallback` | frames left to libanolis, and why |
 | `/tmp/dsomod-theme.stats` | `restyle_us` | redrawing the wave area's background (grid, gradient) after a theme or grid change |
+| | `repaints` | whole-screen invalidates the last Display > Renderer change needed before a fresh picture reached the LCD (50: it never did; [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md#status-bar-layout-and-the-record-bar)) |
 | | `fx_avg_us`, `fx_max_us` | the trace effects in the stock renderer (Wave Look with Renderer Stock) |
 
 With Renderer dsomod a frame costs `stock_avg_us` + `engine_avg_us`. libanolis still
