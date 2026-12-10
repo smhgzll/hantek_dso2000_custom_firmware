@@ -147,6 +147,81 @@ EEPROM on its I2C bus, so there `dsomod cal` reports `EEPROM: cannot be read`. U
 Cal Info runs from the menu there (`suniv/tests/native_menu.py`, which presses every
 Utility button).
 
+## `dsomod cal check`
+
+Compares a channel with a reference the user connects, at every V/div step the reference
+fits on, and says how far each step is off. It writes no calibration data: it is a way to
+find out whether a scope needs anything at all (rule 5 stays for anything that writes).
+Console or SSH only, since it needs the reference's value.
+
+```
+dsomod cal check CH REF [sine] [--limit PCT]
+```
+
+| Argument | Meaning |
+|---|---|
+| `CH` | 1 or 2 |
+| `REF` | the reference at the probe tip, in volts (`1.5`, `500m`): a DC level; with `sine`, a sine's peak-to-peak; `0` with the input at 0 V (shorted, or the probe tip on its ground clip), which checks the offsets |
+| `--limit PCT` | the gain error marked as too large, default 3 %. A round number, not Hantek's specification: compare with the data sheet of the model |
+
+What it does:
+
+* It asks phoenix (SCPI) for every setting it changes, and puts them back at the end, also
+  after Ctrl-C: the channel's V/div, position, coupling and display, the time base, the
+  trigger, the memory depth, Run/Stop.
+* The channel is set to DC coupling, position 0, 4000 points, Auto trigger on itself. The
+  other channel stays as it is: on or off can matter, since phoenix keeps more than one
+  table set (the emulator's notes take them for one and two channels on;
+  [suniv/README.md](../workspace/custom_fw/emu/suniv/README.md)). The header line says
+  which it was, so run it both ways to cover both.
+* The steps are 2 mV/div to 10 V/div, times the channel's probe factor. A step is used when
+  the reference fits it well: DC 1 to 3.5 divisions from the middle, a sine 2 to 7 divisions
+  high, 0 V every step.
+* At each step it waits for the relays and for fresh records, reads four records the way
+  Quick Fetch does (25 codes per division; [QUICK_FETCH.md](QUICK_FETCH.md)) and takes their
+  median. DC and 0 V: the mean of all samples, at 10 ms/div, so that a record spans several
+  periods of mains hum. A sine: its frequency first, then a time base with about 10 periods,
+  and the RMS over whole periods (first to last rising crossing) times 2√2; a DFT's window
+  would be up to 15 % off between bins for an absolute level. The samples already include
+  phoenix's calibration ([above](#how-the-gains-are-applied)), so the result is what the
+  screen and the measurements show.
+* A clipped step is marked, and counts as a failure.
+
+Output: one line per step (V/div, the reference in divisions, the measured value, the error
+in % or the offset in divisions), then the largest error. With a USB stick in, the rows also
+go to `dsomod_calcheck_NNN.csv`. Exit status: 0 every step within the limit, 1 one is not
+(or clipped, or the reference fits on no step), 2 it could not run (bad arguments, the Bode
+plot, the curve tracer or the spectrum analyzer running, phoenix not answering, cancelled).
+
+The reference must be better than the scope: a calibrator, or a DC supply read with a good
+multimeter at the probe tip. A generator's amplitude is only as good as its own data sheet
+says; a multimeter's AC range at a low frequency can check it. The D models' built-in
+generator is no reference here: [GENCAL.md](GENCAL.md) calibrates it with the scope's own
+channel. What the check reports is the difference between the scope and the reference.
+
+### Tested in the emulator
+
+`suniv/tests/cal_check.py`, run twice (16 of 16 checks both times). The emulator's front end
+is ideal (no gain or offset error), so the check must find the test signal's own level
+exactly. Where the two runs differ, both are given.
+
+| Case | Steps | Result |
+|---|---|---|
+| CH1 sine 3 Vpp, told 3 Vpp | 500 mV, 1 V | −0.01 %, −0.13 % |
+| CH1 sine 10 mVpp | 2 mV, 5 mV | −0.13 %, +0.11 % |
+| CH2 square 0–2 V at 1.013 kHz, told 1 V DC (its mean) | 500 mV, 1 V | −0.02 / +0.00 %, −0.05 % |
+| the same, told 1.1 V | 500 mV, 1 V | −9.05 / −9.16 %, −9.05 %, "beyond the limit", exit 1 |
+| CH1 sine 3 Vpp, told 1 Vpp | 200 mV, 500 mV | 200 mV clipped, exit 1 |
+| CH2 at 0 V, told 0 | all 12 | every offset within 0.02 division |
+| CH2 off | 500 mV, 1 V | runs, the header says "CH2 off" |
+| killed while running | — | exit 2, "cancelled" |
+
+After every run the channel's scale, coupling and display, the time base, the trigger, the
+memory depth and Run/Stop were as before. The emulator has no DC source: the square's mean
+stood in for one. At 1 kHz it is not a fair one: at 10 ms/div the model samples at 25 kSa/s,
+25 times a period, and the square is high for 13 of them, so its mean is 1.04 V, and the check
+reported +4.00 % at both steps. At 1.013 kHz the samples fall at every phase.
+
 ## What it does not cover
 
 * **Frequency.** One gain per mode, channel and V/div step: no correction across frequency.
@@ -168,11 +243,9 @@ reference first.
 
 1. ~~**`dsomod cal show`: read only.**~~ Done in 0.9.0 ([above](#dsomod-cal)), in the main
    package.
-2. **`dsomod cal check`: compare with a reference, write nothing.** The user connects a
-   known DC or a known sine (a calibrator, a good generator; on the D models the
-   generator after [GENCAL.md](GENCAL.md)) and steps through the V/div range. The measured
-   values go into a report (CSV on the stick) with the error at each step. This shows
-   whether a scope needs anything at all.
+2. ~~**`dsomod cal check`: compare with a reference, write nothing.**~~ Done in 0.9.0
+   ([above](#dsomod-cal-check)): every V/div step the reference fits on, a CSV on the
+   stick. It steps through the V/div range by itself.
 3. **Frequency response.** With a flat external generator, a sweep (the Bode plot's code)
    gives a CH1 and CH2 response file. The spectrum analyzer's profiles and the measurements
    could use it. It would be dsomod's own file; phoenix's tables stay as they are.

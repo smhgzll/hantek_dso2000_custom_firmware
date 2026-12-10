@@ -72,6 +72,8 @@ static void usage(void)
         "                            signal generator calibration (docs/GENCAL.md)\n"
         "  dsomod cal [show|short]   channel calibration: cali.dat, gnd.dat, EEPROM gains;\n"
         "                            read only (docs/CALIBRATION.md)\n"
+        "  dsomod cal check CH REF [sine] [--limit PCT]\n"
+        "                            the channel against a known DC, sine or 0 V at each V/div\n"
         "  dsomod showlog [title]    show stdin as a log on the screen\n"
         "  dsomod kernel info|check FILE|backup FILE|flash FILE [--backup F]... [--backup-once F]\n"
         "  dsomod dtb info|check FILE|backup FILE|flash FILE [--backup F]...   device tree partition\n"

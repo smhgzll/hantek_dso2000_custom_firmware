@@ -147,6 +147,10 @@ emulator has no generator output.
 The host test covers every case on made-up files; in the emulator only the file part ran
 (the emulated scope has no EEPROM on its I2C bus).
 
+**`dsomod cal check`.** [CALIBRATION.md](CALIBRATION.md#dsomod-cal-check). Writes no
+calibration data. Tested on the emulator's ideal front end only: whether it finds a real
+scope's errors needs a real scope and a reference.
+
 **`dsomod eeprom-write`.** Refuses an image unless both the chip's and the image's
 serial numbers are readable and equal. Writes only the bytes that differ, one per write,
 and reads the whole chip back. The emulated EEPROM answers at once, so the retries for a

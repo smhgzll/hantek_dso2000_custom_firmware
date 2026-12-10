@@ -21,6 +21,7 @@
  *
  *   dsomod cal [show]   everything below
  *   dsomod cal short    one line (Utility -> Cal Info)
+ *   dsomod cal check    against a reference (calcheck.c)
  *
  * Writes nothing, and prints no table values (they are this scope's own):
  * only whether the parts are there and whether they agree.
@@ -191,6 +192,8 @@ int cmd_cal(int argc, char **argv)
     const char *c = argc > 1 ? argv[1] : "show";
     if (!strcmp(c, "show"))  return show(0);
     if (!strcmp(c, "short")) return show(1);
-    fprintf(stderr, "usage: dsomod cal [show|short]   channel calibration, read only (docs/CALIBRATION.md)\n");
+    if (!strcmp(c, "check")) return cal_check(argc, argv);
+    fprintf(stderr, "usage: dsomod cal [show|short] | check CH REF [sine] [--limit PCT]\n"
+                    "  channel calibration, read only (docs/CALIBRATION.md)\n");
     return 1;
 }
