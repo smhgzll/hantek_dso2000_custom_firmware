@@ -70,6 +70,7 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | `anolis_canvas_draw_arc_border_fill`, `anolis_canvas_draw_arc_border_fill2`, `anolis_canvas_draw_arc_border` | pui.c | inside a dialog: the dialog's own ones are left out, a row across the top becomes the title band, others sunken tracks | as above; outside dialogs always passes through |
 | `anolis_canvas_draw_round_rect_ex`, `anolis_canvas_draw_bg_image`, `anolis_canvas_draw_linear` | pui.c | only logged with `/tmp/dsomod-draw-debug` | always passes through |
 | `anolis_window_update` | pui.c | after a renderer change: invalidates the whole window once, so the next repaint is all in one look; the status bar clock's box when its minute changed | always passes through |
+| `anolis_widget_paint` | pui.c | passes through; times the outermost call (a whole paint of a window, without the copy to the LCD) for `/tmp/dsomod-ui.stats` | always passes through |
 | `util_xml_parser_create` | menuext.c | serves a copy of a menu file with dsomod items added, and dsomod's Apps menu in place of `dmm_menu.xml` (which phoenix never opens); with a theme, a copy of `res/skin/def_themes.xml` with the theme's colours (ptheme.c `theme_skin()`); with the theme's cards, a compact copy of the scope screen's layout `res/layout/ia_sing_wnd_layout.xml` (pui.c `pui_layout()`: status bar `xpos`/`width` only) | `NATIVE_MENU=0`, no items for this menu; skin: no theme; layout: no theme's cards when phoenix starts |
 | `anolis_menu_builder_build_with_rootpath` | menuext.c | after the build: finds, checks, renumbers the dsomod items | as above |
 | `anolis_menu_set_on_options_item_selected` | menuext.c | puts the dsomod dispatcher in front of phoenix's callback | `NATIVE_MENU=0` |
@@ -253,7 +254,7 @@ item is left out of Utility and nothing is called; the other menu items still wo
 | `/tmp/dsomod-lanes` | `dsomod la lanes run` (`la_lanes.c`) and pla.c | mapped read-write by both: the D0–D7 lanes, phoenix's time base and position |
 | `/tmp/dsomod-lanes.log` | pla.c | at most 20 lines: hook state |
 | `/tmp/dsomod-theme/` | ptheme.c | phoenix's skin file with the theme's colours |
-| `/tmp/dsomod-wave.stats`, `/tmp/dsomod-theme.stats` | pwave.c, ptheme.c | timings ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) |
+| `/tmp/dsomod-wave.stats`, `/tmp/dsomod-theme.stats`, `/tmp/dsomod-ui.stats` | pwave.c, ptheme.c, pui.c | timings ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)); `dsomod bench` reads them |
 | `/tmp/dsomod-text.log` | ptext.c | with `/tmp/dsomod-text-debug`: each distinct string once, who drew it |
 | `/tmp/dsomod-draw.log` | pui.c | with `/tmp/dsomod-draw-debug`: each distinct shape or picture call once (function, canvas, clip, rectangle, colour, picture name) |
 | `@dsomod-scpi` (abstract unix socket) | pscpi.c | SCPI requests from `dsomod web` |

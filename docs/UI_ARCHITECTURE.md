@@ -322,6 +322,8 @@ the record bar each frame. With the theme's cards the status bar's positions dif
 |---|---|
 | `/tmp/dsomod-wave.stats` | trace renderer: frames, fps, average and worst time of dsomod's drawing and of libanolis's (into the scratch frame), fallback frames |
 | `/tmp/dsomod-theme.stats` | theme: background redraw time, effects |
+| `/tmp/dsomod-ui.stats` | every 5 s, both renderers: phoenix's paints of its windows, their average and worst time (the outermost `anolis_widget_paint`, with dsomod's hooks inside it) |
+| `dsomod bench` | phoenix's CPU time and memory with each renderer, and these files' values ([BENCHMARKS.md](BENCHMARKS.md#dsomod-bench)) |
 | `touch /tmp/dsomod-text-debug`, restart phoenix | `/tmp/dsomod-text.log`: each distinct string once, who drew it (`MINE` / `real`), canvas, size, colour |
 | `touch /tmp/dsomod-draw-debug`, restart phoenix | `/tmp/dsomod-draw.log`: each distinct shape or picture call once (at most 600): function, canvas size, first clip, rectangle, extra argument, paint colour, picture name |
 

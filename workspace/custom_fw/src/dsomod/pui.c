@@ -39,6 +39,7 @@
  */
 #define _GNU_SOURCE
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -1483,4 +1484,62 @@ int anolis_window_update(void *win, void *arg)
         }
     }
     return real ? real(win, arg) : -1;
+}
+
+/* ------------------------------------------------- what a paint costs */
+/* anolis_window_flush_dirty paints a window through anolis_widget_paint,
+ * which paints the widget, its children and its next siblings. The
+ * outermost call is a whole paint: phoenix's drawing with dsomod's hooks
+ * inside it, without the copy to the LCD. Its time goes to UI_STATS every
+ * 5 s, for both renderers (dsomod bench).
+ * (Hooking flush_dirty itself sees nothing: libanolis calls it directly.) */
+typedef void (*wpaint_t)(void *);
+static struct { int n; long long sum, max, t_first; } PS;
+
+static long long mono_us(void)
+{
+    struct timespec t;
+    if (syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &t)) return 0;
+    return t.tv_sec * 1000000LL + t.tv_nsec / 1000;
+}
+
+static void paint_stats(long long t)
+{
+    if (!PS.t_first) { PS.t_first = t; return; }
+    if (t - PS.t_first < 5000000) return;
+    ui_params_t u;
+    wave_params_t wp;
+    theme_ui(&u);
+    theme_wave_params(&wp);
+    char b[160];
+    int n = snprintf(b, sizeof b, "paints=%d secs=%lld paint_avg_us=%lld paint_max_us=%lld cards=%d traces=%s\n",
+                     PS.n, (t - PS.t_first + 500000) / 1000000, PS.n ? PS.sum / PS.n : 0, PS.max, u.on,
+                     wp.engine ? "dsomod" : "stock");
+    int fd = syscall(SYS_open, UI_STATS ".tmp", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd >= 0) {
+        syscall(SYS_write, fd, b, n);
+        syscall(SYS_close, fd);
+        syscall(SYS_rename, UI_STATS ".tmp", UI_STATS);
+    }
+    PS.n = 0;
+    PS.sum = PS.max = 0;
+    PS.t_first = t;
+}
+
+void anolis_widget_paint(void *w)
+{
+    static wpaint_t real;
+    static int depth;                       /* the children's paints are part of it */
+    if (!real) real = (wpaint_t)phook_real_fn("libanolis", "anolis_widget_paint");
+    if (!real) return;
+    if (depth) { real(w); return; }
+    depth = 1;
+    long long t0 = mono_us();
+    real(w);
+    long long t1 = mono_us();
+    depth = 0;
+    PS.n++;
+    PS.sum += t1 - t0;
+    if (t1 - t0 > PS.max) PS.max = t1 - t0;
+    paint_stats(t1);
 }

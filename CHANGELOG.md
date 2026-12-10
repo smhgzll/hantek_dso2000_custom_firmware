@@ -15,6 +15,8 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 * Web API for the spectrum analyzer: `GET`/`POST /api/spec` (settings, results, start
   and stop, actions) and `GET /api/spec/trace` (the display traces, binary). No web page
   tab yet. See [docs/WEB_API.md](docs/WEB_API.md#spectrum-analyzer-apispec).
+* `dsomod bench spectrum`: phoenix and the spectrum analyzer's job (CPU time, memory)
+  with the analyzer off and on. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md#dsomod-bench).
 
 ## 0.9.0 (not released yet)
 
@@ -315,6 +317,10 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   a new file when the measurements change, the stop when the stick is pulled). See
   [docs/LOGGER.md](docs/LOGGER.md#test). `native_menu.py` presses the Network item up to
   three times when the emulated panel loses a press.
+* `dsomod bench`: phoenix's CPU time, memory and paint times with Display > Renderer
+  Stock and dsomod, one `KEY=VALUE` line per run; the renderer is put back after.
+  nograb.so writes `/tmp/dsomod-ui.stats` (phoenix's window paints with dsomod's hooks
+  inside them, both renderers). See [docs/BENCHMARKS.md](docs/BENCHMARKS.md#dsomod-bench).
 
 ### Changed
 

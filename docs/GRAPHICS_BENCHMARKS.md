@@ -15,6 +15,7 @@ nograb.so writes these files while phoenix runs ([UI_ARCHITECTURE.md](UI_ARCHITE
 | | `stock_avg_us`, `stock_max_us` | libanolis drawing the traces into the scratch frame: the stock renderer's cost |
 | | `engine_avg_us`, `engine_max_us` | dsomod drawing the same samples on the real frame |
 | | `fallback_frames`, `last_fallback` | frames left to libanolis, and why |
+| `/tmp/dsomod-ui.stats` (every 5 s, both renderers) | `paints`, `paint_avg_us`, `paint_max_us` | phoenix's paints of its windows (the outermost `anolis_widget_paint`, without the copy to the LCD), with dsomod's cards, badges and traces inside them |
 | `/tmp/dsomod-theme.stats` | `restyle_us` | redrawing the wave area's background (grid, gradient) after a theme or grid change |
 | | `repaints` | whole-screen invalidates the last Display > Renderer change needed before a fresh picture reached the LCD (50: it never did; [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md#status-bar-layout-and-the-record-bar)) |
 | | `fx_avg_us`, `fx_max_us` | the trace effects in the stock renderer (Wave Look with Renderer Stock) |
@@ -24,7 +25,9 @@ draws into the scratch frame, so its bookkeeping stays as it was. The extra cost
 dsomod's look is `engine_avg_us`.
 
 The cards, bars, badges and text (pui.c, ptext.c) are drawn only when phoenix repaints
-a widget, not every frame. Their cost is part of phoenix's own repaint.
+a widget, not every frame. Their cost is part of phoenix's own repaint, which
+`/tmp/dsomod-ui.stats` times. `dsomod bench` reads all three files and phoenix's CPU
+time and memory with each renderer ([BENCHMARKS.md](BENCHMARKS.md#dsomod-bench)).
 
 ## Emulator results
 
@@ -35,9 +38,25 @@ dsomod 0.9.0 (development), suniv emulator, traces from the emulator's FPGA mode
 | 2026-12-08 | Candy Scope, Wave Look glow, Effects Balanced, FFT and cursors on | 9.9 | 9.3 / 57.4 ms | 13.6 / 50.0 ms | `/tmp/dsomod-wave.stats`, one 5 s window, guest load average 3.3 |
 | 2026-12-08 | Neon Lab and Candy Scope, glow, Balanced, several 5 s windows | about 12 | 7 to 10 ms average | 8 to 13 ms average, up to about 60 ms | read while testing the renderer |
 | 2026-12-08 | Candy Scope background redraw (`restyle_us`) | | | 125 ms | once per theme or grid change, not per frame |
+| 2026-12-10/11 | Ocean Blue, Renderer dsomod, `dsomod bench 30`, 3 rounds | 6.5 to 6.9 | 3.8 to 5.7 ms | 7.4 to 17.7 ms | the guest's CPU 100 % busy |
+
+Whole paints and phoenix's CPU and memory, from `dsomod bench` (same runs; memory after a
+fresh start, see [BENCHMARKS.md](BENCHMARKS.md#emulator-suniv-qemu)):
+
+| | Renderer Stock | Renderer dsomod |
+|---|---|---|
+| Paints | about 4 a second | about 4 a second |
+| Paint, average | 15 to 27 ms | 28 to 31 ms |
+| Paint, worst in 5 s | 35 to 60 ms | 49 to 67 ms |
+| phoenix's user time | 16.6 to 18.3 % | 20.2 to 21.4 % |
+| phoenix's VmRSS | 16 332 KB (14 644 KB without nograb.so) | 16 524 KB |
 
 What this suggests (to be confirmed on a scope):
 
+- A whole paint with Renderer dsomod takes up to about twice as long as with Stock
+  (cards, badges, anti-aliased text and traces inside it), and phoenix's user time rises
+  by 3 to 4 points of the CPU. nograb.so adds about 1.7 MB to phoenix's resident memory;
+  Renderer dsomod about 0.2 MB more.
 - In the emulator, dsomod's anti-aliased traces with glow cost about as much as
   libanolis's own trace drawing, or up to 1.5 times as much. A frame then takes about
   twice the stock trace time.
@@ -83,6 +102,8 @@ badges and the channel cards were the same with both versions, pixel for pixel.
 
 Nothing has been measured on a scope yet. To measure (shell over SSH or the USB console):
 
+0. `dsomod bench` with CH1 and CH2 on and a moving signal: one line per renderer with
+   phoenix's CPU time, memory and paint times. Then the steps below for the details.
 1. Display > Renderer = dsomod, a theme with Wave Look glow, CH1 and CH2 on, a moving
    signal.
 2. `cat /tmp/dsomod-wave.stats` three times, 5 s apart. Write down fps and the four

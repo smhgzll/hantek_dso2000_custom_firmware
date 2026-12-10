@@ -122,6 +122,9 @@ static void usage(void)
         "                            one package or recovery command at a time\n"
         "  dsomod preflight [--model-optional] [--room PATH KB]...\n"
         "                            what the packages check first (docs/RECOVERY.md B14)\n"
+        "  dsomod bench [renderer|now|spectrum] [SECONDS]\n"
+        "                            phoenix's CPU time and memory with each renderer,\n"
+        "                            or with the spectrum analyzer off and on\n"
         "  dsomod info\n", DSOMOD_VERSION);
 }
 
@@ -157,6 +160,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "rootfs"))      return cmd_rootfs(argc, argv);
     if (!strcmp(c, "colors"))      return cmd_colors(argc, argv);
     if (!strcmp(c, "theme"))       return cmd_theme(argc, argv);
+    if (!strcmp(c, "bench"))       return cmd_bench(argc, argv);
     if (!strcmp(c, "splash"))      return cmd_splash(argc, argv);
     if (!strcmp(c, "web"))         return cmd_web(argc, argv);
     if (!strcmp(c, "ssh-user"))    return cmd_ssh_user(argc, argv);

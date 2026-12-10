@@ -444,14 +444,16 @@ and on a scope before any design depends on it.
    `bench_lvgl`, the font benchmarks) from a USB stick or over SSH, once with phoenix
    stopped and once with it running. This gives the real ratio between the renderers and
    checks the QEMU ratios.
-3. **Repaint cost of `pui.c` and `ptext.c`.** Add timing like `pwave.c`'s around the
-   picture, rectangle and string hooks, and count calls per second while turning knobs and
-   with measurements on. (The `pd_rrect` fast path is in already; this shows what the
-   shapes still cost in a repaint.)
-4. **Memory.** `VmRSS`, `VmData` and `/proc/<pid>/smaps` (the `nograb.so` and heap mappings)
-   of phoenix with the engine off, on, and with persistence on for 1 and 2 channels; `free`
+3. **Repaint cost of `pui.c` and `ptext.c`.** `/tmp/dsomod-ui.stats` times phoenix's
+   whole paints with both renderers, and `dsomod bench` compares them
+   ([BENCHMARKS.md](BENCHMARKS.md#dsomod-bench)). Read it while turning knobs and with
+   measurements on. For the share of each hook, timing around the picture, rectangle and
+   string hooks would still be needed.
+4. **Memory.** `VmRSS`, `VmData` and `/proc/<pid>/smaps` (the `nograb.so` and heap mappings;
+   `dsomod bench now` prints them) of phoenix with the engine off, on, and with persistence on for 1 and 2 channels; `free`
    before and after. For LVGL in a separate screen: `lv_mem_monitor` and the process's RSS.
-5. **CPU load.** `/proc/stat` and `top` while acquiring, with each style. Note whether
+5. **CPU load.** `/proc/stat` and `top` while acquiring, with each style (`dsomod bench`
+   gives phoenix's share with each renderer). Note whether
    acquisition (waveforms per second) changes.
 6. **Startup.** Time from phoenix start to the first frame with and without the hooks.
 7. **Quality.** Screenshots from `/dev/fb0` (`/api/screen`) of the same signals, compared

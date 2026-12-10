@@ -65,6 +65,7 @@ enum { EN_STOCK, EN_DSOMOD, EN_N };
 static const char *const THEME_ENGINES[EN_N] = { "stock", "dsomod" };
 
 #define WAVE_STATS      "/tmp/dsomod-wave.stats"     /* pwave.c's timings */
+#define UI_STATS        "/tmp/dsomod-ui.stats"       /* pui.c: phoenix's window paints */
 
 /* ui = cards | stock: who draws the screen around the wave area while the
  * dsomod engine is on. cards: pui.c (rounded channel and generator cards,

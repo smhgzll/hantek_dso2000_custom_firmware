@@ -237,6 +237,9 @@ static int save_key(const char *k, const char *v)
     return conf_save(&c, THEME_CONF, "# dsomod display theme (dsomod theme; docs/THEME_SPECIFICATION.md)\n");
 }
 
+/* Display > Renderer: stock, dsomod or theme (dsomod bench) */
+int theme_engine_set(const char *v) { return save_key("ENGINE", v); }
+
 /* restart phoenix from a detached process, after the caller (maybe a menu
  * item running on phoenix's own UI thread) has returned */
 static void restart_later(void)

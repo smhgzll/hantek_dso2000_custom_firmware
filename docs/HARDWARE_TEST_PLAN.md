@@ -152,6 +152,9 @@ This is the most important check of the stage.
 - **Report:**
   - whether a theme feels slower than Stock at 4K and at 40K memory. The timings in
     [GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md) come from QEMU only;
+  - the output of `dsomod bench` (USB console or SSH, CH1 and CH2 on, a moving signal;
+    about a minute, the renderer is put back after): phoenix's CPU time, memory and paint
+    times with each renderer ([BENCHMARKS.md](BENCHMARKS.md#dsomod-bench));
   - whether the record bar stays empty for a while after phoenix restarts. This was seen
     in the emulator.
 
@@ -201,6 +204,7 @@ development. Test it only from a build that has it
 
 - **Pass:** each feature does what its section says, and phoenix keeps working with it on.
 - **Report:** the dead time between Segments' records; the emulator gave 0.7–2.0 s at 4K.
+  With `SPECTRUM`: the output of `dsomod bench spectrum` and `dsomod spectrum bench`.
 
 ### 1.11 The logic analyzer
 

@@ -165,6 +165,8 @@ int         colors_save(const conf_t *c);
 const char *colors_name(int slot, uint32_t rgb, int set, char *buf, size_t n);
 int         cmd_colors(int argc, char **argv);
 int         cmd_theme(int argc, char **argv);      /* theme.c, docs/THEME_SPECIFICATION.md */
+int         theme_engine_set(const char *v);       /* ENGINE= in theme.conf: stock, dsomod, theme */
+int         cmd_bench(int argc, char **argv);      /* bench.c, docs/BENCHMARKS.md */
 int         cmd_splash(int argc, char **argv);     /* splash.c, docs/SPLASH.md */
 
 /* ------------------------------------------------------------------ web.c */

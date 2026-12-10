@@ -23,10 +23,11 @@ SRCS += plugsig.c tweetnacl.c
 SRCS += report.c
 SRCS += pkgguard.c
 SRCS += mqtt.c
+SRCS += bench.c
 OBJS := $(SRCS:%.c=$(OUT)/%.o)
 
 all: $(OUT)/dsomod $(OUT)/nograb.so
-$(SPEC_SRCS:%.c=$(OUT)/%.o): spec.h sfft.h spec_dsp.h spec_meas.h spec_emi.h spec_vsa.h spec_shm.h
+$(SPEC_SRCS:%.c=$(OUT)/%.o) $(OUT)/bench.o: spec.h sfft.h spec_dsp.h spec_meas.h spec_emi.h spec_vsa.h spec_shm.h
 
 # rewritten only when VERSION changes (it is compiled in as DSOMOD_VERSION)
 $(OUT)/version.stamp: FORCE | $(OUT)
