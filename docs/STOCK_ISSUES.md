@@ -187,11 +187,12 @@ shows how large the jitter is.
 From the *review*'s teardown of a DSO2D10 (board DSO2015_V1.7, 2021-01-14) and the forum:
 
 * **The two large chips:** one has its marking ground off, the other is marked
-  `LEMONTREE 2090`; neither marking has public data. The bitstream that phoenix loads is
-  for a Gowin GW2A-18 ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#the-bitstream)), so one of the
-  two is that FPGA; the other is probably the ADC (inferred). Grinding a marking off hides
-  the part; it does not protect the bitstream, which is a file on the flash. dsomod never
-  changes or redistributes it.
+  `LEMONTREE 2090`; neither marking has public data. `LEMONTREE 2090` is most likely the
+  FPGA, a Gowin GW2AR-18 with 64 Mbit of memory in the package, and the other the ADC
+  (inferred; the evidence is in
+  [FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)). Grinding a marking
+  off hides the part; it does not protect the bitstream, which is a file on the flash.
+  dsomod never changes or redistributes it.
 * The rest of the board: an Allwinner F1C200s with SPI flash runs Linux and phoenix; an
   unpopulated serial port with a missing transceiver chip (the internal UART used in
   [RECOVERY.md](RECOVERY.md)); a separate supply board with +5 V and ±8 V; per channel a

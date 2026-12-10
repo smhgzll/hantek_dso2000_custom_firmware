@@ -36,7 +36,9 @@ them.
  +--------------------------------+                    +----------------------------+
 ```
 
-- The FPGA is a Gowin GW2A-18 (code: the bitstream header carries IDCODE `0x0000081B`).
+- The FPGA is a Gowin GW2A-18 or GW2AR-18 (code: the bitstream header carries IDCODE
+  `0x0000081B`); which one, and which chip on the board it is, see
+  [Which chip is which](#which-chip-is-which-inferred).
 - Both the configuration driver and phoenix use SPI controller 1 (code: device tree, the
   driver and phoenix). The device tree has two devices on it, `spidev@0` (phoenix) and
   `tn652_fpga@1` (the configuration driver), but the controller's own chip select is not
@@ -46,6 +48,51 @@ them.
   Hantek products. The keypad logic is most likely inside the FPGA (inferred: its interrupt
   arrives on PE4, the FPGA's READY pin, and the driver may only be loaded after the FPGA is
   configured).
+
+### Which chip is which (inferred)
+
+A teardown of a DSO2D10 shows two large chips: one marked `LEMONTREE 2090`, a name with no
+public data, and one with its marking ground off
+([STOCK_ISSUES.md](STOCK_ISSUES.md#hardware-notes)). Nobody has read a real part number off
+either. What the evidence points to, as of 2026-12-11:
+
+**`LEMONTREE 2090` is the FPGA, most likely a Gowin GW2AR-18 with 64 Mbit of PSRAM inside
+the package** (inferred):
+
+- The bitstream's IDCODE `0x0000081B` is listed as "GW2A(R)-18(C)" in openFPGALoader's device
+  table ([gowin.cpp](https://github.com/trabucayre/openFPGALoader/blob/master/src/gowin.cpp)):
+  the GW2A-18 and the GW2AR-18 share it. The GW2AR-18 is the same FPGA with memory in the
+  package: 64 Mbit of PSRAM in the packages whose name ends in P, or 64/128 Mbit of SDRAM
+  ([Gowin's Arora II page](https://www.gowinsemi.com/en/product/arora-ii-fpga/)).
+- The bitstream is called `psram_board_test.fs.bin`, in every Hantek package from 2021-01-05
+  to 2025-04-18 (code: the packages).
+- The longest record is 8M one-byte samples (one channel on), which is 64 Mbit; deeper than
+  40 000 points phoenix sets a "deep memory" bit (W 0x00 bit 8). 40K points of two channels
+  fit in the FPGA's own 828 Kbit of block RAM, 8M points do not (inferred). Owners who
+  photographed the board named no memory chip
+  ([EEVblog](https://www.eevblog.com/forum/testgear/new-hantek-dso2x1x-models/msg3515726/)).
+- On EEVblog, one owner found the package and the layout of the printing a very close match
+  to a Gowin chip, and an owner who traced part of the board numbered pins of this chip as
+  high as 118, so it is not the 88-pin package; 144 pins fit
+  ([EEVblog](https://www.eevblog.com/forum/testgear/new-hantek-dso2x1x-models/msg3553009/),
+  [schematics thread](https://www.eevblog.com/forum/testgear/hantek-dso2xxx-schematics/msg4250503/)).
+  Gowin lists the GW2AR-18 with 64 Mbit PSRAM in a 144-pin package (EQ144P).
+
+**The chip with the ground-off marking is the ADC** (inferred): in the owners' photos the
+input amplifiers lead straight into it. Its part is not known. Guesses on EEVblog: TI's
+ADC08D500 (described there as two 8-bit converters of 500 MSa/s that can be interleaved
+into one of 1 GSa/s),
+from the last digits of a marking that was partly readable and from one owner's sample
+spacing at 1 GSa/s with one channel on. Other 8-bit ADCs with 1 GSa/s on one channel and
+500 MSa/s on two would act the same, so the scope's behaviour alone does not decide it.
+phoenix sends nothing to the ADC (its ADC set-up routines reach no device, see
+[Self test](#self-test)), so the FPGA or fixed pins set it up (inferred).
+
+Neither is a custom ASIC as far as can be seen: the FPGA is loaded from a file at every
+boot, and the other chip sits where the ADC must be (inferred). Grinding the marking off
+hides the part number only. A sharp photo of both chips (pins counted, the marking under
+light from the side) or the bitstream's I/O use (see [The bitstream](#the-bitstream): the
+pins the ADC's data arrives on, and whether the in-package memory is used) could settle it.
 
 ## Boot: loading the bitstream
 
@@ -547,8 +594,8 @@ reads cannot be found from the code.
 What the header of `psram_board_test.fs.bin` (2025-04-18 package) says (code: read with a
 small script that prints only the header's commands; nothing was changed or copied):
 
-- The device is a Gowin GW2A-18: the header's IDCODE is `0x0000081B` (GW2A-18 and GW2A-18C share
-  it).
+- The device is a Gowin GW2A-18 or GW2AR-18: the header's IDCODE is `0x0000081B`, which
+  these share ([Which chip is which](#which-chip-is-which-inferred)).
 - The configuration options word is 0, so the file is not compressed and carries no encryption
   flag (inferred from the public descriptions of the Gowin format), and the compression key
   command is unused.
