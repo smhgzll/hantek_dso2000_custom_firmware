@@ -63,6 +63,7 @@ These come before the first install on a real scope. The rows refer to
 | 2.4 | **Done** in the emulator. Compatibility: every feature checked against the four models and against phoenix's own functions, with all features on at the same time: `models.py`, `all_on.py`, [COMPATIBILITY.md](COMPATIBILITY.md#features-by-model); on real scopes in 2.6 |
 | 2.5 | Calibration: ~~find out what phoenix's calibration covers and how it is stored~~ (done: [CALIBRATION.md](CALIBRATION.md)); ~~show it, read only~~ (done: `dsomod cal`, Utility → Cal Info, in the emulator); ~~check a channel against a reference, writing nothing~~ (done: `dsomod cal check`, in the emulator), then a better calibration system: checks against a reference, frequency-dependent amplitude correction for the spectrum analyzer, the generator. Separate package, never automatic (rule 5) |
 | 2.6 | The [hardware test plan](HARDWARE_TEST_PLAN.md) on a real scope (*scope*, the owner's decision) |
+| 2.7 | Trigger and trace stability, research first (reported by the owner on a real scope: the trace wanders and will not lock when set by hand, until Auto Set; jitter). Questions: what Auto Set sets that a manual setup misses (level, coupling, holdoff, noise rejection); how the trigger knob's 50 % works; how far the trace jumps between frames at fast time bases, since the FPGA gives the trigger position to the sample only ([FPGA_INTERFACE.md](FPGA_INTERFACE.md): status bits 2–4) and whether dsomod's renderer can align each frame on the interpolated crossing; whether the emulator shows the same (its trigger is snapped to the sample grid) |
 
 ### 3. Research before building
 
@@ -71,6 +72,8 @@ Each needs a check that it can work before any code.
 | Area | Questions |
 |---|---|
 | Spectrum analyzer | native 0–150 MHz (*scope*); the extended 0–500 MHz response and its calibration; ADC interleaving and alias detection; HDR spectrum; cross-correlation noise reduction; real RBW, noise floor and SFDR (*scope*); phase noise and zero span (*scope*) |
+| Measurements | how phoenix computes its automatic measurements (from the 4000 points on screen or the record, which counters of the FPGA), why the readings jump between frames, and whether dsomod can give steadier ones (the whole record, averaging, statistics, the FPGA's frequency counter) |
+| FPGA bitstream | what is known is in [FPGA_INTERFACE.md](FPGA_INTERFACE.md#the-bitstream): a Gowin GW2A-18, no compression or encryption flag in the header (inferred), no readback check found. Next: run Project Apicula's `gowin_unpack` in an isolated environment and see whether the netlist shows registers or trigger logic that phoenix does not use (weeks, uncertain); dsomod never changes or redistributes the bitstream |
 | Acquisition | direct access to the acquisition buffer (today dsomod reaches the FPGA only through phoenix: [FPGA_INTERFACE.md](FPGA_INTERFACE.md)); segmented acquisition in hardware ([ACQUISITION.md](ACQUISITION.md)) |
 | Logic analyzer | how closely analog and digital line up (*scope* and an analyzer) |
 
