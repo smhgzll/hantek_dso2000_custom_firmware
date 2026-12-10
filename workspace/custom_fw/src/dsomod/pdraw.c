@@ -71,42 +71,91 @@ static int fix_r(int r, int w, int h)
     return r;
 }
 
+/* c over the pixels xa..xb-1 of a row, all with coverage a: what over()
+ * gives pixel by pixel, with the colour's share worked out once */
+static void span(uint32_t *row, int xa, int xb, uint32_t c, unsigned a)
+{
+    if (!a || xa >= xb) return;
+    if (a >= 256) {
+        uint32_t v = c | 0xff000000u;
+        for (int x = xa; x < xb; x++) row[x] = v;
+        return;
+    }
+    uint32_t crb = (c & 0xff00ff) * a, cg = (c & 0xff00) * a;
+    unsigned na = 256 - a;
+    for (int x = xa; x < xb; x++) {
+        uint32_t d = row[x];
+        row[x] = d >> 24 == 255 ? (((d & 0xff00ff) * na + crb) >> 8 & 0xff00ff) |
+                                  (((d & 0xff00) * na + cg) >> 8 & 0xff00) | 0xff000000u
+                                : over(d, c, a);
+    }
+}
+
+/* Inside the corners' squares the coverage is worked out per pixel; the
+ * rest of the box (coverage 256) is filled a row span at a time. The pixels
+ * are the same as with coverage per pixel everywhere (tests/gfx/pdraw_test.c). */
 HIDDEN void pd_rrect(const surf_t *s, int x, int y, int w, int h, int r, uint32_t top, uint32_t bot, unsigned alpha)
 {
     if (w <= 0 || h <= 0) return;
     r = fix_r(r, w, h);
+    int ia = s->x0 > x ? s->x0 - x : 0, ib = s->x1 < x + w ? s->x1 - x : w;   /* i range on the surface */
+    if (ia >= ib) return;
     for (int j = 0; j < h; j++) {
         int yy = y + j;
         if (yy < s->y0 || yy >= s->y1) continue;
         uint32_t c = h > 1 ? pd_mix(top, bot, (unsigned)(j * 256 / (h - 1))) : top;
         uint32_t *row = s->px + yy * s->stride;
-        for (int i = 0; i < w; i++) {
-            int xx = x + i;
-            if (xx < s->x0 || xx >= s->x1) continue;
+        int ma = r, mb = w - r;                    /* full coverage between */
+        if (j >= r && j < h - r) ma = 0, mb = w;
+        for (int i = ia; i < ib && i < ma; i++) {
             unsigned a = rr_cov(i, j, w, h, r);
-            if (a) row[xx] = over(row[xx], c, a * alpha >> 8);
+            if (a) row[x + i] = over(row[x + i], c, a * alpha >> 8);
+        }
+        span(row, x + (ia > ma ? ia : ma), x + (ib < mb ? ib : mb), c, 256 * alpha >> 8);
+        for (int i = ia > mb ? ia : mb; i < ib; i++) {
+            unsigned a = rr_cov(i, j, w, h, r);
+            if (a) row[x + i] = over(row[x + i], c, a * alpha >> 8);
         }
     }
 }
 
+/* one pixel of the outline: the outer box's coverage less the inner one's */
+static inline void line_px(uint32_t *row, int x, int i, int j, int w, int h, int r, int ri, uint32_t c,
+                           unsigned alpha)
+{
+    int a = (int)rr_cov(i, j, w, h, r) - (int)rr_cov(i - 1, j - 1, w - 2, h - 2, ri);
+    if (a > 0) row[x + i] = over(row[x + i], c, (unsigned)a * alpha >> 8);
+}
+
+/* Only the edges and the corners' squares are visited; the straight parts
+ * of the top and bottom rows are spans. */
 HIDDEN void pd_rrect_line(const surf_t *s, int x, int y, int w, int h, int r, uint32_t c, unsigned alpha)
 {
     if (w <= 2 || h <= 2) { pd_rrect(s, x, y, w, h, r, c, c, alpha); return; }
     r = fix_r(r, w, h);
     int ri = r > 1 ? r - 1 : 0;
+    int ia = s->x0 > x ? s->x0 - x : 0, ib = s->x1 < x + w ? s->x1 - x : w;
+    if (ia >= ib) return;
     for (int j = 0; j < h; j++) {
         int yy = y + j;
         if (yy < s->y0 || yy >= s->y1) continue;
         uint32_t *row = s->px + yy * s->stride;
-        int inner_row = j > 0 && j < h - 1;
-        for (int i = 0; i < w; i++) {
-            int xx = x + i;
-            if (xx < s->x0 || xx >= s->x1) continue;
-            /* inside the corners' squares or on the edge only */
-            if (inner_row && i > 0 && i < w - 1 && ((i > r && i < w - 1 - r) || (j > r && j < h - 1 - r))) continue;
-            int a = (int)rr_cov(i, j, w, h, r) - (int)rr_cov(i - 1, j - 1, w - 2, h - 2, ri);
-            if (a > 0) row[xx] = over(row[xx], c, (unsigned)a * alpha >> 8);
+        if (j == 0 || j == h - 1) {
+            /* the top and bottom rows: corners per pixel, full coverage
+             * between them (the inner box does not reach these rows) */
+            int ma = r, mb = w - r;
+            for (int i = ia; i < ib && i < ma; i++) line_px(row, x, i, j, w, h, r, ri, c, alpha);
+            span(row, x + (ia > ma ? ia : ma), x + (ib < mb ? ib : mb), c, 256 * alpha >> 8);
+            for (int i = ia > mb ? ia : mb; i < ib; i++) line_px(row, x, i, j, w, h, r, ri, c, alpha);
+            continue;
         }
+        /* inner rows: pixels 0 and w-1, and the corners' squares
+         * (i <= r, i >= w-1-r) on rows j <= r or j >= h-1-r */
+        int corner = !(j > r && j < h - 1 - r);
+        int la = corner ? r + 1 : 1, lb = corner ? w - 1 - r : w - 1;   /* skipped: la..lb-1 */
+        if (la > lb) la = lb = w;
+        for (int i = ia; i < ib && i < la; i++) line_px(row, x, i, j, w, h, r, ri, c, alpha);
+        for (int i = ia > lb ? ia : lb; i < ib; i++) line_px(row, x, i, j, w, h, r, ri, c, alpha);
     }
 }
 

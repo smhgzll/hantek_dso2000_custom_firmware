@@ -316,6 +316,14 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   [docs/LOGGER.md](docs/LOGGER.md#test). `native_menu.py` presses the Network item up to
   three times when the emulated panel loses a press.
 
+### Changed
+
+* The rounded cards, badges and pills (`pdraw.c`) compute coverage only near their
+  corners and fill the rest as spans: the same pixels, 2.9 times faster on a PC and
+  4.2 times in `qemu-arm` with an ARM926 CPU. `make test-gfx` compares them with the old
+  per-pixel versions on 200,000 random boxes. See
+  [docs/GRAPHICS_BENCHMARKS.md](docs/GRAPHICS_BENCHMARKS.md#rounded-boxes).
+
 ### Fixed
 
 * A power cut that left phoenix's start script cut short could keep phoenix from

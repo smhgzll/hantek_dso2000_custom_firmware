@@ -46,6 +46,25 @@ What this suggests (to be confirmed on a scope):
 - **Effects Fast** (`dsomod theme perf performance`) halves the sub-columns per pixel
   (2 instead of 4) and draws fewer glow rings. Use it if a scope's frame rate drops.
 
+## Rounded boxes
+
+`pdraw.c` draws the cards, badges and pills. `pd_rrect` and `pd_rrect_line` compute
+coverage only for the pixels near a corner; the rest of a box is filled as spans, with the
+colour's share worked out once per span. `make test-gfx` (in `workspace/custom_fw`, needs
+`cc`) compares them with the plain per-pixel versions they replaced: 200,000 random boxes
+(radius −2 to 33, clipped, partly off the picture, alpha 0 to 256, on opaque, transparent
+and mixed backgrounds) must give the same pixels. It then times a 200 × 38 card,
+radius 8, fill and outline, on an opaque picture.
+
+| Date | Where | Plain | Fast path | Ratio |
+|---|---|---|---|---|
+| 2026-12-10 | PC (x86-64), `cc -O2` | 91.4 µs | 31.9 µs | 2.9 |
+| 2026-12-10 | `qemu-arm-static -cpu arm926`, static build with `arm-linux-gnueabi-gcc -O2 -march=armv5te` (the `dsomod-env` image) | 649.0 µs | 154.0 µs | 4.2 |
+
+Both runs found 0 differences. `qemu-arm` times are not a scope's times; the ratio is the
+useful part. In the emulator (theme Ocean Blue, Renderer Theme), the status bar's pill and
+badges and the channel cards were the same with both versions, pixel for pixel.
+
 ## How the engine keeps its costs down
 
 - Integer and fixed-point arithmetic only (Q4, Q8, Q16, 64-bit products for slopes): the
@@ -57,7 +76,8 @@ What this suggests (to be confirmed on a scope):
 - Glyphs: 4-bit coverage in tables, blended with 5-bit alpha into RGB565 (spread
   fields, one multiply per pixel) or 8-bit alpha into the 32-bit window.
 - Cards and badges: drawn on repaint only. A window is invalidated as a whole once,
-  after a Renderer change.
+  after a Renderer change. Coverage maths only at the corners of a rounded box; the rest
+  are spans ([Rounded boxes](#rounded-boxes)).
 
 ## On a real scope (to do)
 

@@ -16,6 +16,7 @@
 #   make test-native  emulator test of dsomod's items in phoenix menus (emulator running)
 #   make test-spectrum  the spectrum analyzer's engine on the host (gcc, NumPy, SciPy)
 #   make test-la    the logic analyzer's decoders against test vectors (cc, node)
+#   make test-gfx   the rounded boxes' fast path against the plain one (cc)
 #   make plugins    out/plugins/<name>.tar of the example plugins (../plugins);
 #                   PLUGIN_KEY=FILE.key signs them (docs/PLUGINS.md#signatures)
 #   make plugin-sign  out/plugin-sign: the PC's tool that signs plugins
@@ -116,6 +117,13 @@ test-sdk:
 test-la:
 	python3 -I tests/la/check_vectors.py
 
+# pdraw.c's rounded boxes against the plain per-pixel versions: the same
+# pixels for random boxes, clips and backgrounds, and the time of both
+test-gfx:
+	mkdir -p build
+	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/pdraw_test tests/gfx/pdraw_test.c
+	build/pdraw_test
+
 # the spectrum analyzer's engine on the host (gcc, NumPy, SciPy): FFT,
 # windows, measurements, EMI detectors, VSA (tests/spectrum)
 test-spectrum:
@@ -172,4 +180,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-ext plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-ext plugins plugin-sign test-plugins emu shell clean

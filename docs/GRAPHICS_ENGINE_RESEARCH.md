@@ -20,7 +20,7 @@ none of the general-purpose ones fits phoenix's process well.
 |---|---|
 | Traces (wave area, RGB565) | **Keep `pwave.c`.** It drew an 800-point, 2-pixel trace 9 times faster than LVGL in the same test, with sub-pixel precision that LVGL's software line renderer does not have. |
 | Text inside phoenix | **Keep `ptext.c` and the build-time atlases** (`scripts/mkfont.py`). It drew a 28-character string faster than LVGL. If other scripts (for example Chinese) are wanted later, rasterize them at run time with the FreeType that phoenix already loads (`libfreetype.so.6.13.0`, FreeType 2.7.1) into a glyph cache in the same 4-bit format. Don't bundle a second font rasterizer. |
-| Cards, badges, readouts inside phoenix (`pui.c`) | **Keep `pdraw.c`**, and give `pd_rrect`/`pd_rrect_line` a fast path for the inner spans if timing on the scope shows that repaints are slow. LVGL drew the same card 3.6 times faster, which shows what is possible. It is not a reason to put about 215 KB of LVGL into phoenix's process. |
+| Cards, badges, readouts inside phoenix (`pui.c`) | **Keep `pdraw.c`.** `pd_rrect` and `pd_rrect_line` now have a fast path for the inner spans: the same pixels, 2.9 times faster on a PC and 4.2 times in `qemu-arm` with an ARM926 CPU ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md#rounded-boxes)). LVGL had drawn the same card 3.6 times faster than the old path, which showed what was possible. It is not a reason to put about 215 KB of LVGL into phoenix's process. |
 | dsomod's own full screens (separate processes: the dsomod menu `ui.c`, the logic analyzer `la_ui.c`, future full-screen tools) | **Try LVGL 9.6 on one screen.** MIT licence, no floating point with `LV_USE_FLOAT=0`, RGB565 and ARGB8888, framebuffer and evdev drivers, dirty areas, widgets, keypad navigation, themes. These screens use an 8 × 16 bitmap font and full-frame copies today. |
 | Not recommended | AGG, Cairo, Pixman, Blend2D, ThorVG, PlutoVG, NanoVG, SDL2_gfx (floating point on a CPU without an FPU, C++ or OpenGL, large, or premultiplied pixels); U8g2 (1-bit displays only); stb_truetype on the scope (10 times slower than FreeType here); OpenOSC's code (GPL-3.0: ideas only). |
 
@@ -115,10 +115,12 @@ What the benchmark showed about them:
 
 * `pwave.c` is fast and precise for long traces. No candidate came close.
 * `ptext.c` is fast. Its atlas costs 57.6 KB for seven faces of about 116 glyphs each.
-* `pd_rrect` computes coverage and blends for every pixel of the rectangle, also the inside.
-  That makes it about 3.6 times slower than LVGL for a 200 × 38 card. A fast path for
-  the inner spans (fill rows between the corners without coverage maths) would close most of
-  the gap.
+* `pd_rrect` computed coverage and blended every pixel of the rectangle, also the inside.
+  That made it about 3.6 times slower than LVGL for a 200 × 38 card. It now computes
+  coverage only near the corners and fills the rest as spans (rows between the corners, the
+  middle of the corner rows); `pd_rrect_line` touches only the pixels of its outline.
+  `make test-gfx` checks that both give the same pixels as before
+  ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md#rounded-boxes)).
 * `pd_poly` tests every segment for every pixel of the bounding box: fine for its icons (at
   most 25 points), unusable for long lines (4.2 s for 800 points in QEMU).
 * The in-phoenix path needs no dirty-rectangle logic: phoenix decides what to repaint, and
@@ -176,7 +178,6 @@ Covered above. The open work is not a library choice but:
 
 * timings on the scope (`/tmp/dsomod-wave.stats` already records the engine's and
   libanolis's time per frame);
-* a span fast path in `pd_rrect` and `pd_rrect_line`;
 * a runtime glyph cache, if languages beyond the atlas are wanted;
 * the documents that the new files already point to but that are not in the tree yet
   ([Open questions](#open-questions)).
@@ -445,7 +446,8 @@ and on a scope before any design depends on it.
    checks the QEMU ratios.
 3. **Repaint cost of `pui.c` and `ptext.c`.** Add timing like `pwave.c`'s around the
    picture, rectangle and string hooks, and count calls per second while turning knobs and
-   with measurements on. Decide on the `pd_rrect` fast path from this.
+   with measurements on. (The `pd_rrect` fast path is in already; this shows what the
+   shapes still cost in a repaint.)
 4. **Memory.** `VmRSS`, `VmData` and `/proc/<pid>/smaps` (the `nograb.so` and heap mappings)
    of phoenix with the engine off, on, and with persistence on for 1 and 2 channels; `free`
    before and after. For LVGL in a separate screen: `lv_mem_monitor` and the process's RSS.

@@ -268,7 +268,9 @@ Fixed-point, anti-aliased primitives on libanolis's 32-bit pictures: rounded rec
 (vertical gradient, corner coverage from the distance to the corner circle, integer
 square root), rounded outlines, polylines of any width (distance to segments), text
 (through ptext.c). Pictures with transparent pixels (the wave area's panels) are blended
-with straight alpha, as libanolis composites them.
+with straight alpha, as libanolis composites them. Rounded boxes compute coverage only
+near their corners and fill the rest as spans; `make test-gfx` checks that this gives the
+same pixels as computing every pixel ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md#rounded-boxes)).
 
 ## libanolis 20250418 structures used
 
