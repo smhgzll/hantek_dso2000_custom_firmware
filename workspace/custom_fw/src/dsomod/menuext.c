@@ -667,6 +667,20 @@ int anolis_menu_builder_build_with_rootpath(void *builder, int resid, void *menu
 /* ------------------------------------------------------------ commands */
 extern char **environ;
 
+/* anolis_make_toast shows a toast for 1 s, phoenix's own as well:
+ * anolis_make_msg ends with anolis_dialog_quit(toast, 1000). dsomod's
+ * messages carry more (an address, a result), so while show() makes one the
+ * delay is 2 s plus 40 ms a character, 2.5 to 5 s. */
+static volatile int g_toast_ms;
+typedef int (*dquit_t)(void *, int);
+int anolis_dialog_quit(void *dlg, int ms)
+{
+    static dquit_t real;
+    if (!real) real = (dquit_t)phook_real_fn("libanolis", "anolis_dialog_quit");
+    if (g_toast_ms && ms == 1000) ms = g_toast_ms;
+    return real ? real(dlg, ms) : -1;
+}
+
 static void show(char *msg)
 {
     if (!msg || !*msg) return;
@@ -678,7 +692,10 @@ static void show(char *msg)
         else line[n++] = *p;
     }
     line[n] = 0;
+    int ms = 2000 + 40 * (int)n;
+    g_toast_ms = ms < 2500 ? 2500 : ms > 5000 ? 5000 : ms;
     A.toast(line);
+    g_toast_ms = 0;
 }
 
 /* runs argv[0] (absolute path), output -> out; returns exit status or -1 */

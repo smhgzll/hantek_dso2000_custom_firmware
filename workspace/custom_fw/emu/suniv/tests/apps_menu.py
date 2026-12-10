@@ -212,7 +212,7 @@ def run(c):
         lg = log(c)
         line = [l for l in lg.splitlines() if l.startswith('apps / Quick Save:')]
         check('Quick Save runs its command', n > 0, line[-1] if line else '')
-        time.sleep(4)                   # until its toast is gone
+        time.sleep(6)                   # until its toast is gone (2.5 to 5 s)
 
     if 'Log Every' in apps:
         was = state(c, '/etc/dsomod/logger.conf', 'EVERY') or '1'

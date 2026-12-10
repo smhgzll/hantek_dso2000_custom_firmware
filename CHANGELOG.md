@@ -349,6 +349,9 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
 * The OOM killer could end `dsomod watch`, leaving the scope without its watchdog.
   `dsomod watch` now runs with `oom_score_adj` −900; phoenix and everything it starts
   keep 0.
+* dsomod's toasts (menu command output, `dsomod toast`, the watchdog, Quick Save) were
+  gone after a second, too soon to read an address: libanolis closes a toast after 1 s.
+  They now stay 2 s plus 40 ms a character, 2.5 to 5 s; phoenix's own keep their second.
 * Display > Renderer changed the status bar's layout only at the next phoenix restart:
   the wide bar stayed after Stock → dsomod, the compact one (with phoenix's logo cut)
   after dsomod → Stock. Its ten items now move at once. After a renderer change the

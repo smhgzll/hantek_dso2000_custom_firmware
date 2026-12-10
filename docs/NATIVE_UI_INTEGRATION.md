@@ -290,6 +290,11 @@ not have the key, in `/etc/dsomod/dsomod.conf`.
 * Print **one line of up to about 60 characters**. The output becomes phoenix's own toast
   message (`anolis_make_toast`). The toast draws one line, and for text with a line break
   it shows nothing at all, so `menuext.c` joins lines with ` | `. Longer text is cut off.
+  libanolis closes a toast after 1 s (`anolis_make_msg` ends with
+  `anolis_dialog_quit(toast, 1000)`), phoenix's own as well; for dsomod's toasts
+  `menuext.c` makes that 2 s plus 40 ms a character, 2.5 to 5 s, so an address or a
+  result can be read. phoenix's own toasts keep their second. Keys work while one is
+  shown.
 * It runs without a shell. The `exec` line is split at spaces, and there is no quoting.
   `LD_PRELOAD` is removed from its environment, stdin is `/dev/null`, and stdout and
   stderr both go to the toast.
@@ -356,9 +361,12 @@ of it). `nograb.so` checks for the file about once a second, from 8 s after phoe
 its first frame (also while the scope is stopped), shows it as phoenix's toast (line breaks
 become ` | `) and deletes it. A new file replaces one that has not been shown yet. Until
 0.9.0, `dsomod toast` read the wrong argument and posted nothing (exit status 2); the
-watchdog and Quick Save were not affected. In the emulator the toast was seen in copies of
-`/dev/fb0` made in the guest, with the Stock and the theme renderer, for well under a
-second before the wave area was drawn over it, too short for a QMP screenshot. The watchdog and Quick Save use it.
+watchdog and Quick Save were not affected. The watchdog and Quick Save use it.
+
+Until 0.9.0 such a toast, like phoenix's own, closed after 1 s: in copies of `/dev/fb0`
+made in the guest it was seen for about a second and then the wave area was drawn again
+where it had been. With the longer delay above, a 24-character message stayed about 3 s
+and a 67-character one about 5 s (emulator, copies about 0.3 s apart).
 
 ## How phoenix treats the items
 
@@ -376,7 +384,7 @@ items:
   key.
 * Keys pressed while a toast message was still shown sometimes did not rebuild the menu.
   phoenix then showed page 1 without any of the calls above. Wait for the toast to go
-  away.
+  away (dsomod's last 2.5 to 5 s; the tests wait 6 s).
 * Each menu key opens its own file. Utility opens `utility_menu.xml`, and Save/Recall
   opens `sr_menu.xml`. The Display key opened `utility_disp_menu.xml` in the test log. Use `NATIVE_MENU_DEBUG=1` to see which
   file a key opens before choosing the `menu =` value.

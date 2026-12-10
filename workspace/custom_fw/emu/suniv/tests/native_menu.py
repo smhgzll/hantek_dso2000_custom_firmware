@@ -187,14 +187,18 @@ def run(c):
         lg = log(c)
         ok = lg.count('/ %s: exit 0' % text) > 0 and lg.count('/ %s:' % text) > before
         check('button "%s" runs its command' % text, ok, lg.strip().splitlines()[-1])
-        time.sleep(3)                       # until its toast is gone
+        time.sleep(6)                       # until its toast is gone (2.5 to 5 s)
 
     names = [t for t, _ in items]
     has_conf = 'ENABLED' in sh(c, 'cat /etc/dsomod/network.conf 2>/dev/null')
     if 'Network' in names and has_conf:
         n = first + names.index('Network')
         fkey = 'f%d wait500' % ((n - 1) % PER_PAGE + 1)
-        enabled = lambda: sh(c, 'grep ^ENABLED= /etc/dsomod/network.conf').strip() or 'ENABLED=1'
+        def enabled():
+            # the line only: the console's echo of a wrapped command line can
+            # end up in the output
+            m = re.search(r'^ENABLED=[01]$', sh(c, 'grep ^ENABLED= /etc/dsomod/network.conf'), re.M)
+            return m.group(0) if m else 'ENABLED=1'
         was = enabled()
         # a press on a choice that is not selected only selects it (as with
         # phoenix's own); the next press changes it

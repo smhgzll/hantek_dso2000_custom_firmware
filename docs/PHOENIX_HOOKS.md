@@ -75,6 +75,7 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | `anolis_menu_set_on_options_item_selected` | menuext.c | puts the dsomod dispatcher in front of phoenix's callback | `NATIVE_MENU=0` |
 | `anolis_menu_set_item_status` | menuext.c | passes through; with `NATIVE_MENU_DEBUG=1` logs changes to dsomod items | always passes through |
 | `anolis_menu_turn_page`, `anolis_menu_turn_page_num` | menuext.c | pass through; with `NATIVE_MENU_DEBUG=1` log the page | always pass through |
+| `anolis_dialog_quit` | menuext.c | while dsomod makes a toast (`show()`), its 1000 ms delay becomes 2.5 to 5 s by the text's length | every other call passes through unchanged |
 
 The menu hooks are described in [NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md), the
 theme and graphics engine hooks in [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) and
