@@ -17,6 +17,7 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md) | The USB logic analyzer under Decode: supported analyzers, the screen, the console commands, the web page's Logic tab, how capture and decoding work, the emulator's virtual analyzer |
 | [USB_INPUT.md](USB_INPUT.md) | USB keyboards and mice on the front port: the key map, your own keys, the limits |
 | [GENCAL.md](GENCAL.md) | The signal generator's calibration: where it is stored, how the gencal package changes it |
+| [CALIBRATION.md](CALIBRATION.md) | Research: what phoenix's channel calibration covers, where it is kept (`cali.dat`, the EEPROM), what runs it, what dsomod could add |
 | [QUICK_FETCH.md](QUICK_FETCH.md) | Reading phoenix's whole waveform record: Quick Save, `dsomod wave`, the record's format |
 | [ACQUISITION.md](ACQUISITION.md) | Memory depth and sample rate, phoenix's capture loop, the dead time between captures, why there is no segmented memory in hardware |
 | [TRIGGER.md](TRIGGER.md) | phoenix's trigger types, what the FPGA's trigger cannot do, dsomod's pattern codes and Qualify |
