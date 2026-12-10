@@ -15,7 +15,9 @@ use   build/sunivN/nand.bin <- build/golden/nand.bin, for each N; an old
 
 Run it on the PC from emu/ (Pillow and mtools, as upkrun.py). The image keeps
 the default EEPROM of the machine; an instance started with EEPROM=1 uses its
-own build/sunivN/eeprom.bin.
+own build/sunivN/eeprom.bin. Its model is DSO2D15, as suniv/README.md says (the
+D models' generator for the Bode plot, Arb and the curve tracer); the dump's
+own /cache/system.inf stays as /cache/system.inf.dso2c10.
 """
 import argparse, glob, hashlib, os, shutil, subprocess, sys, time
 
@@ -110,6 +112,12 @@ def make(a):
     else:
         say('golden: the start after the install was not confirmed')
         return 1
+    sh(e, '[ -f /cache/system.inf.dso2c10 ] || cp /cache/system.inf /cache/system.inf.dso2c10; '
+          'sed -i "s/^\\(\\s*Model=\\).*/\\1DSO2D15/" /cache/system.inf; sync')
+    model = sh(e, "sed -n 's/^[[:space:]]*Model=//p' /cache/system.inf | tr -d '\\r'").split('\n')[0]
+    if model != 'DSO2D15':
+        say('golden: the model is %r, not DSO2D15' % model)
+        return 1
     ver = sh(e, 'dsomod version').split('\n')[0]
     hooks = sh(e, 'P=$(pidof phoenix | cut -d" " -f1); grep -q nograb /proc/$P/maps && echo on || echo off')
     say('golden: %s, hooks %s' % (ver, hooks))
@@ -124,7 +132,7 @@ def make(a):
     os.replace(os.path.join(GOLD, 'nand.bin.new'), os.path.join(GOLD, 'nand.bin'))
     with open(os.path.join(GOLD, 'INFO'), 'w') as f:
         f.write('made %s on instance %d\n' % (time.strftime('%Y-%m-%d %H:%M'), a.i))
-        f.write('dsomod: %s (hooks %s)\n' % (ver, hooks))
+        f.write('dsomod: %s (hooks %s), model %s\n' % (ver, hooks, model))
         for p in (knet, main):
             f.write('%s  %s\n' % (md5(p), os.path.basename(p)))
     say('golden: build/golden/nand.bin')

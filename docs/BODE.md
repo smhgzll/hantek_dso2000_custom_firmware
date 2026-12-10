@@ -7,7 +7,8 @@ phase (degrees) of CH2 against CH1 in the wave area.
 Status: **tested in the suniv emulator with phoenix 20250418, against a modelled RC
 low-pass. Not yet tested on a real scope.** It needs the signal generator, so it is for
 the D models (DSO2D10, DSO2D15) only. The C models have no Wave Gen menu, so the items do
-not appear there.
+not appear there, and `dsomod bode` refuses at once ("the DSO2C10 has no signal
+generator"; [COMPATIBILITY.md](COMPATIBILITY.md#features-by-model)).
 
 Code: [`bode.c`](../workspace/custom_fw/src/dsomod/bode.c). It reads the record the same
 way Quick Fetch does ([QUICK_FETCH.md](QUICK_FETCH.md), `wave.c`) and draws through the

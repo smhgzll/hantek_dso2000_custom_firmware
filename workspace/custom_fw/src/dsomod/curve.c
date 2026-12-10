@@ -553,6 +553,12 @@ static int job(int fixed_r, int count, int bg, const char *out)
 static int start(void)
 {
     if (curve_alive()) { puts("Curve tracer: on"); return 0; }
+    char model[32];
+    if (model_no_gen(model, sizeof model)) {
+        state_write(0, 0);
+        printf("Curve tracer: the %s has no signal generator (D models only)\n", model);
+        return 1;
+    }
     if (bode_busy()) { state_write(0, 0); puts("Curve tracer: a Bode sweep is running"); return 1; }
     if (!scpi_available()) { state_write(0, 0); puts("Curve tracer: phoenix's SCPI hook is not running"); return 1; }
     bode_hide();                                 /* (its plot: the graph panel is ours now) */
@@ -660,6 +666,8 @@ int cmd_curve(int argc, char **argv)
             else { fprintf(stderr, "curve run: unknown %s\n", argv[i]); return 2; }
         }
         if (r && r < 1) { fprintf(stderr, "curve run: -r OHMS\n"); return 2; }
+        char model[32];
+        if (model_no_gen(model, sizeof model)) { fprintf(stderr, "curve: the %s has no signal generator\n", model); return 1; }
         if (!bg && bode_busy()) { fprintf(stderr, "curve: a Bode sweep is running\n"); return 1; }
         if (!bg) bode_hide();
         return job(r, bg ? 0 : count, bg, out);

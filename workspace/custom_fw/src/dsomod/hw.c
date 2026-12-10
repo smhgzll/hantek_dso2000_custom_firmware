@@ -74,6 +74,14 @@ int sysinf_get(const char *key, char *out, size_t len)
     return -1;
 }
 
+/* phoenix takes the model from the same line: on a C model the Wave Gen
+ * key says "Signal source not supported" (docs/COMPATIBILITY.md) */
+int model_no_gen(char *model, size_t len)
+{
+    if (sysinf_get("Model", model, len) || !model[0]) { snprintf(model, len, "unknown model"); return 0; }
+    return strstr(model, "2C") != NULL;
+}
+
 /* 24C02-style EEPROM on i2c-0 @0x50 (holds model/serial/calibration).
  * Layout seen on a DSO2D15: model at 0 ("DSO2D15"), serial number at 8,
  * the rest calibration. */

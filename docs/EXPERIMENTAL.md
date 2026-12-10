@@ -223,7 +223,8 @@ SDR row follows each record), a squelch, noise reduction, digital modes.
 
 ## Curve tracer
 
-Feature `CURVE`, D models (it needs the signal generator). **Wave Gen → Curve Tracer**
+Feature `CURVE`, D models (it needs the signal generator; on a C model `dsomod curve`
+refuses at once). **Wave Gen → Curve Tracer**
 (page 4) draws the current through a part against the voltage across it, in the wave
 area, live. It is meant for diodes, LEDs, Zener diodes below the generator's voltage,
 transistor junctions and resistors.

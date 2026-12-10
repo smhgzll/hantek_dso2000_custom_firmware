@@ -552,6 +552,8 @@ static int start(void)
         puts(s.shown ? "Bode: a sweep is running" : "Bode: the last sweep is still stopping, try again");
         return 0;
     }
+    char model[32];
+    if (model_no_gen(model, sizeof model)) { printf("Bode: the %s has no signal generator (D models only)\n", model); return 1; }
     if (!scpi_available()) { puts("Bode: phoenix's SCPI hook is not running"); return 1; }
     if (curve_busy()) { puts("Bode: the curve tracer is on (Wave Gen > Curve Tracer)"); return 1; }
     char self[256] = "/usr/bin/dsomod";
@@ -662,6 +664,8 @@ int cmd_bode(int argc, char **argv)
             fprintf(stderr, "bode run: want 1 <= F1 < F2 <= 25 MHz, 1-50 points per decade\n");
             return 2;
         }
+        char model[32];
+        if (model_no_gen(model, sizeof model)) { fprintf(stderr, "bode: the %s has no signal generator\n", model); return 1; }
         g_fg = !bg;
         if (!bg && curve_busy()) { fprintf(stderr, "bode: the curve tracer is on\n"); return 1; }
         return sweep(f1, f2, ppd, bg);

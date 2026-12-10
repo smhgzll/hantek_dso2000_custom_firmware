@@ -12,7 +12,9 @@ Wave Gen → Recall. dsomod fills a slot from the scope itself:
 * from the web page, a wave drawn and edited in the browser ([below](#web-editor)).
 
 Status: **tested in the suniv emulator with phoenix 20250418. Not yet tested on a real
-scope.** D models only (DSO2D10, DSO2D15); the C models have no generator.
+scope.** D models only (DSO2D10, DSO2D15); the C models have no generator, and a slot
+write there (menu, `dsomod arb`, web page) is refused at once
+([COMPATIBILITY.md](COMPATIBILITY.md#features-by-model)).
 
 Code: [`arb.c`](../workspace/custom_fw/src/dsomod/arb.c). The SCPI command that fills a
 slot goes through nograb.so, which checks it first

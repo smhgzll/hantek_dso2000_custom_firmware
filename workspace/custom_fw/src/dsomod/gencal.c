@@ -99,7 +99,7 @@ static int format_text(double a, double b, char out[17])
 static int has_generator(char *model, size_t n)
 {
     if (sysinf_get("Model", model, n)) snprintf(model, n, "unknown model");
-    return strstr(model, "2D") != NULL;
+    return strstr(model, "2D") != NULL;           /* (writes the EEPROM: a D model for sure) */
 }
 
 static int show(int brief)

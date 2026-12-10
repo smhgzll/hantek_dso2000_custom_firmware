@@ -600,6 +600,11 @@ static int slot_write(int slot, const int16_t *s, const char *shape, const char 
 {
     char a[64], want[8];
     snprintf(want, sizeof want, "ARB%d", slot);
+    char model[32];
+    if (model_no_gen(model, sizeof model)) {
+        snprintf(msg, mn, "%s: the %s has no signal generator (D models only)", want, model);
+        return -1;
+    }
     if (bode_busy()) { snprintf(msg, mn, "%s: a Bode sweep is using the generator", want); return -1; }
     int rc = ask("#CAPS", a, sizeof a);
     if (rc) { snprintf(msg, mn, "%s: %s", want, scpi_strerror(rc)); return -1; }

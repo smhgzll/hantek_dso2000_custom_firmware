@@ -7,13 +7,71 @@ scripts can read ([`scripts/release_files.sh`](../workspace/custom_fw/scripts/re
 
 | Model | Supported | Tested on a real scope |
 |---|---|---|
-| DSO2C10 | yes | no; the emulator models a DSO2C10 |
+| DSO2C10 | yes | no |
 | DSO2C15 | yes | no |
 | DSO2D10 | yes | no |
 | DSO2D15 | yes | yes, one unit (PCB 003.002.001) |
 
 All four use the same firmware (Hantek's family name `dso3kb`). The D models have the
-signal generator, so generator features will only work on them.
+signal generator, so generator features will only work on them. phoenix and dsomod take
+the model from the `Model=` line of `/cache/system.inf`, so the emulator can run as any of
+the four.
+
+## Features by model
+
+| Feature | DSO2C10, DSO2C15 | DSO2D10, DSO2D15 | Decided by |
+|---|---|---|---|
+| Everything that does not use the generator: hooks, menu items, themes, network, logger, Harmonics, spectrum analyzer, logic analyzer, experimental features | yes | yes | the same phoenix and FPGA bitstream on all four |
+| Bode plot, curve tracer, Arb slots (menus, `dsomod bode`, `dsomod curve`, `dsomod arb`, the web page's Arb tab) | refused at once: "the DSO2C10 has no signal generator (D models only)" | yes | `Model=`. phoenix builds no Wave Gen menu on the C models (its key says "Signal source not supported"), so their items do not show there |
+| Generator calibration (`dsomod gencal`) | refused | yes | `Model=` |
+| Spectrum analyzer's tracking generator | refused: use an external generator | yes | `Model=` |
+| Spectrum analyzer's nominal bandwidth | 100 MHz (2C10), 150 MHz (2C15) | 100 MHz (2D10), 150 MHz (2D15) | `Model=` (Hantek's data) |
+| Packages | yes | yes | the package check takes these four names, nothing else |
+
+A `Model=` that cannot be read does not stop Bode, the curve tracer or Arb (phoenix then
+decides); `gencal` writes the EEPROM, so it wants a D model for sure.
+
+**Tested in the emulator** (2026-12-11, `emu/suniv/tests/models.py`, 39 of 39 checks): for
+each of the four names in turn, phoenix with nograb.so and no hook left stock, dsomod's
+items in phoenix's menus, the package check, phoenix's Wave Gen key (a generator menu on
+the D models only), Bode and the curve tracer started and stopped on the D models and
+refused on the C models, an Arb write refused on the C models, gencal. The emulated board
+is the same for all four; the bandwidth and the generator's output on a real scope are the
+hardware's ([HARDWARE_TEST_PLAN.md](HARDWARE_TEST_PLAN.md)).
+
+```sh
+podman exec dsomod-suniv python3 suniv/tests/models.py      # from custom_fw/emu
+```
+
+## Everything on at once
+
+`emu/suniv/tests/all_on.py` turns on every experimental feature (AUDIO, SDR, CURVE,
+SEGMENTS, TV, EXT, PLUGINS, SPECTRUM, MQTT) and Renderer dsomod, restarts phoenix, starts
+the spectrum analyzer (CH1), Math → Harmonics (CH1), an overlay text and, with a USB stick
+in, the logger. With all of that running it checks phoenix's own functions:
+
+* phoenix runs with nograb.so, no hook left stock, dsomod's items loaded (64);
+* each of phoenix's menu keys builds its menu: Trigger, Save/Recall, Acquire, Display,
+  Horizontal, Decode, Utility, Math, Measure, Cursor, CH1, CH2;
+* Time/Div: while the spectrum is shown it changes the span (the spectrum analyzer takes
+  the knobs, [SPECTRUM_ARCHITECTURE.md](SPECTRUM_ARCHITECTURE.md)); with the spectrum off
+  it changes phoenix's timebase, and back; then the spectrum goes on again;
+* Run/Stop stops and runs again (`:RUNning?`);
+* the spectrum job and Harmonics still run, phoenix was not restarted, no OOM kill or
+  segfault in the kernel log, memory left.
+
+Then every setting is put back (the settings files checked with md5).
+
+**Tested in the emulator** (2026-12-11, instance as DSO2C10, no USB stick, so no logger):
+all checks passed. With all of it on, `dsomod bench now 20` gave phoenix 66.7 % of the
+CPU (user 30.4 %), VmRSS 18 412 KB (16 524 KB with Renderer dsomod alone), traces at
+3.8 frames a second (6.5 to 6.9 without the spectrum analyzer and Harmonics), paints of
+33 ms on average, and 28 MB of memory available. The generator features are covered by
+`models.py` on the D models; the network side (web page, SSH) was not part of this test.
+
+```sh
+podman exec dsomod-suniv python3 suniv/tests/all_on.py      # from custom_fw/emu
+```
 
 ## Scope firmware
 

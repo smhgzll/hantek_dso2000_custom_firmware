@@ -60,7 +60,7 @@ These come before the first install on a real scope. The rows refer to
 | 2.1 | **Done.** Emulator and regression gaps: rebuild the shared emulator, menu tests at low load, the menu-state test, the logger with a USB stick, a current image for every emulator instance, the logic analyzer's test vectors |
 | 2.2 | **Done.** Graphics problems: ~~the compact layout after a renderer switch needs a restart~~ (done: the status bar follows Display > Renderer at once); ~~phoenix paints over toasts too soon~~ (done: dsomod's toasts stay 2.5 to 5 s); ~~a fast path for rounded boxes~~ (done: the same pixels, 2.9 to 4.2 times faster, `make test-gfx`) |
 | 2.3 | **Done** in the emulator. Benchmarks: the spectrum analyzer, and the graphics engine's CPU time and memory (relative in the emulator; real values *scope*): `dsomod bench`, results in [BENCHMARKS.md](BENCHMARKS.md#emulator-suniv-qemu); the real scope's in 2.6 |
-| 2.4 | Compatibility: every feature checked against the four models and against phoenix's own functions, with all features on at the same time |
+| 2.4 | **Done** in the emulator. Compatibility: every feature checked against the four models and against phoenix's own functions, with all features on at the same time: `models.py`, `all_on.py`, [COMPATIBILITY.md](COMPATIBILITY.md#features-by-model); on real scopes in 2.6 |
 | 2.5 | Calibration: find out what phoenix's calibration covers and how it is stored, then a better calibration system: checks against a reference, frequency-dependent amplitude correction for the spectrum analyzer, the generator. Separate package, never automatic (rule 5) |
 | 2.6 | The [hardware test plan](HARDWARE_TEST_PLAN.md) on a real scope (*scope*, the owner's decision) |
 

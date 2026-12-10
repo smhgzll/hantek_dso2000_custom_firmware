@@ -105,6 +105,9 @@ int  eeprom_write(const char *bus, int addr, const unsigned char *img, int len, 
 int  read_file(const char *path, char *buf, size_t len);
 uint32_t zcrc32(uint32_t crc, const uint8_t *p, size_t n);   /* zlib's crc32 (kflash.c) */
 int  sysinf_get(const char *key, char *out, size_t len);
+/* 1: Model= names a C model (DSO2C10, DSO2C15), which has no signal
+ * generator; 0 for the D models and when the model cannot be read */
+int  model_no_gen(char *model, size_t len);
 void klog(const char *fmt, ...);
 /* pkgguard.c: one package or recovery command at a time, board checks
  * (docs/RECOVERY.md B9, B14, B15) */

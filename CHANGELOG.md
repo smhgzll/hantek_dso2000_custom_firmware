@@ -321,6 +321,9 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   Stock and dsomod, one `KEY=VALUE` line per run; the renderer is put back after.
   nograb.so writes `/tmp/dsomod-ui.stats` (phoenix's window paints with dsomod's hooks
   inside them, both renderers). See [docs/BENCHMARKS.md](docs/BENCHMARKS.md#dsomod-bench).
+* Emulator tests `suniv/tests/models.py` (dsomod as DSO2C10, DSO2C15, DSO2D10 and DSO2D15
+  in turn) and `suniv/tests/all_on.py` (phoenix's own menus, knobs and Run/Stop with every
+  feature on at once). See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#features-by-model).
 
 ### Changed
 
@@ -330,8 +333,15 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   per-pixel versions on 200,000 random boxes. See
   [docs/GRAPHICS_BENCHMARKS.md](docs/GRAPHICS_BENCHMARKS.md#rounded-boxes).
 
+* On a DSO2C10 or DSO2C15 the Bode plot, the curve tracer and an Arb slot write (menu,
+  console, web page) are refused at once: "the DSO2C10 has no signal generator (D models
+  only)". Before, nothing checked the model there. See
+  [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#features-by-model).
+
 ### Fixed
 
+* Emulator: `suniv/golden.py` made images that ran as the dump's DSO2C10, so the generator
+  features had no generator there. It now sets DSO2D15, as `suniv/README.md` describes.
 * A power cut that left phoenix's start script cut short could keep phoenix from
   starting: the start check took any script that still named phoenix. It now wants the
   line that starts phoenix and a script that parses, and puts the stock one back

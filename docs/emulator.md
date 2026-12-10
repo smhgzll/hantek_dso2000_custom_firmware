@@ -232,7 +232,13 @@ python3 -I suniv/golden.py use 2 3 4            # build/suniv{2,3,4}/nand.bin <-
 `make` starts a fresh copy of the stock dump as instance 12, installs
 `dso3kb_dsomod_kernel_net.upk` and then the main package through the Update menu
 (`upkrun.py`), waits until dsomod confirms the next start, and keeps the flash as
-`build/golden/nand.bin`; `build/golden/INFO` names the packages and the dsomod version.
+`build/golden/nand.bin`; `build/golden/INFO` names the packages, the dsomod version and
+the model. The dump is a DSO2C10's; `make` sets the model to DSO2D15, as
+[suniv/README.md](../workspace/custom_fw/emu/suniv/README.md) describes, so that the
+generator features can be tested (the dump's own file stays as
+`/cache/system.inf.dso2c10`). Images made before 2026-12-11 run as DSO2C10: set `Model=` as
+the README shows, or make the image again. `suniv/tests/models.py` runs as each of the four
+models in turn ([COMPATIBILITY.md](COMPATIBILITY.md#features-by-model)).
 `use` keeps an instance's old image as `nand.bin.prev` and refuses an instance that runs.
 An instance started with `EEPROM=1` keeps its own `eeprom.bin`.
 
