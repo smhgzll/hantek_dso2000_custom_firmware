@@ -188,8 +188,9 @@ From the *review*'s teardown of a DSO2D10 (board DSO2015_V1.7, 2021-01-14) and t
 
 * **The two large chips:** one has its marking ground off, the other is marked
   `LEMONTREE 2090`; neither marking has public data. `LEMONTREE 2090` is most likely the
-  FPGA, a Gowin GW2AR-18 with 64 Mbit of memory in the package, and the other the ADC
-  (inferred; the evidence is in
+  FPGA, a Gowin GW2AR-18 with 64 Mbit of memory in the package, and the other the ADC.
+  Both are 144-pin QFPs, which rules out the ADC08D500 guessed on the forum (128 pins);
+  an e2v AT84AD004 or a part with its pinout fits best (inferred; the evidence is in
   [FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)). Grinding a marking
   off hides the part; it does not protect the bitstream, which is a file on the flash.
   dsomod never changes or redistributes it.

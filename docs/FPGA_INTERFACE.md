@@ -78,21 +78,56 @@ the package** (inferred):
   [schematics thread](https://www.eevblog.com/forum/testgear/hantek-dso2xxx-schematics/msg4250503/)).
   Gowin lists the GW2AR-18 with 64 Mbit PSRAM in a 144-pin package (EQ144P).
 
-**The chip with the ground-off marking is the ADC** (inferred): in the owners' photos the
-input amplifiers lead straight into it. Its part is not known. Guesses on EEVblog: TI's
-ADC08D500 (described there as two 8-bit converters of 500 MSa/s that can be interleaved
-into one of 1 GSa/s),
-from the last digits of a marking that was partly readable and from one owner's sample
-spacing at 1 GSa/s with one channel on. Other 8-bit ADCs with 1 GSa/s on one channel and
-500 MSa/s on two would act the same, so the scope's behaviour alone does not decide it.
-phoenix sends nothing to the ADC (its ADC set-up routines reach no device, see
-[Self test](#self-test)), so the FPGA or fixed pins set it up (inferred).
+**The chip with the ground-off marking (U38) is the ADC** (inferred): in the owners' photos
+the input amplifiers lead straight into it. Its part is not known, but its pin count rules
+some out. In a photo of a DSO2D10 board published with the review in
+[STOCK_ISSUES.md](STOCK_ISSUES.md#sources), both chips have 36 leads on each side at the
+same pitch (counted from the brightness along each row of leads, 2026-12-11): two 144-pin
+QFPs of the same size. Next to `LEMONTREE 2090` the board has test points marked TDO, TDI,
+TCK and TMS, a JTAG port, which an FPGA has.
 
-Neither is a custom ASIC as far as can be seen: the FPGA is loaded from a file at every
-boot, and the other chip sits where the ADC must be (inferred). Grinding the marking off
-hides the part number only. A sharp photo of both chips (pins counted, the marking under
-light from the side) or the bitstream's I/O use (see [The bitstream](#the-bitstream): the
-pins the ADC's data arrives on, and whether the in-package memory is used) could settle it.
+| Candidate | Package (its data sheet) | 1 GSa/s on one channel | Fits |
+|---|---|---|---|
+| TI ADC08D500, the guess on EEVblog | 128-lead HLQFP, 32 leads a side | yes, the two converters interleaved | no: 128 pins |
+| Analog Devices HMCAD1511 | 48-pin QFN, 7 × 7 mm | yes, four cores interleaved | no: 48 pins |
+| TI ADC08DL502 | 144-lead LQFP | no: dual 500 MSa/s, one clock input for both converters, no interleaved mode in its data sheet | pins yes, rate no (inferred) |
+| e2v (Teledyne) AT84AD004 | LQFP-144, 20 × 20 mm, 0.5 mm pitch | yes, "interlaced" 1 Gsps; dual 500 Msps; 1:2 demultiplexed LVDS outputs; digital oscilloscopes among its uses | yes |
+
+So the best fit known to us is an AT84AD004 or a part made to the same pinout (inferred; a
+part we do not know is just as possible). The forum's ADC08D500 does not fit the package.
+
+**phoenix carries a driver for a different ADC, the HMCAD1511, but does not use it.** The
+words built by `0xc3114`, `0xc31a4`, `0xc31e8`, `0xc28a8`, `0xc2c60`, `0xc2cec` and `0xc2d80`
+match the HMCAD1511 data sheet (v04.1015) bit for bit (code and data sheet):
+
+| Word | phoenix | HMCAD1511 |
+|---|---|---|
+| frame | 24 bits: register in bits 23-16, 16 data bits | 24-bit words, A7–A0 then D15–D0 |
+| 0x25 | bits 4, 5, 6 for modes 2, 3, 1 | `single_custom_pat`, `dual_custom_pat`, `en_ramp` |
+| 0x26, 0x27 | an 8-bit value in bits 15-8; the self test uses 0x55 and 0xAA with mode 3 | `bits_custom1`, `bits_custom2`: the two codes the output toggles between |
+| 0x2B bits 11-8 | a code from a table of 13 (0–12) or 14 (0–13) | `cgain1_ch1`, coarse gain in one-channel mode: 13 steps of 1 dB, or 14 x-steps (1 to 50) |
+| 0x33 bit 0 | set before the 14-step table is used | `cgain_cfg`: 1 selects the x-steps |
+| 0x34–0x37 | eight 7-bit values, two per register at bits 6-0 and 14-8 | `fgain_branch1` to `fgain_branch8`, the fine gain of the eight interleaved branches |
+
+Every one of these words goes to `frontend_write_relay_word` (`0xc3580`) with the channel
+number 0 or 1, and that function sends only for number 3 (W 0x7a, the front-end word): none
+of them reaches the FPGA. The gain functions have no caller, and the pattern functions are
+called only by the self test, which has none either (code). The driver most likely comes
+from another Hantek scope built on the HMCAD1511, with which phoenix shares its code
+(inferred; its four-channel code paths point the same way).
+
+So on this scope phoenix sends nothing to the ADC: whatever set-up it needs comes from the
+FPGA's own logic or from fixed pins (inferred). If the FPGA programs it, the commands are in
+the bitstream. They could be looked for after the bitstream is unpacked
+([The bitstream](#the-bitstream)): the pins that lead to U38's serial port, and the logic or
+block RAM that drives them. The AT84AD004's 3-wire port takes 19-bit words (3 address
+bits, 16 data bits; its register 100 has the fixed bits 1000010000 in D15–D6, from its data
+sheet), which would be a fingerprint. A search of the raw bitstream file for such constants
+would not be reliable: the logic is spread over the configuration frames (inferred).
+
+Neither chip is a custom ASIC as far as can be seen: the FPGA is loaded from a file at every
+boot, and U38 sits where the ADC must be (inferred). Grinding the marking off hides the
+part number only.
 
 ## Boot: loading the bitstream
 
@@ -556,7 +591,9 @@ R 0x11, "fpga ok"), R 0x0d bit 6 ("adc pll ok"), R 0x0d bit 11 ("fpga pll ok"), 
 test (`0xb7850`): it writes test patterns 0x55 and 0xaa for the ADC, resets W 0x40 to W 0x4b,
 starts a capture, waits up to 10 s for data, and expects the extremes near 0xaa and 0x55. The
 pattern writes go to a routine that only acts on device number 3 and are sent with 0 and 1, so
-they reach nothing (code); on a real scope this test would most likely fail (inferred).
+they reach nothing (code); on a real scope this test would most likely fail (inferred). The
+words are an HMCAD1511's "dual custom pattern" set-up, not this scope's ADC
+([Which chip is which](#which-chip-is-which-inferred)).
 
 ### Defects in phoenix's FPGA layer
 
@@ -570,7 +607,8 @@ All from the code; their effect on a real scope is unknown.
   (no effect on two channels).
 - **Burst** (`0x75a48`) writes 1 999 999 999 as the burst count; W 0x4f is 16 bits, so 0x93ff
   is sent.
-- **ADC set-up** (`0xc3114`, `0xc31a4`, `0xc31e8`) sends nothing (see Self test).
+- **ADC set-up** (`0xc3114`, `0xc31a4`, `0xc31e8`, and the gain words `0xc2c60` to `0xc2d80`)
+  sends nothing (see Self test); the words are for an HMCAD1511.
 - **Configuration driver**: a missing bitstream file makes the kernel use a null pointer (see
   [spi-fpga-tn652.ko](#spi-fpga-tn652ko)).
 
