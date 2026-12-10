@@ -311,6 +311,10 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   fresh copy of the stock dump through the Update menu and copies that image to every
   instance; `suniv/tools/upkrun.py` installs one package through the Update menu. See
   [docs/emulator.md](docs/emulator.md#one-current-image-for-every-instance).
+* Emulator test `suniv/tests/logger_usb.py`: the measurement logger with a USB stick (rows,
+  a new file when the measurements change, the stop when the stick is pulled). See
+  [docs/LOGGER.md](docs/LOGGER.md#test). `native_menu.py` presses the Network item up to
+  three times when the emulated panel loses a press.
 
 ### Fixed
 

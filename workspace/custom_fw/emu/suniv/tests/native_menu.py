@@ -130,11 +130,13 @@ def wait_for(c, cond, timeout):
 
 def press_until_run(c, fkey, runs, tries):
     """press `fkey` until the log shows one more Network run (each run logs
-    "/ Network = v: exit n"); a key the emulated panel drops leaves no line, so
-    one more press is allowed. Returns the number of presses."""
+    "/ Network = v: exit n"); a key the emulated panel drops leaves no line
+    (seen twice in a row under host load), so more presses are allowed; 10 s
+    each, so a slow run is not taken for a dropped key. Returns the number of
+    presses."""
     for i in range(1, tries + 1):
         key(fkey)
-        if wait_for(c, lambda lg: lg.count('/ Network =') > runs, 6):
+        if wait_for(c, lambda lg: lg.count('/ Network =') > runs, 10):
             time.sleep(1)                   # the command ends before the log line
             return i
     return tries
@@ -204,11 +206,11 @@ def run(c):
             presses = 1                             # it was selected already
             time.sleep(1)
         else:
-            presses = 1 + press_until_run(c, fkey, runs, 2)
+            presses = 1 + press_until_run(c, fkey, runs, 3)
         now = enabled()
         check('Network choice switches the setting', now != was,
               '%s -> %s, %d press(es)' % (was, now, presses))
-        presses = press_until_run(c, fkey, log(c).count('/ Network ='), 2)  # still selected
+        presses = press_until_run(c, fkey, log(c).count('/ Network ='), 3)  # still selected
         back = enabled()
         check('Network choice switches back', back == was, '%s, %d press(es)' % (back, presses))
         if back != was:                              # put the setting back

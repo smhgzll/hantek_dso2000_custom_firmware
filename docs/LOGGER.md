@@ -78,6 +78,26 @@ attempt then works. The check runs every second, whatever the interval. This was
 in the emulator with `sunivctl.py usb-unplug`, with rows every 60 s: the logger stopped
 within 2 s and the stick was unmounted.
 
+## Test
+
+In the suniv emulator started with `USB=1` ([emulator.md](emulator.md)), with dsomod
+installed:
+
+```bash
+cd workspace/custom_fw/emu
+podman exec dsomod-suniv python3 suniv/tests/logger_usb.py
+```
+
+It adds CH1 Vpp to the screen over SCPI and logs a row every second: a new
+`dsomod_log_NNN.csv` on the stick, whose header names the measurement and whose rows have
+every column, a second apart. Turned off, the file holds the rows the logger counted. CH2
+Vpp added while it runs gives a new file with both columns. With rows every 60 s it pulls
+the stick: the logger stops with "USB stick removed", the stick is unmounted, and it is
+mounted again when put back. It removes its files and puts Log Every back; CH1 and CH2 Vpp
+stay on the screen. Last run (2026-12-10, the current emulator image): 14 of 14 checks,
+the stop 2 s after the pull. The emulator's USB stick is not a real one; on a scope, try
+a pull by hand before relying on it.
+
 ## Console
 
 ```text

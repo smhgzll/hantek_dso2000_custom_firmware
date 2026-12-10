@@ -468,5 +468,16 @@ message is taken. Each step waits for the shim's `state: ...` log line. Keys are
 300 ms (`KEY_HOLD`): with the host busy, phoenix lost the panel's 100 ms presses now and
 then, in this test and in `apps_menu.py`.
 
+The Network parts need `/etc/dsomod/network.conf`, which a fresh install does not have;
+the tests skip them without it. Make it the way a user does, with `dsomod-net import` and a
+`dsomod_wifi.txt` (`MODE=client` is enough in the emulator). `native_menu.py` presses the
+Network item until the menu log shows a run, up to three times (10 s each): with the host
+busy, presses on it were lost in both runs of 2026-12-10 (two in a row in one of them).
+
+Last run (2026-12-10, emulator instance 3 with the current image from
+[emulator.md](emulator.md#one-current-image-for-every-instance), host load 1.3 to 4.9):
+`native_menu.py` 13 of 13 checks, `apps_menu.py` all checks, `menu_state.py` 10 of 10, the
+Network parts included.
+
 The tests put the settings back at the end. On a real scope, check the same things by hand
 before trusting an item. The emulator does not prove that the real panel behaves the same.
