@@ -1,0 +1,215 @@
+# Problems reported with the stock firmware
+
+Reviewers and owners have reported many problems with Hantek's own software for the DSO2000
+scopes. This page lists them, checks each one against phoenix 20250418 (the version dsomod
+installs), and says what dsomod does or could do about it. Problems in dsomod itself are in
+[KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+
+Most reports are from 2021 and 2022, on much older software. "20250418" below means what
+phoenix 20250418's code shows, or what it did in the emulator. The emulator runs phoenix's
+real code, so a menu or logic fault shows there, but its FPGA, ADC, generator and timing are
+models: an emulator result is not a hardware result.
+
+## Sources
+
+Read on 2026-12-11.
+
+* **Kerry Wong's review of a DSO2D10** (video, 2021), through a written summary on
+  dianyuan.com: [Feiduo Academy, "Actual measurement with a 100 MHz oscilloscope: amplitude
+  drops by half at 200 MHz"](https://www.dianyuan.com/eestar/article-13546.html) (Chinese,
+  read as an English translation). Marked *review* below.
+* **EEVblog forum** threads, marked *forum* with the year:
+  [Hantek DSO2000 master thread](https://www.eevblog.com/forum/testgear/hantek-dso2x1x-models-master-thread/),
+  [New Hantek DSO2X1X models?](https://www.eevblog.com/forum/testgear/new-hantek-dso2x1x-models/),
+  [firmware updates and best use practices](https://www.eevblog.com/forum/testgear/hantek-dso2x1x-firmware-updates-and-best-use-practices/),
+  [Does anyone have a Hantek DSO2D15?](https://www.eevblog.com/forum/testgear/does-anyone-have-a-hantek-dso2d15/),
+  [Hacking the DSO2X1X](https://www.eevblog.com/forum/testgear/hacking-the-dso2x1x/),
+  [My experience review: Hantek DSO2D10](https://eevblog.com/forum/testgear/my-experience-review-hantek-dso2d10),
+  [Is my Hantek DSO2C10 bad/inaccurate?](https://eevblog.com/forum/testgear/is-my-hantek-dso2c10-badinaccurate).
+  Not every page of the long threads was read. Single reports that nobody confirmed are
+  marked *one report*.
+
+The DSO2C10, 2C15, 2D10 and 2D15 run the same software; the D models add the generator.
+
+## Summary
+
+| Area | Problem | 20250418 | dsomod |
+|---|---|---|---|
+| Trigger | the level moves with the V/div | the level keeps its place on screen, its value in volts changes (emulator) | option to keep it in volts, roadmap 2.7 |
+| Trigger | poor locking at small V/div | the band is 0.6 to 1 division there (code, emulator) | roadmap 2.7 |
+| Trigger | the trace jitters sideways | the trigger is placed to the sample only (code) | roadmap 2.7 |
+| Decode | the memory depth drops to 4K | yes (emulator) | research: decode the whole record |
+| Generator | uploaded waveforms are lost at power-off | kept in files (emulator) | `Arb Slot` menu, web Arb editor |
+| Files | the file browser reaches the whole system | no (code) | — |
+| Measure | freeze with both channels off | no (emulator) | — |
+| Knobs | lockups when knobs turn fast | not in the emulator | *scope* test |
+
+The sections below have the details and the rest of the reports.
+
+## Trigger
+
+### The level moves when the V/div changes
+
+*review* (2021): every V/div change dropped the trigger level to the bottom of the screen,
+and the trace became unstable. *forum* (2022, a DSO2D15 with FPGA 3202, probe and channel
+at 10X): the level fell when the V/div changed. Hantek answered the owner that this is the
+design: the level value follows the V/div step, and the level marker stays within the
+screen. A later update from Hantek fixed it for that owner; its version was not named.
+
+**20250418 (emulator, 2026-12-11):** CH1 offset 0, level set to 20 mV at 20 mV/div (one
+division above the middle). Then the V/div was changed to 50 mV, 10 mV, 500 mV and back to
+20 mV, without touching the level:
+
+| V/div | `:TRIGger:EDGe:LEVel?` | W 0x13 / 0x14 (CH1's level codes) |
+|---|---|---|
+| 20 mV | 20 mV | `0x998a` / `0xa899` |
+| 50 mV | 50 mV | the same |
+| 10 mV | 10 mV | the same |
+| 500 mV | 500 mV | the same |
+| 20 mV | 20 mV | the same |
+
+The level no longer drops to the bottom. It keeps its place on the screen (the same codes,
+one division up), so its value in volts changes with every step. phoenix does not write
+the band again either ([TRIGGER.md](TRIGGER.md#the-hysteresis)).
+
+What follows (inferred): a signal that becomes smaller on screen after a V/div change can
+end up below a level that stayed one division up. It then does not trigger, Auto sweep
+free-runs, and the trace wanders until the level is moved or Auto Set puts it in the
+middle. That fits the owner's report in roadmap goal 2.7.
+
+**dsomod:** an option to keep the level in volts across V/div changes
+([TRIGGER.md](TRIGGER.md#what-dsomod-could-change)). Not built.
+
+### Poor locking at small V/div
+
+*forum* (2022, several owners): the trigger works badly below 50 mV/div (1X) or 500 mV/div
+(10X); spikes and noise at low V/div. One suggestion was to set the level a little away
+from the bottom limit that Auto Set had left.
+
+**20250418 (code):** the band around the level is 25 codes (one division) at 2 mV/div and
+15 codes (0.6 division) from 5 to 50 mV/div. It is set when the level is written, from the
+V/div of that moment. A signal smaller than the band never triggers in the emulator's model
+([TRIGGER.md](TRIGGER.md#the-hysteresis)).
+
+**dsomod:** roadmap goal 2.7. A test that needs no dsomod is in
+[TRIGGER.md](TRIGGER.md#a-test-on-the-real-scope).
+
+### The trace jitters sideways
+
+*review*: the jitter of the trace on screen comes from the scope, not from the generator
+that fed it.
+
+**20250418 (code):** the FPGA reports the trigger to the sample, and nothing places it
+between samples, so each frame can sit up to a sample away from the last (inferred; not
+measured) ([TRIGGER.md](TRIGGER.md#horizontal-jitter)).
+
+**dsomod:** roadmap goal 2.7, sub-sample alignment in dsomod's renderer, once a real scope
+shows how large the jitter is.
+
+### Other trigger reports
+
+| Report | 20250418 | dsomod |
+|---|---|---|
+| *forum* (2022): software 20201118 triggers well before the level | not checked; only that version was named | — |
+| *forum*: the EXT input takes 3.3 V logic levels only | hardware (*one report*) | — |
+| *review*: an AM signal's envelope is not steady on screen | expected when triggering on a modulated signal | — |
+
+## Time base, zoom and display
+
+| Report | 20250418 | dsomod |
+|---|---|---|
+| *review*: the time base knob reacts more slowly at large time bases | phoenix drops a knob step that comes within about 100 ms of the last one, and steps that come while it switches the time base (found in the emulator when the web page's keys were built; noted in `web.c`). That fits (inferred); what it waits for at large time bases is not known | — |
+| *forum* (2021): lockups when the controls are used quickly, for example the time base knob spun fast or ranges switched quickly; an unofficial build of 2021-05 was better | not in the emulator (2026-12-11): 40 steps of each knob written at once, then steps 10, 30 and 60 ms apart on the time base and CH1's V/div. phoenix kept answering and was not restarted; it dropped steps. The emulator's timing is not the scope's | a *scope* test; the watchdog restarts phoenix when its main thread stops for 60 s ([RECOVERY.md](RECOVERY.md#the-watchdogs)) |
+| *forum* (2022): the zoom window cannot be moved left past the trigger point (software from 2021-02 on; 2021-01-05 was fine) | not checked | — |
+| *forum* (2022): zoom with Track cursors froze the scope (software 20220105); Hantek sent an update | not checked | — |
+| *forum* (2022): a 10 MHz signal looks wrong below 20 µs/div | aliasing: at slow time bases with a short record the sample rate falls below the signal's. The default memory depth is 4K (*review*) | idea: warn when the measured frequency is near half the sample rate |
+| *forum* (2021–2022): noise or a moving signal on CH1 at 400K points and more, worse when warm; an FPGA update for spikes with deep memory followed (2022-02) | not checkable in the emulator; 20250418 ships FPGA 3209 | — |
+| *forum* (2021): CH1 yellow and CH2 green are hard to tell apart | — | trace colours and themes ([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md#colours)) |
+| *review*: the XY plot of two sines 90° apart is poor in shape and resolution, worse than much older scopes | not checked | idea: an XY view drawn from the record by dsomod's graphics engine or the web Analyzer |
+| *review*: in the system pages' small font, the tail of a lowercase g sits too high | not checked | dsomod's renderer draws phoenix's text with its own faces ([FONTS.md](FONTS.md)) |
+| *forum* (2025): Auto Set put two channels over each other and switched ROLL back to YT | the manual says Auto Set switches ROLL to YT (*forum*); Cancel undoes Auto Set | — |
+
+## Measurements
+
+| Report | 20250418 | dsomod |
+|---|---|---|
+| *forum* (2021, DSO2D15, software 20210416): with both channels off, turning Measure → Source to a channel froze the scope | no (emulator, 2026-12-11): the list shows both channels greyed out, the knob does not select them, and phoenix kept answering | — |
+| *forum* (2021): a freeze in the automatic measurements (software 20210416), gone in 20210714 | not seen | — |
+| *forum* (2022): statistics are not reset when measurements are turned off and on | not checked | — |
+| *forum*, *review*: voltages differ from a multimeter; the DVM is not zero with no signal | an 8-bit ADC has steps of 1/25 division; at 5 V/div that is 0.2 V. An offset with no signal is a calibration matter | `dsomod cal check` checks a channel against a known voltage ([CALIBRATION.md](CALIBRATION.md#dsomod-cal-check)); roadmap goal 2.5 |
+| *forum* (2025): the frequency shows `***` below a few hundred Hz | phoenix needs one full period on screen (*forum*); not a fault | — |
+
+## Decoding
+
+| Report | 20250418 | dsomod |
+|---|---|---|
+| *review*: when decoding starts the memory depth drops to 4K, and the menu does not let it go higher | yes (emulator, 2026-12-11): opening Decode changed 40K to 4K. `:ACQuire:POINts 4000000` over SCPI was then accepted; the decode row was not shown at 4M (not conclusive: the measurements covered that part of the screen) | research: decode the whole record (up to 8M points, read as Quick Fetch does) with dsomod's UART, I2C and SPI decoders ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) |
+| *review*: results vanish when the time base changes while running; the level must be set right | follows from decoding the 4K record (inferred) | as above |
+| *forum* (2024): UART bytes are shown as hex only, not as characters; a community patch changes phoenix's format string (it broke I2C decoding for one owner) | not checked | candidate in-memory hook ([COMMUNITY_MODS.md](COMMUNITY_MODS.md#not-included-and-why)) |
+| *forum* (2022): SPI decoding shows a symbol on every clock (FPGA 3102) | not checked | — |
+| *forum*: decoding broken with FPGA 3204 | 20250418 ships 3209 ([COMMUNITY_MODS.md](COMMUNITY_MODS.md#forum-survey)) | — |
+
+## Generator (D models)
+
+| Report | 20250418 | dsomod |
+|---|---|---|
+| *review*: waveforms uploaded from the PC are lost at power-off | kept: phoenix saves each slot to `/dso/app/home/wave/N.arb` and loads it at start (emulator, after a phoenix restart; a power cycle on a scope not tried) ([AWG.md](AWG.md#shapes)) | slots written from the menu, a CSV file, a formula or the web Arb editor ([AWG.md](AWG.md)) |
+| *review*: the frequency is set with the knob only, no number entry | yes | the frequency can be typed in the web page's SCPI tab (`:DDS:FREQ`), or set by `CH1 to Arb` and the Arb editor ([AWG.md](AWG.md)) |
+| *review*: only the square has a duty cycle, and not with modulation | phoenix's design | an Arb slot can hold a pulse of any width (inferred) |
+| *review*: the output shares its BNC with the EXT trigger input, and with a cable on it the baseline drops slightly even with the generator off | hardware | — |
+| *forum* (2021–2022): the amplitude is wrong after a software change or a FEL recovery; some units keep the generator calibration only in a file | — | the gencal package measures it again ([GENCAL.md](GENCAL.md)); the restore package brings back the scope's own ([RESTORE.md](RESTORE.md)) |
+| *forum* (2022, FPGA 3102): the amplitude comes out too high when the offset is set before it; the duty knob sticks at 10 % steps after a fast spin | not checked (the emulator has no generator output) | — |
+| *forum* (2022, DSO2D15, *one report*): about 3.2 V on the output for a few seconds at power-on, while the relays click | not checked; before phoenix starts, the generator is not set up by software (inferred) | disconnect sensitive circuits while the scope starts |
+| *forum* (2022, *one report*): DC output below about 10 mV unreliable; settles after hours of warm-up | hardware | — |
+| *forum* (2021, *one report*): the scope hung when CH1's position was moved fast with the generator on | not checked | — |
+
+## Files, USB and saving
+
+| Report | 20250418 | dsomod |
+|---|---|---|
+| *review*: phoenix's file browser can go anywhere in the system | no (code): the browser starts at `home`, `/mnt/udisk` or `/mnt/sd`, offers `..` only below them, and skips names that start with a dot. Its Remove asks first. Not tried in the emulator | — |
+| *forum*: a USB stick is not seen until Update is pressed | — | `dso3kb_dsomod_usbfix.upk` ([COMMUNITY_MODS.md](COMMUNITY_MODS.md#dsomods-usb-fix-dso3kb_dsomod_usbfixupk-090)) |
+| *forum* (2025, DSO2D15): saving a CSV seemed to hang for an hour, with no Cancel | a large CSV takes minutes (*forum*); not checked | Quick Save writes the record as a binary file; `dsomod_wave.py` turns it into CSV on a PC ([QUICK_FETCH.md](QUICK_FETCH.md)) |
+| *forum* (2021): Hantek's backup stops at 35 % while a cable is in the back USB port | not checked | dsomod's backup package is separate |
+| *forum*: the front USB port does not work while the back one is in use | hardware: one USB controller with few endpoints ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#usb-keyboard-and-mouse)) | — |
+| *forum* (2025): no SCPI command saves a screenshot | not checked | the web page shows the screen and has a Screenshot button ([WEB_API.md](WEB_API.md#screen)) |
+
+## Freezes and updates
+
+| Report | 20250418 | dsomod |
+|---|---|---|
+| *forum* (2021, DSO2D10): freezes at fast time bases with 8M or 12M points | not checkable in the emulator; an older emulator freeze at deep memory came from its own model ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch)) | the watchdog restarts a phoenix whose main thread stops ([RECOVERY.md](RECOVERY.md#the-watchdogs)) |
+| *forum* (2025, overclocked scopes): set 4K, FFT, cursors and zoom off before power-off, or the scope restarts after about 12 s | not checked | dsomod's overclock steps up with a failsafe ([README](../README.md)) |
+| *forum* (2021–2022): each update fixed some things and broke others; one update broke USB on some boards; one lost values in `system.inf` | — | dsomod installs one known build (20250418) and its own packages check the model and keep the scope's identity ([RECOVERY.md](RECOVERY.md)) |
+
+## Hardware notes
+
+From the *review*'s teardown of a DSO2D10 (board DSO2015_V1.7, 2021-01-14) and the forum:
+
+* **The two large chips:** one has its marking ground off, the other is marked
+  `LEMONTREE 2090`; neither marking has public data. The bitstream that phoenix loads is
+  for a Gowin GW2A-18 ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#the-bitstream)), so one of the
+  two is that FPGA; the other is probably the ADC (inferred). Grinding a marking off hides
+  the part; it does not protect the bitstream, which is a file on the flash. dsomod never
+  changes or redistributes it.
+* The rest of the board: an Allwinner F1C200s with SPI flash runs Linux and phoenix; an
+  unpopulated serial port with a missing transceiver chip (the internal UART used in
+  [RECOVERY.md](RECOVERY.md)); a separate supply board with +5 V and ±8 V; per channel a
+  mechanical relay, a solid-state relay, a 74HC4051 and an LMH6702 amplifier; the generator
+  uses a DAC902E (12 bits, 165 MSPS). A place for a fan, but no fan.
+* **Measured in the review:** about half the amplitude at 200 MHz (the −3 dB point near
+  100 MHz), a 250 MHz sine still drawn and counted, rise time under 3 ns. Inputs are 1 MΩ
+  only, with no 50 Ω setting. 1 GSa/s and 8M points with one channel, 500 MSa/s and 4M with
+  two (Hantek's data sheet).
+* *forum* (2025): knobs that stop working: on some units the encoder's metal case shorts a
+  pin to the chassis.
+* *review*, *forum*: only one probe in the box.
+
+## What this adds to the roadmap
+
+* Trigger (goal 2.7): an option to keep the level in volts across V/div changes, next to
+  the band fixes already listed in [TRIGGER.md](TRIGGER.md#what-dsomod-could-change).
+* Research: decoding the whole record instead of 4K; an XY view from the record; an
+  aliasing warning.
+* Tests on a real scope (*scope*, the owner's decision): the knobs turned fast, the
+  generator output at power-on, the trigger test in TRIGGER.md.

@@ -71,6 +71,22 @@ For some steps you also need:
 
 Do not go on without a good backup on the PC.
 
+### 0.3 Stock behaviour (optional)
+
+Problems others reported with the stock software ([STOCK_ISSUES.md](STOCK_ISSUES.md)).
+None of these needs dsomod; each tells what dsomod should fix.
+
+- **Do:** the trigger test in [TRIGGER.md](TRIGGER.md#a-test-on-the-real-scope).
+  - **Report:** whether it locks at each step, and whether the level marker stays put while
+    the level readout changes when the V/div changes.
+- **Do:** spin the time base knob and a V/div knob as fast as you can for a few seconds,
+  with the scope running.
+  - **Report:** whether the scope locks up, and how many steps it seems to skip. If it
+    locks up, switch it off and on: nothing is being written then.
+- **Do** (D models, only with another scope or a meter on the generator's BNC): power the
+  scope on and watch the generator output until phoenix's screen appears.
+  - **Report:** whether a voltage appears at power-on, how large and for how long.
+
 ## Stage 1: the main package (the kernel is not changed)
 
 **Back up first:** stage 0.
@@ -437,3 +453,4 @@ Open questions that only a real scope can answer:
 - the logic analyzer's highest rate, and EXT sync (1.11);
 - cold starts with the network kernel on each flash chip (2.2);
 - the firewall kernel and the RTL8188EU dongle (2.6).
+- the stock trigger, fast knobs and the generator at power-on (0.3).

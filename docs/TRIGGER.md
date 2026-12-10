@@ -201,6 +201,20 @@ step in use. A signal that fills less than about a division can stay untriggered
 step and trigger at another, with the same settings on screen. In Auto sweep an
 untriggered trace free-runs: it wanders.
 
+### The level when the V/div changes
+
+Seen in the emulator (2026-12-11): CH1 offset 0, the level set to 20 mV at 20 mV/div, one
+division above the middle (W 0x13/0x14 `0x998a`/`0xa899`). The V/div was then changed to
+50 mV, 10 mV, 500 mV and back to 20 mV without touching the level.
+`:TRIGger:EDGe:LEVel?` read 50 mV, 10 mV, 500 mV and 20 mV, and the two registers did not
+change. **The level keeps its place on the screen, not its value in volts.** A 2021 review
+saw it drop to the bottom of the screen at every V/div change instead; 20250418 no longer
+does that ([STOCK_ISSUES.md](STOCK_ISSUES.md#the-level-moves-when-the-vdiv-changes)).
+
+So after a V/div step that makes the signal smaller on screen, the level can sit above it
+(inferred). Together with the band above, that is a second way a setup made by hand stops
+triggering while Auto Set's (level in the middle of a large signal) does not.
+
 ### What Auto Set does differently
 
 `autoset_voltbase_rough_do` (`0x7afc8`, run from the acquisition loop as special task 2)
@@ -237,10 +251,14 @@ In order of risk; none is built.
 2. **A smaller band, as an option.** For example Auto Set's 10 codes at every step, or a
    fixed fraction of a division. More sensitive, so more false triggers on a noisy signal:
    an option in phoenix's Trigger menu, off by default.
-3. **Level to the middle.** In Auto sweep, when there has been no trigger for a while and a
+3. **Keep the level in volts, as an option.** When the V/div changes, work out the codes
+   for the same level in volts at the new step, keep them on the screen, and write them
+   through phoenix's own level function, so that the marker, the readout and the band
+   follow. Off by default: it changes how phoenix behaves.
+4. **Level to the middle.** In Auto sweep, when there has been no trigger for a while and a
    signal is there, offer (or do) what Auto Set does for the level only: put it in the
    middle of the signal, without touching the rest.
-4. **Sub-sample alignment** in dsomod's renderer at fast time bases: find the crossing near
+5. **Sub-sample alignment** in dsomod's renderer at fast time bases: find the crossing near
    the trigger point by interpolation and shift the trace by the fraction of a sample. Only
    if a real scope shows the jitter.
 
@@ -257,6 +275,10 @@ No dsomod needed:
 
 If locking changes in steps 3 and 4 only after the level knob is turned, the band follows
 the level knob and not the V/div, as above.
+
+In steps 3 and 4, also look at the level marker and the level readout: if the marker stays
+where it was and the readout changes, the level keeps its place on the screen, as in the
+emulator ([above](#the-level-when-the-vdiv-changes)).
 
 ### Open questions
 

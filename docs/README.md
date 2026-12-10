@@ -37,6 +37,7 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [COMPATIBILITY.md](COMPATIBILITY.md) | Models, phoenix and kernel versions, NAND chips, USB adapters |
 | [COMMUNITY_MODS.md](COMMUNITY_MODS.md) | The community's mods and fixes and how each one relates to dsomod |
 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | Known problems that are not fixed yet |
+| [STOCK_ISSUES.md](STOCK_ISSUES.md) | Problems reviewers and owners reported with Hantek's own software, checked against phoenix 20250418 |
 | [BENCHMARKS.md](BENCHMARKS.md) | Measured numbers, real scope and emulator kept apart |
 
 The changes from version to version are in the [CHANGELOG](../CHANGELOG.md).

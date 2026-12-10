@@ -2,6 +2,7 @@
 
 Problems we know about and have not fixed. Bugs that were fixed are in the
 [CHANGELOG](../CHANGELOG.md).
+Problems reported with Hantek's own software are in [STOCK_ISSUES.md](STOCK_ISSUES.md).
 
 ## dsomod items in phoenix's menus
 

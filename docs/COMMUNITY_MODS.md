@@ -144,6 +144,9 @@ were searched, not read page by page.
 | Random crashes when using the controls | the latest firmware | dsomod installs 20250418; the watchdog restarts a phoenix that exits, but not one that hangs |
 | Zoom bug since 2021.01.05, a freeze when zooming the time base | none | not looked at |
 
+More reports from the forum and a review, checked against phoenix 20250418, are in
+[STOCK_ISSUES.md](STOCK_ISSUES.md).
+
 The post names 2025.05.09 as the latest software release. As noted in
 [COMPATIBILITY.md](COMPATIBILITY.md), the 20250509 package that circulates is a full
 backup of one scope; dsomod stays on 20250418.
