@@ -55,7 +55,7 @@ interface and the docs, and not offer the feature.
 |---|---|---|---|---|---|
 | **§3–4 Modes and acquisition** | | | | | |
 | Native mode: DC to the nominal bandwidth (100 MHz DSO2x10, 150 MHz DSO2x15), chosen from the model | each to its own range | ADC | scope, web | span ≤ nominal bandwidth, fs ≥ 2.5 × span; the nominal bandwidth is a label, the real response is to be measured | to do |
-| Extended mode: up to fs/2 (500 MHz one channel at 1 GSa/s, 250 MHz two channels) | PS (to fs/2) | EXP | scope, web | Nyquist limit, not analog bandwidth; unknown front-end roll-off, no anti-alias filter; region drawn hatched, uncalibrated | to do |
+| Extended mode: up to fs/2 (500 MHz one channel at 1 GSa/s, 250 MHz two channels) | PS (to fs/2) | EXP | scope, web | Nyquist limit, not analog bandwidth; unknown front-end roll-off, no anti-alias filter; region drawn hatched, uncalibrated; with one channel, above 250 MHz possibly nothing measured (the ADC most likely does not interleave, [FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)) | to do |
 | Maximum frequency follows the real sample rate | PS | ADC | scope, web | fs from phoenix's time base and memory depth (fs ≈ points / (16 × time/div)) | to do |
 | Amplitude and phase uncertainty at fs/2 | — | DSP | scope, web | a tone at fs/2 reads A·\|cos φ\|; bins near fs/2 flagged | to do |
 | Raw samples of the whole record with metadata (fs, V/div, offset, probe, coupling) | PS | ADC | scope, web | Quick Fetch (`DATA:ALL?`), `/api/wave`; phoenix pauses acquisition and UI while handing over | to do |

@@ -22,6 +22,13 @@ RC), so no figure here describes a real scope's noise, spurs or frequency respon
 * **The analog bandwidth is a label.** Native mode stops at the nominal 100 or 150 MHz.
   Extended mode reaches fs/2, but the front end's response there was never measured, so
   levels in the hatched region are not calibrated.
+* **1 GSa/s may be half measured.** The ADC is most likely a dual 500 MSa/s part with no
+  interleaved mode ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)). If so, with one channel on, one sample in two of a 1 GSa/s
+  record is a copy or computed, and the spectrum above 250 MHz holds no measured signal:
+  what Extended mode shows there would be the filling's images of lower frequencies
+  (inferred). `workspace/tools/dsomod_rate.py` checks a record on the real scope
+  ([HARDWARE_TEST_PLAN.md](HARDWARE_TEST_PLAN.md#15-native-items-that-only-read)). Until
+  then, read the Extended region above 250 MHz as unproven.
 * **1 MΩ input.** dBm and W assume `RREF` (50 Ω), which needs a 50 Ω feed-through on the
   input. The footer says so. The probe factor is read from phoenix.
 * **No calibration from the factory.** Levels follow phoenix's V/div and the ideal

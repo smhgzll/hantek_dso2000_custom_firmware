@@ -32,7 +32,9 @@ writes it to a USB stick or sends it over the network as one file.
   from the menu ([EXPERIMENTAL.md](EXPERIMENTAL.md#audio-analyzer)).
 * **On the PC:** `workspace/tools/dsomod_wave.py rec.bin > rec.csv` writes time (s) and
   volts per channel. `--raw` gives ADC counts, and `--info` prints only the record's
-  settings. It needs Python 3 and nothing else.
+  settings. It needs Python 3 and nothing else. `workspace/tools/dsomod_rate.py rec.bin`
+  tells whether the record's samples were all measured at its stated rate, or one in two
+  is a copy or computed ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)).
 
 ## How it works
 

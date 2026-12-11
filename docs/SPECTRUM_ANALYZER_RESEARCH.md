@@ -69,7 +69,7 @@ Facts from the repository's docs and the emulator. Values marked "check" need a 
 | Trigger sources | CH1, CH2, external, line (FPGA register 0x1f); whether the models have an external trigger connector: check | emulator README |
 | CPU, RAM | Allwinner F1C100s/F1C200s, ARM926EJ-S (ARMv5TEJ, with the ARMv5TE DSP multiplies SMULxy/SMLAxy/QADD), 408 MHz, no FPU (soft float, about 100× slower than integers in dsp.c), 64 MB shared with phoenix | [EXPERIMENTAL.md](EXPERIMENTAL.md#what-the-hardware-allows), dsp.c |
 | Generator (D models) | DDS, 200 MHz clock (f = increment × 200 MHz / 2^48), 12-bit table of 4096 points; sweeps 1 Hz–25 MHz in bode.c | [emulator README](../workspace/custom_fw/emu/suniv/README.md), [BODE.md](BODE.md) |
-| ADC arrangement | unknown. phoenix keeps separate fine-gain tables for single- and dual-channel mode, which fits an ADC whose cores are combined differently in the two modes (time-interleaved), but does not prove it | emulator README |
+| ADC arrangement | most likely a TI ADC08DL502: two 8-bit converters at 500 MSa/s on one clock, no interleaved mode, CH1 on one converter and CH2 on the other (inferred, 2026-12-11). Then 1 GSa/s with one channel holds 500 MSa/s of measured samples. phoenix's single- and dual-channel fine-gain tables belong to an HMCAD1511 driver it does not use | [FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred) |
 
 ## 3. Reference analyzers
 
@@ -449,8 +449,11 @@ in a frequency range; table of frequency, level, dBc to the carrier, and a class
   at k·fs/M; gain and timing mismatch make images at ±f + k·fs/M, folded. M = 2: offset tone
   at fs/2, image at fs/2 − f. M = 4: offset tones at fs/4 and fs/2, images at fs/4 ± f and
   fs/2 − f. Gain-mismatch images are flat in frequency; timing-skew images grow 6 dB/octave
-  with f. Whether and how the DSO2000's ADC interleaves is unknown: test it with a clean
-  sine in single-channel mode at 1 GSa/s and look at fs/2 − f and fs/4 ± f.
+  with f. The DSO2000's ADC most likely does not interleave at all
+  ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred), inferred): a 1 GSa/s record would then
+  hold 500 MSa/s of measured samples, and its images at fs/2 − f come from how the other half
+  is filled. `workspace/tools/dsomod_rate.py` tells on a real record; a clean sine in
+  single-channel mode at 1 GSa/s, looking at fs/2 − f and fs/4 ± f, is the spectral check.
 * **Clock and fixed spurs**: lines that stay put with the input terminated: the FPGA's
   125 MHz clock and its harmonics, the generator's 200 MHz DDS clock (D models), switching
   supplies, the display. A **known-spur map** (measured with the input terminated, per
@@ -1017,7 +1020,9 @@ spectrum trigger display.
   fs ≥ 2.5 × span. The model is read, never changed (no model upgrades).
 * **Extended** (experimental): span up to fs/2: 500 MHz with one channel at 1 GSa/s, 250 MHz
   with two at 500 MSa/s. This is the Nyquist frequency of the samples, not an analog
-  bandwidth. Above the nominal bandwidth:
+  bandwidth. If the ADC does not interleave (most likely, [FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)),
+  one channel gets 500 MSa/s of measured samples too, and nothing measured lies above
+  250 MHz. Above the nominal bandwidth:
   * the front end attenuates by an unknown amount per model (to measure with a known
     generator at 1–450 MHz, [§9](#9-what-must-be-measured-on-a-real-scope)); corrections are
     limited (no large gain where the signal is near the floor) and carry their uncertainty;

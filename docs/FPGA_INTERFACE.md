@@ -84,26 +84,71 @@ the package** (inferred):
   only the GW2AR-18's 144-pin package has
   ([Decoded with Project Apicula](#decoded-with-project-apicula-2026-12-11)).
 
-**The chip with the ground-off marking (U38) is the ADC** (inferred): in the owners' photos
-the input amplifiers lead straight into it. Its part is not known, but its pin count rules
-some out. In a photo of a DSO2D10 board published with the review in
-[STOCK_ISSUES.md](STOCK_ISSUES.md#sources), both chips have 36 leads on each side at the
-same pitch (counted from the brightness along each row of leads, 2026-12-11): two 144-pin
-QFPs of the same size. Next to `LEMONTREE 2090` the board has test points marked TDO, TDI,
-TCK and TMS, a JTAG port, which an FPGA has. The bitstream shows what the FPGA receives:
-32 differential data lines at two bits per clock plus one differential data clock, four
-8-bit ports, the output of a dual 8-bit ADC with 1:2 demultiplexed LVDS outputs
-([Decoded with Project Apicula](#decoded-with-project-apicula-2026-12-11)).
+**The chip with the ground-off marking (U38) is the ADC, most likely a TI ADC08DL502**
+(inferred; nobody has read its marking). The evidence, as of 2026-12-11:
+
+- **Where it sits.** In the owners' photos the input amplifiers lead straight into it.
+- **Its pin count.** In a photo of a DSO2D10 board published with the review in
+  [STOCK_ISSUES.md](STOCK_ISSUES.md#sources), both chips have 36 leads on each side at the
+  same pitch (counted from the brightness along each row of leads): two 144-pin QFPs of the
+  same size. Next to `LEMONTREE 2090` the board has test points marked TDO, TDI, TCK and TMS,
+  a JTAG port, which an FPGA has. The ADC08DL502 comes in a 144-lead LQFP, 20 × 20 mm.
+- **Its outputs.** The bitstream receives 32 differential data lines at two bits per clock
+  plus one differential data clock: four 8-bit ports, the output of a dual 8-bit ADC with
+  1:2 demultiplexed LVDS outputs in double-data-rate mode
+  ([Decoded with Project Apicula](#decoded-with-project-apicula-2026-12-11)). The
+  ADC08DL502 has exactly these four ports (DI, DId, DQ, DQd), one data clock (DCLK) and one
+  out-of-range output (OR); in its double-data-rate mode DCLK runs at a quarter of the
+  sampling clock, 125 MHz at 500 MSa/s, and 64 bits per DCLK is 2 × 500 MSa/s.
+- **Its serial port: the FPGA sends TI's frame.** A third-party schematic traced from a
+  DSO2D15 board (V1.7, 2021-01-14;
+  [pecostm32/Hantek_DSO2000](https://github.com/pecostm32/Hantek_DSO2000)) wires the FPGA's
+  pins 142, 143 and 144 (MODE1, MODE2, MODE0) to U38's SDATA, SCLK and SCS. In the decoded
+  bitstream, pin 143 is clocked from a small counter, pin 144 comes from a flip-flop, and pin
+  142 from a LUT that selects one bit by a 5-bit counter. Evaluated for the counter's 32
+  positions in order, pin 142 sends 11 zeros, a one, 13 bits from registers and seven ones.
+  That is the serial frame of TI's ADC08D500 family (the ADC08DL502 data sheet, SNAS582B):
+  32 bits, the fixed header `0000 0000 0001`, a 4-bit register address, 16 data bits; and in
+  every register of the ADC08DL502 the lowest seven data bits must be 1 (its default words:
+  Calibration 0x7FFF, Configuration 0xB2FF, the offsets 0x007F, the full-scale registers 0x807F, Extended
+  Configuration 0x03FF, the clock phase registers 0x00FF and 0x007F). The AT84AD004's 3-wire
+  port takes 19-bit words and the HMCAD1511 24-bit words; neither fits.
+- **Its pinout.** The same schematic draws U38 with the ADC08D500's 128-pin library symbol,
+  so its ADC pin numbers are not evidence, but its FPGA side matches the decoded bitstream pin
+  for pin: the data pairs, the data clock on 50/51, `ADC_OR` on 52/54 and `ADC_CLK` out on
+  105/106. Placed on the ADC08DL502's 144-pin layout, each group of signals leaves U38 on the
+  side nearest the FPGA pins it goes to: DId (pins 118–139) toward FPGA pins 3–30, DI
+  (93–117), DCLK and OR (89–92) toward 32–54, DQ (64–88) toward 56–71 and DQd (42–63)
+  toward 76–102; the analog inputs (12/13, 24/25) and the clock input (20/21) are on the side
+  toward the input amplifiers.
+- **Its supply.** The schematic feeds U38 from 1.9 V rails, `D1V9` and `A1V9`; the
+  ADC08DL502 runs from a single 1.9 V supply.
 
 | Candidate | Package (its data sheet) | 1 GSa/s on one channel | Fits |
 |---|---|---|---|
-| TI ADC08D500, the guess on EEVblog | 128-lead HLQFP, 32 leads a side | yes, the two converters interleaved | no: 128 pins |
-| Analog Devices HMCAD1511 | 48-pin QFN, 7 × 7 mm | yes, four cores interleaved | no: 48 pins, and its eight serial lanes do not match the FPGA's 32 data lines |
-| TI ADC08DL502 | 144-lead LQFP | no: dual 500 MSa/s, one clock input for both converters, no interleaved mode in its data sheet | pins yes, rate no (inferred) |
-| e2v (Teledyne) AT84AD004 | LQFP-144, 20 × 20 mm, 0.5 mm pitch | yes, "interlaced" 1 Gsps; dual 500 Msps; 1:2 demultiplexed LVDS outputs; digital oscilloscopes among its uses | yes |
+| TI ADC08DL502 | 144-lead LQFP, 20 × 20 mm | no: dual 500 MSa/s, one clock input for both converters, no interleaved mode in its data sheet | yes: pins, outputs, serial frame, 1.9 V supply |
+| TI ADC08D500, the guess on EEVblog | 128-lead HLQFP, 32 leads a side | yes, the two converters interleaved | no: 128 pins (its serial frame is the same) |
+| e2v (Teledyne) AT84AD004 | LQFP-144, 20 × 20 mm, 0.5 mm pitch | yes, "interlaced" 1 Gsps | no: its serial port takes 19-bit words |
+| Analog Devices HMCAD1511 | 48-pin QFN, 7 × 7 mm | yes, four cores interleaved | no: 48 pins, eight serial lanes, 24-bit words |
 
-So the best fit known to us is an AT84AD004 or a part made to the same pinout (inferred; a
-part we do not know is just as possible). The forum's ADC08D500 does not fit the package.
+So the best fit known to us is a TI ADC08DL502, or a part made to its pinout and register
+map (inferred). Only its marking would settle it (a ground-off marking can sometimes be read
+under light from the side); the test on the real scope below checks its main consequence.
+
+**What this means for 1 GSa/s** (inferred). The ADC08DL502's two converters share one clock
+input and both sample on its falling edge; its data sheet describes no interleaved mode, and
+its clock phase adjustment (registers Eh and Fh) moves the clock of the whole device. In the
+third-party schematic CH1's amplifier drives the I input and CH2's the Q input, with no
+switch between them. If both are right, a channel never gets more than 500 MSa/s of real
+samples, and the 1 GSa/s that phoenix shows with one channel on (Hantek's data sheet: 1 GSa/s
+and 8M points with one channel, 500 MSa/s and 4M with two) holds one computed or copied
+sample between each two real ones. The real scope can show which: a record saved with Quick
+Save goes to `workspace/tools/dsomod_rate.py`, which tells measured samples from copies, from
+pairs taken at one moment and from samples computed out of their neighbours (any fixed
+interpolation of up to 16 taps); its checks on made-up records are `make test-rate`. The steps
+are in [HARDWARE_TEST_PLAN.md](HARDWARE_TEST_PLAN.md#15-native-items-that-only-read) ("Is
+1 GSa/s real?"). In the emulator, whose test signals carry no noise, it answers "too little
+noise to tell", as it should.
 
 **phoenix carries a driver for a different ADC, the HMCAD1511, but does not use it.** The
 words built by `0xc3114`, `0xc31a4`, `0xc31e8`, `0xc28a8`, `0xc2c60`, `0xc2cec` and `0xc2d80`
@@ -125,18 +170,16 @@ called only by the self test, which has none either (code). The driver most like
 from another Hantek scope built on the HMCAD1511, with which phoenix shares its code
 (inferred; its four-channel code paths point the same way).
 
-So on this scope phoenix sends nothing to the ADC: whatever set-up it needs comes from the
-FPGA's own logic or from fixed pins (inferred). If the FPGA programs it, the commands are in
-the bitstream. They could be looked for after the bitstream is unpacked
-([The bitstream](#the-bitstream)): the pins that lead to U38's serial port, and the logic or
-block RAM that drives them. The AT84AD004's 3-wire port takes 19-bit words (3 address
-bits, 16 data bits; its register 100 has the fixed bits 1000010000 in D15–D6, from its data
-sheet), which would be a fingerprint. A search of the raw bitstream file for such constants
-would not be reliable: the logic is spread over the configuration frames (inferred).
+So on this scope phoenix sends nothing to the ADC itself. The FPGA does: its pins 142–144
+send 32-bit frames in the ADC08DL502's format (above). Where the frames' address and data
+bits come from is not traced yet: they come from flip-flops and adders fed by state machines,
+some of them loaded from LUT-RAM that the SPI side writes, so they may be set by phoenix
+through one of its FPGA registers, or by a power-up sequence in the FPGA alone. Which
+registers the FPGA writes, and when, is open.
 
 Neither chip is a custom ASIC as far as can be seen: the FPGA is loaded from a file at every
-boot, and U38 sits where the ADC must be (inferred). Grinding the marking off hides the
-part number only.
+boot, and U38 takes the serial frames of a stock TI ADC (inferred). Grinding the marking off
+hides the part number only.
 
 ## Boot: loading the bitstream
 
@@ -686,12 +729,13 @@ unless the cell is named):
 |---|---|---|
 | 32 pairs: 3/4, 6/7, 9/10, 11/12, 23/24, 25/26, 27/28, 29/30, 32/33, 34/35 (left), 38/39, 40/41, 42/43, 44/45, 46/47, 48/49, 56/57, 58/59, 60/61, 62/63, 64/65, 66/67, 68/69, 70/71 (bottom), 78/76, 80/79, 84/83, 94/93, 96/95, 98/97, 100/99, 102/101 (right) | the first pin of each pair feeds a double-data-rate input register (IDDRC); the second is set as an input with no pull and drives nothing. Gowin's tools set the negative leg of an emulated LVDS input this way (Apicula's packer: pull on the positive leg, none on the negative) | the ADC's data: 32 differential lines, two bits per clock each |
 | 50/51 | a differential input without a register; it drives global clock 5 in all four quadrants, which clocks at least 23 of the 32 input registers and about 9000 cells | the ADC's data clock |
-| 52/54 | a differential input into one LUT | unknown; an out-of-range flag would fit |
-| 105/106 | outputs in a 1.8 V bank, set to 16 mA; 106 comes from a double-data-rate output register with the constants 1 and 0, clocked from the top-right PLL, so it repeats the clock; 105 is its partner | a clock sent out of the FPGA, probably differential; the ADC's sampling clock is a candidate |
+| 52/54 | a differential input into one LUT | the ADC's out-of-range flag: `ADC_OR` in the third-party schematic ([Which chip is which](#which-chip-is-which-inferred)) |
+| 105/106 | outputs in a 1.8 V bank, set to 16 mA; 106 comes from a double-data-rate output register with the constants 1 and 0, clocked from the top-right PLL, so it repeats the clock; 105 is its partner | the ADC's sampling clock, differential: `ADC_CLK` in the third-party schematic |
 | 87, 90, 88, 15 | the configuration pins SSPI_CS_N, SI, SO and SCLK, taken over by the design: 87 and 90 go into logic, logic drives 88, and 15 drives global clock 6 | the SPI port phoenix talks to. This fits the boot facts: phoenix and the configuration driver share SPI controller 1 and one chip select ([Boot](#boot-loading-the-bitstream)) |
 | 117, 118 | 117 is an input; 118 is bidirectional, its enable from a flip-flop | the front panel's I2C device at `0x37` ([Front panel](#front-panel-keys-knobs-and-leds)) |
 | 22 (READY) | driven by logic | the interrupt on PE4 |
-| 21 (DONE), 142, 143, 144 (MODE1, MODE2, MODE0) | driven by logic | unknown |
+| 142, 143, 144 (MODE1, MODE2, MODE0) | driven by logic: 143 from a small counter, 144 from a flip-flop, 142 from a LUT that picks one of 32 bits by a 5-bit counter, with constant bits in the places of TI's frame header | the ADC's serial port: SDATA, SCLK and SCS (the third-party schematic; [Which chip is which](#which-chip-is-which-inferred)) |
+| 21 (DONE) | driven by logic | unknown |
 | 129–140, 141 | 12 double-data-rate output registers on one clock, each sending two different bits per clock; a 13th on pin 141 whose second bit is a constant 1 | a 12-bit parallel DAC: the generator. A teardown names a DAC902E, a 12-bit DAC ([STOCK_ISSUES.md](STOCK_ISSUES.md#hardware-notes)); pin 141 fits its clock |
 | 110–115, 119–122, 124, 125 | plain outputs from flip-flops and LUTs; several shift out words held in LUT-RAMs that the SPI side writes, others follow counters | front-end controls: relays, offset DACs |
 | 123 (GCLKT_0) | an input onto a long-wire clock line | a reference clock |
@@ -711,14 +755,18 @@ phoenix's register map (phoenix's HMCAD1511 words never reach the FPGA, see
 from logic, not from a table. A simulation was built to check this (Icarus Verilog; yosys's
 Gowin cell models plus simple models of the rest; power-up with the SPI port idle), but the
 decoder's missing networks leave 4524 reset inputs and about 1200 LUT inputs without a driver,
-so its result means nothing: in the first 20 µs no output did more than settle. Open. That the
-ADC runs from its pin settings alone is just as possible (inferred).
+so its result means nothing: in the first 20 µs no output did more than settle. Tracing the
+logic by hand did better: pins 142–144 are the ADC's serial port, and the bit that pin 142
+sends at each of the 32 counter positions, evaluated from the LUTs, is TI's fixed header
+`0000 0000 0001`, 13 bits from registers (the 4-bit address and the upper data bits), then
+seven constant ones, the bits every ADC08DL502 register needs set
+([Which chip is which](#which-chip-is-which-inferred)). The words themselves are not known.
 
 **What the interface says about the ADC.** Four groups of 8 lines, each line two bits per
 clock on one data clock, carry 64 bits, eight 8-bit samples, per clock. At 125 MHz that is
 1 GSa/s, which matches phoenix's "8 samples per 125 MHz clock" in W 0x00 and its four lane
 groups in W 0x01 ([Acquisition: write registers](#acquisition-write-registers)) (inferred). This is the output of a dual 8-bit
-500 MSa/s ADC with 1:2 demultiplexed LVDS outputs, such as the AT84AD004. The HMCAD1511's
+500 MSa/s ADC with 1:2 demultiplexed LVDS outputs, such as the ADC08DL502. The HMCAD1511's
 serial LVDS output (eight lanes plus a frame clock and a bit clock) does not match it
 (inferred).
 
@@ -764,4 +812,5 @@ menus.
 - Everything the FPGA offers beyond what phoenix uses: phoenix is the only source. The bitstream
   is decoded down to its pins and its constant data, not to its registers
   ([Decoded with Project Apicula](#decoded-with-project-apicula-2026-12-11)).
-- Whether the FPGA sets the ADC up, and which ADC it is.
+- What the FPGA writes into the ADC's registers, and when; which ADC it is is inferred only
+  ([Which chip is which](#which-chip-is-which-inferred)).
