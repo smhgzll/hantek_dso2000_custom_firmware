@@ -63,6 +63,12 @@ for CH2 (`FUN_000bb7ec`, from `verti_set_coupling`). So the samples phoenix gets
 FPGA, and everything made from them (the screen, the measurements, dsomod's record reads),
 already include the gains.
 
+The gains are analog: the FPGA passes bits 15-7 of `0x7B`/`0x7C` to the ADC as its
+full-scale adjust, from 560 mV (0x0000) through 700 mV (0x8000) to 840 mV (0xFFFF). The
+amplitude calibration stores 0x8000 + (r − 1) × 163 840 for a measured gain r of 0.8 to 1.2,
+which spans exactly that range (decoded bitstream and code, inferred;
+[FPGA_INTERFACE.md](FPGA_INTERFACE.md#the-gain-calibration-is-the-adcs-full-scale)).
+
 The word at offset 4 is kept (at `0x9bff8c`, in `.bss`, so 0 at start) only when a file is
 read. By the code, on a start that took the gains from the EEPROM (step 2 below) the word
 is still 0, and the gains take effect from the next start, which reads the file then

@@ -128,8 +128,8 @@ DSO2x15, read from the model. **Extended** (`EXT=1`) reaches fs/2: 500 MHz with 
 channel at 1 GSa/s, 250 MHz with two. Above the nominal bandwidth, the front end's
 response is unknown and nothing is calibrated, so that region is tinted and hatched, the
 header says EXTENDED, and measurements there carry "ext". With one channel, the part above
-250 MHz may hold no measured signal at all: the ADC is most likely a dual 500 MSa/s part
-with no interleaved mode ([SPECTRUM_KNOWN_LIMITATIONS.md](SPECTRUM_KNOWN_LIMITATIONS.md),
+250 MHz rests on the ADC interleaving its two converters, which the FPGA asks for but no
+one has measured ([SPECTRUM_KNOWN_LIMITATIONS.md](SPECTRUM_KNOWN_LIMITATIONS.md),
 inferred).
 
 ## The applications

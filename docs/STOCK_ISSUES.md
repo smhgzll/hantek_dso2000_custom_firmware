@@ -205,18 +205,24 @@ From the *review*'s teardown of a DSO2D10 (board DSO2015_V1.7, 2021-01-14) and t
   `LEMONTREE 2090`; neither marking has public data. `LEMONTREE 2090` is most likely the
   FPGA, a Gowin GW2AR-18 with 64 Mbit of memory in the package, and the other the ADC.
   Both are 144-pin QFPs, which rules out the ADC08D500 guessed on the forum (128 pins).
-  The ADC is most likely a TI ADC08DL502, dual 8-bit 500 MSa/s, or a part made to its
-  pinout (inferred): its 144-pin layout fits the board, and the FPGA sends it 32-bit
-  serial frames with TI's fixed header. That part has no interleaved mode, so with one
-  channel on the scope's 1 GSa/s would hold at most 500 MSa/s of real samples (inferred;
-  the evidence and a test for the real scope are in
-  [FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)). Grinding a marking
+  The ADC is a dual 8-bit 500 MSa/s converter that the FPGA programs as a TI ADC08D500,
+  with the two converters interleaved on one input (DES) whenever only one channel is on:
+  that is how one channel gets 1 GSa/s. Its 144-pin package and layout, though, are those
+  of TI's ADC08DL502, which cannot interleave; no part known to us has both, so it is most
+  likely a compatible part from another maker (inferred; the evidence and a test for the
+  real scope are in [FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)). Grinding a marking
   off hides the part; it does not protect the bitstream, which is a file on the flash.
   dsomod never changes or redistributes it. Decoded with Project Apicula, the bitstream
   agrees: it uses I/O sites of a memory inside the FPGA's package, receives the ADC's data
   on 32 differential double-data-rate lines with one data clock, and drives a 12-bit DAC
-  bus from a 12-bit sine table, matching the DAC902E below. It holds no ADC set-up table
-  ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#decoded-with-project-apicula-2026-12-11)).
+  bus from a 12-bit sine table, matching the DAC902E below. It holds no ADC set-up table:
+  it builds the ADC's register words from phoenix's channel and gain settings
+  ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#what-the-fpga-writes-into-the-adc)). phoenix's gain
+  calibration factors become the ADC's analog full-scale adjust (560 to 840 mV). The FPGA
+  turns on no automatic timing correction between the two interleaved converters, and it
+  writes the ADC's Configuration register while interleaving is on, which TI's ADC08D500
+  data sheet warns against (simulated from the decoded bitstream; its effect on this part
+  is not known).
 * The rest of the board: an Allwinner F1C200s with SPI flash runs Linux and phoenix; an
   unpopulated serial port with a missing transceiver chip (the internal UART used in
   [RECOVERY.md](RECOVERY.md)); a separate supply board with +5 V and ±8 V; per channel a

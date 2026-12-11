@@ -22,11 +22,15 @@ RC), so no figure here describes a real scope's noise, spurs or frequency respon
 * **The analog bandwidth is a label.** Native mode stops at the nominal 100 or 150 MHz.
   Extended mode reaches fs/2, but the front end's response there was never measured, so
   levels in the hatched region are not calibrated.
-* **1 GSa/s may be half measured.** The ADC is most likely a dual 500 MSa/s part with no
-  interleaved mode ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)). If so, with one channel on, one sample in two of a 1 GSa/s
-  record is a copy or computed, and the spectrum above 250 MHz holds no measured signal:
-  what Extended mode shows there would be the filling's images of lower frequencies
-  (inferred). `workspace/tools/dsomod_rate.py` checks a record on the real scope
+* **1 GSa/s is two interleaved converters.** With one channel on, the FPGA asks the ADC to
+  sample that channel with both of its 500 MSa/s converters on alternate clock edges (DES),
+  and sets no timing correction between them
+  ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#what-the-fpga-writes-into-the-adc)). A gain or
+  timing mismatch between the converters then makes an image at fs/2 − f and an offset
+  mismatch a tone at fs/2 (inferred). The ADC's part number is not known, and its package
+  is that of a part that cannot interleave; if it did not interleave, the spectrum above
+  250 MHz would hold no measured signal (inferred). `workspace/tools/dsomod_rate.py` checks
+  a record on the real scope
   ([HARDWARE_TEST_PLAN.md](HARDWARE_TEST_PLAN.md#15-native-items-that-only-read)). Until
   then, read the Extended region above 250 MHz as unproven.
 * **1 MΩ input.** dBm and W assume `RREF` (50 Ω), which needs a 50 Ω feed-through on the

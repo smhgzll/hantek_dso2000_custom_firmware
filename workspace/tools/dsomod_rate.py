@@ -6,10 +6,12 @@
     dsomod_rate.py --max 400000 FILE            look at more samples (default 100000)
 
 The file is a record saved by "dsomod wave" (docs/QUICK_FETCH.md). The question
-comes from docs/FPGA_INTERFACE.md ("Which chip is which"): the scope's ADC is
-most likely a dual 500 MSa/s part with no interleaved mode, so a record that
-says 1 GSa/s with one channel on would hold only 500 MSa/s of measured samples.
-Whatever fills the places between them shows in the record:
+comes from docs/FPGA_INTERFACE.md ("Which chip is which", "What the FPGA writes
+into the ADC"): with one channel on, the FPGA asks the ADC, a dual 500 MSa/s
+part, to interleave its two converters for 1 GSa/s, but the ADC sits in the
+package of a part that cannot. If it does not interleave, a record that says
+1 GSa/s holds only 500 MSa/s of measured samples. Whatever fills the places
+between them shows in the record:
 
 * copies, or two samples taken at the same moment: within each pair the
   samples hardly differ, while from one pair to the next they do;

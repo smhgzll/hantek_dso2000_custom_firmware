@@ -55,7 +55,7 @@ interface and the docs, and not offer the feature.
 |---|---|---|---|---|---|
 | **§3–4 Modes and acquisition** | | | | | |
 | Native mode: DC to the nominal bandwidth (100 MHz DSO2x10, 150 MHz DSO2x15), chosen from the model | each to its own range | ADC | scope, web | span ≤ nominal bandwidth, fs ≥ 2.5 × span; the nominal bandwidth is a label, the real response is to be measured | to do |
-| Extended mode: up to fs/2 (500 MHz one channel at 1 GSa/s, 250 MHz two channels) | PS (to fs/2) | EXP | scope, web | Nyquist limit, not analog bandwidth; unknown front-end roll-off, no anti-alias filter; region drawn hatched, uncalibrated; with one channel, above 250 MHz possibly nothing measured (the ADC most likely does not interleave, [FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)) | to do |
+| Extended mode: up to fs/2 (500 MHz one channel at 1 GSa/s, 250 MHz two channels) | PS (to fs/2) | EXP | scope, web | Nyquist limit, not analog bandwidth; unknown front-end roll-off, no anti-alias filter; region drawn hatched, uncalibrated; with one channel, above 250 MHz only if the ADC really interleaves its two converters as the FPGA asks ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#what-the-fpga-writes-into-the-adc)) | to do |
 | Maximum frequency follows the real sample rate | PS | ADC | scope, web | fs from phoenix's time base and memory depth (fs ≈ points / (16 × time/div)) | to do |
 | Amplitude and phase uncertainty at fs/2 | — | DSP | scope, web | a tone at fs/2 reads A·\|cos φ\|; bins near fs/2 flagged | to do |
 | Raw samples of the whole record with metadata (fs, V/div, offset, probe, coupling) | PS | ADC | scope, web | Quick Fetch (`DATA:ALL?`), `/api/wave`; phoenix pauses acquisition and UI while handing over | to do |
@@ -161,7 +161,7 @@ interface and the docs, and not offer the feature.
 | Limit lines: upper/lower, segments, custom emission mask, editor, CSV import/export, automatic test, failure counter and history, report | tS, RD, RR, SS, KX, KN, KF, RF, RS, TK, SH | DSP | scope, web | piecewise linear in dB over linear or log f; editor in the web page | to do |
 | **§15 Extended mode: aliases and spurs** | | | | | |
 | Alias candidates by multiple-sample-rate comparison | — | DSP | scope, web | two or more records at different fs; f_a = \|f − k·fs\| folded; real signals stay, aliases move | to do |
-| ADC interleaving spur identification (fs/2 − f, fs/4 ± f, k·fs/M) | — | EXP | scope, web | the ADC's arrangement is unknown; to measure with a clean sine | to do |
+| ADC interleaving spur identification (fs/2 − f, fs/4 ± f, k·fs/M) | — | EXP | scope, web | one channel: two converters interleaved (M = 2) with no timing correction (decoded bitstream); to measure with a clean sine | to do |
 | Clock spur identification, known internal spur map | — | EXP | scope, web | map measured with the input terminated per fs and V/div; FPGA 125 MHz and DDS 200 MHz clocks are candidates | to do |
 | DC spur removal | all | DSP | scope, web | mean removal, blank the bins under the main lobe | to do |
 | Harmonic identification | — | DSP | scope, web | k·f1 of a stronger peak | to do |

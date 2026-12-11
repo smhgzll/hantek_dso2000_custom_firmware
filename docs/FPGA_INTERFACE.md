@@ -84,8 +84,11 @@ the package** (inferred):
   only the GW2AR-18's 144-pin package has
   ([Decoded with Project Apicula](#decoded-with-project-apicula-2026-12-11)).
 
-**The chip with the ground-off marking (U38) is the ADC, most likely a TI ADC08DL502**
-(inferred; nobody has read its marking). The evidence, as of 2026-12-11:
+**The chip with the ground-off marking (U38) is the ADC: a dual 8-bit converter in a 144-lead
+package, which the FPGA programs as a TI ADC08D500, interleaving included** (inferred; nobody
+has read its marking). Its package and pins fit TI's 144-lead ADC08DL502; its registers, as the
+FPGA uses them, fit the 128-lead ADC08D500. No part known to us has both. The evidence, as of
+2026-12-11:
 
 - **Where it sits.** In the owners' photos the input amplifiers lead straight into it.
 - **Its pin count.** In a photo of a DSO2D10 board published with the review in
@@ -113,8 +116,25 @@ the package** (inferred):
   Calibration 0x7FFF, Configuration 0xB2FF, the offsets 0x007F, the full-scale registers 0x807F, Extended
   Configuration 0x03FF, the clock phase registers 0x00FF and 0x007F). The AT84AD004's 3-wire
   port takes 19-bit words and the HMCAD1511 24-bit words; neither fits.
-- **Its pinout.** The same schematic draws U38 with the ADC08D500's 128-pin library symbol,
-  so its ADC pin numbers are not evidence, but its FPGA side matches the decoded bitstream pin
+- **Its registers: the FPGA writes the ADC08D500's set, interleaving included.** The FPGA
+  programs the ADC itself, from its own logic and four of phoenix's registers; simulated from
+  the decoded bitstream ([What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc)),
+  it writes exactly the registers the ADC08D500 data sheet (SNAS274F) lists as writable:
+  Configuration, the I and Q offsets, the I and Q full-scale adjusts, DES Enable, DES Coarse
+  Adjust and DES Fine Adjust. DES, dual edge sampling, makes both converters sample one input
+  on alternate clock edges, at twice the rate. The FPGA turns it on whenever only one channel
+  is on, points both converters at that channel's input, and gives both that channel's
+  full-scale value. It never writes the ADC08DL502's Calibration (0h) or Extended
+  Configuration (9h). On the ADC08DL502 and the ADC08DL500 (also 144 leads, the same
+  registers) Dh is reserved and Eh sets the sampling clock's phase, and their data sheets
+  describe no DES; the FPGA's words make sense only for an ADC08D500-style part.
+- **Its calibration.** phoenix's gain calibration stores factors from 0x0000 to 0xFFFF for
+  measured gains of 0.8 to 1.2 of target, and the FPGA sends them to the ADC as its
+  full-scale adjust. That is exactly the ADC08D500's adjust range, 700 mV ± 20 %, with 0x8000
+  at 700 mV: the calibration was written for that register
+  ([The gain calibration is the ADC's full scale](#the-gain-calibration-is-the-adcs-full-scale)).
+- **Its pinout.** The same schematic draws U38 with the ADC08D500's 128-pin library symbol
+  (its author's guess, like the forum's), so its ADC pin numbers are not evidence, but its FPGA side matches the decoded bitstream pin
   for pin: the data pairs, the data clock on 50/51, `ADC_OR` on 52/54 and `ADC_CLK` out on
   105/106. Placed on the ADC08DL502's 144-pin layout, each group of signals leaves U38 on the
   side nearest the FPGA pins it goes to: DId (pins 118–139) toward FPGA pins 3–30, DI
@@ -126,23 +146,30 @@ the package** (inferred):
 
 | Candidate | Package (its data sheet) | 1 GSa/s on one channel | Fits |
 |---|---|---|---|
-| TI ADC08DL502 | 144-lead LQFP, 20 × 20 mm | no: dual 500 MSa/s, one clock input for both converters, no interleaved mode in its data sheet | yes: pins, outputs, serial frame, 1.9 V supply |
-| TI ADC08D500, the guess on EEVblog | 128-lead HLQFP, 32 leads a side | yes, the two converters interleaved | no: 128 pins (its serial frame is the same) |
+| TI ADC08D500, the guess on EEVblog | 128-lead HLQFP, 20 × 20 mm, 32 leads a side | yes: DES, the two converters interleaved on one input | yes: serial frame, outputs, 1.9 V supply, and the registers the FPGA writes, DES included; no: 128 leads |
+| TI ADC08DL502 | 144-lead LQFP, 20 × 20 mm | no: dual 500 MSa/s, one clock input for both converters, no interleaved mode in its data sheet | yes: pins, outputs, serial frame, 1.9 V supply; no: the FPGA's DES words, and it never gets its Calibration or Extended Configuration writes |
+| TI ADC08DL500 | 144-lead LQFP | no, as the ADC08DL502 (the same registers) | as the ADC08DL502 |
 | e2v (Teledyne) AT84AD004 | LQFP-144, 20 × 20 mm, 0.5 mm pitch | yes, "interlaced" 1 Gsps | no: its serial port takes 19-bit words |
 | Analog Devices HMCAD1511 | 48-pin QFN, 7 × 7 mm | yes, four cores interleaved | no: 48 pins, eight serial lanes, 24-bit words |
 
-So the best fit known to us is a TI ADC08DL502, or a part made to its pinout and register
-map (inferred). Only its marking would settle it (a ground-off marking can sometimes be read
-under light from the side); the test on the real scope below checks its main consequence.
+So U38 takes TI's serial frame, sits in the ADC08DL502's package and pin layout, and is
+driven as an ADC08D500 with DES. Most likely it is a part made to that pinout with the
+ADC08D500's registers, from another maker (inferred; a search of TI's range and of Chinese
+equivalents found none by name). The FPGA also has a strap for an ADC that cannot interleave
+(pin 72); on the boards in the third-party schematic and the photo it allows interleaving.
+Only the marking would settle the part (a ground-off marking can sometimes be read under light
+from the side); the test on the real scope below checks the consequence that matters.
 
-**What this means for 1 GSa/s** (inferred). The ADC08DL502's two converters share one clock
-input and both sample on its falling edge; its data sheet describes no interleaved mode, and
-its clock phase adjustment (registers Eh and Fh) moves the clock of the whole device. In the
-third-party schematic CH1's amplifier drives the I input and CH2's the Q input, with no
-switch between them. If both are right, a channel never gets more than 500 MSa/s of real
-samples, and the 1 GSa/s that phoenix shows with one channel on (Hantek's data sheet: 1 GSa/s
-and 8M points with one channel, 500 MSa/s and 4M with two) holds one computed or copied
-sample between each two real ones. The real scope can show which: a record saved with Quick
+**What this means for 1 GSa/s** (inferred). The FPGA is built for real interleaving: with one
+channel on, it asks the ADC to sample that channel's input with both converters on alternate
+clock edges (in the third-party schematic CH1's amplifier drives the I input and CH2's the Q
+input). If U38 does what it is asked, the 1 GSa/s that phoenix shows with one channel on
+(Hantek's data sheet: 1 GSa/s and 8M points with one channel, 500 MSa/s and 4M with two) is
+measured: 500 MSa/s from each converter, interleaved. The FPGA leaves the converters' relative
+timing alone (automatic clock phase off, coarse and fine adjust zero), so a gain or timing
+mismatch between the two converters would show as an image at fs/2 − f in a spectrum. Only if
+U38 were a part without DES after all, such as the ADC08DL502, would one sample in two not
+belong to that channel. The real scope can show which: a record saved with Quick
 Save goes to `workspace/tools/dsomod_rate.py`, which tells measured samples from copies, from
 pairs taken at one moment and from samples computed out of their neighbours (any fixed
 interpolation of up to 16 taps); its checks on made-up records are `make test-rate`. The steps
@@ -170,12 +197,9 @@ called only by the self test, which has none either (code). The driver most like
 from another Hantek scope built on the HMCAD1511, with which phoenix shares its code
 (inferred; its four-channel code paths point the same way).
 
-So on this scope phoenix sends nothing to the ADC itself. The FPGA does: its pins 142–144
-send 32-bit frames in the ADC08DL502's format (above). Where the frames' address and data
-bits come from is not traced yet: they come from flip-flops and adders fed by state machines,
-some of them loaded from LUT-RAM that the SPI side writes, so they may be set by phoenix
-through one of its FPGA registers, or by a power-up sequence in the FPGA alone. Which
-registers the FPGA writes, and when, is open.
+So on this scope phoenix sends nothing to the ADC itself. The FPGA does, through its pins
+142–144, from its own logic and from four of phoenix's registers (W 0x00 bits 2-3, W 0x7a
+bits 6-7, W 0x7b and W 0x7c): [What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc).
 
 Neither chip is a custom ASIC as far as can be seen: the FPGA is loaded from a file at every
 boot, and U38 takes the serial frames of a stock TI ADC (inferred). Grinding the marking off
@@ -472,6 +496,7 @@ All are written by `dso_acq_control` (`0xb61f8`) unless another function is name
 | W 0x00 | 0-1 | 0, 1, 2, 3 for 8, 4, 2, 1 samples per 125 MHz clock over all channels on: rate × channels ÷ 125 MSa/s | code |
 | W 0x00 | 0-1 | the number of ADC lanes in use | inferred |
 | W 0x00 | 2, 3 | CH1 on, CH2 on | code |
+| W 0x00 | 2, 3 | the FPGA also decodes these two bits on its own and sets the ADC's interleaving from them ([What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc)) | decoded bitstream |
 | W 0x00 | 6 | written only with deep memory: 1 when one channel is on and the rate is not 250 MSa/s, else 0; meaning unknown | code |
 | W 0x00 | 7 | Utility → Sound on (`0xba4e4`) | code |
 | W 0x00 | 8 | deep memory: 1 when the depth is more than 40 000 points | code |
@@ -586,7 +611,7 @@ drives them from its pins (inferred).
 | (all) | a channel that is off gets the settings of the least sensitive step |
 | 2 / 10 | coupling: 1 = DC, 0 = AC |
 | 3-5 / 11-13 | gain code from a table of 14 volts/div steps at `0xdaa90`; 7 for GND coupling |
-| 6 / 7 | 0 only for volts/div index 2, else 1; 2 is the lowest index phoenix sets, so most likely the most sensitive step (inferred) |
+| 6 / 7 | 0 only for volts/div index 2, else 1; 2 is the lowest index phoenix sets, so most likely the most sensitive step (inferred). While it is 0, the FPGA sets the full scale of the ADC converters sampling that channel to its minimum ([What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc); decoded bitstream) |
 | 14-15 | 00 when the trigger source is EXT, 11 otherwise and when the generator is switched on |
 
 phoenix waits 5 ms after each gain change (code).
@@ -597,9 +622,9 @@ phoenix waits 5 ms after each gain change (code).
 |---|---|
 | W 0x73, W 0x72, W 0x74, W 0x75 | offset DAC of CH1, CH2, CH3, CH4, 16 bits (`0xc0174`); phoenix waits 5 ms after each write |
 | W 0x27, W 0x3e | CH1, CH2: bits 4-15 = the channel's position + 0x80 (`0xb7c90`, on every offset change); bit 0 = 0 when the DVM type is 1, else 1 (`0xb7c30`) |
-| W 0x40 to W 0x43 | digital gain of CH1 to CH4: 0x400 = 1.0, or 0x8000 = 1.0 when the FPGA version is 0x40xx (`0xbb7ec`, `0xbb774`) |
+| W 0x40 to W 0x43 | gain of CH1 to CH4. In normal use phoenix writes W 0x40 and W 0x41 with the same value as W 0x7b and W 0x7c (`0xbb7ec`); its ADC self test resets all four to 0x400, or to 0x8000 when the FPGA version is 0x40xx (`0xbb774`). What the FPGA does with them is not known |
 | W 0x44, W 0x46, W 0x48, W 0x4a | 32 bits each, CH1 to CH4: an offset term, gain × offset correction, stored as a 25-bit two's complement number |
-| W 0x7b, W 0x7c | a second copy of the CH1, CH2 gain; also set by `:PRIVate:TEST:CH<n>_FACTOR` (`0xbbafc`, `0xbbb0c`) |
+| W 0x7b, W 0x7c | the CH1, CH2 gain calibration factor of the current V/div step ([CALIBRATION.md](CALIBRATION.md#how-the-gains-are-applied)): 0x8000 when the step has none, 0x400 at V/div index 2 (`0xba908`); phoenix writes the same value to W 0x40 and W 0x41 (`0xbb7ec`); also set by `:PRIVate:TEST:CH<n>_FACTOR` (`0xbbafc`, `0xbbb0c`). The FPGA sends bits 15-7 to the ADC as the full-scale adjust of the converters that sample that channel: 0x8000 is the ADC's default, 700 mV full scale, 0 its minimum (560 mV), 0xFF80 its maximum (840 mV) ([What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc); decoded bitstream and the ADC08D500 data sheet). The amplitude calibration's factors span exactly that range ([below](#the-gain-calibration-is-the-adcs-full-scale)) |
 | W 0x3f | 0x8000 when the DVM starts (`0x6d514`); calibration and test routines write other values (`0xb7cd8`, 15 callers); meaning unknown |
 | W 0x24, 32 bits | the DVM's gate time in cycles: 1000 ms → 125 000 000 (`0xbf9a0`) |
 | W 0x1b | 0 when the DVM starts (`0xbf9dc`); meaning unknown |
@@ -712,6 +737,27 @@ How far it can be trusted:
   reset line (644) are missing from its table, and a flip-flop of unknown type stopped it with
   an error. Pin directions, double-data-rate and serializer cells, pull settings, block RAM
   contents and the routes in the table below come straight from the fuses.
+- Two more gaps, found while tracing the ADC logic: Apicula's netlist ignores the inverters
+  on a slice's reset line and on its clock enable. 1264 flip-flops have their set or reset
+  inverted (a reset tied to "1" in the netlist is in fact never active) and 56 their clock
+  enable; the fuses that say so (`LSR_MUX_LSR`, `CEMUX_CE`) were dumped and applied by hand.
+  And in the slices used as LUT-RAM (163 of them, mostly shift registers that Gowin's
+  synthesis packs into 16 × 4 RAMs) it leaves out the flip-flops after the RAM; the first fix
+  above brings them back.
+- Three more, found while simulating the ADC logic:
+  - Apicula writes the ALU slices it calls `hadder` (916 in this file) as adders of their B and
+    D inputs. Their 16 LUT bits (0xF000) give P = C · D, so each one is an incrementer of D, and
+    B is not used.
+  - A LUT input with no routing fuse set gets a default source in Apicula's netlist, an output
+    of the same slice. These inputs are unrouted. Read as real connections they can make loops
+    that cannot exist, and with Apicula's adder model of the `hadder` slices they did.
+  - The C inputs of the ALU slices come from X04/X08 wires whose fuses match no source in
+    Apicula's database (565 such wires, most of them into C inputs of ALU slices). The slices'
+    LUT bits only add or count with C = 1, so they were taken as 1 (inferred).
+
+  The simulation in [What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc)
+  computes every ALU slice from its own LUT bits (P = LUT4 of A, B, C, D; G = LUT2 of A, B
+  from the low four bits; the rule in Apicula's ALU notes).
 
 **The package and the memory.** 26 I/O sites that have no pin in the 144-pin package are in
 use: 13 on the left edge and 13 on the right, rows 3 to 15. On each edge one is a clock
@@ -731,7 +777,7 @@ unless the cell is named):
 | 50/51 | a differential input without a register; it drives global clock 5 in all four quadrants, which clocks at least 23 of the 32 input registers and about 9000 cells | the ADC's data clock |
 | 52/54 | a differential input into one LUT | the ADC's out-of-range flag: `ADC_OR` in the third-party schematic ([Which chip is which](#which-chip-is-which-inferred)) |
 | 105/106 | outputs in a 1.8 V bank, set to 16 mA; 106 comes from a double-data-rate output register with the constants 1 and 0, clocked from the top-right PLL, so it repeats the clock; 105 is its partner | the ADC's sampling clock, differential: `ADC_CLK` in the third-party schematic |
-| 87, 90, 88, 15 | the configuration pins SSPI_CS_N, SI, SO and SCLK, taken over by the design: 87 and 90 go into logic, logic drives 88, and 15 drives global clock 6 | the SPI port phoenix talks to. This fits the boot facts: phoenix and the configuration driver share SPI controller 1 and one chip select ([Boot](#boot-loading-the-bitstream)) |
+| 87, 90, 88, 15 | the configuration pins SSPI_CS_N, SI, SO and SCLK, taken over by the design: 87 and 90 go into logic, logic drives 88, and 15 drives global clock 6 | the SPI port phoenix talks to. This fits the boot facts: phoenix and the configuration driver share SPI controller 1 and one chip select ([Boot](#boot-loading-the-bitstream)). Besides the main receiver, a second small one near the ADC logic reads the same frames for four registers ([What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc)) |
 | 117, 118 | 117 is an input; 118 is bidirectional, its enable from a flip-flop | the front panel's I2C device at `0x37` ([Front panel](#front-panel-keys-knobs-and-leds)) |
 | 22 (READY) | driven by logic | the interrupt on PE4 |
 | 142, 143, 144 (MODE1, MODE2, MODE0) | driven by logic: 143 from a small counter, 144 from a flip-flop, 142 from a LUT that picks one of 32 bits by a 5-bit counter, with constant bits in the places of TI's frame header | the ADC's serial port: SDATA, SCLK and SCS (the third-party schematic; [Which chip is which](#which-chip-is-which-inferred)) |
@@ -739,7 +785,7 @@ unless the cell is named):
 | 129–140, 141 | 12 double-data-rate output registers on one clock, each sending two different bits per clock; a 13th on pin 141 whose second bit is a constant 1 | a 12-bit parallel DAC: the generator. A teardown names a DAC902E, a 12-bit DAC ([STOCK_ISSUES.md](STOCK_ISSUES.md#hardware-notes)); pin 141 fits its clock |
 | 110–115, 119–122, 124, 125 | plain outputs from flip-flops and LUTs; several shift out words held in LUT-RAMs that the SPI side writes, others follow counters | front-end controls: relays, offset DACs |
 | 123 (GCLKT_0) | an input onto a long-wire clock line | a reference clock |
-| 72 | an input into 71 LUTs | unknown |
+| 72 | an input into 71 LUTs; while it is high, the ADC's DES Enable bit stays 0, and much of the capture path depends on it | a board option: "this ADC does not interleave" (inferred). In the third-party schematic pin 72 goes through R84 (10 kΩ) to ground, and a photo of a DSO2D10 board shows R84 (code 01C, 10 kΩ) next to the FPGA: low, interleaving allowed ([What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc)) |
 
 **Constant data.** The bitstream carries initial contents for three block RAMs: 768 rows
 follow the 1342 rows of the fabric, and 256 of them are not zero. They belong to the block
@@ -751,22 +797,18 @@ words for the ADC or the front end.
 
 **The ADC's set-up.** No ADC set-up words are in the bitstream's data, and none are in
 phoenix's register map (phoenix's HMCAD1511 words never reach the FPGA, see
-[Which chip is which](#which-chip-is-which-inferred)). If the FPGA sets the ADC up, it does so
-from logic, not from a table. A simulation was built to check this (Icarus Verilog; yosys's
-Gowin cell models plus simple models of the rest; power-up with the SPI port idle), but the
-decoder's missing networks leave 4524 reset inputs and about 1200 LUT inputs without a driver,
-so its result means nothing: in the first 20 µs no output did more than settle. Tracing the
-logic by hand did better: pins 142–144 are the ADC's serial port, and the bit that pin 142
-sends at each of the 32 counter positions, evaluated from the LUTs, is TI's fixed header
-`0000 0000 0001`, 13 bits from registers (the 4-bit address and the upper data bits), then
-seven constant ones, the bits every ADC08DL502 register needs set
-([Which chip is which](#which-chip-is-which-inferred)). The words themselves are not known.
+[Which chip is which](#which-chip-is-which-inferred)). The FPGA builds them in logic, from
+four of phoenix's registers. A first simulation in Icarus Verilog (yosys's Gowin cell models,
+power-up with the SPI port idle) gave nothing usable, because Apicula leaves 4524 reset inputs
+and about 1200 LUT inputs of the netlist without a driver. A smaller simulation, of just the
+ADC set-up logic with the netlist's errors corrected, gives the words:
+[What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc).
 
 **What the interface says about the ADC.** Four groups of 8 lines, each line two bits per
 clock on one data clock, carry 64 bits, eight 8-bit samples, per clock. At 125 MHz that is
 1 GSa/s, which matches phoenix's "8 samples per 125 MHz clock" in W 0x00 and its four lane
 groups in W 0x01 ([Acquisition: write registers](#acquisition-write-registers)) (inferred). This is the output of a dual 8-bit
-500 MSa/s ADC with 1:2 demultiplexed LVDS outputs, such as the ADC08DL502. The HMCAD1511's
+500 MSa/s ADC with 1:2 demultiplexed LVDS outputs, as in TI's ADC08D500 family. The HMCAD1511's
 serial LVDS output (eight lanes plus a frame clock and a bit clock) does not match it
 (inferred).
 
@@ -780,6 +822,109 @@ serial LVDS output (eight lanes plus a frame clock and a bit clock) does not mat
    each pin to the cells it reaches, back from each output to its driver, from the clock pins
    into the global spines.
 4. Decode the block RAM rows by inverting Apicula's own layout code.
+
+### What the FPGA writes into the ADC
+
+The FPGA programs the ADC on its own, over pins 142–144, from its logic and four of phoenix's
+registers. phoenix sends the ADC nothing itself.
+
+**How this was found.** A simulation, written in Python for this, of the logic behind pins
+142–144 and everything it depends on: 272 flip-flops and 8 LUT-RAMs in rows 2–12, columns
+18–30 of the decoded netlist. It runs on two clocks: the SPI clock, and the system clock at
+8 ns per cycle (125 MHz). It is fed phoenix-style SPI frames (`A8 reg hi lo`). Four
+corrections to Apicula's netlist were applied: the inverted resets and clock enables, the
+ALU slices taken from their own LUT bits, and their C inputs at 1
+([How far it can be trusted](#decoded-with-project-apicula-2026-12-11)). This is a simulation
+of a decoded netlist, not a measurement on a scope.
+
+**The frames.** Each pass sends eight 32-bit frames in TI's format, always in this order: the
+header `0000 0000 0001`, the register address A3–A0, then the data D15–D0. One bit goes out
+per 8 system clocks (15.6 MHz at 125 MHz), and SCS stays low for 2.06 µs per frame. The
+frames are 2.76 µs apart, so a pass takes 22 µs.
+
+| # | Register (ADC08D500 names) | Word | Meaning in the ADC08D500 data sheet (SNAS274F) |
+|---|---|---|---|
+| 1 | 1h Configuration | 0xA0FF | its fixed bits as required (D15 = 1, D14 = 0, D13 = 1, D7–D0 = 1); duty-cycle stabiliser off, DDR clock phase 0°, double-data-rate output, reduced LVDS swing (510 mV) |
+| 2 | 2h I offset | 0x007F | no offset |
+| 3 | 3h I full scale | full-scale value of the channel the I converter samples (below), then 0x7F | full-scale adjust of the I converter |
+| 4 | Ah Q offset | 0x007F | no offset |
+| 5 | Bh Q full scale | the same for the Q converter | full-scale adjust of the Q converter |
+| 6 | Dh DES Enable | 0x3FFF, or 0xBFFF with DEN | DEN = 1: dual edge sampling, both converters on one input at twice the rate. Automatic clock phase control (ACP, bit 14) off |
+| 7 | Eh DES Coarse Adjust | 0x07FF, or 0x87FF with IS | IS: 0 = both converters sample the I input, 1 = the Q input; no coarse delay (CAM = 0) |
+| 8 | Fh DES Fine Adjust | 0x007F | no fine delay (FAM = 0) |
+
+The Calibration (0h) and Extended Configuration (9h) registers of the ADC08DL502 and ADC08DL500
+are never written.
+
+**What changes the words.** A small decoder of its own, beside the main SPI receiver, reads
+phoenix's frames for four registers. It compares 7 address bits and takes a write
+(`A8 …`) only:
+
+- W 0x00 bits 2 and 3 (CH1 on, CH2 on) set DEN and IS and decide which full-scale value each
+  converter gets:
+
+  | Channels on | DEN | IS | I converter (3h) gets | Q converter (Bh) gets |
+  |---|---|---|---|---|
+  | CH1 only | 1 | 0 | CH1's full scale | CH1's full scale |
+  | CH2 only | 1 | 1 | CH2's | CH2's |
+  | both | 0 | 1 | CH1's | CH2's |
+  | neither | 1 | 0 | CH1's | CH2's |
+
+  With one channel on, both converters sample that channel's input: CH1 is on the I input,
+  CH2 on the Q input.
+- A channel's full-scale value is bits 15–7 of W 0x7b (CH1) or W 0x7c (CH2), or 0 (560 mV,
+  the minimum) while that channel's W 0x7a bit is 0 (bit 6 for CH1, bit 7 for CH2). phoenix
+  clears that bit only at V/div index 2, the most sensitive step.
+- FPGA pin 72 high holds DEN at 0. Each converter then keeps its own channel's full scale
+  (I: CH1, Q: CH2), and IS still follows CH2. On the boards pin 72 is low, through R84
+  (10 kΩ) to ground ([the pin table](#decoded-with-project-apicula-2026-12-11)).
+
+**When it sends.** After power-up the pass runs twice. In the simulation both channels
+count as on at power-up, the full-scale values as 0, and IS as 1. After that, a pass starts
+within a microsecond of the end of a phoenix frame that changes one of the words. A write
+that changes none of them sends nothing, for example W 0x7a's bits while both full-scale
+registers hold 0, or any other register.
+
+Simulated examples: with W 0x7b = 0xA580 and W 0x7c = 0x5A00 and both channels on, the words
+are 3h = 0xA5FF and Bh = 0x5A7F. Switching CH2 off then sends 3h = Bh = 0xA5FF and Dh =
+0xBFFF; switching CH1 off and CH2 on sends 3h = Bh = 0x5A7F, Dh = 0xBFFF and Eh = 0x87FF.
+
+**What the words say about the ADC** (inferred):
+
+- Every word carries the fixed bits that the ADC08D500 data sheet requires in that register:
+  101 at the top of Configuration, and all ones in D6–D0, D13–D0 of DES Enable and D10–D0 of
+  DES Coarse Adjust. In the ADC08DL502 and ADC08DL500 the same addresses are a reserved
+  register (Dh) and the sampling clock's phase (Eh, Fh), and neither data sheet describes
+  DES. The words fit only an ADC08D500-style part with dual edge sampling.
+- Nothing corrects the timing between the two converters: ACP is off and both manual delays
+  are 0. TI recommends ACP over the manual settings. Any skew between the converters'
+  sampling edges therefore stays, and in one-channel mode a sine at f also shows an image at
+  fs/2 − f ([SPECTRUM_KNOWN_LIMITATIONS.md](SPECTRUM_KNOWN_LIMITATIONS.md)).
+- Every pass begins with Configuration, including a pass that starts while DES is on (one
+  channel on, then a V/div change: simulated). The ADC08D500 data sheet says not to write
+  Configuration while DES Enable is 1, because it "can cause the internal DES clock
+  generation circuitry to stop". Single-channel mode works on the stock scope, so the part
+  most likely tolerates it, but that is not known.
+
+#### The gain calibration is the ADC's full scale
+
+phoenix's per-V/div gain factors are what goes into the full-scale registers (code):
+
+- The amplitude calibration (`do_cal_amp`, `0x7fbc8`) measures a channel's amplitude and takes
+  r, the measured amplitude divided by its target (150 codes). It accepts 0.8 < r < 1.2 and
+  stores 0x8000 + (r − 1) × 163 840, per mode, channel and V/div step (`0xba9f4`). The getter
+  (`0xba908`) reads that table, and `0xbb7ec` writes the value to W 0x7b/W 0x7c (and W 0x40/
+  W 0x41).
+- So r from 0.8 to 1.2 covers the whole 16-bit range, 0x0000 to about 0xFFFF, centred on
+  0x8000. The ADC08D500's full-scale
+  adjust covers 560 to 840 mV, 700 mV ± 20 %, with 0x8000 at 700 mV. A signal measured too
+  large gives a larger full scale, so fewer codes: the correction goes the right way.
+- Hantek's gain calibration therefore trims the ADC's analog full scale, per V/div step,
+  through the FPGA (inferred): the samples are already scaled when the ADC makes them.
+  Whether the FPGA also multiplies them by W 0x40/W 0x41 is not known.
+- At V/div index 2 the FPGA forces the minimum full scale (560 mV, 25 % more gain than
+  700 mV) whatever W 0x7b holds. phoenix's default factor there, 0x400, is near the minimum
+  too.
 
 ## What dsomod uses
 
@@ -810,7 +955,12 @@ menus.
 - Whether the pattern trigger acts on the edge codes, and whether the beeper depends on W 0x00
   bit 7.
 - Everything the FPGA offers beyond what phoenix uses: phoenix is the only source. The bitstream
-  is decoded down to its pins and its constant data, not to its registers
+  is decoded down to its pins and its constant data, and for the ADC set-up down to its
+  registers, not further
   ([Decoded with Project Apicula](#decoded-with-project-apicula-2026-12-11)).
-- What the FPGA writes into the ADC's registers, and when; which ADC it is is inferred only
-  ([Which chip is which](#which-chip-is-which-inferred)).
+- Which ADC it is: the FPGA programs an ADC08D500-style part with interleaving, the package is
+  the ADC08DL502's ([Which chip is which](#which-chip-is-which-inferred)). Also open: the
+  third input that restarts the ADC set-up (a bit from the main register file, held at 0 in
+  the simulation), whether R 0x0d bit 14 (500 MSa/s board) reads pin 72, whether the ADC
+  minds Configuration being written while DES is on, and what the FPGA does with W 0x40 to
+  W 0x43.
