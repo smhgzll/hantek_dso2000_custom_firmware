@@ -67,7 +67,9 @@ The gains are analog: the FPGA passes bits 15-7 of `0x7B`/`0x7C` to the ADC as i
 full-scale adjust, from 560 mV (0x0000) through 700 mV (0x8000) to 840 mV (0xFFFF). The
 amplitude calibration stores 0x8000 + (r − 1) × 163 840 for a measured gain r of 0.8 to 1.2,
 which spans exactly that range (decoded bitstream and code, inferred;
-[FPGA_INTERFACE.md](FPGA_INTERFACE.md#the-gain-calibration-is-the-adcs-full-scale)).
+[FPGA_INTERFACE.md](FPGA_INTERFACE.md#the-gain-calibration-is-the-adcs-full-scale)). The
+copy in `0x40`/`0x41` does not reach the ADC; what the FPGA does with it is not known
+(simulated; [FPGA_INTERFACE.md](FPGA_INTERFACE.md#the-spi-port-inside-the-fpga-simulated-2026-12-12)).
 
 The word at offset 4 is kept (at `0x9bff8c`, in `.bss`, so 0 at start) only when a file is
 read. By the code, on a start that took the gains from the EEPROM (step 2 below) the word

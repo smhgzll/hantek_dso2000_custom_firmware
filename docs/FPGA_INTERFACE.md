@@ -451,9 +451,13 @@ Hantek's.
 - Write registers are 16 bits wide. "W 0x24, 32 bits" means W 0x24 holds the low half and
   W 0x25 the high half; 48-bit values take three registers the same way (code).
 - phoenix reads 16, 32 or 48 bits from one read address in one transfer of 4, 6 or 8 bytes,
-  low byte first (code: `0xbf3f0`, `0xbf43c`, `0xbf4a4`). The counters at R 0x04 and R 0x05
-  are both read as 32 bits, so a wide read does not simply continue into the next 16-bit
-  register (inferred).
+  low byte first (code: `0xbf3f0`, `0xbf43c`, `0xbf4a4`). In the FPGA a wide read continues
+  into the next registers: the read address counts up every 16 bits (simulated,
+  [The SPI port inside the FPGA](#the-spi-port-inside-the-fpga-simulated-2026-12-12)).
+  phoenix's values from R 0x10 to R 0x19 (32, 48, 32 and 48 bits) fill ten addresses back
+  to back, which fits. Its 32-bit reads of both R 0x04 and R 0x05 do not fit:
+  they would share R 0x05 (inferred; the simulation returns 0 for the second word of a read
+  from R 0x05, for a reason not known).
 - phoenix keeps the last value written to each register in a table at `0x9bffac`, two bytes
   per register, and changes fields with a read-modify-write helper (`0xbf650`): new value =
   (old value with the mask bits cleared) OR the new bits. The new bits are not masked, so a
@@ -475,12 +479,12 @@ Hantek's.
 | 1 | capture complete, data ready | `0xb6004`: polled by the capture loop after each start | code |
 | 2-4 | position of the trigger inside an 8-sample word; phoenix adds it to the read start | `0xb602c` | code |
 | 5 | compression done | `0xc061c`, polled after W 0x7e | code |
-| 6 | shown as "adc pll ok" by a self test | `0xc0060` | code |
-| 7-10 | capture state: 1, 2 or more than 2 | `0xb5f74`, `0xb5fa4`, `0xb5fd4` | code |
+| 6 | shown as "adc pll ok" by a self test; a constant 1 in the bitstream | `0xc0060` | code; constant simulated |
+| 7-10 | capture state: 1, 2 or more than 2; bit 10 is a constant 0 in the bitstream | `0xb5f74`, `0xb5fa4`, `0xb5fd4` | code; bit 10 simulated |
 | 7-10 | 1 = filling the pre-trigger part, 2 = waiting for the trigger, more = after the trigger | | inferred from how phoenix uses the values |
-| 11 | shown as "fpga pll ok" by a self test | `0xc00a8` | code |
-| 13 | read inverted into every frame (`0xb7d74`); meaning unknown | | code |
-| 14 | 0 = the board samples at up to 1 GSa/s, 1 = at up to 500 MSa/s | `0xb6054`: maximum rate, calibration, offsets | code; meaning inferred from the rate rule |
+| 11 | shown as "fpga pll ok" by a self test; a constant 1 in the bitstream | `0xc00a8` | code; constant simulated |
+| 13 | FPGA pin 52, the ADC's out-of-range output (`ADC_OR`); phoenix reads it inverted into every frame (`0xb7d74`) | | code; pin simulated |
+| 14 | FPGA pin 72: 0 = the board samples at up to 1 GSa/s, 1 = at up to 500 MSa/s | `0xb6054`: maximum rate, calibration, offsets | code; pin simulated; meaning inferred from the rate rule |
 | 15 | read by `0xc00f0`, which nothing calls | | code |
 
 The capture loop itself (start, poll, read, pacing) is described in
@@ -495,12 +499,12 @@ The capture loop itself (start, poll, read, pacing) is described in
 | R 0x04, R 0x06 | 32 | frequency of CH1, CH2 in Hz (R 0x08, R 0x0a for CH3, CH4) | `0xbfa10`: `:MEASure:CHANnel<n>:FREQ?`, the on-screen counter, the DVM; Auto Set (`0x7afc8`, whose log names it `autoset_timebase_do`) takes it as Hz, reads the period (R 0x20) instead below 20 Hz, and calls a value of 0 or above 249 999 999 an error | code |
 | R 0x05, R 0x07 | 32 | the value of `:MEASure:COUNter?` for CH1, CH2 (R 0x09, R 0x0b for CH3, CH4) | `0xbfaac` | code |
 | R 0x08, R 0x09 | 16 | CH1, CH2 extremes: maximum in the high byte, minimum in the low byte | `0xb79a8`: autoset, self test | code |
-| R 0x0a | 16 | FPGA version (see [Versions](#versions)) | `0xc0040` | code |
+| R 0x0a | 16 | FPGA version (see [Versions](#versions)); in the bitstream 0x3209, with bit 15 read from pin 72 | `0xc0040` | code; bits simulated |
 | R 0x0e, R 0x0f | 16 | positions in the small capture ring, in units of 8 samples; phoenix computes the record's start from them | `0xb93e4`, `0xb50dc` | code |
 | R 0x10, R 0x15 | 32 | CH1, CH2 sum: mean code = value ÷ 16 777 728 | `0xb7da8`, `0xb7e20`: DVM, self calibration | code |
 | R 0x12, R 0x17 | 48 | CH1, CH2 sum of squares: RMS code = √(value ÷ 8 388 864) | `0xb7ddc`, `0xb7e54`: DVM | code |
 | R 0x10 to R 0x17 | | the divisors are the number of samples summed | | inferred |
-| R 0x11 | 16 | returns what was written to W 0x1e (a self test writes 0x5a5a and expects it back: "fpga ok") | `0xc0010`, `0xb4e60` | code |
+| R 0x11 | 16 | phoenix expects what was written to W 0x1e (a self test writes 0x5a5a and expects it back: "fpga ok"). In the bitstream it is the high word of the CH1 sum at R 0x10 ([The SPI port inside the FPGA](#the-spi-port-inside-the-fpga-simulated-2026-12-12)) | `0xc0010`, `0xb4e60` | code; bitstream simulated |
 | R 0x1a | 32 | trigger address in the deep memory (24 bits used) | `0xb881c`, `0xb93e4` | code |
 | R 0x1c | 32 | end address in the deep memory (24 bits used); the deep memory is an 8 MiB ring | `0xb881c`, `0xb93e4`, `0xba47c` | code |
 | R 0x1e | 16 | running count of decoded bus events (at most 0x1fff); phoenix reads each new event as 8 bytes with bulk `A2` | `0xb82b0` | code |
@@ -648,7 +652,7 @@ phoenix waits 5 ms after each gain change (code).
 |---|---|
 | W 0x73, W 0x72, W 0x74, W 0x75 | offset DAC of CH1, CH2, CH3, CH4, 16 bits (`0xc0174`); phoenix waits 5 ms after each write |
 | W 0x27, W 0x3e | CH1, CH2: bits 4-15 = the channel's position + 0x80 (`0xb7c90`, on every offset change); bit 0 = 0 when the DVM type is 1, else 1 (`0xb7c30`) |
-| W 0x40 to W 0x43 | gain of CH1 to CH4. In normal use phoenix writes W 0x40 and W 0x41 with the same value as W 0x7b and W 0x7c (`0xbb7ec`); its ADC self test resets all four to 0x400, or to 0x8000 when the FPGA version is 0x40xx (`0xbb774`). What the FPGA does with them is not known |
+| W 0x40 to W 0x43 | gain of CH1 to CH4. In normal use phoenix writes W 0x40 and W 0x41 with the same value as W 0x7b and W 0x7c (`0xbb7ec`); its ADC self test resets all four to 0x400, or to 0x8000 when the FPGA version is 0x40xx (`0xbb774`). They do not reach the ADC; what the FPGA does with them is not known (simulated, [The SPI port inside the FPGA](#the-spi-port-inside-the-fpga-simulated-2026-12-12)) |
 | W 0x44, W 0x46, W 0x48, W 0x4a | 32 bits each, CH1 to CH4: an offset term, gain × offset correction, stored as a 25-bit two's complement number |
 | W 0x7b, W 0x7c | the CH1, CH2 gain calibration factor of the current V/div step ([CALIBRATION.md](CALIBRATION.md#how-the-gains-are-applied)): 0x8000 when the step has none, 0x400 at V/div index 2 (`0xba908`); phoenix writes the same value to W 0x40 and W 0x41 (`0xbb7ec`); also set by `:PRIVate:TEST:CH<n>_FACTOR` (`0xbbafc`, `0xbbb0c`). The FPGA sends bits 15-7 to the ADC as the full-scale adjust of the converters that sample that channel: 0x8000 is the ADC's default, 700 mV full scale, 0 its minimum (560 mV), 0xFF80 its maximum (840 mV) ([What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc); decoded bitstream and the ADC08D500 data sheet). The amplitude calibration's factors span exactly that range ([below](#the-gain-calibration-is-the-adcs-full-scale)) |
 | W 0x3f | 0x8000 when the DVM starts (`0x6d514`); calibration and test routines write other values (`0xb7cd8`, 15 callers); meaning unknown |
@@ -696,7 +700,9 @@ starts a capture, waits up to 10 s for data, and expects the extremes near 0xaa 
 pattern writes go to a routine that only acts on device number 3 and are sent with 0 and 1, so
 they reach nothing (code); on a real scope this test would most likely fail (inferred). The
 words are an HMCAD1511's "dual custom pattern" set-up, not this scope's ADC
-([Which chip is which](#which-chip-is-which-inferred)).
+([Which chip is which](#which-chip-is-which-inferred)). With this bitstream the first three
+checks would not mean much either: R 0x11 is the CH1 sum's high word, not an echo, and bits 6
+and 11 of R 0x0d are constants (simulated, [The SPI port inside the FPGA](#the-spi-port-inside-the-fpga-simulated-2026-12-12)).
 
 ### Defects in phoenix's FPGA layer
 
@@ -784,6 +790,9 @@ How far it can be trusted:
   The simulation in [What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc)
   computes every ALU slice from its own LUT bits (P = LUT4 of A, B, C, D; G = LUT2 of A, B
   from the low four bits; the rule in Apicula's ALU notes).
+- More, found while simulating the SPI port: the long-wire branches and the chip-wide long
+  wires have no driver in Apicula's netlist, the DSP blocks are missing from it, and clocks
+  have to be named at the cell; see [The SPI port inside the FPGA](#the-spi-port-inside-the-fpga-simulated-2026-12-12).
 
 **The package and the memory.** 26 I/O sites that have no pin in the 144-pin package are in
 use: 13 on the left edge and 13 on the right, rows 3 to 15. On each edge one is a clock
@@ -801,7 +810,7 @@ unless the cell is named):
 |---|---|---|
 | 32 pairs: 3/4, 6/7, 9/10, 11/12, 23/24, 25/26, 27/28, 29/30, 32/33, 34/35 (left), 38/39, 40/41, 42/43, 44/45, 46/47, 48/49, 56/57, 58/59, 60/61, 62/63, 64/65, 66/67, 68/69, 70/71 (bottom), 78/76, 80/79, 84/83, 94/93, 96/95, 98/97, 100/99, 102/101 (right) | the first pin of each pair feeds a double-data-rate input register (IDDRC); the second is set as an input with no pull and drives nothing. Gowin's tools set the negative leg of an emulated LVDS input this way (Apicula's packer: pull on the positive leg, none on the negative) | the ADC's data: 32 differential lines, two bits per clock each |
 | 50/51 | a differential input without a register; it drives global clock 5 in all four quadrants, which clocks at least 23 of the 32 input registers and about 9000 cells | the ADC's data clock |
-| 52/54 | a differential input into one LUT | the ADC's out-of-range flag: `ADC_OR` in the third-party schematic ([Which chip is which](#which-chip-is-which-inferred)) |
+| 52/54 | a differential input into one LUT | the ADC's out-of-range flag: `ADC_OR` in the third-party schematic ([Which chip is which](#which-chip-is-which-inferred)); phoenix reads it as R 0x0d bit 13 (simulated) |
 | 105/106 | outputs in a 1.8 V bank, set to 16 mA; 106 comes from a double-data-rate output register with the constants 1 and 0, clocked from the top-right PLL, so it repeats the clock; 105 is its partner | the ADC's sampling clock, differential: `ADC_CLK` in the third-party schematic |
 | 87, 90, 88, 15 | the configuration pins SSPI_CS_N, SI, SO and SCLK, taken over by the design: 87 and 90 go into logic, logic drives 88, and 15 drives global clock 6 | the SPI port phoenix talks to. This fits the boot facts: phoenix and the configuration driver share SPI controller 1 and one chip select ([Boot](#boot-loading-the-bitstream)). Besides the main receiver, a second small one near the ADC logic reads the same frames for four registers ([What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc)) |
 | 117, 118 | 117 is an input; 118 is bidirectional, its enable from a flip-flop | the front panel's I2C device at `0x37` ([Front panel](#front-panel-keys-knobs-and-leds)) |
@@ -811,7 +820,7 @@ unless the cell is named):
 | 129–140, 141 | 12 double-data-rate output registers on one clock, each sending two different bits per clock; a 13th on pin 141 whose second bit is a constant 1 | a 12-bit parallel DAC: the generator. A teardown names a DAC902E, a 12-bit DAC ([STOCK_ISSUES.md](STOCK_ISSUES.md#hardware-notes)); pin 141 fits its clock |
 | 110–115, 119–122, 124, 125 | plain outputs from flip-flops and LUTs; several shift out words held in LUT-RAMs that the SPI side writes, others follow counters | front-end controls: relays, offset DACs |
 | 123 (GCLKT_0) | an input onto a long-wire clock line | a reference clock |
-| 72 | an input into 71 LUTs; while it is high, the ADC's DES Enable bit stays 0, and much of the capture path depends on it | a board option: "this ADC does not interleave" (inferred). In the third-party schematic pin 72 goes through R84 (10 kΩ) to ground, and a photo of a DSO2D10 board shows R84 (code 01C, 10 kΩ) next to the FPGA: low, interleaving allowed ([What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc)) |
+| 72 | an input into 71 LUTs; while it is high, the ADC's DES Enable bit stays 0, and much of the capture path depends on it | a board option: "this ADC does not interleave" (inferred). In the third-party schematic pin 72 goes through R84 (10 kΩ) to ground, and a photo of a DSO2D10 board shows R84 (code 01C, 10 kΩ) next to the FPGA: low, interleaving allowed ([What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc)). phoenix reads the pin as R 0x0d bit 14, its "500 MSa/s board" bit, and as R 0x0a bit 15 (simulated, [The SPI port inside the FPGA](#the-spi-port-inside-the-fpga-simulated-2026-12-12)) |
 
 **Constant data.** The bitstream carries initial contents for three block RAMs: 768 rows
 follow the 1342 rows of the fabric, and 256 of them are not zero. They belong to the block
@@ -903,7 +912,9 @@ phoenix's frames for four registers. It compares 7 address bits and takes a writ
   clears that bit only at V/div index 2, the most sensitive step.
 - FPGA pin 72 high holds DEN at 0. Each converter then keeps its own channel's full scale
   (I: CH1, Q: CH2), and IS still follows CH2. On the boards pin 72 is low, through R84
-  (10 kΩ) to ground ([the pin table](#decoded-with-project-apicula-2026-12-11)).
+  (10 kΩ) to ground ([the pin table](#decoded-with-project-apicula-2026-12-11)). phoenix
+  reads the same pin as R 0x0d bit 14 and then caps the rate at 500 MSa/s (simulated,
+  [The SPI port inside the FPGA](#the-spi-port-inside-the-fpga-simulated-2026-12-12)).
 
 **When it sends.** After power-up the pass runs twice. In the simulation both channels
 count as on at power-up, the full-scale values as 0, and IS as 1. After that, a pass starts
@@ -947,10 +958,130 @@ phoenix's per-V/div gain factors are what goes into the full-scale registers (co
   large gives a larger full scale, so fewer codes: the correction goes the right way.
 - Hantek's gain calibration therefore trims the ADC's analog full scale, per V/div step,
   through the FPGA (inferred): the samples are already scaled when the ADC makes them.
-  Whether the FPGA also multiplies them by W 0x40/W 0x41 is not known.
+  Whether the FPGA also multiplies the samples by W 0x40/W 0x41 is not known. The design
+  does use DSP blocks, which Apicula does not decode, so a multiplier there would not show in
+  the netlist ([The SPI port inside the FPGA](#the-spi-port-inside-the-fpga-simulated-2026-12-12)).
 - At V/div index 2 the FPGA forces the minimum full scale (560 mV, 25 % more gain than
   700 mV) whatever W 0x7b holds. phoenix's default factor there, 0x400, is near the minimum
   too.
+
+### The SPI port inside the FPGA (simulated, 2026-12-12)
+
+A second simulation follows phoenix's frames through the decoded netlist. The flip-flops up to
+three stages from the SPI pins run on their two clocks (five stages for the write tests); every
+other flip-flop and input pin is a named unknown. Each answer bit then comes out as a constant,
+as one named source, or as a function of several. This is a simulation of a decoded netlist,
+not a measurement on a scope.
+
+Gaps in Apicula's netlist that had to be filled first:
+
+- **Long-wire branches.** Apicula leaves the long-wire branches of every cell (LB01 to LB71)
+  without a driver. 1358 of them are in use, as clock enables, resets and LUT inputs. Apicula's
+  own table of the GW2A-18's segments (`chipdb.create_segments`) gives their layout: a branch
+  is fed by a vertical segment in a nearby column, and the segment by a tap in the top or
+  bottom row of its row band, which takes one of that cell's LUT input wires. 958 branches
+  resolve this way to a flip-flop or LUT output.
+- **Chip-wide long wires.** The other 400 branches start at taps (`SS00`, `SS40`) in rows 1,
+  19, 37 and 55, which carry the chip-wide long wires. Apicula skips that network (its code
+  says so), but its database shows the centre: eight lines for the top half (LWT0–7) and eight
+  for the bottom half (LWB0–7), each picked from a list of sources that Apicula does not name.
+  This bitstream drives LWT0 from the clock pin 123 (GCLKT_0), LWT1–7 from seven unnamed
+  sources, and LWB1, LWB3 and LWB6 from the same sources as LWT1, LWT3 and LWT6.
+  - Which line a tap carries follows Apicula's segment numbering: in column c, `SS00` carries
+    line 3, 2, 1, 0 for (c − 1) mod 4 = 0, 1, 2, 3, and `SS40` that number + 4 (inferred).
+    Check: the taps in use in the bottom half then carry only lines 1, 3 and 6, the three
+    bottom lines the bitstream drives.
+  - Where the sources are: Apicula's database lets logic into the clock network through the
+    clock wires (CLK0–2) of a few fixed cells. Seven such wires in this netlist are driven by
+    logic and feed no cell: CLK2 of R1C26, R1C31, R19C30, R26C56, R28C27, R37C30 and R55C26.
+    Seven unnamed sources in use, seven unused gate wires: these are most likely the sources
+    (inferred). Which one feeds which line the database does not say.
+  - What the lines do, by their loads: line 0 clocks 42 flip-flops; lines 1, 2, 4, 5 and 7
+    reset or clear 40 to 577 flip-flops each; lines 3 and 6 are clock enables (line 6 also
+    resets 50 flip-flops). Line 3 enables 208 flip-flops, among them the SPI port's
+    read-back latches and the latch of a frame's first word. One of the seven gate wires
+    (R37C30) is a one-cycle pulse from the SPI receiver's state machine at the end of a
+    frame's first 16 bits: that fits line 3 (inferred), and the simulation drives line 3
+    from it.
+- **DSP blocks.** The netlist has no DSP cells, yet 523 output wires of the two DSP rows (19
+  and 37) feed logic with no driver. The design uses DSP blocks that Apicula does not decode
+  (inferred). The DVM sums come out of them: the register behind R 0x11 takes all its
+  resolved bits from one DSP block in row 19, columns 42 to 45 (R 0x11 below).
+- **Clock names.** A flip-flop's clock has to be named at its cell (GB00 to GB70). Traced
+  further back, through the column taps, every route ends at a tap name (GT10) that stands for
+  different clocks in different columns.
+- **Chip select.** The FPGA filters the chip select over 16 cycles of the receiver's clock
+  (about 130 ns at 125 MHz) before it releases the bit counter. phoenix sets the chip select
+  through sysfs, microseconds before each transfer (code), so on the scope the filter has long
+  settled when the first clock edge comes; the simulation has to wait as long.
+
+**What the receiver does** (simulated):
+
+- It runs on two clocks: the SPI clock (pin 15, global clock 6) and global clock 5, the ADC's
+  data clock. Reading the FPGA therefore needs the ADC's clock (inferred).
+- A 4-bit counter counts the SPI clock edges after the chip select falls. In the first 16 bits
+  it takes the address from bits 7 to 2 of the second byte: a 6-bit read address, so reads
+  reach R 0x00 to R 0x3f. phoenix's read frame `A0 reg<<2 …` fits this.
+- After those 16 bits the address counts up by one every 16 bits. A 32-bit read of R 0x04
+  returns R 0x04, then R 0x05; the same holds from R 0x06, R 0x07, R 0x09 and R 0x10. One case
+  does not fit: a 32-bit read from R 0x05 returns 0 in its second word, at phoenix's SPI rate
+  and at a quarter of it. Why is not known.
+- The answer goes out on SO in bytes 2 and 3, most significant bit first. Byte 2 is the low
+  byte, as phoenix reads it.
+- A write frame goes through the same shift register. At the end of each 16-bit word the word
+  is copied out in parallel and passed to the ADC's clock; the first word (command and
+  address) is latched at line 3's pulse, and a counter of words hands the later words on. The
+  path that loads after the first data word belongs to the bulk reads: two flags taken from
+  the two low bits of the command byte gate it (`A1`, `A2` and `A3` set them, `A0` and `A8`
+  do not), and it ends in a counter that addresses block RAM, the read pointer into the
+  sample memory (inferred).
+
+**Check.** R 0x0a reads 0x3209, the version that goes with this bitstream
+([Versions](#versions)), in 13 of its 16 bits. Bit 5 depends on an unrouted mux select (it
+reads 0, as in 0x3209, when that select is 0), bit 12 on a loop in the decoded netlist (it is
+1 in 0x3209), and bit 15 is pin 72. Bits 5 and 12 stay open in every simulated read, whatever
+the register.
+
+**R 0x0d** (simulated):
+
+| Bit | Source in the netlist | phoenix's use ([Status: R 0x0d](#status-r-0x0d)) |
+|---|---|---|
+| 0–4, 7–9, 15 | flip-flops of the trigger and capture logic; bits 1 and 9 come from the same one | triggered, data ready, trigger position, capture state; bit 15 unused |
+| 5, 12 | not resolved (see the check above) | compression done; none |
+| 6 | constant 1 | "adc pll ok" |
+| 10 | constant 0 | top bit of the capture state |
+| 11 | constant 1 | "fpga pll ok" |
+| 13 | pin 52: the ADC's out-of-range output (`ADC_OR`), as it is when the answer is loaded | read with every frame (`0xb7d74`) |
+| 14 | pin 72 | 1 = a board that samples at up to 500 MSa/s |
+
+So the two "pll ok" bits of the self test are fixed in the logic and say nothing about a PLL.
+Bit 14 and the ADC set-up read the same pin: while pin 72 is high the FPGA keeps the ADC's
+dual-edge sampling off ([What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc))
+and tells phoenix through bit 14, and phoenix then caps the rate at 500 MSa/s. On the boards
+pin 72 is low (R84 to ground), so bit 14 is 0 and the scope runs at 1 GSa/s. A board fitted
+with an ADC that cannot interleave would only need pin 72 pulled high (inferred).
+
+**R 0x11 is not an echo here** (simulated). phoenix's self test writes 0x5a5a to W 0x1e and
+expects it back from R 0x11 (code). In the netlist the flip-flops behind R 0x11's 14
+resolved bits are, but for one, also the second word of a 32-bit R 0x10 read. They load at
+line 3's pulse
+from a holding register; that register loads when a 24-bit counter reaches its end, and its
+data comes from the DSP rows. No path leads from the SPI write data to them within four
+stages. So R 0x10 and R 0x11 together are the CH1 sum, summed over a window of about 2^24
+samples, which fits phoenix's divisor of 16 777 728 (inferred), and the self test would read
+the sum's high word instead of 0x5a5a (inferred).
+
+**W 0x40 to W 0x43: no register found** (simulated). With five stages of flip-flops from the
+SPI pins running (1719 of them) and line 3 driven as above, a write of 0xFFFF to W 0x40
+reaches 158 flip-flops. Every one of them returns to 0 when W 0x41 = 0x0000 is written next:
+they are the receiver's general word latches and the shift register of the ADC decoder, not a
+register of W 0x40's own. The register that keeps W 0x40 lies further from the pins than the
+simulation reaches, or in parts it cannot run: LUT-RAM contents are not simulated, and DSP
+blocks are not in the netlist. What is settled: the ADC decoder takes W 0x00, W 0x7a, W 0x7b
+and W 0x7c only, so W 0x40 to W 0x43 never reach the ADC's full-scale registers; the
+full-scale trim comes from W 0x7b and W 0x7c alone
+([The gain calibration is the ADC's full scale](#the-gain-calibration-is-the-adcs-full-scale)).
+Whether W 0x40 scales the samples digitally, in a DSP block or elsewhere, stays open.
 
 ## What dsomod uses
 
@@ -973,7 +1104,7 @@ menus.
 
 ## Unknown
 
-- The meaning of R 0x0d bits 13 and 15, W 0x00 bit 6, W 0x01 bits 8-12, W 0x1b, W 0x1f bit 12,
+- The meaning of R 0x0d bit 15, W 0x00 bit 6, W 0x01 bits 8-12, W 0x1b, W 0x1f bit 12,
   W 0x22 (0x8442), W 0x2e and W 0x3f.
 - The byte order inside a compressed result (`A3`): one minimum and one maximum per window
   fits the sizes, but phoenix draws the bytes in any order (inferred).
@@ -981,13 +1112,16 @@ menus.
 - Whether the pattern trigger acts on the edge codes, and whether the beeper depends on W 0x00
   bit 7.
 - Everything the FPGA offers beyond what phoenix uses: phoenix is the only source. The bitstream
-  is decoded down to its pins and its constant data, and for the ADC set-up down to its
-  registers, not further
+  is decoded down to its pins and its constant data, for the ADC set-up down to its
+  registers, and for the SPI port down to its read side and the first stages of its write
+  side, not further
   ([Decoded with Project Apicula](#decoded-with-project-apicula-2026-12-11)).
 - Which ADC it is: most likely a Mxtronics MXT2002, a copy of the ADC08D500 in 144 leads;
   nobody has read its marking ([Which chip is which](#which-chip-is-which-inferred)). Also
   open: the
   third input that restarts the ADC set-up (a bit from the main register file, held at 0 in
-  the simulation), whether R 0x0d bit 14 (500 MSa/s board) reads pin 72, whether the ADC
-  minds Configuration being written while DES is on, and what the FPGA does with W 0x40 to
-  W 0x43.
+  the simulation), whether the ADC minds Configuration being written while DES is on, and
+  what the FPGA does with W 0x40 to W 0x43.
+- From the SPI simulation ([The SPI port inside the FPGA](#the-spi-port-inside-the-fpga-simulated-2026-12-12)): where the register writes (`A8`) are decoded and kept, why
+  a 32-bit read from R 0x05 returns 0 in its second word, which of the seven gate wires
+  drives which chip-wide long wire, and what the DSP blocks compute besides the DVM sums.
