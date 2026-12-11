@@ -830,6 +830,18 @@ period of a sine: 4096 points of 12-bit two's complement, peak ±2047. That is t
 DDS table (inferred). The 163 LUT-RAMs start at zero. There is no other table: no list of
 words for the ADC or the front end.
 
+**The generator's path** (netlist, 2026-12-12; the roles are inferred). The three block RAMs
+that hold the sine are written through their port A, from logic that the SPI receiver reaches
+within four stages (phoenix's `A9` wave-table writes), and read through port B. Port B's
+address comes from flip-flops in rows 2 to 9, behind a selector of three mode flip-flops
+(R4C17, R4C18, R4C19). The RAMs' output is registered (rows 9 and 11) and then runs into the
+input wires of a DSP block in row 37, columns 41 to 44, which the netlist does not contain.
+From that row's outputs (columns 38 and 43) a pipeline of flip-flops in rows 2 to 11 leads to
+the 13 output registers on the top edge (row 1, columns 2 to 17): pins 129 to 141, the DAC.
+So every generator sample passes through a DSP block, most likely where the amplitude
+(W 0x57) and the offset (W 0x58) are applied. The 48-bit phase accumulator is not among the
+adder cells near the table; it may sit in a DSP block too (not checked).
+
 **The ADC's set-up.** No ADC set-up words are in the bitstream's data, and none are in
 phoenix's register map (phoenix's HMCAD1511 words never reach the FPGA, see
 [Which chip is which](#which-chip-is-which-inferred)). The FPGA builds them in logic, from
