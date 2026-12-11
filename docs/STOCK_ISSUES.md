@@ -205,7 +205,11 @@ From the *review*'s teardown of a DSO2D10 (board DSO2015_V1.7, 2021-01-14) and t
   an e2v AT84AD004 or a part with its pinout fits best (inferred; the evidence is in
   [FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)). Grinding a marking
   off hides the part; it does not protect the bitstream, which is a file on the flash.
-  dsomod never changes or redistributes it.
+  dsomod never changes or redistributes it. Decoded with Project Apicula, the bitstream
+  agrees: it uses I/O sites of a memory inside the FPGA's package, receives the ADC's data
+  on 32 differential double-data-rate lines with one data clock, and drives a 12-bit DAC
+  bus from a 12-bit sine table, matching the DAC902E below. It holds no ADC set-up table
+  ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#decoded-with-project-apicula-2026-12-11)).
 * The rest of the board: an Allwinner F1C200s with SPI flash runs Linux and phoenix; an
   unpopulated serial port with a missing transceiver chip (the internal UART used in
   [RECOVERY.md](RECOVERY.md)); a separate supply board with +5 V and ±8 V; per channel a

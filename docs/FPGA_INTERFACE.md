@@ -47,7 +47,8 @@ them.
   device `msp430` and the input device is named `afg3050_kbd`; both names come from other
   Hantek products. The keypad logic is most likely inside the FPGA (inferred: its interrupt
   arrives on PE4, the FPGA's READY pin, and the driver may only be loaded after the FPGA is
-  configured).
+  configured). The bitstream fits: logic drives READY, and two pins look like an I2C device
+  ([Decoded with Project Apicula](#decoded-with-project-apicula-2026-12-11)).
 
 ### Which chip is which (inferred)
 
@@ -77,6 +78,11 @@ the package** (inferred):
   ([EEVblog](https://www.eevblog.com/forum/testgear/new-hantek-dso2x1x-models/msg3553009/),
   [schematics thread](https://www.eevblog.com/forum/testgear/hantek-dso2xxx-schematics/msg4250503/)).
   Gowin lists the GW2AR-18 with 64 Mbit PSRAM in a 144-pin package (EQ144P).
+- The bitstream itself, decoded with Project Apicula on 2026-12-11, uses 26 I/O sites that
+  have no pin in the 144-pin package, as two groups of serialized bidirectional lines with a
+  clock each: the shape of a memory inside the package. It also uses an I/O at pin 35 that
+  only the GW2AR-18's 144-pin package has
+  ([Decoded with Project Apicula](#decoded-with-project-apicula-2026-12-11)).
 
 **The chip with the ground-off marking (U38) is the ADC** (inferred): in the owners' photos
 the input amplifiers lead straight into it. Its part is not known, but its pin count rules
@@ -84,12 +90,15 @@ some out. In a photo of a DSO2D10 board published with the review in
 [STOCK_ISSUES.md](STOCK_ISSUES.md#sources), both chips have 36 leads on each side at the
 same pitch (counted from the brightness along each row of leads, 2026-12-11): two 144-pin
 QFPs of the same size. Next to `LEMONTREE 2090` the board has test points marked TDO, TDI,
-TCK and TMS, a JTAG port, which an FPGA has.
+TCK and TMS, a JTAG port, which an FPGA has. The bitstream shows what the FPGA receives:
+32 differential data lines at two bits per clock plus one differential data clock, four
+8-bit ports, the output of a dual 8-bit ADC with 1:2 demultiplexed LVDS outputs
+([Decoded with Project Apicula](#decoded-with-project-apicula-2026-12-11)).
 
 | Candidate | Package (its data sheet) | 1 GSa/s on one channel | Fits |
 |---|---|---|---|
 | TI ADC08D500, the guess on EEVblog | 128-lead HLQFP, 32 leads a side | yes, the two converters interleaved | no: 128 pins |
-| Analog Devices HMCAD1511 | 48-pin QFN, 7 × 7 mm | yes, four cores interleaved | no: 48 pins |
+| Analog Devices HMCAD1511 | 48-pin QFN, 7 × 7 mm | yes, four cores interleaved | no: 48 pins, and its eight serial lanes do not match the FPGA's 32 data lines |
 | TI ADC08DL502 | 144-lead LQFP | no: dual 500 MSa/s, one clock input for both converters, no interleaved mode in its data sheet | pins yes, rate no (inferred) |
 | e2v (Teledyne) AT84AD004 | LQFP-144, 20 × 20 mm, 0.5 mm pitch | yes, "interlaced" 1 Gsps; dual 500 Msps; 1:2 demultiplexed LVDS outputs; digital oscilloscopes among its uses | yes |
 
@@ -640,25 +649,89 @@ small script that prints only the header's commands; nothing was changed or copi
 - The file holds no version, date or design name. The version phoenix shows comes from R 0x0a
   (see [Versions](#versions)).
 
-**Can it be decoded?** Not done, and not planned:
+### Decoded with Project Apicula (2026-12-11)
 
-- An open tool exists: Project Apicula's `gowin_unpack` (MIT licence) lists the GW2A-18 and
-  GW2A-18C among its devices, for uncompressed files (seen in its README and source, checked
-  2026-12-09).
-- Its output is a flat Verilog netlist of the chip's primitives (LUTs, flip-flops, block RAMs,
-  PLLs) named by their row and column. It holds no signal names, no register names and no
-  structure; tens of thousands of cells would have to be traced by hand to learn anything that
-  phoenix does not already show (inferred).
-- The scope's exact package is unknown, and Apicula's GW2A data is made for the 256-ball
-  packages of Sipeed boards; pin names could be wrong for another package (inferred).
-- Apicula was not run for this page: running third-party code on Hantek's bitstream is left for
-  a separate, reviewed step.
+The 2025-04-18 bitstream was unpacked with Project Apicula 0.36 (`gowin_unpack`, MIT licence)
+in a container with no network, from a read-only copy. The netlist and the scripts stay in the
+git-ignored `workspace/extracted/fpga_apicula/`; nothing from them is in this repository, and
+dsomod never changes or redistributes the bitstream. Below is what the netlist shows, in our
+words (code: the netlist, unless marked).
 
-What it would take: run Apicula in an isolated environment, check its device data against the
-scope's package, then trace the SPI port's address decoder in the netlist to find read and
-write registers phoenix never touches. That is weeks of work for an uncertain result. dsomod
-never changes or redistributes the bitstream. Gowin's own tools build and load bitstreams but
-do not turn one back into a design (inferred).
+How far it can be trusted:
+
+- The file converts cleanly into Apicula's text form: the header, 2110 frames of 430 bytes and
+  the footer, and the CRC of every frame matches. The GW2A-18 and GW2A-18C databases give the
+  same pins.
+- Apicula's GW2A support is incomplete. It does not decode the long-wire and local clock and
+  reset networks, the ports of the PLLs and of the clock divider, or the I/O standard (every pin
+  reads the same value). Where two clock routes fit the fuses its choice changes from run to
+  run (inferred). Two fixes were needed for this file: flip-flops that power up at 1 and have no
+  reset line (644) are missing from its table, and a flip-flop of unknown type stopped it with
+  an error. Pin directions, double-data-rate and serializer cells, pull settings, block RAM
+  contents and the routes in the table below come straight from the fuses.
+
+**The package and the memory.** 26 I/O sites that have no pin in the 144-pin package are in
+use: 13 on the left edge and 13 on the right, rows 3 to 15. On each edge one is a clock
+output and most of the others are bidirectional lines written through 4:1 serializers; one
+select line, from a single flip-flop, goes to both groups. Driving lines that leave no pin
+only makes sense for a second die inside the package: this fits a GW2AR-18 with two 8-bit
+PSRAM channels inside (inferred). The pair 34/35 points the same way: Apicula's map of the
+GW2A-18's 144-pin package has no I/O at pin 35, its map of the GW2AR-18's 144-pin package
+does, and the design uses that I/O as one leg of a differential pair (inferred).
+
+**What the pins do** (pin numbers of the GW2AR-18 144-pin package; the roles are inferred
+unless the cell is named):
+
+| Pins | What the netlist shows | Meaning |
+|---|---|---|
+| 32 pairs: 3/4, 6/7, 9/10, 11/12, 23/24, 25/26, 27/28, 29/30, 32/33, 34/35 (left), 38/39, 40/41, 42/43, 44/45, 46/47, 48/49, 56/57, 58/59, 60/61, 62/63, 64/65, 66/67, 68/69, 70/71 (bottom), 78/76, 80/79, 84/83, 94/93, 96/95, 98/97, 100/99, 102/101 (right) | the first pin of each pair feeds a double-data-rate input register (IDDRC); the second is set as an input with no pull and drives nothing. Gowin's tools set the negative leg of an emulated LVDS input this way (Apicula's packer: pull on the positive leg, none on the negative) | the ADC's data: 32 differential lines, two bits per clock each |
+| 50/51 | a differential input without a register; it drives global clock 5 in all four quadrants, which clocks at least 23 of the 32 input registers and about 9000 cells | the ADC's data clock |
+| 52/54 | a differential input into one LUT | unknown; an out-of-range flag would fit |
+| 105/106 | outputs in a 1.8 V bank, set to 16 mA; 106 comes from a double-data-rate output register with the constants 1 and 0, clocked from the top-right PLL, so it repeats the clock; 105 is its partner | a clock sent out of the FPGA, probably differential; the ADC's sampling clock is a candidate |
+| 87, 90, 88, 15 | the configuration pins SSPI_CS_N, SI, SO and SCLK, taken over by the design: 87 and 90 go into logic, logic drives 88, and 15 drives global clock 6 | the SPI port phoenix talks to. This fits the boot facts: phoenix and the configuration driver share SPI controller 1 and one chip select ([Boot](#boot-loading-the-bitstream)) |
+| 117, 118 | 117 is an input; 118 is bidirectional, its enable from a flip-flop | the front panel's I2C device at `0x37` ([Front panel](#front-panel-keys-knobs-and-leds)) |
+| 22 (READY) | driven by logic | the interrupt on PE4 |
+| 21 (DONE), 142, 143, 144 (MODE1, MODE2, MODE0) | driven by logic | unknown |
+| 129–140, 141 | 12 double-data-rate output registers on one clock, each sending two different bits per clock; a 13th on pin 141 whose second bit is a constant 1 | a 12-bit parallel DAC: the generator. A teardown names a DAC902E, a 12-bit DAC ([STOCK_ISSUES.md](STOCK_ISSUES.md#hardware-notes)); pin 141 fits its clock |
+| 110–115, 119–122, 124, 125 | plain outputs from flip-flops and LUTs; several shift out words held in LUT-RAMs that the SPI side writes, others follow counters | front-end controls: relays, offset DACs |
+| 123 (GCLKT_0) | an input onto a long-wire clock line | a reference clock |
+| 72 | an input into 71 LUTs | unknown |
+
+**Constant data.** The bitstream carries initial contents for three block RAMs: 768 rows
+follow the 1342 rows of the fabric, and 256 of them are not zero. They belong to the block
+RAMs at row 10, columns 11, 14 and 17. Read as 4096 × 4 bits each and put side by side
+(column 11 the top four bits, column 17 the middle, column 14 the bottom), they hold one
+period of a sine: 4096 points of 12-bit two's complement, peak ±2047. That is the generator's
+DDS table (inferred). The 163 LUT-RAMs start at zero. There is no other table: no list of
+words for the ADC or the front end.
+
+**The ADC's set-up.** No ADC set-up words are in the bitstream's data, and none are in
+phoenix's register map (phoenix's HMCAD1511 words never reach the FPGA, see
+[Which chip is which](#which-chip-is-which-inferred)). If the FPGA sets the ADC up, it does so
+from logic, not from a table. A simulation was built to check this (Icarus Verilog; yosys's
+Gowin cell models plus simple models of the rest; power-up with the SPI port idle), but the
+decoder's missing networks leave 4524 reset inputs and about 1200 LUT inputs without a driver,
+so its result means nothing: in the first 20 µs no output did more than settle. Open. That the
+ADC runs from its pin settings alone is just as possible (inferred).
+
+**What the interface says about the ADC.** Four groups of 8 lines, each line two bits per
+clock on one data clock, carry 64 bits, eight 8-bit samples, per clock. At 125 MHz that is
+1 GSa/s, which matches phoenix's "8 samples per 125 MHz clock" in W 0x00 and its four lane
+groups in W 0x01 ([Acquisition: write registers](#acquisition-write-registers)) (inferred). This is the output of a dual 8-bit
+500 MSa/s ADC with 1:2 demultiplexed LVDS outputs, such as the AT84AD004. The HMCAD1511's
+serial LVDS output (eight lanes plus a frame clock and a bit clock) does not match it
+(inferred).
+
+**How it was done**, so it can be repeated (scripts in the git-ignored folder):
+
+1. Convert the binary file to Apicula's text form: the preamble and sync, the header commands
+   (8 or 4 bytes each, up to the frame count), 2110 frames of 430 bytes, the footer.
+2. Run `gowin_unpack` with the GW2A-18C database, the GW2AR-18's 144-pin package map and the
+   two fixes above.
+3. Read each pin's fuses with Apicula's own functions, and walk the netlist as a graph: from
+   each pin to the cells it reaches, back from each output to its driver, from the clock pins
+   into the global spines.
+4. Decode the block RAM rows by inverting Apicula's own layout code.
 
 ## What dsomod uses
 
@@ -688,5 +761,7 @@ menus.
 - The fields `p0` and `p5` of the bulk read header.
 - Whether the pattern trigger acts on the edge codes, and whether the beeper depends on W 0x00
   bit 7.
-- Everything the FPGA offers beyond what phoenix uses: phoenix is the only source, and the
-  bitstream has not been decoded (see [The bitstream](#the-bitstream)).
+- Everything the FPGA offers beyond what phoenix uses: phoenix is the only source. The bitstream
+  is decoded down to its pins and its constant data, not to its registers
+  ([Decoded with Project Apicula](#decoded-with-project-apicula-2026-12-11)).
+- Whether the FPGA sets the ADC up, and which ADC it is.
