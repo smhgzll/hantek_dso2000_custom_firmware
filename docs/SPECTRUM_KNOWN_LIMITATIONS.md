@@ -27,8 +27,8 @@ RC), so no figure here describes a real scope's noise, spurs or frequency respon
   and sets no timing correction between them
   ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#what-the-fpga-writes-into-the-adc)). A gain or
   timing mismatch between the converters then makes an image at fs/2 − f and an offset
-  mismatch a tone at fs/2 (inferred). The ADC's part number is not known, and its package
-  is that of a part that cannot interleave; if it did not interleave, the spectrum above
+  mismatch a tone at fs/2 (inferred). The ADC is most likely a Mxtronics MXT2002, which can
+  interleave; if it did not interleave, the spectrum above
   250 MHz would hold no measured signal (inferred). `workspace/tools/dsomod_rate.py` checks
   a record on the real scope
   ([HARDWARE_TEST_PLAN.md](HARDWARE_TEST_PLAN.md#15-native-items-that-only-read)). Until

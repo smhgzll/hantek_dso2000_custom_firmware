@@ -207,10 +207,10 @@ From the *review*'s teardown of a DSO2D10 (board DSO2015_V1.7, 2021-01-14) and t
   Both are 144-pin QFPs, which rules out the ADC08D500 guessed on the forum (128 pins).
   The ADC is a dual 8-bit 500 MSa/s converter that the FPGA programs as a TI ADC08D500,
   with the two converters interleaved on one input (DES) whenever only one channel is on:
-  that is how one channel gets 1 GSa/s. Its 144-pin package and layout, though, are those
-  of TI's ADC08DL502, which cannot interleave; no part known to us has both, so it is most
-  likely a compatible part from another maker (inferred; the evidence and a test for the
-  real scope are in [FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)). Grinding a marking
+  that is how one channel gets 1 GSa/s. Its 144 pins fit the Mxtronics MXT2002 from
+  Beijing, a copy of the ADC08D500 with 16 unconnected pins added, so it is most likely
+  that part (inferred; the evidence and a test for the real scope are in
+  [FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)). Grinding a marking
   off hides the part; it does not protect the bitstream, which is a file on the flash.
   dsomod never changes or redistributes it. Decoded with Project Apicula, the bitstream
   agrees: it uses I/O sites of a memory inside the FPGA's package, receives the ADC's data

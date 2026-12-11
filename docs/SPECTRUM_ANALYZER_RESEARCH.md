@@ -69,7 +69,7 @@ Facts from the repository's docs and the emulator. Values marked "check" need a 
 | Trigger sources | CH1, CH2, external, line (FPGA register 0x1f); whether the models have an external trigger connector: check | emulator README |
 | CPU, RAM | Allwinner F1C100s/F1C200s, ARM926EJ-S (ARMv5TEJ, with the ARMv5TE DSP multiplies SMULxy/SMLAxy/QADD), 408 MHz, no FPU (soft float, about 100× slower than integers in dsp.c), 64 MB shared with phoenix | [EXPERIMENTAL.md](EXPERIMENTAL.md#what-the-hardware-allows), dsp.c |
 | Generator (D models) | DDS, 200 MHz clock (f = increment × 200 MHz / 2^48), 12-bit table of 4096 points; sweeps 1 Hz–25 MHz in bode.c | [emulator README](../workspace/custom_fw/emu/suniv/README.md), [BODE.md](BODE.md) |
-| ADC arrangement | two 8-bit converters at 500 MSa/s, CH1 on the I input and CH2 on the Q input; with one channel on, the FPGA has both converters sample that channel on alternate clock edges (TI's DES, as in the ADC08D500), with no timing correction between them. The part itself is unknown: its 144-lead package is that of TI's ADC08DL502, which cannot interleave (inferred from the decoded bitstream, 2026-12-11). phoenix's single- and dual-channel fine-gain tables belong to an HMCAD1511 driver it does not use | [FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred) |
+| ADC arrangement | two 8-bit converters at 500 MSa/s, CH1 on the I input and CH2 on the Q input; with one channel on, the FPGA has both converters sample that channel on alternate clock edges (TI's DES, as in the ADC08D500), with no timing correction between them. The part is most likely a Mxtronics MXT2002, a copy of the ADC08D500 in 144 leads with a time-interleaved mode (inferred from the decoded bitstream and the board, 2026-12-11). phoenix's single- and dual-channel fine-gain tables belong to an HMCAD1511 driver it does not use | [FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred) |
 
 ## 3. Reference analyzers
 
@@ -453,9 +453,9 @@ in a frequency range; table of frequency, level, dBc to the carrier, and a class
   interleave its two converters and sets no timing or gain matching between them beyond each
   channel's full-scale value
   ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#what-the-fpga-writes-into-the-adc), inferred), so
-  expect an offset tone at fs/2 and an image at fs/2 − f. The ADC's part number is unknown and
-  its package is that of a part that cannot interleave; `workspace/tools/dsomod_rate.py` tells
-  on a real record; a clean sine in single-channel mode at 1 GSa/s, looking at fs/2 − f and
+  expect an offset tone at fs/2 and an image at fs/2 − f. The ADC is most likely an MXT2002,
+  which can interleave (inferred); `workspace/tools/dsomod_rate.py` tells on a real record;
+  a clean sine in single-channel mode at 1 GSa/s, looking at fs/2 − f and
   fs/4 ± f, is the spectral check.
 * **Clock and fixed spurs**: lines that stay put with the input terminated: the FPGA's
   125 MHz clock and its harmonics, the generator's 200 MHz DDS clock (D models), switching

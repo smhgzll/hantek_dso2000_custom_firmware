@@ -84,10 +84,11 @@ the package** (inferred):
   only the GW2AR-18's 144-pin package has
   ([Decoded with Project Apicula](#decoded-with-project-apicula-2026-12-11)).
 
-**The chip with the ground-off marking (U38) is the ADC: a dual 8-bit converter in a 144-lead
-package, which the FPGA programs as a TI ADC08D500, interleaving included** (inferred; nobody
-has read its marking). Its package and pins fit TI's 144-lead ADC08DL502; its registers, as the
-FPGA uses them, fit the 128-lead ADC08D500. No part known to us has both. The evidence, as of
+**The chip with the ground-off marking (U38) is the ADC, most likely a Mxtronics MXT2002: a
+copy of TI's ADC08D500, two 8-bit converters of 500 MSa/s, in a 144-lead LQFP** (inferred;
+nobody has read its marking). The FPGA programs it as an ADC08D500, interleaving included, but
+it has 144 leads and the ADC08D500 has 128. The MXT2002, from a maker in Beijing, is the
+ADC08D500's pinout spread over 144 leads, and fits everything below. The evidence, as of
 2026-12-11:
 
 - **Where it sits.** In the owners' photos the input amplifiers lead straight into it.
@@ -95,7 +96,8 @@ FPGA uses them, fit the 128-lead ADC08D500. No part known to us has both. The ev
   [STOCK_ISSUES.md](STOCK_ISSUES.md#sources), both chips have 36 leads on each side at the
   same pitch (counted from the brightness along each row of leads): two 144-pin QFPs of the
   same size. Next to `LEMONTREE 2090` the board has test points marked TDO, TDI, TCK and TMS,
-  a JTAG port, which an FPGA has. The ADC08DL502 comes in a 144-lead LQFP, 20 × 20 mm.
+  a JTAG port, which an FPGA has. The MXT2002 and TI's ADC08DL502 come in 144-lead LQFPs;
+  the ADC08D500 has 128 leads.
 - **Its outputs.** The bitstream receives 32 differential data lines at two bits per clock
   plus one differential data clock: four 8-bit ports, the output of a dual 8-bit ADC with
   1:2 demultiplexed LVDS outputs in double-data-rate mode
@@ -136,26 +138,47 @@ FPGA uses them, fit the 128-lead ADC08D500. No part known to us has both. The ev
 - **Its pinout.** The same schematic draws U38 with the ADC08D500's 128-pin library symbol
   (its author's guess, like the forum's), so its ADC pin numbers are not evidence, but its FPGA side matches the decoded bitstream pin
   for pin: the data pairs, the data clock on 50/51, `ADC_OR` on 52/54 and `ADC_CLK` out on
-  105/106. Placed on the ADC08DL502's 144-pin layout, each group of signals leaves U38 on the
+  105/106. Placed on the MXT2002's 144-pin layout (the ADC08DL502 has these signals on the
+  same pins), each group of signals leaves U38 on the
   side nearest the FPGA pins it goes to: DId (pins 118–139) toward FPGA pins 3–30, DI
   (93–117), DCLK and OR (89–92) toward 32–54, DQ (64–88) toward 56–71 and DQd (42–63)
   toward 76–102; the analog inputs (12/13, 24/25) and the clock input (20/21) are on the side
   toward the input amplifiers.
 - **Its supply.** The schematic feeds U38 from 1.9 V rails, `D1V9` and `A1V9`; the
-  ADC08DL502 runs from a single 1.9 V supply.
+  MXT2002, the ADC08D500 and the ADC08DL502 each run from a single 1.9 V supply.
+- **A part with both: the MXT2002.** Mxtronics, a maker in Beijing, describes it in a
+  two-page brief from 2013 ([archived copy](http://web.archive.org/web/20240712141522/http://www.mxtronics.com/n107/n123/c882/attr/2737.pdf); the maker's site did not answer on
+  2026-12-11) as a dual 8-bit 500 MSPS A/D converter: a single 1.9 V ± 0.1 V supply, 1.4 W
+  typical, an output clock of single or double data rate, twice the sample rate in a
+  time-interleaved mode, a serial interface with a user mode, an adjustable input range and
+  digital self-calibration. Each converter feeds a 1:2 demultiplexer and 16 LVDS lines (DI
+  and DId, DQ and DQd), with DCLK, OR and CalRun beside them. The brief's overview also calls
+  it radiation-hardened and gives up to 800 MSPS per channel; its title says 500. Its LQFP144
+  pinout is the ADC08D500's 128 pins, names and order unchanged, with two unconnected (NC)
+  pins added at each end of each side: an MXT2002 pin is the ADC08D500 pin + 2 on the first
+  side, + 6 on the second, + 10 on the third and + 14 on the fourth, with NC at 1, 2, 35–38,
+  71–74, 107–110, 143 and 144. That puts every signal of the pinout bullet above on the pin
+  named there, and the serial port on 5 (SCLK), 6 (SDATA) and 141 (SCS). The brief gives no
+  register map; a copy of the ADC08D500 would have the ADC08D500's (inferred). An owner of an
+  OWON SDS7102, a scope built with a TI ADC08D500, found its board laid out for "a chinese
+  clone of the ADC08D500 called MXT2000 which has a few extra unused pins but which is
+  otherwise compatible" ([notes on the SDS7102](https://github.com/wingel/wingel.github.io/blob/master/_posts/2016-05-27-another-look-at-sds7102-hardware.md)); the data sheet those notes link is this
+  MXT2002 brief.
 
 | Candidate | Package (its data sheet) | 1 GSa/s on one channel | Fits |
 |---|---|---|---|
+| Mxtronics MXT2002 | LQFP144: the ADC08D500's 128 pins plus 16 NC (its brief) | yes: a time-interleaved mode at twice the rate | yes: 144 leads with each signal on the pin the board uses, two converters with 1:2 demultiplexed LVDS outputs, single or double data rate, serial interface, 1.9 V supply; its registers are not in its brief (the ADC08D500's, if it is a copy) |
+| Mxtronics MXT2001 | LQFP144, in search results (its data sheet could not be loaded) | said to follow TI's ADC08D1000, 1 GSa/s per converter | not checked: its pinout and registers are not known to us |
 | TI ADC08D500, the guess on EEVblog | 128-lead HLQFP, 20 × 20 mm, 32 leads a side | yes: DES, the two converters interleaved on one input | yes: serial frame, outputs, 1.9 V supply, and the registers the FPGA writes, DES included; no: 128 leads |
 | TI ADC08DL502 | 144-lead LQFP, 20 × 20 mm | no: dual 500 MSa/s, one clock input for both converters, no interleaved mode in its data sheet | yes: pins, outputs, serial frame, 1.9 V supply; no: the FPGA's DES words, and it never gets its Calibration or Extended Configuration writes |
 | TI ADC08DL500 | 144-lead LQFP | no, as the ADC08DL502 (the same registers) | as the ADC08DL502 |
 | e2v (Teledyne) AT84AD004 | LQFP-144, 20 × 20 mm, 0.5 mm pitch | yes, "interlaced" 1 Gsps | no: its serial port takes 19-bit words |
 | Analog Devices HMCAD1511 | 48-pin QFN, 7 × 7 mm | yes, four cores interleaved | no: 48 pins, eight serial lanes, 24-bit words |
 
-So U38 takes TI's serial frame, sits in the ADC08DL502's package and pin layout, and is
-driven as an ADC08D500 with DES. Most likely it is a part made to that pinout with the
-ADC08D500's registers, from another maker (inferred; a search of TI's range and of Chinese
-equivalents found none by name). The FPGA also has a strap for an ADC that cannot interleave
+So U38 takes TI's serial frame, has 144 leads with its signals where the MXT2002 has them,
+and is driven as an ADC08D500 with DES. The MXT2002 fits all of it and no TI part does, so
+U38 is most likely an MXT2002 (inferred); a relative of it, such as the MXT2001, cannot be
+ruled out from outside the chip. The FPGA also has a strap for an ADC that cannot interleave
 (pin 72); on the boards in the third-party schematic and the photo it allows interleaving.
 Only the marking would settle the part (a ground-off marking can sometimes be read under light
 from the side); the test on the real scope below checks the consequence that matters.
@@ -958,8 +981,9 @@ menus.
   is decoded down to its pins and its constant data, and for the ADC set-up down to its
   registers, not further
   ([Decoded with Project Apicula](#decoded-with-project-apicula-2026-12-11)).
-- Which ADC it is: the FPGA programs an ADC08D500-style part with interleaving, the package is
-  the ADC08DL502's ([Which chip is which](#which-chip-is-which-inferred)). Also open: the
+- Which ADC it is: most likely a Mxtronics MXT2002, a copy of the ADC08D500 in 144 leads;
+  nobody has read its marking ([Which chip is which](#which-chip-is-which-inferred)). Also
+  open: the
   third input that restarts the ADC set-up (a bit from the main register file, held at 0 in
   the simulation), whether R 0x0d bit 14 (500 MSa/s board) reads pin 72, whether the ADC
   minds Configuration being written while DES is on, and what the FPGA does with W 0x40 to
