@@ -1,5 +1,7 @@
 /* calcheck.c - dsomod cal check: the scope against a known reference, at
- * every V/div step it fits on. Writes no calibration data (docs/CALIBRATION.md).
+ * every V/div step it fits on; dsomod cal resp: a channel's frequency
+ * response with an external generator (below). Neither writes phoenix's
+ * calibration data (docs/CALIBRATION.md).
  *
  *   dsomod cal check CH REF [sine] [--limit PCT]
  *     CH     1 or 2
@@ -25,6 +27,9 @@
  * nothing fits, 2 could not run.
  */
 #include "dsomod.h"
+#include "resp.h"
+#include "spec.h"
+#include <ctype.h>
 #include <fcntl.h>
 #include <math.h>
 #include <signal.h>
@@ -313,7 +318,7 @@ int cal_check(int argc, char **argv)
         }
         if (f <= 0) { printf("no sine found on CH%d%s%s\n", ch, err[0] ? ": " : "", err); rc = 2; goto out; }
         tb = tb_for(f);
-        if (tb > 0.05) { printf("the sine (%.3g Hz) is too slow: 5 Hz or more\n", f); rc = 2; goto out; }
+        if (tb > 0.05) { printf("the sine (%.3g Hz) is too slow: 15 Hz or more\n", f); rc = 2; goto out; }
         printf("sine at %.4g Hz, %g s/div\n", f, tb);
     }
     setf(":TIMebase:SCALe %g", tb);
@@ -374,5 +379,378 @@ usage:
     fprintf(stderr, "usage: dsomod cal check CH REF [sine] [--limit PCT]\n"
                     "  REF in volts at the probe tip (\"1.5\", \"500m\"): DC level, a sine's peak-to-peak,\n"
                     "  or 0 with the input grounded (offsets). Writes no calibration data.\n");
+    return 2;
+}
+
+/* ------------------------------------------------------------- cal resp */
+/*
+ *   dsomod cal resp CH [VPP] [--points N] [--profile NAME]
+ *
+ * The user feeds the channel a sine from an external generator and changes
+ * its frequency by hand, keeping its amplitude; every new frequency (1 %
+ * from the others) is measured: the time base for about 10 periods, four
+ * records, the peak-to-peak from the RMS over whole periods (sine_pp), the
+ * median. The V/div stays the same all along: VPP's step, or the step the
+ * sine was found to fit at the start (at most 6 divisions). The gain is
+ * against VPP, or without it against the lowest frequency (live: against
+ * the first point). Ctrl-C or N points (64 at most) end it; then the points
+ * by frequency, the -3 dB frequency, /tmp/dsomod-resp.csv, a CSV on the
+ * stick, and with --profile a spectrum calibration profile (spec_io.c).
+ *
+ * The frequency comes from the FPGA's counter (R 0x04/0x06, phoenix's
+ * :MEASure:CHANnel<n>:FREQ?), which a record cannot alias; without one,
+ * from records, searched from the fastest time base down so that the first
+ * one with 4 periods or more sees the sine below its Nyquist frequency.
+ * Each of the four records must agree with it within 2 %: a frequency that
+ * changes during the reads is measured again.
+ */
+#define RESP_CSV   "/tmp/dsomod-resp.csv"
+
+static const double SEARCH_TB[] = { 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2 };
+#define NSEARCH ((int)(sizeof SEARCH_TB / sizeof *SEARCH_TB))
+
+static double counter_hz(int ch)
+{
+    char q[40], a[40];
+    snprintf(q, sizeof q, ":MEASure:CHANnel%d:FREQ?", ch);
+    if (ask(q, a, sizeof a)) return 0;
+    double f = atof(a);
+    return isfinite(f) && f > 0 ? f : 0;
+}
+
+/* a record's frequency: 0 none (fewer than 4 periods, or fewer than 3
+ * samples per period), -1 no record */
+static double record_hz(int c, char *err, size_t el)
+{
+    rec_t r;
+    if (wave_record(&r, err, el)) return -1;
+    double f = 0;
+    if (r.x[c] && r.fs > 0) {
+        f = dsp_est_freq(r.x[c], r.n, r.fs);
+        if (f > 0 && (f * r.n / r.fs < 4 || f > r.fs / 3)) f = 0;
+    }
+    wave_record_free(&r);
+    return f;
+}
+
+static double search_hz(int c, char *err, size_t el)
+{
+    for (int i = 0; i < NSEARCH && !g_stop; i++) {
+        setf(":TIMebase:SCALe %g", SEARCH_TB[i]);
+        nap_ms(300 + (long)(3 * 14 * SEARCH_TB[i] * 1000));
+        double f = record_hz(c, err, el);
+        if (f) return f;
+    }
+    return 0;
+}
+
+/* the step the sine fits on at the start: its height at 10 ms/div, where a
+ * record sees every phase of a sine above 15 Hz; -1 nothing to see */
+static int resp_autorange(int ch, int c, const double *steps, char *err, size_t el)
+{
+    int i = NSTEPS - 1;
+    setf(":TIMebase:SCALe %g", DC_TB);
+    for (int round = 0; round < 8 && !g_stop; round++) {
+        setf(":CHANnel%d:SCALe %g", ch, steps[i]);
+        nap_ms(500 + (long)(3 * 14 * DC_TB * 1000));
+        rec_t r;
+        int got = 0;
+        for (int t = 0; t < 5 && !got && !g_stop; t++) {
+            if (wave_record(&r, err, el)) return -1;
+            if (!r.x[c]) { wave_record_free(&r); snprintf(err, el, "CH%d is off", c + 1); return -1; }
+            if (fabs(r.vdiv[c] / steps[i] - 1) <= 0.01) got = 1;
+            else { wave_record_free(&r); nap_ms(300); }
+        }
+        if (!got) { snprintf(err, el, "no records"); return -1; }
+        int mn = 127, mx = -128;
+        for (int k = 0; k < r.n; k++) { if (r.x[c][k] < mn) mn = r.x[c][k]; if (r.x[c][k] > mx) mx = r.x[c][k]; }
+        wave_record_free(&r);
+        double vpp = (mx - mn) / CODES_DIV * steps[i];
+        if (mx >= CLIP || mn <= -CLIP) {
+            if (i == NSTEPS - 1) { snprintf(err, el, "clipped at %g V/div", steps[i]); return -1; }
+            vpp = 12 * steps[i];                      /* more than the screen */
+        }
+        int j = resp_step(vpp, steps, NSTEPS, 6);
+        if (j < 0) j = NSTEPS - 1;
+        if (j == i && !(mx >= CLIP || mn <= -CLIP)) {
+            if (mx - mn < 25) { snprintf(err, el, "no sine of a division or more on CH%d: connect the generator first", c + 1); return -1; }
+            return i;
+        }
+        i = j;
+    }
+    snprintf(err, el, g_stop ? "cancelled" : "no steady height");
+    return -1;
+}
+
+/* four records at vd, tb: the median peak-to-peak; each record's frequency
+ * within 2 % of f. 0 ok, 1 the frequency changed, -1 error */
+static int resp_measure(int c, double vd, double tb, double f, resp_pt_t *p, char *err, size_t el)
+{
+    double v[READS], fr[READS];
+    int got = 0;
+    memset(p, 0, sizeof *p);
+    nap_ms(300 + (long)(3 * 14 * tb * 1000));
+    for (int tries = 0; got < READS && tries < READS * 3 && !g_stop; tries++) {
+        rec_t r;
+        if (wave_record(&r, err, el)) return -1;
+        if (!r.x[c]) { wave_record_free(&r); snprintf(err, el, "CH%d is off", c + 1); return -1; }
+        if (fabs(r.vdiv[c] / vd - 1) > 0.01) { wave_record_free(&r); nap_ms(300); continue; }
+        meas1_t m = { 0, 0, 0 };
+        sine_pp(r.x[c], r.n, &m);
+        double rf = r.fs > 0 ? dsp_est_freq(r.x[c], r.n, r.fs) : 0;
+        wave_record_free(&r);
+        if (rf <= 0 || fabs(rf / f - 1) > 0.02) return 1;
+        if (m.v < 0) { nap_ms(100 + (long)(14 * tb * 1000)); continue; }
+        if (m.clipped) p->clipped = 1;
+        fr[got] = rf;
+        v[got++] = m.v * vd;
+        nap_ms(100 + (long)(14 * tb * 1000));
+    }
+    if (g_stop) return -1;
+    if (got < READS) { snprintf(err, el, "no steady sine of 3 periods or more"); return -1; }
+    for (int i = 1; i < got; i++)
+        for (int j = i; j > 0 && v[j] < v[j - 1]; j--) { double t = v[j]; v[j] = v[j - 1]; v[j - 1] = t; }
+    for (int i = 1; i < got; i++)
+        for (int j = i; j > 0 && fr[j] < fr[j - 1]; j--) { double t = fr[j]; fr[j] = fr[j - 1]; fr[j - 1] = t; }
+    p->vpp = (v[got / 2 - 1] + v[got / 2]) / 2;
+    p->f = (fr[got / 2 - 1] + fr[got / 2]) / 2;
+    p->spread_db = v[0] > 0 ? 20 * log10(v[got - 1] / v[0]) : 0;
+    return 0;
+}
+
+static void fmt_hz(char *b, size_t n, double f)
+{
+    if (f >= 1e6) snprintf(b, n, "%#.4g MHz", f / 1e6);
+    else if (f >= 1e3) snprintf(b, n, "%#.4g kHz", f / 1e3);
+    else snprintf(b, n, "%#.4g Hz", f);
+}
+
+static int profile_name_ok(const char *n)
+{
+    if (!n[0] || n[0] == '.' || strlen(n) >= 32) return 0;
+    for (const char *q = n; *q; q++)
+        if (!isalnum((unsigned char)*q) && *q != '-' && *q != '_' && *q != '.') return 0;
+    return 1;
+}
+
+static int next_resp_csv(char *path, size_t n)
+{
+    for (int i = 1; i < 1000; i++) {
+        snprintf(path, n, USB_ROOT "/dsomod_resp_%03d.csv", i);
+        if (!file_exists(path)) return 0;
+    }
+    return -1;
+}
+
+static void resp_write_csv(const char *path, int ch, double vd, double probe, const char *bw,
+                           double ref, const resp_pt_t *p, int n)
+{
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    char rs[24] = "lowest frequency";
+    if (ref > 0) snprintf(rs, sizeof rs, "%.6g", ref);
+    fputs("channel,V/div,probe,bandwidth limit,reference (V pp),frequency (Hz),measured (V pp),gain (dB),spread (dB),clipped\r\n", f);
+    for (int i = 0; i < n; i++)
+        fprintf(f, "CH%d,%g,%g,%s,%s,%.6g,%.6g,%.3f,%.3f,%d\r\n", ch, vd, probe, bw, rs,
+                p[i].f, p[i].vpp, p[i].db, p[i].spread_db, p[i].clipped);
+    fclose(f);
+}
+
+int cal_resp(int argc, char **argv)
+{
+    int ch = argc > 2 ? atoi(argv[2]) : 0, maxpts = RESP_MAX, i0 = 3;
+    double ref = 0;
+    const char *prof = NULL;
+    if (ch != 1 && ch != 2) goto usage;
+    if (argc > 3 && argv[3][0] != '-') {
+        if (parse_volts(argv[3], &ref) || ref <= 0) goto usage;
+        i0 = 4;
+    }
+    for (int i = i0; i < argc; i++) {
+        if (!strcmp(argv[i], "--points") && i + 1 < argc) {
+            maxpts = atoi(argv[++i]);
+            if (maxpts < 1 || maxpts > RESP_MAX) goto usage;
+        } else if (!strcmp(argv[i], "--profile") && i + 1 < argc) {
+            prof = argv[++i];
+            if (!profile_name_ok(prof)) { fprintf(stderr, "cal resp: a profile name is letters, digits, - _ . (31 at most)\n"); return 2; }
+        } else goto usage;
+    }
+    if (bode_busy() || curve_busy() || spec_busy()) {
+        fprintf(stderr, "cal resp: the Bode plot, the curve tracer or the spectrum analyzer is running\n");
+        return 2;
+    }
+    int lk = open(CC_LOCK, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (lk < 0 || flock(lk, LOCK_EX | LOCK_NB)) { fprintf(stderr, "cal resp: a cal check or cal resp is running\n"); return 2; }
+
+    char err[160] = "", pa[40], bw[16] = "?";
+    if (save_settings(ch, err, sizeof err)) { fprintf(stderr, "cal resp: %s\n", err); close(lk); return 2; }
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = on_signal;
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGHUP, &sa, NULL);
+    signal(SIGPIPE, SIG_IGN);
+
+    double probe = 1, steps[NSTEPS];
+    if (!ask(ch == 1 ? ":CHANnel1:PROBe?" : ":CHANnel2:PROBe?", pa, sizeof pa) && atof(pa) > 0) probe = atof(pa);
+    for (int i = 0; i < NSTEPS; i++) steps[i] = STEPS[i] * probe;
+    int other_on = !ask(ch == 1 ? ":CHANnel2:DISPlay?" : ":CHANnel1:DISPlay?", pa, sizeof pa) &&
+                   (atoi(pa) == 1 || !strcmp(pa, "ON"));
+    if (!ask(ch == 1 ? ":CHANnel1:BWLimit?" : ":CHANnel2:BWLimit?", pa, sizeof pa))
+        snprintf(bw, sizeof bw, "%s", atoi(pa) == 1 || !strcmp(pa, "ON") ? "on" : "off");
+    int c = ch - 1, rc = 0, n = 0;
+    static resp_pt_t pts[RESP_MAX];
+
+    setf(":RUNning ON");
+    setf(":ACQuire:POINts 4000");
+    setf(":ACQuire:TYPE NORMal");
+    setf(":CHANnel%d:DISPlay ON", ch);
+    setf(":CHANnel%d:COUPling DC", ch);
+    setf(":CHANnel%d:OFFSet 0", ch);
+    setf(":TRIGger:SWEep AUTO");
+    setf(":TRIGger:EDGe:SOURce CHANnel%d", ch);
+    setf(":TRIGger:EDGe:LEVel %g", 0.0);
+
+    double vd;
+    if (ref > 0) {
+        int i = resp_step(ref, steps, NSTEPS, 6);
+        if (i < 0) { printf("cal resp: %g V peak-to-peak is more than 6 divisions at %g V/div\n", ref, steps[NSTEPS - 1]); rc = 2; goto out; }
+        vd = steps[i];
+    } else {
+        int i = resp_autorange(ch, c, steps, err, sizeof err);
+        if (i < 0) { printf("cal resp: %s\n", g_stop ? "cancelled" : err); rc = 2; goto out; }
+        vd = steps[i];
+    }
+    setf(":CHANnel%d:SCALe %g", ch, vd);
+
+    char vs[24], rs[24], fs1[24], ms[24];
+    fmt_v(vs, sizeof vs, vd, 0);
+    fmt_v(rs, sizeof rs, ref, 1);
+    printf("cal resp: CH%d at %s/div, probe x%g, 20 MHz limit %s, CH%d %s; gain against %s%s\n", ch, vs, probe, bw,
+           3 - ch, other_on ? "on" : "off", ref > 0 ? rs : "the first point", ref > 0 ? " peak-to-peak" : "");
+    printf("change the generator's frequency, not its amplitude; each new one is measured.\n"
+           "Ctrl-C ends (or %d points).\n", maxpts);
+    printf("  %-12s %-12s %s\n", "frequency", "measured", "gain");
+    fflush(stdout);
+
+    double tb_now = -1, said_slow = 0;
+    int said_none = 0, use_counter = 1, moved = 0;
+    while (!g_stop && n < maxpts) {
+        double f = use_counter ? counter_hz(ch) : 0;
+        if (f > 0 && resp_near(pts, n, f, 0.01) >= 0) { nap_ms(400); continue; }
+        if (f <= 0) {                                 /* no counter: from records */
+            double rf = tb_now > 0 ? record_hz(c, err, sizeof err) : 0;
+            if (rf < 0) { printf("cal resp: %s\n", err); rc = 2; break; }
+            if (rf > 0 && resp_near(pts, n, rf, 0.01) >= 0) { nap_ms(400); continue; }
+            f = search_hz(c, err, sizeof err);
+            tb_now = -1;
+            if (f < 0) { printf("cal resp: %s\n", err); rc = 2; break; }
+            if (f == 0) {
+                if (!said_none && !g_stop) { printf("  (no sine on CH%d)\n", ch); fflush(stdout); said_none = 1; }
+                nap_ms(1000);
+                continue;
+            }
+            if (resp_near(pts, n, f, 0.01) >= 0) { setf(":TIMebase:SCALe %g", tb_for(f)); tb_now = tb_for(f); continue; }
+        }
+        said_none = 0;
+        double tb = tb_for(f);
+        if (tb > 0.05) {
+            if (fabs(said_slow / f - 1) > 0.01) { printf("  %.3g Hz is too slow: 15 Hz or more\n", f); fflush(stdout); said_slow = f; }
+            nap_ms(1000);
+            continue;
+        }
+        if (tb != tb_now) { setf(":TIMebase:SCALe %g", tb); tb_now = tb; }
+        resp_pt_t p;
+        int r = resp_measure(c, vd, tb, f, &p, err, sizeof err);
+        if (g_stop) break;
+        if (r > 0 || (r == 0 && resp_near(pts, n, p.f, 0.01) >= 0)) {
+            /* the records disagree with f, or say a frequency already measured:
+             * the generator moved, or the counter counts something else */
+            if (++moved >= 3 && use_counter && counter_hz(ch) > 0) {
+                fmt_hz(fs1, sizeof fs1, f);
+                printf("  (the counter's %s does not match the records: frequencies from records from now on)\n", fs1);
+                fflush(stdout);
+                use_counter = 0;
+                moved = 0;
+                tb_now = -1;
+            }
+            continue;
+        }
+        moved = 0;
+        if (r < 0) {
+            if (strstr(err, "is off") || !strcmp(err, "no records")) { printf("cal resp: %s\n", err); rc = 2; break; }
+            fmt_hz(fs1, sizeof fs1, f);
+            printf("  %-12s %s\n", fs1, err);
+            fflush(stdout);
+            nap_ms(1000);
+            continue;
+        }
+        pts[n] = p;
+        double r0 = ref > 0 ? ref : pts[0].vpp;
+        pts[n].db = 20 * log10(p.vpp / r0);
+        fmt_hz(fs1, sizeof fs1, p.f);
+        fmt_v(ms, sizeof ms, p.vpp, 1);
+        printf("  %-12s %-12s %+.2f dB%s\n", fs1, ms, pts[n].db, p.clipped ? "  CLIPPED" : "");
+        fflush(stdout);
+        n++;
+    }
+    if (rc) goto out;
+    if (!n) { printf("no points\n"); rc = 1; goto out; }
+
+    resp_sort(pts, n);
+    resp_gain(pts, n, ref);
+    fmt_hz(fs1, sizeof fs1, pts[0].f);
+    printf("%d point(s) by frequency, gain against %s:\n", n, ref > 0 ? "the reference" : fs1);
+    for (int i = 0; i < n; i++) {
+        char a[24], b[24];
+        fmt_hz(a, sizeof a, pts[i].f);
+        fmt_v(b, sizeof b, pts[i].vpp, 1);
+        printf("  %-12s %-12s %+.2f dB%s\n", a, b, pts[i].db, pts[i].clipped ? "  CLIPPED" : "");
+    }
+    resp_pt_t ok[RESP_MAX];
+    int nok = 0;
+    for (int i = 0; i < n; i++) if (!pts[i].clipped) ok[nok++] = pts[i];
+    double f3 = resp_cross(ok, nok, 3);
+    if (nok >= 2) {
+        char a[24], b[24];
+        fmt_hz(a, sizeof a, ok[0].f);
+        fmt_hz(b, sizeof b, ok[nok - 1].f);
+        if (f3 > 0) { fmt_hz(ms, sizeof ms, f3); printf("-3 dB (against %s) at %s\n", a, ms); }
+        else printf("no -3 dB point (against %s) up to %s\n", a, b);
+    }
+    resp_write_csv(RESP_CSV, ch, vd, probe, bw, ref, pts, n);
+    char path[96] = "";
+    if (usb_mounted() && !next_resp_csv(path, sizeof path)) {
+        resp_write_csv(path, ch, vd, probe, bw, ref, pts, n);
+        sync();
+        printf("CSV: %s\n", path);
+    }
+    if (prof) {
+        spec_cal_t pc;
+        memset(&pc, 0, sizeof pc);
+        pc.max_gain_db = 10;
+        snprintf(pc.name, sizeof pc.name, "%s", prof);
+        time_t t = time(NULL);
+        strftime(pc.date, sizeof pc.date, "%Y-%m-%d", localtime(&t));
+        for (int i = 0; i < nok; i++) {
+            pc.f[pc.n] = ok[i].f;
+            pc.corr_db[pc.n] = 0.0 - ok[i].db;            /* not -0 */
+            pc.unc_db[pc.n] = ok[i].spread_db / 2 > 0.1 ? ok[i].spread_db / 2 : 0.1;
+            pc.n++;
+        }
+        if (!pc.n) printf("profile %s: no point that did not clip\n", prof);
+        else if (sio_save_cal(prof, &pc)) printf("profile %s: cannot write it\n", prof);
+        else printf("profile: " SPEC_CAL_DIR "/%s.csv (%d points)\n", prof, pc.n);
+    }
+out:
+    restore_settings();
+    close(lk);
+    return rc;
+usage:
+    fprintf(stderr, "usage: dsomod cal resp CH [VPP] [--points N] [--profile NAME]\n"
+                    "  a sine from an external generator; change its frequency, Ctrl-C ends.\n"
+                    "  VPP: its peak-to-peak at the probe tip (\"2\", \"500m\"); without it, the gain is\n"
+                    "  against the lowest frequency. N: 1..%d. NAME: also a spectrum calibration profile.\n", RESP_MAX);
     return 2;
 }

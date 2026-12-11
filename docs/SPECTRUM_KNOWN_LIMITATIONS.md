@@ -25,7 +25,8 @@ RC), so no figure here describes a real scope's noise, spurs or frequency respon
 * **1 MΩ input.** dBm and W assume `RREF` (50 Ω), which needs a 50 Ω feed-through on the
   input. The footer says so. The probe factor is read from phoenix.
 * **No calibration from the factory.** Levels follow phoenix's V/div and the ideal
-  25 codes per division. A calibration profile (`do cal-point`) corrects the response at
+  25 codes per division. A calibration profile (`do cal-point`, or `dsomod cal resp
+  --profile`: [CALIBRATION.md](CALIBRATION.md#dsomod-cal-resp)) corrects the response at
   the points a user measured, with a known generator.
 
 ## What the samples allow

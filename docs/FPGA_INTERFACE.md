@@ -399,7 +399,7 @@ The capture loop itself (start, poll, read, pacing) is described in
 |---|---|---|---|---|
 | R 0x00 | 64 | 8 bytes, stored with every record as 8 samples (byte − 0x80) | `0xb7bf0` | code |
 | R 0x00 | | the samples of the 8-sample word at the trigger | | inferred |
-| R 0x04, R 0x06 | 32 | frequency of CH1, CH2 in Hz (R 0x08, R 0x0a for CH3, CH4) | `0xbfa10`: `:MEASure:CHANnel<n>:FREQ?`, the on-screen counter, the DVM | code |
+| R 0x04, R 0x06 | 32 | frequency of CH1, CH2 in Hz (R 0x08, R 0x0a for CH3, CH4) | `0xbfa10`: `:MEASure:CHANnel<n>:FREQ?`, the on-screen counter, the DVM; Auto Set (`0x7afc8`, whose log names it `autoset_timebase_do`) takes it as Hz, reads the period (R 0x20) instead below 20 Hz, and calls a value of 0 or above 249 999 999 an error | code |
 | R 0x05, R 0x07 | 32 | the value of `:MEASure:COUNter?` for CH1, CH2 (R 0x09, R 0x0b for CH3, CH4) | `0xbfaac` | code |
 | R 0x08, R 0x09 | 16 | CH1, CH2 extremes: maximum in the high byte, minimum in the low byte | `0xb79a8`: autoset, self test | code |
 | R 0x0a | 16 | FPGA version (see [Versions](#versions)) | `0xc0040` | code |

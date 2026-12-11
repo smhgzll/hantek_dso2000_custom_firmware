@@ -222,12 +222,108 @@ stood in for one. At 1 kHz it is not a fair one: at 10 ms/div the model samples 
 25 times a period, and the square is high for 13 of them, so its mean is 1.04 V, and the check
 reported +4.00 % at both steps. At 1.013 kHz the samples fall at every phase.
 
+## `dsomod cal resp`
+
+A channel's frequency response: how much of a sine's amplitude the channel shows as its
+frequency rises, measured with an external generator. It writes none of phoenix's
+calibration data; with `--profile` it also writes a spectrum analyzer profile, which is
+dsomod's own file. Console or SSH only.
+
+```
+dsomod cal resp CH [VPP] [--points N] [--profile NAME]
+```
+
+| Argument | Meaning |
+|---|---|
+| `CH` | 1 or 2 |
+| `VPP` | the sine's peak-to-peak at the probe tip, in volts (`2`, `500m`). Without it, the gain is against the lowest frequency measured |
+| `--points N` | end after N points (1 to 64, default 64) |
+| `--profile NAME` | also save the points as the spectrum analyzer's calibration profile `NAME` ([SPECTRUM_SCPI.md](SPECTRUM_SCPI.md#files)): letters, digits, `-`, `_`, `.` |
+
+**Use:** connect the generator to the channel, a sine without DC offset, a few volts high.
+Start the command, then change the generator's frequency by hand, one step at a time, and
+leave its amplitude alone. Each new frequency (more than 1 % from the ones measured) gets a
+line: the frequency, the measured peak-to-peak and the gain in dB. Ctrl-C ends it (or
+`--points`). Then it prints the points by frequency and the −3 dB frequency, and writes the
+points to `/tmp/dsomod-resp.csv` and, with a USB stick in, to `dsomod_resp_NNN.csv` on it.
+
+What it does:
+
+* It saves and puts back the same settings as `cal check` (also after Ctrl-C), and sets the
+  channel the same way: DC coupling, position 0, 4000 points, Auto trigger on it at 0 V.
+* **The V/div stays the same all along**, so that only the frequency changes: with `VPP`,
+  the smallest step on which the sine is at most 6 divisions high; without it, the step
+  found the same way from the sine's height at the start, at 10 ms/div (a record that long
+  sees every phase of a sine above 15 Hz). The sine must then be at least a division high.
+  The front end switches relays between V/div steps, so the response can differ from one
+  step to another: run it at the steps that matter.
+* **The frequency** comes from the FPGA's frequency counter, which phoenix shows as its
+  frequency measurement and Auto Set uses (R 0x04 and R 0x06,
+  [FPGA_INTERFACE.md](FPGA_INTERFACE.md#other-read-registers)). The FPGA counts it, not
+  from the record, so the record's sample rate does not alias it (inferred). If the
+  counter reads 0, it is found from
+  records instead, trying the time bases from 100 ns/div to 10 ms/div from the fastest
+  down: the first that shows 4 periods or more samples the sine below its Nyquist
+  frequency. A change of more than 1 % at the current time base starts that search again.
+* At each new frequency: a time base with about 10 periods on the screen, then four records
+  as `cal check` reads them, the peak-to-peak from the RMS over whole periods
+  (× 2√2), and their median. Each record's own frequency must be within 2 % of the
+  counter's, or the frequency was still changing: it measures again. A point that clips is
+  marked CLIPPED and left out of the −3 dB frequency and the profile.
+* The gain: 20 log10 (measured / VPP), or against the lowest frequency without VPP. While
+  it runs, without VPP, each line's gain is against the first point; the table at the end
+  is against the lowest frequency.
+* The −3 dB frequency: the first frequency, going up from the lowest point, where the gain
+  is 3 dB under that point's, interpolated in log f between the two points around it. With
+  points far apart (1, 2, 5, 10 …) on a steep roll-off it can be 20 % off; points close
+  together near the corner give it closely.
+* Lowest frequency: 15 Hz (a time base of 50 ms/div at most).
+
+The profile holds, for each point that did not clip, the correction (minus the gain) and
+an uncertainty of half the spread of the four reads, at least 0.1 dB. The spectrum
+analyzer uses it when it is chosen with `PROFile NAME`.
+
+**What the result includes:** everything between the generator and the samples: the
+generator's own flatness, the cable and the probe. A generator's amplitude falls or rises
+with frequency too; its data sheet says by how much. At high frequencies the scope's 1 MΩ
+input does not terminate a 50 Ω cable, and reflections make peaks and dips: use a 50 Ω
+feed-through at the input (and `VPP` as the generator's level into 50 Ω), or a short cable.
+The 20 MHz bandwidth limit is reported in the header and the CSV; turn it off for the full
+response.
+
+Exit status: 0 one point or more, 1 none, 2 could not run (bad arguments, the Bode plot,
+the curve tracer or the spectrum analyzer running, no sine at the start, phoenix not
+answering).
+
+### Tested in the emulator
+
+The emulator's FPGA model now has the frequency counters (R 0x04, R 0x06: the test
+signal's frequency in Hz; `counter-off` turns them off), and phoenix's frequency
+measurement shows them. The model's front end is flat, so the test changed the sine's
+amplitude along with its frequency, as a roll-off would.
+
+| Case | Result |
+|---|---|
+| CH1, no VPP, 6 points: 1, 10, 100 kHz at 3 Vpp; 1, 2, 4 MHz at 2.122, 1.5, 0.8 Vpp (−3.01, −6.02, −11.48 dB) | 500 mV/div found; 0.00, 0.00, 0.00, −3.01, −6.03, −11.46 dB; −3 dB at 994.4 kHz; the CSV on the stick; the profile with corrections 0, 0, 0, 3.01, 6.03, 11.46 dB; the settings as before |
+| the counter off, VPP 3, 5 points: 1 kHz, then 2 MHz (2.122 Vpp), 500 Hz, 20 kHz, 10 Hz, 4 MHz (0.8 Vpp) | every jump found at its frequency by the search (from 1 ms/div, 2 MHz would alias); 10 Hz: "(no sine on CH1)", no point; −0.00, −3.01, −0.00, −0.00, −11.46 dB; the settings as before |
+| Ctrl-C (SIGINT) after 2 points | the table, "no −3 dB point … up to 50.00 kHz", the CSV; the settings as before |
+| bad arguments: no channel, channel 3, the profile name `../x` | the usage, exit 2; "a profile name is letters, digits …", exit 2 |
+
+The calculation (sorting, gains, the −3 dB interpolation, the V/div choice) is tested on
+its own by `make test-resp` (25 checks: first- and second-order low-passes of known
+corner, a peak before the fall, points 1 % apart).
+
+Not tested: a real scope and generator, the counter's own behaviour on a real scope
+(which signals it counts, its range below 20 Hz, where phoenix's Auto Set switches to the
+period register R 0x20).
+
 ## What it does not cover
 
 * **Frequency.** One gain per mode, channel and V/div step: no correction across frequency.
   The front end's roll-off up to the bandwidth limit stays in every measurement and in the
-  spectrum. The spectrum analyzer has its own correction for this (calibration profiles,
-  `do cal-point`, [SPECTRUM_SCPI.md](SPECTRUM_SCPI.md)).
+  spectrum. `dsomod cal resp` measures it ([above](#dsomod-cal-resp)); the spectrum analyzer
+  can correct for it (calibration profiles, `do cal-point` or `cal resp --profile`,
+  [SPECTRUM_SCPI.md](SPECTRUM_SCPI.md)).
 * **A check.** Nothing compares the scope with a known signal after the factory. Self Cal
   only zeroes the offsets with the inputs open.
 * **All V/div steps.** The EEPROM holds gains for V/div steps 2 to 12 only (11 of the 14
@@ -238,17 +334,18 @@ reported +4.00 % at both steps. At 1.013 kHz the samples fall at every phase.
 
 ## What dsomod could add
 
-In order of risk. Only the first two are planned; the rest needs a real scope and a
-reference first.
+In order of risk. The first three are done; the fourth needs a real scope and a reference
+first.
 
 1. ~~**`dsomod cal show`: read only.**~~ Done in 0.9.0 ([above](#dsomod-cal)), in the main
    package.
 2. ~~**`dsomod cal check`: compare with a reference, write nothing.**~~ Done in 0.9.0
    ([above](#dsomod-cal-check)): every V/div step the reference fits on, a CSV on the
    stick. It steps through the V/div range by itself.
-3. **Frequency response.** With a flat external generator, a sweep (the Bode plot's code)
-   gives a CH1 and CH2 response file. The spectrum analyzer's profiles and the measurements
-   could use it. It would be dsomod's own file; phoenix's tables stay as they are.
+3. ~~**Frequency response.**~~ Done ([above](#dsomod-cal-resp)): `dsomod cal resp`, with an
+   external generator whose frequency the user changes by hand; a CSV, and with
+   `--profile` the spectrum analyzer's profile. Still open: the measurements using it (they
+   would need a correction per V/div step and channel).
 4. **Writing phoenix's tables.** Only if 2 shows a need that Self Cal cannot fix. A separate
    package: a backup of `cali.dat`, `gnd.dat` and the EEPROM first (as [RESTORE.md](RESTORE.md)
    does), the change, a check against the reference, and an undo. Never the EEPROM's gains

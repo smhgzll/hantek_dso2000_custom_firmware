@@ -22,6 +22,7 @@
  *   dsomod cal [show]   everything below
  *   dsomod cal short    one line (Utility -> Cal Info)
  *   dsomod cal check    against a reference (calcheck.c)
+ *   dsomod cal resp     frequency response with an external generator (calcheck.c)
  *
  * Writes nothing, and prints no table values (they are this scope's own):
  * only whether the parts are there and whether they agree.
@@ -193,7 +194,9 @@ int cmd_cal(int argc, char **argv)
     if (!strcmp(c, "show"))  return show(0);
     if (!strcmp(c, "short")) return show(1);
     if (!strcmp(c, "check")) return cal_check(argc, argv);
+    if (!strcmp(c, "resp"))  return cal_resp(argc, argv);
     fprintf(stderr, "usage: dsomod cal [show|short] | check CH REF [sine] [--limit PCT]\n"
+                    "       dsomod cal resp CH [VPP] [--points N] [--profile NAME]\n"
                     "  channel calibration, read only (docs/CALIBRATION.md)\n");
     return 1;
 }

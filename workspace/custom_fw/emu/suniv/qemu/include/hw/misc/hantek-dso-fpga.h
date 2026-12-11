@@ -62,6 +62,8 @@ struct HantekDsoFpgaState {
                                          * voltage, in series with a diode (curve tracer) */
     uint32_t dds_lsb_per_vpp;           /* generator amplitude register per Vpp */
     uint16_t rd_value;                  /* first register of the read */
+    uint32_t rd_wide;                   /* R 0x04/0x06: the 32-bit counter read */
+    uint32_t counter_off;               /* "counter-off": R 0x04/0x06 read 0 */
     int64_t roll_t0;                    /* slow time bases: ring restart */
     /* normal time bases: the capture in progress, see fpga_capture_poll */
     int64_t arm_ns;                     /* 0x7f written */

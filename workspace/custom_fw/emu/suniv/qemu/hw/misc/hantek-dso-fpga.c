@@ -70,6 +70,12 @@
  * the voltage across a resistor of that many ohms, in series with a silicon
  * diode (Is 1e-14 A, n 1, Vt 25.85 mV; anode on the generator) between the
  * generator and ground: a device under test for the curve tracer.
+ * R 0x04 and R 0x06, read as 32 bits, are CH1's and CH2's frequency
+ * counters in Hz (phoenix 0xbfa10: :MEASure:CHANnel<n>:FREQ?, the
+ * on-screen counter, Auto Set): the model gives the test signal's
+ * frequency when it is 10 codes high or more at the channel's V/div, else
+ * 0 (fpga_counter_hz; how the real counter gates is not known);
+ * "counter-off" = 1 makes them read 0, as a scope without them would.
  * Everything else reads 0 unless set with "poke". debug=1 logs every
  * frame (identical frames in a row folded into one line).
  *
@@ -287,6 +293,8 @@ static void fpga_log_frame(HantekDsoFpgaState *s)
 
 #define FPGA_OP_READ        0xa0
 #define FPGA_OP_WRITE       0xa8
+#define FPGA_R_FREQ1        4       /* 32 bit: CH1 frequency counter, Hz */
+#define FPGA_R_FREQ2        6       /* 32 bit: CH2 frequency counter, Hz */
 #define FPGA_R_STATUS       13
 #define FPGA_R_RING_WP      14      /* scan/roll: write pointer, 8 bytes */
 #define FPGA_R_SCRATCH      17
@@ -944,6 +952,35 @@ static void fpga_force(HantekDsoFpgaState *s)
     }
 }
 
+/*
+ * R 0x04, R 0x06: the frequency counters, in Hz. The model's signals are
+ * steady, so the counter is their frequency rounded to the hertz, when the
+ * signal is at least 10 codes high at the channel's V/div; 0 otherwise.
+ * CH2 is the square, or in dut-fc-hz mode the RC's output (the diode
+ * load's output is taken as the generator's amplitude).
+ */
+static uint32_t fpga_counter_hz(HantekDsoFpgaState *s, unsigned ch)
+{
+    FpgaInput in;
+    double vpp = 2 * s->sine_mv * 1e-3;
+
+    if (s->counter_off) {
+        return 0;
+    }
+    fpga_input(s, ch, &in);
+    if (ch && !s->dut_fc_hz) {
+        vpp = s->square_mv * 1e-3;
+    } else if (ch && !s->dut_diode_ohm) {
+        double r = s->freq_mhz / 1000.0 / s->dut_fc_hz;
+
+        vpp /= sqrt(1 + r * r);
+    }
+    if (in.per_volt * vpp < 10) {
+        return 0;
+    }
+    return (uint32_t)lround(s->freq_mhz / 1000.0);
+}
+
 static uint16_t fpga_read_reg(HantekDsoFpgaState *s, unsigned reg)
 {
     uint16_t v;
@@ -1168,7 +1205,15 @@ static uint32_t fpga_transfer(SSIPeripheral *ss, uint32_t tx)
     if (pos < HANTEK_FPGA_LOG_BYTES) {
         s->frame_tx[pos] = tx;
     }
-    if (pos >= 2 && f[0] == FPGA_OP_READ) {
+    if (pos >= 2 && f[0] == FPGA_OP_READ &&
+        ((f[1] >> 2) == FPGA_R_FREQ1 || (f[1] >> 2) == FPGA_R_FREQ2)) {
+        /* one 32-bit value, low byte first, not two registers */
+        if (pos == 2) {
+            s->rd_wide = fpga_counter_hz(s, (f[1] >> 2) == FPGA_R_FREQ2);
+            s->rd_value = s->rd_wide;       /* for the debug log */
+        }
+        rx = pos - 2 < 4 ? s->rd_wide >> (8 * (pos - 2)) : 0;
+    } else if (pos >= 2 && f[0] == FPGA_OP_READ) {
         uint16_t v = fpga_read_reg(s, (f[1] >> 2) + (pos - 2) / 2);
         rx = (pos & 1) ? v >> 8 : v;
         if (pos == 2) {
@@ -1383,6 +1428,8 @@ static void fpga_instance_init(Object *obj)
                                    OBJ_PROP_FLAG_READWRITE);
     s->square_mv = 2000;
     object_property_add_uint32_ptr(obj, "square-mv", &s->square_mv,
+                                   OBJ_PROP_FLAG_READWRITE);
+    object_property_add_uint32_ptr(obj, "counter-off", &s->counter_off,
                                    OBJ_PROP_FLAG_READWRITE);
     /* a device under test on the generator (see the top of this file) */
     object_property_add_uint32_ptr(obj, "dut-fc-hz", &s->dut_fc_hz,

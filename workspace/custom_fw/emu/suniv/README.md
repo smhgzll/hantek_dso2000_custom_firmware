@@ -437,6 +437,13 @@ amplitude `sine-mv` (1.5 V), on CH2 a square between 0 V and `square-mv` (2 V), 
   series circuit generator → silicon diode → resistor → ground: the diode is
   Is(e^(Vd/Vt) − 1) with Is = 1e-14 A, n = 1, Vt = 25.85 mV (about 0.655 V at 1 mA and 0.714 V
   at 10 mA), solved by Newton's method for each sample. CH1 is the generator (sine or table).
+* Frequency counters: R 0x04 (CH1) and R 0x06 (CH2), read as one 32-bit value each, give
+  the test signal's frequency in Hz when it is 10 codes high or more at the channel's V/div,
+  and 0 otherwise (in `dut-fc-hz` mode CH2's height is the RC's output). phoenix shows them
+  as its frequency measurement (`:MEASure:CHANnel<n>:FREQ?`, the on-screen counter) and
+  Auto Set uses them. How the real counter gates is not known. `counter-off` = 1 makes them
+  read 0, as a scope without them would (`dsomod cal resp` then finds the frequency from
+  records).
   Other registers read 0 (changed with `poke`).
 
 ```bash
@@ -444,6 +451,7 @@ QEMU_EXTRA="-global hantek-dso-fpga.debug=1" suniv/run.sh --headless   # every f
 QEMU_EXTRA="-global hantek-dso-fpga.freq-millihz=700" ...  # 0.7 Hz for slow time bases
 $X qom /machine/fpga freq-millihz 50000    # can also change while running (50 Hz)
 $X qom /machine/fpga sine-mv 5             # CH1 sine amplitude 5 mV (to try 2 mV/div)
+$X qom /machine/fpga counter-off 1         # the frequency counters read 0
 $X qom /machine/fpga square-mv 3300        # CH2 square 0 .. 3.3 V
 $X qom /machine/fpga dut-fc-hz 5000        # the generator through a 5 kHz RC low-pass to CH2 (0 = off)
 $X qom /machine/fpga dut-diode-ohm 100     # CH2: 100 ohms in series with a diode (needs dut-fc-hz; 0 = off)

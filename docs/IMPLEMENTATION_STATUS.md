@@ -152,6 +152,12 @@ The host test covers every case on made-up files; in the emulator only the file 
 calibration data. Tested on the emulator's ideal front end only: whether it finds a real
 scope's errors needs a real scope and a reference.
 
+**`dsomod cal resp`.** [CALIBRATION.md](CALIBRATION.md#dsomod-cal-resp). A channel's
+frequency response with an external generator; writes a CSV, and with `--profile` a
+spectrum analyzer profile (dsomod's own file), none of phoenix's calibration data. Tested
+in the emulator with and without the FPGA's frequency counter (which the emulator now
+models) and with `make test-resp`; a real scope and generator have not run it.
+
 **`dsomod eeprom-write`.** Refuses an image unless both the chip's and the image's
 serial numbers are readable and equal. Writes only the bytes that differ, one per write,
 and reads the whole chip back. The emulated EEPROM answers at once, so the retries for a

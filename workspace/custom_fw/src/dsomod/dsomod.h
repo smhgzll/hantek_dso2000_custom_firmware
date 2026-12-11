@@ -247,6 +247,7 @@ int  cmd_gencal(int argc, char **argv);
 int  cmd_cal(int argc, char **argv);       /* channel calibration, read only (docs/CALIBRATION.md) */
 /* ------------------------------------------------------------------ calcheck.c */
 int  cal_check(int argc, char **argv);    /* dsomod cal check: against a reference, writes nothing */
+int  cal_resp(int argc, char **argv);     /* dsomod cal resp: frequency response, external generator */
 
 /* ------------------------------------------------------------------ ntp.c */
 int  cmd_ntp(int argc, char **argv);

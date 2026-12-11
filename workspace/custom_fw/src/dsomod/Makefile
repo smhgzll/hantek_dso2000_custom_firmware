@@ -19,6 +19,8 @@ SRCS += $(SPEC_SRCS)
 SRCS += la_lanes.c
 # instruments (docs/TRIGGER.md)
 SRCS += instr.c trig.c jitter.c
+# cal resp's arithmetic (docs/CALIBRATION.md)
+SRCS += resp.c
 SRCS += plugsig.c tweetnacl.c
 SRCS += report.c
 SRCS += pkgguard.c

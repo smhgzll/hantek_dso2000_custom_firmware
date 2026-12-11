@@ -149,7 +149,7 @@ dsomod spectrum run [--bg]              the job in the foreground (normally star
 | `/etc/dsomod/spectrum.conf` | the settings kept across reboots |
 | `/etc/dsomod/spectrum-limit.csv` | limit line: `frequency_hz,upper[,lower]` in the display unit (TG: dB) |
 | `/etc/dsomod/spectrum-emilimit.csv` | EMI limit file (`EMILIM file`): `frequency_hz,qp_dbuv,avg_dbuv`, interpolated in log f |
-| `/etc/dsomod/spectrum-cal/NAME.csv` | calibration profile: `# max_gain_db=`, then `frequency_hz,correction_db,uncertainty_db` |
+| `/etc/dsomod/spectrum-cal/NAME.csv` | calibration profile: `# max_gain_db=`, then `frequency_hz,correction_db,uncertainty_db` (`do cal-point`, or `dsomod cal resp CH --profile NAME`: [CALIBRATION.md](CALIBRATION.md#dsomod-cal-resp)) |
 | `/etc/dsomod/spectrum-spurs.csv` | the internal spur map (`do spurmap`) |
 | `/etc/dsomod/spectrum-ref.csv` | the stored reference trace |
 | `/etc/dsomod/spectrum-tgnorm.csv` | the tracking generator's thru sweep |

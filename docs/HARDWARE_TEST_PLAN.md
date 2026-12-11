@@ -144,6 +144,7 @@ This is the most important check of the stage.
 | Utility → Gen Cal (D models) | reports whether the calibration file and the EEPROM agree |
 | Utility → Cal Info | one line: when Self Cal was stored and whether the gains equal the EEPROM's. Then run Utility → Self Cal; Cal Info must show the new time. `dsomod cal` (console or SSH) gives the whole report; it holds no calibration values, so it can go into the test report ([CALIBRATION.md](CALIBRATION.md#dsomod-cal)) |
 | `dsomod cal check 1 0` with the CH1 probe tip on its ground clip, then the same for CH2 | 12 steps, every offset small (a fraction of a division). Then, if a known DC source is there (read with a multimeter at the probe tip): `dsomod cal check 1 VOLTS`. Note the largest error ([CALIBRATION.md](CALIBRATION.md#dsomod-cal-check)) |
+| `dsomod cal resp 1` with a sine from an external generator on CH1 (a few volts, a 50 Ω feed-through at the input if there is one); then 1 kHz, 10 kHz, 100 kHz, 1 MHz and up in steps to the model's bandwidth, Ctrl-C | a line per frequency; first check that the frequencies match the generator's. Note the −3 dB frequency, the V/div and the generator's model. With 20 MHz limit on, −3 dB should come near 20 MHz ([CALIBRATION.md](CALIBRATION.md#dsomod-cal-resp)) |
 | Utility → Net Info | "No TCP/IP in this kernel: install the network kernel" (the stock kernel has no network) |
 | Save/Recall → Quick Save | writes the record to the stick; `dsomod_wave.py` turns it into CSV on the PC ([QUICK_FETCH.md](QUICK_FETCH.md)) |
 
