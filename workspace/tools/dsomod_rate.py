@@ -8,10 +8,10 @@
 The file is a record saved by "dsomod wave" (docs/QUICK_FETCH.md). The question
 comes from docs/FPGA_INTERFACE.md ("Which chip is which", "What the FPGA writes
 into the ADC"): with one channel on, the FPGA asks the ADC, a dual 500 MSa/s
-part, to interleave its two converters for 1 GSa/s, but the ADC sits in the
-package of a part that cannot. If it does not interleave, a record that says
-1 GSa/s holds only 500 MSa/s of measured samples. Whatever fills the places
-between them shows in the record:
+part (most likely a Mxtronics MXT2002, a copy of TI's ADC08D500), to
+interleave its two converters for 1 GSa/s. If it does not interleave, a record
+that says 1 GSa/s holds only 500 MSa/s of measured samples. Whatever fills the
+places between them shows in the record:
 
 * copies, or two samples taken at the same moment: within each pair the
   samples hardly differ, while from one pair to the next they do;
@@ -19,10 +19,22 @@ between them shows in the record:
   in two can be predicted from the samples around it to within the rounding
   of its value, the others only to within the ADC's noise.
 
-Each sample measured on its own shows neither. The record needs a fast signal
-for this: a sine whose period spans 10 to 100 samples (10 to 100 MHz at
-1 GSa/s) a few divisions high, not clipped. Some noise helps, so a sensitive
-V/div is good. Two or three records at different settings tell more than one.
+Each sample measured on its own shows neither. Then the even/odd lines say how
+well the two converters match: a sine is fitted to the whole record for its
+frequency (IEEE 1057), then one to the even and one to the odd samples at that
+frequency, and their difference is the odd samples' offset (counts), gain (%)
+and timing (ps, late or early against halfway between the even ones), with
++- twice the standard error from the noise left over. From these come the
+image at fs/2 - f and the tone at fs/2 the mismatch puts in a spectrum, in dBc
+(power against the sine's). The +- leaves out rounding to whole counts: below
+0.7 counts rms of noise, or with a sine locked to the sample clock (a simple
+fraction of it, such as 25 MHz at 1 GSa/s), the output says so.
+
+The record needs a fast signal for this: a sine whose period spans 10 to 100
+samples (10 to 100 MHz at 1 GSa/s) a few divisions high, not clipped, at a
+frequency that is not a round fraction of the sample rate (25.0137 MHz, not
+25). Some noise helps, so a sensitive V/div is good. Two or three records at
+different settings tell more than one.
 
 Python 3, standard library only.
 """
@@ -103,6 +115,196 @@ def predict(x, phase):
     return best
 
 
+def lsq(cols, y):
+    """least squares y = sum(w_k * cols[k]); a column None is the constant 1"""
+    k, m = len(cols), len(y)
+    ata = [[0.0] * k for _ in range(k)]
+    atb = [0.0] * k
+    for r in range(k):
+        for c in range(r, k):
+            if cols[r] is None and cols[c] is None:
+                v = float(m)
+            elif cols[r] is None or cols[c] is None:
+                v = float(sum(cols[c] if cols[r] is None else cols[r]))
+            else:
+                v = float(sum(map(operator.mul, cols[r], cols[c])))
+            ata[r][c] = ata[c][r] = v
+        atb[r] = float(sum(y)) if cols[r] is None else float(sum(map(operator.mul, cols[r], y)))
+    return solve(ata, atb)
+
+
+def crossings(x, mean, h):
+    """the upward crossings of the mean, to a fraction of a sample, with hysteresis h"""
+    t, state, below = [], None, None
+    for i, v in enumerate(x):
+        if v < mean:
+            below = i
+        s = 1 if v > mean + h else (-1 if v < mean - h else state)
+        if state == -1 and s == 1 and below is not None:
+            a, b = x[below], x[below + 1]
+            t.append(below + (mean - a) / (b - a))
+        state = s
+    return t
+
+
+def sine_fit(x):
+    """a sine fitted to the whole record (IEEE 1057, four parameters), its
+    frequency first estimated from the crossings. Returns (w, tau, cos, sin,
+    rms left over) with w in radians per sample, or a reason string"""
+    n = len(x)
+    mean = sum(x) / n
+    std = math.sqrt(sum((v - mean) ** 2 for v in x) / n)
+    t = crossings(x, mean, max(1.0, std / 4))
+    if len(t) < 10:
+        return "too few periods in the record"
+    d = sorted(t[k + 1] - t[k] for k in range(len(t) - 1))
+    p0 = d[len(d) // 2]
+    idx = [0]
+    for k in range(1, len(t)):
+        idx.append(idx[-1] + max(1, int(round((t[k] - t[k - 1]) / p0))))
+    sol = lsq([idx, None], t)
+    if not sol or sol[0] <= 2:
+        return "no period found"
+    w = 2 * math.pi / sol[0]
+    nc = (n - 1) / 2.0
+    tau = [i - nc for i in range(n)]
+    taus = [v / n for v in tau]
+    for _ in range(8):
+        c = [math.cos(w * v) for v in tau]
+        s = [math.sin(w * v) for v in tau]
+        abc = lsq([c, s, None], x)
+        if abc is None:
+            return "the fit failed"
+        a, b = abc[0], abc[1]
+        g = [v * (b * ci - a * si) for v, ci, si in zip(taus, c, s)]
+        sol = lsq([c, s, None, g], x)
+        if sol is None:
+            return "the fit failed"
+        dw = sol[3] / n
+        w += dw
+        if abs(dw) * n < 1e-7:
+            break
+    c = [math.cos(w * v) for v in tau]
+    s = [math.sin(w * v) for v in tau]
+    abc = lsq([c, s, None], x)
+    if abc is None:
+        return "the fit failed"
+    rms = math.sqrt(sum((v - abc[0] * ci - abc[1] * si - abc[2]) ** 2
+                        for v, ci, si in zip(x, c, s)) / n)
+    return w, tau, c, s, rms, std
+
+
+def mismatch(x):
+    """how the odd samples differ from the even ones, from a sine fitted to
+    each half at the frequency of the whole record: offset, gain, timing, and
+    the image and the fs/2 tone they make. Two interleaved converters that do
+    not match show here. A dict; "why" says when there is no answer"""
+    r = sine_fit(x)
+    if isinstance(r, str):
+        return {"why": r}
+    w, tau, c, s, rms, std = r
+    f = w / (2 * math.pi)
+    out = {"f": f, "rms": rms}
+    if rms > 0.5 * std:
+        out["why"] = "the record is not a single sine"
+        return out
+    if abs(f - 0.25) < 0.02:
+        out["why"] = "the sine is too near a quarter of the sample rate: its image falls on it"
+        return out
+    if f > 0.47:
+        out["why"] = "the sine is too near half the sample rate"
+        return out
+    z, off, sig, m = [], [], [], []
+    for p in (0, 1):
+        cp, sp, yp = c[p::2], s[p::2], x[p::2]
+        abc = lsq([cp, sp, None], yp)
+        if abc is None:
+            out["why"] = "the fit failed"
+            return out
+        a, b, k = abc
+        z.append(complex(a, -b))
+        off.append(k)
+        sig.append(math.sqrt(sum((v - a * ci - b * si - k) ** 2
+                                 for v, ci, si in zip(yp, cp, sp)) / len(yp)))
+        m.append(len(yp))
+    amp = [abs(v) for v in z]
+    if min(amp) <= 0:
+        out["why"] = "the fit failed"
+        return out
+    theta = math.atan2((z[1] / z[0]).imag, (z[1] / z[0]).real)
+    se_amp = [sig[p] * math.sqrt(2.0 / m[p]) for p in (0, 1)]
+    # a sine locked to the sample clock, f = k/q of the sample rate, puts each
+    # half's samples on only a few points of its period, where rounding to
+    # whole counts does not average out
+    for q in range(1, 2001):
+        if abs(f * q - round(f * q)) < 0.5 / len(x):
+            out["locked"] = (int(round(f * q)), q, q // math.gcd(q, 2))
+            break
+    out.update({
+        "noise": math.sqrt((sig[0] ** 2 + sig[1] ** 2) / 2),
+        "amp": abs(z[0] + z[1]) / 2,
+        "offset": off[1] - off[0],
+        "se_offset": math.hypot(sig[0] / math.sqrt(m[0]), sig[1] / math.sqrt(m[1])),
+        "gain": amp[1] / amp[0] - 1,
+        "se_gain": math.hypot(se_amp[0] / amp[0], se_amp[1] / amp[1]),
+        "skew": theta / w,
+        "se_skew": math.hypot(se_amp[0] / amp[0], se_amp[1] / amp[1]) / w,
+        "image": abs(z[0] - z[1]) / abs(z[0] + z[1]),
+        # power against the sine's: a tone at fs/2, (-1)^n d/2, has the power
+        # (d/2)^2, a sine of the same amplitude half that
+        "tone": math.sqrt(2) * abs(off[1] - off[0]) / abs(z[0] + z[1]),
+    })
+    return out
+
+
+def db(v):
+    return "below -120" if v < 1e-6 else "%.1f" % (20 * math.log10(v))
+
+
+NOISY = 0.7   # counts rms in each half, below which rounding can shift the results
+LOCKED = 200  # points of the period seen by each half, below which a locked sine needs
+LOCKED_NOISE = 1.0  # this much noise
+
+
+def report_mismatch(mm, sr):
+    """the lines main prints for mismatch()"""
+    lines = []
+    fs = ("%.6g MHz" % (mm["f"] * sr / 1e6)) if sr else (
+        "%.6f of the sample rate" % mm["f"]) if "f" in mm else ""
+    if "why" in mm:
+        if fs:
+            lines.append("sine:     " + fs)
+        lines.append("even/odd: no answer: " + mm["why"])
+        return lines
+    lines.append("sine:     %s, %.2f counts, %.2f counts rms of noise left over in each half"
+                 % (fs, mm["amp"], mm["noise"]))
+    sk = mm["skew"]
+    lines.append("even/odd: the odd samples against the even ones (+- twice the standard error):")
+    lines.append("          offset %+.3f counts (+- %.3f)" % (mm["offset"], 2 * mm["se_offset"]))
+    lines.append("          gain   %+.3f %% (+- %.3f %%)" % (100 * mm["gain"], 200 * mm["se_gain"]))
+    if sr:
+        lines.append("          timing %+.2f ps, %s by %.3f %% of a sample period (+- %.2f ps)"
+                     % (sk / sr * 1e12, "late" if sk >= 0 else "early", 100 * abs(sk),
+                        2 * mm["se_skew"] / sr * 1e12))
+        lines.append("          image  %s dBc at %.6g MHz (fs/2 - f); tone %s dBc at %.6g MHz (fs/2)"
+                     % (db(mm["image"]), (0.5 - mm["f"]) * sr / 1e6, db(mm["tone"]), sr / 2e6))
+    else:
+        lines.append("          timing %+.4f of a sample period (+- %.4f)" % (sk, 2 * mm["se_skew"]))
+        lines.append("          image  %s dBc at fs/2 - f; tone %s dBc at fs/2"
+                     % (db(mm["image"]), db(mm["tone"])))
+    if mm["noise"] < NOISY:
+        lines.append("          careful: little noise (%.2f counts rms), so rounding to whole "
+                     "counts can move these beyond the +-; use a more sensitive V/div"
+                     % mm["noise"])
+    lk = mm.get("locked")
+    if lk and lk[2] < LOCKED and mm["noise"] < LOCKED_NOISE:
+        lines.append("          careful: the sine is locked to the sample clock (%d/%d of the "
+                     "sample rate), so each half sees only %d points of its period and "
+                     "rounding does not average out; move its frequency a little (0.1 %% "
+                     "is plenty)" % (lk[0], lk[1], lk[2]))
+    return lines
+
+
 def analyse(x):
     """the numbers and a verdict for one channel's counts"""
     n = len(x)
@@ -156,6 +358,7 @@ def analyse(x):
                    "10 to 100" % r["period"])
     if hi - lo < 8:
         why.append("the record spans only %d counts" % (hi - lo))
+    r["signal_ok"] = not why
     if why:
         r["verdict"] = "unclear"
         r["why"] = why
@@ -237,6 +440,14 @@ def main():
         print("          " + w)
     if r["verdict"] in ("pairs", "computed") and sr:
         print("          measured rate: about %.4g Sa/s" % (sr / 2))
+    if r["verdict"] in ("pairs", "computed"):
+        print("even/odd: not shown: half the samples are not measured")
+    elif r.get("signal_ok"):
+        if len(ch) > 1:
+            print("note:     with two channels on, the even and odd samples come from one "
+                  "converter (inferred): the lines below are a reference")
+        for line in report_mismatch(mismatch(x), sr):
+            print(line)
     return 0
 
 

@@ -34,7 +34,9 @@ writes it to a USB stick or sends it over the network as one file.
   volts per channel. `--raw` gives ADC counts, and `--info` prints only the record's
   settings. It needs Python 3 and nothing else. `workspace/tools/dsomod_rate.py rec.bin`
   tells whether the record's samples were all measured at its stated rate, or one in two
-  is a copy or computed ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)).
+  is a copy or computed, and how the even samples differ from the odd ones (offset, gain,
+  timing, and the image and fs/2 tone that makes), which at 1 GSa/s is the mismatch of the
+  ADC's two interleaved converters ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)).
 
 ## How it works
 

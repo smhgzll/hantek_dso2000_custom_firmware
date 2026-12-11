@@ -3,7 +3,10 @@
 known: samples measured at the stated rate, and records at half that rate
 filled out with copies, with pairs taken at the same moment, and with
 samples computed by linear and by windowed-sinc interpolation. Also the
-cases it must not answer: a slow, a clipped and a tiny signal.
+cases it must not answer: a slow, a clipped and a tiny signal. Then the
+even/odd report: two interleaved converters with a known offset, gain and
+timing mismatch, its image and fs/2 tone against a separate fit, and the
+records it must refuse or warn about.
 
     python3 -I tests/rate/test_rate.py        (from workspace/custom_fw)
 
@@ -156,6 +159,96 @@ check("a tiny signal is refused", r["verdict"] == "unclear" and
       any("too small" in w for w in r.get("why", [])), str(r.get("why")))
 
 
+
+
+# 5. the even/odd report: two converters taking turns, the odd one with its
+# own offset, gain and timing
+def interleaved(rng, f, amp, noise, gain, skew, off):
+    ph = rng.uniform(0, 2 * math.pi)
+    out = []
+    for i in range(N):
+        if i % 2:
+            v = amp * (1 + gain) * math.sin(2 * math.pi * f * (i + skew) / FS + ph) + off
+        else:
+            v = amp * math.sin(2 * math.pi * f * i / FS + ph)
+        out.append(q(v + rng.gauss(0, noise)))
+    return out
+
+
+def lines(x, sr=FS):
+    return "\n".join(dsomod_rate.report_mismatch(dsomod_rate.mismatch(x), sr))
+
+
+MISMATCH = [(0.0, 0.0, 0.0), (0.015, 0.02, 0.6), (-0.008, -0.006, -0.3)]
+for f in (13.37e6, 37.1e6, 90.3e6):
+    for noise in (0.8, 1.5):
+        for gain, skew, off in MISMATCH:
+            tag = "%g %g %g %g %g" % (f, noise, gain, skew, off)
+            x = interleaved(random.Random(zlib.crc32(tag.encode())), f, 50, noise, gain, skew, off)
+            m = dsomod_rate.mismatch(x)
+            if "why" in m:
+                check("even/odd %.2f MHz, noise %.1f: answered" % (f / 1e6, noise), False, m["why"])
+                continue
+            # within four standard errors (the +- printed is two)
+            errs = [abs(m["gain"] - gain) / m["se_gain"], abs(m["skew"] - skew) / m["se_skew"],
+                    abs(m["offset"] - off) / m["se_offset"]]
+            check("even/odd %.2f MHz, noise %.1f, gain %+.1f %%, timing %+.3f, offset %+.1f"
+                  % (f / 1e6, noise, 100 * gain, skew, off), max(errs) < 4 and
+                  abs(m["f"] * FS - f) < 1e3,
+                  "got gain %+.3f %%, timing %+.4f, offset %+.3f (%.1f/%.1f/%.1f SE)"
+                  % (100 * m["gain"], m["skew"], m["offset"], *errs))
+
+# 5b. the image and the fs/2 tone against a separate least-squares fit of the
+# record at f, at fs/2 - f and at fs/2
+for f, (gain, skew, off) in ((21.7e6, MISMATCH[1]), (61.3e6, MISMATCH[2])):
+    x = interleaved(random.Random(int(f)), f, 50, 1.0, gain, skew, off)
+    m = dsomod_rate.mismatch(x)
+    w = 2 * math.pi * f / FS
+    wi = math.pi - w
+    cols = [[math.cos(w * i) for i in range(N)], [math.sin(w * i) for i in range(N)],
+            [math.cos(wi * i) for i in range(N)], [math.sin(wi * i) for i in range(N)],
+            [1 - 2 * (i % 2) for i in range(N)], None]
+    sol = dsomod_rate.lsq(cols, x)
+    a_sig, a_img, a_nyq = math.hypot(sol[0], sol[1]), math.hypot(sol[2], sol[3]), abs(sol[4])
+    want_img = 20 * math.log10(a_img / a_sig)
+    want_tone = 20 * math.log10(a_nyq / a_sig) + 10 * math.log10(2)
+    got_img, got_tone = 20 * math.log10(m["image"]), 20 * math.log10(m["tone"])
+    check("image and fs/2 tone at %.1f MHz match a separate fit" % (f / 1e6),
+          abs(got_img - want_img) < 0.5 and abs(got_tone - want_tone) < 0.5,
+          "image %.2f/%.2f dBc, tone %.2f/%.2f dBc" % (got_img, want_img, got_tone, want_tone))
+
+# 5c. the sign: pairs taken at one moment are odd samples one sample early,
+# with the second converter's gain (1.02) and offset (+0.7)
+m = dsomod_rate.mismatch(same_moment(random.Random(21), 23.3e6, 60, 1.0))
+check("pairs of one moment: timing -1 sample, gain +2 %, offset +0.7",
+      abs(m["skew"] + 1) < 0.01 and abs(m["gain"] - 0.02) < 0.002 and abs(m["offset"] - 0.7) < 0.05,
+      "timing %+.4f, gain %+.3f %%, offset %+.3f" % (m["skew"], 100 * m["gain"], m["offset"]))
+
+# 5d. one converter's samples: nothing to report
+m = dsomod_rate.mismatch(measured(random.Random(22), 37.1e6, 60, 1.0))
+check("measured samples of one converter: no mismatch",
+      abs(m["gain"]) < 4 * m["se_gain"] and abs(m["skew"]) < 4 * m["se_skew"] and
+      abs(m["offset"]) < 4 * m["se_offset"],
+      "gain %+.4f %%, timing %+.5f, offset %+.4f" % (100 * m["gain"], m["skew"], m["offset"]))
+
+# 5e. records it must refuse, and the ones it must warn about
+out = lines(measured(random.Random(23), 250e6, 60, 1.0))
+check("a sine at fs/4 is refused", "too near a quarter" in out, out)
+rng = random.Random(24)
+two = [q(40 * math.sin(2 * math.pi * 13e6 * i / FS) + 40 * math.sin(2 * math.pi * 37.3e6 * i / FS + 1)
+         + rng.gauss(0, 1)) for i in range(N)]
+out = lines(two)
+check("two tones are not a single sine", "not a single sine" in out, out)
+out = lines(interleaved(random.Random(25), 25e6, 50, 0.3, 0.015, 0.02, 0.6))
+check("a locked sine with little noise gets both warnings",
+      "little noise" in out and "locked to the sample clock (1/40" in out and "20 points" in out, out)
+out = lines(interleaved(random.Random(26), 25.0137e6, 50, 1.2, 0.015, 0.02, 0.6))
+check("a sine moved off the round value, with noise, gets no warning", "careful" not in out, out)
+out = lines(interleaved(random.Random(27), 37.1e6, 50, 1.0, 0.015, 0.02, 0.6), 0)
+check("without a stated rate: timing in sample periods", "of a sample period (+-" in out and
+      "dBc at fs/2 - f" in out, out)
+
+
 # 4. the command line, on files in dsomod wave's format
 def header(total, srate, on="1000"):
     h = bytearray(128)
@@ -187,7 +280,19 @@ with tempfile.TemporaryDirectory() as d:
         fh.write(header(len(x), 1e9) + bytes(v & 0xff for v in x))
     rc, out = run(f1)
     check("command line: one channel, computed", rc == 0 and "computed from its neighbours"
-          in out and "about 5e+08 Sa/s" in out and "of the local slope" in out, out.strip().replace("\n", " | "))
+          in out and "about 5e+08 Sa/s" in out and "of the local slope" in out and
+          "even/odd: not shown" in out, out.strip().replace("\n", " | "))
+
+    rng = random.Random(13)
+    x = interleaved(rng, 37.1e6, 50, 1.0, 0.015, 0.02, 0.6)
+    f4 = os.path.join(d, "inter.bin")
+    with open(f4, "wb") as fh:
+        fh.write(header(len(x), 1e9) + bytes(v & 0xff for v in x))
+    rc, out = run(f4)
+    check("command line: two converters interleaved, measured, with the even/odd lines",
+          rc == 0 and "looks measured" in out and "sine:     37.1 MHz" in out and
+          "gain   +1.4" in out and "ps, late by 2." in out and "dBc at 462.9 MHz" in out,
+          out.strip().replace("\n", " | "))
 
     # two channels on: 2000-byte blocks taking turns, CH2 a measured sine
     rng = random.Random(12)
@@ -200,8 +305,9 @@ with tempfile.TemporaryDirectory() as d:
     with open(f2, "wb") as fh:
         fh.write(header(len(data), 5e8, "1100") + bytes(data))
     rc, out = run(f2, "--ch", "2")
-    check("command line: two channels, CH2, measured, with the note",
-          rc == 0 and "CH2," in out and "turn CH2 off" in out and "looks measured" in out,
+    check("command line: two channels, CH2, measured, with the notes",
+          rc == 0 and "CH2," in out and "turn CH2 off" in out and "looks measured" in out and
+          "come from one converter" in out and "even/odd: the odd samples" in out,
           out.strip().replace("\n", " | "))
     rc, out = run(f2, "--ch", "3")
     check("command line: a channel that is off is an error",

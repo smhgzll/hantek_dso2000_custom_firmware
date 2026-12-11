@@ -30,7 +30,7 @@ RC), so no figure here describes a real scope's noise, spurs or frequency respon
   mismatch a tone at fs/2 (inferred). The ADC is most likely a Mxtronics MXT2002, which can
   interleave; if it did not interleave, the spectrum above
   250 MHz would hold no measured signal (inferred). `workspace/tools/dsomod_rate.py` checks
-  a record on the real scope
+  a record on the real scope, and gives the image and fs/2 tone levels of the mismatch
   ([HARDWARE_TEST_PLAN.md](HARDWARE_TEST_PLAN.md#15-native-items-that-only-read)). Until
   then, read the Extended region above 250 MHz as unproven.
 * **1 MΩ input.** dBm and W assume `RREF` (50 Ω), which needs a 50 Ω feed-through on the

@@ -190,12 +190,15 @@ input). If U38 does what it is asked, the 1 GSa/s that phoenix shows with one ch
 (Hantek's data sheet: 1 GSa/s and 8M points with one channel, 500 MSa/s and 4M with two) is
 measured: 500 MSa/s from each converter, interleaved. The FPGA leaves the converters' relative
 timing alone (automatic clock phase off, coarse and fine adjust zero), so a gain or timing
-mismatch between the two converters would show as an image at fs/2 − f in a spectrum. Only if
-U38 were a part without DES after all, such as the ADC08DL502, would one sample in two not
-belong to that channel. The real scope can show which: a record saved with Quick
-Save goes to `workspace/tools/dsomod_rate.py`, which tells measured samples from copies, from
-pairs taken at one moment and from samples computed out of their neighbours (any fixed
-interpolation of up to 16 taps); its checks on made-up records are `make test-rate`. The steps
+mismatch between the two converters would show as an image at fs/2 − f in a spectrum, and an
+offset mismatch as a tone at fs/2. Only if U38 were a part without DES after all, such as the
+ADC08DL502, would one sample in two not belong to that channel. The real scope can show which,
+and how well the two converters match: a record saved with Quick Save goes to
+`workspace/tools/dsomod_rate.py`, which tells measured samples from copies, from pairs taken at
+one moment and from samples computed out of their neighbours (any fixed interpolation of up to
+16 taps). For measured samples it then fits a sine to the even and one to the odd samples and
+gives their offset, gain and timing mismatch, with the image and the fs/2 tone they make in
+dBc. Its checks on made-up records, with known mismatches, are `make test-rate`. The steps
 are in [HARDWARE_TEST_PLAN.md](HARDWARE_TEST_PLAN.md#15-native-items-that-only-read) ("Is
 1 GSa/s real?"). In the emulator, whose test signals carry no noise, it answers "too little
 noise to tell", as it should.

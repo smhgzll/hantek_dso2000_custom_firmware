@@ -454,7 +454,8 @@ in a frequency range; table of frequency, level, dBc to the carrier, and a class
   channel's full-scale value
   ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#what-the-fpga-writes-into-the-adc), inferred), so
   expect an offset tone at fs/2 and an image at fs/2 − f. The ADC is most likely an MXT2002,
-  which can interleave (inferred); `workspace/tools/dsomod_rate.py` tells on a real record;
+  which can interleave (inferred); `workspace/tools/dsomod_rate.py` tells on a real record and
+  gives the converters' offset, gain and timing mismatch with the image and fs/2 tone levels;
   a clean sine in single-channel mode at 1 GSa/s, looking at fs/2 − f and
   fs/4 ± f, is the spectral check.
 * **Clock and fixed spurs**: lines that stay put with the input terminated: the FPGA's
