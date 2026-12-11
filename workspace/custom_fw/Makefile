@@ -18,6 +18,7 @@
 #   make test-la    the logic analyzer's decoders against test vectors (cc, node)
 #   make test-gfx   the rounded boxes' fast path against the plain one (cc)
 #   make test-cal   `dsomod cal` on made-up calibration files (cc)
+#   make test-jitter  `dsomod segments jitter` on made-up records (cc)
 #   make plugins    out/plugins/<name>.tar of the example plugins (../plugins);
 #                   PLUGIN_KEY=FILE.key signs them (docs/PLUGINS.md#signatures)
 #   make plugin-sign  out/plugin-sign: the PC's tool that signs plugins
@@ -130,6 +131,11 @@ test-cal:
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/cal_test tests/cal/cal_test.c
 	build/cal_test
 
+test-jitter:
+	mkdir -p build
+	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/jitter_test tests/seg/jitter_test.c -lm
+	build/jitter_test
+
 # the spectrum analyzer's engine on the host (gcc, NumPy, SciPy): FFT,
 # windows, measurements, EMI detectors, VSA (tests/spectrum)
 test-spectrum:
@@ -186,4 +192,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-cal test-ext plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-cal test-jitter test-ext plugins plugin-sign test-plugins emu shell clean

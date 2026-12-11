@@ -332,7 +332,9 @@ back to the scope's record. **CSV** saves the table.
 
 Console: `dsomod segments start N`, `stop`, `status`, `save` (to the stick), and
 `dsomod segments run N` (in the foreground: one line per record, the time from the first
-one in ms, its size).
+one in ms, its size), and `dsomod segments jitter`, how far the edge moves between the
+records ([TRIGGER.md](TRIGGER.md#measuring-it-dsomod-segments-jitter)). The console
+commands work without the feature turned on.
 API: `GET /api/seg`, `POST /api/seg`, `GET /api/wave?seg=N`
 ([WEB_API.md](WEB_API.md#segmented-memory-apiseg)).
 

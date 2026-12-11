@@ -18,7 +18,7 @@ SPEC_SRCS := spec.c spec_job.c spec_ui.c spec_io.c spec_tg.c spec_scpi.c sfft.c 
 SRCS += $(SPEC_SRCS)
 SRCS += la_lanes.c
 # instruments (docs/TRIGGER.md)
-SRCS += instr.c trig.c
+SRCS += instr.c trig.c jitter.c
 SRCS += plugsig.c tweetnacl.c
 SRCS += report.c
 SRCS += pkgguard.c

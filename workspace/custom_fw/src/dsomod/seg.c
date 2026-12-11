@@ -7,6 +7,11 @@
  *   dsomod segments status
  *   dsomod segments save        copy them to the USB stick
  *   dsomod segments run N       in the foreground
+ *   dsomod segments jitter [1|2] [--fall] [--at SAMPLE] [-v]
+ *                               the horizontal jitter of the captured
+ *                               segments (jitter.c): where the trace
+ *                               crosses its middle level near the trigger
+ *                               point, to a fraction of a sample
  *
  * dsomod cannot reach a segmented memory in the FPGA (its capture is not
  * known beyond what phoenix does), so this is the software stand-in: the
@@ -29,6 +34,7 @@
  */
 #include "dsomod.h"
 #include "instr.h"
+#include "jitter.h"
 #include "overlay.h"
 #include <dirent.h>
 #include <errno.h>
@@ -422,6 +428,101 @@ static int stop(int wait)
 /* the Acquire > Segments item: a choice while a capture runs stops it
  * (phoenix's item steps through its choices, and the state file would put
  * it back on the count at once: Off could never be reached) */
+/* ------------------------------------------------------------- jitter */
+static char *read_all(const char *path, size_t *len)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    char *b = NULL;
+    size_t n = 0, cap = 0;
+    for (;;) {
+        if (n == cap) {
+            cap = cap ? cap * 2 : 65536;
+            char *nb = realloc(b, cap);
+            if (!nb) { free(b); fclose(f); return NULL; }
+            b = nb;
+        }
+        size_t r = fread(b + n, 1, cap - n, f);
+        if (!r) break;
+        n += r;
+    }
+    fclose(f);
+    *len = n;
+    return b;
+}
+
+/* The level is the middle of the first record's lowest and highest sample,
+ * used for all; the place asked for is the record's middle, where phoenix
+ * puts the trigger with the horizontal position at 0. Records with another
+ * length or rate, or with no crossing, are skipped. */
+static int jitter(int argc, char **argv)
+{
+    int ch = 0, fall = 0, verbose = 0;
+    double at = -1;
+    for (int i = 0; i < argc; i++) {
+        if (!strcmp(argv[i], "1") || !strcmp(argv[i], "2")) ch = argv[i][0] - '1';
+        else if (!strcmp(argv[i], "--fall")) fall = 1;
+        else if (!strcmp(argv[i], "-v")) verbose = 1;
+        else if (!strcmp(argv[i], "--at") && i + 1 < argc) at = atof(argv[++i]);
+        else { fprintf(stderr, "usage: dsomod segments jitter [1|2] [--fall] [--at SAMPLE] [-v]\n"); return 2; }
+    }
+    if (seg_alive()) { fprintf(stderr, "segments: a capture runs\n"); return 1; }
+    FILE *idx = fopen(SEG_DIR "/index", "r");
+    if (!idx) { fprintf(stderr, "segments jitter: no segments; capture some first, e.g. dsomod segments run 50\n"); return 1; }
+    double *t = NULL, level = 0, fs = 0, vdiv = 0;
+    int nt = 0, cap = 0, skipped = 0, span = 0, have = 0, off = 0;
+    size_t n0 = 0;
+    char line[160];
+    while (fgets(line, sizeof line, idx)) {
+        int k = atoi(line);
+        if (k < 1) continue;
+        char p[96], err[80];
+        snprintf(p, sizeof p, SEG_DIR "/%03d.bin", k);
+        size_t len = 0;
+        char *buf = read_all(p, &len);
+        wave_hdr_t w;
+        int8_t *x = NULL;
+        if (!buf || wave_parse(buf, len, &w, err, sizeof err) || !w.on[ch] || !(x = malloc(w.n))) {
+            free(buf); skipped++; continue;
+        }
+        for (size_t i = 0; i < w.n; i++) x[i] = wave_at(&w, ch, i);
+        if (!have) {
+            jit_level(x, w.n, &level, &span);
+            fs = w.fs; n0 = w.n; vdiv = w.vdiv[ch]; off = w.off[ch]; have = 1;
+            if (at < 0) at = w.n / 2.0;
+        }
+        double c = 0;
+        int ok = w.n == n0 && w.fs == fs && span >= 8 && !jit_cross(x, w.n, level, at, fall, w.n / 2.0, &c);
+        free(x);
+        free(buf);
+        if (!ok) { skipped++; continue; }
+        if (nt == cap) {
+            int nc = cap ? cap * 2 : 64;
+            double *nb = realloc(t, (size_t)nc * sizeof *t);
+            if (!nb) break;
+            t = nb; cap = nc;
+        }
+        t[nt++] = c;
+        if (verbose) printf("%d\t%.3f\n", k, c);
+    }
+    fclose(idx);
+    if (!have) { fprintf(stderr, "segments jitter: no segment with CH%d on\n", ch + 1); free(t); return 1; }
+    if (span < 8) { fprintf(stderr, "segments jitter: CH%d spans %d codes; at least 8 are needed\n", ch + 1, span); free(t); return 1; }
+    if (nt < 2) { fprintf(stderr, "segments jitter: %d record(s) with a crossing; at least 2 are needed\n", nt); free(t); return 1; }
+    double m, sd, pp, ns = 1e9 / fs;
+    jit_stats(t, nt, &m, &sd, &pp);
+    printf("jitter CH%d: %d records", ch + 1, nt);
+    if (skipped) printf(" (%d skipped)", skipped);
+    printf(", %s edge through %.3g V (code %.1f), the one nearest sample %.1f of %zu\n",
+           fall ? "falling" : "rising", (level - off) * vdiv / 25, level, at, n0);
+    printf("  %.4g Sa/s: one sample is %.4g ns\n", fs, ns);
+    printf("  spread: %.2f samples peak to peak, %.2f rms (%.3g ns, %.3g ns)\n", pp, sd, pp * ns, sd * ns);
+    printf("  mean place: sample %.2f, %+.2f from the place asked for\n", m, m - at);
+    printf("  (a trigger placed to the whole sample on a steady signal spreads over one sample: about 0.29 rms)\n");
+    free(t);
+    return 0;
+}
+
 int seg_switch(const char *v)
 {
     int n = v ? atoi(v) : -1;
@@ -454,6 +555,7 @@ int cmd_segments(int argc, char **argv)
         if (n < 1 || n > 1000) { fprintf(stderr, "segments run: 1..1000\n"); return 2; }
         return job(n, bg);
     }
-    fprintf(stderr, "usage: dsomod segments start N | stop | status | save | run N\n");
+    if (!strcmp(c, "jitter")) return jitter(argc - 2, argv + 2);
+    fprintf(stderr, "usage: dsomod segments start N | stop | status | save | run N | jitter [1|2] [--fall] [--at SAMPLE] [-v]\n");
     return 2;
 }

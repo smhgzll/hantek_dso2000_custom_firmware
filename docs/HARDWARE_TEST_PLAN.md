@@ -208,6 +208,17 @@ See [TRIGGER.md](TRIGGER.md).
   - **Pass:** with Fix Band, step 3 locks without touching the level knob. With Keep
     Volts, step 4 ends at 20 mV again.
   - **Report:** both, and whether the level marker and readout agree after each step.
+- **Horizontal jitter** ([TRIGGER.md](TRIGGER.md#measuring-it-dsomod-segments-jitter)):
+  - **Do:** a sine from an external generator (not the scope's own) on CH1, a few
+    divisions high, 4K memory, a fast time base (for example 50 ns/div). Edge trigger,
+    rising, the level in the middle of the sine. On the console: `dsomod segments run 50`,
+    then `dsomod segments jitter`. Its output gives the sample rate; a sine
+    whose period spans 20 to 50 samples is best (20 to 50 MHz at 1 GSa/s), a slower one
+    works with more noise. Again at 2 or 3 other time bases.
+  - **Pass:** it prints a spread for 50 records (or says which were skipped and why).
+  - **Report:** the whole output at each time base, with the time base and the generator's
+    frequency. About 1 sample peak to peak (0.29 rms) means the trigger is placed to the
+    sample; the emulator gives 0, which says nothing about the scope.
 
 ### 1.10 The experimental features
 
@@ -455,6 +466,7 @@ Open questions that only a real scope can answer:
 - whether a key held from power-on is seen at the boot menu (1.2);
 - whether the pattern codes R, F and D trigger (1.9);
 - whether On V/div's band makes a hand-made setup lock after a V/div step (1.9);
+- how far the edge moves between records at fast time bases (1.9, `dsomod segments jitter`);
 - the theme and renderer timings, and the empty record bar after a restart (1.7);
 - the dead time of Segments and Qualify (1.9, 1.10);
 - the logic analyzer's highest rate, and EXT sync (1.11);

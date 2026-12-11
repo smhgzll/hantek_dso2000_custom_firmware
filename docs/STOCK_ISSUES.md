@@ -115,8 +115,11 @@ that fed it.
 between samples, so each frame can sit up to a sample away from the last (inferred; not
 measured) ([TRIGGER.md](TRIGGER.md#horizontal-jitter)).
 
-**dsomod:** roadmap goal 2.7, sub-sample alignment in dsomod's renderer, once a real scope
-shows how large the jitter is.
+**dsomod:** `dsomod segments jitter` measures it: the spread of the edge's place over a
+series of records, in samples and ns
+([TRIGGER.md](TRIGGER.md#measuring-it-dsomod-segments-jitter)). In the emulator it reads 0,
+because the emulator's model has no jitter; a real scope gives the first number. Sub-sample
+alignment in dsomod's renderer (roadmap goal 2.7) waits for that number.
 
 ### Other trigger reports
 

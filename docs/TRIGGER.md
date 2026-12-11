@@ -280,6 +280,53 @@ can then sit up to one sample left or right of the last (inferred; not measured)
 samples stored with every record, may be the samples around the trigger (inferred); phoenix
 was not seen using them for that.
 
+#### Measuring it: `dsomod segments jitter`
+
+dsomod can measure how far the edge moves between records. Capture some records with
+Segments, then ask where the edge crosses the level in each one:
+
+```
+dsomod segments run 50
+dsomod segments jitter            # CH1, rising edge
+dsomod segments jitter 2 --fall   # CH2, falling edge
+```
+
+The level is the middle of the first record (halfway between its lowest and highest
+sample). In each record, `jitter` finds the crossings of that level on the chosen edge and
+keeps the one nearest the trigger point. Between the two samples around it, it places the
+crossing by straight-line interpolation. It then prints the spread of those places, in
+samples and in ns, peak to peak and rms, and the mean place. The trigger point is the
+middle of the record, where phoenix puts it when the horizontal position is 0; for another
+position give it with `--at SAMPLE`. `-v` prints each record's place.
+
+Records with another length or sample rate than the first, or with no crossing in the
+nearest half record, are skipped and counted. The signal must span at least 8 codes
+(a third of a division), and at least 2 records must have a crossing.
+
+The signal to use: a sine from an external generator, a few divisions high, at a frequency
+where one period spans 20 to 50 samples (`jitter` prints the sample rate: at 250 MSa/s
+that is 5 to 12 MHz, at 1 GSa/s 20 to 50 MHz). A slower sine works too, but noise then
+moves the crossing more. On a square wave the edge falls inside one sample and the
+interpolation has nothing to work with. The scope's own generator is clocked from the FPGA, so its signal may keep the same
+phase to the sample clock and read near 0 even if the trigger is placed to the sample
+only (inferred).
+
+What the result means: a scope that places the trigger to the whole sample, on a steady
+signal that is not locked to its clock, spreads the crossing evenly over one sample:
+about 1 sample peak to peak and 0.29 rms. Much less means the FPGA places it more finely
+than phoenix's code shows. Much more means something else moves the trace (noise on a slow
+edge, the band, or the generator). This is the jitter as the screen shows it, at the
+sample rate of the record; phoenix's interpolation between samples on screen is not
+included.
+
+**In the emulator:** the result is 0: 20 records of a 1 MHz sine at 250 MSa/s, every
+crossing at sample 2000.000 (rising and falling, CH1 and CH2). The emulator's FPGA model
+starts each record exactly on the trigger sample, so it shows no jitter. That is a property
+of the model, not of the scope. The calculation itself is tested on its own in
+`make test-jitter` (crossings of sine records shifted by a known fraction of a sample are
+found within 0.05 sample; nearest edge, falling edge, window, flat record, statistics).
+A real scope gives the first real number ([HARDWARE_TEST_PLAN.md](HARDWARE_TEST_PLAN.md#19-the-trigger-additions)).
+
 ### What dsomod could change
 
 In order of risk. 1 and 3 are built: Trigger → On V/div ([below](#on-vdiv-dsomod)).
@@ -301,7 +348,8 @@ In order of risk. 1 and 3 are built: Trigger → On V/div ([below](#on-vdiv-dsom
    middle of the signal, without touching the rest.
 5. **Sub-sample alignment** in dsomod's renderer at fast time bases: find the crossing near
    the trigger point by interpolation and shift the trace by the fraction of a sample. Only
-   if a real scope shows the jitter.
+   if a real scope shows the jitter. *The measurement is built: `dsomod segments jitter`
+   ([above](#measuring-it-dsomod-segments-jitter)).*
 
 ### On V/div (dsomod)
 
@@ -366,7 +414,8 @@ once.
   function (`0x49610` picks it by type), and On V/div leaves them alone.
 * How the real FPGA uses the three codes (arm and fire as the emulator assumes, or
   otherwise) (*scope*).
-* How large the horizontal jitter is at each time base (*scope*).
+* How large the horizontal jitter is at each time base (*scope*; `dsomod segments jitter`
+  measures it).
 * Whether the trigger knob has a push action (50 %) on this model: the keypad notes in
   [FPGA_INTERFACE.md](FPGA_INTERFACE.md) list a "trigger 50 %" key, but no 50 % function was
   found in phoenix, and the key numbers there and in phoenix's key table do not agree on
