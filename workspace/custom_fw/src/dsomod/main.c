@@ -110,7 +110,7 @@ static void usage(void)
         "                            curve tracer (experimental feature CURVE)\n"
         "  dsomod segments start N|stop|status|save|run N\n"
         "                            one record per trigger (experimental feature SEGMENTS)\n"
-        "  dsomod trig pattern [1|2 X|H|L|R|F|D] | qualify zin|zout|m5|m20|off | status\n"
+        "  dsomod trig pattern [1|2 X|H|L|R|F|D] | qualify zin|zout|m5|m20|off | vdiv [band|volts|stock] | status\n"
         "                            trigger additions (docs/TRIGGER.md)\n"
         "  dsomod ext status|read|ask COMMAND...|devices|show 0|1|run\n"
         "                            an ESP32/RP2040 module (experimental feature EXT)\n"

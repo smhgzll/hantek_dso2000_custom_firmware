@@ -77,8 +77,8 @@ Problems others reported with the stock software ([STOCK_ISSUES.md](STOCK_ISSUES
 None of these needs dsomod; each tells what dsomod should fix.
 
 - **Do:** the trigger test in [TRIGGER.md](TRIGGER.md#a-test-on-the-real-scope).
-  - **Report:** whether it locks at each step, and whether the level marker stays put while
-    the level readout changes when the V/div changes.
+  - **Report:** whether it locks at each step, and the level readout after each V/div step
+    in step 4.
 - **Do:** spin the time base knob and a V/div knob as fast as you can for a few seconds,
   with the scope running.
   - **Report:** whether the scope locks up, and how many steps it seems to skip. If it
@@ -202,6 +202,12 @@ See [TRIGGER.md](TRIGGER.md).
   - **Do:** set up the manual cursors' box, then Trigger → Qualify → Zone In.
   - **Pass:** it stops on a capture whose trace enters the box.
   - **Report:** the time per try at 4K.
+- **On V/div:**
+  - **Do:** the trigger test in [TRIGGER.md](TRIGGER.md#a-test-on-the-real-scope) again,
+    with Trigger → On V/div at Fix Band (the default), then at Keep Volts.
+  - **Pass:** with Fix Band, step 3 locks without touching the level knob. With Keep
+    Volts, step 4 ends at 20 mV again.
+  - **Report:** both, and whether the level marker and readout agree after each step.
 
 ### 1.10 The experimental features
 
@@ -448,6 +454,7 @@ Open questions that only a real scope can answer:
 
 - whether a key held from power-on is seen at the boot menu (1.2);
 - whether the pattern codes R, F and D trigger (1.9);
+- whether On V/div's band makes a hand-made setup lock after a V/div step (1.9);
 - the theme and renderer timings, and the empty record bar after a restart (1.7);
 - the dead time of Segments and Qualify (1.9, 1.10);
 - the logic analyzer's highest rate, and EXT sync (1.11);

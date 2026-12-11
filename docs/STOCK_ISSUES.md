@@ -35,8 +35,8 @@ The DSO2C10, 2C15, 2D10 and 2D15 run the same software; the D models add the gen
 
 | Area | Problem | 20250418 | dsomod |
 |---|---|---|---|
-| Trigger | the level moves with the V/div | the level keeps its place on screen, its value in volts changes (emulator) | option to keep it in volts, roadmap 2.7 |
-| Trigger | poor locking at small V/div | the band is 0.6 to 1 division there (code, emulator) | roadmap 2.7 |
+| Trigger | the level moves with the V/div | the knob keeps the level in volts while it fits on the screen, and a level held at the edge loses its value; `:CHANnel<n>:SCALe` keeps its place on the screen (emulator) | Trigger → On V/div → Keep Volts brings a held level back (emulator) |
+| Trigger | poor locking at small V/div, a setup made by hand does not lock | the band is 0.6 to 1 division there, and after a V/div change it can stay that of the old step (code, emulator) | Trigger → On V/div → Fix Band, the default (emulator) |
 | Trigger | the trace jitters sideways | the trigger is placed to the sample only (code) | roadmap 2.7 |
 | Decode | the memory depth drops to 4K | yes (emulator) | research: decode the whole record |
 | Generator | uploaded waveforms are lost at power-off | kept in files (emulator) | `Arb Slot` menu, web Arb editor |
@@ -57,8 +57,8 @@ design: the level value follows the V/div step, and the level marker stays withi
 screen. A later update from Hantek fixed it for that owner; its version was not named.
 
 **20250418 (emulator, 2026-12-11):** CH1 offset 0, level set to 20 mV at 20 mV/div (one
-division above the middle). Then the V/div was changed to 50 mV, 10 mV, 500 mV and back to
-20 mV, without touching the level:
+division above the middle). Then the V/div was changed with `:CHANnel1:SCALe` to 50 mV,
+10 mV, 500 mV and back to 20 mV, without touching the level:
 
 | V/div | `:TRIGger:EDGe:LEVel?` | W 0x13 / 0x14 (CH1's level codes) |
 |---|---|---|
@@ -68,17 +68,24 @@ division above the middle). Then the V/div was changed to 50 mV, 10 mV, 500 mV a
 | 500 mV | 500 mV | the same |
 | 20 mV | 20 mV | the same |
 
-The level no longer drops to the bottom. It keeps its place on the screen (the same codes,
-one division up), so its value in volts changes with every step. phoenix does not write
-the band again either ([TRIGGER.md](TRIGGER.md#the-hysteresis)).
+The level no longer drops to the bottom. Over SCPI it keeps its place on the screen (the
+same codes, one division up), so its value in volts changes with every step, and phoenix
+does not write the band again ([TRIGGER.md](TRIGGER.md#the-hysteresis)).
 
-What follows (inferred): a signal that becomes smaller on screen after a V/div change can
-end up below a level that stayed one division up. It then does not trigger, Auto sweep
-free-runs, and the trace wanders until the level is moved or Auto Set puts it in the
-middle. That fits the owner's report in roadmap goal 2.7.
+With the V/div knob it is different: phoenix keeps the level's value in volts while it
+fits on the screen (±4 divisions). Three steps from 20 mV/div to 2 mV/div held it at the
+top of the screen, 8 mV; three steps back left it at 8 mV, not 20 mV. Its band stayed
+that of 5 mV/div, the last step at which its code changed
+([TRIGGER.md](TRIGGER.md#the-level-when-the-vdiv-changes)).
 
-**dsomod:** an option to keep the level in volts across V/div changes
-([TRIGGER.md](TRIGGER.md#what-dsomod-could-change)). Not built.
+What follows (inferred): after `:CHANnel<n>:SCALe`, or after the knob held the level at
+the edge of the screen, the level can end up outside the signal. It then does not
+trigger, Auto sweep free-runs, and the trace wanders until the level is moved or Auto Set
+puts it in the middle. That fits the owner's report in roadmap goal 2.7.
+
+**dsomod:** Trigger → On V/div → **Keep Volts** remembers the level asked for while only
+the V/div knob turns, so a level held at the edge of the screen comes back
+([TRIGGER.md](TRIGGER.md#on-vdiv-dsomod)). Emulator only.
 
 ### Poor locking at small V/div
 
@@ -89,9 +96,14 @@ from the bottom limit that Auto Set had left.
 **20250418 (code):** the band around the level is 25 codes (one division) at 2 mV/div and
 15 codes (0.6 division) from 5 to 50 mV/div. It is set when the level is written, from the
 V/div of that moment. A signal smaller than the band never triggers in the emulator's model
-([TRIGGER.md](TRIGGER.md#the-hysteresis)).
+([TRIGGER.md](TRIGGER.md#the-hysteresis)). A V/div change does not always write it again:
+in the emulator, a sine of 100 mV peak-to-peak with the level in its middle locked at
+20 mV/div, and after the V/div knob went to 100 mV/div it no longer triggered (`NOTRIG`
+4 of 4): the band was still 15 codes, the sine swings 12.5 each side.
 
-**dsomod:** roadmap goal 2.7. A test that needs no dsomod is in
+**dsomod:** Trigger → On V/div → **Fix Band** (the default) writes the band for the new
+step after every V/div change; the same test then triggered 4 of 4
+([TRIGGER.md](TRIGGER.md#on-vdiv-dsomod)). Emulator only. A test that needs no dsomod is in
 [TRIGGER.md](TRIGGER.md#a-test-on-the-real-scope).
 
 ### The trace jitters sideways
@@ -209,8 +221,9 @@ From the *review*'s teardown of a DSO2D10 (board DSO2015_V1.7, 2021-01-14) and t
 
 ## What this adds to the roadmap
 
-* Trigger (goal 2.7): an option to keep the level in volts across V/div changes, next to
-  the band fixes already listed in [TRIGGER.md](TRIGGER.md#what-dsomod-could-change).
+* Trigger (goal 2.7): Trigger → On V/div (Fix Band, Keep Volts), built and tried in the
+  emulator; the other fixes are listed in
+  [TRIGGER.md](TRIGGER.md#what-dsomod-could-change).
 * Research: decoding the whole record instead of 4K; an XY view from the record; an
   aliasing warning.
 * Tests on a real scope (*scope*, the owner's decision): the knobs turned fast, the

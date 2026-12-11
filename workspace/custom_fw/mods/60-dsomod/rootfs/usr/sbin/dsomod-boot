@@ -348,7 +348,7 @@ reset_settings() {
     if [ -f $S/$f ]; then cp $S/$f $D/$f.new && sync && mv -f $D/$f.new $D/$f; else rm -f $D/$f; fi
   done
   rm -f $D/oc_pending $D/colors.conf $D/features.conf $D/theme.conf $D/arb.conf $D/bode.conf \
-        $D/curve.conf $D/la.conf $D/logger.conf $D/plugins.conf $D/usbkeys.conf $D/spectrum.conf \
+        $D/curve.conf $D/la.conf $D/logger.conf $D/plugins.conf $D/usbkeys.conf $D/spectrum.conf $D/trigger.conf \
         $D/menu.d/*
   if [ "$1" = --network ]; then
     rm -f $D/network.conf $D/web_password $D/usbnet_mac $D/scpi_auth.conf

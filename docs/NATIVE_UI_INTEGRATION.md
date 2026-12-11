@@ -48,6 +48,7 @@ there yet, or that only shows "not implemented", is not allowed.
 | Utility (page 4) | `Time Sync` | button | sets the clock from NTP now; a second message gives the result. Needs `NTP=1` and a WiFi or wired connection; otherwise it says what is missing ([NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#time-from-ntp-phase-3-050)) | 70-network |
 | Utility (page 5) | `MQTT` | choice Off/On | the MQTT client on or off, while the experimental feature `MQTT` is on ([MQTT.md](MQTT.md)) | 70-network |
 | Utility (page 5) | `MQTT Info` | button | connected or not, the broker, messages sent, or the last error, in one line | 70-network |
+| Trigger, type Edge (page 2) | `On V/div` | choice Fix Band/Keep Volts/Stock | the edge level and its band when the source channel's V/div changes: Fix Band writes the band for the new step (the default), Keep Volts also brings back a level the knob had to hold at the edge of the screen ([TRIGGER.md](TRIGGER.md#on-vdiv-dsomod)) | 60-dsomod |
 | Save/Recall | `Quick Save` | button | writes the waveform record to the USB stick in the background; a second message says when it is done ([QUICK_FETCH.md](QUICK_FETCH.md)) | 60-dsomod |
 | Decode (each type, last page) | `Logic Analyzer` | button | opens the USB logic analyzer screen (phoenix stops while it is open and starts again when it closes; [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) | 60-dsomod |
 | Measure (page 2) | `Logger` | choice Off/On | writes the measurements on the screen to a CSV file on the USB stick; the overlay shows the file and the rows ([LOGGER.md](LOGGER.md)) | 60-dsomod |
@@ -97,6 +98,7 @@ The file name does not always say which key opens it. Seen in the emulator:
 | Measure | `measure_all_menu.xml` |
 | Display | `utility_disp_menu.xml` (Type, Intensity, Grid, Graticule, Brightness; Persist on page 2). `display_menu.xml` is not opened by any key |
 | Save/Recall | `sr_menu.xml` |
+| Trigger | one file per trigger type; Edge: `trig_edge_menu.xml` (Type, Source, Slope, Mode, 50 %; Holdoff on page 2) |
 | Decode | `trig_decode_<type>_menu.xml`, one per decode type |
 | Wave Gen | `dds_menu.xml` |
 | Math | `math_menu.xml` (operators + − × ÷); `math_fft_menu.xml` when the operator is FFT |
@@ -327,6 +329,7 @@ other items showed the old value until the menu was built again:
 | Arb Slot, Arb Shape (Wave Gen) | `/etc/dsomod/arb.conf` | an upload into the current slot (web page, `dsomod arb`) |
 | Harmonics (Math, Math FFT, Apps) | `/tmp/dsomod-harm.state` `SOURCE` | the console |
 | Logger, Log Every (Measure, Apps) | `logger.state` `RUNNING`, `logger.conf` `EVERY` | the logger ending by itself (a write error), the console |
+| On V/div (Trigger, Edge) | `/etc/dsomod/trigger.conf` `VDIV` | `dsomod trig vdiv` on the console |
 
 Now `nograb.so` reads the state file of every choice item of the menu shown about once a
 second. An item whose file now gives another choice than at the last read shows the new

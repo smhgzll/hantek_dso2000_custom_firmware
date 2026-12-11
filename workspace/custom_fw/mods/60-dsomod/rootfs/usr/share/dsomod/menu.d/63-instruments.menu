@@ -27,6 +27,25 @@ default = ?
 exec = /usr/bin/dsomod trig menu-pattern 2 {}
 
 
+# Trigger > Edge > On V/div: the edge level when the source channel's V/div
+# changes (nograb.so ptrig.c, docs/TRIGGER.md#on-vdiv-dsomod). phoenix can
+# leave the band around the level as it was at the old step. Fix Band writes
+# it for the new step (the default). Keep Volts does that too, and remembers
+# the level in volts while only the V/div knob turns: a level phoenix had to
+# keep on the screen comes back when the V/div steps back. Stock: nothing.
+# Fix Band is first: with no trigger.conf the item shows its first choice.
+
+item
+menu = trig_edge_menu.xml
+type = choose
+text = On V/div
+units = Fix Band,Keep Volts,Stock
+values = band,volts,stock
+state = /etc/dsomod/trigger.conf VDIV
+default = band
+exec = /usr/bin/dsomod trig vdiv {}
+
+
 # Qualify: a software-qualified capture with the trigger as set. dsomod
 # captures (Single), tests the capture and captures again until one passes:
 # the trace enters (Zone In) or misses (Zone Out) the box of the manual

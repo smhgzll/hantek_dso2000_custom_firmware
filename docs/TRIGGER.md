@@ -159,10 +159,16 @@ Limits:
 - Console: `dsomod trig qualify zin|zout|m5|m20|off`, `dsomod trig status`, and
   `dsomod trig qualify run MODE` in the foreground.
 
+### On V/div (Trigger → Edge → On V/div)
+
+What happens to the edge trigger's level and its band when the source channel's V/div
+changes: **Fix Band** (the default), **Keep Volts** or **Stock**. Why, how and the
+emulator's results: [On V/div (dsomod)](#on-vdiv-dsomod) below.
+
 ## Stability: the band, Auto Set and jitter (research)
 
-Roadmap goal 2.7. **Research**: nothing in this section is built yet, and nothing was tried
-on a real scope. The report it starts from (the owner, on a real DSO2D15): set up by hand, the trace wanders and will not lock; after Auto Set it locks.
+Roadmap goal 2.7. **Mostly research**: only On V/div ([below](#on-vdiv-dsomod)) is built,
+and tried in the emulator only. Nothing was tried on a real scope. The report it starts from (the owner, on a real DSO2D15): set up by hand, the trace wanders and will not lock; after Auto Set it locks.
 And jitter.
 
 Sources: phoenix's code (addresses below), the register list in
@@ -188,13 +194,24 @@ Where h comes from (code):
 
 Seen in the emulator (registers read with `qom /machine/fpga poke`):
 
-* After the level is set at 20 mV/div, h is 15. Changing the V/div to 50 mV, to 500 mV and
-  back to 20 mV, or moving the position, leaves h at 15: **a V/div change does not write
-  the band again.** At 500 mV/div h stayed 15, where the table says 7.
+* After the level is set at 20 mV/div, h is 15. Changing the V/div with
+  `:CHANnel1:SCALe` to 50 mV, to 500 mV and back to 20 mV, or moving the position, leaves
+  h at 15: **that path does not write the band again.** At 500 mV/div h stayed 15, where
+  the table says 7.
+* With the V/div knob (2026-12-11), phoenix sets the level again after each step, from its
+  value in volts ([below](#the-level-when-the-vdiv-changes)), so h follows the table.
+  Except when the level's code does not change: a level on the channel's zero line (level
+  0, offset 0: 20 mV/div → 100 mV/div left h at 15, the table says 7), or one held at the
+  edge of the screen at both steps. `trig_edge_set_level` does nothing when the code is
+  the same.
 * Once, after the position and the V/div were changed together (5 V/div → 20 mV/div), h
   was 7 at 20 mV/div until the level was set again. Which path wrote that was not found.
 * A sine of 20 mV peak-to-peak at 20 mV/div, level 0, h 15: `:TRIGger:STATus?` said
   `NOTRIG` six times out of six. Its swing is 12.5 codes each side, less than h.
+* A sine of 100 mV peak-to-peak, level 0 set at 20 mV/div (h 15), then the V/div knob to
+  100 mV/div: h stayed 15, the sine swings 12.5 codes each side, and `:TRIGger:STATus?`
+  said `NOTRIG` four times out of four. With dsomod's On V/div at Fix Band
+  ([below](#on-vdiv-dsomod)) h became 7 and it said `TRIGed` four times out of four.
 
 So the band depends on the V/div step at the moment the level was last set, not on the
 step in use. A signal that fills less than about a division can stay untriggered at one
@@ -204,16 +221,38 @@ untriggered trace free-runs: it wanders.
 ### The level when the V/div changes
 
 Seen in the emulator (2026-12-11): CH1 offset 0, the level set to 20 mV at 20 mV/div, one
-division above the middle (W 0x13/0x14 `0x998a`/`0xa899`). The V/div was then changed to
-50 mV, 10 mV, 500 mV and back to 20 mV without touching the level.
-`:TRIGger:EDGe:LEVel?` read 50 mV, 10 mV, 500 mV and 20 mV, and the two registers did not
-change. **The level keeps its place on the screen, not its value in volts.** A 2021 review
-saw it drop to the bottom of the screen at every V/div change instead; 20250418 no longer
-does that ([STOCK_ISSUES.md](STOCK_ISSUES.md#the-level-moves-when-the-vdiv-changes)).
+division above the middle (W 0x13/0x14 `0x998a`/`0xa899`). What happens depends on how the
+V/div changes.
 
-So after a V/div step that makes the signal smaller on screen, the level can sit above it
-(inferred). Together with the band above, that is a second way a setup made by hand stops
-triggering while Auto Set's (level in the middle of a large signal) does not.
+**`:CHANnel1:SCALe`** (without fine steps), and loading a setup or a waveform: to 50 mV,
+10 mV, 500 mV and back to 20 mV, `:TRIGger:EDGe:LEVel?` read 50 mV, 10 mV, 500 mV and
+20 mV, and the two registers did not change. **The level keeps its place on the screen,
+not its value in volts.** These paths (`0x8f1d8` → `verti_set_vdiv_index` `0x40188`) send
+phoenix's `ch_off_vb` event only, and nothing turns that into a level change.
+
+**The V/div knob** (`0x3fef0`, event `ch_vb`): the screen's handler
+(`sing_wnd_on_model_event` `0x2fb7c`) scales the level marker by the old V/div (saved at
+`ch_vb_before`) over the new one, keeps it on the screen (±4 divisions) and sets the level
+from it (`trig_apply_level_from_plot` `0x27724` → `trig_edge_set_level`). **The level keeps
+its value in volts while it fits on the screen:**
+
+| V/div knob | `:TRIGger:EDGe:LEVel?` | W 0x13 / 0x14 |
+|---|---|---|
+| 20 mV/div | 20 mV | `0x998a` / `0xa899` |
+| three steps to 2 mV/div | 8 mV (the top of the screen) | `0xe4d5` / `0xf3e4`: h 15, the table says 25 |
+| three steps back to 20 mV/div | 8 mV | `0x8a7b` / `0x998a` |
+
+A level that had to be held at the edge of the screen has lost its value: back at
+20 mV/div it is 8 mV, not 20 mV. Its band is that of 5 mV/div, the last step at which its
+code changed.
+
+A 2021 review saw the level drop to the bottom of the screen at every V/div change;
+20250418 no longer does that ([STOCK_ISSUES.md](STOCK_ISSUES.md#the-level-moves-when-the-vdiv-changes)).
+
+So after `:CHANnel<n>:SCALe`, or after the knob held the level at the edge of the screen,
+the level can sit outside a signal that was inside it before (inferred). Together with the
+band above, that is a second way a setup made by hand stops triggering while Auto Set's
+(level in the middle of a large signal) does not.
 
 ### What Auto Set does differently
 
@@ -243,18 +282,20 @@ was not seen using them for that.
 
 ### What dsomod could change
 
-In order of risk; none is built.
+In order of risk. 1 and 3 are built: Trigger → On V/div ([below](#on-vdiv-dsomod)).
 
 1. **Keep the band with the V/div step.** When the V/div changes, write the level again so
    that h follows the table, as the level knob would. phoenix's own values, written at the
-   time it should have written them.
+   time it should have written them. *Built: On V/div → Fix Band, the default.*
 2. **A smaller band, as an option.** For example Auto Set's 10 codes at every step, or a
    fixed fraction of a division. More sensitive, so more false triggers on a noisy signal:
    an option in phoenix's Trigger menu, off by default.
 3. **Keep the level in volts, as an option.** When the V/div changes, work out the codes
    for the same level in volts at the new step, keep them on the screen, and write them
    through phoenix's own level function, so that the marker, the readout and the band
-   follow. Off by default: it changes how phoenix behaves.
+   follow. Off by default: it changes how phoenix behaves. *Built for the knob, where
+   phoenix already keeps the level in volts: On V/div → Keep Volts remembers the level
+   asked for, so a level held at the edge of the screen comes back.*
 4. **Level to the middle.** In Auto sweep, when there has been no trigger for a while and a
    signal is there, offer (or do) what Auto Set does for the level only: put it in the
    middle of the signal, without touching the rest.
@@ -262,27 +303,67 @@ In order of risk; none is built.
    the trigger point by interpolation and shift the trace by the fraction of a sample. Only
    if a real scope shows the jitter.
 
+### On V/div (dsomod)
+
+Trigger → (Edge) → page 2 → **On V/div**, or `dsomod trig vdiv band|volts|stock` on the
+console. The setting is `VDIV=` in `/etc/dsomod/trigger.conf` and applies from the next
+V/div change. `nograb.so` (`ptrig.c`) listens to phoenix's own V/div events; addresses and
+checks are in [PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#model-listener-ptrigc).
+
+| Choice | When the trigger source's V/div changes |
+|---|---|
+| Fix Band (the default, and with no `trigger.conf`) | after phoenix has done its part, the band is written for the new step with phoenix's own table and writer (`0xbe720`), as its level knob would. The level is not moved |
+| Keep Volts | the same; and on the V/div knob the level asked for is remembered while only the V/div changes, so a level phoenix had to hold at the edge of the screen comes back when the V/div steps back. phoenix's screen handler is run once more with the marker there, so the marker and the readout follow |
+| Stock | nothing |
+
+Only the Edge trigger, with CH1 or CH2 as its source, and only for that channel's V/div.
+Nothing is done during Auto Set, Auto Range, self-calibration and the factory tests, which
+set the level themselves. Keep Volts leaves an inverted channel's level to phoenix.
+`:CHANnel<n>:SCALe` and loads keep phoenix's level (its place on the screen) with either
+choice; only the band is fixed there. A loaded waveform sets its level before its V/div,
+and moving the level on those paths would undo that.
+
+Emulator (2026-12-11, DSO2C10 image, CH1 offset 0, W 0x13/0x14):
+
+| Test | Stock | Fix Band | Keep Volts |
+|---|---|---|---|
+| level 0, knob 20 → 100 mV/div | h 15 (`0x8071`/`0x8f80`) | h 7 (`0x8079`/`0x8780`) | |
+| the same with a sine of 100 mV peak-to-peak | `NOTRIG` 4 of 4 | `TRIGed` 4 of 4 | |
+| level 20 mV, knob 20 → 2 mV/div | 8 mV, h 15 | | 8 mV, h 25 (`0xe4cb`/`0xfde4`) |
+| then the knob back to 20 mV/div | 8 mV | | 20 mV (`0x998a`/`0xa899`); readout `T 20mV`, marker one division up |
+| and on to 100 mV/div | | | 20 mV, h 7 (`0x857e`/`0x8c85`); readout `T 20mV` |
+| level 20 mV, `:CHANnel1:SCALe` 0.5, 0.1, 0.002, 0.02 | h stays 15 | h 7, 7, 25, 15; the level keeps its place on the screen | at 0.5: as Fix Band |
+| Auto Set from 100 mV/div, level 100 mV | `0x8079`/`0x8780` | the same | |
+| trigger source CH2, CH1's knob two steps | | CH1's codes unchanged | |
+| 25 knob steps written at once | | | phoenix kept running (same pid); level and codes agree |
+
+With no `trigger.conf` the item shows Fix Band, its first choice; a choice writes the file
+and shows a message. Not tried on a real scope.
+
 ### A test on the real scope
 
-No dsomod needed:
+No dsomod needed (the emulator's results are [above](#on-vdiv-dsomod)):
 
-1. A small sine (for example 20 mV peak-to-peak, 1 kHz) on CH1, DC coupling, trigger CH1,
+1. A sine of 100 mV peak-to-peak, 1 kHz, on CH1, DC coupling, offset 0, trigger CH1,
    rising edge, Auto.
-2. Set 20 mV/div and turn the level knob to the middle of the signal. Does it lock?
-3. Now set 5 mV/div (the signal is larger on screen) without touching the level knob. Does
-   it lock? Turn the level knob one step and back: does it lock now?
-4. Go back to 20 mV/div without touching the level knob, then turn it one step and back.
+2. Set 20 mV/div and put the level in the middle of the signal (readout 0 V). Does it lock?
+3. With the V/div knob, go to 100 mV/div (the signal is one division high) without
+   touching the level. Does it lock? Turn the level knob one step and back: does it lock
+   now?
 
-If locking changes in steps 3 and 4 only after the level knob is turned, the band follows
-the level knob and not the V/div, as above.
+If it locks in step 3 only after the level knob is turned, the band follows the level and
+not the V/div, as in the emulator. With dsomod and On V/div at Fix Band it should lock at
+once.
 
-In steps 3 and 4, also look at the level marker and the level readout: if the marker stays
-where it was and the readout changes, the level keeps its place on the screen, as in the
-emulator ([above](#the-level-when-the-vdiv-changes)).
+4. Set the level to 20 mV at 20 mV/div, turn the V/div knob to 2 mV/div and back to
+   20 mV/div, and read the level after each step. In the emulator: 8 mV at 2 mV/div (the
+   top of the screen), and still 8 mV back at 20 mV/div; with Keep Volts, 20 mV again.
 
 ### Open questions
 
 * Which path wrote h = 7 at 20 mV/div once (above).
+* Whether the other trigger types have the same band problem. Each has its own level
+  function (`0x49610` picks it by type), and On V/div leaves them alone.
 * How the real FPGA uses the three codes (arm and fire as the emulator assumes, or
   otherwise) (*scope*).
 * How large the horizontal jitter is at each time base (*scope*).

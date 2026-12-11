@@ -5,6 +5,8 @@
  *                                    (falling edge), D (either edge)
  *   dsomod trig qualify zin|zout|m5|m20|off   a qualified capture (below)
  *   dsomod trig qualify run MODE     the same in the foreground
+ *   dsomod trig vdiv [stock|band|volts]   the edge level when the V/div
+ *                                    changes (nograb.so ptrig.c, below)
  *   dsomod trig status
  *   dsomod trig menu-pattern 1|2 CODE, dsomod trig menu-qualify MODE
  *                                    what the native menu items run
@@ -32,6 +34,14 @@
  * capture meanwhile. Dead time: about a second per try (docs/TRIGGER.md).
  * /tmp/dsomod-qual.state: SHOWN (the item), PID, TRIES, FOUND, MSG.
  *
+ * On V/div (VDIV= in /etc/dsomod/trigger.conf, Trigger > Edge > On V/div):
+ * what nograb.so's ptrig.c does when the source channel's V/div changes.
+ * band (default): the band around the level is written for the new step,
+ * as phoenix's level knob would; volts: also, on the V/div knob, the level
+ * asked for is remembered, so a level phoenix had to keep on the screen at
+ * one step comes back at the next; stock: nothing. ptrig.c reads the file
+ * at each change, so it applies at once.
+ *
  * Menu commands do no SCPI (they run on phoenix's UI thread): they write the
  * state file and start a detached dsomod for the rest.
  */
@@ -53,6 +63,7 @@
 #define PAT_STATE  "/tmp/dsomod-pattern.state"
 #define QUAL_STATE "/tmp/dsomod-qual.state"
 #define QUAL_LOCK  "/tmp/dsomod-qual.lock"
+#define TRIG_CONF  "/etc/dsomod/trigger.conf"
 #define QUAL_MAX_PTS 40000               /* the zone tests read the record */
 
 static const char PAT_CODES[] = "XHLRFD";
@@ -449,11 +460,44 @@ static int menu_qualify(const char *v)
     return qualify_start(v);
 }
 
+/* On V/div: what ptrig.c does when the V/div changes */
+static const char *const VDIV_MODE[] = { "stock", "band", "volts" };
+static const char *const VDIV_SAY[] = {
+    "On V/div: stock, as phoenix does it",
+    "On V/div: the band follows the V/div step",
+    "On V/div: band fixed, level in volts remembered",
+};
+
+static int vdiv_cmd(const char *v)
+{
+    conf_t c = {0};
+    conf_load(&c, TRIG_CONF);
+    const char *cur = conf_get(&c, "VDIV", "band");
+    int given = v != NULL;
+    if (!v) v = cur;
+    for (int i = 0; i < 3; i++) {
+        if (strcmp(v, VDIV_MODE[i])) continue;
+        if (given && (strcmp(v, cur) || !conf_get(&c, "VDIV", NULL))) {
+            conf_set(&c, "VDIV", VDIV_MODE[i]);
+            if (conf_save(&c, TRIG_CONF, "# dsomod: the edge trigger when the V/div changes "
+                          "(Trigger > Edge > On V/div; docs/TRIGGER.md)\n")) {
+                puts("On V/div: cannot save the setting");
+                return 1;
+            }
+        }
+        puts(VDIV_SAY[i]);
+        return 0;
+    }
+    fprintf(stderr, "usage: dsomod trig vdiv [stock|band|volts]\n");
+    return 2;
+}
+
 int cmd_trig(int argc, char **argv)
 {
     const char *c = argc > 1 ? argv[1] : "status";
     if (!strcmp(c, "pattern")) return pattern_cmd(argc, argv);
     if (!strcmp(c, "menu-pattern")) return menu_pattern(argc > 2 ? argv[2] : NULL, argc > 3 ? argv[3] : NULL);
+    if (!strcmp(c, "vdiv")) return vdiv_cmd(argc > 2 ? argv[2] : NULL);
     if (!strcmp(c, "menu-qualify")) return menu_qualify(argc > 2 ? argv[2] : NULL);
     if (!strcmp(c, "qualify")) {
         const char *m = argc > 2 ? argv[2] : "";
@@ -469,8 +513,11 @@ int cmd_trig(int argc, char **argv)
         qstate_read(&q);
         printf("qualify: %s%s, %d tries%s%s\n", trig_busy() ? "running " : "", q.shown, q.tries,
                q.msg[0] ? ", " : "", q.msg);
+        conf_t c = {0};
+        conf_load(&c, TRIG_CONF);
+        printf("on V/div: %s\n", conf_get(&c, "VDIV", "band"));
         return 0;
     }
-    fprintf(stderr, "usage: dsomod trig pattern [1|2 X|H|L|R|F|D] | qualify zin|zout|m5|m20|off | qualify run MODE | status\n");
+    fprintf(stderr, "usage: dsomod trig pattern [1|2 X|H|L|R|F|D] | qualify zin|zout|m5|m20|off | qualify run MODE | vdiv [stock|band|volts] | status\n");
     return 2;
 }

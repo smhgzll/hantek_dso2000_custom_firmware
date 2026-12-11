@@ -31,6 +31,9 @@ those functions exist and behave the same.
    their code has been compared with the expected code.
 3. **Calls into phoenix**: the SCPI thread calls phoenix functions at fixed addresses,
    after checking the instructions and literals it relies on.
+4. **Model listeners**: `ptrig.c` adds a listener to one of phoenix's own model event
+   lists, so phoenix calls it after its own listeners when a setting changes
+   ([below](#model-listener-ptrigc)).
 
 `nograb.so` checks `/proc/self/exe` when it loads. In any process other than
 `/dso/app/phoenix` it does nothing. Programs started by phoenix inherit `LD_PRELOAD`,
@@ -181,6 +184,54 @@ other callers of the two functions (the SCPI display-data query, the frame tap) 
 changed. The patch stays until phoenix exits; with the lanes off, the wrappers still note and
 look up the tags (a table of 16 entries) and pass the calls on.
 
+## Model listener (ptrig.c)
+
+Trigger → On V/div ([TRIGGER.md](TRIGGER.md#on-vdiv-dsomod)). phoenix keeps an event list
+per model (`model_add_listener` `0x41c14`, `model_notify` `0x41d68`): event nodes
+`{name, first listener, next}`, listeners `{function, ctx, next}`, called as
+`function(ctx, event, arg)` in the order they were added. phoenix adds all of its listeners
+at start (`activity_top_fun_1`, the `*_register_listeners` functions). `ptrig.c` appends
+one static listener to each of three events of the vertical model's list (`0x98cb84`),
+once, from the GUI thread when phoenix first draws (`phook.c`, next to `pscpi_start`).
+It runs after the screen's handler. The node is filled first and linked with one store.
+
+| Event | Sent by | ptrig.c |
+|---|---|---|
+| `ch_vb_before` | every V/div change, before it | notes the channel's V/div (`0x3fa3c`) and edge level |
+| `ch_vb` | the V/div knob (`0x3fef0`); `:CHANnel<n>:SCALe` with fine steps (`0x40230`) | the band; Keep Volts as below |
+| `ch_off_vb` | `verti_set_vdiv_index` `0x40188` and `_2` `0x400e0` (`:CHANnel<n>:SCALe`, setup and waveform loads, Auto Set, Auto Range, calibration), `0x3f980` | the band |
+
+The channel is read from `0x98cb88`, which every sender sets first. It does nothing while
+`0x98dd58` (phoenix's special task: Auto Set, self-calibration, factory tests) is not 0
+or Auto Range (`0x9a62f9`) is on, when the trigger type (`0x98cbd0`) is not Edge, or when
+the source (`0x98cbd8`, CH1 or CH2) is not that channel.
+
+| Address | Used for |
+|---|---|
+| `0x98c9d8 + 32 × ch` | channel: V/div index (+2, u16), offset (+20), inverted (+29) |
+| `0x98cbdc + 4 × source` | the edge level, in codes from the middle of the screen |
+| `0xc9d3c` | the band table, h by V/div index 0–8 (7 above) |
+| `0xbe720` | `(ch, level, h)`: writes W 0x13/0x14 or 0x15/0x16 (via `0xbdcb8`); called for the band |
+| `0x3fa3c` | `(int64 *out, ch, 1)`: the V/div in use, fine steps included |
+| `0x2fb7c` | the screen's model handler. Keep Volts calls it again with event `ch_vb`: it ignores its first argument, finds the active window itself and does nothing unless it is the scope window |
+| `0xe8de4 + 4 × ch` | the level marker (plot `0xe8840` + `0x5a4`); `trig_apply_level_from_plot` `0x27724` sets the level from it |
+| `0xea8f0 + 8 × ch` | the V/div the screen saved at `ch_vb_before` (int64) |
+
+Keep Volts, on `ch_vb` within 200 ms of its `ch_vb_before`: the level asked for, as code ×
+V/div, is kept while only the V/div changes. When phoenix's handler has held the level at
+the edge of the screen and the level asked for now fits, `ptrig.c` puts the marker there,
+sets the saved V/div to the current one (a ratio of 1) and calls `0x2fb7c` again. phoenix
+then keeps the marker on the screen, sets the level from it (band included) and redraws the
+marker and the readout itself; its level event alone (`tael`) does not redraw them while a
+key is being handled (`0xea99c`, `g_in_ui_event`). The saved V/div is put back afterwards;
+if phoenix did not take the level, the marker is put back too.
+
+Before the listener is added, 502 words are compared (`CHECK[]` in `ptrig.c`): the listener
+functions and lists above, `trig_edge_set_level` `0x46144`, the writer, the getters whose
+data it reads, the V/div senders' notify sequences, the event names, and the screen
+handler's `ch_vb` branch and `trig_apply_level_from_plot`. If one differs, or the three
+events have no listeners yet, nothing is added (`trig_vdiv stock` in the boot report).
+
 ## Calls into phoenix (pscpi.c)
 
 SCPI over the network (`dsomod web`, port 5025) runs phoenix's own SCPI parser from a
@@ -311,6 +362,7 @@ hooks (/tmp/dsomod-report.hooks):
 | `apps` | first menu build, if an item opens Apps | the FNV-1a hashes of phoenix's menu_open and Utility sync; the menu resources | `stock`: no Apps item; the other items stay |
 | `frame` | first frame | the first two words of `anolis_wave_plot_get_canvas_pixcels_rgb565` | `stock`: no overlay, theme effects or spectrum screen |
 | `lanes` | first frame | the same words, and the FNV-1a hashes of three horizontal getters | `stock`: no D0–D7 lanes |
+| `trig_vdiv` | first frame | `CHECK[]` in `ptrig.c` ([above](#model-listener-ptrigc)); the three V/div events have listeners | `stock`: no listener, phoenix's own V/div behaviour; On V/div then changes nothing |
 | `extsync` | first EXT sync | four code words before each of the two frame queue calls; a free page for the veneers | `stock`: EXT sync counts arms instead |
 
 ### The file
