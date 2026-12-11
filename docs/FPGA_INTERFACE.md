@@ -685,6 +685,32 @@ Written by `dds_hw_apply` (`0x78464`) and `dds_hw_load_wave` (`0x77bbc`) on gene
 (inferred). The wave table points are 12-bit values (inferred: phoenix computes them in the
 range ±2047).
 
+**Frequency limits** (code: `0x75140`, called by `dds_set_freq` and `dds_set_wave_type`;
+2026-12-12). phoenix keeps the frequency inside a range for each wave type. The ranges are the
+ones in the user manual's generator table. The wave type numbers follow the order of
+`:DDS:TYPE`'s choices (code: the name table at `0xcc238`):
+
+| Wave type | Range |
+|---|---|
+| 0 SINE | 0.1 Hz to 25 MHz |
+| 1 SQUAre | 0.1 Hz to 10 MHz |
+| 2 RAMP | 0.1 Hz to 1 MHz |
+| 3 EXP | 0.1 Hz to 5 MHz |
+| 4 NOISe, 5 DC, 6 to 9 ARB1 to ARB4 | 1 µHz to 25 MHz |
+
+The frequency word is not what stops a higher frequency: at 200 MHz its 48 bits reach 100 MHz
+(inferred). What would limit a sine above 25 MHz:
+
+- few samples per period: 8 at 25 MHz, if the DAC gets 200 MSa/s (inferred);
+- the image at 200 MHz − f, and the DAC's sinc roll-off: −0.2 dB at 25 MHz, −0.9 dB at 50 MHz
+  (inferred, at 200 MSa/s);
+- the filter and amplifier after the DAC, which nobody has traced.
+
+The manual gives the generator's amplitude accuracy as ±3 dB. TI rates the DAC902 at
+165 MSPS. How fast the FPGA clocks it is not known, because the netlist does not name its
+clocks. The DAC's clock does not change with the output frequency, so a higher frequency would
+not run the DAC faster (inferred). dsomod does not lift these limits.
+
 ### Beeper
 
 The frame `A4 00 00` (3 bytes, no register) beeps once (code: `0xbf3bc`, called for the key
@@ -837,7 +863,11 @@ address comes from flip-flops in rows 2 to 9, behind a selector of three mode fl
 (R4C17, R4C18, R4C19). The RAMs' output is registered (rows 9 and 11) and then runs into the
 input wires of a DSP block in row 37, columns 41 to 44, which the netlist does not contain.
 From that row's outputs (columns 38 and 43) a pipeline of flip-flops in rows 2 to 11 leads to
-the 13 output registers on the top edge (row 1, columns 2 to 17): pins 129 to 141, the DAC.
+the 13 output registers on the top edge (row 1, columns 2 to 17): pins 129 to 141, the DAC. Each data
+pin's two bits per clock come from two separate pipelines, each starting at its own
+flip-flop. Pin 141's second bit is a constant 1; its first bit comes from a flip-flop loaded
+from a LUT-RAM bit (R5C21). So a 0 there gives a clock on pin 141 and a 1 holds the pin high
+(inferred: a way to stop the DAC's clock).
 So every generator sample passes through a DSP block, most likely where the amplitude
 (W 0x57) and the offset (W 0x58) are applied. The 48-bit phase accumulator is not among the
 adder cells near the table; it may sit in a DSP block too (not checked).
