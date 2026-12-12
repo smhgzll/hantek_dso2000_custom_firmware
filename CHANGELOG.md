@@ -27,6 +27,12 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   run into each other with many badges (CH1+CH2, SYNTHETIC SIGNAL).
 * Boxes at the top of the wave area (Harmonics, measurements, messages) stay below the
   spectrum's header while it is shown.
+* EMI pre-scan: the table's frequency and peak no longer touch, the pre-compliance note is
+  readable, the level knob also reaches the signals after the fifth, and the reason why a
+  signal has no quasi-peak value is shown.
+* VSA: the symbol rate reads "250 kBd"; a missing character in the header is gone.
+* Spectrum analyzer: the Synthetic source's tones are at 40.1 and 70.3 MHz (they were above
+  the 100 MHz that Native shows on the 2x10 models).
 
 ## 0.9.0 (not released yet)
 

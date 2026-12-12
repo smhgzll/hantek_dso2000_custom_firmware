@@ -669,9 +669,10 @@ static void header(const spec_view_t *v, const spec_set_t *s, const spec_acq_t *
         fhz(c1, sizeof c1, v->f_lo); fhz(c2, sizeof c2, v->f_hi);
         snprintf(b, sizeof b, "Start %s   Stop %s", c1, c2);
     } else if (s->app == APP_VSA) {
-        fhz(c1, sizeof c1, s->vrate);
+        double vr = s->vrate;
+        snprintf(c1, sizeof c1, "%.4g %sBd", vr >= 1e6 ? vr / 1e6 : vr >= 1e3 ? vr / 1e3 : vr, vr >= 1e6 ? "M" : vr >= 1e3 ? "k" : "");
         if (s->vfc > 0) fhz(c2, sizeof c2, s->vfc); else snprintf(c2, sizeof c2, "auto");
-        snprintf(b, sizeof b, "%s   %s Bd   carrier %s   RRC α %.2f", SV_NAMES[s->vfmt], c1, c2, s->valpha);
+        snprintf(b, sizeof b, "%s   %s   carrier %s   RRC %.2f", SV_NAMES[s->vfmt], c1, c2, s->valpha);
     } else {
         /* what the graph shows: the settings may ask for more than the
          * samples or the nominal bandwidth reach (freq_range()) */
@@ -1148,7 +1149,9 @@ static void emi_view(const spec_view_t *v, const spec_set_t *s)
         }
     }
     /* "V" signal markers on the table's peaks */
-    for (int i = 0; i < v->nemi; i++) {
+    int sel = v->emi_sel < v->nemi ? v->emi_sel : 0, sx = v->nemi ? logx(v->emi[sel].f, flo, fhi, gx, gw) : 0, lastx = -99;
+    for (int q = 0; q < v->nemi; q++) {
+        int i = q == v->nemi - 1 ? sel : q < sel ? q : q + 1;     /* the selected one on top */
         const spec_emisig_t *e = &v->emi[i];
         int x = logx(e->f, flo, fhi, gx, gw);
         double L = emi_dbuv(e->peak);
@@ -1159,6 +1162,8 @@ static void emi_view(const spec_view_t *v, const spec_set_t *s)
         uint16_t c = over ? C(TC_STOP) : i == v->emi_sel ? C(TC_ACCENT) : C(TC_TEXT);
         for (int j = 0; j < 6; j++) { pset(x - 5 + j, y - 16 + j * 2, c); pset(x - 5 + j, y - 15 + j * 2, c);
                                       pset(x + 5 - j, y - 16 + j * 2, c); pset(x + 5 - j, y - 15 + j * 2, c); }
+        if (i != sel && (abs(x - sx) < 14 || x - lastx < 14)) continue;   /* too close: the table has it */
+        lastx = x;
         textf(F_SMALL, x, y - 30, c, 1, "%d", i + 1);
     }
     /* the bar meter of the selected signal: Peak, QP, CAvg against the limits */
@@ -1193,13 +1198,20 @@ static void emi_view(const spec_view_t *v, const spec_set_t *s)
 
 static void emi_table(const spec_view_t *v)
 {
-    static const int cx[8] = { 8, 34, 70, 190, 260, 330, 420, 510 }, al[8] = { 0, 0, 0, 2, 2, 2, 2, 2 };
+    static const int cx[8] = { 8, 34, 58, 208, 258, 312, 390, 460 }, al[8] = { 0, 0, 0, 2, 2, 2, 2, 2 };
     const char *h[8] = { "No", "Tr", "Frequency", "Peak", "QP", "CAvg", "QP-Lim", "Avg-Lim" };
     row(v, 0, cx, al, 8, h, C(TC_TEXT_DIM), NULL);
-    int x9 = v->tx + 530;
-    text(F_SMALL, x9, v->ty + 3, "dBµV. Pre-compliance only: not a CISPR 16-1-1 receiver.", C(TC_STOP), 0);
+    /* at the right: what this is not, the rows left out, the selected signal's QP */
+    int x9 = v->tx + 478, sel = v->emi_sel < v->nemi ? v->emi_sel : 0;
+    text(F_SMALL, x9, v->ty + 3, "Pre-compliance only: not a CISPR", C(TC_STOP), 0);
+    text(F_SMALL, x9, v->ty + 18, "16-1-1 receiver. Levels in dBµV.", C(TC_STOP), 0);
     if (!v->nemi) { const char *c[1] = { "no signals above the limit minus the margin" }; row(v, 1, cx, al, 1, c, C(TC_TEXT_DIM), NULL); return; }
-    for (int i = 0; i < v->nemi && i < 5; i++) {
+    if (v->nemi > 2) textf(F_SMALL, x9, v->ty + 33, C(TC_TEXT_DIM), 0, "QP of #%d: %s", sel + 1,
+                           v->emi[sel].why[0] ? v->emi[sel].why : "measured");
+    /* five rows: the selected signal is always one of them (the level knob) */
+    int first = sel > 4 ? sel - 4 : 0;
+    if (v->nemi > 5) textf(F_SMALL, x9, v->ty + 48, C(TC_TEXT_DIM), 0, "%d-%d of %d: level knob", first + 1, first + 5, v->nemi);
+    for (int i = first; i < v->nemi && i < first + 5; i++) {
         const spec_emisig_t *e = &v->emi[i];
         char c[8][32];
         snprintf(c[0], 32, "%d", i + 1);
@@ -1216,7 +1228,7 @@ static void emi_table(const spec_view_t *v)
         uint16_t t = i == v->emi_sel ? C(TC_ACCENT) : C(TC_TEXT), r = C(TC_STOP);
         uint16_t cc[8] = { t, t, t, t, e->qp_ok ? t : C(TC_TEXT_DIM), t,
                            !isnan(e->lim_qp) && dq > 0 ? r : t, !isnan(e->lim_avg) && av > e->lim_avg ? r : t };
-        row(v, i + 1, cx, al, 8, cell, t, cc);
+        row(v, i - first + 1, cx, al, 8, cell, t, cc);
     }
 }
 
@@ -1357,14 +1369,14 @@ static void vsa_view(const spec_view_t *v, const spec_set_t *s)
     my += 4;
     text(F_SMALL, mx, my, "Symbols (index, hex)", d, 0);
     my += 14;
-    int per = 12, lines = (y1 + gh - my - 4) / 14;
+    int per = 12, lines = (y1 + gh - my - 4) / 16;
     for (int l = 0; l < lines && l * per < r->nsym; l++) {
         char ln[80];
         size_t L = (size_t)snprintf(ln, sizeof ln, "%3d ", l * per);
         for (int i = 0; i < per && l * per + i < r->nsym && L < sizeof ln - 3; i++)
             L += (size_t)snprintf(ln + L, sizeof ln - L, "%X", r->dec[l * per + i]);
         text(F_MONO, mx, my, ln, t, 0);
-        my += 14;
+        my += 16;
     }
     (void)s;
 }

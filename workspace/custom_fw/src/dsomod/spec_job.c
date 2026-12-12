@@ -343,7 +343,7 @@ static int src_synth(void)
     if (ensure_x(n)) return 0;
     static uint32_t seed = 12345;
     static double ph1, ph2;
-    double fs = 1e9, f1 = 100.1e6, f2 = 250.3e6;
+    double fs = 1e9, f1 = 40.1e6, f2 = 70.3e6;     /* inside Native on every model */
     for (int i = 0; i < n; i++) {
         seed = seed * 1664525u + 1013904223u;
         double u = ((seed >> 8) & 0xffff) / 65536.0 - 0.5;

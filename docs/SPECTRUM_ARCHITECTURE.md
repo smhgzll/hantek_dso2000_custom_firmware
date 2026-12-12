@@ -281,6 +281,22 @@ With 4K the record holds 100 to 800 symbols, enough for the lock check but a coa
 Use 40K (Stop + Source Record) for a steadier figure. Two channels halve the top sample
 rate.
 
+### Checked on recordings with known contents
+
+`tests/spectrum/mk_screens.py` writes SigMF files to load with Spec Source → File. Both
+screens were compared with them in the emulator (2026-12-12). The files are made by a
+program, so this checks the arithmetic and the screens, not the scope's analog input.
+
+| File | Put in | Shown |
+|---|---|---|
+| EMI, band B | steady signals of 62, 50 and 64 dBµV | peak 62.0, 50.1 and 64.0; QP the same; average within 0.2 dB |
+| EMI, band B | 8 MHz, 66 dBµV, on 30 % of the time at 100 kHz: its carrier line is 55.5 dBµV | 55.5 |
+| EMI, band B | 25 MHz keyed at 6.25 kHz: too few repetitions in the record | no QP, with the reason |
+| VSA, BPSK and QPSK | SNR 25 dB: EVM 5.6 % | 5.5 % |
+| VSA, 8PSK | SNR 30 dB: EVM 3.2 % | 3.1 % |
+| VSA, 16QAM | SNR 32 dB: EVM 2.5 % | 2.5 % |
+| VSA, 8PSK read as QPSK | no lock possible | *not synchronised*, with the reason |
+
 ## Keys while the spectrum is shown
 
 | Key | Spectrum app | Other apps |
