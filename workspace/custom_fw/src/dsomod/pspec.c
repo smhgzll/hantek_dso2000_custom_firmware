@@ -38,6 +38,8 @@
 
 #define HIDDEN __attribute__((visibility("hidden")))
 int phook_in_phoenix(void) HIDDEN;
+int pkey_waiting(int fd) HIDDEN;                                     /* pkey.c */
+ssize_t pkey_give(int fd, void *buf, ssize_t r, size_t len) HIDDEN;
 
 /* libanolis 20250418: the wave plot (as pwave.c) */
 #define P_DS_DEF    0x008
@@ -252,16 +254,18 @@ static ssize_t take_keys(spec_shm_t *s, struct input_event *ev, ssize_t r, int64
     return (ssize_t)j * (ssize_t)sizeof *ev + (r % (ssize_t)sizeof *ev);
 }
 
+/* phoenix reads its front panel one key at a time (pkey.c) */
 ssize_t read(int fd, void *buf, size_t len)
 {
+    if (fd == g_keyfd && pkey_waiting(fd)) return pkey_give(fd, buf, 0, len);
     for (;;) {
         ssize_t r = syscall(SYS_read, fd, buf, len);
-        if (fd != g_keyfd || r < (ssize_t)sizeof(struct input_event) || !g_s) return r;
+        if (fd != g_keyfd || r < (ssize_t)sizeof(struct input_event)) return r;
         int64_t now = now_us();
         spec_shm_t *s = g_s;
-        if (!live(s, now) || !s->keys_on) return r;
+        if (!s || !live(s, now) || !s->keys_on) return pkey_give(fd, buf, r, len);
         ssize_t left = take_keys(s, buf, r, now);
-        if (left > 0) return left;
+        if (left > 0) return pkey_give(fd, buf, left, len);
         /* everything was the job's: a blocking fd waits for the next event,
          * a non-blocking one says "nothing yet" */
         if (g_keyfd_nb < 0) {

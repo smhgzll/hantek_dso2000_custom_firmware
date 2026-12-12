@@ -18,6 +18,7 @@
 #   make test-la    the logic analyzer's decoders against test vectors (cc, node)
 #   make test-gfx   the rounded boxes' and the traces' fast paths against the plain ones (cc)
 #   make test-clock  the RTC modules' registers and the time zones, on fake chips (cc)
+#   make test-keys  the front panel's event queue against libanolis's rule (cc)
 #   make test-cal   `dsomod cal` on made-up calibration files (cc)
 #   make test-jitter  `dsomod segments jitter` on made-up records (cc)
 #   make test-resp  `dsomod cal resp`'s arithmetic on made-up points (cc)
@@ -137,6 +138,11 @@ test-clock:
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/clock_test tests/clock/clock_test.c
 	build/clock_test
 
+test-keys:
+	mkdir -p build
+	cc -O2 -Wall -Wextra -o build/keys_test tests/keys/keys_test.c
+	build/keys_test
+
 test-cal:
 	mkdir -p build
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/cal_test tests/cal/cal_test.c
@@ -212,4 +218,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-cal test-jitter test-resp test-rate test-ext plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-cal test-jitter test-resp test-rate test-ext plugins plugin-sign test-plugins emu shell clean

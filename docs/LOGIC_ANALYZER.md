@@ -451,7 +451,9 @@ trigger D7 falling, I2C decoding.
 * **Menu:** Decode → LIN, page 2, F4: D0-D7 Off removed the lanes and stopped the
   process; On started it again (`trig_decode_lin_menu.xml / D0-D7 = 0|1: exit 0` in the
   menu log). Re-tested at a host load of about 16: phoenix lost key presses shorter than
-  about 400 ms, and the side menu closed when the next key came several seconds later.
+  about 400 ms, and the side menu closed when the next key came several seconds later
+  (the lost keys were Hantek's, fixed since:
+  [PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#lost-keys-and-the-settings-save-pkeyc)).
 * **No analyzer** (QMP `device_del`): the status line said "D0–D7: no FX2 analyzer on the
   USB port" in the theme's error colour, with dotted lanes. After `device_add` the lanes
   loaded fx2lafw again and came back by themselves.

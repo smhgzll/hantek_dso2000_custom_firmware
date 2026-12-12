@@ -40,6 +40,11 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 
 ### Fixed
 
+* Keys that did nothing: Hantek's software loses a key press that ends while its screen
+  stands still, and 3 s after every key it stood still to write all its settings files
+  again. No press is lost now, and only settings that changed are written, which also
+  saves flash writes. Found and tested in the emulator. See
+  [docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#lost-keys-and-the-settings-save-pkeyc).
 * With the Spectrum Analyzer feature on, Network, Net Info, Time Sync, Hook Report and the
   whole Apps menu were missing: dsomod's menu items were more than the limit of 64.
 * A menu item that answered with one character (a plugin, for example) could make the

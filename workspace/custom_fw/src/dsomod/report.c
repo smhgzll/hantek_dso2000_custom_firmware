@@ -40,9 +40,10 @@ static const struct { const char *name, *path, *sha; } IDENT[] = {
 
 /* every hook that writes a report line: name, when it checks, what */
 static const struct { const char *name, *when, *what; } HOOKS[] = {
-    { "shim",       "start",       "nograb.so in phoenix (LD_PRELOAD); watchdog safe mode: only the keypad fix" },
+    { "shim",       "start",       "nograb.so in phoenix (LD_PRELOAD); watchdog safe mode: only the keypad fixes" },
     { "theme",      "start",       "the theme named in theme.conf (ptheme.c)" },
     { "chn_colors", "start",       "11 + 18 code words of the channel colour functions 0x71d78, 0x71ef8" },
+    { "autosave",   "start",       "58 code words of helper_setup_save 0x431d4; KEEP_AUTOSAVE in dsomod.conf (pkey.c)" },
     { "scpi",       "first frame", "PLT stubs and the USB SCPI thread's code (pscpi.c CHECK)" },
     { "meas",       "first frame", "the measurement frame queue's code (pscpi.c MCHECK)" },
     { "arb",        "first frame", "DAC16:BIN's handler and buffer (pscpi.c ACHECK)" },
@@ -179,7 +180,7 @@ static void mode(int pid, const line_t *ln, char *buf, size_t n, const char **br
         snprintf(buf, n, "phoenix is not running; report from its last run (pid %d)", pid);
         *brief = "phoenix not running";
     } else if (!strcmp(ln[0].state, "safe")) {
-        snprintf(buf, n, "watchdog safe mode (pid %d): only the keypad fix", pid);
+        snprintf(buf, n, "watchdog safe mode (pid %d): only the keypad fixes", pid);
         *brief = "watchdog safe mode";
     } else {
         snprintf(buf, n, "hooks on, phoenix pid %d", pid);

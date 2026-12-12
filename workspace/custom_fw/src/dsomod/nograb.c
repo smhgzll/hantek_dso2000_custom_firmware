@@ -6,7 +6,7 @@
  * This turns EVIOCGRAB into a successful no-op; every other ioctl goes to the
  * kernel unchanged. phoenix still gets all events (evdev is multi-reader),
  * except the few the spectrum mode takes while it runs (pspec.c, which
- * learns the front panel's fd here). phoenix's FPGA transfers
+ * learns the front panel's fd here). pkey.c gives them one key at a time. phoenix's FPGA transfers
  * (SPI_IOC_MESSAGE) are passed on to pla.c after they ran: the D0-D7 lanes'
  * EXT sync counts phoenix arming the next capture.
  *
@@ -27,6 +27,7 @@ int ioctl(int fd, unsigned long req, ...)
     va_start(ap, req);
     void *arg = va_arg(ap, void *);
     va_end(ap);
+    if (req == EVIOCGNAME(128)) pspec_keyfd(fd);   /* libanolis asks this of the front panel only */
     if (req == EVIOCGRAB) {
         pspec_keyfd(fd);               /* the front panel: the spectrum mode's keys */
         return 0;

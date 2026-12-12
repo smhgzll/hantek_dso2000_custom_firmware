@@ -1,0 +1,244 @@
+/* pkey.c - nograb.so: no front panel key is lost, and phoenix's screen does
+ * not stop for seconds after every key (docs/PHOENIX_HOOKS.md#lost-keys-pkeyc).
+ *
+ * 1. Keys. libanolis's kbd_module_read (0x7b848) reads up to 50 input events
+ * at once and keeps only the last key event and how many like it there were;
+ * the knobs count their steps that way. When the UI thread was busy for
+ * longer than a key was held, the press and the release arrive in one read
+ * and the press is thrown away: the key does nothing. So read() on the front
+ * panel gives phoenix one thing at a time: all the steps of one knob, or
+ * one press, or one release. The rest waits here, and select() says at once
+ * that there is more.
+ *
+ * Presses that waited more than STALE_MS are dropped (their releases are
+ * not, phoenix ignores one without a press): what somebody pressed into a
+ * screen that stood still that long would otherwise be carried out in a row.
+ *
+ * 2. The stop. 3 s after the last key phoenix saves its settings
+ * (setup_autosave_last, 0x714e0): 14 files in etc/aslf, each one written
+ * again, fsync()ed and followed by system("sync"), all on the UI thread, even
+ * when nothing changed. helper_setup_save (0x431d4) is replaced by one
+ * that does the same only for a file whose content is different; that also
+ * saves the flash a set of writes after every key. phoenix 20250418 only:
+ * its 58 code words are compared first. Off: KEEP_AUTOSAVE=1 in
+ * /etc/dsomod/dsomod.conf. Boot report line "autosave".
+ *
+ * Part 1 works with any phoenix and in the watchdog's safe mode.
+ */
+#include <errno.h>
+#include <stdint.h>
+#include <string.h>
+#include <linux/input.h>
+
+#define HIDDEN __attribute__((visibility("hidden")))
+#define EV_MAX_Q   256                 /* kernel reads are at most 50 here */
+#define STALE_MS   8000
+#define KNOB_FIRST 0x25                /* raw codes of the knobs: phoenix's */
+#define KNOB_LAST  0x34                /* keymap_raw_to_keysym, 0x1b380 */
+
+static int is_knob(unsigned code) { return code >= KNOB_FIRST && code <= KNOB_LAST; }
+
+/* how many of the n waiting events phoenix may see in one read */
+HIDDEN int pkey_run(const struct input_event *q, int n)
+{
+    int first = 0;
+    while (first < n && q[first].type != EV_KEY) first++;
+    if (first == n) return n;                                  /* no key: SYN, MSC */
+    unsigned code = q[first].code;
+    int value = q[first].value, end = first + 1, up = value == 0 ? end : 0;
+    for (; end < n; end++) {
+        if (q[end].type != EV_KEY) continue;
+        if (q[end].code != code) break;
+        if (is_knob(code)) {                                   /* down, up, down, up, ... */
+            if (q[end].value == 0) up = end + 1;
+        } else if (q[end].value != value) break;               /* repeats stay together */
+    }
+    /* phoenix counts a knob's releases and reads only the last event's kind:
+     * end on a release, and leave a press without one for the next read */
+    if (is_knob(code) && up) end = up;
+    while (end < n && q[end].type != EV_KEY) end++;            /* its SYN */
+    return end;
+}
+
+/* drops presses (and repeats) of keys older than STALE_MS; the clocks may
+ * have been set since, so only a plain age counts. Returns what is left */
+HIDDEN int pkey_stale(struct input_event *q, int n, int64_t now_ms)
+{
+    int j = 0;
+    for (int i = 0; i < n; i++) {
+        int64_t age = now_ms - ((int64_t)q[i].time.tv_sec * 1000 + q[i].time.tv_usec / 1000);
+        if (q[i].type == EV_KEY && q[i].value && age > STALE_MS && age < 600000) continue;
+        if (j != i) q[j] = q[i];
+        j++;
+    }
+    return j;
+}
+
+HIDDEN uint16_t pkey_crc(const uint8_t *p, int n)              /* phoenix's table 0xc9994 */
+{
+    unsigned c = 0;
+    while (n-- > 0) {
+        c ^= (unsigned)*p++ << 8;
+        for (int i = 0; i < 8; i++) c = c & 0x8000 ? c << 1 ^ 0x1021 : c << 1;
+        c &= 0xffff;
+    }
+    return (uint16_t)c;
+}
+
+#ifndef PKEY_TEST
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/mman.h>
+#include <sys/select.h>
+#include <sys/syscall.h>
+#include <sys/time.h>
+
+int  phook_in_phoenix(void) HIDDEN;
+int  phook_code_is(uint32_t at, const uint32_t *code, int n) HIDDEN;
+void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
+int  phook_conf_is(const char *line) HIDDEN;
+
+/* ------------------------------------------------------------ the keys */
+static struct input_event g_q[EV_MAX_Q];
+static int g_n;                        /* waiting events, the oldest first */
+static int g_fd = -1;                  /* whose they are */
+
+/* pspec.c's read() on the front panel, after the kernel's: buf holds r bytes
+ * and has room for len. Returns the bytes to give phoenix. */
+HIDDEN ssize_t pkey_give(int fd, void *buf, ssize_t r, size_t len)
+{
+    const int sz = (int)sizeof(struct input_event);
+    if (fd != g_fd) { g_n = 0; g_fd = fd; }                    /* opened again */
+    if (r > 0) {
+        int n = (int)(r / sz);
+        if (n > EV_MAX_Q - g_n) n = EV_MAX_Q - g_n;
+        memcpy(g_q + g_n, buf, (size_t)n * sz);
+        g_n += n;
+    }
+    int max = (int)(len / sz);
+    if (!g_n || max < 1) return r;
+    int n = pkey_run(g_q, g_n);
+    if (n > max) n = max;
+    memcpy(buf, g_q, (size_t)n * sz);
+    g_n -= n;
+    memmove(g_q, g_q + n, (size_t)g_n * sz);
+    return (ssize_t)n * sz;
+}
+
+/* before the kernel is asked: 1 = there are events left from the last read */
+HIDDEN int pkey_waiting(int fd)
+{
+    if (fd != g_fd || !g_n) return 0;
+    struct timeval t;
+    syscall(SYS_gettimeofday, &t, 0);
+    g_n = pkey_stale(g_q, g_n, (int64_t)t.tv_sec * 1000 + t.tv_usec / 1000);
+    if (!g_n) {                        /* all dropped, but select() promised something: */
+        memset(g_q, 0, sizeof g_q[0]); /* an EV_SYN, which phoenix ignores, not a read */
+        g_n = 1;                       /* that waits for the next key */
+    }
+    return 1;
+}
+
+int select(int nfds, fd_set *rd, fd_set *wr, fd_set *ex, struct timeval *tv)
+{
+    int fd = g_fd;
+    if (!g_n || fd < 0 || fd >= nfds || !rd || !FD_ISSET(fd, rd))
+        return (int)syscall(SYS__newselect, nfds, rd, wr, ex, tv);
+    struct timeval now = { 0, 0 };
+    int r = (int)syscall(SYS__newselect, nfds, rd, wr, ex, &now);
+    if (r < 0) return r;
+    if (!FD_ISSET(fd, rd)) { FD_SET(fd, rd); r++; }
+    return r;
+}
+
+/* -------------------------------------------------------- the settings */
+#define SAVE_FN 0x431d4u
+static const uint32_t save_code[58] = {
+    0xe92d4070, 0xe24ddf42, 0xe1a03000, 0xe1a06001, 0xe1a05002, 0xe59f10cc, 0xe59f20cc, 0xe28d0008,
+    0xebff5d8d, 0xe28d0008, 0xe59f10c0, 0xebff5a6f, 0xe2504000, 0x0a000026, 0xe3550000, 0xda000027,
+    0xe59f00ac, 0xe0861005, 0xe1a02006, 0xe3a0c000, 0xe4d23001, 0xe023342c, 0xe1a03083, 0xe19030b3,
+    0xe1520001, 0xe023340c, 0xe1a03803, 0xe1a0c823, 0x1afffff6, 0xe1a01005, 0xe1a03004, 0xe1a00006,
+    0xe28d5006, 0xe3a02001, 0xe1cdc0b6, 0xebff5d06, 0xe1a03004, 0xe3a02001, 0xe3a01002, 0xe1a00005,
+    0xebff5d01, 0xe1a00004, 0xebff5e1c, 0xe1a00004, 0xebff5b92, 0xebff57f8, 0xe1a00004, 0xebff5d4e,
+    0xe59f0030, 0xebff5af7, 0xe3a00001, 0xe28ddf42, 0xe8bd8070, 0xe1a00004, 0xe28ddf42, 0xe8bd8070,
+    0xe3a0c000, 0xeaffffe2,
+};
+
+static long put_all(int fd, const uint8_t *p, long n)
+{
+    long at = 0;
+    while (at < n) {
+        long w = syscall(SYS_write, fd, p + at, n - at);
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) return -1;
+        at += w;
+    }
+    return at;
+}
+
+/* the file already holds the n bytes of p and the checksum */
+static int same(const char *path, const uint8_t *p, int n, const uint8_t crc[2])
+{
+    int fd = (int)syscall(SYS_open, path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    uint8_t b[512];
+    int at = 0, ok = 1;
+    for (;;) {
+        long r = syscall(SYS_read, fd, b, sizeof b);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) { ok = ok && !r; break; }
+        for (int i = 0; ok && i < r; i++, at++)
+            ok = at < n ? b[i] == p[at] : at < n + 2 && b[i] == crc[at - n];
+        if (!ok) break;
+    }
+    syscall(SYS_close, fd);
+    return ok && at == n + 2;
+}
+
+/* helper_setup_save(name, data, size): etc/aslf/NAME.set, the data and their
+ * CRC-16; 1, or 0 when the file cannot be opened */
+static int save_set(const char *name, const uint8_t *p, int n) __attribute__((used, noinline));
+static int save_set(const char *name, const uint8_t *p, int n)
+{
+    char path[256];
+    int k = 0;
+    for (const char *s = "etc/aslf/"; *s; ) path[k++] = *s++;
+    while (*name && k < (int)sizeof path - 5) path[k++] = *name++;
+    for (const char *s = ".set"; *s; ) path[k++] = *s++;
+    path[k] = 0;
+    if (n < 0) n = 0;
+    uint16_t c = pkey_crc(p, n);
+    uint8_t crc[2] = { (uint8_t)c, (uint8_t)(c >> 8) };
+    if (same(path, p, n, crc)) return 1;
+    int fd = (int)syscall(SYS_open, path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0) return 0;
+    if (put_all(fd, p, n) >= 0) put_all(fd, crc, 2);
+    syscall(SYS_fsync, fd);
+    syscall(SYS_close, fd);
+    syscall(SYS_sync);
+    return 1;
+}
+
+HIDDEN void pkey_init(void)                                    /* phook.c, at start */
+{
+    if (phook_conf_is("KEEP_AUTOSAVE=1")) {
+        phook_report("autosave", "off", "KEEP_AUTOSAVE=1 in dsomod.conf");
+        return;
+    }
+    if (!phook_code_is(SAVE_FN, save_code, 58)) {              /* other phoenix */
+        phook_report("autosave", "stock", "code at 0x431d4 differs");
+        return;
+    }
+    uintptr_t pg = SAVE_FN & ~0xfffu;
+    if (syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC)) {
+        phook_report("autosave", "stock", "no write access to the code page");
+        return;
+    }
+    volatile uint32_t *f = (volatile uint32_t *)SAVE_FN;
+    f[1] = (uint32_t)(uintptr_t)save_set;
+    f[0] = 0xe51ff004;                                         /* ldr pc, [pc, #-4] */
+    syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_EXEC);
+    syscall(0x0f0002, SAVE_FN, SAVE_FN + 8, 0);                /* __ARM_NR_cacheflush */
+    phook_report("autosave", "on", "0x431d4 writes only the settings that changed");
+}
+#endif

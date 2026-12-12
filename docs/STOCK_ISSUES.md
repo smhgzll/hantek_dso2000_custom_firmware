@@ -42,6 +42,7 @@ The DSO2C10, 2C15, 2D10 and 2D15 run the same software; the D models add the gen
 | Generator | uploaded waveforms are lost at power-off | kept in files (emulator) | `Arb Slot` menu, web Arb editor |
 | Files | the file browser reaches the whole system | no (code) | — |
 | Measure | freeze with both channels off | no (emulator) | — |
+| Keys | a key does nothing, most often a few seconds after the last one | phoenix loses a press that ends while its screen stands still, and 3 s after each key it stands still to save all its settings (code, emulator) | fixed: no key is lost, only changed settings are saved ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#lost-keys-and-the-settings-save-pkeyc)) |
 | Knobs | lockups when knobs turn fast | not in the emulator | *scope* test |
 
 The sections below have the details and the rest of the reports.

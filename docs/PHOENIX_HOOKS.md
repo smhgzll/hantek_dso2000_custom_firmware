@@ -27,7 +27,7 @@ those functions exist and behave the same.
    function runs first. It finds the real one in libanolis's own `DT_HASH` symbol table
    (`phook_real_fn`) and calls it. `dlsym` is not used: the build container's glibc would
    tie it to `GLIBC_2.34`, and the scope has 2.23.
-2. **Code patches**: two phoenix functions are replaced by a jump, after every word of
+2. **Code patches**: three phoenix functions are replaced by a jump, after every word of
    their code has been compared with the expected code.
 3. **Calls into phoenix**: the SCPI thread calls phoenix functions at fixed addresses,
    after checking the instructions and literals it relies on.
@@ -40,7 +40,8 @@ those functions exist and behave the same.
 and this check keeps the hooks out of them.
 
 **Safe mode.** If `/tmp/dsomod-safe-mode` exists when phoenix starts, `nograb.so` turns
-off every hook except the keypad fix (`EVIOCGRAB`) and the message file. The watchdog
+off every hook except the keypad fixes (`EVIOCGRAB`, [one key at a
+time](#lost-keys-and-the-settings-save-pkeyc)) and the message file. The watchdog
 creates it after phoenix died quickly twice in a row after a restart, and deletes it at
 the next boot. It rules dsomod's hooks out as the cause of the crashes.
 
@@ -49,6 +50,7 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | Function | File | What dsomod does | Off when |
 |---|---|---|---|
 | `ioctl` | nograb.c | `EVIOCGRAB` returns 0 without grabbing the keypad. Everything else goes to the kernel; afterwards phoenix's FPGA transfers (`SPI_IOC_MESSAGE(1)`) are shown to pla.c, which counts the arms of the next capture (`A8 7F`) and the reads of a capture (`A1`) for the D0–D7 lanes' EXT sync ([below](#ext-sync-phoenixs-frame-queue)) | never (needed for the menu hotkey); pla.c: safe mode |
+| `read`, `select` | pspec.c, pkey.c | on the front panel's file only: phoenix gets one press, one release or one knob's steps per read ([below](#lost-keys-and-the-settings-save-pkeyc)); while the spectrum screen is on, the keys it uses go to it. Every other file: straight to the kernel | never |
 | `anolis_wave_plot_create` | phook.c | sets the grid color on each new wave area (white with a theme's grid style, which ptheme.c then colours) | no `GRID=` in colors.conf and no theme |
 | `anolis_wave_plot_backgroud` | phook.c | paints the black pixels of the wave background with `BG`, or with a theme redraws the background picture (`plot + 0xb0`: gradient, grid style; ptheme.c `theme_bg()`) once per new picture; reads theme.conf's live settings; starts the SCPI thread once; shows `/tmp/dsomod-toast` (`menuext_tick()`, about once a second) | no `BG=` and no theme; SCPI: checks below; the toast file is read even in safe mode |
 | `anolis_wave_plot_foregroud` | povl.c | before phoenix's own call: the theme's trace effects on libanolis's traces (soft, glow, phosphor; ptheme.c `theme_fx()`, renderer Stock only). After it: draws dsomod's overlay (text boxes, graphs: `overlay.h`) into the wave area's RGB565 frame, `plot + 0xac`, before phoenix copies it to the screen | no live overlay panel; libanolis check below fails; plot smaller than 400 × 200 |
@@ -87,18 +89,62 @@ theme and graphics engine hooks in [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) and
 20250418's structure layout (listed in UI_ARCHITECTURE.md). They run only when phook.c
 found phoenix 20250418, and each checks the sizes it reads before using them.
 
-## Code patches (phook.c)
+## Code patches (phook.c, pkey.c)
 
 | Address | phoenix function | Checked | Patch |
 |---|---|---|---|
 | `0x71d78` | channel → color, used for traces | 11 words (code and literals) | `ldr pc, [pc, #-4]` → `chn_color()` |
 | `0x71ef8` | channel → color, used for labels, markers, menus | 18 words | same |
+| `0x431d4` | `helper_setup_save(name, data, size)`: writes `etc/aslf/NAME.set` | all 58 words | the same jump → `save_set()` in pkey.c ([below](#lost-keys-and-the-settings-save-pkeyc)) |
 
-Both are patched only if both match and lie in the same page. Otherwise neither is
-patched. The patch is made only when a channel color is set in
+The two colour functions are patched only if both match and lie in the same page.
+Otherwise neither is patched. The patch is made only when a channel color is set in
 `/etc/dsomod/colors.conf`. `chn_color()` returns phoenix's own palette color for channels
 without a setting. Data addresses used: settings `0x9976cc` (color index at `+36+ch`) and
 palette `0xcb1b4+52`.
+
+## Lost keys and the settings save (pkey.c)
+
+Two things in Hantek's software together made the scope ignore keys.
+
+**Keys.** libanolis's `kbd_module_read` (`0x7b848`) reads up to 50 input events at once,
+keeps the last key event and counts how many like it there were. The knobs need that:
+their steps are counted when the screen is slow. But a press and its release in the same
+read leave only the release, and the key does nothing. This happens whenever the UI
+thread is busy for longer than the key is held.
+
+**The stop.** 3 s after the last key `status_timer_200ms_cb` (`0x33fac`) calls
+`setup_autosave_last` (`0x714e0`): every helper writes its settings file again with
+`helper_setup_save` (`0x431d4`): `fopen`, `fsync`, `system("sync")`. These are 13 files
+and 13 shells, on the UI thread, whether a setting has changed or not.
+
+In the emulator (2026-12-12) the UI thread stood still for about 3 s each time. A key
+pressed 3 to 6 s after the last one was lost every time, also when it was held for 1.5 s;
+so with a key every 3 to 4 s about half of them did nothing. With dsomod's hooks off
+(safe mode) the result was the same. How long the stop is on a real scope has not been
+measured.
+
+dsomod's part:
+
+* `read()` on the front panel gives phoenix one press, one release (a held key's repeats
+  stay together), or all the waiting steps of one knob, ending on a release. The rest
+  waits in `nograb.so`, and `select()` reports the panel as readable at once. A press
+  that has waited longer than 8 s is dropped, so a long stop is not followed by a row of
+  old keys. This works with any phoenix, and in safe mode.
+* `helper_setup_save` compares the data and their CRC-16 with the file first and writes
+  (`fsync`, `sync`) only a file that differs. The content is the same as Hantek's. After
+  a menu key no settings file is written, after a changed setting one, instead of 13
+  each time; `home/setup/last.pho` and the window's own `.aslf` file are written as
+  before. Boot report line `autosave`; `KEEP_AUTOSAVE=1` in `/etc/dsomod/dsomod.conf`
+  (then `dsomod phoenix-restart`) brings Hantek's back.
+
+Tested in the emulator with the same 12 menu keys, 1, 2, 3, 4 and 5 s and 0.4 s apart:
+all 72 opened their menu (before: 12, 11, 6, 3 and 11 of 12 at 1 to 5 s). 25 quick steps
+of a position knob moved the trace by 25 steps, and knobs mixed with keys were all
+counted. After Acquire → Acq Mode → Average only `acq_helper.set` was written, the setting was
+there after a restart, and Hantek's own save then wrote 13 files with the same content.
+`make test-keys` checks the queue against `kbd_module_read`'s rule with 20 000 random
+mixes of keys and knobs.
 
 ## The overlay (povl.c)
 
@@ -352,9 +398,10 @@ hooks (/tmp/dsomod-report.hooks):
 | phoenix | `dsomod report` | SHA-256 of `/dso/app/phoenix` with [the table above](#what-dsomod-was-built-against) | `OTHER BUILD` and its hash. The hooks below still check their own code |
 | libanolis | `dsomod report` | SHA-256 of `/dso/lib/libanolis.so.0.0.0` | the same |
 | exports | `dsomod report` | each libanolis function `nograb.so` looks up by name is a defined function in libanolis's dynamic symbol table. The list is made from the shim's sources at build time (`shim_exports.h`), so a new lookup is in it without a manual step | the missing names are listed. A wrapper whose real function is missing cannot pass the call on |
-| `shim` | phoenix starts | `/proc/self/exe` is `/dso/app/phoenix`; `/tmp/dsomod-safe-mode` | `safe`: only the keypad fix |
+| `shim` | phoenix starts | `/proc/self/exe` is `/dso/app/phoenix`; `/tmp/dsomod-safe-mode` | `safe`: only the keypad fixes |
 | `theme` | phoenix starts | the theme named in `theme.conf` has a file | `off`: the stock look |
 | `chn_colors` | phoenix starts | 11 and 18 code words at 0x71d78 and 0x71ef8 | `stock`: phoenix's own trace colours |
+| `autosave` | phoenix starts | 58 code words at 0x431d4 | `stock`: every settings file is written again after each key |
 | `scpi` | first frame | `CHECK[]`: phoenix's PLT stubs and the USB SCPI thread's code | `stock`: no SCPI socket, so `meas` and `arb` are stock too. The web page's SCPI, Measure and Arb get no answer |
 | `meas` | first frame | `MCHECK[]`: the measurement frame queue's code | `stock`: `#MEAS` answers "measurements off" |
 | `arb` | first frame | `ACHECK[]`: `DAC16:BIN`'s handler and buffer | `stock`: lines with `DAC16:BIN` are refused |
@@ -391,9 +438,10 @@ file's size and time, so that only the first run after a boot hashes the files.
 | What | How |
 |---|---|
 | everything | uninstall 60-dsomod (removes the `LD_PRELOAD` lines from `/dso/app/app`) |
-| everything but the keypad fix, for one run | create `/tmp/dsomod-safe-mode`, then `dsomod phoenix-restart` |
+| everything but the keypad fixes, for one run | create `/tmp/dsomod-safe-mode`, then `dsomod phoenix-restart` |
 | menu items | `NATIVE_MENU=0` in `/etc/dsomod/dsomod.conf`, then `dsomod phoenix-restart` |
 | colors | `dsomod colors reset`, then restart phoenix |
+| the settings save | `KEEP_AUTOSAVE=1` in `/etc/dsomod/dsomod.conf`, then `dsomod phoenix-restart` |
 | dsomod's graphics engine | Display > Renderer = Stock, or `dsomod theme engine stock` (live) |
 | themes | `dsomod theme set stock` (phoenix restarts) |
 | D0–D7 lanes | Decode → D0-D7 = Off, or `dsomod la lanes 0` |

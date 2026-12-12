@@ -37,6 +37,8 @@
  * pscpi.c (same .so): SCPI over a unix socket for "dsomod web".
  * menuext.c (same .so): dsomod items in phoenix's own menus.
  * ptrig.c (same .so): the edge trigger's level and band when the V/div changes.
+ * pkey.c (same .so): no lost front panel keys; saves only the settings that
+ * changed.
  * Safe mode (/tmp/dsomod-safe-mode, set by the dsomod watchdog after phoenix
  * died twice right after a restart): none of the above, only nograb.c.
  *
@@ -84,6 +86,7 @@ static const uint32_t chn_color_code2[18] = {
 #define NCHN 9
 #define HIDDEN __attribute__((visibility("hidden")))
 void theme_init(void) HIDDEN;
+void pkey_init(void) HIDDEN;
 int  theme_on(void) HIDDEN;
 int  theme_color(int k, uint32_t *fb) HIDDEN;
 void theme_override(int k, uint32_t fb) HIDDEN;
@@ -169,6 +172,26 @@ static int panel_swap(void)
         l = *e ? e + 1 : e;
     }
     return sw;
+}
+
+/* a line of dsomod.conf is exactly this; the last KEY= line counts (pkey.c) */
+HIDDEN int phook_conf_is(const char *line)
+{
+    static char buf[4096];
+    if (read_small("/etc/dsomod/dsomod.conf", buf, sizeof buf) <= 0) return 0;
+    int is = 0;
+    for (char *l = buf; *l; ) {
+        char *e = l;
+        while (*e && *e != '\n') e++;
+        char c = *e;
+        *e = 0;
+        int k = 0;
+        while (line[k] && line[k] == l[k] && line[k] != '=') k++;
+        if (line[k] == '=' && l[k] == '=') is = s_eq(line, l);
+        *e = c;
+        l = c ? e + 1 : e;
+    }
+    return is;
 }
 
 static uint32_t to_fb(uint32_t c, int sw)
@@ -324,7 +347,7 @@ static void report_start(int safe)
     char t[12]; int m = 0;
     do { t[m++] = (char)('0' + pid % 10); pid /= 10; } while (pid && m < 11);
     while (m) d[n++] = t[--m];
-    const char *tail = safe ? ", safe mode: only the keypad fix" : "";
+    const char *tail = safe ? ", safe mode: only the keypad fixes" : "";
     while (*tail && n < (int)sizeof d - 1) d[n++] = *tail++;
     d[n] = 0;
     report_write(O_TRUNC, "shim", safe ? "safe" : "on", d);
@@ -344,6 +367,11 @@ static int code_is(uint32_t at, const uint32_t *code, int n)
     const volatile uint32_t *p = (const volatile uint32_t *)at;
     for (int i = 0; i < n; i++) if (p[i] != code[i]) return 0;
     return 1;
+}
+
+HIDDEN int phook_code_is(uint32_t at, const uint32_t *code, int n)   /* pkey.c */
+{
+    return code_is(at, code, n);
 }
 
 /* both functions sit in one page: check both, then jump both to chn_color */
@@ -726,12 +754,13 @@ __attribute__((constructor)) static void phook_init(void)
     if (!s_eq(exe, PHOENIX_EXE)) return;       /* children of phoenix inherit LD_PRELOAD */
     g_exe_phoenix = 1;
     /* safe mode: the dsomod watchdog saw phoenix die right after starting it,
-     * twice; only the keypad fix (nograb.c) stays */
+     * twice; only the keypad fixes (nograb.c, pkey.c) stay */
     int safe = syscall(SYS_access, SAFE_MODE_FILE, 0) == 0;
     report_start(safe);
     if (safe) return;
     g_phoenix = 1;
     theme_init();                              /* ptheme.c: theme.conf, the theme file */
+    pkey_init();                               /* pkey.c: the settings saved after a key */
     load_colors();
     if (g_chn_set) patch_chn_color();
     else phook_report("chn_colors", "off", "no channel colour in the theme or colors.conf");
