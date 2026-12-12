@@ -36,7 +36,7 @@ there yet, or that only shows "not implemented", is not allowed.
 
 | Menu | Item | Kind | What it does | Comes with |
 |---|---|---|---|---|
-| Utility (page 2) | `Apps` | sub-menu | opens the [Apps menu](#the-apps-menu): Logic Analyzer, Bode Plot, Harmonics, Logger, Log Every, Quick Save and dsomod in one side menu; phoenix keeps running | 60-dsomod |
+| Utility (page 2) | `Apps` | sub-menu | opens the [Apps menu](#the-apps-menu): the spectrum screens, Logic Analyzer, Bode Plot, Harmonics, Curve Tracer, Segments, Logger, Log Every, Quick Save and dsomod in one side menu; phoenix keeps running | 60-dsomod |
 | Utility (page 2) | `dsomod` | button | opens the dsomod menu (phoenix stops; on exit the scope reboots or phoenix starts again) | 60-dsomod |
 | Utility (page 3) | `USB Devices` | button | lists the USB devices on the front port, in one line, and counts USB errors in the kernel log | 60-dsomod |
 | Utility (page 3) | `Flash Health` | button | NAND bad blocks, ECC errors since boot, highest erase count | 60-dsomod |
@@ -115,16 +115,23 @@ phoenix's sub-menus (Pass/Fail, Calibrate): F1 to F5 press the items, F6 turns t
 the theme draws it like any other menu, and phoenix keeps running behind it. Its last item
 is phoenix's own Return item (the return arrow), which goes back to Utility.
 
-| Page | Item | Kind | Same as |
-|---|---|---|---|
-| 1 | `Logic Analyzer` | button | Decode → Logic Analyzer: opens the analyzer screen (phoenix stops while it is open) |
-| 1 | `Bode Plot` | choice Off/On | Wave Gen → Bode Plot (D models) |
-| 1 | `Harmonics` | choice Off/CH1/CH2 | Math → Harmonics |
-| 1 | `Logger` | choice Off/On | Measure → Logger |
-| 1 | `Log Every` | choice 1 s … 60 s | Measure → Log Every |
-| 2 | `Quick Save` | button | Save/Recall → Quick Save |
-| 2 | `dsomod` | button | Utility → dsomod (phoenix stops) |
-| 2 | Return | phoenix's Return | back to Utility, on the page that has Apps |
+The menu starts with the [experimental features](EXPERIMENTAL.md) that are on (their
+items are missing while they are off), so the page of an item depends on them:
+
+| Item | Kind | Same as |
+|---|---|---|
+| `Spec Screen` (`SPECTRUM`) | choice Off/Spectrum/Waterfall/Density/Time/Peaks/Markers/Track Gen/EMI/VSA | Math → Spec Screen: opens that screen of the spectrum analyzer in one step |
+| `Spectrum` (`SPECTRUM`) | choice Off/CH1/CH2/Both | Math → Spectrum: the analyzer's input |
+| `Logic Analyzer` | button | Decode → Logic Analyzer: opens the analyzer screen (phoenix stops while it is open) |
+| `Bode Plot` | choice Off/On | Wave Gen → Bode Plot (D models) |
+| `Harmonics` | choice Off/CH1/CH2 | Math → Harmonics |
+| `Curve Tracer` (`CURVE`) | choice Off/On | Wave Gen → Curve Tracer (D models) |
+| `Segments` (`SEGMENTS`) | choice Off/10/50/100/500 | Acquire → Segments |
+| `Logger` | choice Off/On | Measure → Logger |
+| `Log Every` | choice 1 s … 60 s | Measure → Log Every |
+| `Quick Save` | button | Save/Recall → Quick Save |
+| `dsomod` | button | Utility → dsomod (phoenix stops) |
+| Return | phoenix's Return | back to Utility, on the page that has Apps |
 
 Each item runs the same command with the same state file as the item in the other menu, so
 both always show the same setting (Harmonics set to CH1 here shows CH1 in Math too). The
@@ -151,7 +158,7 @@ exec = /usr/bin/my-tool --start
 ```
 
 Return is not listed in any file; `menuext.c` always adds it last. Five items fit on a
-page; the seventh item and Return are on page 2 now, so a new item lands on page 2 (or 3).
+page.
 An item with `feature = NAME` is in Apps only while that feature is on.
 
 The item that opens Apps has `type = apps`:
@@ -436,7 +443,7 @@ or these settings.
   of the whole function) before the first call; with any other phoenix, or without the
   resources it needs, the Apps item is left out and the log says why. Return and phoenix's
   own menu keys leave Apps the way they leave phoenix's sub-menus.
-* At most 159 items (dsomod's own are 59, or 90 with every experimental feature on; the
+* At most 159 items (dsomod's own are 58, or 93 with every experimental feature on; the
   rest are for mods and [plugins](PLUGINS.md)) and 16 menus with dsomod callbacks. Beyond
   that, a menu stays stock. Before 0.10.0 the limit was 64, and the Spectrum Analyzer's
   items went over it: Network, Net Info, Time Sync and the Apps menu were then missing.

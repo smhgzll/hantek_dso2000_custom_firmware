@@ -72,7 +72,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -81,6 +80,7 @@
 #include <unistd.h>
 #include <sys/stat.h>                 /* mkdir */
 #include <sys/wait.h>
+#include "menud.h"
 
 #define HIDDEN __attribute__((visibility("hidden")))
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
@@ -90,20 +90,14 @@ void phook_report(const char *name, const char *state, const char *detail) HIDDE
 #define MAIN_CONF   "/etc/dsomod/dsomod.conf"
 #define RUN_DIR     "/tmp/dsomod-menuext"
 #define LOG_FILE    RUN_DIR "/log"
-static const char *const MENU_DIRS[] = { "/usr/share/dsomod/menu.d", "/etc/dsomod/menu.d" };
 
-#define MAX_ITEMS   160            /* dsomod's own: 59, 90 with every experimental
+#define MAX_ITEMS   160            /* dsomod's own: 58, 93 with every experimental
                                     * feature on; the rest for mods and plugins */
-#define MAX_UNITS   16             /* libanolis's item has room for 16 and no more:
-                                    * it would write the text of a 17th behind it */
-#define MAX_ARGS    16
 #define CMD_MS      3000
 #define OUT_MAX     400
 #define EXT_ID      0x6d00             /* dsomod item n gets EXT_ID + n */
 
-/* the Apps menu: "menu = apps" items; the "apps" item opens it from Utility */
-#define APPS_MENU   "apps"
-#define APPS_PARENT "utility_menu.xml"
+/* the Apps menu (APPS_MENU, APPS_PARENT: menud.h) */
 #define APPS_HOST   "dmm_menu.xml"     /* never opened by phoenix (see above) */
 #define APPS_TITLE  "Apps"
 
@@ -120,18 +114,6 @@ static const char *const MENU_DIRS[] = { "/usr/share/dsomod/menu.d", "/etc/dsomo
 #define P_UTIL_SYNC_N  1776u
 #define P_UTIL_SYNC_H  0xff893109u
 
-enum { T_BUTTON, T_CHOOSE, T_APPS, T_RETURN };
-
-struct ext_item {
-    char menu[48];                 /* menu file name, e.g. utility_menu.xml */
-    char text[32];
-    int  type, nunits, nvalues;
-    char (*units)[24];             /* choice labels shown (nunits of them) */
-    char (*values)[24];            /* value of each label ({} in exec, state file) */
-    char state_file[96], state_key[32], state_default[24];
-    char exec[256];
-    char src[48];                  /* config file, for the log */
-};
 static struct ext_item g_items[MAX_ITEMS];
 static int g_nitems, g_state = -1;     /* -1 not loaded, 0 off, 1 on */
 static int g_debug;                    /* NATIVE_MENU_DEBUG=1: log every menu built */
@@ -210,78 +192,6 @@ static int api_ok(void)
 }
 
 /* ------------------------------------------------------------ config */
-static char *trim(char *s)
-{
-    while (*s == ' ' || *s == '\t') s++;
-    char *e = s + strlen(s);
-    while (e > s && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r' || e[-1] == '\n')) *--e = 0;
-    return s;
-}
-
-static void copy(char *dst, size_t n, const char *src)
-{
-    snprintf(dst, n, "%s", src);
-}
-
-/* "a,b,c" -> list; returns count */
-static int split_list(const char *s, char out[][24], int max)
-{
-    int n = 0;
-    while (*s && n < max) {
-        const char *e = strchr(s, ',');
-        size_t len = e ? (size_t)(e - s) : strlen(s);
-        char tmp[64];
-        if (len >= sizeof tmp) len = sizeof tmp - 1;
-        memcpy(tmp, s, len); tmp[len] = 0;
-        copy(out[n++], 24, trim(tmp));
-        if (!e) break;
-        s = e + 1;
-    }
-    return n;
-}
-
-/* KEY=VALUE file lookup (no shell); returns 1 found, 0 key missing, -1 no file */
-static int kv_get(const char *path, const char *key, char *out, size_t outn)
-{
-    FILE *f = fopen(path, "re");
-    if (!f) return -1;
-    char line[256]; size_t kl = strlen(key); int found = 0;
-    while (fgets(line, sizeof line, f)) {
-        if (!strncmp(line, key, kl) && line[kl] == '=') {
-            copy(out, outn, trim(line + kl + 1));
-            found = 1;                         /* the last one wins, like the shell */
-        }
-    }
-    fclose(f);
-    return found;
-}
-
-/* features.conf (dsomod feature) first, then dsomod.conf */
-static int feature_on(const char *name)
-{
-    char key[48], v[16];
-    snprintf(key, sizeof key, "FEATURE_%s", name);
-    if (kv_get("/etc/dsomod/features.conf", key, v, sizeof v) == 1) return v[0] == '1';
-    return kv_get(MAIN_CONF, key, v, sizeof v) == 1 && v[0] == '1';
-}
-
-static int item_ok(const struct ext_item *it)
-{
-    if (!it->menu[0] || !it->text[0]) return 0;
-    if (it->type == T_APPS) {                  /* opens Apps; Return goes back to Utility */
-        if (strcmp(it->menu, APPS_PARENT)) return 0;
-    } else if (!it->exec[0] || it->exec[0] != '/') return 0;
-    if (strcmp(it->menu, APPS_MENU) && (!strstr(it->menu, ".xml") || strchr(it->menu, '/'))) return 0;
-    if (it->type == T_CHOOSE && it->nunits < 2) return 0;
-    if (it->type == T_CHOOSE && it->nvalues && it->nvalues != it->nunits) return 0;
-    for (const char *p = it->text; *p; p++)
-        if (*p == '<' || *p == '>' || *p == '&' || *p == '"') return 0;
-    for (int u = 0; u < it->nunits; u++)
-        for (const char *p = it->units[u]; *p; p++)
-            if (*p == '<' || *p == '>' || *p == '&' || *p == '"') return 0;
-    return 1;
-}
-
 /* the item with lists of its own, just as long as needed; 0: no memory */
 static int item_keep(const struct ext_item *cur)
 {
@@ -298,85 +208,12 @@ static int item_keep(const struct ext_item *cur)
     return 1;
 }
 
-static void load_file(const char *path, const char *name)
+/* an item of a menu.d file: kept, unless its feature is off */
+static void add_item(const struct ext_item *cur)
 {
-    FILE *f = fopen(path, "re");
-    if (!f) return;
-    char line[320];
-    struct ext_item cur; int have = 0, skip = 0, lineno = 0;
-    char units[MAX_UNITS][24], values[MAX_UNITS][24];
-#define FLUSH() do { \
-        if (have && !skip) { \
-            if (!item_ok(&cur)) mlog("%s: item \"%s\" ignored (incomplete)", name, cur.text); \
-            else if (g_nitems >= MAX_ITEMS - 1 || !item_keep(&cur)) \
-                mlog("%s: item \"%s\" ignored (too many: %d)", name, cur.text, g_nitems); \
-        } have = 0; skip = 0; } while (0)
-    while (fgets(line, sizeof line, f)) {
-        lineno++;
-        char *l = trim(line);
-        if (!*l || *l == '#') continue;
-        if (!strcmp(l, "item")) {
-            FLUSH();
-            memset(&cur, 0, sizeof cur);
-            cur.units = units;
-            cur.values = values;
-            copy(cur.src, sizeof cur.src, name);
-            have = 1;
-            continue;
-        }
-        char *eq = strchr(l, '=');
-        if (!have || !eq) { mlog("%s:%d: not understood", name, lineno); continue; }
-        *eq = 0;
-        char *k = trim(l), *v = trim(eq + 1);
-        if (!strcmp(k, "menu")) copy(cur.menu, sizeof cur.menu, v);
-        else if (!strcmp(k, "text")) copy(cur.text, sizeof cur.text, v);
-        else if (!strcmp(k, "type")) {
-            if (!strcmp(v, "button")) cur.type = T_BUTTON;
-            else if (!strcmp(v, "choose")) cur.type = T_CHOOSE;
-            else if (!strcmp(v, "apps")) cur.type = T_APPS;
-            else { mlog("%s:%d: unknown type %s", name, lineno, v); skip = 1; }
-        }
-        else if (!strcmp(k, "units")) cur.nunits = split_list(v, cur.units, MAX_UNITS);
-        else if (!strcmp(k, "values")) cur.nvalues = split_list(v, cur.values, MAX_UNITS);
-        else if (!strcmp(k, "state")) {
-            char *sp = strchr(v, ' ');
-            if (sp) { *sp = 0; copy(cur.state_key, sizeof cur.state_key, trim(sp + 1)); }
-            copy(cur.state_file, sizeof cur.state_file, v);
-        }
-        else if (!strcmp(k, "default")) copy(cur.state_default, sizeof cur.state_default, v);
-        else if (!strcmp(k, "exec")) copy(cur.exec, sizeof cur.exec, v);
-        else if (!strcmp(k, "feature")) { if (!feature_on(v)) skip = 1; }
-        else mlog("%s:%d: unknown key %s", name, lineno, k);
-    }
-    FLUSH();
-#undef FLUSH
-    fclose(f);
-}
-
-static int cmp_names(const void *a, const void *b)
-{
-    return strcmp(*(char *const *)a, *(char *const *)b);
-}
-
-static void load_dir(const char *dir)
-{
-    DIR *d = opendir(dir);
-    if (!d) return;
-    char *names[64]; int n = 0;
-    struct dirent *e;
-    while ((e = readdir(d)) && n < 64) {
-        size_t l = strlen(e->d_name);
-        if (l > 5 && !strcmp(e->d_name + l - 5, ".menu")) names[n++] = strdup(e->d_name);
-    }
-    closedir(d);
-    qsort(names, n, sizeof *names, cmp_names);
-    for (int i = 0; i < n; i++) {
-        if (!names[i]) continue;
-        char path[160];
-        snprintf(path, sizeof path, "%s/%s", dir, names[i]);
-        load_file(path, names[i]);
-        free(names[i]);
-    }
+    if (cur->off) return;
+    if (g_nitems >= MAX_ITEMS - 1 || !item_keep(cur))
+        mlog("%s: item \"%s\" ignored (too many: %d)", cur->src, cur->text, g_nitems);
 }
 
 /* ------------------------------------------------------------ Apps menu */
@@ -400,9 +237,9 @@ static void apps_loaded(void)
     g_has_apps = 1;
     struct ext_item *r = &g_items[g_nitems++];
     memset(r, 0, sizeof *r);
-    copy(r->menu, sizeof r->menu, APPS_MENU);
-    copy(r->text, sizeof r->text, "Return");   /* the log's name; shown: phoenix's @string/ret */
-    copy(r->src, sizeof r->src, "menuext.c");
+    md_copy(r->menu, sizeof r->menu, APPS_MENU);
+    md_copy(r->text, sizeof r->text, "Return");   /* the log's name; shown: phoenix's @string/ret */
+    md_copy(r->src, sizeof r->src, "menuext.c");
     r->type = T_RETURN;
 }
 
@@ -478,18 +315,18 @@ static int ext_on(void)
     if (!phook_in_phoenix()) return 0;
     mkdir(RUN_DIR, 0755);
     char v[16];
-    if (kv_get(MAIN_CONF, "NATIVE_MENU", v, sizeof v) == 1 && v[0] == '0') {
+    if (md_kv(MAIN_CONF, "NATIVE_MENU", v, sizeof v) == 1 && v[0] == '0') {
         mlog("NATIVE_MENU=0: phoenix menus left stock");
         phook_report("menus", "off", "NATIVE_MENU=0 in dsomod.conf");
         return 0;
     }
-    g_debug = kv_get(MAIN_CONF, "NATIVE_MENU_DEBUG", v, sizeof v) == 1 && v[0] == '1';
+    g_debug = md_kv(MAIN_CONF, "NATIVE_MENU_DEBUG", v, sizeof v) == 1 && v[0] == '1';
     if (!api_ok()) {
         mlog("libanolis functions missing: off");
         phook_report("menus", "stock", "libanolis menu functions missing");
         return 0;
     }
-    for (unsigned i = 0; i < sizeof MENU_DIRS / sizeof *MENU_DIRS; i++) load_dir(MENU_DIRS[i]);
+    md_load(add_item, mlog);
     apps_loaded();
     mlog("%d item(s) loaded", g_nitems);
     {
@@ -608,25 +445,6 @@ void *util_xml_parser_create(const char *path)
 }
 
 /* ------------------------------------------------------------ build */
-static int unit_of_state(const struct ext_item *it)
-{
-    if (!it->state_file[0] || !it->state_key[0]) return -1;
-    char v[64];
-    int r = kv_get(it->state_file, it->state_key, v, sizeof v);
-    if (r < 0) return 0;                       /* no file: first choice */
-    if (r == 0) {
-        if (!it->state_default[0]) return 0;
-        copy(v, sizeof v, it->state_default);
-    }
-    for (int u = 0; u < it->nunits; u++) {
-        const char *val = it->nvalues ? it->values[u] : it->units[u];
-        if (!strcmp(v, val)) return u;
-    }
-    if (!it->nvalues && v[0] >= '0' && v[0] <= '9' && !v[1] && v[0] - '0' < it->nunits)
-        return v[0] - '0';                     /* no values=: 0, 1, 2 ... */
-    return 0;
-}
-
 static void forget_menu(void *menu)
 {
     int j = 0;
@@ -661,7 +479,7 @@ static void bind_items(void *menu)
         const struct ext_item *it = &g_items[g_pend[k]];
         int u = -1;
         if (it->type == T_CHOOSE) {
-            u = unit_of_state(it);
+            u = md_unit(it);
             if (u >= 0) A.set_focus(items[k], u);
             if (g_debug && u >= 0) mlog("  %s = %s", it->text, it->units[u]);
         }
@@ -794,20 +612,15 @@ static int run_item(int idx, void *item)
     if (it->type == T_CHOOSE) {
         int u = A.get_focus(item);
         if (u < 0 || u >= it->nunits) u = 0;
-        copy(val, sizeof val, it->nvalues ? it->values[u] : it->units[u]);
+        md_copy(val, sizeof val, md_value(it, u));
     }
-    /* argv: exec split at spaces, {} -> the chosen value */
-    char line[256], *argv[MAX_ARGS + 1]; int ac = 0;
-    copy(line, sizeof line, it->exec);
-    char *save = NULL;
-    for (char *p = strtok_r(line, " \t", &save); p && ac < MAX_ARGS; p = strtok_r(NULL, " \t", &save))
-        argv[ac++] = !strcmp(p, "{}") ? val : p;
-    argv[ac] = NULL;
+    char line[256], *argv[MAX_ARGS + 1];
+    int ac = md_argv(it, val, line, argv);
     if (!ac) return 0;
 
     char out[OUT_MAX + 1];
     int rc = run_cmd(argv, out, sizeof out);
-    char *msg = trim(out);
+    char *msg = md_trim(out);
     mlog("%s / %s%s%s: exit %d", it->menu, it->text, val[0] ? " = " : "", val, rc);
     static char timed_out[] = "dsomod: command timed out", not_found[] = "dsomod: command not found";
     if (rc == -2) show(timed_out);
@@ -823,7 +636,7 @@ static int run_item(int idx, void *item)
         if (g_live[i].item != item && (!menu || g_live[i].menu != menu)) continue;
         const struct ext_item *o = &g_items[g_live[i].idx];
         if (o->type != T_CHOOSE) continue;
-        int u = unit_of_state(o);
+        int u = md_unit(o);
         if (u < 0) continue;
         g_live[i].seen = u;
         if (u != A.get_focus(g_live[i].item)) A.set_focus(g_live[i].item, u);
@@ -848,7 +661,7 @@ static void sync_items(int all)
     for (int i = 0; i < g_nlive; i++) {
         const struct ext_item *o = &g_items[g_live[i].idx];
         if (o->type != T_CHOOSE) continue;
-        int u = unit_of_state(o);
+        int u = md_unit(o);
         if (u < 0 || (!all && u == g_live[i].seen)) continue;
         g_live[i].seen = u;
         if (u == A.get_focus(g_live[i].item)) continue;
@@ -888,7 +701,7 @@ void menuext_tick(void)
     unlink(TOAST_FILE);
     if (n <= 0) return;
     msg[n] = 0;
-    char *m = trim(msg);
+    char *m = md_trim(msg);
     if (*m && LOOKUP(toast, "anolis_make_toast")) show(m);
 }
 
@@ -950,7 +763,7 @@ static void apps_sync(void *activity, int resid)
     for (int i = 0; i < g_nlive; i++) {
         const struct ext_item *o = &g_items[g_live[i].idx];
         if (o->type != T_CHOOSE || strcmp(o->menu, APPS_MENU)) continue;
-        int u = unit_of_state(o);
+        int u = md_unit(o);
         if (u < 0) continue;
         g_live[i].seen = u;
         if (u != A.get_focus(g_live[i].item)) A.set_focus(g_live[i].item, u);

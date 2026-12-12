@@ -202,10 +202,34 @@ static int parse_num(const char *v, double *out)
     return 0;
 }
 
+/* SCREEN: what the analyzer shows, as one choice (Apps > Spec Screen, the web
+ * page's Screens): off, a view of the spectrum, or another app. It stands for
+ * MODE, APP and VIEW; from off it starts on CH1. */
+static const char *screen_name(const spec_set_t *s)
+{
+    return !s->mode ? "off" : s->app == APP_SPEC ? SPEC_VW_NAMES[s->view] : SPEC_APP_NAMES[s->app];
+}
+
+static int screen_set(spec_set_t *s, const char *v)
+{
+    while (*v == ' ') v++;
+    if (!strcasecmp(v, "off")) { s->mode = 0; return 0; }
+    int app = -1;
+    for (int i = APP_SPEC + 1; i < APP_N; i++) if (!strcasecmp(v, SPEC_APP_NAMES[i])) app = i;
+    for (int i = 0; i < VW_N; i++) if (!strcasecmp(v, SPEC_VW_NAMES[i])) { app = APP_SPEC; s->view = i; }
+    if (app < 0) return -2;
+    s->app = app;
+    if (!s->mode) s->mode = SM_CH1;
+    return 0;
+}
+
+/* these two turn the analyzer on and off */
+static int is_switch(const char *key) { return !strcasecmp(key, "MODE") || !strcasecmp(key, "SCREEN"); }
+
 int spec_set_key(spec_set_t *s, const char *key, const char *val)
 {
     const skey_t *k = find_key(key);
-    if (!k) return -1;
+    if (!k) return strcasecmp(key, "SCREEN") ? -1 : screen_set(s, val);
     char *base = (char *)s + k->off;
     while (*val == ' ') val++;
     if (k->type == 's') {
@@ -229,6 +253,7 @@ int spec_set_key(spec_set_t *s, const char *key, const char *val)
 int spec_get_key(const spec_set_t *s, const char *key, char *out, size_t n)
 {
     const skey_t *k = find_key(key);
+    if (!k && !strcasecmp(key, "SCREEN")) { snprintf(out, n, "%s", screen_name(s)); return 0; }
     if (!k) return -1;
     const char *base = (const char *)s + k->off;
     if (k->type == 's') snprintf(out, n, "%s", base);
@@ -248,7 +273,7 @@ int spec_load(spec_set_t *s, const char *path)
         *e = 0;
         char *v = e + 1;
         v[strcspn(v, "\r\n")] = 0;
-        spec_set_key(s, line, v);
+        if (strcmp(line, "SCREEN")) spec_set_key(s, line, v);       /* it only repeats the others */
     }
     fclose(f);
     return 0;
@@ -266,6 +291,7 @@ int spec_save(const spec_set_t *s, const char *path)
         spec_get_key(s, KEYS[i].key, v, sizeof v);
         fprintf(f, "%s=%s\n", KEYS[i].key, v);
     }
+    fprintf(f, "SCREEN=%s\n", screen_name(s));                      /* for the menu item */
     if (fclose(f) || rename(tmp, path)) { unlink(tmp); return -1; }
     return 0;
 }
@@ -373,12 +399,13 @@ int spec_job(int bg);                       /* spec_job.c */
 int spec_bench(int argc, char **argv);
 int spec_tap(int seconds);
 
-/* Math > Spectrum: off, CH1, CH2, CH1+CH2. Returns at once. */
-int spec_switch(const char *v)
+/* Math > Spectrum (MODE: off, CH1, CH2, CH1+CH2) and Spec Screen (SCREEN).
+ * Returns at once. */
+static int spec_switch_key(const char *key, const char *v)
 {
     char msg[96];
     if (!feature_on("SPECTRUM")) { puts("Spectrum: the SPECTRUM feature is off (dsomod feature)"); return 1; }
-    if (spec_state_set("MODE", v, msg, sizeof msg)) { printf("Spectrum: %s\n", msg); return 2; }
+    if (spec_state_set(key, v, msg, sizeof msg)) { printf("Spectrum: %s\n", msg); return 2; }
     spec_set_t s;
     state_init(&s);
     if (!s.mode) {
@@ -389,10 +416,15 @@ int spec_switch(const char *v)
     if (spec_busy()) kick();
     else if (!scpi_available()) { spec_state_set("MODE", "0", NULL, 0); puts("Spectrum: phoenix's SCPI hook is not running"); return 1; }
     else if (start_job()) { spec_state_set("MODE", "0", NULL, 0); puts("Spectrum: cannot start"); return 1; }
-    printf("Spectrum %s: knobs = span, centre, level; menus: Math Acquire Cursor Measure\n",
+    static const char *const what[VW_N] = { "Spectrum", "Waterfall", "Density", "Time", "Peak table", "Marker table" };
+    static const char *const apps[APP_N] = { "", "Tracking generator", "EMI pre-scan", "VSA" };
+    printf("%s %s: knobs = span, centre, level; menus: Math Acquire Cursor Measure\n",
+           s.app == APP_SPEC ? what[s.view] : apps[s.app],
            s.mode == SM_BOTH ? "CH1+CH2" : s.mode == SM_CH1 ? "CH1" : "CH2");
     return 0;
 }
+
+int spec_switch(const char *v) { return spec_switch_key("MODE", v); }
 
 static int do_action(const char *act, const char *arg)
 {
@@ -406,8 +438,8 @@ static int do_action(const char *act, const char *arg)
 
 int spec_post(const char *key, const char *val, char *msg, size_t ml)
 {
-    if (!strcasecmp(key, "MODE")) {
-        int r = spec_state_set("MODE", val, msg, ml);
+    if (is_switch(key)) {
+        int r = spec_state_set(key, val, msg, ml);
         if (r) return r;
         spec_set_t s;
         state_init(&s);
@@ -460,10 +492,10 @@ int cmd_spectrum(int argc, char **argv)
     }
     if (!strcmp(c, "set") && argc > 3) {
         char msg[96];
-        int r = !strcasecmp(argv[2], "MODE") ? spec_switch(argv[3]) : spec_state_set(argv[2], argv[3], msg, sizeof msg);
-        if (r && strcasecmp(argv[2], "MODE")) { fprintf(stderr, "spectrum: %s\n", msg); return 2; }
-        if (strcasecmp(argv[2], "MODE")) kick();
-        return r ? 1 : 0;
+        if (is_switch(argv[2])) return spec_switch_key(argv[2], argv[3]) ? 1 : 0;
+        if (spec_state_set(argv[2], argv[3], msg, sizeof msg)) { fprintf(stderr, "spectrum: %s\n", msg); return 2; }
+        kick();
+        return 0;
     }
     if (!strcmp(c, "get") && argc > 2) {
         spec_set_t s;

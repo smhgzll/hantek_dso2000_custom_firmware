@@ -235,8 +235,11 @@ The stock kernel has no TCP/IP, so networking needs `dso3kb_dsomod_kernel_net.up
   IP. The scope can also create its own access point (`MODE=ap`).
 - **SSH:** `ssh admin@<ip>`. Root can log in with a key only.
 - **Web UI** at `http://<ip>/`:
-  - live screen;
-  - every front-panel key and knob;
+  - the scope's front panel, with its keys and knobs where they are on the scope; the
+    menu buttons on the live screen can be clicked as well;
+  - **Screens**: every screen and function in one place, one click each, with a search:
+    the spectrum screens, the instruments, the scope's own views (FFT, X-Y, zoom,
+    decoders) and every item dsomod or a plugin adds to the menus;
   - Run/Stop, Single and AutoSet;
   - settings panel (channels, timebase, trigger, acquisition, signal generator);
   - live measurements;

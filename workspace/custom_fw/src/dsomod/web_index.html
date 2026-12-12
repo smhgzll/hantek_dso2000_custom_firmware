@@ -26,32 +26,92 @@ nav{display:flex;gap:4px;margin-left:auto}
 nav button{background:none;border:1px solid transparent;color:var(--dim);padding:6px 12px;border-radius:6px;cursor:pointer}
 nav button.act{color:var(--text);border-color:var(--line);background:var(--panel2)}
 main{padding:12px;max-width:1500px;margin:0 auto}
+main:has(#scope.act){max-width:1720px}
 section{display:none}section.act{display:block}
 
-/* scope tab */
+/* scope tab: the instrument, drawn like a DSO2000's front panel */
 .work{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:12px;align-items:start}
-.screenrow{display:flex;gap:8px;align-items:stretch}
-.lcdbox{flex:1;min-width:0;background:#000;border:1px solid var(--line);border-radius:6px;padding:4px;position:relative;overflow:hidden}
+.inst{display:grid;grid-template-columns:minmax(0,1fr) clamp(38px,4.2vw,62px) minmax(400px,38%);gap:0 10px;padding:10px 16px 14px;border-radius:20px;
+  background:linear-gradient(#454a54,#333841 12%,#2b2f37 85%,#23262d);border:1px solid #171a20;box-shadow:inset 0 1px 0 #6a7180,inset 0 -2px 0 #14161a,0 10px 30px rgba(0,0,0,.45)}
+.lcdcol{min-width:0}
+.badge{display:flex;align-items:center;gap:10px;height:32px;margin-bottom:6px;color:#c9cfda;font-size:13px}
+.badge .bn{background:#f3f5f8;color:#1b2a52;font-weight:800;font-size:16px;line-height:1;padding:4px 9px 5px;border-radius:3px}
+.badge .bn b{color:#d08a00}
+.badge .sp{flex:1}
+#bmodel{font-weight:600;letter-spacing:.03em}
+.cbtn{background:none;border:1px solid #5a6170;border-radius:6px;color:#d5dae3;padding:3px 10px;font-size:12px;cursor:pointer}
+.cbtn:hover{background:#4a505c}
+.lcdbox{background:#000;border:10px solid #101216;border-radius:10px;box-shadow:0 0 0 1px #4d535f,inset 0 0 0 1px #000;position:relative;overflow:hidden}
 #lcd{width:100%;height:auto;display:block;image-rendering:pixelated;aspect-ratio:800/480;cursor:zoom-in}
+#lcd.onkey{cursor:pointer}
 #lcdmsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);pointer-events:none}
-.ovl{position:absolute;top:8px;right:8px;display:flex;gap:6px;opacity:0;transition:opacity .2s}
-.lcdbox:hover .ovl{opacity:1}
-.ob{background:rgba(20,26,34,.85);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 9px;cursor:pointer;font-size:15px}
-.ob:hover{background:var(--keyh)}
-.fkeys{display:flex;flex-direction:column;gap:5px;width:70px}
-.fkeys .fk{flex:1}
+#fps{color:#98a0ae;font-size:12px}
+.fcol{position:relative;margin:48px 0 10px}                 /* as high as the screen: F1-F5 beside its menu buttons */
 button.k{background:var(--key);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 6px;cursor:pointer;font-size:13px;user-select:none;touch-action:manipulation}
 button.k:hover{background:var(--keyh)}
 button.k:active,button.k.hit{background:var(--acc);color:#000}
-.actions{display:flex;gap:6px;align-items:center;margin:10px 0 0;flex-wrap:wrap}
-.actions .big{padding:9px 16px;font-weight:600}
-.actions .sp{flex:1}
-#fps{color:var(--dim);font-size:12px;margin-right:4px}
-.k.runk{color:var(--ok)}.k.sgl{color:#ffb347}
+button.k:focus-visible,.kn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.fcol .fo{position:absolute;left:0;right:0;height:8%;transform:translateY(-50%);border-radius:50%;padding:0;font-weight:700;font-size:clamp(10px,1.05vw,15px);
+  background:linear-gradient(#33373f,#15171b);border:1px solid #0d0f12;box-shadow:0 1px 0 #596070,0 3px 5px rgba(0,0,0,.5);color:#f2f4f7}
+.fcol .f0,.fcol .f6{left:14%;right:14%}
+.f0{top:3%}.f1{top:15.4%}.f2{top:32.7%}.f3{top:50%}.f4{top:67.3%}.f5{top:84.6%}.f6{top:97%}
+.cwrap{container-type:inline-size;align-self:center}
+.cpan{--u:calc(100cqw/78);position:relative;height:calc(var(--u)*76);color:#e8ebf0;user-select:none}
+.cpan>*{position:absolute;left:calc(var(--x)*var(--u));top:calc(var(--y)*var(--u));transform:translate(-50%,-50%)}
+.cpan>.fr{transform:translate(-50%,0);width:calc(var(--w)*var(--u));height:calc(var(--h)*var(--u));border:1px solid #59606e;border-radius:calc(var(--u)*1.4);background:rgba(0,0,0,.13)}
+.fr i{position:absolute;top:calc(var(--u)*-.95);left:50%;transform:translateX(-50%);background:#31363f;padding:0 calc(var(--u)*1);font:700 calc(var(--u)*1.55)/1.2 system-ui,sans-serif;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap}
+.lb{font:600 calc(var(--u)*1.35)/1 system-ui,sans-serif;text-transform:uppercase;letter-spacing:.03em;white-space:nowrap;color:#cfd5df;pointer-events:none}
+.lb.b{font-size:calc(var(--u)*1.75);color:#fff}
+.cpan .kb{width:calc(var(--u)*8);height:calc(var(--u)*5.4);padding:0;border-radius:calc(var(--u)*.8);font:700 calc(var(--u)*1.4)/1.15 system-ui,sans-serif;text-transform:uppercase;
+  background:linear-gradient(#383c44,#1a1c20);border:1px solid #0c0e11;color:#f4f6f9;box-shadow:0 1px 0 #596070,0 calc(var(--u)*.5) calc(var(--u)*.8) rgba(0,0,0,.5)}
+.cpan .rd{width:calc(var(--u)*4.4);height:calc(var(--u)*4.4);border-radius:50%;padding:0;background:radial-gradient(circle at 35% 30%,#4d525c,#16181c 70%);border:1px solid #0c0e11;box-shadow:0 1px 0 #596070,0 2px 5px rgba(0,0,0,.5)}
+.cpan .lt{background:linear-gradient(#eef1f5,#b9c0ca);color:#20242b;border-color:#7d8591}
+.cpan button.k:hover,.fcol .fo:hover{filter:brightness(1.18)}
+.cpan button.k:active,.cpan button.k.hit,.fcol .fo:active,.fcol .fo.hit{background:var(--acc);color:#000;filter:none}
+.cpan .lit{--g:#39d98a;background:linear-gradient(#fff,color-mix(in srgb,var(--g) 55%,#dfe5ec));box-shadow:0 0 calc(var(--u)*2) var(--g),0 1px 0 #596070}
+.cpan .l1.lit{--g:var(--c1)}.cpan .l2.lit{--g:var(--c2)}.cpan .halt{--g:#ff5a50}
+.kn{width:calc(var(--d)*var(--u));height:calc(var(--d)*var(--u));border-radius:50%;cursor:grab;touch-action:none}
+.kn.drag{cursor:grabbing}
+.kn svg{width:100%;height:100%;overflow:visible;display:block}
+.kn .rot{transform:rotate(calc(var(--a,0)*1deg));transform-origin:0 0;transition:transform .12s}
+.kn.drag .rot{transition:none}
+.kn .ar{fill:none;stroke:#8d95a3;stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round;transition:stroke .1s}
+.kn.hl .arl,.kn.hr .arr,.kn.hp .cap{stroke:var(--acc)}
+.bnc{width:calc(var(--u)*8.4);height:calc(var(--u)*8.4);border-radius:50%;background:radial-gradient(circle,#d8b24a 0 7%,#2a2d33 8% 17%,#dfe3e9 18% 30%,#8b929d 31% 42%,#e9ecf0 43% 50%,var(--ring,#474d58) 51%);box-shadow:0 2px 6px rgba(0,0,0,.5)}
+.b1{--ring:#f2cf1d}.b2{--ring:#74d33c}
+.pcomp{width:calc(var(--u)*1.6);height:calc(var(--u)*7);border-radius:calc(var(--u)*.5);background:linear-gradient(90deg,#9aa1ac,#eef1f5 45%,#8b929d)}
+.ihint{margin:6px 4px 10px;min-height:17px}
+.lower{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.lower .ptabs button{flex:0 1 150px}
+.lower .pane{max-height:none;padding:12px}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px;align-items:start}
+.cgrid .card2{margin:0}
+.mcols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
 .btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer}
 .btn:hover{background:var(--keyh)}
 .btn.pri{background:var(--acc);color:#000;border-color:var(--acc);font-weight:600}
 .btn.sm{padding:4px 9px;font-size:12px}
+
+/* Screens: every screen and function, one click each */
+.stool{display:flex;gap:8px;margin-bottom:12px}
+#sfind{flex:1;max-width:520px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+#dmenu{margin-left:auto}
+.sgrp{margin:0 0 16px}
+.sgrp h3{margin:0 0 7px;font-size:13px;font-weight:600}
+.sgrp h3 .note{font-weight:400;margin-left:8px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:8px}
+.tile{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:var(--text);cursor:pointer;font-size:13px;min-height:56px}
+.tile svg{width:100%;height:34px;background:#07090d;border-radius:4px;stroke:#38e5ff;fill:none;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+.tile:hover{background:var(--keyh)}
+.tile.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.tile.busy{opacity:.6}
+.tile small{color:var(--dim);font-size:11.5px;line-height:1.3}
+.tile .x{color:#ffb74d}
+.items{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px 10px}
+.it{display:flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 8px 6px 10px;min-height:44px}
+.it div{flex:1;min-width:0;font-size:13px}
+.it small{display:block;color:var(--dim);font-size:11.5px}
+.it select{max-width:120px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 5px}
 
 /* full screen + monitor view */
 .fsbar{display:none;position:absolute;top:10px;left:50%;transform:translateX(-50%);gap:6px;background:rgba(15,19,26,.88);border:1px solid var(--line);border-radius:8px;padding:6px;z-index:3;transition:opacity .3s}
@@ -62,15 +122,14 @@ button.k:active,button.k.hit{background:var(--acc);color:#000}
 .lcdbox:fullscreen,.view .lcdbox{display:flex;flex-direction:column;justify-content:center;border:0;border-radius:0;padding:0;background:#000}
 .lcdbox:fullscreen #lcd,.view #lcd{flex:1 1 0;min-height:0;width:100%;height:100%;object-fit:contain;aspect-ratio:auto;cursor:default}
 .lcdbox:fullscreen .fsbar,.view .fsbar{display:flex}
-.lcdbox:fullscreen .ovl,.view .ovl{display:none}
 .lcdbox.idle .fsbar{opacity:0;pointer-events:none}
 .lcdbox.idle{cursor:none}
 .lcdbox:fullscreen .mstrip.on,.view .mstrip.on{display:flex}
 body.view{overflow:hidden}
-body.view header,body.view .fkeys,body.view .actions,body.view aside{display:none}
+body.view header,body.view .fcol,body.view .cwrap,body.view .badge,body.view .ihint,body.view .lower{display:none}
 body.view main{padding:0;max-width:none;height:100%}
-body.view section#scope,body.view .work,body.view .left,body.view .screenrow,body.view .lcdbox{height:100%}
-body.view .work{display:block}
+body.view section#scope,body.view .inst,body.view .lcdcol,body.view .lcdbox{height:100%}
+body.view .inst{display:block;padding:0;border:0;border-radius:0;background:#000;box-shadow:none}
 
 /* side panel */
 aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -82,11 +141,6 @@ aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;ove
 .grp{margin-bottom:12px}
 .grp h3{margin:0 0 6px;font-size:11px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.07em;display:flex;align-items:center;gap:8px}
 .grp h3 .sp{flex:1}
-.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
-.knob{display:flex;align-items:center;gap:5px;background:var(--panel2);border-radius:6px;padding:3px 5px;margin-top:5px}
-.knob span{flex:1;font-size:13px}
-.knob button.k{width:36px;padding:4px 0}
-.knob.wheel{outline:1px dashed var(--acc)}
 .ch1{color:var(--c1)}.ch2{color:var(--c2)}.mth{color:var(--cm)}
 .row{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid #1f2733}
 .row:last-child{border-bottom:0}
@@ -186,8 +240,9 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
 .pwform input{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
 #xform{display:flex;gap:6px}#xcmd{flex:1;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 9px;font:13px ui-monospace,Consolas,monospace}
 .pwform .btn{align-self:flex-start}
-@media (max-width:1100px){.work{grid-template-columns:1fr}.pane{max-height:none}.scpi{grid-template-columns:1fr}}
-@media (max-width:700px){.screenrow{flex-direction:column}.fkeys{flex-direction:row;width:auto}.cols{grid-template-columns:1fr}nav{margin-left:0}}
+@media (max-width:1100px){.work{grid-template-columns:1fr}.pane{max-height:none}.scpi{grid-template-columns:1fr}
+ .inst{grid-template-columns:minmax(0,1fr) clamp(34px,7vw,62px)}.cwrap{grid-column:1/-1;width:100%;max-width:620px;margin:14px auto 0}}
+@media (max-width:700px){.inst{padding:8px 8px 12px;gap:0 6px;border-radius:14px}.lcdbox{border-width:5px}.fcol{margin:43px 0 5px}#fps{display:none}.mcols{grid-template-columns:1fr}.cpan .kb{font-size:calc(var(--u)*1.6)}.cols{grid-template-columns:1fr}nav{margin-left:0;flex-wrap:wrap}nav button{padding:6px 10px}}
 </style>
 </head>
 <body>
@@ -209,16 +264,14 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
 </header>
 <main>
 <section id="scope" class="act">
- <div class="work">
-  <div class="left">
-   <div class="screenrow">
+ <div class="inst">
+  <div class="lcdcol">
+   <div class="badge"><span class="bn">dso<b>mod</b></span><span id="bmodel">scope</span><span class="sp"></span><span id="fps"></span>
+     <button class="cbtn" id="shot" title="Save the screen as a PNG file">Screenshot</button>
+     <button class="cbtn" id="fs" title="Full screen (double-click the screen or Shift+F)">Full screen</button></div>
     <div class="lcdbox" id="lcdbox">
-      <canvas id="lcd" width="800" height="480" title="Double-click: full screen"></canvas>
+      <canvas id="lcd" width="800" height="480" title="Double-click: full screen. Click a menu button on the screen to press its F key"></canvas>
       <div id="lcdmsg">waiting for the screen</div>
-      <div class="ovl">
-        <button class="ob" id="ofs" title="Full screen (double-click the screen or Shift+F)">&#x26F6;</button>
-        <button class="ob" id="oshot" title="Save a screenshot">&#x2913;</button>
-      </div>
       <div class="fsbar" id="fsbar">
         <button class="btn sm" data-k="run">Run/Stop</button>
         <button class="btn sm" data-k="single">Single</button>
@@ -229,73 +282,92 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
       </div>
       <div class="mstrip" id="mstrip"></div>
     </div>
-    <div class="fkeys">
-      <button class="k fk" data-k="f1">F1</button><button class="k fk" data-k="f2">F2</button>
-      <button class="k fk" data-k="f3">F3</button><button class="k fk" data-k="f4">F4</button>
-      <button class="k fk" data-k="f5">F5</button>
-      <button class="k" data-k="page">Page</button><button class="k" data-k="menu">Menu</button>
-    </div>
-   </div>
-   <div class="actions">
-     <button class="k big runk" data-k="run" title="Run / Stop (R, Space)">Run / Stop</button>
-     <button class="k big sgl" data-k="single" title="Single (S)">Single</button>
-     <button class="k big" data-k="auto" title="AutoSet (A)">AutoSet</button>
-     <button class="k" data-k="force" title="Force trigger (F)">Force</button>
-     <button class="k" data-k="default" title="Default setup (X)">Default</button>
-     <span class="sp"></span><span id="fps"></span>
-     <button class="btn" id="shot">Screenshot</button>
-     <button class="btn" id="fs">Full screen</button>
-     <button class="btn" id="dmenu" title="Holds Menu for 3.5 s">dsomod menu</button>
-   </div>
   </div>
-  <aside>
+  <div class="fcol">
+    <button class="k fo f0" data-k="menu" title="Menu on / off (Esc)">F0</button>
+    <button class="k fo f1" data-k="f1" title="The first button of the menu on the screen">F1</button>
+    <button class="k fo f2" data-k="f2">F2</button>
+    <button class="k fo f3" data-k="f3">F3</button>
+    <button class="k fo f4" data-k="f4">F4</button>
+    <button class="k fo f5" data-k="f5">F5</button>
+    <button class="k fo f6" data-k="page" title="Next page of the menu">F6</button>
+  </div>
+  <div class="cwrap"><div class="cpan" id="cpan">
+    <div class="fr" style="--x:21.2;--y:25.6;--w:40;--h:38.4"><i>Vertical</i></div>
+    <div class="fr" style="--x:51.2;--y:25.6;--w:18.6;--h:38.4"><i>Horizontal</i></div>
+    <div class="fr" style="--x:68.6;--y:16;--w:14;--h:27.4"><i>Trigger</i></div>
+    <div class="fr" id="genfr" style="--x:68.6;--y:45.4;--w:14;--h:18.6"></div>
+
+    <div class="kn" data-n="multi" data-l="V0 (multi purpose)" data-push="1" style="--x:9.5;--y:8.4;--d:8.4"></div>
+    <span class="lb" style="--x:9.5;--y:2.2">V0</span>
+    <button class="k kb" data-k="save" style="--x:24;--y:4.6">Save/<br>Recall</button>
+    <button class="k kb" data-k="measure" style="--x:34.5;--y:4.6">Measure</button>
+    <button class="k kb" data-k="acquire" style="--x:45;--y:4.6">Acquire</button>
+    <button class="k kb" data-k="utility" style="--x:24;--y:12.2">Utility</button>
+    <button class="k kb" data-k="cursor" style="--x:34.5;--y:12.2">Cursor</button>
+    <button class="k kb" data-k="display" style="--x:45;--y:12.2">Display</button>
+    <button class="k kb lt" data-k="auto" title="AutoSet (A)" style="--x:57.2;--y:4.6">Auto<br>Set</button>
+    <button class="k kb lt" id="ksingle" data-k="single" title="Single (S)" style="--x:57.2;--y:12.2">Single<br>Seq</button>
+    <button class="k kb lt" id="krun" data-k="run" title="Run / Stop (R, Space)" style="--x:68.6;--y:8.4">Run/<br>Stop</button>
+
+    <span class="lb" style="--x:10.3;--y:18.8">Default setup</span><button class="k rd" data-k="default" title="Default setup (X)" style="--x:10.3;--y:22.6"></button>
+    <span class="lb" style="--x:23.8;--y:18.8">Help</span><button class="k rd" data-k="help" title="Help: press it, then any key" style="--x:23.8;--y:22.6"></button>
+    <span class="lb" style="--x:37.3;--y:18.8">Save to USB</span><button class="k rd" data-k="usb" title="Save to USB (P)" style="--x:37.3;--y:22.6"></button>
+    <span class="lb" style="--x:50.8;--y:18.8">Decode</span><button class="k rd" data-k="decode" title="Decode (O)" style="--x:50.8;--y:22.6"></button>
+
+    <div class="kn" data-n="ch1pos" data-l="CH1 position" data-push="1" style="--x:10.6;--y:34;--d:8.4"></div>
+    <div class="kn" data-n="ch2pos" data-l="CH2 position" data-push="1" style="--x:31.8;--y:34;--d:8.4"></div>
+    <div class="kn" data-n="hpos" data-l="Horizontal position" data-push="1" style="--x:51.2;--y:34;--d:8.4"></div>
+    <span class="lb" style="--x:10.6;--y:28">Position</span><span class="lb" style="--x:31.8;--y:28">Position</span><span class="lb" style="--x:51.2;--y:28">Position</span>
+    <button class="k kb lt l1" id="kch1" data-k="ch1" style="--x:10.6;--y:43.4">CH1<br>Menu</button>
+    <button class="k kb lt" data-k="math" style="--x:21.2;--y:43.4">Math<br>Menu</button>
+    <button class="k kb lt l2" id="kch2" data-k="ch2" style="--x:31.8;--y:43.4">CH2<br>Menu</button>
+    <button class="k kb" data-k="horizontal" style="--x:51.2;--y:43.4">Horiz<br>Menu</button>
+    <span class="lb" style="--x:10.6;--y:48.9">Volts/div</span><span class="lb" style="--x:31.8;--y:48.9">Volts/div</span><span class="lb" style="--x:51.2;--y:48.9">Sec/div</span>
+    <div class="kn big" data-n="ch1scale" data-l="CH1 volts/div" style="--x:10.6;--y:56.6;--d:12.4"></div>
+    <div class="kn big" data-n="ch2scale" data-l="CH2 volts/div" style="--x:31.8;--y:56.6;--d:12.4"></div>
+    <div class="kn big" data-n="tbase" data-l="Time/div" data-push="zoom" style="--x:51.2;--y:56.6;--d:12.4"></div>
+
+    <span class="lb" style="--x:68.6;--y:18">Level</span>
+    <div class="kn" data-n="level" data-l="Trigger level" data-push="1" style="--x:68.6;--y:24;--d:8.4"></div>
+    <button class="k kb" data-k="trigger" style="--x:68.6;--y:32.6">Trig<br>Menu</button>
+    <button class="k kb" data-k="force" title="Force trigger (F)" style="--x:68.6;--y:39.6">Force<br>Trig</button>
+    <button class="k kb lt" id="kgen" data-k="wavegen" style="--x:68.6;--y:49.2">Wave<br>Gen</button>
+    <button class="k rd lt" id="kburst" data-k="key25" title="Burst" style="--x:68.6;--y:56"></button><span class="lb" id="lburst" style="--x:68.6;--y:60">Burst</span>
+
+    <span class="lb b" style="--x:10.6;--y:65.2">CH1</span><div class="bnc b1" style="--x:10.6;--y:70.6"></div>
+    <span class="lb b" style="--x:31.8;--y:65.2">CH2</span><div class="bnc b2" style="--x:31.8;--y:70.6"></div>
+    <span class="lb b" id="lext" style="--x:51.2;--y:65.2">Ext trig/Gen out</span><div class="bnc" style="--x:51.2;--y:70.6"></div>
+    <div class="pcomp" style="--x:68.6;--y:70.6" title="Probe compensation output"></div>
+  </div></div>
+ </div>
+ <p class="note ihint" id="ihint"></p>
+ <div class="lower">
    <div class="ptabs">
-     <button data-p="panel" class="act">Panel</button>
+     <button data-p="scr" class="act">Screens</button>
      <button data-p="set">Settings</button>
      <button data-p="meas">Measure</button>
      <button data-p="gen" id="gentab">Generator</button>
    </div>
-   <div class="pane act" id="p-panel">
-     <div class="grp"><h3>Vertical</h3>
-       <div class="keys"><button class="k ch1" data-k="ch1">CH1</button><button class="k ch2" data-k="ch2">CH2</button><button class="k mth" data-k="math">Math</button></div>
-       <div class="knob" data-n="ch1scale"><span class="ch1">CH1 volts/div</span></div>
-       <div class="knob" data-n="ch1pos"><span class="ch1">CH1 position</span></div>
-       <div class="knob" data-n="ch2scale"><span class="ch2">CH2 volts/div</span></div>
-       <div class="knob" data-n="ch2pos"><span class="ch2">CH2 position</span></div>
-     </div>
-     <div class="grp"><h3>Horizontal / Trigger</h3>
-       <div class="keys"><button class="k" data-k="horizontal">Horizontal</button><button class="k" data-k="trigger">Trigger</button><button class="k" data-k="force">Force</button></div>
-       <div class="knob" data-n="tbase"><span>Time/div</span></div>
-       <div class="knob" data-n="hpos"><span>H position</span></div>
-       <div class="knob" data-n="level"><span>Trigger level</span></div>
-     </div>
-     <div class="grp"><h3>Menus</h3>
-       <div class="keys">
-         <button class="k" data-k="measure">Measure</button><button class="k" data-k="cursor">Cursor</button><button class="k" data-k="acquire">Acquire</button>
-         <button class="k" data-k="display">Display</button><button class="k" data-k="save">Save/Recall</button><button class="k" data-k="utility">Utility</button>
-         <button class="k" data-k="decode">Decode</button><button class="k" data-k="wavegen">Wave gen</button><button class="k" data-k="usb">Save to USB</button>
-         <button class="k" data-k="help">Help</button>
-       </div>
-       <div class="knob" data-n="multi"><span>V0 (multi purpose)</span></div>
-     </div>
-     <p class="note">Mouse wheel over a knob turns it. Keyboard: see Info. The scope's own menus work as on the
-       front panel: F1&ndash;F5 next to the screen.</p>
+   <div class="pane act" id="p-scr">
+     <div class="stool"><input id="sfind" type="search" spellcheck="false" placeholder="Find a screen or function: waterfall, FFT, theme, pass/fail&hellip;">
+       <button class="btn sm" id="dmenu" title="Holds Menu for 3.5 s">dsomod's full-screen menu</button></div>
+     <div id="scards"></div>
    </div>
-   <div class="pane" id="p-set"><div id="setbody"></div>
+   <div class="pane" id="p-set"><div id="setbody" class="cgrid"></div>
      <p class="note">Changes go straight to the scope (SCPI). Values refresh every few seconds.</p></div>
    <div class="pane" id="p-meas">
-     <div class="grp"><h3>Live measurements<span class="sp"></span><span class="note" id="mage"></span></h3>
+     <div class="mcols"><div class="grp"><h3>Live measurements<span class="sp"></span><span class="note" id="mage"></span></h3>
        <p class="note" id="mnote" hidden></p>
        <table id="mtab"><thead><tr><th></th><th class="ch1">CH1</th><th class="ch2">CH2</th></tr></thead><tbody></tbody></table>
      </div>
-     <div class="grp"><h3>Show</h3><div class="chips" id="mitems"></div></div>
+     <div><div class="grp"><h3>Show</h3><div class="chips" id="mitems"></div></div>
      <div class="grp"><h3>Channels</h3><div class="chips" id="mchans"></div></div>
      <p class="note">The scope's own measurements, once a second, whatever its screen shows (its four measurement
-       slots stay as they are). "Values" in the full screen view shows them under the screen in big type.</p>
+       slots stay as they are). "Values" in the full screen view shows them under the screen in big type.</p></div></div>
    </div>
-   <div class="pane" id="p-gen"><div id="genbody"></div>
+   <div class="pane" id="p-gen"><div id="genbody" class="cgrid"></div>
      <p class="note">The built-in signal generator (DSO2D models), output on the "Gen Out" connector.</p></div>
-  </aside>
  </div>
 </section>
 
@@ -688,6 +760,9 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
 </script>
 <script>
 "use strict";
+/* Opened as http://user:password@scope/ every request of the page would fail: the browser refuses relative requests there.
+   The login is already known to it by now, so go to the same address without it. */
+try { new Request("/api/status"); } catch (e) { location.replace(location.origin + location.pathname + location.search + location.hash); }
 const $ = s => document.querySelector(s), $$ = s => document.querySelectorAll(s);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -750,26 +825,72 @@ function key(k, n, hold) {
 }
 function hit(el) { if (!el) return; el.classList.add("hit"); setTimeout(() => el.classList.remove("hit"), 150); }
 $$("[data-k]").forEach(b => b.addEventListener("click", () => { key(b.dataset.k); setTimeout(pollRun, 400); }));
-const KNOB_TITLES = { "-": "turn left (counter-clockwise)", "+": "turn right (clockwise)", ".push": "push" };
-$$(".knob").forEach(kn => {
-  const n = kn.dataset.n;
-  for (const [t, label] of [["-", "⟲"], [".push", "●"], ["+", "⟳"]]) {
-    const b = document.createElement("button");
-    b.className = "k"; b.textContent = label; b.title = KNOB_TITLES[t]; b.dataset.kk = n + t;
-    b.addEventListener("click", () => key(n + t));
-    kn.appendChild(b);
-  }
-  let acc = 0, timer = null;
-  kn.addEventListener("wheel", ev => {
-    ev.preventDefault();
-    acc += ev.deltaY < 0 ? 1 : -1;
-    kn.classList.add("wheel");
+
+/* a knob turns by the wheel, by dragging it round, by a click on its left or
+ * right half and, with the focus on it, by the arrow keys; a click in the
+ * middle (Enter) pushes it. "+" is clockwise, as on the scope. */
+const knobs = {}, hintText = "Knobs: drag them round, turn the wheel over them, or click the left or right half; a click in the middle pushes. F1\u2013F5 press the menu buttons beside them; a click on the button on the screen does the same.";
+$("#ihint").textContent = hintText;
+$$(".kn").forEach(kn => {
+  const n = kn.dataset.n, name = kn.dataset.l, push = kn.dataset.push, small = !kn.classList.contains("big");
+  let teeth = "";
+  const N = small ? 18 : 26;
+  for (let i = 0; i < N; i++) teeth += '<rect x="-2.6" y="-50" width="5.2" height="9" rx="2" fill="#0e1013" transform="rotate(' + (i * 360 / N) + ')"/>';
+  kn.innerHTML = '<svg viewBox="-50 -50 100 100"><defs><radialGradient id="kg' + n + '" cx=".35" cy=".28" r=".9"><stop stop-color="#5b616d"/><stop offset=".5" stop-color="#2b2e35"/><stop offset="1" stop-color="#121417"/></radialGradient></defs>' +
+    '<circle r="50" fill="#0a0b0d" cy="3" opacity=".5"/><g class="rot"><circle r="48" fill="#24272d"/>' + teeth + '<circle class="cap" r="36" fill="url(#kg' + n + ')" stroke="#3a3f49" stroke-width="1.5"/><rect x="-1.7" y="-33" width="3.4" height="11" rx="1.7" fill="#aeb6c4"/></g>' +
+    '<path class="ar arl" d="M-57 -20A60 60 0 0 0 -57 20M-65 12L-57 21L-48 13"/><path class="ar arr" d="M57 -20A60 60 0 0 1 57 20M65 12L57 21L48 13"/></svg>';
+  kn.tabIndex = 0; kn.setAttribute("role", "button");
+  kn.setAttribute("aria-label", name + " knob: arrow keys turn it" + (push ? ", Enter pushes it" : ""));
+  let ang = 0, acc = 0, timer = null, d = null;
+  const show = () => kn.style.setProperty("--a", ang);
+  const turn = s => {                                   /* collected for a moment: one request for many steps */
+    acc += s;
     if (!timer) timer = setTimeout(() => {
-      timer = null; kn.classList.remove("wheel");
+      timer = null;
       if (acc) key(n + (acc > 0 ? "+" : "-"), Math.min(Math.abs(acc), 20));
       acc = 0;
     }, 160);
-  }, { passive: false });
+  };
+  const doPush = () => { key(n + ".push"); kn.classList.add("hp"); setTimeout(() => kn.classList.remove("hp"), 200); };
+  const step = s => { ang += 15 * s; show(); turn(s); };
+  knobs[n] = { el: kn, name, step, push: doPush };
+  const polar = ev => { const r = kn.getBoundingClientRect(), x = ev.clientX - r.left - r.width / 2, y = ev.clientY - r.top - r.height / 2; return { x, r: Math.hypot(x, y) / (r.width / 2), a: Math.atan2(y, x) * 180 / Math.PI }; };
+  const zone = p => push && p.r < .42 ? "hp" : p.x < 0 ? "hl" : "hr";
+  const mark = z => ["hl", "hr", "hp"].forEach(c => kn.classList.toggle(c, c === z));
+  kn.addEventListener("wheel", ev => { ev.preventDefault(); step(ev.deltaY < 0 ? 1 : -1); }, { passive: false });
+  kn.addEventListener("pointerdown", ev => {
+    if (ev.button) return;
+    ev.preventDefault(); kn.focus({ focusVisible: false });
+    try { kn.setPointerCapture(ev.pointerId); } catch (e) { /* a test's event */ }
+    const p = polar(ev); d = { a: p.a, sum: 0, sent: 0, z: zone(p), from: ang };
+  });
+  kn.addEventListener("pointermove", ev => {
+    const p = polar(ev);
+    if (!d) {
+      const z = zone(p); mark(z);
+      $("#ihint").textContent = name + ": " + { hl: "left, counter-clockwise", hr: "right, clockwise", hp: push === "zoom" ? "push: zoom" : "push" }[z] + ". Or drag it round, or turn the wheel.";
+      return;
+    }
+    d.sum += (p.a - d.a + 540) % 360 - 180; d.a = p.a;
+    if (Math.abs(d.sum) < 6 && !d.moved) return;
+    d.moved = true; kn.classList.add("drag"); mark("");
+    const s = Math.trunc(d.sum / 15);
+    if (s !== d.sent) { turn(s - d.sent); d.sent = s; }
+    ang = d.from + d.sum; show();
+  });
+  const end = ev => {
+    if (!d) return;
+    const q = d; d = null; kn.classList.remove("drag");
+    if (q.moved || ev.type === "pointercancel") return;
+    if (q.z === "hp") doPush(); else step(q.z === "hl" ? -1 : 1);
+  };
+  kn.addEventListener("pointerup", end); kn.addEventListener("pointercancel", end);
+  kn.addEventListener("pointerleave", () => { if (!d) { mark(""); $("#ihint").textContent = hintText; } });
+  kn.addEventListener("keydown", ev => {
+    const s = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[ev.key];
+    if (s) step(s); else if (push && (ev.key === "Enter" || ev.key === " ")) doPush(); else return;
+    ev.preventDefault(); ev.stopPropagation();
+  });
 });
 $("#dmenu").addEventListener("click", () => {
   if (confirm("Open the dsomod menu on the scope? The scope app stops until you leave the menu (Menu key = back)."))
@@ -794,15 +915,17 @@ document.addEventListener("keydown", ev => {
   const k = KMAP[ev.key.length === 1 ? ev.key.toLowerCase() : ev.key];
   if (!k) return;
   ev.preventDefault();
+  const kn = knobs[k.replace(/[+-]$|\.push$/, "")];
+  if (kn) { if (/push$/.test(k)) kn.push(); else kn.step(k.endsWith("+") ? 1 : -1); return; }
   key(k);
-  hit(document.querySelector('[data-k="' + k + '"], [data-kk="' + k + '"]'));
+  hit(document.querySelector('.inst [data-k="' + k + '"]'));
 });
 (function () {
-  const rows = {}, names = { "multi.push": "V0 push", "level.push": "Trigger level push" };
+  const rows = {}, names = { "multi.push": "V0 push", "level.push": "Trigger level push", menu: "F0 (menu on / off)", page: "F6 (next menu page)" };
   for (const [kb, k] of Object.entries(KMAP)) {
     const base = k.replace(/[+-]$/, ""), btn = document.querySelector('button.k[data-k="' + k + '"]');
-    const kn = document.querySelector('.knob[data-n="' + base + '"] span');
-    const label = names[k] || (base !== k && kn ? kn.textContent + " knob" : btn ? btn.textContent : k);
+    const label = names[k] || (base !== k && knobs[base] ? knobs[base].name + " knob" :
+      btn ? btn.innerHTML.replace(/<br>/g, " ").replace("/ ", "/").trim() || btn.title.replace(/ \(.*/, "") : k);
     const shown = kb === " " ? "Space" : kb.replace("Arrow", "");
     (rows[label] = rows[label] || []).push("<kbd>" + esc(shown) + "</kbd>");
   }
@@ -866,7 +989,7 @@ function screenshot() {
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }, "image/png");
 }
-["#shot", "#oshot", "#fsshot"].forEach(s => $(s).addEventListener("click", screenshot));
+["#shot", "#fsshot"].forEach(s => $(s).addEventListener("click", screenshot));
 
 /* ---------------------------------------------------- full screen / view */
 const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
@@ -876,8 +999,25 @@ function toggleFs() {
   if (req) req.call(box).catch(() => document.body.classList.toggle("view"));
   else document.body.classList.toggle("view");          /* iPhone: fill the window instead */
 }
-["#fs", "#ofs"].forEach(s => $(s).addEventListener("click", toggleFs));
-lcd.addEventListener("dblclick", toggleFs);
+$("#fs").addEventListener("click", toggleFs);
+/* the side menu's buttons on the screen press F1-F5, its page number F6:
+ * 800 x 480, buttons 667..792 wide, 72 high, 83 apart from y = 38 */
+function lcdKey(ev) {
+  const r = lcd.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width * 800, y = (ev.clientY - r.top) / r.height * 480;
+  if (x < 667 || x > 794 || !menuShown()) return null;
+  if (y >= 450) return "page";
+  const i = Math.floor((y - 38) / 83);
+  return i >= 0 && i < 5 && (y - 38) % 83 < 73 ? "f" + (i + 1) : null;
+}
+function menuShown() {                           /* one colour between the menu's title and its first button */
+  if (!img || lcd.width !== 800) return false;
+  const px = new Uint32Array(img.data.buffer), a = px[31 * 800 + 672];
+  for (const y of [30, 32, 34]) for (let x = 672; x < 790; x += 6) if (px[y * 800 + x] !== a) return false;
+  return true;
+}
+lcd.addEventListener("pointermove", ev => lcd.classList.toggle("onkey", !!lcdKey(ev)));
+lcd.addEventListener("click", ev => { const k = fsEl() ? null : lcdKey(ev); if (k) { key(k); hit(document.querySelector('.fcol [data-k="' + k + '"]')); } });
+lcd.addEventListener("dblclick", ev => { if (fsEl() || !lcdKey(ev)) toggleFs(); });
 $("#fsexit").addEventListener("click", () => { if (fsEl()) toggleFs(); else if (!params.has("view")) document.body.classList.remove("view"); });
 let idleT;
 function wake() { box.classList.remove("idle"); clearTimeout(idleT); idleT = setTimeout(() => { if (fsEl() || document.body.classList.contains("view")) box.classList.add("idle"); }, 2500); }
@@ -895,7 +1035,7 @@ setStrip(stripOn);
 wake();
 
 /* ---------------------------------------------------------- side panes */
-let pane = "panel";
+let pane = "scr";
 $$(".ptabs button").forEach(b => b.addEventListener("click", () => {
   pane = b.dataset.p;
   $$(".ptabs button").forEach(x => x.classList.toggle("act", x === b));
@@ -1026,6 +1166,246 @@ setInterval(() => {
   if (pane === "gen") refreshGen();
 }, 5000);
 
+/* ------------------------------------------------------------- Screens
+ * Every screen and function of the scope, one click each. dsomod's items come
+ * from GET /api/menu (the menu.d files, as in the scope's own menus, plugins
+ * included); the scope's own views are SCPI commands; OWN says where its own
+ * functions are, and "Show" presses the keys to get there. */
+const ICON = {                                    /* 120 x 34 */
+  Spectrum: '<path d="M2 30L14 29 18 27 22 29 30 28 33 8 36 28 48 29 56 27 60 29 74 28 77 16 80 28 94 29 98 22 101 29 118 30"/>',
+  Waterfall: '<path stroke="#234b7a" stroke-width="30" d="M0 17H120"/><path stroke="#3ad0ff" stroke-width="3" d="M30 2V32"/><path stroke="#ffd54d" stroke-width="4" d="M62 2C62 12 72 20 70 32"/><path stroke="#ff6b4a" stroke-width="2.4" d="M94 2V13M94 20V32"/>',
+  Density: '<path stroke="#234b7a" stroke-width="9" d="M2 25H42Q50 25 54 12T62 5 70 12 80 25H118"/><path stroke="#ffd54d" stroke-width="3" d="M2 26H42Q50 26 54 13T62 7 70 13 80 26H118"/>',
+  Time: '<path d="M2 17Q9 4 16 17T30 17 44 17 58 17 72 17 86 17 100 17 114 17"/><path stroke="#ffd54d" d="M2 10Q60 -2 118 10"/>',
+  Peaks: '<path d="M2 30L24 29 27 10 30 29 56 28 59 15 62 28 90 29 93 20 96 29 118 30"/><path stroke="#ffd54d" d="M24 3L27 7 30 3M56 8L59 12 62 8M90 13L93 17 96 13"/>',
+  Markers: '<path d="M2 30L34 29 38 9 42 29 78 28 82 16 86 28 118 30"/><path stroke="#ffd54d" stroke-dasharray="3 3" d="M38 3V32M82 3V32M2 9H118"/>',
+  "Track Gen": '<path d="M2 10H50Q62 10 68 20T86 31H118"/><path stroke="#ffd54d" stroke-dasharray="4 3" d="M2 5H118"/>',
+  EMI: '<path stroke="#ff6b4a" d="M2 14H34L50 20H118"/><path d="M2 30L10 24 14 29 22 20 26 28 34 26 40 18 44 29 60 28 68 12 72 29 90 27 98 24 104 29 118 30"/>',
+  VSA: '<path stroke="#2b3647" d="M60 2V32M36 17H84"/><g fill="#38e5ff" stroke="none"><circle cx="47" cy="8" r="2.6"/><circle cx="73" cy="8" r="2.6"/><circle cx="47" cy="26" r="2.6"/><circle cx="73" cy="26" r="2.6"/><circle cx="49" cy="10" r="1.6"/><circle cx="71" cy="25" r="1.6"/></g>',
+  "Logic Analyzer": '<path d="M2 12H14V4H30V12H44V4H50V12H70V4H92V12H118M2 30H24V22H36V30H60V22H66V30H72V22H98V30H118"/>',
+  "Bode Plot": '<path d="M2 8H44Q62 8 74 20T116 31"/><path stroke="#ffd54d" stroke-dasharray="4 3" d="M2 6H30Q58 6 66 16T118 28"/>',
+  "Curve Tracer": '<path stroke="#2b3647" d="M50 2V32M4 24H116"/><path d="M6 25H66Q82 25 86 14L90 3"/>',
+  Harmonics: '<path stroke-width="7" stroke-linecap="butt" d="M14 32V4M32 32V24M50 32V14M68 32V28M86 32V20M104 32V29"/>',
+  Segments: '<path d="M4 22Q10 4 16 22T28 22M46 22Q52 6 58 22T70 22M88 22Q94 8 100 22T112 22"/><path stroke="#2b3647" d="M37 3V31M79 3V31"/>',
+  Logger: '<path d="M2 24L14 20 24 22 36 12 48 15 60 8 74 14 88 11 100 18 118 13"/><path stroke="#2b3647" d="M2 31H118"/>',
+  "Plugin Meas": '<path d="M36 10H50V6A5 5 0 0 1 60 6V10H74V22H78A5 5 0 0 1 78 31H74" transform="translate(6 1)"/>',
+  yt: '<path d="M2 17Q16 -8 30 17T58 17 86 17 114 17"/><path stroke="#2b3647" d="M60 2V32"/>',
+  fft: '<path stroke="#e04bff" d="M2 30L20 28 24 4 28 28 48 29 52 14 56 29 78 28 82 20 86 29 118 30"/>',
+  xy: '<ellipse cx="60" cy="17" rx="20" ry="13" transform="rotate(-18 60 17)"/><path stroke="#2b3647" d="M60 2V32M30 17H90"/>',
+  roll: '<path d="M30 17Q40 2 50 17T70 17 90 17 110 17"/><path stroke="#ffd54d" d="M22 11L14 17 22 23M14 17H4"/>',
+  zoom: '<path d="M2 8Q8 2 14 8T26 8 38 8 50 8 62 8 74 8 86 8 98 8 110 8"/><rect x="44" y="1" width="22" height="13" stroke="#ffd54d"/><path d="M2 26Q22 14 42 26T82 26 118 26"/>',
+  allmeas: '<path stroke="#f2cf1d" d="M8 7H34M8 14H30M8 21H36M8 28H28M46 7H72M46 14H70M46 21H68M46 28H74M84 7H110M84 14H106M84 21H112M84 28H104"/>',
+  dvm: '<path stroke-width="2.4" d="M34 5H46V17H34M46 17V29H34M56 5V17H68M68 5V29M78 5H90V17H78V29H90"/><circle cx="52" cy="29" r="1"/>',
+  cursor: '<path d="M2 17Q16 -8 30 17T58 17 86 17 114 17"/><path stroke="#ffd54d" stroke-dasharray="4 3" d="M38 2V32M82 2V32"/>',
+  passfail: '<path stroke="#39d98a" d="M2 8Q16 -10 30 8T58 8 86 8 114 8M2 29Q16 11 30 29T58 29 86 29 114 29"/><path d="M2 18Q16 0 30 18T58 18 86 18 114 18"/>',
+  decode: '<path d="M2 13H12V4H24V13H30V4H48V13H54V4H60V13H118"/><rect x="10" y="20" width="44" height="11" rx="3" stroke="#e04bff"/><rect x="62" y="20" width="44" height="11" rx="3" stroke="#e04bff"/>'
+};
+const SAY = {                                     /* what an item does, where its name does not say it */
+  Spectrum: "frequency spectrum", Waterfall: "spectrum over time", Density: "how often each level occurs",
+  Time: "the record the spectrum is made from", Peaks: "peak list", Markers: "marker table", "Track Gen": "frequency response with the generator",
+  EMI: "pre-compliance scan", VSA: "constellation, EVM", "Logic Analyzer": "full screen, with a USB logic analyzer",
+  "Bode Plot": "gain and phase, with the generator", "Curve Tracer": "diodes and other parts, with the generator",
+  Harmonics: "bars and THD", Segments: "many triggered records", Logger: "measurements to a CSV file", "Plugin Meas": "your plugins' measurements",
+  "Log Every": "the Logger's interval", "Quick Save": "the record to the USB stick", "Save WAV": "the record as a sound file",
+  "Wave Look": "soft, glowing or phosphor traces", Renderer: "dsomod's drawing or the scope's own", Effects: "speed or looks",
+  "On V/div": "the trigger level when the V/div changes", Qualify: "keep only captures that fit the zone or the measurement",
+  "CH1 Code": "pattern trigger", "CH2 Code": "pattern trigger", "D0-D7": "logic lanes under the traces",
+  "Arb Slot": "which memory the next two fill", "Arb Shape": "a ready-made waveform", "CH1 to Arb": "what CH1 shows becomes a waveform",
+  "USB to Arb": "a CSV file from the stick", "Bode Range": "start and stop frequency", "Curve R": "the series resistor",
+  "USB Devices": "what is plugged in", "Flash Health": "bad blocks and corrected bits", "Gen Cal": "the generator's calibration",
+  "Cal Info": "is the calibration complete", "Net Info": "addresses", "Time Sync": "set the clock from the network now",
+  "Hook Report": "what dsomod changed in the scope app", "SCPI Password": "for port 5025", "Ext Module": "a display or module on the USB port",
+  "Spec RBW": "resolution bandwidth", "Spec Source": "where the spectrum's samples come from", "Spec Meas": "channel power, OBW, ACPR…"
+};
+const MENUS = {                                   /* the menu files -> what the scope calls them, the key that opens them */
+  apps: "Utility → Apps", utility_menu: "Utility", utility_disp_menu: "Display", sr_menu: "Save/Recall", measure_all_menu: "Measure",
+  dds_menu: "Wave Gen", math_menu: "Math", math_fft_menu: "Math → FFT", acquire_menu: "Acquire", ch1_menu: "CH1", ch2_menu: "CH2"
+};
+const place = m => {
+  const k = m.replace(/\.xml$/, "");
+  return MENUS[k] || (/^trig_decode/.test(k) ? "Decode" : /^trig_/.test(k) ? "Trigger" : /^cursor/.test(k) ? "Cursor" : k.replace(/_menu$/, "").replace(/_/g, " "));
+};
+const isOnOff = u => u && u.length === 2 && u[0] === "Off" && u[1] === "On";
+/* the scope's own views: name, icon, what it is, {query: its answer when on} (null: keys), commands on, commands off */
+const ON = /^(1|ON)$/i, NO = /^(0|OFF)$/i;
+const VIEWS = [
+  ["Waves (Y-T)", "yt", "the normal screen", { ":TIMebase:MODE?": /^MAIN/i, ":TIMebase:WINDow:ENABle?": NO }, [":TIMebase:WINDow:ENABle OFF", ":TIMebase:MODE MAIN"], null],
+  ["FFT", "fft", "the scope's own, on Math", { ":MATH:OPERator?": /^FFT/i, ":MATH:DISPlay?": ON }, [":MATH:OPERator FFT", ":MATH:DISPlay ON"], [":MATH:DISPlay OFF"]],
+  ["X-Y", "xy", "CH1 against CH2", { ":TIMebase:MODE?": /^XY/i }, [":TIMebase:WINDow:ENABle OFF", ":TIMebase:MODE XY"], [":TIMebase:MODE MAIN"]],
+  ["Roll", "roll", "slow signals, without a trigger", { ":TIMebase:MODE?": /^ROLL/i }, [":TIMebase:WINDow:ENABle OFF", ":TIMebase:MODE ROLL"], [":TIMebase:MODE MAIN"]],
+  ["Zoom", "zoom", "a part of the record, enlarged", { ":TIMebase:WINDow:ENABle?": ON }, [":TIMebase:MODE MAIN", ":TIMebase:WINDow:ENABle ON"], [":TIMebase:WINDow:ENABle OFF"]],
+  ["All measurements", "allmeas", "every value of a channel", { ":MEASure:ADISplay?": ON }, [":MEASure:ADISplay ON"], [":MEASure:ADISplay OFF"]],
+  ["Cursors", "cursor", "two lines to measure with", { ":CURSor:MODE?": /^(MAN|TRAC)/i }, [":CURSor:MODE MANual"], [":CURSor:MODE OFF"]],
+  ["DVM", "dvm", "voltmeter: Measure → F3", null, ["measure", "f3"]],
+  ["Pass/Fail", "passfail", "a mask to stay in: Utility → F4", null, ["utility", "f4"]],
+  ["UART decode", "decode", "and trigger", { ":TRIGger:MODE?": /^UART/i }, [":TRIGger:MODE UART"], [":TRIGger:MODE EDGE"]],
+  ["LIN decode", "decode", "and trigger", { ":TRIGger:MODE?": /^LIN/i }, [":TRIGger:MODE LIN"], [":TRIGger:MODE EDGE"]],
+  ["CAN decode", "decode", "and trigger", { ":TRIGger:MODE?": /^CAN/i }, [":TRIGger:MODE CAN"], [":TRIGger:MODE EDGE"]],
+  ["SPI decode", "decode", "and trigger", { ":TRIGger:MODE?": /^SPI/i }, [":TRIGger:MODE SPI"], [":TRIGger:MODE EDGE"]],
+  ["I²C decode", "decode", "and trigger", { ":TRIGger:MODE?": /^IIC/i }, [":TRIGger:MODE IIC"], [":TRIGger:MODE EDGE"]]
+];
+/* the scope's own functions (phoenix 20250418): key, page, what, other words for it */
+const OWN = [["ch1", "CH1", 1, "Coupling", "AC DC GND"], ["ch1", "CH1", 1, "BW 20M", "bandwidth limit filter"], ["ch1", "CH1", 1, "Div", "fine coarse volts"],
+  ["ch1", "CH1", 1, "Probe", "attenuation x10 x1"], ["ch1", "CH1", 1, "Invert", ""],
+  ["trigger", "Trigger", 1, "Type", "edge pulse video slope overtime window pattern interval under amp runt"], ["trigger", "Trigger", 1, "Source", "ext"],
+  ["trigger", "Trigger", 1, "Slope", "rising falling"], ["trigger", "Trigger", 1, "Mode", "auto normal sweep"], ["trigger", "Trigger", 1, "50%", "level middle"], ["trigger", "Trigger", 2, "Holdoff", ""],
+  ["display", "Display", 1, "Type", "vectors dots"], ["display", "Display", 1, "Intensity", "wave brightness"], ["display", "Display", 1, "Grid", ""],
+  ["display", "Display", 1, "Graticule", "grid brightness"], ["display", "Display", 1, "Brightness", "backlight"], ["display", "Display", 2, "Persist", "persistence"],
+  ["save", "Save/Recall", 1, "Save", "setup waveform reference csv"], ["save", "Save/Recall", 1, "Recall", "setup waveform reference"],
+  ["decode", "Decode", 1, "Type", "UART LIN CAN SPI IIC I2C RS232 serial"], ["decode", "Decode", 1, "Baud Rate", ""],
+  ["math", "Math", 1, "Operator", "add subtract multiply divide FFT"], ["math", "Math", 1, "Scale", ""], ["math", "Math", 1, "Offset", ""],
+  ["horizontal", "Horizontal", 1, "Mode", "YT XY roll"],
+  ["acquire", "Acquire", 1, "Acq Type", "real time equivalent"], ["acquire", "Acquire", 1, "Acq Mode", "normal average peak HR high resolution"],
+  ["acquire", "Acquire", 1, "Average Count", ""], ["acquire", "Acquire", 1, "Mem Depth", "memory record length points"],
+  ["measure", "Measure", 1, "Type", "frequency period rise time duty"], ["measure", "Measure", 1, "DVM", "voltmeter"], ["measure", "Measure", 1, "Statistics", "min max average"],
+  ["measure", "Measure", 1, "Clear All", ""], ["measure", "Measure", 2, "All Measure", "table"], ["measure", "Measure", 2, "Settings", "threshold"], ["measure", "Measure", 2, "Gate", "range between cursors"],
+  ["cursor", "Cursor", 1, "Mode", "manual track off"],
+  ["wavegen", "Wave Gen", 1, "Wave", "generator sine square ramp noise exp DC arb", 1], ["wavegen", "Wave Gen", 1, "Frequency", "generator", 1], ["wavegen", "Wave Gen", 1, "Amplitude", "generator", 1],
+  ["wavegen", "Wave Gen", 1, "Offset", "generator", 1], ["wavegen", "Wave Gen", 2, "Duty", "generator", 1], ["wavegen", "Wave Gen", 2, "Impedance", "generator 50 ohm high Z", 1], ["key25", "Burst", 1, "Burst", "generator", 1],
+  ["utility", "Utility", 1, "Language", "türkçe deutsch english dil sprache"], ["utility", "Utility", 1, "Sound", "beep key tone"], ["utility", "Utility", 1, "Update", "firmware upk"],
+  ["utility", "Utility", 1, "Pass/Fail", "mask"], ["utility", "Utility", 1, "System Info", "version serial"], ["utility", "Utility", 2, "Calibrate", "self calibration"],
+  ["utility", "Utility", 2, "FrontPanel Selftest", "key test"], ["utility", "Utility", 2, "Legal Information", "license"]];
+const SC = { items: [], views: {}, t: 0, busy: false, key: "", errs: 0 };
+/* one entry for an item that several menus have */
+function scMerge(list) {
+  const by = new Map();
+  for (const i of list) {
+    const k = i.text + "|" + (i.units || []).join() + "|" + (i.feature || ""), p = place(i.menu), o = by.get(k);
+    if (o) { if (!o.places.includes(p)) o.places.push(p); } else by.set(k, Object.assign({ places: [p] }, i));
+  }
+  return [...by.values()];
+}
+const scFind = t => SC.items.find(i => i.text === t);
+async function scRun(i, u) {                      /* a menu item, as the scope's own menu runs it */
+  if (i.off) {
+    if (!confirm(i.feature + " is an experimental feature, and it is off. Turn it on?")) return;
+    const a = await (await post("/api/features", "name=" + encodeURIComponent(i.feature) + "&on=1")).json();
+    loadFeatures(); i.off = false;
+    toast(a.msg || "on");
+  }
+  const r = await (await post("/api/menu", "menu=" + encodeURIComponent(i.menu) + "&text=" + encodeURIComponent(i.text) + (u === undefined ? "" : "&u=" + u))).json();
+  if (r.msg) toast(r.msg);
+}
+async function scViews() {                        /* which of the scope's own views is on */
+  if (!scpiOK) return;
+  const q = [...new Set(VIEWS.flatMap(v => Object.keys(v[3] || {})))], a = await scpiBatch(q);
+  SC.views = {}; q.forEach((c, i) => { SC.views[c] = a[i]; });
+}
+async function scLoad(force) {
+  if (SC.busy || document.hidden || gated) return;
+  SC.busy = true;
+  try {
+    const r = await fetch("/api/menu", { cache: "no-store" });
+    if (!authGone(r) && r.ok) { SC.items = scMerge((await r.json()).items); SC.t = Date.now(); }
+    await scViews();
+    scDraw(force);
+  } catch (e) { /* the next one */ }
+  SC.busy = false;
+}
+/* what a click did shows a moment later, some screens need a few seconds */
+function scSoon() { setTimeout(scLoad, 500); setTimeout(scLoad, 3500); setTimeout(pollRun, 700); }
+async function scDo(el, f) {
+  el.classList.add("busy");
+  try { await f(); } catch (e) { toast(e.message); }
+  el.classList.remove("busy"); scSoon();
+}
+const scHit = (q, ...t) => !q.length || q.every(w => t.join(" ").toLowerCase().includes(w));
+function scTile(name, icon, note, on, warn, act) {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "tile" + (on ? " on" : ""); b.setAttribute("aria-pressed", !!on);
+  b.innerHTML = (ICON[icon] ? '<svg viewBox="0 0 120 34" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + ICON[icon] + "</svg>" : "") +
+    "<b>" + esc(name) + "</b><small>" + esc(note) + (warn ? ' <span class="x">' + esc(warn) + "</span>" : "") + "</small>";
+  b.addEventListener("click", () => scDo(b, act));
+  return b;
+}
+function scItem(i) {                              /* a line with a choice, a switch or a button */
+  const d = document.createElement("div"); d.className = "it";
+  d.innerHTML = "<div><b>" + esc(i.text) + "</b><small>" + esc(i.places.join(", ")) + (SAY[i.text] ? ": " + esc(SAY[i.text]) : "") +
+    (i.off ? ' <span class="x">experimental, off</span>' : "") + "</small></div>";
+  let c;
+  if (isOnOff(i.units)) {
+    c = document.createElement("button"); c.type = "button"; c.className = "tog" + (i.unit === 1 ? " on" : "");
+    c.addEventListener("click", () => scDo(d, () => scRun(i, i.unit === 1 ? 0 : 1)));
+  } else if (i.units) {
+    c = document.createElement("select"); optList(c, i.units.map((u, k) => [k, u]));
+    c.value = i.unit;
+    c.addEventListener("change", () => scDo(d, () => scRun(i, c.value)));
+  } else {
+    c = document.createElement("button"); c.type = "button"; c.className = "btn sm"; c.textContent = /^(Save|Quick)/.test(i.text) ? "Save" : "Run";
+    c.addEventListener("click", () => scDo(d, () => scStops(i) && !confirm(i.text + " takes the whole screen of the scope: the scope app stops until you leave it there (Menu key). Open it?") ? 0 : scRun(i)));
+  }
+  c.setAttribute("aria-label", i.text); d.appendChild(c);
+  return d;
+}
+const scStops = i => i.text === "Logic Analyzer" || i.text === "dsomod";   /* own full screens */
+function scOwn(o) {                               /* one of the scope's own functions: show it on the scope */
+  const d = document.createElement("div"); d.className = "it";
+  d.innerHTML = "<div><b>" + esc(o[3]) + "</b><small>" + esc(o[1]) + " menu" + (o[2] > 1 ? ", page " + o[2] : "") + "</small></div>";
+  const c = document.createElement("button"); c.type = "button"; c.className = "btn sm"; c.textContent = "Show";
+  c.addEventListener("click", () => { key(o[0]); if (o[2] > 1) key("page", o[2] - 1); window.scrollTo({ top: 0, behavior: "smooth" }); toast(o[3] + ": in the menu on the screen"); });
+  d.appendChild(c); return d;
+}
+function scDraw(force) {
+  const root = $("#scards"), q = $("#sfind").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const k = JSON.stringify([SC.items.map(i => [i.text, i.unit, i.off]), SC.views, q, isD]);
+  if (!force && (k === SC.key || root.contains(document.activeElement) && document.activeElement.tagName === "SELECT")) return;
+  const had = root.contains(document.activeElement) ? [...root.querySelectorAll("button,select")].indexOf(document.activeElement) : -1;
+  SC.key = k; root.innerHTML = "";
+  const group = (t, note, cls, els) => {
+    if (!els.length) return;
+    const g = document.createElement("div"); g.className = "sgrp";
+    g.innerHTML = "<h3>" + esc(t) + (note ? '<span class="note">' + esc(note) + "</span>" : "") + '</h3><div class="' + cls + '"></div>';
+    g.lastChild.append(...els); root.appendChild(g);
+  };
+  const used = new Set(["Spec Screen"]), exp = i => i.off ? "experimental, off" : i.feature ? "experimental" : "";
+  const spec = scFind("Spec Screen");
+  if (spec) {
+    ["Spectrum", "Spec App", "Spec View"].forEach(t => used.add(t));
+    group("Spectrum analyzer", spec.off ? "experimental, off: a click turns it on" : "experimental; a click on the one that is on closes it", "tiles", spec.units.map((u, n) => [u, n]).slice(1)
+      .filter(([u]) => scHit(q, u, SAY[u] || "", "spectrum analyzer"))
+      .map(([u, n]) => scTile(u, u, SAY[u] || "", !spec.off && spec.unit === n, "", () => scRun(spec, spec.unit === n ? 0 : n))));
+  }
+  const ins = [];
+  for (const t of ["Logic Analyzer", "Bode Plot", "Curve Tracer", "Harmonics", "Segments", "Logger", "Plugin Meas"]) {
+    const i = scFind(t);
+    if (!i) continue;
+    if (!i.units || isOnOff(i.units)) used.add(t);
+    if (!isD && (t === "Bode Plot" || t === "Curve Tracer")) { used.add(t); continue; }
+    if (!scHit(q, t, SAY[t] || "", i.places.join(" "))) continue;
+    const on = !i.off && i.unit > 0;
+    ins.push(scTile(t, t, SAY[t] || "", on, exp(i), () => scStops(i) && !confirm(t + " takes the whole screen of the scope: the scope app stops until you leave it there (Menu key). Open it?") ? 0 :
+      scRun(i, i.units ? (on ? 0 : 1) : undefined)));
+  }
+  group("Instruments", "", "tiles", ins);
+  group("The scope's own screens", "", "tiles", VIEWS.filter(v => scHit(q, v[0], v[2], v[1], v[1] === "decode" ? "i2c iic serial bus protocol rs232" : "")).map(([n, ic, say, st, on, off]) => {
+    const is = !!st && Object.entries(st).every(([c, re]) => re.test(SC.views[c] || ""));
+    return scTile(n, ic, say, is, "", async () => {
+      if (!st) { for (const x of on) key(x); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+      const cmds = is && off ? off : on;
+      for (const c of cmds) await scpi(c);
+    });
+  }));
+  const rest = SC.items.filter(i => !used.has(i.text) && (isD || !i.places.every(p => p === "Wave Gen")) &&
+    scHit(q, i.text, SAY[i.text] || "", i.places.join(" "), (i.units || []).join(" "), i.feature || ""));
+  const by = {};
+  for (const i of rest) {
+    const p = i.places[0] === "Utility → Apps" && i.places[1] || i.places[0];
+    const g = i.src && !/^(6\d|7[0-4])-/.test(i.src) ? "Plugins and your own items" : /^Spec |^Save S|^Track /.test(i.text) ? "Spectrum analyzer settings" : p === "Utility" || p === "Utility → Apps" ? "System" : p;
+    (by[g] = by[g] || []).push(i);
+  }
+  const order = ["Display", "Trigger", "Decode", "Measure", "Math", "Acquire", "Wave Gen", "Save/Recall", "Spectrum analyzer settings", "Plugins and your own items", "System"];
+  Object.keys(by).sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99)).forEach(g => group(g, "", "items", by[g].map(scItem)));
+  if (q.length) group("In the scope's own menus", "Show opens the menu on the scope", "items",
+    OWN.filter(o => (isD || !o[5]) && scHit(q, o[3], o[1], o[4])).map(scOwn));
+  if (!root.children.length) root.innerHTML = '<p class="note">' + (SC.t ? "Nothing has that name. Try another word, or the menus on the scope." : "Reading the scope's menus…") + "</p>";
+  if (had >= 0) { const n = root.querySelectorAll("button,select")[had]; if (n) n.focus({ preventScroll: true }); }
+}
+$("#sfind").addEventListener("input", () => scDraw(true));
+$("#sfind").addEventListener("keydown", e => { if (e.key === "Escape") { e.target.value = ""; scDraw(true); } });
+setInterval(() => {
+  if (pane !== "scr" || document.hidden || fsEl() || document.body.classList.contains("view") || !$("#scope").classList.contains("act")) return;
+  if (Date.now() - SC.t > (SC.t ? 10000 : 2000)) scLoad();
+}, 1000);
+
 /* measurements: phoenix's names for :MEASure:CHANnel<n>:ITEM?, in its order
  * (the bit of an item in /api/meas?m= is its index here) */
 const PHX = ["FREQuency", "PERIod", "VAVG", "VMAX", "VMIN", "VPP", "VTOP", "VMID", "VBASE", "VAMP", "RMS", "OVERshoot",
@@ -1099,7 +1479,10 @@ async function pollRun() {
   if (!scpiOK || document.hidden || runBusy) return;
   runBusy = true;
   try {
-    const [run, trig, c1, c2] = await scpiBatch(["RUNning?", ":TRIGger:STATus?", ":CHANnel1:DISPlay?", ":CHANnel2:DISPlay?"]);
+    const [run, trig, c1, c2, gen] = await scpiBatch(["RUNning?", ":TRIGger:STATus?", ":CHANnel1:DISPlay?", ":CHANnel2:DISPlay?"].concat(isD ? [":DDS:SWITch?"] : []));
+    const isOn = v => !!v && /^(1|ON)$/i.test(v), lit = (id, v) => $(id).classList.toggle("lit", v);
+    lit("#kch1", isOn(c1)); lit("#kch2", isOn(c2)); lit("#kgen", isOn(gen)); lit("#krun", run !== null);
+    $("#krun").classList.toggle("halt", run !== null && !isOn(run));
     if (c1 !== null && c2 !== null) {
       const on = { 1: /^(1|ON)$/i.test(c1), 2: /^(1|ON)$/i.test(c2) };
       if (on[1] !== chOn[1] || on[2] !== chOn[2]) { chOn = on; renderMeas(); }
@@ -1587,6 +1970,9 @@ async function loadStatus() {
     isD = !s.model || /D/i.test(s.model.replace(/^DSO/i, ""));
     $("#gentab").hidden = !isD;
     $("#arbtab").hidden = !isD;
+    $("#bmodel").textContent = s.model || "scope";
+    ["#kgen", "#kburst", "#lburst", "#genfr"].forEach(q => $(q).hidden = !isD);
+    $("#lext").textContent = isD ? "Ext trig/Gen out" : "Ext trig";
     if (!built || was !== scpiOK) {
       built = true;
       if (scpiOK) { buildPane(SETTINGS, $("#setbody"), ctls.set = []); buildPane(GEN, $("#genbody"), ctls.gen = []); }

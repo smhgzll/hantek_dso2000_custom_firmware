@@ -12,9 +12,8 @@
  * Keys:   written to the front panel's evdev node like the panel driver
  *         reports them (1 press / 0 release); phoenix, the dsomod menu and the
  *         hotkey watcher all read them from there. Knob detents are sent as a
- *         press + release. Queued keys go out 250 ms apart: phoenix drops a
- *         detent that follows the previous one within ~100 ms, and input
- *         that arrives while it switches the time base.
+ *         press + release. Queued keys wait for each other (KNOB_GAP_MS,
+ *         KEY_GAP_MS); pkey.c in nograb.so keeps phoenix from losing any.
  * SCPI:   POST /api/scpi (c=COMMAND: the raw answer) and /api/scpi/batch
  *         (text, one command per line: JSON {"a":[answer|null,...]}) run
  *         commands in phoenix's own SCPI parser through nograb.so (pscpi.c,
@@ -36,6 +35,8 @@
  *         (a wave from the page's Arb tab into ARBn; arb.c writes it).
  * Logic:  GET /api/la (the FX2 analyzers, rates) and POST /api/la (one
  *         capture with la.c, sent as runs; the page's Logic tab).
+ * Menu:   GET /api/menu (dsomod's and the plugins' items in phoenix's menus)
+ *         and POST /api/menu (runs one), both in a child: the page's Screens.
  * Spectrum: GET /api/spec (spec_json: settings, keys, last results), POST
  *         /api/spec (key=KEY&value=VALUE: spec_post, in a child: it may start
  *         the job), GET /api/spec/trace (the job's trace file, "DSPT").
@@ -66,6 +67,7 @@
  */
 #include "dsomod.h"
 #include "clock.h"
+#include "menud.h"
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
@@ -101,7 +103,8 @@
 #define SCPI_TCP_LINE 4096
 #define REQ_MAX     16384             /* a request, headers and body (an Arb slot: 11 KB) */
 #define IDLE_MS     30000
-#define KNOB_GAP_MS 250
+#define KNOB_GAP_MS 60                /* between a knob's steps: phoenix gets them all (pkey.c) */
+#define KEY_GAP_MS  120               /* after a key's release */
 #define KEY_DOWN_MS 60
 
 /* ------------------------------------------------------------ front panel */
@@ -181,12 +184,13 @@ static int key_queue(int code, int n, int hold_ms)
 {
     int knob = code >= PANEL_KNOB_FIRST;
     long long t = now_ms();
-    if (g_kq_n && g_kq_tail + KNOB_GAP_MS > t) t = g_kq_tail + KNOB_GAP_MS;
+    int gap = knob ? KNOB_GAP_MS : KEY_GAP_MS;
+    if (g_kq_n && g_kq_tail + gap > t) t = g_kq_tail + gap;
     if (g_kq_n + 2 * n > KQ) return -1;
     for (int i = 0; i < n; i++) {
         kq_push(t, code, 1);
         kq_push(t + (hold_ms > 0 ? hold_ms : knob ? 20 : KEY_DOWN_MS), code, 0);
-        t = g_kq_tail + KNOB_GAP_MS;
+        t = g_kq_tail + gap;
     }
     return 0;
 }
@@ -1050,14 +1054,19 @@ static void api_clock_get(client_t *c)
     reply_json(c, &s);
 }
 
-/* run a command, its first line of output in out; its exit code, -1: not run */
-static int run_line(const char *const argv[], char *out, size_t n)
+/* run a command, its output in out; its exit code, -1: not run */
+static int run_out(const char *const argv[], char *out, size_t n)
 {
     int p[2], st = -1;
     out[0] = 0;
     if (pipe(p)) return -1;
     pid_t k = fork();
-    if (k == 0) { dup2(p[1], 1); dup2(p[1], 2); close(p[0]); close(p[1]); execv(argv[0], (char *const *)argv); _exit(127); }
+    if (k == 0) {
+        dup2(p[1], 1); dup2(p[1], 2);
+        for (int fd = 3; fd < 256; fd++) close(fd);        /* it may start a job that stays: not with this connection */
+        execv(argv[0], (char *const *)argv);
+        _exit(127);
+    }
     close(p[1]);
     size_t got = 0;
     ssize_t r;
@@ -1066,9 +1075,16 @@ static int run_line(const char *const argv[], char *out, size_t n)
         if (got + 1 < n) got += (size_t)r;
     close(p[0]);
     out[got] = 0;
-    out[strcspn(out, "\n")] = 0;
     if (k < 0 || waitpid(k, &st, 0) != k) return -1;
     return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+/* only the first line of it */
+static int run_line(const char *const argv[], char *out, size_t n)
+{
+    int rc = run_out(argv, out, n);
+    out[strcspn(out, "\n")] = 0;
+    return rc;
 }
 
 static void api_clock_set(client_t *c, char *body)
@@ -1091,6 +1107,89 @@ static void api_clock_set(client_t *c, char *body)
     if (rc) { strncat(msg, "\n", sizeof msg - strlen(msg) - 1); reply_text(c, 409, "Conflict", msg); return; }
     sbuf_t s = {0};
     sb_add(&s, "{\"msg\":"); sb_str(&s, msg); sb_add(&s, "}");
+    reply_json(c, &s);
+}
+
+/* dsomod's and the plugins' items in phoenix's menus (menud.h), for the
+ * page's Screens: the same files, commands and choices as on the scope.
+ *   GET /api/menu                        {"items": [{"menu", "text", "type", "feature", "off",
+ *                                         "units", "unit"}]}
+ *   POST menu=MENU&text=TEXT[&u=CHOICE]  runs the item -> {"msg", "unit"}; 409: it refused
+ * Both run in a child, so the static data here starts empty each time. */
+static sbuf_t g_mjs;
+static int g_mn;
+
+static void menu_log(const char *fmt, ...) { (void)fmt; }          /* menuext.c logs the same files */
+
+static void menu_json(const struct ext_item *it)
+{
+    if (it->type == T_APPS) return;
+    sb_add(&g_mjs, "%s{\"menu\":", g_mn++ ? "," : ""); sb_str(&g_mjs, it->menu);
+    sb_add(&g_mjs, ",\"text\":"); sb_str(&g_mjs, it->text);
+    sb_add(&g_mjs, ",\"src\":"); sb_str(&g_mjs, it->src);
+    sb_add(&g_mjs, ",\"type\":\"%s\"", it->type == T_CHOOSE ? "choose" : "button");
+    if (it->feature[0]) { sb_add(&g_mjs, ",\"feature\":"); sb_str(&g_mjs, it->feature); sb_add(&g_mjs, ",\"off\":%s", it->off ? "true" : "false"); }
+    if (it->type == T_CHOOSE) {
+        sb_add(&g_mjs, ",\"units\":[");
+        for (int u = 0; u < it->nunits; u++) { if (u) sb_add(&g_mjs, ","); sb_str(&g_mjs, it->units[u]); }
+        sb_add(&g_mjs, "],\"unit\":%d", md_unit(it));
+    }
+    sb_add(&g_mjs, "}");
+}
+
+static void api_menu_get(client_t *c, char *query)
+{
+    (void)query;
+    sb_add(&g_mjs, "{\"items\":[");
+    md_load(menu_json, menu_log);
+    sb_add(&g_mjs, "]}");
+    reply_json(c, &g_mjs);
+}
+
+static struct { const char *menu, *text; int u, done, rc, unit; char feature[24], msg[500]; } g_mr;
+
+static void menu_run(const struct ext_item *it)
+{
+    if (g_mr.done == 1 || it->type == T_APPS || strcmp(it->menu, g_mr.menu) || strcmp(it->text, g_mr.text)) return;
+    if (it->off) { g_mr.done = 2; snprintf(g_mr.feature, sizeof g_mr.feature, "%s", it->feature); return; }
+    if (it->type == T_CHOOSE && (g_mr.u < 0 || g_mr.u >= it->nunits)) { g_mr.done = 3; return; }
+    char line[256], val[24], *argv[MAX_ARGS + 1];
+    snprintf(val, sizeof val, "%s", it->type == T_CHOOSE ? md_value(it, g_mr.u) : "");
+    g_mr.done = 1;
+    if (!md_argv(it, val, line, argv)) { g_mr.rc = -1; return; }
+    g_mr.rc = run_out((const char *const *)argv, g_mr.msg, sizeof g_mr.msg);
+    g_mr.unit = it->type == T_CHOOSE ? md_unit(it) : -1;
+}
+
+static void api_menu_run(client_t *c, char *body)
+{
+    char menu[48], text[32], u[8] = "-1";
+    if (!form_get(body, "menu", menu, sizeof menu) || !form_get(body, "text", text, sizeof text)) {
+        reply_text(c, 400, "Bad Request", "menu=MENU&text=TEXT[&u=CHOICE] (GET /api/menu lists them)\n");
+        return;
+    }
+    form_get(body, "u", u, sizeof u);
+    g_mr.menu = menu; g_mr.text = text; g_mr.u = atoi(u);
+    alarm(30);                                  /* an item that hangs: the connection closes */
+    md_load(menu_run, menu_log);
+    if (!g_mr.done) { reply_text(c, 404, "Not Found", "no such item (GET /api/menu lists them)\n"); return; }
+    if (g_mr.done == 2) {
+        char m[96];
+        snprintf(m, sizeof m, "the experimental feature %s is off\n", g_mr.feature);
+        reply_text(c, 409, "Conflict", m);
+        return;
+    }
+    if (g_mr.done == 3) { reply_text(c, 400, "Bad Request", "u=CHOICE: 0 is the item's first choice\n"); return; }
+    size_t n = strlen(g_mr.msg);
+    while (n && g_mr.msg[n - 1] == '\n') g_mr.msg[--n] = 0;
+    if (g_mr.rc) {
+        char m[540];
+        snprintf(m, sizeof m, "%s\n", n ? g_mr.msg : "the command failed");
+        reply_text(c, 409, "Conflict", m);
+        return;
+    }
+    sbuf_t s = {0};
+    sb_add(&s, "{\"msg\":"); sb_str(&s, g_mr.msg); sb_add(&s, ",\"unit\":%d}", g_mr.unit);
     reply_json(c, &s);
 }
 
@@ -2028,6 +2127,8 @@ static void handle(client_t *c, char *hend, int blen)
     else if (get && !strcmp(path, "/api/la")) api_la_get(c);
     else if (get && !strcmp(path, "/api/features")) api_features_get(c);
     else if (post && !strcmp(path, "/api/features")) api_features_set(c, body);
+    else if (get && !strcmp(path, "/api/menu")) in_child(c, api_menu_get, query);
+    else if (post && !strcmp(path, "/api/menu")) in_child(c, api_menu_run, body);
     else if (get && !strcmp(path, "/api/clock")) api_clock_get(c);
     else if (post && !strcmp(path, "/api/clock")) in_child(c, api_clock_set, body);
     else if (get && !strcmp(path, "/api/seg")) api_seg_get(c);

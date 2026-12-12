@@ -315,16 +315,23 @@ Every other key, and every menu, stays phoenix's.
 
 ## Menus
 
-`mods/60-dsomod/rootfs/usr/share/dsomod/menu.d/64-spectrum.menu` holds every item, all with
-`feature = SPECTRUM`:
+`mods/60-dsomod/rootfs/usr/share/dsomod/menu.d/64-spectrum.menu` holds the items, all with
+`feature = SPECTRUM`; Apps > Spec Screen and Apps > Spectrum are in `60-dsomod.menu`, so
+that they come first in Apps:
 
-* Apps > Spectrum; Math > Spectrum (both Math menus);
+* Math > Spec Screen; Math > Spectrum (both Math menus);
 * Math (FFT) > Spec App, Spec View;
 * Acquire > Spec RBW, Spec Window, Spec Average, Spec Source;
 * Measure > Spec Meas, Spec Peak, Spec Next Peak, Spec Unit;
 * Display > Spec Palette, Spec Persist, Spec Pers Inf, Spec Auto Scale;
 * Wave Gen > Track Gen Sweep, Track Gen Thru, Track Gen Stop;
 * Save/Recall > Save Spectrum, Save SigMF.
+
+Spec Screen is one setting for the app and the view together: `dsomod spectrum set
+SCREEN waterfall` (off, spectrum, waterfall, density, time, peaks, markers, tg, emi, vsa)
+turns the analyzer on, on CH1 if no channel was chosen, and opens that screen. The state
+file has the current one in the line `SCREEN=`, which is worked out from the other settings
+when the file is written and ignored when it is read.
 
 They only write the state file or queue an action, so they return at once and never use
 SCPI ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#what-the-command-must-do)).

@@ -91,6 +91,32 @@ feature = EXT
 # Apps (Utility > Apps): every item with "menu = apps", from any .menu file,
 # in load order; Return comes last by itself. The same commands and state
 # files as the items in the other menus, so both always show the same setting.
+# Every screen dsomod adds can be opened from here.
+#
+# Spec Screen: the spectrum analyzer's screens (64-spectrum.menu), from Off on CH1
+item
+menu = apps
+type = choose
+text = Spec Screen
+units = Off,Spectrum,Waterfall,Density,Time,Peaks,Markers,Track Gen,EMI,VSA
+values = off,spectrum,waterfall,density,time,peaks,markers,tg,emi,vsa
+state = /tmp/dsomod-spec.state SCREEN
+default = off
+exec = /usr/bin/dsomod spectrum set SCREEN {}
+feature = SPECTRUM
+
+# Apps > Spectrum: the analyzer on CH1, CH2 or both
+item
+menu = apps
+type = choose
+text = Spectrum
+units = Off,CH1,CH2,Both
+values = 0,1,2,3
+state = /tmp/dsomod-spec.state MODE
+default = 0
+exec = /usr/bin/dsomod spectrum set MODE {}
+feature = SPECTRUM
+
 item
 menu = apps
 type = button
@@ -116,6 +142,28 @@ values = 0,1,2
 state = /tmp/dsomod-harm.state SOURCE
 default = 0
 exec = /usr/bin/dsomod native harmonics {}
+
+item
+menu = apps
+type = choose
+text = Curve Tracer
+units = Off,On
+values = 0,1
+state = /tmp/dsomod-curve.state SHOWN
+default = 0
+exec = /usr/bin/dsomod native curve {}
+feature = CURVE
+
+item
+menu = apps
+type = choose
+text = Segments
+units = Off,10,50,100,500
+values = 0,10,50,100,500
+state = /tmp/dsomod-seg.state SHOWN
+default = 0
+exec = /usr/bin/dsomod native segments {}
+feature = SEGMENTS
 
 item
 menu = apps

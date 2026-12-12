@@ -6,16 +6,18 @@
 # use SCPI. While the spectrum is shown, the knobs set span, centre and
 # level (the job takes them); phoenix's menus stay phoenix's.
 
-# Apps > Spectrum: the analyzer on CH1, CH2 or both
+# Math > Spec Screen: every screen of the analyzer in one item; from Off it
+# starts on CH1 (SCREEN stands for MODE, APP and VIEW). Apps has it too
+# (60-dsomod.menu)
 item
-menu = apps
+menu = math_menu.xml
 type = choose
-text = Spectrum
-units = Off,CH1,CH2,Both
-values = 0,1,2,3
-state = /tmp/dsomod-spec.state MODE
-default = 0
-exec = /usr/bin/dsomod spectrum set MODE {}
+text = Spec Screen
+units = Off,Spectrum,Waterfall,Density,Time,Peaks,Markers,Track Gen,EMI,VSA
+values = off,spectrum,waterfall,density,time,peaks,markers,tg,emi,vsa
+state = /tmp/dsomod-spec.state SCREEN
+default = off
+exec = /usr/bin/dsomod spectrum set SCREEN {}
 feature = SPECTRUM
 
 # Math > Spectrum, in both Math menus (Operator + - x / and FFT)

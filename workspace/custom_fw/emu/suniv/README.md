@@ -161,8 +161,9 @@ found with phoenix's Help screens.
 | 37-52 | `ch1pos±`, `ch2pos±`, `hpos±`, `level±`, `multi±` (V0), `ch1scale±`, `ch2scale±`, `tbase±` | knobs; `+` = clockwise (odd codes: 37, 39 … 45 = `multi+`), `-` = counterclockwise (even codes) | `[ ]`, `, .`, Home/End, Del/Ins, ←↑ / →↓, `- =`, `; '`, PgUp/PgDn |
 
 The `+` direction: `tbase+` 500us → 200us, `ch1scale-` 5V → 10V (clockwise = finer scale).
-Phoenix ignores a knob step that comes within ~100 ms of the previous one. So the script sends steps
-250 ms apart.
+Hantek's phoenix loses knob steps that come while its screen stands still. dsomod's key hook
+(`pkey.c`) hands over every step; the script still sends them 250 ms apart, which also suits a guest
+without dsomod.
 
 From a script:
 

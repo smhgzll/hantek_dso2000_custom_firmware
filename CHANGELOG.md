@@ -22,6 +22,12 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   Clock), which gives the scope your computer's zone if none is set; a DS3231 or DS1307
   module on the scope's I2C bus is found by itself, read at start and set with the clock.
   `dsomod clock`, `/api/clock`. See [docs/CLOCK.md](docs/CLOCK.md).
+* **Web page, Scope tab**: drawn like the scope's front panel, with working knobs and keys
+  in their real places. Its **Screens** panel opens every screen and function with one
+  click and has a search. Also: `GET`/`POST /api/menu`, the menu items dsomod and plugins
+  add ([docs/WEB_API.md](docs/WEB_API.md#menu-items-apimenu)).
+* Spectrum analyzer: **Spec Screen** (Utility → Apps, Math) opens any of its nine screens
+  in one step.
 
 ### Changed
 
@@ -31,6 +37,9 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   settings the scope was and is as fast as with Hantek's firmware. Both were measured in
   the emulator only. See
   [docs/BENCHMARKS.md](docs/BENCHMARKS.md#is-dsomod-slower-than-hanteks-firmware-emulator-2026-12-12).
+* The web page's knobs turn about four times as fast (60 ms a step, was 250 ms).
+* Utility → Apps also has Spec Screen, Curve Tracer and Segments while those features are
+  on, the spectrum screens first.
 * Web page, Live screen: about 8 pictures a second instead of 4.6, with two thirds of the
   CPU time (emulator, instruction-counted, wired).
 

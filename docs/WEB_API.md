@@ -55,6 +55,7 @@ tested on a real scope.**
 | `GET`, `POST /api/colors` | the display colours (Tools → Display colors) |
 | `GET`, `POST /api/clock` | the scope's clock: time, time zone, time server, RTC module ([below](#clock-apiclock)) |
 | `GET`, `POST /api/features` | the experimental features ([below](#experimental-features-apifeatures)) |
+| `GET`, `POST /api/menu` | the items dsomod and its plugins add to the scope's menus: list, run one ([below](#menu-items-apimenu)) |
 | `GET`, `POST /api/plugins` | the plugins: list, upload, install, on/off, remove ([below](#plugins-apiplugins)) |
 | `GET /plugins/NAME/PATH` | a file of a plugin's `www/` folder ([below](#plugins-apiplugins)) |
 | `POST /api/restart` | restart phoenix (about 10 s) |
@@ -338,6 +339,40 @@ text when it did not work:
 missing `on` gives `400`; a settings file that cannot be written, `503`. The scope's menus
 change at phoenix's next start (`POST /api/restart`); the web page shows or hides the
 feature's panels at once.
+
+## Menu items: /api/menu
+
+Every item dsomod, a plugin or your own `.menu` file adds to the scope's side menus
+([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#adding-an-item)). The web page's
+Screens panel is made from it. The same reader (`menud.h`) serves the menus and this
+request, so both always have the same items.
+
+`GET /api/menu`:
+
+```json
+{"items": [
+  {"menu": "apps", "text": "Spec Screen", "src": "60-dsomod.menu", "type": "choose",
+   "feature": "SPECTRUM", "off": false, "units": ["Off", "Spectrum", "Waterfall"], "unit": 0},
+  {"menu": "utility_menu.xml", "text": "USB Devices", "src": "60-dsomod.menu", "type": "button"}]}
+```
+
+* `menu`: the menu file the item is in, or `apps` (Utility → Apps). An item in several
+  menus is listed once for each.
+* `units`, `unit`: the choices of a `choose` item and the one its state file says now,
+  counted from 0.
+* `feature`, `off`: the experimental feature it belongs to, and whether that is off. Such
+  an item is not in the scope's menus.
+
+`POST /api/menu` with `menu=MENU&text=TEXT`, and `u=N` (the choice) for a `choose` item,
+runs the item's command as the scope's menu does, and answers `{"msg": "...", "unit": N}`:
+the message the scope would show, and the choice it has now. Errors: `404` no such item,
+`400` no such choice, `409` the feature is off, or the command refused, with its reason. A
+`button` that opens a full screen (Logic Analyzer, dsomod) stops phoenix until somebody
+leaves it on the scope.
+
+```sh
+curl -u admin:PASSWORD -H X-DSO:1 -d 'menu=apps&text=Spec Screen&u=2' http://SCOPE/api/menu
+```
 
 ## Plugins: /api/plugins
 
