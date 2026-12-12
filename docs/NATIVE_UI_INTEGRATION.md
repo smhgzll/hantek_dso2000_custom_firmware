@@ -262,7 +262,7 @@ item
 menu   = utility_menu.xml           # the phoenix menu file (name only), or apps (the Apps menu)
 type   = choose                     # button (default), choose, or apps (opens Apps; Utility only)
 text   = Network                    # label, up to 31 characters, no < > & "
-units  = Off,On                     # choose: the shown choices (2 to 16)
+units  = Off,On                     # choose: the shown choices (2 to 16, more are left out)
 values = 0,1                        # choose: the value of each choice (default: the labels)
 state  = /etc/dsomod/network.conf ENABLED   # choose: KEY=VALUE file and key that hold the setting
 default = 1                         # choose: the value when the key is missing
@@ -294,6 +294,9 @@ not have the key, in `/etc/dsomod/dsomod.conf`.
   message (`anolis_make_toast`). The toast draws one line, and for text with a line break
   it shows nothing at all, so `menuext.c` joins lines with ` | `. Longer text is cut off.
   libanolis closes a toast after 1 s (`anolis_make_msg` ends with
+* A message of one or two characters is shown in brackets (`[2]`): a single character from
+  a menu item made `anolis_make_msg` loop for ever, because it measures the box at font
+  size 18 and counts the lines at the size of the moment.
   `anolis_dialog_quit(toast, 1000)`), phoenix's own as well; for dsomod's toasts
   `menuext.c` makes that 2 s plus 40 ms a character, 2.5 to 5 s, so an address or a
   result can be read. phoenix's own toasts keep their second. Keys work while one is
@@ -432,9 +435,12 @@ or these settings.
   of the whole function) before the first call; with any other phoenix, or without the
   resources it needs, the Apps item is left out and the log says why. Return and phoenix's
   own menu keys leave Apps the way they leave phoenix's sub-menus.
-* At most 64 items (dsomod's own are about 40; the rest are for mods and
-  [plugins](PLUGINS.md)) and 16 menus with dsomod callbacks. Beyond that, a menu stays
-  stock.
+* At most 159 items (dsomod's own are 59, or 90 with every experimental feature on; the
+  rest are for mods and [plugins](PLUGINS.md)) and 16 menus with dsomod callbacks. Beyond
+  that, a menu stays stock. Before 0.10.0 the limit was 64, and the Spectrum Analyzer's
+  items went over it: Network, Net Info, Time Sync and the Apps menu were then missing.
+* At most 16 choices in an item: libanolis's item has room for 16, and it does not check
+  the index when it writes a choice's text.
 
 ## Testing
 

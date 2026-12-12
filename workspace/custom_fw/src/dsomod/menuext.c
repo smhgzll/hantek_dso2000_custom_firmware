@@ -92,8 +92,10 @@ void phook_report(const char *name, const char *state, const char *detail) HIDDE
 #define LOG_FILE    RUN_DIR "/log"
 static const char *const MENU_DIRS[] = { "/usr/share/dsomod/menu.d", "/etc/dsomod/menu.d" };
 
-#define MAX_ITEMS   64             /* dsomod's own about 30, the rest for mods and plugins */
-#define MAX_UNITS   16
+#define MAX_ITEMS   160            /* dsomod's own: 59, 90 with every experimental
+                                    * feature on; the rest for mods and plugins */
+#define MAX_UNITS   16             /* libanolis's item has room for 16 and no more:
+                                    * it would write the text of a 17th behind it */
 #define MAX_ARGS    16
 #define CMD_MS      3000
 #define OUT_MAX     400
@@ -124,8 +126,8 @@ struct ext_item {
     char menu[48];                 /* menu file name, e.g. utility_menu.xml */
     char text[32];
     int  type, nunits, nvalues;
-    char units[MAX_UNITS][24];     /* choice labels shown */
-    char values[MAX_UNITS][24];    /* value of each label ({} in exec, state file) */
+    char (*units)[24];             /* choice labels shown (nunits of them) */
+    char (*values)[24];            /* value of each label ({} in exec, state file) */
     char state_file[96], state_key[32], state_default[24];
     char exec[256];
     char src[48];                  /* config file, for the log */
@@ -280,16 +282,34 @@ static int item_ok(const struct ext_item *it)
     return 1;
 }
 
+/* the item with lists of its own, just as long as needed; 0: no memory */
+static int item_keep(const struct ext_item *cur)
+{
+    struct ext_item *it = &g_items[g_nitems];
+    size_t un = (size_t)cur->nunits * sizeof cur->units[0], vn = (size_t)cur->nvalues * sizeof cur->values[0];
+    char *m = un + vn ? malloc(un + vn) : NULL;
+    if (un + vn && !m) return 0;
+    *it = *cur;
+    it->units = (void *)m;
+    it->values = m ? (void *)(m + un) : NULL;
+    if (un) memcpy(it->units, cur->units, un);
+    if (vn) memcpy(it->values, cur->values, vn);
+    g_nitems++;
+    return 1;
+}
+
 static void load_file(const char *path, const char *name)
 {
     FILE *f = fopen(path, "re");
     if (!f) return;
     char line[320];
     struct ext_item cur; int have = 0, skip = 0, lineno = 0;
+    char units[MAX_UNITS][24], values[MAX_UNITS][24];
 #define FLUSH() do { \
         if (have && !skip) { \
-            if (item_ok(&cur) && g_nitems < MAX_ITEMS) g_items[g_nitems++] = cur; \
-            else mlog("%s: item \"%s\" ignored (incomplete or too many)", name, cur.text); \
+            if (!item_ok(&cur)) mlog("%s: item \"%s\" ignored (incomplete)", name, cur.text); \
+            else if (g_nitems >= MAX_ITEMS - 1 || !item_keep(&cur)) \
+                mlog("%s: item \"%s\" ignored (too many: %d)", name, cur.text, g_nitems); \
         } have = 0; skip = 0; } while (0)
     while (fgets(line, sizeof line, f)) {
         lineno++;
@@ -298,6 +318,8 @@ static void load_file(const char *path, const char *name)
         if (!strcmp(l, "item")) {
             FLUSH();
             memset(&cur, 0, sizeof cur);
+            cur.units = units;
+            cur.values = values;
             copy(cur.src, sizeof cur.src, name);
             have = 1;
             continue;
@@ -692,6 +714,19 @@ static void show(char *msg)
         else line[n++] = *p;
     }
     line[n] = 0;
+    /* Never one or two characters alone: phoenix can hang. anolis_make_msg takes
+     * the text's width at font size 18 for the box, then counts the lines with the
+     * canvas's size of the moment. A menu item's message comes while that is
+     * larger: one character does not fit the box, no line is ever finished and
+     * the loop does not end (seen in the emulator with "2", 2026-12-12). */
+    int chars = 0;
+    for (size_t i = 0; i < n; i++) chars += (line[i] & 0xc0) != 0x80;
+    if (chars < 3 && n + 3 < sizeof line) {
+        memmove(line + 1, line, n);
+        line[0] = '[';
+        line[++n] = ']';
+        line[++n] = 0;
+    }
     int ms = 2000 + 40 * (int)n;
     g_toast_ms = ms < 2500 ? 2500 : ms > 5000 ? 5000 : ms;
     A.toast(line);

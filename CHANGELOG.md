@@ -40,6 +40,10 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   spectrum's header while it is shown.
 * EMI pre-scan: the table's frequency and peak no longer touch, the pre-compliance note is
   readable, the level knob also reaches the signals after the fifth, and the reason why a
+* With the Spectrum Analyzer feature on, Network, Net Info, Time Sync, Hook Report and the
+  whole Apps menu were missing: dsomod's menu items were more than the limit of 64.
+* A menu item that answered with one character (a plugin, for example) could make the
+  scope app hang for a minute, until the watchdog restarted it.
   signal has no quasi-peak value is shown.
 * VSA: the symbol rate reads "250 kBd"; a missing character in the header is gone.
 * Spectrum analyzer: the Synthetic source's tones are at 40.1 and 70.3 MHz (they were above
