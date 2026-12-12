@@ -90,6 +90,14 @@
  *    Run key, a V/div knob, :RUNning ON) the next packet is not read along
  *    with it - that crashes phoenix - but a new record starts, at position
  *    0. (phoenix locks the front panel during USB reads for this reason.)
+ * The read itself (0x5a95c, also Save > waveform's and the CSV file's) first
+ * waits for the FPGA's data ready bit, without a pause and without an end,
+ * mostly with the event lock held. Stopped while it waits for a trigger, the
+ * FPGA has no record (its memory is being written again) and never sets the
+ * bit: the screen and the keys stay dead until phoenix is started again. So
+ * 0x5a95c gets a jump to rec_read(), which waits REC_WAIT_MS for the trigger
+ * and then says "0 samples", as phoenix's own function does for a place
+ * after the record's end.
  *
  * Everything phoenix-specific is checked before use (PLT stubs it calls
  * through, the USB thread's call sequence and its addresses); with any other
@@ -100,6 +108,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <time.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/syscall.h>
@@ -218,6 +227,11 @@ static const struct { uint32_t at, word; } ACHECK[] = {
 #define R_AWAKE   0x19fccu             /* util_thread_is_running@plt: & ~2 = it is not paused */
 #define R_THREAD  0x5abdcu             /* only its thread goes on (the scope was in STOP) */
 #define REC_IDLE_MS 5000               /* as phoenix for USB */
+#define R_READ    0x5a95cu             /* int (buffer, int from, int samples): samples read */
+#define R_REG     0xbf3f0u             /* int (int reg, uint16_t *): an FPGA register */
+#define R_STATUS  0x0d                 /* bit 1 data ready, bits 7-10 = 2: waits for a trigger */
+#define REC_WAIT_MS 1500               /* for a trigger */
+#define REC_LONG_MS 30000              /* for a capture that is under way */
 static const struct { uint32_t at, word; } RCHECK[] = {
     /* the handler: if ([0xe1610] == 1) start a record; its tables */
     { 0x93630, 0xe59f3b2c }, { 0x93634, 0xe92d4ff0 }, { 0x93638, 0xe5933000 },
@@ -246,6 +260,11 @@ static const struct { uint32_t at, word; } RCHECK[] = {
     { 0x5abe8, 0xebfefcf7 }, { 0x5abec, 0xe3d02002 }, { 0x5ac10, 0x0098d150 },
     { 0x19fcc, 0xe28fc600 }, { 0x19fd0, 0xe28ccac6 }, { 0x19fd4, 0xe5bcf664 }, { 0x5abe4, 0xe59402dc }, { 0x5ac0c, 0xeafefaed },
     { 0x33930, 0xe59f3004 }, { 0x3393c, 0x000ea838 }, { 0x5af1c, 0xe3500000 },
+    /* the read: its first instructions, its wait; register 0x0d */
+    { 0x5a95c, 0xe92d4ff0 }, { 0x5a960, 0xe24ddc7d }, { 0x5a964, 0xe1a08001 },
+    { 0x5a968, 0xe24dd0a4 }, { 0x5aac8, 0xeb016d4d }, { 0x5aacc, 0xe3500000 },
+    { 0x5aad0, 0x0affffca }, { 0xb6010, 0xe3a0000d }, { 0xb6014, 0xeb0024f5 },
+    { 0xb601c, 0xe1a000a0 }, { 0xbf3f0, 0xe92d4030 }, { 0xbf3f4, 0xe3a02004 },
 };
 
 typedef void *(*pop_fn)(void);
@@ -349,6 +368,48 @@ static long long mono_ms(void)
     return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+/* phoenix's read after the two instructions that the jump took */
+int rec_read_rest(void *buf, int from, int n) __attribute__((visibility("hidden")));
+__asm__(".text\n.arm\n.align 2\n.hidden rec_read_rest\n.global rec_read_rest\n"
+        ".type rec_read_rest, %function\nrec_read_rest:\n"
+        "    push {r4-r11, lr}\n    sub sp, sp, #32000\n    ldr pc, 1f\n1:  .word 0x5a964\n");
+
+/* in place of 0x5a95c: no wait for a record that cannot come */
+static int rec_read(void *buf, int from, int n)
+{
+    static long long none_at;                  /* a read that ended in vain, its end */
+    long long t0 = mono_ms(), wait = 0;
+    int again = none_at && t0 - none_at < 1000;
+    for (;;) {
+        uint16_t st = 0;
+        ((int (*)(int, uint16_t *))R_REG)(R_STATUS, &st);
+        if (st & 2) break;
+        long long now = mono_ms();
+        if ((st >> 7 & 15) != 2) wait = 0;     /* it fills, or takes the rest */
+        else if (!wait) wait = now;
+        /* (a record is read in many pieces: the next ones do not wait again) */
+        if ((wait && (again || now - wait > REC_WAIT_MS)) || now - t0 > REC_LONG_MS) {
+            none_at = now;
+            return 0;
+        }
+        nap(2);
+    }
+    none_at = 0;
+    return rec_read_rest(buf, from, n);
+}
+
+static int rec_jump(void)
+{
+    uintptr_t pg = R_READ & ~0xfffu;
+    if (syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC)) return -1;
+    volatile uint32_t *f = (volatile uint32_t *)R_READ;
+    f[1] = (uint32_t)(uintptr_t)rec_read;
+    f[0] = 0xe51ff004;                         /* ldr pc, [pc, #-4] */
+    syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_EXEC);
+    syscall(0x0f0002, R_READ, R_READ + 8, 0);  /* __ARM_NR_cacheflush */
+    return 0;
+}
+
 /* drop the record that is half read (event lock held) and set the
  * acquisition going again as the last packet would */
 static void rec_drop(void)
@@ -421,6 +482,12 @@ static int run(int cfd, const char *cmd, int n)
     ((exec_fn)SCPI_EXEC)((void *)SCPI_CTX, cmd, n);
     if (g_rec_ok) {
         int half = !*(volatile int *)R_NEW;
+        if (!half && rec_query(cmd, n) && *(void *volatile *)R_DATA) {
+            /* it ended without samples: phoenix forgets the buffer and, had
+             * the scope been running, the acquisition */
+            *(volatile int *)R_NEW = 0;
+            rec_drop();
+        }
         if (!half) g_rec = 0;
         else if (fresh || *(volatile int *)R_PART != before) { g_rec = 1; g_rec_at = mono_ms(); }
     }
@@ -655,7 +722,8 @@ __attribute__((visibility("hidden"))) void pscpi_start(void)
             if (g_rec_ok) phook_report_at("record", "stock", "code word at ", RCHECK[i].at, " differs: a half-read record stays");
             g_rec_ok = 0;
         }
-    if (g_rec_ok) phook_report("record", "on", "a half-read record is dropped");
+    if (g_rec_ok) phook_report("record", "on", rec_jump() ? "a half-read record is dropped; no write access to the code page: a read may wait for ever"
+                                                          : "a half-read record is dropped, a read without a record ends");
     unsigned long tid;
     if (((thread_fn)P_THREAD)(&tid, NULL, scpi_main, NULL) == 0) ((detach_fn)P_DETACH)(tid);
 }

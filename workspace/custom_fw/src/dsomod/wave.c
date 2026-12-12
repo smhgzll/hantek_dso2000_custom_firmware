@@ -90,6 +90,11 @@ static int ask(char **a, size_t *n, int i)
         if (rc) return rc;
         dbg(i, *a, *n);
         if (*n >= HDR || *n < 11 || memcmp(*a, EMPTY_ANSWER, 11) || mono_ms() - t0 > READY_MS) return 0;
+        char *run = NULL;                   /* STOP: none will come */
+        size_t rn = 0;
+        int off = !ask_one(":RUNning?", &run, &rn) && rn >= 3 && !memcmp(run, "OFF", 3);
+        free(run);
+        if (off) return 0;
         free(*a);
         usleep(300000);
     }
@@ -139,7 +144,7 @@ static int fetch_locked(wave_put_fn put, void *ctx, size_t *total, char *err, si
     if (n < HDR || a[0] != '#' || a[1] != '9') {
         int none = n >= 11 && !memcmp(a, EMPTY_ANSWER, 11);
         free(a);
-        if (none) snprintf(err, errn, "phoenix had no record ready within %d s", READY_MS / 1000);
+        if (none) snprintf(err, errn, "no record: the scope waits for a trigger, or was stopped while it did");
         else snprintf(err, errn, "unexpected answer to %s (%zu bytes)", WAVE_CMD, n);
         return -1;
     }

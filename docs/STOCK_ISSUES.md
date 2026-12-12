@@ -197,6 +197,7 @@ alignment in dsomod's renderer (roadmap goal 2.7) waits for that number.
 
 | Report | 20250418 | dsomod |
 |---|---|---|
+| found by dsomod (2026-12): Normal trigger, Stop while it waits for the next trigger, then Save → Wave, a CSV file or a record read over SCPI: screen and keys are dead for good | yes, for the record read (emulator; the two others use the same function, code) | fixed: the read ends without samples ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#calls-into-phoenix-pscpic)). Save → Wave then writes a file without samples, with no message |
 | *forum* (2021, DSO2D10): freezes at fast time bases with 8M or 12M points | not checkable in the emulator; an older emulator freeze at deep memory came from its own model ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch)) | the watchdog restarts a phoenix whose main thread stops ([RECOVERY.md](RECOVERY.md#the-watchdogs)) |
 | *forum* (2025, overclocked scopes): set 4K, FFT, cursors and zoom off before power-off, or the scope restarts after about 12 s | not checked | dsomod's overclock steps up with a failsafe ([README](../README.md)) |
 | *forum* (2021–2022): each update fixed some things and broke others; one update broke USB on some boards; one lost values in `system.inf` | — | dsomod installs one known build (20250418) and its own packages check the model and keep the scope's identity ([RECOVERY.md](RECOVERY.md)) |

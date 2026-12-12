@@ -92,6 +92,13 @@ used meanwhile. `dsomod wave` then ends with "the scope was used while its recor
 read"; read it again. Between two packets the web page and the other commands get their
 answers (each packet is a connection of its own).
 
+**No record.** While the scope waits for a trigger its memory is being written, so the record
+on the screen is no longer in it. `dsomod wave` then ends with "no record: the scope waits
+for a trigger, or was stopped while it did". To keep the long record of one event, use
+Single: the scope stops by itself with the record in its memory. Hantek's own software
+hangs when a record is read in that state
+([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#calls-into-phoenix-pscpic)).
+
 Samples: signed bytes, 25 counts per vertical division. They come in blocks of 2000
 bytes that take turns between the channels that are on: CH1, CH2, CH1, CH2, ... With one
 channel on, all blocks are that channel.

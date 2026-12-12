@@ -90,7 +90,7 @@ theme and graphics engine hooks in [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) and
 20250418's structure layout (listed in UI_ARCHITECTURE.md). They run only when phook.c
 found phoenix 20250418, and each checks the sizes it reads before using them.
 
-## Code patches (phook.c, pkey.c, ptrig.c)
+## Code patches (phook.c, pkey.c, ptrig.c, pscpi.c)
 
 | Address | phoenix function | Checked | Patch |
 |---|---|---|---|
@@ -98,6 +98,7 @@ found phoenix 20250418, and each checks the sizes it reads before using them.
 | `0x71ef8` | channel → color, used for labels, markers, menus | 18 words | same |
 | `0x431d4` | `helper_setup_save(name, data, size)`: writes `etc/aslf/NAME.set` | all 58 words | the same jump → `save_set()` in pkey.c ([below](#lost-keys-and-the-settings-save-pkeyc)) |
 | `0xbe6fc` | `(ch, level, h)`: turns the arguments for `0xbdcb8`, which writes the edge level and its band (ptrig.c) | all 3 words, with the rest of `CHECK[]` and `LCHECK[]` | the same jump → `band_write()` ([below](#the-edge-level-ptrigc)) |
+| `0x5a95c` | `(buffer, from, samples)`: reads a part of the record from the FPGA; 0 = none | its first 4 words and its wait loop, with the rest of `RCHECK[]` | the same jump → `rec_read()` in pscpi.c ([below](#calls-into-phoenix-pscpic)) |
 
 The two colour functions are patched only if both match and lie in the same page.
 Otherwise neither is patched. The patch is made only when a channel color is set in
@@ -361,7 +362,15 @@ record. Before each further packet it asks whether the acquisition thread is awa
 (`util_thread_is_running`); if so (Run, V/div, time base, from the panel or over SCPI), the
 record is dropped and the call starts a new one, at position 0. Reading on instead crashed
 phoenix in the emulator every time; phoenix locks the front panel during USB reads. A table
-of 61 words is compared first.
+of 73 words is compared first.
+
+**A read without a record.** phoenix's function for all record reads (`0x5a95c`: this SCPI
+query, Save → Wave, the CSV file) asks the FPGA for "data ready" (R 0x0d bit 1) in a loop
+that has no pause and no end. When the scope was stopped while it waited for a trigger, the
+FPGA never sets that bit, and phoenix's screen and keys are dead until the watchdog restarts
+it a minute later. So `0x5a95c` begins with a jump to `rec_read()`: it waits up to 1.5 s for
+a trigger (up to 30 s for a capture that is under way) and then returns 0 samples, which
+every caller knows from places after the record's end.
 
 ## Calls into phoenix (menuext.c)
 
@@ -425,7 +434,7 @@ hooks (/tmp/dsomod-report.hooks):
   scpi       on    abstract unix socket @dsomod-scpi
   meas       on    #MEAS: all measurements at once
   arb        on    DAC16:BIN with the length guard
-  record     on    a half-read record is dropped
+  record     on    a half-read record is dropped, a read without a record ends
   menus      on    47 item(s) from menu.d
   apps       on    Utility > Apps
   frame      on    overlay, theme effects, spectrum screen
