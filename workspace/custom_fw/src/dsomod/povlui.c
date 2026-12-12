@@ -37,6 +37,7 @@ uint32_t phook_fb(uint32_t rgb) HIDDEN;
 int text_put(uint32_t *px, int stride, int x0, int y0, int x1, int y1, int face, const char *s,
              int x, int base, uint32_t fg) HIDDEN;
 int povl_styled(uint16_t *pix, int w, int h, const ovl_panel_t *p) HIDDEN;
+int pspec_top(void) HIDDEN;                      /* pspec.c: below the spectrum's header */
 
 typedef struct { uint16_t *pix; int w, h; } s16_t;
 
@@ -319,7 +320,7 @@ HIDDEN int povl_styled(uint16_t *pix, int w, int h, const ovl_panel_t *p)
         if (!tw) return 1;
         bw = tw + 2 * pad; bh = th + 12;
         bx = p->corner == OVL_TR || p->corner == OVL_BR ? w - bw - 6 : p->corner == OVL_TC ? (w - bw) / 2 : 6;
-        by = p->corner == OVL_BL || p->corner == OVL_BR ? h - bh - 30 : 6;
+        by = p->corner == OVL_BL || p->corner == OVL_BR ? h - bh - 30 : 6 + pspec_top();
     }
     if (bw < 8 || bh < 8) return 1;
 

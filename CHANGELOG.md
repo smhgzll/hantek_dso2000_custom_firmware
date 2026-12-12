@@ -18,6 +18,16 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 * `dsomod bench spectrum`: phoenix and the spectrum analyzer's job (CPU time, memory)
   with the analyzer off and on. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md#dsomod-bench).
 
+### Fixed
+
+* Spectrum analyzer: settings sent while it was still starting (a few seconds) were saved
+  but not used until the next change.
+* Spectrum analyzer: the header gives the centre and span of the graph, not the ones asked
+  for when the samples or the nominal bandwidth do not reach that far. Its texts no longer
+  run into each other with many badges (CH1+CH2, SYNTHETIC SIGNAL).
+* Boxes at the top of the wave area (Harmonics, measurements, messages) stay below the
+  spectrum's header while it is shown.
+
 ## 0.9.0 (not released yet)
 
 Phase 7 of the [roadmap](docs/ROADMAP.md): experiments. Every feature of this phase is off

@@ -417,7 +417,7 @@ static void fsec(char *b, size_t n, double t)
 static const char *uname(const spec_set_t *s) { return SU_NAMES[s->unit]; }
 
 /* ------------------------------------------------------------- layout */
-#define HEAD_H 34
+#define HEAD_H SPEC_HEAD_H
 #define FOOT_H 15
 #define FREQ_H 14
 
@@ -661,7 +661,7 @@ static void header(const spec_view_t *v, const spec_set_t *s, const spec_acq_t *
     if (nf > 1) x += badge(x, 2, f[1], !strcmp(f[1], "RUN") ? C(TC_RUN) : C(TC_STOP), C(TC_FIELD_TEXT)) + 4;
     if (nf > 2) x += badge(x, 2, f[2], !strcmp(f[2], "CH2") ? C(TC_CH2) : C(TC_CH1), C(TC_FIELD_TEXT)) + 4;
     if (v->synthetic) x += badge(x, 2, "SYNTHETIC SIGNAL", C(TC_STOP), C(TC_FIELD_TEXT)) + 4;
-    char b[120], c1[24], c2[24];
+    char b[120], shorter[64] = "", c1[24], c2[24];
     if (s->app == APP_TG) {
         fhz(c1, sizeof c1, s->tgstart); fhz(c2, sizeof c2, s->tgstop);
         snprintf(b, sizeof b, "Start %s   Stop %s   %d points %s", c1, c2, s->tgpts, s->tglog ? "log" : "linear");
@@ -673,15 +673,28 @@ static void header(const spec_view_t *v, const spec_set_t *s, const spec_acq_t *
         if (s->vfc > 0) fhz(c2, sizeof c2, s->vfc); else snprintf(c2, sizeof c2, "auto");
         snprintf(b, sizeof b, "%s   %s Bd   carrier %s   RRC α %.2f", SV_NAMES[s->vfmt], c1, c2, s->valpha);
     } else {
-        fhz_long(c1, sizeof c1, s->center); fhz(c2, sizeof c2, s->span);
-        snprintf(b, sizeof b, "Center %s   Span %s", c1, s->span > 0 ? c2 : "0 Hz");
+        /* what the graph shows: the settings may ask for more than the
+         * samples or the nominal bandwidth reach (freq_range()) */
+        int cut = s->span > 0 && v->f_hi > v->f_lo;
+        double fc = cut ? (v->f_lo + v->f_hi) / 2 : s->center, sp = cut ? v->f_hi - v->f_lo : s->span;
+        fhz_long(c1, sizeof c1, fc); fhz(c2, sizeof c2, sp);
+        snprintf(b, sizeof b, "Center %s   Span %s", c1, sp > 0 ? c2 : "0 Hz");
+        fhz(c1, sizeof c1, fc);
+        snprintf(shorter, sizeof shorter, "C %s  S %s", c1, sp > 0 ? c2 : "0 Hz");
     }
-    text(F_TEXT, x + 6, 2, b, C(TC_TEXT), 0);
+    char ref[48] = "";
     if (s->app == APP_SPEC || s->app == APP_EMI) {
-        if (spu_is_log(s->unit)) snprintf(b, sizeof b, "Ref %.1f %s  %.3g dB/div", s->ref, s->app == APP_EMI ? "dBµV" : uname(s), s->dbdiv);
-        else snprintf(b, sizeof b, "Ref %.3g %s", s->ref, uname(s));
-        text(F_TEXT, W - 6, 2, b, C(TC_TEXT), 2);
+        if (spu_is_log(s->unit)) snprintf(ref, sizeof ref, "Ref %.1f %s  %.3g dB/div", s->ref, s->app == APP_EMI ? "dBµV" : uname(s), s->dbdiv);
+        else snprintf(ref, sizeof ref, "Ref %.3g %s", s->ref, uname(s));
     }
+    /* the widest form that fits between the badges and the reference */
+    const char *mid = b;
+    int fm = F_TEXT, fr = F_TEXT, room = W - 6 - x - 6 - 10;
+    if (text_w(fm, mid) + text_w(fr, ref) > room) fr = F_SMALL;
+    if (text_w(fm, mid) + text_w(fr, ref) > room) fm = F_SMALL;
+    if (text_w(fm, mid) + text_w(fr, ref) > room && shorter[0]) mid = shorter;
+    text(fm, x + 6, fm == F_SMALL ? 3 : 2, mid, C(TC_TEXT), 0);
+    if (ref[0]) text(fr, W - 6, fr == F_SMALL ? 3 : 2, ref, C(TC_TEXT), 2);
     /* line 2: the analysis and the acquisition */
     char acq[96] = "";
     if (a && a->rec_s > 0) {

@@ -1850,6 +1850,7 @@ int spec_job(int bg)
         if (!bg) fprintf(stderr, "spectrum: the job runs already\n");
         return 1;
     }
+    if (ftruncate(lk, 0)) {}                             /* an earlier job's pid */
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = on_term;
@@ -1860,10 +1861,15 @@ int spec_job(int bg)
     sigaction(SIGUSR1, &sa, NULL);
     signal(SIGPIPE, SIG_IGN);
 
+    /* from here a kick reaches this job (spec.c's job_pid) */
+    dprintf(lk, "%d\n", (int)getpid());
     spec_defaults(&S);
+    int sl = open(SPEC_STATE ".lock", O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (sl >= 0) flock(sl, LOCK_EX);                     /* not over a setting being saved */
     if (spec_load(&S, SPEC_STATE)) spec_load(&S, SPEC_CONF);
     if (!bg && !S.mode) S.mode = SM_CH1;
     state_write();
+    if (sl >= 0) close(sl);
     model_detect();
     load_aux();
     unlink(SPEC_CMD);
@@ -1959,6 +1965,7 @@ int spec_job(int bg)
     if (s0.mode) { s0.mode = 0; spec_save(&s0, SPEC_STATE); }
     menu_sync();
     unlink(SPEC_LAST);
+    if (ftruncate(lk, 0)) {}
     close(lk);
     return 0;
 }

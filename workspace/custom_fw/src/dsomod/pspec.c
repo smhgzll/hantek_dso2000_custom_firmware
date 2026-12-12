@@ -212,6 +212,15 @@ HIDDEN void pspec_frame(void *plot)
     }
 }
 
+/* from povl.c and povlui.c: where the overlay's boxes at the top begin;
+ * below the header while the spectrum is shown */
+HIDDEN int pspec_top(void)
+{
+    int64_t now = now_us();
+    spec_shm_t *s = shm(now);
+    return live(s, now) && (s->img_ready == 0 || s->img_ready == 1) ? SPEC_HEAD_H : 0;
+}
+
 /* ------------------------------------------------------------ keys */
 HIDDEN void pspec_keyfd(int fd)                         /* nograb.c: the fd phoenix grabs */
 {

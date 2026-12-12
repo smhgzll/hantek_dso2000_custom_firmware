@@ -284,11 +284,12 @@ int spec_busy(void) { return lock_busy(SPEC_LOCK); }
 
 static int job_pid(void)
 {
-    FILE *f = fopen(SPEC_LAST, "r");
+    /* spec_job() writes it there before it reads the settings, so a setting
+     * saved while the job starts is either read or kicked, never missed */
+    FILE *f = fopen(SPEC_LOCK, "r");
     if (!f) return 0;
-    char line[160];
     int pid = 0;
-    while (fgets(line, sizeof line, f)) if (!strncmp(line, "PID=", 4)) pid = atoi(line + 4);
+    if (fscanf(f, "%d", &pid) != 1) pid = 0;
     fclose(f);
     return pid;
 }

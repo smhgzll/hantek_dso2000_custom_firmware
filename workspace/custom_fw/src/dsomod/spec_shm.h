@@ -25,6 +25,7 @@
 #define SPEC_MAXPTS     16384            /* samples a channel a frame */
 #define SPEC_IMG_W      800
 #define SPEC_IMG_H      480
+#define SPEC_HEAD_H 34                        /* the picture's two header lines (spec_ui.c, pspec_top) */
 #define SPEC_KEYS       64
 #define SPEC_ALIVE_US   3000000          /* the job's heartbeat: older = not there */
 
