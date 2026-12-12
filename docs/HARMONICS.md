@@ -98,8 +98,10 @@ The analysis ([`dsp.c`](../workspace/custom_fw/src/dsomod/dsp.c)):
   least 4 periods between them. The record needs 6.
 * **THD** = √(A₂² + … + A₁₀²) / A₁, the harmonics measured over the fundamental (THD-F).
 * **THD+N** = everything in the record that is not the fundamental or DC, over the
-  fundamental: (window-weighted variance − A₁²/2) / (A₁²/2), square-rooted. It includes
-  the harmonics, noise, and harmonics above the 10th.
+  fundamental: the fitted fundamental is taken off the samples one by one, and the rms of
+  the rest (window-weighted) is divided by the fundamental's. It includes the harmonics,
+  noise, and harmonics above the 10th. (Until 0.9.0 it was the difference of two large
+  numbers, which was wrong by up to a factor of 2 under 1 %, or 0.)
 * **The noise floor** is what is left when the fundamental and the harmonics are taken
   away, as it shows in one harmonic's DFT with this window. A harmonic less than twice the
   floor (6 dB) is shown as `<` the floor + 6 dB.
@@ -193,3 +195,8 @@ job dies, the box goes away by itself after 30 s.
   at −40, −50, −60 dBc, at frequencies between DFT bins, 6 to 205 periods, 4000 and 40000
   samples. Each harmonic came out within 0.5 dB, f0 within 1.2·10⁻⁵. With noise added, a
   harmonic under the noise was marked `<`. 4 periods and a 12-code signal were refused.
+* `make test-harm` repeats this on the host with 1500 checks of f0, the level, each
+  harmonic and THD+N against a computation in floating point. In the emulator,
+  `check_screens.py harmonics` compares the box with the signal put in: the level within
+  0.2 %, THD+N what 8 bits give (about 0.6 % at 3 Vpp and 500 mV/div), and a square's
+  harmonics within 0.15 dB of 1/n.

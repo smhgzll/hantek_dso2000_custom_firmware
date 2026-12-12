@@ -18,9 +18,11 @@
  *      -92 dB, main lobe +-4 bins: harmonics are apart by the number of
  *      periods in the record, so at least 6 periods are needed);
  *   3. THD = sqrt(sum Ak^2) / A1 over the harmonics measured; THD+N = the
- *      power that is not the fundamental (window-weighted variance minus
- *      A1^2 / 2) over the fundamental's; the noise floor of one harmonic
- *      from the power that is neither.
+ *      power of what is left when the fitted fundamental is taken away,
+ *      sample by sample, over the fundamental's (the total power minus
+ *      A1^2 / 2 would be the small difference of two large numbers: A1's
+ *      rounding alone is as large as 8 bits' noise); the noise floor of one
+ *      harmonic from the power that is neither.
  */
 #include "dsomod.h"
 #include <math.h>
@@ -71,7 +73,7 @@ static int win_make(win_t *W, int n)
 static void idft(const int8_t *x, const int16_t *w, int n, uint32_t ph0, uint32_t dph, double *re, double *im)
 {
     int64_t sr = 0, si = 0;
-    uint32_t ph = ph0;
+    uint32_t ph = ph0 + (1u << (TBL_SH - 1));            /* the nearest table entry */
     for (int i = 0; i < n; i++) {
         int32_t v = (int32_t)x[i] * w[i];
         sr += (int64_t)v * g_sin[((ph >> TBL_SH) + TBL / 4) & (TBL - 1)];
@@ -94,6 +96,28 @@ static double amp(const int8_t *x, const win_t *W, double f_over_fs)
     double re, im;
     idft(x, W->w, W->n, 0, turns(f_over_fs), &re, &im);
     return 2 * hypot(re, im) / (32767.0 * (double)W->sum);
+}
+
+/* mean square of x without its fundamental (the sine at f_over_fs, fitted
+ * with window W) and without its mean, codes^2, weighted with W^2 */
+static double residual(const int8_t *x, const win_t *W, double f_over_fs)
+{
+    double re, im, k = 2 / (32767.0 * (double)W->sum);
+    uint32_t d = turns(f_over_fs), ph = 1u << (TBL_SH - 1);
+    idft(x, W->w, W->n, 0, d, &re, &im);
+    int64_t c = llrint(re * k * 65536), s = llrint(-im * k * 65536), s0 = 0, s1 = 0, s2 = 0;
+    for (int i = 0; i < W->n; i++) {
+        int64_t fit = c * g_sin[((ph >> TBL_SH) + TBL / 4) & (TBL - 1)] + s * g_sin[ph >> TBL_SH];
+        int32_t r = (int32_t)((((int64_t)x[i] << 31) - fit + (1 << 22)) >> 23);          /* 1/256 code */
+        int32_t w2 = (int32_t)W->w[i] * W->w[i] >> 15;
+        s0 += w2;
+        s1 += (int64_t)r * w2;
+        s2 += (int64_t)r * r * w2;
+        ph += d;
+    }
+    if (s0 <= 0) return 0;
+    double m = (double)s1 / (double)s0, v = (double)s2 / (double)s0 - m * m;
+    return v > 0 ? v / 65536 : 0;
 }
 
 /* the frequency of x from its rising crossings of the mean, with a hysteresis
@@ -168,19 +192,14 @@ int harm_analyze(const int8_t *x, int n, double fs, harm_t *h)
         sh += ak[k] * ak[k];
     }
 
-    /* 3. power: window-weighted variance (w^2 weights) */
-    int64_t sx2 = 0, sx = 0;
-    for (int i = 0; i < n; i++) {
-        int64_t w2 = (int64_t)full.w[i] * full.w[i];
-        sx += x[i] * w2;
-        sx2 += (int64_t)(x[i] * x[i]) * w2;
-    }
+    /* 3. power of the rest: harmonics and noise */
     double S2 = (double)full.sum2;
-    double pw = ((double)sx2 - (double)sx * (double)sx / S2) / S2;
+    double rest = residual(x, &full, f / fs);
     double p1 = h->a1 * h->a1 / 2;
     h->thd = sqrt(sh) / h->a1;
-    h->thdn = sqrt(pw > p1 ? (pw - p1) / p1 : 0);
-    double noise = pw - p1 - sh / 2;
+    if (rest < sh / 2) rest = sh / 2;                    /* (rounding: the harmonics are part of it) */
+    h->thdn = sqrt(rest / p1);
+    double noise = rest - sh / 2;
     if (noise < 1.0 / 12 / 64) noise = 1.0 / 12 / 64;   /* (floor: a 64th of a code's quantization noise) */
     double an = 2 * sqrt(noise) * sqrt(S2) / (double)full.sum;   /* noise in one harmonic's measurement */
     h->floor_dbc = 20 * log10(an / h->a1);

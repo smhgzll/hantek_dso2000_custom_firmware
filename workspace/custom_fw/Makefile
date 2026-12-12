@@ -15,6 +15,7 @@
 #   make release    out/SHA256SUMS + out/compatibility.json for the packages in out/
 #   make test-native  emulator test of dsomod's items in phoenix menus (emulator running)
 #   make test-spectrum  the spectrum analyzer's engine on the host (gcc, NumPy, SciPy)
+#   make test-harm      Math > Harmonics' arithmetic on made-up records (cc)
 #   make test-brand     the boot splash in every theme, drawn on the host (gcc)
 #   make test-la    the logic analyzer's decoders against test vectors (cc, node)
 #   make test-gfx   the rounded boxes' and the traces' fast paths against the plain ones (cc)
@@ -177,6 +178,12 @@ test-spectrum:
 	python3 -I tests/spectrum/test_emi.py
 	python3 -I tests/spectrum/test_vsa.py
 
+# Math > Harmonics: f0, harmonics and THD+N of made-up 8-bit records
+test-harm:
+	mkdir -p build
+	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/harm_test tests/harm/harm_test.c src/dsomod/dsp.c -lm
+	build/harm_test
+
 # the boot splash and the mark in every theme, rendered on the host to
 # build/brand/*.png (tests/brand); look at them, don't commit them
 test-brand:
@@ -231,4 +238,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-trig test-cal test-jitter test-resp test-rate test-ext test-spectrum test-brand plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-trig test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand plugins plugin-sign test-plugins emu shell clean
