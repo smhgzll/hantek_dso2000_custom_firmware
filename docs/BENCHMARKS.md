@@ -1,9 +1,8 @@
 # Benchmarks
 
 **No benchmarks have been run on a real scope yet.** This page holds measured numbers
-only. Each one says where it was measured and how. Emulator figures say nothing about
-the speed of a real scope: the suniv emulator runs the ARM code under QEMU's TCG, on a PC,
-at a different speed.
+only. Each one says where it was measured and how. Emulator figures are not a real
+scope's: use them to compare one firmware or setting with another, measured the same way.
 
 ## Real scope
 
@@ -15,7 +14,110 @@ Nothing measured yet. Planned:
 * SCPI queries per second, network vs. USB;
 * the time each native menu command takes.
 
-## Emulator (suniv, QEMU)
+## Is dsomod slower than Hantek's firmware? (emulator, 2026-12-12)
+
+With its default settings, no: the same captures per second and the same CPU time per
+capture as Hantek's own firmware. The themes drawn by dsomod's renderer cost more CPU time.
+Work on the renderer the same day took most of that away.
+
+How it was measured: `emu/suniv/tools/perf.py` with instruction-counted time and SPI
+transfers that take their time ([below](#how-the-comparison-is-measured)). Nothing of
+dsomod is needed in the guest, so Hantek's firmware is measured with the same tool. Model
+DSO2D15, CH1 and CH2 on, 200 µs/div, a 1 kHz test signal.
+
+* *Captures*: records phoenix read from the FPGA per second, two rounds of 20 s.
+* *CPU per capture*: phoenix's CPU time divided by the captures.
+* *Key*: from the press of Utility, Acquire, Display or Save to the first change in the
+  menu's area of the LCD, median of 24.
+* *time/div*: from the knob's step to the first change in the top bar, median of 8, two rounds.
+
+| Firmware | Captures/s | CPU per capture | phoenix's CPU | CPU idle | Key | time/div |
+|---|---|---|---|---|---|---|
+| Hantek 2025-04-18 | 31.3 / 30.2 | 16.5 / 16.4 ms | 50 to 52 % | 40 % | 28 ms | 123 / 117 ms |
+| dsomod, defaults, Hantek's kernel | 30.8 / 30.5 | 16.5 / 16.6 ms | 50 to 51 % | 39 % | 27 ms | 121 / 104 ms |
+| Ocean Blue, Renderer Stock | 37.2 / 37.3 | 23.9 ms | 89 % | 0 | 63 ms | 97 / 115 ms |
+| Ocean Blue, Renderer dsomod, before this day's work | 25.9 / 26.0 | 35.3 ms | 91 to 92 % | 0 | 72 ms | (not comparable) |
+| Ocean Blue, Renderer dsomod, now | 29.5 / 29.3 | 20.7 / 20.6 ms | 60 to 61 % | 29 to 30 % | 46 ms | 117 / 123 ms |
+
+With all 32 measurements on the screen, phoenix takes the whole CPU in every firmware:
+
+| Firmware | Captures/s | CPU per capture |
+|---|---|---|
+| Hantek 2025-04-18 | 16.9 | 54.8 ms |
+| dsomod, defaults, Hantek's kernel | 16.8 | 54.8 ms |
+| Ocean Blue, Renderer Stock | 14.3 | 64.7 ms |
+| Ocean Blue, Renderer dsomod, before | 10.7 | 88.0 ms |
+| Ocean Blue, Renderer dsomod, now | 13.1 | 71.1 ms |
+
+Captures per second are not a score by themselves: phoenix paces itself when it has time
+left, and Ocean Blue with Renderer Stock takes more captures but leaves no CPU time.
+
+Start and memory:
+
+| Firmware | Power-on to 10 captures | MemAvailable | phoenix's VmRSS | Processes |
+|---|---|---|---|---|
+| Hantek 2021 | 6.1 s | | | |
+| Hantek 2025-04-18 | 6.2 to 6.8 s | 36.5 MB | 14.6 MB | 28 |
+| dsomod, defaults, Hantek's kernel | 6.9 to 7.2 s | 35.0 to 35.3 MB | 15.0 MB | 34 to 35 |
+| dsomod with the optional network kernel | 10.1 to 12.3 s | | | |
+| dsomod, Ocean Blue | | 33.4 MB | 17.0 MB | |
+
+The network kernel starts about 3 s later: that time passes before Linux's own clock
+starts. The kernel is XZ-compressed to fit U-Boot's 3 MiB limit, and unpacking it is the
+likely reason (inferred). dsomod's own processes use about 0.3 % of the CPU while nobody
+is connected.
+
+Extra work at the same time (DSO2C10, defaults, network kernel, test signal moving between 900 and
+1100 Hz). phoenix keeps its pace; the work takes idle time:
+
+| | Captures/s | CPU per capture | CPU idle | The work itself |
+|---|---|---|---|---|
+| nobody connected | 30.2 | 16.3 ms | 40 % | |
+| the web page's Live screen open, before this day's work | 32.4 | 15.8 ms | 2 % | dsomod 37 % of the CPU, 4.6 pictures a second |
+| the web page's Live screen open, now | 28.1 / 29.1 | 16.2 ms | 18 to 20 % | dsomod 24 % of the CPU, 8.1 pictures a second |
+| spectrum analyzer on (CH1, spectrum view) | 31.1 / 32.1 | 16.7 / 16.6 ms | 15 to 17 % | dsomod 21 % of the CPU |
+
+### What was slow in the renderer
+
+A profile of Ocean Blue before the work (5000 samples of the program counter): 51 % of the
+CPU's time was in nograb.so, 19 % in libanolis. What changed
+([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md#faster-traces-and-pictures-2026-12-12)):
+
+* libanolis no longer draws every trace a second time where nobody sees it;
+* the traces' spans are worked out in 32-bit arithmetic, with one division per line
+  instead of several per pixel column;
+* a colour that was just mixed or recoloured is not worked out again for the next pixel;
+* the web page's screen encoder takes whole runs of equal pixels at once.
+
+### How the comparison is measured
+
+```
+QEMU_EXTRA='-icount shift=2 -global allwinner-sun6i-spi.timed=on' \
+    INSTANCE=n suniv/run.sh --headless
+perf.py boot; perf.py reset; perf.py run; perf.py keys; perf.py knob    # in the container
+```
+
+* `-icount shift=2`: every ARM instruction takes 4 ns of the guest's time, whatever the PC
+  does. The kernel's delay loop then gives 249 BogoMIPS; about 204 is expected of a
+  408 MHz ARM926 (arithmetic, not read from a scope). The emulated CPU is about 1.2
+  times too fast for that loop.
+* `timed=on`: each SPI byte takes 8 clocks of the rate the driver set (50 MHz for
+  phoenix), so reading a record takes as long as the bus needs.
+* Not modelled: the caches, the DRAM's speed, and the share of it that the LCD's refresh
+  takes. On a scope, work that moves much memory (the themes, the web page's screen) will
+  probably cost more than these tables say.
+* A guest that was stopped three times within its first 45 s starts in dsomod's safe mode,
+  without nograb.so: let it run before stopping it, and check `/tmp/dsomod-safeboot`.
+
+On a real scope the same questions need `dsomod bench` (dsomod only) and a stopwatch or a
+camera for Hantek's firmware; see
+[HARDWARE_TEST_PLAN.md](HARDWARE_TEST_PLAN.md#17-the-display-themes-renderer-and-record-bar).
+
+## Emulator (suniv, QEMU), single measurements
+
+The rows below were measured without instruction-counted time: the guest then runs as fast
+as the PC allows, and its CPU looks 100 % busy all the time. They show sizes and rough
+shares, not speed.
 
 | What | Result | How |
 |---|---|---|
@@ -33,7 +135,7 @@ Nothing measured yet. Planned:
 
 A shell command (USB console or SSH; it takes about a minute, so it is not a menu item).
 It reads `/proc` and the files nograb.so writes every 5 s, and prints one line of
-`KEY=VALUE` per run. The same command gives the emulator's numbers below and the real
+`KEY=VALUE` per run. The same command gives the emulator's numbers above and the real
 scope's ([HARDWARE_TEST_PLAN.md](HARDWARE_TEST_PLAN.md#17-the-display-themes-renderer-and-record-bar)).
 
 ```

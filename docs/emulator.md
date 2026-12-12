@@ -282,10 +282,35 @@ or `148f:5370` (RT5370).
 - **AR9271:** run `rmmod ath9k_htc` in the emulated scope before you quit or reboot it.
   Otherwise the dongle keeps running its firmware, and the PC has trouble taking it back.
 
+## Comparing speed
+
+By default the guest runs as fast as the PC allows, so its timing depends on the PC. For
+comparing two firmwares or settings, count instructions and give the SPI bus its real
+duration:
+
+```sh
+cd workspace/custom_fw/emu
+QEMU_EXTRA='-icount shift=2 -global allwinner-sun6i-spi.timed=on' INSTANCE=2 suniv/run.sh --headless
+X="podman exec -e SUNIV_B=build/suniv2 dsomod-suniv2 python3 suniv/tools/perf.py"
+$X boot      # right after the start: guest time until phoenix has read 10 captures
+$X reset     # Default Setup, menu closed: before every case
+$X run       # 2 x 20 guest seconds: captures, CPU shares, memory
+$X keys      # menu keys: press to the first and last change on the LCD
+$X knob      # time/div steps
+$X prof      # where the CPU's time goes, by library or function
+```
+
+`perf.py` needs nothing of dsomod in the guest, so Hantek's firmware can be measured too.
+The guest then runs slower than real time (about 3 times on the PC used here); the results
+do not depend on that. While it works, other `sunivctl.py` commands for the same instance
+wait. What was found, what the method leaves out and how it compares with a real ARM926:
+[BENCHMARKS.md](BENCHMARKS.md#how-the-comparison-is-measured).
+
 ## What the emulator cannot tell you
 
 - Whether the boot loader (`mtd0`) works: it is not run.
-- Real timing: clocks, RAM speed, overclocking. The clock model accepts every setting.
+- Real timing: caches, RAM speed, the LCD's share of it, overclocking. The clock model
+  accepts every setting. [Comparing speed](#comparing-speed) works without them.
 - How much current the front USB port gives a dongle.
 - What the real FPGA sends for the screen above 4K memory. The FPGA model gives every
   memory depth (4K to 8M points) with the right length and sample rate, and whole records

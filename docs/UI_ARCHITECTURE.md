@@ -66,9 +66,12 @@ phoenix main loop
 
 phoenix gives libanolis each channel's samples before a frame
 (`anolis_wave_plot_set_wave_data`) and then calls `anolis_wave_plot_waves(plot)`.
-dsomod's hook points the plot's frame at a scratch buffer, lets libanolis draw there
-(so all its own bookkeeping stays as it was), puts the frame back and draws the same
-samples itself:
+dsomod's hook draws the same samples itself. phoenix also reads numbers back that
+libanolis's drawing leaves in the plot (the last channel and the x/y mapping); the hook
+fills them in with libanolis's own `anolis_wave_plot_cal_yt_wave_disp_param`, in the same
+order. When more than that depends on the stock drawing (Persist on, or the dot callback
+phoenix sets in scan and roll mode), the hook points the plot's frame at a scratch buffer,
+lets libanolis draw there and puts the frame back:
 
 - **Mapping**: x and y come from libanolis's own numbers: segment start and span, the
   dot space's centre, scale and x range. x = x0 + (i − start) · (x1 − x0 + 1) / span;
@@ -320,7 +323,7 @@ the record bar each frame. With the theme's cards the status bar's positions dif
 
 | File | Gives |
 |---|---|
-| `/tmp/dsomod-wave.stats` | trace renderer: frames, fps, average and worst time of dsomod's drawing and of libanolis's (into the scratch frame), fallback frames |
+| `/tmp/dsomod-wave.stats` | trace renderer: frames, fps, average and worst time of dsomod's drawing and of libanolis's part (its arithmetic, or its drawing into the scratch frame), fallback frames |
 | `/tmp/dsomod-theme.stats` | theme: background redraw time, effects |
 | `/tmp/dsomod-ui.stats` | every 5 s, both renderers: phoenix's paints of its windows, their average and worst time (the outermost `anolis_widget_paint`, with dsomod's hooks inside it) |
 | `dsomod bench` | phoenix's CPU time and memory with each renderer, and these files' values ([BENCHMARKS.md](BENCHMARKS.md#dsomod-bench)) |

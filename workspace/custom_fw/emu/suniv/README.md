@@ -668,3 +668,12 @@ the breakpoints and the VM stays in the "debug" state at the next hit: `gdb -bat
 * `build-qemu.sh`: downloads/unpacks (`../dl/qemu-11.1.4.tar.xz`), applies the overlay, and builds
   `arm-softmmu` with only this machine (`--without-default-devices`).
 * `run.sh`, `sunivctl.py`: running and scripted use.
+* `tools/perf.py`: captures per second, CPU shares, key latency and a profile, for any firmware
+  ([docs/emulator.md](../../../../docs/emulator.md#comparing-speed)). It uses these additions, which
+  do nothing until asked:
+
+  | Where | What |
+  |---|---|
+  | `-global allwinner-sun6i-spi.timed=on` (`mod-clock-hz=`, default 200 MHz) | a transfer takes 8 clocks per byte of the rate in the controller's CCR register; default off: at once |
+  | `/machine/fpga` `counters` | read only: guest time, captures started and read, bytes and frames read |
+  | `/machine/soc` `pc-sample-us`, `pc-samples` | notes the program counter every N guest microseconds (0: off); reading `pc-samples` gives the list and empties it |

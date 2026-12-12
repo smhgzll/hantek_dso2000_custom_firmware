@@ -12,7 +12,7 @@ nograb.so writes these files while phoenix runs ([UI_ARCHITECTURE.md](UI_ARCHITE
 | File | Key | Meaning |
 |---|---|---|
 | `/tmp/dsomod-wave.stats` (every 5 s, Renderer dsomod only) | `frames`, `fps` | wave area frames drawn in the last 5 s, per second |
-| | `stock_avg_us`, `stock_max_us` | libanolis drawing the traces into the scratch frame: the stock renderer's cost |
+| | `stock_avg_us`, `stock_max_us` | what libanolis's part costs: since 2026-12-12 usually only its position arithmetic; its whole drawing into a scratch frame with Persist on, in scan and roll mode, and in older versions |
 | | `engine_avg_us`, `engine_max_us` | dsomod drawing the same samples on the real frame |
 | | `fallback_frames`, `last_fallback` | frames left to libanolis, and why |
 | `/tmp/dsomod-ui.stats` (every 5 s, both renderers) | `paints`, `paint_avg_us`, `paint_max_us` | phoenix's paints of its windows (the outermost `anolis_widget_paint`, without the copy to the LCD), with dsomod's cards, badges and traces inside them |
@@ -20,9 +20,10 @@ nograb.so writes these files while phoenix runs ([UI_ARCHITECTURE.md](UI_ARCHITE
 | | `repaints` | whole-screen invalidates the last Display > Renderer change needed before a fresh picture reached the LCD (50: it never did; [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md#status-bar-layout-and-the-record-bar)) |
 | | `fx_avg_us`, `fx_max_us` | the trace effects in the stock renderer (Wave Look with Renderer Stock) |
 
-With Renderer dsomod a frame costs `stock_avg_us` + `engine_avg_us`. libanolis still
-draws into the scratch frame, so its bookkeeping stays as it was. The extra cost of
-dsomod's look is `engine_avg_us`.
+With Renderer dsomod a frame costs `stock_avg_us` + `engine_avg_us`. Before 2026-12-12
+libanolis always drew the traces into a scratch frame too, so that its bookkeeping stayed
+as it was. Now dsomod fills in that bookkeeping itself where it can
+([below](#faster-traces-and-pictures-2026-12-12)).
 
 The cards, bars, badges and text (pui.c, ptext.c) are drawn only when phoenix repaints
 a widget, not every frame. Their cost is part of phoenix's own repaint, which
@@ -64,6 +65,41 @@ What this suggests (to be confirmed on a scope):
   web server, scheduling), not the trace drawing.
 - **Effects Fast** (`dsomod theme perf performance`) halves the sub-columns per pixel
   (2 instead of 4) and draws fewer glow rings. Use it if a scope's frame rate drops.
+
+## Faster traces and pictures (2026-12-12)
+
+The whole comparison with Hantek's firmware is in
+[BENCHMARKS.md](BENCHMARKS.md#is-dsomod-slower-than-hanteks-firmware-emulator-2026-12-12).
+phoenix's CPU time per capture with Ocean Blue and Renderer dsomod, in steps:
+
+| Version | CPU per capture | nograb.so's share | libanolis's share |
+|---|---|---|---|
+| before | 35.3 ms | 50.7 % | 19.2 % |
+| `pwave.c` changed | 21.6 ms | 39.7 % | 1.7 % |
+| `ptheme.c` and `phook.c` changed too | 20.6 ms | not measured | not measured |
+| for comparison: Hantek's firmware | 16.5 ms | | |
+
+- **No hidden drawing.** After `anolis_wave_plot_waves` phoenix reads a few numbers that
+  the drawing leaves in the plot (the channel, and the x and y mapping behind
+  `anolis_wave_plot_xval_to_pixel`). dsomod now gets them from libanolis's own exported
+  `anolis_wave_plot_cal_yt_wave_disp_param`, for each channel in drawing order. libanolis
+  still draws into the scratch frame when Persist is on (its own persistence buffer) and
+  when phoenix has set a dot callback (its scan and roll modes).
+- **Spans.** One reciprocal per line instead of a 64-bit division per sub-column. The ends
+  of a span differ by at most 1/256 pixel from the older arithmetic.
+- **Brush, halo, cover.** No bounds checks inside the plot (the arrays have padding), and
+  a colour's channels are split once per trace.
+- **Pictures.** The theme's recolouring of phoenix's icons remembers the last 64 colours:
+  an icon has few of them, in runs.
+
+Checks that the picture stays the same:
+
+| Check | Result |
+|---|---|
+| `make test-gfx`, `tests/gfx/pwave_test.c`: 6000 random traces, new code against the old | spans at most 1/256 pixel apart; brush, halo and cover the same |
+| theme and icon recolouring, 20 000 random pictures, new against old (PC) | the same |
+| web page's screen encoder, 3000 random screens, new against old (PC) | the same bytes; 1.23 → 0.53 ms a picture on the PC |
+| nograb.so built with `-DWAVE_CHECK` in the emulator: does both, compares the numbers in the plot | 3535 frames the same, 0 different: defaults, a faster time base, moved channels, Math, 500 ms/div, zoom. No frame with a dot callback occurred |
 
 ## Rounded boxes
 

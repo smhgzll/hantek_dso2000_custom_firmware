@@ -18,6 +18,17 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 * `dsomod bench spectrum`: phoenix and the spectrum analyzer's job (CPU time, memory)
   with the analyzer off and on. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md#dsomod-bench).
 
+### Changed
+
+* Themes with Renderer dsomod need about 40 % less CPU time per capture (emulator: 35.3
+  → 20.6 ms; Hantek's own firmware 16.5 ms), and the scope answers its keys and knobs
+  sooner. The traces, icons and colours are the same as before. With dsomod's default
+  settings the scope was and is as fast as with Hantek's firmware. Both were measured in
+  the emulator only. See
+  [docs/BENCHMARKS.md](docs/BENCHMARKS.md#is-dsomod-slower-than-hanteks-firmware-emulator-2026-12-12).
+* Web page, Live screen: about 8 pictures a second instead of 4.6, with two thirds of the
+  CPU time (emulator, instruction-counted, wired).
+
 ### Fixed
 
 * Spectrum analyzer: settings sent while it was still starting (a few seconds) were saved
