@@ -353,7 +353,7 @@ static void plot(ovl_t *o, const curve_t *c, int R, const char *l1, const char *
     ovl_line(q, 1, ovl_col(OC_TEXT2), "%s", l1);
     ovl_line(q, 2, col2, "%s", l2);
     q->style = OVL_ST_TITLE | OVL_ST_PROP;
-    q->x = 20; q->y = 30; q->w = 960; q->h = 940;
+    q->x = 8; q->y = 8; q->w = 984; q->h = 988;          /* the whole wave area, phoenix's row of measurements too */
     q->box = OVL_BOX_SOLID; q->box_rgb = ovl_col(OC_BOX); q->frame_rgb = ovl_col(OC_FRAME); q->grid_rgb = ovl_col(OC_GRID);
     q->grid_x = GX; q->grid_y = GY;
     q->ttl = 30; q->show = 1;

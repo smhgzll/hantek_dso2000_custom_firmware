@@ -303,7 +303,7 @@ static void plot(ovl_t *o, const point_t *p, int np, double f1, double f2, const
     ovl_line(q, 0, ovl_col(OC_TITLE), "Bode CH2/CH1  %s-%s Hz   gain dB   phase deg", a, b);
     ovl_line(q, 1, scol, "%s", status);
     q->style = OVL_ST_TITLE | OVL_ST_PROP;
-    q->x = 20; q->y = 30; q->w = 960; q->h = 940;
+    q->x = 8; q->y = 8; q->w = 984; q->h = 988;          /* the whole wave area, phoenix's row of measurements too */
     q->box = OVL_BOX_SOLID; q->box_rgb = ovl_col(OC_BOX); q->frame_rgb = ovl_col(OC_FRAME); q->grid_rgb = ovl_col(OC_GRID);
     int decades = (int)(lx2 - lx1 + 0.5);
     q->grid_x = (uint8_t)(decades > 0 ? decades : 1); q->grid_y = BODE_DIV;

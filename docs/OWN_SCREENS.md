@@ -53,6 +53,11 @@ logger's line, the ARB preview, the curve tracer, `dsomod overlay`;
 [PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-overlay-povlc)) follow the theme too, while the
 theme's cards are on (a theme other than `stock`, the dsomod renderer, `ui = cards`):
 
+Boxes do not cover each other: a text box whose place is taken goes below it (at a top
+corner) or above it (at a bottom one). The Bode plot and the curve tracer take the whole
+wave area, and the other boxes come back when they close. With phoenix's Zoom on, the boxes
+are in the upper plot only.
+
 | Part | Drawing |
 |---|---|
 | box | a rounded card in `panel_hi` to `panel` (radius up to 10), an `accent`-tinted hairline border; a text box over the traces lets them show through a little |

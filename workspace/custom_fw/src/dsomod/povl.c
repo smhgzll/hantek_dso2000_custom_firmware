@@ -16,7 +16,7 @@
  * must be "push {r4-sl, lr}; ldr r7, [r0, #172]" (it reads plot + 0xac);
  * otherwise the overlay stays off. Nothing is drawn unless phook.c found
  * phoenix 20250418 (phook_in_phoenix), nor in safe mode. Only plots of at
- * least 400 x 200 pixels are drawn on (the main wave area).
+ * least 400 x 200 pixels are drawn on, and not the zoom view's (povl_main).
  */
 #include <stdint.h>
 #include <fcntl.h>
@@ -185,6 +185,38 @@ static int slen(const char *t, int max)
 }
 
 int pspec_top(void) HIDDEN;                      /* pspec.c: below the spectrum's header */
+
+/* Where a text box goes: its corner, and from there down (a top corner) or
+ * up (a bottom one) past the boxes that are already there, so two panels at
+ * one corner, or a graph box in the way, do not cover each other. Both
+ * painters ask here; overlay_draw starts the list again for each frame. */
+static struct { int x, y, w, h; } g_put[OVL_PANELS];
+static int g_nput;
+
+void povl_place(int corner, int w, int h, int bw, int bh, int *bx, int *by) HIDDEN;
+void povl_place(int corner, int w, int h, int bw, int bh, int *bx, int *by)
+{
+    int low = corner == OVL_BL || corner == OVL_BR;
+    int x = corner == OVL_TR || corner == OVL_BR ? w - bw - 6 : corner == OVL_TC ? (w - bw) / 2 : 6;
+    /* (the bottom corners stay above phoenix's row of measurements) */
+    int y0 = low ? h - bh - 30 : 6 + pspec_top(), y = y0;
+    for (int pass = 0, hit = 1; hit && pass < OVL_PANELS; pass++) {
+        hit = 0;
+        for (int i = 0; i < g_nput; i++) {
+            if (x >= g_put[i].x + g_put[i].w || g_put[i].x >= x + bw ||
+                y >= g_put[i].y + g_put[i].h || g_put[i].y >= y + bh) continue;
+            y = low ? g_put[i].y - bh - 4 : g_put[i].y + g_put[i].h + 4;
+            hit = 1;
+        }
+    }
+    if (y < 0 || y + bh > h) y = y0;                     /* no room: at its corner after all */
+    if (g_nput < OVL_PANELS) {
+        g_put[g_nput].x = x; g_put[g_nput].y = y; g_put[g_nput].w = bw; g_put[g_nput].h = bh;
+        g_nput++;
+    }
+    *bx = x; *by = y;
+}
+
 static void draw_panel(surf_t *s, const ovl_panel_t *p)
 {
     int nl = p->nlines > OVL_LINES ? OVL_LINES : p->nlines;
@@ -197,9 +229,7 @@ static void draw_panel(surf_t *s, const ovl_panel_t *p)
         for (int i = 0; i < nl; i++) { int l = slen(p->line[i].text, OVL_COLS); if (l > cols) cols = l; }
         if (!cols) return;
         bw = cols * FONT_W + 8; bh = nl * FONT_H + 6;
-        bx = p->corner == OVL_TR || p->corner == OVL_BR ? s->w - bw - 6 : p->corner == OVL_TC ? (s->w - bw) / 2 : 6;
-        /* (the bottom corners stay above phoenix's row of measurements) */
-        by = p->corner == OVL_BL || p->corner == OVL_BR ? s->h - bh - 30 : 6 + pspec_top();
+        povl_place(p->corner, s->w, s->h, bw, bh, &bx, &by);
     }
     if (bw < 8 || bh < 8) return;
     if (p->box == OVL_BOX_DIM) dim(s, bx, by, bw, bh);
@@ -266,8 +296,22 @@ static void overlay_draw(void *plot)
     static int lw, lh;
     if (s.w != lw || s.h != lh) { dlog(s.pix ? "plot size" : "plot without pixels", s.w, s.h); lw = s.w; lh = s.h; }
     if (!s.pix || s.w < 400 || s.h < 200 || s.w > 2048 || s.h > 2048) return;
+    /* a graph over the whole wave area (Bode, the curve tracer) has it for
+     * itself: the text boxes are back when it closes. The other graph boxes
+     * take their place first, the text boxes go around them. */
+    int whole = 0;
+    g_nput = 0;
+    for (int k = 0; k < OVL_PANELS; k++) {
+        const ovl_panel_t *p = &o->panel[k];
+        if (!(live >> k & 1) || p->w <= 0 || p->h <= 0) continue;
+        if (p->w >= 900 && p->h >= 900) { whole = 1; continue; }
+        g_put[g_nput].x = p->x * s.w / 1000; g_put[g_nput].y = p->y * s.h / 1000;
+        g_put[g_nput].w = p->w * s.w / 1000; g_put[g_nput].h = p->h * s.h / 1000;
+        g_nput++;
+    }
     for (int k = 0; k < OVL_PANELS; k++)
         if (live >> k & 1) {
+            if (whole && (o->panel[k].w <= 0 || o->panel[k].h <= 0)) continue;
             uint32_t seq = o->panel[k].seq;
             if (!(seq & 1) && !(povl_styled && povl_styled(s.pix, s.w, s.h, &o->panel[k])))
                 draw_panel(&s, &o->panel[k]);
@@ -277,6 +321,28 @@ static void overlay_draw(void *plot)
 void theme_fx(void *plot) HIDDEN;
 void pspec_frame(void *plot) HIDDEN;
 
+/* phoenix has two plots while its Zoom is on, each half as high: the wave
+ * area and, below it, the zoomed part, with another time base. dsomod's
+ * panels, the spectrum (its samples and its screen) and the decoder lanes
+ * belong to the first, g_wave_main_plot [0xe8838 + 0x14]. */
+static int main_known(void)
+{
+    static const struct { uint32_t at, word; } C[] = {      /* wave_area_reblit draws it */
+        { 0x27450, 0xe59f5198 }, { 0x274c4, 0xe5950014 }, { 0x274c8, 0xebffc8df }, { 0x275f0, 0x000e8838 },
+    };
+    for (size_t i = 0; i < sizeof C / sizeof C[0]; i++)
+        if (*(const volatile uint32_t *)C[i].at != C[i].word) return 0;
+    return 1;
+}
+
+int povl_main(const void *plot) HIDDEN;
+int povl_main(const void *plot)
+{
+    static int ok = -1;
+    if (ok < 0) ok = phook_in_phoenix() && main_known();
+    return !ok || *(void *const volatile *)(0xe8838 + 0x14) == plot;
+}
+
 int anolis_wave_plot_foregroud(void *plot)
 {
     if (!A.fg) A.fg = (fg_t)phook_real_fn("libanolis", "anolis_wave_plot_foregroud");
@@ -284,7 +350,7 @@ int anolis_wave_plot_foregroud(void *plot)
     int r = A.fg ? A.fg(plot) : -1;
     static int once;
     if (!once++) dlog(phook_in_phoenix() ? "foregroud hook active" : "foregroud hook off (not phoenix 20250418)", 0, 0);
-    if (plot && phook_in_phoenix() && api()) pspec_frame(plot);   /* pspec.c: the spectrum screen */
-    if (plot && phook_in_phoenix()) overlay_draw(plot);
+    if (plot && phook_in_phoenix() && api() && povl_main(plot)) pspec_frame(plot);   /* pspec.c: the spectrum screen */
+    if (plot && phook_in_phoenix() && povl_main(plot)) overlay_draw(plot);
     return r;
 }

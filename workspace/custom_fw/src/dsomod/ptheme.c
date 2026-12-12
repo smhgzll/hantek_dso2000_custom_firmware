@@ -577,8 +577,10 @@ typedef struct {
     /* effects (main plot only) */
     uint8_t *inten, *chan;
     uint32_t *list;
+    uint32_t used;
 } pstate_t;
 static pstate_t PS[MAXPLOT];
+static uint32_t g_used;
 static long long g_restyle_us;
 
 static uint32_t signature(const uint16_t *p, int n)
@@ -588,9 +590,12 @@ static uint32_t signature(const uint16_t *p, int n)
     return s ^ (uint32_t)n;
 }
 
+/* phoenix makes a new plot for each Zoom: the entry that was used the
+ * longest ago is given up for it */
 static pstate_t *state_of(void *plot, uint16_t *pix, int w, int h)
 {
     pstate_t *free_s = NULL;
+    g_used++;
     for (int i = 0; i < MAXPLOT; i++) {
         if (PS[i].plot == plot) {
             if (PS[i].pix != pix || PS[i].w != w || PS[i].h != h) {   /* resized: start over */
@@ -599,13 +604,14 @@ static pstate_t *state_of(void *plot, uint16_t *pix, int w, int h)
                 PS[i].plot = plot;
             }
             PS[i].pix = pix; PS[i].w = w; PS[i].h = h;
+            PS[i].used = g_used;
             return &PS[i];
         }
-        if (!PS[i].plot && !free_s) free_s = &PS[i];
+        if (!free_s || (free_s->plot && (!PS[i].plot || g_used - PS[i].used > g_used - free_s->used))) free_s = &PS[i];
     }
-    if (!free_s) return NULL;
+    free(free_s->mask); free(free_s->inten); free(free_s->chan); free(free_s->list);
     memset(free_s, 0, sizeof *free_s);
-    free_s->plot = plot; free_s->pix = pix; free_s->w = w; free_s->h = h;
+    free_s->plot = plot; free_s->pix = pix; free_s->w = w; free_s->h = h; free_s->used = g_used;
     return free_s;
 }
 
