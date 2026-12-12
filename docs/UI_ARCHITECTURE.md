@@ -15,7 +15,7 @@ machine. dsomod replaces how phoenix's screen is *drawn*:
 | Side menu | flat panel, item pictures | gradient panel, rounded item cards, value pills, accent focus with a double border, own arrows and knob sign | `pui.c` |
 | Level markers (left edge) | channel pictures | discs in the channel's colour with its number | `pui.c` |
 | Status bar layout | logo at the left, values up to x 765 (the T value is under an open side menu) | values closer together, ending at x 654, so all of them stay visible beside the side menu | `pui.c` |
-| Record bar | Hantek logo | an overview of the record where the logo was: the record, the part on the screen, the trigger | `pui.c` |
+| Record bar | Hantek logo | dsomod's logo; when the screen shows only a part of the record, an overview there instead: the record, the part on the screen, the trigger | `pui.c` |
 | Network sign | none | Wi-Fi / wired sign next to the USB sign ([NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#the-network-sign-on-the-scopes-screen-090)) | `pnet.c`, `pui.c` |
 | Grid and background | stock graticule | theme grid styles, gradients | `ptheme.c` |
 | Trigger and cursor marks | white dashes, orange/green/blue marks | trigger position and level marks and lines in the accent colour; cursor lines and marks in the text colour | `ptheme.c` |
@@ -172,7 +172,10 @@ fields (first child +0x1c, next sibling +0x14), so it only runs when the code of
 is not found exactly once, nothing moves and the layout changes at the next phoenix
 restart; `/tmp/dsomod-report.hooks` says which (`layout_switch`).
 
-In the logo's box `pui.c` draws an overview of the record, as bench scopes show one: a
+In the logo's box `pui.c` draws dsomod's logo while the whole record is on the screen (or
+nothing is known of it yet): a bar would say nothing then. When the screen shows only a
+part of the record (a fast time base, a long memory, a stopped record zoomed), it draws an
+overview of the record there instead, as bench scopes show one: a
 track for the record, a bracket for the part on the screen and a mark for the trigger (an
 arrow at the end when the trigger is outside both). It uses only what phoenix writes in
 the status bar:

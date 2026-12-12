@@ -15,6 +15,7 @@
 #   make release    out/SHA256SUMS + out/compatibility.json for the packages in out/
 #   make test-native  emulator test of dsomod's items in phoenix menus (emulator running)
 #   make test-spectrum  the spectrum analyzer's engine on the host (gcc, NumPy, SciPy)
+#   make test-brand     the boot splash in every theme, drawn on the host (gcc)
 #   make test-la    the logic analyzer's decoders against test vectors (cc, node)
 #   make test-gfx   the rounded boxes' and the traces' fast paths against the plain ones (cc)
 #   make test-clock  the RTC modules' registers and the time zones, on fake chips (cc)
@@ -66,7 +67,7 @@ dsomod: image
 # (../extracted/sources/SourceCode/linux_220412.tar.gz); ~1.3GB build tree.
 # JOBS = parallel compile jobs (default 4).
 kernel: image
-	$(RUN) env JOBS=$(or $(JOBS),4) ./kernel/build.sh net
+	$(RUN) env JOBS=$(or $(JOBS),4) LOGO=$(or $(LOGO),stock) ./kernel/build.sh net
 
 # 70-network ships the network kernel's modules + AR9271 firmware
 # (needs "make kernel" once)
@@ -101,7 +102,7 @@ kernel-upk: dsomod
 # module set (kernel/stage_modules.sh fw) in one package. Only on request:
 # not part of "make all" or "make kernel-upk".
 kernel-fw: dsomod image
-	$(RUN) env JOBS=$(or $(JOBS),4) ./kernel/build.sh fw
+	$(RUN) env JOBS=$(or $(JOBS),4) LOGO=$(or $(LOGO),stock) ./kernel/build.sh fw
 	$(RUN) ./kernel/stage_modules.sh fw
 	scripts/mkpkg.sh kernel-fw
 
@@ -176,6 +177,11 @@ test-spectrum:
 	python3 -I tests/spectrum/test_emi.py
 	python3 -I tests/spectrum/test_vsa.py
 
+# the boot splash and the mark in every theme, rendered on the host to
+# build/brand/*.png (tests/brand); look at them, don't commit them
+test-brand:
+	sh tests/brand/run.sh build/brand
+
 # the external module's protocol (../ext): the reference firmware's core on
 # the host (g++), the sketch type-checked against stand-in Arduino headers
 # for both boards, and the simulator against the same vectors
@@ -225,4 +231,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-trig test-cal test-jitter test-resp test-rate test-ext plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-trig test-cal test-jitter test-resp test-rate test-ext test-spectrum test-brand plugins plugin-sign test-plugins emu shell clean

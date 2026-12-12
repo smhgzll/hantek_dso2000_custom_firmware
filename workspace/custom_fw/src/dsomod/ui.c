@@ -1,6 +1,7 @@
 /* dsomod on-screen menu: Overclock / Tools / System info */
 #include "dsomod.h"
 #include "ui.h"
+#include "brand.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -73,15 +74,6 @@ static void card(ui_t *u, int x, int y, int w, int h)
     fb_rrect_line(&u->fb, x, y, w, h, radius(12), ui_mix(t->c[TC_PANEL_HI], t->c[TC_ACCENT], 50), 200);
 }
 
-/* dsomod's mark, as in the status bar: the pulse, 22 x 12 at x, y */
-static void pulse(ui_t *u, int x, int y, uint32_t c)
-{
-    static const int P[12] = { 0, 192, 80, 192, 80, 16, 208, 16, 208, 192, 336, 192 };
-    int q[12];
-    for (int i = 0; i < 12; i += 2) { q[i] = P[i] + x * 16; q[i + 1] = P[i + 1] + y * 16; }
-    fb_poly(&u->fb, q, 6, 32, c, 256);
-}
-
 static int footer_h(ui_t *u) { (void)u; return FONT_H + 12; }
 
 static void frame(ui_t *u, const char *title, const char *footer)
@@ -93,7 +85,7 @@ static void frame(ui_t *u, const char *title, const char *footer)
     fb_vgrad(f, 0, 0, f->w, f->h, c[TC_BG], c[TC_BG2]);
     /* the title bar: as phoenix's status bar in the theme */
     fb_vgrad(f, 0, 0, f->w, th, ui_mix(c[TC_SCREEN], c[TC_PANEL_HI], 150), c[TC_SCREEN]);
-    pulse(u, 14, th / 2 - 6, c[TC_ACCENT]);
+    brand_mark_small(f, 11, (th - BRAND_MARK_SMALL_PX) / 2);
     int face = S(u) >= 2 ? DFACE_UI25 : DFACE_UI15;
     fb_atext(f, face, 46, th / 2 + (S(u) >= 2 ? 8 : 5), title, c[TC_TEXT]);
     char v[48]; snprintf(v, sizeof v, "dsomod %s%s", DSOMOD_VERSION, oc_hw_ok() ? "" : "  EMULATOR");

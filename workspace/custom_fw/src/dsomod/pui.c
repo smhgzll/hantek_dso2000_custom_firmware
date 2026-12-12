@@ -19,7 +19,8 @@
  *   - the status bar: phoenix's layout file is served compacted
  *     (pui_layout()), so all of it stays visible beside an open side menu,
  *     where the logo was there is an overview of the record (the record
- *     bar, below), and at its right end a clock;
+ *     bar, below) while the screen shows only a part of it, else dsomod's
+ *     logo, and at its right end a clock;
  *   - dialogs, popups and toasts: cards (below).
  * It replaces libanolis's drawing calls as phoenix makes them (exported,
  * reached through the PLT, so nograb.so interposes them): what it draws is
@@ -821,10 +822,17 @@ static int rec_geo(int bw, rgeo_t *g)
     return 1;
 }
 
+/* the whole record is on the screen (or nothing is known yet): the bar
+ * would say nothing, the box shows the logo */
+static int rec_whole(int bw, const rgeo_t *g)
+{
+    return g->w0 <= 4 + 3 && g->w1 >= bw - 4 - 3 && (g->r1 - g->r0) * 10 >= (bw - 8) * 8;
+}
+
 static uint32_t rec_sig(void)
 {
     rgeo_t g;
-    if (!rec_geo(RB.bw, &g)) return 1;
+    if (!rec_geo(RB.bw, &g) || rec_whole(RB.bw, &g)) return 1;
     return (uint32_t)(g.r0 * 7 + g.r1 * 131 + g.w0 * 1031 + g.w1 * 8191 + (g.t + 2) * 65521) ^ (uint32_t)RB.stopped << 31;
 }
 
@@ -858,9 +866,11 @@ static void rec_draw(const surf_t *s, int x, int y, int w, int h, const ui_param
     status_bg(s, u);
     rgeo_t g;
     int cy = y + h / 2;
+    int known = rec_geo(w, &g);
+    if ((!known || rec_whole(w, &g)) && theme_logo(s, x, y + (h - 16) / 2)) return;
     uint32_t tr = pd_mix(u->c[TC_PANEL_HI], u->c[TC_TEXT_DIM], 90), tc = u->c[TC_TEXT], ac = u->c[TC_ACCENT];
     pd_rrect_line(s, x + 4, cy - 3, w - 8, 7, 3, tr, 110);             /* the whole time span */
-    if (!rec_geo(w, &g)) return;
+    if (!known) return;
     pd_rrect(s, x + g.r0, cy - 3, g.r1 - g.r0, 7, 3, tr, tr, 230);       /* the record */
     pd_rrect(s, x + g.w0, cy - 7, g.w1 - g.w0, 15, 3, tc, tc, 45);      /* the screen */
     pd_rrect_line(s, x + g.w0, cy - 7, g.w1 - g.w0, 15, 3, tc, 235);
@@ -924,7 +934,7 @@ static const struct { const char *name; const char *text; int col; } STATES[] = 
     { "roll", "ROLL", TC_RUN }, { "sigle", "SINGLE", TC_RUN }, { "ready", "READY", TC_ACCENT },
     { "arm", "ARM", TC_ACCENT }, { "arm1", "ARM", TC_ACCENT }, { "stop", "STOP", TC_STOP },
 };
-static const struct { const char *name; const char *text; } COUPLINGS[] = { { "DCC", "DC" } };
+static const struct { const char *name; const char *text; } COUPLINGS[] = { { "DCC", "DC" }, { "AC", "AC" }, { "GND", "GND" }, { "BW", "BW" } };
 
 static const struct { const char *name; int kind, on; } MENU_ITEMS[] = {
     { "menu_item_normal_bg", K_MENU, 0 }, { "menu_item_focus_bg", K_MENU, 1 },
@@ -1042,7 +1052,9 @@ static int pui_picture(void *cv, const char *nm, int pw, int ph, int x, int y, c
             RB.bx = x + src[0]; RB.by = y + src[1]; RB.bw = src[2]; RB.bh = src[3];
             n = surfs(cv, s, 4, RB.bx, RB.by, RB.bw, RB.bh);
             for (int k = 0; k < n; k++) rec_draw(&s[k], RB.bx, RB.by, RB.bw, RB.bh, u);
-            RB.drawn = RB.want = rec_sig();
+            /* not "drawn" yet: phoenix may copy only a part of the box to the
+             * screen (x >= 15, the wave's columns); pui_frame() asks for all of it */
+            RB.want = rec_sig();
             return 1;
         }
         if (y < BAR_H) {

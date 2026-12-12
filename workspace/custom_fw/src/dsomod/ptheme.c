@@ -493,20 +493,35 @@ static uint32_t ramp(unsigned l)
     return l <= 102 ? mix888(a, b, l * 256 / 102) : mix888(b, c, (l - 102) * 256 / 153);
 }
 
-/* the dsomod logo: a pulse and "dsomod" in ptext.c's Inter, anti-aliased,
- * drawn into a w x h picture */
-static void draw_logo(uint8_t *px, uint32_t w, uint32_t h)
+/* the dsomod logo: the mark's trace (docs/BRAND.md: a sine that turns into
+ * a square wave, from CH2's colour to the accent) and "dsomod" in ptext.c's
+ * Inter, "mod" in the accent as in the wordmark; 16 high, its corner at x0, y0 */
+HIDDEN int theme_logo(const surf_t *s, int x0, int y0)
 {
+    if (T.logo != LG_DSOMOD) return 0;
     uint32_t tc = T.set >> TC_TEXT & 1 ? T.c[TC_TEXT] : phook_fb(0xe0e0e0);
     uint32_t ac = T.set >> TC_ACCENT & 1 ? T.c[TC_ACCENT] : phook_fb(0x40c0ff);
+    uint32_t c2 = T.set >> TC_CH2 & 1 ? T.c[TC_CH2] : ac;
+    int x = x0 + 4;
+    /* 22 px wide, 11 high, 2.25 px lines (1/16 pixels), in four pieces that
+     * share their end points: the colour changes along it */
+    static const int16_t trace[] = { 0, 104, 13, 60, 27, 28, 40, 16, 53, 28, 67, 60, 80, 104, 94, 148, 107, 180,
+        120, 192, 134, 180, 147, 148, 160, 104, 160, 16, 264, 16, 264, 192, 352, 192 };
+    static const uint8_t from[5] = { 0, 4, 9, 14, 16 };
+    for (int k = 0; k < 4; k++)
+        pd_poly(s, trace + 2 * from[k], from[k + 1] - from[k] + 1, x, y0 + 2, 36, mix888(c2, ac, (unsigned)k * 85), 256);
+    int dw = pd_text(s, DFACE_UI18, "dso", x + 28, y0 + 13, tc);
+    pd_text(s, DFACE_UI18, "mod", x + 28 + dw, y0 + 13, ac);
+    return 1;
+}
+
+/* the same as phoenix's logo picture, w x h */
+static void draw_logo(uint8_t *px, uint32_t w, uint32_t h)
+{
     memset(px, 0, (size_t)w * h * 4);
     if (w < 64 || h < 18) return;
     surf_t s = { (uint32_t *)(void *)px, (int)w, 0, 0, (int)w, (int)h };
-    int y0 = (int)(h - 16) / 2, x = 4;
-    /* pulse: 22 px wide, 12 high, 2 px lines (1/16 pixels) */
-    static const int16_t pulse[] = { 0, 208, 80, 208, 80, 32, 208, 32, 208, 208, 336, 208 };
-    pd_poly(&s, pulse, 6, x, y0 + 1, 32, ac, 256);
-    pd_text(&s, DFACE_UI18, "dsomod", x + 28, y0 + 13, tc);
+    theme_logo(&s, 0, (int)(h - 16) / 2);
 }
 
 /* one colour of a picture (A R G B) as the rule paints it */

@@ -25,3 +25,6 @@ HIDDEN void pd_poly(const surf_t *s, const int16_t *pts, int n, int ox, int oy, 
  * lacks a character; pd_text_w only measures */
 HIDDEN int pd_text(const surf_t *s, int face, const char *t, int x, int base, uint32_t c);
 HIDDEN int pd_text_w(int face, const char *t);
+/* ptheme.c: dsomod's logo, about 100 x 16, in the theme's colours; 0: the
+ * theme keeps phoenix's own */
+HIDDEN int theme_logo(const surf_t *s, int x, int y);

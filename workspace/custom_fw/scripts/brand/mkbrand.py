@@ -10,7 +10,8 @@ become outlines in the SVG files. docs/BRAND.md explains the identity.
   mkbrand.py INTER_DIR            the SVG and PNG files (assets/brand/,
                                   docs/images/); needs Inkscape
   mkbrand.py INTER_DIR --header   also src/dsomod/brand_art.h, the boot
-                                  splash's alpha masks (splash.c)
+                                  splash's alpha masks (brand.c, splash.c)
+  mkbrand.py INTER_DIR --header-only   brand_art.h alone
 
 INTER_DIR holds Inter-Bold.ttf and Inter-Medium.ttf from Inter 4.1's
 extras/ttf/ (the archive whose SHA-256 docs/FONTS.md lists). hb-shape
@@ -64,6 +65,7 @@ SINE = (16, 47, 50, 17)            # x0, x1, centre, amplitude: one period
 SQUARE_HI, SQUARE_LO = 33, 67
 FALL_X, END_X = 67, 84
 TRACE_W, TRACE_W_SMALL = 7.0, 9.0  # the small mark (32 px and less) is bolder
+SMALL_SIZE = 28                    # the small mark in brand_art.h (dsomod menu title bar)
 GLOW_SIGMA, GLOW_W, GLOW_OPACITY = 3.2, 1.6, 0.55
 
 
@@ -386,7 +388,8 @@ def unpackbits(b, n):
 
 def make_header(inter):
     """the splash's layers as alpha masks at their size on the 800 x 480
-    screen, each cut to its bounding box and PackBits-compressed"""
+    screen, and the small mark's, each cut to its bounding box and
+    PackBits-compressed"""
     print('mkbrand: masks for', os.path.relpath(HEADER, REPO))
     L = splash_layout(inter)
     ms = L['mark_size']
@@ -404,6 +407,12 @@ def make_header(inter):
          % (GLOW_SIGMA, d, W, TRACE_W * GLOW_W, GLOW_OPACITY)),
         ('TRACE', 'mark', '<path d="%s" fill="none" stroke="%s" stroke-width="%.1f" stroke-linejoin="round" stroke-linecap="round"/>' % (d, W, TRACE_W)),
     ]
+    # the small mark (dsomod menu title): tile and a bolder trace, no
+    # graticule and no glow; its positions are relative to the mark's corner
+    small = [
+        ('SMALL_TILE', '<rect x="%g" y="%g" width="%g" height="%g" rx="%g" fill="%s"/>' % (x, y, w, h, r, W)),
+        ('SMALL_TRACE', '<path d="%s" fill="none" stroke="%s" stroke-width="%.1f" stroke-linejoin="round" stroke-linecap="round"/>' % (d, W, TRACE_W_SMALL)),
+    ]
     d1, d2, adv = word_parts(inter, L['word_size'], 0, 0)
     out = []
     total = 0
@@ -411,6 +420,9 @@ def make_header(inter):
         for name, kind, body in layers:
             a = mask('<g transform="scale(%g)">%s</g>' % (k, body), ms, ms, tmp)
             out.append((name, L['mark_x'], L['mark_y'], ms, ms, a))
+        for name, body in small:
+            a = mask('<g transform="scale(%g)">%s</g>' % (SMALL_SIZE / 100.0, body), SMALL_SIZE, SMALL_SIZE, tmp)
+            out.append((name, 0, 0, SMALL_SIZE, SMALL_SIZE, a))
         # the wordmark: a box from the pen position, ascender to descender
         ww = int(math.ceil(adv)) + 4
         asc = int(math.ceil(L['word_size'] * 0.97))
@@ -424,8 +436,9 @@ def make_header(inter):
              ' * tile with a trace that turns from a sine into a square wave) and the',
              ' * wordmark "dso" + "mod" (Inter Bold, SIL Open Font License 1.1,',
              ' * docs/licenses/OFL-Inter.txt), as 8-bit alpha masks placed on the',
-             ' * 800 x 480 screen. splash.c paints each layer in the colours of the',
-             ' * display theme in use. Each mask is cut to its bounding box and',
+             ' * 800 x 480 screen, and the small mark (BRAND_SMALL_*) placed from its',
+             ' * own corner. brand.c paints each layer in the colours of the display',
+             ' * theme in use. Each mask is cut to its bounding box and',
              ' * PackBits-compressed: a byte c < 128 is followed by c + 1 literal bytes,',
              ' * a byte c >= 128 by one byte repeated c - 125 times.',
              ' *',
@@ -445,6 +458,9 @@ def make_header(inter):
              '#define BRAND_WORD_BASE %d' % L['word_base'],
              '#define BRAND_WORD_W %d' % int(math.ceil(L['word_adv'])),
              '#define BRAND_TAG_BASE %d' % L['tag_base'],
+             '#define BRAND_SMALL_SIZE %d   /* the small mark; its masks are placed from its corner */' % SMALL_SIZE,
+             '#define BRAND_SMALL_TRACE_X0 %d' % int(round(SINE[0] * SMALL_SIZE / 100.0)),
+             '#define BRAND_SMALL_TRACE_X1 %d' % int(round(END_X * SMALL_SIZE / 100.0)),
              '']
     names = []
     for name, ox, oy, mw, mh, a in out:
@@ -471,6 +487,7 @@ def make_header(inter):
 if __name__ == '__main__':
     if len(sys.argv) < 2 or not os.path.isdir(sys.argv[1]):
         sys.exit(__doc__)
-    make_files(sys.argv[1])
-    if '--header' in sys.argv[2:]:
+    if '--header-only' not in sys.argv[2:]:
+        make_files(sys.argv[1])
+    if '--header' in sys.argv[2:] or '--header-only' in sys.argv[2:]:
         make_header(sys.argv[1])

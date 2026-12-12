@@ -151,6 +151,9 @@ at boot.
 - `boot_logo.py` takes the real logo from your stock kernel
   (`workspace/extracted/dumps/hantek-kernel-156/uImage`) and writes `logo.h`. If that
   file is missing, it uses the 800 × 480 `logo_hantek.h` from the source tree.
+- `LOGO=dsomod` (`make kernel LOGO=dsomod`, or `kernel-fw`) uses dsomod's own picture
+  instead ([BRAND.md](BRAND.md#what-the-screen-shows-before-the-splash)). Build once more
+  without it to get Hantek's logo back.
 - The patch limits the copy to the size of the logo and fills the rest of the screen
   with black.
 

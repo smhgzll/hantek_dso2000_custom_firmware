@@ -12,13 +12,17 @@
  * holds nothing, so phoenix simply draws over it when it starts. At boot it
  * runs in the background from S05, seconds before /etc/init.d/S31local.sh
  * starts phoenix; should phoenix be up by the time the picture is ready, it
- * is not shown, so the two never draw at the same time. Everything in it is drawn by code here: a mark (the
- * pulse of dsomod's status bar logo on a small screen) and the word
- * "dsomod" in Inter, in the active theme's colours (uitheme.c), with the
- * version. Docs: docs/SPLASH.md.
+ * is not shown, so the two never draw at the same time.
+ *
+ * The picture: dsomod's mark and wordmark (brand.c, brand_art.h; made from
+ * the SVG artwork by scripts/brand/mkbrand.py, docs/BRAND.md) in the
+ * active theme's colours (uitheme.c), the tagline with the version, and
+ * the status at the bottom. fb_flush() dithers it for the RGB565 screen.
+ * Docs: docs/SPLASH.md.
  */
 #include "dsomod.h"
 #include "ui.h"
+#include "brand.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -69,43 +73,6 @@ static int splash_on(void)
     return conf_int(&c, SPLASH_KEY, 1) != 0;
 }
 
-/* the mark: a rounded screen with a faint graticule and the pulse of the
- * status bar's logo, glowing in the accent colour; s pixels square */
-static void mark(fb_t *fb, int x, int y, int s, const uitheme_t *t)
-{
-    const uint32_t *c = t->c;
-    uint32_t acc = c[TC_ACCENT];
-    int r = s / 5;
-    /* a soft halo around it (a shadow on a light background) */
-    uint32_t halo = t->light ? c[TC_TEXT] : acc;
-    for (int k = 1; k <= 12; k++)                /* rings fading outwards */
-        fb_rrect_line(fb, x - k, y - k + (t->light ? 2 : 0), s + 2 * k, s + 2 * k, r + k, halo,
-                      (unsigned)((t->light ? 40 : 70) * (13 - k) / 12));
-    fb_rrect(fb, x, y, s, s, r, ui_mix(c[TC_PANEL_HI], acc, 24), c[TC_PANEL], 256);
-    /* the screen inside */
-    int m = s / 9, sx = x + m, sy = y + m, sw = s - 2 * m, sh = s - 2 * m;
-    fb_rrect(fb, sx, sy, sw, sh, r - m / 2, c[TC_BG], c[TC_BG2], 256);
-    for (int i = 1; i < 4; i++) fb_fill(fb, sx + sw * i / 4, sy + 3, 1, sh - 6, ui_mix(c[TC_BG], c[TC_GRID], 200));
-    for (int i = 1; i < 3; i++) fb_fill(fb, sx + 3, sy + sh * i / 3, sw - 6, 1, ui_mix(c[TC_BG], c[TC_GRID], 200));
-    fb_rrect_line(fb, x, y, s, s, r, ui_mix(c[TC_PANEL_HI], acc, 120), 256);
-    /* the pulse (as in ptheme.c's logo: low, up, high, down, low) */
-    int px0 = sx + sw / 10, px1 = sx + sw - sw / 10;
-    int lo = sy + sh * 7 / 10, hi = sy + sh * 3 / 10, w = px1 - px0;
-    int pts[12] = {
-        px0 * 16, lo * 16,
-        (px0 + w * 24 / 100) * 16, lo * 16,
-        (px0 + w * 24 / 100) * 16, hi * 16,
-        (px0 + w * 62 / 100) * 16, hi * 16,
-        (px0 + w * 62 / 100) * 16, lo * 16,
-        px1 * 16, lo * 16,
-    };
-    int lw = s / 22 < 3 ? 3 : s / 22;
-    fb_poly(fb, pts, 6, lw * 16 * 4, acc, 28);                 /* glow */
-    fb_poly(fb, pts, 6, lw * 16 * 5 / 2, acc, 60);
-    fb_poly(fb, pts, 6, lw * 16, acc, 256);                    /* the line */
-    fb_poly(fb, pts, 6, lw * 16 * 2 / 5, ui_mix(acc, 0xffffff, 150), 200);   /* hot core */
-}
-
 /* cut s (UTF-8, a buffer of sz bytes) until it is at most w pixels wide in
  * UI15, ending in an ellipsis */
 static void fit(char *s, size_t sz, int w)
@@ -128,23 +95,22 @@ void splash_draw(fb_t *fb, const char *status)
     int W = fb->w, H = fb->h;
     fb_vgrad(fb, 0, 0, W, H, c[TC_BG], c[TC_BG2]);
 
-    int big = H >= 400 ? 2 : 1;                  /* the word at 56 px on the 800 x 480 LCD */
-    int s = H >= 400 ? 120 : 64, gap = s / 4;
-    const char *word = "dsomod";
-    int ww = fb_atext_big_w(DFACE_UI28, big, word);
-    int gw = s + gap + ww;
-    int x = (W - gw) / 2, y = H / 2 - s / 2 - H / 16;
-    mark(fb, x, y, s, t);
-
-    /* the word: its x-height centred on the mark's upper half, the line
-     * under it on the lower half */
-    int tx = x + s + gap;
-    int base = y + s / 2 + fb_face_base(DFACE_UI28) * big / 3;
-    fb_atext_big(fb, DFACE_UI28, big, tx, base, word, c[TC_TEXT]);
     char v[64];
-    snprintf(v, sizeof v, "custom firmware  \xc2\xb7  %s", DSOMOD_VERSION);
-    fb_atext(fb, DFACE_UI15, tx + 3, base + 26, v, ui_readable(c[TC_TEXT_DIM], c[TC_BG]));
-    fb_fill(fb, tx + 3, base + 8, ww - 6, 2, c[TC_ACCENT]);
+    snprintf(v, sizeof v, "custom firmware for DSO2000  \xc2\xb7  %s", DSOMOD_VERSION);
+    uint32_t dim = ui_readable(c[TC_TEXT_DIM], c[TC_BG]);
+    if (!brand_splash_art(fb)) {
+        /* the tagline under the wordmark, where the artwork leaves room */
+        int wx, tb;
+        brand_art_geometry(&wx, NULL, &tb, NULL, NULL);
+        fb_atext(fb, DFACE_UI15, (W - 800) / 2 + wx + 3, (H - 480) / 2 + tb, v, dim);
+    } else {
+        /* a screen smaller than the artwork: the small mark and the word */
+        int s = BRAND_MARK_SMALL_PX, ww = fb_atext_w(DFACE_UI28, "dsomod");
+        int x = (W - s - 10 - ww) / 2, y = H / 2 - s - 10;
+        brand_mark_small(fb, x, y);
+        fb_atext(fb, DFACE_UI28, x + s + 10, y + s - 3, "dsomod", c[TC_TEXT]);
+        fb_atext(fb, DFACE_UI15, (W - fb_atext_w(DFACE_UI15, v)) / 2, y + s + 30, v, dim);
+    }
 
     /* the status: one or two lines ('\n'), each centred and cut to fit */
     if (status && *status) {

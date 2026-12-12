@@ -38,6 +38,14 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 
 ### Changed
 
+* **One look from the splash on**: the boot splash shows dsomod's mark and wordmark
+  ([docs/BRAND.md](docs/BRAND.md)) in the theme's colours, and the dsomod menu's title and
+  the status bar use the same mark. With a theme, the status bar shows the logo again
+  while the whole record is on the screen; the overview of the record takes its place only
+  when there is something to overview. `make kernel LOGO=dsomod` builds the (separate,
+  manual) kernel with the same picture; the default stays Hantek's.
+* Themes: the channel cards' AC, GND and BW signs are in the channel's colour; they were
+  black on dark.
 * Spectrum analyzer: another unit (Spec Unit) keeps the reference, the peak threshold and
   the trigger level where they are (100 dBµV becomes 0.1 V rms, not 100 V), and volts and
   watts are shown with mV, µV, µW. The waterfall works in volts and watts, and starts again

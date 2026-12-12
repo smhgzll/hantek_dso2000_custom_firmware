@@ -5,6 +5,7 @@
 #   ./build.sh net     : + net.config (INET, WiFi, USB-net)
 #   ./build.sh fw      : + net.config + fw.config (packet filter, RTL8188EU);
 #                        build host "dsomod-fw", so /proc/version tells it apart
+#   LOGO=dsomod ./build.sh ... : with dsomod's boot picture instead of Hantek's
 set -euo pipefail
 cd "$(dirname "$0")"
 FLAVOR="${1:-net}"
@@ -26,11 +27,14 @@ for p in patches/*.patch; do
   echo "[kernel] applying $(basename "$p")"
   patch -d "$S" -p1 -N -s < "$p"
 done
+# LOGO=dsomod: dsomod's picture instead of Hantek's (docs/BRAND.md)
+case "${LOGO:-stock}" in stock) LOGO_PNG= ;; dsomod) LOGO_PNG=../assets/brand/dsomod-splash-800x480.png ;;
+  *) echo "LOGO: stock or dsomod" >&2; exit 1 ;; esac
 # boot logo Hantek's fb helper shows until phoenix starts: the scope's own
 # 800x480 logo from the stock kernel (the tree's drm/logo.h is a blank
 # 320x240 one, which showed as snow at boot)
 python3 -I boot_logo.py ../../extracted/dumps/hantek-kernel-156/uImage \
-  "$S/logo_hantek.h" "$S/drivers/gpu/drm/logo.h"
+  "$S/logo_hantek.h" "$S/drivers/gpu/drm/logo.h" $LOGO_PNG
 # regdb signing keys cfg80211 trusts (net/wireless/certs/*.hex): Hantek's 5.2
 # has only sforshee's; wireless-regdb is signed with Chen-Yu Tsai's key since
 # 2024 (upstream commit "wifi: cfg80211: Add my certificate"). certs/wens.hex

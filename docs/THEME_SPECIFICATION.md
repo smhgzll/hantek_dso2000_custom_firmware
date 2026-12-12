@@ -106,7 +106,7 @@ order, `PANEL_RB_SWAP` in dsomod.conf).
 | `grid`, `axis` | the graticule; its centre lines |
 | `ch1`, `ch2`, `math` | traces, channel cards and markers |
 | `run`, `stop` | the acquisition state badge while running / stopped |
-| `accent` | the H, D, T badges, focus marks, hairlines, the logo's pulse |
+| `accent` | the H, D, T badges, focus marks, hairlines, the logo's trace and `mod` |
 
 `colors.conf` (CH1, CH2, MATH, GRID, BG) wins over the theme; picking a theme moves it
 aside as `colors.conf.bak`.

@@ -27,7 +27,7 @@ no other company's mark. The only name of another company in it is the factual n
 | `.../dsomod-logo-mono-black.svg`, `-mono-white.svg`, `.png` | one colour: a solid tile with the trace cut out; `mod` at 72 % | print, engraving, single-colour use |
 | `.../dsomod-splash.svg`, `dsomod-splash-800x480.png` | the boot splash's layout in the brand colours (a picture for a PC; the scope draws its own) | documentation |
 | `docs/images/dsomod-banner.svg`, `.png` | 1280 × 320 banner | README |
-| `workspace/custom_fw/src/dsomod/brand_art.h` | the splash's layers as compressed alpha masks | `splash.c` on the scope |
+| `workspace/custom_fw/src/dsomod/brand_art.h` | the splash's layers and the 28 px small mark as compressed alpha masks (generated) | `brand.c` on the scope |
 
 ## Colours
 
@@ -59,7 +59,7 @@ the text colour and `mod` in the accent.
 | Amber Classic | `#6B4E27` → `#352719` | `#62E8E2` → `#FFB339` | `#EFDBB7` | `#FFB339` |
 | Daylight | `#A5C4DE` → `#DCE4EE` | `#0079C9` | `#243548` | `#0079C9` |
 | Spectrum HD | `#264966` → `#121A2C` | `#4AD8FF` | `#E6ECF5` | `#4AD8FF` |
-| Stacked MSO | `#4F4E3D` → `#1B1F27` | `#4FC3F7` → `#F5D547` | `#E4E7EC` | `#F5D547` |
+| Stacked Lanes | `#4F4E3D` → `#1B1F27` | `#4FC3F7` → `#F5D547` | `#E4E7EC` | `#F5D547` |
 
 Your own themes get their tint the same way. On a light background (Daylight) the trace
 has no glow.
@@ -75,6 +75,36 @@ has no glow.
   put the mark on a busy picture, stretch it, or recolour the trace in the run/stop
   colours.
 
+## On the scope
+
+The boot splash ([SPLASH.md](SPLASH.md)) shows the mark and the wordmark at the size and
+place of `dsomod-splash.svg`, in the colours of the display theme in use, with
+"custom firmware for DSO2000 · VERSION" under the wordmark and the status line at the
+bottom. Tested in the emulator only.
+
+- `scripts/brand/mkbrand.py --header` renders each layer of the SVG drawing (tile, rim,
+  graticule dots, glow, trace, `dso`, `mod`, and the two layers of the small mark) to an
+  8-bit alpha mask with Inkscape, cuts it to its bounding box and packs it with PackBits:
+  `brand_art.h`, 16,345 bytes, which makes the dsomod program 16 KB larger.
+- `brand.c` unpacks each mask and blends its layer in the theme's colours (the formulas in
+  the colour table above) into the back buffer, at 8 bits per colour; `fb_flush()` then
+  dithers the whole screen with a 4 × 4 ordered (Bayer) matrix for the RGB565
+  framebuffer, so neither the background nor the tile shows bands.
+- `brand_mark_small(fb, x, y)` draws the 28 px small mark (tile and trace): the title bar
+  of the dsomod menu and its screens.
+- The status bar's logo (`theme_logo()` in `ptheme.c`) is drawn by phoenix's own process
+  from 17 points, not from the masks: the trace, 22 × 11 px, from CH2's colour to the
+  accent in four steps, then `dso` and `mod` in Inter SemiBold 18.
+- On a screen smaller than 800 × 480 the splash shows the small mark and the word instead.
+- `tests/brand/run.sh OUTDIR` renders the splash, the safe-mode splash, a title bar and
+  the small-screen fallback for every theme on a PC, through `fb_flush()` into a 16 bpp
+  buffer like the scope's, and fails if the artwork is not drawn.
+
+In the emulator (its CPU is not the scope's), drawing the splash took 50 to 100 ms with
+the program in the page cache and 200 to 800 ms after the cache was dropped, most of it
+reading the program from the flash: no more than the earlier splash
+([SPLASH.md](SPLASH.md#boot-time)).
+
 ## Making the files again
 
 On a PC with Python 3, [fontTools](https://github.com/fonttools/fonttools), Pillow,
@@ -85,6 +115,7 @@ HarfBuzz's `hb-shape` and Inkscape 1.x:
 # extras/ttf/Inter-Bold.ttf and extras/ttf/Inter-Medium.ttf into INTER_DIR
 python3 workspace/custom_fw/scripts/brand/mkbrand.py INTER_DIR            # SVG and PNG files
 python3 workspace/custom_fw/scripts/brand/mkbrand.py INTER_DIR --header   # also brand_art.h
+python3 workspace/custom_fw/scripts/brand/mkbrand.py INTER_DIR --header-only   # brand_art.h alone
 ```
 
 All geometry is at the top of `mkbrand.py` (`TILE`, `SINE`, `SQUARE_HI`, the trace
@@ -103,6 +134,55 @@ themes, and at 16, 32 and 64 px:
 | RGB565 banding | the tile's small gradient is dithered | flat | flat |
 | Fits all 9 themes | yes: panel, accent and CH2 of each theme | the heavy ring overpowers light themes | weak corners on dark themes |
 | Original | a sine turning into a square wave on a tile is not used by any test-equipment maker's mark that we know of | a round screen is the most common generic scope icon | looks like a camera / scan icon |
+
+## What the screen shows before the splash
+
+From power-on to phoenix the LCD shows these, in this order. The sources were found in
+the flash images (`DSO2C10_DUMP_ORIGINAL` and a 2023 GD5F1GQ5 dump, read only), in the
+U-Boot and kernel code, and in the emulator, which now shows the first two the way the
+scope does ([emulator README, "Boot screens"](../workspace/custom_fw/emu/suniv/README.md)).
+
+| # | Picture | Stored in | Drawn by | Changed by dsomod |
+|---|---|---|---|---|
+| 1 | Hantek's boot picture | **boot partition** (mtd0) at 0x200000: 768,000 bytes, raw RGB565, 800 × 480, in erase blocks 16–21 (U-Boot itself is in blocks 0–1) | U-Boot 2018.01 (`video_hw_init`): framebuffer at the top of DRAM, the picture read raw from NAND into it | no (see below) |
+| – | stripes, briefly | – | the booting kernel reuses U-Boot's framebuffer memory before its display driver starts | – |
+| 2 | Hantek's logo: the "second logo" of the factory reset daemon ([RECOVERY.md](RECOVERY.md)) | **built into the kernel image** (`uImage_logo`, copied by Hantek's change in `drm_fb_helper.c`; dsomod's network kernel takes it from the stock kernel at build time, [kernel.md](kernel.md)) | the kernel, when sun4i-drm starts (about 1.3 s after the kernel starts, on the scope) | no (see below) |
+| 3 | the dsomod splash, in the theme's colours | the dsomod program (`brand_art.h`) | `/etc/init.d/S05dsomod-splash.sh`, early in rcS ([SPLASH.md](SPLASH.md)) | yes: this identity |
+| 4 | phoenix's screen | | phoenix | the themes |
+
+Nothing else draws before rcS: the kernels have no framebuffer console
+(`CONFIG_FRAMEBUFFER_CONSOLE` is off) and no Linux boot logo (`CONFIG_LOGO` is off), and
+the stock init scripts draw no picture before phoenix. There is therefore **no boot logo
+in the root file system** that a mod could swap, so dsomod has no boot-logo mod.
+
+**Why the U-Boot logo (1) stays.** Replacing it means erasing and writing six erase
+blocks of mtd0, the partition that also holds SPL and U-Boot. A power cut while writing
+would only spoil the picture: U-Boot reads it raw, prints "read logo: ERROR" if the read
+fails, and boots on. But a mistake in the writer (a wrong offset, a chip whose bad blocks
+or ECC behave differently) would hit the boot loader, and on GD5F1GQ5 units FEL
+recovery is not known to work (README, RECOVERY.md). The emulator's flash model cannot
+show how the real chips behave here. For a picture that shows for about two seconds,
+that risk is not clearly small, so dsomod does not write it. If someone does it anyway,
+it must be a separate manual package that writes only 0x200000–0x2BFFFF, refuses bad
+blocks in that range, reads back and compares, and first saves the old contents
+(which belong to the unit and are not published).
+
+**Why the kernel logo (2) stays.** It is part of the kernel image, so changing it means
+installing a kernel, the riskiest step dsomod has ([kernel.md](kernel.md)). Whoever builds
+and installs dsomod's own kernel anyway can have dsomod's picture in it:
+`make kernel LOGO=dsomod` (or `kernel-fw`) puts `dsomod-splash-800x480.png` in place of
+Hantek's logo, with no new way of writing the flash. The default stays Hantek's logo, and
+no released package has the other one. A kernel cannot know the theme, so this picture is
+in the brand colours.
+
+Tried in the emulator with the firewall kernel: 2,503,824 bytes (641,904 below U-Boot's
+3 MiB limit); after Hantek's boot picture the screen goes from dsomod's kernel picture to
+the splash, which has the same layout in the theme's colours, to phoenix.
+
+The factory reset daemon asks you to power-cycle "at the second logo". With the splash
+on, the dsomod splash takes that logo's place from early in rcS until phoenix draws,
+which is when that daemon runs (it starts at S99): power-cycle while the dsomod splash
+shows.
 
 ## Licence
 

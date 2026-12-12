@@ -13,7 +13,7 @@ Status: **tested in the emulator only** (suniv, [emulator.md](emulator.md)).
 
 | Part | Drawing |
 |---|---|
-| title bar | a gradient in the theme's `screen` and `panel_hi`, the dsomod pulse mark in `accent`, the title in Inter SemiBold 22, the version at the right, an `accent` line under it |
+| title bar | a gradient in the theme's `screen` and `panel_hi`, dsomod's small mark ([BRAND.md](BRAND.md)), the title in Inter SemiBold 22, the version at the right, an `accent` line under it |
 | list rows | rounded cards (`panel_hi` to `panel`); the selected row in a tint of `accent` with an `accent` border and a bar at its left. A value sits in a pill at the right, with `<` `>` marks when the H-POS knob (LEFT/RIGHT) changes it. Rows are 40 pixels high on the 800 × 480 screen and closer when a list has many items; a list that still does not fit scrolls with the selection, with arrows above and below. A label that does not fit ends in "…" |
 | side panels | Overclock's clocks, the network status, the colour preview: cards beside the list |
 | questions and messages | a card in the middle with the text, a colour bar (orange for a question, the title colour for a message) and the keys as buttons: "V0 push: continue" filled, "MENU: cancel" outlined (on a PC keyboard: OK and BACK) |
