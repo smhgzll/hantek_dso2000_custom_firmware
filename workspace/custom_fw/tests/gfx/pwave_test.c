@@ -1,0 +1,255 @@
+/* pwave_test.c - host test: the trace renderer's loops (pwave.c) against the
+ * plain versions they replaced.
+ *
+ *   spans   the line through the samples: each sub-column's lowest and highest
+ *           y may differ by 2/256 of a pixel (the plain version rounds twice)
+ *   brush, cover, halo   the same numbers and the same pixels
+ *
+ * on random samples, sample rates, widths, glows and colours. Then it times
+ * both on two channels of 4000 samples (host CPU: a ratio, not scope timing).
+ *
+ *   make test-gfx */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "theme.h"
+void *phook_real_fn(const char *lib, const char *name) { (void)lib; (void)name; return NULL; }
+uint32_t phook_fb(uint32_t rgb) { return rgb; }
+void theme_wave_params(wave_params_t *p) { memset(p, 0, sizeof *p); }
+#include "pwave.c"
+
+#define W 770
+#define H 400
+
+/* ---- the plain versions (pwave.c until 2026-12-12); the plain spans are
+ * spans_vectors_slow() */
+static void ref_brush(int r, int *ja, int *jb)
+{
+    brush_table(r);
+    int K = g_next;
+    int a = g_jmin - K, b = g_jmax + K;
+    if (a < 0) a = 0;
+    if (b > g_ns - 1) b = g_ns - 1;
+    for (int j = a; j <= b; j++) {
+        int32_t lo = EMPTY_LO, hi = EMPTY_HI;
+        int k0 = j - K < g_jmin ? g_jmin - j : -K, k1 = j + K > g_jmax ? g_jmax - j : K;
+        for (int k = k0; k <= k1; k++) {
+            int q = j + k;
+            if (g_lo[q] > g_hi[q]) continue;
+            int e = g_ext[k < 0 ? -k : k];
+            if (g_lo[q] - e < lo) lo = g_lo[q] - e;
+            if (g_hi[q] + e > hi) hi = g_hi[q] + e;
+        }
+        g_blo[j] = lo; g_bhi[j] = hi;
+    }
+    *ja = a; *jb = b;
+}
+
+static void ref_cover(int ja, int jb, int ymin, int ymax, const out_t *o)
+{
+    int sh = g_sub == 4 ? 2 : g_sub == 2 ? 1 : 0;
+    int32_t top = ymin * 256, bot = (ymax + 1) * 256;
+    int xa = ja / g_sub, xb = jb / g_sub;
+    for (int x = xa; x <= xb; x++) {
+        int rmin = MAXH, rmax = -1;
+        for (int s = 0; s < g_sub; s++) {
+            int j = x * g_sub + s;
+            if (j < ja || j > jb) continue;
+            int32_t lo = g_blo[j], hi = g_bhi[j];
+            if (lo >= hi) continue;
+            if (lo < top) lo = top;
+            if (hi > bot) hi = bot;
+            if (lo >= hi) continue;
+            int ra = lo >> 8, rb = (hi - 1) >> 8;
+            if (ra < rmin) rmin = ra;
+            if (rb > rmax) rmax = rb;
+            if (ra == rb) { g_acc[ra] += (uint16_t)(hi - lo); continue; }
+            g_acc[ra] += (uint16_t)(((ra + 1) << 8) - lo);
+            for (int r = ra + 1; r < rb; r++) g_acc[r] += 256;
+            g_acc[rb] += (uint16_t)(hi - (rb << 8));
+        }
+        for (int r = rmin; r <= rmax; r++) {
+            unsigned a = g_acc[r] >> sh;
+            g_acc[r] = 0;
+            if (!a) continue;
+            if (o->ph) {
+                uint8_t *p = o->ph + r * o->w + x;
+                unsigned v = *p + (a * o->gain >> 8);
+                *p = (uint8_t)(v > 255 ? 255 : v);
+            } else {
+                uint16_t *p = o->fr + r * o->w + x;
+                *p = mix565(*p, o->col, a * o->alpha >> 8);
+            }
+        }
+    }
+}
+
+static void ref_halo(int ja, int jb, int ymin, int ymax, int G, unsigned A, const out_t *o)
+{
+    int xa = ja / g_sub, xb = jb / g_sub, w = o->w;
+    if (G > 12) G = 12;
+    unsigned al[13];
+    for (int d = 1; d <= G; d++) {
+        unsigned q = (unsigned)(G + 1 - d) * 256 / (unsigned)(G + 1);
+        al[d] = A * (q * q >> 8) >> 8;
+    }
+    for (int x = xa; x <= xb; x++) {
+        int32_t lo = EMPTY_LO, hi = EMPTY_HI;
+        for (int s = 0; s < g_sub; s++) {
+            int j = x * g_sub + s;
+            if (j < ja || j > jb || g_blo[j] >= g_bhi[j]) continue;
+            if (g_blo[j] < lo) lo = g_blo[j];
+            if (g_bhi[j] > hi) hi = g_bhi[j];
+        }
+        if (lo >= hi) { g_clo[x] = 32767; g_chi[x] = -32767; continue; }
+        g_clo[x] = (int16_t)(lo >> 8);
+        g_chi[x] = (int16_t)((hi - 1) >> 8);
+    }
+    int x0 = xa - G < 0 ? 0 : xa - G, x1 = xb + G >= w ? w - 1 : xb + G;
+    for (int x = x0; x <= x1; x++) {
+        int mlo = 32767, mhi = -32767;
+        if (x >= xa && x <= xb) { mlo = g_clo[x]; mhi = g_chi[x]; }
+        int pl = mlo, ph = mhi;
+        for (int d = 1; d <= G; d++) {
+            int l = x - d, r = x + d;
+            if (l >= xa && l <= xb) { if (g_clo[l] < mlo) mlo = g_clo[l]; if (g_chi[l] > mhi) mhi = g_chi[l]; }
+            if (r >= xa && r <= xb) { if (g_clo[r] < mlo) mlo = g_clo[r]; if (g_chi[r] > mhi) mhi = g_chi[r]; }
+            if (mlo > mhi) continue;
+            int L = mlo - d, H_ = mhi + d;
+            int ya, yb, yc, yd;
+            if (pl > ph) { ya = L; yb = H_; yc = 1; yd = 0; }
+            else { ya = L; yb = pl - 1; yc = ph + 1; yd = H_; }
+            if (ya < ymin) ya = ymin;
+            if (yb > ymax) yb = ymax;
+            if (yc < ymin) yc = ymin;
+            if (yd > ymax) yd = ymax;
+            uint16_t *col = o->fr + x;
+            unsigned a = al[d];
+            for (int y = ya; y <= yb; y++) col[y * w] = mix565(col[y * w], o->col, a);
+            for (int y = yc; y <= yd; y++) col[y * w] = mix565(col[y * w], o->col, a);
+            pl = L; ph = H_;
+        }
+    }
+}
+
+/* ---- */
+static uint32_t R = 2463534242u;
+static uint32_t rnd(void) { R ^= R << 13; R ^= R >> 17; R ^= R << 5; return R; }
+static int rr(int a, int b) { return a + (int)(rnd() % (unsigned)(b - a + 1)); }
+
+static int16_t samples[200000];
+static struct { char b[128]; } seg;
+
+static void make_samples(int n)
+{
+    int kind = rr(0, 3), v = rr(-150, 150), a = rr(1, 200), per = rr(2, 3000);
+    for (int i = 0; i < n; i++) {
+        if (kind == 0) v += rr(-3, 3);                                   /* slow */
+        else if (kind == 1) v = i % per < per / 2 ? a : -a;              /* square */
+        else if (kind == 2) v = rr(-a, a);                               /* noise */
+        else v = (int)((long)a * (abs(i % per - per / 2) * 4 - per) / per); /* triangle */
+        if (rnd() % 5000 == 0) v = rr(-32768, 32767);                    /* far off the screen */
+        samples[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+    }
+}
+
+static void make_map(map_t *m, int n)
+{
+    double span = rnd() % 3 ? rr(2, n) : rr(2, 40), start = rr(-20, n / 2) + rr(0, 99) / 100.0, ys = rr(20, 400) / 100.0;
+    if (rnd() % 10 == 0) ys = rr(1, 60);
+    double step = (double)W * g_sub / span;
+    int x0 = rnd() % 4 ? 0 : rr(0, 300);
+    m->step = (int64_t)(step * 65536.0);
+    m->base = ((int64_t)x0 * g_sub << 16) - (int64_t)(start * step * 65536.0) + ((int64_t)g_sub << 15);
+    m->ystep = (int32_t)(ys * 256.0);
+    m->ybase = rr(0, H) * 256 + m->ystep / 2;
+    m->ymin = rnd() % 4 ? 0 : rr(0, 100); m->ymax = rnd() % 4 ? H - 1 : rr(200, H - 1);
+    double a = start - 1.0, b = start + span + 1.0;
+    m->i0 = a < 0 ? 0 : a > n - 1 ? n - 1 : (int)a;
+    m->i1 = b < 0 ? 0 : b > n - 1 ? n - 1 : (int)b;
+}
+
+static int32_t lo2[NSMAX], hi2[NSMAX];
+static uint16_t f1[W * H], f2[W * H];
+static uint8_t p1[W * H], p2[W * H];
+static double ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+
+int main(void)
+{
+    int16_t *sp = samples;
+    memcpy(seg.b + SG_DATA, &sp, sizeof sp);
+    long bad = 0, worst = 0, cols = 0, off = 0;
+    for (int it = 0; it < 6000; it++) {
+        int n = rnd() % 3 ? rr(2, 5000) : rr(2, 100000), segs = rr(1, 3), jmn, jmx;
+        map_t m[3];
+        g_sub = rnd() & 1 ? 4 : 2; g_ns = W * g_sub;
+        make_samples(n);
+        for (int k = 0; k < segs; k++) make_map(&m[k], n);
+        spans_reset();
+        for (int k = 0; k < segs; k++) spans_vectors_slow(samples, &m[k]);
+        memcpy(lo2, g_lo, sizeof lo2); memcpy(hi2, g_hi, sizeof hi2); jmn = g_jmin; jmx = g_jmax;
+        spans_reset();
+        for (int k = 0; k < segs; k++) spans_vectors(&seg, &m[k]);
+        if (g_jmin != jmn || g_jmax != jmx) { bad++; printf("range %d..%d, plain %d..%d\n", g_jmin, g_jmax, jmn, jmx); }
+        for (int j = 0; j < g_ns; j++) {
+            if (lo2[j] > hi2[j] && g_lo[j] > g_hi[j]) continue;
+            /* off the screen by far the plain version's own error is larger */
+            if (lo2[j] < -H * 256 * 4 || hi2[j] > H * 256 * 4) { off++; continue; }
+            long a = labs((long)lo2[j] - g_lo[j]), b = labs((long)hi2[j] - g_hi[j]);
+            cols++;
+            if (a > worst) worst = a;
+            if (b > worst) worst = b;
+            if (a > 2 || b > 2) bad++;
+        }
+        if (bad) { printf("spans: run %d differs\n", it); return 1; }
+        if (g_jmax < g_jmin) continue;
+        int r = rr(96, 512), ja, jb, ja2, jb2, G = rr(1, 12);
+        ref_brush(r, &ja2, &jb2);
+        memcpy(lo2, g_blo, sizeof lo2); memcpy(hi2, g_bhi, sizeof hi2);
+        brush(r, &ja, &jb);
+        if (ja != ja2 || jb != jb2) { puts("brush: range differs"); return 1; }
+        for (int j = ja; j <= jb; j++)
+            if (lo2[j] < hi2[j] ? lo2[j] != g_blo[j] || hi2[j] != g_bhi[j] : g_blo[j] < g_bhi[j]) { puts("brush: differs"); return 1; }
+        for (int i = 0; i < W * H; i++) f1[i] = f2[i] = (uint16_t)rnd();
+        memset(p1, 0, sizeof p1); memset(p2, 0, sizeof p2);
+        out_t o = { f1, W, (uint16_t)rnd(), (unsigned)(rnd() & 1 ? 256 : rr(0, 256)), NULL, 0 }, q = o;
+        q.fr = f2;
+        unsigned A = (unsigned)rr(0, 256);
+        int y0 = m[0].ymin, y1 = m[0].ymax;
+        halo(ja, jb, y0, y1, G, A, &o); ref_halo(ja, jb, y0, y1, G, A, &q);
+        if (memcmp(f1, f2, sizeof f1)) { printf("halo: run %d differs\n", it); return 1; }
+        cover(ja, jb, y0, y1, &o); ref_cover(ja, jb, y0, y1, &q);
+        if (memcmp(f1, f2, sizeof f1)) { printf("cover: run %d differs\n", it); return 1; }
+        o.ph = p1; q.ph = p2; o.gain = q.gain = 120;
+        cover(ja, jb, y0, y1, &o); ref_cover(ja, jb, y0, y1, &q);
+        if (memcmp(p1, p2, sizeof p1)) { printf("cover (phosphor): run %d differs\n", it); return 1; }
+    }
+    printf("traces: 6000 random ones: spans at most %ld/256 of a pixel apart (%ld columns), "
+           "brush, halo and cover the same\n", worst, cols);
+    (void)off;
+
+    /* a frame: two channels, 4000 samples, width 1.5, glow */
+    g_sub = 4; g_ns = W * 4;
+    for (int i = 0; i < 4000; i++) samples[i] = (int16_t)(abs(i % 1000 - 500) / 5);
+    map_t m = { .base = 2 << 16, .step = (int64_t)W * 4 * 65536 / 4000, .ybase = 200 * 256, .ystep = 512, .i1 = 3999, .ymax = H - 1 };
+    double t[2];
+    for (int v = 0; v < 2; v++) {
+        double t0 = ms();
+        for (int k = 0; k < 400; k++) {
+            int ja, jb;
+            out_t o = { f1, W, 0xfe40, 256, NULL, 0 };
+            spans_reset();
+            if (v) spans_vectors(&seg, &m); else spans_vectors_slow(samples, &m);
+            (v ? brush : ref_brush)(192, &ja, &jb);
+            (v ? halo : ref_halo)(ja, jb, 0, H - 1, 5, 130, &o);
+            (v ? cover : ref_cover)(ja, jb, 0, H - 1, &o);
+            (v ? brush : ref_brush)(77, &ja, &jb);
+            (v ? cover : ref_cover)(ja, jb, 0, H - 1, &o);
+        }
+        t[v] = (ms() - t0) / 400;
+    }
+    printf("one channel's trace: plain %.0f us, now %.0f us (%.1f times as fast)\n", t[0] * 1e3, t[1] * 1e3, t[0] / t[1]);
+    return 0;
+}

@@ -402,22 +402,38 @@ static int hue_of(int r, int g, int b)
     return (h + 360) % 360;
 }
 
-/* BGRA pixels within 30 degrees of channel chn's stock hue take its colour */
+/* one colour (A R G B): within 30 degrees of the hue, channel colour rgb */
+static uint32_t recolor1(uint32_t v, uint32_t rgb, int hue)
+{
+    unsigned r = v >> 16 & 255, g = v >> 8 & 255, b = v & 255;
+    int h = hue_of((int)r, (int)g, (int)b);
+    if (h < 0) return v;
+    int dh = h > hue ? h - hue : hue - h;
+    if (dh > 180) dh = 360 - dh;
+    if (dh > 30) return v;
+    unsigned k = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    return (v & 0xff000000) | (rgb >> 16 & 255) * k / 255 << 16 | (rgb >> 8 & 255) * k / 255 << 8 |
+           (rgb & 255) * k / 255;
+}
+
+/* BGRA pixels within 30 degrees of channel chn's stock hue take its colour.
+ * phoenix loads some of these pictures for every frame, and they have few
+ * colours: each is worked out once, then looked up */
 static void recolor(uint8_t *px, uint32_t n, unsigned chn)
 {
     uint32_t rgb = g_chn[chn];
     int hue = stock_hue(chn);
-    for (; n--; px += 4) {
-        if (!px[3]) continue;
-        int h = hue_of(px[2], px[1], px[0]);
-        if (h < 0) continue;
-        int dh = h > hue ? h - hue : hue - h;
-        if (dh > 180) dh = 360 - dh;
-        if (dh > 30) continue;
-        unsigned k = px[2] > px[1] ? (px[2] > px[0] ? px[2] : px[0]) : (px[1] > px[0] ? px[1] : px[0]);
-        px[2] = (uint8_t)((rgb >> 16 & 255) * k / 255);
-        px[1] = (uint8_t)((rgb >> 8 & 255) * k / 255);
-        px[0] = (uint8_t)((rgb & 255) * k / 255);
+    struct { uint32_t from, to; } seen[64];
+    for (int i = 0; i < 64; i++) seen[i].from = seen[i].to = 0;     /* alpha 0: no colour */
+    uint32_t last = 0, out = 0, *p = (uint32_t *)(void *)px;
+    for (; n--; p++) {
+        uint32_t v = *p;
+        if (v == last) { *p = out; continue; }
+        if (!(v >> 24)) continue;
+        unsigned k = (v ^ v >> 7 ^ v >> 14) & 63;
+        if (seen[k].from != v) { seen[k].from = v; seen[k].to = recolor1(v, rgb, hue); }
+        last = v; out = seen[k].to;
+        *p = out;
     }
 }
 

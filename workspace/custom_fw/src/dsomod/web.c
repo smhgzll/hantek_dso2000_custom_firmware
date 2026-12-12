@@ -248,25 +248,45 @@ static int screen_rle(uint32_t *hash_out, size_t *len_out)
     uint8_t *o = g_rle + 8;
     uint32_t hash = 2166136261u;
     /* send what the panel shows: it swaps red and blue (panel_rb_swap) */
-    int sw = panel_rb_swap(), ri = sw ? 0 : 2, bi = sw ? 2 : 0;
+    int sw = panel_rb_swap();
     uint16_t cur = 0; uint32_t run = 0;
     for (int y = 0; y < h; y++) {
-        const uint8_t *row = g_fbmem + (size_t)(v.yoffset + y) * stride + (size_t)v.xoffset * (bpp / 8);
-        for (int x = 0; x < w; x++) {
+        /* a copy of the row: the framebuffer may be uncached memory, which
+         * memcpy reads in bursts */
+        static union { uint32_t l[2048 + 4]; uint16_t s[4096 + 8]; } row;
+        memcpy(&row, g_fbmem + (size_t)(v.yoffset + y) * stride + (size_t)v.xoffset * (bpp / 8),
+               (size_t)w * (bpp / 8));
+        for (int x = 0; x < w; ) {
             uint16_t p;
+            int x0 = x;
             if (bpp == 16) {
-                p = row[2 * x] | row[2 * x + 1] << 8;
+                p = row.s[x];
+                row.s[w] = (uint16_t)~p;             /* ends the run */
+                if (!(++x & 1) || row.s[x++] == p) {
+                    for (uint32_t q = p | (uint32_t)p << 16; row.l[x / 2] == q; ) x += 2;
+                    if (row.s[x] == p) x++;
+                } else x--;
                 if (sw) p = (uint16_t)((p & 0x1f) << 11 | (p & 0x07e0) | p >> 11);
-            } else {
-                const uint8_t *q = row + 4 * x;      /* XRGB8888 little endian: B G R X */
-                p = (uint16_t)((q[ri] & 0xf8) << 8 | (q[1] & 0xfc) << 3 | q[bi] >> 3);
+            } else {                                 /* XRGB8888 little endian: B G R X */
+                const uint32_t q = row.l[x];
+                row.l[w] = ~q;                       /* ends the run */
+                for (x++; !((row.l[x] ^ q) | (row.l[x + 1] ^ q)); x += 2) {}
+                if (row.l[x] == q) x++;
+                uint32_t hi = q >> (sw ? 0 : 16), lo = q >> (sw ? 16 : 0);
+                p = (uint16_t)((hi & 0xf8) << 8 | (q >> 5 & 0x07e0) | (lo & 0xf8) >> 3);
             }
-            if (p == cur && run && run < 0xffff) { run++; continue; }
-            if (run) {
-                o[0] = run; o[1] = run >> 8; o[2] = cur; o[3] = cur >> 8; o += 4;
-                hash = (hash ^ (run << 16 | cur)) * 16777619u;
+            for (uint32_t n = (uint32_t)(x - x0); n; ) {
+                if (p == cur && run && run < 0xffff) {
+                    uint32_t k = 0xffff - run < n ? 0xffff - run : n;
+                    run += k; n -= k;
+                    continue;
+                }
+                if (run) {
+                    o[0] = run; o[1] = run >> 8; o[2] = cur; o[3] = cur >> 8; o += 4;
+                    hash = (hash ^ (run << 16 | cur)) * 16777619u;
+                }
+                cur = p; run = 1; n--;
             }
-            cur = p; run = 1;
         }
     }
     if (run) {

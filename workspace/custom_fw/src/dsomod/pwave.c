@@ -8,7 +8,8 @@
  * of that into a scratch frame, so everything it works out on the way stays
  * exactly as it was, and then draws the same samples on the real frame
  * itself: anti-aliased, with the theme's line width and glow, and with an
- * intensity-graded persistence that follows the real acquisitions.
+ * intensity-graded persistence that follows the real acquisitions. Where
+ * the drawing itself leaves nothing behind, only the working out is done.
  *
  * Only the look changes. The samples, their place in time (x) and their
  * value (y) are libanolis's own, mapped with libanolis's own numbers
@@ -50,11 +51,15 @@ void pspec_waves(void *plot) __attribute__((weak)) HIDDEN;
 #define P_DISP      0x0c8       /* int: display type (Display > Type) */
 #define DISP_DOTS   0
 #define DISP_VECTORS 1
+#define P_CALC      0x0d0       /* what it works out from a segment before drawing it ... */
+#define P_CALC_N    0x038       /* ... bytes */
 #define P_DISP_X    0x10c       /* void *: extra display-type parameters */
+#define P_CUR       0x148       /* int: the channel being drawn */
 #define P_WD        0x14c       /* void *[9]: wave data of each channel */
 #define P_DS        0x170       /* void *[9]: dot space of each channel */
 #define P_PERSIST   0x264       /* int: 0 off, 1 timed, 2 infinite */
 #define P_PERSIST_T 0x268       /* int: persistence time, ms */
+#define P_DOT_CB    0x69a28     /* a callback asked about each dot (scan and roll) */
 #define P_ORDER_ON  0x69a30     /* int: draw the channels in P_ORDER's order */
 #define P_ORDER     0x69a34     /* uint8_t[9] */
 #define P_COLOR     0x69a3d     /* uint8_t[9][4]: B G R, already at the intensity */
@@ -66,6 +71,8 @@ void pspec_waves(void *plot) __attribute__((weak)) HIDDEN;
 #define SG_N        0x08        /* int */
 #define SG_START    0x10        /* double: first sample at the left edge */
 #define SG_SPAN     0x18        /* double: samples across the dot space */
+#define SG_DISP     0x20        /* double[2]: the range on the display */
+#define SG_POS      0x30        /* double: its place on the display */
 #define SG_NEXT     0x48
 /* dot space: int cx, cy; double xscale, yscale (pixels a dot); int y0, y1,
  * dot0, dot1, x0, x1 */
@@ -103,6 +110,18 @@ static inline uint16_t mix565(uint16_t a, uint16_t b, unsigned t)   /* t 0..256 
     return (uint16_t)(r << 11 | g << 5 | bl);
 }
 
+/* mix565 with many pixels and one colour b: its channels apart (red << 16 |
+ * blue, green), so that two multiplies a pixel are enough for a fixed t.
+ * The same values as mix565, bit for bit */
+static inline uint32_t rb565(uint16_t c) { return (uint32_t)(c >> 11) << 16 | (c & 31); }
+static inline uint32_t g565(uint16_t c) { return c >> 5 & 63; }
+/* brb, bg: the colour's channels times t; it = 256 - t */
+static inline uint16_t mix_pre(uint16_t a, uint32_t brb, uint32_t bg, unsigned it)
+{
+    uint32_t rb = (rb565(a) * it + brb) >> 8, g = (g565(a) * it + bg) >> 8;
+    return (uint16_t)((rb >> 16 & 31) << 11 | g << 5 | (rb & 31));
+}
+
 static inline uint16_t lighten565(uint16_t c, unsigned t)            /* towards white */
 {
     return mix565(c, 0xffff, t);
@@ -126,7 +145,10 @@ static void *rd_ptr(const void *p, int off) { void *v; memcpy(&v, (const char *)
 /* ------------------------------------------------------------ spans */
 /* one channel's trace as, for each sub-column (1/SUB of a pixel), the
  * lowest and highest y (pixels * 256) of the line through its samples */
-static int32_t g_lo[NSMAX], g_hi[NSMAX];       /* the line */
+#define KMAX (SUBMAX * 16)                      /* the widest brush, sub-columns */
+static int32_t g_lo_[NSMAX + 2 * KMAX], g_hi_[NSMAX + 2 * KMAX];
+static int32_t *const g_lo = g_lo_ + KMAX, *const g_hi = g_hi_ + KMAX;     /* the line;
+                                                * KMAX empty columns at each side */
 static int32_t g_blo[NSMAX], g_bhi[NSMAX];     /* the line drawn with a brush */
 static int g_ns, g_sub, g_jmin, g_jmax;
 
@@ -196,13 +218,14 @@ static int seg_map(const void *seg, const void *ds, int w, int h, map_t *m)
 
 static void spans_reset(void)
 {
-    for (int j = 0; j < g_ns; j++) { g_lo[j] = EMPTY_LO; g_hi[j] = EMPTY_HI; }
+    for (int j = -KMAX; j < g_ns + KMAX; j++) g_lo[j] = EMPTY_LO;
+    for (int j = -KMAX; j < g_ns + KMAX; j++) g_hi[j] = EMPTY_HI;
     g_jmin = g_ns; g_jmax = -1;
 }
 
-static void spans_vectors(const void *seg, const map_t *m)
+/* any numbers: 64 bits and a division for each sample */
+static void spans_vectors_slow(const int16_t *d, const map_t *m)
 {
-    const int16_t *d = rd_ptr(seg, SG_DATA);
     int64_t xp = m->base + (int64_t)m->i0 * m->step;
     int32_t yp = m->ybase - d[m->i0] * m->ystep;
     if (m->i0 == m->i1) { line_fill(xp, yp, xp, yp); return; }
@@ -214,16 +237,74 @@ static void spans_vectors(const void *seg, const map_t *m)
     }
 }
 
+static inline void flush(int j, int32_t lo, int32_t hi)
+{
+    if ((unsigned)j >= (unsigned)g_ns) return;
+    if (lo < g_lo[j]) g_lo[j] = lo;
+    if (hi > g_hi[j]) g_hi[j] = hi;
+}
+
+/* the same line with the usual numbers: the samples are equally far apart, so
+ * one division gives 1 / step for all of them, and each sub-column's lowest
+ * and highest y stay in registers until the line leaves it */
+static void spans_vectors(const void *seg, const map_t *m)
+{
+    const int16_t *d = rd_ptr(seg, SG_DATA);
+    int64_t xa = m->base + (int64_t)m->i0 * m->step, xb = m->base + (int64_t)m->i1 * m->step;
+    if (m->i0 >= m->i1 || xa < -(1 << 30) || xb > (1 << 30) || m->step > (1 << 26) ||
+        m->ystep > 8191 || m->ystep < -8191) {
+        spans_vectors_slow(d, m);
+        return;
+    }
+    const int32_t step = (int32_t)m->step, ybase = m->ybase, ystep = m->ystep;
+    /* inv / 2^(sh + 31) = 1 / step, with 31 to 32 significant bits */
+    int sh = 31 - __builtin_clz((unsigned)step);
+    uint32_t inv = (uint32_t)((((uint64_t)1 << (32 + sh)) - 1) / (unsigned)step);
+    const uint32_t tcol = step >= 65536 ? (uint32_t)((uint64_t)65536 * inv >> (sh + 1)) : 0;
+    int32_t x = (int32_t)xa, yp = ybase - d[m->i0] * ystep, lo = yp, hi = yp;
+    int j = x >> 16, jfirst = j;
+    const int16_t *p = d + m->i0 + 1, *pe = d + m->i1;
+    for (; p <= pe; p++) {
+        int32_t y = ybase - *p * ystep;
+        int32_t xn = x + step;
+        int jn = xn >> 16;
+        if (jn != j) {
+            /* the line enters the next sub-columns: its y there. tt = the part
+             * of the way from the last sample, * 2^31 */
+            int32_t dy2 = (y - yp) * 2;
+            uint32_t tt = (uint32_t)((uint64_t)(uint32_t)(((j + 1) << 16) - x) * inv >> (sh + 1));
+            for (;;) {
+                int32_t yc = yp + (int32_t)((int64_t)dy2 * (int32_t)tt >> 32);
+                if (yc < lo) lo = yc;
+                if (yc > hi) hi = yc;
+                flush(j, lo, hi);
+                lo = hi = yc;
+                if (++j == jn) break;
+                tt += tcol;
+            }
+        }
+        if (y < lo) lo = y;
+        if (y > hi) hi = y;
+        x = xn; yp = y;
+    }
+    flush(j, lo, hi);
+    if (j < 0 || jfirst >= g_ns) return;
+    if (jfirst < 0) jfirst = 0;
+    if (j >= g_ns) j = g_ns - 1;
+    if (jfirst < g_jmin) g_jmin = jfirst;
+    if (j > g_jmax) g_jmax = j;
+}
+
 /* ------------------------------------------------------------ brush */
 /* the line drawn with a round brush of radius r (pixels * 256): a
  * sub-column's span grows by the brush's height at each horizontal distance */
-static int g_ext[SUBMAX * 16 + 1], g_next = -1, g_ext_r = -1, g_ext_sub = -1;
+static int g_ext[KMAX + 1], g_next = -1, g_ext_r = -1, g_ext_sub = -1;
 
 static void brush_table(int r)
 {
     if (r == g_ext_r && g_sub == g_ext_sub) return;
     int k = r * g_sub / 256;
-    if (k > SUBMAX * 16) k = SUBMAX * 16;
+    if (k > KMAX) k = KMAX;
     for (int i = 0; i <= k; i++) {
         int dx = i * 256 / g_sub;
         int v = r * r - dx * dx;
@@ -239,15 +320,17 @@ static void brush(int r, int *ja, int *jb)
     int a = g_jmin - K, b = g_jmax + K;
     if (a < 0) a = 0;
     if (b > g_ns - 1) b = g_ns - 1;
+    /* a column without the line holds EMPTY_LO and EMPTY_HI: no limit for the
+     * others, and lo > hi when there is none near */
+    const int e0 = g_ext[0];
     for (int j = a; j <= b; j++) {
-        int32_t lo = EMPTY_LO, hi = EMPTY_HI;
-        int k0 = j - K < g_jmin ? g_jmin - j : -K, k1 = j + K > g_jmax ? g_jmax - j : K;
-        for (int k = k0; k <= k1; k++) {
-            int q = j + k;
-            if (g_lo[q] > g_hi[q]) continue;
-            int e = g_ext[k < 0 ? -k : k];
-            if (g_lo[q] - e < lo) lo = g_lo[q] - e;
-            if (g_hi[q] + e > hi) hi = g_hi[q] + e;
+        const int32_t *pl = g_lo + j, *ph = g_hi + j;
+        int32_t lo = pl[0] - e0, hi = ph[0] + e0;
+        for (int k = 1; k <= K; k++) {
+            int e = g_ext[k];
+            int32_t l = pl[k] < pl[-k] ? pl[k] : pl[-k], h = ph[k] > ph[-k] ? ph[k] : ph[-k];
+            if (l - e < lo) lo = l - e;
+            if (h + e > hi) hi = h + e;
         }
         g_blo[j] = lo; g_bhi[j] = hi;
     }
@@ -270,7 +353,10 @@ static void cover(int ja, int jb, int ymin, int ymax, const out_t *o)
 {
     int sh = g_sub == 4 ? 2 : g_sub == 2 ? 1 : 0;
     int32_t top = ymin * 256, bot = (ymax + 1) * 256;
-    int xa = ja / g_sub, xb = jb / g_sub;
+    const int xa = ja / g_sub, xb = jb / g_sub, w = o->w;
+    const unsigned alpha = o->alpha;
+    const uint16_t ink = o->col;
+    const uint32_t irb = rb565(ink), ig = g565(ink);
     for (int x = xa; x <= xb; x++) {
         int rmin = MAXH, rmax = -1;
         for (int s = 0; s < g_sub; s++) {
@@ -289,18 +375,23 @@ static void cover(int ja, int jb, int ymin, int ymax, const out_t *o)
             for (int r = ra + 1; r < rb; r++) g_acc[r] += 256;
             g_acc[rb] += (uint16_t)(hi - (rb << 8));
         }
-        for (int r = rmin; r <= rmax; r++) {
-            unsigned a = g_acc[r] >> sh;
-            g_acc[r] = 0;
-            if (!a) continue;
-            if (o->ph) {
-                uint8_t *p = o->ph + r * o->w + x;
+        if (rmin > rmax) continue;
+        if (o->ph) {
+            uint8_t *p = o->ph + rmin * w + x;
+            for (int r = rmin; r <= rmax; r++, p += w) {
+                unsigned a = g_acc[r] >> sh;
+                g_acc[r] = 0;
                 unsigned v = *p + (a * o->gain >> 8);
                 *p = (uint8_t)(v > 255 ? 255 : v);
-            } else {
-                uint16_t *p = o->fr + r * o->w + x;
-                *p = mix565(*p, o->col, a * o->alpha >> 8);
             }
+            continue;
+        }
+        uint16_t *p = o->fr + rmin * w + x;
+        for (int r = rmin; r <= rmax; r++, p += w) {
+            unsigned a = (g_acc[r] >> sh) * alpha >> 8;
+            g_acc[r] = 0;
+            if (a >= 256) *p = ink;
+            else if (a) *p = mix_pre(*p, irb * a, ig * a, 256 - a);
         }
     }
 }
@@ -311,14 +402,16 @@ static void cover(int ja, int jb, int ymin, int ymax, const out_t *o)
  * each step adds get alpha a(d), falling with d. One pass, each row once. */
 static int16_t g_clo[MAXW], g_chi[MAXW];
 
-static void halo(int ja, int jb, int ymin, int ymax, int G, unsigned A, const out_t *o)
+static __attribute__((noinline)) void halo(int ja, int jb, int ymin, int ymax, int G, unsigned A, const out_t *o)
 {
     int xa = ja / g_sub, xb = jb / g_sub, w = o->w;
     if (G > 12) G = 12;
-    unsigned al[13];
+    struct { uint32_t rb, g; unsigned it; } al[13];
     for (int d = 1; d <= G; d++) {
         unsigned q = (unsigned)(G + 1 - d) * 256 / (unsigned)(G + 1);        /* 1 .. 0 */
-        al[d] = A * (q * q >> 8) >> 8;
+        unsigned a = A * (q * q >> 8) >> 8;
+        if (a > 256) a = 256;
+        al[d].rb = rb565(o->col) * a; al[d].g = g565(o->col) * a; al[d].it = 256 - a;
     }
     for (int x = xa; x <= xb; x++) {
         int32_t lo = EMPTY_LO, hi = EMPTY_HI;
@@ -333,6 +426,7 @@ static void halo(int ja, int jb, int ymin, int ymax, int G, unsigned A, const ou
         g_chi[x] = (int16_t)((hi - 1) >> 8);
     }
     int x0 = xa - G < 0 ? 0 : xa - G, x1 = xb + G >= w ? w - 1 : xb + G;
+    uint16_t *const fr = o->fr;
     for (int x = x0; x <= x1; x++) {
         int mlo = 32767, mhi = -32767;
         if (x >= xa && x <= xb) { mlo = g_clo[x]; mhi = g_chi[x]; }
@@ -350,11 +444,14 @@ static void halo(int ja, int jb, int ymin, int ymax, int G, unsigned A, const ou
             if (yb > ymax) yb = ymax;
             if (yc < ymin) yc = ymin;
             if (yd > ymax) yd = ymax;
-            uint16_t *col = o->fr + x;
-            unsigned a = al[d];
-            for (int y = ya; y <= yb; y++) col[y * w] = mix565(col[y * w], o->col, a);
-            for (int y = yc; y <= yd; y++) col[y * w] = mix565(col[y * w], o->col, a);
             pl = L; ph = H;
+            const unsigned it = al[d].it;
+            if (it == 256) continue;                /* too faint to see */
+            const uint32_t brb = al[d].rb, bg = al[d].g;
+            uint16_t *p = fr + ya * w + x;
+            for (int n = yb - ya; n >= 0; n--, p += w) *p = mix_pre(*p, brb, bg, it);
+            p = fr + yc * w + x;
+            for (int n = yd - yc; n >= 0; n--, p += w) *p = mix_pre(*p, brb, bg, it);
         }
     }
 }
@@ -677,6 +774,34 @@ static void draw_channel(const uint8_t *pb, int c, const wave_params_t *wp, psta
         if (ms[i].step >= (int64_t)8 * g_sub << 16) dots(sgs[i], &ms[i], r + 200, &o);
 }
 
+/* libanolis's own drawing costs about as much as ours, and on the scratch
+ * frame nobody sees it. When it leaves nothing behind but what it works out
+ * before it draws each segment (P_CALC, P_CUR), do only that part, with the
+ * function libanolis exports for it. Not with persistence (it keeps the last
+ * frames) nor with a dot callback. The inputs of the arithmetic and their
+ * order are wave_plot_draw_chn_segments's. 0: it has to draw. */
+typedef void (*calc_t)(void *out, const void *ds, const void *pos, const void *disp, const void *start);
+static int stock_calc(uint8_t *pb, const uint8_t *order)
+{
+    static calc_t calc;
+    static int looked;
+    if (!looked) { looked = 1; calc = (calc_t)phook_real_fn("libanolis", "anolis_wave_plot_cal_yt_wave_disp_param"); }
+    if (!calc || rd_int(pb, P_PERSIST) != 0 || rd_ptr(pb, P_DOT_CB)) return 0;
+    for (int k = 0; k < NCH; k++) {
+        int c = order[k], n;
+        if (c >= NCH) return 0;
+        const char *wd = rd_ptr(pb, P_WD + 4 * c);
+        if (!wd) continue;
+        memcpy(pb + P_CUR, &c, sizeof c);
+        const void *ds = rd_ptr(pb, P_DS + 4 * c);
+        if (!ds) ds = pb + P_DS_DEF;
+        n = rd_int(wd, WD_COUNT);
+        for (const char *sg = rd_ptr(wd, WD_FIRST); sg && n > 0; sg = rd_ptr(sg, SG_NEXT), n--)
+            if (rd_ptr(sg, SG_DATA)) calc(pb + P_CALC, ds, sg + SG_POS, sg + SG_DISP, sg + SG_START);
+    }
+    return 1;
+}
+
 typedef int (*waves_t)(void *);
 int anolis_wave_plot_waves(void *plot)
 {
@@ -693,27 +818,48 @@ int anolis_wave_plot_waves(void *plot)
     if (!plot || !wp.engine) return real(plot);
     if (!understood(pb)) { stats(now_us()); return real(plot); }
 
-    int w = rd_int(pb, P_W), h = rd_int(pb, P_H);
-    if (scratch_n < w * h) {
-        free(scratch);
-        scratch = malloc((size_t)w * h * 2);
-        scratch_n = scratch ? w * h : 0;
-        if (!scratch) return real(plot);
-    }
+    int w = rd_int(pb, P_W), h = rd_int(pb, P_H), ret = 0;
+    uint8_t order[NCH];
+    if (rd_int(pb, P_ORDER_ON)) memcpy(order, pb + P_ORDER, NCH);
+    else for (int c = 0; c < NCH; c++) order[c] = (uint8_t)c;
     long long t0 = now_us();
-    /* libanolis draws its own traces where nobody sees them */
-    uint16_t *fr = rd_ptr(pb, P_PIX);
-    memcpy(pb + P_PIX, &scratch, sizeof scratch);
-    int ret = real(plot);
-    memcpy(pb + P_PIX, &fr, sizeof fr);
+#ifdef WAVE_CHECK
+    /* a test build: both ways, compared (docs/GRAPHICS_BENCHMARKS.md) */
+    static int same, differ;
+    uint8_t mine[P_CALC_N];
+    int mycur = -1, did = stock_calc(pb, order);
+    if (did) { memcpy(mine, pb + P_CALC, P_CALC_N); mycur = rd_int(pb, P_CUR); memset(pb + P_CALC, 0x55, P_CALC_N); }
+    if (1) {
+#else
+    if (!stock_calc(pb, order)) {
+#endif
+        /* libanolis draws its own traces where nobody sees them */
+        if (scratch_n < w * h) {
+            free(scratch);
+            scratch = malloc((size_t)w * h * 2);
+            scratch_n = scratch ? w * h : 0;
+            if (!scratch) return real(plot);
+        }
+        uint16_t *fr = rd_ptr(pb, P_PIX);
+        memcpy(pb + P_PIX, &scratch, sizeof scratch);
+        ret = real(plot);
+        memcpy(pb + P_PIX, &fr, sizeof fr);
+    }
+#ifdef WAVE_CHECK
+    if (did) {
+        uint8_t *q = pb + P_CALC;
+        int ok = mycur == rd_int(pb, P_CUR);
+        for (int i = 0; i < P_CALC_N; i++)          /* 0x55: it did not write that one */
+            if (q[i] != mine[i] && !(q[i] == 0x55 && q[i & ~3] == 0x55)) ok = 0;
+        if (ok) same++; else differ++;
+    }
+    snprintf(ST.why, sizeof ST.why, "same:%d,differ:%d,drawn:%d", same, differ, !did);
+#endif
     long long t1 = now_us();
 
     g_sub = wp.perf == PF_PERFORMANCE ? 2 : 4;
     g_ns = w * g_sub;
     pstate_t *ps = pstate(plot, w, h);
-    uint8_t order[NCH];
-    if (rd_int(pb, P_ORDER_ON)) memcpy(order, pb + P_ORDER, NCH);
-    else for (int c = 0; c < NCH; c++) order[c] = (uint8_t)c;
     for (int k = 0; k < NCH; k++)
         if (order[k] < NCH) draw_channel(pb, order[k], &wp, ps, t0);
     g_drew = 1;

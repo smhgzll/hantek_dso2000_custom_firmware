@@ -493,8 +493,6 @@ static uint32_t ramp(unsigned l)
     return l <= 102 ? mix888(a, b, l * 256 / 102) : mix888(b, c, (l - 102) * 256 / 153);
 }
 
-static void put_bgra(uint8_t *p, uint32_t c) { p[2] = c >> 16 & 255; p[1] = c >> 8 & 255; p[0] = c & 255; }
-
 /* the dsomod logo: a pulse and "dsomod" in ptext.c's Inter, anti-aliased,
  * drawn into a w x h picture */
 static void draw_logo(uint8_t *px, uint32_t w, uint32_t h)
@@ -511,6 +509,19 @@ static void draw_logo(uint8_t *px, uint32_t w, uint32_t h)
     pd_text(&s, DFACE_UI18, "dsomod", x + 28, y0 + 13, tc);
 }
 
+/* one colour of a picture (A R G B) as the rule paints it */
+static uint32_t repaint(uint32_t v, int rule, int key)
+{
+    unsigned r = v >> 16 & 255, g = v >> 8 & 255, b = v & 255;
+    unsigned mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    unsigned mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    int grey = mx < 40 || (mx - mn) * 100 < 30 * mx;
+    uint32_t c = v;
+    if (rule == R_PANEL && grey) c = ramp((r * 77 + g * 151 + b * 28) >> 8);
+    else if (!grey && T.set >> key & 1) c = mix888(0, T.c[key], mx + 1);     /* same brightness, theme hue */
+    return (v & 0xff000000) | (c & 0xffffff);
+}
+
 /* a picture as it loads (BGRA, framebuffer order); name without .ico */
 HIDDEN void theme_picture(const char *name, uint8_t *px, uint32_t w, uint32_t h)
 {
@@ -520,18 +531,19 @@ HIDDEN void theme_picture(const char *name, uint8_t *px, uint32_t w, uint32_t h)
     if (rule == R_LOGO) { if (T.logo == LG_DSOMOD) draw_logo(px, w, h); return; }
     int key = rule == R_RUN ? TC_RUN : rule == R_STOP ? TC_STOP : rule == R_TEXT ? TC_TEXT : TC_ACCENT;
     if (rule != R_PANEL && !(T.set >> key & 1)) return;
-    for (uint32_t n = w * h; n--; px += 4) {
-        if (!px[3]) continue;
-        unsigned r = px[2], g = px[1], b = px[0];
-        unsigned mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
-        unsigned mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
-        int grey = mx < 40 || (mx - mn) * 100 < 30 * mx;
-        if (rule == R_PANEL) {
-            if (grey) put_bgra(px, ramp((r * 77 + g * 151 + b * 28) >> 8));
-            else if (T.set >> TC_ACCENT & 1) put_bgra(px, mix888(0, T.c[TC_ACCENT], mx + 1));
-        } else if (!grey) {
-            put_bgra(px, mix888(0, T.c[key], mx + 1));      /* same brightness, theme hue */
-        }
+    /* phoenix loads a menu's pictures again each time it opens, and they have
+     * few colours: each colour is worked out once, then looked up */
+    struct { uint32_t from, to; } seen[64];
+    memset(seen, 0, sizeof seen);                      /* alpha 0: no colour */
+    uint32_t last = 0, out = 0, *p = (uint32_t *)(void *)px;
+    for (uint32_t n = w * h; n--; p++) {
+        uint32_t v = *p;
+        if (v == last) { *p = out; continue; }
+        if (!(v >> 24)) continue;
+        unsigned k = (v ^ v >> 7 ^ v >> 14) & 63;
+        if (seen[k].from != v) { seen[k].from = v; seen[k].to = repaint(v, rule, rule == R_PANEL ? TC_ACCENT : key); }
+        last = v; out = seen[k].to;
+        *p = out;
     }
 }
 

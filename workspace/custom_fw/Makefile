@@ -16,7 +16,7 @@
 #   make test-native  emulator test of dsomod's items in phoenix menus (emulator running)
 #   make test-spectrum  the spectrum analyzer's engine on the host (gcc, NumPy, SciPy)
 #   make test-la    the logic analyzer's decoders against test vectors (cc, node)
-#   make test-gfx   the rounded boxes' fast path against the plain one (cc)
+#   make test-gfx   the rounded boxes' and the traces' fast paths against the plain ones (cc)
 #   make test-cal   `dsomod cal` on made-up calibration files (cc)
 #   make test-jitter  `dsomod segments jitter` on made-up records (cc)
 #   make test-resp  `dsomod cal resp`'s arithmetic on made-up points (cc)
@@ -127,6 +127,8 @@ test-gfx:
 	mkdir -p build
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/pdraw_test tests/gfx/pdraw_test.c
 	build/pdraw_test
+	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/pwave_test tests/gfx/pwave_test.c
+	build/pwave_test
 
 test-cal:
 	mkdir -p build
