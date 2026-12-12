@@ -99,6 +99,7 @@ found phoenix 20250418, and each checks the sizes it reads before using them.
 | `0x431d4` | `helper_setup_save(name, data, size)`: writes `etc/aslf/NAME.set` | all 58 words | the same jump → `save_set()` in pkey.c ([below](#lost-keys-and-the-settings-save-pkeyc)) |
 | `0xbe6fc` | `(ch, level, h)`: turns the arguments for `0xbdcb8`, which writes the edge level and its band (ptrig.c) | all 3 words, with the rest of `CHECK[]` and `LCHECK[]` | the same jump → `band_write()` ([below](#the-edge-level-ptrigc)) |
 | `0x5a95c` | `(buffer, from, samples)`: reads a part of the record from the FPGA; 0 = none | its first 4 words and its wait loop, with the rest of `RCHECK[]` | the same jump → `rec_read()` in pscpi.c ([below](#calls-into-phoenix-pscpic)) |
+| `0x31d90` | `(void)`: pauses the acquisition and the draw task; called before a setting changes | its first 3 words, two of its calls and its literal, with the rest of `RCHECK[]` | the same jump → `rec_pause()` in pscpi.c |
 
 The two colour functions are patched only if both match and lie in the same page.
 Otherwise neither is patched. The patch is made only when a channel color is set in
@@ -362,7 +363,28 @@ record. Before each further packet it asks whether the acquisition thread is awa
 (`util_thread_is_running`); if so (Run, V/div, time base, from the panel or over SCPI), the
 record is dropped and the call starts a new one, at position 0. Reading on instead crashed
 phoenix in the emulator every time; phoenix locks the front panel during USB reads. A table
-of 73 words is compared first.
+of 99 words is compared first.
+
+**A setting that changes during a read.** Between two packets phoenix thinks it is in STOP.
+A time base, memory or channel change then went wrong in two ways: phoenix cut the stopped
+record for the new time base and sometimes crashed while it measured that cut (`0x96a48`),
+and the FPGA never got the new sample rate, because the acquisition thread forgets a queued
+change in STOP. The scope went on at the old rate: 5 µs/div with 25 kSa/s, until the next
+change. In the emulator 4 of 7 changes during a 400K read ended that way, and now and then one
+with Harmonics on and 4K. Three things prevent it:
+
+* All of phoenix's handlers of keys, menu items and SCPI settings call `0x31d90` (pause)
+  before they change anything. It jumps to `rec_pause()`, which first drops a half-read
+  record, so the change finds the scope running. `:ACQuire` settings do not pause; they are
+  recognised in the command.
+* A record starts only when the acquisition thread's queue (`0x995bd0`) is empty. A knob
+  pauses the thread for as long as it turns.
+* When something was queued during the read, command 5 (apply all settings) is queued at
+  its end (`0x567b0`).
+
+The reader gets "the scope was used while its record was read", as before. The emulator's
+`check_screens.py record` changes 9 settings over SCPI and turns knobs 11 ways during a read,
+and compares the sample rate each time.
 
 **A read without a record.** phoenix's function for all record reads (`0x5a95c`: this SCPI
 query, Save → Wave, the CSV file) asks the FPGA for "data ready" (R 0x0d bit 1) in a loop
@@ -456,7 +478,7 @@ hooks (/tmp/dsomod-report.hooks):
 | `scpi` | first frame | `CHECK[]`: phoenix's PLT stubs and the USB SCPI thread's code | `stock`: no SCPI socket, so `meas`, `arb` and `record` are stock too. The web page's SCPI, Measure and Arb get no answer |
 | `meas` | first frame | `MCHECK[]`: the measurement frame queue's code | `stock`: `#MEAS` answers "measurements off" |
 | `arb` | first frame | `ACHECK[]`: `DAC16:BIN`'s handler and buffer | `stock`: lines with `DAC16:BIN` are refused |
-| `record` | first frame | `RCHECK[]`: `DATA:ALL?`'s place in a record, phoenix's own cleanup and the functions it calls | `stock`: a record read that was cut off leaves the scope in STOP until the next read ends |
+| `record` | first frame | `RCHECK[]`: `DATA:ALL?`'s place in a record, phoenix's own cleanup and the functions it calls | `stock`: a record read that was cut off leaves the scope in STOP until the next read ends, and a setting changed during a read can leave a wrong sample rate |
 | `menus` | first menu build | libanolis's menu functions; `NATIVE_MENU` in `dsomod.conf` | `off` with `NATIVE_MENU=0`; `stock` when functions are missing. phoenix's menus stay as they are |
 | `apps` | first menu build, if an item opens Apps | the FNV-1a hashes of phoenix's menu_open and Utility sync; the menu resources | `stock`: no Apps item; the other items stay |
 | `frame` | first frame | the first two words of `anolis_wave_plot_get_canvas_pixcels_rgb565` | `stock`: no overlay, theme effects or spectrum screen |

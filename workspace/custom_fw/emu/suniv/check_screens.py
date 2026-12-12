@@ -354,11 +354,26 @@ def part_record(e):
         e.sh(job + cmd)
         time.sleep(wait)
         true("record read %s: the scope runs" % name, run() == "ON")
-    for c in (":CHANnel1:SCALe 1", ":TIMebase:SCALe 0.001", ":RUNning ON"):
+    # a setting that changes in the middle: the scope runs on, with it (phoenix
+    # alone kept the old sample rate, or crashed)
+    def rate(what):
+        e.sh("kill $(cat /tmp/check.pid) 2>/dev/null")
+        time.sleep(2)
+        a = e.scpi(":RUNning?", ":ACQuire:POINts?", ":TIMebase:SCALe?", ":CHANnel2:DISPlay?", ":ACQuire:SRATe?") + [None] * 5
+        pts, tb, got, two = num(a[1]), num(a[2]), num(a[4]), str(a[3]) in ("1", "ON")
+        want = min(pts / 16 / tb, (2.5e8 if pts > 40000 else 1e9) / (2 if two else 1)) if pts and tb else 0
+        true("%s during a record read: the scope runs" % what, a[0] == "ON", "%s points, %s s/div" % (a[1], a[2]))
+        check("%s during a record read: the sample rate" % what, got, want, 0.05, "Sa/s")
+    for c in (":CHANnel1:SCALe 1", ":TIMebase:SCALe 0.001", ":RUNning ON", ":TIMebase:SCALe 0.01", ":TIMebase:SCALe 0.0001",
+              ":CHANnel2:DISPlay OFF", ":CHANnel2:DISPlay ON", ":ACQuire:POINts 4000000", ":ACQuire:POINts 400000"):
         e.sh(job + "dsomod scpi '%s'" % c)
-        time.sleep(3)
-        true("%s during a record read: the scope runs" % c, run() == "ON")
-    e.sh("kill $(cat /tmp/check.pid) 2>/dev/null")
+        time.sleep(4)
+        rate(c)
+    for k in ("tbase+", "tbase-*3", "tbase+*2 wait300 tbase-", "tbase-", "tbase+*3 wait150 tbase-*2", "tbase- wait700 tbase+", "ch1scale+", "ch1scale-", "hpos+*3", "acquire", "utility"):
+        e.sh(job)
+        e.ctl("key", k)
+        time.sleep(4)
+        rate("the keys %s" % k)
     e.scpi(":ACQuire:POINts 4000")
     time.sleep(3)
     # normal trigger, a level the signal never reaches, then Stop: no record,
@@ -388,6 +403,7 @@ def main():
     for n, fn in PARTS:
         if n in want:
             print("== " + n)
+            e.scpi(":RUNning ON", ":ACQuire:POINts 4000", ":ACQuire:TYPE NORMal", ":DDS:WAVE:MODE OFF", ":DDS:BURSt:SWITch OFF", ":CHANnel1:DISPlay ON", ":CHANnel2:DISPlay ON")
             fn(e)
     print("%d checks, %d wrong%s" % (count, len(bad), ": " + "; ".join(bad) if bad else ""))
     return 1 if bad else 0

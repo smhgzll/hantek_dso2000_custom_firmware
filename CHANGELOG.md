@@ -94,6 +94,11 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   software waits for the rest of the record for ever; going on with Run then crashed it.
   See [docs/QUICK_FETCH.md](docs/QUICK_FETCH.md#file-format). The web page and other
   commands also get their answers while a long record is read.
+* **A wrong sample rate, or a restart, after a setting changed while a record was read**: the
+  time base, the memory depth or a channel changed during a web download, `dsomod wave` or
+  with Harmonics on could leave the scope at its old sample rate (5 µs/div with 25 kSa/s),
+  or make Hantek's software crash. The change is now made at once and the read is given up.
+  See [docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#calls-into-phoenix-pscpic).
 * Spectrum analyzer: levels and frequencies were wrong for one reading after a V/div or
   time base change, and at 100 and 200 ns/div (a 4 MHz sine read 50 times too low). Peak
   frequencies and levels are now corrected for the window (the flat top's were off by up to

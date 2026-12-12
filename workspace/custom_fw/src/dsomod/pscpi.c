@@ -90,6 +90,18 @@
  *    Run key, a V/div knob, :RUNning ON) the next packet is not read along
  *    with it - that crashes phoenix - but a new record starts, at position
  *    0. (phoenix locks the front panel during USB reads for this reason.)
+ *  - a setting that changes while a record is half read drops it first.
+ *    phoenix thinks it is in STOP then: it would re-cut the old record for
+ *    the new time base and never give the FPGA the new rate (the next
+ *    captures keep the old one, 5 us/div with 25 kSa/s), or crash while it
+ *    measures that cut. All its handlers of keys, menus and SCPI settings
+ *    call 0x31d90 (pause) before they change anything, so that jumps to
+ *    rec_pause(); :ACQuire commands do not, so run() looks for them. The
+ *    acquisition thread takes the change out of a queue when it runs again,
+ *    for a knob only at the key's release, and forgets it in "STOP": so a
+ *    record does not start before that queue is empty (rec_settled), and
+ *    when something was put into it during the read, phoenix is told at the
+ *    end to apply all settings again (rec_apply).
  * The read itself (0x5a95c, also Save > waveform's and the CSV file's) first
  * waits for the FPGA's data ready bit, without a pause and without an end,
  * mostly with the event lock held. Stopped while it waits for a trigger, the
@@ -230,6 +242,12 @@ static const struct { uint32_t at, word; } ACHECK[] = {
 #define R_READ    0x5a95cu             /* int (buffer, int from, int samples): samples read */
 #define R_REG     0xbf3f0u             /* int (int reg, uint16_t *): an FPGA register */
 #define R_STATUS  0x0d                 /* bit 1 data ready, bits 7-10 = 2: waits for a trigger */
+#define R_PAUSE    0x31d90u            /* void (void): the acquisition stands still, before a setting changes */
+#define R_PAUSE_G  0xe8838u            /* its literal */
+#define R_QUEUE    0x995bd0u           /* what the acquisition thread has to do: changed settings */
+#define R_QEMPTY   0xa2040u            /* int (queue) */
+#define R_QPUT     (R_QUEUE + 0x1008)  /* int: where the next entry goes */
+#define R_POST     0x567b0u            /* void (int what, 0, 0, 0): into the queue; 5 = apply all settings */
 #define REC_WAIT_MS 1500               /* for a trigger */
 #define REC_LONG_MS 30000              /* for a capture that is under way */
 static const struct { uint32_t at, word; } RCHECK[] = {
@@ -265,6 +283,17 @@ static const struct { uint32_t at, word; } RCHECK[] = {
     { 0x5a968, 0xe24dd0a4 }, { 0x5aac8, 0xeb016d4d }, { 0x5aacc, 0xe3500000 },
     { 0x5aad0, 0x0affffca }, { 0xb6010, 0xe3a0000d }, { 0xb6014, 0xeb0024f5 },
     { 0xb601c, 0xe1a000a0 }, { 0xbf3f0, 0xe92d4030 }, { 0xbf3f4, 0xe3a02004 },
+    /* the pause: push {r4, lr}; r4 = 0xe8838; pause the two threads */
+    { R_PAUSE, 0xe92d4010 }, { 0x31d94, 0xe59f4030 }, { 0x31d98, 0xe3a01001 },
+    { 0x31da4, 0xebffa2ce }, { 0x31da8, 0xeb00abbe }, { 0x31dcc, R_PAUSE_G },
+    /* the queue: "if (empty(0x995bd0)) return" in the thread; empty() */
+    { 0x57384, 0xe59f0240 }, { 0x57388, 0xeb012b2c }, { 0x575cc, R_QUEUE },
+    { 0xa2040, 0xe2800a01 }, { 0xa2044, 0xe5900000 }, { 0xa2048, 0xe35000ff },
+    { 0xa204c, 0xd3a00000 }, { 0xa2050, 0xc3a00001 }, { 0xa2054, 0xe12fff1e },
+    { 0xa1f6c, 0xe2804a01 }, { 0xa2000, 0xe594e008 }, { 0xa200c, 0xe28ee001 },
+    { 0xa2010, 0xe584e008 }, { 0x567b0, 0xe52de004 }, { 0x567bc, 0xe88c000f },
+    { 0x567dc, 0xe59f0008 }, { 0x567e0, 0xeb012ddf }, { 0x567ec, R_QUEUE },
+    { 0x5781c, 0xe3a02005 }, { 0x57834, 0xeb0129ca },
 };
 
 typedef void *(*pop_fn)(void);
@@ -398,16 +427,61 @@ static int rec_read(void *buf, int from, int n)
     return rec_read_rest(buf, from, n);
 }
 
-static int rec_jump(void)
+/* phoenix's pause after the two instructions that the jump took */
+void rec_pause_rest(void) __attribute__((visibility("hidden")));
+__asm__(".text\n.arm\n.align 2\n.hidden rec_pause_rest\n.global rec_pause_rest\n"
+        ".type rec_pause_rest, %function\nrec_pause_rest:\n"
+        "    push {r4, lr}\n    ldr r4, 1f\n    ldr pc, 2f\n1:  .word 0xe8838\n2:  .word 0x31d98\n");
+
+static void rec_drop(void);
+static int g_ui_tid, g_run_tid;                /* the GUI thread; the one in run(), 0 = none, or it reads a record */
+
+/* in place of 0x31d90: something is about to change. The two threads that
+ * hold the event lock here; others (the draw task) only pause. */
+static void rec_pause(void)
 {
-    uintptr_t pg = R_READ & ~0xfffu;
+    if (g_rec && !*(volatile int *)R_NEW && *(volatile int *)R_MODE != 2) {
+        int tid = syscall(SYS_gettid);
+        if (tid == g_run_tid || (tid == g_ui_tid && tid)) rec_drop();
+    }
+    rec_pause_rest();
+}
+
+static int jump(uint32_t at, void *to)
+{
+    uintptr_t pg = at & ~0xfffu;
     if (syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC)) return -1;
-    volatile uint32_t *f = (volatile uint32_t *)R_READ;
-    f[1] = (uint32_t)(uintptr_t)rec_read;
+    volatile uint32_t *f = (volatile uint32_t *)(uintptr_t)at;
+    f[1] = (uint32_t)(uintptr_t)to;
     f[0] = 0xe51ff004;                         /* ldr pc, [pc, #-4] */
     syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_EXEC);
-    syscall(0x0f0002, R_READ, R_READ + 8, 0);  /* __ARM_NR_cacheflush */
+    syscall(0x0f0002, at, at + 8, 0);          /* __ARM_NR_cacheflush */
     return 0;
+}
+
+static int rec_jump(void)
+{
+    g_ui_tid = syscall(SYS_gettid);
+    return jump(R_READ, (void *)rec_read) || jump(R_PAUSE, (void *)rec_pause);
+}
+
+/* ":ACQuire:..." without a question mark: a setting */
+static int acq_setting(const char *cmd, int n)
+{
+    int k = 0;
+    while (k < n && (cmd[k] == ' ' || cmd[k] == ':')) k++;
+    if (n - k < 4 || (cmd[k] & ~32) != 'A' || (cmd[k + 1] & ~32) != 'C' || (cmd[k + 2] & ~32) != 'Q') return 0;
+    for (; k < n; k++) if (cmd[k] == '?') return 0;
+    return 1;
+}
+
+static int g_rec_put;                  /* R_QPUT when the record started, -1: the queue was not empty */
+
+/* the record has ended: did a setting change meanwhile? */
+static void rec_apply(void)
+{
+    if (*(volatile int *)R_QPUT == g_rec_put || !*(volatile uint8_t *)R_RUNNING) return;
+    ((void (*)(int, int, int, int))R_POST)(5, 0, 0, 0);
 }
 
 /* drop the record that is half read (event lock held) and set the
@@ -434,6 +508,7 @@ static void rec_drop(void)
     } else if (!*(volatile uint8_t *)R_RUNNING) {          /* (else the Run key was pressed) */
         if (*(volatile int *)R_WASRUN == 1 && *(volatile uint8_t *)R_STARTED) {
             ((arg_fn)R_BADGE)(1);
+            rec_apply();
             ((drain_fn)R_RESUME)();
         } else {
             ((drain_fn)R_THREAD)();
@@ -451,6 +526,18 @@ static void rec_end(void)
     ((lock_fn)P_UNLOCK)(ev);
 }
 
+/* before a record starts (event lock held): let the acquisition take what has
+ * changed. 1 s at most; phoenix's other threads go on meanwhile. */
+static void rec_settled(void *ev)
+{
+    for (int i = 0; i < 100 && *(volatile int *)R_NEW && !((int (*)(uint32_t))R_QEMPTY)(R_QUEUE); i++) {
+        ((lock_fn)P_UNLOCK)(ev);
+        nap(10);
+        ((lock_fn)P_LOCK)(ev);
+    }
+    if (*(volatile int *)R_NEW) g_rec_put = ((int (*)(uint32_t))R_QEMPTY)(R_QUEUE) ? *(volatile int *)R_QPUT : -1;
+}
+
 /* one command (NUL-terminated, ends in '\n'); 0 = ran, -1 = phoenix not ready */
 static int run(int cfd, const char *cmd, int n)
 {
@@ -459,6 +546,7 @@ static int run(int cfd, const char *cmd, int n)
     void *ev = ((evsrc_fn)P_EVSRC)();
     if (!ev) return -1;
     ((lock_fn)P_LOCK)(ev);
+    if (g_rec_ok && rec_query(cmd, n)) rec_settled(ev);
     if (arb >= 0) {
         volatile int *off = (volatile int *)A_OFFSET;
         if (*off < 0 || *off > A_BUF || *off + arb > A_BUF) *off = 0;   /* left over */
@@ -476,10 +564,13 @@ static int run(int cfd, const char *cmd, int n)
     if (g_rec_ok) {
         if (g_rec && *(volatile int *)R_MODE != 2 && rec_query(cmd, n) &&
             (((detach_fn)R_AWAKE)(*(volatile unsigned long *)R_TASK) & ~2)) rec_drop();
+        if (g_rec && *(volatile int *)R_MODE != 2 && acq_setting(cmd, n)) rec_drop();
         fresh = *(volatile int *)R_NEW;
         before = *(volatile int *)R_PART;      /* counts the packets */
     }
+    g_run_tid = rec_query(cmd, n) ? 0 : syscall(SYS_gettid);   /* (the read pauses too, for itself) */
     ((exec_fn)SCPI_EXEC)((void *)SCPI_CTX, cmd, n);
+    g_run_tid = 0;
     if (g_rec_ok) {
         int half = !*(volatile int *)R_NEW;
         if (!half && rec_query(cmd, n) && *(void *volatile *)R_DATA) {
@@ -488,6 +579,7 @@ static int run(int cfd, const char *cmd, int n)
             *(volatile int *)R_NEW = 0;
             rec_drop();
         }
+        else if (!half && rec_query(cmd, n)) rec_apply();
         if (!half) g_rec = 0;
         else if (fresh || *(volatile int *)R_PART != before) { g_rec = 1; g_rec_at = mono_ms(); }
     }

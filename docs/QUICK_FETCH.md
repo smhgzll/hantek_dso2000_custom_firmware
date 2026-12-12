@@ -87,8 +87,8 @@ the next reader in the middle of the old record; and a packet read after the acq
 was started again (Run, a V/div knob) makes phoenix crash. phoenix has a cleanup, but only
 for its own USB reader, after 5 s. `nograb.so` does the same for dsomod's readers
 ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#calls-into-phoenix-pscpic)): at once when a reader says so
-(`#REC`), after 5 s of silence otherwise, and it starts the record over when the scope was
-used meanwhile. `dsomod wave` then ends with "the scope was used while its record was
+(`#REC`), after 5 s of silence otherwise, and when a knob, a key or a command changes a setting:
+the change is made at once, and the record is given up. `dsomod wave` then ends with "the scope was used while its record was
 read"; read it again. Between two packets the web page and the other commands get their
 answers (each packet is a connection of its own).
 
