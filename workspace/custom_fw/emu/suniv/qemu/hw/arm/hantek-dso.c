@@ -86,6 +86,7 @@
 #define DSO_FPGA_PE7        (4 * 32 + 7)        /* PE7, gpio135 */
 #define DSO_EEPROM_I2C_ADDR 0x50                /* 24C02: model/serial/calibration */
 #define DSO_EEPROM_SIZE     256
+#define DSO_RTC_I2C_ADDR    0x68                /* an added DS1307/DS3231 module */
 #define DSO_BOOTARGS        "earlyprintk console=ttyS0,115200 ubi.mtd=4 " \
                             "ubi.fm_autoconvert=1 root=ubi0:rootfs rw "   \
                             "rootfstype=ubifs"
@@ -320,6 +321,18 @@ static void hantek_dso_set_eeprom(Object *obj, const char *value, Error **errp)
     dso_eeprom_path = g_strdup(value);
 }
 
+static bool dso_rtc;                   /* -M hantek-dso2c10,rtc=on */
+
+static bool hantek_dso_get_rtc(Object *obj, Error **errp)
+{
+    return dso_rtc;
+}
+
+static void hantek_dso_set_rtc(Object *obj, bool value, Error **errp)
+{
+    dso_rtc = value;
+}
+
 static void hantek_dso_init(MachineState *machine)
 {
     AwSunivState *soc;
@@ -423,6 +436,15 @@ static void hantek_dso_init(MachineState *machine)
                               DSO_EEPROM_SIZE, (uint8_t *)ee_data, ee_len);
     }
 
+    /*
+     * An RTC module someone could add to the scope (not part of it): QEMU's
+     * DS1338, which keeps its time as a DS1307 does. It starts with the PC's
+     * time in UTC.
+     */
+    if (dso_rtc) {
+        i2c_slave_create_simple(soc->twi0.bus, "ds1338", DSO_RTC_I2C_ADDR);
+    }
+
     if (machine->kernel_filename) {
         hantek_dso_binfo.ram_size = machine->ram_size;
         arm_load_kernel(&soc->cpu, machine, &hantek_dso_binfo);
@@ -459,6 +481,10 @@ static void hantek_dso_machine_init(MachineClass *mc)
     mc->block_default_type = IF_MTD;
     mc->ignore_memory_transaction_failures = true;
 
+    object_class_property_add_bool(OBJECT_CLASS(mc), "rtc",
+                                   hantek_dso_get_rtc, hantek_dso_set_rtc);
+    object_class_property_set_description(OBJECT_CLASS(mc), "rtc",
+        "an added RTC module (DS1338) on TWI0 at 0x68");
     object_class_property_add_str(OBJECT_CLASS(mc), "eeprom",
                                   hantek_dso_get_eeprom, hantek_dso_set_eeprom);
     object_class_property_set_description(OBJECT_CLASS(mc), "eeprom",

@@ -16,6 +16,8 @@
 #   EEPROM=<file> 256-byte 24C02 dump (e.g. from the backup UPK) on TWI0 0x50;
 #                 copied to build/suniv/eeprom.bin (guest writes stay in
 #                 QEMU's memory). EEPROM=1 reuses that copy. Default: none.
+#   RTC=1         an RTC module (DS1338, read like a DS1307) on TWI0 0x68, with
+#                 the PC's time
 #   USB=<img>     USB stick on the OTG port (usb-storage, a raw disk image
 #                 inside the workspace; USB=1: build/usb.img, the FAT32 stick
 #                 with ../out/*.upk that "make usb" writes). The guest writes
@@ -123,6 +125,7 @@ if [ -n "${EEPROM:-}" ]; then
   ARGS[1]="hantek-dso2c10,eeprom=$B/eeprom.bin"
   echo "EEPROM: $B/eeprom.bin"
 fi
+[ -n "${RTC:-}" ] && ARGS[1]="${ARGS[1]},rtc=on"
 # root port 1: the stick, the adapter, or a hub with both (QEMU's own
 # automatic hub would take the port otherwise). sunivctl usb-plug reads the
 # stick's port path from $B/usbstick.port.

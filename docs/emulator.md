@@ -24,6 +24,7 @@ For most work, use suniv. The rest of this page is about it; versatilepb is desc
 | SPI NAND flash | new model: Winbond W25N01GV by default, 128 MiB image. Can act as the GigaDevice chips of newer scopes |
 | Measurement FPGA | new model: loads the bitstream like the real Gowin FPGA, speaks phoenix's register protocol and returns test signals (time base, edge trigger, calibrated front end, one or two channels) |
 | Front panel (keys, knobs, LEDs) | new model: 36 keys and 8 knobs, from the VNC keyboard or a script |
+| RTC module | QEMU's `ds1338`, read like a DS1307, with the PC's time; only with `RTC=1` (not part of the scope, [CLOCK.md](CLOCK.md#an-rtc-module)) |
 | EEPROM (24C02) | QEMU's `at24c-eeprom`, only when you give it a dump (`EEPROM=`) |
 | LCD | new model: 800 × 480 at 60 Hz, on VNC; red and blue are swapped as on the real panel |
 | USB port | new model of the Mentor MUSB controller in host mode, with a QEMU USB bus behind it |
@@ -112,6 +113,7 @@ headless mode the console log is `build/suniv/console.log`.
 | `KERNEL=<uImage>` | Erase the kernel partition of the image and write this kernel there before booting |
 | `EEPROM=<file>` | 256-byte EEPROM dump. The emulator works on a copy |
 | `USB=1` or `USB=<file>` | Boot with a USB stick plugged in. `1` means `build/usb.img`, which `make usb` writes (FAT32, holding `../out/*.upk`) |
+| `RTC=1` | An RTC module at address 0x68 of the I2C bus, with the PC's time in UTC, for [CLOCK.md](CLOCK.md#an-rtc-module). Built, not started yet |
 | `USBNET=1` | A USB Ethernet adapter (handled by `cdc_ether` in the network kernel) on QEMU's user network. Host `127.0.0.1:2223` goes to SSH, `127.0.0.1:8080` to the web UI and `127.0.0.1:5025` to network SCPI (`SSH=`, `WEB=`, `SCPI=` change the ports) |
 | `FX2LA=1` or `realtime` | A virtual FX2 logic analyzer (`usb-fx2la`) with a known test pattern on D0–D7; `realtime` sends the samples at the real rate. See [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#testing-in-the-emulator) |
 | `HOSTUSB=<vid:pid>` | Pass a real USB device from your PC to the scope's port (see below) |

@@ -82,6 +82,9 @@ make suniv-stop
   same image: do not run both at the same time with `build/usb.img`.
 * `USB_DEBUG=1`: the MUSB model writes every USB transaction to `podman logs dsomod-suniv`
   (`USB_DEBUG=2`: NAK retries and CSR0 writes too).
+* `RTC=1`: an RTC module on TWI0 at 0x68 (QEMU's `ds1338`, machine property `rtc=on`), with
+  the PC's time in UTC. The scope has none; it is for `rtc.c` (docs/CLOCK.md). Built, not
+  started yet.
 * `USBNET=1`: USB Ethernet (QEMU `usb-net`, CDC ECM in Linux → `cdc_ether`, `usb0`) with
   QEMU's user-mode network behind it (DHCP 10.0.2.15). The guest's port 22 is at
   `127.0.0.1:2223` on the host (`SSH=<port>`), port 80 at `127.0.0.1:8080` (`WEB=<port>`), SCPI 5025 at

@@ -47,7 +47,8 @@ config HANTEK_DSO
     depends on TCG && ARM
     select ALLWINNER_SUNIV
     select SPI_NAND
-    select AT24C'
+    select AT24C
+    select DS1338'
 add hw/block/Kconfig "$M" 'config SPI_NAND
     bool
     select SSI'
