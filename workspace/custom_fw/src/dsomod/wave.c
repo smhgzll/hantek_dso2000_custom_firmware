@@ -24,6 +24,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,17 +69,47 @@ static long mono_ms(void)
  * then the record: ask again for up to READY_MS */
 #define EMPTY_ANSWER "#9000000000"
 #define READY_MS     10000
-static int ask(int fd, char **a, size_t *n, int i)
+
+/* a command on a connection of its own: nograb.so serves one client at a
+ * time, and a long record takes half a minute and more. The web page and
+ * the other commands get their answers between two packets. */
+static int ask_one(const char *cmd, char **a, size_t *n)
+{
+    int fd = scpi_open();
+    if (fd < 0) return fd;
+    int rc = scpi_ask(fd, cmd, strlen(cmd), a, n, 10000);
+    close(fd);
+    return rc;
+}
+
+static int ask(char **a, size_t *n, int i)
 {
     long t0 = mono_ms();
     for (;;) {
-        int rc = scpi_ask(fd, WAVE_CMD, strlen(WAVE_CMD), a, n, 10000);
+        int rc = ask_one(WAVE_CMD, a, n);
         if (rc) return rc;
         dbg(i, *a, *n);
         if (*n >= HDR || *n < 11 || memcmp(*a, EMPTY_ANSWER, 11) || mono_ms() - t0 > READY_MS) return 0;
         free(*a);
         usleep(300000);
     }
+}
+
+/* a signal waits (wave_fetch blocks the ones that end a command) */
+static int told_to_stop(void)
+{
+    sigset_t p;
+    return !sigpending(&p) && (sigismember(&p, SIGUSR1) || sigismember(&p, SIGTERM) || sigismember(&p, SIGINT) ||
+                               sigismember(&p, SIGHUP));
+}
+
+/* "#REC": nograb.so drops a record that is half read, and the acquisition
+ * that phoenix stopped for it goes on */
+static void rec_drop(void)
+{
+    char *a = NULL;
+    size_t n;
+    if (!ask_one("#REC", &a, &n)) free(a);
 }
 
 /* the record -> put(): put(ctx, NULL, size) first (header + samples, the
@@ -90,70 +121,74 @@ static int ask(int fd, char **a, size_t *n, int i)
 static int fetch_locked(wave_put_fn put, void *ctx, size_t *total, char *err, size_t errn)
 {
     *total = 0;
-    int fd = scpi_open();
-    if (fd < 0) { snprintf(err, errn, "%s", scpi_strerror(fd)); return -1; }
     char *a; size_t n;
-    int rc = ask(fd, &a, &n, 0);
-    if (rc) { close(fd); snprintf(err, errn, "%s", scpi_strerror(rc)); return -1; }
-    /* A reader that stopped half way (killed, or its web client went away)
-     * leaves phoenix in the middle of a record: its next answers are the
-     * rest of that one, and every later reader would be out of step. Those
-     * are read and dropped until a record starts again (position 0). */
+    rec_drop();                             /* (what another reader left) */
+    int rc = ask(&a, &n, 0);
+    if (rc) { snprintf(err, errn, "%s", scpi_strerror(rc)); return -1; }
+    /* Without "#REC" (another phoenix: see pscpi.c) a reader that stopped
+     * half way leaves phoenix in the middle of a record: its next answers are
+     * the rest of that one, and every later reader would be out of step.
+     * Those are read and dropped until a record starts again (position 0). */
     for (long skip = 0, most = 0; n >= HDR && a[0] == '#' && a[1] == '9' && field(a, 20, 9) != 0; skip++) {
         if (!most) most = 8 + field(a, 11, 9) / 1000;
         free(a);
-        if (skip >= most) { close(fd); snprintf(err, errn, "phoenix's record does not start over"); return -1; }
-        rc = ask(fd, &a, &n, 0);
-        if (rc) { close(fd); snprintf(err, errn, "%s", scpi_strerror(rc)); return -1; }
+        if (skip >= most) { snprintf(err, errn, "phoenix's record does not start over"); return -1; }
+        rc = ask(&a, &n, 0);
+        if (rc) { snprintf(err, errn, "%s", scpi_strerror(rc)); return -1; }
     }
     if (n < HDR || a[0] != '#' || a[1] != '9') {
         int none = n >= 11 && !memcmp(a, EMPTY_ANSWER, 11);
-        free(a); close(fd);
+        free(a);
         if (none) snprintf(err, errn, "phoenix had no record ready within %d s", READY_MS / 1000);
         else snprintf(err, errn, "unexpected answer to %s (%zu bytes)", WAVE_CMD, n);
         return -1;
     }
     size_t want = (size_t)field(a, 11, 9);
     if (!want || want > WAVE_MAX) {
-        free(a); close(fd);
+        free(a); rec_drop();
         snprintf(err, errn, want ? "record too large" : "no waveform in memory");
         return -1;
     }
     size_t got = n - HDR;
     if (got > want) { got = want; n = HDR + want; }
     if (put(ctx, NULL, HDR + want) || put(ctx, a, n)) {
-        free(a); close(fd); snprintf(err, errn, "write failed"); return -1;
+        free(a); rec_drop(); snprintf(err, errn, "write failed"); return -1;
     }
     free(a);
     int empty = 0, i = 0;
     while (got < want) {
-        rc = ask(fd, &a, &n, ++i);
-        if (rc) { close(fd); snprintf(err, errn, "%s after %zu of %zu bytes", scpi_strerror(rc), got, want); return -1; }
+        if (told_to_stop()) { rec_drop(); snprintf(err, errn, "stopped"); return -1; }
+        rc = ask(&a, &n, ++i);
+        if (rc) { rec_drop(); snprintf(err, errn, "%s after %zu of %zu bytes", scpi_strerror(rc), got, want); return -1; }
         if (n < HDR || a[0] != '#' || a[1] != '9') {
-            free(a); close(fd);
+            free(a); rec_drop();
             snprintf(err, errn, "unexpected answer after %zu of %zu bytes", got, want);
             return -1;
         }
         /* every answer has the full 128-byte header in this firmware (the
          * manual says 29 for later ones): the position field shows which */
         long pos = field(a, 20, 9);
+        if (!pos && got) {       /* nograb.so dropped it: see "Records" in pscpi.c */
+            free(a); rec_drop();
+            snprintf(err, errn, "the scope was used (or 5 s went by) while its record was read");
+            return -1;
+        }
         if (pos < 0 || (size_t)pos != got) {
-            free(a); close(fd);
+            free(a); rec_drop();
             snprintf(err, errn, "answer at position %ld, expected %zu (header layout?)", pos, got);
             return -1;
         }
         size_t k = n - HDR;
         if (!k && ++empty > 3) {
-            free(a); close(fd);
+            free(a); rec_drop();
             snprintf(err, errn, "phoenix sent no more data after %zu of %zu bytes", got, want);
             return -1;
         }
         if (k > want - got) k = want - got;
-        if (k && put(ctx, a + HDR, k)) { free(a); close(fd); snprintf(err, errn, "write failed"); return -1; }
+        if (k && put(ctx, a + HDR, k)) { free(a); rec_drop(); snprintf(err, errn, "write failed"); return -1; }
         got += k;
         free(a);
     }
-    close(fd);
     *total = got;
     return 0;
 }
@@ -162,7 +197,16 @@ int wave_fetch(wave_put_fn put, void *ctx, size_t *total, char *err, size_t errn
 {
     int lk = open(WAVE_LOCK, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
     if (lk >= 0) while (flock(lk, LOCK_EX) && errno == EINTR) {}
+    /* phoenix stops its acquisition while it hands a record over and goes on
+     * after the last packet. A command that ends half way would leave the
+     * scope in STOP (until nograb.so notices, 5 s later): the signals that
+     * end one wait for a moment, and fetch_locked() gives the record up. */
+    sigset_t s, old;
+    sigemptyset(&s);
+    sigaddset(&s, SIGUSR1); sigaddset(&s, SIGTERM); sigaddset(&s, SIGINT); sigaddset(&s, SIGHUP); sigaddset(&s, SIGPIPE);
+    sigprocmask(SIG_BLOCK, &s, &old);
     int rc = fetch_locked(put, ctx, total, err, errn);
+    sigprocmask(SIG_SETMASK, &old, NULL);
     if (lk >= 0) close(lk);
     return rc;
 }

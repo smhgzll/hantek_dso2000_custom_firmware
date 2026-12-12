@@ -59,8 +59,10 @@ Problems reported with Hantek's own software are in [STOCK_ISSUES.md](STOCK_ISSU
   record had not been read for about 10 minutes before. The watchdog restarted phoenix,
   and the file was complete. That run had no debug output, so whether phoenix first
   answered "no data yet" is not known. Later Quick Saves did not stop phoenix: from the
-  menu, from the shell, after 600 s without a read, and with those answers. The cause is
-  not known.
+  menu, from the shell, after 600 s without a read, and with those answers. A way to the
+  same crash was found later and closed (0.10.0): a record read that was cut off, then
+  Run, then the next read ([QUICK_FETCH.md](QUICK_FETCH.md#file-format)). Whether that
+  was the cause here is not known.
 * **Older emulator builds froze phoenix's UI while a record was read**, in 2 of 4 tries
   of the same steps: memory depth 400K, then 4K, then 40K, then a record read (`dsomod
   wave`). The read never ended, every later SCPI call timed out, and keys did nothing until

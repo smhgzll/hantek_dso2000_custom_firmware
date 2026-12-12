@@ -345,10 +345,23 @@ it is longer than 8192 bytes, when the text is there twice, when no well-formed 
 follows it, or when a third table of 14 words (the command table's entry and the
 handler's code and literals) does not match. Otherwise it sets the fill level back to 0
 when the block would not fit after what an unfinished transfer left.
-`#CAPS` (not SCPI) answers `blocks arb` (`blocks` alone when the table did not match);
+`#CAPS` (not SCPI) answers `blocks arb record` (without a word whose table did not match);
 an older `nograb.so` passes it to phoenix, which answers nothing. `dsomod arb` sends no
 block without `arb` ([AWG.md](AWG.md)). phoenix's own USB path (`/dev/usb_tmc`) has no
 such check and is not changed.
+
+**Records** (`PRIVate:WAVeform:DATA:ALL?`, `0x93630`). phoenix hands a record over in
+packets, one for each call, and keeps its place in globals: "start a record" `0xe1610`, the
+packet and sample counts `0x9a6474`–`0x9a647c`, its buffers `0x9a6480` and `0x9a6484`, "the
+scope ran" `0x9a6470`. The first packet pauses the acquisition thread, the last one lets it
+go on. Its cleanup for a reader that went away (`0x80bec`, from the timer function
+`0x94288`, 5 s) looks only at the USB reader's state. pscpi.c does the same steps for the
+clients of its socket: on `#REC` (not SCPI), and 5 s after the last packet of an unfinished
+record. Before each further packet it asks whether the acquisition thread is awake
+(`util_thread_is_running`); if so (Run, V/div, time base, from the panel or over SCPI), the
+record is dropped and the call starts a new one, at position 0. Reading on instead crashed
+phoenix in the emulator every time; phoenix locks the front panel during USB reads. A table
+of 61 words is compared first.
 
 ## Calls into phoenix (menuext.c)
 
@@ -412,6 +425,7 @@ hooks (/tmp/dsomod-report.hooks):
   scpi       on    abstract unix socket @dsomod-scpi
   meas       on    #MEAS: all measurements at once
   arb        on    DAC16:BIN with the length guard
+  record     on    a half-read record is dropped
   menus      on    47 item(s) from menu.d
   apps       on    Utility > Apps
   frame      on    overlay, theme effects, spectrum screen
@@ -430,9 +444,10 @@ hooks (/tmp/dsomod-report.hooks):
 | `theme` | phoenix starts | the theme named in `theme.conf` has a file | `off`: the stock look |
 | `chn_colors` | phoenix starts | 11 and 18 code words at 0x71d78 and 0x71ef8 | `stock`: phoenix's own trace colours |
 | `autosave` | phoenix starts | 58 code words at 0x431d4 | `stock`: every settings file is written again after each key |
-| `scpi` | first frame | `CHECK[]`: phoenix's PLT stubs and the USB SCPI thread's code | `stock`: no SCPI socket, so `meas` and `arb` are stock too. The web page's SCPI, Measure and Arb get no answer |
+| `scpi` | first frame | `CHECK[]`: phoenix's PLT stubs and the USB SCPI thread's code | `stock`: no SCPI socket, so `meas`, `arb` and `record` are stock too. The web page's SCPI, Measure and Arb get no answer |
 | `meas` | first frame | `MCHECK[]`: the measurement frame queue's code | `stock`: `#MEAS` answers "measurements off" |
 | `arb` | first frame | `ACHECK[]`: `DAC16:BIN`'s handler and buffer | `stock`: lines with `DAC16:BIN` are refused |
+| `record` | first frame | `RCHECK[]`: `DATA:ALL?`'s place in a record, phoenix's own cleanup and the functions it calls | `stock`: a record read that was cut off leaves the scope in STOP until the next read ends |
 | `menus` | first menu build | libanolis's menu functions; `NATIVE_MENU` in `dsomod.conf` | `off` with `NATIVE_MENU=0`; `stock` when functions are missing. phoenix's menus stay as they are |
 | `apps` | first menu build, if an item opens Apps | the FNV-1a hashes of phoenix's menu_open and Utility sync; the menu resources | `stock`: no Apps item; the other items stay |
 | `frame` | first frame | the first two words of `anolis_wave_plot_get_canvas_pixcels_rgb565` | `stock`: no overlay, theme effects or spectrum screen |

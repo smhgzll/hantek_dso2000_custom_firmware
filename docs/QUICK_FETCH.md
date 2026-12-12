@@ -79,9 +79,18 @@ Header (128 bytes; ASCII fields are not NUL-terminated):
 The manual says the answers after the first have a 29-byte header. phoenix 20250418
 sends the full 128-byte header on every answer. `dsomod wave` checks the position field
 of each answer, so a different layout ends with an error, not with a corrupt file.
-A reader that stopped half way (killed, or its web client went away) leaves phoenix in
-the middle of a record, and the next answers are the rest of it. dsomod's readers then
-read and drop answers until one at position 0 comes, and read from there.
+
+**A read that ends half way.** phoenix stops its acquisition with the first answer of a
+record and sets it going again with the last one. A reader that goes away in between
+(killed, a web client that left, Harmonics turned off) would leave the scope in STOP, and
+the next reader in the middle of the old record; and a packet read after the acquisition
+was started again (Run, a V/div knob) makes phoenix crash. phoenix has a cleanup, but only
+for its own USB reader, after 5 s. `nograb.so` does the same for dsomod's readers
+([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#calls-into-phoenix-pscpic)): at once when a reader says so
+(`#REC`), after 5 s of silence otherwise, and it starts the record over when the scope was
+used meanwhile. `dsomod wave` then ends with "the scope was used while its record was
+read"; read it again. Between two packets the web page and the other commands get their
+answers (each packet is a connection of its own).
 
 Samples: signed bytes, 25 counts per vertical division. They come in blocks of 2000
 bytes that take turns between the channels that are on: CH1, CH2, CH1, CH2, ... With one
@@ -125,8 +134,7 @@ Speed is not listed: the emulator's numbers say nothing about a real scope
 * When the record has not been read for a while, phoenix first answers `#9000000000` (no
   data yet). In the emulator it took 3 answers, about 1 s. `dsomod wave` asks again for
   up to 10 s.
-* In the emulator phoenix stopped once, about 10 s after a Quick Save from the menu. The
-  watchdog started it again. It did not happen in later tries; see
+* In the emulator phoenix stopped once, about 10 s after a Quick Save from the menu; see
   [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 * Whether a new acquisition can replace the record halfway through a fetch, while the scope
   keeps running, has not been checked. In the emulator, records fetched while running

@@ -41,8 +41,9 @@
  * own USB path (/dev/usb_tmc) has no such check.
  *
  * "#CAPS" (not SCPI) answers what this file can do, one word each:
- * "blocks" (definite-length blocks are taken whole) and "arb" (the
- * DAC16:BIN guard is on: phoenix's handler is the expected one). An older
+ * "blocks" (definite-length blocks are taken whole), "arb" (the
+ * DAC16:BIN guard is on: phoenix's handler is the expected one) and "record"
+ * (see "Records" below). An older
  * nograb.so passes "#CAPS" to phoenix, which answers nothing: dsomod arb
  * sends no block then.
  *
@@ -73,6 +74,22 @@
  * shows the first): 1 byte count, then count x (1 byte channel, 1 byte
  * item). phoenix keeps them at 0x98ce90 + 0x40 (int count) and + 0x44
  * ({int ch, int item} each); 0x54228 adds or removes one there.
+ *
+ * Records: PRIVate:WAVeform:DATA:ALL? (0x93630) hands a record over in
+ * packets, one for each call, and keeps its place in globals. With the
+ * first packet it stops the acquisition; only the last one sets it going
+ * again. A reader that goes away in between leaves the scope in STOP, with
+ * the next reader in the middle of the old record. phoenix has the cleanup
+ * (0x80bec, called by a timer after 5 s of silence), but for its USB
+ * reader alone. The same is done here for the clients of this socket:
+ *  - "#REC" (not SCPI) drops a record that is half read, at once; dsomod
+ *    sends it before it starts a record and when it gives one up;
+ *  - a record nobody asked about for REC_IDLE_MS is dropped (a network
+ *    client that is gone, a command that was killed);
+ *  - when the acquisition thread runs again while a record is half read (the
+ *    Run key, a V/div knob, :RUNning ON) the next packet is not read along
+ *    with it - that crashes phoenix - but a new record starts, at position
+ *    0. (phoenix locks the front panel during USB reads for this reason.)
  *
  * Everything phoenix-specific is checked before use (PLT stubs it calls
  * through, the USB thread's call sequence and its addresses); with any other
@@ -183,9 +200,58 @@ static const struct { uint32_t at, word; } ACHECK[] = {
     { 0x8c70c, 0x009aa440 }, { 0x8c710, 0x009aad64 }, { 0x8c718, 0x009acd62 },
 };
 
+/* ---- phoenix 20250418: PRIVate:WAVeform:DATA:ALL? (see "Records" above) */
+#define R_NEW     0xe1610u             /* int: 1 = the next call starts a record */
+#define R_LOAD    (R_NEW + 4)          /* uint8: 1 = the next call reads from the memory */
+#define R_WASRUN  (SCPI_G + 0x20)      /* int: 1 = the acquisition ran when the record started */
+#define R_PART    (SCPI_G + 0x24)      /* uint16 x 2, then int x 2: the place in the record */
+#define R_DATA    (SCPI_G + 0x30)      /* ptr: the samples read last */
+#define R_FRAME   (SCPI_G + 0x34)      /* ptr: the frame of a roll mode record */
+#define R_MODE    (0x9ae430u + 0x968)  /* int: the horizontal mode it started in, 2 = roll */
+#define R_RUNNING (0x98d150u + 0x14)   /* uint8: the Run state; the handler sets it 0 meanwhile */
+#define R_STARTED (0x98d150u + 0x15)   /* uint8: the same, but left alone by the handler */
+#define R_FREE    0x427d4u             /* free the samples */
+#define R_TAP     0x33930u             /* (on): the frame queue, as M_FLAG */
+#define R_BADGE   0x2baf0u             /* (run): the state, its badge and the key lights */
+#define R_RESUME  0x2f5d8u             /* the acquisition goes on, as the Run key does it */
+#define R_TASK    (0x98d150u + 0x2dc)  /* ptr: the acquisition thread */
+#define R_AWAKE   0x19fccu             /* util_thread_is_running@plt: & ~2 = it is not paused */
+#define R_THREAD  0x5abdcu             /* only its thread goes on (the scope was in STOP) */
+#define REC_IDLE_MS 5000               /* as phoenix for USB */
+static const struct { uint32_t at, word; } RCHECK[] = {
+    /* the handler: if ([0xe1610] == 1) start a record; its tables */
+    { 0x93630, 0xe59f3b2c }, { 0x93634, 0xe92d4ff0 }, { 0x93638, 0xe5933000 },
+    { 0x93640, 0xe3530001 }, { 0x93648, 0x0a000170 }, { 0x94164, 0x000e1610 },
+    { 0x94168, 0x009ae430 }, { 0x9416c, 0x009a6450 },
+    /* the start: [0xe1610] = 0; [0x9ae430 + 0x968] = horiz_get_mode() */
+    { 0x93c10, 0xe59f354c }, { 0x93c24, 0xe5837000 }, { 0x93c2c, 0xebfeabcd },
+    { 0x93c44, 0xe5850968 }, { 0x93cd8, 0xebff0b71 }, { 0x93cfc, 0xebfe5f7b },
+    { 0x93d04, 0xe5843020 },
+    /* phoenix's cleanup: if ([G + 0x20] == 1) { badge(1); resume }; [0xe1610]
+     * = 1; byte [0xe1614] = 1; [G + 0x24] ... [G + 0x2c] = 0; free([G + 0x30]);
+     * in roll mode tap(0), frame_free([G + 0x34]) */
+    { 0x80c04, 0xe5940020 }, { 0x80c10, 0xe5940030 }, { 0x80c24, 0xe5832000 },
+    { 0x80c28, 0xe5c32004 }, { 0x80c2c, 0xe1c452b4 }, { 0x80c30, 0xe1c452b6 },
+    { 0x80c34, 0xe5845028 }, { 0x80c38, 0xe584502c }, { 0x80c44, 0xebff06e2 },
+    { 0x80c48, 0xe5865030 }, { 0x80cb0, 0xebfeab8e }, { 0x80cb4, 0xebfeba47 },
+    { 0x80cc0, 0xebfecb1a }, { 0x80cc4, 0xe5940034 }, { 0x80cd4, 0xebff6890 },
+    { 0x80cdc, 0xe5843034 }, { 0x80ce4, 0x009a6450 }, { 0x80ce8, 0x000e1610 },
+    /* running? ; started? ; free ; badge ; resume ; thread */
+    { 0x56a7c, 0xe59f3004 }, { 0x56a80, 0xe5d30014 }, { 0x56a88, 0x0098d150 },
+    { 0x56aa4, 0xe59f3004 }, { 0x56aa8, 0xe5d30015 }, { 0x56ab0, 0x0098d150 },
+    { 0x427d4, 0xe3500000 }, { 0x427dc, 0xe92d41f0 }, { 0x427e4, 0xe2805003 },
+    { 0x2baf0, 0xe92d41f0 }, { 0x2baf8, 0xe1a05000 }, { 0x2bafc, 0xeb026178 },
+    { 0x2f5d8, 0xe92d4010 }, { 0x2f5dc, 0xeb00ad7e }, { 0x2f5f0, 0xeaffacbb },
+    { 0x5abdc, 0xe92d4010 }, { 0x5abe0, 0xe59f4028 },
+    { 0x5abe8, 0xebfefcf7 }, { 0x5abec, 0xe3d02002 }, { 0x5ac10, 0x0098d150 },
+    { 0x19fcc, 0xe28fc600 }, { 0x19fd0, 0xe28ccac6 }, { 0x19fd4, 0xe5bcf664 }, { 0x5abe4, 0xe59402dc }, { 0x5ac0c, 0xeafefaed },
+    { 0x33930, 0xe59f3004 }, { 0x3393c, 0x000ea838 }, { 0x5af1c, 0xe3500000 },
+};
+
 typedef void *(*pop_fn)(void);
 typedef void (*free_fn)(void *);
 typedef void (*drain_fn)(void);
+typedef void (*arg_fn)(int);
 typedef double (*conv_fn)(int, double);
 
 typedef void *(*evsrc_fn)(void);
@@ -201,6 +267,9 @@ typedef int (*detach_fn)(unsigned long);
 static int g_cfd = -1;                 /* client of the command being run */
 static int g_meas_ok;                  /* MCHECK matched */
 static int g_arb_ok;                   /* ACHECK matched */
+static int g_rec_ok;                   /* RCHECK matched */
+static int g_rec;                      /* a record asked for here is half read */
+static long long g_rec_at;             /* its last packet, ms */
 static int g_meas_on;                  /* we set M_FLAG */
 static long long g_meas_at;            /* last "#MEAS", ms */
 
@@ -259,6 +328,68 @@ static int arb_block(const char *cmd, int n)
     return len;
 }
 
+/* "...DATA:ALL?" is in the line (any case) */
+static int rec_query(const char *cmd, int n)
+{
+    static const char H[] = "DATA:ALL?";
+    for (int k = 0; k + 9 <= n; k++) {
+        int j = 0;
+        while (j < 9 && (cmd[k + j] & ~32) == (H[j] & ~32)) j++;
+        if (j == 9) return 1;
+    }
+    return 0;
+}
+
+static void nap(int ms);
+
+static long long mono_ms(void)
+{
+    struct timespec ts;
+    syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* drop the record that is half read (event lock held) and set the
+ * acquisition going again as the last packet would */
+static void rec_drop(void)
+{
+    g_rec = 0;
+    if (*(volatile int *)R_NEW) return;
+    int roll = *(volatile int *)R_MODE == 2;
+    void *volatile *data = (void *volatile *)R_DATA, *volatile *frame = (void *volatile *)R_FRAME;
+    void *d = *data, *f = *frame;
+    *data = NULL;
+    *frame = NULL;
+    ((volatile uint16_t *)R_PART)[0] = 0;
+    ((volatile uint16_t *)R_PART)[1] = 0;
+    ((volatile int *)R_PART)[1] = 0;
+    ((volatile int *)R_PART)[2] = 0;
+    *(volatile uint8_t *)R_LOAD = 1;
+    *(volatile int *)R_NEW = 1;
+    if (d) ((free_fn)R_FREE)(d);
+    if (roll) {                                /* (it did not stop the acquisition) */
+        if (!g_meas_on) ((arg_fn)R_TAP)(0);
+        if (f) ((free_fn)M_FREE)(f);
+    } else if (!*(volatile uint8_t *)R_RUNNING) {          /* (else the Run key was pressed) */
+        if (*(volatile int *)R_WASRUN == 1 && *(volatile uint8_t *)R_STARTED) {
+            ((arg_fn)R_BADGE)(1);
+            ((drain_fn)R_RESUME)();
+        } else {
+            ((drain_fn)R_THREAD)();
+        }
+    }
+}
+
+/* the same, from outside run() */
+static void rec_end(void)
+{
+    void *ev = g_rec ? ((evsrc_fn)P_EVSRC)() : NULL;
+    if (!ev) return;
+    ((lock_fn)P_LOCK)(ev);
+    rec_drop();
+    ((lock_fn)P_UNLOCK)(ev);
+}
+
 /* one command (NUL-terminated, ends in '\n'); 0 = ran, -1 = phoenix not ready */
 static int run(int cfd, const char *cmd, int n)
 {
@@ -280,20 +411,23 @@ static int run(int cfd, const char *cmd, int n)
     void *old = out[1];
     out[1] = (void *)scpi_out;
     g_cfd = cfd;
+    int fresh = 0, before = 0;
+    if (g_rec_ok) {
+        if (g_rec && *(volatile int *)R_MODE != 2 && rec_query(cmd, n) &&
+            (((detach_fn)R_AWAKE)(*(volatile unsigned long *)R_TASK) & ~2)) rec_drop();
+        fresh = *(volatile int *)R_NEW;
+        before = *(volatile int *)R_PART;      /* counts the packets */
+    }
     ((exec_fn)SCPI_EXEC)((void *)SCPI_CTX, cmd, n);
+    if (g_rec_ok) {
+        int half = !*(volatile int *)R_NEW;
+        if (!half) g_rec = 0;
+        else if (fresh || *(volatile int *)R_PART != before) { g_rec = 1; g_rec_at = mono_ms(); }
+    }
     g_cfd = -1;
     out[1] = old;
     ((lock_fn)P_UNLOCK)(ev);
     return 0;
-}
-
-static void nap(int ms);
-
-static long long mono_ms(void)
-{
-    struct timespec ts;
-    syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &ts);
-    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
 static void meas_off(void)
@@ -426,7 +560,10 @@ static void serve(int c)
                 if (meas(c, cmd + 5)) return;
             } else if (cmd[0] == '#' && cmd[1] == 'C' && cmd[2] == 'A' && cmd[3] == 'P' && cmd[4] == 'S' &&
                        cmd[5] == '\n') {
-                if (g_arb_ok ? send_chunk(c, "blocks arb\n", 11) : send_chunk(c, "blocks\n", 7)) return;
+                if (send_chunk(c, "blocks", 6) || (g_arb_ok && send_chunk(c, " arb", 4)) ||
+                    (g_rec_ok && send_chunk(c, " record", 7)) || send_chunk(c, "\n", 1)) return;
+            } else if (cmd[0] == '#' && cmd[1] == 'R' && cmd[2] == 'E' && cmd[3] == 'C' && cmd[4] == '\n') {
+                rec_end();
             } else if (run(c, cmd, len)) return;             /* not ready: no end chunk */
             if (send_chunk(c, NULL, 0)) return;
             if (!have) break;
@@ -461,6 +598,7 @@ static void *scpi_main(void *arg)
         syscall(SYS_setsockopt, ls, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
         for (;;) {
             if (g_meas_on && mono_ms() - g_meas_at > M_IDLE_MS) meas_off();
+            if (g_rec && mono_ms() - g_rec_at > REC_IDLE_MS) rec_end();
             int c = syscall(SYS_accept, ls, NULL, NULL);
             if (c < 0) { nap(20); continue; }          /* timeout, or an error: no busy loop */
             /* root only: the socket is reached without the network, so it
@@ -493,6 +631,7 @@ __attribute__((visibility("hidden"))) void pscpi_start(void)
             phook_report_at("scpi", "stock", "code word at ", CHECK[i].at, " differs: no SCPI socket");
             phook_report("meas", "stock", "no SCPI socket");
             phook_report("arb", "stock", "no SCPI socket");
+            phook_report("record", "stock", "no SCPI socket");
             return;
         }
     phook_report("scpi", "on", "abstract unix socket @" SOCK_NAME);
@@ -510,6 +649,13 @@ __attribute__((visibility("hidden"))) void pscpi_start(void)
             g_arb_ok = 0;
         }
     if (g_arb_ok) phook_report("arb", "on", "DAC16:BIN with the length guard");
+    g_rec_ok = 1;
+    for (size_t i = 0; i < sizeof RCHECK / sizeof RCHECK[0]; i++)
+        if (*(const volatile uint32_t *)RCHECK[i].at != RCHECK[i].word) {
+            if (g_rec_ok) phook_report_at("record", "stock", "code word at ", RCHECK[i].at, " differs: a half-read record stays");
+            g_rec_ok = 0;
+        }
+    if (g_rec_ok) phook_report("record", "on", "a half-read record is dropped");
     unsigned long tid;
     if (((thread_fn)P_THREAD)(&tid, NULL, scpi_main, NULL) == 0) ((detach_fn)P_DETACH)(tid);
 }
