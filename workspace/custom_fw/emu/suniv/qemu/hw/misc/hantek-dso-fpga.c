@@ -943,6 +943,8 @@ static void fpga_arm(HantekDsoFpgaState *s)
     s->arm_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->trig_s = NAN;
     s->cap_done = false;
+    s->cap_read = false;
+    s->n_arms++;
 }
 
 static void fpga_force(HantekDsoFpgaState *s)
@@ -1237,6 +1239,13 @@ static void fpga_frame_end(HantekDsoFpgaState *s)
 {
     const uint8_t *f = s->frame_tx;
 
+    if (fpga_is_bulk_read(f[0]) && s->frame_len > FPGA_BULK_DATA) {
+        s->n_bytes += s->frame_len - FPGA_BULK_DATA;
+        if (s->cap_done && !s->cap_read) {
+            s->cap_read = true;
+            s->n_caps++;
+        }
+    }
     if (f[0] == FPGA_OP_COMP_START && s->frame_len >= 4) {
         uint32_t addr = (f[1] << 16) | (f[2] << 8) | f[3];
 
@@ -1383,6 +1392,18 @@ static char *fpga_get_wave(Object *obj, Error **errp)
                            s->wt[1024], s->wt[2048], s->wt[3072]);
 }
 
+/* "counters", for benchmarks: read twice, the difference over t_ns is a rate
+ * in the guest's own time (also with -icount) */
+static char *fpga_get_counters(Object *obj, Error **errp)
+{
+    HantekDsoFpgaState *s = HANTEK_DSO_FPGA(obj);
+
+    return g_strdup_printf("t_ns=%" PRId64 " started=%u read=%u bytes=%" PRIu64
+                           " frames=%" PRIu64,
+                           qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
+                           s->n_arms, s->n_caps, s->n_bytes, s->frames);
+}
+
 static bool fpga_get_acquire(Object *obj, Error **errp)
 {
     return HANTEK_DSO_FPGA(obj)->acquire;
@@ -1445,6 +1466,7 @@ static void fpga_instance_init(Object *obj)
                                    OBJ_PROP_FLAG_READWRITE);
     object_property_add_str(obj, "poke", fpga_get_poke, fpga_set_poke);
     object_property_add_str(obj, "wave", fpga_get_wave, NULL);
+    object_property_add_str(obj, "counters", fpga_get_counters, NULL);
     object_property_add(obj, "ext-fall-ns", "int", NULL, fpga_set_ext_edge,
                         NULL, NULL);
     object_property_add(obj, "ext-rise-ns", "int", NULL, fpga_set_ext_edge,

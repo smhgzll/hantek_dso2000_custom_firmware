@@ -59,6 +59,8 @@
 #define TYPE_AW_SUNIV "allwinner-suniv"
 OBJECT_DECLARE_SIMPLE_TYPE(AwSunivState, AW_SUNIV)
 
+#define AW_SUNIV_PC_SAMPLES 4096
+
 struct AwSunivState {
     /*< private >*/
     DeviceState parent_obj;
@@ -77,6 +79,12 @@ struct AwSunivState {
     MemoryRegion sram_a;
     MemoryRegion sram_d;
     MemoryRegion brom;
+
+    /* "pc-sample-us": look at the program counter every so many guest us */
+    QEMUTimer *pc_timer;
+    uint32_t pc_us;
+    uint32_t pc_n;
+    uint32_t pc_buf[AW_SUNIV_PC_SAMPLES][2];    /* pc, cpsr's mode */
 };
 
 #endif

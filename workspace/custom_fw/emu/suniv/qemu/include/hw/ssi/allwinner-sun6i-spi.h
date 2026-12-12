@@ -40,6 +40,13 @@ struct AwSun6iSpiState {
     uint32_t tx_len;    /* bytes taken from the TX FIFO (MTC) */
     uint32_t done;      /* bytes shifted so far */
     uint8_t cs_level[AW_SUN6I_SPI_CS_NR];
+
+    /* timed=on: bytes take their time on the wire */
+    bool timed;
+    uint32_t mod_clock_hz;
+    QEMUTimer *timer;
+    int64_t next_ns;    /* when the byte being shifted is complete */
+    bool stalled;       /* a FIFO is empty/full, the clock stands still */
 };
 
 #endif

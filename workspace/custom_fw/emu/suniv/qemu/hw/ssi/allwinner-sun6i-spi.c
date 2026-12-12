@@ -8,8 +8,10 @@
  *   - the first MTC bytes come from the TX FIFO, the rest are dummy bytes;
  *   - with TCR.DHB set, bytes clocked in while transmitting are discarded;
  *   - completion raises ISR.TC, FIFO levels raise RX_RDY / TX_ERQ.
- * A burst is shifted instantly; it only stalls while the TX FIFO is empty
- * (more data to send) or the RX FIFO is full (guest must drain it).
+ * A burst is shifted instantly by default; it only stalls while the TX FIFO
+ * is empty (more data to send) or the RX FIFO is full (guest must drain it).
+ * With the property timed=on each byte takes its 8 clocks of the rate the
+ * guest set in CCR (from mod-clock-hz), for benchmarks.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -19,6 +21,7 @@
 #include "hw/core/qdev-properties.h"
 #include "hw/ssi/allwinner-sun6i-spi.h"
 #include "migration/vmstate.h"
+#include "qemu/timer.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
 #include "qapi/error.h"
@@ -67,6 +70,9 @@
 #define FCR_TX_TRIG_SHIFT 16
 #define FCR_TX_TRIG_MASK (0xff << FCR_TX_TRIG_SHIFT)
 #define FCR_TF_RST      BIT(31)
+
+#define CCR_DRS         BIT(12) /* 1: mod clock / (2 * (CDR2 + 1)) */
+#define CCR_CDR1_SHIFT  8       /* else mod clock / 2^CDR1 */
 
 #define CNT_MASK        0xffffff
 
@@ -127,10 +133,43 @@ static void sun6i_spi_update_irq(AwSun6iSpiState *s)
     qemu_set_irq(s->irq, !!(REG(s, REG_ISR) & REG(s, REG_IER)));
 }
 
-/* Shift as much of the current burst as the FIFOs allow. */
+static int64_t sun6i_spi_byte_ns(AwSun6iSpiState *s)
+{
+    uint32_t ccr = REG(s, REG_CCR);
+    uint32_t div = ccr & CCR_DRS ? 2 * ((ccr & 0xff) + 1) :
+                                   1u << ((ccr >> CCR_CDR1_SHIFT) & 0xf);
+
+    return MAX(8 * (int64_t)div * NANOSECONDS_PER_SECOND / s->mod_clock_hz, 1);
+}
+
+/* timed=on: wake up when a FIFO reaches its trigger level or the burst ends */
+static void sun6i_spi_plan(AwSun6iSpiState *s)
+{
+    uint32_t fcr = REG(s, REG_FCR);
+    uint32_t rx_trig = MAX(fcr & FCR_RX_TRIG_MASK, 1);
+    uint32_t tx_trig = (fcr & FCR_TX_TRIG_MASK) >> FCR_TX_TRIG_SHIFT;
+    uint32_t rx = fifo8_num_used(&s->rx_fifo);
+    uint32_t tx = fifo8_num_used(&s->tx_fifo);
+    uint32_t n = s->total - s->done;
+
+    if (rx < rx_trig) {
+        n = MIN(n, rx_trig - rx);
+    } else {
+        n = MIN(n, MAX(s->fifo_size - rx, 1));
+    }
+    if (s->done < s->tx_len && tx > 0) {
+        n = MIN(n, tx > tx_trig ? tx - tx_trig : tx);
+    }
+    timer_mod(s->timer, s->next_ns + (int64_t)(MAX(n, 1) - 1) *
+                        sun6i_spi_byte_ns(s));
+}
+
+/* Shift as much of the current burst as the FIFOs (and the time) allow. */
 static void sun6i_spi_pump(AwSun6iSpiState *s)
 {
     bool discard_tx_phase = REG(s, REG_TCR) & TCR_DHB;
+    int64_t now = s->timed ? qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) : 0;
+    int64_t byte_ns = s->timed ? sun6i_spi_byte_ns(s) : 0;
 
     while (s->busy) {
         bool tx_phase, keep_rx;
@@ -146,10 +185,23 @@ static void sun6i_spi_pump(AwSun6iSpiState *s)
         tx_phase = s->done < s->tx_len;
         keep_rx = !(tx_phase && discard_tx_phase);
         if (tx_phase && fifo8_is_empty(&s->tx_fifo)) {
+            s->stalled = true;
             break;          /* wait for the guest to refill */
         }
         if (keep_rx && fifo8_is_full(&s->rx_fifo)) {
+            s->stalled = true;
             break;          /* wait for the guest to drain */
+        }
+        if (s->timed) {
+            if (s->stalled) {
+                s->next_ns = MAX(s->next_ns, now + byte_ns);
+            }
+            s->stalled = false;
+            if (now < s->next_ns) {
+                sun6i_spi_plan(s);
+                break;      /* this byte is still being shifted */
+            }
+            s->next_ns += byte_ns;
         }
         tx = tx_phase ? fifo8_pop(&s->tx_fifo) : 0x00;
         rx = ssi_transfer(s->bus, tx);
@@ -161,12 +213,22 @@ static void sun6i_spi_pump(AwSun6iSpiState *s)
     sun6i_spi_update_irq(s);
 }
 
+static void sun6i_spi_timer(void *opaque)
+{
+    sun6i_spi_pump(opaque);
+}
+
 static void sun6i_spi_start(AwSun6iSpiState *s)
 {
     s->total = REG(s, REG_MBC) & CNT_MASK;
     s->tx_len = MIN(REG(s, REG_MTC) & CNT_MASK, s->total);
     s->done = 0;
     s->busy = true;
+    s->stalled = false;
+    if (s->timed) {
+        s->next_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                     sun6i_spi_byte_ns(s);
+    }
     sun6i_spi_update_cs(s);
     sun6i_spi_pump(s);
 }
@@ -205,6 +267,9 @@ static uint64_t sun6i_spi_read(void *opaque, hwaddr offset, unsigned size)
 
     switch (offset & ~3) {
     case REG_FSR:
+        if (s->timed) {
+            sun6i_spi_pump(s);
+        }
         val = MIN(fifo8_num_used(&s->rx_fifo), 0xff) |
               (MIN(fifo8_num_used(&s->tx_fifo), 0xff) << 16);
         break;
@@ -340,11 +405,17 @@ static void sun6i_spi_realize(DeviceState *dev, Error **errp)
     s->bus = ssi_create_bus(dev, "spi");
     fifo8_create(&s->rx_fifo, s->fifo_size);
     fifo8_create(&s->tx_fifo, s->fifo_size);
+    s->timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, sun6i_spi_timer, s);
+    s->mod_clock_hz = MAX(s->mod_clock_hz, 1);
 }
 
 static const Property sun6i_spi_properties[] = {
     /* 64 on H3 and suniv ("allwinner,sun8i-h3-spi"), 128 on A31 */
     DEFINE_PROP_UINT32("fifo-size", AwSun6iSpiState, fifo_size, 64),
+    DEFINE_PROP_BOOL("timed", AwSun6iSpiState, timed, false),
+    /* suniv has no SPI module clock: the AHB gate, 200 MHz */
+    DEFINE_PROP_UINT32("mod-clock-hz", AwSun6iSpiState, mod_clock_hz,
+                       200000000),
 };
 
 static const VMStateDescription vmstate_sun6i_spi = {

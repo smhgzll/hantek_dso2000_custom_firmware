@@ -51,6 +51,10 @@ struct HantekDsoFpgaState {
     uint32_t frame_len;
     uint8_t frame_tx[HANTEK_FPGA_LOG_BYTES];
     uint64_t frames;
+    uint32_t n_arms;            /* captures started (W 0x7f), for benchmarks */
+    uint32_t n_caps;            /* finished captures phoenix read data of */
+    uint64_t n_bytes;           /* sample bytes read */
+    bool cap_read;              /* the last capture is counted in n_caps */
     uint16_t wreg[HANTEK_FPGA_REGS];    /* written with 0xA8 */
     uint16_t rreg[HANTEK_FPGA_REGS];    /* read with 0xA0 */
     bool acquire;                       /* report captures as ready */

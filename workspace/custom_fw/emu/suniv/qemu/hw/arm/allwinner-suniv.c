@@ -28,6 +28,10 @@
 #include "system/address-spaces.h"
 #include "hw/arm/allwinner-suniv.h"
 #include "target/arm/cpu-qom.h"
+#include "target/arm/cpu.h"
+#include "qapi/error.h"
+#include "qapi/visitor.h"
+#include "qemu/timer.h"
 
 static const struct {
     const char *name;
@@ -57,9 +61,68 @@ static const struct {
     { "deinterlace", 0x01e70000, 0x10000 },
 };
 
+/*
+ * A profiler for benchmarks (suniv/tools/perf.py prof): with "pc-sample-us"
+ * set, the program counter is noted every so many guest microseconds;
+ * "pc-samples" gives what was noted (pc:mode in hex) and empties the list.
+ */
+static void suniv_pc_note(CPUState *cpu, run_on_cpu_data data)
+{
+    AwSunivState *s = data.host_ptr;
+    CPUARMState *env = &ARM_CPU(cpu)->env;
+
+    if (s->pc_n < AW_SUNIV_PC_SAMPLES) {
+        s->pc_buf[s->pc_n][0] = env->regs[15];
+        s->pc_buf[s->pc_n++][1] = cpsr_read(env) & CPSR_M;
+    }
+}
+
+static void suniv_pc_tick(void *opaque)
+{
+    AwSunivState *s = opaque;
+
+    async_run_on_cpu(CPU(&s->cpu), suniv_pc_note, RUN_ON_CPU_HOST_PTR(s));
+    timer_mod(s->pc_timer, qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) + s->pc_us);
+}
+
+static void suniv_set_pc_us(Object *obj, Visitor *v, const char *name,
+                            void *opaque, Error **errp)
+{
+    AwSunivState *s = AW_SUNIV(obj);
+    uint32_t us;
+
+    if (!visit_type_uint32(v, name, &us, errp)) {
+        return;
+    }
+    s->pc_us = us;
+    s->pc_n = 0;
+    if (us) {
+        timer_mod(s->pc_timer, qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) + us);
+    } else {
+        timer_del(s->pc_timer);
+    }
+}
+
+static char *suniv_get_pcs(Object *obj, Error **errp)
+{
+    AwSunivState *s = AW_SUNIV(obj);
+    GString *str = g_string_new(NULL);
+
+    for (uint32_t i = 0; i < s->pc_n; i++) {
+        g_string_append_printf(str, "%x:%x ", s->pc_buf[i][0], s->pc_buf[i][1]);
+    }
+    s->pc_n = 0;
+    return g_string_free(str, false);
+}
+
 static void aw_suniv_init(Object *obj)
 {
     AwSunivState *s = AW_SUNIV(obj);
+
+    s->pc_timer = timer_new_us(QEMU_CLOCK_VIRTUAL, suniv_pc_tick, s);
+    object_property_add(obj, "pc-sample-us", "uint32", NULL, suniv_set_pc_us,
+                        NULL, NULL);
+    object_property_add_str(obj, "pc-samples", suniv_get_pcs, NULL);
 
     object_initialize_child(obj, "cpu", &s->cpu, ARM_CPU_TYPE_NAME("arm926"));
     object_initialize_child(obj, "intc", &s->intc, TYPE_AW_SUNIV_INTC);
