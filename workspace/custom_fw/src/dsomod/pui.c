@@ -540,12 +540,13 @@ static const struct { const char *name; const int16_t *pts; int n; } ICONS[] = {
  * With the theme's cards, phoenix reads a copy instead where the logo's box
  * is 118 pixels (the record bar) and the values sit closer, ending at 654:
  * texts are centred in their boxes, and each box still holds phoenix's
- * longest string. Only xpos and width change; nothing else in the file. */
+ * longest string (the sample rate's without needless zeros: pui_short).
+ * Only xpos and width change; nothing else in the file. */
 #define LAYOUT_OUT "/tmp/dsomod-theme/ia_sing_wnd_layout.xml"
 static const struct { const char *id; int x, w; } LAYOUT[] = {
     { "iv_sing_wnd_hantek", 6, 118 }, { "iv_sing_wnd_acq_status", 130, 68 },
-    { "iv_sing_wnd_time_base", 204, 20 }, { "tv_sing_wnd_time_base", 226, 64 },
-    { "tv_sing_wnd_sample_rate", 294, 92 }, { "tv_sing_wnd_store_depth", 390, 56 },
+    { "iv_sing_wnd_time_base", 204, 20 }, { "tv_sing_wnd_time_base", 226, 54 },
+    { "tv_sing_wnd_sample_rate", 284, 102 }, { "tv_sing_wnd_store_depth", 390, 56 },
     { "iv_sing_wnd_delay", 452, 20 }, { "tv_sing_wnd_trigtime", 474, 82 },
     { "iv_sing_wnd_trig_value", 560, 20 }, { "iv_sing_wnd_trig_info", 584, 70 },
 };
@@ -1297,6 +1298,29 @@ static int split(const char *s, int n, char *name, int nmax, char *val, int vmax
     memcpy(val, s + c, (size_t)(len - c));
     val[len - c] = 0;
     return 1;
+}
+
+/* from ptext.c: "125.00MSa/s" -> "125MSa/s", "62.50MSa/s" -> "62.5MSa/s": in
+ * the theme's face the zeros would reach into the time base and the memory
+ * depth beside it. The new length, or 0: s stays as it is */
+HIDDEN int pui_short(const char *s, int n, char out[24])
+{
+    if (n < 0) n = (int)strlen(s);
+    if (n < 7 || n > 23 || strncmp(s + n - 4, "Sa/s", 4)) return 0;
+    int d = 0;
+    while (d < n && s[d] != '.') d++;
+    int e = d + 1;
+    while (e < n && s[e] >= '0' && s[e] <= '9') e++;
+    int k = e;                                         /* the digits kept: s[0..k) */
+    if (d >= n || e == d + 1) return 0;
+    while (k > d + 1 && s[k - 1] == '0') k--;
+    if (k == d + 1) k = d;
+    ui_params_t u;
+    if (k == e || (theme_ui(&u), !u.on)) return 0;
+    memcpy(out, s, (size_t)k);
+    memcpy(out + k, s + e, (size_t)(n - e));
+    out[k + n - e] = 0;
+    return k + n - e;
 }
 
 /* from ptext.c, for each string it draws: 0 as it is, 1 with *fg changed,

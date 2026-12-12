@@ -159,8 +159,10 @@ cards are on when phoenix starts, `util_xml_parser_create` (through `theme_skin(
 it a copy in `/tmp/dsomod-theme/` where only `xpos` and `width` of ten status bar
 elements change: the logo's box becomes 6,2 118×26, and the state badge, H, the sample
 rate, the record length, D and T follow at 130 … 654. phoenix centres each text in its
-box, and each box still holds phoenix's longest string. If any of the ten elements is not
-found exactly once, phoenix gets its own file.
+box, and each box still holds phoenix's longest string. For that the sample rate is drawn
+without needless zeros (125MSa/s, 62.5MSa/s; `pui_short`): phoenix's 125.00MSa/s is wider
+than its box in the theme's face and ran into the values beside it. If any of the ten
+elements is not found exactly once, phoenix gets its own file.
 
 phoenix reads the file only when it starts, so when Display > Renderer changes while it
 runs, `pui.c` moves the ten itself (`anolis_widget_move_resize`) to the other layout:

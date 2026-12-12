@@ -30,6 +30,7 @@
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 void theme_wave_params(wave_params_t *p) HIDDEN;
 int pui_text(void *cv, int x, int y, const char *s, int n, uint32_t *fg) HIDDEN;
+int pui_short(const char *s, int n, char out[24]) HIDDEN;
 
 /* libanolis 20250418's canvas */
 #define CV_W     0
@@ -254,6 +255,8 @@ int anolis_canvas_draw_string_ex(void *cv, int x, int y, const char *s, int n, i
     if (!real) real = (dsx_t)phook_real_fn("libanolis", "anolis_canvas_draw_string_ex");
     uint16_t cp[MAXCP];
     int k, n0 = n;
+    const char *s0 = s;
+    char sh[24];
     const dface_t *f;
     /* a line break at the end draws nothing (phoenix ends some measurement
      * strings, "Freq=*****", with one): drawn without it */
@@ -262,6 +265,7 @@ int anolis_canvas_draw_string_ex(void *cv, int x, int y, const char *s, int n, i
         int l = n < 0 ? (int)strlen(s) : n, t = l;
         while (t > 0 && (s[t - 1] == '\n' || s[t - 1] == '\r')) t--;
         if (t < l) n = t;
+        if ((t = pui_short(s, n, sh)) > 0) { s = sh; n = t; }
     }
     int ok = m && (f = text_face(rd_int(cv, CV_SIZE))) && (k = decode(f, s, n, cp, MAXCP)) >= 0;
     if (s && cv && seen_once(s, x, y)) {
@@ -270,7 +274,7 @@ int anolis_canvas_draw_string_ex(void *cv, int x, int y, const char *s, int n, i
              ok ? "MINE" : "real", s, x, y, n, c[4], (unsigned)c[6], c[0], c[1], c[11], c[12], c[13], c[14],
              plot_of(cv));
     }
-    if (!ok) return real ? real(cv, x, y, s, n0, flag) : -1;
+    if (!ok) return real ? real(cv, x, y, s0, n0, flag) : -1;
     if (!k) return 0;
     int w = rd_int(cv, CV_W), h = rd_int(cv, CV_H);
     uint32_t *px = rd_ptr(cv, CV_PIX);
@@ -321,10 +325,12 @@ int anolis_canvas_get_extent(void *cv, const char *s, int n)
     static ext_t real;
     if (!real) real = (ext_t)phook_real_fn("libanolis", "anolis_canvas_get_extent");
     uint16_t cp[MAXCP];
-    int k;
+    char sh[24];
+    int k, t;
     const dface_t *f;
-    if (!s || !mine(cv) || !(f = text_face(rd_int(cv, CV_SIZE))) || (k = decode(f, s, n, cp, MAXCP)) < 0)
-        return real ? real(cv, s, n) : 0;
+    if (!s || !mine(cv) || !(f = text_face(rd_int(cv, CV_SIZE)))) return real ? real(cv, s, n) : 0;
+    const char *sd = (t = pui_short(s, n, sh)) > 0 ? sh : s;       /* as it is drawn */
+    if ((k = decode(f, sd, t > 0 ? t : n, cp, MAXCP)) < 0) return real ? real(cv, s, n) : 0;
     return width_of(f, cp, k);
 }
 
