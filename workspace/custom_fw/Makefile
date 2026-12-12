@@ -118,6 +118,7 @@ test-web:
 
 test-sdk:
 	python3 -I ../sdk/python/test_multi.py
+	python3 -I ../sdk/python/test_web.py
 
 # the logic analyzer's decoders, the scope's (la_decode.c, cc) and the web
 # page's (node), against the same generated test vectors (tests/la)

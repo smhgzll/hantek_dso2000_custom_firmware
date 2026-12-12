@@ -488,5 +488,25 @@ for (const w of Object.keys(WINDOWS)) {
   const pw = laPwm(render([[0, 100], ...Array(5).fill([[1, 250], [0, 750]]).flat(), [1, 10]], 0), 1e6, 0);
   ok(pw.length === 5 && pw.every(x => Math.abs(x.v - 25) < 1e-9 && Math.abs(x.f - 1000) < 1e-6) && pw[0].text === "25.0 % 1 kHz", "PWM: " + txt(pw));
 }
+{ // the spectrum analyzer's trace file (spec_io.c, "DSPT"): trace 1 and the upper limit, 4 points, 1..5 MHz
+  const mk = (unit, rows, flags) => {
+    const n = rows[0].length, b = new ArrayBuffer(64 + 4 * n * rows.length), d = new DataView(b);
+    "DSPT".split("").forEach((c, i) => d.setUint8(i, c.charCodeAt(0)));
+    d.setUint32(4, 1, true); d.setUint32(8, n, true); d.setUint32(12, flags, true);
+    d.setFloat64(16, 1e6, true); d.setFloat64(24, 5e6, true); d.setFloat64(32, 150e6, true);
+    d.setFloat32(40, unit < 5 ? 10 : 0.5, true); d.setFloat32(44, 10, true); d.setInt32(48, unit, true); d.setUint32(56, 1700000000, true);
+    rows.forEach((r, k) => r.forEach((v, i) => d.setFloat32(64 + 4 * (k * n + i), v, true)));
+    return b;
+  };
+  const r = dsptParse(mk(0, [[10, -40, NaN, -90], [0, 0, 0, 0]], 1 | 1 << 5));
+  ok(Object.keys(r.rows).join() === "t1,hi" && r.n === 4 && r.lo === 1e6 && r.hi === 5e6 && r.fmax === 150e6 && r.t === 1700000000, "spectrum trace: header and rows " + Object.keys(r.rows));
+  ok(r.f(0) === 1.5e6 && r.f(3) === 4.5e6, "spectrum trace: a point is the middle of its slice, " + r.f(0));
+  ok(r.y(10) === 0 && r.y(-40) === 0.5 && r.y(-90) === 1, "spectrum trace: 10 divisions down from the reference");
+  ok(dsptCsv(r).split("\r\n").slice(0, 4).join("|") === "frequency_hz,trace1_dBm,upper_limit_dBm|1500000.000,10.000,0.000|2500000.000,-40.000,0.000|3500000.000,,0.000", "spectrum CSV: " + dsptCsv(r).split("\r\n").slice(0, 4).join("|"));
+  const v = dsptParse(mk(5, [[0.5, 0.25, 0.00274967, 0]], 1));
+  ok(!v.log && v.y(0.5) === 0 && v.y(0.25) === 0.5 && v.y(0) === 1 && /,0\.00274967\r\n/.test(dsptCsv(v)), "spectrum trace in volts: 0 to the reference, small levels keep their digits");
+  let bad = 0; for (const b of [new ArrayBuffer(10), mk(0, [[1, 2]], 3)]) try { dsptParse(b); } catch (e) { bad++; }
+  ok(bad === 2, "spectrum trace: a short file is refused");
+}
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

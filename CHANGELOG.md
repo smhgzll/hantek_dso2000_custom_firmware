@@ -13,8 +13,12 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   fewer. See [docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md) and
   [docs/SPECTRUM_KNOWN_LIMITATIONS.md](docs/SPECTRUM_KNOWN_LIMITATIONS.md).
 * Web API for the spectrum analyzer: `GET`/`POST /api/spec` (settings, results, start
-  and stop, actions) and `GET /api/spec/trace` (the display traces, binary). No web page
-  tab yet. See [docs/WEB_API.md](docs/WEB_API.md#spectrum-analyzer-apispec).
+  and stop, actions) and `GET /api/spec/trace` (the display traces, binary).
+  See [docs/WEB_API.md](docs/WEB_API.md#spectrum-analyzer-apispec).
+* Web page, **Spectrum** tab: the scope's spectrum analyzer in the browser, with its
+  settings, markers, waterfall and results, and the screens of the tracking generator, EMI
+  and VSA ([docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md#the-web-pages-spectrum-tab)).
+  The Python SDK has it too (`spectrum_set`, `spectrum_trace`, ...).
 * `dsomod bench spectrum`: phoenix and the spectrum analyzer's job (CPU time, memory)
   with the analyzer off and on. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md#dsomod-bench).
 
@@ -34,6 +38,11 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 
 ### Changed
 
+* Spectrum analyzer: another unit (Spec Unit) keeps the reference, the peak threshold and
+  the trigger level where they are (100 dBµV becomes 0.1 V rms, not 100 V), and volts and
+  watts are shown with mV, µV, µW. The waterfall works in volts and watts, and starts again
+  when the frequency range changes, so that no row is drawn under a wrong axis. The EMI and
+  generator screens no longer leave their scale behind in the spectrum.
 * Themes with Renderer dsomod need about 40 % less CPU time per capture (emulator: 35.3
   → 20.6 ms; Hantek's own firmware 16.5 ms), and the scope answers its keys and knobs
   sooner. The traces, icons and colours are the same as before. With dsomod's default

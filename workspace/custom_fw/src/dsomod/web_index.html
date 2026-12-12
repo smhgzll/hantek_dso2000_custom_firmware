@@ -192,6 +192,10 @@ select.win{flex:1;min-width:0}
 #wmsg.bad,#wtrinfo.bad{color:var(--err)}
 #weread{left:auto;right:8px;bottom:auto;top:6px}
 #lw{height:440px;cursor:crosshair}
+#ys{height:400px;cursor:crosshair;touch-action:none}#yw{height:190px}#ylcd{width:100%;height:auto;image-rendering:pixelated;cursor:default}
+#yread{left:auto;right:8px;bottom:auto;top:6px}#yinfo.bad{color:var(--err)}
+#q-yset,#q-yres{max-height:max(260px,calc(100vh - 253px))}#yset .row input[type=text],#yset .row select{width:128px}#yset .row .ctl{width:128px}
+#yres td:last-child{white-space:normal}
 #gc{height:380px}#ginfo.bad{color:var(--err)}#gread{left:80px;bottom:30px}
 #gtab tr[data-k]{cursor:pointer}#gtab tr[data-k]:hover td{background:#18202b}
 #gtab .sw{display:inline-block;width:10px;height:3px;vertical-align:middle;margin-right:6px}
@@ -254,6 +258,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
   <nav>
     <button data-tab="scope" class="act">Scope</button>
     <button data-tab="ana">Analyzer</button>
+    <button data-tab="spec">Spectrum</button>
     <button data-tab="log">Logger</button>
     <button data-tab="arb" id="arbtab">Arb</button>
     <button data-tab="la">Logic</button>
@@ -485,6 +490,34 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    <div class="qane" id="q-nt"><textarea id="anotes" placeholder="Notes for the report"></textarea>
      <p class="note">Report: one HTML file with these notes, the scope's screen, the plots, the values in view, the FFT peaks and the
        scope's settings. Open it and print it to PDF if you need one. It holds the model and the dsomod version, not the serial number.</p></div>
+  </aside>
+ </div>
+</section>
+
+<section id="spec">
+ <div class="work">
+  <div class="left">
+   <div class="atool">
+     <select id="ymode" title="The channel the scope's spectrum analyzer looks at"><option value="off">Off</option><option value="ch1">CH1</option><option value="ch2">CH2</option><option value="both">CH1 and CH2</option></select>
+     <select id="yapp" title="What the analyzer does"><option value="spectrum">Spectrum</option><option value="tg">Tracking generator</option><option value="emi">EMI pre-scan</option><option value="vsa">Vector analysis (VSA)</option></select>
+     <span id="yacts" style="display:contents"></span>
+     <span class="sp"></span>
+     <button class="btn sm" id="ycsv" title="The traces on this page, frequency and level">.csv</button>
+     <button class="btn sm" id="ypng" title="The picture on this page">.png</button>
+   </div>
+   <div class="card2" id="yoff" hidden></div>
+   <div class="plot" id="yplot"><canvas id="ys"></canvas><div class="pread" id="yread"></div></div>
+   <div class="plot" id="ywplot"><canvas id="yw" style="cursor:default"></canvas></div>
+   <div class="plot" id="ylplot" hidden><canvas id="ylcd" width="800" height="480"></canvas></div>
+   <p class="note" id="yinfo"></p>
+  </div>
+  <aside>
+   <div class="qtabs"><button data-q="yset" class="act">Settings</button><button data-q="yres">Results</button></div>
+   <div class="qane act" id="q-yset"><div id="yset"></div></div>
+   <div class="qane" id="q-yres"><div id="ymk"></div><div class="grp"><h3>Measured</h3><table class="ct" id="yres"></table></div></div>
+   <div class="wfoot"><p class="note">This is the analyzer that runs on the scope (Math &rarr; Spectrum), so its screen shows it too and a
+     change here changes it there. The picture comes once a second. Click: marker. Drag: move along. Wheel: zoom. Double-click: the whole range.
+     The Analyzer tab computes its own spectrum from one record and leaves the scope alone.</p></div>
   </aside>
  </div>
 </section>
@@ -3325,6 +3358,34 @@ function zoneOf(off, now) {
   const name = m => "<" + hm(m).replace(":00", "").replace(":", "") + ">", at = m => (m > 0 ? "-" : "") + (Math.abs(m) / 60 | 0) + (m % 60 ? ":" + p2(Math.abs(m) % 60) : "");
   return { tz: name(std) + at(std) + name(dst) + (dst - std === 60 ? "" : at(dst)) + "," + on + "," + of, rule: true };
 }
+/* the spectrum analyzer's trace file (GET /api/spec/trace, docs/SPECTRUM_SCPI.md#web-api) */
+function dsptParse(buf) {
+  const dv = new DataView(buf);
+  if (buf.byteLength < 64 || dv.getUint32(0, false) !== 0x44535054) throw new Error("not a spectrum trace");
+  const n = dv.getUint32(8, true), fl = dv.getUint32(12, true), f64 = o => dv.getFloat64(o, true);
+  const r = { n, flags: fl, lo: f64(16), hi: f64(24), fmax: f64(32), ref: dv.getFloat32(40, true), div: dv.getFloat32(44, true), unit: dv.getInt32(48, true),
+              app: dv.getInt32(52, true), t: dv.getUint32(56, true) + dv.getInt32(60, true) * 4294967296, rows: {} };
+  const names = ["t1", "t2", "t3", "t4", "ref", "hi", "lo"];
+  let o = 64;
+  for (let b = 0; b < 7; b++) if (fl >> b & 1) {
+    if (o + 4 * n > buf.byteLength) throw new Error("short spectrum trace");
+    const a = new Float32Array(n);
+    for (let i = 0; i < n; i++) a[i] = dv.getFloat32(o + 4 * i, true);
+    r.rows[names[b]] = a; o += 4 * n;
+  }
+  r.f = i => r.lo + (i + 0.5) * (r.hi - r.lo) / n;                  /* the frequency of point i */
+  r.log = r.unit < 5;                                              /* Vrms and W are drawn from 0 to the reference */
+  r.y = v => r.log ? (r.ref - v) / (10 * r.div) : 1 - v / (r.ref > 0 ? r.ref : 1);   /* 0 top .. 1 bottom */
+  return r;
+}
+function dsptCsv(r) {                                              /* frequency, then each row that is on */
+  const k = Object.keys(r.rows), u = ["dBm", "dBV", "dBmV", "dBuV", "dBFS", "Vrms", "W"][r.unit] || "";
+  const h = { t1: "trace1", t2: "trace2", t3: "trace3", t4: "trace4", ref: "reference", hi: "upper_limit", lo: "lower_limit" };
+  let o = "frequency_hz," + k.map(x => h[x] + "_" + u).join(",") + "\r\n";
+  for (let i = 0; i < r.n; i++) o += r.f(i).toFixed(3) + "," + k.map(x => isNaN(r.rows[x][i]) ? "" : r.log ? r.rows[x][i].toFixed(3) : +r.rows[x][i].toPrecision(7)).join(",") + "\r\n";
+  return o;
+}
+
 /* ana:pure end */
 
 /* ---------------------------------------------------------------- analyzer */
@@ -4765,6 +4826,291 @@ $("#lbin").addEventListener("click", () => { if (L.cap) download(new Blob([L.cap
 laDecUI();
 $$("nav button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "la") setTimeout(() => { laLoad(); laDraw(); }, 0); }));
 window.addEventListener("resize", () => { if ($("#la").classList.contains("act")) laDraw(); });
+</script>
+<script>
+"use strict";
+
+/* ---------------------------------------------------------------- spectrum analyzer
+ * The scope's own analyzer (spec_job.c) over /api/spec: its settings, its last
+ * results and, once a second, its traces. For the plain spectrum the page draws
+ * them itself; the tracking generator, EMI and VSA screens are the scope's
+ * picture (/api/screen). */
+const Y = { j: null, tr: null, key: {}, sig: "", wsig: "", wt: 0, drag: null, busy: 0, tick: 0, timer: 0 };
+const YCOL = { t1: "#f5e000", t2: "#38e5ff", t3: "#ff7ad9", t4: "#8dff6a", ref: "#8a93a3", hi: "#e5534b", lo: "#e5534b" };
+const YUNIT = ["dBm", "dBV", "dBmV", "dBµV", "dBFS", "V rms", "W"];
+const YK = {                                          /* key: [name, unit, what it does] */
+  CENTER: ["Centre", "Hz"], SPAN: ["Span", "Hz"], RBW: ["RBW", "Hz", "Resolution bandwidth; 0 = automatic"], VBW: ["Video average", "", "0 = off"],
+  EXT: ["Beyond the bandwidth", "", "Up to half the sample rate: levels fall there and aliases can appear"],
+  REF: ["Reference (top)", "lvl"], DBDIV: ["Scale", "dB/div"], UNIT: ["Unit"], RREF: ["Load", "Ω", "For dBm and W"], OFFSET: ["Level offset", "dB"],
+  WIN: ["Window"], DET: ["Detector"], AVG: ["Averages"], FFT: ["FFT points", "", "0 = automatic"], PROFILE: ["Speed or detail"],
+  AUTOACQ: ["Set the time base too", "", "The analyzer picks the time base that fits the span"], SRC: ["Source"], DC: ["Remove DC"],
+  TRACE1: ["Trace 1"], TRACE2: ["Trace 2"], TRACE3: ["Trace 3"], TRACE4: ["Trace 4"],
+  MKR: ["Active marker"], MKMODE: ["Its mode"], MKTR: ["On trace"], MKREF: ["Delta to marker"], MKTRACK: ["Follow the peak"],
+  MEAS: ["Measurement"], CHBW: ["Channel width", "Hz"], ACSP: ["Channel spacing", "Hz"], ACBW: ["Adjacent width", "Hz"], OBWPCT: ["Power inside", "%"], XDB: ["Down by", "dB"],
+  THRESH: ["Peak threshold", "lvl"], EXCURSION: ["Peak excursion", "dB"],
+  TRIG: ["Trigger"], TRIGLVL: ["Trigger level", "lvl"], LIMIT: ["Limit line", "", "/etc/dsomod/spectrum-limit.csv"], LIMACT: ["When it fails"], CAL: ["Use the calibration"],
+  VIEW: ["View on the scope"], PALETTE: ["Colours"], WFROWS: ["Waterfall rows"], DPERS: ["Density memory", "ms"],
+  TGSTART: ["From", "Hz"], TGSTOP: ["To", "Hz"], TGAMP: ["Amplitude", "Vpp"], TGPTS: ["Points"], TGLOG: ["Logarithmic"], TGMODE: ["Shows"], TGNORM: ["Normalised"], TGCONT: ["Again and again"],
+  EMI: ["CISPR band"], EMILIM: ["Limit"], EMIMARGIN: ["Margin", "dB"],
+  VFMT: ["Modulation"], VRATE: ["Symbol rate", "Bd"], VALPHA: ["Filter α"], VLEN: ["Symbols", "", "0 = all"], VFC: ["Carrier", "Hz", "0 = found by itself"]
+};
+const YN = {                                          /* a choice's name on this page */
+  chp: "Channel power", obw: "Occupied bandwidth", xdb: "x dB bandwidth", acpr: "Adjacent channels", harmonics: "Harmonics, THD", noise: "Noise, SNR, SFDR",
+  imd: "Intermodulation", phasenoise: "Phase noise", spurs: "Spurs", rect: "Rectangle", hann: "Hann", hamming: "Hamming", blackman: "Blackman",
+  bh4: "Blackman-Harris", flattop: "Flat top", kaiser: "Kaiser", gauss: "Gauss", bartlett: "Bartlett", nuttall: "Nuttall", tukey: "Tukey",
+  pos: "Peak", neg: "Lowest", rms: "RMS", avg: "Average", log: "Log average", hires: "Detail", write: "Live", maxhold: "Max hold", minhold: "Min hold", view: "Hold",
+  dBuV: "dBµV", Vrms: "V rms", ratio: "CH2 / CH1", ch2: "CH2", classa: "Class A", classb: "Class B", file: "File", free: "Free run"
+};
+const YG = {                                          /* what each application shows */
+  spectrum: [["Frequency", "CENTER SPAN RBW VBW EXT"], ["Level", "REF DBDIV UNIT RREF OFFSET"], ["Traces", "TRACE1 TRACE2 TRACE3 TRACE4"],
+    ["Markers", "MKR MKMODE MKTR MKREF MKTRACK THRESH EXCURSION"], ["Measurement", "MEAS CHBW ACSP ACBW OBWPCT XDB"],
+    ["Detection", "PROFILE WIN DET AVG FFT DC AUTOACQ SRC"], ["Scope's screen", "VIEW PALETTE WFROWS DPERS"], ["Trigger and limit", "TRIG TRIGLVL LIMIT LIMACT CAL"]],
+  tg: [["Sweep", "TGSTART TGSTOP TGPTS TGAMP TGLOG TGCONT"], ["Result", "TGMODE TGNORM REF DBDIV"]],
+  emi: [["EMI pre-scan", "EMI EMILIM EMIMARGIN"], ["Level", "REF DBDIV"]],
+  vsa: [["Signal", "VFMT VRATE VALPHA VFC VLEN"]]
+};
+const YM = { CHBW: ["chp", "acpr"], ACSP: ["acpr"], ACBW: ["acpr"], OBWPCT: ["obw"], XDB: ["xdb"] };   /* only with this MEAS */
+const YA = {                                          /* buttons: [text, action, title] */
+  spectrum: [["Peak", "peak", "The marker to the highest peak"], ["Next peak", "next", "The marker to the next lower peak"], ["Peak to centre", "mkr-center", "Centre the marker's frequency"],
+    ["Whole range", "@full"], ["Auto range", "autorange", "The most sensitive V/div that does not clip"], ["Freeze", "freeze", "Stop and go on"], ["Clear", "clear", "Start the traces again"],
+    ["Save to stick", "save", "CSV and JSON on the scope's USB stick"]],
+  tg: [["Start", "tg-start"], ["Stop", "tg-stop"], ["Normalise", "tg-norm", "The last sweep becomes 0 dB: connect the generator straight to the inputs first"],
+    ["Not normalised", "tg-norm-clear"], ["Save to stick", "tg-save"]],
+  emi: [["Previous signal", "emi-prev"], ["Next signal", "emi-next"], ["Whole band", "emi-band"], ["Save to stick", "save"]],
+  vsa: [["Measure now", "vsa"]]
+};
+const yName = k => { const t = Y.key[k], v = Y.j.settings[k]; return t && t.names ? t.names[+v] || v : v; };
+const yApp = () => Y.j ? yName("APP") : "spectrum", yOn = () => !!Y.j && !!Y.j.feature && yName("MODE") !== "off";
+const yReal = k => ({ MKMODE: "MK" + Y.j.settings.MKR + "_MODE", MKTR: "MK" + Y.j.settings.MKR + "_TRACE", MKREF: "MK" + Y.j.settings.MKR + "_REF" })[k] || k;
+const yLvl = () => YUNIT[+Y.j.settings.UNIT] || "", yLin = () => +Y.j.settings.UNIT >= 5;   /* volts and watts: no dB scale */
+function yInfo(m, bad) { const e = $("#yinfo"); e.textContent = m; e.classList.toggle("bad", !!bad); }
+
+async function ySet(...kv) {                          /* key, value, key, value ... */
+  Y.busy++;
+  try {
+    for (let i = 0; i < kv.length; i += 2) await post("/api/spec", "key=" + encodeURIComponent(kv[i]) + "&value=" + encodeURIComponent(kv[i + 1]));
+    yInfo("");
+  } catch (e) { let m = e.message; try { m = JSON.parse(m).error || m; } catch (x) { /* plain text */ } yInfo(m, true); }
+  Y.busy--;
+  await yGet(); setTimeout(yTick, 500);
+}
+async function yGet() {
+  const r = await fetch("/api/spec", { cache: "no-store" });
+  if (authGone(r) || !r.ok) return;
+  Y.j = await r.json(); Y.key = {}; for (const k of Y.j.keys) Y.key[k.key] = k;
+  yUI();
+}
+function yFmt(k, v) {
+  const u = (YK[k] || [])[1] || "", x = +v;
+  if (!isFinite(x)) return String(v);
+  if ((k === "RBW" || k === "FFT" || k === "VFC") && x === 0) return "auto";
+  if (/^(Hz|Vpp|Ω|Bd)$/.test(u)) return eng(x, u, 7);
+  if (u === "lvl" && yLin()) return eng(x, yLvl(), 4);
+  return +x.toPrecision(7) + (u ? " " + (u === "lvl" ? yLvl() : u) : "");
+}
+function yUI() {
+  const j = Y.j, on = yOn(), app = yApp(), s = j.settings, off = $("#yoff");
+  $("#ymode").value = yName("MODE"); $("#yapp").value = app; $("#ymode").disabled = $("#yapp").disabled = !j.feature;
+  off.hidden = on; $("#yplot").hidden = $("#ywplot").hidden = !on || app !== "spectrum"; $("#ylplot").hidden = !on || app === "spectrum";
+  if (!on && off.dataset.f !== String(j.feature)) {
+    off.dataset.f = String(j.feature);
+    off.innerHTML = j.feature ? "<h4>The analyzer is off</h4><p class='note'>Choose CH1 or CH2 above, or Math &rarr; Spectrum on the scope. While it runs, the scope's screen shows the spectrum in place of the waveform.</p>"
+      : "<h4>The spectrum analyzer is not turned on</h4><p class='note'>It is one of the experimental features (Info &rarr; Experimental features). It takes no time or memory while it is off.</p><button class='btn pri' id='yfeat'>Turn it on</button>";
+    if (!j.feature) $("#yfeat").addEventListener("click", async () => {
+      try { yInfo((await (await post("/api/features", "name=SPECTRUM&on=1")).json()).msg); loadFeatures(); await yGet(); } catch (e) { yInfo(e.message, true); }
+    });
+  }
+  const sig = [on, app, s.MEAS, s.MKR, yLin(), on && yName(yReal("MKMODE"))].join();
+  if (sig !== Y.sig && !$("#yset").contains(document.activeElement)) { Y.sig = sig; yBuild(on, app); }
+  for (const el of $$("#yset [data-y]")) {
+    const k = yReal(el.dataset.y), v = s[k];
+    if (v === undefined || el === document.activeElement) continue;
+    if (el.classList.contains("tog")) el.classList.toggle("on", +v !== 0);
+    else if (el.tagName === "SELECT") el.value = Y.key[k].names ? Y.key[k].names[+v] : v;
+    else { el.value = yFmt(el.dataset.y, v); el.classList.remove("err"); }
+  }
+  const fr = $('#yacts [data-a="freeze"]'); if (fr) fr.textContent = j.last && j.last.FROZEN === "1" ? "Go on" : "Freeze";
+  yResults();
+}
+function yBuild(on, app) {
+  $("#yacts").innerHTML = on ? YA[app].map(([t, a, h]) => '<button class="btn" data-a="' + a + '" title="' + esc(h || "") + '">' + esc(t) + "</button>").join("") : "";
+  $$("#yacts [data-a]").forEach(b => b.addEventListener("click", () => b.dataset.a === "@full" ? yFull() : ySet("do", b.dataset.a)));
+  const root = $("#yset"); root.innerHTML = on ? "" : '<p class="note">The settings appear when the analyzer is on.</p>';
+  if (!on) return;
+  for (const [title, keys] of YG[app]) {
+    const card = document.createElement("div"); card.className = "card2"; card.innerHTML = "<h4>" + title + "</h4>";
+    for (const y of keys.split(" ")) {
+      const k = yReal(y), t = Y.key[k], [nm, , what] = YK[y];
+      if (!t || (YM[y] && !YM[y].includes(yName("MEAS"))) || (y === "MKREF" && yName(yReal("MKMODE")) !== "delta") || (y === "DBDIV" && yLin() && app === "spectrum")) continue;
+      const row = document.createElement("div"), ctl = document.createElement("div"); row.className = "row"; ctl.className = "ctl";
+      row.innerHTML = "<label>" + esc(nm) + "</label>"; if (what) row.title = what;
+      let el;
+      if (t.names || (t.type === "i" && t.hi - t.lo <= 8 && t.hi - t.lo > 1)) {
+        el = document.createElement("select");
+        const list = t.names ? t.names.map(n => [n, YN[n] || (/^[a-z]/.test(n) ? n[0].toUpperCase() + n.slice(1) : n)]) :
+          Array.from({ length: t.hi - t.lo + 1 }, (_, i) => [t.lo + i, y === "DC" ? ["No", "The mean", "Slow drift too"][i] : y === "LIMACT" ? ["Show it", "Stop", "Save"][i] : t.lo + i]);
+        el.innerHTML = list.map(([v, n]) => '<option value="' + esc(v) + '">' + esc(n) + "</option>").join("");
+        el.addEventListener("change", () => ySet(yReal(y), el.value));
+      } else if (t.type === "i" && t.lo === 0 && t.hi === 1) {
+        el = document.createElement("button"); el.type = "button"; el.className = "tog";
+        el.addEventListener("click", () => ySet(yReal(y), el.classList.contains("on") ? 0 : 1));
+      } else {
+        el = document.createElement("input"); el.type = "text"; el.spellcheck = false;
+        const go = () => {
+          const txt = el.value.trim(), v = /^auto$/i.test(txt) ? 0 : /^(Hz|Vpp|Ω|Bd)$/.test(YK[y][1] || "") || (YK[y][1] === "lvl" && yLin()) ? parseEng(txt) : parseFloat(txt.replace(",", "."));
+          if (!isFinite(v) || v < t.lo || v > t.hi) { el.classList.add("err"); yInfo(nm + ": " + eng(t.lo, "", 4).trim() + " to " + eng(t.hi, "", 4).trim(), true); return; }
+          ySet(yReal(y), v);
+        };
+        el.addEventListener("change", go);
+        el.addEventListener("keydown", e => { if (e.key === "Enter") el.blur(); if (e.key === "Escape") { el.value = yFmt(y, Y.j.settings[yReal(y)]); el.blur(); } });
+        el.addEventListener("focus", () => el.select());
+      }
+      el.dataset.y = y; ctl.appendChild(el); row.appendChild(ctl); card.appendChild(row);
+    }
+    root.appendChild(card);
+  }
+}
+
+/* ---- results */
+const YRES = { FS: ["Sample rate", "Sa/s"], RBW: ["RBW", "Hz"], N: ["FFT points", ""], SAMPLES: ["Samples", ""], SPECTRA: ["Spectra so far", ""], REC_S: ["Record", "s"], EVM_RMS: ["EVM rms", "%"], EVM_PK: ["EVM peak", "%"],
+  MAG_ERR: ["Magnitude error", "%"], PHASE_ERR: ["Phase error", "°"], FREQ_ERR: ["Frequency error", "Hz"], CLOCK_ERR_PPM: ["Symbol clock error", "ppm"], IQ_OFFSET: ["IQ offset", "dB"],
+  MER: ["MER", "dB"], QUAD_ERR: ["Quadrature error", "°"], GAIN_IMB: ["Gain imbalance", "dB"], RHO: ["Rho", ""], SYMBOLS: ["Symbols", ""], FC: ["Carrier", "Hz"],
+  TG_DONE: ["Points done", ""], TG_N: ["of", ""], TG_MAX_DB: ["Highest", "dB"], TG_FMAX: ["at", "Hz"], TG_BW3_LO: ["−3 dB, low", "Hz"], TG_BW3_HI: ["−3 dB, high", "Hz"], TG_SWEEPS: ["Sweeps", ""] };
+function yMarks() {
+  const l = Y.j && Y.j.last || {}, o = [];
+  for (let m = 1; m <= 8; m++) if (l["MK" + m]) { const [f, v] = l["MK" + m].split(",").map(Number); o.push({ m, f, v }); }
+  return o;
+}
+const YOF = {                                         /* which results belong to which application */
+  spectrum: /^(FS|RBW|N|SAMPLES|SPECTRA|REC_S)$/, emi: /^(FS|RBW|N|REC_S)$/, tg: /^TG_/,
+  vsa: /^(FS|EVM_|MAG_ERR|PHASE_ERR|FREQ_ERR|CLOCK_ERR|IQ_|MER|QUAD|GAIN_IMB|RHO|SYMBOLS|FC$)/ };
+function yResults() {
+  const l = yOn() && Y.j.last || {}, rows = [], lv = " " + yLvl(), app = yApp();
+  if (l.VSA_WHY && app === "vsa") rows.push(["Not locked", l.VSA_WHY]);
+  if (l.TG_MSG && app === "tg") rows.push(["Sweep", l.TG_MSG]);
+  for (let i = 0; app === "spectrum" && l["LINE" + i] !== undefined; i++) { const a = l["LINE" + i].split("|"); rows.push([a.shift(), a.join("  ")]); }
+  for (const k in YRES) if (YOF[app].test(k) && l[k] !== undefined && l[k] !== "") { const u = YRES[k][1]; rows.push([YRES[k][0], /^(Hz|Sa\/s|s)$/.test(u) ? eng(+l[k], u, 6) : +(+l[k]).toPrecision(6) + (u ? " " + u : "")]); }
+  $("#yres").innerHTML = rows.map(([a, b]) => "<tr><td>" + esc(a) + "</td><td>" + esc(b) + "</td></tr>").join("") || '<tr><td class="note">Nothing yet.</td></tr>';
+  const mk = app === "spectrum" ? yMarks() : [], emi = []; for (let i = 1; app === "emi" && l["EMI" + i]; i++) emi.push(l["EMI" + i].split(","));
+  let h = "";
+  if (mk.length) h += '<div class="grp"><h3>Markers</h3><table class="ct"><tr><th></th><th>Frequency</th><th>Level</th></tr>' +
+    mk.map(x => "<tr><td>M" + x.m + "</td><td>" + eng(x.f, "Hz", 7) + "</td><td>" + (yLin() ? eng(x.v, yLvl(), 4) : x.v.toFixed(2) + lv) + "</td></tr>").join("") + "</table></div>";
+  if (emi.length) h += '<div class="grp"><h3>Signals, dBµV</h3><table class="ct"><tr><th>Frequency</th><th>Peak</th><th>QP</th><th>Avg</th></tr>' +
+    emi.map(e => "<tr title='" + esc(e.slice(4).join(",")) + "'><td>" + eng(+e[0], "Hz", 5) + "</td><td>" + esc(e[1]) + "</td><td>" + (e[2] === "nm" ? "not measured" : esc(e[2])) + "</td><td>" + esc(e[3]) + "</td></tr>").join("") +
+    "</table><p class='note'>A pre-scan for your own work, not a compliance measurement.</p></div>";
+  $("#ymk").innerHTML = h;
+}
+
+/* ---- the plot */
+const yX = (r, f, W) => (f - r.lo) / (r.hi - r.lo) * W;
+function yDraw() {
+  const cv = $("#ys"), [W, H, d] = fitCanvas(cv), g = cv.getContext("2d"), r = Y.tr;
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, H); grid(g, W, H, 10, 10, d);
+  g.font = (11 * d) + "px ui-monospace,Consolas,monospace";
+  if (!r) return;
+  const sh = Y.drag && Y.drag.dx ? Y.drag.dx * d : 0;
+  for (const k of ["lo", "hi", "ref", "t4", "t3", "t2", "t1"]) {
+    const a = r.rows[k]; if (!a) continue;
+    g.strokeStyle = YCOL[k]; g.lineWidth = (k[0] === "t" ? 1.4 : 1) * d; g.setLineDash(k === "hi" || k === "lo" ? [5 * d, 4 * d] : []); g.beginPath();
+    let pen = false;
+    for (let i = 0; i < r.n; i++) {
+      if (isNaN(a[i])) { pen = false; continue; }
+      const x = (i + 0.5) / r.n * W + sh, y = Math.max(-2, Math.min(H + 2, r.y(a[i]) * H));
+      if (pen) g.lineTo(x, y); else g.moveTo(x, y); pen = true;
+    }
+    g.stroke();
+  }
+  g.setLineDash([]);
+  for (const m of yMarks()) {
+    if (m.f < r.lo || m.f > r.hi) continue;
+    const x = yX(r, m.f, W) + sh, y = Math.max(8 * d, Math.min(H - 4 * d, r.y(m.v) * H)), act = m.m === +Y.j.settings.MKR;
+    g.fillStyle = act ? "#fff" : "#c3c9d4"; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 5 * d, y - 9 * d); g.lineTo(x + 5 * d, y - 9 * d); g.fill();
+    label(g, "M" + m.m + " " + eng(m.f, "Hz", 6), Math.min(Math.max(4 * d, x + 8 * d), W - 130 * d), Math.max(30 * d, Math.min(H - 22 * d, y - 10 * d)), d, act ? "#fff" : "#c3c9d4");
+  }
+  const u = YUNIT[r.unit];
+  label(g, r.log ? +r.ref.toFixed(1) + " " + u + " top, " + +r.div.toPrecision(3) + " dB/div" : eng(r.ref, u, 3) + " top", 8 * d, 15 * d, d, "#c3c9d4");
+  label(g, eng(r.lo, "Hz", 6), 8 * d, H - 6 * d, d, "#c3c9d4"); label(g, eng((r.lo + r.hi) / 2, "Hz", 6), W / 2 - 30 * d, H - 6 * d, d, "#c3c9d4"); label(g, eng(r.hi, "Hz", 6), W - 8 * d, H - 6 * d, d, "#c3c9d4", true);
+}
+function yFall() {                                    /* one row a picture, the newest on top */
+  const cv = $("#yw"), d = window.devicePixelRatio || 1, W = Math.max(1, Math.round(cv.clientWidth * d)), H = Math.max(1, Math.round(cv.clientHeight * d)), r = Y.tr, a = r.rows.t1;
+  const sig = [W, H, r.lo, r.hi, r.unit].join(), g = cv.getContext("2d");
+  if (sig !== Y.wsig) { Y.wsig = sig; cv.width = W; cv.height = H; g.fillStyle = "#000"; g.fillRect(0, 0, W, H); }
+  if (!a || r.t === Y.wt) return;
+  Y.wt = r.t;
+  const rh = Math.max(3, Math.round(3 * d)), row = g.createImageData(W, 1);
+  g.drawImage(cv, 0, rh);
+  for (let x = 0; x < W; x++) {
+    const i0 = Math.floor(x * r.n / W), i1 = Math.max(i0 + 1, Math.floor((x + 1) * r.n / W)); let v = -Infinity;
+    for (let i = i0; i < i1 && i < r.n; i++) if (a[i] > v) v = a[i];
+    const c = wfColor(isFinite(v) ? 1 - r.y(v) : 0); row.data.set([c[0], c[1], c[2], 255], 4 * x);
+  }
+  for (let y = 0; y < rh; y++) g.putImageData(row, 0, y);
+}
+async function yTick() {
+  if (Y.busy || Y.run || gated || document.hidden || !$("#spec").classList.contains("act")) return;
+  Y.run = true;
+  try {
+    if (!Y.j || Y.tick++ % 2 === 0) await yGet();
+    if (yOn() && yApp() === "spectrum") {
+      const r = await fetch("/api/spec/trace", { cache: "no-store" });
+      if (r.ok) { Y.tr = dsptParse(await r.arrayBuffer()); if (!Y.drag) { yDraw(); yFall(); } }
+      const st = (Y.j.last && Y.j.last.STATUS || "").split("|").join(" · ");
+      if (st && !$("#yinfo").classList.contains("bad")) $("#yinfo").textContent = st;
+    } else if (yOn()) {
+      const r = await fetch("/api/screen", { cache: "no-store" });
+      if (r.ok) { const c = rleCanvas(await r.arrayBuffer()), o = $("#ylcd"); o.width = c.width; o.height = c.height; o.getContext("2d").drawImage(c, 0, 0); }
+    }
+  } catch (e) { /* the next second tries again */ } finally { Y.run = false; }
+}
+setInterval(yTick, 1000);
+const yTop = () => Y.j && Y.j.settings.EXT === "1" && +Y.j.last.FS ? +Y.j.last.FS / 2 : Y.tr ? Y.tr.fmax : +Y.j.last.FMAX_OK;
+function yFull() { const f = yTop(); if (f > 0) ySet("CENTER", f / 2, "SPAN", f); }
+function yZoom(lo, hi) {
+  const top = yTop(); lo = Math.max(0, lo); hi = Math.min(top, hi);
+  if (hi - lo < 10) return;
+  ySet("CENTER", (lo + hi) / 2, "SPAN", hi - lo);
+}
+(() => {
+  const cv = $("#ys"), fat = ev => Y.tr.lo + ev.offsetX / cv.clientWidth * (Y.tr.hi - Y.tr.lo);
+  let wt = 0, z = null;
+  cv.addEventListener("pointerdown", ev => { if (Y.tr && !ev.button) { Y.drag = { x: ev.clientX, dx: 0 }; cv.setPointerCapture(ev.pointerId); } });
+  cv.addEventListener("pointermove", ev => {
+    if (!Y.tr) return;
+    if (Y.drag) { const dx = ev.clientX - Y.drag.x; if (Y.drag.dx || Math.abs(dx) > 4) { Y.drag.dx = dx; yDraw(); } return; }
+    const i = Math.max(0, Math.min(Y.tr.n - 1, Math.floor(ev.offsetX / cv.clientWidth * Y.tr.n))), a = Y.tr.rows.t1;
+    $("#yread").textContent = eng(Y.tr.f(i), "Hz", 7) + (a && !isNaN(a[i]) ? "  " + (Y.tr.log ? a[i].toFixed(1) + " " + YUNIT[Y.tr.unit] : eng(a[i], YUNIT[Y.tr.unit], 4)) : "");
+  });
+  const up = ev => {
+    const g = Y.drag; Y.drag = null;
+    if (!g || !Y.tr) return;
+    if (g.dx) { const r = Y.tr, df = -g.dx / cv.clientWidth * (r.hi - r.lo), w = r.hi - r.lo, lo = Math.max(0, Math.min(r.lo + df, yTop() - w)); ySet("CENTER", lo + w / 2); return; }
+    if (ev.type === "pointerup" && ev.detail < 2) { const m = Y.j.settings.MKR, f = fat(ev); ySet(...(yName("MK" + m + "_MODE") === "off" ? ["MK" + m + "_MODE", "normal"] : []), "MK" + m + "_F", f.toFixed(3)); }
+  };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+  cv.addEventListener("dblclick", yFull);
+  cv.addEventListener("wheel", ev => {
+    if (!Y.tr) return;
+    ev.preventDefault();
+    if (!z) z = [Y.tr.lo, Y.tr.hi];
+    const f = z[0] + ev.offsetX / cv.clientWidth * (z[1] - z[0]), k = ev.deltaY < 0 ? 0.8 : 1.25;
+    z = [f - (f - z[0]) * k, f + (z[1] - f) * k];
+    $("#yread").textContent = eng(Math.max(0, z[0]), "Hz", 4) + " … " + eng(Math.min(yTop(), z[1]), "Hz", 4);
+    clearTimeout(wt); wt = setTimeout(() => { const q = z; z = null; yZoom(q[0], q[1]); }, 350);
+  }, { passive: false });
+  cv.addEventListener("pointerleave", () => { $("#yread").textContent = ""; });
+})();
+$("#ymode").addEventListener("change", e => ySet("MODE", e.target.value));
+$("#yapp").addEventListener("change", e => ySet("APP", e.target.value));
+$("#ycsv").addEventListener("click", () => { if (Y.tr && yApp() === "spectrum") download(new Blob([dsptCsv(Y.tr)], { type: "text/csv" }), "dsomod_spectrum_" + stamp() + ".csv"); else toast("No trace here"); });
+$("#ypng").addEventListener("click", () => {
+  if (!yOn()) { toast("The analyzer is off"); return; }
+  const cs = yApp() === "spectrum" ? [$("#ys"), $("#yw")] : [$("#ylcd")], o = document.createElement("canvas"), g = o.getContext("2d");
+  o.width = cs[0].width; o.height = cs.reduce((s, c) => s + c.height + 6, -6); g.fillStyle = "#0b0e13"; g.fillRect(0, 0, o.width, o.height);
+  let y = 0; for (const c of cs) { g.drawImage(c, 0, y); y += c.height + 6; }
+  o.toBlob(b => download(b, "dsomod_spectrum_" + stamp() + ".png"));
+});
+$$("nav button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "spec") setTimeout(() => { Y.tick = 0; Y.sig = ""; yTick(); }, 0); }));
+window.addEventListener("resize", () => { if ($("#spec").classList.contains("act")) yDraw(); });
 </script>
 <script>
 "use strict";

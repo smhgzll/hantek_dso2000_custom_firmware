@@ -149,6 +149,16 @@ double sui_v2(const spec_set_t *s, double level)
     return spu_to_v2(s->unit, level - (spu_is_log(s->unit) ? s->offset : 0), s->rref, g_fs2);
 }
 
+double sui_wf_level(const spec_set_t *s, double v2)
+{
+    return spu_is_log(s->unit) ? sui_level(s, v2) : spu_from_v2(SU_DBV, v2, s->rref, g_fs2);
+}
+
+double sui_wf_top(const spec_set_t *s)
+{
+    return spu_is_log(s->unit) ? s->ref : spu_from_v2(SU_DBV, sui_v2(s, s->ref > 0 ? s->ref : 1), s->rref, g_fs2);
+}
+
 /* ------------------------------------------------------------- palettes */
 static uint16_t g_pal[256];
 static int g_pal_id = -1;
@@ -686,7 +696,7 @@ static void header(const spec_view_t *v, const spec_set_t *s, const spec_acq_t *
     char ref[48] = "";
     if (s->app == APP_SPEC || s->app == APP_EMI) {
         if (spu_is_log(s->unit)) snprintf(ref, sizeof ref, "Ref %.1f %s  %.3g dB/div", s->ref, s->app == APP_EMI ? "dBµV" : uname(s), s->dbdiv);
-        else snprintf(ref, sizeof ref, "Ref %.3g %s", s->ref, uname(s));
+        else { char r[24]; snprintf(ref, sizeof ref, "Ref %s", spu_text(r, sizeof r, s->unit, s->ref, 2, 0)); }
     }
     /* the widest form that fits between the badges and the reference */
     const char *mid = b;
@@ -746,15 +756,14 @@ static void row(const spec_view_t *v, int r, const int *cx, const int *al, int n
 static void acpr_table(const spec_view_t *v, const spec_set_t *s)
 {
     char a[6][32], b[24];
-    const char *u = uname(s);
     static const int cx[4] = { 10, 250, 360, 470 }, al[4] = { 0, 2, 2, 2 };
     const char *h[4] = { s->meas == MS_ACPR ? "ACPR" : "Channel power", "Power", s->meas == MS_ACPR ? "dBc" : "", "" };
     uint16_t dim = C(TC_TEXT_DIM), t = C(TC_TEXT);
     row(v, 0, cx, al, 3, h, dim, NULL);
     if (s->meas == MS_CHP) {
         if (!v->chp_ok) { const char *c[1] = { "the channel is outside the analysed range" }; row(v, 1, cx, al, 1, c, C(TC_STOP), NULL); return; }
-        snprintf(a[0], sizeof a[0], "%.2f %s", v->chp_power, u);
-        snprintf(a[1], sizeof a[1], "%.2f %s/Hz", v->chp_psd, u);
+        spu_text(a[0], sizeof a[0], s->unit, v->chp_power, 2, 0);
+        spu_text(a[1], sizeof a[1], s->unit, v->chp_psd, 2, 1);
         const char *c1[2] = { "Channel power", a[0] };
         const char *c2[2] = { "Power density", a[1] };
         row(v, 1, cx, al, 2, c1, t, NULL);
@@ -766,13 +775,17 @@ static void acpr_table(const spec_view_t *v, const spec_set_t *s)
         return;
     }
     if (!v->acpr_ok) { const char *c[1] = { "the main channel is outside the analysed range" }; row(v, 1, cx, al, 1, c, C(TC_STOP), NULL); return; }
-    snprintf(a[0], sizeof a[0], "%.2f %s", v->acpr_main, u);
+    spu_text(a[0], sizeof a[0], s->unit, v->acpr_main, 2, 0);
     const char *c1[2] = { "Main channel", a[0] };
     row(v, 1, cx, al, 2, c1, t, NULL);
     for (int side = 0; side < 2; side++) {
         double p = side ? v->acpr_hi[0] : v->acpr_lo[0];
         if (isnan(p)) { snprintf(a[1], sizeof a[1], "outside"); a[2][0] = 0; }
-        else { snprintf(a[1], sizeof a[1], "%.2f %s", p, u); snprintf(a[2], sizeof a[2], "%.2f", p - v->acpr_main); }
+        else {
+            spu_text(a[1], sizeof a[1], s->unit, p, 2, 0);
+            double rel = spu_is_log(s->unit) ? p - v->acpr_main : 10 * log10(sui_v2(s, p) / sui_v2(s, v->acpr_main));
+            snprintf(a[2], sizeof a[2], "%.2f", rel);
+        }
         const char *c[3] = { side ? "Upper (right) channel" : "Lower (left) channel", a[1], a[2] };
         row(v, 2 + side, cx, al, 3, c, t, NULL);
     }
@@ -833,7 +846,7 @@ static void spectrum_pane(const spec_view_t *v, const spec_set_t *s, int gy, int
         const char *t = v->lim_fail ? "FAIL" : "PASS";
         badge(v->gx + 6, gy + 6, t, v->lim_fail ? C(TC_STOP) : C(TC_RUN), C(TC_FIELD_TEXT));
     }
-    text(F_SMALL, v->gx + 4, gy + 2 + (v->lim_on ? 18 : 0), spu_is_log(s->unit) ? uname(s) : uname(s), C(TC_TEXT_DIM), 0);
+    text(F_SMALL, v->gx + 4, gy + 2 + (v->lim_on ? 18 : 0), uname(s), C(TC_TEXT_DIM), 0);
 }
 
 /* the colour bar at the left edge: top = palette's end */
@@ -893,7 +906,7 @@ static void waterfall_view(const spec_view_t *v, const spec_set_t *s)
     int wy = v->gy + sh + gap, wh = v->gh - sh - gap;
     graph_bg(v->gx, wy, v->gw, wh);
     pal_make(s->palette);
-    double bottom = s->ref - s->dbdiv * 10, range = s->dbdiv * 10;
+    double range = s->dbdiv * 10, bottom = sui_wf_top(s) - range;
     if (v->wf && v->wf_n > 0 && v->wf_npts == v->npts) {
         int rows = v->wf_n < wh ? v->wf_n : wh;
         int64_t t_new = v->wf_t[v->wf_head];
@@ -935,9 +948,10 @@ static void waterfall_view(const spec_view_t *v, const spec_set_t *s)
     rect_line(v->gx, wy, v->gw, wh, C(TC_AXIS), 256);
     colour_bar(v->gx - 12, wy, wh, 7);
     char b[24];
-    snprintf(b, sizeof b, "%.0f", s->ref);
+    if (spu_is_log(s->unit)) snprintf(b, sizeof b, "%.0f", s->ref);
+    else snprintf(b, sizeof b, "0 dB");
     text(F_SMALL, v->gx - 15, wy, b, C(TC_TEXT_DIM), 2);
-    snprintf(b, sizeof b, "%.0f", bottom);
+    snprintf(b, sizeof b, "%.0f", spu_is_log(s->unit) ? bottom : -range);
     text(F_SMALL, v->gx - 15, wy + wh - 13, b, C(TC_TEXT_DIM), 2);
     if (s->wf_pause) badge(v->gx + 6, wy + 4, "PAUSED", C(TC_STOP), C(TC_FIELD_TEXT));
 }

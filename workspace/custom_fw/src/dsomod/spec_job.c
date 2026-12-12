@@ -624,6 +624,8 @@ static void traces_reset(void)
 }
 
 static double lvl(double v2) { return sui_level(&S, v2); }
+static double step125(double v, int up);
+static void ref_usual(void);
 
 /* the value of trace t at frequency f (V^2): the nearest display point */
 static double trace_at(int t, double f)
@@ -654,6 +656,31 @@ static void fmt_fs(char *b, size_t n, double f)          /* short */
 }
 
 static const char *unit_name(void) { return SU_NAMES[S.unit]; }
+
+/* a power as text with the unit; lvn: the bare number for the results */
+static const char *lvs(double v2, int dec, int per_hz)
+{
+    static char b[4][32];
+    static int n;
+    n = (n + 1) % 4;
+    return spu_text(b[n], sizeof b[n], S.unit, lvl(v2), dec, per_hz);
+}
+
+static const char *lvn(double v2)
+{
+    static char b[4][24];
+    static int n;
+    n = (n + 1) % 4;
+    snprintf(b[n], sizeof b[n], spu_is_log(S.unit) ? "%.4f" : "%.6g", lvl(v2));
+    return b[n];
+}
+
+/* a reference level just above a power: the next whole dB, the next 1-2-5 step */
+static double ref_over(double v2)
+{
+    double l = lvl(v2);
+    return spu_is_log(S.unit) ? ceil(l) : l > 0 ? step125(l, 1) : 1;
+}
 
 /* ------------------------------------------------------------- markers */
 static void peak_to(int m, double f_from, int how)
@@ -698,7 +725,7 @@ static void markers(void)
         case MK_FIXED:
             if (!g_fixed[m].on || g_fixed[m].f != f) { g_fixed[m].on = 1; g_fixed[m].f = f; g_fixed[m].v2 = v; }
             v = g_fixed[m].v2;
-            snprintf(V.mk[m].txt, sizeof V.mk[m].txt, "F%d %s %.2f %s", m + 1, fb, lvl(v), unit_name());
+            snprintf(V.mk[m].txt, sizeof V.mk[m].txt, "F%d %s %s", m + 1, fb, lvs(v, 2, 0));
             break;
         case MK_DELTA: {
             int r = S.mk_ref[m] - 1;
@@ -706,7 +733,8 @@ static void markers(void)
             double vr = trace_at(S.mk_trace[r] - 1, S.mk_f[r]);
             char df[24];
             fmt_fs(df, sizeof df, f - S.mk_f[r]);
-            snprintf(V.mk[m].txt, sizeof V.mk[m].txt, "D%d-%d %s %+.2f dB", m + 1, r + 1, df, lvl(v) - lvl(vr));
+            snprintf(V.mk[m].txt, sizeof V.mk[m].txt, "D%d-%d %s %+.2f dB", m + 1, r + 1, df,
+                     10 * log10((v > 1e-30 ? v : 1e-30) / (vr > 1e-30 ? vr : 1e-30)));
             break;
         }
         case MK_NOISE: {
@@ -714,7 +742,7 @@ static void markers(void)
             double w = 0.01 * (V.f_hi - V.f_lo);
             if (w < 5 * s.df) w = 5 * s.df;
             double p = spm_band_power(&s, f - w / 2, f + w / 2) / w;      /* V^2 / Hz */
-            snprintf(V.mk[m].txt, sizeof V.mk[m].txt, "N%d %s %.1f %s/Hz", m + 1, fb, lvl(p), unit_name());
+            snprintf(V.mk[m].txt, sizeof V.mk[m].txt, "N%d %s %s", m + 1, fb, lvs(p, 1, 1));
             v = p * C[c].info.rbw;
             break;
         }
@@ -723,11 +751,11 @@ static void markers(void)
             double p = spm_band_power(&s, f - S.chbw / 2, f + S.chbw / 2);
             char bw[24];
             fmt_fs(bw, sizeof bw, S.chbw);
-            snprintf(V.mk[m].txt, sizeof V.mk[m].txt, "B%d %s (%s) %.2f %s", m + 1, fb, bw, lvl(p), unit_name());
+            snprintf(V.mk[m].txt, sizeof V.mk[m].txt, "B%d %s (%s) %s", m + 1, fb, bw, lvs(p, 2, 0));
             break;
         }
         default:
-            snprintf(V.mk[m].txt, sizeof V.mk[m].txt, "M%d %s %.2f %s%s", m + 1, fb, lvl(v), unit_name(),
+            snprintf(V.mk[m].txt, sizeof V.mk[m].txt, "M%d %s %s%s", m + 1, fb, lvs(v, 2, 0),
                      V.mk[m].valid ? "" : " (off screen)");
         }
         V.mk[m].v = v;
@@ -778,15 +806,14 @@ static void measure(void)
     double fa = V.f_lo, fb = V.f_hi < V.fmax_ok ? V.f_hi : V.fmax_ok;
     double fs2 = 0.5 * pow(127 * A.vpc[c], 2);
     char b1[24], b2[24], b3[24];
-    const char *u = unit_name();
     /* always: the peak and the noise floor of the shown range */
     spm_peak_t pk;
     double dc = (s.lobe + 1) * s.df;
     if (!spm_extreme(&s, fa > dc ? fa : dc, fb, 1, &pk)) {
         fmt_f(b1, sizeof b1, pk.f);
         res("PEAK_F", "%.6f", pk.f);
-        res("PEAK", "%.3f", lvl(pk.p));
-        snprintf(V.info[1], sizeof V.info[1], "Peak %.2f %s @ %s", lvl(pk.p), u, b1);
+        res("PEAK", "%s", lvn(pk.p));
+        snprintf(V.info[1], sizeof V.info[1], "Peak %s @ %s", lvs(pk.p, 2, 0), b1);
     }
     double fl = spm_floor(&s, fa > dc ? fa : dc, fb);
     res("FLOOR_PSD", "%.4g", fl / (s.enbw * s.df));
@@ -800,7 +827,7 @@ static void measure(void)
         V.chp_ok = 1;
         V.chp_power = lvl(r.power);
         V.chp_psd = lvl(r.psd);
-        res("CHP", "%.4f", lvl(r.power)); res("CHP_PSD", "%.4f", lvl(r.psd));
+        res("CHP", "%s", lvn(r.power)); res("CHP_PSD", "%s", lvn(r.psd));
         if (C[c].info.rbw > 0.04 * S.chbw) mline(C_WARN, "RBW above 4 %% of the channel");
         break;
     }
@@ -814,8 +841,8 @@ static void measure(void)
         mline(C_GOOD, "%s", b1);
         mline(C_TXT, "centre %s", b2);
         fmt_fs(b3, sizeof b3, r.centre - S.center);
-        mline(C_DIM, "error %s  total %.2f %s", b3, lvl(r.total), u);
-        res("OBW", "%.3f", r.bw); res("OBW_CENTRE", "%.3f", r.centre); res("OBW_TOTAL", "%.4f", lvl(r.total));
+        mline(C_DIM, "error %s  total %s", b3, lvs(r.total, 2, 0));
+        res("OBW", "%.3f", r.bw); res("OBW_CENTRE", "%.3f", r.centre); res("OBW_TOTAL", "%s", lvn(r.total));
         break;
     }
     case MS_XDB: {
@@ -856,7 +883,7 @@ static void measure(void)
             snprintf(k, sizeof k, "ACPR_L%d", i); res(k, "%s", lo);
             snprintf(k, sizeof k, "ACPR_U%d", i); res(k, "%s", hi);
         }
-        res("ACPR_MAIN", "%.4f", lvl(r.main));
+        res("ACPR_MAIN", "%s", lvn(r.main));
         if (C[c].info.rbw > 0.04 * S.chbw) mline(C_WARN, "RBW above 4 %% of the channel: too wide");
         if (S.center + S.acsp + S.acbw / 2 > V.fmax_ok) mline(C_WARN, "a channel is above the nominal bandwidth");
         break;
@@ -865,9 +892,11 @@ static void measure(void)
         spm_harm_t r;
         if (spm_harmonics(&s, 0, 20, &r)) { mline(C_WARN, "Harmonics: no fundamental"); break; }
         fmt_f(b1, sizeof b1, r.f[1]);
-        mline(C_TXT, "H1 %s %.2f %s", b1, lvl(r.p[1]), u);
-        mline(C_GOOD, "THD %.3f %% (%.1f dB)  THD+N %.3f %%", 100 * sqrt(r.thd), 10 * log10(r.thd + 1e-30),
-              100 * sqrt(r.thdn));
+        mline(C_TXT, "H1 %s %s", b1, lvs(r.p[1], 2, 0));
+        if (r.nvalid > 0)
+            mline(C_GOOD, "THD %.3f %% (%.1f dB)  THD+N %.3f %%", 100 * sqrt(r.thd), 10 * log10(r.thd + 1e-30),
+                  100 * sqrt(r.thdn));
+        else mline(C_GOOD, "THD: no harmonic in range  THD+N %.3f %%", 100 * sqrt(r.thdn));
         char l[72] = "";
         int shown = 0, lines = 0;
         for (int h = 2; h <= r.n && lines < 6; h++) {
@@ -881,7 +910,8 @@ static void measure(void)
             fmt_fs(b2, sizeof b2, V.fmax_ok);
             mline(C_WARN, "H%d+ above %s: not measured", r.nvalid + 2, b2);
         }
-        res("H1_F", "%.6f", r.f[1]); res("THD", "%.6g", sqrt(r.thd)); res("THDN", "%.6g", sqrt(r.thdn));
+        res("H1_F", "%.6f", r.f[1]); if (r.nvalid > 0) res("THD", "%.6g", sqrt(r.thd));
+        res("THDN", "%.6g", sqrt(r.thdn));
         for (int h = 2; h <= r.n; h++) if (r.valid[h]) { char k[8]; snprintf(k, sizeof k, "H%d", h); res(k, "%.2f", 10 * log10(r.p[h] / r.p[1])); }
         break;
     }
@@ -890,9 +920,9 @@ static void measure(void)
         if (spm_noise(&s, 0, &r)) { mline(C_WARN, "Noise: no signal"); break; }
         mline(C_TXT, "SNR %.1f  SINAD %.1f dB", r.snr, r.sinad);
         mline(C_GOOD, "SFDR %.1f dBc  ENOB %.2f", r.sfdr, r.enob);
-        mline(C_TXT, "THD %.1f dB  floor %.1f %s/Hz", r.thd, lvl(r.floor_psd), u);
+        mline(C_TXT, "THD %.1f dB  floor %s", r.thd, lvs(r.floor_psd, 1, 1));
         res("SNR", "%.2f", r.snr); res("SINAD", "%.2f", r.sinad); res("SFDR", "%.2f", r.sfdr);
-        res("ENOB", "%.3f", r.enob); res("NOISE_PSD", "%.4f", lvl(r.floor_psd));
+        res("ENOB", "%.3f", r.enob); res("NOISE_PSD", "%s", lvn(r.floor_psd));
         break;
     }
     case MS_IMD: {
@@ -901,11 +931,11 @@ static void measure(void)
         fmt_fs(b1, sizeof b1, r.f1); fmt_fs(b2, sizeof b2, r.f2);
         mline(C_TXT, "Tones %s, %s", b1, b2);
         mline(C_GOOD, "IMD3 %.1f dBc  IMD2 %.1f dBc", r.imd3_dbc, r.imd2_dbc);
-        mline(C_TXT, "OIP3 %.2f %s (estimate)", lvl(r.oip3_v2), u);
+        mline(C_TXT, "OIP3 %s (estimate)", lvs(r.oip3_v2, 2, 0));
         if (!isnan(g_baseline_imd3))
             mline(r.imd3_dbc > g_baseline_imd3 + 6 ? C_TXT : C_WARN, "analyzer baseline IMD3 %.1f dBc", g_baseline_imd3);
         else mline(C_DIM, "no analyzer baseline (Measure > Baseline)");
-        res("IMD3", "%.2f", r.imd3_dbc); res("IMD2", "%.2f", r.imd2_dbc); res("OIP3", "%.3f", lvl(r.oip3_v2));
+        res("IMD3", "%.2f", r.imd3_dbc); res("IMD2", "%.2f", r.imd2_dbc); res("OIP3", "%s", lvn(r.oip3_v2));
         break;
     }
     case MS_PN: {
@@ -926,15 +956,15 @@ static void measure(void)
         spm_peak_t list[16];
         double th = spu_to_v2(S.unit, S.thresh - S.offset, S.rref, fs2);
         int np = spm_peaks(&s, fa > dc ? fa : dc, fb, th, S.excursion, list, 16);
-        mline(C_TXT, "Spurs above %.0f %s: %d", S.thresh, u, np);
+        mline(C_TXT, "Spurs above %s: %d", lvs(th, 0, 0), np);
         V.npeaks = 0;
         for (int i = 0; i < np && i < 8; i++) {
             fmt_f(b1, sizeof b1, list[i].f);
             int internal = 0;
             for (int j = 0; j < g_nspurs; j++) if (fabs(g_spurs[j] - list[i].f) < 3 * s.df) internal = 1;
-            snprintf(V.peaks[V.npeaks++], sizeof V.peaks[0], "%s %.1f %s %.1f dBc%s", b1, lvl(list[i].p), u,
+            snprintf(V.peaks[V.npeaks++], sizeof V.peaks[0], "%s %s %.1f dBc%s", b1, lvs(list[i].p, 1, 0),
                      10 * log10(list[i].p / list[0].p), internal ? " int" : "");
-            char k[16]; snprintf(k, sizeof k, "SPUR%d", i); res(k, "%.3f,%.2f", list[i].f, lvl(list[i].p));
+            char k[16]; snprintf(k, sizeof k, "SPUR%d", i); res(k, "%.3f,%s", list[i].f, lvn(list[i].p));
         }
         break;
     }
@@ -1006,7 +1036,11 @@ static void wf_density(void)
     if (!S.wf_pause) {
         if (!V.wf) V.wf = calloc((size_t)SPEC_WF_ROWS * SPEC_NPTS, 1);
         if (V.wf) {
-            if (V.wf_npts != V.npts) { V.wf_n = 0; V.wf_npts = V.npts; }
+            /* every row is drawn over one frequency axis: rows of another range would lie */
+            static double f_lo, f_hi;
+            static int lin = -1;
+            if (V.wf_npts != V.npts || f_lo != V.f_lo || f_hi != V.f_hi || lin != spu_is_log(S.unit)) V.wf_n = 0;
+            V.wf_npts = V.npts; f_lo = V.f_lo; f_hi = V.f_hi; lin = spu_is_log(S.unit);
             int64_t prev = V.wf_n ? V.wf_t[V.wf_head] : 0;
             /* a gap: the time since the last row is well over the usual
              * (a pause: stopped, frozen, settings changed); the captures
@@ -1018,10 +1052,10 @@ static void wf_density(void)
             for (int r = 0; r < S.wf_rows; r++) {
                 V.wf_head = (V.wf_head + 1) % SPEC_WF_ROWS;
                 uint8_t *row = V.wf + (size_t)V.wf_head * SPEC_NPTS;
-                float base = (float)(S.ref - 127.5);
+                float base = (float)(sui_wf_top(&S) - 127.5);
                 V.wf_base[V.wf_head] = base;
                 for (int i = 0; i < V.npts; i++) {
-                    double q = (lvl(hi[i]) - base) * 2;
+                    double q = (sui_wf_level(&S, hi[i]) - base) * 2;
                     row[i] = (uint8_t)(q < 0 ? 0 : q > 255 ? 255 : lrint(q));
                 }
                 V.wf_t[V.wf_head] = A.t_us;
@@ -1122,9 +1156,9 @@ static void zero_span(void)
     fmt_fs(b1, sizeof b1, rbw);
     mline(C_TXT, "Zero span (software, one record)");
     mline(C_DIM, "RBW %s  %.3g s", b1, k * dt);
-    mline(C_GOOD, "peak %.2f  avg %.2f %s", lvl(mx), lvl(sum / k), unit_name());
+    mline(C_GOOD, "peak %s  avg %s", lvs(mx, 2, 0), lvs(sum / k, 2, 0));
     if (edges >= 2 && on_t > 0) {
-        mline(C_TXT, "on %.2f %s  duty %.1f %%", lvl(sum_on / (on_t / dt)), unit_name(), 100 * on_t / (k * dt));
+        mline(C_TXT, "on %s  duty %.1f %%", lvs(sum_on / (on_t / dt), 2, 0), 100 * on_t / (k * dt));
         if (rises >= 2) mline(C_TXT, "PRF %.4g Hz", (rises - 1) / ((last_rise - first_rise) * dt));
     }
 }
@@ -1251,14 +1285,15 @@ static void vsa_update(int fresh)
     V.vsa_ok = V.vsa_sync = 0;
     char b1[24];
     fmt_fs(b1, sizeof b1, A.fs);
+    b1[strcspn(b1, "H")] = 0;                        /* "500 M", for Sa/s */
     if (!C[c].on) { snprintf(V.vsa_why, sizeof V.vsa_why, "CH%d is off", c + 1); return; }
     if (A.fs < 4 * S.vrate) {
-        snprintf(V.vsa_why, sizeof V.vsa_why, "%sa/s is under 4 samples a symbol: a faster time base", b1);
+        snprintf(V.vsa_why, sizeof V.vsa_why, "%sSa/s is under 4 samples a symbol: use a faster time base", b1);
         return;
     }
     if (nsym < 100) {
-        snprintf(V.vsa_why, sizeof V.vsa_why, "the capture holds %.0f symbols (%d samples at %sa/s): 100 needed; "
-                 "a slower time base or a longer record", nsym, n, b1);
+        snprintf(V.vsa_why, sizeof V.vsa_why, "%.0f symbols in the capture, 100 needed: use a slower time base or a longer record",
+                 nsym);
         return;
     }
     svsa_cfg_t cfg = { .fmt = S.vfmt, .fs = A.fs, .fc = S.vfc, .rsym = S.vrate, .alpha = S.valpha,
@@ -1346,7 +1381,7 @@ static void write_last(void)
     fprintf(f, "CLIPPED=%d\nRUNNING=%d\nFROZEN=%d\nUNIT=%s\nCAL=%d\nCAL_OK=%d\nLIMIT_FAIL=%d\nLIMIT_FAILS=%d\nSPECTRA=%u\n",
             V.clip, A.running, g_frozen, unit_name(), S.cal, g_cal_ok, V.lim_fail, V.lim_fails, g_spectra);
     for (int m = 0; m < SPEC_MARKERS; m++)
-        if (V.mk[m].on) fprintf(f, "MK%d=%.6f,%.4f\n", m + 1, V.mk[m].f, lvl(V.mk[m].v));
+        if (V.mk[m].on) fprintf(f, "MK%d=%.6f,%s\n", m + 1, V.mk[m].f, lvn(V.mk[m].v));
     fputs(g_res, f);
     fprintf(f, "APP=%s\nFRAME_MS=%.2f\nREC_S=%.6g\nDUTY=%.6g\n", SPEC_APP_NAMES[S.app], A.frame_ms, A.rec_s, A.duty);
     if (S.app == APP_EMI)
@@ -1431,9 +1466,22 @@ static void state_write(void)
     spec_save(&S, SPEC_STATE);
 }
 
-static void app_enter(int old)
+/* 10 dBm, or the same level in the unit in use */
+static void ref_usual(void)
 {
-    if (old == APP_TG && g_tg.running) stg_stop(&g_tg, &A);
+    S.ref = S.unit == SU_DBFS ? 0 : S.unit == SU_DBM ? 10 : ref_over(0.99 * spu_to_v2(SU_DBM, 10, S.rref, 1));
+}
+
+static void app_enter(const spec_set_t *old)
+{
+    /* the generator and EMI screens have their own scale: the spectrum's comes back after them */
+    static struct { int have, unit; double ref, dbdiv; } sp;
+    if (old->app == APP_SPEC) { sp.have = 1; sp.unit = old->unit; sp.ref = old->ref; sp.dbdiv = old->dbdiv; }
+    else if (S.app == APP_SPEC && S.unit == old->unit && S.ref == old->ref && S.dbdiv == old->dbdiv) {   /* not a preset's own */
+        if (sp.have) { S.unit = sp.unit; S.ref = sp.ref; S.dbdiv = sp.dbdiv; }
+        else if (old->app == APP_TG) ref_usual();
+    }
+    if (old->app == APP_TG && g_tg.running) stg_stop(&g_tg, &A);
     if (S.app == APP_EMI) {
         /* dBuV, the band's range; 100 dBuV at the top */
         S.unit = SU_DBUV; S.ref = 100; S.dbdiv = 10; S.trace[0] = TM_WRITE;
@@ -1462,7 +1510,7 @@ static void reload_state(void)
     if (old.cal != S.cal || strcmp(old.calname, S.calname) || old.limit != S.limit) load_aux();
     if (old.span != S.span || old.center != S.center || old.ref != S.ref || old.dbdiv != S.dbdiv ||
         old.view != S.view || old.emi != S.emi || old.app != S.app) traces_reset();
-    if (old.app != S.app) app_enter(old.app);
+    if (old.app != S.app) app_enter(&old);
 }
 
 /* the time base for a span: the slowest of phoenix's 1-2-5 steps whose
@@ -1501,6 +1549,13 @@ static double step125(double v, int up)
     return 0.5 * e;
 }
 
+/* volts and watts have no dB/div: both knobs move the top, 1 uV (W) to 200 */
+static double ref_step(int up)
+{
+    double r = step125(S.ref > 0 ? S.ref : 1, up);
+    return r < 1e-6 ? 1e-6 : r > 200 ? 200 : r;
+}
+
 static void clamp_freq(void)
 {
     double top = A.fs > 0 ? A.fs / 2 : 500e6;
@@ -1514,7 +1569,9 @@ static void key(int code, int value)
 {
     int m = S.mkr - 1;
     double div = (V.f_hi - V.f_lo) / 10;
+    int lin = S.app == APP_SPEC && !spu_is_log(S.unit);
     if (code >= 29 && code <= 36 && value != 1) return;   /* presses: act on the press only */
+    if (code >= 37 && value != 0) return;                 /* a detent: the panel sends only a 0, the web page a 1 first */
     if (code == 19 && value != 1) return;
     if (S.app == APP_EMI && (code == 43 || code == 44)) {                     /* level: the signal */
         if (V.nemi) V.emi_sel = (V.emi_sel + (code == 43 ? 1 : V.nemi - 1)) % V.nemi;
@@ -1530,16 +1587,18 @@ static void key(int code, int value)
     case 41: S.center += div > 0 ? div / 5 : 1e3; break;                     /* hpos+ */
     case 42: S.center -= div > 0 ? div / 5 : 1e3; break;
     case 31: if (V.mk[m].on) S.center = S.mk_f[m]; else { peak_to(m, 0, 0); S.center = S.mk_f[m]; } break;
-    case 47: case 49: S.dbdiv = S.dbdiv >= 20 ? 20 : step125(S.dbdiv, 1); break;   /* chNscale+ */
-    case 48: case 50: S.dbdiv = S.dbdiv <= 1 ? 1 : step125(S.dbdiv, 0); break;
-    case 37: case 39: S.ref += S.dbdiv >= 5 ? 5 : 1; break;                      /* chNpos+ */
-    case 38: case 40: S.ref -= S.dbdiv >= 5 ? 5 : 1; break;
+    case 47: case 49:                                                            /* chNscale+ */
+        if (lin) S.ref = ref_step(1); else S.dbdiv = S.dbdiv >= 20 ? 20 : step125(S.dbdiv, 1);
+        break;
+    case 48: case 50: if (lin) S.ref = ref_step(0); else S.dbdiv = S.dbdiv <= 1 ? 1 : step125(S.dbdiv, 0); break;
+    case 37: case 39: S.ref = lin ? ref_step(1) : S.ref + (S.dbdiv >= 5 ? 5 : 1); break;      /* chNpos+ */
+    case 38: case 40: S.ref = lin ? ref_step(0) : S.ref - (S.dbdiv >= 5 ? 5 : 1); break;
     case 29: {                                                                   /* ch1pos push: peak to ref */
-        if (V.mk[m].on) S.ref = ceil(lvl(V.mk[m].v));
-        else { peak_to(m, 0, 0); S.ref = ceil(lvl(trace_at(S.mk_trace[m] - 1, S.mk_f[m]))); }
+        if (V.mk[m].on) S.ref = ref_over(V.mk[m].v);
+        else { peak_to(m, 0, 0); S.ref = ref_over(trace_at(S.mk_trace[m] - 1, S.mk_f[m])); }
         break;
     }
-    case 30: S.ref = 10; S.dbdiv = 10; break;
+    case 30: ref_usual(); S.dbdiv = 10; break;
     case 35: case 34: break;
     case 43: case 44: {                                                          /* level: the marker */
         if (S.mk_mode[m] == MK_OFF) { S.mk_mode[m] = MK_NORMAL; S.mk_f[m] = S.center; }
@@ -1558,7 +1617,7 @@ static void key(int code, int value)
             S.span = step125(f / 5 > 1e3 ? f / 5 : 1e3, 1);
             if (S.center - S.span / 2 < 0) S.center = S.span / 2;
             double v = trace_at(S.mk_trace[m] - 1, f);
-            if (v > 0) S.ref = ceil(lvl(v) / 5) * 5 + 5;
+            if (v > 0) S.ref = spu_is_log(S.unit) ? ceil(lvl(v) / 5) * 5 + 5 : ref_over(v);
         }
         toast("Auto tune: %.4g MHz", S.center / 1e6);
         break;
@@ -1583,7 +1642,7 @@ static void act(const char *line)
     else if (!strcmp(a, "next-right")) peak_to(m, S.mk_f[m], 1);
     else if (!strcmp(a, "min")) peak_to(m, 0, 3);
     else if (!strcmp(a, "mkr-center")) { if (S.mk_mode[m]) S.center = S.mk_f[m]; }
-    else if (!strcmp(a, "mkr-ref")) { if (S.mk_mode[m]) S.ref = ceil(lvl(V.mk[m].v)); }
+    else if (!strcmp(a, "mkr-ref")) { if (S.mk_mode[m]) S.ref = ref_over(V.mk[m].v); }
     else if (!strcmp(a, "mkr-span")) {                       /* the span between the marker and its reference */
         int r = S.mk_ref[m] - 1;
         if (S.mk_mode[m] && S.mk_mode[r] && r != m) { S.center = (S.mk_f[m] + S.mk_f[r]) / 2; S.span = fabs(S.mk_f[m] - S.mk_f[r]) * 1.2; }
@@ -1736,7 +1795,7 @@ static void act(const char *line)
     else if (!strcmp(a, "emi-next")) { if (V.nemi) V.emi_sel = (V.emi_sel + 1) % V.nemi; }
     else if (!strcmp(a, "emi-prev")) { if (V.nemi) V.emi_sel = (V.emi_sel + V.nemi - 1) % V.nemi; }
     else if (!strcmp(a, "tg-start") || !strcmp(a, "tg-stop") || !strcmp(a, "tg-norm") || !strcmp(a, "tg-norm-clear")) {
-        if (S.app != APP_TG) { S.app = APP_TG; app_enter(APP_SPEC); }
+        if (S.app != APP_TG) { spec_set_t old = S; S.app = APP_TG; app_enter(&old); }
         if (!strcmp(a, "tg-start")) {
             if (stg_start(&g_tg, &S, &A, err, sizeof err)) toast("Tracking generator: %s", err);
             else toast("Tracking generator: sweeping %d points", g_tg.n);

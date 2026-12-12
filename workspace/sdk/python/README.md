@@ -100,6 +100,23 @@ c.save_bin("spi.bin")                       # one byte a sample, D0 = bit 0
 level, several at once separated by commas. A trigger that does not come within `wait`
 seconds raises `ScopeError` with status 504.
 
+The scope's spectrum analyzer, when the experimental feature `SPECTRUM` is on
+([SPECTRUM_SCPI.md](../../../docs/SPECTRUM_SCPI.md) lists the settings and actions):
+
+```python
+s.spectrum_set(MODE="ch1", CENTER=10e6, SPAN=2e6, UNIT="dBuV")   # MODE="off" turns it off
+time.sleep(3)                               # a new range needs a new capture
+t = s.spectrum_trace()                      # the traces on the scope's screen
+f, level = t.peak()                         # the highest point of trace 1
+t.to_csv("spectrum.csv")                    # frequency and every row that is on
+s.spectrum_do("peak")                       # the active marker to the highest peak
+print(s.spectrum_status()["last"]["MK1"])   # "frequency,level"
+```
+
+A trace has one point per pixel of the scope's graph, so `peak()` is exact to one point;
+the marker is interpolated between the FFT's bins. Without a running analyzer
+`spectrum_trace` raises `ScopeError` 404.
+
 An error answer raises `ScopeError`. Its `status` attribute holds the HTTP status and its
 `message` attribute holds the scope's text.
 
@@ -137,6 +154,9 @@ dsomod_web.py SCOPE arb read 2 arb2.csv
 dsomod_web.py SCOPE arb write 2 wave.csv --name "my wave"
 dsomod_web.py SCOPE la                        the logic analyzer
 dsomod_web.py SCOPE la capture -r 4M -n 2M -t 7f -o spi.sr
+dsomod_web.py SCOPE spectrum                  the spectrum analyzer's settings and results
+dsomod_web.py SCOPE spectrum set MODE ch1 CENTER 10M SPAN 2M
+dsomod_web.py SCOPE spectrum trace spec.csv   its traces as CSV
 ```
 
 ## Examples

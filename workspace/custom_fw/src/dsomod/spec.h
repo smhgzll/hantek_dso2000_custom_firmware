@@ -229,6 +229,8 @@ void sui_free(void);
 void sui_theme(void);                   /* re-read the theme's colours */
 void sui_layout(spec_view_t *v, const spec_set_t *s, int w, int h);
 void sui_render(const spec_view_t *v, const spec_set_t *s, uint16_t *out565);
+double sui_wf_level(const spec_set_t *s, double v2);   /* the waterfall's level: always dB, 10 log10 V^2 for volts and watts */
+double sui_wf_top(const spec_set_t *s);                /* and the reference in it */
 double sui_level(const spec_set_t *s, double v2);   /* V^2 -> the display unit (+offset) */
 double sui_v2(const spec_set_t *s, double level);   /* the display unit -> V^2 */
 uint32_t sui_color(int which);          /* the theme's colour (TC_*), 0xRRGGBB as the panel shows it */

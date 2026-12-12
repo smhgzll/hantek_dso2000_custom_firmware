@@ -28,6 +28,7 @@ As a command line tool:
     dsomod_web.py HOST key NAME [-n N]
     dsomod_web.py HOST arb status | read N FILE.csv | write N FILE.csv [--name NAME]
     dsomod_web.py HOST la [capture -r 1M -n 100k -t 0r -o FILE.sr|.bin]
+    dsomod_web.py HOST spectrum [set KEY VALUE ... | do ACTION | trace [FILE.csv]]
 
 HTTPS (when the scope has it on, docs/WEB_API.md#https): give the host as
 "https://192.168.1.50" and the certificate's SHA-256 fingerprint (dsomod web
@@ -166,6 +167,62 @@ class Wave:
             f.write(",".join(head) + "\n")
             for row in zip(*cols):
                 f.write(",".join("%.9g" % x for x in row) + "\n")
+        finally:
+            if f is not path_or_file:
+                f.close()
+
+
+SPEC_UNITS = ["dBm", "dBV", "dBmV", "dBuV", "dBFS", "Vrms", "W"]
+SPEC_APPS = ["spectrum", "tg", "emi", "vsa"]
+
+
+class SpectrumTrace:
+    """The spectrum analyzer's traces, as GET /api/spec/trace answers them ("DSPT").
+
+    f_lo, f_hi   the range shown (Hz); f_max: up to where the levels are specified
+                 (the scope's bandwidth)
+    unit         "dBm", "dBV", ... (SPEC_UNITS); ref: the top of the graph, db_div
+    rows         {name: [level, ...]}: "trace1".."trace4" that are on, "reference",
+                 "upper_limit", "lower_limit"; None where there is no value
+    time         when the scope computed it (s since 1970, the scope's clock)
+    stopped, synthetic, limit_failed   flags
+    """
+
+    ROWS = ("trace1", "trace2", "trace3", "trace4", "reference", "upper_limit", "lower_limit")
+
+    def __init__(self, data):
+        if len(data) < 64 or data[:4] != b"DSPT":
+            raise ValueError("not a DSPT answer")
+        (_, self.version, self.n, flags, self.f_lo, self.f_hi, self.f_max, self.ref, self.db_div,
+         unit, app, self.time) = struct.unpack_from("<4sIIIdddffiiq", data, 0)
+        self.unit = SPEC_UNITS[unit]
+        self.app = SPEC_APPS[app]
+        self.extended, self.stopped, self.synthetic, self.limit_failed = (bool(flags >> b & 1) for b in (7, 8, 9, 10))
+        self.rows = {}
+        p = 64
+        for b, name in enumerate(self.ROWS):
+            if flags >> b & 1:
+                self.rows[name] = [None if x != x else x for x in struct.unpack_from("<%df" % self.n, data, p)]
+                p += 4 * self.n
+
+    def freqs(self):
+        """The frequency of each point (Hz): the middle of its slice of the range."""
+        step = (self.f_hi - self.f_lo) / self.n
+        return [self.f_lo + (i + 0.5) * step for i in range(self.n)]
+
+    def peak(self, row="trace1", above=0.0):
+        """(frequency, level) of the highest point of a row, above a frequency."""
+        best = max(((v, f) for f, v in zip(self.freqs(), self.rows[row]) if v is not None and f >= above),
+                   default=None)
+        return None if best is None else (best[1], best[0])
+
+    def to_csv(self, path_or_file):
+        """frequency_hz and the level of each row that is on."""
+        f = open(path_or_file, "w") if isinstance(path_or_file, str) else path_or_file
+        try:
+            f.write("frequency_hz," + ",".join("%s_%s" % (k, self.unit) for k in self.rows) + "\n")
+            for row in zip(self.freqs(), *self.rows.values()):
+                f.write("%.3f," % row[0] + ",".join("" if v is None else "%.7g" % v for v in row[1:]) + "\n")
         finally:
             if f is not path_or_file:
                 f.close()
@@ -634,6 +691,33 @@ class Scope:
         return Logic(data, h.get("X-LA-Device", ""), int(h.get("X-LA-Ms") or 0), h.get("X-LA-Note", ""))
 
 
+    # --------------------------------------------------- spectrum analyzer
+    def spectrum_status(self):
+        """The spectrum analyzer: "feature" and "busy" (1: on, running),
+        "settings" {KEY: text}, "keys" (each setting's type, range or names) and
+        "last", the newest results (STATUS, PEAK, RBW, MK1 "Hz,level", ...)."""
+        return json.loads(self.get("/api/spec"))
+
+    def spectrum_set(self, **settings):
+        """Settings by their names, such as spectrum_set(MODE="ch1", CENTER=10e6,
+        SPAN=1e6, UNIT="dBuV"). MODE turns the analyzer on and off: while it is on
+        the scope's screen shows it. docs/SPECTRUM_SCPI.md lists the keys."""
+        for k, v in settings.items():
+            if isinstance(v, bool):
+                v = int(v)
+            self.post("/api/spec", {"key": k, "value": "%.10g" % v if isinstance(v, float) else v})
+
+    def spectrum_do(self, action):
+        """An action: "peak", "next", "mkr-center", "autorange", "freeze",
+        "clear", "tg-start", "vsa", ... (docs/SPECTRUM_SCPI.md)."""
+        self.post("/api/spec", {"key": "do", "value": action})
+
+    def spectrum_trace(self):
+        """The traces on the analyzer's screen (SpectrumTrace). ScopeError 404:
+        the analyzer is off or has not finished its first picture."""
+        return SpectrumTrace(self.get("/api/spec/trace"))
+
+
 # ------------------------------------------------------------------ CLI
 def _csv_values(path):
     import re
@@ -683,6 +767,9 @@ def main(argv=None):
     la.add_argument("-p", "--pre", type=int, default=10, help="%% before the trigger (default 10)")
     la.add_argument("-w", "--wait", type=int, default=10, help="s to wait for the trigger (default 10)")
     la.add_argument("-o", "--out", help=".sr (sigrok session) or raw bytes")
+    y = sub.add_parser("spectrum", help="the scope's spectrum analyzer")
+    y.add_argument("what", nargs="?", default="status", choices=("status", "set", "do", "trace"))
+    y.add_argument("arg", nargs="*", help="set: KEY VALUE ...; do: ACTION; trace: FILE.csv")
     o = p.parse_args(argv)
     if o.cmd == "fingerprint":
         u = urllib.parse.urlsplit(o.host if "://" in o.host else "https://" + o.host)
@@ -749,6 +836,33 @@ def main(argv=None):
                 for ch in range(8):
                     lv, e = c.edges(ch)
                     print("D%d: starts %d, %d edges" % (ch, lv, len(e)))
+        elif o.cmd == "spectrum":
+            if o.what == "set":
+                if not o.arg or len(o.arg) % 2:
+                    p.error("spectrum set KEY VALUE ...")
+                for i in range(0, len(o.arg), 2):
+                    sc.spectrum_set(**{o.arg[i]: o.arg[i + 1]})
+            elif o.what == "do":
+                sc.spectrum_do(" ".join(o.arg) or p.error("spectrum do ACTION"))
+            elif o.what == "trace":
+                t = sc.spectrum_trace()
+                if o.arg:
+                    t.to_csv(o.arg[0])
+                pk = t.peak() if "trace1" in t.rows else None
+                print("%d points, %.9g to %.9g Hz, %s%s%s" % (t.n, t.f_lo, t.f_hi, ", ".join(t.rows),
+                      "; peak %.4g %s at %.7g Hz" % (pk[1], t.unit, pk[0]) if pk else "",
+                      "; " + o.arg[0] if o.arg else ""))
+            else:
+                st = sc.spectrum_status()
+                if not st["feature"]:
+                    print("the SPECTRUM feature is off")
+                for k in st["keys"]:
+                    v = st["settings"].get(k["key"], "")
+                    if "names" in k and v.isdigit() and int(v) < len(k["names"]):
+                        v = k["names"][int(v)]
+                    print("%-10s %s" % (k["key"], v))
+                for k, v in st["last"].items():
+                    print("%s=%s" % (k, v))
     except ScopeError as e:
         print("dsomod_web: " + str(e), file=sys.stderr)
         return 1

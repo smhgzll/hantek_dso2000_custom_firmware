@@ -249,6 +249,9 @@ The stock kernel has no TCP/IP, so networking needs `dso3kb_dsomod_kernel_net.up
   - **Analyzer** (0.8.0): the record in the browser, zoom to single samples, cursors,
     FFT with a waterfall, virtual channels (`CH1*CH2`, `integ(CH1)`, ...), CSV and a
     report ([docs/WEB_ANALYZER.md](docs/WEB_ANALYZER.md));
+  - **Spectrum** (0.10.0): the scope's own spectrum analyzer, when that experimental
+    feature is on: settings, markers, waterfall, results
+    ([docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md#the-web-pages-spectrum-tab));
   - **Arb** (0.8.0, D models): draw or edit the generator's arbitrary waveforms and write
     them to ARB1–ARB4 ([docs/AWG.md](docs/AWG.md#web-editor));
   - **Logic** (0.8.0): capture with the USB logic analyzer, decode UART, I2C and SPI in the

@@ -223,6 +223,35 @@ static int screen_set(spec_set_t *s, const char *v)
     return 0;
 }
 
+/* another unit: the reference, the peak threshold and the trigger level stay
+ * the same level, 100 dBuV = 0.1 Vrms. How many volts 0 dBFS is, is not known
+ * here (the V/div): to and from dBFS they start at usual values. */
+static double level_in(double l, int from, int to, double offset, double rref)
+{
+    l = spu_from_v2(to, spu_to_v2(from, l - (spu_is_log(from) ? offset : 0), rref, 1), rref, 1);
+    if (!spu_is_log(to)) {                                   /* four digits are enough to read */
+        double q = l > 0 ? pow(10, 3 - floor(log10(l))) : 1;
+        return round(l * q) / q;
+    }
+    l = round((l + offset) * 100) / 100;
+    return l < -300 ? -300 : l;
+}
+
+static void unit_set(spec_set_t *s, int unit)
+{
+    int old = s->unit;
+    if (unit == old) return;
+    s->unit = unit;
+    double *lv[3] = { &s->ref, &s->thresh, &s->trig_lvl };
+    static const double dbm[3] = { 10, -80, 0 }, dbfs[3] = { 0, -80, -20 };
+    for (int i = 0; i < 3; i++) {
+        int usual = old == SU_DBFS || (!spu_is_log(old) && *lv[i] <= 0);      /* no volts below 0 */
+        if (unit == SU_DBFS) *lv[i] = dbfs[i];
+        else *lv[i] = level_in(usual ? dbm[i] : *lv[i], usual ? SU_DBM : old, unit, usual ? 0 : s->offset, s->rref);
+    }
+    s->ref = s->ref > 200 ? 200 : s->ref < -200 ? -200 : s->ref;       /* the limits of REF in KEYS */
+}
+
 /* these two turn the analyzer on and off */
 static int is_switch(const char *key) { return !strcasecmp(key, "MODE") || !strcasecmp(key, "SCREEN"); }
 
@@ -232,6 +261,14 @@ int spec_set_key(spec_set_t *s, const char *key, const char *val)
     if (!k) return strcasecmp(key, "SCREEN") ? -1 : screen_set(s, val);
     char *base = (char *)s + k->off;
     while (*val == ' ') val++;
+    if (!strcmp(k->key, "UNIT")) {
+        double d;
+        int u = -1;
+        for (int i = 0; i < k->nn; i++) if (!strcasecmp(val, k->names[i])) u = i;
+        if (u < 0 && (parse_num(val, &d) || d < 0 || d >= SU_N)) return -2;
+        unit_set(s, u < 0 ? (int)lround(d) : u);
+        return 0;
+    }
     if (k->type == 's') {
         size_t n = (size_t)k->hi;
         for (const char *p = val; *p; p++) if (*p == '/' || *p == '\n' || *p == '"') return -2;

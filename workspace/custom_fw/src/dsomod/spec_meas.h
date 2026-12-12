@@ -4,6 +4,7 @@
  * Definitions and limits: docs/FFT_ENGINE.md, "Measurements".
  */
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct {
@@ -101,6 +102,9 @@ extern const char *const SU_NAMES[SU_N];       /* "dBm", "dBV", ... */
  * full-scale sine for dBFS. Logarithmic units below 1e-30 V^2 give -300. */
 double spu_from_v2(int unit, double v2, double r_ref, double v2_fs);
 double spu_to_v2(int unit, double val, double r_ref, double v2_fs);
+/* a level of that unit as text: "-12.34 dBm" (dec decimals), "70.71 mVrms";
+ * per_hz: a density, "-120.00 dBm/Hz", "1.2 uV/rtHz" (the root of V^2/Hz) */
+const char *spu_text(char *b, size_t n, int unit, double level, int dec, int per_hz);
 static inline int spu_is_log(int unit) { return unit != SU_VRMS && unit != SU_WATT; }
 
 /* ---------------------------------------------------------------- alias / spur classes */

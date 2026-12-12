@@ -118,6 +118,10 @@ SciPy by `make test-spectrum` (`tests/spectrum`).
 * Units: dBm and W need a reference resistance (`RREF`, 50 Ω). The scope's input is
   1 MΩ, so the footer asks for a 50 Ω feed-through. dBV, dBmV, dBµV, Vrms and dBFS do not
   need one. dBFS is relative to a full-scale sine (±127 codes).
+* Another unit converts the reference level, the peak threshold and the trigger level, so
+  the picture stays where it is. How many volts 0 dBFS is depends on the V/div, so to and
+  from dBFS they start at their usual values instead. V rms and W are drawn linearly, from
+  0 to the reference; their waterfall is still in dB, from the reference down.
 * VBW is a video average (an exponential average of the display trace), labelled
   "(averaging)". It is not an analog video filter.
 
@@ -167,7 +171,8 @@ highest hue and then raised to the power 10^((50 − NL)/50), so 50 is linear.
 is on the left, with the dB scale on the right of the graph.
 
 **Waterfall** (priority 2). Each spectrum becomes one row of display points in 0.5 dB
-steps (`uint8`), relative to the row's own base level (the reference level − 63.75 dB).
+steps (`uint8`), relative to the row's own base level (the reference level − 127.5 dB). A
+change of the frequency range starts it again: all rows share one frequency axis.
 Each row stores its capture's time. When captures were missed, or the time since the last
 row is over 1.5 frame times, the row is marked with a gap line. The top 36 % of the area
 shows the current spectrum, the rest the rows with time labels and a colour bar. The time
@@ -304,7 +309,7 @@ program, so this checks the arithmetic and the screens, not the scope's analog i
 | Time base knob | span (1-2-5) | phoenix's own (TG: not used) |
 | Time base push | full span | — |
 | Horizontal position | centre | — |
-| CH1/CH2 scale | dB/div | dB/div |
+| CH1/CH2 scale | dB/div; V rms and W: the reference level | dB/div |
 | CH1/CH2 position | reference level | reference level |
 | CH1 position push | peak to the reference level | — |
 | Level knob | the active marker | EMI: the selected signal |
@@ -312,6 +317,33 @@ program, so this checks the arithmetic and the screens, not the scope's analog i
 | Auto | auto tune (the strongest signal) | — |
 
 Every other key, and every menu, stays phoenix's.
+
+## The web page's Spectrum tab
+
+The page's **Spectrum** tab is this same analyzer, not a second one: it reads and writes
+the settings through [`/api/spec`](WEB_API.md#spectrum-analyzer-apispec), so the scope's
+screen and the page always show the same thing. The two lists at the top left turn the
+analyzer on (CH1, CH2, both) and choose the application. If the `SPECTRUM` feature is off,
+the tab offers to turn it on.
+
+* **Spectrum:** the page draws the traces, limit lines and markers itself from the trace
+  file, and a waterfall with one row a second (the scope's own waterfall has a row for every
+  spectrum). Click the graph for the active marker, drag it to move the centre, turn the
+  wheel to zoom, double-click for the whole range. `.csv` saves the traces, `.png` the
+  picture.
+* **Tracking generator, EMI, VSA:** the page shows the scope's screen, with buttons for
+  their actions (Start, Normalise, Next signal, Measure now, ...).
+* **Settings** has every setting of the chosen application, **Results** the markers, the
+  measurement and, for EMI, the table of signals.
+
+While the tab is open and in front, it asks the scope for a trace once a second and for the
+settings every two seconds. In a tab in the background it asks for nothing.
+
+The [Analyzer tab](WEB_ANALYZER.md) is different: it computes a spectrum in the browser from
+one whole record, with more points and without touching the scope's screen.
+
+From Python: `spectrum_status`, `spectrum_set`, `spectrum_do` and `spectrum_trace` in the
+[SDK](../workspace/sdk/python/README.md).
 
 ## Menus
 

@@ -118,8 +118,8 @@ RC), so no figure here describes a real scope's noise, spurs or frequency respon
 
 ## Not done yet
 
-* **Web:** the Spectrum tab in the web page. The `/api/spec` endpoints are there
-  ([WEB_API.md](WEB_API.md#spectrum-analyzer-apispec)).
-* **SDK:** the Python SDK's spectrum calls.
+* **Web:** density, marker tables for other applications and the limit line's editor are not
+  in the page's Spectrum tab. Its waterfall has one row a second, so a short burst between two
+  rows is only on the scope's own waterfall.
 * **Hardware:** a test on a real scope, and the measurements listed in
   [the research page](SPECTRUM_ANALYZER_RESEARCH.md#9-what-must-be-measured-on-a-real-scope).

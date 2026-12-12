@@ -3,6 +3,7 @@
 #include "spec_meas.h"
 #include "sfft.h"
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -424,6 +425,18 @@ double spu_to_v2(int unit, double v, double r, double fs2)
     case SU_WATT: return v * (r > 0 ? r : 50);
     }
     return 0;
+}
+
+const char *spu_text(char *b, size_t n, int unit, double L, int dec, int per_hz)
+{
+    const char *u = per_hz && unit == SU_VRMS ? "V/rtHz" : SU_NAMES[unit], *hz = per_hz && unit != SU_VRMS ? "/Hz" : "";
+    if (spu_is_log(unit)) { snprintf(b, n, "%.*f %s%s", dec, L, u, hz); return b; }
+    static const char *const P[] = { "f", "p", "n", "u", "m", "" };
+    int k = 5;
+    double a = fabs(L);
+    while (k > 0 && a > 0 && a < 0.9995) { a *= 1000; k--; }
+    snprintf(b, n, "%.4g %s%s%s", copysign(a, L), P[k], u, hz);
+    return b;
 }
 
 /* ---------------------------------------------------------------- classes */

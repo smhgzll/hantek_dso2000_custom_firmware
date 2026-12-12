@@ -252,7 +252,9 @@ It answers `{"msg": "..."}`; `400` for another `n`, `409` when a capture runs al
 
 ## Spectrum analyzer: /api/spec
 
-The [spectrum analyzer](SPECTRUM_SCPI.md#web-api) (experimental feature `SPECTRUM`):
+The [spectrum analyzer](SPECTRUM_SCPI.md#web-api) (experimental feature `SPECTRUM`). The
+page's [Spectrum tab](SPECTRUM_ARCHITECTURE.md#the-web-pages-spectrum-tab) and the Python
+SDK use it:
 
 * `GET /api/spec`: JSON with `feature`, `busy`, `settings`, `keys` (each setting's type
   and range or names) and `last` (the job's last results). It answers with the feature
