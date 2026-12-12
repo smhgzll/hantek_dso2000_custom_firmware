@@ -58,6 +58,11 @@ typedef struct HantekFpgaSource {
     double hz;
     double amp;                     /* volts: half the peak to peak; the square's high level */
     double off;                     /* volts, the generator's offset */
+    /* the generator's run mode (W 0x51 bits 0-2, fpga_gen_mode) */
+    enum { HANTEK_GEN_PLAIN, HANTEK_GEN_AM, HANTEK_GEN_FM,
+           HANTEK_GEN_BURST } mode;
+    double mod_hz, mod_base, mod_dev;   /* the gain is base + dev * modulation */
+    double t0, t1;                  /* the burst: from, to (seconds) */
 } HantekFpgaSource;
 
 struct HantekDsoFpgaState {
@@ -85,6 +90,8 @@ struct HantekDsoFpgaState {
     uint32_t gen_to;                    /* "gen-to": 1, 2: a cable from the generator to CH1, CH2 */
     bool gen_on;                        /* the generator now: its output, Hz, V, V */
     double gen_hz, gen_amp, gen_off;
+    double burst_s;                     /* the last burst by hand (W 0x51 bit 6), NAN: none */
+    double mod_at;                      /* trigger search on a modulated signal: done up to */
     uint32_t noise_mlsb;                /* "noise-mlsb": ADC noise, rms, 1/1000 code */
     uint16_t rd_value;                  /* first register of the read */
     uint32_t rd_wide;                   /* R 0x04/0x06: the 32-bit counter read */
@@ -120,6 +127,9 @@ struct HantekDsoFpgaState {
     double wt_resid;                    /* rms difference from a sine, codes */
     float wt[HANTEK_FPGA_WT_LEN];       /* one period, -1..1 */
     float wt_mean;
+    float wt_car[HANTEK_FPGA_WT_LEN / 2];   /* the same 4096 points as two tables, */
+    float wt_mod[HANTEK_FPGA_WT_LEN / 2];   /* carrier and modulation, */
+    double wt_int[HANTEK_FPGA_WT_LEN / 2 + 1];  /* and the modulation's integral */
     float wt_rc[HANTEK_FPGA_WT_LEN];    /* the same through the RC low-pass */
     uint32_t wt_rc_mhz, wt_rc_fc, wt_rc_loads;  /* what wt_rc is for */
     /* the EXT trigger input: edges another device reported (usb-fx2la

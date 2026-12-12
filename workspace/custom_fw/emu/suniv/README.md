@@ -442,7 +442,11 @@ amplitude `sine-mv` (1.5 V), on CH2 a square between 0 V and `square-mv` (2 V), 
   on (0x50 bit 0 clear): the table or sine, its amplitude, and its offset from 0x58
   (`dds-lsb-per-v` per volt around 0x400000: 1 V = 1,000,000, inferred from what phoenix
   writes), and the frequency counter and the trigger follow. Off, the channel has its test
-  signal again.
+  signal again. AM, FM and bursts work as the registers say
+  ([FPGA_INTERFACE.md](../../../../docs/FPGA_INTERFACE.md#modulation-and-burst)): the table's
+  two halves, a burst by hand (`:DDS:BURSt:TRIGger`) and at the edges of EXT. The trigger on
+  such a signal is searched sample by sample, at most 40,000 steps back from now, so it can
+  miss an edge that a real scope would see.
 * A finished capture stays as it was taken: the V/div, coupling, sample period and signal of
   its moment belong to it. Another V/div in STOP does not change the codes phoenix reads.
 * `noise-mlsb`: noise of the converter, in thousandths of a code rms (0: none, an ideal
@@ -494,8 +498,9 @@ the breakpoints and the VM stays in the "debug" state at the next hit: `gdb -bat
 `python3 suniv/check_screens.py INSTANCE [PART ...]` (in `emu/`) puts signals of known
 frequency and height on the inputs, opens dsomod's screens and compares what they say:
 phoenix's own measurements, the spectrum's marker over 8 decades of settings, the peak
-table (Zoom off and on), Harmonics, a square's lines and channel power, a Bode plot of an
-RC, the curve of a diode, Segments, and record reads that are cut off. It shows that the
+table (Zoom off and on), Harmonics, a square's lines and channel power, the generator's
+waves, AM and FM lines, sweep and burst, a Bode plot of an
+RC, the curve of a diode, Segments, and record reads that are cut off or have no record. It shows that the
 arithmetic and the use of phoenix's scale and rate are right. It says nothing about the
 analog input of a real scope. It changes the instance's settings.
 

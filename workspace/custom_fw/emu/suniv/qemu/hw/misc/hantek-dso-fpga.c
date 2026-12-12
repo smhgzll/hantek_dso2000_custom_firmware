@@ -75,7 +75,8 @@
  * on CH1 and, filtered by the RC, on CH2; for a sine the model keeps its
  * analytic sine. 0x58 (32 bits) is the offset: 0x400000 in the middle and
  * "dds-lsb-per-v" per volt (about 1000000 as seen in the emulator), so a
- * calibrated zero shows as a few mV here. No trigger on CH2.
+ * calibrated zero shows as a few mV here. No trigger on CH2. AM, FM and
+ * bursts (W 0x51, fpga_gen_mode) work with "gen-to", not with "dut-fc-hz".
  * With "dut-diode-ohm" set as well (run.sh DUT_DIODE=), CH2 sees instead
  * the voltage across a resistor of that many ohms, in series with a silicon
  * diode (Is 1e-14 A, n 1, Vt 25.85 mV; anode on the generator) between the
@@ -589,10 +590,16 @@ static void fpga_square(const FpgaSource *src, const FpgaInput *in,
 }
 
 #define FPGA_W_DDS_CTRL     0x50    /* bit 0: generator output off */
+#define FPGA_W_DDS_MODINC   0x4c    /* .. 0x4e: the modulation's, 48 bit */
+#define FPGA_W_DDS_BURST    0x4f    /* periods in a burst, less one */
+#define FPGA_W_DDS_MODE     0x51    /* bits 0-2, fpga_gen_mode; bit 6: burst now */
 #define FPGA_W_DDS_INC      0x52    /* .. 0x54: phase increment, 48 bit */
 #define FPGA_W_DDS_TABLE    0x56    /* 1 while the wave table is loaded */
 #define FPGA_W_DDS_AMP      0x57
 #define FPGA_W_DDS_OFF      0x58    /* 32 bit: the offset, from mid-scale up */
+#define FPGA_W_DDS_DEV      0x5a    /* modulation: what the wave is multiplied by */
+#define FPGA_W_DDS_BASE     0x5b    /* 32 bit: and what is added; 1 << 22 is one */
+#define FPGA_DDS_ONE        4194304.0
 #define FPGA_DDS_OFF_MID    0x400000
 #define FPGA_OP_TABLE       0xa9
 
@@ -647,6 +654,11 @@ static void fpga_wt_finish(HantekDsoFpgaState *s)
     }
     s->wt_resid = sqrt(res / WT_N) * 2047;
     s->wt_mean = mean;
+    for (unsigned i = 0; i < WT_N / 2; i++) {
+        s->wt_car[i] = s->wt[i];
+        s->wt_mod[i] = s->wt[i + WT_N / 2];
+        s->wt_int[i + 1] = s->wt_int[i] + s->wt_mod[i] / (WT_N / 2);
+    }
     s->wt_play = s->wt_resid > WT_SINE_CODES;
     s->wt_loads++;
     DPRINTF(s, 1, "wave table %u: %s, %.1f codes from a sine", s->wt_loads,
@@ -659,6 +671,126 @@ static double fpga_wt_at(const float *w, double phase)
     unsigned i = (unsigned)((int64_t)fl % WT_N);
 
     return w[i] + (w[(i + 1) % WT_N] - w[i]) * (p - fl);
+}
+
+/* one of the two half tables */
+static double fpga_half_at(const float *w, double phase)
+{
+    double p = phase * (WT_N / 2), fl = floor(p);
+    unsigned i = (unsigned)((int64_t)fl % (WT_N / 2));
+
+    return w[i] + (w[(i + 1) % (WT_N / 2)] - w[i]) * (p - fl);
+}
+
+/* the wave of a modulated carrier or of a burst at time t, -1..1 */
+static double fpga_gen_wave(HantekDsoFpgaState *s, const FpgaSource *src, double t)
+{
+    double p, g;
+
+    switch (src->mode) {
+    case HANTEK_GEN_AM:
+        g = src->mod_base + src->mod_dev *
+            fpga_half_at(s->wt_mod, fpga_phase(src->mod_hz, t));
+        return g * fpga_half_at(s->wt_car, fpga_phase(src->hz, t));
+    case HANTEK_GEN_FM:
+        /* phase = f (base t + dev * the modulation's integral) */
+        p = fpga_phase(src->hz * src->mod_base, t);
+        if (src->mod_hz > 0) {
+            double m = t * src->mod_hz, fl = floor(m);
+            double q = (m - fl) * (WT_N / 2);
+            unsigned i = MIN((unsigned)q, WT_N / 2 - 1);
+            double mean = s->wt_int[WT_N / 2];
+
+            p += src->hz * src->mod_dev / src->mod_hz *
+                 (fl * mean + s->wt_int[i] +
+                  (s->wt_int[i + 1] - s->wt_int[i]) * (q - i));
+        }
+        p = fmod(p, 1.0);
+        return fpga_half_at(s->wt_car, p < 0 ? p + 1 : p);
+    default:
+        return fpga_wt_at(s->wt, t >= src->t0 && t < src->t1 ?
+                                 fpga_phase(src->hz, t - src->t0) : 0);
+    }
+}
+
+/* the burst or the gate that time t is in, or the last one before it */
+static void fpga_gen_ext(HantekDsoFpgaState *s, FpgaSource *src, bool rising,
+                         double len, double t)
+{
+    uint32_t n = MIN(s->ext_n, HANTEK_FPGA_EXT_EDGES);
+
+    src->t0 = src->t1 = -1;
+    for (uint32_t i = 0; i < n; i++) {
+        double te = s->ext_ns[i] * 1e-9;
+
+        if (s->ext_rising[i] == rising && te <= t && te > src->t0) {
+            src->t0 = te;
+        }
+    }
+    if (src->t0 < 0) {
+        return;
+    }
+    src->t1 = src->t0 + len;
+    for (uint32_t i = 0; isinf(len) && i < n; i++) {
+        double te = s->ext_ns[i] * 1e-9;
+
+        if (s->ext_rising[i] != rising && te > src->t0) {
+            src->t1 = MIN(src->t1, te);     /* the end of the gate */
+        }
+    }
+}
+
+/*
+ * The generator's run mode, W 0x51 bits 0-2 (phoenix: 0x75a48):
+ *   5     continuous
+ *   6, 7  AM, FM. The table is then two (0x77bbc): its first 2048 points are
+ *         the carrier, the other 2048 the modulation, which runs at the
+ *         frequency word of W 0x4c and is worth g = W 0x5b (32 bit) +
+ *         W 0x5a * its sample. phoenix writes (0x75be8), with 1 << 22 as one:
+ *           AM  g = 1 - depth / 2 + depth / 2 * m      (the carrier's gain)
+ *           FM  g = 1 + deviation / frequency * m      (its phase step's)
+ *         so the model takes it that g multiplies the one or the other.
+ *   2, 3  a burst of W 0x4f + 1 periods at a rising, falling edge of EXT
+ *   4     a burst when bit 6 is written
+ *   1, 0  the wave runs while EXT is high, low
+ * Between bursts the model's generator stays at the wave's first point.
+ */
+static void fpga_gen_mode(HantekDsoFpgaState *s, FpgaSource *src)
+{
+    unsigned m = s->wreg[FPGA_W_DDS_MODE] & 7;
+    uint64_t inc = ((uint64_t)s->wreg[FPGA_W_DDS_MODINC + 2] << 32) |
+                   ((uint64_t)s->wreg[FPGA_W_DDS_MODINC + 1] << 16) |
+                   s->wreg[FPGA_W_DDS_MODINC];
+    double len = src->hz > 0 ? (s->wreg[FPGA_W_DDS_BURST] + 1) / src->hz : 0;
+
+    switch (m) {
+    case 6:
+    case 7:
+        src->mode = m == 6 ? HANTEK_GEN_AM : HANTEK_GEN_FM;
+        src->mod_hz = inc * 200e6 / 281474976710656.0;
+        src->mod_base = ((uint32_t)s->wreg[FPGA_W_DDS_BASE + 1] << 16 |
+                         s->wreg[FPGA_W_DDS_BASE]) / FPGA_DDS_ONE;
+        src->mod_dev = s->wreg[FPGA_W_DDS_DEV] * 2047 / FPGA_DDS_ONE;
+        break;
+    case 4:
+        src->mode = HANTEK_GEN_BURST;
+        src->t0 = src->t1 = -1;
+        if (!isnan(s->burst_s)) {
+            src->t0 = s->burst_s;
+            src->t1 = src->t0 + len;
+        }
+        break;
+    case 2:
+    case 3:
+    case 0:
+    case 1:
+        src->mode = HANTEK_GEN_BURST;
+        fpga_gen_ext(s, src, m == 2 || m == 1, m >= 2 ? len : INFINITY,
+                     qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) * 1e-9);
+        break;
+    default:
+        src->mode = HANTEK_GEN_PLAIN;
+    }
 }
 
 /* the table through the RC low-pass at the generator's frequency: each
@@ -765,6 +897,7 @@ static void fpga_source(HantekDsoFpgaState *s, unsigned ch, FpgaSource *src)
         src->hz = s->gen_hz;
         src->amp = s->gen_amp;
         src->off = s->gen_off;
+        fpga_gen_mode(s, src);
     } else if (ch) {
         src->kind = HANTEK_SIG_SQUARE;
         src->amp = s->square_mv * 1e-3;
@@ -780,6 +913,9 @@ static double fpga_volts(HantekDsoFpgaState *s, const FpgaSource *src,
     double phase = fpga_phase(src->hz, t), off = in->ac ? 0 : src->off;
     double mean = in->ac ? s->wt_mean : 0, lo, hi, r;
 
+    if (src->mode != HANTEK_GEN_PLAIN) {
+        return src->amp * fpga_gen_wave(s, src, t) + off;
+    }
     switch (src->kind) {
     case HANTEK_SIG_SQUARE:
         fpga_square(src, in, &lo, &hi);
@@ -894,6 +1030,59 @@ static double fpga_edge_phase(HantekDsoFpgaState *s, unsigned ch,
     return 0.5 - asin(x) / (2 * M_PI);
 }
 
+/*
+ * The edge trigger on a modulated wave or on a burst: no closed form, so the
+ * samples are stepped through, from where the last look ended (a capture's
+ * status is read again and again) up to now. Each look is limited: of a long
+ * time only the end is searched, as if an edge before it had been missed.
+ */
+#define FPGA_MOD_STEPS      40000
+
+static double fpga_mod_trigger(HantekDsoFpgaState *s, unsigned ch,
+                               const FpgaSource *src, double t, unsigned slope)
+{
+    double now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) * 1e-9;
+    double f = src->hz * (src->mode == HANTEK_GEN_FM ?
+                          src->mod_base + src->mod_dev : 1);
+    double step = MAX(1 / (64 * f), fpga_ts(s)), from = MAX(t, s->mod_at);
+    uint16_t up = s->wreg[FPGA_W_LEVEL + 2 * ch];
+    uint16_t down = s->wreg[FPGA_W_LEVEL + 2 * ch + 1];
+    bool armed_up = false, armed_down = false;
+    FpgaInput in;
+
+    if (src->mode == HANTEK_GEN_BURST) {
+        if (src->t1 <= t || src->t0 > now) {
+            return INFINITY;                /* none since the capture began */
+        }
+        /* a burst stays to be found however late this look is */
+        from = MAX(t, src->t0 - 2 * step);
+        now = MIN(now, src->t1);
+        now = MIN(now, from + FPGA_MOD_STEPS * step);
+    }
+    from = MAX(from, now - FPGA_MOD_STEPS * step);
+    fpga_input(s, ch, &in);
+    for (double x = from; x <= now; x += step) {
+        int c = fpga_code(&in, fpga_volts(s, src, &in, x));
+
+        if (slope != 1) {
+            if (c < (up & 0xff)) {
+                armed_up = true;
+            } else if (armed_up && c >= up >> 8) {
+                return x;
+            }
+        }
+        if (slope != 0) {
+            if (c > down >> 8) {
+                armed_down = true;
+            } else if (armed_down && c <= (down & 0xff)) {
+                return x;
+            }
+        }
+    }
+    s->mod_at = now - 2 / f;        /* (armed again within a period) */
+    return INFINITY;
+}
+
 /* EXT (source 2): the first reported edge at or after t that the slope
  * takes (0 rising, 1 falling, 2 either). The input has no level. */
 static double fpga_next_ext(HantekDsoFpgaState *s, double t, unsigned slope)
@@ -930,6 +1119,9 @@ static double fpga_next_trigger(HantekDsoFpgaState *s, double t)
     f = sig.hz;
     if (f <= 0) {
         return INFINITY;
+    }
+    if (sig.mode != HANTEK_GEN_PLAIN) {
+        return fpga_mod_trigger(s, src, &sig, t, slope);
     }
     up = s->wreg[FPGA_W_LEVEL + 2 * src];
     down = s->wreg[FPGA_W_LEVEL + 2 * src + 1];
@@ -1030,6 +1222,7 @@ static void fpga_arm(HantekDsoFpgaState *s)
     fpga_gen_update(s);
     s->arm_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->trig_s = NAN;
+    s->mod_at = 0;
     s->cap_done = false;
     s->cap_read = false;
     s->n_arms++;
@@ -1085,6 +1278,24 @@ static uint64_t fpga_period(HantekDsoFpgaState *s, unsigned ch)
     return f > 0 ? (uint64_t)llround(125e6 / f) : 0;
 }
 
+/* the k-th of n moments that see all of a source's wave: over a period, a
+ * modulated one's over a period of the modulation */
+static double fpga_span_at(const FpgaSource *src, unsigned k, unsigned n)
+{
+    double x = (double)k / n;
+
+    if (src->hz <= 0) {
+        return 0;
+    }
+    if (src->mode == HANTEK_GEN_AM && src->mod_hz > 0) {
+        double p = floor(x * src->hz / src->mod_hz);
+
+        return (p + fmod(k * 0.618034, 1.0)) / src->hz;
+    }
+    return (src->mode == HANTEK_GEN_BURST && src->t0 > 0 ? src->t0 : 0) +
+           x / src->hz;
+}
+
 /* R 0x08, R 0x09: the highest and lowest code over one period */
 static uint16_t fpga_extremes(HantekDsoFpgaState *s, unsigned ch)
 {
@@ -1093,7 +1304,7 @@ static uint16_t fpga_extremes(HantekDsoFpgaState *s, unsigned ch)
 
     fpga_source(s, ch, &src);
     for (int i = 0; i < 256; i++) {
-        unsigned c = fpga_signal(s, ch, src.hz > 0 ? i / 256.0 / src.hz : 0, false);
+        unsigned c = fpga_signal(s, ch, fpga_span_at(&src, i, 256), false);
 
         lo = MIN(lo, c);
         hi = MAX(hi, c);
@@ -1236,13 +1447,18 @@ static uint8_t fpga_sample(HantekDsoFpgaState *s, uint8_t op, uint32_t addr,
  * at least that long holds them all) */
 static void fpga_comp_begin(HantekDsoFpgaState *s, unsigned ch)
 {
-    double f = s->data_ts ? s->data_src[ch & 1].hz : s->freq_mhz / 1000.0;
+    FpgaSource now;
+    const FpgaSource *src = &now;
 
+    fpga_source(s, ch & 1, &now);
+    if (s->data_ts) {
+        src = &s->data_src[ch & 1];
+    }
     s->comp_pair_k = -1;
     s->comp_lo = 255;
     s->comp_hi = 0;
-    for (unsigned j = 0; f > 0 && j < 1024; j++) {
-        uint8_t c = fpga_signal(s, ch, j / (1024 * f), true);
+    for (unsigned j = 0; src->hz > 0 && j < 1024; j++) {
+        uint8_t c = fpga_signal(s, ch, fpga_span_at(src, j, 1024), true);
 
         s->comp_lo = MIN(s->comp_lo, c);
         s->comp_hi = MAX(s->comp_hi, c);
@@ -1263,6 +1479,9 @@ static uint8_t fpga_comp_byte(HantekDsoFpgaState *s, uint8_t op,
     double f = s->data_ts ? s->data_src[ch & 1].hz : s->freq_mhz / 1000.0;
     double ts = s->data_ts ? s->data_ts : fpga_ts(s);
 
+    if (s->data_ts && s->data_src[ch & 1].mode != HANTEK_GEN_PLAIN) {
+        f = 0;                  /* a modulated wave's windows all differ */
+    }
     if (k != s->comp_pair_k) {
         uint8_t lo = 255, hi = 0;
         int64_t ilo = 0, ihi = 0;
@@ -1384,9 +1603,11 @@ static void fpga_frame_end(HantekDsoFpgaState *s)
         s->comp_done = true;            /* the model's view is ready at once */
     }
     if (f[0] == FPGA_OP_WRITE && s->frame_len >= 4) {
-        bool gen = f[1] == FPGA_W_DDS_CTRL || f[1] == FPGA_W_DDS_AMP ||
-                   (f[1] >= FPGA_W_DDS_INC && f[1] <= FPGA_W_DDS_INC + 2) ||
-                   f[1] == FPGA_W_DDS_OFF || f[1] == FPGA_W_DDS_OFF + 1;
+        /* 0x4c..0x5c: all of the generator's but 0x4f and the table's */
+        bool gen = f[1] >= FPGA_W_DDS_MODINC && f[1] <= FPGA_W_DDS_BASE + 1 &&
+                   f[1] != FPGA_W_DDS_TABLE;
+        bool burst = f[1] == FPGA_W_DDS_MODE && (f[3] & 0x40) &&
+                     !(s->wreg[FPGA_W_DDS_MODE] & 0x40);
 
         /* a capture that ended before this write keeps what it was taken
          * with (it is only looked at here and at a status read) */
@@ -1400,6 +1621,9 @@ static void fpga_frame_end(HantekDsoFpgaState *s)
         s->wreg[f[1]] = (f[2] << 8) | f[3];
         if (gen) {
             fpga_gen_update(s);
+        }
+        if (burst) {
+            s->burst_s = fpga_now();
         }
         if (f[1] == FPGA_W_DDS_TABLE && (f[3] & 1)) {
             s->wt_loading = true;
@@ -1464,6 +1688,8 @@ static void fpga_reset(DeviceState *dev)
     s->data_ts = 0;                     /* no capture yet */
     s->gen_on = false;
     s->gen_hz = s->gen_amp = s->gen_off = 0;
+    s->burst_s = NAN;
+    s->mod_at = 0;
     s->data_post = FPGA_POST_SAMPLES;
     s->cap_done = true;                 /* until phoenix arms */
     s->wt_loading = s->wt_play = false;

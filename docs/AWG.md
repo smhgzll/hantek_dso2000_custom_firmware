@@ -47,6 +47,25 @@ The slot is kept: phoenix saves it to its own file and loads it when it starts. 
 slot is changed with Recall or from a PC, `Arb Slot` says `not written by dsomod`, and
 `Arb Shape` shows `-` for it.
 
+## Sweep, modulation and burst (web page)
+
+The web page's **Scope → Generator** has, besides the wave and its settings:
+
+* **Modulation**: AM or FM with a sine, square or ramp, as in phoenix's Wave Gen menu.
+* **Burst**: 1 to 1024 periods each time you press **Send one burst**.
+* **Frequency sweep**, which phoenix does not have: two frequencies and the time from one to
+  the other, 10 µs to 500 ms. The frequency goes up evenly, then down again, without a break.
+  dsomod uses phoenix's FM for it, with a triangle as the modulation, so it replaces the
+  Modulation settings, and **Stop** switches FM off.
+
+To see a filter's response at a glance, sweep over its range, put its output on a channel and
+set the time base so that one sweep fills the screen. For numbers use
+[Bode Plot](BODE.md).
+
+FM and the sweep have steps: the deviation is a multiple of 1/2049 of the middle frequency
+(5 kHz at 10 MHz; inferred from the registers,
+[FPGA_INTERFACE.md](FPGA_INTERFACE.md#modulation-and-burst)).
+
 ## Shapes
 
 Each shape is one period of the generator. It is scaled so that its lowest point is at

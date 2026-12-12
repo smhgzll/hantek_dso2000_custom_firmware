@@ -10,7 +10,7 @@ what the screen says with what was put in.
 
     python3 suniv/check_screens.py INSTANCE [PART ...]      (in emu/)
 
-PART: meas spectrum peaks harmonics square bode curve segments record
+PART: meas spectrum peaks harmonics square generator bode curve segments record
 (default: all; the logger has its own, tests/logger_usb.py). It needs a
 running emulator with dsomod, and changes its settings (V/div, time base, the
 generator; features stay). It proves the arithmetic and the use of
@@ -188,6 +188,85 @@ def part_square(e):
     e.sh("dsomod spectrum set MODE off MEAS off WIN bh4 AUTOACQ 1 UNIT dBm >/dev/null")
 
 
+def lines(e, want, tol, name):
+    """the spectrum's peak table against {Hz: dB under the first line}"""
+    time.sleep(8)
+    e.sh("dsomod spectrum do peak")
+    time.sleep(3)
+    got = {}
+    for k, v in e.keys("/tmp/dsomod-spec.last").items():
+        m = re.match(r"([\d.]+) (k?)Hz\t(-?[\d.]+) dBV", v)
+        if re.match(r"PK\d+$", k) and m:
+            got[float(m.group(1)) * (1e3 if m.group(2) else 1)] = float(m.group(3))
+    for f, db in want.items():
+        near = [(abs(g - f), l) for g, l in got.items() if abs(g - f) < 100]
+        check("%s, the line at %g Hz" % (name, f), min(near)[1] if near else None, db, tol, "dBV", rel=False)
+
+
+def part_generator(e):
+    """the D models' generator on CH1 (gen-to): each wave's height, mean, rms
+    and frequency, then AM, FM and a burst by hand (W 0x4c..0x5c)"""
+    # rms / half the height of the wave (no offset)
+    waves = [("SINE", 1 / math.sqrt(2)), ("SQUAre", 1), ("RAMP", 1 / math.sqrt(3)), ("DC", None)]
+    setup(e, 1e3, 5e-4, 1, 1500)
+    e.signal(gen_to=1)
+    e.scpi(":DDS:WAVE:MODE OFF", ":DDS:BURSt:SWITch OFF", ":DDS:DUTY 50", ":DDS:FREQ 1000", ":DDS:AMP 3", ":DDS:OFFSet 0.5", ":DDS:SWITch ON")
+    for w, k in waves:
+        e.scpi(":DDS:TYPE " + w, ":TRIGger:EDGe:LEVel 0.5")
+        time.sleep(3)
+        a = [num(x) for x in e.scpi(*(":MEASure:CHANnel1:ITEM? " + i for i in ("VPP", "VAVG", "RMS", "FREQuency")))] + [None] * 4
+        check("generator %s, mean (the offset)" % w, a[1], 0.5, 0.05, "V", rel=False)
+        if k:
+            check("generator %s, height" % w, a[0], 3, 0.03, "V")
+            check("generator %s, rms" % w, a[2], math.hypot(0.5, 1.5 * k), 0.02, "V")
+            check("generator %s, frequency" % w, a[3], 1e3, 0.01, "Hz")
+    e.scpi(":DDS:TYPE SQUAre", ":DDS:DUTY 20")
+    time.sleep(3)
+    check("generator SQUAre, duty", num((e.scpi(":MEASure:CHANnel1:ITEM? PDUTy") or [None])[-1]), 20, 1, "%", rel=False)
+
+    # modulation, on the spectrum: carrier 10 kHz, 1.5 V high
+    e.scpi(":DDS:DUTY 50", ":DDS:TYPE SINE", ":DDS:OFFSet 0", ":DDS:FREQ 10000", ":CHANnel1:SCALe 0.5", ":TRIGger:EDGe:LEVel 0", ":TIMebase:SCALe 0.002",
+           ":DDS:MODE:TYPE AM", ":DDS:MODE:WAVE:TYPE SINE", ":DDS:MODE:FREQ 1000", ":DDS:MODE:DEPThordeviation 50", ":DDS:WAVE:MODE ON")
+    e.sh("dsomod spectrum set MODE ch1 SCREEN peaks AUTOACQ 0 UNIT dBV CENTER 10000 SPAN 10000 WIN flattop MEAS off THRESH -60 MK1_MODE normal >/dev/null")
+    dbv = lambda v: 20 * math.log10(1.5 * v / math.sqrt(2))
+    # the depth is taken off the top: 1 - m/2 at rest, m/4 each side
+    lines(e, {10000: dbv(0.75), 9000: dbv(0.125), 11000: dbv(0.125)}, 0.15, "AM 50 %")
+    e.scpi(":DDS:MODE:TYPE FM", ":DDS:MODE:WAVE:TYPE SINE", ":DDS:MODE:FREQ 1000", ":DDS:MODE:DEPThordeviation 1000")
+    # Bessel functions of beta = 1
+    lines(e, {10000: dbv(0.7652), 9000: dbv(0.4401), 11000: dbv(0.4401), 8000: dbv(0.1149), 12000: dbv(0.1149)}, 0.25, "FM, deviation 1 kHz")
+    e.sh("dsomod spectrum set MODE off SCREEN spectrum MODE off WIN bh4 AUTOACQ 1 UNIT dBm THRESH -80 >/dev/null")
+
+    # the web page's sweep: FM with a triangle, 500 Hz to 5 kHz in 10 ms.
+    # One period of it (20 ms) has 2.75 kHz * 20 ms = 55 periods
+    e.scpi(":CHANnel2:DISPlay OFF", ":DDS:FREQ 2750", ":DDS:MODE:WAVE:TYPE RAMP", ":DDS:MODE:FREQ 50", ":DDS:MODE:DEPThordeviation 2250")
+    time.sleep(4)
+    e.sh("dsomod wave /tmp/check.bin >/dev/null")
+    v = [int(x) for x in e.sh("od -An -v -td1 -j128 /tmp/check.bin").split()]         # 32 ms at 125 kSa/s
+    ups = [i / 125 for i in range(1, len(v)) if v[i - 1] < 0 <= v[i]]                   # ms
+    gaps = [b - a for a, b in zip(ups, ups[1:])]
+    # (at the turn, 500 T + 450 kHz/s T^2 / 4 = 1 when it falls in the middle: 1.5 ms, less beside it)
+    check("sweep: the slowest period", max(gaps, default=0), 1.35, 0.2, "ms", rel=False)
+    check("sweep: the fastest period", min(gaps, default=0), 0.2, 0.012, "ms", rel=False)
+    check("sweep: periods in one sweep up and down", sum(1 for x in ups if ups[0] <= x < ups[0] + 20), 55, 1.01, rel=False)
+
+    # a burst: single trigger, five periods of 1 kHz by hand
+    e.scpi(":DDS:WAVE:MODE OFF", ":DDS:FREQ 1000", ":TIMebase:SCALe 0.001", ":DDS:BURSt:TYPE N_CYCLE", ":DDS:BURSt:CNT 5", ":DDS:BURSt:SRC MANU",
+           ":DDS:BURSt:SWITch ON", ":TRIGger:SWEep SINGle", ":TRIGger:EDGe:LEVel 0.5", ":CHANnel2:DISPlay OFF")
+    time.sleep(3)
+    e.scpi(":DDS:BURSt:TRIGger")
+    time.sleep(3)
+    e.sh("dsomod wave /tmp/check.bin >/dev/null")
+    up, armed = 0, True
+    for x in e.sh("od -An -v -td1 -j128 /tmp/check.bin").split():
+        if armed and int(x) > 35:               # 25 codes a division, 75 high
+            up, armed = up + 1, False
+        elif int(x) < -35:
+            armed = True
+    check("burst of 5 by hand: periods in the record", up, 5, 0, rel=False)
+    e.scpi(":DDS:BURSt:SWITch OFF", ":TRIGger:SWEep AUTO", ":RUNning ON", ":TRIGger:EDGe:LEVel 0", ":CHANnel2:DISPlay ON")
+    e.signal(gen_to=0)
+
+
 def part_bode(e):
     """the generator through a 5 kHz RC low-pass"""
     e.signal(dut_fc_hz=5000)
@@ -282,13 +361,23 @@ def part_record(e):
     e.sh("kill $(cat /tmp/check.pid) 2>/dev/null")
     e.scpi(":ACQuire:POINts 4000")
     time.sleep(3)
+    # normal trigger, a level the signal never reaches, then Stop: no record,
+    # and phoenix must say so instead of waiting for one for ever
+    e.scpi(":TRIGger:SWEep NORMal", ":TRIGger:EDGe:LEVel 1.9")
+    time.sleep(1)
+    e.scpi(":RUNning OFF")
+    out = e.sh("dsomod wave /dev/null 2>&1; echo rc=$?")
+    true("stopped while it waits for a trigger: no record", "rc=1" in out and "no record" in out, out.strip().replace("\n", " ")[:60])
+    true("phoenix answers after that", run() == "OFF")
+    e.scpi(":TRIGger:SWEep AUTO", ":TRIGger:EDGe:LEVel 0", ":RUNning ON")
+    time.sleep(2)
     out = e.sh("dsomod wave /dev/null 2>&1; echo rc=$?")
     true("a whole record after that", "rc=0" in out, out.strip().replace("\n", " ")[:60])
     true("phoenix is the same process", e.sh("pidof phoenix").strip() == pid, pid)
 
 
 PARTS = [("meas", part_meas), ("spectrum", part_spectrum), ("peaks", part_peaks), ("harmonics", part_harmonics), ("square", part_square),
-         ("bode", part_bode), ("curve", part_curve), ("segments", part_segments), ("record", part_record)]
+         ("generator", part_generator), ("bode", part_bode), ("curve", part_curve), ("segments", part_segments), ("record", part_record)]
 
 
 def main():

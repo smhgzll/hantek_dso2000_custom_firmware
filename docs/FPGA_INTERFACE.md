@@ -668,18 +668,18 @@ Written by `dds_hw_apply` (`0x78464`) and `dds_hw_load_wave` (`0x77bbc`) on gene
 |---|---|
 | W 0x00 bit 12 | output on |
 | W 0x50 bits 0-1 | 0 when the output is on; off writes 1 and then 3 (`0xbc640`) |
-| W 0x51 bits 0-2 | run mode, codes 2 to 7 from phoenix's continuous, modulation, sweep and burst settings (`0x75a48`) |
-| W 0x51 bits 3-5 | a second mode field (`0xbc750`) |
+| W 0x51 bits 0-2 | run mode (`0x75a48`): 5 continuous; 6 AM, 7 FM; burst of N periods at a rising (2) or falling (3) edge of EXT, or by hand (4); gated by EXT, high (1) or low (0); endless burst 5 with W 0x4f at its largest |
+| W 0x51 bits 3-5 | where the modulation comes from (`0xbc750`); phoenix always writes 4, the second half of the wave table |
 | W 0x51 bit 6 | set, then cleared 50 µs later, by the generator menu and `:DDS:BURSt:TRIGger` (`0xbc8e8`); a manual burst trigger (inferred) |
 | W 0x52, 48 bits | frequency word: frequency in Hz × 1 407 374 (`0xbc6d0`) |
-| W 0x4c, 48 bits | a second frequency word with the same scale (`0x75b7c`); used by modulation or sweep (inferred) |
+| W 0x4c, 48 bits | the modulation's frequency word, same scale (`0x75b7c`) |
 | W 0x4f | burst count − 1 (`0xbc8dc`) |
 | W 0x56 | 1 before a wave table is sent, 0 after it (`0xbc6ac`, `0xbc6b8`) |
 | W 0x57 | amplitude: (Vpp ÷ 2) ÷ 3.5 V × 2048 × a calibration factor; 0 for wave type 5 (`0x759b8`) |
 | W 0x58, 32 bits | offset: offset ÷ 3.5 V × 2048 × a calibration factor, plus a calibration term (`0x75914`) |
-| W 0x5a to W 0x5c | duty cycle and symmetry: duty % ÷ 100 × 1023 in W 0x5a, and a derived value in W 0x5b/0x5c (`0x75be8`, `0xbc7a0`, `0xbc850`) |
+| W 0x5a, and W 0x5b with 32 bits | how much modulation (`0x75be8`), [below](#modulation-and-burst) |
 | W 0x5d, 32 bits, and W 0x5f | table length or step values for arbitrary waves (`0xbc8b4`, `0xbc8a8`) |
-| bulk `A9` | wave table, 4096 points per transfer (`0x77bbc`) |
+| bulk `A9` | wave table, 4096 points per transfer (`0x77bbc`); with modulation on, every second point of the wave and then 2048 points of the modulation's shape |
 
 1 407 374 is 2⁴⁸ ÷ 200 MHz rounded down: a 48-bit phase accumulator clocked at 200 MHz
 (inferred). The wave table points are 12-bit values (inferred: phoenix computes them in the
@@ -710,6 +710,31 @@ The manual gives the generator's amplitude accuracy as ±3 dB. TI rates the DAC9
 165 MSPS. How fast the FPGA clocks it is not known, because the netlist does not name its
 clocks. The DAC's clock does not change with the output frequency, so a higher frequency would
 not run the DAC faster (inferred). dsomod does not lift these limits.
+
+#### Modulation and burst
+
+phoenix's numbers (code: `0x75be8`) make sense in one way only: the FPGA multiplies by
+g = (W 0x5b + W 0x5a × m) ÷ 2²², where m is the modulation's table value, −2047 to 2047
+(inferred).
+
+* **AM**, depth d: W 0x5a = d × 1023, W 0x5b = (1 − d ÷ 2) × 2²². So g = 1 − d/2 + d/2 × m,
+  and g is the carrier's height. At the modulation's top the output is as high as the
+  amplitude that was set, without modulation it would be 1 − d/2 of it.
+* **FM**, deviation D, carrier f: W 0x5a = D × 2048 ÷ (0.99942 × f), cut to a whole number, W
+  0x5b = 2²². So g = 1 + D/f × m, and g is the factor on the phase step.
+
+With that, the emulator's generator gives the spectrum that the settings promise: AM 50 % has
+lines of 0.75 and 2 × 0.125 of the amplitude, FM with D = f_mod the Bessel lines, each
+within 0.1 dB (`check_screens.py generator`).
+
+**FM has steps** (inferred): W 0x5a is a whole number, so the deviation is a multiple of
+1/2049 of the carrier. At a 10 MHz carrier that is 4.9 kHz: a deviation of 5 kHz is right by
+chance, and one of 2 kHz is none at all. Not seen on a real scope yet.
+
+phoenix's limits (code): modulation 1 Hz to 50 kHz, AM depth up to 120 %, deviation at
+most the carrier and carrier + deviation at most the wave's highest frequency + 1 kHz, 1
+to 1024 periods in a burst. The generator's output is the EXT input's connector, so it is
+not clear what the EXT burst modes can be used for.
 
 ### Beeper
 

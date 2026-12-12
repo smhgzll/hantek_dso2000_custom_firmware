@@ -1102,7 +1102,45 @@ const GEN = [{ t: "Generator", rows: [["Output", "tog", ":DDS:SWITch"],
   ["Frequency", "num", ":DDS:FREQ", "Hz"], ["Amplitude", "num", ":DDS:AMP", "V"], ["Offset", "num", ":DDS:OFFSet", "V"], ["Duty", "num", ":DDS:DUTY", "%"]] },
   { t: "Modulation", rows: [["On", "tog", ":DDS:WAVE:MODE"], ["Type", "sel", ":DDS:MODE:TYPE", [["AM", "AM"], ["FM", "FM"]]],
   ["Shape", "sel", ":DDS:MODE:WAVE:TYPE", [["SINE", "Sine"], ["SQUAre", "Square"], ["RAMP", "Ramp"]]], ["Frequency", "num", ":DDS:MODE:FREQ", "Hz"],
-  ["Depth / deviation", "num", ":DDS:MODE:DEPThordeviation", ""]] }];
+  ["Depth % / deviation Hz", "num", ":DDS:MODE:DEPThordeviation", ""]] },
+  { t: "Burst", rows: [["On", "tog", ":DDS:BURSt:SWITch"], ["Periods", "num", ":DDS:BURSt:CNT", ""],
+  ["", "btn", burstNow, "Send one burst"]] }];
+/* by hand: an edge on EXT is phoenix's default, but the generator's connector
+ * is the EXT input's too */
+async function burstNow() {
+  if ((await scpi(":DDS:BURSt:SWITch?")) !== "ON") { toast("Switch Burst on first"); return; }
+  if ((await scpi(":DDS:BURSt:SRC?")) !== "MANU") { await scpi(":DDS:BURSt:SRC MANU"); await sleep(500); }
+  await scpi(":DDS:BURSt:TRIGger");
+}
+/* A frequency sweep, which phoenix does not have: its FM with the Ramp shape
+ * (a triangle) swings the frequency evenly from one end to the other and back */
+const SWEEP_MAX_S = 0.5;                         /* phoenix modulates with 1 Hz at the least */
+function buildSweep(root) {
+  const card = document.createElement("div"); card.className = "card2"; card.id = "swcard";
+  card.innerHTML = '<h4><span>Frequency sweep</span><span class="sp"></span></h4>' +
+    [["swf1", "From", "1k"], ["swf2", "To", "10k"], ["swt", "Time one way", "10m"]].map(([id, l, v]) =>
+      '<div class="row"><label for="' + id + '">' + l + '</label><div class="ctl"><input type="text" id="' + id + '" value="' + v + '" title="Number, k / m / u suffixes work"></div></div>').join("") +
+    '<div class="row"><label></label><div class="ctl"><button class="btn" type="button" id="swgo">Sweep</button> <button class="btn" type="button" id="swstop">Stop</button></div></div>' +
+    '<p class="note">Up, then down again, without a break (phoenix\'s FM with a triangle).</p>';
+  root.appendChild(card);
+  const run = async cmds => {
+    applying++;
+    try {
+      const a = await scpiBatch(cmds.concat(":SYSTem:ERRor?")), err = a[a.length - 1];
+      if (err && !/^0\s*,/.test(err)) toast("Scope: " + err.replace(/^-?\d+\s*,\s*/, "").replace(/"/g, ""));
+    } catch (e) { toast(e.message); }
+    applying--;
+    refreshGen(true);
+  };
+  $("#swgo").addEventListener("click", () => {
+    const a = parseEng($("#swf1").value), b = parseEng($("#swf2").value), s = parseEng($("#swt").value);
+    if (!(a > 0) || !(b > 0) || a === b) { toast("Sweep: two different frequencies above 0"); return; }
+    if (!(s >= 1e-5 && s <= SWEEP_MAX_S)) { toast("Sweep: a time from 10 µs to 500 ms one way"); return; }
+    run([":DDS:WAVE:MODE OFF", ":DDS:FREQ " + ((a + b) / 2).toPrecision(9), ":DDS:MODE:TYPE FM", ":DDS:MODE:WAVE:TYPE RAMP", ":DDS:MODE:FREQ " + (1 / (2 * s)).toPrecision(7),
+         ":DDS:MODE:DEPThordeviation " + (Math.abs(b - a) / 2).toPrecision(9), ":DDS:WAVE:MODE ON", ":DDS:SWITch ON"]);
+  });
+  $("#swstop").addEventListener("click", () => run([":DDS:WAVE:MODE OFF"]));
+}
 
 const ctls = { set: [], gen: [] };
 function optList(sel, list, fmt) {
@@ -1123,6 +1161,12 @@ function buildPane(spec, root, list) {
       const lab = document.createElement("label"); lab.textContent = label;
       const ctl = document.createElement("div"); ctl.className = "ctl";
       const c = { kind, hdr, extra, el: null, probe: 1, val: null };
+      if (kind === "btn") {                                  /* hdr: what a click does */
+        const b = document.createElement("button"); b.className = "btn"; b.type = "button"; b.textContent = extra;
+        b.addEventListener("click", () => hdr().catch(e => toast(e.message)));
+        ctl.appendChild(b); row.append(lab, ctl); card.appendChild(row);
+        continue;
+      }
       if (kind === "tog") {
         c.el = document.createElement("button"); c.el.className = "tog"; c.el.type = "button";
         c.el.addEventListener("click", () => apply(c, c.el.classList.contains("on") ? "OFF" : "ON", list));
@@ -2009,7 +2053,7 @@ async function loadStatus() {
     $("#lext").textContent = isD ? "Ext trig/Gen out" : "Ext trig";
     if (!built || was !== scpiOK) {
       built = true;
-      if (scpiOK) { buildPane(SETTINGS, $("#setbody"), ctls.set = []); buildPane(GEN, $("#genbody"), ctls.gen = []); }
+      if (scpiOK) { buildPane(SETTINGS, $("#setbody"), ctls.set = []); buildPane(GEN, $("#genbody"), ctls.gen = []); buildSweep($("#genbody")); }
       else {
         const m = '<div class="na">Needs SCPI: ' + (s.phoenix ? "this scope app version has no dsomod SCPI bridge." : "the scope app is not running (dsomod menu open?).") + "</div>";
         $("#setbody").innerHTML = m; $("#genbody").innerHTML = m;

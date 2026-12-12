@@ -241,7 +241,9 @@ The stock kernel has no TCP/IP, so networking needs `dso3kb_dsomod_kernel_net.up
     the spectrum screens, the instruments, the scope's own views (FFT, X-Y, zoom,
     decoders) and every item dsomod or a plugin adds to the menus;
   - Run/Stop, Single and AutoSet;
-  - settings panel (channels, timebase, trigger, acquisition, signal generator);
+  - settings panel (channels, timebase, trigger, acquisition);
+  - signal generator panel (D models) with modulation, bursts and a frequency sweep, which
+    Hantek's own menus do not have;
   - live measurements;
   - SCPI console;
   - full-screen view for a monitor or TV (`http://<ip>/?view`);

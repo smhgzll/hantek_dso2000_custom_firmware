@@ -36,6 +36,13 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 * Spectrum analyzer: **Spec Screen** (Utility → Apps, Math) opens any of its nine screens
   in one step.
 
+* Web page, Scope → Generator (D models): a **frequency sweep**, which Hantek's menus do not
+  have, and bursts of 1 to 1024 periods. See
+  [docs/AWG.md](docs/AWG.md#sweep-modulation-and-burst-web-page).
+* Emulator: the generator's AM, FM and burst modes, from the registers phoenix writes
+  ([docs/FPGA_INTERFACE.md](docs/FPGA_INTERFACE.md#modulation-and-burst));
+  `check_screens.py generator` checks every wave, AM, FM, the sweep and a burst.
+
 * Spectrum analyzer: the **peak table** (Spec Screen → Peaks) lists the peaks with
   frequency, level and dBc. It was empty unless Spurs was the measurement.
 
@@ -77,6 +84,11 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   again. No press is lost now, and only settings that changed are written, which also
   saves flash writes. Found and tested in the emulator. See
   [docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#lost-keys-and-the-settings-save-pkeyc).
+* **A freeze in Hantek's own software**: with a Normal trigger, Stop while the scope waits for
+  the next trigger, then save the waveform or read the record: the screen and the keys were
+  dead until the watchdog restarted the scope's software a minute later. Such a read now
+  ends with "no record". Found and tested in the emulator. See
+  [docs/QUICK_FETCH.md](docs/QUICK_FETCH.md#file-format).
 * **The scope no longer stays in STOP, and no longer restarts, after a record read that was
   cut off**: Harmonics turned off, a web download left, a killed `dsomod wave`. Hantek's
   software waits for the rest of the record for ever; going on with Run then crashed it.
