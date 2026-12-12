@@ -164,6 +164,7 @@ class Web(threading.Thread):
 
 def sweep(q):
     f = 0
+    q('qom-set', path='/machine/fpga', property='gen-to', value=0)     # CH1: the test sine
     while True:
         f = (f + 7919) % 200000
         q('qom-set', path='/machine/fpga', property='freq-millihz', value=900000 + f)

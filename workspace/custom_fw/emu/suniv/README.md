@@ -106,6 +106,9 @@ make suniv-stop
   `sudo cp suniv/70-dsomod-usb.rules /etc/udev/rules.d/ && sudo udevadm control --reload`,
   then unplug and replug the dongle. Only that node is given to the container (`--device`):
   if the dongle is unplugged and replugged, the node number changes and the emulator must be restarted.
+* `GEN_TO=1|2|0`: a cable from the signal generator's output to CH1 (the default) or CH2, or
+  none. While the generator is on (its output switch), that channel sees its signal, offset
+  included, instead of the test signal. It sets `hantek-dso-fpga.gen-to` (`qom` too).
 * `DUT_FC=<Hz>`: a device under test on the D models' signal generator, for the Bode plot
   (`docs/BODE.md`). CH1 then sees the generator's sine, and CH2 the same sine through a
   first-order RC low-pass with this corner frequency. It sets `hantek-dso-fpga.dut-fc-hz`,
@@ -203,8 +206,7 @@ $X quit
 fixed in the program; `/dso/app/root` → `/cache`). The dump comes from a DSO2C10. To match the
 author's DSO2D15, the copy in the emulator was changed to DSO2D15 (the original is
 `/cache/system.inf.dso2c10` in the guest). On the D model the bottom bar shows the signal generator
-(G, 1 kHz 1.5 Vpp). The generator's output reaches the inputs only with `DUT_FC=` (see the FPGA
-section). `FRESH=1` goes back to the dump; to
+(G, 1 kHz 1.5 Vpp). While it is on, its signal reaches CH1 (`GEN_TO=`, see the options above). `FRESH=1` goes back to the dump; to
 change it again:
 
 ```sh
@@ -434,9 +436,17 @@ amplitude `sine-mv` (1.5 V), on CH2 a square between 0 V and `square-mv` (2 V), 
   the table, interpolated, times the amplitude; CH2 is the table through the RC (each harmonic
   times 1/(1 + j·k·f/fc), worked out again when the frequency or the table changes), and the
   edge trigger fires where the table's codes cross the level. A sine table keeps the analytic
-  sine. `$X qom /machine/fpga wave` describes the last table. The offset is ignored: the
-  generator is always around 0 V there. CH2 has no trigger in this mode. The frequency is kept
+  sine. `$X qom /machine/fpga wave` describes the last table. CH2 has no trigger in this mode. The frequency is kept
   in mHz in 32 bits, so the model stops at 4.29 MHz.
+* With `gen-to` 1 or 2 and `dut-fc-hz` 0, that channel sees the generator while its output is
+  on (0x50 bit 0 clear): the table or sine, its amplitude, and its offset from 0x58
+  (`dds-lsb-per-v` per volt around 0x400000: 1 V = 1,000,000, inferred from what phoenix
+  writes), and the frequency counter and the trigger follow. Off, the channel has its test
+  signal again.
+* A finished capture stays as it was taken: the V/div, coupling, sample period and signal of
+  its moment belong to it. Another V/div in STOP does not change the codes phoenix reads.
+* `noise-mlsb`: noise of the converter, in thousandths of a code rms (0: none, an ideal
+  8-bit converter).
 * With `dut-diode-ohm` set as well (`DUT_DIODE=`), CH2 is the voltage across that resistor in a
   series circuit generator → silicon diode → resistor → ground: the diode is
   Is(e^(Vd/Vt) − 1) with Is = 1e-14 A, n = 1, Vt = 25.85 mV (about 0.655 V at 1 mA and 0.714 V
@@ -463,6 +473,8 @@ $X qom /machine/fpga counter-off 1         # the frequency counters read 0
 $X qom /machine/fpga square-mv 3300        # CH2 square 0 .. 3.3 V
 $X qom /machine/fpga dut-fc-hz 5000        # the generator through a 5 kHz RC low-pass to CH2 (0 = off)
 $X qom /machine/fpga dut-diode-ohm 100     # CH2: 100 ohms in series with a diode (needs dut-fc-hz; 0 = off)
+$X qom /machine/fpga gen-to 0              # no cable from the generator (1: to CH1, 2: to CH2)
+$X qom /machine/fpga noise-mlsb 500        # half a code rms of noise
 $X qom /machine/fpga acquire false         # data ready goes low, the trace is not updated ("-global ...acquire=off")
 $X qom /machine/fpga status 0x842          # base value of 13
 $X qom /machine/fpga poke 26=0x100         # read value of any register
@@ -476,6 +488,16 @@ and caller address, to `build/suniv/fpga-trace.log` (`FT_SECONDS=60`). The addre
 a different version, and the breakpoints do not hit there. If gdb exits without detaching, QEMU keeps
 the breakpoints and the VM stays in the "debug" state at the next hit: `gdb -batch -ex 'set architecture arm'
 -ex 'target remote 127.0.0.1:1234' -ex detach` clears this (the script does it itself).
+
+## The screens against the signals (`check_screens.py`)
+
+`python3 suniv/check_screens.py INSTANCE [PART ...]` (in `emu/`) puts signals of known
+frequency and height on the inputs, opens dsomod's screens and compares what they say:
+phoenix's own measurements, the spectrum's marker over 8 decades of settings, the peak
+table (Zoom off and on), Harmonics, a square's lines and channel power, a Bode plot of an
+RC, the curve of a diode, Segments, and record reads that are cut off. It shows that the
+arithmetic and the use of phoenix's scale and rate are right. It says nothing about the
+analog input of a real scope. It changes the instance's settings.
 
 ## Verified (2026-12-06)
 

@@ -44,6 +44,22 @@ struct HantekDsoFpgaCfgState {
 #define HANTEK_FPGA_WT_LEN      4096            /* one period */
 #define HANTEK_FPGA_EXT_EDGES   16              /* EXT input edges kept */
 
+/* a channel's front end, from the registers phoenix writes */
+typedef struct HantekFpgaInput {
+    double zero;                    /* code at 0 V */
+    double per_volt;                /* codes per volt, 0 when grounded */
+    bool ac;                        /* DC level removed */
+} HantekFpgaInput;
+
+/* what is on a channel's input */
+typedef struct HantekFpgaSource {
+    enum { HANTEK_SIG_SINE, HANTEK_SIG_SQUARE, HANTEK_SIG_GEN, HANTEK_SIG_RC,
+           HANTEK_SIG_DIODE } kind;
+    double hz;
+    double amp;                     /* volts: half the peak to peak; the square's high level */
+    double off;                     /* volts, the generator's offset */
+} HantekFpgaSource;
+
 struct HantekDsoFpgaState {
     SSIPeripheral parent_obj;
 
@@ -65,6 +81,11 @@ struct HantekDsoFpgaState {
     uint32_t dut_diode_ohm;             /* != 0 (with dut_fc_hz): CH2 = a resistor's
                                          * voltage, in series with a diode (curve tracer) */
     uint32_t dds_lsb_per_vpp;           /* generator amplitude register per Vpp */
+    uint32_t dds_lsb_per_v;             /* generator offset register per volt */
+    uint32_t gen_to;                    /* "gen-to": 1, 2: a cable from the generator to CH1, CH2 */
+    bool gen_on;                        /* the generator now: its output, Hz, V, V */
+    double gen_hz, gen_amp, gen_off;
+    uint32_t noise_mlsb;                /* "noise-mlsb": ADC noise, rms, 1/1000 code */
     uint16_t rd_value;                  /* first register of the read */
     uint32_t rd_wide;                   /* R 0x04/0x06: the 32-bit counter read */
     uint32_t counter_off;               /* "counter-off": R 0x04/0x06 read 0 */
@@ -75,6 +96,9 @@ struct HantekDsoFpgaState {
     bool trig_real;                     /* trigger, not auto or force */
     bool cap_done;
     double data_trig_s;                 /* the last finished capture */
+    double data_ts;                     /* its sample period, and the front end */
+    HantekFpgaInput data_in[2];         /* and the signals it was taken with */
+    HantekFpgaSource data_src[2];
     bool data_trig_real;
     int32_t data_trig_addr;             /* its trigger sample's address */
     uint32_t data_bps;                  /* its bytes per sample: 2, 1 */

@@ -53,8 +53,16 @@
  * calibrated front end (volts/div, position, DC/AC/GND). Every memory
  * depth (4K .. 8M points) is modelled, with the deep memory and the
  * compressed views phoenix reads (see "Memory depth" below); samples are
- * computed from their time, nothing is stored. There is no holdoff,
+ * computed from their time, nothing is stored, but a finished capture keeps
+ * the front end, the rate and the signals it was taken with, so in STOP a
+ * new V/div does not change what was captured. "noise-mlsb" adds the same
+ * Gaussian noise to a sample each time it is read (0: none, so a signal
+ * that fits the sample rate gives equal captures). There is no holdoff,
  * other trigger types or bandwidth limit.
+ * With "gen-to" = 1 (run.sh's default) or 2, a cable goes from the D
+ * models' signal generator to CH1 or CH2: while the generator's output is
+ * on, that input sees it (frequency, amplitude, offset, wave) instead of
+ * its test signal; the other input keeps its own.
  * With "dut-fc-hz" set (run.sh DUT_FC=), the inputs see the D models'
  * signal generator instead: CH1 its sine, CH2 the same through a
  * first-order RC low-pass with that corner frequency (gain 1/sqrt(1 +
@@ -65,7 +73,9 @@
  * off. 0x56 and bulk writes (0xA9) load the wave table (fpga_wt_finish):
  * a table that is not a sine (Square, Ramp, an ARB slot ...) is played
  * on CH1 and, filtered by the RC, on CH2; for a sine the model keeps its
- * analytic sine. The generator offset is not modelled. No trigger on CH2.
+ * analytic sine. 0x58 (32 bits) is the offset: 0x400000 in the middle and
+ * "dds-lsb-per-v" per volt (about 1000000 as seen in the emulator), so a
+ * calibrated zero shows as a few mV here. No trigger on CH2.
  * With "dut-diode-ohm" set as well (run.sh DUT_DIODE=), CH2 sees instead
  * the voltage across a resistor of that many ohms, in series with a silicon
  * diode (Is 1e-14 A, n 1, Vt 25.85 mV; anode on the generator) between the
@@ -511,11 +521,8 @@ static int64_t fpga_ring_samples(HantekDsoFpgaState *s)
 #define ADC_MID             128
 #define ADC_PER_DIV         25
 
-typedef struct FpgaInput {
-    double zero;                    /* code at 0 V */
-    double per_volt;                /* codes per volt, 0 when grounded */
-    bool ac;                        /* DC level removed */
-} FpgaInput;
+typedef HantekFpgaInput FpgaInput;
+typedef HantekFpgaSource FpgaSource;
 
 static void fpga_input(HantekDsoFpgaState *s, unsigned ch, FpgaInput *in)
 {
@@ -542,32 +549,51 @@ static uint8_t fpga_code(const FpgaInput *in, double volts)
     return CLAMP(lround(in->zero + in->per_volt * volts), 0, 255);
 }
 
+/* Gaussian noise for a sample, always the same for the same instant: the
+ * samples are computed, not stored, and phoenix may read one twice */
+static double fpga_noise(HantekDsoFpgaState *s, unsigned ch, double t)
+{
+    union { double d; uint64_t u; } x = { .d = t };
+    uint64_t h = (x.u ^ (ch + 1)) * 0x9e3779b97f4a7c15ull;
+    double u1, u2;
+
+    if (!s->noise_mlsb) {
+        return 0;
+    }
+    h = (h ^ (h >> 29)) * 0xbf58476d1ce4e5b9ull;
+    h ^= h >> 32;
+    u1 = ((h & 0xffffffff) + 1) / 4294967297.0;
+    h = (h ^ (h >> 27)) * 0x94d049bb133111ebull;
+    u2 = (h >> 32) / 4294967296.0;
+    return s->noise_mlsb * 1e-3 * sqrt(-2 * log(u1)) * cos(2 * M_PI * u2);
+}
+
 /*
  * Test signals at the inputs: CH1 a sine of "sine-mv" amplitude, CH2 a
  * square from 0 V to "square-mv" (AC coupling: +- half of it), both at
- * "freq-millihz".
+ * "freq-millihz"; or the generator (fpga_source).
  */
-static double fpga_phase(HantekDsoFpgaState *s, double t)
+static double fpga_phase(double hz, double t)
 {
-    double phase = fmod(t * s->freq_mhz / 1000.0, 1.0);
+    double phase = fmod(t * hz, 1.0);
 
     return phase < 0 ? phase + 1 : phase;
 }
 
 /* the CH2 square's two levels, volts as the front end passes them */
-static void fpga_square(HantekDsoFpgaState *s, const FpgaInput *in,
+static void fpga_square(const FpgaSource *src, const FpgaInput *in,
                         double *lo, double *hi)
 {
-    double v = s->square_mv * 1e-3;
-
-    *lo = in->ac ? -v / 2 : 0;
-    *hi = in->ac ? v / 2 : v;
+    *lo = in->ac ? -src->amp / 2 : 0;
+    *hi = in->ac ? src->amp / 2 : src->amp;
 }
 
 #define FPGA_W_DDS_CTRL     0x50    /* bit 0: generator output off */
 #define FPGA_W_DDS_INC      0x52    /* .. 0x54: phase increment, 48 bit */
 #define FPGA_W_DDS_TABLE    0x56    /* 1 while the wave table is loaded */
 #define FPGA_W_DDS_AMP      0x57
+#define FPGA_W_DDS_OFF      0x58    /* 32 bit: the offset, from mid-scale up */
+#define FPGA_DDS_OFF_MID    0x400000
 #define FPGA_OP_TABLE       0xa9
 
 /*
@@ -703,75 +729,109 @@ static double fpga_diode_vr(double v, double r)
     return v - vd;
 }
 
-/* the generator plays its table (dut-fc-hz mode, not a sine) */
-static bool fpga_wt_on(HantekDsoFpgaState *s)
+/* the generator's registers: frequency, amplitude, offset; in dut-fc-hz
+ * mode the test signal's frequency and amplitude follow it */
+static void fpga_gen_update(HantekDsoFpgaState *s)
 {
-    return s->dut_fc_hz && s->wt_play;
+    uint64_t inc = ((uint64_t)s->wreg[FPGA_W_DDS_INC + 2] << 32) |
+                   ((uint64_t)s->wreg[FPGA_W_DDS_INC + 1] << 16) |
+                   s->wreg[FPGA_W_DDS_INC];
+    uint32_t off = (uint32_t)s->wreg[FPGA_W_DDS_OFF + 1] << 16 |
+                   s->wreg[FPGA_W_DDS_OFF];
+    bool on = inc && !(s->wreg[FPGA_W_DDS_CTRL] & 1);
+
+    s->gen_on = on;
+    s->gen_hz = inc * 200e6 / 281474976710656.0;
+    s->gen_amp = on && s->dds_lsb_per_vpp ?
+                 0.5 * s->wreg[FPGA_W_DDS_AMP] / s->dds_lsb_per_vpp : 0;
+    s->gen_off = on && off && s->dds_lsb_per_v ?
+                 ((double)off - FPGA_DDS_OFF_MID) / s->dds_lsb_per_v : 0;
+    if (s->dut_fc_hz) {
+        s->freq_mhz = (uint32_t)MIN(s->gen_hz * 1000 + 0.5, (double)UINT32_MAX);
+        s->sine_mv = (uint32_t)(s->gen_amp * 1000 + 0.5);
+    }
 }
 
-/* dut-fc-hz mode: the test signal follows the generator's registers */
-static void fpga_dut_update(HantekDsoFpgaState *s)
+/* what is on channel ch's input now */
+static void fpga_source(HantekDsoFpgaState *s, unsigned ch, FpgaSource *src)
 {
-    uint64_t inc;
-    double f, vpp;
-
-    if (!s->dut_fc_hz) {
-        return;
+    *src = (FpgaSource) { .hz = s->freq_mhz / 1000.0, .amp = s->sine_mv * 1e-3 };
+    if (s->dut_fc_hz) {
+        src->kind = !ch ? HANTEK_SIG_GEN :
+                    s->dut_diode_ohm ? HANTEK_SIG_DIODE : HANTEK_SIG_RC;
+        src->off = s->gen_off;
+    } else if (s->gen_to == ch + 1 && s->gen_on) {
+        src->kind = HANTEK_SIG_GEN;
+        src->hz = s->gen_hz;
+        src->amp = s->gen_amp;
+        src->off = s->gen_off;
+    } else if (ch) {
+        src->kind = HANTEK_SIG_SQUARE;
+        src->amp = s->square_mv * 1e-3;
+    } else {
+        src->kind = HANTEK_SIG_SINE;
     }
-    inc = ((uint64_t)s->wreg[FPGA_W_DDS_INC + 2] << 32) |
-          ((uint64_t)s->wreg[FPGA_W_DDS_INC + 1] << 16) | s->wreg[FPGA_W_DDS_INC];
-    f = inc * 200e6 / 281474976710656.0;
-    vpp = (s->wreg[FPGA_W_DDS_CTRL] & 1) || !s->dds_lsb_per_vpp ? 0 :
-          (double)s->wreg[FPGA_W_DDS_AMP] / s->dds_lsb_per_vpp;
-    s->freq_mhz = (uint32_t)MIN(f * 1000 + 0.5, (double)UINT32_MAX);
-    s->sine_mv = (uint32_t)(vpp * 500 + 0.5);
 }
 
-static uint8_t fpga_signal(HantekDsoFpgaState *s, unsigned ch, double t)
+/* the signal at time t behind the coupling, volts */
+static double fpga_volts(HantekDsoFpgaState *s, const FpgaSource *src,
+                         const FpgaInput *in, double t)
 {
-    double phase = fpga_phase(s, t), lo, hi;
-    FpgaInput in;
+    double phase = fpga_phase(src->hz, t), off = in->ac ? 0 : src->off;
+    double mean = in->ac ? s->wt_mean : 0, lo, hi, r;
 
-    fpga_input(s, ch, &in);
-    if (ch && s->dut_fc_hz && s->dut_diode_ohm) {
-        double v = s->sine_mv * 1e-3 * (fpga_wt_on(s) ? fpga_wt_at(s->wt, phase) : sin(2 * M_PI * phase));
-
-        return fpga_code(&in, fpga_diode_vr(v, s->dut_diode_ohm));
-    }
-    if (fpga_wt_on(s)) {
-        double v;
-
-        if (ch) {
+    switch (src->kind) {
+    case HANTEK_SIG_SQUARE:
+        fpga_square(src, in, &lo, &hi);
+        return phase < 0.5 ? hi : lo;
+    case HANTEK_SIG_GEN:
+        return src->amp * (s->wt_play ? fpga_wt_at(s->wt, phase) - mean
+                                      : sin(2 * M_PI * phase)) + off;
+    case HANTEK_SIG_RC:
+        if (s->wt_play) {
             fpga_wt_rc(s);
-            v = fpga_wt_at(s->wt_rc, phase);
-        } else {
-            v = fpga_wt_at(s->wt, phase);
+            return src->amp * (fpga_wt_at(s->wt_rc, phase) - mean) + off;
         }
-        return fpga_code(&in, s->sine_mv * 1e-3 * (v - (in.ac ? s->wt_mean : 0)));
+        r = s->dut_fc_hz ? src->hz / s->dut_fc_hz : 0;
+        return src->amp / sqrt(1 + r * r) * sin(2 * M_PI * phase - atan(r)) + off;
+    case HANTEK_SIG_DIODE:
+        return fpga_diode_vr(src->amp * (s->wt_play ? fpga_wt_at(s->wt, phase)
+                                                    : sin(2 * M_PI * phase)) +
+                             src->off, MAX(s->dut_diode_ohm, 1));
+    default:
+        return src->amp * sin(2 * M_PI * phase);
     }
-    if (ch && s->dut_fc_hz) {
-        double r = s->freq_mhz / 1000.0 / s->dut_fc_hz;
+}
 
-        return fpga_code(&in, s->sine_mv * 1e-3 / sqrt(1 + r * r) *
-                         sin(2 * M_PI * phase - atan(r)));
+/* a sample taken at time t: now (scan, roll, the extremes), or of the last
+ * finished capture, with the front end and signal it was taken with */
+static uint8_t fpga_signal(HantekDsoFpgaState *s, unsigned ch, double t,
+                           bool capture)
+{
+    FpgaInput in;
+    FpgaSource src;
+
+    if (capture && s->data_ts) {
+        in = s->data_in[ch & 1];
+        src = s->data_src[ch & 1];
+    } else {
+        fpga_input(s, ch, &in);
+        fpga_source(s, ch, &src);
     }
-    if (ch) {
-        fpga_square(s, &in, &lo, &hi);
-        return fpga_code(&in, phase < 0.5 ? hi : lo);
-    }
-    return fpga_code(&in, s->sine_mv * 1e-3 * sin(2 * M_PI * phase));
+    return CLAMP(lround(in.zero + in.per_volt * fpga_volts(s, &src, &in, t) +
+                        fpga_noise(s, ch, t)), 0, 255);
 }
 
 /* the edge trigger (below) on the wave table: the first place in a
  * period where it fires, found by stepping through two periods of codes */
-static double fpga_wt_edge(HantekDsoFpgaState *s, const FpgaInput *in,
-                           bool rising, int arm, int fire)
+static double fpga_wt_edge(HantekDsoFpgaState *s, const FpgaSource *src,
+                           const FpgaInput *in, bool rising, int arm, int fire)
 {
-    double amp = s->sine_mv * 1e-3, off = in->ac ? s->wt_mean : 0;
+    double mean = in->ac ? s->wt_mean : 0, off = in->ac ? 0 : src->off;
     bool armed = false;
 
     for (unsigned j = 0; j < 2 * WT_N; j++) {
-        int c = fpga_code(in, amp * (s->wt[j % WT_N] - off));
+        int c = fpga_code(in, src->amp * (s->wt[j % WT_N] - mean) + off);
 
         if (rising ? c < arm : c > arm) {
             armed = true;
@@ -796,31 +856,36 @@ static double fpga_wt_edge(HantekDsoFpgaState *s, const FpgaInput *in,
 static double fpga_edge_phase(HantekDsoFpgaState *s, unsigned ch,
                               bool rising, int arm, int fire)
 {
-    double amp = s->sine_mv * 1e-3, vlo = -amp, vhi = amp, c0, ac, x;
+    double vlo, vhi, c0, ac, x;
     FpgaInput in;
+    FpgaSource src;
     int lo, hi;
 
-    if (ch && s->dut_fc_hz) {
-        return -1;                  /* (no trigger on the RC output) */
-    }
     fpga_input(s, ch, &in);
-    if (!ch && fpga_wt_on(s)) {
-        return fpga_wt_edge(s, &in, rising, arm, fire);
+    fpga_source(s, ch, &src);
+    if (src.kind == HANTEK_SIG_RC || src.kind == HANTEK_SIG_DIODE) {
+        return -1;                  /* (no trigger on the device's output) */
     }
-    if (ch) {
-        fpga_square(s, &in, &vlo, &vhi);
+    if (src.kind == HANTEK_SIG_GEN && s->wt_play) {
+        return fpga_wt_edge(s, &src, &in, rising, arm, fire);
+    }
+    if (src.kind == HANTEK_SIG_SQUARE) {
+        fpga_square(&src, &in, &vlo, &vhi);
+    } else {
+        vlo = (in.ac ? 0 : src.off) - src.amp;
+        vhi = (in.ac ? 0 : src.off) + src.amp;
     }
     lo = fpga_code(&in, vlo);
     hi = fpga_code(&in, vhi);
     if (rising ? !(lo < arm && hi >= fire) : !(hi > arm && lo <= fire)) {
         return -1;                  /* also grounded: lo == hi */
     }
-    if (ch) {
+    if (src.kind == HANTEK_SIG_SQUARE) {
         return rising ? 0 : 0.5;
     }
     /* sample = round(c0 + ac sin): the first one >= / <= fire */
-    c0 = in.zero;
-    ac = in.per_volt * amp;
+    c0 = in.zero + in.per_volt * (in.ac ? 0 : src.off);
+    ac = in.per_volt * src.amp;
     if (rising) {
         x = CLAMP((fire - 0.5 - c0) / ac, -1.0, 1.0);
         return fmod(asin(x) / (2 * M_PI) + 1, 1.0);
@@ -851,14 +916,20 @@ static double fpga_next_trigger(HantekDsoFpgaState *s, double t)
 {
     unsigned src = (s->wreg[FPGA_W_TRIG] >> 2) & 7;
     unsigned slope = (s->wreg[FPGA_W_TRIG] >> 5) & 3;   /* 2 = either */
-    double f = s->freq_mhz / 1000.0, best = INFINITY;
+    double f, best = INFINITY;
     uint16_t up, down;
+    FpgaSource sig;
 
     if (src == 2) {
         return fpga_next_ext(s, t, slope);
     }
-    if (src > 1 || f <= 0) {
+    if (src > 1) {
         return INFINITY;            /* only CH1 and CH2 have a signal */
+    }
+    fpga_source(s, src, &sig);
+    f = sig.hz;
+    if (f <= 0) {
+        return INFINITY;
     }
     up = s->wreg[FPGA_W_LEVEL + 2 * src];
     down = s->wreg[FPGA_W_LEVEL + 2 * src + 1];
@@ -939,6 +1010,11 @@ static void fpga_capture_poll(HantekDsoFpgaState *s)
         s->data_post = back / bps;
         s->data_trig_s = s->trig_s;
         s->data_trig_real = s->trig_real;
+        s->data_ts = fpga_ts(s);
+        for (unsigned ch = 0; ch < 2; ch++) {
+            fpga_input(s, ch, &s->data_in[ch]);
+            fpga_source(s, ch, &s->data_src[ch]);
+        }
         s->data_trig_addr = ((int64_t)s->rreg[FPGA_R_RING_WP] * 8 - back) %
                             FPGA_RING_BYTES;
         s->data_trig_addr += s->data_trig_addr < 0 ? FPGA_RING_BYTES : 0;
@@ -951,7 +1027,7 @@ static void fpga_capture_poll(HantekDsoFpgaState *s)
 
 static void fpga_arm(HantekDsoFpgaState *s)
 {
-    fpga_dut_update(s);
+    fpga_gen_update(s);
     s->arm_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->trig_s = NAN;
     s->cap_done = false;
@@ -976,23 +1052,19 @@ static void fpga_force(HantekDsoFpgaState *s)
 static double fpga_counter_hz(HantekDsoFpgaState *s, unsigned ch)
 {
     FpgaInput in;
-    double vpp = 2 * s->sine_mv * 1e-3;
+    FpgaSource src;
+    double vpp;
 
     if (s->counter_off) {
         return 0;
     }
     fpga_input(s, ch, &in);
-    if (ch && !s->dut_fc_hz) {
-        vpp = s->square_mv * 1e-3;
-    } else if (ch && !s->dut_diode_ohm) {
-        double r = s->freq_mhz / 1000.0 / s->dut_fc_hz;
-
-        vpp /= sqrt(1 + r * r);
+    fpga_source(s, ch, &src);
+    vpp = src.kind == HANTEK_SIG_SQUARE ? src.amp : 2 * src.amp;
+    if (src.kind == HANTEK_SIG_RC) {
+        vpp /= hypot(1, src.hz / s->dut_fc_hz);
     }
-    if (in.per_volt * vpp < 10) {
-        return 0;
-    }
-    return s->freq_mhz / 1000.0;
+    return in.per_volt * vpp < 10 ? 0 : src.hz;
 }
 
 /* R 0x04, R 0x06: whole periods in the gate (1 s before phoenix sets one) */
@@ -1016,11 +1088,12 @@ static uint64_t fpga_period(HantekDsoFpgaState *s, unsigned ch)
 /* R 0x08, R 0x09: the highest and lowest code over one period */
 static uint16_t fpga_extremes(HantekDsoFpgaState *s, unsigned ch)
 {
-    double f = s->freq_mhz / 1000.0;
     unsigned lo = 255, hi = 0;
+    FpgaSource src;
 
+    fpga_source(s, ch, &src);
     for (int i = 0; i < 256; i++) {
-        unsigned c = fpga_signal(s, ch, f > 0 ? i / 256.0 / f : 0);
+        unsigned c = fpga_signal(s, ch, src.hz > 0 ? i / 256.0 / src.hz : 0, false);
 
         lo = MIN(lo, c);
         hi = MAX(hi, c);
@@ -1123,7 +1196,7 @@ static double fpga_sample_time(HantekDsoFpgaState *s, int64_t ring_bytes,
     int64_t ring = ring_bytes / s->data_bps, post = s->data_post;
 
     n = post - ((post - (n - trig / s->data_bps)) % ring + ring) % ring;
-    return s->data_trig_s + n * fpga_ts(s);
+    return s->data_trig_s + n * (s->data_ts ? s->data_ts : fpga_ts(s));
 }
 
 /* the channel a byte address belongs to */
@@ -1144,9 +1217,10 @@ static uint8_t fpga_sample(HantekDsoFpgaState *s, uint8_t op, uint32_t addr,
     int64_t ring = bytes / bps;                             /* samples */
     int64_t n = (addr / bps + i) % ring;
     unsigned ch = fpga_addr_channel(s, addr);
+    bool ring_mode = !deep && fpga_ring_mode(s);
     double t;
 
-    if (!deep && fpga_ring_mode(s)) {
+    if (ring_mode) {
         int64_t w = fpga_ring_samples(s);
 
         n = w - (w % ring + ring - n) % ring;   /* since the restart */
@@ -1155,20 +1229,20 @@ static uint8_t fpga_sample(HantekDsoFpgaState *s, uint8_t op, uint32_t addr,
         t = fpga_sample_time(s, bytes, deep ? s->data_trig_deep
                                             : s->data_trig_addr, n);
     }
-    return fpga_signal(s, ch, t);
+    return fpga_signal(s, ch, t, !ring_mode);
 }
 
 /* a compressed read starts: the signal's codes over one period (a window
  * at least that long holds them all) */
 static void fpga_comp_begin(HantekDsoFpgaState *s, unsigned ch)
 {
-    double f = s->freq_mhz / 1000.0;
+    double f = s->data_ts ? s->data_src[ch & 1].hz : s->freq_mhz / 1000.0;
 
     s->comp_pair_k = -1;
     s->comp_lo = 255;
     s->comp_hi = 0;
     for (unsigned j = 0; f > 0 && j < 1024; j++) {
-        uint8_t c = fpga_signal(s, ch, j / (1024 * f));
+        uint8_t c = fpga_signal(s, ch, j / (1024 * f), true);
 
         s->comp_lo = MIN(s->comp_lo, c);
         s->comp_hi = MAX(s->comp_hi, c);
@@ -1186,7 +1260,8 @@ static uint8_t fpga_comp_byte(HantekDsoFpgaState *s, uint8_t op,
     unsigned bps = fpga_bytes_per_sample(s);
     uint32_t w = (uint32_t)s->wreg[FPGA_W_COMP_WIN] + 1;
     int64_t k = i / 2, n0 = start / bps + k * w;
-    double f = s->freq_mhz / 1000.0, ts = fpga_ts(s);
+    double f = s->data_ts ? s->data_src[ch & 1].hz : s->freq_mhz / 1000.0;
+    double ts = s->data_ts ? s->data_ts : fpga_ts(s);
 
     if (k != s->comp_pair_k) {
         uint8_t lo = 255, hi = 0;
@@ -1201,7 +1276,8 @@ static uint8_t fpga_comp_byte(HantekDsoFpgaState *s, uint8_t op,
             for (unsigned j = 0; j < np; j++) {
                 int64_t n = n0 + (np > 1 ? (int64_t)j * (w - 1) / (np - 1) : 0);
                 uint8_t c = fpga_signal(s, ch,
-                                        fpga_sample_time(s, bytes, trig, n));
+                                        fpga_sample_time(s, bytes, trig, n),
+                                        true);
 
                 if (c < lo) {
                     lo = c;
@@ -1308,10 +1384,22 @@ static void fpga_frame_end(HantekDsoFpgaState *s)
         s->comp_done = true;            /* the model's view is ready at once */
     }
     if (f[0] == FPGA_OP_WRITE && s->frame_len >= 4) {
+        bool gen = f[1] == FPGA_W_DDS_CTRL || f[1] == FPGA_W_DDS_AMP ||
+                   (f[1] >= FPGA_W_DDS_INC && f[1] <= FPGA_W_DDS_INC + 2) ||
+                   f[1] == FPGA_W_DDS_OFF || f[1] == FPGA_W_DDS_OFF + 1;
+
+        /* a capture that ended before this write keeps what it was taken
+         * with (it is only looked at here and at a status read) */
+        if (s->acquire && !fpga_ring_mode(s) &&
+            (gen || f[1] == FPGA_W_AFE || f[1] == FPGA_W_ZERO1 ||
+             f[1] == FPGA_W_ZERO2 || f[1] == FPGA_W_DIV ||
+             f[1] == FPGA_W_DIV + 1 || f[1] == FPGA_W_DECIM ||
+             f[1] == FPGA_W_CHANNELS)) {
+            fpga_capture_poll(s);
+        }
         s->wreg[f[1]] = (f[2] << 8) | f[3];
-        if (f[1] == FPGA_W_DDS_CTRL || f[1] == FPGA_W_DDS_AMP ||
-            (f[1] >= FPGA_W_DDS_INC && f[1] <= FPGA_W_DDS_INC + 2)) {
-            fpga_dut_update(s);
+        if (gen) {
+            fpga_gen_update(s);
         }
         if (f[1] == FPGA_W_DDS_TABLE && (f[3] & 1)) {
             s->wt_loading = true;
@@ -1373,6 +1461,9 @@ static void fpga_reset(DeviceState *dev)
     s->comp_done = false;
     s->comp_start[0] = s->comp_start[1] = 0;
     s->data_bps = 2;
+    s->data_ts = 0;                     /* no capture yet */
+    s->gen_on = false;
+    s->gen_hz = s->gen_amp = s->gen_off = 0;
     s->data_post = FPGA_POST_SAMPLES;
     s->cap_done = true;                 /* until phoenix arms */
     s->wt_loading = s->wt_play = false;
@@ -1511,6 +1602,14 @@ static void fpga_instance_init(Object *obj)
                                    OBJ_PROP_FLAG_READWRITE);
     s->dds_lsb_per_vpp = 244;
     object_property_add_uint32_ptr(obj, "dds-lsb-per-vpp", &s->dds_lsb_per_vpp,
+                                   OBJ_PROP_FLAG_READWRITE);
+    s->dds_lsb_per_v = 1000000;
+    object_property_add_uint32_ptr(obj, "dds-lsb-per-v", &s->dds_lsb_per_v,
+                                   OBJ_PROP_FLAG_READWRITE);
+    /* a cable from the generator to an input: 0 none, 1 CH1, 2 CH2 */
+    object_property_add_uint32_ptr(obj, "gen-to", &s->gen_to,
+                                   OBJ_PROP_FLAG_READWRITE);
+    object_property_add_uint32_ptr(obj, "noise-mlsb", &s->noise_mlsb,
                                    OBJ_PROP_FLAG_READWRITE);
 
     /* for experiments: qom-set /machine/fpga status 0x... */

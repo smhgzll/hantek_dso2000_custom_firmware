@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import sunivctl as S   # noqa: E402
 
 FPGA = '/machine/fpga'
-PROPS = ('sine-mv', 'square-mv', 'freq-millihz')
+PROPS = ('gen-to', 'sine-mv', 'square-mv', 'freq-millihz')
 SETTINGS = (':CHANnel1:SCALe', ':CHANnel2:SCALe', ':CHANnel1:COUPling', ':CHANnel2:COUPling',
             ':CHANnel1:DISPlay', ':CHANnel2:DISPlay', ':TIMebase:SCALe', ':TRIGger:SWEep',
             ':TRIGger:EDGe:SOURce', ':TRIGger:EDGe:LEVel', ':ACQuire:POINts', ':RUNning')
@@ -105,6 +105,7 @@ def main():
         return 1
     csv0 = csv_files(c)
     try:
+        prop('gen-to', 0)                           # the test signals, not the generator
         prop('freq-millihz', 1000000)
         prop('sine-mv', 1500)
         gain_case(c, 'CH1 sine 3 Vpp', '1 3 sine', ['500 mV', '1 V'], s0)

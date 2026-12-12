@@ -147,6 +147,7 @@ def run(c):
 def main():
     c = S.Console()
     S.login(c)
+    S.qmp('qom-set', path='/machine/fpga', property='gen-to', value=0)    # CH1: the test sine, not the generator
     try:
         run(c)
     finally:

@@ -49,6 +49,10 @@
 #                 its driver is detached, and attached again when QEMU exits.
 #                 Needs a writable /dev/bus/usb node: suniv/70-dsomod-usb.rules.
 #                 Unplugging it means restarting the emulator (new node).
+#   GEN_TO=1|2|0  a cable from the D models' signal generator to CH1 (default)
+#                 or CH2: while the generator's output is on, that input sees
+#                 it instead of its test signal; 0 = no cable
+#                 (hantek-dso-fpga gen-to; also qom-set at run time)
 #   DUT_FC=<Hz>   a device under test on the D models' signal generator, for
 #                 a Bode plot: CH1 sees the generator's sine, CH2 the same
 #                 through an RC low-pass with this corner frequency
@@ -199,6 +203,7 @@ if [ -n "${HOSTUSB:-}" ]; then
   echo "USB host device: $HVID:$HPID ($NODE)"
 fi
 [ "${USB_DEBUG:-0}" != 0 ] && ARGS+=(-global "allwinner-suniv-musb.debug=$USB_DEBUG")
+ARGS+=(-global "hantek-dso-fpga.gen-to=${GEN_TO:-1}")
 [ "${DUT_FC:-0}" != 0 ] && ARGS+=(-global "hantek-dso-fpga.dut-fc-hz=$DUT_FC")
 [ "${DUT_DIODE:-0}" != 0 ] && ARGS+=(-global "hantek-dso-fpga.dut-diode-ohm=$DUT_DIODE")
 if [ -n "${GDB:-}" ]; then

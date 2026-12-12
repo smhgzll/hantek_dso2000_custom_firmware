@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""check_screens.py - the numbers on dsomod's screens against the truth.
+
+The emulator's FPGA model puts signals of known frequency and height on the
+inputs (emu/suniv/README.md: CH1 a sine, CH2 a square, or the generator
+through an RC low-pass or a diode), samples them the way the real FPGA does
+(8 bits, 25 codes a division, the decimation of the rate registers) and
+phoenix shows them. This program sets a signal, opens a screen and compares
+what the screen says with what was put in.
+
+    python3 suniv/check_screens.py INSTANCE [PART ...]      (in emu/)
+
+PART: meas spectrum peaks harmonics square bode curve segments record
+(default: all; the logger has its own, tests/logger_usb.py). It needs a
+running emulator with dsomod, and changes its settings (V/div, time base, the
+generator; features stay). It proves the arithmetic and the use of
+the scope's scale and rate, not the analog input of a real scope.
+"""
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import time
+
+EMU = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+bad = []
+count = 0
+
+
+class Emu:
+    """an emulator instance through sunivctl.py in its container"""
+
+    def __init__(self, inst):
+        self.name = "dsomod-suniv" + ("" if inst == "1" else inst)
+        self.b = "build/suniv" + ("" if inst == "1" else inst)
+        self.ssh = os.environ.get("CHECK_SSH", "").split()     # a faster way in: "ssh -p N -i KEY root@127.0.0.1"
+
+    def ctl(self, *a, timeout=150):
+        r = subprocess.run(["podman", "exec", "-e", "SUNIV_B=" + self.b, self.name, "python3", "suniv/sunivctl.py", *a],
+                           cwd=EMU, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+        return r.stdout.decode("utf-8", "replace")
+
+    def sh(self, cmd, timeout=120):
+        if self.ssh:
+            r = subprocess.run(self.ssh + [cmd], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+            return r.stdout.decode("utf-8", "replace")
+        return self.ctl("sh", cmd, str(timeout), timeout=timeout + 30)
+
+    def signal(self, **kw):
+        for k, v in kw.items():
+            self.ctl("qom", "/machine/fpga", k.replace("_", "-"), str(v))
+
+    def scpi(self, *cmds):
+        """SCPI through dsomod; the answers of the queries"""
+        out = self.sh("dsomod scpi " + " ".join("'%s'" % c for c in cmds))
+        return [x.strip() for x in out.splitlines() if x.strip()]
+
+    def keys(self, path):
+        """a KEY=VALUE file of the guest"""
+        return dict(x.split("=", 1) for x in self.sh("cat " + path).replace("\r", "").splitlines() if "=" in x)
+
+    def spec(self, *kv, wait=4.0):
+        self.sh("dsomod spectrum set " + " ".join(str(x) for x in kv) + " >/dev/null")
+        time.sleep(wait)
+
+
+def check(name, got, want, tol, unit="", rel=True):
+    """got against want: tol relative (or absolute with rel=False)"""
+    global count
+    count += 1
+    ok = got is not None and math.isfinite(got) and abs(got - want) <= (abs(want) * tol if rel else tol)
+    d = "" if got is None else "  %+.2f %%" % (100 * (got / want - 1)) if rel and want else "  %+.3g" % (got - want)
+    print("%s %-58s %12s %s  want %.6g%s" % ("ok  " if ok else "BAD ", name, "-" if got is None else "%.6g" % got, unit, want, d))
+    if not ok:
+        bad.append(name)
+    sys.stdout.flush()
+    return ok
+
+
+def true(name, ok, what=""):
+    global count
+    count += 1
+    print("%s %-58s %s" % ("ok  " if ok else "BAD ", name, what))
+    if not ok:
+        bad.append(name)
+    sys.stdout.flush()
+
+
+def num(s):
+    try:
+        return float(s)
+    except (TypeError, ValueError):
+        return None
+
+
+# frequency, time base, V/div, sine amplitude (mV)
+SINES = [(1e3, 5e-4, 0.5, 1500), (4e6, 2e-7, 0.5, 1500), (1e3, 5e-3, 0.5, 1500), (50, 1e-2, 0.5, 1500), (1e5, 5e-6, 0.5, 1500), (1e6, 5e-7, 0.5, 1500),
+         (4e6, 1e-7, 0.5, 1500), (1e4, 1e-4, 5, 15000), (1e4, 1e-4, 0.02, 60), (1e4, 1e-4, 0.002, 5)]
+
+
+def setup(e, f, tdiv, vdiv, mv, ch2=1.0):
+    e.signal(freq_millihz=int(f * 1000), sine_mv=mv, dut_fc_hz=0, square_mv=2000, gen_to=0)
+    e.scpi(":RUNning ON", ":TRIGger:SWEep AUTO", ":TRIGger:EDGe:LEVel 0", ":CHANnel1:COUPling DC", ":CHANnel2:COUPling DC", ":CHANnel1:SCALe %g" % vdiv,
+           ":CHANnel2:SCALe %g" % ch2, ":CHANnel1:OFFSet 0", ":CHANnel2:OFFSet 0", ":TIMebase:SCALe %g" % tdiv)
+    time.sleep(3 + 30 * tdiv)
+
+
+def label(f, tdiv, vdiv):
+    si = lambda v, u: next("%g %s%s" % (v / k, p, u) for k, p in ((1e6, "M"), (1e3, "k"), (1, ""), (1e-3, "m"), (1e-6, "u"), (1e-9, "n")) if v >= k * 0.999)
+    return "%s, %s/div, %s/div" % (si(f, "Hz"), si(tdiv, "s"), si(vdiv, "V"))
+
+
+def part_meas(e):
+    """phoenix's own measurements: the model and the scale are what we think"""
+    for f, t, v, mv in SINES:
+        setup(e, f, t, v, mv)
+        a = e.scpi(":MEASure:CHANnel1:ITEM? VPP", ":MEASure:CHANnel1:ITEM? FREQuency")
+        check("phoenix VPP, " + label(f, t, v), num(a[0]), 2 * mv / 1000, 0.02, "V")
+        check("phoenix FREQ, " + label(f, t, v), num(a[1]), f, 0.01, "Hz")
+
+
+def part_spectrum(e):
+    e.sh("dsomod spectrum set MODE ch1 SCREEN spectrum MEAS off AUTOACQ 0 UNIT Vrms WIN flattop RBW 0 EXT 0 TRACE1 write MK1_MODE normal MK1_TRACE 1 MKR 1 >/dev/null")
+    time.sleep(4)
+    for f, t, v, mv in SINES:
+        setup(e, f, t, v, mv)
+        e.spec("CENTER", f * 2.5, "SPAN", f * 5, wait=4 + 40 * t)
+        e.sh("dsomod spectrum do peak")
+        time.sleep(2.5 + 20 * t)
+        r = e.keys("/tmp/dsomod-spec.last")
+        mk = r.get("MK1", "").split(",")
+        check("spectrum marker level, " + label(f, t, v), num(mk[-1]), mv / 1000 / math.sqrt(2), 0.01, "Vrms")
+        rbw = num(r.get("RBW")) or 0
+        check("spectrum marker frequency, " + label(f, t, v), num(mk[0]), f, max(0.05 * rbw, 0.0002 * f), "Hz", rel=False)
+        duty = num(r.get("DUTY"))
+        true("spectrum duty cycle is 0..100 %, " + label(f, t, v), duty is not None and 0 <= duty <= 1.0001, str(r.get("DUTY")))
+    e.sh("dsomod spectrum set MODE off WIN bh4 AUTOACQ 1 UNIT dBm >/dev/null")
+
+
+def harm(e, ch):
+    e.sh("dsomod harmonics off >/dev/null; dsomod harmonics ch%d >/dev/null" % ch)
+    for _ in range(12):
+        time.sleep(2)
+        r = e.keys("/tmp/dsomod-harm.last")
+        if r.get("OK") == "1" and r.get("SOURCE") == str(ch):
+            time.sleep(3)
+            return e.keys("/tmp/dsomod-harm.last")
+    return {}
+
+
+def part_harmonics(e):
+    for f, t, v, mv in SINES:
+        setup(e, f, t, v, mv)
+        r = harm(e, 1)
+        check("harmonics f0, " + label(f, t, v), num(r.get("F0")), f, 0.002, "Hz")
+        m = re.search(r"([\d.]+) ([mu]?)Vrms", r.get("LINE0", ""))
+        lv = float(m.group(1)) * {"": 1, "m": 1e-3, "u": 1e-6}[m.group(2)] if m else None
+        check("harmonics level, " + label(f, t, v), lv, mv / 1000 / math.sqrt(2), 0.01, "Vrms")
+        # 8 bits: 0.29 code rms of noise under 25 * mv / vdiv codes of amplitude
+        q = 0.29 / (25 * mv / 1000 / v / math.sqrt(2))
+        thdn = num(r.get("THDN"))
+        true("harmonics THD+N is the 8 bits' noise, " + label(f, t, v), thdn is not None and 0.3 * q < thdn < 3 * q, "%s, the ADC's steps give %.4f" % (r.get("THDN"), q))
+    e.sh("dsomod harmonics off >/dev/null")
+
+
+def part_square(e):
+    """CH2's square: odd harmonics at 1/n"""
+    setup(e, 1e3, 5e-4, 0.5, 1500, ch2=0.5)
+    r = harm(e, 2)
+    for n in (3, 5, 7, 9):
+        check("square, harmonics H%d" % n, num(r.get("H%d" % n)), -20 * math.log10(n), 0.15, "dBc", rel=False)
+    check("square, THD to H10", num(r.get("THD")), math.sqrt(sum(1 / n ** 2 for n in (3, 5, 7, 9))), 0.01)
+    e.sh("dsomod harmonics off >/dev/null")
+    e.sh("dsomod spectrum set MODE ch2 SCREEN spectrum AUTOACQ 0 UNIT Vrms CENTER 10000 SPAN 20000 WIN flattop MEAS harmonics MK1_MODE normal >/dev/null")
+    time.sleep(7)
+    e.sh("dsomod spectrum do peak")
+    time.sleep(4)
+    r = e.keys("/tmp/dsomod-spec.last")
+    check("square, spectrum fundamental", num(r.get("MK1", "").split(",")[-1]), 2 * 2 / math.pi / math.sqrt(2), 0.01, "Vrms")
+    for n in (3, 5, 7):
+        check("square, spectrum H%d" % n, num(r.get("H%d" % n)), -20 * math.log10(n), 0.15, "dBc", rel=False)
+    e.sh("dsomod spectrum set MEAS chp CENTER 1000 CHBW 1000 SPAN 4000 >/dev/null")
+    time.sleep(5)
+    r = e.keys("/tmp/dsomod-spec.last")
+    check("square, channel power of the fundamental", num(r.get("CHP")), 2 * 2 / math.pi / math.sqrt(2), 0.02, "Vrms")
+    e.sh("dsomod spectrum set MODE off MEAS off WIN bh4 AUTOACQ 1 UNIT dBm >/dev/null")
+
+
+def part_bode(e):
+    """the generator through a 5 kHz RC low-pass"""
+    e.signal(dut_fc_hz=5000)
+    out = e.sh("dsomod bode run -f 500 -t 50000 -n 5", timeout=400)
+    e.signal(dut_fc_hz=0)
+    pts = [tuple(float(x) for x in m.groups()) for m in re.finditer(r"^([\d.eE+]+)\t(-?[\d.]+)\t(-?[\d.]+)\t", out, re.M)]
+    true("bode: points", len(pts) >= 9, "%d" % len(pts))
+    if not pts:
+        print(out[:800])
+    for f, g, p in pts:
+        x = f / 5000
+        check("bode gain at %g Hz" % f, g, -10 * math.log10(1 + x * x), 0.15, "dB", rel=False)
+        check("bode phase at %g Hz" % f, p, -math.degrees(math.atan(x)), 1.5, "deg", rel=False)
+
+
+def part_peaks(e):
+    """the peak table: a square's lines, 1/n each, at the right places; and
+    with phoenix's Zoom on, whose second plot has another time base"""
+    for zoom in ("OFF", "ON"):
+        setup(e, 1e3, 5e-4, 0.5, 1500, ch2=0.5)
+        e.scpi(":TIMebase:WINDow:ENABle " + zoom)
+        e.sh("dsomod spectrum set MODE ch2 SCREEN peaks AUTOACQ 0 UNIT dBV CENTER 10000 SPAN 20000 WIN flattop MEAS off THRESH -60 MK1_MODE normal >/dev/null")
+        time.sleep(7)
+        e.sh("dsomod spectrum do peak")
+        time.sleep(3)
+        r = e.keys("/tmp/dsomod-spec.last")
+        check("peaks, the marker's search, Zoom " + zoom, num(r.get("PEAK_F")), 1e3, 2, "Hz", rel=False)
+        for n in range(1, 6):
+            f = r.get("PK%d" % n, "").split("\t")
+            k = 2 * n - 1
+            m = re.match(r"([\d.]+) (k?)Hz", f[0])
+            check("peaks, line %d's frequency, Zoom %s" % (n, zoom), float(m.group(1)) * (1e3 if m.group(2) else 1) if m else None, k * 1e3, 5, "Hz", rel=False)
+            check("peaks, line %d's height, Zoom %s" % (n, zoom), num(f[2].split()[0]) if len(f) > 2 else None, -20 * math.log10(k), 0.15, "dBc", rel=False)
+    e.scpi(":TIMebase:WINDow:ENABle OFF")
+    e.sh("dsomod spectrum set MODE off SCREEN spectrum MODE off WIN bh4 AUTOACQ 1 UNIT dBm THRESH -80 >/dev/null")
+
+
+def part_curve(e):
+    """a silicon diode (Is 1e-14 A, n 1, Vt 25.85 mV: the model's) and 1 kohm"""
+    e.signal(dut_fc_hz=1000000, dut_diode_ohm=1000)
+    e.scpi(":RUNning ON", ":DDS:AMP 3", ":DDS:OFFSet 0", ":CHANnel1:SCALe 0.5", ":CHANnel2:SCALe 0.5")
+    e.sh("dsomod curve run -r 1000 -n 1 -o /tmp/check.csv", timeout=180)
+    rows = [x.split(",") for x in e.sh("cat /tmp/check.csv").split() if re.match(r"-?[\d.]", x)]
+    e.signal(dut_fc_hz=0, dut_diode_ohm=0)
+    pts = [(num(v), num(i), h) for v, i, h in rows if len((v, i, h)) == 3]
+    true("curve: points", len(pts) > 100, "%d" % len(pts))
+    if not pts:
+        return
+    for h in ("rising", "falling"):
+        fwd = [(v, i) for v, i, x in pts if x == h and i > 5e-5]
+        true("curve: forward points, " + h, len(fwd) >= 3, "%d" % len(fwd))
+        # the voltage the diode has at that current, against the one read: the
+        # two channels' steps are 20 mV each at 500 mV/div
+        worst = max((abs(v - 0.02585 * math.log(i / 1e-14 + 1)) for v, i in fwd), default=None)
+        check("curve: the diode's voltage, worst point, " + h, worst, 0, 0.02, "V", rel=False)
+    back = max(abs(i) for v, i, _ in pts if v < 0.3)
+    true("curve: no current backwards", back <= 2e-5, "%g A" % back)
+
+
+def part_segments(e):
+    """four triggered records: the signal's extremes and the times"""
+    setup(e, 1e3, 5e-4, 0.5, 1500)
+    e.sh("dsomod segments run 4", timeout=180)
+    rows = [x.split(",") for x in e.sh("cat /tmp/dsomod-seg/index").split() if x.count(",") >= 4]
+    check("segments: captured", len(rows), 4, 0, rel=False)
+    for r in rows:
+        check("segment %s: CH1's height" % r[0], num(r[4]) - num(r[3]), 3.0, 0.02, "V")
+    t = [int(r[1]) for r in rows]
+    true("segments: one after the other", all(100 < b - a < 20000 for a, b in zip(t, t[1:])), " ".join("%d ms" % (b - a) for a, b in zip(t, t[1:])))
+    out = e.sh("dsomod segments jitter 1")
+    m = re.search(r"spread: ([\d.]+) samples", out)
+    true("segments: the trigger point stays within a sample", bool(m) and float(m.group(1)) <= 1.05, m.group(0) if m else out[:100])
+
+
+def part_record(e):
+    """a record read that ends half way: phoenix goes on, none is in STOP"""
+    setup(e, 1e3, 5e-4, 0.5, 1500)
+    e.sh("dsomod harmonics off >/dev/null; dsomod spectrum set MODE off >/dev/null")
+    e.scpi(":ACQuire:POINts 400000")
+    time.sleep(5)
+    pid = e.sh("pidof phoenix").strip()
+    run = lambda: (e.scpi(":RUNning?") or ["?"])[-1]
+    job = "(dsomod wave /dev/null >/dev/null 2>&1 & echo $! > /tmp/check.pid); sleep 4; "
+    for name, cmd, wait in (("told to stop", "kill $(cat /tmp/check.pid)", 1), ("killed", "kill -9 $(cat /tmp/check.pid)", 8)):
+        e.sh(job + cmd)
+        time.sleep(wait)
+        true("record read %s: the scope runs" % name, run() == "ON")
+    for c in (":CHANnel1:SCALe 1", ":TIMebase:SCALe 0.001", ":RUNning ON"):
+        e.sh(job + "dsomod scpi '%s'" % c)
+        time.sleep(3)
+        true("%s during a record read: the scope runs" % c, run() == "ON")
+    e.sh("kill $(cat /tmp/check.pid) 2>/dev/null")
+    e.scpi(":ACQuire:POINts 4000")
+    time.sleep(3)
+    out = e.sh("dsomod wave /dev/null 2>&1; echo rc=$?")
+    true("a whole record after that", "rc=0" in out, out.strip().replace("\n", " ")[:60])
+    true("phoenix is the same process", e.sh("pidof phoenix").strip() == pid, pid)
+
+
+PARTS = [("meas", part_meas), ("spectrum", part_spectrum), ("peaks", part_peaks), ("harmonics", part_harmonics), ("square", part_square),
+         ("bode", part_bode), ("curve", part_curve), ("segments", part_segments), ("record", part_record)]
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    e = Emu(sys.argv[1])
+    want = sys.argv[2:] or [n for n, _ in PARTS]
+    for n, fn in PARTS:
+        if n in want:
+            print("== " + n)
+            fn(e)
+    print("%d checks, %d wrong%s" % (count, len(bad), ": " + "; ".join(bad) if bad else ""))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
