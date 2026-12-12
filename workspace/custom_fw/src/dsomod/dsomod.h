@@ -252,6 +252,9 @@ int  cal_resp(int argc, char **argv);     /* dsomod cal resp: frequency response
 /* ------------------------------------------------------------------ ntp.c */
 int  cmd_ntp(int argc, char **argv);
 
+/* ------------------------------------------------------------------ clock.c (clock.h) */
+int  cmd_clock(int argc, char **argv);   /* time, time zone, RTC module */
+
 /* ------------------------------------------------------------------ mqtt.c */
 int  cmd_mqtt(int argc, char **argv);    /* experimental feature MQTT (docs/MQTT.md) */
 /* A records of host from resolv.conf's servers (a static binary cannot use

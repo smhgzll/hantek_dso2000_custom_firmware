@@ -6,6 +6,8 @@ case "$1" in
   start)
         [ -f /tmp/dsomod-safeboot ] && { echo "dsomod services: off in safe mode (dsomod-boot status)"; exit 0; }
         mkdir -p /etc/dsomod
+        # the clock from an RTC module, if there is one: before S99's date daemon
+        /usr/bin/dsomod clock boot >/dev/null 2>&1
         /usr/bin/dsomod oc boot  >/dev/null 2>&1 &
         /usr/bin/dsomod watch    >/dev/null 2>&1 &
         /usr/bin/dsomod usbkeys  >/dev/null 2>&1 &

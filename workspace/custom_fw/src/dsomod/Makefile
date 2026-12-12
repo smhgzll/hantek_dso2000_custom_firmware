@@ -26,6 +26,7 @@ SRCS += report.c
 SRCS += pkgguard.c
 SRCS += mqtt.c
 SRCS += bench.c
+SRCS += clock.c rtc.c
 OBJS := $(SRCS:%.c=$(OUT)/%.o)
 
 all: $(OUT)/dsomod $(OUT)/nograb.so

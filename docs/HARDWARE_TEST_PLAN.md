@@ -328,7 +328,8 @@ See [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md) and [SECURITY.md](SECUR
 - SCPI on port 5025, with Utility → SCPI Password;
 - `NET_ALLOW`, from an allowed PC and from one that is not allowed;
 - the `.local` name (mDNS);
-- Utility → Time Sync;
+- the clock after a restart with the network up, nothing pressed; Utility → Zone East/West;
+  Utility → Time Sync;
 - `HTTPS=1`;
 - `MODE=ap`.
 

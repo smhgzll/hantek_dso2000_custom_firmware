@@ -6,7 +6,7 @@ case "$1" in
   deconfig)
     ip addr flush dev "$interface" 2>/dev/null
     ip link set "$interface" up
-    rm -f "$RUN/resolv.$interface" "$RUN/ip.$interface"
+    rm -f "$RUN/resolv.$interface" "$RUN/ip.$interface" "$RUN/ntpsrv.$interface"
     ;;
   bound|renew)
     ifconfig "$interface" "$ip" ${subnet:+netmask $subnet} ${broadcast:+broadcast $broadcast}
@@ -17,6 +17,8 @@ case "$1" in
     echo "$ip" > "$RUN/ip.$interface"
     : > "$RUN/resolv.$interface"
     for d in $dns; do echo "nameserver $d" >> "$RUN/resolv.$interface"; done
+    # the network's own time server, if it names one (dsomod ntp)
+    if [ -n "$ntpsrv" ]; then echo "$ntpsrv" > "$RUN/ntpsrv.$interface"; else rm -f "$RUN/ntpsrv.$interface"; fi
     echo "$(date '+%m-%d %H:%M:%S') $interface: dhcp $1 $ip router=$router dns=$dns" >> "$RUN/log"
     ;;
   leasefail|nak) exit 0 ;;

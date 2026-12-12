@@ -195,8 +195,8 @@ record is assumed centred. The bar is drawn again only when what it shows change
 `theme_tick` calls `pui_frame()` each frame, which invalidates the logo's box then.
 
 With the compact layout, the free right end of the status bar (690 … 786) holds a clock:
-HH:MM of the system clock with a small dial in the accent colour. `dsomod ntp` sets the
-system clock to local time (TIMEZONE), as phoenix's own file names expect, so it is shown
+HH:MM of the system clock with a small dial in the accent colour. `dsomod` sets the
+system clock to local time ([CLOCK.md](CLOCK.md)), as phoenix's own file names expect, so it is shown
 as it is. Before 2024 the clock is clearly not set, and it shows a dim `--:--`. The clock
 is drawn with the status bar's background; when the minute changes, its box is
 invalidated, from `theme_tick` while phoenix makes frames and from the

@@ -45,7 +45,8 @@ there yet, or that only shows "not implemented", is not allowed.
 | Utility (page 3) | `Network` | choice Off/On | turns the network service off or on (`dsomod-net disable/enable`) | 70-network |
 | Utility (page 4) | `Net Info` | button | network state, address, web page, SSH, in one line | 70-network |
 | Utility (page 4) | `Hook Report` | button | how many of dsomod's hooks in phoenix are on, and the first one left stock, in one line; the whole report is in the dsomod menu → Tools → Boot report ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#check-list-and-boot-report)) | 60-dsomod |
-| Utility (page 4) | `Time Sync` | button | sets the clock from NTP now; a second message gives the result. Needs `NTP=1` and a WiFi or wired connection; otherwise it says what is missing ([NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#time-from-ntp-phase-3-050)) | 70-network |
+| Utility (page 3) | `Zone East`, `Zone West` | choice `-` and 15 or 14 offsets | the clock's time zone; the message gives the new time. `-`: the zone is in the other list, not set, or a summer time rule ([CLOCK.md](CLOCK.md#time-zone)) | 60-dsomod |
+| Utility (page 4) | `Time Sync` | button | sets the clock from the time server now, also with `NTP=0`; a second message gives the result. Needs a WiFi or wired connection; otherwise it says what is missing ([CLOCK.md](CLOCK.md#time-server)) | 70-network |
 | Utility (page 5) | `MQTT` | choice Off/On | the MQTT client on or off, while the experimental feature `MQTT` is on ([MQTT.md](MQTT.md)) | 70-network |
 | Utility (page 5) | `MQTT Info` | button | connected or not, the broker, messages sent, or the last error, in one line | 70-network |
 | Trigger, type Edge (page 2) | `On V/div` | choice Fix Band/Keep Volts/Stock | the edge level and its band when the source channel's V/div changes: Fix Band writes the band for the new step (the default), Keep Volts also brings back a level the knob had to hold at the edge of the screen ([TRIGGER.md](TRIGGER.md#on-vdiv-dsomod)) | 60-dsomod |
@@ -293,10 +294,10 @@ not have the key, in `/etc/dsomod/dsomod.conf`.
 * Print **one line of up to about 60 characters**. The output becomes phoenix's own toast
   message (`anolis_make_toast`). The toast draws one line, and for text with a line break
   it shows nothing at all, so `menuext.c` joins lines with ` | `. Longer text is cut off.
-  libanolis closes a toast after 1 s (`anolis_make_msg` ends with
 * A message of one or two characters is shown in brackets (`[2]`): a single character from
   a menu item made `anolis_make_msg` loop for ever, because it measures the box at font
   size 18 and counts the lines at the size of the moment.
+  libanolis closes a toast after 1 s (`anolis_make_msg` ends with
   `anolis_dialog_quit(toast, 1000)`), phoenix's own as well; for dsomod's toasts
   `menuext.c` makes that 2 s plus 40 ms a character, 2.5 to 5 s, so an address or a
   result can be read. phoenix's own toasts keep their second. Keys work while one is

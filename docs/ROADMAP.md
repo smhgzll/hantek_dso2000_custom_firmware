@@ -138,7 +138,7 @@ Left in phase 2: real-scope tests of everything above.
 | USB networking gadget | done: `USB_NET=ecm` or `rndis`; the console or the network, not both (USB endpoints): dsomod menu → Tools → Back USB port switches; no PC tested |
 | USB hubs | nothing to add: the kernel has hub support, and in the emulator the USB stick and the network adapter sit behind a hub when both are plugged in; the endpoint limit is in [KNOWN_ISSUES.md](KNOWN_ISSUES.md#usb-keyboard-and-mouse). Not tested on a real scope |
 | USB keyboard/mouse | done: `dsomod usbkeys`, keys and wheel work the front panel ([USB_INPUT.md](USB_INPUT.md)) |
-| NTP and mDNS | done: `NTP=1` and `TIMEZONE`, Utility → Time Sync; avahi with web, SSH and SCPI services |
+| NTP and mDNS | done: by itself after a connection, time zone, RTC module ([CLOCK.md](CLOCK.md)), Utility → Time Sync; avahi with web, SSH and SCPI services |
 | More Utility items | Time Sync |
 
 Left in phase 3: real-scope tests of everything above, a PC on the back port, real WiFi

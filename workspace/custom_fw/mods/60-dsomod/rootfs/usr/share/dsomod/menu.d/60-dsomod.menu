@@ -25,6 +25,30 @@ type = button
 text = USB Devices
 exec = /usr/bin/dsomod native usb
 
+# Utility > Zone East, Zone West: the clock's time zone (dsomod clock tz). Two
+# items, because libanolis has room for 16 choices in one. "-": the zone is in the
+# other list, not set, or one that only the web page and dsomod_wifi.txt can
+# give (summer time by rule, +5:45, +6:30, +10:30, +11:00, +13:00, +14:00, -9:30)
+item
+menu = utility_menu.xml
+type = choose
+text = Zone East
+units = -,+1:00,+2:00,+3:00,+3:30,+4:00,+4:30,+5:00,+5:30,+6:00,+7:00,+8:00,+9:00,+9:30,+10:00,+12:00
+values = -,+01:00,+02:00,+03:00,+03:30,+04:00,+04:30,+05:00,+05:30,+06:00,+07:00,+08:00,+09:00,+09:30,+10:00,+12:00
+state = /etc/dsomod/clock.conf ZONE_MENU
+default = -
+exec = /usr/bin/dsomod clock tz {}
+
+item
+menu = utility_menu.xml
+type = choose
+text = Zone West
+units = -,0:00,-1:00,-2:00,-3:00,-3:30,-4:00,-5:00,-6:00,-7:00,-8:00,-9:00,-10:00,-11:00
+values = -,+00:00,-01:00,-02:00,-03:00,-03:30,-04:00,-05:00,-06:00,-07:00,-08:00,-09:00,-10:00,-11:00
+state = /etc/dsomod/clock.conf ZONE_MENU
+default = -
+exec = /usr/bin/dsomod clock tz {}
+
 # Utility > Flash Health: NAND bad blocks, ECC errors since boot, erase counts
 item
 menu = utility_menu.xml

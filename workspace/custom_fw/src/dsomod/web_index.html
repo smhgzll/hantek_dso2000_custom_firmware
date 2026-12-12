@@ -622,6 +622,15 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
       <p class="note">Monitor / kiosk: open <kbd><span class="ipv">scope</span>/?view</kbd> (add <kbd>&amp;values</kbd>
         for the measurement strip); a click makes it full screen.</p>
     </div>
+    <div class="card"><h2>Clock</h2><table class="t" id="cktab"></table>
+      <p><button class="btn sm" id="ckzone" title="The scope's clock moves by the difference">Use this computer's time zone</button>
+        <button class="btn sm" id="ckset" title="For a scope without a way to a time server">Set it from this computer</button>
+        <button class="btn sm" id="cksync">Ask the time server now</button></p>
+      <p><label class="note"><input type="checkbox" id="ckntp"> set the clock from the network after a connection and every 6 hours</label></p>
+      <p class="note" id="ckmsg"></p>
+      <p class="note">Utility &rarr; Zone East or Zone West on the scope sets a fixed offset. A DS3231 or DS1307 module on the scope's I&sup2;C bus
+        keeps the time without power; it is found by itself (docs/CLOCK.md).</p>
+    </div>
     <div class="card"><h2>Keyboard (Scope tab)</h2><table class="t" id="ktab"></table></div>
     <div class="card"><h2>Experimental features</h2><table class="t" id="ftab"></table>
       <p class="note">Off until turned on here, in dsomod menu &rarr; Tools &rarr; Experimental or with <kbd>dsomod feature on NAME</kbd>.
@@ -1353,6 +1362,47 @@ $("#frestart").addEventListener("click", async () => {
   try { await post("/api/restart"); $("#fmsg").textContent = "The scope app has started again."; } catch (e) { $("#fmsg").textContent = e.message; }
 });
 
+/* ------------------------------------------- the scope's clock */
+const CK = { j: null, t: 0, asked: false };
+const myZone = () => zoneOf(ms => -new Date(ms).getTimezoneOffset(), Date.now());
+const ckTime = ms => new Date(ms).toISOString().slice(0, 19).replace("T", " ");       /* local time as if UTC */
+function ckDraw() {
+  const j = CK.j;
+  if (!j || !$("#info").classList.contains("act")) return;
+  const src = { ntp: "the network", rtc: "the RTC module", browser: "this page", file: "the date file on the USB stick" }[j.source] || (j.set ? "kept from the last run" : "");
+  const net = !j.net.on ? "off" : j.net.last ? j.net.last.replace(/^ok /, "") : /^(connected|wired)$/.test(j.net.state) ? "waiting for an answer" : "no connection yet";
+  $("#cktab").innerHTML = [
+    ["Clock", (j.set ? ckTime(j.ms + (performance.now() - CK.t)) : "not set") + (j.set && src ? " <span class='note'>(" + esc(src) + ")</span>" : "")],
+    ["Time zone", esc(j.tz ? j.zone + (/^[+-]/.test(j.tz) ? "" : ", summer time by rule") : "not set (UTC)")],
+    ["Time server", esc(net)],
+    ["RTC module", esc(j.rtc.chip === "none" ? "none found" : j.rtc.chip === "off" ? "off (RTC=0)" : j.rtc.chip + (j.rtc.state ? ", " + j.rtc.state : ""))],
+  ].map(([a, b]) => "<tr><th>" + a + "</th><td>" + b + "</td></tr>").join("");
+  $("#ckntp").checked = j.net.on;
+}
+async function ckLoad() {
+  try {
+    const r = await fetch("/api/clock", { cache: "no-store" });
+    if (authGone(r) || !r.ok) return;
+    CK.j = await r.json(); CK.t = performance.now();
+    /* a scope that was never given a zone shows UTC: it gets this computer's, once */
+    if (!CK.j.tz && !CK.asked) { CK.asked = true; await ckPost("tz=" + encodeURIComponent(myZone().tz), "from this computer, because none was set"); return; }
+    ckDraw();
+  } catch (e) { /* again when the tab opens */ }
+}
+async function ckPost(body, note) {
+  $("#ckmsg").textContent = "…";
+  try {
+    const r = await post("/api/clock", body), m = (await r.json()).msg;
+    $("#ckmsg").textContent = m + (note ? " (" + note + ")" : "");
+  } catch (e) { $("#ckmsg").textContent = e.message; }
+  await ckLoad();
+}
+$("#ckzone").addEventListener("click", () => { const z = myZone(); ckPost("tz=" + encodeURIComponent(z.tz), z.rule ? "" : "today's offset: the changes in your zone follow no simple rule"); });
+$("#ckset").addEventListener("click", () => ckPost("ms=" + Date.now() + "&tz=" + encodeURIComponent(myZone().tz)));
+$("#cksync").addEventListener("click", async () => { await ckPost("sync=1"); setTimeout(ckLoad, 5000); });
+$("#ckntp").addEventListener("change", e => ckPost("ntp=" + (e.target.checked ? 1 : 0)));
+setInterval(ckDraw, 1000);
+
 /* ------------------------------------------- external module (feature EXT) */
 const X = { shown: false, t: 0, busy: false };
 async function extLoad() {
@@ -1572,7 +1622,7 @@ $$("nav button").forEach(b => b.addEventListener("click", () => {
   $$("nav button").forEach(x => x.classList.toggle("act", x === b));
   $$("section").forEach(s => s.classList.toggle("act", s.id === b.dataset.tab));
   if (b.dataset.tab === "colors") loadColors().catch(e => toast(e.message));
-  if (b.dataset.tab === "info") { loadStatus(); loadFeatures(); extLoad(); if (FEAT.has("PLUGINS")) plugList(); }
+  if (b.dataset.tab === "info") { loadStatus(); loadFeatures(); ckLoad(); extLoad(); if (FEAT.has("PLUGINS")) plugList(); }
   if (b.dataset.tab === "scpi") { sin.focus(); if (!slog.childNodes.length) logLine("m", scpiOK ? "Type a command, e.g. *IDN?" : "SCPI is not available right now.", ""); }
 }));
 loadStatus(); setInterval(loadStatus, 10000);
@@ -2846,6 +2896,47 @@ function niceTicks(lo, hi, n) {
   const step = (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e, o = [];
   for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) o.push(Math.abs(v) < step * 1e-9 ? 0 : v);
   return o;
+}
+/* A browser's time zone as the scope's clock takes it: "+03:00", or with summer
+ * time a POSIX rule ("<+01>-1<+02>,M3.5.0/2,M10.5.0/3"), found by looking at when
+ * the offset changes in this and the next five years. rule: false when there are
+ * changes that no such rule gives; tz is then today's offset. off(ms): minutes
+ * ahead of UTC at that moment. */
+function zoneOf(off, now) {
+  const p2 = v => String(v).padStart(2, "0"), H = 3600e3, D = 24 * H;
+  const hm = m => (m < 0 ? "-" : "+") + p2(Math.abs(m) / 60 | 0) + ":" + p2(Math.abs(m) % 60);
+  const plain = rule => ({ tz: hm(off(now)), rule });
+  const y0 = new Date(now).getUTCFullYear(), rules = { on: [], off: [] };
+  let std = null, dst = null, n = 0;
+  for (let y = y0; y < y0 + 6; y++) {
+    const c = [];
+    for (let t = Date.UTC(y, 0, 1), o = off(t); t < Date.UTC(y + 1, 0, 1); t += D) {
+      const o2 = off(t + D);
+      if (o2 === o) continue;
+      let lo = t, hi = t + D;
+      while (hi - lo > 60e3) { const m = lo + Math.floor((hi - lo) / 120e3) * 60e3; if (off(m) === o) lo = m; else hi = m; }
+      c.push([hi, o, o2]); o = o2;
+    }
+    if (c.length !== 0 && c.length !== 2) return plain(false);
+    for (const [t, a, b] of c) {
+      const s = Math.min(a, b), d = Math.max(a, b), w = new Date(t + a * 60e3), dom = w.getUTCDate();
+      if (std === null) { std = s; dst = d; } else if (s !== std || d !== dst) return plain(false);
+      const days = new Date(Date.UTC(w.getUTCFullYear(), w.getUTCMonth() + 1, 0)).getUTCDate();
+      rules[b === d ? "on" : "off"].push({ mon: w.getUTCMonth() + 1, week: Math.ceil(dom / 7), last: dom + 7 > days, day: w.getUTCDay(), min: w.getUTCHours() * 60 + w.getUTCMinutes() });
+    }
+    n += c.length;
+  }
+  if (!n) return plain(true);
+  const one = l => {
+    const a = l[0];
+    if (l.length !== 6 || l.some(x => x.mon !== a.mon || x.day !== a.day || x.min !== a.min)) return null;
+    const w = l.every(x => x.last) ? 5 : l.every(x => x.week === a.week) ? a.week : 0;
+    return w ? "M" + a.mon + "." + w + "." + a.day + "/" + (a.min / 60 | 0) + (a.min % 60 ? ":" + p2(a.min % 60) : "") : null;
+  };
+  const on = one(rules.on), of = one(rules.off);
+  if (!on || !of) return plain(false);
+  const name = m => "<" + hm(m).replace(":00", "").replace(":", "") + ">", at = m => (m > 0 ? "-" : "") + (Math.abs(m) / 60 | 0) + (m % 60 ? ":" + p2(Math.abs(m) % 60) : "");
+  return { tz: name(std) + at(std) + name(dst) + (dst - std === 60 ? "" : at(dst)) + "," + on + "," + of, rule: true };
 }
 /* ana:pure end */
 

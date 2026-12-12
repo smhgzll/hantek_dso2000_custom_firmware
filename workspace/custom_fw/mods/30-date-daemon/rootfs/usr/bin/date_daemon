@@ -1,12 +1,16 @@
 #!/bin/sh
 # date_daemon - keeps the clock across reboots (the scope has no RTC battery)
 # and sets it from a file named "date" on the USB stick (its timestamp is used).
+# The time kept here is the last one known; an RTC module (dsomod clock boot) or
+# the network (dsomod ntp) knows better: a time from a module is not replaced.
 # dsomod rewrite of DavidAlfa's "Date Daemon", same behaviour, but:
 #   - no processes started while idle (the original ran 3-4 "date" every 5 s)
 #   - saved time is written to flash once a minute without flooding dmesg
 T=/tmp/date_daemon.tick
 [ -f /etc/last_date_stamp ] || touch /etc/last_date_stamp
-if [ -f /etc/last_date ]; then
+if grep -q '^SOURCE=' /tmp/dsomod-clock 2>/dev/null; then
+  touch /etc/last_date
+elif [ -f /etc/last_date ]; then
   date -s "$(date -r /etc/last_date +'%Y-%m-%d %T')" >/dev/null
 else
   touch /etc/last_date
@@ -23,6 +27,7 @@ while :; do
       touch -d "$NEW" /etc/last_date_stamp
       touch -d "$NEW" /etc/last_date
       date -s "$NEW" >/dev/null
+      [ -x /usr/bin/dsomod ] && /usr/bin/dsomod clock save file >/dev/null 2>&1    # an RTC module too
       echo "Date Daemon: Updated system time to \"$(date)\"" > /dev/kmsg
       n=0
     fi

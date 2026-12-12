@@ -9,6 +9,7 @@
 #   dsomod-net enable|disable  persistent on/off switch
 #   dsomod-net status          human readable status
 #   dsomod-net usb-net 0|ecm|rndis  USB_NET for the next boot ("dsomod usbport")
+#   dsomod-net ntp 0|1         time from the network, off or on
 # Status for other programs: /tmp/dsomod-net/status (KEY=VALUE). Touch
 # /tmp/dsomod-net/want_status and write a line to the fifo /tmp/dsomod-net/tick
 # to get it refreshed right away.
@@ -203,7 +204,7 @@ cmd_import() {
     else https_own "$crt" "$key" || err="https.crt / https.key: $HTTPS_ERR"
     fi
   fi
-  ntp=$(iopt NTP); ntp=${ntp:-0}
+  ntp=$(iopt NTP); ntp=${ntp:-1}
   case "$ntp" in 0|1) ;; *) [ -z "$err" ] && err="NTP must be 0 or 1" ;; esac
   ntpsrv=$(iopt NTP_SERVER)
   case "$ntpsrv" in *[!A-Za-z0-9.:-]*) [ -z "$err" ] && err="NTP_SERVER must be a host name or an address (and :port)" ;; esac
@@ -253,6 +254,9 @@ cmd_import() {
     mv "$CONF.new" "$CONF"
     [ -n "$webpw" ] && { printf '%s\n' "$webpw" > "$WEB_PASSWORD_FILE.new"; mv "$WEB_PASSWORD_FILE.new" "$WEB_PASSWORD_FILE"; }
     umask 022
+    # the scope's one time zone setting (dsomod clock): the last one given counts,
+    # here, in Utility > Zone East/West or on the web page
+    [ -n "$tz" ] && [ -x /usr/bin/dsomod ] && log "time zone: $(/usr/bin/dsomod clock tz "$tz" 2>&1)"
     # SSH user "admin" gets the same password right away
     [ -n "$webpw" ] && [ -x /usr/bin/dsomod ] && /usr/bin/dsomod ssh-user >> "$LOG" 2>&1
     keys=""
@@ -327,7 +331,7 @@ ap_conf() {       # $1 = iface
 }
 
 dhcp_start() {    # udhcpc in the background, retries forever (never blocks the loop)
-  udhcpc -f -i "$1" -p "$RUN/udhcpc.$1.pid" -s "$SHARE/udhcpc.script" \
+  udhcpc -f -i "$1" -p "$RUN/udhcpc.$1.pid" -s "$SHARE/udhcpc.script" -O ntpsrv \
          -x "hostname:$(my_hostname)" -t 3 -T 2 -A 3 >> "$LOG" 2>&1 &
   echo $! > "$RUN/udhcpc.$1.pid"
 }
@@ -374,7 +378,7 @@ if_down() {       # $1 = iface (also after the device disappeared)
     killpid "$RUN/wpa.pid"; killpid "$RUN/hostapd.pid"; killpid "$RUN/udhcpd.pid"
     WIFI_IF=""; rm -f "$RUN/wifi_if"
   fi
-  rm -f "$RUN/resolv.$ifc" "$RUN/eth.$ifc" "$RUN/ip.$ifc"
+  rm -f "$RUN/resolv.$ifc" "$RUN/eth.$ifc" "$RUN/ip.$ifc" "$RUN/ntpsrv.$ifc"
   resolv_update
   [ -e "/sys/class/net/$ifc" ] && { ip addr flush dev "$ifc" 2>/dev/null; ip link set "$ifc" down 2>/dev/null; }
   log "$ifc: down"
@@ -581,10 +585,11 @@ usbnet_down() {
   rm -f "$RUN/usbnet"; log "usb network: stopped"
 }
 
-# time from NTP (dsomod ntp --set, ntp.c): soon after a connection comes up,
-# then every 6 hours; 5 minutes after a failure. ntp_now (the Utility item)
-# asks for it at once, with a message on phoenix's screen.
-NTP_NEXT=0
+# time from NTP (dsomod ntp --set, ntp.c; NTP=0 turns it off): soon after a
+# connection comes up, then every 6 hours. After a failure again in 30 s, three
+# times, then every 5 minutes. ntp_now (Utility > Time Sync, the web page) asks at
+# once, also with NTP=0, with a message on phoenix's screen.
+NTP_NEXT=0; NTP_BAD=0
 fw_apply() {     # FIREWALL=1: dsomod-firewall's rules; else none (from 70-network)
   [ -x /usr/sbin/dsomod-firewall ] || return 0
   if [ "${C_FIREWALL:-0}" = 1 ]; then
@@ -597,16 +602,20 @@ fw_apply() {     # FIREWALL=1: dsomod-firewall's rules; else none (from 70-netwo
 }
 
 ntp_check() {    # $1 = loop counter (2 s ticks)
-  [ "${C_NTP:-0}" = 1 ] || return 0
   alive "$RUN/ntp.pid" && return 0
   if [ -f "$RUN/ntp.done" ]; then
     rm -f "$RUN/ntp.done" "$RUN/ntp.pid"; r=""
     [ -f "$RUN/ntp" ] && read -r r _x < "$RUN/ntp"
-    if [ "$r" = ok ]; then NTP_NEXT=$(($1 + 10800)); else NTP_NEXT=$(($1 + 150)); fi
+    if [ "$r" = ok ]; then NTP_BAD=0; NTP_NEXT=$(($1 + 10800))
+    else NTP_BAD=$((NTP_BAD + 1)); if [ $NTP_BAD -le 3 ]; then NTP_NEXT=$(($1 + 15)); else NTP_NEXT=$(($1 + 150)); fi
+    fi
     log "ntp: $(cat "$RUN/ntp" 2>/dev/null)"
   fi
   toast=""
-  [ -f "$RUN/ntp_now" ] && { rm -f "$RUN/ntp_now"; NTP_NEXT=0; toast=--toast; }
+  [ -f "$RUN/ntp_conf" ] && { rm -f "$RUN/ntp_conf"; load_conf; NTP_NEXT=0; }
+  if [ -f "$RUN/ntp_now" ]; then rm -f "$RUN/ntp_now"; NTP_NEXT=0; toast=--toast
+  elif [ "${C_NTP:-1}" != 1 ]; then return 0
+  fi
   [ "$1" -ge "$NTP_NEXT" ] || return 0
   NTP_NEXT=$(($1 + 150))
   ( /usr/bin/dsomod ntp --set --quiet $toast >/dev/null 2>&1; : > "$RUN/ntp.done" ) &
@@ -658,7 +667,7 @@ write_status() {
     if [ -f "$RUN/usbnet" ]; then read -r un < "$RUN/usbnet"; echo "USBNET=$un"
     elif [ -f /tmp/dsomod-usbnet.off ]; then read -r un < /tmp/dsomod-usbnet.off; echo "USBNET_OFF=$un"; fi
     if [ -f "$RUN/last_import" ]; then read -r li < "$RUN/last_import"; echo "IMPORT=$li"; fi
-    if [ "${C_NTP:-0}" = 1 ] && [ -f "$RUN/ntp" ]; then read -r li < "$RUN/ntp"; echo "NTP=$li"; fi
+    if [ -f "$RUN/ntp" ]; then read -r li < "$RUN/ntp"; echo "NTP=$li"; fi
     if [ "${C_FIREWALL:-0}" = 1 ] && [ -f "$RUN/firewall" ]; then read -r li < "$RUN/firewall"; echo "FIREWALL=$li"
     else echo "FIREWALL=off"; fi
   } > "$STATUS.new"
@@ -709,7 +718,7 @@ cmd_daemon() {
   alive "$RUN/daemon.pid" && { echo "already running"; return 0; }
   echo $$ > "$RUN/daemon.pid"
   rm -f "$TICK" "$RUN"/eth.* "$RUN"/ip.* "$RUN"/resolv.* "$RUN/wifi_if" "$RUN/reload" "$RUN/reconnect" \
-        "$RUN/ntp.pid" "$RUN/ntp.done" "$RUN/ntp_now" "$RUN/usbnet"
+        "$RUN/ntp.pid" "$RUN/ntp.done" "$RUN/ntp_now" "$RUN/ntp_conf" "$RUN/usbnet"
   mkfifo "$TICK"; exec 3<> "$TICK"
   trap 'all_down; rm -f "$RUN/daemon.pid" "$TICK"; exit 0' TERM INT
   log "daemon start (kernel $(uname -r), inet=$(has_inet && echo yes || echo no))"
@@ -747,7 +756,7 @@ cmd_daemon() {
     else
       active=1; step
       case "$ST" in
-        connected|wired) [ "$ST" != "$last" ] && NTP_NEXT=$((n + 3)); ntp_check $n; mdns_check ;;
+        connected|wired) [ "$ST" != "$last" ] && { NTP_NEXT=$((n + 3)); NTP_BAD=0; }; ntp_check $n; mdns_check ;;
         ap) mdns_check ;;
         *) if [ -f "$RUN/usbnet" ]; then mdns_check; else mdns_stop; fi ;;
       esac
@@ -775,6 +784,17 @@ cmd_usbnet() {   # usb-net 0|ecm|rndis: USB_NET for the next boot; "dsomod usbpo
   cfg_set USB_NET "$1" && echo "USB_NET=$1 (after a restart)"
 }
 
+cmd_ntp() {      # ntp 0|1: time from the network, on at once (no reconnect)
+  case "$1" in 0|1) ;; *) echo "usage: dsomod-net ntp 0|1" >&2; return 2 ;; esac
+  if [ ! -f "$CONF" ]; then
+    mkdir -p "$CONF_DIR"
+    ( umask 077; echo "# written by 'dsomod-net ntp'; dsomod_wifi.txt on a USB stick sets the rest" > "$CONF" )
+  fi
+  cfg_set NTP "$1" || return 1
+  [ -d "$RUN" ] && { touch "$RUN/ntp_conf"; wake; }
+  [ "$1" = 1 ] && echo "time from the network: on" || echo "time from the network: off"
+}
+
 cmd_status() {
   alive "$RUN/daemon.pid" && { touch "$RUN/want_status"; wake; sleep 1; }
   if [ -f "$STATUS" ] && alive "$RUN/daemon.pid"; then cat "$STATUS"; else echo "STATE=stopped"; fi
@@ -790,5 +810,6 @@ case "$1" in
   disable)   cfg_set ENABLED 0 && touch "$RUN/reload" && wake && echo "network disabled" ;;
   status)    cmd_status ;;
   usb-net)   cmd_usbnet "$2" ;;
-  *) sed -n '2,15p' "$0"; exit 2 ;;
+  ntp)       cmd_ntp "$2" ;;
+  *) sed -n '2,16p' "$0"; exit 2 ;;
 esac

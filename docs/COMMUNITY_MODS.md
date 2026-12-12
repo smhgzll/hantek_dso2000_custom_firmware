@@ -38,7 +38,7 @@ binaries and original scripts are DavidAlfa's.
 | FW_Changer | copies another FPGA bitstream (FW 2015, 3200, 3204, 3205) over the installed one | Not included. FPGA changes would only come as a separate, manual package. |
 | 2D15_conversion | changes `Model=` to DSO2D15 and the PCB code in `system.inf` | Not included. It changes the scope's identity. |
 | Generator calibration fix | installs a generator calibration taken from another scope, for scopes that lost theirs | Not included. dsomod never installs another scope's calibration. The gencal package measures this scope's own ([GENCAL.md](GENCAL.md)). |
-| RTC_Mod | installs a daemon for a DS1307 or DS3231 RTC chip added on I2C | Not included. It needs a hardware change, and it conflicts with the date daemon. |
+| RTC_Mod | installs a daemon for a DS1307 or DS3231 RTC chip added on I2C | Not included, but dsomod reads and sets such a chip itself when one is there ([CLOCK.md](CLOCK.md#an-rtc-module)). Adding it is a hardware change. |
 | Script_Launcher | runs `do_other_update` from the USB stick | Not included. The USB console and SSH cover this. |
 | Themes 001–006 | replace menu pictures and colors | Not included. dsomod's colors cover the traces and grid. |
 | Doom | starts Doom from a USB stick | Not included. |

@@ -62,8 +62,8 @@ WEB=1                # web page (http://<scope>/), on by default
 #HTTPS_REDIRECT=1    # http:// requests from other hosts are sent to https://
 #SCPI_PORT=5025      # SCPI over the network (raw TCP, as on LAN instruments; optional password: Utility > SCPI Password); 0 = off; needs WEB=1
 #MODE=ap             # the scope broadcasts its own WiFi (hostapd), no router needed
-#NTP=1               # time from NTP after the connection comes up, then every 6 h
-#NTP_SERVER=pool.ntp.org
+#NTP=0               # no time from the network (default 1: after the connection, then every 6 h)
+#NTP_SERVER=192.0.2.1  # your own time server, and no other
 #TIMEZONE=+03:00     # or a POSIX TZ string: CET-1CEST,M3.5.0,M10.5.0/3
 #MDNS=1              # <hostname>.local and DNS-SD services (on by default)
 #USB_NET=ecm         # network over the back USB port: ecm (Linux, macOS) or rndis (Windows); turns the USB console off
@@ -323,9 +323,10 @@ did not change: `kernel/build/out-net/arch/arm/boot/uImage` has the same SHA-256
 
 ## Time from NTP (phase 3, 0.5.0)
 
-The scope has no real-time clock: the 30-date-daemon mod keeps the last time in
-`/etc/last_date`. With `NTP=1`, `dsomod-net` asks an NTP server 6 s after the connection
-comes up (WiFi client or wired), then every 6 hours; after a failure, again in 5 minutes.
+The whole picture, with the time zone, the choice of server and RTC modules, is in
+[CLOCK.md](../../../docs/CLOCK.md). `dsomod-net` asks an NTP server 6 s after the connection
+comes up (WiFi client or wired), then every 6 hours; after a failure again in 30 s, three
+times, then every 5 minutes. `NTP=0` turns that off (on by default since 0.10.0).
 Utility → **Time Sync** asks at once and shows the result as a message (WiFi client or
 wired only: in access point mode the scope has no way to the internet).
 
@@ -349,7 +350,9 @@ Tested in the emulator: a local test server (good answer; wrong origin time, kis
 unsynchronised clock all refused; no answer), `pool.ntp.org` through QEMU's DNS,
 an unknown host name, the offsets above, `CET-1CEST,…` in winter (UTC+1) and
 `EST5EDT,…` (UTC−5), the daemon after the connection came up, Utility → Time Sync with
-`NTP=1` and with `NTP=0` ("Time sync is off"). The change to summer time was not tested.
+`NTP=1` and with `NTP=0` (which then refused; since 0.10.0 it asks). Since then the zone's
+summer time rules are tested on the PC, and the default server in the emulator
+([CLOCK.md](../../../docs/CLOCK.md#tests)).
 
 ## mDNS (phase 3, 0.5.0)
 

@@ -59,7 +59,9 @@ Last updated for version 0.9.0 (not released yet).
 | `NET_ALLOW`: who may reach the web page, SCPI over TCP and SSH ([SECURITY.md](SECURITY.md#who-may-connect-net_allow)) | `dsomod_wifi.txt`; `dsomod net-allow`; web Info tab | yes | not yet | 60-dsomod + 70-network |
 | Fast measurements (`#MEAS`) for the web page | web page → Measure | yes | not yet | 60-dsomod + 70-network |
 | Utility → `Time Sync` (NTP now, result as a message) | Utility, page 4 | yes | not yet | 70-network |
-| Time from NTP (`NTP=1`, `TIMEZONE`, every 6 h) | `dsomod_wifi.txt`; automatic | yes (local test server; `pool.ntp.org` through QEMU) | not yet | 60-dsomod + 70-network |
+| Time from the network by itself, every 6 h (`NTP=0` turns it off; [CLOCK.md](CLOCK.md)) | automatic; `dsomod_wifi.txt`; web Info tab | yes (`time.cloudflare.com` and a local test server through QEMU) | not yet | 60-dsomod + 70-network |
+| Utility → `Zone East`, `Zone West` and web Info → Clock: the time zone | Utility; web | not yet; zone arithmetic tested on the PC (`make test-clock`, `make test-web`) | not yet | 60-dsomod + 70-network |
+| RTC module (DS3231, DS1307): read at start, set with the clock | automatic; `RTC=0` in `clock.conf` | not yet; tested on the PC against made-up chips (`make test-clock`) | not yet | 60-dsomod |
 | mDNS: `<hostname>.local`, web/SSH/SCPI announced | automatic with the network; `MDNS=0` | yes (unicast queries from the host) | not yet | 70-network |
 | USB keyboard and mouse work the front panel | front USB port; `USB_KEYS=0`, `usbkeys.conf` | yes (QEMU usb-kbd, usb-mouse) | not yet | 60-dsomod |
 | Network over the back USB port (`USB_NET=ecm`/`rndis`) | dsomod menu → Tools → Back USB port; `dsomod_wifi.txt`; `dsomod usbport` (turns the USB console off) | the scope's side only (the emulator's USB controller cannot be a device; no PC) | not yet | 70-network |
@@ -172,7 +174,8 @@ busy chip were not exercised.
 
 **Time Sync / NTP.** [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#time-from-ntp-phase-3-050).
 The item only asks `dsomod-net` to try now; the result comes as a second message. It
-says what is missing when `NTP=1`, the settings or a WiFi/wired connection are not there.
+says what is missing when the settings or a WiFi/wired connection are not there. Time zone,
+default server and RTC module: [CLOCK.md](CLOCK.md).
 
 **mDNS.** Uses the scope's own `avahi-daemon` without D-Bus. Hantek's ssh/sftp-ssh
 service files are set aside while 70-network is installed.

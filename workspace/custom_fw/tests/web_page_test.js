@@ -26,6 +26,21 @@ const near = (x, y, tol) => Math.abs(x - y) <= tol;
   ok(v1[0] === 0 && v1[1] === 0.5 && v1[2] === -0.5 && v2[0] === 2 && v2[1] === 0 && v2[2] === 4, "volts " + [...v1, ...v2]);
   let thrown = false; try { dsowParse(buf.slice(0, 69)); } catch (e) { thrown = true; } ok(thrown, "short answer refused");
 }
+// the browser's time zone as a POSIX rule, for zones of Node's own database
+{
+  const offIn = z => {
+    const f = new Intl.DateTimeFormat("en-US", { timeZone: z, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
+    return ms => { const p = {}; for (const q of f.formatToParts(ms)) p[q.type] = +q.value; return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000) / 60000); };
+  };
+  const now = Date.UTC(2026, 11, 12);
+  for (const [z, want, rule] of [["Europe/Istanbul", "+03:00", true], ["Asia/Kathmandu", "+05:45", true], ["America/St_Johns", "<-0330>3:30<-0230>,M3.2.0/2,M11.1.0/2", true],
+    ["Europe/Berlin", "<+01>-1<+02>,M3.5.0/2,M10.5.0/3", true], ["America/New_York", "<-05>5<-04>,M3.2.0/2,M11.1.0/2", true],
+    ["Australia/Lord_Howe", "<+1030>-10:30<+11>-11,M10.1.0/2,M4.1.0/2", true], ["Pacific/Auckland", "<+12>-12<+13>,M9.5.0/2,M4.1.0/3", true],
+    ["Europe/London", "<+00>0<+01>,M3.5.0/1,M10.5.0/2", true], ["Africa/Casablanca", "+01:00", false]]) {
+    const r = zoneOf(offIn(z), now);
+    ok(r.tz === want && r.rule === rule, "zone " + z + ": " + r.tz + (r.rule ? "" : " (no rule)"));
+  }
+}
 // FFT vs DFT
 {
   const N = 64, re = new Float64Array(N), im = new Float64Array(N), x = [];

@@ -53,6 +53,7 @@ tested on a real scope.**
 | `GET /api/la` | the USB logic analyzer: devices, rates, the largest capture ([below](#logic-analyzer-apila)) |
 | `POST /api/la` | one logic analyzer capture, binary |
 | `GET`, `POST /api/colors` | the display colours (Tools → Display colors) |
+| `GET`, `POST /api/clock` | the scope's clock: time, time zone, time server, RTC module ([below](#clock-apiclock)) |
 | `GET`, `POST /api/features` | the experimental features ([below](#experimental-features-apifeatures)) |
 | `GET`, `POST /api/plugins` | the plugins: list, upload, install, on/off, remove ([below](#plugins-apiplugins)) |
 | `GET /plugins/NAME/PATH` | a file of a plugin's `www/` folder ([below](#plugins-apiplugins)) |
@@ -297,6 +298,32 @@ text, as the module sent them.
   is `502` with the reason as text.
 * `show=1` or `show=0`: the readings on the scope on or off (as the menu item),
   `{"msg": "..."}`.
+
+## Clock: /api/clock
+
+`GET /api/clock` ([CLOCK.md](CLOCK.md)):
+
+```json
+{"ms": 1797087600123, "set": true, "tz": "+03:00", "zone": "UTC+03:00", "source": "ntp",
+ "net": {"on": true, "state": "connected", "server": "", "last": "ok 2026-12-12 15:00:00 UTC+03:00, from time.cloudflare.com, changed by +0.1 s"},
+ "rtc": {"chip": "DS3231", "state": "set"}}
+```
+
+* `ms`: the scope's clock, which holds local time, as if it were UTC, in ms since 1970.
+* `set`: `false` while the clock is before 2024. `tz`: the setting, empty if there is none;
+  `zone`: its offset now. `source`: `ntp`, `rtc`, `browser`, `file`, or empty when the time
+  is the one kept from the last run.
+* `rtc.chip`: `DS3231`, `DS1307`, `none` or `off`.
+
+`POST /api/clock` with one of these, answered as `{"msg": "..."}`; `409` with the reason as
+text when it did not work:
+
+| Body | Does |
+|---|---|
+| `tz=ZONE` | sets the time zone: `+03:00`, or a POSIX rule such as `<+01>-1<+02>,M3.5.0/2,M10.5.0/3` |
+| `ms=UTC_MS&tz=ZONE` | sets the clock, UTC in ms since 1970; `tz` may be left out |
+| `ntp=0`, `ntp=1` | time from the network off or on |
+| `sync=1` | asks the time server now; the answer comes later, in `net.last` |
 
 ## Experimental features: /api/features
 

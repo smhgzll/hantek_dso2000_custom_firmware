@@ -135,9 +135,10 @@ Problems reported with Hantek's own software are in [STOCK_ISSUES.md](STOCK_ISSU
   Turning the network on turns the console off, and the other way round (dsomod menu →
   Tools → Back USB port). If the back port misbehaves with `USB_NET` on, choose the
   console or *USBTMC only* there (or `dsomod usbport console`) and restart.
-* NTP: the change to and from summer time (POSIX TZ rules) was not tested; the clock is
-  set from the rule that applies at the moment of the request. Time Sync works only as a
-  WiFi client or wired, not as an access point.
+* The clock: with a summer time rule the hour changes at the next question to the time
+  server (within 6 hours), not at the minute. Time Sync works only as a WiFi client or
+  wired, not as an access point; there the web page can set the clock
+  ([CLOCK.md](CLOCK.md)). An RTC module was not tested on a scope.
 * mDNS was tested with unicast queries in the emulator only, not with Bonjour or
   `avahi-browse` on a real network.
 * HTTPS (`HTTPS=1`) was tested only in the emulator, from the PC through QEMU's port

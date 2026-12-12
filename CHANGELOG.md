@@ -18,6 +18,11 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 * `dsomod bench spectrum`: phoenix and the spectrum analyzer's job (CPU time, memory)
   with the analyzer off and on. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md#dsomod-bench).
 
+* **Clock**: time zone in Utility → Zone East / Zone West and on the web page (Info →
+  Clock), which gives the scope your computer's zone if none is set; a DS3231 or DS1307
+  module on the scope's I2C bus is found by itself, read at start and set with the clock.
+  `dsomod clock`, `/api/clock`. See [docs/CLOCK.md](docs/CLOCK.md).
+
 ### Changed
 
 * Themes with Renderer dsomod need about 40 % less CPU time per capture (emulator: 35.3
@@ -29,8 +34,16 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 * Web page, Live screen: about 8 pictures a second instead of 4.6, with two thirds of the
   CPU time (emulator, instruction-counted, wired).
 
+* The clock is set from the network by itself after a connection; `NTP=0` turns that off.
+  The default server is your router's own or `time.cloudflare.com`, no longer
+  `pool.ntp.org`. See [docs/CLOCK.md](docs/CLOCK.md).
+
 ### Fixed
 
+* With the Spectrum Analyzer feature on, Network, Net Info, Time Sync, Hook Report and the
+  whole Apps menu were missing: dsomod's menu items were more than the limit of 64.
+* A menu item that answered with one character (a plugin, for example) could make the
+  scope app hang for a minute, until the watchdog restarted it.
 * Spectrum analyzer: settings sent while it was still starting (a few seconds) were saved
   but not used until the next change.
 * Spectrum analyzer: the header gives the centre and span of the graph, not the ones asked
@@ -40,10 +53,6 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   spectrum's header while it is shown.
 * EMI pre-scan: the table's frequency and peak no longer touch, the pre-compliance note is
   readable, the level knob also reaches the signals after the fifth, and the reason why a
-* With the Spectrum Analyzer feature on, Network, Net Info, Time Sync, Hook Report and the
-  whole Apps menu were missing: dsomod's menu items were more than the limit of 64.
-* A menu item that answered with one character (a plugin, for example) could make the
-  scope app hang for a minute, until the watchdog restarted it.
   signal has no quasi-peak value is shown.
 * VSA: the symbol rate reads "250 kBd"; a missing character in the header is gone.
 * Spectrum analyzer: the Synthetic source's tones are at 40.1 and 70.3 MHz (they were above

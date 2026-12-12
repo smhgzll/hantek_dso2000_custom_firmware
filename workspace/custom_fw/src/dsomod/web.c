@@ -65,6 +65,7 @@
  *         is read again when it changes (dsomod password, a USB import).
  */
 #include "dsomod.h"
+#include "clock.h"
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
@@ -1014,6 +1015,85 @@ static void api_features_set(client_t *c, char *body)
     reply_json(c, &s);
 }
 
+/* the scope's clock (clock.c, docs/CLOCK.md):
+ *   GET /api/clock    {"ms": local time as if UTC, "set", "tz", "zone", "source",
+ *                      "net": {"on", "state", "server", "last"}, "rtc": {"chip", "state"}}
+ *   POST tz=ZONE | ms=UTC_MS[&tz=ZONE] | ntp=0|1 | sync=1  -> {"msg"}
+ * The POST runs in a child: writing an RTC module takes up to a second. */
+static void api_clock_get(client_t *c)
+{
+    char tz[80], posix[80], zone[16];
+    conf_t st, nc, ns;
+    memset(&st, 0, sizeof st); memset(&nc, 0, sizeof nc); memset(&ns, 0, sizeof ns);
+    conf_load(&st, CLOCK_STATE);
+    int have = !conf_load(&nc, CONF_DIR "/network.conf");
+    conf_load(&ns, "/tmp/dsomod-net/status");
+    if (clock_tz_posix(clock_tz_get(tz, sizeof tz) ? tz : "", posix, sizeof posix)) snprintf(posix, sizeof posix, "UTC0");
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    clock_zone_text(clock_gmtoff(posix, clock_utc(posix, tv.tv_sec)), zone, sizeof zone);
+    char last[160] = "";
+    FILE *f = fopen("/tmp/dsomod-net/ntp", "r");
+    if (f) { if (fgets(last, sizeof last, f)) last[strcspn(last, "\n")] = 0; fclose(f); }
+    sbuf_t s = {0};
+    sb_add(&s, "{\"ms\":%lld,\"set\":%s,\"tz\":", (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000, tv.tv_sec >= CLOCK_MIN ? "true" : "false");
+    sb_str(&s, tz);
+    sb_add(&s, ",\"zone\":"); sb_str(&s, zone);
+    sb_add(&s, ",\"source\":"); sb_str(&s, conf_get(&st, "SOURCE", ""));
+    sb_add(&s, ",\"net\":{\"on\":%s,\"state\":", have && strcmp(conf_get(&nc, "NTP", "1"), "0") ? "true" : "false");
+    sb_str(&s, conf_get(&ns, "STATE", ""));
+    sb_add(&s, ",\"server\":"); sb_str(&s, conf_get(&nc, "NTP_SERVER", ""));
+    sb_add(&s, ",\"last\":"); sb_str(&s, last);
+    sb_add(&s, "},\"rtc\":{\"chip\":"); sb_str(&s, conf_get(&st, "RTC", "none"));
+    sb_add(&s, ",\"state\":"); sb_str(&s, conf_get(&st, "RTC_STATE", ""));
+    sb_add(&s, "}}");
+    reply_json(c, &s);
+}
+
+/* run a command, its first line of output in out; its exit code, -1: not run */
+static int run_line(const char *const argv[], char *out, size_t n)
+{
+    int p[2], st = -1;
+    out[0] = 0;
+    if (pipe(p)) return -1;
+    pid_t k = fork();
+    if (k == 0) { dup2(p[1], 1); dup2(p[1], 2); close(p[0]); close(p[1]); execv(argv[0], (char *const *)argv); _exit(127); }
+    close(p[1]);
+    size_t got = 0;
+    ssize_t r;
+    char sink[128];
+    while (k > 0 && (r = got + 1 < n ? read(p[0], out + got, n - 1 - got) : read(p[0], sink, sizeof sink)) > 0)
+        if (got + 1 < n) got += (size_t)r;
+    close(p[0]);
+    out[got] = 0;
+    out[strcspn(out, "\n")] = 0;
+    if (k < 0 || waitpid(k, &st, 0) != k) return -1;
+    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+static void api_clock_set(client_t *c, char *body)
+{
+    char tz[80] = "", ms[24], v[4], msg[200];
+    int rc, zoned = form_get(body, "tz", tz, sizeof tz);
+    if (form_get(body, "ms", ms, sizeof ms)) {
+        char *e;
+        long long t = strtoll(ms, &e, 10);
+        rc = *e ? (snprintf(msg, sizeof msg, "ms is not a number"), 1) : clock_hand(t, zoned ? tz : NULL, msg, sizeof msg);
+    } else if (zoned) rc = clock_tz_set(tz, msg, sizeof msg);
+    else if (form_get(body, "ntp", v, sizeof v) && (!strcmp(v, "0") || !strcmp(v, "1"))) {
+        const char *const a[] = { "/usr/sbin/dsomod-net", "ntp", v, NULL };
+        rc = run_line(a, msg, sizeof msg);
+        if (rc < 0 || !msg[0]) snprintf(msg, sizeof msg, "the network mod did not answer");
+    } else if (form_get(body, "sync", v, sizeof v)) {
+        const char *const a[] = { "/usr/bin/dsomod", "native", "time-sync", NULL };
+        rc = run_line(a, msg, sizeof msg);
+    } else { reply_text(c, 400, "Bad Request", "tz=ZONE, ms=UTC_MS[&tz=ZONE], ntp=0|1 or sync=1\n"); return; }
+    if (rc) { strncat(msg, "\n", sizeof msg - strlen(msg) - 1); reply_text(c, 409, "Conflict", msg); return; }
+    sbuf_t s = {0};
+    sb_add(&s, "{\"msg\":"); sb_str(&s, msg); sb_add(&s, "}");
+    reply_json(c, &s);
+}
+
 /* POST pw=NEW: the login of the web page and of SSH user "admin". The
  * browser then asks for the new one (its next request gets a 401). */
 static void api_password(client_t *c, const char *body)
@@ -1948,6 +2028,8 @@ static void handle(client_t *c, char *hend, int blen)
     else if (get && !strcmp(path, "/api/la")) api_la_get(c);
     else if (get && !strcmp(path, "/api/features")) api_features_get(c);
     else if (post && !strcmp(path, "/api/features")) api_features_set(c, body);
+    else if (get && !strcmp(path, "/api/clock")) api_clock_get(c);
+    else if (post && !strcmp(path, "/api/clock")) in_child(c, api_clock_set, body);
     else if (get && !strcmp(path, "/api/seg")) api_seg_get(c);
     else if (get && !strcmp(path, "/api/spec")) api_spec_get(c);
     else if (post && !strcmp(path, "/api/spec")) in_child(c, api_spec_post, body);

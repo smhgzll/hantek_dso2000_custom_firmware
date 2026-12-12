@@ -121,6 +121,8 @@ static void usage(void)
         "                            an ESP32/RP2040 module (experimental feature EXT)\n"
         "  dsomod plugin [list]|info|install|remove|enable|disable|event|scpi|measure\n"
         "                            plugins (experimental feature PLUGINS)\n"
+        "  dsomod clock [tz [ZONE]|save|set MS [ZONE]]\n"
+        "                            the clock, its time zone and an RTC module (docs/CLOCK.md)\n"
         "  dsomod native open-menu|usb|net-info|network 0|1|time-sync|quick-save|save-wav|flash [-v]\n"
         "                            what dsomod's items in phoenix's menus run\n"
         "  dsomod report [-v|short]   which of nograb.so's hooks are on in phoenix, and why\n"
@@ -152,6 +154,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "gencal"))      return cmd_gencal(argc, argv);
     if (!strcmp(c, "cal"))         return cmd_cal(argc, argv);
     if (!strcmp(c, "ntp"))         return cmd_ntp(argc, argv);
+    if (!strcmp(c, "clock"))       return cmd_clock(argc, argv);
     if (!strcmp(c, "mqtt"))        return cmd_mqtt(argc, argv);
     if (!strcmp(c, "usbkeys"))     return cmd_usbkeys(argc, argv);
     if (!strcmp(c, "usbport"))     return cmd_usbport(argc, argv);

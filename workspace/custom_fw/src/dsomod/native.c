@@ -309,7 +309,6 @@ static int time_sync(void)
     }
     conf_t nc = {0}, st = {0};
     if (conf_load(&nc, NET_CONF)) { puts("No network settings: put dsomod_wifi.txt on a USB stick"); return 0; }
-    if (strcmp(conf_get(&nc, "NTP", "0"), "1")) { puts("Time sync is off: NTP=1 in dsomod_wifi.txt"); return 0; }
     if (conf_load(&st, NET_STATUS)) { puts("Network service not running"); return 0; }
     const char *s = conf_get(&st, "STATE", "?");
     if (strcmp(s, "connected") && strcmp(s, "wired")) { puts("Time sync needs a network connection"); return 0; }
@@ -318,7 +317,8 @@ static int time_sync(void)
     close(fd);
     net_poke();
     const char *srv = conf_get(&nc, "NTP_SERVER", "");
-    printf("Time sync with %.40s started\n", srv[0] ? srv : "pool.ntp.org");
+    if (srv[0]) printf("Time sync with %.40s started\n", srv);
+    else puts("Time sync started");
     return 0;
 }
 

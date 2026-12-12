@@ -77,7 +77,9 @@ New features go into phoenix's own side menus, so the scope keeps Hantek's inter
 - **Utility → dsomod** opens the dsomod menu.
 - **Utility → USB Devices** lists what is plugged into the USB port.
 - **Utility → Network** turns the network off or on, and **Net Info** shows its state,
-  address and web page. **Time Sync** sets the clock from the internet (NTP).
+  address and web page. The clock is set from the internet by itself after a connection;
+  **Time Sync** asks at once, and **Zone East** / **Zone West** set the time zone
+  ([docs/CLOCK.md](docs/CLOCK.md)).
 - **Utility → Flash Health** shows the NAND's bad blocks and errors.
 - **Utility → Hook Report** says whether all of dsomod's changes inside phoenix are on.
   The dsomod menu's Tools → Boot report lists each one, and why it is off if it is
@@ -253,9 +255,9 @@ The stock kernel has no TCP/IP, so networking needs `dso3kb_dsomod_kernel_net.up
   [workspace/sdk/python](workspace/sdk/python/README.md)).
 - **SCPI over the network:** raw socket on TCP port 5025 (VISA
   `TCPIP::<ip>::5025::SOCKET`). It takes the same commands as SCPI over USB.
-- **Time from NTP** and **mDNS** (0.5.0): with `NTP=1` and `TIMEZONE=` the clock is set
-  from the internet; the scope answers to `http://<hostname>.local/` and announces its
-  web page, SSH and SCPI.
+- **Time from NTP** and **mDNS** (0.5.0): the clock is set from the internet, and kept by
+  an RTC module if you add one ([docs/CLOCK.md](docs/CLOCK.md)); the scope answers to
+  `http://<hostname>.local/` and announces its web page, SSH and SCPI.
 - **Network over the back USB port** (0.5.0, `USB_NET=ecm` or `rndis`, not tested with a
   PC yet): a cable to a PC is enough for the web page, SSH and SCPI. The USB serial
   console and this network do not fit on the port together, so turning one on turns the

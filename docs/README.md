@@ -25,6 +25,7 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [BODE.md](BODE.md) | Wave Gen → Bode Plot: the sweep, how each point is measured, the emulator's test circuit |
 | [HARMONICS.md](HARMONICS.md) | Math → Harmonics: THD, THD+N and the harmonics of a channel, how they are computed |
 | [AWG.md](AWG.md) | The generator's arbitrary waveforms ARB1–ARB4: the Wave Gen items, shapes, CSV files, formulas, the web editor, phoenix's slot format |
+| [CLOCK.md](CLOCK.md) | The clock: time from the network, time zone, an RTC module (DS3231, DS1307) |
 | [WEB_API.md](WEB_API.md) | The web server's API: login rules, every endpoint, the binary waveform format, the Arb slots; the Python SDK |
 | [WEB_ANALYZER.md](WEB_ANALYZER.md) | The web page's Analyzer tab: waveform view, values, cursors, FFT, waterfall, virtual channels, report |
 | [EXPERIMENTAL.md](EXPERIMENTAL.md) | Phase 7: the experimental features, how to turn them on, what this hardware allows and what not; the audio analyzer |
