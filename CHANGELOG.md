@@ -26,6 +26,9 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   in their real places. Its **Screens** panel opens every screen and function with one
   click and has a search. Also: `GET`/`POST /api/menu`, the menu items dsomod and plugins
   add ([docs/WEB_API.md](docs/WEB_API.md#menu-items-apimenu)).
+* Trigger → **Auto Level**: in Auto mode, a trigger level that misses the signal goes to the
+  signal's middle by itself (off by default). Trigger → **Sensitivity**: High for small
+  signals, Noise Rej. for noisy ones ([docs/TRIGGER.md](docs/TRIGGER.md#auto-level)).
 * Spectrum analyzer: **Spec Screen** (Utility → Apps, Math) opens any of its nine screens
   in one step.
 

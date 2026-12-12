@@ -50,6 +50,8 @@ there yet, or that only shows "not implemented", is not allowed.
 | Utility (page 5) | `MQTT` | choice Off/On | the MQTT client on or off, while the experimental feature `MQTT` is on ([MQTT.md](MQTT.md)) | 70-network |
 | Utility (page 5) | `MQTT Info` | button | connected or not, the broker, messages sent, or the last error, in one line | 70-network |
 | Trigger, type Edge (page 2) | `On V/div` | choice Fix Band/Keep Volts/Stock | the edge level and its band when the source channel's V/div changes: Fix Band writes the band for the new step (the default), Keep Volts also brings back a level the knob had to hold at the edge of the screen ([TRIGGER.md](TRIGGER.md#on-vdiv-dsomod)) | 60-dsomod |
+| Trigger, type Edge (page 2) | `Auto Level` | choice Off/On | in Auto mode, when nothing triggers and the level misses the signal, the level goes to the signal's middle ([TRIGGER.md](TRIGGER.md#auto-level)) |
+| Trigger, type Edge (page 2) | `Sensitivity` | choice Normal/High/Noise Rej. | phoenix's band around the edge level, half of it or twice it ([TRIGGER.md](TRIGGER.md#sensitivity)) |
 | Save/Recall | `Quick Save` | button | writes the waveform record to the USB stick in the background; a second message says when it is done ([QUICK_FETCH.md](QUICK_FETCH.md)) | 60-dsomod |
 | Decode (each type, last page) | `Logic Analyzer` | button | opens the USB logic analyzer screen (phoenix stops while it is open and starts again when it closes; [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) | 60-dsomod |
 | Measure (page 2) | `Logger` | choice Off/On | writes the measurements on the screen to a CSV file on the USB stick; the overlay shows the file and the rows ([LOGGER.md](LOGGER.md)) | 60-dsomod |
@@ -341,6 +343,7 @@ other items showed the old value until the menu was built again:
 | Harmonics (Math, Math FFT, Apps) | `/tmp/dsomod-harm.state` `SOURCE` | the console |
 | Logger, Log Every (Measure, Apps) | `logger.state` `RUNNING`, `logger.conf` `EVERY` | the logger ending by itself (a write error), the console |
 | On V/div (Trigger, Edge) | `/etc/dsomod/trigger.conf` `VDIV` | `dsomod trig vdiv` on the console |
+| Auto Level, Sensitivity (Trigger, Edge) | `/etc/dsomod/trigger.conf` `AUTOLEVEL`, `SENS` | `dsomod trig autolevel`, `dsomod trig sens` on the console |
 
 Now `nograb.so` reads the state file of every choice item of the menu shown about once a
 second. An item whose file now gives another choice than at the last read shows the new

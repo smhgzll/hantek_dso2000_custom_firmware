@@ -17,7 +17,7 @@ menu, in SCPI and in the FPGA's type register (write register 0x2f, low byte).
 
 | # | Type | Settings |
 |---|---|---|
-| 0 | Edge | source CH1, CH2, EXT or Line; slope rising, falling or either; level; 50 % |
+| 0 | Edge | source CH1, CH2, EXT or Line; slope rising, falling or either; level; **50%** puts the level in the middle of the signal (from the FPGA's highest and lowest code, R 0x08 and R 0x09) |
 | 1 | Pulse | source, polarity, condition (=, ≠, >, <), width, level |
 | 2 | Video | source, polarity, NTSC or PAL, sync (any line, a line number, odd field, even field, all fields), level |
 | 3 | Slope | source, rising or falling, two levels, condition, time |
@@ -40,7 +40,8 @@ Settings shared by all types:
   is most likely a 3.3 V logic input (inferred).
 - **Hysteresis:** phoenix chooses it from the volts per division when the level is set,
   between 7 and 25 ADC codes; a later V/div change does not set it again
-  ([below](#stability-the-band-auto-set-and-jitter-research)). The user cannot set it.
+  ([below](#stability-the-band-auto-set-and-jitter-research)). phoenix has no setting for
+  it; dsomod adds [Sensitivity](#sensitivity).
 - **Times and widths:** 8 ns to 10 s in the menus. The FPGA's registers hold at most about
   4.29 s; longer values are cut to that.
 
@@ -167,8 +168,9 @@ emulator's results: [On V/div (dsomod)](#on-vdiv-dsomod) below.
 
 ## Stability: the band, Auto Set and jitter (research)
 
-Roadmap goal 2.7. **Mostly research**: only On V/div ([below](#on-vdiv-dsomod)) is built,
-and tried in the emulator only. Nothing was tried on a real scope. The report it starts from (the owner, on a real DSO2D15): set up by hand, the trace wanders and will not lock; after Auto Set it locks.
+Roadmap goal 2.7. Built from it, and tried in the emulator only: On V/div
+([below](#on-vdiv-dsomod)), [Auto Level](#auto-level) and [Sensitivity](#sensitivity), all
+on page 2 of Trigger → (Edge). Nothing was tried on a real scope. The report it starts from (the owner, on a real DSO2D15): set up by hand, the trace wanders and will not lock; after Auto Set it locks.
 And jitter.
 
 Sources: phoenix's code (addresses below), the register list in
@@ -329,14 +331,14 @@ A real scope gives the first real number ([HARDWARE_TEST_PLAN.md](HARDWARE_TEST_
 
 ### What dsomod could change
 
-In order of risk. 1 and 3 are built: Trigger → On V/div ([below](#on-vdiv-dsomod)).
+In order of risk. 1 to 4 are built.
 
 1. **Keep the band with the V/div step.** When the V/div changes, write the level again so
    that h follows the table, as the level knob would. phoenix's own values, written at the
    time it should have written them. *Built: On V/div → Fix Band, the default.*
 2. **A smaller band, as an option.** For example Auto Set's 10 codes at every step, or a
    fixed fraction of a division. More sensitive, so more false triggers on a noisy signal:
-   an option in phoenix's Trigger menu, off by default.
+   an option in phoenix's Trigger menu, off by default. *Built: [Sensitivity](#sensitivity).*
 3. **Keep the level in volts, as an option.** When the V/div changes, work out the codes
    for the same level in volts at the new step, keep them on the screen, and write them
    through phoenix's own level function, so that the marker, the readout and the band
@@ -345,7 +347,8 @@ In order of risk. 1 and 3 are built: Trigger → On V/div ([below](#on-vdiv-dsom
    asked for, so a level held at the edge of the screen comes back.*
 4. **Level to the middle.** In Auto sweep, when there has been no trigger for a while and a
    signal is there, offer (or do) what Auto Set does for the level only: put it in the
-   middle of the signal, without touching the rest.
+   middle of the signal, without touching the rest. *Built: [Auto Level](#auto-level), off
+   by default. By hand, phoenix's own 50% item does it.*
 5. **Sub-sample alignment** in dsomod's renderer at fast time bases: find the crossing near
    the trigger point by interpolation and shift the trace by the fraction of a sample. Only
    if a real scope shows the jitter. *The measurement is built: `dsomod segments jitter`
@@ -388,6 +391,71 @@ Emulator (2026-12-11, DSO2C10 image, CH1 offset 0, W 0x13/0x14):
 With no `trigger.conf` the item shows Fix Band, its first choice; a choice writes the file
 and shows a message. Not tried on a real scope.
 
+### Auto Level
+
+Trigger → (Edge) → page 2 → **Auto Level** (Off, the default, or On), or
+`dsomod trig autolevel on|off`; `AUTOLEVEL=` in `/etc/dsomod/trigger.conf`. Applies within a
+second.
+
+With Auto Level on, the level goes to the middle of the signal when all of this is true:
+
+* the type is Edge, its source CH1 or CH2, that channel is on and not inverted;
+* the sweep is Auto, the scope runs, and the time base is one that triggers (not Roll or
+  scan);
+* phoenix's state badge has shown AUTO, not TRIG'D, for a second;
+* the FPGA's highest and lowest code of the channel (the registers phoenix's 50% item
+  reads) were the same within 4 codes twice in a row, so the signal is steady enough;
+* the level and its band miss the signal, and in its middle they would not.
+
+It changes nothing else. A level that triggers is never touched, nor is one you are turning:
+it waits 2 s after the last change. A signal too small for the band is left alone; try
+Sensitivity → High. In Normal and Single it does nothing, so a level set outside the signal
+on purpose stays there.
+
+### Sensitivity
+
+Trigger → (Edge) → page 2 → **Sensitivity**, or `dsomod trig sens normal|high|low`; `SENS=`
+in `trigger.conf`. How far the signal has to swing past the level before an edge counts (the
+band h [above](#the-hysteresis)):
+
+| Choice | Band | For |
+|---|---|---|
+| Normal (the default) | phoenix's: 7 to 25 codes by the V/div | |
+| High | half of it, rounded up | signals less than about a division high |
+| Noise Rej. | twice it | noisy signals that trigger in the wrong place |
+
+It applies to the Edge type on CH1 and CH2, from any source of a level: the knob, SCPI, 50%,
+Auto Set (once it has finished), a restart. With High or Noise Rej. the band also follows the
+V/div step when On V/div is at Stock.
+
+How: every writer of the edge level in phoenix calls `0xbe6fc`, which dsomod replaces
+([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-edge-level-ptrigc)).
+
+### Auto Level and Sensitivity in the emulator
+
+2026-12-12, DSO2D15 image. CH1: a 1 kHz sine of ±1.5 V. CH2: a square from 0 to 2 V. Both at
+1 V/div.
+
+| Test | Result |
+|---|---|
+| phoenix's 50% item, source CH2, level at 3 V | 1 V, `TRIGed` |
+| Auto Level off, CH2, level 3 V, 4 s | stays at 3 V, `NOTRIG` |
+| on, CH2, level 3 V | 1 V, `TRIGed` |
+| on, CH1, level 2.48 V | 0 V, `TRIGed` |
+| on, CH1, level 1 V (inside the sine) | stays at 1 V |
+| on, sweep Normal, level 2.48 V | stays; moved to 0 V after the sweep went to Auto |
+| CH1 20 mV peak-to-peak at 20 mV/div, level 0: Normal | h 15, `NOTRIG` 3 of 3 |
+| the same with High | h 8, `TRIGed` 3 of 3 |
+| the same with Noise Rej., then Normal again | h 30, then 15, `NOTRIG` |
+| High, V/div knob to 2 V/div; Auto Set; phoenix restarted | h 4, 4, 4 (phoenix's own 7) |
+
+`make test-trig` checks the decisions on the PC against a small model of the edge trigger:
+170 440 checks over signals, levels and bands, with none failed. After Auto Level the model triggers wherever a level in the
+middle can, the level moves once, and noise of a few codes never moves it.
+
+Not known: how the real FPGA gathers R 0x08 and R 0x09 (over which time), so how slow a signal
+may be for Auto Level (*scope*).
+
 ### A test on the real scope
 
 No dsomod needed (the emulator's results are [above](#on-vdiv-dsomod)):
@@ -416,10 +484,9 @@ once.
   otherwise) (*scope*).
 * How large the horizontal jitter is at each time base (*scope*; `dsomod segments jitter`
   measures it).
-* Whether the trigger knob has a push action (50 %) on this model: the keypad notes in
-  [FPGA_INTERFACE.md](FPGA_INTERFACE.md) list a "trigger 50 %" key, but no 50 % function was
-  found in phoenix, and the key numbers there and in phoenix's key table do not agree on
-  which key it is (*scope*).
+* Which key the keypad notes in [FPGA_INTERFACE.md](FPGA_INTERFACE.md) call "trigger 50 %":
+  phoenix's 50% is a menu item (`0x56ac4`), and in the emulator the trigger knob's push sets
+  the level to 0 V (*scope*).
 
 ## Checks done (emulator)
 

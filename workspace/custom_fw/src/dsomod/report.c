@@ -47,6 +47,8 @@ static const struct { const char *name, *when, *what; } HOOKS[] = {
     { "scpi",       "first frame", "PLT stubs and the USB SCPI thread's code (pscpi.c CHECK)" },
     { "meas",       "first frame", "the measurement frame queue's code (pscpi.c MCHECK)" },
     { "arb",        "first frame", "DAC16:BIN's handler and buffer (pscpi.c ACHECK)" },
+    { "trig_vdiv",  "first frame", "phoenix's V/div events and edge level code (ptrig.c CHECK)" },
+    { "trig_level", "first frame", "the band's writer 0xbe6fc and the state badge's code (ptrig.c LCHECK)" },
     { "menus",      "first menu",  "libanolis's menu functions; NATIVE_MENU in dsomod.conf (menuext.c)" },
     { "apps",       "first menu (an item opens Apps)", "FNV-1a of phoenix's menu_open and Utility sync; menu resources" },
     { "frame",      "first frame", "libanolis's canvas copy function: overlay, theme effects, spectrum (povl.c)" },

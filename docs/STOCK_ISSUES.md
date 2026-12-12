@@ -36,7 +36,7 @@ The DSO2C10, 2C15, 2D10 and 2D15 run the same software; the D models add the gen
 | Area | Problem | 20250418 | dsomod |
 |---|---|---|---|
 | Trigger | the level moves with the V/div | the knob keeps the level in volts while it fits on the screen, and a level held at the edge loses its value; `:CHANnel<n>:SCALe` keeps its place on the screen (emulator) | Trigger → On V/div → Keep Volts brings a held level back (emulator) |
-| Trigger | poor locking at small V/div, a setup made by hand does not lock | the band is 0.6 to 1 division there, and after a V/div change it can stay that of the old step (code, emulator) | Trigger → On V/div → Fix Band, the default (emulator) |
+| Trigger | poor locking at small V/div, a setup made by hand does not lock | the band is 0.6 to 1 division there, and after a V/div change it can stay that of the old step (code, emulator) | Trigger → On V/div → Fix Band, the default; Sensitivity → High; Auto Level (emulator) |
 | Trigger | the trace jitters sideways | the trigger is placed to the sample only (code) | roadmap 2.7 |
 | Decode | the memory depth drops to 4K | yes (emulator) | research: decode the whole record |
 | Generator | uploaded waveforms are lost at power-off | kept in files (emulator) | `Arb Slot` menu, web Arb editor |
@@ -104,7 +104,10 @@ in the emulator, a sine of 100 mV peak-to-peak with the level in its middle lock
 
 **dsomod:** Trigger → On V/div → **Fix Band** (the default) writes the band for the new
 step after every V/div change; the same test then triggered 4 of 4
-([TRIGGER.md](TRIGGER.md#on-vdiv-dsomod)). Emulator only. A test that needs no dsomod is in
+([TRIGGER.md](TRIGGER.md#on-vdiv-dsomod)). Trigger → **Sensitivity** → High halves the
+band: 20 mV peak-to-peak at 20 mV/div then triggers, which it does not with phoenix's band
+([TRIGGER.md](TRIGGER.md#sensitivity)). Trigger → **Auto Level** puts a level that misses the
+signal in its middle ([TRIGGER.md](TRIGGER.md#auto-level)). Emulator only. A test that needs no dsomod is in
 [TRIGGER.md](TRIGGER.md#a-test-on-the-real-scope).
 
 ### The trace jitters sideways
@@ -239,8 +242,8 @@ From the *review*'s teardown of a DSO2D10 (board DSO2015_V1.7, 2021-01-14) and t
 
 ## What this adds to the roadmap
 
-* Trigger (goal 2.7): Trigger → On V/div (Fix Band, Keep Volts), built and tried in the
-  emulator; the other fixes are listed in
+* Trigger (goal 2.7): Trigger → On V/div, Auto Level and Sensitivity, built and tried in the
+  emulator; what is left is listed in
   [TRIGGER.md](TRIGGER.md#what-dsomod-could-change).
 * Research: decoding the whole record instead of 4K; an XY view from the record; an
   aliasing warning.

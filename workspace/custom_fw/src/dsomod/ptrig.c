@@ -57,6 +57,22 @@
  *
  * Everything is checked first (CHECK below); with any other phoenix, or in
  * safe mode, nothing is added. Boot report line "trig_vdiv".
+ *
+ * Sensitivity (SENS= in trigger.conf, docs/TRIGGER.md#sensitivity): every
+ * writer of the edge level goes through 0xbe6fc(ch, level, h), three words
+ * that only turn the arguments for 0xbdcb8. Its first two become a jump to
+ * band_write(), which halves or doubles h for the Edge type, outside Auto
+ * Set and the other special tasks. With SENS=normal it passes h on.
+ *
+ * Auto Level (AUTOLEVEL=on, docs/TRIGGER.md#auto-level): in Auto sweep,
+ * when nothing has triggered for a second and the FPGA's extremes of the
+ * source channel (R 0x08, R 0x09, as phoenix's own 50% item reads) show a
+ * signal the level misses, the level goes to its middle through
+ * trig_edge_set_level, as :TRIGger:EDGe:LEVel would (tlevel.h decides).
+ *
+ * Both run from phoenix's 200 ms status timer, on its UI thread:
+ * anolis_wnd_manager_get_key_event is called there and nowhere else, while
+ * the scope's screen is shown. Boot report line "trig_level".
  */
 #define _GNU_SOURCE
 #include <stdint.h>
@@ -64,10 +80,13 @@
 #include <fcntl.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/mman.h>
 #include <sys/syscall.h>
+#include "tlevel.h"
 
 #define HIDDEN __attribute__((visibility("hidden")))
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
+void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 void phook_report_at(const char *name, const char *state, const char *pre, uint32_t at, const char *post) HIDDEN;
 
 #define TRIG_CONF   "/etc/dsomod/trigger.conf"
@@ -76,6 +95,7 @@ void phook_report_at(const char *name, const char *state, const char *pre, uint3
 #define VERTI_LIST  0x98cb84u   /* event node *: the verti model's events */
 #define VERTI_CH    0x98cb88u   /* int: the channel the last event is about */
 #define CH_BASE     0x98c9d8u   /* 32 bytes a channel: */
+#define CH_ON       0           /*   u8 */
 #define CH_VDIV     2           /*   u16 V/div index */
 #define CH_OFFSET   20          /*   int offset, in level codes */
 #define CH_INVERT   29          /*   u8 */
@@ -91,6 +111,15 @@ void phook_report_at(const char *name, const char *state, const char *pre, uint3
 #define F_SCREEN    0x2fb7cu    /* the screen's model handler (ctx, event, int *ch) */
 #define MARKER      0xe8de4u    /* int per channel: the level marker, plot 0xe8840 + 0x5a4 */
 #define SAVED_VDIV  0xea8f0u    /* int64 per channel: the V/div the screen saved at ch_vb_before */
+#define F_LEVEL     0x46144u    /* int (int level): trig_edge_set_level */
+#define F_BAND      0xbe6fcu    /* (int ch, int level, int h): replaced */
+#define F_BANDW     0xbdcb8u    /* int (int ch, int level, int level, int h): the registers */
+#define F_STATE     0x56994u    /* int (void): what the state badge shows; 1 AUTO, 2 TRIG'D, 3 and 4 waiting */
+#define F_READ      0xbf3f0u    /* int (int reg, uint16_t *): an FPGA register */
+#define RUNNING     0x98d164u   /* u8 */
+#define SINGLE      0x98dcecu   /* u8 */
+#define READ_MODE   0x98d158u   /* int: 0 captures with a trigger, 1 roll, 2 scan */
+#define SWEEP       0x98cbd4u   /* int: 0 = Auto */
 #define LEVEL_MAX   100         /* the marker's range, 4 divisions */
 #define SNAP_US     200000      /* ch_vb within this of its ch_vb_before */
 
@@ -258,6 +287,36 @@ static const struct { uint32_t at, word; } CHECK[] = {
     { 0x27894, 0xeb0083b8 }, { 0x27898, 0xe0840100 }, { 0x2789c, 0xe59065a4 }, { 0x278a0, 0xeb0083c1 },
 };
 
+/* the same for Sensitivity and Auto Level */
+static const struct { uint32_t at, word; } LCHECK[] = {
+    /* acq_get_display_state: running, single, roll, sweep, time base, the FPGA's status bits */
+    { 0x56994, 0xe92d4030 }, { 0x56998, 0xe59f40d8 }, { 0x5699c, 0xe24dd00c }, { 0x569a0, 0xe5d40014 },
+    { 0x569a4, 0xe3500000 }, { 0x569a8, 0x0a000003 }, { 0x569ac, 0xe5d43b9c }, { 0x569b0, 0xe3530000 },
+    { 0x569b4, 0x0a000002 }, { 0x569b8, 0xe3a00004 }, { 0x569bc, 0xe28dd00c }, { 0x569c0, 0xe8bd8030 },
+    { 0x569c4, 0xe5943008 }, { 0x569c8, 0xe3530001 }, { 0x569cc, 0x03a00005 }, { 0x569d0, 0x0afffff9 },
+    { 0x569d4, 0xebffbd82 }, { 0x569d8, 0xe3a01001 }, { 0x569dc, 0xe1a05000 }, { 0x569e0, 0xe28d0004 },
+    { 0x569e4, 0xebff9e57 }, { 0x569e8, 0xe3550000 }, { 0x569ec, 0x1a000008 }, { 0x569f0, 0xe2844902 },
+    { 0x569f4, 0xe5d43968 }, { 0x569f8, 0xe3530000 }, { 0x569fc, 0x1a00000a }, { 0x56a00, 0xe59d3004 },
+    { 0x56a04, 0xe3530014 }, { 0x56a08, 0x8a000009 }, { 0x56a0c, 0xe3a00001 }, { 0x56a10, 0xeaffffe9 },
+    { 0x56a14, 0xeb017d62 }, { 0x56a18, 0xe3500000 }, { 0x56a1c, 0x1affffe5 }, { 0x56a20, 0xe59d3004 },
+    { 0x56a24, 0xe3530014 }, { 0x56a28, 0x8a000006 }, { 0x56a2c, 0xe3a00002 }, { 0x56a30, 0xeaffffe1 },
+    { 0x56a34, 0xeb017d4e }, { 0x56a38, 0xe3500000 }, { 0x56a3c, 0x0a000006 }, { 0x56a40, 0xe3a00003 },
+    { 0x56a44, 0xeaffffdc }, { 0x56a48, 0xeb017d49 }, { 0x56a4c, 0xe3500000 }, { 0x56a50, 0x1afffffa },
+    { 0x56a54, 0xeb017d3d }, { 0x56a58, 0xeafffff3 }, { 0x56a5c, 0xeb017d50 }, { 0x56a60, 0xe3500000 },
+    { 0x56a64, 0x1affffd3 }, { 0x56a68, 0xeb017d38 }, { 0x56a6c, 0xe3500000 }, { 0x56a70, 0x1affffed },
+    { 0x56a74, 0xeaffffe4 }, { 0x56a78, 0x0098d150 },
+    /* trig_get_sweep: 0x98cbc8 + 12 */
+    { 0x45fe4, 0xe59f3004 }, { 0x45fe8, 0xe593000c }, { 0x45fec, 0xe12fff1e }, { 0x45ff0, 0x0098cbc8 },
+    /* verti_get_chn_on: u8 at 0x98c9d8 + 32 * ch */
+    { 0x3f5a4, 0xe59f3004 }, { 0x3f5a8, 0xe7d30280 }, { 0x3f5ac, 0xe12fff1e }, { 0x3f5b0, 0x0098c9d8 },
+    /* fpga_read_reg16(reg, uint16_t *) */
+    { 0xbf3f0, 0xe92d4030 }, { 0xbf3f4, 0xe3a02004 }, { 0xbf3f8, 0xe24dd00c }, { 0xbf3fc, 0xe1a0c100 },
+    { 0xbf400, 0xe3a04000 }, { 0xbf404, 0xe1a05001 }, { 0xbf408, 0xe3e0305f }, { 0xbf40c, 0xe08d1002 },
+    { 0xbf410, 0xe1a0000d }, { 0xbf414, 0xe58d4000 }, { 0xbf418, 0xe58d4004 }, { 0xbf41c, 0xe5cd3000 },
+    { 0xbf420, 0xe5cdc001 }, { 0xbf424, 0xeb001045 }, { 0xbf428, 0xe1dd30b6 }, { 0xbf42c, 0xe1a00004 },
+    { 0xbf430, 0xe1c530b0 }, { 0xbf434, 0xe28dd00c }, { 0xbf438, 0xe8bd8030 },
+};
+
 typedef int (*write_fn)(int ch, int level, int h);
 typedef void (*vdiv_fn)(int64_t *out, int ch, int which);
 typedef int (*screen_fn)(void *ctx, const char *event, void *arg);
@@ -282,33 +341,41 @@ static long long now_us(void)
     return (long long)t.tv_sec * 1000000LL + t.tv_nsec / 1000;
 }
 
-/* VDIV= in trigger.conf; band when the file or the key is missing */
-static int conf_mode(void)
+/* KEY= in trigger.conf: the number of the choice its value starts with, else
+ * dflt */
+static int conf_choice(const char *key, const char *const *val, int nval, int dflt)
 {
-    char b[256];
+    char b[512];
     int fd = syscall(SYS_open, TRIG_CONF, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return M_BAND;
+    if (fd < 0) return dflt;
     int n = syscall(SYS_read, fd, b, sizeof b - 1);
     syscall(SYS_close, fd);
-    if (n <= 0) return M_BAND;
+    if (n <= 0) return dflt;
     b[n] = 0;
+    size_t kl = strlen(key);
     for (char *l = b; *l; ) {
         while (*l == ' ' || *l == '\t') l++;
-        if (!strncmp(l, "VDIV", 4)) {
-            char *v = l + 4;
+        if (!strncmp(l, key, kl)) {
+            char *v = l + kl;
             while (*v == ' ' || *v == '\t') v++;
             if (*v == '=') {
                 v++;
                 while (*v == ' ' || *v == '\t' || *v == '"') v++;
-                if (!strncmp(v, "stock", 5)) return M_STOCK;
-                if (!strncmp(v, "volts", 5)) return M_VOLTS;
-                return M_BAND;
+                for (int i = 0; i < nval; i++) if (!strncmp(v, val[i], strlen(val[i]))) return i;
+                return dflt;
             }
         }
         while (*l && *l != '\n') l++;
         if (*l) l++;
     }
-    return M_BAND;
+    return dflt;
+}
+
+/* On V/div; band when the file or the key is missing */
+static int conf_mode(void)
+{
+    static const char *const V[] = { "stock", "band", "volts" };     /* M_... */
+    return conf_choice("VDIV", V, 3, M_BAND);
 }
 
 static int64_t vdiv_of(int ch)
@@ -396,6 +463,98 @@ static int on_verti(void *ctx, const char *ev, void *arg)
     return 0;
 }
 
+/* ------------------------------------------ Sensitivity, Auto Level */
+static volatile int g_sens;                         /* SENS_... */
+static int g_auto, g_on;                            /* Auto Level; the hook is in */
+static struct { volatile int h; } g_band[2];        /* the band last written, 0: not seen */
+
+static int busy_now(void) { return I32(SPECIAL) != 0 || U8(AUTORANGE) != 0; }
+
+/* phoenix's band for a channel's V/div step */
+static int band_table(int ch)
+{
+    unsigned idx = U16(CH_BASE + 32u * (uint32_t)ch + CH_VDIV);
+    return idx <= 8 ? I32(BAND_TABLE + 4u * idx) : 7;
+}
+
+/* what 0xbe6fc jumps to: any thread of phoenix */
+static int band_write(int ch, int level, int h) __attribute__((used, noinline));
+static int band_write(int ch, int level, int h)
+{
+    if (ch == 0 || ch == 1) {
+        if (I32(TRIG_BASE + TRIG_TYPE) == 0 && !busy_now()) h = tl_band(h, g_sens);
+        g_band[ch].h = h;
+    }
+    return ((int (*)(int, int, int, int))F_BANDW)(ch, level, level, h);
+}
+
+/* every 200 ms on phoenix's UI thread, with the scope's screen shown */
+static void tick(void)
+{
+    static tl_auto_t A;
+    static int was;                                 /* a band other than phoenix's was asked for */
+    static unsigned n;
+    if (n++ % 5 == 0) {                             /* once a second */
+        static const char *const S[] = { "normal", "high", "low" };  /* SENS_... */
+        static const char *const O[] = { "off", "on" };
+        g_sens = conf_choice("SENS", S, 3, SENS_NORMAL);
+        g_auto = conf_choice("AUTOLEVEL", O, 2, 0);
+    }
+    if (g_sens == SENS_NORMAL && !was && !g_auto) return;
+    int src = U16(TRIG_BASE + TRIG_SRC);
+    if (I32(TRIG_BASE + TRIG_TYPE) != 0 || src > 1 || busy_now()) { A.wait = 0; A.seen = 0; return; }
+    uint32_t chb = CH_BASE + 32u * (uint32_t)src;
+    int level = I32(TRIG_BASE + TRIG_LEVEL + 4u * (uint32_t)src), h = band_table(src);
+    if (g_sens != SENS_NORMAL || was) {
+        /* the choice changed, or a band came from elsewhere (phoenix's start,
+         * Auto Set): write it again */
+        int want = tl_band(h, g_sens);
+        if (g_band[src].h != want) ((write_fn)F_WRITE)(src, level, h);
+        was = g_sens != SENS_NORMAL;
+    }
+    if (!g_auto) { A.seen = A.have = 0; return; }
+    if (!U8(RUNNING) || U8(SINGLE) || I32(READ_MODE) != 0 || I32(SWEEP) != 0 ||
+        !U8(chb + CH_ON) || U8(chb + CH_INVERT)) { A.wait = 0; A.have = 0; return; }
+    int state = ((int (*)(void))F_STATE)();
+    uint16_t r = 0;
+    ((int (*)(int, uint16_t *))F_READ)(8 + src, &r);
+    int nl = tl_step(&A, state == 1 ? 0 : state == 2 ? 1 : 2, level, g_band[src].h ? g_band[src].h : h,
+                     (r & 255) - 128, (r >> 8) - 128);
+    if (nl != NO_LEVEL) ((int (*)(int))F_LEVEL)(nl);
+}
+
+/* libanolis's: the last key and its time. phoenix asks for it in its 200 ms
+ * status timer only */
+int anolis_wnd_manager_get_key_event(int *key, void *tv)
+{
+    static int (*real)(int *, void *);
+    if (!real) real = (int (*)(int *, void *))phook_real_fn("libanolis", "anolis_wnd_manager_get_key_event");
+    if (g_on) tick();
+    return real ? real(key, tv) : 0;
+}
+
+/* Sensitivity and Auto Level; CHECK is right already */
+static void level_start(void)
+{
+    for (size_t i = 0; i < sizeof LCHECK / sizeof LCHECK[0]; i++)
+        if (*(const volatile uint32_t *)(uintptr_t)LCHECK[i].at != LCHECK[i].word) {
+            phook_report_at("trig_level", "stock", "code word at ", LCHECK[i].at, " differs: phoenix's own bands");
+            return;
+        }
+    uintptr_t pg = F_BAND & ~0xfffu;
+    if (syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC)) {
+        phook_report("trig_level", "stock", "no write access to the code page");
+        return;
+    }
+    volatile uint32_t *f = (volatile uint32_t *)F_BAND;
+    f[1] = (uint32_t)(uintptr_t)band_write;
+    f[0] = 0xe51ff004;                              /* ldr pc, [pc, #-4] */
+    syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_EXEC);
+    syscall(0x0f0002, F_BAND, F_BAND + 8, 0);       /* __ARM_NR_cacheflush */
+    g_on = 1;
+    phook_report("trig_level", "on", "0xbe6fc jumps to dsomod's band; Auto Level in the 200 ms timer");
+}
+
 /* called by phook.c from the GUI thread once phoenix draws */
 HIDDEN void ptrig_start(void)
 {
@@ -431,4 +590,5 @@ HIDDEN void ptrig_start(void)
     char d[96] = "V/div listener; now ";
     strncat(d, m[conf_mode()], sizeof d - strlen(d) - 1);
     phook_report("trig_vdiv", "on", d);
+    level_start();
 }

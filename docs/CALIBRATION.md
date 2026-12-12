@@ -305,8 +305,8 @@ answering).
 
 ### Tested in the emulator
 
-The emulator's FPGA model now has the frequency counters (R 0x04, R 0x06: the test
-signal's frequency in Hz; `counter-off` turns them off), and phoenix's frequency
+The emulator's FPGA model has the frequency counters (R 0x04, R 0x06: the test signal's
+periods in the gate phoenix sets, 1 s here, so Hz; `counter-off` turns them off), and phoenix's frequency
 measurement shows them. The model's front end is flat, so the test changed the sine's
 amplitude along with its frequency, as a roll-off would.
 

@@ -27,7 +27,7 @@ those functions exist and behave the same.
    function runs first. It finds the real one in libanolis's own `DT_HASH` symbol table
    (`phook_real_fn`) and calls it. `dlsym` is not used: the build container's glibc would
    tie it to `GLIBC_2.34`, and the scope has 2.23.
-2. **Code patches**: three phoenix functions are replaced by a jump, after every word of
+2. **Code patches**: four phoenix functions are replaced by a jump, after every word of
    their code has been compared with the expected code.
 3. **Calls into phoenix**: the SCPI thread calls phoenix functions at fixed addresses,
    after checking the instructions and literals it relies on.
@@ -82,6 +82,7 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | `anolis_menu_set_item_status` | menuext.c | passes through; with `NATIVE_MENU_DEBUG=1` logs changes to dsomod items | always passes through |
 | `anolis_menu_turn_page`, `anolis_menu_turn_page_num` | menuext.c | pass through; with `NATIVE_MENU_DEBUG=1` log the page | always pass through |
 | `anolis_dialog_quit` | menuext.c | while dsomod makes a toast (`show()`), its 1000 ms delay becomes 2.5 to 5 s by the text's length | every other call passes through unchanged |
+| `anolis_wnd_manager_get_key_event` | ptrig.c | phoenix calls it in its 200 ms status timer only, on the UI thread while the scope's screen is shown: Auto Level and Sensitivity look at the trigger there ([below](#the-edge-level-ptrigc)) | always passes through; the look only after the checks |
 
 The menu hooks are described in [NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md), the
 theme and graphics engine hooks in [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) and
@@ -89,13 +90,14 @@ theme and graphics engine hooks in [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) and
 20250418's structure layout (listed in UI_ARCHITECTURE.md). They run only when phook.c
 found phoenix 20250418, and each checks the sizes it reads before using them.
 
-## Code patches (phook.c, pkey.c)
+## Code patches (phook.c, pkey.c, ptrig.c)
 
 | Address | phoenix function | Checked | Patch |
 |---|---|---|---|
 | `0x71d78` | channel → color, used for traces | 11 words (code and literals) | `ldr pc, [pc, #-4]` → `chn_color()` |
 | `0x71ef8` | channel → color, used for labels, markers, menus | 18 words | same |
 | `0x431d4` | `helper_setup_save(name, data, size)`: writes `etc/aslf/NAME.set` | all 58 words | the same jump → `save_set()` in pkey.c ([below](#lost-keys-and-the-settings-save-pkeyc)) |
+| `0xbe6fc` | `(ch, level, h)`: turns the arguments for `0xbdcb8`, which writes the edge level and its band (ptrig.c) | all 3 words, with the rest of `CHECK[]` and `LCHECK[]` | the same jump → `band_write()` ([below](#the-edge-level-ptrigc)) |
 
 The two colour functions are patched only if both match and lie in the same page.
 Otherwise neither is patched. The patch is made only when a channel color is set in
@@ -278,6 +280,32 @@ data it reads, the V/div senders' notify sequences, the event names, and the scr
 handler's `ch_vb` branch and `trig_apply_level_from_plot`. If one differs, or the three
 events have no listeners yet, nothing is added (`trig_vdiv stock` in the boot report).
 
+## The edge level (ptrig.c)
+
+Trigger → Sensitivity and Auto Level
+([TRIGGER.md](TRIGGER.md#auto-level)).
+
+**The band.** The level knob, SCPI, the 50% item and Auto Set all end in
+`0xbe6fc(ch, level, h)`. Its first two words become a jump to `band_write()`, which notes h,
+halves or doubles it, and calls `0xbdcb8(ch, level, level, h)` as the original does. Only the
+Edge type is changed, and nothing while phoenix runs a special task or Auto Range. With
+`SENS=normal` h goes through as it came.
+
+**The timer.** phoenix's 200 ms status timer asks libanolis for the last key
+(`anolis_wnd_manager_get_key_event`); `nograb.so` has a function of that name, which looks at
+the trigger first. Once a second it reads `trigger.conf`. With Sensitivity on it writes the
+band again when the last one written was not the one asked for (after a start, Auto Set, a new
+choice). With Auto Level on it calls or reads:
+
+| Address | Used for |
+|---|---|
+| `0x56994` | what the state badge shows: 1 AUTO, 2 TRIG'D, 3 and 4 waiting |
+| `0x98d164`, `0x98dcec`, `0x98d158`, `0x98cbd4` | running, Single, the read mode (0: captures with a trigger), the sweep (0: Auto) |
+| `0xbf3f0` | an FPGA register: R 0x08 or R 0x09, the source's highest and lowest code |
+| `0x46144` | `trig_edge_set_level(code)`, as `:TRIGger:EDGe:LEVel` calls it |
+
+When to act is decided in `tlevel.h`, which `make test-trig` checks on the PC.
+
 ## Calls into phoenix (pscpi.c)
 
 SCPI over the network (`dsomod web`, port 5025) runs phoenix's own SCPI parser from a
@@ -410,6 +438,7 @@ hooks (/tmp/dsomod-report.hooks):
 | `frame` | first frame | the first two words of `anolis_wave_plot_get_canvas_pixcels_rgb565` | `stock`: no overlay, theme effects or spectrum screen |
 | `lanes` | first frame | the same words, and the FNV-1a hashes of three horizontal getters | `stock`: no D0–D7 lanes |
 | `trig_vdiv` | first frame | `CHECK[]` in `ptrig.c` ([above](#model-listener-ptrigc)); the three V/div events have listeners | `stock`: no listener, phoenix's own V/div behaviour; On V/div then changes nothing |
+| `trig_level` | first frame | `CHECK[]`, then `LCHECK[]`: the state badge's function, the sweep, channel on, the FPGA register read ([above](#the-edge-level-ptrigc)) | `stock`: phoenix's own bands; Auto Level and Sensitivity then change nothing |
 | `extsync` | first EXT sync | four code words before each of the two frame queue calls; a free page for the veneers | `stock`: EXT sync counts arms instead |
 
 ### The file

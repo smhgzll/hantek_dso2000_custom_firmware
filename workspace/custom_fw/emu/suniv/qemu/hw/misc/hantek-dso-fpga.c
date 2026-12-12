@@ -71,11 +71,18 @@
  * diode (Is 1e-14 A, n 1, Vt 25.85 mV; anode on the generator) between the
  * generator and ground: a device under test for the curve tracer.
  * R 0x04 and R 0x06, read as 32 bits, are CH1's and CH2's frequency
- * counters in Hz (phoenix 0xbfa10: :MEASure:CHANnel<n>:FREQ?, the
- * on-screen counter, Auto Set): the model gives the test signal's
- * frequency when it is 10 codes high or more at the channel's V/div, else
- * 0 (fpga_counter_hz; how the real counter gates is not known);
- * "counter-off" = 1 makes them read 0, as a scope without them would.
+ * counters: edges in the gate of W 0x24/0x25 (8 ns cycles; phoenix 0xbf9a0).
+ * phoenix gates 1 s for :MEASure:CHANnel<n>:FREQ? and the on-screen counter
+ * (0xbfa10), so the value is Hz there, and 10 ms in Auto Set, which
+ * multiplies by 100. R 0x20 and R 0x23, 48 bits, are the signals' periods in
+ * 8 ns cycles (0xb7ce4: Auto Set below 20 counts, the DVM). The model gives
+ * the test signal's when it is 10 codes high or more at the channel's V/div,
+ * else 0 (fpga_counter_hz); "counter-off" = 1 makes them all read 0, as a
+ * scope without them would.
+ * R 0x08 and R 0x09 are CH1's and CH2's extremes, codes: the maximum in
+ * the high byte, the minimum in the low one (phoenix 0xb79a8: Trigger >
+ * 50%, Auto Set, the generator's self test): one period of the test signal
+ * at the current front end (fpga_extremes); "poke" of the register wins.
  * Everything else reads 0 unless set with "poke". debug=1 logs every
  * frame (identical frames in a row folded into one line).
  *
@@ -293,8 +300,13 @@ static void fpga_log_frame(HantekDsoFpgaState *s)
 
 #define FPGA_OP_READ        0xa0
 #define FPGA_OP_WRITE       0xa8
-#define FPGA_R_FREQ1        4       /* 32 bit: CH1 frequency counter, Hz */
-#define FPGA_R_FREQ2        6       /* 32 bit: CH2 frequency counter, Hz */
+#define FPGA_R_FREQ1        4       /* 32 bit: CH1 edges in the gate */
+#define FPGA_R_FREQ2        6       /* 32 bit: CH2 edges in the gate */
+#define FPGA_R_PERIOD1      0x20    /* 48 bit: CH1 period, 8 ns cycles */
+#define FPGA_R_PERIOD2      0x23    /* 48 bit: CH2 period */
+#define FPGA_W_GATE         0x24    /* 32 bit: the counters' gate, 8 ns cycles */
+#define FPGA_R_MINMAX1      8       /* CH1 extremes: max << 8 | min, codes */
+#define FPGA_R_MINMAX2      9       /* CH2 extremes */
 #define FPGA_R_STATUS       13
 #define FPGA_R_RING_WP      14      /* scan/roll: write pointer, 8 bytes */
 #define FPGA_R_SCRATCH      17
@@ -955,13 +967,13 @@ static void fpga_force(HantekDsoFpgaState *s)
 }
 
 /*
- * R 0x04, R 0x06: the frequency counters, in Hz. The model's signals are
- * steady, so the counter is their frequency rounded to the hertz, when the
- * signal is at least 10 codes high at the channel's V/div; 0 otherwise.
+ * What R 0x04/0x06 and R 0x20/0x23 count, in Hz. The model's signals are
+ * steady, so it is their frequency, when the signal is at least 10 codes
+ * high at the channel's V/div; 0 otherwise.
  * CH2 is the square, or in dut-fc-hz mode the RC's output (the diode
  * load's output is taken as the generator's amplitude).
  */
-static uint32_t fpga_counter_hz(HantekDsoFpgaState *s, unsigned ch)
+static double fpga_counter_hz(HantekDsoFpgaState *s, unsigned ch)
 {
     FpgaInput in;
     double vpp = 2 * s->sine_mv * 1e-3;
@@ -980,7 +992,40 @@ static uint32_t fpga_counter_hz(HantekDsoFpgaState *s, unsigned ch)
     if (in.per_volt * vpp < 10) {
         return 0;
     }
-    return (uint32_t)lround(s->freq_mhz / 1000.0);
+    return s->freq_mhz / 1000.0;
+}
+
+/* R 0x04, R 0x06: whole periods in the gate (1 s before phoenix sets one) */
+static uint32_t fpga_counter(HantekDsoFpgaState *s, unsigned ch)
+{
+    uint32_t gate = (uint32_t)s->wreg[FPGA_W_GATE + 1] << 16 |
+                    s->wreg[FPGA_W_GATE];
+
+    return (uint32_t)(fpga_counter_hz(s, ch) *
+                      (gate ? gate : 125000000) / 125e6 + 1e-6);
+}
+
+/* R 0x20, R 0x23: the period in 8 ns cycles */
+static uint64_t fpga_period(HantekDsoFpgaState *s, unsigned ch)
+{
+    double f = fpga_counter_hz(s, ch);
+
+    return f > 0 ? (uint64_t)llround(125e6 / f) : 0;
+}
+
+/* R 0x08, R 0x09: the highest and lowest code over one period */
+static uint16_t fpga_extremes(HantekDsoFpgaState *s, unsigned ch)
+{
+    double f = s->freq_mhz / 1000.0;
+    unsigned lo = 255, hi = 0;
+
+    for (int i = 0; i < 256; i++) {
+        unsigned c = fpga_signal(s, ch, f > 0 ? i / 256.0 / f : 0);
+
+        lo = MIN(lo, c);
+        hi = MAX(hi, c);
+    }
+    return hi << 8 | lo;
 }
 
 static uint16_t fpga_read_reg(HantekDsoFpgaState *s, unsigned reg)
@@ -1015,6 +1060,13 @@ static uint16_t fpga_read_reg(HantekDsoFpgaState *s, unsigned reg)
             v |= FPGA_ST_TRIGGERED;
         }
         return v;
+    case FPGA_R_PERIOD1 ... FPGA_R_PERIOD1 + 2:
+        return v ? v : fpga_period(s, 0) >> (16 * (reg - FPGA_R_PERIOD1));
+    case FPGA_R_PERIOD2 ... FPGA_R_PERIOD2 + 2:
+        return v ? v : fpga_period(s, 1) >> (16 * (reg - FPGA_R_PERIOD2));
+    case FPGA_R_MINMAX1:
+    case FPGA_R_MINMAX2:
+        return v || !s->acquire ? v : fpga_extremes(s, reg - FPGA_R_MINMAX1);
     case FPGA_R_RING_WP:
         if (fpga_ring_mode(s)) {
             /* 2 bytes (CH1, CH2) or 1 per sample, in 8-byte units */
@@ -1211,7 +1263,7 @@ static uint32_t fpga_transfer(SSIPeripheral *ss, uint32_t tx)
         ((f[1] >> 2) == FPGA_R_FREQ1 || (f[1] >> 2) == FPGA_R_FREQ2)) {
         /* one 32-bit value, low byte first, not two registers */
         if (pos == 2) {
-            s->rd_wide = fpga_counter_hz(s, (f[1] >> 2) == FPGA_R_FREQ2);
+            s->rd_wide = fpga_counter(s, (f[1] >> 2) == FPGA_R_FREQ2);
             s->rd_value = s->rd_wide;       /* for the debug log */
         }
         rx = pos - 2 < 4 ? s->rd_wide >> (8 * (pos - 2)) : 0;

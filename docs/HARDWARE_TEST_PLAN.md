@@ -210,6 +210,16 @@ See [TRIGGER.md](TRIGGER.md).
   - **Pass:** with Fix Band, step 3 locks without touching the level knob. With Keep
     Volts, step 4 ends at 20 mV again.
   - **Report:** both, and whether the level marker and readout agree after each step.
+- **Auto Level, Sensitivity** ([TRIGGER.md](TRIGGER.md#auto-level)):
+  - **Do:** a sine, two divisions high, trigger on it in Auto. Turn the level out of the
+    signal: the trace wanders. Trigger → Auto Level → On. Then Auto Level → Off, a sine less
+    than a division high at 20 mV/div, the level in its middle, Sensitivity Normal, High,
+    Noise Rej.
+  - **Pass:** with Auto Level the trace locks within about 2 s and the level is in the middle
+    of the signal; it stays alone while you turn it and in Normal mode. High locks the small
+    sine where Normal does not.
+  - **Report:** how it behaves at 20 Hz and 1 Hz, and with nothing connected (the level must
+    not move by itself).
 - **Horizontal jitter** ([TRIGGER.md](TRIGGER.md#measuring-it-dsomod-segments-jitter)):
   - **Do:** a sine from an external generator (not the scope's own) on CH1, a few
     divisions high, 4K memory, a fast time base (for example 50 ns/div). Edge trigger,

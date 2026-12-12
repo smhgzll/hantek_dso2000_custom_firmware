@@ -7,6 +7,9 @@
  *   dsomod trig qualify run MODE     the same in the foreground
  *   dsomod trig vdiv [stock|band|volts]   the edge level when the V/div
  *                                    changes (nograb.so ptrig.c, below)
+ *   dsomod trig sens [normal|high|low]    the band around the edge level
+ *   dsomod trig autolevel [on|off]   the level goes to the signal's middle
+ *                                    when nothing triggers (both: ptrig.c)
  *   dsomod trig status
  *   dsomod trig menu-pattern 1|2 CODE, dsomod trig menu-qualify MODE
  *                                    what the native menu items run
@@ -41,6 +44,9 @@
  * asked for is remembered, so a level phoenix had to keep on the screen at
  * one step comes back at the next; stock: nothing. ptrig.c reads the file
  * at each change, so it applies at once.
+ *
+ * Sensitivity (SENS=) and Auto Level (AUTOLEVEL=): the same file, read by
+ * ptrig.c once a second.
  *
  * Menu commands do no SCPI (they run on phoenix's UI thread): they write the
  * state file and start a detached dsomod for the rest.
@@ -460,35 +466,44 @@ static int menu_qualify(const char *v)
     return qualify_start(v);
 }
 
-/* On V/div: what ptrig.c does when the V/div changes */
-static const char *const VDIV_MODE[] = { "stock", "band", "volts" };
-static const char *const VDIV_SAY[] = {
-    "On V/div: stock, as phoenix does it",
-    "On V/div: the band follows the V/div step",
-    "On V/div: band fixed, level in volts remembered",
+/* the edge trigger's settings in trigger.conf, read by ptrig.c */
+typedef struct { const char *cmd, *key, *dflt, *val[3], *say[3]; } choice_t;
+static const choice_t EDGE[] = {
+    { "vdiv", "VDIV", "band", { "stock", "band", "volts" },
+      { "On V/div: stock, as phoenix does it",
+        "On V/div: the band follows the V/div step",
+        "On V/div: band fixed, level in volts remembered" } },
+    { "sens", "SENS", "normal", { "normal", "high", "low" },
+      { "Sensitivity: normal, phoenix's band",
+        "Sensitivity: high, half the band (small signals)",
+        "Sensitivity: noise reject, twice the band" } },
+    { "autolevel", "AUTOLEVEL", "off", { "off", "on", NULL },
+      { "Auto Level: off", "Auto Level: on, to the signal's middle when nothing triggers", NULL } },
 };
+#define NEDGE ((int)(sizeof EDGE / sizeof EDGE[0]))
 
-static int vdiv_cmd(const char *v)
+static int edge_cmd(const choice_t *e, const char *v)
 {
     conf_t c = {0};
     conf_load(&c, TRIG_CONF);
-    const char *cur = conf_get(&c, "VDIV", "band");
+    const char *cur = conf_get(&c, e->key, e->dflt);
     int given = v != NULL;
     if (!v) v = cur;
-    for (int i = 0; i < 3; i++) {
-        if (strcmp(v, VDIV_MODE[i])) continue;
-        if (given && (strcmp(v, cur) || !conf_get(&c, "VDIV", NULL))) {
-            conf_set(&c, "VDIV", VDIV_MODE[i]);
-            if (conf_save(&c, TRIG_CONF, "# dsomod: the edge trigger when the V/div changes "
-                          "(Trigger > Edge > On V/div; docs/TRIGGER.md)\n")) {
-                puts("On V/div: cannot save the setting");
+    for (int i = 0; i < 3 && e->val[i]; i++) {
+        if (strcmp(v, e->val[i])) continue;
+        if (given && (strcmp(v, cur) || !conf_get(&c, e->key, NULL))) {
+            conf_set(&c, e->key, e->val[i]);
+            if (conf_save(&c, TRIG_CONF, "# dsomod: the edge trigger (Trigger > Edge > On V/div, "
+                          "Sensitivity, Auto Level; docs/TRIGGER.md)\n")) {
+                puts("Trigger: cannot save the setting");
                 return 1;
             }
         }
-        puts(VDIV_SAY[i]);
+        puts(e->say[i]);
         return 0;
     }
-    fprintf(stderr, "usage: dsomod trig vdiv [stock|band|volts]\n");
+    fprintf(stderr, "usage: dsomod trig %s [%s|%s%s%s]\n", e->cmd, e->val[0], e->val[1],
+            e->val[2] ? "|" : "", e->val[2] ? e->val[2] : "");
     return 2;
 }
 
@@ -497,7 +512,8 @@ int cmd_trig(int argc, char **argv)
     const char *c = argc > 1 ? argv[1] : "status";
     if (!strcmp(c, "pattern")) return pattern_cmd(argc, argv);
     if (!strcmp(c, "menu-pattern")) return menu_pattern(argc > 2 ? argv[2] : NULL, argc > 3 ? argv[3] : NULL);
-    if (!strcmp(c, "vdiv")) return vdiv_cmd(argc > 2 ? argv[2] : NULL);
+    for (int i = 0; i < NEDGE; i++)
+        if (!strcmp(c, EDGE[i].cmd)) return edge_cmd(&EDGE[i], argc > 2 ? argv[2] : NULL);
     if (!strcmp(c, "menu-qualify")) return menu_qualify(argc > 2 ? argv[2] : NULL);
     if (!strcmp(c, "qualify")) {
         const char *m = argc > 2 ? argv[2] : "";
@@ -515,9 +531,10 @@ int cmd_trig(int argc, char **argv)
                q.msg[0] ? ", " : "", q.msg);
         conf_t c = {0};
         conf_load(&c, TRIG_CONF);
-        printf("on V/div: %s\n", conf_get(&c, "VDIV", "band"));
+        printf("on V/div: %s\nsensitivity: %s\nauto level: %s\n", conf_get(&c, "VDIV", "band"),
+               conf_get(&c, "SENS", "normal"), conf_get(&c, "AUTOLEVEL", "off"));
         return 0;
     }
-    fprintf(stderr, "usage: dsomod trig pattern [1|2 X|H|L|R|F|D] | qualify zin|zout|m5|m20|off | qualify run MODE | vdiv [stock|band|volts] | status\n");
+    fprintf(stderr, "usage: dsomod trig pattern [1|2 X|H|L|R|F|D] | qualify zin|zout|m5|m20|off | qualify run MODE | vdiv [stock|band|volts] | sens [normal|high|low] | autolevel [on|off] | status\n");
     return 2;
 }

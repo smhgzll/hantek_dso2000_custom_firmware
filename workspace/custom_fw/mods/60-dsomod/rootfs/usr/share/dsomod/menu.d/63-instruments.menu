@@ -46,6 +46,37 @@ default = band
 exec = /usr/bin/dsomod trig vdiv {}
 
 
+# Trigger > Edge > Auto Level: in Auto mode, when nothing has triggered for a
+# second and the level misses the signal, the level goes to the signal's
+# middle, as phoenix's own 50% item does by hand
+# (docs/TRIGGER.md#auto-level).
+
+item
+menu = trig_edge_menu.xml
+type = choose
+text = Auto Level
+units = Off,On
+values = off,on
+state = /etc/dsomod/trigger.conf AUTOLEVEL
+default = off
+exec = /usr/bin/dsomod trig autolevel {}
+
+
+# Trigger > Edge > Sensitivity: how far the signal has to swing past the
+# level to trigger: phoenix's band, half of it (High, for small signals) or
+# twice it (Noise Rej.) (docs/TRIGGER.md#sensitivity).
+
+item
+menu = trig_edge_menu.xml
+type = choose
+text = Sensitivity
+units = Normal,High,Noise Rej.
+values = normal,high,low
+state = /etc/dsomod/trigger.conf SENS
+default = normal
+exec = /usr/bin/dsomod trig sens {}
+
+
 # Qualify: a software-qualified capture with the trigger as set. dsomod
 # captures (Single), tests the capture and captures again until one passes:
 # the trace enters (Zone In) or misses (Zone Out) the box of the manual

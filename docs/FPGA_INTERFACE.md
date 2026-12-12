@@ -496,9 +496,9 @@ The capture loop itself (start, poll, read, pacing) is described in
 |---|---|---|---|---|
 | R 0x00 | 64 | 8 bytes, stored with every record as 8 samples (byte − 0x80) | `0xb7bf0` | code |
 | R 0x00 | | the samples of the 8-sample word at the trigger | | inferred |
-| R 0x04, R 0x06 | 32 | frequency of CH1, CH2 in Hz (R 0x08, R 0x0a for CH3, CH4) | `0xbfa10`: `:MEASure:CHANnel<n>:FREQ?`, the on-screen counter, the DVM; Auto Set (`0x7afc8`, whose log names it `autoset_timebase_do`) takes it as Hz, reads the period (R 0x20) instead below 20 Hz, and calls a value of 0 or above 249 999 999 an error | code |
+| R 0x04, R 0x06 | 32 | frequency counters of CH1, CH2: periods in the gate of W 0x24 (R 0x08, R 0x0a for CH3, CH4). With phoenix's usual gate of 1 s the value is in Hz | `0xbfa10`: `:MEASure:CHANnel<n>:FREQ?`, the on-screen counter, the DVM. Auto Set (`0x7afc8`, whose log names it `autoset_timebase_do`) sets a gate of 10 ms and multiplies by 100; below 20 counts (2 kHz) it takes the period (R 0x20) instead; it calls a value of 0 or above 249 999 999 an error | code; the gate inferred from the × 100 |
 | R 0x05, R 0x07 | 32 | the value of `:MEASure:COUNter?` for CH1, CH2 (R 0x09, R 0x0b for CH3, CH4) | `0xbfaac` | code |
-| R 0x08, R 0x09 | 16 | CH1, CH2 extremes: maximum in the high byte, minimum in the low byte | `0xb79a8`: autoset, self test | code |
+| R 0x08, R 0x09 | 16 | CH1, CH2 extremes: maximum in the high byte, minimum in the low byte | `0xb79a8`: Trigger → Edge → 50%, Auto Set, the generator's self test | code |
 | R 0x0a | 16 | FPGA version (see [Versions](#versions)); in the bitstream 0x3209, with bit 15 read from pin 72 | `0xc0040` | code; bits simulated |
 | R 0x0e, R 0x0f | 16 | positions in the small capture ring, in units of 8 samples; phoenix computes the record's start from them | `0xb93e4`, `0xb50dc` | code |
 | R 0x10, R 0x15 | 32 | CH1, CH2 sum: mean code = value ÷ 16 777 728 | `0xb7da8`, `0xb7e20`: DVM, self calibration | code |
@@ -508,7 +508,7 @@ The capture loop itself (start, poll, read, pacing) is described in
 | R 0x1a | 32 | trigger address in the deep memory (24 bits used) | `0xb881c`, `0xb93e4` | code |
 | R 0x1c | 32 | end address in the deep memory (24 bits used); the deep memory is an 8 MiB ring | `0xb881c`, `0xb93e4`, `0xba47c` | code |
 | R 0x1e | 16 | running count of decoded bus events (at most 0x1fff); phoenix reads each new event as 8 bytes with bulk `A2` | `0xb82b0` | code |
-| R 0x20, R 0x23 | 48 | CH1, CH2: phoenix shows 10⁹ ÷ (8 × value) Hz in the DVM | `0xb7ce4` | code |
+| R 0x20, R 0x23 | 48 | CH1, CH2: phoenix shows 10⁹ ÷ (8 × value) Hz in the DVM; Auto Set uses it below 2 kHz | `0xb7ce4` | code |
 | R 0x20, R 0x23 | | a signal period in 8 ns cycles | | inferred |
 | R 0x32 to R 0x35 | 16 | one per channel (CH2 0x32, CH1 0x33, CH3 0x34, CH4 0x35), read by `0xc0208`, which nothing calls | | code |
 
@@ -656,7 +656,7 @@ phoenix waits 5 ms after each gain change (code).
 | W 0x44, W 0x46, W 0x48, W 0x4a | 32 bits each, CH1 to CH4: an offset term, gain × offset correction, stored as a 25-bit two's complement number |
 | W 0x7b, W 0x7c | the CH1, CH2 gain calibration factor of the current V/div step ([CALIBRATION.md](CALIBRATION.md#how-the-gains-are-applied)): 0x8000 when the step has none, 0x400 at V/div index 2 (`0xba908`); phoenix writes the same value to W 0x40 and W 0x41 (`0xbb7ec`); also set by `:PRIVate:TEST:CH<n>_FACTOR` (`0xbbafc`, `0xbbb0c`). The FPGA sends bits 15-7 to the ADC as the full-scale adjust of the converters that sample that channel: 0x8000 is the ADC's default, 700 mV full scale, 0 its minimum (560 mV), 0xFF80 its maximum (840 mV) ([What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc); decoded bitstream and the ADC08D500 data sheet). The amplitude calibration's factors span exactly that range ([below](#the-gain-calibration-is-the-adcs-full-scale)) |
 | W 0x3f | 0x8000 when the DVM starts (`0x6d514`); calibration and test routines write other values (`0xb7cd8`, 15 callers); meaning unknown |
-| W 0x24, 32 bits | the DVM's gate time in cycles: 1000 ms → 125 000 000 (`0xbf9a0`) |
+| W 0x24, 32 bits | the gate of the frequency counters (R 0x04, R 0x06) in 8 ns cycles: 1000 ms → 125 000 000 in normal use, 10 ms during Auto Set (`0xbf9a0`, `0x7a82c`) |
 | W 0x1b | 0 when the DVM starts (`0xbf9dc`); meaning unknown |
 
 ### Signal generator (DDS)

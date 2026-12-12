@@ -442,12 +442,16 @@ amplitude `sine-mv` (1.5 V), on CH2 a square between 0 V and `square-mv` (2 V), 
   Is(e^(Vd/Vt) − 1) with Is = 1e-14 A, n = 1, Vt = 25.85 mV (about 0.655 V at 1 mA and 0.714 V
   at 10 mA), solved by Newton's method for each sample. CH1 is the generator (sine or table).
 * Frequency counters: R 0x04 (CH1) and R 0x06 (CH2), read as one 32-bit value each, give
-  the test signal's frequency in Hz when it is 10 codes high or more at the channel's V/div,
-  and 0 otherwise (in `dut-fc-hz` mode CH2's height is the RC's output). phoenix shows them
-  as its frequency measurement (`:MEASure:CHANnel<n>:FREQ?`, the on-screen counter) and
-  Auto Set uses them. How the real counter gates is not known. `counter-off` = 1 makes them
-  read 0, as a scope without them would (`dsomod cal resp` then finds the frequency from
+  the test signal's periods in the gate of W 0x24 (8 ns cycles; phoenix sets 1 s, so Hz, and
+  10 ms in Auto Set), and R 0x20 and R 0x23 (48 bits) its period in 8 ns cycles, when it is
+  10 codes high or more at the channel's V/div, and 0 otherwise (in `dut-fc-hz` mode CH2's
+  height is the RC's output). phoenix shows them as its frequency measurement
+  (`:MEASure:CHANnel<n>:FREQ?`, the on-screen counter) and Auto Set uses them: it finds
+  500 µs/div for the 1 kHz sine, 10 ms at 50 Hz, 5 µs at 100 kHz, 100 ns at 4 MHz.
+  `counter-off` = 1 makes them read 0, as a scope without them would (`dsomod cal resp` then finds the frequency from
   records).
+* Extremes: R 0x08 (CH1) and R 0x09 (CH2) give the test signal's highest (high byte) and
+  lowest code, which Trigger → 50%, Auto Set and dsomod's Auto Level read.
   Other registers read 0 (changed with `poke`).
 
 ```bash
