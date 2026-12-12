@@ -96,6 +96,9 @@ New features go into phoenix's own side menus, so the scope keeps Hantek's inter
   I2C and SPI decoding, and `.sr` files for PulseView, on a screen of its own
   ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md)). Tried with a real analyzer on a PC
   and in the emulator, not yet on a real scope.
+- **FREQ, PERIOD** and the other time measurements are exact for fast signals too (phoenix
+  alone is up to 25 % off at 200 MHz), and a note says when the sample rate is too slow to
+  show the real wave ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)).
 - **Measure → Logger** writes the measurements on the screen to a CSV file on the USB
   stick, a row every 1–60 s ([docs/LOGGER.md](docs/LOGGER.md)).
 - **Wave Gen → Bode Plot** sweeps the signal generator and plots a circuit's gain and

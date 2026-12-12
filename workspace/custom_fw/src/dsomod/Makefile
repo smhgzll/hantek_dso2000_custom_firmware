@@ -88,6 +88,8 @@ SHIM_SRCS += pla.c
 SHIM_SRCS += povlui.c
 SHIM_SRCS += ptrig.c
 SHIM_SRCS += pkey.c
+SHIM_SRCS += pmeas.c
+$(OUT)/nograb.so: mexact.h
 $(OUT)/nograb.so: $(SHIM_SRCS) overlay.h font8x16.h theme.h dfonts.h pdraw.h lanes.h | $(OUT)
 	$(CC) -O2 -Wall -Wextra -march=armv5te -marm -mfloat-abi=soft -fPIC -shared \
 	  -fno-stack-protector -U_FORTIFY_SOURCE -nostartfiles -o $@ $(SHIM_SRCS)

@@ -436,8 +436,7 @@ amplitude `sine-mv` (1.5 V), on CH2 a square between 0 V and `square-mv` (2 V), 
   the table, interpolated, times the amplitude; CH2 is the table through the RC (each harmonic
   times 1/(1 + j·k·f/fc), worked out again when the frequency or the table changes), and the
   edge trigger fires where the table's codes cross the level. A sine table keeps the analytic
-  sine. `$X qom /machine/fpga wave` describes the last table. CH2 has no trigger in this mode. The frequency is kept
-  in mHz in 32 bits, so the model stops at 4.29 MHz.
+  sine. `$X qom /machine/fpga wave` describes the last table. CH2 has no trigger in this mode.
 * With `gen-to` 1 or 2 and `dut-fc-hz` 0, that channel sees the generator while its output is
   on (0x50 bit 0 clear): the table or sine, its amplitude, and its offset from 0x58
   (`dds-lsb-per-v` per volt around 0x400000: 1 V = 1,000,000, inferred from what phoenix
@@ -497,8 +496,10 @@ the breakpoints and the VM stays in the "debug" state at the next hit: `gdb -bat
 
 `python3 suniv/check_screens.py INSTANCE [PART ...]` (in `emu/`) puts signals of known
 frequency and height on the inputs, opens dsomod's screens and compares what they say:
-phoenix's own measurements, the spectrum's marker over 8 decades of settings, the peak
-table (Zoom off and on), Harmonics, a square's lines and channel power, the generator's
+phoenix's own measurements, FREQ and PERIOD at 50 to 449 MHz and on 4K, 40K and 400K records
+with the note about a too slow sample rate (`fast`), the spectrum's marker over 8 decades of
+settings and, in Extended mode, up to 449 MHz (`fastspec`), the peak table (Zoom off and on),
+Harmonics, a square's lines and channel power, the generator's
 waves, AM and FM lines, sweep and burst, a Bode plot of an
 RC, the curve of a diode, Segments, and record reads that are cut off or have no record. It shows that the
 arithmetic and the use of phoenix's scale and rate are right. It says nothing about the

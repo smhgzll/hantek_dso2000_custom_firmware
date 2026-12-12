@@ -42,6 +42,7 @@ The DSO2C10, 2C15, 2D10 and 2D15 run the same software; the D models add the gen
 | Generator | uploaded waveforms are lost at power-off | kept in files (emulator) | `Arb Slot` menu, web Arb editor |
 | Files | the file browser reaches the whole system | no (code) | — |
 | Measure | freeze with both channels off | no (emulator) | — |
+| Measure | a wrong frequency without a word at slow time bases, with a long record, and for fast signals | yes (code, emulator) | right values and a note ([MEASUREMENTS.md](MEASUREMENTS.md)) |
 | Keys | a key does nothing, most often a few seconds after the last one | phoenix loses a press that ends while its screen stands still, and 3 s after each key it stands still to save all its settings (code, emulator) | fixed: no key is lost, only changed settings are saved ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#lost-keys-and-the-settings-save-pkeyc)) |
 | Knobs | lockups when knobs turn fast | not in the emulator | *scope* test |
 
@@ -141,7 +142,7 @@ alignment in dsomod's renderer (roadmap goal 2.7) waits for that number.
 | *forum* (2021): lockups when the controls are used quickly, for example the time base knob spun fast or ranges switched quickly; an unofficial build of 2021-05 was better | not in the emulator (2026-12-11): 40 steps of each knob written at once, then steps 10, 30 and 60 ms apart on the time base and CH1's V/div. phoenix kept answering and was not restarted; it dropped steps. The emulator's timing is not the scope's | a *scope* test; the watchdog restarts phoenix when its main thread stops for 60 s ([RECOVERY.md](RECOVERY.md#the-watchdogs)) |
 | *forum* (2022): the zoom window cannot be moved left past the trigger point (software from 2021-02 on; 2021-01-05 was fine) | not checked | — |
 | *forum* (2022): zoom with Track cursors froze the scope (software 20220105); Hantek sent an update | not checked | — |
-| *forum* (2022): a 10 MHz signal looks wrong below 20 µs/div | aliasing: at slow time bases with a short record the sample rate falls below the signal's. The default memory depth is 4K (*review*) | idea: warn when the measured frequency is near half the sample rate |
+| *forum* (2022): a 10 MHz signal looks wrong below 20 µs/div | aliasing: at slow time bases with a short record the sample rate falls below the signal's. The default memory depth is 4K (*review*) | a note on the screen says so, and FREQ and PERIOD show the real values, from the FPGA's counter ([MEASUREMENTS.md](MEASUREMENTS.md#when-the-points-cannot-show-the-signal), emulator) |
 | *forum* (2021–2022): noise or a moving signal on CH1 at 400K points and more, worse when warm; an FPGA update for spikes with deep memory followed (2022-02) | not checkable in the emulator; 20250418 ships FPGA 3209 | — |
 | *forum* (2021): CH1 yellow and CH2 green are hard to tell apart | — | trace colours and themes ([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md#colours)) |
 | *review*: the XY plot of two sines 90° apart is poor in shape and resolution, worse than much older scopes | not checked | idea: an XY view drawn from the record by dsomod's graphics engine or the web Analyzer |
@@ -156,6 +157,8 @@ alignment in dsomod's renderer (roadmap goal 2.7) waits for that number.
 | *forum* (2021): a freeze in the automatic measurements (software 20210416), gone in 20210714 | not seen | — |
 | *forum* (2022): statistics are not reset when measurements are turned off and on | not checked | — |
 | *forum*, *review*: voltages differ from a multimeter; the DVM is not zero with no signal | an 8-bit ADC has steps of 1/25 division; at 5 V/div that is 0.2 V. An offset with no signal is a calibration matter | `dsomod cal check` checks a channel against a known voltage ([CALIBRATION.md](CALIBRATION.md#dsomod-cal-check)); roadmap goal 2.5 |
+| not reported; seen in the emulator: FREQ and PERIOD of a fast signal jump in steps of one sample (20 % at 200 MHz) | yes: whole points from the first to the third crossing (code) | crossings between the samples, and the mean over all periods: within 0.1 % up to 449 MHz ([MEASUREMENTS.md](MEASUREMENTS.md)) |
+| not reported; seen in the emulator: with 40K memory or more, every signal above half the rate of the points on the screen has the same frequency (2.5 MHz at 50 µs/div) | yes: phoenix measures on the FPGA's min/max pairs (code; the pairs' format in the emulator is a guess) | FREQ and PERIOD from the FPGA's counter then |
 | *forum* (2025): the frequency shows `***` below a few hundred Hz | phoenix needs one full period on screen (*forum*); not a fault | — |
 
 ## Decoding
@@ -246,7 +249,7 @@ From the *review*'s teardown of a DSO2D10 (board DSO2015_V1.7, 2021-01-14) and t
 * Trigger (goal 2.7): Trigger → On V/div, Auto Level and Sensitivity, built and tried in the
   emulator; what is left is listed in
   [TRIGGER.md](TRIGGER.md#what-dsomod-could-change).
-* Research: decoding the whole record instead of 4K; an XY view from the record; an
-  aliasing warning.
+* Research: decoding the whole record instead of 4K; an XY view from the record. (The
+  aliasing warning is built: [MEASUREMENTS.md](MEASUREMENTS.md).)
 * Tests on a real scope (*scope*, the owner's decision): the knobs turned fast, the
   generator output at power-on, the trigger test in TRIGGER.md.

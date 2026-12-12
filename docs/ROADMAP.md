@@ -72,12 +72,12 @@ Each needs a check that it can work before any code.
 | Area | Questions |
 |---|---|
 | Spectrum analyzer | native 0–150 MHz (*scope*); the extended 0–500 MHz response and its calibration; ADC interleaving and alias detection; HDR spectrum; cross-correlation noise reduction; real RBW, noise floor and SFDR (*scope*); phase noise and zero span (*scope*) |
-| Measurements | how phoenix computes its automatic measurements (from the 4000 points on screen or the record, which counters of the FPGA), why the readings jump between frames, and whether dsomod can give steadier ones (the whole record, averaging, statistics, the FPGA's frequency counter) |
+| Measurements | ~~how phoenix computes its automatic measurements, why the readings jump between frames, and whether dsomod can give steadier ones~~ (done for the time measurements: [MEASUREMENTS.md](MEASUREMENTS.md), in the emulator). Left: a check against a generator (*scope*); VPP, RMS and the mean from the whole record |
 | FPGA bitstream | decoded with Project Apicula on 2026-12-11, in an isolated container ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#decoded-with-project-apicula-2026-12-11)): the role of every used pin, the ADC's interface (32 differential double-data-rate lines and a data clock), the in-package memory, and the only constant table, the generator's 12-bit sine. No ADC set-up table. Open: whether logic sets the ADC up; a simulation needs the clock and reset networks Apicula does not decode for the GW2A (weeks, uncertain). Registers phoenix does not use are not traced. dsomod never changes or redistributes the bitstream |
 | Acquisition | direct access to the acquisition buffer (today dsomod reaches the FPGA only through phoenix: [FPGA_INTERFACE.md](FPGA_INTERFACE.md)); segmented acquisition in hardware ([ACQUISITION.md](ACQUISITION.md)) |
 | Logic analyzer | how closely analog and digital line up (*scope* and an analyzer) |
 | Decoding | phoenix lowers the memory depth to 4K when decoding starts ([STOCK_ISSUES.md](STOCK_ISSUES.md#decoding)): decode the whole record (up to 8M points) with dsomod's UART, I2C and SPI decoders, on the scope or in the web Analyzer; UART bytes as characters |
-| Display | an XY view drawn from the record, since a review found phoenix's poor; a warning when the signal may be aliased at slow time bases ([STOCK_ISSUES.md](STOCK_ISSUES.md#time-base-zoom-and-display)) |
+| Display | an XY view drawn from the record, since a review found phoenix's poor; ~~a warning when the signal may be aliased at slow time bases~~ (done, in the emulator: [MEASUREMENTS.md](MEASUREMENTS.md#when-the-points-cannot-show-the-signal)) |
 
 ### 4. Later
 

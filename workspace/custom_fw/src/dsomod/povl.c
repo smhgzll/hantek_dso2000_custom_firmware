@@ -185,12 +185,13 @@ static int slen(const char *t, int max)
 }
 
 int pspec_top(void) HIDDEN;                      /* pspec.c: below the spectrum's header */
+const ovl_panel_t *pmeas_note(void) HIDDEN;      /* pmeas.c: a text box of nograb.so's own, or NULL */
 
 /* Where a text box goes: its corner, and from there down (a top corner) or
  * up (a bottom one) past the boxes that are already there, so two panels at
  * one corner, or a graph box in the way, do not cover each other. Both
  * painters ask here; overlay_draw starts the list again for each frame. */
-static struct { int x, y, w, h; } g_put[OVL_PANELS];
+static struct { int x, y, w, h; } g_put[OVL_PANELS + 1];
 static int g_nput;
 
 void povl_place(int corner, int w, int h, int bw, int bh, int *bx, int *by) HIDDEN;
@@ -210,7 +211,7 @@ void povl_place(int corner, int w, int h, int bw, int bh, int *bx, int *by)
         }
     }
     if (y < 0 || y + bh > h) y = y0;                     /* no room: at its corner after all */
-    if (g_nput < OVL_PANELS) {
+    if (g_nput < OVL_PANELS + 1) {
         g_put[g_nput].x = x; g_put[g_nput].y = y; g_put[g_nput].w = bw; g_put[g_nput].h = bh;
         g_nput++;
     }
@@ -283,14 +284,15 @@ static void overlay_draw(void *plot)
 {
     long now = now_s();
     const ovl_t *o = ovl(now);
-    if (!o || !api()) { static int once; if (!once++) dlog(o ? "libanolis does not match: overlay off" : "no overlay file yet", 0, 0); return; }
+    const ovl_panel_t *note = pmeas_note();
+    if (!(o || note) || !api()) { static int once; if (!once++) dlog(o ? "libanolis does not match: overlay off" : "no overlay file yet", 0, 0); return; }
     int live = 0;
-    for (int k = 0; k < OVL_PANELS; k++) {
+    for (int k = 0; o && k < OVL_PANELS; k++) {
         const ovl_panel_t *p = &o->panel[k];
         if (p->show && !(p->seq & 1) && (long)(now - p->alive) <= (long)p->ttl) live |= 1 << k;
     }
-    if (!live) return;
-    g_last_live = now;
+    if (live) g_last_live = now;
+    else if (!note) return;
     surf_t s = { *(uint16_t **)((char *)plot + PLOT_PIX),
                  *(int *)((char *)plot + PLOT_W), *(int *)((char *)plot + PLOT_H) };
     static int lw, lh;
@@ -301,7 +303,7 @@ static void overlay_draw(void *plot)
      * take their place first, the text boxes go around them. */
     int whole = 0;
     g_nput = 0;
-    for (int k = 0; k < OVL_PANELS; k++) {
+    for (int k = 0; live && k < OVL_PANELS; k++) {
         const ovl_panel_t *p = &o->panel[k];
         if (!(live >> k & 1) || p->w <= 0 || p->h <= 0) continue;
         if (p->w >= 900 && p->h >= 900) { whole = 1; continue; }
@@ -309,6 +311,7 @@ static void overlay_draw(void *plot)
         g_put[g_nput].w = p->w * s.w / 1000; g_put[g_nput].h = p->h * s.h / 1000;
         g_nput++;
     }
+    if (note && !whole && !(povl_styled && povl_styled(s.pix, s.w, s.h, note))) draw_panel(&s, note);
     for (int k = 0; k < OVL_PANELS; k++)
         if (live >> k & 1) {
             if (whole && (o->panel[k].w <= 0 || o->panel[k].h <= 0)) continue;

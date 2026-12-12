@@ -1,0 +1,107 @@
+# Measurements, fast signals and aliasing
+
+What the numbers under the wave are worth, what dsomod changes about them, and what the
+scope can and cannot show above its nominal bandwidth.
+
+> Nothing on this page was measured on a real scope. The numbers come from the emulator,
+> whose FPGA model has an ideal 8-bit converter and no analog input stage. What to check on
+> a real one is [at the end](#to-check-on-a-real-scope).
+
+## Frequency, period, widths, duty, rise and fall
+
+phoenix measures on the 4000 points it draws, not on the whole record, and it counts whole
+points from the first to the third crossing of the middle. So the result moves in steps of
+one sample: 5 % at 50 MHz and 1 GSa/s, 20 % at 200 MHz. That is why the readings of a fast
+signal jump. In the emulator 201.3 MHz read 200 to 250 MHz and 449 MHz read 333 to 500 MHz.
+
+With dsomod (`nograb.so`, always on) the crossings are placed between the samples, and a
+steady signal's result is the mean over all periods on the screen. When the periods are not
+equal (a data signal, a burst), it is the first one, as phoenix does.
+
+| One channel, 10, 50 and 200 ns/div | phoenix alone | With dsomod |
+|---|---|---|
+| FREQ and PERIOD, 50 to 301 MHz | up to 25 % off | within 0.02 % |
+| FREQ and PERIOD, 397 and 449 MHz | up to 26 % off | within 0.1 % |
+| + DUTY of a sine, 50 to 151 MHz | | within 0.1 of 50 % |
+
+At 2 ns/div only a few periods are on the screen, so the result is coarser there (449 MHz
+read 469 MHz). SCPI, the web page, the Logger and MQTT get the same numbers: they ask phoenix.
+
+VPP at 20 ns/div and faster reads up to 4 % high for a fast sine (3.12 V for 3 V at 100
+MHz). phoenix draws sin(x)/x curves between the samples there, and their tops are above the
+samples. dsomod does not change that.
+
+## When the points cannot show the signal
+
+Two cases gave a wrong frequency without a word:
+
+* **Aliasing.** When the sample rate is less than twice the signal's frequency, the samples
+  make a clean wave of a lower frequency that does not exist. 449 MHz at 500 ns/div (500
+  MSa/s) looks like 51 MHz, and 10.007 MHz at 50 µs/div with 4K memory like 7.1 kHz.
+* **A long record.** When the screen holds more than 4000 samples (40K memory or more), the
+  FPGA sends phoenix pairs of minimum and maximum. Every signal faster than the pairs then
+  reads as half the rate of the points: 2.5 MHz at 50 µs/div, whether it is 3.3 or 40 MHz.
+
+The FPGA also has a frequency counter for each channel, which does not depend on the time
+base. dsomod reads it once a second and compares. When the wave on the screen has the very
+frequency that the counted one would fold to, or when a long record has less than 8 points a
+period and the counter disagrees, FREQ and PERIOD are the counter's. The widths, duty cycles
+and edge times show no value then (`***`, 0 over SCPI), since they would describe a wave that
+does not exist.
+
+In the first case the picture itself is wrong, so a note comes up after about three seconds:
+
+```
+Not the real wave: CH1 has 449 MHz
+500 MSa/s is too slow: use a faster time base
+```
+
+The second line says what helps: a faster time base, 4K or 40K memory (the deep memory takes
+at most 250 MSa/s, 125 MSa/s with two channels), or switching one channel off. The note stays
+after Stop, because the wave is still that one. Its text is also in `/tmp/dsomod-alias`, which
+is empty when there is no note.
+
+Limits:
+
+* A signal that folds to less than one period on the screen cannot be recognised: there is no
+  wave to compare. It gets no note.
+* A single capture gets no note either, as it takes several frames. Run first, then Single.
+* A counter that does not stand still (it differs by more than 1 % from second to second) is
+  not used.
+
+## Above 200 MHz
+
+What the converter side can do (from the firmware, and tried in the emulator):
+
+* 1 GSa/s needs **one channel on** and 4K or 40K memory. Up to about 450 MHz then has more
+  than two samples a period. With two channels it is 500 MSa/s, good to about 220 MHz.
+* At 1 GSa/s, FREQ, PERIOD and VPP, the spectrum analyzer in Extended mode and
+  Math → Harmonics were right at every frequency tried from 50 to 449 MHz.
+
+What limits a real scope is the analog input in front of the converter. A
+[published test](STOCK_ISSUES.md#sources) saw about half the amplitude at 200 MHz and the
+−3 dB point near 100 MHz, with a 250 MHz sine still drawn and counted. So above 100 MHz:
+
+* **Frequency and period** can be trusted as long as the wave is a few divisions high.
+* **Amplitude** reads low: by about 30 % at 100 MHz and 50 % at 200 MHz on that unit. dsomod
+  does not correct it, because the curve of your scope is unknown. `dsomod cal resp`
+  measures it with a generator ([CALIBRATION.md](CALIBRATION.md)).
+* **Shape** is lost: a 200 MHz square wave has its next harmonic at 600 MHz, so it looks like
+  a sine on any scope of this class.
+
+A low reading is not a low voltage: the probe and the input still see all of it.
+
+## To check on a real scope
+
+See [HARDWARE_TEST_PLAN.md](HARDWARE_TEST_PLAN.md): a sine of known frequency at 100, 150, 200
+and 250 MHz on one channel, FREQ against the generator, then the same at a slow time base for
+the note.
+
+## How it works
+
+`pmeas.c` in `nograb.so`, with `mexact.h` (the arithmetic, tested on the PC by `make
+test-meas`). Which phoenix functions it changes and what it checks first:
+[PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#time-measurements-and-the-counter-pmeasc). `dsomod report`
+shows `meas_exact` and `alias_note`; with another phoenix version both are `stock` and phoenix
+measures as it always did. The numbers above are from `emu/suniv/check_screens.py`, parts
+`fast` and `fastspec`.

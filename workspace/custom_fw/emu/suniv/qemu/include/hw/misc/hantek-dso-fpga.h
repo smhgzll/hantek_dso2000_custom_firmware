@@ -79,7 +79,7 @@ struct HantekDsoFpgaState {
     uint16_t wreg[HANTEK_FPGA_REGS];    /* written with 0xA8 */
     uint16_t rreg[HANTEK_FPGA_REGS];    /* read with 0xA0 */
     bool acquire;                       /* report captures as ready */
-    uint32_t freq_mhz;                  /* test signal, millihertz */
+    uint64_t freq_mhz;                  /* test signal, millihertz */
     uint32_t sine_mv;                   /* CH1 sine amplitude, mV */
     uint32_t square_mv;                 /* CH2 square high level, mV */
     uint32_t dut_fc_hz;                 /* != 0: CH1 = generator, CH2 = RC low-pass */
@@ -131,7 +131,8 @@ struct HantekDsoFpgaState {
     float wt_mod[HANTEK_FPGA_WT_LEN / 2];   /* carrier and modulation, */
     double wt_int[HANTEK_FPGA_WT_LEN / 2 + 1];  /* and the modulation's integral */
     float wt_rc[HANTEK_FPGA_WT_LEN];    /* the same through the RC low-pass */
-    uint32_t wt_rc_mhz, wt_rc_fc, wt_rc_loads;  /* what wt_rc is for */
+    uint64_t wt_rc_mhz;                 /* what wt_rc is for */
+    uint32_t wt_rc_fc, wt_rc_loads;
     /* the EXT trigger input: edges another device reported (usb-fx2la
      * ext=on: the analyzer's PA1), QEMU virtual time, the last ones */
     int64_t ext_ns[HANTEK_FPGA_EXT_EDGES];

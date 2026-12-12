@@ -50,6 +50,8 @@ static const struct { const char *name, *when, *what; } HOOKS[] = {
     { "record",     "first frame", "DATA:ALL?'s place in a record and phoenix's cleanup (pscpi.c RCHECK)" },
     { "trig_vdiv",  "first frame", "phoenix's V/div events and edge level code (ptrig.c CHECK)" },
     { "trig_level", "first frame", "the band's writer 0xbe6fc and the state badge's code (ptrig.c LCHECK)" },
+    { "meas_exact", "first frame", "FNV-1a of phoenix's crossing finder and its 8 time measurements (pmeas.c)" },
+    { "alias_note", "first frame", "FNV-1a of phoenix's 3 functions for a frame, the counter and the memory depth (pmeas.c)" },
     { "menus",      "first menu",  "libanolis's menu functions; NATIVE_MENU in dsomod.conf (menuext.c)" },
     { "apps",       "first menu (an item opens Apps)", "FNV-1a of phoenix's menu_open and Utility sync; menu resources" },
     { "frame",      "first frame", "libanolis's canvas copy function: overlay, theme effects, spectrum (povl.c)" },

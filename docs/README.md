@@ -21,6 +21,7 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [QUICK_FETCH.md](QUICK_FETCH.md) | Reading phoenix's whole waveform record: Quick Save, `dsomod wave`, the record's format |
 | [ACQUISITION.md](ACQUISITION.md) | Memory depth and sample rate, phoenix's capture loop, the dead time between captures, why there is no segmented memory in hardware |
 | [TRIGGER.md](TRIGGER.md) | phoenix's trigger types, what the FPGA's trigger cannot do, dsomod's pattern codes and Qualify |
+| [MEASUREMENTS.md](MEASUREMENTS.md) | Frequency, period and edge times of fast signals, the note about a too slow sample rate, what to expect above 200 MHz |
 | [LOGGER.md](LOGGER.md) | Measure → Logger: the screen's measurements to a CSV file on the USB stick |
 | [BODE.md](BODE.md) | Wave Gen → Bode Plot: the sweep, how each point is measured, the emulator's test circuit |
 | [HARMONICS.md](HARMONICS.md) | Math → Harmonics: THD, THD+N and the harmonics of a channel, how they are computed |

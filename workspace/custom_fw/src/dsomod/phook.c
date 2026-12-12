@@ -569,6 +569,7 @@ void *anolis_wave_plot_create(void *a, void *b)
 
 void pscpi_start(void) __attribute__((visibility("hidden")));
 void ptrig_start(void) __attribute__((visibility("hidden")));
+void pmeas_start(void) __attribute__((visibility("hidden")));
 void menuext_tick(void) __attribute__((visibility("hidden")));
 
 int anolis_wave_plot_backgroud(void *plot)
@@ -577,6 +578,7 @@ int anolis_wave_plot_backgroud(void *plot)
     if (!real) real = (plot_bg_t)real_fn("libanolis", "anolis_wave_plot_backgroud");
     if (g_phoenix) pscpi_start();              /* SCPI for dsomod web (pscpi.c), once */
     if (g_phoenix) ptrig_start();              /* the trigger level on V/div steps (ptrig.c), once */
+    if (g_phoenix) pmeas_start();              /* time measurements between the samples (pmeas.c), once */
     if (g_exe_phoenix) menuext_tick();         /* the watchdog's message (menuext.c) */
     if (plot && g_phoenix) theme_tick();       /* theme.conf's live settings */
     if (plot && g_phoenix && !theme_bg(plot) && g_bg_set) {

@@ -879,7 +879,7 @@ static void fpga_gen_update(HantekDsoFpgaState *s)
     s->gen_off = on && off && s->dds_lsb_per_v ?
                  ((double)off - FPGA_DDS_OFF_MID) / s->dds_lsb_per_v : 0;
     if (s->dut_fc_hz) {
-        s->freq_mhz = (uint32_t)MIN(s->gen_hz * 1000 + 0.5, (double)UINT32_MAX);
+        s->freq_mhz = (uint64_t)(s->gen_hz * 1000 + 0.5);
         s->sine_mv = (uint32_t)(s->gen_amp * 1000 + 0.5);
     }
 }
@@ -1810,7 +1810,7 @@ static void fpga_instance_init(Object *obj)
                              fpga_set_acquire);
     /* test signal frequency in mHz, e.g. 700 at slow time bases */
     s->freq_mhz = 1000 * 1000;
-    object_property_add_uint32_ptr(obj, "freq-millihz", &s->freq_mhz,
+    object_property_add_uint64_ptr(obj, "freq-millihz", &s->freq_mhz,
                                    OBJ_PROP_FLAG_READWRITE);
     /* test signal levels at the inputs, mV */
     s->sine_mv = 1500;

@@ -90,7 +90,7 @@ theme and graphics engine hooks in [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) and
 20250418's structure layout (listed in UI_ARCHITECTURE.md). They run only when phook.c
 found phoenix 20250418, and each checks the sizes it reads before using them.
 
-## Code patches (phook.c, pkey.c, ptrig.c, pscpi.c)
+## Code patches (phook.c, pkey.c, ptrig.c, pscpi.c, pmeas.c)
 
 | Address | phoenix function | Checked | Patch |
 |---|---|---|---|
@@ -100,6 +100,8 @@ found phoenix 20250418, and each checks the sizes it reads before using them.
 | `0xbe6fc` | `(ch, level, h)`: turns the arguments for `0xbdcb8`, which writes the edge level and its band (ptrig.c) | all 3 words, with the rest of `CHECK[]` and `LCHECK[]` | the same jump → `band_write()` ([below](#the-edge-level-ptrigc)) |
 | `0x5a95c` | `(buffer, from, samples)`: reads a part of the record from the FPGA; 0 = none | its first 4 words and its wait loop, with the rest of `RCHECK[]` | the same jump → `rec_read()` in pscpi.c ([below](#calls-into-phoenix-pscpic)) |
 | `0x31d90` | `(void)`: pauses the acquisition and the draw task; called before a setting changes | its first 3 words, two of its calls and its literal, with the rest of `RCHECK[]` | the same jump → `rec_pause()` in pscpi.c |
+| `0x96ae4` and eight small functions (`0x979a4` to `0x97eac`) | the crossings of a level, and from them FREQ, PERIOD, the widths, the duty cycles, RISE and FALL | FNV-1a of each of the nine, whole | the same jump → `pmeas.c` ([below](#time-measurements-and-the-counter-pmeasc)) |
+| `0xb82b0` | `(frame + 0x328)`: called once for each captured frame, in the acquisition thread | its FNV-1a, with those of the counter's function `0xbfa10` and the memory depth's `0x56f14` | the same jump → `frame()` in pmeas.c |
 
 The two colour functions are patched only if both match and lie in the same page.
 Otherwise neither is patched. The patch is made only when a channel color is set in
@@ -394,6 +396,29 @@ it a minute later. So `0x5a95c` begins with a jump to `rec_read()`: it waits up 
 a trigger (up to 30 s for a capture that is under way) and then returns 0 samples, which
 every caller knows from places after the record's end.
 
+## Time measurements and the counter (pmeas.c)
+
+What it does for the user is in [MEASUREMENTS.md](MEASUREMENTS.md).
+
+phoenix measures in the acquisition thread. `0x5d03c` builds a frame, and while a
+measurement is on it calls `meas_compute_channel` (`0x51830`) for each channel with the 4000
+points of the screen as 16-bit numbers. That finds up to 10 crossings of the middle, and of
+the 90 % and 10 % levels for the edge times, with `0x96ae4` (a hysteresis of 4 codes; the
+result is a list of whole point numbers), and hands the list to one small function for each
+item, with the time between two points.
+
+* `0x96ae4` jumps to `find()`, which runs phoenix's own code and notes the samples and levels.
+* The eight item functions jump to versions with the same arguments and results. They take
+  the period, the widths and the edge times from `mexact.h`, which looks at the same samples
+  with the same hysteresis but places the crossings between them (1/256 sample, integers
+  only: the CPU has no floating point unit). Called for anything else than the crossings
+  noted last, they answer as phoenix's do.
+* `frame()` runs before that for every frame. It notes where each channel's samples are, and
+  once a second it reads the channels' counters with phoenix's function (R 0x04, R 0x06,
+  scaled by the gate of W 0x24/0x25 that phoenix set last). With the sample rate and the
+  point rate (doubles at `0x98dd40` and `0x98dd48`; `0x98dd50` in sweep 1) it knows whether
+  the points can have the counted frequency.
+
 ## Calls into phoenix (menuext.c)
 
 The Apps menu ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#how-apps-works)) calls two
@@ -457,6 +482,8 @@ hooks (/tmp/dsomod-report.hooks):
   meas       on    #MEAS: all measurements at once
   arb        on    DAC16:BIN with the length guard
   record     on    a half-read record is dropped, a read without a record ends
+  alias_note on    FREQ and PERIOD from the counter, and a note, when the points are too few for the signal
+  meas_exact on    frequency, period, widths, duty, rise and fall between the samples
   menus      on    47 item(s) from menu.d
   apps       on    Utility > Apps
   frame      on    overlay, theme effects, spectrum screen
@@ -479,6 +506,8 @@ hooks (/tmp/dsomod-report.hooks):
 | `meas` | first frame | `MCHECK[]`: the measurement frame queue's code | `stock`: `#MEAS` answers "measurements off" |
 | `arb` | first frame | `ACHECK[]`: `DAC16:BIN`'s handler and buffer | `stock`: lines with `DAC16:BIN` are refused |
 | `record` | first frame | `RCHECK[]`: `DATA:ALL?`'s place in a record, phoenix's own cleanup and the functions it calls | `stock`: a record read that was cut off leaves the scope in STOP until the next read ends, and a setting changed during a read can leave a wrong sample rate |
+| `meas_exact` | first frame | the FNV-1a hashes of phoenix's crossing finder and its 8 time measurements ([above](#time-measurements-and-the-counter-pmeasc)) | `stock`: phoenix's own results, in steps of one sample |
+| `alias_note` | first frame | the FNV-1a hashes of phoenix's functions for a frame, the counter and the memory depth | `stock`: the counter is not read, so a too slow sample rate gives a wrong frequency without a note |
 | `menus` | first menu build | libanolis's menu functions; `NATIVE_MENU` in `dsomod.conf` | `off` with `NATIVE_MENU=0`; `stock` when functions are missing. phoenix's menus stay as they are |
 | `apps` | first menu build, if an item opens Apps | the FNV-1a hashes of phoenix's menu_open and Utility sync; the menu resources | `stock`: no Apps item; the other items stay |
 | `frame` | first frame | the first two words of `anolis_wave_plot_get_canvas_pixcels_rgb565` | `stock`: no overlay, theme effects or spectrum screen |

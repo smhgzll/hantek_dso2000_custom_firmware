@@ -39,6 +39,12 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 * Web page, Scope → Generator (D models): a **frequency sweep**, which Hantek's menus do not
   have, and bursts of 1 to 1024 periods. See
   [docs/AWG.md](docs/AWG.md#sweep-modulation-and-burst-web-page).
+* **Measurements**: FREQ, PERIOD, the widths, the duty cycles, RISE and FALL are taken
+  between the samples and over all periods on the screen: within 0.1 % from 50 to 449 MHz in
+  the emulator, where phoenix alone is up to 26 % off. When the sample rate is too slow for
+  the signal, or a long record is on the screen, FREQ and PERIOD come from the FPGA's
+  counter, and a note says when the wave on the screen is not the real one
+  ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)).
 * Emulator: the generator's AM, FM and burst modes, from the registers phoenix writes
   ([docs/FPGA_INTERFACE.md](docs/FPGA_INTERFACE.md#modulation-and-burst));
   `check_screens.py generator` checks every wave, AM, FM, the sweep and a burst.

@@ -10,7 +10,8 @@ what the screen says with what was put in.
 
     python3 suniv/check_screens.py INSTANCE [PART ...]      (in emu/)
 
-PART: meas spectrum peaks harmonics square generator bode curve segments record
+PART: meas fast spectrum fastspec peaks harmonics square generator bode curve
+segments record
 (default: all; the logger has its own, tests/logger_usb.py). It needs a
 running emulator with dsomod, and changes its settings (V/div, time base, the
 generator; features stay). It proves the arithmetic and the use of
@@ -119,6 +120,78 @@ def part_meas(e):
         a = e.scpi(":MEASure:CHANnel1:ITEM? VPP", ":MEASure:CHANnel1:ITEM? FREQuency")
         check("phoenix VPP, " + label(f, t, v), num(a[0]), 2 * mv / 1000, 0.02, "V")
         check("phoenix FREQ, " + label(f, t, v), num(a[1]), f, 0.01, "Hz")
+
+
+# MHz; what the scope's front end lets through above 200 MHz is for a real one
+FAST = [50.3, 99.7, 151, 201.3, 249, 301, 397, 449]
+
+
+def part_fast(e):
+    """fast signals with one channel on (1 GSa/s), and the note about a too
+    slow sample rate: there when it must be, and not otherwise"""
+    items = [":MEASure:CHANnel1:ITEM? " + x for x in ("VPP", "FREQuency", "PERiod", "PDUTy")]
+    alias = lambda: e.sh("cat /tmp/dsomod-alias 2>/dev/null").strip().replace("\n", "; ")
+    for mhz in FAST:
+        f = mhz * 1e6
+        for t in (1e-8, 5e-8, 2e-7):
+            setup(e, f, t, 0.5, 1500)
+            e.scpi(":CHANnel2:DISPlay OFF")
+            time.sleep(2)
+            a = [num(x) for x in e.scpi(*items)] + [None] * 4
+            at = label(f, t, 0.5)
+            check("phoenix VPP, " + at, a[0], 3, 0.06, "V")
+            check("phoenix FREQ, " + at, a[1], f, 0.01, "Hz")
+            check("phoenix PERIOD, " + at, a[2], 1 / f, 0.01, "s")
+            if f < 2e8:
+                check("phoenix + DUTY, " + at, a[3], 50, 2, "%", rel=False)
+        true("no note about the rate, " + at, alias() == "", alias())
+    def note(what, f, t, has, on2, mv=1500, wait=6):
+        setup(e, f, t, 0.5, mv)
+        e.scpi(":CHANnel2:DISPlay " + ("ON" if on2 else "OFF"))
+        time.sleep(wait)
+        n = alias()
+        true("note: %s, %s" % (what, label(f, t, 0.5)), has in n if has else n == "", n or "none")
+    note("over half the rate", 449e6, 5e-7, "449 MHz; 500 MSa/s is too slow: use a faster", False)
+    note("over half the rate", 301e6, 5e-7, "301 MHz; 500 MSa/s", False)
+    note("under half the rate", 239e6, 5e-7, "", False)
+    note("two channels", 301e6, 5e-8, "301 MHz; 500 MSa/s is too slow: switch one channel off", True)
+    note("the same, one channel", 301e6, 5e-8, "", False)
+    note("a slow time base", 10.0071e6, 5e-5, "CH1 has 10 MHz; 5 MSa/s", False)
+    note("a slow time base", 1.7003e6, 1e-4, "CH1 has 1.70 MHz; 2.50 MSa/s", False)
+    note("the same signal, faster", 1.7003e6, 1e-5, "", False)
+    note("a slow time base", 10.0071e6, 5e-5, "10 MHz", False)
+    e.scpi(":TRIGger:SWEep NORMal")
+    time.sleep(6)
+    true("note: in Normal sweep too", "10 MHz" in alias(), alias())
+    e.scpi(":RUNning OFF")
+    time.sleep(3)
+    true("note: still there after Stop", "10 MHz" in alias(), alias())
+    # 40K points and more: the screen gets a min/max summary of the record
+    for pts in (4000, 40000, 400000):
+        setup(e, 1e5, 5e-5, 0.5, 1500)
+        e.scpi(":CHANnel2:DISPlay OFF", ":ACQuire:POINts %d" % pts)
+        time.sleep(6)
+        for f in (1.003e5, 9.1e5, 1.73e6, 3.3e6, 10.0071e6, 40.1e6):
+            e.signal(freq_millihz=int(f * 1000))
+            time.sleep(4)
+            a = [num(x) for x in e.scpi(*items)] + [None] * 4
+            at = "%dK points, %s" % (pts // 1000, label(f, 5e-5, 0.5))
+            check("phoenix FREQ, " + at, a[1], f, 0.01, "Hz")
+            check("phoenix PERIOD, " + at, a[2], 1 / f, 0.01, "s")
+            true("phoenix + DUTY is 50 % or has no value, " + at, a[3] is not None and (abs(a[3] - 50) < 2 or a[3] == 0), str(a[3]))
+    # the deep memory takes 250 MSa/s at most, 125 with two channels
+    note("400K points", 240.13e6, 2e-7, "240 MHz; 250 MSa/s is too slow: choose 4K or 40K memory", False)
+    check("phoenix FREQ, 400K points, " + label(240.13e6, 2e-7, 0.5), num((e.scpi(items[1]) or [None])[-1]), 240.13e6, 0.01, "Hz")
+    note("400K points, two channels", 101.3e6, 2e-7, "101 MHz; 125 MSa/s is too slow: choose 4K", True)
+    e.scpi(":ACQuire:POINts 4000")
+    time.sleep(3)
+    note("the same, 4K points", 240.13e6, 2e-7, "", False)
+    note("no signal", 10.0071e6, 5e-5, "", False, mv=0)
+    e.signal(noise_mlsb=6000)
+    note("noise, no signal", 10.0071e6, 5e-5, "", False, mv=0, wait=12)
+    e.signal(noise_mlsb=0)
+    setup(e, 1e3, 5e-4, 0.5, 1500)
+    e.scpi(":CHANnel2:DISPlay ON")
 
 
 def part_spectrum(e):
@@ -286,6 +359,37 @@ def part_bode(e):
         check("bode phase at %g Hz" % f, p, -math.degrees(math.atan(x)), 1.5, "deg", rel=False)
 
 
+def part_fastspec(e):
+    """the spectrum in Extended mode (0 to half the rate) and the harmonics
+    screen with one channel at 1 GSa/s, above the models' 150 MHz"""
+    e.sh("dsomod spectrum set MODE ch1 SCREEN spectrum MEAS off AUTOACQ 0 UNIT Vrms WIN flattop RBW 0 EXT 1 TRACE1 write MK1_MODE normal MK1_TRACE 1 MKR 1 >/dev/null")
+    time.sleep(4)
+    for mhz in FAST:
+        f = mhz * 1e6
+        setup(e, f, 5e-8, 0.5, 1500)
+        e.scpi(":CHANnel2:DISPlay OFF")
+        e.spec("CENTER", 250e6, "SPAN", 500e6, wait=5)
+        e.sh("dsomod spectrum do peak")
+        time.sleep(2.5)
+        r = e.keys("/tmp/dsomod-spec.last")
+        mk = r.get("MK1", "").split(",")
+        rbw = num(r.get("RBW")) or 0
+        check("spectrum marker level, " + label(f, 5e-8, 0.5), num(mk[-1]), 1.5 / math.sqrt(2), 0.01, "Vrms")
+        check("spectrum marker frequency, " + label(f, 5e-8, 0.5), num(mk[0]), f, max(0.05 * rbw, 0.0002 * f), "Hz", rel=False)
+    e.sh("dsomod spectrum set MODE off WIN bh4 EXT 0 AUTOACQ 1 UNIT dBm >/dev/null")
+    for mhz in FAST:
+        f = mhz * 1e6
+        setup(e, f, 5e-8, 0.5, 1500)
+        e.scpi(":CHANnel2:DISPlay OFF")
+        r = harm(e, 1)
+        check("harmonics f0, " + label(f, 5e-8, 0.5), num(r.get("F0")), f, 0.002, "Hz")
+        m = re.search(r"([\d.]+) ([mu]?)Vrms", r.get("LINE0", ""))
+        lv = float(m.group(1)) * {"": 1, "m": 1e-3, "u": 1e-6}[m.group(2)] if m else None
+        check("harmonics level, " + label(f, 5e-8, 0.5), lv, 1.5 / math.sqrt(2), 0.01, "Vrms")
+    e.sh("dsomod harmonics off >/dev/null")
+    e.scpi(":CHANnel2:DISPlay ON")
+
+
 def part_peaks(e):
     """the peak table: a square's lines, 1/n each, at the right places; and
     with phoenix's Zoom on, whose second plot has another time base"""
@@ -395,7 +499,8 @@ def part_record(e):
     true("phoenix is the same process", e.sh("pidof phoenix").strip() == pid, pid)
 
 
-PARTS = [("meas", part_meas), ("spectrum", part_spectrum), ("peaks", part_peaks), ("harmonics", part_harmonics), ("square", part_square),
+PARTS = [("meas", part_meas), ("fast", part_fast), ("spectrum", part_spectrum), ("fastspec", part_fastspec),
+         ("peaks", part_peaks), ("harmonics", part_harmonics), ("square", part_square),
          ("generator", part_generator), ("bode", part_bode), ("curve", part_curve), ("segments", part_segments), ("record", part_record)]
 
 
