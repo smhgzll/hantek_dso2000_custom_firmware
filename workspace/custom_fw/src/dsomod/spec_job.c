@@ -2023,9 +2023,12 @@ int spec_job(int bg)
             g_kick = 0;
             reload_state();
             read_cmds();
-            if (!S.mode) break;
             dirty = 1;
         }
+        /* also without a kick: a job started by an On that was already followed
+         * by Off reads "off" from the file. It must not stay (its auto_acq()
+         * went on setting the time base behind the user's back) */
+        if (!S.mode) break;
         /* keys pspec.c took */
         while (g_shm->key_r != g_shm->key_w) {
             spec_key_t k = g_shm->keys[g_shm->key_r % SPEC_KEYS];
