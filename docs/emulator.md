@@ -113,7 +113,7 @@ headless mode the console log is `build/suniv/console.log`.
 | `KERNEL=<uImage>` | Erase the kernel partition of the image and write this kernel there before booting |
 | `EEPROM=<file>` | 256-byte EEPROM dump. The emulator works on a copy |
 | `USB=1` or `USB=<file>` | Boot with a USB stick plugged in. `1` means `build/usb.img`, which `make usb` writes (FAT32, holding `../out/*.upk`) |
-| `RTC=1` | An RTC module at address 0x68 of the I2C bus, with the PC's time in UTC, for [CLOCK.md](CLOCK.md#an-rtc-module). Built, not started yet |
+| `RTC=1` | An RTC module at address 0x68 of the I2C bus, with the PC's time in UTC, for [CLOCK.md](CLOCK.md#an-rtc-module). QEMU's chip goes back to the PC's time at every restart of the scope |
 | `USBNET=1` | A USB Ethernet adapter (handled by `cdc_ether` in the network kernel) on QEMU's user network. Host `127.0.0.1:2223` goes to SSH, `127.0.0.1:8080` to the web UI and `127.0.0.1:5025` to network SCPI (`SSH=`, `WEB=`, `SCPI=` change the ports) |
 | `FX2LA=1` or `realtime` | A virtual FX2 logic analyzer (`usb-fx2la`) with a known test pattern on D0–D7; `realtime` sends the samples at the real rate. See [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#testing-in-the-emulator) |
 | `HOSTUSB=<vid:pid>` | Pass a real USB device from your PC to the scope's port (see below) |

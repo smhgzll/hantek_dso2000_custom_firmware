@@ -142,6 +142,7 @@ Code: `src/dsomod/clock.c`, `rtc.c`, `ntp.c`; start: `S97dsomod.sh`, before the 
 | RTC registers (every day to 2099, 12-hour form, nonsense refused), DS3231 and DS1307 told apart, set and read back, nothing written to another address | `make test-clock`: `rtc.c` against made-up chips on the PC | passed |
 | Zone changes, summer time, a new module, start from a module, `RTC=0` | `make test-clock`, with a made-up clock | passed |
 | The browser's zone as a POSIX rule, nine zones | `make test-web`; four of them also compared with the PC's zone database every half hour for five years | passed |
-| Zone East, Zone West, the web page's Clock card and `/api/clock`, time from the network off and on, a server named by the router | | **not yet run in the emulator** |
-| Start from an RTC module, setting it after the time server's answer, the `date` file with a module | the emulator can have one (`RTC=1`) | **not yet run in the emulator** |
+| Zone East and Zone West with the panel's keys; the web page's Clock card and all its buttons; `/api/clock`, also with nonsense | emulator, 2026-12-12 | worked; nonsense refused |
+| Time from the network off and on; a server named by the router: one that answers, one that does not, nonsense | emulator; the router's answer was written by hand, QEMU's DHCP server names none | the router's server used, otherwise `time.cloudflare.com` |
+| An RTC module (DS1307): start without the network, set by the time server, the web page and the `date` file, zone changes | emulator with `RTC=1` | the scope started with the module's time, not the saved one; the module kept UTC |
 | A real module on a real scope | | **not tested** |
