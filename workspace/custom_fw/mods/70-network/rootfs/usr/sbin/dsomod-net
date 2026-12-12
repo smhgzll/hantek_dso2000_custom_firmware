@@ -255,7 +255,7 @@ cmd_import() {
     [ -n "$webpw" ] && { printf '%s\n' "$webpw" > "$WEB_PASSWORD_FILE.new"; mv "$WEB_PASSWORD_FILE.new" "$WEB_PASSWORD_FILE"; }
     umask 022
     # the scope's one time zone setting (dsomod clock): the last one given counts,
-    # here, in Utility > Zone East/West or on the web page
+    # here, in Utility > System > Zone East/West or on the web page
     [ -n "$tz" ] && [ -x /usr/bin/dsomod ] && log "time zone: $(/usr/bin/dsomod clock tz "$tz" 2>&1)"
     # SSH user "admin" gets the same password right away
     [ -n "$webpw" ] && [ -x /usr/bin/dsomod ] && /usr/bin/dsomod ssh-user >> "$LOG" 2>&1

@@ -9,15 +9,15 @@ Tested in the suniv emulator only, against Mosquitto 2.0.11 (see [Tested](#teste
 
 ## Turning it on
 
-1. Turn the feature on: dsomod menu → Tools → Experimental → `MQTT client`, or
+1. Turn the feature on: dsomod menu → Tools → Features → `MQTT client`, or
    `dsomod feature on MQTT`. phoenix shows the two menu items after its next start
    (`dsomod phoenix-restart`).
 2. Give it a broker: put `dsomod_mqtt.txt` on a USB stick ([below](#settings)) and plug
    it in, or use `dsomod mqtt set BROKER 192.0.2.10` on a console.
-3. Utility → **MQTT** → On.
+3. Utility → System → **MQTT** → On.
 
 The client runs while the scope has a network address. `dsomod-net` starts it, and
-starts it again within 2 s if it stops. Utility → **MQTT Info** says how it is going in
+starts it again within 2 s if it stops. Utility → System → **MQTT Info** says how it is going in
 one line: `MQTT: 192.0.2.10, 42 sent`, `MQTT on: waiting for the network`, or the last
 error.
 
@@ -42,7 +42,7 @@ QOS=1
 
 | Key | Default | Meaning |
 |---|---|---|
-| `ENABLED` | `0` | Utility → MQTT: the client runs while the network is up |
+| `ENABLED` | `0` | Utility → System → MQTT: the client runs while the network is up |
 | `BROKER` | (none) | the broker's host name or IPv4 address |
 | `PORT` | 1883, with TLS 8883 | the broker's port |
 | `TLS` | `0` | `1`: TLS ([below](#tls)) |
@@ -139,9 +139,9 @@ Without TLS the password goes over the network in clear text, as MQTT sends it.
 ## Commands on the console
 
 ```
-dsomod mqtt info              one line (Utility → MQTT Info)
+dsomod mqtt info              one line (Utility → System → MQTT Info)
 dsomod mqtt status            the client's state and the settings
-dsomod mqtt switch 0|1        Utility → MQTT
+dsomod mqtt switch 0|1        Utility → System → MQTT
 dsomod mqtt set KEY VALUE     one setting
 dsomod mqtt import FILE       a settings file, as from the stick
 dsomod mqtt run               the client in the foreground (dsomod-net normally runs it)
@@ -164,6 +164,6 @@ container:
   wrong `TLS_NAME`, a CA file from another CA, an unknown host name;
 * import from a file with `CA_FILE`; settings refused: `#` in a value, a topic with `#`,
   `EVERY=0`;
-* Utility → MQTT Off and On, MQTT Info's message; the feature flag off stops the client.
+* Utility → System → MQTT Off and On, MQTT Info's message; the feature flag off stops the client.
 
 Not tested: a real scope, a broker on the network, Wi-Fi, long runs.

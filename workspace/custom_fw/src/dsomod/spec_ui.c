@@ -809,7 +809,7 @@ static void marker_table(const spec_view_t *v, const spec_set_t *s)
         row(v, r++, cx, al, 1, c, m == s->mkr - 1 ? C(TC_ACCENT) : C(TC_TEXT), NULL);
     }
     if (r == 1) {
-        const char *c[1] = { "no marker is on: push the Level knob, or Measure > Spec Peak" };
+        const char *c[1] = { "no marker is on: push the Level knob, or Apps > Spectrum > Peak" };
         row(v, 1, cx, al, 1, c, C(TC_TEXT_DIM), NULL);
     }
 }

@@ -100,7 +100,7 @@ c.save_bin("spi.bin")                       # one byte a sample, D0 = bit 0
 level, several at once separated by commas. A trigger that does not come within `wait`
 seconds raises `ScopeError` with status 504.
 
-The scope's spectrum analyzer, when the experimental feature `SPECTRUM` is on
+The scope's spectrum analyzer
 ([SPECTRUM_SCPI.md](../../../docs/SPECTRUM_SCPI.md) lists the settings and actions):
 
 ```python

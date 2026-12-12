@@ -120,7 +120,7 @@ Shows the above and writes nothing:
 
 ```
 dsomod cal [show]    every part
-dsomod cal short     one line: Utility -> Cal Info
+dsomod cal short     one line: Utility -> System -> Cal Info
 ```
 
 It prints no table values (they are the scope's own), only whether each part is there and
@@ -143,7 +143,7 @@ two disagree when the file's gains came from somewhere else: a `cali.dat` from a
 scope or an older backup, or the shipped default's gains, stored by a Self Cal after a
 start on which phoenix did not take the EEPROM's.
 
-The one line (`dsomod cal short`) on the Utility → **Cal Info** button reads, for example,
+The one line (`dsomod cal short`) on the Utility → System → **Cal Info** button reads, for example,
 `Cal stored 2026-05-03 14:22, gains = EEPROM` or `Cal: the shipped default, no Self Cal
 stored`.
 

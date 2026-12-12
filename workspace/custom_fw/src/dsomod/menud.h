@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define MD_FN static __attribute__((unused))
 
@@ -19,14 +20,14 @@ static const char *const MENU_DIRS[] = { "/usr/share/dsomod/menu.d", "/etc/dsomo
 #define MAX_UNITS   16             /* libanolis's item has room for 16 and no more:
                                     * it would write the text of a 17th behind it */
 #define MAX_ARGS    16
-#define APPS_MENU   "apps"         /* the Apps menu: "menu = apps" items; the "apps" */
-#define APPS_PARENT "utility_menu.xml"                     /* item opens it from Utility */
+#define OWN_PARENT  "utility_menu.xml"     /* phoenix's menu that may open an own one (Return) */
 
-enum { T_BUTTON, T_CHOOSE, T_APPS, T_RETURN };
+enum { T_BUTTON, T_CHOOSE, T_MENU, T_RETURN };
 
 struct ext_item {
-    char menu[48];                 /* menu file name, e.g. utility_menu.xml */
+    char menu[48];                 /* phoenix's menu file, e.g. utility_menu.xml, or an own menu's name */
     char text[32];
+    char open[16];                 /* T_MENU: the own menu it opens */
     int  type, nunits, nvalues;
     char (*units)[24];             /* choice labels shown (nunits of them) */
     char (*values)[24];            /* value of each label ({} in exec, state file) */
@@ -86,22 +87,54 @@ MD_FN int md_kv(const char *path, const char *key, char *out, size_t outn)
     return found;
 }
 
+/* on without a line in either file: the spectrum analyzer is no experiment
+ * any more, its flag only lets it be turned off */
+MD_FN int md_feature_default(const char *name)
+{
+    return !strcasecmp(name, "SPECTRUM");
+}
+
+/* a C model: phoenix takes the model from the same line and has no Wave Gen
+ * menu then (model_no_gen, hw.c). Unknown: as if it had a generator. */
+MD_FN int md_no_generator(void)
+{
+    FILE *f = fopen("/cache/system.inf", "re");
+    if (!f) return 0;
+    char line[256]; int none = 0;
+    while (fgets(line, sizeof line, f)) {
+        char *l = md_trim(line);               /* (its lines start with a tab) */
+        if (!strncmp(l, "Model=", 6)) { none = strstr(l, "2C") != NULL; break; }
+    }
+    fclose(f);
+    return none;
+}
+
 /* features.conf (dsomod feature) first, then dsomod.conf */
 MD_FN int md_feature(const char *name)
 {
     char key[48], v[16];
     snprintf(key, sizeof key, "FEATURE_%s", name);
     if (md_kv("/etc/dsomod/features.conf", key, v, sizeof v) == 1) return v[0] == '1';
-    return md_kv("/etc/dsomod/dsomod.conf", key, v, sizeof v) == 1 && v[0] == '1';
+    if (md_kv("/etc/dsomod/dsomod.conf", key, v, sizeof v) == 1) return v[0] == '1';
+    return md_feature_default(name);
+}
+
+/* the name of a menu of dsomod's own ("apps", "system"), not one of phoenix's
+ * files: a-z, 0-9 and - (it names a file in /tmp/dsomod-menuext) */
+MD_FN int md_own(const char *menu)
+{
+    size_t n = strspn(menu, "abcdefghijklmnopqrstuvwxyz0123456789-");
+    return n > 0 && n < 16 && !menu[n];
 }
 
 MD_FN int md_ok(const struct ext_item *it)
 {
     if (!it->menu[0] || !it->text[0]) return 0;
-    if (it->type == T_APPS) {                  /* opens Apps; Return goes back to Utility */
-        if (strcmp(it->menu, APPS_PARENT)) return 0;
+    if (it->type == T_MENU) {                  /* opens an own menu; its Return comes back here */
+        if (!md_own(it->open) || !strcmp(it->open, it->menu)) return 0;
+        if (strcmp(it->menu, OWN_PARENT) && !md_own(it->menu)) return 0;
     } else if (!it->exec[0] || it->exec[0] != '/') return 0;
-    if (strcmp(it->menu, APPS_MENU) && (!strstr(it->menu, ".xml") || strchr(it->menu, '/'))) return 0;
+    if (!md_own(it->menu) && (!strstr(it->menu, ".xml") || strchr(it->menu, '/'))) return 0;
     if (it->type == T_CHOOSE && it->nunits < 2) return 0;
     if (it->type == T_CHOOSE && it->nvalues && it->nvalues != it->nunits) return 0;
     for (const char *p = it->text; *p; p++)
@@ -183,7 +216,8 @@ MD_FN void md_load_file(const char *path, const char *name, md_add_t add, md_log
         else if (!strcmp(k, "type")) {
             if (!strcmp(v, "button")) cur.type = T_BUTTON;
             else if (!strcmp(v, "choose")) cur.type = T_CHOOSE;
-            else if (!strcmp(v, "apps")) cur.type = T_APPS;
+            else if (!strcmp(v, "menu")) cur.type = T_MENU;
+            else if (!strcmp(v, "apps")) { cur.type = T_MENU; md_copy(cur.open, sizeof cur.open, "apps"); }
             else { lg("%s:%d: unknown type %s", name, lineno, v); skip = 1; }
         }
         else if (!strcmp(k, "units")) cur.nunits = md_split(v, cur.units, MAX_UNITS);
@@ -194,8 +228,13 @@ MD_FN void md_load_file(const char *path, const char *name, md_add_t add, md_log
             md_copy(cur.state_file, sizeof cur.state_file, v);
         }
         else if (!strcmp(k, "default")) md_copy(cur.state_default, sizeof cur.state_default, v);
+        else if (!strcmp(k, "open")) md_copy(cur.open, sizeof cur.open, v);
         else if (!strcmp(k, "exec")) md_copy(cur.exec, sizeof cur.exec, v);
-        else if (!strcmp(k, "feature")) { md_copy(cur.feature, sizeof cur.feature, v); cur.off = !md_feature(v); }
+        else if (!strcmp(k, "feature")) { md_copy(cur.feature, sizeof cur.feature, v); cur.off |= !md_feature(v); }     /* several: all must be on */
+        else if (!strcmp(k, "needs")) {        /* the item is not there at all without it */
+            if (!strcmp(v, "generator")) skip |= md_no_generator();
+            else { lg("%s:%d: unknown need %s", name, lineno, v); skip = 1; }
+        }
         else lg("%s:%d: unknown key %s", name, lineno, k);
     }
     MD_FLUSH();

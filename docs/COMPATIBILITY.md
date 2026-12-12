@@ -22,7 +22,7 @@ the four.
 | Feature | DSO2C10, DSO2C15 | DSO2D10, DSO2D15 | Decided by |
 |---|---|---|---|
 | Everything that does not use the generator: hooks, menu items, themes, network, logger, Harmonics, spectrum analyzer, logic analyzer, experimental features | yes | yes | the same phoenix and FPGA bitstream on all four |
-| Bode plot, curve tracer, Arb slots (menus, `dsomod bode`, `dsomod curve`, `dsomod arb`, the web page's Arb tab) | refused at once: "the DSO2C10 has no signal generator (D models only)" | yes | `Model=`. phoenix builds no Wave Gen menu on the C models (its key says "Signal source not supported"), so their items do not show there |
+| Bode plot, curve tracer, Arb slots (menus, `dsomod bode`, `dsomod curve`, `dsomod arb`, the web page's Arb tab) | refused at once: "the DSO2C10 has no signal generator (D models only)" | yes | `Model=`. phoenix builds no Wave Gen menu on the C models (its key says "Signal source not supported"), so their items do not show there; dsomod leaves them out of its own Apps, Spectrum and System menus too (`needs = generator`, [NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#adding-an-item)) |
 | Generator calibration (`dsomod gencal`) | refused | yes | `Model=` |
 | Spectrum analyzer's tracking generator | refused: use an external generator | yes | `Model=` |
 | Spectrum analyzer's nominal bandwidth | 100 MHz (2C10), 150 MHz (2C15) | 100 MHz (2D10), 150 MHz (2D15) | `Model=` (Hantek's data) |

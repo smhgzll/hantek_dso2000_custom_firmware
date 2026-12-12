@@ -1,0 +1,74 @@
+# Utility > System, after the network's items (70-network.menu): the clock's zone,
+# what is plugged in, the state of the flash and of the calibration. Format:
+# docs/NATIVE_UI_INTEGRATION.md.
+
+# System > Zone East, Zone West: the clock's time zone (dsomod clock tz). Two
+# items, because libanolis has room for 16 choices in one. "-": the zone is in the
+# other list, not set, or one that only the web page and dsomod_wifi.txt can
+# give (summer time by rule, +5:45, +6:30, +10:30, +11:00, +13:00, +14:00, -9:30)
+item
+menu = system
+type = choose
+text = Zone East
+units = -,+1:00,+2:00,+3:00,+3:30,+4:00,+4:30,+5:00,+5:30,+6:00,+7:00,+8:00,+9:00,+9:30,+10:00,+12:00
+values = -,+01:00,+02:00,+03:00,+03:30,+04:00,+04:30,+05:00,+05:30,+06:00,+07:00,+08:00,+09:00,+09:30,+10:00,+12:00
+state = /etc/dsomod/clock.conf ZONE_MENU
+default = -
+exec = /usr/bin/dsomod clock tz {}
+
+item
+menu = system
+type = choose
+text = Zone West
+units = -,0:00,-1:00,-2:00,-3:00,-3:30,-4:00,-5:00,-6:00,-7:00,-8:00,-9:00,-10:00,-11:00
+values = -,+00:00,-01:00,-02:00,-03:00,-03:30,-04:00,-05:00,-06:00,-07:00,-08:00,-09:00,-10:00,-11:00
+state = /etc/dsomod/clock.conf ZONE_MENU
+default = -
+exec = /usr/bin/dsomod clock tz {}
+
+# System > USB Devices: what is plugged into the front USB port
+item
+menu = system
+type = button
+text = USB Devices
+exec = /usr/bin/dsomod native usb
+
+# System > Flash Health: NAND bad blocks, ECC errors since boot, erase counts
+item
+menu = system
+type = button
+text = Flash Health
+exec = /usr/bin/dsomod native flash
+
+# System > Cal Info: the channels' calibration (cali.dat): when Self Cal last
+# stored it, whether it is still the shipped default, whether the EEPROM's
+# factory gains agree. Shows only (docs/CALIBRATION.md).
+item
+menu = system
+type = button
+text = Cal Info
+exec = /usr/bin/dsomod cal short
+
+# System > Gen Cal: the signal generator's calibration coefficients, and
+# whether the file and the EEPROM agree. Shows only; the gencal package
+# changes them (docs/GENCAL.md).
+item
+menu = system
+type = button
+text = Gen Cal
+needs = generator
+exec = /usr/bin/dsomod gencal short
+
+# experimental (docs/EXT_MODULE.md): an ESP32 or RP2040 board on the front USB
+# port (or on Wi-Fi, EXT_LINK in dsomod.conf); On shows its readings at the
+# top left of the wave area, every second
+item
+menu = system
+type = choose
+text = Ext Module
+units = Off,On
+values = 0,1
+state = /tmp/dsomod-ext.state SHOWN
+default = 0
+exec = /usr/bin/dsomod native ext {}
+feature = EXT

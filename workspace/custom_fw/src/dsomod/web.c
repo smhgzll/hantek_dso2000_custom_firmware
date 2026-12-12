@@ -1123,7 +1123,7 @@ static void menu_log(const char *fmt, ...) { (void)fmt; }          /* menuext.c 
 
 static void menu_json(const struct ext_item *it)
 {
-    if (it->type == T_APPS) return;
+    if (it->type == T_MENU) return;
     sb_add(&g_mjs, "%s{\"menu\":", g_mn++ ? "," : ""); sb_str(&g_mjs, it->menu);
     sb_add(&g_mjs, ",\"text\":"); sb_str(&g_mjs, it->text);
     sb_add(&g_mjs, ",\"src\":"); sb_str(&g_mjs, it->src);
@@ -1150,7 +1150,7 @@ static struct { const char *menu, *text; int u, done, rc, unit; char feature[24]
 
 static void menu_run(const struct ext_item *it)
 {
-    if (g_mr.done == 1 || it->type == T_APPS || strcmp(it->menu, g_mr.menu) || strcmp(it->text, g_mr.text)) return;
+    if (g_mr.done == 1 || it->type == T_MENU || strcmp(it->menu, g_mr.menu) || strcmp(it->text, g_mr.text)) return;
     if (it->off) { g_mr.done = 2; snprintf(g_mr.feature, sizeof g_mr.feature, "%s", it->feature); return; }
     if (it->type == T_CHOOSE && (g_mr.u < 0 || g_mr.u >= it->nunits)) { g_mr.done = 3; return; }
     char line[256], val[24], *argv[MAX_ARGS + 1];

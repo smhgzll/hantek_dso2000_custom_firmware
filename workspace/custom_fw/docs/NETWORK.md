@@ -60,7 +60,7 @@ WEB=1                # web page (http://<scope>/), on by default
 #HTTPS=1             # the web page over TLS as well: https://<scope>/ (off by default; needs WEB=1)
 #HTTPS_PORT=443      # not WEB_PORT or SCPI_PORT
 #HTTPS_REDIRECT=1    # http:// requests from other hosts are sent to https://
-#SCPI_PORT=5025      # SCPI over the network (raw TCP, as on LAN instruments; optional password: Utility > SCPI Password); 0 = off; needs WEB=1
+#SCPI_PORT=5025      # SCPI over the network (raw TCP, as on LAN instruments; optional password: Utility > System > SCPI Password); 0 = off; needs WEB=1
 #MODE=ap             # the scope broadcasts its own WiFi (hostapd), no router needed
 #NTP=0               # no time from the network (default 1: after the connection, then every 6 h)
 #NTP_SERVER=192.0.2.1  # your own time server, and no other
@@ -226,7 +226,7 @@ When HTTPS is on:
 * the status file has `HTTPS=on`, `HTTPS_PORT`, `HTTPS_REDIRECT` and, a few seconds after
   the web server starts, `HTTPS_SHA256` (the certificate's fingerprint, from
   `dsomod web --cert`); the whole fingerprint also goes to the log once (Show log);
-* Utility → Net Info gives the `https://` address;
+* Utility → System → Net Info gives the `https://` address;
 * the dsomod menu's Network screen has an HTTPS row and the first 11 bytes of the
   fingerprint, to compare with what the browser shows;
 * mDNS announces `_https._tcp` ([below](#mdns-phase-3-050)).
@@ -327,7 +327,7 @@ The whole picture, with the time zone, the choice of server and RTC modules, is 
 [CLOCK.md](../../../docs/CLOCK.md). `dsomod-net` asks an NTP server 6 s after the connection
 comes up (WiFi client or wired), then every 6 hours; after a failure again in 30 s, three
 times, then every 5 minutes. `NTP=0` turns that off (on by default since 0.10.0).
-Utility → **Time Sync** asks at once and shows the result as a message (WiFi client or
+Utility → System → **Time Sync** asks at once and shows the result as a message (WiFi client or
 wired only: in access point mode the scope has no way to the internet).
 
 * `dsomod ntp [--set] [--server HOST[:PORT]] [--tz TZ]` (`src/dsomod/ntp.c`): one SNTP
@@ -349,7 +349,7 @@ wired only: in access point mode the scope has no way to the internet).
 Tested in the emulator: a local test server (good answer; wrong origin time, kiss code and
 unsynchronised clock all refused; no answer), `pool.ntp.org` through QEMU's DNS,
 an unknown host name, the offsets above, `CET-1CEST,…` in winter (UTC+1) and
-`EST5EDT,…` (UTC−5), the daemon after the connection came up, Utility → Time Sync with
+`EST5EDT,…` (UTC−5), the daemon after the connection came up, Utility → System → Time Sync with
 `NTP=1` and with `NTP=0` (which then refused; since 0.10.0 it asks). Since then the zone's
 summer time rules are tested on the PC, and the default server in the emulator
 ([CLOCK.md](../../../docs/CLOCK.md#tests)).

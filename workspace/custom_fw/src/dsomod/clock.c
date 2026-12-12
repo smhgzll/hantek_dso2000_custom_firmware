@@ -13,7 +13,7 @@
  *
  * /etc/dsomod/clock.conf:
  *   TIMEZONE   "+03:00" or a POSIX TZ string; unset: network.conf's, else UTC
- *   ZONE_MENU  the same for Utility > Zone East and Zone West: an offset, or "rule"
+ *   ZONE_MENU  the same for System > Zone East and Zone West: an offset, or "rule"
  *   RTC        auto (default) or 0: no module is looked for
  *   HINTED     1: the message about the missing time zone was shown once
  * /tmp/dsomod-clock: SOURCE (ntp, rtc, browser, file; none yet: no key), RTC,

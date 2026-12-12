@@ -13,23 +13,23 @@ Test columns:
 * **Real scope**: confirmed on a real scope, which so far means one DSO2D15. "not yet"
   means nobody has reported it. An emulator test does not count as a hardware test.
 
-Last updated for version 0.9.0 (not released yet).
+Last updated on 2026-12-13, for the version in development (0.10.0).
 
 ## Done
 
 | Feature | Where in the UI | Emulator | Real scope | Package |
 |---|---|---|---|---|
 | dsomod items in phoenix menus (`menu.d`) | phoenix side menus | yes (Utility) | not yet | 60-dsomod |
-| Utility → `Apps`: one side menu with Logic Analyzer, Bode Plot, Harmonics, Logger, Log Every, Quick Save, dsomod and phoenix's Return ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#the-apps-menu)) | Utility, page 2 | yes | not yet | 60-dsomod |
-| Utility → `dsomod` (open the dsomod menu) | Utility, page 2 | yes | not yet | 60-dsomod |
-| Utility → `USB Devices` (one-line list, USB error count) | Utility, page 3 | yes | not yet | 60-dsomod |
-| Utility → `Flash Health` (NAND bad blocks, ECC errors, erase counts) | Utility, page 3 | yes (the emulated NAND has no errors) | not yet | 60-dsomod |
-| Utility → `Gen Cal` (generator calibration, file and EEPROM agree) | Utility, page 3 | yes | not yet | 60-dsomod |
-| Utility → `Cal Info` (channel calibration: when stored, shipped default or not, gains equal the EEPROM's) | Utility, page 3 | yes (file part; no EEPROM in the emulator) | not yet | 60-dsomod |
-| Firmware check list and boot report: each hook in phoenix reports on, off or stock with the reason; `dsomod report` adds phoenix's and libanolis's SHA-256 and the libanolis functions `nograb.so` needs ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#check-list-and-boot-report)) | Utility → `Hook Report` (one line); dsomod menu → Tools → Boot report | yes (on, off, stock and safe each made to happen) | not yet | 60-dsomod |
-| Utility → `Network` Off/On | Utility, page 3 | yes | not yet | 70-network |
-| Utility → `Net Info` (state, address, web, SSH) | Utility, page 4 | yes | not yet | 70-network |
-| MQTT client (experimental `MQTT`): measurements and state to a broker, QoS 0/1, login, TLS, optional run/stop/single commands ([MQTT.md](MQTT.md)) | Utility → `MQTT`, `MQTT Info`; `dsomod_mqtt.txt` on a stick | yes (Mosquitto 2.0.11 in a container) | not yet | 60-dsomod + 70-network |
+| Utility → `Apps` (instruments), `System` (the scope itself) and Apps → `Spectrum`: side menus of dsomod's own, with phoenix's Return ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#the-apps-spectrum-and-system-menus)) | Utility, page 2 | yes | not yet | 60-dsomod |
+| `dsomod Menu` (open the dsomod menu) | Utility → System | yes | not yet | 60-dsomod |
+| `USB Devices` (one-line list, USB error count) | Utility → System | yes | not yet | 60-dsomod |
+| `Flash Health` (NAND bad blocks, ECC errors, erase counts) | Utility → System | yes (the emulated NAND has no errors) | not yet | 60-dsomod |
+| `Gen Cal` (generator calibration, file and EEPROM agree) | Utility → System | yes | not yet | 60-dsomod |
+| `Cal Info` (channel calibration: when stored, shipped default or not, gains equal the EEPROM's) | Utility → System | yes (file part; no EEPROM in the emulator) | not yet | 60-dsomod |
+| Firmware check list and boot report: each hook in phoenix reports on, off or stock with the reason; `dsomod report` adds phoenix's and libanolis's SHA-256 and the libanolis functions `nograb.so` needs ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#check-list-and-boot-report)) | `Hook Report` (one line); dsomod menu → Tools → Boot report | yes (on, off, stock and safe each made to happen) | not yet | 60-dsomod |
+| `Network` Off/On | Utility → System | yes | not yet | 70-network |
+| `Net Info` (state, address, web, SSH) | Utility → System | yes | not yet | 70-network |
+| MQTT client (experimental `MQTT`): measurements and state to a broker, QoS 0/1, login, TLS, optional run/stop/single commands ([MQTT.md](MQTT.md)) | `MQTT`, `MQTT Info`; `dsomod_mqtt.txt` on a stick | yes (Mosquitto 2.0.11 in a container) | not yet | 60-dsomod + 70-network |
 | Save/Recall → `Quick Save` (waveform record → USB stick) | Save/Recall | yes | not yet | 60-dsomod |
 | `dsomod wave` (record over SSH) + `dsomod_wave.py` (CSV on the PC) | console, SSH | yes | not yet | 60-dsomod |
 | Phoenix watchdog (restart, safe mode, give up) | automatic; `dsomod watchdog` | yes | not yet | 60-dsomod |
@@ -39,7 +39,7 @@ Last updated for version 0.9.0 (not released yet).
 | Boot splash before phoenix, in the theme's colours; safe-mode notice ([SPLASH.md](SPLASH.md)) | automatic; `SPLASH=0`, `dsomod splash` | yes | not yet | 60-dsomod |
 | Web page drawn as the scope's front panel; Screens: every screen and menu item in one click, with a search ([WEB_API.md](WEB_API.md#menu-items-apimenu)) | web page → Scope; `/api/menu` | yes (headless Chrome: every tile, knobs, clicks on the screen, 390 to 1500 px wide) | not yet | 60-dsomod |
 | First login: new password before anything else | web page; `dsomod password` | yes | not yet | 60-dsomod + 70-network |
-| dsomod menu (framebuffer menu) | Menu key held 3 s; `dsomod_menu` file on a USB stick; Utility → dsomod | yes | not yet | 60-dsomod |
+| dsomod menu (framebuffer menu) | Menu key held 3 s; `dsomod_menu` file on a USB stick; Utility → System → dsomod Menu | yes | not yet | 60-dsomod |
 | Overclock CPU/DDR with failsafe; profiles stock/mild/strong, stability test, 3 trial starts after a change (`dsomod oc profile`, `dsomod oc test`) | dsomod menu → Overclock | yes (the emulator's clock registers: trial starts, a start cut short, a failed test, the menu) | not yet | 60-dsomod |
 | Full backup to USB | separate backup package; dsomod menu → Tools | yes | **yes** (DSO2D15 backup, 37/37 checksums) | backup |
 | Guided restore (settings, identity, calibration, EEPROM, `/dso`, root file system, device tree, kernel; dry run) | separate restore package; dsomod menu → Tools → Restore | yes | not yet | restore |
@@ -56,12 +56,12 @@ Last updated for version 0.9.0 (not released yet).
 | SSH (dropbear, key or password) | network | yes | not yet | 70-network |
 | Web page: live screen, keys, settings | `http://<scope>/` | yes | **yes** (DSO2D15, before the color fix) | 70-network |
 | SCPI over the network, port 5025 | network | yes | not yet | 60-dsomod + 70-network |
-| Utility → `SCPI Password` (Off, Web Login, Own) for port 5025 ([SECURITY.md](SECURITY.md#scpi-over-tcp-password)) | Utility, page 4; `dsomod scpi-password` | yes (`tests/platform/scpi_auth_test.py`) | not yet | 60-dsomod |
+| `SCPI Password` (Off, Web Login, Own) for port 5025 ([SECURITY.md](SECURITY.md#scpi-over-tcp-password)) | Utility → System; `dsomod scpi-password` | yes (`tests/platform/scpi_auth_test.py`) | not yet | 60-dsomod |
 | `NET_ALLOW`: who may reach the web page, SCPI over TCP and SSH ([SECURITY.md](SECURITY.md#who-may-connect-net_allow)) | `dsomod_wifi.txt`; `dsomod net-allow`; web Info tab | yes | not yet | 60-dsomod + 70-network |
 | Fast measurements (`#MEAS`) for the web page | web page → Measure | yes | not yet | 60-dsomod + 70-network |
-| Utility → `Time Sync` (NTP now, result as a message) | Utility, page 4 | yes | not yet | 70-network |
+| `Time Sync` (NTP now, result as a message) | Utility → System | yes | not yet | 70-network |
 | Time from the network by itself, every 6 h (`NTP=0` turns it off; [CLOCK.md](CLOCK.md)) | automatic; `dsomod_wifi.txt`; web Info tab | yes (`time.cloudflare.com` and a local test server through QEMU) | not yet | 60-dsomod + 70-network |
-| Utility → `Zone East`, `Zone West` and web Info → Clock: the time zone | Utility; web | yes; zone arithmetic on the PC (`make test-clock`, `make test-web`) | not yet | 60-dsomod + 70-network |
+| `Zone East`, `Zone West` and web Info → Clock: the time zone | Utility → System; web | yes; zone arithmetic on the PC (`make test-clock`, `make test-web`) | not yet | 60-dsomod + 70-network |
 | RTC module (DS3231, DS1307): read at start, set with the clock | automatic; `RTC=0` in `clock.conf` | yes, a DS1307 (`RTC=1`); a DS3231 only as a made-up chip on the PC (`make test-clock`) | not yet | 60-dsomod |
 | mDNS: `<hostname>.local`, web/SSH/SCPI announced | automatic with the network; `MDNS=0` | yes (unicast queries from the host) | not yet | 70-network |
 | USB keyboard and mouse work the front panel | front USB port; `USB_KEYS=0`, `usbkeys.conf` | yes (QEMU usb-kbd, usb-mouse) | not yet | 60-dsomod |
@@ -85,7 +85,7 @@ Last updated for version 0.9.0 (not released yet).
 | Web Arb editor: draw, shapes, formulas, files, from the Analyzer, write ARB1–ARB4 ([AWG.md](AWG.md#web-editor)); D models only | web page → Arb; `/api/arb` | yes (headless Chrome, curl) | not yet | 60-dsomod + 70-network |
 | Web logic analyzer: capture, combined triggers, UART/I2C/SPI (MISO too) decoded in the browser, `.sr`/`.vcd`/`.bin` ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#web-page)) | web page → Logic; `/api/la` | yes (virtual analyzer, headless Chrome, curl) | not yet | 60-dsomod + 70-network |
 | Python SDK for the web API ([workspace/sdk/python](../workspace/sdk/python/README.md)) | on a PC | yes (against the emulator) | not yet | — |
-| Experimental feature flags: phase 7's features off until turned on ([EXPERIMENTAL.md](EXPERIMENTAL.md)) | dsomod menu → Tools → Experimental; web Info; `dsomod feature`; `/api/features` | yes | not yet | 60-dsomod |
+| Experimental feature flags: phase 7's features off until turned on ([EXPERIMENTAL.md](EXPERIMENTAL.md)) | dsomod menu → Tools → Features; web Info; `dsomod feature`; `/api/features` | yes | not yet | 60-dsomod |
 | Audio analyzer (`AUDIO`): WAV files, level, THD, SNR, SINAD, ENOB ([EXPERIMENTAL.md](EXPERIMENTAL.md#audio-analyzer)) | Save/Recall → Save WAV; web Analyzer → Audio | yes (4K records) | not yet | 60-dsomod (+ 70-network) |
 | SDR receiver (`SDR`): AM, FM, USB, LSB from one record, offline ([EXPERIMENTAL.md](EXPERIMENTAL.md#sdr)) | web Analyzer → SDR | yes (an arbitrary waveform holding a modulated carrier) | not yet | 60-dsomod + 70-network |
 | Curve tracer (`CURVE`): I-V curve with the generator and a resistor; D models only ([EXPERIMENTAL.md](EXPERIMENTAL.md#curve-tracer)) | Wave Gen → Curve Tracer, Curve R (page 4); `dsomod curve` | yes (a modelled diode, `DUT_DIODE=`) | not yet | 60-dsomod |
@@ -94,7 +94,7 @@ Last updated for version 0.9.0 (not released yet).
 | On V/div: the edge trigger's band after a V/div change, and a level held at the edge of the screen brought back (`nograb.so` `ptrig.c`, [TRIGGER.md](TRIGGER.md#on-vdiv-dsomod)) | Trigger → Edge → On V/div (page 2); `dsomod trig vdiv` | yes (registers, the readout and the marker; a sine that stopped triggering after a V/div step triggers again) | not yet | 60-dsomod |
 | Auto Level and Sensitivity: the edge level goes to the signal's middle when nothing triggers; half or twice phoenix's band (`nograb.so` `ptrig.c`, [TRIGGER.md](TRIGGER.md#auto-level)) | Trigger → Edge → Auto Level, Sensitivity (page 2); `dsomod trig autolevel`, `dsomod trig sens` | yes (registers, level, trigger state; 10 cases; `make test-trig`) | not yet | 60-dsomod |
 | Analog TV (`TV`): a composite video frame from one record, black and white, offline ([EXPERIMENTAL.md](EXPERIMENTAL.md#analog-tv)) | web Analyzer → TV | lines only (tested with 4K records, which hold no frame); frames with synthetic signals in `make test-web` | not yet | 60-dsomod + 70-network |
-| External ESP32 / RP2040 module (`EXT`) over USB or Wi-Fi ([EXT_MODULE.md](EXT_MODULE.md)) | Utility → Ext Module (page 3); web Info; `dsomod ext`; `/api/ext` | yes (the simulator over TCP and an emulated FTDI adapter; no real board) | not yet | 60-dsomod |
+| External ESP32 / RP2040 module (`EXT`) over USB or Wi-Fi ([EXT_MODULE.md](EXT_MODULE.md)) | Utility → System → Ext Module; web Info; `dsomod ext`; `/api/ext` | yes (the simulator over TCP and an emulated FTDI adapter; no real board) | not yet | 60-dsomod |
 | Several scopes from one PC, no shared clock ([EXPERIMENTAL.md](EXPERIMENTAL.md#several-scopes)) | on a PC: `dsomod_multi.py` | yes (one emulated scope given twice; simulated scopes in `make test-sdk`) | not yet | — |
 | Plugins (`PLUGINS`): menu items, events, SCPI, measurements, web parts ([PLUGINS.md](PLUGINS.md)) | the plugins' items; Measure → Plugin Meas (page 3); dsomod menu → Tools → Plugins; web Info and Analyzer → Plugins; `dsomod plugin`; `/api/plugins` | yes (the two examples, bad and hanging test plugins) | not yet | 60-dsomod |
 | Display themes: 9 themes, your own, import and export ([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md)) | Display → Theme, Wave Look, Grid Style, Effects (page 2); `dsomod theme` | yes (each theme's look with the menu open; the logic lanes with Stacked MSO) | not yet | 60-dsomod |
@@ -458,9 +458,9 @@ emulator yet: the features were tested with development builds copied in.
 |---|---|---|
 | Plugin system | plugins with a manifest, versions, requirements, menu items, events, SCPI commands, measurements and web parts; lists in the dsomod menu and on the web page; a sandbox for their programs; Ed25519 signatures ([PLUGINS.md](PLUGINS.md); experimental) | their scripts run with the web login; a key shipped with dsomod; tests on a real scope |
 | Shared state | choice items read, show and follow `KEY=VALUE` setting files while shown (within about a second, scope running or stopped) | tests on a real scope |
-| Spectrum analyzer (`SPECTRUM`, 0.10.0 in development) | core in the emulator: spectrum, density, waterfall, ACPR, tracking generator, EMI pre-scan, VSA, `:SPECtrum`, the web API `/api/spec` and `/api/spec/trace`, the web page's Spectrum tab, the Python SDK ([SPECTRUM_ARCHITECTURE.md](SPECTRUM_ARCHITECTURE.md), [WEB_API.md](WEB_API.md#spectrum-analyzer-apispec)) | real-scope tests |
+| Spectrum analyzer (on by default) | core in the emulator: spectrum, density, waterfall, ACPR, tracking generator, EMI pre-scan, VSA, `:SPECtrum`, the web API `/api/spec` and `/api/spec/trace`, the web page's Spectrum tab, the Python SDK ([SPECTRUM_ARCHITECTURE.md](SPECTRUM_ARCHITECTURE.md), [WEB_API.md](WEB_API.md#spectrum-analyzer-apispec)) | real-scope tests |
 | Security | web: Basic auth, new password required before first use, `X-DSO: 1` header required on POST, a wait after 5 wrong passwords; SSH: `root` by key only, `admin` without a password until one is set; SCPI over TCP: an optional password with lock-out; an address list for the web page, SCPI and SSH (`NET_ALLOW`); optional HTTPS (`HTTPS=1` in `dsomod_wifi.txt`, own certificate or a self-made one) with a pinned certificate in the SDK ([SECURITY.md](SECURITY.md), [WEB_API.md](WEB_API.md#https)) | the firewall needs the firewall kernel package and was tested in the emulator only; SCPI over TCP is plain text; HTTPS is off by default |
-| Backup and recovery | full backup package; guided restore package (settings, identity, calibration, EEPROM, `/dso`, kernel); FEL recovery documented; kernel backup before flashing; a kept kernel in the kernel partition that boots from the UART ([RECOVERY.md](RECOVERY.md#booting-the-kept-kernel)); NAND health (Utility → Flash Health) | restoring the root file system or the boot partitions without FEL (the kept kernel needs the UART); neither package tested on a real scope |
+| Backup and recovery | full backup package; guided restore package (settings, identity, calibration, EEPROM, `/dso`, kernel); FEL recovery documented; kernel backup before flashing; a kept kernel in the kernel partition that boots from the UART ([RECOVERY.md](RECOVERY.md#booting-the-kept-kernel)); NAND health (Utility → System → Flash Health) | restoring the root file system or the boot partitions without FEL (the kept kernel needs the UART); neither package tested on a real scope |
 | Web analysis | live screen, keys, measurements, the record (`/api/wave`), the Analyzer, Arb, Logic (with a live view) and Logger tabs, a Python SDK (with `ScpiSocket`) | tests on a real scope |
 
 ## Not started

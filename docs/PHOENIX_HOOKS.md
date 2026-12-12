@@ -76,7 +76,7 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | `anolis_canvas_draw_round_rect_ex`, `anolis_canvas_draw_bg_image`, `anolis_canvas_draw_linear` | pui.c | only logged with `/tmp/dsomod-draw-debug` | always passes through |
 | `anolis_window_update` | pui.c | after a renderer change: invalidates the whole window once, so the next repaint is all in one look; the status bar clock's box when its minute changed | always passes through |
 | `anolis_widget_paint` | pui.c | passes through; times the outermost call (a whole paint of a window, without the copy to the LCD) for `/tmp/dsomod-ui.stats` | always passes through |
-| `util_xml_parser_create` | menuext.c | serves a copy of a menu file with dsomod items added, and dsomod's Apps menu in place of `dmm_menu.xml` (which phoenix never opens); with a theme, a copy of `res/skin/def_themes.xml` with the theme's colours (ptheme.c `theme_skin()`); with the theme's cards, a compact copy of the scope screen's layout `res/layout/ia_sing_wnd_layout.xml` (pui.c `pui_layout()`: status bar `xpos`/`width` only) | `NATIVE_MENU=0`, no items for this menu; skin: no theme; layout: no theme's cards when phoenix starts |
+| `util_xml_parser_create` | menuext.c | serves a copy of a menu file with dsomod items added, and dsomod's own menus (Apps, System, Spectrum) in place of `dmm_menu.xml` and `recorder_wave_setting_menu.xml` (which phoenix never opens); with a theme, a copy of `res/skin/def_themes.xml` with the theme's colours (ptheme.c `theme_skin()`); with the theme's cards, a compact copy of the scope screen's layout `res/layout/ia_sing_wnd_layout.xml` (pui.c `pui_layout()`: status bar `xpos`/`width` only) | `NATIVE_MENU=0`, no items for this menu; skin: no theme; layout: no theme's cards when phoenix starts |
 | `anolis_menu_builder_build_with_rootpath` | menuext.c | after the build: finds, checks, renumbers the dsomod items | as above |
 | `anolis_menu_set_on_options_item_selected` | menuext.c | puts the dsomod dispatcher in front of phoenix's callback | `NATIVE_MENU=0` |
 | `anolis_menu_set_item_status` | menuext.c | passes through; with `NATIVE_MENU_DEBUG=1` logs changes to dsomod items | always passes through |
@@ -421,7 +421,7 @@ item, with the time between two points.
 
 ## Calls into phoenix (menuext.c)
 
-The Apps menu ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#how-apps-works)) calls two
+The own menus ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#how-the-own-menus-work)) call two
 phoenix functions, on the UI thread, from the menu selection callback (as phoenix's own
 sub-menu items and Return items do):
 
@@ -460,7 +460,7 @@ Every hook that depends on phoenix's or libanolis's code checks that code first,
 writes one line about the result to `/tmp/dsomod-report.hooks`: on, or why not.
 `dsomod report` puts those lines next to what can be checked from the files.
 
-* **Utility → Hook Report**: one line in phoenix's message box, for example
+* **Utility → System → Hook Report**: one line in phoenix's message box, for example
   `Hooks 10 on, 0 off, none stock; phoenix known`. If a hook stayed stock, the line
   names the first one.
 * **dsomod menu → Tools → Boot report**: the whole report.
@@ -509,7 +509,7 @@ hooks (/tmp/dsomod-report.hooks):
 | `meas_exact` | first frame | the FNV-1a hashes of phoenix's crossing finder and its 8 time measurements ([above](#time-measurements-and-the-counter-pmeasc)) | `stock`: phoenix's own results, in steps of one sample |
 | `alias_note` | first frame | the FNV-1a hashes of phoenix's functions for a frame, the counter and the memory depth | `stock`: the counter is not read, so a too slow sample rate gives a wrong frequency without a note |
 | `menus` | first menu build | libanolis's menu functions; `NATIVE_MENU` in `dsomod.conf` | `off` with `NATIVE_MENU=0`; `stock` when functions are missing. phoenix's menus stay as they are |
-| `apps` | first menu build, if an item opens Apps | the FNV-1a hashes of phoenix's menu_open and Utility sync; the menu resources | `stock`: no Apps item; the other items stay |
+| `apps` | first menu build, if an item opens one of dsomod's own menus | the FNV-1a hashes of phoenix's menu_open and Utility sync; the menu resources | `stock`: no Apps, System and Spectrum menus; the other items stay |
 | `frame` | first frame | the first two words of `anolis_wave_plot_get_canvas_pixcels_rgb565` | `stock`: no overlay, theme effects or spectrum screen |
 | `lanes` | first frame | the same words, and the FNV-1a hashes of three horizontal getters | `stock`: no D0–D7 lanes |
 | `trig_vdiv` | first frame | `CHECK[]` in `ptrig.c` ([above](#model-listener-ptrigc)); the three V/div events have listeners | `stock`: no listener, phoenix's own V/div behaviour; On V/div then changes nothing |

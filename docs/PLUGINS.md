@@ -42,8 +42,8 @@ Status: **tested in the suniv emulator only** ([Tests](#tests)), not on a real s
 
 ## Installing, turning on and off, removing
 
-First turn the feature on: dsomod menu → Tools → **Experimental** → Plugins, or
-`dsomod feature on PLUGINS`, or the web page's Info → Experimental features.
+First turn the feature on: dsomod menu → Tools → **Features** → Plugins, or
+`dsomod feature on PLUGINS`, or the web page's Info → Features.
 
 A plugin comes as a `.tar` file that holds its folder (`make plugins` in
 `workspace/custom_fw` packs the [examples](#examples) this way). Install it in any of
@@ -334,7 +334,7 @@ dsomod plugin key-remove mykey
 ```
 
 Unsigned plugins, or plugins signed with a key that is not trusted, are refused unless
-**Utility → Unsigned Plugins** is **Allowed** (or `dsomod plugin unsigned on`). They
+**Utility → System → Unsigned Plugins** is **Allowed** (or `dsomod plugin unsigned on`). They
 then run in the same sandbox; `dsomod plugin list` marks them. The examples in
 `workspace/plugins` are not signed: sign them with your key, or allow unsigned plugins.
 
@@ -344,7 +344,7 @@ then run in the same sandbox; `dsomod plugin list` marks them. The examples in
 |---|---|
 | plugins | 32 installed |
 | a `.tar` | ustar, pax or GNU format; one top folder; regular files and folders only (no links, devices or absolute paths, no `..` or names starting with `.`); 256 files and 4 MB unpacked at most; uploaded from the web page up to 8 MB |
-| menu items | 64 in all phoenix menus, dsomod's and the plugins' together; 16 menus |
+| menu items | 159 in all phoenix menus, dsomod's and the plugins' together (dsomod's own: 82, up to 93 with every optional feature on); 8 own menus, dsomod's three included |
 | `event` | 10 s each, one after another |
 | `scpi` | 10 s, 64 KB answer |
 | `measure` | 5 s each, every 2 s; 20,000 lines of CSV; 8 lines on the screen |
@@ -417,7 +417,7 @@ sorted, cards.
 | root changed a file of a signed plugin | `verify`: BAD; turning it on: refused; after the file was put back: good, on |
 | `remove` | its folder and its data folder gone |
 | a menu item | the copy runs `dsomod plugin exec hello .../bin/hello`; run as written: "Hello from a plugin. Events seen: ..." |
-| Utility → Unsigned Plugins | in the Utility menu (phoenix's menu log); `0`/`1` refuse and allow, `plugins.conf` follows |
+| Utility → System → Unsigned Plugins | in the System menu (phoenix's menu log); `0`/`1` refuse and allow, `plugins.conf` follows |
 
 `tests/platform/plugsig_test.sh` (on the PC) signs the examples and catches a changed
 byte, a file added, removed, renamed or made a program, a symlink, another key's

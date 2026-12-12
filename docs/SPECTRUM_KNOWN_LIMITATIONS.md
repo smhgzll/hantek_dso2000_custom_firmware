@@ -55,7 +55,7 @@ RC), so no figure here describes a real scope's noise, spurs or frequency respon
   so the RBW is wide. At 50 ns/div and faster the samples are phoenix's interpolation of
   500 MSa/s or less: the header warns, and the range ends at the real samples' fs/2.
 * **The finest RBW** is about ENBW × fs / samples: with 4K samples at fs, about
-  fs / 2000 with the default window. Spec RBW offers only RBWs the record can make; the
+  fs / 2000 with the default window. The RBW item offers only RBWs the record can make; the
   header shows the one in use.
 * **No real-time spectrum and no probability of intercept.** phoenix arms, waits, reads,
   processes and draws one capture at a time. The time between captures is not fixed: it

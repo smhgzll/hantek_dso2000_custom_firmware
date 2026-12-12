@@ -1,11 +1,11 @@
 # Platform items in phoenix's own menus (scpi.c ...): docs/SECURITY.md.
-# After 70-network's items, so they sit next to Network and Net Info.
+# In Utility > System, after 71-system.menu's items.
 
-# Utility > SCPI Password: who may use SCPI over the network (port 5025).
+# System > SCPI Password: who may use SCPI over the network (port 5025).
 # Off: anyone; Web Login: the web page's password; Own: a new random one,
 # shown on the screen for 60 s and stored only as a hash.
 item
-menu = utility_menu.xml
+menu = system
 type = choose
 text = SCPI Password
 units = Off,Web Login,Own
@@ -14,11 +14,11 @@ state = /etc/dsomod/scpi_auth.conf MODE
 default = off
 exec = /usr/bin/dsomod scpi-password menu {}
 
-# Utility > Unsigned Plugins: whether plugins that are not signed with a trusted
+# System > Unsigned Plugins: whether plugins that are not signed with a trusted
 # key may be installed and run (docs/PLUGINS.md#signatures). Only while the
 # experimental feature PLUGINS is on.
 item
-menu = utility_menu.xml
+menu = system
 type = choose
 text = Unsigned Plugins
 units = Refused,Allowed
@@ -28,12 +28,24 @@ default = 0
 exec = /usr/bin/dsomod plugin unsigned {}
 feature = PLUGINS
 
-# Utility > Hook Report: how many of dsomod's hooks in phoenix are on, and the
+# System > Hook Report: how many of dsomod's hooks in phoenix are on, and the
 # first that stayed stock (phoenix or libanolis not as expected). The whole
 # report: dsomod menu > Tools > Boot report, or "dsomod report"
 # (docs/PHOENIX_HOOKS.md#check-list-and-boot-report).
 item
-menu = utility_menu.xml
+menu = system
 type = button
 text = Hook Report
 exec = /usr/bin/dsomod report short
+
+# System > Renderer: who draws traces, text and cards, dsomod's engine or
+# phoenix (docs/UI_ARCHITECTURE.md). Theme: as the theme says. Changes at once.
+item
+menu = system
+type = choose
+text = Renderer
+units = Theme,dsomod,Stock
+values = theme,dsomod,stock
+state = /etc/dsomod/theme.conf ENGINE
+default = theme
+exec = /usr/bin/dsomod theme engine {}

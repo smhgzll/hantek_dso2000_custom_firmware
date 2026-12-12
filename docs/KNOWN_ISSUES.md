@@ -107,7 +107,7 @@ Problems reported with Hantek's own software are in [STOCK_ISSUES.md](STOCK_ISSU
 
 ## Network
 
-* Turning the network off (Utility → Network → Off, or the dsomod menu) also ends web and
+* Turning the network off (Utility → System → Network → Off, or the dsomod menu) also ends web and
   SSH sessions. Turn it back on at the scope.
 * **Until a password is set, anyone on the network who opens the web page first can set
   it.** The default `admin` only reaches the password form ([SECURITY.md](SECURITY.md)).
@@ -119,7 +119,7 @@ Problems reported with Hantek's own software are in [STOCK_ISSUES.md](STOCK_ISSU
   0.55 s (RSA-2048) in the emulator; not measured on a scope. With the certificate the
   scope makes itself, browsers warn until it is trusted: compare the SHA-256 with
   `dsomod web --cert`. SCPI over TCP (port 5025) stays plain text, password included.
-* Network SCPI (port 5025) has no password unless one is set (Utility → SCPI Password).
+* Network SCPI (port 5025) has no password unless one is set (Utility → System → SCPI Password).
 * **`NET_ALLOW` is a check inside dsomod's services, not a firewall.** The network kernel
   has no netfilter, so the ports still answer the TCP handshake from every address. The
   firewall kernel package adds a packet filter (`FIREWALL=1`); it was tested in the
@@ -239,7 +239,7 @@ Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
 * A plugin's page script runs with the web login: it can call every API. Its programs
   run in a sandbox ([PLUGINS.md](PLUGINS.md#the-sandbox)), tested in the emulator only.
 * dsomod ships no trusted plugin key. The examples are not signed: sign them with your
-  own key or allow unsigned plugins (Utility → Unsigned Plugins). A key is added only at
+  own key or allow unsigned plugins (Utility → System → Unsigned Plugins). A key is added only at
   the console or over SSH (`dsomod plugin key-add`).
 * `phoenix-start` is not sent at boot: phoenix starts before dsomod's services, which
   send `boot` then.

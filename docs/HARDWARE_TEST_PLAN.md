@@ -99,7 +99,7 @@ None of these needs dsomod; each tells what dsomod should fix.
   - `dsomod_install.log` on the stick reports no error;
   - the dsomod boot splash shows before phoenix ([SPLASH.md](SPLASH.md));
   - phoenix starts;
-  - Utility, page 2, has **Apps** and **dsomod**.
+  - Utility, page 2, ends with **Apps** and **System**, and both open.
 
 ### 1.2 The ways back, before anything else
 
@@ -129,8 +129,13 @@ This is the most important check of the stage.
 
 ### 1.4 The dsomod menu
 
-- **Do:** Utility → **dsomod**. Open each screen, then leave with Exit.
-- **Pass:** each screen opens and phoenix comes back.
+- **Do:** Utility → System → **dsomod Menu**. Open each screen, then leave with Exit. Do it
+  three times.
+- **Pass:** each screen opens, and phoenix comes back within about 15 s without a reboot,
+  with its settings, triggering and drawing as before. This is also the first check that
+  phoenix can be started again on real hardware: the themes, the logic analyzer and the
+  watchdog need it too. If the screen stays black or the traces do not move, power-cycle the
+  scope, put `EXIT_ACTION=reboot` into `/etc/dsomod/dsomod.conf` and report it.
 - **Note:** System info and Network show the serial number and nearby networks. Keep
   them out of screenshots you share.
 
@@ -138,14 +143,14 @@ This is the most important check of the stage.
 
 | Item | Pass |
 |---|---|
-| Utility → Hook Report | `Hooks N on, N off, none stock; phoenix known`. Any `stock` or `UNKNOWN`: copy the dsomod menu → Tools → Boot report into the report ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#check-list-and-boot-report)) |
-| Utility → USB Devices | lists the stick |
-| Utility → Flash Health | shows bad blocks, ECC errors and erase counts. Note the numbers. |
-| Utility → Gen Cal (D models) | reports whether the calibration file and the EEPROM agree |
-| Utility → Cal Info | one line: when Self Cal was stored and whether the gains equal the EEPROM's. Then run Utility → Self Cal; Cal Info must show the new time. `dsomod cal` (console or SSH) gives the whole report; it holds no calibration values, so it can go into the test report ([CALIBRATION.md](CALIBRATION.md#dsomod-cal)) |
+| Utility → System → Hook Report | `Hooks N on, N off, none stock; phoenix known`. Any `stock` or `UNKNOWN`: copy the dsomod menu → Tools → Boot report into the report ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#check-list-and-boot-report)) |
+| Utility → System → USB Devices | lists the stick |
+| Utility → System → Flash Health | shows bad blocks, ECC errors and erase counts. Note the numbers. |
+| Utility → System → Gen Cal (D models) | reports whether the calibration file and the EEPROM agree |
+| Utility → System → Cal Info | one line: when Self Cal was stored and whether the gains equal the EEPROM's. Then run Utility → Self Cal; Cal Info must show the new time. `dsomod cal` (console or SSH) gives the whole report; it holds no calibration values, so it can go into the test report ([CALIBRATION.md](CALIBRATION.md#dsomod-cal)) |
 | `dsomod cal check 1 0` with the CH1 probe tip on its ground clip, then the same for CH2 | 12 steps, every offset small (a fraction of a division). Then, if a known DC source is there (read with a multimeter at the probe tip): `dsomod cal check 1 VOLTS`. Note the largest error ([CALIBRATION.md](CALIBRATION.md#dsomod-cal-check)) |
 | `dsomod cal resp 1` with a sine from an external generator on CH1 (a few volts, a 50 Ω feed-through at the input if there is one); then 1 kHz, 10 kHz, 100 kHz, 1 MHz and up in steps to the model's bandwidth, Ctrl-C | a line per frequency; first check that the frequencies match the generator's. Note the −3 dB frequency, the V/div and the generator's model. With 20 MHz limit on, −3 dB should come near 20 MHz ([CALIBRATION.md](CALIBRATION.md#dsomod-cal-resp)) |
-| Utility → Net Info | "No TCP/IP in this kernel: install the network kernel" (the stock kernel has no network) |
+| Utility → System → Net Info | "No TCP/IP in this kernel: install the network kernel" (the stock kernel has no network) |
 | Save/Recall → Quick Save | writes the record to the stick; `dsomod_wave.py` turns it into CSV on the PC ([QUICK_FETCH.md](QUICK_FETCH.md)) |
 | **Is 1 GSa/s real?** CH2 off, 20 MHz limit off. A sine of 10 to 100 MHz on CH1 from an external generator, or on a D model the scope's own generator (Sine, 10 to 25 MHz, its BNC to CH1), 1 to 3 divisions high at a sensitive V/div, so its noise shows, at a frequency that is not a round fraction of 1 GHz (23.4567 MHz, not 25 MHz). Memory 40K or more, and a time base at which `dsomod_wave.py --info` gives `srate 1000000000.0`. Quick Save, then on the PC `workspace/tools/dsomod_rate.py FILE`. Again at another frequency or V/div | a verdict for each record: *measured*, *pairs* (copies, or two samples of one moment) or *computed* (one sample in two made from its neighbours). Measured: the ADC interleaves its two converters as the FPGA asks it to ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#what-the-fpga-writes-into-the-adc)). Pairs or computed: one channel gets 500 MSa/s of measured samples, so the ADC does not interleave, and it is not the part it is taken for ([FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)). For measured samples the *even/odd* lines give the two converters' offset, gain and timing mismatch and the image (fs/2 − f) and fs/2 tone it makes; a *careful* line means too little noise or a frequency locked to the sample clock. The same lines with two channels on (500 MSa/s, one converter per channel) are the reference: they should show no mismatch. Also try CH1 off and CH2 on, which uses the ADC's other input. *No answer* says why (too slow, too small, clipped, too little noise). Report the whole output with the settings |
 | Fast signals ([MEASUREMENTS.md](MEASUREMENTS.md)). CH2 off, 4K memory, 20 ns/div; a sine of known frequency on CH1 from an external generator, several divisions high: 50, 100, 150, 200, 250 MHz, as far as the generator goes. Read FREQ, PERIOD and VPP | FREQ within the two clocks' error of the generator, and steady from frame to frame. VPP falls with the frequency (a review saw about half at 200 MHz); note it. If FREQ is wrong only above some frequency, note also phoenix's own on-screen counter there |
@@ -237,7 +242,7 @@ See [TRIGGER.md](TRIGGER.md).
 
 ### 1.10 The experimental features
 
-**Do:** turn on one feature at a time (dsomod menu → Tools → Experimental), try it as
+**Do:** turn on one feature at a time (dsomod menu → Tools → Features), try it as
 [EXPERIMENTAL.md](EXPERIMENTAL.md) describes, and turn it off again.
 
 The features that do not need the network:
@@ -248,13 +253,12 @@ The features that do not need the network:
 - `EXT` (an ESP32 or RP2040 module, [EXT_MODULE.md](EXT_MODULE.md));
 - `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
 
-`SPECTRUM` (Math → Spectrum, Apps → Spectrum) is part of 0.10.0, which is still in
-development. Test it only from a build that has it
-([SPECTRUM_KNOWN_LIMITATIONS.md](SPECTRUM_KNOWN_LIMITATIONS.md)).
+The spectrum analyzer (Utility → Apps → Spectrum) is on from the start in 0.10.0: look at
+each of its screens ([SPECTRUM_KNOWN_LIMITATIONS.md](SPECTRUM_KNOWN_LIMITATIONS.md)).
 
 - **Pass:** each feature does what its section says, and phoenix keeps working with it on.
 - **Report:** the dead time between Segments' records; the emulator gave 0.7–2.0 s at 4K.
-  With `SPECTRUM`: the output of `dsomod bench spectrum` and `dsomod spectrum bench`.
+  For the spectrum analyzer: the output of `dsomod bench spectrum` and `dsomod spectrum bench`.
 
 ### 1.11 The logic analyzer
 
@@ -338,11 +342,11 @@ See [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md) and [SECURITY.md](SECUR
 - WiFi, and USB Ethernet if you have an adapter;
 - the web page, which asks for a new password at the first login;
 - SSH;
-- SCPI on port 5025, with Utility → SCPI Password;
+- SCPI on port 5025, with Utility → System → SCPI Password;
 - `NET_ALLOW`, from an allowed PC and from one that is not allowed;
 - the `.local` name (mDNS);
-- the clock after a restart with the network up, nothing pressed; Utility → Zone East/West;
-  Utility → Time Sync;
+- the clock after a restart with the network up, nothing pressed; Utility → System → Zone East/West;
+  Utility → System → Time Sync;
 - `HTTPS=1`;
 - `MODE=ap`.
 
@@ -366,7 +370,7 @@ See [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md) and [SECURITY.md](SECUR
 
 Then the experimental features that need the network: `SDR` and `TV` (web Analyzer), the
 several-scopes script, and `MQTT` with a broker on the network ([MQTT.md](MQTT.md):
-`TOPIC/meas` matches the screen; Utility → MQTT Info).
+`TOPIC/meas` matches the screen; Utility → System → MQTT Info).
 
 **Pass:**
 

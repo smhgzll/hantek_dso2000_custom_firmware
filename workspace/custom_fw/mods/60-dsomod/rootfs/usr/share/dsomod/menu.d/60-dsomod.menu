@@ -3,118 +3,38 @@
 # /etc/dsomod/menu.d/*.menu; NATIVE_MENU=0 in /etc/dsomod/dsomod.conf turns
 # all of them off.
 
-# Utility > Apps: opens the Apps side menu (below), dsomod's screens and tools
-# in one place. phoenix keeps running; its Return item (always the last one)
-# goes back to Utility.
+# dsomod's own side menus, on page 2 of Utility: Apps (instruments) and System
+# (the scope itself: network, clock, health). phoenix keeps running behind them;
+# the last item of each is phoenix's Return.
 item
 menu = utility_menu.xml
-type = apps
+type = menu
 text = Apps
+open = apps
 
-# Utility > dsomod: opens the dsomod menu (overclock, tools, network setup)
 item
 menu = utility_menu.xml
+type = menu
+text = System
+open = system
+
+# Utility > System: the items with "menu = system" from all files. The first
+# opens the dsomod menu (overclock, tools, network setup); the network's are in
+# 70-network.menu, the others in 71-system.menu and 72-platform.menu.
+item
+menu = system
 type = button
-text = dsomod
+text = dsomod Menu
 exec = /usr/bin/dsomod native open-menu
 
-# Utility > USB Devices: what is plugged into the front USB port
-item
-menu = utility_menu.xml
-type = button
-text = USB Devices
-exec = /usr/bin/dsomod native usb
-
-# Utility > Zone East, Zone West: the clock's time zone (dsomod clock tz). Two
-# items, because libanolis has room for 16 choices in one. "-": the zone is in the
-# other list, not set, or one that only the web page and dsomod_wifi.txt can
-# give (summer time by rule, +5:45, +6:30, +10:30, +11:00, +13:00, +14:00, -9:30)
-item
-menu = utility_menu.xml
-type = choose
-text = Zone East
-units = -,+1:00,+2:00,+3:00,+3:30,+4:00,+4:30,+5:00,+5:30,+6:00,+7:00,+8:00,+9:00,+9:30,+10:00,+12:00
-values = -,+01:00,+02:00,+03:00,+03:30,+04:00,+04:30,+05:00,+05:30,+06:00,+07:00,+08:00,+09:00,+09:30,+10:00,+12:00
-state = /etc/dsomod/clock.conf ZONE_MENU
-default = -
-exec = /usr/bin/dsomod clock tz {}
-
-item
-menu = utility_menu.xml
-type = choose
-text = Zone West
-units = -,0:00,-1:00,-2:00,-3:00,-3:30,-4:00,-5:00,-6:00,-7:00,-8:00,-9:00,-10:00,-11:00
-values = -,+00:00,-01:00,-02:00,-03:00,-03:30,-04:00,-05:00,-06:00,-07:00,-08:00,-09:00,-10:00,-11:00
-state = /etc/dsomod/clock.conf ZONE_MENU
-default = -
-exec = /usr/bin/dsomod clock tz {}
-
-# Utility > Flash Health: NAND bad blocks, ECC errors since boot, erase counts
-item
-menu = utility_menu.xml
-type = button
-text = Flash Health
-exec = /usr/bin/dsomod native flash
-
-# Utility > Gen Cal: the signal generator's calibration coefficients, and
-# whether the file and the EEPROM agree. Shows only; the gencal package
-# changes them (docs/GENCAL.md).
-item
-menu = utility_menu.xml
-type = button
-text = Gen Cal
-exec = /usr/bin/dsomod gencal short
-
-# Utility > Cal Info: the channels' calibration (cali.dat): when Self Cal last
-# stored it, whether it is still the shipped default, whether the EEPROM's
-# factory gains agree. Shows only (docs/CALIBRATION.md).
-item
-menu = utility_menu.xml
-type = button
-text = Cal Info
-exec = /usr/bin/dsomod cal short
-
-# experimental (docs/EXT_MODULE.md): an ESP32 or RP2040 board on the front USB
-# port (or on Wi-Fi, EXT_LINK in dsomod.conf); On shows its readings at the
-# top left of the wave area, every second
-item
-menu = utility_menu.xml
-type = choose
-text = Ext Module
-units = Off,On
-values = 0,1
-state = /tmp/dsomod-ext.state SHOWN
-default = 0
-exec = /usr/bin/dsomod native ext {}
-feature = EXT
-
-# Apps (Utility > Apps): every item with "menu = apps", from any .menu file,
-# in load order; Return comes last by itself. The same commands and state
-# files as the items in the other menus, so both always show the same setting.
-# Every screen dsomod adds can be opened from here.
-#
-# Spec Screen: the spectrum analyzer's screens (64-spectrum.menu), from Off on CH1
+# Utility > Apps: the items with "menu = apps" from all files. Most are in other
+# menus too, with the same commands and state files, so both always show the
+# same setting. Spectrum opens its own menu (64-spectrum.menu).
 item
 menu = apps
-type = choose
-text = Spec Screen
-units = Off,Spectrum,Waterfall,Density,Time,Peaks,Markers,Track Gen,EMI,VSA
-values = off,spectrum,waterfall,density,time,peaks,markers,tg,emi,vsa
-state = /tmp/dsomod-spec.state SCREEN
-default = off
-exec = /usr/bin/dsomod spectrum set SCREEN {}
-feature = SPECTRUM
-
-# Apps > Spectrum: the analyzer on CH1, CH2 or both
-item
-menu = apps
-type = choose
+type = menu
 text = Spectrum
-units = Off,CH1,CH2,Both
-values = 0,1,2,3
-state = /tmp/dsomod-spec.state MODE
-default = 0
-exec = /usr/bin/dsomod spectrum set MODE {}
+open = spectrum
 feature = SPECTRUM
 
 item
@@ -127,6 +47,7 @@ item
 menu = apps
 type = choose
 text = Bode Plot
+needs = generator
 units = Off,On
 values = 0,1
 state = /tmp/dsomod-bode.state SHOWN
@@ -147,6 +68,7 @@ item
 menu = apps
 type = choose
 text = Curve Tracer
+needs = generator
 units = Off,On
 values = 0,1
 state = /tmp/dsomod-curve.state SHOWN
@@ -190,12 +112,6 @@ menu = apps
 type = button
 text = Quick Save
 exec = /usr/bin/dsomod native quick-save
-
-item
-menu = apps
-type = button
-text = dsomod
-exec = /usr/bin/dsomod native open-menu
 
 # Display > Theme, Wave Look, Grid Style, Effects (page 2, after Persist):
 # dsomod's display themes (nograb.so ptheme.c; docs/THEME_SPECIFICATION.md).
@@ -242,20 +158,6 @@ values = balanced,performance,quality
 state = /etc/dsomod/theme.conf PERF
 default = balanced
 exec = /usr/bin/dsomod theme perf {}
-
-# Display > Renderer: who draws the traces, the text and the cards around
-# the wave area: dsomod's engine (anti-aliased, nograb.so pwave.c, ptext.c,
-# pui.c) or phoenix's own drawing; Theme = what the theme file says.
-# Changes at once; docs/UI_ARCHITECTURE.md.
-item
-menu = utility_disp_menu.xml
-type = choose
-text = Renderer
-units = Theme,dsomod,Stock
-values = theme,dsomod,stock
-state = /etc/dsomod/theme.conf ENGINE
-default = theme
-exec = /usr/bin/dsomod theme engine {}
 
 # Save/Recall > Quick Save: the whole waveform record to the USB stick, fast
 # (dsomod wave --usb; docs/QUICK_FETCH.md). Runs in the background; a message
@@ -354,6 +256,7 @@ item
 menu = dds_menu.xml
 type = choose
 text = Bode Plot
+needs = generator
 units = Off,On
 values = 0,1
 state = /tmp/dsomod-bode.state SHOWN
@@ -367,6 +270,7 @@ item
 menu = dds_menu.xml
 type = choose
 text = Arb Slot
+needs = generator
 units = ARB1,ARB2,ARB3,ARB4
 values = 1,2,3,4
 state = /etc/dsomod/arb.conf SLOT
@@ -380,6 +284,7 @@ item
 menu = dds_menu.xml
 type = choose
 text = Arb Shape
+needs = generator
 units = -,Sinc,Gauss,Lorentz,Exp Fall,Half Rect,Full Rect,Trapezoid,Stairs,Damped,Cardiac,AM,Sine+H3
 values = -,sinc,gauss,lorentz,expfall,halfrect,fullrect,trapezoid,stairs,damped,cardiac,am,sineh3
 state = /etc/dsomod/arb.conf SHAPE
@@ -392,6 +297,7 @@ item
 menu = dds_menu.xml
 type = button
 text = CH1 to Arb
+needs = generator
 exec = /usr/bin/dsomod native arb-capture
 
 # Wave Gen > USB to Arb: /mnt/udisk/arbN.csv (N = the slot) into the slot,
@@ -400,6 +306,7 @@ item
 menu = dds_menu.xml
 type = button
 text = USB to Arb
+needs = generator
 exec = /usr/bin/dsomod native arb-usb
 
 # Wave Gen > Bode Range: the sweep's frequencies (10 points per decade)
@@ -407,6 +314,7 @@ item
 menu = dds_menu.xml
 type = choose
 text = Bode Range
+needs = generator
 units = 100-100k,10-10k,1k-1M,10-1M
 values = 0,1,2,3
 state = /etc/dsomod/bode.conf RANGE
@@ -419,6 +327,7 @@ item
 menu = dds_menu.xml
 type = choose
 text = Curve Tracer
+needs = generator
 units = Off,On
 values = 0,1
 state = /tmp/dsomod-curve.state SHOWN
@@ -432,6 +341,7 @@ item
 menu = dds_menu.xml
 type = choose
 text = Curve R
+needs = generator
 units = 100 ohm,1 kohm,10 kohm,10 ohm
 values = 100,1000,10000,10
 state = /etc/dsomod/curve.conf R

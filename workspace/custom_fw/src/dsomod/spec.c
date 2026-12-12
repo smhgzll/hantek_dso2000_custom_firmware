@@ -202,7 +202,7 @@ static int parse_num(const char *v, double *out)
     return 0;
 }
 
-/* SCREEN: what the analyzer shows, as one choice (Apps > Spec Screen, the web
+/* SCREEN: what the analyzer shows, as one choice (Spectrum > Screen, the web
  * page's Screens): off, a view of the spectrum, or another app. It stands for
  * MODE, APP and VIEW; from off it starts on CH1. */
 static const char *screen_name(const spec_set_t *s)
@@ -436,7 +436,8 @@ int spec_job(int bg);                       /* spec_job.c */
 int spec_bench(int argc, char **argv);
 int spec_tap(int seconds);
 
-/* Math > Spectrum (MODE: off, CH1, CH2, CH1+CH2) and Spec Screen (SCREEN).
+/* Math > Spectrum and Spectrum > Screen (SCREEN), Spectrum > Input (MODE:
+ * off, CH1, CH2, CH1+CH2).
  * Returns at once. */
 static int spec_switch_key(const char *key, const char *v)
 {
@@ -455,7 +456,7 @@ static int spec_switch_key(const char *key, const char *v)
     else if (start_job()) { spec_state_set("MODE", "0", NULL, 0); puts("Spectrum: cannot start"); return 1; }
     static const char *const what[VW_N] = { "Spectrum", "Waterfall", "Density", "Time", "Peak table", "Marker table" };
     static const char *const apps[APP_N] = { "", "Tracking generator", "EMI pre-scan", "VSA" };
-    printf("%s %s: knobs = span, centre, level; menus: Math Acquire Measure Display\n",
+    printf("%s %s: knobs = span, centre, level; menu: Apps > Spectrum\n",
            s.app == APP_SPEC ? what[s.view] : apps[s.app],
            s.mode == SM_BOTH ? "CH1+CH2" : s.mode == SM_CH1 ? "CH1" : "CH2");
     return 0;

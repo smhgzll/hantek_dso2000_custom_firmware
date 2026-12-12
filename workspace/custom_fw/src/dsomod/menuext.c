@@ -39,21 +39,26 @@
  *    web page, a job that ended). phoenix's frames drive that check (they
  *    go on with the scope stopped).
  *
- * The Apps menu: a side menu of dsomod's own, opened by the item of type
- * "apps" (Utility). Its items are the ones with "menu = apps", in load
- * order, and phoenix's own Return item last. It lives in a phoenix menu
- * resource that phoenix itself never opens (APPS_HOST: no phoenix code reads
- * its id, and the stock file is not even well-formed XML); when the builder
- * opens that file, util_xml_parser_create() serves dsomod's XML instead.
+ * Own menus (Apps, System, Spectrum): side menus of dsomod's own, each opened
+ * by an item of type "menu" with "open = NAME" (in Utility or in another own
+ * menu). A menu's items are the ones with "menu = NAME", in load order, and
+ * phoenix's own Return item last, which goes back to the menu of the item
+ * that opens it. They live in two phoenix menu resources that phoenix itself
+ * never opens (HOSTS: no phoenix code reads their ids; they belong to a
+ * multimeter and a recorder that these scopes do not have); when the builder
+ * opens such a file, util_xml_parser_create() serves the XML of the own menu
+ * that was asked for last. Two, because menu_open() does not build the menu
+ * again when the id is the one shown already: an own menu opened from an own
+ * menu takes the other one.
  * Opening it, and going back, goes through phoenix's own menu_open(), as
  * phoenix's sub-menus (Pass/Fail, Calibrate) do: phoenix keeps the id of
  * the menu shown, and the Utility key builds Utility again only when that
  * id is not Utility's. A rebuild with libanolis functions alone would leave
- * the id at Utility's: the Utility key would keep showing Apps and run
+ * the id at Utility's: the Utility key would keep showing the own menu and run
  * Utility's sync on its items. So two phoenix 20250418 functions are called
  * by address, menu_open and Utility's sync (what phoenix's Return items in
  * Utility's sub-menus call); both are checked byte for byte (a hash of their
- * code) first, and with any other phoenix the Apps item is not shown.
+ * code) first, and with any other phoenix the items that open them are not shown.
  *
  * Items come from the *.menu files in /usr/share/dsomod/menu.d (mods) and
  * /etc/dsomod/menu.d (local), in file name order. NATIVE_MENU=0 in
@@ -91,15 +96,14 @@ void phook_report(const char *name, const char *state, const char *detail) HIDDE
 #define RUN_DIR     "/tmp/dsomod-menuext"
 #define LOG_FILE    RUN_DIR "/log"
 
-#define MAX_ITEMS   160            /* dsomod's own: 58, 93 with every experimental
+#define MAX_ITEMS   160            /* dsomod's own: 82, 93 with every optional
                                     * feature on; the rest for mods and plugins */
 #define CMD_MS      3000
 #define OUT_MAX     400
 #define EXT_ID      0x6d00             /* dsomod item n gets EXT_ID + n */
 
-/* the Apps menu (APPS_MENU, APPS_PARENT: menud.h) */
-#define APPS_HOST   "dmm_menu.xml"     /* never opened by phoenix (see above) */
-#define APPS_TITLE  "Apps"
+/* the own menus (OWN_PARENT: menud.h): never opened by phoenix (see above) */
+static const char *const HOSTS[2] = { "dmm_menu.xml", "recorder_wave_setting_menu.xml" };
 
 /* ---- phoenix 20250418, two functions of its side menu state machine:
  * menu_open(activity, menu resid, sync): rebuilds the side menu from the
@@ -216,31 +220,48 @@ static void add_item(const struct ext_item *cur)
         mlog("%s: item \"%s\" ignored (too many: %d)", cur->src, cur->text, g_nitems);
 }
 
-/* ------------------------------------------------------------ Apps menu */
+/* ------------------------------------------------------------ own menus */
 static int g_apps = -1;                /* -1 not checked yet, 0 off, 1 on */
-static int g_has_apps;                 /* an item opens Apps */
-static int g_apps_host, g_apps_parent; /* menu resource ids */
+static int g_host_id[2], g_apps_parent;        /* menu resource ids */
+static int g_host_menu[2] = { -1, -1 }, g_host;        /* the own menu each host stands for; the host shown last */
+static struct { int opener; } g_own[8];        /* the item that opens it: name, title, where Return goes */
+static int g_nown;
 
-/* after loading: phoenix's Return item goes last in Apps */
-static void apps_loaded(void)
+static int own_find(const char *name)
 {
-    int napps = 0, nitems = 0;
-    for (int i = 0; i < g_nitems; i++) {
-        if (g_items[i].type == T_APPS) napps++;
-        else if (!strcmp(g_items[i].menu, APPS_MENU)) nitems++;
+    for (int i = 0; i < g_nown; i++)
+        if (!strcmp(g_items[g_own[i].opener].open, name)) return i;
+    return -1;
+}
+
+/* after loading: which own menus there are (one whose opener is missing is
+ * not reachable; an empty one has no opener), and phoenix's Return item last
+ * in each */
+static void own_loaded(void)
+{
+    int n = g_nitems, warned = 0;
+    for (int i = 0; i < n; i++) {
+        if (g_items[i].type != T_MENU) continue;
+        int has = 0;
+        for (int k = 0; k < n; k++) has += !strcmp(g_items[k].menu, g_items[i].open);
+        int old = own_find(g_items[i].open) >= 0;
+        if (old || !has || g_nown >= (int)(sizeof g_own / sizeof *g_own) || g_nitems >= MAX_ITEMS) {
+            mlog("%s: item \"%s\" ignored (%s)", g_items[i].src, g_items[i].text,
+                 old ? "another item opens this menu" : has ? "too many" : "its menu has no items");
+            g_items[i].menu[0] = 0;            /* matches no menu */
+            continue;
+        }
+        g_own[g_nown++].opener = i;
+        struct ext_item *r = &g_items[g_nitems++];
+        memset(r, 0, sizeof *r);
+        md_copy(r->menu, sizeof r->menu, g_items[i].open);
+        md_copy(r->text, sizeof r->text, "Return");   /* the log's name; shown: phoenix's @string/ret */
+        md_copy(r->src, sizeof r->src, "menuext.c");
+        r->type = T_RETURN;
     }
-    if (!napps) {
-        if (nitems) mlog("%d item(s) for the Apps menu, but no item opens it", nitems);
-        return;
-    }
-    if (g_nitems >= MAX_ITEMS) { mlog("apps: no room for Return: no Apps menu"); g_apps = 0; return; }
-    g_has_apps = 1;
-    struct ext_item *r = &g_items[g_nitems++];
-    memset(r, 0, sizeof *r);
-    md_copy(r->menu, sizeof r->menu, APPS_MENU);
-    md_copy(r->text, sizeof r->text, "Return");   /* the log's name; shown: phoenix's @string/ret */
-    md_copy(r->src, sizeof r->src, "menuext.c");
-    r->type = T_RETURN;
+    for (int i = 0; i < n; i++)
+        if (md_own(g_items[i].menu) && own_find(g_items[i].menu) < 0 && !warned++)
+            mlog("item \"%s\" is for the menu %s, but no item opens that", g_items[i].text, g_items[i].menu);
 }
 
 static uint32_t fnv1a(uint32_t at, uint32_t n)
@@ -270,14 +291,14 @@ static const char *ret_text(void)
     return id != -1 ? A.res_str(res, id) : NULL;
 }
 
-/* once, the first time Apps is needed: phoenix and libanolis as expected? */
+/* once, the first time an own menu is needed: phoenix and libanolis as expected? */
 static int apps_ready(void)
 {
     if (g_apps >= 0) return g_apps;
     g_apps = 0;
     uint32_t h1 = fnv1a(P_MENU_OPEN, P_MENU_OPEN_N), h2 = fnv1a(P_UTIL_SYNC, P_UTIL_SYNC_N);
     if (h1 != P_MENU_OPEN_H || h2 != P_UTIL_SYNC_H) {
-        mlog("apps: phoenix's menu_open/Utility sync are not the known code (%08x %08x): no Apps menu",
+        mlog("apps: phoenix's menu_open/Utility sync are not the known code (%08x %08x): no Apps, no System",
              (unsigned)h1, (unsigned)h2);
         phook_report("apps", "stock", "phoenix's menu_open / Utility sync code differs (FNV-1a)");
         return 0;
@@ -286,23 +307,26 @@ static int apps_ready(void)
         !LOOKUP(res_id, "anolis_res_default_get_res_id_by_str") ||
         !LOOKUP(menu_name, "anolis_res_default_get_menu_name") ||
         !LOOKUP(res_str, "anolis_res_default_get_str")) {
-        mlog("apps: libanolis resource functions missing: no Apps menu");
+        mlog("apps: libanolis resource functions missing: no Apps, no System");
         phook_report("apps", "stock", "libanolis resource functions missing");
         return 0;
     }
     void *res = A.get_res();
-    g_apps_host = res ? res_menu(res, APPS_HOST) : -1;
-    g_apps_parent = res ? res_menu(res, APPS_PARENT) : -1;
+    for (int h = 0; h < 2; h++) g_host_id[h] = res ? res_menu(res, HOSTS[h]) : -1;
+    g_apps_parent = res ? res_menu(res, OWN_PARENT) : -1;
     const char *rt = ret_text();
-    if (g_apps_host == -1 || g_apps_parent == -1 || !rt) {
-        mlog("apps: menu resources not found (%s %d, %s %d, Return %s): no Apps menu",
-             APPS_HOST, g_apps_host, APPS_PARENT, g_apps_parent, rt ? "ok" : "missing");
+    if (g_host_id[0] == -1 || g_host_id[1] == -1 || g_apps_parent == -1 || !rt) {
+        mlog("apps: menu resources not found (%s %d, %s %d, %s %d, Return %s): no Apps, no System",
+             HOSTS[0], g_host_id[0], HOSTS[1], g_host_id[1], OWN_PARENT, g_apps_parent, rt ? "ok" : "missing");
         phook_report("apps", "stock", "phoenix's menu resources not found");
         return 0;
     }
-    mlog("apps: on (%s 0x%x hosts Apps, %s 0x%x, Return \"%s\")",
-         APPS_HOST, (unsigned)g_apps_host, APPS_PARENT, (unsigned)g_apps_parent, rt);
-    phook_report("apps", "on", "Utility > Apps");
+    char names[48] = "";
+    for (int i = 0; i < g_nown; i++)
+        snprintf(names + strlen(names), sizeof names - strlen(names), "%s%s", i ? ", " : "", g_items[g_own[i].opener].text);
+    mlog("apps: on (%s 0x%x, %s 0x%x host %s; %s 0x%x, Return \"%s\")", HOSTS[0], (unsigned)g_host_id[0],
+         HOSTS[1], (unsigned)g_host_id[1], names, OWN_PARENT, (unsigned)g_apps_parent, rt);
+    phook_report("apps", "on", names);
     g_apps = 1;
     return 1;
 }
@@ -327,7 +351,7 @@ static int ext_on(void)
         return 0;
     }
     md_load(add_item, mlog);
-    apps_loaded();
+    own_loaded();
     mlog("%d item(s) loaded", g_nitems);
     {
         char d[48];
@@ -366,17 +390,17 @@ static int read_all(const char *path, char **out, size_t *len)
 }
 
 /* writes the menu file with this menu's items appended; 0 = use *dst.
- * APPS_HOST is not merged: it becomes the Apps menu, written from scratch. */
+ * A host is not merged: it becomes an own menu, written from scratch. */
 static int merge_menu(const char *path, char *dst, size_t dstn)
 {
     if (!strstr(path, "res/menu/")) return -1;
     const char *name = base_name(path);
-    int host = !strcmp(name, APPS_HOST);
-    if (host && !apps_ready()) return -1;
+    int m = !strcmp(name, HOSTS[0]) ? g_host_menu[0] : !strcmp(name, HOSTS[1]) ? g_host_menu[1] : -1, host = m >= 0;
+    const struct ext_item *own = host ? &g_items[g_own[m].opener] : NULL;
     g_npend = 0;
     for (int i = 0; i < g_nitems; i++) {
-        if (strcmp(g_items[i].menu, host ? APPS_MENU : name)) continue;
-        if (g_items[i].type == T_APPS && !apps_ready()) continue;
+        if (strcmp(g_items[i].menu, host ? own->open : name)) continue;
+        if (g_items[i].type == T_MENU && !apps_ready()) continue;
         g_pend[g_npend++] = i;
     }
     if (!g_npend) return -1;
@@ -388,19 +412,20 @@ static int merge_menu(const char *path, char *dst, size_t dstn)
         if (!end) { mlog("%s: no </menu>, left stock", name); free(src); g_npend = 0; return -1; }
     }
 
-    snprintf(dst, dstn, RUN_DIR "/%s", host ? "apps_menu.xml" : name);
+    if (host) snprintf(dst, dstn, RUN_DIR "/%s_menu.xml", own->open);
+    else snprintf(dst, dstn, RUN_DIR "/%s", name);
     char tmp[160];
     snprintf(tmp, sizeof tmp, "%s.new", dst);
     FILE *f = fopen(tmp, "we");
     if (!f) { free(src); g_npend = 0; return -1; }
-    if (host) fprintf(f, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<menu text=\"%s\">\n", APPS_TITLE);
+    if (host) fprintf(f, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<menu text=\"%s\">\n", own->text);
     else fwrite(src, 1, end - src, f);
     for (int k = 0; k < g_npend; k++) {
         const struct ext_item *it = &g_items[g_pend[k]];
         if (it->type == T_RETURN) {            /* as phoenix's own sub-menus end */
             fprintf(f, "\t<item id=\"@+id/dsomod_ext%d\" icon=\"@drawable/return_button\" "
                     "text=\"@string/ret\" focus=\"true\" type=\"choose_button\"/>\n", g_pend[k]);
-        } else if (it->type == T_APPS) {       /* as phoenix's items that open a sub-menu */
+        } else if (it->type == T_MENU) {       /* as phoenix's items that open a sub-menu */
             fprintf(f, "\t<item id=\"@+id/dsomod_ext%d\" text=\"%s\" type=\"menu_button\"/>\n",
                     g_pend[k], it->text);
         } else if (it->type == T_CHOOSE) {
@@ -431,9 +456,9 @@ void *util_xml_parser_create(const char *path)
         if (p) return p;
     }
     char merged[128];
-    /* the first build: Apps checked here (the builder has just used the
-     * resources), so its log line comes before the menu's own lines */
-    if (g_in_build && path && ext_on() && g_has_apps) apps_ready();
+    /* the first build: the own menus checked here (the builder has just used the
+     * resources), so the log line comes before the menu's own lines */
+    if (g_in_build && path && ext_on() && g_nown) apps_ready();
     if (g_in_build && path && ext_on() && g_debug) mlog("menu file %s", path);
     if (g_in_build && path && ext_on() && !merge_menu(path, merged, sizeof merged)) {
         void *p = A.xml_create(merged);
@@ -750,11 +775,11 @@ void anolis_menu_turn_page_num(void *menu, int n)
     log_page(menu);
 }
 
-/* ------------------------------------------------------------ Apps: open, return */
+/* ------------------------------------------------------------ own menus: open, return */
 typedef void (*sync_t)(void *, int);
 typedef void (*menu_open_t)(void *, int, sync_t);
 
-/* phoenix calls this after it built Apps, and again when something asks it
+/* phoenix calls this after it built an own menu, and again when something asks it
  * to show the current menu's values once more (menu_refresh_current, e.g.
  * after an SCPI command): the choice items follow their state files */
 static void apps_sync(void *activity, int resid)
@@ -762,7 +787,7 @@ static void apps_sync(void *activity, int resid)
     (void)activity; (void)resid;
     for (int i = 0; i < g_nlive; i++) {
         const struct ext_item *o = &g_items[g_live[i].idx];
-        if (o->type != T_CHOOSE || strcmp(o->menu, APPS_MENU)) continue;
+        if (o->type != T_CHOOSE || !md_own(o->menu)) continue;
         int u = md_unit(o);
         if (u < 0) continue;
         g_live[i].seen = u;
@@ -770,18 +795,26 @@ static void apps_sync(void *activity, int resid)
     }
 }
 
-/* the Apps item (to_apps) or Apps' Return: phoenix's menu_open, as its own
- * items that open a sub-menu and their Return items do */
-static int apps_go(void *activity, void *menu, int to_apps)
+/* an item that opens an own menu, or its Return: phoenix's menu_open, as its
+ * own items that open a sub-menu and their Return items do */
+static int own_go(void *activity, void *menu, const struct ext_item *it)
 {
+    int from = it->type == T_RETURN ? own_find(it->menu) : -1;
+    const char *to = it->type == T_MENU ? it->open : from >= 0 ? g_items[g_own[from].opener].menu : "";
+    int own = own_find(to);
     /* phoenix's activity holds the side menu at +4 (menu_open uses it) */
     if (g_apps != 1 || !activity || *(void **)((char *)activity + 4) != menu) {
         mlog("apps: not the side menu phoenix expects: nothing done");
         return 0;
     }
     menu_open_t open = (menu_open_t)(uintptr_t)P_MENU_OPEN;
-    mlog("apps: %s", to_apps ? "open" : "return to Utility");
-    if (to_apps) open(activity, g_apps_host, apps_sync);
+    if (it->type == T_MENU) mlog("%s: open", to);
+    else mlog("%s: return to %s", it->menu, own < 0 ? "Utility" : to);
+    if (own >= 0) {
+        g_host = md_own(it->menu) ? !g_host : 0;
+        g_host_menu[g_host] = own;
+        open(activity, g_host_id[g_host], apps_sync);
+    }
     else open(activity, g_apps_parent, (sync_t)(uintptr_t)P_UTIL_SYNC);
     return 0;
 }
@@ -794,8 +827,8 @@ static int dispatch(int s, void *activity, void *item)
 {
     for (int i = 0; i < g_nlive; i++)
         if (g_live[i].item == item && g_live[i].menu == g_slot[s].menu) {
-            int t = g_items[g_live[i].idx].type;
-            if (t == T_APPS || t == T_RETURN) return apps_go(activity, g_slot[s].menu, t == T_APPS);
+            const struct ext_item *it = &g_items[g_live[i].idx];
+            if (it->type == T_MENU || it->type == T_RETURN) return own_go(activity, g_slot[s].menu, it);
             return run_item(g_live[i].idx, item);
         }
     return g_slot[s].orig ? g_slot[s].orig(activity, item) : 0;

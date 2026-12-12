@@ -27,7 +27,7 @@ binaries and original scripts are DavidAlfa's.
 | Overclocking | dsomod menu → Overclock | the same PLL stepping procedure, ported to C, with a failsafe. The install removes the old `S99overclock.sh`; the two must not run together. | — |
 | Backup_Builder (backup part) | backup package, dsomod menu → Tools | full system backup to USB | — |
 | Backup_Builder (restore part) | restore package, dsomod menu → Tools ([RESTORE.md](RESTORE.md)) | settings, calibration files, EEPROM, `/dso`, kernel from a backup. dsomod's own code: it plans first, saves the present state, and takes calibration and EEPROM data only from a backup of the same scope. No FPGA or model restore. | — |
-| Generator_Calibration (`calibrate_gen`) | gencal package, Utility → Gen Cal ([GENCAL.md](GENCAL.md)) | the same procedure, formula and data layout, in dsomod's own code. It saves the present values first, checks its inputs, and writes the EEPROM one byte at a time. | — |
+| Generator_Calibration (`calibrate_gen`) | gencal package, Utility → System → Gen Cal ([GENCAL.md](GENCAL.md)) | the same procedure, formula and data layout, in dsomod's own code. It saves the present values first, checks its inputs, and writes the EEPROM one byte at a time. | — |
 
 ## Not included, and why
 

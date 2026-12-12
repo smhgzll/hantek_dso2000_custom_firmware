@@ -7,6 +7,13 @@ for f in dsomod.conf oc.conf; do
     cp /usr/share/dsomod/defaults/$f /etc/dsomod/$f.new && sync && mv -f /etc/dsomod/$f.new /etc/dsomod/$f
   fi
 done
+# up to 0.10 leaving the dsomod menu always rebooted, and that was in the file by
+# default: it becomes auto, once (the old comment line goes with it)
+if grep -q '^# ---- what to do when leaving the menu: reboot | restart' /etc/dsomod/dsomod.conf 2>/dev/null; then
+  sed -e 's/^# ---- what to do when leaving the menu: reboot | restart.*/# ---- leaving the dsomod menu: auto | reboot | restart (never a reboot) ----/' \
+      -e 's/^EXIT_ACTION=reboot$/EXIT_ACTION=auto/' /etc/dsomod/dsomod.conf > /etc/dsomod/dsomod.conf.new \
+    && sync && [ -s /etc/dsomod/dsomod.conf.new ] && mv -f /etc/dsomod/dsomod.conf.new /etc/dsomod/dsomod.conf
+fi
 chmod +x /usr/bin/dsomod /usr/sbin/dsomod-boot /usr/share/dsomod/*.sh /etc/init.d/S97dsomod.sh \
          /etc/init.d/S04dsomod-boot.sh 2>/dev/null
 # the community overclock mod uses the same registers - never run both

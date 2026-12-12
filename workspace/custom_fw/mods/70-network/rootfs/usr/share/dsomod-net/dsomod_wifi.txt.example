@@ -54,8 +54,8 @@ WEB=1
 # The clock is set from the network (NTP) soon after the connection is up and
 # then every 6 hours; NTP=0 turns that off. The server: NTP_SERVER, else the one
 # your router names, else time.cloudflare.com. The scope's clock holds local
-# time, so give your time zone, here, in Utility > Zone East/West or on the web page:
-# an offset (+03:00, -05:00) or a POSIX TZ string with summer time, e.g.
+# time, so give your time zone, here, in Utility > System > Zone East/West or on
+# the web page: an offset (+03:00, -05:00) or a POSIX TZ string with summer time, e.g.
 # Central Europe CET-1CEST,M3.5.0,M10.5.0/3, UK GMT0BST,M3.5.0/1,M10.5.0,
 # US Eastern EST5EDT,M3.2.0,M11.1.0. Names like Europe/Berlin do not work.
 # Without TIMEZONE the clock is set to UTC.

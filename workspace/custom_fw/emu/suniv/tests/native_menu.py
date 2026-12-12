@@ -10,13 +10,13 @@ checks). Run inside the container, from custom_fw/emu:
 
 What it does, through the emulated front panel only:
   1. restarts phoenix with NATIVE_MENU_DEBUG=1 and checks that the items were
-     loaded and bound to the Utility menu
-  2. presses each Utility item of 60-dsomod / 70-network except "dsomod"
-     (that one stops phoenix): the command must run (exit 0 in the log)
+     loaded and that Utility got its two, Apps and System
+  2. presses each button of Utility > System except "dsomod Menu" (that one
+     stops phoenix): the command must run (exit 0 in the log)
   3. Network Off/On: network.conf ENABLED must follow, and is put back
   4. phoenix's own Pass/Fail sub-menu must still open
   5. NATIVE_MENU=0: the Utility menu must stay stock
-Settings are put back at the end. Exit status: number of failed checks.
+The Apps menu has its own test, apps_menu.py. Settings are put back at the end. Exit status: number of failed checks.
 """
 import os, re, sys, time
 
@@ -25,6 +25,7 @@ import sunivctl as S   # noqa: E402
 
 PER_PAGE = 5            # side menu buttons F1..F5
 LOG = '/tmp/dsomod-menuext/log'
+HOST = 'dmm_menu.xml'   # menuext.c HOSTS[0]: what System is built in place of
 FAILS = []
 
 
@@ -62,8 +63,8 @@ def restart_phoenix(c):
     time.sleep(25)                      # until phoenix reacts to keys
 
 
-def utility_items(c):
-    """[(text, type)] of the Utility items, in load order"""
+def menu_items(c, menu):
+    """[(text, type)] of a menu's items, in load order"""
     out = sh(c, 'cat /usr/share/dsomod/menu.d/*.menu /etc/dsomod/menu.d/*.menu 2>/dev/null')
     items, cur = [], None
     for line in out.splitlines():
@@ -78,14 +79,14 @@ def utility_items(c):
     if cur:
         items.append(cur)
     return [(i['text'], i.get('type', 'button')) for i in items
-            if i.get('menu') == 'utility_menu.xml' and 'feature' not in i]
+            if i.get('menu') == menu and 'feature' not in i]
 
 
-def current_page(lg):
-    """page shown after the last Utility build (the shim logs "page N" with
+def current_page(lg, built='utility_menu.xml'):
+    """page shown after the last Utility (or System) build (the shim logs "page N" with
     NATIVE_MENU_DEBUG=1 after the page key and anolis_menu_turn_page_num;
     a fresh build starts on page 0)"""
-    i = lg.rfind('utility_menu.xml')
+    i = lg.rfind(built)
     pages = re.findall(r'^page (\d+)$', lg[i:] if i >= 0 else lg, re.M)
     return int(pages[-1]) if pages else 0
 
@@ -103,20 +104,32 @@ def open_utility(c):
     return False
 
 
-def press_item(c, number, nitems, times=1):
+def press_item(c, number, nitems, times=1, built='utility_menu.xml'):
     """rebuild Utility, go to the page of item `number`, press its button;
-    returns False if the page could not be confirmed"""
-    if not open_utility(c):
+    returns False if the page could not be confirmed. With built=HOST the
+    menu shown now (System) is the one whose item is pressed"""
+    if built != HOST and not open_utility(c):
         return False
     npages = (nitems + PER_PAGE - 1) // PER_PAGE
     target, slot = (number - 1) // PER_PAGE, (number - 1) % PER_PAGE + 1
-    steps = (target - current_page(log(c))) % npages
+    steps = (target - current_page(log(c), built)) % npages
     if steps:
         key(' '.join(['page wait1500'] * steps))
-    if current_page(log(c)) != target:
+    if current_page(log(c), built) != target:
         return False
     key(' '.join(['f%d wait1500' % slot] * times))
     return True
+
+
+def press_system(c, number, nsys, sys_pos, nutil):
+    """Utility > System, then its item `number`"""
+    for _ in range(3):
+        n0 = log(c).count('system: open')
+        if press_item(c, sys_pos, nutil) and \
+                wait_for(c, lambda lg: lg.count('system: open') > n0 and HOST in lg[lg.rfind('system: open'):], 5):
+            time.sleep(1)
+            return press_item(c, number, nsys, built=HOST)
+    return False
 
 
 def wait_for(c, cond, timeout):
@@ -162,10 +175,14 @@ def main():
 
 def run(c):
     restart_phoenix(c)
-    items = utility_items(c)
+    util, items = menu_items(c, 'utility_menu.xml'), menu_items(c, 'system')
     lg = log(c)
     m = re.search(r'(\d+) item\(s\) loaded', lg)
     check('items loaded', m and int(m.group(1)) >= len(items) > 0, m.group(0) if m else lg[-200:])
+    names = [t for t, _ in util]
+    check('Utility gets a page or less', 'System' in names and len(names) <= 2, ', '.join(names))
+    if 'System' not in names:
+        return
 
     key('menu wait1500 display wait1500 utility wait2000')
     lg = log(c)
@@ -176,11 +193,12 @@ def run(c):
     nitems, first = int(m.group(1)), int(m.group(2))
     check('stock items keep their numbers', first == 9, 'first dsomod item = %d' % first)
 
-    for n, (text, typ) in enumerate(items):
-        if text == 'dsomod' or typ != 'button':
-            continue                        # "dsomod" stops phoenix
+    sys_pos, nsys = first + names.index('System'), len(items) + 1      # + Return
+    for n, (text, typ) in enumerate(items, 1):
+        if text == 'dsomod Menu' or typ != 'button':
+            continue                        # that one stops phoenix
         before = log(c).count('/ %s:' % text)
-        if not press_item(c, first + n, nitems):
+        if not press_system(c, n, nsys, sys_pos, nitems):
             check('button "%s": page found' % text, False)
             continue
         time.sleep(1)
@@ -192,7 +210,7 @@ def run(c):
     names = [t for t, _ in items]
     has_conf = 'ENABLED' in sh(c, 'cat /etc/dsomod/network.conf 2>/dev/null')
     if 'Network' in names and has_conf:
-        n = first + names.index('Network')
+        n = 1 + names.index('Network')
         fkey = 'f%d wait500' % ((n - 1) % PER_PAGE + 1)
         def enabled():
             # the line only: the console's echo of a wrapped command line can
@@ -203,7 +221,7 @@ def run(c):
         # a press on a choice that is not selected only selects it (as with
         # phoenix's own); the next press changes it
         runs = log(c).count('/ Network =')
-        if not press_item(c, n, nitems):
+        if not press_system(c, n, nsys, sys_pos, nitems):
             check('Network choice: page found', False)
             return
         if wait_for(c, lambda lg: lg.count('/ Network =') > runs, 3):

@@ -514,6 +514,10 @@ static void screen_colors(ui_t *u);
 
 /* Back USB port: the serial console OR network next to USBTMC, never both
  * (USB endpoints; usbport.c). Each choice runs "dsomod usbport". */
+/* something was changed that the scope reads at power-on only: leaving the menu
+ * reboots then, see cmd_menu() */
+static int g_need_reboot;
+
 static void screen_usbport(ui_t *u)
 {
     static const char *mode[] = { "console", "ecm", "rndis", "usbtmc" };
@@ -548,10 +552,11 @@ static void screen_usbport(ui_t *u)
         char cmd[96];
         snprintf(cmd, sizeof cmd, "/usr/bin/dsomod usbport %s 2>&1", mode[r]);
         run_cmd(u, "Back USB port", cmd);
+        g_need_reboot = 1;                        /* set up at boot (usbport.c) */
     }
 }
 
-/* Experimental: the phase 7 features (features.c), off until turned on here,
+/* Features: those of features.c (phase 7, the spectrum analyzer), on or off here,
  * with "dsomod feature" or on the web page. phoenix starts again when the
  * dsomod menu closes and then shows or hides their menu items. */
 static void feat_where(ui_t *u, void *ctx)
@@ -560,7 +565,7 @@ static void feat_where(ui_t *u, void *ctx)
     if (i < 0 || i >= g_nfeatures) return;
     int y = below_list(u, g_nfeatures + 1) + 4;
     T(u, 20, y, g_features[i].where, C_DIM, 1);
-    T(u, 20, y + 2 * FONT_H, "Experimental: tested in the emulator only (docs/EXPERIMENTAL.md).", C_DIM, 1);
+    T(u, 20, y + 2 * FONT_H, "Tested in the emulator only (docs/EXPERIMENTAL.md).", C_DIM, 1);
 }
 
 static void screen_features(ui_t *u)
@@ -577,7 +582,7 @@ static void screen_features(ui_t *u)
             it[i].vcolor = on ? C_OK : C_DIM;
         }
         it[n].label = "Back";
-        int r = list(u, "Experimental", it, n + 1, &sel, NULL, feat_where, &sel, 0);
+        int r = list(u, "Features", it, n + 1, &sel, NULL, feat_where, &sel, 0);
         if (r == -2) continue;
         if (r < 0 || r == n) return;
         feature_set(g_features[r].name, !feature_on(g_features[r].name));
@@ -668,7 +673,7 @@ static void screen_plugin_install(ui_t *u)
 static void screen_plugins(ui_t *u)
 {
     if (!feature_on("PLUGINS")) {
-        say(u, "Plugins", "The experimental feature Plugins is off: turn it on in Tools > Experimental first.");
+        say(u, "Plugins", "The experimental feature Plugins is off: turn it on in Tools > Features first.");
         return;
     }
     int sel = 0;
@@ -716,7 +721,7 @@ static void screen_tools(ui_t *u)
             { "Back USB port" },
             { "Reset scope UI settings" },
             { "Display colors" },
-            { "Experimental" },
+            { "Features" },
             { "Plugins" },
             { "Boot report" },
             { "Reboot" },
@@ -780,7 +785,7 @@ static void screen_tools(ui_t *u)
                 want[strcspn(want, "\r\n")] = 0;
                 snprintf(q, sizeof q, "Restore now:\n%.60s\nThe present state is saved\nto the USB drive first.", want);
                 if (confirm(u, "Restore", q))
-                    run_cmd(u, "Restore", "sh " SHARE_DIR "/restore.sh apply 2>&1");
+                    { run_cmd(u, "Restore", "sh " SHARE_DIR "/restore.sh apply 2>&1"); g_need_reboot = 1; }
             }
             break;
         case 3:
@@ -1109,12 +1114,15 @@ int cmd_menu(int argc, char **argv)
     klog("menu opened");
 
     int sel = 0;
-    const char *exit_action = conf_get(&u.cf, "EXIT_ACTION", "reboot");
+    /* EXIT_ACTION: auto (also anything else), reboot, restart (never a reboot) */
+    const char *exit_action = conf_get(&u.cf, "EXIT_ACTION", "auto");
+    int always = !strcmp(exit_action, "reboot"), never = !strcmp(exit_action, "restart");
     while (!g_quit) {
+        int boot = always || (g_need_reboot && !never);
         item_t it[] = {
             { "Overclock" }, { "Tools" }, { "Network" }, { "System info" }, { "Exit" },
         };
-        snprintf(it[4].value, sizeof it[4].value, no_stop ? "" : (!strcmp(exit_action, "restart") ? "restart scope" : "reboot"));
+        snprintf(it[4].value, sizeof it[4].value, no_stop ? "" : boot ? "reboot" : "to the scope");
         it[4].vcolor = C_DIM;
         int r = list(&u, "dsomod", it, 5, &sel, NULL, NULL, NULL, 0);
         if (r == 0) screen_overclock(&u);
@@ -1123,13 +1131,14 @@ int cmd_menu(int argc, char **argv)
         else if (r == 3) screen_info(&u);
         else if (r == 4 || r == -1) break;
     }
-    splash_draw(&u.fb, no_stop ? "" : !strcmp(exit_action, "restart") ? "Starting the oscilloscope\xe2\x80\xa6" : "Restarting\xe2\x80\xa6");
+    int boot = always || (g_need_reboot && !never);
+    splash_draw(&u.fb, no_stop ? "" : !boot ? "Starting the oscilloscope\xe2\x80\xa6" : "Restarting\xe2\x80\xa6");
     fb_flush(&u.fb);
     input_close(&u.in);
     fb_close(&u.fb);
     klog("menu closed");
     if (!no_stop) {
-        if (!strcmp(exit_action, "restart")) phoenix_start();
+        if (!boot) phoenix_start();
         else { sync(); system("reboot"); }
     }
     return 0;
@@ -1236,7 +1245,7 @@ int cmd_watch(int argc, char **argv)
                 ph_was = ph;
             }
             if (down && now - down >= hold) { launch = 1; klog("hotkey held"); }
-            if (file_exists(MENU_REQUEST)) {  /* phoenix's Utility > dsomod (native.c) */
+            if (file_exists(MENU_REQUEST)) {  /* phoenix's System > dsomod (native.c) */
                 unlink(MENU_REQUEST);
                 launch = 1; klog("menu asked for from phoenix");
             }

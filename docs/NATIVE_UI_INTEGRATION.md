@@ -36,19 +36,22 @@ there yet, or that only shows "not implemented", is not allowed.
 
 | Menu | Item | Kind | What it does | Comes with |
 |---|---|---|---|---|
-| Utility (page 2) | `Apps` | sub-menu | opens the [Apps menu](#the-apps-menu): the spectrum screens, Logic Analyzer, Bode Plot, Harmonics, Curve Tracer, Segments, Logger, Log Every, Quick Save and dsomod in one side menu; phoenix keeps running | 60-dsomod |
-| Utility (page 2) | `dsomod` | button | opens the dsomod menu (phoenix stops; on exit the scope reboots or phoenix starts again) | 60-dsomod |
-| Utility (page 3) | `USB Devices` | button | lists the USB devices on the front port, in one line, and counts USB errors in the kernel log | 60-dsomod |
-| Utility (page 3) | `Flash Health` | button | NAND bad blocks, ECC errors since boot, highest erase count | 60-dsomod |
-| Utility (page 3) | `Gen Cal` | button | the signal generator's calibration coefficients and whether the file and the EEPROM agree; only reads ([GENCAL.md](GENCAL.md)) | 60-dsomod |
-| Utility (page 3) | `Cal Info` | button | the channels' calibration: when Self Cal was stored, whether it is still the shipped default, whether the gains equal the EEPROM's; only reads ([CALIBRATION.md](CALIBRATION.md#dsomod-cal)) | 60-dsomod |
-| Utility (page 3) | `Network` | choice Off/On | turns the network service off or on (`dsomod-net disable/enable`) | 70-network |
-| Utility (page 4) | `Net Info` | button | network state, address, web page, SSH, in one line | 70-network |
-| Utility (page 4) | `Hook Report` | button | how many of dsomod's hooks in phoenix are on, and the first one left stock, in one line; the whole report is in the dsomod menu → Tools → Boot report ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#check-list-and-boot-report)) | 60-dsomod |
-| Utility (page 3) | `Zone East`, `Zone West` | choice `-` and 15 or 14 offsets | the clock's time zone; the message gives the new time. `-`: the zone is in the other list, not set, or a summer time rule ([CLOCK.md](CLOCK.md#time-zone)) | 60-dsomod |
-| Utility (page 4) | `Time Sync` | button | sets the clock from the time server now, also with `NTP=0`; a second message gives the result. Needs a WiFi or wired connection; otherwise it says what is missing ([CLOCK.md](CLOCK.md#time-server)) | 70-network |
-| Utility (page 5) | `MQTT` | choice Off/On | the MQTT client on or off, while the experimental feature `MQTT` is on ([MQTT.md](MQTT.md)) | 70-network |
-| Utility (page 5) | `MQTT Info` | button | connected or not, the broker, messages sent, or the last error, in one line | 70-network |
+| Utility (page 2) | `Apps` | menu | opens the [Apps menu](#the-apps-spectrum-and-system-menus): Spectrum, Logic Analyzer, Bode Plot, Harmonics, Curve Tracer, Segments, Logger, Log Every, Quick Save; phoenix keeps running | 60-dsomod |
+| Utility (page 2) | `System` | menu | opens the [System menu](#the-apps-spectrum-and-system-menus): the items below, the scope itself rather than its measurements | 60-dsomod |
+| Utility → System | `dsomod Menu` | button | opens the dsomod menu (phoenix stops, and starts again when the menu is left; a reboot only after a change that needs one, `EXIT_ACTION` in `dsomod.conf`) | 60-dsomod |
+| Utility → System | `Network` | choice Off/On | turns the network service off or on (`dsomod-net disable/enable`) | 70-network |
+| Utility → System | `Net Info` | button | network state, address, web page, SSH, in one line | 70-network |
+| Utility → System | `Time Sync` | button | sets the clock from the time server now, also with `NTP=0`; a second message gives the result. Needs a WiFi or wired connection; otherwise it says what is missing ([CLOCK.md](CLOCK.md#time-server)) | 70-network |
+| Utility → System | `Zone East`, `Zone West` | choice `-` and 15 or 14 offsets | the clock's time zone; the message gives the new time. `-`: the zone is in the other list, not set, or a summer time rule ([CLOCK.md](CLOCK.md#time-zone)) | 60-dsomod |
+| Utility → System | `USB Devices` | button | lists the USB devices on the front port, in one line, and counts USB errors in the kernel log | 60-dsomod |
+| Utility → System | `Flash Health` | button | NAND bad blocks, ECC errors since boot, highest erase count | 60-dsomod |
+| Utility → System | `Cal Info` | button | the channels' calibration: when Self Cal was stored, whether it is still the shipped default, whether the gains equal the EEPROM's; only reads ([CALIBRATION.md](CALIBRATION.md#dsomod-cal)) | 60-dsomod |
+| Utility → System | `Gen Cal` | button | the signal generator's calibration coefficients and whether the file and the EEPROM agree; only reads ([GENCAL.md](GENCAL.md)) | 60-dsomod |
+| Utility → System | `SCPI Password` | choice Off/Web Login/Own | who may use SCPI over the network ([SECURITY.md](SECURITY.md#scpi-over-tcp-password)) | 60-dsomod |
+| Utility → System | `Hook Report` | button | how many of dsomod's hooks in phoenix are on, and the first one left stock, in one line; the whole report is in the dsomod menu → Tools → Boot report ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#check-list-and-boot-report)) | 60-dsomod |
+| Utility → System | `Renderer` | choice Theme/dsomod/Stock | who draws traces, text and cards: dsomod's engine or phoenix, live ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md)) | 60-dsomod |
+| Utility → System | `MQTT` | choice Off/On | the MQTT client on or off, while the experimental feature `MQTT` is on ([MQTT.md](MQTT.md)) | 70-network |
+| Utility → System | `MQTT Info` | button | connected or not, the broker, messages sent, or the last error, in one line | 70-network |
 | Trigger, type Edge (page 2) | `On V/div` | choice Fix Band/Keep Volts/Stock | the edge level and its band when the source channel's V/div changes: Fix Band writes the band for the new step (the default), Keep Volts also brings back a level the knob had to hold at the edge of the screen ([TRIGGER.md](TRIGGER.md#on-vdiv-dsomod)) | 60-dsomod |
 | Trigger, type Edge (page 2) | `Auto Level` | choice Off/On | in Auto mode, when nothing triggers and the level misses the signal, the level goes to the signal's middle ([TRIGGER.md](TRIGGER.md#auto-level)) |
 | Trigger, type Edge (page 2) | `Sensitivity` | choice Normal/High/Noise Rej. | phoenix's band around the edge level, half of it or twice it ([TRIGGER.md](TRIGGER.md#sensitivity)) |
@@ -62,17 +65,16 @@ there yet, or that only shows "not implemented", is not allowed.
 | Wave Gen (page 3) | `CH1 to Arb` | button | one period of CH1 into the slot; the generator's frequency, amplitude and offset follow CH1 | 60-dsomod |
 | Wave Gen (page 3) | `USB to Arb` | button | `arbN.csv` from the USB stick into the slot | 60-dsomod |
 | Wave Gen (page 3) | `Bode Range` | choice 100-100k, 10-10k, 1k-1M, 10-1M | the Bode sweep's frequencies (Hz) | 60-dsomod |
+| Math (page 2; with operator FFT page 3) | `Spectrum` | choice Off/Spectrum/Waterfall/Density/Time/Peaks/Markers/Track Gen/EMI/VSA | opens that screen of the [spectrum analyzer](SPECTRUM_ARCHITECTURE.md), on CH1 if it was off; its settings are in Apps → Spectrum | 60-dsomod |
 | Math (page 2) | `Harmonics` | choice Off/CH1/CH2 | THD, THD+N and the harmonics 2–10 of a channel, live in a box at the top left of the wave area ([HARMONICS.md](HARMONICS.md)) | 60-dsomod |
 | Math with operator FFT (page 3) | `Harmonics` | choice Off/CH1/CH2 | the same item and setting: with FFT, phoenix uses another menu file | 60-dsomod |
 | Display (page 2) | `Theme` | choice Stock and 9 themes | picks the display theme; phoenix restarts (about 10 s) ([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md)) | 60-dsomod |
 | Display (page 2) | `Wave Look` | choice Theme/Classic/Soft/Glow/Phosphor | how traces are drawn, live | 60-dsomod |
 | Display (page 2) | `Grid Style` | choice Theme, Stock and 8 styles | the graticule, live | 60-dsomod |
 | Display (page 2) | `Effects` | choice Balanced/Fast/Quality | how much drawing time the trace effects may take ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) | 60-dsomod |
-| Display (page 3) | `Renderer` | choice Theme/dsomod/Stock | who draws traces, text and cards: dsomod's engine or phoenix, live ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md)) | 60-dsomod |
 
-phoenix's own Utility items keep their places on page 1 and page 2; Apps and dsomod fill
-page 2, and with an experimental feature on (Ext Module) the items after it move one place
-on. Save/Recall has two
+phoenix's own eight Utility items keep their places; Apps and System fill page 2, so
+Utility has two pages whatever is installed. Save/Recall has two
 items of its own (Save, Recall); Quick Save is the third. phoenix's Decode menu has one
 menu file per decode type (`trig_decode_uart_menu.xml`, `_lin_`, `_can_`, `_spi_`,
 `_iic_`), so Logic Analyzer is listed five times in `60-dsomod.menu`; it is the last item
@@ -81,10 +83,10 @@ All Measure, Settings, Gate); Logger and Log Every fill its second page. phoenix
 Gen menu has eight (Wave, Frequency, Amplitude, Offset, Recall; Duty, Impedance,
 Modulation); Bode Plot is the last item of its second page. The third page holds Arb Slot,
 Arb Shape, CH1 to Arb, USB to Arb and Bode Range. Wave Gen opens on the page it was left on. phoenix's Math menu has five items
-(Operator, Source 1, Source 2, Offset, Scale), so Harmonics is alone on page 2. With the
+(Operator, Source 1, Source 2, Offset, Scale), so Harmonics and Spectrum are on page 2. With the
 FFT operator, phoenix shows another menu file with ten items (Operator, Source, Center,
-Span, Ref Level; Scale, Vertical Units, Window, Show-Only, AutoScale), and Harmonics is
-alone on its page 3. Both Harmonics items read and write the same state file, so they
+Span, Ref Level; Scale, Vertical Units, Window, Show-Only, AutoScale), and they are
+on its page 3. Both Harmonics items read and write the same state file, so they
 always show the same setting.
 
 The items of the experimental features (Save WAV, Segments, Curve Tracer, Ext Module,
@@ -105,51 +107,60 @@ The file name does not always say which key opens it. Seen in the emulator:
 | Decode | `trig_decode_<type>_menu.xml`, one per decode type |
 | Wave Gen | `dds_menu.xml` |
 | Math | `math_menu.xml` (operators + − × ÷); `math_fft_menu.xml` when the operator is FFT |
-| Utility → Apps | `dmm_menu.xml`, which dsomod serves as its Apps menu (`/tmp/dsomod-menuext/apps_menu.xml`); use `menu = apps` |
+| Utility → Apps, System; Apps → Spectrum | menus of dsomod's own in place of two that phoenix never opens ([below](#how-the-own-menus-work)); use `menu = apps`, `system` or `spectrum` |
 
 `NATIVE_MENU_DEBUG=1` logs each menu file phoenix opens; check there before adding an item
 to a menu that is not in this table.
 
-## The Apps menu
+## The Apps, Spectrum and System menus
 
-`Utility → Apps` (page 2) opens a side menu of dsomod's own. It looks and works like
-phoenix's sub-menus (Pass/Fail, Calibrate): F1 to F5 press the items, F6 turns the page,
-the theme draws it like any other menu, and phoenix keeps running behind it. Its last item
-is phoenix's own Return item (the return arrow), which goes back to Utility.
+Utility's page 2 ends with **Apps** (instruments) and **System** (the scope itself). Each
+opens a side menu of dsomod's own, and Apps → **Spectrum** opens one more. They look and
+work like phoenix's sub-menus (Pass/Fail, Calibrate): F1 to F5 press the items, F6 turns the
+page, the theme draws them like any other menu, and phoenix keeps running behind them. The
+last item is phoenix's own Return (the return arrow), which goes back to the menu before.
 
-The menu starts with the [experimental features](EXPERIMENTAL.md) that are on (their
-items are missing while they are off), so the page of an item depends on them:
+**Apps:**
 
 | Item | Kind | Same as |
 |---|---|---|
-| `Spec Screen` (`SPECTRUM`) | choice Off/Spectrum/Waterfall/Density/Time/Peaks/Markers/Track Gen/EMI/VSA | Math → Spec Screen: opens that screen of the spectrum analyzer in one step |
-| `Spectrum` (`SPECTRUM`) | choice Off/CH1/CH2/Both | Math → Spectrum: the analyzer's input |
+| `Spectrum` | menu | opens the Spectrum menu |
 | `Logic Analyzer` | button | Decode → Logic Analyzer: opens the analyzer screen (phoenix stops while it is open) |
-| `Bode Plot` | choice Off/On | Wave Gen → Bode Plot (D models) |
+| `Bode Plot` (D models) | choice Off/On | Wave Gen → Bode Plot |
 | `Harmonics` | choice Off/CH1/CH2 | Math → Harmonics |
-| `Curve Tracer` (`CURVE`) | choice Off/On | Wave Gen → Curve Tracer (D models) |
+| `Curve Tracer` (`CURVE`, D models) | choice Off/On | Wave Gen → Curve Tracer |
 | `Segments` (`SEGMENTS`) | choice Off/10/50/100/500 | Acquire → Segments |
 | `Logger` | choice Off/On | Measure → Logger |
 | `Log Every` | choice 1 s … 60 s | Measure → Log Every |
 | `Quick Save` | button | Save/Recall → Quick Save |
-| `dsomod` | button | Utility → dsomod (phoenix stops) |
-| Return | phoenix's Return | back to Utility, on the page that has Apps |
 
-Each item runs the same command with the same state file as the item in the other menu, so
-both always show the same setting (Harmonics set to CH1 here shows CH1 in Math too). The
-items in the other menus stay where they are.
+The items with a feature's name in brackets belong to an [experimental
+feature](EXPERIMENTAL.md) and are missing while it is off; those of the D models are
+missing on a C model. Each item runs the same command with the same state file as the
+item in the other menu, so both always show the same setting. The items in the other menus
+stay where they are.
 
-Tested in the emulator only, not yet on a real scope. `apps_menu.py` (below) opens Apps,
-runs Quick Save, Log Every and Harmonics, goes back with Return and leaves Apps with
-phoenix's menu keys. By hand: Logic Analyzer opened its screen (phoenix came back after
-MENU), Bode Plot started a sweep and was switched off again, and Logger without a USB
-stick said "Logger: no USB stick".
+**Spectrum** has every setting of the [spectrum analyzer](SPECTRUM_ARCHITECTURE.md#menus) in
+one place: Screen, Input, RBW, Window, Average; Measure, Peak, Next Peak, Unit, Source;
+Palette, Persist, Persist Inf, Auto Scale; TG Sweep, TG Thru, TG Stop (D models); Save CSV,
+Save SigMF.
+Until 2026-12-13 these were spread over Math, Acquire, Measure, Display, Wave Gen and
+Save/Recall, each with "Spec" in its name.
 
-### Adding an item to Apps
+**System** has dsomod Menu, Network, Net Info, Time Sync, Zone East, Zone West, USB Devices,
+Flash Health, Cal Info, Gen Cal (D models), SCPI Password, Hook Report and Renderer, and with their
+features on Ext Module, Unsigned Plugins, MQTT and MQTT Info. Until 2026-12-13 they were
+in Utility itself, on its pages 2 to 5.
 
-Any `.menu` file can add one: `menu = apps` instead of a menu file name. The items appear in
-load order (file name order, `/usr/share/dsomod/menu.d` first), before Return. The rest of
-the format is the same:
+Tested in the emulator only, not yet on a real scope: `apps_menu.py` (opens Apps and
+Spectrum, runs Quick Save, Log Every and Harmonics, goes back with Return and leaves Apps
+with phoenix's menu keys) and `native_menu.py` (presses System's buttons and Network).
+
+### Adding an item, or a menu
+
+Any `.menu` file can add an item to one of them: `menu = apps`, `system` or `spectrum`
+instead of a menu file name. The items appear in load order (file name order,
+`/usr/share/dsomod/menu.d` first), before Return. The rest of the format is the same:
 
 ```text
 item
@@ -159,52 +170,58 @@ text = My Tool
 exec = /usr/bin/my-tool --start
 ```
 
-Return is not listed in any file; `menuext.c` always adds it last. Five items fit on a
-page.
-An item with `feature = NAME` is in Apps only while that feature is on.
+Put tools in Apps and settings in System rather than in `utility_menu.xml`, so Utility
+stays at two pages. Five items fit on a page. An item with `feature = NAME` is there only
+while that feature is on.
 
-The item that opens Apps has `type = apps`:
+A new menu needs an item that opens it, `type = menu` with its name in `open`:
 
 ```text
 item
-menu = utility_menu.xml
-type = apps
-text = Apps
+menu = apps
+type = menu
+text = My Tools
+open = mytools
 ```
 
-It has no `exec`. It is only accepted in `utility_menu.xml`, because Return goes back to
-Utility.
+`text` is also the menu's title. Its items have `menu = mytools` (a to z, 0 to 9 and `-`,
+up to 15 characters). Such an item is accepted in `utility_menu.xml` and in the own menus,
+because Return must know the way back. Return is not listed in any file; `menuext.c` adds
+it. A menu without items is not shown. Up to 8 own menus. `type = apps` is the older way to
+write `type = menu` with `open = apps`.
 
-### How Apps works
+### How the own menus work
 
-* **Where it lives.** phoenix builds side menus from resource ids. Apps uses the id of
-  `dmm_menu.xml`, a menu file that phoenix 20250418 never opens: no phoenix function
-  reads its id, and the stock file is not even well-formed XML (an `<item>` is not
-  closed), so phoenix could not build it. When the builder opens that file,
-  `util_xml_parser_create` serves `/tmp/dsomod-menuext/apps_menu.xml`, written from the
-  `menu = apps` items, with `<menu text="Apps">` as its title. The stock file is not read
-  or changed. The ids of `dmm_menu.xml` and `utility_menu.xml` are found with libanolis's
-  `anolis_res_default_get_res_id_by_str(res, "@menu/NAME")` and checked back with
-  `anolis_res_default_get_menu_name`.
+* **Where they live.** phoenix builds side menus from resource ids. The own menus use the
+  ids of `dmm_menu.xml` and `recorder_wave_setting_menu.xml`, two menu files that phoenix
+  20250418 never opens: they belong to a multimeter and a recorder that these scopes do not
+  have, and no phoenix function reads their ids. When the builder opens such a file,
+  `util_xml_parser_create` serves `/tmp/dsomod-menuext/NAME_menu.xml`, written from the
+  `menu = NAME` items. The stock files are not read or changed, and phoenix would get them
+  if it ever asked by itself before an own menu was opened. The ids are found with
+  libanolis's `anolis_res_default_get_res_id_by_str(res, "@menu/NAME")` and checked back
+  with `anolis_res_default_get_menu_name`.
+* **Why two.** `menu_open` does not build a menu again when its id is the one shown
+  already. An own menu opened from an own menu, and its Return, take the other id.
 * **Opening and Return.** phoenix keeps the id of the menu it shows, and its menu keys use
   it: the Utility key builds Utility again only when the menu shown is not Utility. A menu
   rebuilt with libanolis functions alone would leave that id at Utility's, so the Utility
-  key would keep showing Apps and run Utility's value sync on Apps' items. So Apps and
+  key would keep showing Apps and run Utility's value sync on Apps' items. So opening and
   Return go through phoenix's own `menu_open(activity, menu id, sync)` (`0x41e8c`), the
-  function phoenix's own sub-menus use. Apps passes a dsomod sync function (it sets the
-  choice items from their state files; phoenix calls it after the build and whenever it
-  refreshes the shown menu). Return passes Utility's id and phoenix's Utility sync
-  (`0x6ca50`), as phoenix's Return items in Utility's sub-menus do, so Language, Sound and
-  the other values are right again. Return has phoenix's label (`@string/ret`), so
+  function phoenix's own sub-menus use. An own menu passes a dsomod sync function (it sets
+  the choice items from their state files; phoenix calls it after the build and whenever it
+  refreshes the shown menu). Return to Utility passes Utility's id and phoenix's Utility
+  sync (`0x6ca50`), as phoenix's Return items in Utility's sub-menus do, so Language, Sound
+  and the other values are right again. Return has phoenix's label (`@string/ret`), so
   `menu_open` puts Utility back on the page it was left on, as after phoenix's own Return
   items.
 * **Checks.** These are the only two phoenix addresses that `menuext.c` calls. Before the
   first use, an FNV-1a hash of each whole function (396 and 1776 bytes, code and literal
   pool) is compared with phoenix 20250418's. If either differs, or a resource or libanolis
-  function is missing, the log says why ("apps: ... no Apps menu") and the Apps item is
-  not added; the other items are not affected. The activity passed to `menu_open` must hold
-  the side menu that the item is in.
-* **Keys while Apps is shown.** phoenix's menu keys work as from any of its sub-menus:
+  function is missing, the log says why ("apps: ... no Apps, no System") and the items that
+  open own menus are not added; the other items are not affected. The activity passed to
+  `menu_open` must hold the side menu that the item is in.
+* **Keys while one is shown.** phoenix's menu keys work as from any of its sub-menus:
   Utility builds Utility, Measure builds Measure, and so on. The side menu hides itself
   after 15 s without a key, like the others.
 
@@ -249,7 +266,7 @@ name in an `LD_PRELOAD` library (`nograb.so`) runs in between.
 
 Only exported libanolis functions are used, found by name in libanolis's symbol table. No
 fixed phoenix addresses are involved, so a different phoenix build is not patched blindly.
-The one exception is opening and leaving the [Apps menu](#how-apps-works), which calls two
+The one exception is opening and leaving [the own menus](#how-the-own-menus-work), which calls two
 phoenix functions after checking their code. The checks and fallbacks are listed under
 "Safety" below.
 
@@ -269,25 +286,30 @@ starts. Run `dsomod phoenix-restart` after changing them.
 ```text
 # comment
 item
-menu   = utility_menu.xml           # the phoenix menu file (name only), or apps (the Apps menu)
-type   = choose                     # button (default), choose, or apps (opens Apps; Utility only)
+menu   = system                     # a menu of dsomod's own (apps, system, ...), or phoenix's menu file (name only)
+type   = choose                     # button (default), choose, or menu (opens the own menu in "open =")
 text   = Network                    # label, up to 31 characters, no < > & "
 units  = Off,On                     # choose: the shown choices (2 to 16, more are left out)
 values = 0,1                        # choose: the value of each choice (default: the labels)
 state  = /etc/dsomod/network.conf ENABLED   # choose: KEY=VALUE file and key that hold the setting
 default = 1                         # choose: the value when the key is missing
 exec   = /usr/bin/dsomod native network {}   # absolute path; {} = the chosen value
-feature = NAME                      # optional: only while the experimental feature NAME is on
+feature = NAME                      # optional: only while the optional feature NAME is on
+needs  = generator                  # optional: not on the C models (no signal generator)
 ```
 
 An item that is incomplete or invalid is skipped, and the reason is written to the log.
 That covers a relative `exec`, a `menu` with a `/` in it, a choose item with fewer than 2
 units, or a units/values count mismatch.
 
-`feature = NAME` ties the item to an experimental feature
+`needs = generator` leaves the item out when `/cache/system.inf` gives a C model, which has
+no signal generator. If the model is not known, the item is there.
+
+`feature = NAME` ties the item to an optional feature
 ([EXPERIMENTAL.md](EXPERIMENTAL.md)): it is shown only while `FEATURE_NAME=1` is set in
 `/etc/dsomod/features.conf` (what `dsomod feature on NAME` writes) or, when that file does
-not have the key, in `/etc/dsomod/dsomod.conf`.
+not have the key, in `/etc/dsomod/dsomod.conf`. Without a line in either, only `SPECTRUM`
+is on.
 
 ### What the command must do
 
@@ -446,7 +468,7 @@ or these settings.
   of the whole function) before the first call; with any other phoenix, or without the
   resources it needs, the Apps item is left out and the log says why. Return and phoenix's
   own menu keys leave Apps the way they leave phoenix's sub-menus.
-* At most 159 items (dsomod's own are 58, or 93 with every experimental feature on; the
+* At most 159 items (dsomod's own are 82, or 93 with every optional feature on; the
   rest are for mods and [plugins](PLUGINS.md)) and 16 menus with dsomod callbacks. Beyond
   that, a menu stays stock. Before 0.10.0 the limit was 64, and the Spectrum Analyzer's
   items went over it: Network, Net Info, Time Sync and the Apps menu were then missing.

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Regression test: the Apps side menu (Utility > Apps; nograb.so,
-src/dsomod/menuext.c; docs/NATIVE_UI_INTEGRATION.md, "The Apps menu").
+"""Regression test: dsomod's own side menus (Utility > Apps, Apps > Spectrum;
+nograb.so, src/dsomod/menuext.c; docs/NATIVE_UI_INTEGRATION.md, "The Apps,
+Spectrum and System menus"). System's items: native_menu.py.
 
 Needs a headless suniv emulator (suniv/run.sh --headless) whose NAND has the
 dsomod install (60-dsomod). Run inside the container, from custom_fw/emu:
@@ -11,15 +12,16 @@ dsomod install (60-dsomod). Run inside the container, from custom_fw/emu:
 What it does, through the emulated front panel and the shim's log only:
   1. restarts phoenix with NATIVE_MENU_DEBUG=1: phoenix's code and menu
      resources check out ("apps: on") and the Apps item binds in Utility
-  2. Utility > Apps opens dsomod's menu, built in place of APPS_HOST, with
-     every item bound and phoenix's Return last
+  2. Utility > Apps opens dsomod's menu, built in place of HOSTS[0], with
+     every item bound and phoenix's Return last; Apps > Spectrum opens its
+     own in place of HOSTS[1], and its Return goes back to Apps
   3. Quick Save runs its command; Log Every and Harmonics change their state
      files; Math's own Harmonics item then shows the same choice. The
      settings are put back.
   4. Return goes back to Utility, on the page the Apps item is on
   5. with Apps shown, the Utility key and the Measure key build their own
      menus (phoenix knows Apps is not Utility)
-Logic Analyzer and dsomod are not pressed (both stop phoenix), Bode Plot and
+Logic Analyzer is not pressed (it stops phoenix), Bode Plot and
 Logger are not switched (a sweep, a USB stick). Exit status: failed checks.
 The emulated panel loses a key now and then; every step is checked in the
 log and pressed again when nothing happened.
@@ -32,7 +34,7 @@ import sunivctl as S   # noqa: E402
 PER_PAGE = 5            # side menu buttons F1..F5; F6 turns the page
 LOG = '/tmp/dsomod-menuext/log'
 RUN = '/tmp/dsomod-menuext'
-HOST = 'dmm_menu.xml'   # menuext.c APPS_HOST
+HOST, HOST2 = 'dmm_menu.xml', 'recorder_wave_setting_menu.xml'   # menuext.c HOSTS
 HOLD = int(os.environ.get('KEY_HOLD', '300'))   # ms, 0 = the panel's default
 FAILS = []
 
@@ -203,6 +205,24 @@ def run(c):
           and 'inactive' not in tail, m.group(0) if m else tail[:200])
     check('Return is the last item', apps and apps[-1] == '@string/ret', ', '.join(apps))
     print('      Apps: ' + ', '.join(apps))
+
+    if 'Spectrum' in apps:
+        fkey = apps_item(c, apps, 'Spectrum')
+        n = press_until(c, fkey, lambda l: 'spectrum: open' in l and
+                        builds(l[l.rfind('spectrum: open'):], HOST2) > 0) if fkey else 0
+        lg = log(c)
+        spec = items_of(c, 'spectrum_menu.xml')
+        tail = lg[lg.rfind('menu file res/menu/' + HOST2):]
+        m = re.search(r'(\d+) items, dsomod\'s from (\d+)', tail)
+        check('Spectrum opens from Apps, all items bound', n > 0 and bool(m) and m.group(1) == str(len(spec))
+              and m.group(2) == '1' and 'inactive' not in tail, m.group(0) if m else tail[:200])
+        print('      Spectrum: ' + ', '.join(spec))
+        npages = (len(spec) + PER_PAGE - 1) // PER_PAGE
+        ok = goto_page(c, 'menu file res/menu/' + HOST2, npages - 1, npages)
+        fkey = 'f%d wait2000' % ((len(spec) - 1) % PER_PAGE + 1)
+        n = press_until(c, fkey, lambda l: 'spectrum: return to apps' in l and
+                        builds(l[l.rfind('spectrum: return'):], HOST) > 0) if ok else 0
+        check('its Return goes back to Apps', n > 0, log(c).strip().splitlines()[-1])
 
     # 3. a button and two choices
     if 'Quick Save' in apps:

@@ -1,7 +1,7 @@
 # Spectrum analyzer: SCPI, web API and command line
 
 How to control dsomod's spectrum analyzer ([SPECTRUM_ARCHITECTURE.md](SPECTRUM_ARCHITECTURE.md))
-from a program. It is part of the experimental feature `SPECTRUM`. Everything here was
+from a program. The feature `SPECTRUM` is on by default. Everything here was
 tested in the emulator only.
 
 ## Where the commands are served

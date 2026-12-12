@@ -13,7 +13,7 @@ inside the container, from custom_fw/emu:
 What it does, through the emulated front panel, the console and the shim's
 log (NATIVE_MENU_DEBUG=1 logs "state: ITEM = CHOICE" when an item shown
 follows its file):
-  1. Utility shown: the console runs dsomod-net (not the menu's command),
+  1. Utility > System shown: the console runs dsomod-net (not the menu's command),
      Network then shows Off, and On again
   2. Measure shown: the console sets Log Every, the item follows
   3. the scope stopped: Network follows as in 1, and "dsomod toast" posts a
@@ -127,11 +127,12 @@ def conf(c, path, k):
 
 
 def network_case(c, label):
-    """Utility shown, Network switched by dsomod-net on the console"""
-    tail = open_menu(c, 'menu wait1500 display wait1500 utility wait2500', 'utility_menu.xml')
+    """Utility > System shown, Network switched by dsomod-net on the console
+    (System is the last item of Utility's page 2)"""
+    tail = open_menu(c, 'menu wait1500 display wait1500 utility wait2500 page wait1500 f5 wait2500', 'dmm_menu.xml')
     was = shown(tail, 'Network')
     if was not in ('On', 'Off'):
-        check('%s: Utility shows Network' % label, False, (tail or 'Utility not built')[:160])
+        check('%s: System shows Network' % label, False, (tail or 'System not built')[:160])
         return
     other, back = ('disable', 'Off') if was == 'On' else ('enable', 'On')
     ok = follows(c, 'dsomod-net %s >/dev/null 2>&1' % other, 'Network', back)

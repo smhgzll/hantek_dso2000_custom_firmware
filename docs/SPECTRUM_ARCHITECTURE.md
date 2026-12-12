@@ -5,8 +5,9 @@ screen inside phoenix's wave area. It has four applications: the swept-style **S
 (with waterfall and density views), a **Tracking Generator**, an **EMI pre-scan** and a
 **Vector Signal Analyzer**.
 
-It is the experimental feature `SPECTRUM` (`dsomod feature on SPECTRUM`). Everything on
-this page was **tested in the emulator only**, not on a real scope. The emulator's signals
+On the scope: Utility → Apps → **Spectrum**, or Math → **Spectrum**. It is on by default and
+costs nothing while its screen is closed; `dsomod feature off SPECTRUM` hides it. Everything
+on this page was **tested in the emulator only**, not on a real scope. The emulator's signals
 are synthetic, so no level, noise floor or spur figure here describes real hardware.
 
 Related pages:
@@ -117,7 +118,7 @@ SciPy by `make test-spectrum` (`tests/spectrum`).
 * Power is **V² rms per bin**, with the window's coherent gain taken out, so a sine of
   amplitude A reads A²/2 at its peak.
 * RBW = ENBW × fs / segment. The available RBWs are those the record allows: the shortest
-  RBW is about ENBW × fs / samples. The **Spec RBW** menu asks for a value, and the job
+  RBW is about ENBW × fs / samples. The **RBW** item asks for a value, and the job
   uses the nearest one it can make. The header always shows the one in use.
 * Units: dBm and W need a reference resistance (`RREF`, 50 Ω). The scope's input is
   1 MΩ, so the footer asks for a 50 Ω feed-through. dBV, dBmV, dBµV, Vrms and dBFS do not
@@ -175,7 +176,7 @@ The settings are Rigol's: Highest Hue (`DHI`, 80 %) and Lowest Hue (`DLO`, 0 %),
 NonLinearity (`DNL`, 65), and the palette (`PALETTE`: rainbow, warm, cool, thermal,
 viridis, gray, or the theme's colours). The share is first scaled between the lowest and
 highest hue and then raised to the power 10^((50 − NL)/50), so 50 is linear.
-**Spec Auto Scale** (`do dens-auto`) sets the hues from the hits now shown. The colour bar
+**Auto Scale** (`do dens-auto`) sets the hues from the hits now shown. The colour bar
 is on the left, with the dB scale on the right of the graph.
 
 **Waterfall** (priority 2). Each spectrum becomes one row of display points in 0.5 dB
@@ -212,7 +213,7 @@ Each point:
 The gain is 20·log10(A2/A1), or CH2 against the generator's set level (`TGMODE ch2`).
 Phase is CH2 − CH1.
 
-**Normalize** (Wave Gen > Track Gen Thru, `do tg-norm`) stores a sweep made with a cable
+**Normalize** (TG Thru, `do tg-norm`) stores a sweep made with a cable
 in place of the DUT. Later sweeps are shown relative to it. A limit table (`LIMIT=1`,
 `/etc/dsomod/spectrum-limit.csv` in dB) gives a Pass/Fail table with the number of points,
 the passes and the ratio. The results give the insertion loss or gain at the maximum and
@@ -296,7 +297,7 @@ rate.
 
 ### Checked on recordings with known contents
 
-`tests/spectrum/mk_screens.py` writes SigMF files to load with Spec Source → File. Both
+`tests/spectrum/mk_screens.py` writes SigMF files to load with Source → File. Both
 screens were compared with them in the emulator (2026-12-12). The files are made by a
 program, so this checks the arithmetic and the screens, not the scope's analog input.
 
@@ -331,8 +332,8 @@ Every other key, and every menu, stays phoenix's.
 The page's **Spectrum** tab is this same analyzer, not a second one: it reads and writes
 the settings through [`/api/spec`](WEB_API.md#spectrum-analyzer-apispec), so the scope's
 screen and the page always show the same thing. The two lists at the top left turn the
-analyzer on (CH1, CH2, both) and choose the application. If the `SPECTRUM` feature is off,
-the tab offers to turn it on.
+analyzer on (CH1, CH2, both) and choose the application. If the `SPECTRUM` feature was
+turned off, the tab offers to turn it on.
 
 * **Spectrum:** the page draws the traces, limit lines and markers itself from the trace
   file, and a waterfall with one row a second (the scope's own waterfall has a row for every
@@ -355,19 +356,22 @@ From Python: `spectrum_status`, `spectrum_set`, `spectrum_do` and `spectrum_trac
 
 ## Menus
 
-`mods/60-dsomod/rootfs/usr/share/dsomod/menu.d/64-spectrum.menu` holds the items, all with
-`feature = SPECTRUM`; Apps > Spec Screen and Apps > Spectrum are in `60-dsomod.menu`, so
-that they come first in Apps:
+The analyzer has a side menu of its own, Utility → Apps → **Spectrum**
+([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#the-apps-spectrum-and-system-menus)):
 
-* Math > Spec Screen; Math > Spectrum (both Math menus);
-* Math (FFT) > Spec App, Spec View;
-* Acquire > Spec RBW, Spec Window, Spec Average, Spec Source;
-* Measure > Spec Meas, Spec Peak, Spec Next Peak, Spec Unit;
-* Display > Spec Palette, Spec Persist, Spec Pers Inf, Spec Auto Scale;
-* Wave Gen > Track Gen Sweep, Track Gen Thru, Track Gen Stop;
-* Save/Recall > Save Spectrum, Save SigMF.
+| Page | Items |
+|---|---|
+| 1 | Screen (off or one of the nine screens), Input (CH1, CH2, both), RBW, Window, Average |
+| 2 | Measure (channel power, OBW, ACPR, ...), Peak, Next Peak, Unit, Source (live, record, file, synthetic) |
+| 3 | Palette, Persist, Persist Inf, Auto Scale (density and waterfall), TG Sweep |
+| 4 | TG Thru, TG Stop, Save CSV, Save SigMF, Return |
 
-Spec Screen is one setting for the app and the view together: `dsomod spectrum set
+Math → **Spectrum** is the same setting as Screen. The items are in
+`mods/60-dsomod/rootfs/usr/share/dsomod/menu.d/64-spectrum.menu`, all with
+`feature = SPECTRUM`. The application and the view have no items of their own (Screen stands
+for both); the web page, SCPI and the console set them one by one.
+
+Screen is one setting for the app and the view together: `dsomod spectrum set
 SCREEN waterfall` (off, spectrum, waterfall, density, time, peaks, markers, tg, emi, vsa)
 turns the analyzer on, on CH1 if no channel was chosen, and opens that screen. The state
 file has the current one in the line `SCREEN=`, which is worked out from the other settings

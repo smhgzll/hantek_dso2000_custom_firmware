@@ -14,14 +14,16 @@ unless their section says otherwise ([emulator.md](emulator.md)).
 ## Turning a feature on
 
 Every experimental feature is **off** until you turn it on. While it is off, its menu
-items and web panels are not shown, and nothing of it runs.
+items and web panels are not shown, and nothing of it runs. The spectrum analyzer
+(`SPECTRUM`) is in the same list but is not an experiment any more: it is **on** until you
+turn it off ([SPECTRUM_ARCHITECTURE.md](SPECTRUM_ARCHITECTURE.md)).
 
 Turn one on or off in any of these places:
 
-* dsomod menu (hold Menu) → **Tools → Experimental**: one line per feature, On or Off.
+* dsomod menu (hold Menu) → **Tools → Features**: one line per feature, On or Off.
   V0 push toggles the line under the cursor. Below the list: where the feature shows.
   Leaving the dsomod menu starts phoenix again, so the menus change at once.
-* The web page: **Info → Experimental features**: a checkbox per feature. The web page
+* The web page: **Info → Features**: a checkbox per feature. The web page
   shows or hides the feature's panels at once. The scope's menus change at phoenix's next
   start: **Restart the scope app** on the same card does it.
 * The console: `dsomod feature` lists them, `dsomod feature on NAME` and
@@ -38,8 +40,8 @@ Uninstalling dsomod removes both files with `/etc/dsomod`.
 | `CURVE` | [Curve tracer](#curve-tracer) | Wave Gen → Curve Tracer, Curve R (page 4; D models) |
 | `SEGMENTS` | [Segmented memory](#segmented-memory) | Acquire → Segments; web Analyzer → Segments |
 | `TV` | [Analog TV](#analog-tv) | web Analyzer → TV, under the FFT |
-| `EXT` | [External module](#external-module) | Utility → Ext Module (page 3); web Info → External module |
-| `MQTT` | [MQTT client](MQTT.md) | Utility → MQTT, MQTT Info; `dsomod_mqtt.txt` on a USB stick; needs the network mod |
+| `EXT` | [External module](#external-module) | Utility → System → Ext Module; web Info → External module |
+| `MQTT` | [MQTT client](MQTT.md) | Utility → System → MQTT, MQTT Info; `dsomod_mqtt.txt` on a USB stick; needs the network mod |
 | `PLUGINS` | [Plugins](#plugins) | the plugins' own items; Measure → Plugin Meas (page 3); dsomod menu → Tools → Plugins; web Info → Plugins, Analyzer → Plugins |
 
 For developers:
@@ -460,7 +462,7 @@ Not tested: a real video signal on a real scope, records of 400K and more, SECAM
 
 An ESP32 or RP2040 board on the front USB port or on Wi-Fi adds 3.3 V digital outputs and
 inputs, PWM, a frequency counter, pulses and readings (temperature, ADC pins) to the
-scope: Utility → **Ext Module** shows the readings in the wave area, the web page's Info
+scope: Utility → System → **Ext Module** shows the readings in the wave area, the web page's Info
 tab sends commands, `dsomod ext` does both from the console. The module speaks a small
 line protocol; this repository has its reference firmware
 ([`workspace/ext/firmware`](../workspace/ext/firmware)) and a simulator. Optional: nothing

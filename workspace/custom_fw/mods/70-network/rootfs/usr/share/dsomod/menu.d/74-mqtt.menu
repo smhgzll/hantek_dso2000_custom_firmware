@@ -1,10 +1,10 @@
-# The MQTT client in phoenix's Utility menu (experimental feature MQTT,
+# The MQTT client in Utility > System (experimental feature MQTT,
 # docs/MQTT.md). The broker and the other settings come from dsomod_mqtt.txt
 # on a USB stick, or "dsomod mqtt set KEY VALUE" on a console.
 
-# Utility > MQTT: the client on or off. On: it runs while the network is up.
+# System > MQTT: the client on or off. On: it runs while the network is up.
 item
-menu = utility_menu.xml
+menu = system
 type = choose
 text = MQTT
 units = Off,On
@@ -14,10 +14,10 @@ default = 0
 exec = /usr/bin/dsomod mqtt switch {}
 feature = MQTT
 
-# Utility > MQTT Info: connected or not, to which broker, messages sent, or
+# System > MQTT Info: connected or not, to which broker, messages sent, or
 # the last error, in one line
 item
-menu = utility_menu.xml
+menu = system
 type = button
 text = MQTT Info
 exec = /usr/bin/dsomod mqtt info

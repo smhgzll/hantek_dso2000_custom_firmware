@@ -17,6 +17,7 @@ phoenix restarted, then
   - the package check (dsomod preflight) takes the model
   - the Wave Gen key: phoenix builds its generator menu on the D models
     only (NATIVE_MENU_DEBUG=1 logs the menu files it builds)
+  - Utility > Apps has Bode Plot on the D models only ("needs = generator")
   - Bode, the curve tracer and an Arb slot write are refused at once on
     the C models ("no signal generator"); on the D models Bode and the
     curve tracer start and are stopped again (the Arb write is not tried:
@@ -128,6 +129,19 @@ def one(c, model):
     key('menu wait1500')
     if d and built:
         key('menu wait1500')
+
+    # dsomod's own menu: the generator's items are not there on C models
+    lg = ''
+    for _ in range(3):
+        sh(c, ': > %s' % LOG)
+        key('utility wait2500 page wait2500 f4 wait2500')
+        lg = sh(c, 'cat %s 2>/dev/null' % LOG)
+        if 'apps: open' in lg and 'Harmonics = ' in lg:
+            break
+        key('menu wait1500')
+    check('%s: Apps %s Bode Plot' % (model, 'has' if d else 'does not have'),
+          'Harmonics = ' in lg and ('Bode Plot = ' in lg) == d, last_line(lg))
+    key('menu wait1500')
 
     no_gen = 'no signal generator'
     out = sh(c, 'dsomod bode start; echo rc=$?')

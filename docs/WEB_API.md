@@ -252,7 +252,7 @@ It answers `{"msg": "..."}`; `400` for another `n`, `409` when a capture runs al
 
 ## Spectrum analyzer: /api/spec
 
-The [spectrum analyzer](SPECTRUM_SCPI.md#web-api) (experimental feature `SPECTRUM`). The
+The [spectrum analyzer](SPECTRUM_SCPI.md#web-api) (feature `SPECTRUM`, on by default). The
 page's [Spectrum tab](SPECTRUM_ARCHITECTURE.md#the-web-pages-spectrum-tab) and the Python
 SDK use it:
 
@@ -289,7 +289,7 @@ The [external module](EXT_MODULE.md) (experimental feature `EXT`; both requests 
  "readings": [{"name": "temp", "value": "27.4", "unit": "C"}, {"name": "adc0", "value": "1650", "unit": "mV"}]}
 ```
 
-`shown` is true while the scope shows the readings (Utility → Ext Module): they are then
+`shown` is true while the scope shows the readings (Utility → System → Ext Module): they are then
 the scope's last read (`t`, its clock in ms since 1970), and `error` is why its last read
 failed. Otherwise the request asks the module `HELLO?` and `READ?` itself (up to about
 5 s when it does not answer); `error` then says why there is no reading. Values stay
@@ -353,27 +353,28 @@ request, so both always have the same items.
 
 ```json
 {"items": [
-  {"menu": "apps", "text": "Spec Screen", "src": "60-dsomod.menu", "type": "choose",
+  {"menu": "spectrum", "text": "Screen", "src": "64-spectrum.menu", "type": "choose",
    "feature": "SPECTRUM", "off": false, "units": ["Off", "Spectrum", "Waterfall"], "unit": 0},
-  {"menu": "utility_menu.xml", "text": "USB Devices", "src": "60-dsomod.menu", "type": "button"}]}
+  {"menu": "system", "text": "USB Devices", "src": "71-system.menu", "type": "button"}]}
 ```
 
-* `menu`: the menu file the item is in, or `apps` (Utility → Apps). An item in several
+* `menu`: the menu file the item is in, or the name of one of dsomod's own menus: `apps`
+  (Utility → Apps), `spectrum` (Apps → Spectrum), `system` (Utility → System). An item in several
   menus is listed once for each.
 * `units`, `unit`: the choices of a `choose` item and the one its state file says now,
   counted from 0.
-* `feature`, `off`: the experimental feature it belongs to, and whether that is off. Such
+* `feature`, `off`: the feature it belongs to, and whether that is off. Such
   an item is not in the scope's menus.
 
 `POST /api/menu` with `menu=MENU&text=TEXT`, and `u=N` (the choice) for a `choose` item,
 runs the item's command as the scope's menu does, and answers `{"msg": "...", "unit": N}`:
 the message the scope would show, and the choice it has now. Errors: `404` no such item,
 `400` no such choice, `409` the feature is off, or the command refused, with its reason. A
-`button` that opens a full screen (Logic Analyzer, dsomod) stops phoenix until somebody
+`button` that opens a full screen (Logic Analyzer, dsomod Menu) stops phoenix until somebody
 leaves it on the scope.
 
 ```sh
-curl -u admin:PASSWORD -H X-DSO:1 -d 'menu=apps&text=Spec Screen&u=2' http://SCOPE/api/menu
+curl -u admin:PASSWORD -H X-DSO:1 -d 'menu=spectrum&text=Screen&u=2' http://SCOPE/api/menu
 ```
 
 ## Plugins: /api/plugins

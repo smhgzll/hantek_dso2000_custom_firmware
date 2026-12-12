@@ -42,7 +42,7 @@ dsomod 0.9.0 (development), suniv emulator, traces from the emulator's FPGA mode
 | 2026-12-10/11 | Ocean Blue, Renderer dsomod, `dsomod bench 30`, 3 rounds | 6.5 to 6.9 | 3.8 to 5.7 ms | 7.4 to 17.7 ms | the guest's CPU 100 % busy |
 
 Whole paints and phoenix's CPU and memory, from `dsomod bench` (same runs; memory after a
-fresh start, see [BENCHMARKS.md](BENCHMARKS.md#emulator-suniv-qemu)):
+fresh start, see [BENCHMARKS.md](BENCHMARKS.md#emulator-suniv-qemu-single-measurements)):
 
 | | Renderer Stock | Renderer dsomod |
 |---|---|---|

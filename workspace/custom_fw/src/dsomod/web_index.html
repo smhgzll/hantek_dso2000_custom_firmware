@@ -733,13 +733,13 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
         <button class="btn sm" id="cksync">Ask the time server now</button></p>
       <p><label class="note"><input type="checkbox" id="ckntp"> set the clock from the network after a connection and every 6 hours</label></p>
       <p class="note" id="ckmsg"></p>
-      <p class="note">Utility &rarr; Zone East or Zone West on the scope sets a fixed offset. A DS3231 or DS1307 module on the scope's I&sup2;C bus
+      <p class="note">Utility &rarr; System &rarr; Zone East or Zone West on the scope sets a fixed offset. A DS3231 or DS1307 module on the scope's I&sup2;C bus
         keeps the time without power; it is found by itself (docs/CLOCK.md).</p>
     </div>
     <div class="card"><h2>Keyboard (Scope tab)</h2><table class="t" id="ktab"></table></div>
-    <div class="card"><h2>Experimental features</h2><table class="t" id="ftab"></table>
-      <p class="note">Off until turned on here, in dsomod menu &rarr; Tools &rarr; Experimental or with <kbd>dsomod feature on NAME</kbd>.
-        Tested in the emulator only. This page shows their panels at once; the scope's menus show their items after the scope app restarts.</p>
+    <div class="card"><h2>Features</h2><table class="t" id="ftab"></table>
+      <p class="note">On or off here, in dsomod menu &rarr; Tools &rarr; Features or with <kbd>dsomod feature on NAME</kbd>.
+        All but the spectrum analyzer are experiments and off at first. Tested in the emulator only. This page shows their panels at once; the scope's menus show their items after the scope app restarts.</p>
       <button class="btn sm" id="frestart">Restart the scope app</button> <span class="note" id="fmsg"></span>
     </div>
     <div class="card" data-feat="PLUGINS" hidden><h2>Plugins</h2>
@@ -748,7 +748,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
         <button class="btn sm" id="plinst">Install</button> <span class="note" id="plimsg"></span></p>
       <p class="note">A plugin is a folder packed as a <kbd>.tar</kbd> file (docs/PLUGINS.md). It runs programs as root on the scope and
         scripts in this page, with your login: install only plugins you trust. Its menu items change when the scope app starts again
-        (Restart the scope app, under Experimental features); its parts of this page when the page is loaded again.</p>
+        (Restart the scope app, under Features); its parts of this page when the page is loaded again.</p>
     </div>
     <div class="card" data-feat="EXT" hidden><h2>External module</h2>
       <table class="t" id="xtab"></table>
@@ -1292,10 +1292,13 @@ const SAY = {                                     /* what an item does, where it
   "USB Devices": "what is plugged in", "Flash Health": "bad blocks and corrected bits", "Gen Cal": "the generator's calibration",
   "Cal Info": "is the calibration complete", "Net Info": "addresses", "Time Sync": "set the clock from the network now",
   "Hook Report": "what dsomod changed in the scope app", "SCPI Password": "for port 5025", "Ext Module": "a display or module on the USB port",
-  "Spec RBW": "resolution bandwidth", "Spec Source": "where the spectrum's samples come from", "Spec Meas": "channel power, OBW, ACPR…"
+  RBW: "resolution bandwidth", Source: "where the spectrum's samples come from", Measure: "channel power, OBW, ACPR…", Input: "CH1, CH2 or both",
+  Average: "how many spectra", Palette: "the density's colours", Persist: "how long a hit stays", "Auto Scale": "the density's colours fit the hits",
+  "TG Sweep": "the tracking generator: one sweep", "TG Thru": "this sweep becomes 0 dB", "TG Stop": "the generator's settings come back",
+  "Save CSV": "the trace to the USB stick", "Save SigMF": "the record to the USB stick"
 };
 const MENUS = {                                   /* the menu files -> what the scope calls them, the key that opens them */
-  apps: "Utility → Apps", utility_menu: "Utility", utility_disp_menu: "Display", sr_menu: "Save/Recall", measure_all_menu: "Measure",
+  apps: "Utility → Apps", system: "Utility → System", spectrum: "Apps → Spectrum", utility_menu: "Utility", utility_disp_menu: "Display", sr_menu: "Save/Recall", measure_all_menu: "Measure",
   dds_menu: "Wave Gen", math_menu: "Math", math_fft_menu: "Math → FFT", acquire_menu: "Acquire", ch1_menu: "CH1", ch2_menu: "CH2"
 };
 const place = m => {
@@ -1355,7 +1358,7 @@ function scMerge(list) {
 const scFind = t => SC.items.find(i => i.text === t);
 async function scRun(i, u) {                      /* a menu item, as the scope's own menu runs it */
   if (i.off) {
-    if (!confirm(i.feature + " is an experimental feature, and it is off. Turn it on?")) return;
+    if (!confirm(i.feature + " is off. Turn it on?")) return;
     const a = await (await post("/api/features", "name=" + encodeURIComponent(i.feature) + "&on=1")).json();
     loadFeatures(); i.off = false;
     toast(a.msg || "on");
@@ -1398,7 +1401,7 @@ function scTile(name, icon, note, on, warn, act) {
 function scItem(i) {                              /* a line with a choice, a switch or a button */
   const d = document.createElement("div"); d.className = "it";
   d.innerHTML = "<div><b>" + esc(i.text) + "</b><small>" + esc(i.places.join(", ")) + (SAY[i.text] ? ": " + esc(SAY[i.text]) : "") +
-    (i.off ? ' <span class="x">experimental, off</span>' : "") + "</small></div>";
+    (i.off ? ' <span class="x">off</span>' : "") + "</small></div>";
   let c;
   if (isOnOff(i.units)) {
     c = document.createElement("button"); c.type = "button"; c.className = "tog" + (i.unit === 1 ? " on" : "");
@@ -1414,7 +1417,7 @@ function scItem(i) {                              /* a line with a choice, a swi
   c.setAttribute("aria-label", i.text); d.appendChild(c);
   return d;
 }
-const scStops = i => i.text === "Logic Analyzer" || i.text === "dsomod";   /* own full screens */
+const scStops = i => i.text === "Logic Analyzer" || i.text === "dsomod Menu";   /* own full screens */
 function scOwn(o) {                               /* one of the scope's own functions: show it on the scope */
   const d = document.createElement("div"); d.className = "it";
   d.innerHTML = "<div><b>" + esc(o[3]) + "</b><small>" + esc(o[1]) + " menu" + (o[2] > 1 ? ", page " + o[2] : "") + "</small></div>";
@@ -1434,11 +1437,11 @@ function scDraw(force) {
     g.innerHTML = "<h3>" + esc(t) + (note ? '<span class="note">' + esc(note) + "</span>" : "") + '</h3><div class="' + cls + '"></div>';
     g.lastChild.append(...els); root.appendChild(g);
   };
-  const used = new Set(["Spec Screen"]), exp = i => i.off ? "experimental, off" : i.feature ? "experimental" : "";
-  const spec = scFind("Spec Screen");
+  const used = new Set(), exp = i => i.off ? "experimental, off" : i.feature ? "experimental" : "";
+  const spec = SC.items.find(i => i.menu === "spectrum" && i.text === "Screen");
   if (spec) {
-    ["Spectrum", "Spec App", "Spec View"].forEach(t => used.add(t));
-    group("Spectrum analyzer", spec.off ? "experimental, off: a click turns it on" : "experimental; a click on the one that is on closes it", "tiles", spec.units.map((u, n) => [u, n]).slice(1)
+    ["Spectrum", "Screen"].forEach(t => used.add(t));
+    group("Spectrum analyzer", spec.off ? "off: a click turns it on" : "a click on the one that is on closes it", "tiles", spec.units.map((u, n) => [u, n]).slice(1)
       .filter(([u]) => scHit(q, u, SAY[u] || "", "spectrum analyzer"))
       .map(([u, n]) => scTile(u, u, SAY[u] || "", !spec.off && spec.unit === n, "", () => scRun(spec, spec.unit === n ? 0 : n))));
   }
@@ -1462,12 +1465,12 @@ function scDraw(force) {
       for (const c of cmds) await scpi(c);
     });
   }));
-  const rest = SC.items.filter(i => !used.has(i.text) && (isD || !i.places.every(p => p === "Wave Gen")) &&
+  const rest = SC.items.filter(i => !used.has(i.text) && (isD || !i.places.every(p => p === "Wave Gen") && !/^TG /.test(i.text)) &&
     scHit(q, i.text, SAY[i.text] || "", i.places.join(" "), (i.units || []).join(" "), i.feature || ""));
   const by = {};
   for (const i of rest) {
     const p = i.places[0] === "Utility → Apps" && i.places[1] || i.places[0];
-    const g = i.src && !/^(6\d|7[0-4])-/.test(i.src) ? "Plugins and your own items" : /^Spec |^Save S|^Track /.test(i.text) ? "Spectrum analyzer settings" : p === "Utility" || p === "Utility → Apps" ? "System" : p;
+    const g = i.src && !/^(6\d|7[0-4])-/.test(i.src) ? "Plugins and your own items" : p === "Apps → Spectrum" ? "Spectrum analyzer settings" : /^Utility/.test(p) ? "System" : p;
     (by[g] = by[g] || []).push(i);
   }
   const order = ["Display", "Trigger", "Decode", "Measure", "Math", "Acquire", "Wave Gen", "Save/Recall", "Spectrum analyzer settings", "Plugins and your own items", "System"];
@@ -4959,7 +4962,7 @@ function yUI() {
   if (!on && off.dataset.f !== String(j.feature)) {
     off.dataset.f = String(j.feature);
     off.innerHTML = j.feature ? "<h4>The analyzer is off</h4><p class='note'>Choose CH1 or CH2 above, or Math &rarr; Spectrum on the scope. While it runs, the scope's screen shows the spectrum in place of the waveform.</p>"
-      : "<h4>The spectrum analyzer is not turned on</h4><p class='note'>It is one of the experimental features (Info &rarr; Experimental features). It takes no time or memory while it is off.</p><button class='btn pri' id='yfeat'>Turn it on</button>";
+      : "<h4>The spectrum analyzer is not turned on</h4><p class='note'>It was turned off under Info &rarr; Features. It takes no time or memory while its screen is closed.</p><button class='btn pri' id='yfeat'>Turn it on</button>";
     if (!j.feature) $("#yfeat").addEventListener("click", async () => {
       try { yInfo((await (await post("/api/features", "name=SPECTRUM&on=1")).json()).msg); loadFeatures(); await yGet(); } catch (e) { yInfo(e.message, true); }
     });

@@ -59,9 +59,9 @@ These come before the first install on a real scope. The rows refer to
 |---|---|
 | 2.1 | **Done.** Emulator and regression gaps: rebuild the shared emulator, menu tests at low load, the menu-state test, the logger with a USB stick, a current image for every emulator instance, the logic analyzer's test vectors |
 | 2.2 | **Done.** Graphics problems: ~~the compact layout after a renderer switch needs a restart~~ (done: the status bar follows Display > Renderer at once); ~~phoenix paints over toasts too soon~~ (done: dsomod's toasts stay 2.5 to 5 s); ~~a fast path for rounded boxes~~ (done: the same pixels, 2.9 to 4.2 times faster, `make test-gfx`) |
-| 2.3 | **Done** in the emulator. Benchmarks: the spectrum analyzer, and the graphics engine's CPU time and memory (relative in the emulator; real values *scope*): `dsomod bench`, results in [BENCHMARKS.md](BENCHMARKS.md#emulator-suniv-qemu); the real scope's in 2.6 |
+| 2.3 | **Done** in the emulator. Benchmarks: the spectrum analyzer, and the graphics engine's CPU time and memory (relative in the emulator; real values *scope*): `dsomod bench`, results in [BENCHMARKS.md](BENCHMARKS.md#emulator-suniv-qemu-single-measurements); the real scope's in 2.6 |
 | 2.4 | **Done** in the emulator. Compatibility: every feature checked against the four models and against phoenix's own functions, with all features on at the same time: `models.py`, `all_on.py`, [COMPATIBILITY.md](COMPATIBILITY.md#features-by-model); on real scopes in 2.6 |
-| 2.5 | Calibration: ~~find out what phoenix's calibration covers and how it is stored~~ (done: [CALIBRATION.md](CALIBRATION.md)); ~~show it, read only~~ (done: `dsomod cal`, Utility → Cal Info, in the emulator); ~~check a channel against a reference, writing nothing~~ (done: `dsomod cal check`, in the emulator); ~~a channel's frequency response with an external generator~~ (done: `dsomod cal resp`, a CSV and optionally a spectrum analyzer profile, in the emulator: [CALIBRATION.md](CALIBRATION.md#dsomod-cal-resp)); left for after the first real measurements (*scope*): the measurements corrected for frequency, and the generator's flatness. Both need a real channel's response from `dsomod cal resp` to correct with; the emulator's front end is flat, so nothing built there could be checked. Correcting also has to change phoenix's own readings on the screen, or the screen and the web page would disagree. Separate package, never automatic (rule 5) |
+| 2.5 | Calibration: ~~find out what phoenix's calibration covers and how it is stored~~ (done: [CALIBRATION.md](CALIBRATION.md)); ~~show it, read only~~ (done: `dsomod cal`, Utility → System → Cal Info, in the emulator); ~~check a channel against a reference, writing nothing~~ (done: `dsomod cal check`, in the emulator); ~~a channel's frequency response with an external generator~~ (done: `dsomod cal resp`, a CSV and optionally a spectrum analyzer profile, in the emulator: [CALIBRATION.md](CALIBRATION.md#dsomod-cal-resp)); left for after the first real measurements (*scope*): the measurements corrected for frequency, and the generator's flatness. Both need a real channel's response from `dsomod cal resp` to correct with; the emulator's front end is flat, so nothing built there could be checked. Correcting also has to change phoenix's own readings on the screen, or the screen and the web page would disagree. Separate package, never automatic (rule 5) |
 | 2.6 | The [hardware test plan](HARDWARE_TEST_PLAN.md) on a real scope (*scope*, the owner's decision) |
 | 2.7 | Trigger and trace stability, research first. Built (emulator only): Trigger → On V/div, which writes the band for the new step after a V/div change (Fix Band, the default; in the emulator a 100 mV sine that stopped triggering after the V/div knob went from 20 to 100 mV/div triggers again) and can bring back a level the knob held at the edge of the screen (Keep Volts) ([TRIGGER.md](TRIGGER.md#on-vdiv-dsomod)); Trigger → Auto Level, which puts a level that misses the signal in its middle ([TRIGGER.md](TRIGGER.md#auto-level)); Trigger → Sensitivity, half or twice the band ([TRIGGER.md](TRIGGER.md#sensitivity)); and `dsomod segments jitter`, which measures how far the edge moves between Segments' records, in samples and ns (reads 0 in the emulator, whose model has no jitter; a real scope gives the first number: [TRIGGER.md](TRIGGER.md#measuring-it-dsomod-segments-jitter)). First findings: [TRIGGER.md](TRIGGER.md#stability-the-band-auto-set-and-jitter-research): the band is set from the V/div at the moment the level is set, and a later V/div change keeps it; a test for the real scope is there; when the V/div changes the level keeps its place on the screen, not its value in volts, so it can end up outside the signal: [STOCK_ISSUES.md](STOCK_ISSUES.md#the-level-moves-when-the-vdiv-changes)) (reported by the owner on a real scope: the trace wanders and will not lock when set by hand, until Auto Set; jitter). Questions: what Auto Set sets that a manual setup misses (level, coupling, holdoff, noise rejection); how far the trace jumps between frames at fast time bases, since the FPGA gives the trigger position to the sample only ([FPGA_INTERFACE.md](FPGA_INTERFACE.md): status bits 2–4) and whether dsomod's renderer can align each frame on the interpolated crossing; whether the emulator shows the same (its trigger is snapped to the sample grid) |
 
@@ -119,12 +119,12 @@ Utility. (The overlay that was listed here was built in phase 5.)
 |---|---|
 | Phoenix watchdog | done: restart, safe mode after quick deaths, give up after four; log; message on screen |
 | Quick Fetch | done: Save/Recall → Quick Save, `dsomod wave`, PC converter ([QUICK_FETCH.md](QUICK_FETCH.md)) |
-| USB health check | done: USB error count from the kernel log in Utility → USB Devices |
-| NAND health | done: Utility → Flash Health |
+| USB health check | done: USB error count from the kernel log in Utility → System → USB Devices |
+| NAND health | done: Utility → System → Flash Health |
 | Security | done: new password before first use, SSH lock while the default is set, review of the rest ([SECURITY.md](SECURITY.md)) |
 | Messages from any program | done: `dsomod toast`, used by the watchdog and Quick Save |
 | Backup and restore | backup: done since 0.1.0; guided restore: done in 0.4.0, separate package and dsomod menu → Tools ([RESTORE.md](RESTORE.md)) |
-| Generator calibration | done in 0.4.0: separate gencal package with a backup first; Utility → Gen Cal shows the values ([GENCAL.md](GENCAL.md)) |
+| Generator calibration | done in 0.4.0: separate gencal package with a backup first; Utility → System → Gen Cal shows the values ([GENCAL.md](GENCAL.md)) |
 | Forum fixes | generator calibration: built (above); restore after a FEL recovery: the restore package's `identity` item; recovery notes from the forum in the README. The USB fix: studied, not built. Survey: [COMMUNITY_MODS.md](COMMUNITY_MODS.md#forum-survey) |
 
 Left in phase 2: real-scope tests of everything above.
@@ -138,7 +138,7 @@ Left in phase 2: real-scope tests of everything above.
 | USB networking gadget | done: `USB_NET=ecm` or `rndis`; the console or the network, not both (USB endpoints): dsomod menu → Tools → Back USB port switches; no PC tested |
 | USB hubs | nothing to add: the kernel has hub support, and in the emulator the USB stick and the network adapter sit behind a hub when both are plugged in; the endpoint limit is in [KNOWN_ISSUES.md](KNOWN_ISSUES.md#usb-keyboard-and-mouse). Not tested on a real scope |
 | USB keyboard/mouse | done: `dsomod usbkeys`, keys and wheel work the front panel ([USB_INPUT.md](USB_INPUT.md)) |
-| NTP and mDNS | done: by itself after a connection, time zone, RTC module ([CLOCK.md](CLOCK.md)), Utility → Time Sync; avahi with web, SSH and SCPI services |
+| NTP and mDNS | done: by itself after a connection, time zone, RTC module ([CLOCK.md](CLOCK.md)), Utility → System → Time Sync; avahi with web, SSH and SCPI services |
 | More Utility items | Time Sync |
 
 Left in phase 3: real-scope tests of everything above, a PC on the back port, real WiFi
@@ -207,7 +207,7 @@ why).
 
 | Item | State |
 |---|---|
-| Feature flags | done: dsomod menu → Tools → Experimental, the web page, `dsomod feature`, `feature = NAME` for menu items |
+| Feature flags | done: dsomod menu → Tools → Features, the web page, `dsomod feature`, `feature = NAME` for menu items |
 | Audio | done: the audio analyzer (`AUDIO`); the scope as a USB sound card is not possible without a kernel package ([why](EXPERIMENTAL.md#usb-audio)) |
 | SDR | done offline, from one record (`SDR`); live reception is not possible |
 | Analog TV | done offline, one frame from one record, black and white (`TV`) |
@@ -248,7 +248,7 @@ Done in the emulator so far; real-scope tests are left for all of it.
 
 | Item | State |
 |---|---|
-| Apps menu | done: Utility → Apps, one side menu for dsomod's tools ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#the-apps-menu)) |
+| Apps menu | done: Utility → Apps, one side menu for dsomod's tools ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#the-apps-spectrum-and-system-menus)) |
 | Network security | done: `NET_ALLOW` address list for the web page, SCPI and SSH, optional SCPI password, optional HTTPS, a firewall with the firewall kernel package ([SECURITY.md](SECURITY.md#the-firewall); emulator only) |
 | Web page | done: Logger tab; in the Logic tab a live view and CAN, LIN, DMX512, 1-Wire, I2S/TDM, Manchester and PWM decoders ([WEB_ANALYZER.md](WEB_ANALYZER.md)), HTTPS ([WEB_API.md](WEB_API.md#https)) |
 | Boot splash | done: dsomod's picture before phoenix, in the theme's colours ([SPLASH.md](SPLASH.md)); a build option puts it in dsomod's own kernel (`LOGO=dsomod`, in no package); not planned: a picture in U-Boot (the riskiest write) |

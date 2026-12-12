@@ -8,7 +8,7 @@ after it has saved the present values to the USB stick.
 
 | | |
 |---|---|
-| Show | Utility → **Gen Cal** (one line); `dsomod gencal` in a console or over SSH |
+| Show | Utility → System → **Gen Cal** (one line); `dsomod gencal` in a console or over SSH |
 | Change | `dso3kb_dsomod_gencal.upk`, driven by `dsomod_gencal.txt` on the stick |
 | Undo | `dso3kb_dsomod_restore.upk` ([RESTORE.md](RESTORE.md)) with the saved copy |
 | Emulator | tested (2026-12-07): file, EEPROM, checks and the package steps; the emulator has no generator output |

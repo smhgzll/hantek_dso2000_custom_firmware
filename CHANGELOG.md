@@ -6,10 +6,10 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 
 ### Added
 
-* **Spectrum analyzer** (experimental feature `SPECTRUM`): spectrum with density,
+* **Spectrum analyzer**: spectrum with density,
   waterfall and ACPR/channel power, a tracking generator (D models), an EMI pre-scan
   (pre-compliance only, not a compliance measurement), VSA; `:SPECtrum` SCPI commands.
-  Math → Spectrum, Apps → Spectrum. Live only while the screen holds 4000 samples or
+  Utility → Apps → Spectrum, Math → Spectrum. Live only while the screen holds 4000 samples or
   fewer. See [docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md) and
   [docs/SPECTRUM_KNOWN_LIMITATIONS.md](docs/SPECTRUM_KNOWN_LIMITATIONS.md).
 * Web API for the spectrum analyzer: `GET`/`POST /api/spec` (settings, results, start
@@ -22,7 +22,13 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 * `dsomod bench spectrum`: phoenix and the spectrum analyzer's job (CPU time, memory)
   with the analyzer off and on. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md#dsomod-bench).
 
-* **Clock**: time zone in Utility → Zone East / Zone West and on the web page (Info →
+* **Own menus**: Utility → **Apps** (the instruments), Utility → **System** (the scope
+  itself: network, clock, health, the dsomod menu) and Apps → **Spectrum** (everything of
+  the spectrum analyzer). Utility has two pages again instead of five, and the spectrum's
+  settings are no longer spread over eight menus. A menu file or a plugin can add its own
+  ([docs/NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md#the-apps-spectrum-and-system-menus)).
+
+* **Clock**: time zone in Utility → System → Zone East / Zone West and on the web page (Info →
   Clock), which gives the scope your computer's zone if none is set; a DS3231 or DS1307
   module on the scope's I2C bus is found by itself, read at start and set with the clock.
   `dsomod clock`, `/api/clock`. See [docs/CLOCK.md](docs/CLOCK.md).
@@ -33,8 +39,8 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 * Trigger → **Auto Level**: in Auto mode, a trigger level that misses the signal goes to the
   signal's middle by itself (off by default). Trigger → **Sensitivity**: High for small
   signals, Noise Rej. for noisy ones ([docs/TRIGGER.md](docs/TRIGGER.md#auto-level)).
-* Spectrum analyzer: **Spec Screen** (Utility → Apps, Math) opens any of its nine screens
-  in one step.
+* Spectrum analyzer: **Screen** (Apps → Spectrum) and Math → Spectrum open any of its nine
+  screens in one step.
 
 * Web page, Scope → Generator (D models): a **frequency sweep**, which Hantek's menus do not
   have, and bursts of 1 to 1024 periods. See
@@ -49,7 +55,7 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   ([docs/FPGA_INTERFACE.md](docs/FPGA_INTERFACE.md#modulation-and-burst));
   `check_screens.py generator` checks every wave, AM, FM, the sweep and a burst.
 
-* Spectrum analyzer: the **peak table** (Spec Screen → Peaks) lists the peaks with
+* Spectrum analyzer: the **peak table** (Screen → Peaks) lists the peaks with
   frequency, level and dBc. It was empty unless Spurs was the measurement.
 
 ### Changed
@@ -62,7 +68,7 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   manual) kernel with the same picture; the default stays Hantek's.
 * Themes: the channel cards' AC, GND and BW signs are in the channel's colour; they were
   black on dark.
-* Spectrum analyzer: another unit (Spec Unit) keeps the reference, the peak threshold and
+* Spectrum analyzer: another unit keeps the reference, the peak threshold and
   the trigger level where they are (100 dBµV becomes 0.1 V rms, not 100 V), and volts and
   watts are shown with mV, µV, µW. The waterfall works in volts and watts, and starts again
   when the frequency range changes, so that no row is drawn under a wrong axis. The EMI and
@@ -74,8 +80,13 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   the emulator only. See
   [docs/BENCHMARKS.md](docs/BENCHMARKS.md#is-dsomod-slower-than-hanteks-firmware-emulator-2026-12-12).
 * The web page's knobs turn about four times as fast (60 ms a step, was 250 ms).
-* Utility → Apps also has Spec Screen, Curve Tracer and Segments while those features are
-  on, the spectrum screens first.
+* Utility → Apps also has Curve Tracer and Segments while those features are on.
+* The spectrum analyzer is on by default; the other optional features stay off. The dsomod
+  menu's and the web page's list of them is now called Features.
+* **Leaving the dsomod menu no longer reboots the scope**: it starts the scope application
+  again (about 10 seconds), and reboots only after a change that needs it.
+  `EXIT_ACTION` in `dsomod.conf` is `auto` now; an update changes it only if it still was
+  the old default.
 * Web page, Live screen: about 8 pictures a second instead of 4.6, with two thirds of the
   CPU time (emulator, instruction-counted, wired).
 
@@ -85,6 +96,13 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 
 ### Fixed
 
+* Status bar with a theme: the sample rate (125.00MSa/s) ran into the time base and the
+  memory depth beside it. It is written without needless zeros now (125MSa/s).
+* C models: the items that need the signal generator (Bode Plot, TG Sweep, Gen Cal and
+  others) are no longer in the menus; they could only answer that there is no generator.
+  Menu files can say `needs = generator`.
+* A menu item with several `feature =` lines (a plugin's own and PLUGINS) followed only the
+  last one; all must be on now.
 * Math → Harmonics: "no periodic signal" above about a third of the sample rate (397 MHz at
   1 GSa/s); it works up to 0.45 of it now. Bode Plot and `dsomod cal resp` use the same
   frequency estimate.
@@ -124,6 +142,9 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   whole Apps menu were missing: dsomod's menu items were more than the limit of 64.
 * A menu item that answered with one character (a plugin, for example) could make the
   scope app hang for a minute, until the watchdog restarted it.
+* Spectrum analyzer: switched on and off again within a second or two, its job could stay
+  behind and keep setting the time base for the span (5 ms/div), so Harmonics and the
+  measurements found no signal.
 * Spectrum analyzer: settings sent while it was still starting (a few seconds) were saved
   but not used until the next change.
 * Spectrum analyzer: the header gives the centre and span of the graph, not the ones asked
@@ -321,7 +342,7 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   sub-menus. A `.menu` file can add items with `menu = apps`. With a phoenix build whose
   menu functions do not match, the item is left out (the log says why). USB Devices and
   Time Sync each move one Utility page later. See
-  [docs/NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md#the-apps-menu).
+  [docs/NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md#the-apps-spectrum-and-system-menus).
 * **Network access list**: `NET_ALLOW=` in `dsomod_wifi.txt` (IPv4 addresses and
   `a.b.c.d/N` blocks, up to 32) limits who reaches the web page, SCPI over TCP and SSH;
   connections from other addresses are closed before anything is read. While a list is

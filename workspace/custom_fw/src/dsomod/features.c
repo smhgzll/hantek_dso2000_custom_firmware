@@ -1,9 +1,10 @@
-/* features.c - experimental features (phase 7, docs/EXPERIMENTAL.md)
+/* features.c - features that can be turned off (phase 7, docs/EXPERIMENTAL.md)
  *
  *   dsomod feature                  each one, on or off, and where it shows
  *   dsomod feature on|off NAME      set FEATURE_NAME in /etc/dsomod/features.conf
  *
- * They are off until turned on. The flag is read from features.conf first,
+ * The experimental ones are off until turned on; the spectrum analyzer is on
+ * until turned off (md_feature_default, menud.h). The flag is read from features.conf first,
  * then from dsomod.conf (where it may have been put by hand). A native menu
  * item with "feature = NAME" appears only while its flag is on: menuext.c
  * reads the menus when phoenix starts, so a change shows after a phoenix
@@ -11,6 +12,7 @@
  * experimental panels from GET /api/features.
  */
 #include "dsomod.h"
+#include "menud.h"
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -21,10 +23,10 @@ const feature_t g_features[] = {
     { "CURVE", "Curve tracer",   "Wave Gen > Curve Tracer, Curve R (D models)" },
     { "SEGMENTS", "Segments",    "Acquire > Segments; web Analyzer > Segments" },
     { "TV",       "Analog TV",   "web Analyzer > TV (under the FFT)" },
-    { "EXT",      "Ext module",  "Utility > Ext Module; web Info > External module" },
+    { "EXT",      "Ext module",  "System > Ext Module; web Info > External module" },
     { "PLUGINS",  "Plugins",     "plugins' items; Measure > Plugin Meas; Tools > Plugins; web Info > Plugins" },
-    { "SPECTRUM", "Spectrum analyzer", "Math > Spectrum; Apps > Spectrum; :SPECtrum SCPI; web /api/spec" },
-    { "MQTT",     "MQTT client", "Utility > MQTT, MQTT Info; dsomod_mqtt.txt on a USB stick" },
+    { "SPECTRUM", "Spectrum analyzer", "Apps > Spectrum; Math > Spectrum; :SPECtrum SCPI; web Spectrum tab" },
+    { "MQTT",     "MQTT client", "System > MQTT, MQTT Info; dsomod_mqtt.txt on a USB stick" },
 };
 const int g_nfeatures = (int)(sizeof g_features / sizeof g_features[0]);
 
@@ -46,7 +48,7 @@ int feature_on(const char *name)
     }
     conf_t m = {0};
     conf_load(&m, MAIN_CONF);
-    return conf_get(&m, key, "0")[0] == '1';
+    return conf_get(&m, key, md_feature_default(name) ? "1" : "0")[0] == '1';
 }
 
 int feature_set(const char *name, int on)

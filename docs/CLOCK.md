@@ -22,7 +22,7 @@ your time zone. Set it in one of these places; the last one you use counts:
 | Where | What it takes |
 |---|---|
 | Web page → Info → Clock → **Use this computer's time zone** | the browser's zone, with its summer time rule |
-| Utility → **Zone East** or **Zone West** | a fixed offset from a list; each press goes to the next one |
+| Utility → System → **Zone East** or **Zone West** | a fixed offset from a list; each press goes to the next one |
 | `TIMEZONE=` in `dsomod_wifi.txt` | an offset (`+03:00`) or a POSIX rule (`CET-1CEST,M3.5.0,M10.5.0/3`) |
 | `dsomod clock tz ZONE` on the console | the same |
 
@@ -55,7 +55,7 @@ plain name as their default ([ntppool.org, vendors](https://www.ntppool.org/en/v
 You can still name it yourself with `NTP_SERVER=`.
 
 To turn it off: web page → Info → Clock, or `NTP=0` in `dsomod_wifi.txt`, or
-`dsomod-net ntp 0`. Utility → **Time Sync** and the web page's button still ask once when
+`dsomod-net ntp 0`. Utility → System → **Time Sync** and the web page's button still ask once when
 you press them. After a failed try the scope asks again in 30 s, three times, then every
 5 minutes. The checks on an answer are in
 [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#time-from-ntp-phase-3-050).

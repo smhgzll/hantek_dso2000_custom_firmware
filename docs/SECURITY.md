@@ -49,9 +49,9 @@ before: anyone who can reach the port can control the scope, as on most LAN inst
 
 | Setting | Password | Set with |
 |---|---|---|
-| Off (default) | none | `dsomod scpi-password off`; Utility → SCPI Password → Off |
-| Web Login | the web page's password (user `admin`), whatever it is at the time | `dsomod scpi-password web`; Utility → SCPI Password → Web Login. Refused while the web page still has the default password |
-| Own | a password of its own | `dsomod scpi-password set NEW` (or `set -` to read it from stdin); `dsomod scpi-password random` prints a new random one; Utility → SCPI Password → Own makes a new random one |
+| Off (default) | none | `dsomod scpi-password off`; Utility → System → SCPI Password → Off |
+| Web Login | the web page's password (user `admin`), whatever it is at the time | `dsomod scpi-password web`; Utility → System → SCPI Password → Web Login. Refused while the web page still has the default password |
+| Own | a password of its own | `dsomod scpi-password set NEW` (or `set -` to read it from stdin); `dsomod scpi-password random` prints a new random one; Utility → System → SCPI Password → Own makes a new random one |
 
 * **Stored as a hash.** An own password is kept only as a SHA-256 crypt hash (`$5$`, 5000
   rounds, random salt, as in `/etc/shadow`) in `/etc/dsomod/scpi_auth.conf` (mode 600).
@@ -221,7 +221,7 @@ connections in a row: the first six got dropbear's banner, the rest were dropped
 | No default `admin`/`admin` | **done**: the default reaches only the password form; SSH takes no password for `admin` until it is changed |
 | Root SSH off by default | **done** (since 0.1.0): `root` logs in by key only |
 | Public key authentication | **done**: `authorized_keys` next to `dsomod_wifi.txt` on the stick → `/root/.ssh/authorized_keys`; works for `root` and `admin` (same home folder; emulator-tested). `SSH_PASSWORD=0` allows keys only. |
-| Service enable/disable | **done**: `SSH=0/1`, `WEB=0/1`, `SCPI_PORT=0`, `SSH_PASSWORD=0` in `dsomod_wifi.txt`; Utility → Network Off/On |
+| Service enable/disable | **done**: `SSH=0/1`, `WEB=0/1`, `SCPI_PORT=0`, `SSH_PASSWORD=0` in `dsomod_wifi.txt`; Utility → System → Network Off/On |
 | SCPI access control | **done**: an optional password ([below](#scpi-over-tcp-password)), on or off (`SCPI_PORT=0`). Factory commands (`PRIVate:...`, generator `DDS:CAL:...`) are refused over the network and from the web page. |
 | Address list | **done**: `NET_ALLOW=` limits the web page, SCPI over TCP and SSH to the addresses and blocks listed ([below](#who-may-connect-net_allow)). A check inside the services, not a firewall |
 | Firewall | **done, emulator only**: `FIREWALL=1` with the firewall kernel package (`dso3kb_dsomod_kernel_fw.upk`): only the services, DHCP, mDNS and ping get in, from `NET_ALLOW`'s addresses when set ([below](#the-firewall)). The network kernel has no netfilter |

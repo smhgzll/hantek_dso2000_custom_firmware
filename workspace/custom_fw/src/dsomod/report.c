@@ -12,7 +12,7 @@
  *
  *   dsomod report          files, mode, each hook's state (Tools > Boot report)
  *   dsomod report -v       and what each hook checks
- *   dsomod report short    one line (Utility > Hook Report shows it as a toast)
+ *   dsomod report short    one line (System > Hook Report shows it as a toast)
  *
  * Some hooks check only when they are first needed (the logic lanes, EXT
  * sync): until then the report says "not checked yet".
@@ -53,7 +53,7 @@ static const struct { const char *name, *when, *what; } HOOKS[] = {
     { "meas_exact", "first frame", "FNV-1a of phoenix's crossing finder and its 8 time measurements (pmeas.c)" },
     { "alias_note", "first frame", "FNV-1a of phoenix's 3 functions for a frame, the counter and the memory depth (pmeas.c)" },
     { "menus",      "first menu",  "libanolis's menu functions; NATIVE_MENU in dsomod.conf (menuext.c)" },
-    { "apps",       "first menu (an item opens Apps)", "FNV-1a of phoenix's menu_open and Utility sync; menu resources" },
+    { "apps",       "first menu (an item opens an own menu)", "FNV-1a of phoenix's menu_open and Utility sync; menu resources" },
     { "frame",      "first frame", "libanolis's canvas copy function: overlay, theme effects, spectrum (povl.c)" },
     { "lanes",      "first frame", "the copy function + FNV-1a of 3 horizontal getters (pla.c)" },
     { "extsync",    "EXT sync",    "code words before the 2 frame queue calls, a page for veneers (pla.c)" },

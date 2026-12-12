@@ -2,14 +2,20 @@
 
 Custom firmware add-on for **Hantek DSO2000 series** oscilloscopes: DSO2C10, DSO2C15,
 DSO2D10 and DSO2D15 (firmware family `dso3kb`). It installs through the scope's own
-**Update** menu and adds:
+**Update** menu and keeps Hantek's interface and menus. It adds:
 
-- an on-device menu with CPU/RAM overclocking and tools,
-- WiFi through a USB dongle,
-- SSH access,
-- a browser remote control with a live screen,
-- SCPI over the network,
-- custom trace colours.
+- **Instruments:** a spectrum analyzer (with waterfall, tracking generator and EMI
+  pre-scan), Bode plot, harmonics, a logic analyzer on a cheap USB module, a measurement
+  logger, arbitrary waveforms.
+- **A better scope:** exact frequency and time measurements for fast signals, a warning when
+  the sample rate is too slow, fixes for the trigger level and lost keys, a watchdog,
+  display themes.
+- **Network** (with a USB WiFi or Ethernet adapter): a web page that looks and works like the
+  front panel, SCPI over the network, SSH, the clock from the internet.
+- **Service:** full backup and restore, flash and calibration checks, a safe mode.
+
+Everything is where you would look for it, and most of it is also in one place:
+**Utility → Apps** for the instruments and **Utility → System** for the scope itself.
 
 > [!IMPORTANT]
 > **Early stage.** The project is at version 0.x and is not mature yet.
@@ -53,8 +59,10 @@ model names are trademarks of their owners.
   Some features patch the scope application in memory, and they turn themselves off on
   any other firmware version.
 - **Testing so far:**
-  - **Real hardware:** one DSO2D15 (2024 production, GD5F1GQ5 NAND). The main package,
-    the network kernel, WiFi and the web UI are confirmed on it.
+  - **Real hardware:** one DSO2D15 (2024 production, GD5F1GQ5 NAND), with **version
+    0.1.0**: the main package, the network kernel, WiFi and the web UI. Everything added
+    since then has run in the emulator only; the order in which to try it on a scope is in
+    [docs/HARDWARE_TEST_PLAN.md](docs/HARDWARE_TEST_PLAN.md).
   - **WiFi adapter:** only the TP-Link TL-WN722N v1 has been tested.
   - **Emulator:** every package was also run in a QEMU model of the scope, on real flash
     dumps.
@@ -72,72 +80,54 @@ model names are trademarks of their owners.
 
 ### In the scope's own menus
 
-New features go into phoenix's own side menus, so the scope keeps Hantek's interface:
+New features go into phoenix's own side menus, so the scope keeps Hantek's interface
+(phoenix is the name of Hantek's scope application). **Tested in the emulator only, not yet
+on a real scope**, unless it says otherwise in
+[docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
 
-- **Utility → dsomod** opens the dsomod menu.
-- **Utility → USB Devices** lists what is plugged into the USB port.
-- **Utility → Network** turns the network off or on, and **Net Info** shows its state,
-  address and web page. The clock is set from the internet by itself after a connection;
-  **Time Sync** asks at once, and **Zone East** / **Zone West** set the time zone
-  ([docs/CLOCK.md](docs/CLOCK.md)).
-- **Utility → Flash Health** shows the NAND's bad blocks and errors.
-- **Utility → Hook Report** says whether all of dsomod's changes inside phoenix are on.
-  The dsomod menu's Tools → Boot report lists each one, and why it is off if it is
-  ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#check-list-and-boot-report)).
-- **Utility → Gen Cal** shows the signal generator's calibration (DSO2D models). The
-  separate gencal package recalibrates it ([docs/GENCAL.md](docs/GENCAL.md)).
-- **Utility → Cal Info** shows when the channels were last calibrated (Self Cal), and
-  whether the stored calibration agrees with the factory's in the EEPROM
-  ([docs/CALIBRATION.md](docs/CALIBRATION.md)).
-- **Save/Recall → Quick Save** writes the whole waveform record to the USB stick, for a
-  PC to turn into CSV ([docs/QUICK_FETCH.md](docs/QUICK_FETCH.md)).
-- **Decode → Logic Analyzer** adds 8 digital channels from a cheap USB logic analyzer
-  (Cypress FX2, "Saleae Logic" clones) on the front port: capture, edge trigger, UART,
-  I2C and SPI decoding, and `.sr` files for PulseView, on a screen of its own
-  ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md)). Tried with a real analyzer on a PC
-  and in the emulator, not yet on a real scope.
-- **FREQ, PERIOD** and the other time measurements are exact for fast signals too (phoenix
-  alone is up to 25 % off at 200 MHz), and a note says when the sample rate is too slow to
-  show the real wave ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)).
-- **Measure → Logger** writes the measurements on the screen to a CSV file on the USB
-  stick, a row every 1–60 s ([docs/LOGGER.md](docs/LOGGER.md)).
-- **Wave Gen → Bode Plot** sweeps the signal generator and plots a circuit's gain and
-  phase (CH2 against CH1) in the wave area (DSO2D models, [docs/BODE.md](docs/BODE.md)).
-- **Math → Harmonics** shows THD, THD+N and the harmonics 2–10 of a channel
-  ([docs/HARMONICS.md](docs/HARMONICS.md)).
-- **Wave Gen → Arb Shape, CH1 to Arb, USB to Arb** fill the generator's ARB1–ARB4
-  slots from the scope: 12 shapes, one period of CH1, or a CSV file (DSO2D models,
-  [docs/AWG.md](docs/AWG.md)).
-- A **watchdog** starts the scope application again if it crashes, and says so on the
-  screen.
+| Where | What |
+|---|---|
+| **Utility → Apps** | the instruments in one menu: Spectrum, Logic Analyzer, Bode Plot, Harmonics, Logger, Quick Save |
+| **Apps → Spectrum**, **Math → Spectrum** | [spectrum analyzer](docs/SPECTRUM_ARCHITECTURE.md): spectrum, waterfall, density, peak and marker tables, channel power, OBW, ACPR; a tracking generator (D models), an EMI pre-scan (not a compliance measurement), VSA |
+| **Wave Gen → Bode Plot** | sweeps the generator and plots a circuit's gain and phase, CH2 against CH1 (D models, [docs/BODE.md](docs/BODE.md)) |
+| **Math → Harmonics** | THD, THD+N and the harmonics 2 to 10 of a channel ([docs/HARMONICS.md](docs/HARMONICS.md)) |
+| **Decode → Logic Analyzer** | 8 digital channels from a cheap USB logic analyzer (Cypress FX2, "Saleae Logic" clones) on the front port: UART, I2C and SPI decoding, `.sr` files for PulseView ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md)) |
+| **Measure → Logger** | the measurements on the screen to a CSV file on the USB stick, a row every 1 to 60 s ([docs/LOGGER.md](docs/LOGGER.md)) |
+| **Measure** | FREQ, PERIOD and the other time measurements are exact for fast signals too (phoenix alone is up to 25 % off at 200 MHz); a note says when the sample rate is too slow to show the real wave ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)) |
+| **Wave Gen → Arb Shape, CH1 to Arb, USB to Arb** | fill ARB1 to ARB4 from the scope: 12 shapes, one period of CH1, or a CSV file (D models, [docs/AWG.md](docs/AWG.md)) |
+| **Trigger → On V/div, Auto Level, Sensitivity** | the level stays right when the V/div changes, finds a signal it misses, and can be finer or calmer ([docs/TRIGGER.md](docs/TRIGGER.md)) |
+| **Save/Recall → Quick Save** | the whole record to the USB stick, for a PC to turn into CSV ([docs/QUICK_FETCH.md](docs/QUICK_FETCH.md)) |
+| **Display → Theme, Wave Look, Grid Style** | display themes and how traces are drawn; `Stock` is Hantek's look ([docs/THEME_SPECIFICATION.md](docs/THEME_SPECIFICATION.md)) |
+| **Utility → System** | the dsomod menu (below), Network on or off, address, clock and time zone ([docs/CLOCK.md](docs/CLOCK.md)), USB devices, the flash's health, calibration checks ([docs/CALIBRATION.md](docs/CALIBRATION.md), [docs/GENCAL.md](docs/GENCAL.md)), a report of what dsomod changed in phoenix ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#check-list-and-boot-report)) |
 
-These are new in 0.2.0 to 0.7.0. They are tested in the emulator only, not yet on a real
-scope.
+Without any setting:
 
-A **USB keyboard or mouse** on the front port works the front panel (0.5.0, emulator
-only): F1–F5 for the side keys, letters for the menus, arrows and the wheel for the knobs
-([docs/USB_INPUT.md](docs/USB_INPUT.md)).
+- A **watchdog** starts the scope application again if it crashes or hangs, and a **safe
+  mode** starts the scope without dsomod when a start failed several times
+  ([docs/RECOVERY.md](docs/RECOVERY.md)).
+- A **USB keyboard or mouse** on the front port works the front panel: F1–F5 for the side
+  keys, letters for the menus, arrows and the wheel for the knobs
+  ([docs/USB_INPUT.md](docs/USB_INPUT.md)).
 
-**Experimental features** (0.9.0, emulator only) are off until turned on in the dsomod
-menu → Tools → Experimental or on the web page ([docs/EXPERIMENTAL.md](docs/EXPERIMENTAL.md)):
-an audio analyzer and WAV files, an offline SDR receiver and analog TV decoder on the web
-page, a curve tracer with the generator, segmented memory (one record per trigger), an
-ESP32 or RP2040 module on USB or Wi-Fi ([docs/EXT_MODULE.md](docs/EXT_MODULE.md)), and
-plugins that add menu items, events, SCPI commands, measurements and web page parts
-([docs/PLUGINS.md](docs/PLUGINS.md)), and an MQTT client that sends the measurements to a
-broker ([docs/MQTT.md](docs/MQTT.md)). Several scopes can be worked together from a PC,
-without a shared clock.
-Mods can add their own items; see
-[docs/NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md). What is done and what is
-planned: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md),
+**Experiments** are off until you turn them on in the dsomod menu → Tools → Features or on
+the web page ([docs/EXPERIMENTAL.md](docs/EXPERIMENTAL.md)): an audio analyzer, an offline
+SDR receiver and analog TV decoder on the web page, a curve tracer with the generator,
+segmented memory, an ESP32 or RP2040 module on USB or Wi-Fi, an MQTT client, and plugins
+that add menu items, SCPI commands, measurements and web page parts
+([docs/PLUGINS.md](docs/PLUGINS.md)).
+
+What is done and what is planned: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md),
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ### dsomod menu (on the scope)
 
-To open the menu, do one of these:
+A full-screen menu for settings. To open it, do one of these:
 - hold the **MENU** key for 3 seconds;
-- plug in a USB stick that has an empty file named `dsomod_menu` in its root;
-- choose **Utility → dsomod** (page 2).
+- choose **Utility → System → dsomod Menu**;
+- plug in a USB stick that has an empty file named `dsomod_menu` in its root.
+
+The scope application stops while it is open. Leaving it starts the application again (about
+10 seconds); the scope reboots only when you changed something that needs it.
 
 | Control | Action |
 |---|---|
@@ -156,7 +146,7 @@ The menu has these pages:
   - back USB port: USBTMC with the serial console, with network (ECM or RNDIS), or alone;
   - reset the scope's UI settings;
   - display colours (CH1, CH2, Math, grid, background);
-  - experimental features on or off, and the plugins (on, off, remove, install from USB);
+  - features on or off, and the plugins (on, off, remove, install from USB);
   - reboot.
 - **Network**: status (SSID, IP, signal, SSH, web address and password), on/off,
   reconnect, import settings.
@@ -230,7 +220,7 @@ The stock kernel has no TCP/IP, so networking needs `dso3kb_dsomod_kernel_net.up
 - **Tested WiFi adapter:** TP-Link **TL-WN722N v1** (Atheros AR9271). This is the only
   adapter tested so far. Versions v2 and v3 of the TL-WN722N use a Realtek chip and do
   not work.
-- **More WiFi drivers** (0.5.0, no adapter tried yet): Ralink RT5370, Realtek
+- **More WiFi drivers** (no adapter tried yet): Ralink RT5370, Realtek
   RTL8188CUS/RTL8192CU/RTL8192EU/RTL8723AU/RTL8723BU (`rtl8xxxu`), MediaTek MT7601U.
 - **USB Ethernet:** drivers for ASIX, AX88179, Realtek r8152 and CDC Ethernet adapters are
   included. So far they are tested only in the emulator, not with a real adapter.
@@ -245,31 +235,30 @@ The stock kernel has no TCP/IP, so networking needs `dso3kb_dsomod_kernel_net.up
     decoders) and every item dsomod or a plugin adds to the menus;
   - Run/Stop, Single and AutoSet;
   - settings panel (channels, timebase, trigger, acquisition);
-  - signal generator panel (D models) with modulation, bursts and a frequency sweep, which
-    Hantek's own menus do not have;
+  - signal generator panel (D models) with modulation, bursts and, unlike Hantek's own
+    menus, a frequency sweep;
   - live measurements;
   - SCPI console;
   - full-screen view for a monitor or TV (`http://<ip>/?view`);
   - screenshots, the colour editor and the dsomod menu;
-  - **Analyzer** (0.8.0): the record in the browser, zoom to single samples, cursors,
+  - **Analyzer**: the record in the browser, zoom to single samples, cursors,
     FFT with a waterfall, virtual channels (`CH1*CH2`, `integ(CH1)`, ...), CSV and a
     report ([docs/WEB_ANALYZER.md](docs/WEB_ANALYZER.md));
-  - **Spectrum** (0.10.0): the scope's own spectrum analyzer, when that experimental
-    feature is on: settings, markers, waterfall, results
+  - **Spectrum**: the scope's own spectrum analyzer: settings, markers, waterfall, results
     ([docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md#the-web-pages-spectrum-tab));
-  - **Arb** (0.8.0, D models): draw or edit the generator's arbitrary waveforms and write
+  - **Arb** (D models): draw or edit the generator's arbitrary waveforms and write
     them to ARB1–ARB4 ([docs/AWG.md](docs/AWG.md#web-editor));
-  - **Logic** (0.8.0): capture with the USB logic analyzer, decode UART, I2C and SPI in the
+  - **Logic**: capture with the USB logic analyzer, decode UART, I2C and SPI in the
     browser, save `.sr` for PulseView ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#web-page)).
-- **Web API and Python SDK** (0.8.0): everything the page does, from scripts; the record
+- **Web API and Python SDK**: everything the page does, from scripts; the record
   as one binary answer ([docs/WEB_API.md](docs/WEB_API.md),
   [workspace/sdk/python](workspace/sdk/python/README.md)).
 - **SCPI over the network:** raw socket on TCP port 5025 (VISA
   `TCPIP::<ip>::5025::SOCKET`). It takes the same commands as SCPI over USB.
-- **Time from NTP** and **mDNS** (0.5.0): the clock is set from the internet, and kept by
+- **Time from NTP** and **mDNS**: the clock is set from the internet, and kept by
   an RTC module if you add one ([docs/CLOCK.md](docs/CLOCK.md)); the scope answers to
   `http://<hostname>.local/` and announces its web page, SSH and SCPI.
-- **Network over the back USB port** (0.5.0, `USB_NET=ecm` or `rndis`, not tested with a
+- **Network over the back USB port** (`USB_NET=ecm` or `rndis`, not tested with a
   PC yet): a cable to a PC is enough for the web page, SSH and SCPI. The USB serial
   console and this network do not fit on the port together, so turning one on turns the
   other off (dsomod menu → Tools → Back USB port).
@@ -363,6 +352,20 @@ Install in this order:
    - in a browser: `http://<ip>/`
    - SSH: `ssh admin@<ip>`
    - SCPI: TCP port 5025
+
+### First steps
+
+- **See what is new:** press **Utility**, go to page 2, and open **Apps**. Spectrum is the
+  first item; **Return** takes you back.
+- **See how the scope is:** **Utility → System → Flash Health**, **Cal Info** and, on the last
+  page, **Hook Report**, which says in one line whether all of dsomod works with your
+  scope's firmware.
+- **Change the look:** **Display → Theme**; `Stock` is Hantek's own.
+- **Something is wrong?** If the scope application hangs, the watchdog starts it again
+  within about a minute. To start the scope once without dsomod, switch it on with a USB
+  stick in the front port that has an empty file named `dsomod_safe` in its root, or hold
+  **Help** for 3 s when the scope screen appears and choose safe mode
+  ([docs/RECOVERY.md](docs/RECOVERY.md#safe-mode-and-the-boot-menu)).
 
 ## Backups
 

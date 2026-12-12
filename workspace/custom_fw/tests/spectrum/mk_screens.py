@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SigMF files with known contents, to look at the EMI and VSA screens:
   python3 -I tests/spectrum/mk_screens.py OUT_DIR
-Copy them to the USB stick's root and use Spec Source File (FILE=name.sigmf-meta).
+Copy them to the USB stick's root and use Apps > Spectrum > Source > File (FILE=name.sigmf-meta).
 Prints what each file holds, to compare with the screen. Needs NumPy."""
 import json, os, sys
 import numpy as np

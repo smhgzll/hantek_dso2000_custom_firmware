@@ -340,7 +340,7 @@ Source: `workspace/custom_fw/src/dsomod/la.c` (capture, files), `la_decode.c` (d
 `la_ui.c` (screen), `la_lanes.c`, `lanes.h` and `pla.c` (the lanes in the wave area); `api_la_get` and `api_la_capture` in `web.c` and the `la` part of
 `web_index.html` (web page). The Decode menu items are in 60-dsomod's
 `usr/share/dsomod/menu.d/60-dsomod.menu`: they run `dsomod native open-la`, which asks the
-dsomod watcher to open the screen, as Utility → dsomod does for the dsomod menu.
+dsomod watcher to open the screen, as Utility → System → dsomod Menu does for the dsomod menu.
 
 ## fx2lafw licence
 

@@ -329,7 +329,7 @@ out:
     if (set) status_write(msg);
     if (toast || (set && !rc && !zoned && clock_zone_hint())) {
         char t[100];
-        if (rc == 0 && !zoned) snprintf(t, sizeof t, "Time set: %.5s UTC. Yours: Utility > Zone East/West", ts + 11);
+        if (rc == 0 && !zoned) snprintf(t, sizeof t, "Time set: %.5s UTC. Yours: System > Zone East/West", ts + 11);
         else if (rc == 0) snprintf(t, sizeof t, "Time set: %.16s %s", ts, zone);
         else snprintf(t, sizeof t, "Time sync %.80s", msg);
         toast_post(t);

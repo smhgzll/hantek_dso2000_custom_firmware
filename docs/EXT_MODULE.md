@@ -79,8 +79,8 @@ other.)
 
 ## Turning it on
 
-1. Turn the feature on: dsomod menu → Tools → Experimental → `Ext module`, or the web
-   page's Info → Experimental features, or `dsomod feature on EXT` and
+1. Turn the feature on: dsomod menu → Tools → Features → `Ext module`, or the web
+   page's Info → Features, or `dsomod feature on EXT` and
    `dsomod phoenix-restart`.
 2. Tell dsomod where the module is, in `/etc/dsomod/dsomod.conf`:
    * `EXT_LINK=usb` (the default, nothing to write): the first CDC-ACM or FTDI device on
@@ -93,7 +93,7 @@ logic analyzer go; with a USB hub they can be there together.
 
 ## Using it
 
-**On the scope: Utility → Ext Module** (page 3), Off or On. On shows the module's
+**On the scope: Utility → System → Ext Module**, Off or On. On shows the module's
 readings at the top left of the wave area, read once a second:
 
 ```
@@ -193,11 +193,11 @@ In the emulator ([emulator.md](emulator.md)), with the simulator:
 |---|---|
 | TCP: `EXT_LINK=tcp:10.0.2.2:5555`, the simulator listening in the container | `status`, `read`, `GPIO`/`GPIO?`, `PWM` then `FREQ?` (1.06 s), `ERR` answers with exit code 1; a tab in the command refused |
 | USB: `EXTSERIAL=5556` (QEMU's FTDI adapter, 0403:6001, on hub port 1.6), `EXT_LINK=usb` | `devices` lists it; the same commands through usbfs; `FREQ?` 1.12 s |
-| Utility → Ext Module On | the readings at the top left, renewed every second, over TCP and over USB |
+| Utility → System → Ext Module On | the readings at the top left, renewed every second, over TCP and over USB |
 | the simulator stopped, then started again | the box says "cannot reach ... (Connection refused)"; readings again within 2 s of it coming back |
 | the USB adapter pulled out and put back (QMP `device_del`, `device_add`) | "no module on USB"; found again after it was enumerated |
 | web page: Info → External module | readings, `PWM 4,1000,25` → `OK`, `FREQ? 4` → `1000`, `GPIO 9,1` → the `ERR`; Show/Hide |
-| `POST /api/ext show=1`, then `show=0`, with Utility page 3 open | the item went to On, then Off, within a second |
+| `POST /api/ext show=1`, then `show=0`, with the menu that has the item open | the item went to On, then Off, within a second |
 | four `POST c=PWM i,...` at once, then four `FREQ? i` at once, while the readings are shown | each got its own answer (1000, 2000, 3000, 4000) |
 | the flag off | `/api/ext` answers 403 |
 
@@ -222,7 +222,7 @@ with the real Arduino cores, a module on Wi-Fi.
   the two status bytes at the start of each packet are dropped.
 * TCP: a non-blocking connect with 2 seconds to succeed. A host name is looked up with
   dsomod's own DNS client (a static binary cannot use the C library's resolver).
-* Utility → Ext Module runs `dsomod ext run --bg`, a job that asks `HELLO?`, then
+* Utility → System → Ext Module runs `dsomod ext run --bg`, a job that asks `HELLO?`, then
   `READ?` once a second; the readings go to the wave area (overlay panel `ext`) and to
   `/tmp/dsomod-ext.read` (the time and the line, for the web page), its state to
   `/tmp/dsomod-ext.state` (`SHOWN`, `PID`, `HELLO`, `ERROR`).
