@@ -20,7 +20,7 @@
 
 #define SPEC_SHM        "/tmp/dsomod-spec.shm"
 #define SPEC_MAGIC      0x43455053u      /* "SPEC" */
-#define SPEC_VERSION    1
+#define SPEC_VERSION    2
 #define SPEC_FRAMES     4                /* the ring */
 #define SPEC_MAXPTS     16384            /* samples a channel a frame */
 #define SPEC_IMG_W      800
@@ -40,7 +40,11 @@ typedef struct {
     double ys[2];                        /* pixels a dot */
     int32_t y0[2], y1[2], x0[2], x1[2];  /* dot space corners (pixels) */
     int32_t w, h;                        /* the plot */
-    uint32_t hash[2];                    /* of the samples: a new acquisition changes it */
+    uint32_t hash[2];                    /* of the samples */
+    int64_t tb_ps;                       /* phoenix's time base when it drew this: ps a division; 0 unknown */
+    int64_t vdiv[2];                     /* phoenix's V/div in its own unit, probe included; 0 unknown */
+    uint32_t arms;                       /* captures phoenix armed so far (pla.c) */
+    uint32_t pad;
     int16_t x[2][SPEC_MAXPTS];
 } spec_frame_t;
 

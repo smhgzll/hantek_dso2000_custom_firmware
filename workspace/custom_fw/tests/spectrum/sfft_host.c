@@ -306,6 +306,13 @@ static int cmd_meas(int argc, char **argv)
     float *P = slurp(argv[2], &len);
     spm_t s = { .p = P, .nbins = (int)(len / 4), .f0 = atof(argv[3]), .df = atof(argv[4]), .enbw = atof(argv[5]),
                 .lobe = atoi(argv[6]), .avg = atoi(argv[7]), .fmin = atof(argv[8]), .fmax = atof(argv[9]) };
+    static sw_interp_t ip;                      /* SFFT_IP="window n param pad": correct the peaks */
+    char wn[32];
+    int nw;
+    double par, pad;
+    swin_t w;
+    if (getenv("SFFT_IP") && sscanf(getenv("SFFT_IP"), "%31s %d %lf %lf", wn, &nw, &par, &pad) == 4 &&
+        !sw_make(&w, win_type(wn), nw, par)) { sw_interp_make(&ip, &w, pad); s.ip = &ip; sw_free(&w); }
     const char *f = argv[10];
     char **a = argv + 11;
     int na = argc - 11;

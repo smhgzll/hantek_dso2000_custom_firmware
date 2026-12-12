@@ -47,6 +47,7 @@ static spec_cal_t g_cal;
 static int g_cal_ok;
 static spd_t g_plan;
 static int g_plan_n, g_plan_seg, g_plan_win, g_bins_cap;
+static sw_interp_t g_ip;                /* the plan's window */
 static double g_plan_param;
 static spec_tg_t g_tg;
 static semi_env_t g_semi;
@@ -256,19 +257,44 @@ static void clip_check(int c, const int16_t *x, int n, int lo, int hi)
     A.clipped[c] = k;
 }
 
+/* the part of the time the FFT sees: in scan and roll the records overlap,
+ * so it cannot pass 1 */
+static double duty_of(double rec_s, double frame_ms)
+{
+    double d = frame_ms > 0 ? rec_s / (frame_ms / 1000) : 0;
+    return d > 1 ? 1 : d;
+}
+
 /* fills g_x from the live tap; 1 = new data */
 static int src_live(void)
 {
     if (!take_frame()) return 0;
     int n = 0;
-    for (int c = 0; c < 2; c++) if (g_fr.n[c] > n) n = g_fr.n[c];
+    for (int c = 0; c < 2; c++) {
+        /* at fast time bases phoenix fills only what the screen shows (200
+         * ns/div: 1570 of 4064 samples); the rest is 0 and no signal */
+        int m = g_fr.n[c] > SPEC_MAXPTS ? SPEC_MAXPTS : g_fr.n[c], lim = (int)ceil(g_fr.start[c] + g_fr.span[c]);
+        if (lim >= 64) while (m > lim && !g_fr.x[c][m - 1]) m--;
+        if (m > n) n = m;
+    }
+    for (int c = 0; c < 2; c++) if (g_fr.n[c] > n) g_fr.n[c] = n;
     if (n < 64 || ensure_x(n)) return 0;
     int64_t t = g_fr.t_us;
     if (A.t_us) {
         double dt = (t - A.t_us) / 1e3 / (A.missed + 1);   /* ms a capture */
-        if (dt > 0 && dt < 10000) A.frame_ms = A.frame_ms > 0 ? A.frame_ms * 0.8 + dt * 0.2 : dt;
+        if (dt > 0 && dt < 10000) A.frame_ms = A.frame_ms > 0 && dt < 4 * A.frame_ms && dt > A.frame_ms / 4
+                                             ? A.frame_ms * 0.8 + dt * 0.2 : dt;
     }
     A.t_us = t;
+    /* the scales phoenix had when it drew this; the rest again when they moved */
+    static int64_t tb, vd[2];
+    if (g_fr.tb_ps > 0 && (g_fr.tb_ps != tb || g_fr.vdiv[0] != vd[0] || g_fr.vdiv[1] != vd[1])) {
+        if (tb) meta_refresh();
+        tb = g_fr.tb_ps; vd[0] = g_fr.vdiv[0]; vd[1] = g_fr.vdiv[1];
+    }
+    if (g_fr.tb_ps > 0) A.tdiv = g_fr.tb_ps * 1e-12;
+    for (int c = 0; c < 2; c++)
+        if (g_fr.vdiv[c] > 0) A.vdiv[c] = g_fr.vdiv[c] * 1e-6 * (A.probe[c] > 0 ? A.probe[c] : 1);
     A.frame = g_fr.frame;
     A.n = n;
     for (int c = 0; c < 2; c++) {
@@ -294,9 +320,10 @@ static int src_live(void)
      * rate exactly; fewer: a compressed screen record */
     if (A.fs_acq > 0 && A.fs > 0 && fabs(A.fs / A.fs_acq - 1) < 0.05) A.fs = A.fs_acq;
     A.decimated = A.fs_acq > 0 && A.fs > 0 && A.fs < A.fs_acq * 0.9;
+    A.interp = A.fs_acq > 0 && A.fs > A.fs_acq * 1.1;
     A.ok = A.fs > 0;
     A.rec_s = A.fs > 0 ? n / A.fs : 0;
-    A.duty = A.frame_ms > 0 ? A.rec_s / (A.frame_ms / 1000) : 0;
+    A.duty = duty_of(A.rec_s, A.frame_ms);
     g_xn = n;
     return A.ok;
 }
@@ -314,7 +341,7 @@ static int src_record(char *err, size_t el)
     if (ensure_x(r.n)) { wave_record_free(&r); return 0; }
     A.n = r.n;
     A.fs = r.fs;
-    A.decimated = 0;
+    A.decimated = A.interp = 0;
     A.t_us = now_us();
     for (int c = 0; c < 2; c++) {
         C[c].on = r.x[c] != NULL;
@@ -331,7 +358,7 @@ static int src_record(char *err, size_t el)
     if (last) A.frame_ms = (t - last) / 1e3;
     last = t;
     A.rec_s = A.n / A.fs;
-    A.duty = A.frame_ms > 0 ? A.rec_s / (A.frame_ms / 1000) : 0;
+    A.duty = duty_of(A.rec_s, A.frame_ms);
     return 1;
 }
 
@@ -353,7 +380,7 @@ static int src_synth(void)
         g_x[1][i] = (int16_t)lrint(30 * cos(ph1 * 0.5) + 2 * u);
     }
     ph1 = fmod(ph1, 2 * M_PI); ph2 = fmod(ph2, 2 * M_PI);
-    A.n = n; A.fs = fs; A.decimated = 0; A.ok = 1; A.t_us = now_us();
+    A.n = n; A.fs = fs; A.decimated = A.interp = 0; A.ok = 1; A.t_us = now_us();
     A.rec_s = n / fs; A.frame_ms = 80; A.duty = A.rec_s / 0.08;
     for (int c = 0; c < 2; c++) { C[c].on = 1; A.vpc[c] = 0.1 / SPEC_CODES_DIV; A.clipped[c] = 0; }
     g_xn = n;
@@ -387,7 +414,7 @@ static int src_file(char *err, size_t el)
     int n = fn > SPEC_VSA_MAXN * 16 ? SPEC_VSA_MAXN * 16 : fn;
     if (ensure_x(n)) { snprintf(err, el, "out of memory"); return 0; }
     memcpy(g_x[0], fx, (size_t)n * 2);
-    A.n = n; A.fs = ffs; A.decimated = 0; A.ok = 1; A.t_us = t;
+    A.n = n; A.fs = ffs; A.decimated = A.interp = 0; A.ok = 1; A.t_us = t;
     A.rec_s = n / ffs; A.frame_ms = 500; A.duty = A.rec_s / 0.5;
     C[0].on = 1; C[1].on = 0;
     A.vpc[0] = fvpc; A.clipped[0] = 0;
@@ -440,6 +467,7 @@ static int plan(int n, int seg)
     g_plan_n = 0;
     if (spd_init(&g_plan, n, seg, win, par)) return -1;
     g_plan_n = n; g_plan_seg = seg; g_plan_win = win; g_plan_param = par;
+    sw_interp_make(&g_ip, &g_plan.w, n / (double)seg);
     int nb = n / 2 + 1;
     if (nb > g_bins_cap) {
         for (int c = 0; c < 2; c++) {
@@ -459,9 +487,16 @@ static int plan(int n, int seg)
     return 0;
 }
 
+/* half the rate the samples were taken at: phoenix's interpolated points
+ * between them carry nothing above it */
+static double nyq(void)
+{
+    return (A.interp && A.fs_acq > 0 ? A.fs_acq : A.fs) / 2;
+}
+
 static double fmax_ok(void)
 {
-    double ny = A.fs / 2;
+    double ny = nyq();
     if (!A.bw_nominal) return ny;
     return ny < A.bw_nominal ? ny : A.bw_nominal;
 }
@@ -531,8 +566,14 @@ static spm_t spm_of(int c)
     /* bins of the padded FFT: the lobe scales with n / seg */
     if (g_plan_win == SW_GAUSS) null = 3;
     m.lobe = (int)ceil(null * g_plan.n / (double)g_plan.seg) + 1;
+    m.ip = &g_ip;
     return m;
 }
+
+/* where the peaks begin: the first bin past the lobe of what is at 0 Hz (an
+ * offset). With few samples and a wide window that is a good part of the
+ * range: 3.9 MHz at 100 ns/div with the flat top */
+static double dc_lobe(const spm_t *s) { return (s->lobe - 0.01) * s->df; }
 
 static int main_chan(void)
 {
@@ -543,7 +584,7 @@ static int main_chan(void)
 static void freq_range(void)
 {
     double fa = S.center - S.span / 2, fb = S.center + S.span / 2;
-    double top = A.fs / 2;
+    double top = nyq();
     if (S.app == APP_EMI) {                     /* the CISPR band, as far as the samples reach */
         const semi_band_t *b = semi_band(S.emi ? S.emi : EMI_B);
         if (b) { fa = b->f_lo; fb = b->f_hi; }
@@ -693,7 +734,7 @@ static void peak_to(int m, double f_from, int how)
     spm_peak_t pk;
     int ok = -1;
     if (how == 0) {                                     /* the highest, past the DC lobe */
-        double dc = (s.lobe + 1) * s.df;
+        double dc = dc_lobe(&s);
         ok = spm_extreme(&s, s.fmin > dc ? s.fmin : dc, s.fmax, 1, &pk);
     } else if (how == 1 || how == -1) ok = spm_next_peak(&s, f_from, how, th, S.excursion, &pk);
     else if (how == 2) {                                /* the next lower one */
@@ -808,7 +849,7 @@ static void measure(void)
     char b1[24], b2[24], b3[24];
     /* always: the peak and the noise floor of the shown range */
     spm_peak_t pk;
-    double dc = (s.lobe + 1) * s.df;
+    double dc = dc_lobe(&s);
     if (!spm_extreme(&s, fa > dc ? fa : dc, fb, 1, &pk)) {
         fmt_f(b1, sizeof b1, pk.f);
         res("PEAK_F", "%.6f", pk.f);
@@ -957,17 +998,41 @@ static void measure(void)
         double th = spu_to_v2(S.unit, S.thresh - S.offset, S.rref, fs2);
         int np = spm_peaks(&s, fa > dc ? fa : dc, fb, th, S.excursion, list, 16);
         mline(C_TXT, "Spurs above %s: %d", lvs(th, 0, 0), np);
-        V.npeaks = 0;
         for (int i = 0; i < np && i < 8; i++) {
-            fmt_f(b1, sizeof b1, list[i].f);
-            int internal = 0;
-            for (int j = 0; j < g_nspurs; j++) if (fabs(g_spurs[j] - list[i].f) < 3 * s.df) internal = 1;
-            snprintf(V.peaks[V.npeaks++], sizeof V.peaks[0], "%s %s %.1f dBc%s", b1, lvs(list[i].p, 1, 0),
-                     10 * log10(list[i].p / list[0].p), internal ? " int" : "");
             char k[16]; snprintf(k, sizeof k, "SPUR%d", i); res(k, "%.3f,%s", list[i].f, lvn(list[i].p));
         }
         break;
     }
+    }
+}
+
+/* ------------------------------------------------------------- the Peaks screen */
+/* what the alias check found, kept for its source and sample rate */
+static struct { int n, ch; double fs; struct { double f; char t[40]; } p[8]; } g_cls;
+
+/* the table: the highest peaks over the threshold (the same two settings as
+ * the marker's peak search), past the DC lobe */
+static void peak_rows(void)
+{
+    V.npeaks = 0;
+    if (S.view != VW_PEAKS || S.app != APP_SPEC) return;
+    int c = V.tr_ch[S.mk_trace[S.mkr - 1] - 1];
+    if (c < 0 || c > 1 || !C[c].on) c = main_chan();
+    if (!C[c].on) return;
+    spm_t s = spm_of(c);
+    spm_peak_t list[8];
+    double dc = dc_lobe(&s), hi = V.f_hi < V.fmax_avail ? V.f_hi : V.fmax_avail;
+    double th = spu_to_v2(S.unit, S.thresh - S.offset, S.rref, 0.5 * pow(127 * A.vpc[c], 2));
+    int np = spm_peaks(&s, V.f_lo > dc ? V.f_lo : dc, hi, th, S.excursion, list, 8);
+    for (int i = 0; i < np; i++) {
+        char f[24];
+        const char *note = "";
+        fmt_f(f, sizeof f, list[i].f);
+        for (int j = 0; j < g_nspurs; j++) if (fabs(g_spurs[j] - list[i].f) < 3 * s.df) note = "the scope's own";
+        if (g_cls.ch == c && g_cls.fs == A.fs)
+            for (int j = 0; j < g_cls.n; j++) if (fabs(g_cls.p[j].f - list[i].f) < 3 * s.df) note = g_cls.p[j].t;
+        snprintf(V.peaks[V.npeaks++], sizeof V.peaks[0], "%s\t%s\t%.1f dBc\t%s", f, lvs(list[i].p, 2, 0),
+                 10 * log10(list[i].p / list[0].p), note);
     }
 }
 
@@ -1346,6 +1411,11 @@ static void status_line(void)
      * (docs/SPECTRUM_KNOWN_LIMITATIONS.md): no spectrum of that is valid */
     if (S.src == SRC_LIVE && A.decimated)
         snprintf(V.warn, sizeof V.warn, "NOT VALID: compressed screen record. Faster time base, or Stop + Source Record");
+    else if (S.src == SRC_LIVE && A.interp) {
+        char t[24];
+        fmt_fs(t, sizeof t, nyq());
+        snprintf(V.warn, sizeof V.warn, "phoenix interpolates at this time base: up to %s; 100 ns/div for more samples", t);
+    }
     else if (V.clip) snprintf(V.warn, sizeof V.warn, "ADC CLIPPED (CH%d): spurs are the scope's; larger V/div",
                          A.clipped[0] ? 1 : 2);
     else if (b6 > 0 && semi_band(S.emi ? S.emi : EMI_B) && b6 > 1.2 * semi_band(S.emi ? S.emi : EMI_B)->rbw6) {
@@ -1382,6 +1452,8 @@ static void write_last(void)
             V.clip, A.running, g_frozen, unit_name(), S.cal, g_cal_ok, V.lim_fail, V.lim_fails, g_spectra);
     for (int m = 0; m < SPEC_MARKERS; m++)
         if (V.mk[m].on) fprintf(f, "MK%d=%.6f,%s\n", m + 1, V.mk[m].f, lvn(V.mk[m].v));
+    if (S.view == VW_PEAKS && S.app == APP_SPEC)                  /* frequency, level, dBc, note: tabs between */
+        for (int i = 0; i < V.npeaks; i++) fprintf(f, "PK%d=%s\n", i + 1, V.peaks[i]);
     fputs(g_res, f);
     fprintf(f, "APP=%s\nFRAME_MS=%.2f\nREC_S=%.6g\nDUTY=%.6g\n", SPEC_APP_NAMES[S.app], A.frame_ms, A.rec_s, A.duty);
     if (S.app == APP_EMI)
@@ -1521,6 +1593,7 @@ static void auto_acq(void)
     double stop = S.center + S.span / 2;
     double pts = A.fs * SPEC_DIVS_H * A.tdiv;            /* samples on the screen */
     if (pts < 100) return;
+    if (A.fs_acq > 0 && pts < 3850) pts = 3850;          /* fast time bases show a part of the record */
     double best = 0;
     static const double steps[] = { 1, 2, 5 };
     for (int e = -9; e <= 1; e++)
@@ -1558,7 +1631,7 @@ static double ref_step(int up)
 
 static void clamp_freq(void)
 {
-    double top = A.fs > 0 ? A.fs / 2 : 500e6;
+    double top = A.fs > 0 ? nyq() : 500e6;
     if (S.span > top) S.span = top;
     if (S.span < 0) S.span = 0;
     if (S.center < 0) S.center = 0;
@@ -1583,7 +1656,7 @@ static void key(int code, int value)
     switch (code) {
     case 51: S.span = S.span > 0 ? step125(S.span, 0) : 0; break;            /* tbase+ (clockwise) : narrower */
     case 52: S.span = S.span > 0 ? step125(S.span, 1) : 1e3; break;          /* tbase- : wider */
-    case 36: S.span = A.fs / 2; S.center = A.fs / 4; break;                  /* tbase push: full span */
+    case 36: S.span = nyq(); S.center = nyq() / 2; break;                   /* tbase push: full span */
     case 41: S.center += div > 0 ? div / 5 : 1e3; break;                     /* hpos+ */
     case 42: S.center -= div > 0 ? div / 5 : 1e3; break;
     case 31: if (V.mk[m].on) S.center = S.mk_f[m]; else { peak_to(m, 0, 0); S.center = S.mk_f[m]; } break;
@@ -1608,7 +1681,7 @@ static void key(int code, int value)
     }
     case 32: peak_to(m, 0, 0); break;                                            /* level push: peak */
     case 19: {                                                                   /* Auto: Auto Tune */
-        S.center = A.fs / 4; S.span = A.fs / 2;
+        S.center = nyq() / 2; S.span = nyq();
         freq_range();
         peak_to(m, 0, 0);
         if (V.mk[m].on || S.mk_mode[m]) {
@@ -1718,33 +1791,33 @@ static void act(const char *line)
         double fl = spm_floor(&s, 0, V.fmax_avail);
         static spm_peak_t pa[32], pb[32];
         static spm_class_t cls[32];
-        int na = spm_peaks(&s, (s.lobe + 1) * s.df, V.fmax_avail, fl * 30, 6, pa, 32);
+        int na = spm_peaks(&s, dc_lobe(&s), V.fmax_avail, fl * 30, 6, pa, 32);
         double fs_a = A.fs, td = A.tdiv;
         double td2 = step125(td, 1);
         setf(":TIMebase:SCALe %g", td2);
         int64_t t0 = now_us();
         uint32_t fr0 = g_shm->frame_w;
-        while (now_us() - t0 < 4000000 && g_shm->frame_w - fr0 < 3) nap_ms(50);
+        while (now_us() - t0 < 4000000 && g_shm->frame_w - fr0 < 3) { g_shm->alive_us = now_us(); nap_ms(50); }
         double tdiv_save = A.tdiv;
         A.tdiv = td2;
         int got = src_live();
         if (got) analyse(c);
         spm_t s2 = spm_of(c);
         double fs_b = A.fs;
-        int nb = got ? spm_peaks(&s2, (s2.lobe + 1) * s2.df, fs_b / 2, fl * 30, 6, pb, 32) : 0;
+        int nb = got ? spm_peaks(&s2, dc_lobe(&s2), fs_b / 2, fl * 30, 6, pb, 32) : 0;
         setf(":TIMebase:SCALe %g", tdiv_save);
         A.tdiv = tdiv_save;
+        A.fs = fs_a;                             /* (the end of act() fits the span to it) */
         if (!got) { toast("Alias check: no second capture"); return; }
         spm_ccfg_t cc = { .fs_a = fs_a, .fs_b = fs_b, .tol = 3 * s.df, .level_tol_db = 3, .f_limit = 2 * fs_a,
                           .f_nominal = A.bw_nominal, .clipped = V.clip, .spur_map = g_spurs, .n_spur = g_nspurs };
         spm_classify(&cc, pa, na, pb, nb, cls);
-        V.npeaks = 0;
-        for (int i = 0; i < na && V.npeaks < 8; i++) {
-            char fb[24];
-            fmt_f(fb, sizeof fb, cls[i].f);
-            char extra[32] = "";
-            if (cls[i].cls == SPC_ALIAS) fmt_fs(extra, sizeof extra, cls[i].f_true);
-            snprintf(V.peaks[V.npeaks++], sizeof V.peaks[0], "%s %s %s%s", fb, SPC_NAMES[cls[i].cls], extra,
+        g_cls.n = 0; g_cls.ch = c; g_cls.fs = fs_a;
+        for (int i = 0; i < na && g_cls.n < 8; i++) {
+            char extra[24] = "";
+            if (cls[i].cls == SPC_ALIAS) { extra[0] = ' '; fmt_fs(extra + 1, sizeof extra - 1, cls[i].f_true); }
+            g_cls.p[g_cls.n].f = cls[i].f;
+            snprintf(g_cls.p[g_cls.n++].t, sizeof g_cls.p[0].t, "%s%s%s", SPC_NAMES[cls[i].cls], extra,
                      cls[i].flags & SPF_EXTENDED ? " ext" : "");
         }
         S.view = VW_PEAKS;
@@ -1882,6 +1955,7 @@ static void update(void)
     if (!trigger_ok()) { snprintf(V.warn, sizeof V.warn, "waiting: software trigger (after the capture)"); return; }
     traces();
     markers();
+    peak_rows();
     measure();
     limits();
     if (V.lim_fail && S.limact == LA_FREEZE) g_frozen = 1;
@@ -1998,6 +2072,7 @@ int spec_job(int bg)
         } else if (dirty && A.ok) {
             freq_range();
             markers();
+            peak_rows();
         }
         if (dirty && t - last_render > 60000) {
             status_line();
@@ -2021,11 +2096,17 @@ int spec_job(int bg)
     spec_set_t s0;
     spec_defaults(&s0);
     spec_load(&s0, SPEC_STATE);
-    if (s0.mode) { s0.mode = 0; spec_save(&s0, SPEC_STATE); }
+    /* stopped by a signal: the setting says off too. Turned off: a mode in it
+     * now is a new "on" that came while this job was ending */
+    if (s0.mode && g_term) { s0.mode = 0; spec_save(&s0, SPEC_STATE); }
     menu_sync();
     unlink(SPEC_LAST);
     if (ftruncate(lk, 0)) {}
     close(lk);
+    if (!g_term) {
+        spec_load(&s0, SPEC_STATE);
+        if (s0.mode) execl("/proc/self/exe", "dsomod", "spectrum", "run", "--bg", (char *)NULL);
+    }
     return 0;
 }
 
@@ -2039,9 +2120,21 @@ int spec_tap(int seconds)
     g_shm->on = 1;
     uint32_t start = g_shm->frame_w, drawn0 = g_shm->drawn;
     int64_t t0 = now_us();
-    while (now_us() - t0 < (int64_t)seconds * 1000000) {
+    g_frame_r = start;
+    for (int shown = 0; now_us() - t0 < (int64_t)seconds * 1000000; ) {
         g_shm->alive_us = now_us();
-        nap_ms(50);
+        if (shown < 60 && take_frame()) {
+            shown++;
+            printf("%7.2f s  frame %u  arms %u  %lld ps/div ", (g_fr.t_us - t0) / 1e6, g_fr.frame, g_fr.arms, (long long)g_fr.tb_ps);
+            for (int c = 0; c < 2; c++) {
+                int mn = 32767, mx = -32768;
+                for (int i = 0; i < g_fr.n[c]; i++) { if (g_fr.x[c][i] < mn) mn = g_fr.x[c][i]; if (g_fr.x[c][i] > mx) mx = g_fr.x[c][i]; }
+                if (g_fr.n[c]) printf(" CH%d n %d vdiv %lld ys %.4f span %.1f dots %d..%d hash %08x", c + 1, g_fr.n[c],
+                                      (long long)g_fr.vdiv[c], g_fr.ys[c], g_fr.span[c], mn, mx, g_fr.hash[c]);
+            }
+            putchar('\n');
+        }
+        nap_ms(10);
     }
     g_frame_r = start;
     int got = take_frame();
@@ -2061,6 +2154,14 @@ int spec_tap(int seconds)
                    mn, mx, g_fr.cy[c], g_fr.ys[c], g_fr.y0[c], g_fr.y1[c], g_fr.x0[c], g_fr.x1[c], A.vdiv[c]);
             printf("  first: ");
             for (int i = 0; i < 16 && i < g_fr.n[c]; i++) printf("%d ", g_fr.x[c][i]);
+            putchar('\n');
+            /* does the whole record hold the signal? the range of each sixteenth */
+            printf("  ranges:");
+            for (int b = 0; b < 16; b++) {
+                int i0 = (int)((long long)g_fr.n[c] * b / 16), i1 = (int)((long long)g_fr.n[c] * (b + 1) / 16), lo = 32767, hi = -32768;
+                for (int i = i0; i < i1; i++) { if (g_fr.x[c][i] < lo) lo = g_fr.x[c][i]; if (g_fr.x[c][i] > hi) hi = g_fr.x[c][i]; }
+                printf(" %d..%d", lo, hi);
+            }
             putchar('\n');
         }
     g_shm->on = 0;

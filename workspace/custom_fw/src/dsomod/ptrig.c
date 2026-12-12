@@ -385,6 +385,20 @@ static int64_t vdiv_of(int ch)
     return v;
 }
 
+/* for pspec.c: a channel's V/div in phoenix's unit; 0 until CHECK passed */
+static int g_code_ok;
+HIDDEN int64_t ptrig_vdiv(int ch);
+HIDDEN int ptrig_captures(void);
+/* 1: phoenix runs and takes whole captures (no scan, no roll) */
+int ptrig_captures(void)
+{
+    return g_code_ok && U8(RUNNING) && I32(READ_MODE) == 0;
+}
+int64_t ptrig_vdiv(int ch)
+{
+    return g_code_ok && (ch == 0 || ch == 1) ? vdiv_of(ch) : 0;
+}
+
 /* a / b rounded to the nearest, b > 0 */
 static int64_t div_round(int64_t a, int64_t b)
 {
@@ -566,6 +580,7 @@ HIDDEN void ptrig_start(void)
             phook_report_at("trig_vdiv", "stock", "code word at ", CHECK[i].at, " differs: phoenix's own V/div steps");
             return;
         }
+    g_code_ok = 1;
     static const char *const EV[3] = { "ch_vb_before", "ch_vb", "ch_off_vb" };
     struct lnode *last[3];
     for (int k = 0; k < 3; k++) {

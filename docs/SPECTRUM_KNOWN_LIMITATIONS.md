@@ -50,6 +50,10 @@ RC), so no figure here describes a real scope's noise, spurs or frequency respon
 * **Record is limited to 40K points.** phoenix's `DATA:ALL?` holds its UI while it hands
   over a record. Deeper memories are refused (400K would take about 44 s in the emulator).
   The VSA would take up to 64K samples. Do not change the memory depth during a read.
+* **Fast time bases.** At 200 ns/div and faster, phoenix fills only the visible part of
+  its 4000 samples (about 1570 at 200 ns, 785 at 100 ns); the analyzer takes only that part,
+  so the RBW is wide. At 50 ns/div and faster the samples are phoenix's interpolation of
+  500 MSa/s or less: the header warns, and the range ends at the real samples' fs/2.
 * **The finest RBW** is about ENBW × fs / samples: with 4K samples at fs, about
   fs / 2000 with the default window. Spec RBW offers only RBWs the record can make; the
   header shows the one in use.

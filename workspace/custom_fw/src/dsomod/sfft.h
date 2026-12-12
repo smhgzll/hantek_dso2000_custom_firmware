@@ -89,6 +89,19 @@ void sw_free(swin_t *w);
  * coefficients, double): used by the metrics and the tests */
 double sw_response(const swin_t *w, double f_bins);
 
+/* What sfft_parabolic says for a tone d off its bin, d = 0 .. 0.5 in SW_IP_N
+ * steps: off[], the offset it gives, and add[], the dB its vertex lacks. A
+ * parabola misses the lobe of most windows by a few hundredths of a bin and
+ * some tenths of a dB, the flat top's by up to 0.2 bins, the rectangle's by
+ * 2.7 dB. pad: bins of the FFT to one bin of the window (zero padding);
+ * step: the parabola's outer points are that many bins away, one bin of the
+ * window (nearer, the flat top's ripple would mislead it), and d counts in
+ * steps. */
+#define SW_IP_N 33
+typedef struct { int step; float off[SW_IP_N], add[SW_IP_N]; } sw_interp_t;   /* step 0: not made */
+void   sw_interp_make(sw_interp_t *t, const swin_t *w, double pad);
+double sw_interp(const sw_interp_t *t, double d, double *peak_db);   /* the true offset in bins; *peak_db corrected */
+
 /* ------------------------------------------------------------ levels */
 int32_t  sfft_log2_q16(uint64_t v);     /* log2(v) * 65536; v = 0 -> INT32_MIN */
 uint64_t sfft_exp2_q16(int32_t l);      /* 2^(l / 65536), l >= 0, saturates */

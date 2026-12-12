@@ -28,10 +28,19 @@ void spm_peak_at(const spm_t *s, int k, spm_peak_t *pk)
     pk->k = k;
     pk->f = spm_freq(s, k);
     pk->p = s->p[k];
-    if (k <= 0 || k >= s->nbins - 1 || s->p[k] <= 0) return;
-    double l = db(s->p[k - 1]), m = db(s->p[k]), r = db(s->p[k + 1]), top;
-    if (l > m || r > m) return;
-    double d = sfft_parabolic(l, m, r, &top);
+    int h = s->ip && s->ip->step ? s->ip->step : 1;
+    double l, m, r, top, d;
+    /* with zero padding the highest bin may be off the middle of a flat top:
+     * the noise picks it. Go towards the middle until it is within reach. */
+    for (int it = 0; ; it++) {
+        if (k < h || k >= s->nbins - h || s->p[k] <= 0) return;
+        l = db(s->p[k - h]); m = db(s->p[k]); r = db(s->p[k + h]);
+        if (l > m || r > m) return;
+        d = sfft_parabolic(l, m, r, &top);
+        if (h < 2 || fabs(d) < 0.4 || it > 3) break;
+        k += d > 0 ? (h + 1) / 3 : -((h + 1) / 3);
+    }
+    d = sw_interp(s->ip, d, &top);
     pk->f = spm_freq(s, k + d);
     pk->p = pow(10, top / 10);
 }
@@ -49,20 +58,22 @@ int spm_extreme(const spm_t *s, double fa, double fb, int dir, spm_peak_t *pk)
 }
 
 /* a local maximum at least thresh that falls by the excursion on both
- * sides (within [a, b]) before anything higher */
-static int is_peak(const spm_t *s, int k, int a, int b, double thresh, double fall)
+ * sides before anything higher. The sides are looked at beyond the range
+ * asked for too: the slope of a signal outside it is no peak, and a signal
+ * next to the range's end is one */
+static int is_peak(const spm_t *s, int k, double thresh, double fall)
 {
     const float *p = s->p;
-    double v = p[k];
+    int j, last = s->nbins - 1;
+    double v = p[k], need = v * fall, mn = v;
     if (v < thresh || v <= 0) return 0;
-    if (k > a && p[k - 1] > v) return 0;
-    if (k < b && p[k + 1] >= v) return 0;
-    double need = v * fall, mn = v;
-    for (int j = k - 1; j >= a && p[j] <= v; j--) if (p[j] < mn) mn = p[j];
-    if (mn > need && k > a) return 0;
+    if (k > 0 && p[k - 1] > v) return 0;
+    if (k < last && p[k + 1] >= v) return 0;
+    for (j = k - 1; j >= 0 && p[j] <= v && mn > need; j--) if (p[j] < mn) mn = p[j];
+    if (mn > need && k > 0) return 0;
     mn = v;
-    for (int j = k + 1; j <= b && p[j] <= v; j++) if (p[j] < mn) mn = p[j];
-    if (mn > need && k < b) return 0;
+    for (j = k + 1; j <= last && p[j] <= v && mn > need; j++) if (p[j] < mn) mn = p[j];
+    if (mn > need && k < last) return 0;
     return 1;
 }
 
@@ -72,7 +83,7 @@ int spm_peaks(const spm_t *s, double fa, double fb, double thresh, double exc_db
     if (max <= 0 || !krange(s, fa, fb, &a, &b)) return 0;
     double fall = pow(10, -exc_db / 10);
     for (int k = a; k <= b; k++) {
-        if (!is_peak(s, k, a, b, thresh, fall)) continue;
+        if (!is_peak(s, k, thresh, fall)) continue;
         if (n == max && s->p[k] <= out[n - 1].p) continue;
         spm_peak_t pk;
         spm_peak_at(s, k, &pk);
@@ -90,7 +101,7 @@ int spm_next_peak(const spm_t *s, double f, int dir, double thresh, double exc_d
     double fall = pow(10, -exc_db / 10);
     int k = (int)floor(spm_bin(s, f) + 0.5) + (dir < 0 ? -1 : 1);
     for (; k >= a && k <= b; k += dir < 0 ? -1 : 1)
-        if (is_peak(s, k, a, b, thresh, fall)) { spm_peak_at(s, k, pk); return 0; }
+        if (is_peak(s, k, thresh, fall)) { spm_peak_at(s, k, pk); return 0; }
     return -1;
 }
 

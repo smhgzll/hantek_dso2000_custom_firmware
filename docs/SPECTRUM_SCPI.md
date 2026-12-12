@@ -134,7 +134,7 @@ Point i is at f_lo + (i + 0.5) × (f_hi − f_lo) / npts.
 dsomod spectrum on|ch1|ch2|both|off     the analyzer (Math > Spectrum)
 dsomod spectrum status                  on or off, and the last results
 dsomod spectrum keys                    every setting with its type and range or names
-dsomod spectrum set KEY VALUE           a setting
+dsomod spectrum set KEY VALUE ...       settings, in pairs
 dsomod spectrum get KEY
 dsomod spectrum do ACTION [ARG]         an action (table above)
 dsomod spectrum tap [SECONDS]           what pspec.c taps from phoenix (diagnostics)

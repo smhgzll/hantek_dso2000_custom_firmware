@@ -44,8 +44,12 @@ and its heartbeat is fresh (under 3 s old):
 * **Tap.** Every frame phoenix draws (`anolis_wave_plot_foregroud`, through `povl.c`), it
   copies the samples phoenix gave libanolis for CH1 and CH2 into a ring of 4 frames. It
   copies them with the numbers that place them (segment start and span, dot-space centre
-  and scale). A frame goes into the ring only when the samples changed: a new
-  acquisition.
+  and scale), the time base and V/div they were taken with, and the count of captures. A
+  frame goes into the ring only when there is a new capture: the samples changed, or
+  phoenix armed again (an ideal signal gives equal captures). After a V/div or time base
+  change phoenix draws one frame of the old samples with the new scale; such a frame is
+  left out. Of phoenix's two plots while its Zoom is on, only the wave area's is tapped
+  and drawn on (the zoomed one has another time base).
 * **Picture.** It copies the job's finished RGB565 picture over the plot's frame after
   phoenix drew its own. phoenix's menus and toasts stay on top, and nothing flickers.
 * **Keys.** A `read()` hook on the front panel's fd takes the knob events the job asked
@@ -145,8 +149,12 @@ inferred).
   * waterfall;
   * density;
   * time (the record);
-  * peak table;
+  * peak table: the highest peaks over `THRESH` with at least `EXCURSION` dB between them:
+    frequency, level, dBc, and what the alias check or the spur map says about each;
   * marker table.
+  A peak between two bins is read with a parabola through its levels and a correction for
+  the window in use: within 0.001 bins and 0.003 dB on ideal tones (`make test-spectrum`),
+  where the parabola alone misses by up to 0.17 bins (flat top) and 2.7 dB (rectangular).
 * **Markers:** 8 markers (normal, delta, fixed, noise, band), peak, next peak, marker to
   centre, a counter, harmonic markers.
 * **Measurements** (`MEAS`), one at a time, with a table under the graph: channel power,

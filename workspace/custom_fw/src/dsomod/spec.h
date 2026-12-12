@@ -112,6 +112,7 @@ typedef struct {
     int on[2];
     int n;                  /* samples a channel */
     int decimated;          /* the screen's samples are fewer than the record's */
+    int interp;             /* phoenix drew more points than it took samples (50 ns/div and faster) */
     int clipped[2];
     int running;
     int64_t t_us;           /* when */

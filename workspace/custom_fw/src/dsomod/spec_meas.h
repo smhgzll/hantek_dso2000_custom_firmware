@@ -6,6 +6,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include "sfft.h"
 
 typedef struct {
     const float *p;        /* power per bin, V^2 */
@@ -15,6 +16,7 @@ typedef struct {
     int lobe;              /* bins each side of a tone that belong to it (main lobe + 1) */
     int avg;               /* spectra power-averaged into p (>= 1) */
     double fmin, fmax;     /* the valid range, Hz: nothing outside is measured */
+    const sw_interp_t *ip; /* the window's correction of a peak's parabola, or NULL */
 } spm_t;
 
 static inline double spm_freq(const spm_t *s, double k) { return s->f0 + k * s->df; }
@@ -26,7 +28,8 @@ typedef struct {
     int k;                 /* the bin */
 } spm_peak_t;
 
-/* a peak at bin k refined by a parabola through the dB levels */
+/* a peak at bin k refined by a parabola through the dB levels, and by the
+ * window's table when there is one */
 void spm_peak_at(const spm_t *s, int k, spm_peak_t *pk);
 /* the largest (dir >= 0) or smallest (dir < 0) bin in [fa, fb] */
 int  spm_extreme(const spm_t *s, double fa, double fb, int dir, spm_peak_t *pk);

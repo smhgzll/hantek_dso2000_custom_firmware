@@ -440,10 +440,10 @@ static int table_rows(const spec_view_t *v, const spec_set_t *s)
     int n = 0;
     if (s->mktable || s->view == VW_MKRS) {
         for (int m = 0; m < SPEC_MARKERS; m++) n += v->mk[m].on;
-        n = n ? n + 1 : 0;
+        n = n ? n + 1 : s->view == VW_MKRS ? 2 : 0;
         if (n > 6) n = 6;
     }
-    if (s->view == VW_PEAKS) n = v->npeaks + 1 > 6 ? 6 : v->npeaks + 1;
+    if (s->view == VW_PEAKS) n = !v->npeaks ? 2 : v->npeaks + 1 > 6 ? 6 : v->npeaks + 1;
     return n;
 }
 
@@ -712,7 +712,7 @@ static void header(const spec_view_t *v, const spec_set_t *s, const spec_acq_t *
         char r1[20];
         fsec(r1, sizeof r1, a->rec_s);
         if (a->frame_ms > 0)
-            snprintf(acq, sizeof acq, "Acq %s/capture  %.1f/s  duty %.2g %%", r1, 1000 / a->frame_ms, 100 * a->duty);
+            snprintf(acq, sizeof acq, "Acq %s/capture  %.1f/s  duty %.3g %%", r1, 1000 / a->frame_ms, 100 * a->duty);
         else snprintf(acq, sizeof acq, "Acq %s/capture", r1);
     }
     char pers[40] = "";
@@ -808,16 +808,31 @@ static void marker_table(const spec_view_t *v, const spec_set_t *s)
         const char *c[1] = { v->mk[m].txt };
         row(v, r++, cx, al, 1, c, m == s->mkr - 1 ? C(TC_ACCENT) : C(TC_TEXT), NULL);
     }
+    if (r == 1) {
+        const char *c[1] = { "no marker is on: push the Level knob, or Measure > Spec Peak" };
+        row(v, 1, cx, al, 1, c, C(TC_TEXT_DIM), NULL);
+    }
 }
 
-static void peak_table(const spec_view_t *v)
+static void peak_table(const spec_view_t *v, const spec_set_t *s)
 {
-    static const int cx[1] = { 10 }, al[1] = { 0 };
-    const char *h[1] = { "Peaks" };
-    row(v, 0, cx, al, 1, h, C(TC_TEXT_DIM), NULL);
+    static const int cx[5] = { 10, 160, 290, 400, 430 }, al[5] = { 0, 2, 2, 2, 0 };
+    const char *h[5] = { "Peaks", "Frequency", "Level", "", "" };
+    row(v, 0, cx, al, 3, h, C(TC_TEXT_DIM), NULL);
     for (int i = 0; i < v->npeaks && i < 5; i++) {
-        const char *c[1] = { v->peaks[i] };
-        row(v, i + 1, cx, al, 1, c, C(TC_TEXT), NULL);
+        char no[8], t[sizeof v->peaks[0]];           /* "f<tab>level<tab>dBc<tab>note" */
+        const char *c[5] = { no, t, "", "", "" };
+        snprintf(no, sizeof no, "%d", i + 1);
+        snprintf(t, sizeof t, "%s", v->peaks[i]);
+        char *p = t;
+        for (int k = 2; k < 5 && (p = strchr(p, '\t')); k++) { *p++ = 0; c[k] = p; }
+        row(v, i + 1, cx, al, 5, c, C(TC_TEXT), NULL);
+    }
+    if (!v->npeaks) {
+        char t[96];
+        const char *c[1] = { t };
+        snprintf(t, sizeof t, "no peak over %g %s (the web page's Peak threshold)", s->thresh, uname(s));
+        row(v, 1, cx, al, 1, c, C(TC_TEXT_DIM), NULL);
     }
 }
 
@@ -1418,7 +1433,7 @@ void sui_render(const spec_view_t *v, const spec_set_t *s, uint16_t *out565)
         if (v->th) {
             table_bg(v);
             if (s->meas == MS_ACPR || s->meas == MS_CHP) acpr_table(v, s);
-            else if (s->view == VW_PEAKS) peak_table(v);
+            else if (s->view == VW_PEAKS) peak_table(v, s);
             else marker_table(v, s);
         }
     }

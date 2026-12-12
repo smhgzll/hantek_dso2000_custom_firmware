@@ -517,6 +517,44 @@ def test_measurements():
           % (", ".join("%.1f" % v for v in r[:3]), inf["L"]))
 
 
+def test_peak_interpolation():
+    """a tone anywhere between two bins: its frequency and its level, with
+    each window's own correction of the parabola"""
+    fs, seg = 1e6, 4096
+    for win in ("rect", "hann", "hamming", "blackman", "bh4", "flattop", "kaiser", "gauss", "nuttall"):
+        for pad in (1, 2, 4):
+            worst = {True: (0, 0), False: (0, 0)}
+            for d in (-0.45, -0.3, -0.1, 0.0, 0.2, 0.4, 0.49):
+                f = (500 + d) * fs / seg
+                x = np.round(8000 * np.cos(2 * np.pi * f * np.arange(seg) / fs + 0.7))
+                P, info = spd(x, seg * pad, seg, win, fs, vpc=1 / 8000)
+                for ip in (False, True):
+                    os.environ.pop("SFFT_IP", None)
+                    if ip:
+                        os.environ["SFFT_IP"] = "%s %d 0 %d" % (win, seg, pad)
+                    pk = [float(v) for v in meas(P, info, "max", f - 3 * fs / seg, f + 3 * fs / seg, 1).split()]
+                    worst[ip] = (max(worst[ip][0], abs(pk[0] - f) * seg / fs), max(worst[ip][1], abs(db(pk[1] / 0.5))))
+            os.environ.pop("SFFT_IP", None)
+            check(worst[True][0] < 0.004 and worst[True][1] < 0.01, "peak between bins, %s x%d: off by %.4f bins, %.4f dB "
+                  "(the parabola alone: %.4f bins, %.4f dB)" % (win, pad, *worst[True], *worst[False]))
+
+
+def test_peak_short_record():
+    """785 of 4096 points (100 ns/div): the flat top's ripple and 8 bits'
+    noise must not move the peak"""
+    fs, seg, n = 5e8, 785, 4096
+    rng = np.random.default_rng(5)
+    worst = [0, 0]
+    for f in np.linspace(4e6, 9e6, 40):
+        x = np.round(75 * np.cos(2 * np.pi * f * np.arange(seg) / fs + rng.uniform(0, 6.28)) + rng.normal(0, 0.3, seg))
+        P, info = spd(x, n, seg, "flattop", fs, vpc=1 / 75)
+        os.environ["SFFT_IP"] = "flattop %d 0 %.9g" % (seg, n / seg)
+        pk = [float(v) for v in meas(P, info, "max", f - 3e6, f + 3e6, 1).split()]
+        os.environ.pop("SFFT_IP", None)
+        worst = [max(worst[0], abs(pk[0] - f) * seg / fs), max(worst[1], abs(db(pk[1] / 0.5)))]
+    check(worst[0] < 0.02 and worst[1] < 0.05, "peak of a short 8-bit record, flat top x5.2: off by %.4f window bins, %.4f dB" % tuple(worst))
+
+
 def test_alias():
     """a tone above Nyquist seen at two sample rates; the in-band signal,
     a harmonic and an interleaving image beside it"""
@@ -618,7 +656,7 @@ def main():
     build()
     for t in (test_rfft, test_cfft, test_windows, test_levels, test_detectors, test_single_bins, test_ddc, test_welch,
               test_amplitude, test_zero_padding, test_zoom, test_stft, test_zerospan, test_counter, test_measurements,
-              test_alias, test_fixtures):
+              test_peak_interpolation, test_peak_short_record, test_alias, test_fixtures):
         try:
             t()
         except Exception as e:  # a crash is a failure, the rest still runs

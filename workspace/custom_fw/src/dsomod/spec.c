@@ -4,7 +4,7 @@
  *
  *   dsomod spectrum on|ch1|ch2|both|off    Math > Spectrum
  *   dsomod spectrum status                 the job, the last results
- *   dsomod spectrum set KEY VALUE          a setting (spec_set_key's table)
+ *   dsomod spectrum set KEY VALUE ...      settings, in pairs (spec_set_key's table)
  *   dsomod spectrum get KEY | keys
  *   dsomod spectrum do ACTION [ARG]        peak, next, mkr-center, save, ... (spec_job.c)
  *   dsomod spectrum tap [SECONDS]          what phoenix's frames hold (diagnostics)
@@ -455,7 +455,7 @@ static int spec_switch_key(const char *key, const char *v)
     else if (start_job()) { spec_state_set("MODE", "0", NULL, 0); puts("Spectrum: cannot start"); return 1; }
     static const char *const what[VW_N] = { "Spectrum", "Waterfall", "Density", "Time", "Peak table", "Marker table" };
     static const char *const apps[APP_N] = { "", "Tracking generator", "EMI pre-scan", "VSA" };
-    printf("%s %s: knobs = span, centre, level; menus: Math Acquire Cursor Measure\n",
+    printf("%s %s: knobs = span, centre, level; menus: Math Acquire Measure Display\n",
            s.app == APP_SPEC ? what[s.view] : apps[s.app],
            s.mode == SM_BOTH ? "CH1+CH2" : s.mode == SM_CH1 ? "CH1" : "CH2");
     return 0;
@@ -528,10 +528,17 @@ int cmd_spectrum(int argc, char **argv)
         return 0;
     }
     if (!strcmp(c, "set") && argc > 3) {
+        /* pairs; the ones that turn it on or off last, with the rest in place */
         char msg[96];
-        if (is_switch(argv[2])) return spec_switch_key(argv[2], argv[3]) ? 1 : 0;
-        if (spec_state_set(argv[2], argv[3], msg, sizeof msg)) { fprintf(stderr, "spectrum: %s\n", msg); return 2; }
-        kick();
+        int sw = 0;
+        if (argc % 2) { fprintf(stderr, "spectrum: set takes pairs: KEY VALUE [KEY VALUE ...]\n"); return 2; }
+        for (int i = 2; i < argc; i += 2) {
+            if (is_switch(argv[i])) { sw = 1; continue; }
+            if (spec_state_set(argv[i], argv[i + 1], msg, sizeof msg)) { fprintf(stderr, "spectrum: %s\n", msg); return 2; }
+        }
+        for (int i = 2; i < argc && sw; i += 2)
+            if (is_switch(argv[i]) && spec_switch_key(argv[i], argv[i + 1])) return 1;
+        if (!sw) kick();
         return 0;
     }
     if (!strcmp(c, "get") && argc > 2) {
@@ -547,7 +554,7 @@ int cmd_spectrum(int argc, char **argv)
     if (!strcmp(c, "bench")) return spec_bench(argc - 1, argv + 1);
     if (!strcmp(c, "run")) return spec_job(argc > 2 && !strcmp(argv[2], "--bg"));
     fprintf(stderr,
-            "usage: dsomod spectrum on|ch1|ch2|both|off | status | keys | set KEY VALUE | get KEY\n"
+            "usage: dsomod spectrum on|ch1|ch2|both|off | status | keys | set KEY VALUE ... | get KEY\n"
             "       | do ACTION [ARG] | tap [SECONDS] | bench [N ...] | run [--bg]\n");
     return 2;
 }

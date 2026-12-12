@@ -42,6 +42,7 @@
 #define HIDDEN __attribute__((visibility("hidden")))
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 int phook_in_phoenix(void) HIDDEN;
+int povl_main(const void *plot) HIDDEN;          /* povl.c: not the zoom view's plot */
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 uint32_t phook_fb(uint32_t rgb) HIDDEN;
 int theme_on(void) HIDDEN;
@@ -130,6 +131,15 @@ static int api(void)
     plog("lanes hook ready", 0, 0);
     phook_report("lanes", "on", "ready for logic lanes in the wave area");
     return 1;
+}
+
+/* for pspec.c: captures armed so far, and the time base (ps a division; 0
+ * when this is not the phoenix the getters are known for) */
+HIDDEN uint32_t pla_arms(void);
+HIDDEN int64_t pla_timebase(void);
+int64_t pla_timebase(void)
+{
+    return api() ? A.tb(1) : 0;
 }
 
 static long now_s(void)
@@ -232,6 +242,8 @@ static uintptr_t q_pop(void *q, void *ts)
     if (f && tag_get(f, &t)) g_shown_tag = t;
     return f;
 }
+
+uint32_t pla_arms(void) { return g_arms; }
 
 static int code_is(uint32_t at, const uint32_t *code, int n)
 {
@@ -669,6 +681,6 @@ static void lanes_frame(void *plot)
 int anolis_wave_plot_get_canvas_pixcels_rgb565(void *plot, void *fb, void *dst, void *src)
 {
     if (!A.copy) A.copy = (copy_t)phook_real_fn("libanolis", "anolis_wave_plot_get_canvas_pixcels_rgb565");
-    if (plot && phook_in_phoenix() && api()) lanes_frame(plot);
+    if (plot && phook_in_phoenix() && api() && povl_main(plot)) lanes_frame(plot);
     return A.copy ? A.copy(plot, fb, dst, src) : -1;
 }

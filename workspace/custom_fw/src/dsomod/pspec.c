@@ -38,8 +38,13 @@
 
 #define HIDDEN __attribute__((visibility("hidden")))
 int phook_in_phoenix(void) HIDDEN;
+int povl_main(const void *plot) HIDDEN;          /* povl.c: not the zoom view's plot */
 int pkey_waiting(int fd) HIDDEN;                                     /* pkey.c */
 ssize_t pkey_give(int fd, void *buf, ssize_t r, size_t len) HIDDEN;
+uint32_t pla_arms(void) __attribute__((weak)) HIDDEN;                /* pla.c */
+int64_t pla_timebase(void) __attribute__((weak)) HIDDEN;
+int64_t ptrig_vdiv(int ch) __attribute__((weak)) HIDDEN;             /* ptrig.c */
+int ptrig_captures(void) __attribute__((weak)) HIDDEN;
 
 /* libanolis 20250418: the wave plot (as pwave.c) */
 #define P_DS_DEF    0x008
@@ -62,8 +67,13 @@ ssize_t pkey_give(int fd, void *buf, ssize_t r, size_t len) HIDDEN;
 #define DS_X0       0x28
 #define DS_X1       0x2c
 
+#define SAME_US 200000                  /* equal records count as new ones this far apart */
+#define TURN_US 700000                  /* in STOP: phoenix has scaled the record by then */
+
 static spec_shm_t *g_s;
 static int64_t g_retry;
+static spec_shm_t *g_old;                       /* let go of, not unmapped yet */
+static int64_t g_old_us;
 static volatile int g_keyfd = -1;
 static int g_keyfd_nb = -1;                     /* O_NONBLOCK of that fd; -1 unknown */
 
@@ -78,17 +88,23 @@ static int rd_int(const void *p, int off) { int v; memcpy(&v, (const char *)p + 
 static void *rd_ptr(const void *p, int off) { void *v; memcpy(&v, (const char *)p + off, sizeof v); return v; }
 static double rd_dbl(const void *p, int off) { double d; memcpy(&d, (const char *)p + off, sizeof d); return d; }
 
-/* the shared memory, mapped once the job made it; let go when the job has
- * been gone for 10 s (a new job may make a new file) */
+/* the shared memory, mapped once the job made it; let go when the job ended
+ * (on = 0) or has been silent for 10 s: the next one makes a new file */
 static spec_shm_t *shm(int64_t now)
 {
-    if (g_s && now - g_s->alive_us > 10000000) {
-        syscall(SYS_munmap, (void *)g_s, sizeof(spec_shm_t));
+    if (g_s && (now - g_s->alive_us > 10000000 || (!g_s->on && now - g_s->alive_us > 300000))) {
+        /* unmapped a moment later: read() in another thread may be in it */
+        if (g_old) syscall(SYS_munmap, (void *)g_old, sizeof(spec_shm_t));
+        g_old = g_s; g_old_us = now;
         g_s = 0;
-        g_retry = now + 2000000;
+        g_retry = now;
+    }
+    if (g_old && now - g_old_us > 1000000) {
+        syscall(SYS_munmap, (void *)g_old, sizeof(spec_shm_t));
+        g_old = 0;
     }
     if (g_s || now < g_retry) return g_s;
-    g_retry = now + 2000000;
+    g_retry = now + 500000;
     int fd = syscall(SYS_open, SPEC_SHM, O_RDWR | O_CLOEXEC);
     if (fd < 0) return 0;
     long len = syscall(SYS_lseek, fd, 0, SEEK_END);
@@ -113,7 +129,10 @@ static int live(const spec_shm_t *s, int64_t now)
 /* ------------------------------------------------------------ tap */
 static void tap(spec_shm_t *s, const uint8_t *pb, int w, int h, int64_t now)
 {
-    static uint32_t last[2];
+    static uint32_t last[2], l_arms;
+    static int64_t l_tb, l_vd[2], l_us;
+    static int64_t turn_us;                              /* a V/div or the time base changed then */
+    static uint32_t turn_arms;
     uint32_t hs[2] = { 0, 0 };
     const char *first[2] = { 0, 0 };
     uint32_t dbg = 0;
@@ -136,8 +155,29 @@ static void tap(spec_shm_t *s, const uint8_t *pb, int w, int h, int64_t now)
         hs[c] = first[c] ? x : 0;
     }
     s->tapdbg[0] = dbg;
-    if (hs[0] == last[0] && hs[1] == last[1]) return;    /* the same acquisition again */
+    int64_t tb = pla_timebase ? pla_timebase() : 0, vd[2];
+    for (int c = 0; c < 2; c++) vd[c] = ptrig_vdiv ? ptrig_vdiv(c) : 0;
+    uint32_t arms = pla_arms ? pla_arms() : 0;
+    int scale = tb != l_tb || vd[0] != l_vd[0] || vd[1] != l_vd[1];
+    int same = hs[0] == last[0] && hs[1] == last[1];
+    if (scale) {
+        turn_us = now; turn_arms = arms;
+        l_tb = tb; l_vd[0] = vd[0]; l_vd[1] = vd[1];
+    }
+    if (turn_us) {
+        /* after a turn of V/div phoenix draws the old samples once or twice
+         * with the new scale: wait for the capture armed after the turn
+         * (the one in progress is armed[turn_arms], read before the next
+         * arm); in STOP, scan and roll for samples phoenix worked out anew */
+        if (ptrig_captures && ptrig_captures()) { if (arms - turn_arms < 2) return; }
+        else if (same && now - turn_us < TURN_US) return;
+        turn_us = 0;
+    } else if (same && (arms == l_arms || now - l_us < SAME_US))
+        /* the same acquisition again: no capture since, or one just now (a
+         * still signal gives equal records: those count, a few a second) */
+        return;
     last[0] = hs[0]; last[1] = hs[1];
+    l_arms = arms; l_us = now;
     uint32_t idx = s->frame_w;
     spec_frame_t *f = &s->fr[idx % SPEC_FRAMES];
     f->seq++;                                            /* odd: being written */
@@ -145,6 +185,7 @@ static void tap(spec_shm_t *s, const uint8_t *pb, int w, int h, int64_t now)
     f->frame = idx;
     f->t_us = now;
     f->w = w; f->h = h;
+    f->tb_ps = tb; f->vdiv[0] = vd[0]; f->vdiv[1] = vd[1]; f->arms = arms;
     for (int c = 0; c < 2; c++) {
         f->n[c] = 0; f->segs[c] = 0; f->hash[c] = hs[c];
         if (!first[c]) continue;
@@ -178,7 +219,7 @@ static void tap(spec_shm_t *s, const uint8_t *pb, int w, int h, int64_t now)
  * foreground call its segment lists are empty) */
 HIDDEN void pspec_waves(void *plot)
 {
-    if (!plot || !phook_in_phoenix()) return;
+    if (!plot || !phook_in_phoenix() || !povl_main(plot)) return;
     int64_t now = now_us();
     spec_shm_t *s = shm(now);
     if (!live(s, now)) return;

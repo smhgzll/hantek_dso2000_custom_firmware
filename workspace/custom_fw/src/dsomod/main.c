@@ -58,7 +58,7 @@ static void usage(void)
         "                            Bode plot with the generator: CH1 in, CH2 out\n"
         "  dsomod harmonics [ch1|ch2|off|status|run [-c 1|2] [-n COUNT]]\n"
         "                            THD, THD+N and harmonics 2-10 of a channel, live\n"
-        "  dsomod spectrum on|ch1|ch2|both|off | status | keys | set KEY VALUE | get KEY | do ACTION\n"
+        "  dsomod spectrum on|ch1|ch2|both|off | status | keys | set KEY VALUE ... | get KEY | do ACTION\n"
         "                            spectrum analyzer (feature SPECTRUM, docs/SPECTRUM_ARCHITECTURE.md)\n"
         "  dsomod arb [status|shapes|write N SHAPE|-e EXPR|-f FILE|capture N|export N FILE|show N]\n"
         "                            arbitrary waveforms for the generator's ARB1-ARB4\n"

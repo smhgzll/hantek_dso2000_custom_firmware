@@ -411,6 +411,44 @@ void sw_metrics(swin_t *W)
     free(tmp);
 }
 
+void sw_interp_make(sw_interp_t *t, const swin_t *W, double pad)
+{
+    int16_t w[256];
+    int nm = W->n > 256 ? 256 : W->n;
+    double sum = 0;
+    memset(t, 0, sizeof *t);
+    if (!W->w || nm < 16 || !(pad > 0)) return;
+    int step = pad < 1.5 ? 1 : (int)(pad + 0.5);
+    for (int j = 0; j < nm; j++) {
+        w[j] = nm == W->n ? W->w[j] : q15(win_at(W->type, nm, W->param, j));
+        sum += w[j] / 32768.0;
+    }
+    for (int i = 0; i < SW_IP_N; i++) {
+        double d = 0.5 * i / (SW_IP_N - 1), l[3], top;
+        for (int k = 0; k < 3; k++) {
+            double r = resp(w, nm, sum, (k - 1 - d) * step / pad);
+            l[k] = 20 * log10(r > 1e-9 ? r : 1e-9);
+        }
+        t->off[i] = (float)sfft_parabolic(l[0], l[1], l[2], &top);
+        t->add[i] = (float)-top;
+        if (i && t->off[i] <= t->off[i - 1]) t->off[i] = t->off[i - 1] + 1e-6f;    /* it must go up */
+    }
+    t->step = step;
+}
+
+double sw_interp(const sw_interp_t *t, double d, double *peak)
+{
+    double a = fabs(d), u;
+    int i = 0;
+    if (!t || !t->step) return d;
+    while (i < SW_IP_N - 2 && t->off[i + 1] < a) i++;
+    u = (a - t->off[i]) / (t->off[i + 1] - t->off[i]);
+    u = u < 0 ? 0 : u > 1 ? 1 : u;
+    if (peak) *peak += t->add[i] + u * (t->add[i + 1] - t->add[i]);
+    u = 0.5 * t->step * (i + u) / (SW_IP_N - 1);
+    return d < 0 ? -u : u;
+}
+
 int sw_make(swin_t *W, int type, int n, double param)
 {
     memset(W, 0, sizeof *W);

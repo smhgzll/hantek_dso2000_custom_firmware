@@ -36,6 +36,9 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 * Spectrum analyzer: **Spec Screen** (Utility → Apps, Math) opens any of its nine screens
   in one step.
 
+* Spectrum analyzer: the **peak table** (Spec Screen → Peaks) lists the peaks with
+  frequency, level and dBc. It was empty unless Spurs was the measurement.
+
 ### Changed
 
 * **One look from the splash on**: the boot splash shows dsomod's mark and wordmark
@@ -74,6 +77,21 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   again. No press is lost now, and only settings that changed are written, which also
   saves flash writes. Found and tested in the emulator. See
   [docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#lost-keys-and-the-settings-save-pkeyc).
+* **The scope no longer stays in STOP, and no longer restarts, after a record read that was
+  cut off**: Harmonics turned off, a web download left, a killed `dsomod wave`. Hantek's
+  software waits for the rest of the record for ever; going on with Run then crashed it.
+  See [docs/QUICK_FETCH.md](docs/QUICK_FETCH.md#file-format). The web page and other
+  commands also get their answers while a long record is read.
+* Spectrum analyzer: levels and frequencies were wrong for one reading after a V/div or
+  time base change, and at 100 and 200 ns/div (a 4 MHz sine read 50 times too low). Peak
+  frequencies and levels are now corrected for the window (the flat top's were off by up to
+  0.17 bins). The alias check no longer narrows the span. Switching off and on again
+  quickly works, and the screen is back at once. The duty cycle stays at or under 100 %.
+* Harmonics: THD+N was wrong by up to a factor of 2 for clean signals, or 0.00 %.
+* Boxes in the wave area (Harmonics, the logger, the ARB preview, messages) no longer cover
+  each other, and with Zoom on they are drawn once. The zoomed plot keeps the theme's grid
+  after Zoom was used a few times.
+* `dsomod spectrum set` takes several KEY VALUE pairs; more than one were ignored.
 * With the Spectrum Analyzer feature on, Network, Net Info, Time Sync, Hook Report and the
   whole Apps menu were missing: dsomod's menu items were more than the limit of 64.
 * A menu item that answered with one character (a plugin, for example) could make the
