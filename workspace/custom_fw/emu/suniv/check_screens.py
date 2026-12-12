@@ -147,6 +147,7 @@ def harm(e, ch):
         if r.get("OK") == "1" and r.get("SOURCE") == str(ch):
             time.sleep(3)
             return e.keys("/tmp/dsomod-harm.last")
+    print("     harmonics says: %s; %s; %s" % (r.get("LINE1"), " ".join(e.scpi(":RUNning?", ":ACQuire:SRATe?", ":TIMebase:SCALe?")), e.sh("ls -l /tmp/dsomod-harm.last; date; ps | grep -c '[h]armonics'").strip().replace("\n", "; ")))
     return {}
 
 
@@ -268,10 +269,13 @@ def part_generator(e):
 
 
 def part_bode(e):
-    """the generator through a 5 kHz RC low-pass"""
+    """the generator through a 5 kHz RC low-pass; it was modulated before"""
     e.signal(dut_fc_hz=5000)
+    e.scpi(":DDS:MODE:TYPE AM", ":DDS:WAVE:MODE ON")
     out = e.sh("dsomod bode run -f 500 -t 50000 -n 5", timeout=400)
     e.signal(dut_fc_hz=0)
+    true("bode: the modulation is on again after it", (e.scpi(":DDS:WAVE:MODE?") or [""])[-1] == "ON")
+    e.scpi(":DDS:WAVE:MODE OFF")
     pts = [tuple(float(x) for x in m.groups()) for m in re.finditer(r"^([\d.eE+]+)\t(-?[\d.]+)\t(-?[\d.]+)\t", out, re.M)]
     true("bode: points", len(pts) >= 9, "%d" % len(pts))
     if not pts:

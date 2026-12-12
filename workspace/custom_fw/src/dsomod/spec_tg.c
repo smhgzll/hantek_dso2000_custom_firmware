@@ -78,7 +78,7 @@ static double nice_up(double v)          /* the 1-2-5 step at or above v */
 static const char *const SAVED[] = {
     ":ACQuire:TYPE", ":CHANnel1:DISPlay", ":CHANnel2:DISPlay", ":CHANnel1:SCALe", ":CHANnel2:SCALe",
     ":TIMebase:SCALe", ":TRIGger:SWEep", ":TRIGger:EDGe:SOURce", ":DDS:TYPE", ":DDS:FREQ", ":DDS:AMP",
-    ":DDS:SWITch",
+    ":DDS:WAVE:MODE", ":DDS:BURSt:SWITch", ":DDS:SWITch",
 };
 #define NSAVED ((int)(sizeof SAVED / sizeof *SAVED))
 
@@ -121,6 +121,7 @@ int stg_start(spec_tg_t *t, const spec_set_t *s, spec_acq_t *a, char *err, size_
     if (s->tgmode == TGM_RATIO) setf(":CHANnel1:DISPlay ON");
     setf(":TRIGger:SWEep AUTO");
     setf(":TRIGger:EDGe:SOURce CHANnel%d", s->tgmode == TGM_RATIO ? 1 : 2);
+    setf(":DDS:WAVE:MODE OFF"); setf(":DDS:BURSt:SWITch OFF");
     setf(":DDS:TYPE SINE");
     setf(":DDS:AMP %g", s->tgamp);
     setf(":DDS:SWITch ON");
@@ -134,7 +135,7 @@ void stg_stop(spec_tg_t *t, spec_acq_t *a)
 {
     if (!t->running && !t->nsaved) return;
     for (int i = 0; i < t->nsaved; i++)
-        if (t->saved[i][0]) setf("%s %s", SAVED[i], t->saved[i]);
+        if (t->saved[i][0] && !dds_off(SAVED[i], t->saved[i])) setf("%s %s", SAVED[i], t->saved[i]);
     if (t->nsaved >= 6) {
         a->vdiv[0] = atof(t->saved[3]); a->vdiv[1] = atof(t->saved[4]); a->tdiv = atof(t->saved[5]);
     }

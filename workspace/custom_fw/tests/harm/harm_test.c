@@ -49,7 +49,7 @@ static void one(double per, double amp, double off, double ph, int n, double noi
     snprintf(t, sizeof t, "%s: result", w); ok(h.err == HARM_OK, t, h.err, HARM_OK);
     if (h.err != HARM_OK) return;
     snprintf(t, sizeof t, "%s: f0", w); ok(fabs(h.f0 - 1e6 / per) < 0.03 * 1e6 / n, t, h.f0, 1e6 / per);
-    snprintf(t, sizeof t, "%s: A1", w); ok(fabs(h.a1 - hypot(a, b)) < 0.1 + 0.1 * noise, t, h.a1, hypot(a, b));
+    snprintf(t, sizeof t, "%s: A1", w); ok(fabs(h.a1 - hypot(a, b)) < (per < 5 ? 0.15 : 0.1) + 0.1 * noise, t, h.a1, hypot(a, b));
     snprintf(t, sizeof t, "%s: THD+N %%", w); ok(fabs(h.thdn / truth - 1) < 0.12, t, 100 * h.thdn, 100 * truth);
     snprintf(t, sizeof t, "%s: THD+N not below THD", w); ok(h.thdn >= h.thd * 0.9999, t, h.thdn, h.thd);
     if (h3 > 0.005 && h.kmax >= 3) { snprintf(t, sizeof t, "%s: H3 dBc", w); ok(fabs(pow(10, h.dbc[3] / 20) - h3) * h.a1 < 0.15 + 0.15 * noise, t, h.dbc[3], 20 * log10(h3)); }
@@ -66,6 +66,12 @@ int main(void)
                 if (len[l] < 6.5 * per[p]) continue;
                 one(per[p], k & 1 ? 75 : 30, k % 3 * 0.37, 0.53 * k, len[l], (k >> 1) % 3 * 0.5, k >= 6 ? 0.01 * (k - 5) : 0);
             }
+    /* up to 0.45 of the sample rate (450 MHz at 1 GSa/s) */
+    static const double fast[] = { 0.2513, 0.301, 0.3331, 0.397, 0.4201, 0.449 };
+    for (unsigned p = 0; p < sizeof fast / sizeof *fast; p++)
+        for (unsigned l = 0; l < 3; l++)
+            for (int k = 0; k < 12; k++)
+                one(1 / fast[p], k & 1 ? 75 : 30, k % 3 * 0.37, 0.53 * k, len[l], (k >> 1) % 3 * 0.5, 0);
     printf("%d checks, %d wrong\n", g_n, g_bad);
     return g_bad != 0;
 }

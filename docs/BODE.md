@@ -27,6 +27,7 @@ overlay ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-overlay-povlc)).
 * CH2 sees the circuit's output.
 * Set each channel's probe factor (Channel → Probe) to the probe you use. The sweep reads
   it with `:CHANnel<n>:PROBe?`.
+* Modulation and burst are switched off for the sweep and back on after it.
 * The generator's amplitude, offset and impedance (Wave Gen) stay as you set them. The
   sweep only changes the waveform (to Sine) and the frequency.
 

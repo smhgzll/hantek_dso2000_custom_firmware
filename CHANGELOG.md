@@ -79,6 +79,9 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 
 ### Fixed
 
+* Math → Harmonics: "no periodic signal" above about a third of the sample rate (397 MHz at
+  1 GSa/s); it works up to 0.45 of it now. Bode Plot and `dsomod cal resp` use the same
+  frequency estimate.
 * Keys that did nothing: Hantek's software loses a key press that ends while its screen
   stands still, and 3 s after every key it stood still to write all its settings files
   again. No press is lost now, and only settings that changed are written, which also
@@ -99,6 +102,8 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   with Harmonics on could leave the scope at its old sample rate (5 µs/div with 25 kSa/s),
   or make Hantek's software crash. The change is now made at once and the read is given up.
   See [docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#calls-into-phoenix-pscpic).
+* Bode Plot, Curve Tracer and the spectrum's tracking generator gave no points, or wrong ones,
+  when the generator's modulation or burst was on. They switch it off and back on.
 * Spectrum analyzer: levels and frequencies were wrong for one reading after a V/div or
   time base change, and at 100 and 200 ns/div (a 4 MHz sine read 50 times too low). Peak
   frequencies and levels are now corrected for the window (the flat top's were off by up to

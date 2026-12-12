@@ -118,7 +118,7 @@ static const char *const SAVED[] = {
     ":ACQuire:POINts", ":ACQuire:TYPE", ":CHANnel1:DISPlay", ":CHANnel2:DISPlay",
     ":CHANnel1:SCALe", ":CHANnel2:SCALe", ":CHANnel1:OFFSet", ":CHANnel2:OFFSet",
     ":TIMebase:SCALe", ":TRIGger:SWEep", ":TRIGger:EDGe:SOURce", ":TRIGger:EDGe:LEVel",
-    ":DDS:TYPE", ":DDS:FREQ", ":DDS:SWITch", ":RUNning",
+    ":DDS:TYPE", ":DDS:FREQ", ":DDS:WAVE:MODE", ":DDS:BURSt:SWITch", ":DDS:SWITch", ":RUNning",
 };
 #define NSAVED ((int)(sizeof SAVED / sizeof *SAVED))
 static char g_saved[NSAVED][40];
@@ -137,7 +137,7 @@ static int save_settings(char *err, size_t el)
 static void restore_settings(void)
 {
     for (int i = 0; i < NSAVED; i++)
-        if (g_saved[i][0]) setf("%s %s", SAVED[i], g_saved[i]);
+        if (g_saved[i][0] && !dds_off(SAVED[i], g_saved[i])) setf("%s %s", SAVED[i], g_saved[i]);
 }
 
 /* ------------------------------------------------------------- the record */
@@ -410,6 +410,7 @@ static int sweep(double f1, double f2, int ppd, int bg)
     setf(":CHANnel1:DISPlay ON"); setf(":CHANnel2:DISPlay ON");
     setf(":CHANnel1:OFFSet 0"); setf(":CHANnel2:OFFSet 0");
     setf(":TRIGger:SWEep AUTO"); setf(":TRIGger:EDGe:SOURce CHANnel1");
+    setf(":DDS:WAVE:MODE OFF"); setf(":DDS:BURSt:SWITch OFF");      /* no modulation, no burst */
     setf(":DDS:TYPE SINE"); setf(":DDS:SWITch ON");
     double vdiv[2] = { atof(g_saved[4]), atof(g_saved[5]) }, tb = 0;
     for (int c = 0; c < 2; c++) if (vdiv[c] < lo[c] || vdiv[c] > hi[c]) vdiv[c] = 1 * (c ? p2 : p1);

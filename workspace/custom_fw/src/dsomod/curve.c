@@ -113,7 +113,7 @@ static const char *const SAVED[] = {
     ":CHANnel1:SCALe", ":CHANnel2:SCALe", ":CHANnel1:OFFSet", ":CHANnel2:OFFSet",
     ":CHANnel1:COUPling", ":CHANnel2:COUPling",
     ":TIMebase:SCALe", ":TRIGger:SWEep", ":TRIGger:EDGe:SOURce", ":TRIGger:EDGe:LEVel",
-    ":DDS:TYPE", ":DDS:FREQ", ":DDS:SWITch", ":RUNning",
+    ":DDS:TYPE", ":DDS:FREQ", ":DDS:WAVE:MODE", ":DDS:BURSt:SWITch", ":DDS:SWITch", ":RUNning",
 };
 #define NSAVED ((int)(sizeof SAVED / sizeof *SAVED))
 static char g_saved[NSAVED][40];
@@ -132,7 +132,7 @@ static int save_settings(char *err, size_t el)
 static void restore_settings(void)
 {
     for (int i = 0; i < NSAVED; i++)
-        if (g_saved[i][0]) setf("%s %s", SAVED[i], g_saved[i]);
+        if (g_saved[i][0] && !dds_off(SAVED[i], g_saved[i])) setf("%s %s", SAVED[i], g_saved[i]);
 }
 
 /* ------------------------------------------------------------- state */
@@ -489,6 +489,7 @@ static int job(int fixed_r, int count, int bg, const char *out)
     setf(":CHANnel1:OFFSet 0"); setf(":CHANnel2:OFFSet 0");
     setf(":TIMebase:SCALe %g", CURVE_TB);
     setf(":TRIGger:SWEep AUTO"); setf(":TRIGger:EDGe:SOURce CHANnel1");
+    setf(":DDS:WAVE:MODE OFF"); setf(":DDS:BURSt:SWITch OFF");      /* no modulation, no burst */
     setf(":DDS:TYPE SINE"); setf(":DDS:FREQ %g", CURVE_HZ); setf(":DDS:SWITch ON");
     double level = 0;
     if (!ask(":DDS:OFFSet?", pa, sizeof pa)) level = atof(pa);

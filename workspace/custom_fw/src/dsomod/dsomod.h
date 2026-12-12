@@ -2,6 +2,7 @@
  * Shared declarations. */
 #pragma once
 #include <stdint.h>
+#include <string.h>
 #include <stddef.h>
 
 #ifndef DSOMOD_VERSION
@@ -195,6 +196,13 @@ int  scpi_ask(int fd, const char *cmd, size_t n, char **out, size_t *outlen, int
 int  scpi_ask_block(int fd, const char *head, const void *data, size_t dlen,
                     char **out, size_t *outlen, int timeout_ms);
 const char *scpi_strerror(int rc);
+/* a job that borrows the generator switches modulation and burst off and puts
+ * its saved answers back: "OFF" must not be sent then, because either switch's
+ * OFF ends the other mode as well */
+static inline int dds_off(const char *cmd, const char *val)
+{
+    return (!strcmp(cmd, ":DDS:WAVE:MODE") || !strcmp(cmd, ":DDS:BURSt:SWITch")) && !strncmp(val, "OFF", 3);
+}
 int  scpi_available(void);
 int  cmd_scpi(int argc, char **argv);
 /* network SCPI (web.c's port 5025, one process per connection): the

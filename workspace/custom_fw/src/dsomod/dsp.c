@@ -120,17 +120,11 @@ static double residual(const int8_t *x, const win_t *W, double f_over_fs)
     return v > 0 ? v / 65536 : 0;
 }
 
-/* the frequency of x from its rising crossings of the mean, with a hysteresis
- * of a quarter of the peak-to-peak and linear interpolation; 0 if there is no
- * signal or not one full period */
-double dsp_est_freq(const int8_t *x, int n, double fs)
+/* the frequency of x from its rising crossings of mean, which count when the
+ * samples have gone hy below it before and hy above it after */
+static double cross_freq(const int8_t *x, int n, double fs, double mean, double hy)
 {
-    int mn = 127, mx = -128;
-    double mean = 0;
-    for (int i = 0; i < n; i++) { mean += x[i]; if (x[i] < mn) mn = x[i]; if (x[i] > mx) mx = x[i]; }
-    mean /= n;
-    if (mx - mn < 16) return 0;
-    double hy = (mx - mn) / 4.0, first = -1, last = -1, cand = -1;
+    double first = -1, last = -1, cand = -1;
     int armed = 0, periods = 0;
     for (int i = 1; i < n; i++) {
         if (x[i] < mean - hy) { armed = 1; cand = -1; continue; }
@@ -143,6 +137,25 @@ double dsp_est_freq(const int8_t *x, int n, double fs)
         }
     }
     return periods && last > first ? periods * fs / (last - first) : 0;
+}
+
+/* the frequency of x from its crossings of the mean, with linear
+ * interpolation; 0 if there is no signal or not one full period. The
+ * hysteresis is a quarter of the peak-to-peak. With fewer than 5 samples a
+ * period not every period has samples that far out (near half the sample
+ * rate they walk through the wave), so there it is small; a step from one
+ * sample to the next is large then, and noise makes no crossings of its own. */
+double dsp_est_freq(const int8_t *x, int n, double fs)
+{
+    int mn = 127, mx = -128;
+    double mean = 0;
+    for (int i = 0; i < n; i++) { mean += x[i]; if (x[i] < mn) mn = x[i]; if (x[i] > mx) mx = x[i]; }
+    mean /= n;
+    if (mx - mn < 16) return 0;
+    double f = cross_freq(x, n, fs, mean, (mx - mn) / 4.0);
+    if (f < fs / 12) return f;
+    double fast = cross_freq(x, n, fs, mean, (mx - mn) / 32.0 > 2 ? (mx - mn) / 32.0 : 2);
+    return fast > fs / 5 ? fast : f;
 }
 
 int harm_analyze(const int8_t *x, int n, double fs, harm_t *h)

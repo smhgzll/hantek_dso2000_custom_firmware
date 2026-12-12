@@ -36,6 +36,9 @@ int sysinf_get(const char *key, char *out, size_t len)
     snprintf(out, len, "DSO2D15");
     return 0;
 }
+/* calcheck.c's, which need a running scope: not called here */
+int cal_check(int argc, char **argv) { (void)argc; (void)argv; return 2; }
+int cal_resp(int argc, char **argv)  { (void)argc; (void)argv; return 2; }
 #include "cal.c"
 
 static int FAILS, CHECKS;
