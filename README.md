@@ -26,6 +26,10 @@ DSO2D10 and DSO2D15 (firmware family `dso3kb`). It installs through the scope's 
   front panel, SCPI over the network, SSH, the clock from the internet.
 - **Service:** full backup and restore, flash and calibration checks, a safe mode.
 
+It also [fixes problems of Hantek's software](#fixes-for-hanteks-software) that owners have
+reported for years, and documents [what is inside the scope](#what-is-inside-the-scope): the FPGA, the
+ADC without a marking, and how the software talks to them.
+
 Everything is where you would look for it, and most of it is also in one place:
 **Utility → Apps** for the instruments and **Utility → System** for the scope itself.
 
@@ -369,6 +373,90 @@ Two more are available but off by default:
 LCD, keypad, SPI NAND, USB host, and the acquisition FPGA with test signals. It boots the
 scope's own kernel and flash dump unchanged, so you can try every package before it
 touches real hardware.
+
+## Fixes for Hantek's software
+
+Owners and reviewers have reported many problems with the stock software since 2021, most of
+them in the EEVblog threads. We compared the reports with the present version, 20250418, where that
+is possible without a scope, and fixed what can be fixed from outside. The full list, with the sources and what is still open, is in
+[docs/STOCK_ISSUES.md](docs/STOCK_ISSUES.md). **The fixes were tested in the emulator only.**
+They work in memory and leave Hantek's program files as they are
+([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md)); only the packages named below write to the
+flash, each just what it says.
+
+### Reported by owners and reviewers
+
+| Problem | What dsomod does |
+|---|---|
+| The trigger loses the signal after a V/div change, or does not lock at small V/div | **Trigger → On V/div** sets the trigger's noise band for the new step, or keeps the level in volts; **Auto Level** and **Sensitivity** help with the rest ([docs/TRIGGER.md](docs/TRIGGER.md#on-vdiv-dsomod)) |
+| A fast signal looks wrong at a slow time base, without a word | a note on the screen says so, and FREQ and PERIOD show the real values ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#when-the-points-cannot-show-the-signal)) |
+| The time base knob reacts slowly | Hantek's software drops knob steps while it is busy; now every step counts ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#lost-keys-and-the-settings-save-pkeyc)) |
+| Freezes and random crashes | the watchdog starts the scope application again after a crash, or after a hang of one minute. This does not remove the cause ([docs/RECOVERY.md](docs/RECOVERY.md#the-watchdogs)) |
+| A USB stick is not seen until you press Update | the `usbfix` package removes only the file behind it; the known fix also deletes your saved waveforms ([docs/COMMUNITY_MODS.md](docs/COMMUNITY_MODS.md#dsomods-usb-fix-dso3kb_dsomod_usbfixupk-090)) |
+| Stuck at the boot logo after a settings problem | a reset of the saved settings from a USB stick, and a safe mode ([Uninstall and recovery](#uninstall-and-recovery)) |
+| Model, serial number or calibration lost after a FEL recovery | the `restore` package puts them back from your own backup ([docs/RESTORE.md](docs/RESTORE.md)) |
+| Wrong generator amplitude | the `gencal` package measures your scope again; it never uses another scope's values ([docs/GENCAL.md](docs/GENCAL.md)) |
+| Saving a long record as CSV seems to hang | **Quick Save** writes the record as it is, and a PC makes the CSV ([docs/QUICK_FETCH.md](docs/QUICK_FETCH.md)) |
+| The scope forgets the time | time from the network, or from an RTC module if you add one ([docs/CLOCK.md](docs/CLOCK.md)) |
+| The generator's frequency can only be set with the knob | type it on the web page |
+| The colours of CH1 and CH2 are hard to tell apart | your own colours, and themes ([docs/THEME_SPECIFICATION.md](docs/THEME_SPECIFICATION.md#colours)) |
+
+### Found while building dsomod
+
+| Problem | What dsomod does |
+|---|---|
+| FREQ and PERIOD of fast signals are up to 26 % off (50 to 449 MHz) | within 0.1 % ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)) |
+| A key does nothing when it is pressed a few seconds after the last one: the screen stands still while all settings are written to the flash | no key is lost, and only settings that changed are written, which also saves the flash ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#lost-keys-and-the-settings-save-pkeyc)) |
+| Normal trigger, Stop before the next trigger, then save the waveform: screen and keys are dead | the save ends without samples, and the scope goes on |
+| Reading a record over SCPI and stopping half way: the scope stays in STOP, or crashes at the next Run | the rest of the record is dropped, and the scope goes on |
+| A setting changed while a record is read: a wrong sample rate afterwards, or a crash | the change is made at once and the read is given up |
+| An arbitrary waveform that is too long overwrites the software's memory | refused, when it comes over the network or from dsomod; not over Hantek's own USB path ([docs/AWG.md](docs/AWG.md#how-it-works)) |
+| Newer scopes have a flash chip that the kernel source Hantek published does not know, so a kernel built from it does not start there | the network kernel carries the driver, and a package without it cannot be built ([docs/kernel.md](docs/kernel.md#patches)) |
+
+**Gone by itself:** some old reports no longer happen in 20250418 in the emulator, such as the freeze
+when both channels are off. **Not fixed:** decoding still uses a record of 4K points only, the trace can
+jitter by a sample, and some reports could not be checked without a scope.
+
+## What is inside the scope
+
+Two of the large chips say little about themselves: one has its marking ground off, the other
+carries a name that leads nowhere, `LEMONTREE 2090`. This is what we worked out from
+Hantek's own files, from a published teardown and owners' board photos, from a
+[schematic](https://github.com/pecostm32/Hantek_DSO2000) that another owner traced, and from the FPGA's
+bitstream, decoded with [Project Apicula](https://github.com/YosysHQ/apicula).
+
+| Part | What it is | How sure |
+|---|---|---|
+| **Processor** | Allwinner F1C200s: one ARM926 core at 408 MHz, 64 MB of RAM in the package, no graphics unit. It runs Linux and Hantek's application and drives the screen | certain |
+| **`LEMONTREE 2090`** | the FPGA: a Gowin GW2AR-18 with 64 Mbit of memory in the package. It takes the samples and does the trigger and the generator | the family is certain (the chip ID in the bitstream); the exact type is very likely |
+| **The chip without a marking** | the ADC: most likely a Mxtronics MXT2002, a copy of TI's ADC08D500 with two 8-bit converters of 500 MSa/s | likely: pins, supply and outputs fit, the FPGA programs it like an ADC08D500, and no TI part fits all of that. Nobody has read the marking |
+| **Generator** (D models) | a DAC902E, 12 bits, 165 MSa/s, fed by the FPGA | from a teardown; the bitstream agrees |
+| **Flash** | 128 MB SPI NAND: W25N01GV, on newer scopes GD5F1GQ5 | certain |
+
+What follows from it:
+
+- **1 GSa/s with one channel** comes from both converters taking turns on the same input. The
+  FPGA asks the ADC for it whenever only one channel is on. Whether the two match
+  well is not measured yet; [`dsomod_rate.py`](workspace/tools/dsomod_rate.py) tells it from a saved record.
+- **The gain calibration is a setting of the ADC**, its full-scale range, and not a
+  calculation in software.
+- **There is no secret custom chip** as far as we can see: the FPGA loads its design from a file on the
+  flash at every start. dsomod never changes that design, and this repository does not contain it.
+- **Overclocking does not make the scope sample faster**, because the FPGA does the sampling.
+
+We have not measured the FPGA or the ADC on a real board. The pages below say where each fact
+comes from.
+
+| Document | What is in it |
+|---|---|
+| [FPGA_INTERFACE.md](docs/FPGA_INTERFACE.md) | [which chip is which](docs/FPGA_INTERFACE.md#which-chip-is-which-inferred), with all the evidence; every register the software uses; the bitstream; what the FPGA writes into the ADC |
+| [STOCK_ISSUES.md](docs/STOCK_ISSUES.md#hardware-notes) | notes on the board, and the list of reported problems |
+| [ACQUISITION.md](docs/ACQUISITION.md) | memory depth, sample rate, the dead time between captures |
+| [TRIGGER.md](docs/TRIGGER.md) | how the trigger works, and what the hardware cannot do |
+| [CALIBRATION.md](docs/CALIBRATION.md), [GENCAL.md](docs/GENCAL.md) | where the calibration of the channels and of the generator is kept |
+| [PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md) | Hantek's application from inside: every place dsomod hooks into |
+| [RECOVERY.md](docs/RECOVERY.md#how-the-scope-starts) | how the scope starts, and the layout of the flash |
+| [upk-format.md](docs/upk-format.md) | the format of Hantek's update files |
 
 ## Packages
 

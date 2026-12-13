@@ -44,7 +44,7 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [COMPATIBILITY.md](COMPATIBILITY.md) | Models, phoenix and kernel versions, NAND chips, USB adapters |
 | [COMMUNITY_MODS.md](COMMUNITY_MODS.md) | The community's mods and fixes and how each one relates to dsomod |
 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | Known problems that are not fixed yet |
-| [STOCK_ISSUES.md](STOCK_ISSUES.md) | Problems reviewers and owners reported with Hantek's own software, checked against phoenix 20250418 |
+| [STOCK_ISSUES.md](STOCK_ISSUES.md) | Problems reviewers and owners reported with Hantek's own software, checked against phoenix 20250418, with what dsomod does about each; notes on the board |
 | [BENCHMARKS.md](BENCHMARKS.md) | Measured numbers, real scope and emulator kept apart |
 | [RECOVERY.md](RECOVERY.md) | What can go wrong and every way back: safe mode, the boot menu, the watchdogs, the kept kernel, FEL |
 | [SECURITY.md](SECURITY.md) | Passwords, who may connect, HTTPS, the firewall, signed plugins |
@@ -55,7 +55,7 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [THEME_SPECIFICATION.md](THEME_SPECIFICATION.md) | Display themes: the file format, the themes that come with dsomod, your own |
 | [OWN_SCREENS.md](OWN_SCREENS.md), [SPLASH.md](SPLASH.md), [BRAND.md](BRAND.md), [FONTS.md](FONTS.md) | The dsomod menu's look, the boot splash, the logo, the fonts |
 | [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md), [GRAPHICS_ENGINE_RESEARCH.md](GRAPHICS_ENGINE_RESEARCH.md), [GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md) | dsomod's graphics engine inside phoenix: how it works, the research, what it costs |
-| [FPGA_INTERFACE.md](FPGA_INTERFACE.md) | The measurement FPGA and the ADC: registers, records, trigger, generator, as far as known |
+| [FPGA_INTERFACE.md](FPGA_INTERFACE.md) | The measurement FPGA and the ADC: which chips they are and why we think so, registers, records, trigger, generator, the decoded bitstream |
 
 The changes from version to version are in the [CHANGELOG](../CHANGELOG.md).
 

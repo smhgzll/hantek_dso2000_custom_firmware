@@ -141,7 +141,7 @@ were searched, not read page by page.
 | Generator calibration lost | the "Generator calibration fix" (another scope's values), or DavidAlfa's `cal` script | the gencal package ([GENCAL.md](GENCAL.md)); another scope's values: refused |
 | Decoder broken with FPGA FW 3204; noise at 4M/8M depth before 3203 | use 3202, 3205 or newer | phoenix 20250418 ships FW 3209 ([COMPATIBILITY.md](COMPATIBILITY.md)); dsomod does not change the FPGA |
 | Problems with USB 3.0 ports during FEL recovery | use a USB 2.0 port | noted in [kernel.md](kernel.md#if-the-scope-does-not-boot) |
-| Random crashes when using the controls | the latest firmware | dsomod installs 20250418; the watchdog restarts a phoenix that exits, but not one that hangs |
+| Random crashes when using the controls | the latest firmware | dsomod installs 20250418; the watchdog restarts a phoenix that exits or hangs ([RECOVERY.md](RECOVERY.md#the-watchdogs)) |
 | Zoom bug since 2021.01.05, a freeze when zooming the time base | none | not looked at |
 
 More reports from the forum and a review, checked against phoenix 20250418, are in
