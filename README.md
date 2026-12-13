@@ -113,8 +113,8 @@ between were never released on their own. The full list is in the
 
 | | |
 |---|---|
-| ![Front of a DSO2D15 with the spectrum analyzer on its screen](gallery/dso2d15-spectrum.jpeg) | ![A DSO2D15 above a workbench, its probe in an open radio](gallery/dso2d15-spectrum-bench.jpeg) |
-| DSO2D15 with 0.11.0: the spectrum analyzer from 0 to 150 MHz, a WiFi dongle in the front port | The same scope at work: its probe is in the radio on the bench |
+| ![Front of a DSO2D15 with the spectrum analyzer on its screen](gallery/dso2d15-spectrum.jpeg) | ![A DSO2D15 above a workbench, its probe on a Si5351 signal generator](gallery/dso2d15-spectrum-bench.jpeg) |
+| DSO2D15 with 0.11.0: the spectrum analyzer from 0 to 150 MHz, a WiFi dongle in the front port | The same scope at work, measuring a Si5351 signal generator |
 | ![DSO2D15 with a WiFi dongle in the front USB port](gallery/dso2d15-wifi-dongle.jpeg) | ![The web page of version 0.1.0 in a browser](gallery/web-ui-live-screen.jpeg) |
 | DSO2D15 on WiFi, with a USB dongle in the front port | The web page of 0.1.0, as on the `main` branch; the present one is [below](#the-web-page) |
 
