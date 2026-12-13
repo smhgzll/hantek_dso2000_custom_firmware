@@ -315,7 +315,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
     <button class="k kb lt" id="ksingle" data-k="single" title="Single (S)" style="--x:57.2;--y:12.2">Single<br>Seq</button>
     <button class="k kb lt" id="krun" data-k="run" title="Run / Stop (R, Space)" style="--x:68.6;--y:8.4">Run/<br>Stop</button>
 
-    <span class="lb" style="--x:10.3;--y:18.8">Default setup</span><button class="k rd" data-k="default" title="Default setup (X)" style="--x:10.3;--y:22.6"></button>
+    <span class="lb" style="--x:10.3;--y:18.8">Default setup</span><button class="k rd" data-k="default" title="Default setup: resets the scope's settings (no key for it)" style="--x:10.3;--y:22.6"></button>
     <span class="lb" style="--x:23.8;--y:18.8">Help</span><button class="k rd" data-k="help" title="Help: press it, then any key" style="--x:23.8;--y:22.6"></button>
     <span class="lb" style="--x:37.3;--y:18.8">Save to USB</span><button class="k rd" data-k="usb" title="Save to USB (P)" style="--x:37.3;--y:22.6"></button>
     <span class="lb" style="--x:50.8;--y:18.8">Decode</span><button class="k rd" data-k="decode" title="Decode (O)" style="--x:50.8;--y:22.6"></button>
@@ -930,12 +930,13 @@ $("#dmenu").addEventListener("click", () => {
     key("menu", 1, 3500);
 });
 
-/* VNC-style keyboard map (same as the emulator) */
+/* VNC-style keyboard map (same as the emulator, but no x: Default Setup
+ * resets the scope's settings, one wrong key must not do that) */
 const KMAP = {
   Escape: "menu", F1: "f1", F2: "f2", F3: "f3", F4: "f4", F5: "f5", F6: "page",
   t: "trigger", v: "save", q: "acquire", d: "display", h: "horizontal", o: "decode", u: "utility",
   "1": "ch1", "2": "ch2", m: "math", e: "measure", a: "auto", s: "single", r: "run", " ": "run",
-  f: "force", w: "wavegen", c: "cursor", "/": "help", p: "usb", x: "default", "5": "level.push",
+  f: "force", w: "wavegen", c: "cursor", "/": "help", p: "usb", "5": "level.push",
   Enter: "multi.push", ArrowUp: "multi-", ArrowLeft: "multi-", ArrowDown: "multi+", ArrowRight: "multi+",
   "[": "ch1pos-", "]": "ch1pos+", ",": "ch2pos-", ".": "ch2pos+", Home: "hpos-", End: "hpos+",
   Delete: "level-", Insert: "level+", "-": "ch1scale-", "=": "ch1scale+", ";": "ch2scale-", "'": "ch2scale+",

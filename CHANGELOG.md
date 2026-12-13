@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0 (in development)
+
+### Fixed
+
+* Web page, Scope tab: the key **X** no longer presses Default Setup. One wrong key reset
+  the scope's settings without a question. The button on the page is still there.
+
 ## 0.10.0 (release candidate, 2026-12-13)
 
 The first version after 0.1.0 meant to be installed. It holds everything listed under 0.2.0
