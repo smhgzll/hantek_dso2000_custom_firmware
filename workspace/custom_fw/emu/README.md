@@ -1,5 +1,10 @@
 # dsomod emulator (QEMU)
 
+**Start with the other emulator**, [`suniv/`](suniv/README.md): it models the scope's own
+processor, front panel, screen and measurement FPGA, boots the scope's kernel unchanged, and is
+where every package and screen is tested. The one on this page is older. It is still useful
+for tests with a virtual WiFi network.
+
 Upstream QEMU has **no** Allwinner F1C100s/suniv machine. It does have **`versatilepb`**,
 which has the same CPU core (ARM926EJ-S). The scope's own ARMv5 EABI userspace (glibc 2.23,
 busybox, phoenix, dsomod) runs on it unchanged:
@@ -33,7 +38,7 @@ To try a firmware install in the emulator (the same steps as phoenix's Update me
 
 ```sh
 emu-update /mnt/udisk/dso3kb_dsomod_backup.upk     # backup → /mnt/udisk/dsomod_backup/
-emu-update /mnt/udisk/dso3kb_dsomod_0.1.0.upk      # install, then reboot
+emu-update /mnt/udisk/dso3kb_dsomod_0.10.0.upk     # install, then reboot
 dsomod menu --no-stop                              # menu (on VNC; arrow keys, Enter, Esc)
 dsomod oc status
 ```
@@ -49,7 +54,7 @@ podman exec dsomod-emu python3 emuctl.py screenshot build/shot.png
 make stop
 ```
 
-Note: the real SoC (F1C200s: INTC, CCU, SPI NAND, LCD, watchdog) is now also available as
+Note: the real SoC (F1C200s: INTC, CCU, SPI NAND, LCD, watchdog) is available as
 a separate QEMU machine: **`suniv/README.md`** (`make suniv-qemu`, `make suniv-run`). It
 boots the scope's own kernel and NAND dump unchanged, so anything that writes the kernel
 partition (the network kernel, `dsomod kernel`) is tried there first. The front panel
@@ -59,8 +64,8 @@ a USB stick, the stock kernel's MUSB driver mounts it on `/mnt/udisk`, and UPKs 
 installed from phoenix's own Utility → Update menu (the install, backup, uninstall and
 kernel packages were tested on the real NAND image). Do not use the same `build/usb.img` in
 both emulators at the same time. This versatilepb emulator is still used for virtual WiFi
-(mac80211_hwsim) and TCP/IP tests (the stock kernel has no TCP/IP, and a real WiFi dongle
-cannot be emulated).
+(mac80211_hwsim). The suniv emulator can use a real USB WiFi dongle of the PC instead
+(`HOSTUSB=`), or a wired network (`USBNET=1`).
 
 ## Verified scenarios (2026-12-06)
 

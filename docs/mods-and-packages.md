@@ -14,8 +14,10 @@ the install script does on the scope, and how to write a new mod. Paths below ar
 | `dso3kb_dsomod_uninstall.upk` | `make uninstall` | `do_update_uninstall.sh` | Removes all mods |
 | `dso3kb_dsomod_restore.upk` | `make restore` | `do_update_restore.sh` | Puts chosen parts of a backup back, after a plan run ([RESTORE.md](RESTORE.md)); runs `tools/restore.sh` |
 | `dso3kb_dsomod_gencal.upk` | `make gencal` | `do_update_gencal.sh` | Signal generator calibration, step by step ([GENCAL.md](GENCAL.md)); runs `tools/gencal.sh` |
+| `dso3kb_dsomod_usbfix.upk` | `make usbfix` | `do_update_usbfix.sh` | Removes only phoenix's factory-mode file, saved first ([COMMUNITY_MODS.md](COMMUNITY_MODS.md#dsomods-usb-fix-dso3kb_dsomod_usbfixupk-090)); runs `tools/usbfix.sh` |
 | `dso3kb_dsomod_kernel_net.upk` | `make kernel-upk` | `do_update_kernel.sh` | Writes the network kernel ([kernel.md](kernel.md)) |
 | `dso3kb_dsomod_kernel_stock.upk` | `make kernel-upk` | `do_update_kernel_stock.sh` | Writes the original kernel back |
+| `dso3kb_dsomod_kernel_fw.upk` | `make kernel-fw` | `do_update_kernel.sh` | Installs the firewall kernel's modules and writes that kernel ([kernel.md](kernel.md#the-firewall-kernel)) |
 
 `make` builds all but the kernel packages. Those are built only on request because
 they rewrite the kernel partition.

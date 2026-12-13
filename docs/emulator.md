@@ -217,7 +217,7 @@ starts the update, checking each step on a screenshot. Run it on the PC from `em
 needs Pillow and mtools); `--wait` waits for a console line:
 
 ```sh
-python3 -I suniv/tools/upkrun.py -i 2 ../out/dso3kb_dsomod_0.9.0.upk --wait 'dsomod-install: Done'
+python3 -I suniv/tools/upkrun.py -i 2 ../out/dso3kb_dsomod_0.10.0.upk --wait 'dsomod-install: Done'
 ```
 
 ## One current image for every instance

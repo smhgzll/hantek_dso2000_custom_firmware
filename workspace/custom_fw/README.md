@@ -1,25 +1,29 @@
 # dsomod – Hantek DSO2x1x custom firmware
 
-The official Hantek update (the base), a selection of community mods and our own tool
-**dsomod** (menu with Overclock, Tools and Network screens), in one `.upk` update
-package.
+The official Hantek update (the base), a selection of community mods and our own **dsomod**:
+instruments and settings in phoenix's own menus, a web page, the dsomod menu and a watchdog,
+in one `.upk` update package. Current version: 0.10.0, a release candidate (`config.mk`).
+The user guide is the [README](../../README.md) in the repository root.
 
 ```text
 custom_fw/
 ├── config.mk          FW_VERSION, BASE_FW (official base), MODS (mods to include)
-├── Makefile           make / make upk / make backup / make restore / make gencal / make uninstall / make kernel / make kernel-upk / make release / make test-native / make emu / make shell
+├── Makefile           all targets are listed in the comment at its top
 ├── mods/NN-name/      one folder per mod: mod.conf, rootfs/ (copied under / on the scope),
 │                      preinstall.sh, install.sh, uninstall.sh (optional, sourced on the scope)
-├── src/dsomod/        C source: menu (fb + evdev), overclock, EEPROM, watcher, web UI, SCPI, kernel flasher;
-│                      nograb.so (phoenix hooks: keypad, colors, SCPI, items in phoenix's menus)
+├── src/dsomod/        C source: dsomod (menu, instruments, overclock, EEPROM, watcher, web UI, SCPI, kernel
+│                      flasher) and nograb.so (phoenix hooks: keys, settings save, trigger, measurements,
+│                      themes, SCPI, items in phoenix's menus)
 ├── kernel/            network kernel: config fragments, patches, build, module staging
-├── templates/         do_update.sh templates (install / uninstall / backup / restore / gencal / kernel)
+├── templates/         do_update.sh templates, one per package; pkgcheck.sh: what each of them checks first
 ├── scripts/mkpkg.sh   assembles the package folder → tools/upk_build.sh → round-trip check
 ├── scripts/release_files.sh  out/SHA256SUMS + out/compatibility.json (make release)
+├── tests/             checks that run on the PC (make test-web, test-spectrum, ...)
 ├── emu/               QEMU emulators (versatilepb here, suniv/ = model of the scope's SoC; see emu/README.md)
 ├── docs/NETWORK.md    network and kernel design notes
 ├── build/             (generated)
-└── out/               ★ output: dso3kb_dsomod_<ver>.upk and the _backup, _restore, _gencal, _uninstall packages
+└── out/               ★ output: dso3kb_dsomod_<ver>.upk and the _backup, _restore, _gencal, _usbfix,
+                       _uninstall and _kernel_* packages
 ```
 
 The developer documentation in the repository's [docs/](../../docs/README.md) folder
@@ -27,23 +31,35 @@ explains all of this in more detail.
 
 ## Building
 
-Needed: `podman` (the first `make` builds the "dsomod-env" image) and `gpg`.
+Needed: `podman` (the first `make` builds the "dsomod-env" image), `gpg` and `python3`, and
+the files listed in the root README, "Building from source". `make kernel` must have run
+once: the main package carries the network kernel's drivers.
 
 ```bash
-make            # everything
-make dsomod     # only the on-device tool (static armv5te, about 550 KB)
+make kernel     # the network kernel and its modules (once; about 1.3 GB in kernel/build)
+make            # dsomod and the main, backup, restore, gencal, usbfix and uninstall packages
+make kernel-upk # the network and the stock kernel package
+make release    # out/SHA256SUMS + out/compatibility.json
+make dsomod     # only the on-device tool (static armv5te, about 2 MB) and nograb.so
 make shell      # shell inside the container
 ```
+
+For a release: set `FW_VERSION` in `config.mk`, describe the changes in
+[CHANGELOG.md](../../CHANGELOG.md), move packages of other versions out of `out/`, then
+`make`, `make kernel-upk` and `make release`. Run the `make test-...` targets and install the
+package in the emulator (`emu/suniv/tools/upkrun.py`) before it goes to a scope.
 
 ## Packages
 
 | File | What it does |
 |---|---|
 | `dso3kb_dsomod_backup.upk` | **Run this first.** Works on a stock scope and changes nothing. Writes a full system backup to the USB stick: all MTD partitions (raw), `/`, `/dso`, `/cache`, `/data` as tar.gz, the EEPROM (model, serial, calibration), system information, MD5SUMS. Needs about 250 MB free and takes a few minutes. Output: `USB:/dsomod_backup/<serial>_<date>_full/` |
-| `dso3kb_dsomod_<ver>.upk` | 1) applies the official `BASE_FW` update **with its own original do_update.sh**, 2) removes mods that were in the previous version but are not in this one, 3) installs `MODS`, 4) writes `/etc/dsomod/version` and reboots. The install log is shown on the screen and also saved as `USB:/dsomod_install.log`. |
+| `dso3kb_dsomod_<ver>.upk` | The install and the update. 1) checks the model and the free space, 2) puts the files of the official `BASE_FW` update and of `MODS` next to the old ones, writing only what differs, 3) switches to all of them at once, so a power cut leaves the old or the new version, never a mix ([docs/RECOVERY.md](../../docs/RECOVERY.md#the-file-switch)), 4) removes mods of the previous version that are not in this one and runs the mods' install steps, 5) writes `/etc/dsomod/version` and reboots. Settings in `/etc/dsomod` stay. The log is shown on the screen and saved as `USB:/dsomod_install.log`. |
 | `dso3kb_dsomod_uninstall.upk` | Removes all dsomod mods (the official firmware stays). |
 | `dso3kb_dsomod_restore.upk` | Puts chosen parts of a backup back (`settings identity calibration eeprom app kernel`), driven by `dsomod_restore.txt` on the stick. The first run only writes a plan. Identity (`system.inf`, `board.data`), calibration and EEPROM only from a backup of the same scope (serial in `system.inf` or in the EEPROM); the present state is saved first (`<serial>_<date>_prerestore`). Script: `/usr/share/dsomod/restore.sh`. [docs/RESTORE.md](../../docs/RESTORE.md) |
 | `dso3kb_dsomod_gencal.upk` | Signal generator calibration (DSO2D), driven by `dsomod_gencal.txt`: reset to A 1 / B 0, measure, compute and write. Saves the present calibration first (`<serial>_<date>_gencal`). Script: `/usr/share/dsomod/gencal.sh`. [docs/GENCAL.md](../../docs/GENCAL.md) |
+| `dso3kb_dsomod_usbfix.upk` | Removes only phoenix's factory-mode file `Square_cusp.tmp`, driven by `dsomod_usbfix.txt`; saved first, can be undone. [docs/COMMUNITY_MODS.md](../../docs/COMMUNITY_MODS.md) |
+| `dso3kb_dsomod_kernel_net.upk`, `_kernel_stock.upk`, `_kernel_fw.upk` | Write the kernel partition: the network kernel, the scope's original one, the network kernel with a packet filter. See [below](#network-kernel-optional-separate-package) |
 
 ## Mods (default: config.mk → MODS)
 
@@ -54,7 +70,7 @@ make shell      # shell inside the container
 | 30-date-daemon | ✔ | DavidAlfa – keeps the date without an RTC (set it with a `date` file on the stick; daemon rewritten: no more 3–4 `date` processes every 5 s and a dmesg line every minute) |
 | 35-factory-reset-daemon | – | DavidAlfa – cut the power 3 times quickly → reset the UI settings |
 | 40-small-english-font | – | DavidAlfa – small English font (from an older firmware; test it first) |
-| 60-dsomod | ✔ | ours: menu with Overclock + Tools (including display colors) + Network + System info; items in phoenix's menus; USB logic analyzer (`dsomod la`, with sigrok's fx2lafw firmware, GPL: `firmware/fx2lafw/`) |
+| 60-dsomod | ✔ | ours: the items in phoenix's menus, the instruments (spectrum, Bode, harmonics, logger, arbitrary waveforms), themes, trigger and measurement fixes, watchdog and safe mode, the dsomod menu; USB logic analyzer (`dsomod la`, with sigrok's fx2lafw firmware, GPL: `firmware/fx2lafw/`) |
 | 70-network | ✔ | ours: WiFi (TL-WN722N v1 / AR9271, RT5370; untested: rtl8xxxu, mt7601u) + USB Ethernet + SSH + **web UI** (live screen in the browser, front panel, colors), settings from `dsomod_wifi.txt` on the stick, NTP, mDNS, network over the back USB port (`USB_NET`). **Without the network kernel it only stores the settings** (the stock kernel has no TCP/IP) – see `docs/NETWORK.md` |
 
 To add a mod: create `mods/NN-name/`, add it to `MODS` in `config.mk`, run `make upk`.
@@ -64,21 +80,23 @@ To add a mod: create `mods/NN-name/`, add it to `MODS` in `config.mk`, run `make
 dsomod adds items to phoenix's side menus (`nograb.so`, `src/dsomod/menuext.c`), so the
 scope's own interface stays in use:
 
-| Menu | Item | What it does |
-|---|---|---|
-| Utility, page 2 | Apps | Logic Analyzer, Bode Plot, Harmonics, Logger, Log Every, Quick Save, dsomod |
-| Utility, page 2 | dsomod | opens the dsomod menu |
-| Utility, page 3 | USB Devices | lists the USB devices, in one line, and counts USB errors in the kernel log |
-| Utility, page 3 | Flash Health | NAND bad blocks, ECC errors since boot, highest erase count |
-| Utility, page 3 | Gen Cal | the signal generator's calibration, and whether file and EEPROM agree (shows only) |
-| Utility, page 3 | Cal Info | the channels' calibration: when Self Cal was stored, gains as in the EEPROM or not (shows only; [docs/CALIBRATION.md](../../docs/CALIBRATION.md)) |
-| Utility, page 3 | Network | Off / On (70-network) |
-| Utility, page 4 | Net Info | network state, address, web page, SSH (70-network) |
-| Utility, page 4 | Time Sync | sets the clock from NTP now (`NTP=1`; 70-network) |
-| Utility, page 4 | SCPI Password | Off / Web Login / Own, for SCPI on port 5025 |
-| Utility, page 4 | Hook Report | how many of dsomod's hooks in phoenix are on |
-| Save/Recall | Quick Save | the whole waveform record → `dsomod_wave_NNN.bin` on the USB stick ([docs/QUICK_FETCH.md](../../docs/QUICK_FETCH.md)) |
-| Decode (each type, last page) | Logic Analyzer | the USB logic analyzer's screen, D0–D7 (`dsomod la screen`; [docs/LOGIC_ANALYZER.md](../../docs/LOGIC_ANALYZER.md)) |
+| Menu | Items |
+|---|---|
+| Utility, page 2 | **Apps** and **System**: side menus of dsomod's own |
+| Utility → Apps | Spectrum, Logic Analyzer, Bode Plot, Harmonics, Logger, Log Every, Quick Save; with their features on also Curve Tracer and Segments |
+| Utility → Apps → Spectrum | Screen and all settings of the spectrum analyzer ([docs/SPECTRUM_ARCHITECTURE.md](../../docs/SPECTRUM_ARCHITECTURE.md)) |
+| Utility → System | dsomod Menu, Network, Net Info, Time Sync, Zone East, Zone West, USB Devices, Flash Health, Cal Info, Gen Cal, SCPI Lock, Hook Report, Renderer; with their features on also Ext Module, MQTT, MQTT Info, Unsigned |
+| Display | Theme, Wave Look, Grid Style, Effects |
+| Trigger | On V/div, Auto Level, Sensitivity (type Edge); CH1 Code, CH2 Code (type Pattern); Qualify (most types) |
+| Measure | Logger, Log Every, Plugin Meas (feature) |
+| Math | Spectrum, Harmonics |
+| Wave Gen (D models) | Bode Plot, Bode Range, Arb Slot, Arb Shape, CH1 to Arb, USB to Arb; Curve Tracer, Curve R (feature) |
+| Save/Recall | Quick Save ([docs/QUICK_FETCH.md](../../docs/QUICK_FETCH.md)); Save WAV (feature) |
+| Decode (each type, last page) | Logic Analyzer, D0-D7 ([docs/LOGIC_ANALYZER.md](../../docs/LOGIC_ANALYZER.md)) |
+| Acquire | Segments (feature) |
+
+Items that need the signal generator are not shown on the C models. What each item does:
+[docs/NATIVE_UI_INTEGRATION.md](../../docs/NATIVE_UI_INTEGRATION.md).
 
 The items come from `/usr/share/dsomod/menu.d/*.menu` (installed by the mods) and
 `/etc/dsomod/menu.d/*.menu` (your own). They run `dsomod native ...` commands and show
@@ -89,13 +107,16 @@ change, run `dsomod phoenix-restart`. Details, the file format and the test:
 
 ## dsomod menu
 
-Ways to open it (phoenix is stopped; on exit the scope reboots, or with
-`EXIT_ACTION=restart` phoenix is started again):
+Its pages are Tools, Network, System info and Overclock. phoenix is stopped while it is
+open. On exit it starts phoenix again (about 10 s) and reboots only when a change needs it;
+`EXIT_ACTION=reboot` in `dsomod.conf` always reboots, `restart` never does.
+
+Ways to open it:
 
 * Put an empty file named **`dsomod_menu`** in the root of a USB stick and plug it in
   (the menu opens within 2 s; the file is renamed to `dsomod_menu.used`).
 * From the USB console: `dsomod menu`.
-* From phoenix: **Utility → page 2 → dsomod**.
+* From phoenix: **Utility → System → dsomod Menu**.
 * From the front panel: **hold the Menu key for 3 s** (`/etc/dsomod/dsomod.conf` →
   `HOTKEY=1`, `HOTKEY_HOLD_MS=3000`; `HOTKEY=0` turns it off). When the menu opens it waits
   until the key is released, so the held key does nothing in the menu. After the first key
@@ -153,14 +174,18 @@ phoenix during the test, otherwise no events are seen).
 
 * Full system backup → USB (the same script as the backup package above:
   `/usr/share/dsomod/backup.sh full`)
+* Logs + system info → USB (quick)
 * Restore from USB backup: checks `dsomod_restore.txt` and shows the plan; after a
   confirmation it restores (the same script as the restore package)
-* Logs + system info → USB (quick)
 * Back USB port: USBTMC + serial console, USBTMC + network (ECM or RNDIS), or USBTMC only.
   The console and the network do not fit together, so choosing one turns the other off
   (`dsomod usbport`; takes effect after a restart)
 * Reset scope UI settings (`/data/setup/last.pho`, `/dso/etc/aslf/*`)
 * Display colors (below)
+* Features: the spectrum analyzer and the experiments, on or off
+  ([docs/EXPERIMENTAL.md](../../docs/EXPERIMENTAL.md))
+* Plugins: on, off, remove, install from USB ([docs/PLUGINS.md](../../docs/PLUGINS.md))
+* Boot report: how the last starts went (`dsomod boot log`)
 * Reboot
 
 ### Display colors (under Tools)
@@ -168,7 +193,7 @@ phoenix during the test, otherwise no events are seen).
 CH1 / CH2 / Math trace colors, grid and background: the H-POS knob steps through preset
 colors (`stock` = phoenix's own color), with a live preview on the right. **Save** writes
 `/etc/dsomod/colors.conf`. phoenix reads the colors when it starts, so they show after you
-leave the menu (reboot / restart).
+leave the menu.
 From the console: `dsomod colors`, `dsomod colors set CH1 ff8000` (keys `CH1 CH2 MATH GRID
 BG`, value `RRGGBB` or `stock`), `dsomod colors reset`.
 The values are the colors as seen on the panel. The panel has red and blue wired the other
@@ -214,17 +239,29 @@ not `admin`). Details: [docs/SECURITY.md](../../docs/SECURITY.md).
   measurement values at the bottom), screenshots, color settings, the dsomod menu.
   Details: `docs/NETWORK.md` → "Web UI".
 * **SCPI:** the same commands as over USB, over the network: **TCP 5025** (the raw socket
-  protocol of LAN instruments, VISA `TCPIP::<IP>::5025::SOCKET`; no password,
-  `SCPI_PORT=0` turns it off), the SCPI tab of the web UI, or `dsomod scpi '*IDN?'` over
+  protocol of LAN instruments, VISA `TCPIP::<IP>::5025::SOCKET`; no password until you set
+  one with Utility → System → SCPI Lock; `SCPI_PORT=0` turns it off), the SCPI tab of the web UI, or `dsomod scpi '*IDN?'` over
   SSH (phoenix 20250418 only; `docs/NETWORK.md` → "SCPI over the network").
 
 ## Watchdog, messages and other commands
 
+`dsomod` without arguments lists every command. `dsomod info` and `dsomod menu` → System info
+show the serial number: mind that before you share their output.
+
+* **Instruments from a shell:** `dsomod spectrum`, `bode`, `harmonics`, `logger`, `la`, `arb`;
+  with their features on `curve`, `segments`. The web page and the menu items use the same
+  commands.
+* **Checks:** `dsomod report` (which hooks are on in phoenix, and why not), `dsomod cal`
+  (channel calibration, read only), `dsomod boot status` and `dsomod safe` (boot counter, safe
+  mode), `dsomod bench` (phoenix's CPU time and memory).
+* **Settings:** `dsomod theme`, `trig`, `clock`, `feature`, `plugin`, `net-allow`,
+  `scpi-password`.
 * **Watchdog** (in `dsomod watch`, on by default): if phoenix disappears without being
   stopped on purpose, it is started again after `WATCHDOG_DELAY` seconds (default 10), and
-  a message on the screen says so. Two quick deaths in a row after a restart → the next
-  start is in safe mode (dsomod's hooks off except the keypad fix); two more → it gives up
-  until the next boot. `dsomod watchdog` shows the settings and the last restarts
+  a message on the screen says so. A main thread that stops working for `HANG_SECS`
+  (60) counts too. Two failures in a row → the next start has dsomod's hooks off except the
+  keypad fix; four → safe mode; two more there → it gives up until the next boot
+  ([docs/RECOVERY.md](../../docs/RECOVERY.md#the-watchdogs)). `dsomod watchdog` shows the settings and the last restarts
   (`/etc/dsomod/watchdog.log`). `WATCHDOG=0` in `dsomod.conf` turns it off.
 * **Stopping phoenix on purpose:** `dsomod phoenix-stop` and `dsomod phoenix-start` (the
   watchdog leaves a stopped phoenix alone), `dsomod phoenix-restart`. Scripts that kill

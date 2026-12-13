@@ -356,7 +356,7 @@ then run in the same sandbox; `dsomod plugin list` marks them. The examples in
 
 [`workspace/plugins`](../workspace/plugins) has two:
 
-* **hello**: every part on the scope. Utility → **Hello** (page 4) shows how many events
+* **hello**: every part on the scope. Utility → **Hello** (page 3) shows how many events
   it has seen; its `event` program logs every event; `:PLUGin:HELLO:GREET? NAME`,
   `:PLUG:HELLO:EVENTS?` and `:PLUG:HELLO:LAST?` answer; its card on the web page asks them.
 * **pulse**: the first channel's pulses. Its `measure` program (busybox awk) gives Vpp,

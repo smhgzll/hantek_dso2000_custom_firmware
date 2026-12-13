@@ -18,10 +18,9 @@ Everything is where you would look for it, and most of it is also in one place:
 **Utility → Apps** for the instruments and **Utility → System** for the scope itself.
 
 > [!IMPORTANT]
-> **Early stage.** The project is at version 0.x and is not mature yet.
-> It has been tested on only one real scope, so expect bugs, and expect features and
-> packages to change between versions. Use it only if you are prepared to recover your
-> scope yourself.
+> **Early stage.** Version 0.10.0 is a release candidate: complete, but tested almost only in
+> an emulator. Only version 0.1.0 has run on a real scope, and on just one. Expect bugs, and
+> use it only if you are prepared to recover your scope yourself.
 
 **Unofficial project.** It is not made, endorsed or supported by Hantek. Hantek and the
 model names are trademarks of their owners.
@@ -52,7 +51,8 @@ model names are trademarks of their owners.
     `dsomod_wifi.txt`, or on the web page), the page asks for one before anything else,
     and whoever opens it first can choose it.
   - The `admin` SSH account has root rights. It takes no password until one is set.
-  - SCPI on TCP port 5025 has no password, like most LAN instruments.
+  - SCPI on TCP port 5025 has no password, like most LAN instruments, until you set one
+    (**Utility → System → SCPI Lock**).
 - **USB power:** the current limit of the front USB port is unknown. A WiFi dongle draws
   about 250–300 mA while transmitting.
 - **Official firmware 20250418 is required.** The install package applies it for you.
@@ -68,6 +68,25 @@ model names are trademarks of their owners.
     dumps.
   - **Other models** use the same firmware and should work, but nobody has confirmed them
     yet.
+
+## What is new in 0.10.0
+
+Everything here is new since 0.1.0, the last version that was released. The versions in
+between were never released on their own. The full list is in the
+[CHANGELOG](CHANGELOG.md). **All of it was tested in the emulator only.**
+
+| Area | New |
+|---|---|
+| **Menus** | the instruments are under **Utility → Apps**, the scope itself under **Utility → System**. C models do not show items that need the signal generator. Leaving the dsomod menu goes back to the scope without a reboot |
+| **Instruments** | spectrum analyzer, Bode plot, harmonics, logic analyzer, measurement logger, arbitrary waveforms |
+| **Measurements** | frequency, period, widths, duty cycle and edge times are exact for fast signals: within 0.1 % from 50 to 449 MHz, where Hantek's software is up to 26 % off. A note says when the sample rate is too slow. Amplitude above the bandwidth still reads low, as on any scope ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)) |
+| **Trigger** | the trigger keeps working after a V/div change; **Auto Level** finds a signal the level misses; **Sensitivity** for small or noisy signals ([docs/TRIGGER.md](docs/TRIGGER.md)) |
+| **Freezes and keys** | a freeze and two crashes of Hantek's software while a record is read are fixed, and no key press is lost any more. A watchdog restarts the scope application when it crashes or hangs |
+| **Look** | display themes, and a boot splash and dsomod menu in the same style; `Stock` keeps Hantek's look |
+| **Web page** | the scope's front panel with working knobs and keys, **Screens** with every function one click away, and tabs for the record, the spectrum, arbitrary waveforms and the logic analyzer; a generator sweep; a Python SDK |
+| **Network** | the clock from the internet with a time zone, `.local` name, more WiFi and Ethernet drivers, optional HTTPS, a list of addresses that may connect, a password for SCPI. The web page wants a password of your own |
+| **Safety** | a safe mode and a boot menu, an install that survives a power cut, a check of the model and the free space before anything is written, and packages to restore from a backup, calibrate the generator and fix the USB port |
+| **Off by default** | audio analyzer, offline SDR, curve tracer, segmented memory, analog TV, external module, MQTT, plugins ([docs/EXPERIMENTAL.md](docs/EXPERIMENTAL.md)) |
 
 ## Gallery
 
@@ -138,16 +157,17 @@ The scope application stops while it is open. Leaving it starts the application 
 
 The menu has these pages:
 - **Tools**
-  - full system backup to USB;
+  - full system backup to USB, and restore from one;
   - logs and system info to USB;
   - back USB port: USBTMC with the serial console, with network (ECM or RNDIS), or alone;
   - reset the scope's UI settings;
   - display colours (CH1, CH2, Math, grid, background);
   - features on or off, and the plugins (on, off, remove, install from USB);
+  - boot report: how the last starts went;
   - reboot.
 - **Network**: status (SSID, IP, signal, SSH, web address and password), on/off,
-  reconnect, import settings.
-- **System info**
+  reconnect, import settings, the log.
+- **System info**: shows the serial number, so mind that before you share a photo of it.
 - **Overclock**: the profiles stock, mild and strong, or CPU from 408 MHz (stock) up to
   720 MHz and DDR PLL from 312 MHz (stock) up to 408 MHz; a stability test. Read
   [the safe limits](#overclocking-safe-limits) first.
@@ -288,9 +308,9 @@ touches real hardware.
 
 | File | What it does |
 |---|---|
-| `dso3kb_dsomod_backup.upk` | Changes nothing. Writes a full backup to `USB:/dsomod_backup/<serial>_<date>_full/`: raw flash partitions, file systems, EEPROM and MD5 sums. Needs about 250 MB free and takes a few minutes. |
-| `dso3kb_dsomod_<version>.upk` | Main package. Applies official firmware 20250418 with Hantek's own update script, then installs the mods and reboots. The log goes to `USB:/dsomod_install.log`. |
-| `dso3kb_dsomod_kernel_net.upk` | Optional. Writes the network kernel; read the warnings first. |
+| `dso3kb_dsomod_backup.upk` | Changes nothing. Writes a full backup to `USB:/dsomod_backup/<serial>_<date>_full/`: raw flash partitions, file systems, EEPROM and MD5 sums. Needs at least 256 MB free and takes a few minutes. |
+| `dso3kb_dsomod_<version>.upk` | Main package, for the first installation and for updates. Installs the official firmware 20250418 and the mods, then reboots. Files that are already the same are not written; a power cut leaves the old or the new version, never a mix. The log goes to `USB:/dsomod_install.log`. |
+| `dso3kb_dsomod_kernel_net.upk` | Optional. Writes the network kernel, which WiFi, Ethernet and the web page need; read the warnings first. |
 | `dso3kb_dsomod_kernel_fw.upk` | Optional. The network kernel plus a packet filter (`FIREWALL=1`) and the RTL8188EU WiFi driver, with its own modules. Tested in the emulator only. See [docs/kernel.md](docs/kernel.md#the-firewall-kernel). |
 | `dso3kb_dsomod_kernel_stock.upk` | Writes the original kernel back. |
 | `dso3kb_dsomod_uninstall.upk` | Removes all mods. The official firmware and the kernel stay. |
@@ -301,31 +321,58 @@ touches real hardware.
 ## Installation
 
 Get the packages from this repository's Releases page, or build them yourself (see
-[Building from source](#building-from-source)).
+[Building from source](#building-from-source)) if the version you want is not there.
 
-You need a USB stick formatted as FAT32. Every package installs the same way:
-1. Copy the `.upk` file to the stick. Keep its name as it is: spaces or other special
-   characters in a file or folder name (a browser's ` (1)` on a second download counts)
-   make the updater stop with error -3.
-2. Plug the stick into the front USB port.
-3. On the scope, open **Utility → Update → Update Firmware**, select the file and confirm.
-4. Wait until the scope reboots.
+### What to install
 
-Install in this order:
+| Your scope | Install, in this order |
+|---|---|
+| Hantek's firmware, you do not need a network | 1. backup, 2. main package |
+| Hantek's firmware, you want WiFi, Ethernet or the web page | 1. backup, 2. main package, 3. network kernel, 4. the network settings file |
+| dsomod is already on it | 1. backup, 2. the new main package. The kernel stays as it is: [Updating](#updating-an-older-dsomod) |
+
+You can install the network kernel at any time later. Install the main package first: you
+then know that dsomod works on your scope before you take the riskier step. The kernel alone
+gives no network either, because the drivers and the network settings are in the main
+package.
+
+### How to install a package
+
+You need a USB stick formatted as FAT32, with at least 256 MB free for the backup. The scope
+has one front USB port, so take a WiFi adapter out while you install.
+
+1. If you downloaded the packages, check them: put `SHA256SUMS` next to them and run
+   `sha256sum -c --ignore-missing SHA256SUMS`. Every line must end in `OK`.
+2. Copy the `.upk` file to the top folder of the stick. Keep its name as it is: spaces or
+   other special characters in a file or folder name (a browser's ` (1)` on a second download
+   counts) make the updater stop with error -3.
+3. Plug the stick into the front USB port.
+4. On the scope, open **Utility → Update → Update Firmware**, select the file and confirm.
+5. Wait until the scope reboots by itself. Do not switch it off.
+
+A package checks the scope's model and the free space first. When something is wrong it says
+so, changes nothing and reboots.
+
+### First installation
 
 1. **Backup.** Install `dso3kb_dsomod_backup.upk`. The scope shows the progress on screen
    and reboots when it is done. Copy the backup to your PC and check it as described in
    [Backups](#backups). Do not continue until you have a good copy.
-2. **Main package.** Install `dso3kb_dsomod_<version>.upk`.
-3. **Network kernel** (optional, needed for WiFi and Ethernet). Read the warnings above,
-   then install `dso3kb_dsomod_kernel_net.upk`. This package:
+2. **Main package.** Install `dso3kb_dsomod_<version>.upk`. It takes a few minutes. The log is
+   on the stick afterwards, as `dsomod_install.log`.
+3. **Try it.** Do the [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run): nine
+   steps, about half an hour. It also shows you the way back, before you need it.
+4. **Network kernel** (optional, needed for WiFi and Ethernet). Read the
+   [warnings](#-warnings-and-risks-read-this-first) again, then install
+   `dso3kb_dsomod_kernel_net.upk` with the stick left in. This package:
    - refuses to run without a USB stick;
    - saves your current kernel to `USB:/dsomod_backup/kernel/` and to the scope;
    - reads back and checks what it wrote;
    - writes the old kernel back if anything fails.
 
-   Copy the saved kernel from `USB:/dsomod_backup/kernel/` to your PC too.
-4. **Network settings.** Create `dsomod_wifi.txt` in the root of the stick:
+   If the screen says **CRITICAL - DO NOT POWER OFF**, leave the scope on and install the
+   package again. Copy the saved kernel from `USB:/dsomod_backup/kernel/` to your PC too.
+5. **Network settings.** Create `dsomod_wifi.txt` in the top folder of the stick:
    ```
    SSID=MyNetwork
    PASSWORD=my-wifi-password
@@ -336,7 +383,7 @@ Install in this order:
    ASCII characters, not `admin`. Without it, the web page asks for one on the first
    visit.
    [The example file](workspace/custom_fw/mods/70-network/rootfs/usr/share/dsomod-net/dsomod_wifi.txt.example)
-   lists all the options: static IP, country, SSH, ports and access-point mode.
+   lists all the options: static IP, country, SSH, time zone, ports and access-point mode.
 
    Plug the stick in. Within a few seconds the scope stores the settings, deletes the
    passwords from the stick and renames the file:
@@ -345,18 +392,39 @@ Install in this order:
 
    For root login with a key, put an `authorized_keys` file next to it. Use an ECDSA or
    RSA key; ed25519 is not supported.
-5. **Connect.** Remove the stick and plug in the TP-Link dongle, or a USB Ethernet adapter
-   (untested on real hardware). The front port is the only one, so use a hub if you need
-   both. Hold **MENU** for 3 s, open
-   **Network** and note the IP address. Then:
-   - in a browser: `http://<ip>/`
+6. **Connect.** Take the stick out and plug in the TP-Link dongle, or a USB Ethernet adapter
+   (untested on real hardware). With a hub both fit. **Utility → System → Net Info** shows the
+   IP address. Then:
+   - in a browser: `http://<ip>/`, user `admin`
    - SSH: `ssh admin@<ip>`
    - SCPI: TCP port 5025
+
+### Updating an older dsomod
+
+Install the new main package over the old one. You do not need to uninstall anything.
+
+1. **Overclocking back to stock**, if you use it: dsomod menu → Overclock → Restore stock
+   clocks.
+2. **Make a new backup**, with the new `dso3kb_dsomod_backup.upk`. Keep the old one too: it
+   holds the state before dsomod.
+3. **Install `dso3kb_dsomod_<version>.upk`.** Your settings stay: WiFi, passwords, colours,
+   the features you turned on.
+4. **Check it.** The dsomod menu shows the new version at the top right. **Utility → System →
+   Hook Report** should say that none is stock.
+
+- **The network kernel needs no update.** It is built from the same
+  configuration and patches as in 0.1.0.
+- **From 0.1.0 or 0.2.0:** if you still use `admin`/`admin`, the web page asks for a new
+  password on the next visit, and SSH takes no password until you have set it.
+- **Tested in the emulator:** 0.9.0 to 0.10.0, 0.10.0 over itself, uninstall, and install
+  again after that. Not tested yet: straight from 0.1.0, and any update on a real scope.
 
 ### First steps
 
 - **See what is new:** press **Utility**, go to page 2, and open **Apps**. Spectrum is the
   first item; **Return** takes you back.
+- **Set the time zone:** **Utility → System → Zone East** (Europe, Africa, Asia) or **Zone
+  West** (the Americas). With a network the clock then sets itself.
 - **See how the scope is:** **Utility → System → Flash Health**, **Cal Info** and, on the last
   page, **Hook Report**, which says in one line whether all of dsomod works with your
   scope's firmware.
@@ -389,7 +457,7 @@ clock battery, so the date can show as 1970-01-01.
 | `eeprom.bin` | model, serial number and calibration data | **The part you cannot get anywhere else.** Keep it safe. |
 | `mtd0_boot.bin`, `mtd2_dtb.bin`, `mtd3_kernel.bin` | raw images of the boot loader, device tree and kernel partitions | Can be written back over FEL/fastboot. |
 | `fs_rootfs.tar.gz`, `fs_dso.tar.gz`, `fs_cache.tar.gz`, `fs_data.tar.gz` | the file systems, including the scope's calibration files in `/cache` | Restoring files. |
-| `mtd1_cache.bin`, `mtd4_rootfs.bin`, `mtd5_data.bin` | raw images of the UBI partitions | Reference, and building an [emulator](#7-test-in-the-emulator-before-you-flash-recommended) image. **Never write these back raw**: that corrupts the flash. Restore from the `.tar.gz` files instead. |
+| `mtd1_cache.bin`, `mtd4_rootfs.bin`, `mtd5_data.bin` | raw images of the UBI partitions | Reference, and building an [emulator](#8-test-in-the-emulator-before-you-flash-recommended) image. **Never write these back raw**: that corrupts the flash. Restore from the `.tar.gz` files instead. |
 | `info/` | system information, kernel log, versions | Troubleshooting. |
 | `MD5SUMS` | checksums of all the files | Checking the copy. |
 
@@ -414,7 +482,8 @@ is in `info/eeprom.err`.
 The network kernel package saves the kernel automatically, in two places:
 - **On the stick, every time:** `dsomod_backup/kernel/<serial>_<date>_kernel.uImage`.
   Copy it to your PC as well.
-- **On the scope, once:** `/data/dsomod/kernel_orig.uImage`, the original kernel.
+- **On the scope, once:** the original kernel, as `kernel_orig.uImage` in `/data/dsomod/` (in
+  `/etc/dsomod/` when the scope has no data partition mounted).
   `dso3kb_dsomod_kernel_stock.upk` restores from this copy.
 
 ### Restore
@@ -432,6 +501,9 @@ nothing and writes a plan to the stick. Step by step: [docs/RESTORE.md](docs/RES
 
 ## Uninstall and recovery
 
+- **Start once without dsomod**, to see whether a problem comes from it: switch the scope on
+  with a stick that has an empty file named `dsomod_safe`
+  ([docs/RECOVERY.md](docs/RECOVERY.md#safe-mode-and-the-boot-menu)).
 - **Remove the mods:** install `dso3kb_dsomod_uninstall.upk`. The official firmware and
   the kernel stay.
 - **Put back settings, calibration or files from a backup:** `dso3kb_dsomod_restore.upk`
@@ -442,7 +514,7 @@ nothing and writes a plan to the stick. Step by step: [docs/RESTORE.md](docs/RES
 - **The scope hangs at the boot logo or freezes after a settings change:** the saved UI
   settings may be damaged. Put an empty `dsomod_menu` file on a stick and plug it in, then
   dsomod menu → Tools → Reset scope UI settings. Over SSH or the USB console the same is
-  `rm -f /data/setup/last.pho /dso/etc/aslf/*` and `reboot`. Without dsomod, the
+  `rm -f /data/setup/last.pho /dso/etc/aslf/*` and `/sbin/reboot`. Without dsomod, the
   community's factory reset daemon (`35-factory-reset-daemon`, off by default) or the SCPI
   command `PRIVate:FACTORY:RESET` do the same (forum reports; dsomod has not tested
   either on a hung scope).
@@ -454,16 +526,32 @@ nothing and writes a plan to the stick. Step by step: [docs/RESTORE.md](docs/RES
 
 ## Building from source
 
-Everything that compiles runs inside a container (`dsomod-env`: Debian with an ARM cross
-compiler), so the host needs only a few tools.
+Everything that goes on the scope is compiled inside a container (`dsomod-env`: Debian with
+an ARM cross compiler), so the host needs only a few tools.
+
+In short, once the [files that are not in this repository](#3-add-the-files-that-are-not-in-this-repository)
+are in place:
+
+```sh
+cd workspace
+tools/extract_all.sh       # unpack the official firmware
+cd custom_fw
+make kernel                # the network kernel and its drivers (once)
+make                       # dsomod and its packages
+make kernel-upk            # the two kernel packages
+make release               # checksums
+ls -l out/
+```
 
 | Step | Command | Output |
 |---|---|---|
 | Unpack the official firmware | `tools/extract_all.sh` | `workspace/extracted/official/` |
-| Container image (first time only) | `make image` | `dsomod-env`, about 1.4 GB |
-| Network kernel and modules | `make kernel` | `kernel/build/out-net/`, about 1.3 GB |
-| dsomod and the main, backup and uninstall packages | `make` | `out/*.upk` |
+| Container image (the first `make` builds it) | `make image` | `dsomod-env`, about 1.4 GB |
+| Network kernel and drivers | `make kernel` | `kernel/build/out-net/`; the whole build tree takes about 1.3 GB |
+| dsomod and the main, backup, restore, gencal, usbfix and uninstall packages | `make` | `out/*.upk` |
 | Kernel packages | `make kernel-upk` | `out/dso3kb_dsomod_kernel_{net,stock}.upk` |
+| Firewall kernel (optional) | `make kernel-fw` | `out/dso3kb_dsomod_kernel_fw.upk` |
+| Checksums and the list of packages | `make release` | `out/SHA256SUMS`, `out/compatibility.json` |
 
 ### 1. Install the host tools
 
@@ -477,6 +565,9 @@ sudo apt install podman make gnupg python3 file         # Debian / Ubuntu
 
 Free disk space: about 3 GB for the firmware build, plus about 2 GB if you also build the
 emulator.
+
+Only for the [checks](#7-run-the-checks) and the emulator's helper scripts: `gcc`, `g++`,
+`node`, Python with NumPy, SciPy and Pillow, and `mtools`.
 
 ### 2. Get the source
 
@@ -525,6 +616,10 @@ This decrypts every `.upk` under `../resources/` into `extracted/official/<date>
 
 ### 5. Build the network kernel
 
+Do this before the packages, also if you do not want to install the kernel: the main package
+carries its WiFi and Ethernet drivers. To build without any network part, take `70-network`
+out of `MODS` in `config.mk` and skip this step.
+
 ```sh
 cd custom_fw
 make kernel            # JOBS=8 make kernel uses 8 parallel jobs (default 4)
@@ -541,32 +636,56 @@ the longest. Then `kernel/build.sh`:
 The build stops with an error if the kernel image is larger than 3 MiB, because the
 scope's boot loader reads only the first 3 MiB.
 
+The kernel shows Hantek's logo from your own stock kernel. `make kernel LOGO=dsomod` builds
+it with dsomod's picture instead ([docs/kernel.md](docs/kernel.md#patches)).
+
 ### 6. Build the packages
 
 ```sh
-make             # dsomod, then out/dso3kb_dsomod_<version>.upk, _backup, _restore, _gencal, _usbfix and _uninstall.upk
-make kernel-upk  # out/dso3kb_dsomod_kernel_net.upk and _kernel_stock.upk
-make kernel-fw   # out/dso3kb_dsomod_kernel_fw.upk (builds the firewall kernel first)
+make             # dsomod, then the six packages below
+make kernel-upk  # _kernel_net.upk and _kernel_stock.upk
+make kernel-fw   # only if you want it: _kernel_fw.upk (builds the firewall kernel first)
+make release     # out/SHA256SUMS and out/compatibility.json
 ls -l out/
 ```
+
+`make` writes `dso3kb_dsomod_<version>.upk` and the `_backup`, `_restore`, `_gencal`,
+`_usbfix` and `_uninstall` packages to `out/`. One of them alone: `make upk`, `make backup`,
+and so on.
 
 Each package is unpacked again after it is built and compared with its contents; the
 build prints `[ok] verified` for it. `make kernel-upk` also refuses to build a network
 kernel package if the kernel lacks the driver for any flash chip that Hantek's own kernel
-supports.
+supports. `make release` stops if a package of another version is still in `out/`: move it
+away first.
 
 Settings are in `workspace/custom_fw/config.mk`:
-- `FW_VERSION`: the version in the package name.
+- `FW_VERSION`: the version in the package name and in the dsomod menu. For one build:
+  `make FW_VERSION=0.10.1`.
 - `BASE_FW`: the official firmware bundled in the main package. Leave it empty for a
   mods-only package; the scope must then already run 20250418.
 - `MODS`: the mods to install, in install order.
 
 Other useful targets:
-- `make dsomod` rebuilds only the device tool.
+- `make dsomod` rebuilds only the device tool and the hooks (`nograb.so`).
+- `make plugins` packs the example plugins; `make plugin-sign` builds the tool that signs
+  plugins ([docs/PLUGINS.md](docs/PLUGINS.md)).
 - `make shell` opens a shell in the build container.
-- `make clean` removes `build/` and `out/`.
+- `make clean` removes `build/` and `out/`, with everything you kept there.
 
-### 7. Test in the emulator before you flash (recommended)
+### 7. Run the checks
+
+These run on the PC, without a scope or an emulator:
+
+```sh
+for t in web sdk la gfx clock keys trig meas cal jitter resp rate spectrum harm brand ext plugins; do
+  make test-$t > /tmp/test-$t.log 2>&1 && echo "$t ok" || echo "$t FAILED: /tmp/test-$t.log"
+done
+```
+
+The comment at the top of `workspace/custom_fw/Makefile` says what each one checks.
+
+### 8. Test in the emulator before you flash (recommended)
 
 ```sh
 cd emu
@@ -577,6 +696,14 @@ NAND=build/nand.bin USB=1 suniv/run.sh
 
 The screen is on `vnc://127.0.0.1:5901`. Install the packages there through
 **Utility → Update → Update Firmware**, exactly as on the scope.
+
+With the network kernel and the main package installed there, `USBNET=1` adds a wired
+network: the web page is then on `http://127.0.0.1:8080`, SSH on port 2223 and SCPI on port
+5025 of your PC.
+
+```sh
+NAND=build/nand.bin USB=1 USBNET=1 suniv/run.sh
+```
 
 `NAND=` takes a 128 MiB flash image, which must be inside the `workspace` folder. To make
 one from your backup, run this in its `*_full` folder:
@@ -597,7 +724,8 @@ emulator, are in [docs/emulator.md](docs/emulator.md).
 |---|---|
 | `official 20250418 not extracted (run tools/extract_all.sh)` | Check that `resources/firmware/official/dso3kb_20250418.upk` exists, then run step 4. |
 | `linux_220412.tar.gz: Cannot open` (from `tar`) | Hantek's GPL source is missing (step 3). |
-| `network kernel not built: run 'make kernel'` | Run step 5 before `make` or `make kernel-upk`. |
+| `net kernel not built: run 'kernel/build.sh net'` (from `make`), `kernel not built: run 'make kernel' ...` (from `make kernel-upk`) | Run step 5 first. |
+| `out/... is not a ... package: move it away first` (from `make release`) | A package of another version, or a file you added, is in `out/`. Move it somewhere else. |
 | `missing .../hantek-kernel-156/uImage` | Add your stock kernel (step 3). |
 | `network kernel lacks SPI NAND ...` | A file in `kernel/patches/` did not apply. Delete `kernel/build/linux` and run `make kernel` again. |
 | `ERROR: uImage is ... bytes, U-Boot loads only 3145728` | The kernel configuration grew too much. Remove options from `kernel/net.config`. |
@@ -609,16 +737,20 @@ emulator, are in [docs/emulator.md](docs/emulator.md).
 docs/                       developer documentation
 workspace/
 ├── custom_fw/              the firmware project
-│   ├── src/dsomod/         dsomod (C): menu, overclock, web UI, SCPI bridge, kernel flasher,
-│   │                       in-memory hooks into the scope application
+│   ├── config.mk           version, official firmware, mods
+│   ├── src/dsomod/         dsomod (C): menu, instruments, web server and page, SCPI, kernel
+│   │                       flasher; nograb.so, the in-memory hooks into the scope application
 │   ├── mods/               one folder per mod: files plus install/uninstall scripts
 │   ├── kernel/             network kernel: config fragments, patches, build, module staging
 │   ├── templates/          the update scripts inside the packages
-│   ├── scripts/mkpkg.sh    package builder
+│   ├── scripts/            package builder (mkpkg.sh), release files (release_files.sh)
+│   ├── tests/              checks that run on the PC (make test-...)
 │   ├── emu/                QEMU emulators (suniv/ = model of the scope's SoC)
 │   └── docs/NETWORK.md     network and kernel design notes, recovery
-├── tools/                  .upk unpack/pack, firmware and flash dump extraction
-├── sdk/python/             the web API from Python (dsomod_web.py)
+├── tools/                  .upk unpack/pack, firmware and flash dump extraction, record tools
+├── sdk/python/             the web API from Python (dsomod_web.py, dsomod_multi.py)
+├── plugins/                example plugins
+├── ext/                    firmware for an ESP32 or RP2040 module on the USB port
 └── toolchain/              container image with the cross compiler
 gallery/                    photos
 ```
@@ -631,6 +763,8 @@ Developer documentation is in [docs/](docs/README.md):
 - [The network kernel](docs/kernel.md): how it is built and written, and how to recover
 - [Adding a USB network driver](docs/adding-drivers.md)
 - [The emulators](docs/emulator.md)
+- [The hardware test plan](docs/HARDWARE_TEST_PLAN.md): what to try on a real scope, safest
+  first, and what to report
 
 More detailed working notes are in `workspace/custom_fw/docs/NETWORK.md` (network and
 kernel design) and the README files under `workspace/` (emulators, front-panel codes, the

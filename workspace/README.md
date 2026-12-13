@@ -20,7 +20,7 @@ Project root:
 
 ```text
 hantek_dso_custom_firmware/
-├── workspace/          ★ this folder: tools, unpacked reference material, custom_fw
+├── workspace/          ★ this folder: tools, unpacked reference material, custom_fw, SDK, plugins
 ├── docs/               developer documentation (English)
 ├── dsomod_backup/      full backup of the scope (holds the serial number and calibration: do not share)
 ├── gallery/            project photos
@@ -46,7 +46,9 @@ workspace/
 │   ├── upk_build.sh        package/ → .upk   (same GPG packet layout as the official packages)
 │   ├── extract_all.sh      unpacks every official firmware and mod UPK into extracted/
 │   ├── extract_dumps.sh    splits 128 MB NAND dumps into MTD partitions, unpacks UBIFS (in the container)
-│   └── psf2h.py            console font → C header (the dsomod menu font)
+│   ├── psf2h.py            console font → C header (the dsomod menu font)
+│   ├── dsomod_wave.py      a Quick Save record (.bin) → CSV, or its settings
+│   └── dsomod_rate.py      is a record's sample rate real: measured, copied or computed samples
 ├── toolchain/Containerfile podman image "dsomod-env": arm-linux-gnueabi gcc, qemu, ubi_reader, mtd-utils
 ├── extracted/              (generated, read-only reference)
 │   ├── official/<date>/    37 official updates (20201118 … 20250418, usb_fix)
@@ -56,7 +58,10 @@ workspace/
 │       ├── DSO2XXX_GD5F1GQ5UEYIG/parts/   (rootfs UBI is damaged: LEB 321; raw partitions only)
 │       ├── platform-tools/                2022.10.28 rootfs/cache/data, uImage, dtb (+dts)
 │       └── filesystem_20210416_FW3000/    copy of a file system from EEVblog
-└── custom_fw/              ★ the firmware project: see custom_fw/README.md
+├── custom_fw/              ★ the firmware project: see custom_fw/README.md
+├── sdk/python/             the scope's web API from Python: see sdk/python/README.md
+├── plugins/                example plugins: see plugins/README.md
+└── ext/                    firmware, protocol and simulator of the external module: see ext/README.md
 ```
 
 Quick start:
@@ -65,9 +70,16 @@ Quick start:
 cd workspace
 tools/extract_all.sh                         # unpack official + mod UPKs (safe to run again)
 podman run --rm -v "$PWD/..":/proj:Z -w /proj/workspace dsomod-env tools/extract_dumps.sh
-cd custom_fw && make                         # dsomod + 3 UPKs → custom_fw/out/
-cd emu && make run                           # boot in QEMU (VNC 127.0.0.1:5900)
+cd custom_fw
+make kernel                                  # network kernel and drivers (once)
+make && make kernel-upk && make release      # dsomod, its packages, checksums → custom_fw/out/
+cd emu && make suniv-qemu && make usb        # the emulator (once) and a virtual USB stick
+USB=1 suniv/run.sh                           # boot the scope's own firmware (VNC 127.0.0.1:5901)
 ```
+
+The second command needs the NAND dumps and is only for looking into them and for the
+emulator's default flash image. The files you have to provide, and every step in detail, are in
+the [README](../README.md#building-from-source) in the repository root.
 
 ## Notes on the firmware releases
 
