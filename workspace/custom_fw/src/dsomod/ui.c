@@ -914,6 +914,7 @@ static void screen_network(ui_t *u)
     for (;;) {
         item_t it[] = {
             { "Network" },
+            { "Web server" },
             { "Reconnect" },
             { "Import dsomod_wifi.txt" },
             { "Show log" },
@@ -924,26 +925,33 @@ static void screen_network(ui_t *u)
         int en = have && conf_int(&nc, "ENABLED", 1);
         snprintf(it[0].value, sizeof it[0].value, !inst ? "-" : !have ? "not set up" : en ? "ON" : "OFF");
         it[0].vcolor = en ? C_OK : C_DIM;
+        int web = have && conf_int(&nc, "WEB", 1);
+        snprintf(it[1].value, sizeof it[1].value, !inst || !have ? "-" : web ? "ON" : "OFF");
+        it[1].vcolor = web ? C_OK : C_DIM;
         int usb = usb_ok();
-        if (!usb) { snprintf(it[2].value, sizeof it[2].value, "no USB"); it[2].vcolor = C_ERR; }
+        if (!usb) { snprintf(it[3].value, sizeof it[3].value, "no USB"); it[3].vcolor = C_ERR; }
 
-        int r = list(u, "Network", it, 5, &sel, NULL, net_panel, NULL, u->fb.w / 2);
+        int r = list(u, "Network", it, 6, &sel, NULL, net_panel, NULL, u->fb.w / 2);
         if (r == -2) continue;
-        if (r < 0 || r == 4) return;
+        if (r < 0 || r == 5) return;
         if (!inst) { confirm(u, "Network", "Install the 70-network mod first."); continue; }
         switch (r) {
         case 0:
             if (!have) { confirm(u, "Network", "No settings yet. Put dsomod_wifi.txt\non a USB stick and use Import."); break; }
             system(en ? NET_TOOL " disable >/dev/null 2>&1" : NET_TOOL " enable >/dev/null 2>&1");
             break;
-        case 1:
-            system(NET_TOOL " reconnect >/dev/null 2>&1");
+        case 1:                                       /* the page and SCPI over the network; SSH stays */
+            if (!have) { confirm(u, "Network", "No settings yet. Put dsomod_wifi.txt\non a USB stick and use Import."); break; }
+            system(web ? NET_TOOL " web 0 >/dev/null 2>&1" : NET_TOOL " web 1 >/dev/null 2>&1");
             break;
         case 2:
+            system(NET_TOOL " reconnect >/dev/null 2>&1");
+            break;
+        case 3:
             if (!usb) { confirm(u, "Network", "Insert a USB drive with\ndsomod_wifi.txt first."); break; }
             run_cmd(u, "Import network settings", NET_TOOL " import 2>&1");
             break;
-        case 3:
+        case 4:
             run_cmd(u, "Network log", "tail -n 40 /tmp/dsomod-net/log 2>&1");
             break;
         }

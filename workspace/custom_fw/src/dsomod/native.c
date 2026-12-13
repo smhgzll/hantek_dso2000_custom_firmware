@@ -11,6 +11,7 @@
  *   dsomod native usb           USB devices on the front port
  *   dsomod native net-info      network state, address, web page
  *   dsomod native network 0|1   network off / on (dsomod-net disable / enable)
+ *   dsomod native web-server 0|1  web server off / on (dsomod-net web)
  *   dsomod native time-sync     ask dsomod-net to set the clock from NTP now;
  *                               a toast gives the result (ntp.c)
  *   dsomod native quick-save    the waveform record -> USB stick, in the
@@ -279,20 +280,22 @@ static int net_info(void)
     return 0;
 }
 
-static int network(const char *v)
+/* dsomod-net ON or OFF (a command of one or two words), its message is the toast */
+static int network(const char *v, const char *cmd, const char *on, const char *off)
 {
     if (!file_exists(NET_TOOL)) { puts("Network mod (70-network) not installed"); return 1; }
     if (!file_exists(NET_CONF)) {
         puts("No network settings: put dsomod_wifi.txt on a USB stick");
         return 1;
     }
-    const char *arg = !strcmp(v, "1") || !strcmp(v, "on") ? "enable" :
-                      !strcmp(v, "0") || !strcmp(v, "off") ? "disable" : NULL;
-    if (!arg) { puts("usage: dsomod native network 0|1"); return 2; }
+    const char *arg = !strcmp(v, "1") || !strcmp(v, "on") ? on :
+                      !strcmp(v, "0") || !strcmp(v, "off") ? off : NULL;
+    if (!arg) { puts("usage: dsomod native network|web-server 0|1"); return 2; }
     fflush(stdout);
     pid_t p = fork();
     if (p == 0) {
-        execl(NET_TOOL, "dsomod-net", arg, (char *)NULL);
+        if (cmd) execl(NET_TOOL, "dsomod-net", cmd, arg, (char *)NULL);
+        else execl(NET_TOOL, "dsomod-net", arg, (char *)NULL);
         _exit(127);
     }
     int st = 0;
@@ -329,7 +332,8 @@ int cmd_native(int argc, char **argv)
     if (!strcmp(c, "open-la")) return open_screen(LA_REQUEST, "Logic Analyzer");
     if (!strcmp(c, "usb"))       return usb_list();
     if (!strcmp(c, "net-info"))  return net_info();
-    if (!strcmp(c, "network"))   return network(argc > 2 ? argv[2] : "");
+    if (!strcmp(c, "network"))   return network(argc > 2 ? argv[2] : "", NULL, "enable", "disable");
+    if (!strcmp(c, "web-server")) return network(argc > 2 ? argv[2] : "", "web", "1", "0");
     if (!strcmp(c, "time-sync")) return time_sync();
     if (!strcmp(c, "quick-save")) return wave_save_bg(0);
     if (!strcmp(c, "save-wav"))   return wave_save_bg(1);

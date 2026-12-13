@@ -125,7 +125,7 @@ static void usage(void)
         "                            plugins (experimental feature PLUGINS)\n"
         "  dsomod clock [tz [ZONE]|save|set MS [ZONE]]\n"
         "                            the clock, its time zone and an RTC module (docs/CLOCK.md)\n"
-        "  dsomod native open-menu|usb|net-info|network 0|1|time-sync|quick-save|save-wav|flash [-v]\n"
+        "  dsomod native open-menu|usb|net-info|network 0|1|web-server 0|1|time-sync|quick-save|save-wav|flash [-v]\n"
         "                            what dsomod's items in phoenix's menus run\n"
         "  dsomod report [-v|short]   which of nograb.so's hooks are on in phoenix, and why\n"
         "                            not (docs/PHOENIX_HOOKS.md)\n"

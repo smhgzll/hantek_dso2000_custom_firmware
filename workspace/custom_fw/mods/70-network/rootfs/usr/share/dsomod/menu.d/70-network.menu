@@ -12,6 +12,19 @@ default = 1
 nofile = 0
 exec = /usr/bin/dsomod native network {}
 
+# System > Web Server Off/On: only the web page and SCPI over the network; WiFi
+# and SSH stay. The same switch as in the dsomod menu's Network screen
+item
+menu = system
+type = choose
+text = Web Server
+units = Off,On
+values = 0,1
+state = /etc/dsomod/network.conf WEB
+default = 1
+nofile = 0
+exec = /usr/bin/dsomod native web-server {}
+
 # System > Net Info: state, address and web page
 item
 menu = system

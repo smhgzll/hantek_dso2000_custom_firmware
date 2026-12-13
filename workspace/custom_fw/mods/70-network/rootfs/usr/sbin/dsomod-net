@@ -10,6 +10,7 @@
 #   dsomod-net status          human readable status
 #   dsomod-net usb-net 0|ecm|rndis  USB_NET for the next boot ("dsomod usbport")
 #   dsomod-net ntp 0|1         time from the network, off or on
+#   dsomod-net web 0|1         the web server (the page, SCPI over the network), off or on
 # Status for other programs: /tmp/dsomod-net/status (KEY=VALUE). Touch
 # /tmp/dsomod-net/want_status and write a line to the fifo /tmp/dsomod-net/tick
 # to get it refreshed right away.
@@ -727,7 +728,7 @@ cmd_daemon() {
   alive "$RUN/daemon.pid" && { echo "already running"; return 0; }
   echo $$ > "$RUN/daemon.pid"
   rm -f "$TICK" "$RUN"/eth.* "$RUN"/ip.* "$RUN"/resolv.* "$RUN/wifi_if" "$RUN/reload" "$RUN/reconnect" \
-        "$RUN/ntp.pid" "$RUN/ntp.done" "$RUN/ntp_now" "$RUN/ntp_conf" "$RUN/usbnet"
+        "$RUN/ntp.pid" "$RUN/ntp.done" "$RUN/ntp_now" "$RUN/ntp_conf" "$RUN/web_conf" "$RUN/usbnet"
   mkfifo "$TICK"; exec 3<> "$TICK"
   trap 'all_down; rm -f "$RUN/daemon.pid" "$TICK"; exit 0' TERM INT
   log "daemon start (kernel $(uname -r), inet=$(has_inet && echo yes || echo no))"
@@ -756,6 +757,11 @@ cmd_daemon() {
     fi
     if [ -f "$RUN/reconnect" ]; then
       rm -f "$RUN/reconnect"; log "reconnect requested"; all_down; active=""
+    fi
+    if [ -f "$RUN/web_conf" ]; then            # "dsomod-net web 0|1": nothing else is touched
+      rm -f "$RUN/web_conf"; load_conf; WEB_FAILS=0; last=""
+      [ "${C_FIREWALL:-0}" = 1 ] && has_inet && fw_apply
+      mdns_stop                                # starts again below with the services that run
     fi
     if ! has_inet; then ST=no-kernel
     elif [ -z "$HAVE_CONF" ]; then ST=no-config
@@ -804,6 +810,16 @@ cmd_ntp() {      # ntp 0|1: time from the network, on at once (no reconnect)
   [ "$1" = 1 ] && echo "time from the network: on" || echo "time from the network: off"
 }
 
+cmd_web() {      # web 0|1: the web server only; WiFi, SSH and the rest stay as they are
+  case "$1" in 0|1) ;; *) echo "usage: dsomod-net web 0|1" >&2; return 2 ;; esac
+  [ -f "$CONF" ] || { echo "No network settings: put dsomod_wifi.txt on a USB stick"; return 1; }
+  cfg_set WEB "$1" || return 1
+  touch "$RUN/web_conf"; wake
+  if [ "$1" = 0 ]; then echo "Web server off (the page and SCPI over the network)"
+  elif [ "$(sed -n 's/^ENABLED=//p' "$CONF" | tail -n 1)" = 0 ]; then echo "Web server on; it starts when Network is on"
+  else echo "Web server on; it runs while there is an address"; fi
+}
+
 cmd_status() {
   alive "$RUN/daemon.pid" && { touch "$RUN/want_status"; wake; sleep 1; }
   if [ -f "$STATUS" ] && alive "$RUN/daemon.pid"; then cat "$STATUS"; else echo "STATE=stopped"; fi
@@ -820,5 +836,6 @@ case "$1" in
   status)    cmd_status ;;
   usb-net)   cmd_usbnet "$2" ;;
   ntp)       cmd_ntp "$2" ;;
-  *) sed -n '2,16p' "$0"; exit 2 ;;
+  web)       cmd_web "$2" ;;
+  *) sed -n '2,17p' "$0"; exit 2 ;;
 esac
