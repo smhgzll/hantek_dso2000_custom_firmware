@@ -142,6 +142,12 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   whole Apps menu were missing: dsomod's menu items were more than the limit of 64.
 * A menu item that answered with one character (a plugin, for example) could make the
   scope app hang for a minute, until the watchdog restarted it.
+* Spectrum analyzer, the span knob: from the whole range it narrowed about a centre that was
+  not the one shown, so the first turns lost the signal; now they keep the marker or the
+  strongest signal in view. After a narrow span it could not go wide again, because the time
+  base never got faster. A press shows the whole range and puts the time base back.
+* Menu choices whose state file did not exist yet showed the first choice, not the one in
+  use: after a start, Spectrum → Window said Rect (it is BH4) and Average 1 (it is 8).
 * Spectrum analyzer: switched on and off again within a second or two, its job could stay
   behind and keep setting the time base for the span (5 ms/div), so Harmonics and the
   measurements found no signal.
@@ -158,6 +164,10 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 * VSA: the symbol rate reads "250 kBd"; a missing character in the header is gone.
 * Spectrum analyzer: the Synthetic source's tones are at 40.1 and 70.3 MHz (they were above
   the 100 MHz that Native shows on the 2x10 models).
+* A package installed after phoenix had been restarted from an SSH session (`dsomod
+  phoenix-restart`) ended at "Rebooting..." and did not restart the scope: the session's
+  PATH has no `/sbin`, and phoenix and the package script inherited it. Both `dsomod` and the
+  packages now add the missing directories. The install itself was complete.
 
 ## 0.9.0 (not released yet)
 
@@ -228,7 +238,7 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   plugin`, `/api/plugins`. Programs run in a sandbox (own user id, no network or USB
   stick unless `NEEDS=` asks, no access to settings, passwords or hardware, limits on
   memory, processes, files and time). Plugins must be signed (Ed25519, `plugin.sig`)
-  with a trusted key unless Utility → Unsigned Plugins allows others; `make plugin-sign`
+  with a trusted key unless Utility → System → Unsigned allows others; `make plugin-sign`
   builds the PC's signing tool, `make plugins PLUGIN_KEY=` signs. Two examples in
   `workspace/plugins`, `make plugins`, `make test-plugins`. See
   [docs/PLUGINS.md](docs/PLUGINS.md).
@@ -351,7 +361,7 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   everyone; the scope itself is always allowed; a list with no valid entry allows only
   the scope. `dsomod net-allow`; the Info tab and `/api/status` show the list. See
   [docs/SECURITY.md](docs/SECURITY.md#who-may-connect-net_allow).
-* **SCPI password** for port 5025: Utility → **SCPI Password** (Off, Web Login, or Own: a
+* **SCPI password** for port 5025: Utility → System → **SCPI Lock** (Off, Web Login, or Own: a
   new random password shown on the screen for 60 s), `dsomod scpi-password`. A connection
   starts locked until `:SYSTem:PASSword "pw"`; wrong passwords are slowed down and lock
   the address out for a while. An own password is kept only as a hash. The Python SDK's

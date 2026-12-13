@@ -139,9 +139,30 @@ static void usage(void)
         "  dsomod info\n", DSOMOD_VERSION);
 }
 
+/* The commands dsomod runs need sbin (reboot, ifconfig, the flash tools), and
+ * phoenix, the web server and the packages inherit dsomod's PATH. An SSH
+ * session's (dropbear) is only /usr/bin:/bin. The caller's order stays. */
+static void full_path(void)
+{
+    static const char *const dirs[] = { "/sbin", "/usr/sbin", "/bin", "/usr/bin" };
+    const char *old = getenv("PATH");
+    char p[1024], probe[1060], want[16];
+    if (!old || strlen(old) > sizeof p - 64) old = "";
+    snprintf(p, sizeof p, "%s", old);
+    for (size_t i = 0; i < sizeof dirs / sizeof *dirs; i++) {
+        snprintf(probe, sizeof probe, ":%s:", p);
+        snprintf(want, sizeof want, ":%s:", dirs[i]);
+        if (strstr(probe, want)) continue;
+        size_t n = strlen(p);
+        snprintf(p + n, sizeof p - n, "%s%s", n ? ":" : "", dirs[i]);
+    }
+    setenv("PATH", p, 1);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) { usage(); return 2; }
+    full_path();
     const char *c = argv[1];
     argc--; argv++;
     if (!strcmp(c, "menu"))        return cmd_menu(argc, argv);

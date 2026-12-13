@@ -8,6 +8,12 @@
 # pkg_board ARGS dsomod preflight ARGS: a suniv DSO2000 with the known flash
 #                layout and model, and room on the flash or the stick. Prints
 #                what it found; 1 = refused.
+# The script inherits phoenix's PATH. A phoenix started from an SSH session has
+# dropbear's, which has no sbin: "reboot" at the end of a package was not found
+# and the scope stayed at "Rebooting...".
+PATH=${PATH:+$PATH:}/sbin:/usr/sbin:/bin:/usr/bin
+export PATH
+
 pkg_lock() {
   _pc=/tmp/dsomod_lock.$$      # not /tmp/dsomod_ui: the other package may run it
   cp "$PKG/tools/dsomod" $_pc && chmod +x $_pc || { echo "cannot copy dsomod to /tmp"; return 1; }
