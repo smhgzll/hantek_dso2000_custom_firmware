@@ -38,6 +38,10 @@ scope yet.
 The letters are the same as the emulator's VNC keys. `x` (Default Setup in the emulator)
 is left out on purpose: one wrong key would reset the scope's settings.
 
+**Ctrl+Alt+T** opens the [Terminal](TERMINAL.md) on the scope's screen (0.11.0). While it is
+open the keyboard types letters, with a layout of your choice (Ctrl+Alt+K), and presses no
+panel keys. Any other key does nothing while Ctrl or Alt is held.
+
 Keys held down repeat for the knobs only, and no faster than one step every 120 ms:
 phoenix drops knob steps that come less than about 100 ms apart.
 

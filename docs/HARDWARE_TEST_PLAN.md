@@ -302,9 +302,12 @@ See [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md).
 
 - **Do:** see [USB_INPUT.md](USB_INPUT.md). Plug a keyboard and a mouse into the front
   port. Then try dsomod menu → Tools → Back USB port: USBTMC only, then back to the
-  serial console.
+  serial console. From 0.11.0 also Ctrl+Alt+T ([TERMINAL.md](TERMINAL.md)): type `ls`, open
+  `dsomod top`, leave with `q` and `exit`.
 - **Pass:**
   - the keys work the front panel;
+  - the Terminal shows what you type without a noticeable delay, phoenix comes back after
+    `exit`, and the keys work the panel again;
   - a PC sees each mode of the back port.
 
 ### 1.13 Uninstall and install again
@@ -384,7 +387,9 @@ See [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md) and [SECURITY.md](SECUR
 - Arb (D models);
 - Logic (with the FX2 analyzer);
 - Logger;
-- `/api/wave` from the SDK.
+- `/api/wave` from the SDK;
+- Terminal (0.11.0): `dsomod top` with the live screen open and closed (what the page costs);
+- Utility → System → Web Server: off, then on.
 
 Then the experimental features that need the network: `SDR` and `TV` (web Analyzer), the
 several-scopes script, and `MQTT` with a broker on the network ([MQTT.md](MQTT.md):

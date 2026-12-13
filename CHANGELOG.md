@@ -2,6 +2,24 @@
 
 ## 0.11.0 (in development)
 
+### Added
+
+* **Terminal**: a root shell on the scope's own screen with a USB keyboard (Ctrl+Alt+T, or the
+  dsomod menu → Terminal; US, Turkish Q, German, French and UK layouts) and a **Terminal** tab
+  on the web page. The tab follows SSH: no password login over SSH, no terminal on the page.
+  `WEB_TERMINAL=0` in `dsomod_wifi.txt` takes it away. See [docs/TERMINAL.md](docs/TERMINAL.md).
+* `dsomod top`: the processes with their processor time and memory, and a way to end one, as `htop`
+  does. In the Terminal, over SSH, and as **Tasks** on the web page's Terminal tab.
+* `dsomod fetch`: the scope in one picture, as `neofetch` does (without the serial number).
+* **Web Server** Off/On in Utility → System and in the dsomod menu → Network: stops only the web
+  page and SCPI over the network; WiFi and SSH stay. `dsomod-net web 0|1`.
+
+Tested on a PC and in a container so far, not in the emulator or on a real scope.
+
+### Changed
+
+* USB keyboard: a key pressed with Ctrl or Alt held no longer works as a panel key.
+
 ### Fixed
 
 * Web page, Scope tab: the key **X** no longer presses Default Setup. One wrong key reset

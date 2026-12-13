@@ -18,6 +18,13 @@ as on most LAN instruments.
 | Serial / USB console | root without a password, as on the stock firmware | unchanged |
 | SCPI over TCP (port 5025) | optional password: `:SYSTem:PASSword "..."` first ([below](#scpi-over-tcp-password)) | no password; on when the web page is on; `SCPI_PORT=0` turns it off |
 
+The web page's **Terminal** tab ([TERMINAL.md](TERMINAL.md)) is a root shell behind the web page's
+login, which is also SSH's login for `admin` (uid 0). It is there only while SSH takes that
+password: `SSH=0` or `SSH_PASSWORD=0` takes it away as well, and so does `WEB_TERMINAL=0` alone.
+With the default password there is no terminal. The difference to SSH is the line: the web
+page over plain HTTP sends the password and what you type readable for others in the network. Use
+[HTTPS](#https) or SSH where that matters.
+
 ### First login: a new password
 
 From 0.3.0, the default password `admin` is no longer a working login:
@@ -221,7 +228,7 @@ connections in a row: the first six got dropbear's banner, the rest were dropped
 | No default `admin`/`admin` | **done**: the default reaches only the password form; SSH takes no password for `admin` until it is changed |
 | Root SSH off by default | **done** (since 0.1.0): `root` logs in by key only |
 | Public key authentication | **done**: `authorized_keys` next to `dsomod_wifi.txt` on the stick → `/root/.ssh/authorized_keys`; works for `root` and `admin` (same home folder; emulator-tested). `SSH_PASSWORD=0` allows keys only. |
-| Service enable/disable | **done**: `SSH=0/1`, `WEB=0/1`, `SCPI_PORT=0`, `SSH_PASSWORD=0` in `dsomod_wifi.txt`; Utility → System → Network Off/On |
+| Service enable/disable | **done**: `SSH=0/1`, `WEB=0/1`, `WEB_TERMINAL=0/1`, `SCPI_PORT=0`, `SSH_PASSWORD=0` in `dsomod_wifi.txt`; Utility → System → Network Off/On and Web Server Off/On |
 | SCPI access control | **done**: an optional password ([below](#scpi-over-tcp-password)), on or off (`SCPI_PORT=0`). Factory commands (`PRIVate:...`, generator `DDS:CAL:...`) are refused over the network and from the web page. |
 | Address list | **done**: `NET_ALLOW=` limits the web page, SCPI over TCP and SSH to the addresses and blocks listed ([below](#who-may-connect-net_allow)). A check inside the services, not a firewall |
 | Firewall | **done, emulator only**: `FIREWALL=1` with the firewall kernel package (`dso3kb_dsomod_kernel_fw.upk`): only the services, DHCP, mDNS and ping get in, from `NET_ALLOW`'s addresses when set ([below](#the-firewall)). The network kernel has no netfilter |

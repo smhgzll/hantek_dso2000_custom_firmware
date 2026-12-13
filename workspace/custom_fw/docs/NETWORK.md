@@ -57,6 +57,7 @@ SSH=1                # ssh admin@<IP>, same password as the web page; authorized
 WEB=1                # web page (http://<scope>/), on by default
 #WEB_PASSWORD=...    # web + SSH password, 6-63 printable ASCII, not "admin"; without it the web page asks for one
 #WEB_PORT=80
+#WEB_TERMINAL=0      # the web page's Terminal tab (a root shell): 0 never, 1 always; without it as SSH with a password
 #HTTPS=1             # the web page over TLS as well: https://<scope>/ (off by default; needs WEB=1)
 #HTTPS_PORT=443      # not WEB_PORT or SCPI_PORT
 #HTTPS_REDIRECT=1    # http:// requests from other hosts are sent to https://
@@ -131,6 +132,15 @@ network adapter, the Wi-Fi sign from a hand-written status file.
 ## Web UI (`dsomod web`, `src/dsomod/web.c`)
 
 The daemon starts it when the scope gets an address (`WEB=0` turns it off) and stops it when the connection goes away.
+
+**Stop and start it on the scope** (0.11.0): Utility → System → **Web Server** Off/On, or the dsomod
+menu → Network → **Web server**, or `dsomod-net web 0` / `web 1`. Off ends the server's process, with the
+page, HTTPS, SCPI over the network and open web terminals. WiFi, SSH and MQTT stay. It stays off
+after a restart, until you turn it on or plug in a new `dsomod_wifi.txt` without `WEB=0`.
+With no browser connected the server only waits: it wakes up once a second and does nothing.
+What takes processor time is an open page with the live screen
+([BENCHMARKS.md](../../../docs/BENCHMARKS.md)).
+
 In a browser: `http://<scope IP>/`, user `admin`. While the password is still the default `admin`, the page
 shows only a "Set a new password" form (`POST /api/password`, `pw=NEW`), and every other request gets 403
 (`../../docs/SECURITY.md`). The Info tab can change it later. One process, a poll loop, no extra dependencies.

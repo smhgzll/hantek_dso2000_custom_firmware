@@ -117,7 +117,7 @@ on a real scope**, unless it says otherwise in
 | **Trigger → On V/div, Auto Level, Sensitivity** | the level stays right when the V/div changes, finds a signal it misses, and can be finer or calmer ([docs/TRIGGER.md](docs/TRIGGER.md)) |
 | **Save/Recall → Quick Save** | the whole record to the USB stick, for a PC to turn into CSV ([docs/QUICK_FETCH.md](docs/QUICK_FETCH.md)) |
 | **Display → Theme, Wave Look, Grid Style** | display themes and how traces are drawn; `Stock` is Hantek's look ([docs/THEME_SPECIFICATION.md](docs/THEME_SPECIFICATION.md)) |
-| **Utility → System** | the dsomod menu (below), Network on or off, address, clock and time zone ([docs/CLOCK.md](docs/CLOCK.md)), USB devices, the flash's health, calibration checks ([docs/CALIBRATION.md](docs/CALIBRATION.md), [docs/GENCAL.md](docs/GENCAL.md)), a report of what dsomod changed in phoenix ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#check-list-and-boot-report)) |
+| **Utility → System** | the dsomod menu (below), Network on or off, the web server on or off, address, clock and time zone ([docs/CLOCK.md](docs/CLOCK.md)), USB devices, the flash's health, calibration checks ([docs/CALIBRATION.md](docs/CALIBRATION.md), [docs/GENCAL.md](docs/GENCAL.md)), a report of what dsomod changed in phoenix ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#check-list-and-boot-report)) |
 
 Without any setting:
 
@@ -127,6 +127,9 @@ Without any setting:
 - A **USB keyboard or mouse** on the front port works the front panel: F1–F5 for the side
   keys, letters for the menus, arrows and the wheel for the knobs
   ([docs/USB_INPUT.md](docs/USB_INPUT.md)).
+- A **Terminal**, a root shell on the scope's screen: Ctrl+Alt+T on a USB keyboard, or the dsomod
+  menu → Terminal; also a tab on the web page. `dsomod top` shows what runs on the scope
+  ([docs/TERMINAL.md](docs/TERMINAL.md), from 0.11.0).
 
 **Experiments** are off until you turn them on in the dsomod menu → Tools → Features or on
 the web page ([docs/EXPERIMENTAL.md](docs/EXPERIMENTAL.md)): an audio analyzer, an offline
@@ -678,7 +681,7 @@ Other useful targets:
 These run on the PC, without a scope or an emulator:
 
 ```sh
-for t in web sdk la gfx clock keys trig meas cal jitter resp rate spectrum harm brand ext plugins; do
+for t in web sdk la gfx clock keys term trig meas cal jitter resp rate spectrum harm brand ext plugins; do
   make test-$t > /tmp/test-$t.log 2>&1 && echo "$t ok" || echo "$t FAILED: /tmp/test-$t.log"
 done
 ```

@@ -107,7 +107,7 @@ change, run `dsomod phoenix-restart`. Details, the file format and the test:
 
 ## dsomod menu
 
-Its pages are Tools, Network, System info and Overclock. phoenix is stopped while it is
+Its pages are Tools, Network, Terminal, System info and Overclock. phoenix is stopped while it is
 open. On exit it starts phoenix again (about 10 s) and reboots only when a change needs it;
 `EXIT_ACTION=reboot` in `dsomod.conf` always reboots, `restart` never does.
 
@@ -251,6 +251,8 @@ show the serial number: mind that before you share their output.
 * **Instruments from a shell:** `dsomod spectrum`, `bode`, `harmonics`, `logger`, `la`, `arb`;
   with their features on `curve`, `segments`. The web page and the menu items use the same
   commands.
+* **The shell itself:** `dsomod top` (processes, processor, memory, end one), `dsomod fetch`, `dsomod term`
+  (the Terminal on the scope's screen): [docs/TERMINAL.md](../../docs/TERMINAL.md).
 * **Checks:** `dsomod report` (which hooks are on in phoenix, and why not), `dsomod cal`
   (channel calibration, read only), `dsomod boot status` and `dsomod safe` (boot counter, safe
   mode), `dsomod bench` (phoenix's CPU time and memory).

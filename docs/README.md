@@ -15,6 +15,7 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [HARDWARE_TEST_PLAN.md](HARDWARE_TEST_PLAN.md) | A checklist for the first run on a real scope, safest first: what to back up, what counts as a pass, what to report |
 | [RESTORE.md](RESTORE.md) | Putting settings, calibration, the EEPROM, `/dso` or the kernel back from a backup |
 | [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md) | The USB logic analyzer under Decode: supported analyzers, the screen, the console commands, the web page's Logic tab, how capture and decoding work, the emulator's virtual analyzer |
+| [TERMINAL.md](TERMINAL.md) | The Terminal: a shell on the scope's screen with a USB keyboard and on the web page; `dsomod top`, `dsomod fetch` |
 | [USB_INPUT.md](USB_INPUT.md) | USB keyboards and mice on the front port: the key map, your own keys, the limits |
 | [GENCAL.md](GENCAL.md) | The signal generator's calibration: where it is stored, how the gencal package changes it |
 | [CALIBRATION.md](CALIBRATION.md) | Research: what phoenix's channel calibration covers, where it is kept (`cali.dat`, the EEPROM), what runs it, what dsomod could add |

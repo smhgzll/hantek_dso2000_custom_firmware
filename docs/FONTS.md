@@ -71,3 +71,21 @@ tabular digits) or `EXTRA` (more characters). The `DFACE_*` numbers follow the o
 `FACES`. Add new faces at the end, so the numbers used in ptext.c, ptheme.c and pui.c keep their meaning.
 Files that need only the face numbers include the header with `DFONTS_IDS_ONLY`
 defined, so the glyph data is compiled into nograb.so only once.
+
+## The Terminal's font
+
+Two more files are made from the same archive and kept in the repository
+([TERMINAL.md](TERMINAL.md)):
+
+```
+python3 scripts/mkfont.py --term src/dsomod/dtermfont.h JBMONO_DIR
+python3 scripts/mkfont.py --web  src/dsomod/web_font.css JBMONO_DIR     # needs fontTools and brotli
+```
+
+* `dtermfont.h`: JetBrains Mono NL Medium as 408 glyphs of 9 × 18 pixels (Latin with the
+  letters of most European languages, box lines, blocks, arrows), 24 KB. The Terminal screen on
+  the scope.
+* `web_font.css`: the same face cut down to the same characters as a WOFF2 font inside the page
+  (12 KB). The web page's Terminal tab.
+
+The font has no `₺`, so neither has the Terminal.

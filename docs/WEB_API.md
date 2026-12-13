@@ -38,7 +38,7 @@ tested on a real scope.**
 | Request | Answer |
 |---|---|
 | `GET /` | the web page |
-| `GET /api/status` | JSON: `model`, `version`, `serial`, `features` (the [experimental features](EXPERIMENTAL.md) that are on), `net_allow` (the `NET_ALLOW` list in use, empty = everyone), `https` ([below](#https); `null` when off), `uptime`, `net`, `phoenix`, `scpi`, `scpi_port`, `default_password`. It includes the serial number |
+| `GET /api/status` | JSON: `model`, `version`, `serial`, `features` (the [experimental features](EXPERIMENTAL.md) that are on), `net_allow` (the `NET_ALLOW` list in use, empty = everyone), `https` ([below](#https); `null` when off), `uptime`, `net`, `phoenix`, `scpi`, `scpi_port`, `default_password`, `terminal` (whether `/api/term` is on). It includes the serial number |
 | `GET /api/screen?h=HASH` | the screen, run-length coded ([below](#screen)); `204` when it still has hash `HASH` |
 | `POST /api/key` | `k=NAME&n=COUNT&hold=MS`: a front panel key or knob ([names](#keys)) |
 | `POST /api/scpi` | `c=COMMAND`: one SCPI command through phoenix's own parser; the raw answer (`X-SCPI-Ms` header: how long it took) |
@@ -58,6 +58,7 @@ tested on a real scope.**
 | `GET`, `POST /api/menu` | the items dsomod and its plugins add to the scope's menus: list, run one ([below](#menu-items-apimenu)) |
 | `GET`, `POST /api/plugins` | the plugins: list, upload, install, on/off, remove ([below](#plugins-apiplugins)) |
 | `GET /plugins/NAME/PATH` | a file of a plugin's `www/` folder ([below](#plugins-apiplugins)) |
+| `POST /api/term`, `/api/term/in` | a root shell: the Terminal tab ([below](#terminal-apiterm)) |
 | `POST /api/restart` | restart phoenix (about 10 s) |
 | `POST /api/password` | `pw=NEW`: a new web and SSH password (6 to 63 printable ASCII characters, not `admin`) |
 
@@ -417,6 +418,35 @@ phoenix's next start (`POST /api/restart`).
 the extension (`.js .css .html .json .svg .png .txt .csv`, else
 `application/octet-stream`). The plugins' SCPI commands go through `/api/scpi` like any
 other.
+
+## Terminal: /api/term
+
+A root shell for the web page's Terminal tab (0.11.0, [TERMINAL.md](TERMINAL.md)). On while
+SSH with a password is, or as `WEB_TERMINAL` says; `403` when it is off. At most two at a time.
+
+`POST /api/term` with `cols=C&rows=R` (20 to 200, 5 to 80) starts a login shell. The answer
+(`application/x-ndjson`) stays open as long as the shell runs: one JSON object per line, each
+with only what changed. Closing the connection ends the shell. `409`: two are open.
+
+| Key | |
+|---|---|
+| `id` | the first line: the terminal's number for `/api/term/in` |
+| `s` | `[cols, rows]`, first and after a change of size |
+| `r` | `[[y, ROW], ...]`: rows of the screen that changed |
+| `h` | `[ROW, ...]`: rows that left the screen at the top, oldest first (200 at most between two lines) |
+| `c` | `[x, y, visible]`: the cursor |
+| `k` | 1: the arrow keys send their application codes (`ESC O A` in place of `ESC [ A`) |
+| `t`, `b` | a new window title; 1: the bell |
+| `x` | the shell's exit status (-1: it did not end by itself); the last line |
+
+`ROW` is `[text, style, text, style, ...]`. `style` holds attributes in its low bits: 1 bold, 2 dim,
+4 italic, 8 underlined, 16 reversed, 32 hidden, 64 struck out, 128 has a text colour, 256 has a
+background; the colours (0 to 255, xterm's palette) are `style >> 9 & 255` and `style >> 17 & 255`.
+
+`POST /api/term/in?id=ID` sends the request's body to the shell as typed bytes. With
+`&size=COLSxROWS` the terminal changes its size. Without both it only says that the page is still there: a
+terminal that hears nothing for 150 s ends. Send one request at a time, or letters may change
+places. `410`: this terminal is closed; `503`: it does not take input now, send it again.
 
 ## Measurements
 
