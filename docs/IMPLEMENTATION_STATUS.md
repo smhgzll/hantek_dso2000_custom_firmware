@@ -56,7 +56,7 @@ Last updated on 2026-12-13, for the version in development (0.10.0).
 | SSH (dropbear, key or password) | network | yes | not yet | 70-network |
 | Web page: live screen, keys, settings | `http://<scope>/` | yes | **yes** (DSO2D15, before the color fix) | 70-network |
 | SCPI over the network, port 5025 | network | yes | not yet | 60-dsomod + 70-network |
-| `SCPI Password` (Off, Web Login, Own) for port 5025 ([SECURITY.md](SECURITY.md#scpi-over-tcp-password)) | Utility → System; `dsomod scpi-password` | yes (`tests/platform/scpi_auth_test.py`) | not yet | 60-dsomod |
+| `SCPI Lock` (Off, Web Login, Own) for port 5025 ([SECURITY.md](SECURITY.md#scpi-over-tcp-password)) | Utility → System; `dsomod scpi-password` | yes (`tests/platform/scpi_auth_test.py`) | not yet | 60-dsomod |
 | `NET_ALLOW`: who may reach the web page, SCPI over TCP and SSH ([SECURITY.md](SECURITY.md#who-may-connect-net_allow)) | `dsomod_wifi.txt`; `dsomod net-allow`; web Info tab | yes | not yet | 60-dsomod + 70-network |
 | Fast measurements (`#MEAS`) for the web page | web page → Measure | yes | not yet | 60-dsomod + 70-network |
 | `Time Sync` (NTP now, result as a message) | Utility → System | yes | not yet | 70-network |

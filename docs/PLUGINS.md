@@ -334,7 +334,7 @@ dsomod plugin key-remove mykey
 ```
 
 Unsigned plugins, or plugins signed with a key that is not trusted, are refused unless
-**Utility → System → Unsigned Plugins** is **Allowed** (or `dsomod plugin unsigned on`). They
+**Utility → System → Unsigned** is **Allowed** (or `dsomod plugin unsigned on`). They
 then run in the same sandbox; `dsomod plugin list` marks them. The examples in
 `workspace/plugins` are not signed: sign them with your key, or allow unsigned plugins.
 
@@ -417,7 +417,7 @@ sorted, cards.
 | root changed a file of a signed plugin | `verify`: BAD; turning it on: refused; after the file was put back: good, on |
 | `remove` | its folder and its data folder gone |
 | a menu item | the copy runs `dsomod plugin exec hello .../bin/hello`; run as written: "Hello from a plugin. Events seen: ..." |
-| Utility → System → Unsigned Plugins | in the System menu (phoenix's menu log); `0`/`1` refuse and allow, `plugins.conf` follows |
+| Utility → System → Unsigned | in the System menu (phoenix's menu log); `0`/`1` refuse and allow, `plugins.conf` follows |
 
 `tests/platform/plugsig_test.sh` (on the PC) signs the examples and catches a changed
 byte, a file added, removed, renamed or made a program, a symlink, another key's

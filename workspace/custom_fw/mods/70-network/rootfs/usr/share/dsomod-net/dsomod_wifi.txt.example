@@ -38,7 +38,7 @@ WEB=1
 #HTTPS_REDIRECT=1
 # SCPI over the network (needs WEB=1): raw TCP socket, as on LAN instruments
 # (VISA "TCPIP::<scope address>::5025::SOCKET"). Without a password (Utility >
-# SCPI Password, off by default) anyone on your network can control the scope
+# SCPI Lock, off by default) anyone on your network can control the scope
 # with it. 0 turns it off.
 #SCPI_PORT=5025
 # Who may use the web page, SCPI and SSH: IPv4 addresses and a.b.c.d/N blocks,

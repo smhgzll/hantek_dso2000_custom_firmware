@@ -60,7 +60,7 @@ WEB=1                # web page (http://<scope>/), on by default
 #HTTPS=1             # the web page over TLS as well: https://<scope>/ (off by default; needs WEB=1)
 #HTTPS_PORT=443      # not WEB_PORT or SCPI_PORT
 #HTTPS_REDIRECT=1    # http:// requests from other hosts are sent to https://
-#SCPI_PORT=5025      # SCPI over the network (raw TCP, as on LAN instruments; optional password: Utility > System > SCPI Password); 0 = off; needs WEB=1
+#SCPI_PORT=5025      # SCPI over the network (raw TCP, as on LAN instruments; optional password: Utility > System > SCPI Lock); 0 = off; needs WEB=1
 #MODE=ap             # the scope broadcasts its own WiFi (hostapd), no router needed
 #NTP=0               # no time from the network (default 1: after the connection, then every 6 h)
 #NTP_SERVER=192.0.2.1  # your own time server, and no other

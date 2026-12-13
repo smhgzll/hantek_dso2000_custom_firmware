@@ -31,7 +31,7 @@ struct ext_item {
     int  type, nunits, nvalues;
     char (*units)[24];             /* choice labels shown (nunits of them) */
     char (*values)[24];            /* value of each label ({} in exec, state file) */
-    char state_file[96], state_key[32], state_default[24];
+    char state_file[96], state_key[32], state_default[24], state_nofile[24];
     char exec[256];
     char feature[24];              /* the experimental feature it belongs to, or "" */
     int  off;                      /* that feature is off */
@@ -157,10 +157,10 @@ MD_FN int md_unit(const struct ext_item *it)
     if (!it->state_file[0] || !it->state_key[0]) return -1;
     char v[64];
     int r = md_kv(it->state_file, it->state_key, v, sizeof v);
-    if (r < 0) return 0;                       /* no file: first choice */
-    if (r == 0) {
-        if (!it->state_default[0]) return 0;
-        md_copy(v, sizeof v, it->state_default);
+    if (r <= 0) {                              /* no key or no file yet: the default, else the first choice */
+        const char *d = r < 0 && it->state_nofile[0] ? it->state_nofile : it->state_default;
+        if (!d[0]) return 0;
+        md_copy(v, sizeof v, d);
     }
     for (int u = 0; u < it->nunits; u++)
         if (!strcmp(v, md_value(it, u))) return u;
@@ -228,6 +228,7 @@ MD_FN void md_load_file(const char *path, const char *name, md_add_t add, md_log
             md_copy(cur.state_file, sizeof cur.state_file, v);
         }
         else if (!strcmp(k, "default")) md_copy(cur.state_default, sizeof cur.state_default, v);
+        else if (!strcmp(k, "nofile")) md_copy(cur.state_nofile, sizeof cur.state_nofile, v);
         else if (!strcmp(k, "open")) md_copy(cur.open, sizeof cur.open, v);
         else if (!strcmp(k, "exec")) md_copy(cur.exec, sizeof cur.exec, v);
         else if (!strcmp(k, "feature")) { md_copy(cur.feature, sizeof cur.feature, v); cur.off |= !md_feature(v); }     /* several: all must be on */

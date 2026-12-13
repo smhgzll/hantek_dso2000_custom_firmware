@@ -1,26 +1,26 @@
 # Platform items in phoenix's own menus (scpi.c ...): docs/SECURITY.md.
 # In Utility > System, after 71-system.menu's items.
 
-# System > SCPI Password: who may use SCPI over the network (port 5025).
+# System > SCPI Lock: who may use SCPI over the network (port 5025).
 # Off: anyone; Web Login: the web page's password; Own: a new random one,
 # shown on the screen for 60 s and stored only as a hash.
 item
 menu = system
 type = choose
-text = SCPI Password
+text = SCPI Lock
 units = Off,Web Login,Own
 values = off,web,own
 state = /etc/dsomod/scpi_auth.conf MODE
 default = off
 exec = /usr/bin/dsomod scpi-password menu {}
 
-# System > Unsigned Plugins: whether plugins that are not signed with a trusted
+# System > Unsigned: whether plugins that are not signed with a trusted
 # key may be installed and run (docs/PLUGINS.md#signatures). Only while the
 # experimental feature PLUGINS is on.
 item
 menu = system
 type = choose
-text = Unsigned Plugins
+text = Unsigned
 units = Refused,Allowed
 values = 0,1
 state = /etc/dsomod/plugins.conf UNSIGNED

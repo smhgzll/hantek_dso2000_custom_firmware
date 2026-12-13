@@ -9,6 +9,7 @@ units = Off,On
 values = 0,1
 state = /etc/dsomod/network.conf ENABLED
 default = 1
+nofile = 0
 exec = /usr/bin/dsomod native network {}
 
 # System > Net Info: state, address and web page

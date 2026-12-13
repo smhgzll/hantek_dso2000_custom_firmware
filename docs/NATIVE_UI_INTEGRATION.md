@@ -47,7 +47,7 @@ there yet, or that only shows "not implemented", is not allowed.
 | Utility → System | `Flash Health` | button | NAND bad blocks, ECC errors since boot, highest erase count | 60-dsomod |
 | Utility → System | `Cal Info` | button | the channels' calibration: when Self Cal was stored, whether it is still the shipped default, whether the gains equal the EEPROM's; only reads ([CALIBRATION.md](CALIBRATION.md#dsomod-cal)) | 60-dsomod |
 | Utility → System | `Gen Cal` | button | the signal generator's calibration coefficients and whether the file and the EEPROM agree; only reads ([GENCAL.md](GENCAL.md)) | 60-dsomod |
-| Utility → System | `SCPI Password` | choice Off/Web Login/Own | who may use SCPI over the network ([SECURITY.md](SECURITY.md#scpi-over-tcp-password)) | 60-dsomod |
+| Utility → System | `SCPI Lock` | choice Off/Web Login/Own | who may use SCPI over the network ([SECURITY.md](SECURITY.md#scpi-over-tcp-password)) | 60-dsomod |
 | Utility → System | `Hook Report` | button | how many of dsomod's hooks in phoenix are on, and the first one left stock, in one line; the whole report is in the dsomod menu → Tools → Boot report ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#check-list-and-boot-report)) | 60-dsomod |
 | Utility → System | `Renderer` | choice Theme/dsomod/Stock | who draws traces, text and cards: dsomod's engine or phoenix, live ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md)) | 60-dsomod |
 | Utility → System | `MQTT` | choice Off/On | the MQTT client on or off, while the experimental feature `MQTT` is on ([MQTT.md](MQTT.md)) | 70-network |
@@ -148,8 +148,8 @@ Until 2026-12-13 these were spread over Math, Acquire, Measure, Display, Wave Ge
 Save/Recall, each with "Spec" in its name.
 
 **System** has dsomod Menu, Network, Net Info, Time Sync, Zone East, Zone West, USB Devices,
-Flash Health, Cal Info, Gen Cal (D models), SCPI Password, Hook Report and Renderer, and with their
-features on Ext Module, Unsigned Plugins, MQTT and MQTT Info. Until 2026-12-13 they were
+Flash Health, Cal Info, Gen Cal (D models), SCPI Lock, Hook Report and Renderer, and with their
+features on Ext Module, Unsigned, MQTT and MQTT Info. Until 2026-12-13 they were
 in Utility itself, on its pages 2 to 5.
 
 Tested in the emulator only, not yet on a real scope: `apps_menu.py` (opens Apps and
@@ -292,7 +292,8 @@ text   = Network                    # label, up to 31 characters, no < > & "
 units  = Off,On                     # choose: the shown choices (2 to 16, more are left out)
 values = 0,1                        # choose: the value of each choice (default: the labels)
 state  = /etc/dsomod/network.conf ENABLED   # choose: KEY=VALUE file and key that hold the setting
-default = 1                         # choose: the value when the key is missing
+default = 1                         # choose: the value when the file or the key is missing
+nofile = 0                          # choose: optional, the value when the whole file is missing
 exec   = /usr/bin/dsomod native network {}   # absolute path; {} = the chosen value
 feature = NAME                      # optional: only while the optional feature NAME is on
 needs  = generator                  # optional: not on the C models (no signal generator)

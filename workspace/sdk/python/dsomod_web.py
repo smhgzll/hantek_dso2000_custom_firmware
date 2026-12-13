@@ -405,7 +405,7 @@ class ScpiSocket:
     line, every answer one line. This does not use the web server's HTTP
     API and needs no web password, only the SCPI password when one is set
     (docs/SECURITY.md#scpi-over-tcp-password): "dsomod scpi-password",
-    Utility > SCPI Password; with the "Web Login" setting it is the web
+    Utility > System > SCPI Lock; with the "Web Login" setting it is the web
     page's password. Without the right password every command is refused
     (-203) and queries get no answer. A wrong password costs about 1 s;
     5 wrong ones lock the address out for 30 s or longer.

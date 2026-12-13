@@ -193,7 +193,7 @@ int cmd_scpi(int argc, char **argv)
  *   dsomod scpi-password web                 the web page's login password
  *   dsomod scpi-password random              a new random one, printed once
  *   dsomod scpi-password off                 none (as before)
- *   dsomod scpi-password menu off|web|own    Utility > SCPI Password (own:
+ *   dsomod scpi-password menu off|web|own    System > SCPI Lock (own:
  *                                            random, shown 60 s on screen)
  *
  * /etc/dsomod/scpi_auth.conf (mode 600): MODE=off|web|own, HASH=$5$... (own:
