@@ -137,9 +137,6 @@ The scope application stops while it is open. Leaving it starts the application 
 | MENU | back |
 
 The menu has these pages:
-- **Overclock**: the profiles stock, mild and strong, or CPU from 408 MHz (stock) up to
-  720 MHz and DDR PLL from 312 MHz (stock) up to 408 MHz; a stability test. Read
-  [the safe limits](#overclocking-safe-limits) first.
 - **Tools**
   - full system backup to USB;
   - logs and system info to USB;
@@ -151,6 +148,9 @@ The menu has these pages:
 - **Network**: status (SSID, IP, signal, SSH, web address and password), on/off,
   reconnect, import settings.
 - **System info**
+- **Overclock**: the profiles stock, mild and strong, or CPU from 408 MHz (stock) up to
+  720 MHz and DDR PLL from 312 MHz (stock) up to 408 MHz; a stability test. Read
+  [the safe limits](#overclocking-safe-limits) first.
 
 ### Overclocking: safe limits
 

@@ -1120,15 +1120,15 @@ int cmd_menu(int argc, char **argv)
     while (!g_quit) {
         int boot = always || (g_need_reboot && !never);
         item_t it[] = {
-            { "Overclock" }, { "Tools" }, { "Network" }, { "System info" }, { "Exit" },
+            { "Tools" }, { "Network" }, { "System info" }, { "Overclock" }, { "Exit" },
         };
         snprintf(it[4].value, sizeof it[4].value, no_stop ? "" : boot ? "reboot" : "to the scope");
         it[4].vcolor = C_DIM;
         int r = list(&u, "dsomod", it, 5, &sel, NULL, NULL, NULL, 0);
-        if (r == 0) screen_overclock(&u);
-        else if (r == 1) screen_tools(&u);
-        else if (r == 2) screen_network(&u);
-        else if (r == 3) screen_info(&u);
+        if (r == 0) screen_tools(&u);
+        else if (r == 1) screen_network(&u);
+        else if (r == 2) screen_info(&u);
+        else if (r == 3) screen_overclock(&u);   /* not the first row: the one risky entry */
         else if (r == 4 || r == -1) break;
     }
     int boot = always || (g_need_reboot && !never);

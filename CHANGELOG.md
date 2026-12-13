@@ -93,6 +93,7 @@ Started alongside 0.9.0; tested in the suniv emulator only.
 * The clock is set from the network by itself after a connection; `NTP=0` turns that off.
   The default server is your router's own or `time.cloudflare.com`, no longer
   `pool.ntp.org`. See [docs/CLOCK.md](docs/CLOCK.md).
+* The dsomod menu begins with Tools; Overclock, the one risky entry, is the last before Exit.
 
 ### Fixed
 

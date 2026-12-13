@@ -1,7 +1,7 @@
 # dsomod's own screens in the display theme
 
-dsomod draws some screens itself, outside phoenix: the dsomod menu (Overclock, Tools,
-Network, System info and the screens under them), its questions and messages, the log of
+dsomod draws some screens itself, outside phoenix: the dsomod menu (Tools, Network,
+System info, Overclock and the screens under them), its questions and messages, the log of
 a running command, and the boot splash ([SPLASH.md](SPLASH.md)). They take the colours,
 the corner radius and the fonts of the display theme in use
 ([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md)), so they look like the themed phoenix
