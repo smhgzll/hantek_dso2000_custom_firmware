@@ -10,6 +10,9 @@ Run it on the PC from emu/, not in the container: it needs Pillow and mtools
 build/usb.img (INSTANCE=N: build/usbN.img), a bare FAT file system or one
 with a partition table. The stick is unplugged while the file is copied.
 
+The scope must show the stock look ("dsomod theme set stock"): the steps are
+recognised by its colours.
+
 Exit status 0 when phoenix started the update (it lists the package's files
 on the console) and, with --wait, PATTERN (a regular expression) appeared on
 the console within --time seconds (default 900).
@@ -119,7 +122,7 @@ def start_update(e, ndirs):
             break
         e.key('menu wait800 menu wait800')
     else:
-        return 'the file list did not open'
+        return 'the file list did not open (or a theme is on: this script knows the stock colours)'
     for _ in range(16):
         lst, sel, start, sub = state(e.shot())
         if not lst:

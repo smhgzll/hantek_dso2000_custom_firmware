@@ -14,14 +14,21 @@
 * **Web Server** Off/On in Utility → System and in the dsomod menu → Network: stops only the web
   page and SCPI over the network; WiFi and SSH stay. `dsomod-net web 0|1`.
 
-Tested on a PC and in a container so far, not in the emulator or on a real scope.
+Tested in the emulator, not on a real scope yet.
 
 ### Changed
 
 * USB keyboard: a key pressed with Ctrl or Alt held no longer works as a panel key.
 
+* `dsomod watch` takes about half the processor time while nothing happens (1.2 % in place of 2.5 % in the
+  emulator): it no longer goes through all processes twice every 2 s to find phoenix.
+
 ### Fixed
 
+* **USB keyboards and mice did not work at all in 0.10.0** after a normal start: `dsomod usbkeys`
+  started before the folder `/dev/input` existed, could not watch it, and never saw a
+  keyboard, whether plugged in before or after the start. Found in the emulator with a copy of a real
+  scope's flash.
 * Web page, Scope tab: the key **X** no longer presses Default Setup. One wrong key reset
   the scope's settings without a question. The button on the page is still there.
 

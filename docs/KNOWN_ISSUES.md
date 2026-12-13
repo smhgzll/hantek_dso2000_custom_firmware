@@ -36,6 +36,14 @@ Problems reported with Hantek's own software are in [STOCK_ISSUES.md](STOCK_ISSU
 * No kernel is kept when the upper 3 MiB of the kernel partition have a bad block.
   `dsomod kernel info` says whether there is one.
 
+## Display themes
+
+* **The Update menu with a theme** (any but `Stock`; seen in the emulator, 2026-12-13): the hints
+  "Please rotate V0 knob ..." and "Please press F3 ..." lose a few letters at both ends, and
+  "Update Firmware" stays on one line and runs over its button. The update itself is not
+  affected. With the stock look both are as Hantek drew them. (The first hint stays on the
+  screen after the menu closed: phoenix does that itself.)
+
 ## Watchdog
 
 * **A hang is seen only when phoenix's main thread stops working** for `HANG_SECS`

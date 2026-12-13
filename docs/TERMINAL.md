@@ -4,8 +4,8 @@ A root shell in three places: on the scope's own screen with a USB keyboard, on 
 page, and, as before, over SSH. With two small programs made for it: `dsomod top` (what
 runs on the scope) and `dsomod fetch` (the scope in one picture).
 
-New in 0.11.0. **Tested on a PC and in a container only**, not yet in the emulator and not
-on a real scope; [below](#tests) is what was tried.
+New in 0.11.0. **Tested in the emulator, not yet on a real scope**; [below](#tests) is what was
+tried.
 
 A root shell can break the scope's software: there is no undo for `rm`. The ways back are in
 [RECOVERY.md](RECOVERY.md).
@@ -129,6 +129,11 @@ The firmware's own ARM program ran in a container under `qemu-user` with Chrome 
 it: typing, Turkish letters, paste, Ctrl+C, history, a phone's width, a third terminal
 refused, no shell left after closing the page or stopping the web server.
 
-**Not tried yet**: the Terminal opened from the menu and with Ctrl+Alt+T on the firmware's own
-system, with a real or emulated USB keyboard; busybox's `vi`, `less` and `top` in it; the tab over
-HTTPS; the speed on the real processor.
+In the suniv emulator (2026-12-13, phoenix 20250418, the network kernel, an emulated USB
+keyboard): the Terminal opened with Ctrl+Alt+T and from the dsomod menu; `ls`, `less`, `vi`,
+busybox's `top`, `dsomod top` and `dsomod fetch` in it; the Turkish layout; after `exit` phoenix came back
+and the keyboard worked the panel again. The web tab beside the running scope, over HTTP and HTTPS
+(a typed letter came back after 16 to 43 ms). With the web page closed the web server took
+0.03 % of the emulated processor in a minute.
+
+**Not tried yet**: a real scope, with its real speed and real keyboards.
