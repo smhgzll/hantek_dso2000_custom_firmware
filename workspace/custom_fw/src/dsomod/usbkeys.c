@@ -264,7 +264,11 @@ int cmd_usbkeys(int argc, char **argv)
     g_debug = getenv("USBKEYS_DEBUG") != NULL;
     map_load();
     int in = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-    if (in >= 0) inotify_add_watch(in, "/dev/input", IN_CREATE | IN_DELETE | IN_ATTRIB);
+    /* at boot this starts before the first input device exists, and with it the
+     * directory: without it there is nothing to watch, and a keyboard plugged in
+     * later would never be seen */
+    mkdir("/dev/input", 0755);
+    int seen = in >= 0 && inotify_add_watch(in, "/dev/input", IN_CREATE | IN_DELETE | IN_ATTRIB) >= 0;
     mkdir(USBKEYS_DIR, 0755);
     int raw = in >= 0 ? inotify_add_watch(in, USBKEYS_DIR, IN_MOVED_TO | IN_DELETE) : -1;
     raw_check();
@@ -274,10 +278,10 @@ int cmd_usbkeys(int argc, char **argv)
         int n = 0;
         for (int i = 0; i < g_ndev; i++) { pf[n].fd = g_dev[i].fd; pf[n].events = POLLIN; pf[n].revents = 0; n++; }
         pf[n].fd = in; pf[n].events = POLLIN; pf[n].revents = 0;
-        /* without inotify: look again every 5 s; a Terminal that was killed
+        /* nothing to watch: look again every 5 s; a Terminal that was killed
          * leaves its file: look whether it still runs */
-        if (poll(pf, n + 1, g_raw ? 1000 : in >= 0 ? -1 : 5000) < 0 && errno != EINTR) return 1;
-        int dev = in < 0;
+        if (poll(pf, n + 1, g_raw ? 1000 : seen ? -1 : 5000) < 0 && errno != EINTR) return 1;
+        int dev = !seen;
         if (pf[n].revents & POLLIN) {
             char buf[1024] __attribute__((aligned(__alignof__(struct inotify_event))));
             ssize_t k;
