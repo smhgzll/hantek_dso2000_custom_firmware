@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.11.0 (release candidate, 2026-12-13)
+## 0.11.0 (2026-12-13, pre-release)
 
 Use this one in place of 0.10.0, which has the USB keyboard fault below.
 
@@ -18,9 +18,10 @@ Use this one in place of 0.10.0, which has the USB keyboard fault below.
 
 Written by an AI, as the whole `slop_firmware` branch it is on; the `main` branch stays at
 0.1.0, the network firmware. Tested in the emulator. It is installed on one real DSO2D15,
-where WiFi, the web page, its Terminal, a display theme and the spectrum screen were seen working. The update from 0.10.0, the uninstall and an
-install on the stock firmware with the network kernel ran on a copy of a real DSO2D15's flash;
-its calibration files stayed the same to the byte.
+where WiFi, the web page, its Terminal, a display theme and the spectrum screen were seen
+working. The update from 0.10.0, the uninstall and an install on the stock firmware with the
+network kernel ran on a copy of a real DSO2D15's flash; its calibration files stayed the same
+to the byte.
 
 ### Changed
 

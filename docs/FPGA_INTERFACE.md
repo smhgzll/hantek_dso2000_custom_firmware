@@ -804,8 +804,9 @@ small script that prints only the header's commands; nothing was changed or copi
 
 The 2025-04-18 bitstream was unpacked with Project Apicula 0.36 (`gowin_unpack`, MIT licence)
 in a container with no network, from a read-only copy. The netlist and the scripts stay in the
-git-ignored `workspace/extracted/fpga_apicula/`; nothing from them is in this repository, and
-dsomod never changes or redistributes the bitstream. Below is what the netlist shows, in our
+git-ignored `workspace/extracted/fpga_apicula/`; nothing from them is in this repository,
+and neither is the bitstream. dsomod never changes it: the main package carries Hantek's official
+update unchanged, with the bitstream in it. Below is what the netlist shows, in our
 words (code: the netlist, unless marked).
 
 How far it can be trusted:

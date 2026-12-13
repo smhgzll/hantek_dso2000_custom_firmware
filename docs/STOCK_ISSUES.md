@@ -220,7 +220,8 @@ From the *review*'s teardown of a DSO2D10 (board DSO2015_V1.7, 2021-01-14) and t
   that part (inferred; the evidence and a test for the real scope are in
   [FPGA_INTERFACE.md](FPGA_INTERFACE.md#which-chip-is-which-inferred)). Grinding a marking
   off hides the part; it does not protect the bitstream, which is a file on the flash.
-  dsomod never changes or redistributes it. Decoded with Project Apicula, the bitstream
+  dsomod never changes it; it is only in Hantek's official update, which the main package
+  carries unchanged. Decoded with Project Apicula, the bitstream
   agrees: it uses I/O sites of a memory inside the FPGA's package, receives the ADC's data
   on 32 differential double-data-rate lines with one data clock, and drives a 12-bit DAC
   bus from a 12-bit sine table, matching the DAC902E below. It holds no ADC set-up table:

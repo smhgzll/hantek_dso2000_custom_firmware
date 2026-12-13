@@ -34,8 +34,8 @@ Everything is where you would look for it, and most of it is also in one place:
 **Utility → Apps** for the instruments and **Utility → System** for the scope itself.
 
 > [!IMPORTANT]
-> **Early stage.** Version 0.11.0 is a release candidate: complete, but tested almost only in
-> an emulator. It is installed on one real scope, a DSO2D15, and most of it has not been tried
+> **Early stage.** Version 0.11.0 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.11.0): complete, but
+> tested almost only in an emulator. It is installed on one real scope, a DSO2D15, and most of it has not been tried
 > there yet. Expect bugs, and use it only if you are prepared to recover your scope yourself.
 
 **Unofficial project.** It is not made, endorsed or supported by Hantek. Hantek and the
@@ -89,8 +89,8 @@ model names are trademarks of their owners.
 
 ## What is new in 0.11.0
 
-Everything here is new since 0.1.0, the last version that was released. The versions in
-between were never released on their own. The full list is in the
+Everything here is new since 0.1.0, the release before it. The versions in between were
+never released on their own. The full list is in the
 [CHANGELOG](CHANGELOG.md). **Nearly all of it was tested in the emulator only.**
 
 | Area | New |
@@ -441,7 +441,8 @@ What follows from it:
 - **The gain calibration is a setting of the ADC**, its full-scale range, and not a
   calculation in software.
 - **There is no secret custom chip** as far as we can see: the FPGA loads its design from a file on the
-  flash at every start. dsomod never changes that design, and this repository does not contain it.
+  flash at every start. dsomod never changes that design. It is not in this repository, only in
+  Hantek's official update, which the main package carries unchanged.
 - **Overclocking does not make the scope sample faster**, because the FPGA does the sampling.
 
 We have not measured the FPGA or the ADC on a real board. The pages below say where each fact
@@ -474,9 +475,10 @@ comes from.
 
 ## Installation
 
-The [Releases page](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases) has only
-0.1.0, the network firmware of the `main` branch. Build this branch's packages yourself: see
-[Building from source](#building-from-source).
+Download the packages from [release 0.11.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.11.0).
+(0.1.0 on the same page is the small network firmware of the `main` branch.) The release has
+every package in the table above except the firewall kernel. You can also
+[build them yourself](#building-from-source).
 
 ### What to install
 
