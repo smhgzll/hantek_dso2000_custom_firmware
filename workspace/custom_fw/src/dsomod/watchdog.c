@@ -58,7 +58,16 @@ static struct {
     long hung_at;
 } wd;
 
-/* /proc/<pid>/comm == name? returns the first pid or 0 */
+static int is_named(const char *pid, const char *name)      /* /proc/<pid>/comm == name? */
+{
+    char p[64], comm[32];
+    snprintf(p, sizeof p, "/proc/%.20s/comm", pid);
+    if (read_file(p, comm, sizeof comm) < 0) return 0;
+    comm[strcspn(comm, "\n")] = 0;
+    return !strcmp(comm, name);
+}
+
+/* the first process with this name, or 0 */
 static int pid_of(const char *name)
 {
     DIR *d = opendir("/proc");
@@ -66,17 +75,23 @@ static int pid_of(const char *name)
     struct dirent *e; int found = 0;
     while (!found && (e = readdir(d))) {
         if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
-        char p[64], comm[32];
-        snprintf(p, sizeof p, "/proc/%.20s/comm", e->d_name);
-        if (read_file(p, comm, sizeof comm) < 0) continue;
-        comm[strcspn(comm, "\n")] = 0;
-        if (!strcmp(comm, name)) found = atoi(e->d_name);
+        if (is_named(e->d_name, name)) found = atoi(e->d_name);
     }
     closedir(d);
     return found;
 }
 
-int phoenix_pid(void) { return pid_of("phoenix"); }
+/* the watcher asks twice every 2 s: first the process of the last time, and
+ * only when that is gone all of /proc (some 50 files, most of what the watcher
+ * used of the processor) */
+int phoenix_pid(void)
+{
+    static int last;
+    char s[16];
+    snprintf(s, sizeof s, "%d", last);
+    if (!last || !is_named(s, "phoenix")) last = pid_of("phoenix");
+    return last;
+}
 
 static void wd_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void wd_log(const char *fmt, ...)
