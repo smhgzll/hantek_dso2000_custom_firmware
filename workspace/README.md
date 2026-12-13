@@ -27,7 +27,7 @@ hantek_dso_custom_firmware/
 ├── workspace/          ★ this folder: tools, unpacked reference material, custom_fw, SDK, plugins
 ├── docs/               developer documentation (English)
 ├── dsomod_backup/      full backup of the scope (holds the serial number and calibration: do not share)
-├── gallery/            project photos
+├── gallery/            project photos and screenshots
 └── resources/          downloaded third-party material (read-only input)
     ├── docs/           ★ information: hardware/ (DSO2D10 schematic, block pictures, serial console),
     │                   manuals/ (user and SCPI manuals), datasheets/ (F1C200s, W25N01GV),

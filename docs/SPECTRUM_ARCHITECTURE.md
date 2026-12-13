@@ -7,8 +7,9 @@ screen inside phoenix's wave area. It has four applications: the swept-style **S
 
 On the scope: Utility → Apps → **Spectrum**, or Math → **Spectrum**. It is on by default and
 costs nothing while its screen is closed; `dsomod feature off SPECTRUM` hides it. Everything
-on this page was **tested in the emulator only**, not on a real scope. The emulator's signals
-are synthetic, so no level, noise floor or spur figure here describes real hardware.
+on this page was **tested in the emulator only**. On a real scope, a DSO2D15, only the spectrum
+screen was seen working so far. The emulator's signals are synthetic, so no level, noise floor
+or spur figure here describes real hardware.
 
 Related pages:
 

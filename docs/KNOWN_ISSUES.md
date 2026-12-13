@@ -259,6 +259,8 @@ Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
 
 ## Themes and graphics engine
 
+* dsomod menu → Tools → Features: the hint line is drawn over the footer, because the list is
+  long.
 * Picking a theme restarts phoenix (about 10 seconds): phoenix reads its pictures and
   skin colours only when it starts. Wave Look, Grid Style, Effects and Renderer change at
   once.
@@ -298,8 +300,14 @@ Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
 * Live only while the screen holds 4000 samples or fewer; with more, phoenix has only a
   compressed screen record and the spectrum says NOT VALID. Records up to 40K.
 * EMI quasi-peak and CISPR average need at least 20 repetitions; pre-compliance only.
-* Levels are not calibrated; no real-time claim. Tested in the emulator only. See
+* Levels are not calibrated; no real-time claim. Tested in the emulator only, except that the
+  spectrum screen was seen working on a DSO2D15. See
   [SPECTRUM_KNOWN_LIMITATIONS.md](SPECTRUM_KNOWN_LIMITATIONS.md).
+* Turned on at a slow time base with the same centre and span as the last time, it keeps the
+  slow sample rate: the axis then ends far below the span asked for (for example at 625 kHz).
+  Choose a faster time base, or change the span.
+* EMI pre-scan: the line "QP of #1: record too short: ... samples needed" is cut off at the
+  right edge of the screen.
 
 ## phoenix itself
 
