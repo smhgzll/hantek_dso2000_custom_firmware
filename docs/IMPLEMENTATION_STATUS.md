@@ -13,7 +13,7 @@ Test columns:
 * **Real scope**: confirmed on a real scope, which so far means one DSO2D15. "not yet"
   means nobody has reported it. An emulator test does not count as a hardware test.
 
-Last updated on 2026-12-13, for 0.10.0 (release candidate).
+Last updated on 2026-12-13, for 0.11.0 (release candidate).
 
 ## Done
 

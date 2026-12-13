@@ -18,7 +18,7 @@ Everything is where you would look for it, and most of it is also in one place:
 **Utility → Apps** for the instruments and **Utility → System** for the scope itself.
 
 > [!IMPORTANT]
-> **Early stage.** Version 0.10.0 is a release candidate: complete, but tested almost only in
+> **Early stage.** Version 0.11.0 is a release candidate: complete, but tested almost only in
 > an emulator. Only version 0.1.0 has run on a real scope, and on just one. Expect bugs, and
 > use it only if you are prepared to recover your scope yourself.
 
@@ -69,7 +69,7 @@ model names are trademarks of their owners.
   - **Other models** use the same firmware and should work, but nobody has confirmed them
     yet.
 
-## What is new in 0.10.0
+## What is new in 0.11.0
 
 Everything here is new since 0.1.0, the last version that was released. The versions in
 between were never released on their own. The full list is in the
@@ -85,6 +85,7 @@ between were never released on their own. The full list is in the
 | **Look** | display themes, and a boot splash and dsomod menu in the same style; `Stock` keeps Hantek's look |
 | **Web page** | the scope's front panel with working knobs and keys, **Screens** with every function one click away, and tabs for the record, the spectrum, arbitrary waveforms and the logic analyzer; a generator sweep; a Python SDK |
 | **Network** | the clock from the internet with a time zone, `.local` name, more WiFi and Ethernet drivers, optional HTTPS, a list of addresses that may connect, a password for SCPI. The web page wants a password of your own |
+| **Terminal** | a root shell on the scope's screen (Ctrl+Alt+T on a USB keyboard) and on the web page, with a list of what runs (`dsomod top`); the web server can be turned off from the scope's menus ([docs/TERMINAL.md](docs/TERMINAL.md)) |
 | **Safety** | a safe mode and a boot menu, an install that survives a power cut, a check of the model and the free space before anything is written, and packages to restore from a backup, calibrate the generator and fix the USB port |
 | **Off by default** | audio analyzer, offline SDR, curve tracer, segmented memory, analog TV, external module, MQTT, plugins ([docs/EXPERIMENTAL.md](docs/EXPERIMENTAL.md)) |
 
@@ -129,7 +130,7 @@ Without any setting:
   ([docs/USB_INPUT.md](docs/USB_INPUT.md)).
 - A **Terminal**, a root shell on the scope's screen: Ctrl+Alt+T on a USB keyboard, or the dsomod
   menu → Terminal; also a tab on the web page. `dsomod top` shows what runs on the scope
-  ([docs/TERMINAL.md](docs/TERMINAL.md), from 0.11.0).
+  ([docs/TERMINAL.md](docs/TERMINAL.md)).
 
 **Experiments** are off until you turn them on in the dsomod menu → Tools → Features or on
 the web page ([docs/EXPERIMENTAL.md](docs/EXPERIMENTAL.md)): an audio analyzer, an offline
@@ -419,8 +420,11 @@ Install the new main package over the old one. You do not need to uninstall anyt
   configuration and patches as in 0.1.0.
 - **From 0.1.0 or 0.2.0:** if you still use `admin`/`admin`, the web page asks for a new
   password on the next visit, and SSH takes no password until you have set it.
-- **Tested in the emulator:** 0.9.0 to 0.10.0, 0.10.0 over itself, uninstall, and install
-  again after that. Not tested yet: straight from 0.1.0, and any update on a real scope.
+- **From 0.10.0:** update. In 0.10.0 USB keyboards and mice do nothing after a normal start.
+- **Tested in the emulator:** 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to 0.11.0, uninstall,
+  and 0.11.0 on the stock firmware with the network kernel. The last three ran on a copy of a
+  real DSO2D15's flash, and its calibration files stayed the same to the byte. Not tested yet:
+  straight from 0.1.0, and any update on a real scope.
 
 ### First steps
 

@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.11.0 (in development)
+## 0.11.0 (release candidate, 2026-12-13)
+
+Use this one in place of 0.10.0, which has the USB keyboard fault below.
 
 ### Added
 
@@ -14,12 +16,13 @@
 * **Web Server** Off/On in Utility → System and in the dsomod menu → Network: stops only the web
   page and SCPI over the network; WiFi and SSH stay. `dsomod-net web 0|1`.
 
-Tested in the emulator, not on a real scope yet.
+Tested in the emulator, not on a real scope yet. The update from 0.10.0, the uninstall and an
+install on the stock firmware with the network kernel ran on a copy of a real DSO2D15's flash;
+its calibration files stayed the same to the byte.
 
 ### Changed
 
 * USB keyboard: a key pressed with Ctrl or Alt held no longer works as a panel key.
-
 * `dsomod watch` takes about half the processor time while nothing happens (1.2 % in place of 2.5 % in the
   emulator): it no longer goes through all processes twice every 2 s to find phoenix.
 
@@ -32,13 +35,12 @@ Tested in the emulator, not on a real scope yet.
 * Web page, Scope tab: the key **X** no longer presses Default Setup. One wrong key reset
   the scope's settings without a question. The button on the page is still there.
 
-## 0.10.0 (release candidate, 2026-12-13)
+## 0.10.0 (2026-12-13, replaced by 0.11.0)
 
 The first version after 0.1.0 meant to be installed. It holds everything listed under 0.2.0
 to 0.9.0, which were never released on their own. Tested in the suniv emulator only: on a
 real scope, begin with the
-[short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run). No new features go into
-0.10.0 any more, only fixes.
+[short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run). Never published.
 
 ### Added
 

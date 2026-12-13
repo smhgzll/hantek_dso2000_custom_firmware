@@ -38,7 +38,7 @@ To try a firmware install in the emulator (the same steps as phoenix's Update me
 
 ```sh
 emu-update /mnt/udisk/dso3kb_dsomod_backup.upk     # backup → /mnt/udisk/dsomod_backup/
-emu-update /mnt/udisk/dso3kb_dsomod_0.10.0.upk     # install, then reboot
+emu-update /mnt/udisk/dso3kb_dsomod_0.11.0.upk     # install, then reboot
 dsomod menu --no-stop                              # menu (on VNC; arrow keys, Enter, Esc)
 dsomod oc status
 ```
