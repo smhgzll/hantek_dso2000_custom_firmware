@@ -1,8 +1,12 @@
 # Changelog
 
-## 0.10.0 (in development)
+## 0.10.0 (release candidate, 2026-12-13)
 
-Started alongside 0.9.0; tested in the suniv emulator only.
+The first version after 0.1.0 meant to be installed. It holds everything listed under 0.2.0
+to 0.9.0, which were never released on their own. Tested in the suniv emulator only: on a
+real scope, begin with the
+[short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run). No new features go into
+0.10.0 any more, only fixes.
 
 ### Added
 
@@ -170,7 +174,7 @@ Started alongside 0.9.0; tested in the suniv emulator only.
   PATH has no `/sbin`, and phoenix and the package script inherited it. Both `dsomod` and the
   packages now add the missing directories. The install itself was complete.
 
-## 0.9.0 (not released yet)
+## 0.9.0 (never released on its own; in 0.10.0)
 
 Phase 7 of the [roadmap](docs/ROADMAP.md): experiments. Every feature of this phase is off
 until turned on, and was tested in the suniv emulator only. See
@@ -549,7 +553,7 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   codes 4 to 6 acted as CH1, CH2 or EXT. They now give no trigger, as codes above EXT
   did before.
 
-## 0.8.0 (not released yet)
+## 0.8.0 (never released on its own; in 0.10.0)
 
 Phase 6 of the [roadmap](docs/ROADMAP.md): the web analyzer. Tested in the suniv emulator
 only, not yet on a real scope.
@@ -599,7 +603,7 @@ only, not yet on a real scope.
 * The overlay shows one `?` for each character outside ASCII, not one per byte.
 * The web server takes requests of up to 16 KB (was 8 KB).
 
-## 0.7.0 (not released yet)
+## 0.7.0 (never released on its own; in 0.10.0)
 
 Phase 5 of the [roadmap](docs/ROADMAP.md): more instruments. Tested in the suniv emulator
 only, not yet on a real scope.
@@ -657,7 +661,7 @@ only, not yet on a real scope.
 * After a menu command, the other choice items of the same menu show their state file
   again. A choice item may have up to 16 choices (was 8).
 
-## 0.6.0 (not released yet)
+## 0.6.0 (never released on its own; in 0.10.0)
 
 Phase 4 of the [roadmap](docs/ROADMAP.md): the logic analyzer. Tested in the suniv
 emulator with a virtual analyzer, and with a real "Saleae Logic" clone on a PC and passed
@@ -685,7 +689,7 @@ through to the emulator; not yet on a real scope.
   `emu/suniv/tools/fx2la_check.py` to check captures against it, and `sunivctl.py pull` to
   copy files out of the guest.
 
-## 0.5.0 (not released yet)
+## 0.5.0 (never released on its own; in 0.10.0)
 
 Phase 3 of the [roadmap](docs/ROADMAP.md): USB and networking. Tested in the suniv
 emulator only, not on a real scope yet. The network kernel did not change.
@@ -728,7 +732,7 @@ emulator only, not on a real scope yet. The network kernel did not change.
 * A USB serial console that was turned off stays off when the dsomod package is installed
   again. Before, the package put back its files and the console was on again.
 
-## 0.4.0 (not released yet)
+## 0.4.0 (never released on its own; in 0.10.0)
 
 The rest of phase 2: restore and the generator calibration. Tested in the suniv emulator
 only, not on a real scope yet.
@@ -757,7 +761,7 @@ only, not on a real scope yet.
 * `dsomod eeprom-write FILE [--check]`: writes an EEPROM image back, only if its serial
   number is the scope's own; only the changed bytes, then reads the chip back.
 
-## 0.3.0 (not released yet)
+## 0.3.0 (never released on its own; in 0.10.0)
 
 Phase 2 of the [roadmap](docs/ROADMAP.md): stability, recovery and security. Tested in
 the suniv emulator only, not on a real scope yet.
@@ -809,7 +813,7 @@ the suniv emulator only, not on a real scope yet.
 * Web login failed for every password whose length is a multiple of 3. The decoder read
   past the end of the `Authorization` value when it had no `=` padding.
 
-## 0.2.0 (not released yet)
+## 0.2.0 (never released on its own; in 0.10.0)
 
 New features live in the scope's own menus from now on; see
 [docs/NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md). Everything here is

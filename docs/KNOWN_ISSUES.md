@@ -285,7 +285,7 @@ Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
 * With a phoenix other than 20250418, the engine stays off, because it depends on that
   libanolis's structure layout ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md)).
 
-## Spectrum analyzer (0.10.0, in development)
+## Spectrum analyzer (0.10.0)
 
 * Live only while the screen holds 4000 samples or fewer; with more, phoenix has only a
   compressed screen record and the spectrum says NOT VALID. Records up to 40K.
