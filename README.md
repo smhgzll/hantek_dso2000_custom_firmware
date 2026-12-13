@@ -61,8 +61,8 @@ model names are trademarks of their owners.
 - **Testing so far:**
   - **Real hardware:** one DSO2D15 (2024 production, GD5F1GQ5 NAND), with **version
     0.1.0**: the main package, the network kernel, WiFi and the web UI. Everything added
-    since then has run in the emulator only; the order in which to try it on a scope is in
-    [docs/HARDWARE_TEST_PLAN.md](docs/HARDWARE_TEST_PLAN.md).
+    since then has run in the emulator only. If you try it on a scope, begin with the
+    [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run).
   - **WiFi adapter:** only the TP-Link TL-WN722N v1 has been tested.
   - **Emulator:** every package was also run in a QEMU model of the scope, on real flash
     dumps.

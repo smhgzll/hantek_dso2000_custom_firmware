@@ -31,7 +31,7 @@ the four.
 A `Model=` that cannot be read does not stop Bode, the curve tracer or Arb (phoenix then
 decides); `gencal` writes the EEPROM, so it wants a D model for sure.
 
-**Tested in the emulator** (2026-12-11, `emu/suniv/tests/models.py`, 39 of 39 checks): for
+**Tested in the emulator** (2026-12-13, `emu/suniv/tests/models.py`, 43 of 43 checks): for
 each of the four names in turn, phoenix with nograb.so and no hook left stock, dsomod's
 items in phoenix's menus, the package check, phoenix's Wave Gen key (a generator menu on
 the D models only), Bode and the curve tracer started and stopped on the D models and

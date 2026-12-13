@@ -17,6 +17,27 @@ The steps go from the safest to the riskiest:
 
 Each step says what to back up first and what counts as a pass.
 
+## The short first run
+
+The whole plan takes a day or more. These nine steps, from stages 0 and 1, take about half
+an hour plus the time of the backup. They tell whether dsomod is usable on your scope at
+all, and none of them touches the kernel, the calibration or the clocks of the chip. Stop at
+the first one that fails, and report it.
+
+| | Step | Pass |
+|---|---|---|
+| 1 | [Full backup](#02-full-backup), copied to the PC and checked | every line of `md5sum -c` says `OK` |
+| 2 | [Install the main package](#11-install) | the scope reboots by itself and phoenix starts |
+| 3 | [Safe mode](#12-the-ways-back-before-anything-else), so that you know the way back: switch on with the `dsomod_safe` stick, then without it | without dsomod the first time, with it the second |
+| 4 | Utility → System → Hook Report | none stock, phoenix known |
+| 5 | Utility → System → Flash Health and Cal Info | an answer, no error. Note the numbers |
+| 6 | Use the scope for ten minutes: probe on the compensation output, Auto Set, V/div, time base, trigger level, Run/Stop, Single, a measurement, Save/Recall | as before the install: no freeze, no lost key, no restart |
+| 7 | Display → Theme: Ocean, then Stock | both readable; with Stock the scope looks as Hantek made it |
+| 8 | Utility → Apps → Spectrum → Screen: Spectrum, with the probe still on the compensation output and 500 µs/div. Turn the time base knob to the right until Span says 10 kHz or so, then press it. Then Screen: Waterfall, and Off | lines at 1, 3, 5, 7 and 9 kHz, each lower than the one before; the press shows the whole range again; after Off the waves are back with the time base you had |
+| 9 | Utility → System → dsomod Menu, then Exit | phoenix is back within about 15 s, without a reboot ([1.4](#14-the-dsomod-menu) says what to do if not) |
+
+If all nine pass, use the scope as usual for a few days before you go on with the stages.
+
 ## Rules
 
 - **Do the stages in order.** A stage assumes that every earlier one passed.
@@ -186,14 +207,15 @@ This is the most important check of the stage.
   - whether the record bar stays empty for a while after phoenix restarts. This was seen
     in the emulator.
 
-### 1.8 The phase 5 instruments
+### 1.8 The instruments
 
-Bode, Arb and the curve tracer need a D model.
+Bode and Arb need a D model.
 
 | Step | Do | Pass |
 |---|---|---|
 | Logger | Measure → Logger with a stick in ([LOGGER.md](LOGGER.md)) | the CSV file grows, and its values match the screen |
 | Harmonics | the generator's 1 kHz square wave into CH1; Math → Harmonics ([HARMONICS.md](HARMONICS.md)) | H3 is about a third of H1 (−9.5 dB) and H5 about a fifth (−14 dB); even harmonics are low |
+| Spectrum analyzer | the generator's 1 kHz square wave, or the compensation output, into CH1; Utility → Apps → Spectrum: each Screen in turn, then Off ([SPECTRUM_KNOWN_LIMITATIONS.md](SPECTRUM_KNOWN_LIMITATIONS.md)) | a line at 1 kHz and at its odd multiples, the third 9.5 dB below the first; after Off the waves are back with the time base you had. Report the output of `dsomod bench spectrum` and `dsomod spectrum bench` |
 | Bode plot | generator → R → C to ground, CH1 at the generator, CH2 across C. For example 1.6 kΩ and 100 nF, so fc ≈ 1 kHz. Then Wave Gen → Bode Plot ([BODE.md](BODE.md)) | about −3 dB and −45° near fc; the gain falls by about 20 dB per decade above it |
 | Arbitrary waveforms | Wave Gen → Arb Slot, Arb Shape; CH1 to Arb ([AWG.md](AWG.md)) | the generator plays the shape, and CH1 shows it |
 
@@ -253,12 +275,8 @@ The features that do not need the network:
 - `EXT` (an ESP32 or RP2040 module, [EXT_MODULE.md](EXT_MODULE.md));
 - `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
 
-The spectrum analyzer (Utility → Apps → Spectrum) is on from the start in 0.10.0: look at
-each of its screens ([SPECTRUM_KNOWN_LIMITATIONS.md](SPECTRUM_KNOWN_LIMITATIONS.md)).
-
 - **Pass:** each feature does what its section says, and phoenix keeps working with it on.
 - **Report:** the dead time between Segments' records; the emulator gave 0.7–2.0 s at 4K.
-  For the spectrum analyzer: the output of `dsomod bench spectrum` and `dsomod spectrum bench`.
 
 ### 1.11 The logic analyzer
 
@@ -342,7 +360,7 @@ See [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md) and [SECURITY.md](SECUR
 - WiFi, and USB Ethernet if you have an adapter;
 - the web page, which asks for a new password at the first login;
 - SSH;
-- SCPI on port 5025, with Utility → System → SCPI Password;
+- SCPI on port 5025, with Utility → System → SCPI Lock;
 - `NET_ALLOW`, from an allowed PC and from one that is not allowed;
 - the `.local` name (mDNS);
 - the clock after a restart with the network up, nothing pressed; Utility → System → Zone East/West;

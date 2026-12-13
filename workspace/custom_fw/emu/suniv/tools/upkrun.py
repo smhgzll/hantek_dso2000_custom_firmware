@@ -146,7 +146,7 @@ def start_update(e, ndirs):
     for k in ('f3', 'f3 wait1200 f3', 'f3 wait1200 f3'):
         off = e.log_size()
         e.key(k)
-        if e.wait_log(r'package/', off, 20):
+        if e.wait_log(r'package/', off, 60):      # (20 s is too short on a busy PC)
             return None
     return 'the update did not start'
 
