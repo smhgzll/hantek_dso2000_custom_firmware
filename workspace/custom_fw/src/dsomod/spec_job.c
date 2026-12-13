@@ -59,6 +59,7 @@ static int g_xn, g_xcap;
 static int g_frozen, g_single;
 static double g_saved_tdiv;             /* phoenix's time base when the job started */
 static int g_tdiv_changed;
+static int g_faster;                    /* a wider range was asked for: auto_acq() */
 static int64_t g_last_spec_us, g_meta_us;
 static double g_upd_dt = 0.1;           /* seconds between spectra (measured) */
 static uint32_t g_spectra;
@@ -581,6 +582,23 @@ static int main_chan(void)
 }
 
 /* ------------------------------------------------------------- the view */
+/* Native: up to the nominal bandwidth; Extended: up to fs / 2 */
+static double f_top(void)
+{
+    double top = nyq(), lim = S.ext ? top : fmax_ok();
+    return lim <= 0 || lim > top ? top : lim;
+}
+
+/* as f_top(), but with the time base free to get faster: 1 GSa/s with one
+ * channel on, 500 MSa/s with two */
+static double f_reach(void)
+{
+    double top = f_top(), m = C[0].on && C[1].on ? 250e6 : 500e6;
+    if (S.src != SRC_LIVE || !S.autoacq || S.app != APP_SPEC) return top;
+    if (!S.ext && A.bw_nominal > 0 && A.bw_nominal < m) m = A.bw_nominal;
+    return m > top ? m : top;
+}
+
 static void freq_range(void)
 {
     double fa = S.center - S.span / 2, fb = S.center + S.span / 2;
@@ -596,9 +614,7 @@ static void freq_range(void)
         if (fc > 0) { fa = fc - 1.5 * bw; fb = fc + 1.5 * bw; }
         else { fa = 0; fb = top; }
     }
-    /* Native: up to the nominal bandwidth; Extended: up to fs / 2 */
-    double lim = S.ext ? top : fmax_ok();
-    if (lim <= 0 || lim > top) lim = top;
+    double lim = f_top();
     if (fa < 0) fa = 0;
     if (fb > lim) fb = lim;
     if (fb <= fa) { fa = 0; fb = lim; }
@@ -1580,13 +1596,17 @@ static void reload_state(void)
         old.profile != S.profile || old.src != S.src || memcmp(old.trace, S.trace, sizeof S.trace) || old.dc != S.dc)
         traces_reset();
     if (old.cal != S.cal || strcmp(old.calname, S.calname) || old.limit != S.limit) load_aux();
+    if (old.span != S.span || old.center != S.center) g_faster = 1;
     if (old.span != S.span || old.center != S.center || old.ref != S.ref || old.dbdiv != S.dbdiv ||
         old.view != S.view || old.emi != S.emi || old.app != S.app) traces_reset();
     if (old.app != S.app) app_enter(&old);
 }
 
 /* the time base for a span: the slowest of phoenix's 1-2-5 steps whose
- * sample rate still covers the span's top (samples on screen: as now) */
+ * sample rate still covers the span's top (samples on screen: as now). It
+ * gets faster only for a range somebody asked for (a knob, a setting): the
+ * analyzer opens with the whole range of the scope's own time base, and the
+ * settings say more than that then (g_faster) */
 static void auto_acq(void)
 {
     if (!S.autoacq || S.src != SRC_LIVE || A.fs <= 0 || A.tdiv <= 0 || S.span <= 0) return;
@@ -1594,13 +1614,14 @@ static void auto_acq(void)
     double pts = A.fs * SPEC_DIVS_H * A.tdiv;            /* samples on the screen */
     if (pts < 100) return;
     if (A.fs_acq > 0 && pts < 3850) pts = 3850;          /* fast time bases show a part of the record */
-    double best = 0;
+    double best = 0, fmax = C[0].on && C[1].on ? 500e6 : 1e9;
+    if (stop > nyq() * 1.001 ? !g_faster : 0) return;
     static const double steps[] = { 1, 2, 5 };
     for (int e = -9; e <= 1; e++)
         for (int i = 0; i < 3; i++) {
             double td = steps[i] * pow(10, e);
             double fs = pts / (SPEC_DIVS_H * td);
-            if (A.fs_acq > 0 && fs > A.fs_acq * 1.01 && td < A.tdiv) continue;
+            if (fs > fmax * 1.01 && td < A.tdiv) continue;
             if (fs / 2 >= stop * 1.02 && td > best) best = td;
         }
     if (best > 0 && fabs(best / A.tdiv - 1) > 0.01) {
@@ -1631,11 +1652,80 @@ static double ref_step(int up)
 
 static void clamp_freq(void)
 {
-    double top = A.fs > 0 ? nyq() : 500e6;
+    double top = A.fs > 0 ? f_reach() : 500e6;
     if (S.span > top) S.span = top;
     if (S.span < 0) S.span = 0;
     if (S.center < 0) S.center = 0;
     if (S.center > top) S.center = top;
+}
+
+/* what to keep in view while nobody chose a centre: the marker, else the
+ * strongest signal (13 dB over the mean: not the noise's highest bin) */
+static int aim_at(double lo, double hi, double *f)
+{
+    int m = S.mkr - 1;
+    if (V.mk[m].on && S.mk_f[m] >= lo && S.mk_f[m] <= hi) { *f = S.mk_f[m]; return 1; }
+    int c = V.tr_ch[S.mk_trace[m] - 1];
+    if (!C[c].on) return 0;
+    spm_t s = spm_of(c);
+    double dc = dc_lobe(&s);
+    spm_peak_t pk;
+    if (lo < dc) lo = dc;
+    if (hi - lo < 20 * s.df || spm_extreme(&s, lo, hi, 1, &pk)) return 0;
+    if (pk.p < 20 * spm_band_power(&s, lo, hi) / ((hi - lo) / s.df)) return 0;
+    *f = pk.f;
+    return 1;
+}
+
+/* the span knob narrows and widens about the centre. From the whole range on,
+ * as long as nobody else sets the centre, that would lose a signal away from
+ * the middle (a 1 kHz tone in 0 to 250 kHz with the first step): the view
+ * follows the signal then, up to the edges of the range */
+static double g_aimed = -1;                            /* the centre span_knob() set last */
+
+static void span_knob(int wider)
+{
+    freq_range();
+    double lo = V.f_lo, hi = V.f_hi, top = f_reach(), f;
+    if (S.span <= 0) { if (wider) S.span = 1e3; return; }
+    int ours = fabs(S.center - g_aimed) <= 1e-6 * S.center;   /* (the file rounds it) */
+    int whole = !ours && lo <= 0 && hi >= f_top() * 0.999;
+    if (whole && S.span > hi - lo) S.span = hi - lo;
+    if (whole) S.center = (lo + hi) / 2;               /* of what is shown; the setting can lie past the edges */
+    S.span = step125(S.span, wider);
+    g_faster = 1;
+    if (!whole && !ours) return;
+    if (!wider && aim_at(lo, hi, &f)) S.center = f;
+    if (S.span > top) S.span = top;
+    if (S.center > top - S.span / 2) S.center = top - S.span / 2;
+    if (S.center < S.span / 2) S.center = S.span / 2;
+    g_aimed = S.center;
+}
+
+/* the position knob moves the centre of what is shown */
+static void center_knob(double by)
+{
+    freq_range();
+    if (S.span > V.f_hi - V.f_lo && V.f_lo <= 0 && V.f_hi >= f_top() * 0.999) {
+        S.span = V.f_hi - V.f_lo;
+        S.center = (V.f_lo + V.f_hi) / 2;
+    }
+    S.center += by;
+    g_faster = 1;
+}
+
+/* the whole range of the time base the scope had before the analyzer */
+static void full_span(void)
+{
+    if (g_tdiv_changed && g_saved_tdiv > 0) {
+        setf(":TIMebase:SCALe %g", g_saved_tdiv);
+        A.tdiv = g_saved_tdiv;
+        g_meta_us = 0;
+    }
+    g_tdiv_changed = g_faster = 0;
+    g_aimed = -1;
+    S.span = f_reach();
+    S.center = S.span / 2;
 }
 
 static void key(int code, int value)
@@ -1654,11 +1744,11 @@ static void key(int code, int value)
                               code == 19 || code == 43 || code == 44 || code == 32))
         return;                                       /* frequency keys belong to the spectrum */
     switch (code) {
-    case 51: S.span = S.span > 0 ? step125(S.span, 0) : 0; break;            /* tbase+ (clockwise) : narrower */
-    case 52: S.span = S.span > 0 ? step125(S.span, 1) : 1e3; break;          /* tbase- : wider */
-    case 36: S.span = nyq(); S.center = nyq() / 2; break;                   /* tbase push: full span */
-    case 41: S.center += div > 0 ? div / 5 : 1e3; break;                     /* hpos+ */
-    case 42: S.center -= div > 0 ? div / 5 : 1e3; break;
+    case 51: span_knob(0); break;                                            /* tbase+ (clockwise) : narrower */
+    case 52: span_knob(1); break;                                            /* tbase- : wider */
+    case 36: full_span(); break;                                             /* tbase push */
+    case 41: center_knob(div > 0 ? div / 5 : 1e3); break;                    /* hpos+ */
+    case 42: center_knob(div > 0 ? -div / 5 : -1e3); break;
     case 31: if (V.mk[m].on) S.center = S.mk_f[m]; else { peak_to(m, 0, 0); S.center = S.mk_f[m]; } break;
     case 47: case 49:                                                            /* chNscale+ */
         if (lin) S.ref = ref_step(1); else S.dbdiv = S.dbdiv >= 20 ? 20 : step125(S.dbdiv, 1);

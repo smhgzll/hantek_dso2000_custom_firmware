@@ -316,7 +316,7 @@ program, so this checks the arithmetic and the screens, not the scope's analog i
 | Key | Spectrum app | Other apps |
 |---|---|---|
 | Time base knob | span (1-2-5) | phoenix's own (TG: not used) |
-| Time base push | full span | — |
+| Time base push | full span: the whole range of the time base the scope had before the analyzer | — |
 | Horizontal position | centre | — |
 | CH1/CH2 scale | dB/div; V rms and W: the reference level | dB/div |
 | CH1/CH2 position | reference level | reference level |
@@ -326,6 +326,13 @@ program, so this checks the arithmetic and the screens, not the scope's analog i
 | Auto | auto tune (the strongest signal) | — |
 
 Every other key, and every menu, stays phoenix's.
+
+The analyzer opens with the whole range of the scope's time base (0 to 250 kHz at
+500 µs/div). From there the span knob keeps the signal in view: as long as nobody chose a
+centre, a narrower span moves to the active marker, else to the strongest signal, up to the
+edges of the range. Once the centre is set (the position knob, the marker, a setting), the
+knob narrows and widens about it. The time base follows the span (`AUTOACQ`): slower for a
+narrow span, faster again for a wide one, up to the nominal bandwidth.
 
 ## The web page's Spectrum tab
 
