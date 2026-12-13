@@ -17,6 +17,11 @@
  * Linux key code (dsomod keytest shows it with USB_KEYS=0), NAME a panel key
  * as on the web page (f1, ch1, multi+, ...) or "none".
  *
+ * Ctrl+Alt+T asks for the Terminal (dsomod term, through dsomod watch). Other
+ * keys do nothing while Ctrl or Alt is down. While the Terminal is open it
+ * has the keyboards: USBKEYS_RAW names its process, all of them are let go
+ * here and taken again when the file or the process is gone.
+ *
  * Devices come and go: /dev/input is watched with inotify, so the daemon
  * sleeps while nothing happens. USB_KEYS=0 in dsomod.conf turns it off.
  */
@@ -25,6 +30,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +38,7 @@
 #include <unistd.h>
 #include <sys/inotify.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <linux/input.h>
 
 #define USBKEYS_CONF CONF_DIR "/usbkeys.conf"
@@ -73,6 +80,9 @@ static int g_map[KEY_MAX + 1];        /* Linux key code -> panel code (0: none) 
 static int g_panel = -1;
 static struct { int fd; char path[32]; } g_dev[MAX_DEV];
 static int g_ndev;
+static uint8_t g_down[KEY_MAX + 1];   /* buttons pressed on the panel by a key that is still down */
+static unsigned g_mod;                /* Ctrl and Alt keys that are down */
+static int g_raw;                     /* the process that has the keyboards (USBKEYS_RAW), 0: they are ours */
 
 static void map_load(void)
 {
@@ -166,7 +176,7 @@ static void scan(void)
         if (!wanted(fd)) { close(fd); continue; }
         char name[64] = "";
         ioctl(fd, EVIOCGNAME(sizeof name - 1), name);
-        int grab = ioctl(fd, EVIOCGRAB, 1);
+        int grab = g_raw ? 0 : ioctl(fd, EVIOCGRAB, 1);
         if (g_debug) fprintf(stderr, "usbkeys: %s (%s) grab %d\n", p, name, grab);
         klog("usbkeys: %s (%s)%s", p, name, grab ? " (could not grab it)" : "");
         g_dev[g_ndev].fd = fd;
@@ -176,8 +186,35 @@ static void scan(void)
     if (d) closedir(d);
 }
 
+/* no panel button stays down because its key's release is not seen here */
+static void release_all(void)
+{
+    for (int c = 0; c <= KEY_MAX; c++)
+        if (g_down[c]) { g_down[c] = 0; panel_send(g_map[c], 0); }
+    g_mod = 0;
+}
+
+static void raw_check(void)
+{
+    char b[16] = "";
+    int pid = read_file(USBKEYS_RAW, b, sizeof b) > 0 ? atoi(b) : 0;
+    if (pid > 0 && kill(pid, 0)) pid = 0;        /* it ended without cleaning up */
+    if (pid < 0 || pid == g_raw) return;
+    if (!pid != !g_raw) {
+        struct input_event ev[16];
+        if (pid) release_all();
+        for (int i = 0; i < g_ndev; i++) {
+            int r = ioctl(g_dev[i].fd, EVIOCGRAB, pid ? 0 : 1);
+            if (g_debug) fprintf(stderr, "usbkeys: %s %s %d\n", g_dev[i].path, pid ? "let go" : "taken", r);
+            while (!pid && read(g_dev[i].fd, ev, sizeof ev) > 0) {}
+        }
+    }
+    g_raw = pid;
+}
+
 static void drop(int i)
 {
+    release_all();
     close(g_dev[i].fd);
     g_dev[i] = g_dev[--g_ndev];
 }
@@ -190,11 +227,24 @@ static void handle(const struct input_event *ev)
         int code = ev->code, p;
         if (code == BTN_LEFT) p = panel_key_code("multi.push");
         else if (code == BTN_RIGHT) p = panel_key_code("menu");
-        else p = g_map[code];
+        else {
+            static const struct { int code; unsigned bit; } MOD[] = {
+                { KEY_LEFTCTRL, 1 }, { KEY_RIGHTCTRL, 2 }, { KEY_LEFTALT, 4 }, { KEY_RIGHTALT, 8 } };
+            for (int i = 0; i < 4; i++)
+                if (code == MOD[i].code) { if (ev->value) g_mod |= MOD[i].bit; else g_mod &= ~MOD[i].bit; }
+            if (code == KEY_T && ev->value == 1 && (g_mod & 3) && (g_mod & 12)) {
+                int fd = open(TERM_REQUEST, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+                if (fd >= 0) close(fd);
+                return;
+            }
+            p = g_map[code];
+        }
         if (p <= 0) return;
+        if (g_mod && ev->value && code < BTN_MISC) return;    /* Ctrl+A is not A */
         if (p >= PANEL_KNOB_FIRST) {                    /* knobs: press and repeat */
             if (ev->value == 1 || ev->value == 2) knob_step(p, ev->value == 1);
-        } else if (ev->value == 0 || ev->value == 1) {
+        } else if (ev->value == 1 || (ev->value == 0 && g_down[code])) {
+            g_down[code] = (uint8_t)ev->value;
             panel_send(p, ev->value);                   /* buttons: hold as long as the key */
         }
     } else if (ev->type == EV_REL && (ev->code == REL_WHEEL || ev->code == REL_HWHEEL)) {
@@ -215,17 +265,31 @@ int cmd_usbkeys(int argc, char **argv)
     map_load();
     int in = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     if (in >= 0) inotify_add_watch(in, "/dev/input", IN_CREATE | IN_DELETE | IN_ATTRIB);
+    mkdir(USBKEYS_DIR, 0755);
+    int raw = in >= 0 ? inotify_add_watch(in, USBKEYS_DIR, IN_MOVED_TO | IN_DELETE) : -1;
+    raw_check();
     scan();
     for (;;) {
         struct pollfd pf[MAX_DEV + 1];
         int n = 0;
         for (int i = 0; i < g_ndev; i++) { pf[n].fd = g_dev[i].fd; pf[n].events = POLLIN; pf[n].revents = 0; n++; }
         pf[n].fd = in; pf[n].events = POLLIN; pf[n].revents = 0;
-        /* without inotify: look again every 5 s */
-        if (poll(pf, n + 1, in >= 0 ? -1 : 5000) < 0 && errno != EINTR) return 1;
-        if (in < 0 || (pf[n].revents & POLLIN)) {
-            char buf[1024];
-            while (in >= 0 && read(in, buf, sizeof buf) > 0) {}
+        /* without inotify: look again every 5 s; a Terminal that was killed
+         * leaves its file: look whether it still runs */
+        if (poll(pf, n + 1, g_raw ? 1000 : in >= 0 ? -1 : 5000) < 0 && errno != EINTR) return 1;
+        int dev = in < 0;
+        if (pf[n].revents & POLLIN) {
+            char buf[1024] __attribute__((aligned(__alignof__(struct inotify_event))));
+            ssize_t k;
+            while ((k = read(in, buf, sizeof buf)) > 0)
+                for (ssize_t o = 0; o + (ssize_t)sizeof(struct inotify_event) <= k; ) {
+                    const struct inotify_event *e = (const void *)(buf + o);
+                    if (e->wd != raw) dev = 1;
+                    o += (ssize_t)(sizeof *e + e->len);
+                }
+        }
+        raw_check();
+        if (dev) {
             usleep(200000);                              /* let mdev set the node up */
             scan();
         }
@@ -239,7 +303,7 @@ int cmd_usbkeys(int argc, char **argv)
                 drop(i);
                 continue;
             }
-            for (size_t k = 0; k < (size_t)r / sizeof ev[0]; k++) handle(&ev[k]);
+            for (size_t k = 0; k < (size_t)r / sizeof ev[0] && !g_raw; k++) handle(&ev[k]);
         }
     }
 }

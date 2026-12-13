@@ -53,11 +53,15 @@ void fb_close(fb_t *fb)
 
 /* back buffer = colours as the panel shows them; the panel swaps red and
  * blue (panel_rb_swap), so the framebuffer gets them swapped */
-void fb_flush(fb_t *fb)
+void fb_flush(fb_t *fb) { fb_flush_rows(fb, 0, fb->h); }
+
+void fb_flush_rows(fb_t *fb, int y0, int h)
 {
     int sw = panel_rb_swap();
     int rs = sw ? 0 : 16, bs = sw ? 16 : 0;       /* where red / blue come from */
-    for (int y = 0; y < fb->h; y++) {
+    if (y0 < 0) { h += y0; y0 = 0; }
+    if (y0 + h > fb->h) h = fb->h - y0;
+    for (int y = y0; y < y0 + h; y++) {
         const uint32_t *s = fb->back + (size_t)y * fb->w;
         uint8_t *d = fb->mem + (size_t)y * fb->stride;
         switch (fb->bpp) {

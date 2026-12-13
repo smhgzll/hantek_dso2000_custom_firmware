@@ -28,6 +28,9 @@ SSH=1
 WEB=1
 #WEB_PASSWORD=
 #WEB_PORT=80
+# The web page's Terminal tab is a root shell, as SSH is. It is there when SSH
+# with a password is (SSH=1, no SSH_PASSWORD=0). 0: never, 1: always.
+#WEB_TERMINAL=0
 # HTTPS: the same page over an encrypted connection, https://<scope address>/
 # (needs WEB=1). The scope makes its own certificate, so browsers warn: compare
 # the SHA-256 they show with the one in the dsomod menu > Network. To use your

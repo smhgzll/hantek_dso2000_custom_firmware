@@ -21,6 +21,11 @@
 #define USB_ROOT      "/mnt/udisk"
 #define MENU_REQUEST  "/tmp/dsomod_menu_request"   /* watcher opens the menu (native.c) */
 #define LA_REQUEST    "/tmp/dsomod_la_request"     /* watcher opens "dsomod la screen" */
+#define TERM_REQUEST  "/tmp/dsomod_term_request"   /* watcher opens "dsomod term" (usbkeys.c: Ctrl+Alt+T) */
+/* while the process whose number is in this file lives, USB keyboards are its
+ * own: usbkeys.c lets them go and presses no panel keys (term_ui.c) */
+#define USBKEYS_DIR   "/tmp/dsomod-usbkeys"
+#define USBKEYS_RAW   USBKEYS_DIR "/raw"
 #define FONT_W        8     /* font8x16.h glyph size */
 #define FONT_H        16
 
@@ -54,6 +59,7 @@ typedef struct {
 int  fb_open(fb_t *fb, const char *dev);
 void fb_close(fb_t *fb);
 void fb_flush(fb_t *fb);
+void fb_flush_rows(fb_t *fb, int y, int h);      /* only these rows */
 void fb_fill(fb_t *fb, int x, int y, int w, int h, uint32_t rgb);
 void fb_rect(fb_t *fb, int x, int y, int w, int h, uint32_t rgb);
 int  fb_text(fb_t *fb, int x, int y, const char *s, uint32_t rgb, int scale);
@@ -75,6 +81,7 @@ int  input_wait(input_t *in, int timeout_ms, int *raw);
 int  input_raw(input_t *in, int timeout_ms, int *type, int *code, int *value);
 void input_grab(input_t *in, int on);
 int  input_is_knob(const input_t *in, int code);   /* for the last input_raw() event */
+int  input_panel_action(input_t *in, int code);    /* K_* of a front panel key (PANEL_*) */
 void input_settle(input_t *in, int max_ms);        /* wait for all keys up, flush */
 
 /* ------------------------------------------------------------------ oc.c */
@@ -256,6 +263,11 @@ int  cmd_cal(int argc, char **argv);       /* channel calibration, read only (do
 /* ------------------------------------------------------------------ calcheck.c */
 int  cal_check(int argc, char **argv);    /* dsomod cal check: against a reference, writes nothing */
 int  cal_resp(int argc, char **argv);     /* dsomod cal resp: frequency response, external generator */
+
+/* ------------------------------------------------------------------ term_ui.c */
+int  cmd_term(int argc, char **argv);      /* a shell on the screen (docs/TERMINAL.md) */
+int  cmd_top(int argc, char **argv);       /* top.c: the processes */
+int  cmd_fetch(int argc, char **argv);     /* fetch.c: the mark and what this scope is */
 
 /* ------------------------------------------------------------------ ntp.c */
 int  cmd_ntp(int argc, char **argv);

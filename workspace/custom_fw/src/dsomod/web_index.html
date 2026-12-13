@@ -217,6 +217,19 @@ select.win{flex:1;min-width:0}
 #slog .c{color:var(--acc)}#slog .a{color:var(--text)}#slog .e{color:var(--err)}#slog .m{color:var(--dim)}
 #slog a{color:#7ab8ff}
 .sform{display:flex;gap:6px;margin-top:8px;position:relative}
+/* Terminal (web_font.css goes in here: JetBrains Mono, as on the scope's own Terminal screen) */
+@TERM_FONT@
+#term .card h2{flex-wrap:wrap}
+#tmstate{color:var(--dim);font-weight:400;font-size:12px}
+#tmbox{position:relative;overflow-x:hidden;overflow-y:scroll;scrollbar-color:#39424e transparent;background:#0b0f14;color:#d8dee9;border:1px solid var(--line);border-radius:6px;padding:6px 8px;height:calc(100vh - 240px);height:calc(round(down,100vh - 254px,18px) + 14px);min-height:212px;
+  font:14px/18px dsomono,"JetBrains Mono",ui-monospace,"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;font-variant-ligatures:none;cursor:text}
+#tmbox.foc{border-color:var(--acc)}
+#tmhist div,#tmscr div.l{white-space:pre;height:18px;overflow:hidden}
+#tmscr{position:relative}
+#tmcur{position:absolute;height:18px;background:var(--acc);opacity:.35;pointer-events:none}
+#tmbox.foc #tmcur{opacity:.75;mix-blend-mode:screen}
+#tmin{position:absolute;width:1px;height:18px;padding:0;border:0;margin:0;opacity:0;resize:none;outline:none;overflow:hidden;font:inherit}
+#tmm{position:absolute;visibility:hidden;white-space:pre}
 #sin{flex:1;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:14px ui-monospace,Consolas,monospace}
 #sug{position:absolute;left:0;bottom:100%;margin-bottom:4px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;max-height:260px;overflow:auto;display:none;z-index:5;min-width:320px;font:13px ui-monospace,Consolas,monospace}
 #sug div{padding:4px 10px;cursor:pointer}
@@ -246,7 +259,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
 .pwform .btn{align-self:flex-start}
 @media (max-width:1100px){.work{grid-template-columns:1fr}.pane{max-height:none}.scpi{grid-template-columns:1fr}
  .inst{grid-template-columns:minmax(0,1fr) clamp(34px,7vw,62px)}.cwrap{grid-column:1/-1;width:100%;max-width:620px;margin:14px auto 0}}
-@media (max-width:700px){.inst{padding:8px 8px 12px;gap:0 6px;border-radius:14px}.lcdbox{border-width:5px}.fcol{margin:43px 0 5px}#fps{display:none}.mcols{grid-template-columns:1fr}.cpan .kb{font-size:calc(var(--u)*1.6)}.cols{grid-template-columns:1fr}nav{margin-left:0;flex-wrap:wrap}nav button{padding:6px 10px}}
+@media (max-width:700px){#tmbox{height:calc(100vh - 290px);height:calc(round(down,100vh - 304px,18px) + 14px)}.inst{padding:8px 8px 12px;gap:0 6px;border-radius:14px}.lcdbox{border-width:5px}.fcol{margin:43px 0 5px}#fps{display:none}.mcols{grid-template-columns:1fr}.cpan .kb{font-size:calc(var(--u)*1.6)}.cols{grid-template-columns:1fr}nav{margin-left:0;flex-wrap:wrap}nav button{padding:6px 10px}}
 </style>
 </head>
 <body>
@@ -263,6 +276,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
     <button data-tab="arb" id="arbtab">Arb</button>
     <button data-tab="la">Logic</button>
     <button data-tab="scpi">SCPI</button>
+    <button data-tab="term">Terminal</button>
     <button data-tab="colors">Colors</button>
     <button data-tab="info">Info</button>
   </nav>
@@ -700,6 +714,24 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
  </div>
 </section>
 
+<section id="term">
+  <div class="card">
+    <h2>Terminal<span id="tmstate"></span><span class="sp"></span>
+      <button class="btn sm" data-tk="&#3;" title="Ends the program that runs">Ctrl+C</button>
+      <button class="btn sm" data-tk="&#27;">Esc</button>
+      <button class="btn sm" data-tk="&#9;" title="Completes a name">Tab</button>
+      <button class="btn sm" data-tc="A" title="The command before">&uarr;</button>
+      <button class="btn sm" data-tc="B">&darr;</button>
+      <button class="btn sm" id="tmtop" title="dsomod top: the programs that run on the scope (q: quit)">Tasks</button>
+      <button class="btn sm" id="tmsave" title="Save what the terminal showed as a text file">Save</button>
+      <button class="btn sm" id="tmopen">Open</button></h2>
+    <div id="tmbox"><span id="tmm"></span><div id="tmhist"></div><div id="tmscr"><div id="tmcur" hidden></div><textarea id="tmin" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Terminal input"></textarea></div></div>
+    <p class="note">A root shell on the scope, the same as <kbd>ssh admin@<span class="ipv">scope</span></kbd>; the scope goes on measuring.
+      Copy: mark the text, then <kbd>Ctrl+C</kbd>. Paste: <kbd>Ctrl+V</kbd>. <kbd>exit</kbd> or <kbd>Ctrl+D</kbd> closes it, and so does leaving this page
+      (the browser keeps <kbd>Ctrl+W</kbd>, <kbd>Ctrl+T</kbd> and <kbd>Ctrl+N</kbd> for itself). A shell on the scope's own screen: <kbd>Ctrl+Alt+T</kbd> on a USB keyboard.</p>
+  </div>
+</section>
+
 <section id="colors">
   <div class="cols">
     <div class="card"><h2>Display colors</h2>
@@ -724,7 +756,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
         <kbd>authorized_keys</kbd> on the USB stick next to <kbd>dsomod_wifi.txt</kbd>.
         SCPI from the shell: <kbd>dsomod scpi '*IDN?'</kbd>; from a PC: TCP port 5025
         (<kbd>TCPIP::<span class="ipv">scope</span>::5025::SOCKET</kbd>, no password).</p>
-      <p class="note">Monitor / kiosk: open <kbd><span class="ipv">scope</span>/?view</kbd> (add <kbd>&amp;values</kbd>
+      <p class="note">Monitor / kiosk: open <kbd><span class="ipv" data-port="1">scope</span>/?view</kbd> (add <kbd>&amp;values</kbd>
         for the measurement strip); a click makes it full screen.</p>
     </div>
     <div class="card"><h2>Clock</h2><table class="t" id="cktab"></table>
@@ -2065,7 +2097,7 @@ async function loadStatus() {
       if (scpiOK) { pollRun(); if (pane === "set") refreshSet(true); if (pane === "gen") refreshGen(true); }
     }
     const ip = (n.IP || "").split("/")[0];
-    $$(".ipv").forEach(e => e.textContent = ip || location.host);
+    $$(".ipv").forEach(e => e.textContent = ip || (e.dataset.port ? location.host : location.hostname));
     const rows = [
       ["Model", (s.model || "-") + (s.serial ? ", serial " + s.serial : "")],
       ["Scope app", s.phoenix ? "running" : "stopped (dsomod menu open?)"],
@@ -3434,6 +3466,70 @@ function dsptCsv(r) {                                              /* frequency,
   return o;
 }
 
+/* ------------------------------------------------ Terminal: rows and keys
+ * A row comes as [text, style, text, style, ...] (term_web.c); style holds
+ * vt.h's attributes, the colours above them. */
+const TMPAL = ["#1c222b", "#e5534b", "#57ab5a", "#d9a62e", "#539bf5", "#b083f0", "#39c5cf", "#c0c8d2",
+  "#768390", "#ff938a", "#8ddb8c", "#f2cc60", "#96d0ff", "#dcbdfb", "#76e3ea", "#ffffff"];
+function tmColor(i) {
+  if (i < 16) return TMPAL[i];
+  const h = v => (v < 16 ? "0" : "") + v.toString(16);
+  if (i >= 232) { const g = h(8 + (i - 232) * 10); return "#" + g + g + g; }
+  const L = [0, 95, 135, 175, 215, 255]; i -= 16;
+  return "#" + h(L[Math.floor(i / 36)]) + h(L[Math.floor(i / 6) % 6]) + h(L[i % 6]);
+}
+function tmCss(s) {
+  const bold = s & 1, o = [];
+  let fg = s & 128 ? s >> 9 & 255 : -1, bg = s & 256 ? s >> 17 & 255 : -1;
+  if (bold && fg >= 0 && fg < 8) fg += 8;
+  /* black on the terminal's own black: the grey next to it */
+  let f = fg < 0 ? (bold ? "#ffffff" : "#d8dee9") : fg === 0 && bg < 0 && !(s & 16) ? TMPAL[8] : tmColor(fg), b = bg < 0 ? "" : tmColor(bg);
+  if (s & 16) { const t = f; f = b || "#0b0f14"; b = t; }
+  if (s & 32) f = b || "#0b0f14";
+  o.push("color:" + f);
+  if (b) o.push("background:" + b);
+  if (s & 2) o.push("opacity:.6");
+  if (s & 4) o.push("font-style:italic");
+  if (s & 8 || s & 64) o.push("text-decoration:" + (s & 8 ? "underline" : "") + (s & 72 ? " " : "") + (s & 64 ? "line-through" : ""));
+  return o.join(";");
+}
+function tmHtml(row) {
+  let o = "";
+  for (let i = 0; i + 1 < row.length; i += 2) {
+    const t = String(row[i]).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+    o += row[i + 1] ? '<span style="' + tmCss(row[i + 1]) + '">' + t + "</span>" : t;
+  }
+  return o;
+}
+const tmText = row => row.filter((v, i) => i % 2 === 0).join("");
+/* a keydown event: what the program gets, or null: the browser's own (letters
+ * arrive as input events, so every layout and dead key works) */
+function tmKey(e, app) {
+  const m = 1 + (e.shiftKey ? 1 : 0) + (e.altKey ? 2 : 0) + (e.ctrlKey ? 4 : 0), k = e.key;
+  const cur = { ArrowUp: "A", ArrowDown: "B", ArrowRight: "C", ArrowLeft: "D", Home: "H", End: "F" }[k];
+  if (e.metaKey) return null;
+  if (cur) return m > 1 ? "\x1b[1;" + m + cur : (app ? "\x1bO" : "\x1b[") + cur;
+  const f = { F1: "P", F2: "Q", F3: "R", F4: "S" }[k];
+  if (f) return m > 1 ? "\x1b[1;" + m + f : "\x1bO" + f;
+  const n = { Insert: 2, Delete: 3, PageUp: 5, PageDown: 6, F5: 15, F6: 17, F7: 18, F8: 19, F9: 20, F10: 21, F11: 23, F12: 24 }[k];
+  if (n) return "\x1b[" + n + (m > 1 ? ";" + m : "") + "~";
+  if (k === "Enter") return (e.altKey ? "\x1b" : "") + "\r";
+  if (k === "Backspace") return e.ctrlKey ? "\b" : (e.altKey ? "\x1b" : "") + "\x7f";
+  if (k === "Escape") return "\x1b";
+  if (k === "Tab") return e.ctrlKey ? null : e.shiftKey ? "\x1b[Z" : "\t";
+  if (k.length !== 1) return null;
+  if (e.ctrlKey && !e.altKey) {
+    const c = k.toLowerCase().charCodeAt(0);
+    if (c >= 97 && c <= 122) return String.fromCharCode(c & 31);
+    if (k === " " || k === "@") return "\0";
+    if (k === "/") return "\x1f";
+    if (c >= 91 && c <= 95) return String.fromCharCode(c & 31);
+    return null;
+  }
+  if (e.altKey && !e.ctrlKey && c7(k)) return "\x1b" + k;       /* Ctrl+Alt is AltGr on Windows */
+  return null;
+}
+const c7 = k => k.charCodeAt(0) < 128;
 /* ana:pure end */
 
 /* ---------------------------------------------------------------- analyzer */
@@ -5424,6 +5520,146 @@ lgChips(); lgAxes(); lgTable(); lgInfo();
 $$("nav button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "log") setTimeout(() => { lgAxes(); lgTable(); lgDraw(); }, 0); }));
 window.addEventListener("resize", () => { if ($("#log").classList.contains("act")) lgDraw(); });
 setInterval(() => { if (LG.on && !document.hidden && $("#log").classList.contains("act")) lgDraw(); }, 1000);
+
+/* ------------------------------------------------------------ Terminal tab
+ * POST /api/term answers as long as the terminal is open, one JSON object per
+ * line (term_web.c, docs/WEB_API.md); what is typed goes to /api/term/in, one
+ * request at a time, so that nothing overtakes. */
+const TM = { id: "", run: null, cols: 0, rows: 0, app: 0, q: "", busy: false, cw: 8.4, hist: [], lines: [], title: "", msg: "" };
+const tmbox = $("#tmbox"), tmin = $("#tmin"), tmscr = $("#tmscr"), tmhist = $("#tmhist"), tmcur = $("#tmcur");
+function tmState() {
+  $("#tmstate").textContent = TM.id ? TM.cols + " × " + TM.rows + (TM.title ? " · " + TM.title : "") : TM.msg;
+  $("#tmopen").textContent = TM.run ? "Close" : "Open";
+}
+function tmSize() {
+  $("#tmm").textContent = "M".repeat(50);
+  const w = $("#tmm").getBoundingClientRect().width / 50;
+  if (w > 2) TM.cw = w;
+  return [Math.max(20, Math.min(200, Math.floor((tmbox.clientWidth - 16) / TM.cw))), Math.max(5, Math.min(80, Math.floor((tmbox.clientHeight - 12) / 18)))];
+}
+function tmShow(o) {
+  const down = tmbox.scrollHeight - tmbox.scrollTop - tmbox.clientHeight < 30;
+  if (o.s) {
+    TM.cols = o.s[0]; TM.rows = o.s[1];
+    while (TM.lines.length > TM.rows) { TM.lines.pop().el.remove(); }
+    while (TM.lines.length < TM.rows) { const el = document.createElement("div"); el.className = "l"; tmscr.insertBefore(el, tmcur); TM.lines.push({ el, text: "" }); }
+    tmState();
+  }
+  if (o.h) {
+    const f = document.createDocumentFragment();
+    for (const r of o.h) { const d = document.createElement("div"); d.innerHTML = tmHtml(r); f.append(d); TM.hist.push(tmText(r)); }
+    tmhist.append(f);
+    while (TM.hist.length > 3000) { TM.hist.shift(); tmhist.firstChild.remove(); }
+  }
+  for (const [y, r] of o.r || []) if (TM.lines[y]) { TM.lines[y].el.innerHTML = tmHtml(r); TM.lines[y].text = tmText(r); }
+  if (o.c) {
+    const x = o.c[0] * TM.cw + "px", y = o.c[1] * 18 + "px";
+    tmcur.hidden = !o.c[2]; tmcur.style.left = tmin.style.left = x; tmcur.style.top = tmin.style.top = y; tmcur.style.width = TM.cw + "px";
+  }
+  if ("k" in o) TM.app = o.k;
+  if ("t" in o) { TM.title = o.t; tmState(); }
+  if (down) tmbox.scrollTop = tmbox.scrollHeight;
+}
+function tmLine(t) { tmShow({ h: [[t, 2]] }); tmbox.scrollTop = tmbox.scrollHeight; }
+async function tmOpen() {
+  if (TM.run) return;
+  await Promise.race([document.fonts.load("14px dsomono"), sleep(1500)]).catch(() => {});      /* the columns are counted with it */
+  if (TM.run) return;
+  const run = TM.run = new AbortController();
+  /* what the last one showed moves up */
+  for (let n = TM.lines.length; n && !TM.lines[n - 1].text; n--) { TM.lines.pop().el.remove(); }
+  for (const l of TM.lines) { const d = document.createElement("div"); d.innerHTML = l.el.innerHTML; tmhist.append(d); TM.hist.push(l.text); l.el.remove(); }
+  TM.lines = []; TM.q = ""; TM.title = ""; TM.msg = "opening"; tmcur.hidden = true;
+  tmState();
+  let why = "the connection to the scope was lost";
+  try {
+    const [c, r] = tmSize();
+    const res = await fetch("/api/term", { method: "POST", headers: { "X-DSO": "1", "Content-Type": "application/x-www-form-urlencoded" }, body: "cols=" + c + "&rows=" + r, signal: run.signal });
+    if (authGone(res)) throw new Error("login changed");
+    if (!res.ok) throw new Error((await res.text()).trim() || "HTTP " + res.status);
+    const rd = res.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let n;
+      while ((n = buf.indexOf("\n")) >= 0) {
+        const o = JSON.parse(buf.slice(0, n));
+        buf = buf.slice(n + 1);
+        if (o.id) { TM.id = o.id; tmState(); continue; }
+        if ("x" in o) { why = o.x < 0 ? "closed by the scope" : "closed" + (o.x ? " (exit " + o.x + ")" : ""); continue; }
+        tmShow(o);
+      }
+    }
+  } catch (e) { why = run.signal.aborted ? "closed" : e.message; }
+  TM.run = null; TM.id = ""; TM.q = ""; TM.app = 0; TM.msg = ""; tmcur.hidden = true;
+  tmLine("[" + why + (/^closed/.test(why) ? "; Enter or Open: a new one" : "") + "]");
+  tmState();
+}
+async function tmSend(t) {                         /* in order, joined while a request is on its way */
+  if (!TM.id) return;
+  TM.q += t;
+  if (TM.busy) return;
+  TM.busy = true;
+  while (TM.q && TM.id) {
+    let part = TM.q.slice(0, 2000);
+    if (/[\ud800-\udbff]$/.test(part)) part = part.slice(0, -1);
+    const r = await fetch("/api/term/in?id=" + TM.id, { method: "POST", headers: { "X-DSO": "1", "Content-Type": "application/octet-stream" }, body: new TextEncoder().encode(part) }).catch(() => null);
+    if (r && r.ok) TM.q = TM.q.slice(part.length);
+    else if (r && r.status === 503) await sleep(60);    /* the shell does not read now */
+    else break;
+  }
+  TM.busy = false;
+}
+function tmType(t) { tmbox.scrollTop = tmbox.scrollHeight; tmSend(t); }
+tmin.addEventListener("keydown", e => {
+  if (e.isComposing) return;
+  if (!TM.run) { if (e.key === "Enter") { e.preventDefault(); tmOpen(); } return; }
+  if (e.shiftKey && (e.key === "PageUp" || e.key === "PageDown")) { e.preventDefault(); tmbox.scrollTop += (e.key === "PageUp" ? -1 : 1) * (tmbox.clientHeight - 36); return; }
+  if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "c" && String(getSelection())) return;      /* copies */
+  if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "v") return;                                /* pastes */
+  const t = tmKey(e, TM.app);
+  if (t === null) return;
+  e.preventDefault();
+  tmType(t);
+});
+const tmTake = () => { const t = tmin.value.replace(/\r?\n/g, "\r"); tmin.value = ""; if (t) tmType(t); };
+tmin.addEventListener("input", e => { if (!e.isComposing) tmTake(); });
+tmin.addEventListener("compositionend", tmTake);
+tmin.addEventListener("focus", () => tmbox.classList.add("foc"));
+tmin.addEventListener("blur", () => tmbox.classList.remove("foc"));
+tmbox.addEventListener("mouseup", () => { if (!String(getSelection())) tmin.focus({ preventScroll: true }); });
+$$("[data-tk],[data-tc]").forEach(b => {
+  b.addEventListener("mousedown", e => e.preventDefault());          /* the terminal keeps the focus */
+  b.addEventListener("click", () => { tmType(b.dataset.tk || (TM.app ? "\x1bO" : "\x1b[") + b.dataset.tc); tmin.focus({ preventScroll: true }); });
+});
+$("#tmopen").addEventListener("click", () => { if (TM.run) TM.run.abort(); else tmOpen(); tmin.focus({ preventScroll: true }); });
+$("#tmtop").addEventListener("click", async () => {
+  if (!TM.run) { tmOpen(); for (let i = 0; i < 40 && !TM.rows; i++) await sleep(100); await sleep(400); }
+  tmType("dsomod top\r"); tmin.focus({ preventScroll: true });
+});
+$("#tmsave").addEventListener("click", () => {
+  const t = TM.hist.concat(TM.lines.map(l => l.text)).join("\n").replace(/\s+$/, "") + "\n", a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([t], { type: "text/plain" }));
+  a.download = "terminal.txt"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+let tmRz;
+window.addEventListener("resize", () => {
+  clearTimeout(tmRz);
+  tmRz = setTimeout(() => {
+    if (!TM.id || !$("#term").classList.contains("act")) return;
+    const [c, r] = tmSize();
+    if (c !== TM.cols || r !== TM.rows) fetch("/api/term/in?id=" + TM.id + "&size=" + c + "x" + r, { method: "POST", headers: { "X-DSO": "1" } }).catch(() => {});
+  }, 250);
+});
+/* the scope ends a terminal it has not heard of for 150 s */
+setInterval(() => { if (TM.id) fetch("/api/term/in?id=" + TM.id, { method: "POST", headers: { "X-DSO": "1" } }).catch(() => {}); }, 25000);
+window.addEventListener("beforeunload", ev => { if (TM.id && TM.lines.length) { ev.preventDefault(); ev.returnValue = ""; } });   /* Ctrl+W is close to Ctrl+E */
+$$("nav button").forEach(b => b.addEventListener("click", () => {
+  if (b.dataset.tab !== "term") return;
+  setTimeout(() => { if (!TM.run) tmOpen(); else window.dispatchEvent(new Event("resize")); tmin.focus({ preventScroll: true }); }, 0);
+}));
 </script>
 </body>
 </html>

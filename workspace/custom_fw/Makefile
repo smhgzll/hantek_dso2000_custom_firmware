@@ -148,6 +148,21 @@ test-keys:
 	cc -O2 -Wall -Wextra -o build/keys_test tests/keys/keys_test.c
 	build/keys_test
 
+# the Terminal (docs/TERMINAL.md): the engine, the keyboard layouts, a real shell and
+# a web session; the same random output in tmux (if it is installed); the scope's
+# whole Terminal screen; the keyboard hand-over of usbkeys; dsomod top
+test-term:
+	mkdir -p build/test-term
+	cc -O2 -Wall -Wextra -DTERM_IDLE_MS=2000 -Isrc/dsomod -o build/test-term/term_test tests/term/term_test.c src/dsomod/pty.c src/dsomod/term_web.c
+	build/test-term/term_test
+	python3 -I tests/term/vt_compare.py build/test-term/term_test
+	cc -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -DDSOMOD_VERSION='"test"' -DTEST_DIR='"$(CURDIR)/build/test-term/screen"' -DUI_THEME_ROOT='"$(CURDIR)/build/test-term/screen"' -Isrc/dsomod -o build/test-term/screen_test tests/term/screen_test.c $(addprefix src/dsomod/,vt.c kbmap.c pty.c fb.c uitheme.c conf.c splash.c brand.c)
+	build/test-term/screen_test
+	cc -O2 -Wall -Wextra -Wno-unused-parameter -DTEST_DIR='"$(CURDIR)/build/test-term"' -Isrc/dsomod -o build/test-term/usbkeys_test tests/term/usbkeys_test.c
+	build/test-term/usbkeys_test
+	cc -O2 -Wall -Wextra -Wno-unused-parameter -DTEST_DIR='"$(CURDIR)/build/test-term/top"' -Isrc/dsomod -o build/test-term/top_test tests/term/top_test.c src/dsomod/vt.c
+	build/test-term/top_test
+
 test-trig:
 	mkdir -p build
 	cc -O2 -Wall -Wextra -o build/tlevel_test tests/trig/tlevel_test.c -lm
@@ -244,4 +259,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-trig test-meas test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-meas test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand plugins plugin-sign test-plugins emu shell clean

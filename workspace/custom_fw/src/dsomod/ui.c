@@ -2,6 +2,7 @@
 #include "dsomod.h"
 #include "ui.h"
 #include "brand.h"
+#include "term.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -1120,16 +1121,24 @@ int cmd_menu(int argc, char **argv)
     while (!g_quit) {
         int boot = always || (g_need_reboot && !never);
         item_t it[] = {
-            { "Tools" }, { "Network" }, { "System info" }, { "Overclock" }, { "Exit" },
+            { "Tools" }, { "Network" }, { "Terminal" }, { "System info" }, { "Overclock" }, { "Exit" },
         };
-        snprintf(it[4].value, sizeof it[4].value, no_stop ? "" : boot ? "reboot" : "to the scope");
-        it[4].vcolor = C_DIM;
-        int r = list(&u, "dsomod", it, 5, &sel, NULL, NULL, NULL, 0);
+        snprintf(it[2].value, sizeof it[2].value, term_keyboard() ? "" : "needs a USB keyboard");
+        snprintf(it[5].value, sizeof it[5].value, no_stop ? "" : boot ? "reboot" : "to the scope");
+        it[2].vcolor = it[5].vcolor = C_DIM;
+        int r = list(&u, "dsomod", it, 6, &sel, NULL, NULL, NULL, 0);
         if (r == 0) screen_tools(&u);
         else if (r == 1) screen_network(&u);
-        else if (r == 2) screen_info(&u);
-        else if (r == 3) screen_overclock(&u);   /* not the first row: the one risky entry */
-        else if (r == 4 || r == -1) break;
+        else if (r == 2) {                       /* a shell; it reads the keyboards itself */
+            input_close(&u.in);
+            term_screen(&u);
+            input_open(&u.in, &u.cf);
+            input_grab(&u.in, 1);
+            input_settle(&u.in, 3000);
+        }
+        else if (r == 3) screen_info(&u);
+        else if (r == 4) screen_overclock(&u);   /* not the first row: the one risky entry */
+        else if (r == 5 || r == -1) break;
     }
     int boot = always || (g_need_reboot && !never);
     splash_draw(&u.fb, no_stop ? "" : !boot ? "Starting the oscilloscope\xe2\x80\xa6" : "Restarting\xe2\x80\xa6");
@@ -1253,6 +1262,9 @@ int cmd_watch(int argc, char **argv)
                 unlink(LA_REQUEST);
                 launch = 2; klog("logic analyzer asked for from phoenix");
             }
+            if (file_exists(TERM_REQUEST)) {  /* Ctrl+Alt+T on a USB keyboard (usbkeys.c) */
+                launch = 3; klog("terminal asked for from the keyboard");
+            }
             if (usb_trig && now - last_usb > 2000) {
                 last_usb = now;
                 if (file_exists(USB_ROOT "/dsomod_menu")) {
@@ -1268,10 +1280,12 @@ int cmd_watch(int argc, char **argv)
         if (p == 0) {
             oom_adj(0);                 /* the menu and the screen as any program */
             if (launch == 2) execl(self, "dsomod", "la", "screen", (char *)NULL);
+            else if (launch == 3) execl(self, "dsomod", "term", (char *)NULL);
             else execl(self, "dsomod", "menu", (char *)NULL);
             _exit(127);
         }
         if (p > 0) waitpid(p, NULL, 0);
+        unlink(TERM_REQUEST);           /* also one pressed while that screen was open */
     }
     return 0;
 }

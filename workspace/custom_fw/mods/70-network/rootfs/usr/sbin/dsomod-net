@@ -32,7 +32,7 @@ TICK=$RUN/tick
 USB=${DSOMOD_USB:-/mnt/udisk}
 SHARE=/usr/share/dsomod-net
 DEFAULT_DRIVERS="ath9k_htc rt2800usb rtl8xxxu mt7601u asix ax88179_178a r8152 cdc_ether"
-CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT SCPI_PORT NTP NTP_SERVER TIMEZONE MDNS USB_NET USB_NET_IP NET_ALLOW HTTPS HTTPS_PORT HTTPS_REDIRECT FIREWALL"
+CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT WEB_TERMINAL SCPI_PORT NTP NTP_SERVER TIMEZONE MDNS USB_NET USB_NET_IP NET_ALLOW HTTPS HTTPS_PORT HTTPS_REDIRECT FIREWALL"
 WEB_PASSWORD_FILE=$CONF_DIR/web_password
 mkdir -p "$RUN"
 
@@ -151,6 +151,9 @@ cmd_import() {
   webpw=$(iget WEB_PASSWORD)
   webport=$(iopt WEB_PORT)
   case "$webport" in ''|*[!0-9]*) [ -n "$webport" ] && [ -z "$err" ] && err="WEB_PORT must be a number"; webport="" ;; esac
+  # the web page's Terminal tab, a root shell: without this line as SSH with a password
+  webterm=$(iopt WEB_TERMINAL)
+  case "$webterm" in ''|0|1) ;; *) [ -z "$err" ] && err="WEB_TERMINAL must be 0 or 1" ;; esac
   scpiport=$(iopt SCPI_PORT)
   case "$scpiport" in ''|*[!0-9]*) [ -n "$scpiport" ] && [ -z "$err" ] && err="SCPI_PORT must be a number (0 = off)"; scpiport="" ;; esac
   # no USB_NET / USB_NET_IP line: keep what is set (dsomod menu > Tools > Back USB port)
@@ -238,6 +241,7 @@ cmd_import() {
       echo "SSH=$ssh"
       echo "WEB=$web"
       [ -n "$webport" ] && echo "WEB_PORT=$webport"
+      [ -n "$webterm" ] && echo "WEB_TERMINAL=$webterm"
       [ -n "$scpiport" ] && echo "SCPI_PORT=$scpiport"
       echo "MDNS=$mdns"
       echo "USB_NET=$usbnet"
@@ -468,6 +472,11 @@ web_check() {
     set -- "$@" -t "${C_HTTPS_PORT:-443}"; hs=", HTTPS on ${C_HTTPS_PORT:-443}"
     [ "${C_HTTPS_REDIRECT:-0}" = 1 ] && { set -- "$@" -r; hs="$hs (port ${C_WEB_PORT:-80} sends browsers there)"; }
   fi
+  # the Terminal tab is a root shell behind the same login as SSH: as SSH with a
+  # password, unless WEB_TERMINAL says otherwise
+  wt=${C_WEB_TERMINAL:-}
+  [ -z "$wt" ] && [ "${C_SSH:-1}" = 1 ] && [ "${C_SSH_PASSWORD:-1}" = 1 ] && wt=1
+  [ "$wt" = 1 ] && { set -- "$@" -x; hs="$hs, with the terminal"; }
   rm -f "$RUN/https_sha256"; WEB_START=$NPASS
   /usr/bin/dsomod web "$@" >> "$LOG" 2>&1 &
   echo $! > "$RUN/web.pid"

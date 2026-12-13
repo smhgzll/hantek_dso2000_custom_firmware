@@ -1,6 +1,6 @@
 /* web.c - the scope in a browser: live screen, front panel, display colours.
  *
- *   dsomod web [-p PORT] [-s SCPI_PORT] [-t HTTPS_PORT [-r]] [-P PIDFILE]
+ *   dsomod web [-p PORT] [-s SCPI_PORT] [-t HTTPS_PORT [-r]] [-x] [-P PIDFILE]
  *   dsomod web --cert [--new]
  *
  * Started by dsomod-net (mod 70-network) once the scope has an address, so it
@@ -40,6 +40,11 @@
  * Spectrum: GET /api/spec (spec_json: settings, keys, last results), POST
  *         /api/spec (key=KEY&value=VALUE: spec_post, in a child: it may start
  *         the job), GET /api/spec/trace (the job's trace file, "DSPT").
+ * Terminal: -x: POST /api/term (cols=C&rows=R) starts a root shell; its
+ *         answer stays open and carries the screen (term_web.c, a child
+ *         process; at most MAX_TERM). POST /api/term/in?id=ID sends what was
+ *         typed (the body), &size=CxR the new size, nothing: still there.
+ *         dsomod-net gives -x when SSH with a password is on (WEB_TERMINAL).
  * SCPI over TCP: port 5025 (-s, 0 = off), the raw socket protocol of LAN
  *         instruments (VISA "TCPIP::<ip>::5025::SOCKET"): commands end in
  *         '\n', every non-empty answer is sent back followed by '\n'. An
@@ -68,6 +73,7 @@
 #include "dsomod.h"
 #include "clock.h"
 #include "menud.h"
+#include "term.h"
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
@@ -101,6 +107,7 @@
 #define MAX_KIDS    8                 /* SCPI children at once (they queue in pscpi) */
 #define MAX_SCPI_TCP 8                /* port 5025 connections */
 #define SCPI_TCP_LINE 4096
+#define MAX_TERM 2                    /* Terminal tabs at once, each with a shell */
 #define REQ_MAX     16384             /* a request, headers and body (an Arb slot: 11 KB) */
 #define IDLE_MS     30000
 #define KNOB_GAP_MS 60                /* between a knob's steps: phoenix gets them all (pkey.c) */
@@ -419,6 +426,8 @@ static int g_default;                 /* g_password is WEB_DEFAULT_PASSWORD */
 static int g_ls = -1, g_sls = -1;     /* HTTP, SCPI TCP listeners */
 static pid_t g_kid[MAX_KIDS];
 static pid_t g_tkid[MAX_SCPI_TCP];
+static struct { pid_t pid; int ctl; char id[17]; } g_term[MAX_TERM];   /* term_web.c */
+static int g_term_on;                 /* -x */
 static int g_sport;                   /* SCPI TCP port listening, 0 = none */
 static int g_tls_ls = -1, g_tls_ctl = -1;   /* HTTPS listener, the TLS process's hand-over socket */
 static int g_tport, g_redirect;       /* HTTPS port (0 = off); -r: port 80 sends browsers there */
@@ -732,7 +741,7 @@ static void api_status(client_t *c)
         return;
     }
     sb_add(&s, ",\"serial\":"); sb_str(&s, ser);
-    sb_add(&s, ",\"default_password\":%s", g_default ? "true" : "false");
+    sb_add(&s, ",\"default_password\":%s,\"terminal\":%s", g_default ? "true" : "false", g_term_on ? "true" : "false");
     sb_add(&s, ",\"features\":[");
     for (int i = 0, k = 0; i < g_nfeatures; i++)
         if (feature_on(g_features[i].name)) { sb_add(&s, k++ ? "," : ""); sb_str(&s, g_features[i].name); }
@@ -1433,10 +1442,66 @@ static void in_child(client_t *c, void (*fn)(client_t *, char *), char *body)
     _exit(0);
 }
 
+/* the web page's Terminal tab */
+static void api_term_open(client_t *c, char *body)
+{
+    if (!g_term_on) {
+        reply_text(c, 403, "Forbidden", "the terminal is off: it follows SSH with a password, or WEB_TERMINAL=1 in dsomod_wifi.txt\n");
+        return;
+    }
+    char v[16] = "";
+    int cols = 80, rows = 24, slot = -1, sv[2];
+    if (form_get(body, "cols", v, sizeof v)) cols = atoi(v);
+    if (form_get(body, "rows", v, sizeof v)) rows = atoi(v);
+    for (int i = 0; i < MAX_TERM; i++) if (!g_term[i].pid) { slot = i; break; }
+    if (slot < 0) { reply_text(c, 409, "Conflict", "two terminals are open already: close one of them\n"); return; }
+    unsigned char r[8];
+    int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC), ok = fd >= 0 && read(fd, r, sizeof r) == (ssize_t)sizeof r;
+    if (fd >= 0) close(fd);
+    if (!ok || socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv)) { reply_text(c, 503, "Unavailable", "no socket pair\n"); return; }
+    char id[17];
+    for (int i = 0; i < 8; i++) snprintf(id + 2 * i, 3, "%02x", r[i]);
+    pid_t p = fork();
+    if (p < 0) { close(sv[0]); close(sv[1]); reply_text(c, 503, "Busy", "fork failed\n"); return; }
+    if (p == 0) {
+        child_setup(c->fd);
+        close(sv[0]);
+        for (int i = 0; i < MAX_TERM; i++) if (g_term[i].pid) close(g_term[i].ctl);
+        prctl(PR_SET_NAME, "dsomod-term");
+        term_web(c->fd, sv[1], cols, rows, id);
+    }
+    close(sv[1]);
+    g_term[slot].pid = p; g_term[slot].ctl = sv[0];
+    memcpy(g_term[slot].id, id, sizeof id);
+    c->handed = 1;                              /* the child answers, for as long as the terminal is open */
+}
+
+static void api_term_in(client_t *c, const char *query, const char *body, int blen)
+{
+    char id[32] = "", size[16] = "", m[REQ_MAX + 1];
+    int slot = -1, n, w = 0, h = 0;
+    if (query) { form_get(query, "id", id, sizeof id); form_get(query, "size", size, sizeof size); }
+    for (int i = 0; i < MAX_TERM; i++) if (g_term[i].pid && !strcmp(g_term[i].id, id)) slot = i;
+    if (slot < 0) { reply_text(c, 410, "Gone", "this terminal is closed\n"); return; }
+    if (size[0]) {
+        if (sscanf(size, "%dx%d", &w, &h) != 2) { reply_text(c, 400, "Bad Request", "size: COLSxROWS\n"); return; }
+        n = snprintf(m, sizeof m, "r%d %d", w, h);
+        if (send(g_term[slot].ctl, m, (size_t)n, MSG_DONTWAIT | MSG_NOSIGNAL) < 0) blen = -1;
+    }
+    if (blen >= 0 && (blen > 0 || !size[0])) {
+        m[0] = blen ? 'i' : 'p';
+        if (blen) memcpy(m + 1, body, (size_t)blen);
+        if (send(g_term[slot].ctl, m, (size_t)blen + 1, MSG_DONTWAIT | MSG_NOSIGNAL) < 0) blen = -1;
+    }
+    if (blen < 0) reply_text(c, 503, "Busy", "the terminal does not take input now: send it again\n");
+    else reply_text(c, 200, "OK", "ok\n");
+}
+
 static void kids_reap(void)
 {
     pid_t p;
     while ((p = waitpid(-1, NULL, WNOHANG)) > 0) {
+        for (int i = 0; i < MAX_TERM; i++) if (g_term[i].pid == p) { close(g_term[i].ctl); g_term[i].pid = 0; }
         for (int i = 0; i < MAX_KIDS; i++) if (g_kid[i] == p) g_kid[i] = 0;
         for (int i = 0; i < MAX_SCPI_TCP; i++) if (g_tkid[i] == p) g_tkid[i] = 0;
         if (p == g_tls_pid) {
@@ -2117,6 +2182,8 @@ static void handle(client_t *c, char *hend, int blen)
     else if (post && !strcmp(path, "/api/colors")) api_colors_set(c, body);
     else if (post && !strcmp(path, "/api/key")) api_key(c, body);
     else if (post && !strcmp(path, "/api/restart")) api_restart(c);
+    else if (post && !strcmp(path, "/api/term")) api_term_open(c, body);
+    else if (post && !strcmp(path, "/api/term/in")) api_term_in(c, query, body, blen);
     else if (post && !strcmp(path, "/api/password")) api_password(c, body);
     else if (post && !strcmp(path, "/api/scpi")) in_child(c, api_scpi, body);
     else if (post && !strcmp(path, "/api/scpi/batch")) in_child(c, api_scpi_batch, body);
@@ -2209,11 +2276,13 @@ int cmd_web(int argc, char **argv)
         else if (!strcmp(argv[i], "-s") && i + 1 < argc) sport = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-t") && i + 1 < argc) tport = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-r")) redir = 1;
+        else if (!strcmp(argv[i], "-x")) g_term_on = 1;
         else if (!strcmp(argv[i], "--cert")) cert = 1;
         else if (!strcmp(argv[i], "--new")) renew = 1;
         else if (!strcmp(argv[i], "-P") && i + 1 < argc) pidfile = argv[++i];
         else {
-            fprintf(stderr, "usage: dsomod web [-p PORT] [-s SCPI_PORT, 0 = off] [-t HTTPS_PORT, 0 = off [-r]] [-P PIDFILE]\n"
+            fprintf(stderr, "usage: dsomod web [-p PORT] [-s SCPI_PORT, 0 = off] [-t HTTPS_PORT, 0 = off [-r]] [-x] [-P PIDFILE]\n"
+                            "                  (-x: with the Terminal tab, a root shell)\n"
                             "       dsomod web --cert [--new]   the HTTPS certificate (--new: make a new self-signed one)\n");
             return 2;
         }

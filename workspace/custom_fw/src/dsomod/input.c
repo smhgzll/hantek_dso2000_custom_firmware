@@ -64,6 +64,8 @@ static int map_code(input_t *in, int code, int panel)
     return K_OTHER;
 }
 
+int input_panel_action(input_t *in, int code) { return map_code(in, code, 1); }
+
 int input_is_knob(const input_t *in, int code)
 {
     return in->last_panel && code >= PANEL_KNOB_FIRST && code <= PANEL_KNOB_LAST;

@@ -26,6 +26,20 @@ const near = (x, y, tol) => Math.abs(x - y) <= tol;
   ok(v1[0] === 0 && v1[1] === 0.5 && v1[2] === -0.5 && v2[0] === 2 && v2[1] === 0 && v2[2] === 4, "volts " + [...v1, ...v2]);
   let thrown = false; try { dsowParse(buf.slice(0, 69)); } catch (e) { thrown = true; } ok(thrown, "short answer refused");
 }
+// the Terminal tab's rows and keys
+{
+  ok(tmHtml(["a<b> & c", 0, "red", 1 << 9 | 128]) === 'a&lt;b&gt; &amp; c<span style="color:#e5534b">red</span>', "terminal row: " + tmHtml(["a<b> & c", 0, "red", 1 << 9 | 128]));
+  ok(tmCss(16) === "color:#0b0f14;background:#d8dee9", "reverse " + tmCss(16));
+  ok(tmCss(128 | 1 << 9 | 256 | 4 << 17 | 1) === "color:#ff938a;background:#539bf5", "bold red on blue " + tmCss(128 | 1 << 9 | 256 | 4 << 17 | 1));
+  ok(tmCss(8 | 64).endsWith("text-decoration:underline line-through") && tmCss(64).endsWith("line-through"), "lines " + tmCss(72));
+  ok(tmColor(196) === "#ff0000" && tmColor(232) === "#080808" && tmColor(255) === "#eeeeee" && tmColor(16) === "#000000", "palette");
+  ok(tmText(["ab", 3, "c", 0]) === "abc" && tmHtml([]) === "", "row text");
+  const K = (key, o, app) => JSON.stringify(tmKey(Object.assign({ key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false }, o), app));
+  for (const [got, want, what] of [[K("ArrowUp"), '"\\u001b[A"', "Up"], [K("ArrowUp", {}, 1), '"\\u001bOA"', "Up, application keys"], [K("ArrowLeft", { ctrlKey: true }), '"\\u001b[1;5D"', "Ctrl+Left"],
+    [K("c", { ctrlKey: true }), '"\\u0003"', "Ctrl+C"], [K("F5"), '"\\u001b[15~"', "F5"], [K("Enter"), '"\\r"', "Enter"], [K("Backspace"), '"\x7f"', "Backspace"], [K("a"), "null", "a letter: the browser's input event"],
+    [K("@", { ctrlKey: true, altKey: true }), "null", "AltGr on Windows"], [K("b", { altKey: true }), '"\\u001bb"', "Alt+B"], [K("l", { metaKey: true }), "null", "Cmd+L"], [K("Dead"), "null", "a dead key"]])
+    ok(got === want, "terminal key " + what + ": " + got);
+}
 // the browser's time zone as a POSIX rule, for zones of Node's own database
 {
   const offIn = z => {

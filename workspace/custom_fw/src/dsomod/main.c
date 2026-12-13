@@ -44,6 +44,8 @@ static void usage(void)
     fprintf(stderr,
         "dsomod %s - Hantek DSO2x1x custom firmware tool\n\n"
         "  dsomod menu [--no-stop]   on-screen menu (stops phoenix unless --no-stop)\n"
+        "  dsomod term [--no-stop]   a shell on the scope's screen, with a USB keyboard\n"
+        "                            (docs/TERMINAL.md; also Ctrl+Alt+T)\n"
         "  dsomod watch              daemon: opens the menu on hotkey / USB trigger file\n"
         "  dsomod usbkeys            daemon: USB keyboards and mice work the front panel\n"
         "  dsomod usbport [console|ecm|rndis|usbtmc]\n"
@@ -136,6 +138,9 @@ static void usage(void)
         "  dsomod bench [renderer|now|spectrum] [SECONDS]\n"
         "                            phoenix's CPU time and memory with each renderer,\n"
         "                            or with the spectrum analyzer off and on\n"
+        "  dsomod top [-d SECONDS | -b [-n TIMES]]\n"
+        "                            what runs on the scope: processor, memory, end a program\n"
+        "  dsomod fetch              the dsomod mark and a few lines about this scope\n"
         "  dsomod info\n", DSOMOD_VERSION);
 }
 
@@ -165,7 +170,14 @@ int main(int argc, char **argv)
     full_path();
     const char *c = argv[1];
     argc--; argv++;
+    /* inside the Terminal the screen is taken */
+    if (getenv("DSOMOD_TERM") && !strcmp(getenv("DSOMOD_TERM"), "screen") &&
+        (!strcmp(c, "menu") || !strcmp(c, "term") || (!strcmp(c, "la") && argc > 1 && !strcmp(argv[1], "screen")))) {
+        fprintf(stderr, "dsomod %s needs the screen: leave the Terminal first (exit)\n", c);
+        return 1;
+    }
     if (!strcmp(c, "menu"))        return cmd_menu(argc, argv);
+    if (!strcmp(c, "term"))        return cmd_term(argc, argv);
     if (!strcmp(c, "watch"))       return cmd_watch(argc, argv);
     if (!strcmp(c, "oc"))          return cmd_oc(argc, argv);
     if (!strcmp(c, "keytest"))     return cmd_keytest(argc, argv);
@@ -187,6 +199,8 @@ int main(int argc, char **argv)
     if (!strcmp(c, "spectrum"))    return cmd_spectrum(argc, argv);
     if (!strcmp(c, "arb"))         return cmd_arb(argc, argv);
     if (!strcmp(c, "info"))        return cmd_info();
+    if (!strcmp(c, "top"))         return cmd_top(argc, argv);
+    if (!strcmp(c, "fetch"))       return cmd_fetch(argc, argv);
     if (!strcmp(c, "showlog"))     return cmd_showlog(argc, argv);
     if (!strcmp(c, "kernel"))      return cmd_kernel(argc, argv);
     if (!strcmp(c, "dtb"))         return cmd_dtb(argc, argv);

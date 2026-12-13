@@ -27,6 +27,8 @@ SRCS += pkgguard.c
 SRCS += mqtt.c
 SRCS += bench.c
 SRCS += clock.c rtc.c
+# the terminal (docs/TERMINAL.md)
+SRCS += vt.c kbmap.c pty.c term_ui.c term_web.c fetch.c top.c
 OBJS := $(SRCS:%.c=$(OUT)/%.o)
 
 all: $(OUT)/dsomod $(OUT)/nograb.so
@@ -39,16 +41,19 @@ $(OUT)/version.stamp: FORCE | $(OUT)
 $(OUT)/%.o: %.c dsomod.h ui.h overlay.h font8x16.h theme.h dfonts.h $(OUT)/version.stamp | $(OUT)
 	$(CC) $(CFLAGS) -c $< -o $@
 $(OUT)/la_lanes.o: lanes.h
+$(OUT)/vt.o $(OUT)/kbmap.o $(OUT)/pty.o $(OUT)/term_ui.o $(OUT)/term_web.o $(OUT)/ui.o $(OUT)/web.o: vt.h kbmap.h term.h
+$(OUT)/term_ui.o: dtermfont.h
 
 # TweetNaCl (public domain, docs/licenses/TweetNaCl.txt): unmodified; its own warnings off
 $(OUT)/tweetnacl.o: CFLAGS += -O2 -w
 $(OUT)/plugsig.o $(OUT)/plugin.o: plugsig.h tweetnacl.h
 
 # the web page, as the C string WEB_HTML
-# (the line @SCPI_LIST@ becomes scpi_cmds.txt: the SCPI tab's Tab completion)
-$(OUT)/web_html.h: web_index.html scpi_cmds.txt | $(OUT)
+# (the line @SCPI_LIST@ becomes scpi_cmds.txt: the SCPI tab's Tab completion;
+# @TERM_FONT@ web_font.css: the Terminal tab's font)
+$(OUT)/web_html.h: web_index.html scpi_cmds.txt web_font.css | $(OUT)
 	{ echo 'static const char WEB_HTML[] ='; \
-	  sed -e '/^@SCPI_LIST@$$/{r scpi_cmds.txt' -e 'd;}' $< | \
+	  sed -e '/^@SCPI_LIST@$$/{r scpi_cmds.txt' -e 'd;}' -e '/^@TERM_FONT@$$/{r web_font.css' -e 'd;}' $< | \
 	  sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/^/"/' -e 's/$$/\\n"/'; echo ';'; } > $@
 
 $(OUT)/web.o: web.c web_tls.h $(OUT)/web_html.h dsomod.h $(OUT)/version.stamp | $(OUT)
