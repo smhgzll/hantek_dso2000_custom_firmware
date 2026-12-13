@@ -1,5 +1,9 @@
 # Developer documentation
 
+> **AI-generated firmware.** This branch (`slop_firmware`) was written by an AI, Anthropic's
+> Claude, at the owner's request. For the network firmware only (WiFi, SSH, the web page)
+> use the [`main` branch](https://github.com/smhgzll/hantek_dso2000_custom_firmware/tree/main).
+
 These notes explain how dsomod is built, for anyone who wants to change it, check it, or
 reuse parts of it. The user guide (warnings, installation, backups) is the
 [README](../README.md) in the repository root. Read its warnings first.

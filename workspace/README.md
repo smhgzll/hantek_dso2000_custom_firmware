@@ -1,5 +1,9 @@
 # Hantek DSO2x1x: custom firmware workspace
 
+> **AI-generated firmware.** This branch (`slop_firmware`) was written by an AI, Anthropic's
+> Claude, at the owner's request. For the network firmware only (WiFi, SSH, the web page)
+> use the [`main` branch](https://github.com/smhgzll/hantek_dso2000_custom_firmware/tree/main).
+
 Target devices: **Hantek DSO2C10 / 2C15 / 2D10 / 2D15** (firmware family `dso3kb`).
 
 | | |

@@ -4,8 +4,8 @@ A root shell in three places: on the scope's own screen with a USB keyboard, on 
 page, and, as before, over SSH. With two small programs made for it: `dsomod top` (what
 runs on the scope) and `dsomod fetch` (the scope in one picture).
 
-New in 0.11.0. **Tested in the emulator, not yet on a real scope**; [below](#tests) is what was
-tried.
+New in 0.11.0. Tested in the emulator; on a real scope so far only the web page's tab. [Below](#tests) is
+what was tried.
 
 A root shell can break the scope's software: there is no undo for `rm`. The ways back are in
 [RECOVERY.md](RECOVERY.md).
@@ -136,4 +136,7 @@ and the keyboard worked the panel again. The web tab beside the running scope, o
 (a typed letter came back after 16 to 43 ms). With the web page closed the web server took
 0.03 % of the emulated processor in a minute.
 
-**Not tried yet**: a real scope, with its real speed and real keyboards.
+On a real DSO2D15 (2026-12-13, 0.11.0, over WiFi): the web page's Terminal tab, with `dsomod fetch`
+and `dsomod top` in it.
+
+**Not tried yet** on a real scope: the Terminal on its own screen, and real keyboards.

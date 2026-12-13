@@ -16,7 +16,9 @@ Use this one in place of 0.10.0, which has the USB keyboard fault below.
 * **Web Server** Off/On in Utility → System and in the dsomod menu → Network: stops only the web
   page and SCPI over the network; WiFi and SSH stay. `dsomod-net web 0|1`.
 
-Tested in the emulator, not on a real scope yet. The update from 0.10.0, the uninstall and an
+Written by an AI, as the whole `slop_firmware` branch it is on; the `main` branch stays at
+0.1.0, the network firmware. Tested in the emulator. It is installed on one real DSO2D15,
+where WiFi, the web page and its Terminal were seen working. The update from 0.10.0, the uninstall and an
 install on the stock firmware with the network kernel ran on a copy of a real DSO2D15's flash;
 its calibration files stayed the same to the byte.
 

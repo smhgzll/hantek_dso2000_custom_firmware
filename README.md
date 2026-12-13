@@ -1,5 +1,17 @@
 # dsomod
 
+> [!CAUTION]
+> **This is AI-generated firmware.** The code, the tests and the documentation on this branch
+> (`slop_firmware`) were written by an AI, Anthropic's Claude, at the owner's request; only the
+> third-party parts listed under [Credits](#credits) were not. Assume that no person has
+> checked it line by line, and read the [warnings](#-warnings-and-risks-read-this-first) before you put it on a scope.
+>
+> **You only want the network firmware** (WiFi, SSH and the web page)? Go to the
+> [`main` branch](https://github.com/smhgzll/hantek_dso2000_custom_firmware/tree/main) and its
+> [release 0.1.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.1.0). It is also
+> written with AI, but much smaller, and it was tested on a real scope. This branch adds
+> everything else below.
+
 Custom firmware add-on for **Hantek DSO2000 series** oscilloscopes: DSO2C10, DSO2C15,
 DSO2D10 and DSO2D15 (firmware family `dso3kb`). It installs through the scope's own
 **Update** menu and keeps Hantek's interface and menus. It adds:
@@ -19,8 +31,8 @@ Everything is where you would look for it, and most of it is also in one place:
 
 > [!IMPORTANT]
 > **Early stage.** Version 0.11.0 is a release candidate: complete, but tested almost only in
-> an emulator. Only version 0.1.0 has run on a real scope, and on just one. Expect bugs, and
-> use it only if you are prepared to recover your scope yourself.
+> an emulator. It is installed on one real scope, a DSO2D15, and most of it has not been tried
+> there yet. Expect bugs, and use it only if you are prepared to recover your scope yourself.
 
 **Unofficial project.** It is not made, endorsed or supported by Hantek. Hantek and the
 model names are trademarks of their owners.
@@ -59,9 +71,10 @@ model names are trademarks of their owners.
   Some features patch the scope application in memory, and they turn themselves off on
   any other firmware version.
 - **Testing so far:**
-  - **Real hardware:** one DSO2D15 (2024 production, GD5F1GQ5 NAND), with **version
-    0.1.0**: the main package, the network kernel, WiFi and the web UI. Everything added
-    since then has run in the emulator only. If you try it on a scope, begin with the
+  - **Real hardware:** one DSO2D15 (2024 production, GD5F1GQ5 NAND). With version 0.1.0:
+    the main package, the network kernel, WiFi and the web UI. With **0.11.0**, since
+    2026-12-13: it installs and runs, and WiFi, the web page and its Terminal work.
+    Everything else has run in the emulator only. If you try it on a scope, begin with the
     [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run).
   - **WiFi adapter:** only the TP-Link TL-WN722N v1 has been tested.
   - **Emulator:** every package was also run in a QEMU model of the scope, on real flash
@@ -73,7 +86,7 @@ model names are trademarks of their owners.
 
 Everything here is new since 0.1.0, the last version that was released. The versions in
 between were never released on their own. The full list is in the
-[CHANGELOG](CHANGELOG.md). **All of it was tested in the emulator only.**
+[CHANGELOG](CHANGELOG.md). **Nearly all of it was tested in the emulator only.**
 
 | Area | New |
 |---|---|
@@ -324,8 +337,9 @@ touches real hardware.
 
 ## Installation
 
-Get the packages from this repository's Releases page, or build them yourself (see
-[Building from source](#building-from-source)) if the version you want is not there.
+The [Releases page](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases) has only
+0.1.0, the network firmware of the `main` branch. Build this branch's packages yourself: see
+[Building from source](#building-from-source).
 
 ### What to install
 
@@ -424,7 +438,7 @@ Install the new main package over the old one. You do not need to uninstall anyt
 - **Tested in the emulator:** 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to 0.11.0, uninstall,
   and 0.11.0 on the stock firmware with the network kernel. The last three ran on a copy of a
   real DSO2D15's flash, and its calibration files stayed the same to the byte. Not tested yet:
-  straight from 0.1.0, and any update on a real scope.
+  straight from 0.1.0. On a real scope 0.11.0 was installed once, on a DSO2D15.
 
 ### First steps
 
@@ -579,7 +593,7 @@ Only for the [checks](#7-run-the-checks) and the emulator's helper scripts: `gcc
 ### 2. Get the source
 
 ```sh
-git clone <this repository> dsomod
+git clone -b slop_firmware https://github.com/smhgzll/hantek_dso2000_custom_firmware.git dsomod
 cd dsomod
 ```
 

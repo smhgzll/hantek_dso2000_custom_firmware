@@ -1,5 +1,9 @@
 # dsomod – Hantek DSO2x1x custom firmware
 
+> **AI-generated firmware.** This branch (`slop_firmware`) was written by an AI, Anthropic's
+> Claude, at the owner's request. For the network firmware only (WiFi, SSH, the web page)
+> use the [`main` branch](https://github.com/smhgzll/hantek_dso2000_custom_firmware/tree/main).
+
 The official Hantek update (the base), a selection of community mods and our own **dsomod**:
 instruments and settings in phoenix's own menus, a web page, the dsomod menu and a watchdog,
 in one `.upk` update package. Current version: 0.11.0, a release candidate (`config.mk`).

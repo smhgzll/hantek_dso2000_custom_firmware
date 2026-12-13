@@ -1,12 +1,25 @@
 # Benchmarks
 
-**No benchmarks have been run on a real scope yet.** This page holds measured numbers
-only. Each one says where it was measured and how. Emulator figures are not a real
+**No real benchmark has been run on a real scope yet**, only a first look at the
+processor's load. This page holds measured numbers only. Each one says where it was measured and how. Emulator figures are not a real
 scope's: use them to compare one firmware or setting with another, measured the same way.
 
 ## Real scope
 
-Nothing measured yet. Planned:
+A first look, with `dsomod top` in the web page's Terminal (DSO2D15, 0.11.0, 2026-12-13, 408 MHz,
+WiFi connected, the web page open):
+
+| Up | Whole CPU | phoenix | Memory in use |
+|---|---|---|---|
+| 27 min | 98.9 % (user 55, system 43) | 78.8 %, 16.1 MB | 27.6 of 55 MB |
+| 31 min | 99.4 % (user 63, system 36) | 78.1 %, 16.0 MB | 29.2 of 55 MB |
+
+Each row is one interval of 2 s. phoenix had been started again between the two. At the second
+one the listed processes add up to about 88 %; processes that live shorter than the interval
+are probably the rest (inferred). There is no figure of Hantek's own firmware on a real scope
+to compare with.
+
+Planned:
 
 * boot time to the first trace;
 * phoenix's free RAM and CPU load at idle and with the network on;
