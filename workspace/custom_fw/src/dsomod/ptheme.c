@@ -524,6 +524,10 @@ static void draw_logo(uint8_t *px, uint32_t w, uint32_t h)
 {
     memset(px, 0, (size_t)w * h * 4);
     if (w < 64 || h < 18) return;
+    /* the bar's colour under it: behind a picture's clear pixels libanolis
+     * paints the widget's own colour with red and blue exchanged */
+    if (T.set >> TC_SCREEN & 1)
+        for (uint32_t i = 0; i < w * h; i++) ((uint32_t *)(void *)px)[i] = 0xff000000u | T.c[TC_SCREEN];
     surf_t s = { (uint32_t *)(void *)px, (int)w, 0, 0, (int)w, (int)h };
     theme_logo(&s, 0, (int)(h - 16) / 2);
 }

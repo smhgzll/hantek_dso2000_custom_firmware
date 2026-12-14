@@ -46,6 +46,7 @@ PC are tested there, and the whole was run in the emulator; not on a real scope 
 * Snow on the screen at power-on with dsomod's first network kernel: it is now blacked out
   as soon as the start scripts run. The network kernel package of 0.11.0 removes the cause
   ([docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md#boot-pictures)).
+* Renderer Stock with a coloured theme: the box behind the logo had red and blue exchanged.
 
 ## 0.11.0 (2026-12-13, pre-release)
 
