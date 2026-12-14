@@ -163,15 +163,23 @@ def state(c, path, k):
 
 
 def choose_once(c, apps_pos, nutil, apps, text):
-    """Apps > `text` changed once (a first press may only select it): True
-    when its command ran"""
+    """Apps > `text`, an item with a list: the next value taken (F key, V0 one
+    step on, V0 pushed); True when its command ran"""
     if not open_apps(c, apps_pos, nutil):
         return False
     fkey = apps_item(c, apps, text)
     if not fkey:
         return False
     runs = log(c).count('apps / %s =' % text)
-    return press_until(c, fkey, lambda l: l.count('apps / %s =' % text) > runs, tries=3) > 0
+    ran = lambda l: l.count('apps / %s =' % text) > runs
+    # the list alone changes nothing: any other key closes it
+    key(fkey + ' multi+ wait600 menu wait1200')
+    if ran(log(c)):
+        check('%s: a closed list changes nothing' % text, False)
+    if not open_apps(c, apps_pos, nutil):
+        return False
+    fkey = apps_item(c, apps, text)
+    return bool(fkey) and press_until(c, fkey + ' multi+ wait600 multi.push wait1500', ran, tries=2) > 0
 
 
 def run(c):
