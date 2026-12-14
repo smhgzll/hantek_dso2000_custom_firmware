@@ -16,6 +16,9 @@
 #include <time.h>
 #include "theme.h"
 void *phook_real_fn(const char *lib, const char *name) { (void)lib; (void)name; return NULL; }
+int pcover(const void *plot) { (void)plot; return 0; }
+static const int8_t *g_rests;            /* what psmooth.c would give */
+const int8_t *psmooth_rest(const int16_t *d, int i0, int i1) { (void)d; (void)i0; (void)i1; return g_rests; }
 uint32_t phook_fb(uint32_t rgb) { return rgb; }
 void theme_wave_params(wave_params_t *p) { memset(p, 0, sizeof *p); }
 #include "pwave.c"
@@ -249,6 +252,37 @@ int main(void)
             (v ? cover : ref_cover)(ja, jb, 0, H - 1, &o);
         }
         t[v] = (ms() - t0) / 400;
+    }
+    /* a smoothed trace: the codes with their rests (1/64) are the same line as
+     * the fine values on a scale 64 times as fine */
+    {
+        static int16_t fine[4000];
+        static int8_t rest[4000];
+        int diff = 0, cols2 = 0;
+        for (int it = 0; it < 300; it++) {
+            int n = rr(40, 4000);
+            int v = 0;
+            for (int i = 0; i < n; i++) {
+                v += rr(-90, 90);
+                if (v > 6000 || v < -6000) v /= 2;
+                fine[i] = (int16_t)v;
+                samples[i] = (int16_t)((v + 32) >> 6);
+                rest[i] = (int8_t)(v - samples[i] * 64);
+            }
+            g_sub = it & 1 ? 4 : 2; g_ns = W * g_sub;
+            map_t a = { 0, (int64_t)g_ns * 65536 / n, 200 * 256, 64 * rr(2, 14), 0, n - 1, 0, H - 1 }, b = a;
+            b.ystep = a.ystep / 64;
+            spans_reset(); g_rests = NULL; spans_vectors_slow(fine, &b);
+            memcpy(lo2, g_lo, sizeof lo2); memcpy(hi2, g_hi, sizeof hi2);
+            spans_reset(); g_rests = rest; spans_vectors(&seg, &a); g_rests = NULL;
+            for (int j = 0; j < g_ns; j++) {
+                if (lo2[j] > hi2[j] && g_lo[j] > g_hi[j]) continue;
+                cols2++;
+                if (labs((long)lo2[j] - g_lo[j]) > 2 || labs((long)hi2[j] - g_hi[j]) > 2) diff++;
+            }
+        }
+        printf("smoothed traces: %d columns, %d differ\n", cols2, diff);
+        if (diff || cols2 < 100000) return 1;
     }
     printf("one channel's trace: plain %.0f us, now %.0f us (%.1f times as fast)\n", t[0] * 1e3, t[1] * 1e3, t[0] / t[1]);
     return 0;

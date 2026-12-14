@@ -1,0 +1,64 @@
+# CH1 and CH2 > Smooth, Level, Spikes: smoothing of one channel's trace
+# (nograb.so, psmooth.c; docs/SMOOTHING.md). The trace, the cursors and the
+# measurements see the smoothed points; the record, Math and the spectrum do
+# not. The wave area says what is on, with the bandwidth that is left.
+
+item
+menu = ch1_menu.xml
+type = choose
+text = Smooth
+units = Off,Low-pass,Peaks,Edges
+values = off,low,peak,edge
+state = /etc/dsomod/smooth.conf CH1_METHOD
+default = off
+exec = /usr/bin/dsomod smooth 1 {}
+
+item
+menu = ch1_menu.xml
+type = choose
+text = Level
+units = 1,2,3,4,5
+values = 1,2,3,4,5
+state = /etc/dsomod/smooth.conf CH1_LEVEL
+default = 2
+exec = /usr/bin/dsomod smooth 1 level {}
+
+item
+menu = ch1_menu.xml
+type = choose
+text = Spikes
+units = Off,Low,Medium,High
+values = off,low,medium,high
+state = /etc/dsomod/smooth.conf CH1_SPIKES
+default = off
+exec = /usr/bin/dsomod smooth 1 spikes {}
+
+item
+menu = ch2_menu.xml
+type = choose
+text = Smooth
+units = Off,Low-pass,Peaks,Edges
+values = off,low,peak,edge
+state = /etc/dsomod/smooth.conf CH2_METHOD
+default = off
+exec = /usr/bin/dsomod smooth 2 {}
+
+item
+menu = ch2_menu.xml
+type = choose
+text = Level
+units = 1,2,3,4,5
+values = 1,2,3,4,5
+state = /etc/dsomod/smooth.conf CH2_LEVEL
+default = 2
+exec = /usr/bin/dsomod smooth 2 level {}
+
+item
+menu = ch2_menu.xml
+type = choose
+text = Spikes
+units = Off,Low,Medium,High
+values = off,low,medium,high
+state = /etc/dsomod/smooth.conf CH2_SPIKES
+default = off
+exec = /usr/bin/dsomod smooth 2 spikes {}

@@ -573,6 +573,7 @@ void ptrig_start(void) __attribute__((visibility("hidden")));
 void pmeas_start(void) __attribute__((visibility("hidden")));
 void ppace_start(void) __attribute__((visibility("hidden")));
 #include "pcover.h"
+void psmooth_tick(const void *plot) HIDDEN;
 void menuext_tick(void) __attribute__((visibility("hidden")));
 
 int anolis_wave_plot_backgroud(void *plot)
@@ -586,7 +587,9 @@ int anolis_wave_plot_backgroud(void *plot)
     if (g_phoenix) ppace_start();              /* even frames (ppace.c), once */
     if (g_exe_phoenix) menuext_tick();         /* the watchdog's message (menuext.c) */
     if (plot && g_phoenix) theme_tick();       /* theme.conf's live settings */
-    if (pcover_frame(plot) == COVER_ALL) return 0;   /* the spectrum screen takes every pixel */
+    int cover = pcover_frame(plot);
+    if (g_phoenix) psmooth_tick(plot);         /* the channels' smoothing (psmooth.c) */
+    if (cover == COVER_ALL) return 0;          /* the spectrum screen takes every pixel */
     if (plot && g_phoenix && !theme_bg(plot) && g_bg_set) {
         uint16_t *pix = *(uint16_t **)((char *)plot + PLOT_BG_PIX);
         int w = *(int *)((char *)plot + PLOT_W), h = *(int *)((char *)plot + PLOT_H);

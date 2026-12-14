@@ -1,0 +1,113 @@
+# Smoothing a channel's trace
+
+Since 0.12.0 the **CH1** and **CH2** menus have three more items, on page 2. They take the
+noise and the spikes out of one channel's trace.
+
+| Item | Choices | What it does |
+|---|---|---|
+| `Smooth` | Off, Low-pass, Peaks, Edges | which filter |
+| `Level` | 1 to 5 | how strong it is (2 when never set) |
+| `Spikes` | Off, Low, Medium, High | takes out spikes of 1, up to 2 or up to 3 samples; works alone or with `Smooth` |
+
+While one of them is on, the bottom left corner of the wave area says so, with the
+bandwidth that is left: `CH1 Low-pass 3: up to 29 MHz`. A smoothed trace should not be
+taken for the bare signal.
+
+Status: the arithmetic is tested on a PC (`make test-smooth`). Not run in the emulator or
+on a real scope yet.
+
+## Which one to take
+
+| You want | Take |
+|---|---|
+| a calm trace of a slow signal, the least noise | **Low-pass** |
+| a calm trace with peaks of the right height (pulses, spectra of a sweep) | **Peaks** |
+| calm flat parts with edges as steep as they were (logic, PWM) | **Edges** |
+| no single spikes, everything else untouched | **Spikes** alone |
+
+* **Low-pass** is what other makers call *ERES* or *enhanced resolution*: a weighted mean of
+  the neighbours, close to a Gaussian curve. It has the least noise for its width and does
+  not overshoot, but it makes edges slower. The scope's own *HR* (Acquire → Acq Mode) is
+  the same idea inside the FPGA, for both channels at once and without a level.
+* **Peaks** is the *Savitzky-Golay* filter: a parabola is fitted to the points around each
+  one. Peaks keep their height and width better, at the price of more noise left and 8 to
+  9.5 % overshoot beside a square edge.
+* **Edges** is a *bilateral* filter: the mean of only those neighbours that differ from the
+  point by less than the noise explains. How much noise there is, is measured on the trace
+  itself. Flat parts get calm, a steep edge stays as it is. Small detail of the size of the
+  noise disappears with it.
+* **Spikes** is a *Hampel* filter: a point that lies much further from the median of its
+  neighbours than the noise explains is replaced by that median. All other points keep
+  their exact value.
+
+All four look equally far to both sides, so nothing moves in time.
+
+## How much
+
+In samples, so a faster sample rate gives more bandwidth. *Noise left* is for white noise;
+*bandwidth* is where a sine has lost 3 dB. Both are checked by the test.
+
+| Level | Low-pass: noise left | bandwidth at 1 GSa/s | Peaks: noise left | bandwidth at 1 GSa/s | Edges: noise left on flat parts |
+|---|---|---|---|---|---|
+| 1 | 52 % | 130 MHz | 58 % | 160 MHz | 68 % |
+| 2 | 33 % | 53 MHz | 42 % | 83 MHz | 56 % |
+| 3 | 25 % | 29 MHz | 33 % | 51 MHz | 45 % |
+| 4 | 17 % | 14 MHz | 26 % | 32 MHz | 39 % |
+| 5 | 12 % | 7 MHz | 21 % | 21 MHz | 34 % |
+
+At 500 MSa/s (both channels on) the bandwidths are half of that, at 1 MSa/s a thousandth.
+The line on the screen has the number for the present sample rate.
+
+How long Low-pass makes a square edge (10 to 90 %): 2.7, 6.5, 12, 25 and 49 samples.
+
+## What sees the smoothed trace, and what does not
+
+| Smoothed | As captured |
+|---|---|
+| the trace, also with persistence | the record: Quick Save, the web page's Analyzer, SCPI `:DATA:ALL?` |
+| the automatic measurements: on the screen, over SCPI, in the Logger and MQTT | Math and FFT |
+| Pass/Fail: the mask test comes after the smoothing (read from the code) | the serial decoders and the trigger: they work in the FPGA |
+| | the spectrum analyzer, the Bode plot, the curve tracer: while one of them is on the screen, smoothing rests |
+| | Auto Set and the self-calibration |
+
+So Vpp no longer counts the noise, and a rise time is the one of the smoothed edge: with
+Low-pass it is too long when the edge is near the figures above. Use Edges, a lower level
+or Off to measure fast edges.
+
+## Things to know
+
+* **Slow time bases with 40K memory or more:** phoenix draws the lowest and the highest
+  sample of each piece of the record. Both are smoothed on their own. The band between them
+  stays, because that is what the signal does there. With 4K memory the line gets thin.
+* **After Stop**, a new choice shows with the next capture, or when the stopped trace is
+  moved.
+* The settings are kept in `/etc/dsomod/smooth.conf` and come back after a restart.
+* Averaging (Acquire → Acq Mode → Average) is still the best way to see a *repeating*
+  signal in noise: it costs no bandwidth. Smoothing also works on a single shot.
+
+```
+dsomod smooth                      # both channels' settings
+dsomod smooth 1 low 3              # off, low, peak or edge, and the level
+dsomod smooth 2 spikes medium      # off, low, medium, high
+```
+
+## How it works
+
+`nograb.so` already stands at the function phoenix calls once for each captured frame,
+after the points are in it and before they are measured (`0xb82b0`,
+[PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#time-measurements-and-the-counter-pmeasc)).
+`psmooth.c` changes the points there, in place; phoenix takes new memory for every frame,
+so nothing is smoothed twice.
+
+* Fast time bases show several points for each sample, drawn between the samples. There the
+  filter takes every n-th point, so that its neighbours are one sample apart.
+* In scan mode (slow time bases, Auto) the new points run over the old picture. The two
+  parts are smoothed apart, so nothing smears across the moving edge.
+* phoenix's points are whole codes, 25 to a division or about two pixels. The result is
+  finer: the part below one code (1/64) is kept beside the frame, and dsomod's renderer
+  draws with it. The stock renderer and the measurements use whole codes.
+* Everything is integer arithmetic (the CPU has no floating point unit). The running sums
+  cost the same at every level, except for Edges, whose cost grows with the level.
+* `/tmp/dsomod-smooth.stats` has the time it takes, every 5 s.
+
+Code: `smooth.h` (the filters), `psmooth.c` (inside phoenix), `smooth.c` (the command).

@@ -119,6 +119,8 @@ static void usage(void)
         "                            how far the edge moves between those records (docs/TRIGGER.md)\n"
         "  dsomod trig pattern [1|2 X|H|L|R|F|D] | qualify zin|zout|m5|m20|off | vdiv [band|volts|stock] | status\n"
         "                            trigger additions (docs/TRIGGER.md)\n"
+        "  dsomod smooth [1|2 off|low|peak|edge [1-5] | 1|2 level N | 1|2 spikes off|low|medium|high]\n"
+        "                            smoothing of a channel's trace (docs/SMOOTHING.md)\n"
         "  dsomod ext status|read|ask COMMAND...|devices|show 0|1|run\n"
         "                            an ESP32/RP2040 module (experimental feature EXT)\n"
         "  dsomod plugin [list]|info|install|remove|enable|disable|event|scpi|measure\n"
@@ -231,6 +233,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "curve"))           return cmd_curve(argc, argv);
     if (!strcmp(c, "segments"))        return cmd_segments(argc, argv);
     if (!strcmp(c, "trig"))            return cmd_trig(argc, argv);
+    if (!strcmp(c, "smooth"))          return cmd_smooth(argc, argv);
     if (!strcmp(c, "ext"))             return cmd_ext(argc, argv);
     if (!strcmp(c, "plugin"))          return cmd_plugin(argc, argv);
     if (!strcmp(c, "toast"))           return argc > 1 ? -toast_post(argv[1]) : 2;   /* argv[0] = "toast" */

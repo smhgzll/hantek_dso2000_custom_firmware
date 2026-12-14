@@ -20,6 +20,7 @@ SRCS += $(SPEC_SRCS)
 SRCS += la_lanes.c
 # instruments (docs/TRIGGER.md)
 SRCS += instr.c trig.c jitter.c
+SRCS += smooth.c
 # cal resp's arithmetic (docs/CALIBRATION.md)
 SRCS += resp.c
 SRCS += plugsig.c tweetnacl.c
@@ -103,6 +104,9 @@ SHIM_SRCS += pcover.c
 # frames at even intervals, and time left for the menus
 SHIM_SRCS += ppace.c
 $(OUT)/nograb.so: pcover.h
+# the channels' smoothing
+SHIM_SRCS += psmooth.c
+$(OUT)/nograb.so: smooth.h
 $(OUT)/nograb.so: $(SHIM_SRCS) overlay.h font8x16.h theme.h dfonts.h pdraw.h lanes.h | $(OUT)
 	$(CC) -O2 -Wall -Wextra -march=armv5te -marm -mfloat-abi=soft -fPIC -shared \
 	  -fno-stack-protector -U_FORTIFY_SOURCE -nostartfiles -o $@ $(SHIM_SRCS)

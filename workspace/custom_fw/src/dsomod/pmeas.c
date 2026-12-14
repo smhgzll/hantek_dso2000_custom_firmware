@@ -313,7 +313,9 @@ static double wave_period(const int16_t *s, int n)
     return m.period;
 }
 
-static char *frame(char *p)
+HIDDEN void psmooth_frame(char *frame, double rate, double points, int sum);   /* psmooth.c */
+
+static void count(char *p)
 {
     static struct { int look, seen, like, hits; } c[2];
     static double rate;                        /* of the second that ends */
@@ -333,7 +335,7 @@ static char *frame(char *p)
         c[i].seen++;
         if (got > 0 && folds(g_in[i].count, g_rate, g_points / got)) c[i].like++;
     }
-    if (syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &t) || t.tv_sec == at) return pmeas_frame_rest(p);
+    if (syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &t) || t.tv_sec == at) return;
     at = t.tv_sec;
     uint32_t gate = *(volatile uint16_t *)P_GATE | (uint32_t)*(volatile uint16_t *)(P_GATE + 2) << 16;
     for (int i = 0; i < 2; i++) {
@@ -350,7 +352,7 @@ static char *frame(char *p)
         if (c[i].hits == 3 && hit < 0) hit = i;
     }
     rate = g_rate;
-    if (hit < 0) { g_al_show = 0; return pmeas_frame_rest(p); }
+    if (hit < 0) { g_al_show = 0; return; }
     int two = on[0] && on[1], deep = ((int (*)(int))P_POINTS)(1) > 40000;
     const char *hint = deep ? "choose 4K or 40K memory" : rate < (two ? 0.495 : 0.99) * RATE_MAX ? "use a faster time base" :
                        two ? "switch one channel off" : "the scope's limit";
@@ -363,6 +365,14 @@ static char *frame(char *p)
         __sync_synchronize();
         g_al_show = ++number ? number : ++number;
     }
+}
+
+/* the points are in the frame, nothing is measured yet: count() looks at
+ * them as they were captured, then the smoothing has its turn */
+static char *frame(char *p)
+{
+    count(p);
+    psmooth_frame(p - 0x328, g_rate, g_points, g_sum);
     return pmeas_frame_rest(p);
 }
 
@@ -433,10 +443,16 @@ static void note_start(void)
     for (unsigned i = 0; i < sizeof NOTE / sizeof NOTE[0]; i++)
         if (fnv1a(NOTE[i].at, NOTE[i].n) != NOTE[i].fnv) {
             phook_report_at("alias_note", "stock", "the function at ", NOTE[i].at, " differs: the counter is not read, no note");
+            phook_report("smooth", "off", "the place for it was not found in this phoenix");
             return;
         }
-    if (jump(P_FRAME, (void *)frame)) phook_report("alias_note", "stock", "no write access to the code pages");
-    else phook_report("alias_note", "on", "FREQ and PERIOD from the counter, and a note, when the points are too few for the signal");
+    if (jump(P_FRAME, (void *)frame)) {
+        phook_report("alias_note", "stock", "no write access to the code pages");
+        phook_report("smooth", "off", "no write access to the code pages");
+        return;
+    }
+    phook_report("alias_note", "on", "FREQ and PERIOD from the counter, and a note, when the points are too few for the signal");
+    phook_report("smooth", "on", "CH1 and CH2 menus: Smooth, Level, Spikes; before the measurements, not in the record");
 }
 
 /* called by phook.c from the GUI thread once phoenix draws */

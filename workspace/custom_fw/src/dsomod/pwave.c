@@ -16,7 +16,8 @@
  * (segment start and span, dot space centre and scale). Between two samples
  * the renderer draws a straight line, as libanolis does: nothing is
  * smoothed, interpolated (no sin x/x) or invented, so no edge, overshoot or
- * ringing appears that the samples do not have.
+ * ringing appears that the samples do not have. (Smoothing, when it is on, is
+ * done before, on the samples themselves: psmooth.c.)
  *
  * It draws only what it understands: YT mode, segments without a draw
  * callback, no extra display-type parameters. Anything else (XY mode, a
@@ -224,6 +225,10 @@ static void spans_reset(void)
     g_jmin = g_ns; g_jmax = -1;
 }
 
+/* a smoothed channel's points are finer than their codes: the rest of
+ * each, 1/64 code (psmooth.c), or NULL */
+const int8_t *psmooth_rest(const int16_t *d, int i0, int i1) HIDDEN;
+
 /* any numbers: 64 bits and a division for each sample */
 static void spans_vectors_slow(const int16_t *d, const map_t *m)
 {
@@ -248,9 +253,8 @@ static inline void flush(int j, int32_t lo, int32_t hi)
 /* the same line with the usual numbers: the samples are equally far apart, so
  * one division gives 1 / step for all of them, and each sub-column's lowest
  * and highest y stay in registers until the line leaves it */
-static void spans_vectors(const void *seg, const map_t *m)
+static inline __attribute__((always_inline)) void spans_core(const int16_t *d, const int8_t *f, const map_t *m)
 {
-    const int16_t *d = rd_ptr(seg, SG_DATA);
     int64_t xa = m->base + (int64_t)m->i0 * m->step, xb = m->base + (int64_t)m->i1 * m->step;
     if (m->i0 >= m->i1 || xa < -(1 << 30) || xb > (1 << 30) || m->step > (1 << 26) ||
         m->ystep > 8191 || m->ystep < -8191) {
@@ -262,11 +266,13 @@ static void spans_vectors(const void *seg, const map_t *m)
     int sh = 31 - __builtin_clz((unsigned)step);
     uint32_t inv = (uint32_t)((((uint64_t)1 << (32 + sh)) - 1) / (unsigned)step);
     const uint32_t tcol = step >= 65536 ? (uint32_t)((uint64_t)65536 * inv >> (sh + 1)) : 0;
-    int32_t x = (int32_t)xa, yp = ybase - d[m->i0] * ystep, lo = yp, hi = yp;
+    int32_t x = (int32_t)xa, yp = ybase - d[m->i0] * ystep - (f ? f[m->i0] * ystep >> 6 : 0), lo = yp, hi = yp;
     int j = x >> 16, jfirst = j;
     const int16_t *p = d + m->i0 + 1, *pe = d + m->i1;
+    if (f) f += m->i0 + 1;
     for (; p <= pe; p++) {
         int32_t y = ybase - *p * ystep;
+        if (f) y -= *f++ * ystep >> 6;
         int32_t xn = x + step;
         int jn = xn >> 16;
         if (jn != j) {
@@ -294,6 +300,14 @@ static void spans_vectors(const void *seg, const map_t *m)
     if (j >= g_ns) j = g_ns - 1;
     if (jfirst < g_jmin) g_jmin = jfirst;
     if (j > g_jmax) g_jmax = j;
+}
+
+/* (two copies of the loop: the usual one has no test for the rests in it) */
+static void spans_vectors(const void *seg, const map_t *m)
+{
+    const int16_t *d = rd_ptr(seg, SG_DATA);
+    const int8_t *f = psmooth_rest(d, m->i0, m->i1);
+    if (f) spans_core(d, f, m); else spans_core(d, NULL, m);
 }
 
 /* ------------------------------------------------------------ brush */
@@ -480,12 +494,13 @@ static void dots(const void *seg, const map_t *m, int r, const out_t *o)
 {
     disc_table(r);
     const int16_t *d = rd_ptr(seg, SG_DATA);
+    const int8_t *f = psmooth_rest(d, m->i0, m->i1);
     int R = (r + 128) / 256 + 1;
     for (int i = m->i0; i <= m->i1; i++) {
         /* centre in pixels * 256 */
         int64_t xs = m->base + (int64_t)i * m->step;      /* sub-columns * 65536 */
         int32_t cx = (int32_t)(xs * 256 / g_sub >> 16);
-        int32_t cy = m->ybase - d[i] * m->ystep;
+        int32_t cy = m->ybase - d[i] * m->ystep - (f ? f[i] * m->ystep >> 6 : 0);
         int px = cx >> 8, py = cy >> 8;
         for (int y = py - R; y <= py + R; y++) {
             if (y < m->ymin || y > m->ymax) continue;

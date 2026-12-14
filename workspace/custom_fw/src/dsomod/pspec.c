@@ -231,6 +231,13 @@ HIDDEN void pspec_waves(void *plot)
     tap(s, pb, w, h, now);
 }
 
+/* for psmooth.c: the analyzer is taking samples, picture or not */
+HIDDEN int pspec_live(void)
+{
+    int64_t now = now_us();
+    return live(shm(now), now);
+}
+
 /* from pcover.c, before phoenix draws a frame of the main plot: 1 = the
  * spectrum screen takes every pixel of it */
 HIDDEN int pspec_covers(const void *plot)
