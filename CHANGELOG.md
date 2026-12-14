@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.12.0 (not released yet)
+
+Written by an AI, as the whole `slop_firmware` branch it is on. The parts that can run on a
+PC are tested there; not run in the emulator or on a real scope yet.
+
+### Added
+
+* **Smoothing in the CH1 and CH2 menus** (page 2): `Smooth` (Low-pass, Peaks, Edges),
+  `Level` 1 to 5 and `Spikes` (Low, Medium, High). The trace and the measurements see the
+  smoothed points, the record, Math and the spectrum do not; the corner of the wave area
+  says what is on and which bandwidth is left. `dsomod smooth`.
+  See [docs/SMOOTHING.md](docs/SMOOTHING.md).
+* **Spectrum analyzer up to 500 MHz from the scope's menu**: Apps → Spectrum → `Range`. It
+  sets the span, a fast time base and the one-channel sample rate. Above the bandwidth the
+  levels read low ([docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md#native-and-extended)).
+* **Display → Refresh** (Smooth, Economy, Stock): how often the scope captures and draws
+  ([docs/PERFORMANCE.md](docs/PERFORMANCE.md#even-frames)).
+
+### Changed
+
+* **Menu items with three values or more open a list.** The V0 knob moves the mark, a push
+  takes the value, any other key closes the list. Before, each press went to the next value
+  and ran its command ([docs/NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md#lists)).
+* **Frames come at even intervals.** Hantek's software draws three frames at once and then
+  stands still for a tenth of a second; `Refresh` = Stock brings that back.
+* **Nothing runs under a screen that covers it**: while the spectrum analyzer, the Bode plot
+  or the curve tracer is shown, the scope no longer draws its traces or works out its
+  measurements underneath.
+* **One dsomod screen at a time**: opening one closes those that would disturb it.
+* Web page: a knob has a `‹` and a `›` beside it, further from the middle than the old halves;
+  a click in the middle pushes. Moving, dragging or the wheel over a knob does nothing any more.
+* Web page: new pictures for all screens under **Screens**.
+
+### Fixed
+
+* Snow on the screen at power-on with dsomod's first network kernel: it is now blacked out
+  as soon as the start scripts run. The network kernel package of 0.11.0 removes the cause
+  ([docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md#boot-pictures)).
+
 ## 0.11.0 (2026-12-13, pre-release)
 
 Use this one in place of 0.10.0, which has the USB keyboard fault below.

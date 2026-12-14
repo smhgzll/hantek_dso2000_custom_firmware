@@ -21,8 +21,8 @@ from [`pscpi.c`](../workspace/custom_fw/src/dsomod/pscpi.c) (`#MEAS`).
 applies from the next row, also while the logger runs. The setting is kept in
 `/etc/dsomod/logger.conf`. After a reboot the logger is off.
 
-As with every dsomod choice item, the first press on `Logger` only selects it. The next
-press changes it.
+The first press on `Logger` (Off, On) only selects it, the next press changes it. `Log Every`
+opens a list: turn V0, push it to take a value.
 
 The web page has a Logger tab too: the same measurements logged in the browser, with a
 chart and a CSV download ([WEB_ANALYZER.md](WEB_ANALYZER.md#the-logger-tab)). Both can run

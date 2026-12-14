@@ -40,8 +40,7 @@ Wave Gen's frequency, amplitude and offset. A message gives the result, for exam
 slot is shown at the top of the wave area for 10 s (with a display theme, on a rounded card
 in its colours: [OWN_SCREENS.md](OWN_SCREENS.md#the-overlays-panels)).
 
-As with every dsomod choice item, the first press on `Arb Slot` or `Arb Shape` only
-selects it. The next press changes it.
+`Arb Slot` and `Arb Shape` open a list: turn V0, push it to take one.
 
 The slot is kept: phoenix saves it to its own file and loads it when it starts. After a
 slot is changed with Recall or from a PC, `Arb Slot` says `not written by dsomod`, and

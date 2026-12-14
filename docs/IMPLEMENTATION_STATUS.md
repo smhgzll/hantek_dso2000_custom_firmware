@@ -13,7 +13,7 @@ Test columns:
 * **Real scope**: confirmed on a real scope, which so far means one DSO2D15. "not yet"
   means nobody has reported it. An emulator test does not count as a hardware test.
 
-Last updated on 2026-12-13, for 0.11.0 (pre-release).
+Last updated on 2026-12-14, for 0.12.0 (in work).
 
 ## Done
 
@@ -101,6 +101,10 @@ Last updated on 2026-12-13, for 0.11.0 (pre-release).
 | dsomod's graphics engine: anti-aliased traces and text, cards, bars and badges inside phoenix's frame ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md)) | Display → Renderer (page 3); the theme's `engine` | yes (timings from QEMU only, [GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) | **in use with that theme** (DSO2D15); speed not measured | 60-dsomod |
 | Terminal (0.11.0): a root shell on the scope's screen and on the web page, with `dsomod top` and `dsomod fetch` ([TERMINAL.md](TERMINAL.md)) | dsomod menu → Terminal; Ctrl+Alt+T on a USB keyboard; web Terminal; `/api/term` | yes ([what was tried](TERMINAL.md#tests); `make test-term` on the PC) | **the web tab, `dsomod top` and `dsomod fetch`** (DSO2D15); not yet: the scope's own screen | 60-dsomod + 70-network |
 | `Web Server` Off/On (0.11.0): the web page and SCPI over the network only | Utility → System; dsomod menu → Network; `dsomod-net web 0\|1` | yes (both menus) | not yet | 70-network |
+| Smoothing of a channel's trace (0.12.0): low-pass, peaks, edges, spikes ([SMOOTHING.md](SMOOTHING.md)) | CH1 and CH2 menus → Smooth, Level, Spikes (page 2); `dsomod smooth` | not yet (`make test-smooth` on the PC) | not yet | 60-dsomod |
+| Lists for items with three values or more (0.12.0; [NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#lists)) | every menu | not yet | not yet | 60-dsomod |
+| Even frames (0.12.0), nothing drawn or measured under a covering screen, one dsomod screen at a time ([PERFORMANCE.md](PERFORMANCE.md)) | Display → Refresh (page 3); `dsomod theme pace` | not yet | not yet | 60-dsomod |
+| Spectrum analyzer to 500 MHz from the menu (0.12.0; [SPECTRUM_ARCHITECTURE.md](SPECTRUM_ARCHITECTURE.md#native-and-extended)) | Apps → Spectrum → Range | not yet | not yet | 60-dsomod |
 
 ### Notes on the new items
 

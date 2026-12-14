@@ -44,6 +44,7 @@ THEME=neon-lab        # the theme file (stock: no theming at all)
 WAVE=theme            # classic | soft | glow | phosphor | theme (= the theme's)
 GRID=theme            # a grid_style, or theme
 PERF=balanced         # performance | balanced | quality: how much time effects may take
+PACE=smooth           # smooth | economy | stock: how often phoenix captures and draws (PERFORMANCE.md)
 ENGINE=theme          # dsomod | stock | theme: who draws traces, text and cards
 ```
 

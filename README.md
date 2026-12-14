@@ -95,9 +95,11 @@ never released on their own. The full list is in the
 
 | Area | New |
 |---|---|
-| **Menus** | the instruments are under **Utility → Apps**, the scope itself under **Utility → System**. C models do not show items that need the signal generator. Leaving the dsomod menu goes back to the scope without a reboot |
+| **Menus** | the instruments are under **Utility → Apps**, the scope itself under **Utility → System**. An item with several values opens a list: turn V0, push it to choose. C models do not show items that need the signal generator. Leaving the dsomod menu goes back to the scope without a reboot |
 | **Instruments** | spectrum analyzer, Bode plot, harmonics, logic analyzer, measurement logger, arbitrary waveforms |
 | **Measurements** | frequency, period, widths, duty cycle and edge times are exact for fast signals: within 0.1 % from 50 to 449 MHz, where Hantek's software is up to 26 % off. A note says when the sample rate is too slow. Amplitude above the bandwidth still reads low, as on any scope ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)) |
+| **Smoothing** | CH1 and CH2 menus: a low-pass, a filter that keeps peaks, one that keeps edges, each in five levels, and a spike remover; the screen says which bandwidth is left ([docs/SMOOTHING.md](docs/SMOOTHING.md)) |
+| **Smoother picture** | frames at even intervals in place of three at once and a pause; nothing is drawn or measured under a screen that covers it ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)) |
 | **Trigger** | the trigger keeps working after a V/div change; **Auto Level** finds a signal the level misses; **Sensitivity** for small or noisy signals ([docs/TRIGGER.md](docs/TRIGGER.md)) |
 | **Freezes and keys** | a freeze and two crashes of Hantek's software while a record is read are fixed, and no key press is lost any more. A watchdog restarts the scope application when it crashes or hangs |
 | **Look** | display themes, and a boot splash and dsomod menu in the same style; `Stock` keeps Hantek's look |
@@ -318,8 +320,8 @@ The stock kernel has no TCP/IP, so networking needs `dso3kb_dsomod_kernel_net.up
   IP. The scope can also create its own access point (`MODE=ap`).
 - **SSH:** `ssh admin@<ip>`. Root can log in with a key only.
 - **Web UI** at `http://<ip>/`:
-  - the scope's front panel, with its keys and knobs where they are on the scope; the
-    menu buttons on the live screen can be clicked as well;
+  - the scope's front panel, with its keys and knobs where they are on the scope (‹ and ›
+    turn a knob, its middle pushes it); the menu buttons on the live screen can be clicked as well;
   - **Screens**: every screen and function in one place, one click each, with a search:
     the spectrum screens, the instruments, the scope's own views (FFT, X-Y, zoom,
     decoders) and every item dsomod or a plugin adds to the menus;

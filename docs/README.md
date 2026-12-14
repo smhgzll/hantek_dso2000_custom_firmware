@@ -27,6 +27,7 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [ACQUISITION.md](ACQUISITION.md) | Memory depth and sample rate, phoenix's capture loop, the dead time between captures, why there is no segmented memory in hardware |
 | [TRIGGER.md](TRIGGER.md) | phoenix's trigger types, what the FPGA's trigger cannot do, dsomod's pattern codes and Qualify |
 | [MEASUREMENTS.md](MEASUREMENTS.md) | Frequency, period and edge times of fast signals, the note about a too slow sample rate, what to expect above 200 MHz |
+| [SMOOTHING.md](SMOOTHING.md) | CH1, CH2 → Smooth, Level, Spikes: less noise and no spikes in a channel's trace, what that does to the bandwidth and to the measurements |
 | [LOGGER.md](LOGGER.md) | Measure → Logger: the screen's measurements to a CSV file on the USB stick |
 | [BODE.md](BODE.md) | Wave Gen → Bode Plot: the sweep, how each point is measured, the emulator's test circuit |
 | [HARMONICS.md](HARMONICS.md) | Math → Harmonics: THD, THD+N and the harmonics of a channel, how they are computed |
@@ -45,6 +46,7 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [COMMUNITY_MODS.md](COMMUNITY_MODS.md) | The community's mods and fixes and how each one relates to dsomod |
 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | Known problems that are not fixed yet |
 | [STOCK_ISSUES.md](STOCK_ISSUES.md) | Problems reviewers and owners reported with Hantek's own software, checked against phoenix 20250418, with what dsomod does about each; notes on the board |
+| [PERFORMANCE.md](PERFORMANCE.md) | Even frames, no work for pictures nobody sees, one dsomod screen at a time |
 | [BENCHMARKS.md](BENCHMARKS.md) | Measured numbers, real scope and emulator kept apart |
 | [RECOVERY.md](RECOVERY.md) | What can go wrong and every way back: safe mode, the boot menu, the watchdogs, the kept kernel, FEL |
 | [SECURITY.md](SECURITY.md) | Passwords, who may connect, HTTPS, the firewall, signed plugins |

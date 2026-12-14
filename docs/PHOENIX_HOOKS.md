@@ -63,6 +63,8 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | `anolis_picture_draw_dotted_line`, `anolis_picture_draw_dotted_line_with_interval` | ptheme.c | remembers the dashed-line pictures phoenix makes once for its cursor lines and trigger level lines; just before the wave plot draws its panels (the foreground hook) their dashes get the theme's colours: a line exactly as wide or high as the plot is a cursor (text colour), a horizontal one within 32 pixels of the plot's width a trigger line (accent). phoenix paints the cursor dashes white again when it moves them, so this runs every frame (a few thousand pixels) | no theme |
 | `anolis_get_wave_plot_persistence_color_by_chn` | ptheme.c | Display > Persist's earlier traces: the channel colour mixed towards the theme's background | no theme, or the channel's colour not in the theme |
 | `anolis_wave_plot_waves` | pwave.c | draws the same samples anti-aliased, and leaves libanolis's numbers in the plot as its own drawing would; with Persist on or a dot callback libanolis draws into a scratch frame first ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md#traces-pwavec)) | renderer Stock; XY mode, a draw callback, extra display-type parameters: that frame |
+| `on_event_menu_item_choose_button`, `on_paint_menu_item_choose_button` | plist.c | an item with three values or more opens phoenix's list in place of stepping ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#lists)) | items with two values; libanolis's functions not as expected |
+| `util_thread_wait_if_pause_begain`, `anolis_async_task_wait_if_pause_begain`, `usleep` | ppace.c | for phoenix's acquisition and drawing threads only, `usleep` only for two calls (by their return addresses): even frames ([PERFORMANCE.md](PERFORMANCE.md#even-frames)) | `PACE=stock`; the code around the two waits not as expected; every other thread and call passes through |
 | `anolis_wave_plot_persist_reset` | pwave.c | clears dsomod's persistence with phoenix's | always passes through |
 | `anolis_wave_plot_get_canvas_pixcels_rgb565` | pla.c | before phoenix's copy of the wave area to the screen: draws the logic analyzer's D0–D7 lanes into the plot's RGB565 frame, once per frame ([below](#d0d7-lanes-plac)) | no lanes process running; the copy function's or phoenix's getters' checks fail; XY mode; plot smaller than 400 × 300 or wider than 1024; safe mode |
 | `anolis_canvas_draw_string_ex` | ptext.c | draws the string anti-aliased with dsomod's faces ([FONTS.md](FONTS.md)), into the canvas or the wave plot's RGB565 frame; pui.c picks the colour or a card | renderer Stock; another font, a line break inside the string (one at its end is dropped), a character the faces lack, a canvas with another draw-one-byte function |
@@ -90,7 +92,7 @@ theme and graphics engine hooks in [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) and
 20250418's structure layout (listed in UI_ARCHITECTURE.md). They run only when phook.c
 found phoenix 20250418, and each checks the sizes it reads before using them.
 
-## Code patches (phook.c, pkey.c, ptrig.c, pscpi.c, pmeas.c)
+## Code patches (phook.c, pkey.c, ptrig.c, pscpi.c, pmeas.c, pcover.c)
 
 | Address | phoenix function | Checked | Patch |
 |---|---|---|---|
@@ -101,7 +103,8 @@ found phoenix 20250418, and each checks the sizes it reads before using them.
 | `0x5a95c` | `(buffer, from, samples)`: reads a part of the record from the FPGA; 0 = none | its first 4 words and its wait loop, with the rest of `RCHECK[]` | the same jump → `rec_read()` in pscpi.c ([below](#calls-into-phoenix-pscpic)) |
 | `0x31d90` | `(void)`: pauses the acquisition and the draw task; called before a setting changes | its first 3 words, two of its calls and its literal, with the rest of `RCHECK[]` | the same jump → `rec_pause()` in pscpi.c |
 | `0x96ae4` and eight small functions (`0x979a4` to `0x97eac`) | the crossings of a level, and from them FREQ, PERIOD, the widths, the duty cycles, RISE and FALL | FNV-1a of each of the nine, whole | the same jump → `pmeas.c` ([below](#time-measurements-and-the-counter-pmeasc)) |
-| `0xb82b0` | `(frame + 0x328)`: called once for each captured frame, in the acquisition thread | its FNV-1a, with those of the counter's function `0xbfa10` and the memory depth's `0x56f14` | the same jump → `frame()` in pmeas.c |
+| `0xb82b0` | `(frame + 0x328)`: called once for each captured frame, in the acquisition thread | its FNV-1a, with those of the counter's function `0xbfa10` and the memory depth's `0x56f14` | the same jump → `frame()` in pmeas.c, which also calls the smoothing (`psmooth.c`, [SMOOTHING.md](SMOOTHING.md#how-it-works)) |
+| `0x51830`, `0x53100`, `0x66a20` | `meas_compute_channel`, `meas_compute_two_channel`, the function that sets the measurements' texts | FNV-1a of each, whole | the same jump → `pcover.c`: they return at once while a dsomod screen covers the wave area and no program reads measurements ([PERFORMANCE.md](PERFORMANCE.md#nothing-is-worked-out-for-a-picture-nobody-sees)) |
 
 The two colour functions are patched only if both match and lie in the same page.
 Otherwise neither is patched. The patch is made only when a channel color is set in
@@ -508,6 +511,10 @@ hooks (/tmp/dsomod-report.hooks):
 | `record` | first frame | `RCHECK[]`: `DATA:ALL?`'s place in a record, phoenix's own cleanup and the functions it calls | `stock`: a record read that was cut off leaves the scope in STOP until the next read ends, and a setting changed during a read can leave a wrong sample rate |
 | `meas_exact` | first frame | the FNV-1a hashes of phoenix's crossing finder and its 8 time measurements ([above](#time-measurements-and-the-counter-pmeasc)) | `stock`: phoenix's own results, in steps of one sample |
 | `alias_note` | first frame | the FNV-1a hashes of phoenix's functions for a frame, the counter and the memory depth | `stock`: the counter is not read, so a too slow sample rate gives a wrong frequency without a note |
+| `smooth` | first frame | the same three functions as `alias_note` | `off`: Smooth, Level and Spikes change nothing |
+| `pace` | first frame | the code around phoenix's two waits; the FNV-1a hash of its frame queue's put | `stock`: phoenix's own rhythm |
+| `cover` | first frame | the FNV-1a hashes of the two measurement functions and of the one that sets their texts | `partly`: no drawing under a covering screen, but measurements go on |
+| `lists` | first menu build | the FNV-1a hashes of libanolis's choose_button and radio functions | `stock`: a press steps to the next value |
 | `menus` | first menu build | libanolis's menu functions; `NATIVE_MENU` in `dsomod.conf` | `off` with `NATIVE_MENU=0`; `stock` when functions are missing. phoenix's menus stay as they are |
 | `apps` | first menu build, if an item opens one of dsomod's own menus | the FNV-1a hashes of phoenix's menu_open and Utility sync; the menu resources | `stock`: no Apps, System and Spectrum menus; the other items stay |
 | `frame` | first frame | the first two words of `anolis_wave_plot_get_canvas_pixcels_rgb565` | `stock`: no overlay, theme effects or spectrum screen |
@@ -545,6 +552,8 @@ file's size and time, so that only the first run after a boot hashes the files.
 | everything but the keypad fixes, for one run | create `/tmp/dsomod-safe-mode`, then `dsomod phoenix-restart` |
 | menu items | `NATIVE_MENU=0` in `/etc/dsomod/dsomod.conf`, then `dsomod phoenix-restart` |
 | colors | `dsomod colors reset`, then restart phoenix |
+| even frames | Display > Refresh = Stock, or `dsomod theme pace stock` (live) |
+| smoothing | CH1 and CH2 menus: Smooth and Spikes = Off (live) |
 | the settings save | `KEEP_AUTOSAVE=1` in `/etc/dsomod/dsomod.conf`, then `dsomod phoenix-restart` |
 | dsomod's graphics engine | Display > Renderer = Stock, or `dsomod theme engine stock` (live) |
 | themes | `dsomod theme set stock` (phoenix restarts) |

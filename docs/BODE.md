@@ -43,8 +43,9 @@ overlay ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-overlay-povlc)).
 4. **Bode Plot**: `Off` takes the plot away. During a sweep, `Off` cancels it. The
    scope's settings are put back, and the plot goes away.
 
-As with every dsomod choice item, the first press on an item only selects it. The next
-press changes it.
+A press on an item with several choices opens its list: turn V0, push it to take one
+([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#lists)). For
+`Bode Plot` itself, Off or On, the first press selects it and the next one changes it.
 
 While a side menu is open, it covers the right edge of the plot. That edge holds the
 phase labels.

@@ -22,7 +22,7 @@ your time zone. Set it in one of these places; the last one you use counts:
 | Where | What it takes |
 |---|---|
 | Web page → Info → Clock → **Use this computer's time zone** | the browser's zone, with its summer time rule |
-| Utility → System → **Zone East** or **Zone West** | a fixed offset from a list; each press goes to the next one |
+| Utility → System → **Zone East** or **Zone West** | a fixed offset from a list: turn V0, push it to take one |
 | `TIMEZONE=` in `dsomod_wifi.txt` | an offset (`+03:00`) or a POSIX rule (`CET-1CEST,M3.5.0,M10.5.0/3`) |
 | `dsomod clock tz ZONE` on the console | the same |
 

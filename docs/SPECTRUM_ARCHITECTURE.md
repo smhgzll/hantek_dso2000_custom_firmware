@@ -142,6 +142,24 @@ header says EXTENDED, and measurements there carry "ext". With one channel, the 
 one has measured ([SPECTRUM_KNOWN_LIMITATIONS.md](SPECTRUM_KNOWN_LIMITATIONS.md),
 inferred).
 
+Since 0.12.0 the menu has it as **Range**: `Bandwidth` (Native) or `500 MHz` (Extended).
+With `500 MHz`:
+
+* the span becomes 0 to 500 MHz at once, and the time base goes to one fast enough for 1 GSa/s;
+* 1 GSa/s needs the converter for one channel. With Input on CH1 or CH2 the other channel
+  is switched off, and comes back when Range or Input changes or the analyzer closes;
+* with Input on Both it is 250 MHz, and a message says so.
+
+Levels above the bandwidth read low, the more so the higher the frequency: the front end
+is an amplifier for 100 or 150 MHz. It is good for seeing what is there, not for how strong it is.
+
+## Nothing runs underneath
+
+While the analyzer's picture is on the screen, phoenix draws no grid, traces, cursors or
+texts and works out no measurements, unless a program asks for them. The captures go on:
+the spectrum is made from them. Opening the analyzer closes the Bode plot, the curve
+tracer, Harmonics, Segments and the logic lanes ([PERFORMANCE.md](PERFORMANCE.md)).
+
 ## The applications
 
 ### Spectrum (APP spectrum)
@@ -369,10 +387,11 @@ The analyzer has a side menu of its own, Utility → Apps → **Spectrum**
 
 | Page | Items |
 |---|---|
-| 1 | Screen (off or one of the nine screens), Input (CH1, CH2, both), RBW, Window, Average |
-| 2 | Measure (channel power, OBW, ACPR, ...), Peak, Next Peak, Unit, Source (live, record, file, synthetic) |
-| 3 | Palette, Persist, Persist Inf, Auto Scale (density and waterfall), TG Sweep |
-| 4 | TG Thru, TG Stop, Save CSV, Save SigMF, Return |
+| 1 | Screen (off or one of the nine screens), Input (CH1, CH2, both), Range (bandwidth, 500 MHz), RBW, Window |
+| 2 | Average, Measure (channel power, OBW, ACPR, ...), Peak, Next Peak, Unit |
+| 3 | Source (live, record, file, synthetic), Palette, Persist, Persist Inf, Auto Scale (density and waterfall) |
+| 4 | TG Sweep, TG Thru, TG Stop, Save CSV, Save SigMF |
+| 5 | Return |
 
 Math → **Spectrum** is the same setting as Screen. The items are in
 `mods/60-dsomod/rootfs/usr/share/dsomod/menu.d/64-spectrum.menu`, all with

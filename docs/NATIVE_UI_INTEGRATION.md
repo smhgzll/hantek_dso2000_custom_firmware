@@ -66,6 +66,7 @@ there yet, or that only shows "not implemented", is not allowed.
 | Wave Gen (page 3) | `CH1 to Arb` | button | one period of CH1 into the slot; the generator's frequency, amplitude and offset follow CH1 | 60-dsomod |
 | Wave Gen (page 3) | `USB to Arb` | button | `arbN.csv` from the USB stick into the slot | 60-dsomod |
 | Wave Gen (page 3) | `Bode Range` | choice 100-100k, 10-10k, 1k-1M, 10-1M | the Bode sweep's frequencies (Hz) | 60-dsomod |
+| CH1, CH2 (page 2) | `Smooth`, `Level`, `Spikes` | choices | smoothing of that channel's trace: Off/Low-pass/Peaks/Edges, 1 to 5, Off/Low/Medium/High ([SMOOTHING.md](SMOOTHING.md)) | 60-dsomod |
 | Math (page 2; with operator FFT page 3) | `Spectrum` | choice Off/Spectrum/Waterfall/Density/Time/Peaks/Markers/Track Gen/EMI/VSA | opens that screen of the [spectrum analyzer](SPECTRUM_ARCHITECTURE.md), on CH1 if it was off; its settings are in Apps → Spectrum | 60-dsomod |
 | Math (page 2) | `Harmonics` | choice Off/CH1/CH2 | THD, THD+N and the harmonics 2–10 of a channel, live in a box at the top left of the wave area ([HARMONICS.md](HARMONICS.md)) | 60-dsomod |
 | Math with operator FFT (page 3) | `Harmonics` | choice Off/CH1/CH2 | the same item and setting: with FFT, phoenix uses another menu file | 60-dsomod |
@@ -73,6 +74,7 @@ there yet, or that only shows "not implemented", is not allowed.
 | Display (page 2) | `Wave Look` | choice Theme/Classic/Soft/Glow/Phosphor | how traces are drawn, live | 60-dsomod |
 | Display (page 2) | `Grid Style` | choice Theme, Stock and 8 styles | the graticule, live | 60-dsomod |
 | Display (page 2) | `Effects` | choice Balanced/Fast/Quality | how much drawing time the trace effects may take ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) | 60-dsomod |
+| Display (page 3) | `Refresh` | choice Smooth/Economy/Stock | how often phoenix captures and draws, at even intervals ([PERFORMANCE.md](PERFORMANCE.md#even-frames)) | 60-dsomod |
 
 phoenix's own eight Utility items keep their places; Apps and System fill page 2, so
 Utility has two pages whatever is installed. Save/Recall has two
@@ -416,11 +418,12 @@ and a 67-character one about 5 s (emulator, copies about 0.3 s apart).
 These were seen in the emulator. They are phoenix's own behaviour, the same as for its own
 items:
 
-* **The first press on a choice item only selects it** (it turns purple). The next press
+* **The first press on an Off/On item only selects it** (it turns purple). The next press
   changes the value and runs the command. Button items act on the first press.
+* **A choice item with three values or more opens a list** (since 0.12.0, [below](#lists)).
 * One item of a menu is selected (purple). After phoenix starts it is the first item
-  (Language in Utility). Pressing its F key again changes it: Language steps to the
-  next language.
+  (Language in Utility). Pressing its F key again changes it: Language
+  opens its list (before 0.12.0: the next language).
 * Utility opened with Display → Utility started on page 1 in every test. phoenix also
   has a call that puts a menu on a given page (`anolis_menu_turn_page_num`); with
   `NATIVE_MENU_DEBUG=1` the shim logs the page after that call and after every `page`
@@ -433,6 +436,26 @@ items:
   file a key opens before choosing the `menu =` value.
 * The side menu hides itself after a while. When it is hidden, the V0 knob moves the
   trigger level.
+
+### Lists
+
+phoenix has two kinds of items with several values. Coupling and Probe open a list beside
+the menu; the others step to the next value at every press, which was meant for Off/On.
+dsomod's items have up to 16 values, and each step ran a command: nine presses and nine
+restarts of phoenix to reach the last theme. Since 0.12.0 every item with three values or
+more opens phoenix's own kind of list, dsomod's and phoenix's Language alike:
+
+| Key | What it does |
+|---|---|
+| the item's F key | opens the list, with the mark on the present value; again: one value down |
+| V0 knob | moves the mark; nothing changes yet |
+| V0 knob pressed | takes the marked value and closes the list |
+| any other key | closes the list, nothing changes |
+
+In phoenix's own lists (Coupling, Probe) the value follows the knob at once, as before.
+Items with two values keep the second press. `menu.d` files need nothing new: `type =
+choose` is enough. Code: `plist.c`; the functions of libanolis it relies on are compared
+first, and with any other libanolis the items step as they did.
 
 phoenix 20250418 has 113 menu files. `utility_menu.xml` is covered by the regression
 test, and `sr_menu.xml` was tested by hand. The
