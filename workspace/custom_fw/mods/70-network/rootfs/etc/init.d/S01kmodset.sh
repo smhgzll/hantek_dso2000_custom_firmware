@@ -13,7 +13,15 @@ case "$1" in
   start) ;;
   *) exit 0 ;;
 esac
-grep -q '@dsomod-fw)' /proc/version 2>/dev/null || exit 0
+if ! grep -q '@dsomod-fw)' /proc/version 2>/dev/null; then
+  # The first network kernel (6 Dec 2026, builds before #7) shows snow where the
+  # boot logo belongs (docs/kernel.md, patch 0002): black until the splash, so
+  # it is seen for a moment only. The network kernel package of any later
+  # version ends it for good.
+  grep -q 'gcc version 12\..* #[1-6] .* 2026$' /proc/version 2>/dev/null &&
+    dd if=/dev/zero of=/dev/fb0 bs=8192 count=94 2>/dev/null
+  exit 0
+fi
 kv=$(uname -r)
 d=/lib/modules/$kv
 s=/lib/modules/dsomod-fw/$kv

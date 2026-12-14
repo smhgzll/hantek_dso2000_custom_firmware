@@ -12,8 +12,9 @@ Problems reported with Hantek's own software are in [STOCK_ISSUES.md](STOCK_ISSU
   older than 10 s.
 * **The message is one line of about 60 characters.** phoenix's toast cannot show more;
   longer text is cut off.
-* **The first press on a choice item only selects it**, as with phoenix's own items, so
-  `Network` needs two presses the first time.
+* **The first press on an Off/On item only selects it**, as with phoenix's own items, so
+  `Network` needs two presses the first time. Items with three values or more open a list
+  ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#lists)).
 * **The regression test covers the Utility menu only.** The items in Save/Recall,
   Decode, Measure, Wave Gen and Math were tried by hand in the emulator.
 * **Not tested on a real scope yet**, only in the emulator.
@@ -24,6 +25,17 @@ Problems reported with Hantek's own software are in [STOCK_ISSUES.md](STOCK_ISSU
   the test recorded so far (0.2.0 to 0.4.0), the first change needed one press more than
   expected. In the other runs, and in three tries by hand, it took the expected two. The
   cause is not known yet. The test allows one extra press and prints how many it needed.
+
+## Boot pictures
+
+* **Snow on the screen for a few seconds at power-on:** the scope runs dsomod's first
+  network kernel (6 December 2026; `uname -v` shows a number below `#7`). It copied more
+  than the logo to the screen. The network kernel package of 0.11.0 has the
+  fix ([kernel.md](kernel.md#patches)); installing it writes the kernel partition, so it is a step of its own
+  ([README](../README.md#what-to-install)). Without it, 0.12.0 blacks the snow out as soon as
+  the start scripts run.
+* **Stripes for about a second before the logo:** the starting kernel uses the memory that
+  still shows U-Boot's picture. Hantek's own kernel does that too (seen in the emulator).
 
 ## Boot guard and safe mode
 
