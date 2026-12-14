@@ -149,8 +149,9 @@ SCPI requests wait for phoenix, so a child process takes over the connection and
 * **Top bar:** model, RUN/STOP (click to toggle), trigger status, connection.
 * **Scope tab:** live screen (`/dev/fb0`, updated when it changes), F1–F5 / Page / Menu beside it, and below it
   Run/Stop, Single, AutoSet, Force, Default, Screenshot, Full screen, dsomod menu. The panel on the right:
-  * **Panel:** front panel keys in groups and 8 knobs (⟲ ● ⟳; the mouse wheel works over them; keyboard: the same
-    mapping as the emulator's VNC). "dsomod menu" holds Menu down for 3.5 s (HOTKEY).
+  * **Panel:** front panel keys in groups and 8 knobs: ‹ and › beside a knob turn it (hold for more steps), a click
+    in its middle pushes it. Clicks only since 0.12.0: moving or turning the mouse over a knob does nothing.
+    Keyboard: the same mapping as the emulator's VNC. "dsomod menu" holds Menu down for 3.5 s (HOTKEY).
   * **Settings:** CH1/CH2 (on, V/div – scaled by the probe, offset, coupling, probe, 20 MHz, invert), time
     base (s/div, position, Y-T/X-Y/Roll), trigger (sweep, source, edge, level, holdoff), acquire
     (mode, averages, memory). The page sets them directly over SCPI and reads them every 5 s; numbers accept the

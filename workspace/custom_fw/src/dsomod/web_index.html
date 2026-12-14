@@ -70,13 +70,22 @@ button.k:focus-visible,.kn:focus-visible{outline:2px solid var(--acc);outline-of
 .cpan button.k:active,.cpan button.k.hit,.fcol .fo:active,.fcol .fo.hit{background:var(--acc);color:#000;filter:none}
 .cpan .lit{--g:#39d98a;background:linear-gradient(#fff,color-mix(in srgb,var(--g) 55%,#dfe5ec));box-shadow:0 0 calc(var(--u)*2) var(--g),0 1px 0 #596070}
 .cpan .l1.lit{--g:var(--c1)}.cpan .l2.lit{--g:var(--c2)}.cpan .halt{--g:#ff5a50}
-.kn{width:calc(var(--d)*var(--u));height:calc(var(--d)*var(--u));border-radius:50%;cursor:grab;touch-action:none}
-.kn.drag{cursor:grabbing}
-.kn svg{width:100%;height:100%;overflow:visible;display:block}
+.kn{width:calc(var(--d)*var(--u));height:calc(var(--d)*var(--u));border-radius:50%}
+.kn svg{width:100%;height:100%;overflow:visible;display:block;pointer-events:none}
 .kn .rot{transform:rotate(calc(var(--a,0)*1deg));transform-origin:0 0;transition:transform .12s}
-.kn.drag .rot{transition:none}
-.kn .ar{fill:none;stroke:#8d95a3;stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round;transition:stroke .1s}
-.kn.hl .arl,.kn.hr .arr,.kn.hp .cap{stroke:var(--acc)}
+/* the middle pushes (a bit smaller than the knob: its rim does nothing), the
+ * two buttons beside it turn */
+.kn .mid{position:absolute;inset:13%;border-radius:50%;padding:0;border:0;background:none;cursor:pointer;touch-action:manipulation}
+.kn .mid:hover{box-shadow:inset 0 0 0 calc(var(--u)*.22) color-mix(in srgb,var(--acc) 70%,transparent)}
+.kn.hp .cap,.kn .mid:active{stroke:var(--acc)}
+.kn.hp .cap{stroke-width:4}
+.kn .tn{position:absolute;left:calc(50% + var(--u)*var(--sx)*6.7);top:calc(50% + var(--u)*var(--ty,1.2));width:calc(var(--u)*3.7);height:calc(var(--u)*3.7);transform:translate(-50%,-50%);
+  border-radius:50%;padding:0;display:grid;place-items:center;cursor:pointer;touch-action:manipulation;background:linear-gradient(#454a55,#22252b);border:1px solid #0c0e11;box-shadow:0 1px 0 #596070,0 2px 4px rgba(0,0,0,.45);color:#dfe4ec}
+.kn.big .tn{--ty:3}
+.kn .tn::after{content:"";position:absolute;inset:calc(var(--u)*-.55)}
+.kn .tn svg{width:56%;height:56%;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.kn .tn:hover{filter:brightness(1.25)}
+.kn .tn:active,.kn .tn.hit{background:var(--acc);color:#000;filter:none}
 .bnc{width:calc(var(--u)*8.4);height:calc(var(--u)*8.4);border-radius:50%;background:radial-gradient(circle,#d8b24a 0 7%,#2a2d33 8% 17%,#dfe3e9 18% 30%,#8b929d 31% 42%,#e9ecf0 43% 50%,var(--ring,#474d58) 51%);box-shadow:0 2px 6px rgba(0,0,0,.5)}
 .b1{--ring:#f2cf1d}.b2{--ring:#74d33c}
 .pcomp{width:calc(var(--u)*1.6);height:calc(var(--u)*7);border-radius:calc(var(--u)*.5);background:linear-gradient(90deg,#9aa1ac,#eef1f5 45%,#8b929d)}
@@ -99,14 +108,21 @@ button.k:focus-visible,.kn:focus-visible{outline:2px solid var(--acc);outline-of
 .sgrp{margin:0 0 16px}
 .sgrp h3{margin:0 0 7px;font-size:13px;font-weight:600}
 .sgrp h3 .note{font-weight:400;margin-left:8px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:8px}
-.tile{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:var(--text);cursor:pointer;font-size:13px;min-height:56px}
-.tile svg{width:100%;height:34px;background:#07090d;border-radius:4px;stroke:#38e5ff;fill:none;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
-.tile:hover{background:var(--keyh)}
-.tile.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:8px}
+.tile{--tc:#4cc2ff;display:flex;align-items:center;gap:11px;text-align:left;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;color:var(--text);cursor:pointer;font-size:13.5px;min-height:62px;transition:background .12s,border-color .12s}
+.tile.ti{--tc:#ffb84d}.tile.ts{--tc:#5fd39a}
+.tile .ic{flex:none;width:42px;height:42px;border-radius:11px;display:grid;place-items:center;color:var(--tc);background:color-mix(in srgb,var(--tc) 14%,transparent)}
+.tile svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+.tile .f{fill:currentColor;stroke:none}.tile .l{opacity:.4}.tile .w{fill:currentColor;stroke:none;opacity:.22}
+.tile .t{min-width:0}
+.tile b{display:block;line-height:1.3}
+.tile:hover{background:var(--keyh);border-color:color-mix(in srgb,var(--tc) 45%,var(--line))}
+.tile.on{border-color:var(--tc)}
+.tile.on .ic{background:var(--tc);color:#0b0f15}
 .tile.busy{opacity:.6}
-.tile small{color:var(--dim);font-size:11.5px;line-height:1.3}
+.tile small{display:block;color:var(--dim);font-size:11.5px;line-height:1.3}
 .tile .x{color:#ffb74d}
+@media (max-width:700px){.tiles{grid-template-columns:1fr 1fr}.tile{padding:8px;gap:8px;font-size:13px}.tile .ic{width:34px;height:34px;border-radius:9px}.tile svg{width:22px;height:22px}.tile small{font-size:11px}}
 .items{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px 10px}
 .it{display:flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 8px 6px 10px;min-height:44px}
 .it div{flex:1;min-width:0;font-size:13px}
@@ -312,13 +328,13 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
     <button class="k fo f6" data-k="page" title="Next page of the menu">F6</button>
   </div>
   <div class="cwrap"><div class="cpan" id="cpan">
-    <div class="fr" style="--x:21.2;--y:25.6;--w:40;--h:38.4"><i>Vertical</i></div>
-    <div class="fr" style="--x:51.2;--y:25.6;--w:18.6;--h:38.4"><i>Horizontal</i></div>
-    <div class="fr" style="--x:68.6;--y:16;--w:14;--h:27.4"><i>Trigger</i></div>
-    <div class="fr" id="genfr" style="--x:68.6;--y:45.4;--w:14;--h:18.6"></div>
+    <div class="fr" style="--x:20;--y:25.6;--w:38.8;--h:38.4"><i>Vertical</i></div>
+    <div class="fr" style="--x:50;--y:25.6;--w:18.6;--h:38.4"><i>Horizontal</i></div>
+    <div class="fr" style="--x:68.9;--y:16;--w:18;--h:27.4"><i>Trigger</i></div>
+    <div class="fr" id="genfr" style="--x:68.9;--y:45.4;--w:18;--h:18.6"></div>
 
-    <div class="kn" data-n="multi" data-l="V0 (multi purpose)" data-push="1" style="--x:9.5;--y:8.4;--d:8.4"></div>
-    <span class="lb" style="--x:9.5;--y:2.2">V0</span>
+    <div class="kn" data-n="multi" data-l="V0 (multi purpose)" data-push="1" style="--x:10;--y:8.4;--d:7"></div>
+    <span class="lb" style="--x:10;--y:2.8">V0</span>
     <button class="k kb" data-k="save" style="--x:24;--y:4.6">Save/<br>Recall</button>
     <button class="k kb" data-k="measure" style="--x:34.5;--y:4.6">Measure</button>
     <button class="k kb" data-k="acquire" style="--x:45;--y:4.6">Acquire</button>
@@ -327,37 +343,37 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
     <button class="k kb" data-k="display" style="--x:45;--y:12.2">Display</button>
     <button class="k kb lt" data-k="auto" title="AutoSet (A)" style="--x:57.2;--y:4.6">Auto<br>Set</button>
     <button class="k kb lt" id="ksingle" data-k="single" title="Single (S)" style="--x:57.2;--y:12.2">Single<br>Seq</button>
-    <button class="k kb lt" id="krun" data-k="run" title="Run / Stop (R, Space)" style="--x:68.6;--y:8.4">Run/<br>Stop</button>
+    <button class="k kb lt" id="krun" data-k="run" title="Run / Stop (R, Space)" style="--x:68.9;--y:8.4">Run/<br>Stop</button>
 
     <span class="lb" style="--x:10.3;--y:18.8">Default setup</span><button class="k rd" data-k="default" title="Default setup: resets the scope's settings (no key for it)" style="--x:10.3;--y:22.6"></button>
     <span class="lb" style="--x:23.8;--y:18.8">Help</span><button class="k rd" data-k="help" title="Help: press it, then any key" style="--x:23.8;--y:22.6"></button>
     <span class="lb" style="--x:37.3;--y:18.8">Save to USB</span><button class="k rd" data-k="usb" title="Save to USB (P)" style="--x:37.3;--y:22.6"></button>
     <span class="lb" style="--x:50.8;--y:18.8">Decode</span><button class="k rd" data-k="decode" title="Decode (O)" style="--x:50.8;--y:22.6"></button>
 
-    <div class="kn" data-n="ch1pos" data-l="CH1 position" data-push="1" style="--x:10.6;--y:34;--d:8.4"></div>
-    <div class="kn" data-n="ch2pos" data-l="CH2 position" data-push="1" style="--x:31.8;--y:34;--d:8.4"></div>
-    <div class="kn" data-n="hpos" data-l="Horizontal position" data-push="1" style="--x:51.2;--y:34;--d:8.4"></div>
-    <span class="lb" style="--x:10.6;--y:28">Position</span><span class="lb" style="--x:31.8;--y:28">Position</span><span class="lb" style="--x:51.2;--y:28">Position</span>
-    <button class="k kb lt l1" id="kch1" data-k="ch1" style="--x:10.6;--y:43.4">CH1<br>Menu</button>
-    <button class="k kb lt" data-k="math" style="--x:21.2;--y:43.4">Math<br>Menu</button>
-    <button class="k kb lt l2" id="kch2" data-k="ch2" style="--x:31.8;--y:43.4">CH2<br>Menu</button>
-    <button class="k kb" data-k="horizontal" style="--x:51.2;--y:43.4">Horiz<br>Menu</button>
-    <span class="lb" style="--x:10.6;--y:48.9">Volts/div</span><span class="lb" style="--x:31.8;--y:48.9">Volts/div</span><span class="lb" style="--x:51.2;--y:48.9">Sec/div</span>
-    <div class="kn big" data-n="ch1scale" data-l="CH1 volts/div" style="--x:10.6;--y:56.6;--d:12.4"></div>
-    <div class="kn big" data-n="ch2scale" data-l="CH2 volts/div" style="--x:31.8;--y:56.6;--d:12.4"></div>
-    <div class="kn big" data-n="tbase" data-l="Time/div" data-push="zoom" style="--x:51.2;--y:56.6;--d:12.4"></div>
+    <div class="kn" data-n="ch1pos" data-l="CH1 position" data-push="1" style="--x:10;--y:34;--d:7"></div>
+    <div class="kn" data-n="ch2pos" data-l="CH2 position" data-push="1" style="--x:30;--y:34;--d:7"></div>
+    <div class="kn" data-n="hpos" data-l="Horizontal position" data-push="1" style="--x:50;--y:34;--d:7"></div>
+    <span class="lb" style="--x:10;--y:28">Position</span><span class="lb" style="--x:30;--y:28">Position</span><span class="lb" style="--x:50;--y:28">Position</span>
+    <button class="k kb lt l1" id="kch1" data-k="ch1" style="--x:10;--y:43.4">CH1<br>Menu</button>
+    <button class="k kb lt" data-k="math" style="--x:20;--y:43.4">Math<br>Menu</button>
+    <button class="k kb lt l2" id="kch2" data-k="ch2" style="--x:30;--y:43.4">CH2<br>Menu</button>
+    <button class="k kb" data-k="horizontal" style="--x:50;--y:43.4">Horiz<br>Menu</button>
+    <span class="lb" style="--x:10;--y:48.9">Volts/div</span><span class="lb" style="--x:30;--y:48.9">Volts/div</span><span class="lb" style="--x:50;--y:48.9">Sec/div</span>
+    <div class="kn big" data-n="ch1scale" data-l="CH1 volts/div" style="--x:10;--y:55.8;--d:9.6"></div>
+    <div class="kn big" data-n="ch2scale" data-l="CH2 volts/div" style="--x:30;--y:55.8;--d:9.6"></div>
+    <div class="kn big" data-n="tbase" data-l="Time/div" data-push="zoom" style="--x:50;--y:55.8;--d:9.6"></div>
 
-    <span class="lb" style="--x:68.6;--y:18">Level</span>
-    <div class="kn" data-n="level" data-l="Trigger level" data-push="1" style="--x:68.6;--y:24;--d:8.4"></div>
-    <button class="k kb" data-k="trigger" style="--x:68.6;--y:32.6">Trig<br>Menu</button>
-    <button class="k kb" data-k="force" title="Force trigger (F)" style="--x:68.6;--y:39.6">Force<br>Trig</button>
-    <button class="k kb lt" id="kgen" data-k="wavegen" style="--x:68.6;--y:49.2">Wave<br>Gen</button>
-    <button class="k rd lt" id="kburst" data-k="key25" title="Burst" style="--x:68.6;--y:56"></button><span class="lb" id="lburst" style="--x:68.6;--y:60">Burst</span>
+    <span class="lb" style="--x:68.9;--y:18">Level</span>
+    <div class="kn" data-n="level" data-l="Trigger level" data-push="1" style="--x:68.9;--y:24;--d:7"></div>
+    <button class="k kb" data-k="trigger" style="--x:68.9;--y:32.6">Trig<br>Menu</button>
+    <button class="k kb" data-k="force" title="Force trigger (F)" style="--x:68.9;--y:39.6">Force<br>Trig</button>
+    <button class="k kb lt" id="kgen" data-k="wavegen" style="--x:68.9;--y:49.2">Wave<br>Gen</button>
+    <button class="k rd lt" id="kburst" data-k="key25" title="Burst" style="--x:68.9;--y:56"></button><span class="lb" id="lburst" style="--x:68.9;--y:60">Burst</span>
 
-    <span class="lb b" style="--x:10.6;--y:65.2">CH1</span><div class="bnc b1" style="--x:10.6;--y:70.6"></div>
-    <span class="lb b" style="--x:31.8;--y:65.2">CH2</span><div class="bnc b2" style="--x:31.8;--y:70.6"></div>
-    <span class="lb b" id="lext" style="--x:51.2;--y:65.2">Ext trig/Gen out</span><div class="bnc" style="--x:51.2;--y:70.6"></div>
-    <div class="pcomp" style="--x:68.6;--y:70.6" title="Probe compensation output"></div>
+    <span class="lb b" style="--x:10;--y:65.2">CH1</span><div class="bnc b1" style="--x:10;--y:70.6"></div>
+    <span class="lb b" style="--x:30;--y:65.2">CH2</span><div class="bnc b2" style="--x:30;--y:70.6"></div>
+    <span class="lb b" id="lext" style="--x:50;--y:65.2">Ext trig/Gen out</span><div class="bnc" style="--x:50;--y:70.6"></div>
+    <div class="pcomp" style="--x:68.9;--y:70.6" title="Probe compensation output"></div>
   </div></div>
  </div>
  <p class="note ihint" id="ihint"></p>
@@ -891,23 +907,25 @@ function key(k, n, hold) {
 function hit(el) { if (!el) return; el.classList.add("hit"); setTimeout(() => el.classList.remove("hit"), 150); }
 $$("[data-k]").forEach(b => b.addEventListener("click", () => { key(b.dataset.k); setTimeout(pollRun, 400); }));
 
-/* a knob turns by the wheel, by dragging it round, by a click on its left or
- * right half and, with the focus on it, by the arrow keys; a click in the
- * middle (Enter) pushes it. "+" is clockwise, as on the scope. */
-const knobs = {}, hintText = "Knobs: drag them round, turn the wheel over them, or click the left or right half; a click in the middle pushes. F1\u2013F5 press the menu buttons beside them; a click on the button on the screen does the same.";
-$("#ihint").textContent = hintText;
+/* a knob: the two buttons beside it turn it (hold one for more steps), a click
+ * in its middle pushes it; with the focus on it the arrow keys turn and Enter
+ * pushes. Clicks only: moving the mouse or the wheel over it does nothing.
+ * "+" is clockwise, as on the scope. */
+const knobs = {};
+$("#ihint").textContent = "Knobs: ‹ and › turn them, hold for more steps; a click in the middle pushes. F1–F5 press the menu buttons beside them; a click on the button on the screen does the same.";
 $$(".kn").forEach(kn => {
   const n = kn.dataset.n, name = kn.dataset.l, push = kn.dataset.push, small = !kn.classList.contains("big");
   let teeth = "";
   const N = small ? 18 : 26;
   for (let i = 0; i < N; i++) teeth += '<rect x="-2.6" y="-50" width="5.2" height="9" rx="2" fill="#0e1013" transform="rotate(' + (i * 360 / N) + ')"/>';
+  const side = (sx, way, d) => '<button type="button" class="tn" tabindex="-1" style="--sx:' + sx + '" title="' + name + ": " + way + ' (hold for more steps)" aria-label="' + name + ": " + way + '"><svg viewBox="0 0 24 24"><path d="' + d + '"/></svg></button>';
   kn.innerHTML = '<svg viewBox="-50 -50 100 100"><defs><radialGradient id="kg' + n + '" cx=".35" cy=".28" r=".9"><stop stop-color="#5b616d"/><stop offset=".5" stop-color="#2b2e35"/><stop offset="1" stop-color="#121417"/></radialGradient></defs>' +
-    '<circle r="50" fill="#0a0b0d" cy="3" opacity=".5"/><g class="rot"><circle r="48" fill="#24272d"/>' + teeth + '<circle class="cap" r="36" fill="url(#kg' + n + ')" stroke="#3a3f49" stroke-width="1.5"/><rect x="-1.7" y="-33" width="3.4" height="11" rx="1.7" fill="#aeb6c4"/></g>' +
-    '<path class="ar arl" d="M-57 -20A60 60 0 0 0 -57 20M-65 12L-57 21L-48 13"/><path class="ar arr" d="M57 -20A60 60 0 0 1 57 20M65 12L57 21L48 13"/></svg>';
-  kn.tabIndex = 0; kn.setAttribute("role", "button");
+    '<circle r="50" fill="#0a0b0d" cy="3" opacity=".5"/><g class="rot"><circle r="48" fill="#24272d"/>' + teeth + '<circle class="cap" r="36" fill="url(#kg' + n + ')" stroke="#3a3f49" stroke-width="1.5"/><rect x="-1.7" y="-33" width="3.4" height="11" rx="1.7" fill="#aeb6c4"/></g></svg>' +
+    (push ? '<button type="button" class="mid" tabindex="-1" title="' + name + ": push" + (push === "zoom" ? " (zoom)" : "") + '" aria-label="' + name + ': push"></button>' : "") +
+    side(-1, "left", "M15 4L7 12l8 8") + side(1, "right", "M9 4l8 8-8 8");
+  kn.tabIndex = 0; kn.setAttribute("role", "group");
   kn.setAttribute("aria-label", name + " knob: arrow keys turn it" + (push ? ", Enter pushes it" : ""));
-  let ang = 0, acc = 0, timer = null, d = null;
-  const show = () => kn.style.setProperty("--a", ang);
+  let ang = 0, acc = 0, timer = null;
   const turn = s => {                                   /* collected for a moment: one request for many steps */
     acc += s;
     if (!timer) timer = setTimeout(() => {
@@ -917,40 +935,19 @@ $$(".kn").forEach(kn => {
     }, 160);
   };
   const doPush = () => { key(n + ".push"); kn.classList.add("hp"); setTimeout(() => kn.classList.remove("hp"), 200); };
-  const step = s => { ang += 15 * s; show(); turn(s); };
+  const step = s => { ang += 15 * s; kn.style.setProperty("--a", ang); turn(s); };
   knobs[n] = { el: kn, name, step, push: doPush };
-  const polar = ev => { const r = kn.getBoundingClientRect(), x = ev.clientX - r.left - r.width / 2, y = ev.clientY - r.top - r.height / 2; return { x, r: Math.hypot(x, y) / (r.width / 2), a: Math.atan2(y, x) * 180 / Math.PI }; };
-  const zone = p => push && p.r < .42 ? "hp" : p.x < 0 ? "hl" : "hr";
-  const mark = z => ["hl", "hr", "hp"].forEach(c => kn.classList.toggle(c, c === z));
-  kn.addEventListener("wheel", ev => { ev.preventDefault(); step(ev.deltaY < 0 ? 1 : -1); }, { passive: false });
-  kn.addEventListener("pointerdown", ev => {
-    if (ev.button) return;
-    ev.preventDefault(); kn.focus({ focusVisible: false });
-    try { kn.setPointerCapture(ev.pointerId); } catch (e) { /* a test's event */ }
-    const p = polar(ev); d = { a: p.a, sum: 0, sent: 0, z: zone(p), from: ang };
+  if (push) kn.querySelector(".mid").addEventListener("click", doPush);
+  kn.querySelectorAll(".tn").forEach((b, i) => {
+    const s = i ? 1 : -1;
+    let rep = null, held = false;
+    const stop = () => { clearTimeout(rep); rep = null; };
+    const more = () => { held = true; step(s); rep = setTimeout(more, 170); };
+    b.addEventListener("pointerdown", ev => { if (ev.button) return; held = false; stop(); rep = setTimeout(more, 450); });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(e => b.addEventListener(e, stop));
+    b.addEventListener("click", () => { stop(); if (!held) { step(s); hit(b); } held = false; });
+    b.addEventListener("contextmenu", ev => ev.preventDefault());        /* (a long touch) */
   });
-  kn.addEventListener("pointermove", ev => {
-    const p = polar(ev);
-    if (!d) {
-      const z = zone(p); mark(z);
-      $("#ihint").textContent = name + ": " + { hl: "left, counter-clockwise", hr: "right, clockwise", hp: push === "zoom" ? "push: zoom" : "push" }[z] + ". Or drag it round, or turn the wheel.";
-      return;
-    }
-    d.sum += (p.a - d.a + 540) % 360 - 180; d.a = p.a;
-    if (Math.abs(d.sum) < 6 && !d.moved) return;
-    d.moved = true; kn.classList.add("drag"); mark("");
-    const s = Math.trunc(d.sum / 15);
-    if (s !== d.sent) { turn(s - d.sent); d.sent = s; }
-    ang = d.from + d.sum; show();
-  });
-  const end = ev => {
-    if (!d) return;
-    const q = d; d = null; kn.classList.remove("drag");
-    if (q.moved || ev.type === "pointercancel") return;
-    if (q.z === "hp") doPush(); else step(q.z === "hl" ? -1 : 1);
-  };
-  kn.addEventListener("pointerup", end); kn.addEventListener("pointercancel", end);
-  kn.addEventListener("pointerleave", () => { if (!d) { mark(""); $("#ihint").textContent = hintText; } });
   kn.addEventListener("keydown", ev => {
     const s = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[ev.key];
     if (s) step(s); else if (push && (ev.key === "Enter" || ev.key === " ")) doPush(); else return;
@@ -1281,33 +1278,34 @@ setInterval(() => {
  * from GET /api/menu (the menu.d files, as in the scope's own menus, plugins
  * included); the scope's own views are SCPI commands; OWN says where its own
  * functions are, and "Show" presses the keys to get there. */
-const ICON = {                                    /* 120 x 34 */
-  Spectrum: '<path d="M2 30L14 29 18 27 22 29 30 28 33 8 36 28 48 29 56 27 60 29 74 28 77 16 80 28 94 29 98 22 101 29 118 30"/>',
-  Waterfall: '<path stroke="#234b7a" stroke-width="30" d="M0 17H120"/><path stroke="#3ad0ff" stroke-width="3" d="M30 2V32"/><path stroke="#ffd54d" stroke-width="4" d="M62 2C62 12 72 20 70 32"/><path stroke="#ff6b4a" stroke-width="2.4" d="M94 2V13M94 20V32"/>',
-  Density: '<path stroke="#234b7a" stroke-width="9" d="M2 25H42Q50 25 54 12T62 5 70 12 80 25H118"/><path stroke="#ffd54d" stroke-width="3" d="M2 26H42Q50 26 54 13T62 7 70 13 80 26H118"/>',
-  Time: '<path d="M2 17Q9 4 16 17T30 17 44 17 58 17 72 17 86 17 100 17 114 17"/><path stroke="#ffd54d" d="M2 10Q60 -2 118 10"/>',
-  Peaks: '<path d="M2 30L24 29 27 10 30 29 56 28 59 15 62 28 90 29 93 20 96 29 118 30"/><path stroke="#ffd54d" d="M24 3L27 7 30 3M56 8L59 12 62 8M90 13L93 17 96 13"/>',
-  Markers: '<path d="M2 30L34 29 38 9 42 29 78 28 82 16 86 28 118 30"/><path stroke="#ffd54d" stroke-dasharray="3 3" d="M38 3V32M82 3V32M2 9H118"/>',
-  "Track Gen": '<path d="M2 10H50Q62 10 68 20T86 31H118"/><path stroke="#ffd54d" stroke-dasharray="4 3" d="M2 5H118"/>',
-  EMI: '<path stroke="#ff6b4a" d="M2 14H34L50 20H118"/><path d="M2 30L10 24 14 29 22 20 26 28 34 26 40 18 44 29 60 28 68 12 72 29 90 27 98 24 104 29 118 30"/>',
-  VSA: '<path stroke="#2b3647" d="M60 2V32M36 17H84"/><g fill="#38e5ff" stroke="none"><circle cx="47" cy="8" r="2.6"/><circle cx="73" cy="8" r="2.6"/><circle cx="47" cy="26" r="2.6"/><circle cx="73" cy="26" r="2.6"/><circle cx="49" cy="10" r="1.6"/><circle cx="71" cy="25" r="1.6"/></g>',
-  "Logic Analyzer": '<path d="M2 12H14V4H30V12H44V4H50V12H70V4H92V12H118M2 30H24V22H36V30H60V22H66V30H72V22H98V30H118"/>',
-  "Bode Plot": '<path d="M2 8H44Q62 8 74 20T116 31"/><path stroke="#ffd54d" stroke-dasharray="4 3" d="M2 6H30Q58 6 66 16T118 28"/>',
-  "Curve Tracer": '<path stroke="#2b3647" d="M50 2V32M4 24H116"/><path d="M6 25H66Q82 25 86 14L90 3"/>',
-  Harmonics: '<path stroke-width="7" stroke-linecap="butt" d="M14 32V4M32 32V24M50 32V14M68 32V28M86 32V20M104 32V29"/>',
-  Segments: '<path d="M4 22Q10 4 16 22T28 22M46 22Q52 6 58 22T70 22M88 22Q94 8 100 22T112 22"/><path stroke="#2b3647" d="M37 3V31M79 3V31"/>',
-  Logger: '<path d="M2 24L14 20 24 22 36 12 48 15 60 8 74 14 88 11 100 18 118 13"/><path stroke="#2b3647" d="M2 31H118"/>',
-  "Plugin Meas": '<path d="M36 10H50V6A5 5 0 0 1 60 6V10H74V22H78A5 5 0 0 1 78 31H74" transform="translate(6 1)"/>',
-  yt: '<path d="M2 17Q16 -8 30 17T58 17 86 17 114 17"/><path stroke="#2b3647" d="M60 2V32"/>',
-  fft: '<path stroke="#e04bff" d="M2 30L20 28 24 4 28 28 48 29 52 14 56 29 78 28 82 20 86 29 118 30"/>',
-  xy: '<ellipse cx="60" cy="17" rx="20" ry="13" transform="rotate(-18 60 17)"/><path stroke="#2b3647" d="M60 2V32M30 17H90"/>',
-  roll: '<path d="M30 17Q40 2 50 17T70 17 90 17 110 17"/><path stroke="#ffd54d" d="M22 11L14 17 22 23M14 17H4"/>',
-  zoom: '<path d="M2 8Q8 2 14 8T26 8 38 8 50 8 62 8 74 8 86 8 98 8 110 8"/><rect x="44" y="1" width="22" height="13" stroke="#ffd54d"/><path d="M2 26Q22 14 42 26T82 26 118 26"/>',
-  allmeas: '<path stroke="#f2cf1d" d="M8 7H34M8 14H30M8 21H36M8 28H28M46 7H72M46 14H70M46 21H68M46 28H74M84 7H110M84 14H106M84 21H112M84 28H104"/>',
-  dvm: '<path stroke-width="2.4" d="M34 5H46V17H34M46 17V29H34M56 5V17H68M68 5V29M78 5H90V17H78V29H90"/><circle cx="52" cy="29" r="1"/>',
-  cursor: '<path d="M2 17Q16 -8 30 17T58 17 86 17 114 17"/><path stroke="#ffd54d" stroke-dasharray="4 3" d="M38 2V32M82 2V32"/>',
-  passfail: '<path stroke="#39d98a" d="M2 8Q16 -10 30 8T58 8 86 8 114 8M2 29Q16 11 30 29T58 29 86 29 114 29"/><path d="M2 18Q16 0 30 18T58 18 86 18 114 18"/>',
-  decode: '<path d="M2 13H12V4H24V13H30V4H48V13H54V4H60V13H118"/><rect x="10" y="20" width="44" height="11" rx="3" stroke="#e04bff"/><rect x="62" y="20" width="44" height="11" rx="3" stroke="#e04bff"/>'
+/* one set, drawn on 24 x 24 with the same pen. l: faint lines (axes, limits), f: filled, w: a light area */
+const ICON = {
+  Spectrum: '<path class="w" d="M4 19L9.6 4.5 12 15l3.4-4L20 19z"/><path d="M2.5 19h3.2L9.6 4.5l2.9 14.5h1.4L15.6 11l2.3 8h3.6"/>',
+  Waterfall: '<path class="l" d="M3 4.5h18M3 9.5h18M3 14.5h18M3 19.5h18"/><path stroke-width="2.6" d="M6 4.5h3M8 9.5h3M10.5 14.5h3M14 19.5h3M17.5 4.5h1M17.5 9.5h1M19 14.5h.5M20 19.5h.5"/>',
+  Density: '<path class="w" d="M3 19.5c5.5 0 5-14.5 9-14.5s3.5 14.5 9 14.5z"/><path d="M3 19.5c5.5 0 5-14.5 9-14.5s3.5 14.5 9 14.5"/><path class="l" d="M7.5 19.5c2.5 0 2.5-8.5 4.5-8.5s2 8.5 4.5 8.5"/>',
+  Time: '<path class="l" d="M3 4v16M21 4v16"/><path d="M3 12c1.5-7 3-7 4.5 0s3 7 4.5 0 3-7 4.5 0 3 7 4.5 0"/>',
+  Peaks: '<path d="M2.5 20h3L8.5 9l3 11h2.2l2.6-7 2.4 7h2.8"/><path class="f" d="M8.5 6.5L6.5 3h4zM16.3 10.5l-2-3.5h4z"/>',
+  Markers: '<path d="M2.5 20h3l2.5-9 2.5 9h3l2.5-6 2.5 6h3"/><path class="l" stroke-dasharray="2 2.4" d="M8 7.5V20M16 7.5V20"/><path d="M9.8 4.5h4.4M11 3L9.5 4.5 11 6M13 3l1.5 1.5L13 6"/>',
+  "Track Gen": '<path class="l" d="M3 3.5v17h18"/><path d="M5.5 7.5h5c4.5 0 4 10 10 10"/><circle class="f" cx="13.2" cy="10.2" r="2.3"/>',
+  EMI: '<path stroke-dasharray="3 2.4" d="M2.5 7h6.5l3.5 3h9"/><path class="w" d="M2.5 20v-3l2-2 1.8 2.5L9 11.5l2 6 2-2.5 2 3 2.2-4.5 2 4 2.3-1.5v4z"/><path d="M2.5 17l2-2 1.8 2.5L9 11.5l2 6 2-2.5 2 3 2.2-4.5 2 4 2.3-1.5"/>',
+  VSA: '<path class="l" d="M12 2.5v19M2.5 12h19"/><g class="f"><circle cx="7" cy="7" r="2"/><circle cx="17" cy="7" r="2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></g>',
+  "Logic Analyzer": '<path d="M2.5 9.5h3v-6h4.5v6h3.5v-6h5v6h3M2.5 20.5h6v-6h3.5v6h4.5v-6h5"/>',
+  "Bode Plot": '<path class="l" d="M3 3.5v17h18"/><path d="M5.5 7h4.5c5 0 4.5 10.5 11 10.5"/><path stroke-dasharray="2.6 2.4" d="M5.5 11.5c5 0 6-6 15.5-6"/>',
+  "Curve Tracer": '<path class="l" d="M9 2.5v19M2.5 16h19"/><path d="M2.5 18c5 0 2.5-2 8.5-2s5.5-4 7.5-13"/>',
+  Harmonics: '<path stroke-width="3" d="M4.5 19.5V4.5M9.5 19.5v-3M14.5 19.5v-8M19.5 19.5v-4.5"/>',
+  Segments: '<rect x="2.5" y="5" width="5.2" height="14" rx="1.5"/><rect x="9.4" y="5" width="5.2" height="14" rx="1.5"/><rect x="16.3" y="5" width="5.2" height="14" rx="1.5"/><path d="M4 15h.6l.7-5 .7 5h.5M10.9 15h.6l.7-5 .7 5h.5M17.8 15h.6l.7-5 .7 5h.5" stroke-width="1.3"/>',
+  Logger: '<path d="M6 2.8h8.5L19 7.3v13.9H6a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1z"/><path d="M14.2 3v4.5h4.5"/><path d="M8 16.5l2.5-3.5 2.3 2 3-4"/>',
+  "Plugin Meas": '<path d="M9 2.5V8M15 2.5V8"/><path class="w" d="M6 8h12v3.5a6 6 0 0 1-12 0z"/><path d="M6 8h12v3.5a6 6 0 0 1-12 0zM12 17.5v4"/>',
+  yt: '<path class="l" d="M2.5 12h19"/><path d="M2.5 12c3-11 6.3-11 9.5 0s6.5 11 9.5 0"/>',
+  fft: '<path class="l" d="M2.5 20.5h19"/><path d="M5 20V5.5M10 20v-9M15 20v-5.5M20 20v-3"/><g class="f"><circle cx="5" cy="5" r="1.9"/><circle cx="10" cy="11" r="1.9"/><circle cx="15" cy="14.5" r="1.9"/></g>',
+  xy: '<path class="l" d="M12 2.5v19M2.5 12h19"/><ellipse cx="12" cy="12" rx="9" ry="4.8" transform="rotate(-45 12 12)"/>',
+  roll: '<path d="M9.5 12c1-6 3-6 4 0s3 6 4 0 3-6 4-1.5"/><path d="M6.5 8.5L3 12l3.5 3.5"/><path class="l" d="M3 12h4.5"/>',
+  zoom: '<circle class="w" cx="10.5" cy="10.5" r="7.5"/><circle cx="10.5" cy="10.5" r="7.5"/><path d="M16 16l5 5"/><path d="M6.2 10.5c1.4-4 2.9-4 4.3 0s2.9 4 4.3 0"/>',
+  allmeas: '<rect x="3" y="3.8" width="18" height="16.4" rx="2"/><path class="w" d="M3 5.8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2V9H3z"/><path d="M3 9h18M3 14.6h18M9.5 9v11"/>',
+  dvm: '<path d="M4.6 18.5a9.3 9.3 0 1 1 14.8 0"/><path d="M12 14.5l4-6"/><circle class="f" cx="12" cy="14.8" r="1.8"/><path class="l" d="M5.5 12.5h1.5M17 12.5h1.5M12 6v1.3M7.4 8.2l1 1"/>',
+  cursor: '<path d="M2.5 12c3-8 6.3-8 9.5 0s6.5 8 9.5 0" class="l"/><path stroke-dasharray="2.6 2.4" d="M7 3v18M17 3v18"/><path d="M9.5 19.5h5"/>',
+  passfail: '<path class="l" d="M2.5 8.5c3-6.5 6.3-6.5 9.5 0s6.5 6.5 9.5 0M2.5 14.5c2.4-5.2 4.9-6.2 7.4-3.1"/><circle class="w" cx="15.5" cy="16" r="5.5"/><path d="M12.7 16.2l2 2 3.7-4.2" stroke-width="2"/>',
+  decode: '<path d="M2.5 8.5h2.5v-5h3.5v5h3v-5h5.5v5h4.5"/><path class="w" d="M2.8 17l2-3.5h5l2 3.5-2 3.5h-5zM13.2 17l2-3.5h4l2 3.5-2 3.5h-4z"/><path d="M2.8 17l2-3.5h5l2 3.5-2 3.5h-5zM13.2 17l2-3.5h4l2 3.5-2 3.5h-4z"/>'
 };
 const SAY = {                                     /* what an item does, where its name does not say it */
   Spectrum: "frequency spectrum", Waterfall: "spectrum over time", Density: "how often each level occurs",
@@ -1316,7 +1314,8 @@ const SAY = {                                     /* what an item does, where it
   "Bode Plot": "gain and phase, with the generator", "Curve Tracer": "diodes and other parts, with the generator",
   Harmonics: "bars and THD", Segments: "many triggered records", Logger: "measurements to a CSV file", "Plugin Meas": "your plugins' measurements",
   "Log Every": "the Logger's interval", "Quick Save": "the record to the USB stick", "Save WAV": "the record as a sound file",
-  "Wave Look": "soft, glowing or phosphor traces", Renderer: "dsomod's drawing or the scope's own", Effects: "speed or looks",
+  Smooth: "low-pass, or a filter that keeps peaks or edges", Level: "how strongly Smooth works", Spikes: "take out spikes up to 1, 2 or 3 samples wide",
+  "Wave Look": "soft, glowing or phosphor traces", Refresh: "even frames, less CPU time, or the scope's own rhythm", Range: "up to the bandwidth, or 500 MHz with one input", Renderer: "dsomod's drawing or the scope's own", Effects: "speed or looks",
   "On V/div": "the trigger level when the V/div changes", "Auto Level": "puts a level that misses the signal in its middle",
   Sensitivity: "how far the signal must swing past the level to trigger", Qualify: "keep only captures that fit the zone or the measurement",
   "CH1 Code": "pattern trigger", "CH2 Code": "pattern trigger", "D0-D7": "logic lanes under the traces",
@@ -1379,11 +1378,11 @@ const OWN = [["ch1", "CH1", 1, "Coupling", "AC DC GND"], ["ch1", "CH1", 1, "BW 2
   ["utility", "Utility", 1, "Pass/Fail", "mask"], ["utility", "Utility", 1, "System Info", "version serial"], ["utility", "Utility", 2, "Calibrate", "self calibration"],
   ["utility", "Utility", 2, "FrontPanel Selftest", "key test"], ["utility", "Utility", 2, "Legal Information", "license"]];
 const SC = { items: [], views: {}, t: 0, busy: false, key: "", errs: 0 };
-/* one entry for an item that several menus have */
+/* one entry for an item that several menus have (the channels' are two: each has its own setting) */
 function scMerge(list) {
   const by = new Map();
   for (const i of list) {
-    const k = i.text + "|" + (i.units || []).join() + "|" + (i.feature || ""), p = place(i.menu), o = by.get(k);
+    const k = i.text + "|" + (i.units || []).join() + "|" + (i.feature || "") + (/^ch[12]_/.test(i.menu) ? i.menu : ""), p = place(i.menu), o = by.get(k);
     if (o) { if (!o.places.includes(p)) o.places.push(p); } else by.set(k, Object.assign({ places: [p] }, i));
   }
   return [...by.values()];
@@ -1423,11 +1422,11 @@ async function scDo(el, f) {
   el.classList.remove("busy"); scSoon();
 }
 const scHit = (q, ...t) => !q.length || q.every(w => t.join(" ").toLowerCase().includes(w));
-function scTile(name, icon, note, on, warn, act) {
+function scTile(name, icon, note, on, warn, act, kind) {
   const b = document.createElement("button");
-  b.type = "button"; b.className = "tile" + (on ? " on" : ""); b.setAttribute("aria-pressed", !!on);
-  b.innerHTML = (ICON[icon] ? '<svg viewBox="0 0 120 34" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + ICON[icon] + "</svg>" : "") +
-    "<b>" + esc(name) + "</b><small>" + esc(note) + (warn ? ' <span class="x">' + esc(warn) + "</span>" : "") + "</small>";
+  b.type = "button"; b.className = "tile" + (kind ? " " + kind : "") + (on ? " on" : ""); b.setAttribute("aria-pressed", !!on);
+  b.innerHTML = (ICON[icon] ? '<span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICON[icon] + "</svg></span>" : "") +
+    '<span class="t"><b>' + esc(name) + "</b><small>" + esc(note) + (warn ? ' <span class="x">' + esc(warn) + "</span>" : "") + "</small></span>";
   b.addEventListener("click", () => scDo(b, act));
   return b;
 }
@@ -1487,7 +1486,7 @@ function scDraw(force) {
     if (!scHit(q, t, SAY[t] || "", i.places.join(" "))) continue;
     const on = !i.off && i.unit > 0;
     ins.push(scTile(t, t, SAY[t] || "", on, exp(i), () => scStops(i) && !confirm(t + " takes the whole screen of the scope: the scope app stops until you leave it there (Menu key). Open it?") ? 0 :
-      scRun(i, i.units ? (on ? 0 : 1) : undefined)));
+      scRun(i, i.units ? (on ? 0 : 1) : undefined), "ti"));
   }
   group("Instruments", "", "tiles", ins);
   group("The scope's own screens", "", "tiles", VIEWS.filter(v => scHit(q, v[0], v[2], v[1], v[1] === "decode" ? "i2c iic serial bus protocol rs232" : "")).map(([n, ic, say, st, on, off]) => {
@@ -1496,7 +1495,7 @@ function scDraw(force) {
       if (!st) { for (const x of on) key(x); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
       const cmds = is && off ? off : on;
       for (const c of cmds) await scpi(c);
-    });
+    }, "ts");
   }));
   const rest = SC.items.filter(i => !used.has(i.text) && (isD || !i.places.every(p => p === "Wave Gen") && !/^TG /.test(i.text)) &&
     scHit(q, i.text, SAY[i.text] || "", i.places.join(" "), (i.units || []).join(" "), i.feature || ""));
@@ -1506,7 +1505,7 @@ function scDraw(force) {
     const g = i.src && !/^(6\d|7[0-4])-/.test(i.src) ? "Plugins and your own items" : p === "Apps → Spectrum" ? "Spectrum analyzer settings" : /^Utility/.test(p) ? "System" : p;
     (by[g] = by[g] || []).push(i);
   }
-  const order = ["Display", "Trigger", "Decode", "Measure", "Math", "Acquire", "Wave Gen", "Save/Recall", "Spectrum analyzer settings", "Plugins and your own items", "System"];
+  const order = ["CH1", "CH2", "Display", "Trigger", "Decode", "Measure", "Math", "Acquire", "Wave Gen", "Save/Recall", "Spectrum analyzer settings", "Plugins and your own items", "System"];
   Object.keys(by).sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99)).forEach(g => group(g, "", "items", by[g].map(scItem)));
   if (q.length) group("In the scope's own menus", "Show opens the menu on the scope", "items",
     OWN.filter(o => (isD || !o[5]) && scHit(q, o[3], o[1], o[4])).map(scOwn));
