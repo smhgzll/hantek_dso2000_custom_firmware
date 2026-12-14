@@ -11,7 +11,7 @@
  *   grid                   left out             drawn (the margin)
  *   traces                 left out             left out
  *   cursors, panels        left out             left out
- *   measurements           left out, unless a program asks for them
+ *   measurements, Math     left out, unless a program asks for them
  *
  * What stays: the captures themselves and phoenix's preparation of the
  * samples (the spectrum is made from them), and the one part of the trace
@@ -19,8 +19,10 @@
  *
  * Measurements: the acquisition thread calls meas_compute_channel (0x51830)
  * for each channel and then meas_compute_two_channel (0x53100); the drawing
- * thread sets the texts in dso_wave_plot_draw_measurements (0x66a20). All
- * three jump here first. Over SCPI, and so on the web page, in the Logger
+ * thread sets the texts in dso_wave_plot_draw_measurements (0x66a20). Math
+ * (0x5ef5c, acquisition thread) works out its trace point by point in
+ * software floating point, more than everything else of a frame together.
+ * All four jump here first. Over SCPI, and so on the web page, in the Logger
  * and in MQTT, the values come from copies of the frames, and phoenix makes
  * those only while byte 0xea838 + 0x169 is set: with it set everything is
  * worked out as always (pscpi.c, #MEAS). The texts are drawn from the first
@@ -44,6 +46,7 @@ int pspec_covers(const void *plot) HIDDEN;              /* pspec.c: a finished p
 #define M_CHANNEL 0x51830u
 #define M_TWO     0x53100u
 #define M_DRAW    0x66a20u
+#define M_MATH    0x5ef5cu
 #define M_TAP     (0xea838u + 0x169)    /* uint8: somebody reads copies of the frames */
 #define BACK_MS   250                   /* frames without values may still be on their way */
 
@@ -91,6 +94,7 @@ HIDDEN int pcover_mute(void)
 void pcover_channel(void) HIDDEN;
 void pcover_two(void) HIDDEN;
 void pcover_draw(void) HIDDEN;
+void pcover_math(void) HIDDEN;          /* 0 = done; below 0 would be "no frame" */
 __asm__(
     ".text\n.arm\n.align 2\n"
     ".hidden pcover_channel\n.global pcover_channel\n.type pcover_channel, %function\npcover_channel:\n"
@@ -105,7 +109,12 @@ __asm__(
     "    push {r0-r3, r12, lr}\n    bl pcover_mute\n    cmp r0, #0\n    pop {r0-r3, r12, lr}\n"
     "    movne r1, #0\n"                /* its argument "on": no texts, the panels are taken away */
     "    push {r4-r11, lr}\n    cmp r1, #0\n    ldr pc, 5f\n"
-    "5:  .word 0x66a28\n");
+    "5:  .word 0x66a28\n"
+    ".hidden pcover_math\n.global pcover_math\n.type pcover_math, %function\npcover_math:\n"
+    "    push {r0-r3, r12, lr}\n    bl pcover_idle\n    cmp r0, #0\n    pop {r0-r3, r12, lr}\n"
+    "    movne r0, #0\n    bxne lr\n"
+    "    ldr r12, 6f\n    ldr r12, [r12]\n    ldrb r12, [r12, #8]\n    ldr pc, 7f\n"
+    "6:  .word 0x5fbc0\n7:  .word 0x5ef64\n");
 
 static uint32_t fnv1a(uint32_t at, uint32_t n)
 {
@@ -131,6 +140,7 @@ static const struct { uint32_t at, n, fnv; void (*to)(void); } FN[] = {
     { M_CHANNEL, 6096, 0x7f209c2d, pcover_channel },
     { M_TWO,     2812, 0x87434ed0, pcover_two },
     { M_DRAW,    1624, 0x3797459a, pcover_draw },
+    { M_MATH,    3156, 0x01a5c06d, pcover_math },
 };
 
 /* from phook.c's background hook, once. The acquisition thread may be in one
@@ -152,5 +162,5 @@ HIDDEN void pcover_start(void)
             phook_report("cover", "partly", "no write access to the code pages: measurements go on under the spectrum screen");
             return;
         }
-    phook_report("cover", "on", "no grid, traces, texts or measurements under a screen that covers them");
+    phook_report("cover", "on", "no grid, traces, texts, Math or measurements under a screen that covers them");
 }

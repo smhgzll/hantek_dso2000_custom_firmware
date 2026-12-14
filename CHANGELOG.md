@@ -35,7 +35,7 @@ PC are tested there, and the whole was run in the emulator; not on a real scope 
   stands still for a tenth of a second; `Refresh` = Stock brings that back.
 * **Nothing runs under a screen that covers it**: while the spectrum analyzer, the Bode plot
   or the curve tracer is shown, the scope no longer draws its traces or works out its
-  measurements underneath.
+  measurements and Math underneath.
 * **One dsomod screen at a time**: opening one closes those that would disturb it.
 * Web page: a knob has a `‹` and a `›` beside it, further from the middle than the old halves;
   a click in the middle pushes. Moving, dragging or the wheel over a knob does nothing any more.

@@ -82,7 +82,12 @@ covered all that.
 | grid and background | yes | no (the edge is seen) |
 | traces, trace effects, cursors, texts | yes | yes |
 | automatic measurements | yes, unless a program reads them | yes, unless a program reads them |
+| Math and its FFT | yes, unless a program reads the frames | yes, unless a program reads the frames |
 | the spectrum's own picture, when it has not changed | not copied again | – |
+
+Math is the largest of these when it is on: phoenix works it out point by point in software
+floating point, which is more than all the rest of a frame. With CH1 + CH2 left on, a capture
+under the spectrum screen costs 6.5 ms of phoenix's CPU time, as without Math.
 
 "A program" is SCPI, the web page's Measure tab, the Logger or MQTT: while one of them asks,
 phoenix measures as always. What has to go on is the capture itself: the spectrum is made
