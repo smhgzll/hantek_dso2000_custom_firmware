@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.12.0 (not released yet)
+## 0.12.0 (2026-12-15, pre-release)
 
 Written by an AI, as the whole `slop_firmware` branch it is on. The parts that can run on a
 PC are tested there, and the whole was run in the emulator; not on a real scope yet.

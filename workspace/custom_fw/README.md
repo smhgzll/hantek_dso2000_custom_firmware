@@ -6,7 +6,7 @@
 
 The official Hantek update (the base), a selection of community mods and our own **dsomod**:
 instruments and settings in phoenix's own menus, a web page, the dsomod menu and a watchdog,
-in one `.upk` update package. Current version: 0.11.0, a pre-release (`config.mk`).
+in one `.upk` update package. Current version: 0.12.0, a pre-release (`config.mk`).
 The user guide is the [README](../../README.md) in the repository root.
 
 ```text

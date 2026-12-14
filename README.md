@@ -34,9 +34,9 @@ Everything is where you would look for it, and most of it is also in one place:
 **Utility → Apps** for the instruments and **Utility → System** for the scope itself.
 
 > [!IMPORTANT]
-> **Early stage.** Version 0.11.0 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.11.0): complete, but
-> tested almost only in an emulator. It is installed on one real scope, a DSO2D15, and most of it has not been tried
-> there yet. Expect bugs, and use it only if you are prepared to recover your scope yourself.
+> **Early stage.** Version 0.12.0 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.0): complete, but
+> tested only in an emulator so far. The version before it, 0.11.0, is installed on one real scope, a DSO2D15, and most
+> of that has not been tried there either. Expect bugs, and use it only if you are prepared to recover your scope yourself.
 
 **Unofficial project.** It is not made, endorsed or supported by Hantek. Hantek and the
 model names are trademarks of their owners.
@@ -79,27 +79,46 @@ model names are trademarks of their owners.
     the main package, the network kernel, WiFi and the web UI. With **0.11.0**, since
     2026-12-13: it installs and runs, and WiFi, the web page, its Terminal, a display theme
     and the spectrum analyzer's spectrum were seen working. How exact the analyzer is
-    there has not been checked. Everything else has run in the emulator only. If you try it on a scope, begin with the
-    [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run).
+    there has not been checked. Everything else has run in the emulator only, **all that is new in 0.12.0**
+    among it. If you try it on a scope, begin with the
+    [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run), and turn V/div through all its steps: 0.12.0
+    talks to the front end with shorter pauses
+    ([what to look at](docs/HARDWARE_TEST_PLAN.md#113-the-quicker-drawing-smoothing-and-the-500-mhz-range-from-0120)).
   - **WiFi adapter:** only the TP-Link TL-WN722N v1 has been tested.
   - **Emulator:** every package was also run in a QEMU model of the scope, on real flash
     dumps.
   - **Other models** use the same firmware and should work, but nobody has confirmed them
     yet.
 
-## What is new in 0.11.0
+## What is new in 0.12.0
 
-Everything here is new since 0.1.0, the release before it. The versions in between were
-never released on their own. The full list is in the
-[CHANGELOG](CHANGELOG.md). **Nearly all of it was tested in the emulator only.**
+New since 0.11.0, tested in the emulator only:
+
+- **A smoother and quicker picture.** With two measurements on the screen 30 captures a second
+  in place of 19 and more than a quarter of the CPU free, where nothing was left. Frames come at
+  even intervals, and nothing is drawn or worked out under a screen that covers it
+  ([docs/PERFORMANCE.md](docs/PERFORMANCE.md), [the numbers](docs/BENCHMARKS.md#0120-against-0110-emulator-2026-12-14)).
+- **Less noise in a trace.** CH1 and CH2 menus, page 2: a low-pass, a filter that keeps peaks, one
+  that keeps edges, each in five levels, and a spike remover. The screen says which bandwidth
+  is left ([docs/SMOOTHING.md](docs/SMOOTHING.md)).
+- **Spectrum analyzer up to 500 MHz** from the scope's menu (Apps → Spectrum → `Range`), and six
+  to seven times as many spectra a second. Above the scope's bandwidth the levels read low
+  ([docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md#native-and-extended)).
+- **Lists in the menus.** An item with three values or more opens a list: turn V0, push it to choose.
+- **One screen at a time**: opening a dsomod screen closes the one that would disturb it.
+- **Web page:** arrows beside the knobs, clicks only, and new pictures for the screens.
+
+## What is new since 0.1.0
+
+The release before 0.11.0 was 0.1.0, the network firmware. The versions in between were never
+released on their own. The full list is in the [CHANGELOG](CHANGELOG.md). **Nearly all of it was
+tested in the emulator only.**
 
 | Area | New |
 |---|---|
-| **Menus** | the instruments are under **Utility → Apps**, the scope itself under **Utility → System**. An item with several values opens a list: turn V0, push it to choose. C models do not show items that need the signal generator. Leaving the dsomod menu goes back to the scope without a reboot |
+| **Menus** | the instruments are under **Utility → Apps**, the scope itself under **Utility → System**. C models do not show items that need the signal generator. Leaving the dsomod menu goes back to the scope without a reboot |
 | **Instruments** | spectrum analyzer, Bode plot, harmonics, logic analyzer, measurement logger, arbitrary waveforms |
 | **Measurements** | frequency, period, widths, duty cycle and edge times are exact for fast signals: within 0.1 % from 50 to 449 MHz, where Hantek's software is up to 26 % off. A note says when the sample rate is too slow. Amplitude above the bandwidth still reads low, as on any scope ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)) |
-| **Smoothing** | CH1 and CH2 menus: a low-pass, a filter that keeps peaks, one that keeps edges, each in five levels, and a spike remover; the screen says which bandwidth is left ([docs/SMOOTHING.md](docs/SMOOTHING.md)) |
-| **Smoother picture** | frames at even intervals in place of three at once and a pause; nothing is drawn or measured under a screen that covers it ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)) |
 | **Trigger** | the trigger keeps working after a V/div change; **Auto Level** finds a signal the level misses; **Sensitivity** for small or noisy signals ([docs/TRIGGER.md](docs/TRIGGER.md)) |
 | **Freezes and keys** | a freeze and two crashes of Hantek's software while a record is read are fixed, and no key press is lost any more. A watchdog restarts the scope application when it crashes or hangs |
 | **Look** | display themes, and a boot splash and dsomod menu in the same style; `Stock` keeps Hantek's look |
@@ -477,7 +496,7 @@ comes from.
 
 ## Installation
 
-Download the packages from [release 0.11.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.11.0).
+Download the packages from [release 0.12.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.0).
 (0.1.0 on the same page is the small network firmware of the `main` branch.) The release has
 every package in the table above except the firewall kernel. You can also
 [build them yourself](#building-from-source).
@@ -576,10 +595,10 @@ Install the new main package over the old one. You do not need to uninstall anyt
 - **From 0.1.0 or 0.2.0:** if you still use `admin`/`admin`, the web page asks for a new
   password on the next visit, and SSH takes no password until you have set it.
 - **From 0.10.0:** update. In 0.10.0 USB keyboards and mice do nothing after a normal start.
-- **Tested in the emulator:** 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to 0.11.0, uninstall,
-  and 0.11.0 on the stock firmware with the network kernel. The last three ran on a copy of a
-  real DSO2D15's flash, and its calibration files stayed the same to the byte. Not tested yet:
-  straight from 0.1.0. On a real scope 0.11.0 was installed once, on a DSO2D15.
+- **Tested in the emulator:** 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
+  0.11.0, uninstall, and 0.11.0 on the stock firmware with the network kernel. The last three ran
+  on a copy of a real DSO2D15's flash, and its calibration files stayed the same to the byte. Not
+  tested yet: straight from 0.1.0. On a real scope 0.11.0 was installed once, on a DSO2D15.
 
 ### First steps
 
