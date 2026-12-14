@@ -310,7 +310,30 @@ See [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md).
     `exit`, and the keys work the panel again;
   - a PC sees each mode of the back port.
 
-### 1.13 Uninstall and install again
+### 1.13 The quicker drawing, smoothing and the 500 MHz range (from 0.12.0)
+
+dsomod now drives the FPGA's chip select itself, with shorter pauses between two transfers
+than phoenix had. The emulator cannot show whether a relay, a DAC or the ADC needs more.
+
+- **Do, the front end:** compensation output on CH1. Turn V/div through all steps and back,
+  quickly and slowly; AC, DC and GND; the vertical position from edge to edge; the 20 MHz
+  limit; the same on CH2. Then the signal generator (D models): shape, frequency, amplitude.
+- **Do, the picture:** open and close every menu, a list (Display → Theme), the help; watch
+  the clock and the network symbol for a minute.
+- **Do, the new items:** CH1 → page 2 → Smooth, Level and Spikes; Apps → Spectrum → Range
+  500 MHz with CH2 on, then back, then Screen: Off.
+- **Measure:** `dsomod bench now 20` over SSH with the web page closed, with your usual
+  theme.
+- **Pass:**
+  - every V/div step clicks and reads as before the update, no step is left out, and the
+    offset follows the knob; `dsomod report` says `gpio on`;
+  - nothing of a closed menu or list stays on the screen, and nothing is missing;
+  - the corner of the wave area says what is smoothed; with Range 500 MHz CH2 goes off and
+    Span says 500 MHz; after Off CH2 and the time base are back.
+- **If a range or an offset is wrong:** `dsomod report`, note the step, and go back to
+  0.11.0. Nothing is written to the calibration by any of this.
+
+### 1.14 Uninstall and install again
 
 This proves that the way back works before the kernel is touched.
 

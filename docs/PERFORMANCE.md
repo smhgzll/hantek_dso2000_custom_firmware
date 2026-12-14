@@ -3,10 +3,11 @@
 What 0.12.0 changes so that the picture moves evenly and the one slow CPU (an ARM926
 without a floating point unit) does nothing that nobody sees.
 
-In the emulator, against 0.11.0 with the same theme: 30 captures a second in place of 19,
-with less than half the CPU time for each (22 ms, was 50) and 29 % of the CPU idle, which had
-none to spare; the spectrum analyzer shows 30 spectra a second in place of 4. The table and
-how it was measured: [BENCHMARKS.md](BENCHMARKS.md#0120-against-0110-emulator-2026-12-14).
+In the emulator, against 0.11.0 with the same theme and two measurements on the screen: 30
+captures a second in place of 19, with less than half the CPU time for each (22 ms, was 50)
+and 29 % of the CPU idle, which had none to spare. Without measurements the gain is small (18
+ms, was 20 to 22). The spectrum analyzer shows 14 spectra a second in place of 2, the waterfall
+11 in place of fewer than one. The tables and how they were measured: [BENCHMARKS.md](BENCHMARKS.md#0120-against-0110-emulator-2026-12-14).
 Not measured on a real scope yet; `dsomod bench` gives the numbers there
 ([below](#measuring-it)).
 
@@ -70,6 +71,21 @@ they stay as they are. Two checks are built in:
 
 `dsomod report` lists them as `gpio`, `repaint` and `fill`.
 
+## A question takes milliseconds, not a tenth of a second
+
+The web page, the spectrum analyzer, the Logger and `dsomod scpi` ask phoenix for settings
+and readings, one at a time, and phoenix answers under its event lock. Its user interface
+thread holds that lock nearly all the time: at the end of each turn it lets go and takes it
+again at once, so a thread that waits wakes up too late, again and again. Measured in the
+emulator, a question took 60 to 420 ms, and the spectrum screen stood still for a quarter of
+its time while its nine questions were answered, every two seconds.
+
+Since 0.12.0 dsomod's thread in phoenix has a real-time priority while it waits for the lock,
+and only then, so it runs the moment the lock is free (`lock_ev` in `pscpi.c`). Twenty
+questions took 20.5 s before and take 0.38 s now (emulator, with the start of the `dsomod scpi`
+program each time). The spectrum analyzer also asks one thing every 0.22 s in place of nine in
+a row.
+
 ## Nothing is worked out for a picture nobody sees
 
 The spectrum analyzer draws over phoenix's whole wave area; the Bode plot and the curve
@@ -95,6 +111,11 @@ from it. Code: `pcover.c`.
 
 The dsomod menu, the Logic Analyzer, the Terminal and `dsomod top` on the screen stop
 phoenix altogether, as before.
+
+The spectrum analyzer's own pictures follow the same rule: rows for the waterfall are kept
+only while the waterfall is shown (so it starts empty), and its colour table is worked out
+when the reference level moves, not for every row of every picture. That table was half the
+waterfall's time.
 
 ## One screen at a time
 

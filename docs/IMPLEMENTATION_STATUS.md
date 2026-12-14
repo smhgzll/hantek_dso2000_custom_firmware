@@ -13,7 +13,7 @@ Test columns:
 * **Real scope**: confirmed on a real scope, which so far means one DSO2D15. "not yet"
   means nobody has reported it. An emulator test does not count as a hardware test.
 
-Last updated on 2026-12-14, for 0.12.0 (in work).
+Last updated on 2026-12-15, for 0.12.0 (in work).
 
 ## Done
 
@@ -101,10 +101,10 @@ Last updated on 2026-12-14, for 0.12.0 (in work).
 | dsomod's graphics engine: anti-aliased traces and text, cards, bars and badges inside phoenix's frame ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md)) | Display → Renderer (page 3); the theme's `engine` | yes (timings from QEMU only, [GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) | **in use with that theme** (DSO2D15); speed not measured | 60-dsomod |
 | Terminal (0.11.0): a root shell on the scope's screen and on the web page, with `dsomod top` and `dsomod fetch` ([TERMINAL.md](TERMINAL.md)) | dsomod menu → Terminal; Ctrl+Alt+T on a USB keyboard; web Terminal; `/api/term` | yes ([what was tried](TERMINAL.md#tests); `make test-term` on the PC) | **the web tab, `dsomod top` and `dsomod fetch`** (DSO2D15); not yet: the scope's own screen | 60-dsomod + 70-network |
 | `Web Server` Off/On (0.11.0): the web page and SCPI over the network only | Utility → System; dsomod menu → Network; `dsomod-net web 0\|1` | yes (both menus) | not yet | 70-network |
-| Smoothing of a channel's trace (0.12.0): low-pass, peaks, edges, spikes ([SMOOTHING.md](SMOOTHING.md)) | CH1 and CH2 menus → Smooth, Level, Spikes (page 2); `dsomod smooth` | not yet (`make test-smooth` on the PC) | not yet | 60-dsomod |
-| Lists for items with three values or more (0.12.0; [NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#lists)) | every menu | not yet | not yet | 60-dsomod |
-| Even frames (0.12.0), nothing drawn or measured under a covering screen, one dsomod screen at a time ([PERFORMANCE.md](PERFORMANCE.md)) | Display → Refresh (page 3); `dsomod theme pace` | not yet | not yet | 60-dsomod |
-| Spectrum analyzer to 500 MHz from the menu (0.12.0; [SPECTRUM_ARCHITECTURE.md](SPECTRUM_ARCHITECTURE.md#native-and-extended)) | Apps → Spectrum → Range | not yet | not yet | 60-dsomod |
+| Smoothing of a channel's trace (0.12.0): low-pass, peaks, edges, spikes ([SMOOTHING.md](SMOOTHING.md)) | CH1 and CH2 menus → Smooth, Level, Spikes (page 2); `dsomod smooth` | yes (every type, Stop, scan, roll and zoom, both renderers; `make test-smooth` on the PC) | not yet | 60-dsomod |
+| Lists for items with three values or more (0.12.0; [NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#lists)) | every menu | yes (`apps_menu.py`, `native_menu.py`; with the Stock theme too) | not yet | 60-dsomod |
+| Even frames (0.12.0), nothing drawn or measured under a covering screen, one dsomod screen at a time ([PERFORMANCE.md](PERFORMANCE.md)) | Display → Refresh (page 3); `dsomod theme pace` | yes ([against 0.11.0](BENCHMARKS.md#0120-against-0110-emulator-2026-12-14)) | not yet | 60-dsomod |
+| Spectrum analyzer to 500 MHz from the menu (0.12.0; [SPECTRUM_ARCHITECTURE.md](SPECTRUM_ARCHITECTURE.md#native-and-extended)) | Apps → Spectrum → Range | yes (a tone at 300 MHz; the emulator has no front end that falls off) | not yet | 60-dsomod |
 
 ### Notes on the new items
 
@@ -295,6 +295,25 @@ script (7 minutes, 156 MB on the emulated stick).
 * **`make test-native` on 0.4.0** (`dsomod` and `nograb.so` with the build's MD5): all 11
   checks passed, Utility → Gen Cal included (exit 0); the first Network change took the
   expected two presses.
+
+### Test results, 0.12.0 additions
+
+All in the emulator (2026-12-14 and 15), none on a real scope. Steps for that:
+[HARDWARE_TEST_PLAN.md](HARDWARE_TEST_PLAN.md) 1.13.
+
+| What | Result |
+|---|---|
+| `apps_menu.py`, `native_menu.py` with the new lists | all checks passed |
+| Smoothing on a noisy sine and square: low-pass, peaks and edges; running, stopped, zoomed, scan (200 and 500 ms/div), roll; note with the bandwidth that is left | as described; a type taken off while stopped gives the first trace back |
+| Opening Spectrum, Bode Plot, Curve Tracer, Segments and Harmonics one after the other | the one before closes each time |
+| Measurements under the spectrum screen, asked over SCPI and by the web page | fresh and right; none worked out when nobody asks |
+| Range 500 MHz with CH2 on, and back | CH2 and the time base come back; a 300 MHz tone is found at 300 MHz |
+| About 840 partial paints with Ocean Blue and 400 with the Stock theme, compared with whole paints | no pixel differs in what was painted. Outside of it only phoenix's trigger level text differs, which it hides when a menu covers it |
+| Web page in headless Chrome against the emulator, real mouse events | `‹` `›` one step a click, more when held; a click in the middle pushes; wheel and drag over a knob do nothing; a tile opens its screen, a second click closes it |
+| Renderer Stock with a coloured theme | the box behind the logo had red and blue exchanged (0.11.0 too): fixed |
+| The 0.12.0 package over 0.11.0 through Utility → Update | 6 files written, 578 the same already; restarted into 0.12.0; the calibration files are the same to the byte |
+| The start script that blacks out the first network kernel's snow (`S01kmodset.sh`), with that kernel's version text put in place of the real one | screen memory filled with noise is all zero after it; left alone with kernel `#7` |
+| Speed against 0.11.0 | [BENCHMARKS.md](BENCHMARKS.md#0120-against-0110-emulator-2026-12-14) |
 
 ### Test results, 0.9.0 additions
 

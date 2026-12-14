@@ -13,8 +13,11 @@ While one of them is on, the bottom left corner of the wave area says so, with t
 bandwidth that is left: `CH1 Low-pass 3: up to 29 MHz`. A smoothed trace should not be
 taken for the bare signal.
 
-Status: the arithmetic is tested on a PC (`make test-smooth`). Not run in the emulator or
-on a real scope yet.
+Status: the arithmetic is tested on a PC (`make test-smooth`). In the emulator, with about 2
+codes of noise on a 1 kHz sine of 3 V: PKPK read 3.52 V as captured, 3.08 V with Low-pass 3
+and 3.04 V with Low-pass 5; a square wave kept its edges with Edges. Low-pass 2 on one
+channel took 2 ms a frame, Low-pass 5 and Edges 5 together on two channels 12 ms. Not run on
+a real scope yet.
 
 ## Which one to take
 

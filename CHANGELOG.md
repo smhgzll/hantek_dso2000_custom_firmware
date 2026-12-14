@@ -23,13 +23,18 @@ PC are tested there, and the whole was run in the emulator; not on a real scope 
 * **Menu items with three values or more open a list.** The V0 knob moves the mark, a push
   takes the value, any other key closes the list. Before, each press went to the next value
   and ran its command ([docs/NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md#lists)).
-* **Much less work for the same picture** (emulator, against 0.11.0): 30 captures a second in
-  place of 19, 22 ms of CPU time for each in place of 50, 30 spectra a second in the spectrum
-  analyzer in place of 4, and 20 to 29 % of the CPU free where there was nothing left. Four
+* **Much less work for the same picture** (emulator, against 0.11.0, two measurements on the
+  screen): 30 captures a second in place of 19, 22 ms of CPU time for each in place of 50, and
+  29 % of the CPU free where there was nothing left; without measurements the gain is small. Four
   wastes in Hantek's software are gone: the FPGA's chip select went through 18 file operations
   a transfer, a program was started ten times a second for a USB pin, every small repaint
   painted the whole screen, and pictures were filled pixel by pixel
   ([docs/PERFORMANCE.md](docs/PERFORMANCE.md#what-phoenix-wasted)).
+* **The spectrum analyzer is faster**: 14 spectra a second in place of 2, the waterfall 11 in
+  place of fewer than one (emulator). The waterfall starts empty when its screen is opened.
+* **SCPI, the web page and the Logger get their answers in milliseconds**: a question no longer
+  waits for the user interface thread's turn (emulator: 20 questions in 0.4 s, 20 s before;
+  [docs/PERFORMANCE.md](docs/PERFORMANCE.md#a-question-takes-milliseconds-not-a-tenth-of-a-second)).
 * A step of the time base knob shows after about 0.1 s (0.3 s before).
 * **Frames come at even intervals.** Hantek's software draws three frames at once and then
   stands still for a tenth of a second; `Refresh` = Stock brings that back.

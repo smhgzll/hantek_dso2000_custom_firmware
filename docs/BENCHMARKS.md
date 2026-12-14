@@ -107,7 +107,10 @@ CPU's time was in nograb.so, 19 % in libanolis. What changed
 The same tool and the same emulator settings as above, theme Ocean Blue with dsomod's
 renderer, CH1 and CH2 on, 200 µs/div, the network on over USB (so the network badge is in
 the top bar: each of its changes repainted the whole screen). Both versions ran on the same
-installed system, one after the other; only `dsomod` and `nograb.so` were exchanged.
+installed system, one after the other; only `dsomod` and `nograb.so` were exchanged. Math was
+off.
+
+With two measurements on the screen (PKPK and FREQ), a still signal:
 
 | | 0.11.0 | 0.12.0 (Refresh = Smooth) |
 |---|---|---|
@@ -117,13 +120,37 @@ installed system, one after the other; only `dsomod` and `nograb.so` were exchan
 | A paint of the window | 44 ms | 5 ms |
 | Menu key to the first change on the screen, median of 24 | 43 ms | 31 ms |
 | time/div step to the new value in the top bar | 286 ms (218 to 388, n = 8) | 101 ms (78 to 115, n = 16) |
-| Spectrum analyzer, CH1: spectra in 20 s | 76, CPU always busy | 594, 20 % idle |
-| Spectrum analyzer, waterfall: spectra in 20 s | 157, CPU always busy | 628, 20 % idle |
+
+How much is gained depends on the measurements shown. The same scene with a noisy signal (so
+that no two captures are the same), with and without them:
+
+| | 0.11.0 | 0.12.0 |
+|---|---|---|
+| Two measurements shown: captures/s, CPU time for each, CPU idle | 18.2, 51 ms, 0 | 30.1, 23 ms, 26 % |
+| None shown: the same | 29 to 35, 20 to 22 ms, 20 to 25 % | 30, 18 ms, 42 % |
+
+So two boxes of text cost 0.11.0 about 29 ms a capture, and 5 ms now. Probably most of it
+was clearing their small pictures pixel by pixel (inferred; not measured apart). Without
+measurements the old version was quick enough already; what is left there is less work and
+more even frames.
+
+The spectrum analyzer on CH1, the noisy signal, no measurements shown; pictures it finished
+in 20 s, two rounds each:
+
+| | 0.11.0 | 0.12.0 |
+|---|---|---|
+| Spectrum | 38 / 48 | 285 / 285 |
+| Waterfall | 15 / 13 | 213 / 213 |
+| phoenix's share of the CPU meanwhile | 65 to 70 % | 20 % |
+| Twenty SCPI questions, one after the other | 20.5 s | 0.38 s |
+
+The questions were timed within 0.12.0, before and after its last change to them, not
+with 0.11.0 itself; that part of the code was the same there. The analyzer takes all the CPU
+time it can get in both versions (98 % busy now).
 
 Smooth stops at 30 captures a second on purpose
 ([PERFORMANCE.md](PERFORMANCE.md#even-frames)); the idle time is there for the web page, the
-Logger and the knobs. The spectrum analyzer gains the most: phoenix no longer draws and
-measures under it. What made the difference is in
+Logger and the knobs. What made the difference is in
 [PERFORMANCE.md](PERFORMANCE.md#what-phoenix-wasted). Not measured on a real scope yet.
 
 ### How the comparison is measured
