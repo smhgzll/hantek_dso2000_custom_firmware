@@ -396,7 +396,10 @@ int spec_state_set(const char *key, const char *val, char *msg, size_t ml)
     int fd = open(SPEC_STATE ".lock", O_RDWR | O_CREAT | O_CLOEXEC, 0644);
     if (fd >= 0) flock(fd, LOCK_EX);
     state_init(&s);
-    int r = spec_set_key(&s, key, val);
+    int ext = s.ext, r = spec_set_key(&s, key, val);
+    /* Range chosen while the analyzer is off: it opens with the whole range
+     * (the job does this itself when it runs, and knows the model's limit) */
+    if (!r && s.ext != ext && !job_pid()) { s.span = 500e6; s.center = 250e6; }
     if (!r) r = spec_save(&s, SPEC_STATE) ? -3 : 0;
     if (fd >= 0) close(fd);
     if (msg) {

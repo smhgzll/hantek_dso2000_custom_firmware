@@ -554,7 +554,7 @@ static spm_t spm_of(int c)
 {
     spec_chan_t *ch = &C[c];
     spm_t m = { .p = ch->Pavg, .nbins = ch->nbins, .f0 = ch->f0, .df = ch->df, .enbw = ch->info.enbw_bins,
-                .avg = ch->navg, .fmin = 0, .fmax = fmax_ok() };
+                .avg = ch->navg, .fmin = 0, .fmax = S.ext ? nyq() : fmax_ok() };
     g_plan.w.metric_n = 0;
     double null = 4;
     switch (S.win) {
@@ -866,7 +866,9 @@ static void measure(void)
     int c = main_chan();
     if (!C[c].on) return;
     spm_t s = spm_of(c);
-    double fa = V.f_lo, fb = V.f_hi < V.fmax_ok ? V.f_hi : V.fmax_ok;
+    /* Extended: above the nominal bandwidth too (somebody asked for that
+     * range); a peak from there says that its level is not verified */
+    double fa = V.f_lo, fb = S.ext || V.f_hi < V.fmax_ok ? V.f_hi : V.fmax_ok;
     double fs2 = 0.5 * pow(127 * A.vpc[c], 2);
     char b1[24], b2[24], b3[24];
     /* always: the peak and the noise floor of the shown range */
@@ -876,10 +878,13 @@ static void measure(void)
         fmt_f(b1, sizeof b1, pk.f);
         res("PEAK_F", "%.6f", pk.f);
         res("PEAK", "%s", lvn(pk.p));
-        snprintf(V.info[1], sizeof V.info[1], "Peak %s @ %s", lvs(pk.p, 2, 0), b1);
+        snprintf(V.info[1], sizeof V.info[1], "Peak %s @ %s%s", lvs(pk.p, 2, 0), b1,
+                 pk.f > V.fmax_ok + 1 ? " (level not verified)" : "");
     }
     double fl = spm_floor(&s, fa > dc ? fa : dc, fb);
     res("FLOOR_PSD", "%.4g", fl / (s.enbw * s.df));
+    /* what compares levels across the range stays where they are verified */
+    if (S.meas == MS_HARM || S.meas == MS_NOISE || S.meas == MS_IMD) s.fmax = V.fmax_ok;
     switch (S.meas) {
     case MS_CHP: {
         spm_chp_t r;
@@ -1658,13 +1663,15 @@ static void auto_acq(void)
     if (A.fs_acq > 0 && pts < 3850) pts = 3850;          /* fast time bases show a part of the record */
     double best = 0, fmax = two_channels() ? 500e6 : 1e9;
     if (stop > nyq() * 1.001 ? !g_faster : 0) return;
+    double need = stop * 1.02;                           /* (the whole range: up to half the highest rate) */
+    if (need > fmax * 0.499) need = fmax * 0.499;
     static const double steps[] = { 1, 2, 5 };
     for (int e = -9; e <= 1; e++)
         for (int i = 0; i < 3; i++) {
             double td = steps[i] * pow(10, e);
             double fs = pts / (SPEC_DIVS_H * td);
-            if (fs > fmax * 1.01 && td < A.tdiv) continue;
-            if (fs / 2 >= stop * 1.02 && td > best) best = td;
+            if (fs > fmax) fs = fmax;                    /* faster time bases keep the highest rate */
+            if (fs / 2 >= need && td > best) best = td;
         }
     if (best > 0 && fabs(best / A.tdiv - 1) > 0.01) {
         if (!g_tdiv_changed) { g_saved_tdiv = A.tdiv; g_tdiv_changed = 1; }
@@ -1897,6 +1904,7 @@ static void act(const char *line)
     else if (!strcmp(a, "baseline")) {
         spm_t s = spm_of(c);
         spm_imd_t r;
+        s.fmax = V.fmax_ok;
         if (!spm_imd(&s, 0, 0, &r)) { g_baseline_imd3 = r.imd3_dbc; toast("IMD baseline %.1f dBc stored", r.imd3_dbc); }
         else toast("Baseline: two tones from the generator straight into the scope first");
     }
@@ -2146,6 +2154,7 @@ int spec_job(int bg)
     if (!g_shm) { if (!bg) fprintf(stderr, "spectrum: cannot make " SPEC_SHM "\n"); close(lk); return 1; }
     meta_refresh();
     if (S.ext) { other_channel(); g_faster = 1; }
+    else if (A.bw_nominal > 0 && S.span > A.bw_nominal) { S.span = A.bw_nominal; S.center = S.span / 2; state_write(); }
     g_frame_r = g_shm->frame_w;
     write_last();
     sui_theme();

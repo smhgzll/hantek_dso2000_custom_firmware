@@ -148,7 +148,10 @@ With `500 MHz`:
 * the span becomes 0 to 500 MHz at once, and the time base goes to one fast enough for 1 GSa/s;
 * 1 GSa/s needs the converter for one channel. With Input on CH1 or CH2 the other channel
   is switched off, and comes back when Range or Input changes or the analyzer closes;
-* with Input on Both it is 250 MHz, and a message says so.
+* with Input on Both it is 250 MHz, and a message says so;
+* the Peak line, the markers and the peak table look at the whole range. A peak above the
+  bandwidth is shown with "(level not verified)". Harmonics, noise and intermodulation
+  compare levels across the range and stay within the bandwidth.
 
 Levels above the bandwidth read low, the more so the higher the frequency: the front end
 is an amplifier for 100 or 150 MHz. It is good for seeing what is there, not for how strong it is.
