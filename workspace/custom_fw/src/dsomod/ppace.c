@@ -20,10 +20,12 @@
  *    start of the one before, and not so soon that phoenix (all its
  *    threads together) takes more than its share of the processor. It waits
  *    without its lock, and a pause or a new setting ends the wait at once;
- *  - with the queue full it looks again after 2 ms instead of 30.
+ *  - with the queue full it looks again after 2 ms instead of 30;
+ *  - the nap after a capture that gave no frame (0.1 or 0.6 s) ends when a
+ *    setting is done: a knob step that cut a capture short showed only then.
  *
  *              shortest interval    phoenix's share of the processor
- *   smooth     33 ms (30 a second)  65 %
+ *   smooth     33 ms (30 a second)  80 %
  *   economy    66 ms (15 a second)  40 %
  *   stock      as phoenix does it
  *
@@ -55,6 +57,7 @@
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 void phook_report_at(const char *name, const char *state, const char *pre, uint32_t at, const char *post) HIDDEN;
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
+unsigned pgpio_transfers(void) HIDDEN;           /* pgpio.c: FPGA transfers so far */
 int theme_pace(void) HIDDEN;                    /* ptheme.c: PACE= in theme.conf */
 
 #define P_ACQ        (0x98d150u + 0x2dc)        /* util_thread *: the acquisition thread */
@@ -65,6 +68,9 @@ int theme_pace(void) HIDDEN;                    /* ptheme.c: PACE= in theme.conf
 #define T_STATE      8                          /* util_thread: int, 2 = asked to pause */
 #define LR_DRAW      0x31588u                   /* usleep(100000): no frame */
 #define LR_FULL      0x5d770u                   /* usleep(30000): the queue is full */
+#define LR_NONE      0x5d7b0u                   /* usleep(100000): no frame came of the capture */
+#define LR_NONE2     0x5d7c4u                   /* usleep(500000): and phoenix waits for a trigger */
+#define P_RESUMED    (0x98d150u + 0x8964)       /* uint8: a setting is done, the next capture starts afresh */
 
 static const struct { uint32_t at, word; } CHECK[] = {
     /* the drawing thread: wait_if_pause_begain([0xea838 + 0x40]); if
@@ -75,13 +81,16 @@ static const struct { uint32_t at, word; } CHECK[] = {
      * while (!push(0x98d150 + 0x700, frame)) { if ([+ 0x8965]) ...; usleep(30000) } */
     { 0x5d748, 0xe59702dc }, { 0x5d74c, 0xebfef5c3 }, { 0x5d760, 0xe5d63965 }, { 0x5d76c, 0xebfef40b },
     { 0x5d778, 0xe2840c07 }, { 0x5d7c8, 0x0098d150 }, { 0x5d7cc, 0x00007530 },
+    /* frame = 0: unlock; usleep(100000); if (!..) usleep(500000); from the top */
+    { 0x5d7a8, 0xe59f0020 }, { 0x5d7ac, 0xebfef3fb }, { 0x5d7b8, 0x1affffe2 }, { 0x5d7bc, 0xe59f0010 },
+    { 0x5d7c0, 0xebfef3f6 }, { 0x5d7c4, 0xeaffffdf }, { 0x5d7d0, 0x000186a0 }, { 0x5d7d4, 0x0007a120 },
 };
 static const struct { uint32_t at, n, fnv; } FN[] = {
     { 0x42494, 140, 0xebe501c5 },               /* the queue: put */
     { 0xa2040, 24, 0x1b2d37af },                /* commands: none? */
 };
 
-static const struct { int min_ms, share; } MODE[PC_N] = { { 33, 65 }, { 66, 40 }, { 0, 100 } };
+static const struct { int min_ms, share; } MODE[PC_N] = { { 33, 80 }, { 66, 40 }, { 0, 100 } };
 
 static volatile int g_on;                       /* the code is the known one */
 
@@ -108,7 +117,7 @@ static int commands(void) { return *(const volatile int *)(uintptr_t)P_CMDS <= 0
 static int asked_to_pause(const void *t) { return *(const volatile int *)((const char *)t + T_STATE) == 2; }
 
 /* ------------------------------------------------------------ stats */
-static struct { int64_t t0, gap_sum, gap_max, last; unsigned captures, frames; int64_t cpu0; } ST;
+static struct { int64_t t0, gap_sum, gap_max, last; unsigned captures, frames, spi; int64_t cpu0; } ST;
 
 static void stats(int64_t t, int64_t cpu, int mode)
 {
@@ -116,16 +125,18 @@ static void stats(int64_t t, int64_t cpu, int mode)
     if (t - ST.t0 < 5000000) return;
     long ms = (long)((t - ST.t0) / 1000), cms = (long)((cpu - ST.cpu0) / 1000);
     unsigned n = ST.captures, f = ST.frames;
-    char b[200];
-    int k = snprintf(b, sizeof b, "pace=%s captures_s=%ld.%ld cpu_ms_per_capture=%ld.%ld cpu=%ld frames_s=%ld.%ld gap_avg_ms=%ld gap_max_ms=%ld\n",
+    char b[240];
+    int k = snprintf(b, sizeof b, "pace=%s captures_s=%ld.%ld cpu_ms_per_capture=%ld.%ld cpu=%ld frames_s=%ld.%ld gap_avg_ms=%ld gap_max_ms=%ld fpga_per_capture=%u\n",
                      THEME_PACES[mode], n * 1000L / ms, n * 10000L / ms % 10, n ? cms / (long)n : 0, n ? cms * 10 / (long)n % 10 : 0,
-                     cms * 100 / ms, f * 1000L / ms, f * 10000L / ms % 10, f ? (long)(ST.gap_sum / f / 1000) : 0, (long)(ST.gap_max / 1000));
+                     cms * 100 / ms, f * 1000L / ms, f * 10000L / ms % 10, f ? (long)(ST.gap_sum / f / 1000) : 0, (long)(ST.gap_max / 1000),
+                     n ? (pgpio_transfers() - ST.spi) / n : 0);
     int fd = syscall(SYS_open, PACE_STATS ".tmp", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd >= 0) {
         syscall(SYS_write, fd, b, k);
         syscall(SYS_close, fd);
         syscall(SYS_rename, PACE_STATS ".tmp", PACE_STATS);
     }
+    ST.spi = pgpio_transfers();
     ST.t0 = t; ST.cpu0 = cpu; ST.captures = ST.frames = 0; ST.gap_sum = ST.gap_max = 0;
 }
 
@@ -154,12 +165,13 @@ static void before_capture(const void *t, int mode)
     ST.captures++;
 }
 
-/* before the drawing thread looks for a frame; it has no lock */
-static void before_frame(const void *task)
+/* before the drawing thread looks for a frame; it has no lock. Stock: only
+ * the stats, to compare */
+static void before_frame(const void *task, int mode)
 {
     const void *t = *(const void *const *)((const char *)task + 0x1c);
     int64_t t0 = clock_us(CLOCK_MONOTONIC), now = t0;
-    while (!queued() && !commands() && !(t && asked_to_pause(t)) && now - t0 < 100000) {
+    while (mode != PC_STOCK && !queued() && !commands() && !(t && asked_to_pause(t)) && now - t0 < 100000) {
         nap_us(now - t0 < 50000 ? 2000 : 5000);
         now = clock_us(CLOCK_MONOTONIC);
     }
@@ -185,13 +197,31 @@ void anolis_async_task_wait_if_pause_begain(void *task)
 {
     static wait_t real;
     if (!real) real = (wait_t)phook_real_fn("libanolis", "anolis_async_task_wait_if_pause_begain");
-    if (g_on && task && task == *(void *const volatile *)(uintptr_t)P_DRAW && theme_pace() != PC_STOCK) before_frame(task);
+    if (g_on && task && task == *(void *const volatile *)(uintptr_t)P_DRAW) before_frame(task, theme_pace());
     if (real) real(task);
+}
+
+/* phoenix's nap when a capture gave no frame: nothing triggered, or a
+ * setting cut the capture short. In the second case the setting is done a
+ * few ms later, and the nap (0.1 s, often 0.6 s) held up the new trace, the
+ * new time base on the screen and the next step of the knob. Here it ends
+ * with the setting. (25 ms, for the first nap of the two: should the flag
+ * ever stay up, no spinning.) */
+static void nap_no_frame(useconds_t us)
+{
+    static int64_t woken;
+    int64_t now = clock_us(CLOCK_MONOTONIC), end = now + us;
+    while (now < end) {
+        nap_us(end - now > 4000 ? 4000 : (long)(end - now));
+        now = clock_us(CLOCK_MONOTONIC);
+        if (*(const volatile uint8_t *)(uintptr_t)P_RESUMED == 1 && (us > 100000 || now - woken > 25000)) { woken = now; return; }
+    }
 }
 
 int usleep(useconds_t us)
 {
     uint32_t lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
+    if (g_on && (lr == LR_NONE || lr == LR_NONE2) && theme_pace() != PC_STOCK) { nap_no_frame(us); return 0; }
     if (g_on && (lr == LR_DRAW || lr == LR_FULL) && theme_pace() != PC_STOCK) {
         if (lr == LR_DRAW) return 0;            /* before_frame() has waited */
         for (unsigned i = 0; i < us / 2000 && queue_full() && !*(const volatile uint8_t *)(uintptr_t)P_STOPPING; i++) nap_us(2000);

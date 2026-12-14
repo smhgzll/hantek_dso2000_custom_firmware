@@ -61,6 +61,11 @@ int pnet_poll(void) HIDDEN;
 int pnet_on(void) HIDDEN;
 void pnet_draw(const surf_t *s, int x, int y, const ui_params_t *u) HIDDEN;
 void pnet_usb(const surf_t *s, int x, int y, const ui_params_t *u) HIDDEN;
+/* pdirt.c: only the changed places of the scope's screen */
+int pdirt_paint(void *win, int main, void (*real)(void *)) HIDDEN;
+int pdirt_update(void *win, int (*real)(void *, void *), void (*paint)(void *)) HIDDEN;
+int pdirt_whole(const void *cv, int *c) HIDDEN;
+int pdirt_cut(const void *cv, int *src, int *x, int *y) HIDDEN;
 
 #define WIN_W 800
 #define WIN_H 480
@@ -337,10 +342,14 @@ typedef struct { int x, y, w, h, band; } dlg_t;
 static dlg_t g_dlg[MAXDLG];
 static unsigned g_ndlg;
 
-static void clip0(void *cv, int *c)
+static void clip_now(void *cv, int *c)
 {
     c[0] = rd_int(cv, 44); c[1] = rd_int(cv, 48); c[2] = rd_int(cv, 52); c[3] = rd_int(cv, 56);
 }
+
+/* the window being painted, as its clip shows it (pdirt.c clips the scope's
+ * screen to its changed places) */
+static void clip0(void *cv, int *c) { if (!pdirt_whole(cv, c)) clip_now(cv, c); }
 
 /* a window's clip that is not the scope screen or the side menu */
 static int dlg_clip(const int *c)
@@ -470,6 +479,57 @@ static int dlg_round(void *cv, int x, int y, int w, int h, int border)
         if (border) pd_rrect_line(&s[k], x, y, w, h, rr, u.c[TC_PANEL_HI], 220);
     }
     return 1;
+}
+
+/* the marked row of a list: phoenix and libanolis paint it as a bar in a
+ * fixed purple, pixel by pixel, and then round its corners with four black
+ * quarters (2 = top left, 3 = bottom left, 1 = top right, 4 = bottom right;
+ * x, y the arc's centre, 5 its radius). Here the quarters are left out and
+ * with the last one the card comes back with the theme's accent bar on it.
+ * 1 when done here */
+#define BAR_FB 0xfe01b6u                              /* the purple, framebuffer order */
+static int dlg_bar(void *cv, int x, int y, int r, int corner)
+{
+    static struct { void *cv; int x0, y0, x1, y1; } b;
+    if (corner == 2) {
+        b.cv = NULL;
+        ui_params_t u;
+        theme_ui(&u);
+        if (!u.on || !cv || !is_window(cv) || r != 5 || x < 5 || y < 5 || x >= WIN_W || y >= WIN_H) return 0;
+        int c[4];
+        clip0(cv, c);
+        if (!dlg_clip(c) || !dlg_find(c) || (((uint32_t *)rd_ptr(cv, 8))[y * WIN_W + x] & 0xffffff) != BAR_FB) return 0;
+        b.cv = cv; b.x0 = x - r; b.y0 = y - r;
+        return 1;
+    }
+    if (!b.cv || cv != b.cv || r != 5) return 0;
+    if (corner == 3) b.y1 = y + r + 1;
+    if (corner == 1) b.x1 = x + r + 1;
+    if (corner != 4) return 1;
+    b.cv = NULL;
+    ui_params_t u;
+    theme_ui(&u);
+    int c[4];
+    clip0(cv, c);
+    dlg_t *d = dlg_find(c);
+    if (!d) return 1;
+    surf_t s[4];
+    int n = surfs(cv, s, 4, b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0), rr = dlg_radius(d, &u);
+    if (rr > 6) rr = 6;
+    for (int k = 0; k < n; k++) {
+        dlg_card(&s[k], d, &u);
+        pd_rrect(&s[k], b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0, rr, u.c[TC_ACCENT], u.c[TC_ACCENT], 120);
+        pd_rrect_line(&s[k], b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0, rr, u.c[TC_ACCENT], 230);
+    }
+    return 1;
+}
+
+typedef void (*qarc_t)(void *, int, int, int, int);
+void anolis_canvas_draw_90d_arc_fill(void *cv, int x, int y, int r, int corner)
+{
+    static qarc_t real;
+    if (!real) real = (qarc_t)phook_real_fn("libanolis", "anolis_canvas_draw_90d_arc_fill");
+    if (!dlg_bar(cv, x, y, r, corner) && real) real(cv, x, y, r, corner);
 }
 
 /* the delay and channel offset popup: phoenix draws it on its own 100 x 28
@@ -1135,6 +1195,12 @@ int anolis_canvas_draw_picture(void *cv, void *pic, const int *src, int x, int y
             pui_picture(cv, nm, (int)p[1], (int)p[2], x - src[0], y - src[1], src, &u))
             return 0;
     }
+    int part[4];
+    if (cv && src) {                          /* only the part that is painted now (pdirt.c) */
+        memcpy(part, src, sizeof part);
+        if (!pdirt_cut(cv, part, &x, &y)) return 0;
+        src = part;
+    }
     return real ? real(cv, pic, src, x, y) : -1;
 }
 
@@ -1150,7 +1216,7 @@ int anolis_canvas_draw_rect(void *cv, const int *r, int fill)
         ui_params_t u;
         int c[4];
         theme_ui(&u);
-        clip0(cv, c);
+        clip_now(cv, c);
         if (u.on == g_repaint_on && c[0] <= 0 && c[1] <= 0 && c[0] + c[2] >= MENU_X && c[1] + c[3] >= BAR_H - 1)
             g_repainted = 1;
     }
@@ -1442,6 +1508,7 @@ HIDDEN void pui_tick(void)
     int a[4] = { USB_X, BOT_Y + 1, MENU_X - USB_X, WIN_H - BOT_Y - 1 };
     g_inv(g_main_win, a);
 }
+static void (*g_paint)(void *);              /* libanolis's anolis_widget_paint */
 int anolis_window_update(void *win, void *arg)
 {
     static wupd_t real;
@@ -1519,7 +1586,9 @@ int anolis_window_update(void *win, void *arg)
             }
         }
     }
-    return real ? real(win, arg) : -1;
+    int part = real && g_paint ? pdirt_update(win, real, g_paint) : 0;
+    if (part == 2 && win == g_main_win && g_repainted) g_repaint = 0;
+    return part ? 0 : real ? real(win, arg) : -1;
 }
 
 /* ------------------------------------------------- what a paint costs */
@@ -1566,12 +1635,12 @@ void anolis_widget_paint(void *w)
 {
     static wpaint_t real;
     static int depth;                       /* the children's paints are part of it */
-    if (!real) real = (wpaint_t)phook_real_fn("libanolis", "anolis_widget_paint");
+    if (!real) g_paint = real = (wpaint_t)phook_real_fn("libanolis", "anolis_widget_paint");
     if (!real) return;
     if (depth) { real(w); return; }
     depth = 1;
     long long t0 = mono_us();
-    real(w);
+    if (!pdirt_paint(w, w == g_main_win && phook_in_phoenix(), real)) real(w);
     long long t1 = mono_us();
     depth = 0;
     PS.n++;

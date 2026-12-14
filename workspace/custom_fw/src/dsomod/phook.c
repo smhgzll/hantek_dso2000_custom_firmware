@@ -572,6 +572,7 @@ void pscpi_start(void) __attribute__((visibility("hidden")));
 void ptrig_start(void) __attribute__((visibility("hidden")));
 void pmeas_start(void) __attribute__((visibility("hidden")));
 void ppace_start(void) __attribute__((visibility("hidden")));
+void pgpio_start(void) HIDDEN;
 #include "pcover.h"
 void psmooth_tick(const void *plot) HIDDEN;
 void menuext_tick(void) __attribute__((visibility("hidden")));
@@ -583,6 +584,7 @@ int anolis_wave_plot_backgroud(void *plot)
     if (g_phoenix) pscpi_start();              /* SCPI for dsomod web (pscpi.c), once */
     if (g_phoenix) ptrig_start();              /* the trigger level on V/div steps (ptrig.c), once */
     if (g_phoenix) pmeas_start();              /* time measurements between the samples (pmeas.c), once */
+    if (g_phoenix) pgpio_start();              /* the FPGA's and the USB pin, the short way (pgpio.c), once */
     if (g_phoenix) pcover_start();             /* no work for covered pictures (pcover.c), once */
     if (g_phoenix) ppace_start();              /* even frames (ppace.c), once */
     if (g_exe_phoenix) menuext_tick();         /* the watchdog's message (menuext.c) */

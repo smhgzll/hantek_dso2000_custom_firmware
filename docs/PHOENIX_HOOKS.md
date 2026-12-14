@@ -75,16 +75,18 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | `anolis_canvas_draw_rect` | pui.c | fills inside the status and bottom bars get the theme's gradient, fills inside a card the card; a dialog's background (a fill of exactly its window's clip) becomes a card, its square border is left out | as above |
 | `anolis_canvas_draw_round_rect` | pui.c | the delay/offset popup's box (its 100 × 28 panel) becomes a translucent pill | as above |
 | `anolis_canvas_draw_arc_border_fill`, `anolis_canvas_draw_arc_border_fill2`, `anolis_canvas_draw_arc_border` | pui.c | inside a dialog: the dialog's own ones are left out, a row across the top becomes the title band, others sunken tracks | as above; outside dialogs always passes through |
+| `anolis_canvas_draw_90d_arc_fill` | pui.c | the marked row of a list: the four black quarters that round phoenix's purple bar are left out, and the row becomes a rounded bar in the theme's accent | as above; a bar of another colour, outside dialogs |
 | `anolis_canvas_draw_round_rect_ex`, `anolis_canvas_draw_bg_image`, `anolis_canvas_draw_linear` | pui.c | only logged with `/tmp/dsomod-draw-debug` | always passes through |
-| `anolis_window_update` | pui.c | after a renderer change: invalidates the whole window once, so the next repaint is all in one look; the status bar clock's box when its minute changed | always passes through |
-| `anolis_widget_paint` | pui.c | passes through; times the outermost call (a whole paint of a window, without the copy to the LCD) for `/tmp/dsomod-ui.stats` | always passes through |
+| `anolis_picture_fill`, `anolis_picture_create` | pfast.c | the same pictures, filled eight pixels at a time in place of one `memcpy` call per pixel ([PERFORMANCE.md](PERFORMANCE.md#what-phoenix-wasted)) | libanolis's own results on a small picture not as expected; safe mode |
+| `anolis_window_update` | pui.c, pdirt.c | paints only the parts of phoenix's window that changed (pdirt.c; [PERFORMANCE.md](PERFORMANCE.md#what-phoenix-wasted)); after a renderer change: invalidates the whole window once, so the next repaint is all in one look; the status bar clock's box when its minute changed | always passes through |
+| `anolis_widget_paint` | pui.c, pdirt.c | for phoenix's main window: one paint for each changed rectangle, with the clip set to it and without the widgets outside it. Everything else passes through. Times the outermost call (a whole paint of a window, without the copy to the LCD) for `/tmp/dsomod-ui.stats` | partial painting: libanolis's paint, update and clip functions not as expected (FNV-1a of each); safe mode |
 | `util_xml_parser_create` | menuext.c | serves a copy of a menu file with dsomod items added, and dsomod's own menus (Apps, System, Spectrum) in place of `dmm_menu.xml` and `recorder_wave_setting_menu.xml` (which phoenix never opens); with a theme, a copy of `res/skin/def_themes.xml` with the theme's colours (ptheme.c `theme_skin()`); with the theme's cards, a compact copy of the scope screen's layout `res/layout/ia_sing_wnd_layout.xml` (pui.c `pui_layout()`: status bar `xpos`/`width` only) | `NATIVE_MENU=0`, no items for this menu; skin: no theme; layout: no theme's cards when phoenix starts |
 | `anolis_menu_builder_build_with_rootpath` | menuext.c | after the build: finds, checks, renumbers the dsomod items | as above |
 | `anolis_menu_set_on_options_item_selected` | menuext.c | puts the dsomod dispatcher in front of phoenix's callback | `NATIVE_MENU=0` |
 | `anolis_menu_set_item_status` | menuext.c | passes through; with `NATIVE_MENU_DEBUG=1` logs changes to dsomod items | always passes through |
 | `anolis_menu_turn_page`, `anolis_menu_turn_page_num` | menuext.c | pass through; with `NATIVE_MENU_DEBUG=1` log the page | always pass through |
 | `anolis_dialog_quit` | menuext.c | while dsomod makes a toast (`show()`), its 1000 ms delay becomes 2.5 to 5 s by the text's length | every other call passes through unchanged |
-| `anolis_wnd_manager_get_key_event` | ptrig.c | phoenix calls it in its 200 ms status timer only, on the UI thread while the scope's screen is shown: Auto Level and Sensitivity look at the trigger there ([below](#the-edge-level-ptrigc)) | always passes through; the look only after the checks |
+| `anolis_wnd_manager_get_key_event` | ptrig.c | phoenix calls it in its 200 ms status timer only, on the UI thread while the scope's screen is shown: Auto Level and Sensitivity look at the trigger there ([below](#the-edge-level-ptrigc)). While a list of dsomod's is open and nobody has turned the knob, it says "no key" for up to 10 s: phoenix closes a list 3 s after the last key ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#lists)) | always passes through; the look only after the checks |
 
 The menu hooks are described in [NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md), the
 theme and graphics engine hooks in [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) and
@@ -92,7 +94,7 @@ theme and graphics engine hooks in [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) and
 20250418's structure layout (listed in UI_ARCHITECTURE.md). They run only when phook.c
 found phoenix 20250418, and each checks the sizes it reads before using them.
 
-## Code patches (phook.c, pkey.c, ptrig.c, pscpi.c, pmeas.c, pcover.c)
+## Code patches (phook.c, pkey.c, ptrig.c, pscpi.c, pmeas.c, pcover.c, pgpio.c)
 
 | Address | phoenix function | Checked | Patch |
 |---|---|---|---|
@@ -104,6 +106,7 @@ found phoenix 20250418, and each checks the sizes it reads before using them.
 | `0x31d90` | `(void)`: pauses the acquisition and the draw task; called before a setting changes | its first 3 words, two of its calls and its literal, with the rest of `RCHECK[]` | the same jump → `rec_pause()` in pscpi.c |
 | `0x96ae4` and eight small functions (`0x979a4` to `0x97eac`) | the crossings of a level, and from them FREQ, PERIOD, the widths, the duty cycles, RISE and FALL | FNV-1a of each of the nine, whole | the same jump → `pmeas.c` ([below](#time-measurements-and-the-counter-pmeasc)) |
 | `0xb82b0` | `(frame + 0x328)`: called once for each captured frame, in the acquisition thread | its FNV-1a, with those of the counter's function `0xbfa10` and the memory depth's `0x56f14` | the same jump → `frame()` in pmeas.c, which also calls the smoothing (`psmooth.c`, [SMOOTHING.md](SMOOTHING.md#how-it-works)) |
+| `0xc0658`, `0xc0840` | `gpio_output(pin, level)`, `gpio_input(pin)`: the FPGA's chip select and the USB mode pin through sysfs | FNV-1a of each, whole (432 and 416 bytes) | the same jump → `pgpio.c`: the pin is set up once and its `value` file stays open; at least 0.5 ms after a write that goes on to a relay, a DAC or the ADC before the next transfer ([PERFORMANCE.md](PERFORMANCE.md#what-phoenix-wasted)) |
 | `0x51830`, `0x53100`, `0x66a20` | `meas_compute_channel`, `meas_compute_two_channel`, the function that sets the measurements' texts | FNV-1a of each, whole | the same jump → `pcover.c`: they return at once while a dsomod screen covers the wave area and no program reads measurements ([PERFORMANCE.md](PERFORMANCE.md#nothing-is-worked-out-for-a-picture-nobody-sees)) |
 
 The two colour functions are patched only if both match and lie in the same page.

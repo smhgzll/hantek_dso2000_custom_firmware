@@ -106,6 +106,12 @@ SHIM_SRCS += ppace.c
 $(OUT)/nograb.so: pcover.h
 # the channels' smoothing
 SHIM_SRCS += psmooth.c
+# the FPGA's chip select without sysfs detours (docs/PERFORMANCE.md)
+SHIM_SRCS += pgpio.c
+# only the changed places of the screen are painted
+SHIM_SRCS += pdirt.c
+# pictures filled in one go
+SHIM_SRCS += pfast.c
 $(OUT)/nograb.so: smooth.h
 $(OUT)/nograb.so: $(SHIM_SRCS) overlay.h font8x16.h theme.h dfonts.h pdraw.h lanes.h | $(OUT)
 	$(CC) -O2 -Wall -Wextra -march=armv5te -marm -mfloat-abi=soft -fPIC -shared \

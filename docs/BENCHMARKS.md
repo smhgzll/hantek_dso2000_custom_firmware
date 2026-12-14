@@ -102,6 +102,30 @@ CPU's time was in nograb.so, 19 % in libanolis. What changed
 * a colour that was just mixed or recoloured is not worked out again for the next pixel;
 * the web page's screen encoder takes whole runs of equal pixels at once.
 
+### 0.12.0 against 0.11.0 (emulator, 2026-12-14)
+
+The same tool and the same emulator settings as above, theme Ocean Blue with dsomod's
+renderer, CH1 and CH2 on, 200 µs/div, the network on over USB (so the network badge is in
+the top bar: each of its changes repainted the whole screen). Both versions ran on the same
+installed system, one after the other; only `dsomod` and `nograb.so` were exchanged.
+
+| | 0.11.0 | 0.12.0 (Refresh = Smooth) |
+|---|---|---|
+| Captures/s, three rounds | 18.6 / 18.6 / 18.7 | 30.2 / 30.2 / 30.2 |
+| phoenix's CPU time per capture | 49.7 / 49.7 / 49.4 ms | 21.7 / 22.2 / 22.1 ms |
+| CPU idle | 0 | 29 % |
+| A paint of the window | 44 ms | 5 ms |
+| Menu key to the first change on the screen, median of 24 | 43 ms | 31 ms |
+| time/div step to the new value in the top bar | 286 ms (218 to 388, n = 8) | 101 ms (78 to 115, n = 16) |
+| Spectrum analyzer, CH1: spectra in 20 s | 76, CPU always busy | 594, 20 % idle |
+| Spectrum analyzer, waterfall: spectra in 20 s | 157, CPU always busy | 628, 20 % idle |
+
+Smooth stops at 30 captures a second on purpose
+([PERFORMANCE.md](PERFORMANCE.md#even-frames)); the idle time is there for the web page, the
+Logger and the knobs. The spectrum analyzer gains the most: phoenix no longer draws and
+measures under it. What made the difference is in
+[PERFORMANCE.md](PERFORMANCE.md#what-phoenix-wasted). Not measured on a real scope yet.
+
 ### How the comparison is measured
 
 ```

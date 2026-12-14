@@ -3,7 +3,7 @@
 ## 0.12.0 (not released yet)
 
 Written by an AI, as the whole `slop_firmware` branch it is on. The parts that can run on a
-PC are tested there; not run in the emulator or on a real scope yet.
+PC are tested there, and the whole was run in the emulator; not on a real scope yet.
 
 ### Added
 
@@ -23,6 +23,14 @@ PC are tested there; not run in the emulator or on a real scope yet.
 * **Menu items with three values or more open a list.** The V0 knob moves the mark, a push
   takes the value, any other key closes the list. Before, each press went to the next value
   and ran its command ([docs/NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md#lists)).
+* **Much less work for the same picture** (emulator, against 0.11.0): 30 captures a second in
+  place of 19, 22 ms of CPU time for each in place of 50, 30 spectra a second in the spectrum
+  analyzer in place of 4, and 20 to 29 % of the CPU free where there was nothing left. Four
+  wastes in Hantek's software are gone: the FPGA's chip select went through 18 file operations
+  a transfer, a program was started ten times a second for a USB pin, every small repaint
+  painted the whole screen, and pictures were filled pixel by pixel
+  ([docs/PERFORMANCE.md](docs/PERFORMANCE.md#what-phoenix-wasted)).
+* A step of the time base knob shows after about 0.1 s (0.3 s before).
 * **Frames come at even intervals.** Hantek's software draws three frames at once and then
   stands still for a tenth of a second; `Refresh` = Stock brings that back.
 * **Nothing runs under a screen that covers it**: while the spectrum analyzer, the Bode plot

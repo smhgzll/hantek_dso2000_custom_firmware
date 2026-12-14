@@ -3,9 +3,12 @@
 What 0.12.0 changes so that the picture moves evenly and the one slow CPU (an ARM926
 without a floating point unit) does nothing that nobody sees.
 
-Status: built and read against phoenix's code; the parts that can run on a PC are tested
-there. Not run in the emulator or on a real scope yet, so there are no measured figures
-here. `dsomod bench` gives them ([below](#measuring-it)).
+In the emulator, against 0.11.0 with the same theme: 30 captures a second in place of 19,
+with less than half the CPU time for each (22 ms, was 50) and 29 % of the CPU idle, which had
+none to spare; the spectrum analyzer shows 30 spectra a second in place of 4. The table and
+how it was measured: [BENCHMARKS.md](BENCHMARKS.md#0120-against-0110-emulator-2026-12-14).
+Not measured on a real scope yet; `dsomod bench` gives the numbers there
+([below](#measuring-it)).
 
 ## Even frames
 
@@ -18,11 +21,11 @@ frames a second on paper, 10 steps a second for the eye. That is the stutter, an
 there without dsomod as well. Each thread also holds its lock while it sleeps, and a knob
 has to wait for both.
 
-**Display → Refresh** (page 2) chooses:
+**Display → Refresh** (page 3) chooses:
 
 | Choice | Shortest time between two captures | phoenix's share of the CPU | |
 |---|---|---|---|
-| `Smooth` (default) | 33 ms | at most 65 % | each frame is drawn when it is ready, at even intervals |
+| `Smooth` (default) | 33 ms | at most 80 % | each frame is drawn when it is ready, at even intervals |
 | `Economy` | 66 ms | at most 40 % | half as many frames; more time for the web page, the Logger, WiFi |
 | `Stock` | – | – | as phoenix does it |
 
@@ -31,8 +34,41 @@ it at once. The price: fewer captures a second when the CPU is full, and a glitc
 not captured cannot be seen. For hunting rare glitches take Stock, or better a trigger on
 the glitch. Slow time bases, whose captures take longer than the interval, are not changed.
 
+The same for a setting that cuts a capture short. phoenix's capturing thread then sleeps for
+0.1 s, or 0.6 s when it was waiting for a trigger, although the setting is done a few
+milliseconds later: a step of the time base knob could take 0.67 s to show. In Smooth and
+Economy the sleep ends with the setting (emulator: about 0.1 s for every step).
+
 `PACE=smooth|economy|stock` in `/etc/dsomod/theme.conf`, or `dsomod theme pace VALUE`.
 Code: `ppace.c`.
+
+## What phoenix wasted
+
+Found by sampling the program counter in the emulator, and by reading the code that came up
+most. All four are in Hantek's software, with or without dsomod.
+
+| What phoenix or its library does | What it costs | dsomod since 0.12.0 |
+|---|---|---|
+| **The FPGA's chip select goes through files.** For each edge of GPIO 135, `gpio_output` opens, writes and closes `export`, `direction` and `value` | 18 system calls around every transfer, 12 with a path to look up; about 14 transfers a capture | the pin is set up once, its file stays open, an edge is one write (`pgpio.c`) |
+| **The USB mode pin comes and goes.** `gpio_input` reads GPIO 139 five times a second and takes it out of sysfs again | the kernel starts a whole program, `/sbin/mdev`, ten times a second to tell it | the pin stays, a look is one read (`pgpio.c`): 1 process a second in place of 11 |
+| **Every repaint is the whole screen.** libanolis works out which parts changed, sets the clip to them, and then overwrites it with the whole window | 800 × 480 pixels with all their widgets for the clock and the network badge, four times a second | only the changed rectangles, and only the widgets that touch them (`pdirt.c`) |
+| **Pictures are filled one pixel at a time**, with one call of `memcpy` for each; phoenix clears its 250 × 100 reference panel that way for every frame | about a quarter of phoenix's time outside the kernel (emulator) | eight pixels at a time (`pfast.c`) |
+
+The functions replaced are compared whole before, and with any other phoenix or libanolis
+they stay as they are. Two checks are built in:
+
+* **The FPGA gets its pause.** phoenix's detour through the files was also a pause between
+  two transfers. The FPGA itself takes registers at any pace, but some values go on from
+  there to the relays, the offset DACs and the ADC over slow serial lines. After such a
+  write the next transfer waits for at least 0.5 ms (inferred need; to be watched on a real
+  scope: ranges, offsets and relays must switch as before).
+* **The partial paints can be compared with whole ones.** With the file
+  `/tmp/dsomod-paint-check` there when phoenix starts, every partial paint is followed by a
+  whole one, and what differs is written to `/tmp/dsomod-paint-check.log`. In the emulator
+  about 840 partial paints through all menus differed in no pixel. `make test-gfx` does the
+  same with made-up windows on the PC.
+
+`dsomod report` lists them as `gpio`, `repaint` and `fill`.
 
 ## Nothing is worked out for a picture nobody sees
 

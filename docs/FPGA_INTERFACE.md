@@ -775,7 +775,11 @@ All from the code; their effect on a real scope is unknown.
 ### GPIO
 
 phoenix drives GPIO 135 (the FPGA chip select) and reads GPIO 139 (PE11) in its USB device mode
-check (`0x94738`) (code). GPIO 0 (USB board power) is set by the shell script
+check (`0x94738`) (code). It does both through sysfs and from nothing each time: `gpio_output`
+(`0xc0658`) opens and closes `export`, `direction` and `value` for every edge, 18 system calls
+around each transfer, and `gpio_input` (`0xc0840`), five times a second, takes the pin out of
+sysfs again, for which the kernel starts `/sbin/mdev` ten times a second (code, and counted in
+the emulator). dsomod replaces both since 0.12.0 ([PERFORMANCE.md](PERFORMANCE.md#what-phoenix-wasted)). GPIO 0 (USB board power) is set by the shell script
 `usb_bord_mount.sh`, not by phoenix (code). A function that nothing calls (`0xbc9ec`) writes
 GPIOs 0xc05, 0xc07 and 0xc09, which do not exist on this SoC (code); it comes from another
 product (inferred).
