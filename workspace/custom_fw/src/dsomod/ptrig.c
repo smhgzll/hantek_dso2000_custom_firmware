@@ -537,6 +537,8 @@ static void tick(void)
     if (nl != NO_LEVEL) ((int (*)(int))F_LEVEL)(nl);
 }
 
+int plist_holds(const void *tv) HIDDEN;             /* plist.c */
+
 /* libanolis's: the last key and its time. phoenix asks for it in its 200 ms
  * status timer only */
 int anolis_wnd_manager_get_key_event(int *key, void *tv)
@@ -544,7 +546,9 @@ int anolis_wnd_manager_get_key_event(int *key, void *tv)
     static int (*real)(int *, void *);
     if (!real) real = (int (*)(int *, void *))phook_real_fn("libanolis", "anolis_wnd_manager_get_key_event");
     if (g_on) tick();
-    return real ? real(key, tv) : 0;
+    int r = real ? real(key, tv) : 0;
+    if (real && key && tv && *key > 0 && plist_holds(tv)) *key = 0;    /* "no key": the open list stays */
+    return r;
 }
 
 /* Sensitivity and Auto Level; CHECK is right already */

@@ -179,7 +179,7 @@ def choose_once(c, apps_pos, nutil, apps, text):
     if not open_apps(c, apps_pos, nutil):
         return False
     fkey = apps_item(c, apps, text)
-    return bool(fkey) and press_until(c, fkey + ' multi+ wait600 multi.push wait1500', ran, tries=2) > 0
+    return bool(fkey) and press_until(c, fkey + ' multi- wait600 multi.push wait1500', ran, tries=2) > 0
 
 
 def run(c):

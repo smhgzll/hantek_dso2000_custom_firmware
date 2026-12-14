@@ -13,6 +13,9 @@
  *   V0 knob            moves the mark
  *   V0 knob pressed    takes the marked value and closes the list
  *   any other key      closes the list, nothing changes
+ * phoenix closes an open list 3 s after the last key, which is short for
+ * twelve themes: these lists stay for 10 s (plist_holds). phoenix's own ones
+ * close as before.
  * In phoenix's own lists the value changes while the knob turns. Here it must
  * not: a value can be a theme (phoenix starts again) or a generator sweep.
  * Items with two values stay as they are: the second press switches.
@@ -28,6 +31,7 @@
  */
 #include <stdint.h>
 #include <stddef.h>
+#include <sys/time.h>
 
 #define HIDDEN __attribute__((visibility("hidden")))
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
@@ -46,6 +50,7 @@ void phook_report(const char *name, const char *state, const char *detail) HIDDE
 #define MN_SELECTED(m)    (*(sel_t *)((char *)(m) + 0x80))          /* on_options_item_selected */
 #define ROW_UNIT(r)       (*(int *)((char *)(r) + 8))               /* -1: the list's head */
 
+#define HOLD_S         10              /* an untouched list stays this long */
 #define MAX_LIST_UNITS 16              /* as many as an item can hold */
 #define EV_KEY_DOWN    2
 #define K_F1           0xffbe
@@ -72,6 +77,7 @@ static struct {
     void *(*activity)(void *);
 } L;
 static int g_on = -1;                  /* -1 not checked yet */
+static void *g_menu;                   /* the menu's data, after a list was opened here */
 
 static uint32_t fnv1a(const void *at, uint32_t n)
 {
@@ -147,6 +153,18 @@ int on_paint_menu_item_choose_button(void *win, void *item, int *rect)
     return ready() || L.paint ? L.paint(win, item, rect) : 0;
 }
 
+/* from ptrig.c, when phoenix asks for the last key (its 200 ms timer), which
+ * was at tv: 1 while a list opened here waits for the next one */
+HIDDEN int plist_holds(const struct timeval *tv)
+{
+    if (!g_menu) return 0;
+    if (!MN_LIST(g_menu)) { g_menu = NULL; return 0; }
+    struct timeval now;
+    gettimeofday(&now, NULL);
+    long s = now.tv_sec - tv->tv_sec;
+    return s >= 0 && s < HOLD_S;
+}
+
 int on_event_menu_item_choose_button(void *win, void *item, int *ev)
 {
     if (!has_list(item)) return L.choose ? L.choose(win, item, ev) : 0;
@@ -154,7 +172,7 @@ int on_event_menu_item_choose_button(void *win, void *item, int *ev)
     int key = ev[4];
     void *m = L.priv(win), *list = MN_LIST(m);
     if (key >= K_F1 && key <= K_F5) {
-        if (!list) return L.radio(win, item, ev);          /* opens it, the mark on the present value */
+        if (!list) { g_menu = m; return L.radio(win, item, ev); }   /* opens it, the mark on the present value */
         int n = IT_NUNITS(item), u = marked(list);
         for (int k = 0; k < n; k++) {
             u = u + 1 < n ? u + 1 : 0;
@@ -173,6 +191,7 @@ int on_event_menu_item_choose_button(void *win, void *item, int *ev)
     }
     if (key != K_PUSH) return 0;
     int u = marked(list);
+    g_menu = NULL;
     L.quit(list, 0);
     MN_LIST(m) = NULL;
     if (u < 0 || u >= IT_NUNITS(item) || IT_UNIT_OFF(item, u) || u == IT_UNIT(item)) return 1;

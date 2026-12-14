@@ -452,6 +452,10 @@ more opens phoenix's own kind of list, dsomod's and phoenix's Language alike:
 | V0 knob pressed | takes the marked value and closes the list |
 | any other key | closes the list, nothing changes |
 
+The marked row is a bar in the theme's accent colour. phoenix closes a list 3 s after the
+last key; dsomod's lists, which are longer, stay for 10 s. The knob moves the mark in the
+same direction as in phoenix's own lists: clockwise is up.
+
 In phoenix's own lists (Coupling, Probe) the value follows the knob at once, as before.
 Items with two values keep the second press. `menu.d` files need nothing new: `type =
 choose` is enough. Code: `plist.c`; the functions of libanolis it relies on are compared
