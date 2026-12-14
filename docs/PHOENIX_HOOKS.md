@@ -333,6 +333,12 @@ takes for each event) while phoenix handles a command. So the UI waits while a c
 runs, and a command that never ends freezes the UI; see the Quick Fetch entry in
 [KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch).
 
+The UI thread gives the lock back at the end of each turn of its loop and takes it again at
+once. A thread that waits for it in the normal way comes too late again and again, so
+dsomod's thread asks for the lowest real-time priority (`SCHED_FIFO`, 1) while it waits and
+goes back to the normal one when it has the lock. The command itself runs at the normal
+priority. phoenix's own USB SCPI thread is not changed.
+
 Before it starts, it checks 40 words in the PLT stubs, in the USB SCPI thread
 (`0x8dbe4`) and in the setup function. If any word differs, the thread does not start
 and phoenix behaves as stock.

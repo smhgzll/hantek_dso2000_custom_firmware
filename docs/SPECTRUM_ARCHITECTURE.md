@@ -201,7 +201,7 @@ highest hue and then raised to the power 10^((50 − NL)/50), so 50 is linear.
 **Auto Scale** (`do dens-auto`) sets the hues from the hits now shown. The colour bar
 is on the left, with the dB scale on the right of the graph.
 
-**Waterfall** (priority 2). Each spectrum becomes one row of display points in 0.5 dB
+**Waterfall** (priority 2; rows are kept while this view is shown). Each spectrum becomes one row of display points in 0.5 dB
 steps (`uint8`), relative to the row's own base level (the reference level − 127.5 dB). A
 change of the frequency range starts it again: all rows share one frequency axis.
 Each row stores its capture's time. When captures were missed, or the time since the last

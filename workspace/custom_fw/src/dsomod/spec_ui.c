@@ -925,16 +925,21 @@ static void waterfall_view(const spec_view_t *v, const spec_set_t *s)
     if (v->wf && v->wf_n > 0 && v->wf_npts == v->npts) {
         int rows = v->wf_n < wh ? v->wf_n : wh;
         int64_t t_new = v->wf_t[v->wf_head];
+        float lut_base = 0;
         for (int r = 0; r < rows; r++) {
             int idx = (v->wf_head - r + SPEC_WF_ROWS) % SPEC_WF_ROWS;
             const uint8_t *q = v->wf + (size_t)idx * SPEC_NPTS;
-            /* this row's 0.5 dB steps -> palette */
-            uint16_t lut[256];
-            double base = v->wf_base[idx];
-            for (int i = 0; i < 256; i++) {
-                double L = base + i * 0.5;
-                int c = (int)((L - bottom) / range * 255);
-                lut[i] = g_pal[c < 0 ? 0 : c > 255 ? 255 : c];
+            /* this row's 0.5 dB steps -> palette; rows share it until the
+             * reference level moves (a table for each row was most of the
+             * waterfall's time) */
+            static uint16_t lut[256];
+            if (!r || v->wf_base[idx] != lut_base) {
+                lut_base = v->wf_base[idx];
+                double at = (lut_base - bottom) / range * 255, step = 0.5 / range * 255;
+                for (int i = 0; i < 256; i++) {
+                    int c = (int)(at + i * step);
+                    lut[i] = g_pal[c < 0 ? 0 : c > 255 ? 255 : c];
+                }
             }
             uint16_t *o = P + (wy + r) * W + v->gx;
             for (int i = 0; i < v->npts; i++) o[i] = lut[q[i]];

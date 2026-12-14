@@ -208,6 +208,34 @@ static void meta_refresh(void)
     g_meta_us = now_us();
 }
 
+/* the same, one question at a time: all nine in a row stopped the picture
+ * for the better part of a second, every two seconds */
+static void meta_step(void)
+{
+    static unsigned k;
+    char q[32], b[32];
+    int c = k & 1;
+    switch (k++ % 10) {
+    case 0: A.tdiv = askd(":TIMebase:SCALe?", A.tdiv > 0 ? A.tdiv : 1e-3); break;
+    case 1: A.fs_acq = askd(":ACQuire:SRATe?", A.fs_acq); break;
+    case 2: case 3:
+        snprintf(q, sizeof q, ":CHANnel%d:SCALe?", c + 1);
+        A.vdiv[c] = askd(q, A.vdiv[c] > 0 ? A.vdiv[c] : 1);
+        break;
+    case 4: case 5:
+        snprintf(q, sizeof q, ":CHANnel%d:PROBe?", c + 1);
+        A.probe[c] = askd(q, A.probe[c] > 0 ? A.probe[c] : 1);
+        break;
+    case 6: case 7:
+        snprintf(q, sizeof q, ":CHANnel%d:DISPlay?", c + 1);
+        if (!ask(q, b, sizeof b)) A.on[c] = b[0] == '1' || !strncasecmp(b, "ON", 2);
+        break;
+    default:
+        if (!ask(":RUNning?", b, sizeof b)) A.running = !strncasecmp(b, "RUN", 3) || !strncasecmp(b, "ON", 2) || b[0] == '1';
+    }
+    g_meta_us = now_us();
+}
+
 /* ------------------------------------------------------------- sources */
 static int ensure_x(int n)
 {
@@ -1118,6 +1146,8 @@ static int dens_row(double v2, int dh)
 static void wf_density(void)
 {
     if (!V.tr_on[0]) return;
+    if (S.view != VW_WF) V.wf_n = 0;                     /* only while it is shown: 770 logarithms a row */
+    if (S.view != VW_WF && S.view != VW_DENS) return;
     int c = V.tr_ch[0];
     static float hi[SPEC_NPTS], lo[SPEC_NPTS];
     spec_chan_t *ch = &C[c];
@@ -1125,7 +1155,7 @@ static void wf_density(void)
     sfft_detect(ch->P, ch->nbins, k0, k1, V.npts, SD_POS, hi);   /* this capture only, not the held trace */
     /* waterfall: a row per capture, 0.5 dB steps over the 127.5 dB below
      * the reference level, its time, and a mark where captures were lost */
-    if (!S.wf_pause) {
+    if (!S.wf_pause && S.view == VW_WF) {
         if (!V.wf) V.wf = calloc((size_t)SPEC_WF_ROWS * SPEC_NPTS, 1);
         if (V.wf) {
             /* every row is drawn over one frequency axis: rows of another range would lie */
@@ -2182,7 +2212,8 @@ int spec_job(int bg)
             key(k.code, k.value);
             dirty = 1;
         }
-        if (t - g_meta_us > 2000000) meta_refresh();
+        if (!g_meta_us || t - g_meta_us > 3000000) meta_refresh();   /* asked for, or held up */
+        else if (t - g_meta_us > 220000) meta_step();
         if (t - last_theme > 5000000) { sui_theme(); last_theme = t; }
         int got = 0;
         char err[160] = "";

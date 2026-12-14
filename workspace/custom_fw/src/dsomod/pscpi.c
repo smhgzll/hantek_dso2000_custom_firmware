@@ -117,6 +117,7 @@
  * (fixed addresses, non-PIE), so no symbol lookup in libpthread is needed.
  */
 #define _GNU_SOURCE
+#include <sched.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <time.h>
@@ -312,6 +313,19 @@ typedef int (*detach_fn)(unsigned long);
 
 #define SOCK_NAME "dsomod-scpi"
 #define CMD_MAX   16384
+
+/* The event lock. phoenix's GUI thread holds it nearly all the time: at the
+ * end of each turn of its loop it lets go and takes it again at once, so a
+ * thread that waits wakes up too late, again and again (60 to 210 ms for a
+ * question in the emulator). With a real-time priority while it waits, and
+ * only then, this thread runs the moment the lock is free. */
+static void lock_ev(void *ev)
+{
+    struct sched_param rt = { .sched_priority = 1 }, no = { .sched_priority = 0 };
+    int up = !syscall(SYS_sched_setscheduler, 0, SCHED_FIFO, &rt);
+    ((lock_fn)P_LOCK)(ev);
+    if (up) syscall(SYS_sched_setscheduler, 0, SCHED_OTHER, &no);
+}
 
 static int g_cfd = -1;                 /* client of the command being run */
 static int g_meas_ok;                  /* MCHECK matched */
@@ -522,7 +536,7 @@ static void rec_end(void)
 {
     void *ev = g_rec ? ((evsrc_fn)P_EVSRC)() : NULL;
     if (!ev) return;
-    ((lock_fn)P_LOCK)(ev);
+    lock_ev(ev);
     rec_drop();
     ((lock_fn)P_UNLOCK)(ev);
 }
@@ -534,7 +548,7 @@ static void rec_settled(void *ev)
     for (int i = 0; i < 100 && *(volatile int *)R_NEW && !((int (*)(uint32_t))R_QEMPTY)(R_QUEUE); i++) {
         ((lock_fn)P_UNLOCK)(ev);
         nap(10);
-        ((lock_fn)P_LOCK)(ev);
+        lock_ev(ev);
     }
     if (*(volatile int *)R_NEW) g_rec_put = ((int (*)(uint32_t))R_QEMPTY)(R_QUEUE) ? *(volatile int *)R_QPUT : -1;
 }
@@ -546,7 +560,7 @@ static int run(int cfd, const char *cmd, int n)
     if (arb > A_BUF || (arb >= 0 && !g_arb_ok)) return 0;   /* could overflow phoenix's buffer */
     void *ev = ((evsrc_fn)P_EVSRC)();
     if (!ev) return -1;
-    ((lock_fn)P_LOCK)(ev);
+    lock_ev(ev);
     if (g_rec_ok && rec_query(cmd, n)) rec_settled(ev);
     if (arb >= 0) {
         volatile int *off = (volatile int *)A_OFFSET;
@@ -627,7 +641,7 @@ static int meas(int c, const char *args)
         if (changed) {
             void *ev = ((evsrc_fn)P_EVSRC)();
             if (ev) {
-                ((lock_fn)P_LOCK)(ev);
+                lock_ev(ev);
                 for (int ch = 0; ch < M_CH; ch++) mk[2 * ch] |= want[ch];
                 ((lock_fn)P_UNLOCK)(ev);
             }
