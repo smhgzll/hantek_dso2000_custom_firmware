@@ -253,7 +253,9 @@ static void theme_kv(const char *k, char *v)
 }
 
 static char g_conf_theme[32];
-static int g_conf_wave = -1, g_conf_grid = -1, g_conf_perf = -1, g_conf_engine = -1;
+static int g_conf_wave = -1, g_conf_grid = -1, g_conf_perf = -1, g_conf_engine = -1, g_conf_pace = -1;
+static volatile int g_pace = PC_SMOOTH;
+HIDDEN int theme_pace(void) { return g_pace; }    /* ppace.c */
 
 static void conf_kv(const char *k, char *v)
 {
@@ -262,6 +264,7 @@ static void conf_kv(const char *k, char *v)
     else if (!strcmp(k, "GRID")) g_conf_grid = pick(v, THEME_GRID_STYLES, GS_N);
     else if (!strcmp(k, "PERF")) g_conf_perf = pick(v, THEME_PERFS, PF_N);
     else if (!strcmp(k, "ENGINE")) g_conf_engine = pick(v, THEME_ENGINES, EN_N);
+    else if (!strcmp(k, "PACE")) g_conf_pace = pick(v, THEME_PACES, PC_N);
 }
 
 static char g_conf_last[512];
@@ -274,8 +277,9 @@ static int read_conf(void)
     if (!strcmp(buf, g_conf_last)) return 0;
     memcpy(g_conf_last, buf, sizeof buf);
     g_conf_theme[0] = 0;
-    g_conf_wave = g_conf_grid = g_conf_perf = g_conf_engine = -1;
+    g_conf_wave = g_conf_grid = g_conf_perf = g_conf_engine = g_conf_pace = -1;
     each_kv(buf, conf_kv);
+    g_pace = g_conf_pace >= 0 ? g_conf_pace : PC_SMOOTH;
     int grid = g_conf_grid >= 0 ? g_conf_grid : T.on ? T.grid : GS_STOCK;
     int wave = g_conf_wave >= 0 ? g_conf_wave : T.on ? T.wave : WV_CLASSIC;
     int perf = g_conf_perf >= 0 ? g_conf_perf : PF_BALANCED;

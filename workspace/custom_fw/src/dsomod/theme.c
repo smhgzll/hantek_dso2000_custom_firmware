@@ -3,7 +3,7 @@
  * The themes themselves are applied inside phoenix by nograb.so (ptheme.c);
  * this only writes /etc/dsomod/theme.conf and the theme files, and restarts
  * phoenix when the theme changes (a theme's pictures and widget colours are
- * read when phoenix starts). WAVE, GRID and PERF change live.
+ * read when phoenix starts). WAVE, GRID, PERF and PACE change live.
  * Format: docs/THEME_SPECIFICATION.md. */
 #include "dsomod.h"
 #include "theme.h"
@@ -489,6 +489,7 @@ static void usage(void)
         "       dsomod theme wave classic|soft|glow|phosphor|theme   trace look, live\n"
         "       dsomod theme grid stock|solid|dotted|fine|minimal|axes|crt|lanes|hidden|theme\n"
         "       dsomod theme perf performance|balanced|quality  effects' time budget, live\n"
+        "       dsomod theme pace smooth|economy|stock  how often captures are drawn, live\n"
         "       dsomod theme engine dsomod|stock|theme  who draws traces, text and cards, live\n"
         "       dsomod theme show ID | check FILE | import FILE [ID] | export ID [DIR] | remove ID\n"
         "       dsomod theme stats | json\n"
@@ -517,10 +518,11 @@ int cmd_theme(int argc, char **argv)
         }
         return theme_set(argv[2], restart, menu);
     }
-    if ((!strcmp(sub, "wave") || !strcmp(sub, "grid") || !strcmp(sub, "perf") || !strcmp(sub, "engine")) &&
+    if ((!strcmp(sub, "wave") || !strcmp(sub, "grid") || !strcmp(sub, "perf") || !strcmp(sub, "engine") || !strcmp(sub, "pace")) &&
         argc >= 3) {
         const char *v = argv[2];
         int ok = !strcmp(sub, "perf") ? in_list(v, THEME_PERFS, PF_N) >= 0
+               : !strcmp(sub, "pace") ? in_list(v, THEME_PACES, PC_N) >= 0
                : !strcmp(v, "theme") || (!strcmp(sub, "wave") ? in_list(v, THEME_WAVES, WV_N) >= 0
                                          : !strcmp(sub, "engine") ? in_list(v, THEME_ENGINES, EN_N) >= 0
                                                                   : in_list(v, THEME_GRID_STYLES, GS_N) >= 0);
@@ -530,7 +532,7 @@ int cmd_theme(int argc, char **argv)
         for (char *s = k; *s; s++) *s = (char)toupper((unsigned char)*s);
         if (save_key(k, v)) { printf("cannot write %s\n", THEME_CONF); return 1; }
         printf("%s %s%s\n", !strcmp(sub, "wave") ? "Wave look" : !strcmp(sub, "grid") ? "Grid style"
-                             : !strcmp(sub, "engine") ? "Renderer" : "Effects",
+                             : !strcmp(sub, "engine") ? "Renderer" : !strcmp(sub, "pace") ? "Refresh" : "Effects",
                v, !strcmp(v, "theme") ? ": as the theme says" : "");
         return 0;
     }

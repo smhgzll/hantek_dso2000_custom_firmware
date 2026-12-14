@@ -34,6 +34,7 @@
 #include <unistd.h>
 #include <sys/syscall.h>
 #include "theme.h"
+#include "pcover.h"
 
 #define HIDDEN __attribute__((visibility("hidden")))
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
@@ -778,15 +779,16 @@ static void draw_channel(const uint8_t *pb, int c, const wave_params_t *wp, psta
  * frame nobody sees it. When it leaves nothing behind but what it works out
  * before it draws each segment (P_CALC, P_CUR), do only that part, with the
  * function libanolis exports for it. Not with persistence (it keeps the last
- * frames) nor with a dot callback. The inputs of the arithmetic and their
+ * frames) nor with a dot callback, unless the traces are covered (anyway):
+ * then nothing is drawn at all. The inputs of the arithmetic and their
  * order are wave_plot_draw_chn_segments's. 0: it has to draw. */
 typedef void (*calc_t)(void *out, const void *ds, const void *pos, const void *disp, const void *start);
-static int stock_calc(uint8_t *pb, const uint8_t *order)
+static int stock_calc(uint8_t *pb, const uint8_t *order, int anyway)
 {
     static calc_t calc;
     static int looked;
     if (!looked) { looked = 1; calc = (calc_t)phook_real_fn("libanolis", "anolis_wave_plot_cal_yt_wave_disp_param"); }
-    if (!calc || rd_int(pb, P_PERSIST) != 0 || rd_ptr(pb, P_DOT_CB)) return 0;
+    if (!calc || (!anyway && (rd_int(pb, P_PERSIST) != 0 || rd_ptr(pb, P_DOT_CB)))) return 0;
     for (int k = 0; k < NCH; k++) {
         int c = order[k], n;
         if (c >= NCH) return 0;
@@ -811,10 +813,18 @@ int anolis_wave_plot_waves(void *plot)
     if (!real) real = (waves_t)phook_real_fn("libanolis", "anolis_wave_plot_waves");
     if (!real) return -1;
     if (pspec_waves) pspec_waves(plot);       /* the spectrum mode's tap, while the samples are attached */
-    wave_params_t wp;
-    theme_wave_params(&wp);
     uint8_t *pb = plot;
     g_drew = 0;
+    if (plot && pcover(plot) && understood(pb)) {   /* (pcover.c) nobody would see them */
+        uint8_t o[NCH];
+        if (rd_int(pb, P_ORDER_ON)) memcpy(o, pb + P_ORDER, NCH);
+        else for (int c = 0; c < NCH; c++) o[c] = (uint8_t)c;
+        stock_calc(pb, o, 1);
+        g_drew = 1;
+        return 0;
+    }
+    wave_params_t wp;
+    theme_wave_params(&wp);
     if (!plot || !wp.engine) return real(plot);
     if (!understood(pb)) { stats(now_us()); return real(plot); }
 
@@ -827,11 +837,11 @@ int anolis_wave_plot_waves(void *plot)
     /* a test build: both ways, compared (docs/GRAPHICS_BENCHMARKS.md) */
     static int same, differ;
     uint8_t mine[P_CALC_N];
-    int mycur = -1, did = stock_calc(pb, order);
+    int mycur = -1, did = stock_calc(pb, order, 0);
     if (did) { memcpy(mine, pb + P_CALC, P_CALC_N); mycur = rd_int(pb, P_CUR); memset(pb + P_CALC, 0x55, P_CALC_N); }
     if (1) {
 #else
-    if (!stock_calc(pb, order)) {
+    if (!stock_calc(pb, order, 0)) {
 #endif
         /* libanolis draws its own traces where nobody sees them */
         if (scratch_n < w * h) {

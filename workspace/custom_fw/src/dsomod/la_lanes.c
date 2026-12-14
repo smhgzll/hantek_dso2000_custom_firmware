@@ -609,6 +609,7 @@ static int lanes_run(void)
 int lanes_start(void)
 {
     if (lanes_running()) { printf("D0-D7 lanes are on\n"); return 0; }
+    view_take(VIEW_LANES);
     char self[256] = "/usr/bin/dsomod";
     ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
     if (n > 0) self[n] = 0;
@@ -631,6 +632,8 @@ int lanes_start(void)
     printf("D0-D7 lanes on (not time-aligned with CH1/CH2)\n");
     return 0;
 }
+
+void lanes_close(void) { if (lanes_running()) lanes_stop(1); }
 
 int lanes_stop(int quiet)
 {

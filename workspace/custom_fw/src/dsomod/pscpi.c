@@ -126,6 +126,7 @@
 #include <sys/syscall.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include "pcover.h"
 
 /* ---- phoenix 20250418 */
 #define P_EVSRC   0x191d4u   /* anolis_default_event_source@plt */
@@ -632,6 +633,9 @@ static int meas(int c, const char *args)
             }
         }
         for (int ch = 0; ch < M_CH; ch++) mask[ch] = mk[2 * ch];
+        /* under a covering screen nothing was measured until now (pcover.c): the
+         * capture that is on its way may come without values */
+        if (pcover_hidden() && !*(volatile uint8_t *)M_FLAG) changed = 1;
         *(volatile uint8_t *)M_FLAG = 1;
         g_meas_on = 1;
         g_meas_at = mono_ms();

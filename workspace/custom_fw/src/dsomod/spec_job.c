@@ -589,11 +589,17 @@ static double f_top(void)
     return lim <= 0 || lim > top ? top : lim;
 }
 
-/* as f_top(), but with the time base free to get faster: 1 GSa/s with one
- * channel on, 500 MSa/s with two */
+/* 1 GSa/s with one channel on, 500 MSa/s with two: the scope's channels
+ * count, also one that is not analysed */
+static int two_channels(void)
+{
+    return (C[0].on && C[1].on) || (S.src == SRC_LIVE && A.on[0] && A.on[1]);
+}
+
+/* as f_top(), but with the time base free to get faster */
 static double f_reach(void)
 {
-    double top = f_top(), m = C[0].on && C[1].on ? 250e6 : 500e6;
+    double top = f_top(), m = two_channels() ? 250e6 : 500e6;
     if (S.src != SRC_LIVE || !S.autoacq || S.app != APP_SPEC) return top;
     if (!S.ext && A.bw_nominal > 0 && A.bw_nominal < m) m = A.bw_nominal;
     return m > top ? m : top;
@@ -1585,6 +1591,40 @@ static void app_enter(const spec_set_t *old)
     state_write();
 }
 
+/* Range > 500 MHz (EXT): 1 GSa/s needs the other channel off. It is switched
+ * off here and comes back with the range, the input, or at the end. With
+ * both inputs analysed the range ends at 250 MHz. */
+static void clamp_freq(void);
+static int g_ch_off;                                     /* the channel that was switched off, 1 or 2 */
+
+static void other_channel(void)
+{
+    int other = !S.ext || S.src != SRC_LIVE || S.mode == SM_BOTH || S.mode == SM_OFF ? 0 : S.mode == SM_CH1 ? 2 : 1;
+    if (g_ch_off && g_ch_off != other) {
+        setf(":CHANnel%d:DISPlay ON", g_ch_off);
+        A.on[g_ch_off - 1] = 1;
+        g_ch_off = 0;
+        g_meta_us = 0;
+    }
+    if (!other || !A.on[other - 1] || !A.on[2 - other]) return;
+    setf(":CHANnel%d:DISPlay OFF", other);
+    A.on[other - 1] = 0;
+    g_ch_off = other;
+    g_meta_us = 0;
+    toast("CH%d is off meanwhile: 1 GSa/s needs one channel", other);
+}
+
+static void range_changed(void)
+{
+    other_channel();
+    S.span = S.ext || A.bw_nominal <= 0 ? 500e6 : A.bw_nominal;
+    clamp_freq();                                        /* (f_reach: what this rate can show) */
+    S.center = S.span / 2;
+    g_faster = 1;
+    state_write();
+    if (S.ext && S.mode == SM_BOTH) toast("CH1+CH2: up to 250 MHz; 500 MHz with one input");
+}
+
 static void reload_state(void)
 {
     spec_set_t old = S;
@@ -1600,6 +1640,8 @@ static void reload_state(void)
     if (old.span != S.span || old.center != S.center || old.ref != S.ref || old.dbdiv != S.dbdiv ||
         old.view != S.view || old.emi != S.emi || old.app != S.app) traces_reset();
     if (old.app != S.app) app_enter(&old);
+    if (old.ext != S.ext) range_changed();
+    else if (old.mode != S.mode || old.src != S.src) other_channel();
 }
 
 /* the time base for a span: the slowest of phoenix's 1-2-5 steps whose
@@ -1614,7 +1656,7 @@ static void auto_acq(void)
     double pts = A.fs * SPEC_DIVS_H * A.tdiv;            /* samples on the screen */
     if (pts < 100) return;
     if (A.fs_acq > 0 && pts < 3850) pts = 3850;          /* fast time bases show a part of the record */
-    double best = 0, fmax = C[0].on && C[1].on ? 500e6 : 1e9;
+    double best = 0, fmax = two_channels() ? 500e6 : 1e9;
     if (stop > nyq() * 1.001 ? !g_faster : 0) return;
     static const double steps[] = { 1, 2, 5 };
     for (int e = -9; e <= 1; e++)
@@ -1998,6 +2040,8 @@ static void restore(void)
 {
     if (g_tdiv_changed && g_saved_tdiv > 0) setf(":TIMebase:SCALe %g", g_saved_tdiv);
     g_tdiv_changed = 0;
+    if (g_ch_off) setf(":CHANnel%d:DISPlay ON", g_ch_off);
+    g_ch_off = 0;
 }
 
 static void render(void)
@@ -2093,12 +2137,15 @@ int spec_job(int bg)
     if (!bg && !S.mode) S.mode = SM_CH1;
     state_write();
     if (sl >= 0) close(sl);
+    const char *who = view_wait(VIEW_SPECTRUM, VIEW_WAIT_MS);   /* (what they put back would undo our settings) */
+    if (who && bg) { char m[80]; snprintf(m, sizeof m, "Spectrum: %s is still closing", who); toast_post(m); }
     model_detect();
     load_aux();
     unlink(SPEC_CMD);
     g_shm = shm_make();
     if (!g_shm) { if (!bg) fprintf(stderr, "spectrum: cannot make " SPEC_SHM "\n"); close(lk); return 1; }
     meta_refresh();
+    if (S.ext) { other_channel(); g_faster = 1; }
     g_frame_r = g_shm->frame_w;
     write_last();
     sui_theme();

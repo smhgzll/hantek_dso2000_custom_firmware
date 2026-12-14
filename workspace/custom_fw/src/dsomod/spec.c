@@ -364,6 +364,15 @@ void spec_kick(void)
 }
 #define kick spec_kick
 
+void spec_close(void)
+{
+    spec_set_t s;
+    if (!spec_busy()) return;
+    spec_defaults(&s);
+    if (!spec_load(&s, SPEC_STATE) && s.mode) spec_state_set("MODE", "0", NULL, 0);
+    kick();
+}
+
 int spec_tg_busy(void)
 {
     if (!spec_busy()) return 0;
@@ -451,6 +460,7 @@ static int spec_switch_key(const char *key, const char *v)
         puts("Spectrum off");
         return 0;
     }
+    view_take(VIEW_SPECTRUM);
     if (spec_busy()) kick();
     else if (!scpi_available()) { spec_state_set("MODE", "0", NULL, 0); puts("Spectrum: phoenix's SCPI hook is not running"); return 1; }
     else if (start_job()) { spec_state_set("MODE", "0", NULL, 0); puts("Spectrum: cannot start"); return 1; }
@@ -481,6 +491,7 @@ int spec_post(const char *key, const char *val, char *msg, size_t ml)
         if (r) return r;
         spec_set_t s;
         state_init(&s);
+        if (s.mode) view_take(VIEW_SPECTRUM);
         if (s.mode && !spec_busy() && start_job()) { snprintf(msg, ml, "cannot start the job"); return -3; }
         kick();
         return 0;

@@ -147,7 +147,7 @@ static int run(const char *name, int secs, int spectrum)
     long rss, hwm, data, shim, heap;
     mem(pid, &rss, &hwm, &data);
     smaps(pid, &shim, &heap);
-    char paints[16], pavg[16], pmax[16], fps[16], savg[16], eavg[16], fx[16];
+    char paints[16], pavg[16], pmax[16], fps[16], savg[16], eavg[16], fx[16], caps[16], cms[16], gavg[16], gmax[16];
     stat_kv(UI_STATS, t0, "paints", paints, sizeof paints);
     stat_kv(UI_STATS, t0, "paint_avg_us", pavg, sizeof pavg);
     stat_kv(UI_STATS, t0, "paint_max_us", pmax, sizeof pmax);
@@ -155,13 +155,17 @@ static int run(const char *name, int secs, int spectrum)
     stat_kv(WAVE_STATS, t0, "stock_avg_us", savg, sizeof savg);
     stat_kv(WAVE_STATS, t0, "engine_avg_us", eavg, sizeof eavg);
     stat_kv(THEME_STATS, t0, "fx_avg_us", fx, sizeof fx);
+    stat_kv(PACE_STATS, t0, "captures_s", caps, sizeof caps);
+    stat_kv(PACE_STATS, t0, "cpu_ms_per_capture", cms, sizeof cms);
+    stat_kv(PACE_STATS, t0, "gap_avg_ms", gavg, sizeof gavg);
+    stat_kv(PACE_STATS, t0, "gap_max_ms", gmax, sizeof gmax);
     unsigned long long dt = b.tot - a.tot;
     printf("run=%s secs=%d phoenix_cpu=%.1f user=%.1f sys=%.1f busy=%.1f rss_kb=%ld hwm_kb=%ld data_kb=%ld "
            "shim_kb=%ld heap_kb=%ld paints_5s=%s paint_avg_us=%s paint_max_us=%s trace_fps=%s "
-           "stock_avg_us=%s engine_avg_us=%s fx_avg_us=%s",
+           "stock_avg_us=%s engine_avg_us=%s fx_avg_us=%s captures_s=%s cpu_ms_per_capture=%s gap_avg_ms=%s gap_max_ms=%s",
            name, secs, pct(a.ut + a.st, b.ut + b.st, &a, &b), pct(a.ut, b.ut, &a, &b), pct(a.st, b.st, &a, &b),
            dt ? 100.0 * (double)(dt - (b.idle - a.idle)) / (double)dt : 0, rss, hwm, data, shim, heap, paints, pavg,
-           pmax, fps, savg, eavg, fx);
+           pmax, fps, savg, eavg, fx, caps, cms, gavg, gmax);
     if (spectrum) {
         long jr = -1, jh, jd;
         if (job && ja.ok && jb.ok) mem(job, &jr, &jh, &jd);

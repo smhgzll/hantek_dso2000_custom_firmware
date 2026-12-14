@@ -159,6 +159,19 @@ state = /etc/dsomod/theme.conf PERF
 default = balanced
 exec = /usr/bin/dsomod theme perf {}
 
+# how often captures are made and drawn (docs/PERFORMANCE.md). Smooth: up to
+# 30 a second at even intervals; Economy: up to 15; Stock: phoenix's own
+# rhythm, three at once and then a pause.
+item
+menu = utility_disp_menu.xml
+type = choose
+text = Refresh
+units = Smooth,Economy,Stock
+values = smooth,economy,stock
+state = /etc/dsomod/theme.conf PACE
+default = smooth
+exec = /usr/bin/dsomod theme pace {}
+
 # Save/Recall > Quick Save: the whole waveform record to the USB stick, fast
 # (dsomod wave --usb; docs/QUICK_FETCH.md). Runs in the background; a message
 # says when the file is written.

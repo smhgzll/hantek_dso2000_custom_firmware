@@ -280,6 +280,7 @@ void stg_results(spec_tg_t *t, const spec_set_t *s, const double *lim_f, const d
  * 0: not a spectrum command */
 int  spec_scpi(const char *cmd, size_t len, char **ans, size_t *an);
 int  spec_busy(void);                    /* the job runs */
+void spec_close(void);                   /* views.c */
 int  spec_tg_busy(void);                 /* its tracking generator owns the generator */
 int  spec_switch(const char *v);         /* Math > Spectrum */
 int  cmd_spectrum(int argc, char **argv);

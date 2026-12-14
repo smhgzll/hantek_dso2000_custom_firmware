@@ -469,9 +469,12 @@ static int job(int fixed_r, int count, int bg, const char *out)
     char err[160] = "", l1[OVL_COLS] = "", l2[OVL_COLS] = "", l0[OVL_COLS];
     int R = fixed_r ? fixed_r : read_r();
     plot(o, NULL, R, "reading the settings ...", "", ovl_col(OC_TEXT));
-    if (save_settings(err, sizeof err)) {
-        plot(o, NULL, R, "phoenix does not answer", err, ovl_col(OC_ERR));
-        if (bg) { toast_post("Curve tracer: phoenix does not answer"); state_write(0, 0); }
+    const char *who = view_wait(VIEW_CURVE, VIEW_WAIT_MS);
+    if (who) snprintf(err, sizeof err, "%s is still closing", who);
+    else plot(o, NULL, R, "reading the settings ...", "", ovl_col(OC_TEXT));   /* (a closing one hid the panel) */
+    if (who || save_settings(err, sizeof err)) {
+        plot(o, NULL, R, who ? "try again" : "phoenix does not answer", err, ovl_col(OC_ERR));
+        if (bg) { toast_post(who ? "Curve tracer: another screen is still closing" : "Curve tracer: phoenix does not answer"); state_write(0, 0); }
         else fprintf(stderr, "curve: %s\n", err);
         close(lk);
         return 1;
@@ -551,6 +554,13 @@ static int job(int fixed_r, int count, int bg, const char *out)
 }
 
 /* ------------------------------------------------------------- commands */
+void curve_close(void)
+{
+    int pid = state_int("PID");
+    if (curve_alive()) { if (pid > 1) kill(pid, SIGTERM); state_write(0, pid); }
+    else if (state_int("SHOWN")) { state_write(0, 0); ovl_t *o = ovl_map(); if (o) ovl_hide(o, OVL_P_GRAPH); }
+}
+
 static int start(void)
 {
     if (curve_alive()) { puts("Curve tracer: on"); return 0; }
@@ -560,9 +570,8 @@ static int start(void)
         printf("Curve tracer: the %s has no signal generator (D models only)\n", model);
         return 1;
     }
-    if (bode_busy()) { state_write(0, 0); puts("Curve tracer: a Bode sweep is running"); return 1; }
     if (!scpi_available()) { state_write(0, 0); puts("Curve tracer: phoenix's SCPI hook is not running"); return 1; }
-    bode_hide();                                 /* (its plot: the graph panel is ours now) */
+    view_take(VIEW_CURVE);                       /* (the graph panel is ours now) */
     char self[256] = "/usr/bin/dsomod";
     ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
     if (n > 0) self[n] = 0;
@@ -669,8 +678,7 @@ int cmd_curve(int argc, char **argv)
         if (r && r < 1) { fprintf(stderr, "curve run: -r OHMS\n"); return 2; }
         char model[32];
         if (model_no_gen(model, sizeof model)) { fprintf(stderr, "curve: the %s has no signal generator\n", model); return 1; }
-        if (!bg && bode_busy()) { fprintf(stderr, "curve: a Bode sweep is running\n"); return 1; }
-        if (!bg) bode_hide();
+        if (!bg) view_take(VIEW_CURVE);
         return job(r, bg ? 0 : count, bg, out);
     }
     fprintf(stderr, "usage: dsomod curve start | stop | status | r OHMS | run [-r OHMS] [-n COUNT] [-o FILE.csv]\n");

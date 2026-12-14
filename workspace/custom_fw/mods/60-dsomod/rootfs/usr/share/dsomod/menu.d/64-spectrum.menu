@@ -56,6 +56,22 @@ default = 0
 exec = /usr/bin/dsomod spectrum set MODE {}
 feature = SPECTRUM
 
+# Range: how far up the analyzer goes. Bandwidth: to the model's bandwidth,
+# where levels are right. 500 MHz: to half of 1 GSa/s, with one input (the
+# job switches the other channel off meanwhile; with Both it is 250 MHz);
+# above the bandwidth the input is weaker, so levels read low (the picture
+# says EXTENDED).
+item
+menu = spectrum
+type = choose
+text = Range
+units = Bandwidth,500 MHz
+values = 0,1
+state = /tmp/dsomod-spec.state EXT
+default = 0
+exec = /usr/bin/dsomod spectrum set EXT {}
+feature = SPECTRUM
+
 # RBW: Auto follows the span; the job takes the nearest one the record allows
 # (the header shows the one in use)
 item

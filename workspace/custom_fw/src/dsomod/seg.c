@@ -290,7 +290,9 @@ static int job(int want, int bg)
     sstate_t st = { .shown = want, .pid = (int)getpid(), .want = want, .running = 1 };
     state_write(&st);
     char sweep[24] = "", run[16] = "", pts[24] = "", err[160] = "";
-    if (ask(":TRIGger:SWEep?", sweep, sizeof sweep) || ask(":RUNning?", run, sizeof run) || ask(":ACQuire:POINts?", pts, sizeof pts))
+    const char *who = bg ? view_wait(VIEW_SEG, VIEW_WAIT_MS) : NULL;
+    if (who) snprintf(st.error, sizeof st.error, "%s is still closing", who);
+    else if (ask(":TRIGger:SWEep?", sweep, sizeof sweep) || ask(":RUNning?", run, sizeof run) || ask(":ACQuire:POINts?", pts, sizeof pts))
         snprintf(st.error, sizeof st.error, "phoenix does not answer");
     else if (atol(pts) > SEG_MAX_PTS)
         snprintf(st.error, sizeof st.error, "memory %ldK: use 4K or 40K", atol(pts) / 1000);
@@ -376,11 +378,24 @@ static int job(int want, int bg)
 }
 
 /* ------------------------------------------------------------- commands */
+void seg_close(void)
+{
+    sstate_t s;
+    state_read(&s);
+    if (seg_alive()) { if (s.pid > 1) kill(s.pid, SIGTERM); }
+    else if (!s.shown) return;
+    s.shown = 0;
+    state_write(&s);
+    ovl_t *o = ovl_map();
+    if (o) ovl_hide(o, OVL_P_SEG);
+}
+
 static int start(int want)
 {
     if (seg_alive()) { puts("Segments: a capture runs"); return 0; }
     if (trig_busy()) { puts("Segments: a qualified capture runs (Trigger > Qualify)"); return 1; }
     if (!scpi_available()) { puts("Segments: phoenix's SCPI hook is not running"); return 1; }
+    view_take(VIEW_SEG);
     char self[256] = "/usr/bin/dsomod", n[16];
     ssize_t k = readlink("/proc/self/exe", self, sizeof self - 1);
     if (k > 0) self[k] = 0;

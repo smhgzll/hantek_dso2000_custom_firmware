@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-#define THEME_CONF      "/etc/dsomod/theme.conf"     /* THEME= WAVE= GRID= PERF= */
+#define THEME_CONF      "/etc/dsomod/theme.conf"     /* THEME= WAVE= GRID= PERF= PACE= */
 #define THEME_DIR_LOCAL "/etc/dsomod/themes"         /* custom and imported themes */
 #define THEME_DIR_STOCK "/usr/share/dsomod/themes"   /* the themes of the 60-dsomod mod */
 #define THEME_STATS     "/tmp/dsomod-theme.stats"    /* nograb.so's timings */
@@ -53,6 +53,10 @@ static const char *const THEME_PALETTES[PL_N] = { "mono", "thermal", "rainbow" }
 enum { PF_PERFORMANCE, PF_BALANCED, PF_QUALITY, PF_N };
 static const char *const THEME_PERFS[PF_N] = { "performance", "balanced", "quality" };
 
+/* PACE= in theme.conf: how often captures are made and drawn (ppace.c) */
+enum { PC_SMOOTH, PC_ECONOMY, PC_STOCK, PC_N };
+static const char *const THEME_PACES[PC_N] = { "smooth", "economy", "stock" };
+
 /* logo = dsomod | stock */
 enum { LG_DSOMOD, LG_STOCK, LG_N };
 static const char *const THEME_LOGOS[LG_N] = { "dsomod", "stock" };
@@ -66,6 +70,7 @@ static const char *const THEME_ENGINES[EN_N] = { "stock", "dsomod" };
 
 #define WAVE_STATS      "/tmp/dsomod-wave.stats"     /* pwave.c's timings */
 #define UI_STATS        "/tmp/dsomod-ui.stats"       /* pui.c: phoenix's window paints */
+#define PACE_STATS      "/tmp/dsomod-pace.stats"     /* ppace.c: captures and drawn frames */
 
 /* ui = cards | stock: who draws the screen around the wave area while the
  * dsomod engine is on. cards: pui.c (rounded channel and generator cards,

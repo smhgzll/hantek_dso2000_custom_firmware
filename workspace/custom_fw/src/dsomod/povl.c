@@ -26,8 +26,8 @@
 #include <unistd.h>
 #include "overlay.h"
 #include "font8x16.h"
+#include "pcover.h"
 
-#define HIDDEN __attribute__((visibility("hidden")))
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 int phook_in_phoenix(void) HIDDEN;
@@ -89,6 +89,9 @@ static int api(void)
     else phook_report("frame", "stock", f ? "libanolis's canvas copy function differs" : "libanolis's canvas copy function missing");
     return A.ok > 0;
 }
+
+int povl_api_ok(void) HIDDEN;
+int povl_api_ok(void) { return api(); }                 /* pspec.c */
 
 /* the shared file, mapped once it exists; mapped again if it was made anew */
 static const ovl_t *ovl(long now)
@@ -280,16 +283,38 @@ static void draw_panel(surf_t *s, const ovl_panel_t *p)
     }
 }
 
+/* a panel that stands for a whole screen (a Bode plot, the curve tracer) */
+static int whole_panel(const ovl_panel_t *p) { return p->w >= 900 && p->h >= 900; }
+
+static int alive(const ovl_panel_t *p, long now)
+{
+    return p->show && !(p->seq & 1) && (long)(now - p->alive) <= (long)p->ttl;
+}
+
+/* pcover.c: one of them is shown and hides what is under it */
+int povl_whole(void) HIDDEN;
+int povl_whole(void)
+{
+    long now = now_s();
+    const ovl_t *o = ovl(now);
+    if (!o || !api()) return 0;
+    for (int k = 0; k < OVL_PANELS; k++)
+        if (whole_panel(&o->panel[k]) && o->panel[k].box == OVL_BOX_SOLID && alive(&o->panel[k], now)) return 1;
+    return 0;
+}
+
+static int g_marks;                     /* something of ours was drawn on the last frame */
+
 static void overlay_draw(void *plot)
 {
     long now = now_s();
+    g_marks = 0;
     const ovl_t *o = ovl(now);
     const ovl_panel_t *note = pmeas_note();
     if (!(o || note) || !api()) { static int once; if (!once++) dlog(o ? "libanolis does not match: overlay off" : "no overlay file yet", 0, 0); return; }
     int live = 0;
     for (int k = 0; o && k < OVL_PANELS; k++) {
-        const ovl_panel_t *p = &o->panel[k];
-        if (p->show && !(p->seq & 1) && (long)(now - p->alive) <= (long)p->ttl) live |= 1 << k;
+        if (alive(&o->panel[k], now)) live |= 1 << k;
     }
     if (live) g_last_live = now;
     else if (!note) return;
@@ -298,6 +323,7 @@ static void overlay_draw(void *plot)
     static int lw, lh;
     if (s.w != lw || s.h != lh) { dlog(s.pix ? "plot size" : "plot without pixels", s.w, s.h); lw = s.w; lh = s.h; }
     if (!s.pix || s.w < 400 || s.h < 200 || s.w > 2048 || s.h > 2048) return;
+    g_marks = 1;
     /* a graph over the whole wave area (Bode, the curve tracer) has it for
      * itself: the text boxes are back when it closes. The other graph boxes
      * take their place first, the text boxes go around them. */
@@ -306,7 +332,7 @@ static void overlay_draw(void *plot)
     for (int k = 0; live && k < OVL_PANELS; k++) {
         const ovl_panel_t *p = &o->panel[k];
         if (!(live >> k & 1) || p->w <= 0 || p->h <= 0) continue;
-        if (p->w >= 900 && p->h >= 900) { whole = 1; continue; }
+        if (whole_panel(p)) { whole = 1; continue; }
         g_put[g_nput].x = p->x * s.w / 1000; g_put[g_nput].y = p->y * s.h / 1000;
         g_put[g_nput].w = p->w * s.w / 1000; g_put[g_nput].h = p->h * s.h / 1000;
         g_nput++;
@@ -322,7 +348,7 @@ static void overlay_draw(void *plot)
 }
 
 void theme_fx(void *plot) HIDDEN;
-void pspec_frame(void *plot) HIDDEN;
+void pspec_frame(void *plot, int again) HIDDEN;
 
 /* phoenix has two plots while its Zoom is on, each half as high: the wave
  * area and, below it, the zoomed part, with another time base. dsomod's
@@ -349,11 +375,14 @@ int povl_main(const void *plot)
 int anolis_wave_plot_foregroud(void *plot)
 {
     if (!A.fg) A.fg = (fg_t)phook_real_fn("libanolis", "anolis_wave_plot_foregroud");
-    if (plot && phook_in_phoenix() && api()) theme_fx(plot);   /* ptheme.c: soft, glow, phosphor */
-    int r = A.fg ? A.fg(plot) : -1;
+    int r = 0;
+    if (!pcover(plot)) {                /* (pcover.c: no effects, cursors and texts under a screen that covers them) */
+        if (plot && phook_in_phoenix() && api()) theme_fx(plot);   /* ptheme.c: soft, glow, phosphor */
+        r = A.fg ? A.fg(plot) : -1;
+    }
     static int once;
     if (!once++) dlog(phook_in_phoenix() ? "foregroud hook active" : "foregroud hook off (not phoenix 20250418)", 0, 0);
-    if (plot && phook_in_phoenix() && api() && povl_main(plot)) pspec_frame(plot);   /* pspec.c: the spectrum screen */
+    if (plot && phook_in_phoenix() && api() && povl_main(plot)) pspec_frame(plot, g_marks);   /* pspec.c: the spectrum screen */
     if (plot && phook_in_phoenix() && povl_main(plot)) overlay_draw(plot);
     return r;
 }

@@ -337,6 +337,7 @@ int  cmd_la_lanes(int argc, char **argv);   /* la_lanes.c: D0..D7 in phoenix's w
 int  lanes_running(void);
 int  lanes_start(void);
 int  lanes_stop(int quiet);
+void lanes_close(void);
 int  lanes_yield(int lock_fd);           /* la_lock(): ask the lanes to step aside */
 void lanes_resume(void);                 /* la_unlock(): they may go on in 3 s */
 int  lanes_paused(void);
@@ -442,6 +443,16 @@ int    harm_analyze(const int8_t *x, int n, double fs, harm_t *h);
 int  cmd_harmonics(int argc, char **argv);
 int  harm_switch(const char *v);         /* Math > Harmonics: 0 off, 1 CH1, 2 CH2 */
 
+int  harm_busy(void);
+void harm_close(void);
+
+/* ----------------------------------------------------------------- views.c */
+/* one screen at a time in the wave area */
+enum { VIEW_SPECTRUM = 1, VIEW_BODE = 2, VIEW_CURVE = 4, VIEW_HARM = 8, VIEW_SEG = 16, VIEW_LANES = 32 };
+void view_take(unsigned me);             /* tell the others to stop; does not wait, prints nothing */
+#define VIEW_WAIT_MS 12000
+const char *view_wait(unsigned me, int ms);   /* in me's job: until they have; NULL, or who has not */
+
 /* ------------------------------------------------------------------ spec.c */
 /* the spectrum analyzer (spec.h, docs/SPECTRUM_ARCHITECTURE.md) */
 int  cmd_spectrum(int argc, char **argv);
@@ -449,6 +460,7 @@ int  spec_scpi(const char *cmd, size_t len, char **ans, size_t *an);   /* 1: a :
 char *spec_json(void);                   /* GET /api/spec, malloc'd */
 int  spec_post(const char *key, const char *val, char *msg, size_t ml);   /* POST /api/spec */
 int  spec_busy(void);                    /* the job runs */
+void spec_close(void);                   /* views.c: off, prints nothing (and so the other *_close) */
 int  spec_tg_busy(void);                 /* its tracking generator owns the generator */
 
 /* ------------------------------------------------------------------ bode.c */
@@ -456,13 +468,15 @@ int  cmd_bode(int argc, char **argv);
 int  bode_switch(const char *v);         /* Wave Gen > Bode Plot Off/On */
 int  bode_set_range(const char *v);
 int  bode_busy(void);                    /* a sweep is running */
-void bode_hide(void);                    /* curve.c: a finished sweep's plot goes */
+void bode_hide(void);                    /* a finished sweep's plot goes */
+void bode_close(void);
 
 /* ----------------------------------------------------------------- curve.c */
 int  cmd_curve(int argc, char **argv);
 int  curve_switch(const char *v);        /* Wave Gen > Curve Tracer Off/On */
 int  curve_set_r(const char *v);         /* Wave Gen > Curve R (ohms) */
 int  curve_busy(void);                   /* the curve tracer runs */
+void curve_close(void);
 
 /* ------------------------------------------------------------------- seg.c */
 #define SEG_DIR "/tmp/dsomod-seg"        /* NNN.bin (phoenix's record files), index */
@@ -470,6 +484,7 @@ int  curve_busy(void);                   /* the curve tracer runs */
 int  cmd_segments(int argc, char **argv);
 int  seg_switch(const char *v);          /* Acquire > Segments: 0 or a count */
 int  seg_busy(void);
+void seg_close(void);
 int  panel_press(const char *name);      /* web.c: one press of a front panel key */
 
 /* ------------------------------------------------------------------ ext.c */

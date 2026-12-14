@@ -10,10 +10,11 @@
  *     segment's start and span (samples across the screen) and the dot
  *     space's centre and scale. Only a new acquisition (the samples
  *     changed) makes a new entry. Nothing is computed here.
- *  2. Picture: the spectrum screen the job finished is copied over the
- *     plot's RGB565 frame, after phoenix drew its own, so it is part of
- *     phoenix's frame (no flicker; phoenix's menus stay on top; phoenix's
- *     own trace drawing still runs underneath).
+ *  2. Picture: the spectrum screen the job finished is copied into the
+ *     plot's RGB565 frame, so it is part of phoenix's frame (no flicker;
+ *     phoenix's menus stay on top). What phoenix would draw under it is
+ *     left out (pcover.c), and a picture that is in the frame already is
+ *     not copied again.
  *  3. Keys: read() on the front panel's evdev fd (the fd phoenix grabs,
  *     nograb.c) drops the events the job asked for (keymask: knobs and a
  *     few keys) and queues them for the job; the rest reaches phoenix
@@ -35,8 +36,9 @@
 #include <sys/syscall.h>
 #include <linux/input.h>
 #include "spec_shm.h"
+#include "pcover.h"
 
-#define HIDDEN __attribute__((visibility("hidden")))
+int povl_api_ok(void) HIDDEN;                    /* povl.c: libanolis is the known one */
 int phook_in_phoenix(void) HIDDEN;
 int povl_main(const void *plot) HIDDEN;          /* povl.c: not the zoom view's plot */
 int pkey_waiting(int fd) HIDDEN;                                     /* pkey.c */
@@ -229,9 +231,27 @@ HIDDEN void pspec_waves(void *plot)
     tap(s, pb, w, h, now);
 }
 
-/* from povl.c's anolis_wave_plot_foregroud, after phoenix drew the frame */
-HIDDEN void pspec_frame(void *plot)
+/* from pcover.c, before phoenix draws a frame of the main plot: 1 = the
+ * spectrum screen takes every pixel of it */
+HIDDEN int pspec_covers(const void *plot)
 {
+    int64_t now = now_us();
+    spec_shm_t *s = shm(now);
+    if (!live(s, now) || !povl_api_ok()) return 0;
+    int w = rd_int(plot, P_W), h = rd_int(plot, P_H), r = s->img_ready;
+    if (!rd_ptr(plot, P_PIX) || w < 400 || h < 200 || w > SPEC_IMG_W || h > SPEC_IMG_H) return 0;
+    return (r == 0 || r == 1) && s->img_w == w && s->img_h == h;
+}
+
+/* from povl.c's anolis_wave_plot_foregroud, after phoenix drew the frame.
+ * again: something was drawn over the last picture */
+HIDDEN void pspec_frame(void *plot, int again)
+{
+    static uint32_t in_frame;                           /* img_seq of the picture in the frame */
+    static const void *in_pix;
+    static int in_ok;                                   /* it is still there: nothing else was drawn since */
+    int kept = in_ok && !again && pcover(plot) == COVER_ALL;
+    in_ok = 0;
     if (!plot || !phook_in_phoenix()) return;
     int64_t now = now_us();
     spec_shm_t *s = shm(now);
@@ -244,8 +264,13 @@ HIDDEN void pspec_frame(void *plot)
     s->drawn++;
     s->drawn_us = now;
     s->keypad_fd = g_keyfd;
+    uint32_t seq = s->img_seq;
+    __sync_synchronize();
     int r = s->img_ready;
     if ((r == 0 || r == 1) && s->img_w == w && s->img_h == h) {
+        in_ok = 1;
+        if (kept && seq == in_frame && pix == in_pix) return;
+        in_frame = seq; in_pix = pix;
         s->reading = r + 1;
         __sync_synchronize();
         memcpy(pix, s->img[r], (size_t)w * h * 2);

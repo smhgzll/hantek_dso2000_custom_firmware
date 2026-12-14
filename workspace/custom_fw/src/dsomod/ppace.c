@@ -1,0 +1,231 @@
+/* ppace.c - nograb.so: an even rhythm for the wave area, and time left for
+ * the menus (phoenix 20250418 only; docs/PERFORMANCE.md).
+ *
+ * What phoenix does: its acquisition thread (0x5d738, real-time priority)
+ * captures and works out a frame and puts it into a queue of two; with the
+ * queue full it looks again every 30 ms. Its drawing thread (0x31350) draws
+ * what is in the queue, and when that is empty it copies the last frame to
+ * the screen once more and sleeps 100 ms. So at a fast time base three
+ * frames are drawn one right after the other, then the picture stands still
+ * for a tenth of a second: about 30 frames a second on paper, 10 steps a
+ * second for the eye. Each thread also sleeps with its own lock held, and a
+ * knob has to wait for both locks (ui_acq_pause) before its change counts.
+ *
+ * Here (PACE=smooth, the default, or economy):
+ *  - the drawing thread waits for the next frame itself, at most those 100
+ *    ms, before it takes its lock: a frame is drawn when it is there, and
+ *    the second copy of the last frame falls away;
+ *  - the acquisition thread starts a capture when the last one has been
+ *    taken from the queue, not sooner than the shortest interval after the
+ *    start of the one before, and not so soon that phoenix (all its
+ *    threads together) takes more than its share of the processor. It waits
+ *    without its lock, and a pause or a new setting ends the wait at once;
+ *  - with the queue full it looks again after 2 ms instead of 30.
+ *
+ *              shortest interval    phoenix's share of the processor
+ *   smooth     33 ms (30 a second)  65 %
+ *   economy    66 ms (15 a second)  40 %
+ *   stock      as phoenix does it
+ *
+ * The price: a capture a scope does not make cannot show a rare glitch. At
+ * a fast time base both make fewer captures when the processor is full;
+ * stock takes what it can. Time bases whose capture takes longer than the
+ * interval are not changed.
+ *
+ * How: util_thread_wait_if_pause_begain and
+ * anolis_async_task_wait_if_pause_begain (libanolis) and usleep (libc) are
+ * exported here and pass on; they act only for phoenix's two threads, and
+ * usleep only for the two calls named below, by their return addresses. The
+ * code around them is compared first (CHECK).
+ *
+ * /tmp/dsomod-pace.stats, every 5 s: captures a second, phoenix's CPU time
+ * for each, the average and the longest time between two drawn frames.
+ */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <time.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include "theme.h"
+
+#define HIDDEN __attribute__((visibility("hidden")))
+void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
+void phook_report_at(const char *name, const char *state, const char *pre, uint32_t at, const char *post) HIDDEN;
+void *phook_real_fn(const char *lib, const char *name) HIDDEN;
+int theme_pace(void) HIDDEN;                    /* ptheme.c: PACE= in theme.conf */
+
+#define P_ACQ        (0x98d150u + 0x2dc)        /* util_thread *: the acquisition thread */
+#define P_DRAW       (0xea838u + 0x40)          /* anolis_async_task *: the drawing thread */
+#define P_QUEUE      (0x98d150u + 0x700)        /* frames: + 0x48 first, + 0x4a end, int16; + 0x4c full; room for two */
+#define P_CMDS       (0xeadf8u + 0x1000)        /* int: the drawing thread's commands; above 0xff: none */
+#define P_STOPPING   (0x98d150u + 0x8965)       /* uint8: the acquisition thread has to stop */
+#define T_STATE      8                          /* util_thread: int, 2 = asked to pause */
+#define LR_DRAW      0x31588u                   /* usleep(100000): no frame */
+#define LR_FULL      0x5d770u                   /* usleep(30000): the queue is full */
+
+static const struct { uint32_t at, word; } CHECK[] = {
+    /* the drawing thread: wait_if_pause_begain([0xea838 + 0x40]); if
+     * (!empty(0xeadf8)) commands; ... ; reblit; usleep(100000) */
+    { 0x313d0, 0xe5940040 }, { 0x313d4, 0xebff9fbd }, { 0x3158c, 0x000ea838 }, { 0x315a0, 0x000eadf8 },
+    { 0x31584, 0xebffa485 }, { 0x31588, 0xeaffffc0 }, { 0x315b8, 0x000186a0 },
+    /* the acquisition thread: wait_if_pause_begain([0x98d150 + 0x2dc]); ...;
+     * while (!push(0x98d150 + 0x700, frame)) { if ([+ 0x8965]) ...; usleep(30000) } */
+    { 0x5d748, 0xe59702dc }, { 0x5d74c, 0xebfef5c3 }, { 0x5d760, 0xe5d63965 }, { 0x5d76c, 0xebfef40b },
+    { 0x5d778, 0xe2840c07 }, { 0x5d7c8, 0x0098d150 }, { 0x5d7cc, 0x00007530 },
+};
+static const struct { uint32_t at, n, fnv; } FN[] = {
+    { 0x42494, 140, 0xebe501c5 },               /* the queue: put */
+    { 0xa2040, 24, 0x1b2d37af },                /* commands: none? */
+};
+
+static const struct { int min_ms, share; } MODE[PC_N] = { { 33, 65 }, { 66, 40 }, { 0, 100 } };
+
+static volatile int g_on;                       /* the code is the known one */
+
+static int64_t clock_us(int which)
+{
+    struct timespec t;
+    if (syscall(SYS_clock_gettime, which, &t)) return 0;
+    return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+
+static void nap_us(long us)
+{
+    struct timespec t = { us / 1000000, us % 1000000 * 1000 };
+    syscall(SYS_nanosleep, &t, 0);
+}
+
+static int queued(void)
+{
+    const volatile int16_t *q = (const volatile int16_t *)(uintptr_t)(P_QUEUE + 0x48);
+    return q[2] == 1 || q[0] != q[1];
+}
+static int queue_full(void) { return *(const volatile int16_t *)(uintptr_t)(P_QUEUE + 0x4c) == 1; }
+static int commands(void) { return *(const volatile int *)(uintptr_t)P_CMDS <= 0xff; }
+static int asked_to_pause(const void *t) { return *(const volatile int *)((const char *)t + T_STATE) == 2; }
+
+/* ------------------------------------------------------------ stats */
+static struct { int64_t t0, gap_sum, gap_max, last; unsigned captures, frames; int64_t cpu0; } ST;
+
+static void stats(int64_t t, int64_t cpu, int mode)
+{
+    if (!ST.t0) { ST.t0 = t; ST.cpu0 = cpu; return; }
+    if (t - ST.t0 < 5000000) return;
+    long ms = (long)((t - ST.t0) / 1000), cms = (long)((cpu - ST.cpu0) / 1000);
+    unsigned n = ST.captures, f = ST.frames;
+    char b[200];
+    int k = snprintf(b, sizeof b, "pace=%s captures_s=%ld.%ld cpu_ms_per_capture=%ld.%ld cpu=%ld frames_s=%ld.%ld gap_avg_ms=%ld gap_max_ms=%ld\n",
+                     THEME_PACES[mode], n * 1000L / ms, n * 10000L / ms % 10, n ? cms / (long)n : 0, n ? cms * 10 / (long)n % 10 : 0,
+                     cms * 100 / ms, f * 1000L / ms, f * 10000L / ms % 10, f ? (long)(ST.gap_sum / f / 1000) : 0, (long)(ST.gap_max / 1000));
+    int fd = syscall(SYS_open, PACE_STATS ".tmp", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd >= 0) {
+        syscall(SYS_write, fd, b, k);
+        syscall(SYS_close, fd);
+        syscall(SYS_rename, PACE_STATS ".tmp", PACE_STATS);
+    }
+    ST.t0 = t; ST.cpu0 = cpu; ST.captures = ST.frames = 0; ST.gap_sum = ST.gap_max = 0;
+}
+
+/* ------------------------------------------------------------ the two threads */
+/* before a capture; the thread has no lock */
+static void before_capture(const void *t, int mode)
+{
+    static int64_t start, cpu, avg;             /* of the capture before; its CPU time, smoothed */
+    int64_t now = clock_us(CLOCK_MONOTONIC), c = clock_us(CLOCK_PROCESS_CPUTIME_ID);
+    stats(now, c, mode);
+    if (mode != PC_STOCK && !asked_to_pause(t)) {
+        int64_t used = c - cpu;
+        if (used >= 0 && used < 1000000) avg = avg ? (avg * 3 + used) / 4 : used;
+        int64_t gap = avg * 100 / MODE[mode].share, least = MODE[mode].min_ms * 1000;
+        if (gap < least) gap = least;
+        if (gap > 150000) gap = 150000;         /* never slower than about 7 a second by this */
+        for (int64_t t1 = now; now - t1 < 150000; now = clock_us(CLOCK_MONOTONIC)) {
+            int64_t left = start + gap - now;
+            if (asked_to_pause(t)) break;       /* a new setting: the capture after it starts at once */
+            if (left <= 0) { if (!queued()) break; left = 2000; }
+            nap_us(left > 5000 ? 5000 : left < 500 ? 500 : (long)left);
+        }
+    }
+    start = now;
+    cpu = c;
+    ST.captures++;
+}
+
+/* before the drawing thread looks for a frame; it has no lock */
+static void before_frame(const void *task)
+{
+    const void *t = *(const void *const *)((const char *)task + 0x1c);
+    int64_t t0 = clock_us(CLOCK_MONOTONIC), now = t0;
+    while (!queued() && !commands() && !(t && asked_to_pause(t)) && now - t0 < 100000) {
+        nap_us(now - t0 < 50000 ? 2000 : 5000);
+        now = clock_us(CLOCK_MONOTONIC);
+    }
+    if (queued()) {
+        int64_t d = now - ST.last;
+        if (ST.last && d < 2000000) { ST.frames++; ST.gap_sum += d; if (d > ST.gap_max) ST.gap_max = d; }
+        ST.last = now;
+    }
+}
+
+/* ------------------------------------------------------------ the hooks */
+typedef void (*wait_t)(void *);
+
+void util_thread_wait_if_pause_begain(void *t)
+{
+    static wait_t real;
+    if (!real) real = (wait_t)phook_real_fn("libanolis", "util_thread_wait_if_pause_begain");
+    if (g_on && t && t == *(void *const volatile *)(uintptr_t)P_ACQ) before_capture(t, theme_pace());
+    if (real) real(t);
+}
+
+void anolis_async_task_wait_if_pause_begain(void *task)
+{
+    static wait_t real;
+    if (!real) real = (wait_t)phook_real_fn("libanolis", "anolis_async_task_wait_if_pause_begain");
+    if (g_on && task && task == *(void *const volatile *)(uintptr_t)P_DRAW && theme_pace() != PC_STOCK) before_frame(task);
+    if (real) real(task);
+}
+
+int usleep(useconds_t us)
+{
+    uint32_t lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
+    if (g_on && (lr == LR_DRAW || lr == LR_FULL) && theme_pace() != PC_STOCK) {
+        if (lr == LR_DRAW) return 0;            /* before_frame() has waited */
+        for (unsigned i = 0; i < us / 2000 && queue_full() && !*(const volatile uint8_t *)(uintptr_t)P_STOPPING; i++) nap_us(2000);
+        return 0;
+    }
+    struct timespec t = { us / 1000000, (long)(us % 1000000) * 1000 };
+    return nanosleep(&t, 0);                    /* (libc's, which a thread can be cancelled in) */
+}
+
+static uint32_t fnv1a(uint32_t at, uint32_t n)
+{
+    const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)at;
+    uint32_t h = 0x811c9dc5u;
+    for (uint32_t i = 0; i < n; i++) h = (h ^ p[i]) * 0x01000193u;
+    return h;
+}
+
+/* from phook.c's background hook, once (phoenix 20250418, not in safe mode) */
+HIDDEN void ppace_start(void)
+{
+    static int started;
+    if (started) return;
+    started = 1;
+    uint32_t bad = 0;
+    for (unsigned i = 0; i < sizeof CHECK / sizeof CHECK[0] && !bad; i++)
+        if (*(const volatile uint32_t *)(uintptr_t)CHECK[i].at != CHECK[i].word) bad = CHECK[i].at;
+    for (unsigned i = 0; i < sizeof FN / sizeof FN[0] && !bad; i++)
+        if (fnv1a(FN[i].at, FN[i].n) != FN[i].fnv) bad = FN[i].at;
+    if (bad) { phook_report_at("pace", "stock", "the code at ", bad, " differs: phoenix's own rhythm"); return; }
+    if (!phook_real_fn("libanolis", "util_thread_wait_if_pause_begain") ||
+        !phook_real_fn("libanolis", "anolis_async_task_wait_if_pause_begain")) {
+        phook_report("pace", "stock", "libanolis has no thread pause functions");
+        return;
+    }
+    g_on = 1;
+    phook_report("pace", "on", "even frames, time left for the menus (Display > Refresh)");
+}

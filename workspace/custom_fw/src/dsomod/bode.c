@@ -390,9 +390,12 @@ static int sweep(double f1, double f2, int ppd, int bg)
     FILE *csv = NULL;
 
     plot(o, pts, 0, f1, f2, "reading the settings ...", ovl_col(OC_TEXT));
-    if (save_settings(err, sizeof err)) {
+    const char *who = view_wait(VIEW_BODE, VIEW_WAIT_MS);
+    if (who) snprintf(err, sizeof err, "%s is still closing", who);
+    else plot(o, pts, 0, f1, f2, "reading the settings ...", ovl_col(OC_TEXT));   /* (a closing one hid the panel) */
+    if (who || save_settings(err, sizeof err)) {
         st.running = 0; snprintf(st.error, sizeof st.error, "%.90s", err); sweep_state(&st);
-        plot(o, pts, 0, f1, f2, "phoenix does not answer", ovl_col(OC_ERR));
+        plot(o, pts, 0, f1, f2, who ? err : "phoenix does not answer", ovl_col(OC_ERR));
         say(bg, o, "Bode: %s", err);
         close(lk);
         return 1;
@@ -545,6 +548,16 @@ void bode_hide(void)
     if (o) ovl_hide(o, OVL_P_GRAPH);
 }
 
+void bode_close(void)
+{
+    if (!bode_alive()) { bode_hide(); return; }
+    bstate_t s;
+    state_read(&s);
+    if (s.pid > 1) kill(s.pid, SIGTERM);
+    s.shown = 0;
+    state_write(&s);
+}
+
 static int start(void)
 {
     if (bode_alive()) {
@@ -556,7 +569,7 @@ static int start(void)
     char model[32];
     if (model_no_gen(model, sizeof model)) { printf("Bode: the %s has no signal generator (D models only)\n", model); return 1; }
     if (!scpi_available()) { puts("Bode: phoenix's SCPI hook is not running"); return 1; }
-    if (curve_busy()) { puts("Bode: the curve tracer is on (Wave Gen > Curve Tracer)"); return 1; }
+    view_take(VIEW_BODE);
     char self[256] = "/usr/bin/dsomod";
     ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
     if (n > 0) self[n] = 0;
@@ -668,7 +681,7 @@ int cmd_bode(int argc, char **argv)
         char model[32];
         if (model_no_gen(model, sizeof model)) { fprintf(stderr, "bode: the %s has no signal generator\n", model); return 1; }
         g_fg = !bg;
-        if (!bg && curve_busy()) { fprintf(stderr, "bode: the curve tracer is on\n"); return 1; }
+        if (!bg) view_take(VIEW_BODE);
         return sweep(f1, f2, ppd, bg);
     }
     fprintf(stderr, "usage: dsomod bode start | stop | status | range 0-3 | run [-f F1] [-t F2] [-n PPD]\n");

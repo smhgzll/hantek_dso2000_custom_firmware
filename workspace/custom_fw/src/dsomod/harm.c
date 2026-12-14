@@ -98,6 +98,8 @@ static int job_alive(void)
     return busy;
 }
 
+int harm_busy(void) { return job_alive(); }
+
 static int job_pid(void)
 {
     conf_t c = {0};
@@ -259,6 +261,7 @@ static int job(int fixed, int count, int bg)
     sigaction(SIGUSR1, &sa, NULL);
     signal(SIGPIPE, SIG_IGN);
     ovl_t *o = ovl_map();
+    if (bg) view_wait(VIEW_HARM, VIEW_WAIT_MS);
     for (;;) {
         for (int i = 0; !g_term && (count <= 0 || i < count); i++) {
             int src = bg ? source() : fixed;
@@ -314,6 +317,16 @@ static int start_job(void)
     return 0;
 }
 
+void harm_close(void)
+{
+    if (!source()) return;
+    set_source(0);
+    ovl_t *o = ovl_map();
+    if (o) ovl_hide(o, OVL_P_HARM);
+    int pid = job_pid();
+    if (pid > 1 && job_alive()) kill(pid, SIGUSR1);
+}
+
 /* Math > Harmonics: 0 off, 1 CH1, 2 CH2. Returns at once (menu command). */
 int harm_switch(const char *v)
 {
@@ -328,6 +341,7 @@ int harm_switch(const char *v)
         puts("Harmonics off");
         return 0;
     }
+    view_take(VIEW_HARM);
     if (alive) { if (pid > 1) kill(pid, SIGUSR1); }
     else if (!scpi_available()) { set_source(0); puts("Harmonics: phoenix's SCPI hook is not running"); return 1; }
     else if (start_job()) { set_source(0); puts("Harmonics: cannot start"); return 1; }

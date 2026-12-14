@@ -37,6 +37,7 @@
  * pscpi.c (same .so): SCPI over a unix socket for "dsomod web".
  * menuext.c (same .so): dsomod items in phoenix's own menus.
  * ptrig.c (same .so): the edge trigger's level and band when the V/div changes.
+ * plist.c (same .so): a list to choose from for menu items with 3 values or more.
  * pkey.c (same .so): no lost front panel keys; saves only the settings that
  * changed.
  * Safe mode (/tmp/dsomod-safe-mode, set by the dsomod watchdog after phoenix
@@ -570,6 +571,8 @@ void *anolis_wave_plot_create(void *a, void *b)
 void pscpi_start(void) __attribute__((visibility("hidden")));
 void ptrig_start(void) __attribute__((visibility("hidden")));
 void pmeas_start(void) __attribute__((visibility("hidden")));
+void ppace_start(void) __attribute__((visibility("hidden")));
+#include "pcover.h"
 void menuext_tick(void) __attribute__((visibility("hidden")));
 
 int anolis_wave_plot_backgroud(void *plot)
@@ -579,8 +582,11 @@ int anolis_wave_plot_backgroud(void *plot)
     if (g_phoenix) pscpi_start();              /* SCPI for dsomod web (pscpi.c), once */
     if (g_phoenix) ptrig_start();              /* the trigger level on V/div steps (ptrig.c), once */
     if (g_phoenix) pmeas_start();              /* time measurements between the samples (pmeas.c), once */
+    if (g_phoenix) pcover_start();             /* no work for covered pictures (pcover.c), once */
+    if (g_phoenix) ppace_start();              /* even frames (ppace.c), once */
     if (g_exe_phoenix) menuext_tick();         /* the watchdog's message (menuext.c) */
     if (plot && g_phoenix) theme_tick();       /* theme.conf's live settings */
+    if (pcover_frame(plot) == COVER_ALL) return 0;   /* the spectrum screen takes every pixel */
     if (plot && g_phoenix && !theme_bg(plot) && g_bg_set) {
         uint16_t *pix = *(uint16_t **)((char *)plot + PLOT_BG_PIX);
         int w = *(int *)((char *)plot + PLOT_W), h = *(int *)((char *)plot + PLOT_H);

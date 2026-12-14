@@ -11,6 +11,7 @@ OUT     ?= build
 
 SRCS := main.c conf.c fb.c input.c oc.c hw.c ui.c kflash.c colors.c web.c passwd.c scpi.c native.c watchdog.c wave.c gencal.c cal.c calcheck.c ntp.c usbkeys.c usbport.c la.c la_decode.c la_ui.c ovl.c logger.c bode.c dsp.c harm.c arb.c features.c curve.c seg.c ext.c plugin.c theme.c netacl.c
 SRCS += rfs.c
+SRCS += views.c
 SRCS += bootkey.c hang.c
 SRCS += splash.c uitheme.c brand.c
 # the spectrum analyzer (docs/SPECTRUM_ARCHITECTURE.md; engine tests: make test-spectrum)
@@ -93,8 +94,15 @@ SHIM_SRCS += pla.c
 SHIM_SRCS += povlui.c
 SHIM_SRCS += ptrig.c
 SHIM_SRCS += pkey.c
+# a list to choose from for menu items with 3 values or more
+SHIM_SRCS += plist.c
 SHIM_SRCS += pmeas.c
 $(OUT)/nograb.so: mexact.h
+# no drawing and no measurements under a screen that covers them
+SHIM_SRCS += pcover.c
+# frames at even intervals, and time left for the menus
+SHIM_SRCS += ppace.c
+$(OUT)/nograb.so: pcover.h
 $(OUT)/nograb.so: $(SHIM_SRCS) overlay.h font8x16.h theme.h dfonts.h pdraw.h lanes.h | $(OUT)
 	$(CC) -O2 -Wall -Wextra -march=armv5te -marm -mfloat-abi=soft -fPIC -shared \
 	  -fno-stack-protector -U_FORTIFY_SOURCE -nostartfiles -o $@ $(SHIM_SRCS)
