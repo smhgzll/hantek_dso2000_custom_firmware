@@ -336,6 +336,98 @@ static inline int mx_too_fast(double f, double rate, double points, int sure, co
     return sure && !m->clean;
 }
 
+static inline double mx_root(double v)
+{
+    if (!(v > 0)) return 0;
+    double r = v > 1 ? v : 1;
+    for (int i = 0; i < 60; i++) {
+        double q = (r + v / r) / 2;
+        if (q >= r) break;
+        r = q;
+    }
+    return r;
+}
+
+/* the angle of a cosine, in turns (0 to 0.5); good to 0.00002 */
+static inline double mx_turns(double c)
+{
+    double x = c < 0 ? -c : c, a;
+    if (x > 1) x = 1;
+    a = mx_root(1 - x) * (1.5707288 + x * (-0.2121144 + x * (0.0742610 - 0.0187293 * x))) / 6.283185307;
+    return c < 0 ? 0.5 - a : a;
+}
+
+/* cos of 0.15 to 0.5 turns */
+static inline double mx_cos(double turns)
+{
+    double u = 6.283185307179586 * (0.5 - turns), q = u * u, t = 1, sum = 1;
+    for (int k = 1; k <= 8; k++) sum += t *= -q / ((2 * k - 1) * (2 * k));
+    return -sum;
+}
+
+/* the strongest line near f0 (periods a sample): the power of the samples at frequencies a third of a line's
+ * width apart (Goertzel, a parabola as the window), and the top of a parabola through the best three. Other signals,
+ * such as the radio stations a probe picks up, pull mx_sine's first guess by some percent, and this not */
+#define MX_NEAR 320                    /* samples */
+static inline double mx_peak(const int16_t *s, int n, int lag, double f0)
+{
+    float w[MX_NEAR];
+    int m = (n - 1) / lag + 1, best = 0;
+    if (m > MX_NEAR) m = MX_NEAR;
+    double sum = 0, pw[35], step = 0.35 / m;
+    for (int i = 0; i < m; i++) sum += s[i * lag];
+    for (int i = 0; i < m; i++) {
+        float x = (2.0f * (float)i + 1) / (float)m - 1;
+        w[i] = ((float)s[i * lag] - (float)(sum / m)) * (1 - x * x);
+    }
+    for (int k = 0; k < 35; k++) {
+        double f = f0 + (k - 17) * step;
+        pw[k] = 0;
+        if (f < 0.2 || f > 0.499) continue;
+        float c = (float)(2 * mx_cos(f)), a = 0, b = 0;
+        for (int i = 0; i < m; i++) { float y = w[i] + c * a - b; b = a; a = y; }
+        pw[k] = (double)a * a + (double)b * b - (double)c * a * b;
+        if (pw[k] > pw[best]) best = k;
+    }
+    if (best < 1 || best > 33 || !(pw[best - 1] > 0) || !(pw[best + 1] > 0)) return f0;
+    double d = pw[best - 1] - 2 * pw[best] + pw[best + 1];
+    return f0 + (best - 17 + (d < 0 ? 0.5 * (pw[best - 1] - pw[best + 1]) / d : 0)) * step;
+}
+
+/* The frequency of a wave with two to four samples a period, in periods a sample, or 0.
+ * Crossings do not work there: next to half the sample rate the samples of a steady sine grow
+ * and shrink, and the small ones do not get past the hysteresis. This looks at how alike
+ * samples are that are one and two apart (r1, r2). Noise has nothing in either, so the result
+ * does not move with it: cos w = 2 r1 / (sqrt(r2^2 + 8 r1^2) - r2) (Pisarenko's method for one sine).
+ * With 160 samples a sine of 7 codes in noise of 3 rms is found within 2 % from 100 to 200 MHz at
+ * 500 MSa/s, and mx_peak() then finds the line itself. What the sine has of the power must be 0.6 of it. Below a quarter of the rate it says 0:
+ * noise through the input's 150 MHz looks like 60 to 80 MHz, and crossings do work there.
+ * lag: points from one sample to the next */
+static inline double mx_sine(const int16_t *s, int n, int lag)
+{
+    int64_t sum = 0, r0 = 0, r1 = 0, r2 = 0;
+    int m = n - 2 * lag;
+    if (lag < 1 || m < 30 * lag) return 0;
+    for (int i = 0; i < n; i++) sum += s[i];
+    int32_t mean = (int32_t)(sum * 16 / n);
+    for (int i = 0; i < m; i++) {
+        int32_t a = s[i] * 16 - mean, b = s[i + lag] * 16 - mean, c = s[i + 2 * lag] * 16 - mean;
+        r0 += (int64_t)a * a;
+        r1 += (int64_t)a * b;
+        r2 += (int64_t)a * c;
+    }
+    if (r0 <= 0) return 0;
+    double p = (double)r1 / (double)r0, q = (double)r2 / (double)r0, d = mx_root(q * q + 8 * p * p) - q;
+    if (!(d > 0)) return 0;
+    double c = 2 * p / d;
+    c = c < -1 ? -1 : c > 1 ? 1 : c;
+    double c2 = 2 * c * c - 1;
+    if ((p * c + q * c2) / (c * c + c2 * c2) < 0.6) return 0;
+    double f = mx_turns(c);
+    if (f < 0.25) return 0;
+    return mx_peak(s, n, lag, f);
+}
+
 /* two counts of a second each: from one clock (20 ppm)? Noise that crosses the
  * level f times a second differs by about the root of 2 f: 100 ppm and more up to
  * 200 MHz */

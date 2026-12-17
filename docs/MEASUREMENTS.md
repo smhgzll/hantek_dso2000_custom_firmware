@@ -86,6 +86,20 @@ at most 250 MSa/s, 125 MSa/s with two channels), or switching one channel off. T
 after Stop, because the wave is still that one. Its text is also in `/tmp/dsomod-alias`, which
 is empty when there is no note.
 
+With **two channels on** a second note is possible (since 0.12.1), when the wave on the screen has more than 200 MHz:
+
+```
+CH1: 240 MHz, or 260 MHz
+Two channels cannot tell: switch one off
+```
+
+Each channel then has 500 MSa/s, and so has its counter: 260 MHz gives the same samples as 240 MHz, so FREQ says 240 for both. With one channel
+on the rate is 1 GSa/s, and FREQ says 260.
+
+Next to half the sample rate few samples are left of each period, and edges between them get lost. From a quarter of the rate on
+(125 MHz with two channels), and when the counter has no steady value, FREQ comes from how alike neighbouring samples are, and then from the
+strongest line near that frequency (`mx_sine`, `mx_peak` in `mexact.h`). Where that finds no sine either, FREQ shows `*****`.
+
 Limits:
 
 * A single capture gets no note either, as it takes several frames. Run first, then Single.
@@ -243,6 +257,26 @@ A second signal, 175.0245 MHz at 2 V/div and 10X (2026-12-17), where CH1 is 12 c
 
 Now both boxes say 175.02 and the counters 175.0251 MHz at 50 and 100 ns/div, 20 µs/div and 1 ms/div. After a change of CH2's
 position its box can show `*****` for about a second.
+
+### 260 MHz on a real scope
+
+From the same source and probes (2026-12-17); in the record it is 0.06 to 0.11 V high on CH1 and 0.04 to 0.07 V on CH2 (amplitude), 5 to 16 converter steps.
+
+| | FREQ before | FREQ now | Counter |
+|---|---|---|---|
+| CH1 alone, 1 GSa/s, 100 to 500 mV/div | not measured | 259.95 to 259.99 MHz | 259.95 to 259.99 |
+| Both on, CH1, 100 to 500 mV/div | 242 to 246 | 239.5 to 240.7, and the note | 216 to 231 |
+| Both on, CH2, 100 and 200 mV/div | 119 to 304 | `*****` | 205 to 215 |
+
+The counters of two channels stay below 240 MHz: next to half the sample rate the samples of a wave grow and shrink, and the small ones do not get through the band.
+
+### 300 MHz on a real scope
+
+From the same source (an Si5351, whose data sheet ends at 200 MHz) through the same probes (2026-12-17) 300 MHz is too small to be measured. In the records, where its place
+is known, it has an amplitude of 30 mV on CH1 at 200 mV/div, 18 at 100, 10 at 50 and 11 at 20 mV/div, and about half of that on CH2; at 175 MHz it was about 0.55 V. So it is never more than 4 to 5 converter steps high from 50 mV/div up, and
+the probes pick up FM stations of about 5 mV each besides. At 2 V/div FREQ shows `*****`. At the sensitive steps there is no steady trigger, the counters count the mixture
+(0.02 to 107 MHz), and FREQ showed chance values around 100 MHz and now and then 300. (Not tried again since FREQ shows `*****` for such waves.) Firmware cannot change that. With one channel on (1 GSa/s)
+the spectrum of the record has its line at 300.00 MHz; with two on it is folded to 200 MHz. How much of the loss is the source, the probes or the scope was not measured.
 
 ## When nothing is measured
 

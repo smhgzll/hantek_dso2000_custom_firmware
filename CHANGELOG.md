@@ -46,6 +46,9 @@ fixes were tried on that scope.
   so fast a wave reach, so edges were missed, for the trigger as well; and one uneven period decided the result. This also holds right after
   switching on, after another time base, and for waves only 7 steps of the converter high
   ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#180-mhz-on-a-real-scope)).
+* **Above 200 MHz with two channels on** a note says what FREQ cannot know: "CH1: 240 MHz, or 260 MHz. Two channels cannot tell: switch one
+  off". A wave too small or too fast to be read shows `*****` instead of a chance value
+  ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#260-mhz-on-a-real-scope)).
 * **The DVM's frequency** below 2 kHz came from one single period: 985 to 1002 Hz for a 1 kHz sine or ramp. Now it is the mean of two
   seconds: 1.000 to 1.001 kHz.
 * **Slow signals with noise are triggered and counted once per edge.** At 100 mV/div Hantek's software uses a very narrow trigger band; a

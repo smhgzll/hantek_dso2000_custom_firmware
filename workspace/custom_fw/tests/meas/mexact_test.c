@@ -272,6 +272,55 @@ int main(void)
         mx_scan(q, N, 0, &b);
         chk("a wave without edges", mx_delay(&a, 1, &b, 1, &d), 0, 0);
     }
+    /* two to four samples a period: the frequency from neighbouring samples */
+    {
+        static const double F[] = { 126, 150, 175.0245, 200, 220, 240, 246 };      /* MHz at 500 MSa/s */
+        int wrong = 0, none = 0, heard = 0, slow = 0;
+        for (unsigned k = 0; k < sizeof F / sizeof F[0]; k++)
+            for (int lag = 1; lag < 20; lag += 6)
+                for (int r = 0; r < 200; r++) {
+                    static int16_t q[160 * 19];
+                    double ph = rand() / (double)RAND_MAX, amp = r & 1 ? 12 : 7, rms = r & 1 ? 1.5 : 2;
+                    for (int i = 0; i < 160 * lag; i++) q[i] = (int16_t)lrint(40 + amp * sin(2 * M_PI * (F[k] / 500 * i / lag + ph)) + noise(rms));
+                    double f = mx_sine(q, 160 * lag, lag) * 500;
+                    if (!(f > 0)) none++;
+                    else if (fabs(f - F[k]) > 0.004 * F[k]) wrong++;
+                }
+        for (int r = 0; r < 2000; r++) {
+            static int16_t q[160];
+            double a = 0, b = 0, per = 10 + rand() % 400, ph = rand() / (double)RAND_MAX;
+            for (int i = 0; i < 160; i++) {                 /* noise through about 70 MHz, twice */
+                a += 0.6 * (noise(8) - a); b += 0.6 * (a - b); q[i] = (int16_t)lrint(b);
+            }
+            heard += mx_sine(q, 160, 1) > 0;
+            for (int i = 0; i < 160; i++) q[i] = (int16_t)lrint((fmod(i / per + ph, 1) < 0.5 ? 30 : -30) + noise(1.5));
+            slow += mx_sine(q, 160, 1) > 0;                 /* square waves up to 50 MHz */
+        }
+        chk("sine near half the rate: wrong", wrong, 0, 8);
+        chk("sine near half the rate: not found", none, 0, 60);
+        chk("noise taken for a sine", heard, 0, 0);
+        chk("a slower square wave taken for a sine", slow, 0, 0);
+        for (int i = 0; i < 200; i++) s[i] = 7;
+        chk("a flat line", mx_sine(s, 160, 1), 0, 0);
+        chk("too short", mx_sine(s, 31, 1), 0, 0);
+        int pulled = 0;
+        for (int r = 0; r < 500; r++) {                     /* 260 MHz seen as 240, and radio stations */
+            static int16_t q[160];
+            double ph[6];
+            for (int k = 0; k < 6; k++) ph[k] = rand() / (double)RAND_MAX;
+            for (int i = 0; i < 160; i++) {
+                double x = 8 * sin(2 * M_PI * (0.48 * i + ph[0]));
+                for (int k = 1; k < 6; k++) x += 1.3 * sin(2 * M_PI * ((86 + 4 * k) / 500.0 * i + ph[k]));
+                q[i] = (int16_t)lrint(x + noise(1));
+            }
+            double f = mx_sine(q, 160, 1) * 500;
+            pulled += f > 0 && fabs(f - 240) > 1;
+        }
+        chk("240 MHz with radio stations: more than 1 MHz off", pulled, 0, 5);
+        double worst = 0;
+        for (double x = -1; x <= 1; x += 0.001) worst = fmax(worst, fabs(mx_turns(x) - acos(x) / 2 / M_PI));
+        chk("mx_turns against acos", worst, 0, 2e-5);
+    }
     printf("%d checks, %d wrong\n", checks, bad);
     return bad != 0;
 }

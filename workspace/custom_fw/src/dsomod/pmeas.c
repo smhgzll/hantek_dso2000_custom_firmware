@@ -233,6 +233,8 @@ static struct {
 static double g_points, g_rate;        /* points a second; samples a second */
 static int g_sum;                      /* the points are a min/max summary of more samples */
 
+static struct { int n, like; double f, sum, seems; } g_quick[2];    /* quick(): how fast the wave on the screen is, without the counter */
+
 static int channel_of(const int16_t *s) { return s == g_in[0].s ? 0 : s == g_in[1].s ? 1 : -1; }
 
 static double counted_of(int ch, const mx_t *m)
@@ -253,8 +255,13 @@ static double counted(const int *edge)
 }
 
 /* A small signal near the limit: 175 MHz with 7 codes of height at 500 MSa/s has fewer than three samples
- * a period, and edges get lost between them. Its periods are not alike, and FREQ read 29 to 172 MHz */
-static int ragged(const mx_t *m) { return m && !m->steady && m->period > 0 && m->period < 8; }
+ * a period, and edges get lost between them. Its periods are not alike, and FREQ read 29 to 172 MHz. (Without
+ * any two periods alike it is phoenix's first one, a chance value as well) */
+static int ragged(const int *edge)
+{
+    const mx_t *m = exact(edge);
+    return m && !m->steady && period(edge) < 8 * (g_points > g_rate ? g_points / g_rate : 1);
+}
 
 /* FREQ and PERIOD: the counter's also when the wave has the same frequency
  * as well as it can be read (0.3 % below 100 kHz, mx_spread: 1 to 5 % above) and the count is one clock's. It looks at a second, the wave on the
@@ -267,8 +274,12 @@ static double frequency(const int *edge)
     int ch = channel_of(g_f[0].s);
     /* (by the count's samples a period: with edges lost the wave seems to have more) */
     if (m && !m->steady && ch >= 0 && g_in[ch].clock && g_in[ch].count > g_rate / 8) return g_in[ch].count;
-    if (!m || !(m->period > 0) || ch < 0 || !g_in[ch].sure || !(g_in[ch].count > 0)) return 0;
-    got = g_points / m->period;
+    if (!m || ch < 0) return 0;
+    got = m->period > 0 ? g_points / m->period : 0;
+    /* (no count to go by, and edges lost next to half the sample rate) */
+    if (!g_in[ch].clock && !g_sum && g_quick[ch].seems > 0.25 * g_rate &&
+        (!m->steady || got > 1.05 * g_quick[ch].seems || got < 0.95 * g_quick[ch].seems)) return g_quick[ch].seems;
+    if (!(got > 0) || !g_in[ch].sure || !(g_in[ch].count > 0)) return 0;
     f = g_in[ch].count;
     /* (a slow edge with noise on it can count more than once) */
     double off = f < 100e3 ? 0.003 : mx_spread(m->period, (int)g_f[0].n, g_f[0].top - g_f[0].base);
@@ -281,7 +292,7 @@ static int m_freq(double *out, const int *edge, const char *falling, unsigned co
     if (!edge || !falling || count < 3) return -2;
     if (!(dt > 0)) return -3;
     double f = frequency(edge);
-    if (!(f > 0) && (g_made || ragged(exact(edge)))) return -2;
+    if (!(f > 0) && (g_made || ragged(edge))) return -2;
     *out = f > 0 ? f : 1.0 / (period(edge) * dt);
     return 0;
 }
@@ -292,7 +303,7 @@ static int m_period(double *out, const int *edge, const char *falling, unsigned 
     if (!edge || !falling || count < 3) return -2;
     if (!(dt > 0)) return -3;
     double f = frequency(edge);
-    if (!(f > 0) && (g_made || ragged(exact(edge)))) return -2;
+    if (!(f > 0) && (g_made || ragged(edge))) return -2;
     *out = f > 0 ? 1.0 / f : period(edge) * dt;
     return 0;
 }
@@ -535,7 +546,7 @@ static const struct { uint32_t at, n, fnv; } NOTE[] = {
     { P_SET_GATE, 60, 0xaa8ec765 }, { P_WRITE, 76, 0xae655917 },
 };
 static int g_note_ok;                                      /* all of them are the known ones */
-static struct { double f, rate; const char *hint; int ch; } g_al;  /* what the note says */
+static struct { double f, rate; const char *hint; int ch, either; } g_al;  /* what the note says; either: f or rate - f */
 static volatile unsigned g_al_show;                        /* 0: no note, otherwise a new number for each */
 
 /* 0xb82b0 after the two instructions that the jump took (as above) */
@@ -609,28 +620,33 @@ HIDDEN int pmeas_env(int ch, int *lo, int *hi)
 
 /* A signal that is fast and small for its V/div does not reach through phoenix's band: the counter
  * then says some hundred Hz for 175 MHz (2 V/div, 1.5 Vpp, the scope just switched on), and by that
- * count nobody would make the band smaller. So three frames of each second are looked at while the count
- * says slow: a steady wave of 15 MHz or more in all three, the same one, is taken for what it is. */
-static struct { int n, like; double f, seems; } g_quick[2];
+ * count nobody would make the band smaller. With a wave of 7 codes and noise on it, a band of 9 made 95 MHz of 240, and that was
+ * not enough for a smaller one. So three frames of each second are looked at: a steady wave of 15 MHz or more in all
+ * three, the same one, is believed when the counter says less. */
 static void quick(int ch, const int16_t *s, int n, int lo, int hi)
 {
-    if (g_quick[ch].n >= 3 || g_in[ch].last >= 15e6 || g_sum || g_rate < 100e6 || hi - lo < 4 || hi - lo > 128) return;
+    if (g_quick[ch].n >= 3 || g_sum || g_rate < 100e6 || hi - lo < 4 || hi - lo > 128) return;
     mx_t m;
-    int part = (int)(160 * (g_points > g_rate ? g_points / g_rate : 1));        /* 160 samples: one lost edge in a long row is enough for not steady */
-    wave(s, n < part ? n : part, lo, hi, &m);
-    double f = m.steady && m.period > 0 ? g_points / m.period : 0;
+    int lag = g_points > g_rate ? (int)(g_points / g_rate + 0.5) : 1, part = 160 * lag;
+    double f = mx_sine(s, n < 2 * part ? n : 2 * part, lag) * (g_points / lag);
+    if (!(f > 0)) {
+        wave(s, n < part ? n : part, lo, hi, &m);           /* (short: one lost edge in a long row is enough for not steady) */
+        f = m.steady && m.period > 0 ? g_points / m.period : 0;
+    }
     if (f >= 15e6 && (!g_quick[ch].n || (f > 0.95 * g_quick[ch].f && f < 1.05 * g_quick[ch].f))) g_quick[ch].like++;
     if (!g_quick[ch].n++) g_quick[ch].f = f;
+    g_quick[ch].sum += f;
 }
 
 static void quick_second(int ch)
 {
-    g_quick[ch].seems = g_quick[ch].n == 3 && g_quick[ch].like == 3 ? g_quick[ch].f : 0;
+    g_quick[ch].seems = g_quick[ch].n == 3 && g_quick[ch].like == 3 ? g_quick[ch].sum / 3 : 0;
+    g_quick[ch].sum = 0;
     g_quick[ch].n = g_quick[ch].like = 0;
 }
 
 /* for the trigger's band: how fast the signal is at least */
-HIDDEN double pmeas_count(int ch) { return g_in[ch].last >= 15e6 || !(g_quick[ch].seems > 0) ? g_in[ch].last : g_quick[ch].seems; }
+HIDDEN double pmeas_count(int ch) { return g_quick[ch].seems > 1.03 * g_in[ch].last ? g_quick[ch].seems : g_in[ch].last; }
 
 static void envelope_second(int ch)
 {
@@ -647,8 +663,9 @@ HIDDEN void psmooth_frame(char *frame, double rate, double points, int sum);   /
 
 static void count(char *p)
 {
-    static struct { int look, seen, like, hits, same, held; double known; } c[2];
+    static struct { int look, seen, like, hits, same, held, near; double known, shown; } c[2];
     static double rate;                        /* of the second that ends */
+    static unsigned number;                    /* of the note */
     static long at;
     struct timespec t;
     int on[2], hit = -1;
@@ -690,9 +707,12 @@ static void count(char *p)
         g_in[i].count = steady ? f : 0;
         /* (a new time base starts the counters anew, and the wave would show what is left of the frequency
          * for a second or two, with the other channel's level a few. The old count goes on as not sure: it counts only where the wave is its fold) */
-        c[i].held = steady ? 6 : c[i].held > 0 ? c[i].held - 1 : 0;
+        c[i].held = g_in[i].sure ? 6 : c[i].held > 0 ? c[i].held - 1 : 0;
         if (!steady && c[i].held && on[i]) g_in[i].count = c[i].known;
-        g_in[i].clock = g_in[i].sure || (!steady && g_in[i].count > 0);
+        double off = g_in[i].count - c[i].known;
+        /* (only for 6 s after the last sure count: on noise two counts can be alike, and that is no reason to
+         * show the frequency of the signal before) */
+        g_in[i].clock = g_in[i].sure || (c[i].held && g_in[i].count > 0 && (off < 0 ? -off : off) <= 1e-3 * c[i].known);
         /* (a second without a frame to look at says nothing) */
         if (!c[i].look || !steady || (c[i].seen && 2 * c[i].like < c[i].seen)) c[i].hits = 0;
         else if (c[i].seen && c[i].hits < 3) c[i].hits++;
@@ -700,17 +720,33 @@ static void count(char *p)
         c[i].seen = c[i].like = 0;
         if (!c[i].look) c[i].hits = 0;
         if (c[i].hits == 3 && hit < 0) hit = i;
+        /* two channels have 500 MSa/s each, the counters as well: 260 MHz is 240 for both. Nothing tells the two
+         * apart, but the one who reads it can know */
+        c[i].shown = g_in[i].sure ? f : g_quick[i].seems;
+        if (!on[0] || !on[1] || g_sum || *(volatile int *)P_READMODE || !(c[i].shown > 0.2 * RATE_MAX)) c[i].near = 0;
+        else if (c[i].near < 3) c[i].near++;
     }
     rate = g_rate;
-    if (hit < 0) { g_al_show = 0; return; }
+    if (hit < 0) {
+        int i = c[0].near == 3 ? 0 : c[1].near == 3 ? 1 : -1;
+        if (i < 0) { g_al_show = 0; return; }
+        if (!g_al_show || !g_al.either || g_al.ch != i || g_al.f > c[i].shown * 1.03 || g_al.f < c[i].shown * 0.97) {
+            g_al_show = 0;
+            __sync_synchronize();
+            g_al.f = c[i].shown; g_al.rate = 0.5 * RATE_MAX; g_al.ch = i; g_al.either = 1;
+            __sync_synchronize();
+            g_al_show = ++number ? number : ++number;
+        }
+        return;
+    }
     int two = on[0] && on[1], deep = ((int (*)(int))P_POINTS)(1) > 40000;
     const char *hint = deep ? "choose 4K or 40K memory" : rate < (two ? 0.495 : 0.99) * RATE_MAX ? "use a faster time base" :
                        two ? "switch one channel off" : "the scope's limit";
-    if (!g_al_show || g_al.ch != hit || g_al.rate != rate || g_al.hint != hint ||
+    if (!g_al_show || g_al.either || g_al.ch != hit || g_al.rate != rate || g_al.hint != hint ||
         g_al.f > g_in[hit].count * 1.001 || g_al.f < g_in[hit].count * 0.999) {
-        static unsigned number;
         g_al_show = 0;
         __sync_synchronize();
+        g_al.either = 0;
         g_al.f = g_in[hit].count; g_al.rate = rate; g_al.hint = hint; g_al.ch = hit;
         __sync_synchronize();
         g_al_show = ++number ? number : ++number;
@@ -770,8 +806,15 @@ HIDDEN const ovl_panel_t *pmeas_note(void)
     p.nlines = 2;
     p.line[0].rgb = (OC_WARN + 1u) << 24 | 0xf2c94c;
     p.line[1].rgb = (OC_TEXT + 1u) << 24 | 0xd8dee9;
-    snprintf(p.line[0].text, OVL_COLS, "Not the real wave: CH%d has %.14s", (g_al.ch & 1) + 1, f);
-    snprintf(p.line[1].text, OVL_COLS, "%.12s is too slow: %s", r, g_al.hint);
+    if (g_al.either) {
+        char g[32];
+        si(g, sizeof g, g_al.rate - g_al.f, "Hz");
+        snprintf(p.line[0].text, OVL_COLS, "CH%d: %.14s, or %.14s", (g_al.ch & 1) + 1, f, g);
+        snprintf(p.line[1].text, OVL_COLS, "Two channels cannot tell: switch one off");
+    } else {
+        snprintf(p.line[0].text, OVL_COLS, "Not the real wave: CH%d has %.14s", (g_al.ch & 1) + 1, f);
+        snprintf(p.line[1].text, OVL_COLS, "%.12s is too slow: %s", r, g_al.hint);
+    }
     note_file(&p);
     return pspec_top() <= 0 ? &p : NULL;
 }
@@ -847,10 +890,10 @@ static void counters(void)
         }
         if (!one || i == source || !*(volatile uint8_t *)(P_CH + 32u * (unsigned)i) || pp < 10) continue;
         int level = reg(r) >> 8, h = level - (reg(r) & 255), l = limit((lo + hi) / 2);
-        int most = tl_fast(level - lo < hi - level ? level - lo : hi - level, g_in[i].last);
+        int most = tl_fast(level - lo < hi - level ? level - lo : hi - level, pmeas_count(i));
         if (level > lo + pp / 3 && level < hi - pp / 3 && h > 1 && h <= (pp < 15 ? 5 : pp / 3) && h <= most + 1) continue;
         h = pp / 5 < 4 ? 4 : pp / 5 > 15 ? 15 : pp / 5;
-        most = tl_fast(pp / 2, g_in[i].last);
+        most = tl_fast(pp / 2, pmeas_count(i));
         if (h > most) h = most;
         if (!c[i].held) c[i].was[0] = reg(r), c[i].was[1] = reg(r + 1);
         c[i].set[0] = limit(l - h) | l << 8;
