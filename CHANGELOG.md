@@ -71,6 +71,9 @@ fixes were tried on that scope.
 * **The time in the status bar** stood still for minutes (since 0.12.0).
 * **Measurement boxes and the table** no longer show `*****` after `:MEASure:ADISplay OFF` or `ON`, and the Measure key says when it
   switches all measurements off ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#when-nothing-is-measured)).
+* **The trigger level's marker** at the left edge was drawn in CH1's yellow also for CH2, and over a channel's marker it hid the
+  number: a yellow disc on the blue 2 read as a 1. It is now a ring with T in the colour of its source, and where it meets a channel's
+  marker one mark shows both, `2T` ([docs/UI_ARCHITECTURE.md](docs/UI_ARCHITECTURE.md#cards-bars-and-badges-puic)).
 
 ### Found
 

@@ -13,7 +13,7 @@ machine. dsomod replaces how phoenix's screen is *drawn*:
 | Status bar | flat colour, picture badges | gradient bar, pill state badge (TRIG'D, AUTO, STOP, ...), H/D/T badges | `pui.c` |
 | Measurement and cursor readouts | `Freq=15.6KHz` text | small cards: caption + value | `pui.c` |
 | Side menu | flat panel, item pictures | gradient panel, rounded item cards, value pills, accent focus with a double border, own arrows and knob sign | `pui.c` |
-| Level markers (left edge) | channel pictures | discs in the channel's colour with its number | `pui.c` |
+| Level markers (left edge) | channel pictures | discs in the channel's colour with its number; the trigger level a ring with T in its source's colour; one mark for both where they meet | `pui.c` |
 | Status bar layout | logo at the left, values up to x 765 (the T value is under an open side menu) | values closer together, ending at x 654, so all of them stay visible beside the side menu | `pui.c` |
 | Record bar | Hantek logo | dsomod's logo; when the screen shows only a part of the record, an overview there instead: the record, the part on the screen, the trigger | `pui.c` |
 | Network sign | none | Wi-Fi / wired sign next to the USB sign ([NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#the-network-sign-on-the-scopes-screen-090)) | `pnet.c`, `pui.c` |
@@ -131,7 +131,8 @@ itself by comparing their pixels with the named drawables in `res_drawable.bin`.
 | `menu_item_normal_bg`, `menu_item_focus_bg` | side menu item cards (focused: accent tint, double border) |
 | `menu_item_radio_normal_bg`, `menu_item_radio_focus_bg` | item cards with a value pill (6,34 113×28) where phoenix writes the value |
 | `menu_id`, `sanjiao`, `rotate` | dsomod's arrows (sub-menu, back) and knob sign |
-| `vb_ch1*`, `vb_ch2*`, `vb_math*`, `vb_trig*` | level marker discs: 1, 2, M, T |
+| `vb_ch1*`, `vb_ch2*`, `vb_math*` | level marker discs: 1, 2, M |
+| `vb_trig1*`, `vb_trig2*`, other `vb_trig*` | the trigger level: a ring with T in the colour of its source (CH1, CH2; accent for the others). Where it would lie on a channel's disc (within the disc's size), one mark covers both, each half in its own colour: `2T` side by side when they are less than 10 px apart, else 2 and T one above the other at their own heights |
 | `usb_conn` | while the network sign is on: a smaller USB sign beside it |
 
 The status bar (`draw_rect` 0,0 800×31) and the bottom bar (0,431 800×49) get the

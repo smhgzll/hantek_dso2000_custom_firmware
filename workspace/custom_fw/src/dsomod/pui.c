@@ -1010,10 +1010,53 @@ static const struct { const char *name; int kind, on; } MENU_ITEMS[] = {
 static const int16_t IC_NEXT[] = { 40, 32, 104, 96, 40, 160 };
 static const int16_t IC_BACK[] = { 104, 32, 40, 96, 104, 160 };
 static const int16_t IC_KNOB[] = { 128, 128, 182, 74 };
-/* level markers at the wave area's left edge */
-static const struct { const char *prefix; int col; const char *label; } MARKERS[] = {
-    { "vb_ch1", TC_CH1, "1" }, { "vb_ch2", TC_CH2, "2" }, { "vb_math", TC_MATH, "M" }, { "vb_trig", TC_ACCENT, "T" },
+/* level markers at the wave area's left edge. phoenix has a trigger marker for each source, in the
+ * channel's colour; ch: the channel it belongs to, + 1 */
+static const struct { const char *prefix; int col, ch, trig; const char *label; } MARKERS[] = {
+    { "vb_ch1", TC_CH1, 1, 0, "1" }, { "vb_ch2", TC_CH2, 2, 0, "2" }, { "vb_math", TC_MATH, 0, 0, "M" },
+    { "vb_trig1", TC_CH1, 1, 1, "T" }, { "vb_trig2", TC_CH2, 2, 1, "T" }, { "vb_trig", TC_ACCENT, 0, 1, "T" },
 };
+#define CH_IS_ON(ch) (*(const volatile uint8_t *)(uintptr_t)(0x98c9d8u + 32u * (unsigned)(ch)))
+
+/* A channel is a filled disc, the trigger's level a ring in the colour of its source. Where the ring would
+ * lie on a channel's disc (chy: that disc's middle, else NO_Y; k: the channel's MARKERS entry), which hid the
+ * channel's number, one mark covers both, each part in its own colour: "2T" when they are close, else 2 and
+ * T one above the other, each at its own height */
+#define NO_Y (-1000)
+#define DIST(a, b) ((a) > (b) ? (a) - (b) : (b) - (a))
+static void marker(const surf_t *s, int i, int x, int cy, int pw, int chy, int k, const ui_params_t *u)
+{
+    uint32_t col = u->c[MARKERS[i].col], dark = u->c[TC_SCREEN];
+    int d = pw - 2, tw = pd_text_w(DFACE_UI12, MARKERS[i].label);
+    if (chy != NO_Y) {
+        uint32_t chc = u->c[MARKERS[k].col];
+        const char *chl = MARKERS[k].label;
+        int dy = DIST(cy, chy), top = (cy < chy ? cy : chy) - d / 2, h = d + dy, cw = pd_text_w(DFACE_UI12, chl);
+        surf_t t = *s;                                  /* the trigger's part */
+        if (dy < 10) {
+            int half = pw / 2, ty = top + h / 2 + 5;
+            pd_rrect(s, x, top, pw, h, 3, chc, chc, 256);
+            if (t.x0 < x + half) t.x0 = x + half;
+            if (t.x1 > t.x0) pd_rrect(&t, x, top, pw, h, 3, col, col, 256);
+            pd_text(s, DFACE_UI12, chl, x + (half - cw + 1) / 2, ty, dark);
+            pd_text(s, DFACE_UI12, "T", x + half + (pw - half - tw + 1) / 2, ty, dark);
+        } else {
+            int ys = (cy + chy + 1) / 2;
+            pd_rrect(s, x, top, d, h, d / 2, chc, chc, 256);
+            if (cy < chy && t.y1 > ys) t.y1 = ys;
+            if (cy > chy && t.y0 < ys) t.y0 = ys;
+            if (t.y1 > t.y0) pd_rrect(&t, x, top, d, h, d / 2, col, col, 256);
+            pd_rrect(s, x + d - 1, cy - 1, pw - d + 1, 2, 0, col, col, 256);
+            pd_text(s, DFACE_UI12, chl, x + (d - cw + 1) / 2, chy + 5, dark);
+            pd_text(s, DFACE_UI12, "T", x + (d - tw + 1) / 2, cy + 5, dark);
+        }
+        return;
+    }
+    pd_rrect(s, x, cy - d / 2, d, d, d / 2, MARKERS[i].trig ? dark : col, MARKERS[i].trig ? dark : col, 256);
+    if (MARKERS[i].trig) pd_rrect_line(s, x, cy - d / 2, d, d, d / 2, col, 256);
+    pd_rrect(s, x + d - 1, cy - 1, pw - d + 1, 2, 0, col, col, 256);
+    pd_text(s, DFACE_UI12, MARKERS[i].label, x + (d - tw + 1) / 2, cy + 5, MARKERS[i].trig ? col : dark);
+}
 
 
 static int pui_picture(void *cv, const char *nm, int pw, int ph, int x, int y, const int *src,
@@ -1063,16 +1106,19 @@ static int pui_picture(void *cv, const char *nm, int pw, int ph, int x, int y, c
         if (x < 15 && pw <= 17 && ph <= 19 && !strncmp(nm, "vb_", 3))
             for (int i = 0; i < N_OF(MARKERS); i++)
                 if (!strncmp(nm, MARKERS[i].prefix, strlen(MARKERS[i].prefix))) {
-                    /* phoenix clears the strip before it draws the markers */
-                    uint32_t col = u->c[MARKERS[i].col];
-                    int d = pw - 2, cy = y + ph / 2;
-                    n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
-                    for (int k = 0; k < n; k++) {
-                        pd_rrect(&s[k], x, cy - d / 2, d, d, d / 2, col, col, 256);
-                        pd_rrect(&s[k], x + d - 1, cy - 1, pw - d + 1, 2, 0, col, col, 256);
-                        int tw = pd_text_w(DFACE_UI12, MARKERS[i].label);
-                        pd_text(&s[k], DFACE_UI12, MARKERS[i].label, x + (d - tw + 1) / 2, cy + 5, u->c[TC_SCREEN]);
-                    }
+                    /* phoenix clears the strip before it draws the markers, the channels' first */
+                    static int at[2] = { NO_Y, NO_Y };
+                    int cy = y + ph / 2, ch = MARKERS[i].ch - 1, chy = NO_Y, on = 0;
+                    if (ch >= 0 && !MARKERS[i].trig) at[ch] = cy;
+                    else if (MARKERS[i].trig)           /* the nearest channel, its own first */
+                        for (int j = 0; j < 2; j++) {
+                            int c = ch == 1 ? 1 - j : j;
+                            if (CH_IS_ON(c) && DIST(cy, at[c]) <= pw - 2 && (chy == NO_Y || DIST(cy, at[c]) < DIST(cy, chy)))
+                                chy = at[c], on = c;
+                        }
+                    if (chy == NO_Y) n = surfs(cv, s, 4, x + src[0], y + src[1], src[2], src[3]);
+                    else n = surfs(cv, s, 4, x, (cy < chy ? cy : chy) - ph / 2, pw, ph + DIST(cy, chy));
+                    for (int k = 0; k < n; k++) marker(&s[k], i, x, cy, pw, chy, on, u);
                     return 1;
                 }
         const card_t *c = card_at(cv, x + pw / 2, y + ph / 2);

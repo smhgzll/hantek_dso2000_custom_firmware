@@ -105,7 +105,7 @@ order, `PANEL_RB_SWAP` in dsomod.conf).
 | `field`, `field_text` | value boxes and focused items, the text on them |
 | `text`, `text_dim` | text on panels and bars; disabled text and captions |
 | `grid`, `axis` | the graticule; its centre lines |
-| `ch1`, `ch2`, `math` | traces, channel cards and markers |
+| `ch1`, `ch2`, `math` | traces, channel cards and markers; the trigger level's T marker in its source channel's colour |
 | `run`, `stop` | the acquisition state badge while running / stopped |
 | `accent` | the H, D, T badges, focus marks, hairlines, the logo's trace and `mod` |
 
