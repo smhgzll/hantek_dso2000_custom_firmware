@@ -272,6 +272,26 @@ int main(void)
         mx_scan(q, N, 0, &b);
         chk("a wave without edges", mx_delay(&a, 1, &b, 1, &d), 0, 0);
     }
+    /* RISE of 180 MHz with the other channel's 50 MHz square wave on it (a real record's lines): half of the edges turn round */
+    {
+        int late = 0, none = 0;
+        for (int r = 0; r < 300; r++) {
+            static int16_t q[700];
+            static const double L[][2] = { { 180, 6.8 }, { 150, 2.7 }, { 50, 2.3 }, { 100, 1 }, { 80, 0.4 } };
+            double ph[5];
+            for (int k = 0; k < 5; k++) ph[k] = rand() / (double)RAND_MAX;
+            for (int i = 0; i < 700; i++) {
+                double x = 0;
+                for (int k = 0; k < 5; k++) x += L[k][1] * sin(2 * M_PI * (L[k][0] / 500 * i + ph[k]));
+                q[i] = (int16_t)lrint(x + noise(0.5));
+            }
+            double t = mx_edge(q, 700, -6 * 256, 6 * 256) * 2;       /* (levels that the tall periods reach) */
+            none += !(t > 0);
+            late += t > 3.4;                    /* ns; a sine has 1.64, with three samples a period and straight lines up to 2.5 */
+        }
+        chk("RISE with another signal on it: too long", late, 0, 3);
+        chk("RISE with another signal on it: none", none, 0, 3);
+    }
     /* two to four samples a period: the frequency from neighbouring samples */
     {
         static const double F[] = { 126, 150, 175.0245, 200, 220, 240, 246 };      /* MHz at 500 MSa/s */

@@ -149,24 +149,32 @@ static inline int mx_delay(const mx_t *a, int ka, const mx_t *b, int kb, double 
 /* samples from level a to level b (1/256 code; up: a < b, down: a > b), the
  * same way over all the edges; 0 = none. An edge that turns round and goes back
  * through the middle before b is none: the tops of a fast wave are not all of one
- * height, and the next edge would then end it, a period too late. Only when there is no
- * other edge it counts, as with phoenix */
+ * height, and the next edge would then end it, a period too late. First only the edges
+ * that go straight on count: 180 MHz of 13 codes with 150 and 50 MHz from the other channel's
+ * signal on it turned round between a and b without reaching the other side, and RISE said 7.7 ns for 2.5.
+ * Back by an eighth of the way and 2 codes is a turn. Only when there is no
+ * other edge one that turns counts, as with phoenix */
 static inline double mx_edge(const int16_t *s, int n, int32_t a, int32_t b)
 {
     int up = b > a;
     int32_t mid = (a + b) / 2, far = up ? mid + MX_HYST * 256 : mid - MX_HYST * 256, back = 2 * mid - far;
-    for (int turned = 0; turned < 2; turned++) {
+    int32_t turn = (up ? b - a : a - b) / 8 + 512;
+    for (int turned = -1; turned < 2; turned++) {
         int have = 0, armed = 0, over = 0;
-        int32_t ta = 0;
+        int32_t ta = 0, best = 0;
         mx_len_t l = { 0 };
         for (int i = 0; i + 1 < n; i++) {
             int32_t x = s[i] * 256, y = s[i + 1] * 256;
+            if (have && turned < 0) {
+                if (up ? x > best : x < best) best = x;
+                if (up ? best - x > turn : x - best > turn) have = armed = over = 0;
+            }
             if (have && !turned) {
                 if (up ? x > far : x < far) over = 1;
                 else if (over && (up ? x < back : x > back)) have = armed = over = 0;
             }
             if (up ? x < a : x > a) armed = 1;
-            if (armed && (up ? x <= a && y > a : x >= a && y < a)) { ta = mx_at(s, i, a); have = 1; over = 0; }
+            if (armed && (up ? x <= a && y > a : x >= a && y < a)) { ta = mx_at(s, i, a); have = 1; over = 0; best = y; }
             if (have && (up ? x <= b && y > b : x >= b && y < b)) {
                 mx_add(&l, mx_at(s, i, b) - ta);
                 have = armed = over = 0;

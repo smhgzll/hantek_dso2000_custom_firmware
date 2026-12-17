@@ -49,6 +49,9 @@ fixes were tried on that scope.
 * **Above 200 MHz with two channels on** a note says what FREQ cannot know: "CH1: 240 MHz, or 260 MHz. Two channels cannot tell: switch one
   off". A wave too small or too fast to be read shows `*****` instead of a chance value
   ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#260-mhz-on-a-real-scope)).
+* **A wave with another signal on it** (180 MHz with 50 MHz from the next probe) had RISE up to 7.9 ns for 2.2, a DUTY from 14 to 81 % and, at slow
+  time bases, a frequency of the folded wave. Now right, or `*****`
+  ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#two-different-signals-on-a-real-scope)).
 * **The DVM's frequency** below 2 kHz came from one single period: 985 to 1002 Hz for a 1 kHz sine or ramp. Now it is the mean of two
   seconds: 1.000 to 1.001 kHz.
 * **Slow signals with noise are triggered and counted once per edge.** At 100 mV/div Hantek's software uses a very narrow trigger band; a

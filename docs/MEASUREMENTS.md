@@ -258,6 +258,28 @@ A second signal, 175.0245 MHz at 2 V/div and 10X (2026-12-17), where CH1 is 12 c
 Now both boxes say 175.02 and the counters 175.0251 MHz at 50 and 100 ns/div, 20 µs/div and 1 ms/div. After a change of CH2's
 position its box can show `*****` for about a second.
 
+### Two different signals on a real scope
+
+180 MHz on CH1 and 50 MHz on CH2 (2026-12-17), from two outputs of the same source, 2 V/div. Nothing of one channel gets into the measurements of the other: CH1's values
+are the same with CH2 set to GND. But CH1's *signal* has the other one on it: 190 mV at 50 MHz and 215 mV at 150 MHz beside 530 mV at 180 MHz. That does not change with
+CH2's V/div (200 mV to 5 V), with CH2 at GND or switched off, so it gets in before the scope's inputs are switched: at the source or between the probes.
+
+Such a wave has no two periods alike, and the counter of CH1 misses the low ones (160 MHz). What was wrong, and what is there now:
+
+| CH1 | Before | Now |
+|---|---|---|
+| FREQ at 10 ns to 500 ns/div | 179.7 to 180.7 MHz | 179.6 to 180.3 |
+| FREQ at 2 µs/div (125 MSa/s), 1 ms/div | 54.14, 0.0006 to 0.02 MHz | `*****` |
+| RISE | up to 7.9 ns (33 once) | 1.8 to 2.6, or `*****` |
+| + DUTY | 14 to 81 % | `*****` |
+| The counter over the time bases | 96 to 171 MHz | 160 to 172 |
+
+* A signal that the counter sees, but not steadily, is folded in a slower record all the same. Its frequency is not known then.
+* RISE and FALL first take only the edges that go straight from one level to the other. The old rule also took one that turned round half way, so the next period ended it.
+* The trigger band is set for the highest frequency of the last seconds. A wide band makes the count lower, and a lower count made the band wider.
+
+CH2 read 50.000 MHz at every time base, with either channel as the trigger's source.
+
 ### 260 MHz on a real scope
 
 From the same source and probes (2026-12-17); in the record it is 0.06 to 0.11 V high on CH1 and 0.04 to 0.07 V on CH2 (amplitude), 5 to 16 converter steps.

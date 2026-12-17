@@ -222,6 +222,8 @@ static double width(const int *edge, const char *falling, int high)
     return w > 0 ? w : edge[i] - edge[i - 1];
 }
 
+#define RATE_MAX   1e9                 /* one channel, up to 40K points; half of it with two */
+
 /* what frame() found for the frame that is measured now */
 static struct {
     const int16_t *s;                  /* its samples */
@@ -229,18 +231,24 @@ static struct {
     int sure;                          /* sure: the counts of some seconds are one clock's, not noise */
     int clock;                         /* sure, or the clock it was up to 6 s ago: the counters start anew after a change */
     double count, last;                /* the counter, Hz: 0 = none, or not steady */
+    double rough;                      /* its last value that was not 0, for 3 s: so many edges at least */
 } g_in[2];
 static double g_points, g_rate;        /* points a second; samples a second */
 static int g_sum;                      /* the points are a min/max summary of more samples */
 
-static struct { int n, like; double f, sum, seems; } g_quick[2];    /* quick(): how fast the wave on the screen is, without the counter */
+static struct { int n, like, low; double f, sum, seems, top; } g_quick[2];    /* quick(): how fast the wave on the screen is, without the counter */
 
 static int channel_of(const int16_t *s) { return s == g_in[0].s ? 0 : s == g_in[1].s ? 1 : -1; }
 
 static double counted_of(int ch, const mx_t *m)
 {
-    if (!m || ch < 0 || !(g_in[ch].count > 0)) return 0;
+    if (!m || ch < 0) return 0;
     double f = g_in[ch].count;
+    /* (a signal that the counter sees, but not steadily, for instance with another one on it: a slower record has
+     * it folded all the same, and nobody knows its frequency) */
+    if (!(f > 0) || !g_in[ch].clock)
+        if (!g_sum && g_rate < 0.495 * RATE_MAX && g_in[ch].rough > 0.505 * g_rate && !m->clean) return -1;
+    if (!(f > 0)) return 0;
     /* (a wave whose periods are not alike says nothing against the clock of a moment ago) */
     if (!g_sum) return mx_too_fast(f, g_rate, g_points, g_in[ch].sure || (g_in[ch].clock && !m->steady), m) ? f : 0;
     if (!(m->period > 0)) return 0;
@@ -269,16 +277,15 @@ static int ragged(const int *edge)
 static double frequency(const int *edge)
 {
     double f = counted(edge), got;
-    if (f > 0) return f;
+    if (f != 0) return f;
     const mx_t *m = exact(edge);
     int ch = channel_of(g_f[0].s);
     /* (by the count's samples a period: with edges lost the wave seems to have more) */
     if (m && !m->steady && ch >= 0 && g_in[ch].clock && g_in[ch].count > g_rate / 8) return g_in[ch].count;
     if (!m || ch < 0) return 0;
     got = m->period > 0 ? g_points / m->period : 0;
-    /* (no count to go by, and edges lost next to half the sample rate) */
-    if (!g_in[ch].clock && !g_sum && g_quick[ch].seems > 0.25 * g_rate &&
-        (!m->steady || got > 1.05 * g_quick[ch].seems || got < 0.95 * g_quick[ch].seems)) return g_quick[ch].seems;
+    /* (no count to go by, and edges lost next to half the sample rate; a slower record can have it folded) */
+    if (!g_in[ch].clock && !g_sum && g_rate > 0.495 * RATE_MAX && g_quick[ch].seems > 0.25 * g_rate) return g_quick[ch].seems;
     if (!(got > 0) || !g_in[ch].sure || !(g_in[ch].count > 0)) return 0;
     f = g_in[ch].count;
     /* (a slow edge with noise on it can count more than once) */
@@ -292,7 +299,7 @@ static int m_freq(double *out, const int *edge, const char *falling, unsigned co
     if (!edge || !falling || count < 3) return -2;
     if (!(dt > 0)) return -3;
     double f = frequency(edge);
-    if (!(f > 0) && (g_made || ragged(edge))) return -2;
+    if (f < 0 || (!(f > 0) && (g_made || ragged(edge)))) return -2;
     *out = f > 0 ? f : 1.0 / (period(edge) * dt);
     return 0;
 }
@@ -303,7 +310,7 @@ static int m_period(double *out, const int *edge, const char *falling, unsigned 
     if (!edge || !falling || count < 3) return -2;
     if (!(dt > 0)) return -3;
     double f = frequency(edge);
-    if (!(f > 0) && (g_made || ragged(edge))) return -2;
+    if (f < 0 || (!(f > 0) && (g_made || ragged(edge)))) return -2;
     *out = f > 0 ? 1.0 / f : period(edge) * dt;
     return 0;
 }
@@ -311,7 +318,7 @@ static int m_period(double *out, const int *edge, const char *falling, unsigned 
 static int width_out(double *out, const int *edge, const char *falling, unsigned count, double dt, int high)
 {
     if (!out) return -1;
-    if (!edge || !falling || count < 2 || g_made || counted(edge) > 0) return -2;
+    if (!edge || !falling || count < 2 || g_made || counted(edge) != 0 || ragged(edge)) return -2;
     *out = width(edge, falling, high) * dt;
     return 0;
 }
@@ -329,7 +336,7 @@ static int m_low(double *out, const int *edge, const char *falling, unsigned cou
 static int duty_out(double *out, const int *edge, const char *falling, unsigned count, int high)
 {
     if (!out) return -1;
-    if (!edge || !falling || count < 3 || g_made || counted(edge) > 0) return -2;
+    if (!edge || !falling || count < 3 || g_made || counted(edge) != 0 || ragged(edge)) return -2;
     *out = width(edge, falling, high) / period(edge);
     return 0;
 }
@@ -360,7 +367,7 @@ static int edge_out(double *out, const int *a, const char *af, unsigned an, cons
 {
     unsigned i = 0;
     double whole = 0;
-    if (g_f[0].edge && g_f[1].s == g_f[0].s && (g_made || counted(g_f[0].edge) > 0)) return -5;
+    if (g_f[0].edge && g_f[1].s == g_f[0].s && (g_made || counted(g_f[0].edge) != 0)) return -5;
     if (!(mine(1, e90) && g_f[1].made) && !(mine(2, e10) && g_f[2].made)) {
         while (i < an && af[i] != falling) i++;
         for (unsigned k = 0; i < an && k < bn; k++)
@@ -372,6 +379,10 @@ static int edge_out(double *out, const int *a, const char *af, unsigned an, cons
     /* (phoenix may find the edges at one level and, 4 codes past the other, only some) */
     whole = edge_time(e90, e10, !falling, whole);
     if (!(whole > 0)) return -5;
+    /* (longer than half a fast period, or than a whole one of the counter's: not one edge of this wave) */
+    int ch = channel_of(g_f[1].s);
+    if (ch >= 0 && !g_sum && g_rate > 0.495 * RATE_MAX && whole * g_quick[ch].seems > 0.6 * g_points) return -5;
+    if (ch >= 0 && g_in[ch].clock && whole * g_in[ch].count > g_points) return -5;
     *out = whole * dt;
     return 0;
 }
@@ -403,7 +414,7 @@ static int shoot(double *out, const int16_t *high, const int16_t *low, int after
     if (!high || !low) return -2;
     int amp = g_lv.v.top - g_lv.v.base, falls = g_falls;
     if (amp < 2 * MX_HYST || !g_lv.s) return -3;
-    if (g_f[0].s == g_lv.s && g_f[0].edge && (g_made || counted(g_f[0].edge) > 0)) return -3;
+    if (g_f[0].s == g_lv.s && g_f[0].edge && (g_made || counted(g_f[0].edge) != 0)) return -3;
     if (!g_lv.shot) { mx_shoot(g_lv.s, g_lv.n, &g_lv.v, g_lv.shoot); g_lv.shot = 1; }
     if ((const char *)low - (const char *)high == 12)       /* the wave has one edge only: which? */
         falls = g_lv.shoot[MX_FALL_OVER] >= 0;
@@ -462,7 +473,7 @@ static void two(int a, int b, uint64_t mask, double rate, char *ma, char *mb)
     for (int i = 0; i < 2; i++) {
         int ch = i ? b : a;
         mx_scan(g_wave[ch].s, (int)g_wave[ch].n, g_wave[ch].level, &m[i]);
-        if (counted_of(ch, &m[i]) > 0) return;              /* the wave on the screen is not the signal's */
+        if (counted_of(ch, &m[i]) != 0) return;             /* the wave on the screen is not the signal's */
     }
     for (unsigned k = 0; k < sizeof D / sizeof D[0]; k++)
         for (int i = 0; i < 2 - (a == b); i++) {
@@ -540,7 +551,6 @@ static int g_boxes_ok;                 /* this phoenix's list of boxes is where 
 #define P_TASK     0x98dd58u           /* int: Auto Set, calibration, tests */
 #define P_AUTORANGE 0x9a62f9u          /* u8 */
 #define GATE_HZ    125000000.0
-#define RATE_MAX   1e9                 /* one channel, up to 40K points; half of it with two */
 static const struct { uint32_t at, n, fnv; } NOTE[] = {
     { P_FRAME, 1228, 0x1e25bd23 }, { P_COUNT, 156, 0x5b70f84b }, { P_POINTS, 52, 0x21fd5ce0 },
     { P_SET_GATE, 60, 0xaa8ec765 }, { P_WRITE, 76, 0xae655917 },
@@ -645,8 +655,17 @@ static void quick_second(int ch)
     g_quick[ch].n = g_quick[ch].like = 0;
 }
 
-/* for the trigger's band: how fast the signal is at least */
-HIDDEN double pmeas_count(int ch) { return g_quick[ch].seems > 1.03 * g_in[ch].last ? g_quick[ch].seems : g_in[ch].last; }
+/* For the trigger's band: how fast the signal is at least. The highest of the last seconds: a band that is too wide
+ * makes the count lower, and a lower count would make the band wider still (180 MHz with another signal on it
+ * went from 171 to 96 MHz). Less than half of it for 5 s is another signal */
+HIDDEN double pmeas_count(int ch) { return g_quick[ch].top; }
+static void top_second(int ch)
+{
+    double v = g_quick[ch].seems > g_in[ch].last ? g_quick[ch].seems : g_in[ch].last;
+    if (v >= g_quick[ch].top) g_quick[ch].top = v, g_quick[ch].low = 0;
+    else if (v > g_quick[ch].top / 2) g_quick[ch].low = 0;
+    else if (++g_quick[ch].low >= 5) g_quick[ch].top = v, g_quick[ch].low = 0;
+}
 
 static void envelope_second(int ch)
 {
@@ -663,7 +682,7 @@ HIDDEN void psmooth_frame(char *frame, double rate, double points, int sum);   /
 
 static void count(char *p)
 {
-    static struct { int look, seen, like, hits, same, held, near; double known, shown; } c[2];
+    static struct { int look, seen, like, hits, same, held, near, age; double known, shown; } c[2];
     static double rate;                        /* of the second that ends */
     static unsigned number;                    /* of the note */
     static long at;
@@ -704,6 +723,9 @@ static void count(char *p)
         g_in[i].sure = steady && (c[i].same >= 2 || known);
         if (g_in[i].sure) c[i].known = f;
         g_in[i].last = f;
+        top_second(i);
+        if (f > 0) g_in[i].rough = f, c[i].age = 0;
+        else if (++c[i].age > 3) g_in[i].rough = 0;
         g_in[i].count = steady ? f : 0;
         /* (a new time base starts the counters anew, and the wave would show what is left of the frequency
          * for a second or two, with the other channel's level a few. The old count goes on as not sure: it counts only where the wave is its fold) */
