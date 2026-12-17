@@ -234,6 +234,105 @@ static inline int mx_repeats(const int16_t *s, int n, double period)
     return mx_like(s, n, period) && !mx_like(s, n, period / 2) && !mx_like(s, n, period / 3);
 }
 
+/* sin(pi f) for 0 <= f <= 1 (cos of pi (f - 1/2) by its series: 2e-7 at most) */
+static inline double mx_sinpi(double f)
+{
+    double x = 3.14159265358979 * (f - 0.5), x2 = x * x;
+    return 1 - x2 / 2 * (1 - x2 / 12 * (1 - x2 / 30 * (1 - x2 / 56 * (1 - x2 / 90))));
+}
+
+/* The wave `period` points later, between the samples by a windowed sinc of 12 samples, so that it holds
+ * with 2.5 to 8 points a period too (100 MHz at 500 MSa/s), where a line between two samples is off by up
+ * to a fifth of the height: summed, how far that is from each sample (*apart) and each sample from the mean
+ * (*wide), 1024 a code. Returns how many samples were compared, 0: too few */
+static inline int mx_apart(const int16_t *s, int n, double period, int64_t *apart, int64_t *wide)
+{
+    int k = (int)period, m = n - k - 12;
+    if (m > 1024) m = 1024;                                  /* (enough, and quick: 12k products) */
+    if (!(period >= 2) || m < 24) return 0;
+    double f = period - k, sp = mx_sinpi(f), t[12], all = 0;
+    int32_t tap[12];
+    int64_t sum = 0;
+    for (int j = -5; j <= 6; j++) {
+        double u = j - f, w = u / 6.5;
+        w = (1 - w * w) * (1 - w * w);
+        t[j + 5] = w * (u > -1e-9 && u < 1e-9 ? 1 : (j & 1 ? sp : -sp) / (3.14159265358979 * u));
+        all += t[j + 5];
+    }
+    for (int j = 0; j < 12; j++) tap[j] = (int32_t)(t[j] / all * 1024 + (t[j] < 0 ? -0.5 : 0.5));
+    for (int i = 0; i < n; i++) sum += s[i];
+    int64_t mean = sum * 1024 / n;
+    *apart = *wide = 0;
+    for (int i = 5; i < 5 + m; i++) {
+        int32_t v = 0;
+        for (int j = 0; j < 12; j++) v += tap[j] * s[i + k - 5 + j];
+        int64_t d = v - (int64_t)s[i] * 1024, w = (int64_t)s[i] * 1024 - mean;
+        *apart += d < 0 ? -d : d;
+        *wide += w < 0 ? -w : w;
+    }
+    return m;
+}
+
+/* does the wave repeat after `period` points? Alike then and after twice as long: a wave not in step
+ * drifts away from itself there, unless its frequency is within some 4 % of it (simulated). Not longer:
+ * the scope's sampling clock moves by about a quarter of a ns at 1.48 MHz (docs/KNOWN_ISSUES.md), and a
+ * record of 50 MHz with 100 MHz on it was 0.04 of its height from itself after 20 ns, 0.07 after 40,
+ * 0.14 after 80, 0.26 after 160 and 0.38 after 320 ns, and again 0.13 after 640 */
+static inline int mx_again(const int16_t *s, int n, double period)
+{
+    int64_t a, w;
+    for (int j = 1; j <= 2; j++) {
+        int m = mx_apart(s, n, j * period, &a, &w);
+        if (!m || !(a < w / 5 + m * (int64_t)819)) return 0;            /* (0.8 codes: noise) */
+    }
+    return 1;
+}
+
+/* A wave with a second hump that goes through the counter's level is counted twice (or three times) a
+ * period. Then it is not the same one count later, though it is after two (three). The counter's frequency
+ * is to be divided by the number returned: 1 when the wave repeats with the count, or nothing is sure (also
+ * below 2.5 points a count, where the sinc is not good enough); 0 when it is far from itself one count
+ * later and not the same after two or three either. (4 counts are not three counts' whole periods, so a
+ * wave of three is not taken for one of two) */
+static inline int mx_times(const int16_t *s, int n, double period)
+{
+    int64_t a1, w1;
+    if (!(period >= 2.5) || !mx_apart(s, n, period, &a1, &w1) || a1 < w1 / 2) return 1;    /* (a fifth or less: alike; in between: not sure) */
+    for (int t = 2; t <= 3; t++)
+        if (mx_again(s, n, t * period)) return t;
+    return 0;
+}
+
+/* The period (samples) of a wave that goes up through `level` (1/256 code) t times a period, as
+ * mx_scan() sees it: from the first upward crossing to the last one of its kind, over all the samples,
+ * where the jitter of single ones counts the less, the more periods there are. 0 when the crossings
+ * are not t a period: their distances t apart not all alike, or not near `about` */
+#define MX_EVERY 1024
+static inline double mx_every(const int16_t *s, int n, int32_t level, int t, double about)
+{
+    int32_t c[MX_EVERY];
+    int nc = 0, st = -1, mid = level >> 8, from = 0;
+    for (int i = 0; i < n && nc < MX_EVERY; i++) {
+        int x = s[i], to;
+        if (st != 1 && x > mid + MX_HYST) to = 1;
+        else if (st != 0 && x < mid - MX_HYST) to = 0;
+        else continue;
+        if (st >= 0 && to) {
+            int j = i - 1;
+            while (j > from && s[j] * 256 > level) j--;
+            c[nc++] = mx_at(s, j, level);
+        }
+        st = to;
+        from = i;
+    }
+    if (t < 1 || nc < 2 * t + 1 || !(about > 0)) return 0;
+    int32_t lo = (int32_t)(about * 256 * 0.9), hi = (int32_t)(about * 256 * 1.1);
+    for (int k = 0; k + t < nc; k++)
+        if (c[k + t] - c[k] < lo || c[k + t] - c[k] > hi) return 0;
+    int whole = (nc - 1) / t;
+    return (c[whole * t] - c[0]) / 256.0 / whole;
+}
+
 /* how far the frequency of a wave on the screen can be from its own (a part of
  * it): at 25 MHz and 16 codes, 3 periods of noise and of the scope's clock gave 3 % */
 static inline double mx_spread(double period, int n, int pp)

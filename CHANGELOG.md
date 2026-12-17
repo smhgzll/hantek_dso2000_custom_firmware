@@ -74,6 +74,9 @@ fixes were tried on that scope.
 * **The trigger level's marker** at the left edge was drawn in CH1's yellow also for CH2, and over a channel's marker it hid the
   number: a yellow disc on the blue 2 read as a 1. It is now a ring with T in the colour of its source, and where it meets a channel's
   marker one mark shows both, `2T` ([docs/UI_ARCHITECTURE.md](docs/UI_ARCHITECTURE.md#cards-bars-and-badges-puic)).
+* **50 MHz with a second hump showed 100 MHz** when the trigger's level went through the hump, as the counter counts the hump too.
+  Now 49.7 to 50.2 MHz there, and 50.00 MHz at the level Auto chooses
+  ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#when-the-triggers-level-goes-through-the-hump)).
 
 ### Found
 

@@ -146,6 +146,7 @@ static int back(int *edge, char *falling, uint16_t *count, unsigned max, short t
 static struct { const int *edge; const int16_t *s; unsigned n; int top, base, e0, e1, made; } g_f[3];
 static mx_t g_mx;
 static int g_mx_ok;                    /* g_mx is g_f[0]'s */
+static struct { int ok, t; double period; } g_times;      /* the last mx_times() of g_f[0] */
 static int g_made;                     /* g_f[0]'s edges are made up: see find() */
 static double counted(const int *edge);
 static void note_wave(const int16_t *s, unsigned n, int level);
@@ -156,7 +157,7 @@ static int find(int *edge, char *falling, uint16_t *count, unsigned max, short t
 {
     rest_levels(&top, &base, s, n);
     int rc = pmeas_find_rest(edge, falling, count, max, top, base, part, s, n), k = part > 0.8 ? 1 : part < 0.2 ? 2 : 0;
-    if (k == 0) g_mx_ok = g_made = 0;
+    if (k == 0) g_mx_ok = g_made = g_times.ok = 0;
     g_f[k].edge = rc ? (void *)0 : edge;
     if (rc) return rc;
     g_f[k].s = s; g_f[k].n = n; g_f[k].top = top; g_f[k].base = base; g_f[k].made = 0;
@@ -275,6 +276,9 @@ static int ragged(const int *edge)
 /* FREQ and PERIOD: the counter's also when the wave has the same frequency
  * as well as it can be read (0.3 % below 100 kHz, mx_spread: 1 to 5 % above) and the count is one clock's. It looks at a second, the wave on the
  * screen at some periods: at 10 ns/div they are 140 ns, where 0.5 ns is 0.4 % */
+static int times_of(double p);
+static double divided(double f, int t, double p);
+
 static double frequency(const int *edge)
 {
     double f = counted(edge), got;
@@ -282,7 +286,12 @@ static double frequency(const int *edge)
     const mx_t *m = exact(edge);
     int ch = channel_of(g_f[0].s);
     /* (by the count's samples a period: with edges lost the wave seems to have more) */
-    if (m && !m->steady && ch >= 0 && g_in[ch].clock && g_in[ch].count > g_rate / 8) return g_in[ch].count;
+    /* (and a second hump through the counter's level: the count is a multiple of it) */
+    if (m && !m->steady && ch >= 0 && g_in[ch].clock && g_in[ch].count > g_rate / 8)
+    {
+        int t = times_of(g_points / g_in[ch].count);
+        return t > 1 ? divided(g_in[ch].count, t, g_points / g_in[ch].count) : g_in[ch].count;   /* (0: not sure, the counter as before) */
+    }
     if (!m || ch < 0) return 0;
     if (!g_sum && g_in[ch].twice > 0 && (!m->steady || ragged(edge)) && mx_repeats(g_f[0].s, (int)g_f[0].n, g_points / g_in[ch].twice))
         return g_in[ch].twice;
@@ -293,7 +302,63 @@ static double frequency(const int *edge)
     f = g_in[ch].count;
     /* (a slow edge with noise on it can count more than once) */
     double off = f < 100e3 ? 0.003 : mx_spread(m->period, (int)g_f[0].n, g_f[0].top - g_f[0].base);
-    return got > (1 - off) * f && got < (1 + off) * f ? f : 0;
+    if (!(got > (1 - off) * f && got < (1 + off) * f)) return 0;
+    /* (the edges can be a second hump's, the counter's too: see edge_period()) */
+    int t = times_of(g_points / f);
+    return t > 1 ? divided(f, t, g_points / f) : f;
+}
+
+/* mexact.h mx_times() of this frame's wave and a period of p points, once a frame (FREQ and PERIOD) */
+static int times_of(double p)
+{
+    if (g_sum || !g_f[0].s || !(p >= 2.5)) return 1;
+    if (!g_times.ok || g_times.period != p) {
+        g_times.t = mx_times(g_f[0].s, (int)g_f[0].n, p);
+        g_times.period = p;
+        g_times.ok = 1;
+    }
+    return g_times.t;
+}
+
+/* The period (points) of a wave that repeats after t periods of p points and not after one (times_of()),
+ * or 0: from the crossings of a level that it goes through t times a period or once, the same each period,
+ * over the part that is measured (mexact.h mx_every). The middle first, then nearer its top and its base */
+static double whole_period(int t, double p)
+{
+    static const int PART[] = { 128, 192, 64, 224, 32 };       /* 1/256 of the way from the base to the top */
+    int top = g_f[0].top, base = g_f[0].base;
+    for (int i = 0; i < (int)(sizeof PART / sizeof PART[0]); i++) {
+        int32_t level = base * 256 + (top - base) * PART[i];
+        double v = mx_every(g_f[0].s, (int)g_f[0].n, level, t, t * p);
+        if (!(v > 0)) v = mx_every(g_f[0].s, (int)g_f[0].n, level, 1, t * p);
+        if (v > 0) return v;
+    }
+    return 0;
+}
+
+/* f counted t times a period of the wave: its frequency, or -1 when the samples do not say it. The
+ * counter's f / t when theirs agrees with it (the counter knows it better), else theirs: a counter level
+ * near the top of the hump misses some of them (99.3 to 99.98 MHz for twice 50). Theirs is as good as the
+ * part that is measured is long: within 1e-4 over 4000 points (400 periods of 50 MHz at 500 MSa/s), within
+ * 0.5 % over the 140 ns of the screen at 10 ns/div */
+static double divided(double f, int t, double p)
+{
+    double v = whole_period(t, p);
+    if (!(v > 0)) return -1;
+    double r = g_points / v, d = f / t / r - 1;
+    return d > -1.5e-4 && d < 1.5e-4 ? f / t : r;
+}
+
+/* the edges' period, or 0: a wave with a second hump goes through its middle twice a period, and the edges
+ * have half its period (with some points a period even when they look steady: 4.6 and 5.4 points apart
+ * are within a fifth). When it repeats after two (three) of them and not after one (mexact.h mx_times),
+ * its period is the record's (whole_period()), or there is none */
+static double edge_period(const int *edge)
+{
+    double p = period(edge);
+    if (!exact(edge)) return p;
+    int t = times_of(p);
+    return t < 2 ? p : whole_period(t, p);
 }
 
 static int m_freq(double *out, const int *edge, const char *falling, unsigned count, double dt)
@@ -303,7 +368,9 @@ static int m_freq(double *out, const int *edge, const char *falling, unsigned co
     if (!(dt > 0)) return -3;
     double f = frequency(edge);
     if (f < 0 || (!(f > 0) && (g_made || ragged(edge)))) return -2;
-    *out = f > 0 ? f : 1.0 / (period(edge) * dt);
+    double p = f > 0 ? 0 : edge_period(edge);
+    if (!(f > 0) && !(p > 0)) return -2;
+    *out = f > 0 ? f : 1.0 / (p * dt);
     return 0;
 }
 
@@ -314,7 +381,9 @@ static int m_period(double *out, const int *edge, const char *falling, unsigned 
     if (!(dt > 0)) return -3;
     double f = frequency(edge);
     if (f < 0 || (!(f > 0) && (g_made || ragged(edge)))) return -2;
-    *out = f > 0 ? 1.0 / f : period(edge) * dt;
+    double p = f > 0 ? 0 : edge_period(edge);
+    if (!(f > 0) && !(p > 0)) return -2;
+    *out = f > 0 ? 1.0 / f : p * dt;
     return 0;
 }
 

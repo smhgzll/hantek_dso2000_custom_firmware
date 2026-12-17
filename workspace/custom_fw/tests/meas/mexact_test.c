@@ -383,6 +383,78 @@ int main(void)
         chk("two signals in one repeat", mixed, 0, 0);
         chk("bursts repeat with their mean rate", odd, 0, 0);
     }
+    /* 2.5 to 8 points a period (100 MHz at 500 MSa/s): the counter's frequency is divided only for a wave that
+     * repeats after two or three counts and not after one. Seen on the scope: CH2 with 50 MHz and a hump of
+     * the 100 MHz on CH1, its level through the hump, counted 100 MHz */
+    {
+        static int16_t q[4000];
+        int alone = 0, two = 0, three = 0, mixed = 0, small = 0, tries = 0;
+        for (int r = 0; r < 3000; r++) {
+            int n = r & 1 ? 4000 : 1000;
+            double per = 2.5 + (rand() % 5500) / 1000.0, amp = 8 + rand() % 60, ph = rand() / (double)RAND_MAX,
+                   p2 = rand() / (double)RAND_MAX, nz = 0.3 + (rand() % 10) / 10.0;
+            for (int i = 0; i < n; i++) q[i] = (int16_t)lrint(amp * sin(2 * M_PI * (i / per + ph)) + noise(nz));
+            alone += mx_times(q, n, per) != 1;              /* a sine: the count is right */
+            for (int i = 0; i < n; i++)                     /* a sine of half the count's frequency, with a hump of it */
+                q[i] = (int16_t)lrint(amp * (sin(2 * M_PI * (i / (2 * per) + ph)) + 0.9 * sin(2 * M_PI * (i / per + p2))) + noise(nz));
+            two += mx_times(q, n, per) != 2;
+            for (int i = 0; i < n; i++)                     /* a third, with a hump of three times its frequency */
+                q[i] = (int16_t)lrint(amp * (sin(2 * M_PI * (i / (3 * per) + ph)) + 0.8 * sin(2 * M_PI * (i / per + p2))) + noise(nz));
+            if (3 * per * 3 + 40 < n) { tries++; three += mx_times(q, n, per) != 3; }
+            double g = 1.3 + (rand() % 1000) / 1000.0;     /* two signals not in step (4 % at least): never a division */
+            if (fabs(g - 2) < 0.08 || fabs(g - 1.5) < 0.06) g += 0.16;     /* (with 3/2 the wave repeats after three) */
+            for (int i = 0; i < n; i++)
+                q[i] = (int16_t)lrint(amp * (sin(2 * M_PI * (i / per + ph)) + sin(2 * M_PI * (i / (per * g) + p2))) + noise(nz));
+            int tm = mx_times(q, n, per);
+            mixed += tm == 2 || tm == 3;
+            if (tm == 2 || tm == 3) printf("  (divided by %d: %d points, a count of %.3f points, the other %.4f times as slow)\n", tm, n, per, g);
+            for (int i = 0; i < n; i++)                     /* a little of the slower one only: the count is right */
+                q[i] = (int16_t)lrint(amp * (sin(2 * M_PI * (i / per + ph)) + 0.15 * sin(2 * M_PI * (i / (2 * per) + p2))) + noise(nz));
+            small += mx_times(q, n, per) != 1;
+        }
+        chk("2.5-8 points a period, a sine: count kept", alone, 0, 0);
+        chk("a hump of twice the frequency: count / 2", two, 0, 0);
+        chk("a hump of three times the frequency: count / 3", three, 0, 0);
+        chk("two signals not in step: no division", mixed, 0, 0);
+        chk("a little of half the frequency: count kept", small, 0, 0);
+        chk("cases with room for three periods", tries > 1000, 1, 0);
+        int k[3] = { 0, 0, 0 };                             /* the record from the scope, as it was: 10 points a period */
+        for (int i = 0; i < 4000; i++)
+            q[i] = (int16_t)lrint(-5 + 22 * sin(2 * M_PI * (i / 10.0 + 0.1)) + 12 * sin(2 * M_PI * (i / 5.0 + 0.3)) + noise(0.7));
+        k[0] = mx_times(q, 4000, 5.0); k[1] = mx_times(q, 4000, 5.0 * 1.000004); k[2] = mx_times(q, 4000, 4.99998);
+        chk("50 MHz with a 100 MHz hump at 500 MSa/s: count / 2", k[0] * 100 + k[1] * 10 + k[2], 222, 0);
+        /* the edges have half its period (0.3 % off): every second crossing gives the whole one. Made
+         * like a record of the scope: 43 codes of 50 MHz, 37 of 100 MHz, 8 of 150 MHz */
+        int wrong = 0, got = 0, single = 0, twos = 0;
+        for (int r = 0; r < 2000; r++) {
+            double per = 5 + (rand() % 11000) / 1000.0, a = 15 + rand() % 50, ph = rand() / (double)RAND_MAX;
+            double p2 = rand() / (double)RAND_MAX, p3 = rand() / (double)RAND_MAX, b = a * (0.7 + (rand() % 30) / 100.0);
+            int top = -32768, base = 32767, ups = 0, st = -1;
+            for (int i = 0; i < 4000; i++) {
+                q[i] = (int16_t)lrint(a * sin(2 * M_PI * (i / per + ph)) + b * sin(2 * M_PI * (2 * i / per + p2))
+                                      + 0.19 * a * sin(2 * M_PI * (3 * i / per + p3)) + noise(0.6));
+                top = q[i] > top ? q[i] : top;
+                base = q[i] < base ? q[i] : base;
+            }
+            int mid = (top + base) / 2;
+            for (int i = 0; i < 4000; i++) {                /* how often it goes up through the middle, as mx_scan() */
+                int to = st != 1 && q[i] > mid + MX_HYST ? 1 : st != 0 && q[i] < mid - MX_HYST ? 0 : -1;
+                if (to < 0) continue;
+                ups += st >= 0 && to;
+                st = to;
+            }
+            double v = mx_every(q, 4000, (top + base) * 128, 2, per * (0.97 + (rand() % 60) / 1000.0));
+            double x = ups / (4000 / per);
+            twos += fabs(x - 2) < 0.01;
+            got += fabs(x - 2) < 0.01 && v > 0;
+            single += x < 1.25 && v > 0;
+            wrong += v > 0 && fabs(v / per - 1) > 0.001;
+        }
+        chk("a hump: every second crossing, right to 0.1 % or none", wrong, 0, 0);
+        printf("  (%d of %d waves through the middle twice a period: their period from every second crossing)\n", got, twos);
+        chk("a hump: found in most that go through the middle twice", got > twos / 2 && twos > 50, 1, 0);
+        chk("a hump: none when it goes through once", single, 0, 0);
+    }
     printf("%d checks, %d wrong\n", checks, bad);
     return bad != 0;
 }

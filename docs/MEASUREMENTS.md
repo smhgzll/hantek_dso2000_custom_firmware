@@ -291,6 +291,32 @@ A wave with a second hump in each period goes through its middle twice, and its 
 periods are not alike, the wave is compared with itself one period of the counter later. When it is the same then, and not after a half or a third of it, FREQ and PERIOD are
 the counter's: 50.00 MHz. Widths and + DUTY stay `*****` for fast waves.
 
+#### When the trigger's level goes through the hump
+
+Then the counter counts the hump too: twice a period, or nearly, as it misses some when the level is near the hump's top. On 2026-12-18,
+with 100 MHz on CH1 and 50 MHz on CH2 (with the 100 MHz on it), CH2 at 2 V/div and its trigger level at 1.2 V, FREQ showed 100.00 MHz
+for CH2, and 99.7 to 100.3 MHz when the counter's count was not steady and the edges were used.
+
+Now the wave is compared with itself one count later. With 5 points a period (100 MHz at 500 MSa/s) a straight line between two
+samples is up to a fifth of the height off, so a windowed sinc of 12 samples gives the points between them (`mx_apart` in
+`mexact.h`). When the wave is far from itself one count later (half of its mean distance from its middle or more) and alike after two
+and four counts (a fifth or less), it was counted twice a period; after three and six, three times. In the record above it was 1.50 of
+that distance from itself after one count, 0.04 after two and 0.07 after four. Its period is then taken from the crossings of a level
+that it goes through the same way in every period (the middle, then nearer its top or its base), over the part that is measured, and
+the counter's half is kept when the two agree within 1.5 in 10,000. Edges that look steady are checked too: with few points a period
+4.6 and 5.4 points apart are within the fifth that `mexact.h` allows.
+
+The part that is measured is the screen's: at 10 ns/div 140 ns, 7 periods of 50 MHz, so that period is good to some 0.5 %. CH2 read
+49.73 to 50.19 MHz at 1.2 and 0.4 V, now and then `*****`, and 50.00 MHz at 5 V/div and at the level that Auto chooses, which stays
+clear of the hump. Over a whole record of 4000 points (400 periods) the crossings gave 49.9995 to 50.0048 MHz.
+
+Not longer than four counts: the scope's sampling clock moves by about a quarter of a ns at 1.48 MHz
+([KNOWN_ISSUES.md](KNOWN_ISSUES.md#what-the-hardware-does)), and the record was 0.14 of the distance from itself after 80 ns, 0.38
+after 320 ns and 0.13 after 640 ns. Simulated (`tests/meas/mexact_test.c`, and 60,000 more made-up waves): sines of 2.5 to 8 points a
+period are never divided, waves with a hump of twice or three times their frequency always; a second signal that is not in step is
+not taken for a hump when its frequency is 4 % or more away from a half (or two thirds) of the counted one. Nearer than that it can be.
+Below 2.5 points a count (above 0.4 of the sample rate) nothing is divided.
+
 ### 260 MHz on a real scope
 
 From the same source and probes (2026-12-17); in the record it is 0.06 to 0.11 V high on CH1 and 0.04 to 0.07 V on CH2 (amplitude), 5 to 16 converter steps.
