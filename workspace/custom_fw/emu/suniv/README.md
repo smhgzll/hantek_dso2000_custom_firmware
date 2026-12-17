@@ -454,6 +454,8 @@ amplitude `sine-mv` (1.5 V), on CH2 a square between 0 V and `square-mv` (2 V), 
   series circuit generator → silicon diode → resistor → ground: the diode is
   Is(e^(Vd/Vt) − 1) with Is = 1e-14 A, n = 1, Vt = 25.85 mV (about 0.655 V at 1 mA and 0.714 V
   at 10 mA), solved by Newton's method for each sample. CH1 is the generator (sine or table).
+* (The real counters stand at 0 until W 0x24 is written, and count at each channel's own level in W 0x13 to
+  W 0x16; these always count.)
 * Frequency counters: R 0x04 (CH1) and R 0x06 (CH2), read as one 32-bit value each, give
   the test signal's periods in the gate of W 0x24 (8 ns cycles; phoenix sets 1 s, so Hz, and
   10 ms in Auto Set), and R 0x20 and R 0x23 (48 bits) its period in 8 ns cycles, when it is

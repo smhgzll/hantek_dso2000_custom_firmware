@@ -93,6 +93,49 @@ int main(void)
     chk("one edge: no period", m.period + m.high + m.low, 0, 0);
     chk("one edge of one sample", mx_edge(s, N, -40 * 256, 40 * 256), 0.8, 0.01);
     chk("one edge up: none down", mx_edge(s, N, 40 * 256, -40 * 256), 0, 0);
+    /* what a fast signal looks like at a slow rate */
+    chk("449 MHz at 500 MSa/s", mx_fold(449e6, 500e6), 51e6, 1);
+    chk("10.007 MHz at 5 MSa/s", mx_fold(10.007e6, 5e6), 7000, 1);
+    chk("50 MHz at 25 MSa/s", mx_fold(50e6, 25e6), 0, 1);
+    chk("49.99886 MHz at 25 MSa/s", mx_fold(49.99886e6, 25e6), 1140, 1);
+    chk("10 MHz at 25 MSa/s", mx_fold(10e6, 25e6), 10e6, 1);
+    chk("the same wave", mx_folds(449e6, 500e6, 50.9e6), 1, 0);
+    chk("another wave", mx_folds(449e6, 500e6, 40e6), 0, 0);
+    /* a crystal's counts, and noise: the number of crossings in a second spreads by its root */
+    chk("one clock", mx_same_clock(49998860, 49998301), 1, 0);
+    chk("one slow clock", mx_same_clock(1000, 1001), 1, 0);
+    chk("nothing counted", mx_same_clock(0, 0), 0, 0);
+    srand(7);
+    int passed = 0;
+    for (int i = 0; i < 20000; i++) {
+        double f = 1e5 * pow(2000, rand() / (double)RAND_MAX), z[2];        /* 100 kHz to 200 MHz */
+        for (int k = 0; k < 2; k++) { z[k] = 0; for (int j = 0; j < 12; j++) z[k] += rand() / (double)RAND_MAX - 0.5; }
+        passed += mx_same_clock(f + z[0] * sqrt(f), f + z[1] * sqrt(f));
+    }
+    chk("noise that looks like a clock, of 20000 pairs", passed, 0, 1600);   /* twice in a row: under 1 % */
+    /* the counter against the wave: 50 MHz at 25 MSa/s is a line, at 500 kSa/s a wave of 1.11 kHz with
+     * ragged edges (the signal's own jitter of 0.5 ns is 9 degrees), at 450 MSa/s a clean one of 50 MHz */
+    for (int i = 0; i < N; i++) s[i] = 40 + (rand() & 1);
+    mx_scan(s, N, 40 * 256 + 128, &m);
+    chk("a line and a sure count", mx_too_fast(49.99889e6, 25e6, 25e6, 1, &m), 1, 0);
+    chk("a line and a count that moves", mx_too_fast(49.99889e6, 25e6, 25e6, 0, &m), 0, 0);
+    int ragged = 0;
+    for (int i = 0; i < N; i++) {
+        double t = i / 500e3 + 0.5e-9 * (rand() / (double)RAND_MAX - 0.5) * 2;
+        s[i] = (int16_t)(sin(6.283185307179586 * fmod(49.99889e6 * t, 1)) > 0 ? 50 : -50);
+    }
+    mx_scan(s, N, 0, &m);
+    ragged = m.period > 0 && !mx_folds(49.99889e6, 500e3, 500e3 / m.period);
+    chk("ragged edges: not the folded frequency", ragged, 1, 0);
+    chk("ragged edges and a sure count", mx_too_fast(49.99889e6, 500e3, 500e3, 1, &m), 1, 0);
+    chk("ragged edges, a count that moves", mx_too_fast(49.99889e6, 500e3, 500e3, 0, &m), 0, 0);
+    for (int i = 0; i < N; i++) s[i] = (int16_t)(50 * sin(6.283185307179586 * i / 80));
+    mx_scan(s, N, 0, &m);
+    chk("clean", m.clean, 1, 0);
+    chk("a clean wave of another frequency", mx_too_fast(330e3, 500e3, 500e3, 1, &m), 0, 0);
+    chk("a clean wave that the count folds to", mx_too_fast(506250, 500e3, 500e3, 0, &m), 1, 0);
+    chk("a count that the rate can show", mx_too_fast(6250, 500e3, 500e3, 1, &m), 0, 0);
+    chk("no rate", mx_too_fast(6250, 0, 0, 1, &m), 0, 0);
     printf("%d checks, %d wrong\n", checks, bad);
     return bad != 0;
 }

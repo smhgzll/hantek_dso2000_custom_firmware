@@ -496,7 +496,7 @@ The capture loop itself (start, poll, read, pacing) is described in
 |---|---|---|---|---|
 | R 0x00 | 64 | 8 bytes, stored with every record as 8 samples (byte − 0x80) | `0xb7bf0` | code |
 | R 0x00 | | the 8 samples around the trigger; the signal crosses the level between the 4th and the 5th. phoenix uses them to place the trace between two samples ([TRIGGER.md](TRIGGER.md#horizontal-jitter)) | `0x5655c` | code, real scope |
-| R 0x04, R 0x06 | 32 | frequency counters of CH1, CH2: periods in the gate of W 0x24 (R 0x08, R 0x0a for CH3, CH4). With phoenix's usual gate of 1 s the value is in Hz | `0xbfa10`: `:MEASure:CHANnel<n>:FREQ?`, the on-screen counter, the DVM. Auto Set (`0x7afc8`, whose log names it `autoset_timebase_do`) sets a gate of 10 ms and multiplies by 100; below 20 counts (2 kHz) it takes the period (R 0x20) instead; it calls a value of 0 or above 249 999 999 an error | code; the gate inferred from the × 100 |
+| R 0x04, R 0x06 | 32 | frequency counters of CH1, CH2: periods in the gate of W 0x24 (R 0x08, R 0x0a for CH3, CH4). With phoenix's usual gate of 1 s the value is in Hz. They stand at 0 until W 0x24 has been written, and each counts the crossings of its own channel's level and band in W 0x13 to W 0x16, also when the trigger uses the other channel (real scope) | `0xbfa10`: `:MEASure:CHANnel<n>:FREQ?`, the on-screen counter, the DVM. Auto Set (`0x7afc8`, whose log names it `autoset_timebase_do`) sets a gate of 10 ms and multiplies by 100; below 20 counts (2 kHz) it takes the period (R 0x20) instead; it calls a value of 0 or above 249 999 999 an error | code; the gate inferred from the × 100 |
 | R 0x05, R 0x07 | 32 | the value of `:MEASure:COUNter?` for CH1, CH2 (R 0x09, R 0x0b for CH3, CH4) | `0xbfaac` | code |
 | R 0x08, R 0x09 | 16 | CH1, CH2 extremes: maximum in the high byte, minimum in the low byte | `0xb79a8`: Trigger → Edge → 50%, Auto Set, the generator's self test | code |
 | R 0x0a | 16 | FPGA version (see [Versions](#versions)); in the bitstream 0x3209, with bit 15 read from pin 72 | `0xc0040` | code; bits simulated |
@@ -567,7 +567,7 @@ All are written by `dso_acq_control` (`0xb61f8`) unless another function is name
 | W 0x1f | 13-15 | decode source (`0xbeaf4`) and decode polarity (bits 14-15, `0xbeb08`) | code |
 | W 0x0a | 32 bits | holdoff in cycles, minus 1 (`0xbdbfc`) | code |
 | W 0x13, W 0x14 | 16 each | CH1 level (`0xbe6fc`): with L = level + 0x80 and hysteresis h, W 0x13 = (L − h) + L × 256 and W 0x14 = L + (L + h) × 256, each byte limited to 0..255 | code |
-| W 0x15, W 0x16 | 16 each | the same for CH2 | code |
+| W 0x15, W 0x16 | 16 each | the same for CH2. On an inverted channel the FPGA's codes are the screen's, negated | code, real scope |
 | W 0x13 to W 0x16 | | h comes from a table at `0xc9d3c` by the channel's volts/div step: 25, 23, 25, 15, 15, 15, 15, 7, 15 codes for steps 0 to 8, and 7 above, when the level is written; Auto Set writes 10 (or 25). A later V/div change does not write it again (emulator; [TRIGGER.md](TRIGGER.md#the-hysteresis)) | code |
 | W 0x13 to W 0x16 | | the two-level setter (`0xbdcb8`, used by the window trigger and other two-level types) takes levels A and B: W 0x14 = A + (A + h) × 256 and W 0x13 = (B − h) + B × 256 | code |
 | W 0x13 to W 0x16 | | A is the upper level and B the lower one | inferred |
@@ -656,7 +656,7 @@ phoenix waits 5 ms after each gain change (code).
 | W 0x44, W 0x46, W 0x48, W 0x4a | 32 bits each, CH1 to CH4: an offset term, gain × offset correction, stored as a 25-bit two's complement number |
 | W 0x7b, W 0x7c | the CH1, CH2 gain calibration factor of the current V/div step ([CALIBRATION.md](CALIBRATION.md#how-the-gains-are-applied)): 0x8000 when the step has none, 0x400 at V/div index 2 (`0xba908`); phoenix writes the same value to W 0x40 and W 0x41 (`0xbb7ec`); also set by `:PRIVate:TEST:CH<n>_FACTOR` (`0xbbafc`, `0xbbb0c`). The FPGA sends bits 15-7 to the ADC as the full-scale adjust of the converters that sample that channel: 0x8000 is the ADC's default, 700 mV full scale, 0 its minimum (560 mV), 0xFF80 its maximum (840 mV) ([What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc); decoded bitstream and the ADC08D500 data sheet). The amplitude calibration's factors span exactly that range ([below](#the-gain-calibration-is-the-adcs-full-scale)) |
 | W 0x3f | 0x8000 when the DVM starts (`0x6d514`); calibration and test routines write other values (`0xb7cd8`, 15 callers); meaning unknown |
-| W 0x24, 32 bits | the gate of the frequency counters (R 0x04, R 0x06) in 8 ns cycles: 1000 ms → 125 000 000 in normal use, 10 ms during Auto Set (`0xbf9a0`, `0x7a82c`) |
+| W 0x24, 32 bits | the gate of the frequency counters (R 0x04, R 0x06) in 8 ns cycles: 1000 ms → 125 000 000 in normal use, 10 ms during Auto Set (`0xbf9a0`, `0x7a82c`). Not written at phoenix's start, only by the DVM and Auto Set; until then the counters do not count (real scope). dsomod writes 1000 ms |
 | W 0x1b | 0 when the DVM starts (`0xbf9dc`); meaning unknown |
 
 ### Signal generator (DDS)

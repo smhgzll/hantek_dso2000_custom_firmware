@@ -353,7 +353,19 @@ same rate and in step with it, so about twice as much. Where its other half come
 known. CPU load, the display's backlight and another setting of the generator (50.008 and 50.000 MHz) change nothing.
 
 Firmware cannot take this away. It shows at 10 ns/div and faster: ±0.26 ns is a little more
-than one pixel at 10 ns/div.
+than one pixel at 10 ns/div. At the trigger itself the edge stands still to 0.01 ns, on CH1 and CH2,
+on rising and falling edges, and at 500 MSa/s and 1 GSa/s.
+
+**Average makes it smaller.** How far the trace moves on the screen from one picture to the next (50 MHz,
+10 ns/div, 100 mV/div, the same scope, 30 pictures each; pixels rms, CH1 and CH2):
+
+| Acquire | Flat parts | Steep edges |
+|---|---|---|
+| Normal | 1.5, 2.0 | 3.5, 3.4 |
+| Average 4 | 1.0, 1.3 | 2.0, 2.0 |
+| Average 16 | 0.6, 0.8 | 1.0, 1.1 |
+
+The flat parts move by noise: one step of the 8-bit converter is two pixels high.
 
 #### Measuring it: `dsomod segments jitter`
 

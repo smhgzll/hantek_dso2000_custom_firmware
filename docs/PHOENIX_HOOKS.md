@@ -432,6 +432,15 @@ item, with the time between two points.
   scaled by the gate of W 0x24/0x25 that phoenix set last). With the sample rate and the
   point rate (doubles at `0x98dd40` and `0x98dd48`; `0x98dd50` in sweep 1) it knows whether
   the points can have the counted frequency.
+* phoenix asks for a frequency only when there are three crossings. When the points are too few for
+  the counted signal and show a line, `find()` hands it three made-up ones, so that FREQ is
+  asked for; every item but FREQ and PERIOD then has no value.
+* `counters()` runs once a second in the GUI thread. It writes the counters' gate through phoenix's `0xbf9a0`
+  when W 0x24 was never written, and the level of a channel that is not the trigger's source through `0xbf6a8`
+  ([why](STOCK_ISSUES.md#the-frequency-counter-of-the-other-channel)). `0xbe6fc`, phoenix's function for a
+  level, would make the channel the source as well. It reads what was written last from phoenix's
+  copy of the registers (`0x9bffac` + 2 × register) and does nothing while Auto Set, a calibration, a
+  test or AutoRange runs.
 
 ## Calls into phoenix (menuext.c)
 
@@ -521,8 +530,8 @@ hooks (/tmp/dsomod-report.hooks):
 | `arb` | first frame | `ACHECK[]`: `DAC16:BIN`'s handler and buffer | `stock`: lines with `DAC16:BIN` are refused |
 | `record` | first frame | `RCHECK[]`: `DATA:ALL?`'s place in a record, phoenix's own cleanup and the functions it calls | `stock`: a record read that was cut off leaves the scope in STOP until the next read ends, and a setting changed during a read can leave a wrong sample rate |
 | `meas_exact` | first frame | the FNV-1a hashes of phoenix's crossing finder and its 8 time measurements ([above](#time-measurements-and-the-counter-pmeasc)) | `stock`: phoenix's own results, in steps of one sample |
-| `alias_note` | first frame | the FNV-1a hashes of phoenix's functions for a frame, the counter and the memory depth | `stock`: the counter is not read, so a too slow sample rate gives a wrong frequency without a note |
-| `smooth` | first frame | the same three functions as `alias_note` | `off`: Smooth, Level and Spikes change nothing |
+| `alias_note` | first frame | the FNV-1a hashes of phoenix's functions for a frame, the counter, its gate, an FPGA register and the memory depth | `stock`: the counter is not read, so a too slow sample rate gives a wrong frequency without a note |
+| `smooth` | first frame | the same functions as `alias_note` | `off`: Smooth, Level and Spikes change nothing |
 | `place` | first frame | the FNV-1a hashes of phoenix's level finder and its average; libanolis's table of weights `Sa_l`, `Sa_r` | `stock`: the trace is placed phoenix's way, with libanolis's weights |
 | `pace` | first frame | the code around phoenix's two waits; the FNV-1a hash of its frame queue's put | `stock`: phoenix's own rhythm |
 | `cover` | first frame | the FNV-1a hashes of the two measurement functions and of the one that sets their texts | `partly`: no drawing under a covering screen, but measurements go on |

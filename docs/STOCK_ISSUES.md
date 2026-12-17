@@ -41,6 +41,7 @@ The DSO2C10, 2C15, 2D10 and 2D15 run the same software; the D models add the gen
 | Acquire | Average at fast time bases shakes more than Normal and flattens fast edges | yes (real scope) | each record is placed before it is averaged ([TRIGGER.md](TRIGGER.md#between-the-samples-dsomod)) |
 | Measure | a measurement shows `*****` after `:MEASure:ADISplay OFF` | yes (real scope) | the items on the screen are worked out again ([below](#a-measurement-shows--over-scpi)) |
 | Measure | all measurements are gone | a second press of the Measure key switches them off without a word (code, real scope) | the same, with a message |
+| Measure | the frequency counter of the channel that is not the trigger's source shows 0 or too little | yes (real scope) | its level follows its wave ([below](#the-frequency-counter-of-the-other-channel)) |
 | Decode | the memory depth drops to 4K | yes (emulator) | research: decode the whole record |
 | Generator | uploaded waveforms are lost at power-off | kept in files (emulator) | `Arb Slot` menu, web Arb editor |
 | Files | the file browser reaches the whole system | no (code) | — |
@@ -163,6 +164,28 @@ channel that is not Measure → Source show `*****` although there is a signal. 
 the items in a list for each channel; the command clears the list and does not put back what
 the boxes need (code). Asking for the item over SCPI or choosing it again brings it back. **dsomod**
 puts the items of the boxes back on the list once a second.
+
+### The frequency counter of the other channel
+
+Seen on a real scope (2026-12-17) with the same 50 MHz signal on both channels:
+`:MEASure:CHANnel<n>:FREQ?`, which reads the FPGA's counters, answered 0 for both. After Auto, CH1
+was right and CH2 still 0; after CH2 had been the trigger's source once, both were right; and when
+CH2's trace was then moved by one division, its counter read 49.98 MHz.
+
+* The counters do nothing until their gate time is written. phoenix does that only in Auto Set and when
+  the DVM is switched on (code).
+* Each counter counts the crossings of its own channel's trigger level. phoenix writes only the level
+  of the trigger's source (code), so the other channel is counted at the level of the last time it was
+  the source, wherever its signal is now.
+
+The DVM reads the same counters (code), so its frequency of the other channel can be wrong in the same way
+(inferred). **dsomod** writes the gate if phoenix has not, and once a second looks whether the other channel's
+level is inside its wave; if not, it writes the middle. The trigger does not use that level, and phoenix
+writes its own when the source or the type changes. On the trigger types that look at two channels
+(Pattern, SPI, I2C) and the serial ones it does not touch the levels.
+
+Over SCPI, `:TRIGger:EDGe:LEVel` on an **inverted** channel sets a level on the wrong side (real scope,
+2026-12-17): phoenix turns the sign for the knob but not for the command (code). dsomod leaves that as it is.
 
 ### Other reports
 

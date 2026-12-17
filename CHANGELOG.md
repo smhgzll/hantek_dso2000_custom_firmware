@@ -18,6 +18,12 @@ fixes were tried on that scope.
   a 50 MHz signal a flat line without a frequency, on one channel only. The note in the corner now also
   says when a filter cuts the signal
   ([docs/SMOOTHING.md](docs/SMOOTHING.md#a-filter-that-takes-the-signal-away)).
+* **The frequency is right at every time base, on both channels.** With 50 MHz, 10 µs/div and slower
+  showed values such as 10.85 kHz, and no note. The FPGA's frequency counters, which should have corrected that, did not run on a
+  real scope: Hantek's software starts them only with the DVM or Auto, and counts the channel that is not
+  the trigger's source at an old level, so `:MEASure:CHANnel2:FREQ?` answered 0. Both counters now run all the time
+  ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#what-was-wrong-on-a-real-scope)).
+* **FREQ stands still** at fast time bases: the last digits come from the counter, which looks at a whole second.
 * **The time in the status bar** stood still for minutes (since 0.12.0).
 * **Measurement boxes** no longer show `*****` after `:MEASure:ADISplay OFF`, and the Measure key says when it
   switches all measurements off ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#when-nothing-is-measured)).

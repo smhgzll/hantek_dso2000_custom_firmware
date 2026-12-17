@@ -30,15 +30,15 @@
  * of both inputs at its full rate all the time (R 0x04, R 0x06: phoenix's
  * on-screen counter), so frame() reads that once a second, and FREQ and PERIOD
  * are the counter's when the wave cannot have them: when it has the very
- * frequency that the counted one folds to, or when a summary has less than
+ * frequency that the counted one folds to, when the count is too fast for the
+ * points and steady as a clock (mx_too_fast), or when a summary has less than
  * 8 points a period and the counter says otherwise. The widths, duty cycles
  * and edge times then have no value: they would be those of a wave that does
  * not exist.
  *
- * The alias note: in the first of the two cases the wave on the screen is
+ * The alias note: in the first two of these cases the wave on the screen is
  * wrong as well, not only coarse, and a note on the screen says so, after
- * three seconds in a row. A count of noise does not pass that test. A signal
- * that folds to less than one period on the screen cannot be told.
+ * three seconds in a row. A count of noise does not pass that test.
  */
 #define _GNU_SOURCE
 #include <fcntl.h>
@@ -80,15 +80,33 @@ __asm__(".text\n.arm\n.align 2\n.hidden pmeas_find_rest\n.global pmeas_find_rest
 static struct { const int *edge; const int16_t *s; unsigned n; int top, base, e0, e1; } g_f[3];
 static mx_t g_mx;
 static int g_mx_ok;                    /* g_mx is g_f[0]'s */
+static int g_made;                     /* g_f[0]'s edges are made up: see find() */
+static double counted(const int *edge);
 
 static int find(int *edge, char *falling, uint16_t *count, unsigned max, short top, short base, double part, const int16_t *s, unsigned n)
 {
     int rc = pmeas_find_rest(edge, falling, count, max, top, base, part, s, n), k = part > 0.8 ? 1 : part < 0.2 ? 2 : 0;
-    if (k == 0) g_mx_ok = 0;
+    if (k == 0) g_mx_ok = g_made = 0;
     g_f[k].edge = rc ? (void *)0 : edge;
     if (rc) return rc;
     g_f[k].s = s; g_f[k].n = n; g_f[k].top = top; g_f[k].base = base;
     g_f[k].e0 = edge[0]; g_f[k].e1 = edge[1];
+    /* phoenix asks for a frequency only when there are three crossings. A
+     * signal that the sample rate folds to a line has none: it gets three, so
+     * that the counter is asked */
+    if (k == 0 && *count < 3 && max >= 3 && n >= 16) {
+        int was[3] = { edge[0], edge[1], edge[2] };
+        for (int i = 0; i < 3; i++) edge[i] = (int)(n - 1) * i / 2;
+        g_f[0].e0 = edge[0]; g_f[0].e1 = edge[1];
+        if (counted(edge) > 0) {
+            for (int i = 0; i < 3; i++) falling[i] = i & 1;
+            *count = 3;
+            g_made = 1;
+        } else {
+            for (int i = 0; i < 3; i++) edge[i] = was[i];
+            g_f[0].e0 = was[0]; g_f[0].e1 = was[1];
+        }
+    }
     return 0;
 }
 
@@ -127,29 +145,42 @@ static double width(const int *edge, const char *falling, int high)
 }
 
 /* what frame() found for the frame that is measured now */
-static struct { const int16_t *s; double count, last; } g_in[2];   /* its samples; the counter, Hz: 0 = none, or not steady */
+static struct {
+    const int16_t *s;                  /* its samples */
+    int sure;                          /* sure: the counts of some seconds are one clock's, not noise */
+    double count, last;                /* the counter, Hz: 0 = none, or not steady */
+} g_in[2];
 static double g_points, g_rate;        /* points a second; samples a second */
 static int g_sum;                      /* the points are a min/max summary of more samples */
 
-/* does a wave of f Hz look like one of got Hz at this sample rate? */
-static int folds(double f, double rate, double got)
-{
-    double r = f / rate, d;
-    r -= (double)(long)(r + 0.5);
-    d = (r < 0 ? -r : r) * rate;
-    r = got - d;
-    return (r < 0 ? -r : r) <= 0.002 * rate + 0.01 * d;
-}
+static int channel_of(const int16_t *s) { return s == g_in[0].s ? 0 : s == g_in[1].s ? 1 : -1; }
 
 /* the counter's frequency when the points cannot have the signal's, or 0 */
 static double counted(const int *edge)
 {
     const mx_t *m = exact(edge);
-    int ch = g_f[0].s == g_in[0].s ? 0 : g_f[0].s == g_in[1].s ? 1 : -1;
-    if (!m || !(m->period > 0) || ch < 0 || !(g_in[ch].count > 0)) return 0;
-    double f = g_in[ch].count, got = g_points / m->period;
-    if (g_sum) return m->period < 8 && f > 0.45 * got && (f < 0.97 * got || f > 1.03 * got) ? f : 0;
-    return f > 0.505 * g_rate && folds(f, g_rate, got) ? f : 0;
+    int ch = channel_of(g_f[0].s);
+    if (!m || ch < 0 || !(g_in[ch].count > 0)) return 0;
+    double f = g_in[ch].count;
+    if (!g_sum) return mx_too_fast(f, g_rate, g_points, g_in[ch].sure, m) ? f : 0;
+    if (!(m->period > 0)) return 0;
+    double got = g_points / m->period;
+    return m->period < 8 && f > 0.45 * got && (f < 0.97 * got || f > 1.03 * got) ? f : 0;
+}
+
+/* FREQ and PERIOD: the counter's also when the wave has the same frequency
+ * within 1 % and the count is one clock's. It looks at a second, the wave on the
+ * screen at some periods: at 10 ns/div they are 140 ns, where 0.5 ns is 0.4 % */
+static double frequency(const int *edge)
+{
+    double f = counted(edge), got;
+    if (f > 0) return f;
+    const mx_t *m = exact(edge);
+    int ch = channel_of(g_f[0].s);
+    if (!m || !(m->period > 0) || ch < 0 || !g_in[ch].sure || !(g_in[ch].count > 0)) return 0;
+    got = g_points / m->period;
+    f = g_in[ch].count;
+    return got > 0.99 * f && got < 1.01 * f ? f : 0;
 }
 
 static int m_freq(double *out, const int *edge, const char *falling, unsigned count, double dt)
@@ -157,7 +188,8 @@ static int m_freq(double *out, const int *edge, const char *falling, unsigned co
     if (!out) return -1;
     if (!edge || !falling || count < 3) return -2;
     if (!(dt > 0)) return -3;
-    double f = counted(edge);
+    double f = frequency(edge);
+    if (g_made && !(f > 0)) return -2;
     *out = f > 0 ? f : 1.0 / (period(edge) * dt);
     return 0;
 }
@@ -167,7 +199,8 @@ static int m_period(double *out, const int *edge, const char *falling, unsigned 
     if (!out) return -1;
     if (!edge || !falling || count < 3) return -2;
     if (!(dt > 0)) return -3;
-    double f = counted(edge);
+    double f = frequency(edge);
+    if (g_made && !(f > 0)) return -2;
     *out = f > 0 ? 1.0 / f : period(edge) * dt;
     return 0;
 }
@@ -175,7 +208,7 @@ static int m_period(double *out, const int *edge, const char *falling, unsigned 
 static int width_out(double *out, const int *edge, const char *falling, unsigned count, double dt, int high)
 {
     if (!out) return -1;
-    if (!edge || !falling || count < 2 || counted(edge) > 0) return -2;
+    if (!edge || !falling || count < 2 || g_made || counted(edge) > 0) return -2;
     *out = width(edge, falling, high) * dt;
     return 0;
 }
@@ -193,7 +226,7 @@ static int m_low(double *out, const int *edge, const char *falling, unsigned cou
 static int duty_out(double *out, const int *edge, const char *falling, unsigned count, int high)
 {
     if (!out) return -1;
-    if (!edge || !falling || count < 3 || counted(edge) > 0) return -2;
+    if (!edge || !falling || count < 3 || g_made || counted(edge) > 0) return -2;
     *out = width(edge, falling, high) / period(edge);
     return 0;
 }
@@ -223,7 +256,7 @@ static double edge_time(const int *e90, const int *e10, int up, double whole)
 static int edge_out(double *out, const int *a, const char *af, unsigned an, const int *b, const char *bf, unsigned bn, int falling, double dt, const int *e90, const int *e10)
 {
     unsigned i = 0;
-    if (g_f[0].edge && g_f[1].s == g_f[0].s && counted(g_f[0].edge) > 0) return -5;
+    if (g_f[0].edge && g_f[1].s == g_f[0].s && (g_made || counted(g_f[0].edge) > 0)) return -5;
     while (i < an && af[i] != falling) i++;
     if (i == an) return -5;
     for (unsigned k = 0; k < bn; k++)
@@ -268,16 +301,27 @@ static int g_boxes_ok;                 /* this phoenix's list of boxes is where 
 #define P_FRAME    0xb82b0u            /* char *(char *frame + 0x328): once for each frame, in the acquisition thread */
 #define P_COUNT    0xbfa10u            /* uint64 (int ch): the counter, R 0x04 or R 0x06 */
 #define P_POINTS   0x56f14u            /* int (int 1): the memory depth, points */
-#define P_GATE     0x9bfff4u           /* uint16 x 2: W 0x24, 0x25 as written; 0: never, the FPGA's own 1 s */
+#define P_GATE     0x9bfff4u           /* uint16 x 2: W 0x24, 0x25 as written; 0: never, the counters stand at 0 */
+#define P_SET_GATE 0xbf9a0u            /* int (uint32 ms, int 0): writes W 0x24, 0x25 */
+#define P_WRITE    0xbf6a8u            /* int (int reg, int value): an FPGA register and its copy */
+#define P_REGS     0x9bffacu           /* uint16 for each W register, as written */
 #define P_RATE     0x98dd40u           /* double x 3: the sample rate; points a second of a frame; of one in sweep 1 */
 #define P_SWEEP    0x98cbd4u           /* int */
 #define P_CH       0x98c9d8u           /* + 32 ch: uint8, on */
+#define P_VDIV     2                   /*   u16 */
+#define P_OFFSET   20                  /*   int, level codes */
+#define P_INVERT   29                  /*   u8: the screen's codes are the FPGA's, negated */
 #define P_READMODE 0x98d158u           /* int: 0 = captures with a trigger */
+#define P_TRIGTYPE 0x98cbd0u           /* int: 0 = Edge */
+#define P_TASK     0x98dd58u           /* int: Auto Set, calibration, tests */
+#define P_AUTORANGE 0x9a62f9u          /* u8 */
 #define GATE_HZ    125000000.0
 #define RATE_MAX   1e9                 /* one channel, up to 40K points; half of it with two */
 static const struct { uint32_t at, n, fnv; } NOTE[] = {
     { P_FRAME, 1228, 0x1e25bd23 }, { P_COUNT, 156, 0x5b70f84b }, { P_POINTS, 52, 0x21fd5ce0 },
+    { P_SET_GATE, 60, 0xaa8ec765 }, { P_WRITE, 76, 0xae655917 },
 };
+static int g_note_ok;                                      /* all of them are the known ones */
 static struct { double f, rate; const char *hint; int ch; } g_al;  /* what the note says */
 static volatile unsigned g_al_show;                        /* 0: no note, otherwise a new number for each */
 
@@ -301,25 +345,62 @@ static const int16_t *samples(const char *frame, int ch, int *n)
     return s + (int)from;
 }
 
-/* the samples in a period, 0 = no wave */
-static double wave_period(const int16_t *s, int n)
+static void range(const int16_t *s, int n, int *low, int *high)
 {
     int lo = s[0], hi = s[0];
     for (int i = 1; i < n; i++) {
-        if (s[i] < lo) lo = s[i];
-        if (s[i] > hi) hi = s[i];
+        lo = s[i] < lo ? s[i] : lo;
+        hi = s[i] > hi ? s[i] : hi;
     }
-    if (hi - lo < 4 * MX_HYST) return 0;
-    mx_t m;
-    mx_scan(s, n, (lo + hi) * 128, &m);
-    return m.period;
+    *low = lo;
+    *high = hi;
+}
+
+static void wave(const int16_t *s, int n, int lo, int hi, mx_t *m)
+{
+    *m = (mx_t){ 0 };
+    if (hi - lo >= 4 * MX_HYST) mx_scan(s, n, (lo + hi) * 128, m);
+}
+
+/* where each channel's wave was in the last three seconds that had a frame, in
+ * level codes as the FPGA has them; hi < lo: not known. A second in which the V/div,
+ * the position or Invert changed does not count: the relays and the offset move
+ * the trace for a moment */
+static struct { int lo, hi; } g_env[2];
+static struct { int key, changed, lo[3], hi[3]; } g_win[2];
+
+static void envelope(int ch, int lo, int hi)
+{
+    const char *c = (const char *)(uintptr_t)(P_CH + 32u * (unsigned)ch);
+    int neg = *(const volatile uint8_t *)(c + P_INVERT) != 0, was = lo;
+    int key = (*(const volatile int *)(c + P_OFFSET) * 64 + *(const volatile uint16_t *)(c + P_VDIV)) * 2 + neg;
+    if (neg) lo = -hi, hi = -was;
+    if (key != g_win[ch].key) {
+        for (int i = 0; i < 3; i++) g_win[ch].lo[i] = 1 << 20, g_win[ch].hi[i] = -(1 << 20);
+        g_win[ch].changed = 1;
+        g_win[ch].key = key;
+    }
+    if (g_win[ch].changed) return;
+    if (lo < g_win[ch].lo[0]) g_win[ch].lo[0] = lo;
+    if (hi > g_win[ch].hi[0]) g_win[ch].hi[0] = hi;
+}
+
+static void envelope_second(int ch)
+{
+    int *l = g_win[ch].lo, *h = g_win[ch].hi;
+    int lo = l[0] < l[1] ? l[0] : l[1], hi = h[0] > h[1] ? h[0] : h[1];
+    g_env[ch].lo = lo < l[2] ? lo : l[2];
+    g_env[ch].hi = hi > h[2] ? hi : h[2];
+    l[2] = l[1]; l[1] = l[0]; l[0] = 1 << 20;
+    h[2] = h[1]; h[1] = h[0]; h[0] = -(1 << 20);
+    g_win[ch].changed = 0;
 }
 
 HIDDEN void psmooth_frame(char *frame, double rate, double points, int sum);   /* psmooth.c */
 
 static void count(char *p)
 {
-    static struct { int look, seen, like, hits; } c[2];
+    static struct { int look, seen, like, hits, same; double known; } c[2];
     static double rate;                        /* of the second that ends */
     static long at;
     struct timespec t;
@@ -332,17 +413,28 @@ static void count(char *p)
     if (g_rate != rate || g_sum) c[0].look = c[1].look = 0;
     for (int i = 0, n; i < 2; i++) {
         g_in[i].s = samples(p - 0x328, i, &n);
-        if (!c[i].look || !g_in[i].s) continue;
-        double got = wave_period(g_in[i].s, n);
+        if (!g_in[i].s) continue;
+        int lo, hi;
+        range(g_in[i].s, n, &lo, &hi);
+        envelope(i, lo, hi);
+        if (!c[i].look) continue;
+        mx_t m;
+        wave(g_in[i].s, n, lo, hi, &m);
         c[i].seen++;
-        if (got > 0 && folds(g_in[i].count, g_rate, g_points / got)) c[i].like++;
+        if (mx_too_fast(g_in[i].count, g_rate, g_points, g_in[i].sure, &m)) c[i].like++;
     }
     if (syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &t) || t.tv_sec == at) return;
     at = t.tv_sec;
     uint32_t gate = *(volatile uint16_t *)P_GATE | (uint32_t)*(volatile uint16_t *)(P_GATE + 2) << 16;
     for (int i = 0; i < 2; i++) {
-        double f = on[i] ? (double)((uint64_t (*)(int))P_COUNT)(i) * (gate ? GATE_HZ / gate : 1) : 0;
-        int steady = f > 0 && f < 2e9 && f <= g_in[i].last * 1.01 + 2 && f >= g_in[i].last * 0.99 - 2;
+        double f = on[i] && gate ? (double)((uint64_t (*)(int))P_COUNT)(i) * (GATE_HZ / gate) : 0;
+        envelope_second(i);
+        /* (a change of a setting can spoil a count: the clock it was is known again at once) */
+        int known = mx_same_clock(f, c[i].known);
+        int steady = f > 0 && f < 2e9 && (known || (f <= g_in[i].last * 1.01 + 2 && f >= g_in[i].last * 0.99 - 2));
+        c[i].same = !mx_same_clock(f, g_in[i].last) ? 0 : c[i].same < 3 ? c[i].same + 1 : 3;
+        g_in[i].sure = steady && (c[i].same >= 2 || known);
+        if (g_in[i].sure) c[i].known = f;
         g_in[i].last = f;
         g_in[i].count = steady ? f : 0;
         /* (a second without a frame to look at says nothing) */
@@ -453,6 +545,7 @@ static void note_start(void)
         phook_report("smooth", "off", "no write access to the code pages");
         return;
     }
+    g_note_ok = 1;
     phook_report("alias_note", "on", "FREQ and PERIOD from the counter, and a note, when the points are too few for the signal");
     phook_report("smooth", "on", "CH1 and CH2 menus: Smooth, Level, Spikes; before the measurements, not in the record");
 }
@@ -463,6 +556,50 @@ static void note_start(void)
 #define M_BOXES 0x98ced0u              /* int count, then {int ch, int item} each, 4 at most */
 #define M_MASK  0x98d060u              /* uint64 for each channel: the items worked out */
 HIDDEN void menuext_say(const char *msg);
+
+/* The counters need two things that phoenix gives them only now and then
+ * (GUI thread, once a second):
+ *  - a gate. They stand at 0 until W 0x24 is written, which only the DVM and
+ *    Auto Set do.
+ *  - a level inside the signal. Each counts the edges that its channel's
+ *    trigger level sees (W 0x13, 0x14: CH1; W 0x15, 0x16: CH2), and phoenix
+ *    writes only the level of the trigger's source: the other channel has the
+ *    one of the last time it was the source, wherever its trace is now. It gets
+ *    the middle of its wave here. The trigger does not look at it, and phoenix
+ *    writes its own again when the source or the trigger's type changes. Only
+ *    with the types that use one channel: Edge, Pulse, Slope, Timeout, Window,
+ *    Interval, Runt; before another one the old level is put back. */
+static int reg(int r) { return ((const volatile uint16_t *)(uintptr_t)P_REGS)[r]; }
+static void set_reg(int r, int v) { ((int (*)(int, int))P_WRITE)(r, v); }
+static int limit(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+
+static void counters(void)
+{
+    static struct { int held, was[2], set[2]; } c[2];
+    int type = *(volatile int *)P_TRIGTYPE, one = type >= 0 && type <= 8 && (0x1bb >> type & 1);
+    if (!g_note_ok || *(volatile int *)P_TASK || *(volatile uint8_t *)P_AUTORANGE) return;
+    if (!(*(volatile uint16_t *)P_GATE | *(volatile uint16_t *)(P_GATE + 2))) ((int (*)(uint32_t, int))P_SET_GATE)(1000, 0);
+    int source = reg(0x1f) >> 2 & 7;
+    for (int i = 0; i < 2; i++) {
+        int r = 0x13 + 2 * i, lo = g_env[i].lo + 128, hi = g_env[i].hi + 128, pp = hi - lo;
+        if (c[i].held && (reg(r) != c[i].set[0] || reg(r + 1) != c[i].set[1])) c[i].held = 0;
+        if (!one && c[i].held) {
+            set_reg(r, c[i].was[0]);
+            set_reg(r + 1, c[i].was[1]);
+            c[i].held = 0;
+        }
+        if (!one || i == source || !*(volatile uint8_t *)(P_CH + 32u * (unsigned)i) || pp < 10) continue;
+        int level = reg(r) >> 8, h = level - (reg(r) & 255), l = limit((lo + hi) / 2);
+        if (level > lo + pp / 3 && level < hi - pp / 3 && h > 1 && h <= (pp < 15 ? 5 : pp / 3)) continue;
+        h = pp / 5 < 4 ? 4 : pp / 5 > 15 ? 15 : pp / 5;
+        if (!c[i].held) c[i].was[0] = reg(r), c[i].was[1] = reg(r + 1);
+        c[i].set[0] = limit(l - h) | l << 8;
+        c[i].set[1] = l | limit(l + h) << 8;
+        c[i].held = 1;
+        set_reg(r, c[i].set[0]);
+        set_reg(r + 1, c[i].set[1]);
+    }
+}
 
 /* Once a second, GUI thread.
  *  - phoenix works out the items in its masks and shows the ones in its
@@ -478,8 +615,10 @@ HIDDEN void pmeas_tick(void)
     static long at;
     static int was;
     struct timespec t;
-    if (syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &t) || t.tv_sec == at || g_boxes_ok <= 0) return;
+    if (syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &t) || t.tv_sec == at) return;
     at = t.tv_sec;
+    counters();
+    if (g_boxes_ok <= 0) return;
     int on = *(volatile int *)M_ON != 0, all = *(volatile int *)M_ALL != 0, n = *(volatile int *)M_BOXES;
     if (was && !on && (all || n > 0)) menuext_say("Measurements off. The Measure key shows them again");
     was = on;

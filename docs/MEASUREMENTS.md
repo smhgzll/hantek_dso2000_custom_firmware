@@ -43,13 +43,26 @@ Two cases gave a wrong frequency without a word:
   reads as half the rate of the points: 2.5 MHz at 50 µs/div, whether it is 3.3 or 40 MHz.
 
 The FPGA also has a frequency counter for each channel, which does not depend on the time
-base. dsomod reads it once a second and compares. When the wave on the screen has the very
-frequency that the counted one would fold to, or when a long record has less than 8 points a
-period and the counter disagrees, FREQ and PERIOD are the counter's. The widths, duty cycles
-and edge times show no value then (`***`, 0 over SCPI), since they would describe a wave that
-does not exist.
+base. dsomod reads it once a second and compares. FREQ and PERIOD are the counter's when:
 
-In the first case the picture itself is wrong, so a note comes up after about three seconds:
+* the counted signal is too fast for the sample rate, and the wave on the screen has the very
+  frequency that it would fold to;
+* the counted signal is too fast, and the counts agree within 20 ppm for three seconds (since
+  0.12.1). Such a count comes from a clock, not from noise, so the wave need not look like
+  anything: 50.000 MHz at 25 MSa/s is caught at the same place each time and draws a line.
+  Only a clean wave of another frequency on the screen speaks against it;
+* a long record has less than 8 points a period and the counter disagrees;
+* the wave has the counter's frequency within 1 %, and the counts are a clock's (since 0.12.1).
+  At 10 ns/div the screen holds seven periods of 50 MHz, so the last digits of FREQ moved from
+  one reading to the next; the counter looks at a whole second.
+
+In the first three cases the widths, duty cycles and edge times show no value (`***`, 0 over SCPI),
+since they would describe a wave that does not exist.
+
+After a change of the position, the V/div or the trigger's source, the counter needs up to five
+seconds; until then FREQ is the wave's.
+
+In the first two cases the picture itself is wrong, so a note comes up after about three seconds:
 
 ```
 Not the real wave: CH1 has 449 MHz
@@ -63,11 +76,23 @@ is empty when there is no note.
 
 Limits:
 
-* A signal that folds to less than one period on the screen cannot be recognised: there is no
-  wave to compare. It gets no note.
 * A single capture gets no note either, as it takes several frames. Run first, then Single.
 * A counter that does not stand still (it differs by more than 1 % from second to second) is
   not used.
+* A counter counts where the signal crosses a level: the trigger level for the trigger's source, and the
+  middle of the wave for the other channel. With the trigger level outside the signal the
+  source's counter stands at 0, and FREQ is the wave's, right or not.
+
+### What was wrong on a real scope
+
+In 0.12.0 all of this worked only in the emulator. On a DSO2D15 (2026-12-17) the counters need two
+things that Hantek's software does only now and then
+([STOCK_ISSUES.md](STOCK_ISSUES.md#the-frequency-counter-of-the-other-channel)): they stand at 0 until
+a gate time is written, and the channel that is not the trigger's source is counted at an old level.
+dsomod 0.12.1 does both. With 50 MHz on both channels, FREQ was then right on both at all 20
+time bases from 2 ns to 5 ms/div; before, 10 µs/div and slower gave values such as 10.85 kHz.
+Positions from −3 to 0 divisions, 50 to 500 mV/div, Invert, the sources CH1, CH2 and EXT, and the types Edge and
+Pulse made no difference.
 
 ## Above 200 MHz
 
