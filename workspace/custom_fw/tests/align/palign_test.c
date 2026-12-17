@@ -10,6 +10,7 @@ static long checks, failed;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failed++; if (failed < 20) { printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); puts(""); } } } while (0)
 
 static al_w_t L[AL_ONE], R[AL_ONE];
+static al_wide_t T[AL_ONE];
 
 /* al_weights() against the formula it is a short form of */
 static double i0(double z)
@@ -52,6 +53,51 @@ static void weights(void)
         }
 }
 
+/* the 16 weights: how far they draw a sine from where it is, %% of the height */
+static void wide(void)
+{
+    al_wide_weights(T);
+    static const struct { double cyc, max; } S[] = { { 0.02, 0.05 }, { 0.1, 0.05 }, { 0.2, 0.06 }, { 0.3, 0.07 }, { 0.36, 0.2 }, { 0.38, 0.2 }, { 0.40, 2.5 } };
+    for (int f = 0; f < AL_ONE; f++) {
+        int all = 0;
+        for (int k = 0; k < 2 * AL_SIDE; k++) {
+            all += T[f][k];
+            CHECK(!f || abs(T[f][k] - T[AL_ONE - f][2 * AL_SIDE - 1 - k]) < 5, "16 weights: not the same from both sides at %d", f);
+        }
+        CHECK(all == 65536, "16 weights: sum %d: %d", f, all);
+        for (unsigned i = 0; i < sizeof S / sizeof S[0]; i++) {
+            double w = 2 * M_PI * S[i].cyc, re = 0, im = 0;
+            for (int k = 0; k < 2 * AL_SIDE; k++) {
+                double a = w * (k - (AL_SIDE - 1) - f / (double)AL_ONE);
+                re += T[f][k] * cos(a) / 65536;
+                im += T[f][k] * sin(a) / 65536;
+            }
+            CHECK(100 * hypot(re - 1, im) < S[i].max, "16 weights, %.2f cycles a sample, step %d: %.2f %% off", S[i].cyc, f, 100 * hypot(re - 1, im));
+        }
+    }
+    /* whole points of a record, from any place and at any step */
+    static int16_t x[1200], d[900];
+    for (int i = 0; i < 1200; i++) x[i] = (int16_t)lround(100 * sin(2 * M_PI * 0.36 * i));
+    for (int step = 8; step <= 900; step += 41)
+        for (int at = 10 * AL_ONE; at < 11 * AL_ONE; at += 57) {
+            int n = (1150 * AL_ONE - at) / step, worst = 0;
+            if (n > 899) n = 899;
+            d[n] = 12345;
+            al_draw(d, n, x, 1200, at, step, T);
+            for (int i = 0; i < n; i++) {
+                int e = abs(d[i] - (int)lround(100 * sin(2 * M_PI * 0.36 * (at + (double)i * step) / AL_ONE)));
+                if (e > worst) worst = e;
+            }
+            CHECK(worst <= 1 && d[n] == 12345, "180 MHz from %d/400, step %d: %d codes off", at, step, worst);
+        }
+    /* at the ends: nothing read outside (the numbers there are far off), the last sample goes on */
+    for (int i = 0; i < 1200; i++) x[i] = (int16_t)(i < 400 || i >= 440 ? 30000 : 20);
+    for (int at = 0; at < 45 * AL_ONE; at += 33) {
+        al_draw(d, 3, x + 400, 40, at, 150, T);
+        CHECK(d[0] == 20 && d[1] == 20 && d[2] == 20, "at the ends: %d %d %d", d[0], d[1], d[2]);
+    }
+}
+
 static double noise(double rms)
 {
     double s = 0;
@@ -85,6 +131,7 @@ int main(void)
 {
     srand(3);
     weights();
+    wide();
     int none;
     double e;
     /* 50 MHz at 500 MSa/s, 2.2 divisions high: as measured on the scope; whole codes */
@@ -141,9 +188,9 @@ int main(void)
         for (int f = -AL_ONE; f <= 2 * AL_ONE; f += 37) {
             int n = LEN[l], worst = 0;
             for (int i = 0; i < n + 2; i++) x[i] = y[i] = (int16_t)lround(100 * sin(i * 0.4));
-            al_shift(x + 1, n, f, L, R);
+            al_shift(x + 1, n, f, T);
             CHECK(x[0] == y[0] && x[n + 1] == y[n + 1], "written outside");
-            for (int i = 6; i < n - 6; i++) {
+            for (int i = 10; i < n - 10; i++) {
                 int d = abs(x[1 + i] - (int)lround(100 * sin((i + 1 + f / (double)AL_ONE) * 0.4)));
                 if (d > worst) worst = d;
             }
@@ -159,7 +206,7 @@ int main(void)
             for (int i = 0; i < 200; i++) sum[0][i] += s[i];
             int f = al_place(s + 97, 0, L, R);
             CHECK(f != AL_NONE || at < 0.03 || at > 0.97, "record %d at %.2f", r, at);
-            if (f != AL_NONE) al_shift(s, 200, f, L, R);
+            if (f != AL_NONE) al_shift(s, 200, f, T);
             for (int i = 0; i < 200; i++) sum[1][i] += s[i];
         }
         int hi[2] = { 0, 0 };

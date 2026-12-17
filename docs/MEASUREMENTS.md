@@ -16,7 +16,9 @@ signal jump. In the emulator 201.3 MHz read 200 to 250 MHz and 449 MHz read 333 
 
 With dsomod (`nograb.so`, always on) the crossings are placed between the samples, and a
 steady signal's result is the mean over all periods on the screen. When the periods are not
-equal (a data signal, a burst), it is the first one, as phoenix does.
+equal (a data signal, a burst), it is the first one, as phoenix does. Since 0.12.1 periods count as equal when they
+are within 20 % of each other, or when three quarters of them are: with 2.8 samples a period one period of a steady 180 MHz sine
+can be 10 % off, and the first one alone read 165 to 198 MHz (worked out from records of a real scope).
 
 | One channel, 10, 50 and 200 ns/div | phoenix alone | With dsomod |
 |---|---|---|
@@ -30,6 +32,10 @@ read 469 MHz). SCPI, the web page, the Logger and MQTT get the same numbers: the
 RISE and FALL need a wave of 16 steps of the converter (0.64 divisions) since 0.12.1. phoenix looks for a crossing
 that goes 4 steps past the 10 % and the 90 %, which a sine lower than 45 steps (1.8 divisions) does not have: no value, 0 over SCPI.
 With so few steps the result is coarse: about 8 % rms at 20 steps (calculated, with noise).
+An edge that turns round before its 90 % and goes back through the middle is left out when there are others. The tops of a fast wave with
+noise differ, and such an edge was measured up to the next one: 7.5 ns for 1.8.
+An edge shorter than two samples cannot be measured well: 180 MHz (1.64 ns) reads 1.7 to 2.0 ns, and 2.1 to 2.4 where its points lie 1 ns apart
+(50 ns/div, or 100 ns/div with one channel).
 
 VPP at 20 ns/div and faster reads up to 4 % high for a fast sine (3.12 V for 3 V at 100
 MHz). phoenix draws sin(x)/x curves between the samples there, and their tops are above the
@@ -65,7 +71,8 @@ In the first three cases the widths, duty cycles and edge times show no value (`
 since they would describe a wave that does not exist.
 
 After a change of the position, the V/div or the trigger's source, the counter needs up to five
-seconds; until then FREQ is the wave's.
+seconds; until then FREQ is the wave's. After a change of the time base it starts anew as well. For those one or two seconds its old value goes on where
+the wave is that value's fold; before that, 180 MHz read 70 MHz for a moment at 1 µs/div (250 MSa/s).
 
 In the first two cases the picture itself is wrong, so a note comes up after about three seconds:
 
@@ -206,6 +213,24 @@ What limits a real scope is the analog input in front of the converter. A
   a sine on any scope of this class.
 
 A low reading is not a low voltage: the probe and the input still see all of it.
+
+### 180 MHz on a real scope
+
+A 180 MHz sine from an outside source on both channels of a DSO2D15 (2026-12-17), about 1.8 divisions high, DC coupling, both
+channels on (500 MSa/s, 2.8 samples a period). The readings went up and down between these values:
+
+| 2 ns/div | Before | Now |
+|---|---|---|
+| FREQ, CH1 | 172 to 189 MHz | 180.00 |
+| FREQ, CH2 | 170 to 188 MHz | 179.99 |
+| `:MEASure:CHANnel1:FREQ?` (the trigger's source) | 109.1 to 179.8 MHz | 180.0007 |
+| RISE, FALL | 1.5 to 7.6 ns | 1.7 to 2.05 (true: 1.64) |
+| + DUTY | 44 to 54 % | 48 to 53 |
+| FRR, FFF | 0.56, 0.58 ns | 0.57, 0.60 |
+
+FREQ is right on both channels at 2, 5, 10, 20, 50, 100 and 500 ns/div, 1, 5 and 10 µs/div and 1 ms/div, with CH2 as the trigger's source, and with CH1
+alone (1 GSa/s, and 125 MSa/s at 2 µs/div). Auto finds the signal and triggers on it. Average changes neither the height nor the frequency. CH2's counter is 50 ppm
+low whatever its band is, probably from the short disturbances in [TRIGGER.md](TRIGGER.md#what-is-left-the-scopes-clock) (inferred).
 
 ## When nothing is measured
 

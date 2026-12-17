@@ -509,16 +509,21 @@ static int band_write(int ch, int level, int h)
 }
 
 int pmeas_env(int ch, int *lo, int *hi) HIDDEN;     /* pmeas.c: the wave's extremes, 0..255 */
+double pmeas_count(int ch) HIDDEN;                  /* the counter, Hz */
 
-/* Normal sensitivity: 15 codes where phoenix has 7, for a signal that is large enough (tlevel.h) */
+/* Normal sensitivity: less than phoenix's band for a fast signal, whose samples do not
+ * reach it, and 15 codes where phoenix has 7 for a slow one that is large enough (tlevel.h) */
 static void widen(int src)
 {
     static tl_wide_t W[2];
+    static tl_hold_t fast[2];
     if (!U8(RUNNING) || U8(SINGLE) || I32(READ_MODE) != 0) return;
     unsigned r = U16(W_COPY + 2u * (uint32_t)(0x13 + 2 * src));      /* the level, the level less the band */
     int level = (int)(r >> 8), lo = 1, hi = 0;
     pmeas_env(src, &lo, &hi);
-    int h = tl_wide(&W[src], band_table(src), level - (int)(r & 255), level, lo, hi, ((int (*)(void))F_STATE)() == 2);
+    int now = level - (int)(r & 255), table = band_table(src), h = tl_hold(&fast[src], table, now, level, lo, hi, pmeas_count(src));
+    if (fast[src].on) W[src] = (tl_wide_t){ 0 };
+    else if (!h) h = tl_wide(&W[src], table, now, level, lo, hi, ((int (*)(void))F_STATE)() == 2);
     if (h) band_write(src, level - 128, h);
 }
 

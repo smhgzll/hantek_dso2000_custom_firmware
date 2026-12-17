@@ -48,6 +48,41 @@ static inline int tl_wide(tl_wide_t *w, int table, int h, int level, int lo, int
     return TL_WIDE;
 }
 
+/* The FPGA compares single samples with the band, and the samples of a fast wave
+ * miss its tops: at 180 MHz and 500 MSa/s the highest one of a period can be as low
+ * as cos(pi * 180 / 500) = 0.43 of the height. With phoenix's 15 codes and a
+ * wave of 18 the counter showed 109 to 179.8 MHz for 180 MHz, and edges were
+ * missed for the trigger too; with 8 codes it was right. This is the largest band for a
+ * signal that goes `a` codes past the level on its smaller side and counts f
+ * times a second: 0.6 of that height (1 - 4 x^2 for the cosine). An edge this fast
+ * is through the band in a sample or two, so noise needs no more. A wide band
+ * makes f too low, the next one is then a little narrower, until all the edges
+ * count. 1000: no limit */
+#define TL_ANY 1000
+static inline int tl_fast(int a, double f)
+{
+    if (!(f >= 15e6)) return TL_ANY;
+    double x = f < 225e6 ? f / 500e6 : 0.45, h = 0.6 * a * (1 - 4 * x * x);
+    return h < 2 ? 2 : (int)h;
+}
+
+/* called every 200 ms, with the band h of now and phoenix's (table); returns the
+ * one to write, 0 = none. A write starts the counters anew: for a second or two they
+ * say 0. So the band is given back only when there was no fast signal for 5 s */
+typedef struct { int on, idle; } tl_hold_t;
+static inline int tl_hold(tl_hold_t *s, int table, int h, int level, int lo, int hi, double f)
+{
+    int a = level - lo < hi - level ? level - lo : hi - level, most = hi > lo && a > 0 ? tl_fast(a, f) : TL_ANY;
+    if (most >= table) {
+        if (!s->on || ++s->idle < 25) return 0;
+        s->on = s->idle = 0;
+        return h < table ? table : 0;
+    }
+    s->on = 1;
+    s->idle = 0;
+    return h > most + 1 || h < most - 2 ? most : 0;
+}
+
 /* the middle of the signal, if an edge there could fire; else NO_LEVEL */
 #define NO_LEVEL 1000
 #define LEVEL_LIMIT 100                 /* the marker's range, 4 divisions */

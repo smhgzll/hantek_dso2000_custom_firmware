@@ -13,7 +13,7 @@ fixes were tried on that scope.
   tries the same, but it does not work at 50 ns/div, and for Average it comes after adding up. `dsomod trig place stock` brings its way back
   ([docs/TRIGGER.md](docs/TRIGGER.md#horizontal-jitter)).
 * **The curve between the samples is right**: libanolis's table drew a 50 MHz sine up to 3.3 % too high or
-  too low, the new one 0.2 %.
+  too low, the new one 0.2 %. Each point now comes from 16 samples instead of 8, so this holds up to 190 MHz at 500 MSa/s.
 * **Auto switches the smoothing off**, and Cancel brings it back. A low-pass left on for an earlier signal made
   a 50 MHz signal a flat line without a frequency, on one channel only. The note in the corner now also
   says when a filter cuts the signal
@@ -41,6 +41,10 @@ fixes were tried on that scope.
   20 MHz signals read −2 or 48 ns, now 0.2. They are also worked out between the samples, and FRF and FFR of the
   channel that is not the source are no longer each other's
   ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#delays-between-the-channels)).
+* **Signals near 200 MHz are measured right.** With 180 MHz on both channels FREQ jumped from 170 to 189 MHz, RISE up to 7.6 ns, and the
+  counter of the trigger's source said 109 MHz. Now 180.00 MHz at every time base, RISE 1.7 to 2.05 ns. The trigger band was wider than the samples of
+  so fast a wave reach, so edges were missed, for the trigger as well; and one uneven period decided the result
+  ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#180-mhz-on-a-real-scope)).
 * **The DVM's frequency** below 2 kHz came from one single period: 985 to 1002 Hz for a 1 kHz sine or ramp. Now it is the mean of two
   seconds: 1.000 to 1.001 kHz.
 * **Slow signals with noise are triggered and counted once per edge.** At 100 mV/div Hantek's software uses a very narrow trigger band; a
@@ -60,7 +64,7 @@ fixes were tried on that scope.
 * The generator's output falls with the frequency: 62 % of the voltage at 10 MHz and 30 % at 25 MHz, on the scope
   measured ([docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md#what-the-hardware-does)).
 * The scope's sampling clock itself moves by ±0.26 ns at about 1.48 MHz, and CH2 passes half of what CH1 does at
-  150 MHz, on the scope measured ([docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md#what-the-hardware-does)).
+  150 MHz and 40 % at 180 MHz, on the scope measured ([docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md#what-the-hardware-does)).
 
 ## 0.12.0 (2026-12-15, pre-release)
 

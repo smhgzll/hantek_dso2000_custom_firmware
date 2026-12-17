@@ -12,10 +12,12 @@
 #define MX_HYST  4                     /* codes, as phoenix */
 #define MX_SAME  (256 + 154)           /* 1.6 samples: lengths that differ by less are the same */
 
-typedef struct { int n; int32_t first, min, max; int64_t sum; } mx_len_t;
+#define MX_KEEP 64                     /* single lengths kept, for mx_most() */
+typedef struct { int n; int32_t first, min, max; int64_t sum; int32_t v[MX_KEEP]; } mx_len_t;
 
 static inline void mx_add(mx_len_t *l, int32_t v)
 {
+    if (l->n < MX_KEEP) l->v[l->n] = v;
     if (!l->n++) { l->first = l->min = l->max = v; l->sum = v; return; }
     if (v < l->min) l->min = v;
     if (v > l->max) l->max = v;
@@ -27,12 +29,34 @@ static inline int mx_same(const mx_len_t *l)
     return l->n && l->max - l->min <= MX_SAME + l->first / 50;
 }
 
-/* samples: the mean when all the lengths are the same (a steady signal),
- * otherwise the first one, which is what phoenix measures; 0 = none */
-static inline double mx_len(const mx_len_t *l, int from_ends, int32_t ends)
+/* of four lengths or more: when three quarters of them are within 20 % of the
+ * middle one, the mean of those (one false edge in a noisy wave makes two that are
+ * not); 1/256 sample, 0 = they are not alike */
+static inline double mx_most(const mx_len_t *l)
+{
+    int32_t o[MX_KEEP];
+    int n = l->n < MX_KEEP ? l->n : MX_KEEP, k = 0;
+    if (n < 4) return 0;
+    for (int i = 0, j; i < n; i++) {
+        for (j = i; j && o[j - 1] > l->v[i]; j--) o[j] = o[j - 1];
+        o[j] = l->v[i];
+    }
+    int32_t mid = o[n / 2], off = MX_SAME + mid / 5;
+    double sum = 0;
+    for (int i = 0; i < n; i++) if (o[i] >= mid - off && o[i] <= mid + off) { sum += o[i]; k++; }
+    return 4 * k >= 3 * n ? sum / k : 0;
+}
+
+/* samples: the mean when all the lengths are the same (a steady signal) or differ
+ * by no more than `also` (1/256 sample), or the mean of most of them; otherwise the
+ * first one, which is what phoenix measures; 0 = none */
+static inline double mx_len(const mx_len_t *l, int from_ends, int32_t ends, int32_t also)
 {
     if (!l->n) return 0;
-    if (!mx_same(l)) return l->first / 256.0;
+    if (!mx_same(l) && l->max - l->min > also) {
+        double most = mx_most(l);
+        return (most > 0 ? most : l->first) / 256.0;
+    }
     return (from_ends ? (double)ends : (double)l->sum) / l->n / 256.0;
 }
 
@@ -41,7 +65,7 @@ typedef struct {
     double high, low;                  /* samples; 0: no whole pulse */
     int rising;                        /* the first crossing goes up */
     int clean;                         /* three periods or more, all the same, of 8 samples or more */
-    int steady;                        /* one period or more, and no doubt which edge is which (12 % apart, with noise) */
+    int steady;                        /* one period or more, and no doubt which edge is which (20 % apart, with noise) */
     int n[2];                          /* crossings: [1] up, [0] down */
     int32_t at[2], end[2];             /* the first and the last of them, 1/256 sample */
     int64_t sum[2];
@@ -87,11 +111,14 @@ static inline void mx_scan(const int16_t *s, int n, int32_t level, mx_t *o)
     o->rising = first;
     /* pulses of changing width (PWM): only the edge they start at is steady */
     int k = mx_same(&per[first]) || !mx_same(&per[!first]) ? first : !first;
-    o->period = mx_len(&per[k], 1, last[k] - begin[k]);
-    o->steady = per[k].n && per[k].max - per[k].min <= MX_SAME + per[k].first / 8;
+    /* (180 MHz at 500 MSa/s has 2.8 samples a period: one period alone can be 10 % off) */
+    int32_t near = per[k].n ? MX_SAME + per[k].first / 5 : 0;
+    o->period = mx_len(&per[k], 1, last[k] - begin[k], near);
+    o->steady = per[k].n && per[k].max - per[k].min <= near;
     o->clean = per[k].n >= 3 && mx_same(&per[k]) && o->period >= 8;
-    o->high = mx_len(&wid[1], 0, 0);
-    o->low = mx_len(&wid[0], 0, 0);
+    if (!o->steady) near = 0;
+    o->high = mx_len(&wid[1], 0, 0, near);
+    o->low = mx_len(&wid[0], 0, 0, near);
 }
 
 /* samples from an edge of wave a (ka: 1 up, 0 down) to one of wave b; 0 = one of
@@ -120,22 +147,34 @@ static inline int mx_delay(const mx_t *a, int ka, const mx_t *b, int kb, double 
 }
 
 /* samples from level a to level b (1/256 code; up: a < b, down: a > b), the
- * same way over all the edges; 0 = none */
+ * same way over all the edges; 0 = none. An edge that turns round and goes back
+ * through the middle before b is none: the tops of a fast wave are not all of one
+ * height, and the next edge would then end it, a period too late. Only when there is no
+ * other edge it counts, as with phoenix */
 static inline double mx_edge(const int16_t *s, int n, int32_t a, int32_t b)
 {
-    int up = b > a, have = 0, armed = 0;
-    int32_t ta = 0;
-    mx_len_t l = { 0 };
-    for (int i = 0; i + 1 < n; i++) {
-        int32_t x = s[i] * 256, y = s[i + 1] * 256;
-        if (up ? x < a : x > a) armed = 1;
-        if (armed && (up ? x <= a && y > a : x >= a && y < a)) { ta = mx_at(s, i, a); have = 1; }
-        if (have && (up ? x <= b && y > b : x >= b && y < b)) {
-            mx_add(&l, mx_at(s, i, b) - ta);
-            have = armed = 0;
+    int up = b > a;
+    int32_t mid = (a + b) / 2, far = up ? mid + MX_HYST * 256 : mid - MX_HYST * 256, back = 2 * mid - far;
+    for (int turned = 0; turned < 2; turned++) {
+        int have = 0, armed = 0, over = 0;
+        int32_t ta = 0;
+        mx_len_t l = { 0 };
+        for (int i = 0; i + 1 < n; i++) {
+            int32_t x = s[i] * 256, y = s[i + 1] * 256;
+            if (have && !turned) {
+                if (up ? x > far : x < far) over = 1;
+                else if (over && (up ? x < back : x > back)) have = armed = over = 0;
+            }
+            if (up ? x < a : x > a) armed = 1;
+            if (armed && (up ? x <= a && y > a : x >= a && y < a)) { ta = mx_at(s, i, a); have = 1; over = 0; }
+            if (have && (up ? x <= b && y > b : x >= b && y < b)) {
+                mx_add(&l, mx_at(s, i, b) - ta);
+                have = armed = over = 0;
+            }
         }
+        if (l.n) return mx_len(&l, 0, 0, MX_SAME + l.first / 2);
     }
-    return mx_len(&l, 0, 0);
+    return 0;
 }
 
 /* how far the frequency of a wave on the screen can be from its own (a part of

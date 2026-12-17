@@ -52,6 +52,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 #include "mexact.h"
+#include "tlevel.h"
 #include "overlay.h"
 
 #define HIDDEN __attribute__((visibility("hidden")))
@@ -598,6 +599,8 @@ HIDDEN int pmeas_env(int ch, int *lo, int *hi)
     return 1;
 }
 
+HIDDEN double pmeas_count(int ch) { return g_in[ch].last; }
+
 static void envelope_second(int ch)
 {
     int *l = g_win[ch].lo, *h = g_win[ch].hi;
@@ -613,7 +616,7 @@ HIDDEN void psmooth_frame(char *frame, double rate, double points, int sum);   /
 
 static void count(char *p)
 {
-    static struct { int look, seen, like, hits, same; double known; } c[2];
+    static struct { int look, seen, like, hits, same, held; double known; } c[2];
     static double rate;                        /* of the second that ends */
     static long at;
     struct timespec t;
@@ -652,6 +655,10 @@ static void count(char *p)
         if (g_in[i].sure) c[i].known = f;
         g_in[i].last = f;
         g_in[i].count = steady ? f : 0;
+        /* (a new time base starts the counters anew, and the wave would show what is left of the frequency
+         * for a second or two. The old count goes on as not sure: it counts only where the wave is its fold) */
+        c[i].held = steady ? 3 : c[i].held > 0 ? c[i].held - 1 : 0;
+        if (!steady && c[i].held && on[i]) g_in[i].count = c[i].known;
         /* (a second without a frame to look at says nothing) */
         if (!c[i].look || !steady || (c[i].seen && 2 * c[i].like < c[i].seen)) c[i].hits = 0;
         else if (c[i].seen && c[i].hits < 3) c[i].hits++;
@@ -806,8 +813,11 @@ static void counters(void)
         }
         if (!one || i == source || !*(volatile uint8_t *)(P_CH + 32u * (unsigned)i) || pp < 10) continue;
         int level = reg(r) >> 8, h = level - (reg(r) & 255), l = limit((lo + hi) / 2);
-        if (level > lo + pp / 3 && level < hi - pp / 3 && h > 1 && h <= (pp < 15 ? 5 : pp / 3)) continue;
+        int most = tl_fast(level - lo < hi - level ? level - lo : hi - level, g_in[i].last);
+        if (level > lo + pp / 3 && level < hi - pp / 3 && h > 1 && h <= (pp < 15 ? 5 : pp / 3) && h <= most + 1) continue;
         h = pp / 5 < 4 ? 4 : pp / 5 > 15 ? 15 : pp / 5;
+        most = tl_fast(pp / 2, g_in[i].last);
+        if (h > most) h = most;
         if (!c[i].held) c[i].was[0] = reg(r), c[i].was[1] = reg(r + 1);
         c[i].set[0] = limit(l - h) | l << 8;
         c[i].set[1] = l | limit(l + h) << 8;

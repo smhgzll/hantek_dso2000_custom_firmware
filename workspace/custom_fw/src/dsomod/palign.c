@@ -29,7 +29,8 @@
  * task of phoenix's own runs (Auto Set, calibration), it is phoenix's way.
  *  - the weights themselves: libanolis's table draws a 50 MHz sine up to 3.3 %
  *    too high or too low between the samples. A better one takes its place
- *    (al_weights; nothing else uses it).
+ *    (al_weights; nothing else uses it). It has 8 samples a point, which is too little
+ *    above 150 MHz (10 % at 180 MHz), so the channels' points are drawn here, with 16.
  * The record in the memory is not touched.
  *
  * PLACE=stock in /etc/dsomod/trigger.conf: phoenix's way, for comparison.
@@ -70,6 +71,7 @@ static const struct { uint32_t at, n, fnv; } FN[] = { { F_PLACE, 336, 0x7be0737d
 typedef void (*draw_t)(void *, void *, const int *);
 static al_w_t *g_l, *g_r;              /* libanolis's table of weights */
 static al_w_t g_mine[2][AL_ONE], g_theirs[2][AL_ONE];
+static al_wide_t g_wide[AL_ONE];
 static volatile int g_on, g_stock;
 static int g_at;                       /* the place of the capture that is drawn, 1/400 sample */
 static int g_averaged;                 /* its records were moved already */
@@ -98,13 +100,24 @@ void anolis_wave_data_interpolate(void *dst, void *src, const int *p)
     if (!real) real = (draw_t)phook_real_fn("libanolis", "anolis_wave_data_interpolate");
     if (!real) return;
     uintptr_t at = (uintptr_t)p;
-    if (g_on && at == P_REC && g_at && ours()) {
-        int q[W_INTS], f;
+    if (g_on && !g_stock && at == P_REC) {
+        int q[W_INTS], f, kind = p[W_KIND];
         memcpy(q, p, sizeof q);
-        for (f = q[W_FRAC] + g_at; f < 0; f += AL_ONE) q[W_FROM]--;
-        for (; f >= AL_ONE; f -= AL_ONE) q[W_FROM]++;
-        q[W_FRAC] = f;
-        if (q[W_FROM] >= 3) { real(dst, src, q); return; }
+        if (g_at && ours()) {
+            for (f = q[W_FRAC] + g_at; f < 0; f += AL_ONE) q[W_FROM]--;
+            for (; f >= AL_ONE; f -= AL_ONE) q[W_FROM]++;
+            q[W_FRAC] = f;
+            if (q[W_FROM] < 3) memcpy(q, p, sizeof q);
+        }
+        const int16_t *x = *(const int16_t *const *)((const char *)src + 4);
+        int len = *(const int *)((const char *)src + 8), n = *(const int *)((const char *)dst + 8) - q[W_TO];
+        int mine = kind == 2 && *(const int *)src == 2 && x && len > 2 * AL_SIDE && q[W_FROM] >= 0 && q[W_FRAC] >= 0 && q[W_STEP] > 0 && q[W_TO] >= 0;
+        if (n > q[W_N]) n = q[W_N];
+        if (mine) q[W_KIND] = 0;               /* (the nearest samples: only for what else it writes) */
+        real(dst, src, q);
+        int16_t *y = *(int16_t *const *)((const char *)dst + 4);
+        if (mine && y) al_draw(y + q[W_TO], n, x, len, q[W_FROM] * AL_ONE + q[W_FRAC], q[W_STEP], g_wide);
+        return;
     }
     real(dst, src, p);
     if (!g_on || at != P_TRIG) return;
@@ -140,7 +153,7 @@ static void average(int ch, void *ctx, int16_t *in, int16_t *out, int n)
     }
     g_last = ch;
     g_averaged = f != AL_NONE;
-    if (g_averaged) { al_shift(in, n, f, g_l, g_r); g_avgs++; }
+    if (g_averaged) { al_shift(in, n, f, g_wide); g_avgs++; }
     palign_average_rest(ch, ctx, in, out, n);
 }
 
@@ -205,6 +218,7 @@ HIDDEN void palign_start(void)
     memcpy(g_theirs[0], g_l, sizeof g_theirs[0]);
     memcpy(g_theirs[1], g_r, sizeof g_theirs[1]);
     al_weights(g_mine[0], g_mine[1]);
+    al_wide_weights(g_wide);
     if (!weights(0)) {
         phook_report("place", "stock", "no write access to libanolis's weights");
         return;

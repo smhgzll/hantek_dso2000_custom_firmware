@@ -304,7 +304,11 @@ middle, or on a straight line through all 8 when the edge is that slow. Then
 * the channels are drawn from exactly that place, at all time bases with points between the
   samples;
 * with Average, each record is moved by its own place before it is added up;
-* a better table of weights takes the place of libanolis's: 0.2 % at 50 MHz, 0.4 % at 150 MHz.
+* a better table of weights takes the place of libanolis's: 0.2 % at 50 MHz, 0.4 % at 150 MHz;
+* the channels' points are drawn, and the records for Average moved, with 16 samples a point instead of
+  8 (`al_draw`, `al_shift`). Eight are not enough above 0.3 of the sample rate: 10 % of the height at 180 MHz and
+  500 MSa/s, so that the tops of a steady sine were of different heights. With 16 it is 0.2 % up to 190 MHz, 2 % at 200
+  (calculated). The 8 samples at the trigger are all there are; with them the place is 0.03 ns off at 180 MHz.
 
 It is for the Edge trigger with CH1 or CH2 as its source, that channel on. Otherwise, and
 during Auto Set and the self-calibration, phoenix's own way is used. The record in the memory
@@ -349,8 +353,11 @@ calculation on made-up records finds the movement when the sampling clock has it
 when only the signal has it.
 
 The edges of a 50 MHz signal from a battery-powered clock generator moved by ±0.55 ns at the
-same rate and in step with it, so about twice as much. Where its other half comes from is not
-known. CPU load, the display's backlight and another setting of the generator (50.008 and 50.000 MHz) change nothing.
+same rate and in step with it, so about twice as much; a 180 MHz signal from an outside source by the same ±0.55 ns, on both
+channels. Where the other half comes from is not known. CPU load, the display's backlight and another setting of the generator (50.008 and 50.000 MHz) change nothing.
+
+Two smaller things in the same 180 MHz records, not explained: about every 20 µs one to three samples are off by up to a third of the wave's
+height, at the same moment on both channels; and the wave runs 130 ppm slower in the record than the frequency counter says.
 
 Firmware cannot take this away. It shows at 10 ns/div and faster: ±0.26 ns is a little more
 than one pixel at 10 ns/div. At the trigger itself the edge stands still to 0.01 ns, on CH1 and CH2,
@@ -513,6 +520,14 @@ edge that is less than the noise now and then: a 1 kHz sine of 200 mV at 100 mV/
 1000 (real scope, 2026-12-17), and each of those extra edges can also trigger. So with Normal, since 0.12.1, 7 becomes 15 when the scope has triggered for
 a second and the signal goes 20 codes or more past the level on both sides. It is 7 again at once when the signal gets smaller, and
 after a second without a trigger; then it stays 7 for 5 seconds.
+
+**Fast signals get less than phoenix's band** (Normal, since 0.12.1). The FPGA compares single samples with the band, and the samples of
+a fast wave miss its tops: at 180 MHz and 500 MSa/s the highest sample of a period can be as low as 0.43 of the height. On the real
+scope (2026-12-17) a 180 MHz wave of 18 codes to each side, at 50 mV/div with its 15 codes, was counted as 109 MHz in one hour and 179.64 to
+179.86 MHz in the next, and the edges that are not counted do not trigger either. With 8 codes, and with 5, it was 180.0007 MHz each
+second. So for a signal that counts 15 MHz or more the band is at most 0.6 of its height past the level, times what the samples can
+miss (`tl_fast()` in `tlevel.h`). It goes back to phoenix's after five seconds without such a signal: writing the band starts the FPGA's
+counters anew, and they say 0 for a second or two. The other channel's counter follows the same rule.
 
 It applies to the Edge type on CH1 and CH2, from any source of a level: the knob, SCPI, 50%,
 Auto Set (once it has finished), a restart. With High or Noise Rej. the band also follows the

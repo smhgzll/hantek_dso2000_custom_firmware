@@ -98,7 +98,7 @@ SHIM_SRCS += pkey.c
 # a list to choose from for menu items with 3 values or more
 SHIM_SRCS += plist.c
 SHIM_SRCS += pmeas.c
-$(OUT)/nograb.so: mexact.h
+$(OUT)/nograb.so: mexact.h tlevel.h
 # no drawing and no measurements under a screen that covers them
 SHIM_SRCS += pcover.c
 # frames at even intervals, and time left for the menus

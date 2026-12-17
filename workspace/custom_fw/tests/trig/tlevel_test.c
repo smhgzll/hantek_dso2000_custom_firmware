@@ -139,6 +139,48 @@ int main(void)
             CHECK(!b, "15 already, or the signal not known");
         }
 
+    /* fast signals: the counter (it compares single samples, one a period at each side of the band)
+     * must get all the edges after the band was set by its own count a few times */
+    for (int table = 7; table <= 25; table += 9)
+        for (double f = 5e6; f < 195e6; f *= 1.13)
+            for (int a = 9; a <= 100; a += 1 + a / 9) {
+                if (a <= table) continue;                   /* phoenix's band: no trigger either when it is slow */
+                int band = table, writes = 0, zero = 0;
+                tl_hold_t on = { 0 };
+                double seen = 0, want = 0;
+                for (int t = 0; t < 60; t++) {              /* 12 s; the counter has a new number every second */
+                    if (t % 5 == 4) {
+                        int st = 0, cnt = 0;
+                        double x = f / 500e6, ph = rand() / (double)RAND_MAX;
+                        const int N = 20000;
+                        for (int i = 0; i < N; i++) {
+                            double s = a * sin(2 * M_PI * (x * i + ph)) + (rand() / (double)RAND_MAX - 0.5) * 2;
+                            if (s < -band) st = 1;
+                            else if (st && s >= 0) { st = 0; cnt++; }
+                        }
+                        seen = zero ? 0 : cnt * (500e6 / N);        /* (a write: the next second is lost) */
+                        want = (int)(x * N) * (500e6 / N);
+                        zero = 0;
+                    }
+                    int b = tl_hold(&on, table, band, 128, 128 - a, 128 + a, seen);
+                    if (b) { band = b; writes++; zero = 1; }
+                    CHECK(band >= 2 && band <= table, "band %d of %d", band, table);
+                }
+                CHECK(fabs(seen - want) < 0.001 * want + 4 * 500e6 / 20000, "%.1f MHz, %d codes, phoenix's band %d: counts %.1f with %d", f / 1e6, a, table, seen / 1e6, band);
+                CHECK(writes < 5, "%.1f MHz, %d codes: %d writes", f / 1e6, a, writes);
+            }
+    {
+        tl_hold_t on = { 0 };
+        int n = 0, b = 0;
+        CHECK(!tl_hold(&on, 15, 15, 128, 110, 146, 1e6) && !on.on, "a slow signal keeps phoenix's band");
+        CHECK(tl_hold(&on, 15, 15, 128, 110, 146, 180e6) == 5 && on.on, "180 MHz, 18 codes: 5");
+        for (int i = 0; i < 200; i++) CHECK(!tl_hold(&on, 15, 5, 128, 110 + i % 3, 146 + i % 2, i % 20 < 8 ? 0 : 180e6) && on.on, "held");
+        CHECK(tl_hold(&on, 15, 15, 128, 110, 146, 180e6) == 5 && on.on, "phoenix wrote its own: again");
+        for (; n < 99 && !b; n++) b = tl_hold(&on, 15, 5, 128, 110, 146, 0);
+        CHECK(n == 25 && b == 15 && !on.on, "no signal: phoenix's after %d calls, %d", n, b);
+        CHECK(!tl_hold(&on, 15, 15, 128, 1, 0, 180e6) && !on.on, "extremes not known");
+    }
+
     printf("%ld checks, %ld failed\n", checks, failed);
     return failed != 0;
 }

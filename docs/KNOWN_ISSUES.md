@@ -327,7 +327,7 @@ Measured on one DSO2D15 (2026-12-17); other scopes may differ. Firmware cannot c
 
 * **CH2 looks softer than CH1 with a fast signal.** With the same probe, CH2 shows 7 % more than CH1 at
   50 MHz and about half of it (−5.8 dB) at 150 MHz, from 50 to 500 mV/div, with the bandwidth limit off. The noise
-  above 125 MHz is lower on CH2 as well. So the edges of a 50 MHz square wave are rounder there.
+  above 125 MHz is lower on CH2 as well. At 180 MHz it was −8 dB (94 and 37 mV; one probe each, not swapped). So the edges of a 50 MHz square wave are rounder there.
   Which of the two channels is nearer to the truth was not measured.
 * **Two probes of the same kind are not the same:** one showed a 50 MHz signal 32 % higher than the other on
   either channel. Its compensation was wrong: the front of a 1 kHz square wave stood about 50 % above the flat part. After

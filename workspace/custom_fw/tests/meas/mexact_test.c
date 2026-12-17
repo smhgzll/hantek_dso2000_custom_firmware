@@ -83,6 +83,46 @@ int main(void)
     mx_scan(s, N, 0, &m);
     chk("PWM, the period", m.period, 100, 0.01);
     chk("PWM, the first whole pulse", m.high, 57, 0.01);
+    /* 180 MHz at 500 MSa/s, 25 points a sample, drawn over 5.5 periods: its edges move by the clocks' 0.15 ns and
+     * the tops differ, so one period is up to 6 % off and some tops stay below 90 % */
+    {
+        double worst = 0, steady = 0, rise = 0;
+        for (int r = 0; r < 300; r++) {
+            double ph = rand() / (double)RAND_MAX, mv[9], am[9], T = 138.9;
+            int nn = 770, lo = 999, hi = -999;
+            for (int i = 0; i < 9; i++) { mv[i] = noise(0.15 / 5.556); am[i] = 18 + noise(1.0); }
+            for (int i = 0; i < nn; i++) {
+                double t = i / T + ph;
+                int c = (int)t;
+                double u = t - c, j = mv[c] + (mv[c + 1] - mv[c]) * u, g = am[c] + (am[c + 1] - am[c]) * u;
+                s[i] = (int16_t)lrint(g * sin(6.283185307179586 * (t + j)));
+                lo = s[i] < lo ? s[i] : lo; hi = s[i] > hi ? s[i] : hi;
+            }
+            mx_scan(s, nn, (lo + hi) * 128, &m);
+            double e = fabs(m.period / T - 1), rt = mx_edge(s, nn, lo * 256 + (hi - lo) * 26, lo * 256 + (hi - lo) * 230);
+            worst = e > worst ? e : worst;
+            rise = rt > rise ? rt : rise;
+            chk("180 MHz: duty", 100 * m.high / m.period, 50, 5);
+            steady += m.steady;
+        }
+        chk("180 MHz: the period, worst of 300", worst, 0, 0.025);
+        chk("180 MHz: steady, all but a few of 300", steady, 300, 6);
+        chk("180 MHz: the longest rise of 300 (a period is 139)", rise, 45, 22);
+    }
+    /* one false edge (a dip through the middle) among many: the others are the period */
+    for (int i = 0; i < N; i++) s[i] = (int16_t)lrint(60 * sin(6.283185307179586 * i / 100));
+    for (int i = 1520; i < 1526; i++) s[i] = -20;
+    mx_scan(s, N, 0, &m);
+    chk("a dip: the period", m.period, 100, 0.2); chk("a dip: the width", m.high, 50, 0.3); chk("a dip: not steady", m.steady, 0, 0);
+    /* an edge that turns round: not measured beside others, but alone it is */
+    for (int i = 0; i < N; i++) {
+        int c = i / 100, p = i % 100;
+        s[i] = (int16_t)(c & 1 ? (p < 10 ? 60 - 12 * p : -60) : p < 10 ? -60 + (c == 4 ? 9 : 12) * p : c == 4 ? 30 : 60);
+        if (c == 5) s[i] = (int16_t)(p < 10 ? 30 - 6 * p : -30);
+    }
+    chk("a top that stays low: the other edges", mx_edge(s, N, -48 * 256, 48 * 256), 8, 0.2);
+    for (int i = 0; i < N; i++) s[i] = (int16_t)(i < 500 ? -60 : i < 600 ? 30 : i < 700 ? -30 : 60);
+    chk("one edge that turns round", mx_edge(s, N, -48 * 256, 48 * 256), 200, 1.1);
     /* nothing to measure */
     for (int i = 0; i < N; i++) s[i] = (int16_t)(i & 3);
     mx_scan(s, N, 256, &m);
