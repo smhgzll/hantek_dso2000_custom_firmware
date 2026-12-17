@@ -232,6 +232,18 @@ FREQ is right on both channels at 2, 5, 10, 20, 50, 100 and 500 ns/div, 1, 5 and
 alone (1 GSa/s, and 125 MSa/s at 2 µs/div). Auto finds the signal and triggers on it. Average changes neither the height nor the frequency. CH2's counter is 50 ppm
 low whatever its band is, probably from the short disturbances in [TRIGGER.md](TRIGGER.md#what-is-left-the-scopes-clock) (inferred).
 
+A second signal, 175.0245 MHz at 2 V/div and 10X (2026-12-17), where CH1 is 12 converter steps high and CH2 7, showed what was left:
+
+* **The band after switching on.** The scope starts with phoenix's band, which is wider than so small a wave. The counter of the trigger's source
+  then said 350 Hz, and by that count the band was not made smaller. Now a steady wave of 15 MHz or more on the screen is enough.
+* **The band after another time base.** phoenix writes its own band again with some of them (seen from 50 ns to 20 µs/div), with the same result. The
+  fast signal is now remembered for 5 s.
+* **Edges lost between the samples.** At 100 ns/div FREQ of CH2 jumped between 29 and 172 MHz. When the periods on the screen are not alike
+  and the counter knows the signal, the box shows the counter's frequency; without a counter it shows `*****`.
+
+Now both boxes say 175.02 and the counters 175.0251 MHz at 50 and 100 ns/div, 20 µs/div and 1 ms/div. After a change of CH2's
+position its box can show `*****` for about a second.
+
 ## When nothing is measured
 
 * A second press of the **Measure** key, while its menu is open, switches all measurements off:

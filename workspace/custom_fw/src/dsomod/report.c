@@ -56,6 +56,7 @@ static const struct { const char *name, *when, *what; } HOOKS[] = {
     { "smooth",     "first frame", "the same 3 functions as alias_note; settings: /etc/dsomod/smooth.conf (psmooth.c)" },
     { "place",      "first frame", "FNV-1a of phoenix's level finder and its average, libanolis's table of weights (palign.c)" },
     { "pace",       "first frame", "the code around phoenix's two waits, FNV-1a of its frame queue's put (ppace.c)" },
+    { "refresh",    "first frame", "code words of phoenix's refresh and of libanolis's task functions (ppace.c keep_start)" },
     { "cover",      "first frame", "FNV-1a of phoenix's 2 measurement functions and of the one that sets their texts (pcover.c)" },
     { "gpio",       "first frame", "FNV-1a of phoenix's 2 functions for its GPIO pins (pgpio.c)" },
     { "repaint",    "first paint", "FNV-1a of libanolis's widget_paint with flush_dirty, window_update and the clip region's setter (pdirt.c)" },

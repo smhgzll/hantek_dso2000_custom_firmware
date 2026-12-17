@@ -43,7 +43,8 @@ fixes were tried on that scope.
   ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#delays-between-the-channels)).
 * **Signals near 200 MHz are measured right.** With 180 MHz on both channels FREQ jumped from 170 to 189 MHz, RISE up to 7.6 ns, and the
   counter of the trigger's source said 109 MHz. Now 180.00 MHz at every time base, RISE 1.7 to 2.05 ns. The trigger band was wider than the samples of
-  so fast a wave reach, so edges were missed, for the trigger as well; and one uneven period decided the result
+  so fast a wave reach, so edges were missed, for the trigger as well; and one uneven period decided the result. This also holds right after
+  switching on, after another time base, and for waves only 7 steps of the converter high
   ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#180-mhz-on-a-real-scope)).
 * **The DVM's frequency** below 2 kHz came from one single period: 985 to 1002 Hz for a 1 kHz sine or ramp. Now it is the mean of two
   seconds: 1.000 to 1.001 kHz.
@@ -54,7 +55,8 @@ fixes were tried on that scope.
   cursors, the DVM's frequency, the status bar, the generator's box and the web page's Measure panel, Analyzer and Logger. Hantek's
   software drops zeros at the end, so the text moved to and fro
   ([docs/UI_ARCHITECTURE.md](docs/UI_ARCHITECTURE.md#values-that-stay-in-their-place)).
-* **The trigger level in the status bar** follows changes over SCPI and from the web page.
+* **The trigger level in the status bar** follows changes over SCPI and from the web page, and so do the **zero and trigger markers**
+  at the left edge after `:CHANnel<n>:OFFSet`; they stayed at the old place.
 * **The time in the status bar** stood still for minutes (since 0.12.0).
 * **Measurement boxes and the table** no longer show `*****` after `:MEASure:ADISplay OFF` or `ON`, and the Measure key says when it
   switches all measurements off ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#when-nothing-is-measured)).

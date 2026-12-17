@@ -231,6 +231,76 @@ int usleep(useconds_t us)
     return nanosleep(&t, 0);                    /* (libc's, which a thread can be cancelled in) */
 }
 
+/* ------------------------------------------- refreshes asked for while paused */
+/* phoenix's SCPI commands (so also the web page) pause the drawing task, change a
+ * setting and let the task go on. What the change asks to be refreshed goes through
+ * the same task (anolis_async_task_publish_progress), and libanolis drops it without
+ * a word while the task is paused. After :CHANnel<n>:OFFSet the channel's zero marker
+ * and the trigger marker at the left edge stayed at the old place in this way until
+ * something else refreshed them. Here the dropped one is remembered and asked for
+ * when the task goes on. The numbers are phoenix's (0x2b93c): 5 one box, 3 the
+ * markers, 6 both, 9 everything. */
+#define T_PAUSED 0x20u                          /* int in the task: paused */
+static int g_keep;                              /* the code is the known one */
+static volatile int g_lost;                     /* 6 or 9: dropped while paused */
+typedef void (*task_int_t)(void *, int);
+
+static task_int_t real_publish(void)
+{
+    static task_int_t real;
+    if (!real) real = (task_int_t)phook_real_fn("libanolis", "anolis_async_task_publish_progress");
+    return real;
+}
+
+static task_int_t real_pause(void)
+{
+    static task_int_t real;
+    if (!real) real = (task_int_t)phook_real_fn("libanolis", "anolis_async_task_pause");
+    return real;
+}
+
+void anolis_async_task_publish_progress(void *task, int n)
+{
+    if (g_keep && task && task == *(void *const volatile *)(uintptr_t)P_DRAW &&
+        *(const volatile int *)((const char *)task + T_PAUSED) && (n == 3 || n == 5 || n == 6 || n == 9)) {
+        int want = n == 9 ? 9 : 6;
+        if (g_lost < want) g_lost = want;
+        /* the task went on between the look and the note: ask now */
+        if (*(const volatile int *)((const char *)task + T_PAUSED)) return;
+        n = __sync_lock_test_and_set(&g_lost, 0);
+        if (!n) return;
+    }
+    if (real_publish()) real_publish()(task, n);
+}
+
+void anolis_async_task_pause(void *task, int on)
+{
+    if (real_pause()) real_pause()(task, on);
+    if (on || !g_keep || !task || task != *(void *const volatile *)(uintptr_t)P_DRAW) return;
+    int n = __sync_lock_test_and_set(&g_lost, 0);
+    if (n && real_publish()) real_publish()(task, n);
+}
+
+static void keep_start(void)
+{
+    static const struct { uint32_t at, word; } K[] = {
+        { 0x2b968, 0xe3540003 }, { 0x2b978, 0xe3540005 }, { 0x2b980, 0xe3540006 }, { 0x2b988, 0xe3540009 }, /* the refresh's numbers */
+    };
+    for (unsigned i = 0; i < sizeof K / sizeof K[0]; i++)
+        if (*(const volatile uint32_t *)(uintptr_t)K[i].at != K[i].word) {
+            phook_report_at("refresh", "stock", "code word at ", K[i].at, " differs: markers may stay behind after SCPI commands");
+            return;
+        }
+    /* ldr r2, [r0, #32] and str r1, [r0, #32]: the pause flag's place */
+    if (!real_publish() || !real_pause() || *(const volatile uint32_t *)(uintptr_t)real_publish() != 0xe5902020u ||
+        ((const volatile uint32_t *)(uintptr_t)real_pause())[1] != 0xe5801020u) {
+        phook_report("refresh", "stock", "libanolis differs: markers may stay behind after SCPI commands");
+        return;
+    }
+    g_keep = 1;
+    phook_report("refresh", "on", "markers and boxes follow SCPI commands");
+}
+
 static uint32_t fnv1a(uint32_t at, uint32_t n)
 {
     const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)at;
@@ -245,6 +315,7 @@ HIDDEN void ppace_start(void)
     static int started;
     if (started) return;
     started = 1;
+    keep_start();
     uint32_t bad = 0;
     for (unsigned i = 0; i < sizeof CHECK / sizeof CHECK[0] && !bad; i++)
         if (*(const volatile uint32_t *)(uintptr_t)CHECK[i].at != CHECK[i].word) bad = CHECK[i].at;

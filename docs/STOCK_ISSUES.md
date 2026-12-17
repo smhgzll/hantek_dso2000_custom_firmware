@@ -175,6 +175,13 @@ command only shows the one or the other (code). So after `OFF` the boxes have no
 of the table has none. Asking for the item over SCPI or choosing it again brings it back. **dsomod**
 puts what is on the screen back on the list once a second.
 
+### The zero marker after a command over SCPI
+
+Seen on a real scope (2026-12-17): after `:CHANnel<n>:OFFSet`, so also from the web page, the trace moves, but the channel's zero
+marker and the trigger marker at the left edge stay where they were until the V/div changes. The knob moves them. The command pauses the
+drawing task while it changes the setting, and what is to be drawn again is asked for through the same task; libanolis drops such a request
+without a word while the task is paused (code). **dsomod** keeps the request and repeats it when the task goes on.
+
 ### The frequency counter of the other channel
 
 Seen on a real scope (2026-12-17) with the same 50 MHz signal on both channels:

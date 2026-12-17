@@ -68,18 +68,28 @@ static inline int tl_fast(int a, double f)
 
 /* called every 200 ms, with the band h of now and phoenix's (table); returns the
  * one to write, 0 = none. A write starts the counters anew: for a second or two they
- * say 0. So the band is given back only when there was no fast signal for 5 s */
-typedef struct { int on, idle; } tl_hold_t;
+ * say 0. So the band is given back only when there was no fast signal for 5 s. Until
+ * then the signal is taken for the fast one it was: phoenix writes its own band again
+ * with some settings (500 ns to 20 us/div), the count then says some hundred Hz, and
+ * by that nobody would know the signal again */
+typedef struct { int on, idle; double f; } tl_hold_t;
 static inline int tl_hold(tl_hold_t *s, int table, int h, int level, int lo, int hi, double f)
 {
-    int a = level - lo < hi - level ? level - lo : hi - level, most = hi > lo && a > 0 ? tl_fast(a, f) : TL_ANY;
-    if (most >= table) {
-        if (!s->on || ++s->idle < 25) return 0;
-        s->on = s->idle = 0;
-        return h < table ? table : 0;
+    int fast = f >= 15e6, a = level - lo < hi - level ? level - lo : hi - level;
+    if (fast) s->f = f;
+    else if (s->on) f = s->f;
+    int most = hi > lo && a > 0 ? tl_fast(a, f) : TL_ANY;
+    if (!fast || most >= table) {
+        if (!s->on) return 0;
+        if (++s->idle >= 25) {
+            s->on = s->idle = 0;
+            return h < table ? table : 0;
+        }
+        if (most >= table) return 0;
+    } else {
+        s->on = 1;
+        s->idle = 0;
     }
-    s->on = 1;
-    s->idle = 0;
     return h > most + 1 || h < most - 2 ? most : 0;
 }
 

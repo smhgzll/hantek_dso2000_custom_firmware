@@ -176,6 +176,8 @@ int main(void)
         CHECK(tl_hold(&on, 15, 15, 128, 110, 146, 180e6) == 5 && on.on, "180 MHz, 18 codes: 5");
         for (int i = 0; i < 200; i++) CHECK(!tl_hold(&on, 15, 5, 128, 110 + i % 3, 146 + i % 2, i % 20 < 8 ? 0 : 180e6) && on.on, "held");
         CHECK(tl_hold(&on, 15, 15, 128, 110, 146, 180e6) == 5 && on.on, "phoenix wrote its own: again");
+        CHECK(tl_hold(&on, 15, 15, 128, 110, 146, 350) == 5 && on.on, "phoenix wrote its own and the count says 350 Hz: again");
+        CHECK(!tl_hold(&on, 15, 5, 128, 110, 146, 180e6) && on.on, "and it counts again");
         for (; n < 99 && !b; n++) b = tl_hold(&on, 15, 5, 128, 110, 146, 0);
         CHECK(n == 25 && b == 15 && !on.on, "no signal: phoenix's after %d calls, %d", n, b);
         CHECK(!tl_hold(&on, 15, 15, 128, 1, 0, 180e6) && !on.on, "extremes not known");

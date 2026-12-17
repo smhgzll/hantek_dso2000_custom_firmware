@@ -227,6 +227,7 @@ static struct {
     const int16_t *s;                  /* its samples */
     int n;
     int sure;                          /* sure: the counts of some seconds are one clock's, not noise */
+    int clock;                         /* sure, or the clock it was up to 6 s ago: the counters start anew after a change */
     double count, last;                /* the counter, Hz: 0 = none, or not steady */
 } g_in[2];
 static double g_points, g_rate;        /* points a second; samples a second */
@@ -238,7 +239,8 @@ static double counted_of(int ch, const mx_t *m)
 {
     if (!m || ch < 0 || !(g_in[ch].count > 0)) return 0;
     double f = g_in[ch].count;
-    if (!g_sum) return mx_too_fast(f, g_rate, g_points, g_in[ch].sure, m) ? f : 0;
+    /* (a wave whose periods are not alike says nothing against the clock of a moment ago) */
+    if (!g_sum) return mx_too_fast(f, g_rate, g_points, g_in[ch].sure || (g_in[ch].clock && !m->steady), m) ? f : 0;
     if (!(m->period > 0)) return 0;
     double got = g_points / m->period;
     return m->period < 8 && f > 0.45 * got && (f < 0.97 * got || f > 1.03 * got) ? f : 0;
@@ -250,6 +252,10 @@ static double counted(const int *edge)
     return counted_of(channel_of(g_f[0].s), exact(edge));
 }
 
+/* A small signal near the limit: 175 MHz with 7 codes of height at 500 MSa/s has fewer than three samples
+ * a period, and edges get lost between them. Its periods are not alike, and FREQ read 29 to 172 MHz */
+static int ragged(const mx_t *m) { return m && !m->steady && m->period > 0 && m->period < 8; }
+
 /* FREQ and PERIOD: the counter's also when the wave has the same frequency
  * as well as it can be read (0.3 % below 100 kHz, mx_spread: 1 to 5 % above) and the count is one clock's. It looks at a second, the wave on the
  * screen at some periods: at 10 ns/div they are 140 ns, where 0.5 ns is 0.4 % */
@@ -259,6 +265,8 @@ static double frequency(const int *edge)
     if (f > 0) return f;
     const mx_t *m = exact(edge);
     int ch = channel_of(g_f[0].s);
+    /* (by the count's samples a period: with edges lost the wave seems to have more) */
+    if (m && !m->steady && ch >= 0 && g_in[ch].clock && g_in[ch].count > g_rate / 8) return g_in[ch].count;
     if (!m || !(m->period > 0) || ch < 0 || !g_in[ch].sure || !(g_in[ch].count > 0)) return 0;
     got = g_points / m->period;
     f = g_in[ch].count;
@@ -273,7 +281,7 @@ static int m_freq(double *out, const int *edge, const char *falling, unsigned co
     if (!edge || !falling || count < 3) return -2;
     if (!(dt > 0)) return -3;
     double f = frequency(edge);
-    if (g_made && !(f > 0)) return -2;
+    if (!(f > 0) && (g_made || ragged(exact(edge)))) return -2;
     *out = f > 0 ? f : 1.0 / (period(edge) * dt);
     return 0;
 }
@@ -284,7 +292,7 @@ static int m_period(double *out, const int *edge, const char *falling, unsigned 
     if (!edge || !falling || count < 3) return -2;
     if (!(dt > 0)) return -3;
     double f = frequency(edge);
-    if (g_made && !(f > 0)) return -2;
+    if (!(f > 0) && (g_made || ragged(exact(edge)))) return -2;
     *out = f > 0 ? 1.0 / f : period(edge) * dt;
     return 0;
 }
@@ -599,7 +607,30 @@ HIDDEN int pmeas_env(int ch, int *lo, int *hi)
     return 1;
 }
 
-HIDDEN double pmeas_count(int ch) { return g_in[ch].last; }
+/* A signal that is fast and small for its V/div does not reach through phoenix's band: the counter
+ * then says some hundred Hz for 175 MHz (2 V/div, 1.5 Vpp, the scope just switched on), and by that
+ * count nobody would make the band smaller. So three frames of each second are looked at while the count
+ * says slow: a steady wave of 15 MHz or more in all three, the same one, is taken for what it is. */
+static struct { int n, like; double f, seems; } g_quick[2];
+static void quick(int ch, const int16_t *s, int n, int lo, int hi)
+{
+    if (g_quick[ch].n >= 3 || g_in[ch].last >= 15e6 || g_sum || g_rate < 100e6 || hi - lo < 4 || hi - lo > 128) return;
+    mx_t m;
+    int part = (int)(160 * (g_points > g_rate ? g_points / g_rate : 1));        /* 160 samples: one lost edge in a long row is enough for not steady */
+    wave(s, n < part ? n : part, lo, hi, &m);
+    double f = m.steady && m.period > 0 ? g_points / m.period : 0;
+    if (f >= 15e6 && (!g_quick[ch].n || (f > 0.95 * g_quick[ch].f && f < 1.05 * g_quick[ch].f))) g_quick[ch].like++;
+    if (!g_quick[ch].n++) g_quick[ch].f = f;
+}
+
+static void quick_second(int ch)
+{
+    g_quick[ch].seems = g_quick[ch].n == 3 && g_quick[ch].like == 3 ? g_quick[ch].f : 0;
+    g_quick[ch].n = g_quick[ch].like = 0;
+}
+
+/* for the trigger's band: how fast the signal is at least */
+HIDDEN double pmeas_count(int ch) { return g_in[ch].last >= 15e6 || !(g_quick[ch].seems > 0) ? g_in[ch].last : g_quick[ch].seems; }
 
 static void envelope_second(int ch)
 {
@@ -635,6 +666,7 @@ static void count(char *p)
         int lo, hi;
         range(g_in[i].s, n, &lo, &hi);
         envelope(i, lo, hi);
+        quick(i, g_in[i].s, n, lo, hi);
         if (!c[i].look) continue;
         mx_t m;
         wave(g_in[i].s, n, lo, hi, &m);
@@ -647,6 +679,7 @@ static void count(char *p)
     for (int i = 0; i < 2; i++) {
         double f = on[i] && gate ? (double)((uint64_t (*)(int))P_COUNT)(i) * (GATE_HZ / gate) : 0;
         envelope_second(i);
+        quick_second(i);
         /* (a change of a setting can spoil a count: the clock it was is known again at once) */
         int known = mx_same_clock(f, c[i].known);
         int steady = f > 0 && f < 2e9 && (known || (f <= g_in[i].last * 1.01 + 2 && f >= g_in[i].last * 0.99 - 2));
@@ -656,9 +689,10 @@ static void count(char *p)
         g_in[i].last = f;
         g_in[i].count = steady ? f : 0;
         /* (a new time base starts the counters anew, and the wave would show what is left of the frequency
-         * for a second or two. The old count goes on as not sure: it counts only where the wave is its fold) */
-        c[i].held = steady ? 3 : c[i].held > 0 ? c[i].held - 1 : 0;
+         * for a second or two, with the other channel's level a few. The old count goes on as not sure: it counts only where the wave is its fold) */
+        c[i].held = steady ? 6 : c[i].held > 0 ? c[i].held - 1 : 0;
         if (!steady && c[i].held && on[i]) g_in[i].count = c[i].known;
+        g_in[i].clock = g_in[i].sure || (!steady && g_in[i].count > 0);
         /* (a second without a frame to look at says nothing) */
         if (!c[i].look || !steady || (c[i].seen && 2 * c[i].like < c[i].seen)) c[i].hits = 0;
         else if (c[i].seen && c[i].hits < 3) c[i].hits++;

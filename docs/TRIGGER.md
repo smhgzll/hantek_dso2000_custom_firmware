@@ -354,10 +354,11 @@ when only the signal has it.
 
 The edges of a 50 MHz signal from a battery-powered clock generator moved by ±0.55 ns at the
 same rate and in step with it, so about twice as much; a 180 MHz signal from an outside source by the same ±0.55 ns, on both
-channels. Where the other half comes from is not known. CPU load, the display's backlight and another setting of the generator (50.008 and 50.000 MHz) change nothing.
+channels. Where the other half comes from is not known. A 175.0245 MHz signal, which that source (an Si5351) makes with a whole
+number as its PLL's ratio, moves by the same ±0.54 ns at the same 1.48 MHz, so the source's fraction is not the reason. CPU load, the display's backlight and another setting of the generator (50.008 and 50.000 MHz) change nothing.
 
-Two smaller things in the same 180 MHz records, not explained: about every 20 µs one to three samples are off by up to a third of the wave's
-height, at the same moment on both channels; and the wave runs 130 ppm slower in the record than the frequency counter says.
+Two smaller things in the same records, at 170, 175 and 180 MHz, not explained: every 20 to 60 µs one to three samples are off by up to a third of the
+wave's height, at the same moment on both channels; and the wave runs 126 to 146 ppm slower in the record than the frequency counter says.
 
 Firmware cannot take this away. It shows at 10 ns/div and faster: ±0.26 ns is a little more
 than one pixel at 10 ns/div. At the trigger itself the edge stands still to 0.01 ns, on CH1 and CH2,
