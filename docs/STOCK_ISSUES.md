@@ -126,7 +126,7 @@ makes things worse than in Normal (0.40 to 0.50 ns against 0.10 to 0.13 at 10 ns
 ([TRIGGER.md](TRIGGER.md#horizontal-jitter)).
 
 **dsomod:** every record is placed by where the signal crosses the level between two samples,
-also before it is averaged: 0.19 ns at 50 ns/div, 0.05 ns at 10 ns/div with and without Average
+also before it is averaged: 0.01 ns at the trigger for a 50 MHz signal at 10 and 50 ns/div, with and without Average
 ([TRIGGER.md](TRIGGER.md#between-the-samples-dsomod)). The review is right about the rest: the
 scope's own sampling clock moves by ±0.26 ns at about 1.48 MHz, which no firmware can remove
 ([TRIGGER.md](TRIGGER.md#what-is-left-the-scopes-clock)).

@@ -320,13 +320,17 @@ dsomod trig place fine      # the default
 the number of captures and placed ones, every 5 s.
 
 Measured on the DSO2D15: how far the trace moves at the trigger from one picture to the next (rms,
-30 screenshots each, an FM radio signal that the probe picked up, 20 mV/div):
+25 to 30 screenshots each). The 50 MHz signal is 2.5 divisions high; the radio signal, around 100 MHz, is one that
+the probe picked up, at 20 mV/div:
 
-| | phoenix's way | dsomod |
-|---|---|---|
-| 10 ns/div | 0.125 ns | 0.055 ns |
-| 10 ns/div, Average of 4 | 0.403 ns | 0.050 ns |
-| 50 ns/div | 0.423 ns | 0.189 ns (0.2 of a pixel) |
+| | 50 MHz, phoenix's way | 50 MHz, dsomod | radio, phoenix's way | radio, dsomod |
+|---|---|---|---|---|
+| 10 ns/div | 0.09 ns | 0.01 ns | 0.125 ns | 0.055 ns |
+| 10 ns/div, Average of 4 | 0.48 ns | less than 0.01 ns | 0.403 ns | 0.050 ns |
+| 50 ns/div | 0.43 ns | 0.01 ns | 0.423 ns | 0.189 ns (0.2 of a pixel) |
+
+60 ns away from the trigger, where the clock's own movement counts ([below](#what-is-left-the-scopes-clock)), the 50 MHz edges
+move by 0.19 to 0.27 ns at 10 ns/div both ways, by 0.48 and 0.25 ns at 50 ns/div, and by 0.53 and 0.13 ns with Average.
 
 It costs no speed: 25 captures a second and 32 ms of CPU time for each, both ways.
 `make test-align` checks the arithmetic on the PC.
@@ -346,7 +350,7 @@ when only the signal has it.
 
 The edges of a 50 MHz signal from a battery-powered clock generator moved by ±0.55 ns at the
 same rate and in step with it, so about twice as much. Where its other half comes from is not
-known. CPU load and the display's backlight change nothing.
+known. CPU load, the display's backlight and another setting of the generator (50.008 and 50.000 MHz) change nothing.
 
 Firmware cannot take this away. It shows at 10 ns/div and faster: ±0.26 ns is a little more
 than one pixel at 10 ns/div.

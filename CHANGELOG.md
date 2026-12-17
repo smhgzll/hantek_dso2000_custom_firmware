@@ -3,21 +3,21 @@
 ## 0.12.1 (not released yet)
 
 The faults found in the first hour of 0.12.0 on a real scope, a DSO2D15 with a 50 MHz signal on both channels. The
-fixes were tried on that scope; what was not is named.
+fixes were tried on that scope.
 
 ### Fixed
 
 * **The trace stands still at the trigger.** Every record is placed by where the signal crosses the level
-  between two samples. Before: 0.42 ns rms at 50 ns/div, now 0.19; at 10 ns/div 0.125, now 0.055. With
-  **Average**, which shook three times more than Normal, 0.40, now 0.05. Hantek's software tries the same, but not at
-  50 ns/div, and for Average only after adding up. `dsomod trig place stock` brings its way back
+  between two samples. For a 50 MHz signal the edge at the trigger moved by 0.43 ns rms at 50 ns/div, 0.09 at 10 ns/div
+  and 0.48 with **Average**, which shook five times more than Normal; now by 0.01 ns or less in all three. Hantek's software
+  tries the same, but it does not work at 50 ns/div, and for Average it comes after adding up. `dsomod trig place stock` brings its way back
   ([docs/TRIGGER.md](docs/TRIGGER.md#horizontal-jitter)).
 * **The curve between the samples is right**: libanolis's table drew a 50 MHz sine up to 3.3 % too high or
   too low, the new one 0.2 %.
 * **Auto switches the smoothing off**, and Cancel brings it back. A low-pass left on for an earlier signal made
   a 50 MHz signal a flat line without a frequency, on one channel only. The note in the corner now also
-  says when a filter cuts the signal (the note: tested on a PC only;
-  [docs/SMOOTHING.md](docs/SMOOTHING.md#a-filter-that-takes-the-signal-away)).
+  says when a filter cuts the signal
+  ([docs/SMOOTHING.md](docs/SMOOTHING.md#a-filter-that-takes-the-signal-away)).
 * **The time in the status bar** stood still for minutes (since 0.12.0).
 * **Measurement boxes** no longer show `*****` after `:MEASure:ADISplay OFF`, and the Measure key says when it
   switches all measurements off ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#when-nothing-is-measured)).
