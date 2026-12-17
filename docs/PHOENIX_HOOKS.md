@@ -105,6 +105,7 @@ found phoenix 20250418, and each checks the sizes it reads before using them.
 | `0xbe6fc` | `(ch, level, h)`: turns the arguments for `0xbdcb8`, which writes the edge level and its band (ptrig.c) | all 3 words, with the rest of `CHECK[]` and `LCHECK[]` | the same jump → `band_write()` ([below](#the-edge-level-ptrigc)) |
 | `0x5a95c` | `(buffer, from, samples)`: reads a part of the record from the FPGA; 0 = none | its first 4 words and its wait loop, with the rest of `RCHECK[]` | the same jump → `rec_read()` in pscpi.c ([below](#calls-into-phoenix-pscpic)) |
 | `0x31d90` | `(void)`: pauses the acquisition and the draw task; called before a setting changes | its first 3 words, two of its calls and its literal, with the rest of `RCHECK[]` | the same jump → `rec_pause()` in pscpi.c |
+| `0x77788`, `0x77804`, `0x77850` | in phoenix's listener for the generator `0x776c8`: the number of the box it asks to repaint | FNV-1a of the listener (476 bytes) | `mov r3, #10` becomes `mov r3, #5`: the function that picks the box (`0x2709c`) knows 5 as the generator's, so phoenix's own request was lost (pscpi.c) |
 | `0x96ae4` and eight small functions (`0x979a4` to `0x97eac`) | the crossings of a level, and from them FREQ, PERIOD, the widths, the duty cycles, RISE and FALL | FNV-1a of each of the nine, whole | the same jump → `pmeas.c` ([below](#time-measurements-and-the-counter-pmeasc)) |
 | `0xb82b0` | `(frame + 0x328)`: called once for each captured frame, in the acquisition thread | its FNV-1a, with those of the counter's function `0xbfa10` and the memory depth's `0x56f14` | the same jump → `frame()` in pmeas.c, which also calls the smoothing (`psmooth.c`, [SMOOTHING.md](SMOOTHING.md#how-it-works)) |
 | `0xc0658`, `0xc0840` | `gpio_output(pin, level)`, `gpio_input(pin)`: the FPGA's chip select and the USB mode pin through sysfs | FNV-1a of each, whole (432 and 416 bytes) | the same jump → `pgpio.c`: the pin is set up once and its `value` file stays open; at least 0.5 ms after a write that goes on to a relay, a DAC or the ADC before the next transfer ([PERFORMANCE.md](PERFORMANCE.md#what-phoenix-wasted)) |
@@ -432,6 +433,10 @@ item, with the time between two points.
   scaled by the gate of W 0x24/0x25 that phoenix set last). With the sample rate and the
   point rate (doubles at `0x98dd40` and `0x98dd48`; `0x98dd50` in sweep 1) it knows whether
   the points can have the counted frequency.
+* `0x96924` jumps to `levels()`: the maximum, the minimum, top and base of the whole wave, and of the pieces of it
+  that phoenix asks for around an edge. `0x96ae4`, and `0x96d90`, which finds the crossings from the end, then get
+  top and base where phoenix gives them the maximum and the minimum. `0x978fc` and `0x97854`, the two quotients of overshoot and preshoot,
+  jump to `shoot()` ([why](MEASUREMENTS.md#top-base-overshoot)). `meas_compute_channel` itself is only compared.
 * phoenix asks for a frequency only when there are three crossings. When the points are too few for
   the counted signal and show a line, `find()` hands it three made-up ones, so that FREQ is
   asked for; every item but FREQ and PERIOD then has no value.
@@ -529,7 +534,7 @@ hooks (/tmp/dsomod-report.hooks):
 | `meas` | first frame | `MCHECK[]`: the measurement frame queue's code | `stock`: `#MEAS` answers "measurements off" |
 | `arb` | first frame | `ACHECK[]`: `DAC16:BIN`'s handler and buffer | `stock`: lines with `DAC16:BIN` are refused |
 | `record` | first frame | `RCHECK[]`: `DATA:ALL?`'s place in a record, phoenix's own cleanup and the functions it calls | `stock`: a record read that was cut off leaves the scope in STOP until the next read ends, and a setting changed during a read can leave a wrong sample rate |
-| `meas_exact` | first frame | the FNV-1a hashes of phoenix's crossing finder and its 8 time measurements ([above](#time-measurements-and-the-counter-pmeasc)) | `stock`: phoenix's own results, in steps of one sample |
+| `meas_exact` | first frame | the FNV-1a hashes of `meas_compute_channel`, phoenix's two crossing finders, its levels and its 10 small measurement functions ([above](#time-measurements-and-the-counter-pmeasc)) | `stock`: phoenix's own results, in steps of one sample |
 | `alias_note` | first frame | the FNV-1a hashes of phoenix's functions for a frame, the counter, its gate, an FPGA register and the memory depth | `stock`: the counter is not read, so a too slow sample rate gives a wrong frequency without a note |
 | `smooth` | first frame | the same functions as `alias_note` | `off`: Smooth, Level and Spikes change nothing |
 | `place` | first frame | the FNV-1a hashes of phoenix's level finder and its average; libanolis's table of weights `Sa_l`, `Sa_r` | `stock`: the trace is placed phoenix's way, with libanolis's weights |
@@ -540,6 +545,7 @@ hooks (/tmp/dsomod-report.hooks):
 | `apps` | first menu build, if an item opens one of dsomod's own menus | the FNV-1a hashes of phoenix's menu_open and Utility sync; the menu resources | `stock`: no Apps, System and Spectrum menus; the other items stay |
 | `frame` | first frame | the first two words of `anolis_wave_plot_get_canvas_pixcels_rgb565` | `stock`: no overlay, theme effects or spectrum screen |
 | `lanes` | first frame | the same words, and the FNV-1a hashes of three horizontal getters | `stock`: no D0–D7 lanes |
+| `gen_box` | first frame | FNV-1a of phoenix's listener for the generator, `0x776c8` (476 bytes) | `stock`: after a change by SCPI or the web page the generator's box shows the old values until something else repaints it |
 | `trig_vdiv` | first frame | `CHECK[]` in `ptrig.c` ([above](#model-listener-ptrigc)); the three V/div events have listeners | `stock`: no listener, phoenix's own V/div behaviour; On V/div then changes nothing |
 | `trig_level` | first frame | `CHECK[]`, then `LCHECK[]`: the state badge's function, the sweep, channel on, the FPGA register read ([above](#the-edge-level-ptrigc)) | `stock`: phoenix's own bands; Auto Level and Sensitivity then change nothing |
 | `extsync` | first EXT sync | four code words before each of the two frame queue calls; a free page for the veneers | `stock`: EXT sync counts arms instead |

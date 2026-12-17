@@ -355,7 +355,16 @@ ip_setup() {      # $1 = iface; DHCP or static address
   fi
 }
 
+if_index() {      # sets IFX: the kernel's number of $1, empty when it is gone (no subshell)
+  IFX=""; { read -r IFX < "/sys/class/net/$1/ifindex"; } 2>/dev/null
+}
+
+# An adapter with a loose contact can be gone and back between two passes: the
+# same name, but a new interface without an address, which wpa_supplicant joins
+# again by itself and udhcpc, with its lease of a day, knows nothing of. Its
+# number is a new one.
 wifi_up() {       # $1 = iface
+  if_index "$1"; WIFI_IX=$IFX
   ifc=$1; WIFI_IF=$ifc; echo "$ifc" > "$RUN/wifi_if"
   ip link set "$ifc" up 2>> "$LOG"
   if [ "${C_MODE:-client}" = ap ]; then
@@ -688,8 +697,10 @@ write_status() {
 step() {          # one supervisor pass while enabled; echoes nothing, sets ST
   load_drivers
   # --- WiFi: bring up the dongle when it appears, clean up when it is pulled
-  if [ -n "$WIFI_IF" ] && [ ! -e "/sys/class/net/$WIFI_IF" ]; then
-    log "$WIFI_IF: device removed"; if_down "$WIFI_IF"
+  if [ -n "$WIFI_IF" ]; then
+    if_index "$WIFI_IF"
+    if [ -z "$IFX" ]; then log "$WIFI_IF: device removed"; if_down "$WIFI_IF"
+    elif [ "$IFX" != "$WIFI_IX" ]; then log "$WIFI_IF: device was gone for a moment"; if_down "$WIFI_IF"; fi
   fi
   if [ -z "$WIFI_IF" ]; then
     wifi_candidate; [ -n "$CAND" ] && { log "$CAND: device found"; wifi_up "$CAND"; }
@@ -703,13 +714,15 @@ step() {          # one supervisor pass while enabled; echoes nothing, sets ST
     [ -e "$d" ] || continue; e=${d##*/}
     [ "$e" = "$GADGET_IF" ] && continue
     [ -f "$RUN/eth.$e" ] && continue
-    log "$e: wired interface found"; touch "$RUN/eth.$e"
+    if_index "$e"; log "$e: wired interface found"; echo "$IFX" > "$RUN/eth.$e"
     ip link set "$e" up
     killpid "$RUN/udhcpc.$e.pid"; dhcp_start "$e"
   done
   for f in "$RUN"/eth.*; do
     [ -f "$f" ] || continue; e=${f#$RUN/eth.}
-    [ -e "/sys/class/net/$e" ] || { log "$e: removed"; if_down "$e"; }
+    if_index "$e"; _x=""; read -r _x < "$f"
+    if [ -z "$IFX" ]; then log "$e: removed"; if_down "$e"
+    elif [ "$IFX" != "$_x" ]; then log "$e: was gone for a moment"; if_down "$e"; fi
   done
   ssh_check
   web_check

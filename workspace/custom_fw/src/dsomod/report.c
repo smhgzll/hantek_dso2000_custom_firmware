@@ -48,6 +48,7 @@ static const struct { const char *name, *when, *what; } HOOKS[] = {
     { "meas",       "first frame", "the measurement frame queue's code (pscpi.c MCHECK)" },
     { "arb",        "first frame", "DAC16:BIN's handler and buffer (pscpi.c ACHECK)" },
     { "record",     "first frame", "DATA:ALL?'s place in a record and phoenix's cleanup (pscpi.c RCHECK)" },
+    { "gen_box",    "first frame", "FNV-1a of phoenix's listener for the generator (pscpi.c)" },
     { "trig_vdiv",  "first frame", "phoenix's V/div events and edge level code (ptrig.c CHECK)" },
     { "trig_level", "first frame", "the band's writer 0xbe6fc and the state badge's code (ptrig.c LCHECK)" },
     { "meas_exact", "first frame", "FNV-1a of phoenix's crossing finder and its 8 time measurements (pmeas.c)" },

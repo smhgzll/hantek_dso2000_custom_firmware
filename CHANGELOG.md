@@ -23,9 +23,17 @@ fixes were tried on that scope.
   real scope: Hantek's software starts them only with the DVM or Auto, and counts the channel that is not
   the trigger's source at an old level, so `:MEASure:CHANnel2:FREQ?` answered 0. Both counters now run all the time
   ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#what-was-wrong-on-a-real-scope)).
+* **VTOP, VBASE, VAMP, VMID, RISE and FALL are right for waves with overshoot.** Hantek's software takes the fifth highest
+  point for the top, which is the overshoot itself. **OVERSHOOT and PRESHOOT** no longer jump (0 to 19 % for a
+  steady 50 MHz signal), and **FOV and FPRE** are no longer swapped
+  ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#top-base-overshoot)).
+* **WiFi comes back** when the adapter was gone for a second. The scope joined the network again, but had no
+  address until the adapter was pulled or the network switched off and on. Each restart of the scope's software can do that.
 * **FREQ stands still** at fast time bases: the last digits come from the counter, which looks at a whole second.
+* **The generator's box** in the status bar follows changes from SCPI, the web page and the Arb editor; it kept the
+  old frequency and voltage.
 * **The time in the status bar** stood still for minutes (since 0.12.0).
-* **Measurement boxes** no longer show `*****` after `:MEASure:ADISplay OFF`, and the Measure key says when it
+* **Measurement boxes and the table** no longer show `*****` after `:MEASure:ADISplay OFF` or `ON`, and the Measure key says when it
   switches all measurements off ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#when-nothing-is-measured)).
 
 ### Found

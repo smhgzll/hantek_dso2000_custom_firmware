@@ -798,11 +798,41 @@ static void *scpi_main(void *arg)
 void phook_report(const char *name, const char *state, const char *detail) __attribute__((visibility("hidden")));
 void phook_report_at(const char *name, const char *state, const char *pre, uint32_t at, const char *post) __attribute__((visibility("hidden")));
 
+/* The generator's box in the status bar does not follow the generator: when its
+ * frequency, amplitude, offset or output changes, phoenix's listener 0x776c8 asks
+ * the draw thread for a repaint of box 10, but the function that picks the box
+ * (0x2709c) knows 0 and 1 (the channels), 4 (the trigger) and 5 (the generator);
+ * 10 is the number the box's own paint function uses. So a change made from SCPI,
+ * the web page or "CH1 to Arb" kept the old text until something else painted the
+ * box. The three places that send 10 are made to send 5. */
+#define F_GENEV     0x776c8u    /* dds_helper_on_model_event, 476 bytes */
+
+static void gen_box(void)
+{
+    static const uint32_t AT[3] = { 0x77788, 0x77804, 0x77850 };    /* mov r3, #10 */
+    uint32_t h = 2166136261u;
+    for (uint32_t i = 0; i < 476; i++) h = (h ^ ((const uint8_t *)F_GENEV)[i]) * 16777619u;
+    if (h != 0x6d699740u) {
+        phook_report("gen_box", "stock", "phoenix's generator listener differs: the box may show old values");
+        return;
+    }
+    uintptr_t pg = F_GENEV & ~0xfffu;
+    if (syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC)) {
+        phook_report("gen_box", "stock", "no write access to the code page");
+        return;
+    }
+    for (int i = 0; i < 3; i++) *(volatile uint32_t *)(uintptr_t)AT[i] = 0xe3a03005u;   /* mov r3, #5 */
+    syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_EXEC);
+    syscall(0x0f0002, F_GENEV, F_GENEV + 476, 0);   /* __ARM_NR_cacheflush */
+    phook_report("gen_box", "on", "the generator's box follows every change");
+}
+
 __attribute__((visibility("hidden"))) void pscpi_start(void)
 {
     static int started;
     if (started) return;
     started = 1;
+    gen_box();
     for (size_t i = 0; i < sizeof CHECK / sizeof CHECK[0]; i++)
         if (*(const volatile uint32_t *)CHECK[i].at != CHECK[i].word) {             /* other phoenix */
             phook_report_at("scpi", "stock", "code word at ", CHECK[i].at, " differs: no SCPI socket");

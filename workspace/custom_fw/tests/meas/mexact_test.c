@@ -113,6 +113,51 @@ int main(void)
         passed += mx_same_clock(f + z[0] * sqrt(f), f + z[1] * sqrt(f));
     }
     chk("noise that looks like a clock, of 20000 pairs", passed, 0, 1600);   /* twice in a row: under 1 % */
+    /* levels, and what goes beyond them: a square wave from -38 to 37 with ringing of 20 % after each edge,
+     * 480 points a period; a dip of 5 before each rising edge and a bump of 8 before each falling one */
+    mx_lv_t v;
+    double sh[4];
+    for (int noise = 0; noise < 2; noise++) {
+        for (int i = 0; i < N; i++) {
+            int ph = i % 480, high = ph < 240, p = ph % 240;
+            double ring = 15 * cos(6.283185307179586 * p / 24) * exp(-p / 16.0);
+            s[i] = (int16_t)lrint((high ? 37 + ring : -38 - ring) + (p > 225 ? (high ? 8 : -5) : 0) + (noise ? (rand() % 3) - 1 : 0));
+        }
+        mx_levels(s, N, &v);
+        chk("square with ringing: top", v.top, 37, 0.5);
+        chk("square with ringing: base", v.base, -38, 0.5);
+        chk("square with ringing: max", v.max, 52, 1.1);
+        mx_shoot(s, N, &v, sh);
+        chk("after a rising edge", sh[MX_RISE_OVER], 15, 1.1);
+        chk("before a falling edge", sh[MX_FALL_PRE], 8, 1.1);
+        chk("after a falling edge", sh[MX_FALL_OVER], 15, 1.1);
+        chk("before a rising edge", sh[MX_RISE_PRE], 5, 1.1);
+    }
+    for (int i = 0; i < N; i++) s[i] = (int16_t)lrint(80 * sin(6.283185307179586 * i / 333.3));
+    mx_levels(s, N, &v);
+    chk("a sine has no flat part: top", v.top, 80, 1);
+    chk("a sine has no flat part: base", v.base, -80, 1);
+    mx_shoot(s, N, &v, sh);
+    chk("a sine: nothing beyond", sh[0] + sh[1] + sh[2] + sh[3], 0, 0.5);
+    for (int i = 0; i < N; i++) s[i] = (int16_t)(i % 200 < 100 ? i % 200 - 50 : 150 - i % 200);
+    mx_levels(s, N, &v);
+    chk("a triangle: top", v.top, 50, 1);
+    chk("a triangle: base", v.base, -50, 1);
+    for (int i = 0; i < N; i++) s[i] = i % 1000 < 30 ? (i % 1000 < 3 ? 60 : 40) : -40;
+    mx_levels(s, N, &v);
+    chk("short pulses with a spike: top", v.top, 40, 0);
+    chk("short pulses with a spike: base", v.base, -40, 0);
+    for (int i = 0; i < N; i++) s[i] = i < 1500 ? -30 - (i > 1480) * 4 : i < 1510 ? 41 : 30;
+    mx_levels(s, N, &v);
+    mx_shoot(s, N, &v, sh);
+    chk("one step: over", sh[MX_RISE_OVER], 11, 0);
+    chk("one step: pre", sh[MX_RISE_PRE], 4, 0);
+    chk("one step: no falling edge", sh[MX_FALL_OVER] + sh[MX_FALL_PRE], -2, 0);
+    for (int i = 0; i < N; i++) s[i] = 12;
+    mx_levels(s, N, &v);
+    chk("a flat line", v.max == 12 && v.min == 12 && v.top == 12 && v.base == 12, 1, 0);
+    mx_shoot(s, N, &v, sh);
+    chk("a flat line: no edge", sh[0] + sh[1] + sh[2] + sh[3], -4, 0);
     /* the counter against the wave: 50 MHz at 25 MSa/s is a line, at 500 kSa/s a wave of 1.11 kHz with
      * ragged edges (the signal's own jitter of 0.5 ns is 9 degrees), at 450 MSa/s a clean one of 50 MHz */
     for (int i = 0; i < N; i++) s[i] = 40 + (rand() & 1);

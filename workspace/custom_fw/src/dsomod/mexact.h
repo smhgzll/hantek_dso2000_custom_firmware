@@ -104,6 +104,97 @@ static inline double mx_edge(const int16_t *s, int n, int32_t a, int32_t b)
     }
     return mx_len(&l, 0, 0);
 }
+
+/* the levels of a wave: max and min, and where it rests (top, base) */
+typedef struct { int max, min, top, base; } mx_lv_t;
+#define MX_BINS 512
+
+/* one side of the histogram, from its outer end inwards: where most of the
+ * points are, when that is a flat part (62 % of the side within pp / 32 + 1
+ * codes of it); otherwise what phoenix takes, the fifth point from the end. A
+ * sine has 41 % there, a triangle 25 %, a square wave with noise or ringing 75 %
+ * and more */
+static inline int mx_rest(const int32_t *h, int from, int step, int len, int pp)
+{
+    int w = 1 + pp / 32, all = 0, fifth = 0, sum = 0, best = 0, at = 0;
+    for (int i = 0; i < len; i++) {
+        if (all < 5) fifth = i;
+        all += h[from + step * i];
+    }
+    if (pp < 8) return from + step * fifth;
+    for (int i = -w; i < len; i++) {                        /* the window around i */
+        if (i + w < len) sum += h[from + step * (i + w)];
+        if (i - w > 0) sum -= h[from + step * (i - w - 1)];
+        if (i >= 0 && sum > best) { best = sum; at = i; }
+    }
+    if (best < all * 0.62) return from + step * fifth;
+    int64_t m = 0;
+    for (int i = at - w; i <= at + w; i++) if (i >= 0 && i < len) m += (int64_t)h[from + step * i] * i;
+    return from + step * (int)((2 * m + best) / (2 * best));
+}
+
+static inline void mx_levels(const int16_t *s, int n, mx_lv_t *o)
+{
+    int32_t h[MX_BINS] = { 0 };
+    int lo = s[0], hi = s[0];
+    for (int i = 1; i < n; i++) {
+        lo = s[i] < lo ? s[i] : lo;
+        hi = s[i] > hi ? s[i] : hi;
+    }
+    int pp = hi - lo;
+    *o = (mx_lv_t){ hi, lo, hi, lo };
+    if (pp >= MX_BINS) return;                              /* (8-bit codes: never) */
+    for (int i = 0; i < n; i++) h[s[i] - lo]++;
+    int side = pp * 2 / 5 + 1;                              /* the outer 40 % of the height */
+    o->top = lo + mx_rest(h, pp, -1, side, pp);
+    o->base = lo + mx_rest(h, 0, 1, side, pp);
+}
+
+/* how far the wave goes beyond top and base beside its edges, in codes, the mean
+ * over the pulses: after a rising edge (over top), before a falling one (over
+ * top), after a falling one (under base), before a rising one (under base). A
+ * pulse's first half belongs to the edge it starts with, the second half to the
+ * one it ends with; a wave without a whole pulse has what is on that side of its
+ * edge. -1: there is no such edge */
+enum { MX_RISE_OVER, MX_FALL_PRE, MX_FALL_OVER, MX_RISE_PRE };
+
+static inline double mx_beyond(const int16_t *s, int a, int b, int high, const mx_lv_t *v)
+{
+    int m = s[a];
+    for (int i = a + 1; i < b; i++) if (high ? s[i] > m : s[i] < m) m = s[i];
+    m = high ? m - v->top : v->base - m;
+    return m > 0 ? m : 0;
+}
+
+static inline void mx_shoot(const int16_t *s, int n, const mx_lv_t *v, double out[4])
+{
+    int mid2 = v->top + v->base, st = -1, at = -1, first = -1, k[4] = { 0 };
+    double sum[4] = { 0 };
+    for (int i = 0; i < n; i++) {
+        int x = 2 * s[i], to;
+        if (st != 1 && x > mid2 + 2 * MX_HYST) to = 1;
+        else if (st != 0 && x < mid2 - 2 * MX_HYST) to = 0;
+        else continue;
+        if (st >= 0) {
+            if (at < 0) first = i;
+            else if (i - at >= 2) {                         /* the pulse from at to i, on side st */
+                int half = (at + i) / 2, o = st ? MX_RISE_OVER : MX_FALL_OVER, p = st ? MX_FALL_PRE : MX_RISE_PRE;
+                sum[o] += mx_beyond(s, at, half, st, v); k[o]++;
+                sum[p] += mx_beyond(s, half, i, st, v); k[p]++;
+            }
+            at = i;
+        }
+        st = to;
+    }
+    if (at >= 0) {
+        int o = st ? MX_RISE_OVER : MX_FALL_OVER;           /* after the last edge, before the first one */
+        if (!k[o]) { sum[o] = mx_beyond(s, at, n, st, v); k[o] = 1; }
+        int up = 2 * s[first] > mid2, p = up ? MX_RISE_PRE : MX_FALL_PRE;
+        if (!k[p]) { sum[p] = mx_beyond(s, 0, first, !up, v); k[p] = 1; }
+    }
+    for (int i = 0; i < 4; i++) out[i] = k[i] ? sum[i] / k[i] : -1;
+}
+
 /* the frequency that f Hz shows as at this sample rate */
 static inline double mx_fold(double f, double rate)
 {

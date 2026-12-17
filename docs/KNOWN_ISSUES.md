@@ -330,8 +330,10 @@ Measured on one DSO2D15 (2026-12-17); other scopes may differ. Firmware cannot c
   above 125 MHz is lower on CH2 as well. So the edges of a 50 MHz square wave are rounder there.
   Which of the two channels is nearer to the truth was not measured.
 * **Two probes of the same kind are not the same:** one showed a 50 MHz signal 32 % higher than the other on
-  either channel. To find out where a difference comes from, swap the probes: what moves with the
-  probe is the probe.
+  either channel. Its compensation was wrong: the front of a 1 kHz square wave stood about 50 % above the flat part. After
+  the trimmer in the probe was turned until the top was flat, a 1 MHz square wave of 200 mV read 212 and 204 mV instead of
+  264 and 212 (50 MHz was not measured again). So: put both probes on a 1 kHz square wave, the generator's will do, and turn the trimmers
+  first. To find out where a difference comes from, swap the probes: what moves with the probe is the probe.
 * **The probes pick up radio.** Stations between 88 and 108 MHz were about 3 mV rms with the probes
   at 10X and the channels at 1X (30 mV at the probe's tip), enough to trigger on at 20 mV/div. The short ground spring in place of the long
   clip makes the loop smaller (general practice; not measured here).

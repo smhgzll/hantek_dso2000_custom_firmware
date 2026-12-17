@@ -94,6 +94,49 @@ time bases from 2 ns to 5 ms/div; before, 10 µs/div and slower gave values such
 Positions from −3 to 0 divisions, 50 to 500 mV/div, Invert, the sources CH1, CH2 and EXT, and the types Edge and
 Pulse made no difference.
 
+## Top, base, overshoot
+
+Since 0.12.1. VTOP and VBASE are the levels where a wave rests between its edges; VAMP, VMID, the
+10 % and 90 % of RISE and FALL, the 50 % of the widths, and overshoot and preshoot are counted from them.
+
+phoenix takes the fifth highest and the fifth lowest point of the screen for them (code). Five points of
+ringing are enough to make VTOP the same as VMAX. A square wave of 75 steps of the converter with 20 % overshoot then has
+an amplitude of 104 instead of 75 and no overshoot (calculated). RISE and FALL go from 10 to 90 % of VMIN to VMAX.
+
+dsomod looks where the points are. When 62 % of those in the upper 40 % of the wave lie close together, their middle is
+VTOP; the same below for VBASE. A square wave has 75 % and more there, also with noise or ringing. A
+sine, a triangle, or a square wave near the bandwidth limit has no flat part: there top and base
+stay phoenix's, next to VMAX and VMIN.
+
+| Item | What it is | phoenix |
+|---|---|---|
+| OVERSHOOT | above VTOP, after a rising edge | against levels taken again from a piece of the wave around one edge: 0 to 19 % from one reading to the next for a steady 50 MHz signal, now 0 to 0.2 % (real scope) |
+| PRESHOOT | below VBASE, before a rising edge | the same |
+| FOV | below VBASE, after a falling edge, as in Hantek's manual | shows what is before the falling edge |
+| FPRE (`RPREshoot` over SCPI) | above VTOP, before a falling edge | shows what is after the falling edge |
+
+All four are in percent of VAMP and the mean over the pulses on the screen. The first half of a pulse counts for the edge
+before it, the second half for the edge after it.
+
+Tried on a real scope (2026-12-17) with its own generator on both channels, probes at 10X, channels at 1X and
+100 mV/div, where one step of the converter is 4 mV, 2 % of these waves:
+
+| Wave | Item | True | CH1 | CH2 |
+|---|---|---|---|---|
+| drawn in the Arb editor, 1 kHz | VAMP | 180 mV | 188 | 180 |
+| | OVERSHOOT, PRESHOOT | 25 %, 5 % | 26.2, 5.0 | 27.4, 5.2 |
+| | FOV, FPRE | 15 %, 10 % | 18.1, 8.5 | 17.8, 9.3 |
+| sine, 1 kHz | VAMP | 200 mV | 212 | 204 |
+| | PERIODRMS | 70.7 mV | 72.5 | 69.9 |
+| | RISE | 295 µs | 297 | 292 |
+| sine, 1 MHz | RISE | 295 ns | 300 | 294 |
+| ramp, 1 kHz | RISE | 400 µs | 392 | 395 |
+| square, 1 kHz | VAMP | 200 mV | 204 | 196 |
+| | PERIODRMS | 100 mV | 102.7 | 99.0 |
+
+CH1 reads about 4 % more than CH2 for every wave: that is the gain of the channel and its probe together. With a 1 MHz
+square wave the delays between the channels (FRR, FFF) were 0 to 2 ns, and 498 to 502 ns from a rising to a falling edge.
+
 ## Above 200 MHz
 
 What the converter side can do (from the firmware, and tried in the emulator):
@@ -120,7 +163,7 @@ A low reading is not a low voltage: the probe and the input still see all of it.
 
 * A second press of the **Measure** key, while its menu is open, switches all measurements off:
   that is Hantek's design. A message says so since 0.12.1; the key shows them again.
-* A box that shows `*****` next to a good signal after a command over SCPI:
+* A box or the table shows `*****` next to a good signal after a command over SCPI:
   [STOCK_ISSUES.md](STOCK_ISSUES.md#a-measurement-shows--over-scpi), fixed in 0.12.1.
 * A signal that is gone from the trace is gone for the measurements too: see the note in the
   corner ([SMOOTHING.md](SMOOTHING.md#a-filter-that-takes-the-signal-away)).

@@ -1,5 +1,7 @@
-/* pmeas.c - the part of nograb.so that makes phoenix's time measurements
- * exact: FREQ, PERIOD, the pulse widths, the duty cycles, rise and fall time.
+/* pmeas.c - the part of nograb.so that makes phoenix's measurements exact:
+ * FREQ, PERIOD, the pulse widths, the duty cycles, rise and fall time, and
+ * the levels VTOP, VBASE, VMID and VAMP with overshoot and preshoot (levels()
+ * below).
  *
  * phoenix counts whole samples from the first to the third crossing of the
  * middle: one period, +-1 sample. With 20 samples a period (50 MHz at 1
@@ -18,7 +20,7 @@
  * noted last. Same errors, same units, same conditions: phoenix decides
  * whether there is a value, this only makes it finer.
  *
- * Every one of the nine functions is compared whole (FNV-1a) first: with
+ * Every one of these functions is compared whole (FNV-1a) first: with
  * another phoenix nothing is changed.
  *
  * The counter: the points on the screen are not enough for every signal. At a
@@ -67,6 +69,11 @@ static const struct { uint32_t at, n, fnv; } FN[] = {
     { 0x97d88, 164, 0x01f1d374 },      /* - duty: the same */
     { 0x97adc, 256, 0xe22ee653 },      /* rise: (out, 90 %: edge, falling, count, 10 %: edge, falling, uint16_t count, double dt) */
     { 0x97bdc, 260, 0xdb39641b },      /* fall: the same */
+    { 0x96924, 448, 0xb345baa6 },      /* levels: int (int16_t high[5], int16_t low[5], int 5, int16_t *s, uint n) */
+    { 0x96d90, 732, 0x820dc08b },      /* the crossings from the end: as 0x96ae4 */
+    { 0x978fc, 168, 0xeb78a3a0 },      /* (max - top) / (top - base): int (double *out, int16_t *high, int16_t *low, int 5) */
+    { 0x97854, 168, 0xccaf312f },      /* (base - min) / (top - base): the same */
+    { 0x51830, 6096, 0x7f209c2d },     /* meas_compute_channel, which calls them all (only looked at) */
 };
 
 /* 0x96ae4 after the two instructions that the jump took (the third one uses
@@ -75,6 +82,59 @@ HIDDEN int pmeas_find_rest(int *edge, char *falling, uint16_t *count, unsigned m
 __asm__(".text\n.arm\n.align 2\n.hidden pmeas_find_rest\n.global pmeas_find_rest\n"
         ".type pmeas_find_rest, %function\npmeas_find_rest:\n"
         "    push {r4-r11, lr}\n    cmp r2, #0\n    ldr pc, 1f\n1:  .word 0x96aec\n");
+
+/* 0x96d90 begins with the same two */
+HIDDEN int pmeas_back_rest(int *edge, char *falling, uint16_t *count, unsigned max, short top, short base, double part, const int16_t *s, unsigned n);
+__asm__(".text\n.arm\n.align 2\n.hidden pmeas_back_rest\n.global pmeas_back_rest\n"
+        ".type pmeas_back_rest, %function\npmeas_back_rest:\n"
+        "    push {r4-r11, lr}\n    cmp r2, #0\n    ldr pc, 1f\n1:  .word 0x96d98\n");
+
+/* The levels. phoenix takes the fifth highest and fifth lowest point for top and
+ * base, so five points of ringing make them the same as max and min, and
+ * between max and min it looks for the 10 %, 50 % and 90 %. mx_levels() finds
+ * where the wave rests. For overshoot and preshoot phoenix takes the levels again,
+ * of a piece around one edge, and the two of a falling edge are each other's. */
+static struct { const int16_t *s; int n, shot; mx_lv_t v; double shoot[4]; } g_lv;
+static int g_falls;                    /* the piece asked for last goes down */
+
+static int levels(int16_t *high, int16_t *low, int k, const int16_t *s, unsigned n)
+{
+    if (!high || !low) return -1;
+    if (!s) return -2;
+    if (k < 5 || k > 10) return -3;
+    if (n < 21) return -4;
+    mx_lv_t v;
+    if ((char *)low - (char *)high == 12) {                 /* (its places on the stack) the whole wave */
+        mx_levels(s, (int)n, &v);
+        g_lv.s = s; g_lv.n = (int)n; g_lv.v = v; g_lv.shot = 0;
+    } else {
+        v = g_lv.v;
+        if (s < g_lv.s || s + n > g_lv.s + g_lv.n) mx_levels(s, (int)n, &v);
+        g_falls = 2 * s[0] > v.top + v.base;
+        for (unsigned i = 0; i < n; i++) {
+            if (!i || s[i] > v.max) v.max = s[i];
+            if (!i || s[i] < v.min) v.min = s[i];
+        }
+    }
+    for (int i = 0; i < k; i++) { high[i] = (int16_t)v.max; low[i] = (int16_t)v.min; }
+    high[k - 1] = (int16_t)v.top;
+    low[k - 1] = (int16_t)v.base;
+    return 0;
+}
+
+/* max and min were meant as the levels */
+static void rest_levels(short *top, short *base, const int16_t *s, unsigned n)
+{
+    if (s != g_lv.s || (int)n != g_lv.n || *top != g_lv.v.max || *base != g_lv.v.min) return;
+    *top = (short)g_lv.v.top;
+    *base = (short)g_lv.v.base;
+}
+
+static int back(int *edge, char *falling, uint16_t *count, unsigned max, short top, short base, double part, const int16_t *s, unsigned n)
+{
+    rest_levels(&top, &base, s, n);
+    return pmeas_back_rest(edge, falling, count, max, top, base, part, s, n);
+}
 
 /* what 0x96ae4 was asked for last: the middle, 90 %, 10 % */
 static struct { const int *edge; const int16_t *s; unsigned n; int top, base, e0, e1; } g_f[3];
@@ -85,6 +145,7 @@ static double counted(const int *edge);
 
 static int find(int *edge, char *falling, uint16_t *count, unsigned max, short top, short base, double part, const int16_t *s, unsigned n)
 {
+    rest_levels(&top, &base, s, n);
     int rc = pmeas_find_rest(edge, falling, count, max, top, base, part, s, n), k = part > 0.8 ? 1 : part < 0.2 ? 2 : 0;
     if (k == 0) g_mx_ok = g_made = 0;
     g_f[k].edge = rc ? (void *)0 : edge;
@@ -286,6 +347,26 @@ static int m_fall(double *out, const int *e90, const char *f90, unsigned n90, co
     if (!n90) return -4;
     return edge_out(out, e90, f90, n90, e10, f10, n10, 1, dt, e90, e10);
 }
+
+/* overshoot (after an edge) and preshoot (before it) */
+static int shoot(double *out, const int16_t *high, const int16_t *low, int after)
+{
+    if (!out) return -1;
+    if (!high || !low) return -2;
+    int amp = g_lv.v.top - g_lv.v.base, falls = g_falls;
+    if (amp < 2 * MX_HYST || !g_lv.s) return -3;
+    if (g_f[0].s == g_lv.s && g_f[0].edge && (g_made || counted(g_f[0].edge) > 0)) return -3;
+    if (!g_lv.shot) { mx_shoot(g_lv.s, g_lv.n, &g_lv.v, g_lv.shoot); g_lv.shot = 1; }
+    if ((const char *)low - (const char *)high == 12)       /* the wave has one edge only: which? */
+        falls = g_lv.shoot[MX_FALL_OVER] >= 0;
+    double v = g_lv.shoot[falls ? (after ? MX_FALL_OVER : MX_FALL_PRE) : (after ? MX_RISE_OVER : MX_RISE_PRE)];
+    if (v < 0) return -3;
+    *out = v / amp;
+    return 0;
+}
+
+static int m_over(double *out, const int16_t *high, const int16_t *low, int k) { (void)k; return shoot(out, high, low, 1); }
+static int m_pre(double *out, const int16_t *high, const int16_t *low, int k) { (void)k; return shoot(out, high, low, 0); }
 
 static uint32_t fnv1a(uint32_t at, uint32_t n)
 {
@@ -553,6 +634,7 @@ static void note_start(void)
 /* ---- the boxes on the screen */
 #define M_ON    0x98ce90u              /* int: measurements on */
 #define M_ALL   0x98ce94u              /* int: all of one channel (a table), not the boxes */
+#define M_SRC   0x98ce98u              /* int: the table's channel */
 #define M_BOXES 0x98ced0u              /* int count, then {int ch, int item} each, 4 at most */
 #define M_MASK  0x98d060u              /* uint64 for each channel: the items worked out */
 HIDDEN void menuext_say(const char *msg);
@@ -603,9 +685,10 @@ static void counters(void)
 
 /* Once a second, GUI thread.
  *  - phoenix works out the items in its masks and shows the ones in its
- *    list. :MEASure:ADISplay OFF takes the table off the screen and leaves
- *    its masks: the boxes of the other channel show ***** from then on (its
- *    own menu sets them again). The items of the boxes are put back in.
+ *    list, or all of one channel as a table. Its menu sets the masks for
+ *    that, but :MEASure:ADISplay only shows the one or the other: after OFF the
+ *    boxes of the other channel show *****, and after ON most of the table.
+ *    What is on the screen is put back in.
  *  - the Measure key, pressed again while its menu is open, switches all
  *    measurements off without a word; the next thing seen is a scope that
  *    does not measure. */
@@ -622,6 +705,8 @@ HIDDEN void pmeas_tick(void)
     int on = *(volatile int *)M_ON != 0, all = *(volatile int *)M_ALL != 0, n = *(volatile int *)M_BOXES;
     if (was && !on && (all || n > 0)) menuext_say("Measurements off. The Measure key shows them again");
     was = on;
+    unsigned src = *(volatile unsigned *)M_SRC;
+    if (on && all && src < 4) *(volatile uint32_t *)(uintptr_t)(M_MASK + 8u * src) = 0xffffffffu;
     if (!on || all || n < 1 || n > 4) return;
     for (int i = 0; i < n; i++) {
         const volatile int *b = (const volatile int *)(uintptr_t)(M_BOXES + 4u + 8u * (unsigned)i);
@@ -634,7 +719,7 @@ HIDDEN void pmeas_tick(void)
 HIDDEN void pmeas_start(void)
 {
     static int started;
-    static void *const NEW[] = { find, m_freq, m_period, m_high, m_low, m_duty, m_nduty, m_rise, m_fall };
+    static void *const NEW[] = { find, m_freq, m_period, m_high, m_low, m_duty, m_nduty, m_rise, m_fall, levels, back, m_over, m_pre };
     if (started) return;
     started = 1;
     note_start();
@@ -643,11 +728,11 @@ HIDDEN void pmeas_start(void)
             phook_report_at("meas_exact", "stock", "the function at ", FN[i].at, " differs: phoenix's own time measurements");
             return;
         }
-    for (unsigned i = 0; i < sizeof FN / sizeof FN[0]; i++)
+    for (unsigned i = 0; i < sizeof NEW / sizeof NEW[0]; i++)
         if (jump(FN[i].at, NEW[i])) {          /* (the first one, or none) */
             phook_report("meas_exact", "stock", "no write access to the code pages");
             return;
         }
     g_boxes_ok = 1;                            /* (the same file: its variables have their places) */
-    phook_report("meas_exact", "on", "frequency, period, widths, duty, rise and fall between the samples");
+    phook_report("meas_exact", "on", "times between the samples; top and base where the wave rests");
 }

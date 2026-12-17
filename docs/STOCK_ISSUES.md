@@ -39,9 +39,11 @@ The DSO2C10, 2C15, 2D10 and 2D15 run the same software; the D models add the gen
 | Trigger | poor locking at small V/div, a setup made by hand does not lock | the band is 0.6 to 1 division there, and after a V/div change it can stay that of the old step (code, emulator) | Trigger → On V/div → Fix Band, the default; Sensitivity → High; Auto Level (emulator) |
 | Trigger | the trace jitters sideways | yes, most at 50 ns/div and with Average (real scope) | the trigger is placed between the samples ([TRIGGER.md](TRIGGER.md#between-the-samples-dsomod)); the rest is the scope's clock |
 | Acquire | Average at fast time bases shakes more than Normal and flattens fast edges | yes (real scope) | each record is placed before it is averaged ([TRIGGER.md](TRIGGER.md#between-the-samples-dsomod)) |
-| Measure | a measurement shows `*****` after `:MEASure:ADISplay OFF` | yes (real scope) | the items on the screen are worked out again ([below](#a-measurement-shows--over-scpi)) |
+| Measure | measurements show `*****` after `:MEASure:ADISplay OFF` or `ON` | yes (real scope) | the items on the screen are worked out again ([below](#a-measurement-shows--over-scpi)) |
 | Measure | all measurements are gone | a second press of the Measure key switches them off without a word (code, real scope) | the same, with a message |
 | Measure | the frequency counter of the channel that is not the trigger's source shows 0 or too little | yes (real scope) | its level follows its wave ([below](#the-frequency-counter-of-the-other-channel)) |
+| Measure | VTOP, VBASE, VAMP, VMID, RISE and FALL are wrong for a wave with overshoot; OVERSHOOT jumps; FOV and FPRE are swapped | yes (code, real scope) | taken from where the wave rests ([MEASUREMENTS.md](MEASUREMENTS.md#top-base-overshoot)) |
+| Generator | the box in the status bar keeps the old frequency and voltage after a change over SCPI | yes (code, real scope): the change asks for a repaint under a wrong number | the right box is painted |
 | Decode | the memory depth drops to 4K | yes (emulator) | research: decode the whole record |
 | Generator | uploaded waveforms are lost at power-off | kept in files (emulator) | `Arb Slot` menu, web Arb editor |
 | Files | the file browser reaches the whole system | no (code) | — |
@@ -161,9 +163,10 @@ scope's own sampling clock moves by ±0.26 ns at about 1.48 MHz, which no firmwa
 
 Seen on a real scope (2026-12-17): after `:MEASure:ADISplay ON` and `OFF`, the boxes of the
 channel that is not Measure → Source show `*****` although there is a signal. phoenix works out only
-the items in a list for each channel; the command clears the list and does not put back what
-the boxes need (code). Asking for the item over SCPI or choosing it again brings it back. **dsomod**
-puts the items of the boxes back on the list once a second.
+the items in a list for each channel. Its menu fills that list for the table and for the boxes, but the
+command only shows the one or the other (code). So after `OFF` the boxes have no values, and after `ON` most
+of the table has none. Asking for the item over SCPI or choosing it again brings it back. **dsomod**
+puts what is on the screen back on the list once a second.
 
 ### The frequency counter of the other channel
 
