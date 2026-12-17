@@ -479,6 +479,8 @@ static const choice_t EDGE[] = {
         "Sensitivity: noise reject, twice the band" } },
     { "autolevel", "AUTOLEVEL", "off", { "off", "on", NULL },
       { "Auto Level: off", "Auto Level: on, to the signal's middle when nothing triggers", NULL } },
+    { "place", "PLACE", "fine", { "fine", "stock", NULL },
+      { "Trace: still at the trigger, placed between the samples", "Trace: placed as phoenix does it", NULL } },
 };
 #define NEDGE ((int)(sizeof EDGE / sizeof EDGE[0]))
 
@@ -531,10 +533,10 @@ int cmd_trig(int argc, char **argv)
                q.msg[0] ? ", " : "", q.msg);
         conf_t c = {0};
         conf_load(&c, TRIG_CONF);
-        printf("on V/div: %s\nsensitivity: %s\nauto level: %s\n", conf_get(&c, "VDIV", "band"),
-               conf_get(&c, "SENS", "normal"), conf_get(&c, "AUTOLEVEL", "off"));
+        printf("on V/div: %s\nsensitivity: %s\nauto level: %s\nplace: %s\n", conf_get(&c, "VDIV", "band"),
+               conf_get(&c, "SENS", "normal"), conf_get(&c, "AUTOLEVEL", "off"), conf_get(&c, "PLACE", "fine"));
         return 0;
     }
-    fprintf(stderr, "usage: dsomod trig pattern [1|2 X|H|L|R|F|D] | qualify zin|zout|m5|m20|off | qualify run MODE | vdiv [stock|band|volts] | sens [normal|high|low] | autolevel [on|off] | status\n");
+    fprintf(stderr, "usage: dsomod trig pattern [1|2 X|H|L|R|F|D] | qualify zin|zout|m5|m20|off | qualify run MODE | vdiv [stock|band|volts] | sens [normal|high|low] | autolevel [on|off] | place [fine|stock] | status\n");
     return 2;
 }

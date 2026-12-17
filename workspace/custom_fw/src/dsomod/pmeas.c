@@ -262,6 +262,8 @@ static uint32_t fnv1a(uint32_t at, uint32_t n)
     return h;
 }
 
+static int g_boxes_ok;                 /* this phoenix's list of boxes is where it should be */
+
 /* ---- the counter and the alias note */
 #define P_FRAME    0xb82b0u            /* char *(char *frame + 0x328): once for each frame, in the acquisition thread */
 #define P_COUNT    0xbfa10u            /* uint64 (int ch): the counter, R 0x04 or R 0x06 */
@@ -455,6 +457,40 @@ static void note_start(void)
     phook_report("smooth", "on", "CH1 and CH2 menus: Smooth, Level, Spikes; before the measurements, not in the record");
 }
 
+/* ---- the boxes on the screen */
+#define M_ON    0x98ce90u              /* int: measurements on */
+#define M_ALL   0x98ce94u              /* int: all of one channel (a table), not the boxes */
+#define M_BOXES 0x98ced0u              /* int count, then {int ch, int item} each, 4 at most */
+#define M_MASK  0x98d060u              /* uint64 for each channel: the items worked out */
+HIDDEN void menuext_say(const char *msg);
+
+/* Once a second, GUI thread.
+ *  - phoenix works out the items in its masks and shows the ones in its
+ *    list. :MEASure:ADISplay OFF takes the table off the screen and leaves
+ *    its masks: the boxes of the other channel show ***** from then on (its
+ *    own menu sets them again). The items of the boxes are put back in.
+ *  - the Measure key, pressed again while its menu is open, switches all
+ *    measurements off without a word; the next thing seen is a scope that
+ *    does not measure. */
+HIDDEN void pmeas_tick(void);
+HIDDEN void pmeas_tick(void)
+{
+    static long at;
+    static int was;
+    struct timespec t;
+    if (syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &t) || t.tv_sec == at || g_boxes_ok <= 0) return;
+    at = t.tv_sec;
+    int on = *(volatile int *)M_ON != 0, all = *(volatile int *)M_ALL != 0, n = *(volatile int *)M_BOXES;
+    if (was && !on && (all || n > 0)) menuext_say("Measurements off. The Measure key shows them again");
+    was = on;
+    if (!on || all || n < 1 || n > 4) return;
+    for (int i = 0; i < n; i++) {
+        const volatile int *b = (const volatile int *)(uintptr_t)(M_BOXES + 4u + 8u * (unsigned)i);
+        unsigned ch = (unsigned)b[0], item = (unsigned)b[1];
+        if (ch < 4 && item < 64) *(volatile uint32_t *)(uintptr_t)(M_MASK + 8u * ch + item / 32 * 4) |= 1u << item % 32;
+    }
+}
+
 /* called by phook.c from the GUI thread once phoenix draws */
 HIDDEN void pmeas_start(void)
 {
@@ -473,5 +509,6 @@ HIDDEN void pmeas_start(void)
             phook_report("meas_exact", "stock", "no write access to the code pages");
             return;
         }
+    g_boxes_ok = 1;                            /* (the same file: its variables have their places) */
     phook_report("meas_exact", "on", "frequency, period, widths, duty, rise and fall between the samples");
 }

@@ -29,12 +29,23 @@
  * code, is kept here beside the frame, and pwave.c asks for it when it draws
  * (psmooth_rest). phoenix's own painter and the measurements use the whole
  * codes.
+ *
+ * Auto. A filter set for yesterday's signal can take today's away: 50 MHz
+ * under a low-pass of 15 MHz is a flat line without a frequency. The Auto key
+ * is there to show the signal, so it switches the smoothing off (and Undo
+ * Auto switches it on again). And a filter that takes a signal away says so in
+ * the note in the corner.
  */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE                    /* struct stat64 */
+#endif
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #include "smooth.h"
@@ -49,6 +60,10 @@
 #define SIGMA_MIN  24                  /* codes * 64: a converter's own steps make this much */
 #define SIGMA_MAX  384                 /* 6 codes: more is signal, not noise */
 
+#define AUTO_UNDO  "/tmp/autoset_setup.tmp"     /* phoenix: the settings before Auto, until Undo Auto */
+#define MENU_SYNC  "/tmp/dsomod-menusync"       /* menuext.c: the items read their files again */
+
+void menuext_say(const char *msg) HIDDEN;
 int pspec_live(void) HIDDEN;           /* pspec.c: the analyzer takes samples */
 int povl_main(const void *plot) HIDDEN;
 
@@ -122,6 +137,46 @@ static int one_phase(int16_t *s, int8_t *r, int k, int st, int n, const set_t *o
 
 static double rd_double(const char *p) { double d; memcpy(&d, p, sizeof d); return d; }
 
+/* does the filter take the signal away? From about 1000 of the points: m * m *
+ * the mean square about the mean. The steps are uneven: with a steady one a
+ * signal of as many points (50 MHz has 10 at 500 MSa/s) would stand still */
+#define POWER_N 1024
+static uint64_t power(const int16_t *s, int n, int *m, int *pp)
+{
+    int st = n / POWER_N + 1, lo = s[0], hi = s[0], k = 0;
+    uint32_t h = 1;
+    int64_t a = 0, b = 0;
+    for (int i = 0; i < n; k++) {
+        int v = s[i];
+        h = h * 1664525u + 1013904223u;
+        i += 1 + (int)((h >> 16) % (uint32_t)(2 * st - 1));       /* st on average */
+        a += v; b += v * v;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+    }
+    *m = k; *pp = hi - lo;
+    return (uint64_t)(k * b - a * a);
+}
+
+/* a signal and not noise: 2 codes rms and more, and no more than 4.5 times that
+ * from peak to peak (a square wave has 2, a sine 2.8, a triangle 3.5; noise 6
+ * and more in so many points) */
+static int signal_like(uint64_t p, int m, int pp)
+{
+    uint64_t mm = (uint64_t)m * (uint64_t)m;
+    return p >= 4 * mm && 4 * (uint64_t)pp * (uint64_t)pp * mm < 81 * p;
+}
+
+/* less than half the power (-3 dB) is left, in most of the last frames */
+static volatile uint8_t g_cut[2];
+static void cuts(int ch, int yes)
+{
+    static int n[2];
+    n[ch] += yes ? 1 : -2;
+    if (yes && n[ch] >= 8) { n[ch] = 12; g_cut[ch] = 1; }
+    else if (n[ch] <= 0) { n[ch] = 0; g_cut[ch] = 0; }
+}
+
 /* t: one channel's points in the frame (+4 the points, +8 how many there is
  * room for, +0x20 and +0x28 what is measured, +0x30 and +0x38 what is shown).
  * cut: a point that does not follow the one before it, or 0 */
@@ -154,11 +209,14 @@ static int channel(char *t, int ch, int st, int cut)
     }
     forget(s);
     set_t o = g_set[ch];
-    int cnt = 0;
+    int cnt = 0, m, pp;
+    uint64_t before = power(s, n, &m, &pp);
+    int sig = signal_like(before, m, pp);
     int8_t *r = k < 0 ? NULL : g_rest[k].r;
     for (int p = 0; p < st; p++) cnt += one_phase(s, r, p, st, ((cut ? cut : n) - p + st - 1) / st, &o, g_sigma[ch]);
     if (cut) cnt += one_phase(s + cut, r ? r + cut : NULL, 0, 1, n - cut, &o, g_sigma[ch]);
     g_spikes[ch] = cnt;
+    cuts(ch, sig && 2 * power(s, n, &m, &pp) < before);
     if (k >= 0) {
         g_rest[k].n = n;
         g_rest[k].sum = look(s, n);
@@ -264,13 +322,107 @@ static void read_conf(void)
     }
 }
 
+/* ------------------------------------------------------------ Auto */
+/* the file's text with every method and spikes setting off, the rest as it is;
+ * returns how many were on, or -1 without enough room */
+static int all_off(char *out, size_t n, const char *b)
+{
+    int was_on = 0;
+    size_t o = 0;
+    while (*b) {
+        const char *e = b, *k = b, *eq;
+        while (*e && *e != '\n') e++;
+        while (*k == ' ' || *k == '\t') k++;
+        size_t len = (size_t)(e - b);
+        if ((!strncmp(k, "CH1_", 4) || !strncmp(k, "CH2_", 4)) &&
+            (!strncmp(k + 4, "METHOD=", 7) || !strncmp(k + 4, "SPIKES=", 7))) {
+            eq = k + 11;
+            const char *v = eq;
+            while (*v == ' ' || *v == '"') v++;
+            was_on += strncmp(v, "off", 3) != 0;
+            if (o + (size_t)(eq - b) + 4 >= n) return -1;
+            memcpy(out + o, b, (size_t)(eq - b)); o += (size_t)(eq - b);
+            memcpy(out + o, "off", 3); o += 3;
+        } else {
+            if (o + len + 1 >= n) return -1;
+            memcpy(out + o, b, len); o += len;
+        }
+        if (*e) { out[o++] = '\n'; e++; }
+        b = e;
+    }
+    out[o] = 0;
+    return was_on;
+}
+
+static int load(char *b, size_t n)
+{
+    int got = -1, fd = syscall(SYS_open, SMOOTH_CONF, O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        got = syscall(SYS_read, fd, b, n - 1);
+        syscall(SYS_close, fd);
+    }
+    b[got > 0 ? got : 0] = 0;
+    return got > 0 && got < (int)n - 1;       /* all of it */
+}
+
+static int store(const char *b)
+{
+    int n = (int)strlen(b), fd = syscall(SYS_open, SMOOTH_CONF ".new", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0) return 0;
+    int ok = syscall(SYS_write, fd, b, n) == n;
+    syscall(SYS_close, fd);
+    if (!ok || syscall(SYS_rename, SMOOTH_CONF ".new", SMOOTH_CONF)) return 0;
+    fd = syscall(SYS_open, MENU_SYNC, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+    if (fd >= 0) syscall(SYS_close, fd);
+    return 1;
+}
+
+/* when the file was written, 0: not there. (No stat(): the build's glibc would
+ * tie it to a version the scope lacks.) */
+static uint64_t written(const char *path)
+{
+#ifdef SYS_stat64
+    struct stat64 s;
+    _Static_assert(sizeof s == 104 && offsetof(struct stat64, st_mtim) == 80, "not the kernel's");
+    if (syscall(SYS_stat64, path, &s)) return 0;
+#else
+    struct stat s;
+    if (stat(path, &s)) return 0;
+#endif
+    return ((uint64_t)s.st_mtim.tv_sec << 30 | (uint64_t)s.st_mtim.tv_nsec) | 1;
+}
+
+/* once a second. phoenix keeps the settings before Auto in a file, for Undo
+ * Auto: new = Auto was pressed (or asked for over SCPI), gone = undone */
+static void auto_key(void)
+{
+    static uint64_t was;
+    static int looked;
+    static char old[1024], off[1024], now[1024];
+    uint64_t t = written(AUTO_UNDO);
+    if (t == was && looked) return;
+    int first = !looked;
+    was = t; looked = 1;
+    if (first) return;
+    int whole = load(now, sizeof now);
+    if (t) {
+        if (whole && all_off(off, sizeof off, now) > 0 && store(off)) {
+            memcpy(old, now, sizeof old);
+            menuext_say("Auto: smoothing is off now (CH menu, Smooth)");
+        } else if (strcmp(now, off)) old[0] = 0;
+    } else {
+        if (old[0] && whole && !strcmp(now, off) && store(old)) menuext_say("Smoothing is on again, as before Auto");
+        old[0] = 0;
+    }
+}
+
 static void write_stats(void)
 {
     char b[200];
     uint32_t f = g_frames;
-    int n = snprintf(b, sizeof b, "frames=%u avg_us=%u max_us=%u points=%d every=%d noise64=%d,%d spikes=%d,%d\n",
+    int n = snprintf(b, sizeof b, "frames=%u avg_us=%u max_us=%u points=%d every=%d noise64=%d,%d spikes=%d,%d cut=%d,%d\n",
                      (unsigned)f, f ? (unsigned)(g_us / f) : 0, (unsigned)g_us_max, g_len, g_st,
-                     g_sigma[0], g_sigma[1], g_spikes[0], g_spikes[1]);
+                     g_sigma[0], g_sigma[1], g_spikes[0], g_spikes[1], g_cut[0], g_cut[1]);
     g_frames = 0; g_us = 0; g_us_max = 0;
     int fd = syscall(SYS_open, SMOOTH_STATS, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd < 0) return;
@@ -290,6 +442,7 @@ HIDDEN void psmooth_tick(const void *plot)
     if (once && t - conf_at < 1000000u) return;
     once = 1;
     conf_at = t;
+    auto_key();
     read_conf();
     if (g_frames && t - stats_at >= 5000000u) { stats_at = t; write_stats(); }
 }
@@ -315,12 +468,13 @@ HIDDEN const ovl_panel_t *psmooth_note(void)
     static ovl_panel_t p;
     static set_t of[2];
     static float rate;
-    static int on_[2];
+    static int on_[2], cut_[2];
     if (g_raw || g_now.raw || (!wanted(&g_set[0]) && !wanted(&g_set[1]))) return NULL;
-    int on[2];
+    int on[2], cut[2] = { g_cut[0], g_cut[1] };
     for (int ch = 0; ch < 2; ch++) on[ch] = wanted(&g_set[ch]) && *(volatile uint8_t *)(uintptr_t)(P_CH + 32u * (unsigned)ch);
     if (!on[0] && !on[1]) return NULL;
-    if (p.nlines && !memcmp(of, g_set, sizeof of) && rate == g_now.rate && on[0] == on_[0] && on[1] == on_[1]) return &p;
+    if (p.nlines && !memcmp(of, g_set, sizeof of) && rate == g_now.rate && on[0] == on_[0] && on[1] == on_[1] &&
+        cut[0] == cut_[0] && cut[1] == cut_[1]) return &p;
     memcpy(of, g_set, sizeof of);
     rate = g_now.rate;
     p.corner = OVL_BL;
@@ -330,9 +484,9 @@ HIDDEN const ovl_panel_t *psmooth_note(void)
     for (int ch = 0; ch < 2; ch++) {
         const set_t *s = &of[ch];
         char *t = p.line[p.nlines].text, f[24];
-        on_[ch] = on[ch];
+        on_[ch] = on[ch]; cut_[ch] = cut[ch];
         if (!on[ch]) continue;
-        p.line[p.nlines++].rgb = (OC_TEXT2 + 1u) << 24 | 0xa9b4c2;
+        p.line[p.nlines++].rgb = cut[ch] ? (OC_WARN + 1u) << 24 | 0xf2c94c : (OC_TEXT2 + 1u) << 24 | 0xa9b4c2;
         int n = snprintf(t, OVL_COLS, "CH%d", ch + 1);
         if (s->method) {
             n += snprintf(t + n, OVL_COLS - n, " %s %d", NAME[s->method], s->level);
@@ -342,7 +496,8 @@ HIDDEN const ovl_panel_t *psmooth_note(void)
                 n += snprintf(t + n, OVL_COLS - n, ": up to %s", f);
             }
         }
-        if (s->spikes) snprintf(t + n, OVL_COLS - n, "%s no spikes", s->method ? "," : "");
+        if (cut[ch]) snprintf(t + n, OVL_COLS - n, "%s cuts the signal", s->method ? "," : " no spikes,");
+        else if (s->spikes) snprintf(t + n, OVL_COLS - n, "%s no spikes", s->method ? "," : "");
     }
     return &p;
 }

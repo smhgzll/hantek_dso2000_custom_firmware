@@ -261,7 +261,7 @@ static int sym_cb(struct dl_phdr_info *info, size_t size, void *data)
     if (!sym || !str || !hash) return 0;
     for (uint32_t i = 0; i < hash[1]; i++)      /* nchain = number of symbols */
         if (sym[i].st_shndx != SHN_UNDEF && sym[i].st_value &&
-            ELF32_ST_TYPE(sym[i].st_info) == STT_FUNC && s_eq(str + sym[i].st_name, r->name)) {
+            (ELF32_ST_TYPE(sym[i].st_info) == STT_FUNC || ELF32_ST_TYPE(sym[i].st_info) == STT_OBJECT) && s_eq(str + sym[i].st_name, r->name)) {
             r->addr = (void *)(base + sym[i].st_value);
             return 1;
         }
@@ -572,6 +572,8 @@ void pscpi_start(void) __attribute__((visibility("hidden")));
 void ptrig_start(void) __attribute__((visibility("hidden")));
 void pmeas_start(void) __attribute__((visibility("hidden")));
 void ppace_start(void) __attribute__((visibility("hidden")));
+void palign_start(void) HIDDEN;
+void pmeas_tick(void) HIDDEN;
 void pgpio_start(void) HIDDEN;
 #include "pcover.h"
 void psmooth_tick(const void *plot) HIDDEN;
@@ -584,10 +586,12 @@ int anolis_wave_plot_backgroud(void *plot)
     if (g_phoenix) pscpi_start();              /* SCPI for dsomod web (pscpi.c), once */
     if (g_phoenix) ptrig_start();              /* the trigger level on V/div steps (ptrig.c), once */
     if (g_phoenix) pmeas_start();              /* time measurements between the samples (pmeas.c), once */
+    if (g_phoenix) palign_start();             /* the trace still at the trigger (palign.c), once */
     if (g_phoenix) pgpio_start();              /* the FPGA's and the USB pin, the short way (pgpio.c), once */
     if (g_phoenix) pcover_start();             /* no work for covered pictures (pcover.c), once */
     if (g_phoenix) ppace_start();              /* even frames (ppace.c), once */
     if (g_exe_phoenix) menuext_tick();         /* the watchdog's message (menuext.c) */
+    if (g_phoenix) pmeas_tick();               /* the measurement boxes have their values (pmeas.c) */
     if (plot && g_phoenix) theme_tick();       /* theme.conf's live settings */
     int cover = pcover_frame(plot);
     if (g_phoenix) psmooth_tick(plot);         /* the channels' smoothing (psmooth.c) */

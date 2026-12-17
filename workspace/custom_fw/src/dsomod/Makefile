@@ -106,6 +106,9 @@ SHIM_SRCS += ppace.c
 $(OUT)/nograb.so: pcover.h
 # the channels' smoothing
 SHIM_SRCS += psmooth.c
+# the trace still at the trigger, between the samples
+SHIM_SRCS += palign.c
+$(OUT)/nograb.so: palign.h
 # the FPGA's chip select without sysfs detours (docs/PERFORMANCE.md)
 SHIM_SRCS += pgpio.c
 # only the changed places of the screen are painted

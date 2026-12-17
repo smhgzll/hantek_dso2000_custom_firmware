@@ -22,6 +22,7 @@
 #   make test-clock  the RTC modules' registers and the time zones, on fake chips (cc)
 #   make test-keys  the front panel's event queue against libanolis's rule (cc)
 #   make test-trig  the edge trigger's sensitivity and Auto Level (cc)
+#   make test-align  the trigger's place between two samples (cc)
 #   make test-meas  time measurements between the samples (cc)
 #   make test-smooth  the channels' smoothing on made-up traces (cc)
 #   make test-cal   `dsomod cal` on made-up calibration files (cc)
@@ -171,12 +172,18 @@ test-trig:
 	cc -O2 -Wall -Wextra -o build/tlevel_test tests/trig/tlevel_test.c -lm
 	build/tlevel_test
 
+# the trigger's place between two samples, records moved by a part of a sample
+test-align:
+	mkdir -p build
+	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/palign_test tests/align/palign_test.c -lm
+	build/palign_test
+
 # the channels' smoothing: noise left, bandwidth, spikes, edges
 test-smooth:
 	mkdir -p build
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/smooth_test tests/smooth/smooth_test.c -lm
 	build/smooth_test
-	cc -O2 -Wall -Wextra -D_GNU_SOURCE -Isrc/dsomod -o build/psmooth_test tests/smooth/psmooth_test.c
+	cc -O2 -Wall -Wextra -D_GNU_SOURCE -Isrc/dsomod -o build/psmooth_test tests/smooth/psmooth_test.c -lm
 	build/psmooth_test
 
 test-meas:
@@ -270,4 +277,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-meas test-smooth test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand plugins plugin-sign test-plugins emu shell clean

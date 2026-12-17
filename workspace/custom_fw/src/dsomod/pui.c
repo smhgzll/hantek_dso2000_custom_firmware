@@ -973,10 +973,12 @@ static void clock_draw(const surf_t *s, const ui_params_t *u)
 {
     char t[6];
     clock_text(t);
-    memcpy(g_clk_shown, t, 6);
     int unset = t[0] == '-', tw = pd_text_w(DFACE_UI18, t);
     if (tw < 0) return;
     int tx = CLK_X + CLK_W - 2 - tw, ix = tx - 19, iy = 10;
+    /* shown, if its place is in what is painted now: the state badge is painted
+     * alone four times a second (pdirt.c), with the whole bar behind it */
+    if (s->x0 <= tx && s->x1 >= tx + tw && s->y0 <= iy && s->y1 >= 24) memcpy(g_clk_shown, t, 6);
     uint32_t ic = unset ? u->c[TC_TEXT_DIM] : icon_col(u, 'k');
     pd_rrect_line(s, ix, iy, 13, 13, 6, ic, 240);
     pd_poly(s, IC_HANDS, N_OF(IC_HANDS) / 2, ix, iy, 22, ic, 240);
@@ -1496,7 +1498,14 @@ static void clock_poll(void)
     char t[6];
     clock_text(t);
     if (!memcmp(t, g_clk_shown, 6)) return;
-    memcpy(g_clk_shown, t, 6);                   /* once; the repaint draws it */
+    /* clock_draw notes what it drew; asked again if that did not happen */
+    static char asked[6];
+    static long at;
+    struct timespec now = { 0, 0 };
+    syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &now);
+    if (!memcmp(t, asked, 6) && now.tv_sec - at < 2) return;
+    memcpy(asked, t, 6);
+    at = now.tv_sec;
     int a[4] = { CLK_X, 0, CLK_W, BAR_H - 1 };
     g_inv(g_main_win, a);
 }

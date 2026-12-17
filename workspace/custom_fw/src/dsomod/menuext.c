@@ -700,6 +700,12 @@ static void sync_items(int all)
     }
 }
 
+/* a message from another part of nograb.so in the same thread: shown by the
+ * next menuext_tick */
+static char g_say[160];
+HIDDEN void menuext_say(const char *msg);
+HIDDEN void menuext_say(const char *msg) { md_copy(g_say, sizeof g_say, msg); }
+
 /* phook.c calls this for every frame phoenix draws (also in safe mode, and
  * with the scope stopped: phoenix keeps drawing). Once phoenix has drawn for
  * 8 s, about once a second: TOAST_FILE's text is shown as a toast and the
@@ -718,6 +724,10 @@ void menuext_tick(void)
     if (ms < 8000 || ms - last < 1000) return;
     last = ms;
     if (g_nlive) sync_items(!unlink(MENU_SYNC));
+    if (g_say[0]) {
+        if (LOOKUP(toast, "anolis_make_toast")) show(g_say);
+        g_say[0] = 0;
+    }
     int fd = open(TOAST_FILE, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return;
     char msg[OUT_MAX + 1];
