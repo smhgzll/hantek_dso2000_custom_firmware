@@ -1,7 +1,6 @@
 # Benchmarks
 
-**No real benchmark has been run on a real scope yet**, only a first look at the
-processor's load. This page holds measured numbers only. Each one says where it was measured and how. Emulator figures are not a real
+Most numbers come from the emulator; a few are from a real scope ([below](#real-scope)). This page holds measured numbers only. Each one says where it was measured and how. Emulator figures are not a real
 scope's: use them to compare one firmware or setting with another, measured the same way.
 
 ## Real scope
@@ -18,6 +17,17 @@ Each row is one interval of 2 s. phoenix had been started again between the two.
 one the listed processes add up to about 88 %; processes that live shorter than the interval
 are probably the rest (inferred). There is no figure of Hantek's own firmware on a real scope
 to compare with.
+
+Captures, with 0.12.1 (the same scope, 2026-12-17, 408 MHz, CH1 and CH2 on, 10 ns/div, 4K, four
+measurements, WiFi; `/tmp/dsomod-pace.stats`, 5 s each):
+
+| The trace placed | Captures a second | CPU time a capture |
+|---|---|---|
+| phoenix's way (`dsomod trig place stock`) | 25.1 | 31.6 ms |
+| between the samples (the default) | 24.9 | 31.8 ms |
+
+At 1 µs/div, with the trace as a wide band of radio noise on both channels: 20 captures a second,
+39.6 ms each.
 
 Planned:
 

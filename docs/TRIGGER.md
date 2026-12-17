@@ -274,13 +274,82 @@ a real scope.
 
 ### Horizontal jitter
 
-The FPGA reports the trigger to the sample: status bits 2–4 give its place inside an
+The FPGA starts a record at a whole sample: status bits 2–4 give the trigger's place inside an
 8-sample word, and phoenix adds that to the read start (`0xb602c`;
-[FPGA_INTERFACE.md](FPGA_INTERFACE.md#status-r-0x0d)). Nothing was found that places it
-between samples. At the fastest time bases, where a division holds few samples, each frame
-can then sit up to one sample left or right of the last (inferred; not measured). R 0x00, 8
-samples stored with every record, may be the samples around the trigger (inferred); phoenix
-was not seen using them for that.
+[FPGA_INTERFACE.md](FPGA_INTERFACE.md#status-r-0x0d)). The signal crosses the level somewhere
+between two samples, each time somewhere else. On a real scope (a DSO2D15, 2026-12-17, 50 MHz
+on both channels, 500 MSa/s, 60 records with Segments) the edge moved by 0.86 samples peak to
+peak on CH1 and 1.00 on CH2, 0.25 and 0.28 rms: one whole sample, as expected (0.29).
+
+**What phoenix does about it** (code, checked by the measurements below). With less than 800
+samples on the screen it draws points between the samples. It draws the 8 samples around the
+trigger (R 0x00) the same way, looks for the point next to the trigger level (`0x5655c`) and
+starts the picture that many points later. This leaves three faults:
+
+* **At 50 ns/div it does nothing.** The 8 samples are drawn with 2.5 points a sample, the record
+  with 2, so the number of points does not fit. From 100 ns/div on there are no points between
+  the samples, and nothing is moved; one sample is 1 pixel or less there.
+* **Average is worse than Normal.** The records are averaged first, each at its whole sample,
+  and the result is moved by the place of the last record alone. It also flattens fast edges.
+* **The weights are not exact.** libanolis draws the points between the samples with a table of
+  8 weights for each of 400 steps. It makes a sine of 50 MHz up to 3.3 % too high or too low
+  (at 500 MSa/s), one of 150 MHz up to 4 %, differently at each step (worked out from the table).
+
+#### Between the samples (dsomod)
+
+On with every start. `nograb.so` (`palign.c`, `palign.h`) works out where the signal crosses
+the level, in 1/400 of a sample, from the same 8 samples: on the curve between the two in the
+middle, or on a straight line through all 8 when the edge is that slow. Then
+
+* the channels are drawn from exactly that place, at all time bases with points between the
+  samples;
+* with Average, each record is moved by its own place before it is added up;
+* a better table of weights takes the place of libanolis's: 0.2 % at 50 MHz, 0.4 % at 150 MHz.
+
+It is for the Edge trigger with CH1 or CH2 as its source, that channel on. Otherwise, and
+during Auto Set and the self-calibration, phoenix's own way is used. The record in the memory
+is not touched: Segments, saved records and the web page's Analyzer have the samples as they
+were.
+
+```
+dsomod trig place stock     # phoenix's way and its table, to compare
+dsomod trig place fine      # the default
+```
+
+`PLACE=` in `/etc/dsomod/trigger.conf`; applies within a second. `/tmp/dsomod-align.stats` has
+the number of captures and placed ones, every 5 s.
+
+Measured on the DSO2D15: how far the trace moves at the trigger from one picture to the next (rms,
+30 screenshots each, an FM radio signal that the probe picked up, 20 mV/div):
+
+| | phoenix's way | dsomod |
+|---|---|---|
+| 10 ns/div | 0.125 ns | 0.055 ns |
+| 10 ns/div, Average of 4 | 0.403 ns | 0.050 ns |
+| 50 ns/div | 0.423 ns | 0.189 ns (0.2 of a pixel) |
+
+It costs no speed: 25 captures a second and 32 ms of CPU time for each, both ways.
+`make test-align` checks the arithmetic on the PC.
+
+#### What is left: the scope's clock
+
+Away from the trigger the edges still move, the more the farther away they are: 0.25 ns rms at
+60 ns. That is not the placement but the clock the samples are taken with. It moves by
+**±0.26 ns, about 1.48 million times a second** (measured 2026-12-17 on the DSO2D15). The rate
+wanders by some hundred Hz from record to record, like a free-running switching regulator (inferred).
+
+How that was found: radio stations between 88 and 108 MHz, which the probes pick up, were used
+as clocks that have nothing to do with the scope. With no signal connected, 14 of them moved
+together, in step, at this one frequency and at no other between 0.9 and 2.1 MHz. The same
+calculation on made-up records finds the movement when the sampling clock has it, and nothing
+when only the signal has it.
+
+The edges of a 50 MHz signal from a battery-powered clock generator moved by ±0.55 ns at the
+same rate and in step with it, so about twice as much. Where its other half comes from is not
+known. CPU load and the display's backlight change nothing.
+
+Firmware cannot take this away. It shows at 10 ns/div and faster: ±0.26 ns is a little more
+than one pixel at 10 ns/div.
 
 #### Measuring it: `dsomod segments jitter`
 
@@ -318,8 +387,8 @@ signal that is not locked to its clock, spreads the crossing evenly over one sam
 about 1 sample peak to peak and 0.29 rms. Much less means the FPGA places it more finely
 than phoenix's code shows. Much more means something else moves the trace (noise on a slow
 edge, the band, or the generator). This is the jitter as the screen shows it, at the
-sample rate of the record; phoenix's interpolation between samples on screen is not
-included.
+sample rate of the record; [the placement between the samples](#between-the-samples-dsomod)
+on the screen is not included.
 
 **In the emulator:** the result is 0: 20 records of a 1 MHz sine at 250 MSa/s, every
 crossing at sample 2000.000 (rising and falling, CH1 and CH2). The emulator's FPGA model
@@ -327,11 +396,11 @@ starts each record exactly on the trigger sample, so it shows no jitter. That is
 of the model, not of the scope. The calculation itself is tested on its own in
 `make test-jitter` (crossings of sine records shifted by a known fraction of a sample are
 found within 0.05 sample; nearest edge, falling edge, window, flat record, statistics).
-A real scope gives the first real number ([HARDWARE_TEST_PLAN.md](HARDWARE_TEST_PLAN.md#19-the-trigger-additions)).
+On a real DSO2D15: 0.86 and 1.00 samples peak to peak ([above](#horizontal-jitter)).
 
 ### What dsomod could change
 
-In order of risk. 1 to 4 are built.
+In order of risk. All are built.
 
 1. **Keep the band with the V/div step.** When the V/div changes, write the level again so
    that h follows the table, as the level knob would. phoenix's own values, written at the
@@ -350,9 +419,8 @@ In order of risk. 1 to 4 are built.
    middle of the signal, without touching the rest. *Built: [Auto Level](#auto-level), off
    by default. By hand, phoenix's own 50% item does it.*
 5. **Sub-sample alignment** in dsomod's renderer at fast time bases: find the crossing near
-   the trigger point by interpolation and shift the trace by the fraction of a sample. Only
-   if a real scope shows the jitter. *The measurement is built: `dsomod segments jitter`
-   ([above](#measuring-it-dsomod-segments-jitter)).*
+   the trigger point by interpolation and shift the trace by the fraction of a sample. *Built:
+   [Between the samples](#between-the-samples-dsomod), on by default.*
 
 ### On V/div (dsomod)
 
@@ -482,8 +550,9 @@ once.
   function (`0x49610` picks it by type), and On V/div leaves them alone.
 * How the real FPGA uses the three codes (arm and fire as the emulator assumes, or
   otherwise) (*scope*).
-* How large the horizontal jitter is at each time base (*scope*; `dsomod segments jitter`
-  measures it).
+* Why the edges of a clock generator's signal move twice as far as the scope's own clock does
+  ([above](#what-is-left-the-scopes-clock)), and whether other scopes of the series have the
+  same movement (*scope*).
 * Which key the keypad notes in [FPGA_INTERFACE.md](FPGA_INTERFACE.md) call "trigger 50 %":
   phoenix's 50% is a menu item (`0x56ac4`), and in the emulator the trigger knob's push sets
   the level to 0 V (*scope*).

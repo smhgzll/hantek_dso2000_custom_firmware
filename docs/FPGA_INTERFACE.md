@@ -495,7 +495,7 @@ The capture loop itself (start, poll, read, pacing) is described in
 | Address | Bits | Meaning | Function | Source |
 |---|---|---|---|---|
 | R 0x00 | 64 | 8 bytes, stored with every record as 8 samples (byte − 0x80) | `0xb7bf0` | code |
-| R 0x00 | | the samples of the 8-sample word at the trigger | | inferred |
+| R 0x00 | | the 8 samples around the trigger; the signal crosses the level between the 4th and the 5th. phoenix uses them to place the trace between two samples ([TRIGGER.md](TRIGGER.md#horizontal-jitter)) | `0x5655c` | code, real scope |
 | R 0x04, R 0x06 | 32 | frequency counters of CH1, CH2: periods in the gate of W 0x24 (R 0x08, R 0x0a for CH3, CH4). With phoenix's usual gate of 1 s the value is in Hz | `0xbfa10`: `:MEASure:CHANnel<n>:FREQ?`, the on-screen counter, the DVM. Auto Set (`0x7afc8`, whose log names it `autoset_timebase_do`) sets a gate of 10 ms and multiplies by 100; below 20 counts (2 kHz) it takes the period (R 0x20) instead; it calls a value of 0 or above 249 999 999 an error | code; the gate inferred from the × 100 |
 | R 0x05, R 0x07 | 32 | the value of `:MEASure:COUNter?` for CH1, CH2 (R 0x09, R 0x0b for CH3, CH4) | `0xbfaac` | code |
 | R 0x08, R 0x09 | 16 | CH1, CH2 extremes: maximum in the high byte, minimum in the low byte | `0xb79a8`: Trigger → Edge → 50%, Auto Set, the generator's self test | code |

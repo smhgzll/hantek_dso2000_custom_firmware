@@ -79,8 +79,8 @@ model names are trademarks of their owners.
     the main package, the network kernel, WiFi and the web UI. With **0.11.0**, since
     2026-12-13: it installs and runs, and WiFi, the web page, its Terminal, a display theme
     and the spectrum analyzer's spectrum were seen working. How exact the analyzer is
-    there has not been checked. Everything else has run in the emulator only, **all that is new in 0.12.0**
-    among it. If you try it on a scope, begin with the
+    there has not been checked. **0.12.0** runs there too: its first hour, on 2026-12-17, with a 50 MHz signal, brought up
+    the faults that the next version fixes ([CHANGELOG](CHANGELOG.md)). Everything else has run in the emulator only. If you try it on a scope, begin with the
     [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run), and turn V/div through all its steps: 0.12.0
     talks to the front end with shorter pauses
     ([what to look at](docs/HARDWARE_TEST_PLAN.md#113-the-quicker-drawing-smoothing-and-the-500-mhz-range-from-0120)).
@@ -859,7 +859,7 @@ Other useful targets:
 These run on the PC, without a scope or an emulator:
 
 ```sh
-for t in web sdk la gfx clock keys term trig meas cal jitter resp rate spectrum harm brand ext plugins; do
+for t in web sdk la gfx clock keys term trig align meas smooth cal jitter resp rate spectrum harm brand ext plugins; do
   make test-$t > /tmp/test-$t.log 2>&1 && echo "$t ok" || echo "$t FAILED: /tmp/test-$t.log"
 done
 ```

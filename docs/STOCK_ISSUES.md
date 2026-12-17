@@ -37,7 +37,10 @@ The DSO2C10, 2C15, 2D10 and 2D15 run the same software; the D models add the gen
 |---|---|---|---|
 | Trigger | the level moves with the V/div | the knob keeps the level in volts while it fits on the screen, and a level held at the edge loses its value; `:CHANnel<n>:SCALe` keeps its place on the screen (emulator) | Trigger → On V/div → Keep Volts brings a held level back (emulator) |
 | Trigger | poor locking at small V/div, a setup made by hand does not lock | the band is 0.6 to 1 division there, and after a V/div change it can stay that of the old step (code, emulator) | Trigger → On V/div → Fix Band, the default; Sensitivity → High; Auto Level (emulator) |
-| Trigger | the trace jitters sideways | the trigger is placed to the sample only (code) | roadmap 2.7 |
+| Trigger | the trace jitters sideways | yes, most at 50 ns/div and with Average (real scope) | the trigger is placed between the samples ([TRIGGER.md](TRIGGER.md#between-the-samples-dsomod)); the rest is the scope's clock |
+| Acquire | Average at fast time bases shakes more than Normal and flattens fast edges | yes (real scope) | each record is placed before it is averaged ([TRIGGER.md](TRIGGER.md#between-the-samples-dsomod)) |
+| Measure | a measurement shows `*****` after `:MEASure:ADISplay OFF` | yes (real scope) | the items on the screen are worked out again ([below](#a-measurement-shows--over-scpi)) |
+| Measure | all measurements are gone | a second press of the Measure key switches them off without a word (code, real scope) | the same, with a message |
 | Decode | the memory depth drops to 4K | yes (emulator) | research: decode the whole record |
 | Generator | uploaded waveforms are lost at power-off | kept in files (emulator) | `Arb Slot` menu, web Arb editor |
 | Files | the file browser reaches the whole system | no (code) | — |
@@ -116,15 +119,17 @@ signal in its middle ([TRIGGER.md](TRIGGER.md#auto-level)). Emulator only. A tes
 *review*: the jitter of the trace on screen comes from the scope, not from the generator
 that fed it.
 
-**20250418 (code):** the FPGA reports the trigger to the sample, and nothing places it
-between samples, so each frame can sit up to a sample away from the last (inferred; not
-measured) ([TRIGGER.md](TRIGGER.md#horizontal-jitter)).
+**20250418 (code, and measured on a DSO2D15 on 2026-12-17):** the FPGA starts a record at a whole
+sample. phoenix moves the picture by the missing part when it draws points between the samples,
+but that does not work at 50 ns/div (0.42 to 0.59 ns rms left, a sample is 2 ns), and with Average it
+makes things worse than in Normal (0.40 to 0.50 ns against 0.10 to 0.13 at 10 ns/div)
+([TRIGGER.md](TRIGGER.md#horizontal-jitter)).
 
-**dsomod:** `dsomod segments jitter` measures it: the spread of the edge's place over a
-series of records, in samples and ns
-([TRIGGER.md](TRIGGER.md#measuring-it-dsomod-segments-jitter)). In the emulator it reads 0,
-because the emulator's model has no jitter; a real scope gives the first number. Sub-sample
-alignment in dsomod's renderer (roadmap goal 2.7) waits for that number.
+**dsomod:** every record is placed by where the signal crosses the level between two samples,
+also before it is averaged: 0.19 ns at 50 ns/div, 0.05 ns at 10 ns/div with and without Average
+([TRIGGER.md](TRIGGER.md#between-the-samples-dsomod)). The review is right about the rest: the
+scope's own sampling clock moves by ±0.26 ns at about 1.48 MHz, which no firmware can remove
+([TRIGGER.md](TRIGGER.md#what-is-left-the-scopes-clock)).
 
 ### Other trigger reports
 
@@ -150,6 +155,16 @@ alignment in dsomod's renderer (roadmap goal 2.7) waits for that number.
 | *forum* (2025): Auto Set put two channels over each other and switched ROLL back to YT | the manual says Auto Set switches ROLL to YT (*forum*); Cancel undoes Auto Set | — |
 
 ## Measurements
+
+### A measurement shows `*****` over SCPI
+
+Seen on a real scope (2026-12-17): after `:MEASure:ADISplay ON` and `OFF`, the boxes of the
+channel that is not Measure → Source show `*****` although there is a signal. phoenix works out only
+the items in a list for each channel; the command clears the list and does not put back what
+the boxes need (code). Asking for the item over SCPI or choosing it again brings it back. **dsomod**
+puts the items of the boxes back on the list once a second.
+
+### Other reports
 
 | Report | 20250418 | dsomod |
 |---|---|---|

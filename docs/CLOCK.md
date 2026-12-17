@@ -12,7 +12,11 @@ The scope has no clock that runs without power. dsomod sets the time like this:
 The compact status bar shows the time at its right end, and `--:--` while the clock was
 never set. Files saved to the USB stick get this time.
 
-Tested in the emulator only, not on a scope; [Tests](#tests) says what exactly.
+With 0.12.0 the time in the status bar could stand still for minutes while the scope ran; the clock
+itself was right. Fixed in 0.12.1.
+
+On a real scope the time server and the status bar's time work. The rest was tested in the emulator only;
+[Tests](#tests) says what exactly.
 
 ## Time zone
 

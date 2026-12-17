@@ -91,6 +91,15 @@ What limits a real scope is the analog input in front of the converter. A
 
 A low reading is not a low voltage: the probe and the input still see all of it.
 
+## When nothing is measured
+
+* A second press of the **Measure** key, while its menu is open, switches all measurements off:
+  that is Hantek's design. A message says so since 0.12.1; the key shows them again.
+* A box that shows `*****` next to a good signal after a command over SCPI:
+  [STOCK_ISSUES.md](STOCK_ISSUES.md#a-measurement-shows--over-scpi), fixed in 0.12.1.
+* A signal that is gone from the trace is gone for the measurements too: see the note in the
+  corner ([SMOOTHING.md](SMOOTHING.md#a-filter-that-takes-the-signal-away)).
+
 ## To check on a real scope
 
 See [HARDWARE_TEST_PLAN.md](HARDWARE_TEST_PLAN.md): a sine of known frequency at 100, 150, 200

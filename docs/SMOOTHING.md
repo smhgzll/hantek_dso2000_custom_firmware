@@ -16,8 +16,8 @@ taken for the bare signal.
 Status: the arithmetic is tested on a PC (`make test-smooth`). In the emulator, with about 2
 codes of noise on a 1 kHz sine of 3 V: PKPK read 3.52 V as captured, 3.08 V with Low-pass 3
 and 3.04 V with Low-pass 5; a square wave kept its edges with Edges. Low-pass 2 on one
-channel took 2 ms a frame, Low-pass 5 and Edges 5 together on two channels 12 ms. Not run on
-a real scope yet.
+channel took 2 ms a frame, Low-pass 5 and Edges 5 together on two channels 12 ms. On a real
+scope (DSO2D15, 2026-12-17) it runs; its speed there has not been measured.
 
 ## Which one to take
 
@@ -71,11 +71,26 @@ How long Low-pass makes a square edge (10 to 90 %): 2.7, 6.5, 12, 25 and 49 samp
 | the automatic measurements: on the screen, over SCPI, in the Logger and MQTT | Math and FFT |
 | Pass/Fail: the mask test comes after the smoothing (read from the code) | the serial decoders and the trigger: they work in the FPGA |
 | | the spectrum analyzer, the Bode plot, the curve tracer: while one of them is on the screen, smoothing rests |
-| | Auto Set and the self-calibration |
+| | Auto Set (which also [switches it off](#auto-switches-it-off)) and the self-calibration |
 
 So Vpp no longer counts the noise, and a rise time is the one of the smoothed edge: with
 Low-pass it is too long when the edge is near the figures above. Use Edges, a lower level
 or Off to measure fast edges.
+
+## A filter that takes the signal away
+
+A filter set for one signal can remove the next one. Low-pass 3 lets 15 MHz through at
+500 MSa/s: a signal of 50 MHz becomes a flat line without a frequency. This happened on the
+first real scope with 0.12.0. Since 0.12.1 the line in the corner then ends with
+**cuts the signal**, in the warning colour. It appears when the trace looked like a signal before the filter
+(not like noise) and less than half of its power is left, for several frames in a row.
+
+### Auto switches it off
+
+The **Auto** key, and `:AUToset` over SCPI, set Smooth and Spikes of both channels to Off since
+0.12.1, because the key is there to show the signal. A message says so. **Cancel** in the AutoScale menu, which
+brings back the settings from before, brings the smoothing back too, unless you have changed it
+in between. Levels stay as they are. Tried on the real scope.
 
 ## Things to know
 

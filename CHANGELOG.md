@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.12.1 (not released yet)
+
+The faults found in the first hour of 0.12.0 on a real scope, a DSO2D15 with a 50 MHz signal on both channels. The
+fixes were tried on that scope; what was not is named.
+
+### Fixed
+
+* **The trace stands still at the trigger.** Every record is placed by where the signal crosses the level
+  between two samples. Before: 0.42 ns rms at 50 ns/div, now 0.19; at 10 ns/div 0.125, now 0.055. With
+  **Average**, which shook three times more than Normal, 0.40, now 0.05. Hantek's software tries the same, but not at
+  50 ns/div, and for Average only after adding up. `dsomod trig place stock` brings its way back
+  ([docs/TRIGGER.md](docs/TRIGGER.md#horizontal-jitter)).
+* **The curve between the samples is right**: libanolis's table drew a 50 MHz sine up to 3.3 % too high or
+  too low, the new one 0.2 %.
+* **Auto switches the smoothing off**, and Cancel brings it back. A low-pass left on for an earlier signal made
+  a 50 MHz signal a flat line without a frequency, on one channel only. The note in the corner now also
+  says when a filter cuts the signal (the note: tested on a PC only;
+  [docs/SMOOTHING.md](docs/SMOOTHING.md#a-filter-that-takes-the-signal-away)).
+* **The time in the status bar** stood still for minutes (since 0.12.0).
+* **Measurement boxes** no longer show `*****` after `:MEASure:ADISplay OFF`, and the Measure key says when it
+  switches all measurements off ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#when-nothing-is-measured)).
+
+### Found
+
+* The scope's sampling clock itself moves by ±0.26 ns at about 1.48 MHz, and CH2 passes half of what CH1 does at
+  150 MHz, on the scope measured ([docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md#what-the-hardware-does)).
+
 ## 0.12.0 (2026-12-15, pre-release)
 
 Written by an AI, as the whole `slop_firmware` branch it is on. The parts that can run on a

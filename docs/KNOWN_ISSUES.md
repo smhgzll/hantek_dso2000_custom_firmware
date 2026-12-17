@@ -321,6 +321,23 @@ Experimental feature `PLUGINS` ([PLUGINS.md](PLUGINS.md)).
 * EMI pre-scan: the line "QP of #1: record too short: ... samples needed" is cut off at the
   right edge of the screen.
 
+## What the hardware does
+
+Measured on one DSO2D15 (2026-12-17); other scopes may differ. Firmware cannot change any of it.
+
+* **CH2 looks softer than CH1 with a fast signal.** With the same probe, CH2 shows 7 % more than CH1 at
+  50 MHz and about half of it (−5.8 dB) at 150 MHz, from 50 to 500 mV/div, with the bandwidth limit off. The noise
+  above 125 MHz is lower on CH2 as well. So the edges of a 50 MHz square wave are rounder there.
+  Which of the two channels is nearer to the truth was not measured.
+* **Two probes of the same kind are not the same:** one showed a 50 MHz signal 32 % higher than the other on
+  either channel. To find out where a difference comes from, swap the probes: what moves with the
+  probe is the probe.
+* **The probes pick up radio.** Stations between 88 and 108 MHz were about 3 mV rms with the probes
+  at 10X and the channels at 1X (30 mV at the probe's tip), enough to trigger on at 20 mV/div. The short ground spring in place of the long
+  clip makes the loop smaller (general practice; not measured here).
+* **The sampling clock moves** by ±0.26 ns, about 1.48 million times a second
+  ([TRIGGER.md](TRIGGER.md#what-is-left-the-scopes-clock)).
+
 ## phoenix itself
 
 Defects in phoenix 20250418 that dsomod does not change, found in its code; their effect

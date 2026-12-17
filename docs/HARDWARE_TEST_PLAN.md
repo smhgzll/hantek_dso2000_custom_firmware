@@ -260,7 +260,8 @@ See [TRIGGER.md](TRIGGER.md).
   - **Pass:** it prints a spread for 50 records (or says which were skipped and why).
   - **Report:** the whole output at each time base, with the time base and the generator's
     frequency. About 1 sample peak to peak (0.29 rms) means the trigger is placed to the
-    sample; the emulator gives 0, which says nothing about the scope.
+    sample; the emulator gives 0, which says nothing about the scope. Done on a DSO2D15: 0.86 and 1.00
+    ([TRIGGER.md](TRIGGER.md#horizontal-jitter)); other models are still open.
 
 ### 1.10 The experimental features
 
@@ -532,7 +533,10 @@ Open questions that only a real scope can answer:
 - whether a key held from power-on is seen at the boot menu (1.2);
 - whether the pattern codes R, F and D trigger (1.9);
 - whether On V/div's band makes a hand-made setup lock after a V/div step (1.9);
-- how far the edge moves between records at fast time bases (1.9, `dsomod segments jitter`);
+- whether scopes other than the one measured have the same movement of the sampling clock, ±0.26 ns at
+  about 1.48 MHz ([TRIGGER.md](TRIGGER.md#what-is-left-the-scopes-clock));
+- whether CH1 and CH2 pass high frequencies alike: on the DSO2D15 measured, CH2 passes about half of what CH1
+  does at 150 MHz ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#what-the-hardware-does));
 - whether one channel really samples at 1 GSa/s (1.5, `dsomod_rate.py`), which tests whether the
   ADC interleaves as the FPGA asks, and how well its two converters match;
 - the theme and renderer timings, and the empty record bar after a restart (1.7);

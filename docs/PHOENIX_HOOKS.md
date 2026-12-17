@@ -64,6 +64,7 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | `anolis_get_wave_plot_persistence_color_by_chn` | ptheme.c | Display > Persist's earlier traces: the channel colour mixed towards the theme's background | no theme, or the channel's colour not in the theme |
 | `anolis_wave_plot_waves` | pwave.c | draws the same samples anti-aliased, and leaves libanolis's numbers in the plot as its own drawing would; with Persist on or a dot callback libanolis draws into a scratch frame first ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md#traces-pwavec)) | renderer Stock; XY mode, a draw callback, extra display-type parameters: that frame |
 | `on_event_menu_item_choose_button`, `on_paint_menu_item_choose_button` | plist.c | an item with three values or more opens phoenix's list in place of stepping ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#lists)) | items with two values; libanolis's functions not as expected |
+| `anolis_wave_data_interpolate` | palign.c | draws the points between the samples. Called with the block at `0x98dcc8` for the 8 samples at the trigger (`0x995aa0`): the place of the crossing is worked out and the first point set to the level, so that phoenix moves nothing. Called with `0x98dcac` for the channels: they start at that place (1/400 sample). The weights `Sa_l`, `Sa_r` in libanolis are replaced in memory | the checks of `place` ([below](#what-is-checked)); `PLACE=stock` in `trigger.conf` puts the old weights back |
 | `util_thread_wait_if_pause_begain`, `anolis_async_task_wait_if_pause_begain`, `usleep` | ppace.c | for phoenix's acquisition and drawing threads only, `usleep` only for two calls (by their return addresses): even frames ([PERFORMANCE.md](PERFORMANCE.md#even-frames)) | `PACE=stock`; the code around the two waits not as expected; every other thread and call passes through |
 | `anolis_wave_plot_persist_reset` | pwave.c | clears dsomod's persistence with phoenix's | always passes through |
 | `anolis_wave_plot_get_canvas_pixcels_rgb565` | pla.c | before phoenix's copy of the wave area to the screen: draws the logic analyzer's D0–D7 lanes into the plot's RGB565 frame, once per frame ([below](#d0d7-lanes-plac)) | no lanes process running; the copy function's or phoenix's getters' checks fail; XY mode; plot smaller than 400 × 300 or wider than 1024; safe mode |
@@ -94,7 +95,7 @@ theme and graphics engine hooks in [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) and
 20250418's structure layout (listed in UI_ARCHITECTURE.md). They run only when phook.c
 found phoenix 20250418, and each checks the sizes it reads before using them.
 
-## Code patches (phook.c, pkey.c, ptrig.c, pscpi.c, pmeas.c, pcover.c, pgpio.c)
+## Code patches (phook.c, pkey.c, ptrig.c, pscpi.c, pmeas.c, pcover.c, pgpio.c, palign.c)
 
 | Address | phoenix function | Checked | Patch |
 |---|---|---|---|
@@ -108,6 +109,7 @@ found phoenix 20250418, and each checks the sizes it reads before using them.
 | `0xb82b0` | `(frame + 0x328)`: called once for each captured frame, in the acquisition thread | its FNV-1a, with those of the counter's function `0xbfa10` and the memory depth's `0x56f14` | the same jump → `frame()` in pmeas.c, which also calls the smoothing (`psmooth.c`, [SMOOTHING.md](SMOOTHING.md#how-it-works)) |
 | `0xc0658`, `0xc0840` | `gpio_output(pin, level)`, `gpio_input(pin)`: the FPGA's chip select and the USB mode pin through sysfs | FNV-1a of each, whole (432 and 416 bytes) | the same jump → `pgpio.c`: the pin is set up once and its `value` file stays open; at least 0.5 ms after a write that goes on to a relay, a DAC or the ADC before the next transfer ([PERFORMANCE.md](PERFORMANCE.md#what-phoenix-wasted)) |
 | `0x51830`, `0x53100`, `0x66a20`, `0x5ef5c` | `meas_compute_channel`, `meas_compute_two_channel`, the function that sets the measurements' texts, Math | FNV-1a of each, whole | the same jump → `pcover.c`: they return at once while a dsomod screen covers the wave area and no program reads measurements ([PERFORMANCE.md](PERFORMANCE.md#nothing-is-worked-out-for-a-picture-nobody-sees)) |
+| `0x3d9b8` | `(ch, ctx, in, out, n)`: adds one channel's record to the average | FNV-1a of the whole function (588 bytes) and of the level finder `0x5655c` (336 bytes) | the same jump → `average()` in palign.c, which moves the record to its place between the samples and goes on at `0x3d9c0` ([TRIGGER.md](TRIGGER.md#between-the-samples-dsomod)) |
 
 The two colour functions are patched only if both match and lie in the same page.
 Otherwise neither is patched. The patch is made only when a channel color is set in
@@ -521,6 +523,7 @@ hooks (/tmp/dsomod-report.hooks):
 | `meas_exact` | first frame | the FNV-1a hashes of phoenix's crossing finder and its 8 time measurements ([above](#time-measurements-and-the-counter-pmeasc)) | `stock`: phoenix's own results, in steps of one sample |
 | `alias_note` | first frame | the FNV-1a hashes of phoenix's functions for a frame, the counter and the memory depth | `stock`: the counter is not read, so a too slow sample rate gives a wrong frequency without a note |
 | `smooth` | first frame | the same three functions as `alias_note` | `off`: Smooth, Level and Spikes change nothing |
+| `place` | first frame | the FNV-1a hashes of phoenix's level finder and its average; libanolis's table of weights `Sa_l`, `Sa_r` | `stock`: the trace is placed phoenix's way, with libanolis's weights |
 | `pace` | first frame | the code around phoenix's two waits; the FNV-1a hash of its frame queue's put | `stock`: phoenix's own rhythm |
 | `cover` | first frame | the FNV-1a hashes of the two measurement functions and of the one that sets their texts | `partly`: no drawing under a covering screen, but measurements go on |
 | `lists` | first menu build | the FNV-1a hashes of libanolis's choose_button and radio functions | `stock`: a press steps to the next value |
