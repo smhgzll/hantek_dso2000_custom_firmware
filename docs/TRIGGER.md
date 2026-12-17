@@ -296,7 +296,19 @@ at the trigger in 14 records, as a part of its period:
 | Now | CH2 | 10 ns/div | 0.74 to 0.81 |
 
 CH1 is not in step with it and cannot stand still as well. Single-Period (2 ns/div), Cancel (everything as it was) and Auto with only one
-channel on do what they did. Two signals in step were not tried.
+channel on do what they did.
+
+With 100 MHz on CH1 and 50 MHz on CH2 (2026-12-18), which are in step, both stand still. Two more things were needed for that. CH2's wave had
+the other channel's 100 MHz on it, so there was a second, smaller hump in each period:
+
+* **Auto counted 100 MHz on CH2 as well.** Its band while it counts is 10 codes, about 5 % of that wave. At its end the waves are now
+  counted once more with a band of a quarter of their height (about 50 ms). When that gives a whole number of times less, it is the frequency
+  (`tl_humps`).
+* **The level was on the hump.** The middle of the wave was just where the hump ends, and 5 of 100 records were triggered there instead of on
+  the edge after it. About a second after Auto the level now moves to where the wave goes through quickly, when it stays longer at the middle than a
+  triangle would (`tl_clear`, four frames). Then 0 of 74 records were wrong. With CH2 alone, where the hump is higher, the only place that the wave
+  passes once in a period is near its foot, and the level goes there. The level of a sine, a triangle, a square wave or pulses stays in the middle
+  (`make test-trig`).
 
 ### Horizontal jitter
 

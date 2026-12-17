@@ -527,6 +527,30 @@ static void widen(int src)
     if (h) band_write(src, level - 128, h);
 }
 
+void pmeas_codes(int ch, int frames) HIDDEN;        /* pmeas.c: count the codes of so many frames */
+const int32_t *pmeas_codes_done(void) HIDDEN;       /* + 128; NULL: not all there yet */
+unsigned pauto_runs(void) HIDDEN;                   /* pauto.c: how often Auto came to its end. (This timer does not run meanwhile) */
+
+/* Auto has put the level into the middle of the wave: is it clear of humps there (tl_clear)? Four
+ * frames are looked at, the first after 0.6 s: Auto's own are over then. Any change of a setting ends it */
+static void after_auto(void)
+{
+    static struct { unsigned runs; int ran, wait, src, level, key; } a;
+    if (pauto_runs() != a.runs) { a.runs = pauto_runs(); a.ran = 1; a.wait = 0; }
+    if (!a.ran || (!a.wait && I32(SPECIAL) == 2)) return;
+    int src = U16(TRIG_BASE + TRIG_SRC);
+    uint32_t chb = CH_BASE + 32u * (uint32_t)(src & 1);
+    int level = I32(TRIG_BASE + TRIG_LEVEL + 4u * (uint32_t)(src & 1)), key = U16(chb + CH_VDIV) * 4096 + I32(chb + CH_OFFSET);
+    if (!a.wait++) { a.src = src; a.level = level; a.key = key; }
+    if (busy_now() || src > 1 || src != a.src || level != a.level || key != a.key || I32(TRIG_BASE + TRIG_TYPE) != 0 ||
+        !U8(RUNNING) || U8(chb + CH_INVERT) || a.wait > 25) { a.ran = 0; return; }
+    if (a.wait == 4) pmeas_codes(src, 4);
+    if (a.wait < 5 || !pmeas_codes_done()) return;
+    a.ran = 0;
+    int l = tl_clear(pmeas_codes_done(), level);
+    if (l != NO_LEVEL && l >= -LEVEL_MAX && l <= LEVEL_MAX) ((int (*)(int))F_LEVEL)(l);
+}
+
 /* every 200 ms on phoenix's UI thread, with the scope's screen shown */
 static void tick(void)
 {
@@ -541,6 +565,7 @@ static void tick(void)
         g_auto = conf_choice("AUTOLEVEL", O, 2, 0);
         palign_set(conf_choice("PLACE", P, 2, 0));
     }
+    after_auto();
     int src = U16(TRIG_BASE + TRIG_SRC);
     if (I32(TRIG_BASE + TRIG_TYPE) != 0 || src > 1 || busy_now()) { A.wait = 0; A.seen = 0; return; }
     if (g_sens == SENS_NORMAL && !was) widen(src);

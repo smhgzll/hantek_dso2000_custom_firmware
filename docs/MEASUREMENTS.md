@@ -286,6 +286,11 @@ Such a wave has no frequency that its edges could say. FREQ showed 47 to 100 MHz
 Periods that differ are no longer enough for a value from 15 MHz on, and a value that is more than 10 % off the counter's is none: `*****` in all
 readings now. 50 MHz on CH2 did not change.
 
+A wave with a second hump in each period goes through its middle twice, and its edges do not say how long a period is. 50 MHz with 100 MHz on it
+(2026-12-18, CH2 alone) had periods of about 7 and 13 ns by its edges, in turn. The counter looks at the trigger's level and can know better. So when the
+periods are not alike, the wave is compared with itself one period of the counter later. When it is the same then, and not after a half or a third of it, FREQ and PERIOD are
+the counter's: 50.00 MHz. Widths and + DUTY stay `*****` for fast waves.
+
 ### 260 MHz on a real scope
 
 From the same source and probes (2026-12-17); in the record it is 0.06 to 0.11 V high on CH1 and 0.04 to 0.07 V on CH2 (amplitude), 5 to 16 converter steps.

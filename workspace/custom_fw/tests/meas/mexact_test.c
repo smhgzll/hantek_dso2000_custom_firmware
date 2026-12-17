@@ -345,7 +345,7 @@ int main(void)
     {
         static const double F[4] = { 180, 50, 100, 150 }, A[4] = { 8.9, 8.7, 3.0, 3.6 };
         static int16_t q[760];
-        int shown = 0, hidden = 0, bursts = 0;
+        int shown = 0, hidden = 0, bursts = 0, humps = 0, half = 0, mixed = 0, odd = 0;
         mx_t m;
         for (int r = 0; r < 4000; r++) {
             double fs = r & 1 ? 1000 : 500, ph = rand() / (double)RAND_MAX, p2 = rand() / (double)RAND_MAX;
@@ -364,10 +364,24 @@ int main(void)
             for (int i = 0; i < n; i++) q[i] = (int16_t)(i % 100 < 60 && i % 20 < 10 ? 30 : -30);     /* bursts of three, slow */
             mx_scan(q, n, 0, &m);
             bursts += mx_chance(&m, m.period, 1e6, 1e6, 30e3);
+            odd += mx_repeats(q, n, 1e6 / 30e3);            /* (the counter's mean of them) */
+            /* 50 MHz with a hump: the counter is right, or misses every second one */
+            double per = 8 + rand() % 500 / 10.0, amp = 10 + rand() % 50;
+            for (int i = 0; i < n; i++)
+                q[i] = (int16_t)lrint(amp * (sin(2 * M_PI * (i / per + ph)) + 0.9 * sin(4 * M_PI * (i / per + ph) + 6.28 * p2)) + noise(0.6));
+            humps += !mx_repeats(q, n, per);
+            half += mx_repeats(q, n, 2 * per);
+            for (int i = 0; i < n; i++)                     /* the mixture from above, and what the counter says for it */
+                q[i] = (int16_t)lrint(9 * sin(2 * M_PI * (0.18 * i + ph)) + 9 * sin(2 * M_PI * (0.05 * i + p2)) + noise(0.6));
+            mixed += mx_repeats(q, n, 1000.0 / (50 + rand() % 70));
         }
         chk("two signals in one: a frequency", shown, 0, 0);
         chk("a sine from 20 to 180 MHz: none", hidden, 0, 0);
         chk("bursts of 50 kHz: none", bursts, 0, 0);
+        chk("a wave with a hump does not repeat", humps, 0, 0);
+        chk("a wave with a hump repeats after two periods only", half, 0, 0);
+        chk("two signals in one repeat", mixed, 0, 0);
+        chk("bursts repeat with their mean rate", odd, 0, 0);
     }
     printf("%d checks, %d wrong\n", checks, bad);
     return bad != 0;

@@ -16,11 +16,16 @@
  * (Auto Range) on as they are. At the end the channel belongs into Auto's frame as well:
  * Auto stores it at sp + 44 before the call and again after it, so
  * auto_base writes there and comes back one instruction later.
+ *
+ * Auto's counts are made with a narrow band, and a wave with two humps in a period counts
+ * twice. So at the end, when both waves are on the screen, they are counted once more with
+ * a wide one (again(), about 50 ms; tl_humps in tlevel.h).
  */
 #define _GNU_SOURCE
 #include <stdint.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
 #include "tlevel.h"
 
@@ -28,20 +33,31 @@
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 void phook_report_at(const char *name, const char *state, const char *pre, uint32_t at, const char *post) HIDDEN;
 
-#define F_BASE      0x7a49cu            /* int (uint64_t f): the time base step for f, in 1/100 Hz */
+#define F_BASE      0x7a49cu            /* int (uint64_t f): the time base step for f, Hz */
 #define LR_HEIGHTS  0x7b56cu            /* Auto, before it measures the heights */
 #define LR_END      0x7c24cu            /* Auto, the end: str r5, [sp, #44]; mov r2, #1; str r0, [sp, #48] */
 #define FRAME_CH    11                  /* Auto's frame: int at sp + 44, the source */
 #define A_CH        0x9a6160u           /* Auto's table, 96 bytes a channel: */
 #define A_SIZE      0x58                /*   int64: the height */
-#define A_FREQ      0x68                /*   uint64: 1/100 Hz */
+#define A_FREQ      0x68                /*   uint64: Hz, its count of 10 ms times 100 */
 #define A_FITS      0x70                /*   u8: the wave is large enough; + 1: it fits on the screen */
 #define A_SIGNAL    0x72                /*   u8; + 1: its kind, 0 = DC */
+
+#define F_READ      0xbf3f0u            /* int (int reg, uint16_t *): an FPGA register; 8, 9: a channel's lowest and highest code */
+#define F_WRITE     0xbf6a8u            /* int (int reg, int value) */
+#define F_GATE      0xbf9a0u            /* int (uint32_t ms, int 0): the counters' gate, and they start anew */
+#define F_COUNT     0xbfa10u            /* uint64_t (int ch): the counts of the last gate */
+#define P_REGS      0x9bffacu           /* uint16_t[]: what was written to each FPGA register last */
+#define GATE_MS     10
 
 static const struct { uint32_t at, n, fnv; } FN[] = {
     { F_BASE, 616, 0x4d33f0ad },        /* the time base for a frequency */
     { 0x7afc8, 10392, 0xf48ee89a },     /* Auto */
+    { F_COUNT, 156, 0x5b70f84b }, { F_GATE, 60, 0xaa8ec765 }, { F_WRITE, 76, 0xae655917 },
 };
+
+static volatile unsigned g_runs;
+HIDDEN unsigned pauto_runs(void) { return g_runs; }
 
 int auto_rest(uint32_t lo, uint32_t hi) HIDDEN;
 int auto_pick(uint32_t lo, uint32_t hi, uint32_t lr, int *frame) __attribute__((used)) HIDDEN;
@@ -53,22 +69,61 @@ __asm__(".text\n.arm\n.align 2\n.hidden auto_rest\n.global auto_rest\n"
         "auto_base:\n mov r3, sp\n mov r2, lr\n push {r4, lr}\n bl auto_pick\n pop {r4, lr}\n"
         " ldr r1, 2f\n cmp lr, r1\n addeq lr, lr, #4\n bx lr\n2: .word 0x7c24c\n");
 
+static void nap_ms(int ms)
+{
+    struct timespec t = { 0, ms * 1000000L };
+    syscall(SYS_nanosleep, &t, 0);
+}
+
+static int limit(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+
+/* Both waves once more, each with a level in its middle and a band of a quarter of its height, or as much
+ * as the samples of one so fast reach. The registers are as before afterwards: phoenix writes
+ * a level only when it is another one than the last. Auto sets the gate right after this */
+static void again(double hz[2])
+{
+    int was[4], on[2] = { 0, 0 };
+    uint64_t n[2][2] = { { 0 } };
+    for (int i = 0; i < 4; i++) was[i] = ((const volatile uint16_t *)(uintptr_t)P_REGS)[0x13 + i];
+    for (int c = 0; c < 2; c++) {
+        uint16_t r = 0;
+        ((int (*)(int, uint16_t *))F_READ)(8 + c, &r);
+        int lo = r & 255, hi = r >> 8, l = (lo + hi) / 2, h = (hi - lo) / 4, most = tl_fast((hi - lo) / 2, hz[c]);
+        if (!(hz[c] > 0) || hi - lo < 24) continue;
+        if (h > most) h = most;
+        ((int (*)(int, int))F_WRITE)(0x13 + 2 * c, limit(l - h) | l << 8);
+        ((int (*)(int, int))F_WRITE)(0x14 + 2 * c, l | limit(l + h) << 8);
+        on[c] = 1;
+    }
+    if (!on[0] && !on[1]) return;
+    ((int (*)(uint32_t, int))F_GATE)(GATE_MS, 0);
+    for (int k = 0; k < 2; k++) {
+        nap_ms(k ? 12 : 30);                            /* the first gate may have begun before the band was there */
+        for (int c = 0; c < 2; c++) if (on[c]) n[c][k] = ((uint64_t (*)(int))F_COUNT)(c);
+    }
+    for (int c = 0; c < 2; c++) {
+        double a = (double)n[c][0], b = (double)n[c][1];
+        if (on[c] && a < 1e9 && a - b <= 2 + b * 0.001 && b - a <= 2 + b * 0.001) hz[c] = tl_humps(hz[c], b * 1000 / GATE_MS, 1000.0 / GATE_MS);
+    }
+    for (int i = 0; i < 4; i++)
+        if (on[i / 2]) ((int (*)(int, int))F_WRITE)(0x13 + i, was[i]);
+}
+
 /* Auto or Auto Range asks for a time base; frame: the caller's stack */
 int auto_pick(uint32_t lo, uint32_t hi, uint32_t lr, int *frame)
 {
-    uint64_t f[2];
     double hz[2], size[2];
     if (lr != LR_HEIGHTS && lr != LR_END) return auto_rest(lo, hi);
     for (int c = 0; c < 2; c++) {
         const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)(A_CH + 96u * (uint32_t)c);
         int wave = p[A_SIGNAL] && p[A_SIGNAL + 1];
-        f[c] = *(const volatile uint64_t *)(p + A_FREQ);
-        hz[c] = wave ? (double)f[c] : 0;
+        hz[c] = wave ? (double)*(const volatile uint64_t *)(p + A_FREQ) : 0;
         /* at first only the rough V/div are known: both count, for a record that holds both */
         size[c] = !wave ? 0 : lr == LR_HEIGHTS ? 1 : p[A_FITS] && p[A_FITS + 1] ? (double)*(const volatile int64_t *)(p + A_SIZE) : 0;
     }
+    if (lr == LR_END) { again(hz); g_runs++; }
     int s = tl_source(hz, size);
-    if (s >= 0) { lo = (uint32_t)f[s]; hi = (uint32_t)(f[s] >> 32); }
+    if (s >= 0) { lo = (uint32_t)(hz[s] + 0.5); hi = 0; }           /* (Auto takes none above 250 MHz) */
     if (s >= 0 && lr == LR_END) frame[FRAME_CH] = s;        /* (else as Auto stored it before the call) */
     return auto_rest(lo, hi);
 }

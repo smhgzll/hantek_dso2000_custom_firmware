@@ -141,6 +141,44 @@ static inline int tl_step(tl_auto_t *a, int state, int level, int h, int lo, int
     return m;
 }
 
+/* Auto puts the level into the middle of the wave. When the wave has a hump or a step just there, the edge
+ * fires now on the hump, now after it: 50 MHz with another channel's 100 MHz on it stood at two
+ * places. h: how many points have each code (+ 128). The level is better where the wave is the
+ * shortest time. It is moved when the wave is longer at the middle than a triangle would be, and by
+ * four tenths or more shorter at another level, a fifth of the height or more from top and base: to the
+ * middle of the widest range of such levels. NO_LEVEL: it is good as it is */
+static inline int tl_clear(const int32_t h[256], int level)
+{
+    int lo = 0, hi = 255, all = 0, best = 0, wide = 0, run = 0;
+    while (lo < 256 && !h[lo]) lo++;
+    while (hi > lo && !h[hi]) hi--;
+    int pp = hi - lo, w = pp / 16 > 1 ? pp / 16 : 1, at = level + 128, near = 0, min = 1 << 30;
+    if (pp < 16 || at - w < lo || at + w > hi) return NO_LEVEL;
+    for (int i = lo; i <= hi; i++) all += h[i];
+    for (int i = at - w; i <= at + w; i++) near += h[i];
+    if ((double)near * pp < 1.2 * (2 * w + 1) * all) return NO_LEVEL;
+    for (int turn = 0; turn < 2; turn++)                        /* the shortest time, then the levels with not much more */
+        for (int l = lo + pp / 5; l <= hi - pp / 5; l++) {
+            int sum = 0;
+            for (int i = l - w; i <= l + w; i++) sum += h[i];
+            if (!turn) { if (sum < min) min = sum; continue; }
+            run = sum <= 1.4 * min && sum <= 0.6 * near ? run + 1 : 0;
+            if (run > wide) { wide = run; best = l - run / 2; }
+        }
+    return wide ? best - 128 : NO_LEVEL;
+}
+
+/* Auto counts with a band of 10 codes, 5 % of a wave of 200. A wave with a second, smaller hump in each
+ * period is counted twice by that: 50 MHz with another channel's 100 MHz on it was 100 MHz. `again` is a
+ * count with a band of a quarter of the wave. When it is a whole number of times less, it is right. Not
+ * when it is something between: in a mixture of two signals it only misses the lower tops */
+static inline double tl_humps(double f, double again, double gate_hz)
+{
+    if (!(again >= 20 * gate_hz) || !(f > 1.5 * again)) return f;
+    double n = f / again, whole = (double)(int)(n + 0.5), off = n - whole, can = 0.01 + 1.5 * n * gate_hz / again;
+    return whole <= 10 && (off < 0 ? -off : off) <= (can < 0.1 ? can : 0.1) ? again : f;
+}
+
 /* Which of two signals Auto takes for the trigger and the time base: f their frequencies
  * (any unit, 0 = not known), size their heights in volts, 0 = no wave there. The slowest one:
  * a signal made by dividing another stands still then, and so does the other one, and a few

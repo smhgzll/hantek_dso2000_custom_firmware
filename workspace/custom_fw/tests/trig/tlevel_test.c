@@ -38,6 +38,40 @@ static int run(tl_auto_t *a, int *level, int h, int lo, int hi, int falling, int
     return sets;
 }
 
+/* the level after Auto: where the edges of a wave are clear of its humps */
+static int cleared(int kind, double amp, double ph, double off)
+{
+    int32_t h[256] = { 0 };
+    for (int f = 0; f < 4; f++)
+        for (int i = 0; i < 600; i++) {
+            double t = i / 150.0 + ph + f * 0.21, p = t - floor(t), x;
+            if (kind == 0) x = sin(2 * M_PI * t);
+            else if (kind == 1) x = p < 0.5 ? 1 : -1;
+            else if (kind == 2) x = p < 0.5 ? 4 * p - 1 : 3 - 4 * p;
+            else if (kind == 3) x = p < 0.1 ? 1 : -1;
+            else if (kind == 4) x = p < 0.3 ? 1 : p < 0.6 ? 0 : -1;                /* a step in the middle */
+            else x = (sin(2 * M_PI * t) + 0.75 * sin(4 * M_PI * t + 2.6)) / 1.55;  /* a hump in the middle */
+            h[(int)lrint(amp * x + off + (rand() % 2001 - 1000) / 1000.0) + 128]++;
+        }
+    return tl_clear(h, (int)lrint(off));
+}
+
+static void clear_test(void)
+{
+    for (int r = 0; r < 2000; r++) {
+        double amp = 12 + rand() % 60, off = rand() % 100 - 50, ph = rand() / (double)RAND_MAX;
+        for (int k = 0; k < 4; k++) {
+            int l = cleared(k, amp, ph, off);
+            CHECK(l == NO_LEVEL, "kind %d of %g: %d", k, amp, l);
+        }
+        int l = cleared(4, amp, ph, off), d = abs(l - (int)lrint(off));
+        CHECK(l != NO_LEVEL && d >= amp / 8 && d <= 0.7 * amp, "step: %d, amp %g", l - (int)off, amp);
+        l = cleared(5, amp, ph, off);
+        d = abs(l - (int)lrint(off));
+        CHECK(l == NO_LEVEL || d <= 0.7 * amp, "hump: %d, amp %g", l - (int)off, amp);
+    }
+}
+
 /* Auto's source of two signals */
 static void source_test(void)
 {
@@ -54,11 +88,22 @@ static void source_test(void)
         int s = tl_source(T[i].f, T[i].size);
         CHECK(s == T[i].s, "source %u: %d, not %d", i, s, T[i].s);
     }
+    /* a wave counted twice a period; 10 ms */
+    static const double H[][3] = {
+        { 100.0002e6, 50.0001e6, 50.0001e6 }, { 50e6, 50e6, 50e6 }, { 30e6, 10.0001e6, 10.0001e6 },
+        { 180e6, 74e6, 180e6 }, { 180e6, 0, 180e6 }, { 180e6, 1000, 180e6 },     /* a mixture; nothing counted */
+        { 8100, 4000, 4000 }, { 50, 50, 50 }, { 1e6, 0.67e6, 1e6 },
+    };
+    for (unsigned i = 0; i < sizeof H / sizeof H[0]; i++) {
+        double f = tl_humps(H[i][0], H[i][1], 100);
+        CHECK(f == H[i][2], "humps %u: %g, not %g", i, f, H[i][2]);
+    }
 }
 
 int main(void)
 {
     source_test();
+    clear_test();
     static const int T[] = { 25, 23, 25, 15, 15, 15, 15, 7, 15, 7 };     /* phoenix's table */
     for (int i = 0; i < 10; i++) {
         CHECK(tl_band(T[i], SENS_NORMAL) == T[i], "normal changes %d", T[i]);

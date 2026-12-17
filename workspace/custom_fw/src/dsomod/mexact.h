@@ -208,6 +208,32 @@ static inline int mx_chance(const mx_t *m, double period, double points, double 
     return count >= MX_FAST && (got < 0.9 * count || got > 1.1 * count);
 }
 
+/* does the wave look the same `period` points later? The mean difference between the two, against
+ * the mean distance from its middle: two pieces of an irregular wave are about as far apart as that */
+static inline int mx_like(const int16_t *s, int n, double period)
+{
+    int k = (int)period, m = n - k - 1;
+    if (k < 8 || m < k / 2) return 0;
+    int32_t part = (int32_t)((period - k) * 256), sum = 0;
+    int64_t apart = 0, wide = 0;
+    for (int i = 0; i < n; i++) sum += s[i];
+    sum = (int32_t)((int64_t)sum * 256 / n);
+    for (int i = 0; i < m; i++) {
+        int32_t d = s[i + k] * (256 - part) + s[i + k + 1] * part - s[i] * 256, w = s[i] * 256 - sum;
+        apart += d < 0 ? -d : d;
+        wide += w < 0 ? -w : w;
+    }
+    return apart < wide / 5 + m * (int64_t)200;             /* (0.8 codes: noise) */
+}
+
+/* A wave with a second hump goes through its middle twice a period, and its edges do not say how
+ * long one is. The counter can know: its level is the trigger's. So its frequency is right when the wave
+ * repeats with that period, and not with a half or a third of it (every second edge missed) */
+static inline int mx_repeats(const int16_t *s, int n, double period)
+{
+    return mx_like(s, n, period) && !mx_like(s, n, period / 2) && !mx_like(s, n, period / 3);
+}
+
 /* how far the frequency of a wave on the screen can be from its own (a part of
  * it): at 25 MHz and 16 codes, 3 periods of noise and of the scope's clock gave 3 % */
 static inline double mx_spread(double period, int n, int pp)

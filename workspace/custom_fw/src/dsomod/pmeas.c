@@ -284,6 +284,8 @@ static double frequency(const int *edge)
     /* (by the count's samples a period: with edges lost the wave seems to have more) */
     if (m && !m->steady && ch >= 0 && g_in[ch].clock && g_in[ch].count > g_rate / 8) return g_in[ch].count;
     if (!m || ch < 0) return 0;
+    if (!g_sum && g_in[ch].twice > 0 && (!m->steady || ragged(edge)) && mx_repeats(g_f[0].s, (int)g_f[0].n, g_points / g_in[ch].twice))
+        return g_in[ch].twice;
     got = m->period > 0 ? g_points / m->period : 0;
     /* (no count to go by, and edges lost next to half the sample rate; a slower record can have it folded) */
     if (!g_in[ch].clock && !g_sum && g_rate > 0.495 * RATE_MAX && g_quick[ch].seems > 0.25 * g_rate) return g_quick[ch].seems;
@@ -681,6 +683,21 @@ static void envelope_second(int ch)
 
 HIDDEN void psmooth_frame(char *frame, double rate, double points, int sum);   /* psmooth.c */
 
+static int limit(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+
+/* the codes of the next frames' points, for ptrig.c: after Auto the level is put where the wave is quick */
+static struct { int32_t h[256]; int ch; volatile int left; } g_codes;
+HIDDEN void pmeas_codes(int ch, int frames)
+{
+    g_codes.left = 0;
+    __sync_synchronize();
+    for (int i = 0; i < 256; i++) g_codes.h[i] = 0;
+    g_codes.ch = ch;
+    __sync_synchronize();
+    g_codes.left = frames;
+}
+HIDDEN const int32_t *pmeas_codes_done(void) { return g_codes.left ? (void *)0 : g_codes.h; }
+
 static void count(char *p)
 {
     static struct { int look, seen, like, hits, same, held, near, age; double known, shown; } c[2];
@@ -704,6 +721,10 @@ static void count(char *p)
         range(g_in[i].s, n, &lo, &hi);
         envelope(i, lo, hi);
         quick(i, g_in[i].s, n, lo, hi);
+        if (g_codes.left > 0 && g_codes.ch == i) {
+            for (int k = 0; k < n; k++) g_codes.h[limit(g_in[i].s[k] + 128)]++;
+            g_codes.left--;
+        }
         if (!c[i].look) continue;
         mx_t m;
         wave(g_in[i].s, n, lo, hi, &m);
@@ -894,7 +915,6 @@ HIDDEN void menuext_say(const char *msg);
  *    Interval, Runt; before another one the old level is put back. */
 static int reg(int r) { return ((const volatile uint16_t *)(uintptr_t)P_REGS)[r]; }
 static void set_reg(int r, int v) { ((int (*)(int, int))P_WRITE)(r, v); }
-static int limit(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 
 static void counters(void)
 {
