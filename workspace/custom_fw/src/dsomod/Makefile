@@ -104,6 +104,8 @@ SHIM_SRCS += pcover.c
 # frames at even intervals, and time left for the menus
 SHIM_SRCS += ppace.c
 $(OUT)/nograb.so: pcover.h
+# Auto: the slowest of two signals for the trigger
+SHIM_SRCS += pauto.c
 # the channels' smoothing
 SHIM_SRCS += psmooth.c
 # the trace still at the trigger, between the samples

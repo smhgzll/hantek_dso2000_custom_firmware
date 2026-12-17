@@ -38,8 +38,27 @@ static int run(tl_auto_t *a, int *level, int h, int lo, int hi, int falling, int
     return sets;
 }
 
+/* Auto's source of two signals */
+static void source_test(void)
+{
+    static const struct { double f[2], size[2]; int s; } T[] = {
+        { { 180e6, 50e6 }, { 1, 2 }, 1 }, { { 50e6, 180e6 }, { 2, 1 }, 0 },     /* the slow one */
+        { { 50e6, 50.008e6 }, { 2, 2 }, 0 }, { { 50.008e6, 50e6 }, { 2, 2 }, 0 }, /* the same: the first */
+        { { 1100, 900 }, { 2, 2 }, 0 }, { { 1000, 500 }, { 2, 2 }, 1 },     /* a count of 10 ms; a divider by two */
+        { { 1e6, 50 }, { 3.3, 0.2 }, 0 }, { { 50, 1e6 }, { 0.2, 3.3 }, 1 },     /* hum on the other probe */
+        { { 1e6, 1e3 }, { 3.3, 0.8 }, 1 },
+        { { 1e6, 0 }, { 1, 1 }, 0 }, { { 0, 1e6 }, { 1, 1 }, 1 },               /* one of them is not known */
+        { { 1e6, 1e3 }, { 1, 0 }, 0 }, { { 1e6, 1e3 }, { 0, 1 }, 1 }, { { 0, 0 }, { 0, 0 }, -1 },
+    };
+    for (unsigned i = 0; i < sizeof T / sizeof T[0]; i++) {
+        int s = tl_source(T[i].f, T[i].size);
+        CHECK(s == T[i].s, "source %u: %d, not %d", i, s, T[i].s);
+    }
+}
+
 int main(void)
 {
+    source_test();
     static const int T[] = { 25, 23, 25, 15, 15, 15, 15, 7, 15, 7 };     /* phoenix's table */
     for (int i = 0; i < 10; i++) {
         CHECK(tl_band(T[i], SENS_NORMAL) == T[i], "normal changes %d", T[i]);

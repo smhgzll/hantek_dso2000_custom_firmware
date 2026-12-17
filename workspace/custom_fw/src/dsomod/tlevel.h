@@ -140,4 +140,20 @@ static inline int tl_step(tl_auto_t *a, int state, int level, int h, int lo, int
     a->level = m; a->wait = 0;
     return m;
 }
+
+/* Which of two signals Auto takes for the trigger and the time base: f their frequencies
+ * (any unit, 0 = not known), size their heights in volts, 0 = no wave there. The slowest one:
+ * a signal made by dividing another stands still then, and so does the other one, and a few
+ * periods of it are on the screen. The first of two that are nearly as fast (the count of
+ * 10 ms is not sure to 25 % for a slow one), and none of less than a fifth of the larger
+ * one's height: hum on an open probe. -1: none, as phoenix has it */
+static inline int tl_source(const double f[2], const double size[2])
+{
+    double big = size[0] > size[1] ? size[0] : size[1];
+    int s = -1;
+    for (int c = 0; c < 2; c++)
+        if (f[c] > 0 && size[c] > 0 && size[c] * 5 >= big && (s < 0 || f[c] < 0.75 * f[s])) s = c;
+    return s;
+}
+
 #endif

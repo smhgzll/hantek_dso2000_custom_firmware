@@ -66,6 +66,8 @@ typedef struct {
     int rising;                        /* the first crossing goes up */
     int clean;                         /* three periods or more, all the same, of 8 samples or more */
     int steady;                        /* one period or more, and no doubt which edge is which (20 % apart, with noise) */
+    int whole;                         /* so many periods */
+    int most;                          /* not steady, but three quarters of them are alike: period is the mean of those */
     int n[2];                          /* crossings: [1] up, [0] down */
     int32_t at[2], end[2];             /* the first and the last of them, 1/256 sample */
     int64_t sum[2];
@@ -115,6 +117,8 @@ static inline void mx_scan(const int16_t *s, int n, int32_t level, mx_t *o)
     int32_t near = per[k].n ? MX_SAME + per[k].first / 5 : 0;
     o->period = mx_len(&per[k], 1, last[k] - begin[k], near);
     o->steady = per[k].n && per[k].max - per[k].min <= near;
+    o->whole = per[k].n;
+    o->most = !o->steady && mx_most(&per[k]) > 0;
     o->clean = per[k].n >= 3 && mx_same(&per[k]) && o->period >= 8;
     if (!o->steady) near = 0;
     o->high = mx_len(&wid[1], 0, 0, near);
@@ -183,6 +187,25 @@ static inline double mx_edge(const int16_t *s, int n, int32_t a, int32_t b)
         if (l.n) return mx_len(&l, 0, 0, MX_SAME + l.first / 2);
     }
     return 0;
+}
+
+/* is the wave's period a chance value? Not when its periods are alike. Else
+ *  - with fewer than eight samples a period: 175 MHz with 7 codes of height at 500 MSa/s has three, and
+ *    edges get lost between them; FREQ read 29 to 172 MHz;
+ *  - from 15 MHz on, when most of them are not alike. 180 MHz with as much of another channel's 50 MHz on
+ *    it read 47 to 100 MHz, a new value with each frame.
+ * And alike or not, from 15 MHz on when the counter says something else: in that wave the periods of one frame
+ * in three are within 20 % of each other by chance.
+ * Slower ones keep the first period, as phoenix has it: bursts, or data. period: samples; points and rate:
+ * a second; count: the counter, Hz, 0 = it does not say */
+#define MX_FAST 15e6
+static inline int mx_chance(const mx_t *m, double period, double points, double rate, double count)
+{
+    if (!m->steady && period < 8 * (points > rate ? points / rate : 1)) return 1;
+    double got = period > 0 ? points / period : 0;
+    if (got < MX_FAST) return 0;
+    if (!m->steady && !m->most) return 1;
+    return count >= MX_FAST && (got < 0.9 * count || got > 1.1 * count);
 }
 
 /* how far the frequency of a wave on the screen can be from its own (a part of

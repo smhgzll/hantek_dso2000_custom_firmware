@@ -280,6 +280,12 @@ Such a wave has no two periods alike, and the counter of CH1 misses the low ones
 
 CH2 read 50.000 MHz at every time base, with either channel as the trigger's source.
 
+Later the same day CH1's 180 MHz came weaker, and at 200 and 500 mV/div it was only as high as the 50 MHz on it (about 0.17 V each;
+at 2 V/div 0.30 V to 0.18). How high 180 MHz is depends on the V/div there: it is above the 150 MHz that the scope is made for.
+Such a wave has no frequency that its edges could say. FREQ showed 47 to 100 MHz in more than half of 43 readings with CH1 alone, and the counter 106 to 130 MHz.
+Periods that differ are no longer enough for a value from 15 MHz on, and a value that is more than 10 % off the counter's is none: `*****` in all
+readings now. 50 MHz on CH2 did not change.
+
 ### 260 MHz on a real scope
 
 From the same source and probes (2026-12-17); in the record it is 0.06 to 0.11 V high on CH1 and 0.04 to 0.07 V on CH2 (amplitude), 5 to 16 converter steps.

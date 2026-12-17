@@ -14,6 +14,9 @@ fixes were tried on that scope.
   ([docs/TRIGGER.md](docs/TRIGGER.md#horizontal-jitter)).
 * **The curve between the samples is right**: libanolis's table drew a 50 MHz sine up to 3.3 % too high or
   too low, the new one 0.2 %. Each point now comes from 16 samples instead of 8, so this holds up to 190 MHz at 500 MSa/s.
+* **Auto locks with two different signals.** It took the first channel for the trigger, so a slower signal on CH2 ran across the
+  screen. Now the slowest signal is the trigger's source and decides the time base
+  ([docs/TRIGGER.md](docs/TRIGGER.md#auto-with-two-signals-dsomod)).
 * **Auto switches the smoothing off**, and Cancel brings it back. A low-pass left on for an earlier signal made
   a 50 MHz signal a flat line without a frequency, on one channel only. The note in the corner now also
   says when a filter cuts the signal
@@ -50,7 +53,7 @@ fixes were tried on that scope.
   off". A wave too small or too fast to be read shows `*****` instead of a chance value
   ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#260-mhz-on-a-real-scope)).
 * **A wave with another signal on it** (180 MHz with 50 MHz from the next probe) had RISE up to 7.9 ns for 2.2, a DUTY from 14 to 81 % and, at slow
-  time bases, a frequency of the folded wave. Now right, or `*****`
+  time bases, a frequency of the folded wave; with both equally high FREQ jumped between 47 and 100 MHz. Now right, or `*****`
   ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#two-different-signals-on-a-real-scope)).
 * **The DVM's frequency** below 2 kHz came from one single period: 985 to 1002 Hz for a 1 kHz sine or ramp. Now it is the mean of two
   seconds: 1.000 to 1.001 kHz.

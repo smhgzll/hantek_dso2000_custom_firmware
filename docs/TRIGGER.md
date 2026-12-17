@@ -262,15 +262,41 @@ band above, that is a second way a setup made by hand stops triggering while Aut
 sets, among others (code):
 
 * the edge type, Auto sweep, rising slope, holdoff 20000 (phoenix's unit), the first
-  channel that is on as the source;
+  channel with a wave as the source (not with dsomod, [below](#auto-with-two-signals-dsomod));
 * a V/div at which the signal is several divisions high (inferred from its steps, which
   read the signal's maximum and minimum at each V/div);
-* AC coupling for a channel with an AC signal, DC for a DC one;
-* the level 0 with h = 10 codes (`set_trig_src_lvl`).
+* DC coupling (the status bar says DC after it, real scope) and the channel's position, so that the middle of the
+  signal is in the middle of the screen, or of its half with two signals;
+* the level there, with h = 10 codes while it measures (`set_trig_src_lvl`).
 
-AC coupling and level 0 put the level in the middle of the signal, the signal is large, and
+So the level is in the middle of the signal, the signal is large, and
 the band is small against it. That is enough to explain the report; it is not confirmed on
 a real scope.
+
+### Auto with two signals (dsomod)
+
+Only one signal can stand still with an edge trigger: the source's, and those that are in step with it. phoenix's Auto
+counts the frequency of every channel, and then takes the first one with a wave for the source and the time base. With a
+fast signal on CH1 and a slower one on CH2 the slower one runs across the screen, even when both come from one clock and
+CH2's is that clock divided. Auto also measures the heights at that time base (code), so a signal much slower than CH1's
+is measured in a piece of one period (inferred).
+
+Since 0.12.1 Auto takes the slowest signal, for both (`nograb.so` `pauto.c`, always on). A clock and the same clock divided
+then both stand still. Two things decide against a slow signal (`tl_source` in `tlevel.h`):
+
+* it is less than a fifth as high as the other one, in volts: hum on an open probe;
+* it is more than three quarters as fast. Then they are taken for equals, and the first channel is the source, as before.
+
+On a real scope (DSO2D15, 2026-12-17), 180 MHz on CH1 and 50 MHz on CH2 from two outputs of one source that are not in step. The place of CH2's wave
+at the trigger in 14 records, as a part of its period:
+
+| After Auto | Source | Time base | CH2 |
+|---|---|---|---|
+| Before | CH1 | 2 ns/div | 0.00 to 0.94: anywhere |
+| Now | CH2 | 10 ns/div | 0.74 to 0.81 |
+
+CH1 is not in step with it and cannot stand still as well. Single-Period (2 ns/div), Cancel (everything as it was) and Auto with only one
+channel on do what they did. Two signals in step were not tried.
 
 ### Horizontal jitter
 

@@ -1,0 +1,102 @@
+/* pauto.c - nograb.so: the trigger's source and the time base that Auto
+ * chooses with two signals (phoenix 20250418 only; docs/TRIGGER.md,
+ * "Auto with two signals").
+ *
+ * phoenix's Auto counts each channel's frequency, then takes the first
+ * channel with a wave for the trigger and the time base, whatever the other
+ * one has. With 180 MHz on CH1 and 50 MHz on CH2, or a clock on CH1 and the
+ * same clock divided by ten on CH2, the second one then runs across the
+ * screen; and its height is measured in a record that may be shorter than
+ * one of its periods, so its V/div is wrong as well.
+ *
+ * Here the slowest one is taken (tl_source in tlevel.h). Both choices go
+ * through one function of phoenix, 0x7a49c: the time base for a frequency. Auto
+ * calls it twice, once before it measures the heights and once at the end, there with
+ * the channel in a register. It jumps to auto_base now, which hands other callers
+ * (Auto Range) on as they are. At the end the channel belongs into Auto's frame as well:
+ * Auto stores it at sp + 44 before the call and again after it, so
+ * auto_base writes there and comes back one instruction later.
+ */
+#define _GNU_SOURCE
+#include <stdint.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include "tlevel.h"
+
+#define HIDDEN __attribute__((visibility("hidden")))
+void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
+void phook_report_at(const char *name, const char *state, const char *pre, uint32_t at, const char *post) HIDDEN;
+
+#define F_BASE      0x7a49cu            /* int (uint64_t f): the time base step for f, in 1/100 Hz */
+#define LR_HEIGHTS  0x7b56cu            /* Auto, before it measures the heights */
+#define LR_END      0x7c24cu            /* Auto, the end: str r5, [sp, #44]; mov r2, #1; str r0, [sp, #48] */
+#define FRAME_CH    11                  /* Auto's frame: int at sp + 44, the source */
+#define A_CH        0x9a6160u           /* Auto's table, 96 bytes a channel: */
+#define A_SIZE      0x58                /*   int64: the height */
+#define A_FREQ      0x68                /*   uint64: 1/100 Hz */
+#define A_FITS      0x70                /*   u8: the wave is large enough; + 1: it fits on the screen */
+#define A_SIGNAL    0x72                /*   u8; + 1: its kind, 0 = DC */
+
+static const struct { uint32_t at, n, fnv; } FN[] = {
+    { F_BASE, 616, 0x4d33f0ad },        /* the time base for a frequency */
+    { 0x7afc8, 10392, 0xf48ee89a },     /* Auto */
+};
+
+int auto_rest(uint32_t lo, uint32_t hi) HIDDEN;
+int auto_pick(uint32_t lo, uint32_t hi, uint32_t lr, int *frame) __attribute__((used)) HIDDEN;
+void auto_base(void) HIDDEN;
+/* 0x7a49c jumps to auto_base. auto_rest: its two words that were replaced, and on */
+__asm__(".text\n.arm\n.align 2\n.hidden auto_rest\n.global auto_rest\n"
+        "auto_rest:\n push {r4, r5, r6, r7, r8, r9, sl, fp, lr}\n sub sp, sp, #44\n ldr pc, 1f\n1: .word 0x7a4a4\n"
+        ".hidden auto_base\n.global auto_base\n"
+        "auto_base:\n mov r3, sp\n mov r2, lr\n push {r4, lr}\n bl auto_pick\n pop {r4, lr}\n"
+        " ldr r1, 2f\n cmp lr, r1\n addeq lr, lr, #4\n bx lr\n2: .word 0x7c24c\n");
+
+/* Auto or Auto Range asks for a time base; frame: the caller's stack */
+int auto_pick(uint32_t lo, uint32_t hi, uint32_t lr, int *frame)
+{
+    uint64_t f[2];
+    double hz[2], size[2];
+    if (lr != LR_HEIGHTS && lr != LR_END) return auto_rest(lo, hi);
+    for (int c = 0; c < 2; c++) {
+        const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)(A_CH + 96u * (uint32_t)c);
+        int wave = p[A_SIGNAL] && p[A_SIGNAL + 1];
+        f[c] = *(const volatile uint64_t *)(p + A_FREQ);
+        hz[c] = wave ? (double)f[c] : 0;
+        /* at first only the rough V/div are known: both count, for a record that holds both */
+        size[c] = !wave ? 0 : lr == LR_HEIGHTS ? 1 : p[A_FITS] && p[A_FITS + 1] ? (double)*(const volatile int64_t *)(p + A_SIZE) : 0;
+    }
+    int s = tl_source(hz, size);
+    if (s >= 0) { lo = (uint32_t)f[s]; hi = (uint32_t)(f[s] >> 32); }
+    if (s >= 0 && lr == LR_END) frame[FRAME_CH] = s;        /* (else as Auto stored it before the call) */
+    return auto_rest(lo, hi);
+}
+
+/* from phook.c's background hook, once (phoenix 20250418, not in safe mode) */
+HIDDEN void pauto_start(void)
+{
+    static int started;
+    if (started) return;
+    started = 1;
+    for (unsigned i = 0; i < sizeof FN / sizeof FN[0]; i++) {
+        const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)FN[i].at;
+        uint32_t h = 0x811c9dc5u;
+        for (uint32_t k = 0; k < FN[i].n; k++) h = (h ^ p[k]) * 0x01000193u;
+        if (h != FN[i].fnv) {
+            phook_report_at("auto", "stock", "the function at ", FN[i].at, " differs: Auto takes the first channel's signal");
+            return;
+        }
+    }
+    uintptr_t pg = F_BASE & ~0xfffu;
+    if (syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC)) {
+        phook_report("auto", "stock", "no write access to the code page");
+        return;
+    }
+    volatile uint32_t *f = (volatile uint32_t *)(uintptr_t)F_BASE;
+    f[1] = (uint32_t)(uintptr_t)auto_base;
+    f[0] = 0xe51ff004;                                      /* ldr pc, [pc, #-4] */
+    syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_EXEC);
+    syscall(0x0f0002, F_BASE, F_BASE + 8, 0);               /* __ARM_NR_cacheflush */
+    phook_report("auto", "on", "Auto triggers on the slowest of two signals");
+}

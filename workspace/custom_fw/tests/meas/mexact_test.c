@@ -341,6 +341,34 @@ int main(void)
         for (double x = -1; x <= 1; x += 0.001) worst = fmax(worst, fabs(mx_turns(x) - acos(x) / 2 / M_PI));
         chk("mx_turns against acos", worst, 0, 2e-5);
     }
+    /* 180 MHz with as much 50 MHz on it, and its 100 and 150: no frequency by its edges. The counter said 106 MHz */
+    {
+        static const double F[4] = { 180, 50, 100, 150 }, A[4] = { 8.9, 8.7, 3.0, 3.6 };
+        static int16_t q[760];
+        int shown = 0, hidden = 0, bursts = 0;
+        mx_t m;
+        for (int r = 0; r < 4000; r++) {
+            double fs = r & 1 ? 1000 : 500, ph = rand() / (double)RAND_MAX, p2 = rand() / (double)RAND_MAX;
+            int n = r & 2 ? 152 : 304;
+            for (int i = 0; i < n; i++) {
+                double x = noise(0.6);
+                for (int k = 0; k < 4; k++) x += A[k] * sin(2 * M_PI * (F[k] / fs * i + (k ? F[k] / 50 * p2 : ph)));
+                q[i] = (int16_t)lrint(x);
+            }
+            mx_scan(q, n, 0, &m);
+            shown += !mx_chance(&m, m.period, fs * 1e6, fs * 1e6, 106e6);
+            double f = 20 + rand() % 160;                   /* a sine alone, the counter right or not there yet */
+            for (int i = 0; i < n; i++) q[i] = (int16_t)lrint(20 * sin(2 * M_PI * (f / 1000 * i + ph)) + noise(0.6));
+            mx_scan(q, n, 0, &m);
+            hidden += mx_chance(&m, m.period, 1e9, 1e9, r & 4 ? f * 1e6 : 0);
+            for (int i = 0; i < n; i++) q[i] = (int16_t)(i % 100 < 60 && i % 20 < 10 ? 30 : -30);     /* bursts of three, slow */
+            mx_scan(q, n, 0, &m);
+            bursts += mx_chance(&m, m.period, 1e6, 1e6, 30e3);
+        }
+        chk("two signals in one: a frequency", shown, 0, 0);
+        chk("a sine from 20 to 180 MHz: none", hidden, 0, 0);
+        chk("bursts of 50 kHz: none", bursts, 0, 0);
+    }
     printf("%d checks, %d wrong\n", checks, bad);
     return bad != 0;
 }

@@ -232,6 +232,7 @@ static struct {
     int clock;                         /* sure, or the clock it was up to 6 s ago: the counters start anew after a change */
     double count, last;                /* the counter, Hz: 0 = none, or not steady */
     double rough;                      /* its last value that was not 0, for 3 s: so many edges at least */
+    double twice;                      /* the count when it is the one of the second before, too; else 0 */
 } g_in[2];
 static double g_points, g_rate;        /* points a second; samples a second */
 static int g_sum;                      /* the points are a min/max summary of more samples */
@@ -262,13 +263,13 @@ static double counted(const int *edge)
     return counted_of(channel_of(g_f[0].s), exact(edge));
 }
 
-/* A small signal near the limit: 175 MHz with 7 codes of height at 500 MSa/s has fewer than three samples
- * a period, and edges get lost between them. Its periods are not alike, and FREQ read 29 to 172 MHz. (Without
- * any two periods alike it is phoenix's first one, a chance value as well) */
+/* a wave whose period is a chance value (mexact.h): no FREQ, PERIOD, widths and DUTY. Against a row of steady periods
+ * only a count that was the same twice says something: after a change of the signal it is a second or two late */
 static int ragged(const int *edge)
 {
     const mx_t *m = exact(edge);
-    return m && !m->steady && period(edge) < 8 * (g_points > g_rate ? g_points / g_rate : 1);
+    int ch = channel_of(g_f[0].s);
+    return m && mx_chance(m, period(edge), g_points, g_rate, ch < 0 || g_sum ? 0 : m->steady && m->whole > 3 ? g_in[ch].twice : g_in[ch].rough);
 }
 
 /* FREQ and PERIOD: the counter's also when the wave has the same frequency
@@ -726,7 +727,7 @@ static void count(char *p)
         top_second(i);
         if (f > 0) g_in[i].rough = f, c[i].age = 0;
         else if (++c[i].age > 3) g_in[i].rough = 0;
-        g_in[i].count = steady ? f : 0;
+        g_in[i].count = g_in[i].twice = steady ? f : 0;
         /* (a new time base starts the counters anew, and the wave would show what is left of the frequency
          * for a second or two, with the other channel's level a few. The old count goes on as not sure: it counts only where the wave is its fold) */
         c[i].held = g_in[i].sure ? 6 : c[i].held > 0 ? c[i].held - 1 : 0;
