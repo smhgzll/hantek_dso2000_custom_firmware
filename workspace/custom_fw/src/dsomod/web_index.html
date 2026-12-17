@@ -893,15 +893,22 @@ function eng(v, unit, digits) {
   return (+x.toPrecision(d)) + " " + p[1] + unit;
 }
 /* a live value in a table, as HTML: always the same number of digits in a field of its own, and
- * the unit in another, so nothing moves sideways when the value changes */
-function engFix(v, unit, digits) {
+ * the unit in another, so nothing moves sideways when the value changes. mem (an object for this
+ * value) keeps the prefix: 999.3 Hz is 0.999 kHz when it was 1.000 kHz before, as is zero */
+function engFix(v, unit, digits, mem) {
   const t = eng(v, unit, digits);
   if (t === "—") return [t, ""];
   const u = t.slice(t.indexOf(" ") + 1), p = SI.find(([, n]) => n + unit === u) || [1, ""], d = digits === undefined ? 4 : digits;
   if (unit === "%") return [v.toFixed(2), u];
+  if (mem) {
+    const h = mem.p;
+    if (h && h[0] !== p[0] && (!v || (Math.abs(v) < h[0] && Math.abs(v) >= 0.9 * h[0]))) return [(v / h[0]).toFixed(d - 1), h[1] + unit];
+    if (v) mem.p = p;
+  }
   return [v ? (v / p[0]).toPrecision(d) : (0).toFixed(d - 1), u];
 }
-const engH = (v, unit, digits) => { const [n, u] = engFix(v, unit, digits); return '<span class="vn">' + esc(n) + '</span><span class="vu">' + esc(u) + "</span>"; };
+const engMem = {};
+const engH = (v, unit, digits, key) => { const [n, u] = engFix(v, unit, digits, key && (engMem[key] = engMem[key] || {})); return '<span class="vn">' + esc(n) + '</span><span class="vu">' + esc(u) + "</span>"; };
 function parseEng(s) {                           /* "1k", "2.5 m", "100u", "1M" -> number */
   const m = String(s).trim().replace(",", ".").match(/^([-+]?\d*\.?\d+(?:e[-+]?\d+)?)\s*([pnµumkKMG]?)/i);
   if (!m) return NaN;
@@ -1563,11 +1570,11 @@ function renderMeas() {
   if ($("#mon")) $("#mon").onclick = () => scpi(":MEASure:ENABle ON").then(pollMeas).catch(e => toast(e.message));
   $("#mtab thead tr").innerHTML = "<th></th>" + chs.map(n => '<th class="ch' + n + '">CH' + n + "</th>").join("");
   $("#mtab tbody").innerHTML = MEAS.filter(m => mSel.includes(m[0])).map(([id, label, unit]) =>
-    "<tr><td>" + esc(label) + "</td>" + chs.map(n => "<td>" + engH(mVals[n + id], unit) + "</td>").join("") + "</tr>").join("") ||
+    "<tr><td>" + esc(label) + "</td>" + chs.map(n => "<td>" + engH(mVals[n + id], unit, undefined, n + id) + "</td>").join("") + "</tr>").join("") ||
     '<tr><td colspan="3" class="note">Pick measurements below.</td></tr>';
   $("#mstrip").innerHTML = chs.map(n => '<div class="ml"><b class="ch' + n + '">CH' + n + "</b>" +
     MEAS.filter(m => mSel.includes(m[0])).map(([id, label, unit]) =>
-      "<span><i>" + esc(label === "Frequency" ? "Freq" : label) + '</i><span class="ch' + n + '">' + engH(mVals[n + id], unit) + "</span></span>").join("") + "</div>").join("") ||
+      "<span><i>" + esc(label === "Frequency" ? "Freq" : label) + '</i><span class="ch' + n + '">' + engH(mVals[n + id], unit, undefined, n + id) + "</span></span>").join("") + "</div>").join("") ||
     (mState === 0 ? '<div class="ml"><i>Measurements are off on the scope</i></div>' : "");
 }
 /* all values in one request (~0.1 s); phoenix's own ITEM? query takes ~1 s per value */
@@ -3700,10 +3707,10 @@ function viewStats() {
     } else if (c1 > c0) s = stats(t.v.subarray(c0 - r.a, c1 - r.a), r.fs);
     rows.push([t, s]);
   }
-  const u = t => t.unit, cell = (v, unit, s) => "<td>" + engH(v === undefined ? null : v && Math.abs(v) < 1e-6 * s.pp ? 0 : v, unit) + "</td>";
+  const u = t => t.unit, cell = (v, unit, s, k) => "<td>" + engH(v === undefined ? null : v && Math.abs(v) < 1e-6 * s.pp ? 0 : v, unit, undefined, "ana" + k) + "</td>";
   $("#stab").innerHTML = "<tr><th></th><th>Vpp</th><th>RMS</th><th>Mean</th><th>Freq</th></tr>" + rows.map(([t, s]) =>
     '<tr><td><button class="chip' + (t.on ? " on" : "") + '" data-tr="' + t.id + '" style="' + (t.on ? "background:" + t.color + ";border-color:" + t.color : "color:" + t.color) + '">' + t.id + "</button></td>" +
-    (s ? cell(s.pp, u(t), s) + cell(s.rms, u(t), s) + cell(s.mean, u(t), s) + cell(s.freq, "Hz", s) : '<td colspan="4" class="note">—</td>') + "</tr>").join("");
+    (s ? cell(s.pp, u(t), s, t.id + 0) + cell(s.rms, u(t), s, t.id + 1) + cell(s.mean, u(t), s, t.id + 2) + cell(s.freq, "Hz", s, t.id + 3) : '<td colspan="4" class="note">—</td>') + "</tr>").join("");
   $$("#stab [data-tr]").forEach(b => b.addEventListener("click", () => {
     const t = A.tr.find(x => x.id === b.dataset.tr);
     t.on = !t.on; trOn[t.id] = t.on; store.set("tron", trOn); drawWave(); viewStats();

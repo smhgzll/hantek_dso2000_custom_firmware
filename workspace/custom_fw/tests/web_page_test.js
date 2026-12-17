@@ -16,7 +16,7 @@ const ok = (c, m) => { if (!c) { fails++; console.log("FAIL", m); } else console
 const near = (x, y, tol) => Math.abs(x - y) <= tol;
 // live values: the same number of characters for every value of a range (eng, engFix)
 {
-  const e0 = src.indexOf("const SI = [["), e1 = src.indexOf("const engH = ");
+  const e0 = src.indexOf("const SI = [["), e1 = src.indexOf("const engMem = ");
   if (e0 < 0 || e1 < e0) throw new Error("eng");
   const engFix = require("vm").runInThisContext("(() => {" + src.slice(e0, e1) + "return engFix; })()");
   const t = (v, u, d) => engFix(v, u, d).join("|");
@@ -24,6 +24,8 @@ const near = (x, y, tol) => Math.abs(x - y) <= tol;
   ok(t(1e6, "Hz") === "1.000|MHz" && t(24.99998e6, "Hz") === "25.00|MHz" && t(999.4, "Hz") === "999.4|Hz", "live: frequencies " + t(1e6, "Hz"));
   ok(t(50, "%") === "50.00|%" && t(0, "V") === "0.000|V" && t(null, "V") === "—|" && t(undefined, "V") === "—|" && t(NaN, "s") === "—|", "live: percent, zero, none");
   ok(t(2.952e-7, "s", 5) === "295.20|ns" && t(-0.5, "V rms") === "-500.0|mV rms", "live: more digits, a long unit");
+  const m = {}, k = v => engFix(v, "Hz", undefined, m).join("|");
+  ok([k(1000), k(999.3), k(0), k(900), k(899), k(950), k(1001)].join(" ") === "1.000|kHz 0.999|kHz 0.000|kHz 0.900|kHz 899.0|Hz 950.0|Hz 1.001|kHz", "live: the prefix stays");
 }
 // DSOW
 {
