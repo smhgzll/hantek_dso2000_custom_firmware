@@ -73,7 +73,12 @@ static const struct { uint32_t at, n, fnv; } FN[] = {
     { 0x96d90, 732, 0x820dc08b },      /* the crossings from the end: as 0x96ae4 */
     { 0x978fc, 168, 0xeb78a3a0 },      /* (max - top) / (top - base): int (double *out, int16_t *high, int16_t *low, int 5) */
     { 0x97854, 168, 0xccaf312f },      /* (base - min) / (top - base): the same */
-    { 0x51830, 6096, 0x7f209c2d },     /* meas_compute_channel, which calls them all (only looked at) */
+    { 0x53100, 2860, 0x873d7375 },     /* the delays between two channels: two() (with the address that it loads) */
+    { 0xb7ce4, 144, 0x4e740baa },      /* the DVM box's frequency up to 2 kHz: double (int ch) */
+    { 0x51830, 6096, 0x7f209c2d },     /* meas_compute_channel, which calls them all (only looked at, as the rest) */
+    { 0x50e2c, 376, 0xf1dbb49a },      /* statistics: void (void *place, double value) */
+    { 0x56a7c, 12, 0xe70f145e },       /* int (void): the scope runs */
+    { 0xbf4a4, 152, 0x931be179 },      /* int (int reg, uint64_t *): four FPGA registers at once */
 };
 
 /* 0x96ae4 after the two instructions that the jump took (the third one uses
@@ -137,11 +142,14 @@ static int back(int *edge, char *falling, uint16_t *count, unsigned max, short t
 }
 
 /* what 0x96ae4 was asked for last: the middle, 90 %, 10 % */
-static struct { const int *edge; const int16_t *s; unsigned n; int top, base, e0, e1; } g_f[3];
+static struct { const int *edge; const int16_t *s; unsigned n; int top, base, e0, e1, made; } g_f[3];
 static mx_t g_mx;
 static int g_mx_ok;                    /* g_mx is g_f[0]'s */
 static int g_made;                     /* g_f[0]'s edges are made up: see find() */
 static double counted(const int *edge);
+static void note_wave(const int16_t *s, unsigned n, int level);
+
+#define SMALLEST 16                    /* codes: the smallest wave with RISE and FALL (made-up sines with noise: 8 % rms) */
 
 static int find(int *edge, char *falling, uint16_t *count, unsigned max, short top, short base, double part, const int16_t *s, unsigned n)
 {
@@ -150,7 +158,15 @@ static int find(int *edge, char *falling, uint16_t *count, unsigned max, short t
     if (k == 0) g_mx_ok = g_made = 0;
     g_f[k].edge = rc ? (void *)0 : edge;
     if (rc) return rc;
-    g_f[k].s = s; g_f[k].n = n; g_f[k].top = top; g_f[k].base = base;
+    g_f[k].s = s; g_f[k].n = n; g_f[k].top = top; g_f[k].base = base; g_f[k].made = 0;
+    if (k == 0) note_wave(s, n, (top + base) * 128);
+    /* phoenix's crossing goes 4 codes past the level: a sine below 45 codes (1.8
+     * divisions) does not do that at 10 % and 90 %, and has no RISE and FALL. One
+     * crossing made up here lets phoenix ask for them; mx_edge() needs no 4 codes */
+    if (k && !*count && max >= 1 && n >= 16 && top - base >= SMALLEST) {
+        edge[0] = 0; falling[0] = 0; *count = 1;
+        g_f[k].made = 1;
+    }
     g_f[k].e0 = edge[0]; g_f[k].e1 = edge[1];
     /* phoenix asks for a frequency only when there are three crossings. A
      * signal that the sample rate folds to a line has none: it gets three, so
@@ -208,6 +224,7 @@ static double width(const int *edge, const char *falling, int high)
 /* what frame() found for the frame that is measured now */
 static struct {
     const int16_t *s;                  /* its samples */
+    int n;
     int sure;                          /* sure: the counts of some seconds are one clock's, not noise */
     double count, last;                /* the counter, Hz: 0 = none, or not steady */
 } g_in[2];
@@ -216,11 +233,8 @@ static int g_sum;                      /* the points are a min/max summary of mo
 
 static int channel_of(const int16_t *s) { return s == g_in[0].s ? 0 : s == g_in[1].s ? 1 : -1; }
 
-/* the counter's frequency when the points cannot have the signal's, or 0 */
-static double counted(const int *edge)
+static double counted_of(int ch, const mx_t *m)
 {
-    const mx_t *m = exact(edge);
-    int ch = channel_of(g_f[0].s);
     if (!m || ch < 0 || !(g_in[ch].count > 0)) return 0;
     double f = g_in[ch].count;
     if (!g_sum) return mx_too_fast(f, g_rate, g_points, g_in[ch].sure, m) ? f : 0;
@@ -229,8 +243,14 @@ static double counted(const int *edge)
     return m->period < 8 && f > 0.45 * got && (f < 0.97 * got || f > 1.03 * got) ? f : 0;
 }
 
+/* the counter's frequency when the points cannot have the signal's, or 0 */
+static double counted(const int *edge)
+{
+    return counted_of(channel_of(g_f[0].s), exact(edge));
+}
+
 /* FREQ and PERIOD: the counter's also when the wave has the same frequency
- * within 1 % and the count is one clock's. It looks at a second, the wave on the
+ * as well as it can be read (0.3 % below 100 kHz, mx_spread: 1 to 5 % above) and the count is one clock's. It looks at a second, the wave on the
  * screen at some periods: at 10 ns/div they are 140 ns, where 0.5 ns is 0.4 % */
 static double frequency(const int *edge)
 {
@@ -241,7 +261,9 @@ static double frequency(const int *edge)
     if (!m || !(m->period > 0) || ch < 0 || !g_in[ch].sure || !(g_in[ch].count > 0)) return 0;
     got = g_points / m->period;
     f = g_in[ch].count;
-    return got > 0.99 * f && got < 1.01 * f ? f : 0;
+    /* (a slow edge with noise on it can count more than once) */
+    double off = f < 100e3 ? 0.003 : mx_spread(m->period, (int)g_f[0].n, g_f[0].top - g_f[0].base);
+    return got > (1 - off) * f && got < (1 + off) * f ? f : 0;
 }
 
 static int m_freq(double *out, const int *edge, const char *falling, unsigned count, double dt)
@@ -317,15 +339,21 @@ static double edge_time(const int *e90, const int *e10, int up, double whole)
 static int edge_out(double *out, const int *a, const char *af, unsigned an, const int *b, const char *bf, unsigned bn, int falling, double dt, const int *e90, const int *e10)
 {
     unsigned i = 0;
+    double whole = 0;
     if (g_f[0].edge && g_f[1].s == g_f[0].s && (g_made || counted(g_f[0].edge) > 0)) return -5;
-    while (i < an && af[i] != falling) i++;
-    if (i == an) return -5;
-    for (unsigned k = 0; k < bn; k++)
-        if (bf[k] == falling && (unsigned)a[i] < (unsigned)b[k]) {
-            *out = edge_time(e90, e10, !falling, b[k] - a[i]) * dt;
-            return 0;
-        }
-    return -5;
+    if (!(mine(1, e90) && g_f[1].made) && !(mine(2, e10) && g_f[2].made)) {
+        while (i < an && af[i] != falling) i++;
+        for (unsigned k = 0; i < an && k < bn; k++)
+            if (bf[k] == falling && (unsigned)a[i] < (unsigned)b[k]) {
+                whole = b[k] - a[i];
+                break;
+            }
+    }
+    /* (phoenix may find the edges at one level and, 4 codes past the other, only some) */
+    whole = edge_time(e90, e10, !falling, whole);
+    if (!(whole > 0)) return -5;
+    *out = whole * dt;
+    return 0;
 }
 
 static int m_rise(double *out, const int *e90, const char *f90, unsigned n90, const int *e10, const char *f10, unsigned n10, double dt)
@@ -367,6 +395,101 @@ static int shoot(double *out, const int16_t *high, const int16_t *low, int after
 
 static int m_over(double *out, const int16_t *high, const int16_t *low, int k) { (void)k; return shoot(out, high, low, 1); }
 static int m_pre(double *out, const int16_t *high, const int16_t *low, int k) { (void)k; return shoot(out, high, low, 0); }
+
+/* ---- the delays between the edges of two channels (FRR, FFF, FRF, FFR and the
+ * ones to the last edge). phoenix subtracts the places of the first crossings, whole
+ * samples: the value jumps by a period whenever one channel's first edge leaves
+ * the screen before the other's. mx_delay() says what it is here. */
+#define D_COUNT   0x98d09cu            /* + 24 ch: int, crossings found */
+#define D_CONFIG  0x98ce90u            /* the measurements' settings: int on, all, channel ... */
+#define D_STATS   0x98ce9cu            /* int: statistics on */
+#define D_MASK    0x98d060u            /* uint64 for each channel: the items worked out */
+#define D_PLACES  0x98cf60u            /* 64 bytes for each box */
+static struct { const int16_t *s; unsigned n; int level; } g_wave[2];    /* of this frame */
+
+HIDDEN void pmeas_two_rest(int a, int b, uint64_t mask, double rate, char *ma, char *mb);
+__asm__(".text\n.arm\n.align 2\n.hidden pmeas_two_rest\n.global pmeas_two_rest\n"
+        ".type pmeas_two_rest, %function\npmeas_two_rest:\n"
+        "    push {r4-r11, lr}\n    ldr r6, 1f\n    ldr pc, 2f\n1:  .word 0x98ce90\n2:  .word 0x53108\n");
+
+static void note_wave(const int16_t *s, unsigned n, int level)
+{
+    for (int i = 0; i < 2; i++)        /* (a measuring range is a part of the wave) */
+        if (g_in[i].s && s >= g_in[i].s && s + n <= g_in[i].s + g_in[i].n) {
+            g_wave[i].s = s; g_wave[i].n = n; g_wave[i].level = level;
+        }
+}
+
+/* rate: points a second; mask: a's items. phoenix works out a's and gives b the
+ * same with the sign turned round, which is right for FRR and FFF only: from b's
+ * rising edge to a's falling one is not the reverse of a's rising to b's falling. Each
+ * is worked out for itself here */
+static int g_two_on;
+HIDDEN int pmeas_has_two(void) { return g_two_on; }    /* for pcover.c, which would put its jump here */
+HIDDEN int pcover_idle(void);
+
+static void two(int a, int b, uint64_t mask, double rate, char *ma, char *mb)
+{
+    static const struct { uint8_t item, from, to, last; } D[] = {        /* 1: up, 0: down */
+        { 21, 1, 1, 0 }, { 22, 0, 0, 0 }, { 26, 1, 0, 0 }, { 27, 0, 1, 0 },
+        { 28, 1, 1, 1 }, { 29, 1, 0, 1 }, { 30, 0, 1, 1 }, { 31, 0, 0, 1 } };
+    mx_t m[2];
+    if (pcover_idle()) return;                              /* nobody sees or reads them */
+    if (a < 0 || a > 1 || b < 0 || b > 1 || !g_wave[a].s || !g_wave[b].s) { pmeas_two_rest(a, b, mask, rate, ma, mb); return; }
+    if (!*(volatile int *)(D_COUNT + 24u * (unsigned)a) || !*(volatile int *)(D_COUNT + 24u * (unsigned)b)) return;
+    uint32_t want = ((uint32_t)mask | *(volatile uint32_t *)(D_MASK + 8u * (unsigned)b)) & 0xfc600000u;
+    if (!want || !(rate > 0)) return;
+    for (int i = 0; i < 2; i++) {
+        int ch = i ? b : a;
+        mx_scan(g_wave[ch].s, (int)g_wave[ch].n, g_wave[ch].level, &m[i]);
+        if (counted_of(ch, &m[i]) > 0) return;              /* the wave on the screen is not the signal's */
+    }
+    for (unsigned k = 0; k < sizeof D / sizeof D[0]; k++)
+        for (int i = 0; i < 2 - (a == b); i++) {
+            const mx_t *f = &m[i], *g = &m[!i];
+            char *to = i ? mb : ma;
+            double v;
+            if (!(want >> D[k].item & 1)) continue;
+            if (D[k].last) {
+                if (!f->n[D[k].from] || !g->n[D[k].to]) continue;
+                v = (g->end[D[k].to] - f->at[D[k].from]) / 256.0;
+            } else if (!mx_delay(f, D[k].from, g, D[k].to, &v)) continue;
+            v /= rate;
+            memcpy(to + 8 * D[k].item, &v, 8);
+            *(uint32_t *)(to + 0x100) |= 1u << D[k].item;
+        }
+    const volatile int *c = (const volatile int *)D_CONFIG;                /* [17] + 2 i: a box's channel, item */
+    if (!*(volatile int *)D_STATS || c[1] || !((int (*)(void))0x56a7c)()) return;
+    for (int i = 0; i < c[16]; i++) {
+        unsigned item = (unsigned)c[18 + 2 * i];
+        const char *from = c[17 + 2 * i] == a ? ma : mb;
+        if (item > 31 || !(0xfc600000u >> item & 1) || !(*(const uint32_t *)(from + 0x100) >> item & 1)) continue;
+        double v;
+        memcpy(&v, from + 8 * item, 8);
+        ((void (*)(void *, double))0x50e2c)((void *)(D_PLACES + 64u * (unsigned)i), v);
+    }
+}
+
+/* The DVM box's frequency is the counter's above 2000; below, 1e9 / (8 N), where N is
+ * the last period in 8 ns steps (R 0x20, CH2: R 0x23): one period, so noise on the slow edge of
+ * a 1 kHz sine makes it 985 to 1002 Hz. The mean of the last ones (two seconds) here. */
+static double one_period(int ch)
+{
+    static struct { uint32_t p[MX_PERIODS]; int n; } c[2];
+    uint64_t v = 0;
+    int keep = 0;
+    if (ch < 0 || ch > 1) return 0;
+    ((int (*)(int, uint64_t *))0xbf4a4)(ch ? 0x23 : 0x20, &v);
+    if (!v || v > 0xf0000000u || *(volatile int *)0x98dd58) {    /* (P_TASK: Auto Set asks for this one) */
+        c[ch].n = 0;
+        return v ? 125e6 / (double)v : 0;
+    }
+    if (c[ch].n == MX_PERIODS) { c[ch].n--; memmove(c[ch].p, c[ch].p + 1, 4 * (MX_PERIODS - 1)); }
+    c[ch].p[c[ch].n++] = (uint32_t)v;
+    double mean = mx_mean_period(c[ch].p, c[ch].n, &keep);
+    if (keep < c[ch].n) { memmove(c[ch].p, c[ch].p + c[ch].n - keep, 4 * (unsigned)keep); c[ch].n = keep; }
+    return mean > 0 ? 125e6 / mean : 0;
+}
 
 static uint32_t fnv1a(uint32_t at, uint32_t n)
 {
@@ -466,6 +589,15 @@ static void envelope(int ch, int lo, int hi)
     if (hi > g_win[ch].hi[0]) g_win[ch].hi[0] = hi;
 }
 
+/* for ptrig.c: 1 = known */
+HIDDEN int pmeas_env(int ch, int *lo, int *hi)
+{
+    if (!g_note_ok || g_env[ch].hi <= g_env[ch].lo) return 0;
+    *lo = g_env[ch].lo + 128;
+    *hi = g_env[ch].hi + 128;
+    return 1;
+}
+
 static void envelope_second(int ch)
 {
     int *l = g_win[ch].lo, *h = g_win[ch].hi;
@@ -494,7 +626,9 @@ static void count(char *p)
     if (g_rate != rate || g_sum) c[0].look = c[1].look = 0;
     for (int i = 0, n; i < 2; i++) {
         g_in[i].s = samples(p - 0x328, i, &n);
+        g_wave[i].s = NULL;
         if (!g_in[i].s) continue;
+        g_in[i].n = n;
         int lo, hi;
         range(g_in[i].s, n, &lo, &hi);
         envelope(i, lo, hi);
@@ -719,7 +853,7 @@ HIDDEN void pmeas_tick(void)
 HIDDEN void pmeas_start(void)
 {
     static int started;
-    static void *const NEW[] = { find, m_freq, m_period, m_high, m_low, m_duty, m_nduty, m_rise, m_fall, levels, back, m_over, m_pre };
+    static void *const NEW[] = { find, m_freq, m_period, m_high, m_low, m_duty, m_nduty, m_rise, m_fall, levels, back, m_over, m_pre, two, one_period };
     if (started) return;
     started = 1;
     note_start();
@@ -733,6 +867,7 @@ HIDDEN void pmeas_start(void)
             phook_report("meas_exact", "stock", "no write access to the code pages");
             return;
         }
+    g_two_on = 1;
     g_boxes_ok = 1;                            /* (the same file: its variables have their places) */
     phook_report("meas_exact", "on", "times between the samples; top and base where the wave rests");
 }

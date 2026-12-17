@@ -69,6 +69,27 @@ HIDDEN void pgpio_sent(const void *xfer)
     if (tx && x->len >= 2 && (tx[0] == 0xa9 || (tx[0] == 0xa8 && tx[1] >= 0x40 && tx[1] < 0x7f))) g_held = now_us();
 }
 
+/* phoenix's register read is one transfer: A0, register << 2, then the answer.
+ * Its first bits must be ready in the moment the address ends, and the FPGA is
+ * now and then late: bits 7 and 6 of the low byte then read 0. Measured on a
+ * real scope with the frequency counter (1000 in the register): 5 to 8 % of the
+ * reads gave 808 or 936, at 25 and 12 MHz still 3 to 5 %. Sent as two transfers
+ * of one message, the gap the driver leaves between them is enough: no wrong
+ * read in 1000. 1 = two[] is to be sent instead. The block reads (A1..A7) have
+ * 16 bytes before their data and need nothing. */
+HIDDEN int pgpio_split(const void *xfer, struct spi_ioc_transfer two[2])
+{
+    const struct spi_ioc_transfer *x = xfer;
+    const uint8_t *tx = (const uint8_t *)(uintptr_t)x->tx_buf;
+    if (!tx || !x->rx_buf || x->len < 3 || x->len > 8 || tx[0] != 0xa0) return 0;
+    two[0] = two[1] = *x;
+    two[0].len = 2;
+    two[1].tx_buf += 2;
+    two[1].rx_buf += 2;
+    two[1].len = x->len - 2;
+    return 1;
+}
+
 static int put(const char *path, const char *s)
 {
     int fd = syscall(SYS_open, path, O_WRONLY | O_CLOEXEC);

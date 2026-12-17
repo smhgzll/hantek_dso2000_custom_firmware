@@ -712,7 +712,7 @@ static void header(const spec_view_t *v, const spec_set_t *s, const spec_acq_t *
         char r1[20];
         fsec(r1, sizeof r1, a->rec_s);
         if (a->frame_ms > 0)
-            snprintf(acq, sizeof acq, "Acq %s/capture  %.1f/s  duty %.3g %%", r1, 1000 / a->frame_ms, 100 * a->duty);
+            snprintf(acq, sizeof acq, "Acq %s/capture  %.1f/s  duty %.2f %%", r1, 1000 / a->frame_ms, 100 * a->duty);
         else snprintf(acq, sizeof acq, "Acq %s/capture", r1);
     }
     char pers[40] = "";

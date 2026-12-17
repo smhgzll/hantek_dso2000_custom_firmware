@@ -800,30 +800,26 @@ void phook_report_at(const char *name, const char *state, const char *pre, uint3
 
 /* The generator's box in the status bar does not follow the generator: when its
  * frequency, amplitude, offset or output changes, phoenix's listener 0x776c8 asks
- * the draw thread for a repaint of box 10, but the function that picks the box
+ * the draw task for a repaint of box 10, but the function that picks the box
  * (0x2709c) knows 0 and 1 (the channels), 4 (the trigger) and 5 (the generator);
  * 10 is the number the box's own paint function uses. So a change made from SCPI,
  * the web page or "CH1 to Arb" kept the old text until something else painted the
- * box. The three places that send 10 are made to send 5. */
+ * box. Sending 5 is no cure: the draw task then paints the box while the screen's
+ * own thread may paint it too, and they share the text size (seen: a value in the large
+ * face). pui.c looks at the settings instead and has the box painted as the rest. */
 #define F_GENEV     0x776c8u    /* dds_helper_on_model_event, 476 bytes */
+#define GENSET      0x997b98u   /* the generator's settings, 184 bytes */
+void pui_watch(int box, const void *p, int n) __attribute__((visibility("hidden")));
 
 static void gen_box(void)
 {
-    static const uint32_t AT[3] = { 0x77788, 0x77804, 0x77850 };    /* mov r3, #10 */
     uint32_t h = 2166136261u;
     for (uint32_t i = 0; i < 476; i++) h = (h ^ ((const uint8_t *)F_GENEV)[i]) * 16777619u;
     if (h != 0x6d699740u) {
         phook_report("gen_box", "stock", "phoenix's generator listener differs: the box may show old values");
         return;
     }
-    uintptr_t pg = F_GENEV & ~0xfffu;
-    if (syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC)) {
-        phook_report("gen_box", "stock", "no write access to the code page");
-        return;
-    }
-    for (int i = 0; i < 3; i++) *(volatile uint32_t *)(uintptr_t)AT[i] = 0xe3a03005u;   /* mov r3, #5 */
-    syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_EXEC);
-    syscall(0x0f0002, F_GENEV, F_GENEV + 476, 0);   /* __ARM_NR_cacheflush */
+    pui_watch(0, (const void *)GENSET, 184);
     phook_report("gen_box", "on", "the generator's box follows every change");
 }
 

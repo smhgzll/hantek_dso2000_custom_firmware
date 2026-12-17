@@ -116,7 +116,7 @@ SHIM_SRCS += pdirt.c
 # pictures filled in one go
 SHIM_SRCS += pfast.c
 $(OUT)/nograb.so: smooth.h
-$(OUT)/nograb.so: $(SHIM_SRCS) overlay.h font8x16.h theme.h dfonts.h pdraw.h lanes.h | $(OUT)
+$(OUT)/nograb.so: $(SHIM_SRCS) overlay.h font8x16.h theme.h dfonts.h tfield.h mexact.h pdraw.h lanes.h | $(OUT)
 	$(CC) -O2 -Wall -Wextra -march=armv5te -marm -mfloat-abi=soft -fPIC -shared \
 	  -fno-stack-protector -U_FORTIFY_SOURCE -nostartfiles -o $@ $(SHIM_SRCS)
 	$(STRIP) $@

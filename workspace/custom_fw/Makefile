@@ -24,6 +24,7 @@
 #   make test-trig  the edge trigger's sensitivity and Auto Level (cc)
 #   make test-align  the trigger's place between two samples (cc)
 #   make test-meas  time measurements between the samples (cc)
+#   make test-text  changing values that stay in their place (cc)
 #   make test-smooth  the channels' smoothing on made-up traces (cc)
 #   make test-cal   `dsomod cal` on made-up calibration files (cc)
 #   make test-jitter  `dsomod segments jitter` on made-up records (cc)
@@ -186,6 +187,11 @@ test-smooth:
 	cc -O2 -Wall -Wextra -D_GNU_SOURCE -Isrc/dsomod -o build/psmooth_test tests/smooth/psmooth_test.c -lm
 	build/psmooth_test
 
+test-text:
+	mkdir -p build
+	cc -O2 -Wall -Wextra -o build/tfield_test tests/text/tfield_test.c
+	build/tfield_test
+
 test-meas:
 	mkdir -p build
 	cc -O2 -Wall -Wextra -o build/mexact_test tests/meas/mexact_test.c -lm
@@ -277,4 +283,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand plugins plugin-sign test-plugins emu shell clean

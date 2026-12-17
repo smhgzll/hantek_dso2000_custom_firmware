@@ -181,6 +181,57 @@ int main(void)
     chk("a clean wave that the count folds to", mx_too_fast(506250, 500e3, 500e3, 0, &m), 1, 0);
     chk("a count that the rate can show", mx_too_fast(6250, 500e3, 500e3, 1, &m), 0, 0);
     chk("no rate", mx_too_fast(6250, 0, 0, 1, &m), 0, 0);
+    /* the delays: two waves, the same and shifted, wherever the screen begins */
+    for (int k = 0; k < 400; k++) {
+        static int16_t q[N];
+        double T = 25 + rand() / (double)RAND_MAX * 300, at = rand() / (double)RAND_MAX * T, sh = k % 4 == 0 ? 0 : k % 4 == 1 ? T / 2 : (rand() / (double)RAND_MAX - 0.4) * 0.8 * T, d = 0;
+        mx_t a, b;
+        for (int i = 0; i < N; i++) {
+            s[i] = (int16_t)lrint(60 * sin(6.283185307179586 * (i + at) / T) + (rand() & 1));
+            q[i] = (int16_t)lrint(45 * sin(6.283185307179586 * (i + at - sh) / T) + (rand() & 1));
+        }
+        mx_scan(s, N, 128, &a);
+        mx_scan(q, N, 128, &b);
+        double tol = 0.3 + T / 200, same = sh < -0.45 * T ? sh + T : sh, other = sh + T / 2 >= 0.75 * T ? sh - T / 2 : sh + T / 2;
+        chk("FRR", mx_delay(&a, 1, &b, 1, &d), 1, 0); chk("FRR", d, same, tol);
+        chk("FFF", mx_delay(&a, 0, &b, 0, &d), 1, 0); chk("FFF", d, same, tol);
+        if (fabs(sh + T / 2 - 0.75 * T) < 2 * tol) continue;
+        chk("FRF", mx_delay(&a, 1, &b, 0, &d), 1, 0); chk("FRF", d, other, tol);
+        chk("FFR", mx_delay(&a, 0, &b, 1, &d), 1, 0); chk("FFR", d, other, tol);
+        chk("turned round", mx_delay(&b, 1, &a, 1, &d), 1, 0);
+        chk("turned round", fabs(d) , k % 4 == 1 ? T / 2 : fabs(same) < 0.44 * T ? fabs(same) : fabs(d), tol);
+    }
+    /* the mean of single periods */
+    {
+        uint32_t p[60];
+        int keep;
+        for (int i = 0; i < 60; i++) p[i] = 125000 + (uint32_t)(rand() % 2001) - 1000;
+        chk("periods: the mean", mx_mean_period(p, 48, &keep), 125000, 350); chk("periods: all kept", keep, 48, 0);
+        chk("periods: more than fit", mx_mean_period(p, 60, &keep), 125000, 350); chk("periods: 48 kept", keep, 48, 0);
+        p[20] = 900; p[41] = 61000; p[47] = 250000;
+        chk("periods: false edges", mx_mean_period(p, 48, &keep), 125000, 350); chk("periods: false edges, all kept", keep, 48, 0);
+        p[47] = 41700; chk("periods: one of another signal", mx_mean_period(p, 48, &keep), 125000, 350);
+        p[46] = 41650; p[45] = 41660;
+        chk("periods: another signal", mx_mean_period(p, 48, &keep), 41670, 1); chk("periods: three kept", keep, 3, 0);
+        chk("periods: the first", mx_mean_period(p, 1, &keep), p[0], 0); chk("periods: none", mx_mean_period(p, 0, &keep), 0, 0);
+    }
+    /* three pulses, the same ones 7.4 periods later: the first to the first */
+    {
+        static int16_t q[N];
+        mx_t a, b;
+        double d = 0;
+        for (int i = 0; i < N; i++) {
+            s[i] = i >= 200 && i < 260 && (i - 200) % 20 < 10 ? 50 : -50;
+            q[i] = i >= 348 && i < 408 && (i - 348) % 20 < 10 ? 50 : -50;
+        }
+        mx_scan(s, N, 0, &a);
+        mx_scan(q, N, 0, &b);
+        mx_delay(&a, 1, &b, 1, &d); chk("bursts", d, 148, 0.01);
+        mx_delay(&a, 1, &b, 0, &d); chk("bursts, up to down", d, 158, 0.01);
+        for (int i = 0; i < N; i++) q[i] = 0;
+        mx_scan(q, N, 0, &b);
+        chk("a wave without edges", mx_delay(&a, 1, &b, 1, &d), 0, 0);
+    }
     printf("%d checks, %d wrong\n", checks, bad);
     return bad != 0;
 }

@@ -3,8 +3,8 @@
 What the numbers under the wave are worth, what dsomod changes about them, and what the
 scope can and cannot show above its nominal bandwidth.
 
-> Nothing on this page was measured on a real scope. The numbers come from the emulator,
-> whose FPGA model has an ideal 8-bit converter and no analog input stage. What to check on
+> Where a number comes from a real scope, a DSO2D15, it says so. The others come from the emulator,
+> whose FPGA model has an ideal 8-bit converter and no analog input stage. What is still to check on
 > a real one is [at the end](#to-check-on-a-real-scope).
 
 ## Frequency, period, widths, duty, rise and fall
@@ -26,6 +26,10 @@ equal (a data signal, a burst), it is the first one, as phoenix does.
 
 At 2 ns/div only a few periods are on the screen, so the result is coarser there (449 MHz
 read 469 MHz). SCPI, the web page, the Logger and MQTT get the same numbers: they ask phoenix.
+
+RISE and FALL need a wave of 16 steps of the converter (0.64 divisions) since 0.12.1. phoenix looks for a crossing
+that goes 4 steps past the 10 % and the 90 %, which a sine lower than 45 steps (1.8 divisions) does not have: no value, 0 over SCPI.
+With so few steps the result is coarse: about 8 % rms at 20 steps (calculated, with noise).
 
 VPP at 20 ns/div and faster reads up to 4 % high for a fast sine (3.12 V for 3 V at 100
 MHz). phoenix draws sin(x)/x curves between the samples there, and their tops are above the
@@ -52,7 +56,8 @@ base. dsomod reads it once a second and compares. FREQ and PERIOD are the counte
   anything: 50.000 MHz at 25 MSa/s is caught at the same place each time and draws a line.
   Only a clean wave of another frequency on the screen speaks against it;
 * a long record has less than 8 points a period and the counter disagrees;
-* the wave has the counter's frequency within 1 %, and the counts are a clock's (since 0.12.1).
+* the wave has the counter's frequency as well as it can be read (within 0.3 % below 100 kHz, 1 to 5 % above, by the periods on
+  the screen and the height), and the counts are a clock's (since 0.12.1).
   At 10 ns/div the screen holds seven periods of 50 MHz, so the last digits of FREQ moved from
   one reading to the next; the counter looks at a whole second.
 
@@ -134,8 +139,51 @@ Tried on a real scope (2026-12-17) with its own generator on both channels, prob
 | square, 1 kHz | VAMP | 200 mV | 204 | 196 |
 | | PERIODRMS | 100 mV | 102.7 | 99.0 |
 
-CH1 reads about 4 % more than CH2 for every wave: that is the gain of the channel and its probe together. With a 1 MHz
-square wave the delays between the channels (FRR, FFF) were 0 to 2 ns, and 498 to 502 ns from a rising to a falling edge.
+CH1 reads about 4 % more than CH2 for every wave: that is the gain of the channel and its probe together.
+
+The same generator at higher frequencies, a sine of 2 Vpp on both channels (the middle of five readings; the true RISE of a sine is 0.295
+periods). Its voltage falls with the frequency ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#what-the-hardware-does)), so at 100 mV/div
+the wave is only 16 steps high at 25 MHz:
+
+| Frequency | FREQ, CH1 and CH2 | RISE: true | CH1 | CH2 | + DUTY |
+|---|---|---|---|---|---|
+| 2 MHz | 2.000 MHz | 148 ns | 153 | 150 | 50.0, 50.1 % |
+| 5 MHz | 5.000 MHz | 59 ns | 62 | 60 | 50.1, 50.0 % |
+| 10 MHz | 10.00 MHz | 29.5 ns | 32.2 | 30.2 | 50.4, 50.3 % |
+| 20 MHz | 20.00 MHz | 14.8 ns | 17.4 | 15.8 | 50.4, 50.6 % |
+| 25 MHz | 25.00 MHz | 11.8 ns | 15.3 or none | 12.2 | 50.0, 49.5 % |
+
+After a change of the frequency FREQ is the wave's for about three seconds, within 1 % at these time bases, and then the counter's.
+
+## Delays between the channels
+
+FRR is the time from a rising edge of the channel to a rising edge of the other one, FFF the same for falling edges, FRF from a
+rising to a falling edge, FFR from a falling to a rising one. The four with an L (to the last edge on the screen) are as before,
+but between the samples.
+
+phoenix subtracts the places of the first crossing of each channel, in whole points (code). Which edge is the first one depends on where the
+screen begins: two identical 20 MHz signals read −2 ns in one frame and 48 ns in the next (real scope). Since 0.12.1:
+
+* When both waves have one frequency and run already where the screen begins, the delay is the one to the **nearest** edge, and the mean of all
+  of them: from 0.45 periods before to 0.55 after it for FRR and FFF, from 0.25 before to 0.75 after it for FRF and FFR.
+* Otherwise (a single pulse, two bursts, two frequencies) it goes from the first edge to the first edge, as phoenix.
+* phoenix works out the delays of Measure → Source and gives the other channel the same with the sign turned round. For FRF and FFR that is
+  wrong: from CH2's rising to CH1's falling edge is not the reverse of CH1's rising to CH2's falling. Now each is worked out.
+* When the wave on the screen is not the signal's ([below](#when-the-points-cannot-show-the-signal)) there is no delay.
+
+One signal on both channels, a real scope, 14 readings each (the middle one, and all of them):
+
+| Signal | FRR | FFF | FRF | FFR |
+|---|---|---|---|---|
+| sine, 1 MHz | 0.3 ns (−9 to 5) | −4.7 (−8 to 2) | 501 (495 to 503) | 496 (490 to 505) |
+| sine, 20 MHz | 0.2 ns (−1.2 to 0.6) | 0.4 (−0.5 to 1.2) | 25.2 (24.1 to 26.0) | 25.4 (23.4 to 26.4) |
+
+## The DVM's frequency
+
+The DVM box shows the counter above 2000 Hz. Below, phoenix takes the length of the last single period, in steps of 8 ns (code). Noise on the slow edge of a
+1 kHz sine or ramp made that 985 to 1002 Hz (real scope). Since 0.12.1 it is the mean of the last 48 periods read, about two
+seconds, without the ones that are more than 3 % from the middle one: 1.000 to 1.001 kHz, 299.9 to 300.3 Hz, 1.899 to
+1.901 kHz. A new frequency shows after three readings.
 
 ## Above 200 MHz
 

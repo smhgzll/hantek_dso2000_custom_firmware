@@ -22,7 +22,8 @@
  * thread sets the texts in dso_wave_plot_draw_measurements (0x66a20). Math
  * (0x5ef5c, acquisition thread) works out its trace point by point in
  * software floating point, more than everything else of a frame together.
- * All four jump here first. Over SCPI, and so on the web page, in the Logger
+ * All four jump here first (the second one to pmeas.c, which asks
+ * pcover_idle() itself). Over SCPI, and so on the web page, in the Logger
  * and in MQTT, the values come from copies of the frames, and phoenix makes
  * those only while byte 0xea838 + 0x169 is set: with it set everything is
  * worked out as always (pscpi.c, #MEAS). The texts are drawn from the first
@@ -42,6 +43,7 @@ int phook_in_phoenix(void) HIDDEN;
 int povl_main(const void *plot) HIDDEN;                 /* povl.c: not the zoom view's plot */
 int povl_whole(void) HIDDEN;                            /* povl.c: a solid panel over the whole wave area */
 int pspec_covers(const void *plot) HIDDEN;              /* pspec.c: a finished picture of this size */
+int pmeas_has_two(void) HIDDEN;                         /* pmeas.c: M_TWO jumps there, and it asks pcover_idle() */
 
 #define M_CHANNEL 0x51830u
 #define M_TWO     0x53100u
@@ -152,13 +154,13 @@ HIDDEN void pcover_start(void)
     if (started) return;
     started = 1;
     for (unsigned i = 0; i < sizeof FN / sizeof FN[0]; i++)
-        if (fnv1a(FN[i].at, FN[i].n) != FN[i].fnv) {
+        if (!(FN[i].at == M_TWO && pmeas_has_two()) && fnv1a(FN[i].at, FN[i].n) != FN[i].fnv) {
             phook_report_at("cover", "partly", "the function at ", FN[i].at,
                             " differs: measurements go on under the spectrum screen");
             return;
         }
     for (unsigned i = 0; i < sizeof FN / sizeof FN[0]; i++)
-        if (jump(FN[i].at, (void *)FN[i].to)) {
+        if (!(FN[i].at == M_TWO && pmeas_has_two()) && jump(FN[i].at, (void *)FN[i].to)) {
             phook_report("cover", "partly", "no write access to the code pages: measurements go on under the spectrum screen");
             return;
         }

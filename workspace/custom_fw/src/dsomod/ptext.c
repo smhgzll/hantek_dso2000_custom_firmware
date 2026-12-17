@@ -31,6 +31,7 @@ void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 void theme_wave_params(wave_params_t *p) HIDDEN;
 int pui_text(void *cv, int x, int y, const char *s, int n, uint32_t *fg) HIDDEN;
 int pui_short(const char *s, int n, char out[24]) HIDDEN;
+int pui_field(void *cv, int *x, int y, const char *s, int n, char out[24]) HIDDEN;
 
 /* libanolis 20250418's canvas */
 #define CV_W     0
@@ -256,7 +257,7 @@ int anolis_canvas_draw_string_ex(void *cv, int x, int y, const char *s, int n, i
     uint16_t cp[MAXCP];
     int k, n0 = n;
     const char *s0 = s;
-    char sh[24];
+    char sh[24], fl[24];
     const dface_t *f;
     /* a line break at the end draws nothing (phoenix ends some measurement
      * strings, "Freq=*****", with one): drawn without it */
@@ -266,6 +267,7 @@ int anolis_canvas_draw_string_ex(void *cv, int x, int y, const char *s, int n, i
         while (t > 0 && (s[t - 1] == '\n' || s[t - 1] == '\r')) t--;
         if (t < l) n = t;
         if ((t = pui_short(s, n, sh)) > 0) { s = sh; n = t; }
+        if ((t = pui_field(cv, &x, y, s, n, fl)) > 0) { s = fl; n = t; }
     }
     int ok = m && (f = text_face(rd_int(cv, CV_SIZE))) && (k = decode(f, s, n, cp, MAXCP)) >= 0;
     if (s && cv && seen_once(s, x, y)) {

@@ -439,6 +439,18 @@ default 4096-byte buffer (inferred; log: the 2021 strace shows 4016-byte transfe
 opcodes are `A1` (normal memory), `A2` (deep memory), `A3` (compressed result), `A5` (start
 compression) and `A7` (display record).
 
+### The first bits of a register read
+
+Measured on a DSO2D15 (2026-12-17, dsomod's kernel, 50 MHz, mode 3) with 1000 (0x3e8) in the frequency counter: 5 to 8 % of the reads of R 0x04 and
+R 0x06 gave 808 or 936, that is bits 7 and 6, or bit 6 alone, of the low byte as 0. They are the first bits after the address. At 25 and 12 MHz
+bit 7 was still lost in 3 to 5 % of them. Sent as two transfers of one message, the two bytes of the address and then the rest,
+with no delay between them: no wrong one in 1000 reads. So the FPGA has the answer ready a little too late when the clock goes
+on without a pause (inferred).
+
+phoenix reads every register this way, also the status, the extremes that Auto Set uses and the trigger's place in the record. Bulk reads have 10 bytes
+between the address and the data. dsomod sends each register read in two parts (`pgpio.c`); it costs no measurable
+time (17.6 and 17.5 captures a second). Whether Hantek's own kernel driver leaves a pause there is not known.
+
 ## Register map
 
 Source: code (phoenix 20250418), unless a line says otherwise. The function addresses let

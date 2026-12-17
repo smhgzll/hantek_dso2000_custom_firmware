@@ -334,6 +334,10 @@ Measured on one DSO2D15 (2026-12-17); other scopes may differ. Firmware cannot c
   the trimmer in the probe was turned until the top was flat, a 1 MHz square wave of 200 mV read 212 and 204 mV instead of
   264 and 212 (50 MHz was not measured again). So: put both probes on a 1 kHz square wave, the generator's will do, and turn the trimmers
   first. To find out where a difference comes from, swap the probes: what moves with the probe is the probe.
+* **The generator's voltage falls with the frequency.** A sine of 2 Vpp had 62 % of its voltage at 10 MHz and 30 % at 25 MHz, the same
+  for 0.5 Vpp and on both channels: −3 dB at about 8 MHz, and a square wave's edge is as round as that asks for. Measured with both probes
+  (10X) at its output. The channels pass 50 MHz, so it is the generator or the way the probes are connected to it; which one was not found
+  out.
 * **The probes pick up radio.** Stations between 88 and 108 MHz were about 3 mV rms with the probes
   at 10X and the channels at 1X (30 mV at the probe's tip), enough to trigger on at 20 mV/div. The short ground spring in place of the long
   clip makes the loop smaller (general practice; not measured here).

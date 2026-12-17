@@ -50,6 +50,7 @@
 #include "pdraw.h"
 #define DFONTS_IDS_ONLY
 #include "dfonts.h"
+#include "tfield.h"
 
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
@@ -70,6 +71,8 @@ int pdirt_cut(const void *cv, int *src, int *x, int *y) HIDDEN;
 #define WIN_W 800
 #define WIN_H 480
 #define BAR_H 31            /* status bar */
+#define GEN_X 425           /* the generator's box */
+#define GEN_W 200
 #define BOT_Y 431           /* bottom bar */
 #define MENU_X 667          /* side menu: 667,0 133x480 */
 #define MENU_W 133
@@ -1391,6 +1394,87 @@ HIDDEN int pui_short(const char *s, int n, char out[24])
     return k + n - e;
 }
 
+/* ---- values that stay in their place (tfield.h) */
+static tf_mem_t *mem_of(int x, int y, const char *name)
+{
+    static tf_mem_t t[48];
+    static unsigned n;
+    unsigned k = 2166136261u;
+    for (const char *q = name; *q; q++) k = (k ^ (unsigned char)*q) * 16777619u;
+    k = (k ^ (unsigned)(x & 0xffff)) * 16777619u;
+    k = (k ^ (unsigned)(y & 0xffff)) * 16777619u;
+    for (int i = 0; i < N_OF(t); i++) if (t[i].key == k) return &t[i];
+    tf_mem_t *m = &t[n++ % N_OF(t)];
+    memset(m, 0, sizeof *m);
+    m->key = k;
+    return m;
+}
+
+static long now_s(void)
+{
+    struct timespec t = { 0, 0 };
+    syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &t);
+    return t.tv_sec;
+}
+
+/* from ptext.c, for the texts phoenix writes: one that changes (status bar,
+ * the generator's box) ends at the right edge of its place; in the statistics of the
+ * measurements the numbers of a column end at one place, the unit after it. The new
+ * string's length and *x, or 0 = as it is */
+HIDDEN int pui_field(void *cv, int *x, int y, const char *s, int n, char out[24])
+{
+    if (n < 0) n = (int)strlen(s);
+    int num = n > 20 ? 0 : tf_num(s, n), left = 0, right = 0, hold = 0;
+    if (!num || num == n) return 0;
+    ui_params_t u;
+    theme_ui(&u);
+    if (!u.on) return 0;
+    int sz = rd_int(cv, 16), face = sz == 15 ? DFACE_UI15 : sz > 14 ? (sz >= 25 ? DFACE_UI25 : DFACE_UI18) : DFACE_UI14;
+    if (!is_window(cv)) {
+        /* the statistics: seven columns in the 770 pixels of the wave area, 30 a line;
+         * the DVM's box, 200 x 120, with the frequency at the bottom */
+        int dvm = rd_int(cv, 0) == 200 && rd_int(cv, 4) == 120 && *x == 60 && y == 98;
+        if (!dvm && (rd_int(cv, 0) != 770 || *x < 112 || (*x - 2) % 110 || y < 32 || (y - 2) % 30)) return 0;
+        char v[24];
+        memcpy(v, s, (size_t)n);
+        v[n] = 0;
+        num = tf_steady(mem_of(*x, y, "stat"), v, num, out, 24, now_s());
+        n = (int)strlen(out);
+        memcpy(v, out, (size_t)num);
+        v[num] = 0;
+        int w = pd_text_w(face, v);
+        if (w < 0) return 0;
+        if (w < (dvm ? 72 : 62)) *x += (dvm ? 72 : 62) - w;
+        return n;
+    }
+    if (y < BAR_H) {
+        static const struct { short at, hold; } F[] = { { 3, 0 }, { 4, 0 }, { 7, 1 }, { 9, 1 } };   /* LAYOUT[]: H, rate, D, T */
+        if (g_layout <= 0) return 0;
+        for (int i = 0; i < N_OF(F); i++)
+            if (*x >= LAYOUT[F[i].at].x - 4 && *x < LAYOUT[F[i].at].x + LAYOUT[F[i].at].w) {
+                left = LAYOUT[F[i].at].x;
+                right = left + LAYOUT[F[i].at].w - 2;
+                hold = F[i].hold;
+            }
+    } else {
+        const card_t *c = card_at(cv, *x, y + 6);
+        if (!c || c->kind != K_GEN) return 0;
+        int at = *x - c->x;
+        left = c->x + (at > 50 ? 100 : 36);
+        right = at > 50 ? c->x + 182 : c->x + 108;          /* frequency and offset; amplitude */
+    }
+    if (!right) return 0;
+    char v[24];
+    memcpy(v, s, (size_t)n);
+    v[n] = 0;
+    if (hold) tf_steady(mem_of(right, 0, "bar"), v, num, out, 24, now_s());
+    else memcpy(out, v, (size_t)n + 1);
+    int w = pd_text_w(face, out);
+    if (w < 0) return 0;
+    *x = right - w > left ? right - w : left;
+    return (int)strlen(out);
+}
+
 /* from ptext.c, for each string it draws: 0 as it is, 1 with *fg changed,
  * 2 drawn here */
 HIDDEN int pui_text(void *cv, int x, int y, const char *s, int n, uint32_t *fg)
@@ -1434,11 +1518,22 @@ HIDDEN int pui_text(void *cv, int x, int y, const char *s, int n, uint32_t *fg)
         *fg = col | 0xff000000u;
         return 1;
     }
-    char name[24], val[48];
+    char name[24], val[48], num[48];
     if (!split(s, n, name, sizeof name, val, sizeof val)) return 0;
     uint32_t vc = c ? u.c[TC_TEXT] : *fg & 0xffffff;
+    /* the number ends at a fixed place, the unit stands after it */
+    static int uw;
+    if (!uw) uw = pd_text_w(DFACE_UI15, "MHz");
+    int nl = tf_num(val, (int)strlen(val)), right = c ? c->x + c->w - 8 : x + 162;
+    if (nl) nl = tf_steady(mem_of(x, y, name), val, nl, num, sizeof num, now_s());
+    else memcpy(num, val, sizeof num);
+    memcpy(val, num, sizeof val);
+    if (nl) num[nl] = 0;
     int cw = pd_text_w(DFACE_UI12, name), vw = pd_text_w(DFACE_UI15, val);
     if (cw < 0 || vw < 0) return 0;
+    int vx = nl ? right - uw - pd_text_w(DFACE_UI15, num) : right - vw;
+    if (vx + vw > right) vx = right - vw;
+    if (vx < x + cw + 6) vx = x + cw + 6;
     surf_t ss[4];
     int k = surfs(cv, ss, 4, 0, 0, 4096, 4096);
     int r = pn_radius(&u, u.radius);
@@ -1458,7 +1553,7 @@ HIDDEN int pui_text(void *cv, int x, int y, const char *s, int n, uint32_t *fg)
             pn_edge(&ss[i], &u, x - 6, y - 1, w, r);
         }
         pd_text(&ss[i], DFACE_UI12, name, x, y + 14, u.c[TC_TEXT_DIM]);
-        pd_text(&ss[i], DFACE_UI15, val, x + cw + 6, y + 14, vc);
+        pd_text(&ss[i], DFACE_UI15, val, vx, y + 14, vc);
     }
     return 2;
 }
@@ -1473,10 +1568,48 @@ typedef int (*wrect_t)(void *, int *);
 static winv_t g_inv;
 static void *g_main_win;
 
+/* Boxes that phoenix does not paint again for a change over SCPI or from the web
+ * page: the generator's (it asks its draw task for that under a wrong number, pscpi.c
+ * gen_box()) and the trigger level in the status bar (the marker moves, the text
+ * stays). Each has the places in phoenix's memory that its text is made of. */
+static struct {
+    int x, y, w, h;
+    struct { const unsigned char *p; int n; } part[4];
+    int parts;
+    unsigned was;
+} g_watch[2] = { { GEN_X, BOT_Y + 1, GEN_W, WIN_H - BOT_Y - 1, { { 0 } }, 0, 0 },
+                 { 582, 0, 74, BAR_H - 1, { { 0 } }, 0, 0 } };
+
+/* box 0: the generator's, 1: the trigger level's */
+HIDDEN void pui_watch(int box, const void *p, int n)
+{
+    if (g_watch[box].parts >= 4) return;
+    g_watch[box].part[g_watch[box].parts].p = p;
+    g_watch[box].part[g_watch[box].parts].n = n;
+    g_watch[box].parts++;
+}
+
+static void watch_poll(void)
+{
+    static unsigned at;
+    if (!g_main_win || !g_inv || ++at & 3) return;
+    for (int b = 0; b < 2; b++) {
+        unsigned k = 2166136261u;
+        for (int i = 0; i < g_watch[b].parts; i++)
+            for (int j = 0; j < g_watch[b].part[i].n; j++) k = (k ^ g_watch[b].part[i].p[j]) * 16777619u;
+        if (k == g_watch[b].was) continue;
+        g_watch[b].was = k;
+        if (b && g_layout <= 0) continue;
+        int a[4] = { g_watch[b].x, g_watch[b].y, g_watch[b].w, g_watch[b].h };
+        g_inv(g_main_win, a);
+    }
+}
+
 /* every frame (ptheme.c's theme_tick): the record bar again when what it
  * shows changed */
 HIDDEN void pui_frame(void)
 {
+    watch_poll();
     if (RB.want == RB.drawn || !g_main_win || !g_inv) return;
     RB.drawn = RB.want;
     int a[4] = { RB.bx, RB.by, RB.bw, RB.bh };

@@ -110,18 +110,22 @@ void phook_report_at(const char *name, const char *state, const char *pre, uint3
 #define F_VDIV      0x3fa3cu    /* void (int64_t *out, int ch, int 1) */
 #define F_SCREEN    0x2fb7cu    /* the screen's model handler (ctx, event, int *ch) */
 #define MARKER      0xe8de4u    /* int per channel: the level marker, plot 0xe8840 + 0x5a4 */
+#define ZEROS       0xe8dc0u    /* int per channel: the place of its zero line, plot 0xe8840 + 0x580 */
 #define SAVED_VDIV  0xea8f0u    /* int64 per channel: the V/div the screen saved at ch_vb_before */
 #define F_LEVEL     0x46144u    /* int (int level): trig_edge_set_level */
 #define F_BAND      0xbe6fcu    /* (int ch, int level, int h): replaced */
 #define F_BANDW     0xbdcb8u    /* int (int ch, int level, int level, int h): the registers */
 #define F_STATE     0x56994u    /* int (void): what the state badge shows; 1 AUTO, 2 TRIG'D, 3 and 4 waiting */
 #define F_READ      0xbf3f0u    /* int (int reg, uint16_t *): an FPGA register */
+#define W_COPY      0x9bffacu   /* uint16_t[]: what phoenix wrote to each FPGA register last */
 #define RUNNING     0x98d164u   /* u8 */
 #define SINGLE      0x98dcecu   /* u8 */
 #define READ_MODE   0x98d158u   /* int: 0 captures with a trigger, 1 roll, 2 scan */
 #define SWEEP       0x98cbd4u   /* int: 0 = Auto */
 #define LEVEL_MAX   100         /* the marker's range, 4 divisions */
 #define SNAP_US     200000      /* ch_vb within this of its ch_vb_before */
+
+void pui_watch(int box, const void *p, int n) __attribute__((visibility("hidden")));   /* pui.c */
 
 static const struct { uint32_t at, word; } CHECK[] = {
     /* verti_get_listeners: return 0x98cb84 (the verti model's event list) */
@@ -504,6 +508,20 @@ static int band_write(int ch, int level, int h)
     return ((int (*)(int, int, int, int))F_BANDW)(ch, level, level, h);
 }
 
+int pmeas_env(int ch, int *lo, int *hi) HIDDEN;     /* pmeas.c: the wave's extremes, 0..255 */
+
+/* Normal sensitivity: 15 codes where phoenix has 7, for a signal that is large enough (tlevel.h) */
+static void widen(int src)
+{
+    static tl_wide_t W[2];
+    if (!U8(RUNNING) || U8(SINGLE) || I32(READ_MODE) != 0) return;
+    unsigned r = U16(W_COPY + 2u * (uint32_t)(0x13 + 2 * src));      /* the level, the level less the band */
+    int level = (int)(r >> 8), lo = 1, hi = 0;
+    pmeas_env(src, &lo, &hi);
+    int h = tl_wide(&W[src], band_table(src), level - (int)(r & 255), level, lo, hi, ((int (*)(void))F_STATE)() == 2);
+    if (h) band_write(src, level - 128, h);
+}
+
 /* every 200 ms on phoenix's UI thread, with the scope's screen shown */
 static void tick(void)
 {
@@ -518,9 +536,10 @@ static void tick(void)
         g_auto = conf_choice("AUTOLEVEL", O, 2, 0);
         palign_set(conf_choice("PLACE", P, 2, 0));
     }
-    if (g_sens == SENS_NORMAL && !was && !g_auto) return;
     int src = U16(TRIG_BASE + TRIG_SRC);
     if (I32(TRIG_BASE + TRIG_TYPE) != 0 || src > 1 || busy_now()) { A.wait = 0; A.seen = 0; return; }
+    if (g_sens == SENS_NORMAL && !was) widen(src);
+    if (g_sens == SENS_NORMAL && !was && !g_auto) return;
     uint32_t chb = CH_BASE + 32u * (uint32_t)src;
     int level = I32(TRIG_BASE + TRIG_LEVEL + 4u * (uint32_t)src), h = band_table(src);
     if (g_sens != SENS_NORMAL || was) {
@@ -589,6 +608,11 @@ HIDDEN void ptrig_start(void)
             return;
         }
     g_code_ok = 1;
+    /* what the level's text in the status bar is made of (pui.c): markers, zero lines, channels, source */
+    pui_watch(1, (const void *)(uintptr_t)MARKER, 8);
+    pui_watch(1, (const void *)(uintptr_t)ZEROS, 8);
+    pui_watch(1, (const void *)(uintptr_t)CH_BASE, 64);
+    pui_watch(1, (const void *)(uintptr_t)(TRIG_BASE + TRIG_SRC), 2);
     static const char *const EV[3] = { "ch_vb_before", "ch_vb", "ch_off_vb" };
     struct lnode *last[3];
     for (int k = 0; k < 3; k++) {

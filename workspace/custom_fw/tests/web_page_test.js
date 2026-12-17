@@ -14,6 +14,17 @@ require("vm").runInThisContext(src.slice(a, b));
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log("FAIL", m); } else console.log("ok  ", m); };
 const near = (x, y, tol) => Math.abs(x - y) <= tol;
+// live values: the same number of characters for every value of a range (eng, engFix)
+{
+  const e0 = src.indexOf("const SI = [["), e1 = src.indexOf("const engH = ");
+  if (e0 < 0 || e1 < e0) throw new Error("eng");
+  const engFix = require("vm").runInThisContext("(() => {" + src.slice(e0, e1) + "return engFix; })()");
+  const t = (v, u, d) => engFix(v, u, d).join("|");
+  ok(t(0.12, "V") === "120.0|mV" && t(0.1208, "V") === "120.8|mV" && t(-0.004, "V") === "-4.000|mV", "live: millivolts " + t(0.12, "V"));
+  ok(t(1e6, "Hz") === "1.000|MHz" && t(24.99998e6, "Hz") === "25.00|MHz" && t(999.4, "Hz") === "999.4|Hz", "live: frequencies " + t(1e6, "Hz"));
+  ok(t(50, "%") === "50.00|%" && t(0, "V") === "0.000|V" && t(null, "V") === "—|" && t(undefined, "V") === "—|" && t(NaN, "s") === "—|", "live: percent, zero, none");
+  ok(t(2.952e-7, "s", 5) === "295.20|ns" && t(-0.5, "V rms") === "-500.0|mV rms", "live: more digits, a long unit");
+}
 // DSOW
 {
   const m = 3, buf = new ArrayBuffer(64 + 2 * m), dv = new DataView(buf), u8 = new Uint8Array(buf);

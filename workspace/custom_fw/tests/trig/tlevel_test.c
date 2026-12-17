@@ -111,6 +111,34 @@ int main(void)
     }
     CHECK(sets < 60, "%d tries in 100 s", sets);
 
+    /* 15 codes in place of 7 for a large signal: after a second, and back */
+    tl_wide_t w = { 0 };
+    int h = 7, n = 0;
+    for (; n < 50 && h == 7; n++) { int b = tl_wide(&w, 7, h, 128, 103, 153, 1); if (b) h = b; }
+    CHECK(h == TL_WIDE && n == 5, "wide after %d calls, %d", n, h);
+    for (int i = 0; i < 100; i++) CHECK(!tl_wide(&w, 7, h, 128, 103, 153, i % 4 == 0), "stays with a trigger now and then");
+    CHECK(tl_wide(&w, 7, h, 128, 112, 144, 1) == 7, "a smaller signal: phoenix's at once");
+    for (n = 0; n < 24; n++) CHECK(!tl_wide(&w, 7, 7, 128, 103, 153, 1), "not again for 5 s");
+    w = (tl_wide_t){ 0 };
+    for (n = 0; n < 5; n++) h = tl_wide(&w, 7, 7, 128, 103, 153, 1);
+    CHECK(h == TL_WIDE, "wide");
+    for (n = 1; n < 20 && !tl_wide(&w, 7, TL_WIDE, 128, 103, 153, 0); n++) ;
+    CHECK(n == 5, "no trigger: phoenix's after %d calls", n);
+    w = (tl_wide_t){ 0 };
+    for (n = 0; n < 5; n++) tl_wide(&w, 7, 7, 128, 103, 153, 1);
+    CHECK(!tl_wide(&w, 7, 7, 140, 103, 153, 1) && !w.on, "phoenix wrote its band: noticed");
+    for (int lev = 60; lev < 200; lev++)                /* only where both slopes can fire with 15 codes */
+        for (int hi = 130; hi < 220; hi += 5) {
+            w = (tl_wide_t){ 0 };
+            int b = 0;
+            for (n = 0; n < 6; n++) b |= tl_wide(&w, 7, 7, lev, 100, hi, 1);
+            CHECK(!b || tl_inside(lev, TL_WIDE, 100, hi), "level %d, 100..%d", lev, hi);
+            w = (tl_wide_t){ 0 };
+            b = 0;
+            for (n = 0; n < 9; n++) b |= tl_wide(&w, 15, 15, lev, 100, hi, 1) | tl_wide(&w, 7, 7, lev, 1, 0, 1);
+            CHECK(!b, "15 already, or the signal not known");
+        }
+
     printf("%ld checks, %ld failed\n", checks, failed);
     return failed != 0;
 }

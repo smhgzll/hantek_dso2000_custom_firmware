@@ -41,6 +41,10 @@ typedef struct {
     double high, low;                  /* samples; 0: no whole pulse */
     int rising;                        /* the first crossing goes up */
     int clean;                         /* three periods or more, all the same, of 8 samples or more */
+    int steady;                        /* one period or more, and no doubt which edge is which (12 % apart, with noise) */
+    int n[2];                          /* crossings: [1] up, [0] down */
+    int32_t at[2], end[2];             /* the first and the last of them, 1/256 sample */
+    int64_t sum[2];
 } mx_t;
 
 /* where the line through samples j and j + 1 meets the level (1/256 code) */
@@ -67,6 +71,9 @@ static inline void mx_scan(const int16_t *s, int n, int32_t level, mx_t *o)
             if (to) while (j > from && s[j] * 256 > level) j--;
             else    while (j > from && s[j] * 256 < level) j--;
             int32_t at = mx_at(s, j, level);
+            if (!o->n[to]++) o->at[to] = at;
+            o->end[to] = at;
+            o->sum[to] += at;
             if (first < 0) first = to;
             if (seen[to]) mx_add(&per[to], at - last[to]);
             else { seen[to] = 1; begin[to] = at; }
@@ -81,9 +88,35 @@ static inline void mx_scan(const int16_t *s, int n, int32_t level, mx_t *o)
     /* pulses of changing width (PWM): only the edge they start at is steady */
     int k = mx_same(&per[first]) || !mx_same(&per[!first]) ? first : !first;
     o->period = mx_len(&per[k], 1, last[k] - begin[k]);
+    o->steady = per[k].n && per[k].max - per[k].min <= MX_SAME + per[k].first / 8;
     o->clean = per[k].n >= 3 && mx_same(&per[k]) && o->period >= 8;
     o->high = mx_len(&wid[1], 0, 0);
     o->low = mx_len(&wid[0], 0, 0);
+}
+
+/* samples from an edge of wave a (ka: 1 up, 0 down) to one of wave b; 0 = one of
+ * them has none. From the first edge on the screen to the first one, as
+ * phoenix, but not when both waves are of one frequency and run already where
+ * the screen begins: which edge is the first is then up to the screen's border,
+ * and the value would jump by a period. Then it is the nearest one, and the mean
+ * of all of them: from 0.45 periods before to 0.55 after it for the same kind,
+ * from 0.25 before to 0.75 after it for the other (so that neither a wave and
+ * itself nor a wave and its inverse are near an end of it) */
+static inline int mx_delay(const mx_t *a, int ka, const mx_t *b, int kb, double *out)
+{
+    if (!a->n[ka] || !b->n[kb]) return 0;
+    double d = (b->at[kb] - a->at[ka]) / 256.0, t = (a->period + b->period) / 2, off = a->period - b->period;
+    int n = a->n[ka] > b->n[kb] ? a->n[ka] : b->n[kb];
+    if (off < 0) off = -off;
+    if (a->steady && b->steady && a->period > 0 && b->period > 0 && off * n < t / 4 &&
+        a->at[ka] <= 282 * t && b->at[kb] <= 282 * t) {     /* (1.1 periods) */
+        double from = ka == kb ? -0.45 * t : -0.25 * t;
+        d = (double)b->sum[kb] / b->n[kb] / 256 - (double)a->sum[ka] / a->n[ka] / 256 - (b->n[kb] - a->n[ka]) * t / 2;
+        while (d < from) d += t;
+        while (d >= from + t) d -= t;
+    }
+    *out = d;
+    return 1;
 }
 
 /* samples from level a to level b (1/256 code; up: a < b, down: a > b), the
@@ -103,6 +136,47 @@ static inline double mx_edge(const int16_t *s, int n, int32_t a, int32_t b)
         }
     }
     return mx_len(&l, 0, 0);
+}
+
+/* how far the frequency of a wave on the screen can be from its own (a part of
+ * it): at 25 MHz and 16 codes, 3 periods of noise and of the scope's clock gave 3 % */
+static inline double mx_spread(double period, int n, int pp)
+{
+    double whole = period > 0 ? n / period - 1 : 0, off;
+    if (!(whole > 0.5)) whole = 0.5;
+    off = 0.01 + 2 / (whole * (pp > 1 ? pp : 1));
+    return off < 0.05 ? off : 0.05;
+}
+
+/* the mean of the last periods that were measured one by one (n: how many, newest
+ * last): of the ones within 3 % of the middle one, so that a false edge does not
+ * count. When the last three agree with each other and not with it the signal is another
+ * one: *keep = 3, the mean of those */
+#define MX_PERIODS 48
+static inline double mx_mean_period(const uint32_t *p, int n, int *keep)
+{
+    uint32_t o[MX_PERIODS], mid;
+    if (n < 1) return 0;
+    if (n > MX_PERIODS) { p += n - MX_PERIODS; n = MX_PERIODS; }
+    *keep = n;
+    for (int i = 0; i < n; i++) {
+        int j = i;
+        for (; j && o[j - 1] > p[i]; j--) o[j] = o[j - 1];
+        o[j] = p[i];
+    }
+    mid = o[n / 2];
+    if (n > 3) {
+        uint32_t lo = p[n - 1], hi = lo;
+        for (int i = n - 3; i < n; i++) { lo = p[i] < lo ? p[i] : lo; hi = p[i] > hi ? p[i] : hi; }
+        if (hi - lo <= lo / 16 && (lo > mid + mid / 32 || hi < mid - mid / 32)) {
+            *keep = 3;
+            return ((double)p[n - 1] + p[n - 2] + p[n - 3]) / 3;
+        }
+    }
+    double sum = 0;
+    int k = 0;
+    for (int i = 0; i < n; i++) if (o[i] >= mid - mid / 32 && o[i] <= mid + mid / 32) { sum += o[i]; k++; }
+    return sum / k;
 }
 
 /* the levels of a wave: max and min, and where it rests (top, base) */

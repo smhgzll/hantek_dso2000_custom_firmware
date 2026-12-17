@@ -152,6 +152,27 @@ pictures shows them in the stock look rather than wrongly.
 The side menu's panel (`draw_rect` inside 667,0 133×480 in the menu's colour) gets a
 gradient, a hairline on its left and a line under the title.
 
+### Values that stay in their place
+
+phoenix writes a value with two decimals and then drops the zeros at its end, and writes zero without a prefix: 119.2mV, 120mV, 0.00V. The
+text's width changes with each of them, so the unit, or in a centred text all of it, moves to and fro. With dsomod's renderer (`tfield.h`,
+used by `pui.c`; `make test-text`):
+
+* a dropped zero comes back while the value needed that decimal in the last 10 seconds (120.0mV), so nothing is made up;
+* zero keeps the unit that the value had, and 999.93Hz stays 1.00KHz when it was that a moment ago;
+* the number ends at a fixed place, the unit stands after it.
+
+| Where | The place |
+|---|---|
+| measurement boxes, the table of all items, cursor cards | the caption at the left, the number's end at a fixed place |
+| Measure → Statistics | the numbers of a column end in line |
+| DVM box | its frequency |
+| status bar | time base, sample rate, D and the trigger level end at the right edge of their box |
+| generator's box | frequency and offset; amplitude |
+
+The faces have digits of one width. With Renderer Stock everything is drawn as phoenix does it. The web page does the same for its live
+values (`engFix()` in `web_index.html`): Measure, Analyzer, Logger and plugin tables.
+
 ### Status bar layout and the record bar
 
 phoenix builds its screen from `res/layout/ia_sing_wnd_layout.xml`. While the theme's

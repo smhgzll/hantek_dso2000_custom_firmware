@@ -177,6 +177,8 @@ aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;ove
 #mtab th,#mtab td{padding:5px 6px;border-bottom:1px solid #1f2733;text-align:right;font-variant-numeric:tabular-nums}
 #mtab th:first-child,#mtab td:first-child{text-align:left;color:var(--dim);font-weight:500}
 #mtab td{font:600 15px ui-monospace,Consolas,monospace}
+.vn{display:inline-block;min-width:6ch;text-align:right;white-space:nowrap}
+.vu{display:inline-block;min-width:3.2ch;margin-left:.4ch;text-align:left;white-space:pre}
 .chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
 .chip{border:1px solid var(--line);background:var(--panel2);color:var(--dim);border-radius:999px;padding:3px 9px;cursor:pointer;font-size:12px}
 .chip.on{color:#000;background:var(--acc);border-color:var(--acc)}
@@ -890,6 +892,16 @@ function eng(v, unit, digits) {
   const x = v / p[0], d = digits === undefined ? 4 : digits;
   return (+x.toPrecision(d)) + " " + p[1] + unit;
 }
+/* a live value in a table, as HTML: always the same number of digits in a field of its own, and
+ * the unit in another, so nothing moves sideways when the value changes */
+function engFix(v, unit, digits) {
+  const t = eng(v, unit, digits);
+  if (t === "—") return [t, ""];
+  const u = t.slice(t.indexOf(" ") + 1), p = SI.find(([, n]) => n + unit === u) || [1, ""], d = digits === undefined ? 4 : digits;
+  if (unit === "%") return [v.toFixed(2), u];
+  return [v ? (v / p[0]).toPrecision(d) : (0).toFixed(d - 1), u];
+}
+const engH = (v, unit, digits) => { const [n, u] = engFix(v, unit, digits); return '<span class="vn">' + esc(n) + '</span><span class="vu">' + esc(u) + "</span>"; };
 function parseEng(s) {                           /* "1k", "2.5 m", "100u", "1M" -> number */
   const m = String(s).trim().replace(",", ".").match(/^([-+]?\d*\.?\d+(?:e[-+]?\d+)?)\s*([pnµumkKMG]?)/i);
   if (!m) return NaN;
@@ -1551,11 +1563,11 @@ function renderMeas() {
   if ($("#mon")) $("#mon").onclick = () => scpi(":MEASure:ENABle ON").then(pollMeas).catch(e => toast(e.message));
   $("#mtab thead tr").innerHTML = "<th></th>" + chs.map(n => '<th class="ch' + n + '">CH' + n + "</th>").join("");
   $("#mtab tbody").innerHTML = MEAS.filter(m => mSel.includes(m[0])).map(([id, label, unit]) =>
-    "<tr><td>" + esc(label) + "</td>" + chs.map(n => "<td>" + esc(eng(mVals[n + id], unit)) + "</td>").join("") + "</tr>").join("") ||
+    "<tr><td>" + esc(label) + "</td>" + chs.map(n => "<td>" + engH(mVals[n + id], unit) + "</td>").join("") + "</tr>").join("") ||
     '<tr><td colspan="3" class="note">Pick measurements below.</td></tr>';
   $("#mstrip").innerHTML = chs.map(n => '<div class="ml"><b class="ch' + n + '">CH' + n + "</b>" +
     MEAS.filter(m => mSel.includes(m[0])).map(([id, label, unit]) =>
-      "<span><i>" + esc(label === "Frequency" ? "Freq" : label) + '</i><span class="ch' + n + '">' + esc(eng(mVals[n + id], unit)) + "</span></span>").join("") + "</div>").join("") ||
+      "<span><i>" + esc(label === "Frequency" ? "Freq" : label) + '</i><span class="ch' + n + '">' + engH(mVals[n + id], unit) + "</span></span>").join("") + "</div>").join("") ||
     (mState === 0 ? '<div class="ml"><i>Measurements are off on the scope</i></div>' : "");
 }
 /* all values in one request (~0.1 s); phoenix's own ITEM? query takes ~1 s per value */
@@ -2021,7 +2033,7 @@ function plugUpdate() {
     $("#plmtab").innerHTML = "<tr><th></th>" + tr.map(t => "<th style='color:" + t.color + "'>" + t.id + "</th>").join("") + "</tr>" +
       PLUG.meas.map(m => "<tr><td title='" + esc(m.plugin) + "'>" + esc(m.name) + "</td>" + tr.map(t => {
         const v = c1 > c0 ? plugMeasure(m, t.v.subarray(c0 - r.a, c1 - r.a), r.fs) : null;
-        return "<td>" + esc(v === null ? "—" : eng(v, m.unit)) + "</td>";
+        return "<td>" + engH(v, m.unit) + "</td>";
       }).join("") + "</tr>").join("");
   }
   /* the decoder, on the whole record of one channel (again only when they change) */
@@ -3688,7 +3700,7 @@ function viewStats() {
     } else if (c1 > c0) s = stats(t.v.subarray(c0 - r.a, c1 - r.a), r.fs);
     rows.push([t, s]);
   }
-  const u = t => t.unit, cell = (v, unit, s) => "<td>" + esc(v === null || v === undefined ? "—" : eng(Math.abs(v) < 1e-6 * s.pp ? 0 : v, unit)) + "</td>";
+  const u = t => t.unit, cell = (v, unit, s) => "<td>" + engH(v === undefined ? null : v && Math.abs(v) < 1e-6 * s.pp ? 0 : v, unit) + "</td>";
   $("#stab").innerHTML = "<tr><th></th><th>Vpp</th><th>RMS</th><th>Mean</th><th>Freq</th></tr>" + rows.map(([t, s]) =>
     '<tr><td><button class="chip' + (t.on ? " on" : "") + '" data-tr="' + t.id + '" style="' + (t.on ? "background:" + t.color + ";border-color:" + t.color : "color:" + t.color) + '">' + t.id + "</button></td>" +
     (s ? cell(s.pp, u(t), s) + cell(s.rms, u(t), s) + cell(s.mean, u(t), s) + cell(s.freq, "Hz", s) : '<td colspan="4" class="note">—</td>') + "</tr>").join("");
@@ -5305,7 +5317,7 @@ function lgTable() {
   if (!cols.length) { $("#gtab").innerHTML = '<tr><td class="note">Pick measurements and channels on the right.</td></tr>'; return; }
   $("#gtab").innerHTML = "<tr><th>Measurement</th><th>Last</th><th>Min</th><th>Max</th><th>Average</th><th>Std dev</th><th>Values</th></tr>" +
     cols.map((c, k) => {
-      const s = LG.log ? logStat(LG.log, k) : null, f = v => s && v === v ? esc(eng(v, c.unit, 5)) : "—";
+      const s = LG.log ? logStat(LG.log, k) : null, f = v => s && v === v ? engH(v, c.unit, 5) : "—";
       const sw = k === gcfg.left ? GCOL[0] : k === gcfg.right ? GCOL[1] : "transparent";
       return '<tr data-k="' + k + '"><td><span class="sw" style="background:' + sw + '"></span><span class="ch' + c.ch + '">' + esc(c.short) +
         "</span></td><td>" + f(s && s.last) + "</td><td>" + f(s && s.min) + "</td><td>" + f(s && s.max) + "</td><td>" + f(s && s.avg) +

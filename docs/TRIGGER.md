@@ -504,9 +504,15 @@ band h [above](#the-hysteresis)):
 
 | Choice | Band | For |
 |---|---|---|
-| Normal (the default) | phoenix's: 7 to 25 codes by the V/div | |
+| Normal (the default) | phoenix's: 7 to 25 codes by the V/div; 15 in place of 7 for a signal that is large enough (below) | |
 | High | half of it, rounded up | signals less than about a division high |
 | Noise Rej. | twice it | noisy signals that trigger in the wrong place |
+
+phoenix's band is 15 codes from 5 to 50 mV/div and at 200 mV/div, but only 7 at 100 mV/div and from 500 mV/div up. On a slow
+edge that is less than the noise now and then: a 1 kHz sine of 200 mV at 100 mV/div was counted as 1013 to 1027 Hz, with 14 codes as
+1000 (real scope, 2026-12-17), and each of those extra edges can also trigger. So with Normal, since 0.12.1, 7 becomes 15 when the scope has triggered for
+a second and the signal goes 20 codes or more past the level on both sides. It is 7 again at once when the signal gets smaller, and
+after a second without a trigger; then it stays 7 for 5 seconds.
 
 It applies to the Edge type on CH1 and CH2, from any source of a level: the knob, SCPI, 50%,
 Auto Set (once it has finished), a restart. With High or Noise Rej. the band also follows the

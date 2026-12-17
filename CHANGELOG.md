@@ -32,12 +32,33 @@ fixes were tried on that scope.
 * **FREQ stands still** at fast time bases: the last digits come from the counter, which looks at a whole second.
 * **The generator's box** in the status bar follows changes from SCPI, the web page and the Arb editor; it kept the
   old frequency and voltage.
+* **Wrong values from the FPGA are gone.** About one in fifteen reads of an FPGA register lost its first bits: the frequency
+  counter said 808 or 936 instead of 1000. No wrong one in 1000 reads now
+  ([docs/STOCK_ISSUES.md](docs/STOCK_ISSUES.md#wrong-values-from-the-fpga)).
+* **RISE and FALL of fast and small signals.** They were 0 for a wave below 1.8 divisions, so from about 5 MHz up with the scope's own
+  generator. Now from 16 steps of the converter (0.64 divisions) on.
+* **The delays between the channels** (FRR, FFF, FRF, FFR) no longer jump by a whole period: two identical
+  20 MHz signals read −2 or 48 ns, now 0.2. They are also worked out between the samples, and FRF and FFR of the
+  channel that is not the source are no longer each other's
+  ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#delays-between-the-channels)).
+* **The DVM's frequency** below 2 kHz came from one single period: 985 to 1002 Hz for a 1 kHz sine or ramp. Now it is the mean of two
+  seconds: 1.000 to 1.001 kHz.
+* **Slow signals with noise are triggered and counted once per edge.** At 100 mV/div Hantek's software uses a very narrow trigger band; a
+  1 kHz sine was counted as up to 1027 Hz. A signal that is large enough gets the band of the other ranges
+  ([docs/TRIGGER.md](docs/TRIGGER.md#sensitivity)).
+* **Numbers stand still.** A value that changes keeps its decimals, its unit and its place: measurement boxes, the table, statistics,
+  cursors, the DVM's frequency, the status bar, the generator's box and the web page's Measure panel, Analyzer and Logger. Hantek's
+  software drops zeros at the end, so the text moved to and fro
+  ([docs/UI_ARCHITECTURE.md](docs/UI_ARCHITECTURE.md#values-that-stay-in-their-place)).
+* **The trigger level in the status bar** follows changes over SCPI and from the web page.
 * **The time in the status bar** stood still for minutes (since 0.12.0).
 * **Measurement boxes and the table** no longer show `*****` after `:MEASure:ADISplay OFF` or `ON`, and the Measure key says when it
   switches all measurements off ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#when-nothing-is-measured)).
 
 ### Found
 
+* The generator's output falls with the frequency: 62 % of the voltage at 10 MHz and 30 % at 25 MHz, on the scope
+  measured ([docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md#what-the-hardware-does)).
 * The scope's sampling clock itself moves by ±0.26 ns at about 1.48 MHz, and CH2 passes half of what CH1 does at
   150 MHz, on the scope measured ([docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md#what-the-hardware-does)).
 

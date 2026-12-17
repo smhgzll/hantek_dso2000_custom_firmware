@@ -43,7 +43,14 @@ The DSO2C10, 2C15, 2D10 and 2D15 run the same software; the D models add the gen
 | Measure | all measurements are gone | a second press of the Measure key switches them off without a word (code, real scope) | the same, with a message |
 | Measure | the frequency counter of the channel that is not the trigger's source shows 0 or too little | yes (real scope) | its level follows its wave ([below](#the-frequency-counter-of-the-other-channel)) |
 | Measure | VTOP, VBASE, VAMP, VMID, RISE and FALL are wrong for a wave with overshoot; OVERSHOOT jumps; FOV and FPRE are swapped | yes (code, real scope) | taken from where the wave rests ([MEASUREMENTS.md](MEASUREMENTS.md#top-base-overshoot)) |
-| Generator | the box in the status bar keeps the old frequency and voltage after a change over SCPI | yes (code, real scope): the change asks for a repaint under a wrong number | the right box is painted |
+| Measure | values from the FPGA are wrong now and then: 808 for 1000 | yes (real scope) | each register read is sent in two parts ([below](#wrong-values-from-the-fpga)) |
+| Measure | RISE and FALL have no value for a wave below 1.8 divisions | yes (code, real scope) | from 0.64 divisions on ([MEASUREMENTS.md](MEASUREMENTS.md#frequency-period-widths-duty-rise-and-fall)) |
+| Measure | the delays between the channels jump by a period; FRF and FFR of one channel are the other's | yes (code, real scope) | the nearest edge, each channel for itself ([MEASUREMENTS.md](MEASUREMENTS.md#delays-between-the-channels)) |
+| Measure | the DVM's frequency below 2 kHz moves by 1 % | yes (code, real scope): one single period | the mean of two seconds ([MEASUREMENTS.md](MEASUREMENTS.md#the-dvms-frequency)) |
+| Display | values jump sideways when their digits change | yes: zeros at the end are dropped, and zero has another unit (code) | fixed places ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md#values-that-stay-in-their-place)) |
+| Generator | the box in the status bar keeps the old frequency and voltage after a change over SCPI | yes (code, real scope): the change asks for a repaint under a wrong number | the box is painted after every change |
+| Trigger | the level in the status bar keeps its old value after a change over SCPI | yes (real scope) | painted after every change |
+| Trigger | false edges on slow signals at 100 mV/div and from 500 mV/div up | yes (real scope, 100 mV/div): the band is half of the other ranges' | the wider band when the signal is large enough ([TRIGGER.md](TRIGGER.md#sensitivity)) |
 | Decode | the memory depth drops to 4K | yes (emulator) | research: decode the whole record |
 | Generator | uploaded waveforms are lost at power-off | kept in files (emulator) | `Arb Slot` menu, web Arb editor |
 | Files | the file browser reaches the whole system | no (code) | — |
@@ -186,6 +193,13 @@ The DVM reads the same counters (code), so its frequency of the other channel ca
 level is inside its wave; if not, it writes the middle. The trigger does not use that level, and phoenix
 writes its own when the source or the type changes. On the trigger types that look at two channels
 (Pattern, SPI, I2C) and the serial ones it does not touch the levels.
+
+### Wrong values from the FPGA
+
+Seen on a real scope (2026-12-17): the counter of a steady 1 kHz signal read 1000, but 808 or 936 in 5 to 8 % of the reads. phoenix reads a
+register in one SPI transfer, and the FPGA does not always have the first bits of the answer ready in time
+([FPGA_INTERFACE.md](FPGA_INTERFACE.md#the-first-bits-of-a-register-read)). Found with dsomod's kernel and its faster chip select; whether it happens with
+Hantek's own was not tried. **dsomod** sends the address and the answer as two transfers: no wrong value in 1000 reads.
 
 Over SCPI, `:TRIGger:EDGe:LEVel` on an **inverted** channel sets a level on the wrong side (real scope,
 2026-12-17): phoenix turns the sign for the knob but not for the command (code). dsomod leaves that as it is.

@@ -49,7 +49,7 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 
 | Function | File | What dsomod does | Off when |
 |---|---|---|---|
-| `ioctl` | nograb.c | `EVIOCGRAB` returns 0 without grabbing the keypad. Everything else goes to the kernel; afterwards phoenix's FPGA transfers (`SPI_IOC_MESSAGE(1)`) are shown to pla.c, which counts the arms of the next capture (`A8 7F`) and the reads of a capture (`A1`) for the D0–D7 lanes' EXT sync ([below](#ext-sync-phoenixs-frame-queue)) | never (needed for the menu hotkey); pla.c: safe mode |
+| `ioctl` | nograb.c | `EVIOCGRAB` returns 0 without grabbing the keypad. Everything else goes to the kernel; afterwards phoenix's FPGA transfers (`SPI_IOC_MESSAGE(1)`) are sent on, the register reads in two parts ([why](FPGA_INTERFACE.md#the-first-bits-of-a-register-read), `pgpio_split()` in pgpio.c), and shown to pla.c, which counts the arms of the next capture (`A8 7F`) and the reads of a capture (`A1`) for the D0–D7 lanes' EXT sync ([below](#ext-sync-phoenixs-frame-queue)) | never (needed for the menu hotkey); pla.c: safe mode |
 | `read`, `select` | pspec.c, pkey.c | on the front panel's file only: phoenix gets one press, one release or one knob's steps per read ([below](#lost-keys-and-the-settings-save-pkeyc)); while the spectrum screen is on, the keys it uses go to it. Every other file: straight to the kernel | never |
 | `anolis_wave_plot_create` | phook.c | sets the grid color on each new wave area (white with a theme's grid style, which ptheme.c then colours) | no `GRID=` in colors.conf and no theme |
 | `anolis_wave_plot_backgroud` | phook.c | paints the black pixels of the wave background with `BG`, or with a theme redraws the background picture (`plot + 0xb0`: gradient, grid style; ptheme.c `theme_bg()`) once per new picture; reads theme.conf's live settings; starts the SCPI thread once; shows `/tmp/dsomod-toast` (`menuext_tick()`, about once a second) | no `BG=` and no theme; SCPI: checks below; the toast file is read even in safe mode |
@@ -105,10 +105,11 @@ found phoenix 20250418, and each checks the sizes it reads before using them.
 | `0xbe6fc` | `(ch, level, h)`: turns the arguments for `0xbdcb8`, which writes the edge level and its band (ptrig.c) | all 3 words, with the rest of `CHECK[]` and `LCHECK[]` | the same jump → `band_write()` ([below](#the-edge-level-ptrigc)) |
 | `0x5a95c` | `(buffer, from, samples)`: reads a part of the record from the FPGA; 0 = none | its first 4 words and its wait loop, with the rest of `RCHECK[]` | the same jump → `rec_read()` in pscpi.c ([below](#calls-into-phoenix-pscpic)) |
 | `0x31d90` | `(void)`: pauses the acquisition and the draw task; called before a setting changes | its first 3 words, two of its calls and its literal, with the rest of `RCHECK[]` | the same jump → `rec_pause()` in pscpi.c |
-| `0x77788`, `0x77804`, `0x77850` | in phoenix's listener for the generator `0x776c8`: the number of the box it asks to repaint | FNV-1a of the listener (476 bytes) | `mov r3, #10` becomes `mov r3, #5`: the function that picks the box (`0x2709c`) knows 5 as the generator's, so phoenix's own request was lost (pscpi.c) |
 | `0x96ae4` and eight small functions (`0x979a4` to `0x97eac`) | the crossings of a level, and from them FREQ, PERIOD, the widths, the duty cycles, RISE and FALL | FNV-1a of each of the nine, whole | the same jump → `pmeas.c` ([below](#time-measurements-and-the-counter-pmeasc)) |
 | `0xb82b0` | `(frame + 0x328)`: called once for each captured frame, in the acquisition thread | its FNV-1a, with those of the counter's function `0xbfa10` and the memory depth's `0x56f14` | the same jump → `frame()` in pmeas.c, which also calls the smoothing (`psmooth.c`, [SMOOTHING.md](SMOOTHING.md#how-it-works)) |
 | `0xc0658`, `0xc0840` | `gpio_output(pin, level)`, `gpio_input(pin)`: the FPGA's chip select and the USB mode pin through sysfs | FNV-1a of each, whole (432 and 416 bytes) | the same jump → `pgpio.c`: the pin is set up once and its `value` file stays open; at least 0.5 ms after a write that goes on to a relay, a DAC or the ADC before the next transfer ([PERFORMANCE.md](PERFORMANCE.md#what-phoenix-wasted)) |
+| `0x53100` | `meas_compute_two_channel`: the delays between two channels | FNV-1a of 2860 bytes (the function and the address it loads), with those of `0x50e2c` (statistics) and `0x56a7c` (the scope runs), which it calls | the same jump → `two()` in pmeas.c ([MEASUREMENTS.md](MEASUREMENTS.md#delays-between-the-channels)); Math and references go on in phoenix's. It returns at once where pcover.c says so (next row but one) |
+| `0xb7ce4` | `(ch)`: the DVM box's frequency, from one period (R 0x20 for CH1, R 0x23 for CH2) | FNV-1a of 144 bytes, and of `0xbf4a4`, which reads the register | the same jump → `one_period()` in pmeas.c: the mean of the last ones |
 | `0x51830`, `0x53100`, `0x66a20`, `0x5ef5c` | `meas_compute_channel`, `meas_compute_two_channel`, the function that sets the measurements' texts, Math | FNV-1a of each, whole | the same jump → `pcover.c`: they return at once while a dsomod screen covers the wave area and no program reads measurements ([PERFORMANCE.md](PERFORMANCE.md#nothing-is-worked-out-for-a-picture-nobody-sees)) |
 | `0x3d9b8` | `(ch, ctx, in, out, n)`: adds one channel's record to the average | FNV-1a of the whole function (588 bytes) and of the level finder `0x5655c` (336 bytes) | the same jump → `average()` in palign.c, which moves the record to its place between the samples and goes on at `0x3d9c0` ([TRIGGER.md](TRIGGER.md#between-the-samples-dsomod)) |
 
@@ -447,6 +448,21 @@ item, with the time between two points.
   copy of the registers (`0x9bffac` + 2 × register) and does nothing while Auto Set, a calibration, a
   test or AutoRange runs.
 
+## Boxes that phoenix forgets to paint (pui.c)
+
+After a change over SCPI or from the web page two boxes of the main window kept their old text: the generator's (phoenix asks its draw task
+for that repaint under the number 10, and the function that picks the box, `0x2709c`, knows it as 5), and the trigger level in the status
+bar (the marker moves, the text stays). `pui_watch()` gets the places in phoenix's memory that such a text is made of, and
+`pui_frame()` compares them every fourth frame; after a change it invalidates the box, in the GUI thread, as phoenix does itself:
+
+| Box | Watched |
+|---|---|
+| generator | 184 bytes at `0x997b98` |
+| trigger level | the markers at `0xe8de4`, the zero lines at `0xe8dc0`, the channels' settings, the trigger's source |
+
+(Changing phoenix's 10 to 5 was tried first. The draw task then painted the box while the GUI thread did, with the same canvas, and now and then
+a text came out in the wrong size.)
+
 ## Calls into phoenix (menuext.c)
 
 The own menus ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#how-the-own-menus-work)) call two
@@ -545,7 +561,7 @@ hooks (/tmp/dsomod-report.hooks):
 | `apps` | first menu build, if an item opens one of dsomod's own menus | the FNV-1a hashes of phoenix's menu_open and Utility sync; the menu resources | `stock`: no Apps, System and Spectrum menus; the other items stay |
 | `frame` | first frame | the first two words of `anolis_wave_plot_get_canvas_pixcels_rgb565` | `stock`: no overlay, theme effects or spectrum screen |
 | `lanes` | first frame | the same words, and the FNV-1a hashes of three horizontal getters | `stock`: no D0–D7 lanes |
-| `gen_box` | first frame | FNV-1a of phoenix's listener for the generator, `0x776c8` (476 bytes) | `stock`: after a change by SCPI or the web page the generator's box shows the old values until something else repaints it |
+| `gen_box` | first frame | FNV-1a of phoenix's listener for the generator, `0x776c8` (476 bytes), so that its settings (184 bytes at `0x997b98`) are where they should be | `stock`: after a change by SCPI or the web page the generator's box shows the old values until something else repaints it |
 | `trig_vdiv` | first frame | `CHECK[]` in `ptrig.c` ([above](#model-listener-ptrigc)); the three V/div events have listeners | `stock`: no listener, phoenix's own V/div behaviour; On V/div then changes nothing |
 | `trig_level` | first frame | `CHECK[]`, then `LCHECK[]`: the state badge's function, the sweep, channel on, the FPGA register read ([above](#the-edge-level-ptrigc)) | `stock`: phoenix's own bands; Auto Level and Sensitivity then change nothing |
 | `extsync` | first EXT sync | four code words before each of the two frame queue calls; a free page for the veneers | `stock`: EXT sync counts arms instead |

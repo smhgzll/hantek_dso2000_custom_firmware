@@ -23,6 +23,31 @@ static inline int tl_inside(int level, int h, int lo, int hi)
     return lo < level - h && hi > level + h;
 }
 
+/* phoenix's band is 15 codes at 5 to 50 and 200 mV/div, but 7 at 100 mV/div and from 500 mV/div
+ * up. On a slow edge (a 1 kHz sine of 4 divisions on a real scope) the noise goes through 7
+ * codes 15 to 25 times a second: the edge fires on the wrong slope and the counter counts
+ * them. So a signal that goes well past the level on both sides gets 15 there too, until it gets
+ * smaller or the trigger is missed. Called every 200 ms; returns the band to write, 0 = none. */
+#define TL_WIDE 15
+typedef struct { int on, good, idle, hold; } tl_wide_t;
+static inline int tl_wide(tl_wide_t *w, int table, int h, int level, int lo, int hi, int triggered)
+{
+    if (w->on && h != TL_WIDE) w->on = w->good = 0;                 /* phoenix wrote its own */
+    if (w->on) {
+        w->idle = triggered ? 0 : w->idle + 1;
+        if (w->idle < 5 && table < TL_WIDE && tl_inside(level, TL_WIDE + 2, lo, hi)) return 0;
+        w->on = w->good = 0;
+        w->hold = 25;
+        return table;
+    }
+    if (w->hold) { w->hold--; return 0; }
+    if (!triggered || h != table || table >= TL_WIDE || !tl_inside(level, TL_WIDE + 5, lo, hi)) { w->good = 0; return 0; }
+    if (++w->good < 5) return 0;
+    w->on = 1;
+    w->idle = 0;
+    return TL_WIDE;
+}
+
 /* the middle of the signal, if an edge there could fire; else NO_LEVEL */
 #define NO_LEVEL 1000
 #define LEVEL_LIMIT 100                 /* the marker's range, 4 divisions */
