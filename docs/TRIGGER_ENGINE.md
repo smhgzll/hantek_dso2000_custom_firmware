@@ -311,6 +311,12 @@ times gave the right trace; the frames around the switch counted `none=` (GND: n
 `off=` (an edge too far) and were drawn as captured, then `moved=` every capture and `off=0` again,
 also at positions −150 and +200 ns, 200 ns/div and with Average 16.
 
+**10 ns/div** (the same 10 MHz on one pin, 8 shots each, 1 px is 0.2 ns): CH2's rising edge sd
+0.46 px with Hardware and 0.00 px with Independent (all 8 at 399.75 px, 6.75 px before Hardware's:
+drawn from its own crossing, without the real 1.2 ns); CH1 sd 0.05 / 0.04 px. `moved=` every capture,
+`off=0`, `valid=864`. FRR +1.17 ns with Hardware, +1.22 with Independent (sd 0.17 / 0.10); FFF +1.23 /
++1.25.
+
 **Probes swapped** (the same 10 MHz on both): FRR +13.05 ns with Hardware and +13.02 with
 Independent, FFF +12.97 / +12.98 (30 readings, sd 0.06), against −10.4 ns before the swap. So about
 11.7 ns of it goes with the probes and their connections and 1.3 ns (CH2 later) with the channels at
@@ -406,10 +412,11 @@ channels at frequencies in step, at whole multiples, not in step and with a phas
 On the real scope, done 2026-12-18 ([results](#on-the-real-scope), [holdoff](#holdoff)): CH1 10 MHz
 and CH2 7 MHz at 50 ns/div, 200 ns/div and 1 µs/div; horizontal positions from −4 µs to +4 µs;
 Average 16; FRR and FFF in both modes; holdoff 20 ns to 5 s in Normal and Auto; Normal, Auto and
-Single with Independent; one signal on both channels (the picture and the delays, Normal and Average).
+Single with Independent; one signal on both channels (the picture and the delays, Normal and Average,
+50 ns/div and 10 ns/div); CH2's coupling to GND and back.
 
 Still to do on the real scope:
 
-1. 10 ns/div; CH1 10 kHz (the scope's generator) and CH2 13 kHz at 50 µs/div.
+1. CH1 10 kHz (the scope's generator) and CH2 13 kHz at 50 µs/div.
 2. Small and noisy signals; sine, triangle and pulse (the Si5351 gives square waves only).
 3. The half-period jump with a sine (records from `/api/wave`).
