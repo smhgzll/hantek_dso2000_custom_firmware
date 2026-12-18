@@ -181,14 +181,19 @@ neither record; and with Average or High Res the records are not one capture's s
 
 ### Where the trigger is in the record
 
-Measured on the DSO2D15 at 50 ns/div (500 MSa/s, points between the samples): the record has 4064
-samples, the screen shows 224 to 640 of them at every horizontal position, and the trigger is at 432
-less the position. When the position is not a multiple of 8 ns the trigger is 1 to 3 samples
-further (the position's part of 8 ns: 2 ns 1 sample, 6 ns 3, 100 ns 2, 200 ns 0, −150 ns −3, steady
-in every capture); phoenix's marker and its drawing of the source show it there. Past about ±420 ns
-(the trigger off the screen) phoenix moves the FPGA's start instead: the window stays, and the
-trigger's samples are not in the record at all. The other channel's crossing is placed at the
-source's in the same capture, so it follows all of these; off the screen, at the screen's centre.
+Measured on the DSO2D15 at 50 ns/div (500 MSa/s, points between the samples): the record's buffer
+has 4064 samples, of which only the first 864 hold the capture (the rest was 0); the screen shows
+224 to 640 of them at every horizontal position, and the trigger is at 432 less the position. phoenix
+reads 864 samples (0x360) when the screen shows fewer than 800, else those on the screen and 64, and
+draws from their middle (`acq_state_machine_step` 0x5b574, `acq_rewindow_stopped_frame` 0x587cc);
+dsomod works their number out from phoenix's own drawing block: twice where the drawing starts plus
+the samples it uses (`valid=` in `ALIGN_STATS`, 864 here). When the position is not a multiple of
+8 ns the trigger is 1 to 3 samples further (the position's part of 8 ns: 2 ns 1 sample, 6 ns 3,
+100 ns 2, 200 ns 0, −150 ns −3, steady in every capture); phoenix's marker and its drawing of the
+source show it there. Past about ±420 ns (the trigger off the screen) phoenix moves the FPGA's start
+instead: the window stays, and the trigger's samples are not in the record at all. The other
+channel's crossing is placed at the source's in the same capture, so it follows all of these; off the
+screen, at the screen's centre.
 
 **Measurements.** Those of one channel use its window as before. The delays between the channels
 (FRR, FFF, FRF, FFR and the four to the last edge) are worked out from the traces. Where a trace was
@@ -208,9 +213,10 @@ whole period from it, where an edge is at the screen's border and the scan's hys
 one trace and not on the other; Hardware's own reading jumps there from frame to frame too.
 
 One signal on both channels (measured, 10 MHz from a Si5351 on both probes, the edges 10.4 ns
-apart on the scope, the cause not looked into; 30 readings, two runs each): FRR −10.36 and −10.39 ns
-with Hardware, −10.35 and −10.36 with Independent (sd 0.04 to 0.07 ns); FFF −10.38 and −10.41 /
-−10.39. With Average 16 and Hardware FRR −10.32; with Average and Independent no value, as above.
+apart on the scope, most of it from the probes ([below](#on-the-real-scope)); 30 readings, two runs
+each): FRR −10.36 and −10.39 ns with Hardware, −10.35 and −10.36 with Independent (sd 0.04 to
+0.07 ns); FFF −10.38 and −10.41 / −10.39. With Average 16 and Hardware FRR −10.32; with Average and
+Independent no value, as above.
 
 **It is not used** with peak detect (its points are pairs), with zoom (on the screen), with another
 trigger type than Edge, a source other than CH1 or CH2, or while phoenix runs a task of its own
@@ -223,7 +229,8 @@ for the other channel's that held the trigger's 8 samples, so were the source's 
 they were: should stay 0), `trig=` (the source's 8 samples found in its record, not found: the
 second counts in Auto without a trigger and past the screen), `avg_trig=` (the same in Average's
 records, then the place and the records' length), `rec=` (the other channel's last: the screen's
-first and last sample in the record, its length, where it was placed), and `geo=` / `vgeo=`: mean,
+first and last sample in the record, its length, where it was placed), `valid=` (the samples of the
+last record that hold the capture), and `geo=` / `vgeo=`: mean,
 rms and largest distance, in 1/400 sample, from where the screen's geometry puts the trigger to where
 its samples are (`geo=`), or the source's crossing on the screen (`vgeo=`). `geo=` measured 0, ±400,
 ±800 or ±1200 with rms 0: the position's part of 8 ns above.
@@ -232,7 +239,8 @@ its samples are (`geo=`), or the source's crossing on the screen (`vgeo=`). `geo
 
 - The time relation between the two channels on the screen is not real while it is on.
 - The record has to reach the other channel's crossing next to the trigger: with points between the
-  samples the drawing must stay within the record (`off=`).
+  samples the drawing must stay within the samples that hold the capture (`off=`): at 50 ns/div up to
+  216 samples (432 ns) to either side.
 - A signal that is not periodic only stands still at its own crossing, as with a trigger.
 - The crossing is as steady as the signal's noise allows: on a fast edge it moves by the noise of one
   sample divided by the steepness; on a slow edge by less, because a straight line through up to 64
@@ -292,6 +300,21 @@ with Independent CH2 at 400.90 px, sd 0.06, and CH1 at 396.61, sd 0.10. So Indep
 the same picture as Hardware here: CH2 is drawn from its own crossing at the trigger, so the real
 10.4 ns between the two is not on the screen, as meant; the delays keep it (above). `veto=0`, `off=0`,
 `none=0`, the trigger's samples found in all 76 captures.
+
+**Coupling to GND and back** (with the probes swapped, same signal). After CH2's coupling went to
+GND and back to DC, the level phoenix keeps for CH2 (W 0x15) was above its signal. The middle of
+the signal was then worked out over the whole buffer, its 0s included: the only "edge" left was
+where the 0s start, 430 samples away, and half of CH2's trace was drawn from the 0s (its FREQ
+`*****`, VMAX 11 V). Found and fixed the same day: only the samples that hold the capture are looked
+at, and phoenix's own drawing (Align Hardware) is left as it was. After the fix GND and back five
+times gave the right trace; the frames around the switch counted `none=` (GND: nothing to cross) or
+`off=` (an edge too far) and were drawn as captured, then `moved=` every capture and `off=0` again,
+also at positions −150 and +200 ns, 200 ns/div and with Average 16.
+
+**Probes swapped** (the same 10 MHz on both): FRR +13.05 ns with Hardware and +13.02 with
+Independent, FFF +12.97 / +12.98 (30 readings, sd 0.06), against −10.4 ns before the swap. So about
+11.7 ns of it goes with the probes and their connections and 1.3 ns (CH2 later) with the channels at
+these settings (CH1 2 V/div, CH2 5 V/div).
 
 Before the changes of this test the other channel was placed at the screen's geometry (up to 3
 samples from the real trigger, 6 px at −150 ns) and not at all past ±2 µs (`off=`).

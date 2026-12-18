@@ -113,6 +113,7 @@ static int64_t g_atrig = -1;           /* Average: where the trigger is in the r
 static int g_alen;                     /* ... that are this long */
 static volatile uint32_t g_afound, g_alost;
 static volatile int g_rec[4];          /* the other channel's last: its window, record, where it was placed (samples) */
+static volatile int g_valid;           /* the last record's samples that hold the capture (valid()) */
 static struct { int64_t sum, sq; int max; uint32_t n; } g_geo, g_vgeo;    /* the source's crossing from where it should be */
 
 static uint8_t u8(uint32_t at) { return *(const volatile uint8_t *)(uintptr_t)at; }
@@ -275,6 +276,21 @@ static int between(int ch, int *q, const int16_t *x, int len)
     return ch;
 }
 
+/* how many of a channel's record's samples hold the capture (len: its buffer). phoenix reads the
+ * first 864 (0x360) of the 4064 when the screen shows fewer than 800 samples, else those on the
+ * screen and 64 (acq_state_machine_step 0x5b574; acq_rewindow_stopped_frame 0x587cc the same), and draws
+ * from their middle: from (n - shown) / 2 - 8, shown + 16 samples. So they are 2 from + that many,
+ * as phoenix gave them (p). The rest of the buffer was 0 on a DSO2D15. Looked at past them, a
+ * channel whose level its signal did not cross (after its coupling went to GND and back) had its
+ * middle worked out with those 0s and its "edge" where they start, 430 samples away: half of its
+ * trace was drawn from the 0s. (For the independent trigger only: phoenix's own drawing is left
+ * as it was) */
+static int valid(const int *p, int len)
+{
+    int64_t v = 2 * (int64_t)p[W_FROM] + p[W_NSRC];
+    return p[W_FROM] >= 0 && p[W_NSRC] > 0 && v > 4 * AL_SIDE && v < len ? (int)v : len;
+}
+
 static int ours(void)
 {
     unsigned src = *(const volatile uint16_t *)(uintptr_t)(TRIG_BASE + 16);
@@ -304,7 +320,7 @@ void anolis_wave_data_interpolate(void *dst, void *src, const int *p)
         }
         const int16_t *x = *(const int16_t *const *)((const char *)src + 4);
         int len = *(const int *)((const char *)src + 8), n = *(const int *)((const char *)dst + 8) - q[W_TO];
-        if (ch < 2 && *(const int *)src == 2 && (indep(0) || indep(1))) ch = between(ch, q, x, len);
+        if (ch < 2 && *(const int *)src == 2 && (indep(0) || indep(1))) ch = between(ch, q, x, g_valid = valid(p, len));
         int mine = !g_stock && kind == 2 && *(const int *)src == 2 && x && len > 2 * AL_SIDE && q[W_FROM] >= 0 && q[W_FRAC] >= 0 && q[W_STEP] > 0 && q[W_TO] >= 0;
         if (n > q[W_N]) n = q[W_N];
         if (mine) q[W_KIND] = 0;               /* (the nearest samples: only for what else it writes) */
@@ -471,14 +487,14 @@ HIDDEN void palign_set(int stock, int way)
     g_stock = stock;
     g_way = way;
     if (!g_on || ++n % 5 || !(g_caps | g_avgs | g_moved | g_off | g_none | g_vmoved | g_vnone | g_geo.n | g_vgeo.n)) return;
-    char b[400], gs[48], vs[48];
+    char b[440], gs[48], vs[48];
     geo_text(gs, sizeof gs, "geo", &g_geo);
     geo_text(vs, sizeof vs, "vgeo", &g_vgeo);
     int l = snprintf(b, sizeof b, "way=%s captures=%u placed=%u averaged=%u at=%d,%d,%d,%d align=%s moved=%u off=%u none=%u "
-                     "view=%u,%u avg_moved=%u veto=%u trig=%u,%u avg_trig=%u,%u,%d,%d rec=%d,%d,%d,%d%s%s\n", stock ? "stock" : "fine",
+                     "view=%u,%u avg_moved=%u veto=%u trig=%u,%u avg_trig=%u,%u,%d,%d rec=%d,%d,%d,%d valid=%d%s%s\n", stock ? "stock" : "fine",
                      (unsigned)g_caps, (unsigned)g_placed, (unsigned)g_avgs, g_seen[0], g_seen[1], g_seen[2], g_seen[3],
                      way ? "independent" : "hardware", (unsigned)g_moved, (unsigned)g_off, (unsigned)g_none,
-                     (unsigned)g_vmoved, (unsigned)g_vnone, (unsigned)g_amoved, (unsigned)g_veto, (unsigned)g_tfound, (unsigned)g_tlost, (unsigned)g_afound, (unsigned)g_alost, (int)(g_atrig / AL_ONE), g_alen, g_rec[0], g_rec[1], g_rec[2], g_rec[3], gs, vs);
+                     (unsigned)g_vmoved, (unsigned)g_vnone, (unsigned)g_amoved, (unsigned)g_veto, (unsigned)g_tfound, (unsigned)g_tlost, (unsigned)g_afound, (unsigned)g_alost, (int)(g_atrig / AL_ONE), g_alen, g_rec[0], g_rec[1], g_rec[2], g_rec[3], g_valid, gs, vs);
     if (l < 0 || l >= (int)sizeof b) l = (int)sizeof b - 1;
     g_caps = g_placed = g_avgs = 0;
     g_moved = g_off = g_none = g_vmoved = g_vnone = g_amoved = 0;
