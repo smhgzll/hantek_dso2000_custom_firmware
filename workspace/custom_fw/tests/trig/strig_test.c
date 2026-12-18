@@ -425,6 +425,31 @@ static void holdoff(void)
     shown = 0;
     for (uint64_t t = 0; t < 1000; t += 7) shown += st_hold(&z, t, 0);
     CHECK(shown == 143, "no holdoff: %d", shown);
+    /* the hardware holdoff's count (W 0x0a) at 125 MHz: as phoenix below 147.6 ms, right above it */
+    static const struct { double s; uint32_t want, phoenix; } H[] = {
+        { 20e-9, 1, 1 }, { 1e-3, 124999, 124999 }, { 0.1, 12499999, 12499999 }, { 0.14, 17499999, 17499999 },
+        /* what phoenix wrote on a DSO2D15 (read back from its copy of the registers) */
+        { 0.15, 18749999, 303254 }, { 0.2, 24999999, 6553254 }, { 1, 124999999, 14319534 }, { 5, 624999999, 16257444 },
+        { 34, 4249999999u, 0 }, { 40, 0xffffffffu, 0 }, { 8e-9, 0, 0 }, { 0, 0, 0 } };
+    for (unsigned i = 0; i < sizeof H / sizeof H[0]; i++) {
+        int64_t ps = (int64_t)llround(H[i].s * 1e12);
+        uint32_t got = st_hold_count(ps, 125000000u);
+        CHECK(got == H[i].want, "holdoff %g s: %u counts, want %u", H[i].s, got, H[i].want);
+        if (H[i].s > 30 || H[i].s < 10e-9) continue;
+        /* phoenix's own way: the product in 64 bits (wraps), a double, / 1e12, - 1, to unsigned */
+        double x = (double)((uint64_t)ps * 125000000u) / 1e12 - 1;
+        uint32_t ph = x < 0 ? 0 : (uint32_t)x;
+        CHECK(ph == H[i].phoenix, "phoenix's holdoff %g s: %u counts, seen %u", H[i].s, ph, H[i].phoenix);
+    }
+    /* against a long division in long double, from 8 ns to 34 s */
+    int off = 0;
+    for (int i = 0; i < 20000; i++) {
+        int64_t ps = (int64_t)(8000 * pow(34e12 / 8000, i / 19999.0)) + (i * 7919) % 1000;
+        long double x = (long double)ps * 125000000.0L / 1e12L;
+        uint32_t want = x < 1 ? 0 : (uint32_t)(floorl(x) - 1);
+        off += st_hold_count(ps, 125000000u) != want;
+    }
+    CHECK(off == 0, "holdoff counts: %d of 20000 not the exact ones", off);
 }
 
 int main(void)

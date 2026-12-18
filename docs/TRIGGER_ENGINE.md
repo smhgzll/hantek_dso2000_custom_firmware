@@ -14,11 +14,11 @@ DSO2D15, **(simulated)** on made-up records on a PC, **(inferred)** not checked.
 |---|---|
 | Analysis of the data path, trigger, holdoff and sweep | done (code), below |
 | Software trigger engine: crossings with hysteresis, slope, glitch and noise rejection, between the samples | built, tested on a PC (`strig.h`, `make test-trig`) |
-| Independent alignment of the channel that is not the source (Trigger → Edge → Align) | built and tested on a PC; **not tried on a scope or in the emulator yet** |
-| Average aligned for each channel | built with it; not tried yet |
-| Delays between the channels while it is on | put right by the known move; none with Average |
-| Holdoff on the real scope | not measured yet: the test is [below](#holdoff) |
-| Software holdoff, a Software mode for all channels | the engine has the parts (`st_hold`); not offered until the holdoff is measured |
+| Independent alignment of the channel that is not the source (Trigger → Edge → Align) | built, tested on a PC and on the owner's DSO2D15 (measured, [below](#on-the-real-scope)) |
+| Average aligned for each channel | built; measured on the DSO2D15 |
+| Delays between the channels while it is on | the moved trace's edges put back where they are as captured; measured the same as Hardware; none with Average |
+| Holdoff | **phoenix's count wraps round past 147.6 ms** (measured); dsomod writes the right one, measured up to 5 s ([below](#holdoff)) |
+| Software holdoff, a Software mode for all channels | the engine has the parts (`st_hold`); not offered: the hardware holdoff works now |
 | Alternate trigger | not built; to be tried on the scope first ([below](#alternate-trigger)) |
 
 ## How a capture becomes a trace
@@ -71,24 +71,45 @@ levels and bands into the FPGA: what a second trigger in software needs is there
 ## Holdoff
 
 **In the code**: `trig_set_holdoff` (0x460ac) keeps the holdoff as a 64-bit number of
-picoseconds. 0xbdbfc turns it into FPGA clocks: the time × the FPGA's clock / 10^12 − 1, written
-to W 0x0a as 32 bits. At 8 ns a step that holds up to 34 s; the menu offers 16 ns to 10 s. The
-same function writes it again whenever phoenix sets the trigger up again (0x4799c). No unit or
-overflow error is in that path. The value is one for all trigger types.
+picoseconds. 0xbdbfc turns it into counts of the FPGA's holdoff clock less one and writes them to
+W 0x0a, 32 bits (phoenix's copy has them at W 0x0a and 0x0b). The clock is the constant that
+0xc32ac returns, 125 MHz. 0xbdbfc multiplies the picoseconds by the clock **as 64-bit integers**
+and only then divides by 10^12: past 2^64 / 125 000 000 ps = **147.6 ms** the product wraps round.
+The menu offers 16 ns to 10 s. The same function writes it again whenever phoenix sets the trigger
+up again (0x4799c). The value is one for all trigger types.
 
-**Reports**: a web search found no report that holdoff does nothing on the DSO2000 series; the
-similar reports were about another maker's scope. So nothing here is taken as a fault before it
-is measured.
+**Measured** (2026-12-18, DSO2D15; CH1 10 MHz, edge trigger on CH1, 50 ns/div; the register read
+back from phoenix's copy at 0x9bffac + 2 × register; captures a second from
+`/tmp/dsomod-align.stats`, which counts the trigger's points of each capture):
 
-**Not measured yet.** A possible reason for holdoff seeming to do nothing (inferred): in Auto
-sweep the FPGA captures without a trigger when none comes for a while, and a holdoff longer
-than that wait cannot show; at short holdoffs the time phoenix needs to read and draw a record
-(tens of ms) is longer than the holdoff anyway.
+| Holdoff | phoenix writes | that is | Normal, captures a second | dsomod writes | Normal, captures a second |
+|---|---|---|---|---|---|
+| 20 ns | 1 | 16 ns | 15.5 to 16.5 | 1 | 17.5 |
+| 1 ms | 124 999 | 1 ms | 8.5 to 8.7 | 124 999 | 8.9 |
+| 50 ms | 6 249 999 | 50 ms | 8.6 | | |
+| 100 ms | 12 499 999 | 100 ms | 7.2 | 12 499 999 | 7.4 |
+| 140 ms | 17 499 999 | 140 ms | 6.9 | | |
+| 150 ms | 303 254 | **2.4 ms** | 8.7 | | |
+| 200 ms | 6 553 254 | **52 ms** | 8.6 | | |
+| 1 s | 14 319 534 | **115 ms** | 6.5 | 124 999 999 | **1.0** |
+| 5 s | 16 257 444 | **130 ms** | 6.6 | 624 999 999 | **0.22** |
 
-**Test** (real scope): captures in 5 s from `/tmp/dsomod-align.stats` (`captures=`; edge trigger,
-fewer than 800 samples on the screen) and W 0x0a from phoenix's copy of the registers
-(0x9bffac + 2 × register). Holdoff 16 ns, 1 ms, 100 ms, 1 s and 5 s; sweep Normal, then Auto;
-1 kHz and 50 MHz. If holdoff works, Normal gives at most 5 / holdoff captures in 5 s.
+The values phoenix wrote are exactly those of the wrapped product (`make test-trig` works them out
+the same way). So the reports that holdoff does nothing are right for any holdoff past 147.6 ms:
+there it is a short one that changes with the setting, not the one set. Below that it works; from
+100 ms on it sets the rate. At 1 ms and 50 ms the rate is lower than at 20 ns but not set by the
+holdoff; phoenix's own cycle, a capture that ends later waiting for its next look (inferred).
+
+**Fix** (dsomod, `ptrig.c`, `thold.h`): 0xbdbfc jumps to dsomod's count, which divides first. It is
+the same as phoenix's below 147.6 ms and right up to 34.36 s (2^32 counts); tested on a PC against a
+long division from 8 ns to 34 s. It acts only when the function's 21 code words and the 125 MHz
+clock are phoenix 20250418's; otherwise, or with `HOLDOFF_FIX=0` in `/etc/dsomod/dsomod.conf`,
+phoenix's own count stays. The hook report says `holdoff`. At its start it writes the holdoff that
+is set once more.
+
+**Auto**: with 1 s (dsomod's count) Auto still made 11.2 frames a second: Auto captures without a
+trigger when none comes for a while, and the holdoff keeps the trigger out. A long holdoff needs
+Normal (measured; that is what Auto is for).
 
 A holdoff in software cannot make the FPGA wait: it can only leave frames off the screen, and the
 trigger is still the first edge after each arm. That is a limit on the refresh, not a holdoff of
@@ -129,9 +150,10 @@ real".
 For two signals that are not in step (for example CH1 10 MHz and CH2 7 MHz) the hardware holds the
 source still. The other channel is placed in software, from the same capture:
 
-- where the trigger is: the screen's centre less the horizontal position, in the record (the
-  record is centred on the horizontal position, as for the record bar,
-  [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md#status-bar-layout-and-the-record-bar));
+- where the trigger is: the source's crossing next to the trigger's 8 samples (R 0x00), which are in
+  the source's record; when they are not (Auto without a trigger, a position past the screen) the
+  screen's centre less the horizontal position; a place off the screen: the screen's centre (see
+  [where the trigger is](#where-the-trigger-is-in-the-record));
 - in each frame that channel's samples are searched for its own crossing (`strig.h`): the level and
   band phoenix has in the FPGA for that channel (W 0x13 / 0x15), the slope set, the middle of the
   signal when that level misses it, a band of at least 6 times its noise, nearest to the trigger,
@@ -147,10 +169,41 @@ source still. The other channel is placed in software, from the same capture:
 The records in the memory are not changed: Segments, saved records, the web page and SCPI have them
 as captured. The source channel is drawn as before.
 
+Which record is whose: phoenix draws the trigger's 8 samples first and then the channels that are
+on, CH1 first; dsomod counts them from there and from the frame's end, and past the last channel
+the count goes round (a capture drawn again while Normal waits or the scope is stopped has no end
+that dsomod sees). Not by the time between them: on a DSO2D15 phoenix's thread waited more than
+15 ms between the two channels about once in 600 frames. A record that holds the trigger's 8 samples
+next to the trigger is the source's and is never moved, whatever the count says (on a DSO2D15 they
+were in the source's record in each of 120 captures and in none of the other channel's). Not the
+other way round: in a frame that Auto makes without a trigger they are the last trigger's, in
+neither record; and with Average or High Res the records are not one capture's samples.
+
+### Where the trigger is in the record
+
+Measured on the DSO2D15 at 50 ns/div (500 MSa/s, points between the samples): the record has 4064
+samples, the screen shows 224 to 640 of them at every horizontal position, and the trigger is at 432
+less the position. When the position is not a multiple of 8 ns the trigger is 1 to 3 samples
+further (the position's part of 8 ns: 2 ns 1 sample, 6 ns 3, 100 ns 2, 200 ns 0, −150 ns −3, steady
+in every capture); phoenix's marker and its drawing of the source show it there. Past about ±420 ns
+(the trigger off the screen) phoenix moves the FPGA's start instead: the window stays, and the
+trigger's samples are not in the record at all. The other channel's crossing is placed at the
+source's in the same capture, so it follows all of these; off the screen, at the screen's centre.
+
 **Measurements.** Those of one channel use its window as before. The delays between the channels
-(FRR, FFF, FRF, FFR and the four to the last edge) are worked out from the traces; where a trace was
-drawn from another place, the delay is put right by exactly that move, so they still give the real
-time between the channels. With Average there is no single move, and they say `*****`.
+(FRR, FFF, FRF, FFR and the four to the last edge) are worked out from the traces. Where a trace was
+drawn from another place, its edges are put back by exactly that move (`mx_move` in `mexact.h`): of
+a steady wave the first edge within a period of the screen's start and the last within a period of
+its end. phoenix's rule (first edge to first edge; for one frequency the nearest) then picks the edge
+it would pick on the trace as captured, so they give the real time between the channels and the same
+reading as Hardware. With Average there is no single move, and they say `*****`.
+
+Measured (CH1 10 MHz, CH2 7 MHz, 30 readings each, 50 ns/div): FRR −58.8 to +56.5 ns with Hardware,
+−58.9 to +56.4 with Independent; FFF −22.9 to +91.7 and −23.0 to +91.9. Adding the move to the delay
+instead (the first build) gave the right time but another edge: −30 to +85. Simulated (`make
+test-meas`, 3000 readings of moved traces): all as on the trace as captured, apart from 26 that are a
+whole period from it, where an edge is at the screen's border and the scan's hysteresis counts it on
+one trace and not on the other; Hardware's own reading jumps there from frame to frame too.
 
 **It is not used** with peak detect (its points are pairs), with zoom (on the screen), with another
 trigger type than Edge, a source other than CH1 or CH2, or while phoenix runs a task of its own
@@ -158,11 +211,15 @@ trigger type than Edge, a source other than CH1 or CH2, or while phoenix runs a 
 
 **Checks it makes of itself**, every 5 s in `/tmp/dsomod-align.stats`: `align=`, `moved=` (frames
 moved), `off=` (a move that would have run past the record's end: drawn as captured), `none=` (no
-crossing), `view=` (moved on the screen, not found), `avg_moved=`, `order=` (frames whose channels
-were not the ones expected: should stay 0), and `geo=` / `vgeo=`: mean, rms and largest distance, in
-1/400 sample, from where the source's own crossing should be to where it is. Near 0 means the trigger
-is where it was thought to be; a steady offset would mean the record's geometry is different, and
-the other channel would stand still but away from the trigger's marker.
+crossing), `view=` (moved on the screen, not found), `avg_moved=`, `veto=` (records the count took
+for the other channel's that held the trigger's 8 samples, so were the source's and stayed where
+they were: should stay 0), `trig=` (the source's 8 samples found in its record, not found: the
+second counts in Auto without a trigger and past the screen), `avg_trig=` (the same in Average's
+records, then the place and the records' length), `rec=` (the other channel's last: the screen's
+first and last sample in the record, its length, where it was placed), and `geo=` / `vgeo=`: mean,
+rms and largest distance, in 1/400 sample, from where the screen's geometry puts the trigger to where
+its samples are (`geo=`), or the source's crossing on the screen (`vgeo=`). `geo=` measured 0, ±400,
+±800 or ±1200 with rms 0: the position's part of 8 ns above.
 
 **Limits.**
 
@@ -174,6 +231,9 @@ the other channel would stand still but away from the trigger's marker.
   sample divided by the steepness; on a slow edge by less, because a straight line through up to 64
   samples places it.
 - Nothing on the screen shows the mode after the message, apart from the Align item in Trigger → Edge.
+- With one frequency the delays use the nearest edge, as before; when the two channels' rule changes
+  between "one frequency" and "two" with the number of edges on the screen, a reading may differ by a
+  period from Hardware's, as Hardware's differs from frame to frame there.
 
 **PC test** (`make test-trig`, simulated; CH1 the source, CH2 at any phase; noise 0.7 codes rms
 unless said; how far CH2's crossing moves from capture to capture):
@@ -194,6 +254,33 @@ unless said; how far CH2's crossing moves from capture to capture):
 "In codes" is the movement times the steepness of the edge: what the noise alone makes is about
 the noise itself (0.76 codes here). A slow 70 Hz sine of 35 codes is 0.15 codes a sample steep, so
 0.48 codes is 3 samples; at 100 kSa/s that is 30 µs, 0.2 % of its period.
+
+### On the real scope
+
+2026-12-18, the owner's DSO2D15, CH1 10 MHz and CH2 7 MHz from a Si5351 (square waves with ringing),
+trigger CH1 rising at 0 V, Auto, 500 MSa/s. Where the rising edge crosses a row of the screen, from
+screenshots (1 px is 1 ns at 50 ns/div), spread over the shots:
+
+| Setting | shots | CH2, Independent | CH2, Hardware | CH1 (source), Independent / Hardware |
+|---|---|---|---|---|
+| 50 ns/div, position 0 | 12 / 12 | sd 0.09 px | sd 32.6 px | sd 0.27 / 0.14 px |
+| the same, final build | 8 / 8 | sd 0.12 px | sd 29.5 px | sd 0.21 / 0.57 px |
+| positions 6 ns, −50, 100, 200, −150 ns | 4 each | sd 0.05 to 0.13 px, 1.85 to 2.0 px from the marker at every position | | 2.4 to 3.3 px before the marker |
+| 200 ns/div (points every so many samples) | 6 | sd 0.02 to 0.04 px | | |
+| 1 µs/div | 6 | sd 0.05 to 0.06 px | | |
+| Average 16, positions 0 and −150 ns | 4 each | sd 0.00 and 0.10 px, 1.95 px from the marker | | sd 0.42 px |
+| Normal, holdoff 1 s | 4 | 400.84 to 401.11 px | | |
+| Single (stopped, drawn again) | 3 | the same picture | | |
+
+The source's own spread is phoenix's drawing of its ringing at the sample phase of each capture: the
+same in both modes at other rows (sd 2.3 and 2.2 px at a row on the overshoot). `moved=` counted
+every frame, `off=0`, `none=0`, `veto=0`; `trig=` found the trigger's samples in every capture with the
+trigger on the screen, also while Normal waited and when stopped. At 1 µs/div the source's crossing
+on the screen spread by 4.5 points rms (`vgeo=`): 10 MHz has 6.7 points a period there; at 10 µs/div
+(25 MSa/s) 10 MHz is beyond what the samples can show.
+
+Before the changes of this test the other channel was placed at the screen's geometry (up to 3
+samples from the real trigger, 6 px at −150 ns) and not at all past ±2 µs (`off=`).
 
 ## Alternate trigger
 
@@ -253,7 +340,9 @@ samples, the line where they are every so many samples.
 
 phoenix averages the records of each channel (0x3d9b8); dsomod moves each record by the trigger's
 fraction first. With the independent trigger the other channel's records are moved to its own
-crossing before they are averaged. Beyond the record's ends the moved record repeats its end
+crossing next to the trigger before they are averaged; where the trigger is comes from the source's 8
+samples in its record (measured at 50 ns/div: the averaged records are the first 864 samples, the
+trigger at 432 less the position, the same place as in the drawing). Beyond the record's ends the moved record repeats its end
 sample; that part is outside the screen as long as the record is longer than the screen. A record
 without a crossing is averaged as captured. Persistence draws each frame as placed. Peak detect is
 left as captured.
@@ -273,16 +362,14 @@ square, triangle and pulse at non-integer numbers of samples a period; small and
 glitches; both slopes and Either; the place between the samples against the known one; two
 channels at frequencies in step, at whole multiples, not in step and with a phase between them.
 
-On the real scope (to do, with the owner's sources):
+On the real scope, done 2026-12-18 ([results](#on-the-real-scope), [holdoff](#holdoff)): CH1 10 MHz
+and CH2 7 MHz at 50 ns/div, 200 ns/div and 1 µs/div; horizontal positions from −4 µs to +4 µs;
+Average 16; FRR and FFF in both modes; holdoff 20 ns to 5 s in Normal and Auto; Normal, Auto and
+Single with Independent.
 
-1. Align Independent, CH1 10 MHz and CH2 7 MHz (Si5351), 50 ns/div and 10 ns/div: both traces
-   still; `geo=` near 0, `order=0`, `off=` and `none=` small.
-2. CH1 10 kHz (the scope's generator) and CH2 13 kHz, 50 µs/div (no points between the samples):
-   `view=` counts, `vgeo=` near 0.
-3. One signal on both channels, Independent: the same picture as Hardware; FRR the same.
-4. Average 16 with 10 MHz / 7 MHz: CH2 keeps its height.
-5. Small and noisy signals; time bases from 10 ns/div to 1 ms/div; Auto, Normal and Single with
-   Align Hardware and Independent.
-6. Holdoff 16 ns, 1 ms, 100 ms, 1 s and 5 s, Normal and Auto ([above](#holdoff)).
+Still to do on the real scope:
 
-Results go into this page.
+1. 10 ns/div; CH1 10 kHz (the scope's generator) and CH2 13 kHz at 50 µs/div.
+2. One signal on both channels, Independent: the same picture as Hardware; FRR the same.
+3. Small and noisy signals; sine, triangle and pulse (the Si5351 gives square waves only).
+4. The half-period jump with a sine (records from `/api/wave`).

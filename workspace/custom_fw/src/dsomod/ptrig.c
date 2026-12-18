@@ -83,11 +83,13 @@
 #include <sys/mman.h>
 #include <sys/syscall.h>
 #include "tlevel.h"
+#include "thold.h"
 
 #define HIDDEN __attribute__((visibility("hidden")))
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 void phook_report_at(const char *name, const char *state, const char *pre, uint32_t at, const char *post) HIDDEN;
+int phook_conf_is(const char *line) HIDDEN;
 
 #define TRIG_CONF   "/etc/dsomod/trigger.conf"
 
@@ -627,12 +629,64 @@ static void level_start(void)
     phook_report("trig_level", "on", "0xbe6fc jumps to dsomod's band; Auto Level in the 200 ms timer");
 }
 
+/* ---- the holdoff. phoenix writes its count to the FPGA (W 0x0a: 125 MHz counts, less one)
+ * from picoseconds times the clock in 64-bit integers; past 147.6 ms that wraps round, and 1 s
+ * became 115 ms, 5 s 130 ms (read back on a DSO2D15: docs/TRIGGER_ENGINE.md#holdoff). Its
+ * function jumps to one that divides first (thold.h); HOLDOFF_FIX=0 in dsomod.conf leaves it */
+#define F_HOLDOFF   0xbdbfcu    /* int (int64_t ps): W 0x0a; replaced */
+#define F_CLOCK     0xc32acu    /* unsigned (int): the holdoff's clock, Hz */
+#define F_WRITE32   0xbf6f8u    /* int (int reg, uint32_t value): fpga_write_reg32 */
+#define G_HOLDOFF   0x98ce30u   /* int64_t: the holdoff set, ps */
+static const uint32_t HCODE[21] = {     /* 0xbdbfc as phoenix 20250418 has it */
+    0xe92d4070, 0xe1a05000, 0xe3a00000, 0xe1a04001, 0xeb0015a6, 0xe0832590, 0xe0213490, 0xe1a00002,
+    0xeb001b1a, 0xe3a024a2, 0xe59f3024, 0xeb001bcf, 0xe3a02000, 0xe59f301c, 0xeb001a45, 0xeb001cbc,
+    0xe1a01000, 0xe3a0000a, 0xeb0006ab, 0xe3a00000, 0xe8bd8070 };
+
+static int holdoff_write(int64_t ps)
+{
+    uint32_t clock = ((uint32_t (*)(int))F_CLOCK)(0);
+    ((int (*)(int, uint32_t))F_WRITE32)(10, st_hold_count(ps, clock));
+    return 0;
+}
+
+static void holdoff_start(void)
+{
+    if (phook_conf_is("HOLDOFF_FIX=0")) {
+        phook_report("holdoff", "stock", "HOLDOFF_FIX=0: phoenix's count, wrong past 147.6 ms");
+        return;
+    }
+    for (int i = 0; i < 21; i++)
+        if (((const volatile uint32_t *)(uintptr_t)F_HOLDOFF)[i] != HCODE[i]) {
+            phook_report_at("holdoff", "stock", "code word at ", F_HOLDOFF + 4u * (unsigned)i, " differs: phoenix's own count");
+            return;
+        }
+    if (((uint32_t (*)(int))F_CLOCK)(0) != 125000000u) {
+        phook_report("holdoff", "stock", "the holdoff's clock is not 125 MHz: phoenix's own count");
+        return;
+    }
+    uintptr_t pg = F_HOLDOFF & ~0xfffu;
+    if (syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC)) {
+        phook_report("holdoff", "stock", "no write access to the code page");
+        return;
+    }
+    volatile uint32_t *f = (volatile uint32_t *)F_HOLDOFF;
+    f[1] = (uint32_t)(uintptr_t)holdoff_write;
+    f[0] = 0xe51ff004;                              /* ldr pc, [pc, #-4] */
+    syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_EXEC);
+    syscall(0x0f0002, F_HOLDOFF, F_HOLDOFF + 8, 0); /* __ARM_NR_cacheflush */
+    int64_t ps;
+    memcpy(&ps, (const void *)(uintptr_t)G_HOLDOFF, 8);
+    holdoff_write(ps);                              /* the one set now, put right */
+    phook_report("holdoff", "on", "0xbdbfc jumps to dsomod's count: right up to 34 s");
+}
+
 /* called by phook.c from the GUI thread once phoenix draws */
 HIDDEN void ptrig_start(void)
 {
     static int started;
     if (started) return;
     started = 1;
+    holdoff_start();
     for (size_t i = 0; i < sizeof CHECK / sizeof CHECK[0]; i++)
         if (*(const volatile uint32_t *)(uintptr_t)CHECK[i].at != CHECK[i].word) {
             phook_report_at("trig_vdiv", "stock", "code word at ", CHECK[i].at, " differs: phoenix's own V/div steps");

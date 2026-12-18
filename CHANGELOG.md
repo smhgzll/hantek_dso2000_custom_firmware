@@ -1,19 +1,28 @@
 # Changelog
 
-## Next (in work, not tried on a scope yet)
+## Next (in work)
+
+### Fixed
+
+* **Holdoff past 147.6 ms.** phoenix works out the FPGA's count as picoseconds times 125 MHz in 64-bit integers, which wraps
+  round there: 1 s became 115 ms and 5 s 130 ms (read back from the scope), so a long holdoff did nothing useful. dsomod
+  writes the right count, up to 34 s; on a DSO2D15 1 s gave 1.0 captures a second and 5 s 0.22 in Normal (6.5 before).
+  `HOLDOFF_FIX=0` in `dsomod.conf` leaves phoenix's own ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md#holdoff)).
 
 ### Added
 
 * **Trigger → Edge → Align Independent.** Two signals that are not in step both stand still: the channel that is not the
   trigger's source is drawn from its own edge next to the trigger, found in software between the samples, with its own level
   (or its middle), the slope set and a band from its noise. With **Average** each of its records is moved to its own edge
-  first. The samples themselves are not changed, and the delays between the channels are put right by the move (with Average
-  they have no value). The time between the channels on the screen is not real in this mode; Hardware, the default, is
-  phoenix's way ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md)).
+  first. The samples themselves are not changed, and the delays between the channels are worked out from the edges put back
+  where they were captured, so they read as with Hardware (with Average they have no value). The time between the channels on
+  the screen is not real in this mode; Hardware, the default, is phoenix's way. On a DSO2D15 with 10 MHz on CH1 and 7 MHz on
+  CH2 the second's edge stood within 0.1 px from shot to shot, against 29 px with Hardware, also with Average, Normal, Single,
+  other horizontal positions and slower time bases ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md)).
 * **A trigger in software** (`strig.h`) for it: rising, falling or either edge, hysteresis, a band from the noise, glitch
   rejection, slow edges placed by a straight line through up to 64 samples, the place between the samples by a line or a sinc,
   a level that misses the signal moved to its middle. Tested on made-up records (`make test-trig`).
-* An analysis of the trigger path and of holdoff, and the tests still to be done on a scope
+* An analysis of the trigger path and of holdoff, with the measurements on a DSO2D15 and the tests still to be done
   ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md)).
 
 ## 0.12.1 (not released yet)

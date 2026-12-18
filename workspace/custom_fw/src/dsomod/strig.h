@@ -29,6 +29,7 @@
 #define STRIG_H
 #include <stdint.h>
 #include "palign.h"
+#include "thold.h"
 
 enum { ST_RISE, ST_FALL, ST_EITHER };          /* phoenix's numbers (0x98cbec) */
 

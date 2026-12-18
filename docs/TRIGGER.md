@@ -35,7 +35,9 @@ menu, in SCPI and in the FPGA's type register (write register 0x2f, low byte).
 Settings shared by all types:
 
 - **Sweep:** Auto or Normal (Single is a Normal capture that then stops).
-- **Holdoff:** 16 ns to 10 s, in steps of 8 ns (the FPGA counts a 125 MHz clock).
+- **Holdoff:** 16 ns to 10 s, in steps of 8 ns (the FPGA counts a 125 MHz clock). phoenix's count
+  wraps round past 147.6 ms (1 s became 115 ms, measured); dsomod writes the right one
+  ([TRIGGER_ENGINE.md](TRIGGER_ENGINE.md#holdoff)).
 - **Levels:** CH1 and CH2 only. The external input and Line have no level; the external input
   is most likely a 3.3 V logic input (inferred).
 - **Hysteresis:** phoenix chooses it from the volts per division when the level is set,
@@ -171,7 +173,9 @@ emulator's results: [On V/div (dsomod)](#on-vdiv-dsomod) below.
 **Hardware** (the default) draws both channels as the trigger captured them. **Independent** draws
 the channel that is not the source from its own edge next to the trigger, so that two signals that
 are not in step both stand still; the time between the channels on the screen is then not real.
-`dsomod trig align hardware|independent`. How, what it checks of itself and its limits:
+`dsomod trig align hardware|independent`. On a DSO2D15 with 10 MHz and 7 MHz the other channel's
+edge stood within 0.1 px from shot to shot (29 px with Hardware). How, what it checks of itself,
+measurements and its limits:
 [TRIGGER_ENGINE.md](TRIGGER_ENGINE.md#independent-trigger-software-for-each-channel).
 
 ## Stability: the band, Auto Set and jitter (research)
