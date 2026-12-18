@@ -26,7 +26,7 @@
 ### Added
 
 * **Display theme Amber Phosphor** (`amber-phosphor`, Display → Theme → Amber/Green): an old bench scope on graphite,
-  CH1 red-orange amber, CH2 phosphor green, a classic graticule with ticks and glowing traces
+  CH1 orange amber, CH2 phosphor green, a classic graticule with ticks and soft solid 2 px traces
   ([docs/THEME_SPECIFICATION.md](docs/THEME_SPECIFICATION.md)).
 * **Trigger → Edge → Align Independent.** Two signals that are not in step both stand still: the channel that is not the
   trigger's source is drawn from its own edge next to the trigger, found in software between the samples, with its own level
