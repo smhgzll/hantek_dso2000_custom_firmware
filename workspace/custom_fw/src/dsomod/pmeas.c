@@ -768,13 +768,15 @@ HIDDEN void psmooth_frame(char *frame, double rate, double points, int sum);   /
  * compares, and an inverted channel's codes are not the FPGA's. Nor when the counter has a clock that the
  * frames have fewer than 8 points a period of: they show something folded (the Si5351's 10 MHz at 20 us/div
  * asked for 20 codes, and its captures went either way). Also the frames' own frequency (mexact.h: one
- * period of a steady wave; 0 = not known), for the counter, which counts with the same band */
+ * period of a steady wave; 0 = not known), for the counter, which counts with the same band. The other
+ * channel the same way (with Auto, for its counter: counters() below), at its counter's level, on both
+ * slopes */
 #define P_TRIGSRC  0x98cbd8u           /* u16: the edge's source */
 #define P_LEVEL    0x98cbdcu           /* + 4 src: int, the edge level code */
 #define P_SLOPE    0x98cbecu           /* u16: 0 rising, 1 falling, 2 either */
 #define P_ACQ      0x98d154u           /* int: 0 normal, 1 average, 2 peak detect, 3 high resolution */
-static struct { volatile int ch, need[2], fast[2]; volatile double hz[2]; int most, frames, fasts, waves; double sum; } g_noise =
-    { -1, { -1, -1 }, { 0, 0 }, { 0, 0 }, 0, 0, 0, 0, 0 };
+static struct { volatile int ch, need[2], fast[2]; volatile double hz[2]; int most[2], frames[2], fasts[2], waves[2]; double sum[2]; } g_noise =
+    { -1, { -1, -1 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } };
 HIDDEN void pmeas_noise_watch(int ch) { g_noise.ch = ch; }
 HIDDEN int pmeas_noise(int ch) { return ch == 0 || ch == 1 ? g_noise.need[ch] : -1; }
 HIDDEN double pmeas_noise_hz(int ch) { return ch == 0 || ch == 1 ? g_noise.hz[ch] : 0; }
@@ -784,33 +786,39 @@ HIDDEN int pmeas_counter_sure(int ch) { return (ch == 0 || ch == 1) && g_in[ch].
 
 static void noise_frame(int ch, const int16_t *s, int n)
 {
-    int slope = *(volatile uint16_t *)P_SLOPE, acq = *(volatile int *)P_ACQ;
-    if (ch != g_noise.ch || *(volatile int *)P_TRIGTYPE != 0 || *(volatile uint16_t *)P_TRIGSRC != ch || slope > 1 ||
-        (acq != 0 && acq != 2) || *(volatile uint8_t *)(P_CH + 32u * (unsigned)ch + P_INVERT) || *(volatile int *)P_READMODE ||
-        !(g_points > 0)) return;
-    if (g_in[ch].sure && g_in[ch].last > g_points / 8) { g_noise.fasts++; return; }
-    int b = tl_back(s, n, *(volatile int *)(P_LEVEL + 4u * (unsigned)ch), slope == 1, g_sum, NULL);
+    int slope = *(volatile uint16_t *)P_SLOPE, acq = *(volatile int *)P_ACQ, src = g_noise.ch;
+    if (src < 0 || ch < 0 || ch > 1 || *(volatile int *)P_TRIGTYPE != 0 || *(volatile uint16_t *)P_TRIGSRC != src ||
+        (ch == src && slope > 1) || (acq != 0 && acq != 2) || *(volatile uint8_t *)(P_CH + 32u * (unsigned)ch + P_INVERT) ||
+        *(volatile int *)P_READMODE || !(g_points > 0)) return;
+    if (g_in[ch].sure && g_in[ch].last > g_points / 8) { g_noise.fasts[ch]++; return; }
+    int b;
+    if (ch == src) b = tl_back(s, n, *(volatile int *)(P_LEVEL + 4u * (unsigned)ch), slope == 1, g_sum, NULL);
+    else {
+        int level = (((const volatile uint16_t *)(uintptr_t)P_REGS)[0x13 + 2 * ch] >> 8) - 128, f = tl_back(s, n, level, 1, g_sum, NULL);
+        b = tl_back(s, n, level, 0, g_sum, NULL);
+        if (f > b) b = f;
+    }
     if (b < 0) return;
-    if (b > g_noise.most) g_noise.most = b;
-    g_noise.frames++;
+    if (b > g_noise.most[ch]) g_noise.most[ch] = b;
+    g_noise.frames[ch]++;
     if (g_sum) return;
     mx_t m;
     int lo, hi;
     range(s, n, &lo, &hi);
     wave(s, n, lo, hi, &m);
-    if (m.steady && m.period > 0) g_noise.sum += g_points / m.period, g_noise.waves++;
+    if (m.steady && m.period > 0) g_noise.sum[ch] += g_points / m.period, g_noise.waves[ch]++;
 }
 
 static void noise_second(void)
 {
     for (int i = 0; i < 2; i++) {
-        int mine = i == g_noise.ch;
-        g_noise.need[i] = mine && g_noise.frames ? g_noise.most : -1;
-        g_noise.hz[i] = mine && g_noise.waves ? g_noise.sum / g_noise.waves : 0;
-        g_noise.fast[i] = mine && g_noise.fasts > 0;
+        int on = g_noise.ch >= 0;
+        g_noise.need[i] = on && g_noise.frames[i] ? g_noise.most[i] : -1;
+        g_noise.hz[i] = on && g_noise.waves[i] ? g_noise.sum[i] / g_noise.waves[i] : 0;
+        g_noise.fast[i] = on && g_noise.fasts[i] > 0;
+        g_noise.most[i] = g_noise.frames[i] = g_noise.fasts[i] = g_noise.waves[i] = 0;
+        g_noise.sum[i] = 0;
     }
-    g_noise.most = g_noise.frames = g_noise.fasts = g_noise.waves = 0;
-    g_noise.sum = 0;
 }
 
 static int limit(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
@@ -848,7 +856,7 @@ static void count(char *p)
         if (!g_in[i].s) continue;
         g_in[i].n = n;
         palign_slope(i, g_in[i].s, n, g_points);
-        if (i == g_noise.ch) noise_frame(i, g_in[i].s, n);
+        noise_frame(i, g_in[i].s, n);
         int lo, hi;
         range(g_in[i].s, n, &lo, &hi);
         envelope(i, lo, hi);
@@ -1053,6 +1061,7 @@ static void set_reg(int r, int v) { ((int (*)(int, int))P_WRITE)(r, v); }
 static void counters(void)
 {
     static struct { int held, was[2], set[2]; } c[2];
+    static tl_count_t A[2];                     /* Auto sensitivity: its band from the noise (tlevel.h) */
     int type = *(volatile int *)P_TRIGTYPE, one = type >= 0 && type <= 8 && (0x1bb >> type & 1);
     if (!g_note_ok || *(volatile int *)P_TASK || *(volatile uint8_t *)P_AUTORANGE) return;
     if (!(*(volatile uint16_t *)P_GATE | *(volatile uint16_t *)(P_GATE + 2))) ((int (*)(uint32_t, int))P_SET_GATE)(1000, 0);
@@ -1065,13 +1074,28 @@ static void counters(void)
             set_reg(r + 1, c[i].was[1]);
             c[i].held = 0;
         }
-        if (!one || i == source || !*(volatile uint8_t *)(P_CH + 32u * (unsigned)i) || pp < 10) continue;
+        if (!one || i == source || !*(volatile uint8_t *)(P_CH + 32u * (unsigned)i) || pp < 10) { A[i].h = 0; continue; }
         int level = reg(r) >> 8, h = level - (reg(r) & 255), l = limit((lo + hi) / 2);
-        int most = tl_fast(level - lo < hi - level ? level - lo : hi - level, pmeas_count(i));
-        if (level > lo + pp / 3 && level < hi - pp / 3 && h > 1 && h <= (pp < 15 ? 5 : pp / 3) && h <= most + 1) continue;
+        int most = tl_fast(level - lo < hi - level ? level - lo : hi - level, pmeas_count(i)), want = 0;
+        if (g_noise.ch >= 0 && g_noise.ch == source) {
+            /* Auto: past the noise on its edges, as the source's (ptrig.c), at most 0.8 of half its height */
+            int base = pp / 5 < 4 ? 4 : pp / 5 > 15 ? 15 : pp / 5, fast = tl_fast(pp / 2, pmeas_count(i)), cap = pp / 2 * TL_PART / 10;
+            double hz = g_noise.hz[i];
+            if (cap > 60) cap = 60;
+            if (cap > fast) cap = fast;
+            if (base > fast) base = fast;
+            want = tl_count(&A[i], *(volatile uint16_t *)(P_CH + 32u * (unsigned)i + P_VDIV), base, cap, g_noise.need[i],
+                            hz > 0 && g_in[i].last > 1.02 * hz + 2 && !g_in[i].sure);
+            if (level > lo + pp / 3 && level < hi - pp / 3 && h == want) continue;
+        } else {
+            int ours = A[i].h && h == A[i].h;       /* Auto's, still in: the band without it again */
+            A[i].h = 0;
+            if (!ours && level > lo + pp / 3 && level < hi - pp / 3 && h > 1 && h <= (pp < 15 ? 5 : pp / 3) && h <= most + 1) continue;
+        }
         h = pp / 5 < 4 ? 4 : pp / 5 > 15 ? 15 : pp / 5;
         most = tl_fast(pp / 2, pmeas_count(i));
         if (h > most) h = most;
+        if (want) h = want;
         if (!c[i].held) c[i].was[0] = reg(r), c[i].was[1] = reg(r + 1);
         c[i].set[0] = limit(l - h) | l << 8;
         c[i].set[1] = l | limit(l + h) << 8;

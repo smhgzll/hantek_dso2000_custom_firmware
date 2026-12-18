@@ -624,6 +624,15 @@ Not for a source whose counter is more than 1/8 of the points on the screen a se
 folded and shows nothing about the edge: the rule for fast signals above applies), for Either, an
 inverted channel, Roll and Single.
 
+**The other channel's counter.** The channel that is not the source has a level and a band of its
+own in the FPGA, which only its counter uses (FREQ, `:MEASure:CHANnel<n>:FREQ?`); dsomod puts that
+level at the middle of its wave and the band at a fifth of its height, 4 to 15 codes
+([MEASUREMENTS.md](MEASUREMENTS.md#what-was-wrong-on-a-real-scope)). With Auto that band also goes past the noise on its edges (both
+slopes, from its frames), and half as wide again, kept for the V/div, after a second in which the
+counter said more than the frames' own frequency; at most 0.8 of half its height and 60 codes; narrower
+after 10 s that asked for 4 codes less (`tl_count` in `tlevel.h`). Nothing triggers on it, so this
+changes only what its counter counts. Back to Normal, it gets its band without Auto again.
+
 Measured on the real scope (2026-12-18, DSO2D15): CH2, the scope's generator at 500 mV/div with ±0.3 V
 of a 10 MHz square from CH1 on it, trigger CH2, Rising, 0 V:
 
@@ -634,6 +643,9 @@ of a 10 MHz square from CH1 on it, trigger CH2, Rising, 0 V:
 | 100 kHz sine, 2 µs/div, Normal sweep | | 33 codes, none off, FREQ 100 kHz |
 | 7 MHz sine, 50 ns/div | | phoenix's band, all on the rising slope, FREQ 7.000 MHz |
 | CH1's 10 MHz square at 1 µs/div, 20 µs/div, 50 ns/div | | phoenix's band |
+
+| CH2's counter, CH2 not the source (1 kHz, 3 Vpp, 200 µs/div, trigger CH1) | 495 to 522 kHz with 15 codes | 33 to 37 codes in about 10 s, then 1000 to 1005 Hz; 3 s back from Normal |
+| the same, CH2 at 7 MHz (50 ns/div) and 100 kHz (2 µs/div) | | 7.000 MHz and 100 kHz each second |
 
 On made-up records ([TRIGGER_ENGINE.md](TRIGGER_ENGINE.md#sensitivity-auto)) a 75-code sine with
 steps of 15 codes on it asked for 30 to 33 codes and got 47 to 51: none of 40 triggers off, against

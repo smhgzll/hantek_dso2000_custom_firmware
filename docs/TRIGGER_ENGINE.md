@@ -199,10 +199,22 @@ CH1's 10 MHz square on it, trigger CH2, Rising, 0 V, Align Hardware):
 | CH1's 10 MHz square as the source at 1 µs/div | | asked for 0: phoenix's band |
 | the same at 20 µs/div and 50 ns/div | | folded or fast: not looked at |
 
-Found on the way, not changed: a slow sine on the channel that is **not** the source counted
-66 to 138 kHz at a fast time base: its counter compares with phoenix's band, which Auto widens only
-for the source. With 10 MHz on CH1 at 200 µs/div, the note "Not the real wave" was on 3 of 4
-screenshots: it is right, but it comes and goes.
+The channel that is **not** the source: its counter compares with a band of its own, which only
+the counter uses. A slow sine there counted 66 to 138 kHz at a fast time base and 495 to 522 kHz at
+200 µs/div (`:MEASure:CHANnel2:FREQ?`; the box and `ITEM? FREQuency`, which do not trust such a
+counter, said 998 Hz). Since 2026-12-18 Auto widens that band too (`tl_count`): on the DSO2D15 33 to
+37 codes in about 10 s, then 1000 to 1005 Hz each second; 7 MHz and 100 kHz on CH2 kept counting
+right. Simulated, the same sines as above as the other channel (10 periods a second):
+
+| Signal | from the frames | counter, with 15 codes | band | counter after |
+|---|---|---|---|---|
+| 75 codes, steps of 15 in step with the frames | 4 | 2176 | 15 → 22 → 33 | 10 |
+| 75 codes, slower steps of 15 | 32 | 156 | 15 → 50 | 10 |
+| 22 codes, steps of 15 in step | 5 | 8580 (band 14) | 14 → 21 → 29 (its most) | 178 |
+| 75 codes, clean | 2 | 10 | 15 | 10 |
+
+With 10 MHz on CH1 at 200 µs/div, the note "Not the real wave" was on 3 of 4 screenshots: it is
+right, but it comes and goes.
 
 ## Independent trigger (software, for each channel)
 

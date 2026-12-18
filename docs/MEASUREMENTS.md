@@ -107,7 +107,10 @@ Limits:
   not used.
 * A counter counts where the signal crosses a level: the trigger level for the trigger's source, and the
   middle of the wave for the other channel. With the trigger level outside the signal the
-  source's counter stands at 0, and FREQ is the wave's, right or not.
+  source's counter stands at 0, and FREQ is the wave's, right or not. Noise or another signal on a slow
+  edge makes a counter count too much (a 1 kHz sine with ±0.3 V on it: 495 to 522 kHz); the box then
+  shows the wave's frequency, but `:MEASure:CHANnel<n>:FREQ?` reads the counter. Trigger → Sensitivity
+  → Auto widens both counters' bands past that noise ([TRIGGER.md](TRIGGER.md#auto)).
 
 ### What was wrong on a real scope
 

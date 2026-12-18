@@ -209,6 +209,39 @@ static inline int tl_noisy(tl_noise_t *w, int table, int h, int key, int level, 
     return want;
 }
 
+/* Auto sensitivity for the counter of the channel that is not the trigger's source (pmeas.c, once a
+ * second). It counts the crossings of its own level and band, and nothing triggers on them: there is no
+ * capture to tell a wrong edge by, only the frames and the counter itself. A 1 kHz sine of 3 Vpp with
+ * ±0.3 V of a 10 MHz square on it, 15 codes each way at 500 mV/div, counted 509 kHz with the 15 codes it
+ * had (real scope). base: the band it has without Auto (pmeas.c: a fifth of the height, 4 to 15); most:
+ * the most it may have; need: what the frames of the last second asked for (tl_back), -1 not known;
+ * counting: the counter said more than the frames' own frequency. Wider at once: to 1.5 times need and
+ * 2 codes, or by half (4 codes at least) after a second of counting, which it keeps for that V/div step
+ * (key); narrower after 10 s that asked for 4 codes less. For 2 s after a change the counter starts again
+ * (writing the band clears it) and is not looked at. Returns the band */
+typedef struct { int key, h, learn, down, settle; } tl_count_t;
+static inline int tl_count(tl_count_t *w, int key, int base, int most, int need, int counting)
+{
+    if (key != w->key) *w = (tl_count_t){ .key = key, .settle = 2 };
+    if (most < base) most = base;
+    int cur = w->h ? w->h : base;
+    if (w->settle > 0) { w->settle--; counting = 0; }
+    if (counting) {
+        int b = cur + cur / 2 > cur + 4 ? cur + cur / 2 : cur + 4;
+        if (b > w->learn) w->learn = b;
+    }
+    int want = need >= 0 ? need + need / 2 + 2 : 0;
+    if (want < w->learn) want = w->learn;
+    if (want < base) want = base;
+    if (want > most) want = most;
+    if (want > cur || cur > most) w->down = 0;
+    else if (want < cur - 3) { if (++w->down < 10) want = cur; else w->down = 0; }
+    else { w->down = 0; want = cur; }
+    if (want != cur) w->settle = 2;
+    w->h = want;
+    return want;
+}
+
 /* the middle of the signal, if an edge there could fire; else NO_LEVEL */
 #define NO_LEVEL 1000
 #define LEVEL_LIMIT 100                 /* the marker's range, 4 divisions */

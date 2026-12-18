@@ -394,8 +394,75 @@ static void noise_test(void)
     }
 }
 
+/* the counter of the channel that is not the source (tl_count, once a second): no captures to tell by,
+ * only the frames and the counter itself */
+static void count_test(void)
+{
+    tl_count_t w = { 0 };
+    int b = tl_count(&w, 6, 15, 60, -1, 0);
+    CHECK(b == 15, "nothing known: the base, %d", b);
+    b = tl_count(&w, 6, 15, 60, 20, 0);
+    CHECK(b == 32, "need 20: 32 at once, %d", b);
+    b = tl_count(&w, 6, 15, 60, 50, 0);
+    CHECK(b == 60, "need 50: the most, %d", b);
+    int n;
+    for (n = 1; n < 20 && (b = tl_count(&w, 6, 15, 60, 20, 0)) == 60; n++) ;
+    CHECK(b == 32 && n == 10, "narrower after 10 s: %d after %d", b, n);
+    b = tl_count(&w, 6, 15, 60, 30, 0);
+    CHECK(b == 47, "wider at once again: %d", b);
+    b = tl_count(&w, 6, 15, 60, 28, 0);
+    CHECK(b == 47, "asked for 44, 3 codes less: kept, %d", b);
+    w = (tl_count_t){ 0 };
+    b = tl_count(&w, 3, 15, 60, -1, 1);
+    int c = tl_count(&w, 3, 15, 60, -1, 1), d = tl_count(&w, 3, 15, 60, -1, 1);
+    CHECK(b == 15 && c == 15 && d == 22, "counting: not in the first 2 s, then half as wide again: %d %d %d", b, c, d);
+    b = tl_count(&w, 3, 15, 60, -1, 1);
+    c = tl_count(&w, 3, 15, 60, -1, 1);
+    d = tl_count(&w, 3, 15, 60, -1, 1);
+    CHECK(b == 22 && c == 22 && d == 33, "and not for 2 s after the band changed: %d %d %d", b, c, d);
+    for (n = 0; n < 30; n++) b = tl_count(&w, 3, 15, 60, 2, 0);
+    CHECK(b == 33, "what was learned stays for the V/div: %d", b);
+    b = tl_count(&w, 4, 15, 60, 2, 0);
+    CHECK(b == 15, "another V/div: the base, %d", b);
+    w = (tl_count_t){ 0 };
+    b = tl_count(&w, 4, 15, 9, 20, 0);
+    CHECK(b == 15, "a most under the base: the base, %d", b);
+    w = (tl_count_t){ .key = 4, .h = 40 };
+    b = tl_count(&w, 4, 15, 30, -1, 0);
+    CHECK(b == 15, "the signal got smaller than the band: at once to what it asks for, %d", b);
+
+    /* the model: 10 periods a second, the band at the middle; its height counts the steps (counters() takes
+     * the extremes of the frames); need from the frames, as pmeas.c (both slopes) */
+    struct { double amp, fi; int frames_need; } cases[] = { { 75, 0.2, 1 }, { 75, 0.0103, 1 }, { 22, 0.2, 1 }, { 75, 0, 1 } };
+    for (unsigned k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+        sig_t g = { cases[k].amp, cases[k].fi ? 15 : 0, cases[k].fi, cases[k].fi ? 1 : 0.6, 0 };
+        int pp = 2 * (int)(g.amp + g.inter), base = pp / 5 < 4 ? 4 : pp / 5 > 15 ? 15 : pp / 5, most = pp / 2 * TL_PART / 10;
+        if (most > 60) most = 60;
+        int up = need_of(&g, 0, 12, 4000, 0), dn = need_of(&g, 1, 12, 4000, 0), need = up > dn ? up : dn, wrong;
+        tl_count_t q = { 0 };
+        int h = base, first = 0, last = 0;
+        char seq[160];
+        int at = snprintf(seq, sizeof seq, "%d", base);
+        for (int sec = 0; sec < 12; sec++) {
+            int count = fpga(&g, h, 0, 10, &wrong);
+            if (sec == 0) first = count;
+            last = count;
+            int nb = tl_count(&q, 5, base, most, need, count > 10.2 + 2);
+            if (nb != h) { h = nb; at += snprintf(seq + at, sizeof seq - (size_t)at, " -> %d", nb); }
+        }
+        if (k == 0) CHECK(first > 1000 && last == 10, "the counter, steps in step: %d, then %d with %d", first, last, h);
+        if (k == 1) CHECK(last == 10, "the counter, slower steps: %d, then %d with %d", first, last, h);
+        if (k == 2) CHECK(h == most, "the counter, a small sine: %d, then %d with %d", first, last, h);
+        if (k == 3) CHECK(h == base && first == 10 && last == 10, "the counter, a clean sine: %d with %d", last, h);
+        printf("Auto band for the other channel's counter, a sine of %.0f codes%s: need %d from the frames; the counter %d for 10 "
+               "periods with %d; band %s; then %d\n", g.amp, g.fi == 0.2 ? " with steps of 15 in step with the frames" :
+               g.fi ? " with slower steps of 15" : ", clean", need, first, base, seq, last);
+    }
+}
+
 int main(void)
 {
+    count_test();
     source_test();
     clear_test();
     noise_test();
