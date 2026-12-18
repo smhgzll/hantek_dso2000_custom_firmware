@@ -117,6 +117,7 @@ static volatile int g_valid;           /* the last record's samples that hold th
 static volatile uint32_t g_up, g_down, g_across;    /* the source at the trigger, each frame: up, down, neither */
 static volatile uint32_t g_ups, g_downs;            /* the same, never reset: for ptrig.c's Auto sensitivity */
 static struct { int64_t sum, sq; int max; uint32_t n; } g_geo, g_vgeo;    /* the source's crossing from where it should be */
+static struct { int64_t sum, sq; int lo, hi; uint32_t n; } g_drawn[2];     /* each channel's drawn crossing from the trigger, 1/100 point */
 
 static uint8_t u8(uint32_t at) { return *(const volatile uint8_t *)(uintptr_t)at; }
 static int i32(uint32_t at) { return *(const volatile int *)(uintptr_t)at; }
@@ -304,6 +305,31 @@ static int level(void)
     return i32(TRIG_BASE + 20 + 4 * *(const volatile uint16_t *)(uintptr_t)(TRIG_BASE + 16));
 }
 
+/* where channel ch is drawn: the crossing of its points y[0..n) through their middle on the slope set,
+ * nearest the trigger's place on the screen (tp, 1/100 point), from it. What the screen shows, frame
+ * by frame, without a screenshot: both channels with Hardware, and with Independent the moved one */
+static void drawn(int ch, const int16_t *y, int n, int64_t tp)
+{
+    if (ch < 0 || ch > 1 || !y || n < 16 || tp < 0 || tp > (int64_t)n * 100) return;
+    int lo = y[0], hi = y[0], fall = u16(P_SLOPE) == 1;
+    for (int i = 1; i < n; i++) { if (y[i] < lo) lo = y[i]; if (y[i] > hi) hi = y[i]; }
+    if (hi - lo < 8) return;
+    int64_t best = -1, m2 = lo + hi;                  /* the middle, doubled */
+    for (int i = 1; i < n; i++) {
+        int64_t a = 2 * y[i - 1] - m2, b = 2 * y[i] - m2;
+        if (fall ? !(a > 0 && b <= 0) : !(a < 0 && b >= 0)) continue;
+        int64_t at = (int64_t)(i - 1) * 100 + (a * 100) / (a - b);
+        if (best < 0 || (at > tp ? at - tp : tp - at) < (best > tp ? best - tp : tp - best)) best = at;
+    }
+    if (best < 0) return;
+    int d = (int)(best - tp);
+    if (!g_drawn[ch].n || d < g_drawn[ch].lo) g_drawn[ch].lo = d;
+    if (!g_drawn[ch].n || d > g_drawn[ch].hi) g_drawn[ch].hi = d;
+    g_drawn[ch].sum += d;
+    g_drawn[ch].sq += (int64_t)d * d;
+    g_drawn[ch].n++;
+}
+
 /* phoenix and no one else calls this: the acquisition thread */
 void anolis_wave_data_interpolate(void *dst, void *src, const int *p)
 {
@@ -329,6 +355,13 @@ void anolis_wave_data_interpolate(void *dst, void *src, const int *p)
         real(dst, src, q);
         int16_t *y = *(int16_t *const *)((const char *)dst + 4);
         if (mine && y) al_draw(y + q[W_TO], n, x, len, q[W_FROM] * AL_ONE + q[W_FRAC], q[W_STEP], g_wide);
+        if (y && p[W_STEP] > 0 && n > 0) {
+            int64_t dps;
+            double rate;
+            memcpy(&dps, (const void *)(uintptr_t)P_DELAY, 8);
+            memcpy(&rate, (const void *)(uintptr_t)P_RATE, 8);
+            drawn(ch, y + q[W_TO], n, (int64_t)p[W_N] * 50 - (int64_t)((double)dps * 1e-12 * rate * AL_ONE * 100 / p[W_STEP]));
+        }
         return;
     }
     real(dst, src, p);
@@ -404,10 +437,16 @@ static void average(int ch, void *ctx, int16_t *in, int16_t *out, int n)
 
 /* pwave.c, with each segment of a channel on its way to the screen when there are no
  * points between the samples: 1 and how far to move it (samples) for the independent trigger.
- * d, n: its points; start: the point at its left edge; span: points across it */
-HIDDEN int palign_view(int ch, const int16_t *d, int n, double start, double span, double *move);
-HIDDEN int palign_view(int ch, const int16_t *d, int n, double start, double span, double *move)
+ * d, n: its points; start: the point at its left edge; span: points across it. *valid: how many
+ * of them hold the capture: those on the screen and as many to each side as to its left (on a
+ * DSO2D15 at 200 us/div 75 + 3850 + 75 = 4000 of 4064, the rest 0, as with points between the
+ * samples: valid()). A channel moved to the right showed those 0s as a flat line at 0 V */
+HIDDEN int palign_view(int ch, const int16_t *d, int n, double start, double span, double *move, int *valid);
+HIDDEN int palign_view(int ch, const int16_t *d, int n, double start, double span, double *move, int *valid)
 {
+    double v = 2 * start + span;
+    if (v > 4 * AL_SIDE && v < n) n = (int)(v + 0.5);
+    *valid = n;
     if (!g_on || g_way != 1 || ch < 0 || ch > 1 || u8(P_BETWEEN) || i32(P_ZOOM) || !d || n < 32 || !(span > 1)) return 0;
     if (!indep(ch) && !indep(!ch)) return 0;
     int64_t dps;
@@ -520,17 +559,31 @@ HIDDEN void palign_set(int stock, int way)
     g_stock = stock;
     g_way = way;
     if (!g_on || ++n % 5 || !(g_caps | g_avgs | g_moved | g_off | g_none | g_vmoved | g_vnone | g_geo.n | g_vgeo.n | g_up | g_down | g_across)) return;
-    char b[480], gs[48], vs[48];
+    char b[600], gs[48], vs[48], ds[96];
     int need, band, learn;
     ptrig_auto(&need, &band, &learn);
     geo_text(gs, sizeof gs, "geo", &g_geo);
     geo_text(vs, sizeof vs, "vgeo", &g_vgeo);
+    {
+        int l = 0;
+        ds[0] = 0;
+        for (int c = 0; c < 2; c++) {
+            uint32_t k = g_drawn[c].n;
+            double mean = k ? (double)g_drawn[c].sum / k : 0, var = k ? (double)g_drawn[c].sq / k - mean * mean : 0;
+            int sd = 0;
+            if (var > 1e8) var = 1e8;
+            while (var > 0 && (double)(sd + 1) * (sd + 1) <= var) sd++;
+            l += snprintf(ds + l, sizeof ds - (size_t)l, "%sch%d:%u,%d,%d,%d,%d", c ? ";" : " drawn=", c + 1, (unsigned)k,
+                          (int)mean, sd, k ? g_drawn[c].lo : 0, k ? g_drawn[c].hi : 0);
+            if (l >= (int)sizeof ds) break;
+        }
+    }
     int l = snprintf(b, sizeof b, "way=%s captures=%u placed=%u averaged=%u at=%d,%d,%d,%d align=%s moved=%u off=%u none=%u "
-                     "view=%u,%u avg_moved=%u veto=%u trig=%u,%u avg_trig=%u,%u,%d,%d rec=%d,%d,%d,%d valid=%d slope=%u,%u,%u auto=%d,%d,%d%s%s\n", stock ? "stock" : "fine",
+                     "view=%u,%u avg_moved=%u veto=%u trig=%u,%u avg_trig=%u,%u,%d,%d rec=%d,%d,%d,%d valid=%d slope=%u,%u,%u auto=%d,%d,%d%s%s%s\n", stock ? "stock" : "fine",
                      (unsigned)g_caps, (unsigned)g_placed, (unsigned)g_avgs, g_seen[0], g_seen[1], g_seen[2], g_seen[3],
                      way ? "independent" : "hardware", (unsigned)g_moved, (unsigned)g_off, (unsigned)g_none,
                      (unsigned)g_vmoved, (unsigned)g_vnone, (unsigned)g_amoved, (unsigned)g_veto, (unsigned)g_tfound, (unsigned)g_tlost, (unsigned)g_afound, (unsigned)g_alost, (int)(g_atrig / AL_ONE), g_alen, g_rec[0], g_rec[1], g_rec[2], g_rec[3], g_valid,
-                     (unsigned)g_up, (unsigned)g_down, (unsigned)g_across, need, band, learn, gs, vs);
+                     (unsigned)g_up, (unsigned)g_down, (unsigned)g_across, need, band, learn, gs, vs, ds);
     if (l < 0 || l >= (int)sizeof b) l = (int)sizeof b - 1;
     g_caps = g_placed = g_avgs = 0;
     g_moved = g_off = g_none = g_vmoved = g_vnone = g_amoved = 0;
@@ -538,6 +591,7 @@ HIDDEN void palign_set(int stock, int way)
     g_up = g_down = g_across = 0;
     memset(&g_geo, 0, sizeof g_geo);
     memset(&g_vgeo, 0, sizeof g_vgeo);
+    memset(g_drawn, 0, sizeof g_drawn);
     int fd = syscall(SYS_open, ALIGN_STATS, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd < 0) return;
     syscall(SYS_write, fd, b, l);

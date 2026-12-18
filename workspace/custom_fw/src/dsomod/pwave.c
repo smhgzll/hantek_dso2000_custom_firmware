@@ -823,8 +823,8 @@ static int stock_calc(uint8_t *pb, const uint8_t *order, int anyway)
  * channel that is not the source is drawn from its own crossing. Its segments start that many
  * samples later for this drawing, libanolis's working out and ours alike; their samples are not
  * touched, and the start is put back afterwards */
-int palign_view(int ch, const int16_t *d, int n, double start, double span, double *move) HIDDEN;
-static struct { char *sg; double was; } g_moved[16];
+int palign_view(int ch, const int16_t *d, int n, double start, double span, double *move, int *valid) HIDDEN;
+static struct { char *sg; double was; int n; } g_moved[16];
 static int g_nmoved;
 
 static void view_move(uint8_t *pb)
@@ -838,18 +838,24 @@ static void view_move(uint8_t *pb)
         for (char *sg = rd_ptr(wd, WD_FIRST); sg && k > 0 && g_nmoved < 16; sg = rd_ptr(sg, SG_NEXT), k--) {
             const int16_t *d = rd_ptr(sg, SG_DATA);
             double start = rd_double(sg + SG_START), mv;
-            if (!d || !palign_view(c, d, rd_int(sg, SG_N), start, rd_double(sg + SG_SPAN), &mv)) continue;
+            int n = rd_int(sg, SG_N), valid;
+            if (!d || !palign_view(c, d, n, start, rd_double(sg + SG_SPAN), &mv, &valid)) continue;
             g_moved[g_nmoved].sg = sg;
+            g_moved[g_nmoved].n = n;
             g_moved[g_nmoved++].was = start;
             start += mv;
             memcpy(sg + SG_START, &start, sizeof start);
+            if (valid < n) memcpy(sg + SG_N, &valid, sizeof valid);   /* (not the empty rest of the buffer) */
         }
     }
 }
 
 static void view_back(void)
 {
-    for (int i = 0; i < g_nmoved; i++) memcpy(g_moved[i].sg + SG_START, &g_moved[i].was, sizeof g_moved[i].was);
+    for (int i = 0; i < g_nmoved; i++) {
+        memcpy(g_moved[i].sg + SG_START, &g_moved[i].was, sizeof g_moved[i].was);
+        memcpy(g_moved[i].sg + SG_N, &g_moved[i].n, sizeof g_moved[i].n);
+    }
     g_nmoved = 0;
 }
 

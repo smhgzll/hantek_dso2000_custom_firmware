@@ -18,6 +18,11 @@
   with Align Independent and Average, where the delays between the channels have no value: the screen showed none, the web
   page FRR 0.00 ns.
 
+* **Align Independent at slow time bases: a flat line at 0 V.** Where the channel's segments are moved (no points between
+  the samples, for example a 1 kHz signal on CH2 at 200 µs/div while CH1's 10 MHz is the source), moving it to the right
+  showed the empty rest of the buffer (4000 of 4064 samples hold the capture there) as a line at 0 V. Its crossing is now
+  looked for, and it is drawn, only within the capture's samples.
+
 ### Added
 
 * **Trigger → Edge → Align Independent.** Two signals that are not in step both stand still: the channel that is not the
@@ -31,6 +36,8 @@
 * **A trigger in software** (`strig.h`) for it: rising, falling or either edge, hysteresis, a band from the noise, glitch
   rejection, slow edges placed by a straight line through up to 64 samples, the place between the samples by a line or a sinc,
   a level that misses the signal moved to its middle. Tested on made-up records (`make test-trig`).
+* `ALIGN_STATS` gives where each channel is drawn, frame by frame (`drawn=`): on a DSO2D15 the source sat within 0.03
+  points (1 ns each) with Hardware and with Independent, and CH2 within 0.5 to 0.7 with Independent.
 * `ALIGN_STATS` (`/tmp/dsomod-align.stats`) counts which way the trigger's source goes through the level at the trigger
   in each frame (`slope=up,down,neither`): a capture half a period off counts as down. On a DSO2D15 a 1 kHz sine with
   ±0.3 V of another signal on it was half a period off in about half of the classified frames with phoenix's band, and in

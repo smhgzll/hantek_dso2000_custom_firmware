@@ -225,7 +225,10 @@ source still. The other channel is placed in software, from the same capture:
 - with points between the samples (fewer than 800 samples on the screen) the channel is drawn from
   that crossing, to 1/400 of a sample (`palign.c`);
 - otherwise its segments start that many samples later on the screen for that drawing only
-  (`pwave.c`); their samples are not touched;
+  (`pwave.c`); their samples are not touched. Only the samples that hold the capture are searched
+  and drawn: those on the screen and as many to each side as before its left edge (on a DSO2D15 at
+  200 µs/div 75 + 3850 + 75 = 4000 of 4064; the rest of the buffer is 0, drawn as a flat line at 0 V
+  when the channel was moved to the right, before 2026-12-18);
 - with Average each of its records is moved to its own crossing before it is added
   (`al_move` in `palign.h`), so that two signals that are not in step do not average to a flat
   line.
@@ -299,7 +302,10 @@ through the level at the trigger: [above](#jitter-wrong-triggers-and-traces-that
 counted in both modes), and `geo=` / `vgeo=`: mean,
 rms and largest distance, in 1/400 sample, from where the screen's geometry puts the trigger to where
 its samples are (`geo=`), or the source's crossing on the screen (`vgeo=`). `geo=` measured 0, ±400,
-±800 or ±1200 with rms 0: the position's part of 8 ns above.
+±800 or ±1200 with rms 0: the position's part of 8 ns above. `drawn=ch1:n,mean,sd,least,most;ch2:...`:
+where each channel's drawn points cross their middle on the slope set, nearest the trigger's place on
+the screen, from it, in 1/100 point (with points between the samples; both modes): what the screen
+shows, frame by frame, without a screenshot.
 
 **Limits.**
 
@@ -398,6 +404,35 @@ also at positions −150 and +200 ns, 200 ns/div and with Average 16.
 drawn from its own crossing, without the real 1.2 ns); CH1 sd 0.05 / 0.04 px. `moved=` every capture,
 `off=0`, `valid=864`. FRR +1.17 ns with Hardware, +1.22 with Independent (sd 0.17 / 0.10); FFF +1.23 /
 +1.25.
+
+**What is drawn, frame by frame** (`drawn=`, 100 to 104 frames in 5 s each; CH1 the 10 MHz square, CH2
+a 7 MHz sine from the scope's generator with CH1's 10 MHz coupled into it; 50 ns/div, 1 point = 1 ns):
+
+| Align | CH1 (source): sd, least to most | CH2: sd, least to most |
+|---|---|---|
+| Hardware | 0.03 points, −0.20 to −0.04 | 41 points, −69 to +68 (not in step) |
+| Independent | 0.02 to 0.03 points, −0.22 to −0.04 | 0.46 to 0.74 points, −2.0 to +4.3 |
+
+The source is drawn the same in both modes. In screenshots CH1's edge had seemed to move by 1 to 2 px
+in 2 of 8 shots with Independent and never with Hardware: with Independent CH2's edge is drawn at the
+same place, over CH1's, and hides its pixels on those rows. CH2's spread is the coupled 10 MHz on its
+edge (±0.3 V on a sine that rises 66 mV a nanosecond there).
+
+**A slow signal on the other channel** (CH1 the 10 MHz square, the source; CH2 the generator's sine,
+3 Vpp at 500 mV/div):
+
+| CH2 | time base | CH2's edge in the screenshots | |
+|---|---|---|---|
+| 1 kHz | 200 µs/div | at the centre, sd 0.29 px in 8 shots (1 px = 4 µs) | segments moved (`view=` 82 in 5 s) |
+| 10 kHz | 20 µs/div | sd 0.60 px in 6 shots | `view=` 59 in 5 s |
+| 1 kHz | 50 ns/div | no edge of its own in 600 ns: aligned on CH1's coupled steps | |
+
+At 200 µs/div CH1's 10 MHz is folded (the note "Not the real wave" says so), so the source looks
+different in each frame; the trigger still holds it, and CH2 stands still. Before the fix above, CH2
+moved to the right ended in a flat line at 0 V where the capture's samples end; now it ends there.
+With the trigger on CH2's 1 kHz instead (Hardware's own), the coupled ±0.3 V made it fire on either
+slope with Normal's band (`slope=1,7,72`); with Sensitivity Auto (49 codes) none of 78 captures on the
+other slope, its edge sd 1.4 px.
 
 **Probes swapped** (the same 10 MHz on both): FRR +13.05 ns with Hardware and +13.02 with
 Independent, FFF +12.97 / +12.98 (30 readings, sd 0.06), against −10.4 ns before the swap. So about

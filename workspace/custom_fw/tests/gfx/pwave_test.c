@@ -22,8 +22,8 @@ const int8_t *psmooth_rest(const int16_t *d, int i0, int i1) { (void)d; (void)i0
 uint32_t phook_fb(uint32_t rgb) { return rgb; }
 void theme_wave_params(wave_params_t *p) { memset(p, 0, sizeof *p); }
 /* palign.c's independent trigger: nothing moved */
-int palign_view(int ch, const int16_t *d, int n, double start, double span, double *move)
-{ (void)ch; (void)d; (void)n; (void)start; (void)span; (void)move; return 0; }
+int palign_view(int ch, const int16_t *d, int n, double start, double span, double *move, int *valid)
+{ (void)ch; (void)d; (void)start; (void)span; (void)move; *valid = n; return 0; }
 #include "pwave.c"
 
 #define W 770
