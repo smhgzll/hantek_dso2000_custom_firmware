@@ -34,9 +34,10 @@ Everything is where you would look for it, and most of it is also in one place:
 **Utility → Apps** for the instruments and **Utility → System** for the scope itself.
 
 > [!IMPORTANT]
-> **Early stage.** Version 0.12.0 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.0): complete, but
-> tested only in an emulator so far. The version before it, 0.11.0, is installed on one real scope, a DSO2D15, and most
-> of that has not been tried there either. Expect bugs, and use it only if you are prepared to recover your scope yourself.
+> **Early stage.** Version 0.12.1 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.1).
+> Its fixes were made and measured on one real scope, a DSO2D15, file by file over the network; the package itself was built
+> from the same files but has not been installed as a package yet. Much of the rest (the instruments, the network extras)
+> has run in an emulator only. Expect bugs, and use it only if you are prepared to recover your scope yourself.
 
 **Unofficial project.** It is not made, endorsed or supported by Hantek. Hantek and the
 model names are trademarks of their owners.
@@ -80,7 +81,9 @@ model names are trademarks of their owners.
     2026-12-13: it installs and runs, and WiFi, the web page, its Terminal, a display theme
     and the spectrum analyzer's spectrum were seen working. How exact the analyzer is
     there has not been checked. **0.12.0** runs there too: its first hour, on 2026-12-17, with a 50 MHz signal, brought up
-    the faults that the next version fixes ([CHANGELOG](CHANGELOG.md)). Everything else has run in the emulator only. If you try it on a scope, begin with the
+    the faults that **0.12.1** fixes. 0.12.1 was made on that scope on 2026-12-17 and 18, with 10 to 300 MHz from an
+    Si5351 generator and the scope's own generator: each fix was installed there and measured
+    ([What is new in 0.12.1](#what-is-new-in-0121)). Everything else has run in the emulator only. If you try it on a scope, begin with the
     [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run), and turn V/div through all its steps: 0.12.0
     talks to the front end with shorter pauses
     ([what to look at](docs/HARDWARE_TEST_PLAN.md#113-the-quicker-drawing-smoothing-and-the-500-mhz-range-from-0120)).
@@ -89,6 +92,104 @@ model names are trademarks of their owners.
     dumps.
   - **Other models** use the same firmware and should work, but nobody has confirmed them
     yet.
+
+## What is new in 0.12.1
+
+0.12.1 is the first version made on a real scope. The owner of a DSO2D15 connected it to the network,
+fed it known signals (an Si5351 generator from 10 to 300 MHz, the scope's own generator, both probes on
+one pin, then swapped) and reported what looked wrong; each fix was installed on that scope and measured
+there, mostly from the scope's own numbers over SCPI and its memory, not from screenshots. The numbers
+below are from that scope. Full list: [CHANGELOG](CHANGELOG.md#0121-2026-12-18-pre-release).
+
+### Two signals that are not in step: Align Independent
+
+**Trigger → Edge → Align → Independent.** With two unrelated signals (CH1 10 MHz, CH2 7 MHz) only the
+trigger's source stands still on a normal scope; the other runs across the screen. In this mode the other
+channel is drawn from its own edge next to the trigger, found in software between the samples, with its own
+level, the slope set and a band from its noise. With **Average** each record is moved to its own edge before
+it is added.
+
+- The samples are not changed, only where they are drawn. The delays between the channels (FRR, FFF, …) are
+  worked out where the edges really were, so they read as in the normal mode (−58.9 to +56.4 ns against
+  −58.8 to +56.5 ns); with Average they have no value.
+- The screen says it once: "Independent: the time between channels is not real". **Hardware**, the default,
+  is Hantek's own way.
+- Measured: CH2's edge moved 0.12 px from shot to shot (29 px in Hardware) at 50 ns/div, 0.00 px at 10 ns/div,
+  0.02 to 0.06 px at 200 ns/div and 1 µs/div, and at most 0.13 px with Average 16, other horizontal positions,
+  Normal with a 1 s holdoff and Single. A 7 MHz sine, a 2 MHz pulse and a 1 MHz triangle from the generator, and 1 kHz and
+  10 kHz at 200 and 20 µs/div next to CH1's 10 MHz, stood still too.
+- Behind it, a trigger in software (`strig.h`): rising, falling or either edge, hysteresis, glitch rejection,
+  slow edges placed by a line through up to 64 samples, the place between samples by a line or a sinc.
+  Analysis, limits and tests: [docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md).
+
+### The trigger
+
+- **Holdoff works past 147.6 ms.** Hantek's software multiplies picoseconds by 125 MHz in 64-bit integers,
+  which wraps round there: 1 s became 115 ms and 5 s 130 ms on the scope, so a long holdoff did almost
+  nothing, as owners reported. dsomod writes the right count, up to 34 s: 1 s now gives 1.0 captures a
+  second and 5 s 0.22 in Normal (6.5 before). Auto still captures without a trigger, as it should
+  ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md#holdoff)).
+- **Trigger → Sensitivity → Auto**: the band around the level grows as wide as the noise on the edge needs,
+  learned from the records and from what the trigger and the counter did, at most 0.8 of the signal past the
+  level. A 1 kHz sine with ±0.3 V of a 10 MHz square on it was half a period off in 10 to 16 of 21 to 27
+  captures, the "180° jumps" owners report; with Auto in none. The channel that is not the source gets the
+  same for its frequency counter ([docs/TRIGGER.md](docs/TRIGGER.md#auto)).
+- **The trace stands still at the trigger.** Each record is placed by where the signal crosses the level between
+  two samples: a 50 MHz edge moved by 0.43 ns rms at 50 ns/div and 0.48 with Average, now by 0.01 ns or less
+  ([docs/TRIGGER.md](docs/TRIGGER.md#horizontal-jitter)).
+- **Auto locks with two different signals**: the slowest signal becomes the source and decides the time base,
+  and the level goes where a wave has no second hump
+  ([docs/TRIGGER.md](docs/TRIGGER.md#auto-with-two-signals-dsomod)).
+- The trigger level's marker is a ring with T in its source's colour; over a channel's marker one mark shows
+  both, `2T` (it was always yellow and hid CH2's number).
+
+### Measurements
+
+- **One rule for the frequency counter and the screen.** The FPGA's counter compares every sample at the full
+  rate; the screen has some of them. dsomod counts the screen's crossings of the counter's own level and band
+  and compares: when the counter counts far more, it counts noise and Sensitivity Auto widens its band; when
+  they agree, FREQ and PERIOD may show the counter where the screen alone cannot say (less than a period on
+  the screen, or a ripple on a slower wave). A 10 kHz sine with another signal coupled in read `*****` at
+  5 µs/div (the counter 0 to 308 kHz); now 10.00 kHz every second at 2, 5 and 20 µs/div
+  ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#the-counter-against-the-frame)).
+- **The frequency is right at every time base, on both channels.** Hantek's software starts the counters only
+  for the DVM or Auto, so 50 MHz read 10.85 kHz at 10 µs/div; both counters now run all the time.
+- **Near and above 200 MHz**: 180 MHz reads 180.00 MHz at every time base (170 to 189 before, the trigger's
+  counter 109 MHz), RISE 1.7 to 2.05 ns. Above 200 MHz with both channels on, a note says what the scope cannot
+  tell ("240 MHz, or 260 MHz"); 250 MHz is the limit with two channels.
+- **A wave with a second hump** (50 MHz with 100 MHz on it) no longer reads 100 MHz; mixed waves read right or
+  `*****`, never a chance value.
+- **VTOP, VBASE, VAMP, OVERSHOOT** are right for waves with overshoot; **RISE and FALL** from 0.64 divisions
+  on (1.8 before); **channel delays** no longer jump by a period; **the DVM's frequency** is a two-second mean.
+- **Wrong values from the FPGA are gone**: about one register read in fifteen lost its first bits (1000 read
+  as 808); none in 1000 reads now ([docs/STOCK_ISSUES.md](docs/STOCK_ISSUES.md#wrong-values-from-the-fpga)).
+- **Numbers stand still**: a changing value keeps its decimals, unit and place, on the screen and on the web page.
+- The web page, the Logger and MQTT no longer show 0 for a measurement Hantek's software did not work out.
+
+### Look and the rest
+
+- **Display theme Amber Phosphor** (Display → Theme → Amber/Green): an old bench scope on graphite, CH1 in
+  orange amber, CH2 in phosphor green, tuned on the scope's own panel
+  ([docs/THEME_SPECIFICATION.md](docs/THEME_SPECIFICATION.md)).
+- WiFi gets its address back after the adapter was gone for a second; the generator's box, the trigger level
+  and the markers follow changes over SCPI and from the web page; the clock in the status bar runs again.
+
+### Found about the hardware
+
+- The generator's output falls with the frequency: 62 % at 10 MHz, 30 % at 25 MHz.
+- The sampling clock wanders by ±0.26 ns at about 1.48 MHz; CH2 passes half of what CH1 does at 150 MHz
+  ([docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md#what-the-hardware-does)).
+- Each channel shows an edge about 1 ns later at 5 V/div than at 2 V/div; at the same V/div the two channels
+  are within 1 ns of each other, with both probes on one pin ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md#on-the-real-scope)).
+
+### Not done yet
+
+- **Alternate trigger** (the source changing from capture to capture): not built; it needs a test on the scope
+  first ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md#alternate-trigger)).
+- Two slow independent sources were not tried (the test bench has one generator for low frequencies).
+- At 50 ns/div the screen holds 0.7 µs of a 10 kHz sine: there FREQ of that channel is what Hantek's
+  software makes of the ripple on it.
+- The package was not installed as a package on the real scope; its files were, one by one.
 
 ## What is new in 0.12.0
 
@@ -400,7 +501,8 @@ touches real hardware.
 Owners and reviewers have reported many problems with the stock software since 2021, most of
 them in the EEVblog threads. We compared the reports with the present version, 20250418, where that
 is possible without a scope, and fixed what can be fixed from outside. The full list, with the sources and what is still open, is in
-[docs/STOCK_ISSUES.md](docs/STOCK_ISSUES.md). **The fixes were tested in the emulator only.**
+[docs/STOCK_ISSUES.md](docs/STOCK_ISSUES.md). **Most fixes were tested in the emulator only**; those of
+0.12.1 (the trigger and the measurements below) on a real DSO2D15.
 They work in memory and leave Hantek's program files as they are
 ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md)); only the packages named below write to the
 flash, each just what it says.
@@ -409,6 +511,8 @@ flash, each just what it says.
 
 | Problem | What dsomod does |
 |---|---|
+| Trigger holdoff has no effect on how often the scope captures | past 147.6 ms Hantek's arithmetic wraps round (1 s became 115 ms); dsomod writes the right count, up to 34 s ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md#holdoff)) |
+| A sine jumps by half a period (180°), or two signals of different frequency cannot both stand still | **Sensitivity → Auto** sets the trigger band past the noise; **Align → Independent** draws the second channel from its own edge ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md)) |
 | The trigger loses the signal after a V/div change, or does not lock at small V/div | **Trigger → On V/div** sets the trigger's noise band for the new step, or keeps the level in volts; **Auto Level** and **Sensitivity** help with the rest ([docs/TRIGGER.md](docs/TRIGGER.md#on-vdiv-dsomod)) |
 | A fast signal looks wrong at a slow time base, without a word | a note on the screen says so, and FREQ and PERIOD show the real values ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#when-the-points-cannot-show-the-signal)) |
 | The time base knob reacts slowly | Hantek's software drops knob steps while it is busy; now every step counts ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#lost-keys-and-the-settings-save-pkeyc)) |
@@ -427,6 +531,7 @@ flash, each just what it says.
 | Problem | What dsomod does |
 |---|---|
 | FREQ and PERIOD of fast signals are up to 26 % off (50 to 449 MHz) | within 0.1 % ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)) |
+| The frequency counters do not run unless the DVM or Auto started them, and one in fifteen FPGA reads loses its first bits | both counters run all the time, and the reads are made in two parts (real DSO2D15) |
 | A key does nothing when it is pressed a few seconds after the last one: the screen stands still while all settings are written to the flash | no key is lost, and only settings that changed are written, which also saves the flash ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#lost-keys-and-the-settings-save-pkeyc)) |
 | Normal trigger, Stop before the next trigger, then save the waveform: screen and keys are dead | the save ends without samples, and the scope goes on |
 | Reading a record over SCPI and stopping half way: the scope stays in STOP, or crashes at the next Run | the rest of the record is dropped, and the scope goes on |
@@ -435,8 +540,8 @@ flash, each just what it says.
 | Newer scopes have a flash chip that the kernel source Hantek published does not know, so a kernel built from it does not start there | the network kernel carries the driver, and a package without it cannot be built ([docs/kernel.md](docs/kernel.md#patches)) |
 
 **Gone by itself:** some old reports no longer happen in 20250418 in the emulator, such as the freeze
-when both channels are off. **Not fixed:** decoding still uses a record of 4K points only, the trace can
-jitter by a sample, and some reports could not be checked without a scope.
+when both channels are off. **Not fixed:** decoding still uses a record of 4K points only, and some reports
+could not be checked without a scope. The trace's jitter by a sample is fixed in 0.12.1.
 
 ## What is inside the scope
 
@@ -496,7 +601,7 @@ comes from.
 
 ## Installation
 
-Download the packages from [release 0.12.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.0).
+Download the packages from [release 0.12.1](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.1).
 (0.1.0 on the same page is the small network firmware of the `main` branch.) The release has
 every package in the table above except the firewall kernel. You can also
 [build them yourself](#building-from-source).
@@ -591,14 +696,18 @@ Install the new main package over the old one. You do not need to uninstall anyt
    Hook Report** should say that none is stock.
 
 - **The network kernel needs no update.** It is built from the same
-  configuration and patches as in 0.1.0.
+  configuration and patches as in 0.1.0. One exception: if the boot picture is full of noise, the
+  scope has the very first network kernel (`uname -v` shows `#6`); the kernel package of this release
+  (`#7`) draws a clean one. On the DSO2D15 it was replaced over the network on 2026-12-18 and the
+  scope came back with its network and dsomod.
 - **From 0.1.0 or 0.2.0:** if you still use `admin`/`admin`, the web page asks for a new
   password on the next visit, and SSH takes no password until you have set it.
 - **From 0.10.0:** update. In 0.10.0 USB keyboards and mice do nothing after a normal start.
 - **Tested in the emulator:** 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
   0.11.0, uninstall, and 0.11.0 on the stock firmware with the network kernel. The last three ran
   on a copy of a real DSO2D15's flash, and its calibration files stayed the same to the byte. Not
-  tested yet: straight from 0.1.0. On a real scope 0.11.0 was installed once, on a DSO2D15.
+  tested yet: straight from 0.1.0. On a real scope 0.11.0 was installed once, on a DSO2D15, and 0.12.0
+  later; 0.12.1's files went onto that scope one by one over the network, not as a package.
 
 ### First steps
 

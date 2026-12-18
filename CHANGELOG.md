@@ -1,33 +1,10 @@
 # Changelog
 
-## Next (in work)
+## 0.12.1 (2026-12-18, pre-release)
 
-### Fixed
-
-* **FREQ of a slow wave with less than a period on the screen** (a 10 kHz sine at 5 µs/div) showed
-  `*****`, and the counter counted the noise of another signal on it (0 to 308 kHz). One rule for all
-  frequencies now checks the counter against the frame's own crossings of the counter's level:
-  Sensitivity Auto widens the band when the counter counts more than the frame allows, and FREQ and
-  PERIOD show the counter when the frame agrees with it, also where a ripple's crossings were taken for
-  the period ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#the-counter-against-the-frame)).
-* **Holdoff past 147.6 ms.** phoenix works out the FPGA's count as picoseconds times 125 MHz in 64-bit integers, which wraps
-  round there: 1 s became 115 ms and 5 s 130 ms (read back from the scope), so a long holdoff did nothing useful. dsomod
-  writes the right count, up to 34 s; on a DSO2D15 1 s gave 1.0 captures a second and 5 s 0.22 in Normal (6.5 before).
-  `HOLDOFF_FIX=0` in `dsomod.conf` leaves phoenix's own ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md#holdoff)).
-* **Align Independent: half of a trace drawn from nothing.** With CH2's coupling switched to GND and back, its level was
-  above its signal, and its middle was worked out over the whole 4064-sample buffer, of which only the first 864 hold the
-  capture: its "edge" was where the empty part starts, and the right half of the trace was flat. Only the samples that hold
-  the capture are looked at now, as phoenix works them out.
-* **Measurements phoenix did not work out read 0 on the web page.** `#MEAS` (the web page's Measure panel and Logger tab,
-  the scope's logger, MQTT) passed on every item asked for, also those phoenix had not worked out for that frame, as 0. It now
-  passes on only those whose bit phoenix set for the frame, which the screen's boxes check too; the rest have no value. Seen
-  with Align Independent and Average, where the delays between the channels have no value: the screen showed none, the web
-  page FRR 0.00 ns.
-
-* **Align Independent at slow time bases: a flat line at 0 V.** Where the channel's segments are moved (no points between
-  the samples, for example a 1 kHz signal on CH2 at 200 µs/div while CH1's 10 MHz is the source), moving it to the right
-  showed the empty rest of the buffer (4000 of 4064 samples hold the capture there) as a line at 0 V. Its crossing is now
-  looked for, and it is drawn, only within the capture's samples.
+The faults found in the first hours of 0.12.0 on a real scope, a DSO2D15 with a 50 MHz signal on both channels, then
+with 10 to 300 MHz from an Si5351 and the scope's own generator, and a trigger engine for two signals that are not in
+step. Every fix was tried on that scope over the network; the packages themselves were built from the same commit.
 
 ### Added
 
@@ -66,13 +43,32 @@
 * An analysis of the trigger path and of holdoff, with the measurements on a DSO2D15 and the tests still to be done
   ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md)).
 
-## 0.12.1 (not released yet)
-
-The faults found in the first hour of 0.12.0 on a real scope, a DSO2D15 with a 50 MHz signal on both channels. The
-fixes were tried on that scope.
-
 ### Fixed
 
+* **FREQ of a slow wave with less than a period on the screen** (a 10 kHz sine at 5 µs/div) showed
+  `*****`, and the counter counted the noise of another signal on it (0 to 308 kHz). One rule for all
+  frequencies now checks the counter against the frame's own crossings of the counter's level:
+  Sensitivity Auto widens the band when the counter counts more than the frame allows, and FREQ and
+  PERIOD show the counter when the frame agrees with it, also where a ripple's crossings were taken for
+  the period ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#the-counter-against-the-frame)).
+* **Holdoff past 147.6 ms.** phoenix works out the FPGA's count as picoseconds times 125 MHz in 64-bit integers, which wraps
+  round there: 1 s became 115 ms and 5 s 130 ms (read back from the scope), so a long holdoff did nothing useful. dsomod
+  writes the right count, up to 34 s; on a DSO2D15 1 s gave 1.0 captures a second and 5 s 0.22 in Normal (6.5 before).
+  `HOLDOFF_FIX=0` in `dsomod.conf` leaves phoenix's own ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md#holdoff)).
+* **Align Independent: half of a trace drawn from nothing.** With CH2's coupling switched to GND and back, its level was
+  above its signal, and its middle was worked out over the whole 4064-sample buffer, of which only the first 864 hold the
+  capture: its "edge" was where the empty part starts, and the right half of the trace was flat. Only the samples that hold
+  the capture are looked at now, as phoenix works them out.
+* **Measurements phoenix did not work out read 0 on the web page.** `#MEAS` (the web page's Measure panel and Logger tab,
+  the scope's logger, MQTT) passed on every item asked for, also those phoenix had not worked out for that frame, as 0. It now
+  passes on only those whose bit phoenix set for the frame, which the screen's boxes check too; the rest have no value. Seen
+  with Align Independent and Average, where the delays between the channels have no value: the screen showed none, the web
+  page FRR 0.00 ns.
+
+* **Align Independent at slow time bases: a flat line at 0 V.** Where the channel's segments are moved (no points between
+  the samples, for example a 1 kHz signal on CH2 at 200 µs/div while CH1's 10 MHz is the source), moving it to the right
+  showed the empty rest of the buffer (4000 of 4064 samples hold the capture there) as a line at 0 V. Its crossing is now
+  looked for, and it is drawn, only within the capture's samples.
 * **The trace stands still at the trigger.** Every record is placed by where the signal crosses the level
   between two samples. For a 50 MHz signal the edge at the trigger moved by 0.43 ns rms at 50 ns/div, 0.09 at 10 ns/div
   and 0.48 with **Average**, which shook five times more than Normal; now by 0.01 ns or less in all three. Hantek's software
