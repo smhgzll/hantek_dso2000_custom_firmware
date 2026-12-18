@@ -354,8 +354,10 @@ addresses: `0x33930`, `0x543c4`, `0x9313c`, `0x31d28`, `0x541b8`, `0x54228`, `0x
 `0x544d0` and data at `0x98ce90` and `0xea838`. They are checked by a second table of 45
 words. If it does not match, `#MEAS` answers "measurements off" and plain SCPI still
 works. Its answer ends with the measurements on the screen (Measure → Type), from phoenix's
-list at `0x98ce90 + 0x40`; the measurement logger ([LOGGER.md](LOGGER.md)) uses it. The
-details are in the comment at the top of `pscpi.c`.
+list at `0x98ce90 + 0x40`; the measurement logger ([LOGGER.md](LOGGER.md)) uses it. It
+passes on only the items phoenix worked out for that frame: each channel's 32 values are
+followed by a word of their bits, which `0x51830` clears and sets and `0x53100` adds to, and
+which the screen's boxes check (`0x54748`). The details are in the comment at the top of `pscpi.c`.
 
 **Binary blocks and the arbitrary waveform command.** A command may hold a definite-length
 block (`#<d><len>` and then `len` bytes, newlines included), up to 16 KiB a command.

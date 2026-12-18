@@ -196,7 +196,9 @@ drawn from another place, its edges are put back by exactly that move (`mx_move`
 a steady wave the first edge within a period of the screen's start and the last within a period of
 its end. phoenix's rule (first edge to first edge; for one frequency the nearest) then picks the edge
 it would pick on the trace as captured, so they give the real time between the channels and the same
-reading as Hardware. With Average there is no single move, and they say `*****`.
+reading as Hardware. With Average there is no single move, and they have no value: the screen's box
+shows none, and the web page and `#MEAS` none either (before 2026-12-18 `#MEAS` gave 0 for any item
+phoenix had not worked out for that frame; it now passes on only those whose bit phoenix set).
 
 Measured (CH1 10 MHz, CH2 7 MHz, 30 readings each, 50 ns/div): FRR −58.8 to +56.5 ns with Hardware,
 −58.9 to +56.4 with Independent; FFF −22.9 to +91.7 and −23.0 to +91.9. Adding the move to the delay
@@ -204,6 +206,11 @@ instead (the first build) gave the right time but another edge: −30 to +85. Si
 test-meas`, 3000 readings of moved traces): all as on the trace as captured, apart from 26 that are a
 whole period from it, where an edge is at the screen's border and the scan's hysteresis counts it on
 one trace and not on the other; Hardware's own reading jumps there from frame to frame too.
+
+One signal on both channels (measured, 10 MHz from a Si5351 on both probes, the edges 10.4 ns
+apart on the scope, the cause not looked into; 30 readings, two runs each): FRR −10.36 and −10.39 ns
+with Hardware, −10.35 and −10.36 with Independent (sd 0.04 to 0.07 ns); FFF −10.38 and −10.41 /
+−10.39. With Average 16 and Hardware FRR −10.32; with Average and Independent no value, as above.
 
 **It is not used** with peak detect (its points are pairs), with zoom (on the screen), with another
 trigger type than Edge, a source other than CH1 or CH2, or while phoenix runs a task of its own
@@ -278,6 +285,13 @@ every frame, `off=0`, `none=0`, `veto=0`; `trig=` found the trigger's samples in
 trigger on the screen, also while Normal waited and when stopped. At 1 µs/div the source's crossing
 on the screen spread by 4.5 points rms (`vgeo=`): 10 MHz has 6.7 points a period there; at 10 µs/div
 (25 MSa/s) 10 MHz is beyond what the samples can show.
+
+**One signal on both channels** (10 MHz, the same Si5351 output on both probes; 8 shots each, CH2's
+edge at its own row): with Hardware CH2 crossed at 390.22 px, sd 0.13, and CH1 at 396.67, sd 0.13;
+with Independent CH2 at 400.90 px, sd 0.06, and CH1 at 396.61, sd 0.10. So Independent does not show
+the same picture as Hardware here: CH2 is drawn from its own crossing at the trigger, so the real
+10.4 ns between the two is not on the screen, as meant; the delays keep it (above). `veto=0`, `off=0`,
+`none=0`, the trigger's samples found in all 76 captures.
 
 Before the changes of this test the other channel was placed at the screen's geometry (up to 3
 samples from the real trigger, 6 px at −150 ns) and not at all past ±2 µs (`off=`).
@@ -365,11 +379,10 @@ channels at frequencies in step, at whole multiples, not in step and with a phas
 On the real scope, done 2026-12-18 ([results](#on-the-real-scope), [holdoff](#holdoff)): CH1 10 MHz
 and CH2 7 MHz at 50 ns/div, 200 ns/div and 1 µs/div; horizontal positions from −4 µs to +4 µs;
 Average 16; FRR and FFF in both modes; holdoff 20 ns to 5 s in Normal and Auto; Normal, Auto and
-Single with Independent.
+Single with Independent; one signal on both channels (the picture and the delays, Normal and Average).
 
 Still to do on the real scope:
 
 1. 10 ns/div; CH1 10 kHz (the scope's generator) and CH2 13 kHz at 50 µs/div.
-2. One signal on both channels, Independent: the same picture as Hardware; FRR the same.
-3. Small and noisy signals; sine, triangle and pulse (the Si5351 gives square waves only).
-4. The half-period jump with a sine (records from `/api/wave`).
+2. Small and noisy signals; sine, triangle and pulse (the Si5351 gives square waves only).
+3. The half-period jump with a sine (records from `/api/wave`).

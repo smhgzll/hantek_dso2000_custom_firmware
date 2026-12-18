@@ -217,7 +217,8 @@ values of the nearest row.
 ### How it works
 
 Each row is one `GET /api/meas` with the items of the log for each channel: every value
-of one frame comes in one answer (pscpi.c `#MEAS`). With `pause while stopped`, a
+of one frame comes in one answer (pscpi.c `#MEAS`): only those phoenix worked out for that
+frame, as its boxes on the screen; an item it did not has no value. With `pause while stopped`, a
 `RUNning?` comes before it. The time of a row is the PC's clock when the answer came.
 
 * **Next to the scope's own logger.** Both ask `#MEAS`. Asking for an item sets its bit

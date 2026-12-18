@@ -69,7 +69,11 @@
  * phoenix does); nothing else changes, the screen's measurements stay.
  * Answer: 1 byte status (0 = measurements off, 1 = values follow, 2 = no
  * frame yet / items just switched on), then 5 x (1 byte present, u32 mask,
- * 32 doubles), little endian. With values, the measurements on the screen
+ * 32 doubles), little endian. The mask has the items phoenix worked out for
+ * that frame: each channel's 32 values are followed by a u32 of those bits
+ * (meas_compute_channel 0x51830 clears it, it and 0x53100 set a bit for each
+ * value; the screen's box, 0x54748, shows a value only with its bit). The
+ * others are NaN. With values, the measurements on the screen
  * follow (the items ticked in Measure > Type, in their order; Statistics
  * shows the first): 1 byte count, then count x (1 byte channel, 1 byte
  * item). phoenix keeps them at 0x98ce90 + 0x40 (int count) and + 0x44
@@ -172,6 +176,7 @@ static const struct { uint32_t at, word; } CHECK[] = {
 #define M_FREE    0x5af1cu             /* frame_free(frame) */
 #define M_CONV    0x544d0u             /* double (int item, double raw) */
 #define M_VALUES  0x204                /* frame: double *[5] */
+#define M_DONE    0x100                /* after a channel's 32 values: uint32, the items worked out for this frame */
 #define M_MASKS   (0x98ce90u + 0x1d0)  /* uint64 per channel: items computed */
 #define M_CH      5
 #define M_ITEMS   32
@@ -662,11 +667,14 @@ static int meas(int c, const char *args)
             out[0] = 1;
             for (int ch = 0; ch < M_CH; ch++) {
                 const double *v = *(const double *const *)((const char *)f + M_VALUES + 4 * ch);
+                /* only what phoenix worked out for this frame (the bits after the 32 values,
+                 * which the screen's boxes check too); the rest has no value */
+                uint32_t ok = v ? mask[ch] & *(const uint32_t *)((const char *)v + M_DONE) : 0;
                 out[n++] = v != NULL;
-                for (int k = 0; k < 4; k++) out[n++] = (uint8_t)(mask[ch] >> (8 * k));
+                for (int k = 0; k < 4; k++) out[n++] = (uint8_t)(ok >> (8 * k));
                 for (int i = 0; i < M_ITEMS; i++) {
                     union { double d; uint8_t b[8]; } u;
-                    u.d = v ? ((conv_fn)M_CONV)(i, v[i]) : 0;
+                    u.d = ok >> i & 1 ? ((conv_fn)M_CONV)(i, v[i]) : __builtin_nan("");
                     for (int k = 0; k < 8; k++) out[n++] = u.b[k];
                 }
             }

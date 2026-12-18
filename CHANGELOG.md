@@ -8,6 +8,11 @@
   round there: 1 s became 115 ms and 5 s 130 ms (read back from the scope), so a long holdoff did nothing useful. dsomod
   writes the right count, up to 34 s; on a DSO2D15 1 s gave 1.0 captures a second and 5 s 0.22 in Normal (6.5 before).
   `HOLDOFF_FIX=0` in `dsomod.conf` leaves phoenix's own ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md#holdoff)).
+* **Measurements phoenix did not work out read 0 on the web page.** `#MEAS` (the web page's Measure panel and Logger tab,
+  the scope's logger, MQTT) passed on every item asked for, also those phoenix had not worked out for that frame, as 0. It now
+  passes on only those whose bit phoenix set for the frame, which the screen's boxes check too; the rest have no value. Seen
+  with Align Independent and Average, where the delays between the channels have no value: the screen showed none, the web
+  page FRR 0.00 ns.
 
 ### Added
 
