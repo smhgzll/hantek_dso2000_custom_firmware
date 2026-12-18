@@ -515,6 +515,35 @@ static inline int mx_too_fast(double f, double rate, double points, int sure, co
     return sure && !m->clean;
 }
 
+/* The counter against the frame, for any signal and time base (docs/MEASUREMENTS.md#the-counter-against-the-frame).
+ * mx_crossings: the frame's rising crossings of level L with band h, as the FPGA counts them (armed below
+ * L - h, counted at L: docs/TRIGGER.md#the-hysteresis). A frame's points are some of the samples the
+ * counter compares, so a signal the points can hold (16 of them a period or more) crosses there as often
+ * as in the counter, give or take one at each end. mx_count_vs_frame: f Hz of the counter against r
+ * crossings in t seconds of points a second:
+ *  1  the counter counts more than twice what the frame can have, and 3 crossings more: what it counts
+ *     is not the signal (noise on its edges, faster than the points, counted again),
+ *  0  they agree: within one crossing,
+ * -1  the frame cannot say (no count, or a signal too fast for its points, which then show it folded) */
+static inline int mx_crossings(const int16_t *s, int n, int level, int h)
+{
+    int r = 0, armed = 0;
+    if (h < 1) h = 1;
+    for (int i = 0; i < n; i++) {
+        if (s[i] < level - h) armed = 1;
+        else if (armed && s[i] >= level) r++, armed = 0;
+    }
+    return r;
+}
+
+static inline int mx_count_vs_frame(double f, int r, double t, double points)
+{
+    if (!(f > 0) || !(t > 0) || !(points > 0) || r < 0 || f > points / 16) return -1;
+    double e = f * t;                                   /* the crossings the count means for the frame */
+    if (e > 2.0 * (r + 1) && e > r + 3) return 1;
+    return e >= r - 1 && e <= r + 1 ? 0 : -1;
+}
+
 static inline double mx_root(double v)
 {
     if (!(v > 0)) return 0;

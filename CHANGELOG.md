@@ -4,6 +4,12 @@
 
 ### Fixed
 
+* **FREQ of a slow wave with less than a period on the screen** (a 10 kHz sine at 5 µs/div) showed
+  `*****`, and the counter counted the noise of another signal on it (0 to 308 kHz). One rule for all
+  frequencies now checks the counter against the frame's own crossings of the counter's level:
+  Sensitivity Auto widens the band when the counter counts more than the frame allows, and FREQ and
+  PERIOD show the counter when the frame agrees with it, also where a ripple's crossings were taken for
+  the period ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md#the-counter-against-the-frame)).
 * **Holdoff past 147.6 ms.** phoenix works out the FPGA's count as picoseconds times 125 MHz in 64-bit integers, which wraps
   round there: 1 s became 115 ms and 5 s 130 ms (read back from the scope), so a long holdoff did nothing useful. dsomod
   writes the right count, up to 34 s; on a DSO2D15 1 s gave 1.0 captures a second and 5 s 0.22 in Normal (6.5 before).

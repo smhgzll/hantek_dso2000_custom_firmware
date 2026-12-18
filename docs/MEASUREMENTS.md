@@ -41,6 +41,47 @@ VPP at 20 ns/div and faster reads up to 4 % high for a fast sine (3.12 V for 3 V
 MHz). phoenix draws sin(x)/x curves between the samples there, and their tops are above the
 samples. dsomod does not change that.
 
+## The counter against the frame
+
+Since 0.12.1 one rule, for every signal and time base, says whether the FPGA's frequency counter
+and the wave on the screen tell the same story (`mx_count_vs_frame` in `mexact.h`). The counter
+compares every sample at the full rate with its own level and band (W 0x13 to 0x16); a frame has
+some of those samples. dsomod counts the frame's crossings of the same level and band, as the FPGA
+does (below L − h, then at L), and compares them with what the count means for the frame's time
+(f × t crossings):
+
+| Count against frame | What it means | What dsomod does |
+|---|---|---|
+| more than twice, and 3 crossings more | the counter counts noise on the edges, faster than the points | Sensitivity Auto widens that channel's band ([TRIGGER.md](TRIGGER.md#auto)) |
+| within one crossing | they agree | FREQ and PERIOD may use the counter, below |
+| anything else, or the signal has fewer than 16 points a period | the frame cannot say | nothing |
+
+FREQ and PERIOD take the counter's value, when its counts are a clock's (the same two seconds in a
+row) and the frame agrees with it, in two cases where the middle of the wave cannot say:
+
+* fewer than three crossings of the middle on the screen, less than a period of a slow wave: phoenix
+  shows `*****` there;
+* crossings of the middle at least 1.5 times faster than the count: a small ripple or noise on a
+  slower wave (a 10 MHz signal coupled into a 10 kHz sine), not its period. Slower ones are left to the
+  rule for a second hump.
+
+Measured on the real scope (2026-12-18, DSO2D15): CH2, the scope's generator, a 10 kHz sine of 3 Vpp
+at 1 V/div, with CH1's 10 MHz square coupled into it; trigger CH2, Rising, 0 V, Sensitivity Auto:
+
+| | Before | Since |
+|---|---|---|
+| 5 µs/div (0.7 of a period on the screen) | FREQ `*****`; the counter 10 kHz, 0, 196 kHz, 308 kHz | FREQ 10.00 kHz 30 of 30 s (band 12 → 25 codes) |
+| 2 µs/div | `*****`; frames where the ripple crossed the middle read 0.65 to 8.9 MHz (1 or 2 of 20, measured while the fix was half done) | 25 of 25: 10.00 kHz (9.999 once, as the counter) |
+| 5 and 20 µs/div | | 25 of 25 each: 10.00 kHz |
+| CH2 at 1 MHz (5 and 1 µs/div), 100 kHz square; CH1's 10 MHz | | unchanged: right every second |
+
+The ripple's own points: 2 codes rms, 5 at most, at 50 MSa/s; the counter needed more than 12 codes.
+
+Not solved: at 50 ns/div the screen holds 0.7 µs of the 10 kHz sine. The frame then says nothing about
+the counter, Auto cannot learn the band there, the counter counts the noise (about 410 kHz), and FREQ
+shows what the ripple's crossings give, as phoenix does. A band learned at a slower time base for
+the same V/div is kept.
+
 ## When the points cannot show the signal
 
 Two cases gave a wrong frequency without a word:

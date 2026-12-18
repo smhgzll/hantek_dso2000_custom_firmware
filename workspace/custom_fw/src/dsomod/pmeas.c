@@ -148,7 +148,9 @@ static mx_t g_mx;
 static int g_mx_ok;                    /* g_mx is g_f[0]'s */
 static struct { int ok, t; double period; } g_times;      /* the last mx_times() of g_f[0] */
 static int g_made;                     /* g_f[0]'s edges are made up: see find() */
+static int g_few;                      /* made up for a slow wave with fewer than 3 crossings: see few_edges() */
 static double counted(const int *edge);
+static double few_edges(void);
 static void note_wave(const int16_t *s, unsigned n, int level);
 
 #define SMALLEST 16                    /* codes: the smallest wave with RISE and FALL (made-up sines with noise: 8 % rms) */
@@ -157,7 +159,7 @@ static int find(int *edge, char *falling, uint16_t *count, unsigned max, short t
 {
     rest_levels(&top, &base, s, n);
     int rc = pmeas_find_rest(edge, falling, count, max, top, base, part, s, n), k = part > 0.8 ? 1 : part < 0.2 ? 2 : 0;
-    if (k == 0) g_mx_ok = g_made = g_times.ok = 0;
+    if (k == 0) g_mx_ok = g_made = g_few = g_times.ok = 0;
     g_f[k].edge = rc ? (void *)0 : edge;
     if (rc) return rc;
     g_f[k].s = s; g_f[k].n = n; g_f[k].top = top; g_f[k].base = base; g_f[k].made = 0;
@@ -177,10 +179,12 @@ static int find(int *edge, char *falling, uint16_t *count, unsigned max, short t
         int was[3] = { edge[0], edge[1], edge[2] };
         for (int i = 0; i < 3; i++) edge[i] = (int)(n - 1) * i / 2;
         g_f[0].e0 = edge[0]; g_f[0].e1 = edge[1];
-        if (counted(edge) > 0) {
+        int made = counted(edge) > 0, few = !made && few_edges() > 0;
+        if (made || few) {
             for (int i = 0; i < 3; i++) falling[i] = i & 1;
             *count = 3;
-            g_made = 1;
+            g_made = made;
+            g_few = few;
         } else {
             for (int i = 0; i < 3; i++) edge[i] = was[i];
             g_f[0].e0 = was[0]; g_f[0].e1 = was[1];
@@ -235,6 +239,11 @@ static struct {
     double rough;                      /* its last value that was not 0, for 3 s: so many edges at least */
     double twice;                      /* the count when it is the one of the second before, too; else 0 */
 } g_in[2];
+/* the counter against the frames (mexact.h mx_count_vs_frame), each channel: the last frame's crossings
+ * of the counter's level and band, r in t seconds (ok: of a frame that could be looked at), the most of
+ * the second's frames; over: in the second that ended the counter counted more than the frames could
+ * have (noise on the edges, faster than the points): Auto widens the band for that (ptrig.c, counters()) */
+static struct { int r, ok, most, frames, over; double t; } g_cross[2];
 static double g_points, g_rate;        /* points a second; samples a second */
 static int g_sum;                      /* the points are a min/max summary of more samples */
 
@@ -264,6 +273,22 @@ static double counted(const int *edge)
     return counted_of(channel_of(g_f[0].s), exact(edge));
 }
 
+/* Fewer than 3 crossings of the middle on the screen (less than a period of a slow wave), where phoenix
+ * shows no FREQ: the counter's frequency when its counts are one clock's (the same twice) and the frame
+ * agrees with it, within one crossing of the counter's level and band; else 0. Not when the counter is
+ * not sure: noise counted on a slow edge (docs/MEASUREMENTS.md#the-counter-against-the-frame) */
+static int agrees(int ch)
+{
+    return ch >= 0 && g_cross[ch].ok && g_in[ch].sure && g_in[ch].count > 0 &&
+           mx_count_vs_frame(g_in[ch].count, g_cross[ch].r, g_cross[ch].t, g_points) == 0;
+}
+
+static double few_edges(void)
+{
+    int ch = channel_of(g_f[0].s);
+    return agrees(ch) ? g_in[ch].count : 0;
+}
+
 /* a wave whose period is a chance value (mexact.h): no FREQ, PERIOD, widths and DUTY. Against a row of steady periods
  * only a count that was the same twice says something: after a change of the signal it is a second or two late */
 static int ragged(const int *edge)
@@ -278,11 +303,13 @@ static int ragged(const int *edge)
  * screen at some periods: at 10 ns/div they are 140 ns, where 0.5 ns is 0.4 % */
 static int times_of(double p);
 static double divided(double f, int t, double p);
+static double edge_period(const int *edge);
 
 static double frequency(const int *edge)
 {
     double f = counted(edge), got;
     if (f != 0) return f;
+    if (g_few) return few_edges();
     const mx_t *m = exact(edge);
     int ch = channel_of(g_f[0].s);
     /* (by the count's samples a period: with edges lost the wave seems to have more) */
@@ -298,11 +325,20 @@ static double frequency(const int *edge)
     got = m->period > 0 ? g_points / m->period : 0;
     /* (no count to go by, and edges lost next to half the sample rate; a slower record can have it folded) */
     if (!g_in[ch].clock && !g_sum && g_rate > 0.495 * RATE_MAX && g_quick[ch].seems > 0.25 * g_rate) return g_quick[ch].seems;
-    if (!(got > 0) || !g_in[ch].sure || !(g_in[ch].count > 0)) return 0;
+    if (!g_in[ch].sure || !(g_in[ch].count > 0)) return 0;
     f = g_in[ch].count;
+    /* (no steady period in the middle's edges, and theirs much faster than a sure count that the frame agrees
+     * with: a ripple's, as below) */
+    if (!(got > 0)) {
+        double p = edge_period(edge);
+        return p > 0 && g_points / p > 1.5 * f && agrees(ch) ? f : 0;
+    }
     /* (a slow edge with noise on it can count more than once) */
     double off = f < 100e3 ? 0.003 : mx_spread(m->period, (int)g_f[0].n, g_f[0].top - g_f[0].base);
-    if (!(got > (1 - off) * f && got < (1 + off) * f)) return 0;
+    /* (the middle's edges much faster than a sure count that the frame agrees with at the counter's level and
+     * band: they are a ripple's or noise's on a slower wave, as a 10 MHz coupled into a 10 kHz sine at 2 us/div.
+     * Not when they are slower: a second hump, below) */
+    if (!(got > (1 - off) * f && got < (1 + off) * f)) return got > 1.5 * f && agrees(ch) ? f : 0;
     /* (the edges can be a second hump's, the counter's too: see edge_period()) */
     int t = times_of(g_points / f);
     return t > 1 ? divided(f, t, g_points / f) : f;
@@ -367,7 +403,7 @@ static int m_freq(double *out, const int *edge, const char *falling, unsigned co
     if (!edge || !falling || count < 3) return -2;
     if (!(dt > 0)) return -3;
     double f = frequency(edge);
-    if (f < 0 || (!(f > 0) && (g_made || ragged(edge)))) return -2;
+    if (f < 0 || (!(f > 0) && (g_made || g_few || ragged(edge)))) return -2;
     double p = f > 0 ? 0 : edge_period(edge);
     if (!(f > 0) && !(p > 0)) return -2;
     *out = f > 0 ? f : 1.0 / (p * dt);
@@ -380,7 +416,7 @@ static int m_period(double *out, const int *edge, const char *falling, unsigned 
     if (!edge || !falling || count < 3) return -2;
     if (!(dt > 0)) return -3;
     double f = frequency(edge);
-    if (f < 0 || (!(f > 0) && (g_made || ragged(edge)))) return -2;
+    if (f < 0 || (!(f > 0) && (g_made || g_few || ragged(edge)))) return -2;
     double p = f > 0 ? 0 : edge_period(edge);
     if (!(f > 0) && !(p > 0)) return -2;
     *out = f > 0 ? 1.0 / f : p * dt;
@@ -390,7 +426,7 @@ static int m_period(double *out, const int *edge, const char *falling, unsigned 
 static int width_out(double *out, const int *edge, const char *falling, unsigned count, double dt, int high)
 {
     if (!out) return -1;
-    if (!edge || !falling || count < 2 || g_made || counted(edge) != 0 || ragged(edge)) return -2;
+    if (!edge || !falling || count < 2 || g_made || g_few || counted(edge) != 0 || ragged(edge)) return -2;
     *out = width(edge, falling, high) * dt;
     return 0;
 }
@@ -408,7 +444,7 @@ static int m_low(double *out, const int *edge, const char *falling, unsigned cou
 static int duty_out(double *out, const int *edge, const char *falling, unsigned count, int high)
 {
     if (!out) return -1;
-    if (!edge || !falling || count < 3 || g_made || counted(edge) != 0 || ragged(edge)) return -2;
+    if (!edge || !falling || count < 3 || g_made || g_few || counted(edge) != 0 || ragged(edge)) return -2;
     *out = width(edge, falling, high) / period(edge);
     return 0;
 }
@@ -783,6 +819,7 @@ HIDDEN double pmeas_noise_hz(int ch) { return ch == 0 || ch == 1 ? g_noise.hz[ch
 HIDDEN int pmeas_noise_fast(int ch) { return (ch == 0 || ch == 1) && g_noise.fast[ch]; }
 HIDDEN double pmeas_counter(int ch) { return ch == 0 || ch == 1 ? g_in[ch].last : 0; }
 HIDDEN int pmeas_counter_sure(int ch) { return (ch == 0 || ch == 1) && g_in[ch].sure; }   /* one clock's (mx_same_clock) */
+HIDDEN int pmeas_counter_over(int ch) { return (ch == 0 || ch == 1) && g_cross[ch].over; }  /* more than the frames can have */
 
 static void noise_frame(int ch, const int16_t *s, int n)
 {
@@ -836,6 +873,25 @@ HIDDEN void pmeas_codes(int ch, int frames)
 }
 HIDDEN const int32_t *pmeas_codes_done(void) { return g_codes.left ? (void *)0 : g_codes.h; }
 
+/* each frame: its crossings of the counter's level and band (W 0x13 to 0x16, as written), for g_cross. Only
+ * with the points as captured (not Average or High Resolution: they lose a wave that is not the trigger's),
+ * of a running scope that captures with a trigger, and not of an inverted channel (its codes are not the FPGA's) */
+#define P_RUNNING  0x98d164u           /* u8 */
+static void cross_frame(int ch, const int16_t *s, int n)
+{
+    int acq = *(volatile int *)P_ACQ;
+    g_cross[ch].ok = 0;
+    if (!s || n < 16 || !(g_points > 0) || (acq != 0 && acq != 2) || *(volatile int *)P_READMODE ||
+        !*(volatile uint8_t *)P_RUNNING || *(volatile uint8_t *)(P_CH + 32u * (unsigned)ch + P_INVERT)) return;
+    unsigned v = ((const volatile uint16_t *)(uintptr_t)P_REGS)[0x13 + 2 * ch];
+    int level = (int)(v >> 8) - 128, h = (int)(v >> 8) - (int)(v & 255);
+    g_cross[ch].r = mx_crossings(s, n, level, h);
+    g_cross[ch].t = n / g_points;
+    g_cross[ch].ok = 1;
+    if (g_cross[ch].r > g_cross[ch].most) g_cross[ch].most = g_cross[ch].r;
+    g_cross[ch].frames++;
+}
+
 static void count(char *p)
 {
     static struct { int look, seen, like, hits, same, held, near, age; double known, shown; } c[2];
@@ -857,6 +913,7 @@ static void count(char *p)
         g_in[i].n = n;
         palign_slope(i, g_in[i].s, n, g_points);
         noise_frame(i, g_in[i].s, n);
+        cross_frame(i, g_in[i].s, n);
         int lo, hi;
         range(g_in[i].s, n, &lo, &hi);
         envelope(i, lo, hi);
@@ -886,6 +943,8 @@ static void count(char *p)
         g_in[i].sure = steady && (c[i].same >= 2 || known);
         if (g_in[i].sure) c[i].known = f;
         g_in[i].last = f;
+        g_cross[i].over = g_cross[i].frames > 0 && mx_count_vs_frame(f, g_cross[i].most, g_cross[i].t, g_points) == 1;
+        g_cross[i].most = g_cross[i].frames = 0;
         top_second(i);
         if (f > 0) g_in[i].rough = f, c[i].age = 0;
         else if (++c[i].age > 3) g_in[i].rough = 0;
@@ -1085,7 +1144,7 @@ static void counters(void)
             if (cap > fast) cap = fast;
             if (base > fast) base = fast;
             want = tl_count(&A[i], *(volatile uint16_t *)(P_CH + 32u * (unsigned)i + P_VDIV), base, cap, g_noise.need[i],
-                            hz > 0 && g_in[i].last > 1.02 * hz + 2 && !g_in[i].sure);
+                            (hz > 0 && g_in[i].last > 1.02 * hz + 2 && !g_in[i].sure) || g_cross[i].over);
             if (level > lo + pp / 3 && level < hi - pp / 3 && h == want) continue;
         } else {
             int ours = A[i].h && h == A[i].h;       /* Auto's, still in: the band without it again */

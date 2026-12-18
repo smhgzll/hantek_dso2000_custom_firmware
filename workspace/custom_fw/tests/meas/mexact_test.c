@@ -499,6 +499,39 @@ int main(void)
         chk("a hump: found in most that go through the middle twice", got > twos / 2 && twos > 50, 1, 0);
         chk("a hump: none when it goes through once", single, 0, 0);
     }
+    {
+        /* the counter against the frame. A 10 kHz sine of 3 Vpp at 1 V/div (42 codes each way) with a
+         * 10 MHz square coupled into it, as on the DSO2D15 (2026-12-18): the counter, at the full rate,
+         * counted 196 and 308 kHz with a band of 12 codes; the points (50 MSa/s, 5 us/div, 4000 of them
+         * = 80 us) catch the 10 MHz at the same 5 phases every time and had 2 codes rms, 5 at most, and
+         * one crossing with that band */
+        static int16_t q[4000];
+        int over = 0, agree = 0, unsure = 0, n = 4000;
+        double pts = 50e6, t = n / pts;
+        for (int k = 0; k < 200; k++) {
+            double ph = rand() / (double)RAND_MAX, p2 = rand() / (double)RAND_MAX;
+            for (int i = 0; i < n; i++)
+                q[i] = (int16_t)lrint(42 * sin(2 * M_PI * (1e4 * i / pts + ph)) + 3 * sin(2 * M_PI * (i / 5.0 + p2)) + noise(1.2));
+            int r = mx_crossings(q, n, 0, 12);
+            /* (0.8 of a period on the screen: 0 or 1 crossing) the counter: 10 kHz, then with the spikes counted again (196 and 308 kHz were read) */
+            over += mx_count_vs_frame(196e3, r, t, pts) == 1 && mx_count_vs_frame(308e3, r, t, pts) == 1;
+            agree += mx_count_vs_frame(1e4, r, t, pts) == 0;
+            unsure += mx_count_vs_frame(10e6, r, t, pts) == -1;     /* CH1's 10 MHz: too fast for these points */
+        }
+        chk("counter vs frame: 196 and 308 kHz over 10 kHz on the screen are too many", over, 200, 0);
+        chk("counter vs frame: 10 kHz agrees with 0.8 of a period", agree, 200, 0);
+        chk("counter vs frame: 10 MHz at 50 MSa/s cannot be told", unsure, 200, 0);
+        /* a clean square of 1 kHz over 10 ms: 10 crossings, the count of 1 kHz agrees, twice it does not */
+        for (int i = 0; i < 4000; i++) q[i] = (int16_t)((i / 200) % 2 ? 40 : -40);
+        int r = mx_crossings(q, 4000, 0, 7);
+        chk("crossings of a square, 10 periods", r, 10, 0);
+        chk("1 kHz counted: agrees", mx_count_vs_frame(1000, r, 0.01, 4e5), 0, 0);
+        chk("2 kHz counted (a second hump): not 'too many' (twice, but not 3 more than 11)", mx_count_vs_frame(2000, r, 0.01, 4e5), -1, 0);
+        chk("20 kHz counted: too many", mx_count_vs_frame(20e3, r, 0.01, 4e5), 1, 0);
+        chk("50 kHz counted: 8 points a period, cannot say", mx_count_vs_frame(50e3, r, 0.01, 4e5), -1, 0);
+        chk("no crossings, a count of 10 Hz over 10 ms: agrees", mx_count_vs_frame(10, 0, 0.01, 4e5), 0, 0);
+        chk("nothing counted: cannot say", mx_count_vs_frame(0, 3, 0.01, 4e5), -1, 0);
+    }
     printf("%d checks, %d wrong\n", checks, bad);
     return bad != 0;
 }

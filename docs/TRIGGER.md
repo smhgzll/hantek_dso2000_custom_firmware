@@ -606,7 +606,9 @@ long as the signal needs it. dsomod looks at two things, every 200 ms:
   while the FPGA compares every sample at the full rate):
   - captures half a period off ([`ALIGN_STATS`](TRIGGER_ENGINE.md#jitter-wrong-triggers-and-traces-that-jump-by-half-a-period)):
     2 or more in a second and 1 in 8, or 3 or more in 5 s and 1 in 16;
-  - the FPGA's counter more than 2 % (+2 Hz) above the frequency of the waves on the screen.
+  - the FPGA's counter more than 2 % (+2 Hz) above the frequency of the waves on the screen;
+  - the FPGA's counter more than twice what the frame's own crossings of the same level and band allow,
+    also with less than a period on the screen ([MEASUREMENTS.md](MEASUREMENTS.md#the-counter-against-the-frame)).
 
   Either makes the band half as wide again (at least 4 codes more). dsomod keeps that band for the
   V/div until the V/div changes or a second passes without a trigger.
@@ -629,7 +631,7 @@ own in the FPGA, which only its counter uses (FREQ, `:MEASure:CHANnel<n>:FREQ?`)
 level at the middle of its wave and the band at a fifth of its height, 4 to 15 codes
 ([MEASUREMENTS.md](MEASUREMENTS.md#what-was-wrong-on-a-real-scope)). With Auto that band also goes past the noise on its edges (both
 slopes, from its frames), and half as wide again, kept for the V/div, after a second in which the
-counter said more than the frames' own frequency; at most 0.8 of half its height and 60 codes; narrower
+counter said more than the frames' own frequency, or more than twice what their crossings allow; at most 0.8 of half its height and 60 codes; narrower
 after 10 s that asked for 4 codes less (`tl_count` in `tlevel.h`). Nothing triggers on it, so this
 changes only what its counter counts. Back to Normal, it gets its band without Auto again.
 

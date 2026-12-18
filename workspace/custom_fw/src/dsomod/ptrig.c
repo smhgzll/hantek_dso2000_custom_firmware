@@ -523,6 +523,7 @@ double pmeas_noise_hz(int ch) HIDDEN;               /* its frames' own frequency
 int pmeas_noise_fast(int ch) HIDDEN;                /* its clock was too fast for the frames: they show it folded */
 double pmeas_counter(int ch) HIDDEN;                /* the counter's last second, Hz */
 int pmeas_counter_sure(int ch) HIDDEN;              /* and it is a clock's: a signal too fast for the frames, not noise */
+int pmeas_counter_over(int ch) HIDDEN;              /* it counted more than the frames can have: noise on the edges (mexact.h) */
 void palign_slopes(unsigned *up, unsigned *down) HIDDEN;    /* palign.c: captures through the level up, down, so far */
 
 static struct { volatile int need, h, learn; } g_noisy = { -1, 0, 0 };     /* for palign.c's stats */
@@ -573,7 +574,7 @@ static void widen(int src)
         double hz = pmeas_noise_hz(src);
         h = tl_noisy(&N[src], table, now, U16(CH_BASE + 32u * (uint32_t)src + CH_VDIV), level, lo, hi, g_noisy.need,
                      slope ? downs : ups, slope ? ups : downs,
-                     hz > 0 && pmeas_counter(src) > 1.02 * hz + 2 && !pmeas_counter_sure(src), trig);
+                     (hz > 0 && pmeas_counter(src) > 1.02 * hz + 2 && !pmeas_counter_sure(src)) || pmeas_counter_over(src), trig);
     } else if (!h) h = tl_wide(&W[src], table, now, level, lo, hi, trig);
     if (h) band_write(src, level - 128, h);
 }
