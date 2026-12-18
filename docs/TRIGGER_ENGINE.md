@@ -213,8 +213,8 @@ whole period from it, where an edge is at the screen's border and the scan's hys
 one trace and not on the other; Hardware's own reading jumps there from frame to frame too.
 
 One signal on both channels (measured, 10 MHz from a Si5351 on both probes, the edges 10.4 ns
-apart on the scope, most of it from the probes ([below](#on-the-real-scope)); 30 readings, two runs
-each): FRR −10.36 and −10.39 ns with Hardware, −10.35 and −10.36 with Independent (sd 0.04 to
+apart on the scope, most of it from where the probes were connected ([below](#on-the-real-scope));
+30 readings, two runs each): FRR −10.36 and −10.39 ns with Hardware, −10.35 and −10.36 with Independent (sd 0.04 to
 0.07 ns); FFF −10.38 and −10.41 / −10.39. With Average 16 and Hardware FRR −10.32; with Average and
 Independent no value, as above.
 
@@ -314,7 +314,11 @@ also at positions −150 and +200 ns, 200 ns/div and with Average 16.
 **Probes swapped** (the same 10 MHz on both): FRR +13.05 ns with Hardware and +13.02 with
 Independent, FFF +12.97 / +12.98 (30 readings, sd 0.06), against −10.4 ns before the swap. So about
 11.7 ns of it goes with the probes and their connections and 1.3 ns (CH2 later) with the channels at
-these settings (CH1 2 V/div, CH2 5 V/div).
+these settings (CH1 2 V/div, CH2 5 V/div). Both probes (x10) then on the same pin: FRR +1.14 ns with
+Hardware and +1.17 with Independent, FFF +1.25 (sd 0.07 to 0.09): the 11.7 ns were the two points
+they had been on. Both channels at 2 V/div: FRR −0.29 ns, FFF +0.66; both at 5 V/div: −1.17 and
+−0.09 (sd 0.4 to 0.6). So each channel is about 1 ns later at 5 V/div than at 2 V/div, and the two
+channels at the same setting are within about 1 ns of each other.
 
 Before the changes of this test the other channel was placed at the screen's geometry (up to 3
 samples from the real trigger, 6 px at −150 ns) and not at all past ±2 µs (`off=`).
