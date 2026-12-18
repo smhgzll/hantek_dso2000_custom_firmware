@@ -62,7 +62,7 @@ add hw/display/meson.build "$M" "system_ss.add(when: 'CONFIG_ALLWINNER_SUNIV', i
 add hw/block/meson.build "$M" "system_ss.add(when: 'CONFIG_SPI_NAND', if_true: files('spi-nand.c'))"
 add hw/input/meson.build "$M" "system_ss.add(when: 'CONFIG_HANTEK_DSO', if_true: files('hantek-dso-kbd.c'))"
 add hw/usb/meson.build "$M" "system_ss.add(when: 'CONFIG_ALLWINNER_SUNIV', if_true: files('allwinner-suniv-musb.c'))
-system_ss.add(when: 'CONFIG_HANTEK_DSO', if_true: files('dev-fx2la.c'))"
+system_ss.add(when: 'CONFIG_HANTEK_DSO', if_true: files('dev-fx2la.c', 'dev-kingstla.c'))"
 
 # 3. device set: only this board (keeps the build small)
 cat > "$SRC/configs/devices/arm-softmmu/suniv.mak" <<'EOF'

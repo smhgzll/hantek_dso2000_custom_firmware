@@ -1916,8 +1916,9 @@ static void api_arb_put(client_t *c, char *body)
 }
 
 /* -------------------------------------------------------- logic analyzer
- * The FX2 analyzer on the front USB port (la.c, docs/LOGIC_ANALYZER.md).
- *   GET  /api/la   JSON: the analyzers plugged in, the sample rates, the
+ * The analyzer on the front USB port (la.c, docs/LOGIC_ANALYZER.md).
+ *   GET  /api/la   JSON: the analyzers plugged in, the rates the first one
+ *                  can do (a Kingst has fewer than an FX2), the
  *                  largest capture (half the free memory), busy (a capture
  *                  or the analyzer's screen holds it)
  *   POST /api/la   rate=HZ&n=SAMPLES&trig=T&pre=PCT&wait=S: one capture, in
@@ -1932,13 +1933,14 @@ static void api_la_get(client_t *c)
     int n = la_find(d, 8);
     sbuf_t s = {0};
     sb_add(&s, "{\"busy\":%s,\"max\":%d,\"rates\":[", la_busy() ? "true" : "false", la_max_samples());
-    for (int i = 0; i < la_nrates; i++) sb_add(&s, "%s%u", i ? "," : "", (unsigned)la_rates[i]);
+    for (int i = 0, k = 0; i < la_nrates; i++)
+        if (la_rate_fits(n > 0 && d[0].kingst, la_rates[i])) sb_add(&s, "%s%u", k++ ? "," : "", (unsigned)la_rates[i]);
     sb_add(&s, "],\"devices\":[");
     for (int i = 0; i < n; i++) {
         sb_add(&s, "%s{\"port\":", i ? "," : ""); sb_str(&s, d[i].port);
         sb_add(&s, ",\"name\":"); sb_str(&s, d[i].name ? d[i].name : "");
-        sb_add(&s, ",\"id\":\"%04x:%04x\",\"speed\":%d,\"fw\":%s}", d[i].vid, d[i].pid, d[i].speed,
-               d[i].lafw ? "true" : "false");
+        sb_add(&s, ",\"id\":\"%04x:%04x\",\"speed\":%d,\"fw\":%s,\"kingst\":%s}", d[i].vid, d[i].pid, d[i].speed,
+               d[i].lafw ? "true" : "false", d[i].kingst ? "true" : "false");
     }
     sb_add(&s, "]}");
     reply_json(c, &s);
@@ -2011,7 +2013,7 @@ static void api_la_capture(client_t *c, char *body)
     }
     uint8_t h[DSOL_HDR] = { 'D', 'S', 'O', 'L' };
     le16(h + 4, 1); le16(h + 6, DSOL_HDR);
-    le32(h + 8, r.n); le32(h + 12, cfg.rate); le32(h + 16, r.triggered ? r.trig : 0xffffffffu);
+    le32(h + 8, r.n); le32(h + 12, r.rate ? r.rate : cfg.rate); le32(h + 16, r.triggered ? r.trig : 0xffffffffu);
     le32(h + 20, (uint32_t)(r.triggered | (r.high_speed ? 2 : 0) | (partial ? 4 : 0)));
     le32(h + 24, runs); le32(h + 28, (uint32_t)(r.read_rate + 0.5));
     for (char *p = r.dev; *p; p++) if ((unsigned char)*p < 0x20 || *p == 0x7f) *p = ' ';

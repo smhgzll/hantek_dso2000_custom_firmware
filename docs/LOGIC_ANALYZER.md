@@ -9,7 +9,8 @@ scope's own wave area, under CH1 and CH2 ([below](#d0d7-in-the-scopes-wave-area)
 **Status:** tested in the suniv emulator against a virtual analyzer, and with a real
 "Saleae Logic" clone on a PC and passed through to the emulator (below). Not tried on a
 real scope yet. In particular, nobody knows yet how high a sample rate the scope's USB host
-can keep up with.
+can keep up with. Since 0.12.3 there is also an experimental driver for the
+[Kingst LA1010](#kingst-la1010-experimental), tried only against a virtual one.
 
 ## Supported analyzers
 
@@ -27,6 +28,88 @@ analyzer is plugged in, so the analyzer is not changed.
 Check your board's input levels before connecting it (the FX2 works with 3.3 V logic).
 Connect the analyzer's ground to the circuit's ground. The scope's analog channels keep working as before; they are not
 synchronised with D0–D7.
+
+## Kingst LA1010 (experimental)
+
+Since 0.12.3 dsomod also drives the Kingst LA1010, a 16-channel USB analyzer, and reads **eight of its
+channels, D0–D7**. Everything else on this page works the same with it: the screen, the trigger, the
+decoders, the lanes beside CH1 and CH2, the web page, `.sr` files.
+
+**Nobody has tried it on a real LA1010.** The driver was written from what sigrok's open `kingst-la2016`
+driver documents about the device (the code is our own), and it was tested against a virtual LA1010 in the
+emulator that was written from the same source. So the tests show that dsomod follows sigrok's description,
+not that the description is right. sigrok itself lists the LA1010 as
+[untested](https://sigrok.org/wiki/Kingst_LA_Series) with its driver. If you have one, please
+[try it and report](#trying-it-and-reporting).
+
+### Step 1: Kingst's files, once, on a Linux PC
+
+The LA1010 has no firmware of its own in memory. At every plug-in it needs two files from Kingst: the
+firmware for its USB chip and the configuration of its FPGA. They are Kingst's property, so dsomod cannot
+include them; you take them out of Kingst's own program:
+
+1. Download **KingstVIS for Linux** from [Kingst](http://www.qdkingst.com/download) and unpack it. It
+   does not have to be installed or started.
+2. Get sigrok's tools: `git clone https://github.com/sigrokproject/sigrok-util` (the whole folder; the
+   script uses a file from another folder in it).
+3. Run the script on the program file, in an empty folder:
+
+   ```sh
+   mkdir kingst && cd kingst
+   python3 ../sigrok-util/firmware/kingst-la/sigrok-fwextract-kingst-la2016 ../KingstVIS/KingstVIS
+   ```
+
+   sigrok tested the script with several 3.5 versions of KingstVIS. If it fails with a newer one, try an
+   older one.
+4. It writes many files. dsomod needs these; your LA1010 is one of three versions, so take every
+   `la1010` file:
+
+   | File | What |
+   |---|---|
+   | `kingst-la-01a2.fw` | the USB chip's firmware |
+   | `kingst-la1010a0-fpga.bitstream`, `…a1-…`, `…a2-…` | the FPGA's configuration, one for each version |
+
+### Step 2: onto the scope, once
+
+1. Copy the files to a USB stick (FAT), into its top folder or a folder `kingst`.
+2. Put the stick in the scope and open **Decode → Logic Analyzer**. It says `N Kingst files copied from
+   the USB stick`. From a console: `dsomod la kingst`.
+
+They are now in `/etc/dsomod/kingst` and stay there; the stick is no longer needed. The scope has one
+front USB port, which is why the files are copied first.
+
+### Step 3: the analyzer
+
+Plug the LA1010 into the front port and press **RUN** on the Logic Analyzer screen. The first capture after
+each plug-in takes a few seconds longer, because the two files are sent to the analyzer.
+
+### What is different from the FX2 analyzers
+
+| | |
+|---|---|
+| Channels | D0–D7. The other eight are not read: everything from the trigger to the decoders works on 8 channels |
+| Rates | 20k, 25k, 50k, 100k, 200k, 250k, 500k, 1M, 2M, 4M, 8M, 16M: those that divide the analyzer's 800 MHz clock. With 3M, 6M, 12M or 24M set, the next lower one is used, and the screen says so |
+| Not 100 MHz | the LA1010 has no memory and sends every sample at once, so the scope's USB port sets the limit, as for the FX2 analyzers ([below](#sample-rate-and-the-usb-host)). Start with 1 MHz |
+| Lost samples | fx2lafw stops when the scope reads too slowly, and dsomod reports it. What an LA1010 does then is not known. If a signal looks wrong at a high rate, compare with a lower one |
+| Input threshold | 1.4 V; `dsomod la kingst threshold 1.65` changes it (0.4 to 4.0 V). The formula was worked out by sigrok for the LA2016 and may be off on an LA1010 |
+| Trigger | in software, as for the FX2 analyzers |
+| [EXT sync](#ext-sync-lanes-aligned-with-ch1ch2-one-wire-experimental) | not available: it needs a pin of the FX2 boards |
+| Other Kingst models | the LA1016, LA2016, LA5016 and LA5032 are recognised and refused. They have memory of their own and are read in another way |
+
+### Trying it and reporting
+
+It helps to know first whether your LA1010 works with sigrok at all: try it on a PC with PulseView and the
+same files (in `~/.local/share/sigrok-firmware/`). `lsusb` should show `77a1:01a2`. Then on the scope:
+
+1. `dsomod la` from a console, Terminal or SSH: is it listed?
+2. `dsomod la capture -r 1M -n 1M` with a known signal on D0 that your LA1010's inputs can take, such as a
+   1 kHz square wave. The summary counts the edges of each channel: 1 kHz for 1 s is about 2000.
+3. Higher rates, until the numbers no longer fit.
+
+Please report what it printed, also when it failed (the message says at which step), and the lines of
+`dmesg | grep la:`. There is a risk: a wrong FPGA file or register could in theory put the analyzer in a
+state that only unplugging ends. Nothing is written to its permanent memory, so unplugging it returns it to
+how it was.
 
 ## Opening it
 
@@ -257,6 +340,8 @@ dsomod la capture -r 1M -n 100k -o - > raw.bin   # raw samples to stdout (one by
 dsomod la decode /mnt/udisk/spi.sr spi:5:6:7:0
 dsomod la decode capture.bin -r 1M uart:2:115200
 dsomod la decode capture.sr i2c:3:4
+dsomod la kingst                           # Kingst's files: copy from the stick, list
+dsomod la kingst threshold 1.65            # the LA1010's input threshold, in volts
 ```
 
 | Option | Meaning |
@@ -379,6 +464,25 @@ $X pull /mnt/udisk/dsomod_la_001.sr build/la.sr     # copy a file out of the gue
 python3 suniv/tools/fx2la_check.py build/la.sr
 python3 suniv/tools/fx2la_check.py capture.bin --rate 1000000
 ```
+
+The virtual LA1010 (`KINGSTLA=1`, `dev-kingstla.c`) sends the same pattern in the LA1010's layout, after the
+same steps as sigrok's driver expects: firmware, FPGA file with its zero filling, registers, start. It takes any
+files, so the tests used random bytes, not Kingst's. A start with a wrong register is refused, with the reason on
+QEMU's console.
+
+### Results: Kingst LA1010 (suniv emulator, 2026-12-19)
+
+* Captures at 20k, 500k, 1M, 2M and 16M, 200000 samples each, and two over the web (150000): 0 samples differ
+  from the pattern. 3M gave 2M and 24M gave 16M, and said so. 4 million samples at 16 MHz: the same file behind a full-speed
+  hub and at high speed.
+* Versions 0x0a and 0x07; their FPGA files with and without filling. 0x04 without its file: the message names the
+  missing file. An LA1016 is refused by name.
+* Trigger D7 falling with 10 % before it at the right sample; UART, I2C and SPI decoded as with the FX2 model.
+* The screen copied the files from a stick and captured; the lanes ran beside CH1 and CH2; the web page offered
+  only the LA1010's rates.
+* The speed of the virtual USB port says nothing about the scope's.
+* On a PC, `make test-la` checks the stream's unpacking against an independent packer, with transfers cut at any
+  byte, and the registers' contents.
 
 ### Results (suniv emulator, 2026-12-08)
 
@@ -572,17 +676,6 @@ glitches and slow edges are not in them.
   wave area and the web page have one).
 * A live connection for PulseView (sigrok has no network driver for this); the web page
   and the SDK save `.sr` files instead.
-* **Kingst LA1010 and the other Kingst analyzers** (asked for in an issue, 2026-12-18). Not
-  supported, and not started, for these reasons:
-  * They are not FX2 boards that run fx2lafw. Each needs Kingst's own FX2 firmware and an
-    FPGA bitstream at every plug-in. Neither is free to pass on: sigrok's `kingst-la2016`
-    driver takes them from Kingst's KingstVIS software with a script
-    (`sigrok-fwextract-kingst-la2016`), and dsomod could not ship them either. The user
-    would copy the extracted files to the USB stick.
-  * The commands after loading (sample rate, threshold voltage, start, read-out) are
-    Kingst's, not fx2lafw's: another driver beside the fx2lafw one in `la.c`.
-  * sigrok's own list (wiki page "Kingst LA Series") gives the LA1010 as untested with that
-    driver. Without an LA1010 to test on, an implementation here would be a guess.
-  What it would take: an LA1010 owner who runs sigrok's driver on a PC first (to know that
-  it works with that unit at all), then tests a dsomod build with it. Until then, the
-  16 channels of an LA1010 are read with PulseView or KingstVIS on a PC.
+* **Kingst LA1010: D8–D15, and a test on a real one.** The trigger, the decoders, the files and the screens
+  hold one byte a sample; 16 channels need all of them changed. The other Kingst models (with memory) are
+  read in another way and are not started.

@@ -35,6 +35,11 @@
  * rate was too high. (The same stop ends the stream after each capture, so
  * the next one starts clean.) How fast the scope's USB host can read has
  * not been measured on a real scope yet.
+ *
+ * Kingst LA1010 (77a1:01a2), EXPERIMENTAL, not tried on a real one: Kingst's
+ * FX2 firmware and FPGA file, which the user copies from a USB stick
+ * (la_kingst_import into /etc/dsomod/kingst), then D0..D7 streamed on 0x86
+ * and turned into the same one byte a sample (la_kingst.h).
  */
 #include "dsomod.h"
 #include <dirent.h>
@@ -52,6 +57,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <linux/usbdevice_fs.h>
+#include "la_kingst.h"
 
 #define SYS_USB       "/sys/bus/usb/devices"
 #define FW_DIR        SHARE_DIR "/fx2lafw"
@@ -65,15 +71,18 @@
 #define LA_EP_IN      0x82
 #define LA_URBS_MAX   16
 #define LA_URB_MAX    16384
+#define KINGST_DIR    CONF_DIR "/kingst"
 
 static const struct {
     uint16_t vid, pid;
     const char *fw, *name;
+    int kingst;
 } models[] = {
-    { 0x0925, 0x3881, "fx2lafw-saleae-logic.fw",   "Saleae Logic or clone" },
-    { 0x04b4, 0x8613, "fx2lafw-cypress-fx2.fw",    "Cypress FX2 board" },
-    { 0x1d50, 0x608c, "fx2lafw-sigrok-fx2-8ch.fw", "sigrok FX2 LA (8ch)" },
-    { 0x08a9, 0x0014, "fx2lafw-cwav-usbeeax.fw",   "USBee AX or clone" },
+    { 0x0925, 0x3881, "fx2lafw-saleae-logic.fw",   "Saleae Logic or clone", 0 },
+    { 0x04b4, 0x8613, "fx2lafw-cypress-fx2.fw",    "Cypress FX2 board", 0 },
+    { 0x1d50, 0x608c, "fx2lafw-sigrok-fx2-8ch.fw", "sigrok FX2 LA (8ch)", 0 },
+    { 0x08a9, 0x0014, "fx2lafw-cwav-usbeeax.fw",   "USBee AX or clone", 0 },
+    { KINGST_VID, KINGST_PID, KINGST_FW_FILE,      "Kingst LA (experimental)", 1 },
 };
 
 const uint32_t la_rates[] = {
@@ -99,6 +108,19 @@ static int model_of(uint16_t vid, uint16_t pid)
     return -1;
 }
 
+/* the device descriptor's iProduct index (Kingst's firmware: 2), -1 unknown */
+static int iproduct_of(const char *dev)
+{
+    char p[160];
+    uint8_t b[18];
+    snprintf(p, sizeof p, SYS_USB "/%s/descriptors", dev);
+    int f = open(p, O_RDONLY | O_CLOEXEC);
+    if (f < 0) return -1;
+    ssize_t r = read(f, b, sizeof b);
+    close(f);
+    return r == (ssize_t)sizeof b ? b[15] : -1;
+}
+
 static int read_dev(const char *name, la_dev_t *d)
 {
     char v[64];
@@ -116,7 +138,9 @@ static int read_dev(const char *name, la_dev_t *d)
     char man[32], prod[32];
     sysattr(name, "manufacturer", man, sizeof man);
     sysattr(name, "product", prod, sizeof prod);
-    d->lafw = !strcmp(man, "sigrok") && !strncmp(prod, "fx2lafw", 7);
+    d->kingst = models[m].kingst;
+    d->lafw = d->kingst ? iproduct_of(name) == KINGST_IPRODUCT
+                        : !strcmp(man, "sigrok") && !strncmp(prod, "fx2lafw", 7);
     d->name = models[m].name;
     d->fw = models[m].fw;
     return 0;
@@ -152,13 +176,18 @@ static int open_node(const la_dev_t *d)
     return fd;
 }
 
-static int ctrl(int fd, uint8_t rt, uint8_t req, uint16_t val, void *data, uint16_t len)
+static int ctrlx(int fd, uint8_t rt, uint8_t req, uint16_t val, uint16_t idx, void *data, uint16_t len)
 {
     struct usbdevfs_ctrltransfer c = {
-        .bRequestType = rt, .bRequest = req, .wValue = val, .wIndex = 0,
+        .bRequestType = rt, .bRequest = req, .wValue = val, .wIndex = idx,
         .wLength = len, .timeout = 1000, .data = data,
     };
     return ioctl(fd, USBDEVFS_CONTROL, &c);
+}
+
+static int ctrl(int fd, uint8_t rt, uint8_t req, uint16_t val, void *data, uint16_t len)
+{
+    return ctrlx(fd, rt, req, val, 0, data, len);
 }
 
 static double now_s(void)
@@ -168,20 +197,125 @@ static double now_s(void)
     return t.tv_sec + t.tv_nsec / 1e9;
 }
 
-/* load fx2lafw and wait for the analyzer to come back with it */
+/* ------------------------------------------------------- Kingst's files */
+
+/* the user's copies of Kingst's files: /etc/dsomod/kingst, filled from a USB
+ * stick (its root or a folder "kingst") by la_kingst_import. The scope has
+ * one USB port, so the stick is gone once the analyzer is in. */
+static int kingst_wanted(const char *f)
+{
+    static const char tail[] = "-fpga.bitstream";
+    size_t n = strlen(f), t = sizeof tail - 1;
+    if (!strcmp(f, KINGST_FW_FILE)) return 1;
+    return !strncmp(f, "kingst-la1010", 13) && n > 13 + t && !strcmp(f + n - t, tail);
+}
+
+static int copy_in(const char *from, const char *dir, const char *name, char *why, size_t wn)
+{
+    char to[PATH_MAX], tmp[PATH_MAX];
+    struct stat a, b;
+    if (stat(from, &a) || !S_ISREG(a.st_mode)) return -1;
+    if (a.st_size < 64 || a.st_size > (4 << 20)) { snprintf(why, wn, "%s: %lld bytes, not a Kingst file", name, (long long)a.st_size); return -1; }
+    snprintf(to, sizeof to, "%s/%s", dir, name);
+    if (!stat(to, &b) && b.st_size == a.st_size) {
+        /* the same size: the same file unless its bytes differ */
+        FILE *x = fopen(from, "rb"), *y = fopen(to, "rb");
+        int same = x && y;
+        while (same) {
+            uint8_t p[4096], q[4096];
+            size_t m = fread(p, 1, sizeof p, x), k = fread(q, 1, sizeof q, y);
+            if (m != k || memcmp(p, q, m)) same = 0;
+            if (m < sizeof p) break;
+        }
+        if (x) fclose(x);
+        if (y) fclose(y);
+        if (same) return 0;
+    }
+    snprintf(tmp, sizeof tmp, "%s/.%s.new", dir, name);
+    FILE *in = fopen(from, "rb"), *out = in ? fopen(tmp, "wb") : NULL;
+    int bad = !in || !out;
+    while (!bad) {
+        uint8_t buf[8192];
+        size_t m = fread(buf, 1, sizeof buf, in);
+        if (m && fwrite(buf, 1, m, out) != m) bad = 1;
+        if (m < sizeof buf) { bad |= ferror(in); break; }
+    }
+    if (in) fclose(in);
+    if (out && fclose(out)) bad = 1;
+    if (bad || rename(tmp, to)) { unlink(tmp); snprintf(why, wn, "%s: cannot copy (%s)", name, strerror(errno)); return -1; }
+    return 1;
+}
+
+int la_kingst_import(char *msg, size_t n)
+{
+    static const char *const from[] = { USB_ROOT, USB_ROOT "/kingst", USB_ROOT "/Kingst" };
+    char m[4096] = "", why[NAME_MAX + 80] = "";
+    int copied = 0, seen = 0;
+    msg[0] = 0;
+    if (read_file("/proc/mounts", m, sizeof m) < 0 || !strstr(m, " " USB_ROOT " ")) return 0;
+    for (size_t k = 0; k < sizeof from / sizeof from[0]; k++) {
+        DIR *d = opendir(from[k]);
+        struct dirent *e;
+        if (!d) continue;
+        while ((e = readdir(d))) {
+            char lower[NAME_MAX + 1];
+            size_t i = 0;
+            for (; e->d_name[i] && i < sizeof lower - 1; i++)
+                lower[i] = (char)(e->d_name[i] >= 'A' && e->d_name[i] <= 'Z' ? e->d_name[i] + 32 : e->d_name[i]);
+            lower[i] = 0;
+            if (!kingst_wanted(lower)) continue;
+            char p[PATH_MAX];
+            snprintf(p, sizeof p, "%s/%s", from[k], e->d_name);
+            seen++;
+            mkdir(KINGST_DIR, 0755);
+            int r = copy_in(p, KINGST_DIR, lower, why, sizeof why);
+            if (r > 0) { copied++; klog("la: Kingst file %s copied from the USB stick", lower); }
+        }
+        closedir(d);
+    }
+    if (copied) { sync(); snprintf(msg, n, "%d Kingst file%s copied from the USB stick", copied, copied == 1 ? "" : "s"); }
+    else if (why[0]) snprintf(msg, n, "%s", why);
+    else if (seen) snprintf(msg, n, "The Kingst files on the USB stick are copied already");
+    return copied;
+}
+
+/* path of one of Kingst's files; the stick (behind a hub) as well */
+static int kingst_file(const char *name, char *path, size_t n)
+{
+    char msg[160];
+    snprintf(path, n, KINGST_DIR "/%s", name);
+    if (file_exists(path)) return 0;
+    la_kingst_import(msg, sizeof msg);
+    return file_exists(path) ? 0 : -1;
+}
+
+/* load fx2lafw (or Kingst's firmware) and wait for the analyzer to come
+ * back with it */
 static int load_firmware(la_dev_t *d, char *err, size_t el)
 {
-    char path[128];
-    snprintf(path, sizeof path, FW_DIR "/%s", d->fw);
+    char path[PATH_MAX];
+    if (d->kingst) {
+        if (kingst_file(d->fw, path, sizeof path)) {
+            snprintf(err, el, "no %s: copy Kingst's files to a USB stick and open Decode > "
+                     "Logic Analyzer with it (docs/LOGIC_ANALYZER.md)", d->fw);
+            return -1;
+        }
+    } else snprintf(path, sizeof path, FW_DIR "/%s", d->fw);
     FILE *f = fopen(path, "rb");
     if (!f) { snprintf(err, el, "no firmware %s", path); return -1; }
     static uint8_t img[16384];
     size_t len = fread(img, 1, sizeof img, f);
+    int more = fgetc(f) != EOF;
     fclose(f);
     if (len == 0) { snprintf(err, el, "empty firmware %s", path); return -1; }
+    if (more) { snprintf(err, el, "firmware %s is larger than the FX2's 16 KB", path); return -1; }
 
     int fd = open_node(d);
     if (fd < 0) { snprintf(err, el, "cannot open the USB device: %s", strerror(errno)); return -1; }
+    if (d->kingst) {
+        int cfg = 1;                          /* as libsigrok's FX2 loader */
+        ioctl(fd, USBDEVFS_SETCONFIGURATION, &cfg);
+    }
     uint8_t one = 1, zero = 0;
     int bad = ctrl(fd, 0x40, 0xa0, FX2_CPUCS, &one, 1) != 1;
     for (size_t off = 0; !bad && off < len; off += 4096) {
@@ -207,7 +341,8 @@ static int load_firmware(la_dev_t *d, char *err, size_t el)
             return 0;
         }
     }
-    snprintf(err, el, "the analyzer did not come back with fx2lafw");
+    snprintf(err, el, d->kingst ? "the analyzer did not come back with Kingst's firmware"
+                                : "the analyzer did not come back with fx2lafw");
     return -1;
 }
 
@@ -233,6 +368,170 @@ static int rate_cmd(uint32_t rate, uint8_t cmd[3])
 }
 
 int la_rate_ok(uint32_t rate) { uint8_t c[3]; return rate_cmd(rate, c) == 0; }
+
+/* the LA1010's clock is 800 MHz: rates that divide it (all LA1010 versions) */
+static const kingst_model_t *la1010(void)
+{
+    for (size_t i = 0; i < sizeof kingst_models / sizeof kingst_models[0]; i++)
+        if (kingst_models[i].stream_only) return &kingst_models[i];
+    return NULL;
+}
+
+int la_rate_fits(int kingst, uint32_t rate)
+{
+    if (!la_rate_ok(rate)) return 0;
+    return !kingst || kingst_divider(la1010(), rate) != 0;
+}
+
+int la_kingst_plugged(void)
+{
+    la_dev_t d;
+    return la_find(&d, 1) == 1 && d.kingst;
+}
+
+/* --------------------------------------------------------- Kingst device */
+
+static double kingst_volts(void)
+{
+    conf_t c = {0};
+    conf_load(&c, LA_CONF);
+    long mv = conf_int(&c, "KINGST_THRESHOLD_MV", (long)(KINGST_THR_DEFAULT * 1000));
+    double v = mv / 1000.0;
+    return v < KINGST_THR_MIN ? KINGST_THR_MIN : v > KINGST_THR_MAX ? KINGST_THR_MAX : v;
+}
+
+static int kreg_w(int fd, uint8_t reg, uint16_t idx, const void *data, uint16_t len)
+{
+    return ctrlx(fd, 0x40, KR_FPGA_SPI, reg, idx, (void *)data, len) == len ? 0 : -1;
+}
+
+static int kreg_r(int fd, uint8_t reg, void *data, uint16_t len)
+{
+    return ctrlx(fd, 0xc0, KR_FPGA_SPI, reg, 0, data, len) == len ? 0 : -1;
+}
+
+/* the FPGA file over bulk 0x02: its length first, then 4 KB blocks */
+static int kingst_bitstream(int fd, const char *path, char *err, size_t el)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) { snprintf(err, el, "cannot read %s", path); return -1; }
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (size < 1024 || size > (4 << 20)) { fclose(f); snprintf(err, el, "%s: %ld bytes, not an FPGA file", path, size); return -1; }
+    uint8_t len[4] = { (uint8_t)size, (uint8_t)(size >> 8), (uint8_t)(size >> 16), (uint8_t)(size >> 24) };
+    if (ctrlx(fd, 0x40, KR_FPGA_INIT, 0, 0, len, 4) != 4) {
+        fclose(f);
+        snprintf(err, el, "the analyzer refused the FPGA file: %s", strerror(errno));
+        return -1;
+    }
+    static uint8_t blk[KINGST_PAD];
+    for (long pos = 0; pos < size; pos += KINGST_PAD) {
+        long n = size - pos < KINGST_PAD ? size - pos : KINGST_PAD;
+        if (fread(blk, 1, (size_t)n, f) != (size_t)n) { fclose(f); snprintf(err, el, "cannot read %s", path); return -1; }
+        /* the file's last block, then zeros in a transfer of their own */
+        for (int pad = 0; pad < 2 && n; pad++) {
+            struct usbdevfs_bulktransfer t = { .ep = KINGST_EP_BITSTREAM, .len = (unsigned)n, .timeout = 1000, .data = blk };
+            if (ioctl(fd, USBDEVFS_BULK, &t) != (int)n) {
+                fclose(f);
+                snprintf(err, el, "FPGA file not sent at byte %ld: %s", pos, strerror(errno));
+                return -1;
+            }
+            n = KINGST_PAD - n;
+            memset(blk, 0, sizeof blk);
+        }
+    }
+    fclose(f);
+    return 0;
+}
+
+/* the analyzer's model, its FPGA running, the rate, the registers set for a
+ * stream of D0..D7; *rate becomes the rate used. 0 ok */
+static int kingst_prepare(int fd, la_dev_t *d, uint32_t *rate, la_res_t *res,
+                          int (*progress)(void *ctx, int phase, uint64_t got), void *ctx,
+                          char *err, size_t el)
+{
+    /* which LA: the "magic" in the EEPROM */
+    uint8_t e[8], magic = 0;
+    if (ctrlx(fd, 0xc0, KR_EEPROM, 0x08, 0, e, 8) != 8) {
+        snprintf(err, el, "cannot read the Kingst analyzer's EEPROM: %s", strerror(errno));
+        return -1;
+    }
+    const kingst_model_t *k = kingst_model(e, &magic);
+    if (!k) { snprintf(err, el, "unknown Kingst model (type byte 0x%02x)", magic); return -1; }
+    if (!k->stream_only) {
+        snprintf(err, el, "Kingst %s: dsomod drives only the LA1010 so far (experimental)", k->name);
+        return -1;
+    }
+    snprintf(res->dev, sizeof res->dev, "Kingst %s (%s) %04x:%04x on %s", k->name, k->stem, d->vid, d->pid, d->port);
+
+    /* the FPGA: configured already (this or an earlier capture), else its file */
+    static int ready_bus = -1, ready_dev = -1;
+    uint8_t init = 0xff, run[2] = { 0xff, 0xff }, pwm = 0xff;
+    int up = ctrlx(fd, 0xc0, KR_FPGA_INIT, 0, 0, &init, 1) == 1 && !kreg_r(fd, KREG_RUN, run, 2) &&
+             !kreg_r(fd, KREG_PWM_EN, &pwm, 1) && kingst_fpga_ready(init, (uint16_t)(run[0] | run[1] << 8), pwm);
+    if (!up || ready_bus != d->busnum || ready_dev != d->devnum) {
+        if (!up) {
+            char name[64], path[PATH_MAX];
+            snprintf(name, sizeof name, "kingst-%s-fpga.bitstream", k->stem);
+            if (kingst_file(name, path, sizeof path)) {
+                snprintf(err, el, "no %s: copy Kingst's files to a USB stick and open Decode > "
+                         "Logic Analyzer with it (docs/LOGIC_ANALYZER.md)", name);
+                return -1;
+            }
+            if (progress && progress(ctx, LA_PH_FIRMWARE, 0)) { snprintf(err, el, "cancelled"); return -1; }
+            if (kingst_bitstream(fd, path, err, el)) return -1;
+            klog("la: %s sent to the Kingst %s", name, k->name);
+        }
+        /* start the FPGA (also when it was configured before: as libsigrok) */
+        uint8_t r = 0xff;
+        if (ctrlx(fd, 0xc0, KR_FPGA_INIT, 0, 0, &r, 1) != 1 || r) {
+            snprintf(err, el, "the FPGA did not take its file (answer 0x%02x)", r);
+            return -1;
+        }
+        usleep(30000);
+        if (ctrlx(fd, 0x40, KR_FPGA_ENABLE, 1, 0, NULL, 0) != 0) {
+            snprintf(err, el, "cannot start the FPGA: %s", strerror(errno));
+            return -1;
+        }
+        usleep(40000);
+        if (!kreg_r(fd, KREG_RUN, run, 2) && ((run[0] | run[1] << 8) & 0xfff0) != 0x85e0)
+            klog("la: Kingst run state 0x%04x, expected 0x85eX", run[0] | run[1] << 8);
+        ready_bus = d->busnum;
+        ready_dev = d->devnum;
+    }
+
+    /* the rate: exact on the 800 MHz clock, else the next lower one of ours */
+    unsigned div = kingst_divider(k, *rate);
+    if (!div) {
+        uint32_t want = *rate;
+        *rate = 0;
+        for (int i = la_nrates - 1; i >= 0 && !*rate; i--)
+            if (la_rates[i] <= want && kingst_divider(k, la_rates[i])) *rate = la_rates[i];
+        div = *rate ? kingst_divider(k, *rate) : 0;
+        if (!div) { snprintf(err, el, "sample rate %u not possible on the Kingst %s", (unsigned)want, k->name); return -1; }
+    }
+
+    /* a stream of D0..D7, the threshold, no hardware trigger */
+    uint8_t thr[4], ch[16], smp[16], mode = 1;
+    kingst_threshold(kingst_volts(), thr);
+    kingst_channels(0xff, ch);
+    kingst_sampling(KINGST_SAMPLES_MAX, div, smp);
+    if (kreg_w(fd, KREG_RUN, 0, (uint8_t[]){ KRUN_HALT }, 1) || kreg_w(fd, KREG_THRESHOLD, 0, thr, 4) ||
+        kreg_w(fd, KREG_CAPT_MODE, 0, &mode, 1) || kreg_w(fd, KREG_TRIGGER, 16, ch, 16) ||
+        kreg_w(fd, KREG_SAMPLING, 0, smp, 16)) {
+        snprintf(err, el, "cannot set up the Kingst analyzer: %s", strerror(errno));
+        return -1;
+    }
+    return 0;
+}
+
+static int kingst_run(int fd, int on)
+{
+    uint8_t m = on ? KRUN_RUN : KRUN_HALT;
+    if (kreg_w(fd, KREG_RUN, 0, &m, 1)) return -1;
+    return on ? (ctrlx(fd, 0x40, KR_BULK_START, 0, 0, NULL, 0) == 0 ? 0 : -1) : 0;
+}
 
 /* "2r,3=1" or "2r3=1" ... -> masks */
 int la_parse_trigger(const char *s, la_trig_t *t)
@@ -299,10 +598,11 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
 {
     la_dev_t devs[4];
     uint8_t cmd[3];
+    uint32_t rate = cfg->rate;
     memset(res, 0, sizeof *res);
-    if (rate_cmd(cfg->rate, cmd)) { snprintf(err, el, "sample rate %u not possible", (unsigned)cfg->rate); return -1; }
-    if (la_find(devs, 4) < 1) { snprintf(err, el, "no FX2 logic analyzer on the USB port"); return -1; }
+    if (la_find(devs, 4) < 1) { snprintf(err, el, "no logic analyzer (FX2 or Kingst) on the USB port"); return -1; }
     la_dev_t *d = &devs[0];
+    if (!d->kingst && rate_cmd(rate, cmd)) { snprintf(err, el, "sample rate %u not possible", (unsigned)rate); return -1; }
     if (!d->lafw) {
         if (progress && progress(ctx, LA_PH_FIRMWARE, 0)) { snprintf(err, el, "cancelled"); return -1; }
         if (load_firmware(d, err, el)) return -1;
@@ -321,32 +621,44 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
             return -1;
         }
     }
-    uint8_t ver[2] = {0}, revid = 0;
-    if (ctrl(fd, 0xc0, CMD_GET_FW_VERSION, 0, ver, 2) != 2 || ver[0] != 1) {
-        snprintf(err, el, "unexpected firmware version %u.%u (want fx2lafw 1.x)", ver[0], ver[1]);
-        ioctl(fd, USBDEVFS_RELEASEINTERFACE, &ifc);
-        close(fd);
-        return -1;
-    }
-    ctrl(fd, 0xc0, CMD_GET_REVID_VERSION, 0, &revid, 1);
-    res->fw_major = ver[0]; res->fw_minor = ver[1]; res->revid = revid;
+    int inflight = 0, rc = -1, nurb = 0;
+    uint8_t *mem = NULL, *conv = NULL;
+    struct usbdevfs_urb urb[LA_URBS_MAX];
+    kingst_unpack_t ku;
+    memset(&ku, 0, sizeof ku);
     res->high_speed = d->speed >= 480;
+    if (d->kingst) {
+        if (kingst_prepare(fd, d, &rate, res, progress, ctx, err, el)) goto out;
+    } else {
+        uint8_t ver[2] = {0}, revid = 0;
+        if (ctrl(fd, 0xc0, CMD_GET_FW_VERSION, 0, ver, 2) != 2 || ver[0] != 1) {
+            snprintf(err, el, "unexpected firmware version %u.%u (want fx2lafw 1.x)", ver[0], ver[1]);
+            goto out;
+        }
+        ctrl(fd, 0xc0, CMD_GET_REVID_VERSION, 0, &revid, 1);
+        res->fw_major = ver[0]; res->fw_minor = ver[1]; res->revid = revid;
+    }
+    res->rate = rate;
 
-    /* about 10 ms of samples per transfer, 512-byte multiples (libsigrok) */
-    size_t usz = (cfg->rate / 100 + 511) & ~(size_t)511;
+    /* about 10 ms of samples per transfer, 512-byte multiples (libsigrok);
+     * the Kingst's stream of 8 channels is one byte a sample too */
+    size_t usz = (rate / 100 + 511) & ~(size_t)511;
     if (usz < 512) usz = 512;
     if (usz > LA_URB_MAX) usz = LA_URB_MAX;
-    int nurb = (int)((cfg->rate / 2) / usz);
+    nurb = (int)((rate / 2) / usz);
     if (nurb < 4) nurb = 4;
     if (nurb > LA_URBS_MAX) nurb = LA_URBS_MAX;
-    struct usbdevfs_urb urb[LA_URBS_MAX];
-    uint8_t *mem = malloc(usz * (size_t)nurb);
-    int inflight = 0, rc = -1;
-    if (!mem) { snprintf(err, el, "out of memory"); goto out; }
+    mem = malloc(usz * (size_t)nurb);
+    if (d->kingst) conv = malloc(usz + 16);
+    if (!mem || (d->kingst && !conv)) { snprintf(err, el, "out of memory"); goto stop; }
+    if (d->kingst && ctrlx(fd, 0x40, KR_BULK_RESET, 0, 0, NULL, 0) != 0) {
+        snprintf(err, el, "the Kingst analyzer refused a reset: %s", strerror(errno));
+        goto stop;
+    }
     memset(urb, 0, sizeof urb);
     for (int i = 0; i < nurb; i++) {
         urb[i].type = USBDEVFS_URB_TYPE_BULK;
-        urb[i].endpoint = LA_EP_IN;
+        urb[i].endpoint = d->kingst ? KINGST_EP_DATA : LA_EP_IN;
         urb[i].buffer = mem + usz * (size_t)i;
         urb[i].buffer_length = (int)usz;
         if (ioctl(fd, USBDEVFS_SUBMITURB, &urb[i])) {
@@ -355,7 +667,7 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
         }
         inflight++;
     }
-    if (ctrl(fd, 0x40, CMD_START, 0, cmd, 3) != 3) {
+    if (d->kingst ? kingst_run(fd, 1) != 0 : ctrl(fd, 0x40, CMD_START, 0, cmd, 3) != 3) {
         snprintf(err, el, "start command failed: %s", strerror(errno));
         goto stop;
     }
@@ -373,7 +685,7 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
     double t0 = now_s(), tfirst = 0, tlast = 0, tnext = t0;
     /* no transfer for this long after the samples started: the FIFO ran
      * over and fx2lafw stopped (4 transfers' time, at least 1 s) */
-    double stall = 4.0 * (double)usz / cfg->rate;
+    double stall = 4.0 * (double)usz / rate;
     if (stall < 1.0) stall = 1.0;
     uint64_t bytes = 0;
     la_stop = 0;
@@ -423,6 +735,7 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
             if (len && !tfirst) tfirst = now;
             if (len) tlast = now;
             bytes += len;
+            if (d->kingst) { len = kingst_unpack8(&ku, p, len, conv); p = conv; }
             for (size_t i = 0; i < len && have < n; i++) {
                 uint8_t s = p[i];
                 if (!triggered) {
@@ -464,6 +777,7 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
     if (res->secs_read > 0.05 && bytes > usz)
         res->read_rate = (double)(bytes - usz) / res->secs_read;
 stop:
+    if (d->kingst) kingst_run(fd, 0);
     for (int i = 0; i < nurb && inflight > 0; i++) ioctl(fd, USBDEVFS_DISCARDURB, &urb[i]);
     while (inflight > 0) {
         struct usbdevfs_urb *u;
@@ -471,6 +785,7 @@ stop:
         inflight--;
     }
     free(mem);
+    free(conv);
 out:
     ioctl(fd, USBDEVFS_RELEASEINTERFACE, &ifc);
     close(fd);
@@ -649,22 +964,70 @@ int la_max_samples(void)
     return (int)max;
 }
 
+/* Kingst's files in /etc/dsomod/kingst, one line */
+static void kingst_files(void)
+{
+    DIR *d = opendir(KINGST_DIR);
+    struct dirent *e;
+    int n = 0;
+    printf("Kingst files in " KINGST_DIR ":");
+    while (d && (e = readdir(d)))
+        if (e->d_name[0] != '.' && kingst_wanted(e->d_name)) { printf(" %s", e->d_name); n++; }
+    if (d) closedir(d);
+    printf("%s\n", n ? "" : " none (copy them from a USB stick: dsomod la kingst)");
+}
+
 static int list(void)
 {
     la_dev_t d[8];
     int n = la_find(d, 8);
-    if (!n) { puts("No FX2 logic analyzer on the USB port"); return 1; }
-    for (int i = 0; i < n; i++)
+    if (!n) { puts("No logic analyzer (FX2 or Kingst) on the USB port"); return 1; }
+    for (int i = 0; i < n; i++) {
         printf("%s: %s, %04x:%04x, %s, %s\n", d[i].port, d[i].name, d[i].vid, d[i].pid,
                d[i].speed >= 480 ? "high speed" : "full speed (too slow for most rates)",
-               d[i].lafw ? "fx2lafw loaded" : "no firmware yet (loaded at the first capture)");
+               d[i].lafw ? (d[i].kingst ? "Kingst's firmware loaded" : "fx2lafw loaded")
+                         : "no firmware yet (loaded at the first capture)");
+        if (d[i].kingst) kingst_files();
+    }
     return 0;
 }
 
 static int cli_progress(void *ctx, int phase, uint64_t got)
 {
     (void)ctx; (void)got;
-    if (phase == LA_PH_FIRMWARE) fprintf(stderr, "loading fx2lafw...\n");
+    if (phase == LA_PH_FIRMWARE) fprintf(stderr, "loading the analyzer's firmware...\n");
+    return 0;
+}
+
+/* dsomod la kingst [threshold VOLTS]: copy Kingst's files from the stick,
+ * show them, set the input threshold */
+static int cmd_kingst(int argc, char **argv)
+{
+    if (argc >= 3 && !strcmp(argv[1], "threshold")) {
+        double v = atof(argv[2]);
+        if (v < KINGST_THR_MIN || v > KINGST_THR_MAX) {
+            fprintf(stderr, "threshold: %.1f .. %.1f V\n", KINGST_THR_MIN, KINGST_THR_MAX);
+            return 2;
+        }
+        conf_t c = {0};
+        conf_load(&c, LA_CONF);
+        conf_set_int(&c, "KINGST_THRESHOLD_MV", (long)(v * 1000 + 0.5));
+        if (conf_save(&c, LA_CONF, "# dsomod la screen settings (Decode > Logic Analyzer)\n")) {
+            perror(LA_CONF);
+            return 1;
+        }
+        printf("Kingst input threshold %.2f V (from the next capture)\n", v);
+        return 0;
+    }
+    if (argc >= 2) {
+        fprintf(stderr, "usage: dsomod la kingst [threshold VOLTS]\n");
+        return 2;
+    }
+    char msg[160];
+    la_kingst_import(msg, sizeof msg);
+    if (msg[0]) puts(msg);
+    kingst_files();
+    printf("Input threshold %.2f V (dsomod la kingst threshold VOLTS)\n", kingst_volts());
     return 0;
 }
 
@@ -708,6 +1071,7 @@ int cmd_la(int argc, char **argv)
 {
     /* main() passes argv from the command name: argv[0] == "la" */
     if (argc < 2 || !strcmp(argv[1], "list")) return list();
+    if (!strcmp(argv[1], "kingst")) return cmd_kingst(argc - 1, argv + 1);
     if (!strcmp(argv[1], "decode")) return cmd_la_decode(argc - 1, argv + 1);
     if (!strcmp(argv[1], "screen")) return la_screen();
     if (!strcmp(argv[1], "lanes")) return cmd_la_lanes(argc - 1, argv + 1);
@@ -715,6 +1079,7 @@ int cmd_la(int argc, char **argv)
         fprintf(stderr, "usage: dsomod la [list] | la screen | la capture [-r RATE] [-n SAMPLES] [-t TRIGGER] [-p PRE%%]\n"
                         "                 [-w SECONDS] [-o FILE.sr|.vcd|.csv|.bin|-] [--usb] [-q]\n"
                         "       dsomod la lanes 0|1|status|set KEY VALUE\n"
+                        "       dsomod la kingst [threshold VOLTS]   (Kingst LA1010, experimental)\n"
                         "       dsomod la decode FILE [-r RATE] uart:CH[:BAUD] | i2c:SCL:SDA | spi:CLK:MOSI[:CS[:MODE]]\n");
         return 2;
     }
@@ -758,13 +1123,13 @@ int cmd_la(int argc, char **argv)
         free(buf);
         return 1;
     }
-    klog("la: %u samples at %u Hz", (unsigned)r.n, (unsigned)c.rate);
+    klog("la: %u samples at %u Hz", (unsigned)r.n, (unsigned)r.rate);
     if (out && !strcmp(out, "-")) {
         size_t w = fwrite(buf, 1, r.n, stdout);
         free(buf);
         return w == r.n ? 0 : 1;
     }
-    if (path[0] && la_save(path, buf, &r, c.rate, err, sizeof err)) {
+    if (path[0] && la_save(path, buf, &r, r.rate, err, sizeof err)) {
         printf("Save failed: %s\n", err);
         free(buf);
         return 1;
@@ -772,9 +1137,11 @@ int cmd_la(int argc, char **argv)
     if (!quiet) {
         char tt[64];
         la_trigger_text(&c.trig, tt, sizeof tt);
-        printf("%s, fx2lafw %u.%u, %s\n", r.dev, r.fw_major, r.fw_minor, r.high_speed ? "high speed" : "full speed");
-        printf("%u samples at %u Hz (%.6f s), trigger %s", (unsigned)r.n, (unsigned)c.rate,
-               (double)r.n / c.rate, tt);
+        if (r.fw_major) printf("%s, fx2lafw %u.%u, %s\n", r.dev, r.fw_major, r.fw_minor, r.high_speed ? "high speed" : "full speed");
+        else printf("%s, %s\n", r.dev, r.high_speed ? "high speed" : "full speed");
+        if (r.rate != c.rate) printf("%u Hz is not possible on this analyzer: %u Hz\n", (unsigned)c.rate, (unsigned)r.rate);
+        printf("%u samples at %u Hz (%.6f s), trigger %s", (unsigned)r.n, (unsigned)r.rate,
+               (double)r.n / r.rate, tt);
         if (r.triggered) printf(" at sample %u", (unsigned)r.trig);
         printf("\n");
         if (r.read_rate > 0) printf("read %.0f samples/s\n", r.read_rate);

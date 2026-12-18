@@ -34,8 +34,9 @@ Everything is where you would look for it, and most of it is also in one place:
 **Utility → Apps** for the instruments and **Utility → System** for the scope itself.
 
 > [!IMPORTANT]
-> **Early stage.** Version 0.12.2 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.2):
-> 0.12.1 and three requests from a user (below), which were tried in the emulator only. 0.12.1's fixes were made and
+> **Early stage.** Version 0.12.3 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.3):
+> 0.12.1, three requests from a user (0.12.2) and an experimental driver for the Kingst LA1010 that nobody has tried
+> on a real one (0.12.3). The last two versions ran in the emulator only. 0.12.1's fixes were made and
 > measured on one real scope, a DSO2D15, file by file over the network. Much of the rest (the instruments, the network
 > extras) has run in an emulator only. Expect bugs, and use it only if you are prepared to recover your scope yourself.
 
@@ -83,7 +84,7 @@ model names are trademarks of their owners.
     there has not been checked. **0.12.0** runs there too: its first hour, on 2026-12-17, with a 50 MHz signal, brought up
     the faults that **0.12.1** fixes. 0.12.1 was made on that scope on 2026-12-17 and 18, with 10 to 300 MHz from an
     Si5351 generator and the scope's own generator: each fix was installed there and measured
-    ([What is new in 0.12.1](#what-is-new-in-0121)). 0.12.2's three changes, and everything else, have run in the emulator only. If you try it on a scope, begin with the
+    ([What is new in 0.12.1](#what-is-new-in-0121)). 0.12.2's and 0.12.3's changes, and everything else, have run in the emulator only. If you try it on a scope, begin with the
     [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run), and turn V/div through all its steps: 0.12.0
     talks to the front end with shorter pauses
     ([what to look at](docs/HARDWARE_TEST_PLAN.md#113-the-quicker-drawing-smoothing-and-the-500-mhz-range-from-0120)).
@@ -92,6 +93,33 @@ model names are trademarks of their owners.
     dumps.
   - **Other models** use the same firmware and should work, but nobody has confirmed them
     yet.
+
+## What is new in 0.12.3: Kingst LA1010 (experimental)
+
+The fourth request from the same GitHub issue: the **Kingst LA1010**, a 16-channel USB logic analyzer. dsomod
+0.12.3 reads eight of its channels, D0–D7, on the scope's front USB port, everywhere the cheap FX2 analyzers
+already work: **Decode → Logic Analyzer** (trigger, UART, I2C and SPI decoding, `.sr` files for PulseView), the
+lanes beside CH1 and CH2, and the web page's Logic tab. One old fault went with it: closing the Logic Analyzer
+screen no longer resets the lanes' settings.
+
+**It has never been connected to a real LA1010.** The driver follows what sigrok's open `kingst-la2016` driver
+documents about the device, and sigrok itself lists the LA1010 as untested. It was tested only against a virtual
+LA1010 in the emulator, written from the same source: 1.35 million samples there had no error, which shows that
+dsomod follows that description, not that the description is right. If you own one, you would be the first to
+try it.
+
+What you need:
+
+1. **Two files from Kingst.** The analyzer needs Kingst's firmware and FPGA file at every plug-in, and dsomod may
+   not include them. sigrok's script takes them out of Kingst's own program, KingstVIS for Linux, on a PC.
+2. **A USB stick, once.** Copy the files to it, put it in the scope and open **Decode → Logic Analyzer**. dsomod
+   keeps them.
+3. **The analyzer** in the front port, then **RUN**.
+
+What to expect: rates from 20 kHz to 16 MHz, not the 100 MHz on the box, because the LA1010 has no memory and the
+scope's USB port has to keep up; how fast that is on a real scope is not known, so start with 1 MHz. Triggering is
+in software. The steps in detail, the limits, and how to report what you find:
+[LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#kingst-la1010-experimental).
 
 ## What is new in 0.12.2: follower requests
 
@@ -157,13 +185,10 @@ still did its own job (Update asked for the stick, Calibrate opened its prompt, 
 Menu files have a new key for this, `after = N`
 ([NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md#adding-an-item)).
 
-### Not done: the Kingst LA1010
+### The fourth request
 
-The 16-channel Kingst LA1010 needs Kingst's own USB chip firmware and FPGA file, which come with Kingst's
-software and which dsomod cannot ship; sigrok, whose driver it would use, lists it as untested. Without the
-analyzer to test on, nothing was written. What it would take is in
-[LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#not-done-yet). The cheap FX2 analyzers that run fx2lafw
-(8 channels, D0–D7) work as before.
+Support for the Kingst LA1010 logic analyzer was not in 0.12.2. It came with
+[0.12.3](#what-is-new-in-0123-kingst-la1010-experimental), as an experiment.
 
 ## What is new in 0.12.1
 
@@ -371,7 +396,7 @@ on a real scope**, unless it says otherwise in
 | **Apps → Spectrum**, **Math → Spectrum** | [spectrum analyzer](docs/SPECTRUM_ARCHITECTURE.md): spectrum, waterfall, density, peak and marker tables, channel power, OBW, ACPR; a tracking generator (D models), an EMI pre-scan (not a compliance measurement), VSA |
 | **Wave Gen → Bode Plot** | sweeps the generator and plots a circuit's gain and phase, CH2 against CH1 (D models, [docs/BODE.md](docs/BODE.md)) |
 | **Math → Harmonics** | THD, THD+N and the harmonics 2 to 10 of a channel ([docs/HARMONICS.md](docs/HARMONICS.md)) |
-| **Decode → Logic Analyzer** | 8 digital channels from a cheap USB logic analyzer (Cypress FX2, "Saleae Logic" clones) on the front port: UART, I2C and SPI decoding, `.sr` files for PulseView ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md)) |
+| **Decode → Logic Analyzer** | 8 digital channels from a cheap USB logic analyzer (Cypress FX2, "Saleae Logic" clones; Kingst LA1010, experimental) on the front port: UART, I2C and SPI decoding, `.sr` files for PulseView ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md)) |
 | **Measure → Logger** | the measurements on the screen to a CSV file on the USB stick, a row every 1 to 60 s ([docs/LOGGER.md](docs/LOGGER.md)) |
 | **Measure** | FREQ, PERIOD and the other time measurements are exact for fast signals too (phoenix alone is up to 25 % off at 200 MHz); a note says when the sample rate is too slow to show the real wave ([docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)) |
 | **Wave Gen → Arb Shape, CH1 to Arb, USB to Arb** | fill ARB1 to ARB4 from the scope: 12 shapes, one period of CH1, or a CSV file (D models, [docs/AWG.md](docs/AWG.md)) |
@@ -673,7 +698,7 @@ comes from.
 
 ## Installation
 
-Download the packages from [release 0.12.2](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.2).
+Download the packages from [release 0.12.3](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.3).
 (0.1.0 on the same page is the small network firmware of the `main` branch.) The release has
 every package in the table above except the firewall kernel. You can also
 [build them yourself](#building-from-source).
@@ -775,7 +800,7 @@ Install the new main package over the old one. You do not need to uninstall anyt
 - **From 0.1.0 or 0.2.0:** if you still use `admin`/`admin`, the web page asks for a new
   password on the next visit, and SSH takes no password until you have set it.
 - **From 0.10.0:** update. In 0.10.0 USB keyboards and mice do nothing after a normal start.
-- **Tested in the emulator:** 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
+- **Tested in the emulator:** 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
   0.11.0, uninstall, and 0.11.0 on the stock firmware with the network kernel. The last three ran
   on a copy of a real DSO2D15's flash, and its calibration files stayed the same to the byte. Not
   tested yet: straight from 0.1.0. On a real scope 0.11.0 was installed once, on a DSO2D15, and 0.12.0
@@ -1142,7 +1167,8 @@ FPGA protocol).
   kernel.
 - **sigrok**: the fx2lafw firmware for the logic analyzers (GPL-2.0-or-later; the source is
   in `workspace/custom_fw/firmware/fx2lafw/`), and libsigrok's fx2lafw driver as the
-  reference for the analyzer's commands.
+  reference for the analyzer's commands. libsigrok's kingst-la2016 driver is the reference for the
+  Kingst LA1010's protocol (facts only, no code), and sigrok-util's script takes Kingst's files out of KingstVIS.
 - **Other upstream projects:** QEMU, Linux, linux-firmware (the open ath9k_htc firmware
   and the Ralink RT2870 firmware), wireless-regdb, and the Terminus font used by the menu.
 - **BearSSL** (Thomas Pornin, MIT): TLS for the optional HTTPS, unmodified in

@@ -820,7 +820,7 @@ def main(argv=None):
                 st = sc.la_status()
                 for d in st["devices"]:
                     print("%s %s on %s, %d Mbit/s, %s" % (d["name"], d["id"], d["port"], d["speed"],
-                          "fx2lafw loaded" if d["fw"] else "fx2lafw not loaded yet"))
+                          ("Kingst's firmware" if d.get("kingst") else "fx2lafw") + (" loaded" if d["fw"] else " not loaded yet")))
                 if not st["devices"]:
                     print("no analyzer")
                 print("rates: " + ", ".join(la_rate_text(r) for r in st["rates"]))

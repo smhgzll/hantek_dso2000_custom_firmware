@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.12.3 (2026-12-19, pre-release): Kingst LA1010, experimental
+
+### Added
+
+* **Kingst LA1010 logic analyzer, channels D0–D7. Not tried on a real one.** Asked for in the same GitHub issue as
+  0.12.2's changes. It works wherever the FX2 analyzers do: Decode → Logic Analyzer, the lanes beside CH1 and CH2,
+  the web page's Logic tab, `dsomod la capture`. Written from what sigrok's `kingst-la2016` driver documents (our own
+  code, `la_kingst.h` and `la.c`). Kingst's firmware and FPGA file are not included: you extract them from Kingst's
+  KingstVIS with sigrok's script and bring them on a USB stick once
+  ([LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#kingst-la1010-experimental)).
+* `dsomod la kingst` copies and lists Kingst's files; `dsomod la kingst threshold VOLTS` sets the input threshold.
+* `GET /api/la`: `kingst` for each device, and only the rates the analyzer plugged in can do.
+* Emulator: a virtual LA1010, `KINGSTLA=1`.
+
+### Changed
+
+* A capture reports the rate it used. If the analyzer cannot do the one set, the next lower one is taken, and the
+  screen, the console and the file say so (only the LA1010 so far; the FX2 analyzers do every rate on the list).
+
+### Fixed
+
+* Closing the Logic Analyzer screen no longer resets the settings of the D0–D7 lanes (`dsomod la lanes set …`): the
+  screen wrote its settings file anew and left out every key that was not its own (since 0.9.0).
+
+### Tested
+
+* On a PC: `make test-la`, with a new test of the LA1010's sample stream and registers (574653 checks).
+* In the emulator (2026-12-19) against the virtual LA1010: 1.2 million samples at five rates and 150000 over the web,
+  0 wrong; trigger, decoders, screen, lanes, web page; three model bytes and the error messages
+  ([results](docs/LOGIC_ANALYZER.md#results-kingst-la1010-suniv-emulator-2026-12-19)).
+* The package installed over 0.12.2 through Utility → Update in the emulator; its `dsomod` and `nograb.so` were the
+  built ones. The virtual FX2 analyzer still worked after the capture code was rearranged: 620000 samples at 500k,
+  1M, 3M and 24M, 0 wrong; trigger, I2C, screen, lanes, web.
+* On a real LA1010 or on the scope: not yet.
+
 ## 0.12.2 (2026-12-19, pre-release): follower requests
 
 What a user of a first-revision DSO2D15 asked for in a GitHub issue after using 0.10 to 0.12, with a screenshot of the

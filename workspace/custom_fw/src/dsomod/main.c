@@ -51,7 +51,7 @@ static void usage(void)
         "  dsomod usbport [console|ecm|rndis|usbtmc]\n"
         "                            back USB port: serial console OR network (not both)\n"
         "  dsomod la [screen | capture -r RATE -n N -t TRIG -o FILE|--usb]\n"
-        "                            FX2 USB logic analyzer (fx2lafw), D0..D7\n"
+        "                            USB logic analyzer (FX2 with fx2lafw, Kingst LA1010), D0..D7\n"
         "  dsomod overlay [text LINE...|clear|show|selftest]\n"
         "                            text and graphs in phoenix's wave area\n"
         "  dsomod logger [start|stop|status|every N|run]\n"

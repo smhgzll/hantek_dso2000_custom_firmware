@@ -160,8 +160,8 @@ The USB logic analyzer on the scope's front port ([LOGIC_ANALYZER.md](LOGIC_ANAL
 |---|---|
 | `busy` | a capture is running (the web, the console or the analyzer's screen) |
 | `max` | the most samples a capture may take: half the free memory, at most 32M |
-| `rates` | the sample rates, in Hz |
-| `devices` | `{port, name, id, speed, fw}` for each FX2 analyzer: `id` is the USB ID (`04b4:8613`), `speed` the link in Mbit/s, `fw` whether fx2lafw is loaded |
+| `rates` | the sample rates the analyzer plugged in can do, in Hz (a Kingst LA1010 has fewer than an FX2) |
+| `devices` | `{port, name, id, speed, fw, kingst}` for each analyzer: `id` is the USB ID (`04b4:8613`), `speed` the link in Mbit/s, `fw` whether its firmware is loaded (fx2lafw or Kingst's), `kingst` true for a Kingst |
 
 `POST /api/la` takes one capture:
 

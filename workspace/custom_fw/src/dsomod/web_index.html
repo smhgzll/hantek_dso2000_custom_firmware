@@ -703,7 +703,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
      <p class="note">Wheel over the traces: zoom. Drag: move. Double-click: the whole capture. Click: cursor A,
        Shift+click: cursor B. Times count from the trigger.</p>
    </div>
-   <div class="wfoot"><p class="note">A USB logic analyzer with the Cypress FX2 (fx2lafw) on the scope's front USB port.
+   <div class="wfoot"><p class="note">A USB logic analyzer on the scope's front USB port: the Cypress FX2 ones (fx2lafw), or a Kingst LA1010 (experimental, 8 of its 16 channels).
      A WiFi dongle or wired USB adapter sits on the front port as well, so the two share it through a USB hub; behind a
      full-speed (USB 1.1) hub the analyzer reads about 1 MHz at most. Network over the back port (USB_NET) leaves the front port to the analyzer.
      A capture uses the analyzer the same way as Decode &rarr; Logic Analyzer, which must be closed.</p></div>
@@ -4894,8 +4894,8 @@ async function laLoad() {
     const dv = j.devices[0];
     if (!L.cap) {
       $("#linfo").textContent = dv ? dv.name + " " + dv.id + " on " + dv.port + (dv.speed >= 480 ? " (high speed)" : " (full speed: about 1 MHz at most)") +
-        (j.busy ? " · in use" : "") : "No FX2 logic analyzer on the front USB port.";
-      $("#ldev").textContent = dv ? dv.name + ", " + dv.id + ", " + (dv.fw ? "fx2lafw loaded" : "fx2lafw is loaded at the first capture") : "—";
+        (j.busy ? " · in use" : "") : "No logic analyzer (FX2, Kingst LA1010) on the front USB port.";
+      $("#ldev").textContent = dv ? dv.name + ", " + dv.id + ", " + (fw => dv.fw ? fw + " loaded" : fw + " is loaded at the first capture")(dv.kingst ? "Kingst's firmware" : "fx2lafw") : "—";
     }
   } catch (e) { /* tried again when the tab opens */ }
 }

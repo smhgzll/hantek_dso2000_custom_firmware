@@ -35,6 +35,10 @@
 #                 stops the acquisition (FIFO overflow), as on a real
 #                 analyzer. Alone it is on root port 1 (high speed); with USB
 #                 or USBNET on hub port 1.5.
+#   KINGSTLA=1    virtual Kingst LA1010 (usb-kingstla, written from libsigrok's
+#                 driver, not from a real one: suniv/qemu/hw/usb/dev-kingstla.c).
+#                 It takes any firmware and FPGA file. KINGSTLA=0x04 or 0x07:
+#                 the other LA1010 versions. Same ports as FX2LA, not with it.
 #   EXTSERIAL=<port>  an FTDI USB serial adapter (QEMU usb-serial, 0403:6001)
 #                 whose other end is a socket on 127.0.0.1:<port> inside the
 #                 container, for dsomod's external module (docs/EXT_MODULE.md):
@@ -135,10 +139,12 @@ fi
 # stick's port path from $B/usbstick.port.
 STICKPORT=1; NETPORT=1; LAPORT=1; EXTPORT=1
 [ "${FX2LA:-0}" = 0 ] && FX2LA=""
+[ "${KINGSTLA:-0}" = 0 ] && KINGSTLA=""
+[ -z "$FX2LA" ] || [ -z "$KINGSTLA" ] || { echo "FX2LA or KINGSTLA, not both" >&2; exit 1; }
 NUSB=0
 [ -n "${USB:-}" ] && NUSB=$((NUSB + 1))
 [ "${USBNET:-0}" = 1 ] && NUSB=$((NUSB + 1))
-[ -n "$FX2LA" ] && NUSB=$((NUSB + 1))
+[ -n "$FX2LA$KINGSTLA" ] && NUSB=$((NUSB + 1))
 [ -n "${EXTSERIAL:-}" ] && NUSB=$((NUSB + 1))
 if [ "$NUSB" -ge 2 ]; then
   # 1.3 and 1.4 stay free for suniv/tools/usbinput.py (keyboard, mouse)
@@ -175,6 +181,14 @@ if [ -n "$FX2LA" ]; then
   esac
   echo "FX2 logic analyzer (virtual, FX2LA=$FX2LA): port $LAPORT"
 fi
+if [ -n "$KINGSTLA" ]; then
+  case "$KINGSTLA" in
+    1) ARGS+=(-device "usb-kingstla,id=kingstla0,port=$LAPORT") ;;
+    0x[0-9a-fA-F]*) ARGS+=(-device "usb-kingstla,id=kingstla0,port=$LAPORT,magic=$KINGSTLA") ;;
+    *) echo "KINGSTLA: want 1 or the model's EEPROM byte (0x04, 0x07, 0x0a)" >&2; exit 1 ;;
+  esac
+  echo "Kingst LA1010 (virtual, KINGSTLA=$KINGSTLA): port $LAPORT"
+fi
 if [ -n "${EXTSERIAL:-}" ]; then
   [[ "$EXTSERIAL" =~ ^[0-9]+$ ]] || { echo "EXTSERIAL: want a TCP port, e.g. 5556" >&2; exit 1; }
   ARGS+=(-chardev "socket,id=extser,host=127.0.0.1,port=$EXTSERIAL,server=on,wait=off"
@@ -183,7 +197,7 @@ if [ -n "${EXTSERIAL:-}" ]; then
 fi
 DEV=()
 if [ -n "${HOSTUSB:-}" ]; then
-  { [ -z "${USB:-}" ] && [ "${USBNET:-0}" != 1 ] && [ -z "$FX2LA" ] && [ -z "${EXTSERIAL:-}" ]; } || \
+  { [ -z "${USB:-}" ] && [ "${USBNET:-0}" != 1 ] && [ -z "$FX2LA$KINGSTLA" ] && [ -z "${EXTSERIAL:-}" ]; } || \
     { echo "HOSTUSB: not with USB/USBNET/FX2LA/EXTSERIAL (one high-speed root port)" >&2; exit 1; }
   [[ "$HOSTUSB" =~ ^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$ ]] || \
     { echo "HOSTUSB: want vid:pid, e.g. 0cf3:9271" >&2; exit 1; }

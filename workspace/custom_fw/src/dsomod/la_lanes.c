@@ -299,7 +299,7 @@ static int progress(void *ctx, int phase, uint64_t got)
         if (lanes_paused()) return 1;
     }
     if (phase == LA_PH_FIRMWARE) {
-        status(p->w, LN_INFO, "D0\xe2\x80\x93" "D7: loading fx2lafw into the analyzer\xe2\x80\xa6");
+        status(p->w, LN_INFO, "D0\xe2\x80\x93" "D7: loading the analyzer's firmware\xe2\x80\xa6");
         publish(p->m, p->w);
     } else if (mono() - p->t_alive > 0.5) {
         p->m->la.alive = (uint32_t)mono();
@@ -449,6 +449,15 @@ static int lanes_run(void)
          * so only the part of the screen right of it is captured */
         double x_s0 = k.sync ? xt + (double)k.ext_ns * 1000.0 / (double)s.tb_ps * s.px_div : xt;
         double cap_s = span;
+        int kingst = la_kingst_plugged();
+        if (k.sync && kingst) {
+            /* EXT sync needs fx2lafw's PA1 pulse; a Kingst has none */
+            status(&w, LN_WARN, "D0\xe2\x80\x93" "D7 \xc2\xb7 EXT sync needs an FX2 analyzer (its PA1); a Kingst has none");
+            w.ncol = 0;
+            publish(m, &w);
+            nap(1000);
+            continue;
+        }
         if (k.sync) {
             cap_s = (s.plot_w - (x_s0 > 0 ? x_s0 : 0)) / s.px_div * tb;
             if (cap_s <= 0) {
@@ -462,7 +471,8 @@ static int lanes_run(void)
         }
         uint32_t rmax = rate_cap && rate_cap < k.rate_max ? rate_cap : k.rate_max, rate = 0;
         for (int i = la_nrates - 1; i >= 0; i--)
-            if (la_rates[i] <= rmax && (la_rates[i] * cap_s <= LANES_MAX_N || i == 0)) { rate = la_rates[i]; break; }
+            if (la_rates[i] <= rmax && la_rate_fits(kingst, la_rates[i]) &&
+                (la_rates[i] * cap_s <= LANES_MAX_N || i == 0)) { rate = la_rates[i]; break; }
         double spp = rate * tb / s.px_div;                     /* samples a column */
         double need = k.sync ? cap_s * rate + 2 : spp * s.plot_w + 2;
         uint32_t n = need > LANES_MAX_N ? LANES_MAX_N : need < 16 ? 16 : (uint32_t)need;
@@ -503,7 +513,7 @@ static int lanes_run(void)
                  * while: after 20 good captures the next one up is tried) */
                 good = 0;
                 uint32_t lower = 0;
-                for (int i = 0; i < la_nrates; i++) if (la_rates[i] < rate) lower = la_rates[i];
+                for (int i = 0; i < la_nrates; i++) if (la_rates[i] < rate && la_rate_fits(kingst, la_rates[i])) lower = la_rates[i];
                 if (++slow >= 2 && lower) {
                     slow = 0;
                     char a[16], b[16];
@@ -514,11 +524,15 @@ static int lanes_run(void)
                 }
                 if (lower) continue;
             }
-            if (strstr(err, "no FX2")) status(&w, LN_ERR, "D0\xe2\x80\x93" "D7: no FX2 analyzer on the USB port");
+            if (strstr(err, "no logic analyzer")) status(&w, LN_ERR, "D0\xe2\x80\x93" "D7: no logic analyzer on the USB port");
             else status(&w, LN_ERR, "D0\xe2\x80\x93" "D7: %.68s", err);
             w.ncol = 0;
             publish(m, &w);
             nap(1000);
+            continue;
+        }
+        if (r.rate && r.rate != rate) {          /* the analyzer took another rate: not drawn */
+            rate_cap = r.rate;
             continue;
         }
         slow = 0;

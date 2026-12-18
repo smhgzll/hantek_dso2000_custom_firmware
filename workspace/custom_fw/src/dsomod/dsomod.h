@@ -292,7 +292,8 @@ enum { LA_PH_FIRMWARE, LA_PH_WAIT, LA_PH_CAPTURE };     /* progress phases */
 typedef struct {
     char port[32];                       /* sysfs name, e.g. "1-1.5" */
     uint16_t vid, pid;
-    int busnum, devnum, speed, lafw;     /* lafw: fx2lafw is running */
+    int busnum, devnum, speed, lafw;     /* lafw: fx2lafw (Kingst: Kingst's firmware) is running */
+    int kingst;                          /* a Kingst analyzer (77a1:01a2, experimental) */
     const char *name, *fw;
 } la_dev_t;
 typedef struct { uint8_t lvl_mask, lvl_val, rise, fall, edge; } la_trig_t;
@@ -311,12 +312,16 @@ typedef struct {
     unsigned fw_major, fw_minor, revid;
     double secs_read, read_rate;         /* samples/s, from the first to the last transfer */
     uint64_t bytes_read;
+    uint32_t rate;                       /* the sample rate used (a Kingst may need a lower one) */
     char dev[96];
 } la_res_t;
 extern const uint32_t la_rates[];
 extern const int la_nrates;
 int  la_find(la_dev_t *list, int max);
 int  la_rate_ok(uint32_t rate);
+int  la_kingst_plugged(void);            /* 1: the analyzer plugged in is a Kingst */
+int  la_rate_fits(int kingst, uint32_t rate);   /* rate exact on that kind of analyzer */
+int  la_kingst_import(char *msg, size_t n);     /* Kingst's files from the USB stick: count copied */
 int  la_parse_trigger(const char *s, la_trig_t *t);
 void la_trigger_text(const la_trig_t *t, char *out, size_t n);
 /* 0 ok, 1 no trigger in time, -1 error (err); progress returns non-zero to cancel */

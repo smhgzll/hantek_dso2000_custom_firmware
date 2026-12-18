@@ -17,7 +17,7 @@
 #   make test-spectrum  the spectrum analyzer's engine on the host (gcc, NumPy, SciPy)
 #   make test-harm      Math > Harmonics' arithmetic on made-up records (cc)
 #   make test-brand     the boot splash in every theme, drawn on the host (gcc)
-#   make test-la    the logic analyzer's decoders against test vectors (cc, node)
+#   make test-la    the logic analyzer's decoders against test vectors, the Kingst protocol (cc, node)
 #   make test-gfx   the rounded boxes' and the traces' fast paths against the plain ones (cc)
 #   make test-clock  the RTC modules' registers and the time zones, on fake chips (cc)
 #   make test-keys  the front panel's event queue against libanolis's rule (cc)
@@ -130,6 +130,9 @@ test-sdk:
 # page's (node), against the same generated test vectors (tests/la)
 test-la:
 	python3 -I tests/la/check_vectors.py
+	mkdir -p build
+	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/kingst_test tests/la/kingst_test.c
+	build/kingst_test
 
 # pdraw.c's rounded boxes against the plain per-pixel versions: the same
 # pixels for random boxes, clips and backgrounds, and the time of both

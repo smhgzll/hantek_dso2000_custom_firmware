@@ -97,6 +97,10 @@ make suniv-stop
   too slowly overflows the FIFO, as on real fx2lafw. Alone it is on root port 1 (high
   speed); with `USB=`/`USBNET=` it is behind the hub on port 1.5 (full speed).
   See `docs/LOGIC_ANALYZER.md` in the repository root.
+* `KINGSTLA=1`: a virtual Kingst LA1010 (`hw/usb/dev-kingstla.c`, `77a1:01a2`) on the same port as
+  `FX2LA`, with the same test pattern on D0..D7. It was written from libsigrok's driver, not from a
+  real analyzer. It takes any firmware and FPGA file, so made-up ones do; it refuses a start with
+  wrong registers and says why on QEMU's console. `KINGSTLA=0x04` / `0x07`: the other LA1010 versions.
 * `HOSTUSB=<vid:pid>`: passes a real USB device plugged into the PC (e.g. the WiFi dongles `0cf3:9271`
   AR9271, `148f:5370` RT5370) to the scope's USB port with QEMU `usb-host` (libusb). It takes root
   port 1 and cannot be given together with `USB=`/`USBNET=`: QEMU's `usb-hub` is full speed, and the

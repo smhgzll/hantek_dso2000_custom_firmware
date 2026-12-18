@@ -159,6 +159,7 @@ static void load_conf(las_t *L)
 static void save_conf(las_t *L)
 {
     conf_t c = {0};
+    conf_load(&c, LA_CONF);         /* the lanes' and the Kingst's keys stay */
     conf_set_int(&c, "RATE", la_rates[L->rate_i]);
     conf_set_int(&c, "SAMPLES", samp_opts[L->samp_i]);
     conf_set_int(&c, "TRIGGER", L->trig_i);
@@ -421,7 +422,7 @@ static void draw(las_t *L)
     }
     /* analyzer and status lines, wrapped to the panel */
     y += 8;
-    const char *txt[2] = { L->dev[0] ? L->dev : "No FX2 analyzer on the front USB port", L->status };
+    const char *txt[2] = { L->dev[0] ? L->dev : "No logic analyzer on the front USB port", L->status };
     uint32_t cols[2] = { L->dev[0] ? C_DIM : C_WARN, L->status_col ? L->status_col : C_TEXT };
     int per = (PANEL_W - 16) / FONT_W;
     for (int t = 0; t < 2; t++) {
@@ -463,7 +464,7 @@ static int progress(void *ctx, int phase, uint64_t got)
 {
     las_t *L = ctx;
     char m[96];
-    if (phase == LA_PH_FIRMWARE) snprintf(m, sizeof m, "Loading fx2lafw into the analyzer...");
+    if (phase == LA_PH_FIRMWARE) snprintf(m, sizeof m, "Loading the analyzer's firmware...");
     else if (phase == LA_PH_WAIT) snprintf(m, sizeof m, "Waiting for the trigger, %llu samples seen. MENU: cancel",
                                           (unsigned long long)got);
     else snprintf(m, sizeof m, "Capturing: %llu of %u samples. MENU: cancel",
@@ -480,7 +481,7 @@ static void capture(las_t *L)
     scan(L);
     if (!L->dev[0]) {
         set_status(L, C_WARN, "%s", "Supported: Cypress FX2 analyzers with fx2lafw (8 channel "
-                   "\"Saleae Logic\" and USBee AX clones, bare FX2 boards)");
+                   "\"Saleae Logic\" and USBee AX clones, bare FX2 boards); Kingst LA1010 (experimental)");
         return;
     }
     if (L->trig_i) {
@@ -510,12 +511,18 @@ static void capture(las_t *L)
     free(L->buf);
     L->buf = buf;
     L->res = r;
-    L->rate = c.rate;
+    L->rate = r.rate ? r.rate : c.rate;
     L->zoom = 1;
     L->pos = 0;
-    set_status(L, C_OK, "%s", r.triggered ? "Captured (triggered)" : "Captured");
+    if (r.rate && r.rate != c.rate) {
+        char a[16], b[16];
+        fmt_rate(c.rate, a, sizeof a);
+        fmt_rate(r.rate, b, sizeof b);
+        set_status(L, C_OK, "Captured%s at %s: %s is not possible on this analyzer",
+                   r.triggered ? " (triggered)" : "", b, a);
+    } else set_status(L, C_OK, "%s", r.triggered ? "Captured (triggered)" : "Captured");
     redecode(L);
-    klog("la screen: %u samples at %u Hz", (unsigned)r.n, (unsigned)c.rate);
+    klog("la screen: %u samples at %u Hz", (unsigned)r.n, (unsigned)L->rate);
 }
 
 static void save_usb(las_t *L)
@@ -571,6 +578,13 @@ int la_screen(void)
     klog("la screen opened");
     scan(&L);
     set_status(&L, C_DIM, "%s", "The USB host speed limits the rate: a too high rate stops the capture");
+    {
+        /* Kingst's files on a stick: into /etc/dsomod/kingst (one USB port:
+         * the stick goes before the analyzer comes) */
+        char km[160];
+        if (la_kingst_import(km, sizeof km) > 0) set_status(&L, C_OK, "%s%s", km, la_kingst_plugged() ? "" : ". Now plug in the Kingst analyzer");
+        else if (km[0]) set_status(&L, C_WARN, "%s", km);
+    }
 
     while (!g_stop) {
         int id[16], n = items(&L, id);
