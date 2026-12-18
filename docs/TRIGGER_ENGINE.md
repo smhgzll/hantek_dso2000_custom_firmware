@@ -18,6 +18,7 @@ DSO2D15, **(simulated)** on made-up records on a PC, **(inferred)** not checked.
 | Average aligned for each channel | built; measured on the DSO2D15 |
 | Delays between the channels while it is on | the moved trace's edges put back where they are as captured; measured the same as Hardware; none with Average |
 | Holdoff | **phoenix's count wraps round past 147.6 ms** (measured); dsomod writes the right one, measured up to 5 s ([below](#holdoff)) |
+| A band as wide as the noise on the source's edge (Trigger → Sensitivity → Auto) | built, tested on a PC and on the DSO2D15 ([below](#sensitivity-auto)) |
 | Software holdoff, a Software mode for all channels | the engine has the parts (`st_hold`); not offered: the hardware holdoff works now |
 | Alternate trigger | not built; to be tried on the scope first ([below](#alternate-trigger)) |
 
@@ -161,6 +162,47 @@ Normal sweep too (not Auto's frames without a trigger), and four screenshots of 
 them out. "neither" is the trigger moving within the noise (jitter: the sine needs about ±30 µs to
 cross ±0.3 V at 1 kHz), not a half period. Fast edges (7 MHz is 7000 times as steep) are not
 touched.
+
+### Sensitivity Auto
+
+A band twice phoenix's for every signal costs small signals their trigger, so Trigger → Sensitivity →
+**Auto** widens the source's band only as far as its edge needs ([TRIGGER.md](TRIGGER.md#auto)):
+from the frames (`tl_back` in `tlevel.h`: how far the wave comes back across the level on its way
+past it) and from the trigger's own results (`tl_noisy`: captures on the other slope, a counter above
+the frames' frequency), since the frames cannot show what the FPGA sees between their samples.
+
+**Simulated** (`make test-trig`): an FPGA model compares every sample with the band; the frames get
+one of 800 samples, or the least and most of each 800 as phoenix's slow time bases have them.
+
+| Signal | Asked for (from the frames) | Band | Triggers on the other slope |
+|---|---|---|---|
+| Sine of 75 codes with steps of 15 on it, rising or falling, 40 periods | 30 to 33 codes | 47 to 51 | 0 of 40; with 15 codes about 4570 of 9200 |
+| The same, slower steps of 12 | 24 | 38 | 0 of 40 |
+| Noise of 4 codes rms | 16 | 26 | 1 of 41; with 7 codes 1024 of 2101 |
+| Steps in step with the frames (they show 3 codes) | 3 | 15 → 22 → 33 from the captures (6 of 15 off in the first second) | 0 in the last 3 s |
+| Sine of 75 codes, steps in step | | 15 → 22 → 33 from the counter (2172 for 10 periods) | the counter 10 |
+| Sine of 22 codes with steps of 15 | 23 | 17 (0.8 of its height) | 7368 of 14730 |
+| The same, steps in step | | 15 → 22 → 29 from the counter (8009 for 10 periods) | the counter 172 |
+
+A signal whose noise is nearly as large as itself is beyond any band that still lets it trigger;
+there the counter and the trace stay wrong (the last two rows).
+
+**On the real scope** (2026-12-18, DSO2D15; CH2 the scope's generator at 500 mV/div with ±0.3 V of
+CH1's 10 MHz square on it, trigger CH2, Rising, 0 V, Align Hardware):
+
+| Signal | Normal | Auto |
+|---|---|---|
+| 1 kHz, 3 Vpp, 200 µs/div, Auto sweep | 10 to 16 of 21 to 27 captures in 5 s down | 15 → 22 → 33 codes in about 15 s, then none down for 20 to 35 s; later 49 codes, FREQ 1.000 kHz |
+| 1 kHz, 1 Vpp | FREQ 135 to 207 kHz | 27 to 28 codes, FREQ 1.000 to 1.011 kHz, also in the Normal sweep |
+| 100 kHz, 2 µs/div, Normal sweep | | 33 codes, none down, FREQ 100 kHz |
+| 7 MHz, 50 ns/div | | phoenix's band, all up, FREQ 7.000 MHz |
+| CH1's 10 MHz square as the source at 1 µs/div | | asked for 0: phoenix's band |
+| the same at 20 µs/div and 50 ns/div | | folded or fast: not looked at |
+
+Found on the way, not changed: a slow sine on the channel that is **not** the source counted
+66 to 138 kHz at a fast time base: its counter compares with phoenix's band, which Auto widens only
+for the source. With 10 MHz on CH1 at 200 µs/div, the note "Not the real wave" was on 3 of 4
+screenshots: it is right, but it comes and goes.
 
 ## Independent trigger (software, for each channel)
 
@@ -453,7 +495,8 @@ On the real scope, done 2026-12-18 ([results](#on-the-real-scope), [holdoff](#ho
 and CH2 7 MHz at 50 ns/div, 200 ns/div and 1 µs/div; horizontal positions from −4 µs to +4 µs;
 Average 16; FRR and FFF in both modes; holdoff 20 ns to 5 s in Normal and Auto; Normal, Auto and
 Single with Independent; one signal on both channels (the picture and the delays, Normal and Average,
-50 ns/div and 10 ns/div); CH2's coupling to GND and back.
+50 ns/div and 10 ns/div); CH2's coupling to GND and back; Sensitivity Auto with sines of 1 kHz to 7 MHz
+and a square ([above](#sensitivity-auto)).
 
 Still to do on the real scope:
 

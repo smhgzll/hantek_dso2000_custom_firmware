@@ -55,7 +55,7 @@ there yet, or that only shows "not implemented", is not allowed.
 | Utility → System | `MQTT Info` | button | connected or not, the broker, messages sent, or the last error, in one line | 70-network |
 | Trigger, type Edge (page 2) | `On V/div` | choice Fix Band/Keep Volts/Stock | the edge level and its band when the source channel's V/div changes: Fix Band writes the band for the new step (the default), Keep Volts also brings back a level the knob had to hold at the edge of the screen ([TRIGGER.md](TRIGGER.md#on-vdiv-dsomod)) | 60-dsomod |
 | Trigger, type Edge (page 2) | `Auto Level` | choice Off/On | in Auto mode, when nothing triggers and the level misses the signal, the level goes to the signal's middle ([TRIGGER.md](TRIGGER.md#auto-level)) |
-| Trigger, type Edge (page 2) | `Sensitivity` | choice Normal/High/Noise Rej. | phoenix's band around the edge level, half of it or twice it ([TRIGGER.md](TRIGGER.md#sensitivity)) |
+| Trigger, type Edge (page 2) | `Sensitivity` | choice Normal/High/Noise Rej./Auto | phoenix's band around the edge level, half of it, twice it, or as wide as the noise on the edge asks ([TRIGGER.md](TRIGGER.md#sensitivity)) |
 | Save/Recall | `Quick Save` | button | writes the waveform record to the USB stick in the background; a second message says when it is done ([QUICK_FETCH.md](QUICK_FETCH.md)) | 60-dsomod |
 | Decode (each type, last page) | `Logic Analyzer` | button | opens the USB logic analyzer screen (phoenix stops while it is open and starts again when it closes; [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) | 60-dsomod |
 | Measure (page 2) | `Logger` | choice Off/On | writes the measurements on the screen to a CSV file on the USB stick; the overlay shows the file and the rows ([LOGGER.md](LOGGER.md)) | 60-dsomod |

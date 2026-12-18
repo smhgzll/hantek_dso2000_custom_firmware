@@ -305,7 +305,8 @@ Trigger → Sensitivity and Auto Level
 `0xbe6fc(ch, level, h)`. Its first two words become a jump to `band_write()`, which notes h,
 halves or doubles it, and calls `0xbdcb8(ch, level, level, h)` as the original does. Only the
 Edge type is changed, and nothing while phoenix runs a special task or Auto Range. With
-`SENS=normal` h goes through as it came.
+`SENS=normal` and `SENS=auto` h goes through as it came; with Auto the timer below then widens the
+source's band when its edge needs it ([TRIGGER.md](TRIGGER.md#auto)).
 
 **The timer.** phoenix's 200 ms status timer asks libanolis for the last key
 (`anolis_wnd_manager_get_key_event`); `nograb.so` has a function of that name, which looks at

@@ -556,7 +556,7 @@ on purpose stays there.
 
 ### Sensitivity
 
-Trigger → (Edge) → page 2 → **Sensitivity**, or `dsomod trig sens normal|high|low`; `SENS=`
+Trigger → (Edge) → page 2 → **Sensitivity**, or `dsomod trig sens normal|high|low|auto`; `SENS=`
 in `trigger.conf`. How far the signal has to swing past the level before an edge counts (the
 band h [above](#the-hysteresis)):
 
@@ -565,6 +565,7 @@ band h [above](#the-hysteresis)):
 | Normal (the default) | phoenix's: 7 to 25 codes by the V/div; 15 in place of 7 for a signal that is large enough (below) | |
 | High | half of it, rounded up | signals less than about a division high |
 | Noise Rej. | twice it | noisy signals that trigger in the wrong place |
+| Auto (since 0.12.1) | phoenix's, wider when the noise on the edge asks for it ([below](#auto)) | slow signals with noise or another signal on them |
 
 phoenix's band is 15 codes from 5 to 50 mV/div and at 200 mV/div, but only 7 at 100 mV/div and from 500 mV/div up. On a slow
 edge that is less than the noise now and then: a 1 kHz sine of 200 mV at 100 mV/div was counted as 1013 to 1027 Hz, with 14 codes as
@@ -583,7 +584,7 @@ counters anew, and they say 0 for a second or two. The other channel's counter f
 **Half a period off with a slow sine** (real scope, 2026-12-18): a 1 kHz sine of 3 Vpp at 500 mV/div with ±0.3 V of a
 10 MHz square coupled into it triggered on its falling slope in about half of the frames with Normal's 15 codes, also in the
 Normal sweep, and in none with Noise Rej.'s 30 ([TRIGGER_ENGINE.md](TRIGGER_ENGINE.md#jitter-wrong-triggers-and-traces-that-jump-by-half-a-period)).
-When a slow wave jumps by half a period, Noise Rej. is the setting to try.
+When a slow wave jumps by half a period, Noise Rej. or Auto is the setting to try.
 
 It applies to the Edge type on CH1 and CH2, from any source of a level: the knob, SCPI, 50%,
 Auto Set (once it has finished), a restart. With High or Noise Rej. the band also follows the
@@ -591,6 +592,53 @@ V/div step when On V/div is at Stock.
 
 How: every writer of the edge level in phoenix calls `0xbe6fc`, which dsomod replaces
 ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-edge-level-ptrigc)).
+
+#### Auto
+
+With Auto the source's band starts as phoenix's (with Normal's rules above) and is made wider for as
+long as the signal needs it. dsomod looks at two things, every 200 ms:
+
+- **The edge in the record**, each frame (Normal and Peak acquisition): after the wave has been three
+  quarters of the way to the far side (between its 4 % and 96 % points), how far it goes back across
+  the level once it has reached it. The band asked for is 1.5 times the most of a second, plus 2 codes.
+- **What the trigger did**, because the record cannot show noise faster than its own sample rate (at
+  200 µs/div it has 1.25 MSa/s; a 10 MHz square on top of the signal folds into a slow wobble there,
+  while the FPGA compares every sample at the full rate):
+  - captures half a period off ([`ALIGN_STATS`](TRIGGER_ENGINE.md#jitter-wrong-triggers-and-traces-that-jump-by-half-a-period)):
+    2 or more in a second and 1 in 8, or 3 or more in 5 s and 1 in 16;
+  - the FPGA's counter more than 2 % (+2 Hz) above the frequency of the waves on the screen.
+
+  Either makes the band half as wide again (at least 4 codes more). dsomod keeps that band for the
+  V/div until the V/div changes or a second passes without a trigger.
+
+| | |
+|---|---|
+| Widest | 0.8 of how far the signal goes past the level on its nearer side, and 60 codes |
+| Narrowest | phoenix's |
+| Wider | after a second that asked for 3 codes more (at once to a band learned from the trigger) |
+| Narrower | after 5 s that asked for 4 codes less, at once when the signal got too small for it |
+| phoenix's again | after a second without a trigger (then untouched for 5 s), or 5 s without either reason |
+| Not looked at | for 2 s after a change of the V/div, the level or the source, or a band phoenix wrote itself |
+
+Not for a source whose counter is more than 1/8 of the points on the screen a second (its record is
+folded and shows nothing about the edge: the rule for fast signals above applies), for Either, an
+inverted channel, Roll and Single.
+
+Measured on the real scope (2026-12-18, DSO2D15): CH2, the scope's generator at 500 mV/div with ±0.3 V
+of a 10 MHz square from CH1 on it, trigger CH2, Rising, 0 V:
+
+| Signal | Normal (15 codes) | Auto |
+|---|---|---|
+| 1 kHz sine, 3 Vpp, 200 µs/div | 10 to 16 of 21 to 27 captures in 5 s half a period off | 15 → 22 → 33 codes in about 15 s, then none off; later 49 codes, FREQ 1.000 kHz |
+| 1 kHz sine, 1 Vpp | FREQ 135 to 207 kHz | 27 to 28 codes (its limit), FREQ 1.000 to 1.011 kHz; the same in the Normal sweep |
+| 100 kHz sine, 2 µs/div, Normal sweep | | 33 codes, none off, FREQ 100 kHz |
+| 7 MHz sine, 50 ns/div | | phoenix's band, all on the rising slope, FREQ 7.000 MHz |
+| CH1's 10 MHz square at 1 µs/div, 20 µs/div, 50 ns/div | | phoenix's band |
+
+On made-up records ([TRIGGER_ENGINE.md](TRIGGER_ENGINE.md#sensitivity-auto)) a 75-code sine with
+steps of 15 codes on it asked for 30 to 33 codes and got 47 to 51: none of 40 triggers off, against
+about half of 9200 with 15 codes. A wider band also has a cost: a signal that is only a little more
+than the band past the level is not triggered on at all; Auto never goes past 0.8 of it.
 
 ### Auto Level and Sensitivity in the emulator
 

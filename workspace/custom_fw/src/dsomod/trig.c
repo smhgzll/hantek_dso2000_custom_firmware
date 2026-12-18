@@ -7,7 +7,7 @@
  *   dsomod trig qualify run MODE     the same in the foreground
  *   dsomod trig vdiv [stock|band|volts]   the edge level when the V/div
  *                                    changes (nograb.so ptrig.c, below)
- *   dsomod trig sens [normal|high|low]    the band around the edge level
+ *   dsomod trig sens [normal|high|low|auto]    the band around the edge level
  *   dsomod trig autolevel [on|off]   the level goes to the signal's middle
  *                                    when nothing triggers (both: ptrig.c)
  *   dsomod trig status
@@ -467,16 +467,18 @@ static int menu_qualify(const char *v)
 }
 
 /* the edge trigger's settings in trigger.conf, read by ptrig.c */
-typedef struct { const char *cmd, *key, *dflt, *val[3], *say[3]; } choice_t;
+#define NVAL 4
+typedef struct { const char *cmd, *key, *dflt, *val[NVAL], *say[NVAL]; } choice_t;
 static const choice_t EDGE[] = {
     { "vdiv", "VDIV", "band", { "stock", "band", "volts" },
       { "On V/div: stock, as phoenix does it",
         "On V/div: the band follows the V/div step",
         "On V/div: band fixed, level in volts remembered" } },
-    { "sens", "SENS", "normal", { "normal", "high", "low" },
+    { "sens", "SENS", "normal", { "normal", "high", "low", "auto" },
       { "Sensitivity: normal, phoenix's band",
         "Sensitivity: high, half the band (small signals)",
-        "Sensitivity: noise reject, twice the band" } },
+        "Sensitivity: noise reject, twice the band",
+        "Sensitivity: auto, the band past the noise on the edge" } },
     { "autolevel", "AUTOLEVEL", "off", { "off", "on", NULL },
       { "Auto Level: off", "Auto Level: on, to the signal's middle when nothing triggers", NULL } },
     { "place", "PLACE", "fine", { "fine", "stock", NULL },
@@ -494,7 +496,7 @@ static int edge_cmd(const choice_t *e, const char *v)
     const char *cur = conf_get(&c, e->key, e->dflt);
     int given = v != NULL;
     if (!v) v = cur;
-    for (int i = 0; i < 3 && e->val[i]; i++) {
+    for (int i = 0; i < NVAL && e->val[i]; i++) {
         if (strcmp(v, e->val[i])) continue;
         if (given && (strcmp(v, cur) || !conf_get(&c, e->key, NULL))) {
             conf_set(&c, e->key, e->val[i]);
@@ -507,8 +509,10 @@ static int edge_cmd(const choice_t *e, const char *v)
         puts(e->say[i]);
         return 0;
     }
-    fprintf(stderr, "usage: dsomod trig %s [%s|%s%s%s]\n", e->cmd, e->val[0], e->val[1],
-            e->val[2] ? "|" : "", e->val[2] ? e->val[2] : "");
+    char u[96];
+    int k = snprintf(u, sizeof u, "%s", e->val[0]);
+    for (int i = 1; i < NVAL && e->val[i] && k > 0 && k < (int)sizeof u; i++) k += snprintf(u + k, sizeof u - (size_t)k, "|%s", e->val[i]);
+    fprintf(stderr, "usage: dsomod trig %s [%s]\n", e->cmd, u);
     return 2;
 }
 
@@ -541,6 +545,6 @@ int cmd_trig(int argc, char **argv)
                conf_get(&c, "ALIGN", "hardware"));
         return 0;
     }
-    fprintf(stderr, "usage: dsomod trig pattern [1|2 X|H|L|R|F|D] | qualify zin|zout|m5|m20|off | qualify run MODE | vdiv [stock|band|volts] | sens [normal|high|low] | autolevel [on|off] | place [fine|stock] | align [hardware|independent] | status\n");
+    fprintf(stderr, "usage: dsomod trig pattern [1|2 X|H|L|R|F|D] | qualify zin|zout|m5|m20|off | qualify run MODE | vdiv [stock|band|volts] | sens [normal|high|low|auto] | autolevel [on|off] | place [fine|stock] | align [hardware|independent] | status\n");
     return 2;
 }

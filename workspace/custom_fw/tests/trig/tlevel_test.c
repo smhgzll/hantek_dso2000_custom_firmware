@@ -100,15 +100,311 @@ static void source_test(void)
     }
 }
 
+/* Auto sensitivity against a model of the FPGA's edge, which compares every sample: a slow wave (P samples
+ * a period; a sine, or a square with edges of 1/80 of the period) with another signal's steps on it (`inter`
+ * codes, not in step) and noise (sigma). The frames hold every D-th sample, or the lowest and the highest
+ * of each D (Peak Detect, and the min/max summary at slow time bases) */
+typedef struct { double amp, inter, fi, sigma; int square; } sig_t;
+#define P 20000
+#define D 10
+
+static double gauss(void)
+{
+    double u = (rand() + 1.0) / (RAND_MAX + 2.0), v = (rand() + 1.0) / (RAND_MAX + 2.0);
+    return sqrt(-2 * log(u)) * cos(2 * M_PI * v);
+}
+
+static double slow(const sig_t *g, long i)
+{
+    double x = sin(2 * M_PI * (double)i / P);
+    if (g->square) x = x * 40 > 1 ? 1 : x * 40 < -1 ? -1 : x * 40;
+    return g->amp * x;
+}
+
+static int code(const sig_t *g, long i)
+{
+    double v = slow(g, i) + g->inter * sin(2 * M_PI * g->fi * (double)i + 1) + g->sigma * gauss();
+    long c = lround(v);
+    return c < -128 ? -128 : c > 127 ? 127 : (int)c;
+}
+
+/* fires of the edge with band h at level 0 in `periods` periods, and how many were on the other slope */
+static int fpga(const sig_t *g, int h, int falling, int periods, int *wrong)
+{
+    int armed = 0, fired = 0;
+    *wrong = 0;
+    for (long i = 0; i < (long)periods * P; i++) {
+        int v = falling ? -code(g, i) : code(g, i);
+        if (v < -h) armed = 1;
+        else if (armed && v >= 0) {
+            armed = 0;
+            fired++;
+            double up = cos(2 * M_PI * (double)i / P);
+            if (falling ? up > 0 : up < 0) ++*wrong;
+        }
+    }
+    return fired;
+}
+
+/* the most tl_back of `frames` frames of n points asks for */
+static int need_of(const sig_t *g, int falling, int frames, int n, int minmax)
+{
+    static int16_t f[8192];
+    int most = -1;
+    for (int k = 0; k < frames; k++) {
+        long at = (long)(rand() % 50) * P / 7;
+        for (int j = 0; j < n; j += 1 + minmax) {
+            if (!minmax) { f[j] = (int16_t)code(g, at + (long)j * D); continue; }
+            int lo = 127, hi = -128;
+            for (int q = 0; q < D; q++) {
+                int c = code(g, at + (long)j / 2 * D + q);
+                lo = c < lo ? c : lo;
+                hi = c > hi ? c : hi;
+            }
+            f[j] = (int16_t)lo;
+            f[j + 1] = (int16_t)hi;
+        }
+        int b = tl_back(f, n, 0, falling, minmax, NULL);
+        if (b > most) most = b;
+    }
+    return most;
+}
+
+/* one capture: the first fire after `at`, 1 on the asked (rising) slope, -1 on the other, 0 none in 2 periods */
+static int capture(const sig_t *g, int h, long at)
+{
+    int armed = 0;
+    for (long i = at; i < at + 2L * P; i++) {
+        int v = code(g, i);
+        if (v < -h) armed = 1;
+        else if (armed && v >= 0) return cos(2 * M_PI * (double)i / P) < 0 ? -1 : 1;
+    }
+    return 0;
+}
+
+/* the band tl_noisy writes after 3 s of that need; table: phoenix's */
+static int band_for(int table, int need, double amp)
+{
+    tl_noise_t w = { 0 };
+    int h = table, lo = 128 - (int)amp, hi = 128 + (int)amp;
+    for (int i = 0; i < 15; i++) {
+        int b = tl_noisy(&w, table, h, 5, 128, lo, hi, need, 0, 0, 0, 1);       /* (no capture on the other slope: the frames alone) */
+        if (b) h = b;
+    }
+    return h;
+}
+
+static void noise_test(void)
+{
+    /* tl_back by hand */
+    static const int16_t A[] = { 50, 50, 10, -5, 3, -50, -50, 20, 50 }, B[] = { -50, -50, -10, 5, -3, 50, 50, -20, -50 };
+    CHECK(tl_back(A, 9, 0, 0, 0, NULL) == 5, "came back from -5: %d", tl_back(A, 9, 0, 0, 0, NULL));
+    CHECK(tl_back(B, 9, 0, 1, 0, NULL) == 5, "falling, upside down: %d", tl_back(B, 9, 0, 1, 0, NULL));
+    CHECK(tl_back(A, 9, 0, 1, 0, NULL) == 0, "the way up of a falling edge needs nothing: %d", tl_back(A, 9, 0, 1, 0, NULL));
+    static const int16_t C[] = { 50, 49, 48, 47 }, E[] = { 3, -2, 4, -3, 2 };
+    CHECK(tl_back(C, 4, 0, 0, 0, NULL) == -1 && tl_back(E, 5, 0, 0, 0, NULL) == -1, "no way through the level: -1");
+    CHECK(tl_back(A, 9, 60, 0, 0, NULL) == -1, "the level above the signal: -1");
+    /* a square with spikes at its edges (the Si5351's 10 MHz at 1 us/div: plateaus of -20 and 21, spikes to 51
+     * and -37): its ways down end on the plateau, the next edge up is not a way back */
+    {
+        static int16_t q[3850];
+        for (int i = 0; i < 3850; i++) {
+            int k = i % 25;
+            q[i] = (int16_t)(k == 0 ? 51 : k < 12 ? 21 : k == 12 ? -37 : -20);
+            if (i % 97 == 5) q[i] = (int16_t)(q[i] > 0 ? 53 : -52);
+        }
+        int wq = 0, bq = tl_back(q, 3850, 0, 0, 0, &wq);
+        CHECK(bq == 0 && wq >= 150, "square with spikes: %d, %d ways", bq, wq);
+    }
+    /* min/max pairs: a later pair's highest comes back; an edge inside a pair does not */
+    static const int16_t F[] = { 60, 60, 30, 40, -5, 20, -10, 5, -60, -60 }, G[] = { 60, 60, -60, 60, -60, -60, 60, 60, 61, -60, -60, -60 };
+    int ways = -1;
+    CHECK(tl_back(F, 10, 0, 0, 1, &ways) == 5 && ways == 1, "pairs: back from -5, %d, %d ways", tl_back(F, 10, 0, 0, 1, NULL), ways);
+    CHECK(tl_back(G, 12, 0, 0, 1, &ways) == 0 && ways == 2, "pairs: edges inside pairs, %d, %d ways", tl_back(G, 12, 0, 0, 1, NULL), ways);
+    static const int16_t H[] = { 60, 60, 30, 30, -20, 10, -60, -60 };
+    CHECK(tl_back(H, 8, 0, 0, 1, &ways) == 0 && ways == 1, "pairs: -20 and 10 in one pair, %d", tl_back(H, 8, 0, 0, 1, NULL));
+    CHECK(tl_back(H, 8, 0, 0, 0, &ways) == 20 && ways == 1, "the same as single points: back from -20, %d", tl_back(H, 8, 0, 0, 0, NULL));
+
+    /* tl_noisy's steps (the extremes 75 codes from the level: at most 60) */
+    tl_noise_t w = { 0 };
+    int n = 0, b = 0;
+    for (; n < 20 && !b; n++) b = tl_noisy(&w, 7, 7, 5, 128, 53, 203, 20, 0, 0, 0, 1);
+    CHECK(n == 5 && b == 32 && w.h == 32, "a second of need 20: 32 after %d calls, %d", n, b);
+    for (n = 0; n < 50; n++) CHECK(!tl_noisy(&w, 7, 32, 5, 128, 53, 203, 19 + n % 3, 0, 0, 0, 1), "steady: no writes");
+    for (n = 0, b = 0; n < 40 && !b; n++) b = tl_noisy(&w, 7, 32, 5, 128, 53, 203, 12, 0, 0, 0, 1);
+    CHECK(n == 25 && b == 20, "less need: 20 after 5 s (%d calls), %d", n, b);
+    CHECK(tl_noisy(&w, 7, 20, 5, 128, 108, 148, 12, 0, 0, 0, 1) == 16, "the signal got small: at once 0.8 of 20");
+    CHECK(!tl_noisy(&w, 7, 7, 5, 128, 108, 148, 12, 0, 0, 0, 1) && !w.h, "phoenix wrote its own: noticed");
+    for (n = 0, b = 0; n < 20 && !b; n++) b = tl_noisy(&w, 7, 7, 5, 128, 108, 148, 12, 0, 0, 0, 1);
+    CHECK(n == 4 && b == 16, "and again a second after that: %d after %d", b, n);
+    for (n = 0, b = 0; n < 20 && !b; n++) b = tl_noisy(&w, 7, 16, 5, 128, 108, 148, 12, 0, 0, 0, 0);
+    CHECK(n == 5 && b == 7 && !w.h, "no trigger for a second: phoenix's, %d after %d", b, n);
+    for (n = 0; n < 25; n++) CHECK(!tl_noisy(&w, 7, 7, 5, 128, 108, 148, 12, 0, 0, 0, 1), "not again for 5 s");
+    for (n = 0, b = 0; n < 20 && !b; n++) b = tl_noisy(&w, 7, 7, 5, 128, 108, 148, 12, 0, 0, 0, 1);
+    CHECK(b == 16, "then again: %d", b);
+    for (n = 0, b = 0; n < 40 && !b; n++) b = tl_noisy(&w, 7, 16, 5, 128, 108, 148, -1, 0, 0, 0, 1);
+    CHECK(n == 25 && b == 7 && !w.h, "5 s without a need: phoenix's (%d calls)", n);
+    w = (tl_noise_t){ 0 };
+    for (n = 0; n < 50; n++) CHECK(!tl_noisy(&w, 7, 7, 5, 128, 53, 203, 3, 0, 0, 0, 1), "a little noise: phoenix's band stays");
+    for (n = 0; n < 50; n++) CHECK(!tl_noisy(&w, 15, 15, 5, 128, 53, 203, 8, 0, 0, 0, 1), "need 8: phoenix's 15 is enough");
+    w = (tl_noise_t){ 0 };
+    for (n = 0, b = 0; n < 20 && !b; n++) b = tl_noisy(&w, 7, 7, 5, 128, 53, 203, 20, 0, 0, 0, 0);
+    CHECK(n == 5 && b == 32, "Normal before its first trigger: written all the same, %d", b);
+    for (n = 0, b = 0; n < 20 && !b; n++) b = tl_noisy(&w, 7, 32, 5, 128, 53, 203, 20, 0, 0, 0, 0);
+    CHECK(n == 5 && b == 7, "and back when that did not help: %d after %d", b, n);
+    w = (tl_noise_t){ 0 };
+    for (n = 0, b = 0; n < 20 && !b; n++) b = tl_noisy(&w, 7, 7, 5, 128, 78, 178, 80, 0, 0, 0, 1);
+    CHECK(b == 40, "the most is 0.8 of the way to the nearer extreme: %d", b);
+
+    /* captures on the other slope, the frames say nothing: half as wide again each second, at once */
+    w = (tl_noise_t){ 0 };
+    int h = 15, seq[8] = { 0 }, k = 0;
+    for (n = 0; n < 40; n++) {
+        b = tl_noisy(&w, 7, h, 5, 128, 53, 203, 2, 2, 2, 0, 1);
+        if (b) { h = b; if (k < 8) seq[k++] = b; CHECK(n % 5 == 4, "written at the end of a second: call %d", n); }
+    }
+    CHECK(k == 4 && seq[0] == 22 && seq[1] == 33 && seq[2] == 49 && seq[3] == 60, "15 -> %d -> %d -> %d -> %d (%d steps)",
+          seq[0], seq[1], seq[2], seq[3], k);
+    for (n = 0; n < 50; n++) CHECK(!tl_noisy(&w, 7, 60, 5, 128, 53, 203, 2, 3, 0, 0, 1), "learned: stays");
+    CHECK(tl_noisy(&w, 7, 7, 5, 140, 53, 203, 2, 3, 0, 0, 1) == 50, "the level moved, phoenix wrote its own: the learned one at once, 0.8 of the new way");
+    for (n = 0, b = 0; n < 40 && !b; n++) b = tl_noisy(&w, 7, 50, 6, 140, 53, 203, 2, 3, 0, 0, 1);
+    CHECK(n == 25 && b == 7 && !w.h && !w.learn, "another V/div: forgotten, phoenix's after 5 s, %d after %d", b, n);
+    w = (tl_noise_t){ 0 };
+    for (n = 0; n < 100; n++) CHECK(!tl_noisy(&w, 7, 7, 5, 128, 53, 203, 2, 4, n % 15 == 0, 0, 1), "one wrong in 15 captures (3 s): nothing");
+    w = (tl_noise_t){ 0 };
+    for (n = 0, b = 0; n < 100 && !b; n++) b = tl_noisy(&w, 7, 7, 5, 128, 53, 203, 2, 3, n % 5 == 0, 0, 1);
+    CHECK(b == 11 && n == 25, "one wrong in 16 captures, three times (after 2 s to settle): %d after %d calls", b, n);
+    w = (tl_noise_t){ 0 };
+    for (n = 0, b = 0; n < 20 && !b; n++) b = tl_noisy(&w, 7, 7, 5, 128, 53, 203, 2, 0, 0, n % 5 < 3, 1);
+    CHECK(b == 11 && n == 15, "the counter far above the frames' ways, 3 calls of a second (after 2 s to settle): %d after %d", b, n);
+    for (n = 0, b = 0; n < 20 && !b; n++) b = tl_noisy(&w, 7, 11, 5, 128, 53, 203, 2, 0, 0, 1, 1);
+    CHECK(b == 16 && n == 5, "and on: %d after %d", b, n);
+    for (n = 0, b = 0; n < 30 && !b; n++) b = tl_noisy(&w, 7, 16, 5, 129, 53, 203, 2, 0, 0, 1, 1);
+    CHECK(b == 24 && n == 15, "the level moved: 2 s to settle first, %d after %d", b, n);
+    w = (tl_noise_t){ 0 };
+    for (n = 0; n < 50; n++) CHECK(!tl_noisy(&w, 7, 7, 5, 128, 53, 203, 2, 0, 0, n % 5 < 2, 1), "2 calls of a second: nothing");
+    w = (tl_noise_t){ 0 };
+    for (n = 0, b = 0; n < 20 && !b; n++) b = tl_noisy(&w, 7, 7, 5, 128, 0, 255, 80, 0, 0, 0, 1);
+    CHECK(b == 60, "and never more than 60: %d", b);
+
+    /* the slow sine of the real scope (1 kHz, 6 divisions) with another signal's 10 MHz steps of +-15 codes on it:
+     * phoenix's 15 fires on the way down again and again, the Auto band never */
+    srand(7);
+    for (int falling = 0; falling < 2; falling++)
+        for (int minmax = 0; minmax < 2; minmax++) {
+            sig_t g = { 75, 15, 0.2063, 1, 0 };
+            int need = need_of(&g, falling, 12, 4000, minmax), band = band_for(7, need, g.amp), wrong, all;
+            CHECK(need >= 28 && need <= 34 && band >= 37 && band <= 60, "steps: need %d, band %d", need, band);
+            all = fpga(&g, band, falling, 40, &wrong);
+            CHECK(all >= 38 && wrong == 0, "steps, band %d: %d fires, %d on the other slope", band, all, wrong);
+            int w15, all15 = fpga(&g, 15, falling, 40, &w15);
+            CHECK(w15 >= 8, "steps, 15 codes: %d fires, only %d on the other slope", all15, w15);
+            printf("Auto band, 40 periods of a sine of 75 codes with steps of 15, %s, %s frames: need %d, band %d: "
+                   "%d fires, %d on the other slope; with 15: %d, %d\n", falling ? "falling" : "rising",
+                   minmax ? "min/max" : "sampled", need, band, all, wrong, all15, w15);
+        }
+
+    /* the real scope's case: the steps in step with the frames (one sample of 10, a fifth of a step's period
+     * each), a slow wobble that the frames do not show. 15 captures a second; what went the other way teaches */
+    {
+        sig_t g = { 75, 15, 0.2, 1, 0 };
+        int need = need_of(&g, 0, 12, 4000, 0), h = 15, late = 0, first = 0;
+        tl_noise_t w = { 0 };
+        char seq[160];
+        int at = snprintf(seq, sizeof seq, "15");
+        for (int sec = 0; sec < 12; sec++) {
+            int right = 0, wrong = 0;
+            for (int c = 0; c < 15; c++) {
+                int r = capture(&g, h, (long)(rand() % 1000) * P / 37);
+                right += r > 0;
+                wrong += r < 0;
+            }
+            if (sec == 0) first = wrong;
+            if (sec >= 9) late += wrong;
+            for (int call = 0; call < 5; call++) {
+                int b = tl_noisy(&w, 7, h, 5, 128, 53, 203, need, call ? 0 : right, call ? 0 : wrong, 0, 1);
+                if (b) { h = b; at += snprintf(seq + at, sizeof seq - (size_t)at, " -> %d", b); }
+            }
+        }
+        CHECK(need <= 8 && first >= 3 && h >= 33 && late == 0, "in step: need %d, first second %d wrong, band %d, %d wrong at the end",
+              need, first, h, late);
+        printf("Auto band, steps in step with the frames: need %d; %d of 15 captures on the other slope in the first second; "
+               "band %s; %d on the other slope in the last 3 s\n", need, first, seq, late);
+    }
+
+    /* small and large sines under the same steps in step with the frames: the captures tell little, the
+     * counter (the same band, every edge; 10 periods a second here) says more than the frames' frequency.
+     * The extremes are the steps' too, 15 codes further from the level */
+    for (int amp = 22; amp <= 75; amp += 53) {
+        sig_t g = { amp, 15, 0.2, 1, 0 };
+        int h = 15, first = 0, last = 0, wrong;
+        tl_noise_t w = { 0 };
+        char seq[160];
+        int at = snprintf(seq, sizeof seq, "15");
+        for (int sec = 0; sec < 14; sec++) {
+            int count = fpga(&g, h, 0, 10, &wrong);               /* the counter of a second */
+            if (sec == 0) first = count;
+            last = count;
+            for (int call = 0; call < 5; call++) {
+                int b = tl_noisy(&w, 7, h, 5, 128, 128 - amp - 15, 128 + amp + 15, 2, 0, 0, count > 10.2 + 2, 1);
+                if (b) { h = b; at += snprintf(seq + at, sizeof seq - (size_t)at, " -> %d", b); }
+            }
+        }
+        if (amp == 22) CHECK(first > 1000 && h == 29 && last * 20 <= first, "small sine: %d fires first, %d with band %d", first, last, h);
+        else CHECK(first > 1000 && h <= 60 && last == 10, "large sine: %d fires first, %d with band %d", first, last, h);
+        printf("Auto band, a sine of %d codes with steps of 15 in step with the frames: the counter %d for 10 periods with 15; "
+               "band %s; then %d\n", amp, first, seq, last);
+    }
+
+    /* slower steps (10 points of a frame a period), and noise alone */
+    {
+        sig_t g = { 75, 12, 0.0103, 0.7, 0 };
+        int need = need_of(&g, 0, 12, 4000, 0), band = band_for(7, need, g.amp), wrong, all = fpga(&g, band, 0, 40, &wrong);
+        CHECK(wrong == 0 && all >= 38, "slower steps: need %d, band %d, %d fires, %d wrong", need, band, all, wrong);
+        printf("Auto band, slower steps of 12: need %d, band %d: %d fires, %d on the other slope\n", need, band, all, wrong);
+        sig_t q = { 75, 0, 0, 4, 0 };
+        need = need_of(&q, 0, 12, 4000, 0), band = band_for(7, need, q.amp), all = fpga(&q, band, 0, 40, &wrong);
+        CHECK(wrong <= 1 && all >= 38, "noise of 4 codes rms: need %d, band %d, %d fires, %d wrong", need, band, all, wrong);
+        int w7, all7 = fpga(&q, 7, 0, 40, &w7);
+        CHECK(w7 >= 5, "the same with phoenix's 7: only %d wrong", w7);
+        printf("Auto band, noise of 4 codes rms: need %d, band %d: %d fires, %d on the other slope; with 7: %d, %d\n",
+               need, band, all, wrong, all7, w7);
+    }
+
+    /* no more than phoenix's where nothing asks for it: a clean sine, a square wave with noise */
+    {
+        sig_t g = { 75, 0, 0, 0.6, 0 }, sq = { 75, 0, 0, 1, 1 };
+        int need = need_of(&g, 0, 12, 4000, 0);
+        CHECK(band_for(7, need, g.amp) == 7, "clean sine: need %d, band %d", need, band_for(7, need, g.amp));
+        need = need_of(&sq, 0, 12, 4000, 0);
+        CHECK(band_for(7, need, sq.amp) == 7, "square: need %d, band %d", need, band_for(7, need, sq.amp));
+        sig_t fast = { 75, 0, 0, 1, 1 };
+        fast.amp = 75;
+        need = need_of(&fast, 0, 12, 4000, 1);
+        CHECK(band_for(7, need, fast.amp) == 7, "square in min/max pairs: need %d, band %d", need, band_for(7, need, fast.amp));
+    }
+
+    /* a small signal under the same steps: the band is kept short of it, and the edge still fires */
+    {
+        sig_t g = { 22, 15, 0.2063, 1, 0 };
+        int need = need_of(&g, 0, 12, 4000, 0), band = band_for(7, need, g.amp), wrong, all = fpga(&g, band, 0, 20, &wrong);
+        CHECK(band <= 17 && all >= 19, "small signal: need %d, band %d, %d fires", need, band, all);
+        printf("Auto band, a sine of 22 codes with steps of 15: need %d, band %d: %d fires in 20 periods, %d on the other slope\n",
+               need, band, all, wrong);
+    }
+}
+
 int main(void)
 {
     source_test();
     clear_test();
+    noise_test();
     static const int T[] = { 25, 23, 25, 15, 15, 15, 15, 7, 15, 7 };     /* phoenix's table */
     for (int i = 0; i < 10; i++) {
         CHECK(tl_band(T[i], SENS_NORMAL) == T[i], "normal changes %d", T[i]);
         CHECK(tl_band(T[i], SENS_HIGH) == (T[i] + 1) / 2, "high of %d", T[i]);
         CHECK(tl_band(T[i], SENS_LOW) == 2 * T[i], "low of %d", T[i]);
+        CHECK(tl_band(T[i], SENS_AUTO) == T[i], "auto starts from phoenix's %d", T[i]);
     }
     CHECK(tl_band(1, SENS_HIGH) == 2 && tl_band(50, SENS_LOW) == 60, "limits");
 

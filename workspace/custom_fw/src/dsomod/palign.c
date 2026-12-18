@@ -115,6 +115,7 @@ static volatile uint32_t g_afound, g_alost;
 static volatile int g_rec[4];          /* the other channel's last: its window, record, where it was placed (samples) */
 static volatile int g_valid;           /* the last record's samples that hold the capture (valid()) */
 static volatile uint32_t g_up, g_down, g_across;    /* the source at the trigger, each frame: up, down, neither */
+static volatile uint32_t g_ups, g_downs;            /* the same, never reset: for ptrig.c's Auto sensitivity */
 static struct { int64_t sum, sq; int max; uint32_t n; } g_geo, g_vgeo;    /* the source's crossing from where it should be */
 
 static uint8_t u8(uint32_t at) { return *(const volatile uint8_t *)(uintptr_t)at; }
@@ -445,8 +446,8 @@ HIDDEN void palign_slope(int ch, const int16_t *s, int n, double points)
     int c = (int)(x + 0.5), l = level();
     int64_t a = 0, b = 0;
     for (int k = 1; k <= w; k++) { a += s[c - k]; b += s[c + k]; }
-    if (a < (int64_t)w * l && b >= (int64_t)w * l) g_up++;
-    else if (a > (int64_t)w * l && b <= (int64_t)w * l) g_down++;
+    if (a < (int64_t)w * l && b >= (int64_t)w * l) g_up++, g_ups++;
+    else if (a > (int64_t)w * l && b <= (int64_t)w * l) g_down++, g_downs++;
     else g_across++;
 }
 
@@ -504,6 +505,12 @@ static void geo_text(char *b, size_t n, const char *name, const void *gp)
     snprintf(b, n, " %s=%d,%d,%d", name, (int)mean, rms, g->max);
 }
 
+HIDDEN void ptrig_auto(int *need, int *h, int *learn);    /* ptrig.c: the Auto sensitivity's need, its band, what it learned */
+
+/* for ptrig.c: the captures that went through the level up and down so far */
+HIDDEN void palign_slopes(unsigned *up, unsigned *down);
+HIDDEN void palign_slopes(unsigned *up, unsigned *down) { *up = g_ups; *down = g_downs; }
+
 /* once a second, from ptrig.c's timer. way: ALIGN, 0 hardware, 1 independent */
 HIDDEN void palign_set(int stock, int way);
 HIDDEN void palign_set(int stock, int way)
@@ -513,15 +520,17 @@ HIDDEN void palign_set(int stock, int way)
     g_stock = stock;
     g_way = way;
     if (!g_on || ++n % 5 || !(g_caps | g_avgs | g_moved | g_off | g_none | g_vmoved | g_vnone | g_geo.n | g_vgeo.n | g_up | g_down | g_across)) return;
-    char b[440], gs[48], vs[48];
+    char b[480], gs[48], vs[48];
+    int need, band, learn;
+    ptrig_auto(&need, &band, &learn);
     geo_text(gs, sizeof gs, "geo", &g_geo);
     geo_text(vs, sizeof vs, "vgeo", &g_vgeo);
     int l = snprintf(b, sizeof b, "way=%s captures=%u placed=%u averaged=%u at=%d,%d,%d,%d align=%s moved=%u off=%u none=%u "
-                     "view=%u,%u avg_moved=%u veto=%u trig=%u,%u avg_trig=%u,%u,%d,%d rec=%d,%d,%d,%d valid=%d slope=%u,%u,%u%s%s\n", stock ? "stock" : "fine",
+                     "view=%u,%u avg_moved=%u veto=%u trig=%u,%u avg_trig=%u,%u,%d,%d rec=%d,%d,%d,%d valid=%d slope=%u,%u,%u auto=%d,%d,%d%s%s\n", stock ? "stock" : "fine",
                      (unsigned)g_caps, (unsigned)g_placed, (unsigned)g_avgs, g_seen[0], g_seen[1], g_seen[2], g_seen[3],
                      way ? "independent" : "hardware", (unsigned)g_moved, (unsigned)g_off, (unsigned)g_none,
                      (unsigned)g_vmoved, (unsigned)g_vnone, (unsigned)g_amoved, (unsigned)g_veto, (unsigned)g_tfound, (unsigned)g_tlost, (unsigned)g_afound, (unsigned)g_alost, (int)(g_atrig / AL_ONE), g_alen, g_rec[0], g_rec[1], g_rec[2], g_rec[3], g_valid,
-                     (unsigned)g_up, (unsigned)g_down, (unsigned)g_across, gs, vs);
+                     (unsigned)g_up, (unsigned)g_down, (unsigned)g_across, need, band, learn, gs, vs);
     if (l < 0 || l >= (int)sizeof b) l = (int)sizeof b - 1;
     g_caps = g_placed = g_avgs = 0;
     g_moved = g_off = g_none = g_vmoved = g_vnone = g_amoved = 0;

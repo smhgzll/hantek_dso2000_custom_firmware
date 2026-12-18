@@ -346,6 +346,28 @@ the spectrum of the record has its line at 300.00 MHz; with two on it is folded 
 * A signal that is gone from the trace is gone for the measurements too: see the note in the
   corner ([SMOOTHING.md](SMOOTHING.md#a-filter-that-takes-the-signal-away)).
 
+## Against phoenix without dsomod
+
+To see that dsomod's changes did not move any measurement, the same start-up setup was measured by
+phoenix alone and with dsomod (2026-12-18, DSO2D15, 0.12.1 with Sensitivity Auto and Align
+Independent on). CH1: a 10 MHz square at 2 V/div; CH2: the scope's generator, a 1 kHz sine of
+3 Vpp at 500 mV/div; trigger CH2; 200 µs/div. phoenix was started without `nograb.so` through
+`/tmp/dsomod-safeboot`, then with it. The numbers are phoenix's own statistics, read from its memory
+(the boxes at `0x98cf60`: the sum, the last value, the most, the least, the count), over 270 to
+720 frames each:
+
+| Box | phoenix alone: mean (least to most) | with dsomod |
+|---|---|---|
+| CH2 Pk-Pk | 3.226 V (3.16 to 3.34) | 3.220 to 3.227 V (3.16 to 3.34) |
+| CH2 Vmax | 1.620 to 1.622 V (1.48 to 1.74) | 1.619 to 1.621 V (1.50 to 1.80) |
+| CH2 Freq | 996.4 to 1000.0 Hz (982.7 to 1016.3) | 999.97 Hz (993.9 to 1006.3) |
+| CH1 Freq | 168 kHz (460 Hz to 312.5 kHz) | 9.99978 MHz in every frame |
+
+The voltages are the same: the calibration, the gains and the offsets are used as phoenix uses them.
+CH1's 10 MHz at 1.25 MSa/s is folded in the record, and phoenix alone counts the folded wave;
+dsomod takes the FPGA's counter there ([above](#when-the-points-cannot-show-the-signal)). CH2's
+frequency spreads less with dsomod.
+
 ## To check on a real scope
 
 See [HARDWARE_TEST_PLAN.md](HARDWARE_TEST_PLAN.md): a sine of known frequency at 100, 150, 200

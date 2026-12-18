@@ -62,7 +62,11 @@
  * writer of the edge level goes through 0xbe6fc(ch, level, h), three words
  * that only turn the arguments for 0xbdcb8. Its first two become a jump to
  * band_write(), which halves or doubles h for the Edge type, outside Auto
- * Set and the other special tasks. With SENS=normal it passes h on.
+ * Set and the other special tasks. With SENS=normal it passes h on, and so
+ * with SENS=auto, where the 200 ms timer then widens the source's band past
+ * the noise pmeas.c measures on its edge, and further while captures go
+ * through the level on the other slope (palign.c counts them; tl_noisy in
+ * tlevel.h).
  *
  * Auto Level (AUTOLEVEL=on, docs/TRIGGER.md#auto-level): in Auto sweep,
  * when nothing has triggered for a second and the FPGA's extremes of the
@@ -105,6 +109,7 @@ int phook_conf_is(const char *line) HIDDEN;
 #define TRIG_TYPE   8           /* int: 0 = Edge */
 #define TRIG_SRC    16          /* u16: 0 = CH1, 1 = CH2 */
 #define TRIG_LEVEL  20          /* int per source: the edge level code */
+#define TRIG_SLOPE  36          /* u16: 0 rising, 1 falling, 2 either */
 #define SPECIAL     (0x98d150u + 0xc08)  /* int: Auto Set, calibration, tests */
 #define AUTORANGE   (0x9a60c0u + 0x239)  /* u8 */
 #define BAND_TABLE  0xc9d3cu    /* int[9]: h by V/div index, 7 above 8 */
@@ -512,20 +517,64 @@ static int band_write(int ch, int level, int h)
 
 int pmeas_env(int ch, int *lo, int *hi) HIDDEN;     /* pmeas.c: the wave's extremes, 0..255 */
 double pmeas_count(int ch) HIDDEN;                  /* the counter, Hz */
+void pmeas_noise_watch(int ch) HIDDEN;              /* pmeas.c: measure the band the noise asks for on this channel, -1 none */
+int pmeas_noise(int ch) HIDDEN;                     /* that band for the last second, -1: not known */
+double pmeas_noise_hz(int ch) HIDDEN;               /* its frames' own frequency, Hz; 0: not known */
+int pmeas_noise_fast(int ch) HIDDEN;                /* its clock was too fast for the frames: they show it folded */
+double pmeas_counter(int ch) HIDDEN;                /* the counter's last second, Hz */
+int pmeas_counter_sure(int ch) HIDDEN;              /* and it is a clock's: a signal too fast for the frames, not noise */
+void palign_slopes(unsigned *up, unsigned *down) HIDDEN;    /* palign.c: captures through the level up, down, so far */
+
+static struct { volatile int need, h, learn; } g_noisy = { -1, 0, 0 };     /* for palign.c's stats */
+HIDDEN void ptrig_auto(int *need, int *h, int *learn);
+HIDDEN void ptrig_auto(int *need, int *h, int *learn) { *need = g_noisy.need; *h = g_noisy.h; *learn = g_noisy.learn; }
+
+/* the band the Auto sensitivity wrote goes back to phoenix's */
+static void give_back(tl_noise_t *n, int ch)
+{
+    unsigned r = U16(W_COPY + 2u * (uint32_t)(0x13 + 2 * ch));
+    int level = (int)(r >> 8);
+    if (n->h && level - (int)(r & 255) == n->h) band_write(ch, level - 128, band_table(ch));
+    *n = (tl_noise_t){ 0 };
+}
 
 /* Normal sensitivity: less than phoenix's band for a fast signal, whose samples do not
- * reach it, and 15 codes where phoenix has 7 for a slow one that is large enough (tlevel.h) */
+ * reach it, and 15 codes where phoenix has 7 for a slow one that is large enough (tlevel.h).
+ * Auto: the same for a fast signal, else past the noise on the edge while that is known */
 static void widen(int src)
 {
     static tl_wide_t W[2];
     static tl_hold_t fast[2];
+    static tl_noise_t N[2];
+    static int last = -1;
+    static unsigned was_up, was_down;
+    unsigned up, down, slope = U16(TRIG_BASE + TRIG_SLOPE);
+    palign_slopes(&up, &down);
+    int ups = (int)(up - was_up), downs = (int)(down - was_down);
+    was_up = up;
+    was_down = down;
+    if (last != src || U8(CH_BASE + 32u * (uint32_t)src + CH_INVERT) || slope > 1 || pmeas_noise_fast(src)) ups = downs = 0;
+    if (last != src && last >= 0) give_back(&N[last], last);
+    if (last != src) N[src].settle = 10;
+    last = src;
+    if (g_sens != SENS_AUTO) give_back(&N[src], src);
+    g_noisy.need = g_sens == SENS_AUTO ? pmeas_noise(src) : -1;
+    g_noisy.h = N[src].h;
+    g_noisy.learn = N[src].learn;
     if (!U8(RUNNING) || U8(SINGLE) || I32(READ_MODE) != 0) return;
     unsigned r = U16(W_COPY + 2u * (uint32_t)(0x13 + 2 * src));      /* the level, the level less the band */
     int level = (int)(r >> 8), lo = 1, hi = 0;
     pmeas_env(src, &lo, &hi);
     int now = level - (int)(r & 255), table = band_table(src), h = tl_hold(&fast[src], table, now, level, lo, hi, pmeas_count(src));
-    if (fast[src].on) W[src] = (tl_wide_t){ 0 };
-    else if (!h) h = tl_wide(&W[src], table, now, level, lo, hi, ((int (*)(void))F_STATE)() == 2);
+    int trig = ((int (*)(void))F_STATE)() == 2;
+    if (fast[src].on) W[src] = (tl_wide_t){ 0 }, N[src] = (tl_noise_t){ 0 };
+    else if (!h && g_sens == SENS_AUTO) {
+        W[src] = (tl_wide_t){ 0 };
+        double hz = pmeas_noise_hz(src);
+        h = tl_noisy(&N[src], table, now, U16(CH_BASE + 32u * (uint32_t)src + CH_VDIV), level, lo, hi, g_noisy.need,
+                     slope ? downs : ups, slope ? ups : downs,
+                     hz > 0 && pmeas_counter(src) > 1.02 * hz + 2 && !pmeas_counter_sure(src), trig);
+    } else if (!h) h = tl_wide(&W[src], table, now, level, lo, hi, trig);
     if (h) band_write(src, level - 128, h);
 }
 
@@ -560,27 +609,28 @@ static void tick(void)
     static int was;                                 /* a band other than phoenix's was asked for */
     static unsigned n;
     if (n++ % 5 == 0) {                             /* once a second */
-        static const char *const S[] = { "normal", "high", "low" };  /* SENS_... */
+        static const char *const S[] = { "normal", "high", "low", "auto" };  /* SENS_... */
         static const char *const O[] = { "off", "on" };
         static const char *const P[] = { "fine", "stock" };
         static const char *const A[] = { "hardware", "independent" };
-        g_sens = conf_choice("SENS", S, 3, SENS_NORMAL);
+        g_sens = conf_choice("SENS", S, 4, SENS_NORMAL);
         g_auto = conf_choice("AUTOLEVEL", O, 2, 0);
         palign_set(conf_choice("PLACE", P, 2, 0), conf_choice("ALIGN", A, 2, 0));
     }
     after_auto();
-    int src = U16(TRIG_BASE + TRIG_SRC);
+    int src = U16(TRIG_BASE + TRIG_SRC), plain = g_sens == SENS_NORMAL || g_sens == SENS_AUTO;   /* phoenix's band, or more */
+    pmeas_noise_watch(g_sens == SENS_AUTO && src < 2 ? src : -1);
     if (I32(TRIG_BASE + TRIG_TYPE) != 0 || src > 1 || busy_now()) { A.wait = 0; A.seen = 0; return; }
-    if (g_sens == SENS_NORMAL && !was) widen(src);
-    if (g_sens == SENS_NORMAL && !was && !g_auto) return;
+    if (plain && !was) widen(src);
+    if (plain && !was && !g_auto) return;
     uint32_t chb = CH_BASE + 32u * (uint32_t)src;
     int level = I32(TRIG_BASE + TRIG_LEVEL + 4u * (uint32_t)src), h = band_table(src);
-    if (g_sens != SENS_NORMAL || was) {
+    if (!plain || was) {
         /* the choice changed, or a band came from elsewhere (phoenix's start,
          * Auto Set): write it again */
         int want = tl_band(h, g_sens);
         if (g_band[src].h != want) ((write_fn)F_WRITE)(src, level, h);
-        was = g_sens != SENS_NORMAL;
+        was = !plain;
     }
     if (!g_auto) { A.seen = A.have = 0; return; }
     if (!U8(RUNNING) || U8(SINGLE) || I32(READ_MODE) != 0 || I32(SWEEP) != 0 ||

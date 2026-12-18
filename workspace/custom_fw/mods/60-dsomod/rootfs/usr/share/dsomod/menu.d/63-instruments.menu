@@ -63,15 +63,16 @@ exec = /usr/bin/dsomod trig autolevel {}
 
 
 # Trigger > Edge > Sensitivity: how far the signal has to swing past the
-# level to trigger: phoenix's band, half of it (High, for small signals) or
-# twice it (Noise Rej.) (docs/TRIGGER.md#sensitivity).
+# level to trigger: phoenix's band, half of it (High, for small signals),
+# twice it (Noise Rej.), or past the noise measured on the source's edge
+# (Auto) (docs/TRIGGER.md#sensitivity).
 
 item
 menu = trig_edge_menu.xml
 type = choose
 text = Sensitivity
-units = Normal,High,Noise Rej.
-values = normal,high,low
+units = Normal,High,Noise Rej.,Auto
+values = normal,high,low,auto
 state = /etc/dsomod/trigger.conf SENS
 default = normal
 exec = /usr/bin/dsomod trig sens {}

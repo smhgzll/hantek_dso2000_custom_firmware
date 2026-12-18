@@ -36,6 +36,12 @@
   ±0.3 V of another signal on it was half a period off in about half of the classified frames with phoenix's band, and in
   none of them with Trigger → Sensitivity → Noise Rej.; 7 MHz, 1 MHz and 100 kHz were (nearly) all right
   ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md#jitter-wrong-triggers-and-traces-that-jump-by-half-a-period)).
+* **Trigger → Sensitivity → Auto** (`dsomod trig sens auto`): the source's band is phoenix's until the signal needs
+  more, then as wide as the noise on its edge asks, from the frames and from the trigger's own results (captures half a
+  period off, a counter above the frames' frequency), at most 0.8 of the signal past the level and 60 codes. On a DSO2D15 a
+  1 kHz sine with ±0.3 V of a 10 MHz square on it went from 10 to 16 captures of 21 to 27 half a period off to none,
+  and a 1 Vpp one counted 1.000 kHz in place of 135 to 207 kHz; 100 kHz, 7 MHz and a clean square kept their band
+  ([docs/TRIGGER.md](docs/TRIGGER.md#auto)).
 * An analysis of the trigger path and of holdoff, with the measurements on a DSO2D15 and the tests still to be done
   ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md)).
 

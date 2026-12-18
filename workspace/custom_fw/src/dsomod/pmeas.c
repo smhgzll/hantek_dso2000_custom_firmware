@@ -762,6 +762,57 @@ static void envelope_second(int ch)
 
 HIDDEN void psmooth_frame(char *frame, double rate, double points, int sum);   /* psmooth.c */
 
+/* Auto sensitivity (ptrig.c; tl_back in tlevel.h): the band that the noise on the edge trigger's source asks
+ * for, the most of a second's frames; -1: not known. Only for the channel ptrig.c watches, and only with the
+ * points as captured: Average and High Resolution have less noise in them than the samples the FPGA
+ * compares, and an inverted channel's codes are not the FPGA's. Nor when the counter has a clock that the
+ * frames have fewer than 8 points a period of: they show something folded (the Si5351's 10 MHz at 20 us/div
+ * asked for 20 codes, and its captures went either way). Also the frames' own frequency (mexact.h: one
+ * period of a steady wave; 0 = not known), for the counter, which counts with the same band */
+#define P_TRIGSRC  0x98cbd8u           /* u16: the edge's source */
+#define P_LEVEL    0x98cbdcu           /* + 4 src: int, the edge level code */
+#define P_SLOPE    0x98cbecu           /* u16: 0 rising, 1 falling, 2 either */
+#define P_ACQ      0x98d154u           /* int: 0 normal, 1 average, 2 peak detect, 3 high resolution */
+static struct { volatile int ch, need[2], fast[2]; volatile double hz[2]; int most, frames, fasts, waves; double sum; } g_noise =
+    { -1, { -1, -1 }, { 0, 0 }, { 0, 0 }, 0, 0, 0, 0, 0 };
+HIDDEN void pmeas_noise_watch(int ch) { g_noise.ch = ch; }
+HIDDEN int pmeas_noise(int ch) { return ch == 0 || ch == 1 ? g_noise.need[ch] : -1; }
+HIDDEN double pmeas_noise_hz(int ch) { return ch == 0 || ch == 1 ? g_noise.hz[ch] : 0; }
+HIDDEN int pmeas_noise_fast(int ch) { return (ch == 0 || ch == 1) && g_noise.fast[ch]; }
+HIDDEN double pmeas_counter(int ch) { return ch == 0 || ch == 1 ? g_in[ch].last : 0; }
+HIDDEN int pmeas_counter_sure(int ch) { return (ch == 0 || ch == 1) && g_in[ch].sure; }   /* one clock's (mx_same_clock) */
+
+static void noise_frame(int ch, const int16_t *s, int n)
+{
+    int slope = *(volatile uint16_t *)P_SLOPE, acq = *(volatile int *)P_ACQ;
+    if (ch != g_noise.ch || *(volatile int *)P_TRIGTYPE != 0 || *(volatile uint16_t *)P_TRIGSRC != ch || slope > 1 ||
+        (acq != 0 && acq != 2) || *(volatile uint8_t *)(P_CH + 32u * (unsigned)ch + P_INVERT) || *(volatile int *)P_READMODE ||
+        !(g_points > 0)) return;
+    if (g_in[ch].sure && g_in[ch].last > g_points / 8) { g_noise.fasts++; return; }
+    int b = tl_back(s, n, *(volatile int *)(P_LEVEL + 4u * (unsigned)ch), slope == 1, g_sum, NULL);
+    if (b < 0) return;
+    if (b > g_noise.most) g_noise.most = b;
+    g_noise.frames++;
+    if (g_sum) return;
+    mx_t m;
+    int lo, hi;
+    range(s, n, &lo, &hi);
+    wave(s, n, lo, hi, &m);
+    if (m.steady && m.period > 0) g_noise.sum += g_points / m.period, g_noise.waves++;
+}
+
+static void noise_second(void)
+{
+    for (int i = 0; i < 2; i++) {
+        int mine = i == g_noise.ch;
+        g_noise.need[i] = mine && g_noise.frames ? g_noise.most : -1;
+        g_noise.hz[i] = mine && g_noise.waves ? g_noise.sum / g_noise.waves : 0;
+        g_noise.fast[i] = mine && g_noise.fasts > 0;
+    }
+    g_noise.most = g_noise.frames = g_noise.fasts = g_noise.waves = 0;
+    g_noise.sum = 0;
+}
+
 static int limit(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 
 /* the codes of the next frames' points, for ptrig.c: after Auto the level is put where the wave is quick */
@@ -797,6 +848,7 @@ static void count(char *p)
         if (!g_in[i].s) continue;
         g_in[i].n = n;
         palign_slope(i, g_in[i].s, n, g_points);
+        if (i == g_noise.ch) noise_frame(i, g_in[i].s, n);
         int lo, hi;
         range(g_in[i].s, n, &lo, &hi);
         envelope(i, lo, hi);
@@ -813,6 +865,7 @@ static void count(char *p)
     }
     if (syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &t) || t.tv_sec == at) return;
     at = t.tv_sec;
+    noise_second();
     uint32_t gate = *(volatile uint16_t *)P_GATE | (uint32_t)*(volatile uint16_t *)(P_GATE + 2) << 16;
     for (int i = 0; i < 2; i++) {
         double f = on[i] && gate ? (double)((uint64_t (*)(int))P_COUNT)(i) * (GATE_HZ / gate) : 0;
