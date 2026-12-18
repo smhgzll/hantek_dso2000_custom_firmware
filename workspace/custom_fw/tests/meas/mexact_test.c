@@ -532,6 +532,61 @@ int main(void)
         chk("no crossings, a count of 10 Hz over 10 ms: agrees", mx_count_vs_frame(10, 0, 0.01, 4e5), 0, 0);
         chk("nothing counted: cannot say", mx_count_vs_frame(0, 3, 0.01, 4e5), -1, 0);
     }
+    {   /* Measure > Statistics: decimals down to the uncertainty's first digit, in phoenix's unit */
+        chk("10 kHz +- 0.3 Hz: 10.0000 KHz", mx_stat_decimals(1e4, 0.09, 6), 4, 0);
+        chk("the mean of 10000 values of 10 kHz +- 30 Hz: the same", mx_stat_decimals(1e4, 900.0 / 1e4, 6), 4, 0);
+        chk("10 kHz +- 100 Hz: phoenix's two decimals", mx_stat_decimals(1e4, 1e4, 6), 0, 0);
+        chk("3.22 V +- 20 mV: phoenix's", mx_stat_decimals(3.22, 4e-4, 4), 0, 0);
+        chk("3.22 V, mean of 10000 +- 20 mV: 3 decimals (4 digits for volts)", mx_stat_decimals(3.22, 4e-4 / 1e4, 4), 3, 0);
+        chk("-3.22 V the same", mx_stat_decimals(-3.22, 4e-4 / 1e4, 4), 3, 0);
+        chk("2.5 us +- 0.1 ns: 2.5000 us", mx_stat_decimals(2.5e-6, 1e-20, 6), 4, 0);
+        chk("998 kHz +- 1 mHz: 6 digits, 998.000 KHz", mx_stat_decimals(998e3, 1e-6, 6), 3, 0);
+        chk("no spread: phoenix's", mx_stat_decimals(1e4, 0, 6), 0, 0);
+        chk("a value of 0: phoenix's", mx_stat_decimals(0, 1e-6, 6), 0, 0);
+        chk("not a number: phoenix's", mx_stat_decimals(NAN, 1e-6, 6), 0, 0);
+        /* between the limits, the last digit shown is u's first one: 10^-d <= u < 10^(1-d) */
+        int off = 0, n = 0;
+        for (int k = 0; k < 20000; k++) {
+            double v = pow(10, -9 + 15 * (rand() / (double)RAND_MAX)), rel = pow(10, -7 + 5 * (rand() / (double)RAND_MAX));
+            double u = v * rel;
+            int d = mx_stat_decimals(v, u * u, 9);
+            if (!d) continue;
+            double unit = 1;
+            while (v / unit >= 1000) unit *= 1000;
+            while (v / unit < 1) unit /= 1000;
+            double s = v / unit, us = u / unit, last = pow(10, -d);
+            int ints = s >= 100 ? 3 : s >= 10 ? 2 : 1;
+            if (d == 9 - ints) { if (us >= 10 * last * 1.000001) off++; continue; }   /* capped: u is no larger than one more digit */
+            n++;
+            off += !(last <= us * 1.000001 && us < 10 * last * 1.000001);
+        }
+        chk("statistics digits: the last one is the uncertainty's first", off, 0, 0);
+        chk("statistics digits: cases in the middle", n > 5000, 1, 0);
+    }
+    {   /* the uncertainty of each Statistics column (cols: 0 Cur, 1 Avg, 2 Max, 3 Min, 4 Rmse) */
+        /* a 10 kHz counter, 1 Hz steps, 10000 values between 9999 and 10001, Rmse 0.5 Hz */
+        chk("Cur: half of Max - Min, as Rmse is smaller", mx_stat_u2(0, 1e4, 10001, 9999, 0.5, 1e4), 1, 1e-12);
+        chk("Max: the same", mx_stat_u2(2, 1e4, 10001, 9999, 0.5, 1e4), 1, 1e-12);
+        chk("Avg: Rmse^2 / Count", mx_stat_u2(1, 1e4, 10001, 9999, 0.5, 1e4), 0.25 / 1e4, 1e-15);
+        chk("Rmse: Rmse^2 / (2 Count)", mx_stat_u2(4, 1e4, 10001, 9999, 0.5, 1e4), 0.25 / 2e4, 1e-15);
+        chk("Cur: Rmse when it is the larger", mx_stat_u2(0, 3.22, 3.23, 3.21, 0.02, 100), 4e-4, 1e-12);
+        /* the steady counter: every value 10000, no spread at all */
+        chk("no spread: phoenix's", mx_stat_u2(0, 1e4, 1e4, 1e4, 0, 1e4), 0, 0);
+        chk("no spread, Avg: phoenix's", mx_stat_u2(1, 1e4, 1e4, 1e4, 0, 1e4), 0, 0);
+        /* the same value every time, Rmse left at a rounding rest of the running sum */
+        chk("rounding rest in Rmse: no spread", mx_stat_u2(0, 2.96, 2.96, 2.96, 3e-16, 500), 0, 0);
+        chk("rounding rest in Rmse, Avg: no spread", mx_stat_u2(1, 2.96, 2.96, 2.96, 3e-16, 500), 0, 0);
+        chk("a negative value: the same rule", mx_stat_u2(0, -1.5, -1.49, -1.51, 0.002, 100), 1e-4, 1e-12);
+        chk("one value: phoenix's", mx_stat_u2(0, 1e4, 1e4, 1e4, 0.5, 1), 0, 0);
+        chk("all zero: phoenix's", mx_stat_u2(0, 0, 0, 0, 0, 100), 0, 0);
+        chk("not a number: phoenix's", mx_stat_u2(0, NAN, 1, 0, 0.1, 100), 0, 0);
+        chk("Max below Min (not filled yet): phoenix's", mx_stat_u2(0, 1, 0, 2, 0.1, 100), 0, 0);
+        /* end to end: the steady 10 kHz counter with 1 Hz steps */
+        chk("10 kHz, 1 Hz steps, Cur: 10.000 KHz",
+            mx_stat_decimals(1e4, mx_stat_u2(0, 1e4, 10001, 9999, 0.5, 1e4), 6), 3, 0);
+        chk("10 kHz, 1 Hz steps, Avg of 10000: 6 digits",
+            mx_stat_decimals(1e4, mx_stat_u2(1, 1e4, 10001, 9999, 0.5, 1e4), 6), 4, 0);
+    }
     printf("%d checks, %d wrong\n", checks, bad);
     return bad != 0;
 }

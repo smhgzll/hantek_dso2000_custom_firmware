@@ -120,7 +120,7 @@ None of these needs dsomod; each tells what dsomod should fix.
   - `dsomod_install.log` on the stick reports no error;
   - the dsomod boot splash shows before phoenix ([SPLASH.md](SPLASH.md));
   - phoenix starts;
-  - Utility, page 2, ends with **Apps** and **System**, and both open.
+  - Utility, page 1, has **Apps** and **System** after Language and Sound (page 2 until 0.12.1), and both open.
 
 ### 1.2 The ways back, before anything else
 

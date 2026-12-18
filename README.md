@@ -34,10 +34,10 @@ Everything is where you would look for it, and most of it is also in one place:
 **Utility → Apps** for the instruments and **Utility → System** for the scope itself.
 
 > [!IMPORTANT]
-> **Early stage.** Version 0.12.1 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.1).
-> Its fixes were made and measured on one real scope, a DSO2D15, file by file over the network; the package itself was built
-> from the same files but has not been installed as a package yet. Much of the rest (the instruments, the network extras)
-> has run in an emulator only. Expect bugs, and use it only if you are prepared to recover your scope yourself.
+> **Early stage.** Version 0.12.2 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.2):
+> 0.12.1 and three requests from a user (below), which were tried in the emulator only. 0.12.1's fixes were made and
+> measured on one real scope, a DSO2D15, file by file over the network. Much of the rest (the instruments, the network
+> extras) has run in an emulator only. Expect bugs, and use it only if you are prepared to recover your scope yourself.
 
 **Unofficial project.** It is not made, endorsed or supported by Hantek. Hantek and the
 model names are trademarks of their owners.
@@ -83,7 +83,7 @@ model names are trademarks of their owners.
     there has not been checked. **0.12.0** runs there too: its first hour, on 2026-12-17, with a 50 MHz signal, brought up
     the faults that **0.12.1** fixes. 0.12.1 was made on that scope on 2026-12-17 and 18, with 10 to 300 MHz from an
     Si5351 generator and the scope's own generator: each fix was installed there and measured
-    ([What is new in 0.12.1](#what-is-new-in-0121)). Everything else has run in the emulator only. If you try it on a scope, begin with the
+    ([What is new in 0.12.1](#what-is-new-in-0121)). 0.12.2's three changes, and everything else, have run in the emulator only. If you try it on a scope, begin with the
     [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run), and turn V/div through all its steps: 0.12.0
     talks to the front end with shorter pauses
     ([what to look at](docs/HARDWARE_TEST_PLAN.md#113-the-quicker-drawing-smoothing-and-the-500-mhz-range-from-0120)).
@@ -92,6 +92,78 @@ model names are trademarks of their owners.
     dumps.
   - **Other models** use the same firmware and should work, but nobody has confirmed them
     yet.
+
+## What is new in 0.12.2: follower requests
+
+A user of a first-revision DSO2D15 wrote in a GitHub issue after using 0.10 to 0.12, with a photo of the
+smoothing note written over the measurement table. 0.12.2 does three of their four requests; everything
+in 0.12.1 stays as it was. Tried in the emulator only (2026-12-19), installed as a package over 0.12.0,
+with screenshots; not yet on a scope.
+Full list: [CHANGELOG](CHANGELOG.md#0122-2026-12-19-pre-release-follower-requests).
+
+### Notes no longer cover the measurements
+
+The notes in the lower corners of the wave area (the smoothing note such as `CH1 Low-pass 4: up to 18 kHz`,
+a plugin's measure lines) kept 30 pixels above the bottom. That cleared the row of measurement boxes, but
+**Statistics** and **All Measure** are taller, and the note was drawn over their rows. Now the notes stand
+above whatever phoenix shows there, as high as it is:
+
+| phoenix shows | Height | Where the note goes |
+|---|---|---|
+| the row of boxes | 25 px | above the boxes, as before |
+| **Statistics** | 30 px for the heading and each box | above the heading row |
+| **All Measure** (one channel's table) | 200 px | above the table |
+
+The height is worked out from phoenix's own state, by the same rule as phoenix's drawing, not from a list
+of cases: whatever phoenix shows, the note follows. In the emulator all three were checked with the
+smoothing note on.
+
+### Statistics with the digits the values hold
+
+**Measure → Statistics** wrote every number with two decimals at most and dropped the zeros at the end, so
+a steady 10 kHz was `10KHz` in every column, and the mean of a thousand values had no more digits than one
+value. The spectrum analyzer shows 6 digits because it measures far longer; the statistics now do the same
+with what they have: each number goes on down to its own uncertainty, from the spread phoenix already keeps
+for the box.
+
+| Column | Its uncertainty |
+|---|---|
+| Cur, Max, Min (one value) | Rmse, or half of Max − Min when that is larger |
+| Avg (the mean of Count values) | Rmse / √Count |
+| Rmse | Rmse / √(2 Count) |
+
+- The last digit shown is the first digit of the uncertainty. So the more values Avg has, the more digits it
+  shows, and a value that wanders shows only what it holds.
+- Never fewer digits than phoenix: no spread (the same value every time), one value, or an uncertainty of
+  0.01 of the unit or more give phoenix's own text.
+- At most 6 significant digits for times and frequencies, which come from a crystal clock, and 4 for volts
+  and percents: the 8-bit ADC's gain is good to a few percent, so a 4th digit says how steady a voltage is,
+  not how right.
+- One rule for every item and unit; nothing is set per frequency. The units and spelling are phoenix's
+  own, written by phoenix's own routine.
+
+In the emulator, with the frequency stepped between 999, 1000 and 1001 Hz (1774 values), Freq read
+Avg `999.996Hz` and Max `1.001KHz` (phoenix alone writes Max as `1KHz`), while Cur stayed `999Hz`:
+one value is only good to 1 Hz. With a steady signal every column stayed phoenix's text. Details:
+[MEASUREMENTS.md](docs/MEASUREMENTS.md#statistics-the-digits-the-values-hold).
+
+### Utility: Apps and System on page 1
+
+**Utility** page 1 is now **Language, Sound, Apps, System, Update**; page 2 is **Pass/Fail, System Info,
+Calibrate, FrontPanel Selftest, Legal Information**. Until 0.12.1 Apps and System were the last two items
+of page 2. phoenix tells its own items apart by number, so moving ours in front of its items would have
+renumbered them; dsomod gives phoenix's items their stock numbers back, and in the emulator each of them
+still did its own job (Update asked for the stick, Calibrate opened its prompt, Sound switched).
+Menu files have a new key for this, `after = N`
+([NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md#adding-an-item)).
+
+### Not done: the Kingst LA1010
+
+The 16-channel Kingst LA1010 needs Kingst's own USB chip firmware and FPGA file, which come with Kingst's
+software and which dsomod cannot ship; sigrok, whose driver it would use, lists it as untested. Without the
+analyzer to test on, nothing was written. What it would take is in
+[LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#not-done-yet). The cheap FX2 analyzers that run fx2lafw
+(8 channels, D0–D7) work as before.
 
 ## What is new in 0.12.1
 
@@ -601,7 +673,7 @@ comes from.
 
 ## Installation
 
-Download the packages from [release 0.12.1](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.1).
+Download the packages from [release 0.12.2](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.2).
 (0.1.0 on the same page is the small network firmware of the `main` branch.) The release has
 every package in the table above except the firewall kernel. You can also
 [build them yourself](#building-from-source).
@@ -703,7 +775,7 @@ Install the new main package over the old one. You do not need to uninstall anyt
 - **From 0.1.0 or 0.2.0:** if you still use `admin`/`admin`, the web page asks for a new
   password on the next visit, and SSH takes no password until you have set it.
 - **From 0.10.0:** update. In 0.10.0 USB keyboards and mice do nothing after a normal start.
-- **Tested in the emulator:** 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
+- **Tested in the emulator:** 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
   0.11.0, uninstall, and 0.11.0 on the stock firmware with the network kernel. The last three ran
   on a copy of a real DSO2D15's flash, and its calibration files stayed the same to the byte. Not
   tested yet: straight from 0.1.0. On a real scope 0.11.0 was installed once, on a DSO2D15, and 0.12.0
@@ -711,7 +783,7 @@ Install the new main package over the old one. You do not need to uninstall anyt
 
 ### First steps
 
-- **See what is new:** press **Utility**, go to page 2, and open **Apps**. Spectrum is the
+- **See what is new:** press **Utility** and open **Apps** (page 1 since 0.12.2; page 2 before). Spectrum is the
   first item; **Return** takes you back.
 - **Set the time zone:** **Utility → System → Zone East** (Europe, Africa, Asia) or **Zone
   West** (the Americas). With a network the clock then sets itself.

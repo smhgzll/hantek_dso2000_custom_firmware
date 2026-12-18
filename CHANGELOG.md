@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.12.2 (2026-12-19, pre-release): follower requests
+
+What a user of a first-revision DSO2D15 asked for in a GitHub issue after using 0.10 to 0.12, with a screenshot of the
+smoothing note over the measurement table.
+
+### Changed
+
+* **Notes at the bottom of the wave area stand above phoenix's measurements**, as high as they are: the row of boxes
+  (25 px), **Statistics** (30 px for each box and the heading) or one channel's table (**All Measure**, 200 px). The
+  height comes from phoenix's own state (`pmeas_panel()`, the same rule as phoenix's drawing at 0x66a20), so every
+  note at the bottom corners follows: the smoothing note, a plugin's measure lines. Until 0.12.1 they kept 30 px and
+  covered the table's and the statistics' lower rows.
+* **Measure → Statistics shows the digits the values hold.** phoenix wrote every column with two decimals at most and
+  dropped the zeros at the end (a steady 10 kHz was `10KHz`). Now each number goes down to its own uncertainty, from
+  the spread phoenix keeps for the box: Rmse or half of Max − Min (the larger) for Cur, Max and Min, Rmse / √Count
+  for Avg; never fewer digits than phoenix, at most 6 significant ones for times and frequencies and 4 for volts and
+  percents
+  ([MEASUREMENTS.md](docs/MEASUREMENTS.md#statistics-the-digits-the-values-hold)). One rule for every item; `dsomod
+  report` shows `stat_digits`.
+* **Utility: Apps and System on page 1**, after Language and Sound; Update stays on page 1, Pass/Fail and System Info
+  go to page 2. Menu files have a new key, `after = N`: an item goes after phoenix's own N-th item, and phoenix's
+  items behind it get their stock numbers back, so phoenix finds each one as before
+  ([NATIVE_UI_INTEGRATION.md](docs/NATIVE_UI_INTEGRATION.md#adding-an-item)).
+
+### Not done
+
+* **Kingst LA1010** (16 channels): it needs Kingst's own FX2 firmware and FPGA bitstream, which dsomod cannot ship,
+  and sigrok lists it as untested with its driver. Without an analyzer to test on, nothing was written; what it would
+  take is in [LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#not-done-yet).
+
+### Tested
+
+* On a PC: `make test-meas` (11163 checks: the statistics' digits and each column's uncertainty, among them 20000
+  random values checked to show the uncertainty's first digit last).
+* In the emulator (2026-12-19, screenshots): the package installed over 0.12.0 through Utility → Update, and its
+  `nograb.so` and `dsomod` were the built ones. Utility page 1 Language, Sound, Apps, System, Update and page 2
+  Pass/Fail, System Info, Calibrate, FrontPanel Selftest, Legal Information; each of phoenix's items still did its
+  own job (Update asked for the stick, Calibrate opened its prompt without starting, Sound switched, Language and
+  Pass/Fail opened their menus) and Apps and System opened dsomod's. The smoothing note stood above the boxes, above
+  Statistics and above the All Measure table. Statistics with a steady test signal: phoenix's text in every column;
+  with the frequency stepped between 999 and 1001 Hz: Avg `999.996Hz` (1774 values) and `1.00007KHz` (831 values),
+  Max `1.001KHz`, Cur `999Hz`.
+* On the scope: not yet.
+
 ## 0.12.1 (2026-12-18, pre-release)
 
 The faults found in the first hours of 0.12.0 on a real scope, a DSO2D15 with a 50 MHz signal on both channels, then

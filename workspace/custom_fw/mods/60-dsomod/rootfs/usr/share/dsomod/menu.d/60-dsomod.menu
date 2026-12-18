@@ -3,20 +3,24 @@
 # /etc/dsomod/menu.d/*.menu; NATIVE_MENU=0 in /etc/dsomod/dsomod.conf turns
 # all of them off.
 
-# dsomod's own side menus, on page 2 of Utility: Apps (instruments) and System
-# (the scope itself: network, clock, health). phoenix keeps running behind them;
-# the last item of each is phoenix's Return.
+# dsomod's own side menus, on page 1 of Utility after Language and Sound
+# ("after = 2": phoenix's own second item): Apps (instruments) and System (the
+# scope itself: network, clock, health). Update stays on page 1, Pass/Fail and
+# System Info go to page 2. phoenix keeps running behind them; the last item of each is
+# phoenix's Return.
 item
 menu = utility_menu.xml
 type = menu
 text = Apps
 open = apps
+after = 2
 
 item
 menu = utility_menu.xml
 type = menu
 text = System
 open = system
+after = 2
 
 # Utility > System: the items with "menu = system" from all files. The first
 # opens the dsomod menu (overclock, tools, network setup); the network's are in

@@ -34,6 +34,7 @@ struct ext_item {
     char state_file[96], state_key[32], state_default[24], state_nofile[24];
     char exec[256];
     char feature[24];              /* the experimental feature it belongs to, or "" */
+    int  after1;                   /* "after = N" + 1: after phoenix's own N-th item; 0: at the end */
     int  off;                      /* that feature is off */
     char src[48];                  /* config file, for the log */
 };
@@ -230,6 +231,11 @@ MD_FN void md_load_file(const char *path, const char *name, md_add_t add, md_log
         else if (!strcmp(k, "default")) md_copy(cur.state_default, sizeof cur.state_default, v);
         else if (!strcmp(k, "nofile")) md_copy(cur.state_nofile, sizeof cur.state_nofile, v);
         else if (!strcmp(k, "open")) md_copy(cur.open, sizeof cur.open, v);
+        else if (!strcmp(k, "after")) {        /* its place among phoenix's own items */
+            char *e; long n = strtol(v, &e, 10);
+            if (*v && !*e && n >= 0 && n < 64) cur.after1 = (int)n + 1;
+            else lg("%s:%d: after = a number 0 to 63, not %s", name, lineno, v);
+        }
         else if (!strcmp(k, "exec")) md_copy(cur.exec, sizeof cur.exec, v);
         else if (!strcmp(k, "feature")) { md_copy(cur.feature, sizeof cur.feature, v); cur.off |= !md_feature(v); }     /* several: all must be on */
         else if (!strcmp(k, "needs")) {        /* the item is not there at all without it */

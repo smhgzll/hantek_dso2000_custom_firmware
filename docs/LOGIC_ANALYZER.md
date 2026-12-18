@@ -572,3 +572,17 @@ glitches and slow edges are not in them.
   wave area and the web page have one).
 * A live connection for PulseView (sigrok has no network driver for this); the web page
   and the SDK save `.sr` files instead.
+* **Kingst LA1010 and the other Kingst analyzers** (asked for in an issue, 2026-12-18). Not
+  supported, and not started, for these reasons:
+  * They are not FX2 boards that run fx2lafw. Each needs Kingst's own FX2 firmware and an
+    FPGA bitstream at every plug-in. Neither is free to pass on: sigrok's `kingst-la2016`
+    driver takes them from Kingst's KingstVIS software with a script
+    (`sigrok-fwextract-kingst-la2016`), and dsomod could not ship them either. The user
+    would copy the extracted files to the USB stick.
+  * The commands after loading (sample rate, threshold voltage, start, read-out) are
+    Kingst's, not fx2lafw's: another driver beside the fx2lafw one in `la.c`.
+  * sigrok's own list (wiki page "Kingst LA Series") gives the LA1010 as untested with that
+    driver. Without an LA1010 to test on, an implementation here would be a guess.
+  What it would take: an LA1010 owner who runs sigrok's driver on a PC first (to know that
+  it works with that unit at all), then tests a dsomod build with it. Until then, the
+  16 channels of an LA1010 are read with PulseView or KingstVIS on a PC.

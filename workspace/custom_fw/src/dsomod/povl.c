@@ -190,6 +190,7 @@ static int slen(const char *t, int max)
 int pspec_top(void) HIDDEN;                      /* pspec.c: below the spectrum's header */
 const ovl_panel_t *pmeas_note(void) HIDDEN;      /* pmeas.c: a text box of nograb.so's own, or NULL */
 const ovl_panel_t *psmooth_note(void) HIDDEN;    /* psmooth.c: another one */
+int pmeas_panel(void) HIDDEN;                    /* pmeas.c: phoenix's measurements at the bottom, -1 not known */
 
 /* Where a text box goes: its corner, and from there down (a top corner) or
  * up (a bottom one) past the boxes that are already there, so two panels at
@@ -203,8 +204,12 @@ void povl_place(int corner, int w, int h, int bw, int bh, int *bx, int *by)
 {
     int low = corner == OVL_BL || corner == OVL_BR;
     int x = corner == OVL_TR || corner == OVL_BR ? w - bw - 6 : corner == OVL_TC ? (w - bw) / 2 : 6;
-    /* (the bottom corners stay above phoenix's row of measurements) */
-    int y0 = low ? h - bh - 30 : 6 + pspec_top(), y = y0;
+    /* (the bottom corners stay above phoenix's measurements: its row of
+     * boxes, Statistics or a channel's table, as high as they are) */
+    int panel = low ? pmeas_panel() : 0;
+    int y0 = low ? h - bh - (panel + 5 > 30 ? panel + 5 : 30) : 6 + pspec_top();
+    if (y0 < 6) y0 = 6 + pspec_top();                    /* a short plot: from the top */
+    int y = y0;
     for (int pass = 0, hit = 1; hit && pass < OVL_PANELS; pass++) {
         hit = 0;
         for (int i = 0; i < g_nput; i++) {

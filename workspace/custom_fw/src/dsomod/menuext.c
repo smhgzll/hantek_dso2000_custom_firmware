@@ -124,6 +124,9 @@ static int g_debug;                    /* NATIVE_MENU_DEBUG=1: log every menu bu
 
 /* the items of the menu file being built right now */
 static int g_in_build, g_pend[MAX_ITEMS], g_npend;
+/* the items of that file in their order: -1 one of phoenix's, k: g_pend[k] */
+#define MAX_PLAN 128
+static int g_plan[MAX_PLAN], g_nplan, g_moved;    /* g_moved: one of dsomod's stands before one of phoenix's */
 /* items of built menus: pointer -> g_items index; seen = the choice a choice
  * item's state file gave when it was last read (-1: none) */
 static struct { void *menu, *item; int idx, seen; } g_live[MAX_ITEMS * 2];
@@ -389,15 +392,59 @@ static int read_all(const char *path, char **out, size_t *len)
     return 0;
 }
 
-/* writes the menu file with this menu's items appended; 0 = use *dst.
- * A host is not merged: it becomes an own menu, written from scratch. */
+/* where phoenix's own items start in a menu file: <item tags outside
+ * comments, in file order; how many there are */
+static int stock_items(const char *src, const char *end, const char **at, int max)
+{
+    int n = 0;
+    for (const char *p = src; p < end; p++) {
+        if (!strncmp(p, "<!--", 4)) {
+            const char *e = strstr(p + 4, "-->");
+            if (!e || e >= end) break;
+            p = e + 2;
+            continue;
+        }
+        if (!strncmp(p, "<item", 5) && p[5] && strchr(" \t\r\n/>", p[5])) {
+            if (n < max) at[n] = p;
+            n++;
+        }
+    }
+    return n;
+}
+
+static void write_item(FILE *f, int k)
+{
+    const struct ext_item *it = &g_items[g_pend[k]];
+    if (it->type == T_RETURN) {                /* as phoenix's own sub-menus end */
+        fprintf(f, "\t<item id=\"@+id/dsomod_ext%d\" icon=\"@drawable/return_button\" "
+                "text=\"@string/ret\" focus=\"true\" type=\"choose_button\"/>\n", g_pend[k]);
+    } else if (it->type == T_MENU) {           /* as phoenix's items that open a sub-menu */
+        fprintf(f, "\t<item id=\"@+id/dsomod_ext%d\" text=\"%s\" type=\"menu_button\"/>\n",
+                g_pend[k], it->text);
+    } else if (it->type == T_CHOOSE) {
+        fprintf(f, "\t<item id=\"@+id/dsomod_ext%d\" text=\"%s\" type=\"choose_button\">\n",
+                g_pend[k], it->text);
+        for (int u = 0; u < it->nunits; u++)
+            fprintf(f, "\t\t<unit text=\"%s\"/>\n", it->units[u]);
+        fprintf(f, "\t</item>\n");
+    } else {
+        fprintf(f, "\t<item id=\"@+id/dsomod_ext%d\" text=\"%s\" type=\"button\"/>\n",
+                g_pend[k], it->text);
+    }
+}
+
+/* writes the menu file with this menu's items added; 0 = use *dst.
+ * An item goes after phoenix's own N-th item with "after = N", otherwise at
+ * the end; g_plan says where each one went (bind_items gives phoenix's
+ * items their numbers back). A host is not merged: it becomes an own menu,
+ * written from scratch. */
 static int merge_menu(const char *path, char *dst, size_t dstn)
 {
     if (!strstr(path, "res/menu/")) return -1;
     const char *name = base_name(path);
     int m = !strcmp(name, HOSTS[0]) ? g_host_menu[0] : !strcmp(name, HOSTS[1]) ? g_host_menu[1] : -1, host = m >= 0;
     const struct ext_item *own = host ? &g_items[g_own[m].opener] : NULL;
-    g_npend = 0;
+    g_npend = 0; g_nplan = 0; g_moved = 0;
     for (int i = 0; i < g_nitems; i++) {
         if (strcmp(g_items[i].menu, host ? own->open : name)) continue;
         if (g_items[i].type == T_MENU && !apps_ready()) continue;
@@ -406,10 +453,17 @@ static int merge_menu(const char *path, char *dst, size_t dstn)
     if (!g_npend) return -1;
 
     char *src = NULL, *end = NULL; size_t len;
+    const char *at[64];
+    int nstock = 0;
     if (!host) {
         if (read_all(path, &src, &len)) { g_npend = 0; return -1; }
         for (char *p = strstr(src, "</menu>"); p; p = strstr(p + 1, "</menu>")) end = p;
         if (!end) { mlog("%s: no </menu>, left stock", name); free(src); g_npend = 0; return -1; }
+        nstock = stock_items(src, end, at, 64);
+        if (nstock > 64 || nstock + g_npend > MAX_PLAN) {
+            mlog("%s: %d items, left stock", name, nstock);
+            free(src); g_npend = 0; return -1;
+        }
     }
 
     if (host) snprintf(dst, dstn, RUN_DIR "/%s_menu.xml", own->open);
@@ -419,25 +473,19 @@ static int merge_menu(const char *path, char *dst, size_t dstn)
     FILE *f = fopen(tmp, "we");
     if (!f) { free(src); g_npend = 0; return -1; }
     if (host) fprintf(f, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<menu text=\"%s\">\n", own->text);
-    else fwrite(src, 1, end - src, f);
-    for (int k = 0; k < g_npend; k++) {
-        const struct ext_item *it = &g_items[g_pend[k]];
-        if (it->type == T_RETURN) {            /* as phoenix's own sub-menus end */
-            fprintf(f, "\t<item id=\"@+id/dsomod_ext%d\" icon=\"@drawable/return_button\" "
-                    "text=\"@string/ret\" focus=\"true\" type=\"choose_button\"/>\n", g_pend[k]);
-        } else if (it->type == T_MENU) {       /* as phoenix's items that open a sub-menu */
-            fprintf(f, "\t<item id=\"@+id/dsomod_ext%d\" text=\"%s\" type=\"menu_button\"/>\n",
-                    g_pend[k], it->text);
-        } else if (it->type == T_CHOOSE) {
-            fprintf(f, "\t<item id=\"@+id/dsomod_ext%d\" text=\"%s\" type=\"choose_button\">\n",
-                    g_pend[k], it->text);
-            for (int u = 0; u < it->nunits; u++)
-                fprintf(f, "\t\t<unit text=\"%s\"/>\n", it->units[u]);
-            fprintf(f, "\t</item>\n");
-        } else {
-            fprintf(f, "\t<item id=\"@+id/dsomod_ext%d\" text=\"%s\" type=\"button\"/>\n",
-                    g_pend[k], it->text);
+    const char *p = src;
+    for (int i = 0; i <= nstock; i++) {        /* before phoenix's item i (at the end: i = nstock) */
+        const char *stop = i < nstock ? at[i] : end;
+        if (p) fwrite(p, 1, (size_t)(stop - p), f);
+        p = stop;
+        for (int k = 0; k < g_npend; k++) {
+            int a = g_items[g_pend[k]].after1 - 1;           /* -1: at the end */
+            if ((a < 0 || a > nstock ? nstock : a) != i) continue;
+            write_item(f, k);
+            g_plan[g_nplan++] = k;
+            g_moved |= i < nstock;
         }
+        if (i < nstock) g_plan[g_nplan++] = -1;
     }
     fputs(host ? "</menu>\n" : end, f);
     free(src);
@@ -478,40 +526,66 @@ static void forget_menu(void *menu)
     g_nlive = j;
 }
 
+static const char *want_text(const struct ext_item *it)
+{
+    return it->type == T_RETURN ? ret_text() : it->text;
+}
+
+/* The builder numbered the items in file order. phoenix's get the numbers
+ * they have in the stock file again (one behind items of dsomod's has
+ * moved up by them), dsomod's get EXT_ID + n. Each of dsomod's must be
+ * where g_plan says, with its text; if not, nothing of dsomod's works in
+ * this menu and phoenix's are told apart from them by the texts. */
 static void bind_items(void *menu)
 {
-    /* highest item number: ours are the last g_npend */
     int maxid = 0, miss = 0;
     for (int id = 1; id < 512 && miss < 32; id++) {
         if (A.item_by_id(menu, id)) { maxid = id; miss = 0; } else miss++;
     }
-    int first = maxid - g_npend + 1;
-    if (g_debug) mlog("  %d items, dsomod's from %d", maxid, first);
-    if (first < 1) { mlog("menu numbering not as expected: items inactive"); return; }
-    void *items[MAX_ITEMS];
-    for (int k = 0; k < g_npend; k++) {
-        const struct ext_item *it = &g_items[g_pend[k]];
-        items[k] = A.item_by_id(menu, first + k);
-        const char *t = items[k] ? A.item_text(items[k]) : NULL;
-        const char *want = it->type == T_RETURN ? ret_text() : it->text;
+    if (g_debug) mlog("  %d items, %d of dsomod's", maxid, g_npend);
+    void *all[MAX_PLAN];
+    int n = maxid < MAX_PLAN ? maxid : MAX_PLAN, ok = maxid == g_nplan;
+    for (int id = 1; id <= n; id++) all[id - 1] = A.item_by_id(menu, id);
+    for (int i = 0; ok && i < g_nplan; i++) {
+        if (!all[i]) { ok = 0; break; }
+        if (g_plan[i] < 0) continue;
+        const struct ext_item *it = &g_items[g_pend[g_plan[i]]];
+        const char *t = A.item_text(all[i]), *want = want_text(it);
         if (!t || !want || strcmp(t, want)) {
-            mlog("%s: item %d is \"%s\", expected \"%s\": items inactive",
-                 it->menu, first + k, t ? t : "?", it->text);
-            return;
+            mlog("%s: item %d is \"%s\", expected \"%s\": items inactive", it->menu, i + 1, t ? t : "?", it->text);
+            ok = 0;
         }
     }
-    for (int k = 0; k < g_npend && g_nlive < (int)(sizeof g_live / sizeof *g_live); k++) {
-        const struct ext_item *it = &g_items[g_pend[k]];
+    if (!ok) {
+        if (maxid != g_nplan) mlog("menu numbering not as expected (%d items, %d planned): items inactive", maxid, g_nplan);
+        if (!g_moved) return;                  /* phoenix's are first: their numbers are right */
+        int stock = 0, k = 0;                  /* by the texts, in order */
+        for (int i = 0; i < n; i++) {
+            if (!all[i]) continue;
+            const char *t = A.item_text(all[i]);
+            while (k < g_nplan && g_plan[k] < 0) k++;
+            const char *want = k < g_nplan ? want_text(&g_items[g_pend[g_plan[k]]]) : NULL;
+            if (t && want && !strcmp(t, want)) { A.set_id(all[i], EXT_ID + g_pend[g_plan[k]]); k++; }
+            else A.set_id(all[i], ++stock);
+        }
+        return;
+    }
+    for (int i = 0, stock = 0; i < g_nplan; i++)
+        if (g_plan[i] < 0) A.set_id(all[i], ++stock);
+    for (int i = 0; i < g_nplan && g_nlive < (int)(sizeof g_live / sizeof *g_live); i++) {
+        if (g_plan[i] < 0) continue;
+        int idx = g_pend[g_plan[i]];
+        const struct ext_item *it = &g_items[idx];
         int u = -1;
         if (it->type == T_CHOOSE) {
             u = md_unit(it);
-            if (u >= 0) A.set_focus(items[k], u);
+            if (u >= 0) A.set_focus(all[i], u);
             if (g_debug && u >= 0) mlog("  %s = %s", it->text, it->units[u]);
         }
-        A.set_id(items[k], EXT_ID + g_pend[k]);
+        A.set_id(all[i], EXT_ID + idx);
         g_live[g_nlive].menu = menu;
-        g_live[g_nlive].item = items[k];
-        g_live[g_nlive].idx = g_pend[k];
+        g_live[g_nlive].item = all[i];
+        g_live[g_nlive].idx = idx;
         g_live[g_nlive].seen = u;
         g_nlive++;
     }
@@ -521,11 +595,11 @@ int anolis_menu_builder_build_with_rootpath(void *builder, int resid, void *menu
 {
     if (!LOOKUP(build, "anolis_menu_builder_build_with_rootpath")) return -1;
     if (menu) forget_menu(menu);               /* it was reset: old items are gone */
-    g_in_build = 1; g_npend = 0;
+    g_in_build = 1; g_npend = 0; g_nplan = 0;
     int r = A.build(builder, resid, menu, root);
     g_in_build = 0;
     if (g_npend && r == 0 && menu) bind_items(menu);
-    g_npend = 0;
+    g_npend = 0; g_nplan = 0;
     return r;
 }
 

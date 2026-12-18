@@ -167,7 +167,7 @@ Some of these phoenix already has. dsomod adds only what is missing.
 |---|---|
 | Overlay (needed by several items) | done: text and graphs in phoenix's wave area ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-overlay-povlc)) |
 | Data logger | done: Measure → Logger, CSV on the USB stick ([LOGGER.md](LOGGER.md)) |
-| Measurement statistics | phoenix has it: Measure → Statistics (Cur, Avg, Max, Min, Rmse of the first measurement); nothing added |
+| Measurement statistics | phoenix has it: Measure → Statistics (Cur, Avg, Max, Min, Rmse); 0.12.2: as many digits as the values' spread holds ([MEASUREMENTS.md](MEASUREMENTS.md#statistics-the-digits-the-values-hold)) |
 | Pass/fail | phoenix has it: Utility → Pass/Fail; nothing added |
 | Math/FFT | phoenix has + − × ÷ and FFT (6 windows, Vrms or dB). Added: Math → Harmonics, THD, THD+N and the harmonics 2–10 in a box in the wave area ([HARMONICS.md](HARMONICS.md)) |
 | Acquire additions | phoenix has Normal, Average, Peak, High resolution, 4K–8M points; nothing planned yet |

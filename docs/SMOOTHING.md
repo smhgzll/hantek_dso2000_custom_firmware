@@ -11,7 +11,9 @@ noise and the spikes out of one channel's trace.
 
 While one of them is on, the bottom left corner of the wave area says so, with the
 bandwidth that is left: `CH1 Low-pass 3: up to 29 MHz`. A smoothed trace should not be
-taken for the bare signal.
+taken for the bare signal. The note stands above phoenix's measurements, as high as they
+are: the row of boxes, **Statistics** or one channel's table (**All Measure**). Until
+0.12.1 it covered the lower rows of the table and of the statistics.
 
 Status: the arithmetic is tested on a PC (`make test-smooth`). In the emulator, with about 2
 codes of noise on a 1 kHz sine of 3 V: PKPK read 3.52 V as captured, 3.08 V with Low-pass 3

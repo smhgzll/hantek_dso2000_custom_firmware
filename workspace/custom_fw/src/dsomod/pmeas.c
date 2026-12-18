@@ -1076,6 +1076,82 @@ static int jump(uint32_t at, void *to)
     return 0;
 }
 
+/* ---- Measure → Statistics with the digits its numbers hold.
+ * phoenix writes every column with two decimals at most and drops the zeros
+ * at the end (format_value_by_unit_kind(kind, -, v, text, 2, 1)): 10.0 kHz
+ * is "10KHz" whether the values agree to a hertz or to a kilohertz. Here a
+ * column goes on down to the spread of its own number (mexact.h
+ * mx_stat_u2, mx_stat_decimals), and never shows less than phoenix:
+ *   Cur, Max, Min   one value: Rmse, or half of Max - Min when more
+ *   Avg             the mean of Count values: Rmse / sqrt(Count)
+ *   Rmse            itself, to about Rmse / sqrt(2 Count)
+ * At most 6 significant digits for times and frequencies (the crystal's), 4
+ * for volts and percents: the 8-bit ADC's codes, averaged; the gain is good
+ * to a few percent, so the 4th digit says how steady, not how right. With
+ * no spread (the same value every time) or fewer than 2 values it is
+ * phoenix's text. The drawing (0x66a20) asks meas_stats_get(box, column) and hands
+ * the number to meas_format_stat_value(item, number, text) at once: both
+ * jump here, the first only to say which box and column the number is. */
+#define S_GET   0x517bcu               /* double meas_stats_get(int box, int column) */
+#define S_FMT   0x54544u               /* void meas_format_stat_value(unsigned item, double, char *) */
+#define S_KIND  0xca290u               /* int8 for each item: 1 time, 2 frequency, 3 volts, 5 percent */
+#define S_UNIT  0x42ef4u               /* format_value_by_unit_kind(kind, -, double, char *, decimals, flags) */
+static const struct { uint32_t at, n, fnv; } SFN[] = {
+    { S_GET, 116, 0xc3b3c40c }, { S_FMT, 80, 0x59542b99 }, { S_KIND, 32, 0xe5ca058c },
+};
+static volatile int g_sbox = -1, g_scol = -1;
+static volatile uint64_t g_sbits;
+
+static double stats_get(int box, int col)
+{
+    static const unsigned char AT[6] = { 0x10, 0x28, 0x18, 0x20, 0x30, 0x38 };
+    double v = 0;
+    if (box >= 0 && box < 4 && col >= 0 && col < 6) {
+        const char *b = (const char *)(uintptr_t)(D_PLACES + 64u * (unsigned)box);
+        if (col == 5) { uint64_t n; memcpy(&n, b + AT[col], 8); v = (double)n; }
+        else memcpy(&v, b + AT[col], 8);
+    }
+    uint64_t bits;
+    memcpy(&bits, &v, 8);
+    g_sbox = box; g_scol = col; g_sbits = bits;
+    return v;
+}
+
+static void stats_format(unsigned item, double v, char *text)
+{
+    int kind = item < 32 ? *(const volatile int8_t *)(uintptr_t)(S_KIND + item) : 0, d = 0;
+    int box = g_sbox, col = g_scol;
+    uint64_t bits;
+    memcpy(&bits, &v, 8);
+    if (box >= 0 && box < 4 && col >= 0 && col < 5 && bits == g_sbits) {
+        const char *b = (const char *)(uintptr_t)(D_PLACES + 64u * (unsigned)box);
+        double avg, max, min, rmse;
+        uint64_t n;
+        memcpy(&avg, b + 0x28, 8);
+        memcpy(&max, b + 0x18, 8);
+        memcpy(&min, b + 0x20, 8);
+        memcpy(&rmse, b + 0x30, 8);
+        memcpy(&n, b + 0x38, 8);
+        d = mx_stat_decimals(v, mx_stat_u2(col, avg, max, min, rmse, (double)n), kind == 1 || kind == 2 ? 6 : 4);
+    }
+    g_sbox = -1;
+    ((void (*)(int, int, double, char *, int, int))S_UNIT)(kind, 2, v, text, d ? d : 2, d ? 0 : 1);
+}
+
+static void stats_start(void)
+{
+    for (unsigned i = 0; i < sizeof SFN / sizeof SFN[0]; i++)
+        if (fnv1a(SFN[i].at, SFN[i].n) != SFN[i].fnv) {
+            phook_report_at("stat_digits", "stock", "the function at ", SFN[i].at, " differs: phoenix's two decimals");
+            return;
+        }
+    if (jump(S_FMT, (void *)stats_format) || jump(S_GET, (void *)stats_get)) {
+        phook_report("stat_digits", "stock", "no write access to the code pages");
+        return;
+    }
+    phook_report("stat_digits", "on", "Measure > Statistics: the digits the values' spread holds");
+}
+
 static void note_start(void)
 {
     for (unsigned i = 0; i < sizeof NOTE / sizeof NOTE[0]; i++)
@@ -1100,6 +1176,21 @@ static void note_start(void)
 #define M_SRC   0x98ce98u              /* int: the table's channel */
 #define M_BOXES 0x98ced0u              /* int count, then {int ch, int item} each, 4 at most */
 #define M_MASK  0x98d060u              /* uint64 for each channel: the items worked out */
+
+/* how high phoenix's measurements stand at the bottom of the wave area, as
+ * dso_wave_plot_draw_measurements (0x66a20) places them: a row of boxes 25,
+ * Statistics 30 for each box and the heading, one channel's table 200;
+ * -1: not known (another phoenix). For povl.c's notes at the bottom */
+HIDDEN int pmeas_panel(void);
+HIDDEN int pmeas_panel(void)
+{
+    if (g_boxes_ok <= 0) return -1;
+    if (!*(volatile int *)M_ON) return 0;
+    if (*(volatile int *)M_ALL) return 200;
+    int n = *(volatile int *)M_BOXES;
+    if (n < 0 || n > 4) n = 0;
+    return *(volatile int *)D_STATS ? (n + 1) * 30 : 25;
+}
 HIDDEN void menuext_say(const char *msg);
 
 /* The counters need two things that phoenix gives them only now and then
@@ -1204,6 +1295,7 @@ HIDDEN void pmeas_start(void)
     if (started) return;
     started = 1;
     note_start();
+    stats_start();
     for (unsigned i = 0; i < sizeof FN / sizeof FN[0]; i++)
         if (fnv1a(FN[i].at, FN[i].n) != FN[i].fnv) {
             phook_report_at("meas_exact", "stock", "the function at ", FN[i].at, " differs: phoenix's own time measurements");

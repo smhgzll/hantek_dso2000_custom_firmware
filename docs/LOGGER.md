@@ -132,5 +132,7 @@ same. That costs a little time per frame while the logger runs.
 
 phoenix has its own statistics: **Measure → Statistics** `ON` shows Cur, Avg, Max, Min
 and Rmse of the first measurement in the list. (In the emulator, turning it on also turned
-All Measure off.) dsomod does not add a second statistics display. The logger's file
+All Measure off.) dsomod does not add a second statistics display; since 0.12.2 phoenix's
+shows as many digits as the values' spread holds
+([MEASUREMENTS.md](MEASUREMENTS.md#statistics-the-digits-the-values-hold)). The logger's file
 holds every value, to compute statistics of any measurement on a PC.

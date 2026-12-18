@@ -390,6 +390,57 @@ the spectrum of the record has its line at 300.00 MHz; with two on it is folded 
 * A signal that is gone from the trace is gone for the measurements too: see the note in the
   corner ([SMOOTHING.md](SMOOTHING.md#a-filter-that-takes-the-signal-away)).
 
+## Statistics: the digits the values hold
+
+**Measure → Statistics** shows Cur, Avg, Max, Min, Rmse and Count of each box. phoenix
+writes every number with two decimals at most and drops the zeros at the end, in the unit
+it picks (the steps of 1000 that put the number between 1 and 1000). A steady 10 kHz is
+`10KHz` in every column, whether the values agree to a hertz or to a kilohertz, and the
+mean of a thousand values has no more digits than one value.
+
+Since 0.12.2 each number goes on down to its own uncertainty, worked out from the values'
+spread that phoenix keeps for the box anyway (Rmse, Max and Min):
+
+| Column | Uncertainty |
+|---|---|
+| Cur, Max, Min | one value: Rmse, or half of Max − Min when that is larger |
+| Avg | the mean of Count values: Rmse / √Count |
+| Rmse | itself, to about Rmse / √(2 Count) |
+
+Half the range is there for values that come in steps, like the counter's 1 Hz: values that
+jump between 999 and 1001 Hz have an Rmse below 1 Hz, but a single one is only good to 1 Hz.
+
+The last digit shown is the place of the uncertainty's first digit. A column never shows
+fewer digits than phoenix: where the uncertainty is 0.01 of the unit or more, or there is no
+spread (the same value every time), or there is one value, the text is phoenix's own. An
+Rmse or a range below a billionth of the value counts as no spread: phoenix's running sums
+leave a rounding rest like that in Rmse when every value is the same. At most 6
+significant digits for times and frequencies (they come from the crystal's clock), and 4 for
+volts and percents: they come from the 8-bit ADC's codes, averaged, and the gain is good to
+a few percent (Hantek's specification), so the 4th digit says how steady a voltage is, not
+how right. The same rule holds for every item and every unit; nothing is tuned per
+frequency.
+
+Example (computed on a PC, `make test-meas`): 10 kHz from the counter, steady to ±0.3 Hz,
+is `10.0000KHz` in Cur; 10 kHz that wanders by ±30 Hz is `10KHz` in Cur, and after 10000
+values Avg is `10.0000KHz` (±0.3 Hz). 3.22 V ± 20 mV stays `3.22V` in Cur and becomes
+`3.220V` in Avg after 10000 values.
+
+In the emulator (2026-12-19, CH2's 1 kHz test square, Freq and PK-Pk boxes): with a
+steady signal every column is phoenix's text in both rows (`2.96V`, `1KHz`, Rmse `0uV` and
+`0.00Hz`). With the frequency stepped between 999, 1000 and 1001 Hz for 18 seconds (1774
+values, Rmse 0.39 Hz), Freq read Cur `999Hz`, Avg `999.996Hz`, Max `1.001KHz`, Min
+`999Hz`, Rmse `392.14mHz` (phoenix's: its uncertainty is 7 mHz); with two decimals, phoenix's own
+text for Max would be `1KHz`. Not yet seen on a scope.
+
+How: phoenix's drawing of the measurements (0x66a20) asks `meas_stats_get(box, column)`
+(0x517bc) for each number and hands it at once to `meas_format_stat_value(item, number,
+text)` (0x54544). Both jump to `pmeas.c` (FNV-1a of each checked first, with the table of
+units at 0xca290): the first remembers which box and column the number is, the second works
+out the decimals (`mx_stat_u2` and `mx_stat_decimals` in `mexact.h`) and writes the text with phoenix's own
+`format_value_by_unit_kind` (0x42ef4), so units and spelling stay phoenix's. `dsomod
+report` shows `stat_digits on`.
+
 ## Against phoenix without dsomod
 
 To see that dsomod's changes did not move any measurement, the same start-up setup was measured by

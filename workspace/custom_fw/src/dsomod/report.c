@@ -54,6 +54,7 @@ static const struct { const char *name, *when, *what; } HOOKS[] = {
     { "meas_exact", "first frame", "FNV-1a of phoenix's crossing finder and its 8 time measurements (pmeas.c)" },
     { "alias_note", "first frame", "FNV-1a of phoenix's 3 functions for a frame, the counter and the memory depth (pmeas.c)" },
     { "smooth",     "first frame", "the same 3 functions as alias_note; settings: /etc/dsomod/smooth.conf (psmooth.c)" },
+    { "stat_digits", "first frame", "FNV-1a of phoenix's statistics getter and value text, and of its table of units (pmeas.c)" },
     { "place",      "first frame", "FNV-1a of phoenix's level finder and its average, libanolis's table of weights (palign.c)" },
     { "pace",       "first frame", "the code around phoenix's two waits, FNV-1a of its frame queue's put (ppace.c)" },
     { "refresh",    "first frame", "code words of phoenix's refresh and of libanolis's task functions (ppace.c keep_start)" },

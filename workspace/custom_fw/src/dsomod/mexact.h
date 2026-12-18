@@ -544,6 +544,50 @@ static inline int mx_count_vs_frame(double f, int r, double t, double points)
     return e >= r - 1 && e <= r + 1 ? 0 : -1;
 }
 
+/* How many decimals a statistic of Measure → Statistics is worth, in the
+ * unit phoenix writes it in (the steps of 1000 that put it between 1 and
+ * 1000: 10 kHz is 10.000 KHz, 2.5 us is 2.500 us). v is the value, u2 the
+ * square of its uncertainty (the shape of the values' spread, so no root is
+ * needed: Rmse² for one value, Rmse² / Count for their mean). The decimals
+ * go down to the place of the uncertainty's first digit, and stop where
+ * the value has sig significant digits. 0: nothing beyond phoenix's own two
+ * (an uncertainty of 0.01 of the unit or more, no spread, no value). */
+static inline int mx_stat_decimals(double v, double u2, int sig)
+{
+    double a = v < 0 ? -v : v;
+    if (!(a > 0) || !(u2 > 0) || a > 1e30 || u2 > 1e60 || sig < 1) return 0;
+    double k = 1;
+    while (a / k >= 1000) k *= 1000;
+    while (a / k < 1 && k > 1e-15) k /= 1000;
+    double s = a / k, t = u2 / (k * k);                   /* the value and u² in that unit */
+    int ints = s >= 100 ? 3 : s >= 10 ? 2 : 1, d = 0;
+    while (t < 0.999999 && d < 12) { t *= 100; d++; }     /* u's first digit: decimal place d */
+    if (d > sig - ints) d = sig - ints;
+    return d > 2 ? d : 0;
+}
+
+/* The square of the uncertainty of a column of Measure → Statistics, from
+ * what phoenix keeps for the box: the mean, the largest and smallest value,
+ * Rmse and Count. col: 0 Cur, 1 Avg, 2 Max, 3 Min, 4 Rmse.
+ *   one value (Cur, Max, Min): Rmse, or half the range of the values when
+ *     that is more (readings in steps, as a counter's hertz or the ADC's
+ *     codes, that jump now and then: Rmse alone would be smaller than a step)
+ *   the mean (Avg): Rmse² / Count; Rmse itself: Rmse² / (2 Count)
+ * 0: no spread (the same value every time, or a spread below 1e-9 of the
+ * values: the rounding of phoenix's sums), or fewer than 2 values. */
+static inline double mx_stat_u2(int col, double avg, double max, double min, double rmse, double n)
+{
+    double ref = avg < 0 ? -avg : avg, half = (max - min) / 2;
+    if (max > ref) ref = max;
+    if (-min > ref) ref = -min;
+    if (!(n >= 2) || !(ref > 0) || !(rmse >= 0) || !(half >= 0)) return 0;
+    if (rmse <= 1e-9 * ref) rmse = 0;
+    if (half <= 1e-9 * ref) half = 0;
+    if (col == 1 || col == 4) return rmse * rmse / (col == 1 ? n : 2 * n);
+    double u = rmse > half ? rmse : half;
+    return u * u;
+}
+
 static inline double mx_root(double v)
 {
     if (!(v > 0)) return 0;

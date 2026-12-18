@@ -20,7 +20,7 @@ Last updated on 2026-12-17, for 0.12.1.
 | Feature | Where in the UI | Emulator | Real scope | Package |
 |---|---|---|---|---|
 | dsomod items in phoenix menus (`menu.d`) | phoenix side menus | yes (Utility) | not yet | 60-dsomod |
-| Utility → `Apps` (instruments), `System` (the scope itself) and Apps → `Spectrum`: side menus of dsomod's own, with phoenix's Return ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#the-apps-spectrum-and-system-menus)) | Utility, page 2 | yes | not yet | 60-dsomod |
+| Utility → `Apps` (instruments), `System` (the scope itself) and Apps → `Spectrum`: side menus of dsomod's own, with phoenix's Return ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#the-apps-spectrum-and-system-menus)) | Utility, page 1 (page 2 until 0.12.1) | yes | not yet | 60-dsomod |
 | `dsomod Menu` (open the dsomod menu) | Utility → System | yes | not yet | 60-dsomod |
 | `USB Devices` (one-line list, USB error count) | Utility → System | yes | not yet | 60-dsomod |
 | `Flash Health` (NAND bad blocks, ECC errors, erase counts) | Utility → System | yes (the emulated NAND has no errors) | not yet | 60-dsomod |

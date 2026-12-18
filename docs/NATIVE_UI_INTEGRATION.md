@@ -36,8 +36,8 @@ there yet, or that only shows "not implemented", is not allowed.
 
 | Menu | Item | Kind | What it does | Comes with |
 |---|---|---|---|---|
-| Utility (page 2) | `Apps` | menu | opens the [Apps menu](#the-apps-spectrum-and-system-menus): Spectrum, Logic Analyzer, Bode Plot, Harmonics, Curve Tracer, Segments, Logger, Log Every, Quick Save; phoenix keeps running | 60-dsomod |
-| Utility (page 2) | `System` | menu | opens the [System menu](#the-apps-spectrum-and-system-menus): the items below, the scope itself rather than its measurements | 60-dsomod |
+| Utility (page 1, after Sound) | `Apps` | menu | opens the [Apps menu](#the-apps-spectrum-and-system-menus): Spectrum, Logic Analyzer, Bode Plot, Harmonics, Curve Tracer, Segments, Logger, Log Every, Quick Save; phoenix keeps running | 60-dsomod |
+| Utility (page 1, after Apps) | `System` | menu | opens the [System menu](#the-apps-spectrum-and-system-menus): the items below, the scope itself rather than its measurements | 60-dsomod |
 | Utility → System | `dsomod Menu` | button | opens the dsomod menu (phoenix stops, and starts again when the menu is left; a reboot only after a change that needs one, `EXIT_ACTION` in `dsomod.conf`) | 60-dsomod |
 | Utility → System | `Network` | choice Off/On | turns the network service off or on (`dsomod-net disable/enable`) | 70-network |
 | Utility → System | `Web Server` | choice Off/On | turns only the web server off or on (`dsomod-net web 0/1`): the page and SCPI over the network. WiFi and SSH stay (0.11.0) | 70-network |
@@ -76,7 +76,9 @@ there yet, or that only shows "not implemented", is not allowed.
 | Display (page 2) | `Effects` | choice Balanced/Fast/Quality | how much drawing time the trace effects may take ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) | 60-dsomod |
 | Display (page 3) | `Refresh` | choice Smooth/Economy/Stock | how often phoenix captures and draws, at even intervals ([PERFORMANCE.md](PERFORMANCE.md#even-frames)) | 60-dsomod |
 
-phoenix's own eight Utility items keep their places; Apps and System fill page 2, so
+Since 0.12.2 Apps and System stand on Utility's page 1, after Language and Sound
+(`after = 2`): page 1 is Language, Sound, Apps, System, Update; page 2 is Pass/Fail, System
+Info, Calibrate, Front Panel Self Test and Legal Info. Until 0.12.1 they filled page 2.
 Utility has two pages whatever is installed. Save/Recall has two
 items of its own (Save, Recall); Quick Save is the third. phoenix's Decode menu has one
 menu file per decode type (`trig_decode_uart_menu.xml`, `_lin_`, `_can_`, `_spi_`,
@@ -117,7 +119,8 @@ to a menu that is not in this table.
 
 ## The Apps, Spectrum and System menus
 
-Utility's page 2 ends with **Apps** (instruments) and **System** (the scope itself). Each
+Utility's page 1 has **Apps** (instruments) and **System** (the scope itself), after
+Language and Sound. Each
 opens a side menu of dsomod's own, and Apps → **Spectrum** opens one more. They look and
 work like phoenix's sub-menus (Pass/Fail, Calibrate): F1 to F5 press the items, F6 turns the
 page, the theme draws them like any other menu, and phoenix keeps running behind them. The
@@ -252,12 +255,18 @@ name in an `LD_PRELOAD` library (`nograb.so`) runs in between.
 
 * **`util_xml_parser_create`**: while a menu is being built, a menu file that has dsomod
   items is read and written to `/tmp/dsomod-menuext/<name>.xml` with the items added just
-  before the last `</menu>`. The parser then reads that copy. phoenix's items keep their
-  numbers, and the dsomod items get the numbers after them. The file on flash is never
-  changed.
+  before the last `</menu>`, or, with `after = N`, just before phoenix's own item N + 1
+  (counted in file order, items inside `<!-- -->` comments left out). The parser then reads
+  that copy. The file on flash is never changed.
 * **`anolis_menu_builder_build_with_rootpath`**: after the build, it looks for the added
-  items by number. It checks that each one has the text it should have, sets the shown
-  choice of choice items from their state file, and then renumbers them to `0x6d00 + n`.
+  items by number, where the copy put them. It checks that each one has the text it should
+  have, sets the shown choice of choice items from their state file, and then renumbers
+  them to `0x6d00 + n`. phoenix's items behind an item placed with `after` were numbered
+  one up for each such item; they get their stock numbers back (`anolis_menu_item_set_id`),
+  so phoenix's callback and its lookups find each one under the number it knows. If an
+  added item is not where the copy put it, no dsomod item of that menu works, and phoenix's
+  items are numbered again by their texts: every item that is not one of dsomod's gets the
+  next stock number.
   All phoenix screens share one side menu object, and phoenix looks items up by number
   (`anolis_menu_get_item_by_id`, for example to grey one out). With the high numbers such a
   lookup finds nothing, just as in the stock menu.
@@ -283,7 +292,8 @@ Items come from `*.menu` files:
 * `/etc/dsomod/menu.d/`: local additions on the scope.
 
 Files are read in name order, first from the first folder and then from the second. Items
-appear in that order after phoenix's own items. The files are read once, when phoenix
+appear in that order after phoenix's own items, or with `after = N` after phoenix's N-th
+item (several with the same N in load order). The files are read once, when phoenix
 starts. Run `dsomod phoenix-restart` after changing them.
 
 ```text
@@ -300,6 +310,7 @@ nofile = 0                          # choose: optional, the value when the whole
 exec   = /usr/bin/dsomod native network {}   # absolute path; {} = the chosen value
 feature = NAME                      # optional: only while the optional feature NAME is on
 needs  = generator                  # optional: not on the C models (no signal generator)
+after  = 2                          # optional, phoenix's menus: after phoenix's own 2nd item (0: first); default: at the end
 ```
 
 An item that is incomplete or invalid is skipped, and the reason is written to the log.
