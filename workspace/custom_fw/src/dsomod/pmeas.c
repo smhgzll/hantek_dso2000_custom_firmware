@@ -531,6 +531,9 @@ static int g_two_on;
 HIDDEN int pmeas_has_two(void) { return g_two_on; }    /* for pcover.c, which would put its jump here */
 HIDDEN int pcover_idle(void);
 
+HIDDEN int palign_moved(int ch, double *points);    /* palign.c: the independent trigger's move of this frame */
+HIDDEN void palign_frame(const char *frame);
+
 static void two(int a, int b, uint64_t mask, double rate, char *ma, char *mb)
 {
     static const struct { uint8_t item, from, to, last; } D[] = {        /* 1: up, 0: down */
@@ -542,6 +545,10 @@ static void two(int a, int b, uint64_t mask, double rate, char *ma, char *mb)
     if (!*(volatile int *)(D_COUNT + 24u * (unsigned)a) || !*(volatile int *)(D_COUNT + 24u * (unsigned)b)) return;
     uint32_t want = ((uint32_t)mask | *(volatile uint32_t *)(D_MASK + 8u * (unsigned)b)) & 0xfc600000u;
     if (!want || !(rate > 0)) return;
+    /* the independent trigger drew a channel from another place: the delay is put right by that,
+     * in points; with Average the time between the two is not known (docs/TRIGGER_ENGINE.md) */
+    double pa, pb;
+    if (!palign_moved(a, &pa) || !palign_moved(b, &pb)) return;
     for (int i = 0; i < 2; i++) {
         int ch = i ? b : a;
         mx_scan(g_wave[ch].s, (int)g_wave[ch].n, g_wave[ch].level, &m[i]);
@@ -557,6 +564,7 @@ static void two(int a, int b, uint64_t mask, double rate, char *ma, char *mb)
                 if (!f->n[D[k].from] || !g->n[D[k].to]) continue;
                 v = (g->end[D[k].to] - f->at[D[k].from]) / 256.0;
             } else if (!mx_delay(f, D[k].from, g, D[k].to, &v)) continue;
+            v += i ? pa - pb : pb - pa;
             v /= rate;
             memcpy(to + 8 * D[k].item, &v, 8);
             *(uint32_t *)(to + 0x100) |= 1u << D[k].item;
@@ -870,6 +878,7 @@ static void count(char *p)
  * them as they were captured, then the smoothing has its turn */
 static char *frame(char *p)
 {
+    palign_frame(p - 0x328);
     count(p);
     psmooth_frame(p - 0x328, g_rate, g_points, g_sum);
     return pmeas_frame_rest(p);

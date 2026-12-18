@@ -77,6 +77,24 @@ default = normal
 exec = /usr/bin/dsomod trig sens {}
 
 
+# Trigger > Edge > Align: Hardware draws both channels as the trigger
+# captured them (phoenix's way). Independent draws the channel that is not
+# the source from its own edge (its level, the slope, next to the trigger),
+# so that two signals that are not in step both stand still; the time
+# between the channels on the screen is then not real. Its samples and the
+# delays between the channels stay right (docs/TRIGGER_ENGINE.md).
+
+item
+menu = trig_edge_menu.xml
+type = choose
+text = Align
+units = Hardware,Independent
+values = hardware,independent
+state = /etc/dsomod/trigger.conf ALIGN
+default = hardware
+exec = /usr/bin/dsomod trig align {}
+
+
 # Qualify: a software-qualified capture with the trigger as set. dsomod
 # captures (Single), tests the capture and captures again until one passes:
 # the trace enters (Zone In) or misses (Zone Out) the box of the manual

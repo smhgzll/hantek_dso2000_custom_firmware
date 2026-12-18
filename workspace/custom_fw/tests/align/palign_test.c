@@ -196,6 +196,34 @@ int main(void)
             }
             CHECK(worst <= 1, "%d points moved by %d/400: %d codes off", n, f, worst);
         }
+    /* records moved by any part of them (al_move): the same as al_shift where both can, the
+     * curve itself farther, the end samples beyond the ends, nothing written outside */
+    for (unsigned l = 0; l < sizeof LEN / sizeof LEN[0]; l++)
+        for (int at = -60 * AL_ONE; at <= 60 * AL_ONE; at += 113) {
+            int n = LEN[l], worst = 0, ends = 1;
+            for (int i = 0; i < n + 2; i++) x[i] = y[i] = (int16_t)lround(100 * sin(i * 0.4));
+            al_move(x + 1, n, at, T);
+            CHECK(x[0] == y[0] && x[n + 1] == y[n + 1], "al_move wrote outside");
+            if (n < 8) continue;
+            /* before the start the first sample; well after the end the last (next to it the
+             * curve has some of the samples before the end in it, as al_draw draws it) */
+            for (int i = 0; i < n; i++) {
+                double u = i + at / (double)AL_ONE;
+                if (u < -0.001) { ends &= x[1 + i] == y[1]; continue; }
+                if (u > n - 1 + AL_SIDE) { ends &= x[1 + i] == y[n]; continue; }
+                if (u < 10 || u > n - 11) continue;
+                int d = abs(x[1 + i] - (int)lround(100 * sin((u + 1) * 0.4)));
+                if (d > worst) worst = d;
+            }
+            CHECK(worst <= 1 && ends, "al_move %d points by %d/400: %d codes off, ends %d", n, at, worst, ends);
+            if (at >= -2 * AL_ONE && at < 3 * AL_ONE) {
+                for (int i = 0; i < n + 2; i++) y[i] = (int16_t)lround(100 * sin(i * 0.4));
+                al_shift(y + 1, n, at, T);
+                int same = 1;                   /* (before the start al_shift has the curve through its first sample) */
+                for (int i = 0; i < n; i++) if (i + at / (double)AL_ONE >= 0) same &= x[1 + i] == y[1 + i];
+                CHECK(same, "al_move and al_shift differ: %d points by %d/400", n, at);
+            }
+        }
     /* 64 noisy records averaged at their places against at whole samples */
     {
         static int sum[2][200];

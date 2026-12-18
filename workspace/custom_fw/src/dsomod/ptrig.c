@@ -486,7 +486,7 @@ static volatile int g_sens;                         /* SENS_... */
 static int g_auto, g_on;                            /* Auto Level; the hook is in */
 static struct { volatile int h; } g_band[2];        /* the band last written, 0: not seen */
 
-HIDDEN void palign_set(int stock);                  /* palign.c: where the trace is placed */
+HIDDEN void palign_set(int stock, int way);         /* palign.c: where the trace is placed; the independent trigger */
 
 static int busy_now(void) { return I32(SPECIAL) != 0 || U8(AUTORANGE) != 0; }
 
@@ -561,9 +561,10 @@ static void tick(void)
         static const char *const S[] = { "normal", "high", "low" };  /* SENS_... */
         static const char *const O[] = { "off", "on" };
         static const char *const P[] = { "fine", "stock" };
+        static const char *const A[] = { "hardware", "independent" };
         g_sens = conf_choice("SENS", S, 3, SENS_NORMAL);
         g_auto = conf_choice("AUTOLEVEL", O, 2, 0);
-        palign_set(conf_choice("PLACE", P, 2, 0));
+        palign_set(conf_choice("PLACE", P, 2, 0), conf_choice("ALIGN", A, 2, 0));
     }
     after_auto();
     int src = U16(TRIG_BASE + TRIG_SRC);

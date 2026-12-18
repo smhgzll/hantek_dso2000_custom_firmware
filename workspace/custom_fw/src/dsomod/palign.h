@@ -171,4 +171,17 @@ static void al_shift(int16_t *x, int n, int f, const al_wide_t *t)
     const int16_t *q = b + pad + w;
     for (int i = 0; i < n; i++) x[i] = al_sum(q + i, t[f]);
 }
+
+/* the record moved by any part of it: x[i] = x(i + at/400), the first and the
+ * last sample going on beyond its ends (al_shift: up to 2 samples, without a
+ * copy of that size). For the independent trigger's Average (docs/TRIGGER_ENGINE.md) */
+static void al_move(int16_t *x, int n, int at, const al_wide_t *t)
+{
+    static int16_t b[AL_MAX];
+    if (n < 8 || n > AL_MAX || !at) return;
+    memcpy(b, x, (size_t)n * 2);
+    int i = 0;
+    for (; i < n && at + i * AL_ONE < 0; i++) x[i] = b[0];
+    if (i < n) al_draw(x + i, n - i, b, n, at + i * AL_ONE, AL_ONE, t);
+}
 #endif

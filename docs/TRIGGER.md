@@ -166,6 +166,14 @@ What happens to the edge trigger's level and its band when the source channel's 
 changes: **Fix Band** (the default), **Keep Volts** or **Stock**. Why, how and the
 emulator's results: [On V/div (dsomod)](#on-vdiv-dsomod) below.
 
+### Align (Trigger → Edge → Align)
+
+**Hardware** (the default) draws both channels as the trigger captured them. **Independent** draws
+the channel that is not the source from its own edge next to the trigger, so that two signals that
+are not in step both stand still; the time between the channels on the screen is then not real.
+`dsomod trig align hardware|independent`. How, what it checks of itself and its limits:
+[TRIGGER_ENGINE.md](TRIGGER_ENGINE.md#independent-trigger-software-for-each-channel).
+
 ## Stability: the band, Auto Set and jitter (research)
 
 Roadmap goal 2.7. Built from it, and tried in the emulator only: On V/div

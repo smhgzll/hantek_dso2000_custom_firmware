@@ -36,6 +36,19 @@
  * PLACE=stock in /etc/dsomod/trigger.conf: phoenix's way, for comparison.
  * ALIGN_STATS gets a line every 5 s: captures, how many were placed, the
  * last places in 1/400 of a sample.
+ *
+ * ALIGN=independent (Trigger > Edge > Align): the channel that is not the
+ * source is drawn from its own crossing of its own level, next to the
+ * trigger (strig.h; docs/TRIGGER_ENGINE.md#independent-trigger-software-for-each-channel):
+ *  - with points between the samples here, by where its drawing starts;
+ *  - otherwise pwave.c moves its segments on the screen (palign_view);
+ *  - Average moves each of its records to its own crossing (al_move).
+ * Its samples stay as they were. The delays between the channels are put
+ * right by the known move (palign_moved), or have no value with Average.
+ * Where the trigger is in the record: the screen's centre is the record's
+ * place of the horizontal position (pui.c's record bar); ALIGN_STATS says how
+ * far from there the source's own crossing is ("geo"), so that this can be
+ * checked on a real scope.
  */
 #include <fcntl.h>
 #include <stdint.h>
@@ -45,6 +58,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 #include "palign.h"
+#include "strig.h"
 
 #define HIDDEN __attribute__((visibility("hidden")))
 HIDDEN void *phook_real_fn(const char *lib, const char *name);
@@ -65,6 +79,15 @@ HIDDEN void phook_report_at(const char *name, const char *state, const char *pre
 #define P_CH      0x98c9d8u            /* + 32 ch: u8, on */
 #define TRIG_BASE 0x98cbc8u            /* + 8 int type (0 = edge), + 16 u16 source, + 20 int level for each */
 enum { W_KIND, W_STEP, W_FROM, W_FRAC, W_NSRC, W_TO, W_N, W_INTS };    /* both: int[7]; step and frac in 1/400 sample */
+#define P_DELAY   0x98c820u            /* int64: the horizontal position, ps: the screen's centre from the trigger */
+#define P_RATE    0x98dd40u            /* double x 3: the sample rate; points a second of a frame; of one in sweep 1 */
+#define P_SWEEP   0x98cbd4u            /* int */
+#define P_ACQ     0x98d154u            /* int: 0 normal, 1 average, 2 peak detect, 3 high resolution */
+#define P_ZOOM    0x98c9d0u            /* int */
+#define P_SLOPE   0x98cbecu            /* u16: 0 rising, 1 falling, 2 either */
+#define W_COPY    0x9bffacu            /* u16 for each W register as written; 0x13 + 2 ch: level << 8 | level - band */
+#define CH_INVERT 29                   /* P_CH + 32 ch + 29: u8, the channel's codes are the FPGA's, negated */
+#define SPAN      4096                 /* samples to each side looked at for a crossing */
 
 static const struct { uint32_t at, n, fnv; } FN[] = { { F_PLACE, 336, 0x7be0737d }, { F_AVERAGE, 588, 0x1e00eefa } };
 
@@ -78,9 +101,116 @@ static int g_averaged;                 /* its records were moved already */
 static int g_last = 4;                 /* the channel averaged last */
 static volatile uint32_t g_caps, g_placed, g_avgs;
 static volatile int g_seen[4];
+static volatile int g_way;             /* ALIGN: 0 hardware, 1 independent */
+static struct { int k; long long t; void *dst[4]; } g_seq;       /* the channels of this frame so far */
+static int64_t g_moved_by[4];          /* how far each channel's points were moved in this frame, 1/400 sample */
+static int g_step;                     /* their step, 1/400 sample a point */
+static volatile uint32_t g_moved, g_off, g_none, g_vmoved, g_vnone, g_amoved, g_order;
+static struct { int64_t sum, sq; int max; uint32_t n; } g_geo, g_vgeo;    /* the source's crossing from where it should be */
 
 static uint8_t u8(uint32_t at) { return *(const volatile uint8_t *)(uintptr_t)at; }
 static int i32(uint32_t at) { return *(const volatile int *)(uintptr_t)at; }
+static unsigned u16(uint32_t at) { return *(const volatile uint16_t *)(uintptr_t)at; }
+
+static long long now_us(void)
+{
+    struct timespec t;
+    if (syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &t)) return 0;
+    return (long long)t.tv_sec * 1000000LL + t.tv_nsec / 1000;
+}
+
+/* the independent trigger is at work for channel ch: Edge, the source CH1 or CH2 and on,
+ * ch the other one and on, no task of phoenix's, not peak detect (its points are pairs) */
+static int indep(int ch)
+{
+    unsigned src = u16(TRIG_BASE + 16);
+    return g_on && g_way == 1 && i32(P_TASK) == 0 && i32(TRIG_BASE + 8) == 0 && src < 2 && ch >= 0 && ch < 2 &&
+           ch != (int)src && u8(P_CH + 32 * src) && u8(P_CH + 32 * ch) && i32(P_ACQ) != 2;
+}
+
+/* channel ch's own edge, in its record's codes, as if it were the source: the level and the band
+ * phoenix keeps in the FPGA for it (W 0x13 / 0x15), the slope. A level that its signal does not
+ * cross goes to the signal's middle. The noise widens the band and places slow edges */
+static void own(int ch, st_cfg_t *c, int fine)
+{
+    unsigned r = u16(W_COPY + 2u * (0x13u + 2u * (unsigned)ch)), slope = u16(P_SLOPE);
+    int level = (int)(r >> 8) - 128, band = (int)(r >> 8) - (int)(r & 255);
+    if (band < 1 || band > 60) band = 4;
+    if (slope > 2) slope = 0;
+    if (u8(P_CH + 32u * (unsigned)ch + CH_INVERT)) {
+        level = -level;
+        slope = slope == ST_RISE ? ST_FALL : slope == ST_FALL ? ST_RISE : slope;
+    }
+    *c = (st_cfg_t){ level, band, (int)slope, 0, 1, 1, fine ? g_mine[0] : 0, fine ? g_mine[1] : 0 };
+}
+
+/* the crossing of x[0..len) nearest to t (1/400 sample), looked for within SPAN samples */
+static int crossing(int ch, const int16_t *x, int len, int64_t t, int fine, st_hit_t *h)
+{
+    int64_t c = t / AL_ONE;
+    int lo = c - SPAN < 0 ? 0 : c - SPAN > len ? len : (int)(c - SPAN), hi = c + SPAN > len ? len : c + SPAN < 0 ? 0 : (int)(c + SPAN);
+    if (hi - lo < 16) return 0;
+    st_env_t e;
+    st_cfg_t cf;
+    st_env(x + lo, hi - lo, &e);
+    own(ch, &cf, fine);
+    return st_find(x, len, &cf, &e, t, SPAN, h);
+}
+
+static void geo(int64_t d, int view)
+{
+    if (d > 1000 * AL_ONE || d < -1000 * AL_ONE) d = d > 0 ? 1000 * AL_ONE : -1000 * AL_ONE;
+    if (view) { g_vgeo.sum += d; g_vgeo.sq += d * d; if ((d < 0 ? -d : d) > g_vgeo.max) g_vgeo.max = (int)(d < 0 ? -d : d); g_vgeo.n++; }
+    else { g_geo.sum += d; g_geo.sq += d * d; if ((d < 0 ? -d : d) > g_geo.max) g_geo.max = (int)(d < 0 ? -d : d); g_geo.n++; }
+}
+
+/* the channels come in their order, those of the frame that are on; ch, or -1 */
+static int next_channel(void *dst)
+{
+    long long t = now_us();
+    if (t - g_seq.t > 15000) {                 /* a new frame: its channels come within a few ms */
+        g_seq.k = 0;
+        memset(g_seq.dst, 0, sizeof g_seq.dst);
+        memset(g_moved_by, 0, sizeof g_moved_by);
+    }
+    g_seq.t = t;
+    for (int ch = 0, k = 0; ch < 4; ch++)
+        if (u8(P_CH + 32u * (unsigned)ch) && k++ == g_seq.k) {
+            g_seq.k++;
+            g_seq.dst[ch] = dst;
+            return ch;
+        }
+    g_seq.k++;
+    return -1;
+}
+
+/* points between the samples: channel ch drawn from its own crossing. q: what it is drawn
+ * with (after the trigger's place); x, len: its record */
+static void between(int ch, int *q, const int16_t *x, int len)
+{
+    unsigned src = u16(TRIG_BASE + 16);
+    int64_t d;
+    double rate;
+    memcpy(&d, (const void *)(uintptr_t)P_DELAY, 8);
+    memcpy(&rate, (const void *)(uintptr_t)P_RATE, 8);
+    if (!(rate > 0) || q[W_STEP] <= 0 || q[W_N] <= 0 || !x || len < 32) return;
+    int64_t from = (int64_t)q[W_FROM] * AL_ONE + q[W_FRAC];
+    /* the trigger: the screen's centre less the horizontal position */
+    int64_t t = from + (int64_t)q[W_N] * q[W_STEP] / 2 - (int64_t)((double)d * 1e-12 * rate * AL_ONE);
+    st_hit_t h;
+    if (ch == (int)src) {
+        if (crossing(ch, x, len, t, 1, &h)) geo(h.at - t, 0);
+        return;
+    }
+    if (!crossing(ch, x, len, t, 1, &h)) { g_none++; return; }
+    int64_t s = h.at - t, nf = from + s, end = nf + (int64_t)q[W_N] * q[W_STEP];
+    if (nf < (int64_t)AL_SIDE * AL_ONE || end > (int64_t)(len - AL_SIDE) * AL_ONE) { g_off++; return; }
+    q[W_FROM] = (int)(nf / AL_ONE);
+    q[W_FRAC] = (int)(nf % AL_ONE);
+    g_moved_by[ch] = s;
+    g_step = q[W_STEP];
+    g_moved++;
+}
 
 static int ours(void)
 {
@@ -100,8 +230,8 @@ void anolis_wave_data_interpolate(void *dst, void *src, const int *p)
     if (!real) real = (draw_t)phook_real_fn("libanolis", "anolis_wave_data_interpolate");
     if (!real) return;
     uintptr_t at = (uintptr_t)p;
-    if (g_on && !g_stock && at == P_REC) {
-        int q[W_INTS], f, kind = p[W_KIND];
+    if (g_on && at == P_REC && (!g_stock || g_way)) {
+        int q[W_INTS], f, kind = p[W_KIND], ch = next_channel(dst);
         memcpy(q, p, sizeof q);
         if (g_at && ours()) {
             for (f = q[W_FRAC] + g_at; f < 0; f += AL_ONE) q[W_FROM]--;
@@ -111,7 +241,8 @@ void anolis_wave_data_interpolate(void *dst, void *src, const int *p)
         }
         const int16_t *x = *(const int16_t *const *)((const char *)src + 4);
         int len = *(const int *)((const char *)src + 8), n = *(const int *)((const char *)dst + 8) - q[W_TO];
-        int mine = kind == 2 && *(const int *)src == 2 && x && len > 2 * AL_SIDE && q[W_FROM] >= 0 && q[W_FRAC] >= 0 && q[W_STEP] > 0 && q[W_TO] >= 0;
+        if (ch >= 0 && ch < 2 && *(const int *)src == 2 && (indep(ch) || indep(!ch))) between(ch, q, x, len);
+        int mine = !g_stock && kind == 2 && *(const int *)src == 2 && x && len > 2 * AL_SIDE && q[W_FROM] >= 0 && q[W_FRAC] >= 0 && q[W_STEP] > 0 && q[W_TO] >= 0;
         if (n > q[W_N]) n = q[W_N];
         if (mine) q[W_KIND] = 0;               /* (the nearest samples: only for what else it writes) */
         real(dst, src, q);
@@ -121,6 +252,7 @@ void anolis_wave_data_interpolate(void *dst, void *src, const int *p)
     }
     real(dst, src, p);
     if (!g_on || at != P_TRIG) return;
+    g_seq.k = 0;                               /* the channels come after it */
     int was = g_averaged;
     g_at = g_averaged = 0;
     const int16_t *s = *(const int16_t *const *)((const char *)src + 4);
@@ -153,8 +285,76 @@ static void average(int ch, void *ctx, int16_t *in, int16_t *out, int n)
     }
     g_last = ch;
     g_averaged = f != AL_NONE;
+    if (indep(ch) && in && n >= 32 && n <= AL_MAX) {
+        /* the independent trigger: this record to its own crossing, next to where the trigger is in
+         * it (the record's middle is the horizontal position) */
+        int64_t d;
+        double rate;
+        st_hit_t h;
+        memcpy(&d, (const void *)(uintptr_t)P_DELAY, 8);
+        memcpy(&rate, (const void *)(uintptr_t)P_RATE, 8);
+        /* (not with the source's part of a sample: its records are moved by it to one place, which
+         * is as far from this one in each capture) */
+        int64_t t = (int64_t)n * AL_ONE / 2 - (int64_t)((double)d * 1e-12 * rate * AL_ONE);
+        if (rate > 0 && crossing(ch, in, n, t, 1, &h) && h.at - t > -(int64_t)n * AL_ONE / 2 && h.at - t < (int64_t)n * AL_ONE / 2) {
+            al_move(in, n, (int)(h.at - t), g_wide);
+            g_amoved++;
+            g_avgs++;
+            palign_average_rest(ch, ctx, in, out, n);
+            return;
+        }
+    }
     if (g_averaged) { al_shift(in, n, f, g_wide); g_avgs++; }
     palign_average_rest(ch, ctx, in, out, n);
+}
+
+/* pwave.c, with each segment of a channel on its way to the screen when there are no
+ * points between the samples: 1 and how far to move it (samples) for the independent trigger.
+ * d, n: its points; start: the point at its left edge; span: points across it */
+HIDDEN int palign_view(int ch, const int16_t *d, int n, double start, double span, double *move);
+HIDDEN int palign_view(int ch, const int16_t *d, int n, double start, double span, double *move)
+{
+    if (!g_on || g_way != 1 || ch < 0 || ch > 1 || u8(P_BETWEEN) || i32(P_ZOOM) || !d || n < 32 || !(span > 1)) return 0;
+    if (!indep(ch) && !indep(!ch)) return 0;
+    int64_t dps;
+    double pts;
+    memcpy(&dps, (const void *)(uintptr_t)P_DELAY, 8);
+    memcpy(&pts, (const char *)(uintptr_t)P_RATE + (i32(P_SWEEP) == 1 ? 16 : 8), 8);
+    double t = start + span / 2 - (double)dps * 1e-12 * pts;
+    if (!(pts > 0) || !(t > 0) || !(t < n)) return 0;
+    int64_t ref = (int64_t)(t * AL_ONE);
+    st_hit_t h;
+    /* (a straight line between the points: they may be every so many samples) */
+    if (!crossing(ch, d, n, ref, 0, &h)) { if (indep(ch)) g_vnone++; return 0; }
+    if (!indep(ch)) { geo(h.at - ref, 1); return 0; }
+    *move = (double)(h.at - ref) / AL_ONE;
+    g_vmoved++;
+    return 1;
+}
+
+/* pmeas.c, for the delays between the channels of this frame: how far channel ch was moved,
+ * in its points (0: not at all); 0 = the time between the two is not known any more (Average) */
+HIDDEN int palign_moved(int ch, double *points);
+HIDDEN int palign_moved(int ch, double *points)
+{
+    *points = 0;
+    if (ch < 0 || ch > 3 || (!indep(0) && !indep(1))) return 1;
+    if (i32(P_ACQ) == 1) return 0;
+    if (u8(P_BETWEEN) && g_step > 0) *points = (double)g_moved_by[ch] / g_step;
+    return 1;
+}
+
+/* pmeas.c, once a frame after its points are there: were the channels those that were thought? */
+HIDDEN void palign_frame(const char *frame);
+HIDDEN void palign_frame(const char *frame)
+{
+    const char *buf = frame ? *(const char *const *)(frame + 0x1ac) : 0;
+    if (buf)
+        for (int ch = 0; ch < 4; ch++)
+            if (g_seq.dst[ch] && *(void *const *)(buf + 0x24 + 4 * ch) != g_seq.dst[ch]) g_order++;
+    g_seq.k = 0;
+    g_seq.t = 0;
+    memset(g_seq.dst, 0, sizeof g_seq.dst);
 }
 
 static uint32_t fnv1a(uint32_t at, uint32_t n)
@@ -179,18 +379,38 @@ static int weights(int stock)
     return 1;
 }
 
-/* once a second, from ptrig.c's timer */
-HIDDEN void palign_set(int stock);
-HIDDEN void palign_set(int stock)
+static void geo_text(char *b, size_t n, const char *name, const void *gp)
+{
+    const struct { int64_t sum, sq; int max; uint32_t n; } *g = gp;
+    if (!g->n) { snprintf(b, n, " %s=none", name); return; }
+    int64_t mean = g->sum / (int64_t)g->n, var = g->sq / (int64_t)g->n - mean * mean;
+    int rms = 0;
+    while ((int64_t)(rms + 1) * (rms + 1) <= var && rms < 400000) rms++;
+    snprintf(b, n, " %s=%d,%d,%d", name, (int)mean, rms, g->max);
+}
+
+/* once a second, from ptrig.c's timer. way: ALIGN, 0 hardware, 1 independent */
+HIDDEN void palign_set(int stock, int way);
+HIDDEN void palign_set(int stock, int way)
 {
     static int n;
     if (g_on && stock != g_stock) weights(stock);
     g_stock = stock;
-    if (!g_on || ++n % 5 || !(g_caps | g_avgs)) return;
-    char b[160];
-    int l = snprintf(b, sizeof b, "way=%s captures=%u placed=%u averaged=%u at=%d,%d,%d,%d\n", stock ? "stock" : "fine",
-                     (unsigned)g_caps, (unsigned)g_placed, (unsigned)g_avgs, g_seen[0], g_seen[1], g_seen[2], g_seen[3]);
+    g_way = way;
+    if (!g_on || ++n % 5 || !(g_caps | g_avgs | g_moved | g_off | g_none | g_vmoved | g_vnone | g_geo.n | g_vgeo.n)) return;
+    char b[400], gs[48], vs[48];
+    geo_text(gs, sizeof gs, "geo", &g_geo);
+    geo_text(vs, sizeof vs, "vgeo", &g_vgeo);
+    int l = snprintf(b, sizeof b, "way=%s captures=%u placed=%u averaged=%u at=%d,%d,%d,%d align=%s moved=%u off=%u none=%u "
+                     "view=%u,%u avg_moved=%u order=%u%s%s\n", stock ? "stock" : "fine",
+                     (unsigned)g_caps, (unsigned)g_placed, (unsigned)g_avgs, g_seen[0], g_seen[1], g_seen[2], g_seen[3],
+                     way ? "independent" : "hardware", (unsigned)g_moved, (unsigned)g_off, (unsigned)g_none,
+                     (unsigned)g_vmoved, (unsigned)g_vnone, (unsigned)g_amoved, (unsigned)g_order, gs, vs);
+    if (l < 0 || l >= (int)sizeof b) l = (int)sizeof b - 1;
     g_caps = g_placed = g_avgs = 0;
+    g_moved = g_off = g_none = g_vmoved = g_vnone = g_amoved = 0;
+    memset(&g_geo, 0, sizeof g_geo);
+    memset(&g_vgeo, 0, sizeof g_vgeo);
     int fd = syscall(SYS_open, ALIGN_STATS, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd < 0) return;
     syscall(SYS_write, fd, b, l);

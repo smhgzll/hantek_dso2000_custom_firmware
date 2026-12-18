@@ -481,6 +481,9 @@ static const choice_t EDGE[] = {
       { "Auto Level: off", "Auto Level: on, to the signal's middle when nothing triggers", NULL } },
     { "place", "PLACE", "fine", { "fine", "stock", NULL },
       { "Trace: still at the trigger, placed between the samples", "Trace: placed as phoenix does it", NULL } },
+    { "align", "ALIGN", "hardware", { "hardware", "independent", NULL },
+      { "Align: hardware, both channels as captured",
+        "Independent: the time between channels is not real", NULL } },
 };
 #define NEDGE ((int)(sizeof EDGE / sizeof EDGE[0]))
 
@@ -496,7 +499,7 @@ static int edge_cmd(const choice_t *e, const char *v)
         if (given && (strcmp(v, cur) || !conf_get(&c, e->key, NULL))) {
             conf_set(&c, e->key, e->val[i]);
             if (conf_save(&c, TRIG_CONF, "# dsomod: the edge trigger (Trigger > Edge > On V/div, "
-                          "Sensitivity, Auto Level; docs/TRIGGER.md)\n")) {
+                          "Sensitivity, Auto Level, Align; docs/TRIGGER.md, docs/TRIGGER_ENGINE.md)\n")) {
                 puts("Trigger: cannot save the setting");
                 return 1;
             }
@@ -533,10 +536,11 @@ int cmd_trig(int argc, char **argv)
                q.msg[0] ? ", " : "", q.msg);
         conf_t c = {0};
         conf_load(&c, TRIG_CONF);
-        printf("on V/div: %s\nsensitivity: %s\nauto level: %s\nplace: %s\n", conf_get(&c, "VDIV", "band"),
-               conf_get(&c, "SENS", "normal"), conf_get(&c, "AUTOLEVEL", "off"), conf_get(&c, "PLACE", "fine"));
+        printf("on V/div: %s\nsensitivity: %s\nauto level: %s\nplace: %s\nalign: %s\n", conf_get(&c, "VDIV", "band"),
+               conf_get(&c, "SENS", "normal"), conf_get(&c, "AUTOLEVEL", "off"), conf_get(&c, "PLACE", "fine"),
+               conf_get(&c, "ALIGN", "hardware"));
         return 0;
     }
-    fprintf(stderr, "usage: dsomod trig pattern [1|2 X|H|L|R|F|D] | qualify zin|zout|m5|m20|off | qualify run MODE | vdiv [stock|band|volts] | sens [normal|high|low] | autolevel [on|off] | place [fine|stock] | status\n");
+    fprintf(stderr, "usage: dsomod trig pattern [1|2 X|H|L|R|F|D] | qualify zin|zout|m5|m20|off | qualify run MODE | vdiv [stock|band|volts] | sens [normal|high|low] | autolevel [on|off] | place [fine|stock] | align [hardware|independent] | status\n");
     return 2;
 }

@@ -819,8 +819,51 @@ static int stock_calc(uint8_t *pb, const uint8_t *order, int anyway)
     return 1;
 }
 
+/* Trigger > Edge > Align Independent, with no points between the samples (palign.c): the
+ * channel that is not the source is drawn from its own crossing. Its segments start that many
+ * samples later for this drawing, libanolis's working out and ours alike; their samples are not
+ * touched, and the start is put back afterwards */
+int palign_view(int ch, const int16_t *d, int n, double start, double span, double *move) HIDDEN;
+static struct { char *sg; double was; } g_moved[16];
+static int g_nmoved;
+
+static void view_move(uint8_t *pb)
+{
+    g_nmoved = 0;
+    if (rd_int(pb, P_MODE) != 0) return;
+    for (int c = 0; c < 2; c++) {
+        const char *wd = rd_ptr(pb, P_WD + 4 * c);
+        if (!wd || rd_ptr(wd, WD_FN)) continue;
+        int k = rd_int(wd, WD_COUNT);
+        for (char *sg = rd_ptr(wd, WD_FIRST); sg && k > 0 && g_nmoved < 16; sg = rd_ptr(sg, SG_NEXT), k--) {
+            const int16_t *d = rd_ptr(sg, SG_DATA);
+            double start = rd_double(sg + SG_START), mv;
+            if (!d || !palign_view(c, d, rd_int(sg, SG_N), start, rd_double(sg + SG_SPAN), &mv)) continue;
+            g_moved[g_nmoved].sg = sg;
+            g_moved[g_nmoved++].was = start;
+            start += mv;
+            memcpy(sg + SG_START, &start, sizeof start);
+        }
+    }
+}
+
+static void view_back(void)
+{
+    for (int i = 0; i < g_nmoved; i++) memcpy(g_moved[i].sg + SG_START, &g_moved[i].was, sizeof g_moved[i].was);
+    g_nmoved = 0;
+}
+
 typedef int (*waves_t)(void *);
+static int waves(void *plot);
 int anolis_wave_plot_waves(void *plot)
+{
+    if (plot) view_move(plot);
+    int r = waves(plot);
+    view_back();
+    return r;
+}
+
+static int waves(void *plot)
 {
     static waves_t real;
     static uint16_t *scratch;

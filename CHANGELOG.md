@@ -1,5 +1,21 @@
 # Changelog
 
+## Next (in work, not tried on a scope yet)
+
+### Added
+
+* **Trigger → Edge → Align Independent.** Two signals that are not in step both stand still: the channel that is not the
+  trigger's source is drawn from its own edge next to the trigger, found in software between the samples, with its own level
+  (or its middle), the slope set and a band from its noise. With **Average** each of its records is moved to its own edge
+  first. The samples themselves are not changed, and the delays between the channels are put right by the move (with Average
+  they have no value). The time between the channels on the screen is not real in this mode; Hardware, the default, is
+  phoenix's way ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md)).
+* **A trigger in software** (`strig.h`) for it: rising, falling or either edge, hysteresis, a band from the noise, glitch
+  rejection, slow edges placed by a straight line through up to 64 samples, the place between the samples by a line or a sinc,
+  a level that misses the signal moved to its middle. Tested on made-up records (`make test-trig`).
+* An analysis of the trigger path and of holdoff, and the tests still to be done on a scope
+  ([docs/TRIGGER_ENGINE.md](docs/TRIGGER_ENGINE.md)).
+
 ## 0.12.1 (not released yet)
 
 The faults found in the first hour of 0.12.0 on a real scope, a DSO2D15 with a 50 MHz signal on both channels. The
