@@ -241,6 +241,50 @@ int main(void)
         chk("turned round", mx_delay(&b, 1, &a, 1, &d), 1, 0);
         chk("turned round", fabs(d) , k % 4 == 1 ? T / 2 : fabs(same) < 0.44 * T ? fabs(same) : fabs(d), tol);
     }
+    /* a trace drawn from further on in its record (the independent trigger): its edges moved back
+     * give the delays of the trace as captured, of one frequency and of two */
+    int border = 0, all = 0;
+    for (int k = 0; k < 600; k++) {
+        enum { W = 600, L = 3 * N };
+        static int16_t x[L], y[L];
+        /* (one frequency, or two that phoenix's rule does not take for one: 20 % apart at least) */
+        double Ta = 20 + rand() / (double)RAND_MAX * 150, r = 0.55 + rand() / (double)RAND_MAX * 1.2;
+        if (r > 0.8 && r < 1.2) r = r < 1 ? 0.8 : 1.2;
+        double Tb = k % 3 ? Ta * r : Ta;
+        double pa = rand() / (double)RAND_MAX * Ta, pb = rand() / (double)RAND_MAX * Tb, d1 = 0, d2 = 0;
+        int sq = k % 5 == 4, from = N, by = (int)lrint((rand() / (double)RAND_MAX - 0.5) * 2 * (k % 7 == 0 ? 6 * Tb : Tb));
+        for (int i = 0; i < L; i++) {
+            double u = sin(6.283185307179586 * (i + pa) / Ta), v = sin(6.283185307179586 * (i + pb) / Tb);
+            x[i] = (int16_t)lrint((sq ? (u > 0 ? 50 : -50) : 60 * u) + (rand() & 1));
+            y[i] = (int16_t)lrint((sq ? (v > 0 ? 40 : -40) : 45 * v) + (rand() & 1));
+        }
+        mx_t a, b, c;
+        mx_scan(x + from, W, 128, &a);
+        mx_scan(y + from, W, 128, &b);                     /* as captured */
+        mx_scan(y + from + by, W, 128, &c);                /* drawn `by` samples later */
+        mx_move(&c, by, W);
+        snprintf(w, sizeof w, "moved back %d of %.1f, %s, %.1f / %.1f", by, Tb, sq ? "square" : "sine", Ta, Tb);
+        for (int ka = 0; ka < 2; ka++)
+            for (int kb = 0; kb < 2; kb++) {
+                int o1 = mx_delay(&a, ka, &b, kb, &d1), o2 = mx_delay(&a, ka, &c, kb, &d2);
+                chk(w, o2, o1, 0);
+                if (!o1 || !o2) continue;
+                /* (a square wave's edge is anywhere within its sample: two of them, one period apart, may be a
+                 * sample apart in their places; the period's error adds up over the move) */
+                double tol = (sq ? 1.1 : 0.6) + Tb / 100 + 0.003 * abs(by), e = fmod(fabs(d1 - d2), Tb);
+                /* a whole period apart: an edge at the screen's border, or the nearest one near the end
+                 * of its window (as the reading of a trace as captured jumps there from frame to frame) */
+                if (fabs(d1 - d2) > tol && fmin(e, Tb - e) < tol) { border++; continue; }
+                chk(w, d2, d1, tol);
+            }
+        double l1 = (b.end[1] - a.at[1]) / 256.0, l2 = (c.end[1] - a.at[1]) / 256.0, e = fmod(fabs(l1 - l2), Tb);
+        double tl = (sq ? 1.1 : 0.6) + Tb / 100 + 0.003 * abs(by);
+        if (fabs(l1 - l2) > tl && fmin(e, Tb - e) < tl) border++;
+        else chk(w, l2, l1, tl);                              /* LRR */
+        all += 5;
+    }
+    printf("  (moved back: %d of %d readings a whole period from the one as captured)\n", border, all);
+    chk("moved back: a whole period from it, few", border < all / 25, 1, 0);
     /* the mean of single periods */
     {
         uint32_t p[60];

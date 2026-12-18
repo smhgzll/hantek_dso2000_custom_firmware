@@ -545,14 +545,16 @@ static void two(int a, int b, uint64_t mask, double rate, char *ma, char *mb)
     if (!*(volatile int *)(D_COUNT + 24u * (unsigned)a) || !*(volatile int *)(D_COUNT + 24u * (unsigned)b)) return;
     uint32_t want = ((uint32_t)mask | *(volatile uint32_t *)(D_MASK + 8u * (unsigned)b)) & 0xfc600000u;
     if (!want || !(rate > 0)) return;
-    /* the independent trigger drew a channel from another place: the delay is put right by that,
-     * in points; with Average the time between the two is not known (docs/TRIGGER_ENGINE.md) */
-    double pa, pb;
-    if (!palign_moved(a, &pa) || !palign_moved(b, &pb)) return;
+    /* the independent trigger drew a channel from another place: its edges are put back where they
+     * are as captured, by that many points; with Average the time between the two is not known
+     * (docs/TRIGGER_ENGINE.md) */
+    double p[2];
+    if (!palign_moved(a, &p[0]) || !palign_moved(b, &p[1])) return;
     for (int i = 0; i < 2; i++) {
         int ch = i ? b : a;
         mx_scan(g_wave[ch].s, (int)g_wave[ch].n, g_wave[ch].level, &m[i]);
         if (counted_of(ch, &m[i]) != 0) return;             /* the wave on the screen is not the signal's */
+        mx_move(&m[i], p[i], (int)g_wave[ch].n);
     }
     for (unsigned k = 0; k < sizeof D / sizeof D[0]; k++)
         for (int i = 0; i < 2 - (a == b); i++) {
@@ -564,7 +566,6 @@ static void two(int a, int b, uint64_t mask, double rate, char *ma, char *mb)
                 if (!f->n[D[k].from] || !g->n[D[k].to]) continue;
                 v = (g->end[D[k].to] - f->at[D[k].from]) / 256.0;
             } else if (!mx_delay(f, D[k].from, g, D[k].to, &v)) continue;
-            v += i ? pa - pb : pb - pa;
             v /= rate;
             memcpy(to + 8 * D[k].item, &v, 8);
             *(uint32_t *)(to + 0x100) |= 1u << D[k].item;

@@ -150,6 +150,29 @@ static inline int mx_delay(const mx_t *a, int ka, const mx_t *b, int kb, double 
     return 1;
 }
 
+/* a trace that was drawn p samples later in its record than it was captured (the independent
+ * trigger, palign.c): its edges where they are on the screen as captured (n samples), so that
+ * mx_delay() picks the edge it would pick there. Of a steady wave the first edge is within a
+ * period of the screen's start and the last within a period of its end; any other is only moved.
+ * (An edge just at the screen's border may be one that mx_scan() would not have counted there,
+ * for its hysteresis: then it is a period away from the one it would have given) */
+static inline void mx_move(mx_t *m, double p, int n)
+{
+    int32_t s = (int32_t)(p * 256 + (p < 0 ? -0.5 : 0.5)), t = (int32_t)(m->period * 256 + 0.5), w = (n - 1) * 256;
+    if (!s) return;
+    for (int k = 0; k < 2; k++) {
+        if (!m->n[k]) continue;
+        m->at[k] += s;
+        m->end[k] += s;
+        m->sum[k] += (int64_t)s * m->n[k];
+        if (!m->steady || t <= 0) continue;
+        int32_t a = (m->at[k] % t + t) % t;
+        m->sum[k] += (int64_t)(a - m->at[k]) * m->n[k];   /* (the same edges, a whole number of periods on) */
+        m->at[k] = a;
+        m->end[k] = w - ((w - m->end[k]) % t + t) % t;
+    }
+}
+
 /* samples from level a to level b (1/256 code; up: a < b, down: a > b), the
  * same way over all the edges; 0 = none. An edge that turns round and goes back
  * through the middle before b is none: the tops of a fast wave are not all of one
