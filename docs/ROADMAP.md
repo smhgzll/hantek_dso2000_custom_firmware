@@ -227,7 +227,7 @@ trigger, generator, SCPI and its menu logic ([UI_ARCHITECTURE.md](UI_ARCHITECTUR
 
 | Item | State |
 |---|---|
-| Themes | done: 9 themes with their own colours, grid, trace look and card shape; custom, import, export ([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md)) |
+| Themes | done: 10 themes with their own colours, grid, trace look and card shape; custom, import, export ([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md)) |
 | Traces | done: anti-aliased, any width, glow, sample markers, intensity-graded persistence (`pwave.c`) |
 | Fonts | done: anti-aliased Inter faces with tabular digits for all English text, FFT labels included ([FONTS.md](FONTS.md)) |
 | Channel/generator boxes, status bar, badges, readouts | done: cards, gradient bar, state badge, original waveform icons (`pui.c`) |

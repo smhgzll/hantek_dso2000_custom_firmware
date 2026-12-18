@@ -70,7 +70,7 @@ there yet, or that only shows "not implemented", is not allowed.
 | Math (page 2; with operator FFT page 3) | `Spectrum` | choice Off/Spectrum/Waterfall/Density/Time/Peaks/Markers/Track Gen/EMI/VSA | opens that screen of the [spectrum analyzer](SPECTRUM_ARCHITECTURE.md), on CH1 if it was off; its settings are in Apps → Spectrum | 60-dsomod |
 | Math (page 2) | `Harmonics` | choice Off/CH1/CH2 | THD, THD+N and the harmonics 2–10 of a channel, live in a box at the top left of the wave area ([HARMONICS.md](HARMONICS.md)) | 60-dsomod |
 | Math with operator FFT (page 3) | `Harmonics` | choice Off/CH1/CH2 | the same item and setting: with FFT, phoenix uses another menu file | 60-dsomod |
-| Display (page 2) | `Theme` | choice Stock and 9 themes | picks the display theme; phoenix restarts (about 10 s) ([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md)) | 60-dsomod |
+| Display (page 2) | `Theme` | choice Stock and 10 themes | picks the display theme; phoenix restarts (about 10 s) ([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md)) | 60-dsomod |
 | Display (page 2) | `Wave Look` | choice Theme/Classic/Soft/Glow/Phosphor | how traces are drawn, live | 60-dsomod |
 | Display (page 2) | `Grid Style` | choice Theme, Stock and 8 styles | the graticule, live | 60-dsomod |
 | Display (page 2) | `Effects` | choice Balanced/Fast/Quality | how much drawing time the trace effects may take ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) | 60-dsomod |

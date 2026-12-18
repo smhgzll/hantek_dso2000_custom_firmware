@@ -22,6 +22,7 @@ once.
 | Candy Scope | `candy-scope` | dark purple; pastel yellow, mint and pink; round 14 px soft panels and menus (no borders, the focus as a fill); badges and signs each in their own colour |
 | Retro CRT | `retro-crt` | green phosphor tube: darker corners, a classic graticule with ticks on the centre lines, glowing traces that fade, scanlines, flat nearly square panels |
 | Amber Classic | `amber-classic` | amber traces on warm dark brown, turquoise CH2, like an old bench instrument, square cards |
+| Amber Phosphor | `amber-phosphor` | an old bench scope on graphite: red-orange amber CH1, phosphor green CH2, a classic graticule with ticks on the centre lines, glowing traces, flat cards tinted by their channel |
 | Daylight | `daylight` | light background for sunlight and printing: dark, high-contrast traces and text, flat light cards, light shadows |
 | Spectrum HD | `spectrum-hd` | near-black with a rainbow phosphor: the colour says how often each pixel is hit |
 | Stacked MSO | `stacked-lanes` | graphite with shaded lanes, one per division, for channels set apart and for the logic analyzer's D0–D7 lanes (lane colours and height) |

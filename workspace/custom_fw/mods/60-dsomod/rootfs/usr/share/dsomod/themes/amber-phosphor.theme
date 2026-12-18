@@ -1,0 +1,35 @@
+# dsomod theme: Amber Phosphor
+# an old bench scope on graphite: amber CH1, phosphor green CH2, a classic graticule with ticks, glowing traces
+# Keys and how they are used: docs/THEME_SPECIFICATION.md in the dsomod repository.
+
+name = Amber Phosphor
+bg         = 0A0C09
+bg2        = 0A0C09
+screen     = 070806
+panel      = 1A1D18
+panel_hi   = 292E25
+field      = E9E4D6
+field_text = 0A0C09
+text       = E9E4D6
+text_dim   = 8D8A7C
+grid       = 2A3126
+axis       = 465242
+ch1        = FF400C
+ch2        = 5AFF3C
+math       = E07BFF
+run        = 5AFF3C
+stop       = D0204E
+accent     = FF400C
+grid_style = crt
+wave       = glow
+glow       = 45
+palette    = mono
+decay      = 24
+logo       = dsomod
+engine     = dsomod
+line_width = 1.5
+ui         = cards
+radius     = 4
+panels     = flat
+card_tint  = 15
+icons      = mono

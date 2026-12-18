@@ -57,6 +57,7 @@ the text colour and `mod` in the accent.
 | Candy Scope | `#5B487B` → `#302644` | `#6EF7CF` → `#C59BFF` | `#E8DFF6` | `#C59BFF` |
 | Retro CRT | `#326035` → `#14291B` | `#FFE08A` → `#8BFF69` | `#9FDFA2` | `#8BFF69` |
 | Amber Classic | `#6B4E27` → `#352719` | `#62E8E2` → `#FFB339` | `#EFDBB7` | `#FFB339` |
+| Amber Phosphor | `#503120` → `#1A1D18` | `#5AFF3C` → `#FF400C` | `#E9E4D6` | `#FF400C` |
 | Daylight | `#A5C4DE` → `#DCE4EE` | `#0079C9` | `#243548` | `#0079C9` |
 | Spectrum HD | `#264966` → `#121A2C` | `#4AD8FF` | `#E6ECF5` | `#4AD8FF` |
 | Stacked Lanes | `#4F4E3D` → `#1B1F27` | `#4FC3F7` → `#F5D547` | `#E4E7EC` | `#F5D547` |

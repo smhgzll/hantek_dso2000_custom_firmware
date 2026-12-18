@@ -121,8 +121,8 @@ item
 menu = utility_disp_menu.xml
 type = choose
 text = Theme
-units = Stock,Neon Lab,Ocean,Candy,Retro CRT,Amber,Daylight,Spectrum,Lanes,Custom
-values = stock,neon-lab,ocean-blue,candy-scope,retro-crt,amber-classic,daylight,spectrum-hd,stacked-lanes,custom
+units = Stock,Neon Lab,Ocean,Candy,Retro CRT,Amber,Amber/Green,Daylight,Spectrum,Lanes,Custom
+values = stock,neon-lab,ocean-blue,candy-scope,retro-crt,amber-classic,amber-phosphor,daylight,spectrum-hd,stacked-lanes,custom
 state = /etc/dsomod/theme.conf THEME
 default = stock
 exec = /usr/bin/dsomod theme set {} --menu

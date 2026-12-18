@@ -21,7 +21,7 @@
 
 /* the themes of the 60-dsomod mod, in the order of the Display menu item */
 static const char *const ORDER[] = {
-    "stock", "neon-lab", "ocean-blue", "candy-scope", "retro-crt", "amber-classic",
+    "stock", "neon-lab", "ocean-blue", "candy-scope", "retro-crt", "amber-classic", "amber-phosphor",
     "daylight", "spectrum-hd", "stacked-lanes", "custom",
 };
 #define N_ORDER ((int)(sizeof ORDER / sizeof ORDER[0]))
