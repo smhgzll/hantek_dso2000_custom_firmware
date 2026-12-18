@@ -533,6 +533,7 @@ HIDDEN int pcover_idle(void);
 
 HIDDEN int palign_moved(int ch, double *points);    /* palign.c: the independent trigger's move of this frame */
 HIDDEN void palign_frame(const char *frame);
+HIDDEN void palign_slope(int ch, const int16_t *s, int n, double points);    /* palign.c: which way the source goes at the trigger */
 
 static void two(int a, int b, uint64_t mask, double rate, char *ma, char *mb)
 {
@@ -795,6 +796,7 @@ static void count(char *p)
         g_wave[i].s = NULL;
         if (!g_in[i].s) continue;
         g_in[i].n = n;
+        palign_slope(i, g_in[i].s, n, g_points);
         int lo, hi;
         range(g_in[i].s, n, &lo, &hi);
         envelope(i, lo, hi);

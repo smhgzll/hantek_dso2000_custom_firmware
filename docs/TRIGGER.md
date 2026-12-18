@@ -580,6 +580,11 @@ second. So for a signal that counts 15 MHz or more the band is at most 0.6 of it
 miss (`tl_fast()` in `tlevel.h`). It goes back to phoenix's after five seconds without such a signal: writing the band starts the FPGA's
 counters anew, and they say 0 for a second or two. The other channel's counter follows the same rule.
 
+**Half a period off with a slow sine** (real scope, 2026-12-18): a 1 kHz sine of 3 Vpp at 500 mV/div with ±0.3 V of a
+10 MHz square coupled into it triggered on its falling slope in about half of the frames with Normal's 15 codes, also in the
+Normal sweep, and in none with Noise Rej.'s 30 ([TRIGGER_ENGINE.md](TRIGGER_ENGINE.md#jitter-wrong-triggers-and-traces-that-jump-by-half-a-period)).
+When a slow wave jumps by half a period, Noise Rej. is the setting to try.
+
 It applies to the Edge type on CH1 and CH2, from any source of a level: the knob, SCPI, 50%,
 Auto Set (once it has finished), a restart. With High or Noise Rej. the band also follows the
 V/div step when On V/div is at Stock.

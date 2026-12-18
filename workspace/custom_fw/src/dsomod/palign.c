@@ -114,6 +114,7 @@ static int g_alen;                     /* ... that are this long */
 static volatile uint32_t g_afound, g_alost;
 static volatile int g_rec[4];          /* the other channel's last: its window, record, where it was placed (samples) */
 static volatile int g_valid;           /* the last record's samples that hold the capture (valid()) */
+static volatile uint32_t g_up, g_down, g_across;    /* the source at the trigger, each frame: up, down, neither */
 static struct { int64_t sum, sq; int max; uint32_t n; } g_geo, g_vgeo;    /* the source's crossing from where it should be */
 
 static uint8_t u8(uint32_t at) { return *(const volatile uint8_t *)(uintptr_t)at; }
@@ -424,6 +425,31 @@ HIDDEN int palign_view(int ch, const int16_t *d, int n, double start, double spa
     return 1;
 }
 
+/* pmeas.c, for each frame and channel: its points on the screen (points: a second). For the edge
+ * trigger's source, which way they go through the level where the trigger is on the screen (its
+ * centre less the horizontal position): the mean of n / 100 points before it (4 to 64, an even number:
+ * min/max pairs count whole) and of as many after; fewer are too short a time for a slow edge with
+ * noise on it (a 1 MHz sine at 200 ns/div moved 4 codes in 4 points, with 15 codes of another
+ * signal's steps on it, measured). A capture
+ * that triggered on the other slope (half a period off with a sine) counts as down with Rising; a
+ * frame of Auto's without a trigger as either (docs/TRIGGER_ENGINE.md#jitter-wrong-triggers-and-traces-that-jump-by-half-a-period) */
+HIDDEN void palign_slope(int ch, const int16_t *s, int n, double points);
+HIDDEN void palign_slope(int ch, const int16_t *s, int n, double points)
+{
+    if (!g_on || !s || n < 64 || !(points > 0) || i32(TRIG_BASE + 8) != 0 || ch != (int)u16(TRIG_BASE + 16)) return;
+    int64_t dps;
+    memcpy(&dps, (const void *)(uintptr_t)P_DELAY, 8);
+    double x = n / 2.0 - (double)dps * 1e-12 * points;
+    int w = n / 100 < 4 ? 4 : n / 100 > 64 ? 64 : n / 100 & ~1;
+    if (!(x > w + 1 && x < n - w - 2)) return;
+    int c = (int)(x + 0.5), l = level();
+    int64_t a = 0, b = 0;
+    for (int k = 1; k <= w; k++) { a += s[c - k]; b += s[c + k]; }
+    if (a < (int64_t)w * l && b >= (int64_t)w * l) g_up++;
+    else if (a > (int64_t)w * l && b <= (int64_t)w * l) g_down++;
+    else g_across++;
+}
+
 /* pmeas.c, for the delays between the channels of this frame: how far channel ch was moved,
  * in its points (0: not at all); 0 = the time between the two is not known any more (Average) */
 HIDDEN int palign_moved(int ch, double *points);
@@ -486,19 +512,21 @@ HIDDEN void palign_set(int stock, int way)
     if (g_on && stock != g_stock) weights(stock);
     g_stock = stock;
     g_way = way;
-    if (!g_on || ++n % 5 || !(g_caps | g_avgs | g_moved | g_off | g_none | g_vmoved | g_vnone | g_geo.n | g_vgeo.n)) return;
+    if (!g_on || ++n % 5 || !(g_caps | g_avgs | g_moved | g_off | g_none | g_vmoved | g_vnone | g_geo.n | g_vgeo.n | g_up | g_down | g_across)) return;
     char b[440], gs[48], vs[48];
     geo_text(gs, sizeof gs, "geo", &g_geo);
     geo_text(vs, sizeof vs, "vgeo", &g_vgeo);
     int l = snprintf(b, sizeof b, "way=%s captures=%u placed=%u averaged=%u at=%d,%d,%d,%d align=%s moved=%u off=%u none=%u "
-                     "view=%u,%u avg_moved=%u veto=%u trig=%u,%u avg_trig=%u,%u,%d,%d rec=%d,%d,%d,%d valid=%d%s%s\n", stock ? "stock" : "fine",
+                     "view=%u,%u avg_moved=%u veto=%u trig=%u,%u avg_trig=%u,%u,%d,%d rec=%d,%d,%d,%d valid=%d slope=%u,%u,%u%s%s\n", stock ? "stock" : "fine",
                      (unsigned)g_caps, (unsigned)g_placed, (unsigned)g_avgs, g_seen[0], g_seen[1], g_seen[2], g_seen[3],
                      way ? "independent" : "hardware", (unsigned)g_moved, (unsigned)g_off, (unsigned)g_none,
-                     (unsigned)g_vmoved, (unsigned)g_vnone, (unsigned)g_amoved, (unsigned)g_veto, (unsigned)g_tfound, (unsigned)g_tlost, (unsigned)g_afound, (unsigned)g_alost, (int)(g_atrig / AL_ONE), g_alen, g_rec[0], g_rec[1], g_rec[2], g_rec[3], g_valid, gs, vs);
+                     (unsigned)g_vmoved, (unsigned)g_vnone, (unsigned)g_amoved, (unsigned)g_veto, (unsigned)g_tfound, (unsigned)g_tlost, (unsigned)g_afound, (unsigned)g_alost, (int)(g_atrig / AL_ONE), g_alen, g_rec[0], g_rec[1], g_rec[2], g_rec[3], g_valid,
+                     (unsigned)g_up, (unsigned)g_down, (unsigned)g_across, gs, vs);
     if (l < 0 || l >= (int)sizeof b) l = (int)sizeof b - 1;
     g_caps = g_placed = g_avgs = 0;
     g_moved = g_off = g_none = g_vmoved = g_vnone = g_amoved = 0;
     g_tfound = g_tlost = g_afound = g_alost = 0;
+    g_up = g_down = g_across = 0;
     memset(&g_geo, 0, sizeof g_geo);
     memset(&g_vgeo, 0, sizeof g_vgeo);
     int fd = syscall(SYS_open, ALIGN_STATS, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);

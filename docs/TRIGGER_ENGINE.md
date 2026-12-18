@@ -137,8 +137,30 @@ periods): with a band of 2 codes, noise of 1.5 codes rms made 153 crossings too 
 made from the noise, none. A falling straight line through the samples around a "rising" crossing
 also marks it as noise on the other slope.
 
-A check for the real scope: records from `/api/wave`, the slope of the source at the trigger in
-each; a jump shows as records that fall there (to do).
+**Measured on the real scope** (2026-12-18, DSO2D15, Align Hardware: phoenix's own). `ALIGN_STATS`
+counts, for each frame, which way the trigger's source goes through the level where the trigger is
+on the screen (`slope=up,down,neither`; the mean of n / 100 points, 4 to 64, before and after it).
+With Rising, "down" is a capture half a period off. CH2: the scope's generator, a 3 Vpp sine at
+500 mV/div, with about ±15 codes (±0.3 V) of the 10 MHz on CH1 coupled into it (a Si5351 square with
+ringing; seen on CH2 with the generator off); trigger CH2, Rising, 0 V; counts for 5 s each:
+
+| Sine, time base | Sensitivity (band) | up | down | neither |
+|---|---|---|---|---|
+| 7 MHz, 50 ns/div | Normal (15 codes) | 96 to 102 | 0 | 0 to 1 |
+| 1 MHz, 200 ns/div | Normal | 79 to 82 | 0 | 4 to 5 |
+| 100 kHz, 2 µs/div | Normal | 47 to 56 | 1 to 3 | 3 to 8 |
+| 1 kHz, 200 µs/div, Auto | Normal (15) | 14 to 24 | 10 to 21 | 44 to 46 |
+| 1 kHz, Auto | High (8) | 15 to 17 | 13 to 23 | 41 to 49 |
+| 1 kHz, Auto | Noise Rej. (30) | 29 to 36 | 0 to 3 | 45 to 50 |
+| 1 kHz, Normal sweep | Normal | 8 to 20 | 26 to 32 | 45 to 47 |
+| 1 kHz, Normal sweep | Noise Rej. | 30 | 0 | 56 to 70 |
+
+So the half-period jumps are there, on a slow sine with a band narrower than what is on it: in the
+Normal sweep too (not Auto's frames without a trigger), and four screenshots of four showed the
+1 kHz sine falling at the trigger with Normal and rising with Noise Rej. A band twice phoenix's took
+them out. "neither" is the trigger moving within the noise (jitter: the sine needs about ±30 µs to
+cross ±0.3 V at 1 kHz), not a half period. Fast edges (7 MHz is 7000 times as steep) are not
+touched.
 
 ## Independent trigger (software, for each channel)
 
@@ -230,7 +252,9 @@ they were: should stay 0), `trig=` (the source's 8 samples found in its record, 
 second counts in Auto without a trigger and past the screen), `avg_trig=` (the same in Average's
 records, then the place and the records' length), `rec=` (the other channel's last: the screen's
 first and last sample in the record, its length, where it was placed), `valid=` (the samples of the
-last record that hold the capture), and `geo=` / `vgeo=`: mean,
+last record that hold the capture), `slope=` (frames whose trigger source went up, down or neither
+through the level at the trigger: [above](#jitter-wrong-triggers-and-traces-that-jump-by-half-a-period);
+counted in both modes), and `geo=` / `vgeo=`: mean,
 rms and largest distance, in 1/400 sample, from where the screen's geometry puts the trigger to where
 its samples are (`geo=`), or the source's crossing on the screen (`vgeo=`). `geo=` measured 0, ±400,
 ±800 or ±1200 with rms 0: the position's part of 8 ns above.
@@ -300,6 +324,22 @@ with Independent CH2 at 400.90 px, sd 0.06, and CH1 at 396.61, sd 0.10. So Indep
 the same picture as Hardware here: CH2 is drawn from its own crossing at the trigger, so the real
 10.4 ns between the two is not on the screen, as meant; the delays keep it (above). `veto=0`, `off=0`,
 `none=0`, the trigger's samples found in all 76 captures.
+
+**Other waves** (CH1: the Si5351's 10 MHz square; CH2: the scope's generator, 3 Vpp unless said,
+500 mV/div, with about ±0.3 V of CH1's 10 MHz coupled into it; 6 or 8 shots each mode): CH2's edge
+at its middle, sd
+
+| CH2 | time base | Independent | Hardware |
+|---|---|---|---|
+| 7 MHz sine | 50 ns/div | 0.10 px (0.1 ns) | 24 px |
+| 7 MHz sine, 1 Vpp | 50 ns/div | 0.50 px | 26 px |
+| 2 MHz pulse, 20 % | 50 ns/div | 0.34 px | 54 px |
+| 1 MHz triangle | 200 ns/div (1 px = 4 ns) | 0.83 px | 46 px |
+
+Above and below the middle the sd was 0.5 to 1.8 px: the coupled steps sit on another part of the
+sine in each capture. `moved=` (or `view=` at 200 ns/div) every capture, `off=0`, `none=0`. In
+screenshots of a trace that is not in step (Hardware), the top and the bottom of the picture were
+now and then from two frames (the framebuffer read while it was drawn), not a fault of the trace.
 
 **Coupling to GND and back** (with the probes swapped, same signal). After CH2's coupling went to
 GND and back to DC, the level phoenix keeps for CH2 (W 0x15) was above its signal. The middle of
@@ -417,6 +457,7 @@ Single with Independent; one signal on both channels (the picture and the delays
 
 Still to do on the real scope:
 
-1. CH1 10 kHz (the scope's generator) and CH2 13 kHz at 50 µs/div.
-2. Small and noisy signals; sine, triangle and pulse (the Si5351 gives square waves only).
-3. The half-period jump with a sine (records from `/api/wave`).
+1. Two slow signals from two generators (10 kHz and 13 kHz at 50 µs/div): the Si5351 here gives
+   square waves at its own frequencies, the scope's generator one signal.
+2. Small signals without another one coupled into them (with the Si5351 on CH1, ±0.3 V of it was on
+   CH2).
