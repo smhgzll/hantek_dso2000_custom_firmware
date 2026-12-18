@@ -21,7 +21,7 @@
 #   make test-gfx   the rounded boxes' and the traces' fast paths against the plain ones (cc)
 #   make test-clock  the RTC modules' registers and the time zones, on fake chips (cc)
 #   make test-keys  the front panel's event queue against libanolis's rule (cc)
-#   make test-trig  the edge trigger's sensitivity and Auto Level (cc)
+#   make test-trig  the edge trigger's sensitivity and Auto Level; the trigger in software (cc)
 #   make test-align  the trigger's place between two samples (cc)
 #   make test-meas  time measurements between the samples (cc)
 #   make test-text  changing values that stay in their place (cc)
@@ -172,6 +172,8 @@ test-trig:
 	mkdir -p build
 	cc -O2 -Wall -Wextra -o build/tlevel_test tests/trig/tlevel_test.c -lm
 	build/tlevel_test
+	cc -O2 -Wall -Wextra -Wno-unused-function -o build/strig_test tests/trig/strig_test.c -lm
+	build/strig_test
 
 # the trigger's place between two samples, records moved by a part of a sample
 test-align:
