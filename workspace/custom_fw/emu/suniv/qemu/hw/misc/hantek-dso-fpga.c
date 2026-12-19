@@ -81,6 +81,11 @@
  * the voltage across a resistor of that many ohms, in series with a silicon
  * diode (Is 1e-14 A, n 1, Vt 25.85 mV; anode on the generator) between the
  * generator and ground: a device under test for the curve tracer.
+ * With "lcr" set, a string, the inputs are in the LCR meter's circuit
+ * (dsomod, docs/METER.md): the generator (50 ohms), CH1, a known resistor
+ * and a part; CH2 between the two. See fpga_set_lcr for the words.
+ * "chan-err" = 1 gives each channel errors of its own, so a calibration has
+ * something to find (fpga_chan_gain).
  * R 0x04 and R 0x06, read as 32 bits, are CH1's and CH2's frequency
  * counters: edges in the gate of W 0x24/0x25 (8 ns cycles; phoenix 0xbf9a0).
  * phoenix gates 1 s for :MEASure:CHANnel<n>:FREQ? and the on-screen counter
@@ -102,6 +107,7 @@
 
 #include "qemu/osdep.h"
 #include <math.h>
+#include <complex.h>
 #include "qapi/error.h"
 #include "qapi/visitor.h"
 #include "qemu/bswap.h"
@@ -525,6 +531,37 @@ static int64_t fpga_ring_samples(HantekDsoFpgaState *s)
 typedef HantekFpgaInput FpgaInput;
 typedef HantekFpgaSource FpgaSource;
 
+/*
+ * "chan-err" = 1: what real channels do, invented numbers inside Hantek's
+ * limits (3 %, 0.1 division, 500 ps): a gain error for each V/div step, an
+ * offset, CH2 180 ps later than CH1, another corner of the AC coupling, and
+ * a converter that is bent by a third of a code.
+ */
+static const double chan_gain[2][12] = {
+    { 1.012, 1.018, 1.009, 1.021, 1.016, 1.011, 1.019, 1.023, 1.014, 1.010, 1.017, 1.013 },
+    { 0.981, 0.976, 0.988, 0.979, 0.984, 0.990, 0.977, 0.982, 0.986, 0.975, 0.983, 0.980 },
+};
+static const double chan_zero[2] = { 1.4, -2.1 };       /* codes */
+static const double chan_ac_hz[2] = { 6.0, 7.5 };
+#define CHAN_DELAY2 180e-12
+
+static int fpga_step(double vdiv)
+{
+    static const double v[12] = { 2e-3, 5e-3, 10e-3, 20e-3, 50e-3, 100e-3,
+                                  200e-3, 500e-3, 1, 2, 5, 10 };
+    int k = 0;
+
+    while (k < 11 && vdiv > v[k] * 1.3) {
+        k++;
+    }
+    return k;
+}
+
+static double fpga_bend(HantekDsoFpgaState *s, double code)
+{
+    return s->chan_err ? code + 0.33 * sin((code - ADC_MID) / 17.0) : code;
+}
+
 static void fpga_input(HantekDsoFpgaState *s, unsigned ch, FpgaInput *in)
 {
     static const double gain_div[8] = { 1, 2, 2.5, 0.5, 5, 0.25, 10, 0 };
@@ -543,6 +580,10 @@ static void fpga_input(HantekDsoFpgaState *s, unsigned ch, FpgaInput *in)
     in->zero = zero ? (int16_t)zero >> 4 : ADC_MID;
     in->per_volt = vdiv ? ADC_PER_DIV / vdiv : 0;
     in->ac = !(bits & AFE_DC);
+    if (s->chan_err && vdiv) {
+        in->per_volt *= chan_gain[ch & 1][fpga_step(vdiv)];
+        in->zero += chan_zero[ch & 1];
+    }
 }
 
 static uint8_t fpga_code(const FpgaInput *in, double volts)
@@ -861,6 +902,21 @@ static double fpga_diode_vr(double v, double r)
     return v - vd;
 }
 
+/* the sine (n: its peak) out of a 12 bit converter, off in the same counts:
+ * what is left of it at its own frequency. Small ones come out a little
+ * larger or smaller, depending on where between two counts they sit */
+static double fpga_dac_sine(double n, double off)
+{
+    double sum = 0;
+
+    for (int i = 0; i < 4096; i++) {
+        double q = sin(2 * M_PI * (i + 0.5) / 4096);
+
+        sum += floor(n * q + off) * q;
+    }
+    return sum / 2048;
+}
+
 /* the generator's registers: frequency, amplitude, offset; in dut-fc-hz
  * mode the test signal's frequency and amplitude follow it */
 static void fpga_gen_update(HantekDsoFpgaState *s)
@@ -878,17 +934,87 @@ static void fpga_gen_update(HantekDsoFpgaState *s)
                  0.5 * s->wreg[FPGA_W_DDS_AMP] / s->dds_lsb_per_vpp : 0;
     s->gen_off = on && off && s->dds_lsb_per_v ?
                  ((double)off - FPGA_DDS_OFF_MID) / s->dds_lsb_per_v : 0;
+    if (s->chan_err && s->gen_amp > 0) {
+        double n = s->wreg[FPGA_W_DDS_AMP];
+
+        s->gen_amp *= fpga_dac_sine(n, off / 2048.0) / n;
+    }
     if (s->dut_fc_hz) {
         s->freq_mhz = (uint64_t)(s->gen_hz * 1000 + 0.5);
         s->sine_mv = (uint32_t)(s->gen_amp * 1000 + 0.5);
     }
 }
 
+/*
+ * The LCR meter's circuit (dsomod, docs/METER.md): the generator with its
+ * 50 ohms, CH1, the known resistor, CH2, the part, ground (HANTEK_LCR_GND),
+ * or the part and the resistor changed over (HANTEK_LCR_TOP). The part is
+ * r + l + c in series, with rp and cp across it. An input is 1 M and 13 pF
+ * (a 10X probe: 10 M, as much capacitance), and a cable's capacitance (cc).
+ * h: what each one sees of the generator's open voltage.
+ */
+static void fpga_lcr(HantekDsoFpgaState *s, double w, double complex h[2])
+{
+    double complex yin = 1 / (s->lcr_probe * 1e6) +
+                         I * w * (13e-12 + s->lcr_cc);
+    double complex z = s->lcr_r + I * w * s->lcr_l, y, za, zb, v;
+
+    if (s->lcr_mode == HANTEK_LCR_ZERO) {
+        h[0] = h[1] = 0;
+        return;
+    }
+    if (s->lcr_mode == HANTEK_LCR_BOTH) {
+        h[0] = h[1] = 1 / (1 + 50 * 2 * yin);
+        return;
+    }
+    if (s->lcr_c > 0) {
+        z = w > 0 ? z + 1 / (I * w * s->lcr_c) : INFINITY;
+    }
+    y = (isfinite(creal(z)) ? 1 / z : 0) + I * w * s->lcr_cp +
+        (s->lcr_rp > 0 ? 1 / s->lcr_rp : 0) + 1e-15;
+    za = s->lcr_mode == HANTEK_LCR_TOP ? 1 / y : s->lcr_rk;
+    zb = s->lcr_mode == HANTEK_LCR_TOP ? s->lcr_rk : 1 / y;
+    zb = 1 / (1 / zb + yin);
+    v = za + zb;                            /* what CH1's node drives */
+    v = 1 / (1 / v + yin);
+    h[0] = v / (v + 50);
+    h[1] = h[0] * zb / (za + zb);
+}
+
+static void fpga_lcr_source(HantekDsoFpgaState *s, unsigned ch,
+                            FpgaSource *src)
+{
+    double w = 2 * M_PI * s->gen_hz;
+    double complex h[2], d[2];
+
+    fpga_lcr(s, 0, d);
+    fpga_lcr(s, w, h);
+    if (s->chan_err) {
+        for (int k = 0; k < 2; k++) {
+            FpgaInput in;
+
+            fpga_input(s, k, &in);
+            if (in.ac && s->gen_hz > 0) {
+                h[k] /= 1 - I * chan_ac_hz[k] / s->gen_hz;
+            }
+        }
+        h[1] *= cexp(-I * w * CHAN_DELAY2);
+    }
+    /* CH1 as the phase's zero: the edge trigger is worked out for it */
+    src->kind = ch ? HANTEK_SIG_LCR : HANTEK_SIG_GEN;
+    src->hz = s->gen_hz;
+    src->amp = s->gen_amp * cabs(h[ch]) / s->lcr_probe;
+    src->off = s->gen_off * creal(d[ch]) / s->lcr_probe;
+    src->ph = ch && cabs(h[0]) > 0 ? carg(h[1] / h[0]) : 0;
+}
+
 /* what is on channel ch's input now */
 static void fpga_source(HantekDsoFpgaState *s, unsigned ch, FpgaSource *src)
 {
     *src = (FpgaSource) { .hz = s->freq_mhz / 1000.0, .amp = s->sine_mv * 1e-3 };
-    if (s->dut_fc_hz) {
+    if (s->lcr_mode) {
+        fpga_lcr_source(s, ch & 1, src);
+    } else if (s->dut_fc_hz) {
         src->kind = !ch ? HANTEK_SIG_GEN :
                     s->dut_diode_ohm ? HANTEK_SIG_DIODE : HANTEK_SIG_RC;
         src->off = s->gen_off;
@@ -930,6 +1056,8 @@ static double fpga_volts(HantekDsoFpgaState *s, const FpgaSource *src,
         }
         r = s->dut_fc_hz ? src->hz / s->dut_fc_hz : 0;
         return src->amp / sqrt(1 + r * r) * sin(2 * M_PI * phase - atan(r)) + off;
+    case HANTEK_SIG_LCR:                    /* (a sine; another wave: its offset only) */
+        return (s->wt_play ? 0 : src->amp * sin(2 * M_PI * phase + src->ph)) + off;
     case HANTEK_SIG_DIODE:
         return fpga_diode_vr(src->amp * (s->wt_play ? fpga_wt_at(s->wt, phase)
                                                     : sin(2 * M_PI * phase)) +
@@ -954,7 +1082,8 @@ static uint8_t fpga_signal(HantekDsoFpgaState *s, unsigned ch, double t,
         fpga_input(s, ch, &in);
         fpga_source(s, ch, &src);
     }
-    return CLAMP(lround(in.zero + in.per_volt * fpga_volts(s, &src, &in, t) +
+    return CLAMP(lround(fpga_bend(s, in.zero +
+                                     in.per_volt * fpga_volts(s, &src, &in, t)) +
                         fpga_noise(s, ch, t)), 0, 255);
 }
 
@@ -999,7 +1128,8 @@ static double fpga_edge_phase(HantekDsoFpgaState *s, unsigned ch,
 
     fpga_input(s, ch, &in);
     fpga_source(s, ch, &src);
-    if (src.kind == HANTEK_SIG_RC || src.kind == HANTEK_SIG_DIODE) {
+    if (src.kind == HANTEK_SIG_RC || src.kind == HANTEK_SIG_DIODE ||
+        src.kind == HANTEK_SIG_LCR) {
         return -1;                  /* (no trigger on the device's output) */
     }
     if (src.kind == HANTEK_SIG_GEN && s->wt_play) {
@@ -1761,6 +1891,66 @@ static char *fpga_get_wave(Object *obj, Error **errp)
                            s->wt[1024], s->wt[2048], s->wt[3072]);
 }
 
+/*
+ * "lcr": the LCR meter's circuit. First what is connected: "off", "both"
+ * (both channels on the generator), "zero" (both inputs shorted), "gnd" (the
+ * part from CH2 to ground) or "top" (from CH1 to CH2); then, with values:
+ * rk= the known resistor, r= l= c= in series, rp= cp= across them, probe=
+ * 1 or 10, cc= the capacitance of the cable on each channel. Not given: rk
+ * 1000, r 0, l 0, c none, rp none, cp 2 pF, probe 1, cc 0.
+ * "gnd c=1e-30" is an open circuit, "gnd r=0.02" a short one.
+ */
+static void fpga_set_lcr(Object *obj, const char *str, Error **errp)
+{
+    HantekDsoFpgaState *s = HANTEK_DSO_FPGA(obj);
+    static const char *const modes[] = { "off", "both", "zero", "gnd", "top" };
+    g_auto(GStrv) w = g_strsplit(str, " ", 0);
+    int mode = -1;
+
+    for (int k = 0; w[0] && k < ARRAY_SIZE(modes); k++) {
+        if (!strcmp(w[0], modes[k])) {
+            mode = k;
+        }
+    }
+    if (mode < 0) {
+        error_setg(errp, "lcr: off, both, zero, gnd or top, then NAME=VALUE");
+        return;
+    }
+    s->lcr_rk = 1000;
+    s->lcr_r = s->lcr_l = s->lcr_c = s->lcr_rp = 0;
+    s->lcr_cp = 2e-12;
+    s->lcr_probe = 1;
+    s->lcr_cc = 0;
+    for (int k = 1; w[k]; k++) {
+        struct { const char *name; double *v; } n[] = {
+            { "rk", &s->lcr_rk }, { "r", &s->lcr_r }, { "l", &s->lcr_l },
+            { "c", &s->lcr_c }, { "rp", &s->lcr_rp }, { "cp", &s->lcr_cp },
+            { "probe", &s->lcr_probe }, { "cc", &s->lcr_cc },
+        };
+        char *eq = strchr(w[k], '=');
+
+        for (int j = 0; eq && j < ARRAY_SIZE(n); j++) {
+            if (strlen(n[j].name) == eq - w[k] &&
+                !strncmp(w[k], n[j].name, eq - w[k])) {
+                *n[j].v = g_ascii_strtod(eq + 1, NULL);
+            }
+        }
+    }
+    s->lcr_mode = mode;
+}
+
+static char *fpga_get_lcr(Object *obj, Error **errp)
+{
+    HantekDsoFpgaState *s = HANTEK_DSO_FPGA(obj);
+
+    return g_strdup_printf("mode=%d rk=%g r=%g l=%g c=%g rp=%g cp=%g probe=%g cc=%g; "
+                           "generator %s %g Hz %g V peak, offset %g V",
+                           s->lcr_mode, s->lcr_rk, s->lcr_r, s->lcr_l, s->lcr_c,
+                           s->lcr_rp, s->lcr_cp, s->lcr_probe, s->lcr_cc,
+                           s->gen_on ? "on" : "off", s->gen_hz, s->gen_amp,
+                           s->gen_off);
+}
+
 /* "counters", for benchmarks: read twice, the difference over t_ns is a rate
  * in the guest's own time (also with -icount) */
 static char *fpga_get_counters(Object *obj, Error **errp)
@@ -1843,6 +2033,9 @@ static void fpga_instance_init(Object *obj)
                                    OBJ_PROP_FLAG_READWRITE);
     object_property_add_str(obj, "poke", fpga_get_poke, fpga_set_poke);
     object_property_add_str(obj, "wave", fpga_get_wave, NULL);
+    object_property_add_str(obj, "lcr", fpga_get_lcr, fpga_set_lcr);
+    object_property_add_uint32_ptr(obj, "chan-err", &s->chan_err,
+                                   OBJ_PROP_FLAG_READWRITE);
     object_property_add_str(obj, "counters", fpga_get_counters, NULL);
     object_property_add(obj, "ext-fall-ns", "int", NULL, fpga_set_ext_edge,
                         NULL, NULL);

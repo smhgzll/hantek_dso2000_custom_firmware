@@ -54,10 +54,11 @@ typedef struct HantekFpgaInput {
 /* what is on a channel's input */
 typedef struct HantekFpgaSource {
     enum { HANTEK_SIG_SINE, HANTEK_SIG_SQUARE, HANTEK_SIG_GEN, HANTEK_SIG_RC,
-           HANTEK_SIG_DIODE } kind;
+           HANTEK_SIG_DIODE, HANTEK_SIG_LCR } kind;
     double hz;
     double amp;                     /* volts: half the peak to peak; the square's high level */
     double off;                     /* volts, the generator's offset */
+    double ph;                      /* HANTEK_SIG_LCR: the sine's phase, radians */
     /* the generator's run mode (W 0x51 bits 0-2, fpga_gen_mode) */
     enum { HANTEK_GEN_PLAIN, HANTEK_GEN_AM, HANTEK_GEN_FM,
            HANTEK_GEN_BURST } mode;
@@ -85,6 +86,11 @@ struct HantekDsoFpgaState {
     uint32_t dut_fc_hz;                 /* != 0: CH1 = generator, CH2 = RC low-pass */
     uint32_t dut_diode_ohm;             /* != 0 (with dut_fc_hz): CH2 = a resistor's
                                          * voltage, in series with a diode (curve tracer) */
+    /* "lcr": a part in the LCR meter's circuit (fpga_lcr) */
+    enum { HANTEK_LCR_OFF, HANTEK_LCR_BOTH, HANTEK_LCR_ZERO, HANTEK_LCR_GND,
+           HANTEK_LCR_TOP } lcr_mode;
+    double lcr_rk, lcr_r, lcr_l, lcr_c, lcr_rp, lcr_cp, lcr_probe, lcr_cc;
+    uint32_t chan_err;                  /* "chan-err": 1 = the channels are not perfect */
     uint32_t dds_lsb_per_vpp;           /* generator amplitude register per Vpp */
     uint32_t dds_lsb_per_v;             /* generator offset register per volt */
     uint32_t gen_to;                    /* "gen-to": 1, 2: a cable from the generator to CH1, CH2 */
