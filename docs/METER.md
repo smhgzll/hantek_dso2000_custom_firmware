@@ -429,5 +429,9 @@ its signal comes 0.33 to 0.40 ns later. Two runs one after the other agree withi
 0.1 %. The first run stopped with `A channel is overdriven` at 20 mV/div, because short spikes from outside went off the screen; the sine's peak is now what
 1/64 of the samples reach, and the noisy steps take more records. Gen Out gives 7.04 V when set to its maximum, 7 Vpp (measured with the same scope).
 
-Not done: a part, a known voltage, or the other steps of the calibration on a real scope. The generator's real distortion, the probes and the noise on real cables are not in the
+**The first part on that scope** (2026-12-19): a 100 nF capacitor, 1 kΩ, 10X probes, after Channels and Open (17.3 pF, the probe). It read 102.6 nF
+± 1.9 % at 1 kHz, single readings within 0.1 % of that; a handheld LCR meter (FNIRSI ST2) had shown about 102 nF. At 100 Hz it read 103.3 nF, at 10 kHz
+100.7 nF, at 100 kHz 99.8 nF. At 1 MHz the leads, without Short, were more than the part.
+
+Not done: more parts, a known voltage, or the other steps of the calibration on a real scope. The generator's real distortion, the probes and the noise on real cables are not in the
 numbers above.

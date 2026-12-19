@@ -27,7 +27,7 @@
   purpose ([docs/emulator.md](docs/emulator.md)): 25 parts within 1.5 % and within the error shown; the voltmeter from DC to 15 MHz; all ways of
   closing, also with the job killed, with the settings equal before and after.
 * On a real DSO2D15: both open, find their range and close, with every setting equal before and after. Its channels were calibrated twice, with results
-  within 0.25 % of each other. No part and no known voltage measured there yet.
+  within 0.25 % of each other. One part so far: a 100 nF capacitor read 102.6 nF (a handheld LCR meter: about 102 nF). No known voltage measured there yet.
 
 ## 0.12.6 (2026-12-19, pre-release): Auto no longer pauses a filter that fits
 

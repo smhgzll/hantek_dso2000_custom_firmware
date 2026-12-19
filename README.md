@@ -101,8 +101,8 @@ model names are trademarks of their owners.
 ## What is new in 0.13.0: LCR meter and voltmeter
 
 Two new items under **Utility → Apps**. Both fill the whole screen, like a bench instrument, and close any other measuring screen.
-**All measurements so far are from the emulator.** On a real DSO2D15 both were opened and closed, and the two channels were
-calibrated against each other; no part and no known voltage has been measured there yet.
+**Nearly all measurements so far are from the emulator.** On a real DSO2D15 the two channels were calibrated against each other, and one
+part was measured: a 100 nF capacitor read 102.6 nF, a handheld LCR meter had shown about 102 nF. No known voltage has been measured there yet.
 
 **LCR Meter** (D models, it uses the signal generator) measures capacitors, coils and resistors. All it needs besides three cables is
 one resistor whose value you know.
