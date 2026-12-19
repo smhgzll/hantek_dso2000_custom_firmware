@@ -126,6 +126,7 @@ static int save_settings(char *err, size_t el)
         int rc = ask(q, g_saved[i], sizeof g_saved[i]);
         if (rc) { snprintf(err, el, "no answer to %s (%s)", q, scpi_strerror(rc)); return -1; }
     }
+    settings_lent(1);
     return 0;
 }
 
@@ -133,6 +134,7 @@ static void restore_settings(void)
 {
     for (int i = 0; i < NSAVED; i++)
         if (g_saved[i][0] && !dds_off(SAVED[i], g_saved[i])) setf("%s %s", SAVED[i], g_saved[i]);
+    settings_lent(0);
 }
 
 /* ------------------------------------------------------------- state */

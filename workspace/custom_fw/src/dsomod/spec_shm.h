@@ -14,13 +14,18 @@
  *  - keys: the front panel events pspec.c takes away from phoenix while the
  *    spectrum mode has them (knobs and a few keys), for the job.
  * Everything is a plain value or array: no pointers cross the processes.
+ *
+ * The LCR meter and the voltmeter (meter.c, docs/METER.md) use the same
+ * memory for the same three things, with "full" set and no picture: their
+ * screen is the whole LCD. They and the analyzer never run together
+ * (views.c).
  */
 #pragma once
 #include <stdint.h>
 
 #define SPEC_SHM        "/tmp/dsomod-spec.shm"
 #define SPEC_MAGIC      0x43455053u      /* "SPEC" */
-#define SPEC_VERSION    2
+#define SPEC_VERSION    4
 #define SPEC_FRAMES     4                /* the ring */
 #define SPEC_MAXPTS     16384            /* samples a channel a frame */
 #define SPEC_IMG_W      800
@@ -45,6 +50,7 @@ typedef struct {
     int64_t vdiv[2];                     /* phoenix's V/div in its own unit, probe included; 0 unknown */
     uint32_t arms;                       /* captures phoenix armed so far (pla.c) */
     uint32_t pad;
+    int64_t armed_us;                    /* CLOCK_MONOTONIC when its capture was started (pla.c); 0 unknown */
     int16_t x[2][SPEC_MAXPTS];
 } spec_frame_t;
 
@@ -76,7 +82,9 @@ typedef struct {
     volatile int32_t plot_w, plot_h;     /* the main plot's size */
     volatile uint32_t tapdbg[4];         /* the tap's last look (diagnostics): per channel bit 0 wave data,
                                           * 1 a draw callback, 2 a first segment; [1] [2] segment samples */
-    uint32_t pad[4];
+    volatile int32_t full;               /* the job: 1 = it draws on the whole LCD itself (the meter, meter.c):
+                                          * phoenix paints nothing there, and gets no key */
+    uint32_t pad[3];
     spec_key_t keys[SPEC_KEYS];
     spec_frame_t fr[SPEC_FRAMES];
     uint16_t img[2][SPEC_IMG_W * SPEC_IMG_H];

@@ -68,6 +68,14 @@ static gc_t read_file_gc(void)
     return g;
 }
 
+/* what phoenix works with (meter.c). 0 ok */
+int gencal_read(double *a, double *b)
+{
+    gc_t g = read_file_gc();
+    *a = g.a; *b = g.b;
+    return !g.ok;
+}
+
 /* 8 + 8 characters of text -> A, B */
 static gc_t parse_text(const unsigned char *t)
 {

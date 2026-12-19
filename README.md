@@ -16,8 +16,8 @@ Custom firmware add-on for **Hantek DSO2000 series** oscilloscopes: DSO2C10, DSO
 DSO2D10 and DSO2D15 (firmware family `dso3kb`). It installs through the scope's own
 **Update** menu and keeps Hantek's interface and menus. It adds:
 
-- **Instruments:** a spectrum analyzer (with waterfall, tracking generator and EMI
-  pre-scan), Bode plot, harmonics, a logic analyzer on a cheap USB module, a measurement
+- **Instruments:** an LCR meter and a voltmeter with their own calibration, a spectrum
+  analyzer (with waterfall, tracking generator and EMI pre-scan), Bode plot, harmonics, a logic analyzer on a cheap USB module, a measurement
   logger, arbitrary waveforms.
 - **A better scope:** exact frequency and time measurements for fast signals, a warning when
   the sample rate is too slow, fixes for the trigger level and lost keys, a watchdog,
@@ -97,6 +97,31 @@ model names are trademarks of their owners.
     dumps.
   - **Other models** use the same firmware and should work, but nobody has confirmed them
     yet.
+
+## What is new in 0.13.0: LCR meter and voltmeter
+
+Two new items under **Utility → Apps**. Both fill the whole screen, like a bench instrument, and close any other measuring screen.
+**So far they have run in the emulator only, not on a real scope.**
+
+**LCR Meter** (D models, it uses the signal generator) measures capacitors, coils and resistors. All it needs besides three cables is
+one resistor whose value you know.
+
+* One large figure with the kind of part found by itself (Cp, Ls, Rs …), D or Q, ESR, |Z|, phase, voltage and current.
+* 100 Hz to 1 MHz, 0.2 to 7 Vpp, four resistors from 47 Ω to 100 kΩ. The wiring is drawn on the screen.
+* **How far off the value can be** stands beside it, worked out for this very reading. When another resistor would do better, it says which.
+* In the emulator, calibrated, 25 parts from 4.7 pF to 1000 µF, 1 µH to 100 mH and 1 Ω to 10 MΩ were within 1.5 %.
+
+**Voltmeter** (all models) shows DC, AC or both together for CH1 and CH2, with frequency, minimum, maximum, mean and the difference between the
+channels. It finds the range by itself.
+
+**Calibrate** in both of them makes them better than the bare scope: it measures how CH2 differs from CH1 at each V/div (a few percent, some hundred
+picoseconds), what the cables add, your resistors and the zero, and takes all of that out. It is kept apart from Hantek's
+own calibration, which is not touched.
+
+[Step by step](#lcr-meter-and-voltmeter-step-by-step) below, everything else in [METER.md](docs/METER.md).
+
+Also fixed: switching the scope off during a Bode plot or a curve trace no longer leaves the plot's settings (generator on, other V/div) for the next
+start. Full list: [CHANGELOG](CHANGELOG.md#0130-not-released-yet-lcr-meter-and-voltmeter).
 
 ## What is new in 0.12.6 and 0.12.5: Auto keeps your smoothing
 
@@ -440,7 +465,9 @@ on a real scope**, unless it says otherwise in
 
 | Where | What |
 |---|---|
-| **Utility → Apps** | the instruments in one menu: Spectrum, Logic Analyzer, Bode Plot, Harmonics, Logger, Quick Save |
+| **Utility → Apps** | the instruments in one menu: Spectrum, Logic Analyzer, LCR Meter, Voltmeter, Bode Plot, Harmonics, Logger, Quick Save |
+| **Apps → LCR Meter** | capacitors, coils and resistors through a resistor you know, with the estimated error of each reading and its own calibration (D models, [docs/METER.md](docs/METER.md)) |
+| **Apps → Voltmeter** | DC, AC and DC+AC volts of both channels in large figures, with min, max, mean and frequency ([docs/METER.md](docs/METER.md#voltmeter)) |
 | **Apps → Spectrum**, **Math → Spectrum** | [spectrum analyzer](docs/SPECTRUM_ARCHITECTURE.md): spectrum, waterfall, density, peak and marker tables, channel power, OBW, ACPR; a tracking generator (D models), an EMI pre-scan (not a compliance measurement), VSA |
 | **Wave Gen → Bode Plot** | sweeps the generator and plots a circuit's gain and phase, CH2 against CH1 (D models, [docs/BODE.md](docs/BODE.md)) |
 | **Math → Harmonics** | THD, THD+N and the harmonics 2 to 10 of a channel ([docs/HARMONICS.md](docs/HARMONICS.md)) |
@@ -877,6 +904,69 @@ Install the new main package over the old one. You do not need to uninstall anyt
   stick in the front port that has an empty file named `dsomod_safe` in its root, or hold
   **Help** for 3 s when the scope screen appears and choose safe mode
   ([docs/RECOVERY.md](docs/RECOVERY.md#safe-mode-and-the-boot-menu)).
+
+### LCR meter and voltmeter, step by step
+
+**You need** three BNC cables with clips, one **1 kΩ** resistor (better also 47 Ω, 10 kΩ and 100 kΩ; metal film, 1 %) and a multimeter.
+
+> Opening the LCR Meter **switches Gen Out on**. Take Gen Out off any circuit that must not get a signal. Discharge capacitors
+> before you connect them.
+
+#### Calibrate once (about five minutes)
+
+1. Press **Utility**, then **Apps**, then **LCR Meter**.
+2. Press **PAGE** twice, then **Calibrate**. A page with seven lines comes up; each says `done` or `not done`.
+3. **Channels.** Connect CH1 **and** CH2 to Gen Out with the cables you are going to use, all grounds together. Press **Channels**, then
+   **Start**. After about a minute a table shows how CH2 differs from CH1. Press **Save**.
+4. **Resistors.** Measure your resistor with the multimeter. Press **Resistors**; `1 kΩ` is shown first. Turn **V0** to change the marked digit,
+   **← Digit** and **Digit →** move the mark. Press **Save**, then **Back**.
+5. Now build the circuit: Gen Out and CH1 on one end of the resistor; CH2 and one lead for the part on the other end; the other lead
+   for the part on ground.
+
+   ```text
+   Gen Out ──┬──[ 1 kΩ ]──┬── lead   (part comes here)   lead ── GND
+            CH1          CH2
+   ```
+6. **Open.** Leave the two leads apart. Press **Open**, **Start**, and after 20 s **Save**.
+7. **Short.** Clip the two leads onto each other. Press **Short**, **Start**, **Save**.
+8. Press **Back**.
+
+If the screen says `It did not work`, the line under it tells why, for example `No signal on CH1: is it on Gen Out, is the Probe setting right?` Press
+**Again** after you have corrected it. Nothing is stored before you press Save.
+
+#### Measure a part
+
+1. Put the part between the two leads. For a 100 nF capacitor leave everything as it is (1 kHz, 1 kΩ, `To GND`).
+2. Read the large figure, for example `Cp 99.87 nF`, and at the upper right how far off it can be, `± 1.4 %`.
+3. Another kind of part? First menu page: **Frequency**, and **Resistor** if you change the resistor in the circuit.
+
+   | Part | Frequency | Resistor |
+   |---|---|---|
+   | capacitor below 2 nF | 100 kHz | 1 kΩ |
+   | capacitor 2 nF – 50 nF | 10 kHz | 1 kΩ |
+   | capacitor 50 nF – 2 µF | 1 kHz | 1 kΩ |
+   | electrolytic | 120 Hz | 47 Ω |
+   | coil below 50 µH | 1 MHz | 47 Ω |
+   | coil 50 µH – 500 µH | 100 kHz | 47 Ω |
+   | coil 500 µH – 20 mH | 10 kHz | 47 Ω or 1 kΩ |
+   | resistor up to 5 kΩ | 1 kHz | 1 kΩ |
+
+   For small capacitors and large resistors there is a second way to connect the part, `At CH1`:
+   [METER.md](docs/METER.md#which-resistor-and-which-frequency).
+4. A message in orange says what to do: `For a closer reading use the 47 Ω resistor (and set Resistor)`, `No signal on CH1 …`,
+   `Check the wiring: CH1 and CH2 are swapped, or get another signal`. All of them:
+   [METER.md](docs/METER.md#messages).
+5. **RUN/STOP** holds the reading. Pushing **V0** switches Relative on: the difference from this part, also in percent. **SAVE** writes a line to
+   `dsomod_meter.csv` on the USB stick.
+6. **MENU** closes the meter. Every setting of the scope is as it was, and Gen Out too.
+
+#### Voltmeter
+
+1. **Utility → Apps → Voltmeter.** If your probes are at 10X, press **PAGE** and set **CH1 Probe** and **CH2 Probe** to `10X`.
+2. Connect CH1 and its ground. The large figure is the DC voltage; the **CH1** key changes it to AC or DC+AC.
+3. `OL` means too high: take it off, or use a 10X probe. Never measure mains voltage with a cable or a 1X probe.
+4. For a closer reading: **PAGE**, **Calibrate**, then **Zero** (each tip on its own ground clip) and **CH1 Gain**, **CH2 Gain** (the scope gives 3 V DC
+   on Gen Out and you type in what the multimeter shows). [All steps](docs/METER.md#zero).
 
 ### Kingst LA1010, step by step
 

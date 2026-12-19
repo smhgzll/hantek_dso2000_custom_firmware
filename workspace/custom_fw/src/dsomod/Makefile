@@ -18,6 +18,8 @@ SRCS += splash.c uitheme.c brand.c
 SPEC_SRCS := spec.c spec_job.c spec_ui.c spec_io.c spec_tg.c spec_scpi.c sfft.c spec_dsp.c spec_meas.c spec_emi.c spec_vsa.c
 SRCS += $(SPEC_SRCS)
 SRCS += la_lanes.c
+# the LCR meter and the voltmeter (docs/METER.md; make test-meter)
+SRCS += mcalc.c meter.c meter_ui.c
 # instruments (docs/TRIGGER.md)
 SRCS += instr.c trig.c jitter.c
 SRCS += smooth.c
@@ -42,6 +44,7 @@ $(OUT)/version.stamp: FORCE | $(OUT)
 
 $(OUT)/%.o: %.c dsomod.h ui.h overlay.h font8x16.h theme.h dfonts.h $(OUT)/version.stamp | $(OUT)
 	$(CC) $(CFLAGS) -c $< -o $@
+$(OUT)/mcalc.o $(OUT)/meter.o $(OUT)/meter_ui.o: mcalc.h meter.h mfonts.h spec_shm.h
 $(OUT)/la_lanes.o: lanes.h
 $(OUT)/la.o: la_kingst.h kvis.h
 $(OUT)/kvis.o: kvis.h

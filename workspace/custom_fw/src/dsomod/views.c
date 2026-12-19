@@ -1,16 +1,17 @@
 /* views.c - one dsomod screen at a time in phoenix's wave area.
  *
  * The spectrum analyzer, the Bode plot, the curve tracer, Harmonics,
- * Segments and the logic lanes are jobs of their own. Each changes the time
+ * Segments, the logic lanes and the meter are jobs of their own. Each changes the time
  * base, the trigger or the generator, or reads records again and again, so
  * two of them disturb each other, and the one underneath works for nothing.
  * Opening one now closes those it cannot share the wave area with, as their
  * own menu item would:
  *
  *   opened                         closed
+ *   LCR Meter, Voltmeter           all the others (they fill the whole LCD)
  *   Spectrum, Bode, Curve Tracer   all the others
- *   Harmonics, Segments            Spectrum, Bode, Curve Tracer and each other
- *   logic lanes                    Spectrum, Bode, Curve Tracer
+ *   Harmonics, Segments            Spectrum, Bode, Curve Tracer, the meter and each other
+ *   logic lanes                    Spectrum, Bode, Curve Tracer, the meter
  *
  * The Logger and the MQTT client go on: they record, they have no screen.
  *
@@ -22,6 +23,7 @@
 #include "dsomod.h"
 #include <stdio.h>
 #include <time.h>
+#include <unistd.h>
 
 static const struct {
     unsigned me, closes;
@@ -29,12 +31,13 @@ static const struct {
     void (*close)(void);
     const char *name;
 } VIEWS[] = {
-    { VIEW_SPECTRUM, VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES, spec_busy, spec_close, "the spectrum analyzer" },
-    { VIEW_BODE, VIEW_SPECTRUM | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES, bode_busy, bode_close, "the Bode plot" },
-    { VIEW_CURVE, VIEW_SPECTRUM | VIEW_BODE | VIEW_HARM | VIEW_SEG | VIEW_LANES, curve_busy, curve_close, "the curve tracer" },
-    { VIEW_HARM, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_SEG, harm_busy, harm_close, "Harmonics" },
-    { VIEW_SEG, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_HARM, seg_busy, seg_close, "Segments" },
-    { VIEW_LANES, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE, lanes_running, lanes_close, "the logic lanes" },
+    { VIEW_METER, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES, meter_busy, meter_close, "the meter" },
+    { VIEW_SPECTRUM, VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES | VIEW_METER, spec_busy, spec_close, "the spectrum analyzer" },
+    { VIEW_BODE, VIEW_SPECTRUM | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES | VIEW_METER, bode_busy, bode_close, "the Bode plot" },
+    { VIEW_CURVE, VIEW_SPECTRUM | VIEW_BODE | VIEW_HARM | VIEW_SEG | VIEW_LANES | VIEW_METER, curve_busy, curve_close, "the curve tracer" },
+    { VIEW_HARM, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_SEG | VIEW_METER, harm_busy, harm_close, "Harmonics" },
+    { VIEW_SEG, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_METER, seg_busy, seg_close, "Segments" },
+    { VIEW_LANES, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_METER, lanes_running, lanes_close, "the logic lanes" },
 };
 #define NVIEWS ((int)(sizeof VIEWS / sizeof VIEWS[0]))
 
@@ -63,4 +66,13 @@ const char *view_wait(unsigned me, int ms)
         struct timespec n = { 0, 50 * 1000000L };
         nanosleep(&n, NULL);
     }
+}
+
+void settings_lent(int on)
+{
+    if (!on) { unlink(SETTINGS_LENT); return; }
+    FILE *f = fopen(SETTINGS_LENT ".new", "w");
+    if (!f) return;
+    fprintf(f, "%d\n", (int)getpid());
+    if (fclose(f) || rename(SETTINGS_LENT ".new", SETTINGS_LENT)) unlink(SETTINGS_LENT ".new");
 }

@@ -165,6 +165,42 @@ there after a restart, and Hantek's own save then wrote 13 files with the same c
 `make test-keys` checks the queue against `kbd_module_read`'s rule with 20 000 random
 mixes of keys and knobs.
 
+### Settings that are only lent (pkey.c)
+
+The meter, the Bode plot, the curve tracer and `dsomod cal` change the channels, the time base and the generator for their measurement and
+put everything back at the end. The key that opens them starts the 3 s above, so phoenix stored what it found then: the measurement's
+settings. Switched off during the measurement, the scope came up with the generator on and other V/div settings (seen in the emulator).
+
+`settings_lent()` (`views.c`) writes the number of the job's process to `/tmp/dsomod-lent`. While that process lives,
+`setup_autosave_last` (`0x714e0`) only notes that a save is due; it is done once the settings are back. The function is three words
+long, a load, a jump to `0x70ec0` with `home/setup/last.pho` and that text's address. `pkey.c` compares the three and puts a jump to its own
+version there. Boot report line `lent`.
+
+## A full screen of dsomod's own
+
+The LCR meter and the voltmeter ([METER.md](METER.md)) draw on the whole LCD while phoenix goes on under them as the driver of the channels and the
+generator. They use the spectrum analyzer's shared memory (`/tmp/dsomod-spec.shm`, `spec_shm.h`) with `full = 1`:
+
+| Part | What it does |
+|---|---|
+| `anolis_window_update` (pui.c), `anolis_wave_plot_get_canvas_pixcels_rgb565` (pla.c) | the two ways by which phoenix's pictures reach the LCD. Both return at once while `full` is set (`pspec_full()`), so phoenix also saves the work of copying |
+| `pspec_covers()` (pspec.c) | says "covered", so that phoenix's waves and measurements are not drawn for nobody ([PERFORMANCE.md](PERFORMANCE.md)) |
+| `read()` on the front panel (pspec.c) | every key goes to the job. A key that phoenix saw go down also comes up there, or phoenix would repeat the one that opened the meter |
+| the tap (pspec.c) | gives the job the samples of both channels, with time base, V/div and `armed_us` |
+| `full_end()` (pui.c) | afterwards every open window is painted whole. `anolis_wnd_manager_get_top` gives how many there are, `anolis_wnd_manager_get_window` each of them |
+
+The job stamps the memory all the time. If the stamp is older than 3 s, the LCD and the keys are phoenix's again: a job that has died or hangs cannot
+lock the scope. That is also why the job writes files in a process of their own, since the flash can take longer than that.
+
+**When was this capture started?** `pla_spi()` sees every start of the FPGA (`0xa8 0x7f`) and keeps the times of the last 16.
+phoenix's frames come through a queue, so a frame on the screen can be older than the last start; the queue's tag (as for
+[EXT sync](#ext-sync-phoenixs-frame-queue)) says which one it belongs to. `armed_us` is that time (CLOCK_MONOTONIC, 0 if not known). A job that has
+changed a setting takes only captures that were started after the change.
+
+**Trigger levels.** phoenix keeps a level for each of CH1 and CH2, as a place on the screen: volts = place × V/div − offset. The FPGA's two frequency
+counters use each channel's own level, also that of the channel that is not the source. The meter reads both before it changes a V/div or an
+offset, and puts them back last.
+
 ## The overlay (povl.c)
 
 phoenix draws a frame of the wave area with `anolis_wave_plot_backgroud`,
@@ -495,6 +531,8 @@ item is left out of Utility and nothing is called; the other menu items still wo
 | `/tmp/dsomod-report.hooks` | phook.c, for every hook (`phook_report`) | the boot report: one line per check ([below](#check-list-and-boot-report)) |
 | `/tmp/dsomod-overlay` | `dsomod overlay`, the measurement logger, the Bode plot, Math → Harmonics, `dsomod arb` (`ovl.c`) | mapped read-only by povl.c: what to draw in the wave area |
 | `/tmp/dsomod-overlay.log` | povl.c | at most 20 lines: hook state, plot sizes |
+| `/tmp/dsomod-spec.shm` | the spectrum analyzer's job, the meter's job and pspec.c | mapped read-write by both: samples, keys, the analyzer's picture, `full` ([above](#a-full-screen-of-dsomods-own)) |
+| `/tmp/dsomod-lent` | `settings_lent()` | the process whose settings phoenix must not store ([above](#settings-that-are-only-lent-pkeyc)) |
 | `/tmp/dsomod-lanes` | `dsomod la lanes run` (`la_lanes.c`) and pla.c | mapped read-write by both: the D0–D7 lanes, phoenix's time base and position |
 | `/tmp/dsomod-lanes.log` | pla.c | at most 20 lines: hook state |
 | `/tmp/dsomod-theme/` | ptheme.c | phoenix's skin file with the theme's colours |
@@ -552,6 +590,7 @@ hooks (/tmp/dsomod-report.hooks):
 | `theme` | phoenix starts | the theme named in `theme.conf` has a file | `off`: the stock look |
 | `chn_colors` | phoenix starts | 11 and 18 code words at 0x71d78 and 0x71ef8 | `stock`: phoenix's own trace colours |
 | `autosave` | phoenix starts | 58 code words at 0x431d4 | `stock`: every settings file is written again after each key |
+| `lent` | phoenix starts | three code words at 0x714e0 | `stock`: the settings of a measurement that runs (meter, Bode plot) can be stored as the user's |
 | `scpi` | first frame | `CHECK[]`: phoenix's PLT stubs and the USB SCPI thread's code | `stock`: no SCPI socket, so `meas`, `arb` and `record` are stock too. The web page's SCPI, Measure and Arb get no answer |
 | `meas` | first frame | `MCHECK[]`: the measurement frame queue's code | `stock`: `#MEAS` answers "measurements off" |
 | `arb` | first frame | `ACHECK[]`: `DAC16:BIN`'s handler and buffer | `stock`: lines with `DAC16:BIN` are refused |

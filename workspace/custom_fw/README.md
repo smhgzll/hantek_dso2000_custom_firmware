@@ -6,7 +6,7 @@
 
 The official Hantek update (the base), a selection of community mods and our own **dsomod**:
 instruments and settings in phoenix's own menus, a web page, the dsomod menu and a watchdog,
-in one `.upk` update package. Current version: 0.12.0, a pre-release (`config.mk`).
+in one `.upk` update package. Current version: 0.13.0, not released yet (`config.mk`).
 The user guide is the [README](../../README.md) in the repository root.
 
 ```text
@@ -87,7 +87,7 @@ scope's own interface stays in use:
 | Menu | Items |
 |---|---|
 | Utility, page 2 | **Apps** and **System**: side menus of dsomod's own |
-| Utility → Apps | Spectrum, Logic Analyzer, Bode Plot, Harmonics, Logger, Log Every, Quick Save; with their features on also Curve Tracer and Segments |
+| Utility → Apps | Spectrum, Logic Analyzer, LCR Meter (D models) and Voltmeter ([docs/METER.md](../../docs/METER.md)), Bode Plot, Harmonics, Logger, Log Every, Quick Save; with their features on also Curve Tracer and Segments |
 | Utility → Apps → Spectrum | Screen and all settings of the spectrum analyzer ([docs/SPECTRUM_ARCHITECTURE.md](../../docs/SPECTRUM_ARCHITECTURE.md)) |
 | Utility → System | dsomod Menu, Network, Net Info, Time Sync, Zone East, Zone West, USB Devices, Flash Health, Cal Info, Gen Cal, SCPI Lock, Hook Report, Renderer; with their features on also Ext Module, MQTT, MQTT Info, Unsigned |
 | Display | Theme, Wave Look, Grid Style, Effects |

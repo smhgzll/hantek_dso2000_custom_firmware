@@ -23,6 +23,14 @@
  * its 58 code words are compared first. Off: KEEP_AUTOSAVE=1 in
  * /etc/dsomod/dsomod.conf. Boot report line "autosave".
  *
+ * 3. Borrowed settings. The meter, the Bode plot and others change phoenix's
+ * settings for a while and put them back (dsomod.h, settings_lent()). The
+ * key that opened them starts those 3 s, so phoenix saved what they had set:
+ * after a power-off the scope came up with the generator on and the inputs
+ * on AC. While settings are lent (LENT_FILE holds the number of a living
+ * process) setup_autosave_last does nothing but note it; the save comes
+ * when they are back. Boot report line "lent".
+ *
  * Part 1 works with any phoenix and in the watchdog's safe mode.
  */
 #include <errno.h>
@@ -139,9 +147,11 @@ HIDDEN int pkey_waiting(int fd)
     return 1;
 }
 
+static void lent_poll(void);
 int select(int nfds, fd_set *rd, fd_set *wr, fd_set *ex, struct timeval *tv)
 {
     int fd = g_fd;
+    if (rd && fd >= 0 && fd < nfds && FD_ISSET(fd, rd)) lent_poll();     /* phoenix's main loop */
     if (!g_n || fd < 0 || fd >= nfds || !rd || !FD_ISSET(fd, rd))
         return (int)syscall(SYS__newselect, nfds, rd, wr, ex, tv);
     struct timeval now = { 0, 0 };
@@ -219,8 +229,67 @@ static int save_set(const char *name, const uint8_t *p, int n)
     return 1;
 }
 
+/* -------------------------------------------------- borrowed settings */
+#define LENT_FILE "/tmp/dsomod-lent"                           /* dsomod.h SETTINGS_LENT */
+#define LAST_FN 0x714e0u                                       /* setup_autosave_last() */
+static const uint32_t last_code[3] = { 0xe59f0000, 0xeafffe75, 0x000cb174 };
+static volatile int g_owed;                                    /* a save is still to be done */
+
+static int lent(void)
+{
+    char b[16] = "", p[32] = "/proc/";
+    int fd = (int)syscall(SYS_open, LENT_FILE, O_RDONLY | O_CLOEXEC), k = 6;
+    if (fd < 0) return 0;
+    long n = syscall(SYS_read, fd, b, sizeof b - 1);
+    syscall(SYS_close, fd);
+    for (long i = 0; i < n && b[i] >= '0' && b[i] <= '9'; i++) p[k++] = b[i];
+    p[k] = 0;
+    return k > 6 && syscall(SYS_access, p, 0) == 0;
+}
+
+static void save_now(void)                                     /* what the replaced code does */
+{
+    ((void (*)(const char *))0x70ec0)((const char *)0xcb174);  /* "home/setup/last.pho" */
+}
+
+static void autosave_last(void) __attribute__((used, noinline));
+static void autosave_last(void)
+{
+    if (lent()) { g_owed = 1; return; }
+    g_owed = 0;
+    save_now();
+}
+
+static void lent_poll(void)
+{
+    static long last;
+    if (!g_owed) return;
+    struct timeval t;
+    syscall(SYS_gettimeofday, &t, 0);
+    if (t.tv_sec == last) return;
+    last = t.tv_sec;
+    if (!lent()) { g_owed = 0; save_now(); }
+}
+
+static void lent_init(void)
+{
+    if (!phook_code_is(LAST_FN, last_code, 3)) { phook_report("lent", "stock", "code at 0x714e0 differs"); return; }
+    uintptr_t pg = LAST_FN & ~0xfffu;
+    if (syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC)) {
+        phook_report("lent", "stock", "no write access to the code page");
+        return;
+    }
+    volatile uint32_t *f = (volatile uint32_t *)LAST_FN;
+    f[1] = (uint32_t)(uintptr_t)autosave_last;
+    f[0] = 0xe51ff004;                                         /* ldr pc, [pc, #-4] */
+    syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_EXEC);
+    syscall(0x0f0002, LAST_FN, LAST_FN + 8, 0);                /* __ARM_NR_cacheflush */
+    phook_report("lent", "on", "0x714e0 waits while settings are lent");
+}
+
 HIDDEN void pkey_init(void)                                    /* phook.c, at start */
 {
+    lent_init();
     if (phook_conf_is("KEEP_AUTOSAVE=1")) {
         phook_report("autosave", "off", "KEEP_AUTOSAVE=1 in dsomod.conf");
         return;

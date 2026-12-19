@@ -66,6 +66,13 @@ python3 scripts/mkfont.py src/dsomod/dfonts.h INTER_DIR JBMONO_DIR
 the faces and their size in bytes. Check the archives' SHA-256 first, as listed above.
 With the same archives and Pillow the output is the same.
 
+The [meter's](METER.md) large figures are Inter too, in three sizes, with only the characters that they need. 4 bits a pixel, in
+`src/dsomod/mfonts.h`, about 57 KB of the program:
+
+```sh
+python3 scripts/mkfont.py --meter src/dsomod/mfonts.h INTER_DIR
+```
+
 To change a face, edit `FACES` in mkfont.py (file, pixel size, line height, baseline,
 tabular digits) or `EXTRA` (more characters). The `DFACE_*` numbers follow the order of
 `FACES`. Add new faces at the end, so the numbers used in ptext.c, ptheme.c and pui.c keep their meaning.

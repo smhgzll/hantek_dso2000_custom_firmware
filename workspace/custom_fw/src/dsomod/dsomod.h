@@ -257,6 +257,7 @@ int  cmd_native(int argc, char **argv);
 
 /* ------------------------------------------------------------------ gencal.c */
 int  cmd_gencal(int argc, char **argv);
+int  gencal_read(double *a, double *b);
 
 /* ------------------------------------------------------------------ cal.c */
 int  cmd_cal(int argc, char **argv);       /* channel calibration, read only (docs/CALIBRATION.md) */
@@ -456,7 +457,12 @@ void harm_close(void);
 
 /* ----------------------------------------------------------------- views.c */
 /* one screen at a time in the wave area */
-enum { VIEW_SPECTRUM = 1, VIEW_BODE = 2, VIEW_CURVE = 4, VIEW_HARM = 8, VIEW_SEG = 16, VIEW_LANES = 32 };
+enum { VIEW_SPECTRUM = 1, VIEW_BODE = 2, VIEW_CURVE = 4, VIEW_HARM = 8, VIEW_SEG = 16, VIEW_LANES = 32, VIEW_METER = 64 };
+/* While a job has phoenix's settings changed for its own use, between reading
+ * them and putting them back: phoenix does not save them (pkey.c), so a
+ * power-off in between leaves the user's. Ends with the process as well. */
+#define SETTINGS_LENT "/tmp/dsomod-lent"
+void settings_lent(int on);
 void view_take(unsigned me);             /* tell the others to stop; does not wait, prints nothing */
 #define VIEW_WAIT_MS 12000
 const char *view_wait(unsigned me, int ms);   /* in me's job: until they have; NULL, or who has not */
@@ -470,6 +476,13 @@ int  spec_post(const char *key, const char *val, char *msg, size_t ml);   /* POS
 int  spec_busy(void);                    /* the job runs */
 void spec_close(void);                   /* views.c: off, prints nothing (and so the other *_close) */
 int  spec_tg_busy(void);                 /* its tracking generator owns the generator */
+
+/* ----------------------------------------------------------------- meter.c */
+/* the LCR meter and the voltmeter, on the whole LCD (docs/METER.md) */
+int  cmd_meter(int argc, char **argv);
+int  meter_start(const char *what);      /* "lcr", "volt": from the menu */
+int  meter_busy(void);
+void meter_close(void);
 
 /* ------------------------------------------------------------------ bode.c */
 int  cmd_bode(int argc, char **argv);

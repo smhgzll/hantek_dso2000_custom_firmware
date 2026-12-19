@@ -120,6 +120,7 @@ static int save_settings(int ch, char *err, size_t el)
         int rc = ask(q, g_saved[i], sizeof g_saved[i]);
         if (rc) { snprintf(err, el, "no answer to %s (%s)", q, scpi_strerror(rc)); return -1; }
     }
+    settings_lent(1);
     return 0;
 }
 
@@ -127,6 +128,7 @@ static void restore_settings(void)
 {
     for (int i = 0; i < NSAVED; i++)
         if (g_saved[i][0]) setf("%s %s", g_key[i], g_saved[i]);
+    settings_lent(0);
 }
 
 /* ------------------------------------------------------------- measuring */
@@ -261,8 +263,8 @@ int cal_check(int argc, char **argv)
         else goto usage;
     }
     if (sine && ref <= 0) { fprintf(stderr, "cal check: a sine needs its peak-to-peak (> 0)\n"); return 2; }
-    if (bode_busy() || curve_busy() || spec_busy()) {
-        fprintf(stderr, "cal check: the Bode plot, the curve tracer or the spectrum analyzer is running\n");
+    if (bode_busy() || curve_busy() || spec_busy() || meter_busy()) {
+        fprintf(stderr, "cal check: the Bode plot, the curve tracer, the spectrum analyzer or the meter is running\n");
         return 2;
     }
     int lk = open(CC_LOCK, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
@@ -575,8 +577,8 @@ int cal_resp(int argc, char **argv)
             if (!profile_name_ok(prof)) { fprintf(stderr, "cal resp: a profile name is letters, digits, - _ . (31 at most)\n"); return 2; }
         } else goto usage;
     }
-    if (bode_busy() || curve_busy() || spec_busy()) {
-        fprintf(stderr, "cal resp: the Bode plot, the curve tracer or the spectrum analyzer is running\n");
+    if (bode_busy() || curve_busy() || spec_busy() || meter_busy()) {
+        fprintf(stderr, "cal resp: the Bode plot, the curve tracer, the spectrum analyzer or the meter is running\n");
         return 2;
     }
     int lk = open(CC_LOCK, O_RDWR | O_CREAT | O_CLOEXEC, 0644);

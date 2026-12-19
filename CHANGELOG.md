@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.13.0 (not released yet): LCR meter and voltmeter
+
+### Added
+
+* **Utility → Apps → LCR Meter** (D models): C, L, R and Z of a part, with D, Q, ESR and phase, through a known resistor, at six
+  frequencies from 100 Hz to 1 MHz. On the whole screen, in every theme. The estimated error of each reading is shown beside it
+  ([docs/METER.md](docs/METER.md)). Swapped channels and a foreign signal are told, not shown as a value.
+* **Utility → Apps → Voltmeter**: DC, AC or DC+AC of both channels, frequency, minimum, maximum, mean, difference.
+* **Their own calibration**: how CH2 differs from CH1 at each V/div and frequency, the known resistors, the open and the shorted leads, the
+  voltmeter's zero and gain. One for each Probe setting. Hantek's calibration is neither changed nor needed.
+* `dsomod meter` on the console; `Save to USB` writes the readings to `dsomod_meter.csv`.
+* Opening one of dsomod's measuring screens closes the others, these two included. While they are open nothing of phoenix reaches the
+  screen and no key reaches phoenix.
+
+### Fixed
+
+* **Settings of a measurement stored as the user's.** The scope stores its settings 3 s after a key. With the Bode plot or the curve tracer running, it stored
+  what those had set. When the scope was switched off then, it came up with the generator on and another V/div. Now phoenix
+  waits until the settings are back ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#settings-that-are-only-lent-pkeyc)).
+
+### Tested
+
+* On a PC: the 23 test groups; `make test-meter` is new (the arithmetic with noise, 8 bits and channels that differ; every screen in every theme).
+* In the emulator (2026-12-19), whose FPGA model can now have an LCR circuit with cables on its channels, and channels and a generator that are wrong on
+  purpose ([docs/emulator.md](docs/emulator.md)): 25 parts within 1.5 % and within the error shown; the voltmeter from DC to 15 MHz; all ways of
+  closing, also with the job killed, with the settings equal before and after.
+* Not on a real scope yet.
+
 ## 0.12.6 (2026-12-19, pre-release): Auto no longer pauses a filter that fits
 
 ### Fixed

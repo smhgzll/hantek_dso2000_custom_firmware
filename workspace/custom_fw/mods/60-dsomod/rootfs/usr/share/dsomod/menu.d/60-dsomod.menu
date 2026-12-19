@@ -49,6 +49,19 @@ exec = /usr/bin/dsomod native open-la
 
 item
 menu = apps
+type = button
+text = LCR Meter
+needs = generator
+exec = /usr/bin/dsomod native meter lcr
+
+item
+menu = apps
+type = button
+text = Voltmeter
+exec = /usr/bin/dsomod native meter volt
+
+item
+menu = apps
 type = choose
 text = Bode Plot
 needs = generator

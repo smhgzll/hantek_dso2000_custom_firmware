@@ -58,6 +58,8 @@ static void usage(void)
         "                            the screen's measurements -> CSV on the USB stick\n"
         "  dsomod bode [start|stop|status|range N|run [-f F1] [-t F2] [-n PPD]]\n"
         "                            Bode plot with the generator: CH1 in, CH2 out\n"
+        "  dsomod meter lcr|volt|off|status|set NAME VALUE\n"
+        "                            LCR meter (generator and one resistor) and voltmeter, full screen\n"
         "  dsomod harmonics [ch1|ch2|off|status|run [-c 1|2] [-n COUNT]]\n"
         "                            THD, THD+N and harmonics 2-10 of a channel, live\n"
         "  dsomod spectrum on|ch1|ch2|both|off | status | keys | set KEY VALUE ... | get KEY | do ACTION\n"
@@ -197,6 +199,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "overlay"))     return cmd_overlay(argc, argv);
     if (!strcmp(c, "logger"))      return cmd_logger(argc, argv);
     if (!strcmp(c, "bode"))        return cmd_bode(argc, argv);
+    if (!strcmp(c, "meter"))       return cmd_meter(argc, argv);
     if (!strcmp(c, "harmonics"))   return cmd_harmonics(argc, argv);
     if (!strcmp(c, "spectrum"))    return cmd_spectrum(argc, argv);
     if (!strcmp(c, "arb"))         return cmd_arb(argc, argv);

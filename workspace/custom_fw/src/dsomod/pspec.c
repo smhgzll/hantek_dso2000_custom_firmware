@@ -44,6 +44,7 @@ int povl_main(const void *plot) HIDDEN;          /* povl.c: not the zoom view's 
 int pkey_waiting(int fd) HIDDEN;                                     /* pkey.c */
 ssize_t pkey_give(int fd, void *buf, ssize_t r, size_t len) HIDDEN;
 uint32_t pla_arms(void) __attribute__((weak)) HIDDEN;                /* pla.c */
+int64_t pla_armed_us(void) __attribute__((weak)) HIDDEN;
 int64_t pla_timebase(void) __attribute__((weak)) HIDDEN;
 int64_t ptrig_vdiv(int ch) __attribute__((weak)) HIDDEN;             /* ptrig.c */
 int ptrig_captures(void) __attribute__((weak)) HIDDEN;
@@ -78,6 +79,7 @@ static spec_shm_t *g_old;                       /* let go of, not unmapped yet *
 static int64_t g_old_us;
 static volatile int g_keyfd = -1;
 static int g_keyfd_nb = -1;                     /* O_NONBLOCK of that fd; -1 unknown */
+static uint32_t g_down[2];                      /* keys that phoenix saw go down */
 
 static int64_t now_us(void)
 {
@@ -187,7 +189,7 @@ static void tap(spec_shm_t *s, const uint8_t *pb, int w, int h, int64_t now)
     f->frame = idx;
     f->t_us = now;
     f->w = w; f->h = h;
-    f->tb_ps = tb; f->vdiv[0] = vd[0]; f->vdiv[1] = vd[1]; f->arms = arms;
+    f->tb_ps = tb; f->vdiv[0] = vd[0]; f->vdiv[1] = vd[1]; f->arms = arms; f->armed_us = pla_armed_us ? pla_armed_us() : 0;
     for (int c = 0; c < 2; c++) {
         f->n[c] = 0; f->segs[c] = 0; f->hash[c] = hs[c];
         if (!first[c]) continue;
@@ -231,6 +233,17 @@ HIDDEN void pspec_waves(void *plot)
     tap(s, pb, w, h, now);
 }
 
+/* 1: the meter has the whole LCD (spec_shm.h: full). phoenix goes on - it
+ * runs the channels and the generator for the meter - but what it paints
+ * stays away from the screen: the two places that copy to it ask here
+ * (pui.c, pla.c) */
+HIDDEN int pspec_full(void)
+{
+    int64_t now = now_us();
+    spec_shm_t *s = shm(now);
+    return live(s, now) && s->full;
+}
+
 /* for psmooth.c: the analyzer is taking samples, picture or not */
 HIDDEN int pspec_live(void)
 {
@@ -244,7 +257,9 @@ HIDDEN int pspec_covers(const void *plot)
 {
     int64_t now = now_us();
     spec_shm_t *s = shm(now);
-    if (!live(s, now) || !povl_api_ok()) return 0;
+    if (!live(s, now)) return 0;
+    if (s->full) return 1;
+    if (!povl_api_ok()) return 0;
     int w = rd_int(plot, P_W), h = rd_int(plot, P_H), r = s->img_ready;
     if (!rd_ptr(plot, P_PIX) || w < 400 || h < 200 || w > SPEC_IMG_W || h > SPEC_IMG_H) return 0;
     return (r == 0 || r == 1) && s->img_w == w && s->img_h == h;
@@ -303,13 +318,17 @@ HIDDEN void pspec_keyfd(int fd)                         /* nograb.c: the fd phoe
     g_keyfd = fd;
 }
 
-/* the job's events out of what read() got; returns the bytes left */
+/* the job's events out of what read() got; returns the bytes left. A key
+ * that phoenix saw go down comes up there as well (the one that opened the
+ * meter): it would go on repeating it */
 static ssize_t take_keys(spec_shm_t *s, struct input_event *ev, ssize_t r, int64_t now)
 {
     int n = (int)(r / (ssize_t)sizeof *ev), j = 0;
     for (int i = 0; i < n; i++) {
         unsigned c = ev[i].code;
-        if (ev[i].type == EV_KEY && c > 0 && c < 64 && (s->keymask[c >> 5] >> (c & 31) & 1)) {
+        int his = ev[i].type == EV_KEY && c < 64 && !ev[i].value && (g_down[c >> 5] >> (c & 31) & 1);
+        if (his) g_down[c >> 5] &= ~(1u << (c & 31));
+        if (!his && ev[i].type == EV_KEY && c > 0 && c < 64 && (s->keymask[c >> 5] >> (c & 31) & 1)) {
             uint32_t k = s->key_w;
             if (k - s->key_r < SPEC_KEYS) {
                 spec_key_t *q = &s->keys[k % SPEC_KEYS];
@@ -327,6 +346,16 @@ static ssize_t take_keys(spec_shm_t *s, struct input_event *ev, ssize_t r, int64
     return (ssize_t)j * (ssize_t)sizeof *ev + (r % (ssize_t)sizeof *ev);
 }
 
+/* the keys phoenix has seen go down */
+static void note_keys(const struct input_event *ev, ssize_t r)
+{
+    for (int i = 0, n = (int)(r / (ssize_t)sizeof *ev); i < n; i++) {
+        unsigned c = ev[i].code;
+        if (ev[i].type != EV_KEY || c >= 64) continue;
+        if (ev[i].value) g_down[c >> 5] |= 1u << (c & 31); else g_down[c >> 5] &= ~(1u << (c & 31));
+    }
+}
+
 /* phoenix reads its front panel one key at a time (pkey.c) */
 ssize_t read(int fd, void *buf, size_t len)
 {
@@ -336,9 +365,9 @@ ssize_t read(int fd, void *buf, size_t len)
         if (fd != g_keyfd || r < (ssize_t)sizeof(struct input_event)) return r;
         int64_t now = now_us();
         spec_shm_t *s = g_s;
-        if (!s || !live(s, now) || !s->keys_on) return pkey_give(fd, buf, r, len);
+        if (!s || !live(s, now) || !s->keys_on) { note_keys(buf, r); return pkey_give(fd, buf, r, len); }
         ssize_t left = take_keys(s, buf, r, now);
-        if (left > 0) return pkey_give(fd, buf, left, len);
+        if (left > 0) { note_keys(buf, left); return pkey_give(fd, buf, left, len); }
         /* everything was the job's: a blocking fd waits for the next event,
          * a non-blocking one says "nothing yet" */
         if (g_keyfd_nb < 0) {

@@ -75,6 +75,14 @@ of `stop` and `ch1`, `ch2`, `math`), so a plot that stays on the screen follows 
 change. With `THEME=stock`, or the cards off, the panels are drawn as before: the 8 × 16
 font, square boxes, the same colours as always.
 
+## The LCR meter and the voltmeter
+
+[`meter_ui.c`](../workspace/custom_fw/src/dsomod/meter_ui.c) draws the [meter](METER.md) on the whole LCD, in the theme's colours:
+cards for the settings, one large figure, two middle ones, a row of small ones, the wiring as a picture, a message line, and a menu
+like phoenix's on the right with lists that open beside a key. phoenix is not stopped for it, it goes on under the screen
+([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#a-full-screen-of-dsomods-own)). The large figures have their own font data ([FONTS.md](FONTS.md)).
+`make test-meter` draws all 21 pictures in every theme on a PC.
+
 ## Code
 
 | File | What |

@@ -35,6 +35,11 @@ agreed.
 How phoenix uses A and B is not documented. From the formula below, A scales the
 amplitude and B corrects the DC offset (B = offset error in mV / A / 10).
 
+For a sine, phoenix writes the amplitude to the FPGA (W 0x57) as the whole number below Vpp / 7 × 2048 × A: the fraction is cut off, not
+rounded. With A = 0.83 one step is about 4 mV Vpp, so a small amplitude can be up to one step too low: at 20 mVpp that is as much as a
+fifth. The [meter's](METER.md#how-it-works) calibration asks for voltages that lie in the middle of a step, and so knows
+what comes out.
+
 ## Calibrating
 
 You need the scope, a BNC cable, and about 30 minutes.

@@ -1651,11 +1651,41 @@ static void watch_poll(void)
     }
 }
 
+int pspec_full(void) HIDDEN;                  /* pspec.c */
+
+/* The meter had the LCD and has given it back: every window that is open now
+ * (the scope's screen, a side menu, a dialog) is painted whole. phoenix
+ * itself only paints what changes, so the menu's place stayed empty.
+ * libanolis's window manager knows them: get_top gives how many there are,
+ * get_window the i-th */
+static void full_end(void)
+{
+    static int was;
+    if (pspec_full()) { was = 1; return; }
+    if (!was || !g_inv) return;
+    was = 0;
+    void *(*mgr)(void) = (void *(*)(void))phook_real_fn("libanolis", "anolis_default_wnd_manager");
+    int (*top)(void *) = (int (*)(void *))phook_real_fn("libanolis", "anolis_wnd_manager_get_top");
+    void *(*get)(void *, int) = (void *(*)(void *, int))phook_real_fn("libanolis", "anolis_wnd_manager_get_window");
+    wrect_t rect = (wrect_t)phook_real_fn("libanolis", "anolis_widget_rect");
+    void *m = mgr && top && get && rect && anolis_known() ? mgr() : NULL;
+    int n = m ? top(m) : 0;
+    for (int i = 0; i < n && i < 16; i++) {
+        void *w = get(m, i);
+        int r[4] = { 0, 0, 0, 0 };
+        if (!w) continue;
+        rect(w, r);
+        /* (a window's picture is as large as the screen: r is its place in it) */
+        if (r[2] > 0 && r[3] > 0) g_inv(w, r);
+    }
+}
+
 /* every frame (ptheme.c's theme_tick): the record bar again when what it
  * shows changed */
 HIDDEN void pui_frame(void)
 {
     watch_poll();
+    full_end();
     if (RB.want == RB.drawn || !g_main_win || !g_inv) return;
     RB.drawn = RB.want;
     int a[4] = { RB.bx, RB.by, RB.bw, RB.bh };
@@ -1715,6 +1745,12 @@ int anolis_window_update(void *win, void *arg)
         rect(win, r);
         if (r[2] == WIN_W && r[3] == WIN_H) g_main_win = win;   /* the scope's screen */
     }
+    /* the meter has the LCD: nothing of phoenix reaches it. Afterwards every
+     * window is painted whole, as after a change of the renderer (sig) */
+    static unsigned full_gen;
+    static int was_full;
+    if (phook_in_phoenix() && pspec_full()) { was_full = 1; return 0; }
+    if (was_full) { was_full = 0; full_gen++; }
     if (win && win == g_main_win) clock_poll();
     static volatile int in_inv;               /* the thread inside our invalidate */
     if (in_inv && in_inv == (int)syscall(SYS_gettid)) {
@@ -1727,7 +1763,7 @@ int anolis_window_update(void *win, void *arg)
         wave_params_t wp;
         theme_ui(&u);
         theme_wave_params(&wp);
-        int sig = u.on << 1 | wp.engine, i = 0, again = 0;
+        int sig = (int)(full_gen << 2) | u.on << 1 | wp.engine, i = 0, again = 0;
         if (win == g_main_win) {
             /* the scope's screen has its own entry: the toasts and menus
              * that come and go would push it out of the ring below */

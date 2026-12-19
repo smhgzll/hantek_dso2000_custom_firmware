@@ -42,6 +42,7 @@
 #define HIDDEN __attribute__((visibility("hidden")))
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 int phook_in_phoenix(void) HIDDEN;
+int pspec_full(void) HIDDEN;
 int povl_main(const void *plot) HIDDEN;          /* povl.c: not the zoom view's plot */
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 uint32_t phook_fb(uint32_t rgb) HIDDEN;
@@ -160,6 +161,7 @@ static long g_retry;
  * one the n+1-th arm follows. EXT sync pairs an analyzer capture with the
  * scope capture read before the next arm. */
 static volatile uint32_t g_arms, g_read_tag;
+static int64_t g_arm_us[16];                             /* when the last ones were */
 void pla_spi(const void *xfer) HIDDEN;
 void pla_spi(const void *xfer)
 {
@@ -168,6 +170,9 @@ void pla_spi(const void *xfer)
     const uint8_t *tx = (const uint8_t *)(uintptr_t)t->tx_buf;
     if (tx[0] == 0xa1) { g_read_tag = g_arms + 1; return; }
     if (tx[0] != 0xa8 || tx[1] != 0x7f) return;
+    struct timespec now;
+    syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &now);
+    g_arm_us[(g_arms + 1) % 16] = (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
     uint32_t a = __sync_add_and_fetch(&g_arms, 1);
     lanes_t *l = g_map;
     if (l) l->scope.arms = a;
@@ -244,6 +249,16 @@ static uintptr_t q_pop(void *q, void *ts)
 }
 
 uint32_t pla_arms(void) { return g_arms; }
+
+/* for pspec.c, while phoenix draws a frame: when the capture it shows was
+ * started (CLOCK_MONOTONIC, us; 0 unknown). The capture tagged n was read
+ * before the n-th arm, so the one before that started it */
+HIDDEN int64_t pla_armed_us(void);
+int64_t pla_armed_us(void)
+{
+    uint32_t a = g_arms, n = g_q > 0 ? g_shown_tag - 1 : a - 2;
+    return a - n < 15 ? g_arm_us[n % 16] : 0;
+}
 
 static int code_is(uint32_t at, const uint32_t *code, int n)
 {
@@ -681,6 +696,7 @@ static void lanes_frame(void *plot)
 int anolis_wave_plot_get_canvas_pixcels_rgb565(void *plot, void *fb, void *dst, void *src)
 {
     if (!A.copy) A.copy = (copy_t)phook_real_fn("libanolis", "anolis_wave_plot_get_canvas_pixcels_rgb565");
+    if (pspec_full()) return 0;                 /* the meter has the LCD (pspec.c) */
     if (plot && phook_in_phoenix() && api() && povl_main(plot)) lanes_frame(plot);
     return A.copy ? A.copy(plot, fb, dst, src) : -1;
 }

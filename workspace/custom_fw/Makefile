@@ -17,6 +17,8 @@
 #   make test-spectrum  the spectrum analyzer's engine on the host (gcc, NumPy, SciPy)
 #   make test-harm      Math > Harmonics' arithmetic on made-up records (cc)
 #   make test-brand     the boot splash in every theme, drawn on the host (gcc)
+#   make test-meter  the LCR meter's and voltmeter's arithmetic on made-up circuits, and their
+#                   screens in every theme, drawn on the host (cc)
 #   make test-la    the logic analyzer's decoders against test vectors, the Kingst protocol and
 #                   KingstVIS's files (cc, node, python3; rcc and g++ if there)
 #   make test-gfx   the rounded boxes' and the traces' fast paths against the plain ones (cc)
@@ -251,6 +253,11 @@ test-harm:
 test-brand:
 	sh tests/brand/run.sh build/brand
 
+# the LCR meter and voltmeter: arithmetic, calibration and the estimated
+# error on made-up circuits; the screens go to build/meter/THEME/*.png
+test-meter:
+	sh tests/meter/run.sh build/meter
+
 # the external module's protocol (../ext): the reference firmware's core on
 # the host (g++), the sketch type-checked against stand-in Arduino headers
 # for both boards, and the simulator against the same vectors
@@ -300,4 +307,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-menu test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-menu test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand test-meter plugins plugin-sign test-plugins emu shell clean

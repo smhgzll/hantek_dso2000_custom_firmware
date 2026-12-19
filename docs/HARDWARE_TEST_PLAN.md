@@ -218,6 +218,8 @@ Bode and Arb need a D model.
 | Harmonics | the generator's 1 kHz square wave into CH1; Math → Harmonics ([HARMONICS.md](HARMONICS.md)) | H3 is about a third of H1 (−9.5 dB) and H5 about a fifth (−14 dB); even harmonics are low |
 | Spectrum analyzer | the generator's 1 kHz square wave, or the compensation output, into CH1; Utility → Apps → Spectrum: each Screen in turn, then Off ([SPECTRUM_KNOWN_LIMITATIONS.md](SPECTRUM_KNOWN_LIMITATIONS.md)) | a line at 1 kHz and at its odd multiples, the third 9.5 dB below the first; after Off the waves are back with the time base you had. Report the output of `dsomod bench spectrum` and `dsomod spectrum bench` |
 | Bode plot | generator → R → C to ground, CH1 at the generator, CH2 across C. For example 1.6 kΩ and 100 nF, so fc ≈ 1 kHz. Then Wave Gen → Bode Plot ([BODE.md](BODE.md)) | about −3 dB and −45° near fc; the gain falls by about 20 dB per decade above it |
+| LCR meter (new, not yet on a real scope) | [METER.md](METER.md#a-first-measurement): Channels, then Open and Short with 1 kΩ, then a 100 nF film capacitor and a resistor that a multimeter knows | within the estimated error on the screen. After Close every setting is as before, Gen Out too. Report the table of Channels, the readings with the parts' values, and which cables |
+| Voltmeter (new, not yet on a real scope) | [METER.md](METER.md#voltmeter): Zero, then a battery and a multimeter beside it | within 1 % after Gain, within 3 % and a tenth of a division before it |
 | Arbitrary waveforms | Wave Gen → Arb Slot, Arb Shape; CH1 to Arb ([AWG.md](AWG.md)) | the generator plays the shape, and CH1 shows it |
 
 Writing a slot replaces the waveform that was in it. The backup holds the old ones in

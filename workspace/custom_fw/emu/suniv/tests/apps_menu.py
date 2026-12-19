@@ -15,7 +15,8 @@ What it does, through the emulated front panel and the shim's log only:
   2. Utility > Apps opens dsomod's menu, built in place of HOSTS[0], with
      every item bound and phoenix's Return last; Apps > Spectrum opens its
      own in place of HOSTS[1], and its Return goes back to Apps
-  3. Quick Save runs its command; Log Every and Harmonics change their state
+  3. Quick Save runs its command; LCR Meter and Voltmeter open their screens
+     and MENU closes them; Log Every and Harmonics change their state
      files; Math's own Harmonics item then shows the same choice. The
      settings are put back.
   4. Return goes back to Utility, on the page the Apps item is on
@@ -75,6 +76,13 @@ def wait_for(c, cond, timeout):
             return lg
         time.sleep(0.5)
     return None
+
+
+def all_bound(tail, items):
+    """(ok, text): a menu of dsomod's own, every one of its `items` bound"""
+    m = re.search(r"(\d+) items, (\d+) of dsomod's", tail)
+    return (bool(m) and m.group(1) == m.group(2) == str(len(items)) and 'inactive' not in tail,
+            m.group(0) if m else tail[:200])
 
 
 def builds(lg, name):
@@ -162,6 +170,35 @@ def state(c, path, k):
     return m.group(1) if m else ''
 
 
+def meter_opens(c, apps_pos, nutil, apps, text, mode):
+    """Apps > LCR Meter or Voltmeter: its screen opens, measures, and MENU
+    closes it with phoenix's settings back. (The LCR Meter has the
+    generator's output on while it is open.)"""
+    if not open_apps(c, apps_pos, nutil):
+        check('Apps opens again', False)
+        return
+    status = lambda: sh(c, 'dsomod meter status')
+    key(apps_item(c, apps, text) or 'wait1')
+    t0, st = time.time(), ''
+    while time.time() - t0 < 40:
+        st = status()
+        if 'OPEN=1' in st and 'MODE=%s' % mode in st:
+            break
+        time.sleep(1)
+    ok = 'OPEN=1' in st and 'MODE=%s' % mode in st
+    check('%s opens its screen' % text, ok, ' '.join(st.split())[:120])
+    if not ok:
+        return
+    time.sleep(5)
+    key('menu wait1500')
+    t0 = time.time()
+    while time.time() - t0 < 30 and ('OPEN=1' in status() or 'yes' in sh(c, 'test -e /tmp/dsomod-lent && echo yes')):
+        time.sleep(1)
+    check('MENU closes %s, the settings are back' % text, 'OPEN=0' in status()
+          and 'yes' not in sh(c, 'test -e /tmp/dsomod-lent && echo yes'))
+    time.sleep(4)
+
+
 def choose_once(c, apps_pos, nutil, apps, text):
     """Apps > `text`, an item with a list: the next value taken (F key, V0 one
     step on, V0 pushed); True when its command ran"""
@@ -191,9 +228,10 @@ def run(c):
     lg = log(c)
     check('phoenix and libanolis as expected', 'apps: on' in lg,
           ([l for l in lg.splitlines() if l.startswith('apps:')] or ['no apps line'])[0])
-    m = re.search(r'menu file \S*utility_menu.xml\n\s+(\d+) items, dsomod\'s from (\d+)', lg)
-    check('Utility menu extended', bool(m) and 'inactive' not in lg, m.group(0).strip() if m else lg[-300:])
     util = items_of(c, 'utility_menu.xml')
+    m = re.search(r'menu file \S*utility_menu.xml\n\s+(\d+) items, (\d+) of dsomod\'s', lg)
+    check('Utility menu extended', bool(m) and m.group(1) == str(len(util)) and m.group(2) != '0'
+          and 'inactive' not in lg, m.group(0).strip() if m else lg[-300:])
     if 'Apps' not in util:
         check('Apps item in Utility', False, ', '.join(util))
         return
@@ -208,9 +246,7 @@ def run(c):
         return
     apps = items_of(c, 'apps_menu.xml')
     tail = lg[lg.rfind('menu file res/menu/' + HOST):]
-    m = re.search(r'(\d+) items, dsomod\'s from (\d+)', tail)
-    check('all Apps items bound', bool(m) and m.group(1) == str(len(apps)) and m.group(2) == '1'
-          and 'inactive' not in tail, m.group(0) if m else tail[:200])
+    check('all Apps items bound', *all_bound(tail, apps))
     check('Return is the last item', apps and apps[-1] == '@string/ret', ', '.join(apps))
     print('      Apps: ' + ', '.join(apps))
 
@@ -221,9 +257,8 @@ def run(c):
         lg = log(c)
         spec = items_of(c, 'spectrum_menu.xml')
         tail = lg[lg.rfind('menu file res/menu/' + HOST2):]
-        m = re.search(r'(\d+) items, dsomod\'s from (\d+)', tail)
-        check('Spectrum opens from Apps, all items bound', n > 0 and bool(m) and m.group(1) == str(len(spec))
-              and m.group(2) == '1' and 'inactive' not in tail, m.group(0) if m else tail[:200])
+        ok, what = all_bound(tail, spec)
+        check('Spectrum opens from Apps, all items bound', n > 0 and ok, what)
         print('      Spectrum: ' + ', '.join(spec))
         npages = (len(spec) + PER_PAGE - 1) // PER_PAGE
         ok = goto_page(c, 'menu file res/menu/' + HOST2, npages - 1, npages)
@@ -241,6 +276,10 @@ def run(c):
         line = [l for l in lg.splitlines() if l.startswith('apps / Quick Save:')]
         check('Quick Save runs its command', n > 0, line[-1] if line else '')
         time.sleep(6)                   # until its toast is gone (2.5 to 5 s)
+
+    for text, mode in (('LCR Meter', 'lcr'), ('Voltmeter', 'volt')):
+        if text in apps:
+            meter_opens(c, apps_pos, nutil, apps, text, mode)
 
     if 'Log Every' in apps:
         was = state(c, '/etc/dsomod/logger.conf', 'EVERY') or '1'

@@ -30,6 +30,7 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [SMOOTHING.md](SMOOTHING.md) | CH1, CH2 → Smooth, Level, Spikes: less noise and no spikes in a channel's trace, what that does to the bandwidth and to the measurements |
 | [LOGGER.md](LOGGER.md) | Measure → Logger: the screen's measurements to a CSV file on the USB stick |
 | [BODE.md](BODE.md) | Wave Gen → Bode Plot: the sweep, how each point is measured, the emulator's test circuit |
+| [METER.md](METER.md) | Utility → Apps → LCR Meter and Voltmeter: wiring, which resistor and frequency, the calibration step by step, accuracy, every message, how it works |
 | [HARMONICS.md](HARMONICS.md) | Math → Harmonics: THD, THD+N and the harmonics of a channel, how they are computed |
 | [AWG.md](AWG.md) | The generator's arbitrary waveforms ARB1–ARB4: the Wave Gen items, shapes, CSV files, formulas, the web editor, phoenix's slot format |
 | [CLOCK.md](CLOCK.md) | The clock: time from the network, time zone, an RTC module (DS3231, DS1307) |
