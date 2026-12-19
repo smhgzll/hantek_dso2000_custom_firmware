@@ -73,7 +73,7 @@ How long Low-pass makes a square edge (10 to 90 %): 2.7, 6.5, 12, 25 and 49 samp
 | the automatic measurements: on the screen, over SCPI, in the Logger and MQTT | Math and FFT |
 | Pass/Fail: the mask test comes after the smoothing (read from the code) | the serial decoders and the trigger: they work in the FPGA |
 | | the spectrum analyzer, the Bode plot, the curve tracer: while one of them is on the screen, smoothing rests |
-| | Auto Set (which also [switches it off](#auto-switches-it-off)) and the self-calibration |
+| | Auto Set (the smoothing [comes back by itself](#after-auto)) and the self-calibration |
 
 So Vpp no longer counts the noise, and a rise time is the one of the smoothed edge: with
 Low-pass it is too long when the edge is near the figures above. Use Edges, a lower level
@@ -87,12 +87,46 @@ first real scope with 0.12.0. Since 0.12.1 the line in the corner then ends with
 **cuts the signal**, in the warning colour. It appears when the trace looked like a signal before the filter
 (not like noise) and less than half of its power is left, for several frames in a row.
 
-### Auto switches it off
+### After Auto
 
-The **Auto** key, and `:AUToset` over SCPI, set Smooth and Spikes of both channels to Off since
-0.12.1, because the key is there to show the signal. A message says so. **Cancel** in the AutoScale menu, which
-brings back the settings from before, brings the smoothing back too, unless you have changed it
-in between. Levels stay as they are. Tried on the real scope.
+The **Auto** key, and `:AUToset` over SCPI, find and lock the bare signal. Since 0.12.5 your Smooth, Level and Spikes
+stay as you set them, and they come on again by themselves:
+
+1. While Auto works, nothing is smoothed.
+2. Then dsomod tries each channel's settings on copies of the next ten captures. The picture stays as it was captured
+   meanwhile. At 30 captures a second that is a third of a second. Slow time bases take longer, because only new
+   captures count: at 500 ms/div, where one takes 8 s, about 20 seconds.
+3. If the signal is still there behind the filter, the smoothing comes on. There is no message; the line in the corner
+   is back.
+4. If a setting would take the signal away (more than half of its power, as above), only that setting is **paused**, and
+   only on that channel. A message says so: `Auto: CH1 Smooth paused: would hide the signal`. The line in the corner
+   keeps saying it:
+
+| The line in the corner | Meaning |
+|---|---|
+| `CH1 Low-pass 3 paused: would hide the signal` | CH1 is shown as captured |
+| `CH1 no spikes, Low-pass 3 paused` | Spikes works, Smooth does not |
+| `CH1 Low-pass 1: up to 130 MHz, Spikes paused` | Smooth works, Spikes does not |
+| `CH1 smoothing paused: would hide the signal` | neither of the two |
+
+An example: CH1 has Low-pass 3. With a signal of 10 kHz, Auto shows it and the low-pass is on again at once. With 50 MHz,
+Low-pass 3 would leave a flat line, so it is paused, and you see the 50 MHz.
+
+A paused setting keeps its value in the menu and in `smooth.conf`. It comes back
+
+* with the next **Auto**, if it fits the signal then;
+* with **Cancel** in the AutoScale menu, which brings back everything from before Auto. If the menu has gone from the
+  screen, the first press only shows it again;
+* when you change Smooth, Level or Spikes of that channel: your choice counts, even if it cuts the signal (the line in the
+  corner then says so);
+* after the scope is switched off and on.
+
+From 0.12.1 to 0.12.4, Auto set Smooth and Spikes of both channels to Off, whatever the signal was.
+
+Tried in the emulator (2026-12-19): 1, 2 and 5 Hz, 10 kHz and 50 MHz on both channels; 1 kHz on CH1 with 20.3 MHz on
+CH2, where only CH2's is paused; Cancel; `:AUToset`; a setting changed while another one is paused. On a real scope (DSO2D15,
+the same day): a 500 kHz square wave on CH1 with Low-pass 3 and Spikes Low, both on again after Auto, also with
+CH2 on and nothing connected to it. The pause itself has not been seen on a real scope: there was no signal fast enough.
 
 ## Things to know
 
@@ -102,6 +136,7 @@ in between. Levels stay as they are. Tried on the real scope.
 * **After Stop**, a new choice shows with the next capture, or when the stopped trace is
   moved.
 * The settings are kept in `/etc/dsomod/smooth.conf` and come back after a restart.
+* CH1 and CH2 have their own settings; changing one channel's does not touch the other's.
 * Averaging (Acquire → Acq Mode → Average) is still the best way to see a *repeating*
   signal in noise: it costs no bandwidth. Smoothing also works on a single shot.
 
@@ -128,6 +163,10 @@ so nothing is smoothed twice.
   draws with it. The stock renderer and the measurements use whole codes.
 * Everything is integer arithmetic (the CPU has no floating point unit). The running sums
   cost the same at every level, except for Edges, whose cost grows with the level.
-* `/tmp/dsomod-smooth.stats` has the time it takes, every 5 s.
+* After Auto, phoenix's file `/tmp/autoset_setup.tmp` (the settings before Auto, kept for Cancel) is new, and gone after
+  Cancel. The settings are tried on captures that differ from the one that was there when Auto ended: phoenix sends the
+  same capture again and again until the next one is complete, so frames do not count.
+* `/tmp/dsomod-smooth.stats` has the time it takes, every 5 s, and what is paused (`paused=CH1,CH2`: 1 Smooth, 2 Spikes,
+  3 both).
 
 Code: `smooth.h` (the filters), `psmooth.c` (inside phoenix), `smooth.c` (the command).

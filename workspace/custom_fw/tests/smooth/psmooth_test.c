@@ -4,10 +4,12 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/mman.h>
 #include "../../src/dsomod/psmooth.c"
 
 static char said[160];
-void menuext_say(const char *m) { snprintf(said, sizeof said, "%s", m); }
+static int says;
+void menuext_say(const char *m) { snprintf(said, sizeof said, "%s", m); says++; }
 int pspec_live(void) { return 0; }
 int povl_main(const void *p) { (void)p; return 1; }
 int pcover(const void *p) { (void)p; return 0; }
@@ -21,6 +23,48 @@ static int bad;
 static void check(int ok, const char *what, int a, int b, int c)
 {
     if (!ok) { bad++; printf("FAIL %s (%d %d %d)\n", what, a, b, c); }
+}
+
+static void sine(int16_t *d, int n, double every, double amp, double noise)
+{
+    for (int i = 0; i < n; i++) {
+        int w = 0;
+        for (int j = 0; j < 12; j++) w += rand() % 101 - 50;                 /* (100 rms) */
+        d[i] = (int16_t)lround(amp * sin(2 * M_PI * i / every) + noise * w / 100.0);
+    }
+}
+
+/* one frame, as psmooth_frame does it: a sine on each channel, one period in
+ * every[] points (0: the channel is off), or the frame before once more. Returns
+ * the channels whose points came out changed */
+static int16_t two[2][4000], was[2][4000];
+static int same;
+static int frame(double every1, double every2)
+{
+    const double every[2] = { every1, every2 };
+    trace_t t[2] = { { 0 } };
+    int changed = 0;
+    for (int ch = 0; ch < 2; ch++) {
+        if (!(every[ch] > 0)) continue;
+        if (!same) sine(was[ch], 4000, every[ch], 40, 1);
+        memcpy(two[ch], was[ch], sizeof two[ch]);
+        t[ch] = (trace_t){ two[ch], 4000, 1, 0 };
+    }
+    asked();
+    both(t);
+    for (int ch = 0; ch < 2; ch++) if (t[ch].n) changed |= (memcmp(two[ch], was[ch], sizeof two[ch]) != 0) << ch;
+    say_paused();
+    return changed;
+}
+
+/* Auto was pressed: frames until the settings are judged; -1 if a point changed before */
+static int after_auto(double every1, double every2)
+{
+    int k = 0;
+    says = 0; *said = 0;
+    g_ask = (g_ask + 2) | 1;
+    do if (frame(every1, every2) || ++k > 99) return -1; while (trying());
+    return k;
 }
 
 int main(void)
@@ -64,11 +108,6 @@ int main(void)
     check(conf_choice(c, "CH1_METHOD", METHOD, SM_N) == SM_PEAK && conf_choice(c, "CH2_SPIKES", SPIKES, 4) == 3 &&
           conf_choice(c, "CH2_METHOD", METHOD, SM_N) == 0 && conf_choice(c, "CH1_SPIKES", SPIKES, 4) == 0 &&
           *conf_value(c, "CH1_LEVEL") == '4', "settings", 0, 0, 0);
-    /* Auto: methods and spikes off, levels, comments and the rest stay */
-    char o[200];
-    check(all_off(o, sizeof o, c) == 3 && !strcmp(o, "# x\nCH1_METHOD=off\nCH1_LEVEL=4\n CH2_SPIKES=off\nCH2_METHOD=off\n"), o, 0, 0, 0);
-    check(all_off(o, sizeof o, "CH1_METHOD=off\nCH1_SPIKES=\"off\"") == 0 && !strcmp(o, "CH1_METHOD=off\nCH1_SPIKES=off"), o, 0, 0, 0);
-    check(all_off(o, 20, c) == -1 && all_off(o, 5, "") == 0 && !*o, "room", 0, 0, 0);
     /* does a filter take the signal away? A sine (cycles a point, height, noise) */
     static const struct { int every, amp, noise, method, level, sig, cut; const char *what; } S[] = {
         { 10, 27, 1, SM_LOW, 3, 1, 1, "50 MHz under 15 MHz" },   { 10, 27, 1, SM_LOW, 1, 1, 0, "50 MHz under 100 MHz" },
@@ -77,11 +116,7 @@ int main(void)
     };
     for (unsigned k = 0; k < sizeof S / sizeof S[0]; k++) {
         int m, pp;
-        for (int i = 0; i < 4000; i++) {
-            int w = 0;
-            for (int j = 0; j < 12; j++) w += rand() % 101 - 50;             /* (100 rms) */
-            s[i] = (int16_t)lround(S[k].amp * sin(2 * M_PI * i / S[k].every) + S[k].noise * w / 100.0);
-        }
+        sine(s, 4000, S[k].every, S[k].amp, S[k].noise);
         uint64_t p = power(s, 4000, &m, &pp);
         set_t q = { (uint8_t)S[k].method, (uint8_t)S[k].level, 0 };
         one_phase(s, r, 0, 1, 4000, &q, 64);
@@ -100,6 +135,111 @@ int main(void)
     for (int i = 0; i < 5; i++) cuts(1, 0);
     check(g_cut[1], "stays", 0, 0, 0);
     cuts(1, 0); check(!g_cut[1] && !g_cut[0], "gone", 0, 0, 0);
+    /* after Auto: 500 points a period is a slow signal, 10 is 50 MHz at 500 MSa/s */
+    static const set_t low3 = { SM_LOW, 3, 0 }, low3sp = { SM_LOW, 3, 3 }, spikes = { 0, 2, 3 }, off = { 0, 2, 0 };
+    int k;
+    g_set[0] = low3sp; g_set[1] = low3;
+    check(frame(500, 500) == 3, "both on", 0, 0, 0);
+    k = after_auto(500, 500);
+    check(k == TRY_N + 1 && !says && !g_off[0] && !g_off[1], "slow signals: no word", k, says, g_off[0]);
+    check(frame(500, 500) == 3, "and both are on again", 0, 0, 0);
+    k = after_auto(500, 10);
+    check(k == TRY_N + 1 && !g_off[0] && g_off[1] && says == 1 && !strcmp(said, "Auto: CH2 Smooth paused: would hide the signal"), said, k, g_off[0], g_off[1]);
+    check(frame(500, 10) == 1 && frame(500, 10) == 1 && says == 1, "CH2 alone stays as it is", 0, says, 0);
+    k = after_auto(10, 500);
+    check(k == 2 * TRY_N + 1 && g_off[0] == OFF_METHOD && !g_off[1], said, k, g_off[0], g_off[1]);
+    for (int i = 0; i < 20; i++) frame(10, 500);
+    check(!g_cut[0] && g_off[0] == OFF_METHOD, "the spikes setting works on", g_cut[0], g_off[0], 0);
+    k = after_auto(10, 10);
+    check(!strcmp(said, "Auto: CH1 Smooth, CH2 Smooth paused: would hide the signal") && says == 1, said, k, says, 0);
+    k = after_auto(500, 500);
+    check(!says && !g_off[0] && !g_off[1] && frame(500, 500) == 3, "back with the next Auto", says, g_off[0], g_off[1]);
+    /* Undo Auto, other settings, and a channel that is not there */
+    after_auto(10, 10);
+    g_ask = (g_ask + 2) & ~1u;
+    check(frame(10, 10) == 3 && !g_off[0] && !g_off[1] && says == 1, "Undo Auto", says, g_off[0], g_off[1]);
+    after_auto(10, 10);
+    g_set[0].level = 4;
+    check(frame(10, 10) & 1 && !g_off[0] && g_off[1], "a new setting counts, for its channel", g_off[0], g_off[1], 0);
+    g_ask = (g_ask + 2) | 1; frame(10, 10);
+    g_set[0].level = 3; frame(10, 10);
+    check(!g_try[0].on && g_try[1].on, "also while they are tried", g_try[0].on, g_try[1].on, 0);
+    k = after_auto(500, 0);
+    check(k == TRY_N + 1 && !g_off[1] && !says, "a channel that is off", k, g_off[1], says);
+    g_set[0] = spikes; g_set[1] = off;
+    k = after_auto(500, 10);
+    check(k == TRY_N + 1 && !says && !g_off[0] && !g_off[1], "no smoothing, nothing to pause", k, says, g_off[0]);
+    /* the order in which they are left out; the last answer is not tried */
+    static const struct { set_t set; int bad, off; } O[] = {
+        { { SM_LOW, 3, 3 }, 1, 1 }, { { SM_LOW, 3, 3 }, 2, 2 }, { { SM_LOW, 3, 3 }, 3, 3 },
+        { { SM_LOW, 3, 0 }, 1, 1 }, { { 0, 3, 3 }, 1, 2 }, { { 0, 3, 3 }, 0, 0 },
+    };
+    for (unsigned i = 0; i < sizeof O / sizeof O[0]; i++) {
+        g_set[0] = O[i].set; g_off[0] = 0;
+        try_next(0, 0);
+        for (k = 0; g_try[0].on && k < 99; k++) tried(0, k < O[i].bad * TRY_N, 0);
+        check(!g_try[0].on && g_off[0] == O[i].off, "what is paused", (int)i, g_off[0], k);
+    }
+    /* few frames a second: after 3 s with what there is; half of them is not most */
+    g_set[0] = low3;
+    try_next(0, 0); tried(0, 1, 5); tried(0, 1, 5 + TRY_US - 1);
+    check(g_try[0].on, "not yet", 0, 0, 0);
+    tried(0, 1, 5 + TRY_US); check(!g_try[0].on && g_off[0], "slow frames", 0, 0, 0);
+    try_next(0, 0); g_off[0] = 0;
+    for (int i = 0; i < TRY_N; i++) tried(0, i & 1, 0);
+    check(!g_try[0].on && !g_off[0], "half of the frames", g_off[0], 0, 0);
+    /* the capture from before Auto's settings does not count, nor the same one twice, unless nothing else comes */
+    g_cap.seen = 0;
+    check(!another(7, 0) && !another(7, 100) && !another(7, TRY_WAIT - 1) && another(7, TRY_WAIT) &&
+          another(7, TRY_WAIT + 1) && another(8, TRY_WAIT + 2) && !another(8, TRY_WAIT + 3) &&
+          another(7, TRY_WAIT + 4), "captures, not frames", 0, 0, 0);
+    g_cap.seen = 0;
+    check(!another(0, 5) && another(1, 6), "any sum", 0, 0, 0);
+    /* 50 MHz on the screen, then Auto finds slow signals; the old capture comes 20 times more */
+    g_set[0] = g_set[1] = low3;
+    g_ask = (g_ask + 2) & ~1u; frame(10, 10);
+    g_ask = (g_ask + 2) | 1; says = 0;
+    for (same = 1, k = 0; k < 20; k++) check(!frame(10, 10), "the old capture stays as it is", k, 0, 0);
+    check(g_try[0].on && !g_try[0].n, "and is not judged", g_try[0].n, 0, 0);
+    for (same = 0, k = 0; trying() && k < 99; k++) { frame(500, 500); same = 1; frame(500, 500); same = 0; }
+    check(k == TRY_N && !g_off[0] && !g_off[1] && !says, "the new ones are", k, g_off[0], g_off[1]);
+    /* a quiet channel, the same in every capture, does not hold the other one up */
+    g_ask = (g_ask + 2) | 1;
+    for (k = 0; k < 99; k++) {
+        trace_t t[2] = { { two[0], 4000, 1, 0 }, { two[1], 4000, 1, 0 } };
+        sine(two[0], 4000, 500, 40, 1);
+        memset(two[1], 0, sizeof two[1]);
+        asked(); both(t);
+        if (!trying()) break;
+    }
+    check(k == TRY_N && !g_off[0] && !g_off[1], "a quiet channel", k, g_off[0], g_off[1]);
+    /* a long trace is judged by its first points, every st-th on its own */
+    for (int i = 0; i < N; i++) s[i] = (int16_t)lround(40 * sin(2 * M_PI * i / 30));
+    memcpy(x, s, sizeof s);
+    check(hides(s, N, 3, &low3, 64) && !hides(s, N, 1, &(set_t){ SM_LOW, 1, 0 }, 64) && !memcmp(x, s, sizeof s), "a copy", 0, 0, 0);
+    /* the line in the corner (phoenix's variables: one page at their address) */
+    if (mmap((void *)0x98c000, 0x2000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != (void *)0x98c000) puts("(no note test)");
+    else {
+        static const struct { set_t set; int off, cut; const char *want; } T[] = {
+            { { SM_LOW, 3, 0 }, 0, 0, "CH1 Low-pass 3: up to 29 MHz" },
+            { { SM_LOW, 3, 0 }, 0, 1, "CH1 Low-pass 3: up to 29 MHz, cuts the signal" },
+            { { SM_LOW, 3, 0 }, 1, 0, "CH1 Low-pass 3 paused: would hide the signal" },
+            { { SM_LOW, 3, 2 }, 0, 0, "CH1 Low-pass 3: up to 29 MHz, no spikes" },
+            { { SM_LOW, 3, 2 }, 1, 0, "CH1 no spikes, Low-pass 3 paused" },
+            { { SM_LOW, 1, 2 }, 2, 0, "CH1 Low-pass 1: up to 130 MHz, Spikes paused" },
+            { { SM_PEAK, 5, 2 }, 3, 0, "CH1 smoothing paused: would hide the signal" },
+            { { 0, 3, 2 }, 2, 0, "CH1 Spikes paused: would hide the signal" },
+            { { 0, 3, 2 }, 0, 0, "CH1 no spikes" },
+        };
+        *(uint8_t *)(uintptr_t)P_CH = 1;
+        g_now.rate = 1e9f; g_now.raw = 0; g_set[1] = off; g_cut[1] = g_off[1] = 0;
+        for (unsigned i = 0; i < sizeof T / sizeof T[0]; i++) {
+            g_set[0] = T[i].set; g_off[0] = (uint8_t)T[i].off; g_cut[0] = (uint8_t)T[i].cut;
+            const ovl_panel_t *q = psmooth_note();
+            check(q && q->nlines == 1 && !strcmp(q->line[0].text, T[i].want), q ? q->line[0].text : "no note", (int)i, 0, 0);
+        }
+        g_now.raw = 1; check(!psmooth_note(), "no line while the settings are tried", 0, 0, 0);
+    }
     char b[24];
     hz(b, sizeof b, 29.0e6); check(!strcmp(b, "29 MHz"), b, 0, 0, 0);
     hz(b, sizeof b, 1750);   check(!strcmp(b, "1.8 kHz"), b, 0, 0, 0);

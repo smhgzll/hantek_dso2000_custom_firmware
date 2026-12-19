@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.12.5 (2026-12-19, pre-release): Auto keeps the smoothing settings
+
+### Changed
+
+* **Auto no longer switches Smooth and Spikes off.** Asked for in GitHub issue #1. Since 0.12.1 the Auto key set both
+  of them to Off on both channels, whatever the signal was, because a low-pass can make a fast signal a flat line. Now Auto
+  finds and locks the bare signal, then the settings are tried on copies of the next ten captures, each channel on its
+  own, and come on again by themselves. Only a setting that would take more than half of the signal's power away is
+  **paused**: a message and the line in the corner say which one, the menu keeps its value, and the next Auto tries it
+  again. Cancel or a new setting ends the pause
+  ([docs/SMOOTHING.md](docs/SMOOTHING.md#after-auto)).
+
+### Tested
+
+* On a PC: the 22 test groups; `make test-smooth` has the new behaviour with slow and fast signals on both channels.
+* In the emulator (2026-12-19): Auto with 1, 2 and 5 Hz, 10 kHz and 50 MHz on both channels, with 1 kHz on CH1 and
+  20.3 MHz on CH2, Cancel, `:AUToset`; the package installed over 0.12.4. Also the other complaint of the same comment, that setting one channel reset the other:
+  Smooth, Level and Spikes set on CH1, then on CH2, then read again in CH1's menu. Each channel kept its own. That
+  was the menu fault of 0.12.2 and 0.12.3, fixed in 0.12.4.
+* On a real scope, a DSO2D15 (2026-12-19), its files put there over the network on top of 0.12.1: it starts, all hooks are
+  on, the CH1 and CH2 menus show each channel's own settings, and with a 500 kHz square wave the smoothing is on again
+  after Auto. **Not seen there:** the pause, for lack of a signal fast enough.
+
 ## 0.12.4 (2026-12-19, pre-release): menu items work again, LA1010 setup on the scope
 
 ### Fixed
@@ -191,7 +214,7 @@ step. Every fix was tried on that scope over the network; the packages themselve
   screen. Now the slowest signal is the trigger's source and decides the time base. A wave with a second hump in each period is
   no longer counted twice, and the level goes where the wave has no hump
   ([docs/TRIGGER.md](docs/TRIGGER.md#auto-with-two-signals-dsomod)).
-* **Auto switches the smoothing off**, and Cancel brings it back. A low-pass left on for an earlier signal made
+* **Auto switches the smoothing off**, and Cancel brings it back (0.12.5 does this another way). A low-pass left on for an earlier signal made
   a 50 MHz signal a flat line without a frequency, on one channel only. The note in the corner now also
   says when a filter cuts the signal
   ([docs/SMOOTHING.md](docs/SMOOTHING.md#a-filter-that-takes-the-signal-away)).
