@@ -126,7 +126,9 @@ From 0.12.1 to 0.12.4, Auto set Smooth and Spikes of both channels to Off, whate
 Tried in the emulator (2026-12-19): 1, 2 and 5 Hz, 10 kHz and 50 MHz on both channels; 1 kHz on CH1 with 20.3 MHz on
 CH2, where only CH2's is paused; Cancel; `:AUToset`; a setting changed while another one is paused. On a real scope (DSO2D15,
 the same day): a 500 kHz square wave on CH1 with Low-pass 3 and Spikes Low, both on again after Auto, also with
-CH2 on and nothing connected to it. The pause itself has not been seen on a real scope: there was no signal fast enough.
+CH2 on and nothing connected to it. With 50 MHz on CH1 and the same settings, Low-pass 3 was paused and Spikes stayed on: the wave is
+there at 10 ns/div with `FREQ 50.00MHz`, the message and the line in the corner say so, and Cancel brought back everything from before,
+with **cuts the signal** in the corner.
 
 ## Things to know
 

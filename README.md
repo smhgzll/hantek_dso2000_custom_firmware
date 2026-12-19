@@ -117,7 +117,7 @@ menu still shows your setting. The next Auto tries it again, and changing the se
 | a signal of 50 MHz | `CH1 Low-pass 3 paused: would hide the signal`, and you see the 50 MHz |
 
 CH1 and CH2 are judged apart, and their settings do not touch each other. Tried in the emulator with signals from 1 Hz to 50 MHz,
-and on a real DSO2D15 with 500 kHz, where the filters came on again. The pause has been seen in the emulator only. Details: [SMOOTHING.md](docs/SMOOTHING.md#after-auto). Full list:
+and on a real DSO2D15: with 500 kHz the filters came on again, with 50 MHz the low-pass was paused. Details: [SMOOTHING.md](docs/SMOOTHING.md#after-auto). Full list:
 [CHANGELOG](CHANGELOG.md#0125-2026-12-19-pre-release-auto-keeps-the-smoothing-settings).
 
 ## What is new in 0.12.4

@@ -21,7 +21,7 @@
   was the menu fault of 0.12.2 and 0.12.3, fixed in 0.12.4.
 * On a real scope, a DSO2D15 (2026-12-19), its files put there over the network on top of 0.12.1: it starts, all hooks are
   on, the CH1 and CH2 menus show each channel's own settings, and with a 500 kHz square wave the smoothing is on again
-  after Auto. **Not seen there:** the pause, for lack of a signal fast enough.
+  after Auto. With 50 MHz (tried after the release) Low-pass 3 is paused, Spikes stays on, and Cancel brings everything back.
 
 ## 0.12.4 (2026-12-19, pre-release): menu items work again, LA1010 setup on the scope
 
