@@ -29,6 +29,12 @@
  *   economy    66 ms (15 a second)  40 %
  *   stock      as phoenix does it
  *
+ * With a screen of dsomod's over the whole LCD (pspec_full(): the meter) it
+ * is smooth whatever is chosen. phoenix draws nothing then, so in stock's
+ * rhythm its drawing thread does nothing but sleep with the lock held, and
+ * a setting that pauses it (CHANnel:DISPlay, OFFSet, TIMebase:SCALe) came
+ * in between only by luck: 1 to 9 s each on a real scope, 0.2 s here.
+ *
  * The price: a capture a scope does not make cannot show a rare glitch. At
  * a fast time base both make fewer captures when the processor is full;
  * stock takes what it can. Time bases whose capture takes longer than the
@@ -59,6 +65,7 @@ void phook_report_at(const char *name, const char *state, const char *pre, uint3
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 unsigned pgpio_transfers(void) HIDDEN;           /* pgpio.c: FPGA transfers so far */
 int theme_pace(void) HIDDEN;                    /* ptheme.c: PACE= in theme.conf */
+int pspec_full(void) HIDDEN;                    /* pspec.c: the whole LCD is dsomod's */
 
 #define P_ACQ        (0x98d150u + 0x2dc)        /* util_thread *: the acquisition thread */
 #define P_DRAW       (0xea838u + 0x40)          /* anolis_async_task *: the drawing thread */
@@ -140,6 +147,8 @@ static void stats(int64_t t, int64_t cpu, int mode)
     ST.t0 = t; ST.cpu0 = cpu; ST.captures = ST.frames = 0; ST.gap_sum = ST.gap_max = 0;
 }
 
+static int pace_now(void) { return pspec_full() ? PC_SMOOTH : theme_pace(); }
+
 /* ------------------------------------------------------------ the two threads */
 /* before a capture; the thread has no lock */
 static void before_capture(const void *t, int mode)
@@ -189,7 +198,7 @@ void util_thread_wait_if_pause_begain(void *t)
 {
     static wait_t real;
     if (!real) real = (wait_t)phook_real_fn("libanolis", "util_thread_wait_if_pause_begain");
-    if (g_on && t && t == *(void *const volatile *)(uintptr_t)P_ACQ) before_capture(t, theme_pace());
+    if (g_on && t && t == *(void *const volatile *)(uintptr_t)P_ACQ) before_capture(t, pace_now());
     if (real) real(t);
 }
 
@@ -197,7 +206,7 @@ void anolis_async_task_wait_if_pause_begain(void *task)
 {
     static wait_t real;
     if (!real) real = (wait_t)phook_real_fn("libanolis", "anolis_async_task_wait_if_pause_begain");
-    if (g_on && task && task == *(void *const volatile *)(uintptr_t)P_DRAW) before_frame(task, theme_pace());
+    if (g_on && task && task == *(void *const volatile *)(uintptr_t)P_DRAW) before_frame(task, pace_now());
     if (real) real(task);
 }
 
@@ -221,8 +230,8 @@ static void nap_no_frame(useconds_t us)
 int usleep(useconds_t us)
 {
     uint32_t lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
-    if (g_on && (lr == LR_NONE || lr == LR_NONE2) && theme_pace() != PC_STOCK) { nap_no_frame(us); return 0; }
-    if (g_on && (lr == LR_DRAW || lr == LR_FULL) && theme_pace() != PC_STOCK) {
+    if (g_on && (lr == LR_NONE || lr == LR_NONE2) && pace_now() != PC_STOCK) { nap_no_frame(us); return 0; }
+    if (g_on && (lr == LR_DRAW || lr == LR_FULL) && pace_now() != PC_STOCK) {
         if (lr == LR_DRAW) return 0;            /* before_frame() has waited */
         for (unsigned i = 0; i < us / 2000 && queue_full() && !*(const volatile uint8_t *)(uintptr_t)P_STOPPING; i++) nap_us(2000);
         return 0;

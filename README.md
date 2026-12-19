@@ -101,7 +101,8 @@ model names are trademarks of their owners.
 ## What is new in 0.13.0: LCR meter and voltmeter
 
 Two new items under **Utility → Apps**. Both fill the whole screen, like a bench instrument, and close any other measuring screen.
-**So far they have run in the emulator only, not on a real scope.**
+**All measurements so far are from the emulator.** On a real DSO2D15 both were opened and closed with nothing connected; no part and
+no voltage has been measured there yet.
 
 **LCR Meter** (D models, it uses the signal generator) measures capacitors, coils and resistors. All it needs besides three cables is
 one resistor whose value you know.

@@ -180,7 +180,9 @@ static int setf(const char *fmt, ...)
     }
     char *a = NULL;
     size_t len = 0;
+    int64_t t0 = now_us();
     int rc = scpi_call(cmd, strlen(cmd), &a, &len, 2500);
+    DBG("%5lld ms %s%s\n", (long long)(now_us() - t0) / 1000, cmd, rc ? " FAILED" : "");
     free(a);
     if (g_shm) g_shm->alive_us = now_us();
     g_dead = rc ? g_dead + 1 : 0;
@@ -192,7 +194,9 @@ static int ask(const char *cmd, char *out, size_t n)
     char *a = NULL;
     size_t len = 0;
     out[0] = 0;
+    int64_t t0 = now_us();
     int rc = scpi_call(cmd, strlen(cmd), &a, &len, 2500);
+    DBG("%5lld ms %s%s\n", (long long)(now_us() - t0) / 1000, cmd, rc ? " FAILED" : "");
     if (g_shm) g_shm->alive_us = now_us();
     while (!rc && len && strchr("\r\n ", a[len - 1])) len--;
     if (!rc && len) { if (len >= n) len = n - 1; memcpy(out, a, len); out[len] = 0; }
@@ -338,6 +342,15 @@ static int g_gate;                       /* when a record does not say when it w
                                           * the first one drawn after it, 1: two captures more */
 static uint32_t g_gate_arms, g_frame_r;
 static spec_frame_t g_fr;
+
+/* no record fits for a while: a command was lost, or the scope took another
+ * value than the one sent. Everything is sent again with the next apply() */
+static void say_again(void)
+{
+    g_is.s[0] = g_is.s[1] = -1;
+    g_is.ac = -1;
+    g_is.tb = 0;
+}
 
 static void want_as_is(void)
 {
@@ -543,7 +556,7 @@ static void lcr_read(void)
     lcr_view_t *l = &V.l;
     static int quiet;
     if (st == LS_START) {                                    /* no record; now and then that happens after a change */
-        if (++quiet >= 2) { l->st = LS_START; say(3, "No samples from the scope"); }
+        if (++quiet >= 2) { l->st = LS_START; say(3, "No samples from the scope"); say_again(); }
         return;
     }
     quiet = 0;
@@ -697,6 +710,14 @@ static void volt_read(void)
     static int64_t seen_us;
     static int looked;
     volt_setup();
+    if (g_is.s[0] < 0 && g_is.s[1] < 0 && !S.range) {        /* just opened: the V/div first, with quick records */
+        static const mc_volt_t none[2];
+        const int both[2] = { 1, 1 };
+        look_fast(none, both);
+        if (g_restart || g_term || g_quit) return;
+        seen_us = now_us();
+        looked = 1;
+    }
     /* one time base for both, or in turns */
     double tb[2] = { tb_for(0), tb_for(1) };
     for (int c = 0; c < 2; c++) if (S.vfn[c] == VF_OFF) tb[c] = tb[!c];
@@ -709,7 +730,7 @@ static void volt_read(void)
     if (!frame(3000)) {
         static int quiet;
         if (g_restart || g_term || g_quit) { g_nacc = 0; quiet = 0; return; }
-        if (++quiet >= 2) say(3, "No samples from the scope");
+        if (++quiet >= 2) { say(3, "No samples from the scope"); say_again(); }
         return;
     }
     mc_volt_t m[2];
@@ -1620,7 +1641,7 @@ static int job(int mode)
     char b[24];
     for (int c = 0; c < 2; c++) {
         snprintf(model, sizeof model, ":CHANnel%d:PROBe?", c + 1);
-        int p = ask(model, b, sizeof b) ? 1 : atoi(b);
+        int p = ask(model, b, sizeof b) ? 1 : (int)(atof(b) + 0.5);           /* "1.000e+01" */
         V.probe[c] = p >= 1 && p <= 1000 ? p : 1;
     }
     if (settings_save()) { toast_post("Meter: the scope does not answer"); rc = 1; goto out; }

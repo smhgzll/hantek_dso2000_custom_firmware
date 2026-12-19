@@ -395,6 +395,9 @@ converter is not quite a sine. In the PC test this makes the worst pair of diffe
 frequency nor its double stands still. The frequency comes from the FPGA's counter; the digits of a slow wave come from the samples
 ([MEASUREMENTS.md](MEASUREMENTS.md)).
 
+**The rhythm.** With phoenix's own rhythm (Display → Refresh → Stock) a covered screen leaves its drawing thread asleep with its lock held, and a setting
+could take seconds. While the meter is open the rhythm is the one of Smooth, whatever is chosen ([PERFORMANCE.md](PERFORMANCE.md)).
+
 **The flash.** Writing a file there can take seconds. The meter writes its settings after the scope's settings are back, and the calibration and the
 CSV line in a process of their own, so the screen goes on.
 
@@ -416,4 +419,10 @@ CSV line in a process of their own, so the screen goes on.
 * Wrong wiring: another signal on the inputs, and an Open that reads as with swapped channels.
 * 10X probes: their own calibration, and the 1X one back after the change.
 
-Not done: anything on a real scope. The generator's real distortion, the probes and the noise on real cables are not in the numbers above.
+**On a real scope** (a DSO2D15, 2026-12-19), with nothing connected: both meters open, find their range, read the noise of the open inputs and say that
+there is no signal from the generator; every setting is equal before and after. With Display → Refresh on Stock and phoenix's probes
+at 10X the first version got no samples and needed 17 s to open and 9 s to close. Now a reading comes after 4 s (LCR) to 7 s (voltmeter, noise on the
+input), and closing takes 1 s.
+
+Not done: a part, a voltage or a calibration on a real scope. The generator's real distortion, the probes and the noise on real cables are not in the
+numbers above.

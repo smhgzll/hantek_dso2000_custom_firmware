@@ -44,6 +44,7 @@ static const struct { const char *name, *when, *what; } HOOKS[] = {
     { "theme",      "start",       "the theme named in theme.conf (ptheme.c)" },
     { "chn_colors", "start",       "11 + 18 code words of the channel colour functions 0x71d78, 0x71ef8" },
     { "autosave",   "start",       "58 code words of helper_setup_save 0x431d4; KEEP_AUTOSAVE in dsomod.conf (pkey.c)" },
+    { "lent",       "start",       "3 code words of setup_autosave_last 0x714e0 (pkey.c)" },
     { "scpi",       "first frame", "PLT stubs and the USB SCPI thread's code (pscpi.c CHECK)" },
     { "meas",       "first frame", "the measurement frame queue's code (pscpi.c MCHECK)" },
     { "arb",        "first frame", "DAC16:BIN's handler and buffer (pscpi.c ACHECK)" },

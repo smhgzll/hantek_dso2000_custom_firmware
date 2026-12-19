@@ -93,8 +93,20 @@ static void *rd_ptr(const void *p, int off) { void *v; memcpy(&v, (const char *)
 static double rd_dbl(const void *p, int off) { double d; memcpy(&d, (const char *)p + off, sizeof d); return d; }
 
 /* the shared memory, mapped once the job made it; let go when the job ended
- * (on = 0) or has been silent for 10 s: the next one makes a new file */
+ * (on = 0) or has been silent for 10 s: the next one makes a new file.
+ * phoenix's UI, drawing and acquisition threads all ask: one at a time
+ * looks after the map, another one takes what is there */
+static spec_shm_t *shm_tend(int64_t now);
 static spec_shm_t *shm(int64_t now)
+{
+    static volatile int busy;
+    if (__sync_lock_test_and_set(&busy, 1)) return g_s;
+    spec_shm_t *s = shm_tend(now);
+    __sync_lock_release(&busy);
+    return s;
+}
+
+static spec_shm_t *shm_tend(int64_t now)
 {
     if (g_s && (now - g_s->alive_us > 10000000 || (!g_s->on && now - g_s->alive_us > 300000))) {
         /* unmapped a moment later: read() in another thread may be in it */
