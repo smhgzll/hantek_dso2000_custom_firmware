@@ -16,7 +16,7 @@ What it does, through the emulated front panel only:
   3. Network Off/On: network.conf ENABLED must follow, and is put back
   4. phoenix's own Pass/Fail sub-menu must still open
   5. NATIVE_MENU=0: the Utility menu must stay stock
-The Apps menu has its own test, apps_menu.py. Settings are put back at the end. Exit status: number of failed checks.
+The Apps menu has its own test, apps_menu.py; all_menus.py goes through every other menu. Settings are put back at the end. Exit status: number of failed checks.
 """
 import os, re, sys, time
 
@@ -186,12 +186,12 @@ def run(c):
 
     key('menu wait1500 display wait1500 utility wait2000')
     lg = log(c)
-    m = re.search(r'menu file \S*utility_menu.xml\n\s+(\d+) items, dsomod\'s from (\d+)', lg)
+    m = re.search(r'menu file \S*utility_menu.xml\n\s+(\d+) items, (\d+) of dsomod', lg)
     check('Utility menu extended', bool(m) and 'inactive' not in lg, m.group(0).strip() if m else lg[-300:])
     if not m:
         return
-    nitems, first = int(m.group(1)), int(m.group(2))
-    check('stock items keep their numbers', first == 9, 'first dsomod item = %d' % first)
+    nitems, first = int(m.group(1)), 3          # "after = 2": behind phoenix's second item
+    check('8 of phoenix\'s and 2 of dsomod\'s', (nitems, m.group(2)) == (10, '2'), m.group(0).splitlines()[-1].strip())
 
     sys_pos, nsys = first + names.index('System'), len(items) + 1      # + Return
     for n, (text, typ) in enumerate(items, 1):
@@ -240,9 +240,10 @@ def run(c):
     else:
         print('SKIP  Network choice (70-network or its settings missing)')
 
-    # phoenix's own sub-menu (item 4 on page 1) through dsomod's dispatcher
+    # phoenix's own sub-menu (its item 4, behind Apps and System) through dsomod's dispatcher
+    time.sleep(8)                           # until Network's toast is gone: it takes the next key
     sh(c, ': > %s' % LOG)
-    press_item(c, 4, nitems)
+    press_item(c, 4 + len(util), nitems)
     time.sleep(1)
     check('phoenix Pass/Fail sub-menu still opens', 'pass_fail_menu.xml' in log(c), log(c).strip()[-120:])
     key('menu wait1000')
@@ -252,7 +253,7 @@ def run(c):
     restart_phoenix(c)
     key('menu wait1500 display wait1500 utility wait2000')
     lg = log(c)
-    check('NATIVE_MENU=0 leaves the menus stock', 'left stock' in lg and "dsomod's from" not in lg,
+    check('NATIVE_MENU=0 leaves the menus stock', 'left stock' in lg and "of dsomod's" not in lg,
           lg.strip()[-120:])
     sh(c, 'sed -i "/^NATIVE_MENU=0$/d" /etc/dsomod/dsomod.conf')
     restart_phoenix(c)

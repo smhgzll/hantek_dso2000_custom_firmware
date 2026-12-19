@@ -116,8 +116,8 @@ def state(im):
 def start_update(e, ndirs):
     want = 1 + ndirs                                  # the row of the first file
     e.key('menu wait800 menu wait800')
-    for _ in range(3):
-        e.key('utility wait2500 f3 wait2500 f1 wait4000')
+    for f in ('f5', 'f3', 'f5', 'f3'):                # Update: 5th since dsomod 0.12.2, else 3rd
+        e.key('utility wait2500 %s wait2500 f1 wait4000' % f)
         if state(e.shot())[0]:
             break
         e.key('menu wait800 menu wait800')
@@ -149,7 +149,7 @@ def start_update(e, ndirs):
     for k in ('f3', 'f3 wait1200 f3', 'f3 wait1200 f3'):
         off = e.log_size()
         e.key(k)
-        if e.wait_log(r'package/', off, 60):      # (20 s is too short on a busy PC)
+        if e.wait_log(r'package/', off, 120):     # (60 s is too short on a busy PC)
             return None
     return 'the update did not start'
 

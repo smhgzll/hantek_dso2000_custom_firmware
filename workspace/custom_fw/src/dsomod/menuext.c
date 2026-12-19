@@ -86,6 +86,7 @@
 #include <sys/stat.h>                 /* mkdir */
 #include <sys/wait.h>
 #include "menud.h"
+#include "menuxml.h"
 
 #define HIDDEN __attribute__((visibility("hidden")))
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
@@ -392,26 +393,6 @@ static int read_all(const char *path, char **out, size_t *len)
     return 0;
 }
 
-/* where phoenix's own items start in a menu file: <item tags outside
- * comments, in file order; how many there are */
-static int stock_items(const char *src, const char *end, const char **at, int max)
-{
-    int n = 0;
-    for (const char *p = src; p < end; p++) {
-        if (!strncmp(p, "<!--", 4)) {
-            const char *e = strstr(p + 4, "-->");
-            if (!e || e >= end) break;
-            p = e + 2;
-            continue;
-        }
-        if (!strncmp(p, "<item", 5) && p[5] && strchr(" \t\r\n/>", p[5])) {
-            if (n < max) at[n] = p;
-            n++;
-        }
-    }
-    return n;
-}
-
 static void write_item(FILE *f, int k)
 {
     const struct ext_item *it = &g_items[g_pend[k]];
@@ -535,7 +516,9 @@ static const char *want_text(const struct ext_item *it)
  * they have in the stock file again (one behind items of dsomod's has
  * moved up by them), dsomod's get EXT_ID + n. Each of dsomod's must be
  * where g_plan says, with its text; if not, nothing of dsomod's works in
- * this menu and phoenix's are told apart from them by the texts. */
+ * this menu and phoenix's are told apart from them by the texts.
+ * Where all of dsomod's are at the end, phoenix's need not be counted right:
+ * dsomod's are the last ones. */
 static void bind_items(void *menu)
 {
     int maxid = 0, miss = 0;
@@ -544,6 +527,11 @@ static void bind_items(void *menu)
     }
     if (g_debug) mlog("  %d items, %d of dsomod's", maxid, g_npend);
     void *all[MAX_PLAN];
+    if (maxid != g_nplan && !g_moved && maxid >= g_npend && maxid <= MAX_PLAN) {
+        mlog("menu with %d items, %d planned: dsomod's are the last %d", maxid, g_nplan, g_npend);
+        g_nplan = maxid;
+        for (int i = 0; i < maxid; i++) g_plan[i] = i < maxid - g_npend ? -1 : i - (maxid - g_npend);
+    }
     int n = maxid < MAX_PLAN ? maxid : MAX_PLAN, ok = maxid == g_nplan;
     for (int id = 1; id <= n; id++) all[id - 1] = A.item_by_id(menu, id);
     for (int i = 0; ok && i < g_nplan; i++) {

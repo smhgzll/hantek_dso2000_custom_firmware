@@ -9,7 +9,7 @@ CFLAGS  += -DDSOMOD_VERSION=\"$(VERSION)\"
 LDFLAGS ?= -static
 OUT     ?= build
 
-SRCS := main.c conf.c fb.c input.c oc.c hw.c ui.c kflash.c colors.c web.c passwd.c scpi.c native.c watchdog.c wave.c gencal.c cal.c calcheck.c ntp.c usbkeys.c usbport.c la.c la_decode.c la_ui.c ovl.c logger.c bode.c dsp.c harm.c arb.c features.c curve.c seg.c ext.c plugin.c theme.c netacl.c
+SRCS := main.c conf.c fb.c input.c oc.c hw.c ui.c kflash.c colors.c web.c passwd.c scpi.c native.c watchdog.c wave.c gencal.c cal.c calcheck.c ntp.c usbkeys.c usbport.c la.c kvis.c la_decode.c la_ui.c ovl.c logger.c bode.c dsp.c harm.c arb.c features.c curve.c seg.c ext.c plugin.c theme.c netacl.c
 SRCS += rfs.c
 SRCS += views.c
 SRCS += bootkey.c hang.c
@@ -43,6 +43,8 @@ $(OUT)/version.stamp: FORCE | $(OUT)
 $(OUT)/%.o: %.c dsomod.h ui.h overlay.h font8x16.h theme.h dfonts.h $(OUT)/version.stamp | $(OUT)
 	$(CC) $(CFLAGS) -c $< -o $@
 $(OUT)/la_lanes.o: lanes.h
+$(OUT)/la.o: la_kingst.h kvis.h
+$(OUT)/kvis.o: kvis.h
 $(OUT)/vt.o $(OUT)/kbmap.o $(OUT)/pty.o $(OUT)/term_ui.o $(OUT)/term_web.o $(OUT)/ui.o $(OUT)/web.o: vt.h kbmap.h term.h
 $(OUT)/term_ui.o: dtermfont.h
 
@@ -117,7 +119,7 @@ SHIM_SRCS += pgpio.c
 SHIM_SRCS += pdirt.c
 # pictures filled in one go
 SHIM_SRCS += pfast.c
-$(OUT)/nograb.so: smooth.h
+$(OUT)/nograb.so: smooth.h menuxml.h
 $(OUT)/nograb.so: $(SHIM_SRCS) overlay.h font8x16.h theme.h dfonts.h tfield.h mexact.h pdraw.h lanes.h | $(OUT)
 	$(CC) -O2 -Wall -Wextra -march=armv5te -marm -mfloat-abi=soft -fPIC -shared \
 	  -fno-stack-protector -U_FORTIFY_SOURCE -nostartfiles -o $@ $(SHIM_SRCS)

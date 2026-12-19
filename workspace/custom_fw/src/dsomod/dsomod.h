@@ -320,8 +320,11 @@ extern const int la_nrates;
 int  la_find(la_dev_t *list, int max);
 int  la_rate_ok(uint32_t rate);
 int  la_kingst_plugged(void);            /* 1: the analyzer plugged in is a Kingst */
+int  la_kingst_missing(void);            /* 1: not all of Kingst's files are in /etc/dsomod/kingst */
 int  la_rate_fits(int kingst, uint32_t rate);   /* rate exact on that kind of analyzer */
-int  la_kingst_import(char *msg, size_t n);     /* Kingst's files from the USB stick: count copied */
+typedef void (*la_tell_t)(void *ctx, const char *what, int percent);
+/* the LA1010's files from the USB stick: ready made, or out of KingstVIS (a minute): count */
+int  la_kingst_import(la_tell_t tell, void *ctx, char *msg, size_t n);
 int  la_parse_trigger(const char *s, la_trig_t *t);
 void la_trigger_text(const la_trig_t *t, char *out, size_t n);
 /* 0 ok, 1 no trigger in time, -1 error (err); progress returns non-zero to cancel */

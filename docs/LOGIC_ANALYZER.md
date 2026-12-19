@@ -42,46 +42,60 @@ not that the description is right. sigrok itself lists the LA1010 as
 [untested](https://sigrok.org/wiki/Kingst_LA_Series) with its driver. If you have one, please
 [try it and report](#trying-it-and-reporting).
 
-### Step 1: Kingst's files, once, on a Linux PC
+### Setting it up, once
 
 The LA1010 has no firmware of its own in memory. At every plug-in it needs two files from Kingst: the
 firmware for its USB chip and the configuration of its FPGA. They are Kingst's property, so dsomod cannot
-include them; you take them out of Kingst's own program:
+include them. They are inside Kingst's own program, and since 0.12.4 the scope takes them out of it; nothing has
+to be unpacked, installed or run on a PC:
 
-1. Download **KingstVIS for Linux** from [Kingst](http://www.qdkingst.com/download) and unpack it. It
-   does not have to be installed or started.
-2. Get sigrok's tools: `git clone https://github.com/sigrokproject/sigrok-util` (the whole folder; the
-   script uses a file from another folder in it).
-3. Run the script on the program file, in an empty folder:
+1. On any computer, download **KingstVIS for Linux** from [Kingst](http://www.qdkingst.com/download). It has to be
+   the Linux one, also if your computer runs Windows.
+2. Copy that one file, as it is, to a USB stick (FAT). Its name has to contain `KingstVIS` or `vis_linux`, as
+   it does when you download it. The stick needs some room left, because the program in the file is unpacked onto it for a moment; if
+   there is too little, the screen says how much it takes.
+3. Put the stick in the scope and open **Decode → (any decode type) → Logic Analyzer**. It starts by itself and
+   shows how far it is; leave the stick in. At the end it says `The LA1010's files are taken out of KingstVIS. Now
+   plug in the Kingst analyzer`.
+4. Swap the stick for the LA1010 and press **RUN**.
+
+The files are now in `/etc/dsomod/kingst` on the scope and stay there. From then on, plug the analyzer in and press
+RUN. The first capture after each plug-in takes a few seconds longer, because the files are sent to it.
+
+If it does not work:
+
+| It says | Do |
+|---|---|
+| unpacking it needs N MB free on the stick | make room, or use another stick |
+| the download is damaged or not complete | download it again |
+| there is no program KingstVIS in it | it is not the Linux download |
+| its list of files is not understood, its files are not where its list says, or it has no files for the LA1010 | this version of KingstVIS is built in a way dsomod does not know. Try another version (Kingst's page has old ones), and please report which one it was |
+
+Tried with the version Kingst offered on 2026-12-19, KingstVIS 3.6.6, in the emulator. Other versions should work as
+well: the files are found by the way Qt, the toolkit KingstVIS is made with, stores files in a program
+([results](#results-taking-the-files-out-of-kingstvis-2026-12-19)).
+
+It also works with the unpacked `KingstVIS` folder or its program file `KingstVIS` on the stick, and from a console
+with `dsomod la kingst`.
+
+<details>
+<summary>The other way: sigrok's script on a PC with Python</summary>
+
+1. Unpack KingstVIS for Linux, and get sigrok's tools: `git clone https://github.com/sigrokproject/sigrok-util` (the
+   whole folder; the script uses a file from another folder in it).
+2. Run the script on the program file, in an empty folder:
 
    ```sh
    mkdir kingst && cd kingst
    python3 ../sigrok-util/firmware/kingst-la/sigrok-fwextract-kingst-la2016 ../KingstVIS/KingstVIS
    ```
 
-   sigrok tested the script with several 3.5 versions of KingstVIS. If it fails with a newer one, try an
-   older one.
-4. It writes many files. dsomod needs these; your LA1010 is one of three versions, so take every
-   `la1010` file:
+   sigrok tested the script with several 3.5 versions of KingstVIS.
+3. Copy `kingst-la-01a2.fw` and every `kingst-la1010…-fpga.bitstream` (`a0`, `a1` and `a2`: your LA1010 is one of
+   three versions) to a USB stick, into its top folder or a folder `kingst`, and open Decode → Logic Analyzer with
+   the stick in. It says `N Kingst files copied from the USB stick`.
 
-   | File | What |
-   |---|---|
-   | `kingst-la-01a2.fw` | the USB chip's firmware |
-   | `kingst-la1010a0-fpga.bitstream`, `…a1-…`, `…a2-…` | the FPGA's configuration, one for each version |
-
-### Step 2: onto the scope, once
-
-1. Copy the files to a USB stick (FAT), into its top folder or a folder `kingst`.
-2. Put the stick in the scope and open **Decode → Logic Analyzer**. It says `N Kingst files copied from
-   the USB stick`. From a console: `dsomod la kingst`.
-
-They are now in `/etc/dsomod/kingst` and stay there; the stick is no longer needed. The scope has one
-front USB port, which is why the files are copied first.
-
-### Step 3: the analyzer
-
-Plug the LA1010 into the front port and press **RUN** on the Logic Analyzer screen. The first capture after
-each plug-in takes a few seconds longer, because the two files are sent to the analyzer.
+</details>
 
 ### What is different from the FX2 analyzers
 
@@ -340,7 +354,7 @@ dsomod la capture -r 1M -n 100k -o - > raw.bin   # raw samples to stdout (one by
 dsomod la decode /mnt/udisk/spi.sr spi:5:6:7:0
 dsomod la decode capture.bin -r 1M uart:2:115200
 dsomod la decode capture.sr i2c:3:4
-dsomod la kingst                           # Kingst's files: copy from the stick, list
+dsomod la kingst                           # Kingst's files: take them from the stick (KingstVIS or ready made), list
 dsomod la kingst threshold 1.65            # the LA1010's input threshold, in volts
 ```
 
@@ -483,6 +497,21 @@ QEMU's console.
 * The speed of the virtual USB port says nothing about the scope's.
 * On a PC, `make test-la` checks the stream's unpacking against an independent packer, with transfers cut at any
   byte, and the registers' contents.
+
+### Results: taking the files out of KingstVIS (2026-12-19)
+
+* **Kingst's real download**, KingstVIS 3.6.6 (29 MB, a 6 MB program in it): the firmware and all three FPGA files came out.
+  Each is the same to the byte as what a separate script found in the program in another way (its zlib streams and Intel
+  HEX texts). On the emulated scope, from the menu: 28 s from plugging the stick in, then a capture from the
+  virtual LA1010 with them. KingstVIS itself was never started.
+* On a PC with made-up files, `make test-la` (3069 checks, 0 wrong): programs with files packed by Qt's own tool `rcc` 6.11.2 in its formats 1, 2
+  and 3, with and without symbols; tables made by the test in other orders and 9 MB apart; `.tar.gz` at several levels; half a
+  download, other files, a KingstVIS without LA1010 files; 1500 damaged copies. It refused a file or gave the right bytes, and
+  never crashed.
+* In the emulator, with a made-up 42 MB download (a 36 MB program in it): the stick put in before and after the screen was opened,
+  with and without an analyzer; all 4 files the same to the byte, then a capture with them. Also the unpacked folder, and a stick
+  with too little room. It took about 2 minutes there, where the stick runs at 12 Mbit/s; most of it is reading and
+  writing the stick. The time on a scope has not been measured.
 
 ### Results (suniv emulator, 2026-12-08)
 

@@ -256,15 +256,16 @@ name in an `LD_PRELOAD` library (`nograb.so`) runs in between.
 * **`util_xml_parser_create`**: while a menu is being built, a menu file that has dsomod
   items is read and written to `/tmp/dsomod-menuext/<name>.xml` with the items added just
   before the last `</menu>`, or, with `after = N`, just before phoenix's own item N + 1
-  (counted in file order, items inside `<!-- -->` comments left out). The parser then reads
-  that copy. The file on flash is never changed.
+  (counted in file order by `menuxml.h`: every `<item>` and `<sub_menu>` directly in `<menu>`,
+  not those inside other items or `<!-- -->` comments). The parser then reads that copy. The file on flash is never changed.
 * **`anolis_menu_builder_build_with_rootpath`**: after the build, it looks for the added
   items by number, where the copy put them. It checks that each one has the text it should
   have, sets the shown choice of choice items from their state file, and then renumbers
   them to `0x6d00 + n`. phoenix's items behind an item placed with `after` were numbered
   one up for each such item; they get their stock numbers back (`anolis_menu_item_set_id`),
-  so phoenix's callback and its lookups find each one under the number it knows. If an
-  added item is not where the copy put it, no dsomod item of that menu works, and phoenix's
+  so phoenix's callback and its lookups find each one under the number it knows. If the
+  count is wrong and all of dsomod's items are at the end, they are taken to be the last ones.
+  If an added item is still not where the copy put it, no dsomod item of that menu works, and phoenix's
   items are numbered again by their texts: every item that is not one of dsomod's gets the
   next stock number.
   All phoenix screens share one side menu object, and phoenix looks items up by number

@@ -42,6 +42,7 @@
  * and turned into the same one byte a sample (la_kingst.h).
  */
 #include "dsomod.h"
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -57,6 +58,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <linux/usbdevice_fs.h>
+#include "kvis.h"
 #include "la_kingst.h"
 
 #define SYS_USB       "/sys/bus/usb/devices"
@@ -200,8 +202,9 @@ static double now_s(void)
 /* ------------------------------------------------------- Kingst's files */
 
 /* the user's copies of Kingst's files: /etc/dsomod/kingst, filled from a USB
- * stick (its root or a folder "kingst") by la_kingst_import. The scope has
- * one USB port, so the stick is gone once the analyzer is in. */
+ * stick (its root or a folder "kingst") by la_kingst_import: out of
+ * Kingst's program KingstVIS (kvis.c), or files taken out of it on a PC. The
+ * scope has one USB port, so the stick is gone once the analyzer is in. */
 static int kingst_wanted(const char *f)
 {
     static const char tail[] = "-fpga.bitstream";
@@ -246,46 +249,90 @@ static int copy_in(const char *from, const char *dir, const char *name, char *wh
     return 1;
 }
 
-int la_kingst_import(char *msg, size_t n)
+/* what is still missing: the firmware, or an FPGA file for every LA1010
+ * version (which one this analyzer is shows only when it is plugged in) */
+int la_kingst_missing(void)
 {
-    static const char *const from[] = { USB_ROOT, USB_ROOT "/kingst", USB_ROOT "/Kingst" };
-    char m[4096] = "", why[NAME_MAX + 80] = "";
-    int copied = 0, seen = 0;
-    msg[0] = 0;
-    if (read_file("/proc/mounts", m, sizeof m) < 0 || !strstr(m, " " USB_ROOT " ")) return 0;
-    for (size_t k = 0; k < sizeof from / sizeof from[0]; k++) {
-        DIR *d = opendir(from[k]);
-        struct dirent *e;
-        if (!d) continue;
-        while ((e = readdir(d))) {
-            char lower[NAME_MAX + 1];
-            size_t i = 0;
-            for (; e->d_name[i] && i < sizeof lower - 1; i++)
-                lower[i] = (char)(e->d_name[i] >= 'A' && e->d_name[i] <= 'Z' ? e->d_name[i] + 32 : e->d_name[i]);
-            lower[i] = 0;
-            if (!kingst_wanted(lower)) continue;
-            char p[PATH_MAX];
-            snprintf(p, sizeof p, "%s/%s", from[k], e->d_name);
-            seen++;
-            mkdir(KINGST_DIR, 0755);
-            int r = copy_in(p, KINGST_DIR, lower, why, sizeof why);
-            if (r > 0) { copied++; klog("la: Kingst file %s copied from the USB stick", lower); }
-        }
-        closedir(d);
+    DIR *d = opendir(KINGST_DIR);
+    struct dirent *e;
+    int fw = 0, fpga = 0;
+    while (d && (e = readdir(d))) {
+        if (!strcmp(e->d_name, KINGST_FW_FILE)) fw = 1;
+        else if (kingst_wanted(e->d_name)) fpga = 1;
     }
-    if (copied) { sync(); snprintf(msg, n, "%d Kingst file%s copied from the USB stick", copied, copied == 1 ? "" : "s"); }
-    else if (why[0]) snprintf(msg, n, "%s", why);
-    else if (seen) snprintf(msg, n, "The Kingst files on the USB stick are copied already");
-    return copied;
+    if (d) closedir(d);
+    return !fw || !fpga;
 }
 
-/* path of one of Kingst's files; the stick (behind a hub) as well */
+/* one thing on the stick: one of Kingst's files ready made, or KingstVIS
+ * (the download, the program, or the folder it unpacks to) */
+static int import_one(const char *dir, const char *name, int vis, la_tell_t tell, void *ctx, int *seen, char *why, size_t wn)
+{
+    char lower[NAME_MAX + 1], p[PATH_MAX];
+    struct stat st;
+    size_t i = 0;
+    for (; name[i] && i < sizeof lower - 1; i++) lower[i] = (char)tolower((unsigned char)name[i]);
+    lower[i] = 0;
+    if (!vis) {
+        if (!kingst_wanted(lower)) return 0;
+        snprintf(p, sizeof p, "%s/%s", dir, name);
+        ++*seen;
+        mkdir(KINGST_DIR, 0755);
+        int r = copy_in(p, KINGST_DIR, lower, why, wn);
+        if (r > 0) klog("la: Kingst file %s copied from the USB stick", lower);
+        return r > 0 ? r : 0;
+    }
+    if (!strstr(lower, "kingstvis") && !strstr(lower, "vis_linux")) return 0;
+    snprintf(p, sizeof p, "%s/%s", dir, name);
+    if (stat(p, &st)) return 0;
+    if (S_ISDIR(st.st_mode)) {
+        size_t l = strlen(p);
+        snprintf(p + l, sizeof p - l, "/KingstVIS");
+        if (stat(p, &st) || !S_ISREG(st.st_mode)) return 0;
+    } else if (!S_ISREG(st.st_mode)) return 0;
+    char m[160];
+    ++*seen;
+    mkdir(KINGST_DIR, 0755);
+    int r = kvis_extract(p, USB_ROOT, KINGST_DIR, tell, ctx, m, sizeof m);
+    if (r > 0) { klog("la: %d Kingst files taken out of %s", r, name); return r; }
+    klog("la: %s: %s", name, m);
+    snprintf(why, wn, "%s: %s", name, m);
+    return 0;
+}
+
+int la_kingst_import(la_tell_t tell, void *ctx, char *msg, size_t n)
+{
+    static const char *const from[] = { USB_ROOT, USB_ROOT "/kingst", USB_ROOT "/Kingst" };
+    char m[4096] = "", why[NAME_MAX + 200] = "";
+    int got[2] = { 0, 0 }, seen = 0;
+    msg[0] = 0;
+    if (read_file("/proc/mounts", m, sizeof m) < 0 || !strstr(m, " " USB_ROOT " ")) return 0;
+    /* the ready-made files first; KingstVIS only for what is still missing */
+    for (int vis = 0; vis < 2; vis++)
+        for (size_t k = 0; k < sizeof from / sizeof from[0]; k++) {
+            DIR *d = opendir(from[k]);
+            struct dirent *e;
+            while (d && (e = readdir(d)) && !(vis && !la_kingst_missing()))
+                got[vis] += import_one(from[k], e->d_name, vis, tell, ctx, &seen, why, sizeof why);
+            if (d) closedir(d);
+        }
+    int all = got[0] + got[1];
+    if (all) sync();
+    if (got[1]) snprintf(msg, n, "The LA1010's files are taken out of KingstVIS");
+    else if (all) snprintf(msg, n, "%d Kingst file%s copied from the USB stick", all, all == 1 ? "" : "s");
+    else if (why[0]) snprintf(msg, n, "%s", why);
+    else if (seen) snprintf(msg, n, "The Kingst files on the USB stick are copied already");
+    return all;
+}
+
+/* path of one of Kingst's files; from the stick (behind a hub) as well, once */
 static int kingst_file(const char *name, char *path, size_t n)
 {
+    static int tried;
     char msg[160];
     snprintf(path, n, KINGST_DIR "/%s", name);
     if (file_exists(path)) return 0;
-    la_kingst_import(msg, sizeof msg);
+    if (!tried++) la_kingst_import(NULL, NULL, msg, sizeof msg);
     return file_exists(path) ? 0 : -1;
 }
 
@@ -296,8 +343,8 @@ static int load_firmware(la_dev_t *d, char *err, size_t el)
     char path[PATH_MAX];
     if (d->kingst) {
         if (kingst_file(d->fw, path, sizeof path)) {
-            snprintf(err, el, "no %s: copy Kingst's files to a USB stick and open Decode > "
-                     "Logic Analyzer with it (docs/LOGIC_ANALYZER.md)", d->fw);
+            snprintf(err, el, "no %s: put KingstVIS for Linux (Kingst's download) on a USB stick and open Decode > "
+                     "Logic Analyzer with it", d->fw);
             return -1;
         }
     } else snprintf(path, sizeof path, FW_DIR "/%s", d->fw);
@@ -475,8 +522,8 @@ static int kingst_prepare(int fd, la_dev_t *d, uint32_t *rate, la_res_t *res,
             char name[64], path[PATH_MAX];
             snprintf(name, sizeof name, "kingst-%s-fpga.bitstream", k->stem);
             if (kingst_file(name, path, sizeof path)) {
-                snprintf(err, el, "no %s: copy Kingst's files to a USB stick and open Decode > "
-                         "Logic Analyzer with it (docs/LOGIC_ANALYZER.md)", name);
+                snprintf(err, el, "no %s: put KingstVIS for Linux (Kingst's download) on a USB stick and open Decode > "
+                         "Logic Analyzer with it", name);
                 return -1;
             }
             if (progress && progress(ctx, LA_PH_FIRMWARE, 0)) { snprintf(err, el, "cancelled"); return -1; }
@@ -974,7 +1021,7 @@ static void kingst_files(void)
     while (d && (e = readdir(d)))
         if (e->d_name[0] != '.' && kingst_wanted(e->d_name)) { printf(" %s", e->d_name); n++; }
     if (d) closedir(d);
-    printf("%s\n", n ? "" : " none (copy them from a USB stick: dsomod la kingst)");
+    printf("%s\n", n ? "" : " none (KingstVIS for Linux on a USB stick, then: dsomod la kingst)");
 }
 
 static int list(void)
@@ -997,6 +1044,14 @@ static int cli_progress(void *ctx, int phase, uint64_t got)
     (void)ctx; (void)got;
     if (phase == LA_PH_FIRMWARE) fprintf(stderr, "loading the analyzer's firmware...\n");
     return 0;
+}
+
+static void cli_tell(void *ctx, const char *what, int percent)
+{
+    (void)ctx;
+    static const char *last;
+    if (what != last) fprintf(stderr, "%s...\n", last = what);
+    (void)percent;
 }
 
 /* dsomod la kingst [threshold VOLTS]: copy Kingst's files from the stick,
@@ -1023,8 +1078,8 @@ static int cmd_kingst(int argc, char **argv)
         fprintf(stderr, "usage: dsomod la kingst [threshold VOLTS]\n");
         return 2;
     }
-    char msg[160];
-    la_kingst_import(msg, sizeof msg);
+    char msg[200];
+    la_kingst_import(cli_tell, NULL, msg, sizeof msg);
     if (msg[0]) puts(msg);
     kingst_files();
     printf("Input threshold %.2f V (dsomod la kingst threshold VOLTS)\n", kingst_volts());

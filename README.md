@@ -34,9 +34,10 @@ Everything is where you would look for it, and most of it is also in one place:
 **Utility → Apps** for the instruments and **Utility → System** for the scope itself.
 
 > [!IMPORTANT]
-> **Early stage.** Version 0.12.3 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.3):
-> 0.12.1, three requests from a user (0.12.2) and an experimental driver for the Kingst LA1010 that nobody has tried
-> on a real one (0.12.3). The last two versions ran in the emulator only. 0.12.1's fixes were made and
+> **Early stage.** Version 0.12.4 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.4):
+> 0.12.1, three requests from a user (0.12.2), an experimental driver for the Kingst LA1010 that nobody has tried
+> on a real one (0.12.3), and a fix for menu items that did nothing in 0.12.2 and 0.12.3: **update if you have one of
+> those.** The last three versions ran in the emulator only. 0.12.1's fixes were made and
 > measured on one real scope, a DSO2D15, file by file over the network. Much of the rest (the instruments, the network
 > extras) has run in an emulator only. Expect bugs, and use it only if you are prepared to recover your scope yourself.
 
@@ -84,7 +85,8 @@ model names are trademarks of their owners.
     there has not been checked. **0.12.0** runs there too: its first hour, on 2026-12-17, with a 50 MHz signal, brought up
     the faults that **0.12.1** fixes. 0.12.1 was made on that scope on 2026-12-17 and 18, with 10 to 300 MHz from an
     Si5351 generator and the scope's own generator: each fix was installed there and measured
-    ([What is new in 0.12.1](#what-is-new-in-0121)). 0.12.2's and 0.12.3's changes, and everything else, have run in the emulator only. If you try it on a scope, begin with the
+    ([What is new in 0.12.1](#what-is-new-in-0121)). The changes since 0.12.2, and everything
+    else, have run in the emulator only. If you try it on a scope, begin with the
     [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run), and turn V/div through all its steps: 0.12.0
     talks to the front end with shorter pauses
     ([what to look at](docs/HARDWARE_TEST_PLAN.md#113-the-quicker-drawing-smoothing-and-the-500-mhz-range-from-0120)).
@@ -93,6 +95,27 @@ model names are trademarks of their owners.
     dumps.
   - **Other models** use the same firmware and should work, but nobody has confirmed them
     yet.
+
+## What is new in 0.12.4
+
+**Menu items that did nothing work again.** In 0.12.2 and 0.12.3, most of what dsomod adds to phoenix's menus was
+shown but did not react: Smooth, Spikes and Level in CH1 and CH2, Auto Level, Sensitivity, Align and Qualify in
+Trigger, Logic Analyzer and D0-D7 in Decode, Theme and the others in Display, Bode Plot and the Arb items in Wave Gen,
+Logger in Measure, Harmonics in Math. Only Utility, with Apps and System, and Quick Save worked. The cause was a wrong
+count of phoenix's own menu items, made in 0.12.2. If you have one of these two versions, please update.
+
+**The Kingst LA1010 is set up on the scope alone.** No script and no Linux PC any more:
+
+1. Download **KingstVIS for Linux** from [Kingst](http://www.qdkingst.com/download) on any computer and copy that one
+   file, as it is, to a USB stick.
+2. Put the stick in the scope and open **Decode → Logic Analyzer**. dsomod takes the two files the analyzer needs out
+   of it and shows how far it is.
+3. When it says so, swap the stick for the LA1010 and press **RUN**. This is needed only once.
+
+The setup was tried with Kingst's real download (KingstVIS 3.6.6), but in the emulator and with a virtual analyzer:
+**nobody has used the driver with a real LA1010 yet.** Details, messages and how to report:
+[LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#kingst-la1010-experimental). Full list:
+[CHANGELOG](CHANGELOG.md#0124-2026-12-19-pre-release-menu-items-work-again-la1010-setup-on-the-scope).
 
 ## What is new in 0.12.3: Kingst LA1010 (experimental)
 
@@ -108,13 +131,7 @@ LA1010 in the emulator, written from the same source: 1.35 million samples there
 dsomod follows that description, not that the description is right. If you own one, you would be the first to
 try it.
 
-What you need:
-
-1. **Two files from Kingst.** The analyzer needs Kingst's firmware and FPGA file at every plug-in, and dsomod may
-   not include them. sigrok's script takes them out of Kingst's own program, KingstVIS for Linux, on a PC.
-2. **A USB stick, once.** Copy the files to it, put it in the scope and open **Decode → Logic Analyzer**. dsomod
-   keeps them.
-3. **The analyzer** in the front port, then **RUN**.
+The analyzer needs two files of Kingst's, once; [0.12.4](#what-is-new-in-0124) gets them without a PC tool.
 
 What to expect: rates from 20 kHz to 16 MHz, not the 100 MHz on the box, because the LA1010 has no memory and the
 scope's USB port has to keep up; how fast that is on a real scope is not known, so start with 1 MHz. Triggering is
@@ -698,7 +715,7 @@ comes from.
 
 ## Installation
 
-Download the packages from [release 0.12.3](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.3).
+Download the packages from [release 0.12.4](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.4).
 (0.1.0 on the same page is the small network firmware of the `main` branch.) The release has
 every package in the table above except the firewall kernel. You can also
 [build them yourself](#building-from-source).
@@ -799,8 +816,9 @@ Install the new main package over the old one. You do not need to uninstall anyt
   scope came back with its network and dsomod.
 - **From 0.1.0 or 0.2.0:** if you still use `admin`/`admin`, the web page asks for a new
   password on the next visit, and SSH takes no password until you have set it.
+- **From 0.12.2 or 0.12.3:** update. In those two most of dsomod's items in phoenix's menus do nothing.
 - **From 0.10.0:** update. In 0.10.0 USB keyboards and mice do nothing after a normal start.
-- **Tested in the emulator:** 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
+- **Tested in the emulator:** 0.12.3 to 0.12.4, 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
   0.11.0, uninstall, and 0.11.0 on the stock firmware with the network kernel. The last three ran
   on a copy of a real DSO2D15's flash, and its calibration files stayed the same to the byte. Not
   tested yet: straight from 0.1.0. On a real scope 0.11.0 was installed once, on a DSO2D15, and 0.12.0
@@ -1168,7 +1186,7 @@ FPGA protocol).
 - **sigrok**: the fx2lafw firmware for the logic analyzers (GPL-2.0-or-later; the source is
   in `workspace/custom_fw/firmware/fx2lafw/`), and libsigrok's fx2lafw driver as the
   reference for the analyzer's commands. libsigrok's kingst-la2016 driver is the reference for the
-  Kingst LA1010's protocol (facts only, no code), and sigrok-util's script takes Kingst's files out of KingstVIS.
+  Kingst LA1010's protocol (facts only, no code); sigrok-util's script can take Kingst's files out of KingstVIS.
 - **Other upstream projects:** QEMU, Linux, linux-firmware (the open ath9k_htc firmware
   and the Ralink RT2870 firmware), wireless-regdb, and the Terminus font used by the menu.
 - **BearSSL** (Thomas Pornin, MIT): TLS for the optional HTTPS, unmodified in

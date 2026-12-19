@@ -474,6 +474,36 @@ static int progress(void *ctx, int phase, uint64_t got)
     return input_wait(&L->u.in, 0, NULL) == K_BACK || g_stop;
 }
 
+/* la_kingst_import's: a KingstVIS download takes a while */
+static void import_tell(void *ctx, const char *what, int percent)
+{
+    las_t *L = ctx;
+    set_status(L, C_WARN, "KingstVIS on the USB stick: %s, %d %%. Leave the stick in", what, percent);
+    draw(L);
+}
+
+/* Kingst's files from a stick that has just come: into /etc/dsomod/kingst
+ * (one USB port: the stick goes before the analyzer comes) */
+static void kingst_stick(las_t *L)
+{
+    static int was;
+    char m[4096] = "", km[200] = "";
+    int now = read_file("/proc/mounts", m, sizeof m) >= 0 && strstr(m, " " USB_ROOT " ");
+    if (now && !was) {
+        if (la_kingst_import(import_tell, L, km, sizeof km) > 0)
+            set_status(L, C_OK, "%s.%s", km, la_kingst_plugged() ? "" : " Now plug in the Kingst analyzer");
+        else if (km[0]) set_status(L, C_WARN, "%s", km);
+    }
+    was = now;
+    /* said once for each time it is plugged in, not only after Capture */
+    static int said;
+    int need = la_kingst_plugged() && la_kingst_missing();
+    if (need && !said && !km[0])
+        set_status(L, C_WARN, "%s", "Needs Kingst's own files, once: put KingstVIS for Linux on a USB stick "
+                   "and plug that in here instead of the analyzer");
+    said = need;
+}
+
 static void capture(las_t *L)
 {
     la_cfg_t c = { .rate = la_rates[L->rate_i], .samples = samp_opts[L->samp_i],
@@ -578,13 +608,7 @@ int la_screen(void)
     klog("la screen opened");
     scan(&L);
     set_status(&L, C_DIM, "%s", "The USB host speed limits the rate: a too high rate stops the capture");
-    {
-        /* Kingst's files on a stick: into /etc/dsomod/kingst (one USB port:
-         * the stick goes before the analyzer comes) */
-        char km[160];
-        if (la_kingst_import(km, sizeof km) > 0) set_status(&L, C_OK, "%s%s", km, la_kingst_plugged() ? "" : ". Now plug in the Kingst analyzer");
-        else if (km[0]) set_status(&L, C_WARN, "%s", km);
-    }
+    kingst_stick(&L);
 
     while (!g_stop) {
         int id[16], n = items(&L, id);
@@ -593,7 +617,7 @@ int la_screen(void)
         int raw = 0, k = input_wait(&u->in, 1000, &raw);
         int panel = u->in.last_panel;
         if (k == K_NONE) {
-            if (now_s() - L.last_scan > 2) scan(&L);
+            if (now_s() - L.last_scan > 2) { scan(&L); kingst_stick(&L); }
             continue;
         }
         if (k == K_OTHER && panel) {

@@ -17,7 +17,8 @@
 #   make test-spectrum  the spectrum analyzer's engine on the host (gcc, NumPy, SciPy)
 #   make test-harm      Math > Harmonics' arithmetic on made-up records (cc)
 #   make test-brand     the boot splash in every theme, drawn on the host (gcc)
-#   make test-la    the logic analyzer's decoders against test vectors, the Kingst protocol (cc, node)
+#   make test-la    the logic analyzer's decoders against test vectors, the Kingst protocol and
+#                   KingstVIS's files (cc, node, python3; rcc and g++ if there)
 #   make test-gfx   the rounded boxes' and the traces' fast paths against the plain ones (cc)
 #   make test-clock  the RTC modules' registers and the time zones, on fake chips (cc)
 #   make test-keys  the front panel's event queue against libanolis's rule (cc)
@@ -25,6 +26,7 @@
 #   make test-align  the trigger's place between two samples (cc)
 #   make test-meas  time measurements between the samples (cc)
 #   make test-text  changing values that stay in their place (cc)
+#   make test-menu  the count of the items in phoenix's menu files (cc, python3)
 #   make test-smooth  the channels' smoothing on made-up traces (cc)
 #   make test-cal   `dsomod cal` on made-up calibration files (cc)
 #   make test-jitter  `dsomod segments jitter` on made-up records (cc)
@@ -116,7 +118,8 @@ release:
 
 # needs the suniv emulator running with dsomod installed (emu/README.md)
 test-native:
-	$(ENGINE) exec dsomod-suniv python3 -u suniv/tests/native_menu.py
+	$(ENGINE) exec -e SUNIV_B=build/suniv$(INSTANCE) dsomod-suniv$(INSTANCE) python3 -u suniv/tests/native_menu.py
+	$(ENGINE) exec -e SUNIV_B=build/suniv$(INSTANCE) dsomod-suniv$(INSTANCE) python3 -u suniv/tests/all_menus.py
 
 # the web page's pure functions (needs node on the host)
 test-web:
@@ -133,6 +136,8 @@ test-la:
 	mkdir -p build
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/kingst_test tests/la/kingst_test.c
 	build/kingst_test
+	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/kvis_host tests/la/kvis_host.c src/dsomod/kvis.c
+	python3 -I tests/la/kvis_test.py build/kvis_host
 
 # pdraw.c's rounded boxes against the plain per-pixel versions: the same
 # pixels for random boxes, clips and backgrounds, and the time of both
@@ -196,6 +201,13 @@ test-text:
 	mkdir -p build
 	cc -O2 -Wall -Wextra -o build/tfield_test tests/text/tfield_test.c
 	build/tfield_test
+
+# phoenix's menus as dsomod adds items to them; with a firmware unpacked in
+# ../extracted its menu files are counted as well
+test-menu:
+	mkdir -p build
+	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/menuxml_test tests/menu/menuxml_test.c
+	python3 -I tests/menu/menuxml_test.py build/menuxml_test $(sort $(dir $(wildcard ../extracted/official/*/*/dso/app/res/menu/acquire_menu.xml ../extracted/official/*/package/root/dso/app/res/menu/acquire_menu.xml)))
 
 test-meas:
 	mkdir -p build
@@ -288,4 +300,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-menu test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand plugins plugin-sign test-plugins emu shell clean

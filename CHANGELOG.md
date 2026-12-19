@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.12.4 (2026-12-19, pre-release): menu items work again, LA1010 setup on the scope
+
+### Fixed
+
+* **Most of dsomod's items in phoenix's menus did nothing in 0.12.2 and 0.12.3.** They were shown, but pressing them
+  had no effect, in 21 of the 24 menus: CH1 and CH2 (Smooth, Spikes, Level), Trigger (Auto Level, Sensitivity, Align,
+  On V/div, Qualify, the pattern codes), Decode (**Logic Analyzer**, **D0-D7**), Display (Theme, Wave Look, Grid
+  Style, Effects, Refresh), Wave Gen (Bode Plot, the Arb items), Measure (Logger), Math and FFT (Harmonics, Spectrum).
+  Utility with Apps and System, and Quick Save, worked. The count of phoenix's own items that came with "Apps on page
+  1" in 0.12.2 left out those that open a list (`<sub_menu>`), and dsomod leaves a menu alone whose count is wrong.
+  Now everything that stands directly in a menu file counts (`menuxml.h`), and where dsomod's items are the last ones
+  a wrong count no longer matters. If you have 0.12.2 or 0.12.3, please update.
+* A stick pulled out right after Kingst's files were copied could be left with a half-deleted file.
+
+### Changed
+
+* **Kingst LA1010: no PC tools needed.** Copy Kingst's download *KingstVIS for Linux* to a USB stick, open Decode →
+  Logic Analyzer with it in, and dsomod takes the LA1010's files out of it, showing how far it is; then swap the stick
+  for the analyzer. sigrok's script still works ([LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#setting-it-up-once)). An
+  LA1010 without its files says at once what it needs, not only after RUN. `kvis.c` reads `.tar.gz`, the program in
+  it, and Qt's resource tables in that; nothing of Kingst's is executed or included.
+
+### Tested
+
+* On a PC: the 22 test groups; new are `make test-menu` (3663 menu files of Hantek's firmware counted as an XML parser
+  does) and the KingstVIS tests in `make test-la` (3069 checks, with made-up files in programs made by Qt's own tool). The files
+  from KingstVIS 3.6.6 compared with what a separate script finds in it: the same.
+* In the emulator (2026-12-19): a new test, `suniv/tests/all_menus.py`, opens every menu that has items of dsomod's
+  and presses Logic Analyzer. The released 0.12.3 fails it in 21 menus; 0.12.4, installed over it through Utility →
+  Update, passes. The LA1010's setup from the menu to a capture, with Kingst's real download (KingstVIS 3.6.6).
+  **Not with a real LA1010, and not on a scope.**
+
 ## 0.12.3 (2026-12-19, pre-release): Kingst LA1010, experimental
 
 ### Added
