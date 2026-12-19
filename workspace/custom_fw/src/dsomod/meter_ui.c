@@ -656,7 +656,7 @@ static void wiz_page(const meter_set_t *s, const meter_view_t *v, const mc_cal_t
         return;
     }
     static const char *const T_CH[] = { "Take the resistor and the part away.", "Put CH1 and CH2 on Gen Out, both with the cables you measure with.",
-                                        "Set Probes (page 2) as the switch on the probes; a plain cable is 1X.", "Start. It takes about a minute.", NULL };
+                                        "Set Probes (page 2) as the switch on the probes; a plain cable is 1X.", "Start. It takes one to two minutes.", NULL };
     static const char *const T_O[] = { "Build the circuit with this resistor, without a part.", "Leave the two leads where the part comes, not touching.", "Start. It takes about 20 seconds.", NULL };
     static const char *const T_O1[] = { "Do Open once with Part To GND, with any resistor: it measures CH2's input.", "Build the circuit with this resistor, without a part.", "Leave the two leads where the part comes, not touching.", "Start. It takes about 20 seconds.", NULL };
     static const char *const T_S[] = { "Do Open first.", "Clip the two leads for the part onto each other.", "Start. It takes about 20 seconds.", NULL };

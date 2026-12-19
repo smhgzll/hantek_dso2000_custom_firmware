@@ -170,7 +170,7 @@ key cancels; nothing changes until you save.
 
 | Step | For | How long | When again |
 |---|---|---|---|
-| [Channels](#channels) | LCR meter, most important | about a minute | other cables or probes; the scope's own calibration was run |
+| [Channels](#channels) | LCR meter, most important | one to two minutes | other cables or probes; the scope's own calibration was run |
 | [Resistors](#resistors) | LCR meter | as long as you type | other resistors |
 | [Open, Short](#open-and-short) | LCR meter, small and large values | 20 s each | other cables, another place for the part; for each resistor |
 | [Zero](#zero) | voltmeter | half a minute | now and then; let the scope warm up for half an hour |
@@ -405,7 +405,7 @@ CSV line in a process of their own, so the screen goes on.
 
 ## How it was tested
 
-* **On a PC** (`make test-meter`): the arithmetic, 231 checks on made-up circuits, with noise, 8 bits and channels that differ; the calibration
+* **On a PC** (`make test-meter`): the arithmetic, 234 checks on made-up circuits, with noise, 8 bits and channels that differ; the calibration
   file, whole and damaged; every screen in every theme as a picture.
 * **In the emulator**, phoenix 20250418. QEMU's FPGA model got two properties ([emulator.md](emulator.md)): `lcr` puts the circuit above, with any
   R, L and C and with cables, between the generator and the channels, and `chan-err` gives each channel its own gain error at each V/div, an offset, a
@@ -424,5 +424,10 @@ there is no signal from the generator; every setting is equal before and after. 
 at 10X the first version got no samples and needed 17 s to open and 9 s to close. Now a reading comes after 4 s (LCR) to 7 s (voltmeter, noise on the
 input), and closing takes 1 s.
 
-Not done: a part, a voltage or a calibration on a real scope. The generator's real distortion, the probes and the noise on real cables are not in the
+**Channels on that scope**, with two 10X probes on the generator's cable (2026-12-19): CH2 reads 0.9 to 2.1 % less than CH1, depending on the V/div, and
+its signal comes 0.33 to 0.40 ns later. Two runs one after the other agree within 0.25 % and 0.04° at every V/div and frequency, most of them within
+0.1 %. The first run stopped with `A channel is overdriven` at 20 mV/div, because short spikes from outside went off the screen; the sine's peak is now what
+1/64 of the samples reach, and the noisy steps take more records. Gen Out gives 7.04 V when set to its maximum, 7 Vpp (measured with the same scope).
+
+Not done: a part, a known voltage, or the other steps of the calibration on a real scope. The generator's real distortion, the probes and the noise on real cables are not in the
 numbers above.

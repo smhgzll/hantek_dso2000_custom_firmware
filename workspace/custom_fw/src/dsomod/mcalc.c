@@ -46,17 +46,22 @@ int mc_sine(const int16_t *x, int n, double w, mc_sine_t *o)
     }
     if (!N) return -1;
     int64_t sr = 0, si = 0, sm = 0, s2 = 0, cs = 0, ss = 0;
-    int lo = 32767, hi = -32768;
+    /* the sine's top and bottom: what 1/64 of the samples reach. A sine is
+     * that long within 0.1 % of its peak; a spike from outside is shorter,
+     * and one sample at the edge of the screen is no overdriven channel */
+    int32_t hist[256] = { 0 };
     for (int i = 0; i < N; i++) {
         int32_t v = x[i];
-        if (v < lo) lo = v;
-        if (v > hi) hi = v;
+        hist[v < -128 ? 0 : v > 127 ? 255 : v + 128]++;
         sr += (int64_t)v * tc[i];
         si += (int64_t)v * ts[i];
         sm += (int64_t)v * tw[i];
         s2 += (int64_t)(v * v) * tw[i];
         cs += tc[i]; ss += ts[i];
     }
+    int lo = -128, hi = 127, skip = N / 64;
+    for (int k = hist[0]; k <= skip && lo < 127; k += hist[lo + 128]) lo++;
+    for (int k = hist[255]; k <= skip && hi > -128; k += hist[hi + 128]) hi--;
     double mean = (double)sm / sw;
     /* (the mean's share in the two sums: nearly none, the tables end with whole periods) */
     double re = 2 * ((double)sr - mean * (double)cs) / sw, im = 2 * ((double)si - mean * (double)ss) / sw;

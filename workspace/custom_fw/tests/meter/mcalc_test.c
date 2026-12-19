@@ -158,6 +158,22 @@ static void wiring(const mc_cal_t *c, const char *name)
     printf("swapped channels, %s: found %d of %d times\n", name, found, n);
 }
 
+/* spikes from outside are not the sine's peak; a sine cut off at the top is */
+static void spikes(void)
+{
+    static int16_t x[N];
+    mc_sine_t a;
+    double w = 2 * M_PI * MC_F[2] * 15.4 * TB[2] / N;
+    for (int k = 0; k < 3; k++) {
+        double amp = k == 1 ? 140 : 87;
+        for (int i = 0; i < N; i++) { double y = amp * cos(w * i + 1); x[i] = (int16_t)lrint(y > 127 ? 127 : y < -128 ? -128 : y); }
+        if (k == 2) for (int i = 0; i < 40; i++) x[700 + 5 * i] = i & 1 ? 127 : -128;
+        mc_sine(x, N, w, &a);
+        if (k == 1) CHECK(a.hi >= 126 && a.lo <= -126, "overdriven: %d..%d", a.lo, a.hi);
+        else CHECK(abs(a.hi - 87) <= 1 && abs(a.lo + 87) <= 1, "sine of 87 codes%s: %d..%d", k ? " with spikes" : "", a.lo, a.hi);
+    }
+}
+
 static double worst_pair(const mc_cal_t *c, int same)
 {
     double worst = 0;
@@ -286,6 +302,7 @@ int main(void)
     CHECK(small.fn == MF_C && small.par && fabs(small.c - 1e-9) < 1e-14, "1 nF: %g", small.c);
     wiring(&cal, "calibrated");
     wiring(&none, "not calibrated");
+    spikes();
     texts();
     volts();
 

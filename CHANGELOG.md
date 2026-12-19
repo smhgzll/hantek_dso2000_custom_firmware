@@ -26,8 +26,8 @@
 * In the emulator (2026-12-19), whose FPGA model can now have an LCR circuit with cables on its channels, and channels and a generator that are wrong on
   purpose ([docs/emulator.md](docs/emulator.md)): 25 parts within 1.5 % and within the error shown; the voltmeter from DC to 15 MHz; all ways of
   closing, also with the job killed, with the settings equal before and after.
-* On a real DSO2D15 with nothing connected: both open, find their range and close, with every setting equal before and after. No part
-  and no voltage measured there yet.
+* On a real DSO2D15: both open, find their range and close, with every setting equal before and after. Its channels were calibrated twice, with results
+  within 0.25 % of each other. No part and no known voltage measured there yet.
 
 ## 0.12.6 (2026-12-19, pre-release): Auto no longer pauses a filter that fits
 

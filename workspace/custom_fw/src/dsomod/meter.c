@@ -958,6 +958,13 @@ static void cal_channels(void)
             ratio_t r;
             int st = LS_START;
             for (int tries = 0; tries < 3 && st == LS_START && !wiz_gone(); tries++) st = ratio(f, 4, 0, 1, &r);
+            /* noise from outside, most of it at the smallest V/div: as many
+             * records as it takes to get below 0.03 %, four seconds at most */
+            if (st == LS_OK && r.noise > 3e-4) {
+                double many = 4 * pow(r.noise / 3e-4, 2);
+                ratio_t r2;
+                if (ratio(f, many > 48 ? 48 : (int)many + 2, 0, 1, &r2) == LS_OK) r = r2;
+            }
             if (wiz_gone()) return;
             if (st == LS_START) { wiz_fail("No samples from the scope"); return; }
             if (st == LS_NOSIGNAL) { wiz_fail("No signal on CH1: is it on Gen Out, is the Probe setting right?"); return; }

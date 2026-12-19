@@ -101,8 +101,8 @@ model names are trademarks of their owners.
 ## What is new in 0.13.0: LCR meter and voltmeter
 
 Two new items under **Utility → Apps**. Both fill the whole screen, like a bench instrument, and close any other measuring screen.
-**All measurements so far are from the emulator.** On a real DSO2D15 both were opened and closed with nothing connected; no part and
-no voltage has been measured there yet.
+**All measurements so far are from the emulator.** On a real DSO2D15 both were opened and closed, and the two channels were
+calibrated against each other; no part and no known voltage has been measured there yet.
 
 **LCR Meter** (D models, it uses the signal generator) measures capacitors, coils and resistors. All it needs besides three cables is
 one resistor whose value you know.
@@ -918,7 +918,7 @@ Install the new main package over the old one. You do not need to uninstall anyt
 1. Press **Utility**, then **Apps**, then **LCR Meter**.
 2. Press **PAGE** twice, then **Calibrate**. A page with seven lines comes up; each says `done` or `not done`.
 3. **Channels.** Connect CH1 **and** CH2 to Gen Out with the cables you are going to use, all grounds together. Press **Channels**, then
-   **Start**. After about a minute a table shows how CH2 differs from CH1. Press **Save**.
+   **Start**. After one to two minutes a table shows how CH2 differs from CH1. Press **Save**.
 4. **Resistors.** Measure your resistor with the multimeter. Press **Resistors**; `1 kΩ` is shown first. Turn **V0** to change the marked digit,
    **← Digit** and **Digit →** move the mark. Press **Save**, then **Back**.
 5. Now build the circuit: Gen Out and CH1 on one end of the resistor; CH2 and one lead for the part on the other end; the other lead
