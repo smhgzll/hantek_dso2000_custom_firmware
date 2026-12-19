@@ -64,7 +64,7 @@ int main(int argc, char **argv)
     for (int k = 0; k < 4; k++) {
         s.freq = P[k].f; s.fn = k == 3 ? MF_Z : MF_AUTO;
         c.match = k != 2; c.rok[1] = 1; c.r[1] = 998.7;
-        v.l.st = LS_OK; v.l.f = MC_F[s.freq]; v.l.unc = P[k].unc; v.l.loss = 0.0066;
+        v.l.st = LS_OK; v.l.f = MC_F[s.freq]; v.l.unc = v.l.uv = P[k].unc; v.l.loss = 0.0066;
         mc_part(P[k].re + P[k].im * I, v.l.f, s.fn, 0, 0, &v.l.p);
         v.l.vx = 0.4012; v.l.ix = v.l.vx / v.l.p.az;
         snprintf(v.msg, sizeof v.msg, "%s", P[k].msg); v.msg_kind = P[k].kind;

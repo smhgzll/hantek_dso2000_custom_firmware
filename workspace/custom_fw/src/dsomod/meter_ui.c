@@ -321,7 +321,7 @@ static void lcr_page(const meter_set_t *s, const meter_view_t *v, const mc_cal_t
     background(94, 386);
     /* the value */
     mt_val_t m1, m2;
-    int ok = l->st == LS_OK, dig = s->speed == 2 ? 5 : 4;
+    int ok = l->st == LS_OK, dig = l->uv > 0.1 ? 3 : s->speed == 2 ? 5 : 4;
     card(CX, 96, CW, 196);
     if (ok) mt_values(p, &m1, &m2);
     else {
@@ -335,11 +335,11 @@ static void lcr_page(const meter_set_t *s, const meter_view_t *v, const mc_cal_t
     if (l->rel && ok) {
         digits(l->ref, dig, m1.lo, m1.hi, num, u, sizeof u, m1.unit);
         snprintf(a, sizeof a, "difference from %.15s %.7s", num, u);
-    } else snprintf(a, sizeof a, "%s", s->fn == MF_AUTO ? (ok ? "found by itself" : l->st == LS_SMALL ? "too small for this resistor" : l->st == LS_WIRING ? "no part reads like this" : "waiting for a part") : s->circuit == MM_AUTO ? "circuit chosen by itself" : "as set");
+    } else snprintf(a, sizeof a, "%s", s->fn == MF_AUTO ? (ok ? "found by itself" : l->st == LS_SMALL ? "too small" : l->st == LS_WIRING ? "no part reads like this" : "waiting for a part") : s->circuit == MM_AUTO ? "circuit chosen by itself" : "as set");
     text(DFACE_UI14, CX + 18 + nw + 14, 149, a, dim());
     if (ok) {
-        if (l->unc < 0.0995) snprintf(a, sizeof a, "\xc2\xb1 %.1f %%", l->unc * 100); else if (l->unc < 1) snprintf(a, sizeof a, "\xc2\xb1 %.0f %%", l->unc * 100); else snprintf(a, sizeof a, "only a hint");
-        text_r(DFACE_UI25, CX + CW - 18, 134, a, l->unc < 0.03 ? ink(TC_RUN) : l->unc < 0.1 ? ui_readable(T->warn, card_bg()) : ink(TC_STOP));
+        if (l->uv < 0.0995) snprintf(a, sizeof a, "\xc2\xb1 %.1f %%", l->uv * 100); else if (l->uv < 1) snprintf(a, sizeof a, "\xc2\xb1 %.0f %%", l->uv * 100); else snprintf(a, sizeof a, "only a hint");
+        text_r(DFACE_UI25, CX + CW - 18, 134, a, l->uv < 0.03 ? ink(TC_RUN) : l->uv < 0.1 ? ui_readable(T->warn, card_bg()) : ink(TC_STOP));
         text_r(DFACE_UI12, CX + CW - 18, 152, "estimated error", dim());
         digits(shown, dig, m1.lo, m1.hi, num, u, sizeof u, m1.unit);
         int xu = CX + CW - 130;

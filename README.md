@@ -947,9 +947,10 @@ If the screen says `It did not work`, the line under it tells why, for example `
    | capacitor 2 nF – 50 nF | 10 kHz | 1 kΩ |
    | capacitor 50 nF – 2 µF | 1 kHz | 1 kΩ |
    | electrolytic | 120 Hz | 47 Ω |
-   | coil below 50 µH | 1 MHz | 47 Ω |
-   | coil 50 µH – 500 µH | 100 kHz | 47 Ω |
-   | coil 500 µH – 20 mH | 10 kHz | 47 Ω or 1 kΩ |
+   | coil 200 nH – 10 µH (do **Short** first) | 1 MHz, **Level** 7 Vpp | 1 kΩ |
+   | coil 10 µH – 500 µH | 100 kHz | 1 kΩ |
+   | coil 500 µH – 10 mH | 10 kHz | 1 kΩ |
+   | coil 10 mH – 100 mH | 1 kHz | 1 kΩ |
    | resistor up to 5 kΩ | 1 kHz | 1 kΩ |
 
    For small capacitors and large resistors there is a second way to connect the part, `At CH1`:

@@ -383,17 +383,6 @@ void mc_leads(cpx v[MC_NF], const double err[MC_NF])
     }
 }
 
-int mc_best_r(const mc_cal_t *c, double az)
-{
-    int best = 0;
-    double d = 1e9;
-    for (int i = 0; i < MC_NR; i++) {
-        double k = fabs(log(az / c->r[i]));
-        if (k < d) { d = k; best = i; }
-    }
-    return best;
-}
-
 void mc_part(cpx z, double f, int fn, int mode, int was, mc_part_t *o)
 {
     double w = 2 * M_PI * f, re = creal(z), im = cimag(z);
@@ -425,6 +414,67 @@ void mc_part(cpx z, double f, int fn, int mode, int was, mc_part_t *o)
         o->l = im / w;
         o->r = re;
     }
+}
+
+/* An error of Z is in both of its parts. Where what is shown is the small
+ * one, a coil whose wire has ten times the ohms of its inductance, it counts
+ * that much more there (in parallel the share is the same) */
+double mc_shown_unc(const mc_part_t *p, double unc)
+{
+    double x = p->fn == MF_Z ? p->az : fabs(p->fn == MF_R ? p->rs : p->xs);
+    return x * 9.99 > unc * p->az ? unc * p->az / x : 9.99;
+}
+
+/* the ratio that a part gives (mc_z the other way round) */
+cpx mc_r_of(const mc_cal_t *c, cpx z, int place, int ri, int f, double probe)
+{
+    int ks = other_r(c->ok_s[place], ri);
+    cpx beside, w = y_seen(c, 0.5, place, ri, f, probe, &beside);
+    if (ks >= 0) z += c->zs[place][ks][f];
+    cpx y = 1 / (cabs(z) > 1e-9 ? z : 1e-9) + beside;
+    if (place == MC_GND) return 1 / (1 + y * c->r[ri]);
+    return y / (y + w);                                      /* w at r = 0.5: 1 / R and CH2's input */
+}
+
+/* the error that the part just read (at frequency f) would be shown with, at
+ * frequency i and with resistor ri. v1: peak volts on CH1 */
+static double expected(const mc_cal_t *c, const mc_part_t *p, int place, int ri, int f, int i, double v1, double probe)
+{
+    double q = MC_F[i] / MC_F[f], v[2] = { v1 / probe };
+    int s[2] = { 0, 0 };
+    mc_part_t o = *p;
+    o.xs = p->xs * (p->xs > 0 ? q : 1 / q);
+    o.az = hypot(o.rs, o.xs);
+    cpx r = mc_r_of(c, o.rs + o.xs * I, place, ri, i, probe);
+    v[1] = v[0] * cabs(r);
+    for (int k = 0; k < 2; k++) while (s[k] < MC_MS - 1 && v[k] * MC_CODES > 96 * MC_VD[s[k]]) s[k]++;
+    /* 5 uV: what stays of 0.4 mV of noise at the input in a few records */
+    return mc_shown_unc(&o, mc_unc(c, r, 5e-6 / fmax(v[0], 1e-6), place, ri, i, s[0], s[1], probe, NULL));
+}
+
+/* what makes the reading clearly better: another frequency (coils and
+ * capacitors), or another resistor. The present ones if nothing does */
+int mc_best_f(const mc_cal_t *c, const mc_part_t *p, int place, int ri, int f, double v1, double probe)
+{
+    int best = f;
+    double least = expected(c, p, place, ri, f, f, v1, probe) / 1.5;
+    if (p->fn != MF_L && p->fn != MF_C) return f;
+    for (int i = 0; i < MC_NF; i++) {
+        double e = expected(c, p, place, ri, f, i, v1, probe);
+        if (e < least) { least = e; best = i; }
+    }
+    return best;
+}
+
+int mc_best_r(const mc_cal_t *c, const mc_part_t *p, int place, int ri, int f, double v1, double probe)
+{
+    int best = ri;
+    double least = expected(c, p, place, ri, f, f, v1, probe) / 1.5;
+    for (int i = 0; i < MC_NR; i++) {
+        double e = expected(c, p, place, i, f, f, v1, probe);
+        if (e < least) { least = e; best = i; }
+    }
+    return best;
 }
 
 /* A part takes power, it never gives any: its resistance is not below 0 by

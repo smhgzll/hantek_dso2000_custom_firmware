@@ -576,16 +576,22 @@ static void lcr_read(void)
      * is wrong wiring */
     int below0 = mc_impossible(z, l->unc);
     l->st = cabs(z) > 20 * C.r[ri] && (below0 || l->unc > 0.5) ? LS_NOPART : cabs(z) < C.r[ri] / 20 && (below0 || l->unc > 0.8) ? LS_SMALL : below0 ? LS_WIRING : LS_OK;
-    int b = mc_best_r(&C, l->p.az);
-    l->best = l->st == LS_OK && l->unc > 0.03 && b != ri ? b : -1;
+    l->uv = mc_shown_unc(&l->p, l->unc);
+    /* another frequency is sooner set than another resistor soldered in */
+    int bf = l->st == LS_OK && l->uv > 0.03 ? mc_best_f(&C, &l->p, place, ri, fi, w1 * sqrt(2), V.probe[1]) : fi;
+    int b = l->st == LS_OK && l->uv > 0.03 && bf == fi ? mc_best_r(&C, &l->p, place, ri, fi, w1 * sqrt(2), V.probe[1]) : ri;
+    l->best = b != ri ? b : -1;
     char t[24];
     if (l->st == LS_NOPART) say(0, "No part between the leads, or far more than %s can measure", (mt_ohm(C.r[ri], t, sizeof t), t));
     else if (l->st == LS_WIRING) say(2, "Check the wiring: CH1 and CH2 are swapped, or get another signal");
+    /* the signal is good, only what is leads and what is part is not known */
+    else if (l->st == LS_SMALL && !C.ok_s[place][ri] && l->loss < 0.3) say(2, "As small as the leads: do Calibrate > Short (page 3), then measure again");
     else if (l->st == LS_SMALL && ri) say(2, "Far less than %s can measure: use a smaller resistor (and set Resistor)", (mt_ohm(C.r[ri], t, sizeof t), t));
     else if (l->st == LS_SMALL) say(0, "A short: less than the meter can tell");
-    else if (l->best >= 0) say(2, "For a closer reading use the %s resistor (and set Resistor)", (mt_ohm(MC_R0[l->best], t, sizeof t), t));
+    else if (bf != fi) say(2, "For a closer reading set Frequency to %s", (mt_hz(MC_F[bf], t, sizeof t), t));
     else if (!C.match && (CAL[0].match || CAL[1].match)) say(2, "Not calibrated with Probes %dX: Calibrate on page 3", V.probe[1]);
     else if (!C.match) say(2, "Not calibrated: Calibrate on page 3 finds how CH1 and CH2 differ");
+    else if (l->best >= 0) say(2, "For a closer reading use the %s resistor (and set Resistor)", (mt_ohm(MC_R0[l->best], t, sizeof t), t));
     else if (place == MC_TOP && mc_open_gnd(&C, ri) < 0) say(2, "Do Open once with Part To GND: it measures CH2's input and cable");
     else if (!C.ok_o[place][ri] || !C.ok_s[place][ri]) say(0, "Calibrate > Open and Short take the leads out of the reading");
     else say(1, "Calibrated: channels, leads%s", C.rok[ri] ? ", resistor" : "");
@@ -823,7 +829,7 @@ static void last_write(int now)
             mt_val_t a, b;
             mt_values(p, &a, &b);
             fprintf(f, "SHOWN=%s\nVALUE=%.6g\nC=%.6g\nL=%.6g\nR=%.6g\nRS=%.6g\nXS=%.6g\nZ=%.6g\nDEG=%.4f\nD=%.5f\nQ=%.5g\nVX=%.5g\nIX=%.5g\nUNCERTAINTY=%.4f\nLOSS_LIMIT=%.4f\n",
-                    a.name, a.v, p->c, p->l, p->r, p->rs, p->xs, p->az, p->deg, p->d, p->q, V.l.vx, V.l.ix, V.l.unc, V.l.loss);
+                    a.name, a.v, p->c, p->l, p->r, p->rs, p->xs, p->az, p->deg, p->d, p->q, V.l.vx, V.l.ix, V.l.uv, V.l.loss);
         }
     } else for (int c = 0; c < 2; c++) {
         const volt_view_t *v = &V.v[c];
@@ -872,7 +878,7 @@ static int csv_write(void)
         mt_values(&V.l.p, &a, &b);
         fprintf(f, "%s,LCR,%g Hz %g Vpp %g ohm,%s,%.6g,%s,%s,%.6g,%s,%.6g,%.6g,%.2f\r\n", tm, MC_F[S.freq], MT_LEVEL[S.level], C.r[S.ri],
                 a.name, a.v, !strcmp(a.unit, "\xce\xa9") ? "ohm" : a.unit, S.fn == MF_Z ? "phase" : b.name, b.v,
-                !strcmp(b.unit, "\xce\xa9") ? "ohm" : S.fn == MF_Z ? "deg" : b.unit, V.l.p.rs, V.l.p.xs, V.l.unc * 100);
+                !strcmp(b.unit, "\xce\xa9") ? "ohm" : S.fn == MF_Z ? "deg" : b.unit, V.l.p.rs, V.l.p.xs, V.l.uv * 100);
     } else for (int c = 0; c < 2; c++)
         if (S.vfn[c] != VF_OFF)
             fprintf(f, "%s,CH%d,%g V/div,%s,%.6g,V,frequency,%.8g,Hz,,,\r\n", tm, c + 1, MC_VD[V.v[c].step] * V.probe[c], MT_VF[S.vfn[c]], V.v[c].v, V.v[c].hz);

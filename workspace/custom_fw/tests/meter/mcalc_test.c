@@ -174,6 +174,38 @@ static void spikes(void)
     }
 }
 
+/* the error of what is shown, and the frequency to take: a 25 uH coil with
+ * 2.2 ohm of wire at 1 kHz (as on the first real scope) is a resistor */
+static void advice(const mc_cal_t *c)
+{
+    static const struct { double l, cap, rs; int ri, f, want; } T[] = {
+        { 25e-6, 0, 2.2, 1, 2, 4 }, { 25e-6, 0, 2.2, 1, 5, 5 }, { 0.1, 0, 60, 1, 0, 0 }, { 0, 100e-9, 1, 1, 2, 2 }, { 0, 100e-9, 1, 1, 0, 3 }, { 0, 1e-9, 1, 1, 2, 4 } };
+    for (unsigned i = 0; i < sizeof T / sizeof *T; i++) {
+        double w = 2 * M_PI * MC_F[T[i].f], u = 0;
+        cpx z = T[i].rs + (T[i].l ? w * T[i].l : -1 / (w * T[i].cap)) * I;
+        mc_part_t p;
+        cpx r = mc_r_of(c, z, MC_GND, T[i].ri, T[i].f, 1), z2 = mc_z(c, r, MC_GND, T[i].ri, T[i].f, 1, 0);
+        CHECK(cabs(z2 / z - 1) < 1e-6, "there and back: %g %+gj of %g %+gj", creal(z2), cimag(z2), creal(z), cimag(z));
+        r = mc_r_of(c, z, MC_TOP, T[i].ri, T[i].f, 1); z2 = mc_z(c, r, MC_TOP, T[i].ri, T[i].f, 1, 0);
+        CHECK(cabs(z2 / z - 1) < 1e-6, "there and back at CH1: %g %+gj of %g %+gj", creal(z2), cimag(z2), creal(z), cimag(z));
+        mc_part(z, MC_F[T[i].f], T[i].l ? MF_L : MF_C, MM_AUTO, 0, &p);
+        u = mc_shown_unc(&p, 0.02);
+        CHECK(fabs(u - 0.02 * cabs(z) / fabs(cimag(z))) < 1e-9, "error of the value shown: %g", u);
+        int b = mc_best_f(c, &p, MC_GND, T[i].ri, T[i].f, 1, 1);
+        printf("%g H %g F at %g Hz with %g ohm: take %g Hz\n", T[i].l, T[i].cap, MC_F[T[i].f], RT[T[i].ri], MC_F[b]);
+        CHECK(b == T[i].want, "frequency to take: %g", MC_F[b]);
+    }
+    /* the resistor: 100 kohm needs a larger one than 1 kohm, 10 ohm a smaller one than 100 kohm; a small coil gains nothing by 47 ohm */
+    static const struct { double re, im; int ri, f, want; } R[] = { { 1e5, 0, 1, 2, 3 }, { 2.6, 16, 1, 4, 1 }, { 10, 0, 3, 2, 1 } };
+    for (unsigned i = 0; i < sizeof R / sizeof *R; i++) {
+        mc_part_t p;
+        mc_part(R[i].re + R[i].im * I, MC_F[R[i].f], MF_AUTO, MM_AUTO, 0, &p);
+        int b = mc_best_r(c, &p, MC_GND, R[i].ri, R[i].f, 1, 1);
+        printf("%g %+gj with %g ohm: take %g ohm\n", R[i].re, R[i].im, RT[R[i].ri], RT[b]);
+        CHECK(b == R[i].want, "%g %+gj with %g ohm: take %g", R[i].re, R[i].im, RT[R[i].ri], RT[b]);
+    }
+}
+
 static double worst_pair(const mc_cal_t *c, int same)
 {
     double worst = 0;
@@ -303,6 +335,7 @@ int main(void)
     wiring(&cal, "calibrated");
     wiring(&none, "not calibrated");
     spikes();
+    advice(&cal);
     texts();
     volts();
 

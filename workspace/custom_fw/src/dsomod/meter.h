@@ -24,6 +24,7 @@ typedef struct {
     mc_part_t p;
     double f, vx, ix, unc, loss;                             /* volts and amperes at the part, rms; mc_unc()'s two */
     int best;                                                /* the resistor that fits better, -1: this one */
+    double uv;                                               /* error of the C, L or R shown, a share; unc: of Z */
     int rel;
     double ref;                                              /* the relative value's reference */
 } lcr_view_t;

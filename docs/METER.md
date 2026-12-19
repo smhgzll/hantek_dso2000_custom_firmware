@@ -90,14 +90,23 @@ The reading is best when the part's impedance is about as large as the resistor.
 | C 2 nF – 50 nF | 10 kHz | 1 kΩ | To GND |
 | C 50 nF – 2 µF | 1 kHz | 1 kΩ | To GND |
 | C above 2 µF, electrolytic | 120 Hz | 47 Ω | To GND |
-| L 1 µH – 50 µH | 1 MHz | 47 Ω | To GND |
-| L 50 µH – 500 µH | 100 kHz | 47 Ω | To GND |
-| L 500 µH – 20 mH | 10 kHz | 47 Ω or 1 kΩ | To GND |
-| L above 20 mH | 1 kHz | 1 kΩ or 10 kΩ | To GND |
+| L 200 nH – 1 µH, after [Short](#open-and-short) | 1 MHz, Level 7 Vpp | 1 kΩ or 47 Ω | To GND |
+| L 1 µH – 10 µH, after Short | 1 MHz | 1 kΩ or 47 Ω | To GND |
+| L 10 µH – 500 µH | 100 kHz | 1 kΩ or 47 Ω | To GND |
+| L 500 µH – 10 mH | 10 kHz | 1 kΩ | To GND |
+| L 10 mH – 100 mH | 1 kHz | 1 kΩ | To GND |
+| L above 100 mH | 100 Hz | 1 kΩ or 10 kΩ | To GND |
 | R 1 Ω – 5 kΩ | 1 kHz | 47 Ω or 1 kΩ | To GND |
 | R 5 kΩ – 20 kΩ | 1 kHz | 10 kΩ | To GND |
 | R 20 kΩ – 500 kΩ | 1 kHz | 10 kΩ | **At CH1** |
 | R above 500 kΩ | 1 kHz | 100 kΩ | **At CH1** |
+
+One 1 kΩ resistor is enough for coils of every size, most capacitors and resistors up to some 10 kΩ. A 1 % metal film resistor of any wattage
+does: it gets 6 mW at most (30 mW with 47 Ω). A wire-wound one or a potentiometer does not: the first is a coil itself, the second does not stay
+where it was set.
+
+The meter's estimate for a coil with 1 kΩ, Open, Short and the resistor's value typed in: 11 % at 100 nH, 5 % at 220 nH, 1.5 % at 1 µH, about 1 % above 5 µH.
+That is arithmetic, not a measurement.
 
 `To GND` is for parts that are smaller than the resistor or up to a few times larger. `At CH1` is for parts larger than the resistor, up
 to about a hundred times.
@@ -311,6 +320,7 @@ What it cannot do:
 | No signal on CH1: Gen Out goes to CH1 and to the resistor | Check the cable from Gen Out and CH1's clip |
 | Too much signal on a channel: lower Level | Level, or the Probe setting does not match the probe |
 | No part between the leads, or far more than 1 kΩ can measure | The part is not connected, or its impedance is much larger than the resistor: take a larger resistor, a higher frequency or `At CH1` |
+| For a closer reading set Frequency to 100 kHz | The part is read much better there. Typical for a small coil at 1 kHz: what is seen is the resistance of its wire, and the error shown beside the inductance is large |
 | For a closer reading use the 10 kΩ resistor (and set Resistor) | The reading is right within the error shown, another resistor gives a better one |
 | Not calibrated: Calibrate on page 3 finds how CH1 and CH2 differ | [Channels](#channels) |
 | Not calibrated with Probes 10X: Calibrate on page 3 | Channels was done with the other Probe setting |
@@ -319,6 +329,7 @@ What it cannot do:
 | Far less than 100 kΩ can measure: use a smaller resistor (and set Resistor) | The part is nearly a short for this resistor |
 | Check the wiring: CH1 and CH2 are swapped, or get another signal | The reading would be a part that gives power back, and no part does. CH1 goes to Gen Out, CH2 to where the resistor and the part meet; nothing else is connected to the two |
 | CH1 and CH2 are swapped: CH1 goes to Gen Out, CH2 to the part | The same, found during Open. Exchange the two, then Again |
+| As small as the leads: do Calibrate > Short (page 3), then measure again | The signal is good enough, but nobody knows how much of it is the leads. Typical for coils below 1 µH, at 1 MHz with Level 7 Vpp |
 | No samples from the scope | phoenix does not deliver records. If it stays, close the meter and open it again |
 | CH2 reads 10 % of CH1: are both on Gen Out, with equal probes? | One channel is not connected, or one probe is at 10X and the other at 1X |
 | CH1 and CH2 need the same Probe setting | Probes on page 2 sets both |
@@ -380,6 +391,10 @@ An error e of r moves what is between the leads by e / |1 − r|. That is why a 
 more capacitance than the part, the part gets all of that error. The estimate on the screen is made of this, with the noise of
 the reading, the resistor's tolerance and what Open and Short leave.
 
+The figure beside the reading is the error of what is shown. Z is known to a few percent, but where a coil's wire has ten times the ohms of its
+inductance, the inductance is known ten times worse. From the part just read the meter also works out its error at the other frequencies, and names
+the best one if it is clearly better.
+
 **Swapped channels.** A part takes power and never gives any, so its resistance cannot be below 0. With CH1 and CH2 swapped, r is 1 / r
 and the part reads −(Z + R): below 0 by at least R. A reading that is below 0 by more than its error is not shown. In the PC test that finds swapped
 channels in 85 to 88 % of the cases with a part between a tenth and ten times the resistor, and never takes a right wiring for a wrong one.
@@ -405,7 +420,7 @@ CSV line in a process of their own, so the screen goes on.
 
 ## How it was tested
 
-* **On a PC** (`make test-meter`): the arithmetic, 234 checks on made-up circuits, with noise, 8 bits and channels that differ; the calibration
+* **On a PC** (`make test-meter`): the arithmetic, 261 checks on made-up circuits, with noise, 8 bits and channels that differ; the calibration
   file, whole and damaged; every screen in every theme as a picture.
 * **In the emulator**, phoenix 20250418. QEMU's FPGA model got two properties ([emulator.md](emulator.md)): `lcr` puts the circuit above, with any
   R, L and C and with cables, between the generator and the channels, and `chan-err` gives each channel its own gain error at each V/div, an offset, a
@@ -432,6 +447,10 @@ its signal comes 0.33 to 0.40 ns later. Two runs one after the other agree withi
 **The first part on that scope** (2026-12-19): a 100 nF capacitor, 1 kΩ, 10X probes, after Channels and Open (17.3 pF, the probe). It read 102.6 nF
 ± 1.9 % at 1 kHz, single readings within 0.1 % of that; a handheld LCR meter (FNIRSI ST2) had shown about 102 nF. At 100 Hz it read 103.3 nF, at 10 kHz
 100.7 nF, at 100 kHz 99.8 nF. At 1 MHz the leads, without Short, were more than the part.
+
+**Two coils there**, the same evening, without Short: a small one that a handheld LCR meter showed as about 24.4 µH read 25.4 µH ± 2.3 % at 100 kHz and
+22.5 µH ± 2.0 % at 1 MHz, with 2.2 Ω of wire. At 1 kHz the meter first claimed 33.6 µH ± 4.8 %: that was the error of Z, which is nearly all wire there. It now
+shows about ± 50 % and names the frequency to take. A 220 nH coil gave a clear signal at 1 MHz, but no value without Short.
 
 Not done: more parts, a known voltage, or the other steps of the calibration on a real scope. The generator's real distortion, the probes and the noise on real cables are not in the
 numbers above.

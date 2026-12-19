@@ -93,7 +93,6 @@ int mc_open_gnd(const mc_cal_t *c, int ri);
  * the next higher frequency (the leads' capacitance or inductance is one
  * for all), the real one is taken as 0 */
 void mc_leads(cpx v[MC_NF], const double err[MC_NF]);
-int  mc_best_r(const mc_cal_t *c, double az);          /* the resistor that fits |Z| */
 
 enum { MF_AUTO, MF_C, MF_L, MF_R, MF_Z, MF_N };        /* what is shown */
 enum { MM_AUTO, MM_SER, MM_PAR, MM_N };                /* equivalent circuit */
@@ -103,6 +102,12 @@ typedef struct {
     double rs, xs, az, deg, d, q;
 } mc_part_t;
 void mc_part(cpx z, double f, int fn, int mode, int was, mc_part_t *o);
+double mc_shown_unc(const mc_part_t *p, double unc);     /* of the C, L or R shown; unc: of Z */
+cpx mc_r_of(const mc_cal_t *c, cpx z, int place, int ri, int f, double probe);       /* mc_z the other way round */
+/* the frequency at which a coil or a capacitor is read clearly better, or f;
+ * the resistor with which any part is, or ri */
+int mc_best_f(const mc_cal_t *c, const mc_part_t *p, int place, int ri, int f, double v1, double probe);
+int mc_best_r(const mc_cal_t *c, const mc_part_t *p, int place, int ri, int f, double v1, double probe);
 int mc_impossible(cpx z, double unc);    /* gives power back: no part does */
 
 /* ------------------------------------------------------------- texts */
