@@ -147,7 +147,7 @@ Not done on a real scope yet: a known voltage, and the calibration steps Short, 
 Switching the scope off during a Bode plot or a curve trace no longer leaves the plot's settings (generator on, other V/div) for the next
 start.
 
-**How to use it:** [step by step](#lcr-meter-and-voltmeter-step-by-step) below. Everything else, with every message:
+**Pictures:** [gallery](#lcr-meter-and-voltmeter). **How to use it:** [step by step](#lcr-meter-and-voltmeter-step-by-step) below. Everything else, with every message:
 [METER.md](docs/METER.md). Full list: [CHANGELOG](CHANGELOG.md#0130-2026-12-20-pre-release-lcr-meter-and-voltmeter).
 
 ## What is new in 0.12.6 and 0.12.5: Auto keeps your smoothing
@@ -436,6 +436,18 @@ tested in the emulator only.**
 | DSO2D15 with 0.11.0: the spectrum analyzer from 0 to 150 MHz, a WiFi dongle in the front port | The same scope at work, measuring a Si5351 signal generator |
 | ![DSO2D15 with a WiFi dongle in the front USB port](gallery/dso2d15-wifi-dongle.jpeg) | ![The web page of version 0.1.0 in a browser](gallery/web-ui-live-screen.jpeg) |
 | DSO2D15 on WiFi, with a USB dongle in the front port | The web page of 0.1.0, as on the `main` branch; the present one is [below](#the-web-page) |
+
+### LCR meter and voltmeter
+
+New in 0.13.0. The first four are screenshots of a **real DSO2D15** (theme Amber Phosphor, 10X probes, one 1 kΩ resistor), taken on 2026-12-19.
+The last two are from the [emulator](#qemu-emulator) (theme Ocean Blue).
+
+| | | |
+|---|---|---|
+| ![LCR Meter showing 102.6 nF with an estimated error of 1.9 percent](gallery/scope-lcr-capacitor.png) | ![LCR Meter showing 25.36 µH at 100 kHz with an estimated error of 2.3 percent](gallery/scope-lcr-coil.png) | ![LCR Meter showing 34.8 µH at 1 kHz with an estimated error of 49 percent and an advice](gallery/scope-lcr-advice.png) |
+| Real scope: a 100 nF capacitor at 1 kHz. A handheld LCR meter showed about 102 nF | Real scope: a small coil at 100 kHz. The handheld meter showed about 24.4 µH | Real scope: the same coil at 1 kHz, where it is nearly all wire. The error shown is ± 49 %, and the meter asks for 1 MHz |
+| ![Table of how CH2 differs from CH1 at each V/div](gallery/scope-lcr-calibration.png) | ![LCR Meter with the message to check the wiring](gallery/scope-lcr-wiring.png) | ![Voltmeter with 1.467 V on CH1 and 1.471 V on CH2](gallery/scope-voltmeter.png) |
+| Real scope: calibration, how CH2 differs from CH1 at each V/div | Emulator: the inputs get another signal. The meter asks to check the wiring and shows no value | Emulator: the voltmeter on DC+AC, a 3 Vpp sine on 1 V DC |
 
 ### On the scope's screen
 
