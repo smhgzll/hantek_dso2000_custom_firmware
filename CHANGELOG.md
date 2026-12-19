@@ -18,14 +18,14 @@
 
 * **Kingst LA1010: no PC tools needed.** Copy Kingst's download *KingstVIS for Linux* to a USB stick, open Decode →
   Logic Analyzer with it in, and dsomod takes the LA1010's files out of it, showing how far it is; then swap the stick
-  for the analyzer. sigrok's script still works ([LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#setting-it-up-once)). An
+  for the analyzer. sigrok's script still works ([step by step](README.md#kingst-la1010-step-by-step)). An
   LA1010 without its files says at once what it needs, not only after RUN. `kvis.c` reads `.tar.gz`, the program in
   it, and Qt's resource tables in that; nothing of Kingst's is executed or included.
 
 ### Tested
 
 * On a PC: the 22 test groups; new are `make test-menu` (3663 menu files of Hantek's firmware counted as an XML parser
-  does) and the KingstVIS tests in `make test-la` (3069 checks, with made-up files in programs made by Qt's own tool). The files
+  does) and the KingstVIS tests in `make test-la` (3072 checks, with made-up files in programs made by Qt's own tool). The files
   from KingstVIS 3.6.6 compared with what a separate script finds in it: the same.
 * In the emulator (2026-12-19): a new test, `suniv/tests/all_menus.py`, opens every menu that has items of dsomod's
   and presses Logic Analyzer. The released 0.12.3 fails it in 21 menus; 0.12.4, installed over it through Utility →

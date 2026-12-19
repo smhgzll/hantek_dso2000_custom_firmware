@@ -128,6 +128,7 @@ p = program(TREE, 2)
 for lv in (0, 1, 9):
     run(targz(p, level=lv), '.tar.gz, level %d' % lv)
 run(targz(p, fmt=tarfile.PAX_FORMAT), '.tar.gz, pax')
+run(gzip.decompress(targz(p)), '.tar, as Safari leaves it')
 run(targz(p, 'kingstvis'), '.tar.gz, program in the top folder')
 print('  ', run(targz(p, 'other'), 'no program in it', {}, 1)[0].stdout.strip())
 print('  ', run(targz(p)[:300000], 'half a download', {}, 2)[0].stdout.strip())

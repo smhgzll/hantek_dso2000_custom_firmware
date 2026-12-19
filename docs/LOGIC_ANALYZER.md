@@ -47,7 +47,8 @@ not that the description is right. sigrok itself lists the LA1010 as
 The LA1010 has no firmware of its own in memory. At every plug-in it needs two files from Kingst: the
 firmware for its USB chip and the configuration of its FPGA. They are Kingst's property, so dsomod cannot
 include them. They are inside Kingst's own program, and since 0.12.4 the scope takes them out of it; nothing has
-to be unpacked, installed or run on a PC:
+to be unpacked, installed or run on a PC. The README has this with every button and message:
+[Kingst LA1010, step by step](../README.md#kingst-la1010-step-by-step). In short:
 
 1. On any computer, download **KingstVIS for Linux** from [Kingst](http://www.qdkingst.com/download). It has to be
    the Linux one, also if your computer runs Windows.
@@ -69,13 +70,14 @@ If it does not work:
 | unpacking it needs N MB free on the stick | make room, or use another stick |
 | the download is damaged or not complete | download it again |
 | there is no program KingstVIS in it | it is not the Linux download |
-| its list of files is not understood, its files are not where its list says, or it has no files for the LA1010 | this version of KingstVIS is built in a way dsomod does not know. Try another version (Kingst's page has old ones), and please report which one it was |
+| its list of files is not understood, its files are not where its list says, or it has no files for the LA1010 | this version of KingstVIS is built in a way dsomod does not know. 3.6.6 is known to work; please report which one it was |
 
 Tried with the version Kingst offered on 2026-12-19, KingstVIS 3.6.6, in the emulator. Other versions should work as
 well: the files are found by the way Qt, the toolkit KingstVIS is made with, stores files in a program
 ([results](#results-taking-the-files-out-of-kingstvis-2026-12-19)).
 
-It also works with the unpacked `KingstVIS` folder or its program file `KingstVIS` on the stick, and from a console
+It also works with the `.tar` that Safari makes of the download, with the unpacked `KingstVIS` folder or with the
+program file `KingstVIS` on the stick, and from a console
 with `dsomod la kingst`.
 
 <details>
@@ -504,7 +506,7 @@ QEMU's console.
   Each is the same to the byte as what a separate script found in the program in another way (its zlib streams and Intel
   HEX texts). On the emulated scope, from the menu: 28 s from plugging the stick in, then a capture from the
   virtual LA1010 with them. KingstVIS itself was never started.
-* On a PC with made-up files, `make test-la` (3069 checks, 0 wrong): programs with files packed by Qt's own tool `rcc` 6.11.2 in its formats 1, 2
+* On a PC with made-up files, `make test-la` (3072 checks, 0 wrong): programs with files packed by Qt's own tool `rcc` 6.11.2 in its formats 1, 2
   and 3, with and without symbols; tables made by the test in other orders and 9 MB apart; `.tar.gz` at several levels; half a
   download, other files, a KingstVIS without LA1010 files; 1500 damaged copies. It refused a file or gave the right bytes, and
   never crashed.
