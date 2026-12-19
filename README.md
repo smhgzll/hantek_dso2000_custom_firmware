@@ -34,13 +34,13 @@ Everything is where you would look for it, and most of it is also in one place:
 **Utility → Apps** for the instruments and **Utility → System** for the scope itself.
 
 > [!IMPORTANT]
-> **Early stage.** Version 0.12.6 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.6):
-> 0.12.1, three requests from a user (0.12.2), an experimental driver for the Kingst LA1010 that nobody has tried
-> on a real one (0.12.3), a fix for menu items that did nothing in 0.12.2 and 0.12.3 (0.12.4: **update if you have one of
-> those**), and an Auto key that keeps the smoothing settings (0.12.5, 0.12.6). 0.12.2 to 0.12.4 ran in
-> the emulator only; 0.12.5 and 0.12.6 were tried for a short time on a real DSO2D15. 0.12.1's fixes were made and
-> measured on one real scope, a DSO2D15, file by file over the network. Much of the rest (the instruments, the network
-> extras) has run in an emulator only. Expect bugs, and use it only if you are prepared to recover your scope yourself.
+> **Early stage.** Version 0.13.0 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.13.0).
+> New in it: an **LCR meter** and a **voltmeter**. It runs on one real scope, a DSO2D15, where the first parts were measured on
+> 2026-12-19; most of the figures for its accuracy are still from the emulator. Of what came before, 0.12.1's fixes were made and
+> measured on that same scope, 0.12.5 and 0.12.6 (the Auto key keeps the smoothing) were tried on it for a short time, and
+> the driver for the Kingst LA1010 (0.12.3) has never seen a real one. Much of the rest (the instruments, the network
+> extras) has run in an emulator only. **If you have 0.12.2 or 0.12.3, update:** most of dsomod's menu items do nothing in those two.
+> Expect bugs, and use it only if you are prepared to recover your scope yourself.
 
 **Unofficial project.** It is not made, endorsed or supported by Hantek. Hantek and the
 model names are trademarks of their owners.
@@ -87,7 +87,9 @@ model names are trademarks of their owners.
     the faults that **0.12.1** fixes. 0.12.1 was made on that scope on 2026-12-17 and 18, with 10 to 300 MHz from an
     Si5351 generator and the scope's own generator: each fix was installed there and measured
     ([What is new in 0.12.1](#what-is-new-in-0121)). **0.12.5** and **0.12.6** were put on it on 2026-12-19, also over the network: they start,
-    the menus of CH1 and CH2 work, and Auto keeps the smoothing. The other changes since 0.12.2, and everything
+    the menus of CH1 and CH2 work, and Auto keeps the smoothing. **0.13.0** followed the same day, over the network too: both
+    meters open and close with every setting as before, the channels were calibrated, and a capacitor and a coil were measured
+    ([What is new in 0.13.0](#what-is-new-in-0130-lcr-meter-and-voltmeter)). The other changes since 0.12.2, and everything
     else, have run in the emulator only. If you try it on a scope, begin with the
     [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run), and turn V/div through all its steps: 0.12.0
     talks to the front end with shorter pauses
@@ -101,28 +103,52 @@ model names are trademarks of their owners.
 ## What is new in 0.13.0: LCR meter and voltmeter
 
 Two new items under **Utility → Apps**. Both fill the whole screen, like a bench instrument, and close any other measuring screen.
-**Nearly all measurements so far are from the emulator.** On a real DSO2D15 the two channels were calibrated against each other, and one
-part was measured: a 100 nF capacitor read 102.6 nF, a handheld LCR meter had shown about 102 nF. No known voltage has been measured there yet.
 
-**LCR Meter** (D models, it uses the signal generator) measures capacitors, coils and resistors. All it needs besides three cables is
-one resistor whose value you know.
+### LCR Meter
 
-* One large figure with the kind of part found by itself (Cp, Ls, Rs …), D or Q, ESR, |Z|, phase, voltage and current.
-* 100 Hz to 1 MHz, 0.2 to 7 Vpp, four resistors from 47 Ω to 100 kΩ. The wiring is drawn on the screen.
-* **How far off the value can be** stands beside it, worked out for this very reading. When another resistor would do better, it says which.
-* In the emulator, calibrated, 25 parts from 4.7 pF to 1000 µF, 1 µH to 100 mH and 1 Ω to 10 MΩ were within 1.5 %.
+For the D models, because it uses the signal generator. It measures capacitors, coils and resistors. All it needs besides three cables is
+**one 1 kΩ resistor** (1 %, metal film, any wattage): that one is enough for coils of every size and for most capacitors.
 
-**Voltmeter** (all models) shows DC, AC or both together for CH1 and CH2, with frequency, minimum, maximum, mean and the difference between the
-channels. It finds the range by itself.
+* **One large figure, and it finds out what the part is:** Cp, Ls, Rs and so on, with D or Q, ESR, |Z|, phase, voltage and current.
+* **100 Hz to 1 MHz**, 0.2 to 7 Vpp, four resistors from 47 Ω to 100 kΩ. The wiring is drawn on the screen.
+* **It says how far off the value can be.** The figure beside the value is worked out for this very reading.
+* **It says what would be better.** A small coil at 1 kHz shows a large error and `For a closer reading set Frequency to 1 MHz`;
+  with the wrong resistor it names the right one.
+* **It does not show a number that cannot be right.** CH1 and CH2 swapped, another signal on the inputs, nothing connected, or a
+  coil so small that the leads hide it: the screen says what is wrong and what to do.
+* **RUN/STOP** holds a reading, **V0** compares other parts with this one, also in percent, **SAVE** writes a line to the USB stick.
 
-**Calibrate** in both of them makes them better than the bare scope: it measures how CH2 differs from CH1 at each V/div (a few percent, some hundred
-picoseconds), what the cables add, your resistors and the zero, and takes all of that out. It is kept apart from Hantek's
-own calibration, which is not touched.
+### Voltmeter
 
-[Step by step](#lcr-meter-and-voltmeter-step-by-step) below, everything else in [METER.md](docs/METER.md).
+For all models. It shows DC, AC or both together for CH1 and CH2, with frequency, minimum, maximum, mean and the difference between the
+channels, and finds the range by itself.
 
-Also fixed: switching the scope off during a Bode plot or a curve trace no longer leaves the plot's settings (generator on, other V/div) for the next
-start. Full list: [CHANGELOG](CHANGELOG.md#0130-not-released-yet-lcr-meter-and-voltmeter).
+### Their own calibration
+
+**Calibrate** (page 3 of the LCR Meter, page 2 of the Voltmeter) takes the scope's own errors out: how CH2 differs from CH1 at each V/div
+and frequency, what the cables add, the true value of your resistors, the zero and the gain. Each step says what to connect. Cables and
+10X probes have their own sets. Hantek's calibration is not touched.
+
+### How well it measures
+
+| Where | What | Result |
+|---|---|---|
+| real DSO2D15, 10X probes | a 100 nF capacitor, at 1 kHz | 102.6 nF ± 1.9 %; a handheld LCR meter: about 102 nF |
+| | a coil that a handheld LCR meter showed as about 24.4 µH | 25.4 µH ± 2.3 % at 100 kHz, 22.5 µH ± 2.0 % at 1 MHz |
+| | a 220 nH coil | no value yet: it needs the Short step first, and the screen says so |
+| | CH2 against CH1 | 0.9 to 2.1 % less and 0.33 to 0.40 ns later, taken out since; two runs agreed within 0.25 % |
+| emulator, calibrated | 25 parts: 4.7 pF to 1000 µF, 1 µH to 100 mH, 1 Ω to 10 MΩ | all within 1.5 % |
+| | voltages from DC to 15 MHz | mostly within 1 %, at worst 2.1 % |
+
+Not done on a real scope yet: a known voltage, and the calibration steps Short, Resistors, Zero and Gain.
+
+### Also fixed
+
+Switching the scope off during a Bode plot or a curve trace no longer leaves the plot's settings (generator on, other V/div) for the next
+start.
+
+**How to use it:** [step by step](#lcr-meter-and-voltmeter-step-by-step) below. Everything else, with every message:
+[METER.md](docs/METER.md). Full list: [CHANGELOG](CHANGELOG.md#0130-2026-12-20-pre-release-lcr-meter-and-voltmeter).
 
 ## What is new in 0.12.6 and 0.12.5: Auto keeps your smoothing
 
@@ -774,7 +800,7 @@ comes from.
 
 ## Installation
 
-Download the packages from [release 0.12.6](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.6).
+Download the packages from [release 0.13.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.13.0).
 (0.1.0 on the same page is the small network firmware of the `main` branch.) The release has
 every package in the table above except the firewall kernel. You can also
 [build them yourself](#building-from-source).
@@ -884,7 +910,7 @@ Install the new main package over the old one. You do not need to uninstall anyt
   password on the next visit, and SSH takes no password until you have set it.
 - **From 0.12.2 or 0.12.3:** update. In those two most of dsomod's items in phoenix's menus do nothing.
 - **From 0.10.0:** update. In 0.10.0 USB keyboards and mice do nothing after a normal start.
-- **Tested in the emulator:** 0.12.5 to 0.12.6, 0.12.4 to 0.12.5, 0.12.3 to 0.12.4, 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
+- **Tested in the emulator:** 0.12.6 to 0.13.0, 0.12.5 to 0.12.6, 0.12.4 to 0.12.5, 0.12.3 to 0.12.4, 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
   0.11.0, uninstall, and 0.11.0 on the stock firmware with the network kernel. The last three ran
   on a copy of a real DSO2D15's flash, and its calibration files stayed the same to the byte. Not
   tested yet: straight from 0.1.0. On a real scope 0.11.0 was installed once, on a DSO2D15, and 0.12.0
@@ -908,15 +934,21 @@ Install the new main package over the old one. You do not need to uninstall anyt
 
 ### LCR meter and voltmeter, step by step
 
-**You need** three BNC cables with clips, one **1 kΩ** resistor (better also 47 Ω, 10 kΩ and 100 kΩ; metal film, 1 %) and a multimeter.
+**You need**
+
+- three BNC cables with clips: one on **Gen Out**, one on CH1, one on CH2. 10X probes work on CH1 and CH2 too, if both are at 10X;
+- one **1 kΩ** resistor, metal film, 1 %, any wattage, with leads or SMD. It is enough for coils of every size, for capacitors from about 200 pF to 2 µF
+  and for resistors up to 5 kΩ. For the rest also 47 Ω, 10 kΩ and 100 kΩ. No potentiometer and no wire-wound resistor;
+- a multimeter, to measure the resistor once.
 
 > Opening the LCR Meter **switches Gen Out on**. Take Gen Out off any circuit that must not get a signal. Discharge capacitors
 > before you connect them.
 
 #### Calibrate once (about five minutes)
 
-1. Press **Utility**, then **Apps**, then **LCR Meter**.
-2. Press **PAGE** twice, then **Calibrate**. A page with seven lines comes up; each says `done` or `not done`.
+1. Press **Utility**, then **Apps**, then **LCR Meter**. With 10X probes: press **PAGE** once, set **Probes** to `10X`, and set the
+   switch on both probes to 10X too. The calibration of cables and that of 10X probes are kept apart.
+2. Press **PAGE** until **Calibrate** is in the menu (page 3), then press **Calibrate**. A page with seven lines comes up; each says `done` or `not done`.
 3. **Channels.** Connect CH1 **and** CH2 to Gen Out with the cables you are going to use, all grounds together. Press **Channels**, then
    **Start**. After one to two minutes a table shows how CH2 differs from CH1. Press **Save**.
 4. **Resistors.** Measure your resistor with the multimeter. Press **Resistors**; `1 kΩ` is shown first. Turn **V0** to change the marked digit,
@@ -955,9 +987,15 @@ If the screen says `It did not work`, the line under it tells why, for example `
 
    For small capacitors and large resistors there is a second way to connect the part, `At CH1`:
    [METER.md](docs/METER.md#which-resistor-and-which-frequency).
-4. A message in orange says what to do: `For a closer reading use the 47 Ω resistor (and set Resistor)`, `No signal on CH1 …`,
-   `Check the wiring: CH1 and CH2 are swapped, or get another signal`. All of them:
-   [METER.md](docs/METER.md#messages).
+4. A message in orange says what to do. The usual ones (all of them: [METER.md](docs/METER.md#messages)):
+
+   | On the screen | Do this |
+   |---|---|
+   | `For a closer reading set Frequency to 100 kHz` | Page 1, **Frequency**. Until then the value is right only within the error shown |
+   | `For a closer reading use the 47 Ω resistor (and set Resistor)` | Change the resistor in the circuit **and** in the menu. Only to get a closer reading |
+   | `No signal on CH1: Gen Out goes to CH1 and to the resistor` | Look at the clip of Gen Out and of CH1 |
+   | `Check the wiring: CH1 and CH2 are swapped, or get another signal` | CH1 belongs to Gen Out, CH2 to where the resistor and the part meet |
+   | `As small as the leads: do Calibrate > Short (page 3), then measure again` | Do step 7 above. Usual for coils below 1 µH |
 5. **RUN/STOP** holds the reading. Pushing **V0** switches Relative on: the difference from this part, also in percent. **SAVE** writes a line to
    `dsomod_meter.csv` on the USB stick.
 6. **MENU** closes the meter. Every setting of the scope is as it was, and Gen Out too.
@@ -990,7 +1028,7 @@ skip the swapping.
 
 #### Step 1: install dsomod 0.12.4 or newer
 
-If it is not on the scope yet: make a [backup](#first-installation), copy `dso3kb_dsomod_0.12.6.upk` to the stick
+If it is not on the scope yet: make a [backup](#first-installation), copy `dso3kb_dsomod_0.13.0.upk` to the stick
 and install it as described in [How to install a package](#how-to-install-a-package). The network kernel is not
 needed for the analyzer.
 

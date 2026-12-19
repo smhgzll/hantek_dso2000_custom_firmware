@@ -1,12 +1,14 @@
 # Changelog
 
-## 0.13.0 (not released yet): LCR meter and voltmeter
+## 0.13.0 (2026-12-20, pre-release): LCR meter and voltmeter
 
 ### Added
 
 * **Utility → Apps → LCR Meter** (D models): C, L, R and Z of a part, with D, Q, ESR and phase, through a known resistor, at six
   frequencies from 100 Hz to 1 MHz. On the whole screen, in every theme. The estimated error of each reading is shown beside it
   ([docs/METER.md](docs/METER.md)). Swapped channels and a foreign signal are told, not shown as a value.
+* **The LCR meter names the better setting**: another frequency or another resistor, when the reading would be clearly closer with it; the Short step,
+  when a part is as small as its leads.
 * **Utility → Apps → Voltmeter**: DC, AC or DC+AC of both channels, frequency, minimum, maximum, mean, difference.
 * **Their own calibration**: how CH2 differs from CH1 at each V/div and frequency, the known resistors, the open and the shorted leads, the
   voltmeter's zero and gain. One for each Probe setting. Hantek's calibration is neither changed nor needed.
@@ -26,8 +28,12 @@
 * In the emulator (2026-12-19), whose FPGA model can now have an LCR circuit with cables on its channels, and channels and a generator that are wrong on
   purpose ([docs/emulator.md](docs/emulator.md)): 25 parts within 1.5 % and within the error shown; the voltmeter from DC to 15 MHz; all ways of
   closing, also with the job killed, with the settings equal before and after.
-* On a real DSO2D15: both open, find their range and close, with every setting equal before and after. Its channels were calibrated twice, with results
-  within 0.25 % of each other. One part so far: a 100 nF capacitor read 102.6 nF (a handheld LCR meter: about 102 nF). No known voltage measured there yet.
+* The package over 0.12.6 in the emulator, with the first build of 2026-12-19, and every menu item after it. What the real scope brought up was then
+  corrected there; the emulator's menu test was not repeated with the last build.
+* On a real DSO2D15 (2026-12-19), the last build's files put on over the network: both meters open, find their range and close, with every setting equal
+  before and after, with 10X probes and Refresh on Stock too. Its channels were calibrated twice, with results
+  within 0.25 % of each other. A 100 nF capacitor read 102.6 nF (a handheld LCR meter: about 102 nF); a coil that the handheld meter showed as about
+  24.4 µH read 25.4 µH at 100 kHz and 22.5 µH at 1 MHz. Not done there: a known voltage, and the calibration steps Short, Resistors, Zero and Gain.
 
 ## 0.12.6 (2026-12-19, pre-release): Auto no longer pauses a filter that fits
 

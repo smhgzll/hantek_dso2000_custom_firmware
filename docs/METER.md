@@ -4,8 +4,9 @@
 resistor whose value you know. **Utility → Apps → Voltmeter** shows DC and AC voltages on both channels. Both take the
 whole screen, look and work like a bench instrument, and have their own calibration.
 
-Status (2026-12-19): **tested in the emulator and on a PC only. Not yet used on a real scope.** The accuracy figures below come
-from the emulator, whose channels and generator were given errors on purpose ([how it was tested](#how-it-was-tested)).
+Status (2026-12-20, version 0.13.0): tested in the emulator, on a PC and, for one evening, on one real DSO2D15. There the two channels were calibrated
+and a 100 nF capacitor and a coil of about 24 µH measured ([what came out](#how-it-was-tested)). The accuracy table below comes
+from the emulator, whose channels and generator were given errors on purpose.
 
 The LCR meter needs the signal generator, so it is for the D models (DSO2D10, DSO2D15). The voltmeter works on all models.
 
