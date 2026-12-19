@@ -242,6 +242,8 @@ def run(c):
 
     # phoenix's own sub-menu (its item 4, behind Apps and System) through dsomod's dispatcher
     time.sleep(8)                           # until Network's toast is gone: it takes the next key
+    sh(c, "dsomod scpi ':TIMebase:SCALe 0.0005'")       # phoenix greys Pass/Fail out at 100 ms/div and slower
+    time.sleep(2)
     sh(c, ': > %s' % LOG)
     press_item(c, 4 + len(util), nitems)
     time.sleep(1)
