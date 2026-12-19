@@ -397,13 +397,33 @@ static int badge(int x, int y, const char *t, uint16_t bg, uint16_t fg)
 /* ------------------------------------------------------------- numbers */
 static void fhz(char *b, size_t n, double f)
 {
-    double a = fabs(f);
+    double a = fabs(f) * 1.00005;                        /* 999.99 kHz is 1 MHz with four digits */
     const char *u = "Hz";
     double d = f;
     if (a >= 1e9) { d = f / 1e9; u = "GHz"; }
     else if (a >= 1e6) { d = f / 1e6; u = "MHz"; }
     else if (a >= 1e3) { d = f / 1e3; u = "kHz"; }
     snprintf(b, n, "%.4g %s", d, u);
+}
+
+/* as many decimals as a step of res needs, no zeros at the end */
+static void fhz_res(char *b, size_t n, double f, double res)
+{
+    double a = fabs(f), u = a >= 1e9 ? 1e9 : a >= 1e6 ? 1e6 : a >= 1e3 ? 1e3 : 1;
+    int d = 0;
+    char t[32];
+    for (;; u *= 1000) {
+        d = res > 0 && res < u ? (int)ceil(log10(u / res) - 1e-6) : 0;
+        snprintf(t, sizeof t, "%.*f", d > 9 ? 9 : d, f / u);
+        if (u >= 1e9 || fabs(atof(t)) < 1000) break;     /* (999.9996 kHz with two decimals is 1 MHz) */
+    }
+    char *p = strchr(t, '.');
+    if (p) {
+        char *e = t + strlen(t) - 1;
+        while (e > p && *e == '0') *e-- = 0;
+        if (e == p) *e = 0;
+    }
+    snprintf(b, n, "%s %s", t, u == 1e9 ? "GHz" : u == 1e6 ? "MHz" : u == 1e3 ? "kHz" : "Hz");
 }
 
 static void fhz_long(char *b, size_t n, double f)
@@ -527,7 +547,7 @@ static void freq_labels(const spec_view_t *v, const spec_set_t *s, int y)
     char a[24], b[24], c[24];
     uint16_t col = C(TC_TEXT_DIM);
     if (s->span > 0 && s->app == APP_SPEC) {
-        fhz(a, sizeof a, v->f_lo); fhz(b, sizeof b, v->f_hi);
+        fhz_res(a, sizeof a, v->f_lo, (v->f_hi - v->f_lo) / 200); fhz_res(b, sizeof b, v->f_hi, (v->f_hi - v->f_lo) / 200);
         fhz(c, sizeof c, (v->f_hi - v->f_lo) / 10);
         text(F_SMALL, v->gx, y, a, col, 0);
         textf(F_SMALL, v->gx + v->gw / 2, y, col, 1, "%s/div", c);
@@ -573,6 +593,156 @@ static void markers(const spec_view_t *v, const spec_set_t *s, const scale_t *k,
         char b[4];
         snprintf(b, sizeof b, "%d", m + 1);
         text(F_SMALL, x, y - 23, b, c, 1);
+    }
+}
+
+/* the signal's harmonics: the number over each peak, and its frequency and
+ * level against the first where there is room */
+typedef struct { int x0, y0, x1, y1; } box_t;
+
+static int box_free(const box_t *b, const box_t *r, int n)
+{
+    for (int i = 0; i < n; i++)
+        if (b->x0 < r[i].x1 + 3 && r[i].x0 < b->x1 + 3 && b->y0 < r[i].y1 + 1 && r[i].y0 < b->y1 + 1) return 0;
+    return 1;
+}
+
+/* the graph's right end, or the open menu's left one */
+static int right_edge(const spec_view_t *v)
+{
+    int r = v->gx + v->gw - 1;
+    return v->vis_w > v->gx + v->gw / 2 && v->vis_w - 2 < r ? v->vis_w - 2 : r;
+}
+
+typedef struct { box_t b; char no[8], f[24], l[24]; int x, y, h, on; } hlab_t;
+
+/* a place for each harmonic's label: the number alone, or with its frequency
+ * and level; over its peak, higher, or beside it, never over another peak or
+ * label. The first ones first. Returns how many found none. */
+static int harm_places(hlab_t *a, int na, int info, const box_t *used, int nu, int x0, int y0, int x1, int y1)
+{
+    box_t r[2 * (SPEC_HARMS + SPEC_ALIASES) + SPEC_MARKERS + 2];
+    int n = 0, left = 0;
+    for (int i = 0; i < nu; i++) r[n++] = used[i];
+    for (int i = 0; i < na; i++) {
+        int w = text_w(F_SMALL, a[i].no), h = 13, peaks = n;
+        if (info) {
+            int f = text_w(F_SMALL, a[i].f), l = text_w(F_SMALL, a[i].l);
+            w = f > w ? f : w;
+            w = l > w ? l : w;
+            h = 39;
+            for (int j = 0; j < na; j++)
+                if (j != i && abs(a[j].x - a[i].x) > 4) r[peaks++] = (box_t){ a[j].x - 1, a[j].y - 2, a[j].x + 1, y1 };
+        }
+        w += 6;
+        a[i].on = 0;
+        for (int place = 0; place < 5 && !a[i].on; place++) {
+            box_t b = { a[i].x - w / 2, a[i].y - 5 - h - place * (h / 2 + 8), 0, 0 };
+            if (place >= 3) {                            /* beside it */
+                b.x0 = place == 3 ? a[i].x + 6 : a[i].x - 6 - w;
+                b.y0 = a[i].y > y0 + 2 ? a[i].y : y0 + 2;
+            } else if (b.x0 < x0) b.x0 = x0;
+            else if (b.x0 + w > x1) b.x0 = x1 - w;
+            b.x1 = b.x0 + w; b.y1 = b.y0 + h;
+            if (b.x0 < x0 || b.x1 > x1 || b.y0 < y0 || b.y1 > y1 || !box_free(&b, r, peaks)) continue;
+            a[i].b = b;
+            a[i].on = 1;
+            r[n++] = b;
+        }
+        left += !a[i].on;
+    }
+    return left;
+}
+
+static void harm_marks(const spec_view_t *v, const spec_set_t *s, const scale_t *k, int gy, int gh, int with_meas, int top_text)
+{
+    static hlab_t a[SPEC_HARMS + SPEC_ALIASES];
+    box_t r[SPEC_MARKERS + 2];
+    int n = 0, na = 0, x0 = v->gx + 1, x1 = v->gx + v->gw - 2, xr = right_edge(v) - 1, y0 = gy + 1, y1 = gy + gh - 1;
+    if (s->harm == HL_OFF || !v->nharm) return;
+    /* what is there already: the markers' numbers, the measurement's text */
+    for (int m = 0; m < SPEC_MARKERS; m++)
+        if (v->mk[m].on && v->mk[m].valid) {
+            int x = fx(v, v->mk[m].f), y = ylev(k, v->mk[m].v, gy, gh) >> 4;
+            if (y < gy + 10) y = gy + 10;
+            r[n++] = (box_t){ x - 5, y - 24, x + 5, y - 3 };
+        }
+    int panel = with_meas && v->nmeas && s->meas != MS_ACPR && s->meas != MS_CHP;
+    if (panel) {
+        int w = 0;
+        for (int i = 0; i < v->nmeas; i++) { int t = text_w(F_SMALL, v->meas[i]); if (t > w) w = t; }
+        r[n++] = (box_t){ xr - 6 - w - 14, gy + 6, xr, gy + 14 + v->nmeas * 14 };
+    }
+    for (int i = 0; i < v->nharm && na < SPEC_HARMS; i++) {
+        hlab_t *q = &a[na];
+        q->x = fx(v, v->harm[i].f);
+        q->y = ylev(k, v->harm[i].v2, gy, gh) >> 4;
+        if (q->y < gy + 2) q->y = gy + 2;
+        if (q->y > gy + gh - 2) continue;                /* below the graph */
+        q->h = v->harm[i].h;
+        snprintf(q->no, sizeof q->no, "H%d", q->h);
+        fhz_res(q->f, sizeof q->f, v->harm[i].f, v->rbw > 0 ? v->rbw / 4 : (v->f_hi - v->f_lo) / 1000);
+        q->l[0] = 0;
+        if (q->h == 1) spu_text(q->l, sizeof q->l, s->unit, sui_level(s, v->harm[i].v2), 1, 0);
+        else if (v->fund_v2 > 0) snprintf(q->l, sizeof q->l, "%+.1f dBc", 10 * log10(v->harm[i].v2 / v->fund_v2));
+        na++;
+    }
+    for (int i = 0; i < v->nalias; i++) {                /* in brackets: not really there */
+        hlab_t *q = &a[na];
+        q->x = fx(v, v->alias[i].f);
+        q->y = ylev(k, v->alias[i].v2, gy, gh) >> 4;
+        if (q->y < gy + 2) q->y = gy + 2;
+        if (q->y > gy + gh - 2) continue;
+        q->h = -v->alias[i].h;
+        snprintf(q->no, sizeof q->no, "(H%d)", v->alias[i].h);
+        fhz_res(q->f, sizeof q->f, v->alias[i].ft, v->rbw > 0 ? v->rbw / 4 : 1e3);
+        snprintf(q->l, sizeof q->l, "alias");
+        na++;
+    }
+    /* the text over every peak, or, where they are too close, the numbers over
+     * the peaks and the text in a list */
+    int info = s->harm == HL_INFO && !harm_places(a, na, 1, r, n, x0, y0, x1, y1);
+    if (!info) {
+        if (s->harm == HL_INFO && !panel && na) {
+            int wn = 0, wf = 0, wl = 0, top = y1, rows = na < 8 ? na : 8, w;
+            if (rows > gh / 28) rows = gh / 28;
+            for (int i = 0; i < na; i++) {
+                int t = text_w(F_SMALL, a[i].no);
+                if (t > wn) wn = t;
+                if ((t = text_w(F_SMALL, a[i].f)) > wf) wf = t;
+                if ((t = text_w(F_SMALL, a[i].l)) > wl) wl = t;
+            }
+            w = 8 + wn + 8 + wf + 8 + wl + 8;
+            for (int i = 0; i < na; i++) if (a[i].x > xr - w - 12 && a[i].x < xr && a[i].y < top) top = a[i].y;
+            int fit = (top - 20 - gy - 6) / 14;          /* over the peaks there */
+            if (fit < 3) fit = 3;
+            if (rows > fit) rows = fit;
+            if (rows * 14 + 14 < gh && w < v->gw / 2) {
+                int x = xr - 5 - w, y = gy + 6 + top_text;
+                rrect(x, y, w, rows * 14 + 6, g_radius, C(TC_PANEL), 215);
+                for (int i = 0; i < rows; i++) {
+                    uint16_t c = C(a[i].h == 1 ? TC_ACCENT : a[i].h < 0 ? TC_TEXT_DIM : TC_TEXT);
+                    text(F_SMALL, x + 8, y + 3 + i * 14, a[i].no, c, 0);
+                    text(F_SMALL, x + 16 + wn + wf, y + 3 + i * 14, a[i].f, C(TC_TEXT), 2);
+                    text(F_SMALL, x + w - 8, y + 3 + i * 14, a[i].l, C(TC_TEXT_DIM), 2);
+                }
+                r[n++] = (box_t){ x, y, x + w, y + rows * 14 + 6 };
+            }
+        }
+        harm_places(a, na, 0, r, n, x0, y0, x1, y1);
+    }
+    for (int i = 0; i < na; i++) {
+        if (!a[i].on) continue;
+        const box_t *b = &a[i].b;
+        int cx = (b->x0 + b->x1) / 2;
+        uint16_t c = C(a[i].h == 1 ? TC_ACCENT : a[i].h < 0 ? TC_TEXT_DIM : TC_TEXT);
+        rrect(b->x0, b->y0, b->x1 - b->x0, b->y1 - b->y0, 3, C(TC_PANEL), 190);
+        text(F_SMALL, cx, b->y0, a[i].no, c, 1);
+        if (info) {
+            text(F_SMALL, cx, b->y0 + 13, a[i].f, C(TC_TEXT), 1);
+            text(F_SMALL, cx, b->y0 + 26, a[i].l, C(TC_TEXT_DIM), 1);
+        }
+        if (a[i].x >= b->x0 && a[i].x <= b->x1 && a[i].y - 5 > b->y1) vline(a[i].x, b->y1 + 1, a[i].y - 4, c, 120);
     }
 }
 
@@ -725,7 +895,7 @@ static void header(const spec_view_t *v, const spec_set_t *s, const spec_acq_t *
     else snprintf(b, sizeof b, "%s  %s  %s  %s  %s%s", nf > 5 ? f[5] : "", nf > 6 ? f[6] : "", nf > 4 ? f[4] : "",
                   nf > 3 ? f[3] : "", acq, pers);
     text(F_SMALL, 6, 18, b, C(TC_TEXT_DIM), 0);
-    if (nf > 8) text(F_SMALL, W - 6, 18, f[8], !strcmp(f[8], "LIVE") ? C(TC_TEXT_DIM) : C(TC_STOP), 2);
+    if (nf > 8) text(F_SMALL, W - 6, 18, f[8], !strcmp(f[8], "LIVE") || !strcmp(f[8], "ZOOM") ? C(TC_TEXT_DIM) : C(TC_STOP), 2);
 }
 
 static void footer(const spec_view_t *v)
@@ -855,8 +1025,9 @@ static void spectrum_pane(const spec_view_t *v, const spec_set_t *s, int gy, int
     if (v->ref_on) trace_poly(v, &k, v->ref_tr, v->npts, C(TC_TEXT_DIM), 200, gy, gh, stop);
     for (int t = SPEC_TRACES - 1; t >= 0; t--)
         if (v->tr_on[t]) trace_poly(v, &k, v->tr[t], v->npts, trace_col(v, s, t), 256, gy, gh, stop);
+    harm_marks(v, s, &k, gy, gh, with_meas, 0);
     markers(v, s, &k, gy, gh);
-    if (with_meas && s->meas != MS_ACPR && s->meas != MS_CHP) meas_panel(v, v->gx + v->gw - 6, gy + 6);
+    if (with_meas && s->meas != MS_ACPR && s->meas != MS_CHP) meas_panel(v, right_edge(v) - 5, gy + 6);
     if (v->lim_on) {
         const char *t = v->lim_fail ? "FAIL" : "PASS";
         badge(v->gx + 6, gy + 6, t, v->lim_fail ? C(TC_STOP) : C(TC_RUN), C(TC_FIELD_TEXT));
@@ -904,6 +1075,7 @@ static void density_view(const spec_view_t *v, const spec_set_t *s)
     grid(v->gx, gy, v->gw, gh, 10, 10);
     level_labels(&k, gy, gh, v->gx - 12);
     colour_bar(3, gy, gh, 6);
+    harm_marks(v, s, &k, gy, gh, 0, 14);
     markers(v, s, &k, gy, gh);
     /* the bar's meaning: density hues, as the settings set them */
     char b[64];
@@ -1006,7 +1178,7 @@ static void time_view(const spec_view_t *v, const spec_set_t *s)
     text(F_SMALL, v->gx, gy + gh + 1, "0", C(TC_TEXT_DIM), 0);
     textf(F_SMALL, v->gx + v->gw / 2, gy + gh + 1, C(TC_TEXT_DIM), 1, "%s/div (one capture, software)", c);
     text(F_SMALL, v->gx + v->gw - 1, gy + gh + 1, b, C(TC_TEXT_DIM), 2);
-    meas_panel(v, v->gx + v->gw - 6, gy + 6);
+    meas_panel(v, right_edge(v) - 5, gy + 6);
 }
 
 /* ------------------------------------------------------------- log frequency axes */

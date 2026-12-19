@@ -62,16 +62,35 @@ typedef struct {
 } spm_acpr_t;
 int  spm_acpr(const spm_t *s, double fc, double bw_main, double spacing, double bw_adj, spm_acpr_t *r);
 
+/* The fundamental: the peak whose multiples explain the other peaks best, not
+ * the highest one (a signal's second or third harmonic is often higher). hint:
+ * what is known from elsewhere, such as the trigger's counter or the last
+ * answer (Hz, 0 none): it decides between two that fit alike. f1 is refined
+ * over all the harmonics found. Returns how many peaks belong to it (the
+ * fundamental counts; 0: no signal) */
+int  spm_fundamental(const spm_t *s, double hint, spm_peak_t *f1);
+
 #define SPM_MAXH 20
 typedef struct {
     int n;                 /* harmonics listed: 1 (fundamental) .. n */
     double f[SPM_MAXH + 1], p[SPM_MAXH + 1];   /* Hz, V^2 (band power over the lobe) */
     int valid[SPM_MAXH + 1];                    /* 0: above fmax (not measured) */
+    int found[SPM_MAXH + 1];                    /* 1: a peak of its own over the noise, so there is one */
+    int nfound;                                 /* of those, the fundamental too */
     double thd;            /* sum of the valid H2.. powers / H1 (ratio of powers) */
     double thdn;           /* everything but H1 and DC / H1 */
     int nvalid;
 } spm_harm_t;
-/* f1 = 0: the largest peak; nh: up to 20 */
+/* the multiples of f1 (known within +-u Hz) in [fa, fb] that have a peak of
+ * their own, 10 dB over the noise: at most max, the lowest first, no higher
+ * than the hmax-th. h gets their numbers */
+/* Multiples of f1 above fs / 2, as far as f_top, that the sampling has put at
+ * other places between fa and fb: pk[].f the place, h[] which one. Only
+ * peaks, and only while such places are so few that a peak at one is not
+ * chance. Returns how many */
+int  spm_aliases(const spm_t *s, double f1, double u, double fs, double f_top, double fa, double fb, spm_peak_t *pk, int *h, int max);
+int  spm_multiples(const spm_t *s, double f1, double u, double fa, double fb, int hmax, spm_peak_t *pk, int *h, int max);
+/* f1 = 0: spm_fundamental's; nh: up to 20 */
 int  spm_harmonics(const spm_t *s, double f1, int nh, spm_harm_t *r);
 
 typedef struct {

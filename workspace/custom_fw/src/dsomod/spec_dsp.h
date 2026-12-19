@@ -83,3 +83,40 @@ int  spd_zerospan(const int16_t *x, int len, double fs, double vpc, double fc, d
  * 1-sigma estimate from the record's SNR (Cramer-Rao bound, at least
  * 1e-3 bin). The answer is only as good as the sample clock (docs). */
 double spd_counter(const int16_t *x, int n, double fs, double f_guess, double *unc);
+
+/* ---------------------------------------------------------------- long records (ddc.h, pdeep.c) */
+/* the power spectrum of the I/Q pairs a record was brought down to: iq holds
+ * cnt pairs (ddc.h's first DDC_SETTLE are skipped), taken at fs with the
+ * factors m, d2 and the mixer at step (fs / 4096). One segment of s->seg
+ * pairs; P gets s->n bins, info->f0 is the first one's frequency. What the
+ * decimation takes from the edges is given back. tab: the mixer's table (an
+ * offset at the input is taken out with it when c->dc is set) */
+int  spd_iq(spd_t *s, const spd_cfg_t *c, const int32_t *iq, int cnt, int m, int d2, uint32_t step,
+            const int16_t *tab, float *P, spd_info_t *info);
+void spd_mix_table(int16_t *tab);           /* ddc.h's, DDC_TAB pairs */
+
+/* which record shows f_lo..f_hi with a given length of time: the memory
+ * depth, the time base, how many samples of it and what to do with them */
+typedef struct {
+    double f_lo, f_hi;                      /* the range wanted */
+    double t;                               /* seconds of signal wanted (the RBW is the window's ENBW / t) */
+    int nch;                                /* channels the scope has on (1, 2): they share the rate */
+    int nread;                              /* channels read */
+    int depth;                              /* what the scope is set to now */
+    double tdiv;
+    int fixed;                              /* 1: those stay */
+} spd_want_t;
+typedef struct {
+    int depth;                              /* points */
+    double tdiv;                            /* s/div */
+    double fs;                              /* the rate that gives */
+    int n;                                  /* samples of a channel */
+    int m, d2;                              /* 1, 1: the samples themselves */
+    uint32_t step;                          /* the band's middle, fs / 4096 */
+    int seg;                                /* pairs (or samples) that go into the spectrum */
+    double t;                               /* seconds they span */
+} spd_rec_t;
+/* the sample rate phoenix takes for a depth and a time base */
+double spd_rate(int depth, double tdiv, int nch);
+/* 0 = r is set; -1 = no setting of the scope reaches f_hi */
+int  spd_plan_record(const spd_want_t *w, spd_rec_t *r);

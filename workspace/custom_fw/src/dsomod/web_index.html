@@ -5006,6 +5006,7 @@ const YK = {                                          /* key: [name, unit, what 
   REF: ["Reference (top)", "lvl"], DBDIV: ["Scale", "dB/div"], UNIT: ["Unit"], RREF: ["Load", "Ω", "For dBm and W"], OFFSET: ["Level offset", "dB"],
   WIN: ["Window"], DET: ["Detector"], AVG: ["Averages"], FFT: ["FFT points", "", "0 = automatic"], PROFILE: ["Speed or detail"],
   AUTOACQ: ["Set the time base too", "", "The analyzer picks the time base that fits the span"], SRC: ["Source"], DC: ["Remove DC"],
+  DETAIL: ["More detail when zoomed", "", "A narrower span reads more of the scope's memory; off: the 4000 samples on the screen"], HARM: ["Harmonics' labels", "", "What is written over the signal's harmonics"],
   TRACE1: ["Trace 1"], TRACE2: ["Trace 2"], TRACE3: ["Trace 3"], TRACE4: ["Trace 4"],
   MKR: ["Active marker"], MKMODE: ["Its mode"], MKTR: ["On trace"], MKREF: ["Delta to marker"], MKTRACK: ["Follow the peak"],
   MEAS: ["Measurement"], CHBW: ["Channel width", "Hz"], ACSP: ["Channel spacing", "Hz"], ACBW: ["Adjacent width", "Hz"], OBWPCT: ["Power inside", "%"], XDB: ["Down by", "dB"],
@@ -5020,20 +5021,21 @@ const YN = {                                          /* a choice's name on this
   chp: "Channel power", obw: "Occupied bandwidth", xdb: "x dB bandwidth", acpr: "Adjacent channels", harmonics: "Harmonics, THD", noise: "Noise, SNR, SFDR",
   imd: "Intermodulation", phasenoise: "Phase noise", spurs: "Spurs", rect: "Rectangle", hann: "Hann", hamming: "Hamming", blackman: "Blackman",
   bh4: "Blackman-Harris", flattop: "Flat top", kaiser: "Kaiser", gauss: "Gauss", bartlett: "Bartlett", nuttall: "Nuttall", tukey: "Tukey",
-  pos: "Peak", neg: "Lowest", rms: "RMS", avg: "Average", log: "Log average", hires: "Detail", write: "Live", maxhold: "Max hold", minhold: "Min hold", view: "Hold",
+  numbers: "H1, H2, …", info: "With frequency and level", pos: "Peak", neg: "Lowest", rms: "RMS", avg: "Average", log: "Log average", hires: "Detail", write: "Live", maxhold: "Max hold", minhold: "Min hold", view: "Hold",
   dBuV: "dBµV", Vrms: "V rms", ratio: "CH2 / CH1", ch2: "CH2", classa: "Class A", classb: "Class B", file: "File", free: "Free run"
 };
 const YG = {                                          /* what each application shows */
   spectrum: [["Frequency", "CENTER SPAN RBW VBW EXT"], ["Level", "REF DBDIV UNIT RREF OFFSET"], ["Traces", "TRACE1 TRACE2 TRACE3 TRACE4"],
-    ["Markers", "MKR MKMODE MKTR MKREF MKTRACK THRESH EXCURSION"], ["Measurement", "MEAS CHBW ACSP ACBW OBWPCT XDB"],
-    ["Detection", "PROFILE WIN DET AVG FFT DC AUTOACQ SRC"], ["Scope's screen", "VIEW PALETTE WFROWS DPERS"], ["Trigger and limit", "TRIG TRIGLVL LIMIT LIMACT CAL"]],
+    ["Markers", "MKR MKMODE MKTR MKREF MKTRACK HARM THRESH EXCURSION"], ["Measurement", "MEAS CHBW ACSP ACBW OBWPCT XDB"],
+    ["Detection", "PROFILE WIN DET AVG FFT DC AUTOACQ DETAIL SRC"], ["Scope's screen", "VIEW PALETTE WFROWS DPERS"], ["Trigger and limit", "TRIG TRIGLVL LIMIT LIMACT CAL"]],
   tg: [["Sweep", "TGSTART TGSTOP TGPTS TGAMP TGLOG TGCONT"], ["Result", "TGMODE TGNORM REF DBDIV"]],
   emi: [["EMI pre-scan", "EMI EMILIM EMIMARGIN"], ["Level", "REF DBDIV"]],
   vsa: [["Signal", "VFMT VRATE VALPHA VFC VLEN"]]
 };
 const YM = { CHBW: ["chp", "acpr"], ACSP: ["acpr"], ACBW: ["acpr"], OBWPCT: ["obw"], XDB: ["xdb"] };   /* only with this MEAS */
 const YA = {                                          /* buttons: [text, action, title] */
-  spectrum: [["Peak", "peak", "The marker to the highest peak"], ["Next peak", "next", "The marker to the next lower peak"], ["Peak to centre", "mkr-center", "Centre the marker's frequency"],
+  spectrum: [["Auto", "auto", "The signal in the middle, found by its fundamental; again: the signal and its harmonics"],
+    ["Peak", "peak", "The marker to the signal; again: to the highest peak"], ["Next peak", "next", "The marker to the next lower peak"], ["Peak to centre", "mkr-center", "Centre the marker's frequency"],
     ["Whole range", "@full"], ["Auto range", "autorange", "The most sensitive V/div that does not clip"], ["Freeze", "freeze", "Stop and go on"], ["Clear", "clear", "Start the traces again"],
     ["Save to stick", "save", "CSV and JSON on the scope's USB stick"]],
   tg: [["Start", "tg-start"], ["Stop", "tg-stop"], ["Normalise", "tg-norm", "The last sweep becomes 0 dB: connect the generator straight to the inputs first"],
@@ -5134,7 +5136,7 @@ function yBuild(on, app) {
 }
 
 /* ---- results */
-const YRES = { FS: ["Sample rate", "Sa/s"], RBW: ["RBW", "Hz"], N: ["FFT points", ""], SAMPLES: ["Samples", ""], SPECTRA: ["Spectra so far", ""], REC_S: ["Record", "s"], EVM_RMS: ["EVM rms", "%"], EVM_PK: ["EVM peak", "%"],
+const YRES = { SIGNAL_F: ["Signal", "Hz"], FS: ["Sample rate", "Sa/s"], RBW: ["RBW", "Hz"], N: ["FFT points", ""], SAMPLES: ["Samples", ""], SPECTRA: ["Spectra so far", ""], REC_S: ["Record", "s"], EVM_RMS: ["EVM rms", "%"], EVM_PK: ["EVM peak", "%"],
   MAG_ERR: ["Magnitude error", "%"], PHASE_ERR: ["Phase error", "°"], FREQ_ERR: ["Frequency error", "Hz"], CLOCK_ERR_PPM: ["Symbol clock error", "ppm"], IQ_OFFSET: ["IQ offset", "dB"],
   MER: ["MER", "dB"], QUAD_ERR: ["Quadrature error", "°"], GAIN_IMB: ["Gain imbalance", "dB"], RHO: ["Rho", ""], SYMBOLS: ["Symbols", ""], FC: ["Carrier", "Hz"],
   TG_DONE: ["Points done", ""], TG_N: ["of", ""], TG_MAX_DB: ["Highest", "dB"], TG_FMAX: ["at", "Hz"], TG_BW3_LO: ["−3 dB, low", "Hz"], TG_BW3_HI: ["−3 dB, high", "Hz"], TG_SWEEPS: ["Sweeps", ""] };
@@ -5143,8 +5145,14 @@ function yMarks() {
   for (let m = 1; m <= 8; m++) if (l["MK" + m]) { const [f, v] = l["MK" + m].split(",").map(Number); o.push({ m, f, v }); }
   return o;
 }
+function yHarm() {                                    /* [number, Hz, level, dBc] */
+  const l = Y.j && Y.j.last || {}, o = [];
+  if (yName("HARM") === "off") return o;
+  for (const k in l) if (/^HV\d+$/.test(k)) o.push([+k.slice(2), ...l[k].split(",").map(Number)]);
+  return o.sort((a, b) => a[0] - b[0]);
+}
 const YOF = {                                         /* which results belong to which application */
-  spectrum: /^(FS|RBW|N|SAMPLES|SPECTRA|REC_S)$/, emi: /^(FS|RBW|N|REC_S)$/, tg: /^TG_/,
+  spectrum: /^(SIGNAL_F|FS|RBW|N|SAMPLES|SPECTRA|REC_S)$/, emi: /^(FS|RBW|N|REC_S)$/, tg: /^TG_/,
   vsa: /^(FS|EVM_|MAG_ERR|PHASE_ERR|FREQ_ERR|CLOCK_ERR|IQ_|MER|QUAD|GAIN_IMB|RHO|SYMBOLS|FC$)/ };
 function yResults() {
   const l = yOn() && Y.j.last || {}, rows = [], lv = " " + yLvl(), app = yApp();
@@ -5189,6 +5197,17 @@ function yDraw() {
     g.fillStyle = act ? "#fff" : "#c3c9d4"; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 5 * d, y - 9 * d); g.lineTo(x + 5 * d, y - 9 * d); g.fill();
     label(g, "M" + m.m + " " + eng(m.f, "Hz", 6), Math.min(Math.max(4 * d, x + 8 * d), W - 130 * d), Math.max(30 * d, Math.min(H - 22 * d, y - 10 * d)), d, act ? "#fff" : "#c3c9d4");
   }
+  const hs = yHarm().filter(h => h[1] >= r.lo && h[1] <= r.hi), full = yName("HARM") === "info" && hs.length * 100 * d < W;
+  g.textAlign = "center"; g.fillStyle = "#7fd4ff";
+  for (let i = 0, x0 = -1e9; i < hs.length; i++) {   /* numbers that would lie over each other are left out */
+    const [n, f, v, c] = hs[i], px = yX(r, f, W) + sh, mk = yMarks().some(m => Math.abs(yX(r, m.f, W) + sh - px) < 12 * d);
+    const x = mk ? px - (full ? 48 : 18) * d : px, y = Math.max((full ? 46 : 20) * d, Math.min(H, r.y(v) * H) - 16 * d);
+    if (x - x0 < 24 * d) continue;
+    x0 = x;
+    g.fillText("H" + n, x, y - (full ? 24 * d : 0));
+    if (full) { g.fillText(eng(f, "Hz", 5), x, y - 12 * d); g.fillText(n === 1 ? (r.log ? v.toFixed(1) + " " + YUNIT[r.unit] : eng(v, YUNIT[r.unit], 4)) : (c > 0 ? "+" : "") + c.toFixed(1) + " dBc", x, y); }
+  }
+  g.textAlign = "left";
   const u = YUNIT[r.unit];
   label(g, r.log ? +r.ref.toFixed(1) + " " + u + " top, " + +r.div.toPrecision(3) + " dB/div" : eng(r.ref, u, 3) + " top", 8 * d, 15 * d, d, "#c3c9d4");
   label(g, eng(r.lo, "Hz", 6), 8 * d, H - 6 * d, d, "#c3c9d4"); label(g, eng((r.lo + r.hi) / 2, "Hz", 6), W / 2 - 30 * d, H - 6 * d, d, "#c3c9d4"); label(g, eng(r.hi, "Hz", 6), W - 8 * d, H - 6 * d, d, "#c3c9d4", true);
@@ -5225,7 +5244,7 @@ async function yTick() {
   } catch (e) { /* the next second tries again */ } finally { Y.run = false; }
 }
 setInterval(yTick, 1000);
-const yTop = () => Y.j && Y.j.settings.EXT === "1" && +Y.j.last.FS ? +Y.j.last.FS / 2 : Y.tr ? Y.tr.fmax : +Y.j.last.FMAX_OK;
+const yTop = () => Y.j && +Y.j.last.FMAX ? +Y.j.last.FMAX : Y.tr ? Y.tr.fmax : +Y.j.last.FMAX_OK;
 function yFull() { const f = yTop(); if (f > 0) ySet("CENTER", f / 2, "SPAN", f); }
 function yZoom(lo, hi) {
   const top = yTop(); lo = Math.max(0, lo); hi = Math.min(top, hi);

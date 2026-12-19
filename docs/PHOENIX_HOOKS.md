@@ -260,6 +260,28 @@ line). Each part has a sequence counter, so neither reads a half-written part. A
 used only while its writer keeps stamping it. `/tmp/dsomod-lanes.log` gets at most 20 lines
 about what the hook found.
 
+### Records for the spectrum (pdeep.c)
+
+Since 0.14.0. The spectrum analyzer asks for more samples than phoenix reads
+([SPECTRUM_ARCHITECTURE.md](SPECTRUM_ARCHITECTURE.md#zoom-a-narrower-span-shows-more)). They are read in phoenix's acquisition
+thread, from the one place that calls `acq_build_display_frame` (`0x5d03c`, called at `0x5d750`). The call goes through
+`record()`, which then calls the original. Without a request from a running analyzer it costs a few comparisons.
+
+| Address | What | Used for |
+|---|---|---|
+| `0x5d750` | `bl 0x5d03c` in `acq_thread_main` | the place that is redirected |
+| `0xbf238` | block read from the FPGA; the data starts at buffer + 16 | the samples |
+| `0xbf3f0`, `0xbf43c` | read a 16-bit or 32-bit register | capture complete, trigger and end address |
+| `0xbfa10` | the frequency counter of a channel | a first guess of the signal |
+| `0x9bffac` | what was last written to each register | rate and depth of the capture |
+| `0x9b96f8` | record length | size |
+| `0x98d164`, `0x98dd58` | running; Auto Set, calibration or a test going on | when to stay away |
+
+The functions and the call are compared with the known build first, as everywhere. If one differs, the analyzer works with the samples on the screen as before.
+
+A record is dropped when `pla.c` saw the next capture start while it was read. The same hook of `pla.c` that copies the plot tells the analyzer how many
+columns an open menu covers, so that labels stay beside it.
+
 ### EXT sync: phoenix's frame queue
 
 With EXT sync ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#ext-sync-lanes-aligned-with-ch1ch2-one-wire-experimental))
@@ -610,6 +632,7 @@ hooks (/tmp/dsomod-report.hooks):
 | `gen_box` | first frame | FNV-1a of phoenix's listener for the generator, `0x776c8` (476 bytes), so that its settings (184 bytes at `0x997b98`) are where they should be | `stock`: after a change by SCPI or the web page the generator's box shows the old values until something else repaints it |
 | `trig_vdiv` | first frame | `CHECK[]` in `ptrig.c` ([above](#model-listener-ptrigc)); the three V/div events have listeners | `stock`: no listener, phoenix's own V/div behaviour; On V/div then changes nothing |
 | `trig_level` | first frame | `CHECK[]`, then `LCHECK[]`: the state badge's function, the sweep, channel on, the FPGA register read ([above](#the-edge-level-ptrigc)) | `stock`: phoenix's own bands; Auto Level and Sensitivity then change nothing |
+| `deep` | first frame | the call at 0x5d750 and the FNV-1a hashes of the functions in [the table above](#records-for-the-spectrum-pdeepc) | `stock`: the spectrum analyzer has the samples on the screen only |
 | `extsync` | first EXT sync | four code words before each of the two frame queue calls; a free page for the veneers | `stock`: EXT sync counts arms instead |
 
 ### The file

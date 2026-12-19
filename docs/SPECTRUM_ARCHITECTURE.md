@@ -78,7 +78,8 @@ with `SIGUSR1`. One-shot actions (peak, save, tg-start, ...) are lines appended 
 
 | Source | What | When it is a valid spectrum |
 |---|---|---|
-| **Live** (default) | the tap: what phoenix reads every frame | only while the screen holds **4000 samples or fewer**. phoenix then reads full-rate samples (FPGA command A1). With more, it reads a compressed 4000-point screen record (A7 at 40K, A5/A3 above). The job sees this, since the screen's rate is below phoenix's sample rate, and shows **NOT VALID: compressed screen record** with `VALID=0` in the results. |
+| **Live, detail** (default, `DETAIL=1`) | the record in the FPGA's memory, as much of it as the span needs ([Zoom](#zoom-a-narrower-span-shows-more)) | always: full rate |
+| **Live, screen** (`DETAIL=0`, and whenever the hook is not there) | the tap: what phoenix reads every frame | only while the screen holds **4000 samples or fewer**. phoenix then reads full-rate samples (FPGA command A1). With more, it reads a compressed 4000-point screen record (A7 at 40K, A5/A3 above). The job sees this, since the screen's rate is below phoenix's sample rate, and shows **NOT VALID: compressed screen record** with `VALID=0` in the results. |
 | **Record** | phoenix's record after Stop (Quick Fetch, `wave.c`) | always: full rate, up to 40K points (High Res reads 4K or 40K records); deeper memory is refused, because a long `DATA:ALL?` holds phoenix's UI. The job re-reads it every 2 s. |
 | **File** | a SigMF (`ri8`, `ri16_le`, `rf32_le`, one channel) or CSV file on the USB stick (`FILE=name`) | as good as the file |
 | **Synthetic** | two tones and noise made by the job | a test signal, labelled SYNTHETIC on screen |
@@ -94,6 +95,75 @@ These source facts come from the fpga-re agent's reading of phoenix's acquisitio
 
 The header shows `Acq X / capture Y / duty Z %`: how long one capture lasts and how often
 one arrives, both measured. It makes **no real-time or probability-of-intercept claim**.
+
+## Zoom: a narrower span shows more
+
+Two signals can be told apart when the record is longer than one period of their difference.
+4000 samples at 1 GSa/s are 4 µs: 250 kHz, however far one zooms in. So the record has to grow
+while the span shrinks. Since 0.14.0 it does.
+
+**What limits it.** The scope keeps the whole capture in the FPGA's memory, up to 4 million points a
+channel (8 million with one channel), until the next capture starts. phoenix itself reads at most 4000
+of them per frame.
+
+**Reading it** (`pdeep.c`, in `nograb.so`). The job leaves a request in the shared memory: which channels, which band,
+how many samples. The hook sits in phoenix's acquisition thread, at the one place where it fetches a
+frame. That thread also starts the captures, so the memory does not change while it is read. It reads:
+
+* **a wide span**: up to 16384 samples, as they are;
+* **a narrow span**: the whole record, piece by piece. Each piece is mixed with the middle of the
+  span and decimated on the way (`ddc.h`: a mixer and two third-order CIC filters, 16384 I/Q pairs at most). The long
+  record is never held anywhere. An FFT of those pairs has the resolution of the whole record.
+
+A record longer than 600,000 samples takes seconds to read. The first answer after a change is therefore made from the newest
+400,000; the whole record follows.
+
+A record is thrown away if the next capture was started while it was read (the hook counts the starts),
+or if it was made before the last change of a setting.
+
+**Choosing the settings** (`spd_plan_record()`, with `AUTOACQ=1`). For a span, the job looks through the time bases and
+memory depths, computes RBW and rate for each, and takes the one with the RBW nearest to what fits the
+graph. Present settings stay if their rate is at least 0.45 of the best plan's: a lower rate would fold
+signals from further up into the picture. The user's time base and depth come back when the analyzer is
+closed.
+
+**On the graph**, when there are fewer than 0.4 bins per pixel, the curve between the bins is computed from the
+window's own shape (`sfft_curve()`), not drawn as steps.
+
+RBW in the emulator (a 10 MHz tone, balanced profile). Before, it was 125 kHz in every row:
+
+| Span | RBW |
+|---|---|
+| 20 MHz | 15.3 kHz |
+| 10 kHz | 127 Hz |
+| 500 Hz | 24 Hz |
+
+A stopped scope still holds its last capture, so zooming works there too, down to what that record allows.
+
+The header shows how long reading took; `READ_MS` in the results has it as a number. **Reading times on a real scope were not measured.**
+
+## The signal and its harmonics
+
+**The fundamental.** A square wave through a resonance, or a signal after a filter, can have a second harmonic that is higher than
+the signal itself. The strongest peak is then the wrong answer. `spm_fundamental()` tries every peak up to 40 dB below the highest as the fundamental.
+Each gets points for the peaks that are multiples of it (more for higher ones), loses the points of the peaks that are not, and loses 6 for each
+harmonic missing in between. The best one is the signal. So a 3rd harmonic that is the highest peak loses to
+the fundamental below it, which explains that peak and all the others. A peak counts as a multiple when it is within a tolerance that follows from the bin width
+and from how exactly f is known, never more than 0.15 f.
+
+The frequency of the last spectrum, or at first the FPGA's own counter, gets a few points ahead: a tie does not make the display jump. A
+signal too slow for the spectrum on the screen (1 kHz with 150 MHz in view) is taken from the counter.
+
+**Counting** (`spm_multiples()`). From H1 upwards; each harmonic found makes the frequency more exact (least squares), so that H40 is still looked for at the right place.
+
+**Folded harmonics** (`spm_aliases()`). Harmonics above half the sample rate come back at a lower frequency. Those places are computed and marked with the number in
+brackets, `(H13)`, and `alias` in the table.
+
+**Labels** (`HARM`): `off`, `numbers`, `info`. With `info` every peak has its number, frequency and level above it if there is room; if not, the peaks
+have numbers and a list at the top right has the values. Neither goes under phoenix's open menu: `pla.c` sees how much of the plot the menu covers (`vis_w`).
+
+**Following.** After Auto, or after a zoom without a centre set by the user, the view belongs to the signal. If the signal moves out of it, the view follows, with
+the marker that Auto set. A centre set by hand stays as long as there is a peak near it when zooming in.
 
 ## The engine
 
@@ -345,16 +415,15 @@ program, so this checks the arithmetic and the screens, not the scope's analog i
 | CH1 position push | peak to the reference level | — |
 | Level knob | the active marker | EMI: the selected signal |
 | Level push | marker to the peak | — |
-| Auto | auto tune (the strongest signal) | — |
+| Auto | the signal in the middle; again: the signal and its harmonics, from 0 Hz | — |
 
 Every other key, and every menu, stays phoenix's.
 
-The analyzer opens with the whole range of the scope's time base (0 to 250 kHz at
-500 µs/div). From there the span knob keeps the signal in view: as long as nobody chose a
-centre, a narrower span moves to the active marker, else to the strongest signal, up to the
-edges of the range. Once the centre is set (the position knob, the marker, a setting), the
-knob narrows and widens about it. The time base follows the span (`AUTOACQ`): slower for a
-narrow span, faster again for a wide one, up to the nominal bandwidth.
+The analyzer opens with the whole bandwidth, 0 to 100 or 150 MHz, or with the span it had when it was closed. From there
+the span knob keeps the signal in view: as long as nobody chose a
+centre, a narrower span moves to the signal, by its fundamental. A centre that was set (the position knob, the marker, a
+setting) stays if there is a peak near it. The time base and the memory depth follow the span (`AUTOACQ`): a long record for a
+narrow span, a fast one for a wide span.
 
 ## The web page's Spectrum tab
 
@@ -390,11 +459,11 @@ The analyzer has a side menu of its own, Utility → Apps → **Spectrum**
 
 | Page | Items |
 |---|---|
-| 1 | Screen (off or one of the nine screens), Input (CH1, CH2, both), Range (bandwidth, 500 MHz), RBW, Window |
-| 2 | Average, Measure (channel power, OBW, ACPR, ...), Peak, Next Peak, Unit |
-| 3 | Source (live, record, file, synthetic), Palette, Persist, Persist Inf, Auto Scale (density and waterfall) |
-| 4 | TG Sweep, TG Thru, TG Stop, Save CSV, Save SigMF |
-| 5 | Return |
+| 1 | Screen (off or one of the nine screens), Input (CH1, CH2, both), Auto, Range (bandwidth, 500 MHz), RBW |
+| 2 | Window, Average, Measure (channel power, OBW, ACPR, ...), Harmonics (off, numbers, full), Peak |
+| 3 | Next Peak, Unit, Source (live, record, file, synthetic), Zoom (detail, screen), Palette |
+| 4 | Persist, Persist Inf, Auto Scale (density and waterfall), TG Sweep, TG Thru |
+| 5 | TG Stop, Save CSV, Save SigMF, Return |
 
 Math → **Spectrum** is the same setting as Screen. The items are in
 `mods/60-dsomod/rootfs/usr/share/dsomod/menu.d/64-spectrum.menu`, all with
@@ -428,7 +497,9 @@ questions) and is recorded here.
    CMSIS-DSP (Apache-2.0) and GPL-3 code were only read for ideas; nothing was copied.
 5. **Compressed screen records are not spectra.** While running, phoenix reads full-rate
    samples only when the screen holds at most 4000. The job flags anything else as NOT
-   VALID instead of showing a misleading spectrum.
+   VALID instead of showing a misleading spectrum. Since 0.14.0 the job reads the
+   FPGA's memory itself ([Zoom](#zoom-a-narrower-span-shows-more)), so this is left for
+   `DETAIL=0` and for a phoenix the hook does not know.
 6. **No real-time claim.** The duty cycle (capture time / time between captures) is shown
    instead.
 7. **Density: Q8.8 counts with an exponential decay on the wall clock.** The research

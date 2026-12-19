@@ -576,6 +576,7 @@ void pauto_start(void) HIDDEN;
 void palign_start(void) HIDDEN;
 void pmeas_tick(void) HIDDEN;
 void pgpio_start(void) HIDDEN;
+void pdeep_start(void) HIDDEN;
 #include "pcover.h"
 void psmooth_tick(const void *plot) HIDDEN;
 void menuext_tick(void) __attribute__((visibility("hidden")));
@@ -589,6 +590,7 @@ int anolis_wave_plot_backgroud(void *plot)
     if (g_phoenix) pmeas_start();              /* time measurements between the samples (pmeas.c), once */
     if (g_phoenix) palign_start();             /* the trace still at the trigger (palign.c), once */
     if (g_phoenix) pgpio_start();              /* the FPGA's and the USB pin, the short way (pgpio.c), once */
+    if (g_phoenix) pdeep_start();              /* whole records for the spectrum (pdeep.c), once */
     if (g_phoenix) pcover_start();             /* no work for covered pictures (pcover.c), once */
     if (g_phoenix) ppace_start();              /* even frames (ppace.c), once */
     if (g_phoenix) pauto_start();              /* Auto with two signals (pauto.c), once */

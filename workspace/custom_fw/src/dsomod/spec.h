@@ -38,6 +38,8 @@
 #define SPEC_PX_DIV  50.0                       /* plot pixels a division (both ways: 25 codes x 2 px) */
 #define SPEC_DIVS_H  15.4                       /* horizontal divisions across the 770-pixel plot */
 #define SPEC_TG_MAX  401
+#define SPEC_ALIASES 16                         /* and of those the sampling folded down */
+#define SPEC_HARMS   64                         /* harmonics marked on the graph at most */
 #define SPEC_EMI_SIG 12                         /* EMI signal table rows */
 #define SPEC_VSA_MAXN 65536                     /* VSA: samples analysed at most */
 
@@ -50,6 +52,7 @@ enum { PR_FAST, PR_BAL, PR_HIRES, PR_N };
 enum { MK_OFF, MK_NORMAL, MK_DELTA, MK_FIXED, MK_NOISE, MK_BAND, MK_N };
 enum { TR_FREE, TR_POWER, TR_MASK, TR_PEAK, TR_N };
 enum { SRC_LIVE, SRC_RECORD, SRC_FILE, SRC_SYNTH, SRC_N };
+enum { HL_OFF, HL_NUMBERS, HL_INFO, HL_N };     /* the harmonics' labels */
 enum { LA_NONE, LA_FREEZE, LA_SAVE, LA_N };
 enum { EMI_OFF, EMI_A, EMI_B, EMI_C, EMI_N };   /* CISPR bands A 9-150 kHz, B 0.15-30 MHz, C 30-300 MHz */
 enum { EL_OFF, EL_CLASSB, EL_CLASSA, EL_FILE, EL_N };   /* EMI limit line presets */
@@ -60,7 +63,7 @@ extern const char *const SPEC_MODE_NAMES[4], *const SPEC_APP_NAMES[APP_N], *cons
     *const SPEC_VW_NAMES[VW_N], *const SPEC_MS_NAMES[MS_N], *const SPEC_PR_NAMES[PR_N],
     *const SPEC_MK_NAMES[MK_N], *const SPEC_TR_NAMES[TR_N], *const SPEC_SRC_NAMES[SRC_N],
     *const SPEC_EMI_NAMES[EMI_N], *const SPEC_EL_NAMES[EL_N], *const SPEC_PAL_NAMES[PAL_N],
-    *const SPEC_TGM_NAMES[TGM_N];
+    *const SPEC_TGM_NAMES[TGM_N], *const SPEC_HL_NAMES[HL_N];
 
 /* the settings: every one is a KEY=VALUE line of SPEC_STATE (spec.c's
  * table names them), so menu items, SCPI and the web page set them alike */
@@ -71,6 +74,8 @@ typedef struct {
     int mk_mode[SPEC_MARKERS], mk_ref[SPEC_MARKERS], mk_trace[SPEC_MARKERS];
     double mk_f[SPEC_MARKERS];
     int mk_track;
+    int detail;             /* 1: records from the FPGA's memory, as long as the span wants them (pdeep.c) */
+    int harm;               /* the harmonics on the graph: HL_* */
     double center, span, rbw, vbw, rref, ref, dbdiv, offset, trig_lvl;
     double chbw, acsp, acbw, obwpct, xdb, thresh, excursion;
     /* density (Rigol's names): persistence, infinite, palette, highest and
@@ -108,6 +113,9 @@ typedef struct {
     double fs;              /* sample rate of the samples used, Sa/s */
     double fs_acq;          /* phoenix's sample rate (:ACQuire:SRATe?) */
     double tdiv;            /* s/div */
+    int depth;              /* memory depth, points; 0 unknown */
+    int decim;              /* a band of the record: its decimation; 1: the samples themselves */
+    double read_ms;         /* what reading it out of the FPGA took; 0: phoenix's samples */
     double vdiv[2], probe[2], vpc[2];   /* V/div (with the probe), volts a sample unit */
     int on[2];
     int n;                  /* samples a channel */
@@ -167,6 +175,7 @@ typedef struct {
 typedef struct {
     int w, h;                           /* picture */
     int gx, gy, gw, gh;                 /* graph */
+    int vis_w;                          /* the columns of it no menu covers; 0 not known */
     int tx, ty, tw, th;                 /* the table under the graph (th 0: none) */
     double f_lo, f_hi;                  /* the graph's frequency range (Hz) */
     double fmax_ok;                     /* above: extended (unverified) */
@@ -203,6 +212,14 @@ typedef struct {
     struct { double f, v; int on, mode, ref, valid; char txt[64]; } mk[SPEC_MARKERS];
     char peaks[8][64];
     int npeaks;
+    /* the signal (its fundamental; 0 none) and its harmonics in view */
+    double rbw;                         /* of the spectrum behind trace 1, Hz */
+    double fund, fund_v2;
+    int nharm;
+    struct { int h; double f, v2; } harm[SPEC_HARMS];
+    /* harmonics above half the sample rate, at the places the sampling put them: f there, ft really */
+    int nalias;
+    struct { int h; double f, ft, v2; } alias[SPEC_ALIASES];
     int clip, ext_on, stopped, rendered, synthetic;
     double fps;
     /* measurement overlays (bands drawn on the graph) */

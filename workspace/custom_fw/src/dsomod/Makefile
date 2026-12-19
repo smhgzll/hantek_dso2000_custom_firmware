@@ -36,7 +36,7 @@ SRCS += vt.c kbmap.c pty.c term_ui.c term_web.c fetch.c top.c
 OBJS := $(SRCS:%.c=$(OUT)/%.o)
 
 all: $(OUT)/dsomod $(OUT)/nograb.so
-$(SPEC_SRCS:%.c=$(OUT)/%.o) $(OUT)/bench.o: spec.h sfft.h spec_dsp.h spec_meas.h spec_emi.h spec_vsa.h spec_shm.h
+$(SPEC_SRCS:%.c=$(OUT)/%.o) $(OUT)/bench.o: ddc.h spec.h sfft.h spec_dsp.h spec_meas.h spec_emi.h spec_vsa.h spec_shm.h
 
 # rewritten only when VERSION changes (it is compiled in as DSOMOD_VERSION)
 $(OUT)/version.stamp: FORCE | $(OUT)
@@ -95,7 +95,9 @@ $(OUT)/dsomod: $(OBJS) $(OUT)/libbearssl.a
 # @GLIBC_2.4) from libc. -marm: phook.c patches a jump into ARM code.
 SHIM_SRCS := nograb.c phook.c pscpi.c menuext.c povl.c ptheme.c pwave.c ptext.c pdraw.c pui.c pnet.c
 SHIM_SRCS += pspec.c
-$(OUT)/nograb.so: spec_shm.h
+# the analyzer's records from the FPGA's memory
+SHIM_SRCS += pdeep.c
+$(OUT)/nograb.so: spec_shm.h ddc.h
 SHIM_SRCS += pla.c
 SHIM_SRCS += povlui.c
 SHIM_SRCS += ptrig.c

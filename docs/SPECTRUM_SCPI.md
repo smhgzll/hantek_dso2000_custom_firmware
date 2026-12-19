@@ -61,6 +61,7 @@ acquisition, so read the result a moment later, at most about a second.
 
 | Action | What |
 |---|---|
+| `auto` | the signal in the middle; again: the signal and its harmonics |
 | `peak`, `next`, `next-left`, `next-right`, `mkr-center`, `mkr-ref` | marker search and moves |
 | `counter` | frequency counter at the active marker |
 | `harmonic-markers` | markers 2..8 on the harmonics of marker 1 |
@@ -86,7 +87,10 @@ returns it as `last`. The main keys:
   `UNIT`, `FRAME_MS`, `REC_S`, `DUTY`, `APP`.
   * `VALID=0` means a compressed screen record (see the architecture page).
   * `DUTY` is the capture time over the time between captures.
+* **The record:** `DEEP=1` while it comes from the FPGA's memory, then `DEPTH` (points), `DECIM` (1: the samples themselves), `READ_MS`.
 * **Markers:** `MK<n>=frequency,level`.
+* **The signal:** `SIGNAL_F`, its fundamental in Hz. `HV<n>=frequency,level,dBc` for harmonic n,
+  `AV<n>=frequency seen,true frequency,level` for one that the sampling folded down.
 * **Measurement:** the measurement's own keys and `LINE<i>`, the table's lines.
 * **EMI:** `EMI<i>=frequency,peak dBµV,QP dBµV or nm,CAvg dBµV,reason`.
 * **VSA:** `VSA_SYNC`, `EVM_RMS`, `EVM_PK`, `MAG_ERR`, `PHASE_ERR`, `FREQ_ERR`,

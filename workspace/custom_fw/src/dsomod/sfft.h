@@ -121,6 +121,8 @@ extern const char *const SD_NAMES[SD_N];
  * power. With fewer bins than points each column takes the nearest bin (no
  * interpolation: the trace shows steps, not invented detail). */
 void sfft_detect(const float *p, int nbins, double k0, double k1, int npts, int det, float *out);
+/* many points a bin: a curve through the bins, straight in dB between two */
+void sfft_curve(const float *p, int nbins, double k0, double k1, int npts, float *out);
 
 /* ------------------------------------------------------------ single bins */
 /* DFT of x (int16) with window w (Q15 or NULL) at a frequency f / fs (any

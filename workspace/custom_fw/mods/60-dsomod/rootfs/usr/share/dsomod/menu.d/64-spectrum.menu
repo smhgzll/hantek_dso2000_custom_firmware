@@ -56,6 +56,15 @@ default = 0
 exec = /usr/bin/dsomod spectrum set MODE {}
 feature = SPECTRUM
 
+# Auto: the signal in the middle, found by its fundamental; pressed again: the
+# signal and its harmonics, from 0 Hz on
+item
+menu = spectrum
+type = button
+text = Auto
+exec = /usr/bin/dsomod spectrum do auto
+feature = SPECTRUM
+
 # Range: how far up the analyzer goes. Bandwidth: to the model's bandwidth,
 # where levels are right. 500 MHz: to half of 1 GSa/s, with one input (the
 # job switches the other channel off meanwhile; with Both it is 250 MHz);
@@ -119,6 +128,20 @@ default = 0
 exec = /usr/bin/dsomod spectrum set MEAS {}
 feature = SPECTRUM
 
+# Harmonics: what is written over the signal's harmonics: nothing, the numbers
+# H1, H2, ..., or the numbers with frequency and level
+item
+menu = spectrum
+type = choose
+text = Harmonics
+units = Off,Numbers,Full
+values = 0,1,2
+state = /tmp/dsomod-spec.state HARM
+default = 2
+exec = /usr/bin/dsomod spectrum set HARM {}
+feature = SPECTRUM
+
+# Peak: the marker on the signal; pressed again: on the highest peak
 item
 menu = spectrum
 type = button
@@ -153,6 +176,19 @@ values = 0,1,2,3
 state = /tmp/dsomod-spec.state SRC
 default = 0
 exec = /usr/bin/dsomod spectrum set SRC {}
+feature = SPECTRUM
+
+# Zoom: Detail reads as much of the FPGA's memory as the span wants, so a
+# narrower span shows more; Screen takes the 4000 samples on the screen
+item
+menu = spectrum
+type = choose
+text = Zoom
+units = Detail,Screen
+values = 1,0
+state = /tmp/dsomod-spec.state DETAIL
+default = 1
+exec = /usr/bin/dsomod spectrum set DETAIL {}
 feature = SPECTRUM
 
 # the density and waterfall colours, and how long a hit stays

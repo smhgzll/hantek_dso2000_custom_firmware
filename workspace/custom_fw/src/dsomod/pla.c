@@ -43,6 +43,8 @@
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 int phook_in_phoenix(void) HIDDEN;
 int pspec_full(void) HIDDEN;
+void pspec_part(int right) HIDDEN;
+void pdeep_armed(uint32_t arms) HIDDEN;          /* pdeep.c */
 int povl_main(const void *plot) HIDDEN;          /* povl.c: not the zoom view's plot */
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 uint32_t phook_fb(uint32_t rgb) HIDDEN;
@@ -174,6 +176,7 @@ void pla_spi(const void *xfer)
     syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &now);
     g_arm_us[(g_arms + 1) % 16] = (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
     uint32_t a = __sync_add_and_fetch(&g_arms, 1);
+    pdeep_armed(a);
     lanes_t *l = g_map;
     if (l) l->scope.arms = a;
 }
@@ -280,6 +283,24 @@ static int patch_word(uint32_t at, uint32_t v)
     syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_EXEC);
     syscall(0x0f0002, at, at + 4, 0);           /* __ARM_NR_cacheflush */
     return 0;
+}
+
+/* for pdeep.c: the BL at site goes to fn, by way of a jump in a page of its
+ * own under phoenix. 0 = done */
+HIDDEN int pla_call_hook(uint32_t site, uint32_t page, void *fn);
+int pla_call_hook(uint32_t site, uint32_t page, void *fn)
+{
+    void *m = (void *)syscall(SYS_mmap2, page, 0x1000, PROT_READ | PROT_WRITE,
+                              MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if ((uintptr_t)m != page) {
+        if ((unsigned long)m < (unsigned long)-4096) syscall(SYS_munmap, m, 0x1000);
+        return -1;
+    }
+    volatile uint32_t *v = m;
+    v[0] = 0xe51ff004; v[1] = (uint32_t)(uintptr_t)fn;
+    syscall(SYS_mprotect, page, 0x1000, PROT_READ | PROT_EXEC);
+    syscall(0x0f0002, page, page + 8, 0);
+    return patch_word(site, bl_to(site, page));
 }
 
 static void queue_hooks(void)
@@ -697,6 +718,10 @@ int anolis_wave_plot_get_canvas_pixcels_rgb565(void *plot, void *fb, void *dst, 
 {
     if (!A.copy) A.copy = (copy_t)phook_real_fn("libanolis", "anolis_wave_plot_get_canvas_pixcels_rgb565");
     if (pspec_full()) return 0;                 /* the meter has the LCD (pspec.c) */
-    if (plot && phook_in_phoenix() && api() && povl_main(plot)) lanes_frame(plot);
+    if (plot && phook_in_phoenix() && api() && povl_main(plot)) {
+        const int *d = dst, *s = src;           /* x, y, w, h on the LCD; the plot's place on it */
+        if (d && s) pspec_part(d[0] + d[2] - s[0]);
+        lanes_frame(plot);
+    }
     return A.copy ? A.copy(plot, fb, dst, src) : -1;
 }

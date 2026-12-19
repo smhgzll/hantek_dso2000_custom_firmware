@@ -77,6 +77,7 @@ static spec_shm_t *g_s;
 static int64_t g_retry;
 static spec_shm_t *g_old;                       /* let go of, not unmapped yet */
 static int64_t g_old_us;
+static volatile int g_hold;                     /* pdeep.c works in it: not unmapped meanwhile */
 static volatile int g_keyfd = -1;
 static int g_keyfd_nb = -1;                     /* O_NONBLOCK of that fd; -1 unknown */
 static uint32_t g_down[2];                      /* keys that phoenix saw go down */
@@ -108,6 +109,7 @@ static spec_shm_t *shm(int64_t now)
 
 static spec_shm_t *shm_tend(int64_t now)
 {
+    if (g_hold > 0 && g_s) return g_s;
     if (g_s && (now - g_s->alive_us > 10000000 || (!g_s->on && now - g_s->alive_us > 300000))) {
         /* unmapped a moment later: read() in another thread may be in it */
         if (g_old) syscall(SYS_munmap, (void *)g_old, sizeof(spec_shm_t));
@@ -115,7 +117,7 @@ static spec_shm_t *shm_tend(int64_t now)
         g_s = 0;
         g_retry = now;
     }
-    if (g_old && now - g_old_us > 1000000) {
+    if (g_old && !g_hold && now - g_old_us > 1000000) {
         syscall(SYS_munmap, (void *)g_old, sizeof(spec_shm_t));
         g_old = 0;
     }
@@ -141,6 +143,20 @@ static int live(const spec_shm_t *s, int64_t now)
 {
     return s && s->on && now - s->alive_us < SPEC_ALIVE_US;
 }
+
+/* for pdeep.c, which reads for up to a second: the memory while the analyzer
+ * runs (not for the meter), kept until pspec_drop() */
+HIDDEN spec_shm_t *pspec_hold(void);
+HIDDEN void pspec_drop(void);
+spec_shm_t *pspec_hold(void)
+{
+    int64_t now = now_us();
+    shm(now);                                            /* lets go of an old one, finds a new one */
+    __sync_add_and_fetch(&g_hold, 1);
+    spec_shm_t *s = g_s;
+    return live(s, now) && !s->full ? s : 0;
+}
+void pspec_drop(void) { __sync_sub_and_fetch(&g_hold, 1); }
 
 /* ------------------------------------------------------------ tap */
 static void tap(spec_shm_t *s, const uint8_t *pb, int w, int h, int64_t now)
@@ -277,6 +293,11 @@ HIDDEN int pspec_covers(const void *plot)
     return (r == 0 || r == 1) && s->img_w == w && s->img_h == h;
 }
 
+/* from pla.c, for each part of the plot phoenix copies to the screen (those
+ * no menu covers): where it ends */
+static int g_right;
+HIDDEN void pspec_part(int right) { if (right > g_right) g_right = right; }
+
 /* from povl.c's anolis_wave_plot_foregroud, after phoenix drew the frame.
  * again: something was drawn over the last picture */
 HIDDEN void pspec_frame(void *plot, int again)
@@ -295,6 +316,8 @@ HIDDEN void pspec_frame(void *plot, int again)
     uint16_t *pix = rd_ptr(pb, P_PIX);
     if (!pix || w < 400 || h < 200 || w > SPEC_IMG_W || h > SPEC_IMG_H) return;
     s->plot_w = w; s->plot_h = h;
+    if (g_right > 0) s->vis_w = g_right < w ? g_right : w;
+    g_right = 0;
     s->drawn++;
     s->drawn_us = now;
     s->keypad_fd = g_keyfd;

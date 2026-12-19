@@ -42,11 +42,18 @@ RC), so no figure here describes a real scope's noise, spurs or frequency respon
 
 ## What the samples allow
 
-* **Live means at most about 4000 full-rate samples per channel.** While running,
+* **A fine RBW takes time.** An RBW of 100 Hz needs a record of about 20 ms, and reading a long record takes longer than
+  making it: the update rate falls as the span gets narrow. Records of millions of points took 7 to 9 s
+  in the emulator; on a real scope it was not measured. The first picture after a change uses the newest 400,000
+  samples.
+* **The harmonics found are those that stand out.** A harmonic under the noise floor is not marked, and the numbers go on after it. Two
+  signals that are not multiples of one another are not told apart as two series: the one that explains more of the power gets the
+  numbers.
+* **With `Zoom: Screen`, live means at most about 4000 full-rate samples per channel.** While running,
   phoenix reads full-rate samples only when the screen holds 4000 or fewer. Otherwise it
   reads a compressed 4000-point screen record (min/max-like, format unknown), and an FFT of
-  that is not a spectrum. The job then shows **NOT VALID** and `VALID=0`. For fine RBWs,
-  stop the scope and use **Source: Record**.
+  that is not a spectrum. The job then shows **NOT VALID** and `VALID=0`. `Zoom: Detail`,
+  the default, does not have this limit.
 * **Record is limited to 40K points.** phoenix's `DATA:ALL?` holds its UI while it hands
   over a record. Deeper memories are refused (400K would take about 44 s in the emulator).
   The VSA would take up to 64K samples. Do not change the memory depth during a read.
@@ -88,7 +95,8 @@ RC), so no figure here describes a real scope's noise, spurs or frequency respon
     only when the record holds at least 20 repetitions, or the envelope is a steady
     carrier. Otherwise the table says "not measured: record too short".
   * Band B's 9 kHz RBW needs about 8 × 0.3748 × fs / 9 kHz samples (20,800 at 62.5 MSa/s),
-    so the live 4K record cannot make it. The footer says so; use Source: Record with a
+    so the samples on the screen cannot make it (EMI, the VSA and the tracking generator
+    take those, not the FPGA's memory). The footer says so; use Source: Record with a
     40K record.
   * The limit presets are the commonly quoted conducted class A/B values from 150 kHz to
     30 MHz. Check them against the standard.

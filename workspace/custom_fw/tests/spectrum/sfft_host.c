@@ -18,11 +18,14 @@
  *   sfft_host zspan FS VPC FC RBW x.i16     dt, then the envelope
  *   sfft_host counter FS FGUESS x.i16       f unc
  *   sfft_host meas P.f32 F0 DF ENBW LOBE AVG FMIN FMAX FUNC ARGS...   spec_meas.c
+ *   sfft_host deep SEG N WIN FS VPC DC M D2 STEP x.u8  a long record through ddc.h: info, then bins
+ *   sfft_host plan FLO FHI T NCH NREAD DEPTH TDIV FIXED      the record for a range
  *   sfft_host classify FSA FSB TOL FLIM FNOM a.txt b.txt   (lines "f p")
  */
 #include "sfft.h"
 #include "spec_dsp.h"
 #include "spec_meas.h"
+#include "ddc.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -107,13 +110,14 @@ static int cmd_detect(int argc, char **argv)
     if (argc < 7) return 2;
     int det = -1;
     for (int i = 0; i < SD_N; i++) if (!strcmp(argv[2], SD_NAMES[i])) det = i;
-    if (det < 0) return 2;
+    if (det < 0 && strcmp(argv[2], "curve")) return 2;
     int npts = atoi(argv[3]);
     double k0 = atof(argv[4]), k1 = atof(argv[5]);
     size_t len;
     float *pw = slurp(argv[6], &len);
     float *out = malloc((size_t)npts * sizeof *out);
-    sfft_detect(pw, (int)(len / 4), k0, k1, npts, det, out);
+    if (!strcmp(argv[2], "curve")) sfft_curve(pw, (int)(len / 4), k0, k1, npts, out);
+    else sfft_detect(pw, (int)(len / 4), k0, k1, npts, det, out);
     for (int c = 0; c < npts; c++) printf("%.9g\n", out[c]);
     return 0;
 }
@@ -348,8 +352,17 @@ static int cmd_meas(int argc, char **argv)
         spm_harm_t r;
         if (!spm_harmonics(&s, A(0), (int)A(1), &r)) {
             printf("%.12g %.12g %d\n", r.thd, r.thdn, r.nvalid);
-            for (int h = 1; h <= r.n; h++) printf("%d %.12g %.12g %d\n", h, r.f[h], r.p[h], r.valid[h]);
+            for (int h = 1; h <= r.n; h++) printf("%d %.12g %.12g %d %d\n", h, r.f[h], r.p[h], r.valid[h], r.found[h]);
         }
+    } else if (!strcmp(f, "fund")) {
+        spm_peak_t pk;
+        int k = spm_fundamental(&s, A(0), &pk);
+        printf("%d ", k);
+        if (k) pr_peak(&pk); else puts("");
+    } else if (!strcmp(f, "alias")) {                    /* f1 u fs f_top fa fb */
+        spm_peak_t pk[16];
+        int h[16], k = spm_aliases(&s, A(0), A(1), A(2), A(3), A(4), A(5), pk, h, 16);
+        for (int i = 0; i < k; i++) { printf("%d ", h[i]); pr_peak(&pk[i]); }
     } else if (!strcmp(f, "noise")) {
         spm_noise_t r;
         if (!spm_noise(&s, A(0), &r))
@@ -368,6 +381,43 @@ static int cmd_meas(int argc, char **argv)
             for (int i = 0; i < n; i++) printf("%.9g\n", out[i]);
     } else return 2;
     #undef A
+    return 0;
+}
+
+/* in pieces of 4000 bytes, as pdeep.c reads them */
+static int cmd_deep(int argc, char **argv)
+{
+    if (argc < 12) return 2;
+    int seg = atoi(argv[2]), n = atoi(argv[3]), m = atoi(argv[8]), d2 = atoi(argv[9]);
+    uint32_t step = (uint32_t)atoi(argv[10]);
+    size_t len;
+    uint8_t *x = slurp(argv[11], &len);
+    static int16_t tab[2 * DDC_TAB];
+    spd_mix_table(tab);
+    int max = (int)(len / (size_t)(m * d2)) + 1, k = 0;
+    int32_t *iq = malloc((size_t)max * 8);
+    ddc_t d;
+    ddc_start(&d, tab, step, m, d2);
+    for (size_t i = 0; i < len; i += 4000) k += ddc_run(&d, x + i, len - i > 4000 ? 4000 : (int)(len - i), iq + 2 * k, max - k);
+    spd_t s;
+    if (spd_init_complex(&s, n, seg, win_type(argv[4]), 0)) return 3;
+    spd_cfg_t c = { .fs = atof(argv[5]), .vpc = atof(argv[6]), .dc = atoi(argv[7]), .max_seg = 1 };
+    float *P = malloc((size_t)n * sizeof *P);
+    spd_info_t inf;
+    if (!spd_iq(&s, &c, iq, k, m, d2, step, tab, P, &inf)) return 4;
+    print_info(&inf);
+    for (int i = 0; i < inf.bins; i++) printf("%.9g\n", P[i]);
+    return 0;
+}
+
+static int cmd_plan(int argc, char **argv)
+{
+    if (argc < 10) return 2;
+    spd_want_t w = { .f_lo = atof(argv[2]), .f_hi = atof(argv[3]), .t = atof(argv[4]), .nch = atoi(argv[5]), .nread = atoi(argv[6]),
+                     .depth = atoi(argv[7]), .tdiv = atof(argv[8]), .fixed = atoi(argv[9]) };
+    spd_rec_t r;
+    if (spd_plan_record(&w, &r)) { puts("none"); return 0; }
+    printf("%d %.9g %.9g %d %d %d %u %d %.9g\n", r.depth, r.tdiv, r.fs, r.n, r.m, r.d2, r.step, r.seg, r.t);
     return 0;
 }
 
@@ -414,6 +464,8 @@ int main(int argc, char **argv)
     if (!strcmp(c, "zspan")) return cmd_zspan(argc, argv);
     if (!strcmp(c, "counter")) return cmd_counter(argc, argv);
     if (!strcmp(c, "meas")) return cmd_meas(argc, argv);
+    if (!strcmp(c, "deep")) return cmd_deep(argc, argv);
+    if (!strcmp(c, "plan")) return cmd_plan(argc, argv);
     if (!strcmp(c, "classify")) return cmd_classify(argc, argv);
     return 2;
 }

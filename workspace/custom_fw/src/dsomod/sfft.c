@@ -482,6 +482,25 @@ void sw_free(swin_t *W)
 /* ---------------------------------------------------------------- detectors */
 const char *const SD_NAMES[SD_N] = { "sample", "pos", "neg", "normal", "rms", "avg", "log" };
 
+void sfft_curve(const float *p, int nbins, double k0, double k1, int npts, float *out)
+{
+    double per = (k1 - k0) / npts;
+    int was = -2;
+    float la = 0, ld = 0;
+    for (int c = 0; c < npts; c++) {
+        double k = k0 + (c + 0.5) * per;
+        int i = (int)floor(k);
+        if (i < -1 || i > nbins - 1) { out[c] = 0; continue; }           /* outside what was measured */
+        if (i < 0 || i >= nbins - 1) { out[c] = p[i < 0 ? 0 : nbins - 1]; continue; }
+        if (i != was) {
+            la = logf(p[i] > 1e-30f ? p[i] : 1e-30f);
+            ld = logf(p[i + 1] > 1e-30f ? p[i + 1] : 1e-30f) - la;
+            was = i;
+        }
+        out[c] = expf(la + ld * (float)(k - i));
+    }
+}
+
 void sfft_detect(const float *p, int nbins, double k0, double k1, int npts, int det, float *out)
 {
     double per = (k1 - k0) / npts;
@@ -489,6 +508,7 @@ void sfft_detect(const float *p, int nbins, double k0, double k1, int npts, int 
         double a = k0 + c * per, b = a + per;
         if (per <= 1.0) {                                /* fewer bins than points */
             int kc = (int)floor((a + b) / 2 + 0.5);
+            if (kc < -1 || kc > nbins) { out[c] = 0; continue; }     /* outside what was measured */
             if (kc < 0) kc = 0;
             if (kc >= nbins) kc = nbins - 1;
             out[c] = p[kc];

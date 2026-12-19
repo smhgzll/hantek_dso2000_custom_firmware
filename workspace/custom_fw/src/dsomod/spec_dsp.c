@@ -1,6 +1,7 @@
 /* spec_dsp.c - spectra from samples (spec_dsp.h). Pure C; tests/spectrum
  * checks it against NumPy and SciPy on a PC. */
 #include "spec_dsp.h"
+#include "ddc.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -282,4 +283,149 @@ double spd_counter(const int16_t *x, int n, double fs, double f, double *unc)
     if (unc) *unc = s_hz > floor_hz ? s_hz : floor_hz;
     sw_free(&w);
     return fr * fs;
+}
+
+/* ---------------------------------------------------------------- long records */
+void spd_mix_table(int16_t *tab)
+{
+    for (int i = 0; i < DDC_TAB; i++) {
+        double a = 2 * M_PI * i / DDC_TAB;
+        tab[2 * i] = (int16_t)lrint(16384 * cos(a));
+        tab[2 * i + 1] = (int16_t)lrint(16384 * sin(a));
+    }
+}
+
+/* an offset at the input is a tone at -step: its phase goes on by step times
+ * the decimation from pair to pair, a whole number of table entries */
+static void iq_offset(int32_t *z, int cnt, uint32_t by, const int16_t *tab)
+{
+    int64_t si = 0, sq = 0;
+    uint32_t k = 0;
+    for (int i = 0; i < cnt; i++, k = (k + by) & (DDC_TAB - 1)) {
+        int64_t co = tab[2 * k], sn = tab[2 * k + 1], a = z[2 * i], b = z[2 * i + 1];
+        si += (a * co - b * sn) >> 14;                   /* times e^(+j k) */
+        sq += (a * sn + b * co) >> 14;
+    }
+    si /= cnt; sq /= cnt;
+    k = 0;
+    for (int i = 0; i < cnt; i++, k = (k + by) & (DDC_TAB - 1)) {
+        int64_t co = tab[2 * k], sn = tab[2 * k + 1];
+        z[2 * i] -= (int32_t)((si * co + sq * sn) >> 14);
+        z[2 * i + 1] -= (int32_t)((sq * co - si * sn) >> 14);
+    }
+}
+
+int spd_iq(spd_t *s, const spd_cfg_t *c, const int32_t *iq, int cnt, int m, int d2, uint32_t step,
+           const int16_t *tab, float *P, spd_info_t *info)
+{
+    int n = s->n, seg = s->seg, D = m * d2;
+    if (!s->cplx || cnt - DDC_SETTLE < seg || D < 1) return 0;
+    int32_t *z = s->work;
+    memcpy(z, iq + 2 * DDC_SETTLE, (size_t)seg * 2 * sizeof *z);
+    memset(z + 2 * seg, 0, (size_t)(n - seg) * 2 * sizeof *z);
+    /* only where 0 Hz is in the band */
+    if (c->dc && (uint64_t)step * 2 * (uint32_t)D < DDC_TAB) iq_offset(z, seg, step * (uint32_t)D & (DDC_TAB - 1), tab);
+    for (int j = 0; j < seg; j++) {
+        int64_t w = s->wpad[j];
+        z[2 * j] = (int32_t)(z[2 * j] * w >> 15);
+        z[2 * j + 1] = (int32_t)(z[2 * j + 1] * w >> 15);
+    }
+    int e = normalize(z, 2 * n);
+    sfft_cfft_full(&s->fft, z, &e);
+    double fs_out = c->fs / D, g = 16384.0 * ldexp((double)D * D * D, -ddc_shift(m, d2));
+    /* a sine of A samples is A / 2 in the band */
+    double base = 2.0 * c->vpc * c->vpc / (s->s1 * s->s1) / (g * g), sc = ldexp(base, 2 * e);
+    for (int k = 0; k < n; k++) {
+        int b = (k + n / 2) & (n - 1);                   /* the lowest frequency first */
+        int64_t r = z[2 * b], i = z[2 * b + 1];
+        double x = M_PI * ((double)k / n - 0.5), h = 1;  /* the three CICs' loss at that place */
+        if (D > 1 && x != 0) {
+            h = sin(x) / (D * sin(x / D));
+            if (h < 0.7) h = 0.7;                        /* (the outer part is never shown) */
+        }
+        h *= h * h;
+        P[k] = (float)((double)(uint64_t)(r * r + i * i) * sc / (h * h));
+    }
+    if (info) {
+        fill_info(s, c, fs_out, 1, info);
+        info->clipped = 0;
+        info->bins = n;
+        info->f0 = step * c->fs / DDC_TAB - fs_out / 2;
+    }
+    return 1;
+}
+
+double spd_rate(int depth, double tdiv, int nch)
+{
+    double max = depth > 40000 ? 250e6 : 1e9;
+    if (nch > 1) max /= 2;
+    double fs = depth / (16 * tdiv);
+    if (fs >= max * 0.999) return max;
+    return 250e6 / lrint(250e6 / fs);
+}
+
+/* what a depth and a time base give for the range; 0: the rate is under over
+ * times its top (the highest rate there is always does) */
+static int record_of(const spd_want_t *w, int depth, double tdiv, double over, spd_rec_t *r)
+{
+    double fs = spd_rate(depth, tdiv, w->nch), rec = depth / fs, t = w->t < rec ? w->t : rec;
+    if (fs < over * w->f_hi && fs < 0.99e9 / (w->nch > 1 ? 2 : 1)) return 0;
+    r->depth = depth; r->tdiv = tdiv; r->fs = fs;
+    /* as many pairs as hold the band with room to spare (ddc.h) */
+    double span = w->f_hi - w->f_lo, use = t * fs < depth - 8 ? t * fs : depth - 8;
+    int pairs = 8192, D = (int)(use / (pairs + DDC_SETTLE));
+    if (D > 1 && span * DDC_OVER > fs / D) {
+        int most = (int)(fs / (span * DDC_OVER));
+        pairs = 16384;
+        D = (int)(use / (pairs + DDC_SETTLE));
+        if (D > most) D = most;
+    }
+    D = D > 1 ? ddc_split(D, &r->m, &r->d2) : 1;
+    if (D < 2) {                                         /* the samples themselves */
+        r->m = r->d2 = 1;
+        r->step = 0;
+        r->n = depth < 16384 ? depth & ~7 : 16384;
+        r->seg = t * fs < r->n ? (int)(t * fs) : r->n;
+        r->t = r->seg / fs;
+        return 1;
+    }
+    r->n = (pairs + DDC_SETTLE) * D + 8;                 /* (pdeep.c reads whole words) */
+    r->step = (uint32_t)lrint((w->f_lo + w->f_hi) / 2 / fs * DDC_TAB);
+    r->seg = pairs;
+    r->t = pairs * (double)D / fs;
+    return 1;
+}
+
+int spd_plan_record(const spd_want_t *w, spd_rec_t *r)
+{
+    static const int DEPTH[] = { 40000, 400000, 4000000 };
+    static const double STEP[] = { 5, 2, 1 };
+    const double cheap = 530000;                         /* samples read in about a tenth of a second */
+    spd_rec_t now, best, x;
+    int have = w->depth > 0 && w->tdiv > 0 && w->tdiv < 0.09 && record_of(w, w->depth, w->tdiv, w->fixed ? 0 : 1.999, &now), any = 0;
+    if (w->fixed) {
+        if (have) *r = now;
+        return have ? 0 : -1;
+    }
+    for (int d = 0; d < 3; d++) {
+        double last = 0;
+        for (int e = -2; e >= -9; e--)
+            for (int i = 0; i < 3; i++) {
+                double td = STEP[i] * pow(10, e);
+                if (td > 0.06 || !record_of(w, DEPTH[d], td, 2.05, &x) || x.fs == last) continue;
+                last = x.fs;                             /* (faster time bases repeat the highest rate) */
+                double c = (double)x.n * w->nread, b = any ? (double)best.n * w->nread : 0;
+                int better = !any || x.t > 1.15 * best.t ||
+                             (x.t > 0.87 * best.t && (b > cheap ? c < 0.9 * b : c <= cheap && x.fs > 1.1 * best.fs));
+                if (better) best = x;
+                any = 1;
+            }
+    }
+    if (!any && !have) return -1;
+    /* a change of the scope's settings costs half a second: only for a reason
+     * (a much lower rate is one: what lies above half of it folds down into
+     * the view) */
+    if (have && (!any || (now.t > 0.6 * best.t && (double)now.n * w->nread <= 4 * cheap && now.fs >= 0.45 * best.fs))) best = now;
+    *r = best;
+    return 0;
 }

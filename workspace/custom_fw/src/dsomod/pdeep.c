@@ -1,0 +1,237 @@
+/* pdeep.c - nograb.so: records for the spectrum analyzer straight from the
+ * FPGA's memory (phoenix 20250418 only; docs/SPECTRUM_ARCHITECTURE.md, "Zoom").
+ *
+ * While the scope runs phoenix reads at most 4000 samples of a capture, and
+ * with more than that on the screen a compressed picture of them. A spectrum
+ * made of so few samples shows no more when one looks closer. The whole
+ * capture, up to four million samples, is in the FPGA until the next one is
+ * started. This reads as much of it as the analyzer asks for (spec_shm.h,
+ * spec_dreq_t) and leaves there either the samples or, for a narrow span, the
+ * band around its middle: mixed down and decimated on the way (ddc.h), so the
+ * job gets 16384 pairs at most and no process ever holds the record.
+ *
+ * Where: phoenix's acquisition thread calls acq_build_display_frame (0x5d03c)
+ * once a round, from one place (0x5d750). That call goes through record()
+ * here. It is the thread that also starts captures and talks to the FPGA, so
+ * nothing changes the memory while it is read; a capture that is complete
+ * (R 0x0d bit 1) and was not read yet for the present request is read then,
+ * also the one a stopped scope holds. The other threads go on: each transfer
+ * takes phoenix's SPI lock for itself.
+ *
+ * What the capture was made with (depth, rate, channels, V/div) is noted when
+ * it is started (pla.c sees W 0x7f go out).
+ *
+ * The functions called and the place of the call are compared first (FNV-1a).
+ */
+#define _GNU_SOURCE
+#include <stdint.h>
+#include <time.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include "spec_shm.h"
+#include "ddc.h"
+
+#define HIDDEN __attribute__((visibility("hidden")))
+void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
+void phook_report_at(const char *name, const char *state, const char *pre, uint32_t at, const char *post) HIDDEN;
+int pla_call_hook(uint32_t site, uint32_t page, void *to) HIDDEN;      /* pla.c */
+uint32_t pla_arms(void) HIDDEN;
+int64_t pla_armed_us(void) HIDDEN;
+int64_t pla_timebase(void) HIDDEN;
+int64_t ptrig_vdiv(int ch) HIDDEN;                                     /* ptrig.c */
+spec_shm_t *pspec_hold(void) HIDDEN;                                   /* pspec.c */
+void pspec_drop(void) HIDDEN;
+
+#define SITE      0x5d750u              /* acq_thread_main: bl acq_build_display_frame */
+#define SITE_BL   0xebfffe39u
+#define BUILD     0x5d03cu              /* void *acq_build_display_frame(void) */
+#define VENEER    0xe000u               /* a page under phoenix for the jump, as pla.c's */
+#define BULK      0xbf238u              /* int fpga_bulk_read(0, address, buffer, bytes, kind, 0): data at buffer + 16 */
+#define READ16    0xbf3f0u              /* int (int reg, uint16_t *) */
+#define READ32    0xbf43cu              /* int (int reg, uint32_t *) */
+#define COUNT     0xbfa10u              /* uint64_t (int ch): the counter */
+#define REGS      0x9bffacu             /* uint16_t[]: each W register as written last */
+#define DEPTH     0x9b96f8u             /* int: the record's length, points */
+#define RUNNING   0x98d164u             /* u8 */
+#define SPECIAL   0x98dd58u             /* int: Auto Set, calibration, tests */
+#define GATE_HZ   125e6                 /* W 0x24 counts the FPGA's clock */
+#define SMALL     0x14000u              /* bytes of the memory for up to 40K points */
+#define DEEP      0x800000u             /* and of the long one */
+#define GUARD     16                    /* samples at the end that are left alone */
+#define PIECE     4000                  /* bytes a transfer, as phoenix does */
+
+#define U8(a)  (*(const volatile uint8_t *)(uintptr_t)(a))
+#define I32(a) (*(const volatile int32_t *)(uintptr_t)(a))
+
+static int g_on;
+/* the captures started last: what with */
+static struct arm { uint32_t no; int ok, deep, nch, chans, depth; double fs; int64_t tb, vdiv[2], us; } g_arm[2];
+static volatile unsigned g_armed;
+
+static int64_t now_us(void)
+{
+    struct timespec t;
+    if (syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &t)) return 0;
+    return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+
+/* from pla.c, just after phoenix started a capture (its SPI lock held) */
+HIDDEN void pdeep_armed(uint32_t arms);
+void pdeep_armed(uint32_t arms)
+{
+    if (!g_on) return;
+    const volatile uint16_t *r = (const volatile uint16_t *)(uintptr_t)REGS;
+    struct arm *a = &g_arm[(g_armed + 1) & 1];
+    uint32_t w0 = r[0], div = r[2] | (uint32_t)r[3] << 16;
+    a->no = arms;
+    a->deep = w0 >> 8 & 1;
+    a->chans = w0 >> 2 & 3;
+    a->nch = a->chans == 3 ? 2 : 1;
+    a->fs = div ? 250e6 / div : 125e6 * (8 >> (w0 & 3)) / a->nch;
+    a->depth = I32(DEPTH);
+    a->tb = pla_timebase();
+    for (int c = 0; c < 2; c++) a->vdiv[c] = ptrig_vdiv(c);
+    a->us = now_us();
+    /* not scan or roll: those go round in the small memory without an end */
+    a->ok = a->chans && !(r[0x2c] >> 1 & 3) && a->depth > 0 && a->depth <= 8000000;
+    __sync_synchronize();
+    g_armed++;
+}
+
+/* n samples of channel c, the newest n of the capture that ended at address
+ * end; 0 = done, -1 = nobody wants them any more, or the next capture began
+ * meanwhile (a key or a command in another thread of phoenix starts one) */
+static uint8_t g_rx[PIECE + 16] __attribute__((aligned(4)));
+static ddc_t g_ddc;
+
+static int channel(spec_shm_t *s, spec_deep_t *d, const struct arm *a, int c, uint32_t end, uint32_t want)
+{
+    uint32_t ring = a->deep ? DEEP : SMALL, bps = (uint32_t)a->nch, n = (uint32_t)d->n;
+    uint32_t at = (end + ring - (n + GUARD) * bps) % ring & ~7u, i = 0, raw0 = n - (uint32_t)d->nraw, add = a->nch == 2 ? (uint32_t)c : 0;
+    int lo = 255, hi = 0, clip = 0, k = 0, st = n > 600000 ? 4 : 1;
+    if (d->m > 1) ddc_start(&g_ddc, s->mix, d->step, d->m, d->d2);
+    while (i < n) {
+        uint32_t m = n - i;
+        if (m > PIECE) m = PIECE;
+        if (m > (ring - at) / bps) m = (ring - at) / bps;
+        if (s->dreq.seq != want || !s->on || pla_arms() != a->no) return -1;
+        ((int (*)(int, uint32_t, void *, int, int, int))BULK)(0, at + add, g_rx, (int)m, a->deep, 0);
+        const uint8_t *x = g_rx + 16;
+        for (uint32_t j = 0; j < m; j += (uint32_t)st) {
+            int v = x[j];
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+            if (v == 0 || v == 255) clip++;
+        }
+        if (i + m > raw0) {
+            int16_t *o = d->raw[c];
+            uint32_t j = i < raw0 ? raw0 - i : 0;
+            for (o += i + j - raw0; j < m; j++) *o++ = (int16_t)(x[j] - 128);
+        }
+        if (d->m > 1) k += ddc_run(&g_ddc, x, (int)m, d->iq[c] + 2 * k, SPEC_IQ - k);
+        i += m;
+        at += m * bps;
+        if (at >= ring) at -= ring;
+    }
+    d->lo[c] = lo - 128; d->hi[c] = hi - 128; d->clipped[c] = clip * st;
+    d->niq = k;
+    return pla_arms() != a->no ? -1 : 0;
+}
+
+static void record(spec_shm_t *s)
+{
+    static uint32_t last_arm, last_req;
+    struct arm a = g_arm[g_armed & 1];
+    spec_dreq_t q = s->dreq;
+    __sync_synchronize();
+    if (!q.seq || (q.seq & 1) || s->dreq.seq != q.seq || s->deep_w != s->deep_r) return;
+    if (!a.ok || a.no != pla_arms() || (a.no == last_arm && q.seq == last_req) || I32(SPECIAL)) return;
+    int chans = q.chans & a.chans;
+    if (!chans) return;
+    uint16_t r = 0;
+    ((int (*)(int, uint16_t *))READ16)(0x0d, &r);
+    if (!(r & 2)) return;
+    int64_t t0 = now_us();
+    uint32_t end = 0;
+    if (a.deep) { ((int (*)(int, uint32_t *))READ32)(0x1c, &end); end &= DEEP - 1; }
+    else { uint16_t e = 0; ((int (*)(int, uint16_t *))READ16)(0x0e, &e); end = (uint32_t)e << 3; if (end >= SMALL) end -= SMALL; }
+    spec_deep_t *d = &s->deep[s->deep_w & 1];
+    d->seq |= 1;
+    __sync_synchronize();
+    int band = q.m > 1 && q.m <= DDC_MAXM && q.d2 >= 1 && q.d2 <= DDC_MAXD2 && q.fs > 0 && a.fs > q.fs * 0.999 && a.fs < q.fs * 1.001;
+    d->m = band ? q.m : 1;
+    d->d2 = band ? q.d2 : 1;
+    d->step = band ? q.step : 0;
+    int n = q.n;
+    if (n > a.depth) n = a.depth;
+    if (!band && n > SPEC_MAXPTS) n = SPEC_MAXPTS;
+    if (n < 64) n = 64;
+    n &= ~7;
+    d->n = n;
+    d->nraw = band && n > 8192 ? 8192 : n;
+    d->niq = 0;
+    for (int c = 0; c < 2; c++) {
+        d->lo[c] = d->hi[c] = d->clipped[c] = 0;
+        if ((chans >> c & 1) && channel(s, d, &a, c, end, q.seq)) return;      /* (seq stays odd: nothing in it) */
+    }
+    uint32_t gate = ((const volatile uint16_t *)(uintptr_t)REGS)[0x24] | (uint32_t)((const volatile uint16_t *)(uintptr_t)REGS)[0x25] << 16;
+    for (int c = 0; c < 2; c++) {
+        double f = gate && (a.chans >> c & 1) ? (double)((uint64_t (*)(int))COUNT)(c) * (GATE_HZ / gate) : 0;
+        d->cnt[c] = f > 0 && f < 1e9 ? (uint32_t)(f + 0.5) : 0;
+        d->vdiv[c] = a.vdiv[c];
+    }
+    d->id = q.seq; d->arms = a.no; d->chans = chans;
+    d->depth = a.depth;
+    d->running = U8(RUNNING) != 0;
+    d->fs = a.fs; d->tb_ps = a.tb; d->armed_us = a.us;
+    d->t_us = now_us();
+    d->read_us = (int32_t)(d->t_us - t0);
+    __sync_synchronize();
+    d->seq++;
+    last_arm = a.no; last_req = q.seq;
+    __sync_synchronize();
+    s->deep_w++;
+}
+
+static void *build(void) __attribute__((used, noinline));
+static void *build(void)
+{
+    spec_shm_t *s = pspec_hold();
+    if (s) {
+        s->deep_ok = 1;
+        record(s);
+    }
+    pspec_drop();
+    return ((void *(*)(void))BUILD)();
+}
+
+static uint32_t fnv1a(uint32_t at, uint32_t n)
+{
+    const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)at;
+    uint32_t h = 0x811c9dc5u;
+    for (uint32_t i = 0; i < n; i++) h = (h ^ p[i]) * 0x01000193u;
+    return h;
+}
+
+/* from phook.c's background hook, once (phoenix 20250418, not in safe mode) */
+HIDDEN void pdeep_start(void);
+void pdeep_start(void)
+{
+    static int started;
+    if (started) return;
+    started = 1;
+    static const struct { uint32_t at, n, fnv; } FN[] = {
+        { 0x5d738u, 56, 0x20a3ef76 }, { BULK, 156, 0xbb305d99 }, { READ16, 76, 0x29bba7bf }, { READ32, 104, 0x61088396 }, { COUNT, 156, 0x5b70f84b },
+    };
+    for (unsigned i = 0; i < sizeof FN / sizeof FN[0]; i++)
+        if (fnv1a(FN[i].at, FN[i].n) != FN[i].fnv) {
+            phook_report_at("deep", "stock", "the code at ", FN[i].at, " differs: the spectrum takes phoenix's samples");
+            return;
+        }
+    if (pla_call_hook(SITE, VENEER, (void *)build)) {
+        phook_report("deep", "stock", "no page for the jump: the spectrum takes phoenix's samples");
+        return;
+    }
+    g_on = 1;
+    phook_report("deep", "on", "whole records from the FPGA for the spectrum");
+}

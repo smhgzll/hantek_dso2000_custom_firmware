@@ -241,15 +241,91 @@ static double tone(const spm_t *s, double c, int search, int *kpk)
 /* the first bin above the DC lobe */
 static double dc_edge(const spm_t *s)
 {
-    double e = s->f0 == 0 ? (s->lobe + 0.5) * s->df : s->fmin;
+    double e = s->f0 <= 0 ? (s->lobe + 0.5) * s->df : s->fmin;   /* (below 0: a band around 0 Hz) */
     return e > s->fmin ? e : s->fmin;
+}
+
+/* ---------------------------------------------------------------- the fundamental */
+#define FUN_MAX 32
+
+/* how far from h times the fundamental a peak may be and still be its
+ * harmonic: what reading a peak's place can be off, and h times what the
+ * fundamental can be (known to unc bins) */
+static double near_h(double df, double h, double unc) { return df * (0.7 + 3.5 * h * unc); }
+
+/* how well f (peak i) explains the peaks pk[0..n), sorted by frequency: each
+ * counts with its dB over the threshold, for f when it sits on a multiple,
+ * against it when not. Multiples that should be there and are not count
+ * against it as well: a spur at f / 2 explains everything f does, and misses
+ * every odd one. The frequency is followed up from peak to peak (least
+ * squares over the multiples), so the tenth is looked for within a bin too. */
+static double explain(const spm_t *s, const spm_peak_t *pk, const double *w, int n, int i, double *f1, int *cnt)
+{
+    double f = pk[i].f, shh = 1, shf = f, sum = w[i];
+    int got = 1, top = 1;
+    unsigned char has[65] = { 0 };
+    for (int j = 0; j < n; j++) {
+        if (j == i) continue;
+        double r = pk[j].f / f, h = floor(r + 0.5), tol = near_h(s->df, h, 0.1 / sqrt(shh));
+        if (tol > 0.15 * f) tol = 0.15 * f;              /* a few bins apart only: less than that tells nothing */
+        int on = h >= 2 && fabs(pk[j].f - h * f) <= tol;
+        if (!on) { sum -= w[j]; continue; }
+        sum += w[j];
+        got++;
+        if (h <= 64) has[(int)h] = 1;
+        if (h > top) top = h > 64 ? 64 : (int)h;
+        shh += h * h; shf += h * pk[j].f;
+        f = shf / shh;
+    }
+    int miss = 0;
+    for (int h = 2; h < top; h++) miss += !has[h];
+    if (miss > 12) miss = 12;
+    *f1 = fabs(f - pk[i].f) < 0.5 * s->df ? f : pk[i].f;
+    *cnt = got;
+    return sum - 6.0 * miss;
+}
+
+static int cmp_pkf(const void *a, const void *b)
+{
+    double x = ((const spm_peak_t *)a)->f, y = ((const spm_peak_t *)b)->f;
+    return x < y ? -1 : x > y;
+}
+
+int spm_fundamental(const spm_t *s, double hint, spm_peak_t *f1)
+{
+    double lo = dc_edge(s);
+    spm_peak_t top, pk[FUN_MAX];
+    double w[FUN_MAX];
+    if (spm_extreme(s, lo, s->fmax, 1, &top)) return 0;
+    double fl = spm_floor(s, lo, s->fmax);
+    if (!(top.p > 20 * fl)) return 0;
+    /* peaks 13 dB over the noise, and not more than 60 dB below the highest */
+    double th = 20 * fl > top.p * 1e-6 ? 20 * fl : top.p * 1e-6;
+    int n = spm_peaks(s, lo, s->fmax, th, 6, pk, FUN_MAX);
+    if (!n) return 0;
+    qsort(pk, (size_t)n, sizeof *pk, cmp_pkf);
+    for (int i = 0; i < n; i++) w[i] = db(pk[i].p / th) + 1;
+    double best = -1e30, fb = 0, f;
+    int ib = -1, nb = 0, c;
+    for (int i = 0; i < n; i++) {
+        if (pk[i].p < top.p * 1e-4) continue;            /* 40 dB below the highest: no fundamental of it */
+        double v = explain(s, pk, w, n, i, &f, &c);
+        /* the same frequency from elsewhere; a signal that crosses its level
+         * twice a period gives the counter two */
+        if (hint > 0 && fabs(f - hint) < 0.01 * hint + s->df) v += 12;
+        if (v > best || (v == best && pk[i].p > pk[ib].p)) { best = v; ib = i; fb = f; nb = c; }
+    }
+    if (ib < 0) return 0;
+    *f1 = pk[ib];
+    f1->f = fb;
+    return nb;
 }
 
 static int find_f1(const spm_t *s, double f1, double *out)
 {
     if (f1 > 0) { *out = f1; return 0; }
     spm_peak_t pk;
-    if (spm_extreme(s, dc_edge(s), s->fmax, 1, &pk)) return -1;
+    if (!spm_fundamental(s, 0, &pk) && spm_extreme(s, dc_edge(s), s->fmax, 1, &pk)) return -1;
     *out = pk.f;
     return 0;
 }
@@ -267,21 +343,85 @@ int spm_harmonics(const spm_t *s, double f1, int nh, spm_harm_t *r)
     spm_peak_at(s, k1, &pk);
     f1 = pk.f;
     r->n = nh;
-    double hsum = 0;
+    double hsum = 0, fl = spm_floor(s, dc_edge(s), s->fmax), shh = 1, shf = f1;
+    /* a harmonic has a peak of its own: 10 dB over the noise, where the ones
+     * below it say (the frequency gets better with each) */
     for (int h = 1; h <= nh; h++) {
-        double fh = h * f1;
+        double fh = h * (shf / shh);
         r->f[h] = fh;
         if (fh + (s->lobe + 0.5) * s->df > s->fmax) { r->valid[h] = 0; r->p[h] = -1; continue; }
-        int kh;
+        int kh = k1;
         r->p[h] = h == 1 ? p1 : tone(s, spm_bin(s, fh), s->lobe, &kh);
         r->valid[h] = r->p[h] >= 0;
         if (h > 1 && r->valid[h]) { hsum += r->p[h]; r->nvalid++; }
+        r->found[h] = h == 1;
+        if (h > 1 && r->valid[h] && s->p[kh] > 10 * fl && kh > 0 && kh < s->nbins - 1 && s->p[kh] >= s->p[kh - 1] && s->p[kh] >= s->p[kh + 1]) {
+            spm_peak_at(s, kh, &pk);
+            if (fabs(pk.f - fh) <= near_h(s->df, h, 0.1 / sqrt(shh))) {
+                r->found[h] = 1;
+                r->f[h] = pk.f;
+                shh += (double)h * h; shf += h * pk.f;
+            }
+        }
+        r->nfound += r->found[h];
     }
     r->p[1] = p1; r->valid[1] = 1;
     r->thd = hsum / p1;
     double tot = spm_band_power(s, dc_edge(s), s->fmax);
     r->thdn = (tot - p1) / p1;
     return 0;
+}
+
+int spm_multiples(const spm_t *s, double f1, double u, double fa, double fb, int hmax, spm_peak_t *pk, int *h, int max)
+{
+    double lo = dc_edge(s);
+    if (!(f1 > 0)) return 0;
+    if (fa > lo) lo = fa;
+    if (fb > s->fmax) fb = s->fmax;
+    double fl = spm_floor(s, lo, fb);
+    /* each one found says the frequency better: least squares over them, the
+     * first with the weight its uncertainty gives it */
+    double sh = u > 0 ? pow(0.1 * s->df / u, 2) : 1e6, sf = sh * f1;
+    int n = 0;
+    for (int k = (int)ceil(lo / f1 - 1e-9); k <= hmax && k * f1 <= fb && n < max; k++) {
+        if (k < 1) continue;
+        double tol = near_h(s->df, k, 0.1 / sqrt(sh));
+        f1 = sf / sh;
+        if (tol > 0.3 * f1) break;                       /* no longer told apart */
+        int b = local_max(s, spm_bin(s, k * f1), (int)ceil(tol / s->df));
+        if (b < 1 || b >= s->nbins - 1 || !(s->p[b] > 10 * fl) || s->p[b] < s->p[b - 1] || s->p[b] < s->p[b + 1]) continue;
+        spm_peak_at(s, b, &pk[n]);
+        if (fabs(pk[n].f - k * f1) > tol) continue;
+        sh += (double)k * k; sf += k * pk[n].f;
+        h[n++] = k;
+    }
+    return n;
+}
+
+int spm_aliases(const spm_t *s, double f1, double u, double fs, double f_top, double fa, double fb, spm_peak_t *pk, int *h, int max)
+{
+    double lo = dc_edge(s), sum = 0;
+    if (!(f1 > 0 && fs > 0)) return 0;
+    if (fa > lo) lo = fa;
+    if (fb > s->fmax) fb = s->fmax;
+    double fl = spm_floor(s, lo, fb);
+    int n = 0;
+    for (int pass = 0; pass < 2; pass++)
+        for (int k = (int)floor(fs / 2 / f1) + 1; k <= 400 && k * f1 <= f_top; k++) {
+            double f = fmod(k * f1, fs), tol = near_h(s->df, k, u / s->df);
+            if (f > fs / 2) f = fs - f;
+            if (f < lo || f > fb) continue;
+            if (!pass) { sum += 2 * tol; continue; }
+            int b = local_max(s, spm_bin(s, f), (int)ceil(tol / s->df));
+            /* not where a harmonic of its own is */
+            double near = fabs(f - f1 * floor(f / f1 + 0.5));
+            if (n >= max || sum > 0.25 * (fb - lo) || (near < 2 * tol && f > 0.5 * f1)) continue;
+            if (b < 1 || b >= s->nbins - 1 || !(s->p[b] > 10 * fl) || s->p[b] < s->p[b - 1] || s->p[b] < s->p[b + 1]) continue;
+            spm_peak_at(s, b, &pk[n]);
+            if (fabs(pk[n].f - f) > tol) continue;
+            h[n++] = k;
+        }
+    return n;
 }
 
 int spm_noise(const spm_t *s, double f_sig, spm_noise_t *r)

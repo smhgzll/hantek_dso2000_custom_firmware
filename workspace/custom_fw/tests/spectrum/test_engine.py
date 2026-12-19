@@ -213,6 +213,20 @@ def test_detectors():
           "detectors on a tone in noise: pos = the tone, neg <= rms <= pos")
 
 
+def test_curve():
+    rng = np.random.default_rng(31)
+    p = (rng.exponential(1e-6, 513) + 1e-12).astype(np.float32)
+    pp = put("p.f32", p, "<f4")
+    got = np.array([float(v) for v in run("detect", "curve", 1001, 99.95, 200.05, pp).split()])
+    k = 99.95 + (np.arange(1001) + 0.5) * 100.1 / 1001
+    ref = np.exp(np.interp(k, np.arange(513), np.log(p)))
+    on = np.abs(k - np.round(k)) < 1e-6
+    check(np.max(np.abs(got / ref - 1)) < 1e-4 and on.sum() > 90 and np.max(np.abs(got[on] / p[np.round(k[on]).astype(int)] - 1)) < 1e-4,
+          "the curve between few bins: straight in dB, through every bin")
+    got = np.array([float(v) for v in run("detect", "curve", 100, -10, 10, pp).split()])
+    check(not got[:40].any() and got[60:].all(), "and nothing outside the measured bins")
+
+
 def test_single_bins():
     rng = np.random.default_rng(13)
     n = 4096
@@ -517,6 +531,209 @@ def test_measurements():
           % (", ".join("%.1f" % v for v in r[:3]), inf["L"]))
 
 
+# ---------------------------------------------------------------- long records (ddc.h, pdeep.c)
+def deep(codes, seg, n, fs, vpc, m, d2, step, dc=1, win="bh4"):
+    px = put("x.u8", np.clip(np.round(codes), -128, 127) + 128, "u1")
+    out = run("deep", seg, n, win, fs, vpc, dc, m, d2, step, px).splitlines()
+    i = [float(v) for v in out[0].split()[1:]]
+    return np.array([float(v) for v in out[1:]]), dict(df=i[3], f0=i[4], enbw=i[5], rbw=i[6], fs=i[7])
+
+
+def test_deep():
+    rng = np.random.default_rng(20)
+    # level, frequency and noise for small and large factors, carrier anywhere
+    for fs, m, d2, fc, off in ((1e6, 2, 1, 200e3, 777.0), (250e6, 8, 1, 10e6, -12.3e3), (250e6, 7, 9, 60.1e6, 3e3),
+                               (125e6, 8, 32, 40e6, 1234.5)):
+        D = m * d2
+        n = (8192 + 3) * D + 8
+        step = round(fc / fs * 4096)
+        mid = step * fs / 4096
+        f = mid + off
+        t = np.arange(n) / fs
+        x = 50 * np.cos(2 * np.pi * f * t + 1) + rng.normal(0, 1.0, n)
+        P, i = deep(x, 8192, 16384, fs, 0.04, m, d2, step)
+        k = int(np.argmax(P))
+        want = (50 * 0.04) ** 2 / 2
+        check(abs(i["f0"] + k * i["df"] - f) <= i["df"] and abs(db(P[k] / want)) < 0.25,
+              "a long record / %d at %.4g MHz: a tone %.4g Hz off the middle at %.4g Hz, %.3f dB off"
+              % (D, fc / 1e6, off, i["f0"] + k * i["df"] - mid, db(P[k] / want)))
+        mask = np.zeros(len(P), bool)
+        mask[int(0.45 * len(P)):int(0.55 * len(P))] = True        # (all that is ever shown)
+        mask[max(0, k - 12):k + 13] = False
+        psd = np.mean(P[mask]) / (i["enbw"] * i["df"])
+        ref = (1 + 1 / 12) * 0.04 ** 2 / (fs / 2)
+        check(abs(db(psd / ref)) < 0.6, "  the noise density is right: %.3g V^2/Hz (%.3g)" % (psd, ref))
+    # the detail: two tones 400 Hz apart at 10 MHz, 4000 samples and a long record
+    fs = 250e6
+    D = 128
+    n = (8192 + 3) * D + 8
+    t = np.arange(n) / fs
+    x = 40 * np.cos(2 * np.pi * 10e6 * t) + 40 * np.cos(2 * np.pi * 10.0012e6 * t) + rng.normal(0, 0.7, n)
+    step = round(10e6 / fs * 4096)
+    P, i = deep(x, 8192, 16384, fs, 1, 8, 16, step)
+    fr = i["f0"] + np.arange(len(P)) * i["df"]
+    v = [P[np.argmin(abs(fr - f))] for f in (10e6, 10.0006e6, 10.0012e6)]
+    check(db(v[0] / v[1]) > 20 and db(v[2] / v[1]) > 20, "two tones 1.2 kHz apart at 10 MHz: %.0f dB between them (RBW %.0f Hz; "
+          "4000 samples: %.0f kHz)" % (db(v[0] / v[1]), i["rbw"], 2.0 * fs / 4000 / 1e3))
+    # what folds into the shown part (1 / 12 of the band) from everywhere else
+    for m, d2 in ((8, 1), (8, 16), (5, 7)):
+        D = m * d2
+        n = (4096 + 3) * D + 8
+        t = np.arange(n) / fs
+        worst = -300.0
+        for a in range(1, min(D, 6)):
+            f = 20e6 + a * fs / D + fs / D / 30
+            if f > fs / 2 - 1e5:
+                continue
+            st = round(20e6 / fs * 4096)
+            P, i = deep(100 * np.cos(2 * np.pi * f * t) + rng.normal(0, 0.6, n), 4096, 4096, fs, 1, m, d2, st)
+            c = len(P) // 2
+            q = len(P) // 24
+            worst = max(worst, db(np.max(P[c - q:c + q]) / 5000))
+        check(worst < -70, "what folds into the shown part of a record / %d: %.0f dBc" % (D, worst))
+    # an offset and a band that holds 0 Hz
+    fs = 1e6
+    n = (8192 + 3) * 64 + 8
+    t = np.arange(n) / fs
+    P, i = deep(30 + 20 * np.cos(2 * np.pi * 1000 * t) + rng.normal(0, 1, n), 8192, 16384, fs, 1, 8, 8, 2)
+    fr = i["f0"] + np.arange(len(P)) * i["df"]
+    dc, sig = P[np.argmin(abs(fr))], np.max(P[abs(fr - 1000) < 20])
+    check(abs(db(sig / 200)) < 0.3 and db(dc / sig) < -40, "a band around 0 Hz: the offset is %.0f dB under the 1 kHz tone" % db(dc / sig))
+
+
+def plan(flo, fhi, t, nch=1, nread=1, depth=4000000, tdiv=1e-3, fixed=0):
+    o = run("plan", flo, fhi, t, nch, nread, depth, tdiv, fixed).split()
+    if o[0] == "none":
+        return None
+    return dict(zip(("depth", "tdiv", "fs", "n", "m", "d2", "step", "seg", "t"), (float(v) for v in o)))
+
+
+def test_plan():
+    bad, seen = [], 0
+    for nch in (1, 2):
+        for fc in (2e3, 50e3, 1e6, 7.3e6, 10e6, 48e6, 100e6, 140e6):
+            for span in (1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8):
+                lo, hi = max(0, fc - span / 2), fc + span / 2
+                t = min(600 / span, 0.8)
+                for start in ((4000, 1e-6), (4000000, 1e-3), (40000, 5e-3)):
+                    r = plan(lo, hi, t, nch, 1, *start)
+                    seen += 1
+                    if r is None:
+                        if hi < 240e6 / nch:
+                            bad.append((nch, fc, span, "none"))
+                        continue
+                    D = r["m"] * r["d2"]
+                    if r["n"] > r["depth"] or r["fs"] < 2.05 * hi or r["n"] > 4e6 or D > 256:
+                        bad.append((nch, fc, span, r))
+                    if D > 1 and (hi - lo) * 12 > r["fs"] / D * 1.001:
+                        bad.append((nch, fc, span, "band", r))
+                    if D > 1 and (r["n"] - 8) / D < r["seg"] + 3:
+                        bad.append((nch, fc, span, "pairs", r))
+                    # the time asked for, or as much as any record of that rate holds
+                    most = min(t, 4e6 / (250e6 / nch)) if 2.05 * hi <= 250e6 / nch else min(t, 40000 / (1e9 / nch))
+                    if r["t"] < 0.5 * most and D < 256:
+                        bad.append((nch, fc, span, "short", r, most))
+                    # once there, it stays
+                    r2 = plan(lo, hi, t, nch, 1, int(r["depth"]), r["tdiv"])
+                    if (r2["depth"], r2["tdiv"]) != (r["depth"], r["tdiv"]):
+                        bad.append((nch, fc, span, "moves", r, r2))
+    for b in bad[:8]:
+        print("    ", b)
+    check(not bad, "the record for a range: %d cases hold the band, are long enough and stay put" % seen)
+    a, b = plan(0, 125e6, 600 / 125e6), plan(9.99e6, 10.01e6, 600 / 20e3)
+    check(a["m"] == 1 and b["t"] > 500 * a["t"], "a span of 125 MHz sees %.3g ms of the signal, one of 20 kHz %.3g ms (%d samples)"
+          % (a["t"] * 1e3, b["t"] * 1e3, b["n"]))
+
+
+# ---------------------------------------------------------------- the fundamental
+def test_fundamental():
+    rng = np.random.default_rng(21)
+    fs, n = 250e6, 8192
+    t = np.arange(n) / fs
+
+    def wave(f, amps, noise=0.6, extra=()):
+        x = rng.normal(0, noise, n)
+        for h, a in enumerate(amps, 1):
+            x += a * np.cos(2 * np.pi * f * h * t + rng.uniform(0, 6.28))
+        for fe, a in extra:
+            x += a * np.cos(2 * np.pi * fe * t + rng.uniform(0, 6.28))
+        return np.clip(np.round(x), -128, 127)
+
+    def fund(x, hint=0, lobe=9, pad=2):
+        P, info = spd(x, n * pad, n, "bh4", fs)
+        o = meas(P, info, "fund", hint, lobe=lobe, fmax=124e6).split()
+        return (int(o[0]), float(o[1]) if int(o[0]) else 0.0)
+
+    cases = {
+        "a sine": [50],
+        "the second harmonic 10 dB higher": [15, 48, 3],
+        "the third the highest": [12, 5, 60, 4, 20],
+        "a square wave": [60, 0, 20, 0, 12, 0, 8.6, 0, 6.7],
+        "narrow pulses": [10, 10, 9.8, 9.5, 9, 8.5, 8, 7.4, 6.8, 6, 5.5, 5],
+        "a triangle": [60, 0, 6.7, 0, 2.4],
+        "a rectified sine": [30, 6, 2.6, 1.4, 0.9],
+        "a weak fundamental (-30 dB)": [1.6, 50, 1.2, 10],
+    }
+    for name, amps in cases.items():
+        worst, wrong = 0.0, 0
+        for _ in range(24):
+            f = rng.uniform(1.5e6, 11e6)
+            k, got = fund(wave(f, amps))
+            worst = max(worst, abs(got - f))
+            wrong += abs(got - f) > 8e3
+        check(not wrong, "the fundamental of %s: 24 frequencies, at most %.0f Hz off (a bin is %.1f kHz)" % (name, worst, fs / n / 1e3))
+    # square waves and pulses all the way up, close together: a harmonic every 10 to 60 bins
+    wrong = []
+    for duty in (0.5, 0.3, 0.1):
+        for _ in range(24):
+            f = rng.uniform(0.7e6, 4e6)
+            x = np.where((f * t + rng.uniform()) % 1 < duty, 55.0, -55.0)[:4000] + rng.normal(0, 0.6, 4000)
+            P, info = spd(np.clip(np.round(x), -128, 127), 4096, 4000, "bh4", fs)
+            o = meas(P, info, "fund", 0, lobe=5, fmax=124e6).split()
+            if not int(o[0]) or abs(float(o[1]) - f) > 25e3:
+                wrong.append("%g: %.4g MHz for %.4g" % (duty, float(o[1]) / 1e6 if int(o[0]) else 0, f / 1e6))
+    check(not wrong, "rectangles with every harmonic up to 125 MHz, 4000 samples: 72 of them (%s)" % (", ".join(wrong[:4]) or "all right"))
+    ok = 0
+    for _ in range(24):
+        f = rng.uniform(3e6, 9e6)
+        ok += abs(fund(wave(f, [50, 20, 10, 6], extra=((f / 2, 0.3),)))[1] - f) < 8e3
+    check(ok == 24, "a spur at half the frequency does not take its place (%d of 24)" % ok)
+    ok = 0
+    for _ in range(24):
+        f = rng.uniform(3e6, 9e6)
+        ok += abs(fund(wave(f, [50, 20, 10], extra=((rng.uniform(20e6, 60e6), 3), (rng.uniform(60e6, 110e6), 2))))[1] - f) < 8e3
+    check(ok == 24, "nor do two others somewhere (%d of 24)" % ok)
+    # a generator's steps: 1 MHz out of 4.096 MHz samples, images at 4.096 k +- 1
+    n2, fs2 = 16384, 500e6
+    t2 = np.arange(n2) / fs2
+    x = 50 * np.sin(2 * np.pi * 1e6 * np.floor(t2 * 4.096e6) / 4.096e6) + rng.normal(0, 0.6, n2)
+    P, info = spd(np.clip(np.round(x), -128, 127), n2, n2, "bh4", fs2)
+    o = meas(P, info, "fund", 0, lobe=5, fmax=150e6).split()
+    check(int(o[0]) and abs(float(o[1]) - 1e6) < 5e3, "images close to its multiples do not move it: %.6g MHz of 1" % (float(o[1]) / 1e6))
+    # 125 MSa/s of a 7.3 MHz square wave: its harmonics above 62.5 MHz folded down, each recognised
+    fs3, n3, f = 125e6, 16384, 7.3e6
+    t3 = np.arange(n3) / fs3
+    x = sum(60 * 4 / np.pi / k * np.sin(2 * np.pi * k * f * t3 + 0.3 * k) / np.sqrt(1 + (k * f / 150e6) ** 4) for k in range(1, 40, 2))
+    P, info = spd(np.clip(np.round(x + rng.normal(0, 0.6, n3)), -128, 127), n3, n3, "bh4", fs3)
+    o = [l.split() for l in meas(P, info, "alias", f, 50, fs3, 300e6, 0, 62.5e6, lobe=5, fmax=62.5e6).splitlines()]
+    got = {int(l[0]): float(l[1]) for l in o}
+    want = {k: abs((k * f + fs3 / 2) % fs3 - fs3 / 2) for k in range(9, 42, 2)}
+    check(len(got) >= 12 and all(k in want and abs(v - want[k]) < 4e3 for k, v in got.items()),
+          "harmonics above half the rate found where they fold to: %s" % " ".join(map(str, got)))
+    f = 30e6
+    k, got = fund(wave(1e6, [], extra=((f, 60), (f - 1e6, 15), (f + 1e6, 15))))
+    check(abs(got - f) < 8e3, "a carrier with two sidebands: the carrier (%.4g MHz)" % (got / 1e6))
+    k, got = fund(np.clip(np.round(rng.normal(0, 8, n)), -128, 127))
+    check(k == 0, "noise alone: none")
+    # the harmonics, numbered and found or not
+    f = 4.7e6
+    P, info = spd(wave(f, [20, 50, 0, 12, 0, 0, 6, 0, 0, 3]), 2 * n, n, "bh4", fs)
+    H = rows("\n".join(meas(P, info, "harm", 0, 20, lobe=9, fmax=124e6).splitlines()[1:]))
+    got = [int(h[0]) for h in H if h[4]]
+    check(got == [1, 2, 4, 7, 10] and abs(db(H[1, 2] / H[0, 2]) - db(6.25)) < 0.3,
+          "its harmonics: %s (there are 1, 2, 4, 7, 10), H2 %+.1f dBc" % (got, db(H[1, 2] / H[0, 2])))
+
+
 def test_peak_interpolation():
     """a tone anywhere between two bins: its frequency and its level, with
     each window's own correction of the parabola"""
@@ -654,8 +871,9 @@ def test_fixtures():
 
 def main():
     build()
-    for t in (test_rfft, test_cfft, test_windows, test_levels, test_detectors, test_single_bins, test_ddc, test_welch,
+    for t in (test_rfft, test_cfft, test_windows, test_levels, test_detectors, test_curve, test_single_bins, test_ddc, test_welch,
               test_amplitude, test_zero_padding, test_zoom, test_stft, test_zerospan, test_counter, test_measurements,
+              test_deep, test_plan, test_fundamental,
               test_peak_interpolation, test_peak_short_record, test_alias, test_fixtures):
         try:
             t()

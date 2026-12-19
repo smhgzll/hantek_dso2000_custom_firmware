@@ -42,6 +42,7 @@ const char *const SPEC_SRC_NAMES[SRC_N] = { "live", "record", "file", "synthetic
 const char *const SPEC_EMI_NAMES[EMI_N] = { "off", "a", "b", "c" };
 const char *const SPEC_EL_NAMES[EL_N] = { "off", "classb", "classa", "file" };
 const char *const SPEC_PAL_NAMES[PAL_N] = { "rainbow", "warm", "cool", "thermal", "viridis", "gray", "theme" };
+const char *const SPEC_HL_NAMES[HL_N] = { "off", "numbers", "info" };
 const char *const SPEC_TGM_NAMES[TGM_N] = { "ratio", "ch2" };
 
 /* ------------------------------------------------------------- settings */
@@ -88,6 +89,8 @@ static const skey_t KEYS[] = {
     I("MKTABLE", mktable, 0, 1),
     I("MKTRACK", mk_track, 0, 1),
     I("AUTOACQ", autoacq, 0, 1),
+    I("DETAIL", detail, 0, 1),
+    N("HARM", harm, SPEC_HL_NAMES, HL_N),
     D("CHBW", chbw, 1, 1e9),
     D("ACSP", acsp, 1, 1e9),
     D("ACBW", acbw, 1, 1e9),
@@ -142,7 +145,7 @@ void spec_defaults(spec_set_t *s)
     s->trace[0] = TM_WRITE;
     s->chbw = 1e6; s->acsp = 1e6; s->acbw = 1e6; s->obwpct = 99; s->xdb = 3;
     s->thresh = -80; s->excursion = 6;
-    s->mkr = 1; s->autoacq = 1;
+    s->mkr = 1; s->autoacq = 1; s->detail = 1; s->harm = HL_INFO;
     for (int i = 0; i < SPEC_MARKERS; i++) { s->mk_ref[i] = 1; s->mk_trace[i] = 1; }
     s->d_pers_ms = 300; s->palette = PAL_RAINBOW; s->d_hi = 80; s->d_lo = 0; s->d_nl = 65;
     s->wf_rows = 1;

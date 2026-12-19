@@ -12,7 +12,11 @@
  *    finished one into the plot's frame, so it is part of phoenix's own
  *    frame and phoenix's menus stay on top;
  *  - keys: the front panel events pspec.c takes away from phoenix while the
- *    spectrum mode has them (knobs and a few keys), for the job.
+ *    spectrum mode has them (knobs and a few keys), for the job;
+ *  - records: samples read straight from the FPGA's memory, as many as the
+ *    job asks for, or a narrow band of them (pdeep.c, ddc.h): what phoenix
+ *    itself reads while it runs are 4000 samples at most, and fewer real
+ *    ones with a long memory.
  * Everything is a plain value or array: no pointers cross the processes.
  *
  * The LCR meter and the voltmeter (meter.c, docs/METER.md) use the same
@@ -25,13 +29,14 @@
 
 #define SPEC_SHM        "/tmp/dsomod-spec.shm"
 #define SPEC_MAGIC      0x43455053u      /* "SPEC" */
-#define SPEC_VERSION    4
+#define SPEC_VERSION    5
 #define SPEC_FRAMES     4                /* the ring */
 #define SPEC_MAXPTS     16384            /* samples a channel a frame */
 #define SPEC_IMG_W      800
 #define SPEC_IMG_H      480
 #define SPEC_HEAD_H 34                        /* the picture's two header lines (spec_ui.c, pspec_top) */
 #define SPEC_KEYS       64
+#define SPEC_IQ         (16384 + 8)           /* I/Q pairs a channel a record (ddc.h's first ones are left out) */
 #define SPEC_ALIVE_US   3000000          /* the job's heartbeat: older = not there */
 
 typedef struct {
@@ -53,6 +58,37 @@ typedef struct {
     int64_t armed_us;                    /* CLOCK_MONOTONIC when its capture was started (pla.c); 0 unknown */
     int16_t x[2][SPEC_MAXPTS];
 } spec_frame_t;
+
+/* what the job wants from the FPGA's memory (pdeep.c). Written whole between
+ * two changes of seq (odd: being written); every new seq is a new request */
+typedef struct {
+    volatile uint32_t seq;               /* 0: none */
+    int32_t chans;                       /* bit 0 CH1, bit 1 CH2 */
+    int32_t n;                           /* samples a channel, the newest ones; fewer when the record is shorter */
+    int32_t m, d2;                       /* ddc.h's factors; m = 1: no band, the samples themselves */
+    uint32_t step;                       /* the band's middle, in fs / 4096 */
+    double fs;                           /* m and step are meant for this sample rate; another one: samples */
+} spec_dreq_t;
+
+/* a record, in answer to the request */
+typedef struct {
+    volatile uint32_t seq;               /* odd while pdeep.c writes it */
+    uint32_t id;                         /* the request's seq */
+    uint32_t arms;                       /* the capture (pla.c's count) */
+    int32_t chans, n, nraw, niq;         /* channels, samples used, samples in raw, pairs in iq */
+    int32_t m, d2;
+    uint32_t step;
+    int32_t depth;                       /* points the whole record has */
+    int32_t running;                     /* 0: the record a stopped scope holds */
+    int32_t lo[2], hi[2], clipped[2];    /* of the n samples: lowest, highest code, how many at the ends */
+    double fs;                           /* Sa/s, from the registers of that capture */
+    int64_t tb_ps, vdiv[2];              /* as in spec_frame_t, when it was armed */
+    int64_t t_us, armed_us;              /* read, and started */
+    int32_t read_us;                     /* what reading took */
+    uint32_t cnt[2];                     /* the FPGA's counters: Hz, 0 nothing */
+    int16_t raw[2][SPEC_MAXPTS];         /* codes around 0, 25 a division: the last nraw of the n */
+    int32_t iq[2][2 * SPEC_IQ];
+} spec_deep_t;
 
 typedef struct {
     int32_t code, value;                 /* evdev EV_KEY code (front panel numbering) and value */
@@ -84,8 +120,17 @@ typedef struct {
                                           * 1 a draw callback, 2 a first segment; [1] [2] segment samples */
     volatile int32_t full;               /* the job: 1 = it draws on the whole LCD itself (the meter, meter.c):
                                           * phoenix paints nothing there, and gets no key */
-    uint32_t pad[3];
+    /* records from the FPGA's memory */
+    volatile uint32_t deep_w;            /* pdeep.c: records written; the next goes to deep[deep_w & 1] */
+    volatile uint32_t deep_r;            /* the job: records taken. pdeep.c writes when both are equal, so the
+                                          * job works on one half while the other is filled */
+    volatile int32_t deep_ok;            /* pdeep.c: 1 = it is there */
+    spec_dreq_t dreq;
+    volatile int32_t vis_w;              /* pspec.c: the plot's columns no menu covers, from the left; 0 not known */
+    uint32_t pad;
     spec_key_t keys[SPEC_KEYS];
     spec_frame_t fr[SPEC_FRAMES];
     uint16_t img[2][SPEC_IMG_W * SPEC_IMG_H];
+    spec_deep_t deep[2];
+    int16_t mix[2 * 4096];               /* the job: ddc.h's mixer table */
 } spec_shm_t;
