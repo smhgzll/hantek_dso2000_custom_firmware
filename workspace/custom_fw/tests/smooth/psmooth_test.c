@@ -108,20 +108,22 @@ int main(void)
     check(conf_choice(c, "CH1_METHOD", METHOD, SM_N) == SM_PEAK && conf_choice(c, "CH2_SPIKES", SPIKES, 4) == 3 &&
           conf_choice(c, "CH2_METHOD", METHOD, SM_N) == 0 && conf_choice(c, "CH1_SPIKES", SPIKES, 4) == 0 &&
           *conf_value(c, "CH1_LEVEL") == '4', "settings", 0, 0, 0);
-    /* does a filter take the signal away? A sine (cycles a point, height, noise) */
-    static const struct { int every, amp, noise, method, level, sig, cut; const char *what; } S[] = {
-        { 10, 27, 1, SM_LOW, 3, 1, 1, "50 MHz under 15 MHz" },   { 10, 27, 1, SM_LOW, 1, 1, 0, "50 MHz under 100 MHz" },
-        { 500, 27, 2, SM_LOW, 5, 1, 0, "a slow sine" },          { 10, 0, 4, SM_LOW, 5, 0, 0, "noise alone" },
-        { 10, 2, 0, SM_LOW, 5, 0, 0, "too small to say" },
+    /* what does a filter leave? A sine (points a period, height, noise), with harmonics or not: the third to the ninth
+     * as in a ringing square wave of 20 MHz on a real scope, of whose power Low-pass 3 leaves 47 % */
+    static const struct { int every, amp, noise, ring, method, level, lo, hi; const char *what; } S[] = {
+        { 10, 27, 1, 0, SM_LOW, 3, 0, 1, "50 MHz under 15 MHz" },      { 10, 27, 1, 0, SM_LOW, 1, 60, 90, "50 MHz under 65 MHz" },
+        { 20, 40, 1, 0, SM_LOW, 3, 9, 18, "50 MHz under 29 MHz" },     { 500, 27, 2, 0, SM_LOW, 5, 90, 100, "a slow sine" },
+        { 50, 34, 1, 1, SM_LOW, 3, 40, 55, "20 MHz and its ringing" }, { 50, 34, 1, 1, SM_LOW, 5, 0, 3, "the same under 7 MHz" },
+        { 10, 0, 4, 0, SM_LOW, 5, -1, -1, "noise alone" },             { 10, 2, 0, 0, SM_LOW, 5, -1, -1, "too small to say" },
     };
     for (unsigned k = 0; k < sizeof S / sizeof S[0]; k++) {
-        int m, pp;
         sine(s, 4000, S[k].every, S[k].amp, S[k].noise);
-        uint64_t p = power(s, 4000, &m, &pp);
+        for (int i = 0; S[k].ring && i < 4000; i++)
+            for (int h = 3; h < 10; h += 2) s[i] += (int16_t)lround(S[k].amp * (h == 3 ? .45 : h == 5 ? .5 : .25) * sin(2 * M_PI * h * i / S[k].every));
+        memcpy(x, s, 4000 * sizeof *s);
         set_t q = { (uint8_t)S[k].method, (uint8_t)S[k].level, 0 };
-        one_phase(s, r, 0, 1, 4000, &q, 64);
-        int sig = signal_like(p, m, pp), cut = sig && 2 * power(s, 4000, &m, &pp) < p;
-        check(sig == S[k].sig && cut == S[k].cut, S[k].what, sig, cut, pp);
+        int left = leaves(s, 4000, 1, &q, 64);
+        check(left >= S[k].lo && left <= S[k].hi && !memcmp(x, s, 4000 * sizeof *s), S[k].what, left, S[k].lo, S[k].hi);
     }
     /* a summary's two sides both count */
     for (int i = 0; i < 8000; i++) s[i] = i % 2 ? 50 : -50;
@@ -154,6 +156,18 @@ int main(void)
     check(!strcmp(said, "Auto: CH1 Smooth, CH2 Smooth paused: would hide the signal") && says == 1, said, k, says, 0);
     k = after_auto(500, 500);
     check(!says && !g_off[0] && !g_off[1] && frame(500, 500) == 3, "back with the next Auto", says, g_off[0], g_off[1]);
+    /* the signal becomes a slow one, without Auto: what was paused comes on by itself, not for noise alone, not for one capture */
+    g_set[0] = low3sp;
+    k = after_auto(10, 10); check(g_off[0] == OFF_METHOD && g_off[1] == OFF_METHOD, "both paused", g_off[0], g_off[1], 0);
+    for (k = 0; k < 30; k++) frame(10, 10);
+    check(g_off[0] && g_off[1], "stays while it would hide", 0, 0, 0);
+    for (k = 0; k < 50; k++) frame(500, k % 5 ? 500 : 10);
+    check(!g_off[0] && g_off[1], "on again, CH2's signal changes too often", g_off[0], g_off[1], 0);
+    frame(10, 10);
+    for (k = 0; k < TRY_N - 1; k++) frame(10, 500);
+    check(g_off[1], "not yet", 0, 0, 0);
+    frame(10, 500); frame(10, 500);
+    check(!g_off[1] && !g_off[0] && says == 1 && frame(10, 500) == 3, "both on; only Auto pauses", g_off[0], g_off[1], says);
     /* Undo Auto, other settings, and a channel that is not there */
     after_auto(10, 10);
     g_ask = (g_ask + 2) & ~1u;
@@ -216,7 +230,8 @@ int main(void)
     /* a long trace is judged by its first points, every st-th on its own */
     for (int i = 0; i < N; i++) s[i] = (int16_t)lround(40 * sin(2 * M_PI * i / 30));
     memcpy(x, s, sizeof s);
-    check(hides(s, N, 3, &low3, 64) && !hides(s, N, 1, &(set_t){ SM_LOW, 1, 0 }, 64) && !memcmp(x, s, sizeof s), "a copy", 0, 0, 0);
+    int l3 = leaves(s, N, 3, &low3, 64), l1 = leaves(s, N, 1, &(set_t){ SM_LOW, 1, 0 }, 64);
+    check(l3 >= 0 && l3 < HIDES && l1 > 50 && !memcmp(x, s, sizeof s), "a copy", l3, l1, 0);
     /* the line in the corner (phoenix's variables: one page at their address) */
     if (mmap((void *)0x98c000, 0x2000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != (void *)0x98c000) puts("(no note test)");
     else {

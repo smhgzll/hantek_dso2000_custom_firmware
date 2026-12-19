@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.12.6 (2026-12-19, pre-release): Auto no longer pauses a filter that fits
+
+### Fixed
+
+* **After Auto, Smooth stayed paused with signals that the filter lets through.** Seen on a real scope with 0.12.5: a square
+  wave of 20 MHz with much ringing and Low-pass 3 (up to 29 MHz). The filter keeps 85 % of the 20 MHz, but 0.12.5 looked at the power
+  of the whole trace, and 53 % of that was the ringing that the filter is there to remove. Now a setting is paused only if less
+  than a fifth of the signal's height would be left
+  ([docs/SMOOTHING.md](docs/SMOOTHING.md#after-auto)).
+* The corner's warning `cuts the signal` came up in the same case. It now needs two thirds of the power gone, not half.
+
+### Changed
+
+* **A paused setting comes back by itself** when the signal has become one that the filter leaves. Before, it took another
+  Auto or a change of the setting.
+
+### Tested
+
+* On a PC: the 22 test groups; new in `make test-smooth` are the 20 MHz wave and its ringing, and the way back.
+* In the emulator (2026-12-19): 20 MHz, 50 MHz, then 12 MHz without another Auto, and 5 Hz, on both channels; the package
+  installed over 0.12.5.
+* On a real scope, a DSO2D15 (2026-12-19), over the network: the 20 MHz wave from above with Low-pass 3, 4 and 5. After Auto, 3 is on,
+  4 is on with the warning, 5 is paused.
+
 ## 0.12.5 (2026-12-19, pre-release): Auto keeps the smoothing settings
 
 ### Changed

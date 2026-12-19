@@ -33,12 +33,14 @@
  * Auto. A filter set for yesterday's signal can take today's away: 50 MHz
  * under a low-pass of 15 MHz is a flat line without a frequency. The Auto key
  * is there to show the signal. So Auto finds and locks the bare signal; then
- * the channel's settings are tried on copies of a few frames, and come on by
- * themselves unless they would take the signal away. The one that would is
- * paused: until the next Auto, until Undo Auto, or until the channel's
- * settings are changed. The settings themselves stay as they are, and the note
- * in the corner says what is paused. It also says so when a filter takes a
- * signal away that came after Auto.
+ * the channel's settings are tried on copies of a few captures, and come on by
+ * themselves unless less than a fifth of the signal's height would be left. (Not
+ * stricter: what a low-pass takes from a ringing square wave is half of its
+ * power, and that is what it is for.) The one that would is paused: until the
+ * signal is one that it leaves, until the next Auto or Undo Auto, or until the
+ * channel's settings are changed. The settings themselves stay as they are, and
+ * the note in the corner says what is paused. It also says so when a filter that
+ * is on takes much of the signal.
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE                    /* struct stat64 */
@@ -153,7 +155,7 @@ static int one_phase(int16_t *s, int8_t *r, int k, int st, int n, const set_t *o
 
 static double rd_double(const char *p) { double d; memcpy(&d, p, sizeof d); return d; }
 
-/* does the filter take the signal away? From about 1000 of the points: m * m *
+/* how much of the signal does a filter leave? From about 1000 of the points: m * m *
  * the mean square about the mean. The steps are uneven: with a steady one a
  * signal of as many points (50 MHz has 10 at 500 MSa/s) would stand still */
 #define POWER_N 1024
@@ -183,7 +185,8 @@ static int signal_like(uint64_t p, int m, int pp)
     return p >= 4 * mm && 4 * (uint64_t)pp * (uint64_t)pp * mm < 81 * p;
 }
 
-/* less than half the power (-3 dB) is left, in most of the last frames */
+/* less than a third of the power (58 % of the height) is left, in most of the last frames */
+#define CUTS(before, after) (3 * (after) < (before))
 static volatile uint8_t g_cut[2];
 static int g_cuts[2];
 static void cuts(int ch, int yes)
@@ -193,18 +196,21 @@ static void cuts(int ch, int yes)
     else if (g_cuts[ch] <= 0) { g_cuts[ch] = 0; g_cut[ch] = 0; }
 }
 
-/* would these settings take the signal away? On a copy: the frame stays as it is */
+/* what these settings leave of the signal's power, in per cent; -1: there is no signal. On a copy: the
+ * frame stays as it is */
 static int16_t g_copy[16384];
-static int hides(const int16_t *s, int n, int st, const set_t *o, int sigma)
+static int leaves(const int16_t *s, int n, int st, const set_t *o, int sigma)
 {
     int m, pp;
     if (n > (int)(sizeof g_copy / sizeof *g_copy)) n = sizeof g_copy / sizeof *g_copy;
     memcpy(g_copy, s, (size_t)n * sizeof *s);
     uint64_t before = power(g_copy, n, &m, &pp);
-    if (!signal_like(before, m, pp)) return 0;
+    if (!signal_like(before, m, pp)) return -1;
     for (int p = 0; p < st; p++) one_phase(g_copy, NULL, p, st, (n - p + st - 1) / st, o, sigma);
-    return 2 * power(g_copy, n, &m, &pp) < before;
+    return (int)(100 * power(g_copy, n, &m, &pp) / before);
 }
+#define HIDES 4                        /* less: a fifth of the height, about a division of what Auto shows */
+#define FITS  9                        /* that or more: 30 % of the height */
 
 static int wanted(const set_t *s) { return s->method || s->spikes; }
 
@@ -215,8 +221,8 @@ static set_t without(set_t s, int off)
     return s;
 }
 
-/* After Auto: everything on first; if most of TRY_N captures say that this takes the signal
- * away, without the filter, then without the spikes setting, then without both.
+/* After Auto: everything on first; if most of TRY_N captures say that this hides the signal,
+ * without the filter, then without the spikes setting, then without both.
  * (Slow time bases: what there is after TRY_US.) */
 #define TRY_N    10
 #define TRY_US   3000000u
@@ -247,6 +253,17 @@ static void tried(int ch, int hidden, uint32_t t)
     if (2 * g_try[ch].bad > g_try[ch].n) { try_next(ch, g_try[ch].off + 1); return; }
     g_try[ch].on = 0;
     g_off[ch] = (uint8_t)g_try[ch].off;
+}
+
+/* something is paused: do all the settings fit now? ok: one capture's answer, at the time t (us) */
+static struct { int n; uint32_t at; } g_fit[2];
+static void fitting(int ch, int ok, uint32_t t)
+{
+    if (!ok) { g_fit[ch].n = 0; return; }
+    if (!g_fit[ch].n++) g_fit[ch].at = t;
+    if (g_fit[ch].n < TRY_N && (g_fit[ch].n < 2 || t - g_fit[ch].at < TRY_US)) return;
+    g_fit[ch].n = 0;
+    g_off[ch] = 0;
 }
 
 /* Is this a capture that has not been judged yet? phoenix sends the same one again and again until the next
@@ -314,7 +331,7 @@ static void smooth(int ch, const trace_t *t, const set_t *o)
     for (int p = 0; p < st; p++) cnt += one_phase(s, r, p, st, ((cut ? cut : n) - p + st - 1) / st, o, sigma);
     if (cut) cnt += one_phase(s + cut, r ? r + cut : NULL, 0, 1, n - cut, o, sigma);
     g_spikes[ch] = cnt;
-    cuts(ch, sig && 2 * power(s, n, &m, &pp) < before);
+    cuts(ch, sig && CUTS(before, power(s, n, &m, &pp)));
     if (k >= 0) {
         g_rest[k].n = n;
         g_rest[k].sum = look(s, n);
@@ -323,28 +340,30 @@ static void smooth(int ch, const trace_t *t, const set_t *o)
     }
 }
 
-/* one frame. While settings are tried, both channels stay as they are until both are judged */
+/* one frame. While settings are tried after Auto, both channels stay as they are until both are judged */
 static void both(const trace_t t[2])
 {
-    if (!trying()) {
-        for (int ch = 0; ch < 2; ch++) {
-            set_t o = without(g_set[ch], g_off[ch]);
-            if (t[ch].n && wanted(&o)) smooth(ch, &t[ch], &o);
-        }
-        return;
-    }
+    int bare = trying(), fresh = 0;
     uint32_t sum = 0, at = now_us();
+    if (bare || g_off[0] || g_off[1]) {
+        for (int ch = 0; ch < 2; ch++) {
+            if (t[ch].n) sum = sum * 31 + look(t[ch].s, t[ch].n);
+            else g_try[ch].on = 0;
+        }
+        fresh = another(sum, at);
+    }
     for (int ch = 0; ch < 2; ch++) {
-        if (t[ch].n) sum = sum * 31 + look(t[ch].s, t[ch].n);
-        else g_try[ch].on = 0;
+        set_t now = without(g_set[ch], g_off[ch]);
+        if (!t[ch].n) continue;
+        if (fresh && (bare ? g_try[ch].on : g_off[ch])) {
+            set_t o = without(g_set[ch], bare ? g_try[ch].off : 0);
+            int left = leaves(t[ch].s, t[ch].n, t[ch].st, &o, noise(ch, &t[ch]));
+            if (bare) tried(ch, left >= 0 && left < HIDES, at);
+            else fitting(ch, left >= FITS, at);
+        }
+        if (!bare && wanted(&now)) smooth(ch, &t[ch], &now);
     }
-    int fresh = another(sum, at);
-    for (int ch = 0; ch < 2 && fresh; ch++) {
-        if (!g_try[ch].on) continue;
-        set_t o = without(g_set[ch], g_try[ch].off);
-        tried(ch, hides(t[ch].s, t[ch].n, t[ch].st, &o, noise(ch, &t[ch])), at);
-    }
-    if (!trying()) g_judged++;
+    if (bare && !trying()) g_judged++;
 }
 
 /* ------------------------------------------------------------ each frame */
@@ -364,6 +383,7 @@ static void asked(void)
         of[ch] = g_set[ch];
         g_try[ch].on = 0;
         g_off[ch] = 0;
+        g_fit[ch].n = 0;
         if (ask != done && ask & 1) try_next(ch, 0);
     }
     if (ask != done) g_cap.seen = 0;

@@ -34,11 +34,11 @@ Everything is where you would look for it, and most of it is also in one place:
 **Utility → Apps** for the instruments and **Utility → System** for the scope itself.
 
 > [!IMPORTANT]
-> **Early stage.** Version 0.12.5 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.5):
+> **Early stage.** Version 0.12.6 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.6):
 > 0.12.1, three requests from a user (0.12.2), an experimental driver for the Kingst LA1010 that nobody has tried
 > on a real one (0.12.3), a fix for menu items that did nothing in 0.12.2 and 0.12.3 (0.12.4: **update if you have one of
-> those**), and an Auto key that keeps the smoothing settings (0.12.5). The three versions before this one ran in
-> the emulator only; 0.12.5 was started once on a real DSO2D15. 0.12.1's fixes were made and
+> those**), and an Auto key that keeps the smoothing settings (0.12.5, 0.12.6). 0.12.2 to 0.12.4 ran in
+> the emulator only; 0.12.5 and 0.12.6 were tried for a short time on a real DSO2D15. 0.12.1's fixes were made and
 > measured on one real scope, a DSO2D15, file by file over the network. Much of the rest (the instruments, the network
 > extras) has run in an emulator only. Expect bugs, and use it only if you are prepared to recover your scope yourself.
 
@@ -86,7 +86,7 @@ model names are trademarks of their owners.
     there has not been checked. **0.12.0** runs there too: its first hour, on 2026-12-17, with a 50 MHz signal, brought up
     the faults that **0.12.1** fixes. 0.12.1 was made on that scope on 2026-12-17 and 18, with 10 to 300 MHz from an
     Si5351 generator and the scope's own generator: each fix was installed there and measured
-    ([What is new in 0.12.1](#what-is-new-in-0121)). **0.12.5** was put on it on 2026-12-19, also over the network: it starts,
+    ([What is new in 0.12.1](#what-is-new-in-0121)). **0.12.5** and **0.12.6** were put on it on 2026-12-19, also over the network: they start,
     the menus of CH1 and CH2 work, and Auto keeps the smoothing. The other changes since 0.12.2, and everything
     else, have run in the emulator only. If you try it on a scope, begin with the
     [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run), and turn V/div through all its steps: 0.12.0
@@ -98,7 +98,7 @@ model names are trademarks of their owners.
   - **Other models** use the same firmware and should work, but nobody has confirmed them
     yet.
 
-## What is new in 0.12.5: Auto keeps your smoothing
+## What is new in 0.12.6 and 0.12.5: Auto keeps your smoothing
 
 From the same GitHub issue as 0.12.2 and 0.12.3: pressing **Auto** set **Smooth** and **Spikes** of both channels to Off,
 since 0.12.1. The reason was good, the way was not: a low-pass left on for a slow signal turns a fast one into a flat
@@ -107,18 +107,24 @@ line. Now Auto works in two steps:
 1. It finds and locks the signal with the filters out of the way.
 2. The filters come on again by themselves, with the settings you made.
 
-Only where a filter would hide the signal it found does it stay out of the way. A message then says
+Only a filter that would leave a flat line stays out of the way. A message then says
 `Auto: CH1 Smooth paused: would hide the signal`, and the line in the lower left corner of the wave area keeps saying it. The
-menu still shows your setting. The next Auto tries it again, and changing the setting switches it on at once.
+menu still shows your setting. The filter comes back by itself when the signal fits it again, or at once when you change the
+setting.
 
-| Example, CH1 with Low-pass 3 | After Auto |
+**0.12.5 did this too strictly, 0.12.6 corrects it.** 0.12.5 took the ringing of a square wave for the signal: with 20 MHz on a
+real scope, Low-pass 3 was paused after every Auto, although it lets 29 MHz through. What happens now, seen on that scope
+(20 MHz with much ringing, CH1 only):
+
+| Smooth | After Auto |
 |---|---|
-| a signal of 10 kHz | the low-pass is on again |
-| a signal of 50 MHz | `CH1 Low-pass 3 paused: would hide the signal`, and you see the 50 MHz |
+| Low-pass 3 (up to 29 MHz) | on: a calm 20 MHz wave |
+| Low-pass 4 (up to 14 MHz) | on: the wave is lower, and the corner warns `cuts the signal` |
+| Low-pass 5 (up to 7 MHz) | paused: a flat line would be left |
 
 CH1 and CH2 are judged apart, and their settings do not touch each other. Tried in the emulator with signals from 1 Hz to 50 MHz,
-and on a real DSO2D15: with 500 kHz the filters came on again, with 50 MHz the low-pass was paused. Details: [SMOOTHING.md](docs/SMOOTHING.md#after-auto). Full list:
-[CHANGELOG](CHANGELOG.md#0125-2026-12-19-pre-release-auto-keeps-the-smoothing-settings).
+and on a real DSO2D15 with 500 kHz and 20 MHz. Details: [SMOOTHING.md](docs/SMOOTHING.md#after-auto). Full list:
+[CHANGELOG](CHANGELOG.md#0126-2026-12-19-pre-release-auto-no-longer-pauses-a-filter-that-fits).
 
 ## What is new in 0.12.4
 
@@ -740,7 +746,7 @@ comes from.
 
 ## Installation
 
-Download the packages from [release 0.12.5](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.5).
+Download the packages from [release 0.12.6](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.12.6).
 (0.1.0 on the same page is the small network firmware of the `main` branch.) The release has
 every package in the table above except the firewall kernel. You can also
 [build them yourself](#building-from-source).
@@ -850,7 +856,7 @@ Install the new main package over the old one. You do not need to uninstall anyt
   password on the next visit, and SSH takes no password until you have set it.
 - **From 0.12.2 or 0.12.3:** update. In those two most of dsomod's items in phoenix's menus do nothing.
 - **From 0.10.0:** update. In 0.10.0 USB keyboards and mice do nothing after a normal start.
-- **Tested in the emulator:** 0.12.4 to 0.12.5, 0.12.3 to 0.12.4, 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
+- **Tested in the emulator:** 0.12.5 to 0.12.6, 0.12.4 to 0.12.5, 0.12.3 to 0.12.4, 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
   0.11.0, uninstall, and 0.11.0 on the stock firmware with the network kernel. The last three ran
   on a copy of a real DSO2D15's flash, and its calibration files stayed the same to the byte. Not
   tested yet: straight from 0.1.0. On a real scope 0.11.0 was installed once, on a DSO2D15, and 0.12.0
@@ -892,7 +898,7 @@ skip the swapping.
 
 #### Step 1: install dsomod 0.12.4 or newer
 
-If it is not on the scope yet: make a [backup](#first-installation), copy `dso3kb_dsomod_0.12.5.upk` to the stick
+If it is not on the scope yet: make a [backup](#first-installation), copy `dso3kb_dsomod_0.12.6.upk` to the stick
 and install it as described in [How to install a package](#how-to-install-a-package). The network kernel is not
 needed for the analyzer.
 

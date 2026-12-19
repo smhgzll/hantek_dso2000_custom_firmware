@@ -85,7 +85,9 @@ A filter set for one signal can remove the next one. Low-pass 3 lets 15 MHz thro
 500 MSa/s: a signal of 50 MHz becomes a flat line without a frequency. This happened on the
 first real scope with 0.12.0. Since 0.12.1 the line in the corner then ends with
 **cuts the signal**, in the warning colour. It appears when the trace looked like a signal before the filter
-(not like noise) and less than half of its power is left, for several frames in a row.
+(not like noise) and less than a third of its power (58 % of its height) is left, for several frames in a row. Until
+0.12.5 it was half of the power; a ringing square wave of 20 MHz under 29 MHz lost that much with its ringing alone, which is
+what the filter is for.
 
 ### After Auto
 
@@ -98,8 +100,8 @@ stay as you set them, and they come on again by themselves:
    captures count: at 500 ms/div, where one takes 8 s, about 20 seconds.
 3. If the signal is still there behind the filter, the smoothing comes on. There is no message; the line in the corner
    is back.
-4. If a setting would take the signal away (more than half of its power, as above), only that setting is **paused**, and
-   only on that channel. A message says so: `Auto: CH1 Smooth paused: would hide the signal`. The line in the corner
+4. If a setting would hide the signal (less than a fifth of its height would be left, about one division of what Auto
+   shows), only that setting is **paused**, and only on that channel. A message says so: `Auto: CH1 Smooth paused: would hide the signal`. The line in the corner
    keeps saying it:
 
 | The line in the corner | Meaning |
@@ -109,11 +111,18 @@ stay as you set them, and they come on again by themselves:
 | `CH1 Low-pass 1: up to 130 MHz, Spikes paused` | Smooth works, Spikes does not |
 | `CH1 smoothing paused: would hide the signal` | neither of the two |
 
-An example: CH1 has Low-pass 3. With a signal of 10 kHz, Auto shows it and the low-pass is on again at once. With 50 MHz,
-Low-pass 3 would leave a flat line, so it is paused, and you see the 50 MHz.
+An example from a real scope, a square wave of 20 MHz with much ringing on CH1, 1 GSa/s:
+
+| Smooth | After Auto |
+|---|---|
+| Low-pass 3 (up to 29 MHz) | on: a calm 20 MHz wave without the ringing |
+| Low-pass 4 (up to 14 MHz) | on, the wave is less than half as high; the corner says `cuts the signal` |
+| Low-pass 5 (up to 7 MHz) | a twentieth would be left, a flat line: `paused`, and you see the wave as it was captured |
 
 A paused setting keeps its value in the menu and in `smooth.conf`. It comes back
 
+* by itself, as soon as the signal on that channel is one that the filter leaves (30 % of the height or more, in ten captures
+  in a row). A signal has to be there: pulling the probe off changes nothing;
 * with the next **Auto**, if it fits the signal then;
 * with **Cancel** in the AutoScale menu, which brings back everything from before Auto. If the menu has gone from the
   screen, the first press only shows it again;
@@ -121,14 +130,16 @@ A paused setting keeps its value in the menu and in `smooth.conf`. It comes back
   corner then says so);
 * after the scope is switched off and on.
 
-From 0.12.1 to 0.12.4, Auto set Smooth and Spikes of both channels to Off, whatever the signal was.
+Only Auto pauses a setting. If the signal changes later, the smoothing stays on, and the line in the corner says when it
+cuts the signal.
 
-Tried in the emulator (2026-12-19): 1, 2 and 5 Hz, 10 kHz and 50 MHz on both channels; 1 kHz on CH1 with 20.3 MHz on
-CH2, where only CH2's is paused; Cancel; `:AUToset`; a setting changed while another one is paused. On a real scope (DSO2D15,
-the same day): a 500 kHz square wave on CH1 with Low-pass 3 and Spikes Low, both on again after Auto, also with
-CH2 on and nothing connected to it. With 50 MHz on CH1 and the same settings, Low-pass 3 was paused and Spikes stayed on: the wave is
-there at 10 ns/div with `FREQ 50.00MHz`, the message and the line in the corner say so, and Cancel brought back everything from before,
-with **cuts the signal** in the corner.
+From 0.12.1 to 0.12.4, Auto set Smooth and Spikes of both channels to Off, whatever the signal was. 0.12.5 paused a filter
+that took half of the signal's power, which was too strict: in the example above all three levels were paused.
+
+Tried in the emulator (2026-12-19): 1, 2 and 5 Hz, 10 kHz, 20 MHz and 50 MHz on both channels; 1 kHz on CH1 with 20.3 MHz on
+CH2, where only CH2's is paused; from 50 to 12 MHz without Auto, where both come back; Cancel; `:AUToset`; a setting changed
+while another one is paused. On a real scope (DSO2D15, the same day): the table above, a 500 kHz square wave with Low-pass 3
+and Spikes Low, both on again after Auto, also with CH2 on and nothing connected to it, and Cancel.
 
 ## Things to know
 
