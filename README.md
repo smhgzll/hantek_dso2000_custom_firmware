@@ -909,6 +909,9 @@ take it out of there.
 The files are now stored in the scope. They stay there when you switch it off and when you update dsomod; only
 uninstalling dsomod removes them. You can delete the KingstVIS file from the stick.
 
+They take about 0.6 MB of the scope's memory (with KingstVIS 3.6.6). The 29 MB download is not unpacked into the
+scope: only the 6 MB program in it is written to the USB stick for a moment, and deleted again.
+
 #### Step 4: connect the analyzer
 
 1. Leave the Logic Analyzer screen open. Take the stick out and plug the LA1010 into the same port. Within a few
