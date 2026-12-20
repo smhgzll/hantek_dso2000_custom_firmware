@@ -977,7 +977,7 @@ Install the new main package over the old one. You do not need to uninstall anyt
   password on the next visit, and SSH takes no password until you have set it.
 - **From 0.12.2 or 0.12.3:** update. In those two most of dsomod's items in phoenix's menus do nothing.
 - **From 0.10.0:** update. In 0.10.0 USB keyboards and mice do nothing after a normal start.
-- **Tested in the emulator:** 0.12.6 to 0.13.0, 0.12.5 to 0.12.6, 0.12.4 to 0.12.5, 0.12.3 to 0.12.4, 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
+- **Tested in the emulator:** 0.13.0 to 0.14.0, 0.12.6 to 0.13.0, 0.12.5 to 0.12.6, 0.12.4 to 0.12.5, 0.12.3 to 0.12.4, 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
   0.11.0, uninstall, and 0.11.0 on the stock firmware with the network kernel. The last three ran
   on a copy of a real DSO2D15's flash, and its calibration files stayed the same to the byte. Not
   tested yet: straight from 0.1.0. On a real scope 0.11.0 was installed once, on a DSO2D15, and 0.12.0

@@ -163,7 +163,7 @@ features on Ext Module, Unsigned, MQTT and MQTT Info. Until 2026-12-13 they were
 in Utility itself, on its pages 2 to 5.
 
 Tested in the emulator only, not yet on a real scope: `apps_menu.py` (opens Apps and
-Spectrum, opens and closes LCR Meter and Voltmeter, runs Quick Save, Log Every and Harmonics, goes back with Return and leaves Apps
+Spectrum, opens and closes LCR Meter, Impedance, Part Tester and Voltmeter, runs Quick Save, Log Every and Harmonics, goes back with Return and leaves Apps
 with phoenix's menu keys) and `native_menu.py` (presses System's buttons and Network).
 
 ### Adding an item, or a menu

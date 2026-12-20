@@ -30,6 +30,7 @@
 
 * On a PC: the 23 test groups. `make test-meter` has 504 checks of the arithmetic, 4291 of the part tester, and 53 screens in each of the ten themes.
 * In the emulator (2026-12-19 and 20): [the list in METER.md](docs/METER.md#how-it-was-tested). With 1X and with 10X probes, and with Display → Refresh on Stock and 4M points too. All settings of the scope equal before and after.
+* The package over the published 0.13.0 in the emulator: the user's settings and calibration files are the same to the byte. After it every item of dsomod in the scope's menus was pressed.
 * **Not on a real scope yet.**
 
 ## 0.13.0 (2026-12-20, pre-release): LCR meter and voltmeter

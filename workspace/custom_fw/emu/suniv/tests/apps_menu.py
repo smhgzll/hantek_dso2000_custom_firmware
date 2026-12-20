@@ -15,8 +15,8 @@ What it does, through the emulated front panel and the shim's log only:
   2. Utility > Apps opens dsomod's menu, built in place of HOSTS[0], with
      every item bound and phoenix's Return last; Apps > Spectrum opens its
      own in place of HOSTS[1], and its Return goes back to Apps
-  3. Quick Save runs its command; LCR Meter and Voltmeter open their screens
-     and MENU closes them; Log Every and Harmonics change their state
+  3. Quick Save runs its command; LCR Meter, Impedance, Part Tester and
+     Voltmeter open their screens and MENU closes them; Log Every and Harmonics change their state
      files; Math's own Harmonics item then shows the same choice. The
      settings are put back.
   4. Return goes back to Utility, on the page the Apps item is on
@@ -171,9 +171,9 @@ def state(c, path, k):
 
 
 def meter_opens(c, apps_pos, nutil, apps, text, mode):
-    """Apps > LCR Meter or Voltmeter: its screen opens, measures, and MENU
-    closes it with phoenix's settings back. (The LCR Meter has the
-    generator's output on while it is open.)"""
+    """Apps > one of the meters: its screen opens, measures, and MENU closes
+    it with phoenix's settings back. (All but the Voltmeter have the
+    generator's output on while they are open.)"""
     if not open_apps(c, apps_pos, nutil):
         check('Apps opens again', False)
         return
@@ -277,7 +277,7 @@ def run(c):
         check('Quick Save runs its command', n > 0, line[-1] if line else '')
         time.sleep(6)                   # until its toast is gone (2.5 to 5 s)
 
-    for text, mode in (('LCR Meter', 'lcr'), ('Voltmeter', 'volt')):
+    for text, mode in (('LCR Meter', 'lcr'), ('Impedance', 'sweep'), ('Part Tester', 'part'), ('Voltmeter', 'volt')):
         if text in apps:
             meter_opens(c, apps_pos, nutil, apps, text, mode)
 
