@@ -25,6 +25,7 @@
 ### Changed
 
 * **The spectrum follows the signal and not its 2nd harmonic**, also when a harmonic is higher than the signal, and when the sampling has folded harmonics to a place below the signal.
+  What leaks from inside a generator at a part of its frequency, 25 dB and more below it, is not taken for the signal.
 * **The spectrum is faster on a real scope**: 3 to 4 pictures a second in place of 0.6 to 2.7, for spans down to 1 MHz with a 100 MHz signal. A narrower span needs a longer record, and reading
   that is the limit: 1 a second at 100 kHz, one every 2 s at 10 kHz ([what it costs](docs/SPECTRUM_ARCHITECTURE.md#what-a-spectrum-costs)).
 * **Harmonics are counted in order from H1**, each with frequency and level over its peak, or in a list where there is no room. Harmonics that the sampling has folded down have their number in brackets.

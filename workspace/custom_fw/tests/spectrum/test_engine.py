@@ -672,7 +672,7 @@ def test_fundamental():
         "narrow pulses": [10, 10, 9.8, 9.5, 9, 8.5, 8, 7.4, 6.8, 6, 5.5, 5],
         "a triangle": [60, 0, 6.7, 0, 2.4],
         "a rectified sine": [30, 6, 2.6, 1.4, 0.9],
-        "a weak fundamental (-30 dB)": [1.6, 50, 1.2, 10],
+        "a weak fundamental (-20 dB)": [5, 50, 3.6, 10],
     }
     for name, amps in cases.items():
         worst, wrong = 0.0, 0
@@ -682,6 +682,18 @@ def test_fundamental():
             worst = max(worst, abs(got - f))
             wrong += abs(got - f) > 8e3
         check(not wrong, "the fundamental of %s: 24 frequencies, at most %.0f Hz off (a bin is %.1f kHz)" % (name, worst, fs / n / 1e3))
+    # what leaks from inside a generator, at parts of its frequency, is not the signal (a
+    # real one: 100 MHz with 25, 50 and 75 MHz 37 to 57 dB below it)
+    for name, amps, k in (("a quarter of it, -36 dB", [0.8, 0.5, 0.1, 50], 4), ("a half of it, -30 dB", [1.6, 50, 0.8, 10], 2), ("a third, -28 dB", [2, 1.5, 50], 3)):
+        wrong = []
+        for cnt in (0, 1):
+            for _ in range(12):
+                f = rng.uniform(5e6, 25e6)
+                P, info = spd(wave(f, amps), 2 * n, n, "bh4", fs)
+                o = meas(P, info, "fund", 0, fs, 600e6, cnt * k * f, lobe=9, fmax=124e6).split()
+                if not int(o[0]) or abs(float(o[1]) - k * f) > 8e3:
+                    wrong.append("%.4g for %.4g" % (float(o[1]) / 1e6 if int(o[0]) else 0, k * f / 1e6))
+        check(not wrong, "a generator that leaks %s: the signal, with the counter and without (%s)" % (name, ", ".join(wrong[:3]) or "24 of 24"))
     # square waves and pulses all the way up, close together: a harmonic every 10 to 60 bins
     wrong = []
     for duty in (0.5, 0.3, 0.1):

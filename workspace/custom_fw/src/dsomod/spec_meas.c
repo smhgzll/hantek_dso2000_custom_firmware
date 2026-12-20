@@ -405,7 +405,9 @@ int spm_fundamental(const spm_t *s, double last, double cnt, spm_peak_t *f1)
         int i = -1;
         for (int m = 0; m < n; m++) if (!done[m] && (i < 0 || pk[m].p > pk[i].p)) i = m;
         done[i] = 1;
-        if (pk[i].p < top.p * 1e-4) break;               /* 40 dB below the highest: no fundamental of it */
+        /* 25 dB below the highest: what leaks from inside a generator (25 MHz
+         * beside its 100), not what the highest is a harmonic of */
+        if (pk[i].p < top.p * 3.2e-3) break;
         /* between two that explain the same, the stronger */
         double less = 0.3 * db(top.p / pk[i].p), v = explain(s, pk, w, n, i, cnt, best + less - 30, &f, &c) - less;
         /* the same frequency from elsewhere. Both count, the counter more: an

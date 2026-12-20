@@ -144,7 +144,7 @@ The header shows how long reading took; `READ_MS` in the results has it as a num
 
 ### What a spectrum costs
 
-On a real DSO2D15 (2026-12-20), CH1 with 100 MHz, over WiFi. The scope has to sample at 250 MSa/s or more for such a signal, so these are the longest records; a slower signal needs fewer samples for the
+On a real DSO2D15 (2026-12-20), CH1 with 100 MHz from a generator, over WiFi. With spans of 1 MHz and less the analyzer read 100.000336 MHz, and the scope's own counter 100.000335 or 100.000336 MHz. The scope has to sample at 250 MSa/s or more for such a signal, so these are the longest records; a slower signal needs fewer samples for the
 same detail.
 
 | Span | Samples read | Reading | Spectra a second, before | now |
@@ -182,7 +182,8 @@ other half empty. `scale_fit()` takes the highest point and the level that a ten
 ## The signal and its harmonics
 
 **The fundamental.** A square wave through a resonance, or a signal after a filter, can have a second harmonic that is higher than
-the signal itself. The strongest peak is then the wrong answer. `spm_fundamental()` tries every peak up to 40 dB below the highest as the fundamental.
+the signal itself. The strongest peak is then the wrong answer. `spm_fundamental()` tries every peak up to 25 dB below the highest as the fundamental. (What is weaker is
+taken for a leak from inside the generator. It was 40 dB until a real generator, set to 100 MHz, came with 25, 50 and 75 MHz 37 to 57 dB below it: the analyzer called 25 MHz the signal and 100 MHz its 4th harmonic.)
 Each gets points for the peaks that are multiples of it (more for higher ones), loses the points of the peaks that are not, and loses 6 for each
 harmonic missing in between. The best one is the signal. So a 3rd harmonic that is the highest peak loses to
 the fundamental below it, which explains that peak and all the others. A peak counts as a multiple when it is within a tolerance that follows from the bin width
