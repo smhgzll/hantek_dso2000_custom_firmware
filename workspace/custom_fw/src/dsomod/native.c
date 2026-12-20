@@ -24,7 +24,7 @@
  *   dsomod native bode 0|1      Wave Gen > Bode Plot: sweep / take the plot away
  *   dsomod native bode-range N  Wave Gen > Bode Range (bode.c)
  *   dsomod native curve 0|1     Wave Gen > Curve Tracer (curve.c)
- *   dsomod native meter lcr|volt  Utility > Apps > LCR Meter, Voltmeter (meter.c)
+ *   dsomod native meter lcr|sweep|part|volt  Utility > Apps > LCR Meter, Impedance, Part Tester, Voltmeter (meter.c)
  *   dsomod native curve-r OHMS  Wave Gen > Curve R
  *   dsomod native segments 0|N  Acquire > Segments (seg.c)
  *   dsomod native harmonics 0|1|2  Math > Harmonics: off, CH1, CH2 (harm.c)
@@ -358,6 +358,6 @@ int cmd_native(int argc, char **argv)
     if (!strcmp(c, "arb-shape")) return arb_native("shape", argc > 2 ? argv[2] : NULL);
     if (!strcmp(c, "arb-capture")) return arb_native("capture", NULL);
     if (!strcmp(c, "arb-usb"))   return arb_native("usb", NULL);
-    fprintf(stderr, "dsomod native open-menu | open-la | usb | net-info | network 0|1 | time-sync | quick-save | save-wav | flash [-v] | logger 0|1 | logger-every N | bode 0|1 | bode-range N | curve 0|1 | curve-r OHMS | meter lcr|volt | segments 0|N | ext 0|1 | plugin-meas 0|1 | harmonics 0|1|2 | arb-slot N | arb-shape S | arb-capture | arb-usb\n");
+    fprintf(stderr, "dsomod native open-menu | open-la | usb | net-info | network 0|1 | time-sync | quick-save | save-wav | flash [-v] | logger 0|1 | logger-every N | bode 0|1 | bode-range N | curve 0|1 | curve-r OHMS | meter lcr|sweep|part|volt | segments 0|N | ext 0|1 | plugin-meas 0|1 | harmonics 0|1|2 | arb-slot N | arb-shape S | arb-capture | arb-usb\n");
     return 2;
 }

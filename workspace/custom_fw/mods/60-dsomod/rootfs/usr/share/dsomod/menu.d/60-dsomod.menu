@@ -57,6 +57,20 @@ exec = /usr/bin/dsomod native meter lcr
 item
 menu = apps
 type = button
+text = Impedance
+needs = generator
+exec = /usr/bin/dsomod native meter sweep
+
+item
+menu = apps
+type = button
+text = Part Tester
+needs = generator
+exec = /usr/bin/dsomod native meter part
+
+item
+menu = apps
+type = button
 text = Voltmeter
 exec = /usr/bin/dsomod native meter volt
 

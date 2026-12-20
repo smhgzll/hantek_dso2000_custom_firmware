@@ -1,19 +1,33 @@
-/* meter.h - the LCR meter and the voltmeter: what the job (meter.c) and its
+/* meter.h - the LCR meter, the impedance graph, the part tester and the
+ * voltmeter: what the job (meter.c, meter_sweep.c, meter_part.c) and its
  * screen (meter_ui.c) share. docs/METER.md */
 #pragma once
 #include "ui.h"
 #include "mcalc.h"
+#include "mpart.h"
 
-enum { MT_LCR, MT_VOLT };
+enum { MT_LCR, MT_VOLT, MT_SWEEP, MT_PART, MT_N };
+extern const char *const MT_MODE[MT_N], *const MT_TITLE[MT_N];      /* "sweep", "Impedance" */
 enum { VF_DC, VF_AC, VF_ACDC, VF_OFF, VF_N };
 #define MC_LEVELS 6
 extern const double MT_LEVEL[MC_LEVELS];         /* Vpp of the generator, open */
+
+/* the impedance graph: what it shows, its range, its points */
+enum { SH_Z, SH_RX, SH_C, SH_L, SH_N };
+#define MC_FROM 6
+#define MC_TO   5
+extern const char *const MT_SHOW[SH_N];
+extern const double MT_FROM[MC_FROM], MT_TO[MC_TO];
+extern const int MT_POINTS[4];
+extern const double MT_DRIVE[3];                             /* Vpp of the part tester */
 
 /* /etc/dsomod/meter.conf */
 typedef struct {
     int mode;
     int fn, freq, level, ri, place, circuit, speed;          /* the LCR meter */
     int vfn[2], range;                                       /* the voltmeter; range 0: auto, else step + 1 */
+    int show, from, to, points, repeat;                      /* the impedance graph */
+    int drive;                                               /* the part tester */
 } meter_set_t;
 
 enum { LS_START, LS_OK, LS_NOPART, LS_NOSIGNAL, LS_OVER,
@@ -37,6 +51,40 @@ typedef struct {
     double ref;
     int mstep;                           /* lo, hi: the highest V/div step they were read at */
 } volt_view_t;
+
+/* the impedance graph */
+#define SW_MAX 193
+enum { SW_START, SW_RUN, SW_DONE, SW_NOSIGNAL, SW_OVER };
+typedef struct {
+    int state, n, done;                                      /* points of the graph, measured so far */
+    mc_pt_t p[SW_MAX];                                       /* low to high; unc < 0: not yet */
+    double f0, f1;                                           /* the range shown */
+    int zoomed;
+    int cur;                                                 /* the cursor's point */
+    mc_res_t res[3];
+    int nres;
+    double secs;                                             /* what the sweep took */
+} sweep_view_t;
+
+/* the part tester */
+enum { PS_START, PS_LIVE, PS_WORK, PS_NOSIGNAL, PS_OVER, PS_WIRING };
+enum { TR_12, TR_13, TR_23, TR_GAIN, TR_GAIN2, TR_GATE, TR_GATE2, TR_DONE };     /* the transistor's steps */
+typedef struct {
+    int three;                                               /* Test: Transistor */
+    int state;
+    pt_curve_t c;                                            /* the curve on the screen */
+    pt_look_t look;
+    pt_two_t two;                                            /* two leads: what it is */
+    int known;                                               /* two.kind holds */
+    mc_part_t rlc;                                           /* R, C, L: the reading at f */
+    double f, unc;
+    double loss, loss_f, loss_lim;                           /* C, L: ohms in series with it, where they were read, the least that could be told */
+    /* three leads */
+    int step;                                                /* TR_* */
+    pt_three_t tr;
+    double hfe, ic, vth;                                     /* 0: not known */
+    int guess;                                               /* emitter and collector are the drops' guess only */
+} part_view_t;
 
 /* what the middle of the screen shows */
 enum { PG_MAIN, PG_CAL, PG_WIZ };
@@ -67,6 +115,9 @@ typedef struct {
     uint8_t gok[2];                                          /* Gain is done with this channel's Probe setting */
     lcr_view_t l;
     volt_view_t v[2];
+    sweep_view_t sw;
+    part_view_t pt;
+    char file[96];                                           /* the CSV file being written */
     wiz_t w;
     menu_t m;
     char msg[96];

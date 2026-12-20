@@ -11,6 +11,7 @@ typedef double _Complex cpx;
 
 #define MC_CODES   25.0                  /* ADC codes a division */
 #define MC_NF      6                     /* test frequencies */
+#define MC_FX      MC_NF                 /* and one more place: any frequency, filled in by mc_cal_at() */
 #define MC_NS      12                    /* V/div steps, 2 mV to 10 V at the BNC */
 #define MC_NR      4                     /* known resistors */
 extern const double MC_F[MC_NF], MC_VD[MC_NS], MC_R0[MC_NR];
@@ -33,11 +34,12 @@ typedef struct {
     /* the channels against each other: how each one shows a sine at each
      * V/div and frequency, against CH1 at its first step (1 = the same) */
     int match;                           /* 2: the steps by the generator's settings, 1: by links only */
-    cpx m[2][MC_NS][MC_NF];
+    cpx m[2][MC_NS][MC_NF + 1];
     uint8_t mok[2][MC_NS];
     /* without a part, and with the leads shorted: [place][resistor][frequency] */
     uint8_t ok_o[2][MC_NR], ok_s[2][MC_NR];
-    cpx yo[2][MC_NR][MC_NF], zs[2][MC_NR][MC_NF];
+    cpx yo[2][MC_NR][MC_NF + 1], zs[2][MC_NR][MC_NF + 1];
+    double fx;                           /* the frequency of MC_FX */
     double r[MC_NR];                     /* the resistors as measured with a multimeter */
     uint8_t rok[MC_NR];
     /* voltmeter */
@@ -55,6 +57,11 @@ void mc_cal_init(mc_cal_t c[MC_NP]);
 int  mc_cal_load(mc_cal_t c[MC_NP], const char *path);       /* 0 ok; nothing usable: as init */
 int  mc_cal_save(const mc_cal_t c[MC_NP], const char *path);
 void mc_cal_share(mc_cal_t c[MC_NP], int from);              /* what does not depend on the probe, from one to all */
+/* Any frequency: what the calibration knows there goes to the place MC_FX, out
+ * of its neighbours. Between them and beyond: the size in log f, a phase as
+ * what makes one (a / f: the coupling, b f: a delay), leads as their C or L */
+void mc_cal_at(mc_cal_t *c, double f);
+double mc_freq(const mc_cal_t *c, int f);                    /* of a place */
 /* V2/V1 as it is, from the two amplitudes (codes) at steps s1, s2 */
 cpx  mc_ratio(const mc_cal_t *c, cpx a1, cpx a2, int s1, int s2, int f);
 /* The channel comparison, both channels on the generator. k < MC_MS: both at
@@ -93,6 +100,13 @@ int mc_open_gnd(const mc_cal_t *c, int ri);
  * the next higher frequency (the leads' capacitance or inductance is one
  * for all), the real one is taken as 0 */
 void mc_leads(cpx v[MC_NF], const double err[MC_NF]);
+
+/* the impedance graph: a point of it (unc < 0: not measured), and what its
+ * curve goes through: the frequencies at which the part is neither coil nor
+ * capacitor. par 0: the smallest |Z| (in series), 1: the largest */
+typedef struct { float f, re, im, unc; } mc_pt_t;
+typedef struct { double f, z, q; int par; } mc_res_t;
+int mc_resonances(const mc_pt_t *p, int n, mc_res_t *o, int max);
 
 enum { MF_AUTO, MF_C, MF_L, MF_R, MF_Z, MF_N };        /* what is shown */
 enum { MM_AUTO, MM_SER, MM_PAR, MM_N };                /* equivalent circuit */

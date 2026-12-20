@@ -78,7 +78,7 @@ static int hex6(const char *v, uint32_t *out)
 /* reads the theme file into t (colours over the stock palette) */
 static void read_theme(uitheme_t *t, const char *id)
 {
-    char path[128];
+    char path[256];
     FILE *f = NULL;
     snprintf(path, sizeof path, UI_THEME_ROOT THEME_DIR_LOCAL "/%s.theme", id);
     if (!(f = fopen(path, "r"))) {

@@ -17,18 +17,23 @@ static double gauss(void) { return sqrt(-2 * log(1 - rnd())) * cos(2 * M_PI * rn
 static const double TB[MC_NF] = { 5e-3, 5e-3, 5e-4, 5e-5, 5e-6, 5e-7 };
 static int g_ideal;
 
+/* a place of the calibration: one of the six frequencies, or any (MC_FX) */
+static double g_fx = 3e3;
+static double fq(int f) { return f < MC_NF ? MC_F[f] : g_fx; }
+static double tbq(int f) { return f < MC_NF ? TB[f] : 0.5 / g_fx; }
+
 /* the channels: gain by step, a delay, the attenuators' own phase */
 static cpx chan(int h, int s, int f)
 {
     if (g_ideal) return 1;
     double g = (h ? 0.96 : 1.0) * (1 + 0.012 * sin(3.1 * s + 2 * h));
     double t = h ? 350e-12 + 60e-12 * sin(1.7 * s) : 40e-12 * cos(2.3 * s);
-    return g * cexp(-2 * M_PI * MC_F[f] * t * I);
+    return g * cexp(-2 * M_PI * fq(f) * t * I);
 }
 
 static void take(cpx v, int h, int s, int f, int16_t *x, double ph)
 {
-    double w = 2 * M_PI * MC_F[f] * 15.4 * TB[f] / N;
+    double w = 2 * M_PI * fq(f) * 15.4 * tbq(f) / N;
     cpx a = v * chan(h, s, f) / MC_VD[s] * MC_CODES * cexp(ph * I);
     for (int i = 0; i < N; i++) {
         double y = creal(a * cexp(w * i * I)) + (h ? -2.3 : 1.6) + (g_ideal ? 0 : gauss());
@@ -42,7 +47,7 @@ static cpx measure_one(cpx v, int h, int s, int f)
     static int16_t x[N];
     mc_sine_t a;
     take(v, h, s, f, x, 2 * M_PI * rnd());
-    if (mc_sine(x, N, 2 * M_PI * MC_F[f] * 15.4 * TB[f] / N, &a)) { printf("no sine\n"); exit(1); }
+    if (mc_sine(x, N, 2 * M_PI * fq(f) * 15.4 * tbq(f) / N, &a)) { printf("no sine\n"); exit(1); }
     return a.a;
 }
 
@@ -51,7 +56,7 @@ static int step_for(cpx v) { int s = 0; while (s < MC_NS - 1 && cabs(v) > 4 * MC
 static cpx measure(const mc_cal_t *c, cpx v1, cpx v2, int s1, int s2, int f, int recs, double *spread)
 {
     static int16_t x[2][N];
-    double w = 2 * M_PI * MC_F[f] * 15.4 * TB[f] / N, e2 = 0;
+    double w = 2 * M_PI * fq(f) * 15.4 * tbq(f) / N, e2 = 0;
     cpx sum = 0, r[64];
     for (int k = 0; k < recs; k++) {
         double ph = 2 * M_PI * rnd();
@@ -69,10 +74,10 @@ static cpx measure(const mc_cal_t *c, cpx v1, cpx v2, int s1, int s2, int f, int
 
 /* what the circuit does: the generator behind 50 ohms, CH1, R and the part */
 static const double RT[MC_NR] = { 46.8, 1004, 9960, 100300 };
-static cpx yin(int f) { return 1e-6 + 2 * M_PI * MC_F[f] * 110e-12 * I; }       /* with a cable */
+static cpx yin(int f) { return 1e-6 + 2 * M_PI * fq(f) * 110e-12 * I; }       /* with a cable */
 static void circuit(cpx zx, int place, int ri, int f, double amp, cpx *v1, cpx *v2)
 {
-    double w = 2 * M_PI * MC_F[f];
+    double w = 2 * M_PI * fq(f);
     cpx zp = zx + 0.012 + w * 25e-9 * I;                     /* the leads */
     cpx yp = 1 / zp + w * 0.8e-12 * I;                       /* and what is beside the part */
     cpx up = place == MC_GND ? RT[ri] : 1 / yp, lo = place == MC_GND ? 1 / (yp + yin(f)) : 1 / (1 / RT[ri] + yin(f));
@@ -296,6 +301,32 @@ static void leads(void)
     }
 }
 
+/* the impedance graph: any frequency with the calibration of six */
+static void sweep(mc_cal_t *c)
+{
+    static const struct { const char *name; double r, l, c; } P[] = {
+        { "100 nF", 0.2, 0, 100e-9 }, { "1 kohm", 1000, 0, 0 }, { "100 uH, 100 nF", 3, 100e-6, 100e-9 }, { "1 mH", 5, 1e-3, 0 }, { "220 ohm", 220, 0, 0 } };
+    int n = 0, in = 0;
+    double worst = 0;
+    for (int k = 0; k < 5; k++) for (int i = 0; i <= 48; i++) {
+        g_fx = 20 * pow(10, i / 48.0 * 5.7);                   /* 20 Hz to 10 MHz */
+        mc_cal_at(c, g_fx);
+        double w = 2 * M_PI * g_fx, unc;
+        cpx zx = P[k].r + w * P[k].l * I + (P[k].c > 0 ? 1 / (w * P[k].c * I) : 0), z = lcr(c, zx, MC_GND, 1, MC_FX, 0, &unc);
+        double e = cabs(z - zx) / cabs(zx);
+        n++; in += e < unc * 1.3;
+        if (unc < 0.05 && e > worst) worst = e;
+        if (unc < 0.05) CHECK(e < 0.06, "sweep, %s at %.0f Hz: %.1f %% off, estimated %.1f", P[k].name, g_fx, e * 100, unc * 100);
+    }
+    CHECK(in > 0.97 * n, "sweep: %d of %d within the estimated error", in, n);
+    printf("sweep: %d of %d within the estimated error, the worst where it is below 5 %%: %.1f %%\n", in, n, worst * 100);
+    /* at the six themselves it is the calibration */
+    for (int f = 0; f < MC_NF; f++) {
+        mc_cal_at(c, MC_F[f]);
+        for (int s = 0; s < MC_MS && f != 1; s++) CHECK(cabs(c->m[1][s][MC_FX] - c->m[1][s][f]) < 1e-9, "place %d step %d", f, s);
+    }
+}
+
 int main(void)
 {
     static mc_cal_t sets[MC_NP], nones[MC_NP], got[MC_NP];
@@ -332,6 +363,7 @@ int main(void)
     CHECK(coil.fn == MF_L && !coil.par && fabs(coil.l - 0.1) < 1e-6, "a coil with 800 ohm of wire: %g H", coil.l);
     mc_part(1 / (2 * M_PI * 1e3 * 1e-9 * I), 1e3, MF_AUTO, MM_AUTO, 0, &small);
     CHECK(small.fn == MF_C && small.par && fabs(small.c - 1e-9) < 1e-14, "1 nF: %g", small.c);
+    sweep(&cal);
     wiring(&cal, "calibrated");
     wiring(&none, "not calibrated");
     spikes();

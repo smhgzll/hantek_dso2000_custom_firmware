@@ -1,17 +1,19 @@
-/* meter.c - Utility > Apps > LCR Meter and Voltmeter (docs/METER.md).
+/* meter.c - Utility > Apps > LCR Meter, Impedance, Part Tester and Voltmeter
+ * (docs/METER.md).
  *
- *   dsomod meter lcr | volt       open the screen (the menu items)
+ *   dsomod meter lcr | sweep | part | volt   open the screen (the menu items)
  *   dsomod meter off              close it
  *   dsomod meter set NAME VALUE   a setting of the open meter, as in its
  *                                 menus: freq 10k, resistor 47, ch1 ac ...
  *   dsomod meter status           the last readings as KEY=VALUE
- *   dsomod meter run [lcr|volt]   the job, in the foreground
+ *   dsomod meter run [lcr|...]    the job, in the foreground
  *
  * The LCR meter: the signal generator drives the part through a known
  * resistor; CH1 sees the generator's side, CH2 the point between the two.
  * The ratio of the two sines, amplitude and phase, gives the part's
- * impedance (mcalc.c). The voltmeter reads the mean and the rms of both
- * channels.
+ * impedance (mcalc.c). The same circuit makes a graph of it over the
+ * frequency (meter_sweep.c) and tells parts apart by their current
+ * (meter_part.c). The voltmeter reads the mean and the rms of both channels.
  *
  * phoenix goes on underneath, as the driver of the channels and the
  * generator: settings go to it over SCPI, its samples come through
@@ -24,10 +26,8 @@
  * The calibration (/etc/dsomod/meter.cal) is the meter's own. phoenix's
  * calibration is neither read nor written.
  */
-#include "meter.h"
-#include "instr.h"
+#include "meter_int.h"
 #include "mexact.h"
-#include "spec_shm.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -52,21 +52,19 @@
 #define METER_CSV   USB_ROOT "/dsomod_meter.csv"
 
 static const char *const SPEED[3] = { "Fast", "Medium", "Slow" };
-static const int RECS[3] = { 1, 4, 16 };                     /* records a reading */
+const int MT_RECS[3] = { 1, 4, 16 };                         /* records a reading */
 /* s/div for each test frequency: 7 to 9 periods on the screen */
 static const double TB[MC_NF] = { 5e-3, 5e-3, 500e-6, 50e-6, 5e-6, 500e-9 };
 #define TB_VOLT 10e-3
 
-static meter_set_t S;
-static meter_view_t V;
-static mc_cal_t CAL[MC_NP];               /* one for each Probe setting (mcalc.h) */
-#define CV(c) (CAL[mc_probe_n(V.probe[c])])   /* this channel's */
-#define C     CV(1)                       /* the LCR meter's: both channels have the same */
+meter_set_t S;
+meter_view_t V;
+mc_cal_t CAL[MC_NP];
 static spec_shm_t *g_shm;
 static volatile sig_atomic_t g_term, g_kick;
 static int g_quit;                       /* MENU on the main page */
-static volatile int g_restart;           /* a setting changed: the reading in progress is void */
-static int g_dirty;                      /* 1 the readings, 2 everything */
+volatile int g_restart;
+int g_dirty;
 static int g_dead;                       /* SCPI questions in a row without an answer */
 
 static void on_term(int s) { (void)s; g_term = 1; }
@@ -82,20 +80,35 @@ static int64_t now_us(void)
 /* say: how the reading stands, with each one anew. answer: what a key did,
  * which stays for three seconds */
 static int64_t g_told_us;
-static void say(int kind, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
-#define answer(...) do { g_told_us = 0; say(__VA_ARGS__); g_told_us = now_us() + 3000000; } while (0)
-static void say(int kind, const char *fmt, ...)
+#define say    mt_say
+#define answer mt_answer
+static void told(int kind, const char *fmt, va_list ap)
 {
     char b[sizeof V.msg];
-    va_list ap;
     if (now_us() < g_told_us) return;
-    va_start(ap, fmt);
     vsnprintf(b, sizeof b, fmt, ap);
-    va_end(ap);
     if (V.msg_kind == kind && !strcmp(b, V.msg)) return;
     memcpy(V.msg, b, sizeof V.msg);
     V.msg_kind = kind;
     if (!g_dirty) g_dirty = 1;
+}
+
+void say(int kind, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    told(kind, fmt, ap);
+    va_end(ap);
+}
+
+void answer(int kind, const char *fmt, ...)
+{
+    va_list ap;
+    g_told_us = 0;
+    va_start(ap, fmt);
+    told(kind, fmt, ap);
+    va_end(ap);
+    g_told_us = now_us() + 3000000;
 }
 
 /* ========================================================== settings */
@@ -106,7 +119,7 @@ static void set_load(void)
 {
     conf_t c = {0};
     conf_load(&c, METER_CONF);
-    S.mode = in(conf_int(&c, "MODE", 0), 0, 1, 0);
+    S.mode = in(conf_int(&c, "MODE", 0), 0, MT_N - 1, 0);
     S.fn = in(conf_int(&c, "FUNCTION", 0), 0, MF_N - 1, 0);
     S.freq = in(conf_int(&c, "FREQ", 2), 0, MC_NF - 1, 2);
     S.level = in(conf_int(&c, "LEVEL", 3), 0, MC_LEVELS - 1, 3);
@@ -117,6 +130,12 @@ static void set_load(void)
     S.vfn[0] = in(conf_int(&c, "CH1", VF_DC), 0, VF_N - 1, VF_DC);
     S.vfn[1] = in(conf_int(&c, "CH2", VF_DC), 0, VF_N - 1, VF_DC);
     S.range = in(conf_int(&c, "RANGE", 0), 0, MC_NS, 0);
+    S.show = in(conf_int(&c, "SHOW", 0), 0, SH_N - 1, 0);
+    S.from = in(conf_int(&c, "FROM", 1), 0, MC_FROM - 1, 1);
+    S.to = in(conf_int(&c, "TO", 3), 0, MC_TO - 1, 3);
+    S.points = in(conf_int(&c, "POINTS", 1), 0, 3, 1);
+    S.repeat = in(conf_int(&c, "REPEAT", 0), 0, 1, 0);
+    S.drive = in(conf_int(&c, "DRIVE", 2), 0, 2, 2);
     S_was = S;
 }
 
@@ -135,6 +154,12 @@ static void set_save(void)
     conf_set_int(&c, "CH1", S.vfn[0]);
     conf_set_int(&c, "CH2", S.vfn[1]);
     conf_set_int(&c, "RANGE", S.range);
+    conf_set_int(&c, "SHOW", S.show);
+    conf_set_int(&c, "FROM", S.from);
+    conf_set_int(&c, "TO", S.to);
+    conf_set_int(&c, "POINTS", S.points);
+    conf_set_int(&c, "REPEAT", S.repeat);
+    conf_set_int(&c, "DRIVE", S.drive);
     conf_save(&c, METER_CONF, "# dsomod meter: the LCR meter's and the voltmeter's settings (docs/METER.md)\n");
 }
 
@@ -158,6 +183,7 @@ static const char *const SAVED[] = {
     ":RUNning",
 };
 #define NSAVED ((int)(sizeof SAVED / sizeof *SAVED))
+#define PROBE0 2
 #define SCALE0 12
 #define OFFS0  14
 #define LVL0   18
@@ -263,7 +289,7 @@ static void levels_save(void)
 
 static int settings_save(void)
 {
-    if (saved_read()) { memset(g_touched, 1, sizeof g_touched); settings_lent(1); return 0; }
+    if (saved_read()) { memset(g_touched, 1, sizeof g_touched); settings_lent(1); return 1; }     /* from a run that was cut off */
     for (int i = 0; i < NSAVED; i++) {
         char q[48];
         g_saved[i][0] = 0;
@@ -301,12 +327,16 @@ static int phoenix_away(void)            /* stopped on purpose: its screen belon
     return away;
 }
 
+int mt_soon;                              /* a key did something: no waiting with g_dirty 1 */
+#define g_soon mt_soon
+
 /* keys, heartbeat, the screen; every wait of the job comes through here.
  * 0: go on; 1: the job ends */
 static int pump(int ms)
 {
     int64_t end = now_us() + (int64_t)ms * 1000;
     static int64_t drawn;
+    static int cost;                                         /* us the last drawing took */
     for (;;) {
         int64_t t = now_us();
         g_shm->alive_us = t;
@@ -317,13 +347,15 @@ static int pump(int ms)
             g_shm->key_r++;
             key(k.code, k.value);
         }
-        if (g_dirty && (g_dirty > 1 || t - drawn > 120000)) {
+        if (g_dirty && (g_dirty > 1 || g_soon || t - drawn > (cost > 40000 ? 3 * cost : 120000))) {     /* (at most a quarter of the time) */
             int all = g_dirty > 1;
-            g_dirty = 0;
+            g_dirty = g_soon = 0;
             menu_fill();
             for (int c = 0; c < 2; c++) V.gok[c] = CV(c).gok[c];
             mui_draw(&S, &V, &C, all);
             drawn = now_us();
+            cost = (int)(drawn - t);
+            DBG("drawn in %d ms, all %d\n", (int)((drawn - t) / 1000), all);
         }
         t = now_us();
         if (t >= end) return g_term || g_quit;
@@ -333,30 +365,31 @@ static int pump(int ms)
 }
 
 /* ======================================================== acquisition */
-/* what phoenix has been told, and what it should be */
-typedef struct { double tb, f, vpp, off; int s[2], ac, dc_gen, gen, lvl[2]; } acq_t;      /* lvl: the trigger levels, codes */
-static acq_t g_is, g_want;
+acq_t g_is, g_want;
 static double g_fs;
 static int64_t g_gate_us;                /* records started before this are older than the settings */
 static int g_gate;                       /* when a record does not say when it was started. 2: wait for
                                           * the first one drawn after it, 1: two captures more */
 static uint32_t g_gate_arms, g_frame_r;
-static spec_frame_t g_fr;
+spec_frame_t g_fr;
 
 /* no record fits for a while: a command was lost, or the scope took another
  * value than the one sent. Everything is sent again with the next apply() */
-static void say_again(void)
+#define say_again mt_say_again
+void say_again(void)
 {
     g_is.s[0] = g_is.s[1] = -1;
     g_is.ac = -1;
     g_is.tb = 0;
 }
 
-static void want_as_is(void)
+#define want_as_is mt_want_as_is
+void want_as_is(void)
 {
     int s[2] = { g_want.s[0], g_want.s[1] };
     g_want = g_is;
     for (int c = 0; c < 2; c++) if (g_want.s[c] < 0) g_want.s[c] = s[c] < 0 ? 8 : s[c];     /* (not told yet) */
+    g_want.settle = 0;
 }
 
 static int cpl(int ac) { return setf(":CHANnel1:COUPling %s", ac ? "AC" : "DC") | setf(":CHANnel2:COUPling %s", ac ? "AC" : "DC"); }
@@ -364,7 +397,8 @@ static int cpl(int ac) { return setf(":CHANnel1:COUPling %s", ac ? "AC" : "DC") 
 /* sends what differs. The tap leaves out records with an old V/div or time
  * base itself; a change of the generator it cannot see, so after each one
  * the captures in progress are let go by (frame()) */
-static void apply(void)
+#define apply mt_apply
+void apply(void)
 {
     acq_t *i = &g_is, *w = &g_want;
     int n = 0;
@@ -389,11 +423,12 @@ static void apply(void)
     }
     if (w->gen) {
         if (i->dc_gen != w->dc_gen || i->gen != w->gen) { setf(":DDS:TYPE %s", w->dc_gen ? "DC" : "SINE"); n++; }
-        if (!w->dc_gen && (i->f != w->f || i->dc_gen != w->dc_gen)) { setf(":DDS:FREQ %g", w->f); n++; }
+        if (!w->dc_gen && (i->f != w->f || i->dc_gen != w->dc_gen)) { setf(":DDS:FREQ %.9g", w->f); n++; }
         if (!w->dc_gen && (i->vpp != w->vpp || i->dc_gen != w->dc_gen)) { setf(":DDS:AMP %g", w->vpp); n++; }
         if (i->off != w->off || i->gen != w->gen || i->dc_gen != w->dc_gen) { setf(":DDS:OFFSet %g", w->off); n++; }
         if (i->gen != w->gen) setf(":DDS:SWITch ON");
     }
+    if (settle < w->settle && i->f != w->f) settle = w->settle;
     *i = *w;
     if (!n) return;
     DBG("settings: %d sent, %g s/div, steps %d %d, levels %d %d\n", n, w->tb, w->s[0], w->s[1], w->lvl[0], w->lvl[1]);
@@ -430,7 +465,8 @@ static int frame_fits(void)
 
 /* the next record that belongs to the settings. 1 yes, 0 none in time or
  * interrupted (a setting, a key, the end) */
-static int frame(int ms)
+#define frame mt_frame
+int frame(int ms)
 {
     int64_t end = now_us() + (int64_t)ms * 1000;
     for (;;) {
@@ -451,7 +487,8 @@ static int frame(int ms)
 }
 
 /* samples a second, and how many of them phoenix has filled */
-static double frame_rate(int *n)
+#define frame_rate mt_frame_rate
+double frame_rate(int *n)
 {
     int m = 0;
     for (int c = 0; c < 2; c++) {
@@ -468,7 +505,8 @@ static double frame_rate(int *n)
 
 /* the V/div step for a channel whose largest sample is pk codes from the
  * middle at step s; the same one while it fits */
-static int fit(int pk, int s, int top)
+#define fit mt_fit
+int fit(int pk, int s, int top)
 {
     if (pk >= 126) return s + 3 < top ? s + 3 : top;         /* off the screen: far up, then straight down to the right one */
     if (pk >= 120) return s + (s < top);
@@ -479,10 +517,8 @@ static int fit(int pk, int s, int top)
     return b;
 }
 
-/* one ratio V2/V1 out of recs records at the wanted settings. range: choose
- * V/div. LS_OK, LS_NOSIGNAL, LS_OVER; LS_START: interrupted or no record */
-typedef struct { cpx r, a1, a2; double noise; int n; } ratio_t;
-static int ratio(int fi, int recs, int range, int raw, ratio_t *o)
+#define ratio mt_ratio
+int ratio(int fi, int recs, int range, int raw, ratio_t *o)
 {
     cpx sum = 0, s1 = 0, s2 = 0, rr[64];
     mc_cal_t plain = { .match = 0 };                          /* the channels as they are */
@@ -496,7 +532,7 @@ static int ratio(int fi, int recs, int range, int raw, ratio_t *o)
         double fs = frame_rate(&n);
         mc_sine_t a[2];
         if (fs <= 0) return LS_START;
-        double w = 2 * M_PI * MC_F[fi] / fs;
+        double w = 2 * M_PI * mc_freq(&C, fi) / fs;
         DBG("record: n %d fs %g (%g) steps %d %d\n", n, fs, g_fs, g_is.s[0], g_is.s[1]);
         if (mc_sine(g_fr.x[0], n, w, &a[0]) || mc_sine(g_fr.x[1], n, w, &a[1])) {
             if (++tries > 8) return LS_START;
@@ -517,6 +553,8 @@ static int ratio(int fi, int recs, int range, int raw, ratio_t *o)
         if (over) return LS_OVER;
         /* a sine of this frequency on CH1, or there is nothing to measure */
         if (cabs(a[0].a) < 4 || cabs(a[0].a) * MC_VD[g_is.s[0]] / MC_CODES * V.probe[0] < g_is.vpp * 0.02 || a[0].resid > cabs(a[0].a)) return LS_NOSIGNAL;
+        double wild = a[1].resid * MC_VD[g_is.s[1]] * V.probe[1] / (cabs(a[0].a) * MC_VD[g_is.s[0]] * V.probe[0]);
+        if (wild > o->wild) o->wild = wild;
         rr[k] = mc_ratio(cal, a[0].a, a[1].a, g_is.s[0], g_is.s[1], fi);
         /* (each record starts at another phase: only the ratio can be averaged) */
         sum += rr[k]; s1 += cabs(a[0].a); s2 += cabs(a[1].a);
@@ -527,6 +565,32 @@ static int ratio(int fi, int recs, int range, int raw, ratio_t *o)
     for (int k = 0; k < recs; k++) e += creal((rr[k] - o->r) * conj(rr[k] - o->r));
     o->noise = recs > 1 ? sqrt(e / (recs - 1) / recs) : 0.5 / MC_CODES * MC_VD[g_is.s[1]] / MC_VD[g_is.s[0]] / fmax(creal(o->a1) / MC_CODES, 0.1) * 0.05;
     return LS_OK;
+}
+
+int mt_gone(void) { return g_restart || g_term || g_quit; }
+
+/* 6 to 15 periods on the screen. From 1 MHz on 500 ns/div: at faster ones
+ * the samples get few, and then phoenix makes them up */
+double mt_tb(double f)
+{
+    double want = 0.39 / f, d = 1e-9;
+    while (d * 10 <= want) d *= 10;
+    double t = want <= d ? d : want <= 2 * d ? 2 * d : want <= 5 * d ? 5 * d : 10 * d;
+    return t < 500e-9 ? 500e-9 : t;
+}
+
+/* (changing it takes phoenix about a second: who can, keeps it) */
+int mt_tb_fits(double t, double f)
+{
+    double n = 16 * f * t;
+    return t >= 500e-9 && n >= 5 && (n <= 160 || t <= 500e-9);
+}
+
+int mt_step(double volts, int ch)
+{
+    int b = 0;
+    while (b < MC_MS - 1 && fabs(volts) / V.probe[ch] * MC_CODES > 85 * MC_VD[b]) b++;
+    return b;
 }
 
 /* =================================================== the LCR meter */
@@ -543,7 +607,7 @@ static void lcr_setup(void)
     g_want.ac = 1;                                           /* an offset of the generator would push small sines off the screen */
 }
 
-static void last_write(int now);
+#define last_write mt_last_write
 
 static void lcr_read(void)
 {
@@ -551,7 +615,7 @@ static void lcr_read(void)
     int fi = S.freq, ri = S.ri, place = S.place;
     lcr_setup();
     /* a start near the truth: CH1 sees nearly all of the generator's voltage */
-    int st = ratio(fi, RECS[S.speed], 1, 0, &q);
+    int st = ratio(fi, MT_RECS[S.speed], 1, 0, &q);
     if (g_restart || g_term || g_quit || V.hold) return;
     lcr_view_t *l = &V.l;
     static int quiet;
@@ -583,6 +647,7 @@ static void lcr_read(void)
     l->best = b != ri ? b : -1;
     char t[24];
     if (l->st == LS_NOPART) say(0, "No part between the leads, or far more than %s can measure", (mt_ohm(C.r[ri], t, sizeof t), t));
+    else if (q.wild > MT_WILD) say(2, "CH2 has more than this sine: another signal, or a diode or the like (Part Tester)");
     else if (l->st == LS_WIRING) say(2, "Check the wiring: CH1 and CH2 are swapped, or get another signal");
     /* the signal is good, only what is leads and what is part is not known */
     else if (l->st == LS_SMALL && !C.ok_s[place][ri] && l->loss < 0.3) say(2, "As small as the leads: do Calibrate > Short (page 3), then measure again");
@@ -779,7 +844,7 @@ static void volt_read(void)
         g_acc[c][1] += (ac2 > 0.1 ? ac2 : 0) * k * k;        /* (less than a third of a code: the converter's steps) */
         g_acc[c][2] += (m[c].hi - m[c].lo) * k;
     }
-    if (++g_nacc < RECS[S.speed]) return;
+    if (++g_nacc < MT_RECS[S.speed]) return;
     n = g_nacc; g_nacc = 0;
     if (V.hold) return;
     if (tb[0] != tb[1]) turn ^= 1;
@@ -811,7 +876,7 @@ static void volt_read(void)
 }
 
 /* =========================================================== results */
-static void last_write(int now)
+void last_write(int now)
 {
     static int64_t at;
     int64_t t = now_us();
@@ -820,8 +885,10 @@ static void last_write(int now)
     FILE *f = fopen(METER_LAST ".new", "w");
     if (!f) return;
     static const char *const ST[] = { "start", "ok", "no part", "no signal", "overload", "too small", "wiring" };
-    fprintf(f, "MODE=%s\nHOLD=%d\n", S.mode == MT_LCR ? "lcr" : "volt", V.hold);
-    if (S.mode == MT_LCR) {
+    fprintf(f, "MODE=%s\nHOLD=%d\n", MT_MODE[S.mode], V.hold);
+    if (S.mode == MT_SWEEP) sweep_last(f);
+    else if (S.mode == MT_PART) part_last(f);
+    else if (S.mode == MT_LCR) {
         const mc_part_t *p = &V.l.p;
         fprintf(f, "STATE=%s\nFREQ=%g\nLEVEL=%g\nRESISTOR=%g\nPLACE=%s\nV1DIV=%g\nV2DIV=%g\n", ST[V.l.st], MC_F[S.freq], MT_LEVEL[S.level],
                 C.r[S.ri], S.place ? "top" : "gnd", MC_VD[g_is.s[0]], MC_VD[g_is.s[1]]);
@@ -841,7 +908,8 @@ static void last_write(int now)
 
 /* Writing to the flash or a stick can take seconds, and a job without a
  * heartbeat loses the screen: a child does it. fn's result, -1: none */
-static int beside(int (*fn)(void))
+#define beside mt_beside
+int beside(int (*fn)(void))
 {
     pid_t p = fork();
     if (p < 0) return fn();
@@ -859,7 +927,15 @@ static int csv_write(void);
 static void csv_save(void)
 {
     if (!usb_mounted()) { answer(2, "Save: no USB stick"); return; }
-    if (S.mode == MT_LCR && V.l.st != LS_OK) { answer(2, "Save: no reading yet"); return; }
+    if (S.mode == MT_LCR ? V.l.st != LS_OK : S.mode == MT_SWEEP ? V.sw.done < 2 : S.mode == MT_PART && !V.pt.c.n) { answer(2, "Save: no reading yet"); return; }
+    if (S.mode == MT_SWEEP || S.mode == MT_PART) {           /* a file of its own for each */
+        const char *what = S.mode == MT_SWEEP ? "impedance" : "part";
+        int i = 1;
+        do snprintf(V.file, sizeof V.file, USB_ROOT "/dsomod_%s_%03d.csv", what, i); while (file_exists(V.file) && ++i < 1000);
+        if (beside(S.mode == MT_SWEEP ? sweep_csv : part_csv)) answer(3, "Save: the USB stick did not take it");
+        else answer(1, "Saved to %s", V.file + sizeof USB_ROOT);
+        return;
+    }
     if (beside(csv_write)) answer(3, "Save: the USB stick did not take it");
     else answer(1, "Saved to dsomod_meter.csv");
 }
@@ -1237,8 +1313,9 @@ static void cal_gain(void)
 
 /* ======================================================= the soft keys */
 enum { AC_NONE, AC_FN, AC_FREQ, AC_LEVEL, AC_RES, AC_PLACE, AC_CIRC, AC_SPEED, AC_REL, AC_PROBE, AC_PROBE1, AC_PROBE2, AC_SAVE,
-       AC_VOLT, AC_LCR, AC_CAL, AC_CLOSE, AC_CH1, AC_CH2, AC_RANGE, AC_MINMAX,
-       AC_WCH, AC_WRES, AC_WOPEN, AC_WSHORT, AC_WZERO, AC_WGAIN1, AC_WGAIN2, AC_WCLEAR, AC_BACK };
+       AC_VOLT, AC_LCR, AC_SWEEP, AC_PART, AC_CAL, AC_CLOSE, AC_CH1, AC_CH2, AC_RANGE, AC_MINMAX,
+       AC_WCH, AC_WRES, AC_WOPEN, AC_WSHORT, AC_WZERO, AC_WGAIN1, AC_WGAIN2, AC_WCLEAR, AC_BACK,
+       AC_SHOW, AC_FROM, AC_TO, AC_ZIN, AC_ZOUT, AC_POINTS, AC_REPEAT, AC_AGAIN, AC_TEST, AC_DRIVE };
 static const struct { const char *label; int lists; } ITEM[] = {
     [AC_FN] = { "Measure", 1 }, [AC_FREQ] = { "Frequency", 1 }, [AC_LEVEL] = { "Level", 1 }, [AC_RES] = { "Resistor", 1 },
     [AC_PLACE] = { "Part", 1 }, [AC_CIRC] = { "Circuit", 1 }, [AC_SPEED] = { "Speed", 1 }, [AC_REL] = { "Relative", 1 },
@@ -1247,12 +1324,17 @@ static const struct { const char *label; int lists; } ITEM[] = {
     [AC_CH1] = { "CH1", 1 }, [AC_CH2] = { "CH2", 1 }, [AC_RANGE] = { "Range", 1 }, [AC_MINMAX] = { "Reset Min/Max", 0 },
     [AC_WCH] = { "Channels", 0 }, [AC_WRES] = { "Resistors", 0 }, [AC_WOPEN] = { "Open", 0 }, [AC_WSHORT] = { "Short", 0 },
     [AC_WZERO] = { "Zero", 0 }, [AC_WGAIN1] = { "CH1 Gain", 0 }, [AC_WGAIN2] = { "CH2 Gain", 0 }, [AC_WCLEAR] = { "Clear All", 0 },
-    [AC_BACK] = { "Back", 0 },
+    [AC_BACK] = { "Back", 0 }, [AC_SWEEP] = { "Impedance", 0 }, [AC_PART] = { "Part Tester", 0 },
+    [AC_SHOW] = { "Show", 1 }, [AC_FROM] = { "From", 1 }, [AC_TO] = { "To", 1 }, [AC_ZIN] = { "Zoom In", 0 }, [AC_ZOUT] = { "Zoom Out", 0 },
+    [AC_POINTS] = { "Points", 1 }, [AC_REPEAT] = { "Repeat", 1 }, [AC_AGAIN] = { "Again", 0 }, [AC_TEST] = { "Test", 1 }, [AC_DRIVE] = { "Level", 1 },
 };
 static const uint8_t M_LCR[3][MENU_ITEMS] = {
-    { AC_FN, AC_FREQ, AC_LEVEL, AC_RES, AC_PLACE }, { AC_CIRC, AC_SPEED, AC_REL, AC_PROBE, AC_SAVE }, { AC_CAL, AC_VOLT, AC_CLOSE, 0, 0 } };
+    { AC_FN, AC_FREQ, AC_LEVEL, AC_RES, AC_PLACE }, { AC_CIRC, AC_SPEED, AC_REL, AC_PROBE, AC_SAVE }, { AC_CAL, AC_SWEEP, AC_PART, AC_VOLT, AC_CLOSE } };
 static const uint8_t M_VOLT[2][MENU_ITEMS] = { { AC_CH1, AC_CH2, AC_RANGE, AC_REL, AC_MINMAX }, { AC_PROBE1, AC_PROBE2, AC_SPEED, AC_SAVE, AC_CAL } };
-static const uint8_t M_VOLT3[MENU_ITEMS] = { AC_LCR, AC_CLOSE, 0, 0, 0 };
+static const uint8_t M_VOLT3[2][MENU_ITEMS] = { { AC_CLOSE, 0, 0, 0, 0 }, { AC_LCR, AC_SWEEP, AC_PART, AC_CLOSE, 0 } };
+static const uint8_t M_SWEEP[4][MENU_ITEMS] = { { AC_SHOW, AC_FROM, AC_TO, AC_ZIN, AC_ZOUT }, { AC_POINTS, AC_SPEED, AC_LEVEL, AC_RES, AC_PLACE },
+    { AC_AGAIN, AC_REPEAT, AC_PROBE, AC_SAVE, 0 }, { AC_CAL, AC_LCR, AC_PART, AC_VOLT, AC_CLOSE } };
+static const uint8_t M_PART[2][MENU_ITEMS] = { { AC_TEST, AC_DRIVE, AC_RES, AC_PROBE, AC_SAVE }, { AC_CAL, AC_LCR, AC_SWEEP, AC_VOLT, AC_CLOSE } };
 static const uint8_t M_CAL[2][MENU_ITEMS] = { { AC_WCH, AC_WRES, AC_WOPEN, AC_WSHORT, AC_BACK }, { AC_WZERO, AC_WGAIN1, AC_WGAIN2, AC_WCLEAR, AC_BACK } };
 static int g_page, g_calpage;
 static int64_t g_list_us;                /* the open list's last use */
@@ -1261,9 +1343,11 @@ static const uint8_t *menu_row(int *pages, int *page)
 {
     if (V.page == PG_CAL) { *pages = V.has_gen ? 2 : 1; *page = V.has_gen ? g_calpage : 0; return M_CAL[V.has_gen ? g_calpage : 1]; }
     *page = g_page;
-    if (S.mode == MT_LCR) { *pages = 3; return M_LCR[g_page]; }
-    *pages = 3;
-    return g_page == 2 ? M_VOLT3 : M_VOLT[g_page];
+    *pages = S.mode == MT_SWEEP ? 4 : S.mode == MT_PART ? 2 : 3;
+    if (S.mode == MT_LCR) return M_LCR[g_page];
+    if (S.mode == MT_SWEEP) return M_SWEEP[g_page];
+    if (S.mode == MT_PART) return M_PART[g_page];
+    return g_page == 2 ? M_VOLT3[V.has_gen] : M_VOLT[g_page];
 }
 
 /* the choices of an item: how many, the one in use, their texts */
@@ -1289,6 +1373,13 @@ static int choices(int a, int *cur, char t[13][20])
         for (int s = 0; s < MC_NS; s++) { mt_vdiv(s, 1, b, sizeof b); snprintf(t[n++], 20, "%.14s/div", b); }
         *cur = S.range;
         break;
+    case AC_SHOW: for (n = 0; n < SH_N; n++) snprintf(t[n], 20, "%s", MT_SHOW[n]); *cur = S.show; break;
+    case AC_FROM: for (n = 0; n < MC_FROM; n++) mt_hz(MT_FROM[n], t[n], 20); *cur = S.from; break;
+    case AC_TO: for (n = 0; n < MC_TO; n++) mt_hz(MT_TO[n], t[n], 20); *cur = S.to; break;
+    case AC_POINTS: for (n = 0; n < 4; n++) snprintf(t[n], 20, "%d", MT_POINTS[n]); *cur = S.points; break;
+    case AC_REPEAT: snprintf(t[0], 20, "Off"); snprintf(t[1], 20, "On"); n = 2; *cur = S.repeat; break;
+    case AC_TEST: snprintf(t[0], 20, "Part"); snprintf(t[1], 20, "Transistor"); n = 2; *cur = V.pt.three; break;
+    case AC_DRIVE: for (n = 0; n < 3; n++) snprintf(t[n], 20, "%g Vpp", MT_DRIVE[n]); *cur = S.drive; break;
     }
     return n;
 }
@@ -1333,7 +1424,16 @@ static void choose(int a, int k)
     case AC_PROBE1: case AC_PROBE2: probe_set(a == AC_PROBE2, MC_PROBE[k]); minmax_reset(); break;
     case AC_CH1: case AC_CH2: S.vfn[a == AC_CH2] = k; V.v[a == AC_CH2].rel = 0; V.v[a == AC_CH2].n = 0; break;
     case AC_RANGE: S.range = k; break;
+    case AC_SHOW: S.show = k; return;                        /* (the points stay) */
+    case AC_REPEAT: S.repeat = k; return;
+    case AC_FROM: S.from = k; if (MT_TO[S.to] < 9.9 * MT_FROM[k]) S.to = k ? k - 1 : 0; sweep_range(0, 0); break;
+    case AC_TO: S.to = k; if (MT_TO[k] < 9.9 * MT_FROM[S.from]) S.from = k + 1; sweep_range(0, 0); break;
+    case AC_POINTS: S.points = k; break;
+    case AC_TEST: V.pt.three = k; break;
+    case AC_DRIVE: S.drive = k; break;
     }
+    if (S.mode == MT_SWEEP) sweep_again();
+    if (S.mode == MT_PART) part_again();
     if (a == AC_FN || a == AC_CIRC || a == AC_FREQ) V.l.rel = 0;
     if (a != AC_REL) g_restart = 1;
 }
@@ -1364,7 +1464,7 @@ static void menu_fill(void)
     int pages, page, cur = 0;
     const uint8_t *row = menu_row(&pages, &page);
     static char t[13][20];
-    snprintf(m->title, sizeof m->title, "%s", V.page == PG_CAL ? "Calibrate" : S.mode == MT_LCR ? "LCR Meter" : "Voltmeter");
+    snprintf(m->title, sizeof m->title, "%s", V.page == PG_CAL ? "Calibrate" : MT_TITLE[S.mode]);
     snprintf(m->page, sizeof m->page, "%d/%d", (page + 1) & 7, pages & 7);
     for (int i = 0; i < MENU_ITEMS; i++) {
         int a = row[i];
@@ -1386,7 +1486,8 @@ static void menu_fill(void)
     }
 }
 
-static void list_close(void) { if (V.m.sel >= 0) { V.m.sel = -1; g_dirty = 2; } }
+#define list_close mt_list_close
+void list_close(void) { if (V.m.sel >= 0) { V.m.sel = -1; g_dirty = 2; } }
 
 static void page_to(int page) { V.page = page; V.m.sel = -1; g_dirty = 2; g_restart = 1; V.msg[0] = 0; V.msg_kind = 0; g_told_us = 0; }
 
@@ -1404,8 +1505,17 @@ static void act(int a)
 {
     switch (a) {
     case AC_SAVE: csv_save(); break;
-    case AC_VOLT: S.mode = MT_VOLT; g_page = 0; V.hold = 0; minmax_reset(); page_to(PG_MAIN); break;
-    case AC_LCR: S.mode = MT_LCR; g_page = 0; V.hold = 0; page_to(PG_MAIN); break;
+    case AC_VOLT: case AC_LCR: case AC_SWEEP: case AC_PART:
+        S.mode = a == AC_VOLT ? MT_VOLT : a == AC_LCR ? MT_LCR : a == AC_SWEEP ? MT_SWEEP : MT_PART;
+        g_page = 0; V.hold = 0;
+        minmax_reset();
+        if (S.mode == MT_SWEEP) sweep_again();
+        if (S.mode == MT_PART) part_again();
+        page_to(PG_MAIN);
+        last_write(1);                                       /* (`meter status` must not name the mode before) */
+        break;
+    case AC_ZIN: case AC_ZOUT: sweep_zoom(a == AC_ZIN); break;
+    case AC_AGAIN: V.hold = 0; sweep_again(); g_restart = 1; break;
     case AC_CAL: g_calpage = S.mode == MT_VOLT; page_to(PG_CAL); break;
     case AC_CLOSE: g_quit = 1; break;
     case AC_MINMAX: minmax_reset(); answer(1, "Min, max and mean start again"); break;
@@ -1497,9 +1607,26 @@ static void key(int code, int value)
         g_dirty = 2;
         return;
     }
+    if (V.page == PG_MAIN && V.m.sel < 0 && S.mode == MT_PART && part_key(code)) { g_dirty = 2; return; }
+    if (V.page == PG_MAIN && V.m.sel < 0 && S.mode == MT_SWEEP) {
+        if (code == 45 || code == 46 || code == 41 || code == 42) {      /* (a knob's events all have value 0) */
+            static long long last;
+            static int run;
+            long long now = now_us();
+            run = now - last < 120000 ? run + 1 : 0;
+            last = now;
+            sweep_cursor((code == 45 || code == 41 ? 1 : -1) * (run > 4 ? 3 : 1));      /* turned on quickly: three points a step */
+            return;
+        }
+        if (code == 33) { sweep_cursor(0); return; }
+        if (code == 51 || code == 52) { sweep_zoom(code == 51); g_dirty = 2; return; }                   /* as the time base: clockwise is closer */
+        if (code == 36) { sweep_range(0, 0); sweep_again(); g_restart = 1; g_dirty = 2; return; }
+        if (code == 21 && V.sw.state == SW_DONE) { act(AC_AGAIN); g_dirty = 2; return; }
+    }
     switch (code) {
     case 33:                                                 /* V0 push: closes a list, else Relative */
         if (V.m.sel >= 0) list_close();
+        else if (S.mode == MT_PART || S.mode == MT_SWEEP) break;
         else if (V.page == PG_MAIN) { choose(AC_REL, !(S.mode == MT_LCR ? V.l.rel : V.v[0].rel || V.v[1].rel)); g_dirty = 2; }
         break;
     case 7:
@@ -1512,7 +1639,10 @@ static void key(int code, int value)
         break;
     case 21: if (V.page == PG_MAIN) { V.hold = !V.hold; g_restart = 1; g_dirty = 2; last_write(1); } break;   /* Run/Stop */
     case 9: if (V.page == PG_MAIN) { csv_save(); g_dirty = 2; } break;                                   /* Save */
-    case 18: if (V.page == PG_MAIN && V.has_gen) act(S.mode == MT_LCR ? AC_VOLT : AC_LCR); break;        /* Measure */
+    case 18: {                                               /* Measure: the next meter */
+        static const uint8_t NEXT[MT_N] = { [MT_LCR] = AC_SWEEP, [MT_SWEEP] = AC_PART, [MT_PART] = AC_VOLT, [MT_VOLT] = AC_LCR };
+        if (V.page == PG_MAIN && V.has_gen) act(NEXT[S.mode]);
+        break; }
     case 15: case 16: if (V.page == PG_MAIN && S.mode == MT_VOLT) { choose(code == 15 ? AC_CH1 : AC_CH2, (S.vfn[code - 15] + 1) % VF_N); g_dirty = 2; } break;
     }
 }
@@ -1521,9 +1651,13 @@ static void key(int code, int value)
 static const struct { const char *name; int a; } NAMES[] = {
     { "mode", 0 }, { "measure", AC_FN }, { "freq", AC_FREQ }, { "level", AC_LEVEL }, { "resistor", AC_RES }, { "part", AC_PLACE },
     { "circuit", AC_CIRC }, { "speed", AC_SPEED }, { "relative", AC_REL }, { "probes", AC_PROBE }, { "probe1", AC_PROBE1 }, { "probe2", AC_PROBE2 },
-    { "ch1", AC_CH1 }, { "ch2", AC_CH2 }, { "range", AC_RANGE },
+    { "ch1", AC_CH1 }, { "ch2", AC_CH2 }, { "range", AC_RANGE }, { "show", AC_SHOW }, { "from", AC_FROM }, { "to", AC_TO },
+    { "points", AC_POINTS }, { "repeat", AC_REPEAT }, { "test", AC_TEST }, { "drive", AC_DRIVE },
 };
 #define NNAMES ((int)(sizeof NAMES / sizeof *NAMES))
+/* "dsomod meter do save" */
+static const struct { const char *name; int a; } DO[] = { { "save", AC_SAVE }, { "again", AC_AGAIN }, { "zoom-in", AC_ZIN }, { "zoom-out", AC_ZOUT } };
+#define NDO ((int)(sizeof DO / sizeof *DO))
 
 /* v against a choice's text, without blanks; its beginning is enough: "10k"
  * is "10 kHz" and "10 k", "100" is "100 Hz" (the first that fits) */
@@ -1543,9 +1677,9 @@ static int name_of(const char *s) { for (int i = 0; i < NNAMES; i++) if (!strcas
 static int choice_of(int i, const char *v)
 {
     static char t[13][20];
-    int cur = 0, n = 2;
+    int cur = 0, n = MT_N;
     if (NAMES[i].a) n = choices(NAMES[i].a, &cur, t);
-    else { strcpy(t[0], "lcr"); strcpy(t[1], "volt"); }
+    else for (int k = 0; k < MT_N; k++) strcpy(t[k], MT_MODE[k]);
     for (int k = 0; k < n; k++) if (text_fits(t[k], v)) return k;
     return -1;
 }
@@ -1558,10 +1692,14 @@ static void cmds(void)
     if (flock(fileno(f), LOCK_EX)) {}
     while (fgets(l, sizeof l, f)) {
         if (sscanf(l, "%23s %23[^\n]", n, v) != 2) continue;
+        if (!strcmp(n, "do")) {
+            for (int d = 0; d < NDO; d++) if (!strcmp(v, DO[d].name) && V.page == PG_MAIN && (DO[d].a == AC_SAVE || S.mode == MT_SWEEP)) act(DO[d].a);
+            continue;
+        }
         int i = name_of(n), k = i < 0 ? -1 : choice_of(i, v);
         if (k < 0 || V.page == PG_WIZ) continue;
         if (NAMES[i].a) choose(NAMES[i].a, k);
-        else if (k != S.mode && (k || V.has_gen)) act(k ? AC_VOLT : AC_LCR);
+        else if (k != S.mode && (k == MT_VOLT || V.has_gen)) act(k == MT_VOLT ? AC_VOLT : k == MT_LCR ? AC_LCR : k == MT_SWEEP ? AC_SWEEP : AC_PART);
     }
     if (ftruncate(fileno(f), 0)) {}
     fclose(f);
@@ -1642,6 +1780,9 @@ static int job(int mode)
     mc_cal_load(CAL, METER_CAL);
     V.m.sel = -1;
     V.l.best = -1;
+    sweep_range(0, 0);
+    sweep_again();
+    part_again();
     g_shm = shm_make();
     if (!g_shm || mui_open()) { fprintf(stderr, "meter: no screen\n"); unlink(SPEC_SHM); return 1; }
     g_frame_r = g_shm->frame_w;
@@ -1651,13 +1792,14 @@ static int job(int mode)
     const char *who = NULL;
     for (int i = 0; i < 24 && (who = view_wait(VIEW_METER, 500)) && !g_term; i++) g_shm->alive_us = now_us();   /* (they put their settings back first) */
     if (who) { toast_post("Meter: another screen is still closing"); rc = 1; goto out; }
-    char b[24];
+    int old = settings_save();
+    if (old < 0) { toast_post("Meter: the scope does not answer"); rc = 1; goto out; }
     for (int c = 0; c < 2; c++) {
-        snprintf(model, sizeof model, ":CHANnel%d:PROBe?", c + 1);
-        int p = ask(model, b, sizeof b) ? 1 : (int)(atof(b) + 0.5);           /* "1.000e+01" */
-        V.probe[c] = p >= 1 && p <= 1000 ? p : 1;
+        int p = (int)(atof(g_saved[PROBE0 + c]) + 0.5);      /* "1.000e+01" */
+        if (p < 1 || p > 1000) { toast_post("Meter: the scope does not say its probe setting"); rc = 1; goto out; }
+        V.probe[c] = p;
+        if (old) setf("%s %d", SAVED[PROBE0 + c], p);
     }
-    if (settings_save()) { toast_post("Meter: the scope does not answer"); rc = 1; goto out; }
     base_setup();
     menu_fill();
     g_dirty = 2;
@@ -1703,7 +1845,7 @@ static int job(int mode)
         }
         if (g_is.gen && V.page != PG_WIZ && (S.mode == MT_VOLT || g_is.dc_gen)) gen_back();
         if (V.page != PG_MAIN || V.hold) { if (pump(30)) break; continue; }
-        if (S.mode == MT_LCR) lcr_read(); else volt_read();
+        if (S.mode == MT_LCR) lcr_read(); else if (S.mode == MT_SWEEP) sweep_read(); else if (S.mode == MT_PART) part_read(); else volt_read();
         if (g_restart) menu_fill();
     }
     cmds();                                                  /* "set" right before "off" counts */
@@ -1764,12 +1906,15 @@ static int tell(int pid, const char *name, const char *v)
     return kill(pid, SIGUSR1) ? 1 : 0;
 }
 
+static int mode_of(const char *s) { for (int k = 0; k < MT_N; k++) if (!strcmp(s, MT_MODE[k])) return k; return -1; }
+
 /* from the menu: on phoenix's UI thread, so it only starts the job */
 int meter_start(const char *what)
 {
-    int mode = !strcmp(what, "volt");
+    int mode = mode_of(what);
     char model[32];
-    if (!mode && model_no_gen(model, sizeof model)) { printf("LCR meter: the %s has no signal generator (D models only)\n", model); return 1; }
+    if (mode < 0) { printf("Meter: lcr, sweep, part or volt, not %s\n", what); return 2; }
+    if (mode != MT_VOLT && model_no_gen(model, sizeof model)) { printf("%s: the %s has no signal generator (D models only)\n", MT_TITLE[mode], model); return 1; }
     if (!scpi_available()) { puts("Meter: phoenix's SCPI hook is not running"); return 1; }
     int pid = job_pid();
     if (pid > 1) return tell(pid, "mode", what);             /* open already (a console): change its mode */
@@ -1782,7 +1927,7 @@ int meter_start(const char *what)
 int cmd_meter(int argc, char **argv)
 {
     const char *c = argc > 1 ? argv[1] : "status";
-    if (!strcmp(c, "lcr") || !strcmp(c, "volt")) return meter_start(c);
+    if (mode_of(c) >= 0) return meter_start(c);
     if (!strcmp(c, "off")) {
         meter_close();
         for (int i = 0; i < 200 && meter_busy(); i++) ins_pause(50);
@@ -1803,12 +1948,19 @@ int cmd_meter(int argc, char **argv)
             int cur, n = i > 0 ? choices(NAMES[i].a, &cur, t) : 0;
             printf("Meter: %s can be", i < 0 ? "the name" : NAMES[i].name);
             for (int k = 0; i < 0 ? k < NNAMES : k < n; k++) printf("%s %s", k ? "," : "", i < 0 ? NAMES[k].name : t[k]);
-            puts(i == 0 ? " lcr, volt" : "");
+            puts(i == 0 ? " lcr, volt, sweep, part" : "");
             return 2;
         }
         return tell(pid, argv[2], argv[3]);
     }
-    if (!strcmp(c, "run")) return guard(argc > 2 ? !strcmp(argv[2], "volt") : -1);
-    fprintf(stderr, "usage: dsomod meter lcr | volt | off | status | set NAME VALUE | run [lcr|volt]\n");
+    if (!strcmp(c, "do") && argc > 2) {
+        int pid = job_pid();
+        if (pid < 2) { puts("Meter: it is not open"); return 1; }
+        for (int d = 0; d < NDO; d++) if (!strcmp(argv[2], DO[d].name)) return tell(pid, "do", argv[2]);
+        puts("Meter: do save, again, zoom-in, zoom-out");
+        return 2;
+    }
+    if (!strcmp(c, "run")) return guard(argc > 2 ? mode_of(argv[2]) : -1);
+    fprintf(stderr, "usage: dsomod meter lcr | sweep | part | volt | off | status | set NAME VALUE | do save|again|zoom-in|zoom-out | run [lcr|sweep|part|volt]\n");
     return 2;
 }

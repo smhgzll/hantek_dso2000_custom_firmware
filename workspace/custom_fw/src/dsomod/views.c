@@ -8,7 +8,7 @@
  * own menu item would:
  *
  *   opened                         closed
- *   LCR Meter, Voltmeter           all the others (they fill the whole LCD)
+ *   LCR Meter, Impedance, Part Tester, Voltmeter   all the others (they fill the whole LCD)
  *   Spectrum, Bode, Curve Tracer   all the others
  *   Harmonics, Segments            Spectrum, Bode, Curve Tracer, the meter and each other
  *   logic lanes                    Spectrum, Bode, Curve Tracer, the meter

@@ -1,5 +1,5 @@
-/* meter_ui.c - the screen of the LCR meter and the voltmeter (meter.c,
- * docs/METER.md): the whole 800 x 480 LCD, in the colours of the display
+/* meter_ui.c - the screens of the LCR meter, the impedance graph, the part
+ * tester and the voltmeter (meter.c, docs/METER.md): the whole 800 x 480 LCD, in the colours of the display
  * theme in use. At the right the soft keys where phoenix's menus have them,
  * beside F1 to F5 and the page key. Only drawing: what is shown comes in
  * meter_view_t. tests/meter/ui_render.c makes pictures of it on a PC. */
@@ -8,6 +8,7 @@
 #include "mfonts.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define MX 667                           /* the soft keys' column */
@@ -36,6 +37,12 @@ const double MT_LEVEL[MC_LEVELS] = { 0.2, 0.5, 1, 2, 5, 7 };
 const char *const MT_FN[MF_N] = { "Auto", "C", "L", "R", "Z" };
 const char *const MT_CIRC[MM_N] = { "Auto", "Series", "Parallel" };
 const char *const MT_VF[VF_N] = { "DC", "AC", "DC+AC", "Off" };
+const char *const MT_MODE[MT_N] = { "lcr", "volt", "sweep", "part" };
+const char *const MT_TITLE[MT_N] = { "LCR Meter", "Voltmeter", "Impedance", "Part Tester" };
+const char *const MT_SHOW[SH_N] = { "Z, Phase", "R, X", "C, ESR", "L, R" };
+const double MT_FROM[MC_FROM] = { 20, 100, 1e3, 1e4, 1e5, 1e6 }, MT_TO[MC_TO] = { 1e3, 1e4, 1e5, 1e6, 1e7 };
+const int MT_POINTS[4] = { 25, 49, 97, 193 };                /* (a multiple of 8, and one: the sweep halves its steps) */
+const double MT_DRIVE[3] = { 2, 5, 7 };
 
 /* ============================================================= names */
 void mt_hz(double f, char *b, size_t n)
@@ -162,6 +169,33 @@ static void card(int x, int y, int w, int h)
     fb_rrect(&g_fb, x, y, w, h, T->radius, ui_mix(K(TC_PANEL), K(TC_PANEL_HI), 90), K(TC_PANEL), 256);
     fb_rrect_line(&g_fb, x, y, w, h, T->radius, K(TC_GRID), 150);
 }
+/* What stays the same from one drawing to the next, a card with its lines and
+ * numbers, is kept and copied: drawing it again takes longer than the curve.
+ * key: all of what it shows. plate() 1: it is on the screen again; else draw
+ * it and call plate_keep() */
+static struct { uint32_t *px; size_t len; int x, y, w, h; uint8_t key[512]; size_t n; } g_plate[2];
+static int plate(int k, int x, int y, int w, int h, const void *key, size_t n)
+{
+    if (!g_plate[k].px || g_plate[k].n != n || g_plate[k].x != x || g_plate[k].y != y || g_plate[k].w != w || g_plate[k].h != h || memcmp(g_plate[k].key, key, n)) return 0;
+    for (int j = 0; j < h; j++) memcpy(g_fb.back + (size_t)(y + j) * g_fb.w + x, g_plate[k].px + (size_t)j * w, (size_t)w * 4);
+    return 1;
+}
+static void plate_keep(int k, int x, int y, int w, int h, const void *key, size_t n)
+{
+    size_t len = (size_t)w * h * 4;
+    g_plate[k].n = 0;
+    if (n > sizeof g_plate[k].key) return;
+    if (g_plate[k].len < len) {
+        free(g_plate[k].px);
+        g_plate[k].px = malloc(len);
+        g_plate[k].len = g_plate[k].px ? len : 0;
+        if (!g_plate[k].px) return;
+    }
+    for (int j = 0; j < h; j++) memcpy(g_plate[k].px + (size_t)j * w, g_fb.back + (size_t)(y + j) * g_fb.w + x, (size_t)w * 4);
+    memcpy(g_plate[k].key, key, n);
+    g_plate[k].n = n; g_plate[k].x = x; g_plate[k].y = y; g_plate[k].w = w; g_plate[k].h = h;
+}
+
 static uint32_t card_bg(void) { return ui_mix(K(TC_PANEL), K(TC_PANEL_HI), 45); }
 static uint32_t ink(int k) { return ui_readable(K(k), card_bg()); }
 static uint32_t dim(void) { return ui_mix(K(TC_TEXT_DIM), K(TC_TEXT), T->light ? 110 : 70); }
@@ -199,10 +233,11 @@ static void topbar(const char *title, const meter_set_t *s, const meter_view_t *
     text(DFACE_UI25, 20 + BRAND_MARK_SMALL_PX, 28, title, K(TC_TEXT));
     if (v->page != PG_MAIN) return;
     int x = MX - 12;
-    x -= pill(x, 9, v->hold ? "HOLD" : "RUN", K(v->hold ? TC_STOP : TC_RUN), 1) + 6;
-    int cal = s->mode == MT_LCR ? c->match : c->zok[0] && c->zok[1] && v->gok[0] && v->gok[1];
+    int done = s->mode == MT_SWEEP && v->sw.state == SW_DONE && !v->hold;
+    x -= pill(x, 9, done ? "DONE" : v->hold ? "HOLD" : "RUN", K(done ? TC_ACCENT : v->hold ? TC_STOP : TC_RUN), 1) + 6;
+    int cal = s->mode != MT_VOLT ? c->match : c->zok[0] && c->zok[1] && v->gok[0] && v->gok[1];
     if (cal) x -= pill(x, 9, "CAL", K(TC_ACCENT), 1) + 6;
-    if (s->mode == MT_LCR ? v->l.rel : v->v[0].rel || v->v[1].rel) pill(x, 9, "REL", K(TC_MATH), 1);
+    if (s->mode == MT_LCR ? v->l.rel : s->mode == MT_VOLT && (v->v[0].rel || v->v[1].rel)) pill(x, 9, "REL", K(TC_MATH), 1);
 }
 
 /* the message at (x, y) in a box of w x h */
@@ -451,6 +486,503 @@ static void volt_page(const meter_set_t *s, const meter_view_t *v, const mc_cal_
     message(CX + 216, 414, CW - 216, 60, v);
 }
 
+/* ================================================ the impedance graph */
+/* where the lines of an axis go: decades, 1-2-5, or a few even steps,
+ * whichever its range needs */
+static int ticks(double a, double b, double *t, int max)
+{
+    int n = 0;
+    if (!(b > a)) return 0;
+    if (a > 0 && b / a > 3) {
+        static const double M[] = { 1, 2, 5 };
+        int all = b / a < 150;
+        for (int e = (int)floor(log10(a)); n < max; e++) {
+            if (pow(10, e) > b) break;
+            for (int k = 0; k < (all ? 3 : 1) && n < max; k++) { double v = M[k] * pow(10, e); if (v >= a * 0.999 && v <= b * 1.001) t[n++] = v; }
+        }
+        return n;
+    }
+    double raw = (b - a) / 5, d = pow(10, floor(log10(raw))), st = raw / d < 1.5 ? d : raw / d < 3.5 ? 2 * d : raw / d < 7.5 ? 5 * d : 10 * d;
+    for (double v = ceil(a / st - 1e-6) * st; v <= b + st * 1e-6 && n < max; v += st) t[n++] = fabs(v) < st * 1e-6 ? 0 : v;
+    return n;
+}
+
+/* digits: as many as the step between two lines needs */
+static void tick_text(double v, double st, const char *unit, char *b, size_t n)
+{
+    char num[16], p[4];
+    int dig = 1;
+    double m = fabs(v);
+    while (dig < 7 && m > 0 && fabs(v / pow(10, floor(log10(m)) - dig + 1) - rint(v / pow(10, floor(log10(m)) - dig + 1))) > 1e-3 * st / m * pow(10, dig)) dig++;
+    mc_fmt(v, dig, -15 + 3, 6, num, p);
+    snprintf(b, n, "%s%s%s%s", num, *unit || p[0] ? " " : "", p, unit);
+}
+
+typedef struct { int x, y, w, h; double f0, f1, a[2], b[2]; int lin[2]; } plot_t;      /* axis k from a[k] to b[k] */
+static int px(const plot_t *g, double f) { return (int)(16 * (g->x + log(f / g->f0) / log(g->f1 / g->f0) * g->w)); }
+static int py(const plot_t *g, int k, double v)
+{
+    double t = g->lin[k] ? (v - g->a[k]) / (g->b[k] - g->a[k]) : log(v / g->a[k]) / log(g->b[k] / g->a[k]);
+    if (t < 0) t = 0;
+    if (t > 1) t = 1;
+    return (int)(16 * (g->y + g->h - t * g->h));
+}
+
+/* the two curves' values at a point; 0: there is none */
+static double sw_value(const mc_pt_t *p, int show, int k)
+{
+    double w = 2 * M_PI * p->f;
+    if (show == SH_Z) return k ? atan2(p->im, p->re) * 180 / M_PI : hypot(p->re, p->im);
+    if (show == SH_RX) return k ? fabs(p->im) : p->re;
+    if (k) return p->re;
+    return show == SH_C ? (p->im < 0 ? -1 / (w * p->im) : 0) : p->im > 0 ? p->im / w : 0;
+}
+
+static void axis_log(const sweep_view_t *w, int show, int mask, double *a, double *b)
+{
+    double lo = 1e30, hi = 0;
+    for (int i = 0; i < w->n; i++) for (int k = 0; k < 2; k++) {
+        if (!(mask >> k & 1) || w->p[i].unc < 0 || w->p[i].unc > 2) continue;
+        double v = sw_value(&w->p[i], show, k);
+        if (!(v > 0) || !isfinite(v)) continue;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+    }
+    if (!(hi > 0)) { lo = 1; hi = 1000; }
+    if (hi / lo < 2) { double m = sqrt(lo * hi); lo = m / 1.5; hi = m * 1.5; }
+    if (hi / lo > 1e7) lo = hi / 1e7;
+    static const double M[] = { 1, 2, 5, 10 };
+    double d = pow(10, floor(log10(lo * 0.93))), e = pow(10, floor(log10(hi * 1.07)));
+    *a = d; *b = 10 * e;
+    for (int k = 0; k < 3; k++) if (M[k] * d <= lo * 0.93) *a = M[k] * d;
+    for (int k = 3; k > 0; k--) if (M[k] * e >= hi * 1.07) *b = M[k] * e;
+}
+
+/* digits that tell a point's frequency from the next one's, and one more */
+static int f_digits(const sweep_view_t *w, double f, int least, int most)
+{
+    double step = pow(w->f1 / w->f0, 1.0 / (w->n - 1)) - 1;
+    int d = (int)ceil(-log10(step)) + 1 + (f / pow(10, floor(log10(f))) < 2);
+    return d < least ? least : d > most ? most : d;
+}
+
+static void sweep_page(const meter_set_t *s, const meter_view_t *v, const mc_cal_t *c, int all)
+{
+    const sweep_view_t *w = &v->sw;
+    static int xy[2 * SW_MAX];
+    char a[40], num[16], u[8];
+    uint32_t col[2] = { K(TC_CH1), K(TC_CH2) }, grid = ui_mix(card_bg(), K(TC_GRID), 170);
+    if (all) topbar("Impedance", s, v, c);
+    if (all) background(40, 440);
+    if (!w->done) {                                          /* what to connect */
+        card(CX, 46, CW, 312);
+        text_c(DFACE_UI25, CX + CW / 2, 92, w->state == SW_NOSIGNAL ? "No signal on CH1" : "Impedance over frequency", K(TC_TEXT));
+        mt_ohm(MC_R0[s->ri], a, sizeof a);
+        circuit(CX + 60, 160, CW - 120, s->place, a, 0);
+        text_c(DFACE_UI15, CX + CW / 2, 236, "Gen Out to CH1 and to the resistor; CH2 between the resistor and the part;", dim());
+        text_c(DFACE_UI15, CX + CW / 2, 258, "the part to ground. The same circuit as the LCR meter's.", dim());
+        text_c(DFACE_UI15, CX + CW / 2, 292, "Capacitors: where they stop being one. Coils: their own resonance.", dim());
+        text_c(DFACE_UI15, CX + CW / 2, 314, "Crystals, resonators, speakers, filters: every peak and dip.", dim());
+    } else {
+        plot_t g = { .x = CX + 62, .y = 78, .w = CW - 62 - 58, .h = 250, .f0 = w->f0, .f1 = w->f1 };
+        static const char *const UNIT[SH_N][2] = { { "\xce\xa9", "\xc2\xb0" }, { "\xce\xa9", "\xce\xa9" }, { "F", "\xce\xa9" }, { "H", "\xce\xa9" } };
+        static const char *const NAME[SH_N][2] = { { "|Z|", "Phase" }, { "R", "|X|" }, { "C", "ESR" }, { "L", "R" } };
+        double t[16];
+        int n, one = s->show == SH_RX;                       /* both curves on the left axis */
+        axis_log(w, s->show, one ? 3 : 1, &g.a[0], &g.b[0]);
+        if (s->show == SH_Z) { g.a[1] = -100; g.b[1] = 100; g.lin[1] = 1; }
+        else if (one) { g.a[1] = g.a[0]; g.b[1] = g.b[0]; }
+        else axis_log(w, s->show, 2, &g.a[1], &g.b[1]);
+        /* the lines and their numbers */
+        struct { const void *theme; plot_t g; int show; } key;
+        memset(&key, 0, sizeof key);
+        key.theme = T; key.g = g; key.show = s->show;
+        int kept = plate(0, CX, 46, CW, 312, &key, sizeof key), wide = 0, last = -999;
+        if (!kept) card(CX, 46, CW, 312);
+        n = kept ? 0 : ticks(g.f0, g.f1, t, 16);
+        for (int i = 0; i < n; i++) {
+            int x = px(&g, t[i]) / 16;
+            fb_fill(&g_fb, x, g.y, 1, g.h, grid);
+            tick_text(t[i], n > 1 ? t[1] - t[0] : t[i], "Hz", a, sizeof a);
+            wide = fb_atext_w(DFACE_UI12, a) / 2;
+            if (x - wide < last + 8 || x + wide > CX + CW - 4) continue;
+            text_c(DFACE_UI12, x, g.y + g.h + 17, a, dim());
+            last = x + wide;
+        }
+        for (int k = 0; k < (kept ? 0 : one ? 1 : 2); k++) {
+            if (k && s->show == SH_Z) { n = 5; for (int i = 0; i < 5; i++) t[i] = -90 + 45 * i; }
+            else n = ticks(g.a[k], g.b[k], t, 16);
+            for (int i = 0; i < n; i++) {
+                int y = py(&g, k, t[i]) / 16;
+                if (!k) fb_fill(&g_fb, g.x, y, g.w, 1, grid);
+                if (k && s->show == SH_Z) snprintf(a, sizeof a, "%g\xc2\xb0", t[i]); else tick_text(t[i], t[i], UNIT[s->show][k], a, sizeof a);
+                if (!k) text_r(DFACE_UI12, g.x - 6, y + 4, a, one ? dim() : ink(TC_CH1)); else text(DFACE_UI12, g.x + g.w + 6, y + 4, a, ink(TC_CH2));
+            }
+        }
+        if (!kept) {
+            fb_rrect_line(&g_fb, g.x, g.y, g.w + 1, g.h + 1, 0, K(TC_GRID), 256);
+            int x = g.x + 2;                                 /* the legend */
+            for (int k = 0; k < 2; k++) {
+                fb_rrect(&g_fb, x, 60, 18, 5, 2, col[k], col[k], 256);
+                x += 24 + text(DFACE_UI14, x + 24, 67, NAME[s->show][k], K(TC_TEXT)) + 20;
+            }
+            if (w->zoomed) text_r(DFACE_UI14, g.x + g.w, 67, "zoomed", ink(TC_ACCENT));
+            plate_keep(0, CX, 46, CW, 312, &key, sizeof key);
+        }
+        /* resonances */
+        for (int i = 0; i < w->nres; i++) {
+            if (w->res[i].f < w->f0 || w->res[i].f > w->f1) continue;
+            int x = px(&g, w->res[i].f) / 16;
+            for (int y = g.y + 1; y < g.y + g.h; y += 7) fb_fill(&g_fb, x, y, 1, 4, K(TC_MATH));
+        }
+        /* the curves; where a reading is only a hint there is a gap, and a
+         * part of it that is smaller than the error of the whole is faint: the
+         * ESR of a capacitor at low frequencies */
+        for (int k = 1; k >= 0; k--) {
+            int m = 0, dots = w->done <= 60, pale = 0;
+            for (int i = 0; i <= w->n; i++) {
+                const mc_pt_t *p = &w->p[i];
+                if (i < w->n && p->unc < 0) continue;        /* (not measured yet: the line goes past it) */
+                double val = i < w->n ? sw_value(p, s->show, k) : 0;
+                int ok = i < w->n && p->unc < 0.8 && (g.lin[k] || val > 0);
+                int faint = ok && s->show != SH_Z && fabs(k == (s->show == SH_RX) ? p->im : p->re) < p->unc * hypot(p->re, p->im);
+                int x = ok ? px(&g, p->f) : 0, y = ok ? py(&g, k, val) : 0;
+                if (m && ok && faint && !pale) {             /* (pale from the last good point on) */
+                    if (m > 1) fb_poly(&g_fb, xy, m, 34, col[k], 256);
+                    xy[0] = xy[2 * m - 2]; xy[1] = xy[2 * m - 1]; m = 1;
+                }
+                if (!m) pale = faint; else if (faint) pale = 1;
+                if (ok) {
+                    xy[2 * m] = x; xy[2 * m + 1] = y; m++;
+                    if (dots) fb_rrect(&g_fb, x / 16 - 2, y / 16 - 2, 5, 5, 2, col[k], col[k], faint ? 100 : 256);
+                }
+                if (!ok || (pale && !faint)) {               /* a gap, the end, or good again from here on */
+                    if (m > 1) fb_poly(&g_fb, xy, m, 34, col[k], pale ? 100 : 256);
+                    if (ok) { xy[0] = x; xy[1] = y; m = 1; } else m = 0;
+                    pale = 0;
+                }
+            }
+        }
+        /* the cursor */
+        int cx = px(&g, w->p[w->cur].f) / 16;
+        fb_fill(&g_fb, cx, g.y, 1, g.h, K(TC_TEXT));
+        if (w->p[w->cur].unc >= 0) for (int k = 0; k < 2; k++) {
+            double val = sw_value(&w->p[w->cur], s->show, k);
+            if (g.lin[k] || val > 0) { int y = py(&g, k, val) / 16; fb_rrect(&g_fb, cx - 5, y - 5, 11, 11, 5, K(TC_TEXT), K(TC_TEXT), 256); fb_rrect(&g_fb, cx - 3, y - 3, 7, 7, 3, col[k], col[k], 256); }
+        }
+    }
+    /* what the cursor is on */
+    const mc_pt_t *p = &w->p[w->cur];
+    int ok = w->done && p->unc >= 0;
+    double om = 2 * M_PI * p->f;
+    for (int k = 0; k < 6; k++) {
+        const char *name = k == 0 ? "CURSOR" : k == 1 ? "|Z|" : k == 2 ? "PHASE" : k == 3 ? "R" : k == 4 ? "X" : ok && p->im > 0 ? "L" : "C";
+        strcpy(num, "\xe2\x80\x94"); u[0] = 0;
+        if (k == 0 && w->done) digits(p->f, f_digits(w, p->f, 5, 8), 0, 6, num, u, sizeof u, "Hz");
+        else if (ok && k == 2) { snprintf(num, sizeof num, "%.1f", atan2(p->im, p->re) * 180 / M_PI); strcpy(u, "\xc2\xb0"); }
+        else if (ok && k == 5) { if (fabs(p->im) > p->unc * hypot(p->re, p->im)) digits(p->im > 0 ? p->im / om : -1 / (om * p->im), 4, p->im > 0 ? -9 : -12, 0, num, u, sizeof u, p->im > 0 ? "H" : "F"); }
+        else if (ok && k) for (int d = 4; d > 2; d--) {      /* (a minus sign and "m\xce\xa9" leave room for three) */
+            digits(k == 1 ? hypot(p->re, p->im) : k == 3 ? p->re : p->im, d, -3, 6, num, u, sizeof u, "\xce\xa9");
+            if (fb_atext_w(DFACE_UI18, num) + fb_atext_w(DFACE_UI14, u) + 4 < 80) break;
+        }
+        small(k ? CX + 38 + k * 102 : CX, 364, k ? 96 - (k == 5 ? 1 : 0) : 134, name, num, u);
+    }
+    /* the resonances in words, the message */
+    card(CX, 416, 318, 58);
+    if (!w->nres) {
+        text(DFACE_UI14, CX + 14, 438, w->state == SW_DONE ? "No resonance in this range" : "Resonances are listed here", dim());
+        if (ok) { snprintf(a, sizeof a, "Estimated error at the cursor: %.1f %%", p->unc * 100); text(DFACE_UI14, CX + 14, 460, p->unc < 1 ? a : "At the cursor only a hint", dim()); }
+    }
+    for (int i = 0; i < w->nres; i++) {
+        const mc_res_t *r = &w->res[i];
+        int y = w->nres == 1 ? 450 : w->nres == 2 ? 438 + 22 * i : 433 + 17 * i, f = w->nres == 3 ? DFACE_UI14 : DFACE_UI15;
+        text(f, CX + 14, y, r->par ? "Parallel" : "Series", ink(TC_MATH));
+        digits(r->f, f_digits(w, r->f, 4, 7), 0, 6, num, u, sizeof u, "Hz"); snprintf(a, sizeof a, "%s %s", num, u); text(f, CX + 80, y, a, K(TC_TEXT));
+        digits(r->z, 3, -3, 6, num, u, sizeof u, "\xce\xa9"); snprintf(a, sizeof a, "%s %s", num, u); text(f, CX + 187, y, a, K(TC_TEXT));
+        if (r->q >= 1e4) snprintf(a, sizeof a, r->q > 1e6 ? "Q \xe2\x80\x94" : "Q %.0fk", r->q / 1e3); else snprintf(a, sizeof a, r->q < 10 ? "Q %.1f" : "Q %.0f", r->q);
+        text(f, CX + 258, y, a, K(TC_TEXT));
+    }
+    message(CX + CW - 318, 416, 318, 58, v);
+}
+
+/* ==================================================== the part tester */
+static void tri(int x0, int y0, int x1, int y1, int x2, int y2, uint32_t c)
+{
+    int p[8] = { x0 * 16, y0 * 16, x1 * 16, y1 * 16, x2 * 16, y2 * 16, x0 * 16, y0 * 16 };
+    fb_poly(&g_fb, p, 4, 36, c, 256);
+}
+
+/* a diode at x, current to the right (or to the left); cut: 0 a bar, 1 a Schottky's, 2 a zener's */
+static void dio_sym(int x, int y, int right, int cut, int led, uint32_t c)
+{
+    int s = right ? 1 : -1, b = x + 11 * s;
+    tri(x - 11 * s, y - 12, x - 11 * s, y + 12, b, y, c);
+    wire(b, y - 12, b, y + 12, c, 40);
+    if (cut) { wire(b, y - 12, b + 5 * s, y - 12 - (cut == 2 ? 4 : 0), c, 34); wire(b, y + 12, b - 5 * s, y + 12 + (cut == 2 ? 4 : 0), c, 34); }
+    if (led) for (int k = 0; k < 2; k++) { int x0 = x - 4 + 10 * k, y0 = y - 17; wire(x0, y0, x0 + 8, y0 - 9, c, 26); wire(x0 + 8, y0 - 9, x0 + 3, y0 - 8, c, 24); wire(x0 + 8, y0 - 9, x0 + 7, y0 - 4, c, 24); }
+}
+
+/* the part between the lead (left) and ground (right) */
+static void symbol(const pt_two_t *t, int x, int y, int w)
+{
+    uint32_t c = ink(TC_ACCENT), l = K(TC_TEXT);
+    int m = x + w / 2, half = 24;
+    dot(x, y, K(TC_CH2));
+    text(DFACE_UI12, x - 8, y - 12, "lead", ink(TC_CH2));
+    text_r(DFACE_UI12, x + w + 10, y - 12, "ground", dim());
+    ground(x + w, y, l);
+    switch (t->kind) {
+    case PK_NOTHING: wire(x, y, m - 24, y, l, 32); wire(m + 24, y, x + w, y, l, 32); dot(m - 24, y, c); dot(m + 24, y, c); return;
+    case PK_SHORT: wire(x, y, x + w, y, l, 32); wire(m - 24, y, m + 24, y, c, 52); return;
+    case PK_R: wire(x, y, m - 26, y, l, 32); wire(m + 26, y, x + w, y, l, 32); fb_rrect_line(&g_fb, m - 26, y - 9, 53, 19, 2, c, 256); fb_rrect_line(&g_fb, m - 25, y - 8, 51, 17, 2, c, 256); return;
+    case PK_C: wire(x, y, m - 5, y, l, 32); wire(m + 5, y, x + w, y, l, 32); wire(m - 5, y - 17, m - 5, y + 17, c, 50); wire(m + 5, y - 17, m + 5, y + 17, c, 50); return;
+    case PK_L: {
+        wire(x, y, m - 32, y, l, 32); wire(m + 32, y, x + w, y, l, 32);
+        int p[2 * 33];
+        for (int k = 0; k < 4; k++) {
+            for (int i = 0; i <= 12; i++) { double q = M_PI * i / 12; p[2 * i] = (int)(16 * (m - 24 + 16 * k - 8 * cos(q))); p[2 * i + 1] = (int)(16 * (y - 11 * sin(q))); }
+            fb_poly(&g_fb, p, 13, 40, c, 256);
+        }
+        return; }
+    case PK_PAIR: case PK_TVS:
+        wire(x, y, m - 34, y, l, 32); wire(m + 34, y, x + w, y, l, 32);
+        wire(m - 34, y - 15, m - 34, y + 15, l, 32); wire(m + 34, y - 15, m + 34, y + 15, l, 32);
+        wire(m - 34, y - 15, m + 34, y - 15, l, 32); wire(m - 34, y + 15, m + 34, y + 15, l, 32);
+        dio_sym(m, y - 15, 1, 0, 0, c); dio_sym(m, y + 15, 0, 0, 0, c);
+        return;
+    }
+    wire(x, y, m - half + 12, y, l, 32); wire(m + half - 12, y, x + w, y, l, 32);
+    dio_sym(m, y, !t->dir, t->kind == PK_ZENER ? 2 : t->kind == PK_DIODE && t->vf < 0.42 ? 1 : 0, t->kind == PK_LED, c);
+}
+
+/* three pins of a package seen from its flat side. name: what each one is, or what goes on it */
+static void package(int x, int y, const char *const name[3], const uint32_t col[3], const char *const under[3])
+{
+    uint32_t l = K(TC_TEXT), body = ui_mix(card_bg(), K(TC_TEXT), 60);
+    fb_rrect(&g_fb, x - 88, y, 176, 40, 8, body, body, 256);
+    fb_rrect_line(&g_fb, x - 88, y, 176, 40, 8, l, 256);
+    for (int k = 0; k < 3; k++) {
+        int px_ = x + (k - 1) * 60;
+        char n[4] = { (char)('1' + k), 0 };
+        text_c(DFACE_UI18, px_, y + 27, n, ui_readable(K(TC_TEXT), body));
+        wire(px_, y + 40, px_, y + 72, col[k], 48);
+        if (name[k]) text_c(DFACE_UI18, px_, y + 91, name[k], ui_readable(col[k], card_bg()));
+        if (under && under[k]) text_c(DFACE_UI12, px_, y + 106, under[k], dim());
+    }
+}
+
+static void iv_graph(int x, int y, int w, int h, const pt_curve_t *c, double r, double vpk, const char *why)
+{
+    static int xy[2 * (PT_N + 1)];
+    uint32_t grid = ui_mix(card_bg(), K(TC_GRID), 170);
+    double vm = vpk > 2.6 ? 4 : vpk > 1.3 ? 2 : 1, im = vm / r, t[16];
+    char a[24];
+    struct { const void *theme; double vm, im; } key = { T, vm, im };
+    int kept = plate(0, x, y, w, h, &key, sizeof key);
+    if (!kept) card(x, y, w, h);
+    int gx = x + 48, gy = y + 14, gw = w - 62, gh = h - 50, mx = gx + gw / 2, my = gy + gh / 2;
+    int n = kept ? 0 : ticks(-vm, vm, t, 16);
+    for (int i = 0; i < n; i++) {
+        int p = mx + (int)lrint(t[i] / vm * gw / 2);
+        fb_fill(&g_fb, p, gy, 1, gh, t[i] == 0 ? K(TC_GRID) : grid);
+        snprintf(a, sizeof a, "%g", t[i]);
+        text_c(DFACE_UI12, p, gy + gh + 15, a, dim());
+    }
+    n = kept ? 0 : ticks(-im * 1e3, im * 1e3, t, 16);
+    for (int i = 0; i < n; i++) {
+        int p = my - (int)lrint(t[i] / (im * 1e3) * gh / 2);
+        fb_fill(&g_fb, gx, p, gw, 1, t[i] == 0 ? K(TC_GRID) : grid);
+        snprintf(a, sizeof a, "%g", t[i]);
+        text_r(DFACE_UI12, gx - 6, p + 4, a, dim());
+    }
+    if (!kept) {
+        fb_rrect_line(&g_fb, gx, gy, gw + 1, gh + 1, 0, K(TC_GRID), 256);
+        text_c(DFACE_UI12, gx + gw / 2, y + h - 3, "volts at the part", dim());
+        text(DFACE_UI12, gx + 6, gy + 14, "mA", dim());
+        plate_keep(0, x, y, w, h, &key, sizeof key);
+    }
+    if (!c->n) { text_c(DFACE_UI18, mx, my - 12, why, K(TC_TEXT)); return; }
+    for (int b = 0; b <= PT_N; b++) {
+        double v = c->v[b % PT_N] / vm, i = c->i[b % PT_N] / im;
+        if (v > 1) v = 1;
+        if (v < -1) v = -1;
+        if (i > 1) i = 1;
+        if (i < -1) i = -1;
+        xy[2 * b] = (int)(16 * (mx + v * gw / 2)); xy[2 * b + 1] = (int)(16 * (my - i * gh / 2));
+    }
+    fb_poly(&g_fb, xy, PT_N + 1, 90, K(TC_CH1), 60);
+    fb_poly(&g_fb, xy, PT_N + 1, 40, K(TC_CH1), 256);
+}
+
+/* one value under another: its name at the left, the number at the right */
+static void value(int x, int y, int w, const char *name, const char *num, const char *unit, int face)
+{
+    text(DFACE_UI14, x, y, name, dim());
+    int uw = *unit ? (face == MID ? mwidth(SML, unit) : fb_atext_w(DFACE_UI15, unit)) + 6 : 0;
+    if (face == MID) { mtext(MID, x + w - uw - mwidth(MID, num), y, num, K(TC_TEXT)); if (uw) mtext(SML, x + w - uw + 6, y, unit, ink(TC_ACCENT)); }
+    else { text_r(DFACE_UI18, x + w - uw, y, num, K(TC_TEXT)); if (uw) text(DFACE_UI15, x + w - uw + 6, y, unit, dim()); }
+}
+
+static void volts_at(char *b, size_t n, const char *what, double i)
+{
+    char num[16], p[4];
+    mc_fmt(i, 2, -6, 0, num, p);
+    snprintf(b, n, "%s at %s %sA", what, num, p);
+}
+
+static void two_card(const part_view_t *p, int x, int y, int w)
+{
+    const pt_two_t *t = &p->two;
+    char a[48], num[16], u[8];
+    if (!p->known) {
+        text_wrap(DFACE_UI25, x + 16, y + 38, w - 30, 30, 2, p->state == PS_WORK ? "Measuring\xe2\x80\xa6" : p->state == PS_NOSIGNAL ? "No signal on CH1" : p->state == PS_OVER ? "Too much signal" : p->state == PS_WIRING ? "Check the wiring" : "Looking\xe2\x80\xa6", K(TC_TEXT));
+        return;
+    }
+    int yy = text_wrap(DFACE_UI25, x + 16, y + 38, w - 30, 28, 2, t->what, K(TC_TEXT));
+    symbol(t, x + 34, y + 126, w - 78);
+    yy = y + 206;
+    if (t->kind == PK_R || t->kind == PK_C || t->kind == PK_L) {
+        const mc_part_t *q = &p->rlc;
+        double val = t->kind == PK_R ? q->r : t->kind == PK_C ? q->c : q->l;
+        digits(val, p->unc > 0.1 ? 3 : 4, t->kind == PK_C ? -12 : t->kind == PK_L ? -9 : -3, t->kind == PK_R ? 6 : 0, num, u, sizeof u, t->kind == PK_R ? "\xce\xa9" : t->kind == PK_C ? "F" : "H");
+        value(x + 16, yy, w - 32, t->kind == PK_R ? "R" : t->kind == PK_C ? "C" : "L", num, u, MID);
+        if (t->kind != PK_R) {
+            if (!below(p->loss, p->loss_lim, num, sizeof num, u, sizeof u, "\xce\xa9")) digits(p->loss, 3, -3, 6, num, u, sizeof u, "\xce\xa9");
+            char f[16];
+            mt_hz(p->loss_f, f, sizeof f);
+            snprintf(a, sizeof a, "%s at %s", t->kind == PK_C ? "ESR" : "Wire and loss", f);
+            value(x + 16, yy + 30, w - 32, a, num, u, SML);
+        }
+        mt_hz(p->f, u, sizeof u);
+        snprintf(a, sizeof a, "Read at"); mt_hz(p->f, num, sizeof num);
+        value(x + 16, yy + 56, w - 32, a, num, "", SML);
+        snprintf(num, sizeof num, p->unc < 0.0995 ? "%.1f" : "%.0f", p->unc * 100);
+        value(x + 16, yy + 82, w - 32, "Estimated error", num, "%", SML);
+        return;
+    }
+    if (t->kind >= PK_DIODE) {
+        snprintf(num, sizeof num, t->vf < 0.9995 ? "%.0f" : "%.3f", t->vf < 0.9995 ? t->vf * 1e3 : t->vf);
+        volts_at(a, sizeof a, "Vf", t->iff);
+        value(x + 16, yy, w - 32, a, num, t->vf < 0.9995 ? "mV" : "V", MID);
+        yy += 30;
+        if (t->vz > 0) {
+            snprintf(num, sizeof num, "%.3f", t->vz);
+            volts_at(a, sizeof a, t->kind == PK_ZENER ? "Vz" : "The other way", t->iz);
+            value(x + 16, yy, w - 32, a, num, "V", SML); yy += 26;
+        }
+        if (t->vf01 > 0) { snprintf(num, sizeof num, "%.3f", t->vf01); value(x + 16, yy, w - 32, "Vf at 0.1 mA", num, "V", SML); yy += 26; }
+        if (t->kind <= PK_ZENER) { value(x + 16, yy, w - 32, "Anode on", t->dir ? "ground" : "the lead", "", SML); yy += 24; }
+    }
+    if (t->note) text_wrap(DFACE_UI14, x + 16, yy + 2, w - 30, 17, 2, t->note, dim());
+}
+
+static void three_card(const meter_set_t *s, const part_view_t *p, int x, int y, int w)
+{
+    const pt_three_t *t = &p->tr;
+    uint32_t lead = K(TC_CH2), gnd = dim(), none = ui_mix(card_bg(), K(TC_TEXT), 110), acc = ink(TC_ACCENT);
+    const char *name[3] = { NULL, NULL, NULL }, *under[3] = { NULL, NULL, NULL };
+    uint32_t col[3] = { none, none, none };
+    char a[80], num[16], pin[3][4] = { "1", "2", "3" };
+    int mx = x + w / 2;
+    if (p->step <= TR_23) {
+        static const int A[3] = { 0, 0, 1 }, B[3] = { 1, 2, 2 };
+        snprintf(a, sizeof a, "Pins: step %d of 3", (p->step + 1) & 3);
+        text(DFACE_UI25, x + 16, y + 36, a, K(TC_TEXT));
+        name[A[p->step]] = "lead"; col[A[p->step]] = lead;
+        name[B[p->step]] = "gnd"; col[B[p->step]] = gnd;
+        package(mx, y + 56, name, col, NULL);
+        snprintf(a, sizeof a, "Lead (CH2) on pin %s, ground on pin %s. Pin %s stays free.", pin[A[p->step]], pin[B[p->step]], pin[3 - A[p->step] - B[p->step]]);
+        int yy = text_wrap(DFACE_UI15, x + 16, y + 190, w - 30, 20, 3, a, K(TC_TEXT));
+        text_wrap(DFACE_UI14, x + 16, yy + 6, w - 30, 18, 3, p->step ? "Then push V0" : "Flat side towards you, pins down: pin 1 is at the left. Then push V0", dim());
+        return;
+    }
+    if (p->step == TR_GAIN || p->step == TR_GAIN2) {
+        text(DFACE_UI25, x + 16, y + 36, p->step == TR_GAIN ? "Gain" : "Gain, turned round", K(TC_TEXT));
+        name[t->c] = "lead"; col[t->c] = lead; name[t->e] = "gnd"; col[t->e] = gnd; name[t->b] = "100k"; col[t->b] = acc;
+        package(mx, y + 56, name, col, NULL);
+        snprintf(a, sizeof a, "100 k\xce\xa9 between pins %s and %s.", pin[t->b < t->c ? t->b : t->c], pin[t->b < t->c ? t->c : t->b]);
+        int yy = text_wrap(DFACE_UI15, x + 16, y + 186, w - 30, 20, 2, a, K(TC_TEXT));
+        snprintf(a, sizeof a, "Lead (CH2) on pin %s, ground on pin %s.", pin[t->c], pin[t->e]);
+        yy = text_wrap(DFACE_UI15, x + 16, yy, w - 30, 20, 2, a, K(TC_TEXT));
+        text_wrap(DFACE_UI14, x + 16, yy + 6, w - 30, 18, 3, p->step == TR_GAIN ? "Then push V0. Without the resistor: push twice" : "Little gain that way: collector and emitter may be the other way round. Then push V0", dim());
+        return;
+    }
+    if (p->step == TR_GATE || p->step == TR_GATE2) {
+        int d = p->step == TR_GATE ? t->c : t->e, src = p->step == TR_GATE ? t->e : t->c;
+        int hi = p->step == TR_GATE ? d : src;                /* an N channel's drain, a P channel's source is above */
+        text(DFACE_UI25, x + 16, y + 36, p->step == TR_GATE ? "MOSFET: threshold" : "As a P channel", K(TC_TEXT));
+        name[hi] = "lead"; col[hi] = lead; name[3 - hi - t->b] = "gnd"; col[3 - hi - t->b] = gnd;
+        name[t->b] = d == hi ? "lead" : "gnd"; col[t->b] = d == hi ? lead : gnd;
+        package(mx, y + 56, name, col, NULL);
+        snprintf(a, sizeof a, "Pins %s and %s together on %s,", pin[t->b < d ? t->b : d], pin[t->b < d ? d : t->b], d == hi ? "the lead" : "ground");
+        int yy = text_wrap(DFACE_UI15, x + 16, y + 186, w - 30, 20, 2, a, K(TC_TEXT));
+        snprintf(a, sizeof a, "pin %s on %s.", pin[src], d == hi ? "ground" : "the lead");
+        yy = text_wrap(DFACE_UI15, x + 16, yy, w - 30, 20, 2, a, K(TC_TEXT));
+        text(DFACE_UI14, x + 16, yy + 6, "Then push V0", dim());
+        return;
+    }
+    /* what it is */
+    static const char *const TITLE[P3_N] = { "Nothing found", "NPN transistor", "PNP transistor", "MOSFET", "JFET, N channel", "JFET, P channel", "Two diodes", "Two diodes in a row",
+                                             "Diode", "Potentiometer", "Short circuit", "MOSFET, charged", "Not a part it knows" };
+    const char *ti = TITLE[t->kind];
+    if (t->kind == P3_MOS) ti = p->vth > 0 ? "MOSFET, N channel" : p->vth < 0 ? "MOSFET, P channel" : "MOSFET";
+    text(DFACE_UI25, x + 16, y + 36, ti, K(TC_TEXT));
+    int bjt = t->kind == P3_NPN || t->kind == P3_PNP, mos = t->kind == P3_MOS, jf = t->kind == P3_JFET_N || t->kind == P3_JFET_P;
+    if (bjt) { name[t->b] = "B"; name[t->c] = "C"; name[t->e] = "E"; under[t->b] = "base"; under[t->c] = "collector"; under[t->e] = "emitter"; }
+    if (mos) { name[t->b] = "G"; name[t->c] = "D"; name[t->e] = "S"; under[t->b] = "gate"; under[t->c] = "drain"; under[t->e] = "source"; }
+    if (jf) { name[t->b] = "G"; under[t->b] = "gate"; for (int k = 0; k < 3; k++) if (k != t->b) name[k] = "D/S"; }
+    if (t->kind == P3_POT) { name[t->b] = "W"; under[t->b] = "wiper"; }
+    if (t->kind == P3_CHAIN) { name[t->e] = "A"; name[t->c] = "K"; name[t->b] = "mid"; }
+    if (t->kind == P3_DUAL) { name[t->b] = "com"; under[t->b] = "common"; }
+    for (int k = 0; k < 3; k++) if (name[k]) col[k] = k == t->b ? acc : K(TC_TEXT);
+    package(mx, y + 50, name, col, under);
+    int yy = y + 212;
+    if (bjt) {
+        if (p->hfe > 0) { snprintf(num, sizeof num, p->hfe < 9.95 ? "%.1f" : "%.0f", p->hfe); volts_at(a, sizeof a, "Gain (hFE)", p->ic); value(x + 16, yy, w - 32, a, num, "", MID); }
+        else value(x + 16, yy, w - 32, "Gain (hFE)", "not measured", "", SML);
+        snprintf(num, sizeof num, "%.0f", t->v[0] * 1e3); value(x + 16, yy + 28, w - 32, "Base to emitter", num, "mV", SML);
+        snprintf(num, sizeof num, "%.0f", t->v[1] * 1e3); value(x + 16, yy + 54, w - 32, "Base to collector", num, "mV", SML);
+        text_wrap(DFACE_UI14, x + 16, yy + 78, w - 30, 17, 2, t->damper ? "With a diode from emitter to collector" : p->guess ? "C and E are a guess, and two diodes look the same" : p->hfe < 20 ? "Little gain: old, broken, or a power type" : "", dim());
+    } else if (mos) {
+        if (p->vth != 0) { snprintf(num, sizeof num, "%.2f", p->vth); value(x + 16, yy, w - 32, "Vgs(th)", num, "V", MID); }
+        else value(x + 16, yy, w - 32, "Vgs at 0.25 mA", "> 3", "V", SML);
+        snprintf(num, sizeof num, "%.0f", t->v[0] * 1e3); value(x + 16, yy + 28, w - 32, "Body diode", num, "mV", SML);
+        text_wrap(DFACE_UI14, x + 16, yy + 54, w - 30, 17, 3, p->vth != 0 ? "Read at 0.25 mA, with the gate on the drain" : "Pins as of an N channel; of a P channel D and S change places", dim());
+    } else if (jf || t->kind == P3_POT) {
+        char u[8];
+        digits(t->ohm, 3, -3, 6, num, u, sizeof u, "\xce\xa9");
+        value(x + 16, yy, w - 32, jf ? "Channel, gate free" : "End to end", num, u, MID);
+        if (jf) { snprintf(num, sizeof num, "%.0f", t->v[0] * 1e3); value(x + 16, yy + 28, w - 32, "Gate diode", num, "mV", SML); }
+    } else if (t->kind == P3_DUAL || t->kind == P3_CHAIN) {
+        for (int k = 0; k < 2; k++) { snprintf(num, sizeof num, "%.0f", t->v[k] * 1e3); value(x + 16, yy + 26 * k, w - 32, k ? "The other one" : "One diode", num, "mV", SML); }
+    } else text_wrap(DFACE_UI15, x + 16, yy, w - 30, 20, 4, t->kind == P3_CHARGED ? "Its gate holds a charge and keeps it on. Touch all three pins together, then test again." : t->kind == P3_NOTHING ? "Are the pins connected? A MOSFET has a diode, a transistor two." : t->kind == P3_SHORT ? "All three pins are connected with each other: broken." : "Test its pins two at a time with Test: Part.", dim());
+    (void)s;
+}
+
+static void part_page(const meter_set_t *s, const meter_view_t *v, const mc_cal_t *c, int all)
+{
+    const part_view_t *p = &v->pt;
+    char a[40];
+    if (all) { topbar("Part Tester", s, v, c); background(40, 440); }
+    iv_graph(CX, 46, 340, 364, &p->c, c->r[s->ri], MT_DRIVE[s->drive] / 2, p->state == PS_NOSIGNAL ? "No signal on CH1" : p->state == PS_OVER ? "Too much signal" : p->state == PS_WIRING ? "Check the wiring" : "Waiting\xe2\x80\xa6");
+    /* (everything two_card() and three_card() look at) */
+    struct { const void *theme; int three, state, known, step, guess; pt_two_t two; mc_part_t rlc; pt_three_t tr; double f, unc, loss, hfe, ic, vth; } key;
+    memset(&key, 0, sizeof key);
+    key.theme = T; key.three = p->three; key.state = p->state; key.known = p->known; key.step = p->step; key.guess = p->guess;
+    key.two = p->two; key.rlc = p->rlc; key.tr = p->tr; key.f = p->f; key.unc = p->unc; key.loss = p->loss; key.hfe = p->hfe; key.ic = p->ic; key.vth = p->vth;
+    if (!plate(1, CX + 346, 46, CW - 346, 364, &key, sizeof key)) {
+        card(CX + 346, 46, CW - 346, 364);
+        if (p->three) three_card(s, p, CX + 346, 46, CW - 346); else two_card(p, CX + 346, 46, CW - 346);
+        plate_keep(1, CX + 346, 46, CW - 346, 364, &key, sizeof key);
+    }
+    if (all) {
+        card(CX, 416, 318, 58);
+        mt_ohm(MC_R0[s->ri], a, sizeof a);
+        circuit(CX + 12, 448, 286, MC_GND, a, 0);
+    }
+    message(CX + CW - 318, 416, 318, 58, v);
+}
+
 /* ======================================================= calibration */
 static void cal_row(int y, const char *name, const char *what, int state, const char *res)
 {
@@ -656,7 +1188,7 @@ static void wiz_page(const meter_set_t *s, const meter_view_t *v, const mc_cal_t
         return;
     }
     static const char *const T_CH[] = { "Take the resistor and the part away.", "Put CH1 and CH2 on Gen Out, both with the cables you measure with.",
-                                        "Set Probes (page 2) as the switch on the probes; a plain cable is 1X.", "Start. It takes one to two minutes.", NULL };
+                                        "Set Probes in the menu as the switch on the probes; a plain cable is 1X.", "Start. It takes one to two minutes.", NULL };
     static const char *const T_O[] = { "Build the circuit with this resistor, without a part.", "Leave the two leads where the part comes, not touching.", "Start. It takes about 20 seconds.", NULL };
     static const char *const T_O1[] = { "Do Open once with Part To GND, with any resistor: it measures CH2's input.", "Build the circuit with this resistor, without a part.", "Leave the two leads where the part comes, not touching.", "Start. It takes about 20 seconds.", NULL };
     static const char *const T_S[] = { "Do Open first.", "Clip the two leads for the part onto each other.", "Start. It takes about 20 seconds.", NULL };
@@ -716,6 +1248,8 @@ void mui_draw(const meter_set_t *s, const meter_view_t *v, const mc_cal_t *c, in
     if (v->page == PG_WIZ) wiz_page(s, v, c);
     else if (v->page == PG_CAL) cal_page(s, v, c);
     else if (s->mode == MT_LCR) lcr_page(s, v, c, all);
+    else if (s->mode == MT_SWEEP) sweep_page(s, v, c, all);
+    else if (s->mode == MT_PART) part_page(s, v, c, all);
     else volt_page(s, v, c, all);
     if (all) { menu(&v->m); fb_flush(&g_fb); }
     else if (s->mode == MT_LCR) fb_flush_rows(&g_fb, 94, 386);

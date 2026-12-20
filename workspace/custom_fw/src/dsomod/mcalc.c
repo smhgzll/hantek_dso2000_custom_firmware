@@ -114,7 +114,7 @@ static void one_init(mc_cal_t *c)
 {
     memset(c, 0, sizeof *c);
     for (int h = 0; h < 2; h++) for (int s = 0; s < MC_NS; s++) {
-        for (int f = 0; f < MC_NF; f++) c->m[h][s][f] = 1;
+        for (int f = 0; f <= MC_NF; f++) c->m[h][s][f] = 1;
         c->gain[h][s] = 1;
     }
     for (int i = 0; i < MC_NR; i++) c->r[i] = MC_R0[i];
@@ -235,6 +235,40 @@ bad:
     return -1;
 }
 
+double mc_freq(const mc_cal_t *c, int f) { return f < MC_NF ? MC_F[f] : c->fx; }
+
+/* the two calibrated frequencies around f (120 Hz is too close to 100 Hz to
+ * say how anything goes on), and how far it is between them, in log f */
+static double around(double f, int *a, int *b)
+{
+    static const int AT[] = { 0, 2, 3, 4, 5 };
+    int k = 0;
+    while (k < 3 && f > MC_F[AT[k + 1]]) k++;
+    *a = AT[k]; *b = AT[k + 1];
+    double t = log(f / MC_F[*a]) / log(MC_F[*b] / MC_F[*a]);
+    return t < 0 ? 0 : t > 1 ? 1 : t;
+}
+
+void mc_cal_at(mc_cal_t *c, double f)
+{
+    int a, b;
+    double t = around(f, &a, &b), fa = MC_F[a], fb = MC_F[b], w = 2 * M_PI * f;
+    c->fx = f;
+    for (int h = 0; h < 2; h++) for (int s = 0; s < MC_NS; s++) {
+        cpx x = c->m[h][s][a], y = c->m[h][s][b];
+        /* phase = p / f + q f through both */
+        double px = carg(x), py = carg(y), q = (py * fb - px * fa) / (fb * fb - fa * fa), p = (px - q * fa) * fa;
+        double g = exp(log(cabs(x)) * (1 - t) + log(cabs(y)) * t);
+        c->m[h][s][MC_FX] = g * cexp((p / f + q * f) * I);
+    }
+    for (int p = 0; p < 2; p++) for (int i = 0; i < MC_NR; i++) {
+        cpx x = c->yo[p][i][a], y = c->yo[p][i][b];
+        c->yo[p][i][MC_FX] = creal(x) * (1 - t) + creal(y) * t + w * (cimag(x) / fa * (1 - t) + cimag(y) / fb * t) / (2 * M_PI) * I;
+        x = c->zs[p][i][a]; y = c->zs[p][i][b];
+        c->zs[p][i][MC_FX] = creal(x) * (1 - t) + creal(y) * t + w * (cimag(x) / fa * (1 - t) + cimag(y) / fb * t) / (2 * M_PI) * I;
+    }
+}
+
 cpx mc_ratio(const mc_cal_t *c, cpx a1, cpx a2, int s1, int s2, int f)
 {
     if (cabs(a1) < 1e-9) return 0;
@@ -315,7 +349,7 @@ int mc_open_gnd(const mc_cal_t *c, int ri) { return other_r(c->ok_o[MC_GND], ri)
 /* the admittance between the leads, *beside: what of it is not the part */
 static cpx y_seen(const mc_cal_t *c, cpx r, int place, int ri, int f, double probe, cpx *beside)
 {
-    double w = 2 * M_PI * MC_F[f], R = c->r[ri];
+    double w = 2 * M_PI * mc_freq(c, f), R = c->r[ri];
     int ko = other_r(c->ok_o[place], ri);
     if (place == MC_GND) {
         /* the resistor's current goes through the part and CH2's input */
@@ -351,8 +385,9 @@ cpx mc_z(const mc_cal_t *c, cpx r, int place, int ri, int f, double probe, int r
  * steps count as well */
 double mc_unc(const mc_cal_t *c, cpx r, double rnoise, int place, int ri, int f, int s1, int s2, double probe, double *loss)
 {
-    double e = !c->match ? 0.04 + MC_F[f] * 3e-9 : MC_F[f] * 1e-9 + (s1 == s2 ? 0.005 : c->match == 2 ? 0.009 : abs(s1 - s2) <= 2 ? 0.013 : 0.022);
-    double ar = cabs(r), b = cabs(1 - r), w = 2 * M_PI * MC_F[f], az = cabs(mc_z(c, r, place, ri, f, probe, 0));
+    double hz = mc_freq(c, f), far = hz > MC_F[MC_NF - 1] ? (hz - MC_F[MC_NF - 1]) * 3e-9 : 0;        /* beyond what was calibrated */
+    double e = !c->match ? 0.04 + hz * 3e-9 : far + hz * 1e-9 + (s1 == s2 ? 0.005 : c->match == 2 ? 0.009 : abs(s1 - s2) <= 2 ? 0.013 : 0.022);
+    double ar = cabs(r), b = cabs(1 - r), w = 2 * M_PI * hz, az = cabs(mc_z(c, r, place, ri, f, probe, 0));
     if (loss) *loss = 9.99;
     if (ar < 1e-9 || b < 1e-9) return 9.99;
     double u = e / b, n = rnoise / (ar * b), t = c->rok[ri] ? 0.003 : 0.01;
@@ -381,6 +416,45 @@ void mc_leads(cpx v[MC_NF], const double err[MC_NF])
         if (fabs(re) < 3 * err[f]) re = 0;
         v[f] = re + im * I;
     }
+}
+
+/* A resonance: the phase goes from one side to the other, by 20 degrees and
+ * more on both (a resistor's goes through 0 as well, by its noise). In series
+ * the reactance is smooth there and the resistance steady, in parallel the
+ * susceptance and the conductance: a line between the two points beside the
+ * zero gives the frequency, however sharp the resonance is, and the slope of
+ * it the Q */
+int mc_resonances(const mc_pt_t *p, int n, mc_res_t *o, int max)
+{
+    int found = 0, last = -1;
+    for (int i = 0; i < n && found < max; i++) {
+        if (p[i].unc < 0 || p[i].unc > 0.5 || p[i].im == 0) continue;
+        int a = last;
+        last = i;
+        if (a < 0 || (p[a].im > 0) == (p[i].im > 0)) continue;
+        int far[2] = { 0, 0 };
+        for (int d = 0; d < 2; d++) {
+            int sg = (d ? p[i].im : p[a].im) > 0;
+            for (int k = d ? i : a; k >= 0 && k < n; k += d ? 1 : -1) {
+                if (p[k].unc < 0) continue;
+                if ((p[k].im > 0) != sg) break;
+                if (fabs(p[k].im) > 0.36 * fabs(p[k].re)) { far[d] = 1; break; }
+            }
+        }
+        if (!far[0] || !far[1]) continue;
+        mc_res_t *r = &o[found];
+        cpx x = p[a].re + p[a].im * I, y = p[i].re + p[i].im * I;
+        r->par = p[a].im > 0;                                /* a coil below, a capacitor above */
+        if (r->par) { x = 1 / x; y = 1 / y; }
+        double t = cimag(x) / (cimag(x) - cimag(y)), df = p[i].f - p[a].f;
+        r->f = p[a].f + t * df;
+        double g = creal(x) + t * (creal(y) - creal(x));
+        r->q = fabs(g) > 1e-12 ? r->f / (2 * g) * (cimag(y) - cimag(x)) / df : 1e9;
+        r->z = r->par ? (fabs(g) > 1e-12 ? 1 / g : 1e12) : g;
+        if (!(r->q > 0)) r->q = 1e9;
+        found++;
+    }
+    return found;
 }
 
 void mc_part(cpx z, double f, int fn, int mode, int was, mc_part_t *o)

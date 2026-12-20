@@ -15,9 +15,11 @@ mkdir -p "$ROOT/etc/dsomod/themes" "$ROOT/usr/share/dsomod/themes"
 cp "$T"/mods/60-dsomod/rootfs/usr/share/dsomod/themes/*.theme "$ROOT/usr/share/dsomod/themes/"
 cc -O2 -Wall -Wextra -I"$S" -o "$OUT/mcalc_test" "$H/mcalc_test.c" "$S/mcalc.c" -lm
 "$OUT/mcalc_test"
+cc -O2 -Wall -Wextra -I"$S" -o "$OUT/mpart_test" "$H/mpart_test.c" "$S/mpart.c" "$S/mcalc.c" -lm
+"$OUT/mpart_test"
 cc -O2 -Wall -Wextra -D_GNU_SOURCE -Wno-unused-parameter -Wno-missing-field-initializers -I"$S" \
   -DUI_THEME_ROOT="\"$ROOT\"" -o "$OUT/ui_render" "$H/ui_render.c" \
-  "$S/meter_ui.c" "$S/mcalc.c" "$S/fb.c" "$S/uitheme.c" "$S/conf.c" "$S/brand.c" -lm
+  "$S/meter_ui.c" "$S/mcalc.c" "$S/mpart.c" "$S/fb.c" "$S/uitheme.c" "$S/conf.c" "$S/brand.c" -lm
 for t in $(cd "$ROOT/usr/share/dsomod/themes" && ls *.theme | sed 's/\.theme$//'); do
   echo "THEME=$t" > "$ROOT/etc/dsomod/theme.conf"
   mkdir -p "$OUT/$t"
