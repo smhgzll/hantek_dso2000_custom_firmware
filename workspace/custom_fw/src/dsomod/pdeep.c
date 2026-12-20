@@ -196,7 +196,7 @@ static int channel(spec_shm_t *s, spec_deep_t *d, const struct arm *a, int c, ui
 {
     uint32_t ring = a->deep ? DEEP : SMALL, bps = (uint32_t)a->nch, n = (uint32_t)d->n;
     uint32_t at = (end + ring - (n + GUARD) * bps) % ring & ~7u, i = 0, raw0 = n - (uint32_t)d->nraw, add = a->nch == 2 ? (uint32_t)c : 0;
-    int lo = 255, hi = 0, clip = 0, k = 0, st = n > 600000 ? 4 : 1, sh = 0;
+    int lo = 255, hi = 0, clip = 0, k = 0, st = n > 600000 ? 16 : n > 60000 ? 4 : 1, sh = 0;
     int16_t *lo16 = s->liq[d - s->deep];
     uint32_t look = 0;                   /* the next piece to be read both ways */
     /* two pieces at a time: the next one comes (by DMA) while this one is worked on */

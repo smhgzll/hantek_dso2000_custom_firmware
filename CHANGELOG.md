@@ -19,6 +19,8 @@
   ([docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md#100-mhz-and-dma)).
 * **phoenix's own block reads by DMA** (the screen, zoom, saving, SCPI), checked against the kernel's. On a real DSO2D15: the same bytes, a quarter of the interrupts, but no more frames a second; phoenix itself is the limit.
 * **Pieces → Smooth** in the receiver: a lower rate and no RDS, for a larger share of the time heard, much less clean.
+* **The mixer of long records is about twice as fast** (`ddc.h`: its first stage in assembly with the sums in registers, the second in 32 bits). In the receiver on a real DSO2D15 a piece of sound now comes every 2.05 s instead of 2.8 s:
+  44 % of the time heard instead of 32 % with Long, 51 % instead of 41 % with Smooth, at the same level and signal-to-noise. The receiver measures the pilot in one block of four and the envelope in every 16th pair, which costs less and tells the same.
 * **Sample rates between the scope's own** for the receiver: the FPGA takes any whole divider of 250 MHz, so there is a rate for nearly every station where no other one falls onto it ([docs/SDR.md](docs/SDR.md#which-rate)).
 
 ### Fixed

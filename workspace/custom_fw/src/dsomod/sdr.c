@@ -145,7 +145,7 @@ int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp
     uint32_t pp[2] = { 0, 0 }, dpp[2] = { (uint32_t)llrint(19000 / p->r1 * 4294967296.0), (uint32_t)llrint(20700 / p->r1 * 4294967296.0) };
     int64_t pc[2] = { 0, 0 }, pd[2] = { 0, 0 };
     double pw[2] = { 0, 0 };
-    int pblocks = 0;
+    int pblocks = 0, pall = 0;                       /* (measured in one block of four: it only tells whether it is there) */
     memset(r, 0, sizeof *r);
     memset(hist, 0, sizeof hist);
     r->snr = r->depth = NAN;
@@ -179,23 +179,25 @@ int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp
             if (fm) {
                 v = first ? 0 : sdr_atan2(zq * li - zi * lq, zi * li + zq * lq);
                 li = zi; lq = zq;
-                if (!(++every & 3)) { uint32_t e = isqrt(e2 << 2); env1 += e; env2 += (int64_t)e * e; ne++; }
+                if (!(++every & 15)) { uint32_t e = isqrt(e2 << 2); env1 += e; env2 += (int64_t)e * e; ne++; }
                 if (first) { first = 0; continue; }
                 sumx += v; nsx++;
                 hist[(v + TURN / 2) >> 6 & 1023]++;
                 if (pil) {
-                    for (int q = 0; q < 2; q++) {
+                    if (!(pall & 3)) for (int q = 0; q < 2; q++) {
                         pc[q] += (int64_t)v * g_cs[(pp[q] >> 22) + 256];
                         pd[q] += (int64_t)v * g_cs[pp[q] >> 22];
                         pp[q] += dpp[q];
                     }
                     if (++pn == plen) {
                         for (int q = 0; q < 2; q++) {
+                            if (pall & 3) { pp[q] += dpp[q] * (uint32_t)plen; continue; }
                             double c = pc[q] / 32767.0 / plen, s = pd[q] / 32767.0 / plen;
                             pw[q] += 4 * (c * c + s * s);
                             pc[q] = pd[q] = 0;
                         }
-                        pn = 0; pblocks++;
+                        if (!(pall & 3)) pblocks++;
+                        pn = 0; pall++;
                     }
                 }
             } else if (p->mode == SDR_AM) v = (int32_t)isqrt(e2);
@@ -403,7 +405,7 @@ int sdr_choose(const float *p, int nbins, double df, double fc, double bw, int m
                 if (stock[k] > fs * 1.001) full = 0.5 + 0.49 * fs / stock[k];
             }
             if (fs < 4 * bw || f < -90) continue;
-            double fa = sdr_alias(fc, fs, NULL), step = floor(fa / fs * 4096 + 0.5), res = fabs(fa - step * fs / 4096);
+            double fa = sdr_alias(fc, fs, NULL), step = 8 * floor(fa / fs * 512 + 0.5), res = fabs(fa - step * fs / 4096);   /* (steps of 8: ddc.h's table repeats after 512 and stays in the cache) */
             double out = mode == SDR_FM ? 2.5 * bw + 2 * res : 4 * bw + 4 * res;
             if (out < 20000) out = 20000;
             int m, d2, D = sdr_split((int)(fs / out), &m, &d2);

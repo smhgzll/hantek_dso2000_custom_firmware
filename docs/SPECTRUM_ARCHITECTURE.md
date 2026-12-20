@@ -205,7 +205,24 @@ Also since 0.15.0, the first way tried. First measured with a trial build on a r
 * The emulator has no DMA controller: there it finds the DMA not finishing and reads by the processor at 50 MHz.
 * **phoenix's own block reads** (the screen, zoom, saving, SCPI; `A1`, `A2`, `A3`, `A7`, up to 4096 bytes) go by DMA as well, at the kernel's clock of 50 MHz: nograb.so's `ioctl()` hands them to `pbulk_ioctl()`. The first 8 and then every 64th are also read by the kernel and compared; if they differ, the kernel reads from then on (`fpga-io off` with the reason). In the emulator it falls back like that. On a real DSO2D15 (2026-12-21): no difference found against the kernel; a `DATA:ALL?` of 4 million points gave the same bytes, in 27.3 s instead of 28.3 s, with 54,519 interrupts of the SPI port instead of 212,107. The screen did not get faster (about 18 frames a second both ways, in the same run of phoenix): phoenix's own work is the limit there, and SCPI sends in small packets.
 
+#### The mixer
+
 The mixer became faster as well: its table of 16 KB was read in strides, and nearly every sample had to wait for the memory. `ddc_start()` lays it out in the order of use. On the scope's processor: 0.13 to 0.16 µs a sample before, 0.09 µs now, with the same numbers to the last bit.
+
+Then (2026-12-21) the processor's time for one record of the receiver was measured part by part on a real DSO2D15: of 1.55 s, 1.10 s went into the mixer (m 5, d2 5), 0.21 s into ending the DMA transfers (0.12 s of it copying from the uncached page), 0.12 s into the levels and 0.08 s into starting the transfers. So `ddc.h` changed again:
+
+* The first stage runs over a whole stretch of the table in one go, with its six sums in registers (`ddc_first_m2` to `ddc_first_m8`, assembly, two samples at a time so that no result is wanted by the next instruction). Before, every chunk of m samples went back to C and through memory.
+* The second stage works in 32 bits instead of 64. Its input is shifted right first, rounded, by as much as keeps its output under 2^31; the sums of a CIC may wrap, only the output has to fit. What the rounding adds is about 37 dB under the converter's own quantisation, and more than 100 dB under full scale.
+* The receiver takes the mixer's step in steps of 8, so the table repeats after 512 entries (2 KB) and stays in the cache (about 20 % faster). The rest of the offset is taken out with the demodulator's own fine mixer, as before.
+* The levels are looked at in every 16th sample of a long record instead of every 4th.
+
+| On the scope's processor alone, a sample | before | now |
+|---|---|---|
+| m 5, d2 5 | 0.13 to 0.14 µs | 0.063 to 0.081 µs |
+| m 8, d2 3 or 4 | 0.10 to 0.11 µs | 0.056 to 0.071 µs |
+| m 3, d2 8 | 0.20 µs | 0.11 µs |
+
+The assembly and the plain C way give the same numbers to the bit; against the old 64-bit way the difference is 100 dB and more under full scale. In the receiver a record of 7.06 million samples is read in 1.15 s instead of 2.1 s.
 
 ## The scale fits the signal
 
