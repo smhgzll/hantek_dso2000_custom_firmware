@@ -156,7 +156,7 @@ same detail.
 | 100 kHz | 983 408 | 0.85 to 1.0 s | 0.6 to 0.7 | 1.0 |
 | 10 kHz and less | 2 097 928 | 1.8 s | 0.4 to 0.7 | 0.5 |
 
-Reading takes just under 1 µs a sample. It is the SPI driver of the kernel, which moves the FPGA's data by interrupts; the job cannot make it faster. `dsomod spectrum set PROFILE fast` asks for half the detail, and so for half the samples.
+Reading takes just under 1 µs a sample in this table. It is the SPI driver of the kernel, which moves the FPGA's data by interrupts; [the next section](#faster-records) is about a way around it. `dsomod spectrum set PROFILE fast` asks for half the detail, and so for half the samples.
 
 "Before" is the first build of 0.14.0 on the same scope. Its time went to four things that the emulator, with its fast floating point, had hidden:
 
@@ -168,6 +168,23 @@ Reading takes just under 1 µs a sample. It is the SPI driver of the kernel, whi
 * **The share of the CPU.** phoenix redraws its screen as often as it can and left the job 38 %. The job now runs at nice -5. It waits for phoenix's next record after each spectrum, so phoenix always gets its turn.
 
 `dsomod spectrum status` gives the three parts of the time: `FFT_MS`, `FIND_MS` (signal, peaks, measurements), `DRAW_MS`.
+
+### Faster records
+
+Since 0.15.0 (`pbulk.c`, in `nograb.so`). **Not measured on a real scope yet**: there the table above still stands.
+
+The wire between the CPU and the FPGA runs at 50 MHz, which is 0.16 µs a byte. The kernel's driver needs about six times as long: it takes every byte out of the controller's 64-byte FIFO by itself and stops for an interrupt after 48. For
+long records dsomod does the same transfer by hand, in bursts of 64 bytes that are taken out of the FIFO four at a time, without interrupts. A burst is never longer than the FIFO, so nothing is lost when another program gets the CPU in the middle.
+
+* **The bytes are the same** as phoenix's: the same chip select, the same command, 4000 bytes a piece. phoenix's own lock is held for each piece, so nobody else uses the wire meanwhile.
+* **The clock registers stay the kernel's.** Other devices, the flash among them, have their bits in the same registers. The port's clock is kept on through sysfs (`power/control`) while a record is read, and is given back afterwards.
+* **It is checked, every time.** The first piece, two on the way and the last one are read both ways and compared. If they differ, the wire is made slower (33, then 25 MHz) and the record is read again. If that does not help, or the port does not
+  answer, phoenix's own way stays until the next start. Opening the Hooks page or `/tmp/dsomod-report.hooks` shows it: `fpga-read on` with the clock, or `stock` with the reason.
+* `touch /tmp/dsomod-fpga-stock` turns it off until the next start, to measure one way against the other. `dsomod sdr status` has the times: `read_ms` for the whole record, `wire_ms` of it on the wire, `wire_mhz` (0: phoenix's way).
+
+Only the long records of the analyzer and the receiver are read like this. phoenix's own reading is as before.
+
+In the emulator a 4-million-point record was the same at all four places. Its speed says nothing about the real one, because the emulator's wire takes no time.
 
 ## The scale fits the signal
 

@@ -16,7 +16,9 @@
  * nothing changes the memory while it is read; a capture that is complete
  * (R 0x0d bit 1) and was not read yet for the present request is read then,
  * also the one a stopped scope holds. The other threads go on: each transfer
- * takes phoenix's SPI lock for itself.
+ * takes phoenix's SPI lock for itself. The transfers go the fast way when that
+ * gives the same data (pbulk.c): a piece at the start, two on the way and the
+ * last one are read both ways.
  *
  * What the capture was made with (depth, rate, channels, V/div) is noted when
  * it is started (pla.c sees W 0x7f go out).
@@ -30,6 +32,7 @@
 #include <unistd.h>
 #include "spec_shm.h"
 #include "ddc.h"
+#include "pbulk.h"
 
 #define HIDDEN __attribute__((visibility("hidden")))
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
@@ -58,7 +61,7 @@ void pspec_drop(void) HIDDEN;
 #define SMALL     0x14000u              /* bytes of the memory for up to 40K points */
 #define DEEP      0x800000u             /* and of the long one */
 #define GUARD     16                    /* samples at the end that are left alone */
-#define PIECE     4000                  /* bytes a transfer, as phoenix does */
+#define PIECE     PBULK_PIECE           /* bytes a transfer, as phoenix does */
 
 #define U8(a)  (*(const volatile uint8_t *)(uintptr_t)(a))
 #define I32(a) (*(const volatile int32_t *)(uintptr_t)(a))
@@ -129,13 +132,19 @@ static int channel(spec_shm_t *s, spec_deep_t *d, const struct arm *a, int c, ui
     uint32_t at = (end + ring - (n + GUARD) * bps) % ring & ~7u, i = 0, raw0 = n - (uint32_t)d->nraw, add = a->nch == 2 ? (uint32_t)c : 0;
     int lo = 255, hi = 0, clip = 0, k = 0, st = n > 600000 ? 4 : 1, sh = 0;
     int16_t *lo16 = s->liq[d - s->deep];
+    uint32_t look = 0;                   /* the next piece to be read both ways */
     if (d->m > 1) ddc_start(&g_ddc, s->mix, d->step, d->m, d->d2);
     while (i < n) {
         uint32_t m = n - i;
         if (m > PIECE) m = PIECE;
         if (m > (ring - at) / bps) m = (ring - at) / bps;
         if (s->dreq.seq != want || !s->on || pla_arms() != a->no) return -1;
-        ((int (*)(int, uint32_t, void *, int, int, int))BULK)(0, at + add, g_rx, (int)m, a->deep, 0);
+        int64_t t = now_us();
+        if (i >= look || (i + m >= n && n > 60000)) {
+            if (pbulk_check(at + add, g_rx, m, a->deep)) return -1;
+            look = n > 60000 ? i + n / 3 : n;
+        } else pbulk_read(at + add, g_rx, m, a->deep);
+        d->wire_us += (int32_t)(now_us() - t);
         const uint8_t *x = g_rx + 16;
         for (uint32_t j = 0; j < m; j += (uint32_t)st) {
             int v = x[j];
@@ -191,13 +200,16 @@ static void record(spec_shm_t *s)
     n &= ~7;
     d->n = n;
     d->nraw = band && n > 8192 ? 8192 : n;
-    d->niq = d->nlq = d->lsh = 0;
+    d->niq = d->nlq = d->lsh = d->wire_us = 0;
+    pbulk_begin();
     int lng = band && q.lng, gone = 0;
     for (int c = 0; c < 2; c++) {
         d->lo[c] = d->hi[c] = d->clipped[c] = 0;
         if ((chans >> c & 1) && !gone) gone = channel(s, d, &a, c, end, q.seq, lng);
     }
     s->deep_at = 0;
+    d->mhz = pbulk_mhz();
+    pbulk_end();
     if (gone) return;                    /* (seq stays odd: nothing in it) */
     uint32_t gate = ((const volatile uint16_t *)(uintptr_t)REGS)[0x24] | (uint32_t)((const volatile uint16_t *)(uintptr_t)REGS)[0x25] << 16;
     for (int c = 0; c < 2; c++) {

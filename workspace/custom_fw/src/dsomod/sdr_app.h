@@ -60,6 +60,7 @@ typedef struct {
     float ctop, cbot;
     uint8_t cwf[SV_CWH][SV_CH];           /* through the piece, its start at the top */
     int8_t lo[SV_SND], hi[SV_SND];        /* the sound */
+    int read_ms, wire_ms, mhz, smp;      /* the last piece: reading it, of that on the wire, the wire's clock (0: phoenix's way), samples */
     double secs, rate;
     sdr_res_t r;
     double dbm, snr;                      /* in the channel */

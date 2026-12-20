@@ -89,6 +89,7 @@ typedef struct {
     int64_t tb_ps, vdiv[2];              /* as in spec_frame_t, when it was armed */
     int64_t t_us, armed_us;              /* read, and started */
     int32_t read_us;                     /* what reading took */
+    int32_t wire_us, mhz;                /* of it on the wire; the wire's clock, 0: phoenix's own way (pbulk.c) */
     uint32_t cnt[2];                     /* the FPGA's counters: Hz, 0 nothing */
     int32_t nlq, lsh;                    /* a long record: pairs in this half of liq[], 0 none; they are ddc.h's >> lsh, the largest 11500 .. 23000 */
     int16_t raw[2][SPEC_MAXPTS];         /* codes around 0, 25 a division: the last nraw of the n */

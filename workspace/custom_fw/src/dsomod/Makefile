@@ -105,8 +105,8 @@ $(OUT)/dsomod: $(OBJS) $(OUT)/libbearssl.a
 SHIM_SRCS := nograb.c phook.c pscpi.c menuext.c povl.c ptheme.c pwave.c ptext.c pdraw.c pui.c pnet.c
 SHIM_SRCS += pspec.c
 # the analyzer's records from the FPGA's memory
-SHIM_SRCS += pdeep.c
-$(OUT)/nograb.so: spec_shm.h ddc.h
+SHIM_SRCS += pdeep.c pbulk.c
+$(OUT)/nograb.so: spec_shm.h ddc.h pbulk.h
 SHIM_SRCS += pla.c
 SHIM_SRCS += povlui.c
 SHIM_SRCS += ptrig.c

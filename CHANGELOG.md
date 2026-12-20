@@ -14,6 +14,8 @@
 ### Changed
 
 * A long value on a soft key of dsomod's own screens is written smaller instead of over the edge.
+* **Long records are read from the FPGA without the kernel's stops** (the receiver and the spectrum's narrow spans). Every record is compared with the old way at four places, and the old way stays if they differ
+  ([docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md#faster-records)). Same data in the emulator; the gain on a real scope is not measured yet.
 
 ### Fixed
 

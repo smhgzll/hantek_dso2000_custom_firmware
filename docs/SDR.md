@@ -150,7 +150,8 @@ settings at the right are those of the scope's menu.
 | `Listen is off: press Run/Stop to hear this station` | Press Run/Stop |
 | `To hear it: open the scope's web page, SDR, and press Play` | [Hearing it](#hearing-it-the-web-page) |
 | `Save Sound: no USB stick` | Put a FAT32 stick into the front port |
-| `Save Sound: the USB stick did not take it` | The stick is full, write-protected or was pulled out |
+| `Save Sound is off: the USB stick did not take it` | The stick is full or write-protected |
+| `Save Sound is off: the USB stick was pulled out` | What was saved up to then is on it. Plug it in again and turn Save Sound on: the next pieces go to a new file |
 | `Saved to dsomod_103.600MHz_001.wav` | The file is closed and on the stick |
 | `This frequency cannot be received` | Other stations fall onto this one at every rate. Choose Pieces → Long, or a narrower bandwidth |
 | `This bandwidth is too wide` | Choose a narrower one |
@@ -164,6 +165,9 @@ If a station sounds noisy although it is strong: Pieces → **Clean**. If FM rad
 A radio has a tuner in front of its converter that takes one station out and brings it down to a low frequency. The scope has none: its converter gets the whole range at once. To keep the stations of the FM band apart it has to run at
 10 million samples a second at least ([why](#which-rate)), and the processor reads about one million a second out of the FPGA's memory. So the receiver works like the normal screen: the FPGA fills its memory, up to 8 million samples, then they are read, then the next ones are taken.
 8 million samples at 10 MSa/s are 0.8 s of sound and about 8 s of reading, 4 million at 25 MSa/s 0.16 s and 4 s.
+
+Those times are for the kernel's way of reading, measured on a real scope. dsomod now has a [faster one](SPECTRUM_ARCHITECTURE.md#faster-records) that should make the gaps shorter; how much is not measured yet. It compares
+what it reads with the old way and goes back to that by itself if they differ.
 
 ### Which rate
 
@@ -216,5 +220,5 @@ The job is a process of its own; phoenix goes on underneath. Before it changes a
   a weak signal, no wrong block in 146. Noise gives no station in 20 bands and no name. The screens are drawn in all ten themes.
 * **With recordings of a real scope** (2026-12-20), as said [at the top](#sdr-a-radio-receiver-in-the-scope).
 * **In the emulator** (2026-12-20), with [made-up stations at CH1](../workspace/custom_fw/emu/suniv/README.md): FM with name and text, AM on medium wave and at 121.5 MHz, narrow FM at 145.5 MHz, LSB at 7.1 MHz, USB at 14.2 MHz and CW at 14.02 MHz were found by the station search at their frequency and gave the right tones.
-  Squelch, the knobs, the menu, the web page with Play and Fill the gaps, and closing with every setting as before.
-* **Not tried yet:** a real scope, a real antenna with the app, Save Sound on a stick.
+  Squelch, the knobs, the menu, the web page with Play and Fill the gaps, and closing with every setting as before. Save Sound on a stick, also with the stick pulled out in the middle. A mouse: a click into the spectrum tunes, a click on a key opens its list.
+* **Not tried yet:** a real scope, a real antenna with the app.

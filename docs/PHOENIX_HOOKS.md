@@ -307,6 +307,7 @@ thread, from the one place that calls `acq_build_display_frame` (`0x5d03c`, call
 | `0xbf238` | block read from the FPGA; the data starts at buffer + 16 | the samples |
 | `0xbf3f0`, `0xbf43c` | read a 16-bit or 32-bit register | capture complete, trigger and end address |
 | `0xbfa10` | the frequency counter of a channel | a first guess of the signal |
+| `0xc0658`, `0x9c05d8` | set a GPIO pin (the FPGA's chip select, pin 135); the lock of the SPI port | the same transfer without the kernel's stops ([`pbulk.c`](SPECTRUM_ARCHITECTURE.md#faster-records), since 0.15.0) |
 | `0x9bffac` | what was last written to each register | rate and depth of the capture |
 | `0x9b96f8` | record length | size |
 | `0x98d164`, `0x98dd58` | running; Auto Set, calibration or a test going on | when to stay away |
@@ -691,6 +692,7 @@ hooks (/tmp/dsomod-report.hooks):
 | `trig_vdiv` | first frame | `CHECK[]` in `ptrig.c` ([above](#model-listener-ptrigc)); the three V/div events have listeners | `stock`: no listener, phoenix's own V/div behaviour; On V/div then changes nothing |
 | `trig_level` | first frame | `CHECK[]`, then `LCHECK[]`: the state badge's function, the sweep, channel on, the FPGA register read ([above](#the-edge-level-ptrigc)) | `stock`: phoenix's own bands; Auto Level and Sensitivity then change nothing |
 | `deep` | first frame | the call at 0x5d750 and the FNV-1a hashes of the functions in [the table above](#records-for-the-spectrum-pdeepc) | `stock`: the spectrum analyzer has the samples on the screen only |
+| `fpga-read` | first long record | the first piece read both ways, then three more in every record ([Faster records](SPECTRUM_ARCHITECTURE.md#faster-records)) | `stock`: long records come at the kernel's pace. Not there: no long record was asked for yet |
 | `extsync` | first EXT sync | four code words before each of the two frame queue calls; a free page for the veneers | `stock`: EXT sync counts arms instead |
 
 ### The file

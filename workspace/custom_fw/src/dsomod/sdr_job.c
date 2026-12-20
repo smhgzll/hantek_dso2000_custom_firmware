@@ -633,7 +633,7 @@ static int beside(int (*fn)(void))
 {
     pid_t p = fork();
     if (p < 0) return fn();
-    if (!p) _exit(fn() ? 1 : 0);
+    if (!p) _exit(fn());
     int st = 0;
     for (pid_t w; (w = waitpid(p, &st, WNOHANG)) != p && (w >= 0 || errno == EINTR); ) {
         struct timespec n = { 0, 20000000 };
@@ -649,7 +649,9 @@ static int g_rec_n;                      /* samples to write */
 static int rec_write(void)
 {
     uint32_t h[11];
-    int fd = open(g_rec_file, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    /* without the stick this path is a folder in the scope's own flash */
+    if (!usb_mounted()) return 2;
+    int fd = open(g_rec_file, O_RDWR | O_CLOEXEC | (g_rec_bytes ? 0 : O_CREAT), 0644);
     if (fd < 0) return 1;
     wav_head(h, g_rec_rate, g_rec_bytes + (uint32_t)g_rec_n * 2);
     size_t n = (size_t)g_rec_n * 2;
@@ -679,7 +681,12 @@ static void rec_piece(int n, double rate)
         g_rec_rate = r; g_rec_bytes = 0;
     }
     g_rec_n = n;
-    if (beside(rec_write)) { V.rec = 0; say(3, 6000, "Save Sound: the USB stick did not take it"); return; }
+    int bad = beside(rec_write);
+    if (bad) {
+        V.rec = 0; g_rec_file[0] = 0;
+        say(3, 6000, bad == 2 ? "Save Sound is off: the USB stick was pulled out" : "Save Sound is off: the USB stick did not take it");
+        return;
+    }
     g_rec_bytes += (uint32_t)n * 2;
     V.rec_s += n / rate;
 }
@@ -778,10 +785,11 @@ static void piece(const spec_deep_t *d)
     if (g_retune || g_term || o < 100) return;
     if (fm) rds_end(&V.rds);
     V.rate = p.rate; V.secs = o / p.rate; V.fs = d->fs;
+    V.read_ms = d->read_us / 1000; V.wire_ms = d->wire_us / 1000; V.mhz = d->mhz; V.smp = d->n;
     V.lock = V.snr < 4 ? 0 : fm && V.r.pilot > 0 ? 2 : 1;
     V.quiet = S.squelch && !(V.snr >= S.squelch);
-    DBG("piece: %d pairs, look %lld ms, sound %lld ms, %.2f s at %.0f, %.1f dBm snr %.1f, offset %.0f, pilot %.0f, rds %d/%d, read %d ms\n", n, (long long)(t1 - t0) / 1000,
-        (long long)(now_us() - t1) / 1000, V.secs, V.rate, V.dbm, V.snr, V.r.offset, V.r.pilot, V.rds.last, V.rds.total, d->read_us / 1000);
+    DBG("piece: %d pairs, look %lld ms, sound %lld ms, %.2f s at %.0f, %.1f dBm snr %.1f, offset %.0f, pilot %.0f, rds %d/%d, read %d ms (wire %d ms at %d MHz)\n", n, (long long)(t1 - t0) / 1000,
+        (long long)(now_us() - t1) / 1000, V.secs, V.rate, V.dbm, V.snr, V.r.offset, V.r.pilot, V.rds.last, V.rds.total, d->read_us / 1000, d->wire_us / 1000, d->mhz);
     for (int i = 0; i < SV_SND; i++) {
         int a = (int)((int64_t)o * i / SV_SND), b = (int)((int64_t)o * (i + 1) / SV_SND), l = 0, h = 0;
         for (int k = a; k < b; k++) { if (g_pcm[k] < l) l = g_pcm[k]; if (g_pcm[k] > h) h = g_pcm[k]; }
@@ -831,6 +839,7 @@ static void status_write(int now)
             V.f, S.band, seg_now(), SDR_NAMES[S.mode], S.bw, S.step, S.span, S.how, S.deemph, S.squelch, S.ch + 1, S.vdiv, S.listen, V.rec);
     fprintf(f, ",\"phase\":\"%s\",\"at\":%d,\"of\":%d,\"piece\":%u,\"quiet\":%d,\"lock\":%d,\"over\":%d", PH[V.phase], V.at, V.of, V.piece, V.quiet, V.lock, V.over);
     jnum(f, "rate", V.have ? V.rate : NAN, "%.0f"); jnum(f, "secs", V.have ? V.secs : NAN, "%.3f");
+    fprintf(f, ",\"samples\":%d,\"read_ms\":%d,\"wire_ms\":%d,\"wire_mhz\":%d", V.smp, V.read_ms, V.wire_ms, V.mhz);
     jnum(f, "dbm", V.dbm, "%.1f"); jnum(f, "snr", V.snr, "%.1f"); jnum(f, "offset", V.have && (S.mode == SDR_FM || S.mode == SDR_NFM) ? V.r.offset : NAN, "%.0f");
     jnum(f, "dev", V.have && V.r.dev > 0 ? V.r.dev : NAN, "%.0f"); jnum(f, "depth", V.have ? V.r.depth : NAN, "%.3f"); jnum(f, "fs", V.have ? V.fs : NAN, "%.0f");
     const rds_t *r = &V.rds;
