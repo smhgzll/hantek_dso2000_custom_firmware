@@ -428,7 +428,7 @@ int mc_resonances(const mc_pt_t *p, int n, mc_res_t *o, int max)
 {
     int found = 0, last = -1;
     for (int i = 0; i < n && found < max; i++) {
-        if (p[i].unc < 0 || p[i].unc > 0.5 || p[i].im == 0) continue;
+        if (p[i].unc < 0 || p[i].own > 0.5 || p[i].im == 0) continue;
         int a = last;
         last = i;
         if (a < 0 || (p[a].im > 0) == (p[i].im > 0)) continue;
@@ -446,10 +446,12 @@ int mc_resonances(const mc_pt_t *p, int n, mc_res_t *o, int max)
         cpx x = p[a].re + p[a].im * I, y = p[i].re + p[i].im * I;
         r->par = p[a].im > 0;                                /* a coil below, a capacitor above */
         if (r->par) { x = 1 / x; y = 1 / y; }
-        double t = cimag(x) / (cimag(x) - cimag(y)), df = p[i].f - p[a].f;
-        r->f = p[a].f + t * df;
-        double g = creal(x) + t * (creal(y) - creal(x));
-        r->q = fabs(g) > 1e-12 ? r->f / (2 * g) * (cimag(y) - cimag(x)) / df : 1e9;
+        /* between the two a coil and a capacitor, u f - v / f: exact for a
+         * circuit of the two, however far apart the points are */
+        double fa = p[a].f, fb = p[i].f, u = (cimag(y) * fb - cimag(x) * fa) / (fb * fb - fa * fa);
+        r->f = sqrt(fa * fa - cimag(x) * fa / u);
+        double g = creal(x) + (r->f - fa) / (fb - fa) * (creal(y) - creal(x));
+        r->q = fabs(g) > 1e-12 ? r->f * u / g : 1e9;
         r->z = r->par ? (fabs(g) > 1e-12 ? 1 / g : 1e12) : g;
         if (!(r->q > 0)) r->q = 1e9;
         found++;

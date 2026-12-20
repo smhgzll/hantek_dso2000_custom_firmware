@@ -101,10 +101,11 @@ int mc_open_gnd(const mc_cal_t *c, int ri);
  * for all), the real one is taken as 0 */
 void mc_leads(cpx v[MC_NF], const double err[MC_NF]);
 
-/* the impedance graph: a point of it (unc < 0: not measured), and what its
- * curve goes through: the frequencies at which the part is neither coil nor
+/* the impedance graph: a point of it (unc < 0: not measured; own: the error of
+ * the part with its leads, where unc counts leads nobody has measured as an
+ * error), and what its curve goes through: the frequencies at which the part is neither coil nor
  * capacitor. par 0: the smallest |Z| (in series), 1: the largest */
-typedef struct { float f, re, im, unc; } mc_pt_t;
+typedef struct { float f, re, im, unc, own; } mc_pt_t;
 typedef struct { double f, z, q; int par; } mc_res_t;
 int mc_resonances(const mc_pt_t *p, int n, mc_res_t *o, int max);
 

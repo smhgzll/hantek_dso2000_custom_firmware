@@ -327,6 +327,26 @@ static void sweep(mc_cal_t *c)
     }
 }
 
+/* the impedance graph: what its curve goes through, also where nobody knows
+ * how much of it is the leads (no Short yet), but not where it is noise */
+static void resonances(void)
+{
+    static mc_pt_t p[49];
+    mc_res_t o[3];
+    for (int k = 0; k < 3; k++) {                            /* 100 nF with its leads; 10 mH with 27 pF; as the first, only noise */
+        double f0 = k == 1 ? 1e4 : 1e3, f1 = k == 1 ? 1e6 : 1e7, want = k == 1 ? 1 / (2 * M_PI * sqrt(10e-3 * 27e-12)) : 1 / (2 * M_PI * sqrt(120e-9 * 100e-9));
+        for (int i = 0; i < 49; i++) {
+            double f = f0 * pow(f1 / f0, i / 48.0), w = 2 * M_PI * f;
+            cpx z = k == 1 ? 1 / (1 / (14 + w * 10e-3 * I) + w * 27e-12 * I + 1 / 80e3) : 0.08 + w * 120e-9 * I + 1 / (w * 100e-9 * I);
+            p[i] = (mc_pt_t){ (float)f, (float)creal(z), (float)cimag(z), k ? 0.02f : 3.0f, k == 2 ? 0.9f : 0.05f };
+        }
+        int n = mc_resonances(p, 49, o, 3);
+        CHECK(n == (k < 2), "resonances of %d: %d", k, n);
+        if (n == 1) CHECK(o[0].par == (k == 1) && fabs(o[0].f / want - 1) < (k ? 2e-3 : 1e-5), "resonance %d at %g, should be %g", k, o[0].f, want);
+        if (n == 1 && !k) CHECK(fabs(o[0].q / (2 * M_PI * want * 120e-9 / 0.08) - 1) < 1e-3, "its Q: %g", o[0].q);
+    }
+}
+
 int main(void)
 {
     static mc_cal_t sets[MC_NP], nones[MC_NP], got[MC_NP];
@@ -398,6 +418,7 @@ int main(void)
     CHECK(!mc_cal_load(got, cmd) && !back.match && back.ok_o[0][0], "a line missing: only that group");
 
     leads();
+    resonances();
     printf("%d checks, %d failed\n", g_ok + g_bad, g_bad);
     return g_bad != 0;
 }

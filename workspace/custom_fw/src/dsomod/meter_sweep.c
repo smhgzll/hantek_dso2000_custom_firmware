@@ -118,6 +118,14 @@ void sweep_cursor(int by)
     mt_last_write(1);
 }
 
+/* is there a part of the curve that the leads may have made? */
+static int leads(void)
+{
+    int n = 0;
+    for (int i = 0; i < V.sw.n; i++) n += V.sw.p[i].unc >= MT_HINT && V.sw.p[i].own < MT_HINT;
+    return n > 0;
+}
+
 static void status(void)
 {
     sweep_view_t *w = &V.sw;
@@ -125,6 +133,7 @@ static void status(void)
     if (g_wild * 3 > w->done) { mt_say(2, "CH2 has more than the generator's sine: another signal, or a diode or the like"); return; }
     if (w->state == SW_DONE) {
         if (!C.match) mt_say(2, CAL[0].match || CAL[1].match ? "Not calibrated with Probes %dX: Calibrate on page 4" : "Not calibrated (Probes %dX): Calibrate on page 4", V.probe[1]);
+        else if (leads()) mt_say(2, "The faint part has the leads in it: Calibrate > Open and Short take them out");
         else if (!C.ok_o[S.place][S.ri] || !C.ok_s[S.place][S.ri]) mt_say(0, "Done. Calibrate > Open and Short take the leads out of the curve");
         else mt_say(1, "Done in %.0f s. V0 moves the cursor, its push goes to a resonance", w->secs);
         return;
@@ -226,12 +235,12 @@ void sweep_read(void)
         return;
     }
     cpx z = mc_z(&C, q.r, S.place, S.ri, MC_FX, V.probe[1], 0);
-    double u = mc_unc(&C, q.r, q.noise, S.place, S.ri, MC_FX, g_is.s[0], g_is.s[1], V.probe[1], NULL);
+    double own, u = mc_unc(&C, q.r, q.noise, S.place, S.ri, MC_FX, g_is.s[0], g_is.s[1], V.probe[1], &own);
     mc_pt_t *p = &w->p[i];
     if (p->unc < 0) { w->done++; g_wild += q.wild > MT_WILD; }
     g_volt[i][0] = (float)(creal(q.a1) * MC_VD[g_is.s[0]] / MC_CODES * V.probe[0]);
     g_volt[i][1] = (float)(creal(q.a2) * MC_VD[g_is.s[1]] / MC_CODES * V.probe[1]);
-    p->re = (float)creal(z); p->im = (float)cimag(z); p->unc = (float)u;
+    p->re = (float)creal(z); p->im = (float)cimag(z); p->unc = (float)u; p->own = (float)own;
     if (w->state != SW_RUN) g_dirty = 2;
     w->state = SW_RUN;
     g_next = k + (g_stride ? g_stride : 1);
@@ -245,14 +254,14 @@ int sweep_csv(void)
 {
     FILE *f = fopen(V.file, "w");
     if (!f) return 1;
-    fputs("frequency (Hz),|Z| (ohm),phase (deg),R (ohm),X (ohm),C series (F),L series (H),estimated error of |Z| (%)\r\n", f);
+    fputs("frequency (Hz),|Z| (ohm),phase (deg),R (ohm),X (ohm),C series (F),L series (H),estimated error of |Z| (%),error of |Z| with the leads in it (%)\r\n", f);
     for (int i = 0; i < V.sw.n; i++) {
         const mc_pt_t *p = &V.sw.p[i];
         if (p->unc < 0) continue;
         double w = 2 * M_PI * p->f;
         fprintf(f, "%.9g,%.6g,%.3f,%.6g,%.6g,", p->f, hypot(p->re, p->im), atan2(p->im, p->re) * 180 / M_PI, p->re, p->im);
         if (p->im < 0) fprintf(f, "%.6g,,", -1 / (w * p->im)); else fprintf(f, ",%.6g,", p->im / w);
-        fprintf(f, "%.2f\r\n", p->unc * 100);
+        fprintf(f, "%.2f,%.2f\r\n", p->unc * 100, p->own * 100);
     }
     int bad = fflush(f) || fsync(fileno(f));
     return fclose(f) || bad;

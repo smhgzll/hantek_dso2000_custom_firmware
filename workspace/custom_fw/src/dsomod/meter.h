@@ -21,6 +21,8 @@ extern const double MT_FROM[MC_FROM], MT_TO[MC_TO];
 extern const int MT_POINTS[4];
 extern const double MT_DRIVE[3];                             /* Vpp of the part tester */
 
+#define MT_HINT 0.8                      /* a point of the impedance graph with more error than this is only a hint */
+
 /* /etc/dsomod/meter.conf */
 typedef struct {
     int mode;

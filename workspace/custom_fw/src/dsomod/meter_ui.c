@@ -542,7 +542,7 @@ static void axis_log(const sweep_view_t *w, int show, int mask, double *a, doubl
 {
     double lo = 1e30, hi = 0;
     for (int i = 0; i < w->n; i++) for (int k = 0; k < 2; k++) {
-        if (!(mask >> k & 1) || w->p[i].unc < 0 || w->p[i].unc > 2) continue;
+        if (!(mask >> k & 1) || w->p[i].unc < 0 || w->p[i].own > 2) continue;
         double v = sw_value(&w->p[i], show, k);
         if (!(v > 0) || !isfinite(v)) continue;
         if (v < lo) lo = v;
@@ -635,17 +635,18 @@ static void sweep_page(const meter_set_t *s, const meter_view_t *v, const mc_cal
             int x = px(&g, w->res[i].f) / 16;
             for (int y = g.y + 1; y < g.y + g.h; y += 7) fb_fill(&g_fb, x, y, 1, 4, K(TC_MATH));
         }
-        /* the curves; where a reading is only a hint there is a gap, and a
-         * part of it that is smaller than the error of the whole is faint: the
-         * ESR of a capacitor at low frequencies */
+        /* the curves; where a reading is only a hint there is a gap. Faint is
+         * what may be the leads' and not the part's (no Short yet), and what is
+         * smaller than the error of the whole: the ESR of a capacitor at low
+         * frequencies */
         for (int k = 1; k >= 0; k--) {
             int m = 0, dots = w->done <= 60, pale = 0;
             for (int i = 0; i <= w->n; i++) {
                 const mc_pt_t *p = &w->p[i];
                 if (i < w->n && p->unc < 0) continue;        /* (not measured yet: the line goes past it) */
                 double val = i < w->n ? sw_value(p, s->show, k) : 0;
-                int ok = i < w->n && p->unc < 0.8 && (g.lin[k] || val > 0);
-                int faint = ok && s->show != SH_Z && fabs(k == (s->show == SH_RX) ? p->im : p->re) < p->unc * hypot(p->re, p->im);
+                int ok = i < w->n && p->own < MT_HINT && (g.lin[k] || val > 0);
+                int faint = ok && (p->unc >= MT_HINT || (s->show != SH_Z && fabs(k == (s->show == SH_RX) ? p->im : p->re) < p->unc * hypot(p->re, p->im)));
                 int x = ok ? px(&g, p->f) : 0, y = ok ? py(&g, k, val) : 0;
                 if (m && ok && faint && !pale) {             /* (pale from the last good point on) */
                     if (m > 1) fb_poly(&g_fb, xy, m, 34, col[k], 256);
@@ -666,21 +667,21 @@ static void sweep_page(const meter_set_t *s, const meter_view_t *v, const mc_cal
         /* the cursor */
         int cx = px(&g, w->p[w->cur].f) / 16;
         fb_fill(&g_fb, cx, g.y, 1, g.h, K(TC_TEXT));
-        if (w->p[w->cur].unc >= 0) for (int k = 0; k < 2; k++) {
+        if (w->p[w->cur].unc >= 0 && w->p[w->cur].own < 5) for (int k = 0; k < 2; k++) {
             double val = sw_value(&w->p[w->cur], s->show, k);
             if (g.lin[k] || val > 0) { int y = py(&g, k, val) / 16; fb_rrect(&g_fb, cx - 5, y - 5, 11, 11, 5, K(TC_TEXT), K(TC_TEXT), 256); fb_rrect(&g_fb, cx - 3, y - 3, 7, 7, 3, col[k], col[k], 256); }
         }
     }
     /* what the cursor is on */
     const mc_pt_t *p = &w->p[w->cur];
-    int ok = w->done && p->unc >= 0;
+    int there = w->done && p->unc >= 0, ok = there && p->own < 5;        /* (more: no signal at all) */
     double om = 2 * M_PI * p->f;
     for (int k = 0; k < 6; k++) {
         const char *name = k == 0 ? "CURSOR" : k == 1 ? "|Z|" : k == 2 ? "PHASE" : k == 3 ? "R" : k == 4 ? "X" : ok && p->im > 0 ? "L" : "C";
         strcpy(num, "\xe2\x80\x94"); u[0] = 0;
         if (k == 0 && w->done) digits(p->f, f_digits(w, p->f, 5, 8), 0, 6, num, u, sizeof u, "Hz");
         else if (ok && k == 2) { snprintf(num, sizeof num, "%.1f", atan2(p->im, p->re) * 180 / M_PI); strcpy(u, "\xc2\xb0"); }
-        else if (ok && k == 5) { if (fabs(p->im) > p->unc * hypot(p->re, p->im)) digits(p->im > 0 ? p->im / om : -1 / (om * p->im), 4, p->im > 0 ? -9 : -12, 0, num, u, sizeof u, p->im > 0 ? "H" : "F"); }
+        else if (ok && k == 5) { if (fabs(p->im) > p->own * hypot(p->re, p->im)) digits(p->im > 0 ? p->im / om : -1 / (om * p->im), 4, p->im > 0 ? -9 : -12, 0, num, u, sizeof u, p->im > 0 ? "H" : "F"); }
         else if (ok && k) for (int d = 4; d > 2; d--) {      /* (a minus sign and "m\xce\xa9" leave room for three) */
             digits(k == 1 ? hypot(p->re, p->im) : k == 3 ? p->re : p->im, d, -3, 6, num, u, sizeof u, "\xce\xa9");
             if (fb_atext_w(DFACE_UI18, num) + fb_atext_w(DFACE_UI14, u) + 4 < 80) break;
@@ -691,7 +692,11 @@ static void sweep_page(const meter_set_t *s, const meter_view_t *v, const mc_cal
     card(CX, 416, 318, 58);
     if (!w->nres) {
         text(DFACE_UI14, CX + 14, 438, w->state == SW_DONE ? "No resonance in this range" : "Resonances are listed here", dim());
-        if (ok) { snprintf(a, sizeof a, "Estimated error at the cursor: %.1f %%", p->unc * 100); text(DFACE_UI14, CX + 14, 460, p->unc < 1 ? a : "At the cursor only a hint", dim()); }
+        if (there) {
+            if (p->unc < MT_HINT) snprintf(a, sizeof a, "Estimated error at the cursor: %.1f %%", p->unc * 100);
+            else snprintf(a, sizeof a, p->own < MT_HINT ? "At the cursor: the part with its leads" : "At the cursor only a hint");
+            text(DFACE_UI14, CX + 14, 460, a, dim());
+        }
     }
     for (int i = 0; i < w->nres; i++) {
         const mc_res_t *r = &w->res[i];

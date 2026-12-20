@@ -104,7 +104,7 @@ int main(int argc, char **argv)
             cpx z = SW[k].r + om * SW[k].l * I + (SW[k].cs > 0 ? 1 / (om * SW[k].cs * I) : 0);
             cpx y = 1 / z + om * SW[k].cp * I + (SW[k].rp > 0 ? 1 / SW[k].rp : 0);
             z = 1 / y;
-            q->p[i] = (mc_pt_t){ (float)f, (float)creal(z), (float)cimag(z), 0.012f };
+            q->p[i] = (mc_pt_t){ (float)f, (float)creal(z), (float)cimag(z), 0.012f, 0.01f };
             if (SW[k].state == SW_RUN && i % 4 && i > 30) q->p[i].unc = -1; else q->done++;
         }
         q->nres = mc_resonances(q->p, q->n, q->res, 3);
