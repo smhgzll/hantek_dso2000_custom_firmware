@@ -981,12 +981,92 @@ static void fpga_lcr(HantekDsoFpgaState *s, double w, double complex h[2])
     h[1] = h[0] * zb / (za + zb);
 }
 
+/*
+ * A part that is not linear in the place of r, l and c ("lcr" with vf= vr=
+ * hfe= vth=): the current into it at v volts. It has no capacitance.
+ */
+static double fpga_nl_amps(const HantekDsoFpgaState *s, double v)
+{
+    const double nvt = 1.5 * 0.02585;
+    double i = 1e-9 * v, x;
+
+    if (s->lcr_vf > 0) {
+        i += 1e-3 * exp(MIN((v - s->lcr_vf) / nvt, 50));
+    }
+    if (s->lcr_vr > 0) {
+        i -= 1e-3 * exp(MIN((-v - s->lcr_vr) / nvt, 50));
+    }
+    if (s->lcr_hfe) {                       /* below 0: a PNP */
+        x = copysign(v, s->lcr_hfe) == v ? fabs(v) - 0.65 : 0;
+        if (x > 0) {
+            i += copysign((fabs(s->lcr_hfe) + 1) * x / s->lcr_rb, v);
+        }
+    }
+    if (s->lcr_vth) {                       /* below 0: a P channel */
+        x = copysign(v, s->lcr_vth) == v ? fabs(v) - fabs(s->lcr_vth) : 0;
+        if (x > 0) {
+            i += copysign(0.3 * x * x, v);
+        }
+    }
+    return s->lcr_rp > 0 ? i + v / s->lcr_rp : i;
+}
+
+static bool fpga_nl(const HantekDsoFpgaState *s)
+{
+    return s->lcr_mode == HANTEK_LCR_GND &&
+           (s->lcr_vf > 0 || s->lcr_vr > 0 || s->lcr_hfe || s->lcr_vth);
+}
+
+/* CH2 over one period of the generator (volts at the part), and its mean */
+static double fpga_nl_at(HantekDsoFpgaState *s, double phase, double *mean)
+{
+    double key = s->gen_amp + 1e3 * s->gen_off + 1e6 * s->lcr_vf +
+                 1e8 * s->lcr_vr + 1e10 * s->lcr_hfe + 1e14 * s->lcr_vth +
+                 s->lcr_rk + s->lcr_rp;
+
+    if (key != s->nl_key) {
+        double sum = 0;
+
+        for (int k = 0; k < NL_N; k++) {
+            double g = s->gen_off + s->gen_amp * sin(2 * M_PI * k / NL_N);
+            double lo = MIN(g, 0), hi = MAX(g, 0);
+
+            for (int j = 0; j < 48; j++) {
+                double m = (lo + hi) / 2;
+
+                if ((g - m) / s->lcr_rk > fpga_nl_amps(s, m)) {
+                    lo = m;
+                } else {
+                    hi = m;
+                }
+            }
+            s->nl_wt[k] = (lo + hi) / 2;
+            sum += s->nl_wt[k];
+        }
+        s->nl_mean = sum / NL_N;
+        s->nl_key = key;
+    }
+    phase *= NL_N;
+    *mean = s->nl_mean;
+    int k = (int)phase;
+    double f = phase - k;
+    return s->nl_wt[k % NL_N] * (1 - f) + s->nl_wt[(k + 1) % NL_N] * f;
+}
+
 static void fpga_lcr_source(HantekDsoFpgaState *s, unsigned ch,
                             FpgaSource *src)
 {
     double w = 2 * M_PI * s->gen_hz;
     double complex h[2], d[2];
 
+    if (fpga_nl(s)) {                       /* (the generator without its 50 ohms) */
+        src->kind = ch ? HANTEK_SIG_PART : HANTEK_SIG_GEN;
+        src->hz = s->gen_hz;
+        src->amp = s->gen_amp / s->lcr_probe;
+        src->off = s->gen_off / s->lcr_probe;
+        src->ph = 0;
+        return;
+    }
     fpga_lcr(s, 0, d);
     fpga_lcr(s, w, h);
     if (s->chan_err) {
@@ -1058,6 +1138,9 @@ static double fpga_volts(HantekDsoFpgaState *s, const FpgaSource *src,
         return src->amp / sqrt(1 + r * r) * sin(2 * M_PI * phase - atan(r)) + off;
     case HANTEK_SIG_LCR:                    /* (a sine; another wave: its offset only) */
         return (s->wt_play ? 0 : src->amp * sin(2 * M_PI * phase + src->ph)) + off;
+    case HANTEK_SIG_PART:
+        r = fpga_nl_at(s, phase, &mean);
+        return (in->ac ? r - mean : r) / s->lcr_probe;
     case HANTEK_SIG_DIODE:
         return fpga_diode_vr(src->amp * (s->wt_play ? fpga_wt_at(s->wt, phase)
                                                     : sin(2 * M_PI * phase)) +
@@ -1129,7 +1212,7 @@ static double fpga_edge_phase(HantekDsoFpgaState *s, unsigned ch,
     fpga_input(s, ch, &in);
     fpga_source(s, ch, &src);
     if (src.kind == HANTEK_SIG_RC || src.kind == HANTEK_SIG_DIODE ||
-        src.kind == HANTEK_SIG_LCR) {
+        src.kind == HANTEK_SIG_LCR || src.kind == HANTEK_SIG_PART) {
         return -1;                  /* (no trigger on the device's output) */
     }
     if (src.kind == HANTEK_SIG_GEN && s->wt_play) {
@@ -1899,6 +1982,11 @@ static char *fpga_get_wave(Object *obj, Error **errp)
  * 1 or 10, cc= the capacitance of the cable on each channel. Not given: rk
  * 1000, r 0, l 0, c none, rp none, cp 2 pF, probe 1, cc 0.
  * "gnd c=1e-30" is an open circuit, "gnd r=0.02" a short one.
+ * "gnd" with one of these has a part that is not linear, for the part tester:
+ * vf= a diode to ground (its volts at 1 mA), vr= one the other way round (or
+ * a zener's volts), hfe= a transistor's collector with rb= (100000) to its
+ * base (below 0: PNP), vth= a MOSFET with its gate on its drain (below 0: P
+ * channel), and rp= across it.
  */
 static void fpga_set_lcr(Object *obj, const char *str, Error **errp)
 {
@@ -1921,11 +2009,16 @@ static void fpga_set_lcr(Object *obj, const char *str, Error **errp)
     s->lcr_cp = 2e-12;
     s->lcr_probe = 1;
     s->lcr_cc = 0;
+    s->lcr_vf = s->lcr_vr = s->lcr_hfe = s->lcr_vth = 0;
+    s->lcr_rb = 1e5;
     for (int k = 1; w[k]; k++) {
         struct { const char *name; double *v; } n[] = {
             { "rk", &s->lcr_rk }, { "r", &s->lcr_r }, { "l", &s->lcr_l },
             { "c", &s->lcr_c }, { "rp", &s->lcr_rp }, { "cp", &s->lcr_cp },
             { "probe", &s->lcr_probe }, { "cc", &s->lcr_cc },
+            { "vf", &s->lcr_vf }, { "vr", &s->lcr_vr },
+            { "hfe", &s->lcr_hfe }, { "rb", &s->lcr_rb },
+            { "vth", &s->lcr_vth },
         };
         char *eq = strchr(w[k], '=');
 

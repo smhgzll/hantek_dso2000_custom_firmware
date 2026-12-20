@@ -54,7 +54,7 @@ typedef struct HantekFpgaInput {
 /* what is on a channel's input */
 typedef struct HantekFpgaSource {
     enum { HANTEK_SIG_SINE, HANTEK_SIG_SQUARE, HANTEK_SIG_GEN, HANTEK_SIG_RC,
-           HANTEK_SIG_DIODE, HANTEK_SIG_LCR } kind;
+           HANTEK_SIG_DIODE, HANTEK_SIG_LCR, HANTEK_SIG_PART } kind;
     double hz;
     double amp;                     /* volts: half the peak to peak; the square's high level */
     double off;                     /* volts, the generator's offset */
@@ -90,6 +90,9 @@ struct HantekDsoFpgaState {
     enum { HANTEK_LCR_OFF, HANTEK_LCR_BOTH, HANTEK_LCR_ZERO, HANTEK_LCR_GND,
            HANTEK_LCR_TOP } lcr_mode;
     double lcr_rk, lcr_r, lcr_l, lcr_c, lcr_rp, lcr_cp, lcr_probe, lcr_cc;
+    double lcr_vf, lcr_vr, lcr_hfe, lcr_rb, lcr_vth;        /* a part that is not linear */
+#define NL_N 512
+    double nl_wt[NL_N], nl_mean, nl_key;                    /* CH2 over a period of it */
     uint32_t chan_err;                  /* "chan-err": 1 = the channels are not perfect */
     uint32_t dds_lsb_per_vpp;           /* generator amplitude register per Vpp */
     uint32_t dds_lsb_per_v;             /* generator offset register per volt */
