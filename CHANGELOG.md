@@ -5,7 +5,7 @@
 ### Added
 
 * **Utility → Apps → SDR**: a radio receiver on the whole screen, from 5 kHz to 250 MHz ([docs/SDR.md](docs/SDR.md), [step by step](README.md#sdr-step-by-step)). FM radio, narrow FM, AM, USB, LSB and CW; eleven bands with their parts; a search for stations;
-  spectrum with waterfall, the channel and the sound of the last piece; squelch, de-emphasis, input CH1 or CH2; WAV files on the USB stick. The sound comes in pieces of up to 0.8 s every 4 to 6 s, because reading them takes that long ([why](docs/SDR.md#why-there-are-gaps)).
+  spectrum with waterfall, the channel and the sound of the last piece; squelch, de-emphasis, input CH1 or CH2; WAV files on the USB stick. The sound comes in pieces of up to 0.8 s every 2 to 3 s, because reading them takes that long ([why](docs/SDR.md#why-there-are-gaps)).
 * **RDS**: the station's name, its radio text, the kind of programme, traffic signs and the clock of FM stations.
 * **The web page's tab SDR**: plays the pieces, fills the gaps if you like, tunes with a click into the spectrum, saves what was heard. `GET` and `POST /api/sdr`, `GET /api/sdr/audio` ([docs/WEB_API.md](docs/WEB_API.md#sdr-apisdr)).
 * `dsomod sdr` on the console: `on`, `off`, `status`, `set`, `do`.
@@ -15,7 +15,8 @@
 
 * A long value on a soft key of dsomod's own screens is written smaller instead of over the edge.
 * **Long records are read from the FPGA without the kernel's stops** (the receiver and the spectrum's narrow spans). Every record is compared with the old way at four places, and the old way stays if they differ.
-  On a real DSO2D15 7.4 million samples took 3.8 s instead of 6.5 to 7.7 s ([docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md#faster-records)).
+  The wire runs at 100 MHz, and the DMA controller takes the bytes while the processor works on the piece before. On a real DSO2D15 7.4 million samples took 1.8 to 2.1 s instead of 6.5 to 7.7 s
+  ([docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md#100-mhz-and-dma)).
 * **Sample rates between the scope's own** for the receiver: the FPGA takes any whole divider of 250 MHz, so there is a rate for nearly every station where no other one falls onto it ([docs/SDR.md](docs/SDR.md#which-rate)).
 
 ### Fixed

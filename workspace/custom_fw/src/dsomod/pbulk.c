@@ -15,10 +15,24 @@
  * read; the kernel keeps the clock registers for itself, they have bits of
  * other devices in them.
  *
+ * Faster still: the wire at 100 MHz, the controller's next step, and the
+ * bytes taken out of its FIFO by the DMA controller, which the scope's kernel
+ * does not use. The processor is free meanwhile: pbulk_start() starts a
+ * piece, pbulk_finish() waits for it, and in between the caller works on the
+ * piece before. At 100 MHz the controller takes each bit half a cycle later
+ * (TCR bit 11), and the first byte of a read is wrong: the read begins 8
+ * bytes early, and those are dropped. The DMA writes into one page of
+ * memory, locked and never shared with a child process; its place is looked
+ * up before every record, and mlocked pages are kept out of the kernel's
+ * compaction (/proc/sys/vm/compact_unevictable_allowed = 0), so that it
+ * cannot move. Measured on a real DSO2D15: 0 wrong bytes in 16 MB, 0.5 ms
+ * for 4000 bytes instead of 1.3.
+ *
  * Nothing is taken on trust: pbulk_check() reads a piece both ways and
- * compares it. When they differ the wire is made slower (33, then 25 MHz),
- * and when that does not help phoenix's own way stays for good. The file
- * /tmp/dsomod-fpga-stock keeps this off (to measure one against the other).
+ * compares it. When they differ the next slower way is taken (the processor
+ * at 50, 33, then 25 MHz), and when that does not help phoenix's own way
+ * stays for good. The file /tmp/dsomod-fpga-stock keeps this off (to measure
+ * one against the other), /tmp/dsomod-fpga-nodma the DMA.
  */
 #include <fcntl.h>
 #include <pthread.h>
@@ -26,6 +40,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
 #include "pbulk.h"
 
@@ -39,6 +54,10 @@ void phook_report(const char *name, const char *state, const char *detail) HIDDE
 #define SPI1      0x01c06000u
 #define POWER     "/sys/devices/platform/soc/1c06000.spi/power/control"
 #define STOCK     "/tmp/dsomod-fpga-stock"
+#define NODMA     "/tmp/dsomod-fpga-nodma"
+#define COMPACT   "/proc/sys/vm/compact_unevictable_allowed"
+#define DMA       0x01c02000u
+#define CCU       0x01c20000u
 
 /* the controller's registers, words from its base (spi-sun6i.c) */
 enum { GCR = 0x04 / 4, TCR = 0x08 / 4, IER = 0x10 / 4, ISR = 0x14 / 4, FCR = 0x18 / 4, FSR = 0x1c / 4,
@@ -46,16 +65,36 @@ enum { GCR = 0x04 / 4, TCR = 0x08 / 4, IER = 0x10 / 4, ISR = 0x14 / 4, FCR = 0x1
 #define TCR_SS    (3u << 4 | 1u << 7)   /* which select line of its own, and that line's level: 0, low */
 #define TCR_DHB   (1u << 8)             /* answers to what is sent are not kept */
 #define TCR_XCH   (1u << 31)
+#define TCR_SDC   (1u << 11)            /* bits taken half a cycle later */
 #define FCR_RESET (1u << 31 | 1u << 15)
 #define CCR_DRS   (1u << 12)            /* the divider is the low byte: clock / (2 (n + 1)) */
 #define FIFO      64
 #define HEAD      16
+#define LEAD      8                     /* bytes read before the piece at 100 MHz */
+#define SKIP      (LEAD + 1)            /* and where the piece begins in what came */
 
 static volatile uint32_t *g_r;
-static int g_off, g_slow, g_ready;      /* not usable; steps slower than the kernel's clock; this record's port is open */
+static int g_off, g_slow, g_ready;      /* not usable; the way (WAYS); this record's port is open */
 static uint32_t g_ccr;
 static uint8_t g_rx[PBULK_PIECE] __attribute__((aligned(4)));
-static const uint8_t SLOWER[] = { 0, 1, 2 };                /* 50, 33, 25 MHz when the kernel takes 50 */
+/* the ways, fastest first: by DMA at twice the kernel's clock, then by the
+ * processor at its clock and slower: 100, 50, 33, 25 MHz when the kernel takes 50 */
+static const struct { int dma, add; const char *say; } WAYS[] = {
+    { 1, -1, "long records at 100 MHz by DMA, without the kernel's stops" },
+    { 0, 0, "long records at 50 MHz, without the kernel's stops" },
+    { 0, 1, "long records at 33 MHz, without the kernel's stops" },
+    { 0, 2, "long records at 25 MHz, without the kernel's stops" },
+};
+#define NWAYS ((int)(sizeof WAYS / sizeof WAYS[0]))
+
+/* the DMA: two pages, by their place in memory and seen without the cache */
+static volatile uint32_t *g_dma, *g_ccu;
+static int g_dma_ok;                    /* 1 usable, -1 not */
+static int g_hold;                      /* the DMA kept off by NODMA for now */
+static uint8_t *g_pg;
+static uint32_t g_phys[2];
+static volatile uint8_t *g_pv[2];
+static struct { int on, slot; uint8_t *to; unsigned n; uint32_t at; int deep; uint32_t was, ccr, fcr; } g_fly;
 
 static int put(const char *path, const char *s)
 {
@@ -64,6 +103,62 @@ static int put(const char *path, const char *s)
     int n = (int)strlen(s), r = syscall(SYS_write, fd, s, n);
     syscall(SYS_close, fd);
     return r == n ? 0 : -1;
+}
+
+static void *map(uint32_t at)
+{
+    int fd = syscall(SYS_open, "/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC);
+    if (fd < 0) return 0;
+    long m = syscall(SYS_mmap2, 0, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, at >> 12);
+    syscall(SYS_close, fd);
+    return m < 0 && m > -4096 ? 0 : (void *)m;
+}
+
+static int64_t now_us(void)
+{
+    struct timespec t;
+    if (syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &t)) return 0;
+    return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+
+/* where the page at p is in memory, 0: not known */
+static uint32_t phys_of(const void *p)
+{
+    int fd = syscall(SYS_open, "/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    uint64_t e = 0;
+    long r = syscall(SYS_pread64, fd, &e, 8, 0, (long)(((uintptr_t)p >> 12) * 8), 0L);
+    syscall(SYS_close, fd);
+    if (r != 8 || !(e >> 63) || (e >> 62 & 1)) return 0;
+    uint64_t a = (e & ((1ull << 55) - 1)) << 12;
+    return a >= 0x80000000u && a < 0x84000000u ? (uint32_t)a : 0;   /* the 64 MB of RAM */
+}
+
+static uint8_t pattern(int slot, int i) { return (uint8_t)(i * 7 + (i >> 8) * 31 + slot * 101 + 5); }
+
+/* once: the pages, and the DMA controller's clock. 0 = usable */
+static int dma_setup(void)
+{
+    if (g_dma_ok) return g_dma_ok > 0 ? 0 : -1;
+    g_dma_ok = -1;
+    if (put(COMPACT, "0")) return -1;
+    long m = syscall(SYS_mmap2, 0, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (m < 0 && m > -4096) return -1;
+    g_pg = (uint8_t *)m;
+    if (syscall(SYS_madvise, g_pg, 8192, MADV_DONTFORK) || syscall(SYS_mlock, g_pg, 8192)) return -1;
+    for (int k = 0; k < 2; k++) for (int i = 0; i < 4096; i++) g_pg[k * 4096 + i] = pattern(k, i);
+    syscall(0xf0002, g_pg, g_pg + 8192, 0);              /* cacheflush: the pattern into memory */
+    for (int k = 0; k < 2; k++) {
+        g_phys[k] = phys_of(g_pg + k * 4096);
+        if (!g_phys[k] || !(g_pv[k] = map(g_phys[k]))) return -1;
+        for (int i = 0; i < 4096; i++) if (g_pv[k][i] != pattern(k, i)) return -1;
+    }
+    if (!(g_dma = map(DMA)) || !(g_ccu = map(CCU))) return -1;
+    g_ccu[0x2c0 / 4] |= 1u << 6;                          /* the DMA out of reset, its clock on */
+    g_ccu[0x060 / 4] |= 1u << 6;
+    g_dma[0x100 / 4] = 0;
+    g_dma_ok = 1;
+    return 0;
 }
 
 static void off(const char *why)
@@ -101,8 +196,11 @@ static int burst(uint32_t tcr, const uint8_t *out, unsigned tx, uint8_t *in, uns
     return 0;
 }
 
-/* n bytes from at on into to (aligned to 4), as BULK does it; kind 0 or 1 */
-static int fast(uint32_t at, uint8_t *to, unsigned n, int deep)
+static uint32_t clock_of(int way) { return g_ccr + (uint32_t)WAYS[way].add; }
+
+/* n bytes from at on into to (aligned to 4), as BULK does it; kind 0 or 1;
+ * by the processor, the clock of the way given (one that is not by DMA) */
+static int fast_at(uint32_t at, uint8_t *to, unsigned n, int deep, int way)
 {
     uint8_t head[HEAD] = { deep ? 0xa2 : 0xa1, (uint8_t)(at >> 16), (uint8_t)(at >> 8), (uint8_t)at };
     pthread_mutex_t *lock = (pthread_mutex_t *)(uintptr_t)SPI_LOCK;
@@ -113,7 +211,7 @@ static int fast(uint32_t at, uint8_t *to, unsigned n, int deep)
     r[IER] = 0;
     r[ISR] = ~0u;
     r[FCR] = r[FCR] | FCR_RESET;
-    r[CCR] = g_ccr + SLOWER[g_slow];
+    r[CCR] = clock_of(way);
     cs(PIN_CS, 0);
     r[TCR] = tcr;
     int bad = burst(tcr, head, HEAD, NULL, HEAD);
@@ -127,11 +225,96 @@ static int fast(uint32_t at, uint8_t *to, unsigned n, int deep)
     return bad;
 }
 
+/* a piece by DMA: started here with phoenix's SPI lock taken, finished by
+ * dma_end(), which gives the lock back. -1 = not started (nothing held) */
+static int dma_begin(uint32_t at, uint8_t *to, unsigned n, int deep, int slot)
+{
+    uint32_t ring = deep ? 0x800000u : 0x14000u;
+    if (at < LEAD || at >= ring || n + SKIP + 15 > 4096) return -1;
+    uint8_t head[HEAD] = { deep ? 0xa2 : 0xa1, (uint8_t)((at - LEAD) >> 16), (uint8_t)((at - LEAD) >> 8), (uint8_t)(at - LEAD) };
+    pthread_mutex_t *lock = (pthread_mutex_t *)(uintptr_t)SPI_LOCK;
+    int (*cs)(int, int) = (int (*)(int, int))GPIO_OUT;
+    volatile uint32_t *r = g_r, *d = g_dma + 0x100 / 4;
+    pthread_mutex_lock(lock);
+    uint32_t was = r[TCR] & ~TCR_XCH, tcr = was & ~(TCR_SS | TCR_DHB), ccr = r[CCR], fcr = r[FCR] & ~FCR_RESET;
+    unsigned len = (n + SKIP + 15) & ~15u;
+    r[IER] = 0;
+    r[ISR] = ~0u;
+    r[FCR] = fcr | FCR_RESET;
+    r[CCR] = g_ccr;                                       /* the command at the kernel's clock */
+    cs(PIN_CS, 0);
+    r[TCR] = tcr;
+    int bad = burst(tcr, head, HEAD, NULL, HEAD);
+    if (!bad) {
+        r[CCR] = clock_of(0);
+        tcr |= TCR_SDC;
+        r[TCR] = tcr;
+        r[FCR] = (fcr & ~0x1ffu) | 1u << 8 | 16;          /* a request to the DMA for each 16 bytes */
+        g_dma[1] = 3;                                     /* channel 0's old flags away */
+        d[1] = SPI1 + 0x300; d[2] = g_phys[slot]; d[3] = len;
+        /* load; from SPI1's FIFO (5), one address, bursts of 4, 32 bits; to memory (0x11), counting up, bursts of 4, 32 bits */
+        d[0] = 1u << 31 | 5u | 1u << 5 | 1u << 7 | 2u << 8 | 0x11u << 16 | 1u << 23 | 2u << 24;
+        r[MBC] = len; r[MTC] = 0; r[BCC] = 0;
+        r[TCR] = tcr | TCR_XCH;
+    }
+    g_fly.on = 1; g_fly.slot = slot; g_fly.to = to; g_fly.n = n; g_fly.at = at; g_fly.deep = deep;
+    g_fly.was = was; g_fly.ccr = ccr; g_fly.fcr = fcr;
+    return bad ? 1 : 0;                                   /* 1: started badly, dma_end() tidies up */
+}
+
+/* 0 = the piece is at to; -1 = the port or the DMA did not finish */
+static int dma_end(int bad)
+{
+    volatile uint32_t *r = g_r, *d = g_dma + 0x100 / 4;
+    int (*cs)(int, int) = (int (*)(int, int))GPIO_OUT;
+    if (!bad) {
+        int64_t t0 = now_us();
+        for (unsigned i = 0; (d[0] >> 31) || (r[TCR] & TCR_XCH); i++)
+            if ((i & 63) == 63 && now_us() - t0 > 30000) { bad = -1; break; }     /* 4000 bytes take 0.35 ms */
+    }
+    d[0] = 0;
+    if (bad) {
+        /* the transfer is still going: its bytes are taken by hand, or the port starts afresh */
+        int64_t t0 = now_us();
+        while ((r[TCR] & TCR_XCH) && now_us() - t0 < 50000)
+            for (unsigned f = r[FSR] & 0x7f; f; f--) (void)*(volatile uint8_t *)&r[RXD];
+        if (r[TCR] & TCR_XCH) {
+            uint32_t gcr = r[GCR];
+            r[GCR] = gcr | 1u << 31;
+            for (int i = 0; (r[GCR] & 1u << 31) && i < 100000; i++) ;
+            r[GCR] = gcr;
+        }
+    }
+    r[TCR] = g_fly.was;
+    cs(PIN_CS, 1);
+    r[FCR] = g_fly.fcr | FCR_RESET;
+    r[ISR] = ~0u;
+    r[CCR] = g_fly.ccr;
+    pthread_mutex_unlock((pthread_mutex_t *)(uintptr_t)SPI_LOCK);
+    g_fly.on = 0;
+    if (bad) return -1;
+    memcpy(g_fly.to, (const uint8_t *)g_pv[g_fly.slot] + SKIP, g_fly.n);
+    return 0;
+}
+
+/* n bytes from at into to by the current way; -1 = the port did not answer */
+static int fast(uint32_t at, uint8_t *to, unsigned n, int deep)
+{
+    if (WAYS[g_slow].dma) {
+        int b = dma_begin(at, to, n, deep, 0);
+        if (b >= 0) return dma_end(b);
+        return fast_at(at, to, n, deep, 1);               /* too near the start of the memory: the kernel's clock */
+    }
+    return fast_at(at, to, n, deep, g_slow);
+}
+
 /* phoenix's way; the data is at buf + 16 */
 static void stock(uint32_t at, uint8_t *buf, unsigned n, int deep)
 {
     ((int (*)(int, uint32_t, void *, int, int, int))BULK)(0, at, buf, (int)n, deep, 0);
 }
+
+void pbulk_finish(void) HIDDEN;
 
 /* before a record */
 HIDDEN void pbulk_begin(void)
@@ -147,6 +330,15 @@ HIDDEN void pbulk_begin(void)
         g_r = (volatile uint32_t *)m;
     }
     if (put(POWER, "on")) { off("the port's clock cannot be kept on: the kernel's way"); return; }
+    if (!syscall(SYS_access, NODMA, 0)) { if (g_slow == 0) { g_slow = 1; g_hold = 1; } }
+    else if (g_hold) { g_hold = 0; if (g_slow == 1 && g_dma_ok >= 0) g_slow = 0; }
+    if (WAYS[g_slow].dma) {
+        if (dma_setup()) g_slow = 1;
+        else if (phys_of(g_pg) != g_phys[0] || phys_of(g_pg + 4096) != g_phys[1]) {
+            g_dma_ok = -1; g_slow = 1;                    /* the pages moved: never again */
+            phook_report("fpga-dma", "off", "the pages of the DMA moved");
+        }
+    }
     g_ready = 1;                                        /* the first piece is compared: the kernel's clock is read then */
     g_ccr = 0;
 }
@@ -154,6 +346,7 @@ HIDDEN void pbulk_begin(void)
 /* after it */
 HIDDEN void pbulk_end(void)
 {
+    pbulk_finish();
     if (g_ready) put(POWER, "auto");
     g_ready = 0;
 }
@@ -163,6 +356,7 @@ HIDDEN void pbulk_read(uint32_t at, uint8_t *buf, unsigned n, int deep)
 {
     if (g_ready && g_ccr && n <= PBULK_PIECE) {
         if (!fast(at, buf + HEAD, n, deep)) return;
+        if (WAYS[g_slow].dma) { g_slow = 1; phook_report("fpga-dma", "off", "the DMA did not finish: the processor reads"); stock(at, buf, n, deep); return; }
         off("the port did not answer: the kernel's way");
         put(POWER, "auto");
         g_ready = 0;
@@ -182,20 +376,23 @@ HIDDEN int pbulk_check(uint32_t at, uint8_t *buf, unsigned n, int deep)
         uint32_t c = g_r[CCR];
         if ((g_r[GCR] & 3) != 3 || !(c & CCR_DRS) || (c & 0xff) > 15) { off("the port is set in an unknown way: the kernel's way"); goto shut; }
         g_ccr = c;
+        if (WAYS[g_slow].dma && (c & 0xff) != 1) g_slow = 1;   /* 100 MHz only where the kernel takes 50 */
     }
-    for (; g_slow < (int)sizeof SLOWER; g_slow++) {
+    for (; g_slow < NWAYS; g_slow++) {
         for (int i = 0; i < 2; i++) {
-            if (fast(at, g_rx, n, deep)) { off("the port did not answer: the kernel's way"); goto shut; }
+            if (fast(at, g_rx, n, deep)) {
+                if (WAYS[g_slow].dma) { phook_report("fpga-dma", "off", "the DMA did not finish: the processor reads"); break; }
+                off("the port did not answer: the kernel's way"); goto shut;
+            }
             if (!memcmp(g_rx, buf + HEAD, n)) {
                 static int said;
-                if (said != g_slow + 1) phook_report("fpga-read", "on", g_slow == 0 ? "long records at 50 MHz, without the kernel's stops" :
-                                                     g_slow == 1 ? "long records at 33 MHz, without the kernel's stops" : "long records at 25 MHz, without the kernel's stops");
+                if (said != g_slow + 1) phook_report("fpga-read", "on", WAYS[g_slow].say);
                 said = g_slow + 1;
                 return 0;
             }
             stock(at, buf, n, deep);                    /* once more: which of them was it? */
         }
-        if (!first) { if (++g_slow >= (int)sizeof SLOWER) off("other data than the kernel's: the kernel's way"); goto shut; }
+        if (!first) { if (++g_slow >= NWAYS) off("other data than the kernel's: the kernel's way"); goto shut; }
     }
     off("other data than the kernel's: the kernel's way");
 shut:
@@ -207,5 +404,31 @@ shut:
 /* MHz of the wire for this record, 0: phoenix's way */
 HIDDEN int pbulk_mhz(void)
 {
-    return g_ready && g_ccr ? (int)(100u / ((g_ccr & 0xff) + SLOWER[g_slow] + 1)) : 0;
+    return g_ready && g_ccr ? (int)(100u / ((clock_of(g_slow) & 0xff) + 1)) : 0;
+}
+
+/* a piece without waiting for it: by DMA it goes on while the caller works,
+ * the other ways read it here. pbulk_finish() must come before anything else
+ * of this file. The data comes to buf + 16 */
+HIDDEN void pbulk_start(uint32_t at, uint8_t *buf, unsigned n, int deep)
+{
+    static int slot;
+    if (g_ready && g_ccr && n <= PBULK_PIECE && WAYS[g_slow].dma) {
+        slot ^= 1;
+        int b = dma_begin(at, buf + HEAD, n, deep, slot);
+        if (b == 0) return;
+        if (b > 0 && !dma_end(b)) return;
+    }
+    if (!g_fly.on) pbulk_read(at, buf, n, deep);
+}
+
+/* waits for the piece of pbulk_start() */
+HIDDEN void pbulk_finish(void)
+{
+    if (!g_fly.on) return;
+    uint32_t at = g_fly.at; uint8_t *to = g_fly.to; unsigned n = g_fly.n; int deep = g_fly.deep;
+    if (!dma_end(0)) return;
+    g_slow = 1;
+    phook_report("fpga-dma", "off", "the DMA did not finish: the processor reads");
+    stock(at, to - HEAD, n, deep);
 }

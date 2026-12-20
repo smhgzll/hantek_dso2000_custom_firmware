@@ -172,31 +172,37 @@ Reading takes just under 1 µs a sample in this table. It is the SPI driver of t
 ### Faster records
 
 Since 0.15.0 (`pbulk.c`, in `nograb.so`). The table above is from before it. On a real DSO2D15 (2026-12-20) a record of 7.4 million samples took 2.2 s on the wire at 50 MHz instead of 5.1 to 6.1 s (three readings), with the same data at all places that are compared. The whole reading, with the mixing and decimating, took 3.8 s instead of 6.5 to 7.7 s, while the receiver worked on the sound of
-the piece before. Longer bursts than 64 bytes made it no faster: now it is the processor that has no more time.
+the piece before. Longer bursts than 64 bytes made it no faster: then it was the processor that had no more time. With the wire at 100 MHz and the DMA controller ([below](#100-mhz-and-dma)) the same record takes 1.8 to 2.1 s, 0.3 s of it waiting for the wire.
 
 The wire between the CPU and the FPGA runs at 50 MHz, which is 0.16 µs a byte. The kernel's driver needs about six times as long: it takes every byte out of the controller's 64-byte FIFO by itself and stops for an interrupt after 48. For
 long records dsomod does the same transfer by hand, in bursts of 64 bytes that are taken out of the FIFO four at a time, without interrupts. A burst is never longer than the FIFO, so nothing is lost when another program gets the CPU in the middle.
 
 * **The bytes are the same** as phoenix's: the same chip select, the same command, 4000 bytes a piece. phoenix's own lock is held for each piece, so nobody else uses the wire meanwhile.
 * **The clock registers stay the kernel's.** Other devices, the flash among them, have their bits in the same registers. The port's clock is kept on through sysfs (`power/control`) while a record is read, and is given back afterwards.
-* **It is checked, every time.** The first piece, two on the way and the last one are read both ways and compared. If they differ, the wire is made slower (33, then 25 MHz) and the record is read again. If that does not help, or the port does not
+* **It is checked, every time.** The first piece, two on the way and the last one are read both ways and compared. If they differ, the next slower way is taken (the processor at 50, 33, then 25 MHz) and the record is read again. If that does not help, or the port does not
   answer, phoenix's own way stays until the next start. Opening the Hooks page or `/tmp/dsomod-report.hooks` shows it: `fpga-read on` with the clock, or `stock` with the reason.
 * `touch /tmp/dsomod-fpga-stock` turns it off until the next start, to measure one way against the other. `dsomod sdr status` has the times: `read_ms` for the whole record, `wire_ms` of it on the wire, `wire_mhz` (0: phoenix's way).
 
 Only the long records of the analyzer and the receiver are read like this. phoenix's own reading is as before.
 
-**Faster still (tried, not in the app yet).** On a real DSO2D15 (2026-12-20) with a trial build, pieces of 4000 bytes, the scope stopped, compared byte by byte with phoenix's way under one lock:
+#### 100 MHz and DMA
+
+Also since 0.15.0, the first way tried. First measured with a trial build on a real DSO2D15 (2026-12-20): pieces of 4000 bytes, the scope stopped, compared byte by byte with phoenix's way under one lock:
 
 | Way | Time a piece, mean (best) | Wrong bytes in 16 MB |
 |---|---|---|
-| processor, 50 MHz (as now) | 1.26 to 1.41 ms (0.71) | 0 |
+| processor, 50 MHz (the way before) | 1.26 to 1.41 ms (0.71) | 0 |
 | DMA, 50 MHz | 0.87 ms (0.70) | 0 |
 | processor, 100 MHz | 0.52 to 0.62 ms (0.35) | 200 to 250 |
 | **DMA, 100 MHz** | 0.49 to 0.50 ms (0.39) | **0** |
 
 * 100 MHz is the controller's next step above 50 MHz (half the bus clock); there is none in between.
 * At 100 MHz the controller has to take each bit half a cycle later (bit 11 of its transfer register). Even then the first byte of every burst is wrong: the reading starts 8 bytes early, and these are dropped.
-* The DMA controller (normal channel, from SPI1's receive FIFO to one locked page of memory) is not used by the scope's kernel. While it works, about three quarters of the processor stays free, for the mixer of the piece before.
+* The DMA controller (normal channel, from SPI1's receive FIFO to one locked page of memory) is not used by the scope's kernel. While it works, about three quarters of the processor stays free. dsomod uses that time: it starts the next piece and mixes the one before meanwhile.
+* **The page has to stay where it is.** It is locked (`mlock`), not shared with child processes, and its place in memory (from `/proc/self/pagemap`) is checked again before every record. The kernel may move even locked pages when it gathers free memory. dsomod switches that off for them with `/proc/sys/vm/compact_unevictable_allowed` = 0, until the next start. No other program on the scope locks memory. If the page moved all the same, the DMA stays off until the next start.
+* **Checked like the other ways.** If the DMA does not finish within 30 ms, the transfer is ended by hand (or the port is reset), the piece is read the old way and the processor reads from then on. `/tmp/dsomod-report.hooks` has `fpga-read on long records at 100 MHz by DMA`, or `fpga-dma off` with the reason. `touch /tmp/dsomod-fpga-nodma` keeps the DMA off while the file is there.
+* In the receiver on that scope: a record of 7.4 million samples in 1.8 to 2.1 s instead of 3.3 to 3.8 s, a new piece of sound every 2.6 s instead of 5.3. The same station by both ways: the same level (−36.7 dBm) and the same signal-to-noise (about 6 dB).
+* The emulator has no DMA controller: there it finds the DMA not finishing and reads by the processor at 50 MHz.
 
 The mixer became faster as well: its table of 16 KB was read in strides, and nearly every sample had to wait for the memory. `ddc_start()` lays it out in the order of use. On the scope's processor: 0.13 to 0.16 µs a sample before, 0.09 µs now, with the same numbers to the last bit.
 

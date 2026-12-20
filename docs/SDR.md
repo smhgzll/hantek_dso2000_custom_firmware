@@ -169,13 +169,13 @@ A radio has a tuner in front of its converter that takes one station out and bri
 |---|---|
 | Into the FPGA's memory | up to 250 |
 | Needed for an FM station | 10 to 30 |
-| The wire between the FPGA and the processor at its best: one line, 50 MHz | 6.25 |
-| What the processor gets over it | about 3.3 |
-| With the station picked out of them on the way | about 1.8 |
+| The wire between the FPGA and the processor at its best: one line, 100 MHz | 12.5 |
+| What comes over it, by DMA | about 8 |
+| With the station picked out of them on the way | about 4 |
 
-(The last two measured on a real DSO2D15.) The wire alone is too slow, so no program can close the gaps, and neither can one in the browser: the sound that is missing was never taken. Shortwave and medium wave need less, but there too the memory is either filled or read.
+(The last two measured on a real DSO2D15, [with the DMA](SPECTRUM_ARCHITECTURE.md#100-mhz-and-dma); before it 3.3 and 1.8.) The wire alone is too slow, so no program can close the gaps, and neither can one in the browser: the sound that is missing was never taken. Shortwave and medium wave need less, but there too the memory is either filled or read.
 
-On that scope a piece of 8 million samples came every 5.3 s: 0.8 s of sound with **Pieces → Long** at 10 MSa/s, 0.6 s at 13 MSa/s, 0.26 s at 31 MSa/s. With phoenix's way of reading and the first version of the arithmetic it was about 9 s, by calculation. What was gained: the memory is [read without the kernel's stops](SPECTRUM_ARCHITECTURE.md#faster-records),
+On that scope a piece of 8 million samples comes every 2.6 s (5.3 s before the DMA): 0.8 s of sound with **Pieces → Long** at 10 MSa/s, 0.6 s at 13 MSa/s, 0.26 s at 31 MSa/s. With phoenix's way of reading and the first version of the arithmetic it was about 9 s, by calculation. What was gained: the memory is [read without the kernel's stops](SPECTRUM_ARCHITECTURE.md#faster-records),
 the mixer's table lies in the order it is used (16 KB read in strides did not fit the processor's cache), and the filters use the processor's multiply-and-add for halves of words ([`fir16.h`](../workspace/custom_fw/src/dsomod/fir16.h)).
 
 ### Could it play without gaps?
@@ -189,7 +189,7 @@ Tried on a real DSO2D15 (2026-12-20), not part of the app. In roll mode the FPGA
 | 2.0 MSa/s | 1.8 million a second | overrun |
 | 2.5 MSa/s | 1.9 million a second | overrun |
 
-So 1.5 MSa/s can be had without a gap, for a third of the processor. Turning it into sound comes on top, and has not been tried.
+So 1.5 MSa/s can be had without a gap, for a third of the processor. That was read by the processor at 50 MHz; with the DMA at 100 MHz more should be possible (not tried). Turning it into sound comes on top, and has not been tried.
 
 For FM radio straight from a wire this is not enough. At 1.5 MSa/s the whole FM band folds into 0.75 MHz. By calculation, on the spectrum of a full FM band measured with this scope, the clearest station is then 6 dB **weaker** than all that lies on top of it; it should be at least 6 dB stronger.
 Software cannot take them apart afterwards. One tuned circuit at the probe (quality 50 to 80) brings it to about +1 to +3 dB, two good ones to about +6 dB for the strongest stations. A signal that is already filtered does not have this problem: for example the 10.7 MHz intermediate frequency of an FM radio, behind its ceramic filter.

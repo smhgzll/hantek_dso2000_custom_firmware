@@ -169,7 +169,7 @@ void pdeep_armed(uint32_t arms)
 /* n samples of channel c, the newest n of the capture that ended at address
  * end; 0 = done, -1 = nobody wants them any more, or the next capture began
  * meanwhile (a key or a command in another thread of phoenix starts one) */
-static uint8_t g_rx[PIECE + 16] __attribute__((aligned(4)));
+static uint8_t g_rx[2][PIECE + 16] __attribute__((aligned(4)));
 static ddc_t g_ddc;
 static int32_t g_lb[PIECE + 8];          /* pairs of one transfer, on their way into 16 bits */
 
@@ -198,36 +198,47 @@ static int channel(spec_shm_t *s, spec_deep_t *d, const struct arm *a, int c, ui
     int lo = 255, hi = 0, clip = 0, k = 0, st = n > 600000 ? 4 : 1, sh = 0;
     int16_t *lo16 = s->liq[d - s->deep];
     uint32_t look = 0;                   /* the next piece to be read both ways */
+    /* two pieces at a time: the next one comes (by DMA) while this one is worked on */
+    uint32_t fly = 0, got = 0, w = 0;    /* bytes of the piece on its way, of the one to work on; samples worked on */
+    int nb = 0, fb = 0, gb = 0;
     if (d->m > 1) ddc_start(&g_ddc, s->mix, d->step, d->m, d->d2);
-    while (i < n) {
-        uint32_t m = n - i;
-        if (m > PIECE) m = PIECE;
-        if (m > (ring - at) / bps) m = (ring - at) / bps;
-        if (s->dreq.seq != want || !s->on || pla_arms() != a->no) return -1;
+    while (w < n) {
+        if (s->dreq.seq != want || !s->on || pla_arms() != a->no) { pbulk_finish(); return -1; }
         int64_t t = now_us();
-        if (i >= look || (i + m >= n && n > 60000)) {
-            if (pbulk_check(at + add, g_rx, m, a->deep)) return -1;
-            look = n > 60000 ? i + n / 3 : n;
-        } else pbulk_read(at + add, g_rx, m, a->deep);
+        if (fly) { pbulk_finish(); got = fly; gb = fb; fly = 0; }
+        if (i < n) {
+            uint32_t m = n - i;
+            if (m > PIECE) m = PIECE;
+            if (m > (ring - at) / bps) m = (ring - at) / bps;
+            if (i >= look || (i + m >= n && n > 60000)) {
+                if (pbulk_check(at + add, g_rx[nb], m, a->deep)) return -1;
+                look = n > 60000 ? i + n / 3 : n;
+            } else pbulk_start(at + add, g_rx[nb], m, a->deep);
+            fly = m; fb = nb; nb ^= 1;
+            i += m;
+            at += m * bps;
+            if (at >= ring) at -= ring;
+        }
         d->wire_us += (int32_t)(now_us() - t);
-        const uint8_t *x = g_rx + 16;
+        if (!got) continue;
+        uint32_t m = got;
+        const uint8_t *x = g_rx[gb] + 16;
         for (uint32_t j = 0; j < m; j += (uint32_t)st) {
             int v = x[j];
             if (v < lo) lo = v;
             if (v > hi) hi = v;
             if (v == 0 || v == 255) clip++;
         }
-        if (i + m > raw0) {
+        if (w + m > raw0) {
             int16_t *o = d->raw[c];
-            uint32_t j = i < raw0 ? raw0 - i : 0;
-            for (o += i + j - raw0; j < m; j++) *o++ = (int16_t)(x[j] - 128);
+            uint32_t j = w < raw0 ? raw0 - w : 0;
+            for (o += w + j - raw0; j < m; j++) *o++ = (int16_t)(x[j] - 128);
         }
         if (lng) k += narrow(lo16, k, g_lb, ddc_run(&g_ddc, x, (int)m, g_lb, PIECE / 2), &sh);
         else if (d->m > 1) k += ddc_run(&g_ddc, x, (int)m, d->iq[c] + 2 * k, SPEC_IQ - k);
-        i += m;
-        at += m * bps;
-        if (at >= ring) at -= ring;
-        s->deep_at = (int32_t)i;
+        w += m;
+        got = 0;
+        s->deep_at = (int32_t)w;
     }
     d->lo[c] = lo - 128; d->hi[c] = hi - 128; d->clipped[c] = clip * st;
     if (lng) { d->nlq = k; d->lsh = sh; } else d->niq = k;
