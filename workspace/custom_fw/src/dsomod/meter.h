@@ -115,6 +115,7 @@ typedef struct {
 typedef struct {
     int page;
     int hold, busy, has_gen, probe[2];
+    int other;                                               /* nothing of the generator on CH1, but another signal */
     uint8_t gok[2];                                          /* Gain is done with this channel's Probe setting */
     lcr_view_t l;
     volt_view_t v[2];

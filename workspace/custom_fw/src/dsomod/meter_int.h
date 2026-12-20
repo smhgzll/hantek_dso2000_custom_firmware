@@ -27,7 +27,7 @@ extern int g_dirty;                       /* 1 the readings, 2 everything */
 extern int mt_soon;                       /* with g_dirty 1: at once */
 
 /* what phoenix has been told, and what it should be */
-typedef struct { double tb, f, vpp, off; int s[2], ac, dc_gen, gen, lvl[2], settle; } acq_t;      /* lvl: the trigger levels, codes; settle: us after a change, at least */
+typedef struct { double tb, f, vpp, off; int s[2], ac, dc_gen, gen, lvl[2], full[2], settle; } acq_t;      /* lvl: the trigger levels, codes; full: without the 20 MHz limit; settle: us after a change, at least */
 extern acq_t g_is, g_want;
 extern spec_frame_t g_fr;                 /* the last record */
 extern const int MT_RECS[3];              /* records a reading, by Speed */
@@ -40,6 +40,9 @@ void mt_apply(void);                      /* sends what differs of g_want */
 int  mt_frame(int ms);                    /* the next record that belongs to the settings: 1 yes */
 double mt_frame_rate(int *n);             /* samples a second, and how many there are */
 int  mt_fit(int pk, int s, int top);      /* the V/div step for a channel whose largest sample is pk at step s */
+/* CH1 does not have the generator's signal: says so. pp, volts: what is there instead, from its lowest to its highest
+ * sample in codes and in volts, vpp: what the generator gives */
+void mt_no_signal(double pp, double volts, double vpp);
 void mt_say_again(void);                  /* no record fits: send every setting again */
 int  mt_gone(void);                       /* a setting, a key or the end: the reading is void */
 int  mt_beside(int (*fn)(void));          /* in a child, the job's heartbeat goes on */
@@ -49,7 +52,7 @@ void mt_list_close(void);
 /* one ratio V2/V1 out of recs records at the wanted settings, at the place fi
  * of the calibration. range: choose V/div. LS_OK, LS_NOSIGNAL, LS_OVER;
  * LS_START: interrupted or no record */
-typedef struct { cpx r, a1, a2; double noise, wild; int n; } ratio_t;      /* wild: what of CH2 is not this sine, as a share of CH1's */
+typedef struct { cpx r, a1, a2; double noise, wild, pp, vp; int n; } ratio_t;      /* wild: what of CH2 is not this sine, as a share of CH1's; pp, vp: LS_NOSIGNAL, what CH1 has (mt_no_signal) */
 #define MT_WILD 0.08                      /* more of CH2 than this is no noise */
 int  mt_ratio(int fi, int recs, int range, int raw, ratio_t *o);
 double mt_tb(double f);                   /* the time base that shows 6 to 15 periods */

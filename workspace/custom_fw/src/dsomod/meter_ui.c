@@ -584,7 +584,7 @@ static void sweep_page(const meter_set_t *s, const meter_view_t *v, const mc_cal
     if (all) background(40, 440);
     if (!w->done) {                                          /* what to connect */
         card(CX, 46, CW, 312);
-        text_c(DFACE_UI25, CX + CW / 2, 92, w->state == SW_NOSIGNAL ? "No signal on CH1" : "Impedance over frequency", K(TC_TEXT));
+        text_c(DFACE_UI25, CX + CW / 2, 92, w->state == SW_NOSIGNAL ? v->other ? "Another signal on CH1" : "No signal on CH1" : "Impedance over frequency", K(TC_TEXT));
         mt_ohm(MC_R0[s->ri], a, sizeof a);
         circuit(CX + 60, 160, CW - 120, s->place, a, 0);
         text_c(DFACE_UI15, CX + CW / 2, 236, "Gen Out to CH1 and to the resistor; CH2 between the resistor and the part;", dim());
@@ -843,12 +843,12 @@ static void volts_at(char *b, size_t n, const char *what, double i)
     snprintf(b, n, "%s at %s %sA", what, num, p);
 }
 
-static void two_card(const part_view_t *p, int x, int y, int w)
+static void two_card(const part_view_t *p, int other, int x, int y, int w)
 {
     const pt_two_t *t = &p->two;
     char a[48], num[16], u[8];
     if (!p->known) {
-        text_wrap(DFACE_UI25, x + 16, y + 38, w - 30, 30, 2, p->state == PS_WORK ? "Measuring\xe2\x80\xa6" : p->state == PS_NOSIGNAL ? "No signal on CH1" : p->state == PS_OVER ? "Too much signal" : p->state == PS_WIRING ? "Check the wiring" : "Looking\xe2\x80\xa6", K(TC_TEXT));
+        text_wrap(DFACE_UI25, x + 16, y + 38, w - 30, 30, 2, p->state == PS_WORK ? "Measuring\xe2\x80\xa6" : p->state == PS_NOSIGNAL ? other ? "Another signal on CH1" : "No signal on CH1" : p->state == PS_OVER ? "Too much signal" : p->state == PS_WIRING ? "Check the wiring" : "Looking\xe2\x80\xa6", K(TC_TEXT));
         return;
     }
     int yy = text_wrap(DFACE_UI25, x + 16, y + 38, w - 30, 28, 2, t->what, K(TC_TEXT));
@@ -977,15 +977,15 @@ static void part_page(const meter_set_t *s, const meter_view_t *v, const mc_cal_
     const part_view_t *p = &v->pt;
     char a[40];
     if (all) { topbar("Part Tester", s, v, c); background(40, 440); }
-    iv_graph(CX, 46, 340, 364, &p->c, c->r[s->ri], MT_DRIVE[s->drive] / 2, p->state == PS_NOSIGNAL ? "No signal on CH1" : p->state == PS_OVER ? "Too much signal" : p->state == PS_WIRING ? "Check the wiring" : "Waiting\xe2\x80\xa6");
+    iv_graph(CX, 46, 340, 364, &p->c, c->r[s->ri], MT_DRIVE[s->drive] / 2, p->state == PS_NOSIGNAL ? v->other ? "Another signal on CH1" : "No signal on CH1" : p->state == PS_OVER ? "Too much signal" : p->state == PS_WIRING ? "Check the wiring" : "Waiting\xe2\x80\xa6");
     /* (everything two_card() and three_card() look at) */
-    struct { const void *theme; int three, state, known, step, guess; pt_two_t two; mc_part_t rlc; pt_three_t tr; double f, unc, loss, hfe, ic, vth; } key;
+    struct { const void *theme; int three, state, known, step, guess, other; pt_two_t two; mc_part_t rlc; pt_three_t tr; double f, unc, loss, hfe, ic, vth; } key;
     memset(&key, 0, sizeof key);
-    key.theme = T; key.three = p->three; key.state = p->state; key.known = p->known; key.step = p->step; key.guess = p->guess;
+    key.theme = T; key.three = p->three; key.state = p->state; key.known = p->known; key.step = p->step; key.guess = p->guess; key.other = v->other;
     key.two = p->two; key.rlc = p->rlc; key.tr = p->tr; key.f = p->f; key.unc = p->unc; key.loss = p->loss; key.hfe = p->hfe; key.ic = p->ic; key.vth = p->vth;
     if (!plate(1, CX + 346, 46, CW - 346, 364, &key, sizeof key)) {
         card(CX + 346, 46, CW - 346, 364);
-        if (p->three) three_card(s, p, CX + 346, 46, CW - 346); else two_card(p, CX + 346, 46, CW - 346);
+        if (p->three) three_card(s, p, CX + 346, 46, CW - 346); else two_card(p, v->other, CX + 346, 46, CW - 346);
         plate_keep(1, CX + 346, 46, CW - 346, 364, &key, sizeof key);
     }
     if (all) {

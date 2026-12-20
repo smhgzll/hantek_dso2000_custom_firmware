@@ -254,7 +254,7 @@ void sweep_read(void)
     if (st == LS_NOSIGNAL || st == LS_OVER) {
         w->state = st == LS_OVER ? SW_OVER : SW_NOSIGNAL;
         if (st == LS_OVER) mt_say(2, "Too much signal on a channel: lower Level");
-        else mt_say(2, "No signal on CH1: Gen Out goes to CH1 and to the resistor");
+        else mt_no_signal(q.pp, q.vp, g_is.vpp);
         g_t0 = now_us();
         mt_frame(300);
         return;

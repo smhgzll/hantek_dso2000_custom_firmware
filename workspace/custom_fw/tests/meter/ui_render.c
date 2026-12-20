@@ -90,6 +90,10 @@ int main(int argc, char **argv)
     for (int i = 0; i < 97; i++) v.sw.p[i].unc = -1;
     keys(&v.m, "Impedance", "1/4", S1, 0);
     mui_draw(&s, &v, &K0, 1); ppm(dir, "6_imp_nothing");
+    static const char OTHER[] = "CH1 has another signal. Only Gen Out and the resistor belong there";
+    v.other = 1; snprintf(v.msg, sizeof v.msg, "%s", OTHER);
+    mui_draw(&s, &v, &K0, 1); ppm(dir, "6_imp_other");
+    v.other = 0;
     static const struct { const char *name; double r, l, cs, cp, rp, f0, f1; int show, n, cur, state; } SW[] = {
         { "6_imp_cap", 0.08, 12e-9, 1e-6, 0, 0, 100, 1e7, SH_Z, 97, 78, SW_DONE }, { "6_imp_coil", 14, 2.2e-3, 0, 60e-12, 90e3, 100, 1e6, SH_Z, 97, 90, SW_DONE },
         { "6_imp_crystal", 25, 11.2e-3, 22.8e-15, 5e-12, 0, 9.95e6, 10.05e6, SH_Z, 193, 60, SW_DONE }, { "6_imp_resistor", 220, 5e-9, 0, 1e-12, 0, 100, 1e6, SH_Z, 49, 20, SW_DONE },
@@ -120,6 +124,10 @@ int main(int argc, char **argv)
         { "7_part_r", { 0 }, { 0 }, { 0 }, 1004, 0, 0, 1e3 }, { "7_part_c", { 0 }, { 0 }, { 0 }, 0.4, 102.6e-9, 0, 1e4 }, { "7_part_l", { 0 }, { 0 }, { 0 }, 2.1, 0, 22.4e-6, 1e5 },
         { "7_part_nothing", { 0 }, { 0 }, { 0 } } };
     keys(&v.m, "Part Tester", "1/2", P1, 0);
+    memset(&v.pt, 0, sizeof v.pt);
+    v.pt.state = PS_NOSIGNAL; v.other = 1; v.msg_kind = 2; snprintf(v.msg, sizeof v.msg, "%s", OTHER);
+    mui_draw(&s, &v, &K0, 1); ppm(dir, "7_part_other");
+    v.other = 0; v.msg_kind = 1;
     for (int k = 0; k < 9; k++) {
         part_view_t *q = &v.pt;
         memset(q, 0, sizeof *q);

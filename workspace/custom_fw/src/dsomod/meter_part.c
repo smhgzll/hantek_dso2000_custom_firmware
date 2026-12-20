@@ -29,6 +29,7 @@ static cpx g_far;                         /* V2/V1 at 100 kHz with nothing (or v
 static int g_seen, g_far_on, g_take, g_none;
 static pt_net_t g_net;
 static double g_h1;
+static double g_pp, g_vp;                 /* LS_NOSIGNAL: what CH1 has (mt_no_signal) */
 static int g_step2 = 8;                   /* CH2's V/div step of the last curve */
 
 void part_again(void)
@@ -77,6 +78,7 @@ static int take(double vpp, double off, int recs, pt_curve_t *o)
         if (moved && ++tries <= 12) { mt_apply(); memset(&a, 0, sizeof a); k = 0; continue; }
         if (over) return LS_OVER;
         g_step2 = g_is.s[1];
+        g_pp = pk1; g_vp = pk1 / MC_CODES * MC_VD[g_is.s[0]] * V.probe[0];
         if (pk1 < 8 || pk1 / MC_CODES * MC_VD[g_is.s[0]] * V.probe[0] < 0.1 * vpp) return LS_NOSIGNAL;
         int s1 = g_is.s[0], s2 = g_is.s[1];
         /* both channels with one ruler: CH1's, and how CH2 differs from it at 100 Hz */
@@ -110,7 +112,7 @@ static int bad(int st)
     p->known = 0; p->c.n = 0; g_seen = g_far_on = 0;
     if (st == LS_OVER) mt_say(2, "Too much signal on a channel: Probes do not fit, or another signal");
     else if (st == LS_WIRING) mt_say(2, "CH2 gets another signal. It goes between the resistor and the part");
-    else mt_say(2, "No signal on CH1: Gen Out goes to CH1 and to the resistor");
+    else mt_no_signal(g_pp, g_vp, g_is.vpp);
     mt_last_write(0);
     return 1;
 }

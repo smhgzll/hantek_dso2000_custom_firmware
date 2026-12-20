@@ -385,6 +385,7 @@ void say_again(void)
 {
     g_is.s[0] = g_is.s[1] = -1;
     g_is.ac = -1;
+    g_is.full[0] = g_is.full[1] = -1;
     g_is.tb = 0;
 }
 
@@ -395,6 +396,17 @@ void want_as_is(void)
     g_want = g_is;
     for (int c = 0; c < 2; c++) if (g_want.s[c] < 0) g_want.s[c] = s[c] < 0 ? 8 : s[c];     /* (not told yet) */
     g_want.settle = 0;
+    g_want.full[0] = g_want.full[1] = 0;
+}
+
+static int foreign(double pp, double volts, double vpp) { return pp > 12 && volts > 0.03 * vpp; }      /* (an open probe picks up a little) */
+void mt_no_signal(double pp, double volts, double vpp)
+{
+    int was = V.other;
+    V.other = foreign(pp, volts, vpp);
+    if (V.other != was) g_dirty = 2;
+    if (V.other) say(2, "CH1 has another signal. Only Gen Out and the resistor belong there");
+    else say(2, "No signal on CH1: Gen Out goes to CH1 and to the resistor");
 }
 
 static int cpl(int ac) { return setf(":CHANnel1:COUPling %s", ac ? "AC" : "DC") | setf(":CHANnel2:COUPling %s", ac ? "AC" : "DC"); }
@@ -413,6 +425,11 @@ void apply(void)
      * needs nothing more) */
     int settle = n || i->gen != w->gen || i->f != w->f || i->vpp != w->vpp || i->off != w->off || i->dc_gen != w->dc_gen ? 60000 : 5000;
     if (i->ac != w->ac) { cpl(w->ac); n++; settle = 200000; }
+    for (int c = 0; c < 2; c++) if (i->full[c] != w->full[c]) {
+        setf(":CHANnel%d:BWLimit %s", c + 1, w->full[c] ? "OFF" : "ON");
+        n++;
+        if (settle < 60000) settle = 60000;
+    }
     if (i->tb != w->tb) {
         char b[32];
         setf(":TIMebase:SCALe %g", w->tb);
@@ -557,7 +574,11 @@ int ratio(int fi, int recs, int range, int raw, ratio_t *o)
         }
         if (over) return LS_OVER;
         /* a sine of this frequency on CH1, or there is nothing to measure */
-        if (cabs(a[0].a) < 4 || cabs(a[0].a) * MC_VD[g_is.s[0]] / MC_CODES * V.probe[0] < g_is.vpp * 0.02 || a[0].resid > cabs(a[0].a)) return LS_NOSIGNAL;
+        if (cabs(a[0].a) < 4 || cabs(a[0].a) * MC_VD[g_is.s[0]] / MC_CODES * V.probe[0] < g_is.vpp * 0.02 || a[0].resid > cabs(a[0].a)) {
+            o->pp = a[0].hi - a[0].lo;
+            o->vp = o->pp * MC_VD[g_is.s[0]] / MC_CODES * V.probe[0];
+            return LS_NOSIGNAL;
+        }
         double wild = a[1].resid * MC_VD[g_is.s[1]] * V.probe[1] / (cabs(a[0].a) * MC_VD[g_is.s[0]] * V.probe[0]);
         if (wild > o->wild) o->wild = wild;
         rr[k] = mc_ratio(cal, a[0].a, a[1].a, g_is.s[0], g_is.s[1], fi);
@@ -630,7 +651,7 @@ static void lcr_read(void)
     }
     quiet = 0;
     g_dirty = g_dirty ? g_dirty : 1;
-    if (st == LS_NOSIGNAL) { l->st = st; say(2, "No signal on CH1: Gen Out goes to CH1 and to the resistor"); last_write(0); return; }
+    if (st == LS_NOSIGNAL) { l->st = st; mt_no_signal(q.pp, q.vp, g_is.vpp); last_write(0); return; }
     if (st == LS_OVER) { l->st = st; say(2, "Too much signal on a channel: lower Level"); last_write(0); return; }
     cpx z = mc_z(&C, q.r, place, ri, fi, V.probe[1], 0);
     double w1 = creal(q.a1) * MC_VD[g_is.s[0]] / MC_CODES * V.probe[0] / sqrt(2), v1 = w1, v2 = w1 * cabs(q.r);
@@ -670,6 +691,9 @@ static void lcr_read(void)
 
 /* =================================================== the voltmeter */
 static double g_acc[2][6]; static int g_nacc;                /* sums of the records of one reading */
+static double g_count[2];                                   /* each channel's frequency, by the FPGA's counter (volt_count) */
+static uint8_t g_guess[2];                                   /* that is look_fast()'s, the counter has not answered yet */
+static int g_codes[2];                                       /* and its height in the last record */
 
 static void volt_setup(void)
 {
@@ -678,7 +702,11 @@ static void volt_setup(void)
     g_want.tb = TB_VOLT;
     g_want.ac = 0;
     g_want.gen = gen;                                        /* the generator stays as it is */
-    for (int c = 0; c < 2; c++) if (S.range) g_want.s[c] = S.range - 1;
+    /* The 20 MHz limit keeps the noise out of small voltages. It is a slope
+     * and no wall: a third less at 20 MHz, four fifths at 100. So only where
+     * noise is all there is, or most of it: a wave of a division and more
+     * has no need of it, whatever its frequency */
+    for (int c = 0; c < 2; c++) g_want.full[c] = S.vfn[c] != VF_OFF && g_codes[c] >= (g_is.s[c] < 3 ? 25 : 10);
 }
 
 /* the generator as the user had it: the voltmeter and the calibration's
@@ -699,7 +727,6 @@ static void gen_back(void)
 /* The FPGA counts each channel's crossings of its own trigger level for a
  * second: right at any frequency, but in whole hertz. The record has the
  * digits of a slow one; that it is not a fast one's shadow the counter knows */
-static double g_count[2];
 static void volt_count(void)
 {
     static int64_t at;
@@ -711,7 +738,10 @@ static void volt_count(void)
         if (S.vfn[c] == VF_OFF) continue;
         snprintf(q, sizeof q, ":MEASure:CHANnel%d:FREQ?", c + 1);
         double f = ask(q, b, sizeof b) ? 0 : atof(b);
-        g_count[c] = f > 0.5 && f < 1e9 ? f : 0;
+        /* (phoenix has no answer now and then: twice is no other signal) */
+        static int none[2];
+        if (f > 0.5 && f < 1e9) { g_count[c] = f; none[c] = g_guess[c] = 0; }
+        else if (++none[c] > 2 || g_codes[c] < 12) g_count[c] = 0;
     }
 }
 
@@ -719,12 +749,12 @@ static double volt_hz(int c, const mc_volt_t *m, int n, double fs)
 {
     static mx_t x;
     int h = m->hi - m->lo, mid = (m->hi + m->lo) / 2;
-    if (h < 12) return 0;                                    /* (noise) */
+    if (h < (g_is.s[c] < 3 ? 16 : 12)) return 0;             /* (noise) */
     /* a wave that does not go through the level is not counted: 0 to 5 V */
     if (h >= 25 && abs(g_is.lvl[c] - mid) > h / 4) { g_want.lvl[c] = mid; return 0; }
     mx_scan(g_fr.x[c], n, (m->hi + m->lo) * 128, &x);
     double f = x.period > 0 && x.steady ? fs / x.period : 0;
-    return f > 0 && x.period >= 5 && fabs(f - g_count[c]) < 1.6 + 0.01 * f ? f : g_count[c];
+    return f > 0 && x.period >= 5 && fabs(f - g_count[c]) < 1.6 + 0.01 * f ? f : g_guess[c] ? 0 : g_count[c];
 }
 
 /* A record of 10 ms/div has 25000 samples a second: a wave of a multiple of
@@ -772,7 +802,9 @@ static void look_fast(const mc_volt_t slow[2], const int use[2])
             if (x.period <= 0) continue;
             DBG("CH%d: a fast wave, %d codes, %.0f Hz\n", c + 1, h, fs / x.period);
             g_want.lvl[c] = (m.hi + m.lo) / 2;
-            g_count[c] = fs / x.period;
+            /* (a wave above half the rate looks slower here, never faster:
+             * what the counter said before stays until it counts again) */
+            if (g_count[c] < fs / x.period) { g_count[c] = fs / x.period; g_guess[c] = 1; }
         }
         if (!moved) break;
     }
@@ -800,7 +832,7 @@ static void volt_read(void)
     if (tb[0] == tb[1]) turn = 0;
     g_want.tb = tb[turn];
     int use[2] = { tb[0] == tb[turn], tb[1] == tb[turn] };
-    if (g_want.tb != g_is.tb) g_nacc = 0;
+    if (g_want.tb != g_is.tb || memcmp(g_want.full, g_is.full, sizeof g_is.full)) g_nacc = 0;
     apply();
     if (g_restart) g_nacc = 0;
     if (!frame(3000)) {
@@ -816,6 +848,7 @@ static void volt_read(void)
         mc_volt(g_fr.x[c], n, &m[c]);
         int pk = abs(m[c].lo) > abs(m[c].hi) ? abs(m[c].lo) : abs(m[c].hi);
         if (!use[c]) continue;
+        g_codes[c] = m[c].hi - m[c].lo;
         V.v[c].st = pk >= 126 ? LS_OVER : LS_OK;
         if (S.range) continue;
         int b = fit(pk, g_is.s[c], MC_NS - 1);
@@ -1054,7 +1087,7 @@ static void cal_channels(void)
             }
             if (wiz_gone()) return;
             if (st == LS_START) { wiz_fail("No samples from the scope"); return; }
-            if (st == LS_NOSIGNAL) { wiz_fail("No signal on CH1: is it on Gen Out, is the Probe setting right?"); return; }
+            if (st == LS_NOSIGNAL) { wiz_fail(foreign(r.pp, r.vp, g_is.vpp) ? "CH1 has another signal: only Gen Out and the resistor belong there" : "No signal on CH1: is it on Gen Out, is the Probe setting right?"); return; }
             if (st == LS_OVER) { wiz_fail("A channel is overdriven: is the Probe setting right?"); return; }
             if (cabs(r.r - 1) > 0.35) {
                 char m[72];
@@ -1125,7 +1158,7 @@ static void cal_leads(int shorted)
         int st = LS_START;
         for (int tries = 0; tries < 3 && st == LS_START && !wiz_gone(); tries++) st = ratio(f, 16, 1, 0, &r);
         if (wiz_gone()) return;
-        if (st != LS_OK) { wiz_fail(st == LS_NOSIGNAL ? "No signal on CH1: check the wiring" : st == LS_OVER ? "Too much signal: lower Level" : "No samples from the scope"); return; }
+        if (st != LS_OK) { wiz_fail(st == LS_NOSIGNAL ? foreign(r.pp, r.vp, g_is.vpp) ? "CH1 has another signal: only Gen Out and the resistor belong there" : "No signal on CH1: check the wiring" : st == LS_OVER ? "Too much signal: lower Level" : "No samples from the scope"); return; }
         cpx z = mc_z(&C, r.r, p, ri, f, V.probe[1], 1);
         double w = 2 * M_PI * MC_F[f];
         if (shorted ? cabs(z) > 0.2 * rr && cabs(z) > 20 : cabs(z) < 5 * rr && cabs(1 / z) > 2e-6 + w * 1e-9) {

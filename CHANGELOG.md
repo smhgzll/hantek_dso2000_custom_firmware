@@ -34,9 +34,13 @@
   the scope reads too slowly, what came before is shown.
 * On a USB keyboard **Up and Down** go up and down in phoenix's lists too. They went the wrong way there.
 * The LCR meter says so when CH2 carries more than the generator's sine (a diode, or another signal).
+* LCR Meter, Impedance, Part Tester and the calibration tell a wrong signal on CH1 from none: `CH1 has another signal. Only Gen Out and the resistor belong there`. It was `No signal on CH1` for both.
 
 ### Fixed
 
+* **The voltmeter read fast signals far too low**: 0.31 V AC for a 100 MHz signal of 1.6 V. It always had the 20 MHz limit of the channels on, which keeps noise out of small voltages but also takes a third off at 20 MHz and
+  four fifths at 100 MHz. Now the limit is on only where the wave is small on the screen ([docs/METER.md](docs/METER.md#voltmeter)). 0.13.0 has this fault. The frequency beside it could be a wrong one for a second, too: now it
+  stays empty until the counter has counted.
 * **All voltages ten times off, or `No samples from the scope`, after a late answer.** The meters, the Bode plot, the curve tracer and `dsomod cal check` and `resp` ask for the Probe setting when they start. No answer in time was taken for 1X. Now
   they ask up to four times, before they change anything, and stop with a message if there is none.
 * **The scope no longer noticed a USB stick** once dsomod had restarted phoenix: after the dsomod menu, the logic analyzer, the Terminal, another theme, or a restart by the watchdog. No stick sign, and
@@ -52,7 +56,7 @@
 
 ### Tested
 
-* On a PC: the 24 test groups; `make test-mouse` is new (4000 movements and paintings in random order, no wrong pixel). `make test-meter` has 510 checks of the arithmetic, 4291 of the part tester, and 53 screens in each of the ten themes.
+* On a PC: the 24 test groups; `make test-mouse` is new (4000 movements and paintings in random order, no wrong pixel). `make test-meter` has 510 checks of the arithmetic, 4291 of the part tester, and 55 screens in each of the ten themes.
   `make test-spectrum` looks for the fundamental of square waves, sawtooths and pulses with folded harmonics at seven sample rates: 327 of 327 found.
 * Logic Analyzer, in the emulator: [the list in LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#results-long-captures-2026-12-20). One owner of a real Kingst LA1010 reported a triggered capture at 4 MHz with I2C decoded, with 0.12.6.
 * In the emulator (2026-12-19 and 20): [the list in METER.md](docs/METER.md#how-it-was-tested). With 1X and with 10X probes, and with Display → Refresh on Stock and 4M points too. All settings of the scope equal before and after.
@@ -61,8 +65,9 @@
 * The USB stick, in the emulator: plugged and unplugged after `dsomod phoenix-restart`, the dsomod menu, the logic analyzer and a killed phoenix. The sign came and went each time, and Update opened.
 * The package over the published 0.13.0 in the emulator: the user's settings and calibration files are the same to the byte. After it every item of dsomod in the scope's menus was pressed.
 * **On a real DSO2D15 (2026-12-20)**, the files put on over the network on top of 0.13.0: it starts, all hooks are on, phoenix's settings and all settings files are the same as before. The spectrum with a 100 MHz signal: what stood out there,
-  the speed and the scale, is corrected above and was measured again there. The logic analyzer's screen opens and closes, without an analyzer. **Not tried there yet:** the impedance graph, the part tester, long
-  captures, a USB mouse, and the package itself from a stick.
+  the speed and the scale, is corrected above and was measured again there. The logic analyzer's screen opens and closes, without an analyzer. LCR Meter, Impedance and Part Tester, with nothing on Gen Out and
+  the 100 MHz signal on CH1: they open, say that CH1 has another signal, and close; every setting and the meters' calibration are the same after it, and Gen Out is off again. The voltmeter reads that signal as 1.58 to 1.69 V AC, the spectrum
+  as 1.59 V. **Not tried there yet:** a part in the impedance graph or the part tester, long captures, a USB mouse, and the package itself from a stick.
 
 ## 0.13.0 (2026-12-20, pre-release): LCR meter and voltmeter
 

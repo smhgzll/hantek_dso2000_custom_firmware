@@ -374,6 +374,10 @@ since the last reset.
 The inputs are always DC coupled in the voltmeter, so a channel can show a small AC voltage on a large DC one, but not as finely:
 1 mV of ripple on 5 V is below what the scope's 8 bits can tell. Use phoenix's AC coupling for that.
 
+**Fast signals** are read up to the scope's own bandwidth. One case reads too low: a wave above a few MHz that is small on the screen, less than about
+0.4 of a division (a whole division at 2, 5 and 10 mV/div). There the channels' 20 MHz limit is on, to keep the noise out. That is a wave of less than about 2 mV (20 mV with a 10X probe), or a small one on a
+large DC voltage. For the last, use phoenix's AC coupling and its own measurements.
+
 ## Calibration
 
 It makes the meter better at what the scope leaves open: CH1 and CH2 differ by a few percent and by some hundred picoseconds, and
@@ -525,6 +529,7 @@ What it cannot do:
 | On the screen | What to do |
 |---|---|
 | No signal on CH1: Gen Out goes to CH1 and to the resistor | Check the cable from Gen Out and CH1's clip |
+| CH1 has another signal. Only Gen Out and the resistor belong there | CH1 sees a signal, but not the generator's: it is still connected to a circuit. Take it off and put it on Gen Out. In Calibrate it is `CH1 has another signal: only Gen Out and the resistor belong there` |
 | Too much signal on a channel: lower Level | Level, or the Probe setting does not match the probe |
 | No part between the leads, or far more than 1 kΩ can measure | The part is not connected, or its impedance is much larger than the resistor: take a larger resistor, a higher frequency or `At CH1` |
 | For a closer reading set Frequency to 100 kHz | The part is read much better there. Typical for a small coil at 1 kHz: what is seen is the resistance of its wire, and the error shown beside the inductance is large |
@@ -656,6 +661,9 @@ from collector to base the collector current is nearly all gain times base curre
 frequency nor its double stands still. The frequency comes from the FPGA's counter; the digits of a slow wave come from the samples
 ([MEASUREMENTS.md](MEASUREMENTS.md)).
 
+The channels' 20 MHz limit is a gentle slope: a 100 MHz signal of 1.6 V came through it as 0.31 V. So each channel has it only while its wave, in the last record, is less than 10 of the converter's 256 codes high
+(25 at 2, 5 and 10 mV/div, where noise alone can be 10). It goes by the height and not by the frequency, because the counter does not answer every time.
+
 **The rhythm.** With phoenix's own rhythm (Display → Refresh → Stock) a covered screen leaves its drawing thread asleep with its lock held, and a setting
 could take seconds. While the meter is open the rhythm is the one of Smooth, whatever is chosen ([PERFORMANCE.md](PERFORMANCE.md)).
 
@@ -703,7 +711,11 @@ its signal comes 0.33 to 0.40 ns later. Two runs one after the other agree withi
 22.5 µH ± 2.0 % at 1 MHz, with 2.2 Ω of wire. At 1 kHz the meter first claimed 33.6 µH ± 4.8 %: that was the error of Z, which is nearly all wire there. It now
 shows about ± 50 % and names the frequency to take. A 220 nH coil gave a clear signal at 1 MHz, but no value without Short.
 
+**0.14.0 there** (2026-12-20), Gen Out with nothing on it and a 100 MHz signal from another generator on CH1. All four meters open and close; every setting, Gen Out and the calibration file are the same after it. LCR
+Meter and Part Tester had their first result after 3.5 and 5.5 s, the voltmeter after 7. Two faults showed there that the emulator does not have, because it does not model the 20 MHz limit and had no other signal at CH1:
+the voltmeter read 0.31 V AC, and the other three said `No signal on CH1`. With both corrected the voltmeter shows 1.58 to 1.69 V AC, 4.8 Vpp and 100.000 MHz; the spectrum analyzer gives 1.59 V for the same signal.
+
 * **The mouse, in the emulator:** the keys, lists, boxes, the lines and steps of Calibrate, zoom and cursor on the graph, the steps of the transistor test.
 
-Not done: the impedance graph, the part tester and the mouse on a real scope; more parts, a known voltage, or the other steps of the calibration there. The generator's real distortion, the probes and the noise on real cables are not in the
+Not done: a part in the impedance graph or the part tester on a real scope, and the mouse there; more parts, a known voltage, or the other steps of the calibration there. The generator's real distortion, the probes and the noise on real cables are not in the
 numbers above.

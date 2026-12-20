@@ -36,7 +36,7 @@ Everything is where you would look for it, and most of it is also in one place:
 > [!IMPORTANT]
 > **Early stage.** Version 0.14.0 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.14.0).
 > New in it: an **impedance graph**, a **part tester**, a **spectrum** that shows more the closer you zoom in, and **long captures with keys to go through
-> them** on the logic analyzer. It runs on one real scope, a DSO2D15, since 2026-12-20; **there only the spectrum was tried so far**, the rest of it in the emulator. 0.13.0 (LCR meter and voltmeter) measured its first parts on that scope on
+> them** on the logic analyzer. It runs on one real scope, a DSO2D15, since 2026-12-20; **there the spectrum was tried, and the meters without a part**, the rest of it in the emulator. 0.13.0 (LCR meter and voltmeter) measured its first parts on that scope on
 > 2026-12-19; most of the figures for its accuracy are still from the emulator. Of what came before, 0.12.1's fixes were made and
 > measured on that same scope, 0.12.5 and 0.12.6 (the Auto key keeps the smoothing) were tried on it for a short time, and
 > one owner of a Kingst LA1010 reports that its driver (0.12.3) works: a capture at 4 MHz with I2C decoded, with 0.12.6. Much of the rest (the instruments, the network
@@ -90,7 +90,8 @@ model names are trademarks of their owners.
     ([What is new in 0.12.1](#what-is-new-in-0121)). **0.12.5** and **0.12.6** were put on it on 2026-12-19, also over the network: they start,
     the menus of CH1 and CH2 work, and Auto keeps the smoothing. **0.13.0** followed the same day, over the network too: both
     meters open and close with every setting as before, the channels were calibrated, and a capacitor and a coil were measured
-    ([What is new in 0.13.0](#what-is-new-in-0130-lcr-meter-and-voltmeter)). **0.14.0** has not been on a real scope. The other changes since 0.12.2, and everything
+    ([What is new in 0.13.0](#what-is-new-in-0130-lcr-meter-and-voltmeter)). **0.14.0** was put on it on 2026-12-20: all
+    settings stayed, the spectrum was tried with a 100 MHz signal, and the meters open and close. The other changes since 0.12.2, and everything
     else, have run in the emulator only. If you try it on a scope, begin with the
     [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run), and turn V/div through all its steps: 0.12.0
     talks to the front end with shorter pauses
@@ -103,8 +104,8 @@ model names are trademarks of their owners.
 
 ## What is new in 0.14.0: impedance graph, part tester, spectrum zoom
 
-Tested on a PC and in the emulator. On a real scope, a DSO2D15 (2026-12-20), it starts and keeps all settings, and the spectrum was tried with a 100 MHz signal; **the impedance graph, the part tester, long captures and the mouse have not been tried
-on a real scope yet**. How to use it: [impedance graph and part tester, step by step](#impedance-graph-and-part-tester-step-by-step) and
+Tested on a PC and in the emulator. On a real scope, a DSO2D15 (2026-12-20), it starts and keeps all settings, the spectrum was tried with a 100 MHz signal, and the impedance graph and the part tester open and close; **no part has been measured with those two there yet, and long captures
+and the mouse have not been tried on a real scope**. How to use it: [impedance graph and part tester, step by step](#impedance-graph-and-part-tester-step-by-step) and
 [spectrum zoom, step by step](#spectrum-zoom-and-harmonics-step-by-step).
 
 ### Impedance graph
@@ -1099,6 +1100,7 @@ If the screen says `It did not work`, the line under it tells why, for example `
    | `For a closer reading set Frequency to 100 kHz` | Page 1, **Frequency**. Until then the value is right only within the error shown |
    | `For a closer reading use the 47 Ω resistor (and set Resistor)` | Change the resistor in the circuit **and** in the menu. Only to get a closer reading |
    | `No signal on CH1: Gen Out goes to CH1 and to the resistor` | Look at the clip of Gen Out and of CH1 |
+   | `CH1 has another signal. Only Gen Out and the resistor belong there` | CH1 is still on another circuit. Take it off and put it on Gen Out |
    | `Check the wiring: CH1 and CH2 are swapped, or get another signal` | CH1 belongs to Gen Out, CH2 to where the resistor and the part meet |
    | `As small as the leads: do Calibrate > Short (page 3), then measure again` | Do step 7 above. Usual for coils below 1 µH |
 5. **RUN/STOP** holds the reading. Pushing **V0** switches Relative on: the difference from this part, also in percent. **SAVE** writes a line to
@@ -1144,6 +1146,7 @@ Gen Out ──┬──[ 1 kΩ ]──┬── lead   (part comes here)   lead 
 | On the screen | What it means, what to do |
 |---|---|
 | `No signal on CH1: Gen Out goes to CH1 and to the resistor` | Look at the clips of Gen Out and CH1 |
+| `Another signal on CH1` and `CH1 has another signal. Only Gen Out and the resistor belong there` | CH1 is still on another circuit. Take it off and put it on Gen Out |
 | `Too much signal on a channel: lower Level` | Page 2, **Level**; or the Probes setting does not match the switch on the probes |
 | `Done. Calibrate > Open and Short take the leads out of the curve` | It is finished. Open and Short are not calibrated yet; they matter for very small and very large values |
 | `Not calibrated (Probes 10X): Calibrate on page 4` | Do Channels, [step 3 of the calibration](#calibrate-once-about-five-minutes) |
@@ -1165,6 +1168,7 @@ Gen Out ──┬──[ 1 kΩ ]──┬── lead   (part comes here)   lead 
 | On the screen | What it means, what to do |
 |---|---|
 | `Nothing connected` although a part is in | A clip is off; or it has more than about 100 kΩ or less than a few picofarads: use the LCR meter |
+| `Another signal on CH1` | CH1 is still on another circuit. Take it off and put it on Gen Out |
 | `Check the wiring` and `CH2 gets another signal. It goes between the resistor and the part` | CH2 does not see the generator's signal. Look at its clip and at the ground |
 | `For a closer reading: LCR Meter on page 2, with the 100 kΩ resistor` | The part is far from 1 kΩ, so the error is large. The value is right within the error shown |
 | `Resistor: the part tester is made for 1 kΩ` | Put 1 kΩ into the circuit and set **Resistor** to `1 kΩ` |
