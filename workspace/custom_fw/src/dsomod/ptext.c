@@ -250,6 +250,28 @@ static int mine(void *cv)
 }
 
 typedef int (*dsx_t)(void *, int, int, const char *, int, int);
+int pdirt_painting(const void *cv) HIDDEN;
+int pdirt_text(void *cv, const int *b, void (*draw)(void *), void *arg) HIDDEN;      /* pdirt.c */
+typedef struct { dsx_t real; void *cv; int x, y; const char *s; int n, flag, r; } str_t;
+static void str_draw(void *arg) { str_t *a = arg; a->r = a->real(a->cv, a->x, a->y, a->s, a->n, a->flag); }
+
+/* libanolis draws the text: whole, also where only a part of the window is painted */
+static int str_real(dsx_t real, void *cv, int x, int y, const char *s, int n, int flag)
+{
+    static int (*ext)(void *, const char *, int);
+    static unsigned (*high)(void *);
+    if (!real) return -1;
+    if (!ext) ext = (int (*)(void *, const char *, int))phook_real_fn("libanolis", "anolis_canvas_get_extent");
+    if (!high) high = (unsigned (*)(void *))phook_real_fn("libanolis", "anolis_canvas_font_height");
+    str_t a = { real, cv, x, y, s, n, flag, 0 };
+    if (cv && s && ext && high && pdirt_painting(cv)) {
+        int h = (int)high(cv), b[4] = { x - 4, y - h / 2, ext(cv, s, n) + 16, 2 * h + 8 };
+        if (pdirt_text(cv, b, str_draw, &a)) return a.r;
+    }
+    str_draw(&a);
+    return a.r;
+}
+
 int anolis_canvas_draw_string_ex(void *cv, int x, int y, const char *s, int n, int flag)
 {
     static dsx_t real;
@@ -276,7 +298,7 @@ int anolis_canvas_draw_string_ex(void *cv, int x, int y, const char *s, int n, i
              ok ? "MINE" : "real", s, x, y, n, c[4], (unsigned)c[6], c[0], c[1], c[11], c[12], c[13], c[14],
              plot_of(cv));
     }
-    if (!ok) return real ? real(cv, x, y, s0, n0, flag) : -1;
+    if (!ok) return str_real(real, cv, x, y, s0, n0, flag);
     if (!k) return 0;
     int w = rd_int(cv, CV_W), h = rd_int(cv, CV_H);
     uint32_t *px = rd_ptr(cv, CV_PIX);

@@ -72,6 +72,10 @@ they stay as they are. Two checks are built in:
   about 840 partial paints through all menus differed in no pixel. `make test-gfx` does the
   same with made-up windows on the PC.
 
+libanolis does not cut a letter at the edge of the clip: it leaves it out, and at the right and the lower edge all that follow too. With the whole window as the clip that shows nowhere;
+in a partial paint it took the 5 off `500.00KSa/s` in the stock look, a text 1 pixel wider on each side than its widget (until 0.13.0, after every start of phoenix). Since 0.14.0 a text at an edge is drawn whole,
+what lies around the rectangle is put back (`pdirt_text()`), and each rectangle is 4 pixels wider on both sides.
+
 `dsomod report` lists them as `gpio`, `repaint` and `fill`.
 
 ## A question takes milliseconds, not a tenth of a second

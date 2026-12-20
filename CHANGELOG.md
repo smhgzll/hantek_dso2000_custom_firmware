@@ -40,6 +40,8 @@
   dsomod's watcher used all the free time of the processor until the next key. Every version before this one has it. Now a device that is gone is dropped; `make test-mouse` tries it.
 * **A knob step went two lines in an open list** when it came from the web page or from a USB keyboard or mouse
   ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#lost-keys-and-the-settings-save-pkeyc)).
+* **The first digit of the sample rate was missing** in the stock look after each start, `00.00KSa/s` for `500.00KSa/s`, until something else painted that place. A text at the edge of the part that is painted lost the letter there
+  ([docs/PERFORMANCE.md](docs/PERFORMANCE.md#what-phoenix-wasted)).
 * **phoenix's box with the delay** stayed on the screen when SCPI, or a meter that puts the settings back, had changed the delay. Now it goes after 8 s.
 * **phoenix's dB grid over the spectrum screen.** With Math → FFT on, phoenix drew its own grid and labels over the analyzer's picture, and they stayed there.
 

@@ -17,6 +17,10 @@
  *    have no child there), so nothing of them is drawn;
  *  - pictures are cut to the clip: libanolis draws them whole if any part
  *    of them is inside;
+ *  - so are texts: libanolis leaves out a letter that reaches over the edge
+ *    of the clip, and at the right and the lower edge all that follow it;
+ *  - each rectangle is taken WIDER wider on both sides: some of phoenix's
+ *    texts are wider than their widget ("500.00KSa/s" by 1 on each side);
  *  - anolis_window_update copies the same rectangles, not the one around
  *    all. A rectangle another thread has added meanwhile is painted too.
  * With many or large rectangles, other windows, or a window that is drawn
@@ -49,6 +53,7 @@ void phook_report(const char *name, const char *state, const char *detail) HIDDE
 #define PAINT_H 0xebcecdb5u
 #define UPDATE_H 0x714023bbu
 #define CLIP_H  0x4c858804u
+#define WIDER   4                       /* a text reaches this far over its widget, left and right */
 #define NEAR    14                      /* a card, its line and its shadow reach this far over a widget */
 
 /* widget: + 0x14 next, + 0x1c child, + 0x3c its data: + 0xac dirty ones,
@@ -138,9 +143,12 @@ static void paint_one(void *win, paint_t real, const node_t *r)
     P.win = NULL;
 }
 
-/* cut to the window; 0: nothing left */
+/* with room for its text, cut to the window; 0: nothing left */
 static int in_window(node_t *a)
 {
+    if (a->w <= 0 || a->h <= 0) return 0;
+    a->x -= WIDER;
+    a->w += 2 * WIDER;
     if (a->x < 0) { a->w += a->x; a->x = 0; }
     if (a->y < 0) { a->h += a->y; a->y = 0; }
     if (a->x + a->w > WIN_W) a->w = WIN_W - a->x;
@@ -287,4 +295,43 @@ HIDDEN int pdirt_cut(const void *cv, int *src, int *x, int *y)
     if ((d = *x + src[2] - (c->x + c->w)) > 0) src[2] -= d;
     if ((d = *y + src[3] - (c->y + c->h)) > 0) src[3] -= d;
     return src[2] > 0 && src[3] > 0;
+}
+
+HIDDEN int pdirt_painting(const void *cv) { return P.win && cv == D.cv; }
+
+/* a text of libanolis's own drawing, somewhere inside b (x, y, w, h): 1 when
+ * it was drawn here. One that the clip would cut is drawn whole; then what
+ * was around the clip is put back (drawn twice, its soft edges would grow) */
+HIDDEN int pdirt_text(void *cv, const int *b, void (*draw)(void *), void *arg)
+{
+    if (!P.win || cv != D.cv) return 0;
+    uintptr_t sp = (uintptr_t)__builtin_frame_address(0);
+    if (sp > P.sp || P.sp - sp > 0x20000) return 0;                   /* another thread */
+    node_t c = *P.clip;
+    int x0 = b[0] < 0 ? 0 : b[0], y0 = b[1] < 0 ? 0 : b[1];
+    int x1 = b[0] + b[2] > WIN_W ? WIN_W : b[0] + b[2], y1 = b[1] + b[3] > WIN_H ? WIN_H : b[1] + b[3];
+    int cx1 = c.x + c.w, cy1 = c.y + c.h;
+    if (x1 <= x0 || y1 <= y0 || x1 <= c.x || x0 >= cx1 || y1 <= c.y || y0 >= cy1) return 1;
+    if (x0 >= c.x && x1 <= cx1 && y0 >= c.y && y1 <= cy1) return 0;
+    uint32_t *px = at(D.cv, 8);
+    size_t w = (size_t)(x1 - x0);
+    uint32_t *was = malloc(w * (size_t)(y1 - y0) * 4);
+    if (!was) return 0;
+    for (int y = y0; y < y1; y++) memcpy(was + (size_t)(y - y0) * w, px + y * WIN_W + x0, w * 4);
+    node_t all = { x0, y0, x1 - x0, y1 - y0, NULL };
+    g_setclip(D.cv, &all);
+    draw(arg);
+    c.next = NULL;
+    g_setclip(D.cv, &c);
+    for (int y = y0; y < y1; y++) {
+        const uint32_t *o = was + (size_t)(y - y0) * w;
+        uint32_t *n = px + y * WIN_W;
+        int l = y < c.y || y >= cy1 ? x1 : c.x;        /* up to l and from r on as it was */
+        if (l > x1) l = x1;
+        if (l > x0) memcpy(n + x0, o, (size_t)(l - x0) * 4);
+        int r = cx1 < x0 ? x0 : cx1;
+        if (l < x1 && r < x1) memcpy(n + r, o + (r - x0), (size_t)(x1 - r) * 4);
+    }
+    free(was);
+    return 1;
 }

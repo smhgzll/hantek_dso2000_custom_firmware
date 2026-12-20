@@ -7,7 +7,8 @@
  * the clip, as libanolis does) and a shadow that reaches over their edge.
  * Round after round some of them change colour and go into the dirty list;
  * then the part is painted and copied, and the screen is compared with a
- * whole paint. In some rounds a rectangle is added while the window is being
+ * whole paint. Texts leave out the letters that reach over the clip, as
+ * libanolis's do, and are a little wider than their widget. In some rounds a rectangle is added while the window is being
  * painted, as another thread does.
  *
  *   make test-gfx */
@@ -68,6 +69,19 @@ static void box(int x, int y, int w, int h, uint32_t c, int blend, int clipped)
         for (int i = x < k[0] ? k[0] : x; i < x + w && i < k[0] + k[2] && i < WIN_W; i++) put_px(i, j, c, blend);
 }
 
+/* letters as libanolis cuts them: one that begins before the clip is left out,
+ * one that ends behind its right or lower edge ends the text */
+static void letters(void *arg)
+{
+    int i = *(int *)arg, k[4], x = A[i].x - 3, n = (A[i].w + 6) / 7, y = A[i].y - 2, h = 11;
+    memcpy(k, (char *)&CV + 44, 16);
+    for (int g = 0; g < n; g++, x += 7) {
+        if (x + 6 >= k[0] + k[2] || y + h >= k[1] + k[3]) return;
+        if (x < k[0]) continue;
+        for (int j = 0; j < h; j++) for (int l = 0; l < 6; l++) if (y + j >= k[1] && (g + j + l) % 3) put_px(x + l, y + j, 0xf0e020, 1);
+    }
+}
+
 static void f_paint(void *w)
 {
     for (; w; w = at(w, 0x14)) {
@@ -79,6 +93,10 @@ static void f_paint(void *w)
             if (pdirt_cut(&CV, s, &x, &y)) box(x, y, s[2], s[3], A[i].col, A[i].kind & 4, 0);
         } else {
             box(A[i].x, A[i].y, A[i].w, A[i].h, A[i].col, A[i].kind & 4, 1);
+        }
+        if (A[i].kind & 8) {
+            int b[4] = { A[i].x - 7, A[i].y - 6, A[i].w + 20, 24 };
+            if (!pdirt_text(&CV, b, letters, &i)) letters(&i);
         }
         if (g_late == i) { g_late = -1; A[1].col ^= 0x3f5f7f; add_dirty(1); }
         if (at(w, 0x1c)) f_paint(at(w, 0x1c));
@@ -133,7 +151,7 @@ static void tree(void)
         if (!i) { A[0].x = A[0].y = 0; A[0].w = WIN_W; A[0].h = WIN_H; A[0].kind = rnd(2) * 2; continue; }
         int up = i < 4 ? 0 : rnd(i);
         while (up && (up > 12 || at(&W[up], 0x1c) == NULL) && up > 3) up--;
-        A[i].kind = rnd(8);
+        A[i].kind = rnd(16);
         A[i].w = 8 + rnd(i < 4 ? 400 : 120);
         A[i].h = 8 + rnd(i < 4 ? 120 : 40);
         A[i].x = rnd(WIN_W - 8) - 4;

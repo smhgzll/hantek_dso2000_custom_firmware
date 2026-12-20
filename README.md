@@ -178,6 +178,7 @@ Step by step: [the mouse](#the-mouse-step-by-step).
   right, and **Update** and **Save to USB** did nothing until the scope was switched off and on. Older versions still have this: **switch the scope off and on, with the stick plugged in, before you install an update on them.**
 * **A USB keyboard or mouse can be pulled out at any time.** With the dsomod menu or the logic analyzer open, the screen stood still after that until the next key, and the scope was slower.
 * **One step of the wheel is one line.** In a list of the scope that was open, a knob step from the web page or from a USB keyboard or mouse went two lines, and the Down key went up.
+* **The sample rate at the top is complete again.** In the stock look its first digit was missing after switching on, for example `00.00KSa/s` for `500.00KSa/s`.
 * **The box with the trigger's delay goes away again.** It stayed on the screen when the delay had been changed by SCPI or by one of dsomod's screens.
 * **A late answer is no longer taken for a 1X probe.** The LCR meter, the voltmeter, the Bode plot, the curve tracer and the calibration checks ask the scope for its Probe setting when they start. Without an
   answer in time they went on as if it were 1X, with every voltage ten times off, or with no samples at all. Now they ask again, and say so if there is no answer.
