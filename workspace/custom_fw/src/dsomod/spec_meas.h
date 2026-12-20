@@ -17,6 +17,8 @@ typedef struct {
     int avg;               /* spectra power-averaged into p (>= 1) */
     double fmin, fmax;     /* the valid range, Hz: nothing outside is measured */
     const sw_interp_t *ip; /* the window's correction of a peak's parabola, or NULL */
+    double fs, f_top;      /* sampled at fs, with an input that passes something up to f_top: what is above
+                            * fs / 2 is somewhere else here. 0: not known, or it cannot be */
 } spm_t;
 
 static inline double spm_freq(const spm_t *s, double k) { return s->f0 + k * s->df; }
@@ -63,12 +65,12 @@ typedef struct {
 int  spm_acpr(const spm_t *s, double fc, double bw_main, double spacing, double bw_adj, spm_acpr_t *r);
 
 /* The fundamental: the peak whose multiples explain the other peaks best, not
- * the highest one (a signal's second or third harmonic is often higher). hint:
- * what is known from elsewhere, such as the trigger's counter or the last
- * answer (Hz, 0 none): it decides between two that fit alike. f1 is refined
- * over all the harmonics found. Returns how many peaks belong to it (the
- * fundamental counts; 0: no signal) */
-int  spm_fundamental(const spm_t *s, double hint, spm_peak_t *f1);
+ * the highest one (a signal's second or third harmonic is often higher).
+ * last, cnt: the last answer and what the trigger's counter says (Hz, 0
+ * none); they decide between two that fit alike. f1 is refined over all the
+ * harmonics found. Returns how many peaks belong to it (the fundamental
+ * counts; 0: no signal) */
+int  spm_fundamental(const spm_t *s, double last, double cnt, spm_peak_t *f1);
 
 #define SPM_MAXH 20
 typedef struct {

@@ -614,7 +614,7 @@ static int right_edge(const spec_view_t *v)
     return v->vis_w > v->gx + v->gw / 2 && v->vis_w - 2 < r ? v->vis_w - 2 : r;
 }
 
-typedef struct { box_t b; char no[8], f[24], l[24]; int x, y, h, on; } hlab_t;
+typedef struct { box_t b; char no[16], f[48], l[24]; int x, y, h, on; } hlab_t;
 
 /* a place for each harmonic's label: the number alone, or with its frequency
  * and level; over its peak, higher, or beside it, never over another peak or
@@ -659,7 +659,7 @@ static void harm_marks(const spec_view_t *v, const spec_set_t *s, const scale_t 
     static hlab_t a[SPEC_HARMS + SPEC_ALIASES];
     box_t r[SPEC_MARKERS + 2];
     int n = 0, na = 0, x0 = v->gx + 1, x1 = v->gx + v->gw - 2, xr = right_edge(v) - 1, y0 = gy + 1, y1 = gy + gh - 1;
-    if (s->harm == HL_OFF || !v->nharm) return;
+    if (s->harm == HL_OFF || (!v->nharm && !v->nalias)) return;
     /* what is there already: the markers' numbers, the measurement's text */
     for (int m = 0; m < SPEC_MARKERS; m++)
         if (v->mk[m].on && v->mk[m].valid) {
@@ -689,13 +689,22 @@ static void harm_marks(const spec_view_t *v, const spec_set_t *s, const scale_t 
     }
     for (int i = 0; i < v->nalias; i++) {                /* in brackets: not really there */
         hlab_t *q = &a[na];
+        char ft[24];
+        fhz_res(ft, sizeof ft, v->alias[i].ft, v->rbw > 0 ? v->rbw / 4 : 1e3);
+        if (i && na && q[-1].h < 0 && fabs(v->alias[i].f - v->alias[i - 1].f) < 1) {      /* two fold to one place: either can be it */
+            int h = -q[-1].h, l = (int)strlen(q[-1].f);
+            if (strchr(q[-1].no, '/')) continue;
+            snprintf(q[-1].no, sizeof q->no, "(H%d/%d)", h, v->alias[i].h);
+            snprintf(q[-1].f + l, sizeof q->f - (size_t)l, " / %s", ft);
+            continue;
+        }
         q->x = fx(v, v->alias[i].f);
         q->y = ylev(k, v->alias[i].v2, gy, gh) >> 4;
         if (q->y < gy + 2) q->y = gy + 2;
         if (q->y > gy + gh - 2) continue;
         q->h = -v->alias[i].h;
         snprintf(q->no, sizeof q->no, "(H%d)", v->alias[i].h);
-        fhz_res(q->f, sizeof q->f, v->alias[i].ft, v->rbw > 0 ? v->rbw / 4 : 1e3);
+        snprintf(q->f, sizeof q->f, "%s", ft);
         snprintf(q->l, sizeof q->l, "alias");
         na++;
     }

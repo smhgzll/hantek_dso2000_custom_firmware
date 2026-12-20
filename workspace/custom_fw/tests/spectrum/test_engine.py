@@ -720,6 +720,35 @@ def test_fundamental():
     want = {k: abs((k * f + fs3 / 2) % fs3 - fs3 / 2) for k in range(9, 42, 2)}
     check(len(got) >= 12 and all(k in want and abs(v - want[k]) < 4e3 for k, v in got.items()),
           "harmonics above half the rate found where they fold to: %s" % " ".join(map(str, got)))
+    # the same for the search: folded harmonics lie on multiples of a part of f
+    # where f and the rate have one (10 MHz at 125 MSa/s: every 5 MHz)
+    n4, wrong, runs = 8192, [], {}
+    shapes = {"square": lambda k: 1 / k if k % 2 else 0, "sawtooth": lambda k: 1 / k, "pulses": lambda k: np.sinc(0.12 * k)}
+    cases4 = [(125e6, f) for f in (10e6, 20e6, 15e6, 5e6, 25e6, 30e6, 7.5e6, 12e6, 8.123e6, 21.7e6)] + [(250e6, f) for f in (20e6, 30e6, 50e6, 10e6, 37.1e6)] \
+        + [(500e6, f) for f in (30e6, 70e6, 41.3e6, 8.75e6, 10e6, 3.3e6)] \
+        + [(25e6, f) for f in (10e6, 7.5e6, 5e6, 8.75e6, 6.25e6, 11e6, 9.37e6)] + [(50e6, f) for f in (10e6, 15e6, 17.5e6, 20e6, 16.1e6)] \
+        + [(5e6, f) for f in (2e6, 1e6, 1.5e6, 1.875e6)] + [(1.25e6, f) for f in (120e3, 33e3, 400e3)]
+    for name, amp in shapes.items():
+        for fs4, f in cases4:
+            t4 = np.arange(n4) / fs4
+            x = sum(60 * amp(k) * np.sin(2 * np.pi * k * f * t4 + 0.3 * k) / np.sqrt(1 + (k * f / 150e6) ** 4) for k in range(1, int(min(600e6 / f, 400)) + 1))
+            x *= 110 / np.abs(x).max()                       # (cut off it would have harmonics without end)
+            P, info = spd(np.round(x + rng.normal(0, 0.6, n4)), n4, n4, "bh4", fs4)
+            other = abs((3 * f + fs4 / 2) % fs4 - fs4 / 2)        # where the third one folds to
+            # (at low rates, and with pulses as strong as the first one, the same samples
+            # can be another frequency's: only the counter tells)
+            for said, last, cnt in (("counter", 0, f), ("wrong before", other if 3 * f > fs4 / 2 and other > fs4 / 50 else 0, f), ("", 0, 0)):
+                if not cnt and (fs4 < 25e6 or (name == "pulses" and fs4 < 125e6)): continue
+                runs[said] = runs.get(said, 0) + 1
+                o = meas(P, info, "fund", last, fs4, 600e6, cnt, lobe=5, fmax=min(fs4 / 2, 150e6)).split()
+                if not int(o[0]) or abs(float(o[1]) - f) > 2 * fs4 / n4:
+                    wrong.append("%s %.4g at %.3g MSa/s (%s): %.4g" % (name, f / 1e6, fs4 / 1e6, said, float(o[1]) / 1e6 if int(o[0]) else 0))
+    for l in wrong[:24]:
+        print("    ", l)
+    for said, text in (("counter", "harmonics folded onto parts of the frequency do not take its place, with the counter's help"),
+                       ("wrong before", "also when the answer before was one of them"), ("", "nor without the counter")):
+        bad = sum("(%s)" % said in l for l in wrong)
+        check(not bad, "%s (%d of %d wrong)" % (text, bad, runs[said]))
     f = 30e6
     k, got = fund(wave(1e6, [], extra=((f, 60), (f - 1e6, 15), (f + 1e6, 15))))
     check(abs(got - f) < 8e3, "a carrier with two sidebands: the carrier (%.4g MHz)" % (got / 1e6))

@@ -354,9 +354,10 @@ static int cmd_meas(int argc, char **argv)
             printf("%.12g %.12g %d\n", r.thd, r.thdn, r.nvalid);
             for (int h = 1; h <= r.n; h++) printf("%d %.12g %.12g %d %d\n", h, r.f[h], r.p[h], r.valid[h], r.found[h]);
         }
-    } else if (!strcmp(f, "fund")) {
+    } else if (!strcmp(f, "fund")) {                     /* last fs f_top cnt */
         spm_peak_t pk;
-        int k = spm_fundamental(&s, A(0), &pk);
+        s.fs = A(1); s.f_top = A(2);
+        int k = spm_fundamental(&s, A(0), A(3), &pk);
         printf("%d ", k);
         if (k) pr_peak(&pk); else puts("");
     } else if (!strcmp(f, "alias")) {                    /* f1 u fs f_top fa fb */

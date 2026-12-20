@@ -253,36 +253,93 @@ static double dc_edge(const spm_t *s)
  * fundamental can be (known to unc bins) */
 static double near_h(double df, double h, double unc) { return df * (0.7 + 3.5 * h * unc); }
 
+/* as far as harmonics are counted that the sampling has folded: the 100th of
+ * a square wave is 40 dB down */
+#define FOLD_H 100
+
+/* is there a multiple of f above fs / 2 that the sampling puts at p? */
+static int folded(const spm_t *s, double f, double p, double unc)
+{
+    double hmax = fmin(s->f_top / f, FOLD_H);
+    for (int m = 1; m * s->fs - p <= hmax * f; m++)
+        for (int d = -1; d <= 1; d += 2) {
+            double at = m * s->fs + d * p, h = floor(at / f + 0.5), tol = near_h(s->df, h, unc);
+            if (h >= 2 && h <= hmax && fabs(at - h * f) <= (tol > 0.15 * f ? 0.15 * f : tol)) return 1;
+        }
+    return 0;
+}
+
+/* which part of [lo, hi] the multiples of f above fs / 2 can be seen in
+ * (0..1; 1 from the half on): how far a peak at one of them is chance. Where
+ * f and the rate have a common measure they all share a few places, however
+ * many they are (10 MHz at 25 MSa/s: 5 and 10 MHz) */
+static double fold_cover(double df, double fs, double f_top, double f, double unc, double lo, double hi)
+{
+    enum { CELLS = 2048 };
+    uint8_t on[CELLS] = { 0 };
+    double k0 = floor(fs / 2 / f) + 1, k1 = fmin(floor(f_top / f), FOLD_H), per = CELLS / (hi - lo);
+    int used = 0;
+    if (k1 < k0 || hi <= lo) return 0;
+    for (double k = k0; k <= k1; k++) {
+        double at = fmod(k * f, fs), tol = near_h(df, k, unc);
+        if (at > fs / 2) at = fs - at;
+        if (at + tol < lo || at - tol > hi) continue;
+        int a = (int)floor((at - tol - lo) * per), b = (int)floor((at + tol - lo) * per);
+        if (a < 0) a = 0;
+        if (b > CELLS - 1) b = CELLS - 1;
+        for (; a <= b; a++) used += !on[a], on[a] = 1;
+        if (used > CELLS / 2) return 1;
+    }
+    return used / (double)CELLS;
+}
+
 /* how well f (peak i) explains the peaks pk[0..n), sorted by frequency: each
  * counts with its dB over the threshold, for f when it sits on a multiple,
- * against it when not. Multiples that should be there and are not count
- * against it as well: a spur at f / 2 explains everything f does, and misses
- * every odd one. The frequency is followed up from peak to peak (least
- * squares over the multiples), so the tenth is looked for within a bin too. */
-static double explain(const spm_t *s, const spm_peak_t *pk, const double *w, int n, int i, double *f1, int *cnt)
+ * against it when not. A multiple above fs / 2 is seen where the sampling
+ * folds it to: with 10 MHz at 125 MSa/s that is every 5 MHz, and without this
+ * 5 MHz would explain all that 10 MHz does not. Multiples that should be
+ * there and are not count against it as well: a spur at f / 2 explains
+ * everything f does, and misses every odd one. cnt: the counter's. The frequency is followed up from peak to peak (least
+ * squares over the multiples), so the tenth is looked for within a bin too.
+ * need: less than this is of no interest (the folded ones take long) */
+static double explain(const spm_t *s, const spm_peak_t *pk, const double *w, int n, int i, double cnt, double need, double *f1, int *hits)
 {
-    double f = pk[i].f, shh = 1, shf = f, sum = w[i];
-    int got = 1, top = 1;
+    double f = pk[i].f, shh = 1, shf = f, sum = w[i], high = pk[i].p, rest = 0;
+    int got = 1, top = 1, off[FUN_MAX], noff = 0;
     unsigned char has[65] = { 0 };
     for (int j = 0; j < n; j++) {
         if (j == i) continue;
         double r = pk[j].f / f, h = floor(r + 0.5), tol = near_h(s->df, h, 0.1 / sqrt(shh));
         if (tol > 0.15 * f) tol = 0.15 * f;              /* a few bins apart only: less than that tells nothing */
         int on = h >= 2 && fabs(pk[j].f - h * f) <= tol;
-        if (!on) { sum -= w[j]; continue; }
+        if (!on) { off[noff++] = j; rest += w[j]; continue; }
         sum += w[j];
         got++;
+        if (pk[j].p > high) high = pk[j].p;
         if (h <= 64) has[(int)h] = 1;
         if (h > top) top = h > 64 ? 64 : (int)h;
         shh += h * h; shf += h * pk[j].f;
         f = shf / shh;
     }
+    *f1 = fabs(f - pk[i].f) < 0.5 * s->df ? f : pk[i].f;
+    *hits = got;
     int miss = 0;
     for (int h = 2; h < top; h++) miss += !has[h];
-    if (miss > 12) miss = 12;
-    *f1 = fabs(f - pk[i].f) < 0.5 * s->df ? f : pk[i].f;
-    *cnt = got;
-    return sum - 6.0 * miss;
+    sum -= 6.0 * (miss > 12 ? 12 : miss);
+    if (sum + rest <= need) return need;
+    /* folded ones are weaker than what they are harmonics of, unless several
+     * meet at one place. Where they could be in a good part of the range, one
+     * of them says nothing. The counter knows the frequency better than the
+     * peaks do when few of them are below fs / 2 */
+    double unc = 0.1 / sqrt(shh), cu = (2 + 5e-6 * cnt) / s->df;
+    if (cnt > 0 && fabs(f - cnt) < (unc + cu) * 3 * s->df) { high *= 4; if (cu < unc) { f = cnt; unc = cu; } }
+    double c = noff && s->fs > 0 ? fold_cover(s->df, s->fs, s->f_top, f, unc, s->fmin, s->fmax) : 1;
+    double worth = c < 0.25 ? 1 : c < 0.5 ? 3 - 8 * c : -1;
+    for (int k = 0; k < noff; k++) {
+        const spm_peak_t *q = &pk[off[k]];
+        sum += worth > -1 && q->p < high && folded(s, f, q->f, unc) ? worth * w[off[k]] : -w[off[k]];
+    }
+    return sum;
 }
 
 static int cmp_pkf(const void *a, const void *b)
@@ -291,7 +348,7 @@ static int cmp_pkf(const void *a, const void *b)
     return x < y ? -1 : x > y;
 }
 
-int spm_fundamental(const spm_t *s, double hint, spm_peak_t *f1)
+int spm_fundamental(const spm_t *s, double last, double cnt, spm_peak_t *f1)
 {
     double lo = dc_edge(s);
     spm_peak_t top, pk[FUN_MAX];
@@ -307,13 +364,21 @@ int spm_fundamental(const spm_t *s, double hint, spm_peak_t *f1)
     for (int i = 0; i < n; i++) w[i] = db(pk[i].p / th) + 1;
     double best = -1e30, fb = 0, f;
     int ib = -1, nb = 0, c;
-    for (int i = 0; i < n; i++) {
-        if (pk[i].p < top.p * 1e-4) continue;            /* 40 dB below the highest: no fundamental of it */
-        double v = explain(s, pk, w, n, i, &f, &c);
-        /* the same frequency from elsewhere; a signal that crosses its level
-         * twice a period gives the counter two */
-        if (hint > 0 && fabs(f - hint) < 0.01 * hint + s->df) v += 12;
-        if (v > best || (v == best && pk[i].p > pk[ib].p)) { best = v; ib = i; fb = f; nb = c; }
+    unsigned char done[FUN_MAX] = { 0 };
+    for (int j = 0; j < n; j++) {                        /* the strongest first: most others are soon out */
+        int i = -1;
+        for (int m = 0; m < n; m++) if (!done[m] && (i < 0 || pk[m].p > pk[i].p)) i = m;
+        done[i] = 1;
+        if (pk[i].p < top.p * 1e-4) break;               /* 40 dB below the highest: no fundamental of it */
+        /* between two that explain the same, the stronger */
+        double less = 0.3 * db(top.p / pk[i].p), v = explain(s, pk, w, n, i, cnt, best + less - 30, &f, &c) - less;
+        /* the same frequency from elsewhere. Both count, the counter more: an
+         * answer that was wrong does not hold itself against it. (A signal
+         * that crosses its level twice a period gives the counter two; its
+         * odd harmonics weigh more than both.) */
+        if (last > 0 && fabs(f - last) < 0.01 * last + s->df) v += 12;
+        if (cnt > 0 && fabs(f - cnt) < 0.01 * cnt + s->df) v += 18;
+        if (v > best) { best = v; ib = i; fb = f; nb = c; }
     }
     if (ib < 0) return 0;
     *f1 = pk[ib];
@@ -325,7 +390,7 @@ static int find_f1(const spm_t *s, double f1, double *out)
 {
     if (f1 > 0) { *out = f1; return 0; }
     spm_peak_t pk;
-    if (!spm_fundamental(s, 0, &pk) && spm_extreme(s, dc_edge(s), s->fmax, 1, &pk)) return -1;
+    if (!spm_fundamental(s, 0, 0, &pk) && spm_extreme(s, dc_edge(s), s->fmax, 1, &pk)) return -1;
     *out = pk.f;
     return 0;
 }
@@ -400,27 +465,26 @@ int spm_multiples(const spm_t *s, double f1, double u, double fa, double fb, int
 
 int spm_aliases(const spm_t *s, double f1, double u, double fs, double f_top, double fa, double fb, spm_peak_t *pk, int *h, int max)
 {
-    double lo = dc_edge(s), sum = 0;
+    double lo = dc_edge(s);
     if (!(f1 > 0 && fs > 0)) return 0;
     if (fa > lo) lo = fa;
     if (fb > s->fmax) fb = s->fmax;
+    if (fold_cover(s->df, fs, f_top, f1, u / s->df, lo, fb) > 0.25) return 0;
     double fl = spm_floor(s, lo, fb);
     int n = 0;
-    for (int pass = 0; pass < 2; pass++)
-        for (int k = (int)floor(fs / 2 / f1) + 1; k <= 400 && k * f1 <= f_top; k++) {
-            double f = fmod(k * f1, fs), tol = near_h(s->df, k, u / s->df);
-            if (f > fs / 2) f = fs - f;
-            if (f < lo || f > fb) continue;
-            if (!pass) { sum += 2 * tol; continue; }
-            int b = local_max(s, spm_bin(s, f), (int)ceil(tol / s->df));
-            /* not where a harmonic of its own is */
-            double near = fabs(f - f1 * floor(f / f1 + 0.5));
-            if (n >= max || sum > 0.25 * (fb - lo) || (near < 2 * tol && f > 0.5 * f1)) continue;
-            if (b < 1 || b >= s->nbins - 1 || !(s->p[b] > 10 * fl) || s->p[b] < s->p[b - 1] || s->p[b] < s->p[b + 1]) continue;
-            spm_peak_at(s, b, &pk[n]);
-            if (fabs(pk[n].f - f) > tol) continue;
-            h[n++] = k;
-        }
+    for (int k = (int)floor(fs / 2 / f1) + 1; k <= FOLD_H && k * f1 <= f_top && n < max; k++) {
+        double f = fmod(k * f1, fs), tol = near_h(s->df, k, u / s->df);
+        if (f > fs / 2) f = fs - f;
+        if (f < lo || f > fb) continue;
+        int b = local_max(s, spm_bin(s, f), (int)ceil(tol / s->df));
+        /* not where a harmonic of its own is */
+        double near = fabs(f - f1 * floor(f / f1 + 0.5));
+        if (near < 2 * tol && f > 0.5 * f1) continue;
+        if (b < 1 || b >= s->nbins - 1 || !(s->p[b] > 10 * fl) || s->p[b] < s->p[b - 1] || s->p[b] < s->p[b + 1]) continue;
+        spm_peak_at(s, b, &pk[n]);
+        if (fabs(pk[n].f - f) > tol) continue;
+        h[n++] = k;
+    }
     return n;
 }
 

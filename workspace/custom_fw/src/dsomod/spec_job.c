@@ -64,7 +64,7 @@ static struct {                         /* with a band: the rest of the spectrum
     spd_info_t info;
 } g_wide = { .win = -1 };
 /* the signal: the fundamental of what is at the input, wherever the view is */
-static struct { int ch, hits; double f, u, v2, top; int64_t us; } g_sig;       /* u: how well f is known; top: the highest
+static struct { int ch, hits; double f, u, v2, top; int64_t us; uint32_t at; } g_sig;       /* u: how well f is known; top: the highest
                                                                              * peak there is, V^2 */
 static double g_mk_sig;                /* where Auto put the marker: on the signal */
 static uint32_t g_cnt[2], g_cnt_was[2];
@@ -821,6 +821,14 @@ static void analyse_band(int c)
     finish(ch);
 }
 
+/* live, the input has passed more than half the rate holds: its filter is no
+ * wall. Four times the bandwidth is still seen of a strong square wave */
+static void folds(spm_t *m)
+{
+    m->fs = S.src == SRC_LIVE ? A.fs : 0;
+    m->f_top = 4 * (A.bw_nominal > 0 ? A.bw_nominal : 150e6);
+}
+
 /* with a band: the spectrum of everything, from the samples at the record's
  * end. It only says where the signal is, and how it looks outside the view */
 static int wide(int c, spm_t *m)
@@ -843,6 +851,7 @@ static int wide(int c, spm_t *m)
     *m = (spm_t){ .p = g_wide.P, .nbins = g_wide.info.bins, .f0 = 0, .df = g_wide.info.df, .enbw = g_wide.info.enbw_bins,
                   .avg = 1, .fmin = 0, .fmax = top, .ip = &g_wide.ip };
     m->lobe = lobe_of(&g_wide.plan);
+    folds(m);
     return 0;
 }
 
@@ -912,6 +921,7 @@ static spm_t spm_of(int c)
     if (m.fmin < ch->f0) m.fmin = ch->f0;
     m.lobe = lobe_of(g_zoom ? &g_zplan : &g_plan);
     m.ip = g_zoom ? &g_zip : &g_ip;
+    folds(&m);
     return m;
 }
 
@@ -1098,6 +1108,32 @@ static int near_multiple(double f, double of, double tol)
     return h >= 1 && h < 400 && fabs(f - h * of) <= tol + 0.002 * of ? (int)h : 0;
 }
 
+/* A view far below the signal has a rate that does not hold it: the highest
+ * peak is the signal where the sampling folds it to, and the counter, which
+ * needs no samples, says which frequency that is. The peak's V^2; 0: not so */
+static double above_rate(const spm_t *w, double cnt)
+{
+    spm_peak_t pk;
+    if (!(w->fs > 0) || cnt <= w->fs / 2) return 0;
+    double at = fmod(cnt, w->fs), lo = dc_lobe(w);
+    if (at > w->fs / 2) at = w->fs - at;
+    return !spm_extreme(w, lo, w->fmax, 1, &pk) && pk.p > 20 * spm_floor(w, lo, w->fmax) && fabs(pk.f - at) < 2 * w->df + 1e-6 * cnt ? pk.p : 0;
+}
+
+/* not seen for a few seconds and three spectra: one of a 4M record takes
+ * longer than that */
+static int sig_old(void) { return now_us() - g_sig.us > 5000000 && g_spectra - g_sig.at > 3; }
+
+/* f has a peak in the spectrum of everything, 13 dB over the noise, or is
+ * what the counter says */
+static int still_there(const spm_t *w, double f, double cnt)
+{
+    spm_peak_t pk;
+    double d = 2 * w->df + 1e-3 * f, lo = dc_lobe(w);
+    if (cnt > 0 && fabs(f / cnt - 1) < 1e-3) return 1;
+    return f > lo + d && f + d < w->fmax && !spm_extreme(w, f - d, f + d, 1, &pk) && pk.p > 20 * spm_floor(w, lo, w->fmax);
+}
+
 /* Which frequency the input's signal has: the fundamental, also when a
  * harmonic is higher, and also while the view is somewhere else. From the
  * whole spectrum (with a band: the one of the record's last samples), then
@@ -1111,10 +1147,10 @@ static void signal_find(int c)
     int wideok = 1, k = 0;
     if (!g_zoom) w = s;
     else wideok = !wide(c, &w);
-    if (g_sig.ch != c || t - g_sig.us > 5000000) g_sig.f = 0;
-    double hint = g_sig.f > 0 ? g_sig.f : g_rec ? g_cnt[c] : 0, f = 0, u = 0, v2 = 0;
-    double slow = wideok ? dc_lobe(&w) : 0, cnt = g_rec ? g_cnt[c] : 0;
-    if (wideok && (k = spm_fundamental(&w, hint, &pk))) {
+    if (g_sig.ch != c || sig_old()) g_sig.f = 0;
+    double f = 0, u = 0, v2 = 0, slow = wideok ? dc_lobe(&w) : 0, cnt = g_rec ? g_cnt[c] : 0;
+    if (wideok && cnt > 0 && (v2 = above_rate(&w, cnt)) > 0) { f = cnt; u = 1; k = 1; }
+    else if (wideok && (k = spm_fundamental(&w, g_sig.f, cnt, &pk))) {
         f = pk.f; v2 = pk.p; u = 0.1 * w.df;
         /* a counter that says less than this spectrum can show is right: what
          * was found there are harmonics of it */
@@ -1128,7 +1164,7 @@ static void signal_find(int c)
             double fl = spm_floor(&s, lo, s.fmax), d = 3 * u + 2 * s.df;
             if (!spm_extreme(&s, f - d, f + d, 1, &z) && z.p > 10 * fl) { f = z.f; v2 = z.p; u = 0.1 * s.df; k = k ? k : 1; }
         } else if (!(f > 0)) {
-            int kz = spm_fundamental(&s, hint, &z), h;
+            int kz = spm_fundamental(&s, g_sig.f, cnt, &z), h;
             if (kz) {
                 double last = g_sig.f > 0 ? g_sig.f : cnt;
                 if (last > 0 && last < 0.9 * z.f && (h = near_multiple(z.f, last, s.df))) { f = z.f / h; u = 0.1 * s.df / h; v2 = g_sig.v2; }
@@ -1141,11 +1177,20 @@ static void signal_find(int c)
     if (g_sig.ch != c) g_sig.top = 0;
     if (wideok) g_sig.top = fmax(0.9 * g_sig.top, spm_extreme(&w, dc_lobe(&w), w.fmax, 1, &pk) ? 0 : pk.p);
     if (!(f > 0)) return;                                /* the last one stays for a few seconds */
+    /* one record alone does not make it another signal while the one there
+     * was is still to be seen: the next has to say the same */
+    static double said;
+    if (g_sig.f > 0 && fabs(f / g_sig.f - 1) > 0.02 && !(said > 0 && fabs(f / said - 1) < 0.02) && wideok && still_there(&w, g_sig.f, cnt)) {
+        said = f;
+        g_sig.us = t; g_sig.at = g_spectra;
+        return;
+    }
+    said = 0;
     if (!(v2 > 0) && g_sig.f > 0 && fabs(g_sig.f / f - 1) < 0.01) v2 = g_sig.v2;
-    g_sig.ch = c; g_sig.f = f; g_sig.u = u; g_sig.v2 = v2; g_sig.us = t; g_sig.hits = k;
+    g_sig.ch = c; g_sig.f = f; g_sig.u = u; g_sig.v2 = v2; g_sig.us = t; g_sig.at = g_spectra; g_sig.hits = k;
 }
 
-static double signal_f(int c) { return g_sig.f > 0 && g_sig.ch == c && now_us() - g_sig.us < 5000000 ? g_sig.f : 0; }
+static double signal_f(int c) { return g_sig.f > 0 && g_sig.ch == c && !sig_old() ? g_sig.f : 0; }
 
 /* the harmonics in view, for the graph: found where the fundamental says they
  * are, each with a peak of its own */

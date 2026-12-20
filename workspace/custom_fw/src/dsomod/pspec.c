@@ -305,7 +305,7 @@ HIDDEN void pspec_frame(void *plot, int again)
     static uint32_t in_frame;                           /* img_seq of the picture in the frame */
     static const void *in_pix;
     static int in_ok;                                   /* it is still there: nothing else was drawn since */
-    int kept = in_ok && !again && pcover(plot) == COVER_ALL;
+    int kept = in_ok && !again && pcover(plot) == COVER_ALL && !pcover_spoilt(plot);
     in_ok = 0;
     if (!plot || !phook_in_phoenix()) return;
     int64_t now = now_us();

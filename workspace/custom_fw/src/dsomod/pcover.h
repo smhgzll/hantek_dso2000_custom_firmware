@@ -13,4 +13,6 @@ void pcover_start(void) HIDDEN;
 int  pcover_frame(const void *plot) HIDDEN;   /* once a frame, before anything is drawn */
 int  pcover_hidden(void) HIDDEN;               /* the last answer, for other threads */
 int  pcover(const void *plot) HIDDEN;         /* the same answer, for the hooks after it */
+void pcover_spoil(const void *plot) HIDDEN;   /* phoenix writes into this covered frame all the same */
+int  pcover_spoilt(const void *plot) HIDDEN;
 #endif

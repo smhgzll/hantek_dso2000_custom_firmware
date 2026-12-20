@@ -54,6 +54,7 @@ int pmeas_has_two(void) HIDDEN;                         /* pmeas.c: M_TWO jumps 
 
 static const void *g_plot;              /* the frame being drawn */
 static int g_now;
+static int g_spoilt;
 static volatile int g_hidden;           /* the main plot's last answer, for the other thread */
 static volatile uint32_t g_hid_ms;      /* when it was last covered */
 
@@ -66,10 +67,17 @@ static uint32_t now_ms(void)
 
 HIDDEN int pcover(const void *plot) { return plot && plot == g_plot ? g_now : COVER_NONE; }
 
+/* phoenix's FFT view (Math > FFT) writes its labels into the frame between the
+ * background and the traces (ptheme.c, anolis_wave_plot_grid): the picture
+ * that was in the frame has to be copied again */
+HIDDEN void pcover_spoil(const void *plot) { if (plot == g_plot) g_spoilt = 1; }
+HIDDEN int pcover_spoilt(const void *plot) { return plot == g_plot && g_spoilt; }
+
 HIDDEN int pcover_frame(const void *plot)
 {
     g_plot = plot;
     g_now = COVER_NONE;
+    g_spoilt = 0;
     if (!plot || !phook_in_phoenix() || !povl_main(plot)) return g_now;
     g_now = pspec_covers(plot) ? COVER_ALL : povl_whole() ? COVER_GRAPH : COVER_NONE;
     if (g_now) g_hid_ms = now_ms();
