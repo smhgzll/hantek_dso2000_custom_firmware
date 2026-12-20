@@ -178,7 +178,7 @@ A 100 nF capacitor with ordinary leads, as an example:
    gaps, so the shape is there early. At the end `DONE` appears at the top. The curve of |Z| (yellow in the stock theme, left scale) falls with the frequency, as a capacitor's does, turns at the bottom and rises
    again. The other one (Phase, right scale) goes from −90° to +90° there.
 4. The lowest point is the resonance of the capacitor with its own leads. The card at the lower left lists it:
-   `Series 1.45 MHz 80.0 mΩ Q 1.4`. Above this frequency the capacitor is a coil.
+   `Series 1.452 MHz 85.3 mΩ Q 14`. Above this frequency the capacitor is a coil.
 5. Turn **V0** to move the cursor, from point to point. Turned quickly it goes three points a step. **Push V0** to jump to the next resonance.
 6. Press **Zoom In** to measure a third of the range around the cursor again, with the same number of points. **Zoom Out** goes back.
 7. **MENU** closes it. The scope is as it was before.
@@ -198,9 +198,12 @@ A 100 nF capacitor with ordinary leads, as an example:
 
 * **Resonances** (up to three) are marked with dashed lines and listed with their frequency, the impedance there and the quality Q. `Series`: |Z| has a minimum. `Parallel`:
   |Z| has a maximum.
-* A part of a curve that is **faint** is smaller than the error of the whole. The ESR of a capacitor at low frequencies is one: 80 mΩ beside 16 kΩ.
-* A **gap** in a curve means that the error is above 100 % there. With the cursor on it the card says `At the cursor only a hint`. Typical at
-  the very small end. [Short](#open-and-short), or a smaller resistor, helps.
+* A part of a curve is **faint** for one of two reasons:
+  * The leads may have made it. Without [Open and Short](#open-and-short) the meter does not know what the leads do, and at the small end they count for as much as
+    the part. The curve is right there, but it is the curve of the part with its leads. With the cursor on it the card says `At the cursor: the part with its leads`.
+  * It is smaller than the error of the whole. The ESR of a capacitor at low frequencies is one: 80 mΩ beside 16 kΩ.
+* A **gap** in a curve means noise: the reading itself is only a hint (`At the cursor only a hint`), and where there is no signal at all the boxes show `—`.
+  A higher Level or a smaller resistor helps.
 
 A **crystal**: set From and To so that its frequency is inside, then zoom in two or three times on the place where the curve has a kink. The
 two resonances are close together (`Series` first, `Parallel` just above it). The closer the points, the longer the meter waits at each,
@@ -259,7 +262,7 @@ The wiring is the one for `To GND`, always with **1 kΩ**:
 
 1. Build the circuit, without a part.
 2. Press **Utility**, **Apps**, **Part Tester**. It says `Nothing connected`.
-3. Put a part between the two leads. Do not put in charged capacitors. After one to six seconds its name, its symbol and its values are there.
+3. Put a part between the two leads. Do not put in charged capacitors. After one to eight seconds its name, its symbol and its values are there.
 4. Take it out and put in the next one. There is nothing to press: the tester notices the change by itself (`Something changed: looking…`).
 
 | It says | What you see | Good to know |
@@ -518,6 +521,7 @@ What it cannot do:
 | As small as the leads: do Calibrate > Short (page 3), then measure again | The signal is good enough, but nobody knows how much of it is the leads. Typical for coils below 1 µH, at 1 MHz with Level 7 Vpp |
 | CH2 has more than this sine: another signal, or a diode or the like (Part Tester) | What comes back at CH2 is not the generator's sine alone. A diode or transistor: use the Part Tester. Else CH2 sees another signal: check its clip and the ground |
 | Measuring 100 Hz to 10 MHz: 12 of 49 | Impedance: how far it is |
+| The faint part has the leads in it: Calibrate > Open and Short take them out | Impedance: finished. The faint part shows the part together with its leads ([Reading it](#reading-it)) |
 | Done. Calibrate > Open and Short take the leads out of the curve | Impedance: finished. The two steps matter at the ends of the scale |
 | No resonance in this range | Impedance: V0 was pushed, but there is nothing to jump to |
 | Zoom: this is as close as it goes; Zoom: this is the whole range. From and To set it | Impedance: the two ends of the zoom |
@@ -549,7 +553,7 @@ resistor is at Gen Out and the part at ground. `At CH1`: the part is at Gen Out 
 | From | File | What is in it |
 |---|---|---|
 | LCR meter, voltmeter | `dsomod_meter.csv` | one more line at each press: time, what was set, the value and everything on the screen |
-| Impedance | `dsomod_impedance_001.csv`, `_002` … | one line per frequency: the size of Z, phase, R, X, C or L, estimated error |
+| Impedance | `dsomod_impedance_001.csv`, `_002` … | one line per frequency: the size of Z, phase, R, X, C or L, the estimated error, and the error of the part with its leads |
 | Part tester | `dsomod_part_001.csv`, `_002` … | the result, then the curve: volts and amperes |
 
 From SSH or the USB console:
@@ -644,7 +648,7 @@ CSV line in a process of their own, so the screen goes on.
 
 ## How it was tested
 
-* **On a PC** (`make test-meter`): the arithmetic, 504 checks on made-up circuits, with noise, 8 bits and channels that differ; the calibration
+* **On a PC** (`make test-meter`): the arithmetic, 510 checks on made-up circuits, with noise, 8 bits and channels that differ; the calibration
   file, whole and damaged; the part tester, 4291 checks on made-up curves of every kind of part it knows; every screen in every theme as a picture.
 * **In the emulator**, phoenix 20250418. QEMU's FPGA model got two properties ([emulator.md](emulator.md)): `lcr` puts the circuit above, with any
   R, L and C and with cables, between the generator and the channels, and `chan-err` gives each channel its own gain error at each V/div, an offset, a
@@ -658,7 +662,7 @@ CSV line in a process of their own, so the screen goes on.
 * Wrong wiring: another signal on the inputs, and an Open that reads as with swapped channels.
 * **Impedance, in the emulator:** a capacitor, a coil, a resonant circuit and a crystal, each against what was set; zoom, cursor, all four views, Repeat, RUN/STOP, saving.
 * **Part tester, in the emulator:** 1, 2.2, 4.7 and 10 Ω, 4.7 and 47 kΩ, 22 pF, 10 and 100 nF, 1 and 470 µF, 1 and 100 µH, 10 mH, a short, nothing, two LEDs, a silicon and a Schottky diode, zeners of 2.7 and 5.1 V,
-  crossed diodes, another signal on CH2: all named right in 1 to 6 s (the 5.1 V zener as a silicon diode, with the note about it). Transistors: NPN (gain 201 of 200, the other way round 305 of 300),
+  crossed diodes, another signal on CH2: all named right in 1 to 8 s (the 5.1 V zener as a silicon diode, with the note about it). Transistors: NPN (gain 201 of 200, the other way round 305 of 300),
   PNP (157 of 150), an NPN with a diode inside (29 of 30), an N and a P channel MOSFET (2.13 V of 2.1, −2.44 V of −2.4), without the 100 kΩ, and with nothing connected.
 * Both with 1X and 10X probes, with Display → Refresh on Stock and with the longest memory depth; closed and opened again at once, six times.
 * 10X probes: their own calibration, and the 1X one back after the change.

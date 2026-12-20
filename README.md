@@ -119,7 +119,7 @@ draws the part's impedance from 20 Hz to 10 MHz.
 
 ### Part tester
 
-**Utility → Apps → Part Tester** (D models). Put a part between the two leads; after one to six seconds its name, symbol and values are on the screen, beside its
+**Utility → Apps → Part Tester** (D models). Put a part between the two leads; after one to eight seconds its name, symbol and values are on the screen, beside its
 voltage-current curve. Nothing to press, also not for the next part.
 
 * **Two leads:** resistor, capacitor (with ESR), coil, silicon and Schottky diode, LED (with a guess at the colour), zener up to about 3 V, crossed diodes, short, nothing.
@@ -1098,7 +1098,7 @@ Gen Out ──┬──[ 1 kΩ ]──┬── lead   (part comes here)   lead 
 3. It starts by itself. The line at the lower right counts: `Measuring 100 Hz to 1 MHz: 12 of 49`. After about a minute the top says `DONE`.
 4. For another range press **From** or **To**, turn **V0** to the frequency, and wait a moment: the list closes and it starts again. From 20 Hz to 10 MHz is possible.
 5. Turn **V0**: the cursor moves along the curve, and the six small boxes show the values there. Push **V0**: it jumps to the next resonance.
-   The resonances are listed at the lower left, for example `Series 1.45 MHz 80.0 mΩ Q 1.4`.
+   The resonances are listed at the lower left, for example `Series 1.452 MHz 85.3 mΩ Q 14`.
 6. **Zoom In** measures the part around the cursor again, more closely. **Zoom Out** goes back. The time base knob does the same; a push of it brings back the whole range.
 7. **Show** changes what is drawn, without measuring again: `Z, Phase`, `R, X`, `C, ESR` for capacitors, `L, R` for coils.
 8. **SAVE** writes `dsomod_impedance_001.csv` to the USB stick. **MENU** closes the graph, and the scope is as it was before.
@@ -1111,7 +1111,8 @@ Gen Out ──┬──[ 1 kΩ ]──┬── lead   (part comes here)   lead 
 | `Not calibrated (Probes 10X): Calibrate on page 4` | Do Channels, [step 3 of the calibration](#calibrate-once-about-five-minutes) |
 | `CH2 has more than the generator's sine: another signal, or a diode or the like` | Not a capacitor, coil or resistor, or CH2's clip is off. Try the Part Tester |
 | `No resonance in this range` | You pushed V0 and there is none. Not an error |
-| A part of a curve is faint, or missing | The value there is smaller than the error, or only a hint |
+| `The faint part has the leads in it: Calibrate > Open and Short take them out` | It is finished. Where the curve is faint it shows the part together with its leads |
+| A part of a curve is faint, or missing | Faint: the leads are in it, or the value is smaller than the error. Missing: only noise there. Try a higher **Level** or a smaller resistor |
 
 #### Part tester: parts with two leads
 
@@ -1162,7 +1163,7 @@ Everything else, with how it works and what it cannot tell: [METER.md](docs/METE
    (the smallest distance that can be told apart) and how long reading took.
 4. The view stays on your signal. To look at another place, turn the **horizontal position knob**: from then on the analyzer keeps the place you have chosen. **Auto** gives it back to the signal.
 5. **Harmonics** (page 2) sets what is written over the peaks: `Off`, `Numbers` (H1, H2, H3 …) or `Full` (with frequency and level). A number in brackets, `(H13)`, is a harmonic above half
-   the sample rate. It is not really at that frequency.
+   the sample rate. It is not really at that frequency. `(H2/3)` means that two of them lie on each other there.
 6. **Zoom** (page 3) set to `Screen` gives the old behaviour back: quick, but no finer when you zoom in. `Detail` is the normal setting.
 
 If zooming shows nothing new: the signal has nothing more to show at that place, **RBW** (page 1) is not on `Auto`, or **Zoom** is on `Screen`.

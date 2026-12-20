@@ -151,13 +151,21 @@ harmonic missing in between. The best one is the signal. So a 3rd harmonic that 
 the fundamental below it, which explains that peak and all the others. A peak counts as a multiple when it is within a tolerance that follows from the bin width
 and from how exactly f is known, never more than 0.15 f.
 
-The frequency of the last spectrum, or at first the FPGA's own counter, gets a few points ahead: a tie does not make the display jump. A
-signal too slow for the spectrum on the screen (1 kHz with 150 MHz in view) is taken from the counter.
+**What the sampling folds belongs to it.** A 10 MHz square wave at 25 MSa/s has its 3rd harmonic, 30 MHz, at 5 MHz on the screen. Seen on its own that looks like a
+5 MHz signal with a 2nd harmonic. So a peak off the multiples still counts for a candidate when one of the candidate's harmonics up to the 100th (and up to four times the scope's bandwidth)
+folds to that place, and when it is weaker than the candidate's own peaks. The places all of them can fold to are counted: when they cover a quarter of the range a hit may be
+chance and counts less, from three eighths on it counts against the candidate. Where the sample rate and the frequency have a common measure there are few places, however many harmonics.
+
+**Two frequencies from elsewhere** get points ahead: the last spectrum's, so that a tie does not make the display jump, and the one of the FPGA's own counter, which gets more. The counter needs no samples, so it
+also decides at low sample rates, where two signals can give the very same samples. A signal above half the sample rate is named by the counter when the highest peak
+is at the place it folds to. A signal too slow for the spectrum on the screen (1 kHz with 150 MHz in view) is taken from the counter too.
+
+**One record is not enough for a change.** When a record says another frequency and the old one is still there, the next record has to say the same.
 
 **Counting** (`spm_multiples()`). From H1 upwards; each harmonic found makes the frequency more exact (least squares), so that H40 is still looked for at the right place.
 
 **Folded harmonics** (`spm_aliases()`). Harmonics above half the sample rate come back at a lower frequency. Those places are computed and marked with the number in
-brackets, `(H13)`, and `alias` in the table.
+brackets, `(H13)`, and `alias` in the table. Two that fold to the same place share a label: `(H2/3)` with `20 MHz / 30 MHz`.
 
 **Labels** (`HARM`): `off`, `numbers`, `info`. With `info` every peak has its number, frequency and level above it if there is room; if not, the peaks
 have numbers and a list at the top right has the values. Neither goes under phoenix's open menu: `pla.c` sees how much of the plot the menu covers (`vis_w`).

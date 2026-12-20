@@ -16,7 +16,7 @@
 
 ### Changed
 
-* **The spectrum follows the signal and not its 2nd harmonic**, also when a harmonic is higher than the signal.
+* **The spectrum follows the signal and not its 2nd harmonic**, also when a harmonic is higher than the signal, and when the sampling has folded harmonics to a place below the signal.
 * **Harmonics are counted in order from H1**, each with frequency and level over its peak, or in a list where there is no room. Harmonics that the sampling has folded down have their number in brackets.
 * **MEASURE** in the meters now goes round all four: LCR Meter, Impedance, Part Tester, Voltmeter.
 * The LCR meter says so when CH2 carries more than the generator's sine (a diode, or another signal).
@@ -25,10 +25,12 @@
 
 * **All voltages ten times off, or `No samples from the scope`, after a late answer.** The meters, the Bode plot, the curve tracer and `dsomod cal check` and `resp` ask for the Probe setting when they start. No answer in time was taken for 1X. Now
   they ask up to four times, before they change anything, and stop with a message if there is none.
+* **phoenix's dB grid over the spectrum screen.** With Math → FFT on, phoenix drew its own grid and labels over the analyzer's picture, and they stayed there.
 
 ### Tested
 
-* On a PC: the 23 test groups. `make test-meter` has 504 checks of the arithmetic, 4291 of the part tester, and 53 screens in each of the ten themes.
+* On a PC: the 23 test groups. `make test-meter` has 510 checks of the arithmetic, 4291 of the part tester, and 53 screens in each of the ten themes.
+  `make test-spectrum` looks for the fundamental of square waves, sawtooths and pulses with folded harmonics at seven sample rates: 327 of 327 found.
 * In the emulator (2026-12-19 and 20): [the list in METER.md](docs/METER.md#how-it-was-tested). With 1X and with 10X probes, and with Display → Refresh on Stock and 4M points too. All settings of the scope equal before and after.
 * The package over the published 0.13.0 in the emulator: the user's settings and calibration files are the same to the byte. After it every item of dsomod in the scope's menus was pressed.
 * **Not on a real scope yet.**
