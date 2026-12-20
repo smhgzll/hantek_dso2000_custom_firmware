@@ -176,6 +176,7 @@ Step by step: [the mouse](#the-mouse-step-by-step).
 
 * **A USB stick is seen again after a dsomod screen.** After the dsomod menu, the logic analyzer, the Terminal or a change of theme the scope did not notice a stick that was plugged in then: no stick sign at the bottom
   right, and **Update** and **Save to USB** did nothing until the scope was switched off and on. Older versions still have this: **switch the scope off and on, with the stick plugged in, before you install an update on them.**
+* **A USB keyboard or mouse can be pulled out at any time.** With the dsomod menu or the logic analyzer open, the screen stood still after that until the next key, and the scope was slower.
 * **One step of the wheel is one line.** In a list of the scope that was open, a knob step from the web page or from a USB keyboard or mouse went two lines, and the Down key went up.
 * **The box with the trigger's delay goes away again.** It stayed on the screen when the delay had been changed by SCPI or by one of dsomod's screens.
 * **A late answer is no longer taken for a 1X probe.** The LCR meter, the voltmeter, the Bode plot, the curve tracer and the calibration checks ask the scope for its Probe setting when they start. Without an

@@ -13,6 +13,7 @@
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <linux/fb.h>
+#include <linux/input.h>
 
 #define FW 800
 #define FH 480
@@ -174,6 +175,36 @@ static void pixels(void)
     close(fd);
 }
 
+/* input.c: a device that is pulled out (here a pipe without its writer) is
+ * told by poll() at once and for ever; the wait must end all the same, and the
+ * other devices' keys must come */
+int conf_codes(const conf_t *c, const char *key, const char *def, int *out, int max) { (void)c; (void)key; (void)def; (void)out; (void)max; return 0; }
+
+static void pulled_out(void)
+{
+    input_t in;
+    int p[3][2], t, c, v;
+    memset(&in, 0, sizeof in);
+    for (int i = 0; i < 3; i++) {
+        if (pipe(p[i])) { ok(0, "pipe"); return; }
+        fcntl(p[i][0], F_SETFL, O_NONBLOCK);
+        in.fds[in.n] = p[i][0]; in.panel[in.n++] = i == 1;
+    }
+    struct input_event e = { .type = EV_KEY, .code = 30, .value = 1 };
+    alarm(20);                                   /* (without the cure it never comes back) */
+    ok(write(p[0][1], &e, sizeof e) == (ssize_t)sizeof e, "a key");
+    close(p[0][1]);
+    ok(input_raw(&in, 50, &t, &c, &v) && c == 30, "the last key of a keyboard that is pulled out");
+    ok(!input_raw(&in, 50, &t, &c, &v) && in.n == 2, "then it is gone, and a wait ends");
+    ok(!input_raw(&in, 0, &t, &c, &v), "also one that only looks");
+    e.code = 31;
+    ok(write(p[1][1], &e, sizeof e) == (ssize_t)sizeof e, "a key");
+    ok(input_raw(&in, 50, &t, &c, &v) && c == 31 && in.last_panel, "the front panel is still known as the front panel");
+    close(p[1][1]); close(p[2][1]);
+    ok(!input_raw(&in, 50, &t, &c, &v) && !in.n && !input_raw(&in, 50, &t, &c, &v), "all of them gone");
+    alarm(0);
+}
+
 int main(void)
 {
     mkdir(PTR_DIR, 0755);
@@ -280,6 +311,7 @@ int main(void)
     ptrd_button(PTR_LEFT, 1);
     ptrd_mice(0);
     ok(!strcmp(said, "multi.push+ multi.push- ") && !P->on, "the mouse pulled out with a button down: the key goes up, no pointer");
+    pulled_out();
     printf(bad ? "%d FAILED\n" : "all passed\n", bad);
     return bad != 0;
 }

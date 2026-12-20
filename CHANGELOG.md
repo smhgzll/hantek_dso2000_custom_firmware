@@ -36,6 +36,8 @@
   they ask up to four times, before they change anything, and stop with a message if there is none.
 * **The scope no longer noticed a USB stick** once dsomod had restarted phoenix: after the dsomod menu, the logic analyzer, the Terminal, another theme, or a restart by the watchdog. No stick sign, and
   Utility → Update and phoenix's Save to USB did nothing until the next power-on. Every version before this one has it ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#phoenixs-message-bus-hwc)).
+* **dsomod's screens stood still after a USB keyboard or mouse was pulled out** while one of them was open: a capture of the logic analyzer stayed at 0 %, until the next key or mouse click. On the normal screen
+  dsomod's watcher used all the free time of the processor until the next key. Every version before this one has it. Now a device that is gone is dropped; `make test-mouse` tries it.
 * **A knob step went two lines in an open list** when it came from the web page or from a USB keyboard or mouse
   ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#lost-keys-and-the-settings-save-pkeyc)).
 * **phoenix's box with the delay** stayed on the screen when SCPI, or a meter that puts the settings back, had changed the delay. Now it goes after 8 s.

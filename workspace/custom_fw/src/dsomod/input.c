@@ -132,14 +132,23 @@ int input_is_knob(const input_t *in, int code)
     return in->last_panel && code >= PANEL_KNOB_FIRST && code <= PANEL_KNOB_LAST;
 }
 
+/* A device that was pulled out: poll() says so at once and for ever, so with
+ * its descriptor in the list no wait would ever end. */
+static void drop_dev(input_t *in, int i)
+{
+    close(in->fds[i]);
+    in->n--;
+    for (; i < in->n; i++) { in->fds[i] = in->fds[i + 1]; in->panel[i] = in->panel[i + 1]; }
+}
+
 /* raw event: returns 1 and fills type/code/value, 0 on timeout */
 int input_raw(input_t *in, int timeout_ms, int *type, int *code, int *value)
 {
     struct pollfd pf[17];
-    for (int i = 0; i < in->n; i++) { pf[i].fd = in->fds[i]; pf[i].events = POLLIN; }
     for (;;) {
         if (read_mouse(in)) { *type = IN_PTR; *code = in->hit; *value = in->ptype; return 1; }
         int n = in->n;
+        for (int i = 0; i < n; i++) { pf[i].fd = in->fds[i]; pf[i].events = POLLIN; }
         if (in->mouse && in->mouse->fd > 0) { pf[n].fd = in->mouse->fd; pf[n++].events = POLLIN; }
         for (int i = 0; i < in->n; i++) {
             struct input_event ev;
@@ -151,6 +160,8 @@ int input_raw(input_t *in, int timeout_ms, int *type, int *code, int *value)
             }
         }
         if (poll(pf, (nfds_t)n, timeout_ms) <= 0) return 0;
+        for (int i = in->n - 1; i >= 0; i--)
+            if (pf[i].revents & (POLLERR | POLLHUP | POLLNVAL)) drop_dev(in, i);
         timeout_ms = 0;          /* data is ready: loop once more to read it */
     }
 }

@@ -615,7 +615,9 @@ file and the address, when phoenix is stopped and again before it is started: a 
 To check on a scope: `wc -c /tmp/dbus_session_bus_address` says 80 some seconds after a restart of phoenix; 1 is the fault.
 Whoever starts phoenix in another way must leave the bus alone too. The packages that write the kernel or restore a
 backup do it when they fail and bring the screen back without a reboot (`do_update_kernel.sh`, `do_update_kernel_stock.sh`,
-`do_update_restore.sh`).
+`do_update_restore.sh`). The kernel packages published up to 0.14.0 are those of 2026-12-13 and still start the bus there.
+Update works all the same: the stick is in the port when phoenix starts, and phoenix goes on taking it for plugged in, also after it has been to the PC
+and back (tried in the emulator, with the address emptied by hand).
 
 ## Check list and boot report
 

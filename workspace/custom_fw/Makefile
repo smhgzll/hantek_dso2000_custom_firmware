@@ -169,7 +169,7 @@ test-keys:
 # the mouse pointer (docs/USB_INPUT.md): pixels, clicks, keys, on a framebuffer that is a file
 test-mouse:
 	mkdir -p build/test-mouse
-	cc -O2 -Wall -Wextra -DPTR_DIR='"$(CURDIR)/build/test-mouse"' -DPTR_FB='"$(CURDIR)/build/test-mouse/fb"' -Isrc/dsomod -o build/test-mouse/mouse_test tests/mouse/mouse_test.c src/dsomod/mouse.c
+	cc -O2 -Wall -Wextra -DPTR_DIR='"$(CURDIR)/build/test-mouse"' -DPTR_FB='"$(CURDIR)/build/test-mouse/fb"' -Isrc/dsomod -o build/test-mouse/mouse_test tests/mouse/mouse_test.c src/dsomod/mouse.c src/dsomod/input.c
 	build/test-mouse/mouse_test
 
 # the Terminal (docs/TERMINAL.md): the engine, the keyboard layouts, a real shell and

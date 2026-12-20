@@ -1276,7 +1276,7 @@ int cmd_watch(int argc, char **argv)
 
     for (;;) {
         input_t in; int ndev = count_event_devs();
-        int have_in = !input_open(&in, &cf);
+        int have_in = !input_open(&in, &cf), opened = in.n;
         long down = 0, last_usb = 0, last_scan = now_ms();
         int launch = 0;
         while (!launch) {
@@ -1284,9 +1284,10 @@ int cmd_watch(int argc, char **argv)
             if (hot && now_ms() - last_scan > 2000) {
                 last_scan = now_ms();
                 int nd = count_event_devs();
-                if (nd != ndev) {           /* devices appeared / went away */
+                if (nd != ndev || in.n != opened) {     /* devices appeared / went away (or one for another: input_raw()) */
                     if (have_in) input_close(&in);
                     have_in = !input_open(&in, &cf);
+                    opened = in.n;
                     ndev = nd; down = 0;
                     klog("watcher: %d input device(s)", have_in ? in.n : 0);
                 }
