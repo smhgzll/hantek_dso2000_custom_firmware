@@ -266,16 +266,27 @@ static void test_choose(void)
     for (int i = 0; i < 8192; i++) g_p[i] = 1e-3f;
     #define PUT(f, a) g_p[(int)((f) / df)] = (float)(a)
     PUT(103.6e6, 1); PUT(99.0e6, 1); PUT(88.2e6, 1);
-    int rc = sdr_choose(g_p, 8192, df, 103.6e6, 200e3, SDR_FM, SDR_AUTO, 1e-6, &r);
+    int rc = sdr_choose(g_p, 8192, df, 103.6e6, 200e3, SDR_FM, SDR_AUTO, 1e-6, 0, &r);
     check(rc == 0 && r.fold > 10 && r.t > 0.05, "FM: %d points at %g s/div = %.1f MSa/s, %.2f s, %.0f dB over what falls onto it", r.depth, r.tdiv, r.fs / 1e6, r.t, r.fold);
     double auto_t = r.t;
-    sdr_choose(g_p, 8192, df, 103.6e6, 200e3, SDR_FM, SDR_LONG, 1e-6, &r);
+    sdr_choose(g_p, 8192, df, 103.6e6, 200e3, SDR_FM, SDR_LONG, 1e-6, 0, &r);
     check(r.t >= auto_t, "FM: Long gives %.2f s at %.1f MSa/s, %.0f dB", r.t, r.fs / 1e6, r.fold);
-    sdr_choose(g_p, 8192, df, 103.6e6, 200e3, SDR_FM, SDR_CLEAN, 1e-6, &r);
+    sdr_choose(g_p, 8192, df, 103.6e6, 200e3, SDR_FM, SDR_CLEAN, 1e-6, 0, &r);
     check(r.t <= auto_t, "FM: Clean gives %.2f s at %.1f MSa/s, %.0f dB", r.t, r.fs / 1e6, r.fold);
     PUT(103.6e6 - 50e6, 10);                             /* a strong one that folds onto it at 50 and at 25 MSa/s */
-    sdr_choose(g_p, 8192, df, 103.6e6, 200e3, SDR_FM, SDR_AUTO, 1e-6, &r);
+    sdr_choose(g_p, 8192, df, 103.6e6, 200e3, SDR_FM, SDR_AUTO, 1e-6, 0, &r);
     check(r.fold > 10 && fabs(fmod(50e6, r.fs)) > 1, "FM with one that folds at 50 MSa/s: takes %.1f MSa/s, %.0f dB", r.fs / 1e6, r.fold);
+    /* a band with a station every 200 kHz: 100.4 MHz has its mirror, 99.6 MHz, on it at 10, 25 and 50 MSa/s */
+    memset(g_p, 0, sizeof g_p);
+    for (int i = 0; i < 8192; i++) g_p[i] = 1e-3f;
+    for (double f = 87.6e6; f < 108e6; f += 200e3) PUT(f, 0.3 + 0.7 * fabs(sin(f / 1e6 * 2.3)));
+    PUT(99.6e6, 0.8); PUT(100.4e6, 1);
+    sdr_choose(g_p, 8192, df, 100.4e6, 200e3, SDR_FM, SDR_AUTO, 0.6e-6, 0, &r);
+    double fold0 = r.fold, t0 = r.t;
+    rc = sdr_choose(g_p, 8192, df, 100.4e6, 200e3, SDR_FM, SDR_AUTO, 0.6e-6, 1, &r);
+    check(!rc && (r.fold > fold0 || r.t > 2 * t0), "100.4 MHz in a full band: %.2f s, %.0f dB with phoenix's rates, %.2f s, %.0f dB at 250 / %d MSa/s", t0, fold0, r.t, r.fold, r.div);
+    memset(g_p, 0, sizeof g_p);
+    PUT(103.6e6, 1); PUT(99.0e6, 1); PUT(88.2e6, 1); PUT(53.6e6, 10);
     spd_rec_t q;
     double base;
     int mirror = 0, got = sdr_look(g_p, 8192, df, 145.45e6, 145.55e6, 4.5e-3, &q, &base, &mirror);

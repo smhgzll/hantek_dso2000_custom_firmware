@@ -8,10 +8,10 @@ there, who is on it and what is being said at the moment; it is not for listenin
 
 Status (version 0.15.0):
 
-* All modes, all bands, RDS, the web page and the keys have run **in the emulator**, with made-up stations at the input, and the arithmetic [on a PC](#how-it-was-tested).
+* All modes, RDS, the web page and the keys have run **in the emulator**, with made-up stations at the input, and the arithmetic [on a PC](#how-it-was-tested).
 * The arithmetic has also worked on **recordings of a real DSO2D15** with a wire at CH1: five FM stations gave clear speech and music, two of them a station name or parts of it. The recordings were turned into sound on a PC,
   before the app existed.
-* **The app itself has not run on a real scope yet.** How long a piece takes there is calculated from the spectrum analyzer's reading speed, not measured.
+* **It runs on a real DSO2D15** (2026-12-20, about a metre of wire in CH1, over WiFi): FM radio with the stations' names by RDS, and the sound on the web page. [What was measured](#how-it-was-tested).
 
 ## What it can receive
 
@@ -163,19 +163,31 @@ If a station sounds noisy although it is strong: Pieces → **Clean**. If FM rad
 ### Why there are gaps
 
 A radio has a tuner in front of its converter that takes one station out and brings it down to a low frequency. The scope has none: its converter gets the whole range at once. To keep the stations of the FM band apart it has to run at
-10 million samples a second at least ([why](#which-rate)), and the processor reads about one million a second out of the FPGA's memory. So the receiver works like the normal screen: the FPGA fills its memory, up to 8 million samples, then they are read, then the next ones are taken.
-8 million samples at 10 MSa/s are 0.8 s of sound and about 8 s of reading, 4 million at 25 MSa/s 0.16 s and 4 s.
+10 million samples a second at least ([why](#which-rate)). Getting them out of the FPGA's memory is slower than that, so the receiver works like the normal screen: the FPGA fills its memory, up to 8 million samples, then they are read, then the next ones are taken. What is on the air meanwhile is not recorded anywhere.
 
-Those times are for the kernel's way of reading, measured on a real scope. dsomod now has a [faster one](SPECTRUM_ARCHITECTURE.md#faster-records) that should make the gaps shorter; how much is not measured yet. It compares
-what it reads with the old way and goes back to that by itself if they differ.
+| On the way | Million samples a second |
+|---|---|
+| Into the FPGA's memory | up to 250 |
+| Needed for an FM station | 10 to 30 |
+| The wire between the FPGA and the processor at its best: one line, 50 MHz | 6.25 |
+| What the processor gets over it | about 3.3 |
+| With the station picked out of them on the way | about 1.8 |
+
+(The last two measured on a real DSO2D15.) The wire alone is too slow, so no program can close the gaps, and neither can one in the browser: the sound that is missing was never taken. Shortwave and medium wave need less, but there too the memory is either filled or read.
+
+On that scope a piece of 8 million samples came every 5.3 s: 0.8 s of sound with **Pieces → Long** at 10 MSa/s, 0.6 s at 13 MSa/s, 0.26 s at 31 MSa/s. With phoenix's way of reading and the first version of the arithmetic it was about 9 s, by calculation. What was gained: the memory is [read without the kernel's stops](SPECTRUM_ARCHITECTURE.md#faster-records),
+the mixer's table lies in the order it is used (16 KB read in strides did not fit the processor's cache), and the filters use the processor's multiply-and-add for halves of words ([`fir16.h`](../workspace/custom_fw/src/dsomod/fir16.h)).
 
 ### Which rate
 
 Nothing in front of the converter keeps other frequencies out. At 50 MSa/s a station at 103.6 MHz shows up at 3.6 MHz, which is useful: a low rate makes the piece long. But every other station at the same distance from a multiple of 50 MHz shows up there too, together
 with the noise of the whole input. A low rate means a long piece with more noise and the risk of a second station, a high rate a clean but short one.
 
-So the receiver looks at the whole range up to 500 MHz once ("INPUT"), and then calculates for each of the scope's settings what would fall onto the station. It takes the one with the most sound for the time that it costs, as long as the station stands far enough above the rest:
+So the receiver looks at the whole range up to 500 MHz once ("INPUT"), and then calculates for each rate what would fall onto the station. It takes the one with the most sound for the time that it costs, as long as the station stands far enough above the rest:
 14 dB for FM, 12 dB for narrow FM, 18 dB for AM and the side bands, 10 dB for CW. **Pieces → Long** asks for 7 dB less, **Clean** for 10 dB more. Below 15 MHz the scope's own 20 MHz filter is on, so that FM stations stay out of the shortwave.
+
+**Rates between the scope's own.** The scope offers 125, 50, 25 and 10 MSa/s. In a full FM band that is not enough: a station at 100.4 MHz has the one at 99.6 MHz on top of it at 50, 25 and 10 MSa/s, and only 125 MSa/s were left, for pieces of 0.03 s. The FPGA divides 250 MHz by any whole number, so the receiver writes its own number just before
+a capture starts (`pdeep_before()` in [`pdeep.c`](../workspace/custom_fw/src/dsomod/pdeep.c)). On the real scope that station came in at 250 / 8 = 31.25 MSa/s, 0.26 s a piece and every RDS block right, or with Long at 250 / 19 = 13.2 MSa/s, 0.6 s a piece with more noise. When the receiver closes, the scope's own number goes back in the same way.
 
 The spectrum on the screen uses a rate that folds nothing, where there is one. A long record has 250 MSa/s at most, which is not enough above about 122 MHz. There the picture is made from a folded record as well, at the rate where the least falls into it, and turned round again (`sdr_look()`).
 
@@ -208,7 +220,7 @@ Decoded are the name, the radio text, the kind of programme, the traffic signs a
 dsomod sdr on                       open it (off: close it)
 dsomod sdr status                   everything it knows, as JSON
 dsomod sdr do best                  the strongest station; next, prev, scan
-dsomod sdr set freq 102.6M          also: band fm, part 49m, mode am, bw 10k, step 9k, span 5M,
+dsomod sdr set freq 102.6M          also: band fm (air, lw, mw, sw, ham, ...), part 49m, mode am, bw 10k, step 9k, span 5M,
                                     listen off, pieces long, squelch 6, input ch2, range auto, deemph 75, save on
 ```
 
@@ -221,4 +233,6 @@ The job is a process of its own; phoenix goes on underneath. Before it changes a
 * **With recordings of a real scope** (2026-12-20), as said [at the top](#sdr-a-radio-receiver-in-the-scope).
 * **In the emulator** (2026-12-20), with [made-up stations at CH1](../workspace/custom_fw/emu/suniv/README.md): FM with name and text, AM on medium wave and at 121.5 MHz, narrow FM at 145.5 MHz, LSB at 7.1 MHz, USB at 14.2 MHz and CW at 14.02 MHz were found by the station search at their frequency and gave the right tones.
   Squelch, the knobs, the menu, the web page with Play and Fill the gaps, and closing with every setting as before. Save Sound on a stick, also with the stick pulled out in the middle. A mouse: a click into the spectrum tunes, a click on a key opens its list.
-* **Not tried yet:** a real scope, a real antenna with the app.
+* **On a real DSO2D15** (2026-12-20), CH1 at 1X with about a metre of wire, in a full FM band, with a station every 200 kHz: 19 to 22 FM stations in the list, at their frequencies; the name came after three to ten pieces; with the rate chosen by Auto nearly every RDS block was right (at three stations 40 of 41, 41 of 41 and 20 of 20).
+  The web page had each piece within 0.1 s. After closing, all 32 settings that were compared were as before. Air band: one carrier; what it was is not known. Medium wave: only the hum of switching power supplies, 100 times a second, which the list shows as stations. Nothing on shortwave, CB and long wave with that wire.
+* **Not tried yet:** a better antenna, speech on the air band, amateur stations, Save Sound on a real scope.

@@ -317,6 +317,9 @@ The functions and the call are compared with the known build first, as everywher
 For the [receiver](SDR.md#from-samples-to-sound) (since 0.15.0) a record can be up to 8 million samples long and leaves up to 524,288 pairs of 16 bits. Their shift grows while they come, when a pair would not fit,
 and those before it are shifted after it. While it reads, the job sees how far it is (`deep_at`).
 
+The receiver can also ask for a [sample rate of its own](SDR.md#which-rate) (`dreq.div`). `pdeep_before()` sees each transfer to the FPGA before it is sent. In front of the start of a capture (`0xa8 0x7f`) it writes the divider
+to the registers 0x02 and 0x03. When nobody asks any more, it writes phoenix's own number back in the same place. If a write fails, the records are dropped until one went well.
+
 A record is dropped when `pla.c` saw the next capture start while it was read. The same hook of `pla.c` that copies the plot tells the analyzer how many
 columns an open menu covers, so that labels stay beside it.
 

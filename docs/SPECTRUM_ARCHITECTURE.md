@@ -171,7 +171,8 @@ Reading takes just under 1 µs a sample in this table. It is the SPI driver of t
 
 ### Faster records
 
-Since 0.15.0 (`pbulk.c`, in `nograb.so`). **Not measured on a real scope yet**: there the table above still stands.
+Since 0.15.0 (`pbulk.c`, in `nograb.so`). The table above is from before it. On a real DSO2D15 (2026-12-20) a record of 7.4 million samples took 2.2 s on the wire at 50 MHz instead of 5.1 to 6.1 s (three readings), with the same data at all places that are compared. The whole reading, with the mixing and decimating, took 3.8 s instead of 6.5 to 7.7 s, while the receiver worked on the sound of
+the piece before. Longer bursts than 64 bytes made it no faster: now it is the processor that has no more time.
 
 The wire between the CPU and the FPGA runs at 50 MHz, which is 0.16 µs a byte. The kernel's driver needs about six times as long: it takes every byte out of the controller's 64-byte FIFO by itself and stops for an interrupt after 48. For
 long records dsomod does the same transfer by hand, in bursts of 64 bytes that are taken out of the FIFO four at a time, without interrupts. A burst is never longer than the FIFO, so nothing is lost when another program gets the CPU in the middle.
@@ -184,7 +185,7 @@ long records dsomod does the same transfer by hand, in bursts of 64 bytes that a
 
 Only the long records of the analyzer and the receiver are read like this. phoenix's own reading is as before.
 
-In the emulator a 4-million-point record was the same at all four places. Its speed says nothing about the real one, because the emulator's wire takes no time.
+The mixer became faster as well: its table of 16 KB was read in strides, and nearly every sample had to wait for the memory. `ddc_start()` lays it out in the order of use. On the scope's processor: 0.13 to 0.16 µs a sample before, 0.09 µs now, with the same numbers to the last bit.
 
 ## The scale fits the signal
 

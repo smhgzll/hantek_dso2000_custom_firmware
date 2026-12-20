@@ -548,7 +548,7 @@ All are written by `dso_acq_control` (`0xb61f8`) unless another function is name
 | W 0x01 | 0-7 | 1 = peak detection and 2 = a smoothing filter in the FPGA | inferred |
 | W 0x01 | 8-15 | three fields (bits 8-9, 10-12, 13-15) chosen from the ratio of the maximum rate to the rate (thresholds 2, 4, 8, 16), the channels on and R 0x0d bit 14 | code |
 | W 0x01 | 13-15 | 7 below ratio 2, then 0, 1, 2, 3 for ratios 2-4, 4-8, 8-16, 16 and more: the decimation stage | inferred |
-| W 0x02 | 32 bits | rate divider: 250 MHz ÷ rate, truncated (0 at 500 MSa/s and 1 GSa/s); the FPGA versions in all known packages get this form. Older versions (low byte up to 0x12) get 125 MHz ÷ rate − 1 | code |
+| W 0x02 | 32 bits | rate divider: 250 MHz ÷ rate, truncated (0 at 500 MSa/s and 1 GSa/s); the FPGA versions in all known packages get this form. Older versions (low byte up to 0x12) get 125 MHz ÷ rate − 1. Any whole number works, not only phoenix's 1-2-5 steps: 7, 8, 15, 19 and 21 gave FM stations at their frequency to 1 kHz ([SDR.md](SDR.md#which-rate)) | code; the whole numbers: real scope |
 | W 0x0d | 48 bits | pre-trigger time in cycles: (samples before the trigger + 16) × 125 MHz ÷ rate | code |
 | W 0x10 | 48 bits | post-trigger time in cycles: samples after the trigger × 125 MHz ÷ rate | code |
 | W 0x0d, W 0x10 | | phoenix splits the record at its middle and moves the split by the horizontal position; roll mode writes neither | code |

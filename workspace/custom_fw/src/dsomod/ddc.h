@@ -12,6 +12,11 @@
  * CIC takes from the edges of its band is known and given back by the job
  * (ddc_gain2). Only a small part of the output band is ever shown (1/13 at
  * most: DDC_OVER), where what folds back into it is 80 dB down and more.
+ *
+ * The mixer walks through its table in strides, and at almost every sample
+ * the CPU's small cache had to fetch another line of it: most of the time went
+ * there. ddc_start() therefore lays the table out in the order it is used, up
+ * to where it repeats, and the loop reads it from front to back.
  */
 #pragma once
 #include <stdint.h>
@@ -22,12 +27,12 @@
 #define DDC_OVER  12                /* output rate / band, at least */
 
 typedef struct {
-    const int16_t *tab;             /* DDC_TAB pairs */
-    uint32_t idx, step;             /* of the mixer, in table entries */
+    uint32_t idx, mask;             /* the place in seq; seq repeats after mask + 1 pairs */
     int m, d2, im, id;              /* the stages' factors and places */
     int sh;                         /* what the output was shifted right by (< 0: left) */
     uint32_t ai[3], aq[3], ci[3], cq[3];
     uint64_t bi[3], bq[3], di[3], dq[3];
+    int32_t seq[DDC_TAB + DDC_MAXM];    /* cos below, -sin above, in the order of use, and a little of its start again */
 } ddc_t;
 
 /* the shift that brings the output to 2^28 .. 2^30 at full scale */
@@ -43,9 +48,14 @@ static inline int ddc_shift(int m, int d2)
 static inline void ddc_start(ddc_t *s, const int16_t *tab, uint32_t step, int m, int d2)
 {
     uint8_t *p = (uint8_t *)s;
-    for (unsigned i = 0; i < sizeof *s; i++) ((volatile uint8_t *)p)[i] = 0;
-    s->tab = tab;
-    s->step = step & (DDC_TAB - 1);
+    for (unsigned i = 0; i < sizeof *s - sizeof s->seq; i++) ((volatile uint8_t *)p)[i] = 0;
+    step &= DDC_TAB - 1;
+    uint32_t len = step ? DDC_TAB / (step & -step) : 1;
+    s->mask = len - 1;
+    for (uint32_t i = 0; i < len + DDC_MAXM; i++) {
+        const int16_t *t = tab + 2 * (i * step & (DDC_TAB - 1));
+        s->seq[i] = (int32_t)((uint32_t)-t[1] << 16 | (uint16_t)t[0]);
+    }
     s->m = m; s->d2 = d2;
     s->sh = ddc_shift(m, d2);
 }
@@ -78,29 +88,53 @@ static inline int ddc_second(ddc_t *s, int32_t yi, int32_t yq, int32_t *out)
     return 1;
 }
 
+/* c samples, 8 at most, through the mixer and the first three sums */
+static inline void ddc_first(const uint8_t *x, const int32_t *t, int c, uint32_t *a, uint32_t *q)
+{
+    uint32_t a0 = a[0], a1 = a[1], a2 = a[2], q0 = q[0], q1 = q[1], q2 = q[2];
+#if defined __arm__ && !defined __thumb__ && defined __ARM_FEATURE_DSP
+    uint32_t v, w;
+    __asm__("1: ldrb %[v], [%[x]], #1\n"
+            "   ldr %[w], [%[t]], #4\n"
+            "   sub %[v], %[v], #128\n"
+            "   subs %[c], %[c], #1\n"
+            "   smlabb %[a0], %[v], %[w], %[a0]\n"
+            "   smlabt %[q0], %[v], %[w], %[q0]\n"
+            "   add %[a1], %[a1], %[a0]\n"
+            "   add %[a2], %[a2], %[a1]\n"
+            "   add %[q1], %[q1], %[q0]\n"
+            "   add %[q2], %[q2], %[q1]\n"
+            "   bne 1b\n"
+            : [a0] "+r" (a0), [a1] "+r" (a1), [a2] "+r" (a2), [q0] "+r" (q0), [q1] "+r" (q1), [q2] "+r" (q2),
+              [x] "+r" (x), [t] "+r" (t), [c] "+r" (c), [v] "=&r" (v), [w] "=&r" (w)
+            : : "cc", "memory");
+#else
+    do {
+        int32_t v = (int32_t)*x++ - 128, w = *t++;
+        a0 += (uint32_t)(v * (int16_t)w); a1 += a0; a2 += a1;
+        q0 += (uint32_t)(v * (w >> 16)); q1 += q0; q2 += q1;
+    } while (--c);
+#endif
+    a[0] = a0; a[1] = a1; a[2] = a2; q[0] = q0; q[1] = q1; q[2] = q2;
+}
+
 /* n samples as the FPGA gives them (0x80 = 0); pairs written to out (at most
  * max). Starts where the last call ended */
 static inline int ddc_run(ddc_t *s, const uint8_t *x, int n, int32_t *out, int max)
 {
-    const int16_t *tab = s->tab;
-    uint32_t idx = s->idx, step = s->step;
+    uint32_t idx = s->idx;
     int k = 0, m = s->m, im = s->im;
-    uint32_t a0 = s->ai[0], a1 = s->ai[1], a2 = s->ai[2], q0 = s->aq[0], q1 = s->aq[1], q2 = s->aq[2];
     const uint8_t *e = x + n;
     while (x < e) {
         int c = m - im;
         if (c > e - x) c = (int)(e - x);
         im += c;
-        do {
-            int32_t v = (int32_t)*x++ - 128;
-            const int16_t *t = tab + 2 * idx;
-            idx = (idx + step) & (DDC_TAB - 1);
-            a0 += (uint32_t)(v * t[0]); a1 += a0; a2 += a1;
-            q0 -= (uint32_t)(v * t[1]); q1 += q0; q2 += q1;
-        } while (--c);
+        ddc_first(x, s->seq + idx, c, s->ai, s->aq);
+        x += c;
+        idx = (idx + (uint32_t)c) & s->mask;
         if (im < m) break;
         im = 0;
-        uint32_t v = a2, w = q2, t;
+        uint32_t v = s->ai[2], w = s->aq[2], t;
         for (int j = 0; j < 3; j++) {
             t = v - s->ci[j]; s->ci[j] = v; v = t;
             t = w - s->cq[j]; s->cq[j] = w; w = t;
@@ -108,8 +142,6 @@ static inline int ddc_run(ddc_t *s, const uint8_t *x, int n, int32_t *out, int m
         if (k < max) k += ddc_second(s, (int32_t)v, (int32_t)w, out + 2 * k);
     }
     s->idx = idx; s->im = im;
-    s->ai[0] = a0; s->ai[1] = a1; s->ai[2] = a2;
-    s->aq[0] = q0; s->aq[1] = q1; s->aq[2] = q2;
     return k;
 }
 

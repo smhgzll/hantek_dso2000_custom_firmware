@@ -6,6 +6,7 @@
  * group's four blocks it is.
  */
 #include "rds.h"
+#include "fir16.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -22,12 +23,13 @@
 
 static const uint16_t OFFS[5] = { 0x0fc, 0x198, 0x168, 0x1b4, 0x350 };      /* A B C D C' */
 static int16_t g_sin[1024 + 256];
-static int32_t g_h1[N1], g_h2[N2];
+static int16_t g_h1[N1] __attribute__((aligned(4)));
+static int32_t g_h2[N2];
 static int g_n1;
-static int16_t g_bi[BLK + N1], g_bq[BLK + N1];
+static int32_t g_b[BLK + N1];               /* I below, Q above */
 static int g_have, g_skip;
 
-static void window(int32_t *h, int n, double fc)     /* a low-pass, fc in samples; Hamming's window */
+static void window(int32_t *h2, int16_t *h1, int n, double fc)     /* a low-pass, fc in samples; Hamming's window */
 {
     double v[N1], s = 0;
     for (int i = 0; i < n; i++) {
@@ -35,7 +37,7 @@ static void window(int32_t *h, int n, double fc)     /* a low-pass, fc in sample
         v[i] = (fabs(t) < 1e-9 ? 1 : sin(a) / a) * (0.54 + 0.46 * cos(2 * M_PI * t / (n - 1)));
         s += v[i];
     }
-    for (int i = 0; i < n; i++) h[i] = (int32_t)lrint(v[i] / s * 16384);
+    for (int i = 0; i < n; i++) if (h1) h1[i] = (int16_t)lrint(v[i] / s * 16384); else h2[i] = (int32_t)lrint(v[i] / s * 16384);
 }
 
 void rds_clear(rds_t *r)
@@ -63,20 +65,20 @@ void rds_start(rds_t *r, double r1)
     g_n1 = (int)(3.3 * r->dec * FB / 13000) * 2 + 1;
     if (g_n1 > N1 - 1) g_n1 = N1 - 1;
     if (g_n1 < 3) g_n1 = 3;
-    window(g_h1, g_n1, 7000 / r1);
-    window(g_h2, N2, 2900 / (r1 / r->dec));
+    window(NULL, g_h1, g_n1, 7000 / r1);
+    while (g_n1 & 3) g_h1[g_n1++] = 0;       /* (fir16.h) */
+    window(g_h2, NULL, N2, 2900 / (r1 / r->dec));
     g_have = g_skip = 0;
 }
 
-void rds_feed(void *arg, const int32_t *x, int n)
+void rds_feed(void *arg, const int16_t *x, int n)
 {
     rds_t *r = arg;
     while (n > 0) {
         int m = n < BLK ? n : BLK;
         for (int k = 0; k < m; k++) {
-            int32_t v = x[k] >> 1;                   /* (+-32768) */
-            g_bi[g_have + k] = (int16_t)(v * g_sin[(r->ph >> 22) + 256] >> 15);
-            g_bq[g_have + k] = (int16_t)(-(v * g_sin[r->ph >> 22]) >> 15);
+            int32_t v = x[k];
+            g_b[g_have + k] = (int32_t)((uint32_t)(-(v * g_sin[r->ph >> 22]) >> 15) << 16 | (uint16_t)(v * g_sin[(r->ph >> 22) + 256] >> 15));
             r->ph += r->dph;
         }
         x += m; n -= m;
@@ -84,14 +86,13 @@ void rds_feed(void *arg, const int32_t *x, int n)
         int j = g_skip;
         for (; j + g_n1 <= g_have; j += r->dec) {
             int32_t a = 0, b = 0;
-            for (int k = 0; k < g_n1; k++) { a += g_h1[k] * g_bi[j + k]; b += g_h1[k] * g_bq[j + k]; }
+            fir16_iq(g_b + j, g_h1, g_n1, &a, &b);
             if (r->n < RDS_BB) { r->i[r->n] = (int16_t)(a >> 12 > 32767 ? 32767 : a >> 12 < -32767 ? -32767 : a >> 12);
                                  r->q[r->n] = (int16_t)(b >> 12 > 32767 ? 32767 : b >> 12 < -32767 ? -32767 : b >> 12); r->n++; }
         }
         g_skip = j > g_have ? j - g_have : 0;
         int keep = j > g_have ? 0 : g_have - j;
-        memmove(g_bi, g_bi + g_have - keep, (size_t)keep * 2);
-        memmove(g_bq, g_bq + g_have - keep, (size_t)keep * 2);
+        memmove(g_b, g_b + g_have - keep, (size_t)keep * 4);
         g_have = keep;
     }
 }

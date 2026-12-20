@@ -21,6 +21,7 @@
 void pspec_keyfd(int fd) __attribute__((visibility("hidden")));   /* pspec.c */
 void pla_spi(const void *xfer) __attribute__((visibility("hidden")));  /* pla.c */
 void pgpio_sent(const void *xfer) __attribute__((visibility("hidden")));   /* pgpio.c */
+void pdeep_before(int fd, const void *xfer) __attribute__((visibility("hidden")));    /* pdeep.c */
 int pgpio_split(const void *xfer, struct spi_ioc_transfer two[2]) __attribute__((visibility("hidden")));
 
 int ioctl(int fd, unsigned long req, ...)
@@ -34,6 +35,7 @@ int ioctl(int fd, unsigned long req, ...)
         pspec_keyfd(fd);               /* the front panel: the spectrum mode's keys */
         return 0;
     }
+    if (req == SPI_IOC_MESSAGE(1) && arg) pdeep_before(fd, arg);
     struct spi_ioc_transfer two[2];
     long r;
     if (req == SPI_IOC_MESSAGE(1) && arg && pgpio_split(arg, two))   /* an FPGA register read */

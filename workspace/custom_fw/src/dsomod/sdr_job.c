@@ -277,14 +277,14 @@ static void input_to(void)
 /* ============================================================ records */
 static struct { double fs; int n, m, d2, lng; uint32_t step, seq; int64_t at; } R;       /* the one asked for */
 
-static void post(double fs, int n, int m, int d2, uint32_t step, int lng)
+static void post(double fs, int n, int m, int d2, uint32_t step, int lng, int div)
 {
     spec_dreq_t *q = &g_shm->dreq;
     uint32_t id = q->seq | 1;
     q->seq = id;
     __sync_synchronize();
     q->chans = 1 << S.ch;
-    q->n = n; q->m = m; q->d2 = d2; q->step = step; q->lng = lng;
+    q->n = n; q->m = m; q->d2 = d2; q->step = step; q->lng = lng; q->div = div;
     q->fs = m > 1 ? fs : 0;
     __sync_synchronize();
     q->seq = ++id ? id : (id = 2);
@@ -307,7 +307,7 @@ static const spec_deep_t *take(void)
                  (long long)(d->armed_us - g_set_us), d->nlq, d->niq, d->nraw);
     g_shm->deep_r = w;
     /* with the settings that were sent, but at another rate: that is what they give */
-    if (!ok && R.lng && !(d->seq & 1) && d->id == R.seq && d->armed_us >= g_set_us && d->depth == g_depth && fabs(d->tb_ps * 1e-12 / g_tdiv - 1) < 0.01 && d->fs > 0) {
+    if (!ok && R.lng && !g_shm->dreq.div && !(d->seq & 1) && d->id == R.seq && d->armed_us >= g_set_us && d->depth == g_depth && fabs(d->tb_ps * 1e-12 / g_tdiv - 1) < 0.01 && d->fs > 0) {
         sdr_rate_is(g_depth, g_tdiv, d->fs);
         g_retune = 1;
     }
@@ -414,6 +414,15 @@ static int g_nsur;
 #define SUR_DF (1e9 / SUR_N)
 
 static double dbm(double v2) { return v2 > 0 ? 10 * log10(v2 / 50 / 1e-3) : -200; }
+/* the same to 0.02 dB for thousands of values: a logarithm takes this CPU 10 us */
+static float dbm_fast(float v2)
+{
+    static float m[129];
+    if (!m[128]) for (int i = 0; i < 129; i++) m[i] = (float)(10 * log10(1 + i / 128.0));
+    union { float f; uint32_t u; } x = { .f = v2 };
+    if (!(v2 > 1e-30f)) return -200;
+    return (float)((int)(x.u >> 23) - 127) * 3.0103f + m[((x.u & 0x7fffff) + 0x8000) >> 16] + 13.0103f;
+}
 static double vpc(void) { return MC_VD[g_vd] * g_probe[S.ch] / 25.0; }
 
 static spd_t g_real, g_cplx;
@@ -460,7 +469,7 @@ static int range_post(double lo, double hi, double bins)
         g_turn.on = 1; g_turn.mirror = mirror; g_turn.base = base;
     }
     scope(g_rec.depth, g_rec.tdiv);
-    post(g_rec.fs, g_rec.n, g_rec.m, g_rec.d2, g_rec.step, 0);
+    post(g_rec.fs, g_rec.n, g_rec.m, g_rec.d2, g_rec.step, 0, 0);
     DBG("view %g .. %g%s: %d points %g s/div fs %g n %d m %d d2 %d\n", w.f_lo, w.f_hi, g_turn.on ? " folded" : "", g_rec.depth, g_rec.tdiv, g_rec.fs, g_rec.n, g_rec.m, g_rec.d2);
     return 0;
 }
@@ -593,15 +602,34 @@ static void fine_take_in(const spec_deep_t *d)
     tune(st[b].f);
 }
 
-static void scan_take_in(const spec_deep_t *d)
+/* One record is an instant of 0.1 ms, and there an FM station is a thin line
+ * wherever its sound has it at the moment, up to 75 kHz beside its frequency.
+ * The mean of several records is a hump around the right place, 60 % as wide as
+ * the channel, so that stations 200 kHz apart stay two. The others get a
+ * smoother noise out of it. 1 = the list is there */
+static int scan_take_in(const spec_deep_t *d)
 {
+    static float *sum;
+    static int bins, have;
+    static uint32_t id;
+    static double at;
     double f0, df, lo, hi, rbw = V.rbw;
-    int nb = range_power(d, &f0, &df);
+    int nb = range_power(d, &f0, &df), want = S.mode == SDR_FM ? 8 : 4;
     V.rbw = rbw;
+    if (nb && (sum || (sum = malloc(16384 * sizeof *sum)))) {
+        if (nb != bins || f0 != at || have >= want || d->id != id) have = 0;
+        bins = nb; at = f0; id = d->id;
+        for (int i = 0; i < nb; i++) sum[i] = have ? sum[i] + g_p[i] : g_p[i];
+        if (++have < want) {
+            if (g_best) say(0, 1500, "Looking for stations\xe2\x80\xa6 %d of %d", have, want);
+            return 0;
+        }
+        for (int i = 0; i < nb; i++) g_p[i] = sum[i] / (float)want;
+    }
     scan_range(&lo, &hi);
     double step = S.step;                /* a grid as fine as the spectrum can tell, at least */
     while (step < 0.4 * df) step *= 2;
-    V.nst = nb ? sdr_stations(g_p, nb, f0, df, lo, hi, SB_BAND[S.band].base, step, S.bw, side(), 10, V.st, SV_ST) : 0;
+    V.nst = nb ? sdr_stations(g_p, nb, f0, df, lo, hi, SB_BAND[S.band].base, step, S.mode == SDR_FM ? 0.6 * S.bw : S.bw, side(), S.mode == SDR_FM ? 8 : 10, V.st, SV_ST) : 0;
     g_res = df;
     g_known = 0;
     DBG("%d stations, df %g\n", V.nst, df);
@@ -609,13 +637,14 @@ static void scan_take_in(const spec_deep_t *d)
         g_best = 0;
         if (V.nst) station(0); else say(2, 4000, "No station found in this band");
     } else if (!V.nst && S.band != SB_FREE) say(0, 2500, "No station found in this band");
+    return 1;
 }
 
 /* ============================================================ a piece */
 static void pump_tick(void);
 
 static double g_gain;                    /* the sound's, from piece to piece */
-static double g_per = 1.1e-6;            /* seconds that reading a sample takes */
+static double g_per = 0.5e-6;            /* seconds that reading a sample takes */
 static int64_t g_heard_us;
 static int16_t *g_pcm;
 static int32_t *g_tmp;
@@ -710,6 +739,8 @@ static void channel_look(const int16_t *iq, int n, double fs, double off, int mi
     for (int i = 0; i < N; i++) win[i] = (int16_t)lrint(16383.5 * (1 - cos(2 * M_PI * i / N)));
     memset(sum, 0, (size_t)N * 4);
     static float rdb[SV_CWH][SV_CH];
+    static int place[SV_CH];             /* the bin of each column */
+    for (int i = 0; i < SV_CH; i++) place[i] = (int)lrint((off + mid + ((i + 0.5) / SV_CH - 0.5) * w) / fs * N + N / 2.0);
     double sc = full * full / 2 / (0.25 * N * N);    /* V^2 rms of a sine on a bin; full: volts a unit of the pairs */
     for (int r = 0; r < rows; r++) {
         const int16_t *x = iq + 2 * ((int64_t)(n - N) * r / (rows > 1 ? rows - 1 : 1));
@@ -724,8 +755,8 @@ static void channel_look(const int16_t *iq, int n, double fs, double off, int mi
             sum[k] += row[k];
         }
         for (int i = 0; i < SV_CH; i++) {
-            int k = (int)lrint((off + mid + ((i + 0.5) / SV_CH - 0.5) * w) / fs * N + N / 2.0);
-            rdb[r][i] = k < 0 || k >= N ? NAN : (float)dbm(row[k]);
+            int k = place[i];
+            rdb[r][i] = k < 0 || k >= N ? NAN : dbm_fast(row[k]);
         }
         pump_tick();
     }
@@ -1104,6 +1135,11 @@ static int command(const char *n, const char *v, int go)
         return 0;
     }
     if (!go && NAMES[i].a == A_PART) return 0;               /* (its list is the band's) */
+    if (NAMES[i].a == A_BAND) {                              /* the usual short names */
+        static const struct { const char *s, *l; } SHORT[] = { { "lw", "longwave" }, { "mw", "mediumwave" }, { "sw", "shortwave" }, { "ham", "amateur" } };
+        for (k = 0; k < 4; k++) if (!strcasecmp(v, SHORT[k].s)) v = SHORT[k].l;
+        k = -1;
+    }
     int m = choices(NAMES[i].a, &cur, t);
     for (int q = 0; q < m && k < 0; q++) if (text_fits(t[q], v)) k = q;
     if (k < 0) return -1;
@@ -1195,7 +1231,7 @@ static void work(void)
             input_to();
             scope(40000, 2e-6);
             g_set_us = now_us() + 100000;
-            post(1e9, SPEC_MAXPTS, 1, 1, 0, 0);
+            post(1e9, SPEC_MAXPTS, 1, 1, 0, 0, 0);
             asked = 1;
             return;
         }
@@ -1215,7 +1251,8 @@ static void work(void)
             spd_cfg_t c = { .fs = d->fs, .vpc = vpc(), .overlap = 50, .max_seg = 3, .dc = 1, .clip_lo = -128, .clip_hi = 127 };
             if (plan_real(SUR_N, SUR_N) || !spd_power(&g_real, &c, d->raw[S.ch], d->nraw, g_p, &in)) return;
             for (int i = 0; i <= SUR_N / 2; i++) g_sur[i] = g_nsur ? g_sur[i] + g_p[i] : g_p[i];
-            if (++g_nsur < 3) return;
+            if (++g_nsur < 4) return;
+            if (g_debug) { FILE *f = fopen("/tmp/dsomod-sdr.sur", "w"); if (f) { fwrite(g_sur, 4, SUR_N / 2 + 1, f); fclose(f); } }
         }
         V.phase = !g_fine && (V.nst || S.band == SB_FREE) ? SP_VIEW : SP_SCAN;
         asked = 0;
@@ -1235,9 +1272,10 @@ static void work(void)
             return;
         }
         if (!(d = take())) return;
+        if (!g_fine && !scan_take_in(d)) return;             /* (the same request: the next record answers it) */
         V.phase = SP_VIEW;
         asked = 0;
-        if (g_fine) fine_take_in(d); else scan_take_in(d);
+        if (g_fine) fine_take_in(d);
         return;
     case SP_VIEW:
         if (!asked) {
@@ -1253,15 +1291,15 @@ static void work(void)
         return;
     case SP_PLAN: {
         sdr_rec_t r;
-        if (sdr_choose(g_sur, SUR_N / 2 + 1, SUR_DF, V.f, S.bw, S.mode, S.how, g_per, &r)) {
+        if (sdr_choose(g_sur, SUR_N / 2 + 1, SUR_DF, V.f, S.bw, S.mode, S.how, g_per, g_shm->deep_ok > 1, &r)) {
             say(3, 0, "This frequency cannot be received");
             V.phase = SP_VIEW; asked = 0; g_moved_us = now_us() + 3000000;
             return;
         }
-        DBG("listen: %d points %g s/div fs %g, %.3f s, %.1f dB over the rest, m %d d2 %d\n", r.depth, r.tdiv, r.fs, r.t, r.fold, r.m, r.d2);
+        DBG("listen: %d points %g s/div fs %g (by %d), %.3f s, %.1f dB over the rest, m %d d2 %d\n", r.depth, r.tdiv, r.fs, r.div, r.t, r.fold, r.m, r.d2);
         V.fold = r.fold;
         scope(r.depth, r.tdiv);
-        post(r.fs, r.n, r.m, r.d2, r.step, 1);
+        post(r.fs, r.n, r.m, r.d2, r.step, 1, r.div);
         g_heard_us = now_us();
         V.phase = SP_READ; asked = 1;
         g_dirty |= SD_STATE;
@@ -1478,7 +1516,7 @@ int cmd_sdr(int argc, char **argv)
     }
     if (!strcmp(c, "run")) return guard();
     fprintf(stderr, "usage: dsomod sdr on | off | status | do best|next|prev|scan | run |\n"
-                    "       set freq 102.6M | band fm | part 49m | mode wfm|nfm|am|usb|lsb|cw | bw 10k | step 9k | span 5M |\n"
+                    "       set freq 102.6M | band fm|mw|sw|lw|air... | part 49m | mode wfm|nfm|am|usb|lsb|cw | bw 10k | step 9k | span 5M |\n"
                     "           listen on|off | pieces auto|long|clean | squelch off|6 | input ch1|ch2 | range auto | deemph off|50|75 | save on|off\n");
     return 2;
 }

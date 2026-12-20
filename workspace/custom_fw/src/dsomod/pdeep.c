@@ -23,11 +23,20 @@
  * What the capture was made with (depth, rate, channels, V/div) is noted when
  * it is started (pla.c sees W 0x7f go out).
  *
+ * The receiver (sdr_job.c) can ask for another sample rate than the ones phoenix
+ * has (dreq.div). The FPGA divides 250 MHz by any whole number (W 0x02, 0x03).
+ * The number is written just before a capture is started, in front of W 0x7f,
+ * where it cannot come too early or too late; when nobody asks for one any
+ * more, phoenix's own number goes there in the same way. phoenix does not know
+ * of it: its shadow of the registers keeps what it wrote.
+ *
  * The functions called and the place of the call are compared first (FNV-1a).
  */
 #define _GNU_SOURCE
 #include <stdint.h>
 #include <time.h>
+#include <sys/ioctl.h>
+#include <linux/spi/spidev.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #include "spec_shm.h"
@@ -53,6 +62,8 @@ void pspec_drop(void) HIDDEN;
 #define READ16    0xbf3f0u              /* int (int reg, uint16_t *) */
 #define READ32    0xbf43cu              /* int (int reg, uint32_t *) */
 #define COUNT     0xbfa10u              /* uint64_t (int ch): the counter */
+#define GPIO_OUT  0xc0658u              /* int (int pin, int level): pgpio.c's when that is on */
+#define PIN_CS    135
 #define REGS      0x9bffacu             /* uint16_t[]: each W register as written last */
 #define DEPTH     0x9b96f8u             /* int: the record's length, points */
 #define RUNNING   0x98d164u             /* u8 */
@@ -78,6 +89,60 @@ static int64_t now_us(void)
     return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
 }
 
+static uint32_t g_div, g_div_now;        /* what W 0x02 and 0x03 have: built from the writes; as it was when a capture was started */
+static int g_div_known;                  /* bit 0, 1: the halves seen */
+static int g_div_bad;                    /* a write failed: nobody knows the rate until the next one went well */
+
+static uint32_t div_phoenix(void)
+{
+    const volatile uint16_t *r = (const volatile uint16_t *)(uintptr_t)REGS;
+    return r[2] | (uint32_t)r[3] << 16;
+}
+
+static int wreg(int fd, const struct spi_ioc_transfer *like, uint8_t reg, uint16_t v)
+{
+    int (*cs)(int, int) = (int (*)(int, int))GPIO_OUT;
+    uint8_t b[4] = { 0xa8, reg, (uint8_t)(v >> 8), (uint8_t)v };
+    struct spi_ioc_transfer t = *like;
+    t.tx_buf = (uintptr_t)b; t.rx_buf = 0; t.len = 4;
+    cs(PIN_CS, 0);
+    long r = syscall(SYS_ioctl, fd, SPI_IOC_MESSAGE(1), &t);
+    cs(PIN_CS, 1);
+    return r < 0 ? -1 : 0;
+}
+
+/* from nograb.c's ioctl, before a transfer (phoenix's SPI lock held, the chip
+ * select low) */
+HIDDEN void pdeep_before(int fd, const void *xfer);
+void pdeep_before(int fd, const void *xfer)
+{
+    const struct spi_ioc_transfer *x = xfer;
+    const uint8_t *tx = (const uint8_t *)(uintptr_t)x->tx_buf;
+    if (!g_on || !tx || x->len < 4 || tx[0] != 0xa8) return;
+    if (tx[1] == 2 || tx[1] == 3) {
+        int h = tx[1] == 3;
+        uint32_t v = (uint32_t)tx[2] << 8 | tx[3];
+        g_div = h ? (g_div & 0xffff) | v << 16 : (g_div & 0xffff0000u) | v;
+        g_div_known |= 1 << h;
+        return;
+    }
+    if (tx[1] != 0x7f) return;
+    uint32_t own = div_phoenix(), want = own;
+    spec_shm_t *s = pspec_hold();
+    if (s && s->full == 2 && own >= 2 && s->dreq.div >= 2 && s->dreq.div <= 1000) want = (uint32_t)s->dreq.div;
+    pspec_drop();
+    uint32_t has = g_div_known == 3 ? g_div : own;       /* (nothing seen yet: phoenix wrote it before this was there) */
+    if (want != has || g_div_bad) {
+        int (*cs)(int, int) = (int (*)(int, int))GPIO_OUT;
+        cs(PIN_CS, 1);
+        if (!wreg(fd, x, 2, (uint16_t)want) && !wreg(fd, x, 3, (uint16_t)(want >> 16))) { g_div = want; g_div_known = 3; g_div_bad = 0; }
+        else g_div_bad = 1;
+        cs(PIN_CS, 0);
+        has = want;
+    }
+    g_div_now = has;
+}
+
 /* from pla.c, just after phoenix started a capture (its SPI lock held) */
 HIDDEN void pdeep_armed(uint32_t arms);
 void pdeep_armed(uint32_t arms)
@@ -85,7 +150,7 @@ void pdeep_armed(uint32_t arms)
     if (!g_on) return;
     const volatile uint16_t *r = (const volatile uint16_t *)(uintptr_t)REGS;
     struct arm *a = &g_arm[(g_armed + 1) & 1];
-    uint32_t w0 = r[0], div = r[2] | (uint32_t)r[3] << 16;
+    uint32_t w0 = r[0], div = g_div_now;
     a->no = arms;
     a->deep = w0 >> 8 & 1;
     a->chans = w0 >> 2 & 3;
@@ -96,7 +161,7 @@ void pdeep_armed(uint32_t arms)
     for (int c = 0; c < 2; c++) a->vdiv[c] = ptrig_vdiv(c);
     a->us = now_us();
     /* not scan or roll: those go round in the small memory without an end */
-    a->ok = a->chans && !(r[0x2c] >> 1 & 3) && a->depth > 0 && a->depth <= 8000000;
+    a->ok = !g_div_bad && a->chans && !(r[0x2c] >> 1 & 3) && a->depth > 0 && a->depth <= 8000000;
     __sync_synchronize();
     g_armed++;
 }
@@ -235,7 +300,7 @@ static void *build(void)
 {
     spec_shm_t *s = pspec_hold();
     if (s) {
-        s->deep_ok = 1;
+        s->deep_ok = 2;
         record(s);
     }
     pspec_drop();

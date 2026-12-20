@@ -71,7 +71,7 @@ typedef struct {
     uint32_t step;                       /* the band's middle, in fs / 4096 */
     double fs;                           /* m and step are meant for this sample rate; another one: samples */
     int32_t lng;                         /* 1: the pairs go to liq[], 16 bits each, SPEC_LONG at most; one channel */
-    int32_t pad;
+    int32_t div;                         /* the captures at 250 MSa/s / div instead of the rate phoenix chose, 2 at least; 0: phoenix's */
 } spec_dreq_t;
 
 /* a record, in answer to the request */
@@ -131,7 +131,7 @@ typedef struct {
     volatile uint32_t deep_w;            /* pdeep.c: records written; the next goes to deep[deep_w & 1] */
     volatile uint32_t deep_r;            /* the job: records taken. pdeep.c writes when both are equal, so the
                                           * job works on one half while the other is filled */
-    volatile int32_t deep_ok;            /* pdeep.c: 1 = it is there */
+    volatile int32_t deep_ok;            /* pdeep.c: 1 = it is there, 2 = and dreq.div works */
     spec_dreq_t dreq;
     volatile int32_t vis_w;              /* pspec.c: the plot's columns no menu covers, from the left; 0 not known */
     volatile int32_t deep_at;            /* pdeep.c: samples of the record read so far, while it reads; 0 else */

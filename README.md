@@ -112,7 +112,7 @@ Made after a wish of this scope's owner: the spectrum analyzer's picture, with t
 * **Station name and radio text (RDS)** of FM stations, with the kind of programme and the station's clock.
 * **Finds the stations by itself:** a list for each band; **Auto** goes to the strongest one, the trigger level knob to the next one.
 * **The sound on the web page**, tab **SDR**: Play, volume, tuning with a click into the spectrum, and a WAV file of what you heard. Or **Save Sound** on the scope: every piece goes to the USB stick.
-* **The sound comes in pieces** of up to 0.8 s with some seconds between them. The scope needs about ten times as long to read a piece as the piece lasts. It is for finding and recognising stations, not for listening to music, and there is **no DAB+** and
+* **The sound comes in pieces** of up to 0.8 s with some seconds between them. On a real DSO2D15 a new piece came every 4 to 6 s: the wire between the scope's chips is too slow for radio without gaps ([why](docs/SDR.md#why-there-are-gaps)). It is for finding and recognising stations, not for listening to music, and there is **no DAB+** and
   nothing above 250 MHz ([what it cannot do](docs/SDR.md#what-it-can-receive)).
 
 **Tested** on a PC and in the emulator, with made-up stations in all six modes. The arithmetic also made clear speech and music out of five FM stations from a real DSO2D15's recordings. **The app itself has not run on a real scope yet.**

@@ -31,7 +31,7 @@ typedef struct {
     double deemph;                          /* s; 0 none */
     /* from sdr_plan() */
     int d1, n1, d2, n2;
-    int32_t h1[SDR_MAXT1], h2[SDR_MAXT2];   /* Q15 in sum */
+    int16_t h1[SDR_MAXT1] __attribute__((aligned(4))), h2[2][SDR_MAXT2] __attribute__((aligned(4)));      /* Q15 in sum; h2[1]: one place later (fir16.h) */
     double r1, rate;                        /* after the filter; of the sound */
     double shift;                           /* USB, LSB: the side band's middle, Hz */
     void (*tick)(void);                     /* called every SDR_BLOCK pairs (the job's keys), or NULL */
@@ -50,7 +50,7 @@ typedef struct {
 
 /* takes an FM station's signal before the sound's filter, for RDS (rds.h): x
  * in 1/65536 turns a sample at r1 */
-typedef void (*sdr_mpx_t)(void *arg, const int32_t *x, int n);
+typedef void (*sdr_mpx_t)(void *arg, const int16_t *x, int n);
 
 /* the filters for p->mode, fs, bw, off, mirror, deemph; 0 ok, -1: fs is too
  * low for the bandwidth */
@@ -73,7 +73,9 @@ double sdr_fold(const float *p, int nbins, double df, double fc, double bw, doub
  * does with it. p, nbins, df: as for sdr_fold(); per: seconds that reading a
  * sample takes; how: SDR_AUTO, longer pieces that may be less clean, or the
  * cleanest. The one with the most sound for the time that it takes, less what
- * falls onto the station */
+ * falls onto the station. anydiv: the FPGA can be told any whole divider of
+ * 250 MHz (spec_shm.h, dreq.div), so there is a rate for nearly every station
+ * where nothing strong falls onto it */
 enum { SDR_AUTO, SDR_LONG, SDR_CLEAN, SDR_HOWS };
 typedef struct {
     int depth;                              /* points */
@@ -82,10 +84,11 @@ typedef struct {
     uint32_t step;
     double t, fold;                         /* seconds of sound; dB over the rest */
     double out;                             /* pairs a second */
+    int div;                                /* the rate is 250 MSa/s by this, not the one that goes with depth and tdiv; 0: it is that */
 } sdr_rec_t;
 /* what the scope really took for a setting, when it is another rate than that expected: sdr_choose() goes by it from then on */
 void sdr_rate_is(int depth, double tdiv, double fs);
-int sdr_choose(const float *p, int nbins, double df, double fc, double bw, int mode, int how, double per, sdr_rec_t *r);
+int sdr_choose(const float *p, int nbins, double df, double fc, double bw, int mode, int how, double per, int anydiv, sdr_rec_t *r);
 /* the record that shows lo..hi for t seconds at a rate under twice that (a
  * long record has 250 MSa/s at most): the range folds down, between two
  * multiples of fs / 2, where the least falls onto it. p, nbins, df: as for

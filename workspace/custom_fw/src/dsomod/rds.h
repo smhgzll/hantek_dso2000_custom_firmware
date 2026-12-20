@@ -32,7 +32,7 @@ typedef struct {
 
 void rds_clear(rds_t *r);
 void rds_start(rds_t *r, double r1);                        /* a new piece, r1 samples a second */
-void rds_feed(void *r, const int32_t *x, int n);            /* its signal (sdr_mpx_t) */
+void rds_feed(void *r, const int16_t *x, int n);            /* its signal (sdr_mpx_t) */
 int  rds_end(rds_t *r);                                     /* blocks that were right */
 void rds_plain(const char *s, char *o, size_t n);           /* a UTF-8 text in plain letters */
 const char *rds_pty(int pty);                               /* Europe's names; "" for none */

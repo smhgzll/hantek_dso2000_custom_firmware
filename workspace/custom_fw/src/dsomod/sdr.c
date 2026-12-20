@@ -1,5 +1,6 @@
 /* sdr.c - a station's I/Q pairs to sound (sdr.h, docs/SDR.md) */
 #include "sdr.h"
+#include "fir16.h"
 #include "spec_dsp.h"
 #include <math.h>
 #include <stdlib.h>
@@ -14,16 +15,19 @@ const double SDR_BW[SDR_MODES] = { 200e3, 12.5e3, 10e3, 2.8e3, 2.8e3, 500 };
 
 #define TURN 65536                          /* sdr_atan2()'s unit: a turn */
 #define FRAC 32                             /* the sound in tmp: that many parts of x */
+#define SOUND 9                             /* the shift that gives them: Q15 by x / 2 */
 #define LIM 23170                           /* 2 * LIM^2 < 2^31 */
 
 /* ---------------------------------------------------------------- tables */
 static int16_t g_cs[1024 + 256];            /* sin, Q15; cos 256 further */
 static uint32_t g_at[258];                  /* atan(k / 256), 1/16 of 1/65536 turn */
+static uint32_t g_rec[258];                 /* 2^34 / (32768 + 128 k): no division for each sample */
 
 static void tables(void)
 {
     if (g_cs[256]) return;
     for (int i = 0; i < 1024 + 256; i++) g_cs[i] = (int16_t)lrint(32767 * sin(2 * M_PI * i / 1024));
+    for (int i = 0; i < 258; i++) g_rec[i] = (uint32_t)llrint(17179869184.0 / (32768 + 128 * i));
     for (int i = 0; i < 258; i++) g_at[i] = (uint32_t)lrint(atan(i / 256.0) / (2 * M_PI) * TURN * 16);
 }
 
@@ -34,10 +38,11 @@ int sdr_atan2(int32_t y, int32_t x)
     int swap = ay > ax;
     if (swap) { uint32_t t = ax; ax = ay; ay = t; }
     if (!ax) return 0;
-    int s = 16 - __builtin_clz(ax);                  /* 16 bits are enough for the ratio */
-    if (s > 0) { ax >>= s; ay >>= s; }
-    uint32_t q = (ay << 16) / ax;                    /* 0 .. 65536; ay <= ax < 2^16 */
-    if (ay == ax) q = 65536;
+    int s = 16 - __builtin_clz(ax);                  /* to 32768 .. 65535: 16 bits are enough for the ratio */
+    if (s > 0) { ax >>= s; ay >>= s; } else { ax <<= -s; ay <<= -s; }
+    uint32_t j = (ax - 32768) >> 7, rec = g_rec[j] - ((g_rec[j] - g_rec[j + 1]) * (ax & 127) >> 7);
+    uint32_t q = (uint32_t)((uint64_t)ay * rec >> 18);       /* 0 .. 65536 */
+    if (q > 65536) q = 65536;
     uint32_t i = q >> 8, f = q & 255, a = (g_at[i] * 256 + (g_at[i + 1] - g_at[i]) * f + 2048) >> 12;
     int r = (int)a;
     if (swap) r = TURN / 4 - r;
@@ -64,8 +69,9 @@ static double bessel0(double x)
 }
 
 /* a low-pass: -6 dB at fc, 55 dB down tw / 2 further; returns the taps */
-static int lowpass(int32_t *h, int max, double fs, double fc, double tw)
+static int lowpass(int16_t *h, int max, double fs, double fc, double tw)
 {
+    max -= 4;
     int n = (int)ceil(47 / (14.36 * tw / fs)) | 1;
     if (n > max - 1) n = max - 1;                    /* (max is even) */
     if (n < 3) n = 3;
@@ -75,7 +81,8 @@ static int lowpass(int32_t *h, int max, double fs, double fc, double tw)
         v[i] = (fabs(t) < 1e-9 ? 1 : sin(a) / a) * bessel0(5.1 * sqrt(1 - u * u > 0 ? 1 - u * u : 0)) / b0;
         sum += v[i];
     }
-    for (int i = 0; i < n; i++) h[i] = (int32_t)lrint(v[i] / sum * 32768);
+    for (int i = 0; i < n; i++) { long c = lrint(v[i] / sum * 32768); h[i] = (int16_t)(c > 32767 ? 32767 : c); }
+    do h[n++] = 0; while (n & 3);                    /* (fir16.h; one at least, for the second h2) */
     return n;
 }
 
@@ -101,7 +108,9 @@ int sdr_plan(sdr_t *p)
     p->d2 = (int)(p->r1 / rate * 1.0001);
     if (p->d2 < 1) p->d2 = 1;
     p->rate = p->r1 / p->d2;
-    p->n2 = lowpass(p->h2, SDR_MAXT2, p->r1, fa + tw / 2, tw);
+    p->n2 = lowpass(p->h2[0], SDR_MAXT2, p->r1, fa + tw / 2, tw);
+    p->h2[1][0] = 0;
+    memcpy(p->h2[1] + 1, p->h2[0], (size_t)(p->n2 - 1) * sizeof p->h2[0][0]);
     return 0;
 }
 
@@ -120,8 +129,8 @@ static int hist_q(const uint32_t *h, int n, double q)
 int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp, int max, double *gain, sdr_res_t *r,
             sdr_mpx_t mpx, void *arg)
 {
-    static int16_t bi[SDR_BLOCK + SDR_MAXT1], bq[SDR_BLOCK + SDR_MAXT1];
-    static int32_t bx[SDR_BLOCK + SDR_MAXT2];
+    static int32_t bz[SDR_BLOCK + SDR_MAXT1];        /* I below, Q above */
+    static int16_t bx[SDR_BLOCK + SDR_MAXT2] __attribute__((aligned(4)));      /* what is demodulated, halved */
     static uint32_t hist[1024];
     double off = p->off + (p->mirror ? -p->shift : p->shift);
     uint32_t ph = 0, dph = (uint32_t)(int32_t)llrint(off / p->fs * 4294967296.0);
@@ -144,25 +153,25 @@ int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp
     for (int at = 0; at < n; ) {
         int m = n - at;
         if (m > SDR_BLOCK) m = SDR_BLOCK;
-        int16_t *oi = bi + have, *oq = bq + have;
+        int32_t *o = bz + have;
+        #define PAIR(i, q) (int32_t)((uint32_t)(q) << 16 | (uint16_t)(i))
         const int16_t *x = iq + 2 * at;
         if (dph || p->mirror)
             for (int k = 0; k < m; k++, x += 2) {
                 int32_t c = g_cs[(ph >> 22) + 256], s = g_cs[ph >> 22], a = x[0], b = x[1];
                 ph += dph;
                 int32_t u = (a * c + b * s) >> 15, v = (b * c - a * s) >> 15;
-                oi[k] = (int16_t)clamp(u, LIM);
-                oq[k] = (int16_t)clamp(p->mirror ? -v : v, LIM);
+                u = clamp(u, LIM); v = clamp(p->mirror ? -v : v, LIM);
+                o[k] = PAIR(u, v);
             }
-        else for (int k = 0; k < m; k++, x += 2) { oi[k] = (int16_t)clamp(x[0], LIM); oq[k] = (int16_t)clamp(x[1], LIM); }
+        else for (int k = 0; k < m; k++, x += 2) { int32_t u = clamp(x[0], LIM), v = clamp(x[1], LIM); o[k] = PAIR(u, v); }
         at += m;
         have += m;
         if (p->tick) p->tick();
         int j = skip;
         for (; j + p->n1 <= have; j += p->d1) {
-            const int16_t *a = bi + j, *b = bq + j;
             int32_t si = 16384, sq = 16384;
-            for (int k = 0; k < p->n1; k++) { int32_t h = p->h1[k]; si += h * a[k]; sq += h * b[k]; }
+            fir16_iq(bz + j, p->h1, p->n1, &si, &sq);
             int32_t zi = clamp(si >> 15, LIM), zq = clamp(sq >> 15, LIM);
             uint32_t e2 = (uint32_t)(zi * zi) + (uint32_t)(zq * zq);
             pow2 += e2; np++;
@@ -194,33 +203,27 @@ int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp
                 v = (zi * g_cs[(ps >> 22) + 256] - zq * g_cs[ps >> 22]) >> 15;
                 ps += dps;
             }
-            bx[nx++] = v;
+            bx[nx++] = (int16_t)(v >> 1);
             if (nx == SDR_BLOCK + p->n2) {
                 int i = skx;
                 if (mpx) mpx(arg, bx + seen, nx - seen);
                 for (; i + p->n2 <= nx && out < max; i += p->d2) {
-                    int64_t s = 0;
-                    const int32_t *w = bx + i;
-                    for (int k = 0; k < p->n2; k++) s += (int64_t)p->h2[k] * w[k];
-                    tmp[out++] = (int32_t)(s * FRAC >> 15);
+                    tmp[out++] = fir16(bx + (i & ~1), p->h2[i & 1], p->n2) >> SOUND;
                 }
                 skx = i > nx ? i - nx : 0;
                 int keep = i > nx ? 0 : nx - i;
-                memmove(bx, bx + nx - keep, (size_t)keep * 4);
+                memmove(bx, bx + nx - keep, (size_t)keep * 2);
                 nx = seen = keep;
             }
         }
         skip = j > have ? j - have : 0;
         int keep = j > have ? 0 : have - j;
-        memmove(bi, bi + have - keep, (size_t)keep * 2);
-        memmove(bq, bq + have - keep, (size_t)keep * 2);
+        memmove(bz, bz + have - keep, (size_t)keep * 4);
         have = keep;
     }
     if (mpx && nx > seen) mpx(arg, bx + seen, nx - seen);
     for (int i = skx; i + p->n2 <= nx && out < max; i += p->d2) {
-        int64_t s = 0;
-        for (int k = 0; k < p->n2; k++) s += (int64_t)p->h2[k] * bx[i + k];
-        tmp[out++] = (int32_t)(s * FRAC >> 15);
+        tmp[out++] = fir16(bx + (i & ~1), p->h2[i & 1], p->n2) >> SOUND;
     }
     if (!out || !np) return 0;
     r->n = out;
@@ -361,27 +364,61 @@ int sdr_look(const float *p, int nbins, double df, double lo, double hi, double 
     return best > -1e8 ? 0 : -1;
 }
 
-int sdr_choose(const float *p, int nbins, double df, double fc, double bw, int mode, int how, double per, sdr_rec_t *r)
+#define DIVS 120
+int sdr_choose(const float *p, int nbins, double df, double fc, double bw, int mode, int how, double per, int anydiv, sdr_rec_t *r)
 {
     static const int DEPTH[4] = { 40000, 400000, 4000000, 8000000 };
     static const double TDIV[9] = { 100e-6, 200e-6, 500e-6, 1e-3, 2e-3, 5e-3, 10e-3, 20e-3, 50e-3 };
     /* what is heard of it: an FM signal takes over from the weaker ones */
     double need = (mode == SDR_FM ? 14 : mode == SDR_NFM ? 12 : mode == SDR_CW ? 10 : 18) + (how == SDR_LONG ? -7 : how == SDR_CLEAN ? 10 : 0), best = 0;
-    for (int i = 0; i < 4; i++) for (int k = 0; k < 9; k++) {
-        double fs = rate_of(DEPTH[i], TDIV[k]), fold = sdr_fold(p, nbins, df, fc, bw, fs);
-        if (fs < 4 * bw || fold < -90) continue;
-        double fa = sdr_alias(fc, fs, NULL), step = floor(fa / fs * 4096 + 0.5), res = fabs(fa - step * fs / 4096);
-        double out = mode == SDR_FM ? 2.5 * bw + 2 * res : 4 * bw + 4 * res;
-        if (out < 20000) out = 20000;
-        int m, d2, D = sdr_split((int)(fs / out), &m, &d2);
-        if (D < 2) continue;
-        sdr_rec_t c = { .depth = DEPTH[i], .tdiv = TDIV[k], .fs = fs, .n = DEPTH[i] - 16, .m = m, .d2 = d2, .step = (uint32_t)step, .fold = fold, .out = fs / D };
-        double room = (double)(1 << 19) * D;
-        if (c.n > room) c.n = (int)room & ~7;
-        c.t = c.n / fs;
-        if (c.t < 0.012) continue;
-        double score = c.t / (c.t + c.n * per + 0.7) * c.t / (c.t + 0.15) / (1 + pow(10, (need - fold) / 4));
-        if (score > best) { best = score; *r = c; }
+    float fold[DIVS + 1];
+    for (int q = 1; q <= DIVS; q++) fold[q] = 250e6 / q < 4 * bw ? -99 : anydiv ? (float)sdr_fold(p, nbins, df, fc, bw, 250e6 / q) : 1000;
+    for (int i = 0; i < 4; i++) {
+        double stock[9];
+        for (int k = 0; k < 9; k++) stock[k] = rate_of(DEPTH[i], TDIV[k]);
+        for (int q = -8; q <= DIVS; q++) {                   /* phoenix's own rates, then every divider */
+            double fs, f, full = 1;                          /* full: how much of the memory is of this capture */
+            int k = -q, div = 0;
+            if (q <= 0) {
+                fs = stock[k];
+                div = fs <= 125.1e6 ? (int)lrint(250e6 / fs) : 0;
+                f = div && div <= DIVS && fold[div] < 999 ? fold[div] : sdr_fold(p, nbins, df, fc, bw, fs);
+                div = 0;
+            } else {
+                if (!anydiv || q < 2 || fold[q] < -90) continue;
+                /* the time base nearest to it; the FPGA has other settings for 2-3, 4-7, 8-15 and from 16 on.
+                 * phoenix gives the part before the trigger a time, not a number of samples: with a time
+                 * base of a higher rate it is not filled when the trigger comes, so a lower one is better */
+                double near = 1e9;
+                k = -1;
+                for (int j = 0; j < 9; j++) {
+                    double d = 250e6 / stock[j];
+                    #define CLASS(d) ((d) < 3.9 ? 0 : (d) < 7.9 ? 1 : (d) < 15.9 ? 2 : 3)
+                    if (d < 1.9 || CLASS(d) != CLASS(q)) continue;
+                    double cost = d > q - 0.1 ? log(d / q) : 10 + log(q / d);
+                    if (cost < near) { near = cost; k = j; }
+                }
+                if (k < 0) continue;
+                fs = 250e6 / q; f = fold[q]; div = q;
+                if (stock[k] > fs * 1.001) full = 0.5 + 0.49 * fs / stock[k];
+            }
+            if (fs < 4 * bw || f < -90) continue;
+            double fa = sdr_alias(fc, fs, NULL), step = floor(fa / fs * 4096 + 0.5), res = fabs(fa - step * fs / 4096);
+            double out = mode == SDR_FM ? 2.5 * bw + 2 * res : 4 * bw + 4 * res;
+            if (out < 20000) out = 20000;
+            int m, d2, D = sdr_split((int)(fs / out), &m, &d2);
+            if (D < 2) continue;
+            sdr_rec_t c = { .depth = DEPTH[i], .tdiv = TDIV[k], .fs = fs, .n = DEPTH[i] - 16, .m = m, .d2 = d2, .step = (uint32_t)step, .fold = f, .out = fs / D, .div = div };
+            double room = (double)(1 << 19) * D;
+            if (room > 1.6 * fs) room = 1.6 * fs;
+            if (room > DEPTH[i] * full - 16) room = DEPTH[i] * full - 16;
+            if (c.n > room) c.n = (int)room & ~7;
+            c.t = c.n / fs;
+            if (c.t < 0.012) continue;
+            /* the sound, against the time that goes by: the capture runs to its end, then it is read */
+            double score = c.t / (DEPTH[i] / fs + c.n * per + 0.7) * c.t / (c.t + 0.15) / (1 + pow(10, (need - f) / 4));
+            if (score > best * 1.0001) { best = score; *r = c; }
+        }
     }
     return best > 0 ? 0 : -1;
 }
