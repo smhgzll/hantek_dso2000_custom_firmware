@@ -37,6 +37,14 @@ Planned:
 * SCPI queries per second, network vs. USB;
 * the time each native menu command takes.
 
+### Spectrum analyzer (2026-12-20)
+
+A DSO2D15 with 0.14.0, over WiFi, the signal 100 MHz on CH1. Spectra a second, counted over 8 s with `dsomod spectrum status`: the table in
+[SPECTRUM_ARCHITECTURE.md](SPECTRUM_ARCHITECTURE.md#what-a-spectrum-costs).
+
+`dsomod spectrum bench` there, with phoenix running beside it: an FFT with window and power of 1 024 points 4.1 ms, 4 096 points 18 ms, 16 384 points 109 ms, 65 536 points 556 ms; one 770 × 400 screen 99 ms. The emulator needs a
+quarter to a twelfth of that for the FFTs and half of it for the screen: **for calculations it is much faster than the scope**, and says nothing about how long they take there.
+
 ## Is dsomod slower than Hantek's firmware? (emulator, 2026-12-12)
 
 With its default settings, no: the same captures per second and the same CPU time per

@@ -445,9 +445,65 @@ static int cmd_classify(int argc, char **argv)
     return 0;
 }
 
+/* spm_quantile() against sorting: random lengths, many equal values, sorted ones */
+static int cmp_flt(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; }
+static int cmd_quantile(void)
+{
+    static float p[9000], t[9000];
+    int bad = 0;
+    for (int r = 0; r < 3000; r++) {
+        int n = r < 60 ? 1 + r / 3 : 1 + rand() % (r % 10 ? 900 : 9000), kind = rand() % 4;
+        for (int i = 0; i < n; i++) {
+            float x = (float)(pow(10, rand() / (double)RAND_MAX * 18 - 15));
+            p[i] = kind == 0 ? x : kind == 1 ? (float)(rand() % 5) : kind == 2 ? (float)i : (float)(n - i);
+        }
+        memcpy(t, p, (size_t)n * sizeof *t);
+        qsort(t, (size_t)n, sizeof *t, cmp_flt);
+        double med = n & 1 ? t[n / 2] : 0.5 * ((double)t[n / 2 - 1] + t[n / 2]);
+        bad += spm_quantile(p, n, 0.5) != med || spm_quantile(p, n, 0.1) != (double)t[(int)(0.1 * n)];
+    }
+    printf("%d\n", bad);
+    return 0;
+}
+
+/* what spd_iq() gives back to the edges of a band against the formula: the
+ * largest difference in dB over the part that is shown */
+static int cmd_droop(void)
+{
+    static int32_t iq[2 * (16384 + 8)];
+    static float P[16384];
+    static int16_t tab[2 * 4096];
+    double worst = 0;
+    spd_mix_table(tab);
+    for (int i = 0; i < 2 * (16384 + 8); i++) iq[i] = (rand() % 2001 - 1000) * 65536;
+    for (int t = 0; t < 2; t++) {
+        spd_t p;
+        int n = t ? 16384 : 1024;
+        if (spd_init_complex(&p, n, n, SW_BH4, 0)) return 3;
+        for (int d2 = 1; d2 <= 32; d2 += d2 == 1 ? 1 : 6)
+            for (int m = 2; m <= 8; m += 3) {
+                spd_cfg_t c = { .fs = 250e6, .vpc = 0.004, .max_seg = 1 };
+                spd_info_t in;
+                if (!spd_iq(&p, &c, iq, n + 8, m, d2, 100, tab, P, &in)) return 4;
+                int D = m * d2;
+                for (int k = 0; k < n; k++) {
+                    double x = M_PI * ((double)k / n - 0.5), h = x ? sin(x) / (D * sin(x / D)) : 1;
+                    if (h < 0.72) continue;
+                    double e = fabs(10 * log10(p.droop[k] * pow(h, 6)));
+                    if (e > worst) worst = e;
+                }
+            }
+        spd_free(&p);
+    }
+    printf("%.6f\n", worst);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) return 2;
+    if (!strcmp(argv[1], "droop")) return cmd_droop();
+    if (!strcmp(argv[1], "quantile")) return cmd_quantile();
     const char *c = argv[1];
     if (!strcmp(c, "rfft")) return cmd_rfft(argc, argv);
     if (!strcmp(c, "cfft")) return cmd_cfft(argc, argv);

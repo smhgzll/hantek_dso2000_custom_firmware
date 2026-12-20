@@ -22,6 +22,8 @@ typedef struct {
     int16_t *xbuf;         /* n samples */
     int32_t *out, *work;   /* n + 2, n (complex plans: 2n each) */
     int cplx;              /* a complex (zoom) plan */
+    float *droop;          /* spd_iq(): what the CICs of droop_D lost at a bin, made good (n values) */
+    int droop_D;
     double s1, s2;         /* sum w, sum w^2 over seg (w as 0..1) */
 } spd_t;
 

@@ -115,7 +115,7 @@ frame. That thread also starts the captures, so the memory does not change while
   span and decimated on the way (`ddc.h`: a mixer and two third-order CIC filters, 16384 I/Q pairs at most). The long
   record is never held anywhere. An FFT of those pairs has the resolution of the whole record.
 
-A record longer than 600,000 samples takes seconds to read. The first answer after a change is therefore made from the newest
+A record longer than 600,000 samples takes one to two seconds to read. The first answer after a change is therefore made from the newest
 400,000; the whole record follows.
 
 A record is thrown away if the next capture was started while it was read (the hook counts the starts),
@@ -140,7 +140,44 @@ RBW in the emulator (a 10 MHz tone, balanced profile). Before, it was 125 kHz in
 
 A stopped scope still holds its last capture, so zooming works there too, down to what that record allows.
 
-The header shows how long reading took; `READ_MS` in the results has it as a number. **Reading times on a real scope were not measured.**
+The header shows how long reading took; `READ_MS` in the results has it as a number.
+
+### What a spectrum costs
+
+On a real DSO2D15 (2026-12-20), CH1 with 100 MHz, over WiFi. The scope has to sample at 250 MSa/s or more for such a signal, so these are the longest records; a slower signal needs fewer samples for the
+same detail.
+
+| Span | Samples read | Reading | Spectra a second, before | now |
+|---|---|---|---|---|
+| 60 MHz | 16 384 | 0.04 s | 2.7 | 4.2 |
+| 20 MHz | 16 384 | 0.06 s | 0.85 | 3.8 |
+| 5 MHz | 16 392 | 0.1 s | 1.7 | 3.4 |
+| 1 MHz | 98 344 | 0.3 s | 0.6 | 3.0 |
+| 100 kHz | 983 408 | 0.85 to 1.0 s | 0.6 to 0.7 | 1.0 |
+| 10 kHz and less | 2 097 928 | 1.8 s | 0.4 to 0.7 | 0.5 |
+
+Reading takes just under 1 µs a sample. It is the SPI driver of the kernel, which moves the FPGA's data by interrupts; the job cannot make it faster. `dsomod spectrum set PROFILE fast` asks for half the detail, and so for half the samples.
+
+"Before" is the first build of 0.14.0 on the same scope. Its time went to four things that the emulator, with its fast floating point, had hidden:
+
+* **Two sines for each of 16 384 bins**, for what the decimation takes from the edges of the band. The CPU has no floating point unit, and this took longer than the FFT itself. The values are the same for every spectrum: now a table, with
+  straight lines between every 32nd bin (the difference is below 0.0003 dB).
+* **The noise floor as the median of 8000 values, by sorting them**, several times a spectrum. `spm_quantile()` finds the middle value without sorting; `make test-spectrum` compares the two on 3000 lists.
+* **The spectrum of everything beside the zoomed band**, made anew for every picture to see whether the signal is still the same. While the signal is known and the counter says the same, every 1.5 s is enough.
+  A signal that changes is still found and centred within 3 to 5 s (in the emulator, 10 to 12 to 17 MHz with a span of 200 kHz, with and without the counter).
+* **The share of the CPU.** phoenix redraws its screen as often as it can and left the job 38 %. The job now runs at nice -5. It waits for phoenix's next record after each spectrum, so phoenix always gets its turn.
+
+`dsomod spectrum status` gives the three parts of the time: `FFT_MS`, `FIND_MS` (signal, peaks, measurements), `DRAW_MS`.
+
+## The scale fits the signal
+
+8-bit samples leave 50 to 70 dB between a signal and the noise of a wide span, a narrow band of a long record more than 100. No fixed scale is right for both: with 20 dB/div the whole trace sat in the upper half of the screen, with the
+other half empty. `scale_fit()` takes the highest point and the level that a tenth of the trace is below, puts the reference level 5 to 10 dB over the first, and takes 5, 10 or 20 dB/div, the smallest that has both on the screen.
+
+* After **Auto**, for three spectra.
+* When the analyzer opens, only if the saved scale does not suit: the peak outside, or more than about a third of the screen empty above or below.
+* Only from a record that fits the view: the one before has another band, or not the detail yet. For a signal whose level or frequency moves, the highest of the last spectra counts.
+* A scale or position knob, or a `REF`, `DBDIV` or `UNIT` from SCPI or the web page, ends it at once: what you set stays.
 
 ## The signal and its harmonics
 

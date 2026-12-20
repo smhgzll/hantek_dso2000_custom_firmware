@@ -122,23 +122,59 @@ double spm_band_power(const spm_t *s, double fa, double fb)
     return sum / s->enbw;
 }
 
-static int cmpf(const void *a, const void *b)
+/* t[k] as if t were sorted; what is before it is not higher. Powers as the
+ * integers their bits make: for numbers >= 0 that is the same order, and to
+ * compare two floats is a call without an FPU. Sorting 8000 bins for their
+ * median took longer than their FFT */
+static int32_t select_k(int32_t *t, int n, int k)
 {
-    float x = *(const float *)a, y = *(const float *)b;
-    return x < y ? -1 : x > y;
+    int lo = 0, hi = n - 1;
+    while (lo < hi) {
+        int32_t a = t[lo], b = t[lo + (hi - lo) / 2], c = t[hi];
+        int32_t piv = a < b ? b < c ? b : a < c ? c : a : a < c ? a : b < c ? c : b;
+        int i = lo, j = hi;
+        while (i <= j) {
+            while (t[i] < piv) i++;
+            while (t[j] > piv) j--;
+            if (i > j) break;
+            int32_t x = t[i];
+            t[i++] = t[j];
+            t[j--] = x;
+        }
+        if (k <= j) hi = j;
+        else if (k >= i) lo = i;
+        else break;
+    }
+    return t[k];
+}
+
+static float bits_f(int32_t i) { float f; memcpy(&f, &i, sizeof f); return f; }
+
+/* where the part q (0 .. 1) of n powers is not higher; q = 0.5 and n even:
+ * the mean of the two in the middle; < 0: no memory */
+double spm_quantile(const float *p, int n, double q)
+{
+    int32_t *t = n > 0 ? malloc((size_t)n * sizeof *t) : NULL;
+    if (!t) return -1;
+    memcpy(t, p, (size_t)n * sizeof *t);
+    int k = (int)(q * n), half = q == 0.5 && !(n & 1);
+    if (k > n - 1) k = n - 1;
+    double v = bits_f(select_k(t, n, k));
+    if (half) {
+        int32_t below = t[0];
+        for (int i = 1; i < k; i++) if (t[i] > below) below = t[i];
+        v = 0.5 * (v + bits_f(below));
+    }
+    free(t);
+    return v;
 }
 
 double spm_floor(const spm_t *s, double fa, double fb)
 {
     int a, b;
     if (!krange(s, fa, fb, &a, &b)) return 0;
-    int n = b - a + 1;
-    float *t = malloc((size_t)n * sizeof *t);
-    if (!t) return 0;
-    memcpy(t, s->p + a, (size_t)n * sizeof *t);
-    qsort(t, (size_t)n, sizeof *t, cmpf);
-    double med = n & 1 ? t[n / 2] : 0.5 * ((double)t[n / 2 - 1] + t[n / 2]);
-    free(t);
+    double med = spm_quantile(s->p + a, b - a + 1, 0.5);
+    if (med < 0) return 0;
     /* a bin of Gaussian noise: power ~ mean * chi^2(2K) / 2K for K averaged
      * spectra; its median over its mean: ln 2 for K = 1, else about
      * (1 - 1 / 9K)^3 (Wilson-Hilferty) */
@@ -597,13 +633,8 @@ int spm_phase_noise(const spm_t *s, double fc, const double *offs, int n, double
         double c = spm_bin(s, f);
         int a, b;
         if (!krange(s, spm_freq(s, c - w), spm_freq(s, c + w), &a, &b)) continue;
-        int m = b - a + 1;
-        float *t = malloc((size_t)m * sizeof *t);
-        if (!t) return -1;
-        memcpy(t, s->p + a, (size_t)m * sizeof *t);
-        qsort(t, (size_t)m, sizeof *t, cmpf);
-        double med = m & 1 ? t[m / 2] : 0.5 * ((double)t[m / 2 - 1] + t[m / 2]);
-        free(t);
+        double med = spm_quantile(s->p + a, b - a + 1, 0.5);
+        if (med < 0) return -1;
         out[i] = db(med / r / (s->enbw * s->df) / pc);
         cnt++;
     }

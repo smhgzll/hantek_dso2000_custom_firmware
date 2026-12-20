@@ -49,7 +49,7 @@ void spd_free(spd_t *s)
 {
     sfft_free(&s->fft);
     sw_free(&s->w);
-    free(s->wpad); free(s->xbuf); free(s->out); free(s->work);
+    free(s->wpad); free(s->xbuf); free(s->out); free(s->work); free(s->droop);
     memset(s, 0, sizeof *s);
 }
 
@@ -315,11 +315,40 @@ static void iq_offset(int32_t *z, int cnt, uint32_t by, const int16_t *tab)
     }
 }
 
+/* 1 / |H|^2 of the three CICs at every bin, lowest frequency first. The same
+ * for every spectrum, and two sines a bin take longer than the FFT on a CPU
+ * without an FPU: calculated once, every 32nd bin, straight lines between
+ * (0.001 dB) */
+static int droop_make(spd_t *s, int D)
+{
+    int n = s->n, st = n >= 2048 ? 32 : 1;
+    if (s->droop && s->droop_D == D) return 0;
+    if (!s->droop && !(s->droop = malloc((size_t)n * sizeof *s->droop))) return -1;
+    double a = 0;
+    for (int k = 0; k <= n / 2; k += st) {                  /* (the two halves are alike) */
+        double x = M_PI * ((double)k / n - 0.5), h = 1;
+        if (D > 1 && x != 0) {
+            h = sin(x) / (D * sin(x / D));
+            if (h < 0.7) h = 0.7;                           /* (the outer part is never shown) */
+        }
+        h *= h * h;
+        h = 1 / (h * h);
+        for (int i = k ? 1 : st; i <= st; i++) {
+            int b = k - st + i;
+            s->droop[b] = (float)(k ? a + (h - a) * i / st : h);
+            if (b) s->droop[n - b] = s->droop[b];
+        }
+        a = h;
+    }
+    s->droop_D = D;
+    return 0;
+}
+
 int spd_iq(spd_t *s, const spd_cfg_t *c, const int32_t *iq, int cnt, int m, int d2, uint32_t step,
            const int16_t *tab, float *P, spd_info_t *info)
 {
     int n = s->n, seg = s->seg, D = m * d2;
-    if (!s->cplx || cnt - DDC_SETTLE < seg || D < 1) return 0;
+    if (!s->cplx || cnt - DDC_SETTLE < seg || D < 1 || droop_make(s, D)) return 0;
     int32_t *z = s->work;
     memcpy(z, iq + 2 * DDC_SETTLE, (size_t)seg * 2 * sizeof *z);
     memset(z + 2 * seg, 0, (size_t)(n - seg) * 2 * sizeof *z);
@@ -335,16 +364,11 @@ int spd_iq(spd_t *s, const spd_cfg_t *c, const int32_t *iq, int cnt, int m, int 
     double fs_out = c->fs / D, g = 16384.0 * ldexp((double)D * D * D, -ddc_shift(m, d2));
     /* a sine of A samples is A / 2 in the band */
     double base = 2.0 * c->vpc * c->vpc / (s->s1 * s->s1) / (g * g), sc = ldexp(base, 2 * e);
+    float scf = (float)sc;
     for (int k = 0; k < n; k++) {
         int b = (k + n / 2) & (n - 1);                   /* the lowest frequency first */
         int64_t r = z[2 * b], i = z[2 * b + 1];
-        double x = M_PI * ((double)k / n - 0.5), h = 1;  /* the three CICs' loss at that place */
-        if (D > 1 && x != 0) {
-            h = sin(x) / (D * sin(x / D));
-            if (h < 0.7) h = 0.7;                        /* (the outer part is never shown) */
-        }
-        h *= h * h;
-        P[k] = (float)((double)(uint64_t)(r * r + i * i) * sc / (h * h));
+        P[k] = (float)(uint64_t)(r * r + i * i) * scf * s->droop[k];
     }
     if (info) {
         fill_info(s, c, fs_out, 1, info);
@@ -400,7 +424,7 @@ int spd_plan_record(const spd_want_t *w, spd_rec_t *r)
 {
     static const int DEPTH[] = { 40000, 400000, 4000000 };
     static const double STEP[] = { 5, 2, 1 };
-    const double cheap = 530000;                         /* samples read in about a tenth of a second */
+    const double cheap = 530000;                         /* samples read in half a second */
     spd_rec_t now, best, x;
     int have = w->depth > 0 && w->tdiv > 0 && w->tdiv < 0.09 && record_of(w, w->depth, w->tdiv, w->fixed ? 0 : 1.999, &now), any = 0;
     if (w->fixed) {

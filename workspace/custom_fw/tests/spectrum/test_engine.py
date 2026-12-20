@@ -898,11 +898,18 @@ def test_fixtures():
           "filter response fixture: a band-pass with |H(f0)| = 1 and -3 dB points f0 / Q apart")
 
 
+def test_quantile():
+    bad = int(run("quantile"))
+    check(bad == 0, "median and 10 %% point without sorting: the same as with sorting, 3000 lists (%d differ)" % bad)
+    worst = float(run("droop"))
+    check(worst < 0.002, "what the decimator takes from a band's edges is given back within 0.002 dB (%.5f dB)" % worst)
+
+
 def main():
     build()
     for t in (test_rfft, test_cfft, test_windows, test_levels, test_detectors, test_curve, test_single_bins, test_ddc, test_welch,
               test_amplitude, test_zero_padding, test_zoom, test_stft, test_zerospan, test_counter, test_measurements,
-              test_deep, test_plan, test_fundamental,
+              test_deep, test_plan, test_fundamental, test_quantile,
               test_peak_interpolation, test_peak_short_record, test_alias, test_fixtures):
         try:
             t()

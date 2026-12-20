@@ -28,6 +28,7 @@
 #include <string.h>
 #include <sys/file.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -63,6 +64,10 @@ static struct {                         /* with a band: the rest of the spectrum
     int win, ok, nbins;
     float *P;
     spd_info_t info;
+    spm_t m;                            /* the last one, of channel c, made at us */
+    int c;
+    int64_t us;
+    double fs, vpc;
 } g_wide = { .win = -1 };
 /* the signal: the fundamental of what is at the input, wherever the view is */
 static struct { int ch, hits; double f, u, v2, top; int64_t us; uint32_t at; } g_sig;       /* u: how well f is known; top: the highest
@@ -831,11 +836,18 @@ static void folds(spm_t *m)
 }
 
 /* with a band: the spectrum of everything, from the samples at the record's
- * end. It only says where the signal is, and how it looks outside the view */
-static int wide(int c, spm_t *m)
+ * end. It only says where the signal is, and how it looks outside the view.
+ * One that is at most age us old will do */
+static int wide(int c, spm_t *m, int64_t age)
 {
     int n = 8192, win = eff_win();
+    int64_t t = now_us();
     if (!g_zoom || g_xn < n) return -1;
+    if (g_wide.win == win && g_wide.us && g_wide.c == c && g_wide.fs == A.fs && g_wide.vpc == A.vpc[c] && t >= g_wide.us && t - g_wide.us < age) {
+        *m = g_wide.m;
+        return 0;
+    }
+    g_wide.us = 0;
     if (!g_wide.P) g_wide.P = malloc((size_t)(n / 2 + 1) * sizeof *g_wide.P);
     if (!g_wide.P) return -1;
     if (g_wide.win != win) {
@@ -853,6 +865,7 @@ static int wide(int c, spm_t *m)
                   .avg = 1, .fmin = 0, .fmax = top, .ip = &g_wide.ip };
     m->lobe = lobe_of(&g_wide.plan);
     folds(m);
+    g_wide.m = *m; g_wide.c = c; g_wide.us = t; g_wide.fs = A.fs; g_wide.vpc = A.vpc[c];
     return 0;
 }
 
@@ -1043,6 +1056,20 @@ static void traces_reset(void)
     for (int c = 0; c < 2; c++) C[c].nemi = 0;
 }
 
+static int g_fit;                        /* scale_fit() for so many spectra still: > 0 from Auto, < 0 after the start */
+static int64_t g_fit_us;                 /* since then */
+static void fit_for(int n) { g_fit = n; g_fit_us = now_us(); }
+
+/* what a spectrum costs, ms: the FFTs, the search and the measurements, the
+ * picture (dsomod spectrum status) */
+static struct { int64_t at; double fft, find, draw; } g_cost;
+static void cost(double *ms)
+{
+    int64_t t = now_us();
+    *ms = *ms * 0.7 + 0.3 * (t - g_cost.at) / 1e3;
+    g_cost.at = t;
+}
+
 static double lvl(double v2) { return sui_level(&S, v2); }
 static double step125(double v, int up);
 static void ref_usual(void);
@@ -1139,24 +1166,37 @@ static int still_there(const spm_t *w, double f, double cnt)
  * harmonic is higher, and also while the view is somewhere else. From the
  * whole spectrum (with a band: the one of the record's last samples), then
  * the band itself where it holds more detail. A signal too slow for those is
- * found by the FPGA's counter. */
+ * found by the FPGA's counter.
+ * The whole spectrum beside a band costs as much as a third of the band's:
+ * while the signal is known and the counter says the same, it is looked at
+ * every one and a half seconds; the band itself every time. */
 static void signal_find(int c)
 {
-    spm_t s = spm_of(c), w;
+    static struct { int c, k; int64_t us; double fs, f, u, v2, cnt; } said_w;    /* what the whole one said */
+    static spm_t w;
+    static double said;                                  /* another signal, seen once */
+    spm_t s = spm_of(c);
     spm_peak_t pk;
     int64_t t = now_us();
-    int wideok = 1, k = 0;
-    if (!g_zoom) w = s;
-    else wideok = !wide(c, &w);
+    int wideok = 1, k = 0, again = 0;
     if (g_sig.ch != c || sig_old()) g_sig.f = 0;
-    double f = 0, u = 0, v2 = 0, slow = wideok ? dc_lobe(&w) : 0, cnt = g_rec ? g_cnt[c] : 0;
-    if (wideok && cnt > 0 && (v2 = above_rate(&w, cnt)) > 0) { f = cnt; u = 1; k = 1; }
+    double f = 0, u = 0, v2 = 0, slow, cnt = g_rec ? g_cnt[c] : 0;
+    if (!g_zoom) { w = s; said_w.f = 0; }
+    else if (g_sig.f > 0 && !(said > 0) && said_w.f > 0 && said_w.c == c && said_w.fs == A.fs && t - said_w.us < 1500000 && t >= said_w.us &&
+             fabs(cnt - said_w.cnt) <= 1e-3 * cnt) again = 1;
+    else wideok = !wide(c, &w, 0);
+    slow = wideok ? dc_lobe(&w) : 0;
+    if (again) { f = said_w.f; u = said_w.u; v2 = said_w.v2; k = said_w.k; }
+    else if (wideok && cnt > 0 && (v2 = above_rate(&w, cnt)) > 0) { f = cnt; u = 1; k = 1; }
     else if (wideok && (k = spm_fundamental(&w, g_sig.f, cnt, &pk))) {
         f = pk.f; v2 = pk.p; u = 0.1 * w.df;
         /* a counter that says less than this spectrum can show is right: what
          * was found there are harmonics of it */
         if (cnt > 0 && cnt < 0.7 * slow && near_multiple(f, cnt, w.df)) { f = cnt; u = 1; v2 = 0; }
     } else if (cnt > 0 && cnt < slow) { f = cnt; u = 1; }
+    if (g_zoom && !again) {
+        said_w.c = c; said_w.k = k; said_w.us = t; said_w.fs = A.fs; said_w.f = wideok ? f : 0; said_w.u = u; said_w.v2 = v2; said_w.cnt = cnt;
+    }
     if (g_zoom) {
         spm_peak_t z;
         double lo = dc_lobe(&s), f0 = s.f0 > 0 ? s.f0 : 0;
@@ -1176,11 +1216,10 @@ static void signal_find(int c)
     }
     /* a short record sees an AM signal at one place of its envelope: the highest of late */
     if (g_sig.ch != c) g_sig.top = 0;
-    if (wideok) g_sig.top = fmax(0.9 * g_sig.top, spm_extreme(&w, dc_lobe(&w), w.fmax, 1, &pk) ? 0 : pk.p);
+    if (wideok && !again) g_sig.top = fmax(0.9 * g_sig.top, spm_extreme(&w, dc_lobe(&w), w.fmax, 1, &pk) ? 0 : pk.p);
     if (!(f > 0)) return;                                /* the last one stays for a few seconds */
     /* one record alone does not make it another signal while the one there
      * was is still to be seen: the next has to say the same */
-    static double said;
     if (g_sig.f > 0 && fabs(f / g_sig.f - 1) > 0.02 && !(said > 0 && fabs(f / said - 1) < 0.02) && wideok && still_there(&w, g_sig.f, cnt)) {
         said = f;
         g_sig.us = t; g_sig.at = g_spectra;
@@ -1476,7 +1515,7 @@ static void measure(void)
         spm_harm_t r;
         spm_t w;
         /* a band that does not hold the first three: from the whole spectrum */
-        if (g_zoom && (!(f1 > s.fmin) || 3.1 * f1 > s.fmax) && !wide(c, &w) && f1 > dc_lobe(&w)) s = w;
+        if (g_zoom && (!(f1 > s.fmin) || 3.1 * f1 > s.fmax) && !wide(c, &w, 2000000) && f1 > dc_lobe(&w)) s = w;
         if (spm_harmonics(&s, f1 > dc_lobe(&s) && f1 < s.fmax ? f1 : 0, 20, &r)) { mline(C_WARN, "Harmonics: no fundamental"); break; }
         fmt_f(b1, sizeof b1, r.f[1]);
         mline(C_TXT, "H1 %s %s", b1, lvs(r.p[1], 2, 0));
@@ -2019,7 +2058,8 @@ static void write_last(void)
     if (S.view == VW_PEAKS && S.app == APP_SPEC)                  /* frequency, level, dBc, note: tabs between */
         for (int i = 0; i < V.npeaks; i++) fprintf(f, "PK%d=%s\n", i + 1, V.peaks[i]);
     fputs(g_res, f);
-    fprintf(f, "APP=%s\nFRAME_MS=%.2f\nREC_S=%.6g\nDUTY=%.6g\n", SPEC_APP_NAMES[S.app], A.frame_ms, A.rec_s, A.duty);
+    fprintf(f, "APP=%s\nFRAME_MS=%.2f\nREC_S=%.6g\nDUTY=%.6g\nFFT_MS=%.1f\nFIND_MS=%.1f\nDRAW_MS=%.1f\n", SPEC_APP_NAMES[S.app], A.frame_ms, A.rec_s, A.duty,
+            g_cost.fft, g_cost.find, g_cost.draw);
     if (S.app == APP_EMI)
         for (int i = 0; i < V.nemi; i++) {
             const spec_emisig_t *e = &V.emi[i];
@@ -2182,6 +2222,7 @@ static void reload_state(void)
         traces_reset();
     if (old.cal != S.cal || strcmp(old.calname, S.calname) || old.limit != S.limit) load_aux();
     if (old.span != S.span || old.center != S.center) g_faster = 1;
+    if (old.ref != S.ref || old.dbdiv != S.dbdiv || old.unit != S.unit) g_fit = 0;
     if (old.span != S.span || old.center != S.center || old.ref != S.ref || old.dbdiv != S.dbdiv ||
         old.view != S.view || old.emi != S.emi || old.app != S.app) traces_reset();
     if (old.app != S.app) app_enter(&old);
@@ -2420,6 +2461,7 @@ static void auto_tune(void)
     /* too slow for the spectrum there is: as high as the record's extremes allow */
     if (!(g_sig.v2 > 0) && g_rec) v = 0.5 * pow((g_rec->hi[c] - g_rec->lo[c]) / 2.0 * A.vpc[c], 2);
     if (v > 0) S.ref = spu_is_log(S.unit) ? ceil(lvl(v) / 5) * 5 + 5 : ref_over(v);
+    fit_for(3);                                         /* and dB/div, when the new range is there */
 }
 
 static void key(int code, int value)
@@ -2437,6 +2479,7 @@ static void key(int code, int value)
     if (S.app != APP_SPEC && (code == 51 || code == 52 || code == 36 || code == 41 || code == 42 || code == 31 ||
                               code == 19 || code == 43 || code == 44 || code == 32))
         return;                                       /* frequency keys belong to the spectrum */
+    if ((code >= 37 && code <= 40) || (code >= 47 && code <= 50) || code == 29 || code == 30) g_fit = 0;      /* the user's own scale */
     switch (code) {
     case 51: span_knob(0); break;                                            /* tbase+ (clockwise) : narrower */
     case 52: span_knob(1); break;                                            /* tbase- : wider */
@@ -2816,11 +2859,47 @@ static void render(void)
     V.vis_w = g_shm->vis_w;
     int target = g_shm->img_ready == 0 ? 1 : 0;
     for (int i = 0; i < 50 && g_shm->reading == target + 1; i++) nap_ms(2);
+    g_cost.at = now_us();
     sui_render(&V, &S, g_shm->img[target]);
+    cost(&g_cost.draw);
     g_shm->img_w = w; g_shm->img_h = h;
     __sync_synchronize();
     g_shm->img_ready = target;
     g_shm->img_seq++;
+}
+
+/* ------------------------------------------------------------- the scale */
+
+/* Reference level and dB/div for what is there: the highest near the top,
+ * the noise low on the screen. An 8-bit record has 50 to 70 dB between them,
+ * a long one more than 100: no one scale is right for both. After the start
+ * only when the saved one leaves more than a third of the screen empty above
+ * or below, or the peak outside */
+static void scale_fit(void)
+{
+    if (!g_fit) return;
+    int start = g_fit < 0, t = S.mk_trace[S.mkr - 1] - 1;
+    if (S.app != APP_SPEC || !spu_is_log(S.unit) || S.src == SRC_FILE) { g_fit = 0; return; }
+    if (t < 0 || !V.tr_on[t]) t = 0;
+    if (!V.tr_on[t] || V.npts < 10) return;
+    /* not from the record before: it has another band, or no detail yet (with
+     * Zoom on Screen it never gets any) */
+    const spec_chan_t *ch = &C[V.tr_ch[t]];
+    double span = V.f_hi - V.f_lo;
+    if (ch->f0 > V.f_lo + 0.05 * span || ch->f0 + ch->nbins * ch->df < V.f_hi - 0.05 * span) return;
+    if (ch->info.rbw > span / 20 && now_us() - g_fit_us < 6000000) return;
+    g_fit += start ? 1 : -1;
+    double hi = 0, lo = spm_quantile(V.tr[t], V.npts, 0.1);
+    for (int i = 0; i < V.npts; i++) if (V.tr[t][i] > hi) hi = V.tr[t][i];
+    if (!(hi > 0) || !(lo > 0)) return;
+    /* AM, or a signal whose frequency moves: the highest of late */
+    if (g_sig.ch == V.tr_ch[t] && g_sig.top > hi && g_sig.f > V.f_lo && g_sig.f < V.f_hi) hi = g_sig.top;
+    double top = lvl(hi), bot = lvl(lo) - 5, all = 10 * S.dbdiv;
+    if (start && top <= S.ref && top > S.ref - 0.35 * all && bot < S.ref - 0.6 * all && bot > S.ref - 1.1 * all) return;
+    S.ref = ceil(top / 5) * 5 + 5;
+    double need = (S.ref - bot) / 10;
+    S.dbdiv = need <= 5 ? 5 : need <= 10 ? 10 : 20;
+    state_write();
 }
 
 static void update(void)
@@ -2831,7 +2910,7 @@ static void update(void)
         g_upd_dt = dt > 0 && dt < 10 ? dt : g_upd_dt;
         V.fps = V.fps * 0.8 + 0.2 / (g_upd_dt > 0.01 ? g_upd_dt : 0.01);
     }
-    g_last_spec_us = t;
+    g_last_spec_us = g_cost.at = t;
     for (int c = 0; c < 2; c++) {
         if (wanted(c) && C[c].on) analyse(c);
         else C[c].on = 0;
@@ -2846,13 +2925,16 @@ static void update(void)
     V.time_n = 0;
     if (!trigger_ok()) { snprintf(V.warn, sizeof V.warn, "waiting: software trigger (after the capture)"); return; }
     traces();
+    cost(&g_cost.fft);
     signal_find(V.tr_ch[0]);
+    scale_fit();
     harmonics_view();
     follow();
     markers();
     peak_rows();
     measure();
     limits();
+    cost(&g_cost.find);
     if (V.lim_fail && S.limact == LA_FREEZE) g_frozen = 1;
     if (V.lim_fail && S.limact == LA_SAVE) {
         static int64_t last;
@@ -2888,6 +2970,10 @@ int spec_job(int bg)
     sa.sa_handler = on_kick;
     sigaction(SIGUSR1, &sa, NULL);
     signal(SIGPIPE, SIG_IGN);
+    /* phoenix redraws its own screen as often as it can and left the job 38 %
+     * of the CPU; the job waits for phoenix's next record after each spectrum,
+     * so neither can shut the other out */
+    setpriority(PRIO_PROCESS, 0, -5);
 
     /* from here a kick reaches this job (spec.c's job_pid) */
     dprintf(lk, "%d\n", (int)getpid());
@@ -2914,6 +3000,7 @@ int spec_job(int bg)
     write_last();
     sui_theme();
     g_shm->on = 1;
+    fit_for(-2);
     keys_take(1);
     int64_t last_render = 0, last_last = 0, last_theme = now_us();
     int dirty = 1;

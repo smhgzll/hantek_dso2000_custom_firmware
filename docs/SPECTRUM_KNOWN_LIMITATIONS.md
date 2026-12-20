@@ -43,8 +43,8 @@ RC), so no figure here describes a real scope's noise, spurs or frequency respon
 ## What the samples allow
 
 * **A fine RBW takes time.** An RBW of 100 Hz needs a record of about 20 ms, and reading a long record takes longer than
-  making it: the update rate falls as the span gets narrow. Records of millions of points took 7 to 9 s
-  in the emulator; on a real scope it was not measured. The first picture after a change uses the newest 400,000
+  making it: the update rate falls as the span gets narrow. On a real scope reading takes just under 1 µs a sample:
+  1 s for a span of 100 kHz with a 100 MHz signal, 1.8 s for 10 kHz ([what it costs](SPECTRUM_ARCHITECTURE.md#what-a-spectrum-costs)). The first picture after a change uses the newest 400,000
   samples.
 * **The harmonics found are those that stand out.** A harmonic under the noise floor is not marked, and the numbers go on after it. Two
   signals that are not multiples of one another are not told apart as two series: the one that explains more of the power gets the
@@ -73,8 +73,8 @@ RC), so no figure here describes a real scope's noise, spurs or frequency respon
 * **Waterfall and density are of the captures the job sees.** The job skips captures
   while it computes. Rows carry their capture's time, and a dotted line marks a pause in
   the stream.
-* **Update rate.** All rates on these pages are the emulator's. QEMU runs much slower than
-  the real CPU, and the host was loaded. No update rate is claimed for the real scope.
+* **Update rate.** On a real DSO2D15 3 to 4 spectra a second down to a span of 1 MHz, with a 100 MHz signal (2026-12-20); one of 0.5 to 1 s and more below that.
+  Other rates on these pages are the emulator's, if nothing else is said.
 
 ## The applications
 

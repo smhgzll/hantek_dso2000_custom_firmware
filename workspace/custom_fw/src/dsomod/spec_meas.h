@@ -47,6 +47,7 @@ double spm_band_power(const spm_t *s, double fa, double fb);
 /* the noise floor in [fa, fb] as power per bin (V^2): the median bin,
  * corrected for the statistics of an averaged periodogram */
 double spm_floor(const spm_t *s, double fa, double fb);
+double spm_quantile(const float *p, int n, double q);   /* powers: the level that the part q of them does not exceed */
 
 typedef struct { double power, psd, lo, hi; } spm_chp_t;          /* V^2, V^2/Hz, Hz */
 int  spm_chp(const spm_t *s, double fc, double bw, spm_chp_t *r);

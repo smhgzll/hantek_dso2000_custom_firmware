@@ -36,7 +36,7 @@ Everything is where you would look for it, and most of it is also in one place:
 > [!IMPORTANT]
 > **Early stage.** Version 0.14.0 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.14.0).
 > New in it: an **impedance graph**, a **part tester**, a **spectrum** that shows more the closer you zoom in, and **long captures with keys to go through
-> them** on the logic analyzer. **All of this has run in the emulator only**, not on a real scope. 0.13.0 (LCR meter and voltmeter) runs on one real scope, a DSO2D15, where the first parts were measured on
+> them** on the logic analyzer. It runs on one real scope, a DSO2D15, since 2026-12-20; **there only the spectrum was tried so far**, the rest of it in the emulator. 0.13.0 (LCR meter and voltmeter) measured its first parts on that scope on
 > 2026-12-19; most of the figures for its accuracy are still from the emulator. Of what came before, 0.12.1's fixes were made and
 > measured on that same scope, 0.12.5 and 0.12.6 (the Auto key keeps the smoothing) were tried on it for a short time, and
 > one owner of a Kingst LA1010 reports that its driver (0.12.3) works: a capture at 4 MHz with I2C decoded, with 0.12.6. Much of the rest (the instruments, the network
@@ -103,7 +103,8 @@ model names are trademarks of their owners.
 
 ## What is new in 0.14.0: impedance graph, part tester, spectrum zoom
 
-Tested on a PC and in the emulator, **not yet on a real scope**. How to use it: [impedance graph and part tester, step by step](#impedance-graph-and-part-tester-step-by-step) and
+Tested on a PC and in the emulator. On a real scope, a DSO2D15 (2026-12-20), it starts and keeps all settings, and the spectrum was tried with a 100 MHz signal; **the impedance graph, the part tester, long captures and the mouse have not been tried
+on a real scope yet**. How to use it: [impedance graph and part tester, step by step](#impedance-graph-and-part-tester-step-by-step) and
 [spectrum zoom, step by step](#spectrum-zoom-and-harmonics-step-by-step).
 
 ### Impedance graph
@@ -138,7 +139,10 @@ so signals that were one hump come apart, as you know it from an SDR receiver.
 | 10 kHz | 125 kHz | 127 Hz |
 | 500 Hz | 125 kHz | 24 Hz |
 
-Measured in the emulator with a 10 MHz tone. A fine picture takes longer: the record itself must be long, and reading millions of points took 7 to 9 s there.
+Measured in the emulator with a 10 MHz tone. A fine picture takes longer, because the record must be long. On a real scope with a 100 MHz signal: 3 to 4 pictures a second down to a span of 1 MHz, 1 a second at 100 kHz, one every 2 s
+at 10 kHz.
+
+* **The scale fits by itself.** After **Auto**, and when the analyzer opens, the peak is near the top and the noise low on the screen. Turn a **V/div** or a **vertical position** knob, and your own scale stays until the next Auto.
 
 * **It follows your signal, not its 2nd harmonic.** Some signals have a harmonic that is higher than the signal itself. The analyzer now looks for the frequency that explains
   all the peaks, and keeps that one in view when you zoom.
@@ -1198,7 +1202,12 @@ Everything else, with how it works and what it cannot tell: [METER.md](docs/METE
 4. The view stays on your signal. To look at another place, turn the **horizontal position knob**: from then on the analyzer keeps the place you have chosen. **Auto** gives it back to the signal.
 5. **Harmonics** (page 2) sets what is written over the peaks: `Off`, `Numbers` (H1, H2, H3 …) or `Full` (with frequency and level). A number in brackets, `(H13)`, is a harmonic above half
    the sample rate. It is not really at that frequency. `(H2/3)` means that two of them lie on each other there.
-6. **Zoom** (page 3) set to `Screen` gives the old behaviour back: quick, but no finer when you zoom in. `Detail` is the normal setting.
+6. **The scale** (dBmV, dBV … per division) fits itself after **Auto** and when the analyzer opens: the peak near the top, the noise low on the screen. To set it yourself, turn the **V/div knob** for the dB per division and the
+   **vertical position knob** to move the picture up and down. **Auto** fits it again.
+7. **Zoom** (page 3) set to `Screen` gives the old behaviour back: quick, but no finer when you zoom in. `Detail` is the normal setting.
+
+How fast the picture comes depends on the span. On a real DSO2D15 with a 100 MHz signal: 3 to 4 times a second down to a span of 1 MHz, once a second at 100 kHz, every 2 s at 10 kHz and less. `dsomod spectrum set PROFILE fast` in the Terminal or over SSH
+makes it read half as much and show half the detail; `PROFILE balanced` is the normal setting.
 
 If zooming shows nothing new: the signal has nothing more to show at that place, **RBW** (page 1) is not on `Auto`, or **Zoom** is on `Screen`.
 
