@@ -299,11 +299,11 @@ static int dma_end(int bad)
     r[FCR] = g_fly.fcr | FCR_RESET;
     r[ISR] = ~0u;
     r[CCR] = g_fly.ccr;
+    /* out of the page before the lock goes: phoenix's own reads use page 0 (io_dma) */
+    if (!bad) memcpy(g_fly.to, (const uint8_t *)g_pv[g_fly.slot] + SKIP, g_fly.n);
     pthread_mutex_unlock((pthread_mutex_t *)(uintptr_t)SPI_LOCK);
     g_fly.on = 0;
-    if (bad) return -1;
-    memcpy(g_fly.to, (const uint8_t *)g_pv[g_fly.slot] + SKIP, g_fly.n);
-    return 0;
+    return bad ? -1 : 0;
 }
 
 /* n bytes from at into to by the current way; -1 = the port did not answer */

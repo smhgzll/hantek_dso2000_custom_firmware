@@ -6,11 +6,13 @@
  * the spectrum job (the numbers around it); tests/spectrum runs it on a PC.
  *
  * Two stages: a mixer and a third order CIC that keeps every m-th sample
- * (m 2..8, 32-bit sums), then a third order CIC for the rest (d2 up to 32).
- * The second one works in 32 bits as well: its input is shifted right first
- * (rounded) by as much as keeps its output below 2^31, which is all a CIC
- * needs (its sums may wrap). What that rounding adds is about 37 dB under the
- * converter's own quantisation, and 120 dB and more under full scale. The mixer's frequency is a whole number of fs / 4096, so its
+ * (m 2..8, 32-bit sums), then a third order CIC for the rest (d2 up to 32;
+ * the receiver's long records up to 1024). Up to d2 = 32 the second one works
+ * in 32 bits as well: its input is shifted right first (rounded) by as much as
+ * keeps its output below 2^31, which is all a CIC needs (its sums may wrap).
+ * What that rounding adds is 37 dB and more under the converter's own
+ * quantisation. With a larger d2 the shift would grow too large: there the
+ * second stage keeps 64-bit sums and no shift, as it always did. The mixer's frequency is a whole number of fs / 4096, so its
  * table holds it exactly: no phase is rounded, no spur comes from it. What a
  * CIC takes from the edges of its band is known and given back by the job
  * (ddc_gain2). Only a small part of the output band is ever shown (1/13 at
@@ -35,6 +37,7 @@
 #define DDC_MAXD2 32
 #define DDC_OVER  12                /* output rate / band, at least */
 #define DDC_Y     2048              /* first stage outputs of one go */
+#define DDC_D2_32 32                /* up to this d2 the second stage works in 32 bits */
 
 typedef struct {
     uint32_t idx, mask;             /* the place in seq; seq repeats after mask + 1 pairs */
@@ -43,6 +46,7 @@ typedef struct {
     int pre, post;                  /* of it: before the second stage (rounded), after it */
     uint32_t ai[3], aq[3];          /* the first stage's sums: next to each other (the ARM loop loads all six) */
     uint32_t ci[3], cq[3], bi[3], bq[3], di[3], dq[3];
+    uint64_t Bi[3], Bq[3], Di[3], Dq[3];    /* the same with a larger d2, in 64 bits */
     int32_t y[2 * DDC_Y];           /* the first stage's outputs of one go */
     int32_t seq[DDC_TAB + DDC_MAXM];    /* cos below, -sin above, in the order of use, and a little of its start again */
 } ddc_t;
@@ -71,7 +75,7 @@ static inline void ddc_start(ddc_t *s, const int16_t *tab, uint32_t step, int m,
     }
     s->m = m; s->d2 = d2;
     s->sh = ddc_shift(m, d2);
-    s->pre = s->sh > 1 ? s->sh - 1 : 0;     /* the second stage's output stays under 2^31 */
+    s->pre = s->sh > 1 && d2 <= DDC_D2_32 ? s->sh - 1 : 0;     /* the second stage's output stays under 2^31 */
     s->post = s->sh - s->pre;
 }
 
@@ -197,9 +201,40 @@ static inline void ddc_mid(int32_t *y, int cn, uint32_t *c, uint32_t *b, int pre
     c[0] = c0; c[1] = c1; c[2] = c2; b[0] = b0; b[1] = b1; b[2] = b2;
 }
 
+static inline int32_t ddc_out64(uint64_t v, int sh)
+{
+    int64_t x = (int64_t)v;
+    return (int32_t)(sh >= 0 ? x >> sh : (int64_t)((uint64_t)x << -sh));
+}
+
+/* the same with d2 over DDC_D2_32: 64-bit sums, no shift before them */
+static inline int ddc_tail64(ddc_t *s, int cn, int32_t *out, int max)
+{
+    int k = 0;
+    for (int j = 0; j < cn; j++) {
+        uint32_t v = (uint32_t)s->y[2 * j], w = (uint32_t)s->y[2 * j + 1], t;
+        for (int q = 0; q < 3; q++) {
+            t = v - s->ci[q]; s->ci[q] = v; v = t;
+            t = w - s->cq[q]; s->cq[q] = w; w = t;
+        }
+        s->Bi[0] += (uint64_t)(int64_t)(int32_t)v; s->Bi[1] += s->Bi[0]; s->Bi[2] += s->Bi[1];
+        s->Bq[0] += (uint64_t)(int64_t)(int32_t)w; s->Bq[1] += s->Bq[0]; s->Bq[2] += s->Bq[1];
+        if (++s->id < s->d2) continue;
+        s->id = 0;
+        uint64_t a = s->Bi[2], b = s->Bq[2], u;
+        for (int q = 0; q < 3; q++) {
+            u = a - s->Di[q]; s->Di[q] = a; a = u;
+            u = b - s->Dq[q]; s->Dq[q] = b; b = u;
+        }
+        if (k < max) { out[2 * k] = ddc_out64(a, s->sh); out[2 * k + 1] = ddc_out64(b, s->sh); k++; }
+    }
+    return k;
+}
+
 /* cn outputs of the first stage in y: the rest of the way; pairs to out */
 static inline int ddc_tail(ddc_t *s, int cn, int32_t *out, int max)
 {
+    if (s->d2 > DDC_D2_32) return ddc_tail64(s, cn, out, max);
     int k = 0, d2 = s->d2, id = s->id, post = s->post;
     ddc_mid(s->y, cn, s->ci, s->bi, s->pre);
     ddc_mid(s->y + 1, cn, s->cq, s->bq, s->pre);
