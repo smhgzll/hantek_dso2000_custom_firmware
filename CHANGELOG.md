@@ -17,7 +17,7 @@
 * **Long records are read from the FPGA without the kernel's stops** (the receiver and the spectrum's narrow spans). Every record is compared with the old way at four places, and the old way stays if they differ.
   The wire runs at 100 MHz, and the DMA controller takes the bytes while the processor works on the piece before. On a real DSO2D15 7.4 million samples took 1.8 to 2.1 s instead of 6.5 to 7.7 s
   ([docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md#100-mhz-and-dma)).
-* **phoenix's own block reads by DMA** (the screen, zoom, saving, SCPI), checked against the kernel's. Not tried on a real scope yet.
+* **phoenix's own block reads by DMA** (the screen, zoom, saving, SCPI), checked against the kernel's. On a real DSO2D15: the same bytes, a quarter of the interrupts, but no more frames a second; phoenix itself is the limit.
 * **Pieces → Smooth** in the receiver: a lower rate and no RDS, for a larger share of the time heard, much less clean.
 * **Sample rates between the scope's own** for the receiver: the FPGA takes any whole divider of 250 MHz, so there is a rate for nearly every station where no other one falls onto it ([docs/SDR.md](docs/SDR.md#which-rate)).
 

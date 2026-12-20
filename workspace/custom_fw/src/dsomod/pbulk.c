@@ -474,10 +474,7 @@ static int io_dma(const uint8_t *tx, uint8_t *rx, unsigned n)
         r[TCR] = tcr | TCR_XCH;
         int64_t t0 = now_us();
         for (unsigned i = 0; (d[0] >> 31) || (r[TCR] & TCR_XCH); i++) {
-            if ((i & 63) == 63) {
-                if (now_us() - t0 > 30000) { bad = -1; break; }
-                syscall(SYS_sched_yield);                 /* 0.7 ms: let the others work */
-            }
+            if ((i & 63) == 63 && now_us() - t0 > 30000) { bad = -1; break; }   /* 0.7 ms; giving the processor away meanwhile made phoenix slower */
         }
     }
     d[0] = 0;
@@ -507,7 +504,9 @@ HIDDEN int pbulk_ioctl(int fd, const void *xfer)
     if (g_io < 0 || g_raw || g_fly.on || !pdeep_on() || !x->rx_buf || !x->tx_buf || x->len < 64 + HEAD || x->len > 4096 + HEAD) return 0;
     const uint8_t *tx = (const uint8_t *)(uintptr_t)x->tx_buf;
     if (tx[0] != 0xa1 && tx[0] != 0xa2 && tx[0] != 0xa3 && tx[0] != 0xa7) return 0;
-    if ((g_io_n & 255) == 0 && (!syscall(SYS_access, STOCK, 0) || !syscall(SYS_access, NODMA, 0))) return 0;
+    static unsigned calls; static int held;
+    if (!(calls++ & 255)) held = !syscall(SYS_access, STOCK, 0) || !syscall(SYS_access, NODMA, 0);   /* looked at now and then */
+    if (held) return 0;
     if (!g_io) {
         if (!g_r) g_r = map(SPI1);
         if (!g_r || dma_setup() || put(POWER, "on")) { io_off("no DMA: the kernel reads"); return 0; }
