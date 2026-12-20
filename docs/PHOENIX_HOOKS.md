@@ -598,6 +598,25 @@ item is left out of Utility and nothing is called; the other menu items still wo
 | `@dsomod-scpi` (abstract unix socket) | pscpi.c | SCPI requests from `dsomod web` |
 | `/dso/app/home/wave/N.arb` | phoenix, after `:DDS:ARB:DAC16:BIN` from `dsomod arb` | phoenix's own files for the slots ARB1–ARB4; read back by dsomod to check the write ([AWG.md](AWG.md#how-it-works)) |
 
+## phoenix's message bus (hw.c)
+
+phoenix hears of a USB stick over D-Bus: mdev runs `/etc/mdev/mount.sh` or `umount.sh`, and they send a signal with
+`dbus_snd`. They take the bus's address from `/tmp/dbus_session_bus_address` (through `/etc/profile`).
+
+That file has one writer, `/dso/etc/S30dbus start`, and phoenix runs it itself: libanolis does, in
+`get_anolis_dbus` at 0x78fd8, about 2 to 7 s after phoenix has started. The script starts `dbus-daemon` and writes what it
+prints into the file. If a bus is already running, the second `dbus-daemon` ends at once ("pid file exists") and prints
+nothing. The file is then **empty**, and no later stick reaches phoenix.
+
+Up to 0.13.0 dsomod's `phoenix_start()` started the bus too, so this happened after every restart of phoenix by dsomod.
+Since 0.14.0 dsomod never starts it. `BUS_STOP` in [hw.c](../workspace/custom_fw/src/dsomod/hw.c) ends the old bus and removes its pid
+file and the address, when phoenix is stopped and again before it is started: a phoenix that died by itself leaves its bus running.
+
+To check on a scope: `wc -c /tmp/dbus_session_bus_address` says 80 some seconds after a restart of phoenix; 1 is the fault.
+Whoever starts phoenix in another way must leave the bus alone too. The packages that write the kernel or restore a
+backup do it when they fail and bring the screen back without a reboot (`do_update_kernel.sh`, `do_update_kernel_stock.sh`,
+`do_update_restore.sh`).
+
 ## Check list and boot report
 
 Every hook that depends on phoenix's or libanolis's code checks that code first, and

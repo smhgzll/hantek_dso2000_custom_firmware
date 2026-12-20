@@ -211,7 +211,7 @@ void wd_poll(void)
     snprintf(text, sizeof text, "dsomod: the scope app stopped and was restarted%s",
              file_exists(SAFE_MODE_FILE) ? " (safe mode)" : "");
     toast_post(text);
-    phoenix_stop();                    /* dbus too: phoenix_start() starts it again */
+    phoenix_stop();                    /* its bus too: phoenix starts a new one */
     phoenix_start();
     wd.last_start = now_ms();
     wd.gone_since = 0;

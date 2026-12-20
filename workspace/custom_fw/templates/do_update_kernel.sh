@@ -85,8 +85,10 @@ if [ "$RC" = 3 ]; then
   # the update (or the stock kernel package) can be run again
   rm -rf /dso/var/run/package /tmp/kill_my_daemons
   sleep 10
-  /dso/etc/S30dbus start >/dev/null 2>&1
-  [ -f /tmp/dbus_session_bus_address ] && export DBUS_SESSION_BUS_ADDRESS=$(cat /tmp/dbus_session_bus_address)
+  # phoenix starts its bus itself; started here too, no stick plugged in
+  # later would reach it (docs/PHOENIX_HOOKS.md, phoenix's message bus)
+  rm -f /var/run/messagebus.pid /tmp/dbus_session_bus_address
+  unset DBUS_SESSION_BUS_ADDRESS
   export LD_LIBRARY_PATH=/dso/lib:$LD_LIBRARY_PATH
   cd /dso/app && (./phoenix >/dev/null 2>&1 &)
   exit 1

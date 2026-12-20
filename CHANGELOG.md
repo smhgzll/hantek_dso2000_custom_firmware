@@ -34,6 +34,8 @@
 
 * **All voltages ten times off, or `No samples from the scope`, after a late answer.** The meters, the Bode plot, the curve tracer and `dsomod cal check` and `resp` ask for the Probe setting when they start. No answer in time was taken for 1X. Now
   they ask up to four times, before they change anything, and stop with a message if there is none.
+* **The scope no longer noticed a USB stick** once dsomod had restarted phoenix: after the dsomod menu, the logic analyzer, the Terminal, another theme, or a restart by the watchdog. No stick sign, and
+  Utility → Update and phoenix's Save to USB did nothing until the next power-on. Every version before this one has it ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#phoenixs-message-bus-hwc)).
 * **A knob step went two lines in an open list** when it came from the web page or from a USB keyboard or mouse
   ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#lost-keys-and-the-settings-save-pkeyc)).
 * **phoenix's box with the delay** stayed on the screen when SCPI, or a meter that puts the settings back, had changed the delay. Now it goes after 8 s.
@@ -47,6 +49,7 @@
 * In the emulator (2026-12-19 and 20): [the list in METER.md](docs/METER.md#how-it-was-tested). With 1X and with 10X probes, and with Display → Refresh on Stock and 4M points too. All settings of the scope equal before and after.
 * The mouse, in the emulator with a USB mouse and a USB tablet: the pointer over the running scope (in all of 141 readings of the framebuffer), phoenix's and dsomod's lists, the boxes in the stock look and with a theme, the
   logic analyzer, the four meters, the spectrum, the dsomod menu, the Terminal.
+* The USB stick, in the emulator: plugged and unplugged after `dsomod phoenix-restart`, the dsomod menu, the logic analyzer and a killed phoenix. The sign came and went each time, and Update opened.
 * The package over the published 0.13.0 in the emulator: the user's settings and calibration files are the same to the byte. After it every item of dsomod in the scope's menus was pressed.
 * **Not on a real scope yet.**
 

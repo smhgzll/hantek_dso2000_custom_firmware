@@ -174,6 +174,8 @@ Step by step: [the mouse](#the-mouse-step-by-step).
 
 ### Also fixed
 
+* **A USB stick is seen again after a dsomod screen.** After the dsomod menu, the logic analyzer, the Terminal or a change of theme the scope did not notice a stick that was plugged in then: no stick sign at the bottom
+  right, and **Update** and **Save to USB** did nothing until the scope was switched off and on. Older versions still have this: **switch the scope off and on, with the stick plugged in, before you install an update on them.**
 * **One step of the wheel is one line.** In a list of the scope that was open, a knob step from the web page or from a USB keyboard or mouse went two lines, and the Down key went up.
 * **The box with the trigger's delay goes away again.** It stayed on the screen when the delay had been changed by SCPI or by one of dsomod's screens.
 * **A late answer is no longer taken for a 1X probe.** The LCR meter, the voltmeter, the Bode plot, the curve tracer and the calibration checks ask the scope for its Probe setting when they start. Without an
@@ -925,7 +927,9 @@ so take a WiFi adapter out while you install.
 3. Plug the stick into the front USB port.
 4. On the scope, press **Utility**, then the button next to **Update** (the third one; the fifth since dsomod
    0.12.2), then the button next to **Update Firmware**. A list opens with the folders and the `.upk` files on the
-   stick; other files are not shown. If it stays empty, the scope does not see the stick: is it FAT32, is the file
+   stick; other files are not shown. **If Update does nothing when you press it**, the scope has not noticed the stick (there is no small
+   stick sign at the bottom right): switch the scope off and on with the stick plugged in. dsomod up to 0.13.0 needs that after its menu or
+   the logic analyzer has been open. If the list stays empty, the scope does not see the stick: is it FAT32, is the file
    in the top folder?
 5. Turn the **V0** knob until your file is marked green, and press the knob. The scope asks
    `Please press F3 to update or press F5 to cancel`.
@@ -1387,7 +1391,7 @@ Since 0.14.0. Tried in the emulator with virtual mice, **not yet on a real scope
 
 #### 1. Plug it in
 
-1. Any USB mouse with a cable will do, or one with a USB receiver. Plug it into the **front** USB port. Nothing needs to be installed or switched on.
+1. Any ordinary USB mouse should do, with a cable or with a USB receiver. Plug it into the **front** USB port. Nothing needs to be installed or switched on.
 2. If the port is taken (USB stick, logic analyzer, WiFi or network adapter), use a **USB hub**, if you can one with its own power supply, and plug both into it.
 3. Move the mouse. A white arrow appears. It goes away 8 seconds after the last movement, so that it does not cover the signal; moving the mouse brings it back.
 
@@ -1444,7 +1448,7 @@ The **right button** is the **MENU** key: it closes the side menu, or goes one s
 | No pointer when you move the mouse | Unplug it and plug it in again. If there is a hub: try the mouse alone in the front port |
 | It works alone, but not with the other things on the hub | The scope's USB controller has only a few channels for all devices together. Unplug one: a network adapter takes the most of them, and a keyboard with a touchpad counts as two devices |
 | No pointer, also alone | Is `USB_KEYS=0` or `MOUSE_POINTER=0` in `/etc/dsomod/dsomod.conf`? Otherwise please report it, with the mouse's name |
-| A click on a value in a list does nothing | The scope closes its own lists 3 s after they were opened. Open the list again |
+| A click on a value in a list does nothing | The scope closes its own lists 3 seconds after the last key or turn of the wheel. Open the list again. A grey value cannot be chosen |
 | You do not want a pointer | `MOUSE_POINTER=0` in `/etc/dsomod/dsomod.conf`, then restart: the wheel is the V0 knob and the left button its push, as before 0.14.0 |
 
 Everything else, with the keyboard's keys: [docs/USB_INPUT.md](docs/USB_INPUT.md).

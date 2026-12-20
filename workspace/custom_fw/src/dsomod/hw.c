@@ -188,14 +188,24 @@ int eeprom_write(const char *bus, int addr, const unsigned char *img, int len, i
     return 0;
 }
 
+/* The message bus belongs to phoenix: its library runs "S30dbus start" itself,
+ * some seconds after phoenix starts, and the script then writes the address to
+ * /tmp/dbus_session_bus_address, where the USB stick scripts of mdev read it.
+ * Started a second time while the first bus lives, dbus-daemon gives up and
+ * the script writes an EMPTY address: phoenix then hears of no stick, neither
+ * plugged nor unplugged, until the next reboot. So dsomod never starts the
+ * bus; it only leaves none behind (the pid file too: one of a killed bus
+ * stops the next one). */
+#define BUS_STOP "[ -x /dso/etc/S30dbus ] && /dso/etc/S30dbus stop >/dev/null 2>&1; " \
+                 "rm -f /var/run/messagebus.pid /tmp/dbus_session_bus_address; "
+
 /* stop / start the stock scope application */
 void phoenix_stop(void)
 {
     klog("stopping phoenix");
     int fd = open(PHOENIX_STOPPED, O_WRONLY | O_CREAT, 0644);   /* the watchdog leaves it */
     if (fd >= 0) close(fd);
-    system("killall -9 phoenix vga_test >/dev/null 2>&1; "
-           "[ -x /dso/etc/S30dbus ] && /dso/etc/S30dbus stop >/dev/null 2>&1");
+    system("killall -9 phoenix vga_test >/dev/null 2>&1; " BUS_STOP);
     usleep(300000);
 }
 
@@ -211,13 +221,12 @@ void phoenix_start(void)
 {
     klog("starting phoenix");
     unlink(PHOENIX_STOPPED);
-    /* the shell first takes oom_score_adj 0, so phoenix and dbus do not
+    /* the shell first takes oom_score_adj 0, so phoenix and its bus do not
      * inherit the watcher's protection (OOM_WATCHER): phoenix is the first
-     * to go when memory runs out, and the watcher starts it again */
-    system("echo 0 > /proc/self/oom_score_adj 2>/dev/null; "
-           "[ -x /dso/etc/S30dbus ] && /dso/etc/S30dbus start >/dev/null 2>&1; "
-           "[ -f /tmp/dbus_session_bus_address ] && "
-           "export DBUS_SESSION_BUS_ADDRESS=$(cat /tmp/dbus_session_bus_address); "
+     * to go when memory runs out, and the watcher starts it again.
+     * BUS_STOP: after a phoenix that died by itself its bus still runs */
+    system("echo 0 > /proc/self/oom_score_adj 2>/dev/null; " BUS_STOP
+           "unset DBUS_SESSION_BUS_ADDRESS; "
            "export LD_LIBRARY_PATH=/dso/lib:$LD_LIBRARY_PATH; "
            "[ -f /usr/lib/dsomod/nograb.so ] && [ ! -f " SAFEBOOT_FILE " ] && "
            "export LD_PRELOAD=/usr/lib/dsomod/nograb.so; "
