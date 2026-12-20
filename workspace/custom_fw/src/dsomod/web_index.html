@@ -5048,7 +5048,7 @@ function dBuild(j) {                                    /* the settings */
     sel("band", "Band", j.bands.map(x => [x.name, x.name]), b.name) + (b.parts.length ? sel("part", "Part", (j.seg < 0 ? [["", "—"]] : []).concat(b.parts.map(x => [x, x])), j.seg < 0 ? "" : b.parts[j.seg]) : "") +
     sel("mode", "Mode", DMODE, j.mode) + sel("bw", "Bandwidth", hz(DBW[j.mode]), near(DBW[j.mode], j.bw)) + sel("step", "Step", hz(DSTEP), near(DSTEP, j.step)) + sel("span", "Span", hz(DSPAN), near(DSPAN, j.span)) + "</div>" +
     '<div class="card2"><h4>Sound</h4>' + sel("listen", "Listen", [["on", "On"], ["off", "Off: only the spectrum"]], j.listen ? "on" : "off") +
-    sel("pieces", "Pieces", [["auto", "Auto"], ["long", "Long, less clean"], ["clean", "Clean, shorter"]], ["auto", "long", "clean"][j.sound]) +
+    sel("pieces", "Pieces", [["auto", "Auto"], ["long", "Long, less clean"], ["clean", "Clean, shorter"], ["smooth", "Smooth: less clean, no RDS"]], ["auto", "long", "clean", "smooth"][j.sound]) +
     sel("squelch", "Squelch", [["off", "Off"], ["3 dB", "3 dB"], ["6 dB", "6 dB"], ["10 dB", "10 dB"], ["15 dB", "15 dB"]], j.squelch ? j.squelch + " dB" : "off") +
     (j.mode === "wfm" ? sel("deemph", "De-emphasis", [["50", "50 µs (Europe)"], ["75", "75 µs (America)"], ["off", "Off"]], ["off", "50", "75"][j.deemph]) : "") +
     sel("save", "Save on the scope's stick", [["off", "Off"], ["on", "On"]], j.rec ? "on" : "off") + '</div><div class="card2"><h4>Input</h4>' + sel("input", "Antenna at", [["ch1", "CH1"], ["ch2", "CH2"]], "ch" + j.input) + "</div>";

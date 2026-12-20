@@ -106,7 +106,7 @@ With a [USB mouse](USB_INPUT.md#mouse): click a station's triangle or any place 
 | **Step** | of the V0 knob |
 | **Listen** | Off: only the spectrum, live |
 | **Strongest** | goes to the strongest station; looks for the stations first when the list is empty |
-| **Pieces** | **Auto**; **Long**: longer pieces that may have more noise; **Clean**: shorter ones with as little as possible from other stations ([why](#which-rate)) |
+| **Pieces** | **Auto**; **Long**: longer pieces that may have more noise; **Clean**: shorter ones with as little as possible from other stations; **Smooth**: the largest share of the time heard, at a lower rate, so much less clean, and without RDS ([why](#which-rate)) |
 | **Squelch** | no sound as long as the station is weaker than this above the noise. For radio traffic with breaks: 6 or 10 dB |
 | **Save Sound** | On: every piece goes into a WAV file on the USB stick, one file per frequency |
 | **Span** | how wide the spectrum is, 50 kHz to 200 MHz |
@@ -200,7 +200,7 @@ Nothing in front of the converter keeps other frequencies out. At 50 MSa/s a sta
 with the noise of the whole input. A low rate means a long piece with more noise and the risk of a second station, a high rate a clean but short one.
 
 So the receiver looks at the whole range up to 500 MHz once ("INPUT"), and then calculates for each rate what would fall onto the station. It takes the one with the most sound for the time that it costs, as long as the station stands far enough above the rest:
-14 dB for FM, 12 dB for narrow FM, 18 dB for AM and the side bands, 10 dB for CW. **Pieces → Long** asks for 7 dB less, **Clean** for 10 dB more. Below 15 MHz the scope's own 20 MHz filter is on, so that FM stations stay out of the shortwave.
+14 dB for FM, 12 dB for narrow FM, 18 dB for AM and the side bands, 10 dB for CW. **Pieces → Long** asks for 7 dB less, **Clean** for 10 dB more. **Smooth** asks for 11 dB less and takes the rate with the largest share of the time heard: on the spectrum of a full FM band measured with a real DSO2D15, by calculation, 28 to 33 % instead of 23 to 26 % with Long, with 3 to 5 dB more of other stations in it. Below 15 MHz the scope's own 20 MHz filter is on, so that FM stations stay out of the shortwave.
 
 **Rates between the scope's own.** The scope offers 125, 50, 25 and 10 MSa/s. In a full FM band that is not enough: a station at 100.4 MHz has the one at 99.6 MHz on top of it at 50, 25 and 10 MSa/s, and only 125 MSa/s were left, for pieces of 0.03 s. The FPGA divides 250 MHz by any whole number, so the receiver writes its own number just before
 a capture starts (`pdeep_before()` in [`pdeep.c`](../workspace/custom_fw/src/dsomod/pdeep.c)). On the real scope that station came in at 250 / 8 = 31.25 MSa/s, 0.26 s a piece and every RDS block right, or with Long at 250 / 19 = 13.2 MSa/s, 0.6 s a piece with more noise. When the receiver closes, the scope's own number goes back in the same way.

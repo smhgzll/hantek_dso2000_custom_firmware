@@ -78,6 +78,7 @@ void pspec_drop(void) HIDDEN;
 #define I32(a) (*(const volatile int32_t *)(uintptr_t)(a))
 
 static int g_on;
+HIDDEN int pdeep_on(void); int pdeep_on(void) { return g_on; }   /* phoenix known: its functions may be called */
 /* the captures started last: what with */
 static struct arm { uint32_t no; int ok, deep, nch, chans, depth; double fs; int64_t tb, vdiv[2], us; } g_arm[2];
 static volatile unsigned g_armed;
@@ -234,8 +235,10 @@ static int channel(spec_shm_t *s, spec_deep_t *d, const struct arm *a, int c, ui
             uint32_t j = w < raw0 ? raw0 - w : 0;
             for (o += w + j - raw0; j < m; j++) *o++ = (int16_t)(x[j] - 128);
         }
+        int64_t t2 = now_us();
         if (lng) k += narrow(lo16, k, g_lb, ddc_run(&g_ddc, x, (int)m, g_lb, PIECE / 2), &sh);
         else if (d->m > 1) k += ddc_run(&g_ddc, x, (int)m, d->iq[c] + 2 * k, SPEC_IQ - k);
+        d->ddc_us += (int32_t)(now_us() - t2);
         w += m;
         got = 0;
         s->deep_at = (int32_t)w;
@@ -276,7 +279,7 @@ static void record(spec_shm_t *s)
     n &= ~7;
     d->n = n;
     d->nraw = band && n > 8192 ? 8192 : n;
-    d->niq = d->nlq = d->lsh = d->wire_us = 0;
+    d->niq = d->nlq = d->lsh = d->wire_us = d->ddc_us = 0;
     pbulk_begin();
     int lng = band && q.lng, gone = 0;
     for (int c = 0; c < 2; c++) {

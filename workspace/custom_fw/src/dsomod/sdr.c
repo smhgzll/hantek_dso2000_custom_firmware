@@ -370,7 +370,7 @@ int sdr_choose(const float *p, int nbins, double df, double fc, double bw, int m
     static const int DEPTH[4] = { 40000, 400000, 4000000, 8000000 };
     static const double TDIV[9] = { 100e-6, 200e-6, 500e-6, 1e-3, 2e-3, 5e-3, 10e-3, 20e-3, 50e-3 };
     /* what is heard of it: an FM signal takes over from the weaker ones */
-    double need = (mode == SDR_FM ? 14 : mode == SDR_NFM ? 12 : mode == SDR_CW ? 10 : 18) + (how == SDR_LONG ? -7 : how == SDR_CLEAN ? 10 : 0), best = 0;
+    double need = (mode == SDR_FM ? 14 : mode == SDR_NFM ? 12 : mode == SDR_CW ? 10 : 18) + (how == SDR_LONG ? -7 : how == SDR_CLEAN ? 10 : how == SDR_SMOOTH ? -11 : 0), best = 0;
     float fold[DIVS + 1];
     for (int q = 1; q <= DIVS; q++) fold[q] = 250e6 / q < 4 * bw ? -99 : anydiv ? (float)sdr_fold(p, nbins, df, fc, bw, 250e6 / q) : 1000;
     for (int i = 0; i < 4; i++) {
@@ -417,6 +417,7 @@ int sdr_choose(const float *p, int nbins, double df, double fc, double bw, int m
             if (c.t < 0.012) continue;
             /* the sound, against the time that goes by: the capture runs to its end, then it is read */
             double score = c.t / (DEPTH[i] / fs + c.n * per + 0.7) * c.t / (c.t + 0.15) / (1 + pow(10, (need - f) / 4));
+            if (how == SDR_SMOOTH) score = c.t / (DEPTH[i] / fs + c.n * per + 0.7) / (1 + pow(10, (need - f) / 3));   /* the share of the time that is heard */
             if (score > best * 1.0001) { best = score; *r = c; }
         }
     }

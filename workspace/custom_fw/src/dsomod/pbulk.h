@@ -12,4 +12,5 @@ int pbulk_check(uint32_t at, uint8_t *buf, unsigned n, int deep) __attribute__((
 int pbulk_mhz(void) __attribute__((visibility("hidden")));
 void pbulk_start(uint32_t at, uint8_t *buf, unsigned n, int deep) __attribute__((visibility("hidden")));
 void pbulk_finish(void) __attribute__((visibility("hidden")));
+int pbulk_ioctl(int fd, const void *xfer) __attribute__((visibility("hidden")));
 #endif

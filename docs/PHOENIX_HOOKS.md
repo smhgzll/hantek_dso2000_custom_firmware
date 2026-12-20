@@ -696,6 +696,7 @@ hooks (/tmp/dsomod-report.hooks):
 | `trig_level` | first frame | `CHECK[]`, then `LCHECK[]`: the state badge's function, the sweep, channel on, the FPGA register read ([above](#the-edge-level-ptrigc)) | `stock`: phoenix's own bands; Auto Level and Sensitivity then change nothing |
 | `deep` | first frame | the call at 0x5d750 and the FNV-1a hashes of the functions in [the table above](#records-for-the-spectrum-pdeepc) | `stock`: the spectrum analyzer has the samples on the screen only |
 | `fpga-read` | first long record | the first piece read both ways, then three more in every record ([Faster records](SPECTRUM_ARCHITECTURE.md#faster-records)) | `stock`: long records come at the kernel's pace. Not there: no long record was asked for yet |
+| `fpga-io` | first block read of phoenix | its first 8 block reads, then every 64th, read by the kernel too ([100 MHz and DMA](SPECTRUM_ARCHITECTURE.md#100-mhz-and-dma)) | `off`: the kernel reads phoenix's blocks |
 | `fpga-dma` | when the DMA is given up | why: it did not finish, or its pages moved ([100 MHz and DMA](SPECTRUM_ARCHITECTURE.md#100-mhz-and-dma)) | `off`: the processor reads at 50 MHz. Not there: the DMA works, or was never tried |
 | `extsync` | first EXT sync | four code words before each of the two frame queue calls; a free page for the veneers | `stock`: EXT sync counts arms instead |
 

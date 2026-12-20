@@ -76,7 +76,7 @@ double sdr_fold(const float *p, int nbins, double df, double fc, double bw, doub
  * falls onto the station. anydiv: the FPGA can be told any whole divider of
  * 250 MHz (spec_shm.h, dreq.div), so there is a rate for nearly every station
  * where nothing strong falls onto it */
-enum { SDR_AUTO, SDR_LONG, SDR_CLEAN, SDR_HOWS };
+enum { SDR_AUTO, SDR_LONG, SDR_CLEAN, SDR_SMOOTH, SDR_HOWS };   /* SMOOTH: the most sound for the time, much less clean */
 typedef struct {
     int depth;                              /* points */
     double tdiv, fs;                        /* s/div, samples a second */

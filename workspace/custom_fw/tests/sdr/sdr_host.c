@@ -273,6 +273,13 @@ static void test_choose(void)
     check(r.t >= auto_t, "FM: Long gives %.2f s at %.1f MSa/s, %.0f dB", r.t, r.fs / 1e6, r.fold);
     sdr_choose(g_p, 8192, df, 103.6e6, 200e3, SDR_FM, SDR_CLEAN, 1e-6, 0, &r);
     check(r.t <= auto_t, "FM: Clean gives %.2f s at %.1f MSa/s, %.0f dB", r.t, r.fs / 1e6, r.fold);
+    {
+        sdr_rec_t a2, sm;
+        sdr_choose(g_p, 8192, df, 103.6e6, 200e3, SDR_FM, SDR_LONG, 0.24e-6, 1, &a2);
+        sdr_choose(g_p, 8192, df, 103.6e6, 200e3, SDR_FM, SDR_SMOOTH, 0.24e-6, 1, &sm);
+        double ha = a2.t / (a2.depth / a2.fs + a2.n * 0.24e-6 + 0.7), hs = sm.t / (sm.depth / sm.fs + sm.n * 0.24e-6 + 0.7);
+        check(hs >= ha && sm.fs <= a2.fs, "FM: Smooth hears %.0f %% of the time at %.1f MSa/s (%.0f dB), Long %.0f %% at %.1f MSa/s (%.0f dB)", 100 * hs, sm.fs / 1e6, sm.fold, 100 * ha, a2.fs / 1e6, a2.fold);
+    }
     PUT(103.6e6 - 50e6, 10);                             /* a strong one that folds onto it at 50 and at 25 MSa/s */
     sdr_choose(g_p, 8192, df, 103.6e6, 200e3, SDR_FM, SDR_AUTO, 1e-6, 0, &r);
     check(r.fold > 10 && fabs(fmod(50e6, r.fs)) > 1, "FM with one that folds at 50 MSa/s: takes %.1f MSa/s, %.0f dB", r.fs / 1e6, r.fold);

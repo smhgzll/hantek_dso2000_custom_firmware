@@ -54,7 +54,7 @@ static const double BWS[SDR_MODES][5] = {
     [SDR_FM] = { 120e3, 150e3, 180e3, 200e3, 250e3 }, [SDR_NFM] = { 8e3, 12.5e3, 16e3, 25e3, 40e3 }, [SDR_AM] = { 4e3, 6e3, 8e3, 10e3, 16e3 },
     [SDR_USB] = { 1.8e3, 2.4e3, 2.8e3, 3.5e3, 5e3 }, [SDR_LSB] = { 1.8e3, 2.4e3, 2.8e3, 3.5e3, 5e3 }, [SDR_CW] = { 100, 200, 500, 1e3, 2e3 } };
 static const int SQ[5] = { 0, 3, 6, 10, 15 };
-static const char *const HOW[SDR_HOWS] = { "Auto", "Long", "Clean" };
+static const char *const HOW[SDR_HOWS] = { "Auto", "Long", "Clean", "Smooth" };
 static const char *const DEEMPH[3] = { "Off", "50 \xc2\xb5s", "75 \xc2\xb5s" };
 
 static sdr_set_t S, S_was;
@@ -810,13 +810,13 @@ static void piece(const spec_deep_t *d)
     channel_look(iq, n, p.fs, p.off, p.mirror, full);
     if (g_retune || g_term) return;
     int64_t t1 = now_us();
-    int fm = S.mode == SDR_FM;
+    int fm = S.mode == SDR_FM && S.how != SDR_SMOOTH;      /* Smooth: no RDS, less to do */
     if (fm) rds_start(&V.rds, p.r1);
     o = sdr_run(&p, iq, n, g_pcm, g_tmp, PCM_MAX, &g_gain, &V.r, fm ? rds_feed : NULL, &V.rds);
     if (g_retune || g_term || o < 100) return;
     if (fm) rds_end(&V.rds);
     V.rate = p.rate; V.secs = o / p.rate; V.fs = d->fs;
-    V.read_ms = d->read_us / 1000; V.wire_ms = d->wire_us / 1000; V.mhz = d->mhz; V.smp = d->n;
+    V.read_ms = d->read_us / 1000; V.wire_ms = d->wire_us / 1000; V.ddc_ms = d->ddc_us / 1000; V.mhz = d->mhz; V.smp = d->n;
     V.lock = V.snr < 4 ? 0 : fm && V.r.pilot > 0 ? 2 : 1;
     V.quiet = S.squelch && !(V.snr >= S.squelch);
     DBG("piece: %d pairs, look %lld ms, sound %lld ms, %.2f s at %.0f, %.1f dBm snr %.1f, offset %.0f, pilot %.0f, rds %d/%d, read %d ms (wire %d ms at %d MHz)\n", n, (long long)(t1 - t0) / 1000,
@@ -870,7 +870,7 @@ static void status_write(int now)
             V.f, S.band, seg_now(), SDR_NAMES[S.mode], S.bw, S.step, S.span, S.how, S.deemph, S.squelch, S.ch + 1, S.vdiv, S.listen, V.rec);
     fprintf(f, ",\"phase\":\"%s\",\"at\":%d,\"of\":%d,\"piece\":%u,\"quiet\":%d,\"lock\":%d,\"over\":%d", PH[V.phase], V.at, V.of, V.piece, V.quiet, V.lock, V.over);
     jnum(f, "rate", V.have ? V.rate : NAN, "%.0f"); jnum(f, "secs", V.have ? V.secs : NAN, "%.3f");
-    fprintf(f, ",\"samples\":%d,\"read_ms\":%d,\"wire_ms\":%d,\"wire_mhz\":%d", V.smp, V.read_ms, V.wire_ms, V.mhz);
+    fprintf(f, ",\"samples\":%d,\"read_ms\":%d,\"wire_ms\":%d,\"ddc_ms\":%d,\"wire_mhz\":%d", V.smp, V.read_ms, V.wire_ms, V.ddc_ms, V.mhz);
     jnum(f, "dbm", V.dbm, "%.1f"); jnum(f, "snr", V.snr, "%.1f"); jnum(f, "offset", V.have && (S.mode == SDR_FM || S.mode == SDR_NFM) ? V.r.offset : NAN, "%.0f");
     jnum(f, "dev", V.have && V.r.dev > 0 ? V.r.dev : NAN, "%.0f"); jnum(f, "depth", V.have ? V.r.depth : NAN, "%.3f"); jnum(f, "fs", V.have ? V.fs : NAN, "%.0f");
     const rds_t *r = &V.rds;
@@ -1517,6 +1517,6 @@ int cmd_sdr(int argc, char **argv)
     if (!strcmp(c, "run")) return guard();
     fprintf(stderr, "usage: dsomod sdr on | off | status | do best|next|prev|scan | run |\n"
                     "       set freq 102.6M | band fm|mw|sw|lw|air... | part 49m | mode wfm|nfm|am|usb|lsb|cw | bw 10k | step 9k | span 5M |\n"
-                    "           listen on|off | pieces auto|long|clean | squelch off|6 | input ch1|ch2 | range auto | deemph off|50|75 | save on|off\n");
+                    "           listen on|off | pieces auto|long|clean|smooth | squelch off|6 | input ch1|ch2 | range auto | deemph off|50|75 | save on|off\n");
     return 2;
 }

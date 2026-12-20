@@ -203,6 +203,7 @@ Also since 0.15.0, the first way tried. First measured with a trial build on a r
 * **Checked like the other ways.** If the DMA does not finish within 30 ms, the transfer is ended by hand (or the port is reset), the piece is read the old way and the processor reads from then on. `/tmp/dsomod-report.hooks` has `fpga-read on long records at 100 MHz by DMA`, or `fpga-dma off` with the reason. `touch /tmp/dsomod-fpga-nodma` keeps the DMA off while the file is there.
 * In the receiver on that scope: a record of 7.4 million samples in 1.8 to 2.1 s instead of 3.3 to 3.8 s, a new piece of sound every 2.6 s instead of 5.3. The same station by both ways: the same level (−36.7 dBm) and the same signal-to-noise (about 6 dB).
 * The emulator has no DMA controller: there it finds the DMA not finishing and reads by the processor at 50 MHz.
+* **phoenix's own block reads** (the screen, zoom, saving, SCPI; `A1`, `A2`, `A3`, `A7`, up to 4096 bytes) go by DMA as well, at the kernel's clock of 50 MHz: nograb.so's `ioctl()` hands them to `pbulk_ioctl()`. The first 8 and then every 64th are also read by the kernel and compared; if they differ, the kernel reads from then on (`fpga-io off` with the reason). In the emulator it falls back like that; **not tried on a real scope yet**.
 
 The mixer became faster as well: its table of 16 KB was read in strides, and nearly every sample had to wait for the memory. `ddc_start()` lays it out in the order of use. On the scope's processor: 0.13 to 0.16 µs a sample before, 0.09 µs now, with the same numbers to the last bit.
 

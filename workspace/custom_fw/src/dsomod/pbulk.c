@@ -28,6 +28,10 @@
  * cannot move. Measured on a real DSO2D15: 0 wrong bytes in 16 MB, 0.5 ms
  * for 4000 bytes instead of 1.3.
  *
+ * phoenix's own block reads (the screen, zoom, saving, SCPI) go by DMA too,
+ * at the kernel's clock: pbulk_ioctl() takes them where nograb.c hooks ioctl().
+ * The first 8 and then every 64th are also read by the kernel and compared.
+ *
  * Nothing is taken on trust: pbulk_check() reads a piece both ways and
  * compares it. When they differ the next slower way is taken (the processor
  * at 50, 33, then 25 MHz), and when that does not help phoenix's own way
@@ -39,6 +43,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <linux/spi/spidev.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
@@ -46,6 +51,7 @@
 
 #define HIDDEN __attribute__((visibility("hidden")))
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
+int pdeep_on(void) HIDDEN;                                             /* pdeep.c: phoenix checked */
 
 #define BULK      0xbf238u              /* phoenix: int (0, address, buffer, bytes, kind, 0): data at buffer + 16 */
 #define GPIO_OUT  0xc0658u              /* phoenix: int (int pin, int level); pgpio.c's when that is on */
@@ -94,6 +100,9 @@ static int g_hold;                      /* the DMA kept off by NODMA for now */
 static uint8_t *g_pg;
 static uint32_t g_phys[2];
 static volatile uint8_t *g_pv[2];
+static int g_io;                        /* phoenix's block reads by DMA: 1 on, -1 off for good */
+static int g_raw;                       /* set: this read goes to the kernel (to compare) */
+static unsigned g_io_n;
 static struct { int on, slot; uint8_t *to; unsigned n; uint32_t at; int deep; uint32_t was, ccr, fcr; } g_fly;
 
 static int put(const char *path, const char *s)
@@ -311,7 +320,9 @@ static int fast(uint32_t at, uint8_t *to, unsigned n, int deep)
 /* phoenix's way; the data is at buf + 16 */
 static void stock(uint32_t at, uint8_t *buf, unsigned n, int deep)
 {
+    g_raw = 1;
     ((int (*)(int, uint32_t, void *, int, int, int))BULK)(0, at, buf, (int)n, deep, 0);
+    g_raw = 0;
 }
 
 void pbulk_finish(void) HIDDEN;
@@ -347,7 +358,7 @@ HIDDEN void pbulk_begin(void)
 HIDDEN void pbulk_end(void)
 {
     pbulk_finish();
-    if (g_ready) put(POWER, "auto");
+    if (g_ready && g_io <= 0) put(POWER, "auto");
     g_ready = 0;
 }
 
@@ -431,4 +442,102 @@ HIDDEN void pbulk_finish(void)
     g_slow = 1;
     phook_report("fpga-dma", "off", "the DMA did not finish: the processor reads");
     stock(at, to - HEAD, n, deep);
+}
+
+/* ------------------------------------------------ phoenix's own block reads */
+static void io_off(const char *why)
+{
+    g_io = -1;
+    put(POWER, "auto");
+    phook_report("fpga-io", "off", why);
+}
+
+/* one read as phoenix asked for it, its chip select already low and its lock
+ * held: the 16 bytes of the command by the processor, the rest by DMA, all at
+ * the kernel's clock. 0 = done */
+static int io_dma(const uint8_t *tx, uint8_t *rx, unsigned n)
+{
+    volatile uint32_t *r = g_r, *d = g_dma + 0x100 / 4;
+    uint32_t was = r[TCR] & ~TCR_XCH, tcr = was & ~(TCR_SS | TCR_DHB), fcr = r[FCR] & ~FCR_RESET;
+    unsigned len = (n + 15) & ~15u;
+    r[IER] = 0;
+    r[ISR] = ~0u;
+    r[FCR] = fcr | FCR_RESET;
+    r[TCR] = tcr;
+    int bad = burst(tcr, tx, HEAD, rx, HEAD);
+    if (!bad) {
+        r[FCR] = (fcr & ~0x1ffu) | 1u << 8 | 16;
+        g_dma[1] = 3;
+        d[1] = SPI1 + 0x300; d[2] = g_phys[0]; d[3] = len;
+        d[0] = 1u << 31 | 5u | 1u << 5 | 1u << 7 | 2u << 8 | 0x11u << 16 | 1u << 23 | 2u << 24;
+        r[MBC] = len; r[MTC] = 0; r[BCC] = 0;
+        r[TCR] = tcr | TCR_XCH;
+        int64_t t0 = now_us();
+        for (unsigned i = 0; (d[0] >> 31) || (r[TCR] & TCR_XCH); i++) {
+            if ((i & 63) == 63) {
+                if (now_us() - t0 > 30000) { bad = -1; break; }
+                syscall(SYS_sched_yield);                 /* 0.7 ms: let the others work */
+            }
+        }
+    }
+    d[0] = 0;
+    if (bad) {
+        int64_t t0 = now_us();
+        while ((r[TCR] & TCR_XCH) && now_us() - t0 < 50000)
+            for (unsigned f = r[FSR] & 0x7f; f; f--) (void)*(volatile uint8_t *)&r[RXD];
+        if (r[TCR] & TCR_XCH) {
+            uint32_t gcr = r[GCR];
+            r[GCR] = gcr | 1u << 31;
+            for (int i = 0; (r[GCR] & 1u << 31) && i < 100000; i++) ;
+            r[GCR] = gcr;
+        }
+    }
+    r[TCR] = was;
+    r[FCR] = fcr | FCR_RESET;
+    r[ISR] = ~0u;
+    if (bad) return -1;
+    memcpy(rx + HEAD, (const uint8_t *)g_pv[0], n);
+    return 0;
+}
+
+/* from nograb.c's ioctl(): 1 = this transfer was done here */
+HIDDEN int pbulk_ioctl(int fd, const void *xfer)
+{
+    const struct spi_ioc_transfer *x = xfer;
+    if (g_io < 0 || g_raw || g_fly.on || !pdeep_on() || !x->rx_buf || !x->tx_buf || x->len < 64 + HEAD || x->len > 4096 + HEAD) return 0;
+    const uint8_t *tx = (const uint8_t *)(uintptr_t)x->tx_buf;
+    if (tx[0] != 0xa1 && tx[0] != 0xa2 && tx[0] != 0xa3 && tx[0] != 0xa7) return 0;
+    if ((g_io_n & 255) == 0 && (!syscall(SYS_access, STOCK, 0) || !syscall(SYS_access, NODMA, 0))) return 0;
+    if (!g_io) {
+        if (!g_r) g_r = map(SPI1);
+        if (!g_r || dma_setup() || put(POWER, "on")) { io_off("no DMA: the kernel reads"); return 0; }
+        g_io = 1;
+    }
+    uint32_t c = g_r[CCR];
+    if ((g_r[GCR] & 3) != 3 || !(c & CCR_DRS)) return 0;        /* not as the kernel left it for phoenix */
+    uint8_t *rx = (uint8_t *)(uintptr_t)x->rx_buf;
+    unsigned n = x->len - HEAD;
+    int check = g_io_n < 8 || (g_io_n & 63) == 0;
+    g_io_n++;
+    if (io_dma(tx, rx, n)) { io_off("the DMA did not finish: the kernel reads"); return 0; }
+    if (check) {
+        static uint8_t k1[4096 + HEAD], k2[4096 + HEAD];
+        int (*cs)(int, int) = (int (*)(int, int))GPIO_OUT;
+        struct spi_ioc_transfer y = *x;
+        cs(PIN_CS, 1); cs(PIN_CS, 0);
+        y.rx_buf = (uintptr_t)k1;
+        if (syscall(SYS_ioctl, fd, SPI_IOC_MESSAGE(1), &y) < 0) return 1;
+        if (memcmp(k1 + HEAD, rx + HEAD, n)) {
+            cs(PIN_CS, 1); cs(PIN_CS, 0);
+            y.rx_buf = (uintptr_t)k2;
+            if (syscall(SYS_ioctl, fd, SPI_IOC_MESSAGE(1), &y) >= 0 && !memcmp(k1 + HEAD, k2 + HEAD, n)) {
+                memcpy(rx, k1, x->len);
+                io_off("other data than the kernel's: the kernel reads");
+                return 1;
+            }
+        }
+        static int said;
+        if (!said) { said = 1; phook_report("fpga-io", "on", "phoenix's own block reads by DMA, checked against the kernel's"); }
+    }
+    return 1;
 }
