@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.15.0 (not published yet): SDR, a radio receiver
+
+### Added
+
+* **Utility → Apps → SDR**: a radio receiver on the whole screen, from 5 kHz to 250 MHz ([docs/SDR.md](docs/SDR.md), [step by step](README.md#sdr-step-by-step)). FM radio, narrow FM, AM, USB, LSB and CW; eleven bands with their parts; a search for stations;
+  spectrum with waterfall, the channel and the sound of the last piece; squelch, de-emphasis, input CH1 or CH2; WAV files on the USB stick. The sound comes in pieces of up to 0.8 s, because reading them takes about ten times as long.
+* **RDS**: the station's name, its radio text, the kind of programme, traffic signs and the clock of FM stations.
+* **The web page's tab SDR**: plays the pieces, fills the gaps if you like, tunes with a click into the spectrum, saves what was heard. `GET` and `POST /api/sdr`, `GET /api/sdr/audio` ([docs/WEB_API.md](docs/WEB_API.md#sdr-apisdr)).
+* `dsomod sdr` on the console: `on`, `off`, `status`, `set`, `do`.
+* The emulator has radio stations: property `air` of its FPGA ([README](workspace/custom_fw/emu/suniv/README.md)). `make test-sdr` is new.
+
+### Changed
+
+* A long value on a soft key of dsomod's own screens is written smaller instead of over the edge.
+
+### Fixed
+
+* The spectrum analyzer's plan for a record knew two sample rates wrong: 40K points at 5 µs/div are 500 MSa/s, and 8M at 5 ms/div 50 MSa/s (both seen on a real scope).
+
+### Tested
+
+* On a PC and in the emulator: [the list in SDR.md](docs/SDR.md#how-it-was-tested). **Not on a real scope yet.**
+
 ## 0.14.0 (2026-12-20, pre-release): impedance graph, part tester, spectrum zoom
 
 ### Added

@@ -264,7 +264,7 @@ int cal_check(int argc, char **argv)
         else goto usage;
     }
     if (sine && ref <= 0) { fprintf(stderr, "cal check: a sine needs its peak-to-peak (> 0)\n"); return 2; }
-    if (bode_busy() || curve_busy() || spec_busy() || meter_busy()) {
+    if (bode_busy() || curve_busy() || spec_busy() || meter_busy() || sdr_busy()) {
         fprintf(stderr, "cal check: the Bode plot, the curve tracer, the spectrum analyzer or the meter is running\n");
         return 2;
     }
@@ -578,7 +578,7 @@ int cal_resp(int argc, char **argv)
             if (!profile_name_ok(prof)) { fprintf(stderr, "cal resp: a profile name is letters, digits, - _ . (31 at most)\n"); return 2; }
         } else goto usage;
     }
-    if (bode_busy() || curve_busy() || spec_busy() || meter_busy()) {
+    if (bode_busy() || curve_busy() || spec_busy() || meter_busy() || sdr_busy()) {
         fprintf(stderr, "cal resp: the Bode plot, the curve tracer, the spectrum analyzer or the meter is running\n");
         return 2;
     }

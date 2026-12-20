@@ -80,6 +80,7 @@ A wheel that tilts turns the horizontal position everywhere.
 | Logic analyzer | click, drag and zoom in the traces and the timeline ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#with-a-mouse)) |
 | Spectrum | a click puts the marker on the peak that is close; the wheel zooms where the pointer is; dragging moves what is shown; a double click shows the whole range ([SPECTRUM_ARCHITECTURE.md](SPECTRUM_ARCHITECTURE.md#with-a-mouse)) |
 | LCR meter, voltmeter, impedance graph, part tester | the side keys, their lists, the page number, the boxes with the settings and the lines of Calibrate can be clicked; on the impedance graph a click moves the cursor and the wheel zooms ([METER.md](METER.md#with-a-mouse)) |
+| SDR | a click on a station or into the spectrum tunes there, the wheel over it changes the span; the side keys, the mode, the bandwidth and the step can be clicked ([SDR.md](SDR.md#keys-and-knobs)) |
 | dsomod menu | click a line; `‹` and `›` beside a value change it; the **x** at the top right goes back |
 | Terminal | the wheel scrolls back, the **x** closes it |
 | Bode plot, harmonics, logger | the same as on the scope's own screen: their keys are the side menu's |

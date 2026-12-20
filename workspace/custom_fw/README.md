@@ -87,7 +87,7 @@ scope's own interface stays in use:
 | Menu | Items |
 |---|---|
 | Utility, page 2 | **Apps** and **System**: side menus of dsomod's own |
-| Utility → Apps | Spectrum, Logic Analyzer, LCR Meter, Impedance, Part Tester (D models) and Voltmeter ([docs/METER.md](../../docs/METER.md)), Bode Plot, Harmonics, Logger, Log Every, Quick Save; with their features on also Curve Tracer and Segments |
+| Utility → Apps | Spectrum, Logic Analyzer, LCR Meter, Impedance, Part Tester (D models) and Voltmeter ([docs/METER.md](../../docs/METER.md)), SDR ([docs/SDR.md](../../docs/SDR.md)), Bode Plot, Harmonics, Logger, Log Every, Quick Save; with their features on also Curve Tracer and Segments |
 | Utility → Apps → Spectrum | Screen and all settings of the spectrum analyzer ([docs/SPECTRUM_ARCHITECTURE.md](../../docs/SPECTRUM_ARCHITECTURE.md)) |
 | Utility → System | dsomod Menu, Network, Net Info, Time Sync, Zone East, Zone West, USB Devices, Flash Health, Cal Info, Gen Cal, SCPI Lock, Hook Report, Renderer; with their features on also Ext Module, MQTT, MQTT Info, Unsigned |
 | Display | Theme, Wave Look, Grid Style, Effects |

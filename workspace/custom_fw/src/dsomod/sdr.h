@@ -1,0 +1,111 @@
+/* sdr.h - the receiver behind Apps > SDR: a station's I/Q pairs to sound
+ * (FM with RDS, narrow FM, AM, USB, LSB, CW), and which sample rate hears it
+ * best.
+ * Pure C without phoenix or dsomod: tests/sdr runs it on a PC. The samples
+ * go through integers only: the scope's CPU has no floating point unit.
+ * docs/SDR.md.
+ *
+ * pairs (int16 I, Q; pdeep.c) -> mixer for what the FPGA reader's coarse one
+ * left -> channel filter, every d1-th pair (r1) -> demodulator -> low-pass,
+ * every d2-th value (rate) -> de-emphasis, gain -> int16 sound
+ */
+#pragma once
+#include <stdint.h>
+#include "spec_dsp.h"
+
+enum { SDR_FM, SDR_NFM, SDR_AM, SDR_USB, SDR_LSB, SDR_CW, SDR_MODES };
+extern const char *const SDR_NAMES[SDR_MODES];
+extern const double SDR_BW[SDR_MODES];      /* the bandwidth a mode usually has, Hz */
+
+#define SDR_MAXT1 256                       /* taps of the two filters */
+#define SDR_MAXT2 512
+#define SDR_BLOCK 2048                      /* pairs at a time */
+#define SDR_CWTONE 700                      /* CW: a carrier at the tuned frequency sounds as this, Hz */
+
+typedef struct {
+    int mode;
+    double fs;                              /* pairs a second */
+    double bw;                              /* Hz, the whole channel (USB, LSB: the side band) */
+    double off;                             /* where the carrier is in the pairs, Hz from their middle */
+    int mirror;                             /* the pairs have the band turned round (an odd fold) */
+    double deemph;                          /* s; 0 none */
+    /* from sdr_plan() */
+    int d1, n1, d2, n2;
+    int32_t h1[SDR_MAXT1], h2[SDR_MAXT2];   /* Q15 in sum */
+    double r1, rate;                        /* after the filter; of the sound */
+    double shift;                           /* USB, LSB: the side band's middle, Hz */
+    void (*tick)(void);                     /* called every SDR_BLOCK pairs (the job's keys), or NULL */
+} sdr_t;
+
+typedef struct {
+    int n;                                  /* sound samples */
+    double level;                           /* the carrier's (SSB: the band's) amplitude, in units of the pairs, rms over the piece */
+    double snr;                             /* dB in the channel, from how steady an FM carrier is; AM, SSB: NAN */
+    double offset;                          /* FM: the carrier's frequency from the tuned one, Hz */
+    double dev;                             /* FM: peak deviation, Hz (98 % of the samples) */
+    double pilot;                           /* FM: deviation of the 19 kHz pilot, Hz; 0 none */
+    double depth;                           /* AM: 0 .. 1 and more */
+    double peak;                            /* the sound before the gain: Hz of deviation, or units of the pairs */
+} sdr_res_t;
+
+/* takes an FM station's signal before the sound's filter, for RDS (rds.h): x
+ * in 1/65536 turns a sample at r1 */
+typedef void (*sdr_mpx_t)(void *arg, const int32_t *x, int n);
+
+/* the filters for p->mode, fs, bw, off, mirror, deemph; 0 ok, -1: fs is too
+ * low for the bandwidth */
+int sdr_plan(sdr_t *p);
+
+/* n pairs to sound; at most max samples. gain (in and out): the sound's
+ * volume from piece to piece, 0 at the start. tmp: room for the sound before
+ * the gain, max values */
+int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp, int max, double *gain, sdr_res_t *r,
+            sdr_mpx_t mpx, void *arg);
+
+/* Which rate: the scope has no filter in front of its converter, so at a low
+ * rate (a long piece) everything at k fs +- f falls onto the station. p: power
+ * in bins of df from 0 Hz, taken at a rate that folds nothing important.
+ * Returns the station's power over all that falls onto it, dB, and noise with
+ * it (the bins under the noise floor are in p as well) */
+double sdr_fold(const float *p, int nbins, double df, double fc, double bw, double fs);
+
+/* the record for a station: memory depth, time base and what the FPGA's reader
+ * does with it. p, nbins, df: as for sdr_fold(); per: seconds that reading a
+ * sample takes; how: SDR_AUTO, longer pieces that may be less clean, or the
+ * cleanest. The one with the most sound for the time that it takes, less what
+ * falls onto the station */
+enum { SDR_AUTO, SDR_LONG, SDR_CLEAN, SDR_HOWS };
+typedef struct {
+    int depth;                              /* points */
+    double tdiv, fs;                        /* s/div, samples a second */
+    int n, m, d2;                           /* samples read; ddc.h's factors (d2 up to 1024) */
+    uint32_t step;
+    double t, fold;                         /* seconds of sound; dB over the rest */
+    double out;                             /* pairs a second */
+} sdr_rec_t;
+/* what the scope really took for a setting, when it is another rate than that expected: sdr_choose() goes by it from then on */
+void sdr_rate_is(int depth, double tdiv, double fs);
+int sdr_choose(const float *p, int nbins, double df, double fc, double bw, int mode, int how, double per, sdr_rec_t *r);
+/* the record that shows lo..hi for t seconds at a rate under twice that (a
+ * long record has 250 MSa/s at most): the range folds down, between two
+ * multiples of fs / 2, where the least falls onto it. p, nbins, df: as for
+ * sdr_fold(). r is for the folded range; a frequency f of it is *base + f or,
+ * *mirror, *base - f. -1: none is long enough */
+int sdr_look(const float *p, int nbins, double df, double lo, double hi, double t, spd_rec_t *r, double *base, int *mirror);
+/* ddc.h's factors for a decimation of d at most; returns what they make */
+int sdr_split(int d, int *m, int *d2);
+
+/* stations between lo and hi: p are bins of df, the first one at f0. One
+ * channel of bw every step from base on, its middle mid away from the
+ * station's frequency (a side band); those at least min_db over the quiet
+ * ones, the strongest of its neighbours (of several as strong the middle
+ * one). Two bins apart is one station. Returns how many, low to high */
+typedef struct { double f, p, db; } sdr_st_t;      /* p: power in the units of p; db: over the quiet channels */
+int sdr_stations(const float *p, int nbins, double f0, double df, double lo, double hi, double base, double step, double bw,
+                 double mid, double min_db, sdr_st_t *st, int max);
+
+/* fc's place after sampling at fs; *mirror: the band is turned round */
+double sdr_alias(double fc, double fs, int *mirror);
+
+/* atan2 in 1/65536 turns, |error| < 1/65536 turn; for the tests */
+int sdr_atan2(int32_t y, int32_t x);

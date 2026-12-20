@@ -145,7 +145,7 @@ static int live(const spec_shm_t *s, int64_t now)
 }
 
 /* for pdeep.c, which reads for up to a second: the memory while the analyzer
- * runs (not for the meter), kept until pspec_drop() */
+ * or the receiver runs (not for the meter), kept until pspec_drop() */
 HIDDEN spec_shm_t *pspec_hold(void);
 HIDDEN void pspec_drop(void);
 spec_shm_t *pspec_hold(void)
@@ -154,7 +154,7 @@ spec_shm_t *pspec_hold(void)
     shm(now);                                            /* lets go of an old one, finds a new one */
     __sync_add_and_fetch(&g_hold, 1);
     spec_shm_t *s = g_s;
-    return live(s, now) && !s->full ? s : 0;
+    return live(s, now) && s->full != 1 ? s : 0;
 }
 void pspec_drop(void) { __sync_sub_and_fetch(&g_hold, 1); }
 
@@ -258,7 +258,7 @@ HIDDEN void pspec_waves(void *plot)
     const uint8_t *pb = plot;
     int w = rd_int(pb, P_W), h = rd_int(pb, P_H);
     if (w < 400 || h < 200 || w > SPEC_IMG_W || h > SPEC_IMG_H) return;
-    tap(s, pb, w, h, now);
+    if (s->full != 2) tap(s, pb, w, h, now);
 }
 
 /* 1: the meter has the whole LCD (spec_shm.h: full). phoenix goes on - it

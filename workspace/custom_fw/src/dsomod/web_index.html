@@ -290,6 +290,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
     <button data-tab="scope" class="act">Scope</button>
     <button data-tab="ana">Analyzer</button>
     <button data-tab="spec">Spectrum</button>
+    <button data-tab="sdr">SDR</button>
     <button data-tab="log">Logger</button>
     <button data-tab="arb" id="arbtab">Arb</button>
     <button data-tab="la">Logic</button>
@@ -550,6 +551,36 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    <div class="wfoot"><p class="note">This is the analyzer that runs on the scope (Math &rarr; Spectrum), so its screen shows it too and a
      change here changes it there. The picture comes once a second. Click: marker. Drag: move along. Wheel: zoom. Double-click: the whole range.
      The Analyzer tab computes its own spectrum from one record and leaves the scope alone.</p></div>
+  </aside>
+ </div>
+</section>
+
+<section id="sdr">
+ <div class="work">
+  <div class="left">
+   <div class="atool">
+     <button class="btn pri" id="dopen" title="Opens the receiver's screen on the scope, or closes it">Open the SDR on the scope</button>
+     <button class="btn" id="dplay" title="Plays the pieces of sound as they come" disabled>Play</button>
+     <label class="ck" title="Repeats the last piece until the next one is there"><input type="checkbox" id="dfill"> Fill the gaps</label>
+     <label class="ck">Volume <input type="range" id="dvol" min="0" max="100" value="70" style="width:90px"></label>
+     <span class="sp"></span>
+     <button class="btn sm" id="dwav" title="The pieces heard on this page since Play, one after the other" disabled>.wav</button>
+   </div>
+   <div class="card2" id="dhead">
+     <div style="display:flex;gap:18px;align-items:baseline;flex-wrap:wrap"><input id="dfreq" spellcheck="false" style="font:600 34px/1.2 system-ui,sans-serif;width:8.2em;background:none;border:0;border-bottom:1px solid var(--line);color:var(--text)" title="The frequency: 102.6, 1008k ... and Enter">
+       <span id="dname" style="font-size:24px;font-weight:600"></span><span class="note" id="dkind"></span><span class="sp"></span><span id="dlev"></span></div>
+     <p id="dtext" style="margin:8px 0 0;min-height:1.4em"></p>
+   </div>
+   <div class="plot" id="dplot"><canvas id="ds"></canvas></div>
+   <div id="dst" style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0"></div>
+   <div style="height:5px;border-radius:3px;background:var(--line);overflow:hidden"><i id="dbar" style="display:block;height:100%;width:0;background:var(--acc)"></i></div>
+   <p class="note" id="dinfo"></p>
+  </div>
+  <aside>
+   <div id="dset"></div>
+   <div class="wfoot"><p class="note">The antenna (a wire of a metre or two will do) goes to CH1 or CH2. The scope takes one piece of the signal, reads it, and makes the sound:
+     a piece is a fraction of a second long and the next one comes some seconds later, so this is for finding and identifying stations, not for listening to music.
+     It hears up to 250 MHz, with full sensitivity up to the scope's bandwidth. Digital radio (DAB) cannot be received.</p></div>
   </aside>
  </div>
 </section>
@@ -4991,6 +5022,142 @@ window.addEventListener("resize", () => { if ($("#la").classList.contains("act")
 </script>
 <script>
 "use strict";
+
+/* ------------------------------------------------------------------ SDR
+ * The receiver on the scope (sdr_job.c) over /api/sdr: what it hears, its
+ * settings, and its sound, a WAV file a piece (/api/sdr/audio?n=N). */
+const D = { j: null, ctx: null, gain: null, on: false, got: 0, node: null, end: 0, parts: [], rate: 0, busy: 0, sig: "", t: 0 };
+const DMODE = [["wfm", "WFM (FM radio)"], ["nfm", "NFM"], ["am", "AM"], ["usb", "USB"], ["lsb", "LSB"], ["cw", "CW"]];
+const DBW = { wfm: [120e3, 150e3, 180e3, 200e3, 250e3], nfm: [8e3, 12.5e3, 16e3, 25e3, 40e3], am: [4e3, 6e3, 8e3, 10e3, 16e3], usb: [1.8e3, 2.4e3, 2.8e3, 3.5e3, 5e3], lsb: [1.8e3, 2.4e3, 2.8e3, 3.5e3, 5e3], cw: [100, 200, 500, 1e3, 2e3] };
+const DSTEP = [10, 100, 500, 1e3, 5e3, 8333.33, 9e3, 10e3, 12.5e3, 25e3, 50e3, 100e3, 1e6], DSPAN = [50e3, 100e3, 200e3, 500e3, 1e6, 2e6, 5e6, 10e6, 20e6, 50e6, 100e6, 200e6];
+const dHz = f => f >= 1e6 ? (f / 1e6).toFixed(Math.abs(f / 1e5 - Math.round(f / 1e5)) < 1e-6 ? 1 : 3) + " MHz" : +(f / 1e3).toFixed(2) + " kHz";
+function dInfo(m, bad) { const e = $("#dinfo"); e.textContent = m; e.classList.toggle("bad", !!bad); }
+async function dSet(name, value) {
+  D.busy++;
+  try { await post("/api/sdr", "name=" + encodeURIComponent(name) + "&value=" + encodeURIComponent(value)); D.err = ""; }
+  catch (e) { D.err = e.message.trim(); dInfo(D.err, true); }
+  D.busy--;
+  setTimeout(dTick, 250);
+}
+function dBuild(j) {                                    /* the settings */
+  const b = j.bands[j.band] || { parts: [] }, sel = (name, label, list, cur) => '<div class="row"><label>' + label + '</label><div class="ctl"><select data-d="' + name + '">' +
+    list.map(([v, t]) => '<option value="' + esc(v) + '"' + (String(v) === String(cur) ? " selected" : "") + ">" + esc(t) + "</option>").join("") + "</select></div></div>";
+  const near = (l, x) => l.reduce((a, c) => Math.abs(c - x) < Math.abs(a - x) ? c : a, l[0]), hz = l => l.map(x => [x, x >= 1e3 ? dHz(x) : x + " Hz"]);
+  $("#dset").innerHTML = '<div class="card2"><h4>Station</h4><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="btn sm" data-do="prev">&larr; Previous</button><button class="btn sm" data-do="next">Next &rarr;</button>' +
+    '<button class="btn sm" data-do="best">Strongest</button><button class="btn sm" data-do="scan">Look again</button></div>' +
+    sel("band", "Band", j.bands.map(x => [x.name, x.name]), b.name) + (b.parts.length ? sel("part", "Part", (j.seg < 0 ? [["", "—"]] : []).concat(b.parts.map(x => [x, x])), j.seg < 0 ? "" : b.parts[j.seg]) : "") +
+    sel("mode", "Mode", DMODE, j.mode) + sel("bw", "Bandwidth", hz(DBW[j.mode]), near(DBW[j.mode], j.bw)) + sel("step", "Step", hz(DSTEP), near(DSTEP, j.step)) + sel("span", "Span", hz(DSPAN), near(DSPAN, j.span)) + "</div>" +
+    '<div class="card2"><h4>Sound</h4>' + sel("listen", "Listen", [["on", "On"], ["off", "Off: only the spectrum"]], j.listen ? "on" : "off") +
+    sel("pieces", "Pieces", [["auto", "Auto"], ["long", "Long, less clean"], ["clean", "Clean, shorter"]], ["auto", "long", "clean"][j.sound]) +
+    sel("squelch", "Squelch", [["off", "Off"], ["3 dB", "3 dB"], ["6 dB", "6 dB"], ["10 dB", "10 dB"], ["15 dB", "15 dB"]], j.squelch ? j.squelch + " dB" : "off") +
+    (j.mode === "wfm" ? sel("deemph", "De-emphasis", [["50", "50 µs (Europe)"], ["75", "75 µs (America)"], ["off", "Off"]], ["off", "50", "75"][j.deemph]) : "") +
+    sel("save", "Save on the scope's stick", [["off", "Off"], ["on", "On"]], j.rec ? "on" : "off") + '</div><div class="card2"><h4>Input</h4>' + sel("input", "Antenna at", [["ch1", "CH1"], ["ch2", "CH2"]], "ch" + j.input) + "</div>";
+  $$("#dset [data-d]").forEach(e => e.addEventListener("change", () => dSet(e.dataset.d, e.value)));
+  $$("#dset [data-do]").forEach(e => e.addEventListener("click", () => dSet("do", e.dataset.do)));
+}
+function dDraw() {
+  const j = D.j, cv = $("#ds"), box = $("#dplot"), w = box.clientWidth, h = Math.max(160, Math.min(300, w * .36)), r = devicePixelRatio || 1;
+  if (!w) return;
+  cv.style.height = h + "px"; cv.style.width = w + "px"; cv.width = w * r; cv.height = h * r;
+  const g = cv.getContext("2d"), L = 40, B = 18; g.scale(r, r);
+  g.clearRect(0, 0, w, h); g.font = "11px system-ui,sans-serif"; g.fillStyle = cssv("--dim") || "#888";
+  if (!j || !j.open || !j.trace || !j.trace.length) return;
+  const n = j.trace.length, f0 = j.f - j.span / 2, X = f => L + (f - f0) / j.span * (w - L), Y = v => (j.top - v) / (j.top - j.bot) * (h - B);
+  g.strokeStyle = cssv("--line") || "#444"; g.lineWidth = 1;
+  const st = j.top - j.bot > 60 ? 20 : 10;
+  for (let v = Math.ceil(j.bot / st) * st; v < j.top; v += st) { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w, Y(v)); g.stroke(); g.textAlign = "right"; g.fillText(v, L - 5, Y(v) + 4); }
+  g.textAlign = "center";
+  const ft = [1, 2, 2.5, 5, 10].map(x => x * 10 ** Math.floor(Math.log10(j.span / 5))).find(x => j.span / x <= 8);
+  for (let f = Math.ceil(f0 / ft) * ft; f < f0 + j.span; f += ft) { if (f > 0 && X(f) > L + 24 && X(f) < w - 24) { g.beginPath(); g.moveTo(X(f), 0); g.lineTo(X(f), h - B); g.stroke(); g.fillText(dHz(f), X(f), h - 4); } }
+  const lo = j.mode === "usb" ? 0 : j.mode === "lsb" ? -j.bw : -j.bw / 2, hi = j.mode === "lsb" ? 0 : j.mode === "usb" ? j.bw : j.bw / 2;
+  g.fillStyle = cssv("--acc"); g.globalAlpha = .25; g.fillRect(X(j.f + lo), 0, Math.max(1, X(j.f + hi) - X(j.f + lo)), h - B); g.globalAlpha = 1; g.fillRect(X(j.f), 0, 1, h - B);
+  g.strokeStyle = cssv("--c" + j.input) || "#fc3"; g.beginPath(); let pen = 0;
+  j.trace.forEach((v, i) => { if (v === null) { pen = 0; return; } const x = X(j.t0 + (i + .5) / n * (j.t1 - j.t0)), y = Math.min(h - B, Math.max(0, Y(v))); if (x < L || x > w) { pen = 0; return; } if (pen) g.lineTo(x, y); else g.moveTo(x, y); pen = 1; });
+  g.stroke();
+}
+function dShow() {
+  const j = D.j, open = !!(j && j.open && j.mode);
+  $("#dopen").textContent = open ? "Close it on the scope" : "Open the SDR on the scope"; $("#dopen").classList.toggle("pri", !open);
+  $("#dplay").disabled = !open; $("#dplay").textContent = D.on ? "Stop" : "Play"; $("#dplay").classList.toggle("pri", open && !D.on); $("#dwav").disabled = !D.parts.length;
+  $("#dhead").hidden = $("#dplot").hidden = !open;
+  if (!open) { $("#dset").innerHTML = '<p class="note">The settings appear when the receiver is open.</p>'; $("#dst").innerHTML = ""; $("#dbar").style.width = 0; D.sig = ""; if (!D.err) dInfo("Connect an antenna to CH1, then open the receiver. Other screens that use the scope close."); return; }
+  if (document.activeElement !== $("#dfreq")) $("#dfreq").value = j.f >= 1e6 ? +(j.f / 1e6).toFixed(6) + (Number.isInteger(+(j.f / 1e6).toFixed(6)) ? ".0" : "") + " MHz" : +(j.f / 1e3).toFixed(3) + " kHz";
+  $("#dname").textContent = j.rds.name; $("#dkind").textContent = [j.rds.kind, j.rds.ta ? "traffic announcement" : "", j.rds.clock].filter(x => x).join(", ");
+  $("#dtext").textContent = j.rds.text || (j.mode === "wfm" && j.rds.all ? "RDS: collecting the station's texts…" : "");
+  $("#dlev").textContent = j.dbm === null ? "" : j.dbm.toFixed(0) + " dBm, " + (j.lock ? Math.max(0, j.snr).toFixed(0) + " dB over the noise" : "only noise");
+  const sig = [j.band, j.seg, j.mode, j.bw, j.step, j.span, j.listen, j.sound, j.squelch, j.deemph, j.rec, j.input].join();
+  if (sig !== D.sig && !$("#dset").contains(document.activeElement)) { D.sig = sig; dBuild(j); } else if (sig !== D.sig && document.activeElement.tagName === "SELECT") { document.activeElement.blur(); }
+  const ss = j.stations.map(s => s[0]).join() + j.f;
+  if (ss !== D.ss) {
+    D.ss = ss;
+    $("#dst").innerHTML = j.stations.map(([f, db]) => '<button class="btn sm' + (Math.abs(f - j.f) < j.step / 2 ? " pri" : "") + '" data-f="' + f + '" title="' + db.toFixed(0) + ' dB over the quiet channels">' + dHz(f) + "</button>").join("");
+    $$("#dst [data-f]").forEach(b => b.addEventListener("click", () => dSet("freq", b.dataset.f + "Hz")));
+  }
+  $("#dbar").style.width = j.phase === "read" && j.of ? Math.min(100, 100 * j.at / j.of) + "%" : 0;
+  if (!D.err) dInfo(j.phase === "read" ? (j.piece ? "Piece " + j.piece + (j.secs ? ": " + j.secs.toFixed(2) + " s of sound" : "") + ". " : "") + (j.quiet ? "Squelch: too weak to open. " : "") + "Reading the next one: " + Math.round(100 * j.at / j.of) + " %" : j.message);
+  dDraw();
+}
+async function dPlay(n) {                               /* one piece, after what plays */
+  const r = await fetch("/api/sdr/audio?n=" + n, { cache: "no-store" });
+  if (!r.ok || !D.on) return;
+  const b = await D.ctx.decodeAudioData(await r.arrayBuffer());
+  if (!D.on) return;
+  D.parts.push([b.getChannelData(0).slice(), b.sampleRate]); while (D.parts.length > 900) D.parts.shift();
+  const now = D.ctx.currentTime, s = D.ctx.createBufferSource(), v = D.ctx.createGain();
+  let at = now + .02;
+  if (D.node && D.node.loop) { D.node.v.gain.setTargetAtTime(0, now, .01); D.node.stop(now + .08); at = now + .04; } else if (D.end > at) at = D.end;
+  s.buffer = b; s.loop = $("#dfill").checked; s.v = v; s.connect(v); v.connect(D.gain); s.start(at); D.node = s; D.end = at + b.duration;
+}
+function dStop() { D.on = false; if (D.node) { try { D.node.stop(); } catch (e) { /* ended */ } D.node = null; } if (D.ctx) { D.ctx.close(); D.ctx = null; } dShow(); }
+async function dTick() {
+  clearTimeout(D.t);
+  const there = $("#sdr").classList.contains("act");
+  if (!there && !D.on) return;
+  if (!D.busy && !gated && (!document.hidden || D.on)) {
+    try {
+      const r = await fetch("/api/sdr" + (D.on ? "?listen=1" : ""), { cache: "no-store" });
+      if (!authGone(r) && r.ok) {
+        D.j = await r.json();
+        if (D.on && !D.j.open) dStop();
+        if (D.on && D.j.piece > D.got) { const n = D.j.piece; D.got = n; dPlay(n).catch(e => dInfo(e.message, true)); }
+        if (D.j.piece < D.got) D.got = 0;
+        if (there) dShow();
+      }
+    } catch (e) { /* the scope is away for a moment */ }
+  }
+  D.t = setTimeout(dTick, 600);
+}
+$("#dopen").addEventListener("click", async () => { const o = !!(D.j && D.j.open); D.err = ""; dInfo(o ? "Closing…" : "Opening…"); if (o) dStop(); await dSet("open", o ? 0 : 1); });
+$("#dplay").addEventListener("click", () => {
+  if (D.on) { dStop(); return; }
+  D.ctx = new (window.AudioContext || window.webkitAudioContext)(); D.gain = D.ctx.createGain(); D.gain.gain.value = (+$("#dvol").value / 100) ** 2; D.gain.connect(D.ctx.destination); D.ctx.resume();
+  D.on = true; D.end = 0; D.got = Math.max(0, (D.j && D.j.piece || 1) - 1); D.parts = []; if (D.j && !D.j.listen) dSet("listen", "on"); dShow(); dTick();
+});
+$("#dvol").addEventListener("input", () => { if (D.gain) D.gain.gain.value = (+$("#dvol").value / 100) ** 2; store.set("sdrvol", $("#dvol").value); });
+$("#dvol").value = store.get("sdrvol", 70);
+$("#dfill").addEventListener("change", () => { if (D.node && D.node.loop && !$("#dfill").checked) D.node.loop = false; });
+$("#dfreq").addEventListener("keydown", e => {
+  if (e.key === "Escape") e.target.blur();
+  if (e.key !== "Enter") return;
+  const m = e.target.value.trim().replace(",", ".").match(/^([\d.]+)\s*(k|M)?/i);
+  if (m) { const x = +m[1]; dSet("freq", Math.round(m[2] ? x * (/k/i.test(m[2]) ? 1e3 : 1e6) : x < 1000 ? x * 1e6 : x) + "Hz"); }
+  e.target.blur();
+});
+$("#ds").addEventListener("click", e => {
+  const j = D.j, r = e.target.getBoundingClientRect(); if (!j || !j.open) return;
+  let f = j.f - j.span / 2 + (e.clientX - r.left - 40) / (r.width - 40) * j.span; if (f < 5e3) return;
+  const s = j.stations.filter(x => Math.abs(x[0] - f) < j.span * .01).sort((a, b) => b[1] - a[1])[0], lo = j.bands[j.band].lo;
+  dSet("freq", Math.round(s ? s[0] : Math.round((f - (j.band ? lo : 0)) / j.step) * j.step + (j.band ? lo : 0)) + "Hz");
+});
+$("#ds").addEventListener("wheel", e => { const j = D.j; if (!j || !j.open) return; e.preventDefault(); if (D.busy) return; const k = DSPAN.findIndex(x => Math.abs(x / j.span - 1) < .01) + (e.deltaY < 0 ? -1 : 1); if (k >= 0 && k < DSPAN.length) dSet("span", DSPAN[k]); }, { passive: false });
+$("#dwav").addEventListener("click", () => {
+  if (!D.parts.length) return;
+  const fs = D.parts[D.parts.length - 1][1], y = D.parts.filter(p => p[1] === fs).map(p => Int16Array.from(p[0], x => Math.round(x * 32767))), all = new Int16Array(y.reduce((a, p) => a + p.length, 0));
+  let k = 0; for (const p of y) { all.set(p, k); k += p.length; }
+  download(new Blob([wavBytes([all], fs, "dsomod SDR: " + dHz(D.j.f) + " " + D.j.mode)], { type: "audio/wav" }), "dsomod_radio_" + stamp() + ".wav");
+});
+$$("nav button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "sdr") setTimeout(() => { D.err = ""; dShow(); dTick(); }, 0); }));
+window.addEventListener("resize", () => { if ($("#sdr").classList.contains("act")) dDraw(); });
 
 /* ---------------------------------------------------------------- spectrum analyzer
  * The scope's own analyzer (spec_job.c) over /api/spec: its settings, its last

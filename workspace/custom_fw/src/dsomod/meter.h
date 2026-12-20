@@ -2,7 +2,7 @@
  * voltmeter: what the job (meter.c, meter_sweep.c, meter_part.c) and its
  * screen (meter_ui.c) share. docs/METER.md */
 #pragma once
-#include "ui.h"
+#include "mui.h"
 #include "mcalc.h"
 #include "mpart.h"
 #include "mouse.h"
@@ -103,15 +103,6 @@ typedef struct {
     double val, step;                                        /* WS_EDIT: the number and the digit the knob turns */
 } wiz_t;
 
-#define MENU_ITEMS 5
-typedef struct {
-    char title[20], page[8];
-    struct { char label[20], value[20]; int on, action; } it[MENU_ITEMS];
-    int sel;                                                 /* its list is open, -1: none */
-    int nlist, cur;
-    char list[13][20];
-} menu_t;
-
 typedef struct {
     int page;
     int hold, busy, has_gen, probe[2];
@@ -129,16 +120,11 @@ typedef struct {
 } meter_view_t;
 
 /* meter_ui.c. all: everything, else only the readings and the messages */
-int  mui_open(void);
-void mui_close(void);
 void mui_draw(const meter_set_t *s, const meter_view_t *v, const mc_cal_t *c, int all);
-void mui_status(const char *text);                           /* a line in the middle: starting, closing */
-fb_t *mui_fb(void);
-/* the places a mouse finds in what was drawn: the soft keys, the page, an
- * entry of the open list, beside the list, V0 push, MENU, the impedance
- * graph, a resonance, a card of the screen (the LCR meter's reading and
- * settings, a channel of the voltmeter), a line of Calibrate */
-enum { MS_KEY = 1, MS_PAGE = 10, MS_OUT, MS_PUSH, MS_MENU, MS_PLOT, MS_RES = 20, MS_LIST = 30, MS_CARD = 50, MS_CAL = 60 };
+/* the places a mouse finds in what was drawn (mui.h's MS_*): the soft keys,
+ * the page, an entry of the open list, beside the list, V0 push, MENU, the
+ * impedance graph, a resonance, a card of the screen (the LCR meter's reading
+ * and settings, a channel of the voltmeter), a line of Calibrate */
 void mui_spots(mouse_t *m, const meter_set_t *s, const meter_view_t *v);
 double mui_plot_f(const sweep_view_t *w, int x);             /* the frequency at this place of the graph */
 

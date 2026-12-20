@@ -1,0 +1,343 @@
+/* sdr_host.c - the receiver on a PC.
+ *   sdr_host run FILE FS FC MODE [BW] [OUT.wav]   FILE: samples of the scope's converter, unsigned bytes, 0x80 = 0
+ *                                                  (as the FPGA gives them); mixed and decimated with ddc.h as pdeep.c does
+ *   sdr_host test                                  made-up signals (make test-sdr)
+ */
+#include "../../src/dsomod/ddc.h"
+#include "../../src/dsomod/rds.h"
+#include "../../src/dsomod/sdr.h"
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+static int16_t g_mix[2 * DDC_TAB];
+static void mix_table(void)
+{
+    for (int i = 0; i < DDC_TAB; i++) { g_mix[2 * i] = (int16_t)lrint(16384 * cos(2 * M_PI * i / DDC_TAB)); g_mix[2 * i + 1] = (int16_t)lrint(16384 * sin(2 * M_PI * i / DDC_TAB)); }
+}
+
+/* as the job asks for it and pdeep.c does it */
+static int pairs(const uint8_t *x, int n, double fs, double fc, double bw, int16_t **iq, sdr_t *p)
+{
+    int mirror, m, d2;
+    double fa = sdr_alias(fc, fs, &mirror), want = bw * 2.5 > 20000 ? bw * 2.5 : 20000;
+    int D = ddc_split((int)(fs / want), &m, &d2);
+    uint32_t step = (uint32_t)lrint(fa / fs * DDC_TAB);
+    static ddc_t d;
+    ddc_start(&d, g_mix, step, m, d2);
+    int max = n / D + 8;
+    int32_t *t = malloc((size_t)max * 8);
+    int k = ddc_run(&d, x, n, t, max);
+    *iq = malloc((size_t)k * 4);
+    double top = 0;
+    for (int i = DDC_SETTLE; i < k; i++) { double e = hypot(t[2 * i], t[2 * i + 1]); if (e > top) top = e; }
+    double g = top > 0 ? 12000 / top : 1;
+    for (int i = DDC_SETTLE; i < k; i++) { (*iq)[2 * (i - DDC_SETTLE)] = (int16_t)lrint(t[2 * i] * g); (*iq)[2 * (i - DDC_SETTLE) + 1] = (int16_t)lrint(t[2 * i + 1] * g); }
+    free(t);
+    p->fs = fs / D; p->mirror = mirror; p->off = fa - step * fs / DDC_TAB;
+    return k - DDC_SETTLE;
+}
+
+static void wav(const char *name, const int16_t *v, int n, double rate)
+{
+    FILE *f = fopen(name, "wb");
+    uint32_t r = (uint32_t)lrint(rate), b = (uint32_t)n * 2;
+    uint32_t h[11] = { 0x46464952, 36 + b, 0x45564157, 0x20746d66, 16, 0x00010001, r, r * 2, 0x00100002, 0x61746164, b };
+    fwrite(h, 1, 44, f); fwrite(v, 2, (size_t)n, f); fclose(f);
+}
+
+static int run(int argc, char **argv)
+{
+    FILE *f = fopen(argv[2], "rb");
+    if (!f) return 1;
+    static uint8_t x[8100000];
+    int n = (int)fread(x, 1, sizeof x, f);
+    fclose(f);
+    double fs = atof(argv[3]), fc = atof(argv[4]);
+    sdr_t p = { 0 };
+    for (int i = 0; i < SDR_MODES; i++) if (!strcmp(argv[5], SDR_NAMES[i])) p.mode = i;
+    p.bw = argc > 6 && atof(argv[6]) > 0 ? atof(argv[6]) : SDR_BW[p.mode];
+    p.deemph = p.mode == SDR_FM ? 50e-6 : 0;
+    int16_t *iq;
+    int k = pairs(x, n, fs, fc, p.bw, &iq, &p);
+    if (sdr_plan(&p)) { puts("rate too low"); return 1; }
+    int max = 200000;
+    int16_t *pcm = malloc((size_t)max * 2); int32_t *tmp = malloc((size_t)max * 4);
+    static rds_t r;
+    rds_clear(&r);
+    if (p.mode == SDR_FM) rds_start(&r, p.r1);
+    double g = 0; sdr_res_t s;
+    clock_t c0 = clock();
+    int o = sdr_run(&p, iq, k, pcm, tmp, max, &g, &s, p.mode == SDR_FM ? rds_feed : NULL, &r);
+    int b = p.mode == SDR_FM ? rds_end(&r) : 0;
+    printf("%.3f MHz %s: pairs %d at %.0f, d1 %d n1 %d r1 %.0f d2 %d n2 %d rate %.0f, sound %.3f s, %.0f ms\n", fc / 1e6, argv[5], k, p.fs, p.d1, p.n1, p.r1, p.d2, p.n2, p.rate, o / p.rate, 1e3 * (clock() - c0) / CLOCKS_PER_SEC);
+    printf("  level %.0f snr %.1f dB offset %.0f Hz dev %.1f kHz pilot %.2f kHz depth %.2f peak %.1f\n", s.level, s.snr, s.offset, s.dev / 1e3, s.pilot / 1e3, s.depth, s.peak);
+    if (p.mode == SDR_FM) printf("  rds: %d of %d blocks, PI %04X '%s' '%s' %s %s\n", b, r.total, r.pi, r.name, r.text, rds_pty(r.pty), r.clock);
+    if (argc > 7) wav(argv[7], pcm, o, p.rate);
+    return 0;
+}
+
+/* ------------------------------------------------------- made-up stations */
+static int g_bad;
+static void check(int ok, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    fputs(ok ? "ok   " : "FAIL ", stdout); vprintf(fmt, ap); putchar('\n');
+    va_end(ap);
+    if (!ok) g_bad++;
+}
+
+typedef struct { int mode; double f, a; } air_t;         /* a in the converter's steps */
+#define BITS 4096
+static uint8_t g_bits[BITS];                             /* RDS, as it goes out: the differential code on */
+static int g_nbits;
+
+static void rds_make(uint16_t pi, const char *ps, const char *rt)       /* 0A and 2A groups by turns, 4A once */
+{
+    int n = 0, k = 0, last = 0;
+    for (int g = 0; n + 104 <= BITS; g++) {
+        uint16_t d[4] = { pi, 0, 0, 0 };
+        if (g == 5) { long mjd = 61394; int h = 18, m = 42, o = 6;      /* 2026-12-20 18:42 UTC, +3 h */
+            d[1] = (uint16_t)(4 << 12 | 10 << 5 | (mjd >> 15 & 3)); d[2] = (uint16_t)((mjd & 0x7fff) << 1 | h >> 4); d[3] = (uint16_t)((h & 15) << 12 | m << 6 | o); }
+        else if (g & 1) { int at = k++ % 16; char c[4]; for (int i = 0; i < 4; i++) c[i] = (size_t)(4 * at + i) < strlen(rt) ? rt[4 * at + i] : (size_t)(4 * at + i) == strlen(rt) ? '\r' : ' ';
+            d[1] = (uint16_t)(2 << 12 | 10 << 5 | at); d[2] = (uint16_t)((uint8_t)c[0] << 8 | (uint8_t)c[1]); d[3] = (uint16_t)((uint8_t)c[2] << 8 | (uint8_t)c[3]); }
+        else { int at = g / 2 % 4; d[1] = (uint16_t)(1 << 10 | 10 << 5 | 1 << 3 | at); d[2] = 0xe0cd; d[3] = (uint16_t)((uint8_t)ps[2 * at] << 8 | (uint8_t)ps[2 * at + 1]); }
+        for (int b = 0; b < 4; b++) { uint32_t w = rds_word(d[b], b); for (int i = 25; i >= 0; i--) { last ^= (int)(w >> i & 1); g_bits[n++] = (uint8_t)last; } }
+    }
+    g_nbits = n;
+}
+
+static uint32_t g_seed = 1;
+static double rnd(void) { g_seed = g_seed * 1664525 + 1013904223; return g_seed / 4294967296.0; }
+
+/* what the converter gives: the stations, noise (steps rms), rounded to bytes */
+static void air(uint8_t *x, int n, double fs, const air_t *st, int ns, double noise, double t0)
+{
+    double *ph = calloc((size_t)ns, sizeof *ph);
+    for (int i = 0; i < n; i++) {
+        double t = t0 + i / fs, v = 0;
+        for (int k = 0; k < ns; k++) {
+            double c = 2 * M_PI * fmod(st[k].f * t, 1), a = st[k].a;
+            switch (st[k].mode) {
+            case SDR_AM: v += a * (1 + 0.5 * sin(2 * M_PI * 800 * t)) * cos(c); break;
+            case SDR_USB: v += a / 2 * (cos(c + 2 * M_PI * 700 * t) + cos(c + 2 * M_PI * 1900 * t)); break;
+            case SDR_LSB: v += a / 2 * (cos(c - 2 * M_PI * 700 * t) + cos(c - 2 * M_PI * 1900 * t)); break;
+            case SDR_CW: v += a * cos(c); break;
+            case SDR_NFM: v += a * cos(c - 2500 / 1000.0 * cos(2 * M_PI * 1000 * t)); break;
+            default: {                                   /* 1 kHz at 45 kHz of deviation, the pilot at 6.75 kHz, RDS at 3 kHz */
+                double b = t * 1187.5, u = b - floor(b), r = g_nbits ? sin(2 * M_PI * u) * (g_bits[(long)b % g_nbits] ? 1 : -1) * cos(2 * M_PI * 57000 * t + 0.7) : 0;
+                ph[k] += 2 * M_PI * 3000 * r / fs;
+                v += a * cos(c - 45 * cos(2 * M_PI * 1000 * t) - 6750 / 19000.0 * cos(2 * M_PI * 19000 * t) + ph[k]);
+            } }
+        }
+        double g = noise ? noise * sqrt(-2 * log(rnd() + 1e-12)) * cos(2 * M_PI * rnd()) : rnd() - 0.5;
+        long y = lrint(128 + v + g);
+        x[i] = (uint8_t)(y < 0 ? 0 : y > 255 ? 255 : y);
+    }
+    free(ph);
+}
+
+/* the part of a tone in the sound, dB over everything else; the sound's middle */
+static double tone(const int16_t *v, int n, double rate, const double *f, int nf, double *amp)
+{
+    int a = n / 8, b = n - n / 8;
+    double *y = malloc((size_t)n * sizeof *y), m = 0, tot = 0, rest = 0;
+    for (int i = a; i < b; i++) m += v[i];
+    m /= b - a;
+    for (int i = a; i < b; i++) { y[i] = v[i] - m; tot += y[i] * y[i]; }
+    for (int pass = 0; pass < 3; pass++)
+        for (int k = 0; k < nf; k++) {
+            double c = 0, s = 0, w = 2 * M_PI * f[k] / rate;
+            for (int i = a; i < b; i++) { c += y[i] * cos(w * i); s += y[i] * sin(w * i); }
+            c *= 2.0 / (b - a); s *= 2.0 / (b - a);
+            for (int i = a; i < b; i++) y[i] -= c * cos(w * i) + s * sin(w * i);
+            if (!pass && amp) amp[k] = hypot(c, s);
+        }
+    for (int i = a; i < b; i++) rest += y[i] * y[i];
+    free(y);
+    return 10 * log10((tot - rest) / (rest + 1e-9));
+}
+
+static uint8_t g_x[8100000];
+static int16_t g_pcm[200000];
+static int32_t g_tmp[200000];
+
+static double hear(const char *name, int mode, double bw, double fc, double fs, int n, const air_t *st, int ns, double noise, const double *f, int nf, double want, sdr_res_t *s, double *amp, int *len, double *rate, rds_t *r, double t0)
+{
+    sdr_t p = { 0 };
+    p.mode = mode; p.bw = bw ? bw : SDR_BW[mode]; p.deemph = mode == SDR_FM ? 50e-6 : 0;
+    air(g_x, n, fs, st, ns, noise, t0);
+    int16_t *iq;
+    int k = pairs(g_x, n, fs, fc, p.bw, &iq, &p);
+    if (sdr_plan(&p)) { check(0, "%s: no plan", name); free(iq); return 0; }
+    if (r) rds_start(r, p.r1);
+    double g = 0;
+    int o = sdr_run(&p, iq, k, g_pcm, g_tmp, 200000, &g, s, r ? rds_feed : NULL, r);
+    if (r) rds_end(r);
+    free(iq);
+    double q = tone(g_pcm, o, p.rate, f, nf, amp);
+    if (len) *len = o;
+    if (rate) *rate = p.rate;
+    int top = 0;
+    for (int i = 0; i < o; i++) if (abs(g_pcm[i]) > top) top = abs(g_pcm[i]);
+    check(q > want && top > 4000 && top < 32767, "%s: the tone is %.1f dB over the rest (%.0f), %.3f s at %.0f Hz%s, loudest %d", name, q, want, o / p.rate, p.rate, p.mirror ? ", band turned round" : "", top);
+    return q;
+}
+
+static void test_modes(void)
+{
+    static const double T1000[] = { 1000 }, T800[] = { 800 }, TS[] = { 700, 1900 }, TC[] = { SDR_CWTONE };
+    sdr_res_t s;
+    double a[2];
+    air_t st[4] = { { SDR_AM, 1.008e6, 20 } };
+    hear("AM 1008 kHz", SDR_AM, 0, 1.008e6, 10e6, 4000000, st, 1, 1, T800, 1, 30, &s, a, NULL, NULL, NULL, 0);
+    check(fabs(s.depth - 0.5) < 0.05, "AM: depth %.2f", s.depth);
+    st[1] = (air_t){ SDR_AM, 1.026e6, 40 };              /* two channels on, twice as strong */
+    hear("AM with a stronger neighbour", SDR_AM, 0, 1.008e6, 10e6, 4000000, st, 2, 1, T800, 1, 28, &s, a, NULL, NULL, NULL, 0);
+    st[0] = (air_t){ SDR_USB, 14.2e6, 20 };
+    hear("USB 14.2 MHz", SDR_USB, 0, 14.2e6, 50e6, 4000000, st, 1, 1, TS, 2, 25, &s, a, NULL, NULL, NULL, 0);
+    check(fabs(20 * log10(a[0] / a[1])) < 1.5, "USB: the two tones are equal to %.1f dB", fabs(20 * log10(a[0] / a[1])));
+    hear("USB, odd fold", SDR_USB, 0, 14.2e6, 25e6, 4000000, st, 1, 1, TS, 2, 25, &s, a, NULL, NULL, NULL, 0);
+    st[0] = (air_t){ SDR_LSB, 7.1e6, 20 };
+    hear("LSB 7.1 MHz", SDR_LSB, 0, 7.1e6, 25e6, 4000000, st, 1, 1, TS, 2, 25, &s, a, NULL, NULL, NULL, 0);
+    hear("LSB, odd fold", SDR_LSB, 0, 7.1e6, 10e6, 4000000, st, 1, 1, TS, 2, 25, &s, a, NULL, NULL, NULL, 0);
+    st[1] = (air_t){ SDR_USB, 7.1e6, 40 };               /* the other side band, twice as strong */
+    hear("LSB with the other side band in use", SDR_LSB, 0, 7.1e6, 25e6, 4000000, st, 2, 1, TS, 2, 25, &s, a, NULL, NULL, NULL, 0);
+    st[0] = (air_t){ SDR_CW, 14.02e6, 10 };
+    st[1] = (air_t){ SDR_CW, 14.0215e6, 30 };            /* 1.5 kHz on */
+    hear("CW 14.02 MHz", SDR_CW, 0, 14.02e6, 50e6, 4000000, st, 2, 1, TC, 1, 25, &s, a, NULL, NULL, NULL, 0);
+    hear("CW, odd fold", SDR_CW, 0, 14.02e6, 25e6, 4000000, st, 2, 1, TC, 1, 25, &s, a, NULL, NULL, NULL, 0);
+    st[0] = (air_t){ SDR_NFM, 145.5e6, 20 };
+    hear("NFM 145.5 MHz", SDR_NFM, 0, 145.5e6, 50e6, 4000000, st, 1, 1, T1000, 1, 25, &s, a, NULL, NULL, NULL, 0);
+    check(fabs(s.dev - 2500) < 250 && fabs(s.offset) < 30, "NFM: %.0f Hz of deviation, %.0f Hz off", s.dev, s.offset);
+    st[0].f += 700;
+    hear("NFM, 700 Hz off", SDR_NFM, 0, 145.5e6, 25e6, 4000000, st, 1, 1, T1000, 1, 25, &s, a, NULL, NULL, NULL, 0);
+    check(fabs(s.offset - 700) < 40, "NFM: 700 Hz off, %.0f found", s.offset);
+
+    static rds_t r;
+    rds_clear(&r);
+    rds_make(0x3abc, "RADYO 1 ", "Merhaba d\x99nya, \x9c""ark\x9e: DSO");        /* (letters of the RDS table) */
+    st[0] = (air_t){ SDR_FM, 103.6e6, 20 };
+    hear("FM 103.6 MHz", SDR_FM, 0, 103.6e6, 50e6, 8000000, st, 1, 1, T1000, 1, 35, &s, a, NULL, NULL, &r, 0);
+    check(fabs(s.pilot - 6750) < 500 && fabs(s.offset) < 300, "FM: pilot at %.2f kHz, %.0f Hz off", s.pilot / 1e3, s.offset);
+    check(r.last >= r.total - 1 && r.total >= 6 && r.pi == 0x3abc, "RDS: %d of %d blocks, PI %04X", r.last, r.total, (unsigned)r.pi);
+    /* a weak one, and the texts over several pieces */
+    for (int i = 1; i < 24; i++) {
+        air(g_x, 4000000, 25e6, st, 1, 8, i * 1.21);
+        int16_t *iq; sdr_t p = { .mode = SDR_FM, .bw = SDR_BW[SDR_FM], .deemph = 50e-6 }; double g = 0;
+        int k = pairs(g_x, 4000000, 25e6, 103.6e6, p.bw, &iq, &p);
+        sdr_plan(&p); rds_start(&r, p.r1); sdr_run(&p, iq, k, g_pcm, g_tmp, 200000, &g, &s, rds_feed, &r); rds_end(&r); free(iq);
+    }
+    check(r.bad * 10 < r.blocks && r.groups > 20, "RDS: 24 pieces at 0.16 s, %d groups, %d of %d blocks wrong", r.groups, r.bad, r.blocks);
+    check(!strcmp(r.name, "RADYO 1") && r.text[0] && r.pty == 10, "RDS: name '%s', text '%s', clock '%s', %s", r.name, r.text, r.clock, rds_pty(r.pty));
+}
+
+static void test_rds(void)
+{
+    static rds_t r;
+    static uint8_t b[BITS];
+    rds_clear(&r);
+    rds_make(0x1234, "DSO MOD ", "Istasyon: \xec\xf0");
+    for (int i = 0; i < g_nbits; i++) b[i] = (uint8_t)(g_bits[i] ^ (i ? g_bits[i - 1] : 0));
+    int n = rds_bits(&r, b + 37, g_nbits - 37);          /* starts anywhere */
+    check(n > 100 && r.pi == 0x1234 && !strcmp(r.name, "DSO MOD"), "RDS bits: %d blocks, '%s' '%s' %s", n, r.name, r.text, r.clock);
+    check(!strcmp(r.clock, "2026-12-20 21:42"), "RDS: the clock, %s", r.clock);
+    check(!strncmp(r.text, "Istasyon: ", 10), "RDS: the text, %s", r.text);
+    char o[200];
+    rds_plain(r.text, o, sizeof o);
+    int plain = 1;
+    for (char *c = o; *c; c++) if (*c & 0x80) plain = 0;
+    check(plain, "RDS: the text in plain letters, %s", o);
+    rds_clear(&r);
+    for (int i = 0; i < BITS; i++) b[i] = rnd() > 0.5;
+    n = rds_bits(&r, b, BITS);
+    check(r.groups == 0 || !r.name[0], "RDS: noise gives no name (%d blocks by chance)", n);
+}
+
+static float g_p[8192];
+static void test_choose(void)
+{
+    const double df = 500e6 / 8192;
+    sdr_rec_t r;
+    for (int i = 0; i < 8192; i++) g_p[i] = 1e-3f;
+    #define PUT(f, a) g_p[(int)((f) / df)] = (float)(a)
+    PUT(103.6e6, 1); PUT(99.0e6, 1); PUT(88.2e6, 1);
+    int rc = sdr_choose(g_p, 8192, df, 103.6e6, 200e3, SDR_FM, SDR_AUTO, 1e-6, &r);
+    check(rc == 0 && r.fold > 10 && r.t > 0.05, "FM: %d points at %g s/div = %.1f MSa/s, %.2f s, %.0f dB over what falls onto it", r.depth, r.tdiv, r.fs / 1e6, r.t, r.fold);
+    double auto_t = r.t;
+    sdr_choose(g_p, 8192, df, 103.6e6, 200e3, SDR_FM, SDR_LONG, 1e-6, &r);
+    check(r.t >= auto_t, "FM: Long gives %.2f s at %.1f MSa/s, %.0f dB", r.t, r.fs / 1e6, r.fold);
+    sdr_choose(g_p, 8192, df, 103.6e6, 200e3, SDR_FM, SDR_CLEAN, 1e-6, &r);
+    check(r.t <= auto_t, "FM: Clean gives %.2f s at %.1f MSa/s, %.0f dB", r.t, r.fs / 1e6, r.fold);
+    PUT(103.6e6 - 50e6, 10);                             /* a strong one that folds onto it at 50 and at 25 MSa/s */
+    sdr_choose(g_p, 8192, df, 103.6e6, 200e3, SDR_FM, SDR_AUTO, 1e-6, &r);
+    check(r.fold > 10 && fabs(fmod(50e6, r.fs)) > 1, "FM with one that folds at 50 MSa/s: takes %.1f MSa/s, %.0f dB", r.fs / 1e6, r.fold);
+    spd_rec_t q;
+    double base;
+    int mirror = 0, got = sdr_look(g_p, 8192, df, 145.45e6, 145.55e6, 4.5e-3, &q, &base, &mirror);
+    check(!got && q.t > 2e-3, "100 kHz round 145.5 MHz: %d points, %.1f MSa/s, %.2f ms, %d samples", q.depth, q.fs / 1e6, q.t * 1e3, q.n);
+    double fa = q.step * q.fs / DDC_TAB, f = mirror ? base - fa : base + fa;
+    check(fabs(f - 145.5e6) < 30e3, "its middle is at %.3f MHz", f / 1e6);
+    check(sdr_look(g_p, 8192, df, 118e6, 137e6, 50e-6, &q, &base, &mirror), "118 to 137 MHz lies over an edge of every rate");
+    int m, d2, bad = 0;
+    for (int d = 1; d < 8192; d++) { int e = sdr_split(d, &m, &d2); if (e > d || e < d * 0.75 || m * d2 != e || m > 8 || d2 > 1024) bad++; }
+    check(!bad, "the reader's factors: %d of 8191 wrong", bad);
+    int mir;
+    check(fabs(sdr_alias(103.6e6, 50e6, &mir) - 3.6e6) < 1 && !mir, "103.6 MHz at 50 MSa/s is at 3.6 MHz");
+    check(fabs(sdr_alias(14.2e6, 25e6, &mir) - 10.8e6) < 1 && mir, "14.2 MHz at 25 MSa/s is at 10.8 MHz, turned round");
+}
+
+static void test_stations(void)
+{
+    static float p[4096];
+    const double df = 20.5e6 / 4096, f0 = 87.5e6;
+    for (int seed = 0, all = 0; seed < 20; seed++) {     /* noise alone */
+        for (int i = 0; i < 4096; i++) p[i] = (float)(-log(rnd() + 1e-12));
+        sdr_st_t st[64];
+        all += sdr_stations(p, 4096, f0, df, 87.5e6, 108e6, 87.5e6, 100e3, 200e3, 0, 6, st, 64);
+        if (seed == 19) check(all <= 2, "20 bands of noise: %d stations", all);
+    }
+    static const double at[4] = { 88.2e6, 99.0e6, 99.4e6, 103.6e6 };
+    for (int i = 0; i < 4096; i++) { double f = f0 + (i + .5) * df; for (int k = 0; k < 4; k++) if (fabs(f - at[k]) < 60e3) p[i] += 40; }
+    sdr_st_t st[64];
+    int n = sdr_stations(p, 4096, f0, df, 87.5e6, 108e6, 87.5e6, 100e3, 200e3, 0, 6, st, 64), good = n == 4;
+    for (int i = 0; i < n && i < 4; i++) good &= fabs(st[i].f - at[i]) < 1e3;
+    check(good, "4 stations: %d found, %.1f %.1f %.1f %.1f MHz", n, st[0].f / 1e6, st[1].f / 1e6, st[2].f / 1e6, st[3].f / 1e6);
+    /* bins wider than the channels: one carrier is one station; and a side band's frequency */
+    for (int i = 0; i < 4096; i++) p[i] = (float)(-log(rnd() + 1e-12));
+    { double k = 3.5e6 / 30e3; for (int i = (int)k - 3; i <= (int)k + 4; i++) { double x = i - k, h = fabs(x) < 1e-6 ? 1 : sin(M_PI * x) / (M_PI * x) / (1 - x * x + 1e-9); p[i] += (float)(1e6 * h * h); } }
+    n = sdr_stations(p, 19000 / 30, 118e6, 30e3, 118e6, 137e6, 118e6, 50e3 / 3, 8e3, 0, 10, st, 64);
+    check(n == 1 && fabs(st[0].f - 121.5e6) < 20e3, "one strong carrier in wide bins: %d found, %.4f MHz", n, st[0].f / 1e6);
+    for (int i = 0; i < 4096; i++) p[i] = (float)(-log(rnd() + 1e-12));
+    for (int i = 0; i < 4096; i++) { double f = 14.19e6 + i * 20; if (f > 14.2003e6 && f < 14.2027e6) p[i] += 50; }
+    n = sdr_stations(p, 1000, 14.19e6, 20, 14.19e6, 14.21e6, 0, 100, 2.8e3, 1.4e3, 6, st, 64);
+    check(n == 1 && fabs(st[0].f - 14.2001e6) < 300, "a voice in the upper side band: %d found, %.4f MHz", n, st[0].f / 1e6);
+}
+
+static int test(void)
+{
+    double worst = 0;
+    for (int i = 0; i < 200000; i++) {
+        double a = rnd() * 2 * M_PI, m = exp(rnd() * 14 + 6);
+        int32_t x = (int32_t)(m * cos(a)), y = (int32_t)(m * sin(a));
+        double d = sdr_atan2(y, x) - atan2(y, x) / (2 * M_PI) * 65536;
+        d -= 65536 * floor(d / 65536 + 0.5);
+        if (fabs(d) > worst) worst = fabs(d);
+    }
+    check(worst < 1.6, "atan2: wrong by %.2f of 65536 at most", worst);
+    test_rds(); test_choose(); test_stations(); test_modes();
+    printf(g_bad ? "%d FAILED\n" : "all passed\n", g_bad);
+    return g_bad != 0;
+}
+
+int main(int argc, char **argv)
+{
+    mix_table();
+    if (argc > 5 && !strcmp(argv[1], "run")) return run(argc, argv);
+    if (argc > 1 && !strcmp(argv[1], "test")) return test();
+    return 2;
+}

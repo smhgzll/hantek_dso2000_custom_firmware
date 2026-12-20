@@ -493,7 +493,7 @@ void harm_close(void);
 
 /* ----------------------------------------------------------------- views.c */
 /* one screen at a time in the wave area */
-enum { VIEW_SPECTRUM = 1, VIEW_BODE = 2, VIEW_CURVE = 4, VIEW_HARM = 8, VIEW_SEG = 16, VIEW_LANES = 32, VIEW_METER = 64 };
+enum { VIEW_SPECTRUM = 1, VIEW_BODE = 2, VIEW_CURVE = 4, VIEW_HARM = 8, VIEW_SEG = 16, VIEW_LANES = 32, VIEW_METER = 64, VIEW_SDR = 128 };
 /* While a job has phoenix's settings changed for its own use, between reading
  * them and putting them back: phoenix does not save them (pkey.c), so a
  * power-off in between leaves the user's. Ends with the process as well. */
@@ -519,6 +519,15 @@ int  cmd_meter(int argc, char **argv);
 int  meter_start(const char *what);      /* "lcr", "volt": from the menu */
 int  meter_busy(void);
 void meter_close(void);
+
+/* --------------------------------------------------------------- sdr_job.c */
+/* the receiver, on the whole LCD (docs/SDR.md) */
+int  cmd_sdr(int argc, char **argv);
+int  sdr_start(void);                    /* from the menu */
+int  sdr_busy(void);
+void sdr_close(void);
+char *sdr_json(void);                    /* GET /api/sdr, malloc'd */
+int  sdr_tell(const char *name, const char *v, char *msg, size_t ml);   /* a setting or "do"; 0 ok, else msg */
 
 /* ------------------------------------------------------------------ bode.c */
 int  cmd_bode(int argc, char **argv);

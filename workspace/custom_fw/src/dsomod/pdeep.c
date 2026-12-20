@@ -103,12 +103,32 @@ void pdeep_armed(uint32_t arms)
  * meanwhile (a key or a command in another thread of phoenix starts one) */
 static uint8_t g_rx[PIECE + 16] __attribute__((aligned(4)));
 static ddc_t g_ddc;
+static int32_t g_lb[PIECE + 8];          /* pairs of one transfer, on their way into 16 bits */
 
-static int channel(spec_shm_t *s, spec_deep_t *d, const struct arm *a, int c, uint32_t end, uint32_t want)
+/* n pairs behind the k there are, in 16 bits. The shift starts at none and
+ * grows with the largest value seen: those before are halved then */
+static int narrow(int16_t *o, int k, const int32_t *b, int n, int *sh)
+{
+    if (n > SPEC_LONG - k) n = SPEC_LONG - k;
+    int s = *sh;
+    for (int j = 0; j < 2 * n; j++) {
+        int32_t v = b[j] >> s;
+        while (v > 23000 || v < -23000) {
+            for (int16_t *p = o, *e = o + 2 * k + j; p < e; p++) *p >>= 1;
+            s++; v >>= 1;
+        }
+        o[2 * k + j] = (int16_t)v;
+    }
+    *sh = s;
+    return n;
+}
+
+static int channel(spec_shm_t *s, spec_deep_t *d, const struct arm *a, int c, uint32_t end, uint32_t want, int lng)
 {
     uint32_t ring = a->deep ? DEEP : SMALL, bps = (uint32_t)a->nch, n = (uint32_t)d->n;
     uint32_t at = (end + ring - (n + GUARD) * bps) % ring & ~7u, i = 0, raw0 = n - (uint32_t)d->nraw, add = a->nch == 2 ? (uint32_t)c : 0;
-    int lo = 255, hi = 0, clip = 0, k = 0, st = n > 600000 ? 4 : 1;
+    int lo = 255, hi = 0, clip = 0, k = 0, st = n > 600000 ? 4 : 1, sh = 0;
+    int16_t *lo16 = s->liq[d - s->deep];
     if (d->m > 1) ddc_start(&g_ddc, s->mix, d->step, d->m, d->d2);
     while (i < n) {
         uint32_t m = n - i;
@@ -128,13 +148,15 @@ static int channel(spec_shm_t *s, spec_deep_t *d, const struct arm *a, int c, ui
             uint32_t j = i < raw0 ? raw0 - i : 0;
             for (o += i + j - raw0; j < m; j++) *o++ = (int16_t)(x[j] - 128);
         }
-        if (d->m > 1) k += ddc_run(&g_ddc, x, (int)m, d->iq[c] + 2 * k, SPEC_IQ - k);
+        if (lng) k += narrow(lo16, k, g_lb, ddc_run(&g_ddc, x, (int)m, g_lb, PIECE / 2), &sh);
+        else if (d->m > 1) k += ddc_run(&g_ddc, x, (int)m, d->iq[c] + 2 * k, SPEC_IQ - k);
         i += m;
         at += m * bps;
         if (at >= ring) at -= ring;
+        s->deep_at = (int32_t)i;
     }
     d->lo[c] = lo - 128; d->hi[c] = hi - 128; d->clipped[c] = clip * st;
-    d->niq = k;
+    if (lng) { d->nlq = k; d->lsh = sh; } else d->niq = k;
     return pla_arms() != a->no ? -1 : 0;
 }
 
@@ -158,7 +180,7 @@ static void record(spec_shm_t *s)
     spec_deep_t *d = &s->deep[s->deep_w & 1];
     d->seq |= 1;
     __sync_synchronize();
-    int band = q.m > 1 && q.m <= DDC_MAXM && q.d2 >= 1 && q.d2 <= DDC_MAXD2 && q.fs > 0 && a.fs > q.fs * 0.999 && a.fs < q.fs * 1.001;
+    int band = q.m > 1 && q.m <= DDC_MAXM && q.d2 >= 1 && q.d2 <= (q.lng ? SPEC_LONG_D2 : DDC_MAXD2) && q.fs > 0 && a.fs > q.fs * 0.999 && a.fs < q.fs * 1.001;
     d->m = band ? q.m : 1;
     d->d2 = band ? q.d2 : 1;
     d->step = band ? q.step : 0;
@@ -169,11 +191,14 @@ static void record(spec_shm_t *s)
     n &= ~7;
     d->n = n;
     d->nraw = band && n > 8192 ? 8192 : n;
-    d->niq = 0;
+    d->niq = d->nlq = d->lsh = 0;
+    int lng = band && q.lng, gone = 0;
     for (int c = 0; c < 2; c++) {
         d->lo[c] = d->hi[c] = d->clipped[c] = 0;
-        if ((chans >> c & 1) && channel(s, d, &a, c, end, q.seq)) return;      /* (seq stays odd: nothing in it) */
+        if ((chans >> c & 1) && !gone) gone = channel(s, d, &a, c, end, q.seq, lng);
     }
+    s->deep_at = 0;
+    if (gone) return;                    /* (seq stays odd: nothing in it) */
     uint32_t gate = ((const volatile uint16_t *)(uintptr_t)REGS)[0x24] | (uint32_t)((const volatile uint16_t *)(uintptr_t)REGS)[0x25] << 16;
     for (int c = 0; c < 2; c++) {
         double f = gate && (a.chans >> c & 1) ? (double)((uint64_t (*)(int))COUNT)(c) * (GATE_HZ / gate) : 0;

@@ -47,6 +47,7 @@ tested on a real scope.**
 | `GET /api/wave` | the record in the scope's memory, binary ([below](#waveforms-get-apiwave)) |
 | `GET`, `POST /api/seg` | the records of Acquire → Segments ([below](#segmented-memory-apiseg)) |
 | `GET`, `POST /api/spec`, `GET /api/spec/trace` | the spectrum analyzer: settings, results, traces ([below](#spectrum-analyzer-apispec)) |
+| `GET`, `POST /api/sdr`, `GET /api/sdr/audio` | the radio receiver: what it hears, its settings, its sound ([below](#sdr-apisdr)) |
 | `GET`, `POST /api/ext` | the external module: its readings, a command ([below](#external-module-apiext)) |
 | `GET /api/arb` | the generator's arbitrary waveform slots ([below](#arbitrary-waveforms-apiarb)) |
 | `POST /api/arb` | write a slot |
@@ -250,6 +251,22 @@ why the last capture stopped early. A record itself: `GET /api/wave?seg=N`.
 `POST /api/seg` with `n=N` (2 to 1000) starts a capture of `N` records, `n=0` stops one.
 It answers `{"msg": "..."}`; `400` for another `n`, `409` when a capture runs already,
 `503` when phoenix's SCPI hook is not running.
+
+## SDR: /api/sdr
+
+The [radio receiver](SDR.md) and the page's SDR tab.
+
+* `GET /api/sdr`: JSON. Closed: `{"open":0,"bands":[...]}`. Open: `f` (Hz), `band` and `seg` (places in `bands` and its `parts`, −1: none), `mode`, `bw`, `step`, `span`, the other settings, `phase` (`setup`, `view`, `scan`, `plan`, `read`),
+  `at` and `of` (samples read of the piece), `piece` (pieces so far), `secs`, `rate`, `dbm`, `snr`, `lock`, `rds` (`pi`, `name`, `text`, `kind`, `clock` ...), `stations` as `[Hz, dB]`, and the spectrum `trace` in dBm between `t0` and `t1` Hz.
+  A value that is not known is `null`. With `?listen=1` the scope's screen shows that a page is listening; ask every few seconds.
+* `GET /api/sdr/audio?n=N`: piece `N` as a WAV file (mono, 16 bits, 8 to 42 kHz). The last four are kept; an older one answers with a newer one of the four, a missing one with 404.
+* `POST /api/sdr` with `name=NAME&value=VALUE`: what `dsomod sdr set` takes ([commands](SDR.md#files-and-commands)), `name=do` with `best`, `next`, `prev` or `scan`, or `name=open` with `1` or `0`.
+
+```sh
+curl -u admin:PASSWORD -H X-DSO:1 -d 'name=open&value=1' http://SCOPE/api/sdr
+curl -u admin:PASSWORD -H X-DSO:1 -d 'name=freq&value=102.6M' http://SCOPE/api/sdr
+curl -u admin:PASSWORD -o piece.wav 'http://SCOPE/api/sdr/audio?n=1'
+```
 
 ## Spectrum analyzer: /api/spec
 

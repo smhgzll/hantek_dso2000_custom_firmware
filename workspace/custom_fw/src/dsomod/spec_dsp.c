@@ -385,7 +385,10 @@ double spd_rate(int depth, double tdiv, int nch)
     if (nch > 1) max /= 2;
     double fs = depth / (16 * tdiv);
     if (fs >= max * 0.999) return max;
-    return 250e6 / lrint(250e6 / fs);
+    if (fs > 251e6) return 500e6;
+    /* a whole divider of 250 MHz; 8M points at 5 ms/div would need 2.5: the scope takes 5 (seen on a real one) */
+    double k = 250e6 / fs;
+    return 250e6 / lrint(fabs(k - rint(k)) > 0.01 * k ? 2 * k : k);
 }
 
 /* what a depth and a time base give for the range; 0: the rate is under over

@@ -11,15 +11,28 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MX 667                           /* the soft keys' column */
-#define CX 12                            /* the content: left edge, width */
-#define CW 643
-
 static fb_t g_fb;
 static const uitheme_t *T;
 static uint32_t K(int k) { return T->c[k]; }
 
-fb_t *mui_fb(void) { return &g_fb; }     /* (for the test program) */
+/* mui.h: the receiver draws with them too */
+#define card_bg    mui_card_bg
+#define ink        mui_ink
+#define dim        mui_dim
+#define background mui_background
+#define card       mui_card
+#define text       mui_text
+#define text_r     mui_text_r
+#define text_c     mui_text_c
+#define text_wrap  mui_text_wrap
+#define pill       mui_pill
+#define menu       mui_menu
+#define mwidth     mui_mwidth
+#define mtext      mui_mtext
+fb_t *mui_fb(void) { return &g_fb; }
+const uitheme_t *mui_theme(void) { return T; }
+void mui_begin(void) { T = ui_theme(); }
+uint32_t mui_k(int k) { return T->c[k]; }
 
 int mui_open(void)
 {
@@ -86,7 +99,6 @@ void mt_values(const mc_part_t *p, mt_val_t *a, mt_val_t *b)
 
 /* ================================================== the large figures */
 static const mface_t *const MF[3] = { &MF_BIG, &MF_MID, &MF_SMALL };
-enum { BIG, MID, SML };
 
 static unsigned utf8(const char **ps)
 {
@@ -110,14 +122,14 @@ static const mglyph_t *mglyph(const mface_t *f, unsigned cp)
     return &f->g[0];                     /* the space */
 }
 
-static int mwidth(int face, const char *s)
+int mwidth(int face, const char *s)
 {
     int w = 0;
     while (*s) w += mglyph(MF[face], utf8(&s))->adv;
     return w;
 }
 
-static int mtext(int face, int x, int base, const char *s, uint32_t c)
+int mtext(int face, int x, int base, const char *s, uint32_t c)
 {
     static const uint16_t A16[16] = { 0, 17, 34, 51, 68, 85, 102, 119, 137, 154, 171, 188, 205, 222, 239, 256 };
     const mface_t *f = MF[face];
@@ -136,12 +148,12 @@ static int mtext(int face, int x, int base, const char *s, uint32_t c)
 }
 
 /* ========================================================== the parts */
-static int text(int face, int x, int base, const char *s, uint32_t c) { return fb_atext(&g_fb, face, x, base, s, c); }
-static void text_r(int face, int xr, int base, const char *s, uint32_t c) { text(face, xr - fb_atext_w(face, s), base, s, c); }
-static void text_c(int face, int xm, int base, const char *s, uint32_t c) { text(face, xm - fb_atext_w(face, s) / 2, base, s, c); }
+int text(int face, int x, int base, const char *s, uint32_t c) { return fb_atext(&g_fb, face, x, base, s, c); }
+void text_r(int face, int xr, int base, const char *s, uint32_t c) { text(face, xr - fb_atext_w(face, s), base, s, c); }
+void text_c(int face, int xm, int base, const char *s, uint32_t c) { text(face, xm - fb_atext_w(face, s) / 2, base, s, c); }
 
 /* words on lines of at most w pixels; returns the next line's baseline */
-static int text_wrap(int face, int x, int base, int w, int dy, int lines, const char *s, uint32_t c)
+int text_wrap(int face, int x, int base, int w, int dy, int lines, const char *s, uint32_t c)
 {
     char b[128];
     while (*s && lines-- > 0) {
@@ -162,9 +174,9 @@ static int text_wrap(int face, int x, int base, int w, int dy, int lines, const 
     return base;
 }
 
-static void background(int y, int h) { fb_fill(&g_fb, 0, y, MX, h, ui_mix(K(TC_SCREEN), K(TC_BG2), 128)); }
+void background(int y, int h) { fb_fill(&g_fb, 0, y, MX, h, ui_mix(K(TC_SCREEN), K(TC_BG2), 128)); }
 
-static void card(int x, int y, int w, int h)
+void card(int x, int y, int w, int h)
 {
     fb_rrect(&g_fb, x, y, w, h, T->radius, ui_mix(K(TC_PANEL), K(TC_PANEL_HI), 90), K(TC_PANEL), 256);
     fb_rrect_line(&g_fb, x, y, w, h, T->radius, K(TC_GRID), 150);
@@ -196,12 +208,12 @@ static void plate_keep(int k, int x, int y, int w, int h, const void *key, size_
     g_plate[k].n = n; g_plate[k].x = x; g_plate[k].y = y; g_plate[k].w = w; g_plate[k].h = h;
 }
 
-static uint32_t card_bg(void) { return ui_mix(K(TC_PANEL), K(TC_PANEL_HI), 45); }
-static uint32_t ink(int k) { return ui_readable(K(k), card_bg()); }
-static uint32_t dim(void) { return ui_mix(K(TC_TEXT_DIM), K(TC_TEXT), T->light ? 110 : 70); }
+uint32_t card_bg(void) { return ui_mix(K(TC_PANEL), K(TC_PANEL_HI), 45); }
+uint32_t ink(int k) { return ui_readable(K(k), card_bg()); }
+uint32_t dim(void) { return ui_mix(K(TC_TEXT_DIM), K(TC_TEXT), T->light ? 110 : 70); }
 
 /* a small label with a filled ground; returns its width */
-static int pill(int x, int y, const char *s, uint32_t bg, int right)
+int pill(int x, int y, const char *s, uint32_t bg, int right)
 {
     int w = fb_atext_w(DFACE_UI14, s) + 18;
     if (right) x -= w;
@@ -1225,7 +1237,7 @@ static int list_y(const menu_t *m)                           /* where the open l
     return y < 44 ? 44 : y + h > 474 ? 474 - h : y;
 }
 
-static void menu(const menu_t *m)
+void menu(const menu_t *m)
 {
     fb_vgrad(&g_fb, MX, 0, 800 - MX, 480, ui_mix(K(TC_PANEL), K(TC_PANEL_HI), 60), K(TC_PANEL));
     fb_fill(&g_fb, MX, 0, 1, 480, K(TC_GRID));
@@ -1240,7 +1252,7 @@ static void menu(const menu_t *m)
         text_c(DFACE_UI14, x + w / 2, y + 24, m->it[i].label, ui_readable(ui_mix(K(TC_TEXT_DIM), K(TC_TEXT), 120), bg));
         if (m->it[i].action) { text_c(DFACE_UI15, x + w / 2, y + 52, m->it[i].value, ui_readable(K(strncmp(m->it[i].value, "done", 4) ? TC_TEXT_DIM : TC_RUN), bg)); continue; }
         fb_rrect(&g_fb, x + 8, y + 34, w - 16, 28, 4, K(TC_FIELD), K(TC_FIELD), 256);
-        text_c(DFACE_UI18, x + w / 2, y + 54, m->it[i].value, K(TC_FIELD_TEXT));
+        text_c(fb_atext_w(DFACE_UI18, m->it[i].value) > w - 24 ? DFACE_UI15 : DFACE_UI18, x + w / 2, y + 54, m->it[i].value, K(TC_FIELD_TEXT));
     }
     text_c(DFACE_UI14, MX + 67, 467, m->page, ink(TC_TEXT));
     if (m->sel < 0 || !m->nlist) return;
@@ -1295,6 +1307,11 @@ void mui_spots(mouse_t *m, const meter_set_t *s, const meter_view_t *v)
         mouse_spot(m, CX, 96, CW, 196, MS_CARD);
         for (int i = 0; i < 5; i++) mouse_spot(m, CX + 130 * i, 46, i < 4 ? 124 : CW - 520, 44, MS_CARD + 1 + i);
     } else if (v->page == PG_MAIN && s->mode == MT_VOLT) for (int i = 0; i < 2; i++) mouse_spot(m, CX, i ? 230 : 46, CW, 178, MS_CARD + i);
+    mui_menu_spots(m, q);
+}
+
+void mui_menu_spots(mouse_t *m, const menu_t *q)
+{
     for (int i = 0; i < MENU_ITEMS; i++) if (q->it[i].on) mouse_spot(m, MX, KEY_Y[i] - 3, 800 - MX, 78, MS_KEY + i);
     if (q->page[0]) mouse_spot(m, MX, 446, 800 - MX, 34, MS_PAGE);
     if (q->sel < 0 || !q->nlist) return;

@@ -1,0 +1,90 @@
+/* sdr_app.h - Utility > Apps > SDR: what the job (sdr_job.c) and its screen
+ * (sdr_ui.c) share. docs/SDR.md */
+#pragma once
+#include "mui.h"
+#include "sdr.h"
+#include "rds.h"
+
+/* the bands: the settings each one starts with */
+typedef struct {
+    const char *name;
+    double lo, hi;                        /* Hz */
+    double base, step;                    /* its channels are at base + k step */
+    double start;                         /* where it starts the first time */
+    int mode;
+    double bw, span;
+    int seg0, nseg;                       /* its parts in SB_SEG */
+} sb_band_t;
+typedef struct { const char *name; double lo, hi; int mode; } sb_seg_t;
+enum { SB_FREE, SB_VLF, SB_LW, SB_MW, SB_SW, SB_HAM, SB_CB, SB_FM, SB_AIR, SB_SAT, SB_SEA, SB_N };
+extern const sb_band_t SB_BAND[SB_N];
+extern const sb_seg_t SB_SEG[];
+#define SB_TOP 250e6                      /* the highest frequency there is */
+
+/* /etc/dsomod/sdr.conf */
+typedef struct {
+    int band;
+    double f[SB_N];                       /* the frequency of each band, kept */
+    int mode;
+    double bw, step, span;
+    int how;                              /* SDR_AUTO .. */
+    int deemph;                           /* 0 off, 1 50 us, 2 75 us */
+    int squelch;                          /* dB over the noise; 0 off */
+    int ch;                               /* the input: 0 CH1, 1 CH2 */
+    int vdiv;                             /* 0 auto, else MC_VD's step + 1 */
+    int listen;                           /* 0: the spectrum only */
+} sdr_set_t;
+
+#define SV_TR 643                         /* points of the spectrum */
+#define SV_CH 318                         /* of the channel's */
+#define SV_SND 309                        /* columns of the sound */
+#define SV_WFH 46                         /* rows of the waterfall; of the channel's, a piece */
+#define SV_CWH 48
+#define SV_ST 64
+enum { SP_SETUP, SP_VIEW, SP_SCAN, SP_READ, SP_PLAN };
+typedef struct {
+    double f;                             /* tuned to */
+    int phase;                            /* what is being done */
+    int at, of;                           /* samples read, of the piece being read */
+    /* the spectrum: dBm, NAN where nothing is known */
+    float tr[SV_TR];
+    double t0, t1;                        /* from, to */
+    float top, bot;                       /* the scale */
+    double rbw;
+    uint8_t wf[SV_WFH][SV_TR];            /* the newest row first */
+    /* the last piece */
+    uint32_t piece;                       /* pieces so far */
+    int have;                             /* ch[] .. snd[] hold */
+    float ch[SV_CH];                      /* the channel's spectrum, dB; from f - chw / 2 on */
+    double chw;
+    float ctop, cbot;
+    uint8_t cwf[SV_CWH][SV_CH];           /* through the piece, its start at the top */
+    int8_t lo[SV_SND], hi[SV_SND];        /* the sound */
+    double secs, rate;
+    sdr_res_t r;
+    double dbm, snr;                      /* in the channel */
+    int lock;                             /* a station: 1 heard, 2 an FM pilot */
+    int quiet;                            /* the squelch is shut */
+    double fs, fold;                      /* how it was taken */
+    rds_t rds;
+    /* the stations of the band */
+    sdr_st_t st[SV_ST];
+    int nst;
+    int web;                              /* a web page is listening */
+    int rec;                              /* pieces go to the USB stick */
+    double rec_s;                         /* seconds in it */
+    int over;                             /* the input is too strong */
+    menu_t m;
+    char msg[96];
+    int msg_kind;                         /* 0 a hint, 1 good, 2 a warning, 3 an error */
+} sdr_view_t;
+
+/* sdr_ui.c. what: SD_* */
+enum { SD_STATE = 1, SD_ALL = 2 };
+void sui_draw(const sdr_set_t *s, const sdr_view_t *v, int what);
+/* a click: mui.h's, and the spectrum (MS_PLOT), the channel (MS_RES), the cards: frequency, mode, bandwidth, step (MS_CARD + 0 ..) */
+void sui_spots(mouse_t *m, const sdr_set_t *s, const sdr_view_t *v);
+double sui_plot_f(const sdr_view_t *v, const sdr_set_t *s, int x);
+void sui_freq(double f, char *b, size_t n, const char **unit);      /* "102.600", "MHz" */
+void sui_hz(double f, char *b, size_t n);                           /* "12.5 kHz" */
+extern const char *const SUI_MODE[SDR_MODES];

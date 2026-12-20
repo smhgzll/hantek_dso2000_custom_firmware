@@ -60,6 +60,8 @@ static void usage(void)
         "                            Bode plot with the generator: CH1 in, CH2 out\n"
         "  dsomod meter lcr|sweep|part|volt|off|status|set NAME VALUE|do save|again|zoom-in|zoom-out\n"
         "                            LCR meter, impedance graph, part tester (generator and one resistor), voltmeter\n"
+        "  dsomod sdr on|off|status|set NAME VALUE|do best|next|prev|scan\n"
+        "                            a receiver: FM with RDS, AM, SSB, CW; the sound on the web page\n"
         "  dsomod harmonics [ch1|ch2|off|status|run [-c 1|2] [-n COUNT]]\n"
         "                            THD, THD+N and harmonics 2-10 of a channel, live\n"
         "  dsomod spectrum on|ch1|ch2|both|off | status | keys | set KEY VALUE ... | get KEY | do ACTION\n"
@@ -200,6 +202,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "logger"))      return cmd_logger(argc, argv);
     if (!strcmp(c, "bode"))        return cmd_bode(argc, argv);
     if (!strcmp(c, "meter"))       return cmd_meter(argc, argv);
+    if (!strcmp(c, "sdr"))         return cmd_sdr(argc, argv);
     if (!strcmp(c, "harmonics"))   return cmd_harmonics(argc, argv);
     if (!strcmp(c, "spectrum"))    return cmd_spectrum(argc, argv);
     if (!strcmp(c, "arb"))         return cmd_arb(argc, argv);

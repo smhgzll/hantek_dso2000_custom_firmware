@@ -1,0 +1,423 @@
+/* sdr.c - a station's I/Q pairs to sound (sdr.h, docs/SDR.md) */
+#include "sdr.h"
+#include "spec_dsp.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+const char *const SDR_NAMES[SDR_MODES] = { "wfm", "nfm", "am", "usb", "lsb", "cw" };
+const double SDR_BW[SDR_MODES] = { 200e3, 12.5e3, 10e3, 2.8e3, 2.8e3, 500 };
+
+#define TURN 65536                          /* sdr_atan2()'s unit: a turn */
+#define FRAC 32                             /* the sound in tmp: that many parts of x */
+#define LIM 23170                           /* 2 * LIM^2 < 2^31 */
+
+/* ---------------------------------------------------------------- tables */
+static int16_t g_cs[1024 + 256];            /* sin, Q15; cos 256 further */
+static uint32_t g_at[258];                  /* atan(k / 256), 1/16 of 1/65536 turn */
+
+static void tables(void)
+{
+    if (g_cs[256]) return;
+    for (int i = 0; i < 1024 + 256; i++) g_cs[i] = (int16_t)lrint(32767 * sin(2 * M_PI * i / 1024));
+    for (int i = 0; i < 258; i++) g_at[i] = (uint32_t)lrint(atan(i / 256.0) / (2 * M_PI) * TURN * 16);
+}
+
+int sdr_atan2(int32_t y, int32_t x)
+{
+    tables();
+    uint32_t ax = x < 0 ? 0u - (uint32_t)x : (uint32_t)x, ay = y < 0 ? 0u - (uint32_t)y : (uint32_t)y;
+    int swap = ay > ax;
+    if (swap) { uint32_t t = ax; ax = ay; ay = t; }
+    if (!ax) return 0;
+    int s = 16 - __builtin_clz(ax);                  /* 16 bits are enough for the ratio */
+    if (s > 0) { ax >>= s; ay >>= s; }
+    uint32_t q = (ay << 16) / ax;                    /* 0 .. 65536; ay <= ax < 2^16 */
+    if (ay == ax) q = 65536;
+    uint32_t i = q >> 8, f = q & 255, a = (g_at[i] * 256 + (g_at[i + 1] - g_at[i]) * f + 2048) >> 12;
+    int r = (int)a;
+    if (swap) r = TURN / 4 - r;
+    if (x < 0) r = TURN / 2 - r;
+    return y < 0 ? -r : r;
+}
+
+static uint32_t isqrt(uint32_t v)
+{
+    uint32_t r = 0, b = 1u << 30;
+    while (b > v) b >>= 2;
+    for (; b; b >>= 2) {
+        if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1;
+    }
+    return r;
+}
+
+/* --------------------------------------------------------------- filters */
+static double bessel0(double x)
+{
+    double s = 1, t = 1;
+    for (int k = 1; k < 30; k++) { t *= x / (2 * k) * (x / (2 * k)); s += t; }
+    return s;
+}
+
+/* a low-pass: -6 dB at fc, 55 dB down tw / 2 further; returns the taps */
+static int lowpass(int32_t *h, int max, double fs, double fc, double tw)
+{
+    int n = (int)ceil(47 / (14.36 * tw / fs)) | 1;
+    if (n > max - 1) n = max - 1;                    /* (max is even) */
+    if (n < 3) n = 3;
+    double v[SDR_MAXT2], sum = 0, b0 = bessel0(5.1);
+    for (int i = 0; i < n; i++) {
+        double t = i - (n - 1) / 2.0, u = 2 * t / (n - 1), a = 2 * M_PI * fc / fs * t;
+        v[i] = (fabs(t) < 1e-9 ? 1 : sin(a) / a) * bessel0(5.1 * sqrt(1 - u * u > 0 ? 1 - u * u : 0)) / b0;
+        sum += v[i];
+    }
+    for (int i = 0; i < n; i++) h[i] = (int32_t)lrint(v[i] / sum * 32768);
+    return n;
+}
+
+int sdr_plan(sdr_t *p)
+{
+    tables();
+    if (!(p->bw > 0)) p->bw = SDR_BW[p->mode];
+    if (!(p->fs >= 1.2 * p->bw)) return -1;
+    double need = 1.25 * p->bw > 8000 ? 1.25 * p->bw : 8000;
+    p->d1 = (int)(p->fs / need * 1.0001);
+    if (p->d1 < 1) p->d1 = 1;
+    p->r1 = p->fs / p->d1;
+    p->n1 = lowpass(p->h1, SDR_MAXT1, p->fs, p->bw / 2, 0.25 * p->bw);
+    p->shift = p->mode == SDR_USB ? p->bw / 2 : p->mode == SDR_LSB ? -p->bw / 2 : 0;
+    double fa = p->mode == SDR_FM ? 15000 : p->mode == SDR_NFM ? 0.3 * p->bw : p->mode == SDR_AM ? p->bw / 2 :
+                p->mode == SDR_CW ? SDR_CWTONE + p->bw / 2 : p->bw;
+    if (fa > 15000) fa = 15000;
+    if (p->mode == SDR_FM && fa > 0.4 * p->bw) fa = 0.4 * p->bw;
+    /* the 19 kHz pilot and what is above it stay out of an FM station's sound */
+    double tw = fa >= 14000 ? 4000 : 0.28 * fa;
+    if (fa + tw > 0.5 * p->r1) { fa = 0.43 * p->r1; tw = 0.07 * p->r1; }
+    double rate = 2 * (fa + tw) > 8000 ? 2 * (fa + tw) : 8000;
+    p->d2 = (int)(p->r1 / rate * 1.0001);
+    if (p->d2 < 1) p->d2 = 1;
+    p->rate = p->r1 / p->d2;
+    p->n2 = lowpass(p->h2, SDR_MAXT2, p->r1, fa + tw / 2, tw);
+    return 0;
+}
+
+/* ------------------------------------------------------------- the piece */
+static inline int32_t clamp(int32_t v, int32_t m) { return v > m ? m : v < -m ? -m : v; }
+
+/* a histogram's value below which the share q of the entries lies */
+static int hist_q(const uint32_t *h, int n, double q)
+{
+    uint32_t all = 0, s = 0;
+    for (int i = 0; i < n; i++) all += h[i];
+    for (int i = 0; i < n; i++) { s += h[i]; if (s >= q * all && s) return i; }
+    return n - 1;
+}
+
+int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp, int max, double *gain, sdr_res_t *r,
+            sdr_mpx_t mpx, void *arg)
+{
+    static int16_t bi[SDR_BLOCK + SDR_MAXT1], bq[SDR_BLOCK + SDR_MAXT1];
+    static int32_t bx[SDR_BLOCK + SDR_MAXT2];
+    static uint32_t hist[1024];
+    double off = p->off + (p->mirror ? -p->shift : p->shift);
+    uint32_t ph = 0, dph = (uint32_t)(int32_t)llrint(off / p->fs * 4294967296.0);
+    uint32_t ps = 0, dps = (uint32_t)(int32_t)llrint((p->mode == SDR_CW ? SDR_CWTONE : p->shift) / p->r1 * 4294967296.0);
+    int have = 0, skip = 0, nx = 0, seen = 0, skx = 0, out = 0, fm = p->mode == SDR_FM || p->mode == SDR_NFM;
+    int32_t li = 0, lq = 0;                          /* FM: the pair before */
+    int first = 1, every = 0;
+    int64_t pow2 = 0, env1 = 0, env2 = 0, sumx = 0;
+    uint32_t np = 0, ne = 0, nsx = 0;
+    /* the pilot and a place beside it, 20 ms at a time */
+    int pil = p->mode == SDR_FM && p->r1 > 45000, pn = 0, plen = (int)(p->r1 / 50);
+    uint32_t pp[2] = { 0, 0 }, dpp[2] = { (uint32_t)llrint(19000 / p->r1 * 4294967296.0), (uint32_t)llrint(20700 / p->r1 * 4294967296.0) };
+    int64_t pc[2] = { 0, 0 }, pd[2] = { 0, 0 };
+    double pw[2] = { 0, 0 };
+    int pblocks = 0;
+    memset(r, 0, sizeof *r);
+    memset(hist, 0, sizeof hist);
+    r->snr = r->depth = NAN;
+    tables();
+    for (int at = 0; at < n; ) {
+        int m = n - at;
+        if (m > SDR_BLOCK) m = SDR_BLOCK;
+        int16_t *oi = bi + have, *oq = bq + have;
+        const int16_t *x = iq + 2 * at;
+        if (dph || p->mirror)
+            for (int k = 0; k < m; k++, x += 2) {
+                int32_t c = g_cs[(ph >> 22) + 256], s = g_cs[ph >> 22], a = x[0], b = x[1];
+                ph += dph;
+                int32_t u = (a * c + b * s) >> 15, v = (b * c - a * s) >> 15;
+                oi[k] = (int16_t)clamp(u, LIM);
+                oq[k] = (int16_t)clamp(p->mirror ? -v : v, LIM);
+            }
+        else for (int k = 0; k < m; k++, x += 2) { oi[k] = (int16_t)clamp(x[0], LIM); oq[k] = (int16_t)clamp(x[1], LIM); }
+        at += m;
+        have += m;
+        if (p->tick) p->tick();
+        int j = skip;
+        for (; j + p->n1 <= have; j += p->d1) {
+            const int16_t *a = bi + j, *b = bq + j;
+            int32_t si = 16384, sq = 16384;
+            for (int k = 0; k < p->n1; k++) { int32_t h = p->h1[k]; si += h * a[k]; sq += h * b[k]; }
+            int32_t zi = clamp(si >> 15, LIM), zq = clamp(sq >> 15, LIM);
+            uint32_t e2 = (uint32_t)(zi * zi) + (uint32_t)(zq * zq);
+            pow2 += e2; np++;
+            int32_t v;
+            if (fm) {
+                v = first ? 0 : sdr_atan2(zq * li - zi * lq, zi * li + zq * lq);
+                li = zi; lq = zq;
+                if (!(++every & 3)) { uint32_t e = isqrt(e2 << 2); env1 += e; env2 += (int64_t)e * e; ne++; }
+                if (first) { first = 0; continue; }
+                sumx += v; nsx++;
+                hist[(v + TURN / 2) >> 6 & 1023]++;
+                if (pil) {
+                    for (int q = 0; q < 2; q++) {
+                        pc[q] += (int64_t)v * g_cs[(pp[q] >> 22) + 256];
+                        pd[q] += (int64_t)v * g_cs[pp[q] >> 22];
+                        pp[q] += dpp[q];
+                    }
+                    if (++pn == plen) {
+                        for (int q = 0; q < 2; q++) {
+                            double c = pc[q] / 32767.0 / plen, s = pd[q] / 32767.0 / plen;
+                            pw[q] += 4 * (c * c + s * s);
+                            pc[q] = pd[q] = 0;
+                        }
+                        pn = 0; pblocks++;
+                    }
+                }
+            } else if (p->mode == SDR_AM) v = (int32_t)isqrt(e2);
+            else {                                   /* the side band back to its place, the real part */
+                v = (zi * g_cs[(ps >> 22) + 256] - zq * g_cs[ps >> 22]) >> 15;
+                ps += dps;
+            }
+            bx[nx++] = v;
+            if (nx == SDR_BLOCK + p->n2) {
+                int i = skx;
+                if (mpx) mpx(arg, bx + seen, nx - seen);
+                for (; i + p->n2 <= nx && out < max; i += p->d2) {
+                    int64_t s = 0;
+                    const int32_t *w = bx + i;
+                    for (int k = 0; k < p->n2; k++) s += (int64_t)p->h2[k] * w[k];
+                    tmp[out++] = (int32_t)(s * FRAC >> 15);
+                }
+                skx = i > nx ? i - nx : 0;
+                int keep = i > nx ? 0 : nx - i;
+                memmove(bx, bx + nx - keep, (size_t)keep * 4);
+                nx = seen = keep;
+            }
+        }
+        skip = j > have ? j - have : 0;
+        int keep = j > have ? 0 : have - j;
+        memmove(bi, bi + have - keep, (size_t)keep * 2);
+        memmove(bq, bq + have - keep, (size_t)keep * 2);
+        have = keep;
+    }
+    if (mpx && nx > seen) mpx(arg, bx + seen, nx - seen);
+    for (int i = skx; i + p->n2 <= nx && out < max; i += p->d2) {
+        int64_t s = 0;
+        for (int k = 0; k < p->n2; k++) s += (int64_t)p->h2[k] * bx[i + k];
+        tmp[out++] = (int32_t)(s * FRAC >> 15);
+    }
+    if (!out || !np) return 0;
+    r->n = out;
+    r->level = sqrt((double)pow2 / np);
+    double hz = p->r1 / TURN;
+    if (fm && ne && nsx) {
+        double m = (double)env1 / ne, var = (double)env2 / ne - m * m;
+        r->snr = var > 0 && m > 0 ? 10 * log10(m * m / (2 * var)) : 60;
+        if (r->snr > 60) r->snr = 60;
+        r->offset = (double)sumx / nsx * hz;
+        r->dev = (hist_q(hist, 1024, 0.99) - hist_q(hist, 1024, 0.01)) * 64 * hz / 2;
+        if (pblocks) {
+            double a = sqrt(pw[0] / pblocks) * hz, b = sqrt(pw[1] / pblocks) * hz;
+            r->pilot = a > 2.5 * b && a > 1500 ? sqrt(a * a - b * b) : 0;
+        }
+    }
+    /* the middle out, and the sound's extremes: 99.5 % of the samples */
+    int64_t sum = 0;
+    int32_t lo = tmp[0], hi = tmp[0];
+    for (int i = 0; i < out; i++) { sum += tmp[i]; if (tmp[i] < lo) lo = tmp[i]; if (tmp[i] > hi) hi = tmp[i]; }
+    int32_t mean = (int32_t)(sum / out);
+    if (p->mode == SDR_AM && hi > lo) {
+        memset(hist, 0, sizeof hist);
+        uint32_t w = (uint32_t)(hi - lo) / 1023 + 1;
+        for (int i = 0; i < out; i++) hist[(uint32_t)(tmp[i] - lo) / w]++;
+        double a = lo + (double)w * (hist_q(hist, 1024, 0.01) + 0.5), b = lo + (double)w * (hist_q(hist, 1024, 0.99) + 0.5);
+        r->depth = a + b > 0 ? (b - a) / (b + a) : 0;
+    }
+    int32_t a = p->deemph > 0 ? (int32_t)lrint(32768 * (1 - exp(-1 / (p->deemph * p->rate)))) : 0, top = 0;
+    int64_t y = 0;
+    for (int i = 0; i < out; i++) {
+        int32_t v = tmp[i] - mean;
+        if (a) { y += ((int64_t)v * 256 - y) * a >> 15; v = (int32_t)(y >> 8); }
+        tmp[i] = v;
+        if (v < 0) v = -v;
+        if (v > top) top = v;
+    }
+    memset(hist, 0, sizeof hist);
+    uint32_t w = (uint32_t)top / 1023 + 1;
+    for (int i = 0; i < out; i++) hist[(uint32_t)(tmp[i] < 0 ? -tmp[i] : tmp[i]) / w]++;
+    double pk = (double)w * (hist_q(hist, 1024, 0.995) + 1);
+    r->peak = pk / FRAC * (fm ? hz : 1);
+    /* quiet is quiet: noise is not turned up as loud as speech */
+    double least = p->mode == SDR_FM ? 2000 / hz : p->mode == SDR_NFM ? 250 / hz : p->mode == SDR_AM ? 0.03 * r->level : 4;
+    if (pk < least * FRAC) pk = least * FRAC;
+    double g = 0.7 * 32767 / pk;
+    if (*gain > 0 && g > *gain) g = *gain + 0.35 * (g - *gain);      /* louder slowly, quieter at once */
+    *gain = g;
+    while (g >= 32000) g /= 2;                       /* (cannot be) */
+    int64_t gq = llrint(g * 65536);
+    for (int i = 0; i < out; i++) {
+        int64_t v = tmp[i] * gq >> 16;
+        pcm[i] = (int16_t)(v > 32767 ? 32767 : v < -32767 ? -32767 : v);
+    }
+    return out;
+}
+
+/* ------------------------------------------------------------- the rates */
+double sdr_alias(double fc, double fs, int *mirror)
+{
+    double k = floor(fc / fs), f = fc - k * fs;
+    int m = f > fs / 2;
+    if (mirror) *mirror = m;
+    return m ? fs - f : f;
+}
+
+double sdr_fold(const float *p, int nbins, double df, double fc, double bw, double fs)
+{
+    double own = 0, all = 0, fa = sdr_alias(fc, fs, NULL), end = nbins * df;
+    if (fa < bw / 2 || fa > fs / 2 - bw / 2) return -99;      /* on its own mirror */
+    for (double k = 0; k * fs - bw < end; k++)
+        for (int side = -1; side <= 1; side += 2) {
+            double f = k * fs + side * fa;
+            if (f < 0 || (k == 0 && side < 0)) continue;
+            int a = (int)ceil((f - bw / 2) / df), b = (int)floor((f + bw / 2) / df), me = fabs(f - fc) < 1;
+            if (b <= a) b = a + 1;
+            double s = 0;
+            for (int i = a < 0 ? 0 : a; i <= b && i < nbins; i++) s += p[i];
+            /* bins wider than the channel: what is in them hits it that often */
+            if (!me && bw < (b - a + 1) * df) s *= bw / ((b - a + 1) * df);
+            if (me) own = s; else all += s;
+        }
+    if (!(own > 0)) return -99;
+    return all > 0 ? 10 * log10(own / all) : 99;
+}
+
+int sdr_split(int d, int *m, int *d2)
+{
+    int best = 1;
+    *m = *d2 = 1;
+    for (int a = 8; a >= 2; a--) {
+        int b = d / a;
+        if (b > 1024) b = 1024;
+        if (b < 1 || a * b <= best || (b > 1 && a < 5)) continue;
+        best = a * b; *m = a; *d2 = b;
+    }
+    return best;
+}
+
+static struct { int depth; double tdiv, fs; } g_rates[16];
+static int g_nrates;
+void sdr_rate_is(int depth, double tdiv, double fs)
+{
+    int i = 0;
+    while (i < g_nrates && (g_rates[i].depth != depth || fabs(g_rates[i].tdiv / tdiv - 1) > 0.01)) i++;
+    if (i == 16) return;
+    if (i == g_nrates) g_nrates++;
+    g_rates[i].depth = depth; g_rates[i].tdiv = tdiv; g_rates[i].fs = fs;
+}
+
+static double rate_of(int depth, double tdiv)
+{
+    for (int i = 0; i < g_nrates; i++) if (g_rates[i].depth == depth && fabs(g_rates[i].tdiv / tdiv - 1) < 0.01) return g_rates[i].fs;
+    return spd_rate(depth, tdiv, 1);
+}
+
+int sdr_look(const float *p, int nbins, double df, double lo, double hi, double t, spd_rec_t *r, double *base, int *mirror)
+{
+    static const int DEPTH[2] = { 400000, 4000000 };
+    static const double TDIV[6] = { 100e-6, 200e-6, 500e-6, 1e-3, 2e-3, 5e-3 };
+    double mid = (lo + hi) / 2, best = -1e9;
+    for (int i = 0; i < 2; i++) for (int k = 0; k < 6; k++) {
+        double fs = rate_of(DEPTH[i], TDIV[k]), z = floor(lo / (fs / 2) + 1e-9);
+        if (hi > (z + 1) * fs / 2) continue;                 /* over an edge */
+        int m;
+        double fa = sdr_alias(mid, fs, &m), half = (hi - lo) / 2;
+        spd_want_t w = { .f_lo = fa - half, .f_hi = fa + half, .t = t, .nch = 1, .nread = 1, .depth = DEPTH[i], .tdiv = TDIV[k], .fixed = 1 };
+        spd_rec_t c;
+        if (w.f_lo < 0) w.f_lo = 0;
+        if (spd_plan_record(&w, &c) || c.t < 0.3 * t) continue;
+        /* half a second more of reading is worth 4 dB */
+        double fold = sdr_fold(p, nbins, df, mid, hi - lo, fs), late = c.n * 2e-6 - 1, score = (fold > 30 ? 30 : fold) - (late > 0 ? 4 * late : 0) - 20 * (c.t < 0.8 * t ? log2(0.8 * t / c.t) : 0);
+        if (score <= best) continue;
+        best = score;
+        *r = c; *mirror = m;
+        *base = m ? mid + fa : mid - fa;
+    }
+    return best > -1e8 ? 0 : -1;
+}
+
+int sdr_choose(const float *p, int nbins, double df, double fc, double bw, int mode, int how, double per, sdr_rec_t *r)
+{
+    static const int DEPTH[4] = { 40000, 400000, 4000000, 8000000 };
+    static const double TDIV[9] = { 100e-6, 200e-6, 500e-6, 1e-3, 2e-3, 5e-3, 10e-3, 20e-3, 50e-3 };
+    /* what is heard of it: an FM signal takes over from the weaker ones */
+    double need = (mode == SDR_FM ? 14 : mode == SDR_NFM ? 12 : mode == SDR_CW ? 10 : 18) + (how == SDR_LONG ? -7 : how == SDR_CLEAN ? 10 : 0), best = 0;
+    for (int i = 0; i < 4; i++) for (int k = 0; k < 9; k++) {
+        double fs = rate_of(DEPTH[i], TDIV[k]), fold = sdr_fold(p, nbins, df, fc, bw, fs);
+        if (fs < 4 * bw || fold < -90) continue;
+        double fa = sdr_alias(fc, fs, NULL), step = floor(fa / fs * 4096 + 0.5), res = fabs(fa - step * fs / 4096);
+        double out = mode == SDR_FM ? 2.5 * bw + 2 * res : 4 * bw + 4 * res;
+        if (out < 20000) out = 20000;
+        int m, d2, D = sdr_split((int)(fs / out), &m, &d2);
+        if (D < 2) continue;
+        sdr_rec_t c = { .depth = DEPTH[i], .tdiv = TDIV[k], .fs = fs, .n = DEPTH[i] - 16, .m = m, .d2 = d2, .step = (uint32_t)step, .fold = fold, .out = fs / D };
+        double room = (double)(1 << 19) * D;
+        if (c.n > room) c.n = (int)room & ~7;
+        c.t = c.n / fs;
+        if (c.t < 0.012) continue;
+        double score = c.t / (c.t + c.n * per + 0.7) * c.t / (c.t + 0.15) / (1 + pow(10, (need - fold) / 4));
+        if (score > best) { best = score; *r = c; }
+    }
+    return best > 0 ? 0 : -1;
+}
+
+static int by_value(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
+
+int sdr_stations(const float *p, int nbins, double f0, double df, double lo, double hi, double base, double step, double bw,
+                 double mid, double min_db, sdr_st_t *st, int max)
+{
+    int k0 = (int)ceil((lo - base) / step - 1e-6), k1 = (int)floor((hi - base) / step + 1e-6), n = k1 - k0 + 1, got = 0;
+    if (n < 1 || n > 20000) return 0;
+    float *c = malloc((size_t)n * 2 * sizeof *c), *q = c + n;
+    if (!c) return 0;
+    for (int k = 0; k < n; k++) {
+        double f = base + (k0 + k) * step + mid - f0, s = 0;
+        int a = (int)ceil((f - bw / 2) / df), b = (int)floor((f + bw / 2) / df);
+        if (b < a) a = b = (int)lrint(f / df);
+        for (int i = a < 0 ? 0 : a; i <= b && i < nbins; i++) s += p[i];
+        c[k] = q[k] = (float)s;
+    }
+    qsort(q, (size_t)n, sizeof *q, by_value);
+    double quiet = q[n / 5] > 0 ? q[n / 5] : 1e-30, few = bw / df;
+    min_db += 10 * log10(1 + 4 / sqrt(few > 1 ? few : 1));       /* a channel of few bins is uneven by chance */
+    int near = (int)ceil(0.75 * bw / step);
+    if (near < 1) near = 1;
+    if (near < 2.5 * df / step) near = (int)(2.5 * df / step + 1);     /* (a carrier's skirts in the window's) */
+    for (int k = 0; k < n && got < max; k++) {
+        double db = 10 * log10(c[k] / quiet + 1e-30);
+        if (db < min_db) continue;
+        int top = 1;
+        for (int j = k - near; j <= k + near && top; j++) if (j >= 0 && j < n && j != k && (c[j] > c[k] || (c[j] == c[k] && j < k))) top = 0;
+        if (!top) continue;
+        int e = k;
+        while (e + 1 < n && e < k + near && c[e + 1] > 0.98f * c[k]) e++;
+        st[got++] = (sdr_st_t){ base + (k0 + (k + e) / 2) * step, c[k], db };
+    }
+    free(c);
+    return got;
+}

@@ -76,6 +76,12 @@ exec = /usr/bin/dsomod native meter volt
 
 item
 menu = apps
+type = button
+text = SDR
+exec = /usr/bin/dsomod native sdr
+
+item
+menu = apps
 type = choose
 text = Bode Plot
 needs = generator

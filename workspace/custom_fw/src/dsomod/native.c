@@ -348,6 +348,7 @@ int cmd_native(int argc, char **argv)
     if (!strcmp(c, "bode"))      return bode_switch(argc > 2 ? argv[2] : "");
     if (!strcmp(c, "bode-range")) return bode_set_range(argc > 2 ? argv[2] : NULL);
     if (!strcmp(c, "meter"))     return meter_start(argc > 2 ? argv[2] : "lcr");
+    if (!strcmp(c, "sdr"))       return sdr_start();
     if (!strcmp(c, "curve"))     return curve_switch(argc > 2 ? argv[2] : "");
     if (!strcmp(c, "curve-r"))   return curve_set_r(argc > 2 ? argv[2] : NULL);
     if (!strcmp(c, "segments"))  return seg_switch(argc > 2 ? argv[2] : NULL);

@@ -20,6 +20,8 @@ SRCS += $(SPEC_SRCS)
 SRCS += la_lanes.c
 # the LCR meter, the impedance graph, the part tester and the voltmeter (docs/METER.md; make test-meter)
 SRCS += mcalc.c mpart.c meter.c meter_sweep.c meter_part.c meter_ui.c
+# the receiver (docs/SDR.md; make test-sdr)
+SRCS += sdr.c rds.c sdr_job.c sdr_band.c sdr_ui.c
 # instruments (docs/TRIGGER.md)
 SRCS += instr.c trig.c jitter.c
 SRCS += smooth.c
@@ -44,7 +46,10 @@ $(OUT)/version.stamp: FORCE | $(OUT)
 
 $(OUT)/%.o: %.c dsomod.h ui.h overlay.h font8x16.h theme.h dfonts.h $(OUT)/version.stamp | $(OUT)
 	$(CC) $(CFLAGS) -c $< -o $@
-$(OUT)/mcalc.o $(OUT)/mpart.o $(OUT)/meter.o $(OUT)/meter_sweep.o $(OUT)/meter_part.o $(OUT)/meter_ui.o: mcalc.h mpart.h meter.h meter_int.h mfonts.h spec_shm.h
+$(OUT)/mcalc.o $(OUT)/mpart.o $(OUT)/meter.o $(OUT)/meter_sweep.o $(OUT)/meter_part.o $(OUT)/meter_ui.o: mcalc.h mpart.h meter.h meter_int.h mfonts.h spec_shm.h mui.h mouse.h ptr.h
+$(OUT)/sdr.o $(OUT)/rds.o $(OUT)/sdr_job.o $(OUT)/sdr_band.o $(OUT)/sdr_ui.o: sdr.h rds.h sdr_app.h mui.h mouse.h ptr.h spec_shm.h spec_dsp.h sfft.h ddc.h mcalc.h instr.h
+# the sound's loops run per sample
+$(OUT)/sdr.o $(OUT)/rds.o: CFLAGS += -O2
 $(OUT)/la_lanes.o: lanes.h
 $(OUT)/la.o $(OUT)/la_ui.o $(OUT)/la_view.o $(OUT)/la_decode.o: la_view.h
 # the mouse pointer

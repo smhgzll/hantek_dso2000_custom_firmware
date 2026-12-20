@@ -19,17 +19,17 @@
  *    ones with a long memory.
  * Everything is a plain value or array: no pointers cross the processes.
  *
- * The LCR meter and the voltmeter (meter.c, docs/METER.md) use the same
- * memory for the same three things, with "full" set and no picture: their
- * screen is the whole LCD. They and the analyzer never run together
- * (views.c).
+ * The LCR meter and the voltmeter (meter.c, docs/METER.md) and the receiver
+ * (sdr_job.c, docs/SDR.md) use the same memory, with "full" set and no
+ * picture: their screen is the whole LCD. They and the analyzer never run
+ * together (views.c).
  */
 #pragma once
 #include <stdint.h>
 
 #define SPEC_SHM        "/tmp/dsomod-spec.shm"
 #define SPEC_MAGIC      0x43455053u      /* "SPEC" */
-#define SPEC_VERSION    5
+#define SPEC_VERSION    6
 #define SPEC_FRAMES     4                /* the ring */
 #define SPEC_MAXPTS     16384            /* samples a channel a frame */
 #define SPEC_IMG_W      800
@@ -37,6 +37,8 @@
 #define SPEC_HEAD_H 34                        /* the picture's two header lines (spec_ui.c, pspec_top) */
 #define SPEC_KEYS       64
 #define SPEC_IQ         (16384 + 8)           /* I/Q pairs a channel a record (ddc.h's first ones are left out) */
+#define SPEC_LONG       (1 << 19)        /* 16-bit pairs of a long record (the receiver, sdr_job.c): 0.8 s of 600 kS/s */
+#define SPEC_LONG_D2    1024             /* ddc.h's d2 for those, at most */
 #define SPEC_ALIVE_US   3000000          /* the job's heartbeat: older = not there */
 
 typedef struct {
@@ -68,6 +70,8 @@ typedef struct {
     int32_t m, d2;                       /* ddc.h's factors; m = 1: no band, the samples themselves */
     uint32_t step;                       /* the band's middle, in fs / 4096 */
     double fs;                           /* m and step are meant for this sample rate; another one: samples */
+    int32_t lng;                         /* 1: the pairs go to liq[], 16 bits each, SPEC_LONG at most; one channel */
+    int32_t pad;
 } spec_dreq_t;
 
 /* a record, in answer to the request */
@@ -86,6 +90,7 @@ typedef struct {
     int64_t t_us, armed_us;              /* read, and started */
     int32_t read_us;                     /* what reading took */
     uint32_t cnt[2];                     /* the FPGA's counters: Hz, 0 nothing */
+    int32_t nlq, lsh;                    /* a long record: pairs in this half of liq[], 0 none; they are ddc.h's >> lsh, the largest 11500 .. 23000 */
     int16_t raw[2][SPEC_MAXPTS];         /* codes around 0, 25 a division: the last nraw of the n */
     int32_t iq[2][2 * SPEC_IQ];
 } spec_deep_t;
@@ -119,7 +124,8 @@ typedef struct {
     volatile uint32_t tapdbg[4];         /* the tap's last look (diagnostics): per channel bit 0 wave data,
                                           * 1 a draw callback, 2 a first segment; [1] [2] segment samples */
     volatile int32_t full;               /* the job: 1 = it draws on the whole LCD itself (the meter, meter.c):
-                                          * phoenix paints nothing there, and gets no key */
+                                          * phoenix paints nothing there, and gets no key. 2 (the receiver, sdr_job.c): and it
+                                          * wants records from the FPGA's memory, not phoenix's samples */
     /* records from the FPGA's memory */
     volatile uint32_t deep_w;            /* pdeep.c: records written; the next goes to deep[deep_w & 1] */
     volatile uint32_t deep_r;            /* the job: records taken. pdeep.c writes when both are equal, so the
@@ -127,10 +133,11 @@ typedef struct {
     volatile int32_t deep_ok;            /* pdeep.c: 1 = it is there */
     spec_dreq_t dreq;
     volatile int32_t vis_w;              /* pspec.c: the plot's columns no menu covers, from the left; 0 not known */
-    uint32_t pad;
+    volatile int32_t deep_at;            /* pdeep.c: samples of the record read so far, while it reads; 0 else */
     spec_key_t keys[SPEC_KEYS];
     spec_frame_t fr[SPEC_FRAMES];
     uint16_t img[2][SPEC_IMG_W * SPEC_IMG_H];
     spec_deep_t deep[2];
     int16_t mix[2 * 4096];               /* the job: ddc.h's mixer table */
+    int16_t liq[2][2 * SPEC_LONG];       /* long records, beside deep[0] and deep[1] (memory only once they are used) */
 } spec_shm_t;

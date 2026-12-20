@@ -16,7 +16,7 @@ Custom firmware add-on for **Hantek DSO2000 series** oscilloscopes: DSO2C10, DSO
 DSO2D10 and DSO2D15 (firmware family `dso3kb`). It installs through the scope's own
 **Update** menu and keeps Hantek's interface and menus. It adds:
 
-- **Instruments:** an LCR meter, an impedance graph, a part tester (diodes, LEDs, transistors) and a voltmeter with
+- **Instruments:** a radio receiver (SDR) for FM with station names, AM, side band and Morse code, an LCR meter, an impedance graph, a part tester (diodes, LEDs, transistors) and a voltmeter with
   their own calibration, a spectrum analyzer (with waterfall, tracking generator and EMI pre-scan), Bode plot, harmonics, a logic analyzer on a cheap USB module, a measurement
   logger, arbitrary waveforms.
 - **A better scope:** exact frequency and time measurements for fast signals, a warning when
@@ -101,6 +101,23 @@ model names are trademarks of their owners.
     dumps.
   - **Other models** use the same firmware and should work, but nobody has confirmed them
     yet.
+
+## What is new in 0.15.0: SDR, a radio receiver
+
+**Utility → Apps → SDR** turns the scope into a radio receiver. Put a metre of wire into CH1, and it finds the stations, shows the strongest one in the middle of the spectrum and makes sound out of it, which you hear on the scope's web page.
+Made after a wish of this scope's owner: the spectrum analyzer's picture, with the signal kept in the middle and demodulated.
+
+* **Eleven bands from 5 kHz to 250 MHz:** FM radio, long, medium and shortwave, amateur radio, CB, air band, weather satellites, ships, very low frequencies, and **Free** for everything else.
+* **All the usual modes:** FM radio, narrow FM, AM, upper and lower side band, and Morse code, with bandwidth, step and squelch.
+* **Station name and radio text (RDS)** of FM stations, with the kind of programme and the station's clock.
+* **Finds the stations by itself:** a list for each band; **Auto** goes to the strongest one, the trigger level knob to the next one.
+* **The sound on the web page**, tab **SDR**: Play, volume, tuning with a click into the spectrum, and a WAV file of what you heard. Or **Save Sound** on the scope: every piece goes to the USB stick.
+* **The sound comes in pieces** of up to 0.8 s with some seconds between them. The scope needs about ten times as long to read a piece as the piece lasts. It is for finding and recognising stations, not for listening to music, and there is **no DAB+** and
+  nothing above 250 MHz ([what it cannot do](docs/SDR.md#what-it-can-receive)).
+
+**Tested** on a PC and in the emulator, with made-up stations in all six modes. The arithmetic also made clear speech and music out of five FM stations from a real DSO2D15's recordings. **The app itself has not run on a real scope yet.**
+
+How to use it: [SDR, step by step](#sdr-step-by-step). Everything else: [docs/SDR.md](docs/SDR.md).
 
 ## What is new in 0.14.0: impedance graph, part tester, spectrum zoom
 
@@ -594,7 +611,8 @@ on a real scope**, unless it says otherwise in
 
 | Where | What |
 |---|---|
-| **Utility → Apps** | the instruments in one menu: Spectrum, Logic Analyzer, LCR Meter, Impedance, Part Tester, Voltmeter, Bode Plot, Harmonics, Logger, Quick Save |
+| **Utility → Apps** | the instruments in one menu: Spectrum, Logic Analyzer, LCR Meter, Impedance, Part Tester, Voltmeter, SDR, Bode Plot, Harmonics, Logger, Quick Save |
+| **Apps → SDR** | a radio receiver from 5 kHz to 250 MHz: FM radio with station names and texts, narrow FM, AM, USB, LSB, CW; the sound in pieces on the web page or the USB stick ([docs/SDR.md](docs/SDR.md)) |
 | **Apps → LCR Meter** | capacitors, coils and resistors through a resistor you know, with the estimated error of each reading and its own calibration (D models, [docs/METER.md](docs/METER.md)) |
 | **Apps → Impedance** | a part's impedance from 20 Hz to 10 MHz as a graph, with its resonances and their Q (D models, [docs/METER.md](docs/METER.md#impedance-graph)) |
 | **Apps → Part Tester** | names the part between the leads: resistor, capacitor with ESR, coil, diode, LED, zener; pins, gain and threshold of a transistor (D models, [docs/METER.md](docs/METER.md#part-tester)) |
@@ -1196,6 +1214,74 @@ Gen Out ──┬──[ 1 kΩ ]──┬── lead   (part comes here)   lead 
 | `Not a part it knows` | A triac, regulator, IGBT or the like. Test its pins two at a time with **Test** `Part` |
 
 Everything else, with how it works and what it cannot tell: [METER.md](docs/METER.md#impedance-graph).
+
+### SDR, step by step
+
+Since 0.15.0. Tried in the emulator with made-up stations, **not yet on a real scope**.
+
+**You need** one or two metres of wire, and for the sound the scope's [web page](#first-installation) (WiFi or Ethernet). Without a network you can still see the stations, read their names and save the sound to a USB stick.
+
+> Never connect an antenna outside during a thunderstorm, and never a transmitter. What you may listen to depends on your country: broadcasts and radio amateurs are for everybody, ships, planes and the police often are not.
+
+#### 1. Connect the wire
+
+1. Put the bare end of the wire into the middle contact of the **CH1** socket, or clip a probe to it. For FM radio 75 cm is enough.
+2. With a probe: set its switch to **1X**, press **CH1** and set **Probe** to `1X` as well.
+3. Hang the wire near a window, away from the PC, LED lamps and power supplies.
+
+#### 2. Open the receiver
+
+1. Press **Utility**, then the button next to **Apps**. Press the page button under the menu, until the top shows page 2, then press the button next to **SDR**.
+2. `Starting…` appears, then the receiver's screen. At the top right it says **INPUT** (it sets V/div and looks at everything there is), **SCAN** (it looks for stations) and then **LISTENING**.
+3. It starts with **FM Radio** and goes to the strongest station. If you were in another band last time, press **F1** (**Band**) until **FM Radio** is marked.
+4. The green line at the bottom shows how far the next piece has been read. After the first one you see the sound at the bottom right and the station's strength at the top.
+5. Wait for a few pieces: the station's name appears at the top right and its text under the frequency. `…` stands for a part that has not come yet.
+
+#### 3. Hear it
+
+1. On your PC or phone, open the scope's web page and click **SDR** at the top.
+2. Click **Play**. The scope's screen shows **WEB** at the top. Each piece plays when it is there, then it is quiet until the next one.
+3. **Fill the gaps** repeats the last piece until the next one comes. **Volume** is beside it.
+4. **.wav** saves everything that was played since Play as one file.
+
+You can also open the receiver from here, with **Open the SDR on the scope**.
+
+#### 4. Go to another station
+
+| On the scope | On the web page | What happens |
+|---|---|---|
+| **Auto** | **Strongest** | to the strongest station of the band |
+| **trigger level** knob | **Next**, **Previous**, or click a station under the spectrum | to the next station of the list |
+| **V0** knob | click into the spectrum | one step up or down; to that place |
+| **horizontal position** knob | type a frequency into the large number, then Enter | a tenth of a step; exactly there |
+| **time base** knob | the mouse wheel over the spectrum | shows more or less of the band |
+| **F1** Band, **F2** Part, **F3** Mode | the lists at the right | another band, another kind of station |
+| **Run/Stop** | **Listen** | the sound off: the spectrum and the waterfall run live |
+
+Bands to try: **Medium Wave** after dark with as much wire as you have, **Shortwave** part `49 m` in the evening and `25 m` or `19 m` by day, **Air Band** near an airport, with **Squelch** (page 2) at `6 dB`.
+
+#### 5. Keep the sound without a network
+
+Plug a FAT32 stick into the front port and press **Save**: a red **REC** appears at the top, and every piece from now on goes into a file like `dsomod_102.600MHz_001.wav`. Press **Save** again: `Saved to dsomod_…`.
+
+#### 6. Close it
+
+Press **Menu**, or **Close** on page 3. The scope has all its settings back.
+
+#### If something does not work
+
+| What you see | What it means and what to do |
+|---|---|
+| **SDR** is not in Apps | It is on page 2. If it is not there either, the scope has an older version: the dsomod menu shows the version at the top right |
+| `No station found in this band` | Nothing stands out from the noise. A longer wire, nearer to the window; medium wave only after dark. Or tune by hand with V0 |
+| `Only noise here. …` | No station at this frequency. Press **Auto** |
+| `The input is too strong: …` | A transmitter is very near, or **Range** (page 3) is fixed and too small. Set Range to `Auto`, shorten the wire |
+| `Waiting for the first piece of sound…` for more than half a minute | Press **Run/Stop** twice. If that does not help, close the receiver and open it again |
+| The station is loud but noisy | **Pieces** (page 2) to `Clean`: shorter pieces, less of the other stations in them |
+| No name on an FM station | The name needs a station about 13 dB over the noise (tried on a PC), the sound much less. Some small stations send none |
+| The voice on an amateur band is too high or too low | Turn the **horizontal position** knob until it sounds right. If it never does, change **Mode** from `LSB` to `USB` or back |
+| The web page plays nothing, but counts pieces | The volume of the page, the browser or the PC; click **Stop** and **Play** once more |
+| `Save Sound: no USB stick` | The stick is not in, or the WiFi dongle is in its place: the front port needs a hub for both |
 
 ### Spectrum zoom and harmonics, step by step
 

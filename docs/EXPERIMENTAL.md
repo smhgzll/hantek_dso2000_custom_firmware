@@ -159,6 +159,8 @@ averaging over several records.
 
 ## SDR
 
+(Since 0.15.0 there is a [receiver in Utility → Apps](SDR.md) that tunes by itself and needs no feature flag. This one works on a record that you have taken.)
+
 Feature `SDR`. The web page's Analyzer gets an **SDR** row under the FFT: a receiver for
 AM, FM and single side band (USB, LSB) that works on the samples in view of one record.
 

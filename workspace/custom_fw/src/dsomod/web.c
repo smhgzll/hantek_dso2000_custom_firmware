@@ -40,6 +40,8 @@
  * Spectrum: GET /api/spec (spec_json: settings, keys, last results), POST
  *         /api/spec (key=KEY&value=VALUE: spec_post, in a child: it may start
  *         the job), GET /api/spec/trace (the job's trace file, "DSPT").
+ * SDR:    GET /api/sdr, GET /api/sdr/audio?n=N, POST /api/sdr (the receiver,
+ *         sdr_job.c).
  * Terminal: -x: POST /api/term (cols=C&rows=R) starts a root shell; its
  *         answer stays open and carries the screen (term_web.c, a child
  *         process; at most MAX_TERM). POST /api/term/in?id=ID sends what was
@@ -2124,6 +2126,60 @@ static void api_spec_trace(client_t *c)
     free(b);
 }
 
+/* ------------------------------------------------------------- receiver
+ * GET  /api/sdr          JSON: what it hears (sdr_json); ?listen=1: the page
+ *                        plays the sound (the scope's screen shows WEB)
+ * GET  /api/sdr/audio?n=N   piece N of the sound, a WAV file (the last four are kept)
+ * POST /api/sdr          name=NAME&value=VALUE as in "dsomod sdr set", "do",
+ *                        or name=open&value=1|0 */
+static void api_sdr_get(client_t *c, const char *query)
+{
+    if (query && strstr(query, "listen=1")) {
+        int fd = open("/tmp/dsomod-sdr.web", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+        if (fd >= 0) { if (write(fd, "1", 1)) {} close(fd); }
+    }
+    char *j = sdr_json();
+    if (!j) { reply_text(c, 500, "Internal Server Error", "no memory\n"); return; }
+    reply(c, 200, "OK", "application/json", j, strlen(j), NULL);
+    free(j);
+}
+
+static void api_sdr_audio(client_t *c, const char *query)
+{
+    const char *q = query ? strstr(query, "n=") : NULL;
+    char path[48];
+    struct stat st;
+    snprintf(path, sizeof path, "/tmp/dsomod-sdr-%lu.wav", q ? strtoul(q + 2, NULL, 10) % 4 : 0);
+    int fd = q && sdr_busy() ? open(path, O_RDONLY | O_CLOEXEC) : -1;
+    if (fd < 0 || fstat(fd, &st) || st.st_size < 44 || st.st_size > 1 << 20) {
+        if (fd >= 0) close(fd);
+        reply_text(c, 404, "Not Found", "no such piece\n");
+        return;
+    }
+    char *b = malloc((size_t)st.st_size);
+    ssize_t n = b ? read(fd, b, (size_t)st.st_size) : -1;
+    close(fd);
+    if (n < 44) reply_text(c, 404, "Not Found", "no such piece\n"); else reply(c, 200, "OK", "audio/wav", b, (size_t)n, NULL);
+    free(b);
+}
+
+static void api_sdr_post(client_t *c, char *body)           /* in a child */
+{
+    char name[16], val[32], msg[128] = "";
+    if (!form_get(body, "name", name, sizeof name) || !form_get(body, "value", val, sizeof val) || !name[0] || !val[0]) {
+        reply_text(c, 400, "Bad Request", "name=NAME&value=VALUE\n");
+        return;
+    }
+    if (!strcmp(name, "open")) {
+        if (val[0] == '0') sdr_close();
+        else if (!scpi_available() || sdr_start()) { reply_text(c, 409, "Conflict", "SDR: phoenix's SCPI hook is not running\n"); return; }
+        reply_text(c, 200, "OK", "ok\n");
+        return;
+    }
+    if (sdr_tell(name, val, msg, sizeof msg - 1)) { strcat(msg, "\n"); reply_text(c, 400, "Bad Request", msg); }
+    else reply_text(c, 200, "OK", "ok\n");
+}
+
 /* one complete request in c->in (headers end at hend, body follows) */
 static void handle(client_t *c, char *hend, int blen)
 {
@@ -2204,6 +2260,9 @@ static void handle(client_t *c, char *hend, int blen)
     else if (get && !strcmp(path, "/api/spec")) api_spec_get(c);
     else if (post && !strcmp(path, "/api/spec")) in_child(c, api_spec_post, body);
     else if (get && !strcmp(path, "/api/spec/trace")) api_spec_trace(c);
+    else if (get && !strcmp(path, "/api/sdr")) api_sdr_get(c, query);
+    else if (get && !strcmp(path, "/api/sdr/audio")) api_sdr_audio(c, query);
+    else if (post && !strcmp(path, "/api/sdr")) in_child(c, api_sdr_post, body);
     else if (post && !strcmp(path, "/api/seg")) in_child(c, api_seg_set, body);
     else if ((get || post) && !strcmp(path, "/api/ext") && !feature_on("EXT"))
         reply_text(c, 403, "Forbidden", "the experimental feature EXT is off (dsomod feature on EXT)\n");

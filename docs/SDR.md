@@ -1,0 +1,220 @@
+# SDR: a radio receiver in the scope
+
+**Utility → Apps → SDR** tunes to a radio station, shows its spectrum and turns it into sound: FM radio with its station name and texts (RDS), narrow FM, AM, upper and lower side band, and Morse code (CW).
+The sound plays on the scope's [web page](#hearing-it-the-web-page), because the scope has no loudspeaker, or goes to the USB stick as a WAV file.
+
+**The sound comes in pieces.** The scope takes up to 0.8 s of the signal, reads it out of the FPGA's memory, which takes several times as long, and makes the sound. So this is for finding out what is
+there, who is on it and what is being said at the moment; it is not for listening to a song. [Why](#why-there-are-gaps).
+
+Status (version 0.15.0):
+
+* All modes, all bands, RDS, the web page and the keys have run **in the emulator**, with made-up stations at the input, and the arithmetic [on a PC](#how-it-was-tested).
+* The arithmetic has also worked on **recordings of a real DSO2D15** with a wire at CH1: five FM stations gave clear speech and music, two of them a station name or parts of it. The recordings were turned into sound on a PC,
+  before the app existed.
+* **The app itself has not run on a real scope yet.** How long a piece takes there is calculated from the spectrum analyzer's reading speed, not measured.
+
+## What it can receive
+
+| Band | Range | Mode it starts with | Stations there |
+|---|---|---|---|
+| Free | 5 kHz to 250 MHz | AM, 10 kHz | everything. Above the bandwidth of your model (100 or 150 MHz) it gets weaker and weaker |
+| VLF | 5 to 148.5 kHz | CW, 500 Hz | time signals (DCF77 at 77.5 kHz), transmitters for submarines |
+| Long Wave | 148.5 to 283.5 kHz | AM | a few broadcasters |
+| Medium Wave | 526.5 to 1606.5 kHz | AM, 9 kHz steps | broadcasters, at night from far away |
+| Shortwave | 2.3 to 26.1 MHz, eleven parts (75 m to 11 m) | AM, 5 kHz steps | broadcasters from all over the world |
+| Amateur | 1.81 to 146 MHz, twelve parts (160 m to 2 m) | the usual one of each part: LSB on 160, 80 and 40 m, CW on 30 m, NFM on 2 m, USB on the others | radio amateurs |
+| CB Radio | 26.965 to 27.405 MHz | NFM | CB; some use AM: set Mode |
+| FM Radio | 87.5 to 108 MHz | WFM, 100 kHz steps | broadcasters with RDS |
+| Air Band | 118 to 137 MHz | AM, 8.33 kHz steps | pilots and towers |
+| Weather Sat | 137 to 138 MHz | NFM, 40 kHz | satellites, only with a proper antenna |
+| Marine | 156 to 162.025 MHz | NFM, 25 kHz steps | ships and harbours |
+
+Each band keeps its last frequency. The ranges are those of Europe; with **Free** you can go anywhere and set everything yourself.
+
+**What it cannot receive:**
+
+* **Above 250 MHz**: no PMR446, no LoRa, no mobile phones, no digital television.
+* **DAB+** (174 to 240 MHz). It starts above the 150 MHz of the fastest models, it cannot be decoded in pieces, and it takes far more than this processor has.
+* **Weak stations.** The scope's input is made for volts, and has eight bits. A cheap RTL-SDR stick, with its amplifier and its tuner, hears far weaker signals. Local FM stations are strong enough with a metre of wire; for shortwave you
+  need a long wire outside, and the air band needs a plane or a tower nearby.
+* **Digital speech** (DMR, TETRA and others) and data. You see them in the spectrum and hear a buzz.
+
+> [!IMPORTANT]
+> What you may listen to depends on the country you are in. Broadcasts and radio amateurs are for everybody. In many countries it is not allowed to listen to the radio of ships, planes, the police or companies,
+> or to tell others what you heard.
+
+## Connecting an antenna
+
+Put one or two metres of wire into the middle of the BNC socket of **CH1**; a probe with nothing but a wire at its tip works as well. For FM radio 75 cm is the right length. Set the probe's switch to **1X** and Probe in the CH1 menu to the
+same, because at 10X only a tenth of the voltage arrives.
+
+* Hang the wire at a window, away from the scope, its mains cable, the PC and LED lamps. They all make noise.
+* For long, medium and shortwave take as much wire as you can, and connect the scope's ground to something that is earthed.
+* **Never connect an antenna outside during a thunderstorm**, and never connect the output of a transmitter: 5 W of a hand-held radio would be 16 V into 50 Ω, and more on the 1 MΩ input.
+
+## The first station, step by step
+
+1. Connect the antenna to CH1. Press **Utility**, then **Apps**, go to page 2 with the key under the menu, then press **SDR**. `Starting…` stands on the screen for a moment. Other screens of dsomod that use the channels close.
+2. The pill at the top right says **INPUT** while the scope chooses V/div and looks at everything up to 500 MHz, then **SCAN** while it looks for the stations of the band.
+3. The first time it opens the **FM Radio** band and goes to the strongest station. If the band is another one, press **F1** (Band) until **FM Radio** is marked, or turn **V0** while the list is open.
+4. The pill says **LISTENING**. The green bar at the bottom shows how much of the piece has been read. At the bottom left is the channel itself, at the bottom right the sound.
+5. Now [open the web page and press Play](#hearing-it-the-web-page).
+6. After one to three pieces the station's name stands at the top right, after some more its radio text under the frequency.
+
+Push **Auto** at any time to go to the strongest station again, and turn the **trigger level** knob to go to the next one.
+
+## The screen
+
+* **At the top:** the frequency, under it the mode, the bandwidth and the step of the knob. At the right the strength in dBm, how far the station is above the noise, the name of the station and what it plays. Under them the radio text and the station's clock.
+  Letters that the screen's font does not have are shown without their marks (`Şarkı` is `Sarki`); the web page has them all. `…` is a part of the text that has not come yet.
+* **The spectrum** around the frequency. The band in the middle is the channel, the small triangles at the top are the stations of the list. Under it runs the waterfall: the newest line is at the top.
+* **Channel:** the spectrum of the last piece, close up, and its waterfall from the piece's start (top) to its end.
+* **Sound:** the loudness over the piece. It is grey when the squelch is shut.
+* **The bar** shows how far the next piece has been read, and the line under it says what to do.
+
+The pills at the top: **CH1** or **CH2** is the input, **WEB** means that a web page is playing the sound, **REC** how much has been saved, and the last one what it is doing (INPUT, SCAN, SPECTRUM, LISTENING, QUIET).
+
+## Keys and knobs
+
+| Key or knob | What it does |
+|---|---|
+| **V0** (the knob beside the screen) | one step up or down; faster when you turn faster. In an open list: the next entry |
+| push V0 | onto the band's nearest channel; closes an open list |
+| **Horizontal position** | a tenth of a step, for a station between the channels or a side band that sounds like Donald Duck |
+| push Horizontal position | onto the nearest channel |
+| **Trigger level** | the next or the previous station of the list |
+| push Trigger level, or **Auto** | the strongest station |
+| **Time base** (T/DIV) | span: how wide the spectrum is |
+| push Time base | the band's usual span |
+| **Run/Stop** | Listen on or off. Off, the spectrum and the waterfall run live, several a second |
+| **Save** | starts and ends saving the sound to the USB stick |
+| **CH1**, **CH2** | which input the antenna is at |
+| **F1** to **F5** | the menu beside the screen; again: the next entry of its list |
+| the key under the menu | the next page |
+| **Menu** | closes an open list, then the receiver |
+
+With a [USB mouse](USB_INPUT.md#mouse): click a station's triangle or any place in the spectrum to tune there, turn the wheel over the spectrum for the span, click the menu, the mode, the bandwidth or the step. The right button is Menu.
+
+### The menu
+
+| Item | What it does |
+|---|---|
+| **Band** | [the bands](#what-it-can-receive). Band and mode change together, with the usual bandwidth and step |
+| **Part** | Shortwave and Amateur: which part of the band |
+| **Mode** | **WFM** FM radio; **NFM** narrow FM (amateurs on 2 m, CB, ships); **AM**; **USB**, **LSB** the two side bands; **CW** Morse code, heard as a tone of 700 Hz |
+| **Bandwidth** | how wide the channel is. Narrower: less noise and fewer neighbours, but a duller sound |
+| **Step** | of the V0 knob |
+| **Listen** | Off: only the spectrum, live |
+| **Strongest** | goes to the strongest station; looks for the stations first when the list is empty |
+| **Pieces** | **Auto**; **Long**: longer pieces that may have more noise; **Clean**: shorter ones with as little as possible from other stations ([why](#which-rate)) |
+| **Squelch** | no sound as long as the station is weaker than this above the noise. For radio traffic with breaks: 6 or 10 dB |
+| **Save Sound** | On: every piece goes into a WAV file on the USB stick, one file per frequency |
+| **Span** | how wide the spectrum is, 50 kHz to 200 MHz |
+| **Input** | CH1 or CH2 |
+| **Range** | Auto, or a fixed V/div. Fix it when a strong transmitter comes and goes |
+| **De-emphasis** | WFM only: 50 µs for Europe and most of the world, 75 µs for America and Korea |
+| **Close** | closes the receiver and puts back all settings of the scope |
+
+The settings are kept in `/etc/dsomod/sdr.conf`.
+
+## Hearing it: the web page
+
+1. The scope needs a network, see [first steps](../README.md#first-steps). Open its web page and log in.
+2. Click **SDR** at the top. If the receiver is closed, click **Open the SDR on the scope**.
+3. Click **Play**. The button becomes **Stop**, and the pill **WEB** appears on the scope's screen. Each piece plays as soon as it is there; between them it is quiet.
+4. **Fill the gaps** repeats the last piece until the next one comes. For a song this sounds like a jumping record, but a short piece of speech is easier to understand when you hear it several times.
+5. Set the **Volume**. The sound of weak and strong stations is already about equally loud.
+6. **.wav** saves everything that this page has played since **Play** in one file, without the gaps.
+
+To tune, type a frequency into the large number and press Enter (`102.6`, `1008k`, `14.074M`; a number under 1000 alone means MHz), click a station under the spectrum, click into the spectrum, or turn the mouse wheel over it for the span. The
+settings at the right are those of the scope's menu.
+
+| What you see | What it means |
+|---|---|
+| `SDR: phoenix's SCPI hook is not running` | dsomod's part in the scope's program has not started. Restart the scope |
+| `SDR: no freq ...` | The frequency is not a number or not between 5 kHz and 250 MHz |
+| Play is grey | The receiver is closed: click **Open the SDR on the scope** |
+| Nothing is heard, but pieces are counted | The volume of the page, the browser tab or the PC; a browser may also mute a page until you click something |
+| `Squelch: too weak to open` | The station is weaker than Squelch asks. Choose Off |
+
+## Messages on the scope
+
+| Message | What to do |
+|---|---|
+| `Looking for stations…` | Nothing: it takes a second or two |
+| `No station found in this band` | A longer wire, another place, another time of day (medium wave at night). Tune by hand with V0: the list only has stations that stand out from the noise |
+| `Waiting for the first piece of sound…` | Nothing: the bar shows how far it is |
+| `Only noise here. Auto goes to the strongest station, the Level knob to the next one` | There is no station at this frequency, or it is too weak |
+| `The input is too strong: choose a larger Range or a shorter antenna` | With Range on Auto it is set by itself after a moment. It stays when a fixed Range is too small |
+| `Squelch: too weak to open` | Squelch: Off, or wait for someone to talk |
+| `Listen is off: press Run/Stop to hear this station` | Press Run/Stop |
+| `To hear it: open the scope's web page, SDR, and press Play` | [Hearing it](#hearing-it-the-web-page) |
+| `Save Sound: no USB stick` | Put a FAT32 stick into the front port |
+| `Save Sound: the USB stick did not take it` | The stick is full, write-protected or was pulled out |
+| `Saved to dsomod_103.600MHz_001.wav` | The file is closed and on the stick |
+| `This frequency cannot be received` | Other stations fall onto this one at every rate. Choose Pieces → Long, or a narrower bandwidth |
+| `This bandwidth is too wide` | Choose a narrower one |
+
+If a station sounds noisy although it is strong: Pieces → **Clean**. If FM radio crackles on loud passages: Bandwidth 250 kHz. If speech on a side band is too high or too low: turn the Horizontal position knob.
+
+## How it works
+
+### Why there are gaps
+
+A radio has a tuner in front of its converter that takes one station out and brings it down to a low frequency. The scope has none: its converter gets the whole range at once. To keep the stations of the FM band apart it has to run at
+10 million samples a second at least ([why](#which-rate)), and the processor reads about one million a second out of the FPGA's memory. So the receiver works like the normal screen: the FPGA fills its memory, up to 8 million samples, then they are read, then the next ones are taken.
+8 million samples at 10 MSa/s are 0.8 s of sound and about 8 s of reading, 4 million at 25 MSa/s 0.16 s and 4 s.
+
+### Which rate
+
+Nothing in front of the converter keeps other frequencies out. At 50 MSa/s a station at 103.6 MHz shows up at 3.6 MHz, which is useful: a low rate makes the piece long. But every other station at the same distance from a multiple of 50 MHz shows up there too, together
+with the noise of the whole input. A low rate means a long piece with more noise and the risk of a second station, a high rate a clean but short one.
+
+So the receiver looks at the whole range up to 500 MHz once ("INPUT"), and then calculates for each of the scope's settings what would fall onto the station. It takes the one with the most sound for the time that it costs, as long as the station stands far enough above the rest:
+14 dB for FM, 12 dB for narrow FM, 18 dB for AM and the side bands, 10 dB for CW. **Pieces → Long** asks for 7 dB less, **Clean** for 10 dB more. Below 15 MHz the scope's own 20 MHz filter is on, so that FM stations stay out of the shortwave.
+
+The spectrum on the screen uses a rate that folds nothing, where there is one. A long record has 250 MSa/s at most, which is not enough above about 122 MHz. There the picture is made from a folded record as well, at the rate where the least falls into it, and turned round again (`sdr_look()`).
+
+### From samples to sound
+
+Everything runs in integers, because the processor has no floating point unit:
+
+1. While the samples come out of the FPGA, the hook in phoenix mixes the station down to 0 Hz and keeps only a narrow band around it ([`pdeep.c`](../workspace/custom_fw/src/dsomod/pdeep.c), the same code as the spectrum's zoom). 8 million samples become a few hundred thousand pairs of 16 bits.
+2. [`sdr.c`](../workspace/custom_fw/src/dsomod/sdr.c) corrects the rest of the frequency, filters the channel, and demodulates: FM with the angle between two pairs, AM with the length of each pair, the side bands by shifting them, so that only one remains.
+3. A low-pass, de-emphasis for FM radio, the volume, and a WAV file of 16 bits at 8 to 42 kHz in `/tmp`. The last four stay there.
+
+### Station name and radio text
+
+RDS is a slow data signal (1187.5 bits a second) inside every FM station, at 57 kHz above its sound. [`rds.c`](../workspace/custom_fw/src/dsomod/rds.c) decodes it from each piece by itself: it finds the clock and the carrier again every time, then the start of the blocks from their check bits.
+A piece of 0.16 s has six blocks, one of 0.8 s has 35. The name needs four certain groups out of them, the radio text sixteen, so they fill up from piece to piece; `…` stands for what is missing. A block with a wrong symbol is repaired when one of the three weakest ones explains it.
+
+On a PC with made-up stations every block is right at 15 dB over the noise, two of five are lost at 12 dB, and at 9 dB nothing comes, while the sound is still good there.
+
+Decoded are the name, the radio text, the kind of programme, the traffic signs and the station's clock. Not decoded: the list of other frequencies, and TMC.
+
+### Files and commands
+
+| File | What it is |
+|---|---|
+| `/etc/dsomod/sdr.conf` | the settings and each band's frequency |
+| `/tmp/dsomod-sdr.json` | what the receiver hears, for the web page ([`GET /api/sdr`](WEB_API.md#sdr-apisdr)) |
+| `/tmp/dsomod-sdr-0.wav` to `-3.wav` | the last four pieces |
+
+```
+dsomod sdr on                       open it (off: close it)
+dsomod sdr status                   everything it knows, as JSON
+dsomod sdr do best                  the strongest station; next, prev, scan
+dsomod sdr set freq 102.6M          also: band fm, part 49m, mode am, bw 10k, step 9k, span 5M,
+                                    listen off, pieces long, squelch 6, input ch2, range auto, deemph 75, save on
+```
+
+The job is a process of its own; phoenix goes on underneath. Before it changes anything it writes the scope's settings to `/tmp/dsomod-sdr.saved`, and a second process puts them back if the job dies.
+
+## How it was tested
+
+* **On a PC**, `make test-sdr`: stations made up in every mode, sampled as the scope does it at 10, 25 and 50 MSa/s, on both sides of a fold, with neighbours twice as strong. The tone in the sound is 44 to 60 dB above everything else. RDS: a whole name, text and clock from 24 pieces of 0.16 s at
+  a weak signal, no wrong block in 146. Noise gives no station in 20 bands and no name. The screens are drawn in all ten themes.
+* **With recordings of a real scope** (2026-12-20), as said [at the top](#sdr-a-radio-receiver-in-the-scope).
+* **In the emulator** (2026-12-20), with [made-up stations at CH1](../workspace/custom_fw/emu/suniv/README.md): FM with name and text, AM on medium wave and at 121.5 MHz, narrow FM at 145.5 MHz, LSB at 7.1 MHz, USB at 14.2 MHz and CW at 14.02 MHz were found by the station search at their frequency and gave the right tones.
+  Squelch, the knobs, the menu, the web page with Play and Fill the gaps, and closing with every setting as before.
+* **Not tried yet:** a real scope, a real antenna with the app, Save Sound on a stick.

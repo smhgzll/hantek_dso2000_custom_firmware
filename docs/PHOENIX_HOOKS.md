@@ -184,14 +184,14 @@ version there. Boot report line `lent`.
 ## A full screen of dsomod's own
 
 The LCR meter, the impedance graph, the part tester and the voltmeter ([METER.md](METER.md)) draw on the whole LCD while phoenix goes on under them as the driver of the channels and the
-generator. They use the spectrum analyzer's shared memory (`/tmp/dsomod-spec.shm`, `spec_shm.h`) with `full = 1`:
+generator. So does the radio receiver ([SDR.md](SDR.md)). They use the spectrum analyzer's shared memory (`/tmp/dsomod-spec.shm`, `spec_shm.h`) with `full = 1` (the receiver 2):
 
 | Part | What it does |
 |---|---|
 | `anolis_window_update` (pui.c), `anolis_wave_plot_get_canvas_pixcels_rgb565` (pla.c) | the two ways by which phoenix's pictures reach the LCD. Both return at once while `full` is set (`pspec_full()`), so phoenix also saves the work of copying |
 | `pspec_covers()` (pspec.c) | says "covered", so that phoenix's waves and measurements are not drawn for nobody ([PERFORMANCE.md](PERFORMANCE.md)) |
 | `read()` on the front panel (pspec.c) | every key goes to the job. A key that phoenix saw go down also comes up there, or phoenix would repeat the one that opened the meter |
-| the tap (pspec.c) | gives the job the samples of both channels, with time base, V/div and `armed_us` |
+| the tap (pspec.c) | (not with `full = 2`, the [receiver](SDR.md): it only wants long records) gives the job the samples of both channels, with time base, V/div and `armed_us` |
 | `full_end()` (pui.c) | afterwards every open window is painted whole. `anolis_wnd_manager_get_top` gives how many there are, `anolis_wnd_manager_get_window` each of them |
 
 The job stamps the memory all the time. If the stamp is older than 3 s, the LCD and the keys are phoenix's again: a job that has died or hangs cannot
@@ -312,6 +312,9 @@ thread, from the one place that calls `acq_build_display_frame` (`0x5d03c`, call
 | `0x98d164`, `0x98dd58` | running; Auto Set, calibration or a test going on | when to stay away |
 
 The functions and the call are compared with the known build first, as everywhere. If one differs, the analyzer works with the samples on the screen as before.
+
+For the [receiver](SDR.md#from-samples-to-sound) (since 0.15.0) a record can be up to 8 million samples long and leaves up to 524,288 pairs of 16 bits. Their shift grows while they come, when a pair would not fit,
+and those before it are shifted after it. While it reads, the job sees how far it is (`deep_at`).
 
 A record is dropped when `pla.c` saw the next capture start while it was read. The same hook of `pla.c` that copies the plot tells the analyzer how many
 columns an open menu covers, so that labels stay beside it.

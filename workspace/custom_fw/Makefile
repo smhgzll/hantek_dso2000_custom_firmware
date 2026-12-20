@@ -19,6 +19,8 @@
 #   make test-brand     the boot splash in every theme, drawn on the host (gcc)
 #   make test-meter  the LCR meter's, impedance graph's, part tester's and voltmeter's arithmetic on made-up
 #                   circuits and parts, and their screens in every theme, drawn on the host (cc)
+#   make test-sdr    the receiver: made-up stations to sound, RDS, the choice of the sample rate;
+#                   its screens in every theme, drawn on the host (cc)
 #   make test-mouse  the mouse pointer: pixels, clicks and keys, on a framebuffer that is a file (cc)
 #   make test-la    the logic analyzer's decoders against test vectors, the Kingst protocol and
 #                   KingstVIS's files (cc, node, python3; rcc and g++ if there)
@@ -267,6 +269,11 @@ test-brand:
 test-meter:
 	sh tests/meter/run.sh build/meter
 
+# the receiver: FM, NFM, AM, USB, LSB and CW stations made up, sampled as the
+# scope does it and turned into sound; RDS; the screens go to build/sdr/THEME/*.png
+test-sdr:
+	sh tests/sdr/run.sh build/sdr
+
 # the external module's protocol (../ext): the reference firmware's core on
 # the host (g++), the sketch type-checked against stand-in Arduino headers
 # for both boards, and the simulator against the same vectors
@@ -316,4 +323,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-menu test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand test-meter test-mouse plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-menu test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand test-meter test-sdr test-mouse plugins plugin-sign test-plugins emu shell clean

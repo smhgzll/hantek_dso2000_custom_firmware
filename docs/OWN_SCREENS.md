@@ -91,6 +91,9 @@ like phoenix's on the right with lists that open beside a key. phoenix is not st
 ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#a-full-screen-of-dsomods-own)). The large figures have their own font data ([FONTS.md](FONTS.md)).
 `make test-meter` draws all 53 pictures in every theme on a PC.
 
+The [receiver](SDR.md) has the same cards, large figures and soft keys: what both need is in [`mui.h`](../workspace/custom_fw/src/dsomod/mui.h), its own
+screen in [`sdr_ui.c`](../workspace/custom_fw/src/dsomod/sdr_ui.c). `make test-sdr` draws its pictures in every theme.
+
 A graph of 193 points and a part's symbol cost more to draw than figures. The parts that did not change (the graph's grid and curves, the card beside it) are
 kept as finished pictures, and drawing gets at most a quarter of the time, except after a key.
 

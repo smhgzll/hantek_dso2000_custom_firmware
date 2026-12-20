@@ -87,7 +87,7 @@ Each needs a check that it can work before any code.
 | Analysis | eye diagram and jitter; histograms and statistics; Math filters in phoenix's menu; SWD, JTAG, MIDI and Modbus decoders; decoders on the scope's logic analyzer screen; cursor and pass/fail additions |
 | Other | control of an external RF generator; PulseView over the network |
 
-Not possible with this hardware: live SDR or TV, the scope as a USB sound card
+Not possible with this hardware: radio or TV without gaps (in pieces: [SDR.md](SDR.md)), the scope as a USB sound card
 ([EXPERIMENTAL.md](EXPERIMENTAL.md#what-the-hardware-allows)).
 
 Decisions left to the owner: version numbers and releases, publishing, tests on a real
@@ -209,7 +209,7 @@ why).
 |---|---|
 | Feature flags | done: dsomod menu → Tools → Features, the web page, `dsomod feature`, `feature = NAME` for menu items |
 | Audio | done: the audio analyzer (`AUDIO`); the scope as a USB sound card is not possible without a kernel package ([why](EXPERIMENTAL.md#usb-audio)) |
-| SDR | done offline, from one record (`SDR`); live reception is not possible |
+| SDR | done: offline, from one record (`SDR`); since 0.15.0 a receiver in Utility → Apps whose sound comes in pieces ([SDR.md](SDR.md)); without gaps it is not possible |
 | Analog TV | done offline, one frame from one record, black and white (`TV`) |
 | Curve tracer | done: the generator and a resistor, D models (`CURVE`) |
 | External ESP32 / RP2040 | done: USB (CDC-ACM, FTDI) or Wi-Fi, a reference firmware and a simulator (`EXT`, [EXT_MODULE.md](EXT_MODULE.md)) |

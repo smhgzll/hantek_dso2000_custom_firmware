@@ -31,6 +31,7 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [LOGGER.md](LOGGER.md) | Measure → Logger: the screen's measurements to a CSV file on the USB stick |
 | [BODE.md](BODE.md) | Wave Gen → Bode Plot: the sweep, how each point is measured, the emulator's test circuit |
 | [METER.md](METER.md) | Utility → Apps → LCR Meter, Impedance, Part Tester and Voltmeter: wiring, which resistor and frequency, transistors step by step, the calibration, accuracy, every message, how it works |
+| [SDR.md](SDR.md) | Utility → Apps → SDR, a radio receiver: the bands, the antenna, the first station step by step, keys, the web page with the sound, station names and radio texts (RDS), every message, how it works and what it cannot do |
 | [HARMONICS.md](HARMONICS.md) | Math → Harmonics: THD, THD+N and the harmonics of a channel, how they are computed |
 | [AWG.md](AWG.md) | The generator's arbitrary waveforms ARB1–ARB4: the Wave Gen items, shapes, CSV files, formulas, the web editor, phoenix's slot format |
 | [CLOCK.md](CLOCK.md) | The clock: time from the network, time zone, an RTC module (DS3231, DS1307) |
