@@ -513,6 +513,7 @@ The capture loop itself (start, poll, read, pacing) is described in
 | R 0x08, R 0x09 | 16 | CH1, CH2 extremes: maximum in the high byte, minimum in the low byte | `0xb79a8`: Trigger → Edge → 50%, Auto Set, the generator's self test | code |
 | R 0x0a | 16 | FPGA version (see [Versions](#versions)); in the bitstream 0x3209, with bit 15 read from pin 72 | `0xc0040` | code; bits simulated |
 | R 0x0e, R 0x0f | 16 | positions in the small capture ring, in units of 8 samples; phoenix computes the record's start from them | `0xb93e4`, `0xb50dc` | code |
+| R 0x0e, R 0x1c | | in roll mode both run on while the FPGA writes, also at 1 to 3 MSa/s, far above phoenix's roll rates. The ring can be read behind R 0x0e without a gap ([SDR.md](SDR.md#could-it-play-without-gaps)) | | real scope |
 | R 0x10, R 0x15 | 32 | CH1, CH2 sum: mean code = value ÷ 16 777 728 | `0xb7da8`, `0xb7e20`: DVM, self calibration | code |
 | R 0x12, R 0x17 | 48 | CH1, CH2 sum of squares: RMS code = √(value ÷ 8 388 864) | `0xb7ddc`, `0xb7e54`: DVM | code |
 | R 0x10 to R 0x17 | | the divisors are the number of samples summed | | inferred |
