@@ -102,6 +102,9 @@ struct HantekDsoFpgaState {
     double burst_s;                     /* the last burst by hand (W 0x51 bit 6), NAN: none */
     double mod_at;                      /* trigger search on a modulated signal: done up to */
     uint32_t noise_mlsb;                /* "noise-mlsb": ADC noise, rms, 1/1000 code */
+    struct { int kind; double hz, v; } air[16];     /* "air": radio stations at CH1 */
+    unsigned air_n;
+    uint8_t *air_rds;                   /* an FM station's RDS, differentially coded */
     uint16_t rd_value;                  /* first register of the read */
     uint32_t rd_wide;                   /* R 0x04/0x06: the 32-bit counter read */
     uint32_t counter_off;               /* "counter-off": R 0x04/0x06 read 0 */

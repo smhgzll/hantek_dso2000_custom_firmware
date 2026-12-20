@@ -1112,6 +1112,151 @@ static void fpga_source(HantekDsoFpgaState *s, unsigned ch, FpgaSource *src)
     }
 }
 
+/*
+ * Radio stations at CH1, for the receiver (dsomod sdr): qom-set
+ * /machine/fpga air "fm:103.6e6:8 am:1.008e6:5 usb:7.1e6:2" (kind, Hz, mV
+ * peak), "" turns them off. fm: 440 Hz and 1 kHz, the 19 kHz pilot and RDS
+ * (name "DSO n", a radio text); nfm: 1 kHz, 2.5 kHz deviation; am: 800 Hz,
+ * 60 %; usb, lsb: 700 and 1900 Hz; cw: dots, 10 a second.
+ */
+enum { AIR_FM, AIR_NFM, AIR_AM, AIR_USB, AIR_LSB, AIR_CW };
+#define AIR_GROUPS 32
+#define AIR_BITS   (AIR_GROUPS * 104)
+static const char *const air_kinds[] = { "fm", "nfm", "am", "usb", "lsb", "cw" };
+
+static uint32_t fpga_rds_word(uint16_t data, uint16_t offset)
+{
+    uint32_t v = (uint32_t)data << 10;
+
+    for (int i = 25; i >= 10; i--) {
+        if (v >> i & 1) {
+            v ^= 0x5b9u << (i - 10);
+        }
+    }
+    return (uint32_t)data << 10 | ((v & 0x3ff) ^ offset);
+}
+
+static void fpga_air_rds(HantekDsoFpgaState *s, unsigned k, uint8_t *bit)
+{
+    static const uint16_t off[4] = { 0x0fc, 0x198, 0x168, 0x1b4 };
+    char ps[9], rt[65];
+    unsigned n = 0, was = 0;
+
+    snprintf(ps, sizeof(ps), "DSO %-4u", k + 1);
+    memset(rt, ' ', sizeof(rt));
+    rt[snprintf(rt, sizeof(rt), "Station %u of the emulator at %.1f MHz", (k + 1) % 100,
+                fmod(s->air[k].hz / 1e6, 1000))] = 0x0d;
+    for (unsigned g = 0; g < AIR_GROUPS; g++) {
+        unsigned q = g / 2;
+        uint16_t w[4] = { 0x3401 + k };
+
+        if (g & 1) {
+            w[1] = 2 << 12 | 10 << 5 | (q & 15);
+            w[2] = (uint8_t)rt[4 * (q & 15)] << 8 | (uint8_t)rt[4 * (q & 15) + 1];
+            w[3] = (uint8_t)rt[4 * (q & 15) + 2] << 8 | (uint8_t)rt[4 * (q & 15) + 3];
+        } else {
+            w[1] = 1 << 10 | 10 << 5 | 1 << 3 | (q & 3);
+            w[2] = 0xe0e0;
+            w[3] = (uint8_t)ps[2 * (q & 3)] << 8 | (uint8_t)ps[2 * (q & 3) + 1];
+        }
+        for (unsigned b = 0; b < 4; b++) {
+            uint32_t v = fpga_rds_word(w[b], off[b]);
+
+            for (int i = 25; i >= 0; i--) {
+                was ^= v >> i & 1;
+                bit[n++] = was;
+            }
+        }
+    }
+}
+
+static double fpga_air(HantekDsoFpgaState *s, double t)
+{
+    double v = 0;
+
+    for (unsigned k = 0; k < s->air_n; k++) {
+        double f = s->air[k].hz, a = s->air[k].v, w = 2 * M_PI * t;
+
+        switch (s->air[k].kind) {
+        case AIR_FM: {
+            double b = fmod(t * 1187.5, AIR_BITS), u = b - floor(b);
+            double rds = (s->air_rds[k * AIR_BITS + (unsigned)b] ? -1 : 1) * sin(2 * M_PI * u);
+            double tone = k & 1 ? 1000 : 440;
+            double ph = -30e3 / tone * cos(w * tone) - 6.75e3 / 19e3 * cos(w * 19e3) -
+                        3.5e3 / 57e3 * rds * cos(w * 57e3);
+
+            v += a * cos(2 * M_PI * fpga_phase(f, t) + ph);
+            break;
+        }
+        case AIR_NFM:
+            v += a * cos(2 * M_PI * fpga_phase(f, t) - 2.5 * cos(w * 1000));
+            break;
+        case AIR_AM:
+            v += a / 1.6 * (1 + 0.6 * sin(w * 800)) * cos(2 * M_PI * fpga_phase(f, t));
+            break;
+        case AIR_USB:
+        case AIR_LSB: {
+            double d = s->air[k].kind == AIR_USB ? 1 : -1;
+
+            v += a / 2 * (cos(2 * M_PI * fpga_phase(f + d * 700, t)) +
+                          cos(2 * M_PI * fpga_phase(f + d * 1900, t)));
+            break;
+        }
+        case AIR_CW:
+            v += fmod(t, 0.1) < 0.05 ? a * cos(2 * M_PI * fpga_phase(f, t)) : 0;
+            break;
+        }
+    }
+    return v;
+}
+
+static void fpga_set_air(Object *obj, const char *str, Error **errp)
+{
+    HantekDsoFpgaState *s = HANTEK_DSO_FPGA(obj);
+    g_auto(GStrv) w = g_strsplit(str, " ", 0);
+    unsigned n = 0;
+
+    s->air_n = 0;
+    for (int i = 0; w[i] && n < ARRAY_SIZE(s->air); i++) {
+        g_auto(GStrv) q = g_strsplit(w[i], ":", 3);
+        int kind = -1;
+
+        for (int k = 0; q[0] && k < ARRAY_SIZE(air_kinds); k++) {
+            if (!strcmp(q[0], air_kinds[k])) {
+                kind = k;
+            }
+        }
+        if (!w[i][0]) {
+            continue;
+        }
+        if (kind < 0 || !q[1] || !q[2]) {
+            error_setg(errp, "air: fm|nfm|am|usb|lsb|cw:HZ:MILLIVOLTS ...");
+            return;
+        }
+        s->air[n].kind = kind;
+        s->air[n].hz = g_ascii_strtod(q[1], NULL);
+        s->air[n++].v = g_ascii_strtod(q[2], NULL) * 1e-3;
+    }
+    g_free(s->air_rds);
+    s->air_rds = g_malloc0(ARRAY_SIZE(s->air) * AIR_BITS);
+    for (unsigned k = 0; k < n; k++) {
+        fpga_air_rds(s, k, s->air_rds + k * AIR_BITS);
+    }
+    s->air_n = n;
+}
+
+static char *fpga_get_air(Object *obj, Error **errp)
+{
+    HantekDsoFpgaState *s = HANTEK_DSO_FPGA(obj);
+    GString *o = g_string_new(NULL);
+
+    for (unsigned k = 0; k < s->air_n; k++) {
+        g_string_append_printf(o, "%s%s:%.0f:%g", k ? " " : "", air_kinds[s->air[k].kind],
+                               s->air[k].hz, s->air[k].v * 1e3);
+    }
+    return g_string_free(o, false);
+}
+
 /* the signal at time t behind the coupling, volts */
 static double fpga_volts(HantekDsoFpgaState *s, const FpgaSource *src,
                          const FpgaInput *in, double t)
@@ -1166,7 +1311,8 @@ static uint8_t fpga_signal(HantekDsoFpgaState *s, unsigned ch, double t,
         fpga_source(s, ch, &src);
     }
     return CLAMP(lround(fpga_bend(s, in.zero +
-                                     in.per_volt * fpga_volts(s, &src, &in, t)) +
+                                     in.per_volt * (fpga_volts(s, &src, &in, t) +
+                                                    (s->air_n && !(ch & 1) ? fpga_air(s, t) : 0))) +
                         fpga_noise(s, ch, t)), 0, 255);
 }
 
@@ -2127,6 +2273,7 @@ static void fpga_instance_init(Object *obj)
     object_property_add_str(obj, "poke", fpga_get_poke, fpga_set_poke);
     object_property_add_str(obj, "wave", fpga_get_wave, NULL);
     object_property_add_str(obj, "lcr", fpga_get_lcr, fpga_set_lcr);
+    object_property_add_str(obj, "air", fpga_get_air, fpga_set_air);
     object_property_add_uint32_ptr(obj, "chan-err", &s->chan_err,
                                    OBJ_PROP_FLAG_READWRITE);
     object_property_add_str(obj, "counters", fpga_get_counters, NULL);
