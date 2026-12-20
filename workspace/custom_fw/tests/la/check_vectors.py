@@ -236,7 +236,8 @@ def main():
         meta = {n: json.load(open(os.path.join(vec, n + '.json'))) for n in names}
         exe = os.path.join(tmp, 'dec_host')
         subprocess.run(['cc', '-std=gnu11', '-O1', '-Wall', '-I', SRC, '-o', exe,
-                        os.path.join(HERE, 'dec_host.c'), os.path.join(SRC, 'la_decode.c')], check=True)
+                        os.path.join(HERE, 'dec_host.c'), os.path.join(SRC, 'la_decode.c'), os.path.join(SRC, 'la_view.c')],
+                       check=True)
         web = json.loads(subprocess.run(['node', os.path.join(HERE, 'web_dec.js'),
                                          os.path.join(SRC, 'web_index.html'), vec],
                                         check=True, capture_output=True, text=True).stdout)

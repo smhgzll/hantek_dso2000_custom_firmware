@@ -140,6 +140,8 @@ test-la:
 	build/kingst_test
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/kvis_host tests/la/kvis_host.c src/dsomod/kvis.c
 	python3 -I tests/la/kvis_test.py build/kvis_host
+	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/la_view_test tests/la/view_test.c src/dsomod/la_view.c src/dsomod/la_decode.c
+	build/la_view_test
 
 # pdraw.c's rounded boxes against the plain per-pixel versions: the same
 # pixels for random boxes, clips and backgrounds, and the time of both

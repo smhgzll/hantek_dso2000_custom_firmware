@@ -14,6 +14,7 @@
  * CPHA), MSB first, CS low = selected.
  */
 #include "dsomod.h"
+#include "la_view.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,22 +22,33 @@
 
 #define BIT(buf, i, ch) (((buf)[i] >> (ch)) & 1)
 
-static int add(la_ann_t *out, int max, int *n, uint32_t s, uint32_t e, int row, int kind,
-               const char *fmt, unsigned v)
+static void add(la_ann_t *a, uint32_t s, uint32_t e, int row, int kind, const char *fmt, unsigned v)
 {
-    if (*n >= max) return -1;
-    la_ann_t *a = &out[(*n)++];
     a->s = s; a->e = e > s ? e : s + 1; a->row = (uint8_t)row; a->kind = (uint8_t)kind;
     a->value = (uint16_t)v;
     snprintf(a->text, sizeof a->text, fmt, v);
-    return 0;
 }
 
-static int uart(const la_dec_cfg_t *c, const uint8_t *b, uint32_t n, uint32_t rate,
-                la_ann_t *out, int max, char *err, size_t el)
+/* from sample i on: the first one of a block (la_view.h) in which one of the
+ * channels in mask changes, or i itself when it is inside a block */
+static inline uint32_t skip(const lav_sum_t *q, uint32_t i, uint32_t n, uint8_t mask)
+{
+    if (!q || !q->hi || i % LAV_BLOCK) return i;
+    uint32_t k = i / LAV_BLOCK;
+    while (k < q->nb && !(q->hi[k] & q->lo[k] & mask)) k++;
+    k *= LAV_BLOCK;
+    return k < n ? k : n;
+}
+
+/* Each decoder goes through the samples from st->i. What it knows is in *st
+ * whenever it stops, which is only between two samples, after an annotation
+ * or at the end: it can go on from there as if it had never stopped. */
+static int uart(const la_dec_cfg_t *c, const uint8_t *b, uint32_t n, uint32_t rate, la_dst_t *st,
+                const lav_sum_t *q, la_ann_t *out, int max, char *err, size_t el)
 {
     double bit = (double)rate / c->baud;
     int ch = c->uart_ch, k = 0;
+    uint8_t mask = (uint8_t)(1u << ch);
     if (bit < 3.0) {
         snprintf(err, el, "%u samples/s is too slow for %u baud (want 3 or more samples per bit)",
                  (unsigned)rate, (unsigned)c->baud);
@@ -45,9 +57,15 @@ static int uart(const la_dec_cfg_t *c, const uint8_t *b, uint32_t n, uint32_t ra
     /* in sync only after the line was idle (high) for a whole frame: a
      * capture that begins inside a byte would otherwise be read from a data
      * edge, and give wrong bytes until a pause; the same after a bad stop bit */
-    uint32_t high = 0, need = (uint32_t)(bit * 10);
-    int sync = 0;
-    for (uint32_t i = 1; i < n; i++) {
+    uint32_t high = st->high, need = (uint32_t)(bit * 10), i;
+    int sync = st->sync;
+    for (i = st->i ? st->i : 1; i < n; i++) {
+        uint32_t to = skip(q, i, n, mask);
+        if (to > i) {
+            if (BIT(b, i, ch)) high += to - i; else high = 0;
+            i = to;
+            if (i >= n) break;
+        }
         if (BIT(b, i, ch)) { high++; continue; }
         int edge = BIT(b, i - 1, ch) == 1;
         uint32_t was_high = high;
@@ -56,38 +74,44 @@ static int uart(const la_dec_cfg_t *c, const uint8_t *b, uint32_t n, uint32_t ra
         if (!sync && was_high < need) continue;
         uint32_t s = i;
         double mid = s + bit / 2;
-        if ((uint32_t)mid >= n) break;
+        if ((uint32_t)mid >= n) { i = n; break; }
         if (BIT(b, (uint32_t)mid, ch)) continue;                        /* glitch */
         double stop = s + bit * 9.5;
-        if ((uint32_t)stop >= n) break;
+        if ((uint32_t)stop >= n) { i = n; break; }
         unsigned v = 0;
         for (int j = 0; j < 8; j++) v |= (unsigned)BIT(b, (uint32_t)(s + bit * (1.5 + j)), ch) << j;
         int ok = BIT(b, (uint32_t)stop, ch);
-        if (add(out, max, &k, s, (uint32_t)(s + bit * 10), ch, ok ? LA_ANN_DATA : LA_ANN_ERROR,
-                ok ? "%02X" : "%02X!", v)) break;
+        add(&out[k++], s, (uint32_t)(s + bit * 10), ch, ok ? LA_ANN_DATA : LA_ANN_ERROR, ok ? "%02X" : "%02X!", v);
         sync = ok;
         i = (uint32_t)stop;                  /* look for the next start after the stop bit */
         high = 1;                            /* the stop bit */
+        if (k == max) { i++; break; }
     }
+    st->i = i; st->high = high; st->sync = (uint8_t)sync;
     return k;
 }
 
-static int i2c(const la_dec_cfg_t *c, const uint8_t *b, uint32_t n, la_ann_t *out, int max)
+static int i2c(const la_dec_cfg_t *c, const uint8_t *b, uint32_t n, la_dst_t *st,
+               const lav_sum_t *q, la_ann_t *out, int max)
 {
     int scl = c->scl, sda = c->sda, k = 0;
-    int state = 0;                           /* 0 idle, 1 address byte, 2 data bytes */
-    int bits = 0;
-    unsigned v = 0;
-    uint32_t bstart = 0;
-    for (uint32_t i = 1; i < n; i++) {
+    uint8_t mask = (uint8_t)(1u << scl | 1u << sda);
+    int state = st->state;                   /* 0 idle, 1 address byte, 2 data bytes */
+    int bits = st->bits;
+    unsigned v = st->v;
+    uint32_t bstart = st->bstart, i;
+    for (i = st->i ? st->i : 1; i < n && k < max; i++) {
+        i = skip(q, i, n, mask);
+        if (i >= n) break;
+        if (!((b[i] ^ b[i - 1]) & mask)) continue;
         int c0 = BIT(b, i - 1, scl), c1 = BIT(b, i, scl);
         int d0 = BIT(b, i - 1, sda), d1 = BIT(b, i, sda);
-        if (c0 && c1 && d0 != d1) {          /* SDA moves while SCL is high */
-            if (d0 && !d1) {
-                if (add(out, max, &k, i, i + 1, sda, LA_ANN_START, "S", 0)) break;
+        if (c0 && c1) {                      /* SDA moves while SCL is high */
+            if (!d1) {
+                add(&out[k++], i, i + 1, sda, LA_ANN_START, "S", 0);
                 state = 1; bits = 0; v = 0;
-            } else {
-                if (add(out, max, &k, i, i + 1, sda, LA_ANN_STOP, "P", 0)) break;
+            } else if (!d0) {
+                add(&out[k++], i, i + 1, sda, LA_ANN_STOP, "P", 0);
                 state = 0;
             }
             continue;
@@ -102,25 +126,29 @@ static int i2c(const la_dec_cfg_t *c, const uint8_t *b, uint32_t n, la_ann_t *ou
         /* 9th bit: ACK (SDA low) or NAK */
         int ack = !d1;
         if (state == 1) {
-            if (add(out, max, &k, bstart, i, sda, ack ? LA_ANN_ADDR : LA_ANN_ERROR,
-                    (v & 1) ? "@%02X R" : "@%02X W", v >> 1)) break;
-            out[k - 1].value = (uint16_t)v;
+            add(&out[k], bstart, i, sda, ack ? LA_ANN_ADDR : LA_ANN_ERROR, (v & 1) ? "@%02X R" : "@%02X W", v >> 1);
+            out[k++].value = (uint16_t)v;
             state = 2;
-        } else if (add(out, max, &k, bstart, i, sda, ack ? LA_ANN_DATA : LA_ANN_ERROR,
-                       ack ? "%02X" : "%02X!", v)) break;
+        } else add(&out[k++], bstart, i, sda, ack ? LA_ANN_DATA : LA_ANN_ERROR, ack ? "%02X" : "%02X!", v);
         bits = 0; v = 0;
     }
+    st->i = i; st->state = (uint8_t)state; st->bits = (uint8_t)bits; st->v = (uint16_t)v; st->bstart = bstart;
     return k;
 }
 
-static int spi(const la_dec_cfg_t *c, const uint8_t *b, uint32_t n, la_ann_t *out, int max)
+static int spi(const la_dec_cfg_t *c, const uint8_t *b, uint32_t n, la_dst_t *st,
+               const lav_sum_t *q, la_ann_t *out, int max)
 {
     int cpol = c->spi_mode >> 1 & 1, cpha = c->spi_mode & 1, k = 0;
     int rising = (cpol ^ cpha) == 0;         /* mode 0 and 3: data read at the rising edge */
-    int bits = 0;
-    unsigned v = 0;
-    uint32_t bstart = 0;
-    for (uint32_t i = 1; i < n; i++) {
+    uint8_t mask = (uint8_t)(1u << c->clk | (c->cs >= 0 ? 1u << c->cs : 0));
+    int bits = st->bits;
+    unsigned v = st->v;
+    uint32_t bstart = st->bstart, i;
+    for (i = st->i ? st->i : 1; i < n && k < max; i++) {
+        i = skip(q, i, n, mask);
+        if (i >= n) break;
+        if (!((b[i] ^ b[i - 1]) & mask)) continue;
         if (c->cs >= 0) {
             int s0 = BIT(b, i - 1, c->cs), s1 = BIT(b, i, c->cs);
             if (s0 != s1) { bits = 0; v = 0; }    /* selected or released: a new word */
@@ -131,23 +159,33 @@ static int spi(const la_dec_cfg_t *c, const uint8_t *b, uint32_t n, la_ann_t *ou
         if (bits == 0) bstart = i;
         v = (v << 1) | (unsigned)BIT(b, i, c->mosi);
         if (++bits == 8) {
-            if (add(out, max, &k, bstart, i, c->mosi, LA_ANN_DATA, "%02X", v)) break;
+            add(&out[k++], bstart, i, c->mosi, LA_ANN_DATA, "%02X", v);
             bits = 0; v = 0;
         }
     }
+    st->i = i; st->bits = (uint8_t)bits; st->v = (uint16_t)v; st->bstart = bstart;
     return k;
+}
+
+int la_decode_from(const la_dec_cfg_t *c, const uint8_t *buf, uint32_t n, uint32_t rate, la_dst_t *st,
+                   const lav_sum_t *q, la_ann_t *out, int max, char *err, size_t el)
+{
+    err[0] = 0;
+    if (max <= 0) return 0;
+    switch (c->proto) {
+    case LA_DEC_UART: return uart(c, buf, n, rate, st, q, out, max, err, el);
+    case LA_DEC_I2C:  return i2c(c, buf, n, st, q, out, max);
+    case LA_DEC_SPI:  return spi(c, buf, n, st, q, out, max);
+    }
+    st->i = n;
+    return 0;
 }
 
 int la_decode(const la_dec_cfg_t *c, const uint8_t *buf, uint32_t n, uint32_t rate,
               la_ann_t *out, int max, char *err, size_t el)
 {
-    err[0] = 0;
-    switch (c->proto) {
-    case LA_DEC_UART: return uart(c, buf, n, rate, out, max, err, el);
-    case LA_DEC_I2C:  return i2c(c, buf, n, out, max);
-    case LA_DEC_SPI:  return spi(c, buf, n, out, max);
-    }
-    return 0;
+    la_dst_t st = { 0 };
+    return la_decode_from(c, buf, n, rate, &st, NULL, out, max, err, el);
 }
 
 /* "uart:2:115200", "i2c:3:4", "spi:5:6:7:0" (CS "-" = none) */
@@ -276,23 +314,31 @@ int cmd_la_decode(int argc, char **argv)
     if (!buf) { printf("%s\n", err); return 1; }
     if (!rate) rate = frate;
     if (!rate) { printf("give the sample rate (-r) for a raw file\n"); free(buf); return 2; }
-    int max = 20000;
-    la_ann_t *a = calloc((size_t)max, sizeof *a);
-    int k = a ? la_decode(&c, buf, n, rate, a, max, err, sizeof err) : -1;
-    if (k < 0) { printf("%s\n", err[0] ? err : "out of memory"); free(buf); free(a); return 1; }
-    for (int i = 0; i < k; i++) {
-        const char *kind = a[i].kind == LA_ANN_ERROR ? (c.proto == LA_DEC_UART ? " (stop bit missing)" : " NAK") :
-                           c.proto == LA_DEC_I2C && a[i].kind != LA_ANN_START && a[i].kind != LA_ANN_STOP ? " ACK" : "";
-        printf("%12.6f  %s%s", (double)a[i].s / rate, a[i].text, kind);
-        if (c.proto == LA_DEC_UART && a[i].kind == LA_ANN_DATA) {
-            unsigned v = a[i].value;
-            if (v >= 32 && v < 127) printf("  '%c'", v);
-            else if (v == '\r') printf("  '\\r'");
-            else if (v == '\n') printf("  '\\n'");
+    static la_ann_t a[512];
+    la_dst_t st = { 0 };
+    lav_sum_t sum;
+    int quick = !lav_sum_make(&sum, buf, n), k;
+    unsigned long all = 0;
+    do {
+        k = la_decode_from(&c, buf, n, rate, &st, quick ? &sum : NULL, a, 512, err, sizeof err);
+        if (k < 0) { printf("%s\n", err); break; }
+        for (int i = 0; i < k; i++) {
+            const char *kind = a[i].kind == LA_ANN_ERROR ? (c.proto == LA_DEC_UART ? " (stop bit missing)" : " NAK") :
+                               c.proto == LA_DEC_I2C && a[i].kind != LA_ANN_START && a[i].kind != LA_ANN_STOP ? " ACK" : "";
+            printf("%12.6f  %s%s", (double)a[i].s / rate, a[i].text, kind);
+            if (c.proto == LA_DEC_UART && a[i].kind == LA_ANN_DATA) {
+                unsigned v = a[i].value;
+                if (v >= 32 && v < 127) printf("  '%c'", v);
+                else if (v == '\r') printf("  '\\r'");
+                else if (v == '\n') printf("  '\\n'");
+            }
+            printf("\n");
         }
-        printf("\n");
-    }
-    printf("%d %s\n", k, k == 1 ? "item" : "items");
-    free(buf); free(a);
+        all += (unsigned long)k;
+    } while (k && st.i < n);
+    if (quick) lav_sum_free(&sum);
+    free(buf);
+    if (k < 0) return 1;
+    printf("%lu %s\n", all, all == 1 ? "item" : "items");
     return 0;
 }

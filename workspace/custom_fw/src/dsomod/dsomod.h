@@ -70,7 +70,9 @@ enum { K_NONE, K_UP, K_DOWN, K_LEFT, K_RIGHT, K_OK, K_BACK, K_OTHER };
 /* panel[i]: fds[i] is the scope's front panel ("afg3050_kbd"), which has its
  * own key map (PANEL_*); last_panel: the last input_raw() event came from it */
 typedef struct { int fds[16]; int panel[16]; int n; int map[7][8]; int nmap[7];
-                 int pmap[7][8]; int npmap[7]; int last_panel; } input_t;
+                 int pmap[7][8]; int npmap[7]; int last_panel;
+                 int rep_lo, rep_hi;             /* panel keys that repeat while they are held (0: none) */
+                 int held; long long held_ms; } input_t;
 #define PANEL_NAME       "afg3050_kbd"
 #define PANEL_KNOB_FIRST 37     /* encoder detents: EV_KEY 37..52, value 0 only */
 #define PANEL_KNOB_LAST  52
@@ -328,15 +330,20 @@ typedef void (*la_tell_t)(void *ctx, const char *what, int percent);
 int  la_kingst_import(la_tell_t tell, void *ctx, char *msg, size_t n);
 int  la_parse_trigger(const char *s, la_trig_t *t);
 void la_trigger_text(const la_trig_t *t, char *out, size_t n);
-/* 0 ok, 1 no trigger in time, -1 error (err); progress returns non-zero to cancel */
+/* 0 ok, 1 no trigger in time, -1 error (err; res->stopped: res->n samples came
+ * before it). progress returns 0 to go on, LA_ENOUGH to end with the samples
+ * that are there (before the trigger: to cancel), anything else to cancel */
+#define LA_ENOUGH 2
 int  la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
                 int (*progress)(void *ctx, int phase, uint64_t got), void *ctx,
                 char *err, size_t el);
 int  la_save(const char *path, const uint8_t *buf, const la_res_t *r, uint32_t rate,
              char *err, size_t el);       /* .sr .vcd .csv, else raw */
+extern int (*la_save_tell)(int percent);  /* called while a .sr file is written, non-zero stops; NULL: none */
 int  la_usb_name(char *path, size_t n);  /* next /mnt/udisk/dsomod_la_NNN.sr */
 void la_activity(const uint8_t *buf, uint32_t n, uint32_t edges[8]);
 int  la_max_samples(void);
+uint32_t la_room(uint32_t held);         /* samples that fit when phoenix does not run and held bytes are given back */
 int  la_lock(void);                      /* fd, -1: the analyzer is in use */
 int  la_busy(void);                      /* another process holds it */
 void la_unlock(void);                    /* free it before exit (the web, after a capture) */
@@ -366,7 +373,19 @@ typedef struct {
     uint8_t row, kind;                   /* row: the channel it is drawn on */
     char text[10];
 } la_ann_t;
-/* number of annotations, or -1 (err: e.g. too few samples per bit) */
+/* where a decoder stands: all 0 before the first sample */
+typedef struct {
+    uint32_t i;                          /* the next sample; the capture's length: done */
+    uint32_t high, bstart;
+    uint16_t v;
+    uint8_t state, bits, sync;
+} la_dst_t;
+struct lav_sum;                          /* la_view.h: where nothing changes is skipped; NULL: every sample */
+/* goes on from *st and leaves it where it stopped: at the end, or after max
+ * annotations. Their number, or -1 (err) */
+int  la_decode_from(const la_dec_cfg_t *c, const uint8_t *buf, uint32_t n, uint32_t rate, la_dst_t *st,
+                    const struct lav_sum *q, la_ann_t *out, int max, char *err, size_t el);
+/* from the first sample: number of annotations, or -1 (err: e.g. too few samples per bit) */
 int  la_decode(const la_dec_cfg_t *c, const uint8_t *buf, uint32_t n, uint32_t rate,
                la_ann_t *out, int max, char *err, size_t el);
 int  la_parse_decoder(const char *s, la_dec_cfg_t *c);   /* "uart:2:115200" ... */

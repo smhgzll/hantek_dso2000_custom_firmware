@@ -12,6 +12,9 @@
   RBW is 15.3 kHz at a span of 20 MHz, 127 Hz at 10 kHz and 24 Hz at 500 Hz; it was 125 kHz in all three
   ([docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md#zoom-a-narrower-span-shows-more)).
 * **Spectrum menu: Auto, Harmonics, Zoom.** Auto puts the signal in the middle, pressed again it shows the signal with its harmonics.
+* **Logic Analyzer: the buffer up to the scope's free memory, and keys to go through it** (asked for by a follower). Buffer: 10k to 20M samples or max, about 30M in the emulator. F1 and F2 move back and
+  forward (held: they go on), F3 and F4 jump to where something changes, F5 goes to the trigger, F6 gives the traces the whole width. A bar under the traces shows the whole capture. Pushing T/DIV shows all of it and goes
+  back. RUN/STOP ends a running capture and keeps it ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#the-screen)).
 * `dsomod meter sweep`, `dsomod meter part`, `dsomod meter do save|again|zoom-in|zoom-out` on the console.
 
 ### Changed
@@ -19,6 +22,8 @@
 * **The spectrum follows the signal and not its 2nd harmonic**, also when a harmonic is higher than the signal, and when the sampling has folded harmonics to a place below the signal.
 * **Harmonics are counted in order from H1**, each with frequency and level over its peak, or in a list where there is no room. Harmonics that the sampling has folded down have their number in brackets.
 * **MEASURE** in the meters now goes round all four: LCR Meter, Impedance, Part Tester, Voltmeter.
+* **Logic Analyzer:** no limit of 20,000 decoded bytes any more, also in `dsomod la decode`. A new capture keeps the zoom and the place. Remaining time while it captures, a percentage while it saves. When the analyzer stops because
+  the scope reads too slowly, what came before is shown.
 * The LCR meter says so when CH2 carries more than the generator's sine (a diode, or another signal).
 
 ### Fixed
@@ -31,6 +36,7 @@
 
 * On a PC: the 23 test groups. `make test-meter` has 510 checks of the arithmetic, 4291 of the part tester, and 53 screens in each of the ten themes.
   `make test-spectrum` looks for the fundamental of square waves, sawtooths and pulses with folded harmonics at seven sample rates: 327 of 327 found.
+* Logic Analyzer, in the emulator: [the list in LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#results-long-captures-2026-12-20). One owner of a real Kingst LA1010 reported a triggered capture at 4 MHz with I2C decoded, with 0.12.6.
 * In the emulator (2026-12-19 and 20): [the list in METER.md](docs/METER.md#how-it-was-tested). With 1X and with 10X probes, and with Display → Refresh on Stock and 4M points too. All settings of the scope equal before and after.
 * The package over the published 0.13.0 in the emulator: the user's settings and calibration files are the same to the byte. After it every item of dsomod in the scope's menus was pressed.
 * **Not on a real scope yet.**

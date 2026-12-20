@@ -10,23 +10,37 @@
  * bytes on their channel.
  *   V0 knob      select a setting        H-POS knob   change it
  *   V0 push      Capture / Save / Exit   MENU         exit (cancels a capture)
- *   T/DIV knob   zoom                    LEVEL knob   move the view
+ *   T/DIV knob   zoom, push: all of it   LEVEL knob   move the view
+ *   F1, F2       back, forward (hold: goes on)
+ *   F3, F4       to the last, the next change that is not in view
+ *   F5           the trigger             F6 (MODE)    the traces alone
  *   RUN/STOP, SINGLE                     capture
  * Settings: /etc/dsomod/la.conf.
  */
 #include "dsomod.h"
 #include "ui.h"
+#include "la_view.h"
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <math.h>
 #include <unistd.h>
+#include <linux/input-event-codes.h>
 
-#define MAX_ANN   20000
+#define MAX_ANN   3000            /* decoded items drawn at a time; more are a band */
 
 /* front panel codes (emu/suniv/README.md) */
+#define PK_F1       2
+#define PK_F2       3
+#define PK_F3       4
+#define PK_F4       5
+#define PK_F5       6
+#define PK_F6       7
+#define PK_LEVEL    32
+#define PK_TBASE    36
 #define PK_SINGLE   20
 #define PK_RUN      21
 #define PK_LEVEL_UP 43
@@ -34,8 +48,9 @@
 #define PK_TBASE_UP 51          /* clockwise: finer time base = zoom in */
 #define PK_TBASE_DN 52
 
-static const uint32_t samp_opts[] = { 10000, 50000, 100000, 200000, 500000, 1000000,
-                                      2000000, 5000000, 10000000, 20000000 };
+/* the buffer; 0: as much as there is room for */
+static const uint32_t samp_opts[] = { 10000, 20000, 50000, 100000, 200000, 500000, 1000000,
+                                      2000000, 5000000, 10000000, 20000000, 0 };
 #define NSAMP ((int)(sizeof samp_opts / sizeof samp_opts[0]))
 static const uint32_t baud_opts[] = { 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200,
                                       230400, 460800, 921600, 1000000 };
@@ -56,13 +71,21 @@ typedef struct {
     uint8_t *buf;
     la_res_t res;
     uint32_t rate;
-    la_ann_t *ann;
-    int nann;
+    lav_sum_t sum;                     /* the capture in short, and its decoded items (la_view.h) */
+    lav_dec_t items;
+    la_ann_t *ann;                     /* the items in view, read for samples ann_a .. ann_e */
+    int nann, ann_more;
+    uint32_t ann_a, ann_e;
     double zoom, pos;                  /* window: n / zoom samples from sample pos */
+    double seen_n, seen_trig;          /* the last good capture's length and trigger, also when it is gone */
+    double was_zoom, was_pos;          /* before all of it was shown (T/DIV push) */
+    int wide;                          /* 1: no settings, the traces have the whole width */
     char status[160];
     uint32_t status_col;
     char dev[96];
     double last_scan;
+    int busy;
+    uint32_t want;                     /* the capture that runs: so many samples */
 } las_t;
 
 static volatile sig_atomic_t g_stop;
@@ -107,8 +130,8 @@ static void fmt_rate(uint32_t r, char *out, size_t n)
 
 static void fmt_count(uint32_t v, char *out, size_t n)
 {
-    if (v >= 1000000 && v % 1000000 == 0) snprintf(out, n, "%uM", (unsigned)(v / 1000000));
-    else if (v >= 1000 && v % 1000 == 0) snprintf(out, n, "%uk", (unsigned)(v / 1000));
+    if (v >= 1000000) snprintf(out, n, "%.3gM", v / 1e6);
+    else if (v >= 100000 || (v >= 1000 && v % 1000 == 0)) snprintf(out, n, "%uk", (unsigned)(v / 1000));
     else snprintf(out, n, "%u", (unsigned)v);
 }
 
@@ -120,6 +143,14 @@ static void set_status(las_t *L, uint32_t col, const char *fmt, ...)
     vsnprintf(L->status, sizeof L->status, fmt, ap);
     va_end(ap);
     L->status_col = col;
+}
+
+/* the buffer in samples as it is set now: never more than there is room for */
+static uint32_t buffer_len(const las_t *L)
+{
+    uint32_t want = samp_opts[L->samp_i], room = la_room(L->buf ? L->res.n : 0);
+    if (want && want <= room) return want;
+    return room > 200000 ? room / 100000 * 100000 : room / 1000 * 1000;
 }
 
 /* ------------------------------------------------------------- settings */
@@ -135,7 +166,7 @@ static void load_conf(las_t *L)
     conf_t c = {0};
     conf_load(&c, LA_CONF);
     L->rate_i = find_u32(la_rates, la_nrates, conf_int(&c, "RATE", 1000000), 7);
-    L->samp_i = find_u32(samp_opts, NSAMP, conf_int(&c, "SAMPLES", 100000), 2);
+    L->samp_i = find_u32(samp_opts, NSAMP, conf_int(&c, "SAMPLES", 100000), 3);
     L->trig_i = (int)conf_int(&c, "TRIGGER", 0);
     if (L->trig_i < 0 || L->trig_i > 16) L->trig_i = 0;
     L->pre = (int)conf_int(&c, "PRE", 10);
@@ -198,10 +229,11 @@ static void item_text(las_t *L, int id, const char **label, char *v, size_t vn)
     case I_RATE: *label = "Rate"; fmt_rate(la_rates[L->rate_i], v, vn); break;
     case I_SAMP: {
         char c[16], t[16];
-        *label = "Samples";
-        fmt_count(samp_opts[L->samp_i], c, sizeof c);
-        fmt_time((double)samp_opts[L->samp_i] / la_rates[L->rate_i], t, sizeof t);
-        snprintf(v, vn, "%s, %s", c, t);
+        uint32_t len = L->busy ? L->want : buffer_len(L);
+        *label = "Buffer";
+        fmt_count(len, c, sizeof c);
+        fmt_time((double)len / la_rates[L->rate_i], t, sizeof t);
+        snprintf(v, vn, "%s%s, %s", samp_opts[L->samp_i] == len ? "" : "max ", c, t);
         break;
     }
     case I_TRIG:
@@ -231,11 +263,16 @@ static void item_text(las_t *L, int id, const char **label, char *v, size_t vn)
     }
     case I_RUN:  *label = "Capture"; snprintf(v, vn, "%s", L->dev[0] ? "" : "no analyzer"); break;
     case I_SAVE: *label = "Save to USB"; snprintf(v, vn, "%s", L->buf ? ".sr" : ""); break;
-    case I_ZOOM: *label = "Zoom"; snprintf(v, vn, "x%g", L->zoom); break;
+    case I_ZOOM:
+        *label = "Zoom";
+        if (!L->buf) snprintf(v, vn, "-");
+        else if (L->zoom < 9.95) snprintf(v, vn, "x%.2g", L->zoom);
+        else snprintf(v, vn, "x%.0f", L->zoom);
+        break;
     case I_POS: {
         *label = "Position";
-        uint32_t n = L->buf ? L->res.n : 1;
-        snprintf(v, vn, "%d%%", (int)(100.0 * L->pos / n + 0.5));
+        if (L->buf) snprintf(v, vn, "%d%%", (int)(100.0 * L->pos / L->res.n + 0.5));
+        else snprintf(v, vn, "-");
         break;
     }
     case I_EXIT: *label = "Exit"; snprintf(v, vn, "to the scope"); break;
@@ -244,18 +281,51 @@ static void item_text(las_t *L, int id, const char **label, char *v, size_t vn)
 
 static int wrap(int v, int d, int n) { return ((v + d) % n + n) % n; }
 
+static void draw(las_t *L);
+
+/* la_view.c's, between two pieces of a capture: MENU ends it */
+static int decode_tell(void *ctx, uint32_t at)
+{
+    static double last;
+    las_t *L = ctx;
+    double t = now_s();
+    if (t - last < 0.7) return 0;
+    last = t;
+    char was[sizeof L->status];
+    uint32_t col = L->status_col;
+    memcpy(was, L->status, sizeof was);
+    set_status(L, C_WARN, "Decoding: %d %%. MENU: stop", (int)(100.0 * at / L->res.n));
+    draw(L);
+    int stop = input_wait(&L->u.in, 0, NULL) == K_BACK || g_stop;
+    memcpy(L->status, was, sizeof was);
+    L->status_col = col;
+    return stop;
+}
+
 static void redecode(las_t *L)
 {
+    L->items.n = L->items.total = 0;
     L->nann = 0;
+    L->ann_a = 1; L->ann_e = 0;
     L->dec.baud = baud_opts[L->baud_i];
     if (!L->buf || L->dec.proto == LA_DEC_OFF) return;
+    char err[160];
+    int r = lav_decode(&L->items, &L->dec, L->buf, L->res.n, L->rate, &L->sum, decode_tell, L, err, sizeof err);
+    L->ann_a = 1; L->ann_e = 0;                  /* (decode_tell() drew with what there was) */
+    if (r < 0) set_status(L, C_WARN, "%s", err);
+    else if (r) set_status(L, C_WARN, "%s", "Not all of it is decoded");
+}
+
+/* the decoded items in the window */
+static void read_items(las_t *L, uint32_t a, uint32_t e)
+{
+    if (a == L->ann_a && e == L->ann_e) return;
+    L->nann = L->ann_more = 0;
+    if (!L->items.total) return;
     if (!L->ann) L->ann = calloc(MAX_ANN, sizeof *L->ann);
     if (!L->ann) return;
-    char err[160];
-    int k = la_decode(&L->dec, L->buf, L->res.n, L->rate, L->ann, MAX_ANN, err, sizeof err);
-    if (k < 0) set_status(L, C_WARN, "%s", err);
-    else if (k >= MAX_ANN) set_status(L, C_WARN, "%s", "Only the first 20000 decoded items are shown");
-    L->nann = k < 0 ? 0 : k;
+    L->nann = lav_items(&L->items, &L->dec, L->buf, L->res.n, L->rate, &L->sum, a, e, L->ann, MAX_ANN, &L->ann_more);
+    L->ann_a = a; L->ann_e = e;
 }
 
 static void clamp_view(las_t *L)
@@ -277,15 +347,73 @@ static void zoom_by(las_t *L, double f)
     clamp_view(L);
 }
 
+/* ------------------------------------------------- along the capture */
+static int nothing_to_move(las_t *L)
+{
+    if (!L->buf) { set_status(L, C_WARN, "%s", "No capture yet: RUN/STOP starts one"); return 1; }
+    if (L->zoom <= 1) { set_status(L, C_WARN, "%s", "All of the capture is in view: turn T/DIV to zoom in"); return 1; }
+    set_status(L, C_DIM, "%s", "");
+    return 0;
+}
+
+/* by a part of the window */
+static void move_by(las_t *L, double part)
+{
+    if (nothing_to_move(L)) return;
+    double was = L->pos;
+    L->pos += part * L->res.n / L->zoom;
+    clamp_view(L);
+    if (L->pos == was) set_status(L, C_DIM, "%s", part > 0 ? "This is the end of the capture" : "This is the start of the capture");
+}
+
+/* sample at, seen at this part of the window */
+static void look_at(las_t *L, double at, double part)
+{
+    L->pos = at - part * L->res.n / L->zoom;
+    clamp_view(L);
+}
+
+/* The next change that is not in view yet, or the last one before the window:
+ * quiet stretches are jumped over. With a decoder its own channels count. */
+static void jump(las_t *L, int dir)
+{
+    if (nothing_to_move(L)) return;
+    double w = L->res.n / L->zoom, e = L->pos + w;
+    uint8_t mask = lav_dec_mask(&L->dec);
+    if (!mask) mask = 0xff;
+    long at = dir > 0 ? (e >= L->res.n ? -1 : lav_next(&L->sum, L->buf, L->res.n, (uint32_t)e, mask))
+                      : lav_prev(&L->sum, L->buf, L->res.n, (uint32_t)L->pos, mask);
+    if (at < 0) {
+        set_status(L, C_DIM, "Nothing changes %s%s", dir > 0 ? "after this" : "before this", mask == 0xff ? "" : " on the decoder's channels");
+        return;
+    }
+    look_at(L, at, dir > 0 ? 0.1 : 0.9);
+}
+
+static void to_trigger(las_t *L)
+{
+    if (nothing_to_move(L)) return;
+    if (L->res.triggered) look_at(L, L->res.trig, 0.5);
+    else look_at(L, 0, 0);
+}
+
+/* all of it, and back */
+static void all_or_back(las_t *L)
+{
+    double z = L->zoom, p = L->pos;
+    if (z > 1) { L->zoom = 1; L->pos = 0; L->was_zoom = z; L->was_pos = p; }
+    else if (L->was_zoom > 1) { L->zoom = L->was_zoom; L->pos = L->was_pos; clamp_view(L); }
+    set_status(L, C_DIM, "%s", "");
+}
+
 static void adjust(las_t *L, int id, int d)
 {
     int dec_changed = 0;
     switch (id) {
     case I_RATE: L->rate_i = wrap(L->rate_i, d, la_nrates); break;
     case I_SAMP: {
-        int i = wrap(L->samp_i, d, NSAMP);
-        if (samp_opts[i] > (uint32_t)la_max_samples()) i = d > 0 ? 0 : L->samp_i;
-        L->samp_i = i;
+        uint32_t room = la_room(L->buf ? L->res.n : 0);
+        do L->samp_i = wrap(L->samp_i, d, NSAMP); while (samp_opts[L->samp_i] > room);
         break;
     }
     case I_TRIG: L->trig_i = wrap(L->trig_i, d, 17); break;
@@ -307,12 +435,7 @@ static void adjust(las_t *L, int id, int d)
         break;
     }
     case I_ZOOM: zoom_by(L, d > 0 ? 2.0 : 0.5); break;
-    case I_POS: {
-        double n = L->buf ? L->res.n : 1;
-        L->pos += d * n / L->zoom / 10;
-        clamp_view(L);
-        break;
-    }
+    case I_POS: move_by(L, d / 10.0); break;
     }
     if (dec_changed) {
         set_status(L, C_DIM, "%s", "");
@@ -324,12 +447,67 @@ static void adjust(las_t *L, int id, int d)
 
 #define PANEL_W 250
 #define ROW_H   20
+#define KEYS_W  72                      /* what F1 .. F5 do, beside the keys */
+#define LINE_H  16                      /* the bar with the whole capture */
+
+static void chevron(fb_t *f, int x, int y, int dir, uint32_t c)
+{
+    int xy[] = { (x - 4 * dir) * 16, (y - 8) * 16, (x + 4 * dir) * 16, y * 16, (x - 4 * dir) * 16, (y + 8) * 16 };
+    fb_poly(f, xy, 3, 44, c, 256);
+}
+
+static void draw_keys(las_t *L)
+{
+    static const int mid[5] = { 82, 158, 241, 324, 407 };      /* the keys beside the LCD */
+    const char *const name[5] = { "Back", "Forward", "Previous", "Next", L->buf && !L->res.triggered ? "Start" : "Trigger" };
+    const uitheme_t *t = ui_theme();
+    fb_t *f = &L->u.fb;
+    int x = f->w - KEYS_W - 4, live = L->buf && L->zoom > 1;
+    uint32_t bg = ui_mix(t->c[TC_PANEL_HI], t->c[TC_PANEL], 100);
+    uint32_t c = ui_readable(live ? t->c[TC_TEXT] : t->c[TC_TEXT_DIM], bg), ic = live ? ui_readable(t->c[TC_ACCENT], bg) : c;
+    for (int i = 0; i < 5; i++) {
+        int y = mid[i] - 27, cx = x + KEYS_W / 2, iy = y + 19;
+        fb_rrect(f, x, y, KEYS_W, 54, t->radius > 10 ? 10 : t->radius, t->c[TC_PANEL_HI], t->c[TC_PANEL], 256);
+        fb_rrect_line(f, x, y, KEYS_W, 54, t->radius > 10 ? 10 : t->radius, t->c[TC_GRID], 256);
+        if (i < 2) chevron(f, cx, iy, i ? 1 : -1, ic);
+        else if (i < 4) { chevron(f, cx, iy, i == 3 ? 1 : -1, ic); fb_fill(f, cx + (i == 3 ? 8 : -10), iy - 9, 3, 18, ic); }
+        else fb_atext(f, DFACE_UI18, cx - fb_atext_w(DFACE_UI18, L->buf && !L->res.triggered ? "0" : "T") / 2, iy + 6, L->buf && !L->res.triggered ? "0" : "T", ic);
+        fb_atext(f, DFACE_UI14, cx - fb_atext_w(DFACE_UI14, name[i]) / 2, y + 45, name[i], c);
+    }
+}
+
+/* the whole capture: where something happens, the trigger, and which part of
+ * it is in view */
+static void draw_line(las_t *L, int x, int y, int w)
+{
+    const uitheme_t *t = ui_theme();
+    fb_t *f = &L->u.fb;
+    double n = L->res.n;
+    uint8_t mask = lav_dec_mask(&L->dec);
+    if (!mask) mask = 0xff;
+    fb_fill(f, x, y, w, LINE_H, t->c[TC_PANEL]);
+    int a = (int)(L->pos / n * w), b = (int)((L->pos + n / L->zoom) / n * w + 0.999);
+    if (b - a < 3) { a = a > w - 3 ? w - 3 : a; b = a + 3; }
+    if (L->zoom > 1) fb_fill(f, x + a, y, b - a, LINE_H, ui_mix(t->c[TC_PANEL], t->c[TC_ACCENT], 110));
+    for (int i = 0; i < w; i++) {
+        uint32_t s = (uint32_t)(n * i / w), e = (uint32_t)(n * (i + 1) / w);
+        uint8_t hi, lo;
+        if (s) s--;                                  /* (an edge between two columns) */
+        if (e > L->res.n) e = L->res.n;
+        if (e <= s + 1) e = s + 2 > L->res.n ? L->res.n : s + 2;
+        lav_levels(&L->sum, L->buf, s, e, &hi, &lo);
+        int on = hi & lo & mask, in = i >= a && i < b && L->zoom > 1;
+        fb_fill(f, x + i, on ? y + 4 : y + LINE_H / 2, 1, on ? LINE_H - 8 : 1, in ? t->c[TC_TEXT] : t->c[TC_TEXT_DIM]);
+    }
+    if (L->res.triggered) fb_fill(f, x + (int)(L->res.trig / n * (w - 1)), y, 2, LINE_H, C_WARN);
+    if (L->zoom > 1) fb_rect(f, x + a, y, b - a, LINE_H, t->c[TC_ACCENT]);
+}
 
 static void draw_traces(las_t *L, int x0, int y0, int x1, int y1)
 {
     fb_t *f = &L->u.fb;
     int lx = x0, wx = x0 + 30, pw = x1 - wx;
-    int th = y1 - y0 - FONT_H - 6, rh = th / 8;
+    int th = y1 - y0 - FONT_H - 6 - LINE_H - 4, rh = th / 8;
     for (int c = 0; c < 8; c++) {
         int ry = y0 + c * rh;
         fb_fill(f, wx, ry + rh - 1, pw, 1, 0x1c242e);
@@ -337,28 +515,42 @@ static void draw_traces(las_t *L, int x0, int y0, int x1, int y1)
         fb_text(f, lx, ry + (rh - FONT_H) / 2, lab, ch_col[c], 1);
     }
     if (!L->buf) {
-        fb_text(f, wx + 10, y0 + th / 2 - FONT_H, "No capture yet: choose Capture", C_DIM, 1);
+        fb_text(f, wx + 10, y0 + th / 2 - FONT_H, L->busy ? "" : "No capture yet: RUN/STOP starts one", C_DIM, 1);
         return;
     }
     clamp_view(L);
     double n = L->res.n, w = n / L->zoom, s0 = L->pos;
-    for (int c = 0; c < 8; c++) {
-        int ry = y0 + c * rh, hi = ry + 4, lo = ry + rh * 55 / 100, prev = -1;
-        for (int x = 0; x < pw; x++) {
-            uint32_t a = (uint32_t)(s0 + w * x / pw), b = (uint32_t)(s0 + w * (x + 1) / pw);
-            if (b <= a) b = a + 1;
-            if (b > L->res.n) b = L->res.n;
-            if (a >= L->res.n) break;
-            uint8_t o = 0, an = 0xff;
-            for (uint32_t i = a; i < b; i++) { o |= L->buf[i]; an &= L->buf[i]; }
-            int lv = (an >> c & 1) ? 1 : (o >> c & 1) ? 2 : 0;    /* 2: both in this column */
-            if (lv == 2 || (prev >= 0 && prev != lv)) fb_fill(f, wx + x, hi, 1, lo - hi + 1, ch_col[c]);
+    int prev[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+    for (int x = 0; x < pw; x++) {
+        uint32_t a = (uint32_t)(s0 + w * x / pw), b = (uint32_t)(s0 + w * (x + 1) / pw);
+        if (b <= a) b = a + 1;
+        if (b > L->res.n) b = L->res.n;
+        if (a >= L->res.n) break;
+        uint8_t one, zero;
+        lav_levels(&L->sum, L->buf, a, b, &one, &zero);
+        for (int c = 0; c < 8; c++) {
+            int ry = y0 + c * rh, hi = ry + 4, lo = ry + rh * 55 / 100;
+            int lv = !(zero >> c & 1) ? 1 : (one >> c & 1) ? 2 : 0;    /* 2: both in this column */
+            if (lv == 2 || (prev[c] >= 0 && prev[c] != lv)) fb_fill(f, wx + x, hi, 1, lo - hi + 1, ch_col[c]);
             else fb_fill(f, wx + x, lv ? hi : lo, 1, 1, ch_col[c]);
-            prev = lv;
+            prev[c] = lv;
         }
     }
+    read_items(L, (uint32_t)s0, (uint32_t)(s0 + w));
+    if (L->ann_more) {                           /* too many to read: where they are */
+        int row = L->nann ? L->ann[0].row : 0, by = y0 + row * rh + rh * 60 / 100, bh = rh * 40 / 100 - 2;
+        for (uint32_t k = 0; k < L->items.n; k++) {
+            const lav_cp_t *q = &L->items.cp[k];
+            if (q->e < s0 || q->s > s0 + w) continue;
+            int xa = q->s < s0 ? 0 : (int)((q->s - s0) * pw / w), xb = q->e > s0 + w ? pw - 1 : (int)((q->e - s0) * pw / w);
+            if (xb > pw - 1) xb = pw - 1;
+            fb_fill(f, wx + xa, by, xb - xa + 1, bh, 0x1e6b4b);
+        }
+        const char *m = "zoom in to read";
+        fb_text(f, wx + (pw - (int)strlen(m) * FONT_W) / 2, by + (bh - FONT_H) / 2, m, C_SEL_FG, 1);
+    }
     /* decoded bytes on their channel; START/STOP markers on top */
-    for (int pass = 0; pass < 2; pass++)
+    for (int pass = 0; pass < 2 && !L->ann_more; pass++)
     for (int i = 0; i < L->nann; i++) {
         la_ann_t *a = &L->ann[i];
         int mark = a->kind == LA_ANN_START || a->kind == LA_ANN_STOP;
@@ -387,14 +579,27 @@ static void draw_traces(las_t *L, int x0, int y0, int x1, int y1)
         int xt = (int)((L->res.trig - s0) * pw / w);
         for (int y = y0; y < y0 + th; y += 6) fb_fill(f, wx + xt, y, 1, 3, C_WARN);
     }
-    fmt_tpos((s0 - tz) / L->rate, w / L->rate / 10, t0, sizeof t0);
-    fmt_tpos((s0 + w - tz) / L->rate, w / L->rate / 10, t1, sizeof t1);
+    fmt_tpos((s0 - tz) / L->rate, w / L->rate / 100, t0, sizeof t0);
+    fmt_tpos((s0 + w - tz) / L->rate, w / L->rate / 100, t1, sizeof t1);
     fmt_time(w / L->rate, tw, sizeof tw);
     int ty = y0 + th + 4;
     fb_text(f, wx, ty, t0, C_DIM, 1);
     fb_text(f, x1 - (int)strlen(t1) * FONT_W, ty, t1, C_DIM, 1);
     snprintf(line, sizeof line, "%s shown%s", tw, L->res.triggered ? ", T = trigger" : "");
     fb_text(f, wx + (pw - (int)strlen(line) * FONT_W) / 2, ty, line, C_TEXT, 1);
+    draw_line(L, wx, ty + FONT_H + 4, pw);
+}
+
+/* "20M at 4 MHz, 5 s" and "322546 decoded" ("" without a decoder) */
+static void what_captured(const las_t *L, char a[64], char b[64])
+{
+    char r[16], c[16], t[16];
+    fmt_rate(L->rate, r, sizeof r);
+    fmt_count(L->res.n, c, sizeof c);
+    fmt_time((double)L->res.n / L->rate, t, sizeof t);
+    snprintf(a, 64, "%s at %s, %s", c, r, t);
+    b[0] = 0;
+    if (L->dec.proto != LA_DEC_OFF) snprintf(b, 64, "%u decoded", (unsigned)L->items.total);
 }
 
 static void draw(las_t *L)
@@ -402,9 +607,27 @@ static void draw(las_t *L)
     ui_t *u = &L->u;
     fb_t *f = &u->fb;
     ui_frame(u, "Logic Analyzer", ui_has_panel(u)
-             ? "V0: select  H-POS: change  V0 push: OK  T/DIV: zoom  LEVEL: move  RUN: capture  MENU: exit"
-             : "UP/DOWN: select  LEFT/RIGHT: change  OK: run  BACK: exit");
-    int y0 = ui_body_y(u) - 8, y1 = f->h - FONT_H - 16;
+             ? L->wide ? "V0, H-POS, LEVEL: move   T/DIV: zoom, push: all   RUN: capture   F6: settings   MENU: exit"
+                       : "V0: select  H-POS: change  V0 push: OK  T/DIV: zoom  LEVEL: move  RUN: capture  F6: wide  MENU: exit"
+             : "UP/DOWN: select  LEFT/RIGHT: change  OK: run  PgUp/PgDn: move  BACK: exit");
+    int y0 = ui_body_y(u) - 8, y1 = f->h - FONT_H - 16, xr = f->w - KEYS_W - 12;
+    draw_keys(L);
+    if (L->wide) {                               /* the status goes into the title bar */
+        char one[100], info[2][64], cap[140];
+        const char *s = L->status[0] ? L->status : L->dev[0] ? L->dev : "No logic analyzer on the front USB port";
+        if (L->buf && !L->status[0]) {
+            what_captured(L, info[0], info[1]);
+            snprintf(cap, sizeof cap, "%s%s%s", info[0], info[1][0] ? ", " : "", info[1]);
+            s = cap;
+        }
+        int face = fb_atext_w(DFACE_UI15, s) > 420 ? DFACE_UI12 : DFACE_UI15;
+        snprintf(one, sizeof one, "%.99s", s);
+        while (strlen(one) > 4 && fb_atext_w(face, one) > 420) one[strlen(one) - 1] = 0;
+        fb_atext(f, face, 246, 29, one, ui_readable(L->status[0] && L->status_col ? L->status_col : C_DIM, ui_theme()->c[TC_SCREEN]));
+        draw_traces(L, 8, y0, xr, y1);
+        fb_flush(f);
+        return;
+    }
     fb_fill(f, 0, y0 - 4, PANEL_W, y1 - y0 + 4, C_PANEL);
     int id[16], n = items(L, id);
     int y = y0;
@@ -439,13 +662,11 @@ static void draw(las_t *L)
         }
     }
     if (L->buf) {
-        char info[64], r[16], c[16];
-        fmt_rate(L->rate, r, sizeof r);
-        fmt_count(L->res.n, c, sizeof c);
-        snprintf(info, sizeof info, "%s at %s, %d decoded", c, r, L->nann);
-        if (y < y1 - FONT_H) fb_text(f, 8, y, info, C_DIM, 1);
+        char info[2][64];
+        what_captured(L, info[0], info[1]);
+        for (int i = 0; i < 2 && y < y1 - FONT_H; i++, y += FONT_H + 2) fb_text(f, 8, y, info[i], C_DIM, 1);
     }
-    draw_traces(L, PANEL_W + 10, y0, f->w - 8, y1);
+    draw_traces(L, PANEL_W + 10, y0, xr, y1);
     fb_flush(f);
 }
 
@@ -464,14 +685,20 @@ static int progress(void *ctx, int phase, uint64_t got)
 {
     las_t *L = ctx;
     char m[96];
+    double rate = la_rates[L->rate_i], pre = L->trig_i ? (double)L->want * L->pre / 100 : 0;
     if (phase == LA_PH_FIRMWARE) snprintf(m, sizeof m, "Loading the analyzer's firmware...");
-    else if (phase == LA_PH_WAIT) snprintf(m, sizeof m, "Waiting for the trigger, %llu samples seen. MENU: cancel",
-                                          (unsigned long long)got);
-    else snprintf(m, sizeof m, "Capturing: %llu of %u samples. MENU: cancel",
-                  (unsigned long long)got, (unsigned)samp_opts[L->samp_i]);
+    else if (phase == LA_PH_WAIT && (double)got < pre)           /* a trigger does not count before they are there */
+        snprintf(m, sizeof m, "Samples before the trigger: %d %%, %.0f s left. MENU: cancel",
+                 (int)(100.0 * (double)got / pre), ceil((pre - (double)got) / rate));
+    else if (phase == LA_PH_WAIT) snprintf(m, sizeof m, "Waiting for the trigger, %.1f s so far. MENU: cancel",
+                                          ((double)got - pre) / rate);
+    else snprintf(m, sizeof m, "Capturing: %d %%, %.0f s left. RUN/STOP: that is enough, MENU: cancel",
+                  (int)(100.0 * (double)got / L->want), ceil((L->want - (double)got) / rate));
     set_status(L, C_WARN, "%s", m);
     draw(L);
-    return input_wait(&L->u.in, 0, NULL) == K_BACK || g_stop;
+    int raw = 0, k = input_wait(&L->u.in, 0, &raw);
+    if (k == K_OTHER && (raw == PK_RUN || raw == PK_SINGLE) && ui_has_panel(&L->u)) return LA_ENOUGH;
+    return k == K_BACK || g_stop;
 }
 
 /* la_kingst_import's: a KingstVIS download takes a while */
@@ -504,10 +731,20 @@ static void kingst_stick(las_t *L)
     said = need;
 }
 
+static void forget(las_t *L)
+{
+    free(L->buf);
+    L->buf = NULL;
+    lav_sum_free(&L->sum);
+    L->items.n = L->items.total = 0;
+    L->nann = 0;
+    L->ann_a = 1; L->ann_e = 0;
+}
+
 static void capture(las_t *L)
 {
-    la_cfg_t c = { .rate = la_rates[L->rate_i], .samples = samp_opts[L->samp_i],
-                   .pre_pct = L->pre, .timeout_s = 0 };
+    la_cfg_t c = { .rate = la_rates[L->rate_i], .samples = buffer_len(L), .pre_pct = L->pre, .timeout_s = 0 };
+    L->want = c.samples;
     scan(L);
     if (!L->dev[0]) {
         set_status(L, C_WARN, "%s", "Supported: Cypress FX2 analyzers with fx2lafw (8 channel "
@@ -519,32 +756,45 @@ static void capture(las_t *L)
         if ((L->trig_i - 1) % 2) c.trig.fall = b; else c.trig.rise = b;
     }
     /* the last capture stays until this one succeeds, if memory allows */
-    uint8_t *buf = c.samples <= (uint32_t)la_max_samples() ? malloc(c.samples) : NULL;
+    uint8_t *buf = c.samples <= la_room(0) ? malloc(c.samples) : NULL;
     if (!buf && L->buf) {
-        free(L->buf);
-        L->buf = NULL;
-        L->nann = 0;
-        buf = c.samples <= (uint32_t)la_max_samples() ? malloc(c.samples) : NULL;
+        forget(L);
+        if (!samp_opts[L->samp_i]) L->want = c.samples = buffer_len(L);
+        buf = c.samples <= la_room(0) + 100000 ? malloc(c.samples) : NULL;
     }
     if (!buf) { set_status(L, C_ERR, "%s", "Not enough free memory for this many samples"); return; }
     char err[160];
     la_res_t r;
-    int rc = la_capture(&c, buf, &r, progress, L, err, sizeof err);
+    L->busy = 1;
+    int rc = la_capture(&c, buf, &r, progress, L, err, sizeof err), cut = rc < 0 && r.stopped && r.n > 1000;
+    L->busy = 0;
     scan(L);
-    if (rc) {
+    if (rc && !cut) {
         free(buf);
         if (err[0] >= 'a' && err[0] <= 'z') err[0] -= 'a' - 'A';
         set_status(L, rc > 0 || !strcmp(err, "Cancelled") ? C_WARN : C_ERR, "%s%s", err,
                    L->buf ? ". The last capture is kept." : "");
         return;
     }
-    free(L->buf);
+    /* looked at closely before: the same stretch of time again, as far from
+     * the trigger */
+    double span = L->zoom > 1 && L->rate ? L->seen_n / L->zoom / L->rate : 0;
+    double from = span > 0 ? (L->pos - L->seen_trig) / L->rate : 0;
+    forget(L);
     L->buf = buf;
     L->res = r;
     L->rate = r.rate ? r.rate : c.rate;
-    L->zoom = 1;
-    L->pos = 0;
-    if (r.rate && r.rate != c.rate) {
+    L->seen_n = r.n;
+    L->seen_trig = r.triggered ? r.trig : 0;
+    L->zoom = span > 0 ? r.n / (span * L->rate) : 1;
+    L->pos = span > 0 ? L->seen_trig + from * L->rate : 0;
+    if (lav_sum_make(&L->sum, L->buf, r.n)) memset(&L->sum, 0, sizeof L->sum);   /* (slower without it) */
+    clamp_view(L);
+    if (cut) {                                   /* what came before the analyzer stopped is worth a look */
+        char t[16];
+        fmt_time((double)r.n / L->rate, t, sizeof t);
+        set_status(L, C_WARN, "The analyzer stopped after %s: the scope read too slowly. Choose a lower rate", t);
+    } else if (r.rate && r.rate != c.rate) {
         char a[16], b[16];
         fmt_rate(c.rate, a, sizeof a);
         fmt_rate(r.rate, b, sizeof b);
@@ -555,6 +805,18 @@ static void capture(las_t *L)
     klog("la screen: %u samples at %u Hz", (unsigned)r.n, (unsigned)L->rate);
 }
 
+static las_t *saving;
+static int save_tell(int percent)
+{
+    char was[sizeof saving->status];
+    snprintf(was, sizeof was, "%s", saving->status);
+    set_status(saving, C_WARN, "%s %d %%. MENU: stop", was, percent);
+    draw(saving);
+    int stop = input_wait(&saving->u.in, 0, NULL) == K_BACK || g_stop;
+    set_status(saving, C_WARN, "%s", was);
+    return stop;
+}
+
 static void save_usb(las_t *L)
 {
     char path[96], err[160];
@@ -562,8 +824,13 @@ static void save_usb(las_t *L)
     if (la_usb_name(path, sizeof path)) { set_status(L, C_ERR, "%s", "No USB stick (or no free name on it)"); return; }
     set_status(L, C_WARN, "Saving %s ...", path + strlen(USB_ROOT) + 1);
     draw(L);
-    if (la_save(path, L->buf, &L->res, L->rate, err, sizeof err)) set_status(L, C_ERR, "%s", err);
-    else set_status(L, C_OK, "Saved %s (sigrok / PulseView)", path + strlen(USB_ROOT) + 1);
+    saving = L; la_save_tell = save_tell;
+    int bad = la_save(path, L->buf, &L->res, L->rate, err, sizeof err);
+    la_save_tell = NULL;
+    if (bad) {
+        if (err[0] >= 'a' && err[0] <= 'z') err[0] -= 'a' - 'A';
+        set_status(L, C_ERR, "%s", err);
+    } else set_status(L, C_OK, "Saved %s (sigrok / PulseView)", path + strlen(USB_ROOT) + 1);
 }
 
 int la_screen(void)
@@ -599,6 +866,7 @@ int la_screen(void)
         return 1;
     }
     input_grab(&u->in, 1);
+    u->in.rep_lo = PK_F1; u->in.rep_hi = PK_F2;
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
     ui_frame(u, "Logic Analyzer", NULL);
@@ -621,11 +889,33 @@ int la_screen(void)
             continue;
         }
         if (k == K_OTHER && panel) {
-            if (raw == PK_RUN || raw == PK_SINGLE) capture(&L);
-            else if (raw == PK_TBASE_UP) zoom_by(&L, 2.0);
-            else if (raw == PK_TBASE_DN) zoom_by(&L, 0.5);
-            else if (raw == PK_LEVEL_UP) adjust(&L, I_POS, 1);
-            else if (raw == PK_LEVEL_DN) adjust(&L, I_POS, -1);
+            static int same;                                     /* F1 or F2 held: faster after a while */
+            same = u->in.held ? same + 1 : 0;
+            switch (raw) {
+            case PK_RUN: case PK_SINGLE: capture(&L); break;
+            case PK_TBASE_UP: zoom_by(&L, 2.0); break;
+            case PK_TBASE_DN: zoom_by(&L, 0.5); break;
+            case PK_TBASE: all_or_back(&L); break;
+            case PK_LEVEL_UP: move_by(&L, 0.1); break;
+            case PK_LEVEL_DN: move_by(&L, -0.1); break;
+            case PK_F1: move_by(&L, same > 12 ? -1 : -0.5); break;
+            case PK_F2: move_by(&L, same > 12 ? 1 : 0.5); break;
+            case PK_F3: jump(&L, -1); break;
+            case PK_F4: jump(&L, 1); break;
+            case PK_F5: case PK_LEVEL: to_trigger(&L); break;
+            case PK_F6: L.wide = !L.wide; break;
+            }
+            continue;
+        }
+        if (k == K_OTHER) {                                      /* a USB keyboard */
+            if (raw == KEY_PAGEUP) move_by(&L, -0.5);
+            else if (raw == KEY_PAGEDOWN) move_by(&L, 0.5);
+            else if (raw == KEY_HOME) to_trigger(&L);
+            continue;
+        }
+        if (L.wide && k != K_BACK) {                             /* no settings there: every knob moves */
+            if (k == K_OK) L.wide = 0;
+            else move_by(&L, k == K_LEFT || k == K_UP ? -0.1 : 0.1);
             continue;
         }
         switch (k) {
@@ -648,7 +938,8 @@ int la_screen(void)
     fb_flush(&u->fb);
     input_close(&u->in);
     fb_close(&u->fb);
-    free(L.buf);
+    forget(&L);
+    lav_dec_free(&L.items);
     free(L.ann);
     klog("la screen closed");
     phoenix_start();

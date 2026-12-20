@@ -35,11 +35,11 @@ Everything is where you would look for it, and most of it is also in one place:
 
 > [!IMPORTANT]
 > **Early stage.** Version 0.14.0 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.14.0).
-> New in it: an **impedance graph**, a **part tester**, and a **spectrum** that shows more the closer you zoom in. **All of this has
-> run in the emulator only**, not on a real scope. 0.13.0 (LCR meter and voltmeter) runs on one real scope, a DSO2D15, where the first parts were measured on
+> New in it: an **impedance graph**, a **part tester**, a **spectrum** that shows more the closer you zoom in, and **long captures with keys to go through
+> them** on the logic analyzer. **All of this has run in the emulator only**, not on a real scope. 0.13.0 (LCR meter and voltmeter) runs on one real scope, a DSO2D15, where the first parts were measured on
 > 2026-12-19; most of the figures for its accuracy are still from the emulator. Of what came before, 0.12.1's fixes were made and
 > measured on that same scope, 0.12.5 and 0.12.6 (the Auto key keeps the smoothing) were tried on it for a short time, and
-> the driver for the Kingst LA1010 (0.12.3) has never seen a real one. Much of the rest (the instruments, the network
+> one owner of a Kingst LA1010 reports that its driver (0.12.3) works: a capture at 4 MHz with I2C decoded, with 0.12.6. Much of the rest (the instruments, the network
 > extras) has run in an emulator only. **If you have 0.12.2 or 0.12.3, update:** most of dsomod's menu items do nothing in those two.
 > Expect bugs, and use it only if you are prepared to recover your scope yourself.
 
@@ -146,6 +146,21 @@ Measured in the emulator with a 10 MHz tone. A fine picture takes longer: the re
   Harmonics above half the sample rate appear at a wrong, lower place; those get their number in brackets.
 * New keys in the Spectrum menu: **Auto** (the signal in the middle; again: the signal with its harmonics), **Harmonics** (Off, Numbers, Full), **Zoom** (Detail, Screen).
 
+### Logic analyzer: long captures, and keys to go through them
+
+Asked for by a follower who uses it with a Kingst LA1010: *would it be possible to define a buffer size for capture and use buttons to scroll through the timeline?*
+Step by step: [a long capture on the logic analyzer](#a-long-capture-on-the-logic-analyzer-step-by-step).
+
+* **Buffer** is the old Samples setting with more to choose from: 10k to 20M samples, and **max**, which takes as much as the scope has room for (about 30 million in the emulator; that is
+  half a minute at 1 MHz). Behind it is the time that it covers.
+* **The five keys beside the screen move through the capture:** F1 **Back**, F2 **Forward** (hold: it goes on by itself), F3 **Previous**, F4 **Next** (jump over the quiet stretches to
+  where something changes), F5 **Trigger**.
+* **A bar under the traces** shows the whole capture: where something happens, where the trigger is, and which part you are looking at.
+* **F6** hides the settings, so that the traces have the whole width. Pushing **T/DIV** shows all of the capture, and pushing it again goes back to where you were.
+* **RUN/STOP ends a long capture early** and keeps what has come so far.
+* **Every byte is decoded.** It used to stop at 20,000 for one capture; in the emulator a capture of 30.6 million samples gave 493,504.
+* Capturing again keeps the zoom and the place, so the same part of the signal stays in view.
+
 ### Also fixed
 
 * **A late answer is no longer taken for a 1X probe.** The LCR meter, the voltmeter, the Bode plot, the curve tracer and the calibration checks ask the scope for its Probe setting when they start. Without an
@@ -249,7 +264,8 @@ message is in [Kingst LA1010, step by step](#kingst-la1010-step-by-step)):
 3. When it says so, swap the stick for the LA1010 and press **RUN**. This is needed only once.
 
 The setup was tried with Kingst's real download (KingstVIS 3.6.6), but in the emulator and with a virtual analyzer:
-**nobody has used the driver with a real LA1010 yet.** Details, messages and how to report:
+when this was written, nobody had used the driver with a real LA1010; since then
+[one owner has](docs/LOGIC_ANALYZER.md#kingst-la1010-experimental), and it works. Details, messages and how to report:
 [LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#kingst-la1010-experimental). Full list:
 [CHANGELOG](CHANGELOG.md#0124-2026-12-19-pre-release-menu-items-work-again-la1010-setup-on-the-scope).
 
@@ -261,11 +277,10 @@ already work: **Decode → Logic Analyzer** (trigger, UART, I2C and SPI decoding
 lanes beside CH1 and CH2, and the web page's Logic tab. One old fault went with it: closing the Logic Analyzer
 screen no longer resets the lanes' settings.
 
-**It has never been connected to a real LA1010.** The driver follows what sigrok's open `kingst-la2016` driver
-documents about the device, and sigrok itself lists the LA1010 as untested. It was tested only against a virtual
+**When it was published it had never been connected to a real LA1010** (with 0.12.6 [one owner has done that](docs/LOGIC_ANALYZER.md#kingst-la1010-experimental), and it works).
+The driver follows what sigrok's open `kingst-la2016` driver documents about the device, and sigrok itself lists the LA1010 as untested. It was tested only against a virtual
 LA1010 in the emulator, written from the same source: 1.35 million samples there had no error, which shows that
-dsomod follows that description, not that the description is right. If you own one, you would be the first to
-try it.
+dsomod follows that description, not that the description is right.
 
 The analyzer needs two files of Kingst's, once; [0.12.4](#what-is-new-in-0124) gets them without a PC tool.
 
@@ -1172,7 +1187,8 @@ If zooming shows nothing new: the signal has nothing more to show at that place,
 
 This sets up the [Kingst LA1010](docs/LOGIC_ANALYZER.md#kingst-la1010-experimental), a USB logic analyzer, on the
 scope's front USB port. Steps 1 to 3 are needed only once. The driver is **experimental**: these steps were gone
-through in the emulator with Kingst's real download and a virtual analyzer, not yet with a real LA1010.
+through in the emulator with Kingst's real download and a virtual analyzer. One owner of a real LA1010 has used the driver so far, with 0.12.6: a capture at 4 MHz
+with a trigger, and I2C decoded.
 
 **You need**
 
@@ -1249,13 +1265,14 @@ scope: only the 6 MB program in it is written to the USB stick for a moment, and
    | Line | Set it to |
    |---|---|
    | Rate | `1 MHz` |
-   | Samples | `100k`, which is 100 ms at 1 MHz |
+   | Buffer (Samples before 0.14.0) | `100k`, which is 100 ms at 1 MHz |
    | Trigger | `none` |
    | Decode | `off`, or the protocol on your wires. Below it you then choose the channels and, for UART, the baud rate |
 
 2. Press **RUN/STOP**. The first capture takes a few seconds longer. Then the screen says `Captured` and draws D0 to
    D7, with the decoded bytes under their channel.
-3. Look around: the **time base** knob zooms, the **trigger level** knob moves the view.
+3. Look around: the **time base** knob zooms, the **trigger level** knob moves the view, and since 0.14.0 the keys **F1** to **F5** beside the screen do too
+   ([a long capture, step by step](#a-long-capture-on-the-logic-analyzer-step-by-step)).
 4. To keep the capture, leave it on the screen, put the stick back in, select **Save to USB** and press the V0 knob.
    The scope writes `dsomod_la_001.sr`, which [PulseView](https://sigrok.org/wiki/PulseView) opens on a PC.
 5. **MENU** closes the screen, and the normal oscilloscope starts again.
@@ -1283,9 +1300,73 @@ From now on only steps 4 and 5 are needed. To see the lanes next to CH1 and CH2 
 | `the FPGA did not take its file`, or another error after RUN | Unplug the analyzer, plug it in again and press RUN. If it fails again, please report the text |
 | `the analyzer stopped after … samples` or a signal that looks wrong | Set a lower Rate |
 
-Please report how it went, also when everything works: you may be the first to try it. What to write down is in
+Please report how it went, also when everything works: only one owner has told so far. What to write down is in
 [Trying it and reporting](docs/LOGIC_ANALYZER.md#trying-it-and-reporting). Everything else about the screen, the
 trigger and the decoders is in [LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md).
+
+### A long capture on the logic analyzer, step by step
+
+Since 0.14.0, with every analyzer that dsomod knows (the cheap FX2 ones and the Kingst LA1010). Tried in the emulator with virtual analyzers.
+
+#### 1. Choose how much to record
+
+1. Open **Decode → Logic Analyzer** (second page of the Decode menu), with the analyzer plugged in.
+2. Turn **V0** to **Rate** and the **horizontal position** knob to the sample rate: about ten times the fastest clock on your wires, for example `4 MHz` for I2C at 400 kHz. A lower rate makes
+   the recording longer, a higher one shows finer detail.
+3. Turn **V0** to **Buffer** and the **horizontal position** knob to a size. The time it covers stands behind it:
+
+   | Buffer at 4 MHz | Time |
+   |---|---|
+   | `100k` | 25 ms |
+   | `1M` | 250 ms |
+   | `10M` | 2.5 s |
+   | `max` | as much as fits into the scope's free memory, for example `max 30M, 7.5 s` |
+
+   Sizes that do not fit at the moment are left out.
+4. With a trigger, **Pre-trigger** says how much of the buffer comes before it. `10%` of a buffer of 10 s is one second.
+
+#### 2. Capture
+
+Press **RUN/STOP**. At the lower left you see what is going on:
+
+| Message | Meaning |
+|---|---|
+| `Samples before the trigger: 45 %, 11 s left` | The part before the trigger fills up first. A trigger that comes now does not count yet |
+| `Waiting for the trigger, 3.2 s so far` | Everything is ready, the edge you chose has not come. **MENU** cancels |
+| `Capturing: 56 %, 28 s left` | It is recording. **RUN/STOP** ends it here and keeps what there is; **MENU** throws it away |
+| `Decoding: 30 %` | The bytes are read out of a long capture. **MENU** stops it, and the part that is done stays |
+| `Captured` | Ready |
+| `The analyzer stopped after 1.2 s: the scope read too slowly` | What came before that is on the screen. For longer captures choose a lower Rate |
+
+A new capture takes the memory of the old one if there is not enough for both.
+
+#### 3. Go through it
+
+At first the whole capture is in view. Turn the **time base** knob (T/DIV) to the right to zoom in. Then the five keys beside the screen are lit:
+
+| Key | Does |
+|---|---|
+| **F1** Back, **F2** Forward | half a screen to the left or right. Hold the key and it goes on, after a while faster |
+| **F3** Previous, **F4** Next | the last change before what is in view, the first one after it. Quiet stretches are jumped over. With a decoder only its own wires count, so F4 goes from one I2C message to the next |
+| **F5** Trigger | the trigger in the middle of the screen. Without a trigger it is called Start and goes to the beginning |
+| **F6** (beside the F keys) | hides the settings on the left, so that the traces have the whole width; again: shows them |
+| push **T/DIV** | the whole capture; again: back to where you were |
+| turn **LEVEL** | a tenth of a screen. With the settings hidden, **V0** and the **horizontal position** knob do the same |
+
+The **bar under the traces** is the whole capture from the beginning to the end: a thick piece is where something changes, a thin line is quiet, the orange mark is the trigger, and the
+frame is what you see above it.
+
+Zoomed out, there is no room for the bytes. A green band shows where there are any, with `zoom in to read`.
+
+#### 4. The same place again
+
+Press **RUN/STOP** again: the zoom stays, and so does the distance from the trigger. So you can change something in your circuit and look at the same message again. To see
+everything, push **T/DIV**.
+
+#### 5. Keep it
+
+Put the stick in, turn **V0** to **Save to USB** and push it. A long capture is a large file (one byte for each sample: 10M samples are 10 MB) and takes a while; the percentage is shown, and **MENU**
+stops it. [PulseView](https://sigrok.org/wiki/PulseView) opens the file on a PC.
 
 ## Backups
 

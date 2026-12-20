@@ -294,6 +294,7 @@ See [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md).
     example the probe calibration output or the generator.
   - Decode → Logic Analyzer: capture at 1 MHz and at 4 MHz; decode UART, I2C or SPI if
     you have a source; Save to USB.
+  - Set Buffer to 10M and to max, capture at 1 MHz, and go through it with F1 to F5 and F6.
   - Then show the D0–D7 lanes in the wave area.
 - **Pass:**
   - the capture shows the signal at the right frequency;
@@ -301,7 +302,8 @@ See [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md).
   - the `.sr` file opens in PulseView;
   - the lanes follow the scope's time base.
 - **Report:**
-  - the highest rate that works on the front port;
+  - the highest rate that works on the front port, with 100k samples and with 10M;
+  - the size that `max` shows, and how long decoding takes then;
   - EXT sync (experimental: a wire from the analyzer's PA1 to EXT): whether the lanes
     line up with CH1.
 

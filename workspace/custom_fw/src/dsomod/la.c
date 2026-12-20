@@ -744,10 +744,9 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
         if (la_stop) { snprintf(err, el, "cancelled"); goto stop; }
         if (now >= tnext) {
             tnext = now + 0.25;
-            if (progress && progress(ctx, triggered ? LA_PH_CAPTURE : LA_PH_WAIT, triggered ? have : seen)) {
-                snprintf(err, el, "cancelled");
-                goto stop;
-            }
+            int p = progress ? progress(ctx, triggered ? LA_PH_CAPTURE : LA_PH_WAIT, triggered ? have : seen) : 0;
+            if (p == LA_ENOUGH && triggered && have > pre + 1) break;
+            if (p) { snprintf(err, el, "cancelled"); goto stop; }
         }
         if (!triggered && cfg->auto_ms > 0 && (now - t0) * 1000 > cfg->auto_ms) force = 1;
         if (!triggered && cfg->timeout_s > 0 && now - t0 > cfg->timeout_s) {
@@ -851,6 +850,21 @@ static void rate_text(uint32_t r, char *out, size_t n)
 static void put16(uint8_t *p, unsigned v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 static void put32(uint8_t *p, uint32_t v) { put16(p, v & 0xffff); put16(p + 2, v >> 16); }
 
+int (*la_save_tell)(int percent);
+
+/* in pieces: a long capture takes the stick a while */
+static int put_data(FILE *f, const uint8_t *p, uint32_t n)
+{
+    for (uint32_t at = 0; at < n; ) {
+        uint32_t k = n - at > 1u << 19 ? 1u << 19 : n - at;
+        if (la_save_tell && n > 1u << 20 && la_save_tell((int)(100.0 * at / n))) { errno = EINTR; return -1; }
+        if (fwrite(p + at, 1, k, f) != k) return -1;
+        at += k;
+        if (n > 1u << 20 && (fflush(f) || fsync(fileno(f)))) return -1;   /* (the percentage is the stick's, not the cache's) */
+    }
+    return 0;
+}
+
 /* sigrok session: a zip (stored, not compressed) with version, metadata
  * and logic-1-1, as libsigrok's srzip output writes it */
 static int save_sr(FILE *f, const uint8_t *buf, const la_res_t *r, uint32_t rate)
@@ -881,7 +895,7 @@ static int save_sr(FILE *f, const uint8_t *buf, const la_res_t *r, uint32_t rate
         put32(h, 0x04034b50); put16(h + 4, 10); put16(h + 10, dtime); put16(h + 12, ddate);
         put32(h + 14, e[i].crc); put32(h + 18, e[i].len); put32(h + 22, e[i].len); put16(h + 26, (unsigned)nl);
         if (fwrite(h, 1, 30, f) != 30 || fwrite(e[i].name, 1, nl, f) != nl ||
-            fwrite(e[i].data, 1, e[i].len, f) != e[i].len) return -1;
+            put_data(f, e[i].data, e[i].len)) return -1;
         off += 30 + (uint32_t)nl + e[i].len;
     }
     uint32_t cd = off, cdl = 0;
@@ -942,11 +956,15 @@ int la_save(const char *path, const uint8_t *buf, const la_res_t *r, uint32_t ra
     snprintf(tmp, sizeof tmp, "%s.part", path);
     FILE *f = fopen(tmp, "wb");
     if (!f) { snprintf(err, el, "%s: %s", tmp, strerror(errno)); return -1; }
+    errno = 0;
     int bad = fn ? fn(f, buf, r, rate) : (fwrite(buf, 1, r->n, f) != r->n ? -1 : 0);
-    if (fflush(f) || fsync(fileno(f))) bad = -1;
-    if (fclose(f)) bad = -1;
+    if (!bad && (fflush(f) || fsync(fileno(f)))) bad = -1;
+    int why = bad ? errno : 0;
+    if (fclose(f) && !bad) { bad = -1; why = errno; }
     if (bad || rename(tmp, path)) {
-        snprintf(err, el, "writing %s failed", path);
+        if (!bad) why = errno;
+        if (why == EINTR) snprintf(err, el, "not saved: stopped");
+        else snprintf(err, el, "writing %s failed%s%s", path, why ? ": " : "", why ? strerror(why) : "");
         unlink(tmp);
         return -1;
     }
@@ -1009,6 +1027,15 @@ int la_max_samples(void)
     if (max > LA_MAX_SAMPLES) max = LA_MAX_SAMPLES;
     if (max < 65536) max = 65536;
     return (int)max;
+}
+
+uint32_t la_room(uint32_t held)
+{
+    long kb = mem_available_kb();
+    long max = (kb > 0 ? (kb - 10240) * 1024 : 4L << 20) + (long)held;
+    max -= max / 64;                                         /* the summary and the decoder's places (la_view.c) */
+    if (max > LA_MAX_SAMPLES) max = LA_MAX_SAMPLES;
+    return max < 65536 ? 65536 : (uint32_t)max;
 }
 
 /* Kingst's files in /etc/dsomod/kingst, one line */

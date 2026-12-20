@@ -5,6 +5,7 @@
 #include <poll.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <linux/input.h>
@@ -91,10 +92,51 @@ int input_raw(input_t *in, int timeout_ms, int *type, int *code, int *value)
     }
 }
 
+static long long now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
+}
+
+static int is_down(const input_t *in, int code)
+{
+    for (int i = 0; i < in->n; i++) {
+        unsigned char keys[KEY_MAX / 8 + 1] = { 0 };
+        if (ioctl(in->fds[i], EVIOCGKEY(sizeof keys), keys) >= 0 && (keys[code / 8] >> (code % 8) & 1)) return 1;
+    }
+    return 0;
+}
+
+#define REP_FIRST_MS 450
+#define REP_MS       130
+
+/* The next action. A panel key in rep_lo .. rep_hi that is held comes again
+ * and again. It is counted here and not left to the kernel, whose repeats
+ * would queue up while a screen is being drawn and go on after the release. */
 int input_wait(input_t *in, int timeout_ms, int *raw)
 {
     int t, c, v;
-    while (input_raw(in, timeout_ms, &t, &c, &v)) {
+    for (;;) {
+        int wait = timeout_ms, rep = 0;
+        if (in->held) {
+            long long d = in->held_ms - now_ms();
+            if (d < 0) d = 0;
+            if (timeout_ms < 0 || d <= timeout_ms) { wait = (int)d; rep = 1; }
+        }
+        if (!input_raw(in, wait, &t, &c, &v)) {
+            if (!rep) return K_NONE;
+            if (!is_down(in, in->held)) { in->held = 0; continue; }      /* (its release was lost) */
+            in->held_ms = now_ms() + REP_MS;
+            in->last_panel = 1;
+            if (raw) *raw = in->held;
+            return map_code(in, in->held, 1);
+        }
+        if (t == EV_KEY && in->last_panel && in->rep_hi && c >= in->rep_lo && c <= in->rep_hi) {
+            if (v == 2) continue;
+            in->held = v == 1 ? c : 0;
+            in->held_ms = now_ms() + REP_FIRST_MS;
+        } else if (t == EV_KEY && v == 1) in->held = 0;
         /* panel encoders report each detent as a lone EV_KEY value 0; a
          * detent written by "dsomod web" also has a value 1 first (the input
          * core drops a release of a key that is not down): count only the 0 */
@@ -108,7 +150,6 @@ int input_wait(input_t *in, int timeout_ms, int *raw)
             return v > 0 ? K_DOWN : K_UP;
         }
     }
-    return K_NONE;
 }
 
 /* Wait until no key is held on any device (the hotkey that opened the menu is

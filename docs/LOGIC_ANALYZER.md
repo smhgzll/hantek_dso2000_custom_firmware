@@ -10,7 +10,7 @@ scope's own wave area, under CH1 and CH2 ([below](#d0d7-in-the-scopes-wave-area)
 "Saleae Logic" clone on a PC and passed through to the emulator (below). Not tried on a
 real scope yet. In particular, nobody knows yet how high a sample rate the scope's USB host
 can keep up with. Since 0.12.3 there is also an experimental driver for the
-[Kingst LA1010](#kingst-la1010-experimental), tried only against a virtual one.
+[Kingst LA1010](#kingst-la1010-experimental), which one owner has used so far.
 
 ## Supported analyzers
 
@@ -35,10 +35,11 @@ Since 0.12.3 dsomod also drives the Kingst LA1010, a 16-channel USB analyzer, an
 channels, D0–D7**. Everything else on this page works the same with it: the screen, the trigger, the
 decoders, the lanes beside CH1 and CH2, the web page, `.sr` files.
 
-**Nobody has tried it on a real LA1010.** The driver was written from what sigrok's open `kingst-la2016`
-driver documents about the device (the code is our own), and it was tested against a virtual LA1010 in the
-emulator that was written from the same source. So the tests show that dsomod follows sigrok's description,
-not that the description is right. sigrok itself lists the LA1010 as
+**One owner of a real LA1010 has used it so far** (December 2026, dsomod 0.12.6 on a DSO2D15): found at high
+speed, 100k samples at 4 MHz with a trigger on D0, I2C on D0 and D7 decoded. Everything else is untried on a
+real one: the other rates, long captures, the lanes, the web page, the input threshold. The driver was written
+from what sigrok's open `kingst-la2016` driver documents about the device (the code is our own), and tested
+against a virtual LA1010 in the emulator that was written from the same source. sigrok itself lists the LA1010 as
 [untested](https://sigrok.org/wiki/Kingst_LA_Series) with its driver. If you have one, please
 [try it and report](#trying-it-and-reporting).
 
@@ -152,18 +153,26 @@ channel.
 | V0 knob | select a setting |
 | H-POS knob | change it |
 | V0 push | Capture / Save to USB / Exit, or the next value |
-| RUN/STOP or SINGLE | capture |
-| T/DIV knob | zoom in (clockwise) and out |
-| LEVEL knob | move the view |
-| MENU | cancel a capture that is running; otherwise close the screen |
+| RUN/STOP or SINGLE | capture; while one runs: end it here and keep what there is |
+| T/DIV knob | zoom in (clockwise) and out around the middle; push: the whole capture, and back |
+| LEVEL knob | move the view by a tenth of it; push: to the trigger |
+| F1, F2 | back, forward by half the view; held: goes on, after a while by a whole view at a time |
+| F3, F4 | to the last change before the view, the first one after it. With a decoder only its channels count |
+| F5 | to the trigger (without one: to the start) |
+| F6 | hide the settings and show them again; while they are hidden V0 and H-POS move the view too, V0 push brings them back |
+| MENU | cancel a capture, stop decoding or saving; otherwise close the screen |
 
-A USB keyboard should work as in the dsomod menu (arrows, Enter, Esc;
+F1 to F5 are the keys beside the LCD, and the screen names them there. F6 is the key next to them, at the menu's edge.
+A USB keyboard's keys stand for the scope's, as everywhere (F1 to F6, arrows, Enter, Esc, PgUp and PgDn for T/DIV;
 [USB_INPUT.md](USB_INPUT.md)); it has not been tried on this screen.
+
+Under the time axis a bar shows the whole capture: thick where the decoder's channels change (all channels without a
+decoder), thin where they are quiet, the trigger in orange, and a frame around the part in view.
 
 | Setting | Values |
 |---|---|
 | Rate | 20 kHz … 24 MHz (20k, 25k, 50k, 100k, 200k, 250k, 500k, 1M, 2M, 3M, 4M, 6M, 8M, 12M, 16M, 24M) |
-| Samples | 10k … 20M, as far as free memory allows (half of the free RAM, at most 32M); the time it covers is shown |
+| Buffer | samples in one capture: 10k … 20M, or max, as far as free memory allows (phoenix is stopped, so nearly all of it but 10 MB; at most 32M); the time it covers is shown. `SAMPLES` in `la.conf`, 0 for max |
 | Trigger | none, or a rising or falling edge on one channel |
 | Pre-trigger | 0–90 % of the samples before the trigger |
 | Decode | off, UART (RX channel, baud rate), I2C (SCL, SDA), SPI (CLK, MOSI, CS or none, mode 0–3) |
@@ -173,7 +182,10 @@ The settings are kept in `/etc/dsomod/la.conf`. Changing the decoder decodes the
 capture again; there is no need to capture again.
 
 A capture that fails or is cancelled leaves the last good one on the screen, if there is
-memory for both. With a trigger, the screen waits for it until you cancel. The dashed
+memory for both. When the analyzer stopped because the scope read too slowly, the samples before
+that are shown. After a new capture the view covers the same time at the same distance from the trigger as before.
+With a trigger, the screen first fills the part before it (a trigger in that time does not count)
+and then waits for it until you cancel. The dashed
 line and "T" on the time axis mark the trigger; times are counted from it.
 
 **Save to USB** writes `dsomod_la_001.sr`, `_002`, … to the USB stick. PulseView opens
@@ -343,8 +355,8 @@ Start at 1 MHz and go up. The screen and `dsomod la capture` say when a rate is 
 | I2C | START and STOP (SDA changing while SCL is high), bits on SCL rising, the 9th bit ACK/NAK, 7-bit addresses | `S`, `@50 W` (address and direction), data bytes, NAK in red, `P` |
 | SPI | mode 0–3 (CPOL, CPHA), MSB first, 8-bit words, chip select low (or no CS) | each MOSI byte |
 
-The screen shows at most 20,000 decoded items per capture. `dsomod la decode` has no such
-limit.
+There is no limit to the number of decoded items, on the screen or in `dsomod la decode` (up to 0.13.0 both
+stopped at 20,000). With more than 3000 in view the screen draws a band where they are instead of the bytes.
 
 ## From a console or SSH
 
@@ -437,11 +449,16 @@ analyzer.
 * **Files:** `.sr` is a sigrok session (zip, format version 2: `version`, `metadata`,
   `logic-1-1`), written to `NAME.part` first and renamed when complete.
 
-Source: `workspace/custom_fw/src/dsomod/la.c` (capture, files), `la_decode.c` (decoders),
-`la_ui.c` (screen), `la_lanes.c`, `lanes.h` and `pla.c` (the lanes in the wave area); `api_la_get` and `api_la_capture` in `web.c` and the `la` part of
+Source: `workspace/custom_fw/src/dsomod/la.c` (capture, files), `la_decode.c` (decoders), `la_view.c` (going through a
+long capture), `la_ui.c` (screen), `la_lanes.c`, `lanes.h` and `pla.c` (the lanes in the wave area); `api_la_get` and `api_la_capture` in `web.c` and the `la` part of
 `web_index.html` (web page). The Decode menu items are in 60-dsomod's
 `usr/share/dsomod/menu.d/60-dsomod.menu`: they run `dsomod native open-la`, which asks the
 dsomod watcher to open the screen, as Utility → System → dsomod Menu does for the dsomod menu.
+
+**Long captures** (`la_view.c`). A capture of 30 million samples cannot be read again for every picture on this CPU. For each block of 256 samples two
+bytes are kept: which channels were 1 in it, and which were 0. A channel with both has changed there. The traces, the bar and the jump to the next change look at
+these first and read samples only at the edges of a column or in the block where something changes. The decoders skip the blocks in which their
+channels are quiet. The decoded bytes are not kept, only where the decoder stood before every 512th of them; the ones in view are decoded again from there.
 
 ## fx2lafw licence
 
@@ -499,6 +516,15 @@ QEMU's console.
 * The speed of the virtual USB port says nothing about the scope's.
 * On a PC, `make test-la` checks the stream's unpacking against an independent packer, with transfers cut at any
   byte, and the registers' contents.
+
+### Results: long captures (2026-12-20)
+
+* On a PC, `make test-la`: 22,500 checks on random captures (levels, next and last change, decoded items of any stretch against the plain way),
+  0 wrong. The decoders give the same 81,862 items on 600 random captures as before the change.
+* In the emulator with the virtual FX2 analyzer at 500 kHz: 20M samples (40 s, 322,546 UART bytes) and max (30.6M, 61 s, 493,504 bytes).
+  A capture with a trigger and 30 % before it, ended with RUN/STOP after 37 s: the trigger is at its place, and the saved file of 18.5 MB is a correct `.sr`.
+* All keys, also held, the view without the settings, capturing again with the view kept, and phoenix afterwards. With the virtual LA1010 at 4 MHz too, with I2C.
+* How fast a real scope reads a long capture from a real analyzer is not known.
 
 ### Results: taking the files out of KingstVIS (2026-12-19)
 
@@ -707,6 +733,6 @@ glitches and slow edges are not in them.
   wave area and the web page have one).
 * A live connection for PulseView (sigrok has no network driver for this); the web page
   and the SDK save `.sr` files instead.
-* **Kingst LA1010: D8–D15, and a test on a real one.** The trigger, the decoders, the files and the screens
+* **Kingst LA1010: D8–D15, and more tests on a real one.** The trigger, the decoders, the files and the screens
   hold one byte a sample; 16 channels need all of them changed. The other Kingst models (with memory) are
   read in another way and are not started.
