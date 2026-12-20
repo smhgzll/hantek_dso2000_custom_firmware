@@ -178,7 +178,7 @@ version there. Boot report line `lent`.
 
 ## A full screen of dsomod's own
 
-The LCR meter and the voltmeter ([METER.md](METER.md)) draw on the whole LCD while phoenix goes on under them as the driver of the channels and the
+The LCR meter, the impedance graph, the part tester and the voltmeter ([METER.md](METER.md)) draw on the whole LCD while phoenix goes on under them as the driver of the channels and the
 generator. They use the spectrum analyzer's shared memory (`/tmp/dsomod-spec.shm`, `spec_shm.h`) with `full = 1`:
 
 | Part | What it does |

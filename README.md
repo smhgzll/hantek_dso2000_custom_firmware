@@ -16,8 +16,8 @@ Custom firmware add-on for **Hantek DSO2000 series** oscilloscopes: DSO2C10, DSO
 DSO2D10 and DSO2D15 (firmware family `dso3kb`). It installs through the scope's own
 **Update** menu and keeps Hantek's interface and menus. It adds:
 
-- **Instruments:** an LCR meter and a voltmeter with their own calibration, a spectrum
-  analyzer (with waterfall, tracking generator and EMI pre-scan), Bode plot, harmonics, a logic analyzer on a cheap USB module, a measurement
+- **Instruments:** an LCR meter, an impedance graph, a part tester (diodes, LEDs, transistors) and a voltmeter with
+  their own calibration, a spectrum analyzer (with waterfall, tracking generator and EMI pre-scan), Bode plot, harmonics, a logic analyzer on a cheap USB module, a measurement
   logger, arbitrary waveforms.
 - **A better scope:** exact frequency and time measurements for fast signals, a warning when
   the sample rate is too slow, fixes for the trigger level and lost keys, a watchdog,
@@ -34,8 +34,9 @@ Everything is where you would look for it, and most of it is also in one place:
 **Utility → Apps** for the instruments and **Utility → System** for the scope itself.
 
 > [!IMPORTANT]
-> **Early stage.** Version 0.13.0 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.13.0).
-> New in it: an **LCR meter** and a **voltmeter**. It runs on one real scope, a DSO2D15, where the first parts were measured on
+> **Early stage.** Version 0.14.0 is a [pre-release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.14.0).
+> New in it: an **impedance graph**, a **part tester**, and a **spectrum** that shows more the closer you zoom in. **All of this has
+> run in the emulator only**, not on a real scope. 0.13.0 (LCR meter and voltmeter) runs on one real scope, a DSO2D15, where the first parts were measured on
 > 2026-12-19; most of the figures for its accuracy are still from the emulator. Of what came before, 0.12.1's fixes were made and
 > measured on that same scope, 0.12.5 and 0.12.6 (the Auto key keeps the smoothing) were tried on it for a short time, and
 > the driver for the Kingst LA1010 (0.12.3) has never seen a real one. Much of the rest (the instruments, the network
@@ -89,7 +90,7 @@ model names are trademarks of their owners.
     ([What is new in 0.12.1](#what-is-new-in-0121)). **0.12.5** and **0.12.6** were put on it on 2026-12-19, also over the network: they start,
     the menus of CH1 and CH2 work, and Auto keeps the smoothing. **0.13.0** followed the same day, over the network too: both
     meters open and close with every setting as before, the channels were calibrated, and a capacitor and a coil were measured
-    ([What is new in 0.13.0](#what-is-new-in-0130-lcr-meter-and-voltmeter)). The other changes since 0.12.2, and everything
+    ([What is new in 0.13.0](#what-is-new-in-0130-lcr-meter-and-voltmeter)). **0.14.0** has not been on a real scope. The other changes since 0.12.2, and everything
     else, have run in the emulator only. If you try it on a scope, begin with the
     [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run), and turn V/div through all its steps: 0.12.0
     talks to the front end with shorter pauses
@@ -99,6 +100,58 @@ model names are trademarks of their owners.
     dumps.
   - **Other models** use the same firmware and should work, but nobody has confirmed them
     yet.
+
+## What is new in 0.14.0: impedance graph, part tester, spectrum zoom
+
+Tested on a PC and in the emulator, **not yet on a real scope**. How to use it: [impedance graph and part tester, step by step](#impedance-graph-and-part-tester-step-by-step) and
+[spectrum zoom, step by step](#spectrum-zoom-and-harmonics-step-by-step).
+
+### Impedance graph
+
+**Utility → Apps → Impedance** (D models). The same circuit as the LCR meter's: Gen Out, one known resistor, the part. Instead of one value at one frequency it
+draws the part's impedance from 20 Hz to 10 MHz.
+
+* **What it is good for:** where a capacitor stops being one, the resonance of a coil, the two resonances of a crystal, the frequency and quality of a resonant circuit.
+* **Four views** of the same measurement: Z and phase, R and X, C and ESR, L and R.
+* **It finds the resonances** and lists up to three, with frequency, impedance and Q. A push of **V0** jumps to the next one.
+* **Zoom In** measures a third of the range around the cursor again, with as many points as before.
+* **SAVE** writes the curve to the USB stick as a CSV file.
+
+### Part tester
+
+**Utility → Apps → Part Tester** (D models). Put a part between the two leads; after one to six seconds its name, symbol and values are on the screen, beside its
+voltage-current curve. Nothing to press, also not for the next part.
+
+* **Two leads:** resistor, capacitor (with ESR), coil, silicon and Schottky diode, LED (with a guess at the colour), zener up to about 3 V, crossed diodes, short, nothing.
+* **Three leads:** it asks you to move the two leads three times, and then shows which pin is which of an NPN, PNP, MOSFET or JFET. With a 100 kΩ resistor it also measures
+  the gain of a transistor, and it reads the threshold of a MOSFET below 3 V.
+* **Wrong wiring** and signals from elsewhere are named, not taken for a part.
+
+### Spectrum: closer means more detail
+
+Zooming in used to stretch the same picture. Now the analyzer takes a longer record from the FPGA's memory the narrower the span is, up to 4 million points,
+so signals that were one hump come apart, as you know it from an SDR receiver.
+
+| Span | Smallest distance that can be told apart (RBW), before | now |
+|---|---|---|
+| 20 MHz | 125 kHz | 15.3 kHz |
+| 10 kHz | 125 kHz | 127 Hz |
+| 500 Hz | 125 kHz | 24 Hz |
+
+Measured in the emulator with a 10 MHz tone. A fine picture takes longer: the record itself must be long, and reading millions of points took 7 to 9 s there.
+
+* **It follows your signal, not its 2nd harmonic.** Some signals have a harmonic that is higher than the signal itself. The analyzer now looks for the frequency that explains
+  all the peaks, and keeps that one in view when you zoom.
+* **The harmonics are numbered in order**, H1, H2, H3 …, each with its frequency and level above the peak. Where there is no room, a list at the top right has them.
+  Harmonics above half the sample rate appear at a wrong, lower place; those get their number in brackets.
+* New keys in the Spectrum menu: **Auto** (the signal in the middle; again: the signal with its harmonics), **Harmonics** (Off, Numbers, Full), **Zoom** (Detail, Screen).
+
+### Also fixed
+
+* **A late answer is no longer taken for a 1X probe.** The LCR meter, the voltmeter, the Bode plot, the curve tracer and the calibration checks ask the scope for its Probe setting when they start. Without an
+  answer in time they went on as if it were 1X, with every voltage ten times off, or with no samples at all. Now they ask again, and say so if there is no answer.
+
+Full list: [CHANGELOG](CHANGELOG.md#0140-2026-12-20-pre-release-impedance-graph-part-tester-spectrum-zoom).
 
 ## What is new in 0.13.0: LCR meter and voltmeter
 
@@ -504,10 +557,12 @@ on a real scope**, unless it says otherwise in
 
 | Where | What |
 |---|---|
-| **Utility → Apps** | the instruments in one menu: Spectrum, Logic Analyzer, LCR Meter, Voltmeter, Bode Plot, Harmonics, Logger, Quick Save |
+| **Utility → Apps** | the instruments in one menu: Spectrum, Logic Analyzer, LCR Meter, Impedance, Part Tester, Voltmeter, Bode Plot, Harmonics, Logger, Quick Save |
 | **Apps → LCR Meter** | capacitors, coils and resistors through a resistor you know, with the estimated error of each reading and its own calibration (D models, [docs/METER.md](docs/METER.md)) |
+| **Apps → Impedance** | a part's impedance from 20 Hz to 10 MHz as a graph, with its resonances and their Q (D models, [docs/METER.md](docs/METER.md#impedance-graph)) |
+| **Apps → Part Tester** | names the part between the leads: resistor, capacitor with ESR, coil, diode, LED, zener; pins, gain and threshold of a transistor (D models, [docs/METER.md](docs/METER.md#part-tester)) |
 | **Apps → Voltmeter** | DC, AC and DC+AC volts of both channels in large figures, with min, max, mean and frequency ([docs/METER.md](docs/METER.md#voltmeter)) |
-| **Apps → Spectrum**, **Math → Spectrum** | [spectrum analyzer](docs/SPECTRUM_ARCHITECTURE.md): spectrum, waterfall, density, peak and marker tables, channel power, OBW, ACPR; a tracking generator (D models), an EMI pre-scan (not a compliance measurement), VSA |
+| **Apps → Spectrum**, **Math → Spectrum** | [spectrum analyzer](docs/SPECTRUM_ARCHITECTURE.md) that shows more the closer you zoom in, with the harmonics numbered: spectrum, waterfall, density, peak and marker tables, channel power, OBW, ACPR; a tracking generator (D models), an EMI pre-scan (not a compliance measurement), VSA |
 | **Wave Gen → Bode Plot** | sweeps the generator and plots a circuit's gain and phase, CH2 against CH1 (D models, [docs/BODE.md](docs/BODE.md)) |
 | **Math → Harmonics** | THD, THD+N and the harmonics 2 to 10 of a channel ([docs/HARMONICS.md](docs/HARMONICS.md)) |
 | **Decode → Logic Analyzer** | 8 digital channels from a cheap USB logic analyzer (Cypress FX2, "Saleae Logic" clones; Kingst LA1010, experimental) on the front port: UART, I2C and SPI decoding, `.sr` files for PulseView ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md)) |
@@ -812,7 +867,7 @@ comes from.
 
 ## Installation
 
-Download the packages from [release 0.13.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.13.0).
+Download the packages from [release 0.14.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.14.0).
 (0.1.0 on the same page is the small network firmware of the `main` branch.) The release has
 every package in the table above except the firewall kernel. You can also
 [build them yourself](#building-from-source).
@@ -1020,6 +1075,98 @@ If the screen says `It did not work`, the line under it tells why, for example `
 4. For a closer reading: **PAGE**, **Calibrate**, then **Zero** (each tip on its own ground clip) and **CH1 Gain**, **CH2 Gain** (the scope gives 3 V DC
    on Gen Out and you type in what the multimeter shows). [All steps](docs/METER.md#zero).
 
+### Impedance graph and part tester, step by step
+
+Both use the circuit and the calibration of the LCR meter. If you have not calibrated yet, do
+[that](#calibrate-once-about-five-minutes) first: without it the curves are a few percent off and small parts are hidden by the leads.
+
+> Both **switch Gen Out on**, the part tester with 7 Vpp. Take Gen Out off any circuit that must not get a signal. **Discharge capacitors before you connect them**: hold a
+> resistor of some 100 Ω across their leads for a few seconds.
+
+The circuit, with one 1 kΩ resistor:
+
+```text
+Gen Out ──┬──[ 1 kΩ ]──┬── lead   (part comes here)   lead ── GND
+         CH1          CH2
+```
+
+#### Impedance graph
+
+1. Put the part between the two leads, for example a 100 nF capacitor.
+2. Press **Utility**, then **Apps**, then **Impedance**. With 10X probes: press **PAGE** until **Probes** is in the menu (page 3), set it to `10X`, and the switch on both probes too.
+   Go back to page 1 with **PAGE**.
+3. It starts by itself. The line at the lower right counts: `Measuring 100 Hz to 1 MHz: 12 of 49`. After about a minute the top says `DONE`.
+4. For another range press **From** or **To**, turn **V0** to the frequency, and wait a moment: the list closes and it starts again. From 20 Hz to 10 MHz is possible.
+5. Turn **V0**: the cursor moves along the curve, and the six small boxes show the values there. Push **V0**: it jumps to the next resonance.
+   The resonances are listed at the lower left, for example `Series 1.45 MHz 80.0 mΩ Q 1.4`.
+6. **Zoom In** measures the part around the cursor again, more closely. **Zoom Out** goes back. The time base knob does the same; a push of it brings back the whole range.
+7. **Show** changes what is drawn, without measuring again: `Z, Phase`, `R, X`, `C, ESR` for capacitors, `L, R` for coils.
+8. **SAVE** writes `dsomod_impedance_001.csv` to the USB stick. **MENU** closes the graph, and the scope is as it was before.
+
+| On the screen | What it means, what to do |
+|---|---|
+| `No signal on CH1: Gen Out goes to CH1 and to the resistor` | Look at the clips of Gen Out and CH1 |
+| `Too much signal on a channel: lower Level` | Page 2, **Level**; or the Probes setting does not match the switch on the probes |
+| `Done. Calibrate > Open and Short take the leads out of the curve` | It is finished. Open and Short are not calibrated yet; they matter for very small and very large values |
+| `Not calibrated (Probes 10X): Calibrate on page 4` | Do Channels, [step 3 of the calibration](#calibrate-once-about-five-minutes) |
+| `CH2 has more than the generator's sine: another signal, or a diode or the like` | Not a capacitor, coil or resistor, or CH2's clip is off. Try the Part Tester |
+| `No resonance in this range` | You pushed V0 and there is none. Not an error |
+| A part of a curve is faint, or missing | The value there is smaller than the error, or only a hint |
+
+#### Part tester: parts with two leads
+
+1. Leave the two leads apart. Press **Utility**, **Apps**, **Part Tester**. With 10X probes set **Probes** on page 1 to `10X`.
+2. It says `Nothing connected` and, at the lower right, `Put a part between the two leads. Put capacitors in empty`. Empty means discharged.
+3. Put the part in, any way round. `Looking…` is shown, then the name, the symbol and the values: `Resistor 4.70 kΩ`, `Capacitor 102.6 nF, ESR at 100 kHz 400 mΩ`,
+   `Silicon diode, Vf at 1.0 mA 661 mV, Anode on the lead`.
+   `The lead` is the side of CH2, `ground` the other one.
+4. Take it out, put the next one in. There is nothing to press.
+5. **RUN/STOP** holds the screen, **SAVE** writes `dsomod_part_001.csv` with the result and the curve, **MENU** closes.
+
+| On the screen | What it means, what to do |
+|---|---|
+| `Nothing connected` although a part is in | A clip is off; or it has more than about 100 kΩ or less than a few picofarads: use the LCR meter |
+| `Check the wiring` and `CH2 gets another signal. It goes between the resistor and the part` | CH2 does not see the generator's signal. Look at its clip and at the ground |
+| `For a closer reading: LCR Meter on page 2, with the 100 kΩ resistor` | The part is far from 1 kΩ, so the error is large. The value is right within the error shown |
+| `Resistor: the part tester is made for 1 kΩ` | Put 1 kΩ into the circuit and set **Resistor** to `1 kΩ` |
+| `Calibrate > Zero takes the last 20 mV or so out of the volts` | Only a tip for diodes: [Zero](docs/METER.md#zero) |
+| `Silicon diode` for a zener | More than about 3 V: there are no more than 3.5 V here |
+
+#### Part tester: transistors
+
+1. Press **Test** on page 1: it changes from `Part` to `Transistor`. Hold the transistor with its flat side towards you and the pins down; pin 1 is at the left.
+2. `Pins: step 1 of 3`: lead (CH2) on pin 1, ground on pin 2, pin 3 free. **Push V0.**
+3. `Pins: step 2 of 3`: lead on pin 1, ground on pin 3. Push V0.
+4. `Pins: step 3 of 3`: lead on pin 2, ground on pin 3. Push V0.
+5. An NPN or PNP transistor: `Gain`. The screen names two pins: put a **100 kΩ resistor** between them, and the leads as it says. Push V0. If it then says `Gain, turned round`, change the leads once more as shown and
+   push V0. Without a 100 kΩ resistor push V0 twice: you get the type and the base, but collector and emitter are a guess.
+6. A MOSFET: `MOSFET: threshold`. Connect the two pins that the screen names, put the leads as it says, and push V0. It may ask for a second way round, `As a P channel`.
+7. The result shows the name of each pin: `C B E` or `G D S`, with the gain or the threshold. Push V0 for the next transistor. **MENU** goes back to step 1, and from step 1 it closes the tester.
+
+| On the screen | What it means, what to do |
+|---|---|
+| `No current: is the 100 kΩ in? V0 push again goes on without it` | The resistor or a lead is not where it belongs |
+| `MOSFET, charged` | Its gate keeps it switched on. Touch all three pins together with a finger and start again |
+| `MOSFET` with `Vgs at 0.25 mA > 3 V` | Normal for many power MOSFETs: they open at 3 to 4 V, more than there is here. The pins are right for an N channel |
+| `Two diodes` for a transistor | No gain either way round: broken, or it is a double diode |
+| `Nothing found` | No current between any two pins: a clip was off, or it is broken |
+| `Not a part it knows` | A triac, regulator, IGBT or the like. Test its pins two at a time with **Test** `Part` |
+
+Everything else, with how it works and what it cannot tell: [METER.md](docs/METER.md#impedance-graph).
+
+### Spectrum zoom and harmonics, step by step
+
+1. Connect the signal to CH1 and press **Utility**, **Apps**, **Spectrum**. Set **Screen** to `Spectrum` if it is off.
+2. Press **Auto** in its menu: the signal goes to the middle of the picture. Press it again to see the signal together with its harmonics, from 0 Hz on.
+3. Turn the **time base knob** to zoom in. The picture is first made from a short record and then gets finer, because a long record takes longer. The line at the top shows the span, the RBW
+   (the smallest distance that can be told apart) and how long reading took.
+4. The view stays on your signal. To look at another place, turn the **horizontal position knob**: from then on the analyzer keeps the place you have chosen. **Auto** gives it back to the signal.
+5. **Harmonics** (page 2) sets what is written over the peaks: `Off`, `Numbers` (H1, H2, H3 …) or `Full` (with frequency and level). A number in brackets, `(H13)`, is a harmonic above half
+   the sample rate. It is not really at that frequency.
+6. **Zoom** (page 3) set to `Screen` gives the old behaviour back: quick, but no finer when you zoom in. `Detail` is the normal setting.
+
+If zooming shows nothing new: the signal has nothing more to show at that place, **RBW** (page 1) is not on `Auto`, or **Zoom** is on `Screen`.
+
 ### Kingst LA1010, step by step
 
 This sets up the [Kingst LA1010](docs/LOGIC_ANALYZER.md#kingst-la1010-experimental), a USB logic analyzer, on the
@@ -1040,7 +1187,7 @@ skip the swapping.
 
 #### Step 1: install dsomod 0.12.4 or newer
 
-If it is not on the scope yet: make a [backup](#first-installation), copy `dso3kb_dsomod_0.13.0.upk` to the stick
+If it is not on the scope yet: make a [backup](#first-installation), copy `dso3kb_dsomod_0.14.0.upk` to the stick
 and install it as described in [How to install a package](#how-to-install-a-package). The network kernel is not
 needed for the analyzer.
 

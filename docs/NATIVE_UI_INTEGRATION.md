@@ -36,7 +36,7 @@ there yet, or that only shows "not implemented", is not allowed.
 
 | Menu | Item | Kind | What it does | Comes with |
 |---|---|---|---|---|
-| Utility (page 1, after Sound) | `Apps` | menu | opens the [Apps menu](#the-apps-spectrum-and-system-menus): Spectrum, Logic Analyzer, LCR Meter, Voltmeter, Bode Plot, Harmonics, Curve Tracer, Segments, Logger, Log Every, Quick Save; phoenix keeps running | 60-dsomod |
+| Utility (page 1, after Sound) | `Apps` | menu | opens the [Apps menu](#the-apps-spectrum-and-system-menus): Spectrum, Logic Analyzer, LCR Meter, Impedance, Part Tester, Voltmeter, Bode Plot, Harmonics, Curve Tracer, Segments, Logger, Log Every, Quick Save; phoenix keeps running | 60-dsomod |
 | Utility (page 1, after Apps) | `System` | menu | opens the [System menu](#the-apps-spectrum-and-system-menus): the items below, the scope itself rather than its measurements | 60-dsomod |
 | Utility → System | `dsomod Menu` | button | opens the dsomod menu (phoenix stops, and starts again when the menu is left; a reboot only after a change that needs one, `EXIT_ACTION` in `dsomod.conf`) | 60-dsomod |
 | Utility → System | `Network` | choice Off/On | turns the network service off or on (`dsomod-net disable/enable`) | 70-network |
@@ -133,6 +133,8 @@ last item is phoenix's own Return (the return arrow), which goes back to the men
 | `Spectrum` | menu | opens the Spectrum menu |
 | `Logic Analyzer` | button | Decode → Logic Analyzer: opens the analyzer screen (phoenix stops while it is open) |
 | `LCR Meter` (D models) | button | only here: the LCR meter on the whole screen ([METER.md](METER.md)) |
+| `Impedance` (D models) | button | only here: the impedance graph on the whole screen ([METER.md](METER.md#impedance-graph)) |
+| `Part Tester` (D models) | button | only here: the part tester on the whole screen ([METER.md](METER.md#part-tester)) |
 | `Voltmeter` | button | only here: the voltmeter on the whole screen ([METER.md](METER.md)) |
 | `Bode Plot` (D models) | choice Off/On | Wave Gen → Bode Plot |
 | `Harmonics` | choice Off/CH1/CH2 | Math → Harmonics |

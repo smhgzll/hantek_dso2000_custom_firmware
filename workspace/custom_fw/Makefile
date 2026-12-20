@@ -17,8 +17,8 @@
 #   make test-spectrum  the spectrum analyzer's engine on the host (gcc, NumPy, SciPy)
 #   make test-harm      Math > Harmonics' arithmetic on made-up records (cc)
 #   make test-brand     the boot splash in every theme, drawn on the host (gcc)
-#   make test-meter  the LCR meter's and voltmeter's arithmetic on made-up circuits, and their
-#                   screens in every theme, drawn on the host (cc)
+#   make test-meter  the LCR meter's, impedance graph's, part tester's and voltmeter's arithmetic on made-up
+#                   circuits and parts, and their screens in every theme, drawn on the host (cc)
 #   make test-la    the logic analyzer's decoders against test vectors, the Kingst protocol and
 #                   KingstVIS's files (cc, node, python3; rcc and g++ if there)
 #   make test-gfx   the rounded boxes' and the traces' fast paths against the plain ones (cc)
@@ -253,8 +253,8 @@ test-harm:
 test-brand:
 	sh tests/brand/run.sh build/brand
 
-# the LCR meter and voltmeter: arithmetic, calibration and the estimated
-# error on made-up circuits; the screens go to build/meter/THEME/*.png
+# the meters and the part tester: arithmetic, calibration and the estimated
+# error on made-up circuits, the naming of made-up parts; the screens go to build/meter/THEME/*.png
 test-meter:
 	sh tests/meter/run.sh build/meter
 

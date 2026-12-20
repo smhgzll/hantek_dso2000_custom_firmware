@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.14.0 (2026-12-20, pre-release): impedance graph, part tester, spectrum zoom
+
+### Added
+
+* **Utility → Apps → Impedance** (D models): the impedance of a part from 20 Hz to 10 MHz as a graph, with the LCR meter's circuit and calibration. Four views (Z and phase, R and X, C and ESR,
+  L and R), a cursor, zoom, 25 to 193 points, up to three resonances with their Q, a CSV file ([docs/METER.md](docs/METER.md#impedance-graph)).
+* **Utility → Apps → Part Tester** (D models): names the part between the leads by itself, with its voltage-current curve: resistor, capacitor with ESR, coil, silicon and Schottky diode, LED, zener to
+  about 3 V, crossed diodes. Transistors in three steps: which pin is which of an NPN, PNP, MOSFET or JFET, then the gain or the threshold ([docs/METER.md](docs/METER.md#part-tester)).
+* **Spectrum: a narrower span shows more.** The analyzer reads the record in the FPGA's memory itself, up to 4 million points, and chooses time base and memory depth for the span. In the emulator the
+  RBW is 15.3 kHz at a span of 20 MHz, 127 Hz at 10 kHz and 24 Hz at 500 Hz; it was 125 kHz in all three
+  ([docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md#zoom-a-narrower-span-shows-more)).
+* **Spectrum menu: Auto, Harmonics, Zoom.** Auto puts the signal in the middle, pressed again it shows the signal with its harmonics.
+* `dsomod meter sweep`, `dsomod meter part`, `dsomod meter do save|again|zoom-in|zoom-out` on the console.
+
+### Changed
+
+* **The spectrum follows the signal and not its 2nd harmonic**, also when a harmonic is higher than the signal.
+* **Harmonics are counted in order from H1**, each with frequency and level over its peak, or in a list where there is no room. Harmonics that the sampling has folded down have their number in brackets.
+* **MEASURE** in the meters now goes round all four: LCR Meter, Impedance, Part Tester, Voltmeter.
+* The LCR meter says so when CH2 carries more than the generator's sine (a diode, or another signal).
+
+### Fixed
+
+* **All voltages ten times off, or `No samples from the scope`, after a late answer.** The meters, the Bode plot, the curve tracer and `dsomod cal check` and `resp` ask for the Probe setting when they start. No answer in time was taken for 1X. Now
+  they ask up to four times, before they change anything, and stop with a message if there is none.
+
+### Tested
+
+* On a PC: the 23 test groups. `make test-meter` has 504 checks of the arithmetic, 4291 of the part tester, and 53 screens in each of the ten themes.
+* In the emulator (2026-12-19 and 20): [the list in METER.md](docs/METER.md#how-it-was-tested). With 1X and with 10X probes, and with Display → Refresh on Stock and 4M points too. All settings of the scope equal before and after.
+* **Not on a real scope yet.**
+
 ## 0.13.0 (2026-12-20, pre-release): LCR meter and voltmeter
 
 ### Added

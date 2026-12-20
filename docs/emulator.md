@@ -127,11 +127,11 @@ headless mode the console log is `build/suniv/console.log`.
 | `QEMU_EXTRA='...'` | Extra QEMU arguments, such as the flash chip above |
 
 Two properties of the FPGA model are set while it runs (`suniv/sunivctl.py qom /machine/fpga NAME VALUE`). They were made for the
-[LCR meter and the voltmeter](METER.md):
+[LCR meter, the impedance graph, the part tester and the voltmeter](METER.md):
 
 | Property | Meaning |
 |---|---|
-| `lcr "gnd rk=1000 c=100e-9 cc=100e-12"` | The LCR meter's circuit between the signal generator (50 Ω) and the channels. First what is connected: `off`, `both` (both channels on the generator), `zero` (both inputs shorted), `gnd` (the part from CH2 to ground) or `top` (the part from CH1 to CH2). Then `rk=` the known resistor, `r= l= c=` the part in series, `rp= cp=` across it, `cc=` each channel's cable in farads, `probe=` 1 or 10. Without a value it tells the circuit and what the generator really gives |
+| `lcr "gnd rk=1000 c=100e-9 cc=100e-12"` | The LCR meter's circuit between the signal generator (50 Ω) and the channels. First what is connected: `off`, `both` (both channels on the generator), `zero` (both inputs shorted), `gnd` (the part from CH2 to ground) or `top` (the part from CH1 to CH2). Then `rk=` the known resistor, `r= l= c=` the part in series, `rp= cp=` across it, `cc=` each channel's cable in farads, `probe=` 1 or 10. Instead of `r= l= c=` a part that is not linear, only with `gnd`: `vf=` a diode to ground (its volts at 1 mA), `vr=` one the other way round or a zener's volts, `hfe=` the collector of a transistor with the resistor `rb=` (100000) to its base (negative: PNP), `vth=` a MOSFET with its gate on its drain (negative: P channel); `rp=` is across it. Without a value it tells the circuit and what the generator really gives |
 | `chan-err 1` | The channels are not perfect any more, within Hantek's limits: another gain error at each V/div, an offset, CH2 180 ps late, AC coupling with two different corners, a converter that is not quite straight. The generator has 12 bits |
 
 `USB`, `USBNET`, `FX2LA` and `EXTSERIAL` can be used together; they then sit behind a USB

@@ -1,20 +1,33 @@
-# LCR meter and voltmeter
+# LCR meter, impedance graph, part tester and voltmeter
 
-**Utility → Apps → LCR Meter** measures capacitors, coils and resistors with the scope's own signal generator and one
-resistor whose value you know. **Utility → Apps → Voltmeter** shows DC and AC voltages on both channels. Both take the
-whole screen, look and work like a bench instrument, and have their own calibration.
+Four instruments in **Utility → Apps**. Each takes the whole screen and works like a bench instrument.
 
-Status (2026-12-20, version 0.13.0): tested in the emulator, on a PC and, for one evening, on one real DSO2D15. There the two channels were calibrated
-and a 100 nF capacitor and a coil of about 24 µH measured ([what came out](#how-it-was-tested)). The accuracy table below comes
-from the emulator, whose channels and generator were given errors on purpose.
+| In Apps | What it does | Needs |
+|---|---|---|
+| **LCR Meter** | One value of one part, as closely as this scope can: a capacitor, coil or resistor at one frequency | Gen Out, a known resistor |
+| **Impedance** | The same part over a range of frequencies, as a graph: resonances of coils, capacitors, crystals, filters | Gen Out, a known resistor |
+| **Part Tester** | Says what is between the leads: resistor, capacitor, coil, diode, LED, zener. Finds the pins and the gain of a transistor | Gen Out, a 1 kΩ resistor |
+| **Voltmeter** | DC and AC voltages on both channels | probes |
 
-The LCR meter needs the signal generator, so it is for the D models (DSO2D10, DSO2D15). The voltmeter works on all models.
+The first three use **the same circuit and the same calibration**. Build it once, and **MEASURE** takes you from one to the next.
+
+Status (2026-12-20, version 0.14.0):
+
+* The **LCR meter** and the **voltmeter** were tested in the emulator, on a PC and, for one evening, on one real DSO2D15. There the two channels were
+  calibrated and a 100 nF capacitor and a coil of about 24 µH measured ([what came out](#how-it-was-tested)).
+* The **impedance graph** and the **part tester** are new in 0.14.0 and have run **only in the emulator and on a PC so far, not on a real scope**.
+* The accuracy table below comes from the emulator, whose channels and generator were given errors on purpose.
+
+All but the voltmeter need the signal generator, so they are for the D models (DSO2D10, DSO2D15). The voltmeter works on all models.
 
 Contents:
 
 * [What you need](#what-you-need)
 * [LCR meter](#lcr-meter): [the wiring](#the-wiring), [a first measurement](#a-first-measurement),
   [which resistor and frequency](#which-resistor-and-which-frequency), [the menu](#the-menu), [the readings](#the-readings)
+* [Impedance graph](#impedance-graph): [a first graph](#a-first-graph), [reading it](#reading-it), [its menu](#its-menu),
+  [how long it takes](#how-long-it-takes)
+* [Part tester](#part-tester): [two leads](#parts-with-two-leads), [transistors](#transistors), [what it cannot tell](#what-it-cannot-tell)
 * [Voltmeter](#voltmeter)
 * [Calibration](#calibration): [channels](#channels), [resistors](#resistors), [open and short](#open-and-short),
   [zero](#zero), [gain](#gain)
@@ -27,8 +40,9 @@ Contents:
 
 | For | What |
 |---|---|
-| LCR meter | Three BNC cables with clips (one on **Gen Out**, one each on CH1 and CH2). Plain cables are better than 10X probes for most parts |
-| | One resistor, better all four: **47 Ω, 1 kΩ, 10 kΩ, 100 kΩ**. Metal film, 1 % or better |
+| LCR meter, Impedance, Part Tester | Three BNC cables with clips (one on **Gen Out**, one each on CH1 and CH2). Plain cables are better than 10X probes for most parts |
+| | One resistor of **1 kΩ**. Better all four: **47 Ω, 1 kΩ, 10 kΩ, 100 kΩ**. Metal film, 1 % or better |
+| | For the gain of transistors: one more resistor of **100 kΩ** |
 | | A multimeter, to measure those resistors once |
 | Voltmeter | A probe or a cable on each channel you use. For the gain calibration a multimeter |
 
@@ -38,10 +52,11 @@ good up to about 6 MHz.
 
 > **Before you connect anything**
 >
-> * Opening the LCR meter **switches Gen Out on** (2 Vpp at 1 kHz, or what you used last). Take Gen Out off any circuit that must not
+> * Opening the LCR meter, Impedance or Part Tester **switches Gen Out on** (2 Vpp at 1 kHz, or what you used last; the part tester takes 7 Vpp). Take Gen Out off any circuit that must not
 >   get a signal. Closing the meter puts the generator back as it was. The voltmeter leaves the generator alone, except
 >   for its Gain calibration.
-> * **Discharge capacitors first.** A charged capacitor can damage Gen Out and the inputs.
+> * **Discharge capacitors first**, above all electrolytics: hold a resistor of some 100 Ω across the leads for a few seconds. A charged
+>   capacitor can damage Gen Out and the inputs.
 > * Measure parts on their own, not in a powered circuit.
 > * All BNC shields of the scope are connected to each other and to mains earth. Never clip a ground lead to a point that is
 >   not at earth potential.
@@ -127,12 +142,12 @@ to about a hundred times.
 | | Probes | 1X, 10X, 100X, 1000X | the switch on both probes; a plain cable is 1X. When the meter opens it takes the setting of the CH1 and CH2 menus |
 | | Save to USB | | appends the reading to `dsomod_meter.csv` on the USB stick |
 | 3 | Calibrate | | [its own page](#calibration) |
-| | Voltmeter | | switches to the voltmeter |
+| | Impedance, Part Tester, Voltmeter | | switches to that one |
 | | Close | | closes the meter |
 
-Other keys, in both meters: **PAGE** (the key below the soft keys) next page, **RUN/STOP** holds the reading (`HOLD` at the top) and lets it go on,
-**V0 push** Relative on and off, **MEASURE** switches between LCR meter and voltmeter, **SAVE** saves to the stick,
-**MENU** closes.
+Other keys, in all four: **PAGE** (the key below the soft keys) next page, **RUN/STOP** holds the reading (`HOLD` at the top) and lets it go on,
+**MEASURE** goes to the next one (LCR Meter, Impedance, Part Tester, Voltmeter, and round again), **SAVE** saves to the stick,
+**MENU** closes. In the LCR meter and the voltmeter a push of **V0** switches Relative on and off.
 
 ### The readings
 
@@ -143,6 +158,175 @@ Other keys, in both meters: **PAGE** (the key below the soft keys) next page, **
   capacitor always looks like this.
 * The small row: the size of the impedance |Z|, its phase, its real part Rs and imaginary part Xs, and the rms voltage across and
   current through the part.
+
+## Impedance graph
+
+**Utility → Apps → Impedance.** The generator goes through a range of frequencies, and the graph shows what the part is at each of them. An LCR
+meter tells one point of this curve. The curve tells what the part really is: where a capacitor turns into a coil, where a
+coil stops being one, which frequency a crystal or a resonant circuit has.
+
+The circuit is the [LCR meter's](#the-wiring), with the same choice of resistor and place.
+
+### A first graph
+
+A 100 nF capacitor with ordinary leads, as an example:
+
+1. Build the circuit `To GND` with 1 kΩ and the capacitor, as for the LCR meter.
+2. Press **Utility**, **Apps**, **Impedance**. The measurement starts by itself, from 100 Hz to 1 MHz.
+   Press **To** and turn **V0** to `10 MHz`: it starts again with the new range.
+3. The lower right tells how far it is: `Measuring 100 Hz to 10 MHz: 12 of 49`. The first points are spread over the whole range, the later ones fill the
+   gaps, so the shape is there early. At the end `DONE` appears at the top. The curve of |Z| (yellow in the stock theme, left scale) falls with the frequency, as a capacitor's does, turns at the bottom and rises
+   again. The other one (Phase, right scale) goes from −90° to +90° there.
+4. The lowest point is the resonance of the capacitor with its own leads. The card at the lower left lists it:
+   `Series 1.45 MHz 80.0 mΩ Q 1.4`. Above this frequency the capacitor is a coil.
+5. Turn **V0** to move the cursor, from point to point. Turned quickly it goes three points a step. **Push V0** to jump to the next resonance.
+6. Press **Zoom In** to measure a third of the range around the cursor again, with the same number of points. **Zoom Out** goes back.
+7. **MENU** closes it. The scope is as it was before.
+
+### Reading it
+
+* The row of small boxes belongs to the cursor: its frequency, |Z|, the phase, the real part R, the imaginary part X, and the C or L that would have this
+  X. Where the error is larger than the value, the box shows `—`.
+* **Show** chooses the two curves:
+
+  | Show | Left scale | Right scale | For |
+  |---|---|---|---|
+  | Z, Phase | size of the impedance | phase, −90° to 90° | everything |
+  | R, X | real part and size of the imaginary part, one scale | | losses, matching |
+  | C, ESR | capacitance | resistance in series | capacitors |
+  | L, R | inductance | resistance in series | coils |
+
+* **Resonances** (up to three) are marked with dashed lines and listed with their frequency, the impedance there and the quality Q. `Series`: |Z| has a minimum. `Parallel`:
+  |Z| has a maximum.
+* A part of a curve that is **faint** is smaller than the error of the whole. The ESR of a capacitor at low frequencies is one: 80 mΩ beside 16 kΩ.
+* A **gap** in a curve means that the error is above 100 % there. With the cursor on it the card says `At the cursor only a hint`. Typical at
+  the very small end. [Short](#open-and-short), or a smaller resistor, helps.
+
+A **crystal**: set From and To so that its frequency is inside, then zoom in two or three times on the place where the curve has a kink. The
+two resonances are close together (`Series` first, `Parallel` just above it). The closer the points, the longer the meter waits at each,
+because a crystal needs time to swing in.
+
+### Its menu
+
+| Page | Key | Values | |
+|---|---|---|---|
+| 1 | Show | Z, Phase; R, X; C, ESR; L, R | see above. Nothing is measured again |
+| | From | 20 Hz, 100 Hz, 1 kHz, 10 kHz, 100 kHz, 1 MHz | the ends of the range. If they do not fit each other, the other one moves |
+| | To | 1 kHz, 10 kHz, 100 kHz, 1 MHz, 10 MHz | |
+| | Zoom In, Zoom Out | | a third of the range around the cursor, and back |
+| 2 | Points | 25, 49, 97, 193 | |
+| | Speed, Level, Resistor, Part | as in the [LCR meter](#the-menu) | |
+| 3 | Again | | measures the same range once more |
+| | Repeat | Off, On | On: starts again whenever it is done |
+| | Probes | 1X, 10X, 100X, 1000X | |
+| | Save to USB | | `dsomod_impedance_001.csv`, the next one `_002`, and so on |
+| 4 | Calibrate, LCR Meter, Part Tester, Voltmeter, Close | | |
+
+Other keys: the **time base knob** zooms like the two menu keys, and a **push** of it goes back to the whole range; the **horizontal position knob** moves the
+cursor like V0; **RUN/STOP** stops on the way and lets it go on, and when it is done it starts again.
+
+### How long it takes
+
+In the emulator, which is about as fast as the scope: 11 to 17 s for 25 points with Speed `Fast`, 33 to 57 s for 49 points with `Medium`. Low
+frequencies take the longest: a period of 20 Hz is 50 ms.
+
+The accuracy is the [LCR meter's](#how-accurate-it-is) up to 1 MHz. Between 1 and 10 MHz the calibration is carried on beyond the frequencies it was made
+at, and the estimated error grows with the distance. **10X probes are better than plain cables above 1 MHz.**
+
+Measured in the emulator, with a circuit whose true values are known:
+
+| Circuit | True | Shown |
+|---|---|---|
+| Resonant circuit | 1.308 MHz, Q 502 | 1.307 MHz, Q 510 |
+| Capacitor with 500 mΩ ESR | 500 mΩ | 503 to 508 mΩ |
+
+## Part tester
+
+**Utility → Apps → Part Tester.** Put a part between the two leads and the screen says what it is. The generator's slow sine (100 Hz,
+±3.5 V, at most 3.3 mA) goes through 1 kΩ into the part, and the graph shows its current over its voltage. What bends the curve is a diode of some
+kind; what does not is read like in the LCR meter, at the frequency that suits it.
+
+The wiring is the one for `To GND`, always with **1 kΩ**:
+
+```text
+ Gen Out ──┬──[ 1 kΩ ]──┬── lead
+           │            │         the part comes here
+          CH1          CH2   ┌─── ground lead
+                            GND
+```
+
+### Parts with two leads
+
+1. Build the circuit, without a part.
+2. Press **Utility**, **Apps**, **Part Tester**. It says `Nothing connected`.
+3. Put a part between the two leads. Do not put in charged capacitors. After one to six seconds its name, its symbol and its values are there.
+4. Take it out and put in the next one. There is nothing to press: the tester notices the change by itself (`Something changed: looking…`).
+
+| It says | What you see | Good to know |
+|---|---|---|
+| Resistor | R | about 0.3 Ω to 100 kΩ |
+| Capacitor | C, and the ESR at the frequency beside it (100 kHz for large ones) | a few picofarads to about 1000 µF. An electrolytic with an ESR of several ohms at 100 kHz is worn out |
+| Coil | L, and the resistance of the wire with its losses | about 1 µH to 1 H |
+| Silicon diode | Vf at 1 mA and at 0.1 mA, and on which side the anode is | 0.5 to 0.8 V |
+| Schottky or germanium diode | the same | Vf below 0.42 V |
+| LED, red … LED, blue, white or bright green | the same | the colour is guessed from the voltage; the colours overlap |
+| Infrared LED | the same | two silicon diodes in a row look the same |
+| Zener diode | Vz, Vf, and the side of the anode | only up to about 3 V. One of 5.1 V is shown as a silicon diode: there are no more than 3.5 V here |
+| Two diodes, crossed | both voltages | protection diodes, back-to-back diodes |
+| Two-way: TVS, two zeners, or two LEDs | both voltages | two-colour LEDs with two legs |
+| Short circuit | | below about 0.3 Ω |
+| Nothing connected | | or more than about 100 kΩ, or less than a few picofarads |
+
+`Anode on: the lead` means the side of CH2. `Anode on: ground` means the side of the ground lead.
+
+`Estimated error` is the one of the LCR meter. The part tester keeps the 1 kΩ whatever the part is, so far away from it the error grows: 47 kΩ is read to about
+25 %. The line at the bottom then says which resistor reads it closely in the LCR meter.
+
+### Transistors
+
+Press **Test** until it says **Transistor**. The tester has one lead and one ground, so it asks you to move them: three steps for the pins and one for the
+gain. The picture shows where each lead goes. Hold the flat side of the transistor towards you with the pins down; pin 1 is at the left. Any other
+numbering is fine, as long as you keep to it.
+
+1. **Step 1 of 3**: lead on pin 1, ground on pin 2, pin 3 free. Wait for the curve, then **push V0**.
+2. **Step 2 of 3**: lead on pin 1, ground on pin 3. Push V0.
+3. **Step 3 of 3**: lead on pin 2, ground on pin 3. Push V0. Now it knows what it is and which pin is the base or the gate.
+4. For an NPN or PNP transistor: **Gain**. Put the 100 kΩ resistor between the two pins that the screen names, and the two leads as it says. Push V0.
+   If the gain is small, it asks for the same once more with collector and emitter exchanged (`Gain, turned round`) and takes the better way round: so it tells the
+   collector from the emitter.
+   No 100 kΩ at hand? Push V0 twice without it. The type and the base are right then, collector and emitter are a guess, and the screen says so.
+5. For a MOSFET: **threshold**. Connect the two pins that the screen names to each other and put the leads as it says. Push V0. If nothing flows it asks for the same
+   as a P channel.
+6. The result: the type, the name under each pin, and the gain or the threshold. **Push V0** for the next transistor.
+
+**MENU** goes back to step 1; on step 1 it closes the tester.
+
+| It says | What you see |
+|---|---|
+| NPN transistor, PNP transistor | C, B, E; the gain (hFE) and at which collector current; the two base voltages. `With a diode from emitter to collector`: a power transistor with a diode inside |
+| MOSFET, N channel; MOSFET, P channel | G, D, S; the threshold `Vgs(th)`, read at 0.25 mA; the diode between source and drain |
+| MOSFET | the same, but it does not open below 3 V. Most power MOSFETs that are not for logic levels need 3 to 4 V |
+| MOSFET, charged | its gate holds a charge and keeps it on. Touch all three pins together with a finger and test again |
+| JFET, N channel; JFET, P channel | the gate and the resistance of the channel. Drain and source are alike |
+| Two diodes; Two diodes in a row | the common pin, or anode, middle and cathode: a double diode. A transistor without any gain looks like one |
+| Potentiometer | the wiper and the resistance from end to end |
+| Short circuit, Nothing found, Not a part it knows | broken, not connected, or something with more inside |
+
+The gain is the one at about 2 to 3 mA. A power transistor has less there than in its data sheet.
+
+Its menu: page 1 **Test** (Part, Transistor), **Level** (2, 5, 7 Vpp: with 2 Vpp a part gets no more than 1 V and 1 mA, but LEDs and zeners are not recognised),
+**Resistor** (leave it at 1 kΩ), **Probes**, **Save to USB** (`dsomod_part_001.csv`: the result and the curve); page 2 **Calibrate**,
+**LCR Meter**, **Impedance**, **Voltmeter**, **Close**.
+
+### What it cannot tell
+
+* Zeners above about 3 V, TVS diodes above about 3 V, and whether a diode holds its reverse voltage. 3.5 V is all there is.
+* Triacs, thyristors, IGBTs, voltage regulators and integrated circuits. They come out as something else or as `Not a part it knows`.
+* Parts in a circuit. Everything beside the part is measured with it.
+* Resistors above about 100 kΩ: use the LCR meter with 10 kΩ or 100 kΩ, `At CH1`.
+
+Without [Zero](#zero) the voltages of diodes can be about 20 mV off. Without [Channels](#channels) the tester tells the kinds apart, but small and large
+values are poor.
 
 ## Voltmeter
 
@@ -159,7 +343,7 @@ since the last reset.
 | | Speed | Fast, Medium, Slow | |
 | | Save to USB | | |
 | | Calibrate | | [its own page](#calibration) |
-| 3 | LCR Meter | | D models only |
+| 3 | LCR Meter, Impedance, Part Tester | | D models only |
 | | Close | | |
 
 `CH1 − CH2` at the lower left is shown when both channels show the same kind of value (both DC, for example).
@@ -174,16 +358,17 @@ The inputs are always DC coupled in the voltmeter, so a channel can show a small
 It makes the meter better at what the scope leaves open: CH1 and CH2 differ by a few percent and by some hundred picoseconds, and
 cables have capacitance and inductance. The meter measures that once, keeps it and takes it out of every reading.
 
-**LCR Meter → page 3 → Calibrate**, or **Voltmeter → page 2 → Calibrate**. The page lists seven steps and shows which are done. Each one
+**LCR Meter → page 3 → Calibrate**. The other three have the same key on their last page (the voltmeter on page 2), and it is the same calibration.
+The page lists seven steps and shows which are done. Each one
 opens a picture of the wiring and numbered instructions. **V0 push** or the first key starts and then saves, **MENU** or the last
 key cancels; nothing changes until you save.
 
 | Step | For | How long | When again |
 |---|---|---|---|
-| [Channels](#channels) | LCR meter, most important | one to two minutes | other cables or probes; the scope's own calibration was run |
-| [Resistors](#resistors) | LCR meter | as long as you type | other resistors |
-| [Open, Short](#open-and-short) | LCR meter, small and large values | 20 s each | other cables, another place for the part; for each resistor |
-| [Zero](#zero) | voltmeter | half a minute | now and then; let the scope warm up for half an hour |
+| [Channels](#channels) | LCR meter, Impedance and Part Tester, most important | one to two minutes | other cables or probes; the scope's own calibration was run |
+| [Resistors](#resistors) | the same three | as long as you type | other resistors |
+| [Open, Short](#open-and-short) | the same three, small and large values | 20 s each | other cables, another place for the part; for each resistor |
+| [Zero](#zero) | voltmeter, and the volts of diodes in the Part Tester | half a minute | now and then; let the scope warm up for half an hour |
 | [CH1 Gain, CH2 Gain](#gain) | voltmeter | a minute | once a year, or after the scope's own calibration |
 
 The calibration of 1X and of 10X probes is kept apart. The page's title says `Calibrate with Probes 10X`, and changing Probes
@@ -331,6 +516,19 @@ What it cannot do:
 | Check the wiring: CH1 and CH2 are swapped, or get another signal | The reading would be a part that gives power back, and no part does. CH1 goes to Gen Out, CH2 to where the resistor and the part meet; nothing else is connected to the two |
 | CH1 and CH2 are swapped: CH1 goes to Gen Out, CH2 to the part | The same, found during Open. Exchange the two, then Again |
 | As small as the leads: do Calibrate > Short (page 3), then measure again | The signal is good enough, but nobody knows how much of it is the leads. Typical for coils below 1 µH, at 1 MHz with Level 7 Vpp |
+| CH2 has more than this sine: another signal, or a diode or the like (Part Tester) | What comes back at CH2 is not the generator's sine alone. A diode or transistor: use the Part Tester. Else CH2 sees another signal: check its clip and the ground |
+| Measuring 100 Hz to 10 MHz: 12 of 49 | Impedance: how far it is |
+| Done. Calibrate > Open and Short take the leads out of the curve | Impedance: finished. The two steps matter at the ends of the scale |
+| No resonance in this range | Impedance: V0 was pushed, but there is nothing to jump to |
+| Zoom: this is as close as it goes; Zoom: this is the whole range. From and To set it | Impedance: the two ends of the zoom |
+| Resistor: the part tester is made for 1 kΩ | Put 1 kΩ into the circuit and set Resistor to it |
+| Put a part between the two leads. Put capacitors in empty | Part Tester: it is ready. Empty means discharged |
+| CH2 gets another signal. It goes between the resistor and the part | Part Tester, with `Check the wiring` in large letters. The samples on CH2 do not repeat with the generator |
+| Too much signal on a channel: Probes do not fit, or another signal | Part Tester: the Probes setting and the switch on the probes differ, or the part is in a live circuit |
+| No current: is the 100 kΩ in? V0 push again goes on without it | Part Tester, Gain: the resistor is missing or a lead is off |
+| No current anywhere: not connected, or broken | Part Tester: all three pairs of pins are open |
+| Touch all three pins together with a finger, then start again | Part Tester: a MOSFET that is still switched on |
+| Meter: the scope does not say its probe setting | The meter did not open, because phoenix was too busy to answer. Open it again |
 | No samples from the scope | phoenix does not deliver records. If it stays, close the meter and open it again |
 | CH2 reads 10 % of CH1: are both on Gen Out, with equal probes? | One channel is not connected, or one probe is at 10X and the other at 1X |
 | CH1 and CH2 need the same Probe setting | Probes on page 2 sets both |
@@ -346,16 +544,23 @@ resistor is at Gen Out and the part at ground. `At CH1`: the part is at Gen Out 
 
 ## Saving and the console
 
-**Save to USB** or the SAVE key appends one line to `dsomod_meter.csv` in the root of the stick: time, what was set, the value and everything on
-the screen.
+**Save to USB** or the SAVE key writes to the root of the stick:
+
+| From | File | What is in it |
+|---|---|---|
+| LCR meter, voltmeter | `dsomod_meter.csv` | one more line at each press: time, what was set, the value and everything on the screen |
+| Impedance | `dsomod_impedance_001.csv`, `_002` … | one line per frequency: the size of Z, phase, R, X, C or L, estimated error |
+| Part tester | `dsomod_part_001.csv`, `_002` … | the result, then the curve: volts and amperes |
 
 From SSH or the USB console:
 
 ```sh
-dsomod meter lcr              # open the LCR meter (or: volt)
+dsomod meter lcr              # open the LCR meter (or: sweep = Impedance, part = Part Tester, volt)
 dsomod meter set freq 10k     # a setting, as in the menus
-dsomod meter set              # ... the names: measure, freq, level, resistor, part, circuit, speed,
-                              #     relative, probes, probe1, probe2, ch1, ch2, range, mode
+dsomod meter set              # ... the names: mode, measure, freq, level, resistor, part, circuit, speed,
+                              #     relative, probes, probe1, probe2, ch1, ch2, range,
+                              #     show, from, to, points, repeat (Impedance), test, drive (Part Tester)
+dsomod meter do again         # a key: save, again, zoom-in, zoom-out
 dsomod meter status           # the last reading as KEY=VALUE
 dsomod meter off              # close it
 ```
@@ -365,7 +570,9 @@ A wrong value prints the ones that are possible (`Meter: freq can be 100 Hz, 120
 ## How it works
 
 Code: [`meter.c`](../workspace/custom_fw/src/dsomod/meter.c) (the job: settings, records, keys, calibration),
-[`mcalc.c`](../workspace/custom_fw/src/dsomod/mcalc.c) (the arithmetic, no hardware),
+[`meter_sweep.c`](../workspace/custom_fw/src/dsomod/meter_sweep.c) (Impedance),
+[`meter_part.c`](../workspace/custom_fw/src/dsomod/meter_part.c) (Part Tester),
+[`mcalc.c`](../workspace/custom_fw/src/dsomod/mcalc.c) and [`mpart.c`](../workspace/custom_fw/src/dsomod/mpart.c) (the arithmetic, no hardware),
 [`meter_ui.c`](../workspace/custom_fw/src/dsomod/meter_ui.c) (the screens),
 `mfonts.h` (the large figures; [FONTS.md](FONTS.md)).
 
@@ -406,6 +613,22 @@ a whole number of steps, with the fraction cut off, so the meter asks for voltag
 ([GENCAL.md](GENCAL.md)). Below 30 steps of amplitude it adds DC offsets of a quarter step and averages, because a small sine on a 12-bit
 converter is not quite a sine. In the PC test this makes the worst pair of different V/div settings go from 3.8 % to 0.8 %.
 
+**The impedance graph.** Each point is one LCR reading. phoenix needs about a second to change the time base and 0.4 s to change a V/div, so the sweep
+avoids both: it keeps a time base as long as 5 to 160 periods fit into a record, goes up and then down again in turns instead of jumping back, and works out
+from the neighbouring points which V/div the next one needs. The wait after a change of the frequency is 0.8 divided by the distance to the next point in
+hertz (2 s at most), because what is narrower than the distance cannot be seen anyway, and what is as narrow needs that long to settle. Resonances are
+where the phase goes through 0; the frequency is worked out between the points and Q from how fast the phase turns there. Above 1 MHz the channel differences go on as
+they were at 1 MHz, and the estimated error gets 0.3 % for each MHz.
+
+**The part tester.** Many periods of the 100 Hz sine are folded onto one, which gives the curve without its noise. It is called linear when current and voltage
+follow one ellipse. What does not is measured again, one direction at a time, with the V/div that fits that direction; Vf is taken from the curve at 1 mA and 0.1 mA. What is linear is read with
+the LCR meter's arithmetic at the one or two frequencies that suit it, large capacitors at 100 kHz as well for the ESR. When the curve changes, the reading starts again. If the samples at CH2 do not
+repeat with the generator (more than 8 % of CH1 is left over), it is another signal and no part.
+
+For three pins it collects which pair conducts in which direction, and with what voltage. Two diodes from one pin are an NPN, two towards one pin a PNP, one
+diode a MOSFET, a resistance with two diodes from the third pin to its ends a JFET. Collector and emitter cannot be told apart that way. The gain can tell them: with 100 kΩ
+from collector to base the collector current is nearly all gain times base current, and turned round a transistor has hardly any.
+
 **Voltmeter.** The mean and the rms come from records at 10 ms/div, 25 kSa/s. A wave whose frequency is a multiple of the sample rate would look like DC there
 (100 kHz and 1 MHz are), so a new reading that looks like DC is checked at 10 µs/div, and the time base is chosen so that neither the
 frequency nor its double stands still. The frequency comes from the FPGA's counter; the digits of a slow wave come from the samples
@@ -421,8 +644,8 @@ CSV line in a process of their own, so the screen goes on.
 
 ## How it was tested
 
-* **On a PC** (`make test-meter`): the arithmetic, 261 checks on made-up circuits, with noise, 8 bits and channels that differ; the calibration
-  file, whole and damaged; every screen in every theme as a picture.
+* **On a PC** (`make test-meter`): the arithmetic, 504 checks on made-up circuits, with noise, 8 bits and channels that differ; the calibration
+  file, whole and damaged; the part tester, 4291 checks on made-up curves of every kind of part it knows; every screen in every theme as a picture.
 * **In the emulator**, phoenix 20250418. QEMU's FPGA model got two properties ([emulator.md](emulator.md)): `lcr` puts the circuit above, with any
   R, L and C and with cables, between the generator and the channels, and `chan-err` gives each channel its own gain error at each V/div, an offset, a
   delay, a limited bandwidth and a bent converter, and the generator its 12 bits. Calibrated and measured with the keys and the screens
@@ -433,6 +656,11 @@ CSV line in a process of their own, so the screen goes on.
 * Spectrum, Bode Plot, Harmonics and Segments opened from the meter and the other way round.
 * A C model (the emulator told so): no LCR Meter in Apps, `dsomod meter lcr` refuses, the voltmeter and its calibration work.
 * Wrong wiring: another signal on the inputs, and an Open that reads as with swapped channels.
+* **Impedance, in the emulator:** a capacitor, a coil, a resonant circuit and a crystal, each against what was set; zoom, cursor, all four views, Repeat, RUN/STOP, saving.
+* **Part tester, in the emulator:** 1, 2.2, 4.7 and 10 Ω, 4.7 and 47 kΩ, 22 pF, 10 and 100 nF, 1 and 470 µF, 1 and 100 µH, 10 mH, a short, nothing, two LEDs, a silicon and a Schottky diode, zeners of 2.7 and 5.1 V,
+  crossed diodes, another signal on CH2: all named right in 1 to 6 s (the 5.1 V zener as a silicon diode, with the note about it). Transistors: NPN (gain 201 of 200, the other way round 305 of 300),
+  PNP (157 of 150), an NPN with a diode inside (29 of 30), an N and a P channel MOSFET (2.13 V of 2.1, −2.44 V of −2.4), without the 100 kΩ, and with nothing connected.
+* Both with 1X and 10X probes, with Display → Refresh on Stock and with the longest memory depth; closed and opened again at once, six times.
 * 10X probes: their own calibration, and the 1X one back after the change.
 
 **On a real scope** (a DSO2D15, 2026-12-19), with nothing connected: both meters open, find their range, read the noise of the open inputs and say that
@@ -453,5 +681,5 @@ its signal comes 0.33 to 0.40 ns later. Two runs one after the other agree withi
 22.5 µH ± 2.0 % at 1 MHz, with 2.2 Ω of wire. At 1 kHz the meter first claimed 33.6 µH ± 4.8 %: that was the error of Z, which is nearly all wire there. It now
 shows about ± 50 % and names the frequency to take. A 220 nH coil gave a clear signal at 1 MHz, but no value without Short.
 
-Not done: more parts, a known voltage, or the other steps of the calibration on a real scope. The generator's real distortion, the probes and the noise on real cables are not in the
+Not done: the impedance graph and the part tester on a real scope; more parts, a known voltage, or the other steps of the calibration there. The generator's real distortion, the probes and the noise on real cables are not in the
 numbers above.

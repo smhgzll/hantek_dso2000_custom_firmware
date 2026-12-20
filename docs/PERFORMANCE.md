@@ -40,7 +40,7 @@ The same for a setting that cuts a capture short. phoenix's capturing thread the
 milliseconds later: a step of the time base knob could take 0.67 s to show. In Smooth and
 Economy the sleep ends with the setting (emulator: about 0.1 s for every step).
 
-While the [LCR meter or the voltmeter](METER.md) covers the screen it is always Smooth. With Stock, phoenix's drawing thread
+While the [LCR meter, the impedance graph, the part tester or the voltmeter](METER.md) covers the screen it is always Smooth. With Stock, phoenix's drawing thread
 then only sleeps, with its lock held, and a setting took 1 to 9 s on a real scope instead of 0.2 s.
 
 `PACE=smooth|economy|stock` in `/etc/dsomod/theme.conf`, or `dsomod theme pace VALUE`.
