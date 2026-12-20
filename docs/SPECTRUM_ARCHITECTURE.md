@@ -185,6 +185,19 @@ long records dsomod does the same transfer by hand, in bursts of 64 bytes that a
 
 Only the long records of the analyzer and the receiver are read like this. phoenix's own reading is as before.
 
+**Faster still (tried, not in the app yet).** On a real DSO2D15 (2026-12-20) with a trial build, pieces of 4000 bytes, the scope stopped, compared byte by byte with phoenix's way under one lock:
+
+| Way | Time a piece, mean (best) | Wrong bytes in 16 MB |
+|---|---|---|
+| processor, 50 MHz (as now) | 1.26 to 1.41 ms (0.71) | 0 |
+| DMA, 50 MHz | 0.87 ms (0.70) | 0 |
+| processor, 100 MHz | 0.52 to 0.62 ms (0.35) | 200 to 250 |
+| **DMA, 100 MHz** | 0.49 to 0.50 ms (0.39) | **0** |
+
+* 100 MHz is the controller's next step above 50 MHz (half the bus clock); there is none in between.
+* At 100 MHz the controller has to take each bit half a cycle later (bit 11 of its transfer register). Even then the first byte of every burst is wrong: the reading starts 8 bytes early, and these are dropped.
+* The DMA controller (normal channel, from SPI1's receive FIFO to one locked page of memory) is not used by the scope's kernel. While it works, about three quarters of the processor stays free, for the mixer of the piece before.
+
 The mixer became faster as well: its table of 16 KB was read in strides, and nearly every sample had to wait for the memory. `ddc_start()` lays it out in the order of use. On the scope's processor: 0.13 to 0.16 µs a sample before, 0.09 µs now, with the same numbers to the last bit.
 
 ## The scale fits the signal
