@@ -176,7 +176,10 @@ Problems reported with Hantek's own software are in [STOCK_ISSUES.md](STOCK_ISSU
   (`int hwep alloc failed`): the last one plugged in got no endpoint and does nothing.
 * After phoenix builds a menu again, the first "next page" press (F6, or the panel's own
   key) is ignored. Press it again.
-* Keyboards and mice were tested in the emulator only (QEMU's `usb-kbd` and `usb-mouse`).
+* Also too many in the emulator: hub, USB stick, network adapter, logic analyzer and mouse. Without the stick the other four work together.
+* phoenix closes its own lists 3 s after the last key. A click on a value after that only meets the wave area.
+* With `MOUSE_POINTER=0` the Up and Down keys turn the V0 knob the old way: Down goes up in phoenix's lists. The web page's arrow keys do the same.
+* Keyboards and mice were tested in the emulator only (QEMU's `usb-kbd`, `usb-mouse` and `usb-tablet`).
   See [USB_INPUT.md](USB_INPUT.md).
 
 ## Logic analyzer

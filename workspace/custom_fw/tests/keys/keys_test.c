@@ -76,6 +76,17 @@ int main(void)
     drain(q, n, down, up, 0, 0);
     CHECK(up[40] == 4, "%d whole steps", up[40]);
 
+    /* a step from the web page or a USB mouse: its press comes in a read of
+     * its own, and an open list took that for a step too */
+    n = add(q, 0, 45, 1, 0);
+    CHECK(hantek(q, pkey_run(q, n), &code, &value) == 1 && value == 1, "without pkey_knobs() the press is a key");
+    pkey_knobs(q, n);
+    CHECK(!hantek(q, pkey_run(q, n), &code, &value), "a knob's press alone is nothing");
+    n = add(q, 0, 45, 0, 20); pkey_knobs(q, n);
+    CHECK(hantek(q, n, &code, &value) == 1 && value == 0 && code == 45, "its release is the step");
+    n = add(q, 0, 18, 1, 0); pkey_knobs(q, n);
+    CHECK(hantek(q, n, &code, &value) == 1 && value == 1, "a button's press stays");
+
     /* a held key's repeats: one read */
     n = 0; memset(down, 0, sizeof down);
     n = add(q, n, 5, 1, 0); for (int i = 0; i < 20; i++) n = add(q, n, 5, 2, 250 + 33 * i);
@@ -116,9 +127,10 @@ int main(void)
             int take = rand() % 50;
             if (take > m - at) take = m - at;
             if (at < m && !have && !take) take = 1;
-            memcpy(q + have, all + at, (size_t)take * sizeof *q); at += take; have += take;
+            memcpy(q + have, all + at, (size_t)take * sizeof *q); pkey_knobs(q + have, take); at += take; have += take;
             int g = pkey_run(q, have), cd, v, cnt = hantek(q, g, &cd, &v);
             if (cnt && v == 0) up[cd] += cnt;
+            CHECK(!cnt || !v || !is_knob((unsigned)cd), "run %d: a knob's press", t);
             if (cnt && v && !is_knob((unsigned)cd)) { down[cd] += cnt; if (ng < 400) got[ng++] = cd; }
             memmove(q, q + g, (size_t)(have - g) * sizeof *q); have -= g;
         }

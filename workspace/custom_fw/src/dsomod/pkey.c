@@ -68,6 +68,17 @@ HIDDEN int pkey_run(const struct input_event *q, int n)
     return end;
 }
 
+/* A knob's step is its release; the press before it means nothing to the
+ * values phoenix sets, but its open lists take both for a step. The front
+ * panel writes the two at once. A step from the web page or from a USB
+ * keyboard or mouse comes as two reads 20 ms apart and went two lines. So the
+ * presses become EV_SYN, which phoenix ignores */
+HIDDEN void pkey_knobs(struct input_event *q, int n)
+{
+    for (int i = 0; i < n; i++)
+        if (q[i].type == EV_KEY && q[i].value && is_knob(q[i].code)) { q[i].type = EV_SYN; q[i].code = 0; q[i].value = 0; }
+}
+
 /* drops presses (and repeats) of keys older than STALE_MS; the clocks may
  * have been set since, so only a plain age counts. Returns what is left */
 HIDDEN int pkey_stale(struct input_event *q, int n, int64_t now_ms)
@@ -121,6 +132,7 @@ HIDDEN ssize_t pkey_give(int fd, void *buf, ssize_t r, size_t len)
         int n = (int)(r / sz);
         if (n > EV_MAX_Q - g_n) n = EV_MAX_Q - g_n;
         memcpy(g_q + g_n, buf, (size_t)n * sz);
+        pkey_knobs(g_q + g_n, n);
         g_n += n;
     }
     int max = (int)(len / sz);

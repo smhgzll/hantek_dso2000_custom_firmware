@@ -20,7 +20,7 @@ reuse parts of it. The user guide (warnings, installation, backups) is the
 | [RESTORE.md](RESTORE.md) | Putting settings, calibration, the EEPROM, `/dso` or the kernel back from a backup |
 | [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md) | The USB logic analyzer under Decode: supported analyzers, the screen, the console commands, the web page's Logic tab, how capture and decoding work, the emulator's virtual analyzer |
 | [TERMINAL.md](TERMINAL.md) | The Terminal: a shell on the scope's screen with a USB keyboard and on the web page; `dsomod top`, `dsomod fetch` |
-| [USB_INPUT.md](USB_INPUT.md) | USB keyboards and mice on the front port: the key map, your own keys, the limits |
+| [USB_INPUT.md](USB_INPUT.md) | USB keyboards and mice on the front port: the key map, your own keys, the mouse pointer, the limits |
 | [GENCAL.md](GENCAL.md) | The signal generator's calibration: where it is stored, how the gencal package changes it |
 | [CALIBRATION.md](CALIBRATION.md) | Research: what phoenix's channel calibration covers, where it is kept (`cali.dat`, the EEPROM), what runs it, what dsomod could add |
 | [QUICK_FETCH.md](QUICK_FETCH.md) | Reading phoenix's whole waveform record: Quick Save, `dsomod wave`, the record's format |

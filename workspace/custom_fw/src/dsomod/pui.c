@@ -1652,33 +1652,84 @@ static void watch_poll(void)
 }
 
 int pspec_full(void) HIDDEN;                  /* pspec.c */
+int plist_rows(void *menu, void *top) HIDDEN; /* plist.c */
+void *pptr_update(void) HIDDEN;               /* pptr.c */
+void pptr_updated(void *hold) HIDDEN;
 
 /* The meter had the LCD and has given it back: every window that is open now
  * (the scope's screen, a side menu, a dialog) is painted whole. phoenix
  * itself only paints what changes, so the menu's place stayed empty.
  * libanolis's window manager knows them: get_top gives how many there are,
  * get_window the i-th */
+static int windows(void **win, int (*r)[4], int max)
+{
+    static void *(*mgr)(void);
+    static int (*top)(void *);
+    static void *(*get)(void *, int);
+    static wrect_t rect;
+    if (!rect) {
+        mgr = (void *(*)(void))phook_real_fn("libanolis", "anolis_default_wnd_manager");
+        top = (int (*)(void *))phook_real_fn("libanolis", "anolis_wnd_manager_get_top");
+        get = (void *(*)(void *, int))phook_real_fn("libanolis", "anolis_wnd_manager_get_window");
+        rect = (wrect_t)phook_real_fn("libanolis", "anolis_widget_rect");
+    }
+    void *m = mgr && top && get && rect && anolis_known() ? mgr() : NULL;
+    int n = m ? top(m) : 0, k = 0;
+    for (int i = 0; i < n && i < 16 && k < max; i++) {
+        void *w = get(m, i);
+        if (!w) continue;
+        r[k][0] = r[k][1] = r[k][2] = r[k][3] = 0;
+        rect(w, r[k]);
+        if (r[k][2] <= 0 || r[k][3] <= 0) continue;
+        if (win) win[k] = w;
+        k++;
+    }
+    return k;
+}
+
 static void full_end(void)
 {
     static int was;
     if (pspec_full()) { was = 1; return; }
     if (!was || !g_inv) return;
     was = 0;
-    void *(*mgr)(void) = (void *(*)(void))phook_real_fn("libanolis", "anolis_default_wnd_manager");
-    int (*top)(void *) = (int (*)(void *))phook_real_fn("libanolis", "anolis_wnd_manager_get_top");
-    void *(*get)(void *, int) = (void *(*)(void *, int))phook_real_fn("libanolis", "anolis_wnd_manager_get_window");
-    wrect_t rect = (wrect_t)phook_real_fn("libanolis", "anolis_widget_rect");
-    void *m = mgr && top && get && rect && anolis_known() ? mgr() : NULL;
-    int n = m ? top(m) : 0;
-    for (int i = 0; i < n && i < 16; i++) {
-        void *w = get(m, i);
-        int r[4] = { 0, 0, 0, 0 };
-        if (!w) continue;
-        rect(w, r);
-        /* (a window's picture is as large as the screen: r is its place in it) */
-        if (r[2] > 0 && r[3] > 0) g_inv(w, r);
-    }
+    void *w[16];
+    int r[16][4], n = windows(w, r, 16);
+    /* (a window's picture is as large as the screen: r is its place in it) */
+    for (int i = 0; i < n; i++) g_inv(w[i], r[i]);
 }
+
+/* for the mouse pointer (pptr.c): where phoenix's windows are. The scope's
+ * screen is the first one; then those that are over it, the topmost one last
+ * (the rule of libanolis's own anolis_window_rect_clip_by_other) */
+HIDDEN int pui_windows(int (*r)[4], int max, int *rows);
+int pui_windows(int (*r)[4], int max, int *rows)         /* rows: the values of the list on top, 0: there is none */
+{
+    static int (*vis)(void *);
+    static unsigned (*zorder)(void *);
+    if (!vis) vis = (int (*)(void *))phook_real_fn("libanolis", "anolis_widget_is_visible");
+    if (!zorder) zorder = (unsigned (*)(void *))phook_real_fn("libanolis", "anolis_widget_get_zorder");
+    void *w[16];
+    int q[16][4], n = g_main_win && vis && zorder && max > 0 ? windows(w, q, 16) : 0, k = 0;
+    unsigned z[16];
+    void *menu = NULL, *top = NULL;
+    *rows = 0;
+    for (int i = 0; i < n; i++) {
+        unsigned o = zorder(w[i]);
+        int j = k;
+        if (w[i] != g_main_win && (o <= zorder(g_main_win) || !vis(w[i]))) continue;
+        if (k == max) break;
+        for (k++; j > 0 && z[j - 1] > o; j--) { z[j] = z[j - 1]; memcpy(r[j], r[j - 1], sizeof r[j]); }
+        z[j] = o;
+        memcpy(r[j], q[i], sizeof r[j]);
+        if (j == k - 1) top = w[i];
+        if (q[i][0] == MENU_X && q[i][3] == WIN_H) menu = w[i];
+    }
+    if (menu) *rows = plist_rows(menu, top);
+    return k;
+}
+HIDDEN int pui_cards(void);
+int pui_cards(void) { return g_layout > 0; }
 
 /* every frame (ptheme.c's theme_tick): the record bar again when what it
  * shows changed */
@@ -1756,7 +1807,10 @@ int anolis_window_update(void *win, void *arg)
     if (in_inv && in_inv == (int)syscall(SYS_gettid)) {
         /* more than 7 dirty rectangles: libanolis flushes inside it */
         if (win == g_main_win && g_repaint > 0 && g_repainted && anolis_known() && full_copy(win, arg)) g_repaint = 0;
-        return real ? real(win, arg) : -1;
+        void *ptr = pptr_update();
+        int r = real ? real(win, arg) : -1;
+        pptr_updated(ptr);
+        return r;
     }
     if (win && inv && rect) {
         ui_params_t u;
@@ -1810,9 +1864,12 @@ int anolis_window_update(void *win, void *arg)
             }
         }
     }
+    void *ptr = pptr_update();                /* the mouse pointer (pptr.c) */
     int part = real && g_paint ? pdirt_update(win, real, g_paint) : 0;
     if (part == 2 && win == g_main_win && g_repainted) g_repaint = 0;
-    return part ? 0 : real ? real(win, arg) : -1;
+    int r = part ? 0 : real ? real(win, arg) : -1;
+    pptr_updated(ptr);
+    return r;
 }
 
 /* ------------------------------------------------- what a paint costs */

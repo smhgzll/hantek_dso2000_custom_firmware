@@ -59,6 +59,7 @@ typedef struct { fb_t fb; input_t in; conf_t cf; } ui_t;
 int  ui_scale(ui_t *u);                                   /* text scale: 2 on the 800x480 LCD */
 int  ui_body_y(ui_t *u);                                  /* first line below the title */
 void ui_frame(ui_t *u, const char *title, const char *footer);
+int  ui_close_box(ui_t *u, int on);                       /* what ui_frame() does with the mouse: 1 = an x is at the top right */
 int  ui_has_panel(ui_t *u);                               /* the scope's own front panel */
 
 /* splash.c */

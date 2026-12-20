@@ -4,6 +4,7 @@
 #include "dfonts.h"          /* the glyphs: first, before ui.h asks for the ids only */
 #include "dsomod.h"
 #include "ui.h"
+#include "mouse.h"
 #include "font8x16.h"
 #include <fcntl.h>
 #include <stdarg.h>
@@ -61,7 +62,10 @@ void fb_flush_rows(fb_t *fb, int y0, int h)
     int rs = sw ? 0 : 16, bs = sw ? 16 : 0;       /* where red / blue come from */
     if (y0 < 0) { h += y0; y0 = 0; }
     if (y0 + h > fb->h) h = fb->h - y0;
+    /* the mouse pointer stays on top, and can move between two blocks of lines */
+    ptr_shm_t *ptr = mouse_shm();
     for (int y = y0; y < y0 + h; y++) {
+        if (ptr && (y == y0 || !(y & 31))) { if (y != y0) mouse_unlock(ptr); mouse_lock(ptr); }
         const uint32_t *s = fb->back + (size_t)y * fb->w;
         uint8_t *d = fb->mem + (size_t)y * fb->stride;
         switch (fb->bpp) {
@@ -89,7 +93,9 @@ void fb_flush_rows(fb_t *fb, int y0, int h)
             }
             break; }
         }
+        if (ptr && ptr->on && y >= ptr->y && y < ptr->y + PTR_H) ptr_over(ptr, fb->mem, y, y + 1);
     }
+    if (ptr && h > 0) mouse_unlock(ptr);
 }
 
 void fb_fill(fb_t *fb, int x, int y, int w, int h, uint32_t rgb)

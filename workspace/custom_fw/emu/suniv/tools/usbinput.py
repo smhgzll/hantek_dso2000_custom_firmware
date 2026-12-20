@@ -6,7 +6,12 @@ hub exists; QEMU built with CONFIG_USB_HID, see apply-overlay.sh):
   usbinput.py del            unplug both
   usbinput.py key QCODE [ms] press and release (ms held, default 80), e.g. esc, f6, u
   usbinput.py wheel up|down [n]
-  usbinput.py click left|right
+  usbinput.py click [left|right]
+  usbinput.py mouse|tablet   only a usb-mouse, or a usb-tablet (it says where the pointer is), on 1.4
+  usbinput.py move DX DY     counts of the mouse
+  usbinput.py to X Y         the tablet's place, in pixels of the LCD
+  usbinput.py down|up left|right
+  usbinput.py do 'STEP;STEP' several of the above in one go, and 'wait MS'
   usbinput.py net-off|net-on unplug / plug the USB network adapter (hub port 1.2):
                              the controller has too few endpoints for stick,
                              adapter, keyboard and mouse together
@@ -40,29 +45,52 @@ def ev(dev, events):
     return qmp([('input-send-event', {'events': events})])
 
 
+def btn(name, down):
+    return ev('umouse', [{'type': 'btn', 'data': {'down': down, 'button': name}}])
+
+
+def step(a):
+    if a[0] == 'add':
+        return qmp([('device_add', {'driver': 'usb-kbd', 'id': 'ukbd', 'port': '1.3'}),
+                    ('device_add', {'driver': 'usb-mouse', 'id': 'umouse', 'port': '1.4'})])
+    if a[0] in ('mouse', 'tablet'):
+        return qmp([('device_add', {'driver': 'usb-' + a[0], 'id': 'umouse', 'port': '1.4'})])
+    if a[0] == 'del':
+        return qmp([('device_del', {'id': 'ukbd'}), ('device_del', {'id': 'umouse'})])
+    if a[0] == 'key':
+        k = {'type': 'qcode', 'data': a[1]}
+        ev('ukbd', [{'type': 'key', 'data': {'down': True, 'key': k}}])
+        time.sleep((int(a[2]) if len(a) > 2 else 80) / 1000)
+        return ev('ukbd', [{'type': 'key', 'data': {'down': False, 'key': k}}])
+    if a[0] == 'wheel':
+        for _ in range(int(a[2]) if len(a) > 2 else 1):
+            btn('wheel-' + a[1], True)
+            btn('wheel-' + a[1], False)
+            time.sleep(0.3)
+        return 'ok'
+    if a[0] == 'net-off':
+        return qmp([('device_del', {'id': 'usbnet0'})])
+    if a[0] == 'net-on':
+        return qmp([('device_add', {'driver': 'usb-net', 'netdev': 'usbnet', 'id': 'usbnet0', 'port': '1.2'})])
+    if a[0] == 'click':
+        b = a[1] if len(a) > 1 else 'left'
+        btn(b, True)
+        time.sleep(0.08)
+        return btn(b, False)
+    if a[0] in ('down', 'up'):
+        return btn(a[1], a[0] == 'down')
+    if a[0] == 'move':
+        return ev('umouse', [{'type': 'rel', 'data': {'axis': c, 'value': int(v)}} for c, v in zip('xy', a[1:])])
+    if a[0] == 'to':
+        return ev('umouse', [{'type': 'abs', 'data': {'axis': c, 'value': round((int(v) + 0.5) * 32767 / n)}}
+                             for c, v, n in zip('xy', a[1:], (800, 480))])
+    if a[0] == 'wait':
+        time.sleep(int(a[1]) / 1000)
+        return 'ok'
+    sys.exit('unknown: ' + a[0])
+
+
 a = sys.argv[1:]
-if a[0] == 'add':
-    print(qmp([('device_add', {'driver': 'usb-kbd', 'id': 'ukbd', 'port': '1.3'}),
-               ('device_add', {'driver': 'usb-mouse', 'id': 'umouse', 'port': '1.4'})]))
-elif a[0] == 'del':
-    print(qmp([('device_del', {'id': 'ukbd'}), ('device_del', {'id': 'umouse'})]))
-elif a[0] == 'key':
-    k = {'type': 'qcode', 'data': a[1]}
-    ev('ukbd', [{'type': 'key', 'data': {'down': True, 'key': k}}])
-    time.sleep((int(a[2]) if len(a) > 2 else 80) / 1000)
-    print(ev('ukbd', [{'type': 'key', 'data': {'down': False, 'key': k}}]))
-elif a[0] == 'wheel':
-    for _ in range(int(a[2]) if len(a) > 2 else 1):
-        b = 'wheel-' + a[1]
-        ev('umouse', [{'type': 'btn', 'data': {'down': True, 'button': b}}])
-        ev('umouse', [{'type': 'btn', 'data': {'down': False, 'button': b}}])
-        time.sleep(0.3)
-    print('ok')
-elif a[0] == 'net-off':
-    print(qmp([('device_del', {'id': 'usbnet0'})]))
-elif a[0] == 'net-on':
-    print(qmp([('device_add', {'driver': 'usb-net', 'netdev': 'usbnet', 'id': 'usbnet0', 'port': '1.2'})]))
-elif a[0] == 'click':
-    ev('umouse', [{'type': 'btn', 'data': {'down': True, 'button': a[1]}}])
-    time.sleep(0.08)
-    print(ev('umouse', [{'type': 'btn', 'data': {'down': False, 'button': a[1]}}]))
+for st in [x.split() for x in a[1].split(';') if x.strip()] if a[0] == 'do' else [a]:
+    r = step(st)
+print(r)

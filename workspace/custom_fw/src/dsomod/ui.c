@@ -1,6 +1,7 @@
 /* dsomod on-screen menu: Overclock / Tools / System info */
 #include "dsomod.h"
 #include "ui.h"
+#include "ptr.h"
 #include "brand.h"
 #include "term.h"
 #include <dirent.h>
@@ -77,6 +78,26 @@ static void card(ui_t *u, int x, int y, int w, int h)
 
 static int footer_h(ui_t *u) { (void)u; return FONT_H + 12; }
 
+/* with a mouse: an x at the top right, the same as the MENU key. The first
+ * thing of a screen: it also forgets the spots of the one before */
+int ui_close_box(ui_t *u, int on)
+{
+    fb_t *f = &u->fb;
+    const uint32_t *c = ui_theme()->c;
+    input_spots(&u->in);
+    if (!on || !input_mouse_there(&u->in)) return 0;
+    int th = FONT_H * S(u) + 16, n = 26, x = f->w - 12 - n, y = (th - n) / 2, m = x + n / 2, k = y + n / 2;
+    fb_rrect(f, x, y, n, n, radius(8), c[TC_PANEL_HI], c[TC_PANEL], 256);
+    fb_rrect_line(f, x, y, n, n, radius(8), ui_mix(c[TC_PANEL_HI], c[TC_ACCENT], 110), 256);
+    int a[4] = { (m - 5) * 16, (k - 5) * 16, (m + 5) * 16, (k + 5) * 16 }, b[4] = { (m - 5) * 16, (k + 5) * 16, (m + 5) * 16, (k - 5) * 16 };
+    uint32_t ink = ui_readable(c[TC_TEXT], c[TC_PANEL]);
+    fb_poly(f, a, 2, 32, ink, 256);
+    fb_poly(f, b, 2, 32, ink, 256);
+    input_spot_key(&u->in, x - 8, 0, n + 20, th, K_BACK, 0);
+    return 1;
+}
+
+static int g_busy;                                           /* log_draw(): a command is at work, nothing to close */
 static void frame(ui_t *u, const char *title, const char *footer)
 {
     fb_t *f = &u->fb;
@@ -90,7 +111,8 @@ static void frame(ui_t *u, const char *title, const char *footer)
     int face = S(u) >= 2 ? DFACE_UI25 : DFACE_UI15;
     fb_atext(f, face, 46, th / 2 + (S(u) >= 2 ? 8 : 5), title, c[TC_TEXT]);
     char v[48]; snprintf(v, sizeof v, "dsomod %s%s", DSOMOD_VERSION, oc_hw_ok() ? "" : "  EMULATOR");
-    fb_atext(f, DFACE_UI12, f->w - 14 - fb_atext_w(DFACE_UI12, v), th / 2 + 4, v, ui_readable(c[TC_TEXT_DIM], c[TC_SCREEN]));
+    int right = ui_close_box(u, footer != NULL && !g_busy) ? 52 : 14;
+    fb_atext(f, DFACE_UI12, f->w - right - fb_atext_w(DFACE_UI12, v), th / 2 + 4, v, ui_readable(c[TC_TEXT_DIM], c[TC_SCREEN]));
     fb_fill(f, 0, th, f->w, 2, c[TC_ACCENT]);
     if (footer) {
         int fh = footer_h(u), fy = f->h - fh;
@@ -164,6 +186,7 @@ static int list(ui_t *u, const char *title, item_t *it, int n, int *sel, int *ad
             } else {
                 fb_rrect(f, 8, y, lw, h, radius(10), ui_mix(c[TC_PANEL_HI], c[TC_PANEL], 110), c[TC_PANEL], 200);
             }
+            input_spot(&u->in, 8, y, lw, h, 1 + i);
             int base = y + h / 2 + (big ? 8 : 6);
             char lab[64];
             snprintf(lab, sizeof lab, "%s", it[i].label);
@@ -185,6 +208,8 @@ static int list(ui_t *u, const char *title, item_t *it, int n, int *sel, int *ad
                     int r[6] = { (px + pw - 14) * 16, my - d, (px + pw - 10) * 16, my, (px + pw - 14) * 16, my + d };
                     fb_poly(f, l, 3, 28, vc, 220);
                     fb_poly(f, r, 3, 28, vc, 220);
+                    input_spot(&u->in, px, y, pw / 2, h, 100 + i);
+                    input_spot(&u->in, px + pw / 2, y, pw - pw / 2 + 8, h, 200 + i);
                 }
                 lab_max = px - 8 - 22;
             }
@@ -218,6 +243,19 @@ static int list(ui_t *u, const char *title, item_t *it, int n, int *sel, int *ad
             break;
         case K_OK:    return *sel;
         case K_BACK:  return -1;
+        case K_PTR: {                             /* a row: chosen; its < or >: the value */
+            int id = u->in.hit;
+            if (u->in.ptype == PTR_WHEEL) { *sel = (*sel + n + (u->in.pwheel > 0 ? -1 : 1)) % n; break; }
+            if (u->in.ptype != PTR_DOWN) break;
+            if (id >= 100) {
+                *sel = id % 100;
+                if (adj) { *adj = id >= 200 ? 1 : -1; return *sel; }
+            } else {
+                int was = *sel;
+                *sel = id - 1;
+                if (*sel == was || !it[*sel].adjustable) return *sel;
+            }
+            break; }
         case K_NONE:  if (extra) return -2;   /* periodic refresh request */
                       break;
         }
@@ -264,6 +302,7 @@ static void dialog(ui_t *u, const char *msg, uint32_t col, const char *ok, const
         bx -= bw;
         if (i == 0) fb_rrect(f, bx, by, bw, bh, radius(15), ui_mix(c[TC_ACCENT], 0xffffff, 30), c[TC_ACCENT], 256);
         else fb_rrect_line(f, bx, by, bw, bh, radius(15), ui_mix(c[TC_TEXT_DIM], c[TC_PANEL], 60), 256);
+        input_spot_key(&u->in, bx, by - 6, bw, bh + 12, i ? K_BACK : K_OK, 0);
         uint32_t tc = i == 0 ? (ui_luma(c[TC_ACCENT]) > 150 ? c[TC_FIELD_TEXT] : 0xffffff) : c[TC_TEXT];
         fb_atext(f, DFACE_UI15, bx + 14, by + bh / 2 + 5, lab[i], tc);
         bx -= 10;
@@ -297,9 +336,12 @@ static const char *g_title;
 
 static void log_draw(ui_t *u, const char *title, const char *status, uint32_t sc)
 {
+    g_busy = !status;
     frame(u, title, status ? HINT(u, "OK / BACK: return", "V0 push / MENU: return")
                            : "working\xe2\x80\xa6 please wait, do not remove the USB drive");
     fb_t *f = &u->fb;
+    g_busy = 0;
+    if (status) input_spot_key(&u->in, 0, FONT_H * S(u) + 18, f->w, f->h, K_OK, 0);     /* a click anywhere */
     int lh = fb_face_line(DFACE_MONO15), y0 = body_y(u) - 8;
     int ch = f->h - footer_h(u) - 8 - y0;
     card(u, 8, y0, f->w - 16, ch);
@@ -1115,6 +1157,7 @@ int cmd_menu(int argc, char **argv)
         fprintf(stderr, "no input devices\n"); fb_close(&u.fb); if (!no_stop) phoenix_start(); return 1;
     }
     input_grab(&u.in, 1);
+    input_mouse(&u.in);
     signal(SIGINT, on_sig); signal(SIGTERM, on_sig);
     frame(&u, "dsomod", NULL);
     T(&u, 20, body_y(&u), "release the key...", C_DIM, S(&u));
@@ -1142,6 +1185,7 @@ int cmd_menu(int argc, char **argv)
             term_screen(&u);
             input_open(&u.in, &u.cf);
             input_grab(&u.in, 1);
+            input_mouse(&u.in);
             input_settle(&u.in, 3000);
         }
         else if (r == 3) screen_info(&u);

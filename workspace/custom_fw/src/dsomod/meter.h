@@ -5,6 +5,7 @@
 #include "ui.h"
 #include "mcalc.h"
 #include "mpart.h"
+#include "mouse.h"
 
 enum { MT_LCR, MT_VOLT, MT_SWEEP, MT_PART, MT_N };
 extern const char *const MT_MODE[MT_N], *const MT_TITLE[MT_N];      /* "sweep", "Impedance" */
@@ -132,6 +133,13 @@ void mui_close(void);
 void mui_draw(const meter_set_t *s, const meter_view_t *v, const mc_cal_t *c, int all);
 void mui_status(const char *text);                           /* a line in the middle: starting, closing */
 fb_t *mui_fb(void);
+/* the places a mouse finds in what was drawn: the soft keys, the page, an
+ * entry of the open list, beside the list, V0 push, MENU, the impedance
+ * graph, a resonance, a card of the screen (the LCR meter's reading and
+ * settings, a channel of the voltmeter), a line of Calibrate */
+enum { MS_KEY = 1, MS_PAGE = 10, MS_OUT, MS_PUSH, MS_MENU, MS_PLOT, MS_RES = 20, MS_LIST = 30, MS_CARD = 50, MS_CAL = 60 };
+void mui_spots(mouse_t *m, const meter_set_t *s, const meter_view_t *v);
+double mui_plot_f(const sweep_view_t *w, int x);             /* the frequency at this place of the graph */
 
 /* names the job and the screen use (meter_ui.c) */
 void mt_hz(double f, char *b, size_t n);                     /* "1 kHz" */

@@ -1,9 +1,11 @@
 /* evdev input: all /dev/input/event* devices, keys mapped through config */
 #include "dsomod.h"
+#include "mouse.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -48,6 +50,64 @@ void input_close(input_t *in)
     input_grab(in, 0);
     for (int i = 0; i < in->n; i++) close(in->fds[i]);
     in->n = 0;
+    if (in->mouse) { mouse_close(in->mouse); free(in->mouse); in->mouse = NULL; }
+}
+
+#define REP_FIRST_MS 450
+#define REP_MS       130
+
+static long long now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
+}
+
+/* ------------------------------------------------------------ the mouse */
+#define SPOT_KEY 0x10000                 /* an id: a key, K_* << 8 and the raw code */
+
+void input_mouse(input_t *in)
+{
+    if (in->mouse || !(in->mouse = malloc(sizeof *in->mouse))) return;
+    if (mouse_open(in->mouse, 0, 0, 32000, 32000, 0)) { free(in->mouse); in->mouse = NULL; }
+}
+void input_spots(input_t *in) { if (in->mouse) mouse_clear(in->mouse); }
+void input_spot(input_t *in, int x, int y, int w, int h, int id) { if (in->mouse) mouse_spot(in->mouse, x, y, w, h, id); }
+void input_spot_key(input_t *in, int x, int y, int w, int h, int key, int raw)
+{
+    input_spot(in, x, y, w, h, SPOT_KEY | key << 8 | raw);
+}
+int input_mouse_there(const input_t *in) { return in->mouse && mouse_there(); }
+
+static int read_mouse(input_t *in)
+{
+    ptr_ev_t e;
+    if (!in->mouse || !mouse_read(in->mouse, &e, &in->hit, &in->ptwice)) return 0;
+    in->ptype = e.type; in->pbtn = e.btn; in->px = e.x; in->py = e.y; in->pwheel = e.wheel;
+    in->last_panel = 0;
+    return 1;
+}
+
+/* what a mouse event is in input_wait(): K_*, or -1 for nothing */
+static int mouse_key(input_t *in, int *raw)
+{
+    int key = in->hit & SPOT_KEY ? in->hit >> 8 & 0xff : 0, code = in->hit & 0xff;
+    if (in->ptype == PTR_UP && in->held_by) { in->held = in->held_by = 0; return -1; }
+    if (in->ptype == PTR_WHEEL) {
+        if (!key && in->hit) return K_PTR;
+        in->steps = -in->pwheel;         /* (further ones: input_wait) */
+        return -1;
+    }
+    if (in->pbtn == PTR_RIGHT) return in->ptype == PTR_DOWN ? K_BACK : -1;
+    if (!in->hit || (in->pbtn & PTR_MID)) return -1;
+    if (!key) return K_PTR;
+    if (in->ptype != PTR_DOWN) return -1;
+    if (raw) *raw = code;
+    if (key == K_OTHER) {
+        in->last_panel = 1;
+        if (in->rep_hi && code >= in->rep_lo && code <= in->rep_hi) { in->held = code; in->held_by = 1; in->reps = 0; in->held_ms = now_ms() + REP_FIRST_MS; }
+    }
+    return key;
 }
 
 void input_grab(input_t *in, int on)
@@ -75,9 +135,12 @@ int input_is_knob(const input_t *in, int code)
 /* raw event: returns 1 and fills type/code/value, 0 on timeout */
 int input_raw(input_t *in, int timeout_ms, int *type, int *code, int *value)
 {
-    struct pollfd pf[16];
+    struct pollfd pf[17];
     for (int i = 0; i < in->n; i++) { pf[i].fd = in->fds[i]; pf[i].events = POLLIN; }
     for (;;) {
+        if (read_mouse(in)) { *type = IN_PTR; *code = in->hit; *value = in->ptype; return 1; }
+        int n = in->n;
+        if (in->mouse && in->mouse->fd > 0) { pf[n].fd = in->mouse->fd; pf[n++].events = POLLIN; }
         for (int i = 0; i < in->n; i++) {
             struct input_event ev;
             while (read(in->fds[i], &ev, sizeof ev) == sizeof ev) {
@@ -87,16 +150,9 @@ int input_raw(input_t *in, int timeout_ms, int *type, int *code, int *value)
                 return 1;
             }
         }
-        if (poll(pf, in->n, timeout_ms) <= 0) return 0;
+        if (poll(pf, (nfds_t)n, timeout_ms) <= 0) return 0;
         timeout_ms = 0;          /* data is ready: loop once more to read it */
     }
-}
-
-static long long now_ms(void)
-{
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
 }
 
 static int is_down(const input_t *in, int code)
@@ -108,9 +164,6 @@ static int is_down(const input_t *in, int code)
     return 0;
 }
 
-#define REP_FIRST_MS 450
-#define REP_MS       130
-
 /* The next action. A panel key in rep_lo .. rep_hi that is held comes again
  * and again. It is counted here and not left to the kernel, whose repeats
  * would queue up while a screen is being drawn and go on after the release. */
@@ -118,6 +171,11 @@ int input_wait(input_t *in, int timeout_ms, int *raw)
 {
     int t, c, v;
     for (;;) {
+        if (in->steps) {                        /* the wheel as the V0 knob, a step at a time */
+            int up = in->steps < 0;
+            in->steps += up ? 1 : -1;
+            return up ? K_UP : K_DOWN;
+        }
         int wait = timeout_ms, rep = 0;
         if (in->held) {
             long long d = in->held_ms - now_ms();
@@ -126,15 +184,22 @@ int input_wait(input_t *in, int timeout_ms, int *raw)
         }
         if (!input_raw(in, wait, &t, &c, &v)) {
             if (!rep) return K_NONE;
-            if (!is_down(in, in->held)) { in->held = 0; continue; }      /* (its release was lost) */
+            if (!in->held_by && !is_down(in, in->held)) { in->held = 0; continue; }      /* (its release was lost) */
             in->held_ms = now_ms() + REP_MS;
+            in->reps++;
             in->last_panel = 1;
             if (raw) *raw = in->held;
             return map_code(in, in->held, 1);
         }
+        if (t == IN_PTR) {
+            int k = mouse_key(in, raw);
+            if (k >= 0) return k;
+            continue;
+        }
         if (t == EV_KEY && in->last_panel && in->rep_hi && c >= in->rep_lo && c <= in->rep_hi) {
             if (v == 2) continue;
             in->held = v == 1 ? c : 0;
+            in->reps = in->held_by = 0;
             in->held_ms = now_ms() + REP_FIRST_MS;
         } else if (t == EV_KEY && v == 1) in->held = 0;
         /* panel encoders report each detent as a lone EV_KEY value 0; a
@@ -173,4 +238,5 @@ void input_settle(input_t *in, int max_ms)
     struct input_event ev;
     for (int i = 0; i < in->n; i++)
         while (read(in->fds[i], &ev, sizeof ev) == sizeof ev) {}
+    while (read_mouse(in)) {}
 }

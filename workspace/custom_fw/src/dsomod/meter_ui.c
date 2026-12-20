@@ -519,6 +519,14 @@ static void tick_text(double v, double st, const char *unit, char *b, size_t n)
 }
 
 typedef struct { int x, y, w, h; double f0, f1, a[2], b[2]; int lin[2]; } plot_t;      /* axis k from a[k] to b[k] */
+#define SW_PLOT .x = CX + 62, .y = 78, .w = CW - 62 - 58, .h = 250
+static int res_y(const sweep_view_t *w, int i) { return w->nres == 1 ? 450 : w->nres == 2 ? 438 + 22 * i : 433 + 17 * i; }
+double mui_plot_f(const sweep_view_t *w, int x)
+{
+    plot_t g = { SW_PLOT };
+    double t = (double)(x - g.x) / g.w;
+    return w->f0 * pow(w->f1 / w->f0, t < 0 ? 0 : t > 1 ? 1 : t);
+}
 static int px(const plot_t *g, double f) { return (int)(16 * (g->x + log(f / g->f0) / log(g->f1 / g->f0) * g->w)); }
 static int py(const plot_t *g, int k, double v)
 {
@@ -584,7 +592,7 @@ static void sweep_page(const meter_set_t *s, const meter_view_t *v, const mc_cal
         text_c(DFACE_UI15, CX + CW / 2, 292, "Capacitors: where they stop being one. Coils: their own resonance.", dim());
         text_c(DFACE_UI15, CX + CW / 2, 314, "Crystals, resonators, speakers, filters: every peak and dip.", dim());
     } else {
-        plot_t g = { .x = CX + 62, .y = 78, .w = CW - 62 - 58, .h = 250, .f0 = w->f0, .f1 = w->f1 };
+        plot_t g = { SW_PLOT, .f0 = w->f0, .f1 = w->f1 };
         static const char *const UNIT[SH_N][2] = { { "\xce\xa9", "\xc2\xb0" }, { "\xce\xa9", "\xce\xa9" }, { "F", "\xce\xa9" }, { "H", "\xce\xa9" } };
         static const char *const NAME[SH_N][2] = { { "|Z|", "Phase" }, { "R", "|X|" }, { "C", "ESR" }, { "L", "R" } };
         double t[16];
@@ -700,7 +708,7 @@ static void sweep_page(const meter_set_t *s, const meter_view_t *v, const mc_cal
     }
     for (int i = 0; i < w->nres; i++) {
         const mc_res_t *r = &w->res[i];
-        int y = w->nres == 1 ? 450 : w->nres == 2 ? 438 + 22 * i : 433 + 17 * i, f = w->nres == 3 ? DFACE_UI14 : DFACE_UI15;
+        int y = res_y(w, i), f = w->nres == 3 ? DFACE_UI14 : DFACE_UI15;
         text(f, CX + 14, y, r->par ? "Parallel" : "Series", ink(TC_MATH));
         digits(r->f, f_digits(w, r->f, 4, 7), 0, 6, num, u, sizeof u, "Hz"); snprintf(a, sizeof a, "%s %s", num, u); text(f, CX + 80, y, a, K(TC_TEXT));
         digits(r->z, 3, -3, 6, num, u, sizeof u, "\xce\xa9"); snprintf(a, sizeof a, "%s %s", num, u); text(f, CX + 187, y, a, K(TC_TEXT));
@@ -1208,14 +1216,22 @@ static void wiz_page(const meter_set_t *s, const meter_view_t *v, const mc_cal_t
 }
 
 /* ======================================================= the soft keys */
+static const int KEY_Y[MENU_ITEMS] = { 39, 122, 205, 288, 371 };
+#define LIST_W 150
+#define LIST_X (MX - LIST_W - 4)
+static int list_y(const menu_t *m)                           /* where the open list starts */
+{
+    int h = m->nlist * 30 + 12, y = KEY_Y[m->sel] + 36 - h / 2;
+    return y < 44 ? 44 : y + h > 474 ? 474 - h : y;
+}
+
 static void menu(const menu_t *m)
 {
-    static const int Y[MENU_ITEMS] = { 39, 122, 205, 288, 371 };
     fb_vgrad(&g_fb, MX, 0, 800 - MX, 480, ui_mix(K(TC_PANEL), K(TC_PANEL_HI), 60), K(TC_PANEL));
     fb_fill(&g_fb, MX, 0, 1, 480, K(TC_GRID));
     text_c(DFACE_UI15, MX + 67, 25, m->title, ink(TC_ACCENT));
     for (int i = 0; i < MENU_ITEMS; i++) {
-        int x = MX + 7, w = 800 - MX - 13, y = Y[i], sel = i == m->sel;
+        int x = MX + 7, w = 800 - MX - 13, y = KEY_Y[i], sel = i == m->sel;
         if (!m->it[i].on) continue;
         fb_rrect(&g_fb, x, y, w, 72, T->radius, ui_mix(K(TC_PANEL_HI), K(TC_TEXT), 14), K(TC_PANEL_HI), 256);
         fb_rrect_line(&g_fb, x, y, w, 72, T->radius, K(sel ? TC_ACCENT : TC_GRID), 256);
@@ -1229,9 +1245,7 @@ static void menu(const menu_t *m)
     text_c(DFACE_UI14, MX + 67, 467, m->page, ink(TC_TEXT));
     if (m->sel < 0 || !m->nlist) return;
     /* the open list, beside its key */
-    int h = m->nlist * 30 + 12, w = 150, x = MX - w - 4, y = Y[m->sel] + 36 - h / 2;
-    if (y < 44) y = 44;
-    if (y + h > 474) y = 474 - h;
+    int h = m->nlist * 30 + 12, w = LIST_W, x = LIST_X, y = list_y(m);
     fb_rrect(&g_fb, x + 4, y + 5, w, h, T->radius, 0, 0, 90);
     fb_rrect(&g_fb, x, y, w, h, T->radius, K(TC_PANEL_HI), K(TC_PANEL), 256);
     fb_rrect_line(&g_fb, x, y, w, h, T->radius, K(TC_ACCENT), 256);
@@ -1259,6 +1273,33 @@ void mui_draw(const meter_set_t *s, const meter_view_t *v, const mc_cal_t *c, in
     if (all) { menu(&v->m); fb_flush(&g_fb); }
     else if (s->mode == MT_LCR) fb_flush_rows(&g_fb, 94, 386);
     else fb_flush_rows(&g_fb, 40, 440);
+}
+
+/* what a click finds: MS_*, named in the order they lie over each other */
+void mui_spots(mouse_t *m, const meter_set_t *s, const meter_view_t *v)
+{
+    const menu_t *q = &v->m;
+    mouse_clear(m);
+    if (v->page == PG_WIZ) {
+        int run = v->w.state == WS_RUN;                      /* (its only key is MENU, at the left) */
+        if (!run) mouse_spot(m, CX, 436, CW / 2 - 60, 38, MS_PUSH);
+        mouse_spot(m, run ? CX : CX + CW / 2 - 60, 436, CW / 2 + 60, 38, MS_MENU);
+    } else if (v->page == PG_MAIN && s->mode == MT_PART && v->pt.three) mouse_spot(m, 0, 40, MX, 440, MS_PUSH);
+    else if (v->page == PG_MAIN && s->mode == MT_SWEEP && v->sw.done) {
+        plot_t g = { SW_PLOT };
+        mouse_spot(m, g.x - 12, g.y - 8, g.w + 24, g.h + 16, MS_PLOT);
+        for (int i = 0; i < v->sw.nres; i++) mouse_spot(m, CX, res_y(&v->sw, i) - 14, 318, 18, MS_RES + i);
+    }
+    if (v->page == PG_CAL) for (int i = v->has_gen ? 0 : 4; i < 7; i++) mouse_spot(m, CX, 46 + 55 * (v->has_gen ? i : i - 4), CW, 50, MS_CAL + i);
+    else if (v->page == PG_MAIN && s->mode == MT_LCR) {
+        mouse_spot(m, CX, 96, CW, 196, MS_CARD);
+        for (int i = 0; i < 5; i++) mouse_spot(m, CX + 130 * i, 46, i < 4 ? 124 : CW - 520, 44, MS_CARD + 1 + i);
+    } else if (v->page == PG_MAIN && s->mode == MT_VOLT) for (int i = 0; i < 2; i++) mouse_spot(m, CX, i ? 230 : 46, CW, 178, MS_CARD + i);
+    for (int i = 0; i < MENU_ITEMS; i++) if (q->it[i].on) mouse_spot(m, MX, KEY_Y[i] - 3, 800 - MX, 78, MS_KEY + i);
+    if (q->page[0]) mouse_spot(m, MX, 446, 800 - MX, 34, MS_PAGE);
+    if (q->sel < 0 || !q->nlist) return;
+    mouse_spot(m, 0, 0, MX, 480, MS_OUT);
+    for (int k = 0; k < q->nlist; k++) mouse_spot(m, LIST_X, list_y(q) + 6 + k * 30, LIST_W, 30, MS_LIST + k);
 }
 
 void mui_status(const char *s)

@@ -24,7 +24,7 @@ measures, use the web page or SSH.
 | | |
 |---|---|
 | Size | 88 columns × 25 rows, JetBrains Mono, 256 colours |
-| Close | `exit`, Ctrl+D, Ctrl+Alt+T, or the Menu key on the panel |
+| Close | `exit`, Ctrl+D, Ctrl+Alt+T, the Menu key on the panel, or with a mouse the **x** at the top right |
 | Scroll back | V0 knob, mouse wheel, or Shift+Page Up / Page Down; 500 lines are kept |
 | Keyboard layout | **Ctrl+Alt+K** goes to the next one: US, Turkish Q, German, French, UK |
 

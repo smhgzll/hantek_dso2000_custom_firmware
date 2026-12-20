@@ -311,10 +311,15 @@ See [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md).
 
 - **Do:** see [USB_INPUT.md](USB_INPUT.md). Plug a keyboard and a mouse into the front
   port. Then try dsomod menu → Tools → Back USB port: USBTMC only, then back to the
-  serial console. From 0.11.0 also Ctrl+Alt+T ([TERMINAL.md](TERMINAL.md)): type `ls`, open
+  serial console. From 0.14.0: move the mouse over the normal screen, each menu and
+  dsomod's screens, click and turn its wheel as in the [README](../README.md#the-mouse-step-by-step),
+  with the logic analyzer on the same hub too. From 0.11.0 also Ctrl+Alt+T ([TERMINAL.md](TERMINAL.md)): type `ls`, open
   `dsomod top`, leave with `q` and `exit`.
 - **Pass:**
   - the keys work the front panel;
+  - the pointer follows the mouse without a noticeable delay, does not flicker and leaves nothing
+    behind where it was; the captures a second in `/tmp/dsomod-pace.stats` are about the same with
+    and without a mouse;
   - the Terminal shows what you type without a noticeable delay, phoenix comes back after
     `exit`, and the keys work the panel again;
   - a PC sees each mode of the back port.

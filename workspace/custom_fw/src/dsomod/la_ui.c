@@ -20,6 +20,7 @@
 #include "dsomod.h"
 #include "ui.h"
 #include "la_view.h"
+#include "ptr.h"
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -42,6 +43,9 @@
 #define PK_LEVEL    32
 #define PK_TBASE    36
 #define PK_SINGLE   20
+/* the mouse's spots: the settings are 1 + i, their < 100 + i and > 200 + i */
+#define SP_TRACES   300
+#define SP_LINE     301
 #define PK_RUN      21
 #define PK_LEVEL_UP 43
 #define PK_LEVEL_DN 44
@@ -85,6 +89,8 @@ typedef struct {
     char dev[96];
     double last_scan;
     int busy;
+    int wx, ww;                        /* where the traces are on the LCD */
+    double drag;                       /* the mouse: the sample it holds */
     uint32_t want;                     /* the capture that runs: so many samples */
 } las_t;
 
@@ -261,7 +267,7 @@ static void item_text(las_t *L, int id, const char **label, char *v, size_t vn)
         }
         break;
     }
-    case I_RUN:  *label = "Capture"; snprintf(v, vn, "%s", L->dev[0] ? "" : "no analyzer"); break;
+    case I_RUN:  *label = L->busy ? "Stop here" : "Capture"; snprintf(v, vn, "%s", L->dev[0] ? "" : "no analyzer"); break;
     case I_SAVE: *label = "Save to USB"; snprintf(v, vn, "%s", L->buf ? ".sr" : ""); break;
     case I_ZOOM:
         *label = "Zoom";
@@ -338,20 +344,26 @@ static void clamp_view(las_t *L)
     if (L->pos < 0) L->pos = 0;
 }
 
-static void zoom_by(las_t *L, double f)
+/* what is at this part of the window stays there */
+static void zoom_at(las_t *L, double f, double part)
 {
-    double n = L->buf ? L->res.n : 1, w = n / L->zoom, mid = L->pos + w / 2;
+    double n = L->buf ? L->res.n : 1, at = L->pos + part * n / L->zoom;
     L->zoom *= f;
     clamp_view(L);
-    L->pos = mid - n / L->zoom / 2;
+    L->pos = at - part * n / L->zoom;
     clamp_view(L);
+    set_status(L, C_DIM, "%s", "");
 }
+static void zoom_by(las_t *L, double f) { zoom_at(L, f, 0.5); }
 
 /* ------------------------------------------------- along the capture */
 static int nothing_to_move(las_t *L)
 {
     if (!L->buf) { set_status(L, C_WARN, "%s", "No capture yet: RUN/STOP starts one"); return 1; }
-    if (L->zoom <= 1) { set_status(L, C_WARN, "%s", "All of the capture is in view: turn T/DIV to zoom in"); return 1; }
+    if (L->zoom <= 1) {
+        set_status(L, C_WARN, "All of the capture is in view: turn %s to zoom in", input_mouse_there(&L->u.in) ? "T/DIV or the wheel" : "T/DIV");
+        return 1;
+    }
     set_status(L, C_DIM, "%s", "");
     return 0;
 }
@@ -404,6 +416,33 @@ static void all_or_back(las_t *L)
     if (z > 1) { L->zoom = 1; L->pos = 0; L->was_zoom = z; L->was_pos = p; }
     else if (L->was_zoom > 1) { L->zoom = L->was_zoom; L->pos = L->was_pos; clamp_view(L); }
     set_status(L, C_DIM, "%s", "");
+}
+
+static void adjust(las_t *L, int id, int d);
+static void save_usb(las_t *L);
+/* the mouse in one of the spots */
+static void clicked(las_t *L, const int *id, int n)
+{
+    const input_t *in = &L->u.in;
+    int at = in->hit, down = in->ptype == PTR_DOWN, i = at >= 200 ? at - 200 : at >= 100 ? at - 100 : at - 1;
+    if (at == SP_TRACES) {
+        double part = (double)(in->px - L->wx) / L->ww, w = L->res.n / L->zoom;
+        if (in->ptype == PTR_WHEEL) for (int k = abs(in->pwheel); k > 0; k--) zoom_at(L, in->pwheel > 0 ? 2 : 0.5, part);
+        else if (down && in->ptwice) all_or_back(L);
+        else if (down) L->drag = L->pos + part * w;
+        else if (in->ptype == PTR_MOVE && L->zoom > 1) { L->pos = L->drag - part * w; clamp_view(L); }
+    } else if (at == SP_LINE) {                              /* what is clicked comes to the middle */
+        if (in->ptype == PTR_WHEEL) move_by(L, in->pwheel > 0 ? -0.1 : 0.1);
+        else if ((down || in->ptype == PTR_MOVE) && !(down && nothing_to_move(L)))
+            look_at(L, (double)(in->px - L->wx) / L->ww * L->res.n, 0.5);
+    } else if (i >= 0 && i < n) {
+        if (in->ptype == PTR_WHEEL) { L->sel = i; adjust(L, id[i], in->pwheel > 0 ? 1 : -1); return; }
+        if (!down) return;
+        L->sel = i;
+        if (at >= 100) adjust(L, id[i], at >= 200 ? 1 : -1);
+        else if (id[i] == I_SAVE) save_usb(L);
+        else if (id[i] == I_EXIT) g_stop = 1;
+    }
 }
 
 static void adjust(las_t *L, int id, int d)
@@ -473,6 +512,7 @@ static void draw_keys(las_t *L)
         else if (i < 4) { chevron(f, cx, iy, i == 3 ? 1 : -1, ic); fb_fill(f, cx + (i == 3 ? 8 : -10), iy - 9, 3, 18, ic); }
         else fb_atext(f, DFACE_UI18, cx - fb_atext_w(DFACE_UI18, L->buf && !L->res.triggered ? "0" : "T") / 2, iy + 6, L->buf && !L->res.triggered ? "0" : "T", ic);
         fb_atext(f, DFACE_UI14, cx - fb_atext_w(DFACE_UI14, name[i]) / 2, y + 45, name[i], c);
+        input_spot_key(&L->u.in, x, y, KEYS_W + 4, 54, K_OTHER, PK_F1 + i);
     }
 }
 
@@ -519,6 +559,8 @@ static void draw_traces(las_t *L, int x0, int y0, int x1, int y1)
         return;
     }
     clamp_view(L);
+    L->wx = wx; L->ww = pw;
+    input_spot(&L->u.in, wx, y0, pw, th, SP_TRACES);
     double n = L->res.n, w = n / L->zoom, s0 = L->pos;
     int prev[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
     for (int x = 0; x < pw; x++) {
@@ -588,6 +630,14 @@ static void draw_traces(las_t *L, int x0, int y0, int x1, int y1)
     snprintf(line, sizeof line, "%s shown%s", tw, L->res.triggered ? ", T = trigger" : "");
     fb_text(f, wx + (pw - (int)strlen(line) * FONT_W) / 2, ty, line, C_TEXT, 1);
     draw_line(L, wx, ty + FONT_H + 4, pw);
+    if (input_mouse_there(&L->u.in)) {           /* F6 for the mouse: the settings away, and back */
+        int by = ty + FONT_H + 1, bh = LINE_H + 6;
+        fb_rrect(f, lx, by, 24, bh, 4, ui_theme()->c[TC_PANEL_HI], ui_theme()->c[TC_PANEL], 256);
+        fb_rrect_line(f, lx, by, 24, bh, 4, ui_theme()->c[TC_GRID], 256);
+        chevron(f, lx + 12, by + bh / 2, L->wide ? 1 : -1, ui_readable(ui_theme()->c[TC_ACCENT], ui_theme()->c[TC_PANEL]));
+        input_spot_key(&L->u.in, lx - 4, by - 4, 32, bh + 8, K_OTHER, PK_F6);
+    }
+    input_spot(&L->u.in, wx, ty + FONT_H, pw, LINE_H + 12, SP_LINE);
 }
 
 /* "20M at 4 MHz, 5 s" and "322546 decoded" ("" without a decoder) */
@@ -639,6 +689,13 @@ static void draw(las_t *L)
         if (s) fb_fill(f, 2, y - 3, PANEL_W - 4, ROW_H, C_SEL_BG);
         fb_text(f, 8, y, label, s ? C_SEL_FG : C_TEXT, 1);
         int adj = id[i] != I_RUN && id[i] != I_SAVE && id[i] != I_EXIT;
+        if (id[i] == I_RUN) input_spot_key(&u->in, 0, y - 3, PANEL_W, ROW_H, K_OTHER, PK_RUN);    /* (also ends a capture) */
+        else input_spot(&u->in, 0, y - 3, PANEL_W, ROW_H, 1 + i);
+        if (adj) {
+            int vw = ((int)strlen(v) + 4) * FONT_W;
+            input_spot(&u->in, PANEL_W - vw, y - 3, vw / 2, ROW_H, 100 + i);
+            input_spot(&u->in, PANEL_W - vw + vw / 2, y - 3, vw - vw / 2, ROW_H, 200 + i);
+        }
         char vb[56];
         snprintf(vb, sizeof vb, adj && s ? "<%s>" : "%s", v);
         fb_text(f, PANEL_W - 8 - (int)strlen(vb) * FONT_W, y, vb, s ? C_SEL_FG : C_CYAN, 1);
@@ -866,6 +923,7 @@ int la_screen(void)
         return 1;
     }
     input_grab(&u->in, 1);
+    input_mouse(&u->in);
     u->in.rep_lo = PK_F1; u->in.rep_hi = PK_F2;
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
@@ -888,9 +946,9 @@ int la_screen(void)
             if (now_s() - L.last_scan > 2) { scan(&L); kingst_stick(&L); }
             continue;
         }
+        if (k == K_PTR) { clicked(&L, id, n); continue; }
         if (k == K_OTHER && panel) {
-            static int same;                                     /* F1 or F2 held: faster after a while */
-            same = u->in.held ? same + 1 : 0;
+            int same = u->in.held ? u->in.reps : 0;              /* F1 or F2 held: faster after a while */
             switch (raw) {
             case PK_RUN: case PK_SINGLE: capture(&L); break;
             case PK_TBASE_UP: zoom_by(&L, 2.0); break;

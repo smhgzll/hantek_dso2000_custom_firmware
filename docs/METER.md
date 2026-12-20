@@ -149,6 +149,24 @@ Other keys, in all four: **PAGE** (the key below the soft keys) next page, **RUN
 **MEASURE** goes to the next one (LCR Meter, Impedance, Part Tester, Voltmeter, and round again), **SAVE** saves to the stick,
 **MENU** closes. In the LCR meter and the voltmeter a push of **V0** switches Relative on and off.
 
+### With a mouse
+
+Since 0.14.0 a [USB mouse](USB_INPUT.md#mouse) has a pointer in all four screens.
+
+| Click | Does |
+|---|---|
+| a soft key, an entry of its list, the page number | the same as the key. Beside an open list: closes it |
+| LCR meter: a box with a setting, the large reading | opens the list of that setting (the reading: Measure) |
+| voltmeter: a channel's reading | opens the list of that channel |
+| Calibrate: a line | opens that step |
+| in a step of Calibrate: the line at the bottom | `V0 push` or `MENU`, the half that was clicked |
+| impedance graph | the cursor goes to that frequency; with the button held it follows the pointer. Twice: the whole range |
+| a resonance under the graph | the cursor goes to it |
+| part tester, transistor: anywhere on the page | V0 push: the next step |
+| the right button | MENU |
+
+The wheel turns the V0 knob. Over a soft key or a box it opens the list and goes through it; over the impedance graph it zooms by three, and the frequency under the pointer stays where it is.
+
 ### The readings
 
 * **Large:** Cp or Cs (capacitance), Lp or Ls (inductance), Rp or Rs (resistance) or Z. `p` is parallel, `s` is series.
@@ -685,5 +703,7 @@ its signal comes 0.33 to 0.40 ns later. Two runs one after the other agree withi
 22.5 µH ± 2.0 % at 1 MHz, with 2.2 Ω of wire. At 1 kHz the meter first claimed 33.6 µH ± 4.8 %: that was the error of Z, which is nearly all wire there. It now
 shows about ± 50 % and names the frequency to take. A 220 nH coil gave a clear signal at 1 MHz, but no value without Short.
 
-Not done: the impedance graph and the part tester on a real scope; more parts, a known voltage, or the other steps of the calibration there. The generator's real distortion, the probes and the noise on real cables are not in the
+* **The mouse, in the emulator:** the keys, lists, boxes, the lines and steps of Calibrate, zoom and cursor on the graph, the steps of the transistor test.
+
+Not done: the impedance graph, the part tester and the mouse on a real scope; more parts, a known voltage, or the other steps of the calibration there. The generator's real distortion, the probes and the noise on real cables are not in the
 numbers above.

@@ -317,6 +317,8 @@ static void settings_back(int all)
 /* ================================================= the keys, the screen */
 static void key(int code, int value);
 static void menu_fill(void);
+static mouse_t g_mouse;
+static void clicks(void);
 
 static int phoenix_away(void)            /* stopped on purpose: its screen belongs to somebody else */
 {
@@ -335,7 +337,7 @@ int mt_soon;                              /* a key did something: no waiting wit
 static int pump(int ms)
 {
     int64_t end = now_us() + (int64_t)ms * 1000;
-    static int64_t drawn;
+    static int64_t drawn, tried;
     static int cost;                                         /* us the last drawing took */
     for (;;) {
         int64_t t = now_us();
@@ -347,12 +349,15 @@ static int pump(int ms)
             g_shm->key_r++;
             key(k.code, k.value);
         }
+        if (g_mouse.fd > 0) { if (g_dirty < 2) clicks(); }   /* (the spots are those of the last drawing) */
+        else if (t - tried > 3000000) { tried = t; if (!mouse_open(&g_mouse, 0, 0, 800, 480, 0)) g_dirty = 2; }
         if (g_dirty && (g_dirty > 1 || g_soon || t - drawn > (cost > 40000 ? 3 * cost : 120000))) {     /* (at most a quarter of the time) */
             int all = g_dirty > 1;
             g_dirty = g_soon = 0;
             menu_fill();
             for (int c = 0; c < 2; c++) V.gok[c] = CV(c).gok[c];
             mui_draw(&S, &V, &C, all);
+            mui_spots(&g_mouse, &S, &V);
             drawn = now_us();
             cost = (int)(drawn - t);
             DBG("drawn in %d ms, all %d\n", (int)((drawn - t) / 1000), all);
@@ -1647,6 +1652,72 @@ static void key(int code, int value)
     }
 }
 
+/* An item of the menu from elsewhere on the screen: its page is turned to and
+ * its key pressed */
+static void item(int a)
+{
+    int pages = 1, page, *at = V.page == PG_CAL ? &g_calpage : &g_page, was = *at;
+    list_close();
+    for (*at = 0; *at < pages; ++*at) {
+        const uint8_t *row = menu_row(&pages, &page);
+        for (int i = 0; i < MENU_ITEMS; i++) if (row[i] == a) { menu_fill(); key(2 + i, 1); g_dirty = 2; return; }
+    }
+    *at = was;
+}
+
+static void card_item(int i)
+{
+    static const uint8_t LCR[6] = { AC_FN, AC_FREQ, AC_LEVEL, AC_RES, AC_CIRC, AC_SPEED };
+    if (S.mode == MT_LCR && i < 6) item(LCR[i]);
+    else if (S.mode == MT_VOLT && i < 2) item(AC_CH1 + i);
+}
+
+/* The mouse, as the keys: a click on a soft key, on an entry of its list, on
+ * the page number; a card or a line of Calibrate is its key. The right
+ * button is Menu, the wheel the V0 knob. On the
+ * impedance graph a click moves the cursor there, the wheel zooms there and a
+ * double click shows the whole range. */
+static void clicks(void)
+{
+    ptr_ev_t e;
+    int id, twice;
+    while (g_dirty < 2 && mouse_read(&g_mouse, &e, &id, &twice)) {
+        if (e.type == PTR_WHEEL && e.wheel) {
+            int up = e.wheel > 0, n = abs(e.wheel), v0 = up ? 46 : 45;
+            if (id == MS_PLOT) { sweep_zoom_at(mui_plot_f(&V.sw, e.x), up); g_dirty = 2; continue; }
+            if (V.page == PG_WIZ) v0 = up ? 45 : 46;         /* the number: up is more */
+            else if (id >= MS_KEY && id < MS_KEY + MENU_ITEMS) {
+                int pages, page, i = id - MS_KEY, a = menu_row(&pages, &page)[i];
+                if (!ITEM[a].lists) continue;
+                V.m.sel = i;                                 /* its list, and the next one of it */
+            }
+            else if (id >= MS_CARD && id < MS_CAL) card_item(id - MS_CARD);      /* the same */
+            for (; n > 0; n--) key(v0, 0);
+            continue;
+        }
+        if (id == MS_PLOT && (e.type == PTR_DOWN || e.type == PTR_MOVE) && !(e.btn & ~PTR_LEFT)) {
+            if (twice) key(36, 1); else sweep_at(mui_plot_f(&V.sw, e.x));
+            continue;
+        }
+        if (e.type != PTR_DOWN) continue;
+        if (e.btn == PTR_RIGHT) { key(1, 1); continue; }
+        if (e.btn != PTR_LEFT) continue;
+        if (id == MS_PAGE) key(7, 1);
+        else if (id == MS_OUT) list_close();
+        else if (id == MS_PUSH) key(33, 1);
+        else if (id == MS_MENU) key(1, 1);
+        else if (id >= MS_CAL) item(AC_WCH + id - MS_CAL);
+        else if (id >= MS_CARD) card_item(id - MS_CARD);
+        else if (id >= MS_LIST) {
+            int pages, page;
+            choose(menu_row(&pages, &page)[V.m.sel], id - MS_LIST);
+            list_close();
+        } else if (id >= MS_RES) { if (id - MS_RES < V.sw.nres) sweep_at(V.sw.res[id - MS_RES].f); }
+        else if (id >= MS_KEY && V.m.sel == id - MS_KEY) list_close();
+        else if (id >= MS_KEY) key(2 + id - MS_KEY, 1);
+    }
+}
+
 /* ======================================================= meter set */
 static const struct { const char *name; int a; } NAMES[] = {
     { "mode", 0 }, { "measure", AC_FN }, { "freq", AC_FREQ }, { "level", AC_LEVEL }, { "resistor", AC_RES }, { "part", AC_PLACE },
@@ -1855,6 +1926,7 @@ static int job(int mode)
     DBG("settings back in %lld ms\n", (long long)(now_us() - t0) / 1000);
 out:
     g_shm->on = 0; g_shm->full = 0; g_shm->keys_on = 0;
+    mouse_close(&g_mouse);
     mui_close();
     unlink(SPEC_SHM);
     unlink(METER_LAST);

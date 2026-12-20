@@ -60,8 +60,10 @@ int  mt_step(double volts, int ch);       /* the V/div step for a channel that w
 void sweep_again(void);                   /* from the start: the range or a setting changed */
 void sweep_read(void);                    /* one point */
 void sweep_range(double f0, double f1);
-void sweep_zoom(int in);
+void sweep_zoom(int in);                /* about the cursor */
+void sweep_zoom_at(double f, int in);    /* f stays where it is on the graph */
 void sweep_cursor(int by);                /* by so many points; 0: the next resonance */
+void sweep_at(double f);                  /* to the point there */
 int  sweep_csv(void);
 void sweep_last(FILE *f);
 

@@ -53,10 +53,12 @@ void sweep_range(double f0, double f1)
 /* (the cursor may still be on its way to its point) */
 static double cursor_f(void) { return V.sw.p[g_aim >= 0 ? g_aim : V.sw.cur].f; }
 
+static double g_stay;                    /* > 0: where the cursor is to be after sweep_again() */
 void sweep_again(void)
 {
     sweep_view_t *w = &V.sw;
-    double at = w->n > 1 ? cursor_f() : 0;
+    double at = g_stay > 0 ? g_stay : w->n > 1 ? cursor_f() : 0;
+    g_stay = 0;
     w->n = MT_POINTS[S.points];
     for (int i = 0; i < w->n; i++) { w->p[i].f = (float)f_at(i); w->p[i].unc = -1; }
     w->done = w->nres = 0;
@@ -70,22 +72,35 @@ void sweep_again(void)
     g_t0 = now_us();
 }
 
-/* a third of the range around the cursor, or three times it */
-void sweep_zoom(int in)
+/* three times closer or wider; f goes to the place part of the graph, 0 its
+ * left edge, 1 its right one, as far as From and To allow */
+static void zoom(double f, double part, int in)
 {
     sweep_view_t *w = &V.sw;
-    double lo = log(MT_FROM[S.from]), hi = log(MT_TO[S.to]), m = log(cursor_f()), h = log(w->f1 / w->f0) / 2 * (in ? 1 / 3.0 : 3);
-    if (in && h < 2e-5) { mt_answer(0, "Zoom: this is as close as it goes"); return; }
+    double lo = log(MT_FROM[S.from]), hi = log(MT_TO[S.to]), h = log(w->f1 / w->f0) * (in ? 1 / 3.0 : 3);
+    if (in && h < 4e-5) { mt_answer(0, "Zoom: this is as close as it goes"); return; }
     if (!in && !w->zoomed) { mt_answer(0, "Zoom: this is the whole range. From and To set it"); return; }
-    if (2 * h >= (hi - lo) * 0.999) sweep_range(0, 0);
+    if (h >= (hi - lo) * 0.999) sweep_range(0, 0);
     else {
-        if (m - h < lo) m = lo + h;
-        if (m + h > hi) m = hi - h;
-        sweep_range(exp(m - h), exp(m + h));
+        double a = log(f) - part * h;
+        if (a + h > hi) a = hi - h;
+        if (a < lo) a = lo;
+        sweep_range(exp(a), exp(a + h));
     }
     V.hold = 0;
+    g_stay = f;
     sweep_again();
     g_restart = 1;
+}
+void sweep_zoom(int in) { zoom(cursor_f(), 0.5, in); }
+/* the mouse: what is under the pointer stays there */
+void sweep_zoom_at(double f, int in) { zoom(f, log(f / V.sw.f0) / log(V.sw.f1 / V.sw.f0), in); }
+
+static void moved(void)
+{
+    g_dirty = g_dirty ? g_dirty : 1;
+    mt_soon = 1;
+    mt_last_write(1);
 }
 
 /* by points; 0: to the next resonance */
@@ -113,9 +128,19 @@ void sweep_cursor(int by)
             if (k >= 0 && k < w->n && w->p[k].unc >= 0) { w->cur = k; break; }
         }
     }
-    g_dirty = g_dirty ? g_dirty : 1;
-    mt_soon = 1;
-    mt_last_write(1);
+    moved();
+}
+
+/* to the measured point next to f */
+void sweep_at(double f)
+{
+    sweep_view_t *w = &V.sw;
+    int k = -1;
+    for (int i = 0; i < w->n; i++)
+        if (w->p[i].unc >= 0 && (k < 0 || fabs(log(w->p[i].f / f)) < fabs(log(w->p[k].f / f)))) k = i;
+    if (k < 0) return;
+    g_aim = -1;
+    if (k != w->cur) { w->cur = k; moved(); }
 }
 
 /* is there a part of the curve that the leads may have made? */

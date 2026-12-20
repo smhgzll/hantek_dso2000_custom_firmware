@@ -427,6 +427,20 @@ program, so this checks the arithmetic and the screens, not the scope's analog i
 
 Every other key, and every menu, stays phoenix's.
 
+### With a mouse
+
+Over the analyzer's picture a [USB mouse](USB_INPUT.md#mouse) belongs to the analyzer (since 0.14.0); over menus and the boxes at the top and bottom it works as on the normal screen.
+
+| Do this | Spectrum | EMI pre-scan |
+|---|---|---|
+| click | the active marker goes to the highest point near the pointer | selects the signal nearest to it |
+| wheel | span, a step of 1-2-5; what is under the pointer stays there, and a peak close to it counts as under it | – |
+| drag | the picture moves along | – |
+| double click | the whole range | – |
+| wheel tilted | the centre, by a tenth of the span | – |
+
+The tracking generator and the vector analyzer take no clicks. The right button is the Menu key everywhere.
+
 The analyzer opens with the whole bandwidth, 0 to 100 or 150 MHz, or with the span it had when it was closed. From there
 the span knob keeps the signal in view: as long as nobody chose a
 centre, a narrower span moves to the signal, by its fundamental. A centre that was set (the position knob, the marker, a

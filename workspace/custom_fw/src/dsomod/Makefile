@@ -9,7 +9,7 @@ CFLAGS  += -DDSOMOD_VERSION=\"$(VERSION)\"
 LDFLAGS ?= -static
 OUT     ?= build
 
-SRCS := main.c conf.c fb.c input.c oc.c hw.c ui.c kflash.c colors.c web.c passwd.c scpi.c native.c watchdog.c wave.c gencal.c cal.c calcheck.c ntp.c usbkeys.c usbport.c la.c kvis.c la_decode.c la_view.c la_ui.c ovl.c logger.c bode.c dsp.c harm.c arb.c features.c curve.c seg.c ext.c plugin.c theme.c netacl.c
+SRCS := main.c conf.c fb.c input.c oc.c hw.c ui.c kflash.c colors.c web.c passwd.c scpi.c native.c watchdog.c wave.c gencal.c cal.c calcheck.c ntp.c usbkeys.c ptrd.c mouse.c usbport.c la.c kvis.c la_decode.c la_view.c la_ui.c ovl.c logger.c bode.c dsp.c harm.c arb.c features.c curve.c seg.c ext.c plugin.c theme.c netacl.c
 SRCS += rfs.c
 SRCS += views.c
 SRCS += bootkey.c hang.c
@@ -46,6 +46,10 @@ $(OUT)/%.o: %.c dsomod.h ui.h overlay.h font8x16.h theme.h dfonts.h $(OUT)/versi
 	$(CC) $(CFLAGS) -c $< -o $@
 $(OUT)/mcalc.o $(OUT)/mpart.o $(OUT)/meter.o $(OUT)/meter_sweep.o $(OUT)/meter_part.o $(OUT)/meter_ui.o: mcalc.h mpart.h meter.h meter_int.h mfonts.h spec_shm.h
 $(OUT)/la_lanes.o: lanes.h
+$(OUT)/la.o $(OUT)/la_ui.o $(OUT)/la_view.o $(OUT)/la_decode.o: la_view.h
+# the mouse pointer
+$(OUT)/mouse.o $(OUT)/ptrd.o $(OUT)/usbkeys.o $(OUT)/fb.o $(OUT)/input.o $(OUT)/ui.o $(OUT)/term_ui.o $(OUT)/la_ui.o: ptr.h mouse.h ptrd.h
+$(OUT)/meter.o $(OUT)/meter_ui.o $(OUT)/meter_sweep.o $(OUT)/meter_part.o $(OUT)/spec_job.o $(OUT)/spec_ui.o: ptr.h mouse.h
 $(OUT)/la.o: la_kingst.h kvis.h
 $(OUT)/kvis.o: kvis.h
 $(OUT)/vt.o $(OUT)/kbmap.o $(OUT)/pty.o $(OUT)/term_ui.o $(OUT)/term_web.o $(OUT)/ui.o $(OUT)/web.o: vt.h kbmap.h term.h
@@ -124,6 +128,9 @@ SHIM_SRCS += pgpio.c
 SHIM_SRCS += pdirt.c
 # pictures filled in one go
 SHIM_SRCS += pfast.c
+# the mouse pointer over phoenix
+SHIM_SRCS += pptr.c
+$(OUT)/nograb.so: ptr.h
 $(OUT)/nograb.so: smooth.h menuxml.h
 $(OUT)/nograb.so: $(SHIM_SRCS) overlay.h font8x16.h theme.h dfonts.h tfield.h mexact.h pdraw.h lanes.h | $(OUT)
 	$(CC) -O2 -Wall -Wextra -march=armv5te -marm -mfloat-abi=soft -fPIC -shared \

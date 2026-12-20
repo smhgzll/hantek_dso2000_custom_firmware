@@ -472,6 +472,8 @@ The marked row is a bar in the theme's accent colour. phoenix closes a list 3 s 
 last key; dsomod's lists, which are longer, stay for 10 s. The knob moves the mark in the
 same direction as in phoenix's own lists: clockwise is up.
 
+With a [USB mouse](USB_INPUT.md#mouse) a click on a value takes it, in both kinds of list.
+
 In phoenix's own lists (Coupling, Probe) the value follows the knob at once, as before.
 Items with two values keep the second press. `menu.d` files need nothing new: `type =
 choose` is enough. Code: `plist.c`; the functions of libanolis it relies on are compared

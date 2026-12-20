@@ -379,10 +379,32 @@ int povl_main(const void *plot)
     return !ok || *(void *const volatile *)(0xe8838 + 0x14) == plot;
 }
 
+/* phoenix's box with the delay, at the top right: shown whenever the delay
+ * changes, taken away by a timer that only its keys start (the function at
+ * 0x27b10, called with g_wave_main [0xe8840], clears these two). After a change
+ * over SCPI, from a computer or by a screen of dsomod that puts the scope's
+ * settings back, it stayed until the next turn of that knob. Here it goes
+ * after 8 s */
+static void delay_box(void)
+{
+    static int known = -1;
+    static long since;
+    volatile int32_t *on = (volatile int32_t *)(0xe8840 + 0x904), *arrow = (volatile int32_t *)(0xe8840 + 0x4f0);
+    if (known < 0) {
+        const volatile uint32_t *c = (const volatile uint32_t *)0x27b20;     /* mov r3, #0; str r3, [r4, #0x4f0]; str r3, [r4, #0x904] */
+        known = main_known() && c[0] == 0xe3a03000 && c[1] == 0xe58434f0 && c[2] == 0xe5843904;
+    }
+    if (!known || !*on) { since = 0; return; }
+    long now = now_s();
+    if (!since) since = now;
+    else if (now > since + 8) { *on = *arrow = 0; since = 0; }
+}
+
 int anolis_wave_plot_foregroud(void *plot)
 {
     if (!A.fg) A.fg = (fg_t)phook_real_fn("libanolis", "anolis_wave_plot_foregroud");
     int r = 0;
+    if (phook_in_phoenix() && povl_main(plot)) delay_box();
     if (!pcover(plot)) {                /* (pcover.c: no effects, cursors and texts under a screen that covers them) */
         if (plot && phook_in_phoenix() && api()) theme_fx(plot);   /* ptheme.c: soft, glow, phosphor */
         r = A.fg ? A.fg(plot) : -1;

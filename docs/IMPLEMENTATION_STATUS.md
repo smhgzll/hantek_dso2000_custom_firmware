@@ -65,6 +65,7 @@ Last updated on 2026-12-17, for 0.12.1.
 | RTC module (DS3231, DS1307): read at start, set with the clock | automatic; `RTC=0` in `clock.conf` | yes, a DS1307 (`RTC=1`); a DS3231 only as a made-up chip on the PC (`make test-clock`) | not yet | 60-dsomod |
 | mDNS: `<hostname>.local`, web/SSH/SCPI announced | automatic with the network; `MDNS=0` | yes (unicast queries from the host) | not yet | 70-network |
 | USB keyboard and mouse work the front panel | front USB port; `USB_KEYS=0`, `usbkeys.conf` | yes (QEMU usb-kbd, usb-mouse) | not yet | 60-dsomod |
+| Mouse pointer on the LCD: clicks, wheel and drags on phoenix's menus, lists and boxes, the logic analyzer, the meters, the spectrum, the dsomod menu and the Terminal (0.14.0, [USB_INPUT.md](USB_INPUT.md#mouse)) | front USB port; `MOUSE_POINTER=0` turns it off | yes (QEMU usb-mouse, usb-tablet) | not yet | 60-dsomod |
 | Network over the back USB port (`USB_NET=ecm`/`rndis`) | dsomod menu → Tools → Back USB port; `dsomod_wifi.txt`; `dsomod usbport` (turns the USB console off) | the scope's side only (the emulator's USB controller cannot be a device; no PC) | not yet | 70-network |
 | WiFi drivers `rtl8xxxu`, `mt7601u` (+ firmware) | plug in | the modules load; no dongle | not yet | 70-network |
 | Firewall kernel: netfilter + `r8188eu` (RTL8188EU(S)), its own module set ([kernel.md](kernel.md#the-firewall-kernel)) | `dso3kb_dsomod_kernel_fw.upk` (manual) | yes (install, boot, modules, back to the network kernel); `r8188eu` not loaded | not yet | kernel package + 70-network |

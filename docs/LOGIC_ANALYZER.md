@@ -166,6 +166,24 @@ F1 to F5 are the keys beside the LCD, and the screen names them there. F6 is the
 A USB keyboard's keys stand for the scope's, as everywhere (F1 to F6, arrows, Enter, Esc, PgUp and PgDn for T/DIV;
 [USB_INPUT.md](USB_INPUT.md)); it has not been tried on this screen.
 
+### With a mouse
+
+Since 0.14.0 a [USB mouse](USB_INPUT.md#mouse) has a pointer here. With a USB analyzer in the front port both need a hub.
+
+| Do this | To |
+|---|---|
+| click a line of the settings | select it; on Capture, Save to USB and Exit also do it. A click on Capture while one runs ends it |
+| click `<` or `>` beside the value, or the wheel over the line | change it |
+| wheel over the traces | zoom by two; the time under the pointer stays there |
+| drag the traces | move the view |
+| double click the traces | the whole capture, and back |
+| click or drag on the bar under the time axis, wheel over it | that place comes to the middle; the wheel moves by a tenth of the view |
+| the arrow at the bar's left end | hide the settings and show them again (F6) |
+| the five keys at the right edge | F1 to F5; Back and Forward go on while the button is held |
+| the **x** at the top right, or the right button | MENU |
+
+The click targets are named while the screen is drawn (`input_spot()`, [OWN_SCREENS.md](OWN_SCREENS.md#the-mouse)).
+
 Under the time axis a bar shows the whole capture: thick where the decoder's channels change (all channels without a
 decoder), thin where they are quiet, the trigger in orange, and a frame around the part in view.
 
@@ -525,6 +543,8 @@ QEMU's console.
   A capture with a trigger and 30 % before it, ended with RUN/STOP after 37 s: the trigger is at its place, and the saved file of 18.5 MB is a correct `.sr`.
 * All keys, also held, the view without the settings, capturing again with the view kept, and phoenix afterwards. With the virtual LA1010 at 4 MHz too, with I2C.
 * How fast a real scope reads a long capture from a real analyzer is not known.
+* The mouse, in the emulator with the virtual FX2 analyzer, a USB tablet and the network adapter on one hub: every line of [the table above](#with-a-mouse) but Save to USB
+  (there were not enough USB channels for a stick as well).
 
 ### Results: taking the files out of KingstVIS (2026-12-19)
 

@@ -12,7 +12,7 @@ mkdir -p "$OUT" "$ROOT/etc/dsomod/themes" "$ROOT/usr/share/dsomod/themes"
 cp "$T"/mods/60-dsomod/rootfs/usr/share/dsomod/themes/*.theme "$ROOT/usr/share/dsomod/themes/"
 gcc -O1 -g -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I"$S" \
   -DUI_THEME_ROOT="\"$ROOT\"" -DDSOMOD_VERSION='"0.9.0"' -o "$OUT/gfx_render" \
-  "$(dirname "$0")/gfx_render.c" "$S/fb.c" "$S/uitheme.c" "$S/splash.c" "$S/conf.c"
+  "$(dirname "$0")/gfx_render.c" "$S/fb.c" "$S/mouse.c" "$S/uitheme.c" "$S/splash.c" "$S/conf.c"
 THEMES=$(cd "$ROOT/usr/share/dsomod/themes" && ls *.theme | sed 's/\.theme$//')
 "$OUT/gfx_render" "$OUT" "$WHAT" $THEMES
 if command -v magick >/dev/null 2>&1; then

@@ -74,6 +74,12 @@ int input_raw(input_t *in, int ms, int *type, int *code, int *value)
     return 0;
 }
 
+void input_mouse(input_t *in) { (void)in; }                    /* (tests/mouse) */
+void input_spots(input_t *in) { (void)in; }
+void input_spot(input_t *in, int x, int y, int w, int h, int id) { (void)in; (void)x; (void)y; (void)w; (void)h; (void)id; }
+void input_spot_key(input_t *in, int x, int y, int w, int h, int key, int raw) { (void)in; (void)x; (void)y; (void)w; (void)h; (void)key; (void)raw; }
+int input_mouse_there(const input_t *in) { (void)in; return 0; }
+
 static void ev(int fd, int code, int value)
 {
     struct input_event e;

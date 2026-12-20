@@ -20,6 +20,10 @@
  * not: a value can be a theme (phoenix starts again) or a generator sweep.
  * Items with two values stay as they are: the second press switches.
  *
+ * With a mouse (pptr.c) a value can be clicked, in phoenix's lists too: the
+ * next step of the knob goes to the clicked value, wherever the mark was, and
+ * a press of the knob follows it. dsomod usbkeys sends both.
+ *
  * How: libanolis gives every choose_button the event and paint functions
  * on_event_menu_item_choose_button() and on_paint_menu_item_choose_button()
  * through its GOT, so the functions below take their place. The list itself is
@@ -38,7 +42,11 @@ void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 int phook_in_phoenix(void) HIDDEN;
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 
+int pptr_pick(void) HIDDEN;               /* pptr.c: the value that was clicked, from 0; -1 none */
+
 /* a menu item */
+#define IT_TYPE(it)       (*(int *)((char *)(it) + 0x18))
+#define TYPE_RADIO        4
 #define IT_STATUS(it)     (*(int *)((char *)(it) + 0x1c))           /* 3: greyed out */
 #define IT_RECT(it)       ((int *)((char *)(it) + 0x4c))            /* x, y, width, height */
 #define IT_NUNITS(it)     (*(int16_t *)((char *)(it) + 0x60))
@@ -165,6 +173,32 @@ HIDDEN int plist_holds(const struct timeval *tv)
     return s >= 0 && s < HOLD_S;
 }
 
+/* for the mouse: how many values the open list of the side menu menu has, when
+ * it is the window top and one that can be clicked; else 0 */
+HIDDEN int plist_rows(void *menu, void *top);
+int plist_rows(void *menu, void *top)
+{
+    void *m = menu && top && ready() ? L.priv(menu) : NULL, *list = m ? MN_LIST(m) : NULL, *item = m ? MN_ACTIVE(m) : NULL;
+    if (!list || list != top || !item || (IT_TYPE(item) != TYPE_RADIO && (!has_list(item) || g_menu != m))) return 0;
+    int n = L.total(list) - 1;                           /* (its first line is the head) */
+    return n == IT_NUNITS(item) ? n : 0;
+}
+
+/* phoenix's own lists: only a clicked value is for us */
+int on_event_menu_item_radio(void *win, void *item, int *ev)
+{
+    if (item && ready() && IT_STATUS(item) != 3 && ev[0] == EV_KEY_DOWN && (ev[4] == K_UP || ev[4] == K_DOWN)) {
+        void *list = MN_LIST(L.priv(win));
+        int u = list ? pptr_pick() : -1;
+        if (u >= 0) {
+            if (u >= IT_NUNITS(item) || IT_UNIT_OFF(item, u)) return 1;
+            L.select(list, u);                           /* the line above it (the head is line 0) ... */
+            ev[4] = K_UP;                                /* ... and one step: clockwise goes down the lines */
+        }
+    }
+    return L.radio ? L.radio(win, item, ev) : 0;
+}
+
 int on_event_menu_item_choose_button(void *win, void *item, int *ev)
 {
     if (!has_list(item)) return L.choose ? L.choose(win, item, ev) : 0;
@@ -184,7 +218,9 @@ int on_event_menu_item_choose_button(void *win, void *item, int *ev)
     }
     if (!list) return 0;
     if (key == K_UP || key == K_DOWN) {
-        L.event(L.view(list), ev);
+        int pick = pptr_pick();
+        if (pick < 0) L.event(L.view(list), ev);
+        else if (pick < IT_NUNITS(item) && !IT_UNIT_OFF(item, pick)) mark(list, pick);
         if (marked(list) < 0) mark(list, first_unit(item));
         L.redraw(L.view(list));
         return 1;

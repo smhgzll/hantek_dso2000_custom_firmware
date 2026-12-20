@@ -173,6 +173,8 @@ $T/usbinput.py add                       # usb-kbd on hub port 1.3, usb-mouse on
 $T/usbinput.py key u                     # u = Utility (QEMU key names: esc, f6, ret, up, ...)
 $T/usbinput.py key esc 3600              # Esc held 3.6 s: the dsomod menu opens
 $T/usbinput.py wheel down 3; $T/usbinput.py click left
+$T/usbinput.py del; $T/usbinput.py tablet     # only a usb-tablet: it takes places (mouse: only a usb-mouse)
+$T/usbinput.py do 'to 730 75;wait 100;click;wait 700;to 570 165;click'   # pixels of the LCD; also move DX DY, down, up, key
 $T/usbinput.py del; $T/usbinput.py net-on
 $T/mdns.py fwd                           # UDP 127.0.0.1:5354 in the container -> guest port 5353
 $T/mdns.py q phoenix.local A             # unicast mDNS query; also PTR, SRV, TXT

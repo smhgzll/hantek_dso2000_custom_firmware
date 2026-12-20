@@ -45,6 +45,8 @@ int phook_in_phoenix(void) HIDDEN;
 int pspec_full(void) HIDDEN;
 void pspec_part(int right) HIDDEN;
 void pdeep_armed(uint32_t arms) HIDDEN;          /* pdeep.c */
+void *pptr_copy(void *plot, const int *d, const int *s) HIDDEN;      /* pptr.c */
+void pptr_copied(void *hold, void *plot, const int *d, const int *s) HIDDEN;
 int povl_main(const void *plot) HIDDEN;          /* povl.c: not the zoom view's plot */
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 uint32_t phook_fb(uint32_t rgb) HIDDEN;
@@ -723,5 +725,8 @@ int anolis_wave_plot_get_canvas_pixcels_rgb565(void *plot, void *fb, void *dst, 
         if (d && s) pspec_part(d[0] + d[2] - s[0]);
         lanes_frame(plot);
     }
-    return A.copy ? A.copy(plot, fb, dst, src) : -1;
+    void *ptr = pptr_copy(plot, dst, src);      /* the mouse pointer (pptr.c) */
+    int r = A.copy ? A.copy(plot, fb, dst, src) : -1;
+    pptr_copied(ptr, plot, dst, src);
+    return r;
 }

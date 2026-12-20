@@ -15,6 +15,9 @@
 * **Logic Analyzer: the buffer up to the scope's free memory, and keys to go through it** (asked for by a follower). Buffer: 10k to 20M samples or max, about 30M in the emulator. F1 and F2 move back and
   forward (held: they go on), F3 and F4 jump to where something changes, F5 goes to the trigger, F6 gives the traces the whole width. A bar under the traces shows the whole capture. Pushing T/DIV shows all of it and goes
   back. RUN/STOP ends a running capture and keeps it ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#the-screen)).
+* **A mouse pointer on the scope's screen** (USB mouse on the front port): clicks, wheel and drags work in the logic analyzer, the meters, the spectrum, the dsomod menu and the Terminal, and on phoenix's own
+  screen in the side menu, its lists and the boxes at the top and the bottom. The right button is Menu. `MOUSE_POINTER=0` gives the old behaviour back ([docs/USB_INPUT.md](docs/USB_INPUT.md#mouse),
+  [step by step](README.md#the-mouse-step-by-step)).
 * `dsomod meter sweep`, `dsomod meter part`, `dsomod meter do save|again|zoom-in|zoom-out` on the console.
 
 ### Changed
@@ -24,20 +27,26 @@
 * **MEASURE** in the meters now goes round all four: LCR Meter, Impedance, Part Tester, Voltmeter.
 * **Logic Analyzer:** no limit of 20,000 decoded bytes any more, also in `dsomod la decode`. A new capture keeps the zoom and the place. Remaining time while it captures, a percentage while it saves. When the analyzer stops because
   the scope reads too slowly, what came before is shown.
+* On a USB keyboard **Up and Down** go up and down in phoenix's lists too. They went the wrong way there.
 * The LCR meter says so when CH2 carries more than the generator's sine (a diode, or another signal).
 
 ### Fixed
 
 * **All voltages ten times off, or `No samples from the scope`, after a late answer.** The meters, the Bode plot, the curve tracer and `dsomod cal check` and `resp` ask for the Probe setting when they start. No answer in time was taken for 1X. Now
   they ask up to four times, before they change anything, and stop with a message if there is none.
+* **A knob step went two lines in an open list** when it came from the web page or from a USB keyboard or mouse
+  ([docs/PHOENIX_HOOKS.md](docs/PHOENIX_HOOKS.md#lost-keys-and-the-settings-save-pkeyc)).
+* **phoenix's box with the delay** stayed on the screen when SCPI, or a meter that puts the settings back, had changed the delay. Now it goes after 8 s.
 * **phoenix's dB grid over the spectrum screen.** With Math → FFT on, phoenix drew its own grid and labels over the analyzer's picture, and they stayed there.
 
 ### Tested
 
-* On a PC: the 23 test groups. `make test-meter` has 510 checks of the arithmetic, 4291 of the part tester, and 53 screens in each of the ten themes.
+* On a PC: the 24 test groups; `make test-mouse` is new (4000 movements and paintings in random order, no wrong pixel). `make test-meter` has 510 checks of the arithmetic, 4291 of the part tester, and 53 screens in each of the ten themes.
   `make test-spectrum` looks for the fundamental of square waves, sawtooths and pulses with folded harmonics at seven sample rates: 327 of 327 found.
 * Logic Analyzer, in the emulator: [the list in LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#results-long-captures-2026-12-20). One owner of a real Kingst LA1010 reported a triggered capture at 4 MHz with I2C decoded, with 0.12.6.
 * In the emulator (2026-12-19 and 20): [the list in METER.md](docs/METER.md#how-it-was-tested). With 1X and with 10X probes, and with Display → Refresh on Stock and 4M points too. All settings of the scope equal before and after.
+* The mouse, in the emulator with a USB mouse and a USB tablet: the pointer over the running scope (in all of 141 readings of the framebuffer), phoenix's and dsomod's lists, the boxes in the stock look and with a theme, the
+  logic analyzer, the four meters, the spectrum, the dsomod menu, the Terminal.
 * The package over the published 0.13.0 in the emulator: the user's settings and calibration files are the same to the byte. After it every item of dsomod in the scope's menus was pressed.
 * **Not on a real scope yet.**
 

@@ -64,11 +64,12 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | `anolis_get_wave_plot_persistence_color_by_chn` | ptheme.c | Display > Persist's earlier traces: the channel colour mixed towards the theme's background | no theme, or the channel's colour not in the theme |
 | `anolis_wave_plot_waves` | pwave.c | draws the same samples anti-aliased, and leaves libanolis's numbers in the plot as its own drawing would; with Persist on or a dot callback libanolis draws into a scratch frame first ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md#traces-pwavec)) | renderer Stock; XY mode, a draw callback, extra display-type parameters: that frame |
 | `on_event_menu_item_choose_button`, `on_paint_menu_item_choose_button` | plist.c | an item with three values or more opens phoenix's list in place of stepping ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#lists)) | items with two values; libanolis's functions not as expected |
+| `on_event_menu_item_radio` | plist.c | phoenix's own lists: when a value was clicked with the mouse, the next step of the knob goes to that value ([below](#the-mouse-pointer-pptrc)) | always passes through without a click; libanolis's functions not as expected |
 | `anolis_wave_data_interpolate` | palign.c | draws the points between the samples. Called with the block at `0x98dcc8` for the 8 samples at the trigger (`0x995aa0`): the place of the crossing is worked out and the first point set to the level, so that phoenix moves nothing. Called with `0x98dcac` for the channels: they start at that place (1/400 sample), and their points are written over with ones made from 16 samples; libanolis's function still runs for the rest of what it sets. The weights `Sa_l`, `Sa_r` in libanolis are replaced in memory | the checks of `place` ([below](#what-is-checked)); `PLACE=stock` in `trigger.conf` puts the old weights back |
 | `util_thread_wait_if_pause_begain`, `anolis_async_task_wait_if_pause_begain`, `usleep` | ppace.c | for phoenix's acquisition and drawing threads only, `usleep` only for two calls (by their return addresses): even frames ([PERFORMANCE.md](PERFORMANCE.md#even-frames)) | `PACE=stock`; the code around the two waits not as expected; every other thread and call passes through |
 | `anolis_async_task_publish_progress`, `anolis_async_task_pause` | ppace.c | for phoenix's drawing task only (pointer at `0xea878`): a refresh asked for while the task is paused (its word at `0x20`), which libanolis drops, is kept and asked for when the pause ends. 3, 5 and 6 become 6 (markers and both boxes), 9 stays 9 (everything). `dsomod report`: `refresh` | the numbers' compares at `0x2b968`–`0x2b988` or the first words of the two functions not as expected; other numbers and tasks pass through |
 | `anolis_wave_plot_persist_reset` | pwave.c | clears dsomod's persistence with phoenix's | always passes through |
-| `anolis_wave_plot_get_canvas_pixcels_rgb565` | pla.c | before phoenix's copy of the wave area to the screen: draws the logic analyzer's D0–D7 lanes into the plot's RGB565 frame, once per frame ([below](#d0d7-lanes-plac)) | no lanes process running; the copy function's or phoenix's getters' checks fail; XY mode; plot smaller than 400 × 300 or wider than 1024; safe mode |
+| `anolis_wave_plot_get_canvas_pixcels_rgb565` | pla.c | before phoenix's copy of the wave area to the screen: draws the logic analyzer's D0–D7 lanes into the plot's RGB565 frame, once per frame ([below](#d0d7-lanes-plac)). pptr.c puts the mouse pointer into that frame for each copy ([below](#the-mouse-pointer-pptrc)) | no lanes process running; the copy function's or phoenix's getters' checks fail; XY mode; plot smaller than 400 × 300 or wider than 1024; safe mode |
 | `anolis_canvas_draw_string_ex` | ptext.c | draws the string anti-aliased with dsomod's faces ([FONTS.md](FONTS.md)), into the canvas or the wave plot's RGB565 frame; pui.c picks the colour or a card | renderer Stock; another font, a line break inside the string (one at its end is dropped), a character the faces lack, a canvas with another draw-one-byte function |
 | `anolis_canvas_get_extent` | ptext.c | the width of a string in dsomod's face, so phoenix centres and aligns for it | as above |
 | `anolis_canvas_get_char_extent` | ptext.c | the width of one character in dsomod's face, so libanolis breaks toast, dialog and text view lines for it | as above |
@@ -80,7 +81,7 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | `anolis_canvas_draw_90d_arc_fill` | pui.c | the marked row of a list: the four black quarters that round phoenix's purple bar are left out, and the row becomes a rounded bar in the theme's accent | as above; a bar of another colour, outside dialogs |
 | `anolis_canvas_draw_round_rect_ex`, `anolis_canvas_draw_bg_image`, `anolis_canvas_draw_linear` | pui.c | only logged with `/tmp/dsomod-draw-debug` | always passes through |
 | `anolis_picture_fill`, `anolis_picture_create` | pfast.c | the same pictures, filled eight pixels at a time in place of one `memcpy` call per pixel ([PERFORMANCE.md](PERFORMANCE.md#what-phoenix-wasted)) | libanolis's own results on a small picture not as expected; safe mode |
-| `anolis_window_update` | pui.c, pdirt.c | paints only the parts of phoenix's window that changed (pdirt.c; [PERFORMANCE.md](PERFORMANCE.md#what-phoenix-wasted)); after a renderer change: invalidates the whole window once, so the next repaint is all in one look; the status bar clock's box when its minute changed | always passes through |
+| `anolis_window_update` | pui.c, pdirt.c | paints only the parts of phoenix's window that changed (pdirt.c; [PERFORMANCE.md](PERFORMANCE.md#what-phoenix-wasted)); after a renderer change: invalidates the whole window once, so the next repaint is all in one look; the status bar clock's box when its minute changed; the mouse pointer on top again after the copy to the LCD (pptr.c) | always passes through |
 | `anolis_widget_paint` | pui.c, pdirt.c | for phoenix's main window: one paint for each changed rectangle, with the clip set to it and without the widgets outside it. Everything else passes through. Times the outermost call (a whole paint of a window, without the copy to the LCD) for `/tmp/dsomod-ui.stats` | partial painting: libanolis's paint, update and clip functions not as expected (FNV-1a of each); safe mode |
 | `util_xml_parser_create` | menuext.c | serves a copy of a menu file with dsomod items added, and dsomod's own menus (Apps, System, Spectrum) in place of `dmm_menu.xml` and `recorder_wave_setting_menu.xml` (which phoenix never opens); with a theme, a copy of `res/skin/def_themes.xml` with the theme's colours (ptheme.c `theme_skin()`); with the theme's cards, a compact copy of the scope screen's layout `res/layout/ia_sing_wnd_layout.xml` (pui.c `pui_layout()`: status bar `xpos`/`width` only) | `NATIVE_MENU=0`, no items for this menu; skin: no theme; layout: no theme's cards when phoenix starts |
 | `anolis_menu_builder_build_with_rootpath` | menuext.c | after the build: finds, checks, renumbers the dsomod items | as above |
@@ -150,6 +151,10 @@ dsomod's part:
   waits in `nograb.so`, and `select()` reports the panel as readable at once. A press
   that has waited longer than 8 s is dropped, so a long stop is not followed by a row of
   old keys. This works with any phoenix, and in safe mode.
+* A knob's step is its release. The front panel writes press and release at once, but a step from the
+  web page or from a USB keyboard or mouse comes as two reads 20 ms apart. phoenix's settings ignore
+  the press; an open list took it for a step too and went two lines. So the press of a knob becomes
+  an empty event (since 0.14.0).
 * `helper_setup_save` compares the data and their CRC-16 with the file first and writes
   (`fsync`, `sync`) only a file that differs. The content is the same as Hantek's. After
   a menu key no settings file is written, after a changed setting one, instead of 13
@@ -225,6 +230,35 @@ its own size: a `nograb.so` from another version draws nothing rather than the w
 panels. A panel is drawn only while
 its writer keeps stamping it (`ttl` seconds), so a writer that dies leaves nothing on the
 screen. `/tmp/dsomod-overlay.log` gets at most 20 lines about what the hook found.
+
+**The box with the delay.** phoenix shows a box with the new delay at the top right whenever the delay changes: the word at
+`0xe8840 + 0x904` (and `+ 0x4f0` for the arrow) is 1 then. Its function at `0x27b10` clears both, and only a timer that phoenix's
+own keys start calls it. After a change over SCPI, or by a screen of dsomod's that puts the delay back, the box stayed until somebody turned that
+knob. povl.c, which sees every frame, clears the two words after 8 s. It compares the three instructions at `0x27b20` first (`mov r3, #0` and the two `str`).
+
+## The mouse pointer (pptr.c)
+
+`dsomod usbkeys` draws the [mouse pointer](USB_INPUT.md#how-it-works) into the framebuffer, and phoenix paints over it from two places. While a mouse is plugged
+in, `nograb.so` takes the pointer's lock in both:
+
+* **The wave area.** `anolis_wave_plot_get_canvas_pixcels_rgb565(plot, fb, dst, src)` copies the plot's frame to the LCD. `dst` is the part of the LCD (x, y, width, height)
+  and `src` the place of the whole plot on it (15, 31, 770, 400), so a pixel of the LCD is at `x - src[0]`, `y - src[1]` in the frame. With a menu open phoenix
+  calls it several times for one frame, once for each part that no menu covers. pptr.c writes the pointer into the frame before each copy and takes it out after it. So the LCD never shows
+  a frame without the pointer. Seen in the emulator: in 141 of 141 readings of the framebuffer it was whole.
+* **The windows.** After `anolis_window_update` the pointer is put on top again, with the new pixels under it remembered.
+
+The lock holds a thread number and is taken away after 120 ms, so nobody waits for a program that has died. usbkeys started again makes a new file; pptr.c looks for it once a second.
+Without a mouse the two hooks look at the clock and at one number.
+
+**What is where.** For the clicks pptr.c also writes down, at each copy: the wave area, whether a theme's cards are in use (the boxes of the status bar are elsewhere then), and the windows over the scope's
+screen. Those are the windows of `anolis_wnd_manager_get_window()` that are visible (`anolis_widget_is_visible`) and higher than phoenix's main window (`anolis_widget_get_zorder`); libanolis
+goes by the same two in `anolis_window_rect_clip_by_other`. The manager's own order is not the order on the screen.
+
+**A value in a list.** A list has rows of 25 pixels, the first one empty. `plist_rows()` says how many values the list on top has. A click on the third one writes a 3 into the shared memory and
+sends a step and a push of the V0 knob. In `on_event_menu_item_radio` (phoenix's lists) the mark is set on the line above and the step goes onto the value, so phoenix applies it as if the knob had done it; in
+dsomod's lists the mark is set on the value itself. The push closes the list. A value that is greyed out is left alone.
+
+It needs the same two words of libanolis as the overlay above. Tests: `make test-mouse` on a PC.
 
 ## D0–D7 lanes (pla.c)
 

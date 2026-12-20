@@ -17,6 +17,7 @@
  */
 #include "spec.h"
 #include "ddc.h"
+#include "mouse.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -2475,6 +2476,107 @@ static void key(int code, int value)
     state_write();
 }
 
+/* ----------------------------------------------------------- the mouse */
+/* On the graph: a click puts the marker there, on the peak that is close; the
+ * wheel narrows and widens the span about the pointer; a drag moves what is
+ * shown; a double click shows the whole range. EMI: a click chooses the
+ * nearest signal. Everywhere else, and with the right button, the mouse
+ * presses phoenix's keys as without the analyzer (ptrd.c). */
+static mouse_t g_mouse;
+
+static double part_at(int x) { return (x - V.gx) / (double)(V.gw > 1 ? V.gw - 1 : 1); }
+static double freq_at(int x) { return V.f_lo + part_at(x) * (V.f_hi - V.f_lo); }
+
+/* what is shown stays between 0 and the end of the range */
+static void in_range(void)
+{
+    double top = f_reach();
+    if (S.center > top - S.span / 2) S.center = top - S.span / 2;
+    if (S.center < S.span / 2) S.center = S.span / 2;
+    g_aimed = -1;                                        /* (the place is somebody's choice now: follow()) */
+    g_faster = 1;
+    freq_range();
+}
+
+/* the peak within a few pixels of f, else f */
+static double peak_by(double f)
+{
+    int c = V.tr_ch[S.mk_trace[S.mkr - 1] - 1];
+    if (!C[c].on || V.gw < 2 || S.span <= 0) return f;
+    spm_t s = spm_of(c);
+    double near = 7 * (V.f_hi - V.f_lo) / V.gw;
+    if (near < 2 * s.df) near = 2 * s.df;
+    spm_peak_t pk;
+    if (spm_extreme(&s, f - near, f + near, 1, &pk) || fabs(pk.f - f) > near - s.df / 2 || pk.p < 10 * spm_floor(&s, V.f_lo, V.f_hi)) return f;
+    return pk.f;
+}
+
+static void marker_at(double f)
+{
+    int m = S.mkr - 1;
+    f = peak_by(f);
+    S.mk_f[m] = f < 0 ? 0 : f;
+    if (S.mk_mode[m] == MK_OFF) S.mk_mode[m] = MK_NORMAL;
+}
+
+static void zoom_at(int x, int wider)
+{
+    double f = peak_by(freq_at(x)), part = part_at(x), span = S.span;      /* (a peak stays under the pointer) */
+    if (span <= 0) { if (wider) key(52, 0); return; }    /* (zero span) */
+    if (span > V.f_hi - V.f_lo) span = V.f_hi - V.f_lo;
+    span = step125(span, wider);
+    if (wider && span >= f_reach()) { full_span(); freq_range(); return; }
+    S.span = span;
+    S.center = f - (part - 0.5) * span;
+    in_range();
+}
+
+static int clicks(void)                                  /* 1: something changed */
+{
+    static double held;                                  /* the frequency that was taken hold of */
+    static int from, moved;
+    static int64_t tried;
+    ptr_ev_t e;
+    int id, twice, any = 0, view = 0;
+    if (g_mouse.fd <= 0) {                               /* (usbkeys may start later, or again) */
+        if (now_us() - tried < 3000000) return 0;
+        tried = now_us();
+        if (mouse_open(&g_mouse, 0, 0, 0, 0, PTR_PLOT | PTR_NORIGHT)) return 0;
+    }
+    while (mouse_read(&g_mouse, &e, &id, &twice)) {
+        int in = e.x >= V.gx && e.x < V.gx + V.gw && e.y >= V.gy && V.f_hi > V.f_lo;
+        if (S.app == APP_EMI) {
+            double a = log(V.f_lo > 0 ? V.f_lo : 1e3), b = log(V.f_hi > 1e3 ? V.f_hi : 1e4), best = 40;
+            if (e.type != PTR_DOWN || e.btn != PTR_LEFT) continue;
+            for (int i = 0; i < V.nemi; i++) {
+                double d = fabs(V.gx + (log(V.emi[i].f) - a) / (b - a) * (V.gw - 71) - e.x);      /* (emi_view()'s place) */
+                if (d < best) { best = d; V.emi_sel = i; any = 1; }
+            }
+            continue;
+        }
+        if (S.app != APP_SPEC) continue;
+        if (e.type == PTR_WHEEL) {
+            if (e.hwheel) { center_knob(e.hwheel * (V.f_hi - V.f_lo) / 10); in_range(); view = 1; }
+            if (in) for (int n = abs(e.wheel); n > 0; n--) { zoom_at(e.x, e.wheel < 0); view = 1; }
+        } else if (e.type == PTR_DOWN && e.btn == PTR_LEFT) {
+            moved = !in;
+            from = e.x;
+            held = freq_at(e.x);
+            if (in && twice) { full_span(); freq_range(); view = moved = 1; }
+        } else if (e.type == PTR_MOVE && (e.btn & PTR_LEFT)) {
+            if (!moved && abs(e.x - from) > 5) moved = 2;
+            if (moved != 2 || S.span <= 0) continue;
+            S.span = V.f_hi - V.f_lo;                    /* (the whole range may be less than was set) */
+            S.center = (V.f_lo + V.f_hi) / 2 + held - freq_at(e.x);
+            in_range();
+            view = 1;
+        } else if (e.type == PTR_UP && e.btn == PTR_LEFT && !moved) { marker_at(held); any = 1; }
+    }
+    if (view) { clamp_freq(); traces_reset(); }
+    if (view || any) state_write();
+    return view || any;
+}
+
 /* ------------------------------------------------------------- actions */
 static void act(const char *line)
 {
@@ -2835,6 +2937,7 @@ int spec_job(int bg)
             key(k.code, k.value);
             dirty = 1;
         }
+        if (clicks()) dirty = 1;
         if (!g_meta_us || t - g_meta_us > 3000000) meta_refresh();   /* asked for, or held up */
         else if (t - g_meta_us > 220000) meta_step();
         if (t - last_theme > 5000000) { sui_theme(); last_theme = t; }
@@ -2897,6 +3000,7 @@ int spec_job(int bg)
     /* off: give everything back */
     if (g_tg.running || g_tg.nsaved) stg_stop(&g_tg, &A);
     keys_take(0);
+    mouse_close(&g_mouse);
     g_shm->on = 0;
     g_shm->img_ready = -1;
     restore();

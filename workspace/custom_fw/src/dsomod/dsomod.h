@@ -66,18 +66,35 @@ int  fb_text(fb_t *fb, int x, int y, const char *s, uint32_t rgb, int scale);
 int  fb_textf(fb_t *fb, int x, int y, uint32_t rgb, int scale, const char *fmt, ...);
 
 /* ------------------------------------------------------------------ input.c */
-enum { K_NONE, K_UP, K_DOWN, K_LEFT, K_RIGHT, K_OK, K_BACK, K_OTHER };
+enum { K_NONE, K_UP, K_DOWN, K_LEFT, K_RIGHT, K_OK, K_BACK, K_OTHER,
+       K_PTR };                               /* the mouse, in a spot of the screen: input_t's hit, ptr */
 /* panel[i]: fds[i] is the scope's front panel ("afg3050_kbd"), which has its
  * own key map (PANEL_*); last_panel: the last input_raw() event came from it */
 typedef struct { int fds[16]; int panel[16]; int n; int map[7][8]; int nmap[7];
                  int pmap[7][8]; int npmap[7]; int last_panel;
                  int rep_lo, rep_hi;             /* panel keys that repeat while they are held (0: none) */
-                 int held; long long held_ms; } input_t;
+                 int held, reps; long long held_ms;      /* the one that is held, how often it came again */
+                 struct mouse *mouse;            /* input_mouse(); the last event of it: */
+                 int hit, ptype, pbtn, px, py;   /* spot, PTR_DOWN ..., button, place */
+                 int pwheel, ptwice;             /* wheel steps (> 0: away from you), a double click */
+                 int held_by, steps; } input_t;
 #define PANEL_NAME       "afg3050_kbd"
 #define PANEL_KNOB_FIRST 37     /* encoder detents: EV_KEY 37..52, value 0 only */
 #define PANEL_KNOB_LAST  52
 int  input_open(input_t *in, const conf_t *c);
 void input_close(input_t *in);
+/* the mouse, for a screen of dsomod's (the whole LCD is its own). Spots are
+ * named while it is drawn (input_spots() first). In input_wait() a click on an
+ * input_spot_key() is that key (K_*, or K_OTHER with the raw code), one on an
+ * input_spot() K_PTR with in->hit = its id (> 0), as is the wheel over it and
+ * a drag that began there; the right button is K_BACK, the wheel elsewhere
+ * K_UP and K_DOWN */
+void input_mouse(input_t *in);
+void input_spots(input_t *in);
+void input_spot(input_t *in, int x, int y, int w, int h, int id);
+void input_spot_key(input_t *in, int x, int y, int w, int h, int key, int raw);
+int  input_mouse_there(const input_t *in);       /* one is plugged in and works here */
+#define IN_PTR 0x100                             /* input_raw(): *type of a mouse event (ptype ... are set) */
 /* waits up to timeout_ms; returns K_* and raw code (if raw != NULL) */
 int  input_wait(input_t *in, int timeout_ms, int *raw);
 int  input_raw(input_t *in, int timeout_ms, int *type, int *code, int *value);

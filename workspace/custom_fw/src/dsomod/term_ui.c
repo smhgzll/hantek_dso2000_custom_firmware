@@ -14,6 +14,7 @@
  */
 #include "dsomod.h"
 #include "ui.h"
+#include "mouse.h"
 #include "term.h"
 #include "vt.h"
 #include "kbmap.h"
@@ -137,6 +138,15 @@ static void bar(term_t *t)
         snprintf(s, sizeof s, "Keyboard: %s (Ctrl+Alt+K: next)   Shift+Page Up: scroll   exit or Menu key: back",
                  kb_layout_name(t->kb.layout));
     fb_atext(f, DFACE_UI15, x, 20, s, c);
+    input_spots(&t->in);
+    if (input_mouse_there(&t->in)) {              /* the same as the Menu key */
+        int m = f->w - 18, k = BAR_H / 2;
+        fb_fill(f, m - 18, 0, 36, BAR_H, C_PANEL);
+        int a[4] = { (m - 5) * 16, (k - 5) * 16, (m + 5) * 16, (k + 5) * 16 }, b[4] = { (m - 5) * 16, (k + 5) * 16, (m + 5) * 16, (k - 5) * 16 };
+        fb_poly(f, a, 2, 32, C_TEXT, 256);
+        fb_poly(f, b, 2, 32, C_TEXT, 256);
+        input_spot(&t->in, m - 18, 0, 36, BAR_H, 1);
+    }
     fb_flush_rows(f, 0, BAR_H);
     t->bar_dirty = 0;
 }
@@ -241,6 +251,16 @@ static void inputs(term_t *t)                     /* open what is there now */
 {
     if (t->in.n) input_close(&t->in);
     input_open(&t->in, &t->cf);
+    input_mouse(&t->in);
+    if (t->in.mouse)                              /* (usbkeys keeps a mouse for the pointer) */
+        for (int i = 0; i < t->in.n; i++) {
+            if (t->in.panel[i] || is_keyboard(t->in.fds[i])) continue;
+            close(t->in.fds[i]);
+            t->in.n--;
+            t->in.fds[i] = t->in.fds[t->in.n]; t->in.panel[i] = t->in.panel[t->in.n];
+            i--;
+        }
+    t->bar_dirty = 1;
     int k = 0;
     for (int i = 0; i < t->in.n; i++) k += is_keyboard(t->in.fds[i]);
     if (k != t->keyboards) { t->keyboards = k; t->bar_dirty = 1; if (t->vt.h) t->vt.dirty[t->vt.y] = 1; }
@@ -290,6 +310,10 @@ static void type(term_t *t, const char *s, int n)
 /* 1: leave */
 static int event(term_t *t, int type_, int code, int value)
 {
+    if (type_ == IN_PTR) {
+        if (value == PTR_WHEEL) scroll_view(t, 3 * t->in.pwheel);
+        return value == PTR_DOWN && code == 1 && t->in.pbtn == PTR_LEFT;
+    }
     if (t->in.last_panel) {
         int knob = input_is_knob(&t->in, code), a = input_panel_action(&t->in, code);
         if (type_ != EV_KEY) return 0;
@@ -364,11 +388,12 @@ void term_screen(ui_t *u)
     long long drawn = 0, rescan = 0;
     int leave = !t->vt.h, pending = 1;
     while (!leave && !g_sig) {
-        struct pollfd pf[18];
+        struct pollfd pf[19];
         int n = 0;
         pf[n].fd = t->pty; pf[n].events = POLLIN; pf[n++].revents = 0;
         pf[n].fd = ino; pf[n].events = POLLIN; pf[n++].revents = 0;
         for (int i = 0; i < t->in.n; i++) { pf[n].fd = t->in.fds[i]; pf[n].events = POLLIN; pf[n++].revents = 0; }
+        if (t->in.mouse && t->in.mouse->fd > 0) { pf[n].fd = t->in.mouse->fd; pf[n].events = POLLIN; pf[n++].revents = 0; }
         long long now = now_ms();
         int wait = !grabbed ? 50 : rescan ? (int)(rescan > now ? rescan - now : 0) : 1000;
         if (pending) wait = 0;                    /* something to draw: only look whether more comes */

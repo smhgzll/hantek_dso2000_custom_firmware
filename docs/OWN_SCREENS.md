@@ -75,6 +75,14 @@ of `stop` and `ch1`, `ch2`, `math`), so a plot that stays on the screen follows 
 change. With `THEME=stock`, or the cards off, the panels are drawn as before: the 8 × 16
 font, square boxes, the same colours as always.
 
+## The mouse
+
+A screen names its spots while it draws itself: `input_spot_key()` for a place that is a key, `input_spot()` for one with an id of its own. In `input_wait()` a click on
+the first kind is that key, one on the second `K_PTR` with the id, as are the wheel over it and a drag that began there. A spot named later lies over an earlier one. The right
+button is BACK, the wheel elsewhere UP and DOWN. The **x** in the title bar is there only while a mouse is plugged in. A screen that names nothing still has the right button and the wheel.
+
+The pointer itself is drawn by `dsomod usbkeys` ([USB_INPUT.md](USB_INPUT.md#how-it-works)). `fb_flush()` takes its lock, copies the screen and puts the pointer on top again.
+
 ## The LCR meter, the impedance graph, the part tester and the voltmeter
 
 [`meter_ui.c`](../workspace/custom_fw/src/dsomod/meter_ui.c) draws the [meter](METER.md) on the whole LCD, in the theme's colours:
@@ -95,6 +103,7 @@ kept as finished pictures, and drawing gets at most a quarter of the time, excep
 | `fb.c` | rounded boxes, outlines, gradients, anti-aliased lines and text, the 16-bit dithering |
 | `povlui.c` (nograb.so) | the overlay's panels in the theme; `povl.c` asks it first and draws a panel itself when it declines |
 | `overlay.h`, `ovl.c` | the colour roles (`ovl_col`, `OVL_ROLE`) |
+| `mouse.c`, `ptr.h` | the mouse in a screen: its connection to `dsomod usbkeys`, the spots, double clicks |
 | `la_ui.c` | the logic analyzer screen ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) gets the same title bar, footer and colours through `ui.h`; its own text is still in the 8 × 16 font |
 
 ## Tested in the emulator
