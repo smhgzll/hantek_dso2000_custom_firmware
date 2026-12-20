@@ -27,6 +27,7 @@
  * nothing fits, 2 could not run.
  */
 #include "dsomod.h"
+#include "instr.h"
 #include "resp.h"
 #include "spec.h"
 #include <ctype.h>
@@ -271,6 +272,8 @@ int cal_check(int argc, char **argv)
     if (lk < 0 || flock(lk, LOCK_EX | LOCK_NB)) { fprintf(stderr, "cal check: one is running\n"); return 2; }
 
     char err[160] = "", pa[40];
+    double probe = ins_probe(ch);
+    if (!(probe > 0)) { fprintf(stderr, "cal check: the scope does not answer\n"); close(lk); return 2; }
     if (save_settings(ch, err, sizeof err)) { fprintf(stderr, "cal check: %s\n", err); close(lk); return 2; }
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
@@ -280,8 +283,6 @@ int cal_check(int argc, char **argv)
     sigaction(SIGHUP, &sa, NULL);
     signal(SIGPIPE, SIG_IGN);
 
-    double probe = 1;
-    if (!ask(ch == 1 ? ":CHANnel1:PROBe?" : ":CHANnel2:PROBe?", pa, sizeof pa) && atof(pa) > 0) probe = atof(pa);
     int other_on = !ask(ch == 1 ? ":CHANnel2:DISPlay?" : ":CHANnel1:DISPlay?", pa, sizeof pa) &&
                    (atoi(pa) == 1 || !strcmp(pa, "ON"));
     int c = ch - 1, rc = 0;
@@ -585,6 +586,8 @@ int cal_resp(int argc, char **argv)
     if (lk < 0 || flock(lk, LOCK_EX | LOCK_NB)) { fprintf(stderr, "cal resp: a cal check or cal resp is running\n"); return 2; }
 
     char err[160] = "", pa[40], bw[16] = "?";
+    double probe = ins_probe(ch);
+    if (!(probe > 0)) { fprintf(stderr, "cal resp: the scope does not answer\n"); close(lk); return 2; }
     if (save_settings(ch, err, sizeof err)) { fprintf(stderr, "cal resp: %s\n", err); close(lk); return 2; }
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
@@ -594,8 +597,7 @@ int cal_resp(int argc, char **argv)
     sigaction(SIGHUP, &sa, NULL);
     signal(SIGPIPE, SIG_IGN);
 
-    double probe = 1, steps[NSTEPS];
-    if (!ask(ch == 1 ? ":CHANnel1:PROBe?" : ":CHANnel2:PROBe?", pa, sizeof pa) && atof(pa) > 0) probe = atof(pa);
+    double steps[NSTEPS];
     for (int i = 0; i < NSTEPS; i++) steps[i] = STEPS[i] * probe;
     int other_on = !ask(ch == 1 ? ":CHANnel2:DISPlay?" : ":CHANnel1:DISPlay?", pa, sizeof pa) &&
                    (atoi(pa) == 1 || !strcmp(pa, "ON"));

@@ -26,6 +26,7 @@
  * SCPI or wait (NATIVE_UI_INTEGRATION.md).
  */
 #include "dsomod.h"
+#include "instr.h"
 #include "overlay.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -474,17 +475,15 @@ static int job(int fixed_r, int count, int bg, const char *out)
     const char *who = view_wait(VIEW_CURVE, VIEW_WAIT_MS);
     if (who) snprintf(err, sizeof err, "%s is still closing", who);
     else plot(o, NULL, R, "reading the settings ...", "", ovl_col(OC_TEXT));   /* (a closing one hid the panel) */
-    if (who || save_settings(err, sizeof err)) {
+    double p1 = who ? 0 : ins_probe(1), p2 = p1 > 0 ? ins_probe(2) : 0;
+    if (!who && !(p2 > 0)) snprintf(err, sizeof err, "no answer about the probes");
+    if (who || !(p2 > 0) || save_settings(err, sizeof err)) {
         plot(o, NULL, R, who ? "try again" : "phoenix does not answer", err, ovl_col(OC_ERR));
         if (bg) { toast_post(who ? "Curve tracer: another screen is still closing" : "Curve tracer: phoenix does not answer"); state_write(0, 0); }
         else fprintf(stderr, "curve: %s\n", err);
         close(lk);
         return 1;
     }
-    double p1 = 1, p2 = 1;
-    char pa[24];
-    if (!ask(":CHANnel1:PROBe?", pa, sizeof pa)) p1 = atof(pa) > 0 ? atof(pa) : 1;
-    if (!ask(":CHANnel2:PROBe?", pa, sizeof pa)) p2 = atof(pa) > 0 ? atof(pa) : 1;
     double lo[2] = { 0.002 * p1, 0.002 * p2 }, hi[2] = { 10 * p1, 10 * p2 };
     setf(":RUNning ON");
     setf(":ACQuire:POINts 4000");
@@ -497,7 +496,7 @@ static int job(int fixed_r, int count, int bg, const char *out)
     setf(":DDS:WAVE:MODE OFF"); setf(":DDS:BURSt:SWITch OFF");      /* no modulation, no burst */
     setf(":DDS:TYPE SINE"); setf(":DDS:FREQ %g", CURVE_HZ); setf(":DDS:SWITch ON");
     double level = 0;
-    if (!ask(":DDS:OFFSet?", pa, sizeof pa)) level = atof(pa);
+    ins_askd(":DDS:OFFSet?", &level);
     setf(":TRIGger:EDGe:LEVel %g", level);
     double vdiv[2] = { atof(g_saved[4]), atof(g_saved[5]) };
     for (int c = 0; c < 2; c++) if (vdiv[c] < lo[c] || vdiv[c] > hi[c]) vdiv[c] = c ? 0.5 * p2 : 1 * p1;

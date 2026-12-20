@@ -20,6 +20,7 @@ void ins_pause(long ms);                         /* not cut short by signals */
 
 int  ins_ask(const char *cmd, char *out, size_t n);   /* trimmed answer; 0 ok */
 int  ins_askd(const char *cmd, double *v);       /* a number (phoenix's %e answers); 0 ok */
+double ins_probe(int ch);                        /* the channel's probe factor; 0: no answer. (Taken for 1X then, all volts were ten times off) */
 int  ins_set(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 int  ins_running(void);                          /* :RUNning?: 1 ON, 0 OFF, -1 no answer */
 /* :TRIGger:SWEep mode, then wait until phoenix has applied it: phoenix

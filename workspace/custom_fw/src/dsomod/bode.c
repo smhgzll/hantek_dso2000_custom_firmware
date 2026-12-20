@@ -28,6 +28,7 @@
  * (SHOWN is what the Bode Plot item shows).
  */
 #include "dsomod.h"
+#include "instr.h"
 #include "overlay.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -395,17 +396,15 @@ static int sweep(double f1, double f2, int ppd, int bg)
     const char *who = view_wait(VIEW_BODE, VIEW_WAIT_MS);
     if (who) snprintf(err, sizeof err, "%s is still closing", who);
     else plot(o, pts, 0, f1, f2, "reading the settings ...", ovl_col(OC_TEXT));   /* (a closing one hid the panel) */
-    if (who || save_settings(err, sizeof err)) {
+    double p1 = who ? 0 : ins_probe(1), p2 = p1 > 0 ? ins_probe(2) : 0;
+    if (!who && !(p2 > 0)) snprintf(err, sizeof err, "no answer about the probes");
+    if (who || !(p2 > 0) || save_settings(err, sizeof err)) {
         st.running = 0; snprintf(st.error, sizeof st.error, "%.90s", err); sweep_state(&st);
         plot(o, pts, 0, f1, f2, who ? err : "phoenix does not answer", ovl_col(OC_ERR));
         say(bg, o, "Bode: %s", err);
         close(lk);
         return 1;
     }
-    double p1 = 1, p2 = 1;
-    char pa[24];
-    if (!ask(":CHANnel1:PROBe?", pa, sizeof pa)) p1 = atof(pa) > 0 ? atof(pa) : 1;
-    if (!ask(":CHANnel2:PROBe?", pa, sizeof pa)) p2 = atof(pa) > 0 ? atof(pa) : 1;
     double lo[2] = { 0.002 * p1, 0.002 * p2 }, hi[2] = { 10 * p1, 10 * p2 };
 
     /* the sweep's settings */
@@ -423,7 +422,7 @@ static int sweep(double f1, double f2, int ppd, int bg)
     /* Trigger on the sine's middle: at 20 and 50 ms/div phoenix gave no
      * record for 10 s and more while Auto found no trigger (emulator). */
     double level = 0;
-    if (!ask(":DDS:OFFSet?", pa, sizeof pa)) level = atof(pa);
+    ins_askd(":DDS:OFFSet?", &level);
     setf(":TRIGger:EDGe:LEVel %g", level);
 
     if (usb_mounted() && !next_csv(path, sizeof path) && (csv = fopen(path, "w")))

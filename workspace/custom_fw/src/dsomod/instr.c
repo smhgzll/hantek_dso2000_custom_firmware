@@ -65,6 +65,15 @@ int ins_askd(const char *cmd, double *v)
     return e == a ? -1 : 0;
 }
 
+double ins_probe(int ch)
+{
+    char q[32];
+    double v;
+    snprintf(q, sizeof q, ":CHANnel%d:PROBe?", ch);
+    for (int k = 0; k < 4; k++) if (!ins_askd(q, &v) && v >= 0.001) return v;
+    return 0;
+}
+
 int ins_set(const char *fmt, ...)
 {
     char cmd[160];
