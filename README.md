@@ -131,7 +131,7 @@ That is with **Display → Refresh → Stock** (page 3 of the Display menu), the
 
 How to use it: [SDR, step by step](#sdr-step-by-step). Everything else: [docs/SDR.md](docs/SDR.md).
 
-**Also new: Camera.** **Utility → Apps → Camera** shows a USB microscope camera on the scope's screen: live, frozen, 2 or 4 times as large, saved as a file. It works in the emulator with the recorded pictures of a real camera; **it has not been tried on a real scope yet**.
+**Also new: Camera.** **Utility → Apps → Camera** shows a USB microscope camera on the scope's screen: live, frozen, 2 or 4 times as large, saved as a file. It works in the emulator with the recorded pictures of a real camera. On a real DSO2D15 the driver and the screen run, **but no camera has been plugged into one yet**.
 It needs the network kernel, and a camera that sends Motion-JPEG. [Camera, step by step](#camera-step-by-step).
 
 ## What is new in 0.14.0: impedance graph, part tester, spectrum zoom
@@ -1336,9 +1336,9 @@ Press **Menu**, or **Close** on page 3. The scope has all its settings back.
 
 ### Camera, step by step
 
-Since 0.15.0. Tested in the emulator; not on a real scope yet.
+Since 0.15.0. Tested in the emulator; on a real scope only without a camera so far.
 
-**You need** a USB microscope or webcam that works on a PC without a driver of its own, and dsomod's **network kernel** (`dso3kb_dsomod_kernel_net.upk`). The scope has one USB port at the front, so either the camera or the WiFi adapter is in it, or both are on a USB hub **with its own power supply**.
+**You need** a USB microscope or webcam that works on a PC without a driver of its own, and dsomod's **network kernel** (`dso3kb_dsomod_kernel_net.upk`). The camera takes the place of the WiFi adapter in the front port: the scope's USB chip does not manage both at once, not even on a USB hub.
 
 #### 1. Open it
 
@@ -1375,8 +1375,8 @@ Press **F5** (**Close**) or **Menu**. The oscilloscope comes back. Put the WiFi 
 | `No camera driver` | The scope runs Hantek's kernel: install `dso3kb_dsomod_kernel_net.upk` ([read this first](#-warnings-and-risks-read-this-first)) |
 | `Plug in the camera`, but it is in | The scope does not see it. Pull it out and plug it in again, and try it on a PC. No light in its lamps: no power |
 | `The camera does not answer`, `The port's power gave way` | A bad contact, or it takes more power than the port has. Use a USB hub with its own power supply |
-| `It sends nothing yet. Another USB buffer is tried (2 of 5).` | Wait: it tries five ways, 3 seconds each |
-| `The camera does not work` | None of the five worked. The scope keeps a log: put the WiFi adapter back, and `dsomod cam log` over SSH shows it. Please send it with an [issue](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues) |
+| `It sends nothing yet. Another USB buffer is tried (2 of 4).` | Wait: it tries four ways, 3 seconds each |
+| `The camera does not work` | None of the four worked. The scope keeps a log: put the WiFi adapter back, and `dsomod cam log` over SSH shows it. Please send it with an [issue](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues) |
 | `This camera has no Motion-JPEG pictures.` | It sends only uncompressed pictures. Another camera |
 | The picture is blurred | The focus ring; a microscope is sharp at one distance only |
 | Dark stripes wander over it | Page 2, **Flicker**: `50 Hz` in Europe, `60 Hz` in America |

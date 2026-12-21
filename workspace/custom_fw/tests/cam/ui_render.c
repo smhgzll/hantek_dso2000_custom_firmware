@@ -68,7 +68,7 @@ int main(int argc, char **argv)
     v.usb.there = 1; snprintf(v.usb.name, sizeof v.usb.name, "DV15 USB");
     v.state = CS_START; snprintf(v.why, sizeof v.why, "Loading the camera's driver");
     cui_draw(&v); ppm(d, "12-start");
-    v.state = CS_FAIL; snprintf(v.why, sizeof v.why, "It is there and has its driver, but it sends no picture, with any of the 5 USB buffers.");
+    v.state = CS_FAIL; snprintf(v.why, sizeof v.why, "It is there and has its driver, but it sends no picture, with any of the 4 USB buffers.");
     cui_draw(&v); ppm(d, "13-fail");
     v.driver = -1; snprintf(v.why, sizeof v.why, "This kernel has no driver for cameras");
     cui_draw(&v); ppm(d, "14-nodriver");

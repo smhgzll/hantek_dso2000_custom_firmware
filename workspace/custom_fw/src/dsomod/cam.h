@@ -36,7 +36,7 @@ typedef struct {
 
 int  cam_driver(char *err, size_t el);            /* loads the modules; 0 ok */
 void cam_driver_off(void);
-#define CAM_PLACES 5
+#define CAM_PLACES 4
 int  cam_place(int k);                            /* a buffer for 1024 bytes in the USB controller, k: 0 .. CAM_PLACES - 1; 0 ok */
 int  cam_node(char *path, size_t n);              /* the camera's /dev/video*; 0 ok */
 int  cam_open(cam_t *c, const char *node, char *err, size_t el);

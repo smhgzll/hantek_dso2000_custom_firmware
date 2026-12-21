@@ -80,6 +80,7 @@ struct AwSunivMusbState {
     uint8_t phy[0x10];              /* ISCR, PHYCTL, PHYBIST, PHYTUNE */
     uint64_t packet_id;
     uint32_t debug;
+    uint32_t eps;                   /* endpoints besides 0, at most AW_MUSB_NUM_EP - 1 */
 
     AwSunivMusbEp ep[AW_MUSB_NUM_EP];
 };

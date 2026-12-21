@@ -175,7 +175,7 @@ void cam_driver_off(void)
 
 int cam_place(int k)
 {
-    static const char *const HOW[CAM_PLACES] = { "", "ep=4", "ep=5", "ep=2", "place=1" };
+    static const char *const HOW[CAM_PLACES] = { "", "ep=2", "place=2", "place=1" };
     char c[96], b[16] = "";
     if (file_exists("/sys/module/dsomod_usbfifo") && run("rmmod dsomod_usbfifo 2>&1")) return -1;
     if (k < 0 || k >= CAM_PLACES) return -1;

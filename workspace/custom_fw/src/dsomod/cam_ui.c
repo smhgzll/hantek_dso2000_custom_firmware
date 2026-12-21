@@ -76,7 +76,7 @@ static void advice(const cam_view_t *v)
         head = "No camera yet";
         snprintf(b, sizeof b, "The front USB port has something else in it: %s (%04x:%04x).", v->usb.name, v->usb.vid, v->usb.pid);
         t[0] = b;
-        t[1] = "Take it out and plug in the camera, or use both on a USB hub with its own power supply.";
+        t[1] = "Take it out and plug in the camera. The network comes back when you plug its adapter in again.";
     } else if (v->why[0]) {
         head = "The camera does not answer";
         c = ink(TC_STOP);

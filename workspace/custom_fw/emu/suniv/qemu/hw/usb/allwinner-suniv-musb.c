@@ -16,6 +16,10 @@
  *   0x0c0        CONFIGDATA (Linux hardcodes 0xde for suniv)
  *   0x400        PHY: ISCR (force ID / VBUS), PHYCTL (bit-banged PHY regs)
  *
+ * The F1C200s has three endpoints besides endpoint 0 (seen on a real scope:
+ * FIFO size and address of 4 and 5 read 0 after Linux wrote them); the
+ * registers of the others read 0 and nothing is ever sent or received there.
+ *
  * Interrupt status registers are write-1-to-clear (the sunxi glue writes the
  * value it read back). Only the host role is modelled: the controller is a
  * host while a session is on and the PHY forces ID low - what the scope's
@@ -640,7 +644,7 @@ static void musb_rxcsr_write(AwSunivMusbState *s, int n, uint16_t v)
 
 static AwSunivMusbEp *musb_cur_ep(AwSunivMusbState *s)
 {
-    return (s->index & 0xf) < AW_MUSB_NUM_EP ? &s->ep[s->index & 0xf] : NULL;
+    return (s->index & 0xf) <= s->eps ? &s->ep[s->index & 0xf] : NULL;
 }
 
 static bool musb_reg16(hwaddr off)
@@ -871,7 +875,7 @@ static uint64_t musb_read(void *opaque, hwaddr off, unsigned size)
     if (off < 0x40) {                   /* RX FIFO of endpoint off / 4 */
         int n = off >> 2;
 
-        if (n < AW_MUSB_NUM_EP) {
+        if (n <= s->eps) {
             AwSunivMusbEp *ep = &s->ep[n];
 
             for (unsigned i = 0; i < size; i++) {
@@ -895,7 +899,7 @@ static void musb_write(void *opaque, hwaddr off, uint64_t v, unsigned size)
     if (off < 0x40) {                   /* TX FIFO of endpoint off / 4 */
         int n = off >> 2;
 
-        if (n < AW_MUSB_NUM_EP) {
+        if (n <= s->eps) {
             AwSunivMusbEp *ep = &s->ep[n];
 
             for (unsigned i = 0; i < size; i++) {
@@ -1032,6 +1036,11 @@ static void musb_realize(DeviceState *dev, Error **errp)
     AwSunivMusbState *s = AW_SUNIV_MUSB(dev);
     SysBusDevice *sbd = SYS_BUS_DEVICE(dev);
 
+    if (s->eps >= AW_MUSB_NUM_EP) {
+        error_setg(errp, "eps: at most %d", AW_MUSB_NUM_EP - 1);
+        return;
+    }
+
     memory_region_init_io(&s->iomem, OBJECT(s), &musb_ops, s,
                           TYPE_AW_SUNIV_MUSB, AW_MUSB_IOSIZE);
     memory_region_init_io(&s->phy_iomem, OBJECT(s), &musb_phy_ops, s,
@@ -1055,6 +1064,8 @@ static void musb_realize(DeviceState *dev, Error **errp)
 
 static const Property musb_properties[] = {
     DEFINE_PROP_UINT32("debug", AwSunivMusbState, debug, 0),
+    /* endpoints besides 0. The chip has 3; Linux believes 5 (sunxi.c) */
+    DEFINE_PROP_UINT32("eps", AwSunivMusbState, eps, 3),
 };
 
 static const VMStateDescription musb_vmstate = {

@@ -6,20 +6,22 @@ Status (version 0.15.0):
 
 * It works **in the emulator**, with a virtual camera that sends the recorded pictures of a real one ("DV15 USB", `4c4a:4755`, a cheap microscope camera): 15 pictures a second, all keys, saving, pulling out and plugging in, lost packets, a camera that sends nothing.
 * The picture decoder was compared with a PC's on made-up pictures, damaged ones and the real camera's own ([how it was tested](#how-it-was-tested)).
-* **No camera has been tried on a real scope yet.** What is not known: whether the scope's USB port gives that camera enough power, whether the place that dsomod makes for its packets works on the real controller ([why that is needed](#room-for-the-packets)), and how many pictures a second the real processor draws. The estimate is 5 to 15.
+* **On a real DSO2D15** (2026-12-21) the driver loads, the screen opens and closes, the USB controller accepts the larger buffer that the camera's packets need ([why](#room-for-the-packets)), and the processor decodes 14 pictures a second with nothing else to do. **No camera has been plugged into it yet.**
+  What is not known: whether the front port gives such a camera enough power, and how many pictures a second are left when it sends. The estimate is 5 to 10.
 
 ## What you need
 
 * **A camera that needs no driver of its own on a PC** (a "UVC" camera) and sends **Motion-JPEG**. Nearly all cheap USB microscopes and webcams do. On Linux `v4l2-ctl --list-formats` must show `MJPG`. A camera with only `YUYV` pictures says `This camera has no Motion-JPEG pictures`.
   WiFi microscopes and those that need a program of the maker's do not work.
 * **dsomod's network kernel** (`dso3kb_dsomod_kernel_net.upk`, or the firewall kernel) and the dsomod package 0.15.0 or later: the driver's modules belong to that kernel. Hantek's own kernel has no camera driver, and the screen then says `No camera driver`.
-* **The front USB port.** The camera has to be alone there, or on a USB hub together with the WiFi adapter, a stick or a mouse. Take a hub **with its own power supply**: a microscope camera with its lamps takes up to 500 mA. A hub and a camera together have not been tried.
+* **The front USB port.** The camera takes the place of the WiFi adapter. Both at once do not work with the AR9271 adapter, not even on a hub: the scope's USB chip can listen in three places at a time, and each of the two needs more than one ([why](#room-for-the-packets)).
+  A hub helps when the port does not give the camera enough power, or for a stick beside it. Take one **with its own power supply**: a microscope camera with its lamps takes up to 500 mA. A hub and a camera together have not been tried.
 
 The scope uses 640 × 480 pictures, or the next larger ones the camera has. That is as much as its screen can show. A camera that can do 1920 × 1080 is not sharper here.
 
 ## Step by step
 
-### With one port and no hub
+### The camera in the place of the WiFi adapter
 
 1. If a WiFi adapter is in the front port: note that the web page, SSH and SCPI over the network stop when you take it out, and come back when it is in again.
 2. Press **Utility**, then the button next to **Apps**, then the page button under the menu until **Camera** is there. Press the button next to it. The oscilloscope stops and the camera's screen opens: **No camera yet** (with the WiFi adapter in the port) or **Plug in the camera**.
@@ -66,8 +68,8 @@ The bar at the top (pictures a second, zoom, `LIVE` or `FROZEN`) goes away after
 
 ## The web page
 
-The tab **Camera** opens and closes the screen on the scope, shows the camera's last picture about twice a second, and has Freeze, Save, Zoom and Turn. `.jpg` saves the picture you see to your computer. For the live part the camera and the network adapter must both be connected, so it needs the hub.
-The list of the pictures saved in the scope works without the camera.
+The tab **Camera** opens and closes the screen on the scope, shows the camera's last picture about twice a second, and has Freeze, Save, Zoom and Turn. `.jpg` saves the picture you see to your computer. The live part needs the camera and a network adapter at the same time, which the scope's USB chip does not manage with the adapter that was tried (AR9271); in the emulator, too, only one of them is connected at a time.
+So what the tab is good for today: opening the screen from the PC, and the list of the pictures saved in the scope once the adapter is back.
 
 ## If something does not work
 
@@ -79,8 +81,8 @@ The list of the pictures saved in the scope works without the camera.
 | `No camera yet` with the name of something else | The front port has another device in it, for example the WiFi adapter |
 | `The camera does not answer` | The scope noticed that something was plugged in, but got no reply. A bad plug or cable, or too little power: use a hub with its own power supply |
 | `The port's power gave way: …` | The camera takes more current than the port gives. A hub with its own power supply helps |
-| `It sends nothing yet. Another USB buffer is tried (2 of 5).` | dsomod tries another place in the USB controller for the camera's packets. That takes 3 seconds each |
-| `The camera does not work`: `… it sends no picture, with any of the 5 USB buffers.` | None of them worked. Send the log ([below](#files-and-commands)); it says what the kernel saw |
+| `It sends nothing yet. Another USB buffer is tried (2 of 4).` | dsomod tries another place in the USB controller for the camera's packets. That takes 3 seconds each |
+| `The camera does not work`: `… it sends no picture, with any of the 4 USB buffers.` | None of them worked. Send the log ([below](#files-and-commands)); it says what the kernel saw |
 | `This camera has no Motion-JPEG pictures.` | It sends only uncompressed pictures, too many bytes for this port. Another camera |
 | `The driver does not know this camera.` | It has its own way of sending pictures and needs its maker's driver |
 | The picture is blurred | The focus ring. A microscope is sharp only at one distance, often a few millimetres |
@@ -120,10 +122,13 @@ phoenix, Hantek's program, does not run while the camera's screen is open, as wi
 
 ### Room for the packets
 
-A USB 2.0 camera like this one sends its pictures only in **isochronous packets of 1024 bytes**. The scope's USB controller has five endpoints, and the kernel gives each of them a buffer of 512 bytes for each direction, so the driver finds no place for the camera and refuses it ("int hwep alloc failed").
+A USB 2.0 camera like this one sends its pictures only in **isochronous packets of 1024 bytes**. The scope's USB controller has three endpoints besides the one for control, and the kernel gives each of them a buffer of 512 bytes for each direction, so the driver finds no place for the camera and refuses it ("int hwep alloc failed").
 
-The module [`dsomod_usbfifo`](../workspace/custom_fw/kernel/cam/dsomod_usbfifo.c) joins the send and the receive buffer of one endpoint that nobody uses into one receive buffer of 1024 bytes. If no picture comes, dsomod tries the next of five places: endpoint 3, 4, 5, 2, and a place behind all the others.
+The module [`dsomod_usbfifo`](../workspace/custom_fw/kernel/cam/dsomod_usbfifo.c) joins the send and the receive buffer of one endpoint that nobody uses into one receive buffer of 1024 bytes. If no picture comes, dsomod tries the next of four places: endpoint 3, endpoint 2, the place of endpoint 1's buffers, and behind all the others.
 The registers get their old values back when the module is taken out, and at the latest when the scope is switched off. The other endpoints, for example those of a WiFi adapter on the same hub, are not touched.
+
+Read on a real DSO2D15: Linux believes that this chip has **five** endpoints, but only 1, 2 and 3 exist. The size and address registers of 4 and 5 read 0 after the driver has written them. While the module is loaded, the kernel does not choose the two that are not there.
+Endpoint 1 is kept for bulk transfers, so two are left, and an AR9271 WiFi adapter receives on both of them. A camera needs two as well: one for its pictures and one for its button.
 
 The controller has no DMA for this, so the processor fetches each packet itself, 8000 times a second. That is why the scope draws fewer pictures than the camera sends.
 
@@ -133,9 +138,10 @@ The controller has no DMA for this, so the processor fetches each packet itself,
   and a real camera's stream: 34 of 34 pictures of 640 × 480 and 30 of 30 of 1920 × 1080.
 * **The reader** (`cam.c`) on a PC with the real camera ([`cam_host.c`](../workspace/custom_fw/tests/cam/cam_host.c)): controls read and set, 281 of 282 pictures whole; the one that was not is the first after plugging in, which the camera cuts off. It sends 30 pictures a second even when asked for 15.
 * **The screen**: drawn in every theme on a PC and looked at.
-* **The emulator** has a virtual camera (`UVCCAM=FILE`, [emulator README](../workspace/custom_fw/emu/suniv/README.md)) with the same USB descriptors as the real one, and its USB controller cuts packets that are longer than the endpoint's buffer, as the real one would. Tried there: swapping the network adapter for the camera
-  and back while the screen is open, every key, the camera's button, saving, one packet in 700 lost (the pictures with holes are left out), a camera that sends nothing (five buffers, then the message), and that phoenix and the network come back.
-* **A real scope:** not yet.
+* **The emulator** has a virtual camera (`UVCCAM=FILE`, [emulator README](../workspace/custom_fw/emu/suniv/README.md)) with the same USB descriptors as the real one, and its USB controller has the same three endpoints and cuts packets that are longer than the endpoint's buffer, as the real one would. Tried there: swapping the network adapter for the camera
+  and back while the screen is open, every key, the camera's button, saving, one packet in 700 lost (the pictures with holes are left out), a camera that sends nothing (four buffers, then the message), and that phoenix and the network come back.
+* **A real DSO2D15** (2026-12-21), without a camera: the modules load into the network kernel that was on it and leave no trace when they are taken out, all four buffers are accepted by the chip (with the WiFi driver released for some seconds) and put back, the screen opens beside a plugged-in WiFi adapter and says so, phoenix comes back.
+  `mjpeg.c` decoded 14 pictures of 640 × 480 a second there. With a camera: not yet.
 
 ## Licence
 
