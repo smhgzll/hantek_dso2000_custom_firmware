@@ -25,7 +25,7 @@
   * the FPGA's registers are read and written without the kernel, each status checked;
   * phoenix's capturing thread naps between its questions "is the capture there?";
   * in the stock look libanolis worked out every pixel of a dense trace in floating point, now in integers with the same result (measured in the emulator only: 15 to 40 frames a second with a band of noise).
-* **Pieces → Gapless** in the receiver: AM, USB, LSB, CW and narrow FM without gaps (FM radio stays in pieces). The scope runs in roll mode at up to 1.6 MSa/s, a thread in phoenix reads the FPGA's ring as it is written, and the web page joins the pieces to the sample.
+* **Pieces → Gapless** in the receiver: AM, USB, LSB, CW and narrow FM without gaps; FM radio too if its station stands out by 6 dB at that rate, which takes [a tuned antenna](docs/SDR.md#fm-radio-without-gaps) (with a plain wire it stays in pieces and says so). The scope runs in roll mode at up to 1.6 MSa/s, a thread in phoenix reads the FPGA's ring as it is written, and the web page joins the pieces to the sample.
   On a real DSO2D15 narrow FM went on for more than a minute at 1.24 MSa/s without a gap ([what was tried](docs/SDR.md#how-it-was-tested), [step by step](docs/SDR.md#gapless-step-by-step), [how](docs/SDR.md#gapless-the-ring-in-roll-mode)).
 * **Pieces → Smooth** in the receiver: a lower rate and no RDS, for a larger share of the time heard, much less clean.
 * **The mixer of long records is about twice as fast** (`ddc.h`: its first stage in assembly with the sums in registers, the second in 32 bits). In the receiver on a real DSO2D15 a piece of sound now comes every 2.05 s instead of 2.8 s:

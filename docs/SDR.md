@@ -6,7 +6,7 @@ The sound plays on the scope's [web page](#hearing-it-the-web-page), because the
 **The sound comes in pieces.** The scope takes up to 0.8 s of the signal, reads it out of the FPGA's memory, which takes several times as long, and makes the sound. So this is for finding out what is
 there, who is on it and what is being said at the moment; it is not for listening to a song. [Why](#why-there-are-gaps).
 
-**Without gaps: Pieces → Gapless**, for AM, USB, LSB, CW and narrow FM. FM radio (WFM) stays in pieces. [How to turn it on](#gapless-step-by-step).
+**Without gaps: Pieces → Gapless**, for AM, USB, LSB, CW and narrow FM. FM radio (WFM) needs [a tuned antenna](#fm-radio-without-gaps) for it, with a plain wire it stays in pieces. [How to turn it on](#gapless-step-by-step).
 
 Status (version 0.15.0):
 
@@ -68,27 +68,49 @@ Push **Auto** at any time to go to the strongest station again, and turn the **t
 
 ## Gapless, step by step
 
-For medium wave, shortwave, amateurs, CB, ships and the air band. Not for FM radio.
+For medium wave, shortwave, amateurs, CB, ships and the air band. FM radio needs a little more: [below](#fm-radio-without-gaps).
 
 1. [Open the receiver](#the-first-station-step-by-step) and choose a band that is not FM Radio, for example **Medium Wave**. **Mode** must be AM, USB, LSB, CW or NFM.
 2. Press **Auto** for the strongest station, or tune with **V0**.
 3. Go to page 2 of the menu with the key under it and press **F3** (Pieces) until **Gapless** is marked. The list closes by itself after a few seconds.
 4. The scope looks at the spectrum once more and switches to roll mode by itself. After about two seconds **gapless** stands over the picture of the sound at the bottom right.
 5. On the web page click **Play**. The sound starts 1.5 seconds late, on purpose: that time covers a piece that comes late over WiFi. From then on it goes on without a break.
-   The page has the same setting: **Pieces → Gapless, not WFM**.
+   The page has the same setting: **Pieces → Gapless**.
 6. To go back, choose **Auto** or **Long** under Pieces. Tuning to another station or closing the receiver ends roll mode too; the scope's own time base comes back.
 
 What is different meanwhile:
 
 * The upper spectrum and its waterfall stand still, because the scope cannot record them while it streams. They are taken anew each time you tune. The picture of the channel goes on.
-* `gapless, 3 gaps` means that three times something was lost. After four gaps within a quarter of a minute, or when the processor is busy for more than 80 %, the receiver halves the rate by itself (from at most 1.6 MSa/s down to 200 kSa/s at the lowest).
+* `gapless, 3 gaps` means that three times something was lost. After four gaps within a quarter of a minute, or when the processor is busy for more than 80 %, the receiver halves the rate by itself (from at most 1.6 MSa/s down to 200 kSa/s at the lowest; FM radio in steps of a fifth, down to 800 kSa/s).
 * A lower rate lets [more other stations fall onto yours](#which-rate). If a station is clear with Clean and has whistles or a second voice with Gapless, it cannot be had without gaps at that place on the band.
 
 | Message | What it means |
 |---|---|
-| `Gapless is for AM, SSB, CW and NFM: wide FM comes in pieces (as Long)` | You are on FM radio. It goes on in pieces; choose another mode or leave it as it is |
+| `In pieces: Gapless FM needs a tuned antenna (now -3 dB, 6 needed)` | You are on FM radio, and at so low a rate the other stations are stronger than this one. It goes on in pieces and looks again about every 30 seconds ([what helps](#fm-radio-without-gaps)) |
 | `Gapless did not start: Pieces is Long for now (…)` | dsomod's part in the scope's program did not answer. Restart the scope and choose Gapless again |
 | `Gapless stopped: the scope's processor could not keep up. Pieces is Long for now` | Not even the lowest rate went through. Close other things that work in the background (web pages, the logger), then choose Gapless again |
+
+### FM radio without gaps
+
+At the 1.6 MSa/s that Gapless can keep up with, the whole FM band falls onto itself. With a plain wire the clearest station is then 3 to 6 dB **weaker** than all that lies on top of it (seen on a real DSO2D15); it has to be 6 dB stronger.
+So the other stations have to go **before** they reach the scope. Three ways:
+
+* **A tuned loop antenna**, the ring below: antenna and filter in one. By calculation, on the spectrum of a full FM band measured with a real scope, a ring of quality 100 gives +1 to +5 dB, 150 gives +3 to +8 dB, 200 gives +5 to +10 dB. **Nobody has built it yet**: whether yours is that good shows when you try it.
+* **A signal that is alone**, for example a small FM transmitter next to the probe.
+* **The 10.7 MHz intermediate frequency** of an old FM radio, behind its filter: tune to 10.7 MHz in the band **Free**, mode **WFM**. Not tried either.
+
+The loop, step by step:
+
+1. Bend a ring of about 10 cm across from bare or enamelled copper wire of 2 to 3 mm. Leave a gap of 1 cm between its ends.
+2. Solder a small **trimmer capacitor of 3 to 20 pF** across the gap (one with air between its plates is best). Short, thick joints: every bit of resistance makes the ring less sharp.
+3. Bend a second ring of about 2 cm from thin wire. Its two ends go to the probe (switch on **1X**): one to the tip, one to the ground clip. The two rings must not touch.
+4. Hang the small ring inside the large one, at its edge. Closer gives more signal but makes the filter less sharp.
+5. Connect the probe to **CH1**. Open **SDR**, band **FM Radio**, tune to the station and leave **Pieces** on **Auto** for now.
+6. Turn the trimmer slowly, with a plastic or wooden tool (metal and your hand detune it), until the **dBm** number at the top is highest.
+7. Page 2 → **F3** (**Pieces**) → **Gapless**. The scope measures the input again and starts if the station stands out by 6 dB. If not, the line at the bottom says how much it has, for example `now +4 dB, 6 needed`. Turn the trimmer a little further, move the small ring away, and choose **Gapless** once more. It also tries by itself about every 30 seconds.
+8. For another station turn the trimmer again.
+
+Meanwhile there is no station name (RDS), the sound goes up to 13 kHz and is mono.
 
 ## The screen
 
@@ -133,7 +155,7 @@ With a [USB mouse](USB_INPUT.md#mouse): click a station's triangle or any place 
 | **Step** | of the V0 knob |
 | **Listen** | Off: only the spectrum, live |
 | **Strongest** | goes to the strongest station; looks for the stations first when the list is empty |
-| **Pieces** | **Auto**; **Long**: longer pieces that may have more noise; **Clean**: shorter ones with as little as possible from other stations; **Smooth**: the largest share of the time heard, at a lower rate, so much less clean, and without RDS ([why](#which-rate)); **Gapless**: no gaps, not for WFM ([step by step](#gapless-step-by-step)) |
+| **Pieces** | **Auto**; **Long**: longer pieces that may have more noise; **Clean**: shorter ones with as little as possible from other stations; **Smooth**: the largest share of the time heard, at a lower rate, so much less clean, and without RDS ([why](#which-rate)); **Gapless**: no gaps; WFM only with a tuned antenna ([step by step](#gapless-step-by-step)) |
 | **Squelch** | no sound as long as the station is weaker than this above the noise. For radio traffic with breaks: 6 or 10 dB |
 | **Save Sound** | On: every piece goes into a WAV file on the USB stick, one file per frequency |
 | **Span** | how wide the spectrum is, 50 kHz to 200 MHz |
@@ -216,7 +238,7 @@ In roll mode the FPGA goes on writing its ring of 80 KB while it is read. phoeni
 | 2.0 MSa/s | 1.8 million a second | overrun |
 | 2.5 MSa/s | 1.9 million a second | overrun |
 
-So 1.5 MSa/s can be had without a gap, for a third of the processor. That was read by the processor at 50 MHz; Gapless uses the DMA at 100 MHz where it works. The FPGA's long memory is of no use here: it is [not written in roll mode](FPGA_INTERFACE.md#register-map).
+So 1.5 MSa/s can be had without a gap, for a third of the processor. That was read by the processor at 50 MHz. Gapless uses the DMA at 100 MHz, 16,000 samples at a time, and mixes one piece while the next one flies: 25 to 28 % at 1.55 MSa/s on a real scope (45 % when it woke up for every 4,000). The FPGA's long memory is of no use here: it is [not written in roll mode](FPGA_INTERFACE.md#register-map).
 
 How **Pieces → Gapless** does it:
 
@@ -224,6 +246,9 @@ How **Pieces → Gapless** does it:
 2. A thread of its own in phoenix ([`proll.c`](../workspace/custom_fw/src/dsomod/proll.c)) writes that divider to the FPGA and reads the ring as it is written, at real-time priority: at 1.5 MSa/s the ring holds 55 ms. It mixes the station down on the way and leaves the pairs in a ring in shared memory, with room for ten seconds and more.
 3. The receiver takes half a second to a second out of it at a time. What the filters, the mixer's phase, the de-emphasis and the volume need from the piece before is kept (`sdr_cont_t` in [`sdr.h`](../workspace/custom_fw/src/dsomod/sdr.h)), so the sound of two pieces fits together to the sample.
 4. The web page fetches every piece in order and starts each one exactly where the last one ends.
+
+FM radio has a demodulator of its own there (`fm_lite()` in [`sdr.c`](../workspace/custom_fw/src/dsomod/sdr.c)), since the usual one takes 54 % of a real scope's processor, and the ring's reader needs its share too. The light one takes 20 %: 250,000 pairs a second and not more, filters whose taps are the same from both ends, a phase out of two small tables,
+and the reports from every 16th pair. Its own noise lies 47 dB under a loud tone. While it streams, phoenix makes 3 captures a second in place of 57 (nobody sees them), only the parts of the screen that a new piece changes are drawn, and the receiver goes before the other programs.
 
 For FM radio straight from a wire this is not enough. At 1.5 MSa/s the whole FM band folds into 0.75 MHz. By calculation, on the spectrum of a full FM band measured with this scope, the clearest station is then 6 dB **weaker** than all that lies on top of it; it should be at least 6 dB stronger.
 Software cannot take them apart afterwards. One tuned circuit at the probe (quality 50 to 80) brings it to about +1 to +3 dB, two good ones to about +6 dB for the strongest stations. A signal that is already filtered does not have this problem: for example the 10.7 MHz intermediate frequency of an FM radio, behind its ceramic filter.
@@ -291,4 +316,7 @@ The job is a process of its own; phoenix goes on underneath. Before it changes a
 * **Gapless on a real DSO2D15** (2026-12-21), a strong steady carrier at the input: narrow FM for more than a minute at 1.24 MSa/s, no gap, signal-to-noise 51 dB; USB at 1.16 and AM at 1.24 MSa/s, shorter, no gap; CW began at 683 kSa/s.
   The thread that reads the ring took 30 to 34 % of the processor, and with the rest of the receiver and phoenix nothing was left idle.
   A change of the mode first took about 14 s: phoenix leaves roll mode in its own time and then overwrites the time base and depth it was just sent. The receiver now notices that and sends them again: 2.2 to 2.8 s. Closing brought the time base, the mode and the sample rate back.
-* **Not tried yet:** the sound of Gapless from a real scope, rates above 1.24 MSa/s there, a better antenna, speech on the air band, amateur stations, Save Sound on a real scope.
+* **FM radio in Gapless** (2026-12-21). On a PC: the tone 47 to 48 dB above everything else, also between neighbours twice as strong; with another station 8 dB weaker on the same place 34 dB, as with the usual demodulator; in 147 pieces as in one go.
+  In the emulator, one station alone: 27 pieces, 12.6 s, the tone 41 dB above the rest in every tenth of a second, no step at the joints. On a real DSO2D15 with a plain wire, told to go on although it is not enough: 1.55 MSa/s for 40 s without a gap, each piece fetched over WiFi in time; what is heard there is noise from the other stations, as calculated.
+  Narrow FM and AM at 1.59 MSa/s: no gap in 17 s each.
+* **Not tried yet:** a loop antenna, the sound of Gapless from a real scope with a station that stands out, a better antenna, speech on the air band, amateur stations, Save Sound on a real scope.

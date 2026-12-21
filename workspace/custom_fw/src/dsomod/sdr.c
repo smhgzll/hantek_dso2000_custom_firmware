@@ -22,6 +22,7 @@ const double SDR_BW[SDR_MODES] = { 200e3, 12.5e3, 10e3, 2.8e3, 2.8e3, 500 };
 static int16_t g_cs[1024 + 256];            /* sin, Q15; cos 256 further */
 static uint32_t g_at[258];                  /* atan(k / 256), 1/16 of 1/65536 turn */
 static uint32_t g_rec[258];                 /* 2^34 / (32768 + 128 k): no division for each sample */
+static uint16_t g_rec2[512], g_at2[1024];   /* the same two for phase(): 1 / (512.5 + k), atan((k + 0.5) / 1024) */
 
 static void tables(void)
 {
@@ -29,6 +30,8 @@ static void tables(void)
     for (int i = 0; i < 1024 + 256; i++) g_cs[i] = (int16_t)lrint(32767 * sin(2 * M_PI * i / 1024));
     for (int i = 0; i < 258; i++) g_rec[i] = (uint32_t)llrint(17179869184.0 / (32768 + 128 * i));
     for (int i = 0; i < 258; i++) g_at[i] = (uint32_t)lrint(atan(i / 256.0) / (2 * M_PI) * TURN * 16);
+    for (int i = 0; i < 512; i++) g_rec2[i] = (uint16_t)lrint(512 * 65535 / (512.5 + i));
+    for (int i = 0; i < 1024; i++) g_at2[i] = (uint16_t)lrint(atan((i + 0.5) / 1024) / (2 * M_PI) * TURN);
 }
 
 int sdr_atan2(int32_t y, int32_t x)
@@ -45,6 +48,22 @@ int sdr_atan2(int32_t y, int32_t x)
     if (q > 65536) q = 65536;
     uint32_t i = q >> 8, f = q & 255, a = (g_at[i] * 256 + (g_at[i + 1] - g_at[i]) * f + 2048) >> 12;
     int r = (int)a;
+    if (swap) r = TURN / 4 - r;
+    if (x < 0) r = TURN / 2 - r;
+    return y < 0 ? -r : r;
+}
+
+/* where the pair (x, y), at most 16 bits each, points, 1/65536 turn; within
+ * 12 of them (75 dB under an FM station's swing), in a quarter of the time */
+static inline int32_t phase(int32_t y, int32_t x)
+{
+    uint32_t ax = x < 0 ? 0u - (uint32_t)x : (uint32_t)x, ay = y < 0 ? 0u - (uint32_t)y : (uint32_t)y, t;
+    int swap = ay > ax;
+    if (swap) { t = ax; ax = ay; ay = t; }
+    if (!ax) return 0;
+    int s = __builtin_clz(ax) - 16;                  /* to 32768 .. 65535 */
+    t = (ay << s) * g_rec2[((ax << s) >> 6) - 512] >> 22;     /* the ratio, 0 .. 1023 */
+    int32_t r = g_at2[t];
     if (swap) r = TURN / 4 - r;
     if (x < 0) r = TURN / 2 - r;
     return y < 0 ? -r : r;
@@ -86,10 +105,49 @@ static int lowpass(int16_t *h, int max, double fs, double fc, double tw)
     return n;
 }
 
+/* the first half of n taps, the same from both ends: a low-pass to fc, -6 dB
+ * there, with the slope that so many taps give. droop: what the CIC before
+ * it took from the band's edge is given back (its output is at fs) */
+static void half_taps(int16_t *h, int n, double fs, double fc, int droop)
+{
+    double v[SDR_MAXT2 / 2], sum = 0, b0 = bessel0(5.1);
+    for (int i = 0; i < n / 2; i++) {
+        double t = i - (n - 1) / 2.0, u = 2 * t / (n - 1), a = 0;
+        if (!droop) a = sin(2 * M_PI * fc / fs * t) / (M_PI * t);
+        else for (int k = 0; k < 64; k++) {
+            double f = (k + 0.5) / 64 * fc / fs, c = sin(M_PI * f) / (M_PI * f);
+            a += 2 * cos(2 * M_PI * f * t) / (c * c * c) * fc / fs / 64;
+        }
+        v[i] = a * bessel0(5.1 * sqrt(1 - u * u)) / b0;
+        sum += 2 * v[i];
+    }
+    for (int i = 0; i < n / 2; i++) h[i] = (int16_t)lrint(v[i] / sum * 32768);
+}
+
+/* FM for a stream: every pair is demodulated at the rate that it comes at.
+ * Taps the same from both ends and an even d2: fir16_even() needs that */
+static int plan_lite(sdr_t *p)
+{
+    if (p->mode != SDR_FM || p->fs < 1.2 * p->bw || p->fs < 70000) return -1;
+    p->d1 = 1; p->r1 = p->fs; p->shift = 0;
+    p->n1 = (int)ceil(47 / (14.36 * 0.25 * p->bw / p->fs) / 4) * 4;
+    if (p->n1 > SDR_MAXT1) p->n1 = SDR_MAXT1;
+    half_taps(p->h1, p->n1, p->fs, p->bw / 2, 1);
+    double fa = 13000, tw = 6000;                    /* (the 19 kHz pilot stays out) */
+    p->d2 = (int)(p->r1 / (2 * (fa + tw)) * 1.0001) & ~1;
+    if (p->d2 < 2) return -1;
+    p->rate = p->r1 / p->d2;
+    p->n2 = (int)ceil(47 / (14.36 * tw / p->r1) / 8) * 8;
+    if (p->n2 > SDR_MAXT2 - 8) p->n2 = SDR_MAXT2 - 8;
+    half_taps(p->h2[0], p->n2, p->r1, fa + tw / 2, 0);
+    return 0;
+}
+
 int sdr_plan(sdr_t *p)
 {
     tables();
     if (!(p->bw > 0)) p->bw = SDR_BW[p->mode];
+    if (p->lite) return plan_lite(p);
     if (!(p->fs >= 1.2 * p->bw)) return -1;
     double need = 1.25 * p->bw > 8000 ? 1.25 * p->bw : 8000;
     p->d1 = (int)(p->fs / need * 1.0001);
@@ -126,6 +184,84 @@ static int hist_q(const uint32_t *h, int n, double q)
     return n - 1;
 }
 
+/* FM in a stream, down to the sound before its gain (tmp). As sdr_run()'s own
+ * loop, for less: what the mixer would take out, a carrier that is a little
+ * off the middle, stays and becomes a constant in the sound, which goes with
+ * its middle; a pair's phase less the last one's in place of a product of
+ * both; the reports are worked out from some of the pairs. The pairs have to
+ * stay under 16384 */
+static int fm_lite(const sdr_t *p, const int16_t *iq, int n, int32_t *tmp, int max, sdr_res_t *r)
+{
+    static uint32_t hist[256];
+    sdr_cont_t *c = p->cont;
+    int go = c->on, have = go ? c->have : 0, nx = go ? c->nx : 0, sk = go ? c->skx : 0, out = 0, n1 = p->n1, n2 = p->n2, first = !go;
+    int32_t last = go ? c->li : 0;
+    int64_t pow2 = 0, env1 = 0, env2 = 0, sumx = 0;
+    uint32_t ne = 0, nsx = 0;
+    /* the pilot and a place beside it, in about 20 ms */
+    uint32_t pp[2] = { 0, 0 }, dpp[2] = { (uint32_t)llrint(19000 / p->r1 * 4294967296.0), (uint32_t)llrint(20700 / p->r1 * 4294967296.0) };
+    int64_t pc[2] = { 0, 0 }, pd[2] = { 0, 0 };
+    int pn = 0, plen = (int)(p->r1 / 50);
+    memset(hist, 0, sizeof hist);
+    for (int at = 0; at < n; ) {
+        int m = n - at < SDR_BLOCK ? n - at : SDR_BLOCK, k = 0;
+        memcpy(c->bz + have, iq + 2 * at, (size_t)m * 4);
+        at += m; have += m;
+        if (p->tick) p->tick();
+        int cnt = have - n1 + 1;
+        int16_t *o = c->bx + nx;
+        const int32_t *z = c->bz;
+        int32_t s = 0;
+        if (first && cnt > 0) {
+            int32_t si = 16384, sq = 16384;
+            fir16_iq_even(z, p->h1, n1 / 2, &si, &sq);
+            last = phase(sq >> 15, si >> 15); first = 0;
+        }
+        for (; k < cnt; k++) {
+            int32_t si = 16384, sq = 16384;
+            fir16_iq_even(z + k, p->h1, n1 / 2, &si, &sq);
+            si >>= 15; sq >>= 15;
+            int32_t a = phase(sq, si), v = (int16_t)(a - last);
+            last = a;
+            s += v;
+            o[k] = (int16_t)(v >> 1);
+            if (k & 15) continue;
+            uint32_t e2 = (uint32_t)(si * si) + (uint32_t)(sq * sq), e = isqrt(e2);
+            pow2 += e2; env1 += e; env2 += (int64_t)e * e; ne++;
+            hist[(v + TURN / 2) >> 8 & 255]++;
+        }
+        if (cnt > 0) {
+            if (p->mirror) for (k = 0; k < cnt; k++) o[k] = (int16_t)-o[k];
+            sumx += s; nsx += (uint32_t)cnt;
+            memmove(c->bz, c->bz + cnt, (size_t)(have - cnt) * 4);
+            have -= cnt; nx += cnt;
+            for (k = 0; k < cnt && pn < plen; k++, pn++)
+                for (int q = 0; q < 2; q++) {
+                    pc[q] += o[k] * g_cs[(pp[q] >> 22) + 256];
+                    pd[q] += o[k] * g_cs[pp[q] >> 22];
+                    pp[q] += dpp[q];
+                }
+        }
+        int i = sk;
+        for (; i + n2 <= nx && out < max; i += p->d2) tmp[out++] = fir16_even(c->bx + i, p->h2[0], n2 / 2) >> SOUND;
+        /* what the filter still needs, from an even place on */
+        if (i > nx) { sk = i - nx; nx = 0; }
+        else { memmove(c->bx, c->bx + i, (size_t)(nx - i) * 2); nx -= i; sk = 0; }
+    }
+    c->have = have; c->nx = nx; c->skx = sk; c->li = last;
+    if (!out || !ne) return 0;
+    double hz = p->r1 / TURN, mean = (double)env1 / ne, var = (double)env2 / ne - mean * mean, w[2];
+    r->level = sqrt((double)pow2 / ne);
+    r->snr = var > 0 && mean > 0 ? 10 * log10(mean * mean / (2 * var)) : 60;
+    if (r->snr > 60) r->snr = 60;
+    r->offset = (double)sumx / nsx * hz - p->off;
+    if (p->mirror) r->offset = -r->offset;
+    r->dev = (hist_q(hist, 256, 0.99) - hist_q(hist, 256, 0.01)) * 256 * hz / 2;
+    for (int q = 0; q < 2 && pn; q++) { double a = pc[q] / 32767.0 / pn, b = pd[q] / 32767.0 / pn; w[q] = 4 * sqrt(a * a + b * b) * hz; }
+    r->pilot = pn == plen && w[0] > 2.5 * w[1] && w[0] > 1500 ? sqrt(w[0] * w[0] - w[1] * w[1]) : 0;
+    return out;
+}
+
 #define PAIR(i, q) (int32_t)((uint32_t)(q) << 16 | (uint16_t)(i))
 int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp, int max, double *gain, sdr_res_t *r,
             sdr_mpx_t mpx, void *arg)
@@ -156,6 +292,13 @@ int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp
     memset(hist, 0, sizeof hist);
     r->snr = r->depth = NAN;
     tables();
+    double hz = p->r1 / TURN;
+    if (p->lite) {
+        out = c ? fm_lite(p, iq, n, tmp, max, r) : 0;
+        if (!out) return 0;
+        r->n = out;
+        goto sound;
+    }
     for (int at = 0; at < n; ) {
         int m = n - at;
         if (m > SDR_BLOCK) m = SDR_BLOCK;
@@ -242,7 +385,6 @@ int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp
     if (!out || !np) return 0;
     r->n = out;
     r->level = sqrt((double)pow2 / np);
-    double hz = p->r1 / TURN;
     if (fm && ne && nsx) {
         double m = (double)env1 / ne, var = (double)env2 / ne - m * m;
         r->snr = var > 0 && m > 0 ? 10 * log10(m * m / (2 * var)) : 60;
@@ -254,6 +396,7 @@ int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp
             r->pilot = a > 2.5 * b && a > 1500 ? sqrt(a * a - b * b) : 0;
         }
     }
+sound:;
     /* the middle out, and the sound's extremes: 99.5 % of the samples */
     int64_t sum = 0;
     int32_t lo = tmp[0], hi = tmp[0];
@@ -482,7 +625,7 @@ int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int 
         if (fs < 4 * bw) break;
         if ((f = sdr_fold(p, nbins, df, fc, bw, fs)) < -90) continue;
         double fa = sdr_alias(fc, fs, NULL), step = 8 * floor(fa / fs * 512 + 0.5), res = fabs(fa - step * fs / 4096);
-        double out = mode == SDR_FM ? 2.5 * bw + 2 * res : 4 * bw + 4 * res;
+        double out = mode == SDR_FM ? 1.25 * bw + 2 * res : 4 * bw + 4 * res;     /* (FM: fm_lite() takes every pair) */
         if (out < 20000) out = 20000;
         int m, d2, D = sdr_split((int)(fs / out), &m, &d2);
         if (D < 2) continue;

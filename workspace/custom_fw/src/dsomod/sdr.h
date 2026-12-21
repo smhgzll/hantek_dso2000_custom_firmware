@@ -29,7 +29,7 @@ typedef struct {
     int on;
     uint32_t ph, ps;                        /* the mixer's and the side band's phase */
     int have, skip, nx, skx;                /* in bz, bx: what is kept, where the next output starts */
-    int32_t li, lq;                         /* FM: the last pair */
+    int32_t li, lq;                         /* FM: the last pair (lite: li, its phase) */
     int64_t y, dc;                          /* de-emphasis; the sound's middle, << 16 */
     int32_t bz[SDR_BLOCK + SDR_MAXT1];
     int16_t bx[SDR_BLOCK + SDR_MAXT2] __attribute__((aligned(4)));
@@ -42,6 +42,7 @@ typedef struct {
     double off;                             /* where the carrier is in the pairs, Hz from their middle */
     int mirror;                             /* the pairs have the band turned round (an odd fold) */
     double deemph;                          /* s; 0 none */
+    int lite;                               /* FM with cont only: a third of the work, for a stream (sdr.c, fm_lite()) */
     /* from sdr_plan() */
     int d1, n1, d2, n2;
     int16_t h1[SDR_MAXT1] __attribute__((aligned(4))), h2[2][SDR_MAXT2] __attribute__((aligned(4)));      /* Q15 in sum; h2[1]: one place later (fir16.h) */

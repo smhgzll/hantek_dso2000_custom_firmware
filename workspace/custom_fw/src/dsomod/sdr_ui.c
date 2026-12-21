@@ -269,9 +269,9 @@ void sui_draw(const sdr_set_t *s, const sdr_view_t *v, int what)
     static int was_list;
     if (!g_fb.back) return;
     mui_begin();
-    if (v->m.sel >= 0 || was_list) what = SD_ALL;
+    if (v->m.sel >= 0 || was_list) what |= SD_ALL;
     was_list = v->m.sel >= 0;
-    if (what == SD_ALL) {
+    if (what & SD_ALL) {
         topbar(s, v);
         background(40, 440);
         head(s, v);
@@ -284,6 +284,13 @@ void sui_draw(const sdr_set_t *s, const sdr_view_t *v, int what)
     }
     topbar(s, v);
     foot(s, v);
+    if (what & SD_PIECE) {                       /* the spectrum, the waterfall and the menu are as they were */
+        head(s, v);
+        background(LY - 4, LH + 8);
+        channel(s, v);
+        fb_flush_rows(&g_fb, HY - 6, HH + 12);
+        fb_flush_rows(&g_fb, LY - 4, LH + 6);
+    }
     fb_flush_rows(&g_fb, 0, 40);
     fb_flush_rows(&g_fb, LY + LH + 2, 480 - LY - LH - 2);
 }

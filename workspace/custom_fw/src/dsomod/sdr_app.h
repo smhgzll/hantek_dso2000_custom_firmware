@@ -83,7 +83,7 @@ typedef struct {
 } sdr_view_t;
 
 /* sdr_ui.c. what: SD_* */
-enum { SD_STATE = 1, SD_ALL = 2 };
+enum { SD_STATE = 1, SD_ALL = 2, SD_PIECE = 4 };      /* the bars at the top and the bottom; everything; what a new piece of sound changes */
 void sui_draw(const sdr_set_t *s, const sdr_view_t *v, int what);
 /* a click: mui.h's, and the spectrum (MS_PLOT), the channel (MS_RES), the cards: frequency, mode, bandwidth, step (MS_CARD + 0 ..) */
 void sui_spots(mouse_t *m, const sdr_set_t *s, const sdr_view_t *v);

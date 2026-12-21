@@ -114,7 +114,7 @@ Made after a wish of this scope's owner: the spectrum analyzer's picture, with t
 * **The sound on the web page**, tab **SDR**: Play, volume, tuning with a click into the spectrum, and a WAV file of what you heard. Or **Save Sound** on the scope: every piece goes to the USB stick.
 * **The sound comes in pieces** of up to 0.8 s with some seconds between them. On a real DSO2D15 a new piece comes every 2 to 3 s: the wire between the scope's chips is too slow for FM radio without gaps ([why](docs/SDR.md#why-there-are-gaps)). It is for finding and recognising stations, not for listening to music, and there is **no DAB+** and
   nothing above 250 MHz ([what it cannot do](docs/SDR.md#what-it-can-receive)).
-* **Without gaps for everything but FM radio:** with **Pieces → Gapless** the sound of AM, side band, Morse code and narrow FM goes on without a break ([step by step](#5-sound-without-gaps-am-side-band-narrow-fm)).
+* **Without gaps:** with **Pieces → Gapless** the sound of AM, side band, Morse code and narrow FM goes on without a break ([step by step](#5-sound-without-gaps-am-side-band-narrow-fm)). FM radio can do it too, but only with a tuned antenna that keeps the other stations out ([how to make one](#fm-radio-without-gaps)).
 
 **Tested** on a real DSO2D15 with about a metre of wire: FM stations with their names, and the sound on the web page. All six modes on a PC and in the emulator, with made-up stations. Gapless ran on the real scope for over a minute without a gap, with a strong steady carrier; its sound was checked in the emulator only.
 
@@ -1274,15 +1274,32 @@ Bands to try: **Medium Wave** after dark with as much wire as you have, **Shortw
 
 #### 5. Sound without gaps (AM, side band, narrow FM)
 
-Not for FM radio: there the sound stays in pieces.
+FM radio needs a tuned antenna for this: [below](#fm-radio-without-gaps).
 
 1. Press **F1** (**Band**) until, for example, **Medium Wave** is marked, then **Auto** for the strongest station.
 2. Press the page button under the menu once: the top shows page 2. Press **F3** (**Pieces**) until **Gapless** is marked, then leave the buttons alone: the list closes by itself.
 3. The spectrum is drawn once more, and after about two seconds `gapless` stands above the sound at the bottom right.
-4. On the web page click **Play**. The first sound comes after 1.5 seconds, then it goes on without a break. You can also choose **Pieces → Gapless, not WFM** there.
+4. On the web page click **Play**. The first sound comes after 1.5 seconds, then it goes on without a break. You can also choose **Pieces → Gapless** there.
 5. The upper spectrum stands still meanwhile; that is right. To go back, choose **Auto** in **Pieces**.
 
 `gapless, 2 gaps` means that something was lost twice. If a second station or a whistle can be heard that is not there with **Clean**, choose **Clean** again: that place on the band cannot be had without gaps ([why](docs/SDR.md#which-rate)).
+
+##### FM radio without gaps
+
+With a plain wire the stations of the FM band cover each other at the low rate that Gapless needs. A ring of copper that is tuned to one station keeps the others out. This was calculated and **not built yet**, so it may need some patience.
+
+You need: 35 cm of copper wire 2 to 3 mm thick, 10 cm of thin wire, a trimmer capacitor of 3 to 20 pF, a soldering iron.
+
+1. Bend a ring of about 10 cm across from bare or enamelled copper wire of 2 to 3 mm. Leave a gap of 1 cm between its ends.
+2. Solder a small **trimmer capacitor of 3 to 20 pF** across the gap (one with air between its plates is best). Short, thick joints: every bit of resistance makes the ring less sharp.
+3. Bend a second ring of about 2 cm from thin wire. Its two ends go to the probe (switch on **1X**): one to the tip, one to the ground clip. The two rings must not touch.
+4. Hang the small ring inside the large one, at its edge. Closer gives more signal but makes the filter less sharp.
+5. Connect the probe to **CH1**. Open **SDR**, band **FM Radio**, tune to the station and leave **Pieces** on **Auto** for now.
+6. Turn the trimmer slowly, with a plastic or wooden tool (metal and your hand detune it), until the **dBm** number at the top is highest.
+7. Page 2 → **F3** (**Pieces**) → **Gapless**. The scope measures the input again and starts if the station stands out by 6 dB. If not, the line at the bottom says how much it has, for example `now +4 dB, 6 needed`. Turn the trimmer a little further, move the small ring away, and choose **Gapless** once more. It also tries by itself about every 30 seconds.
+8. For another station turn the trimmer again.
+
+([Why it is like that, and other ways](docs/SDR.md#fm-radio-without-gaps))
 
 #### 6. Keep the sound without a network
 
@@ -1301,7 +1318,7 @@ Press **Menu**, or **Close** on page 3. The scope has all its settings back.
 | `Only noise here. …` | No station at this frequency. Press **Auto** |
 | `The input is too strong: …` | A transmitter is very near, or **Range** (page 3) is fixed and too small. Set Range to `Auto`, shorten the wire |
 | `Waiting for the first piece of sound…` for more than half a minute | Press **Run/Stop** twice. If that does not help, close the receiver and open it again |
-| `Gapless is for AM, SSB, CW and NFM: …` | You are on FM radio, which stays in pieces. Choose another band or mode, or leave it |
+| `In pieces: Gapless FM needs a tuned antenna (now … dB, 6 needed)` | You are on FM radio, and the other stations cover this one. It goes on in pieces. What helps: [FM radio without gaps](#fm-radio-without-gaps) |
 | `Gapless stopped: …` or `Gapless did not start: …` | The receiver goes on in pieces. Close other web pages of the scope and choose **Gapless** again; if it does not start, restart the scope |
 | The station is loud but noisy | **Pieces** (page 2) to `Clean`: shorter pieces, less of the other stations in them |
 | No name on an FM station | The name needs a station about 13 dB over the noise (tried on a PC), the sound much less. Some small stations send none |

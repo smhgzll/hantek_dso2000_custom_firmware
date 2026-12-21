@@ -76,6 +76,7 @@ void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 unsigned pgpio_transfers(void) HIDDEN;           /* pgpio.c: FPGA transfers so far */
 int theme_pace(void) HIDDEN;                    /* ptheme.c: PACE= in theme.conf */
 int pspec_full(void) HIDDEN;                    /* pspec.c: the whole LCD is dsomod's */
+int proll_on(void) HIDDEN;                      /* proll.c: the receiver's stream runs */
 
 #define P_ACQ        (0x98d150u + 0x2dc)        /* util_thread *: the acquisition thread */
 #define P_DRAW       (0xea838u + 0x40)          /* anolis_async_task *: the drawing thread */
@@ -181,8 +182,11 @@ static void before_capture(const void *t, int mode)
         if (used >= 0 && used < 1000000) avg = avg ? (avg * 3 + used) / 4 : used;
         int64_t gap = avg * 100 / MODE[mode].share, least = MODE[mode].min_ms * 1000;
         if (gap < least) gap = least;
-        if (gap > 150000) gap = 150000;         /* never slower than about 7 a second by this */
-        for (int64_t t1 = now; now - t1 < 150000; now = clock_us(CLOCK_MONOTONIC)) {
+        int64_t most = 150000;                  /* never slower than about 7 a second by this */
+        if (gap > most) gap = most;
+        if (proll_on()) gap = most = 300000;    /* the receiver streams in roll mode and covers the screen: nobody sees these, and
+                                                 * each of them holds up the reader of the FPGA's ring */
+        for (int64_t t1 = now; now - t1 < most; now = clock_us(CLOCK_MONOTONIC)) {
             int64_t left = start + gap - now;
             if (asked_to_pause(t)) break;       /* a new setting: the capture after it starts at once */
             if (left <= 0) { if (!queued()) break; left = 2000; }

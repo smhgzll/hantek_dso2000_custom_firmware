@@ -49,6 +49,7 @@ int pdeep_rearm(uint32_t div) HIDDEN;
 #define RUNNING  0x98d164u              /* u8 */
 #define RING     0x14000u               /* the small memory, bytes */
 #define PIECE    PBULK_PIECE
+#define BATCH    (4 * PIECE)            /* read in one go: a fifth of the ring, 10 ms at 1.6 MSa/s */
 
 static int64_t clk(int c)
 {
@@ -68,6 +69,10 @@ static void prio(int rt)
     struct sched_param p = { .sched_priority = rt ? 10 : 0 };
     syscall(SYS_sched_setscheduler, (int)syscall(SYS_gettid), rt ? SCHED_FIFO : SCHED_OTHER, &p);
 }
+
+static volatile int g_streams;
+HIDDEN int proll_on(void);
+int proll_on(void) { return g_streams; }
 
 static uint8_t g_buf[2][PIECE + 16] __attribute__((aligned(4)));
 static int32_t g_iq[2 * (PIECE / 2 + 8)];
@@ -130,6 +135,7 @@ static void stream(spec_shm_t *s)
     s->sq_id = q.seq;
     phook_report("roll", "on", "the receiver's stream without gaps: roll mode, its ring read as it is written");
     prio(1);
+    g_streams = 1;
     pbulk_begin();
     uint32_t rd = writer() & ~7u, fill = 0;
     int first = 1, nb = 0, hot = 0;
@@ -144,11 +150,13 @@ static void stream(spec_shm_t *s)
             rd = wp & ~7u;
             continue;
         }
-        if (lag < PIECE) {
-            long us = (long)((PIECE - lag) * 1e6 / fs);
+        if (lag < BATCH) {
+            long us = (long)((BATCH - lag) * 1e6 / fs);
             nap(us < 1000 ? 1000 : us > 20000 ? 20000 : us);
         } else {
-            /* what is there, a piece at a time; the next one flies while this one is mixed */
+            /* what is there, a piece at a time; the next one flies while this one is mixed. While the
+             * first one flies there is nothing to mix, so others get the processor. (Woken for every
+             * single piece, it waited for each of them: 45 % of a real scope's processor at 1.55 MSa/s) */
             uint32_t fly = 0, got = 0;
             int fb = 0, gb = 0;
             while (lag >= PIECE || fly) {
@@ -163,6 +171,7 @@ static void stream(spec_shm_t *s)
                     lag -= n;
                 }
                 if (got) { mix(s, g_buf[gb] + 16, got); got = 0; }
+                else if (fly && pbulk_mhz() >= 100) nap(200);
             }
         }
         int64_t t = clk(CLOCK_MONOTONIC);
@@ -174,11 +183,12 @@ static void stream(spec_shm_t *s)
             s->sq_lo = g_lo - 128; s->sq_hi = g_hi - 128; s->sq_clip = g_clip * 16;
             g_lo = 255; g_hi = 0; g_clip = 0; fill = 0;
             t0 = t; c0 = c;
-            if (cpu > 800 && ++hot >= 2) { pbulk_end(); prio(0); fail(s, q.seq, "the processor could not keep up: the stream stopped"); return; }
+            if (cpu > 800 && ++hot >= 2) { pbulk_end(); g_streams = 0; prio(0); fail(s, q.seq, "the processor could not keep up: the stream stopped"); return; }
             if (cpu <= 800) hot = 0;
         }
     }
     pbulk_end();
+    g_streams = 0;
     prio(0);
     s->sq_state = 0;
 }

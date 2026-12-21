@@ -23,7 +23,7 @@ static void mix_table(void)
 static int pairs(const uint8_t *x, int n, double fs, double fc, double bw, int16_t **iq, sdr_t *p)
 {
     int mirror, m, d2;
-    double fa = sdr_alias(fc, fs, &mirror), want = bw * 2.5 > 20000 ? bw * 2.5 : 20000;
+    double fa = sdr_alias(fc, fs, &mirror), want = bw * 2.5 > 20000 ? bw * (p->lite ? 1.25 : 2.5) : 20000;
     int D = ddc_split((int)(fs / want), &m, &d2);
     uint32_t step = (uint32_t)lrint(fa / fs * DDC_TAB);
     static ddc_t d;
@@ -339,6 +339,60 @@ static void test_stations(void)
 /* Gapless: a stream in pieces of all sizes is the same sound as all of it at
  * once, the joints cannot be heard, and a stronger signal (pairs 2x smaller
  * from the middle on) does not make it quieter */
+/* FM radio in a stream: the light demodulator (sdr.c, fm_lite()) against the usual one, alone, between
+ * strong neighbours, with another station on the same place after the fold, and in pieces of all sizes */
+static void test_fm_stream(void)
+{
+    static const double T1000[] = { 1000 };
+    static sdr_cont_t ct;
+    static int16_t all[200000];
+    const int n = 2400000;
+    const struct { const char *name; double fs, f, noise; int ns; double least; } C[] = {
+        { "alone", 250e6 / 160, 102.6e6, 0, 1, 44 },
+        { "alone, the band turned round", 250e6 / 157, 103.6e6, 0, 1, 44 },
+        { "neighbours at 200 kHz, twice as strong", 250e6 / 160, 102.6e6, 0, 3, 40 },
+        { "another station 8 dB weaker on its place", 250e6 / 160, 102.6e6, 0, -2, 30 },
+        { "at 1.0 MSa/s", 250e6 / 250, 102.4e6, 0, 1, 44 },
+    };
+    for (unsigned c = 0; c < sizeof C / sizeof C[0]; c++) {
+        air_t st[3] = { { SDR_FM, C[c].f, 20 }, { SDR_NFM, C[c].f + 200e3, 40 }, { SDR_NFM, C[c].f - 200e3, 40 } };
+        if (C[c].ns < 0) st[1] = (air_t){ SDR_CW, C[c].f + 10 * C[c].fs + 30e3, 8 };
+        air(g_x, n, C[c].fs, st, C[c].ns < 0 ? -C[c].ns : C[c].ns, C[c].noise, 0);
+        double q[3], a[1];
+        int o = 0, whole = 0, pieces = 0;
+        sdr_res_t s[2];
+        for (int lite = 0; lite < 2; lite++) {
+            sdr_t p = { 0 };
+            double g = 0;
+            int16_t *iq;
+            p.mode = SDR_FM; p.bw = SDR_BW[SDR_FM]; p.lite = lite; p.deemph = 50e-6;
+            int k = pairs(g_x, n, C[c].fs, C[c].f, p.bw, &iq, &p);
+            if (sdr_plan(&p)) { check(0, "FM in a stream, %s: no plan", C[c].name); free(iq); return; }
+            p.cont = &ct;
+            memset(&ct, 0, sizeof ct);
+            whole = sdr_run(&p, iq, k, g_pcm, g_tmp, 200000, &g, &s[lite], NULL, NULL);
+            q[lite] = tone(g_pcm, whole, p.rate, T1000, 1, a);
+            if (lite) {
+                sdr_res_t u;
+                memset(&ct, 0, sizeof ct);
+                g = 0;
+                for (int at = 0; at < k; pieces++) {
+                    int len = 700 + (pieces * 7919) % 4100;
+                    if (len > k - at) len = k - at;
+                    int got = sdr_run(&p, iq + 2 * at, len, g_pcm, g_tmp, 200000, &g, &u, NULL, NULL);
+                    memcpy(all + o, g_pcm, (size_t)got * 2);
+                    o += got; at += len;
+                }
+                q[2] = tone(all, o, p.rate, T1000, 1, a);
+            }
+            free(iq);
+        }
+        check(o == whole && q[1] > C[c].least && (q[1] > q[0] - 1.5 || q[0] > 45) && q[2] > q[1] - 1.5,    /* (its own noise is 47 dB down) */
+              "FM in a stream, %s: the tone %.1f dB over the rest (%.1f as in a piece), %.1f in %d pieces; snr %.1f (%.1f), off %.0f Hz (%.0f), deviation %.1f kHz (%.1f), pilot %.0f (%.0f)", C[c].name,
+              q[1], q[0], q[2], pieces, s[1].snr, s[0].snr, s[1].offset, s[0].offset, s[1].dev / 1e3, s[0].dev / 1e3, s[1].pilot, s[0].pilot);
+    }
+}
+
 static void test_gapless(void)
 {
     static const double T800[] = { 800 }, T1000[] = { 1000 };
@@ -412,7 +466,7 @@ static int test(void)
         if (fabs(d) > worst) worst = fabs(d);
     }
     check(worst < 1.6, "atan2: wrong by %.2f of 65536 at most", worst);
-    test_rds(); test_choose(); test_stations(); test_modes(); test_gapless();
+    test_rds(); test_choose(); test_stations(); test_modes(); test_gapless(); test_fm_stream();
     printf(g_bad ? "%d FAILED\n" : "all passed\n", g_bad);
     return g_bad != 0;
 }
