@@ -28,6 +28,7 @@
 #include <string.h>
 #include "overlay.h"
 #include "theme.h"
+#include "pcopy.h"
 #define DFONTS_IDS_ONLY
 #include "dfonts.h"
 
@@ -322,6 +323,7 @@ HIDDEN int povl_styled(uint16_t *pix, int w, int h, const ovl_panel_t *p)
         povl_place(p->corner, w, h, bw, bh, &bx, &by);
     }
     if (bw < 8 || bh < 8) return 1;
+    pcopy_mark(bx - 2, by - 2, bw + 4, bh + 4);
 
     /* the card */
     if (p->box != OVL_BOX_NONE) {

@@ -135,6 +135,9 @@ SHIM_SRCS += pdirt.c
 SHIM_SRCS += pfast.c
 # the traces' pixels without floating point
 SHIM_SRCS += pcol.c
+# only the changed parts of the wave area are copied
+SHIM_SRCS += pcopy.c
+$(OUT)/nograb.so: pcopy.h
 # the mouse pointer over phoenix
 SHIM_SRCS += pptr.c
 $(OUT)/nograb.so: ptr.h

@@ -45,15 +45,20 @@ then only sleeps, with its lock held, and a setting took 1 to 9 s on a real scop
 
 Since 0.15.0 the share of the processor sets the pace in Smooth, not a fixed 30 frames a
 second: whatever makes a frame cheaper makes the picture quicker
-([numbers](BENCHMARKS.md#0150-against-0140-emulator-2026-12-21)).
+([numbers from a real scope](BENCHMARKS.md#0150-against-0140-a-real-scope-2026-12-21)).
+
+**Which one is the quickest?** `Stock`, since the frames got cheaper: with nothing to hold it back it
+took 25 frames a second on a real DSO2D15 where Smooth took 21 and Economy 9 (two channels, 2 ns/div). It takes over 90 % of
+the processor for that; Smooth leaves a fifth for the menus, the web page and the rest, and its frames come at even intervals.
 
 **Waiting costs little.** While a capture runs or waits for its trigger, phoenix's capturing
 thread asks the FPGA for its status without a break, with real-time priority: 200 questions a
 capture and more, and nobody else gets the processor. Since 0.15.0 it naps between two
-questions, for an eighth of the time it has waited already, 0.1 to 2 ms, so a capture is seen
-at most an eighth later than it could be (`wait_ready()`; Smooth and Economy). Without a
+questions, for an eighth of the time it has waited already, 0.5 to 2 ms (`wait_ready()`, with all three
+choices). `Stock` needs it most: each question through the kernel had put the thread to sleep for a moment, and that was all the time the
+drawing thread got. With the registers moved by hand and no nap a real scope drew 18 frames a second in Stock, with it 25. Without a
 trigger the number of frames stays the same, about 8 a second: Auto gives the trigger 0.1 s each
-time, that is phoenix's rule and stays.
+time, that is phoenix's rule and stays. phoenix takes 30 % of the processor meanwhile, before it was 78 % (emulator).
 
 `PACE=smooth|economy|stock` in `/etc/dsomod/theme.conf`, or `dsomod theme pace VALUE`.
 Code: `ppace.c`.
@@ -70,7 +75,8 @@ most. All of them are in Hantek's software, with or without dsomod.
 | **Every repaint is the whole screen.** libanolis works out which parts changed, sets the clip to them, and then overwrites it with the whole window | 800 × 480 pixels with all their widgets for the clock and the network badge, four times a second | only the changed rectangles, and only the widgets that touch them (`pdirt.c`) |
 | **Pictures are filled one pixel at a time**, with one call of `memcpy` for each; phoenix clears its 250 × 100 reference panel that way for every frame | about a quarter of phoenix's time outside the kernel (emulator) | eight pixels at a time (`pfast.c`) |
 | **A trace's pixels are worked out in floating point, one by one.** Where there are more samples than pixels, libanolis draws a vertical line for each column (`0x5bb70`), and for a dot trace a dot for each sample (`0x5b3a0`): the height times the scale in double precision, then two counters compared as doubles for a block that is one pixel big. The processor has no floating point unit | about ten calls of the soft float library for each pixel; a band of 760 × 300 pixels takes 125 ms | since 0.15.0: 1.3 ms for the same band, the same pixels, in integers with a table of heights (`pcol.c`; both times with qemu-arm on a PC). Only without dsomod's own renderer, which never used these |
-| **Every register of the FPGA takes the long way.** Two dozen transfers of 4 bytes for a capture, each through the kernel: three system calls, a second thread that does the transfer, an interrupt | about 1 ms of a capture (emulator, which does not model the wire's pauses) | since 0.15.0: the bytes are moved by hand, the chip select is one write to its port (`pbulk_short()`, `pbulk_pin()` in `pbulk.c`) |
+| **Every register of the FPGA takes the long way.** Two dozen transfers of 4 bytes for a capture, each through the kernel: three system calls, a second thread that does the transfer, an interrupt | 3.7 ms of a capture on a real scope | since 0.15.0: the bytes are moved by hand, the chip select is one write to its port (`pbulk_short()`, `pbulk_pin()` in `pbulk.c`) |
+| **The wave area is copied twice for every frame**: the whole background picture into the frame, then the whole frame to the screen, 616 KB each | 12 ms of a capture on a real scope; most of it is the same picture as before | since 0.15.0: only the tiles of 16 × 8 pixels that changed ([below](#only-what-changed-is-copied-pcopyc)) |
 
 The functions replaced are compared whole before, and with any other phoenix or libanolis
 they stay as they are. Two checks are built in:
@@ -78,8 +84,8 @@ they stay as they are. Two checks are built in:
 * **The FPGA gets its pause.** phoenix's detour through the files was also a pause between
   two transfers. The FPGA itself takes registers at any pace, but some values go on from
   there to the relays, the offset DACs and the ADC over slow serial lines. After such a
-  write the next transfer waits for at least 0.5 ms (inferred need; to be watched on a real
-  scope: ranges, offsets and relays must switch as before).
+  write the next transfer waits for at least 0.5 ms (inferred need). On a real DSO2D15 (2026-12-21) four ranges from 0.5 to 5 V/div
+  and an offset of 2 V on both channels gave the same readings by hand as through the kernel, within what they scatter anyway.
 * **The partial paints can be compared with whole ones.** With the file
   `/tmp/dsomod-paint-check` there when phoenix starts, every partial paint is followed by a
   whole one, and what differs is written to `/tmp/dsomod-paint-check.log`. In the emulator
@@ -100,7 +106,43 @@ libanolis does not cut a letter at the edge of the clip: it leaves it out, and a
 in a partial paint it took the 5 off `500.00KSa/s` in the stock look, a text 1 pixel wider on each side than its widget (until 0.13.0, after every start of phoenix). Since 0.14.0 a text at an edge is drawn whole,
 what lies around the rectangle is put back (`pdirt_text()`), and each rectangle is 4 pixels wider on both sides.
 
-`dsomod report` lists them as `gpio`, `repaint`, `fill`, `columns` and `fpga-regs`.
+`dsomod report` lists them as `gpio`, `repaint`, `fill`, `columns`, `fpga-regs` and `tiles`.
+
+### Only what changed is copied (`pcopy.c`)
+
+The wave area is a map of tiles, 16 × 8 pixels each, with two marks: "the frame may differ from the background here" and "the screen may
+differ from the frame here". Everything that draws into the frame says where: dsomod's traces, the panels with cursors, measurements and
+texts, dsomod's overlay. The next frame puts the background back only there, and only those tiles go to the screen. What cannot say where
+(libanolis's own traces, the phosphor look, the lanes D0–D7, the mouse pointer, the FFT's labels, a screen of dsomod's own) counts as everything.
+
+phoenix's menus and windows lie on the screen itself, and phoenix leaves their places out of its copy; a tile that was not copied because something lay on it stays marked.
+
+**Should something be drawn that nobody told about, it does not stay:** 4 of the 50 rows of tiles take turns in being copied whole, so every place is fresh after 13 frames.
+
+How it is checked:
+
+* `make test-gfx`: 6000 steps of made-up traces, panels, menus and new backgrounds; frame and screen are always as after whole copies, with 28 % of the tiles copied. Six faults put in on purpose were found.
+* With the file `/tmp/dsomod-copy-check` frame and screen are compared pixel by pixel after each copy; the count is in `/tmp/dsomod-copy.stats` (`bad_back`, `bad_lcd`). No pixel differed, in the emulator (measurements, cursors, menus, Zoom, XY, FFT, dots, Persist, the spectrum screen, other themes) and in three scenes on a real DSO2D15.
+* `/tmp/dsomod-copy-whole` switches back to whole copies for a comparison. dsomod looks for both files every 5 s.
+
+On the real scope with a sine of about 100 MHz on both channels at 2 ns/div, 38 to 40 % of the tiles were copied: a capture took 36.3 to 37.0 ms of processor time in place of 43.8 to 44.0.
+
+### dsomod's own traces: small pieces, once each (`pwave.c`)
+
+dsomod's anti-aliased traces were drawn in three passes over the whole picture: the glow, the line, its bright core. Each pass went over up to 616 KB, about 40 times what the
+processor's data cache holds (16 KB), and waited for the memory again. Since 0.15.0 all three are done for a piece of 16 columns and 128 rows before the next piece begins, and
+where a line covers 16 columns for 40 rows or more, the pixels are written in blocks. `make test-gfx` compares it with the three plain passes on 6000 random traces.
+
+What the memory of a real scope does (DSO2D15, measured on it with small programs, 2026-12-21), for whoever wants to make more of this quicker:
+
+| | |
+|---|---|
+| Reading and writing back a pixel, up to 128 rows one below the other | 38 to 50 ns |
+| The same with 256 rows | 180 ns |
+| The same with 400 rows, the height of the wave area | 430 ns |
+| A picture of 640 KB: reading it, writing it, copying it | 3.6 ms, 1.5 ms, 6.0 to 6.2 ms |
+
+So the price is reading memory that is not in the cache, and drawing column by column over the whole height is the dearest way. The emulator has no caches and shows nothing of this.
 
 ## A question takes milliseconds, not a tenth of a second
 

@@ -84,6 +84,8 @@ lets libanolis draw there and puts the frame back:
   64-bit slopes); a disc brush gives the line width (`line_width`, 0.5 to 4 px).
 - **Glow**: a Chebyshev dilation of the line's coverage with a falling alpha, then the
   core, then a hot centre.
+- **In small pieces**: glow, line and core of 16 columns and 128 rows are drawn one after the
+  other before the next piece, so the memory is read once ([PERFORMANCE.md](PERFORMANCE.md#dsomods-own-traces-small-pieces-once-each-pwavec)).
 - **Dots mode** (Display > Type = Dots): each sample as an anti-aliased dot.
 - **Sample markers**: when samples are 8 px or more apart, each is marked.
 - **Persistence**: a per-channel phosphor buffer, decayed only when new data arrives

@@ -36,6 +36,7 @@
 #include <linux/spi/spidev.h>
 #include "lanes.h"
 #include "theme.h"
+#include "pcopy.h"
 #define DFONTS_IDS_ONLY
 #include "dfonts.h"
 
@@ -661,6 +662,7 @@ static void restore(const surf16_t *s)
     if (P.back && P.w == s->w && P.y1 <= s->h)
         memcpy(s->pix + P.y0 * s->w, P.back, (size_t)(P.y1 - P.y0) * (size_t)s->w * 2);
     P.drawn = 0;
+    pcopy_mark_all();
 }
 
 static int save(const surf16_t *s, int y0, int y1)
@@ -673,6 +675,7 @@ static int save(const surf16_t *s, int y0, int y1)
         P.back = m; P.back_n = n;
     }
     memcpy(P.back, s->pix + y0 * s->w, n * 2);
+    pcopy_mark_all();
     P.y0 = y0; P.y1 = y1; P.w = s->w;
     return 0;
 }
@@ -719,14 +722,16 @@ static void lanes_frame(void *plot)
 int anolis_wave_plot_get_canvas_pixcels_rgb565(void *plot, void *fb, void *dst, void *src)
 {
     if (!A.copy) A.copy = (copy_t)phook_real_fn("libanolis", "anolis_wave_plot_get_canvas_pixcels_rgb565");
-    if (pspec_full()) return 0;                 /* the meter has the LCD (pspec.c) */
+    if (pspec_full()) { pcopy_lost(); return 0; }   /* the meter has the LCD (pspec.c) */
     if (plot && phook_in_phoenix() && api() && povl_main(plot)) {
         const int *d = dst, *s = src;           /* x, y, w, h on the LCD; the plot's place on it */
         if (d && s) pspec_part(d[0] + d[2] - s[0]);
         lanes_frame(plot);
     }
     void *ptr = pptr_copy(plot, dst, src);      /* the mouse pointer (pptr.c) */
-    int r = A.copy ? A.copy(plot, fb, dst, src) : -1;
+    int r = 0;
+    if (ptr) pcopy_lost();                      /* (it is on the LCD and not in the frame) */
+    if (ptr || !pcopy_screen(plot, fb, dst, src)) r = A.copy ? A.copy(plot, fb, dst, src) : -1;   /* (pcopy.c) */
     pptr_copied(ptr, plot, dst, src);
     return r;
 }

@@ -27,6 +27,8 @@ void theme_wave_params(wave_params_t *p) { memset(p, 0, sizeof *p); }
 /* palign.c's independent trigger: nothing moved */
 int palign_view(int ch, const int16_t *d, int n, double start, double span, double *move, int *valid)
 { (void)ch; (void)d; (void)start; (void)span; (void)move; *valid = n; return 0; }
+void pcopy_mark(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
+void pcopy_mark_all(void) { }
 #include "pwave.c"
 
 #define W 770

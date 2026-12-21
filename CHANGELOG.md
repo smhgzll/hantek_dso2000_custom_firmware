@@ -18,12 +18,15 @@
   The wire runs at 100 MHz, and the DMA controller takes the bytes while the processor works on the piece before. On a real DSO2D15 7.4 million samples took 1.8 to 2.1 s instead of 6.5 to 7.7 s
   ([docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md#100-mhz-and-dma)).
 * **phoenix's own block reads by DMA** (the screen, zoom, saving, SCPI), checked against the kernel's. On a real DSO2D15: the same bytes, a quarter of the interrupts, but no more frames a second.
-* **More frames a second.** Smooth no longer stops at 30: it takes what 80 % of the processor gives, up to 60. And a frame costs less: libanolis worked out every pixel of a dense trace in floating point, now in integers with the same result;
-  the FPGA's registers are read and written without the kernel, each status checked; and phoenix's capturing thread naps between its questions "is the capture there?". In the emulator 29 to 38 frames a second at 200 µs/div, 30 to 57 at 10 ns/div,
-  15 to 40 with a band of noise in the stock look; without a trigger phoenix takes 30 % of the processor instead of 78 % ([docs/BENCHMARKS.md](docs/BENCHMARKS.md#0150-against-0140-emulator-2026-12-21), [docs/PERFORMANCE.md](docs/PERFORMANCE.md#what-phoenix-wasted)).
-  Run in the emulator only.
+* **More frames a second.** On a real DSO2D15 with two channels and **Display → Refresh = Stock**: with nothing at the inputs 21 to 33 frames a second at 10 ns/div and 16 to 21 at 1 µs/div, with a fast sine 18 to 25 at 2 ns/div, and 5 to 15 when the traces cover the whole screen
+  ([all numbers](docs/BENCHMARKS.md#0150-against-0140-a-real-scope-2026-12-21), [how](docs/PERFORMANCE.md#what-phoenix-wasted)). Smooth no longer stops at 30: it takes what 80 % of the processor gives, up to 60. What a frame no longer costs:
+  * only the parts of the wave area that changed are copied, not the whole picture twice;
+  * dsomod's traces are drawn in pieces that fit into the processor's cache, with the same pixels;
+  * the FPGA's registers are read and written without the kernel, each status checked;
+  * phoenix's capturing thread naps between its questions "is the capture there?";
+  * in the stock look libanolis worked out every pixel of a dense trace in floating point, now in integers with the same result (measured in the emulator only: 15 to 40 frames a second with a band of noise).
 * **Pieces → Gapless** in the receiver: AM, USB, LSB, CW and narrow FM without gaps (FM radio stays in pieces). The scope runs in roll mode at up to 1.6 MSa/s, a thread in phoenix reads the FPGA's ring as it is written, and the web page joins the pieces to the sample.
-  Run in the emulator only ([step by step](docs/SDR.md#gapless-step-by-step), [how](docs/SDR.md#gapless-the-ring-in-roll-mode)).
+  On a real DSO2D15 narrow FM went on for more than a minute at 1.24 MSa/s without a gap ([what was tried](docs/SDR.md#how-it-was-tested), [step by step](docs/SDR.md#gapless-step-by-step), [how](docs/SDR.md#gapless-the-ring-in-roll-mode)).
 * **Pieces → Smooth** in the receiver: a lower rate and no RDS, for a larger share of the time heard, much less clean.
 * **The mixer of long records is about twice as fast** (`ddc.h`: its first stage in assembly with the sums in registers, the second in 32 bits). In the receiver on a real DSO2D15 a piece of sound now comes every 2.05 s instead of 2.8 s:
   44 % of the time heard instead of 32 % with Long, 51 % instead of 41 % with Smooth, at the same level and signal-to-noise. The receiver measures the pilot in one block of four and the envelope in every 16th pair, which costs less and tells the same.

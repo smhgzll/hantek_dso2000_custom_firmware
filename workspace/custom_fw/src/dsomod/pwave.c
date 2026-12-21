@@ -36,6 +36,7 @@
 #include <sys/syscall.h>
 #include "theme.h"
 #include "pcover.h"
+#include "pcopy.h"
 
 #define HIDDEN __attribute__((visibility("hidden")))
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
@@ -607,6 +608,7 @@ static void paint(const paint_t *c, const out_t *o)
         if (r0 < c->ymin) r0 = c->ymin;
         if (r1 > end) r1 = end;
         if (r0 >= r1) continue;
+        if (!o->ph) pcopy_mark(x, r0, e - x + 1, r1 - r0);
         if (s0 < r0) s0 = r0;
         if (s1 > r1) s1 = r1;
         if (s1 - s0 < SOLID) s0 = s1 = r1;
@@ -670,6 +672,7 @@ static void dots(const void *seg, const map_t *m, int r, const out_t *o)
         int32_t cx = (int32_t)(xs * 256 / g_sub >> 16);
         int32_t cy = m->ybase - d[i] * m->ystep - (f ? f[i] * m->ystep >> 6 : 0);
         int px = cx >> 8, py = cy >> 8;
+        if (!o->ph) pcopy_mark(px - R, py - R, 2 * R + 1, 2 * R + 1);
         for (int y = py - R; y <= py + R; y++) {
             if (y < m->ymin || y > m->ymax) continue;
             int dy = (y * 256 + 128) - cy;
@@ -807,6 +810,7 @@ static const uint16_t *chan_lut(int c, uint16_t col)
 
 static void phosphor_draw(uint16_t *fr, const uint8_t *ph, int n, const uint16_t *lut)
 {
+    pcopy_mark_all();
     const uint32_t *w = (const uint32_t *)ph;
     for (int q = 0; q < n / 4; q++) {
         if (!w[q]) continue;
@@ -1053,8 +1057,11 @@ static int waves(void *plot)
     }
     wave_params_t wp;
     theme_wave_params(&wp);
-    if (!plot || !wp.engine) return real(plot);
-    if (!understood(pb)) { stats(now_us()); return real(plot); }
+    if (!plot || !wp.engine || !understood(pb)) {
+        if (plot && wp.engine) stats(now_us());
+        pcopy_mark_all();                     /* libanolis draws into the frame */
+        return real(plot);
+    }
 
     int w = rd_int(pb, P_W), h = rd_int(pb, P_H), ret = 0;
     uint8_t order[NCH];
@@ -1076,7 +1083,7 @@ static int waves(void *plot)
             free(scratch);
             scratch = malloc((size_t)w * h * 2);
             scratch_n = scratch ? w * h : 0;
-            if (!scratch) return real(plot);
+            if (!scratch) { pcopy_mark_all(); return real(plot); }
         }
         uint16_t *fr = rd_ptr(pb, P_PIX);
         memcpy(pb + P_PIX, &scratch, sizeof scratch);

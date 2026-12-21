@@ -156,6 +156,8 @@ test-gfx:
 	build/pwave_test
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/pdirt_test tests/gfx/pdirt_test.c
 	build/pdirt_test
+	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/pcopy_test tests/gfx/pcopy_test.c
+	build/pcopy_test
 
 # the RTC modules' registers (rtc.c) and the time zones (clock.c)
 test-clock:

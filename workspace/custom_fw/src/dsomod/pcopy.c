@@ -1,0 +1,324 @@
+/* pcopy.c - nograb.so: only what changed in the wave area is copied
+ * (libanolis 20250418; docs/PERFORMANCE.md).
+ *
+ * For every frame libanolis copies the whole background picture into the
+ * frame (anolis_wave_plot_backgroud, 616 KB) and phoenix the whole frame to
+ * the LCD (anolis_wave_plot_get_canvas_pixcels_rgb565, the same again): 12
+ * of the 45 ms that a frame with two clean traces takes. Most of it is the
+ * same picture as before.
+ *
+ * Here the frame is a map of tiles, 16 pixels wide and 8 rows high, with two
+ * bits each:
+ *
+ *   d   the frame may differ from the background picture there. Set by
+ *       everything that draws into it (pcopy_mark); the next frame puts the
+ *       background back in these tiles only.
+ *   c   the LCD may differ from the frame there: d, and the tiles that were
+ *       put back. phoenix's copy takes these only.
+ *
+ * What draws into the frame: dsomod's own traces (pwave.c), the panels
+ * (cursors, measurements, texts: libanolis's list) and the overlay (povl.c)
+ * say where. libanolis's traces, the phosphor look, the spectrum's screen,
+ * the lanes, the mouse pointer and the FFT's labels count as everything.
+ *
+ * What draws on the LCD: phoenix's menus and windows, and it leaves their
+ * places out of its copy. So a tile that was not copied in a frame, because
+ * something lay on it, has c set for the next one. A copy without a new
+ * frame (the scope is stopped, a menu has closed) is always whole.
+ *
+ * Should something be drawn that nobody told us about, it does not stay: 4
+ * of the 50 rows of tiles take turns in being copied whole, so every place
+ * of the screen is fresh after 13 frames. A new background picture (another
+ * grid, another theme) is seen in a sample of its pixels.
+ *
+ * /tmp/dsomod-copy.stats every 5 s. With the file /tmp/dsomod-copy-whole
+ * everything is copied as before; with /tmp/dsomod-copy-check the frame and
+ * the LCD are compared, pixel by pixel, after every copy (slow). Both are
+ * looked for every 5 s. */
+#include <stdint.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include "pcopy.h"
+
+#ifndef PCOPY_TEST
+void *phook_real_fn(const char *lib, const char *name) HIDDEN;
+void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
+int phook_in_phoenix(void) HIDDEN;
+#endif
+int povl_main(const void *plot) HIDDEN;         /* povl.c: not the zoom view's plot */
+
+#define F_BACK   0x5ee4cu               /* anolis_wave_plot_backgroud */
+#define F_FORE   0x5ee84u               /* anolis_wave_plot_foregroud: the panels' list */
+#define F_COPY   0x5f608u               /* anolis_wave_plot_get_canvas_pixcels_rgb565 */
+
+#define P_W      0x9c
+#define P_H      0xa0
+#ifndef PCOPY_TEST                      /* (the test has other places for them: a PC's pointers are longer) */
+#define P_PIX    0xac                   /* uint16_t *: the frame */
+#define P_BG     0xb0                   /* uint16_t *: the background picture */
+#endif
+#define P_PANELS 0x260
+#define PN_SHOWN 0x20                   /* a panel: int shown, x, y; its picture (1 w, 2 h); the next one */
+#define PN_X     0x24
+#define PN_Y     0x28
+#define PN_PIC   0x2c
+#define PN_NEXT  0x34
+#define LCD_W    800
+
+#define TXB 4                           /* a tile: 16 pixels .. */
+#define TYB 3                           /* .. by 8 rows */
+#define MAXT 64                         /* tiles across and down */
+#ifndef TURN
+#define TURN 4                          /* rows of tiles copied whole in a frame, in turns */
+#endif
+#define STATS "/tmp/dsomod-copy.stats"
+
+static struct {
+    const void *plot;
+    uint16_t *pix, *bg;
+    int w, h, rows;
+    uint64_t line;                      /* a row's tiles */
+    const void *fb;
+    int src[4];                         /* the plot's place on the LCD */
+    uint64_t d[MAXT], c[MAXT], done[MAXT];
+    int fresh;                          /* a frame has begun; its copies are the first ones */
+    int cur;                            /* the plot being drawn is this one */
+    long tid;
+    int turn, phase;
+    uint32_t sig[8];
+} T;
+static volatile int g_lost = 1;         /* nothing is known about the LCD, or the frame */
+static int g_state;                     /* 0 not looked at, 1 can be used, -1 cannot */
+static int g_whole, g_check;            /* the two files */
+static struct { long long t0; unsigned frames, whole, back, lcd, bad_back, bad_lcd; } ST;
+
+static inline int rd_int(const void *p, int off) { int v; memcpy(&v, (const char *)p + off, sizeof v); return v; }
+static inline void *rd_ptr(const void *p, int off) { void *v; memcpy(&v, (const char *)p + off, sizeof v); return v; }
+
+static long long now_us(void)
+{
+    struct timespec t = { 0, 0 };
+    syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &t);
+    return (long long)t.tv_sec * 1000000LL + t.tv_nsec / 1000;
+}
+
+HIDDEN uint32_t pcopy_sample(const uint16_t *p, int n, int k)
+{
+    uint32_t s = 2166136261u;
+    for (int i = k * 53; i < n; i += 53 * 8) s = (s ^ p[i]) * 16777619u;
+    return s ^ (uint32_t)n;
+}
+
+/* the tiles from column x0 to x1 - 1 */
+static inline uint64_t across(int x0, int x1)
+{
+    int a = x0 >> TXB, n = ((x1 - 1) >> TXB) - a + 1;
+    return (n >= 64 ? ~0ull : (1ull << n) - 1) << a;
+}
+
+static void all(void)
+{
+    for (int t = 0; t < T.rows; t++) T.d[t] = T.c[t] = T.line;
+}
+
+HIDDEN void pcopy_mark(int x, int y, int w, int h)
+{
+    if (!T.cur) return;
+    int x1 = x + w, y1 = y + h;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x1 > T.w) x1 = T.w;
+    if (y1 > T.h) y1 = T.h;
+    if (x >= x1 || y >= y1) return;
+    uint64_t m = across(x, x1);
+    for (int t = y >> TYB; t <= (y1 - 1) >> TYB; t++) { T.d[t] |= m; T.c[t] |= m; }
+}
+
+/* (also from the copy's own hook, when another plot may be the current one) */
+HIDDEN void pcopy_mark_all(void) { if (T.plot) all(); }
+HIDDEN void pcopy_lost(void) { g_lost = 1; }
+
+HIDDEN void pcopy_mark_panels(const void *plot)
+{
+    if (!T.cur || plot != T.plot) return;
+    const void *p = rd_ptr(plot, P_PANELS);
+    for (int i = 0; p; p = rd_ptr(p, PN_NEXT)) {
+        if (++i > 200) { all(); return; }
+        const int *pic = rd_ptr(p, PN_PIC);
+        if (rd_int(p, PN_SHOWN) && pic) pcopy_mark(rd_int(p, PN_X), rd_int(p, PN_Y), pic[1], pic[2]);
+    }
+}
+
+/* rows of n bytes from s to d. Memory answers faster when several rows are
+ * read before they are written (F1C200s: 5.0 ms instead of 6.1 for a frame) */
+static void rows_copy(uint8_t *d, int dw, const uint8_t *s, int sw, int rows, int n)
+{
+    while (rows > 0) {
+        int k = rows < 4 ? rows : 4;
+        const uint8_t *q = s;
+        for (int r = 0; r < k; r++, q += sw)
+            for (const uint8_t *p = (const uint8_t *)((uintptr_t)q & ~31ul) + 28; p < q + n; p += 32)
+                (void)*(const volatile uint32_t *)(const void *)p;
+        for (int r = 0; r < k; r++, d += dw, s += sw) memcpy(d, s, (size_t)n);
+        rows -= k;
+    }
+}
+
+static int bits(uint64_t m) { return __builtin_popcount((uint32_t)m) + __builtin_popcount((uint32_t)(m >> 32)); }
+
+/* the first run of tiles in m, taken out of it */
+static inline int run(uint64_t *m, int *n)
+{
+    int a = __builtin_ctzll(*m);
+    uint64_t r = ~(*m >> a);
+    *n = r ? __builtin_ctzll(r) : 64;
+    if (*n > 64 - a) *n = 64 - a;
+    *m &= *n >= 64 ? 0 : ~(((1ull << *n) - 1) << a);
+    return a;
+}
+
+static void stats(void)
+{
+    long long t = now_us();
+    ST.frames++;
+    if (!ST.t0) ST.t0 = t;
+    if (t - ST.t0 < 5000000) return;
+    unsigned tiles = (unsigned)(T.rows * bits(T.line)), f = ST.frames;
+    char b[200];
+    int n = snprintf(b, sizeof b, "frames=%u background_pct=%u lcd_pct=%u whole=%u bad_back=%u bad_lcd=%u%s\n",
+                     f, tiles ? ST.back / f * 100 / tiles : 0, tiles ? ST.lcd / f * 100 / tiles : 0, ST.whole,
+                     ST.bad_back, ST.bad_lcd, g_whole ? " off" : g_check ? " checked" : "");
+    int fd = syscall(SYS_open, STATS, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd >= 0) { syscall(SYS_write, fd, b, n); syscall(SYS_close, fd); }
+    int whole = syscall(SYS_access, "/tmp/dsomod-copy-whole", F_OK) == 0;
+    if (whole != g_whole) g_lost = 1;
+    g_whole = whole;
+    g_check = syscall(SYS_access, "/tmp/dsomod-copy-check", F_OK) == 0;
+    unsigned bb = g_check ? ST.bad_back : 0, bl = g_check ? ST.bad_lcd : 0;     /* (they add up) */
+    memset(&ST, 0, sizeof ST);
+    ST.t0 = t; ST.bad_back = bb; ST.bad_lcd = bl;
+}
+
+HIDDEN void pcopy_frame(const void *plot)
+{
+    T.cur = 0;
+    if (g_state <= 0 || !plot || !povl_main(plot)) return;
+    uint16_t *pix = rd_ptr(plot, P_PIX), *bg = rd_ptr(plot, P_BG);
+    int w = rd_int(plot, P_W), h = rd_int(plot, P_H);
+    if (!pix || !bg || w < 64 || h < 32 || w > MAXT << TXB || h > MAXT << TYB) { T.plot = NULL; return; }
+    stats();
+    if (g_whole) { T.plot = NULL; return; }
+    if (plot != T.plot || pix != T.pix || bg != T.bg || w != T.w || h != T.h) {
+        T.plot = plot; T.pix = pix; T.bg = bg; T.w = w; T.h = h;
+        T.rows = (h + (1 << TYB) - 1) >> TYB;
+        T.line = across(0, w);
+        g_lost = 1;
+    }
+    T.tid = syscall(SYS_gettid);
+    T.cur = 1;
+    T.fresh = 1;
+    /* what the last frame did not bring to the LCD had something on it */
+    for (int t = 0; t < T.rows; t++) { T.c[t] |= T.line & ~T.done[t]; T.done[t] = 0; }
+    if (g_lost) { g_lost = 0; all(); ST.whole++; }
+    /* a few rows in turn, whatever is known */
+    for (int i = 0; i < TURN; i++) { T.d[T.turn] = T.c[T.turn] = T.line; if (++T.turn >= T.rows) T.turn = 0; }
+}
+
+HIDDEN int pcopy_back(const void *plot)
+{
+    if (!T.cur || plot != T.plot) return 0;
+    int k = T.phase++ & 7, n = T.w * T.h;
+    if (pcopy_sample(T.bg, n, k) != T.sig[k]) {
+        for (k = 0; k < 8; k++) T.sig[k] = pcopy_sample(T.bg, n, k);
+        all();
+    }
+    const int st = T.w * 2;
+    for (int t = 0; t < T.rows; t++) {
+        uint64_t m = T.d[t];
+        T.c[t] |= m;
+        T.d[t] = 0;
+        ST.back += (unsigned)bits(m);
+        int y = t << TYB, rows = y + (1 << TYB) > T.h ? T.h - y : 1 << TYB;
+        while (m) {
+            int len, a = run(&m, &len), x = a << TXB, e = (a + len) << TXB;
+            if (e > T.w) e = T.w;
+            size_t at = (size_t)(y * T.w + x);
+            rows_copy((uint8_t *)(T.pix + at), st, (const uint8_t *)(T.bg + at), st, rows, (e - x) * 2);
+        }
+    }
+    if (g_check) for (int i = 0; i < n; i++) ST.bad_back += T.pix[i] != T.bg[i];
+    return 1;
+}
+
+/* dst: a part of the LCD (x, y, w, h); src: the whole plot's place on it */
+HIDDEN int pcopy_screen(const void *plot, void *fb, const int *dst, const int *src)
+{
+    if (g_state <= 0 || plot != T.plot || !plot || !fb || !dst || !src) return 0;
+    /* another thread's copy (a window was closed): whole, of a frame that may
+     * be half drawn */
+    if (syscall(SYS_gettid) != T.tid) { g_lost = 1; return 0; }
+    int x0 = dst[0] - src[0], y0 = dst[1] - src[1], x1 = x0 + dst[2], y1 = y0 + dst[3];
+    if (src[2] != T.w || x0 < 0 || y0 < 0 || x1 > T.w || y1 > T.h || x0 >= x1 || y0 >= y1 ||
+        dst[0] < 0 || dst[0] + dst[2] > LCD_W || dst[1] < 0) { g_lost = 1; return 0; }
+    if (fb != T.fb || memcmp(src, T.src, sizeof T.src)) {
+        T.fb = fb; memcpy(T.src, src, sizeof T.src);
+        for (int t = 0; t < T.rows; t++) T.c[t] = T.line;
+    }
+    /* the tiles that this part has whole */
+    int in0 = (x0 + (1 << TXB) - 1) >> TXB, in1 = x1 == T.w ? (T.w - 1) >> TXB : (x1 >> TXB) - 1;
+    uint64_t want = across(x0, x1), whole = in0 <= in1 ? across(in0 << TXB, (in1 + 1) << TXB) : 0;
+    int again = !T.fresh;
+    for (int t = y0 >> TYB; t <= (y1 - 1) >> TYB && !again; t++) again = (T.done[t] & want & whole) != 0;
+    if (again) T.fresh = 0;                 /* the same frame once more: whole, like the other parts of it */
+    uint8_t *lcd = fb;
+    for (int t = y0 >> TYB; t <= (y1 - 1) >> TYB; t++) {
+        int ya = t << TYB, yb = ya + (1 << TYB);
+        if (yb > T.h) yb = T.h;
+        int full = ya >= y0 && yb <= y1;
+        if (ya < y0) ya = y0;
+        if (yb > y1) yb = y1;
+        uint64_t m = again ? want : T.c[t] & want;
+        ST.lcd += (unsigned)bits(m);
+        while (m) {
+            int len, a = run(&m, &len), x = a << TXB, e = (a + len) << TXB;
+            if (x < x0) x = x0;
+            if (e > x1) e = x1;
+            rows_copy(lcd + ((ya + src[1]) * LCD_W + x + src[0]) * 2, LCD_W * 2,
+                      (const uint8_t *)(T.pix + ya * T.w + x), T.w * 2, yb - ya, (e - x) * 2);
+        }
+        if (full) { T.done[t] |= whole; T.c[t] &= ~whole; }
+    }
+    if (g_check)
+        for (int y = y0; y < y1; y++) {
+            const uint16_t *a = T.pix + y * T.w, *b = (const uint16_t *)fb + (y + src[1]) * LCD_W + src[0];
+            for (int x = x0; x < x1; x++) ST.bad_lcd += a[x] != b[x];
+        }
+    return 1;
+}
+
+#ifndef PCOPY_TEST
+static uint32_t fnv1a(const uint8_t *p, uint32_t n)
+{
+    uint32_t h = 2166136261u;
+    while (n--) h = (h ^ *p++) * 16777619u;
+    return h;
+}
+
+HIDDEN void pcopy_start(void)
+{
+    if (g_state || !phook_in_phoenix()) return;
+    static const struct { uint32_t at, n, fnv; } FN[] = {
+        { F_BACK, 56, 0xd23acdff }, { F_FORE, 600, 0xaf915cc6 }, { F_COPY, 128, 0x7721a409 },
+    };
+    const uint8_t *lib = phook_real_fn("libanolis", "anolis_wave_plot_backgroud");
+    g_state = lib && !((uintptr_t)(lib - F_BACK) & 0xfff) ? 1 : -1;
+    for (unsigned i = 0; i < 3 && g_state > 0; i++)
+        if (fnv1a(lib - F_BACK + FN[i].at, FN[i].n) != FN[i].fnv) g_state = -1;
+    phook_report("tiles", g_state > 0 ? "on" : "stock", g_state > 0 ? "only the changed parts of the wave area are copied" :
+                 "libanolis's copying code differs: every frame is copied whole");
+}
+#endif

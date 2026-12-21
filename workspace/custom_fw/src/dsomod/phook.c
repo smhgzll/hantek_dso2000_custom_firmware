@@ -580,6 +580,7 @@ void pdeep_start(void) HIDDEN;
 void proll_start(void) HIDDEN;
 void pcol_start(void) HIDDEN;
 #include "pcover.h"
+#include "pcopy.h"
 void psmooth_tick(const void *plot) HIDDEN;
 void menuext_tick(void) __attribute__((visibility("hidden")));
 
@@ -596,12 +597,14 @@ int anolis_wave_plot_backgroud(void *plot)
     if (g_phoenix) proll_start();              /* the receiver's stream without gaps (proll.c), once */
     if (g_phoenix) pcol_start();               /* the traces' pixels in integers (pcol.c), once */
     if (g_phoenix) pcover_start();             /* no work for covered pictures (pcover.c), once */
+    if (g_phoenix) pcopy_start();              /* only what changed is copied (pcopy.c), once */
     if (g_phoenix) ppace_start();              /* even frames (ppace.c), once */
     if (g_phoenix) pauto_start();              /* Auto with two signals (pauto.c), once */
     if (g_exe_phoenix) menuext_tick();         /* the watchdog's message (menuext.c) */
     if (g_phoenix) pmeas_tick();               /* the measurement boxes have their values (pmeas.c) */
     if (plot && g_phoenix) theme_tick();       /* theme.conf's live settings */
     int cover = pcover_frame(plot);
+    pcopy_frame(plot);
     if (g_phoenix) psmooth_tick(plot);         /* the channels' smoothing (psmooth.c) */
     if (cover == COVER_ALL) return 0;          /* the spectrum screen takes every pixel */
     if (plot && g_phoenix && !theme_bg(plot) && g_bg_set) {
@@ -617,6 +620,7 @@ int anolis_wave_plot_backgroud(void *plot)
             if (black) for (int i = 0; i < n; i++) if (!pix[i]) pix[i] = bg;
         }
     }
+    if (pcopy_back(plot)) return 0;
     return real ? real(plot) : -1;
 }
 

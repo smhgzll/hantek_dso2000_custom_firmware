@@ -45,6 +45,7 @@
 #include "theme.h"
 #include "pdraw.h"
 #include "pcover.h"
+#include "pcopy.h"
 #define DFONTS_IDS_ONLY
 #include "dfonts.h"
 
@@ -579,7 +580,8 @@ typedef struct {
     uint16_t *pix;             /* plot + 0xb0 */
     int w, h;
     uint8_t *mask;             /* graticule brightness per pixel, 0 = background */
-    uint32_t sig;              /* signature of the picture as we left it */
+    uint32_t sig[8];           /* samples of the picture as we left it (pcopy.c) */
+    int phase;                 /* the one to look at next */
     uint32_t gen;              /* settings it was drawn with */
     short row[MAXLINES], col[MAXLINES];
     int nrow, ncol, crow, ccol;
@@ -591,13 +593,6 @@ typedef struct {
 static pstate_t PS[MAXPLOT];
 static uint32_t g_used;
 static long long g_restyle_us;
-
-static uint32_t signature(const uint16_t *p, int n)
-{
-    uint32_t s = 2166136261u;
-    for (int i = 0; i < n; i += 53) s = (s ^ p[i]) * 16777619u;
-    return s ^ (uint32_t)n;
-}
 
 /* phoenix makes a new plot for each Zoom: the entry that was used the
  * longest ago is given up for it */
@@ -758,7 +753,7 @@ static void render(pstate_t *s)
         if (scan && (y & 1))                    /* a tube's lines */
             for (int x = 0; x < w; x++) o[x] = mix565(o[x], 0, scan);
     }
-    s->sig = signature(s->pix, w * h);
+    for (int k = 0; k < 8; k++) s->sig[k] = pcopy_sample(s->pix, w * h, k);
     s->gen = g_gen;
     g_restyle_us = now_us() - t0;
 }
@@ -803,12 +798,12 @@ HIDDEN int theme_bg(void *plot)
     if (!s) return 0;
     int want = theme_wants_bg();
     if (!want && !s->mask) return 0;               /* never touched: phoenix's own */
-    uint32_t sig = signature(pix, w * h);
-    if (sig != s->sig) capture(s);                 /* libanolis drew a new one */
+    int k = s->phase++ & 7;                        /* (one of the 8 in a frame: a new picture shows in each) */
+    if (pcopy_sample(pix, w * h, k) != s->sig[k]) capture(s);                 /* libanolis drew a new one */
     else if (s->gen == g_gen) return 1;
     if (!s->mask) return 0;
     render(s);
-    if (!want) { free(s->mask); s->mask = NULL; s->sig = 0; }   /* back to stock: let go */
+    if (!want) { free(s->mask); s->mask = NULL; memset(s->sig, 0, sizeof s->sig); }   /* back to stock: let go */
     return 1;
 }
 
@@ -1130,6 +1125,7 @@ void anolis_wave_plot_grid(void *plot, int *gs, void *b)
     static gdraw_t real;
     if (!real) real = (gdraw_t)phook_real_fn("libanolis", "anolis_wave_plot_grid");
     if (!real) return;
+    pcopy_mark_all();                           /* the FFT view: labels straight into the frame */
     if (pcover(plot) == COVER_ALL) { pcover_spoil(plot); return; }   /* nobody would see it; the labels follow */
     if (!T.on || plot != g_fft_plot || !gs || !g_gset || gs[0] < 0 || gs[0] > 100) { real(plot, gs, b); return; }
     /* the time graticule's rule (render()): phoenix's 60 % shows the colour,

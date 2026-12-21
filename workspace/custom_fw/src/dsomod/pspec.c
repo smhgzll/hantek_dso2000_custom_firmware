@@ -37,6 +37,7 @@
 #include <linux/input.h>
 #include "spec_shm.h"
 #include "pcover.h"
+#include "pcopy.h"
 
 int povl_api_ok(void) HIDDEN;                    /* povl.c: libanolis is the known one */
 int phook_in_phoenix(void) HIDDEN;
@@ -331,6 +332,7 @@ HIDDEN void pspec_frame(void *plot, int again)
         s->reading = r + 1;
         __sync_synchronize();
         memcpy(pix, s->img[r], (size_t)w * h * 2);
+        pcopy_mark_all();
         __sync_synchronize();
         s->reading = 0;
         s->shown++;

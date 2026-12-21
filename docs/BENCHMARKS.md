@@ -37,6 +37,43 @@ Planned:
 * SCPI queries per second, network vs. USB;
 * the time each native menu command takes.
 
+### 0.15.0 against 0.14.0 (a real scope, 2026-12-21)
+
+DSO2D15, 408 MHz, over WiFi, CH1 and CH2 on, 4K, two measurements for each channel, the theme Amber Phosphor with its glow. Only `nograb.so` was
+exchanged. "Before" is the state of the day before: with the receiver, but with 0.14.0's way to draw. `/tmp/dsomod-pace.stats`, one round of 5 s for each number,
+the two versions one after the other at the same input. **Display → Refresh = Stock**, so nothing holds the frames back:
+
+| Scene | Before: captures/s, CPU time for each | 0.15.0 |
+|---|---|---|
+| nothing at the inputs (coupling GND), 10 ns/div | 20.6, 42.6 ms | 33.1, 27.0 ms |
+| the same, 1 µs/div | 15.9, 56.6 ms | 21.2, 34.8 ms |
+| the same, 200 µs/div | 15.5, 57.8 ms | 19.9, 35.8 ms |
+| a sine of about 100 MHz on both, 2 ns/div, 2 V/div | 17.7, 45.9 ms | 25.1, 35.8 ms |
+| the same, 10 ns/div, 0.5 V/div (three times as high as the screen) | 11.7, 75.9 ms | 13.5, 66.4 ms |
+| the same, 200 µs/div, 2 V/div (two wide bands) | 15.1, 60.3 ms | 20.4, 45.1 ms |
+| the same, 1 µs/div, 0.5 V/div (the whole area is under the traces) | 4.9, 188.8 ms | 14.8, 62.9 ms |
+
+The three choices of Refresh with 0.15.0, the sine on both channels, 2 V/div:
+
+| Refresh | 2 ns/div: captures/s, share of the CPU | 1 µs/div |
+|---|---|---|
+| Stock | 25.5, 93 % | 16.7, 92 % |
+| Smooth | 20.5, 78 % | 13.4, 79 % |
+| Economy | 8.8, 40 % | 6.6, 48 % |
+
+dsomod's traces alone, one channel, made-up samples, the same pixels before and after:
+
+| Trace | Before | 0.15.0 |
+|---|---|---|
+| a sine, 3 periods on the screen | 12.0 ms | 11.1 ms |
+| a sine, 40 periods | 76.5 ms | 37.5 ms |
+| a sine, 400 periods | 161.7 ms | 41.4 ms |
+| noise, 8 steps of the converter high | 11.4 ms | 10.3 ms |
+| a square wave, 5 periods | 18.5 ms | 12.7 ms |
+| a flat line | 7.3 ms | 7.8 ms |
+
+What was done is in [PERFORMANCE.md](PERFORMANCE.md#what-phoenix-wasted). The stock look (Renderer = Stock) was not measured on the real scope.
+
 ### Spectrum analyzer (2026-12-20)
 
 A DSO2D15 with 0.14.0, over WiFi, the signal 100 MHz on CH1. Spectra a second, counted over 8 s with `dsomod spectrum status`: the table in
@@ -187,7 +224,7 @@ has everything else of 0.15.0.
 | 200 µs/div, stock look, no trigger (Auto) | 7.6; phoenix takes 78 % of the CPU | 8.1; 30 % |
 
 What was done is in [PERFORMANCE.md](PERFORMANCE.md#what-phoenix-wasted). The emulator models neither
-the caches nor the wait for the SPI port, so a real scope will give other numbers. Not measured there yet.
+the caches nor the wait for the SPI port; [a real scope](#0150-against-0140-a-real-scope-2026-12-21) gives other numbers.
 
 ### How the comparison is measured
 

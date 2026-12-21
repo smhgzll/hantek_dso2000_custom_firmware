@@ -27,6 +27,7 @@
 #include "overlay.h"
 #include "font8x16.h"
 #include "pcover.h"
+#include "pcopy.h"
 
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
@@ -242,6 +243,7 @@ static void draw_panel(surf_t *s, const ovl_panel_t *p)
         povl_place(p->corner, s->w, s->h, bw, bh, &bx, &by);
     }
     if (bw < 8 || bh < 8) return;
+    pcopy_mark(bx, by, bw, bh);
     if (p->box == OVL_BOX_DIM) dim(s, bx, by, bw, bh);
     else if (p->box == OVL_BOX_SOLID) fill(s, bx, by, bw, bh, phook_rgb565(p->box_rgb));
     if (p->frame_rgb) {
@@ -407,6 +409,7 @@ int anolis_wave_plot_foregroud(void *plot)
     if (phook_in_phoenix() && povl_main(plot)) delay_box();
     if (!pcover(plot)) {                /* (pcover.c: no effects, cursors and texts under a screen that covers them) */
         if (plot && phook_in_phoenix() && api()) theme_fx(plot);   /* ptheme.c: soft, glow, phosphor */
+        pcopy_mark_panels(plot);
         r = A.fg ? A.fg(plot) : -1;
     }
     static int once;
