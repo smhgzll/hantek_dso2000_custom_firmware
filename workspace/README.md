@@ -83,7 +83,7 @@ USB=1 suniv/run.sh                           # boot the scope's own firmware (VN
 
 The second command needs the NAND dumps and is only for looking into them and for the
 emulator's default flash image. The files you have to provide, and every step in detail, are in
-the [README](../README.md#building-from-source) in the repository root.
+[docs/BUILDING.md](../docs/BUILDING.md).
 
 ## Notes on the firmware releases
 

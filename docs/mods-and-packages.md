@@ -10,7 +10,7 @@ the install script does on the scope, and how to write a new mod. Paths below ar
 | Package | Make target | Template | What it does |
 |---|---|---|---|
 | `dso3kb_dsomod_<version>.upk` | `make upk` | `do_update_install.sh` | Installs the official firmware (`BASE_FW`) and the mods in `MODS` |
-| `dso3kb_dsomod_backup.upk` | `make backup` | `do_update_backup.sh` | Copies the whole system to the USB stick (see "Backups" in the README) |
+| `dso3kb_dsomod_backup.upk` | `make backup` | `do_update_backup.sh` | Copies the whole system to the USB stick ([Backups](guides/backup-and-recovery.md#backups)) |
 | `dso3kb_dsomod_uninstall.upk` | `make uninstall` | `do_update_uninstall.sh` | Removes all mods |
 | `dso3kb_dsomod_restore.upk` | `make restore` | `do_update_restore.sh` | Puts chosen parts of a backup back, after a plan run ([RESTORE.md](RESTORE.md)); runs `tools/restore.sh` |
 | `dso3kb_dsomod_gencal.upk` | `make gencal` | `do_update_gencal.sh` | Signal generator calibration, step by step ([GENCAL.md](GENCAL.md)); runs `tools/gencal.sh` |

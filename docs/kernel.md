@@ -394,7 +394,7 @@ U-Boot's prompt and install a kernel package from it
    fastboot reboot
    ```
    For `<kernel image>`, use your own backup (`dsomod_backup/kernel/*.uImage`, or the
-   kernel cut out of `mtd3_kernel.bin` as in the README).
+   kernel cut out of `mtd3_kernel.bin` as in [BUILDING.md](BUILDING.md#3-add-the-files-that-are-not-in-this-repository)).
 
    Use a USB 2.0 port on the PC if you can: forum users report problems with USB 3.0
    ports during FEL recovery.

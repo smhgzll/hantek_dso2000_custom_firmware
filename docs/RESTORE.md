@@ -1,6 +1,6 @@
 # Restore from a backup
 
-dsomod's guided restore puts parts of a [full backup](../README.md#backups) back on the
+dsomod's guided restore puts parts of a [full backup](guides/backup-and-recovery.md#backups) back on the
 scope. It works in two steps. The first run only checks and reports; you choose on a PC
 what to restore; the second run restores exactly that. Before anything is written, the
 scope's present state of those parts is saved to the stick, so a restore can be undone.

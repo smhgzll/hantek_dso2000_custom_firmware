@@ -1,15 +1,15 @@
 # Changelog
 
-## 0.15.0 (not published yet): SDR, a radio receiver
+## 0.15.0 (2026-12-21, pre-release): SDR, a radio receiver, and a USB camera
 
 ### Added
 
-* **Utility → Apps → SDR**: a radio receiver on the whole screen, from 5 kHz to 250 MHz ([docs/SDR.md](docs/SDR.md), [step by step](README.md#sdr-step-by-step)). FM radio, narrow FM, AM, USB, LSB and CW; eleven bands with their parts; a search for stations;
+* **Utility → Apps → SDR**: a radio receiver on the whole screen, from 5 kHz to 250 MHz ([docs/SDR.md](docs/SDR.md), [step by step](docs/guides/sdr.md#sdr-step-by-step)). FM radio, narrow FM, AM, USB, LSB and CW; eleven bands with their parts; a search for stations;
   spectrum with waterfall, the channel and the sound of the last piece; squelch, de-emphasis, input CH1 or CH2; WAV files on the USB stick. The sound comes in pieces of up to 0.8 s every 2 to 3 s, because reading them takes that long ([why](docs/SDR.md#why-there-are-gaps)).
 * **RDS**: the station's name, its radio text, the kind of programme, traffic signs and the clock of FM stations.
 * **The web page's tab SDR**: plays the pieces, fills the gaps if you like, tunes with a click into the spectrum, saves what was heard. `GET` and `POST /api/sdr`, `GET /api/sdr/audio` ([docs/WEB_API.md](docs/WEB_API.md#sdr-apisdr)).
 * `dsomod sdr` on the console: `on`, `off`, `status`, `set`, `do`.
-* **Utility → Apps → Camera**: a USB microscope camera on the front port, live on the scope's screen ([docs/CAMERA.md](docs/CAMERA.md), [step by step](README.md#camera-step-by-step)). Freeze, zoom 2x and 4x, turn, brightness, contrast, color, flicker; pictures saved to the USB stick or
+* **Utility → Apps → Camera**: a USB microscope camera on the front port, live on the scope's screen ([docs/CAMERA.md](docs/CAMERA.md), [step by step](docs/guides/camera.md#camera-step-by-step)). Freeze, zoom 2x and 4x, turn, brightness, contrast, color, flicker; pictures saved to the USB stick or
   in the scope (40), also with the button on the camera; the web page's tab **Camera** and `/api/cam`; `dsomod cam` on the console. It needs the network kernel, whose set of modules now has the camera's drivers, and a camera with Motion-JPEG.
   **Tested in the emulator** with the recorded pictures of a real camera, and with that camera on a real DSO2D15: 9 sharp pictures a second, and one saved. Brightness, contrast and color are computed in the scope, for every camera. The driver asks the camera for fewer packets, as few as it puts up with ([how](docs/CAMERA.md#fewer-packets)); without that it was 5 to 7.5 a second. It takes the place of the WiFi adapter. The scope's USB controller has too little room for such a camera's packets; a small module joins two of its buffers while the screen is open ([how](docs/CAMERA.md#room-for-the-packets)).
 * The emulator's USB controller has three endpoints, as the real chip turned out to have (Linux believes five).
@@ -42,6 +42,11 @@
   44 % of the time heard instead of 32 % with Long, 51 % instead of 41 % with Smooth, at the same level and signal-to-noise. The receiver measures the pilot in one block of four and the envelope in every 16th pair, which costs less and tells the same.
 * **Sample rates between the scope's own** for the receiver: the FPGA takes any whole divider of 250 MHz, so there is a rate for nearly every station where no other one falls onto it ([docs/SDR.md](docs/SDR.md#which-rate)).
 
+### Documentation
+
+* The [README](README.md) is written anew: shorter, with photos and short instructions for each instrument. Its long parts are pages of their own now: the [guides](docs/README.md#guides), [all features](docs/FEATURES.md), [what was new in each version](docs/WHATS_NEW.md), [gallery](docs/GALLERY.md), [building](docs/BUILDING.md) and others.
+* The mouse pointer of 0.14.0 has been used on a real DSO2D15.
+
 ### Fixed
 
 * The receiver's choice of the sample rate for narrow channels left out one of the two bins of the spectrum around the station, so its own strength was taken too low. It is also counted in integers now: with thousands of places at a low rate it took seconds.
@@ -71,7 +76,7 @@
   back. RUN/STOP ends a running capture and keeps it ([docs/LOGIC_ANALYZER.md](docs/LOGIC_ANALYZER.md#the-screen)).
 * **A mouse pointer on the scope's screen** (USB mouse on the front port): clicks, wheel and drags work in the logic analyzer, the meters, the spectrum, the dsomod menu and the Terminal, and on phoenix's own
   screen in the side menu, its lists and the boxes at the top and the bottom. The right button is Menu. `MOUSE_POINTER=0` gives the old behaviour back ([docs/USB_INPUT.md](docs/USB_INPUT.md#mouse),
-  [step by step](README.md#the-mouse-step-by-step)).
+  [step by step](docs/guides/mouse.md#the-mouse-step-by-step)).
 * `dsomod meter sweep`, `dsomod meter part`, `dsomod meter do save|again|zoom-in|zoom-out` on the console.
 
 ### Changed
@@ -221,7 +226,7 @@
 
 * **Kingst LA1010: no PC tools needed.** Copy Kingst's download *KingstVIS for Linux* to a USB stick, open Decode →
   Logic Analyzer with it in, and dsomod takes the LA1010's files out of it, showing how far it is; then swap the stick
-  for the analyzer. sigrok's script still works ([step by step](README.md#kingst-la1010-step-by-step)). An
+  for the analyzer. sigrok's script still works ([step by step](docs/guides/kingst-la1010.md#kingst-la1010-step-by-step)). An
   LA1010 without its files says at once what it needs, not only after RUN. `kvis.c` reads `.tar.gz`, the program in
   it, and Qt's resource tables in that; nothing of Kingst's is executed or included.
 
@@ -994,7 +999,7 @@ not allow (live SDR or TV, the scope as a USB sound card) and why.
   applying, then 10 minutes; a trial start that fails the test, crashes or is switched
   off sooner turns overclocking off and the menu shows why. The overclock now waits for
   the boot counter's confirmation of the start. `dsomod oc profile`, `dsomod oc test`.
-  Not tested on a scope. See [the README](README.md#overclocking-safe-limits).
+  Not tested on a scope. See [the safe limits](docs/OVERCLOCKING.md#overclocking-safe-limits).
 * [docs/FPGA_INTERFACE.md](docs/FPGA_INTERFACE.md): the measurement FPGA as phoenix uses it,
   from phoenix's and the drivers' code (nothing measured): bitstream loading, front panel,
   board ID, versions, the register port and register map (acquisition, trigger, front

@@ -8,8 +8,9 @@ phoenix reads only the front panel's input device. `dsomod usbkeys` (60-dsomod, 
 at boot) takes every other keyboard and mouse for itself (`EVIOCGRAB`) and writes the
 matching panel key into the panel's device, the same way the web page does.
 
-Tested in the suniv emulator with QEMU's `usb-kbd`, `usb-mouse` and `usb-tablet`. Not tested
-on a real scope yet. The mouse in short steps: [README](../README.md#the-mouse-step-by-step).
+Tested in the suniv emulator with QEMU's `usb-kbd`, `usb-mouse` and `usb-tablet`. On a real
+scope (DSO2D15) a wireless mouse was used on the spectrum analyzer, and its pointer works there; the
+rest has not been reported yet. The mouse in short steps: [guide](guides/mouse.md#the-mouse-step-by-step).
 
 ## Keys
 

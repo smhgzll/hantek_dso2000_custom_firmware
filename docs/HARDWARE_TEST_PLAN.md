@@ -87,7 +87,7 @@ For some steps you also need:
   - the scope shows the progress and reboots by itself;
   - on the PC, `md5sum -c MD5SUMS` in the folder ends every line in `OK`;
   - `eeprom.bin`, `mtd0_boot.bin`, `mtd2_dtb.bin` and `mtd3_kernel.bin` are there
-    ([README: Backups](../README.md#backups)).
+    ([Backups](guides/backup-and-recovery.md#backups)).
 - **Also note:** the kernel build (the `#` number) in the backup's `info/` folder.
   [kernel.md](kernel.md) explains what #127, #146 and #156 mean for the flash chip.
 
@@ -313,7 +313,7 @@ See [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md).
 - **Do:** see [USB_INPUT.md](USB_INPUT.md). Plug a keyboard and a mouse into the front
   port. Then try dsomod menu → Tools → Back USB port: USBTMC only, then back to the
   serial console. From 0.14.0: move the mouse over the normal screen, each menu and
-  dsomod's screens, click and turn its wheel as in the [README](../README.md#the-mouse-step-by-step),
+  dsomod's screens, click and turn its wheel as in the [guide](guides/mouse.md#the-mouse-step-by-step),
   with the logic analyzer on the same hub too. From 0.11.0 also Ctrl+Alt+T ([TERMINAL.md](TERMINAL.md)): type `ls`, open
   `dsomod top`, leave with `q` and `exit`.
 - **Pass:**
@@ -511,8 +511,8 @@ Do this only on a scope that does not see a stick until you press Update.
 
 ### 3.5 Overclocking
 
-Do this last. Read the README's
-[safe limits](../README.md#overclocking-safe-limits) first.
+Do this last. Read the
+[safe limits](OVERCLOCKING.md#overclocking-safe-limits) first.
 
 - **Do:**
   - Raise the CPU one step at a time, up to 648 MHz at most. Leave the RAM at stock.

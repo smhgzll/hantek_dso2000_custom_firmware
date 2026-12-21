@@ -49,7 +49,7 @@ The LA1010 has no firmware of its own in memory. At every plug-in it needs two f
 firmware for its USB chip and the configuration of its FPGA. They are Kingst's property, so dsomod cannot
 include them. They are inside Kingst's own program, and since 0.12.4 the scope takes them out of it; nothing has
 to be unpacked, installed or run on a PC. The README has this with every button and message:
-[Kingst LA1010, step by step](../README.md#kingst-la1010-step-by-step). In short:
+[Kingst LA1010, step by step](guides/kingst-la1010.md#kingst-la1010-step-by-step). In short:
 
 1. On any computer, download **KingstVIS for Linux** from [Kingst](http://www.qdkingst.com/download). It has to be
    the Linux one, also if your computer runs Windows.

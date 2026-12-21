@@ -13,7 +13,40 @@ Test columns:
 * **Real scope**: confirmed on a real scope, which so far means one DSO2D15. "not yet"
   means nobody has reported it. An emulator test does not count as a hardware test.
 
-Last updated on 2026-12-17, for 0.12.1.
+The tables below were last gone through on 2026-12-17, for 0.12.1; the next section goes up to 0.15.0.
+
+## Which version ran where
+
+- **Real hardware:** one DSO2D15 (2024 production, GD5F1GQ5 NAND). With version 0.1.0:
+  the main package, the network kernel, WiFi and the web UI. With **0.11.0**, since
+  2026-12-13: it installs and runs, and WiFi, the web page, its Terminal, a display theme
+  and the spectrum analyzer's spectrum were seen working. How exact the analyzer is
+  there has not been checked. **0.12.0** runs there too: its first hour, on 2026-12-17, with a 50 MHz signal, brought up
+  the faults that **0.12.1** fixes. 0.12.1 was made on that scope on 2026-12-17 and 18, with 10 to 300 MHz from an
+  Si5351 generator and the scope's own generator: each fix was installed there and measured
+  ([What is new in 0.12.1](WHATS_NEW.md#what-is-new-in-0121)). **0.12.5** and **0.12.6** were put on it on 2026-12-19, also over the network: they start,
+  the menus of CH1 and CH2 work, and Auto keeps the smoothing. **0.13.0** followed the same day, over the network too: both
+  meters open and close with every setting as before, the channels were calibrated, and a capacitor and a coil were measured
+  ([What is new in 0.13.0](WHATS_NEW.md#what-is-new-in-0130-lcr-meter-and-voltmeter)). **0.14.0** was put on it on 2026-12-20: all
+  settings stayed, the spectrum was tried with a 100 MHz signal, and the meters open and close. The other changes since 0.12.2, and everything
+  else, have run in the emulator only. If you try it on a scope, begin with the
+  [short first run](HARDWARE_TEST_PLAN.md#the-short-first-run), and turn V/div through all its steps: 0.12.0
+  talks to the front end with shorter pauses
+  ([what to look at](HARDWARE_TEST_PLAN.md#113-the-quicker-drawing-smoothing-and-the-500-mhz-range-from-0120)).
+- **WiFi adapter:** only the TP-Link TL-WN722N v1 has been tested.
+- **Emulator:** every package was also run in a QEMU model of the scope, on real flash
+  dumps.
+- **Other models** use the same firmware and should work, but nobody has confirmed them
+  yet.
+- **0.15.0:** its parts were put on the real scope one by one over the network on 2026-12-20 and 21: the receiver with FM radio, the faster screen, a USB microscope. The package was installed over 0.14.0 in the emulator on 2026-12-21: the installed files are the tested ones, and all settings stayed. A wireless mouse was used on the real scope's spectrum analyzer: the pointer works there; its other uses have been tried in the emulator only.
+
+**Updates tried.**
+
+- **Tested in the emulator:** 0.14.0 to 0.15.0, 0.13.0 to 0.14.0, 0.12.6 to 0.13.0, 0.12.5 to 0.12.6, 0.12.4 to 0.12.5, 0.12.3 to 0.12.4, 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
+  0.11.0, uninstall, and 0.11.0 on the stock firmware with the network kernel. The last three ran
+  on a copy of a real DSO2D15's flash, and its calibration files stayed the same to the byte. Not
+  tested yet: straight from 0.1.0. On a real scope 0.11.0 was installed once, on a DSO2D15, and 0.12.0
+  later; 0.12.1's files went onto that scope one by one over the network, not as a package.
 
 ## Done
 
@@ -65,7 +98,7 @@ Last updated on 2026-12-17, for 0.12.1.
 | RTC module (DS3231, DS1307): read at start, set with the clock | automatic; `RTC=0` in `clock.conf` | yes, a DS1307 (`RTC=1`); a DS3231 only as a made-up chip on the PC (`make test-clock`) | not yet | 60-dsomod |
 | mDNS: `<hostname>.local`, web/SSH/SCPI announced | automatic with the network; `MDNS=0` | yes (unicast queries from the host) | not yet | 70-network |
 | USB keyboard and mouse work the front panel | front USB port; `USB_KEYS=0`, `usbkeys.conf` | yes (QEMU usb-kbd, usb-mouse) | not yet | 60-dsomod |
-| Mouse pointer on the LCD: clicks, wheel and drags on phoenix's menus, lists and boxes, the logic analyzer, the meters, the spectrum, the dsomod menu and the Terminal (0.14.0, [USB_INPUT.md](USB_INPUT.md#mouse)) | front USB port; `MOUSE_POINTER=0` turns it off | yes (QEMU usb-mouse, usb-tablet) | not yet | 60-dsomod |
+| Mouse pointer on the LCD: clicks, wheel and drags on phoenix's menus, lists and boxes, the logic analyzer, the meters, the spectrum, the dsomod menu and the Terminal (0.14.0, [USB_INPUT.md](USB_INPUT.md#mouse)) | front USB port; `MOUSE_POINTER=0` turns it off | yes (QEMU usb-mouse, usb-tablet) | the pointer, on the spectrum analyzer (DSO2D15) | 60-dsomod |
 | Network over the back USB port (`USB_NET=ecm`/`rndis`) | dsomod menu → Tools → Back USB port; `dsomod_wifi.txt`; `dsomod usbport` (turns the USB console off) | the scope's side only (the emulator's USB controller cannot be a device; no PC) | not yet | 70-network |
 | WiFi drivers `rtl8xxxu`, `mt7601u` (+ firmware) | plug in | the modules load; no dongle | not yet | 70-network |
 | Firewall kernel: netfilter + `r8188eu` (RTL8188EU(S)), its own module set ([kernel.md](kernel.md#the-firewall-kernel)) | `dso3kb_dsomod_kernel_fw.upk` (manual) | yes (install, boot, modules, back to the network kernel); `r8188eu` not loaded | not yet | kernel package + 70-network |

@@ -8,8 +8,33 @@ These notes explain how dsomod is built, for anyone who wants to change it, chec
 reuse parts of it. The user guide (warnings, installation, backups) is the
 [README](../README.md) in the repository root. Read its warnings first.
 
+## Guides
+
+Step by step, for using the scope:
+
+| Guide | What it covers |
+|---|---|
+| [guides/sdr.md](guides/sdr.md) | The radio receiver: the wire, the first station, the sound on the web page, without gaps, messages |
+| [guides/camera.md](guides/camera.md) | A USB microscope on the scope's screen |
+| [guides/spectrum.md](guides/spectrum.md) | Spectrum analyzer: zoom and harmonics |
+| [guides/lcr-meter.md](guides/lcr-meter.md) | LCR meter and voltmeter: the circuit, calibrating once, measuring |
+| [guides/impedance-and-part-tester.md](guides/impedance-and-part-tester.md) | Impedance graph; naming parts and the pins of transistors |
+| [guides/kingst-la1010.md](guides/kingst-la1010.md) | Setting up a Kingst LA1010 logic analyzer |
+| [guides/logic-analyzer-long-capture.md](guides/logic-analyzer-long-capture.md) | Long captures on the logic analyzer |
+| [guides/mouse.md](guides/mouse.md) | The mouse: what can be clicked on each screen |
+| [guides/backup-and-recovery.md](guides/backup-and-recovery.md) | Backups, uninstalling, ways back |
+
+## Documents
+
 | Document | What it covers |
 |---|---|
+| [FEATURES.md](FEATURES.md) | All features and where they are in the menus; the dsomod menu; the network |
+| [WHATS_NEW.md](WHATS_NEW.md) | What each version brought, with examples |
+| [GALLERY.md](GALLERY.md) | Photos of the real scope and pictures of every screen |
+| [FIXES.md](FIXES.md) | Problems of Hantek's software that dsomod repairs |
+| [HARDWARE.md](HARDWARE.md) | What is inside the scope: the chips, and how sure we are |
+| [OVERCLOCKING.md](OVERCLOCKING.md) | Safe limits, profiles, trial starts, the safety net |
+| [BUILDING.md](BUILDING.md) | Building the packages from source, the checks, where things are in the repository |
 | [upk-format.md](upk-format.md) | The `.upk` update file: its layers, how the scope installs it, how to unpack and build one by hand |
 | [mods-and-packages.md](mods-and-packages.md) | How the dsomod packages are put together, the install and uninstall order, how to write a mod |
 | [kernel.md](kernel.md) | Why the kernel had to change; how the network kernel is configured, patched and built; how it is written to the scope and put back |
@@ -82,8 +107,7 @@ build/generated/<NN-name>/ ─────────────────�
 
 `kernel/`, `mods/`, `build/` and `mkpkg.sh` (in `scripts/`) are under
 `workspace/custom_fw/`; `tools/` and `extracted/` are under `workspace/`. `make kernel`,
-`make` and `make kernel-upk` in `workspace/custom_fw/` run these steps (see "Building
-from source" in the README).
+`make` and `make kernel-upk` in `workspace/custom_fw/` run these steps ([BUILDING.md](BUILDING.md)).
 
 ## Working notes
 

@@ -65,7 +65,7 @@ with this machine. `JOBS=3` is the default number of parallel jobs.
 ## A flash image
 
 The emulator needs an image of a scope's 128 MiB flash. Make it from your own full
-backup ([README](../README.md#backups)): in the `<serial>_<date>_full` folder, run
+backup ([Backups](guides/backup-and-recovery.md#backups)): in the `<serial>_<date>_full` folder, run
 
 ```sh
 cat mtd0_boot.bin mtd1_cache.bin mtd2_dtb.bin mtd3_kernel.bin mtd4_rootfs.bin mtd5_data.bin \
