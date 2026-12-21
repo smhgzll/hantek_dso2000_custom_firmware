@@ -336,6 +336,71 @@ static void test_stations(void)
     check(n == 1 && fabs(st[0].f - 14.2001e6) < 300, "a voice in the upper side band: %d found, %.4f MHz", n, st[0].f / 1e6);
 }
 
+/* Gapless: a stream in pieces of all sizes is the same sound as all of it at
+ * once, the joints cannot be heard, and a stronger signal (pairs 2x smaller
+ * from the middle on) does not make it quieter */
+static void test_gapless(void)
+{
+    static const double T800[] = { 800 }, T1000[] = { 1000 };
+    static sdr_cont_t ct;
+    static int16_t all[200000];
+    const double fs = 250e6 / 160;
+    const int n = 2400000;
+    const struct { const char *name; int mode; air_t st; const double *f; } C[3] = {
+        { "AM 1008 kHz", SDR_AM, { SDR_AM, 1.008e6, 20 }, T800 },
+        { "NFM 145.5 MHz", SDR_NFM, { SDR_NFM, 145.5e6, 20 }, T1000 },
+        { "USB 7.1 MHz", SDR_USB, { SDR_USB, 7.1e6, 20 }, NULL } };
+    static const double TS[] = { 700, 1900 };
+    for (int c = 0; c < 3; c++) {
+        sdr_t p = { 0 };
+        sdr_res_t s;
+        double g = 0, a[2];
+        p.mode = C[c].mode; p.bw = SDR_BW[p.mode];
+        air(g_x, n, fs, &C[c].st, 1, 1, 0);
+        int16_t *iq;
+        int k = pairs(g_x, n, fs, C[c].st.f, p.bw, &iq, &p);
+        if (sdr_plan(&p)) { check(0, "%s, Gapless: no plan", C[c].name); free(iq); continue; }
+        p.cont = &ct;
+        memset(&ct, 0, sizeof ct);
+        int whole = sdr_run(&p, iq, k, g_pcm, g_tmp, 200000, &g, &s, NULL, NULL), o = 0, pieces = 0, at = 0, half = 0;
+        double q1 = C[c].f ? tone(g_pcm, whole, p.rate, C[c].f, 1, a) : tone(g_pcm, whole, p.rate, TS, 2, a);
+        memset(&ct, 0, sizeof ct);
+        g = 0;
+        while (at < k) {
+            int len = 700 + (pieces * 7919) % 4100;
+            if (len > k - at) len = k - at;
+            if (!half && at >= k / 2) {
+                half = o;
+                for (int i = 2 * at; i < 2 * k; i++) iq[i] = (int16_t)(iq[i] >> 1);
+                sdr_cont_scale(&p, 1, &g);
+            }
+            int got = sdr_run(&p, iq + 2 * at, len, g_pcm, g_tmp, 200000, &g, &s, NULL, NULL);
+            memcpy(all + o, g_pcm, (size_t)got * 2);
+            o += got; at += len; pieces++;
+        }
+        free(iq);
+        double q = C[c].f ? tone(all, o, p.rate, C[c].f, 1, a) : tone(all, o, p.rate, TS, 2, a);
+        double e1 = 0, e2 = 0;
+        for (int i = o / 8; i < half - o / 16; i++) e1 += (double)all[i] * all[i];
+        for (int i = half + o / 16; i < o - o / 8; i++) e2 += (double)all[i] * all[i];
+        double louder = 10 * log10((e2 / (o - o / 8 - half - o / 16)) / (e1 / (half - o / 16 - o / 8)));
+        check(o == whole && q > 25 && q > q1 - 1 && fabs(louder) < 1.5, "%s, Gapless: %d pieces, %d samples (%d at once), the tone %.1f dB over the rest (%.1f at once), %+.1f dB after the pairs got 2x smaller",
+              C[c].name, pieces, o, whole, q, q1, louder);
+    }
+    /* the rate: below 1.6 MSa/s, where the FM band does not fall onto an AM station */
+    const double df = 500e6 / 8192;
+    sdr_rec_t r;
+    for (int i = 0; i < 8192; i++) g_p[i] = 1e-5f;
+    g_p[lrint(1.008e6 / df)] = 1;                        /* (a bin is at k df) */
+    for (double f = 88.1e6; f < 108e6; f += 1.3e6) g_p[lrint(f / df)] = 3;
+    int rc = sdr_gapless(g_p, 8192, df, 1.008e6, 10e3, SDR_AM, 1.6e6, &r);
+    check(!rc && r.fs <= 1.6e6 && fabs(250e6 / r.div - r.fs) < 1 && r.fold > 20 && r.out >= 40e3 && fabs(r.out * r.m * r.d2 / r.fs - 1) < 1e-9 && !r.depth && !r.n,
+          "Gapless AM 1008 kHz: 250 MHz / %d = %.0f kSa/s, %.0f dB over what falls onto it, %.0f pairs a second (m %d, d2 %d)", r.div, r.fs / 1e3, r.fold, r.out, r.m, r.d2);
+    g_p[lrint(145.5e6 / df)] = 1;
+    rc = sdr_gapless(g_p, 8192, df, 145.5e6, 12.5e3, SDR_NFM, 1.6e6, &r);
+    check(!rc && r.fs <= 1.6e6 && r.fold > 20 && r.out >= 50e3, "Gapless NFM 145.5 MHz: %.0f kSa/s, %.0f dB, %.0f pairs a second", r.fs / 1e3, r.fold, r.out);
+}
+
 static int test(void)
 {
     double worst = 0;
@@ -347,7 +412,7 @@ static int test(void)
         if (fabs(d) > worst) worst = fabs(d);
     }
     check(worst < 1.6, "atan2: wrong by %.2f of 65536 at most", worst);
-    test_rds(); test_choose(); test_stations(); test_modes();
+    test_rds(); test_choose(); test_stations(); test_modes(); test_gapless();
     printf(g_bad ? "%d FAILED\n" : "all passed\n", g_bad);
     return g_bad != 0;
 }

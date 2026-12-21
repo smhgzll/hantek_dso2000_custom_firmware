@@ -34,6 +34,7 @@
  */
 #define _GNU_SOURCE
 #include <stdint.h>
+#include <pthread.h>
 #include <time.h>
 #include <sys/ioctl.h>
 #include <linux/spi/spidev.h>
@@ -73,6 +74,7 @@ void pspec_drop(void) HIDDEN;
 #define DEEP      0x800000u             /* and of the long one */
 #define GUARD     16                    /* samples at the end that are left alone */
 #define PIECE     PBULK_PIECE           /* bytes a transfer, as phoenix does */
+#define SPI_LOCK  0x9c05d8u             /* phoenix's pthread_mutex_t around its transfers */
 
 #define U8(a)  (*(const volatile uint8_t *)(uintptr_t)(a))
 #define I32(a) (*(const volatile int32_t *)(uintptr_t)(a))
@@ -112,6 +114,28 @@ static int wreg(int fd, const struct spi_ioc_transfer *like, uint8_t reg, uint16
     return r < 0 ? -1 : 0;
 }
 
+/* phoenix's port, a transfer of its own as a pattern, and the word it arms
+ * with: seen at its last arm. For the gapless stream (proll.c), which sets its
+ * rate while phoenix stays in roll mode and arms no more */
+static int g_fd = -1;
+static struct spi_ioc_transfer g_like;
+static uint16_t g_armw;
+
+/* the receiver's rate (250 MHz / div) into W 0x02, 0x03, then the arm word
+ * again: roll mode starts anew at that rate. 0 = done */
+HIDDEN int pdeep_rearm(uint32_t div);
+int pdeep_rearm(uint32_t div)
+{
+    if (!g_on || g_fd < 0 || div < 2) return -1;
+    pthread_mutex_t *lock = (pthread_mutex_t *)(uintptr_t)SPI_LOCK;
+    pthread_mutex_lock(lock);
+    int bad = wreg(g_fd, &g_like, 2, (uint16_t)div) || wreg(g_fd, &g_like, 3, (uint16_t)(div >> 16));
+    if (!bad) { g_div = div; g_div_known = 3; g_div_bad = 0; } else g_div_bad = 1;
+    if (!bad) bad = wreg(g_fd, &g_like, 0x7f, g_armw);
+    pthread_mutex_unlock(lock);
+    return bad ? -1 : 0;
+}
+
 /* from nograb.c's ioctl, before a transfer (phoenix's SPI lock held, the chip
  * select low) */
 HIDDEN void pdeep_before(int fd, const void *xfer);
@@ -128,9 +152,10 @@ void pdeep_before(int fd, const void *xfer)
         return;
     }
     if (tx[1] != 0x7f) return;
+    g_fd = fd; g_like = *x; g_like.tx_buf = g_like.rx_buf = 0; g_armw = (uint16_t)(tx[2] << 8 | tx[3]);
     uint32_t own = div_phoenix(), want = own;
     spec_shm_t *s = pspec_hold();
-    if (s && s->full == 2 && own >= 2 && s->dreq.div >= 2 && s->dreq.div <= 1000) want = (uint32_t)s->dreq.div;
+    if (s && s->full == 2 && own >= 2 && s->dreq.div >= 2 && s->dreq.div <= 25000) want = (uint32_t)s->dreq.div;
     pspec_drop();
     uint32_t has = g_div_known == 3 ? g_div : own;       /* (nothing seen yet: phoenix wrote it before this was there) */
     if (want != has || g_div_bad) {
@@ -254,7 +279,7 @@ static void record(spec_shm_t *s)
     struct arm a = g_arm[g_armed & 1];
     spec_dreq_t q = s->dreq;
     __sync_synchronize();
-    if (!q.seq || (q.seq & 1) || s->dreq.seq != q.seq || s->deep_w != s->deep_r) return;
+    if (!q.seq || (q.seq & 1) || s->dreq.seq != q.seq || s->deep_w != s->deep_r || q.roll) return;     /* (roll: proll.c streams) */
     if (!a.ok || a.no != pla_arms() || (a.no == last_arm && q.seq == last_req) || I32(SPECIAL)) return;
     int chans = q.chans & a.chans;
     if (!chans) return;

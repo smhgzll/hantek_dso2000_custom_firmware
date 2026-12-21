@@ -2129,7 +2129,7 @@ static void api_spec_trace(client_t *c)
 /* ------------------------------------------------------------- receiver
  * GET  /api/sdr          JSON: what it hears (sdr_json); ?listen=1: the page
  *                        plays the sound (the scope's screen shows WEB)
- * GET  /api/sdr/audio?n=N   piece N of the sound, a WAV file (the last four are kept)
+ * GET  /api/sdr/audio?n=N   piece N of the sound, a WAV file (the last eight are kept)
  * POST /api/sdr          name=NAME&value=VALUE as in "dsomod sdr set", "do",
  *                        or name=open&value=1|0 */
 static void api_sdr_get(client_t *c, const char *query)
@@ -2149,7 +2149,7 @@ static void api_sdr_audio(client_t *c, const char *query)
     const char *q = query ? strstr(query, "n=") : NULL;
     char path[48];
     struct stat st;
-    snprintf(path, sizeof path, "/tmp/dsomod-sdr-%lu.wav", q ? strtoul(q + 2, NULL, 10) % 4 : 0);
+    snprintf(path, sizeof path, "/tmp/dsomod-sdr-%lu.wav", q ? strtoul(q + 2, NULL, 10) % 8 : 0);
     int fd = q && sdr_busy() ? open(path, O_RDONLY | O_CLOEXEC) : -1;
     if (fd < 0 || fstat(fd, &st) || st.st_size < 44 || st.st_size > 1 << 20) {
         if (fd >= 0) close(fd);

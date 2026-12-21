@@ -580,6 +580,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    <div id="dset"></div>
    <div class="wfoot"><p class="note">The antenna (a wire of a metre or two will do) goes to CH1 or CH2. The scope takes one piece of the signal, reads it, and makes the sound:
      a piece is a fraction of a second long and the next one comes some seconds later, so this is for finding and identifying stations, not for listening to music.
+     Pieces: Gapless plays without breaks (AM, USB, LSB, CW and NFM; not WFM).
      It hears up to 250 MHz, with full sensitivity up to the scope's bandwidth. Digital radio (DAB) cannot be received.</p></div>
   </aside>
  </div>
@@ -5026,7 +5027,7 @@ window.addEventListener("resize", () => { if ($("#la").classList.contains("act")
 /* ------------------------------------------------------------------ SDR
  * The receiver on the scope (sdr_job.c) over /api/sdr: what it hears, its
  * settings, and its sound, a WAV file a piece (/api/sdr/audio?n=N). */
-const D = { j: null, ctx: null, gain: null, on: false, got: 0, node: null, end: 0, parts: [], rate: 0, busy: 0, sig: "", t: 0 };
+const D = { j: null, ctx: null, gain: null, on: false, got: 0, node: null, end: 0, crate: 0, lead: 1.5, chain: Promise.resolve(), parts: [], rate: 0, busy: 0, sig: "", t: 0 };
 const DMODE = [["wfm", "WFM (FM radio)"], ["nfm", "NFM"], ["am", "AM"], ["usb", "USB"], ["lsb", "LSB"], ["cw", "CW"]];
 const DBW = { wfm: [120e3, 150e3, 180e3, 200e3, 250e3], nfm: [8e3, 12.5e3, 16e3, 25e3, 40e3], am: [4e3, 6e3, 8e3, 10e3, 16e3], usb: [1.8e3, 2.4e3, 2.8e3, 3.5e3, 5e3], lsb: [1.8e3, 2.4e3, 2.8e3, 3.5e3, 5e3], cw: [100, 200, 500, 1e3, 2e3] };
 const DSTEP = [10, 100, 500, 1e3, 5e3, 8333.33, 9e3, 10e3, 12.5e3, 25e3, 50e3, 100e3, 1e6], DSPAN = [50e3, 100e3, 200e3, 500e3, 1e6, 2e6, 5e6, 10e6, 20e6, 50e6, 100e6, 200e6];
@@ -5048,7 +5049,7 @@ function dBuild(j) {                                    /* the settings */
     sel("band", "Band", j.bands.map(x => [x.name, x.name]), b.name) + (b.parts.length ? sel("part", "Part", (j.seg < 0 ? [["", "—"]] : []).concat(b.parts.map(x => [x, x])), j.seg < 0 ? "" : b.parts[j.seg]) : "") +
     sel("mode", "Mode", DMODE, j.mode) + sel("bw", "Bandwidth", hz(DBW[j.mode]), near(DBW[j.mode], j.bw)) + sel("step", "Step", hz(DSTEP), near(DSTEP, j.step)) + sel("span", "Span", hz(DSPAN), near(DSPAN, j.span)) + "</div>" +
     '<div class="card2"><h4>Sound</h4>' + sel("listen", "Listen", [["on", "On"], ["off", "Off: only the spectrum"]], j.listen ? "on" : "off") +
-    sel("pieces", "Pieces", [["auto", "Auto"], ["long", "Long, less clean"], ["clean", "Clean, shorter"], ["smooth", "Smooth: less clean, no RDS"]], ["auto", "long", "clean", "smooth"][j.sound]) +
+    sel("pieces", "Pieces", [["auto", "Auto"], ["long", "Long, less clean"], ["clean", "Clean, shorter"], ["smooth", "Smooth: less clean, no RDS"], ["gapless", "Gapless, not WFM"]], ["auto", "long", "clean", "smooth", "gapless"][j.sound]) +
     sel("squelch", "Squelch", [["off", "Off"], ["3 dB", "3 dB"], ["6 dB", "6 dB"], ["10 dB", "10 dB"], ["15 dB", "15 dB"]], j.squelch ? j.squelch + " dB" : "off") +
     (j.mode === "wfm" ? sel("deemph", "De-emphasis", [["50", "50 µs (Europe)"], ["75", "75 µs (America)"], ["off", "Off"]], ["off", "50", "75"][j.deemph]) : "") +
     sel("save", "Save on the scope's stick", [["off", "Off"], ["on", "On"]], j.rec ? "on" : "off") + '</div><div class="card2"><h4>Input</h4>' + sel("input", "Antenna at", [["ch1", "CH1"], ["ch2", "CH2"]], "ch" + j.input) + "</div>";
@@ -5094,12 +5095,39 @@ function dShow() {
     $$("#dst [data-f]").forEach(b => b.addEventListener("click", () => dSet("freq", b.dataset.f + "Hz")));
   }
   $("#dbar").style.width = j.phase === "read" && j.of ? Math.min(100, 100 * j.at / j.of) + "%" : 0;
-  if (!D.err) dInfo(j.phase === "read" ? (j.piece ? "Piece " + j.piece + (j.secs ? ": " + j.secs.toFixed(2) + " s of sound" : "") + ". " : "") + (j.quiet ? "Squelch: too weak to open. " : "") + "Reading the next one: " + Math.round(100 * j.at / j.of) + " %" : j.message);
+  $("#dfill").disabled = !!j.gapless;
+  if (!D.err && j.gapless && j.phase === "read") dInfo("Gapless: " + (!j.piece ? "waiting for the first sound" : j.quiet ? "squelch, too weak to open" : "the sound goes on without a break" + (j.gaps ? ", " + j.gaps + (j.gaps === 1 ? " gap" : " gaps") + " so far" : "")) + ".");
+  else if (!D.err) dInfo(j.phase === "read" ? (j.piece ? "Piece " + j.piece + (j.secs ? ": " + j.secs.toFixed(2) + " s of sound" : "") + ". " : "") + (j.quiet ? "Squelch: too weak to open. " : "") + "Reading the next one: " + Math.round(100 * j.at / j.of) + " %" : j.message);
   dDraw();
+}
+function dOpen(rate) {                                  /* the way to the loudspeaker; rate: at that many samples a second, 0: the PC's own */
+  if (D.ctx) D.ctx.close();
+  const A = window.AudioContext || window.webkitAudioContext;
+  try { D.ctx = rate ? new A({ sampleRate: rate }) : new A(); } catch (e) { D.ctx = new A(); }
+  D.gain = D.ctx.createGain(); D.gain.gain.value = (+$("#dvol").value / 100) ** 2; D.gain.connect(D.ctx.destination); D.ctx.resume();
+  D.crate = rate; D.node = null; D.end = 0;
+}
+/* Gapless: piece n goes on where the last one ended, to the sample; the first one waits a moment, so that a late one is still in time */
+async function dJoin(n) {
+  const r = await fetch("/api/sdr/audio?n=" + n, { cache: "no-store" });
+  if (!r.ok || !D.on) return;
+  const w = await r.arrayBuffer(), rate = new DataView(w).getUint32(24, true), x = new Int16Array(w, 44);
+  if (!D.on || !x.length) return;
+  if (D.crate !== rate) dOpen(rate);
+  const b = D.ctx.createBuffer(1, x.length, rate), y = b.getChannelData(0), now = D.ctx.currentTime, s = D.ctx.createBufferSource();
+  for (let i = 0; i < x.length; i++) y[i] = x[i] / 32768;
+  D.parts.push([y.slice(), rate]); while (D.parts.length > 900) D.parts.shift();
+  if (D.end < now + .02) {
+    if (D.end && !D.pause) D.lead = Math.min(3, D.lead + .4);   /* it ran dry: more of it from now on */
+    D.pause = 0;
+    D.end = Math.ceil((now + D.lead) * rate) / rate;
+  }
+  s.buffer = b; s.connect(D.gain); s.start(D.end); D.node = s; D.end += x.length / rate;
 }
 async function dPlay(n) {                               /* one piece, after what plays */
   const r = await fetch("/api/sdr/audio?n=" + n, { cache: "no-store" });
   if (!r.ok || !D.on) return;
+  if (D.crate) dOpen(0);
   const b = await D.ctx.decodeAudioData(await r.arrayBuffer());
   if (!D.on) return;
   D.parts.push([b.getChannelData(0).slice(), b.sampleRate]); while (D.parts.length > 900) D.parts.shift();
@@ -5119,19 +5147,24 @@ async function dTick() {
       if (!authGone(r) && r.ok) {
         D.j = await r.json();
         if (D.on && !D.j.open) dStop();
-        if (D.on && D.j.piece > D.got) { const n = D.j.piece; D.got = n; dPlay(n).catch(e => dInfo(e.message, true)); }
+        if (D.j.quiet || D.j.phase !== "read") D.pause = 1;     /* (silence on purpose: the squelch, another station) */
+        if (D.on && D.j.piece > D.got) {                 /* Gapless: every one of them; the scope keeps the last eight */
+          const n = D.j.piece;
+          for (let k = D.j.gapless ? Math.max(D.got + 1, n - 6) : n; k <= n; k++) { const f = D.j.gapless ? dJoin : dPlay; D.chain = D.chain.then(() => D.on && f(k)).catch(e => dInfo(e.message, true)); }
+          D.got = n;
+        }
         if (D.j.piece < D.got) D.got = 0;
         if (there) dShow();
       }
     } catch (e) { /* the scope is away for a moment */ }
   }
-  D.t = setTimeout(dTick, 600);
+  D.t = setTimeout(dTick, D.on && D.j && D.j.gapless ? 400 : 600);
 }
 $("#dopen").addEventListener("click", async () => { const o = !!(D.j && D.j.open); D.err = ""; dInfo(o ? "Closing…" : "Opening…"); if (o) dStop(); await dSet("open", o ? 0 : 1); });
 $("#dplay").addEventListener("click", () => {
   if (D.on) { dStop(); return; }
-  D.ctx = new (window.AudioContext || window.webkitAudioContext)(); D.gain = D.ctx.createGain(); D.gain.gain.value = (+$("#dvol").value / 100) ** 2; D.gain.connect(D.ctx.destination); D.ctx.resume();
-  D.on = true; D.end = 0; D.got = Math.max(0, (D.j && D.j.piece || 1) - 1); D.parts = []; if (D.j && !D.j.listen) dSet("listen", "on"); dShow(); dTick();
+  dOpen(0); D.lead = 1.5; D.chain = Promise.resolve();
+  D.on = true; D.got = Math.max(0, (D.j && D.j.piece || 1) - 1); D.parts = []; if (D.j && !D.j.listen) dSet("listen", "on"); dShow(); dTick();
 });
 $("#dvol").addEventListener("input", () => { if (D.gain) D.gain.gain.value = (+$("#dvol").value / 100) ** 2; store.set("sdrvol", $("#dvol").value); });
 $("#dvol").value = store.get("sdrvol", 70);

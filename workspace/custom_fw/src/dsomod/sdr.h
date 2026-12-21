@@ -22,6 +22,19 @@ extern const double SDR_BW[SDR_MODES];      /* the bandwidth a mode usually has,
 #define SDR_BLOCK 2048                      /* pairs at a time */
 #define SDR_CWTONE 700                      /* CW: a carrier at the tuned frequency sounds as this, Hz */
 
+/* Gapless: the pieces follow each other without a gap, and what one call of
+ * sdr_run() leaves (the filters' last pairs, the phases, the sound's middle)
+ * the next one goes on with. on = 0: the first piece of a stream */
+typedef struct {
+    int on;
+    uint32_t ph, ps;                        /* the mixer's and the side band's phase */
+    int have, skip, nx, skx;                /* in bz, bx: what is kept, where the next output starts */
+    int32_t li, lq;                         /* FM: the last pair */
+    int64_t y, dc;                          /* de-emphasis; the sound's middle, << 16 */
+    int32_t bz[SDR_BLOCK + SDR_MAXT1];
+    int16_t bx[SDR_BLOCK + SDR_MAXT2] __attribute__((aligned(4)));
+} sdr_cont_t;
+
 typedef struct {
     int mode;
     double fs;                              /* pairs a second */
@@ -35,6 +48,7 @@ typedef struct {
     double r1, rate;                        /* after the filter; of the sound */
     double shift;                           /* USB, LSB: the side band's middle, Hz */
     void (*tick)(void);                     /* called every SDR_BLOCK pairs (the job's keys), or NULL */
+    sdr_cont_t *cont;                       /* NULL: each call is a piece of its own; else Gapless */
 } sdr_t;
 
 typedef struct {
@@ -58,9 +72,14 @@ int sdr_plan(sdr_t *p);
 
 /* n pairs to sound; at most max samples. gain (in and out): the sound's
  * volume from piece to piece, 0 at the start. tmp: room for the sound before
- * the gain, max values */
+ * the gain, max values. With p->cont the sound goes on from the last call:
+ * no fade, the middle is followed (20 Hz) instead of taken out a piece at a
+ * time, and the gain moves to its new value along the piece */
 int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp, int max, double *gain, sdr_res_t *r,
             sdr_mpx_t mpx, void *arg);
+/* Gapless: the pairs come 2^dj times smaller from now on (a stronger signal);
+ * what the stream keeps and the gain go with them, so the sound stays as loud */
+void sdr_cont_scale(const sdr_t *p, int dj, double *gain);
 
 /* Which rate: the scope has no filter in front of its converter, so at a low
  * rate (a long piece) everything at k fs +- f falls onto the station. p: power
@@ -76,7 +95,7 @@ double sdr_fold(const float *p, int nbins, double df, double fc, double bw, doub
  * falls onto the station. anydiv: the FPGA can be told any whole divider of
  * 250 MHz (spec_shm.h, dreq.div), so there is a rate for nearly every station
  * where nothing strong falls onto it */
-enum { SDR_AUTO, SDR_LONG, SDR_CLEAN, SDR_SMOOTH, SDR_HOWS };   /* SMOOTH: the most sound for the time, much less clean */
+enum { SDR_AUTO, SDR_LONG, SDR_CLEAN, SDR_SMOOTH, SDR_GAPLESS, SDR_HOWS };     /* SMOOTH: the most sound for the time, much less clean; GAPLESS: sdr_gapless() */
 typedef struct {
     int depth;                              /* points */
     double tdiv, fs;                        /* s/div, samples a second */
@@ -89,6 +108,11 @@ typedef struct {
 /* what the scope really took for a setting, when it is another rate than that expected: sdr_choose() goes by it from then on */
 void sdr_rate_is(int depth, double tdiv, double fs);
 int sdr_choose(const float *p, int nbins, double df, double fc, double bw, int mode, int how, double per, int anydiv, sdr_rec_t *r);
+/* Gapless: no record, a stream (proll.c reads the FPGA's ring in roll mode as
+ * it is written) at 250 MHz / r->div, at most fsmax: the divider where the
+ * least falls onto the station, and ddc.h's factors for it. r->depth, tdiv,
+ * n, t are 0. -1: none */
+int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, sdr_rec_t *r);
 /* the record that shows lo..hi for t seconds at a rate under twice that (a
  * long record has 250 MSa/s at most): the range folds down, between two
  * multiples of fs / 2, where the least falls onto it. p, nbins, df: as for

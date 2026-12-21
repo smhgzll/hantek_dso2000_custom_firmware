@@ -6,11 +6,14 @@ The sound plays on the scope's [web page](#hearing-it-the-web-page), because the
 **The sound comes in pieces.** The scope takes up to 0.8 s of the signal, reads it out of the FPGA's memory, which takes several times as long, and makes the sound. So this is for finding out what is
 there, who is on it and what is being said at the moment; it is not for listening to a song. [Why](#why-there-are-gaps).
 
+**Without gaps: Pieces → Gapless**, for AM, USB, LSB, CW and narrow FM. FM radio (WFM) stays in pieces. [How to turn it on](#gapless-step-by-step).
+
 Status (version 0.15.0):
 
 * All modes, RDS, the web page and the keys have run **in the emulator**, with made-up stations at the input, and the arithmetic [on a PC](#how-it-was-tested).
 * The arithmetic has also worked on **recordings of a real DSO2D15** with a wire at CH1: five FM stations gave clear speech and music, two of them a station name or parts of it. The recordings were turned into sound on a PC,
   before the app existed.
+* **Gapless** has run in the emulator only (2026-12-21). On a real DSO2D15 its way of reading was tried at 1.5 MSa/s, before it was part of the app.
 * **It runs on a real DSO2D15** (2026-12-20, about a metre of wire in CH1, over WiFi): FM radio with the stations' names by RDS, and the sound on the web page. [What was measured](#how-it-was-tested).
 
 ## What it can receive
@@ -63,6 +66,30 @@ same, because at 10X only a tenth of the voltage arrives.
 
 Push **Auto** at any time to go to the strongest station again, and turn the **trigger level** knob to go to the next one.
 
+## Gapless, step by step
+
+For medium wave, shortwave, amateurs, CB, ships and the air band. Not for FM radio.
+
+1. [Open the receiver](#the-first-station-step-by-step) and choose a band that is not FM Radio, for example **Medium Wave**. **Mode** must be AM, USB, LSB, CW or NFM.
+2. Press **Auto** for the strongest station, or tune with **V0**.
+3. Go to page 2 of the menu with the key under it and press **F3** (Pieces) until **Gapless** is marked. The list closes by itself after a few seconds.
+4. The scope looks at the spectrum once more and switches to roll mode by itself. After about two seconds **gapless** stands over the picture of the sound at the bottom right.
+5. On the web page click **Play**. The sound starts 1.5 seconds late, on purpose: that time covers a piece that comes late over WiFi. From then on it goes on without a break.
+   The page has the same setting: **Pieces → Gapless, not WFM**.
+6. To go back, choose **Auto** or **Long** under Pieces. Tuning to another station or closing the receiver ends roll mode too; the scope's own time base comes back.
+
+What is different meanwhile:
+
+* The upper spectrum and its waterfall stand still, because the scope cannot record them while it streams. They are taken anew each time you tune. The picture of the channel goes on.
+* `gapless, 3 gaps` means that three times something was lost. After four gaps within a quarter of a minute, or when the processor is busy for more than 80 %, the receiver halves the rate by itself (from at most 1.6 MSa/s down to 200 kSa/s at the lowest).
+* A lower rate lets [more other stations fall onto yours](#which-rate). If a station is clear with Clean and has whistles or a second voice with Gapless, it cannot be had without gaps at that place on the band.
+
+| Message | What it means |
+|---|---|
+| `Gapless is for AM, SSB, CW and NFM: wide FM comes in pieces (as Long)` | You are on FM radio. It goes on in pieces; choose another mode or leave it as it is |
+| `Gapless did not start: Pieces is Long for now (…)` | dsomod's part in the scope's program did not answer. Restart the scope and choose Gapless again |
+| `Gapless stopped: the scope's processor could not keep up. Pieces is Long for now` | Not even the lowest rate went through. Close other things that work in the background (web pages, the logger), then choose Gapless again |
+
 ## The screen
 
 * **At the top:** the frequency, under it the mode, the bandwidth and the step of the knob. At the right the strength in dBm, how far the station is above the noise, the name of the station and what it plays. Under them the radio text and the station's clock.
@@ -106,7 +133,7 @@ With a [USB mouse](USB_INPUT.md#mouse): click a station's triangle or any place 
 | **Step** | of the V0 knob |
 | **Listen** | Off: only the spectrum, live |
 | **Strongest** | goes to the strongest station; looks for the stations first when the list is empty |
-| **Pieces** | **Auto**; **Long**: longer pieces that may have more noise; **Clean**: shorter ones with as little as possible from other stations; **Smooth**: the largest share of the time heard, at a lower rate, so much less clean, and without RDS ([why](#which-rate)) |
+| **Pieces** | **Auto**; **Long**: longer pieces that may have more noise; **Clean**: shorter ones with as little as possible from other stations; **Smooth**: the largest share of the time heard, at a lower rate, so much less clean, and without RDS ([why](#which-rate)); **Gapless**: no gaps, not for WFM ([step by step](#gapless-step-by-step)) |
 | **Squelch** | no sound as long as the station is weaker than this above the noise. For radio traffic with breaks: 6 or 10 dB |
 | **Save Sound** | On: every piece goes into a WAV file on the USB stick, one file per frequency |
 | **Span** | how wide the spectrum is, 50 kHz to 200 MHz |
@@ -121,8 +148,8 @@ The settings are kept in `/etc/dsomod/sdr.conf`.
 
 1. The scope needs a network, see [first steps](../README.md#first-steps). Open its web page and log in.
 2. Click **SDR** at the top. If the receiver is closed, click **Open the SDR on the scope**.
-3. Click **Play**. The button becomes **Stop**, and the pill **WEB** appears on the scope's screen. Each piece plays as soon as it is there; between them it is quiet.
-4. **Fill the gaps** repeats the last piece until the next one comes. For a song this sounds like a jumping record, but a short piece of speech is easier to understand when you hear it several times.
+3. Click **Play**. The button becomes **Stop**, and the pill **WEB** appears on the scope's screen. Each piece plays as soon as it is there; between them it is quiet. With [Gapless](#gapless-step-by-step) they follow each other without a break.
+4. **Fill the gaps** (not with Gapless) repeats the last piece until the next one comes. For a song this sounds like a jumping record, but a short piece of speech is easier to understand when you hear it several times.
 5. Set the **Volume**. The sound of weak and strong stations is already about equally loud.
 6. **.wav** saves everything that this page has played since **Play** in one file, without the gaps.
 
@@ -178,9 +205,9 @@ A radio has a tuner in front of its converter that takes one station out and bri
 On that scope a piece of 7 million samples comes every 2.05 s (2.8 s before the faster mixer, 5.3 s before the DMA): 0.9 s of sound with **Pieces → Long** at 7.8 MSa/s, 0.6 s at 13 MSa/s, 0.26 s at 31 MSa/s. With phoenix's way of reading and the first version of the arithmetic it was about 9 s, by calculation. What was gained: the memory is [read without the kernel's stops](SPECTRUM_ARCHITECTURE.md#faster-records),
 the mixer's table lies in the order it is used (16 KB read in strides did not fit the processor's cache), the filters use the processor's multiply-and-add for halves of words ([`fir16.h`](../workspace/custom_fw/src/dsomod/fir16.h)), and the mixer keeps its sums in registers and its second stage in 32 bits ([`ddc.h`](../workspace/custom_fw/src/dsomod/ddc.h)).
 
-### Could it play without gaps?
+### Gapless: the ring in roll mode
 
-Tried on a real DSO2D15 (2026-12-20), not part of the app. In roll mode the FPGA goes on writing its ring of 80 KB while it is read. phoenix uses that at 2,500 samples a second. With a divider of our own it also works much faster:
+In roll mode the FPGA goes on writing its ring of 80 KB while it is read. phoenix uses that at 2,500 samples a second. With a divider of our own it also works much faster. Tried on a real DSO2D15 (2026-12-20), before it became part of the app:
 
 | Rate | Came through in 3 s | Fullest the ring got |
 |---|---|---|
@@ -189,7 +216,14 @@ Tried on a real DSO2D15 (2026-12-20), not part of the app. In roll mode the FPGA
 | 2.0 MSa/s | 1.8 million a second | overrun |
 | 2.5 MSa/s | 1.9 million a second | overrun |
 
-So 1.5 MSa/s can be had without a gap, for a third of the processor. That was read by the processor at 50 MHz; with the DMA at 100 MHz more should be possible (not tried). Turning it into sound comes on top, and has not been tried.
+So 1.5 MSa/s can be had without a gap, for a third of the processor. That was read by the processor at 50 MHz; Gapless uses the DMA at 100 MHz where it works. The FPGA's long memory is of no use here: it is [not written in roll mode](FPGA_INTERFACE.md#register-map).
+
+How **Pieces → Gapless** does it:
+
+1. The receiver chooses a divider of 250 MHz for a rate between a quarter of the highest one and the highest one (1.6 MSa/s), where the least falls onto the station (`sdr_gapless()`), and sends phoenix to roll mode.
+2. A thread of its own in phoenix ([`proll.c`](../workspace/custom_fw/src/dsomod/proll.c)) writes that divider to the FPGA and reads the ring as it is written, at real-time priority: at 1.5 MSa/s the ring holds 55 ms. It mixes the station down on the way and leaves the pairs in a ring in shared memory, with room for ten seconds and more.
+3. The receiver takes half a second to a second out of it at a time. What the filters, the mixer's phase, the de-emphasis and the volume need from the piece before is kept (`sdr_cont_t` in [`sdr.h`](../workspace/custom_fw/src/dsomod/sdr.h)), so the sound of two pieces fits together to the sample.
+4. The web page fetches every piece in order and starts each one exactly where the last one ends.
 
 For FM radio straight from a wire this is not enough. At 1.5 MSa/s the whole FM band folds into 0.75 MHz. By calculation, on the spectrum of a full FM band measured with this scope, the clearest station is then 6 dB **weaker** than all that lies on top of it; it should be at least 6 dB stronger.
 Software cannot take them apart afterwards. One tuned circuit at the probe (quality 50 to 80) brings it to about +1 to +3 dB, two good ones to about +6 dB for the strongest stations. A signal that is already filtered does not have this problem: for example the 10.7 MHz intermediate frequency of an FM radio, behind its ceramic filter.
@@ -213,7 +247,7 @@ Everything runs in integers, because the processor has no floating point unit:
 
 1. While the samples come out of the FPGA, the hook in phoenix mixes the station down to 0 Hz and keeps only a narrow band around it ([`pdeep.c`](../workspace/custom_fw/src/dsomod/pdeep.c), the same code as the spectrum's zoom). 8 million samples become a few hundred thousand pairs of 16 bits.
 2. [`sdr.c`](../workspace/custom_fw/src/dsomod/sdr.c) corrects the rest of the frequency, filters the channel, and demodulates: FM with the angle between two pairs, AM with the length of each pair, the side bands by shifting them, so that only one remains.
-3. A low-pass, de-emphasis for FM radio, the volume, and a WAV file of 16 bits at 8 to 42 kHz in `/tmp`. The last four stay there.
+3. A low-pass, de-emphasis for FM radio, the volume, and a WAV file of 16 bits at 8 to 42 kHz in `/tmp`. The last eight stay there.
 
 ### Station name and radio text
 
@@ -230,14 +264,14 @@ Decoded are the name, the radio text, the kind of programme, the traffic signs a
 |---|---|
 | `/etc/dsomod/sdr.conf` | the settings and each band's frequency |
 | `/tmp/dsomod-sdr.json` | what the receiver hears, for the web page ([`GET /api/sdr`](WEB_API.md#sdr-apisdr)) |
-| `/tmp/dsomod-sdr-0.wav` to `-3.wav` | the last four pieces |
+| `/tmp/dsomod-sdr-0.wav` to `-7.wav` | the last eight pieces |
 
 ```
 dsomod sdr on                       open it (off: close it)
 dsomod sdr status                   everything it knows, as JSON
 dsomod sdr do best                  the strongest station; next, prev, scan
 dsomod sdr set freq 102.6M          also: band fm (air, lw, mw, sw, ham, ...), part 49m, mode am, bw 10k, step 9k, span 5M,
-                                    listen off, pieces long, squelch 6, input ch2, range auto, deemph 75, save on
+                                    listen off, pieces gapless, squelch 6, input ch2, range auto, deemph 75, save on
 ```
 
 The job is a process of its own; phoenix goes on underneath. Before it changes anything it writes the scope's settings to `/tmp/dsomod-sdr.saved`, and a second process puts them back if the job dies.
@@ -246,9 +280,12 @@ The job is a process of its own; phoenix goes on underneath. Before it changes a
 
 * **On a PC**, `make test-sdr`: stations made up in every mode, sampled as the scope does it at 10, 25 and 50 MSa/s, on both sides of a fold, with neighbours twice as strong. The tone in the sound is 44 to 60 dB above everything else. RDS: a whole name, text and clock from 24 pieces of 0.16 s at
   a weak signal, no wrong block in 146. Noise gives no station in 20 bands and no name. The screens are drawn in all ten themes.
+* **Gapless on a PC**: AM, narrow FM and USB cut into pieces of all sizes give as many samples as in one go, and the tone is as clean (36, 44 and 44 dB, 0.2 dB less than in one go), also when the signal is scaled down in the middle.
+* **Gapless in the emulator** (2026-12-21): AM at 1008 kHz, narrow FM at 145.5 MHz and USB at 14.2 MHz, one station at a time, at 500 to 790 kSa/s (the emulator has no DMA and is slower than a real scope). Six pieces put together: the tone is 34 to 36 dB above everything else, and at the joints it is no noisier than elsewhere.
+  In the browser 44 pieces, 27 s, followed each other to the sample. With strong FM stations added to the AM one, the lower rate let one of them fall onto it, and it was clearly heard. Going back to Long, WFM and closing brought phoenix's own mode and settings back.
 * **With recordings of a real scope** (2026-12-20), as said [at the top](#sdr-a-radio-receiver-in-the-scope).
 * **In the emulator** (2026-12-20), with [made-up stations at CH1](../workspace/custom_fw/emu/suniv/README.md): FM with name and text, AM on medium wave and at 121.5 MHz, narrow FM at 145.5 MHz, LSB at 7.1 MHz, USB at 14.2 MHz and CW at 14.02 MHz were found by the station search at their frequency and gave the right tones.
   Squelch, the knobs, the menu, the web page with Play and Fill the gaps, and closing with every setting as before. Save Sound on a stick, also with the stick pulled out in the middle. A mouse: a click into the spectrum tunes, a click on a key opens its list.
 * **On a real DSO2D15** (2026-12-20), CH1 at 1X with about a metre of wire, in a full FM band, with a station every 200 kHz: 19 to 22 FM stations in the list, at their frequencies; the name came after three to ten pieces; with the rate chosen by Auto nearly every RDS block was right (at three stations 40 of 41, 41 of 41 and 20 of 20).
   The web page had each piece within 0.1 s. After closing, all 32 settings that were compared were as before. Air band: one carrier; what it was is not known. Medium wave: only the hum of switching power supplies, 100 times a second, which the list shows as stations. Nothing on shortwave, CB and long wave with that wire.
-* **Not tried yet:** a better antenna, speech on the air band, amateur stations, Save Sound on a real scope.
+* **Not tried yet:** Gapless on a real scope, a better antenna, speech on the air band, amateur stations, Save Sound on a real scope.

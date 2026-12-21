@@ -112,10 +112,11 @@ Made after a wish of this scope's owner: the spectrum analyzer's picture, with t
 * **Station name and radio text (RDS)** of FM stations, with the kind of programme and the station's clock.
 * **Finds the stations by itself:** a list for each band; **Auto** goes to the strongest one, the trigger level knob to the next one.
 * **The sound on the web page**, tab **SDR**: Play, volume, tuning with a click into the spectrum, and a WAV file of what you heard. Or **Save Sound** on the scope: every piece goes to the USB stick.
-* **The sound comes in pieces** of up to 0.8 s with some seconds between them. On a real DSO2D15 a new piece comes every 2 to 3 s: the wire between the scope's chips is too slow for radio without gaps ([why](docs/SDR.md#why-there-are-gaps)). It is for finding and recognising stations, not for listening to music, and there is **no DAB+** and
+* **The sound comes in pieces** of up to 0.8 s with some seconds between them. On a real DSO2D15 a new piece comes every 2 to 3 s: the wire between the scope's chips is too slow for FM radio without gaps ([why](docs/SDR.md#why-there-are-gaps)). It is for finding and recognising stations, not for listening to music, and there is **no DAB+** and
   nothing above 250 MHz ([what it cannot do](docs/SDR.md#what-it-can-receive)).
+* **Without gaps for everything but FM radio:** with **Pieces → Gapless** the sound of AM, side band, Morse code and narrow FM goes on without a break ([step by step](#5-sound-without-gaps-am-side-band-narrow-fm)).
 
-**Tested** on a PC and in the emulator, with made-up stations in all six modes. The arithmetic also made clear speech and music out of five FM stations from a real DSO2D15's recordings. **The app itself has not run on a real scope yet.**
+**Tested** on a real DSO2D15 with about a metre of wire: FM stations with their names, and the sound on the web page. All six modes on a PC and in the emulator, with made-up stations. **Gapless has run in the emulator only.**
 
 How to use it: [SDR, step by step](#sdr-step-by-step). Everything else: [docs/SDR.md](docs/SDR.md).
 
@@ -1217,7 +1218,7 @@ Everything else, with how it works and what it cannot tell: [METER.md](docs/METE
 
 ### SDR, step by step
 
-Since 0.15.0. Tried in the emulator with made-up stations, **not yet on a real scope**.
+Since 0.15.0. FM radio was tried on a real DSO2D15, the other modes and Gapless in the emulator with made-up stations.
 
 **You need** one or two metres of wire, and for the sound the scope's [web page](#first-installation) (WiFi or Ethernet). Without a network you can still see the stations, read their names and save the sound to a USB stick.
 
@@ -1260,11 +1261,23 @@ You can also open the receiver from here, with **Open the SDR on the scope**.
 
 Bands to try: **Medium Wave** after dark with as much wire as you have, **Shortwave** part `49 m` in the evening and `25 m` or `19 m` by day, **Air Band** near an airport, with **Squelch** (page 2) at `6 dB`.
 
-#### 5. Keep the sound without a network
+#### 5. Sound without gaps (AM, side band, narrow FM)
+
+Not for FM radio: there the sound stays in pieces.
+
+1. Press **F1** (**Band**) until, for example, **Medium Wave** is marked, then **Auto** for the strongest station.
+2. Press the page button under the menu once: the top shows page 2. Press **F3** (**Pieces**) until **Gapless** is marked, then leave the buttons alone: the list closes by itself.
+3. The spectrum is drawn once more, and after about two seconds `gapless` stands above the sound at the bottom right.
+4. On the web page click **Play**. The first sound comes after 1.5 seconds, then it goes on without a break. You can also choose **Pieces → Gapless, not WFM** there.
+5. The upper spectrum stands still meanwhile; that is right. To go back, choose **Auto** in **Pieces**.
+
+`gapless, 2 gaps` means that something was lost twice. If a second station or a whistle can be heard that is not there with **Clean**, choose **Clean** again: that place on the band cannot be had without gaps ([why](docs/SDR.md#which-rate)).
+
+#### 6. Keep the sound without a network
 
 Plug a FAT32 stick into the front port and press **Save**: a red **REC** appears at the top, and every piece from now on goes into a file like `dsomod_102.600MHz_001.wav`. Press **Save** again: `Saved to dsomod_…`.
 
-#### 6. Close it
+#### 7. Close it
 
 Press **Menu**, or **Close** on page 3. The scope has all its settings back.
 
@@ -1277,6 +1290,8 @@ Press **Menu**, or **Close** on page 3. The scope has all its settings back.
 | `Only noise here. …` | No station at this frequency. Press **Auto** |
 | `The input is too strong: …` | A transmitter is very near, or **Range** (page 3) is fixed and too small. Set Range to `Auto`, shorten the wire |
 | `Waiting for the first piece of sound…` for more than half a minute | Press **Run/Stop** twice. If that does not help, close the receiver and open it again |
+| `Gapless is for AM, SSB, CW and NFM: …` | You are on FM radio, which stays in pieces. Choose another band or mode, or leave it |
+| `Gapless stopped: …` or `Gapless did not start: …` | The receiver goes on in pieces. Close other web pages of the scope and choose **Gapless** again; if it does not start, restart the scope |
 | The station is loud but noisy | **Pieces** (page 2) to `Clean`: shorter pieces, less of the other stations in them |
 | No name on an FM station | The name needs a station about 13 dB over the noise (tried on a PC), the sound much less. Some small stations send none |
 | The voice on an amateur band is too high or too low | Turn the **horizontal position** knob until it sounds right. If it never does, change **Mode** from `LSB` to `USB` or back |

@@ -18,6 +18,8 @@
   The wire runs at 100 MHz, and the DMA controller takes the bytes while the processor works on the piece before. On a real DSO2D15 7.4 million samples took 1.8 to 2.1 s instead of 6.5 to 7.7 s
   ([docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md#100-mhz-and-dma)).
 * **phoenix's own block reads by DMA** (the screen, zoom, saving, SCPI), checked against the kernel's. On a real DSO2D15: the same bytes, a quarter of the interrupts, but no more frames a second; phoenix itself is the limit.
+* **Pieces → Gapless** in the receiver: AM, USB, LSB, CW and narrow FM without gaps (FM radio stays in pieces). The scope runs in roll mode at up to 1.6 MSa/s, a thread in phoenix reads the FPGA's ring as it is written, and the web page joins the pieces to the sample.
+  Run in the emulator only ([step by step](docs/SDR.md#gapless-step-by-step), [how](docs/SDR.md#gapless-the-ring-in-roll-mode)).
 * **Pieces → Smooth** in the receiver: a lower rate and no RDS, for a larger share of the time heard, much less clean.
 * **The mixer of long records is about twice as fast** (`ddc.h`: its first stage in assembly with the sums in registers, the second in 32 bits). In the receiver on a real DSO2D15 a piece of sound now comes every 2.05 s instead of 2.8 s:
   44 % of the time heard instead of 32 % with Long, 51 % instead of 41 % with Smooth, at the same level and signal-to-noise. The receiver measures the pilot in one block of four and the envelope in every 16th pair, which costs less and tells the same.
@@ -25,6 +27,7 @@
 
 ### Fixed
 
+* The receiver's choice of the sample rate for narrow channels left out one of the two bins of the spectrum around the station, so its own strength was taken too low. It is also counted in integers now: with thousands of places at a low rate it took seconds.
 * The spectrum analyzer's plan for a record knew two sample rates wrong: 40K points at 5 µs/div are 500 MSa/s, and 8M at 5 ms/div 50 MSa/s (both seen on a real scope).
 
 ### Tested

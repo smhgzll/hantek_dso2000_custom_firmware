@@ -126,18 +126,24 @@ static int hist_q(const uint32_t *h, int n, double q)
     return n - 1;
 }
 
+#define PAIR(i, q) (int32_t)((uint32_t)(q) << 16 | (uint16_t)(i))
 int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp, int max, double *gain, sdr_res_t *r,
             sdr_mpx_t mpx, void *arg)
 {
-    static int32_t bz[SDR_BLOCK + SDR_MAXT1];        /* I below, Q above */
-    static int16_t bx[SDR_BLOCK + SDR_MAXT2] __attribute__((aligned(4)));      /* what is demodulated, halved */
+    static int32_t sbz[SDR_BLOCK + SDR_MAXT1];       /* I below, Q above */
+    static int16_t sbx[SDR_BLOCK + SDR_MAXT2] __attribute__((aligned(4)));     /* what is demodulated, halved */
     static uint32_t hist[1024];
+    sdr_cont_t *c = p->cont;
+    int go = c && c->on;                             /* Gapless: on from the last call */
+    int32_t *bz = c ? c->bz : sbz;
+    int16_t *bx = c ? c->bx : sbx;
     double off = p->off + (p->mirror ? -p->shift : p->shift);
-    uint32_t ph = 0, dph = (uint32_t)(int32_t)llrint(off / p->fs * 4294967296.0);
-    uint32_t ps = 0, dps = (uint32_t)(int32_t)llrint((p->mode == SDR_CW ? SDR_CWTONE : p->shift) / p->r1 * 4294967296.0);
-    int have = 0, skip = 0, nx = 0, seen = 0, skx = 0, out = 0, fm = p->mode == SDR_FM || p->mode == SDR_NFM;
-    int32_t li = 0, lq = 0;                          /* FM: the pair before */
-    int first = 1, every = 0;
+    uint32_t ph = go ? c->ph : 0, dph = (uint32_t)(int32_t)llrint(off / p->fs * 4294967296.0);
+    uint32_t ps = go ? c->ps : 0, dps = (uint32_t)(int32_t)llrint((p->mode == SDR_CW ? SDR_CWTONE : p->shift) / p->r1 * 4294967296.0);
+    int have = go ? c->have : 0, skip = go ? c->skip : 0, nx = go ? c->nx : 0, seen = nx, skx = go ? c->skx : 0, out = 0;
+    int fm = p->mode == SDR_FM || p->mode == SDR_NFM;
+    int32_t li = go ? c->li : 0, lq = go ? c->lq : 0;        /* FM: the pair before */
+    int first = !go, every = 0;
     int64_t pow2 = 0, env1 = 0, env2 = 0, sumx = 0;
     uint32_t np = 0, ne = 0, nsx = 0;
     /* the pilot and a place beside it, 20 ms at a time */
@@ -154,7 +160,6 @@ int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp
         int m = n - at;
         if (m > SDR_BLOCK) m = SDR_BLOCK;
         int32_t *o = bz + have;
-        #define PAIR(i, q) (int32_t)((uint32_t)(q) << 16 | (uint16_t)(i))
         const int16_t *x = iq + 2 * at;
         if (dph || p->mirror)
             for (int k = 0; k < m; k++, x += 2) {
@@ -224,8 +229,15 @@ int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp
         have = keep;
     }
     if (mpx && nx > seen) mpx(arg, bx + seen, nx - seen);
-    for (int i = skx; i + p->n2 <= nx && out < max; i += p->d2) {
-        tmp[out++] = fir16(bx + (i & ~1), p->h2[i & 1], p->n2) >> SOUND;
+    {
+        int i = skx;
+        for (; i + p->n2 <= nx && out < max; i += p->d2) tmp[out++] = fir16(bx + (i & ~1), p->h2[i & 1], p->n2) >> SOUND;
+        if (c) {                                     /* for the next call: what the filters still need */
+            int keep = i > nx ? 0 : nx - i;
+            memmove(bx, bx + nx - keep, (size_t)keep * 2);
+            c->skx = i > nx ? i - nx : 0; c->nx = keep;
+            c->have = have; c->skip = skip; c->ph = ph; c->ps = ps; c->li = li; c->lq = lq;
+        }
     }
     if (!out || !np) return 0;
     r->n = out;
@@ -255,9 +267,13 @@ int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp
         r->depth = a + b > 0 ? (b - a) / (b + a) : 0;
     }
     int32_t a = p->deemph > 0 ? (int32_t)lrint(32768 * (1 - exp(-1 / (p->deemph * p->rate)))) : 0, top = 0;
-    int64_t y = 0;
+    int64_t y = go ? c->y : 0;
+    /* Gapless: the middle followed at 20 Hz, from the first piece's on */
+    int32_t ad = (int32_t)lrint(32768 * (1 - exp(-2 * M_PI * 20 / p->rate)));
+    int64_t dc = go ? c->dc : (int64_t)mean * 65536;
     for (int i = 0; i < out; i++) {
         int32_t v = tmp[i] - mean;
+        if (c) { v = tmp[i] - (int32_t)(dc >> 16); dc += ((int64_t)tmp[i] * 65536 - dc) * ad >> 15; }
         if (a) { y += ((int64_t)v * 256 - y) * a >> 15; v = (int32_t)(y >> 8); }
         tmp[i] = v;
         if (v < 0) v = -v;
@@ -271,16 +287,38 @@ int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp
     /* quiet is quiet: noise is not turned up as loud as speech */
     double least = p->mode == SDR_FM ? 2000 / hz : p->mode == SDR_NFM ? 250 / hz : p->mode == SDR_AM ? 0.03 * r->level : 4;
     if (pk < least * FRAC) pk = least * FRAC;
-    double g = 0.7 * 32767 / pk;
+    double g = 0.7 * 32767 / pk, g0;
     if (*gain > 0 && g > *gain) g = *gain + 0.35 * (g - *gain);      /* louder slowly, quieter at once */
+    g0 = *gain > 0 ? *gain : g;
     *gain = g;
     while (g >= 32000) g /= 2;                       /* (cannot be) */
-    int64_t gq = llrint(g * 65536);
+    while (g0 >= 32000) g0 /= 2;
+    /* Gapless: from the last piece's gain to this one, along the piece (quieter: in its first eighth) */
+    int64_t gq = llrint(g * 65536), gi = c ? llrint(g0 * 65536) : gq;
+    int len = gq < gi ? out / 8 + 1 : out;
+    int64_t dg = (gq - gi) / len;
     for (int i = 0; i < out; i++) {
-        int64_t v = tmp[i] * gq >> 16;
+        if (i >= len) gi = gq;
+        int64_t v = tmp[i] * gi >> 16;
         pcm[i] = (int16_t)(v > 32767 ? 32767 : v < -32767 ? -32767 : v);
+        gi += dg;
     }
+    if (c) { c->y = y; c->dc = dc; c->on = 1; }
     return out;
+}
+
+void sdr_cont_scale(const sdr_t *p, int dj, double *gain)
+{
+    sdr_cont_t *c = p->cont;
+    if (!c || !c->on || dj <= 0) return;
+    for (int k = 0; k < c->have; k++) {
+        int32_t v = c->bz[k];
+        c->bz[k] = PAIR((int16_t)(v & 0xffff) >> dj, (int16_t)(v >> 16) >> dj);
+    }
+    if (p->mode == SDR_FM || p->mode == SDR_NFM) return;        /* (the sound is how the phase turns: the same) */
+    for (int k = 0; k < c->nx; k++) c->bx[k] = (int16_t)(c->bx[k] >> dj);
+    c->dc >>= dj; c->y >>= dj;
+    *gain = ldexp(*gain, dj);
 }
 
 /* ------------------------------------------------------------- the rates */
@@ -296,18 +334,26 @@ double sdr_fold(const float *p, int nbins, double df, double fc, double bw, doub
 {
     double own = 0, all = 0, fa = sdr_alias(fc, fs, NULL), end = nbins * df;
     if (fa < bw / 2 || fa > fs / 2 - bw / 2) return -99;      /* on its own mirror */
-    for (double k = 0; k * fs - bw < end; k++)
-        for (int side = -1; side <= 1; side += 2) {
-            double f = k * fs + side * fa;
-            if (f < 0 || (k == 0 && side < 0)) continue;
-            int a = (int)ceil((f - bw / 2) / df), b = (int)floor((f + bw / 2) / df), me = fabs(f - fc) < 1;
-            if (b <= a) b = a + 1;
-            double s = 0;
+    /* thousands of places at a low rate, and no floating point unit: they are counted in bins << 28 */
+    const double Q = 268435456;
+    int64_t two = llrint(2 * fa / df * Q), next = llrint(fs / df * Q), half = llrint(bw / 2 / df * Q), last = llrint((end + bw) / df * Q);
+    int64_t mine = llrint(fc / df * Q), near = half / 2;
+    float part[2] = { 0, 0 };                                /* what falls onto it, by whether the place has an even number of bins */
+    int num[2] = { 0, 0 };                                   /* that number (there are two: the bins between its ends are n or n + 1) */
+    for (int64_t k = -llrint(fa / df * Q); k < last; k += next)
+        for (int side = 0; side < 2; side++) {
+            int64_t f = side ? k + two : k;
+            if (f < 0) continue;
+            int a = (int)((f - half + (int64_t)Q - 1) >> 28), b = (int)((f + half) >> 28);
+            if (b <= a) { a = (int)(f >> 28); b = a + 1; }   /* narrower than the bins: those on both sides of it */
+            float s = 0;
             for (int i = a < 0 ? 0 : a; i <= b && i < nbins; i++) s += p[i];
-            /* bins wider than the channel: what is in them hits it that often */
-            if (!me && bw < (b - a + 1) * df) s *= bw / ((b - a + 1) * df);
-            if (me) own = s; else all += s;
+            if (f - mine < near && mine - f < near) { own = s; continue; }
+            int c = b - a + 1;
+            part[c & 1] += s; num[c & 1] = c;
         }
+    /* bins wider than the channel: what is in them hits it that often */
+    for (int i = 0; i < 2; i++) all += num[i] * df > bw ? part[i] * bw / (num[i] * df) : part[i];
     if (!(own > 0)) return -99;
     return all > 0 ? 10 * log10(own / all) : 99;
 }
@@ -424,6 +470,30 @@ int sdr_choose(const float *p, int nbins, double df, double fc, double bw, int m
         }
     }
     return best > 0 ? 0 : -1;
+}
+
+int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, sdr_rec_t *r)
+{
+    double best = -1e9;
+    int lo = (int)ceil(250e6 / fsmax - 1e-9);
+    if (lo < 20) lo = 20;
+    for (int q = lo; q <= 25000 && q <= 4 * lo; q += q / 128 > 1 ? q / 128 : 1) {       /* (slower still: more falls onto it) */
+        double fs = 250e6 / q, f;
+        if (fs < 4 * bw) break;
+        if ((f = sdr_fold(p, nbins, df, fc, bw, fs)) < -90) continue;
+        double fa = sdr_alias(fc, fs, NULL), step = 8 * floor(fa / fs * 512 + 0.5), res = fabs(fa - step * fs / 4096);
+        double out = mode == SDR_FM ? 2.5 * bw + 2 * res : 4 * bw + 4 * res;
+        if (out < 20000) out = 20000;
+        int m, d2, D = sdr_split((int)(fs / out), &m, &d2);
+        if (D < 2) continue;
+        /* the least that falls onto it, up to 40 dB under it; then the lower rate: less for the processor */
+        double score = (f > 40 ? 40 : f) - 0.3 * log2(fs / 1e5);
+        if (score <= best) continue;
+        best = score;
+        sdr_rec_t c = { .fs = fs, .m = m, .d2 = d2, .step = (uint32_t)step, .fold = f, .out = fs / D, .div = q };
+        *r = c;
+    }
+    return best > -1e8 ? 0 : -1;
 }
 
 static int by_value(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }

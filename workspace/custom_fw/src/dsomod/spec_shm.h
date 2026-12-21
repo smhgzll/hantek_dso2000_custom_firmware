@@ -29,7 +29,7 @@
 
 #define SPEC_SHM        "/tmp/dsomod-spec.shm"
 #define SPEC_MAGIC      0x43455053u      /* "SPEC" */
-#define SPEC_VERSION    7
+#define SPEC_VERSION    8
 #define SPEC_FRAMES     4                /* the ring */
 #define SPEC_MAXPTS     16384            /* samples a channel a frame */
 #define SPEC_IMG_W      800
@@ -39,6 +39,7 @@
 #define SPEC_IQ         (16384 + 8)           /* I/Q pairs a channel a record (ddc.h's first ones are left out) */
 #define SPEC_LONG       (1 << 19)        /* 16-bit pairs of a long record (the receiver, sdr_job.c): 0.8 s of 600 kS/s */
 #define SPEC_LONG_D2    1024             /* ddc.h's d2 for those, at most */
+#define SPEC_RING       SPEC_LONG        /* pairs of the gapless stream: all of liq[] as one ring of ddc.h's int32 pairs */
 #define SPEC_ALIVE_US   3000000          /* the job's heartbeat: older = not there */
 
 typedef struct {
@@ -72,6 +73,8 @@ typedef struct {
     double fs;                           /* m and step are meant for this sample rate; another one: samples */
     int32_t lng;                         /* 1: the pairs go to liq[], 16 bits each, SPEC_LONG at most; one channel */
     int32_t div;                         /* the captures at 250 MSa/s / div instead of the rate phoenix chose, 2 at least; 0: phoenix's */
+    int32_t roll;                        /* 1: no records, a stream without gaps: phoenix in roll mode, its ring read as the
+                                          * FPGA writes it (proll.c); ddc.h's pairs go to liq[] as one ring (sq_* below) */
 } spec_dreq_t;
 
 /* a record, in answer to the request */
@@ -136,6 +139,15 @@ typedef struct {
     spec_dreq_t dreq;
     volatile int32_t vis_w;              /* pspec.c: the plot's columns no menu covers, from the left; 0 not known */
     volatile int32_t deep_at;            /* pdeep.c: samples of the record read so far, while it reads; 0 else */
+    /* the gapless stream (proll.c), while dreq.roll: written by proll.c, the job keeps its own place */
+    volatile uint32_t sq_id;             /* the request it answers (dreq.seq); 0: none yet */
+    volatile uint32_t sq_w;              /* pairs written so far; the next goes to pair sq_w % SPEC_RING of liq[] taken as int32_t[][2] */
+    volatile uint32_t sq_gap;            /* sq_w where the last gap was: the ring overran, or the stream began */
+    volatile uint32_t sq_over;           /* gaps so far */
+    volatile int32_t sq_state;           /* 1 running, 0 not, -1 it could not (the reason in the hooks' report) */
+    volatile int32_t sq_cpu;             /* per mille of the processor the reader takes (diagnostics) */
+    volatile int32_t sq_fill;            /* the FPGA's ring: the fullest it got in the last second, per mille */
+    volatile int32_t sq_lo, sq_hi, sq_clip;      /* the last second's samples: lowest, highest code (around 0), how many at the ends */
     spec_key_t keys[SPEC_KEYS];
     spec_frame_t fr[SPEC_FRAMES];
     uint16_t img[2][SPEC_IMG_W * SPEC_IMG_H];

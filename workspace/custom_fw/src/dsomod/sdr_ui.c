@@ -247,6 +247,7 @@ static void channel(const sdr_set_t *s, const sdr_view_t *v)
         fb_fill(&g_fb, SX + 2 + i, a, 1, e - a + 1, c);
     }
     if (v->quiet) snprintf(b, sizeof b, "squelch");
+    else if (v->gap) snprintf(b, sizeof b, v->gaps ? "gapless, %u gaps" : "gapless", v->gaps);
     else snprintf(b, sizeof b, "piece %u, %.2f s", v->piece, v->secs);
     text_r(DFACE_UI12, SX + SV_SND - 6, LY + 13, b, dim());
 }

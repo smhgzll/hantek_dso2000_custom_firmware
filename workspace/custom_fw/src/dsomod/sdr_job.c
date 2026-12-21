@@ -15,6 +15,12 @@
  * sound has gaps. The scope has no loudspeaker: the pieces are WAV files in
  * /tmp that the web page plays (web.c, /api/sdr).
  *
+ * Pieces: Gapless (not for wide FM) has no records: phoenix goes to roll mode,
+ * nograb.so's stream (proll.c) reads the FPGA's ring as it is written, at a
+ * rate of at most GAP_FS, and leaves the station's pairs in a ring in the
+ * shared memory; the job takes them from there, half a second and more at a
+ * time, and the sound of one follows the last without a gap (sdr_t.cont).
+ *
  * phoenix goes on underneath, as with the meter (meter.c): settings go to it
  * over SCPI, are read first and put back at the end; a second process does
  * that if the job dies.
@@ -46,6 +52,7 @@
 #define SDR_SAVED "/tmp/dsomod-sdr.saved"        /* phoenix's settings, until they are back */
 #define SDR_CMD   "/tmp/dsomod-sdr.cmd"          /* NAME VALUE lines for the job (SIGUSR1) */
 #define SDR_CONF  CONF_DIR "/sdr.conf"
+#define SDR_WAVS  8                              /* the last pieces kept for the web page (web.c) */
 #define SDR_BWL   15e6                           /* below this the scope's 20 MHz limit is on: FM stations stay out */
 
 static const double STEPS[13] = { 10, 100, 500, 1e3, 5e3, 25e3 / 3, 9e3, 10e3, 12.5e3, 25e3, 50e3, 100e3, 1e6 };
@@ -54,7 +61,7 @@ static const double BWS[SDR_MODES][5] = {
     [SDR_FM] = { 120e3, 150e3, 180e3, 200e3, 250e3 }, [SDR_NFM] = { 8e3, 12.5e3, 16e3, 25e3, 40e3 }, [SDR_AM] = { 4e3, 6e3, 8e3, 10e3, 16e3 },
     [SDR_USB] = { 1.8e3, 2.4e3, 2.8e3, 3.5e3, 5e3 }, [SDR_LSB] = { 1.8e3, 2.4e3, 2.8e3, 3.5e3, 5e3 }, [SDR_CW] = { 100, 200, 500, 1e3, 2e3 } };
 static const int SQ[5] = { 0, 3, 6, 10, 15 };
-static const char *const HOW[SDR_HOWS] = { "Auto", "Long", "Clean", "Smooth" };
+static const char *const HOW[SDR_HOWS] = { "Auto", "Long", "Clean", "Smooth", "Gapless" };
 static const char *const DEEMPH[3] = { "Off", "50 \xc2\xb5s", "75 \xc2\xb5s" };
 
 static sdr_set_t S, S_was;
@@ -160,7 +167,7 @@ static const char *const SAVED[] = {
     ":CHANnel1:DISPlay", ":CHANnel2:DISPlay",
     ":CHANnel1:COUPling", ":CHANnel2:COUPling", ":CHANnel1:BWLimit", ":CHANnel2:BWLimit",
     ":CHANnel1:SCALe", ":CHANnel2:SCALe", ":CHANnel1:OFFSet", ":CHANnel2:OFFSet",
-    ":TIMebase:SCALe", ":TIMebase:POSition", ":TRIGger:MODE", ":TRIGger:SWEep", ":RUNning",
+    ":TIMebase:MODE", ":TIMebase:SCALe", ":TIMebase:POSition", ":TRIGger:MODE", ":TRIGger:SWEep", ":RUNning",
 };
 #define NSAVED ((int)(sizeof SAVED / sizeof *SAVED))
 static char g_saved[NSAVED][40];
@@ -277,19 +284,50 @@ static void input_to(void)
 /* ============================================================ records */
 static struct { double fs; int n, m, d2, lng; uint32_t step, seq; int64_t at; } R;       /* the one asked for */
 
-static void post(double fs, int n, int m, int d2, uint32_t step, int lng, int div)
+static void post_roll(double fs, int n, int m, int d2, uint32_t step, int lng, int div, int roll)
 {
     spec_dreq_t *q = &g_shm->dreq;
     uint32_t id = q->seq | 1;
     q->seq = id;
     __sync_synchronize();
     q->chans = 1 << S.ch;
-    q->n = n; q->m = m; q->d2 = d2; q->step = step; q->lng = lng; q->div = div;
+    q->n = n; q->m = m; q->d2 = d2; q->step = step; q->lng = lng; q->div = div; q->roll = roll;
     q->fs = m > 1 ? fs : 0;
     __sync_synchronize();
     q->seq = ++id ? id : (id = 2);
     R.fs = fs; R.n = n; R.m = m; R.d2 = d2; R.step = step; R.lng = lng; R.seq = id; R.at = now_us();
     V.of = n;
+}
+static void post(double fs, int n, int m, int d2, uint32_t step, int lng, int div) { post_roll(fs, n, m, d2, step, lng, div, 0); }
+
+/* ============================================================ Gapless */
+#define GAP_FS    1.6e6                  /* the highest rate: proll.c read 1.5 MSa/s without a loss on a real DSO2D15 */
+#define GAP_LEAST 190e3                  /* and the lowest that is tried when it cannot keep up */
+#define GAP_MIN   0.45                   /* seconds of sound at a time, at least .. */
+#define GAP_MAX   1.0                    /* .. and at most */
+#define GAP_PAIRS 200000                 /* (room for that) */
+static struct {
+    int on;                              /* the stream is asked for (phase SP_READ) */
+    int roll;                            /* phoenix was told roll mode */
+    int js;                              /* the ring's pairs >> this for sdr.c; -1: not chosen yet */
+    uint32_t rd, last_w;                 /* the next pair to take; sq_w when it last moved */
+    int64_t start_us, last_us, look_us, gap_us[3];       /* gap_us: when the last gaps were */
+    double gain;
+    int16_t *iq;                         /* GAP_PAIRS pairs */
+} G;
+static sdr_cont_t g_cont;
+static int g_nogap;                      /* Gapless failed: Long until Pieces is chosen again */
+static double g_gapfs = GAP_FS;          /* the highest rate that this scope keeps up with, as far as is known */
+
+static int gapless(void) { return S.how == SDR_GAPLESS && S.mode != SDR_FM && !g_nogap; }
+
+static void roll_to(int on)
+{
+    if (G.roll == on) return;
+    G.roll = on;
+    setf(":TIMebase:MODE %s", on ? "ROLL" : "MAIN");
+    g_depth = 0; g_tdiv = 0;             /* (phoenix sets a time base of its own) */
+    g_set_us = now_us() + 200000;
 }
 
 /* the answer to the request, made with the present settings; NULL: none yet.
@@ -790,37 +828,50 @@ static void channel_look(const int16_t *iq, int n, double fs, double off, int mi
     sfft_free(&pl);
 }
 
-static void piece(const spec_deep_t *d)
+/* n pairs to sound, from a record at fsr with ddc.h's m, d2, step, its pairs
+ * >> lsh. cont: a piece of the Gapless stream, on from the last one */
+static int sound(const int16_t *iq, int n, double fsr, int m, int d2, uint32_t step, int lsh, int cont)
 {
     static sdr_t p;
     double f = V.f, full;
-    int n = d->nlq - DDC_SETTLE, D = d->m * d->d2, sh = ddc_shift(d->m, d->d2), o;
-    const int16_t *iq = g_shm->liq[d - g_shm->deep] + 2 * DDC_SETTLE;
-    memset(&p, 0, sizeof p);
-    p.mode = S.mode; p.bw = S.bw;
-    p.fs = d->fs / D;
-    double fa = sdr_alias(f, d->fs, &p.mirror);
-    p.off = fa - d->step * d->fs / DDC_TAB;
-    p.deemph = S.mode == SDR_FM ? (S.deemph == 1 ? 50e-6 : S.deemph == 2 ? 75e-6 : 0) : 0;
-    p.tick = pump_tick;
-    if (sdr_plan(&p)) { say(3, 4000, "This bandwidth is too wide"); return; }
+    int D = m * d2, sh = ddc_shift(m, d2), o, joined = cont && g_cont.on;
+    if (!joined) {
+        memset(&p, 0, sizeof p);
+        p.mode = S.mode; p.bw = S.bw;
+        p.fs = fsr / D;
+        double fa = sdr_alias(f, fsr, &p.mirror);
+        p.off = fa - step * fsr / DDC_TAB;
+        p.deemph = S.mode == SDR_FM ? (S.deemph == 1 ? 50e-6 : S.deemph == 2 ? 75e-6 : 0) : 0;
+        p.tick = pump_tick;
+        if (sdr_plan(&p)) { say(3, 4000, "This bandwidth is too wide"); return -1; }
+    }
+    p.cont = cont ? &g_cont : NULL;
     /* a sine of A codes is A / 2 in ddc.h's pairs, times 2^14 (its table) and D^3, shifted */
-    full = 2 * vpc() * ldexp(1.0 / (16384.0 * D * D * D), sh + d->lsh);
+    full = 2 * vpc() * ldexp(1.0 / (16384.0 * D * D * D), sh + lsh);
     int64_t t0 = now_us();
-    channel_look(iq, n, p.fs, p.off, p.mirror, full);
-    if (g_retune || g_term) return;
+    if (!cont || t0 - G.look_us > 1500000) {         /* (Gapless: it costs a tenth of a second and more) */
+        channel_look(iq, n, p.fs, p.off, p.mirror, full);
+        G.look_us = t0;
+    }
+    if (g_retune || g_term) return -1;
     int64_t t1 = now_us();
-    int fm = S.mode == SDR_FM && S.how != SDR_SMOOTH;      /* Smooth: no RDS, less to do */
+    int fm = S.mode == SDR_FM && S.how != SDR_SMOOTH && !cont;      /* Smooth: no RDS, less to do */
     if (fm) rds_start(&V.rds, p.r1);
-    o = sdr_run(&p, iq, n, g_pcm, g_tmp, PCM_MAX, &g_gain, &V.r, fm ? rds_feed : NULL, &V.rds);
-    if (g_retune || g_term || o < 100) return;
+    o = sdr_run(&p, iq, n, g_pcm, g_tmp, PCM_MAX, cont ? &G.gain : &g_gain, &V.r, fm ? rds_feed : NULL, &V.rds);
+    if (g_retune || g_term || o < 100) return -1;
     if (fm) rds_end(&V.rds);
-    V.rate = p.rate; V.secs = o / p.rate; V.fs = d->fs;
-    V.read_ms = d->read_us / 1000; V.wire_ms = d->wire_us / 1000; V.ddc_ms = d->ddc_us / 1000; V.mhz = d->mhz; V.smp = d->n;
-    V.lock = V.snr < 4 ? 0 : fm && V.r.pilot > 0 ? 2 : 1;
+    V.rate = p.rate; V.secs = o / p.rate; V.fs = fsr; V.joined = joined;
+    DBG("%s: %d pairs, look %lld ms, sound %lld ms, %.2f s at %.0f, %.1f dBm snr %.1f, offset %.0f, pilot %.0f, rds %d/%d\n", cont ? "gapless" : "piece", n, (long long)(t1 - t0) / 1000,
+        (long long)(now_us() - t1) / 1000, V.secs, V.rate, V.dbm, V.snr, V.r.offset, V.r.pilot, V.rds.last, V.rds.total);
+    return o;
+}
+
+/* the sound of n samples in g_pcm: its picture, the web page's file, the stick */
+static void sound_out(int o)
+{
+    static int shut;                                 /* the last one was not sent */
+    V.lock = V.snr < 4 ? 0 : S.mode == SDR_FM && V.r.pilot > 0 ? 2 : 1;
     V.quiet = S.squelch && !(V.snr >= S.squelch);
-    DBG("piece: %d pairs, look %lld ms, sound %lld ms, %.2f s at %.0f, %.1f dBm snr %.1f, offset %.0f, pilot %.0f, rds %d/%d, read %d ms (wire %d ms at %d MHz)\n", n, (long long)(t1 - t0) / 1000,
-        (long long)(now_us() - t1) / 1000, V.secs, V.rate, V.dbm, V.snr, V.r.offset, V.r.pilot, V.rds.last, V.rds.total, d->read_us / 1000, d->wire_us / 1000, d->mhz);
     for (int i = 0; i < SV_SND; i++) {
         int a = (int)((int64_t)o * i / SV_SND), b = (int)((int64_t)o * (i + 1) / SV_SND), l = 0, h = 0;
         for (int k = a; k < b; k++) { if (g_pcm[k] < l) l = g_pcm[k]; if (g_pcm[k] > h) h = g_pcm[k]; }
@@ -828,20 +879,119 @@ static void piece(const spec_deep_t *d)
     }
     V.have = 1;
     g_dirty |= SD_ALL;
-    if (V.quiet) return;
-    /* a short rise and fall: no click where a piece begins and ends */
-    int fade = (int)(0.004 * p.rate);
-    for (int i = 0; i < fade && i < o / 2; i++) { g_pcm[i] = (int16_t)(g_pcm[i] * i / fade); g_pcm[o - 1 - i] = (int16_t)(g_pcm[o - 1 - i] * i / fade); }
+    if (V.quiet) { shut = 1; return; }
+    /* a short rise and fall: no click where a piece begins and ends (Gapless: only where the sound begins) */
+    int fade = (int)(0.004 * V.rate);
+    for (int i = 0; i < fade && i < o / 2; i++) {
+        if (!V.joined || shut) g_pcm[i] = (int16_t)(g_pcm[i] * i / fade);
+        if (!V.gap) g_pcm[o - 1 - i] = (int16_t)(g_pcm[o - 1 - i] * i / fade);
+    }
+    shut = 0;
     uint32_t h[11];
     char name[48];
-    wav_head(h, (uint32_t)lrint(p.rate), (uint32_t)o * 2);
-    snprintf(name, sizeof name, "/tmp/dsomod-sdr-%u.wav", (V.piece + 1) % 4);
+    wav_head(h, (uint32_t)lrint(V.rate), (uint32_t)o * 2);
+    snprintf(name, sizeof name, "/tmp/dsomod-sdr-%u.wav", (V.piece + 1) % SDR_WAVS);
     FILE *w = fopen(SDR_JSON ".wav", "w");
     if (w) {
         int ok = fwrite(h, 44, 1, w) == 1 && fwrite(g_pcm, 2, (size_t)o, w) == (size_t)o;
         if (fclose(w) || !ok || rename(SDR_JSON ".wav", name)) unlink(SDR_JSON ".wav"); else V.piece++;
     }
-    if (V.rec) rec_piece(o, p.rate);
+    if (V.rec) rec_piece(o, V.rate);
+}
+
+static void piece(const spec_deep_t *d)
+{
+    int o = sound(g_shm->liq[d - g_shm->deep] + 2 * DDC_SETTLE, d->nlq - DDC_SETTLE, d->fs, d->m, d->d2, d->step, d->lsh, 0);
+    if (o < 0) return;
+    V.read_ms = d->read_us / 1000; V.wire_ms = d->wire_us / 1000; V.ddc_ms = d->ddc_us / 1000; V.mhz = d->mhz; V.smp = d->n;
+    DBG("read %d ms (wire %d ms at %d MHz)\n", d->read_us / 1000, d->wire_us / 1000, d->mhz);
+    sound_out(o);
+}
+
+/* Gapless: what proll.c left in the ring since the last time */
+static void gap_fail(const char *why)
+{
+    g_nogap = 1; G.on = 0; V.gap = 0;
+    say(3, 9000, "%s", why);
+    g_retune = 1;
+}
+
+/* it cannot keep up: half the rate. 0: it is the lowest already */
+static int gap_slower(void)
+{
+    if (g_gapfs / 2 < GAP_LEAST) return 0;
+    g_gapfs /= 2;
+    DBG("gapless: too fast, now %.0f kSa/s at most\n", g_gapfs / 1e3);
+    G.on = 0;
+    V.phase = SP_PLAN;
+    return 1;
+}
+static void gap_seen(void)
+{
+    int64_t t = now_us(), third = G.gap_us[2];
+    G.gap_us[2] = G.gap_us[1]; G.gap_us[1] = G.gap_us[0]; G.gap_us[0] = t;
+    V.gaps += g_cont.on != 0;                            /* (before the first sound there is nothing to break) */
+    g_cont.on = 0;
+    DBG("gapless: a gap, %u\n", V.gaps);
+    if (third && t - third < 15000000) gap_slower();     /* the fourth in a quarter of a minute */
+}
+
+static void stream_take(void)
+{
+    spec_shm_t *s = g_shm;
+    int64_t t = now_us();
+    if (s->sq_id != R.seq) {                             /* not there yet */
+        if (t - G.start_us > 8000000) gap_fail("Gapless did not start: Pieces is Long for now (it needs phoenix 20250418 with dsomod's hooks)");
+        return;
+    }
+    if (s->sq_state < 0) { if (!gap_slower()) gap_fail("Gapless stopped: the scope's processor could not keep up. Pieces is Long for now"); return; }
+    uint32_t w = s->sq_w;
+    __sync_synchronize();
+    if (w != G.last_w) { G.last_w = w; G.last_us = t; }
+    else if (t - G.last_us > 3000000) { G.roll = 0; roll_to(1); G.last_us = t; DBG("gapless: nothing for 3 s, roll mode again\n"); }      /* phoenix left roll mode */
+    V.cpu = s->sq_cpu;
+    V.over = s->sq_clip > R.fs / 500;
+    if (V.over && !S.vdiv) { g_resetup = 1; return; }
+    uint32_t gap = s->sq_gap;
+    if ((int32_t)(gap - G.rd) > 0) { G.rd = gap; gap_seen(); if (!G.on) return; }        /* the FPGA's ring overran */
+    double out = R.fs / (R.m * R.d2);
+    uint32_t have = w - G.rd;
+    if (have > SPEC_RING - out) {                        /* the job was too slow: the ring went round */
+        G.rd = w - (uint32_t)(out * GAP_MIN); have = w - G.rd;
+        gap_seen();
+        if (!G.on) return;
+    }
+    if (have < out * GAP_MIN) return;
+    int n = have > out * GAP_MAX ? (int)(out * GAP_MAX) : (int)have;
+    if (n > GAP_PAIRS) n = GAP_PAIRS;
+    const int32_t *ring = (const int32_t *)(const void *)&s->liq[0][0];
+    int32_t big = 0;
+    for (int i = 0; i < n; i++) {
+        const int32_t *x = ring + 2 * ((G.rd + (uint32_t)i) & (SPEC_RING - 1));
+        int32_t a = x[0] < 0 ? -x[0] : x[0], b = x[1] < 0 ? -x[1] : x[1];
+        if (a > big) big = a;
+        if (b > big) big = b;
+    }
+    /* 16 bits for sdr.c: room for 4 times as strong at first; stronger later: smaller from then on */
+    int js = G.js < 0 ? 0 : G.js;
+    while ((big >> js) > (G.js < 0 ? 6000 : 23000)) js++;
+    if (G.js >= 0 && js > G.js) {
+        static sdr_t q;                                  /* (only mode and cont count) */
+        q.mode = S.mode; q.cont = &g_cont;
+        sdr_cont_scale(&q, js - G.js, &G.gain);
+        DBG("gapless: stronger, pairs >> %d\n", js);
+    }
+    G.js = js;
+    for (int i = 0; i < n; i++) {
+        const int32_t *x = ring + 2 * ((G.rd + (uint32_t)i) & (SPEC_RING - 1));
+        G.iq[2 * i] = (int16_t)(x[0] >> js); G.iq[2 * i + 1] = (int16_t)(x[1] >> js);
+    }
+    G.rd += (uint32_t)n;
+    R.at = t;
+    int o = sound(G.iq, n, R.fs, R.m, R.d2, R.step, js, 1);
+    if (o < 0) return;
+    V.read_ms = V.wire_ms = V.ddc_ms = 0; V.mhz = 0; V.smp = (int)(n * (double)R.m * R.d2);
+    sound_out(o);
 }
 
 /* ============================================================== status */
@@ -859,7 +1009,10 @@ static void status_write(int now)
 {
     static int64_t at;
     int64_t t = now_us();
-    if (!now && t - at < (V.web ? 400000 : 2000000)) return;
+    static uint32_t piece;                   /* Gapless: told at once, else seldom (it takes time) */
+    if (V.gap && V.piece != piece) now = 1;
+    if (!now && t - at < (!V.web ? 2000000 : V.gap ? 1500000 : 400000)) return;
+    piece = V.piece;
     at = t;
     struct stat st;
     V.web = !stat("/tmp/dsomod-sdr.web", &st) && time(NULL) - st.st_mtime >= -5 && time(NULL) - st.st_mtime < 8;
@@ -871,6 +1024,7 @@ static void status_write(int now)
     fprintf(f, ",\"phase\":\"%s\",\"at\":%d,\"of\":%d,\"piece\":%u,\"quiet\":%d,\"lock\":%d,\"over\":%d", PH[V.phase], V.at, V.of, V.piece, V.quiet, V.lock, V.over);
     jnum(f, "rate", V.have ? V.rate : NAN, "%.0f"); jnum(f, "secs", V.have ? V.secs : NAN, "%.3f");
     fprintf(f, ",\"samples\":%d,\"read_ms\":%d,\"wire_ms\":%d,\"ddc_ms\":%d,\"wire_mhz\":%d", V.smp, V.read_ms, V.wire_ms, V.ddc_ms, V.mhz);
+    fprintf(f, ",\"gapless\":%d,\"joined\":%d,\"gaps\":%u,\"reader_cpu\":%.1f", V.gap, V.joined, V.gaps, V.cpu / 10.0);
     jnum(f, "dbm", V.dbm, "%.1f"); jnum(f, "snr", V.snr, "%.1f"); jnum(f, "offset", V.have && (S.mode == SDR_FM || S.mode == SDR_NFM) ? V.r.offset : NAN, "%.0f");
     jnum(f, "dev", V.have && V.r.dev > 0 ? V.r.dev : NAN, "%.0f"); jnum(f, "depth", V.have ? V.r.depth : NAN, "%.3f"); jnum(f, "fs", V.have ? V.fs : NAN, "%.0f");
     const rds_t *r = &V.rds;
@@ -946,7 +1100,7 @@ static void choose(int a, int k)
     case A_SPAN: S.span = SPANS[k]; retune(); break;
     case A_LISTEN: S.listen = k; g_retune = 1; break;
     case A_REC: rec_to(k); if (V.rec && !S.listen) { S.listen = 1; g_retune = 1; } break;
-    case A_HOW: S.how = k; g_retune = 1; break;
+    case A_HOW: S.how = k; g_nogap = 0; g_gapfs = GAP_FS; g_retune = 1; break;
     case A_SQ: S.squelch = SQ[k]; break;
     case A_IN: if (k != S.ch) { S.ch = k; g_resetup = 1; V.nst = 0; retune(); } break;
     case A_VD: S.vdiv = k; g_resetup = 1; retune(); break;
@@ -1187,7 +1341,7 @@ static void pump(int all)
     }
     if (g_mouse.fd > 0) clicks();
     else if (t - tried > 3000000) { tried = t; if (!mouse_open(&g_mouse, 0, 0, 800, 480, 0)) g_dirty |= SD_ALL; }
-    int at = V.phase == SP_READ ? g_shm->deep_at : 0;
+    int at = V.phase != SP_READ ? 0 : G.on ? (int)(g_shm->sq_id == R.seq ? g_shm->sq_w - G.rd : 0) : g_shm->deep_at;
     if (at != V.at) { V.at = at; R.at = t; if (t - drawn > 400000) g_dirty |= SD_STATE; }
     if (V.m.sel >= 0 && t - g_list_us > 4000000) list_close();
     int what = g_dirty & (all || g_retune ? SD_ALL | SD_STATE : SD_STATE);
@@ -1221,8 +1375,9 @@ static void work(void)
     static int asked, tries, nview;
     static int64_t view_us;
     const spec_deep_t *d;
-    if (g_resetup) { g_resetup = 0; g_retune = 0; V.phase = SP_SETUP; asked = tries = 0; g_nsur = 0; V.over = 0; }
-    if (g_retune) { g_retune = 0; asked = nview = 0; if (V.phase != SP_SETUP && V.phase != SP_SCAN) V.phase = SP_VIEW; }
+    if (g_resetup) { g_resetup = 0; g_retune = 0; V.phase = SP_SETUP; asked = tries = 0; g_nsur = 0; V.over = 0; G.on = V.gap = 0; }
+    if (g_retune) { g_retune = 0; asked = nview = 0; G.on = V.gap = 0; if (V.phase != SP_SETUP && V.phase != SP_SCAN) V.phase = SP_VIEW; }
+    if (G.roll && !G.on && V.phase != SP_PLAN) roll_to(0);     /* records need phoenix's normal mode */
     /* no answer for long: a command was lost, phoenix takes its time */
     if (asked && now_us() - R.at > 12000000 + (int64_t)(R.n * g_per * 2e6)) { DBG("no record\n"); asked = 0; g_depth = 0; g_tdiv = 0; R.at = now_us(); setf(":RUNning ON"); }
     switch (V.phase) {
@@ -1291,7 +1446,28 @@ static void work(void)
         return;
     case SP_PLAN: {
         sdr_rec_t r;
-        if (sdr_choose(g_sur, SUR_N / 2 + 1, SUR_DF, V.f, S.bw, S.mode, S.how, g_per, g_shm->deep_ok > 1, &r)) {
+        if (gapless()) {
+            if (sdr_gapless(g_sur, SUR_N / 2 + 1, SUR_DF, V.f, S.bw, S.mode, g_gapfs, &r)) {
+                say(3, 0, "This frequency cannot be received");
+                V.phase = SP_VIEW; asked = 0; g_moved_us = now_us() + 3000000;
+                return;
+            }
+            DBG("gapless: fs %g (by %d), %.1f dB over the rest, m %d d2 %d, %.0f pairs a second\n", r.fs, r.div, r.fold, r.m, r.d2, r.out);
+            V.fold = r.fold;
+            roll_to(1);
+            post_roll(r.fs, 0, r.m, r.d2, r.step, 0, r.div, 1);
+            V.of = (int)(r.out * GAP_MIN);
+            g_cont.on = 0; G.on = 1; G.js = -1; G.rd = G.last_w = 0; G.gain = 0;
+            G.start_us = G.last_us = now_us(); G.look_us = 0;
+            memset(G.gap_us, 0, sizeof G.gap_us);
+            V.gap = 1; V.gaps = 0;
+            g_heard_us = now_us();
+            V.phase = SP_READ; asked = 1;
+            g_dirty |= SD_STATE;
+            return;
+        }
+        if (S.how == SDR_GAPLESS && S.mode == SDR_FM && !g_nogap) say(2, 6000, "Gapless is for AM, SSB, CW and NFM: wide FM comes in pieces (as Long)");
+        if (sdr_choose(g_sur, SUR_N / 2 + 1, SUR_DF, V.f, S.bw, S.mode, S.how == SDR_GAPLESS ? SDR_LONG : S.how, g_per, g_shm->deep_ok > 1, &r)) {
             say(3, 0, "This frequency cannot be received");
             V.phase = SP_VIEW; asked = 0; g_moved_us = now_us() + 3000000;
             return;
@@ -1305,6 +1481,7 @@ static void work(void)
         g_dirty |= SD_STATE;
         return; }
     case SP_READ:
+        if (G.on) { stream_take(); return; }
         if (!(d = take())) return;
         if (d->n > 100000) g_per = 0.5 * g_per + 0.5 * d->read_us * 1e-6 / d->n;
         if (d->clipped[S.ch] > d->n / 500 && !S.vdiv) { g_resetup = 1; return; }
@@ -1369,8 +1546,9 @@ static int job(void)
     g_sur = malloc((SUR_N / 2 + 1) * sizeof *g_sur);
     g_pcm = malloc(PCM_MAX * sizeof *g_pcm);
     g_tmp = malloc(PCM_MAX * sizeof *g_tmp);
+    G.iq = malloc(GAP_PAIRS * 2 * sizeof *G.iq);
     g_shm = shm_make();
-    if (!g_p || !g_sur || !g_pcm || !g_tmp || !g_shm || mui_open()) { fprintf(stderr, "sdr: no screen or no memory\n"); unlink(SPEC_SHM); return 1; }
+    if (!g_p || !g_sur || !g_pcm || !g_tmp || !G.iq || !g_shm || mui_open()) { fprintf(stderr, "sdr: no screen or no memory\n"); unlink(SPEC_SHM); return 1; }
     g_shm->keys_on = 1; g_shm->full = 2; g_shm->on = 1;
     mui_status("Starting\xe2\x80\xa6");
     int rc = 0;
@@ -1408,7 +1586,7 @@ out:
     mui_close();
     unlink(SPEC_SHM);
     unlink(SDR_JSON);
-    for (int i = 0; i < 4; i++) { char b[48]; snprintf(b, sizeof b, "/tmp/dsomod-sdr-%d.wav", i); unlink(b); }
+    for (int i = 0; i < SDR_WAVS; i++) { char b[48]; snprintf(b, sizeof b, "/tmp/dsomod-sdr-%d.wav", i); unlink(b); }
     if (ftruncate(lk, 0)) {}
     close(lk);
     set_save();                                              /* last: the flash can take seconds */
@@ -1517,6 +1695,6 @@ int cmd_sdr(int argc, char **argv)
     if (!strcmp(c, "run")) return guard();
     fprintf(stderr, "usage: dsomod sdr on | off | status | do best|next|prev|scan | run |\n"
                     "       set freq 102.6M | band fm|mw|sw|lw|air... | part 49m | mode wfm|nfm|am|usb|lsb|cw | bw 10k | step 9k | span 5M |\n"
-                    "           listen on|off | pieces auto|long|clean|smooth | squelch off|6 | input ch1|ch2 | range auto | deemph off|50|75 | save on|off\n");
+                    "           listen on|off | pieces auto|long|clean|smooth|gapless | squelch off|6 | input ch1|ch2 | range auto | deemph off|50|75 | save on|off\n");
     return 2;
 }
