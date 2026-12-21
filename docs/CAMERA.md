@@ -6,8 +6,9 @@ Status (version 0.15.0):
 
 * It works **in the emulator**, with a virtual camera that sends the recorded pictures of a real one ("DV15 USB", `4c4a:4755`, a cheap microscope camera): 15 pictures a second, all keys, saving, pulling out and plugging in, lost packets, a camera that sends nothing.
 * The picture decoder was compared with a PC's on made-up pictures, damaged ones and the real camera's own ([how it was tested](#how-it-was-tested)).
-* **On a real DSO2D15** (2026-12-21) the driver loads, the screen opens and closes, the USB controller accepts the larger buffer that the camera's packets need ([why](#room-for-the-packets)), and the processor decodes 14 pictures a second with nothing else to do. **No camera has been plugged into it yet.**
-  What is not known: whether the front port gives such a camera enough power, and how many pictures a second are left when it sends. The estimate is 5 to 10.
+* **On a real DSO2D15** (2026-12-21) with that same camera alone in the front port: the picture came 0.8 s after the driver had started, and in 199 seconds 1138 pictures were shown, 5 to 7.5 a second, none of them broken. The port's power was enough for this camera.
+  Not tried there yet: saving a picture, the button on the cable, other cameras, a hub.
+* **This camera may ignore Brightness, Contrast and Color.** It answers none of the driver's questions about them, neither at the scope nor at a PC. Whether the picture changes has not been checked.
 
 ## What you need
 
@@ -141,7 +142,8 @@ The controller has no DMA for this, so the processor fetches each packet itself,
 * **The emulator** has a virtual camera (`UVCCAM=FILE`, [emulator README](../workspace/custom_fw/emu/suniv/README.md)) with the same USB descriptors as the real one, and its USB controller has the same three endpoints and cuts packets that are longer than the endpoint's buffer, as the real one would. Tried there: swapping the network adapter for the camera
   and back while the screen is open, every key, the camera's button, saving, one packet in 700 lost (the pictures with holes are left out), a camera that sends nothing (four buffers, then the message), and that phoenix and the network come back.
 * **A real DSO2D15** (2026-12-21), without a camera: the modules load into the network kernel that was on it and leave no trace when they are taken out, all four buffers are accepted by the chip (with the WiFi driver released for some seconds) and put back, the screen opens beside a plugged-in WiFi adapter and says so, phoenix comes back.
-  `mjpeg.c` decoded 14 pictures of 640 × 480 a second there. With a camera: not yet.
+  `mjpeg.c` decoded 14 pictures of 640 × 480 a second there.
+* **The same scope with the camera** (2026-12-21, by its owner, from the log): 16 to 22 pictures a second arrived, every third one was shown, 5 to 7.5 a second. A sharp picture has 40 to 53 KB and takes 140 to 165 ms to decode, 70 ms without the camera's interrupts: 8000 of them a second take more than half of the processor. No error of the driver's in 199 s; the first buffer was the right one.
 
 ## Licence
 

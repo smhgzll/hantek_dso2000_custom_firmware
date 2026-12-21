@@ -11,7 +11,7 @@
 * `dsomod sdr` on the console: `on`, `off`, `status`, `set`, `do`.
 * **Utility → Apps → Camera**: a USB microscope camera on the front port, live on the scope's screen ([docs/CAMERA.md](docs/CAMERA.md), [step by step](README.md#camera-step-by-step)). Freeze, zoom 2x and 4x, turn, brightness, contrast, color, flicker; pictures saved to the USB stick or
   in the scope (40), also with the button on the camera; the web page's tab **Camera** and `/api/cam`; `dsomod cam` on the console. It needs the network kernel, whose set of modules now has the camera's drivers, and a camera with Motion-JPEG.
-  **Tested in the emulator** with the recorded pictures of a real camera, and on a real DSO2D15 without a camera so far. It takes the place of the WiFi adapter. The scope's USB controller has too little room for such a camera's packets; a small module joins two of its buffers while the screen is open ([how](docs/CAMERA.md#room-for-the-packets)).
+  **Tested in the emulator** with the recorded pictures of a real camera, and with that camera on a real DSO2D15: 5 to 7.5 pictures a second, none broken in 199 s; saving was not tried there. It takes the place of the WiFi adapter. The scope's USB controller has too little room for such a camera's packets; a small module joins two of its buffers while the screen is open ([how](docs/CAMERA.md#room-for-the-packets)).
 * The emulator's USB controller has three endpoints, as the real chip turned out to have (Linux believes five).
 * The emulator has a USB camera: `UVCCAM=FILE` ([README](workspace/custom_fw/emu/suniv/README.md)). `make test-cam` is new.
 * The emulator has radio stations: property `air` of its FPGA ([README](workspace/custom_fw/emu/suniv/README.md)). `make test-sdr` is new.

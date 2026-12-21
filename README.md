@@ -131,7 +131,7 @@ That is with **Display → Refresh → Stock** (page 3 of the Display menu), the
 
 How to use it: [SDR, step by step](#sdr-step-by-step). Everything else: [docs/SDR.md](docs/SDR.md).
 
-**Also new: Camera.** **Utility → Apps → Camera** shows a USB microscope camera on the scope's screen: live, frozen, 2 or 4 times as large, saved as a file. It works in the emulator with the recorded pictures of a real camera. On a real DSO2D15 the driver and the screen run, **but no camera has been plugged into one yet**.
+**Also new: Camera.** **Utility → Apps → Camera** shows a USB microscope camera on the scope's screen: live, frozen, 2 or 4 times as large, saved as a file. It works in the emulator with the recorded pictures of a real camera. On a real DSO2D15 that camera ran for three minutes with 5 to 7.5 pictures a second and no broken one; saving was not tried there yet.
 It needs the network kernel, and a camera that sends Motion-JPEG. [Camera, step by step](#camera-step-by-step).
 
 ## What is new in 0.14.0: impedance graph, part tester, spectrum zoom
@@ -1336,7 +1336,7 @@ Press **Menu**, or **Close** on page 3. The scope has all its settings back.
 
 ### Camera, step by step
 
-Since 0.15.0. Tested in the emulator; on a real scope only without a camera so far.
+Since 0.15.0. Tested in the emulator and with one camera on a real DSO2D15, where it shows 5 to 7.5 pictures a second.
 
 **You need** a USB microscope or webcam that works on a PC without a driver of its own, and dsomod's **network kernel** (`dso3kb_dsomod_kernel_net.upk`). The camera takes the place of the WiFi adapter in the front port: the scope's USB chip does not manage both at once, not even on a USB hub.
 
