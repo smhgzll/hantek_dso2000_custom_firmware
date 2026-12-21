@@ -166,10 +166,28 @@ The questions were timed within 0.12.0, before and after its last change to them
 with 0.11.0 itself; that part of the code was the same there. The analyzer takes all the CPU
 time it can get in both versions (98 % busy now).
 
-Smooth stops at 30 captures a second on purpose
+Smooth stopped at 30 captures a second on purpose until 0.14.0
 ([PERFORMANCE.md](PERFORMANCE.md#even-frames)); the idle time is there for the web page, the
 Logger and the knobs. What made the difference is in
 [PERFORMANCE.md](PERFORMANCE.md#what-phoenix-wasted). Not measured on a real scope yet.
+
+### 0.15.0 against 0.14.0 (emulator, 2026-12-21)
+
+The emulator at its own speed (without the settings below), CH1 and CH2 on, 4K, Refresh = Smooth,
+no measurements. Only `nograb.so` was exchanged, the state before the change against the one after
+it; `/tmp/dsomod-pace.stats`, one round of 5 s each. The first column of numbers is the commit before, which
+has everything else of 0.15.0.
+
+| Scene | Before: captures/s, CPU time for each | After |
+|---|---|---|
+| 200 µs/div, a square wave, dsomod's renderer (Amber Phosphor) | 28.9, 26.3 ms | 38.4, 20.0 ms |
+| 10 ns/div, the same look | 29.8, 17.6 ms | 56.8, 11.4 ms |
+| 200 µs/div, stock look | 28.3, 27.4 ms | 41.5, 18.2 ms |
+| 50 µs/div, stock look, a band of noise over the whole height | 14.5, 54.7 ms | 40.3, 19.0 ms |
+| 200 µs/div, stock look, no trigger (Auto) | 7.6; phoenix takes 78 % of the CPU | 8.1; 30 % |
+
+What was done is in [PERFORMANCE.md](PERFORMANCE.md#what-phoenix-wasted). The emulator models neither
+the caches nor the wait for the SPI port, so a real scope will give other numbers. Not measured there yet.
 
 ### How the comparison is measured
 

@@ -133,6 +133,8 @@ SHIM_SRCS += pgpio.c
 SHIM_SRCS += pdirt.c
 # pictures filled in one go
 SHIM_SRCS += pfast.c
+# the traces' pixels without floating point
+SHIM_SRCS += pcol.c
 # the mouse pointer over phoenix
 SHIM_SRCS += pptr.c
 $(OUT)/nograb.so: ptr.h

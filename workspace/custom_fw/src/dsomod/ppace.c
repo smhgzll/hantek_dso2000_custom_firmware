@@ -24,8 +24,14 @@
  *  - the nap after a capture that gave no frame (0.1 or 0.6 s) ends when a
  *    setting is done: a knob step that cut a capture short showed only then.
  *
+ *  - while a capture runs or waits for its trigger, the acquisition thread
+ *    asks the FPGA "is it there?" without a break: 200 times a capture and
+ *    more, each time over SPI, with real-time priority, and nobody else gets
+ *    the processor. Here it naps between two questions, an eighth of the
+ *    time it has waited already, 0.1 to 2 ms (wait_ready()).
+ *
  *              shortest interval    phoenix's share of the processor
- *   smooth     33 ms (30 a second)  80 %
+ *   smooth     17 ms (60 a second)  80 %
  *   economy    66 ms (15 a second)  40 %
  *   stock      as phoenix does it
  *
@@ -42,7 +48,8 @@
  *
  * How: util_thread_wait_if_pause_begain and
  * anolis_async_task_wait_if_pause_begain (libanolis) and usleep (libc) are
- * exported here and pass on; they act only for phoenix's two threads, and
+ * exported here and pass on (the question to the FPGA, 0xb6004, is replaced
+ * by a jump); they act only for phoenix's two threads, and
  * usleep only for the two calls named below, by their return addresses. The
  * code around them is compared first (CHECK).
  *
@@ -52,9 +59,12 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/futex.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <time.h>
+#include <sys/mman.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #include "theme.h"
@@ -79,6 +89,9 @@ int pspec_full(void) HIDDEN;                    /* pspec.c: the whole LCD is dso
 #define LR_NONE2     0x5d7c4u                   /* usleep(500000): and phoenix waits for a trigger */
 #define P_RESUMED    (0x98d150u + 0x8964)       /* uint8: a setting is done, the next capture starts afresh */
 
+#define READY        0xb6004u                   /* int (void): bit 1 of R 0x0d, the record is there */
+#define READ16       0xbf3f0u                   /* int (int register, uint16_t *) */
+
 static const struct { uint32_t at, word; } CHECK[] = {
     /* the drawing thread: wait_if_pause_begain([0xea838 + 0x40]); if
      * (!empty(0xeadf8)) commands; ... ; reblit; usleep(100000) */
@@ -95,9 +108,10 @@ static const struct { uint32_t at, word; } CHECK[] = {
 static const struct { uint32_t at, n, fnv; } FN[] = {
     { 0x42494, 140, 0xebe501c5 },               /* the queue: put */
     { 0xa2040, 24, 0x1b2d37af },                /* commands: none? */
+    { READY, 40, 0xc6058343 },                  /* is the record there? */
 };
 
-static const struct { int min_ms, share; } MODE[PC_N] = { { 33, 80 }, { 66, 40 }, { 0, 100 } };
+static const struct { int min_ms, share; } MODE[PC_N] = { { 17, 80 }, { 66, 40 }, { 0, 100 } };
 
 static volatile int g_on;                       /* the code is the known one */
 
@@ -150,9 +164,15 @@ static void stats(int64_t t, int64_t cpu, int mode)
 static int pace_now(void) { return pspec_full() ? PC_SMOOTH : theme_pace(); }
 
 /* ------------------------------------------------------------ the two threads */
+static int g_frames;                            /* futex: counts what the acquisition thread has put into the queue */
+
 /* before a capture; the thread has no lock */
 static void before_capture(const void *t, int mode)
 {
+    if (queued()) {                             /* a new frame: the drawing thread need not wait for its next look */
+        __sync_fetch_and_add(&g_frames, 1);
+        syscall(SYS_futex, &g_frames, FUTEX_WAKE | FUTEX_PRIVATE_FLAG, 1, 0, 0, 0);
+    }
     static int64_t start, cpu, avg;             /* of the capture before; its CPU time, smoothed */
     int64_t now = clock_us(CLOCK_MONOTONIC), c = clock_us(CLOCK_PROCESS_CPUTIME_ID);
     stats(now, c, mode);
@@ -180,8 +200,11 @@ static void before_frame(const void *task, int mode)
 {
     const void *t = *(const void *const *)((const char *)task + 0x1c);
     int64_t t0 = clock_us(CLOCK_MONOTONIC), now = t0;
-    while (mode != PC_STOCK && !queued() && !commands() && !(t && asked_to_pause(t)) && now - t0 < 100000) {
-        nap_us(now - t0 < 50000 ? 2000 : 5000);
+    while (mode != PC_STOCK && now - t0 < 100000) {
+        int n = *(volatile int *)&g_frames;
+        if (queued() || commands() || (t && asked_to_pause(t))) break;
+        struct timespec look = { 0, 5000000 };  /* a frame ends the wait at once, the others are looked for */
+        syscall(SYS_futex, &g_frames, FUTEX_WAIT | FUTEX_PRIVATE_FLAG, n, &look, 0, 0);
         now = clock_us(CLOCK_MONOTONIC);
     }
     if (queued()) {
@@ -191,6 +214,47 @@ static void before_frame(const void *task, int mode)
     }
 }
 
+/* ------------------------------------------------------------ waiting for a record */
+static volatile pthread_t g_acq;                /* the acquisition thread */
+
+/* instead of phoenix's question. In the acquisition thread a "no" comes after
+ * a nap and a second look, so phoenix's loop around it turns at that pace;
+ * its own limits (Auto's time, stop, a new setting) are looked at every time */
+static int wait_ready(void)
+{
+    static int64_t since, last;
+    static int coarse;                          /* a kernel whose naps are far longer: no naps */
+    int (*read16)(int, uint16_t *) = (int (*)(int, uint16_t *))READ16;
+    uint16_t v = 0;
+    read16(0x0d, &v);
+    if (coarse || !g_on || !pthread_equal(g_acq, pthread_self()) || pace_now() == PC_STOCK) return v >> 1 & 1;
+    if (v & 2) { last = 0; return 1; }
+    int64_t now = clock_us(CLOCK_MONOTONIC);
+    if (now - last > 20000) since = now;        /* the first question of this capture */
+    long us = (long)((now - since) / 8);
+    us = us < 100 ? 100 : us > 2000 ? 2000 : us;
+    nap_us(us);
+    last = clock_us(CLOCK_MONOTONIC);
+    static int slow;
+    if (last - now > us + 6000) { if (++slow > 20) coarse = 1; } else slow = 0;
+    v = 0;
+    read16(0x0d, &v);
+    if (v & 2) last = 0;
+    return v >> 1 & 1;
+}
+
+static int jump(uint32_t at, void *to)
+{
+    uintptr_t pg = at & ~0xfffu, len = (at + 8 - pg + 0xfff) & ~0xfffu;
+    if (syscall(SYS_mprotect, pg, len, PROT_READ | PROT_WRITE | PROT_EXEC)) return -1;
+    volatile uint32_t *f = (volatile uint32_t *)(uintptr_t)at;
+    f[1] = (uint32_t)(uintptr_t)to;
+    f[0] = 0xe51ff004;                          /* ldr pc, [pc, #-4] */
+    syscall(SYS_mprotect, pg, len, PROT_READ | PROT_EXEC);
+    syscall(0x0f0002, pg, pg + len, 0);         /* __ARM_NR_cacheflush */
+    return 0;
+}
+
 /* ------------------------------------------------------------ the hooks */
 typedef void (*wait_t)(void *);
 
@@ -198,7 +262,7 @@ void util_thread_wait_if_pause_begain(void *t)
 {
     static wait_t real;
     if (!real) real = (wait_t)phook_real_fn("libanolis", "util_thread_wait_if_pause_begain");
-    if (g_on && t && t == *(void *const volatile *)(uintptr_t)P_ACQ) before_capture(t, pace_now());
+    if (g_on && t && t == *(void *const volatile *)(uintptr_t)P_ACQ) { g_acq = pthread_self(); before_capture(t, pace_now()); }
     if (real) real(t);
 }
 
@@ -337,5 +401,6 @@ HIDDEN void ppace_start(void)
         return;
     }
     g_on = 1;
+    jump(READY, (void *)wait_ready);            /* (fails: phoenix asks without a break, as before) */
     phook_report("pace", "on", "even frames, time left for the menus (Display > Refresh)");
 }

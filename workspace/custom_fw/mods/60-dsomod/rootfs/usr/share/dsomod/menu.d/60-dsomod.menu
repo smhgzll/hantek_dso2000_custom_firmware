@@ -197,7 +197,7 @@ default = balanced
 exec = /usr/bin/dsomod theme perf {}
 
 # how often captures are made and drawn (docs/PERFORMANCE.md). Smooth: up to
-# 30 a second at even intervals; Economy: up to 15; Stock: phoenix's own
+# 60 a second at even intervals; Economy: up to 15; Stock: phoenix's own
 # rhythm, three at once and then a pause.
 item
 menu = utility_disp_menu.xml

@@ -26,7 +26,7 @@ has to wait for both.
 
 | Choice | Shortest time between two captures | phoenix's share of the CPU | |
 |---|---|---|---|
-| `Smooth` (default) | 33 ms | at most 80 % | each frame is drawn when it is ready, at even intervals |
+| `Smooth` (default) | 17 ms (33 ms until 0.14.0) | at most 80 % | each frame is drawn when it is ready, at even intervals |
 | `Economy` | 66 ms | at most 40 % | half as many frames; more time for the web page, the Logger, WiFi |
 | `Stock` | – | – | as phoenix does it |
 
@@ -43,13 +43,25 @@ Economy the sleep ends with the setting (emulator: about 0.1 s for every step).
 While the [LCR meter, the impedance graph, the part tester or the voltmeter](METER.md) covers the screen it is always Smooth. With Stock, phoenix's drawing thread
 then only sleeps, with its lock held, and a setting took 1 to 9 s on a real scope instead of 0.2 s.
 
+Since 0.15.0 the share of the processor sets the pace in Smooth, not a fixed 30 frames a
+second: whatever makes a frame cheaper makes the picture quicker
+([numbers](BENCHMARKS.md#0150-against-0140-emulator-2026-12-21)).
+
+**Waiting costs little.** While a capture runs or waits for its trigger, phoenix's capturing
+thread asks the FPGA for its status without a break, with real-time priority: 200 questions a
+capture and more, and nobody else gets the processor. Since 0.15.0 it naps between two
+questions, for an eighth of the time it has waited already, 0.1 to 2 ms, so a capture is seen
+at most an eighth later than it could be (`wait_ready()`; Smooth and Economy). Without a
+trigger the number of frames stays the same, about 8 a second: Auto gives the trigger 0.1 s each
+time, that is phoenix's rule and stays.
+
 `PACE=smooth|economy|stock` in `/etc/dsomod/theme.conf`, or `dsomod theme pace VALUE`.
 Code: `ppace.c`.
 
 ## What phoenix wasted
 
 Found by sampling the program counter in the emulator, and by reading the code that came up
-most. All four are in Hantek's software, with or without dsomod.
+most. All of them are in Hantek's software, with or without dsomod.
 
 | What phoenix or its library does | What it costs | dsomod since 0.12.0 |
 |---|---|---|
@@ -57,6 +69,8 @@ most. All four are in Hantek's software, with or without dsomod.
 | **The USB mode pin comes and goes.** `gpio_input` reads GPIO 139 five times a second and takes it out of sysfs again | the kernel starts a whole program, `/sbin/mdev`, ten times a second to tell it | the pin stays, a look is one read (`pgpio.c`): 1 process a second in place of 11 |
 | **Every repaint is the whole screen.** libanolis works out which parts changed, sets the clip to them, and then overwrites it with the whole window | 800 × 480 pixels with all their widgets for the clock and the network badge, four times a second | only the changed rectangles, and only the widgets that touch them (`pdirt.c`) |
 | **Pictures are filled one pixel at a time**, with one call of `memcpy` for each; phoenix clears its 250 × 100 reference panel that way for every frame | about a quarter of phoenix's time outside the kernel (emulator) | eight pixels at a time (`pfast.c`) |
+| **A trace's pixels are worked out in floating point, one by one.** Where there are more samples than pixels, libanolis draws a vertical line for each column (`0x5bb70`), and for a dot trace a dot for each sample (`0x5b3a0`): the height times the scale in double precision, then two counters compared as doubles for a block that is one pixel big. The processor has no floating point unit | about ten calls of the soft float library for each pixel; a band of 760 × 300 pixels takes 125 ms | since 0.15.0: 1.3 ms for the same band, the same pixels, in integers with a table of heights (`pcol.c`; both times with qemu-arm on a PC). Only without dsomod's own renderer, which never used these |
+| **Every register of the FPGA takes the long way.** Two dozen transfers of 4 bytes for a capture, each through the kernel: three system calls, a second thread that does the transfer, an interrupt | about 1 ms of a capture (emulator, which does not model the wire's pauses) | since 0.15.0: the bytes are moved by hand, the chip select is one write to its port (`pbulk_short()`, `pbulk_pin()` in `pbulk.c`) |
 
 The functions replaced are compared whole before, and with any other phoenix or libanolis
 they stay as they are. Two checks are built in:
@@ -72,11 +86,21 @@ they stay as they are. Two checks are built in:
   about 840 partial paints through all menus differed in no pixel. `make test-gfx` does the
   same with made-up windows on the PC.
 
+* **The drawing in integers was compared with the original.** `tests/gfx/pcol_arm.c` runs
+  libanolis's own machine code next to dsomod's on random traces, scales, picture sizes and
+  callbacks, and compares every pixel: no difference in 10 000 rounds, and three faults put in on
+  purpose were found.
+* **Every status of the FPGA is checked.** Two bits of the register phoenix asks for most are
+  always 1. Before the first use the FPGA's version is read by the kernel and 32 times by hand,
+  and the status 64 times; after that a status without those bits is asked for again, and when it is wrong a
+  second time the kernel's way comes back for good. `/tmp/dsomod-fpga-noregs` switches back to it
+  for a comparison.
+
 libanolis does not cut a letter at the edge of the clip: it leaves it out, and at the right and the lower edge all that follow too. With the whole window as the clip that shows nowhere;
 in a partial paint it took the 5 off `500.00KSa/s` in the stock look, a text 1 pixel wider on each side than its widget (until 0.13.0, after every start of phoenix). Since 0.14.0 a text at an edge is drawn whole,
 what lies around the rectangle is put back (`pdirt_text()`), and each rectangle is 4 pixels wider on both sides.
 
-`dsomod report` lists them as `gpio`, `repaint` and `fill`.
+`dsomod report` lists them as `gpio`, `repaint`, `fill`, `columns` and `fpga-regs`.
 
 ## A question takes milliseconds, not a tenth of a second
 

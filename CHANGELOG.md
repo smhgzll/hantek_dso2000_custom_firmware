@@ -17,7 +17,11 @@
 * **Long records are read from the FPGA without the kernel's stops** (the receiver and the spectrum's narrow spans). Every record is compared with the old way at four places, and the old way stays if they differ.
   The wire runs at 100 MHz, and the DMA controller takes the bytes while the processor works on the piece before. On a real DSO2D15 7.4 million samples took 1.8 to 2.1 s instead of 6.5 to 7.7 s
   ([docs/SPECTRUM_ARCHITECTURE.md](docs/SPECTRUM_ARCHITECTURE.md#100-mhz-and-dma)).
-* **phoenix's own block reads by DMA** (the screen, zoom, saving, SCPI), checked against the kernel's. On a real DSO2D15: the same bytes, a quarter of the interrupts, but no more frames a second; phoenix itself is the limit.
+* **phoenix's own block reads by DMA** (the screen, zoom, saving, SCPI), checked against the kernel's. On a real DSO2D15: the same bytes, a quarter of the interrupts, but no more frames a second.
+* **More frames a second.** Smooth no longer stops at 30: it takes what 80 % of the processor gives, up to 60. And a frame costs less: libanolis worked out every pixel of a dense trace in floating point, now in integers with the same result;
+  the FPGA's registers are read and written without the kernel, each status checked; and phoenix's capturing thread naps between its questions "is the capture there?". In the emulator 29 to 38 frames a second at 200 µs/div, 30 to 57 at 10 ns/div,
+  15 to 40 with a band of noise in the stock look; without a trigger phoenix takes 30 % of the processor instead of 78 % ([docs/BENCHMARKS.md](docs/BENCHMARKS.md#0150-against-0140-emulator-2026-12-21), [docs/PERFORMANCE.md](docs/PERFORMANCE.md#what-phoenix-wasted)).
+  Run in the emulator only.
 * **Pieces → Gapless** in the receiver: AM, USB, LSB, CW and narrow FM without gaps (FM radio stays in pieces). The scope runs in roll mode at up to 1.6 MSa/s, a thread in phoenix reads the FPGA's ring as it is written, and the web page joins the pieces to the sample.
   Run in the emulator only ([step by step](docs/SDR.md#gapless-step-by-step), [how](docs/SDR.md#gapless-the-ring-in-roll-mode)).
 * **Pieces → Smooth** in the receiver: a lower rate and no RDS, for a larger share of the time heard, much less clean.

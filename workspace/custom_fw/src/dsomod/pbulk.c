@@ -32,11 +32,21 @@
  * at the kernel's clock: pbulk_ioctl() takes them where nograb.c hooks ioctl().
  * The first 8 and then every 64th are also read by the kernel and compared.
  *
+ * The registers, two dozen for every capture and hundreds while phoenix waits
+ * for one, take the same short way: pbulk_short() moves the 4 to 8 bytes by
+ * hand and pbulk_pin() the chip select with one write to its port. Through the
+ * kernel each of them costs three system calls, a second thread that does the
+ * transfer and an interrupt. A read of a register keeps the pause between
+ * address and answer (pgpio.c, pgpio_split()). Bits 6 and 11 of the status, R
+ * 0x0d, are always 1, and that is the register phoenix asks for most: each
+ * answer is checked by them, and with a wrong one the kernel's way comes back.
+ *
  * Nothing is taken on trust: pbulk_check() reads a piece both ways and
  * compares it. When they differ the next slower way is taken (the processor
  * at 50, 33, then 25 MHz), and when that does not help phoenix's own way
  * stays for good. The file /tmp/dsomod-fpga-stock keeps this off (to measure
- * one against the other), /tmp/dsomod-fpga-nodma the DMA.
+ * one against the other), /tmp/dsomod-fpga-nodma the DMA,
+ * /tmp/dsomod-fpga-noregs the registers.
  */
 #include <fcntl.h>
 #include <pthread.h>
@@ -61,9 +71,12 @@ int pdeep_on(void) HIDDEN;                                             /* pdeep.
 #define POWER     "/sys/devices/platform/soc/1c06000.spi/power/control"
 #define STOCK     "/tmp/dsomod-fpga-stock"
 #define NODMA     "/tmp/dsomod-fpga-nodma"
+#define NOREGS    "/tmp/dsomod-fpga-noregs"
 #define COMPACT   "/proc/sys/vm/compact_unevictable_allowed"
 #define DMA       0x01c02000u
-#define CCU       0x01c20000u
+#define CCU       0x01c20000u           /* (and the pins, at + 0x800) */
+#define PE_CFG0   (0x890u / 4)          /* what the pins PE0..7 are, 4 bits each: 1 output */
+#define PE_DAT    (0x8a0u / 4)
 
 /* the controller's registers, words from its base (spi-sun6i.c) */
 enum { GCR = 0x04 / 4, TCR = 0x08 / 4, IER = 0x10 / 4, ISR = 0x14 / 4, FCR = 0x18 / 4, FSR = 0x1c / 4,
@@ -101,6 +114,7 @@ static uint8_t *g_pg;
 static uint32_t g_phys[2];
 static volatile uint8_t *g_pv[2];
 static int g_io;                        /* phoenix's block reads by DMA: 1 on, -1 off for good */
+static int g_reg;                       /* its registers by hand: 1 on, 2 being tried, -1 off for good */
 static int g_raw;                       /* set: this read goes to the kernel (to compare) */
 static unsigned g_io_n;
 static struct { int on, slot; uint8_t *to; unsigned n; uint32_t at; int deep; uint32_t was, ccr, fcr; } g_fly;
@@ -113,6 +127,9 @@ static int put(const char *path, const char *s)
     syscall(SYS_close, fd);
     return r == n ? 0 : -1;
 }
+
+/* the port's clock may stop between two transfers again */
+static void power_down(void) { if (g_io <= 0 && g_reg <= 0) put(POWER, "auto"); }
 
 static void *map(uint32_t at)
 {
@@ -358,7 +375,7 @@ HIDDEN void pbulk_begin(void)
 HIDDEN void pbulk_end(void)
 {
     pbulk_finish();
-    if (g_ready && g_io <= 0) put(POWER, "auto");
+    if (g_ready) power_down();
     g_ready = 0;
 }
 
@@ -369,7 +386,7 @@ HIDDEN void pbulk_read(uint32_t at, uint8_t *buf, unsigned n, int deep)
         if (!fast(at, buf + HEAD, n, deep)) return;
         if (WAYS[g_slow].dma) { g_slow = 1; phook_report("fpga-dma", "off", "the DMA did not finish: the processor reads"); stock(at, buf, n, deep); return; }
         off("the port did not answer: the kernel's way");
-        put(POWER, "auto");
+        power_down();
         g_ready = 0;
     }
     stock(at, buf, n, deep);
@@ -407,7 +424,7 @@ HIDDEN int pbulk_check(uint32_t at, uint8_t *buf, unsigned n, int deep)
     }
     off("other data than the kernel's: the kernel's way");
 shut:
-    put(POWER, "auto");
+    power_down();
     g_ready = 0;
     return first ? 0 : -1;
 }
@@ -448,7 +465,7 @@ HIDDEN void pbulk_finish(void)
 static void io_off(const char *why)
 {
     g_io = -1;
-    put(POWER, "auto");
+    power_down();
     phook_report("fpga-io", "off", why);
 }
 
@@ -537,6 +554,121 @@ HIDDEN int pbulk_ioctl(int fd, const void *xfer)
         }
         static int said;
         if (!said) { said = 1; phook_report("fpga-io", "on", "phoenix's own block reads by DMA, checked against the kernel's"); }
+    }
+    return 1;
+}
+
+/* ------------------------------------------------ phoenix's registers */
+#define STATUS      0x0d
+#define STATUS_ONES 0x0840              /* bits 11 and 6 are always 1 */
+#define VERSION     0x0a
+
+static void reg_off(const char *why)
+{
+    g_reg = -1;
+    power_down();
+    phook_report("fpga-regs", "off", why);
+}
+
+/* about a microsecond: the FPGA looks at the chip select for 0.13 us, and an
+ * answer is ready a little after the address */
+static void moment(void) { for (int i = 0; i < 8; i++) (void)g_ccu[PE_DAT]; }
+
+/* from pgpio.c with phoenix's SPI lock held: 1 = the chip select is at level.
+ * Nothing else writes port E while the scope runs: PE5 only starts the FPGA */
+HIDDEN int pbulk_pin(int level)
+{
+    if (g_reg <= 0 || (g_ccu[PE_CFG0] >> 28 & 7) != 1) return 0;
+    uint32_t v = g_ccu[PE_DAT];
+    g_ccu[PE_DAT] = level ? v | 1u << 7 : v & ~(1u << 7);
+    moment();
+    return 1;
+}
+
+/* 2 to 8 bytes, the chip select already low; the answer to rx (NULL: none) */
+static int reg_xfer(const uint8_t *tx, uint8_t *rx, unsigned n)
+{
+    volatile uint32_t *r = g_r;
+    uint8_t b[8] __attribute__((aligned(4)));
+    uint32_t was = r[TCR] & ~TCR_XCH, tcr = was & ~(TCR_SS | TCR_DHB);
+    unsigned first = rx && n > 2 ? 2 : n;               /* pgpio_split(): the pause before the answer */
+    r[IER] = 0;
+    r[ISR] = ~0u;
+    r[FCR] = r[FCR] | FCR_RESET;
+    r[TCR] = tcr;
+    int bad = burst(tcr, tx, first, b, first);
+    if (rx) memcpy(rx, b, first);
+    if (!bad && first < n) {
+        moment();
+        bad = burst(tcr, tx + first, n - first, b, n - first);
+        memcpy(rx + first, b, n - first);
+    }
+    r[TCR] = was;
+    if (bad) r[FCR] = r[FCR] | FCR_RESET;
+    r[ISR] = ~0u;
+    return bad;
+}
+
+static unsigned reg_ask(int no, int *bad)
+{
+    int (*cs)(int, int) = (int (*)(int, int))GPIO_OUT;
+    uint8_t tx[4] = { 0xa0, (uint8_t)(no << 2), 0, 0 }, rx[4] = { 0, 0, 0, 0 };
+    cs(PIN_CS, 1); cs(PIN_CS, 0);
+    if (reg_xfer(tx, rx, 4)) *bad = 1;
+    return rx[2] | (unsigned)rx[3] << 8;
+}
+
+/* the FPGA's version from the kernel, then 32 times by hand, and the status
+ * 64 times: 0 = all as expected. The chip select is low before and after */
+static int reg_try(int fd)
+{
+    int (*cs)(int, int) = (int (*)(int, int))GPIO_OUT;
+    uint8_t tx[4] = { 0xa0, VERSION << 2, 0, 0 }, rx[4] = { 0, 0, 0, 0 };
+    struct spi_ioc_transfer x = { .tx_buf = (uintptr_t)tx, .rx_buf = (uintptr_t)rx, .len = 4, .speed_hz = 50000000, .bits_per_word = 8 };
+    if (syscall(SYS_ioctl, fd, SPI_IOC_MESSAGE(1), &x) < 0) return -1;
+    unsigned want = rx[2] | (unsigned)rx[3] << 8;
+    int bad = 0;
+    for (int i = 0; i < 32 && !bad; i++) if (reg_ask(VERSION, &bad) != want) bad = 1;
+    for (int i = 0; i < 64 && !bad; i++) if ((reg_ask(STATUS, &bad) & STATUS_ONES) != STATUS_ONES) bad = 1;
+    cs(PIN_CS, 1); cs(PIN_CS, 0);
+    return bad ? -1 : 0;
+}
+
+/* from nograb.c's ioctl(): 1 = this read or write of a register was done here */
+HIDDEN int pbulk_short(int fd, const void *xfer)
+{
+    const struct spi_ioc_transfer *x = xfer;
+    if (g_reg < 0 || g_raw || g_fly.on || !pdeep_on() || !x->tx_buf || x->len < 3 || x->len > 8) return 0;
+    const uint8_t *tx = (const uint8_t *)(uintptr_t)x->tx_buf;
+    uint8_t *rx = (uint8_t *)(uintptr_t)x->rx_buf;
+    if (tx[0] != (rx ? 0xa0 : 0xa8)) return 0;
+    static unsigned calls; static int held;
+    if (!(calls++ & 4095)) held = !syscall(SYS_access, STOCK, 0) || !syscall(SYS_access, NOREGS, 0);
+    if (held) return 0;
+    if (!g_reg) {
+        if (!g_r) g_r = map(SPI1);
+        if (!g_ccu) g_ccu = map(CCU);
+        if (!g_r || !g_ccu || put(POWER, "on")) { reg_off("the port cannot be used: the kernel's way"); return 0; }
+        g_reg = 2;
+        return 0;                                       /* this one sets the kernel's clock */
+    }
+    if ((g_r[GCR] & 3) != 3 || !(g_r[CCR] & CCR_DRS)) return 0;
+    if (g_reg == 2) {
+        if (reg_try(fd)) { reg_off("another answer than the kernel's: the kernel's way"); return 0; }
+        g_reg = 1;
+        phook_report("fpga-regs", "on", "phoenix's registers without the kernel, each status checked");
+    }
+    if (reg_xfer(tx, rx, x->len)) { reg_off("the port did not answer: the kernel's way"); return 0; }
+    if (rx && tx[1] == STATUS << 2 && x->len == 4 && ((rx[2] | (unsigned)rx[3] << 8) & STATUS_ONES) != STATUS_ONES) {
+        int bad = 0;
+        unsigned v = reg_ask(STATUS, &bad);
+        if (bad || (v & STATUS_ONES) != STATUS_ONES) {
+            ((int (*)(int, int))GPIO_OUT)(PIN_CS, 1);
+            ((int (*)(int, int))GPIO_OUT)(PIN_CS, 0);
+            reg_off("a wrong status: the kernel's way");
+            return 0;
+        }
+        rx[2] = (uint8_t)v; rx[3] = (uint8_t)(v >> 8);
     }
     return 1;
 }

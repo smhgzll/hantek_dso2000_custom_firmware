@@ -42,6 +42,8 @@
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 void phook_report_at(const char *name, const char *state, const char *pre, uint32_t at, const char *post) HIDDEN;
 
+int pbulk_pin(int level) HIDDEN;                 /* pbulk.c: the chip select by one write to its port */
+
 #define G_OUT   0xc0658u                        /* int gpio_output(int pin, int level) */
 #define G_IN    0xc0840u                        /* long gpio_input(int pin) */
 #define PIN_CS  135                             /* phoenix leaves this one in sysfs, others not */
@@ -127,6 +129,7 @@ static int gpio_out(int pin, int level)
         while (now_us() - g_held < HOLD_US) { }  /* short: the clock itself takes its time */
         g_held = 0;
     }
+    if (pin == PIN_CS && fd >= 0 && pbulk_pin(level)) { g_edges++; return 0; }
     for (int i = 0; i < 2 && r != 1; i++) {
         if (fd < 0) fd = set_up(pin, 1);
         if (fd < 0) break;
