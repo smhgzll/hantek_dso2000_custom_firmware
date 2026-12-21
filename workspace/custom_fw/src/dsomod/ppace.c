@@ -28,7 +28,7 @@
  *    asks the FPGA "is it there?" without a break: 200 times a capture and
  *    more, each time over SPI, with real-time priority, and nobody else gets
  *    the processor. Here it naps between two questions, an eighth of the
- *    time it has waited already, 0.1 to 2 ms (wait_ready()).
+ *    time it has waited already, 0.5 to 2 ms (wait_ready()).
  *
  *              shortest interval    phoenix's share of the processor
  *   smooth     17 ms (60 a second)  80 %
@@ -219,20 +219,26 @@ static volatile pthread_t g_acq;                /* the acquisition thread */
 
 /* instead of phoenix's question. In the acquisition thread a "no" comes after
  * a nap and a second look, so phoenix's loop around it turns at that pace;
- * its own limits (Auto's time, stop, a new setting) are looked at every time */
+ * its own limits (Auto's time, stop, a new setting) are looked at every time.
+ * Also in Stock: through the kernel each question put this thread to sleep for
+ * a moment, and that was all the time the drawing thread had. By hand
+ * (pbulk_short()) a question takes no nap of its own: without one here a real
+ * scope drew 18 frames a second in place of 25 */
 static int wait_ready(void)
 {
-    static int64_t since, last;
+    static int64_t since, last;                 /* the first "no" of this capture; the latest one, 0: none */
     static int coarse;                          /* a kernel whose naps are far longer: no naps */
     int (*read16)(int, uint16_t *) = (int (*)(int, uint16_t *))READ16;
     uint16_t v = 0;
-    read16(0x0d, &v);
-    if (coarse || !g_on || !pthread_equal(g_acq, pthread_self()) || pace_now() == PC_STOCK) return v >> 1 & 1;
-    if (v & 2) { last = 0; return 1; }
-    int64_t now = clock_us(CLOCK_MONOTONIC);
-    if (now - last > 20000) since = now;        /* the first question of this capture */
+    int mine = g_on && !coarse && pthread_equal(g_acq, pthread_self());
+    int64_t now = mine ? clock_us(CLOCK_MONOTONIC) : 0;
+    if (!mine || !last || now - last > 500) {   /* (otherwise the last answer is a moment old) */
+        read16(0x0d, &v);
+        if (!mine || v & 2) { if (mine) last = 0; return v >> 1 & 1; }
+        if (!last || now - last > 20000) since = now;
+    }
     long us = (long)((now - since) / 8);
-    us = us < 100 ? 100 : us > 2000 ? 2000 : us;
+    us = us < 500 ? 500 : us > 2000 ? 2000 : us;
     nap_us(us);
     last = clock_us(CLOCK_MONOTONIC);
     static int slow;

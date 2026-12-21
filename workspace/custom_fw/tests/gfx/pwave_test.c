@@ -3,7 +3,10 @@
  *
  *   spans   the line through the samples: each sub-column's lowest and highest
  *           y may differ by 2/256 of a pixel (the plain version rounds twice)
- *   brush, cover, halo   the same numbers and the same pixels
+ *   brush   the same numbers
+ *   paint   the glow, the line and its core (or the phosphor) in one pass over
+ *           blocks of 16 columns: the same pixels as three passes one after
+ *           the other, each column by column
  *
  * on random samples, sample rates, widths, glows and colours. Then it times
  * both on two channels of 4000 samples (host CPU: a ratio, not scope timing).
@@ -31,6 +34,8 @@ int palign_view(int ch, const int16_t *d, int n, double start, double span, doub
 
 /* ---- the plain versions (pwave.c until 2026-12-12); the plain spans are
  * spans_vectors_slow() */
+static int32_t g_blo[NSMAX], g_bhi[NSMAX];
+static int16_t g_clo[MAXW], g_chi[MAXW];
 static void ref_brush(int r, int *ja, int *jb)
 {
     brush_table(r);
@@ -53,6 +58,7 @@ static void ref_brush(int r, int *ja, int *jb)
     *ja = a; *jb = b;
 }
 
+static uint16_t r_acc[MAXH];
 static void ref_cover(int ja, int jb, int ymin, int ymax, const out_t *o)
 {
     int sh = g_sub == 4 ? 2 : g_sub == 2 ? 1 : 0;
@@ -71,14 +77,14 @@ static void ref_cover(int ja, int jb, int ymin, int ymax, const out_t *o)
             int ra = lo >> 8, rb = (hi - 1) >> 8;
             if (ra < rmin) rmin = ra;
             if (rb > rmax) rmax = rb;
-            if (ra == rb) { g_acc[ra] += (uint16_t)(hi - lo); continue; }
-            g_acc[ra] += (uint16_t)(((ra + 1) << 8) - lo);
-            for (int r = ra + 1; r < rb; r++) g_acc[r] += 256;
-            g_acc[rb] += (uint16_t)(hi - (rb << 8));
+            if (ra == rb) { r_acc[ra] += (uint16_t)(hi - lo); continue; }
+            r_acc[ra] += (uint16_t)(((ra + 1) << 8) - lo);
+            for (int r = ra + 1; r < rb; r++) r_acc[r] += 256;
+            r_acc[rb] += (uint16_t)(hi - (rb << 8));
         }
         for (int r = rmin; r <= rmax; r++) {
-            unsigned a = g_acc[r] >> sh;
-            g_acc[r] = 0;
+            unsigned a = r_acc[r] >> sh;
+            r_acc[r] = 0;
             if (!a) continue;
             if (o->ph) {
                 uint8_t *p = o->ph + r * o->w + x;
@@ -110,8 +116,9 @@ static void ref_halo(int ja, int jb, int ymin, int ymax, int G, unsigned A, cons
             if (g_bhi[j] > hi) hi = g_bhi[j];
         }
         if (lo >= hi) { g_clo[x] = 32767; g_chi[x] = -32767; continue; }
-        g_clo[x] = (int16_t)(lo >> 8);
-        g_chi[x] = (int16_t)((hi - 1) >> 8);
+        int r0 = lo >> 8, r1 = (hi - 1) >> 8;
+        g_clo[x] = (int16_t)(r0 < -FAR ? -FAR : r0 > FAR ? FAR : r0);
+        g_chi[x] = (int16_t)(r1 < -FAR ? -FAR : r1 > FAR ? FAR : r1);
     }
     int x0 = xa - G < 0 ? 0 : xa - G, x1 = xb + G >= w ? w - 1 : xb + G;
     for (int x = x0; x <= x1; x++) {
@@ -178,7 +185,7 @@ static void make_map(map_t *m, int n)
 }
 
 static int32_t lo2[NSMAX], hi2[NSMAX];
-static uint16_t f1[W * H], f2[W * H];
+static uint16_t f1[W * H] __attribute__((aligned(32))), f2[W * H];
 static uint8_t p1[W * H], p2[W * H];
 static double ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 
@@ -211,32 +218,44 @@ int main(void)
         }
         if (bad) { printf("spans: run %d differs\n", it); return 1; }
         if (g_jmax < g_jmin) continue;
-        int r = rr(96, 512), ja, jb, ja2, jb2, G = rr(1, 12);
-        ref_brush(r, &ja2, &jb2);
-        memcpy(lo2, g_blo, sizeof lo2); memcpy(hi2, g_bhi, sizeof hi2);
-        brush(r, &ja, &jb);
-        if (ja != ja2 || jb != jb2) { puts("brush: range differs"); return 1; }
-        for (int j = ja; j <= jb; j++)
-            if (lo2[j] < hi2[j] ? lo2[j] != g_blo[j] || hi2[j] != g_bhi[j] : g_blo[j] < g_bhi[j]) { puts("brush: differs"); return 1; }
-        for (int i = 0; i < W * H; i++) f1[i] = f2[i] = (uint16_t)rnd();
+        int r = rr(96, 512), rk = r * 2 / 5, ja, jb, ja2, jb2, G = rnd() % 4 ? rr(1, 12) : 0;
+        paint_t c = { .ymin = m[0].ymin, .ymax = m[0].ymax, .G = G, .A = (unsigned)rr(0, 256), .core = rnd() % 3 != 0, .cocol = (uint16_t)rnd() };
+        for (int i = 0; i < W * H; i++) f1[i] = f2[i] = rnd() % 8 ? 0x0841 : (uint16_t)rnd();
         memset(p1, 0, sizeof p1); memset(p2, 0, sizeof p2);
         out_t o = { f1, W, (uint16_t)rnd(), (unsigned)(rnd() & 1 ? 256 : rr(0, 256)), NULL, 0 }, q = o;
         q.fr = f2;
-        unsigned A = (unsigned)rr(0, 256);
-        int y0 = m[0].ymin, y1 = m[0].ymax;
-        halo(ja, jb, y0, y1, G, A, &o); ref_halo(ja, jb, y0, y1, G, A, &q);
-        if (memcmp(f1, f2, sizeof f1)) { printf("halo: run %d differs\n", it); return 1; }
-        cover(ja, jb, y0, y1, &o); ref_cover(ja, jb, y0, y1, &q);
-        if (memcmp(f1, f2, sizeof f1)) { printf("cover: run %d differs\n", it); return 1; }
-        o.ph = p1; q.ph = p2; o.gain = q.gain = 120;
-        cover(ja, jb, y0, y1, &o); ref_cover(ja, jb, y0, y1, &q);
-        if (memcmp(p1, p2, sizeof p1)) { printf("cover (phosphor): run %d differs\n", it); return 1; }
+        /* the three passes one after the other */
+        for (int k = 0; k <= c.core; k++) {
+            ref_brush(k ? rk : r, &ja2, &jb2);
+            brush(k, k ? rk : r, &ja, &jb);
+            if (ja != ja2 || jb != jb2) { puts("brush: range differs"); return 1; }
+            for (int j = ja; j <= jb; j++) {
+                int32_t lo = g_br[k][0][j], hi = g_br[k][1][j];
+                if (g_blo[j] < g_bhi[j] ? g_blo[j] != lo || g_bhi[j] != hi : lo < hi) { puts("brush: differs"); return 1; }
+            }
+            if (k) { c.ka = ja; c.kb = jb; q.col = c.cocol; }
+            else {
+                c.ja = ja; c.jb = jb;
+                if (G) ref_halo(ja, jb, c.ymin, c.ymax, G, c.A, &q);
+                out_t h = q;
+                h.ph = p2; h.gain = 120;
+                ref_cover(ja, jb, c.ymin, c.ymax, &h);
+            }
+            ref_cover(ja, jb, c.ymin, c.ymax, &q);
+        }
+        paint(&c, &o);
+        for (int i = 0; i < W * H; i++)
+            if (f1[i] != f2[i]) { printf("paint: run %d differs at %d, %d\n", it, i % W, i / W); return 1; }
+        o.ph = p1; o.gain = 120; c.core = 0;
+        paint(&c, &o);
+        if (memcmp(p1, p2, sizeof p1) || memcmp(f1, f2, sizeof f1)) { printf("paint (phosphor): run %d differs\n", it); return 1; }
+        for (int i = 0; i < MAXH + 2; i++) if (g_acc[i]) { printf("paint: run %d leaves a sum at row %d\n", it, i); return 1; }
     }
     printf("traces: 6000 random ones: spans at most %ld/256 of a pixel apart (%ld columns), "
-           "brush, halo and cover the same\n", worst, cols);
+           "brush and paint the same\n", worst, cols);
     (void)off;
 
-    /* a frame: two channels, 4000 samples, width 1.5, glow */
+    /* a trace of 4000 samples, width 1.5, glow, core */
     g_sub = 4; g_ns = W * 4;
     for (int i = 0; i < 4000; i++) samples[i] = (int16_t)(abs(i % 1000 - 500) / 5);
     map_t m = { .base = 2 << 16, .step = (int64_t)W * 4 * 65536 / 4000, .ybase = 200 * 256, .ystep = 512, .i1 = 3999, .ymax = H - 1 };
@@ -244,15 +263,19 @@ int main(void)
     for (int v = 0; v < 2; v++) {
         double t0 = ms();
         for (int k = 0; k < 400; k++) {
-            int ja, jb;
             out_t o = { f1, W, 0xfe40, 256, NULL, 0 };
             spans_reset();
-            if (v) spans_vectors(&seg, &m); else spans_vectors_slow(samples, &m);
-            (v ? brush : ref_brush)(192, &ja, &jb);
-            (v ? halo : ref_halo)(ja, jb, 0, H - 1, 5, 130, &o);
-            (v ? cover : ref_cover)(ja, jb, 0, H - 1, &o);
-            (v ? brush : ref_brush)(77, &ja, &jb);
-            (v ? cover : ref_cover)(ja, jb, 0, H - 1, &o);
+            if (v) {
+                paint_t c = { .ymax = H - 1, .G = 5, .A = 130, .core = 1, .cocol = 0xffff };
+                spans_vectors(&seg, &m);
+                brush(0, 192, &c.ja, &c.jb); brush(1, 77, &c.ka, &c.kb);
+                paint(&c, &o);
+                continue;
+            }
+            int ja, jb;
+            spans_vectors_slow(samples, &m);
+            ref_brush(192, &ja, &jb); ref_halo(ja, jb, 0, H - 1, 5, 130, &o); ref_cover(ja, jb, 0, H - 1, &o);
+            ref_brush(77, &ja, &jb); o.col = 0xffff; ref_cover(ja, jb, 0, H - 1, &o);
         }
         t[v] = (ms() - t0) / 400;
     }
