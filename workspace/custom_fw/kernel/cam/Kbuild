@@ -1,0 +1,21 @@
+# The drivers for a USB camera on the front port, as modules for a kernel that
+# was built without them (kernel/build_cam.sh, docs/CAMERA.md). The sources of
+# uvcvideo and the V4L2 core are the kernel tree's own, copied next to this
+# file by the script; the options that the tree's configuration lacks are
+# given here, so neither the kernel nor its configuration changes.
+ccflags-y += -I$(srctree)/drivers/usb/musb
+ccflags-y += -DCONFIG_MEDIA_SUPPORT_MODULE=1 -DCONFIG_VIDEO_DEV_MODULE=1 -DCONFIG_VIDEO_V4L2_MODULE=1
+ccflags-y += -DCONFIG_VIDEOBUF2_CORE_MODULE=1 -DCONFIG_VIDEOBUF2_V4L2_MODULE=1 -DCONFIG_VIDEOBUF2_MEMOPS_MODULE=1
+ccflags-y += -DCONFIG_VIDEOBUF2_VMALLOC_MODULE=1 -DCONFIG_USB_VIDEO_CLASS_MODULE=1
+ccflags-y += -DCONFIG_USB_VIDEO_CLASS_INPUT_EVDEV=1
+
+obj-m += dsomod_usbfifo.o
+obj-m += videodev.o v4l2-common.o
+videodev-objs := v4l2-dev.o v4l2-ioctl.o v4l2-device.o v4l2-fh.o v4l2-event.o v4l2-ctrls.o v4l2-subdev.o \
+	v4l2-clk.o v4l2-async.o
+obj-m += frame_vector.o
+obj-m += videobuf2-common.o videobuf2-v4l2.o videobuf2-memops.o videobuf2-vmalloc.o
+videobuf2-common-objs := videobuf2-core.o
+obj-m += uvcvideo.o
+uvcvideo-objs := uvc_driver.o uvc_queue.o uvc_v4l2.o uvc_video.o uvc_ctrl.o uvc_status.o uvc_isight.o \
+	uvc_debugfs.o uvc_metadata.o

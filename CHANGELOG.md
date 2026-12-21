@@ -9,6 +9,10 @@
 * **RDS**: the station's name, its radio text, the kind of programme, traffic signs and the clock of FM stations.
 * **The web page's tab SDR**: plays the pieces, fills the gaps if you like, tunes with a click into the spectrum, saves what was heard. `GET` and `POST /api/sdr`, `GET /api/sdr/audio` ([docs/WEB_API.md](docs/WEB_API.md#sdr-apisdr)).
 * `dsomod sdr` on the console: `on`, `off`, `status`, `set`, `do`.
+* **Utility → Apps → Camera**: a USB microscope camera on the front port, live on the scope's screen ([docs/CAMERA.md](docs/CAMERA.md), [step by step](README.md#camera-step-by-step)). Freeze, zoom 2x and 4x, turn, brightness, contrast, color, flicker; pictures saved to the USB stick or
+  in the scope (40), also with the button on the camera; the web page's tab **Camera** and `/api/cam`; `dsomod cam` on the console. It needs the network kernel, whose set of modules now has the camera's drivers, and a camera with Motion-JPEG.
+  **Tested in the emulator only**, with the recorded pictures of a real camera: 15 pictures a second there. The scope's USB controller has too little room for such a camera's packets; a small module joins two of its buffers while the screen is open ([how](docs/CAMERA.md#room-for-the-packets)).
+* The emulator has a USB camera: `UVCCAM=FILE` ([README](workspace/custom_fw/emu/suniv/README.md)). `make test-cam` is new.
 * The emulator has radio stations: property `air` of its FPGA ([README](workspace/custom_fw/emu/suniv/README.md)). `make test-sdr` is new.
 
 ### Changed

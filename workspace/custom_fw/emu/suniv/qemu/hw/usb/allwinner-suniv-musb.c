@@ -410,6 +410,9 @@ static void musb_rx_start(AwSunivMusbState *s, int n)
     x->proto = (ep->rxtype >> 4) & 3;
     x->pid = USB_TOKEN_IN;
     x->len = MIN(maxp ? maxp * mult : 512, AW_MUSB_FIFO_MAX);
+    if (x->proto == USB_ENDPOINT_XFER_ISOC) {   /* no more than the endpoint's FIFO holds (RXFIFOSZ) */
+        x->len = MIN(x->len, 8u << (ep->rxfifosz & 0xf));
+    }
     musb_xfer_start(x);
 }
 

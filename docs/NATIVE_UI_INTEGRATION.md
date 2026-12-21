@@ -137,6 +137,7 @@ last item is phoenix's own Return (the return arrow), which goes back to the men
 | `Part Tester` (D models) | button | only here: the part tester on the whole screen ([METER.md](METER.md#part-tester)) |
 | `Voltmeter` | button | only here: the voltmeter on the whole screen ([METER.md](METER.md)) |
 | `SDR` | button | only here: the radio receiver on the whole screen ([SDR.md](SDR.md)) |
+| `Camera` | button | only here: a USB microscope camera on the whole screen ([CAMERA.md](CAMERA.md)) |
 | `Bode Plot` (D models) | choice Off/On | Wave Gen → Bode Plot |
 | `Harmonics` | choice Off/CH1/CH2 | Math → Harmonics |
 | `Curve Tracer` (`CURVE`, D models) | choice Off/On | Wave Gen → Curve Tracer |

@@ -103,6 +103,21 @@ void fb_flush_part(fb_t *fb, int x0, int y0, int w, int h)
     if (ptr && h > 0) mouse_unlock(ptr);
 }
 
+/* pixels that are in the framebuffer's own format already, straight to the
+ * LCD (not into the back buffer); all of it must lie inside */
+void fb_put(fb_t *fb, int x, int y0, int w, int h, const void *px, int stride)
+{
+    int bytes = fb->bpp / 8;
+    ptr_shm_t *ptr = mouse_shm();
+    if (w <= 0 || h <= 0) return;
+    for (int y = y0; y < y0 + h; y++) {
+        if (ptr && (y == y0 || !(y & 31))) { if (y != y0) mouse_unlock(ptr); mouse_lock(ptr); }
+        memcpy(fb->mem + (size_t)y * fb->stride + (size_t)x * bytes, (const uint8_t *)px + (size_t)(y - y0) * stride, (size_t)w * bytes);
+        if (ptr && ptr->on && y >= ptr->y && y < ptr->y + PTR_H) ptr_over(ptr, fb->mem, y, y + 1);
+    }
+    if (ptr) mouse_unlock(ptr);
+}
+
 void fb_fill(fb_t *fb, int x, int y, int w, int h, uint32_t rgb)
 {
     if (x < 0) { w += x; x = 0; }

@@ -252,6 +252,19 @@ why the last capture stopped early. A record itself: `GET /api/wave?seg=N`.
 It answers `{"msg": "..."}`; `400` for another `n`, `409` when a capture runs already,
 `503` when phoenix's SCPI hook is not running.
 
+## Camera: /api/cam
+
+The [USB camera](CAMERA.md) and the page's Camera tab.
+
+* `GET /api/cam`: JSON. `open` 0 or 1; `saved`: the pictures in the scope as `[name, bytes]`. While the screen is open: `state` (`none`: no camera, `start`, `live`, `fail`), `name`, `w`, `h`, `fps` (drawn on the scope), `frozen`, `zoom` (1, 2, 4), `turn`, `message`.
+* `GET /api/cam/picture`: the camera's last picture as it sent it (JPEG); a new one about twice a second while `/api/cam` is asked for. `?n=cam_001.jpg`: one of the saved ones. 404 if there is none.
+* `POST /api/cam` with `do=` `open`, `close`, `freeze`, `live`, `save`, `zoom1`, `zoom2`, `zoom4` or `turn` (the other way round). 409 when the screen is not open. `open` stops the oscilloscope until `close`.
+
+```sh
+curl -u admin:PASSWORD -H X-DSO:1 -d do=open http://SCOPE/api/cam
+curl -u admin:PASSWORD -o picture.jpg http://SCOPE/api/cam/picture
+```
+
 ## SDR: /api/sdr
 
 The [radio receiver](SDR.md) and the page's SDR tab.

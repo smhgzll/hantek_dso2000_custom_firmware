@@ -45,6 +45,8 @@
 #                 podman exec dsomod-suniv python3 ../../ext/sim/dsomod_ext_sim.py
 #                 --connect 127.0.0.1:<port> is the module. Alone on root port 1,
 #                 with USB/USBNET/FX2LA on hub port 1.6.
+#   UVCCAM=FILE   virtual USB microscope camera (usb-uvccam) that sends the
+#                 JPEGs in FILE (ffmpeg -c copy -f mjpeg); alone on the port
 #   HOSTUSB=<vid:pid>  a real USB device of this PC on the OTG port, through
 #                 QEMU usb-host (libusb), e.g. the WiFi dongles 0cf3:9271
 #                 (AR9271) and 148f:5370 (RT5370). It takes root port 1, so not
@@ -194,6 +196,14 @@ if [ -n "${EXTSERIAL:-}" ]; then
   ARGS+=(-chardev "socket,id=extser,host=127.0.0.1,port=$EXTSERIAL,server=on,wait=off"
          -device "usb-serial,chardev=extser,id=extser0,port=$EXTPORT")
   echo "FTDI serial adapter (external module): port $EXTPORT, other end 127.0.0.1:$EXTSERIAL in the container"
+fi
+if [ -n "${UVCCAM:-}" ]; then
+  { [ -z "${USB:-}" ] && [ "${USBNET:-0}" != 1 ] && [ -z "$FX2LA$KINGSTLA" ] && [ -z "${EXTSERIAL:-}${HOSTUSB:-}" ]; } || \
+    { echo "UVCCAM: alone on the port (it needs high speed); or swap it in later, see suniv/README.md" >&2; exit 1; }
+  UVCCAM=$(realpath "$UVCCAM")
+  case "$UVCCAM" in "$(cd ../.. && pwd)"/*) ;; *) echo "UVCCAM: $UVCCAM must be inside the workspace" >&2; exit 1 ;; esac
+  ARGS+=(-device "usb-uvccam,id=uvccam0,port=1,file=$(realpath --relative-to=. "$UVCCAM")")
+  echo "USB camera (virtual): $UVCCAM"
 fi
 DEV=()
 if [ -n "${HOSTUSB:-}" ]; then

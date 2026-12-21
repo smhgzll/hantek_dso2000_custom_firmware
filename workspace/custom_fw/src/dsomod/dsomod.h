@@ -21,6 +21,7 @@
 #define USB_ROOT      "/mnt/udisk"
 #define MENU_REQUEST  "/tmp/dsomod_menu_request"   /* watcher opens the menu (native.c) */
 #define LA_REQUEST    "/tmp/dsomod_la_request"     /* watcher opens "dsomod la screen" */
+#define CAM_REQUEST   "/tmp/dsomod_cam_request"    /* watcher opens "dsomod cam screen" */
 #define TERM_REQUEST  "/tmp/dsomod_term_request"   /* watcher opens "dsomod term" (usbkeys.c: Ctrl+Alt+T) */
 /* while the process whose number is in this file lives, USB keyboards are its
  * own: usbkeys.c lets them go and presses no panel keys (term_ui.c) */
@@ -61,6 +62,7 @@ void fb_close(fb_t *fb);
 void fb_flush(fb_t *fb);
 void fb_flush_rows(fb_t *fb, int y, int h);      /* only these rows */
 void fb_flush_part(fb_t *fb, int x, int y, int w, int h);
+void fb_put(fb_t *fb, int x, int y, int w, int h, const void *px, int stride);    /* pixels in the LCD's own format, past the back buffer */
 void fb_fill(fb_t *fb, int x, int y, int w, int h, uint32_t rgb);
 void fb_rect(fb_t *fb, int x, int y, int w, int h, uint32_t rgb);
 int  fb_text(fb_t *fb, int x, int y, const char *s, uint32_t rgb, int scale);
@@ -494,7 +496,7 @@ void harm_close(void);
 
 /* ----------------------------------------------------------------- views.c */
 /* one screen at a time in the wave area */
-enum { VIEW_SPECTRUM = 1, VIEW_BODE = 2, VIEW_CURVE = 4, VIEW_HARM = 8, VIEW_SEG = 16, VIEW_LANES = 32, VIEW_METER = 64, VIEW_SDR = 128 };
+enum { VIEW_SPECTRUM = 1, VIEW_BODE = 2, VIEW_CURVE = 4, VIEW_HARM = 8, VIEW_SEG = 16, VIEW_LANES = 32, VIEW_METER = 64, VIEW_SDR = 128, VIEW_CAM = 256 };
 /* While a job has phoenix's settings changed for its own use, between reading
  * them and putting them back: phoenix does not save them (pkey.c), so a
  * power-off in between leaves the user's. Ends with the process as well. */

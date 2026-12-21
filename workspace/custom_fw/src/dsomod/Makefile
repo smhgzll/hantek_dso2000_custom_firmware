@@ -22,6 +22,8 @@ SRCS += la_lanes.c
 SRCS += mcalc.c mpart.c meter.c meter_sweep.c meter_part.c meter_ui.c
 # the receiver (docs/SDR.md; make test-sdr)
 SRCS += sdr.c rds.c sdr_job.c sdr_band.c sdr_ui.c
+# the USB camera (docs/CAMERA.md; make test-cam)
+SRCS += cam.c mjpeg.c cam_job.c cam_ui.c
 # instruments (docs/TRIGGER.md)
 SRCS += instr.c trig.c jitter.c
 SRCS += smooth.c
@@ -48,6 +50,9 @@ $(OUT)/%.o: %.c dsomod.h ui.h overlay.h font8x16.h theme.h dfonts.h $(OUT)/versi
 	$(CC) $(CFLAGS) -c $< -o $@
 $(OUT)/mcalc.o $(OUT)/mpart.o $(OUT)/meter.o $(OUT)/meter_sweep.o $(OUT)/meter_part.o $(OUT)/meter_ui.o: mcalc.h mpart.h meter.h meter_int.h mfonts.h spec_shm.h mui.h mouse.h ptr.h
 $(OUT)/sdr.o $(OUT)/rds.o $(OUT)/sdr_job.o $(OUT)/sdr_band.o $(OUT)/sdr_ui.o: sdr.h rds.h sdr_app.h mui.h mouse.h ptr.h spec_shm.h spec_dsp.h sfft.h ddc.h ddcw.h pairs16.h mcalc.h instr.h
+$(OUT)/cam.o $(OUT)/cam_job.o $(OUT)/cam_ui.o $(OUT)/mjpeg.o $(OUT)/main.o $(OUT)/views.o $(OUT)/web.o: cam.h cam_app.h mjpeg.h mui.h mouse.h ptr.h
+# the pictures' loops run per pixel
+$(OUT)/mjpeg.o: CFLAGS += -O2
 # the sound's loops run per sample
 $(OUT)/sdr.o $(OUT)/rds.o: CFLAGS += -O2
 $(OUT)/la_lanes.o: lanes.h

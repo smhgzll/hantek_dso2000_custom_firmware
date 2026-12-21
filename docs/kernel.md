@@ -122,6 +122,7 @@ CONFIG_SND_SUN4I_CODEC=n
 | WiFi stack | `WIRELESS`, `CFG80211`, `MAC80211` (Minstrel rate control), `RFKILL` | modules |
 | WiFi drivers | `ATH9K_HTC` (AR9271), `RT2800USB` with `RT53XX` and `RT55XX` (Ralink RT5370, RT5572), `RTL8XXXU`, `MT7601U`, `MAC80211_HWSIM` (emulator tests) | modules |
 | USB Ethernet | `USB_USBNET`, `USB_NET_AX8817X`, `USB_NET_AX88179_178A`, `USB_RTL8152`, `USB_NET_CDCETHER` | modules |
+| USB cameras | `uvcvideo`, `videodev`, `videobuf2` and dsomod's own `dsomod_usbfifo` | modules, built beside the kernel by `kernel/build_cam.sh` without a change of its configuration, so they load into the network kernels that are already on scopes ([CAMERA.md](CAMERA.md)) |
 | Network over the back USB port | `USB_CONFIGFS_RNDIS`, `USB_CONFIGFS_ECM` | modules |
 | WPA2 crypto | `CCM`, `GCM`, `CMAC`, `AES`, `ARC4`, `ECB` | built in |
 | Size | `KERNEL_XZ` | |

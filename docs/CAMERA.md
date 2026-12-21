@@ -1,0 +1,142 @@
+# Camera: a USB microscope on the scope's screen
+
+**Utility → Apps → Camera** shows the live picture of a USB microscope camera on the scope's LCD, so you can look at a solder joint or read the print on a small part without a PC. You can stop the picture, make it 2 or 4 times as large, turn it, and save it.
+
+Status (version 0.15.0):
+
+* It works **in the emulator**, with a virtual camera that sends the recorded pictures of a real one ("DV15 USB", `4c4a:4755`, a cheap microscope camera): 15 pictures a second, all keys, saving, pulling out and plugging in, lost packets, a camera that sends nothing.
+* The picture decoder was compared with a PC's on made-up pictures, damaged ones and the real camera's own ([how it was tested](#how-it-was-tested)).
+* **No camera has been tried on a real scope yet.** What is not known: whether the scope's USB port gives that camera enough power, whether the place that dsomod makes for its packets works on the real controller ([why that is needed](#room-for-the-packets)), and how many pictures a second the real processor draws. The estimate is 5 to 15.
+
+## What you need
+
+* **A camera that needs no driver of its own on a PC** (a "UVC" camera) and sends **Motion-JPEG**. Nearly all cheap USB microscopes and webcams do. On Linux `v4l2-ctl --list-formats` must show `MJPG`. A camera with only `YUYV` pictures says `This camera has no Motion-JPEG pictures`.
+  WiFi microscopes and those that need a program of the maker's do not work.
+* **dsomod's network kernel** (`dso3kb_dsomod_kernel_net.upk`, or the firewall kernel) and the dsomod package 0.15.0 or later: the driver's modules belong to that kernel. Hantek's own kernel has no camera driver, and the screen then says `No camera driver`.
+* **The front USB port.** The camera has to be alone there, or on a USB hub together with the WiFi adapter, a stick or a mouse. Take a hub **with its own power supply**: a microscope camera with its lamps takes up to 500 mA. A hub and a camera together have not been tried.
+
+The scope uses 640 × 480 pictures, or the next larger ones the camera has. That is as much as its screen can show. A camera that can do 1920 × 1080 is not sharper here.
+
+## Step by step
+
+### With one port and no hub
+
+1. If a WiFi adapter is in the front port: note that the web page, SSH and SCPI over the network stop when you take it out, and come back when it is in again.
+2. Press **Utility**, then the button next to **Apps**, then the page button under the menu until **Camera** is there. Press the button next to it. The oscilloscope stops and the camera's screen opens: **No camera yet** (with the WiFi adapter in the port) or **Plug in the camera**.
+3. Take the WiFi adapter out and plug the camera in. **Starting the camera…** appears, and after two or three seconds the picture.
+4. Turn the camera's focus ring slowly until the picture is sharp, and its lamp wheel until it is bright enough. If it is still too dark, press **Brightness** and choose with **V0**.
+5. When you are done, press **Close** or the **Menu** key. The oscilloscope comes back as you left it. Now the WiFi adapter can go back in; the network is there again after some seconds.
+
+You can also plug the camera in first and then open the screen. The order does not matter, and pulling the camera out while the picture runs does no harm: the screen waits for it to come back.
+
+### Saving pictures
+
+Press **Save** on the screen, the scope's **Save** key, or the button on the camera's cable if it has one. The message at the bottom says where the picture went:
+
+* **With a USB stick** (on a hub): `Saved on the USB stick: dsomod_cam_001.jpg`.
+* **Without one:** `Saved in the scope: cam_001.jpg (1 of 40)`. The scope keeps up to 40 of them.
+
+To get them out of the scope, one of these:
+
+* **With a stick:** pull the camera out, plug the stick in, press the page button and then **To USB**. `3 pictures moved to the USB stick` tells you that they are there, and no longer in the scope.
+* **With the web page:** put the WiFi adapter back, open the page and click **Camera**. They are listed at the right; a click saves one to your computer.
+
+The file is exactly what the camera sent, 640 × 480, whatever the zoom is.
+
+## The screen's keys
+
+| Key | What it does |
+|---|---|
+| **F1** Picture | `Live` or `Frozen`: the picture stops, so that you can look at it in peace and zoom into it |
+| **F2** Zoom | `1x`, `2x`, `4x` |
+| **F3** Brightness | 0 to 100 %, as the camera has it. Press again for the next value, or turn **V0** |
+| **F4** Save | saves the picture |
+| **F5** Close | back to the oscilloscope |
+| page button | the second page: **Contrast**, **Color**, **Flicker** (`Off`, `50 Hz`, `60 Hz`: against stripes from lamps on the mains), **Turn** (`180°`: upside down, when the camera stands the other way round) and **To USB**. A control that the camera does not have is not there |
+| **Run/Stop**, **Single**, pressing **V0** | freeze and go on |
+| **time base** or **V0** knob | zoom in and out |
+| **horizontal** and **vertical position** knobs | move the part you see, when zoomed |
+| pressing the time base knob | back to 1x |
+| **Save/Recall** | saves the picture |
+| **Menu** | closes the list that is open, else the screen |
+
+With a [mouse](USB_INPUT.md) on a hub: the wheel zooms, dragging moves the picture, a double click goes back to 1x, and the keys can be clicked.
+
+The bar at the top (pictures a second, zoom, `LIVE` or `FROZEN`) goes away after a few seconds, so that nothing covers the picture; any key brings it back. Turn, Brightness, Contrast, Color and Flicker are remembered.
+
+## The web page
+
+The tab **Camera** opens and closes the screen on the scope, shows the camera's last picture about twice a second, and has Freeze, Save, Zoom and Turn. `.jpg` saves the picture you see to your computer. For the live part the camera and the network adapter must both be connected, so it needs the hub.
+The list of the pictures saved in the scope works without the camera.
+
+## If something does not work
+
+| What you see | What it means and what to do |
+|---|---|
+| **Camera** is not in Apps | Look at the menu's other page. If it is not there either, the scope has an older version: the dsomod menu shows the version at the top right |
+| `No camera driver` | The scope runs Hantek's kernel or an older dsomod. Install the dsomod package 0.15.0 and the network kernel package ([README](../README.md)) |
+| `Plug in the camera`, but it is in | The scope does not see it at all. Pull it out and plug it in again; try it on a PC. If its lamps do not light, the port does not give it power |
+| `No camera yet` with the name of something else | The front port has another device in it, for example the WiFi adapter |
+| `The camera does not answer` | The scope noticed that something was plugged in, but got no reply. A bad plug or cable, or too little power: use a hub with its own power supply |
+| `The port's power gave way: …` | The camera takes more current than the port gives. A hub with its own power supply helps |
+| `It sends nothing yet. Another USB buffer is tried (2 of 5).` | dsomod tries another place in the USB controller for the camera's packets. That takes 3 seconds each |
+| `The camera does not work`: `… it sends no picture, with any of the 5 USB buffers.` | None of them worked. Send the log ([below](#files-and-commands)); it says what the kernel saw |
+| `This camera has no Motion-JPEG pictures.` | It sends only uncompressed pictures, too many bytes for this port. Another camera |
+| `The driver does not know this camera.` | It has its own way of sending pictures and needs its maker's driver |
+| The picture is blurred | The focus ring. A microscope is sharp only at one distance, often a few millimetres |
+| Dark stripes that wander | **Flicker** on page 2: `50 Hz` in Europe, `60 Hz` in America |
+| The picture stops for a moment, or jerks | Packets were lost; a picture with a hole is left out. Close other web pages of the scope |
+| `Not saved: 40 pictures are in the scope. …` | Move them to a stick with **To USB**, or delete them over SSH |
+| `Not saved: the scope's memory is nearly full` | Less than 4 MB are free in the scope's flash |
+
+## Files and commands
+
+| | |
+|---|---|
+| `/tmp/dsomod-cam.log` | what happened since the screen was opened: the device, the buffer, every 5 s the pictures a second, lost ones, the time for decoding, the processor |
+| `/etc/dsomod/cam-last.log` | the same, kept in the flash when the camera is pulled out, when it fails and when the screen closes. No serial number in it |
+| `/etc/dsomod/pictures/cam_NNN.jpg` | the pictures saved in the scope |
+| `/etc/dsomod/cam.conf` | Turn, Brightness, Contrast, Color, Flicker |
+
+Over [SSH](../README.md):
+
+```sh
+dsomod cam status            # what is at the port, and what the screen does
+dsomod cam log               # the last log
+dsomod cam do save           # as the key: freeze, live, save, zoom1, zoom2, zoom4, turn, close
+dsomod cam off               # closes the screen
+```
+
+`dsomod native open-cam` opens it, as the menu does. The web page's endpoints are in [WEB_API.md](WEB_API.md#camera-apicam).
+
+## How it works
+
+phoenix, Hantek's program, does not run while the camera's screen is open, as with the [Logic Analyzer](LOGIC_ANALYZER.md): the processor is needed, and so is the memory.
+
+1. The kernel's own driver **uvcvideo** (with videodev and videobuf2, all from the network kernel's source, 5.2.0) is loaded when the screen opens and taken out again when it closes. Nothing of it stays in memory, and the kernel on the flash is not changed.
+2. [`cam.c`](../workspace/custom_fw/src/dsomod/cam.c) asks for Motion-JPEG pictures at 15 a second (some cameras send 30 all the same) and always takes the newest one. If drawing takes longer, pictures are passed over, so what you see is never old.
+3. [`mjpeg.c`](../workspace/custom_fw/src/dsomod/mjpeg.c) decodes them: a JPEG decoder of dsomod's own, integers only, straight into the LCD's 16 bit pixels. Zoomed, only the part that is seen is computed. A picture in which data is missing is found by its length and not shown.
+4. The picture goes to the LCD by itself; the menu beside it is drawn only when it changes.
+
+### Room for the packets
+
+A USB 2.0 camera like this one sends its pictures only in **isochronous packets of 1024 bytes**. The scope's USB controller has five endpoints, and the kernel gives each of them a buffer of 512 bytes for each direction, so the driver finds no place for the camera and refuses it ("int hwep alloc failed").
+
+The module [`dsomod_usbfifo`](../workspace/custom_fw/kernel/cam/dsomod_usbfifo.c) joins the send and the receive buffer of one endpoint that nobody uses into one receive buffer of 1024 bytes. If no picture comes, dsomod tries the next of five places: endpoint 3, 4, 5, 2, and a place behind all the others.
+The registers get their old values back when the module is taken out, and at the latest when the scope is switched off. The other endpoints, for example those of a WiFi adapter on the same hub, are not touched.
+
+The controller has no DMA for this, so the processor fetches each packet itself, 8000 times a second. That is why the scope draws fewer pictures than the camera sends.
+
+## How it was tested
+
+* **The decoder** (`make test-cam`): made-up pictures with full, half and quarter color resolution, grey, with restart marks, odd sizes and without Huffman tables, against the PC's decoder (Pillow, libjpeg); parts of a picture, zoomed, turned; 4000 damaged pictures without a crash;
+  and a real camera's stream: 34 of 34 pictures of 640 × 480 and 30 of 30 of 1920 × 1080.
+* **The reader** (`cam.c`) on a PC with the real camera ([`cam_host.c`](../workspace/custom_fw/tests/cam/cam_host.c)): controls read and set, 281 of 282 pictures whole; the one that was not is the first after plugging in, which the camera cuts off. It sends 30 pictures a second even when asked for 15.
+* **The screen**: drawn in every theme on a PC and looked at.
+* **The emulator** has a virtual camera (`UVCCAM=FILE`, [emulator README](../workspace/custom_fw/emu/suniv/README.md)) with the same USB descriptors as the real one, and its USB controller cuts packets that are longer than the endpoint's buffer, as the real one would. Tried there: swapping the network adapter for the camera
+  and back while the screen is open, every key, the camera's button, saving, one packet in 700 lost (the pictures with holes are left out), a camera that sends nothing (five buffers, then the message), and that phoenix and the network come back.
+* **A real scope:** not yet.
+
+## Licence
+
+The driver modules are built from the Linux kernel's source (GPL-2.0) with [`build_cam.sh`](../workspace/custom_fw/kernel/build_cam.sh); `dsomod_usbfifo` is dsomod's own, GPL-2.0 as well.

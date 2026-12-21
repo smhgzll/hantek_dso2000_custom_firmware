@@ -291,6 +291,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
     <button data-tab="ana">Analyzer</button>
     <button data-tab="spec">Spectrum</button>
     <button data-tab="sdr">SDR</button>
+    <button data-tab="cam">Camera</button>
     <button data-tab="log">Logger</button>
     <button data-tab="arb" id="arbtab">Arb</button>
     <button data-tab="la">Logic</button>
@@ -582,6 +583,30 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
      a piece is a fraction of a second long and the next one comes some seconds later, so this is for finding and identifying stations, not for listening to music.
      Pieces: Gapless plays without breaks. For WFM the station has to stand out: with a plain wire the strongest ones do, with a tuned antenna nearly all; the others stay in pieces.
      It hears up to 250 MHz, with full sensitivity up to the scope's bandwidth. Digital radio (DAB) cannot be received.</p></div>
+  </aside>
+ </div>
+</section>
+
+<section id="cam">
+ <div class="work">
+  <div class="left">
+   <div class="atool">
+     <button class="btn pri" id="kopen" title="Opens the camera's screen on the scope, or closes it">Open the camera on the scope</button>
+     <button class="btn" id="kfreeze" title="Stops the picture, or lets it run" disabled>Freeze</button>
+     <button class="btn" id="ksave" title="Saves the picture on the scope: on a USB stick if there is one, else in its memory" disabled>Save on the scope</button>
+     <label class="note">Zoom <select id="kzoom" title="On the scope's screen" disabled><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select></label>
+     <button class="btn" id="kturn" title="Turns the scope's picture by half a turn" disabled>Turn</button>
+     <span class="sp"></span>
+     <button class="btn sm" id="kdown" title="The picture on this page, to this computer" disabled>.jpg</button>
+   </div>
+   <div class="plot" id="kplot" style="text-align:center"><img id="kimg" alt="The camera's picture" style="max-width:100%;display:block;margin:0 auto"></div>
+   <p class="note" id="kinfo"></p>
+  </div>
+  <aside>
+   <div class="card2"><h4>Pictures in the scope</h4><div id="klist"></div></div>
+   <div class="wfoot"><p class="note">A USB microscope camera plugs into the scope's front USB port. The picture is live on the scope's screen; here it comes as single pictures, one or two a second.
+     The page needs the network, so this works with the camera and a network adapter on a USB hub with its own power supply. With one port and no hub, use the scope's screen:
+     the pictures saved there wait in this list.</p></div>
   </aside>
  </div>
 </section>
@@ -5023,6 +5048,58 @@ window.addEventListener("resize", () => { if ($("#la").classList.contains("act")
 </script>
 <script>
 "use strict";
+
+/* --------------------------------------------------------------- Camera
+ * The USB camera's screen on the scope (cam_job.c) over /api/cam: its last
+ * picture, and the ones saved in the scope. */
+const K = { j: null, url: "", t: 0, busy: 0, err: "", sig: "" };
+function kInfo(m, bad) { const e = $("#kinfo"); e.textContent = m; e.classList.toggle("bad", !!bad); }
+async function kDo(what) {
+  K.busy++;
+  try { await post("/api/cam", "do=" + what); K.err = ""; } catch (e) { K.err = e.message.trim(); kInfo(K.err, true); }
+  K.busy--;
+  clearTimeout(K.t); K.t = setTimeout(kTick, 500);
+}
+function kShow() {
+  const j = K.j, open = !!(j && j.open), live = open && j.state === "live";
+  $("#kopen").textContent = open ? "Close it on the scope" : "Open the camera on the scope"; $("#kopen").classList.toggle("pri", !open);
+  ["#kfreeze", "#ksave", "#kzoom", "#kturn"].forEach(s => { $(s).disabled = !live; });
+  $("#kdown").disabled = !K.url || !live;
+  $("#kfreeze").textContent = live && j.frozen ? "Live" : "Freeze";
+  if (live && document.activeElement !== $("#kzoom")) $("#kzoom").value = j.zoom;
+  $("#kplot").hidden = !live || !K.url;
+  if (!K.err) kInfo(!j ? "" : !open ? "Plug the camera into the scope's front USB port, then open it. The scope's own screen stops meanwhile." :
+    live ? (j.frozen ? "Frozen. " : j.fps.toFixed(0) + " pictures a second on the scope. ") + j.name + ", " + j.w + " x " + j.h + (j.message ? ". " + j.message : "") :
+    j.message || (j.state === "start" ? "Starting the camera…" : "No camera at the scope's USB port."), open && j.state === "fail");
+  const sig = JSON.stringify(j ? j.saved : null);
+  if (sig !== K.sig) {
+    K.sig = sig;
+    $("#klist").innerHTML = j && j.saved.length ? j.saved.map(([n, z]) => '<div class="row"><a style="color:var(--acc)" href="/api/cam/picture?n=' + esc(n) + '" target="_blank" download="' + esc(n) + '">' + esc(n) + '</a> <span class="note">' + Math.round(z / 1024) + " KB</span></div>").join("")
+      : '<p class="note">None yet. Save on the scope puts them here when there is no USB stick.</p>';
+  }
+}
+async function kTick() {
+  clearTimeout(K.t);
+  if (!$("#cam").classList.contains("act")) return;
+  if (!K.busy && !document.hidden) {
+    try {
+      K.j = await (await fetch("/api/cam", { cache: "no-store" })).json();
+      if (K.j.open && K.j.state === "live") {
+        const r = await fetch("/api/cam/picture", { cache: "no-store" });
+        if (r.ok) { const u = URL.createObjectURL(await r.blob()), old = K.url; K.url = u; $("#kimg").src = u; if (old) URL.revokeObjectURL(old); }
+      }
+    } catch (e) { K.j = null; K.err = ""; kInfo("The scope does not answer.", true); }
+    if (K.j) kShow();
+  }
+  K.t = setTimeout(kTick, K.j && K.j.open && K.j.state === "live" ? 500 : 1500);
+}
+$("#kopen").addEventListener("click", () => kDo(K.j && K.j.open ? "close" : "open"));
+$("#kfreeze").addEventListener("click", () => kDo(K.j && K.j.frozen ? "live" : "freeze"));
+$("#ksave").addEventListener("click", () => kDo("save"));
+$("#kturn").addEventListener("click", () => kDo("turn"));
+$("#kzoom").addEventListener("change", () => { kDo("zoom" + $("#kzoom").value); $("#kzoom").blur(); });
+$("#kdown").addEventListener("click", () => { const a = document.createElement("a"); a.href = K.url; a.download = "dsomod-camera-" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".jpg"; a.click(); });
+$$("nav button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "cam") setTimeout(() => { K.err = ""; kShow(); kTick(); }, 0); }));
 
 /* ------------------------------------------------------------------ SDR
  * The receiver on the scope (sdr_job.c) over /api/sdr: what it hears, its

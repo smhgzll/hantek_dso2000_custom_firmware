@@ -21,6 +21,7 @@
  * they had changed.
  */
 #include "dsomod.h"
+#include "cam.h"
 #include <stdio.h>
 #include <time.h>
 #include <unistd.h>
@@ -38,6 +39,7 @@ static const struct {
     { VIEW_CURVE, VIEW_SPECTRUM | VIEW_BODE | VIEW_HARM | VIEW_SEG | VIEW_LANES | VIEW_METER | VIEW_SDR, curve_busy, curve_close, "the curve tracer" },
     { VIEW_HARM, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_SEG | VIEW_METER | VIEW_SDR, harm_busy, harm_close, "Harmonics" },
     { VIEW_SEG, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_METER | VIEW_SDR, seg_busy, seg_close, "Segments" },
+    { VIEW_CAM, VIEW_METER | VIEW_SDR | VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES, cam_busy, cam_stop, "the camera" },
     { VIEW_LANES, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_METER | VIEW_SDR, lanes_running, lanes_close, "the logic lanes" },
 };
 #define NVIEWS ((int)(sizeof VIEWS / sizeof VIEWS[0]))

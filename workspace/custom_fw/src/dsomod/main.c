@@ -1,5 +1,6 @@
 /* dsomod - multi-call tool for the Hantek DSO2x1x custom firmware */
 #include "dsomod.h"
+#include "cam.h"
 #include "instr.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,6 +63,8 @@ static void usage(void)
         "                            LCR meter, impedance graph, part tester (generator and one resistor), voltmeter\n"
         "  dsomod sdr on|off|status|set NAME VALUE|do best|next|prev|scan\n"
         "                            a receiver: FM with RDS, AM, SSB, CW; the sound on the web page\n"
+        "  dsomod cam screen|off|status|log|do freeze|live|save|zoom1|zoom2|zoom4|turn|close\n"
+        "                            a USB microscope camera on the front port, live on the LCD\n"
         "  dsomod harmonics [ch1|ch2|off|status|run [-c 1|2] [-n COUNT]]\n"
         "                            THD, THD+N and harmonics 2-10 of a channel, live\n"
         "  dsomod spectrum on|ch1|ch2|both|off | status | keys | set KEY VALUE ... | get KEY | do ACTION\n"
@@ -203,6 +206,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "bode"))        return cmd_bode(argc, argv);
     if (!strcmp(c, "meter"))       return cmd_meter(argc, argv);
     if (!strcmp(c, "sdr"))         return cmd_sdr(argc, argv);
+    if (!strcmp(c, "cam"))         return cmd_cam(argc, argv);
     if (!strcmp(c, "harmonics"))   return cmd_harmonics(argc, argv);
     if (!strcmp(c, "spectrum"))    return cmd_spectrum(argc, argv);
     if (!strcmp(c, "arb"))         return cmd_arb(argc, argv);

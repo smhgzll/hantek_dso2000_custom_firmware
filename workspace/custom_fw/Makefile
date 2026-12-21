@@ -21,6 +21,7 @@
 #                   circuits and parts, and their screens in every theme, drawn on the host (cc)
 #   make test-sdr    the receiver: made-up stations to sound, RDS, the choice of the sample rate;
 #                   its screens in every theme, drawn on the host (cc)
+#   make test-cam    the camera: its pictures' decoder, its screen in every theme (cc, python3 with Pillow)
 #   make test-mouse  the mouse pointer: pixels, clicks and keys, on a framebuffer that is a file (cc)
 #   make test-la    the logic analyzer's decoders against test vectors, the Kingst protocol and
 #                   KingstVIS's files (cc, node, python3; rcc and g++ if there)
@@ -271,6 +272,10 @@ test-brand:
 test-meter:
 	sh tests/meter/run.sh build/meter
 
+# the USB camera: the picture decoder against Pillow, the screen in every theme
+test-cam:
+	sh tests/cam/run.sh build/cam
+
 # the receiver: FM, NFM, AM, USB, LSB and CW stations made up, sampled as the
 # scope does it and turned into sound; RDS; the screens go to build/sdr/THEME/*.png
 test-sdr:
@@ -325,4 +330,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-menu test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand test-meter test-sdr test-mouse plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-menu test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand test-meter test-sdr test-cam test-mouse plugins plugin-sign test-plugins emu shell clean

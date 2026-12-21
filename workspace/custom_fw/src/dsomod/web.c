@@ -42,6 +42,8 @@
  *         the job), GET /api/spec/trace (the job's trace file, "DSPT").
  * SDR:    GET /api/sdr, GET /api/sdr/audio?n=N, POST /api/sdr (the receiver,
  *         sdr_job.c).
+ * Camera: GET /api/cam, GET /api/cam/picture, POST /api/cam (the USB camera's
+ *         screen, cam_job.c).
  * Terminal: -x: POST /api/term (cols=C&rows=R) starts a root shell; its
  *         answer stays open and carries the screen (term_web.c, a child
  *         process; at most MAX_TERM). POST /api/term/in?id=ID sends what was
@@ -73,6 +75,7 @@
  *         is read again when it changes (dsomod password, a USB import).
  */
 #include "dsomod.h"
+#include "cam.h"
 #include "clock.h"
 #include "menud.h"
 #include "term.h"
@@ -2182,6 +2185,41 @@ static void api_sdr_post(client_t *c, char *body)           /* in a child */
     else reply_text(c, 200, "OK", "ok\n");
 }
 
+/* --------------------------------------------------------------- camera
+ * GET  /api/cam          JSON: the camera's screen, the pictures saved in the scope (cam_json)
+ * GET  /api/cam/picture  the camera's last picture (JPEG); ?n=cam_001.jpg: a saved one
+ * POST /api/cam          do=open|close|freeze|live|save|zoom1|zoom2|zoom4|turn */
+static void api_cam_get(client_t *c)
+{
+    char *j = cam_json();
+    if (!j) { reply_text(c, 500, "Internal Server Error", "no memory\n"); return; }
+    reply(c, 200, "OK", "application/json", j, strlen(j), NULL);
+    free(j);
+}
+
+static void api_cam_picture(client_t *c, const char *query)
+{
+    size_t n = 0;
+    char name[24] = "";
+    if (query && !strncmp(query, "n=", 2)) { snprintf(name, sizeof name, "%.23s", query + 2); name[strcspn(name, "&")] = 0; }
+    uint8_t *d = cam_file(name[0] ? name : NULL, &n);
+    if (!d) { reply_text(c, 404, "Not Found", "no such picture\n"); return; }
+    reply(c, 200, "OK", "image/jpeg", d, n, NULL);
+    free(d);
+}
+
+static void api_cam_post(client_t *c, char *body)           /* in a child */
+{
+    char what[16], msg[128] = "";
+    if (!form_get(body, "do", what, sizeof what)) { reply_text(c, 400, "Bad Request", "do=open, close, freeze, live, save, zoom1, zoom2, zoom4 or turn\n"); return; }
+    if (!strcmp(what, "open")) {
+        int fd = cam_busy() ? -2 : open(CAM_REQUEST, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+        if (fd == -1) { reply_text(c, 500, "Internal Server Error", "cannot open it\n"); return; }
+        if (fd >= 0) close(fd);
+    } else if (cam_tell(what, msg, sizeof msg - 1)) { strcat(msg, "\n"); reply_text(c, 409, "Conflict", msg); return; }
+    reply_text(c, 200, "OK", "ok\n");
+}
+
 /* one complete request in c->in (headers end at hend, body follows) */
 static void handle(client_t *c, char *hend, int blen)
 {
@@ -2265,6 +2303,9 @@ static void handle(client_t *c, char *hend, int blen)
     else if (get && !strcmp(path, "/api/sdr")) api_sdr_get(c, query);
     else if (get && !strcmp(path, "/api/sdr/audio")) api_sdr_audio(c, query);
     else if (post && !strcmp(path, "/api/sdr")) in_child(c, api_sdr_post, body);
+    else if (get && !strcmp(path, "/api/cam")) api_cam_get(c);
+    else if (get && !strcmp(path, "/api/cam/picture")) api_cam_picture(c, query);
+    else if (post && !strcmp(path, "/api/cam")) in_child(c, api_cam_post, body);
     else if (post && !strcmp(path, "/api/seg")) in_child(c, api_seg_set, body);
     else if ((get || post) && !strcmp(path, "/api/ext") && !feature_on("EXT"))
         reply_text(c, 403, "Forbidden", "the experimental feature EXT is off (dsomod feature on EXT)\n");

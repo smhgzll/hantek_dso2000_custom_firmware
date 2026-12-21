@@ -101,6 +101,13 @@ make suniv-stop
   `FX2LA`, with the same test pattern on D0..D7. It was written from libsigrok's driver, not from a
   real analyzer. It takes any firmware and FPGA file, so made-up ones do; it refuses a start with
   wrong registers and says why on QEMU's console. `KINGSTLA=0x04` / `0x07`: the other LA1010 versions.
+* `UVCCAM=FILE`: a virtual USB microscope camera (`hw/usb/dev-uvccam.c`, `1d6b:0102`) with the endpoints of a real one
+  (Motion-JPEG in isochronous packets of 1024 bytes). It sends the JPEG pictures in FILE one after the other: record a
+  camera with `ffmpeg -f v4l2 -input_format mjpeg -video_size 640x480 -i /dev/video0 -c copy -t 5 -f mjpeg FILE`
+  (inside the workspace). It must be alone on the port, so not with `USB=`/`USBNET=`. To swap it in while the guest runs, as with
+  the scope's one port, use the QEMU monitor: `device_del usbnet0`, then `device_add usb-uvccam,id=uvccam0,port=1,file=FILE`;
+  `drop=N` loses every Nth packet, `qom-set /machine/peripheral/uvccam0 button true` presses its button.
+  See `docs/CAMERA.md` in the repository root.
 * `HOSTUSB=<vid:pid>`: passes a real USB device plugged into the PC (e.g. the WiFi dongles `0cf3:9271`
   AR9271, `148f:5370` RT5370) to the scope's USB port with QEMU `usb-host` (libusb). It takes root
   port 1 and cannot be given together with `USB=`/`USBNET=`: QEMU's `usb-hub` is full speed, and the

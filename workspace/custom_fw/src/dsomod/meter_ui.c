@@ -1237,6 +1237,13 @@ static int list_y(const menu_t *m)                           /* where the open l
     return y < 44 ? 44 : y + h > 474 ? 474 - h : y;
 }
 
+int mui_list_box(const menu_t *m, int *x, int *y, int *w, int *h)
+{
+    if (m->sel < 0 || !m->nlist) return 0;
+    *x = LIST_X; *y = list_y(m); *w = LIST_W; *h = m->nlist * 30 + 12;
+    return 1;
+}
+
 void menu(const menu_t *m)
 {
     fb_vgrad(&g_fb, MX, 0, 800 - MX, 480, ui_mix(K(TC_PANEL), K(TC_PANEL_HI), 60), K(TC_PANEL));

@@ -39,6 +39,7 @@ void mui_text_c(int face, int xm, int base, const char *s, uint32_t c);
 int  mui_text_wrap(int face, int x, int base, int w, int dy, int lines, const char *s, uint32_t c);
 int  mui_pill(int x, int y, const char *s, uint32_t bg, int right);      /* returns its width */
 void mui_menu(const menu_t *m);
+int  mui_list_box(const menu_t *m, int *x, int *y, int *w, int *h);     /* the open list (its shadow: 5 pixels more); 0: none is open */
 enum { BIG, MID, SML };                                      /* the large figures: 68, 34, 22 pixels */
 int  mui_mwidth(int face, const char *s);
 int  mui_mtext(int face, int x, int base, const char *s, uint32_t c);

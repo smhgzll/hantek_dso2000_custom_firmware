@@ -18,7 +18,7 @@ DSO2D10 and DSO2D15 (firmware family `dso3kb`). It installs through the scope's 
 
 - **Instruments:** a radio receiver (SDR) for FM with station names, AM, side band and Morse code, an LCR meter, an impedance graph, a part tester (diodes, LEDs, transistors) and a voltmeter with
   their own calibration, a spectrum analyzer (with waterfall, tracking generator and EMI pre-scan), Bode plot, harmonics, a logic analyzer on a cheap USB module, a measurement
-  logger, arbitrary waveforms.
+  logger, arbitrary waveforms, and the picture of a USB microscope camera.
 - **A better scope:** exact frequency and time measurements for fast signals, a warning when
   the sample rate is too slow, fixes for the trigger level and lost keys, a watchdog,
   display themes.
@@ -130,6 +130,9 @@ That is with **Display → Refresh → Stock** (page 3 of the Display menu), the
 [All numbers](docs/BENCHMARKS.md#0150-against-0140-a-real-scope-2026-12-21) and [what was changed](docs/PERFORMANCE.md#what-phoenix-wasted).
 
 How to use it: [SDR, step by step](#sdr-step-by-step). Everything else: [docs/SDR.md](docs/SDR.md).
+
+**Also new: Camera.** **Utility → Apps → Camera** shows a USB microscope camera on the scope's screen: live, frozen, 2 or 4 times as large, saved as a file. It works in the emulator with the recorded pictures of a real camera; **it has not been tried on a real scope yet**.
+It needs the network kernel, and a camera that sends Motion-JPEG. [Camera, step by step](#camera-step-by-step).
 
 ## What is new in 0.14.0: impedance graph, part tester, spectrum zoom
 
@@ -623,8 +626,9 @@ on a real scope**, unless it says otherwise in
 
 | Where | What |
 |---|---|
-| **Utility → Apps** | the instruments in one menu: Spectrum, Logic Analyzer, LCR Meter, Impedance, Part Tester, Voltmeter, SDR, Bode Plot, Harmonics, Logger, Quick Save |
+| **Utility → Apps** | the instruments in one menu: Spectrum, Logic Analyzer, LCR Meter, Impedance, Part Tester, Voltmeter, SDR, Camera, Bode Plot, Harmonics, Logger, Quick Save |
 | **Apps → SDR** | a radio receiver from 5 kHz to 250 MHz: FM radio with station names and texts, narrow FM, AM, USB, LSB, CW; the sound in pieces on the web page or the USB stick ([docs/SDR.md](docs/SDR.md)) |
+| **Apps → Camera** | a USB microscope camera on the front port, live on the LCD: freeze, zoom, turn, save ([docs/CAMERA.md](docs/CAMERA.md)) |
 | **Apps → LCR Meter** | capacitors, coils and resistors through a resistor you know, with the estimated error of each reading and its own calibration (D models, [docs/METER.md](docs/METER.md)) |
 | **Apps → Impedance** | a part's impedance from 20 Hz to 10 MHz as a graph, with its resonances and their Q (D models, [docs/METER.md](docs/METER.md#impedance-graph)) |
 | **Apps → Part Tester** | names the part between the leads: resistor, capacitor with ESR, coil, diode, LED, zener; pins, gain and threshold of a transistor (D models, [docs/METER.md](docs/METER.md#part-tester)) |
@@ -1330,6 +1334,55 @@ Press **Menu**, or **Close** on page 3. The scope has all its settings back.
 | The web page plays nothing, but counts pieces | The volume of the page, the browser or the PC; click **Stop** and **Play** once more |
 | `Save Sound: no USB stick` | The stick is not in, or the WiFi dongle is in its place: the front port needs a hub for both |
 
+### Camera, step by step
+
+Since 0.15.0. Tested in the emulator; not on a real scope yet.
+
+**You need** a USB microscope or webcam that works on a PC without a driver of its own, and dsomod's **network kernel** (`dso3kb_dsomod_kernel_net.upk`). The scope has one USB port at the front, so either the camera or the WiFi adapter is in it, or both are on a USB hub **with its own power supply**.
+
+#### 1. Open it
+
+1. Press **Utility**, then the button next to **Apps**. Press the page button under the menu until you see **Camera**, then press the button next to it.
+2. The oscilloscope stops and the camera's screen opens. With the WiFi adapter still in the port it says **No camera yet**, else **Plug in the camera**.
+3. Take the WiFi adapter out, if there is one, and plug the camera in. **Starting the camera…** appears, and after two or three seconds the picture.
+4. Turn the focus ring of the camera slowly until the picture is sharp. Its lamp wheel makes it brighter.
+
+#### 2. Look
+
+| Key | What it does |
+|---|---|
+| **F1** Picture, or **Run/Stop** | stops the picture (`Frozen`) and lets it run again (`Live`) |
+| **F2** Zoom, or the **time base** knob | 1x, 2x, 4x |
+| **horizontal** and **vertical position** knobs | move the part you see, when it is zoomed |
+| **F3** Brightness, then **V0** | brighter or darker |
+| page button | page 2: Contrast, Color, Flicker (against stripes from lamps), Turn (upside down), To USB |
+
+#### 3. Save a picture
+
+1. Press **F4** (**Save**), the scope's **Save** key, or the button on the camera's cable. The line at the bottom says `Saved in the scope: cam_001.jpg (1 of 40)`, or `Saved on the USB stick: …` if there is one.
+2. To get the pictures onto a stick: pull the camera out, plug the stick in, press the page button and then **To USB**. It says `3 pictures moved to the USB stick`.
+3. Or put the WiFi adapter back, open the scope's web page, click **Camera**, and click the picture in the list at the right.
+
+#### 4. Close it
+
+Press **F5** (**Close**) or **Menu**. The oscilloscope comes back. Put the WiFi adapter back in: after some seconds the web page is there again.
+
+#### If something does not work
+
+| What you see | What it means and what to do |
+|---|---|
+| **Camera** is not in Apps | Look at the other page of the menu. If it is not there either, the scope has an older version: the dsomod menu shows the version at the top right |
+| `No camera driver` | The scope runs Hantek's kernel: install `dso3kb_dsomod_kernel_net.upk` ([read this first](#-warnings-and-risks-read-this-first)) |
+| `Plug in the camera`, but it is in | The scope does not see it. Pull it out and plug it in again, and try it on a PC. No light in its lamps: no power |
+| `The camera does not answer`, `The port's power gave way` | A bad contact, or it takes more power than the port has. Use a USB hub with its own power supply |
+| `It sends nothing yet. Another USB buffer is tried (2 of 5).` | Wait: it tries five ways, 3 seconds each |
+| `The camera does not work` | None of the five worked. The scope keeps a log: put the WiFi adapter back, and `dsomod cam log` over SSH shows it. Please send it with an [issue](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues) |
+| `This camera has no Motion-JPEG pictures.` | It sends only uncompressed pictures. Another camera |
+| The picture is blurred | The focus ring; a microscope is sharp at one distance only |
+| Dark stripes wander over it | Page 2, **Flicker**: `50 Hz` in Europe, `60 Hz` in America |
+
+Everything else, with how it works: [docs/CAMERA.md](docs/CAMERA.md).
+
 ### Spectrum zoom and harmonics, step by step
 
 1. Connect the signal to CH1 and press **Utility**, **Apps**, **Spectrum**. Set **Screen** to `Spectrum` if it is off.
@@ -1948,6 +2001,8 @@ FPGA protocol).
   in `workspace/custom_fw/firmware/fx2lafw/`), and libsigrok's fx2lafw driver as the
   reference for the analyzer's commands. libsigrok's kingst-la2016 driver is the reference for the
   Kingst LA1010's protocol (facts only, no code); sigrok-util's script can take Kingst's files out of KingstVIS.
+- **Linux's media drivers** (uvcvideo, videodev, videobuf2; GPL-2.0): the driver of the USB cameras, built from
+  the network kernel's own source ([docs/CAMERA.md](docs/CAMERA.md#licence)).
 - **Other upstream projects:** QEMU, Linux, linux-firmware (the open ath9k_htc firmware
   and the Ralink RT2870 firmware), wireless-regdb, and the Terminus font used by the menu.
 - **BearSSL** (Thomas Pornin, MIT): TLS for the optional HTTPS, unmodified in

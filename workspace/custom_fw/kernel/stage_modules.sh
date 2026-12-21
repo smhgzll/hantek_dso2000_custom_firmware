@@ -33,7 +33,8 @@ KVER=$(cat "$O/include/config/kernel.release")
 # 20241210, but they are not tested with real hardware (docs/NETWORK.md).
 WANT="cfg80211 mac80211 ath ath9k_hw ath9k_common ath9k_htc
       crc-ccitt rt2x00lib rt2x00usb rt2800lib rt2800usb rtl8xxxu mt7601u
-      mii usbnet asix ax88179_178a r8152 cdc_ether libphy"
+      mii usbnet asix ax88179_178a r8152 cdc_ether libphy
+      uvcvideo dsomod_usbfifo"
 # the firewall kernel (fw.config): the packet filter's modules (iptables loads
 # the rest by itself) and the RTL8188EU(S) driver
 [ "$FLAVOR" = fw ] && WANT="$WANT x_tables ip_tables iptable_filter nf_conntrack
@@ -46,6 +47,10 @@ TMP=build/modstage; rm -rf "$TMP"
 make -C build/linux O="$PWD/$O" ARCH=arm CROSS_COMPILE=arm-linux-gnueabi- -s \
      INSTALL_MOD_PATH="$PWD/$TMP" INSTALL_MOD_STRIP=1 DEPMOD=/bin/true modules_install
 M="$TMP/lib/modules/$KVER"
+# the USB camera's drivers, built beside this kernel (build_cam.sh)
+[ -f "build/cam-$FLAVOR/uvcvideo.ko" ] || ./build_cam.sh "$FLAVOR"
+mkdir -p "$M/kernel/drivers/media"
+cp "build/cam-$FLAVOR"/*.ko "$M/kernel/drivers/media/"
 
 # Dependencies come from the whole build's modules.dep: depmod run on the
 # shipped subset alone just leaves out a module that is not there (rfkill
