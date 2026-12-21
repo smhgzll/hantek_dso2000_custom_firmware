@@ -15,10 +15,16 @@
  * waits, as in a device with a FIFO of its own. With drop=N every Nth packet
  * is lost, as when the host was too late and the device did not wait.
  *
+ * With fifo=BYTES the camera does not wait, as real ones: it makes a
+ * picture's bytes one after the other over 4/5 of the time until the next
+ * one, whether the host asks or not, and has room for so many of them. What
+ * does not fit is lost, so a host that asks too rarely gets broken pictures.
+ * fps=N: so many pictures a second, whatever the host has asked for.
+ *
  * "button" (qom-set, true): the button on the camera's cable; the status
  * endpoint reports it pressed and released.
  *
- * Use: -device usb-uvccam,file=PATH.mjpg[,drop=N][,maxpacket=BYTES]
+ * Use: -device usb-uvccam,file=PATH.mjpg[,drop=N][,fifo=BYTES][,fps=N][,maxpacket=BYTES]
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -71,7 +77,9 @@ static uint8_t vs_color[]  = { 6, 0x24, 0x0d, 1, 1, 4 };
 struct USBUvcCamState {
     USBDevice dev;
     char *file;
-    uint32_t drop, maxpacket;
+    uint32_t drop, maxpacket, fifo, fps;
+    int64_t t0;                     /* fifo: when the first picture began */
+    int64_t nth;                    /* the picture now, counted from there; -1 none */
 
     uint8_t *data;
     size_t len;
@@ -168,6 +176,35 @@ static void cam_control(USBDevice *dev, USBPacket *p, int request, int value, in
     p->status = USB_RET_STALL;
 }
 
+static int64_t cam_interval(USBUvcCamState *s)
+{
+    return s->fps ? NANOSECONDS_PER_SECOND / s->fps : interval_ns(s->commit);
+}
+
+/* fifo: up to max bytes of what the camera has made by now; *eof: the picture's last ones */
+static size_t cam_live(USBUvcCamState *s, uint8_t *b, size_t max, int64_t now, bool *eof)
+{
+    int64_t iv = cam_interval(s), k = now < s->t0 ? -1 : (now - s->t0) / iv;
+    size_t made, len, n;
+
+    if (k < 0) return 0;
+    if (k != s->nth) {              /* what was left of the one before is gone */
+        s->nth = k;
+        s->fid = k & 1;
+        s->frame = k % s->nframes;
+        s->pos = 0;
+    }
+    len = s->at[s->frame + 1] - s->at[s->frame];
+    made = MIN(len, (size_t)((double)(now - s->t0 - k * iv) * (double)len / ((double)iv * 0.8)));
+    if (s->pos >= len) return 0;
+    if (made - s->pos > s->fifo) { s->pos = made - s->fifo; }
+    n = MIN(made - s->pos, max);
+    memcpy(b, s->data + s->at[s->frame] + s->pos, n);
+    s->pos += n;
+    *eof = s->pos == len;
+    return n;
+}
+
 static void cam_data(USBDevice *dev, USBPacket *p)
 {
     USBUvcCamState *s = USB_UVCCAM(dev);
@@ -185,8 +222,18 @@ static void cam_data(USBDevice *dev, USBPacket *p)
     if (p->pid != USB_TOKEN_IN || p->ep->nr != EP_VIDEO) { p->status = USB_RET_STALL; return; }
     if (!s->streaming) return;                              /* an empty packet */
     size_t max = MIN(p->iov.size, s->maxpacket), n = 0;
+    if (s->fifo) {
+        bool eof = false;
+        if (max < HDR) return;
+        n = cam_live(s, b + HDR, max - HDR, now, &eof);
+        b[0] = HDR;
+        b[1] = 0x80 | s->fid | (eof ? 0x02 : 0);
+        memset(b + 2, 0, HDR - 2);
+        usb_packet_copy(p, b, HDR + n);
+        return;
+    }
     if (s->frame < 0 && now >= s->next) {
-        int64_t iv = interval_ns(s->commit);
+        int64_t iv = cam_interval(s);
         s->frame = s->sent++ % s->nframes;
         s->pos = s->at[s->frame];
         s->fid ^= 1;
@@ -213,7 +260,8 @@ static void cam_alt(USBDevice *dev, int interface, int old, int value)
     if (interface != 1) return;
     s->streaming = value == 1;
     s->frame = -1;
-    s->next = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 100 * SCALE_MS;
+    s->next = s->t0 = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 100 * SCALE_MS;
+    s->nth = -1;
     info_report("usb-uvccam: %s", s->streaming ? "streaming" : "stopped");
 }
 
@@ -285,6 +333,8 @@ static void cam_unrealize(USBDevice *dev)
 static const Property cam_properties[] = {
     DEFINE_PROP_STRING("file", USBUvcCamState, file),
     DEFINE_PROP_UINT32("drop", USBUvcCamState, drop, 0),
+    DEFINE_PROP_UINT32("fifo", USBUvcCamState, fifo, 0),
+    DEFINE_PROP_UINT32("fps", USBUvcCamState, fps, 0),
     DEFINE_PROP_UINT32("maxpacket", USBUvcCamState, maxpacket, 1024),
 };
 

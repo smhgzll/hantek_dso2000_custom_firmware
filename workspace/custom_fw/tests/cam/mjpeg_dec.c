@@ -1,5 +1,6 @@
 /* mjpeg_dec.c - mjpeg.c on a PC, for tests/cam/test_mjpeg.py:
- *   mjpeg_dec dec FILE BPP STEP ZOOM TURN X0 Y0 W H   the window's pixels to stdout, "rc w h mcus good left" to stderr
+ *   mjpeg_dec dec FILE BPP STEP ZOOM TURN X0 Y0 W H [BRIGHT CONTRAST COLOR]
+ *                                                     the window's pixels to stdout, "rc w h mcus good left" to stderr
  *   mjpeg_dec fuzz FILE N                              N damaged copies: it must not crash
  *   mjpeg_dec time FILE N                              pictures a second on this PC
  *   mjpeg_dec tables FILE                              the picture with the standard tables put in, to stdout */
@@ -26,9 +27,10 @@ int main(int argc, char **argv)
         return 0;
     }
     if (!strcmp(argv[1], "dec")) {
-        int a[8];
-        for (int k = 0; k < 8; k++) a[k] = atoi(argv[3 + k]);
-        mj_view_t v = { .bpp = a[0], .step = a[1], .zoom = a[2], .turn = a[3], .x0 = a[4], .y0 = a[5], .w = a[6], .h = a[7] };
+        int a[11] = { 0 };
+        for (int k = 0; k < 11 && 3 + k < argc; k++) a[k] = atoi(argv[3 + k]);
+        mj_view_t v = { .bpp = a[0], .step = a[1], .zoom = a[2], .turn = a[3], .x0 = a[4], .y0 = a[5], .w = a[6], .h = a[7],
+                        .bright = a[8], .contrast = a[9], .color = a[10] };
         v.stride = v.w * v.bpp / 8;
         uint8_t *px = calloc((size_t)v.h + 2, (size_t)v.stride);         /* a line before and after: must stay 0 */
         v.px = px + v.stride;
@@ -63,6 +65,7 @@ int main(int argc, char **argv)
         memcpy(e, q, m);
         mj_view_t u = v;
         u.step = 1 << rand() % 3; u.zoom = 1 << rand() % 3; u.turn = rand() & 1; u.x0 = rand() % 900 - 100; u.y0 = rand() % 700 - 100;
+        u.bright = rand() % 121 - 60; u.contrast = rand() % 121 - 60; u.color = rand() % 121 - 60;
         res[mj_decode(e, m, &u, &i) + 1]++;
         free(e);
     }

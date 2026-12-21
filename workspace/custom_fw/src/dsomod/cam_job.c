@@ -44,7 +44,10 @@ static volatile sig_atomic_t g_stop;
 static int g_dirty = 1;                           /* 1: cui_draw(); the picture has to be put back after it */
 static int g_bar_dirty;
 static int g_page;
-static int S_turn, S_ctl[CC_N];                   /* cam.conf; -1: as the camera has it */
+enum { P_BRIGHT, P_CONTRAST, P_COLOR, P_N };      /* computed here, for every camera: many take these settings and do nothing */
+static int S_turn, S_pic[P_N], S_mains;           /* cam.conf: 0 .. 100, 50 as the camera sent it; S_mains -1: as the camera has it */
+static char S_cam[12];                            /* the camera whose S_pace is known: "vid:pid" */
+static int S_pace;                                /* cam_pace() */
 static uint8_t *g_pix;                            /* the window, in the LCD's format */
 static uint8_t *g_jpg;                            /* the last whole picture */
 static size_t g_jpg_n, g_jpg_room;
@@ -79,17 +82,20 @@ static void show_bar(void)
 }
 
 /* ---------------------------------------------------------- the settings */
-static const char *const CTL_KEY[CC_N] = { "BRIGHTNESS", "CONTRAST", "COLOR", "FLICKER" };
+static const char *const PIC_KEY[P_N] = { "BRIGHTNESS", "CONTRAST", "COLOR" };
 
 static void set_load(void)
 {
     conf_t c = { 0 };
+    long v;
     conf_load(&c, CAM_CONF);
     S_turn = conf_int(&c, "TURN", 0) != 0;
-    for (int k = 0; k < CC_N; k++) {
-        long v = conf_int(&c, CTL_KEY[k], -1);
-        S_ctl[k] = v < -1 || v > (k == CC_MAINS ? 2 : 100) ? -1 : (int)v;
-    }
+    for (int k = 0; k < P_N; k++) { v = conf_int(&c, PIC_KEY[k], 50); S_pic[k] = v < 0 || v > 100 ? 50 : (int)v; }
+    v = conf_int(&c, "FLICKER", -1);
+    S_mains = v < -1 || v > 2 ? -1 : (int)v;
+    snprintf(S_cam, sizeof S_cam, "%.9s", conf_get(&c, "CAMERA", ""));
+    v = conf_int(&c, "PACE", -1);
+    if (v < 0 || v >= CAM_PACES) S_cam[0] = 0; else S_pace = (int)v;
 }
 
 static void set_save(void)
@@ -97,10 +103,12 @@ static void set_save(void)
     conf_t c = { 0 }, was = { 0 };
     conf_load(&was, CAM_CONF);
     conf_set_int(&c, "TURN", S_turn);
-    for (int k = 0; k < CC_N; k++) conf_set_int(&c, CTL_KEY[k], S_ctl[k]);
+    for (int k = 0; k < P_N; k++) conf_set_int(&c, PIC_KEY[k], S_pic[k]);
+    conf_set_int(&c, "FLICKER", S_mains);
+    if (S_cam[0]) { conf_set(&c, "CAMERA", S_cam); conf_set_int(&c, "PACE", S_pace); }
     int same = was.n == c.n;
     for (int i = 0; same && i < c.n; i++) same = !strcmp(conf_get(&was, c.kv[i].key, "?"), c.kv[i].val);
-    if (!same) conf_save(&c, CAM_CONF, "# dsomod: the camera's screen (docs/CAMERA.md); -1: as the camera has it\n");
+    if (!same) conf_save(&c, CAM_CONF, "# dsomod: the camera's screen (docs/CAMERA.md); 50: as the camera sent it; PACE: how much less often CAMERA is asked for packets\n");
 }
 
 /* ----------------------------------------------------------- the picture */
@@ -116,6 +124,7 @@ static void view_of(mj_view_t *v)
     v->swap = panel_rb_swap();
     v->w = PW; v->h = PH;
     v->step = step; v->zoom = zoom; v->turn = V.turn;
+    v->bright = S_pic[P_BRIGHT] - 50; v->contrast = S_pic[P_CONTRAST] - 50; v->color = S_pic[P_COLOR] - 50;
     double cx = g_cx * w, cy = g_cy * h;
     if (w <= 2 * hw) cx = w / 2; else cx = cx < hw ? hw : cx > w - hw ? w - hw : cx;
     if (h <= 2 * hh) cy = h / 2; else cy = cy < hh ? hh : cy > h - hh ? h - hh : cy;
@@ -162,6 +171,7 @@ static struct {
     unsigned long irq;
 } G;
 static unsigned g_shown, g_broken, g_run;         /* since the camera was opened; broken ones in a row */
+static int64_t g_got_us;                          /* when the last one came */
 
 static void machine(unsigned long long cpu[2], unsigned long *irq)
 {
@@ -232,6 +242,86 @@ static void to_file(const char *path, const void *d, size_t n)
     if (bad || rename(tmp, path)) unlink(tmp);
 }
 
+/* ------------------------------------------- how often the camera is asked
+ * Each of its 8000 packets a second is an interrupt, full or empty, and those
+ * take the time that the pictures need. How much less often a camera can be
+ * asked depends on its own buffer, and nothing says how large that is. So a
+ * camera that is seen for the first time is tried: as often as it says, then
+ * half as often, and so on, a few seconds each, live all the while; the pace
+ * with the most whole pictures stays, and cam.conf remembers it. When too
+ * many break later (a sharper picture has more bytes), one step back. */
+static struct {
+    int k, trying;                                /* the pace now */
+    int64_t t0;                                   /* since when it is judged; 0: from the next picture on */
+    unsigned whole, broken;
+    double rate[CAM_PACES];
+    uint32_t last;                                /* bits: broken ones */
+} P;
+
+static int pace_to(int k)
+{
+    stats(1);
+    if (cam_pace(k)) return -1;
+    P.k = k; P.t0 = 0; P.whole = P.broken = 0; P.last = 0;
+    if (C.fd < 0) return 0;
+    if (cam_restart(&C)) return -1;
+    memset(&G, 0, sizeof G);
+    stats(1);
+    g_got_us = now_us();
+    return 0;
+}
+
+static void pace_keep(int k)
+{
+    P.trying = 0;
+    S_pace = k;
+    snprintf(S_cam, sizeof S_cam, "%04x:%04x", V.usb.vid & 0xffff, V.usb.pid & 0xffff);
+    set_save();
+}
+
+static void pace_first(void)                      /* before the camera starts */
+{
+    char id[12];
+    snprintf(id, sizeof id, "%04x:%04x", V.usb.vid & 0xffff, V.usb.pid & 0xffff);
+    int known = !strcmp(id, S_cam);
+    memset(&P, 0, sizeof P);
+    if (cam_pace(known ? S_pace : 0)) return;     /* a driver without it */
+    P.k = known ? S_pace : 0;
+    P.trying = !known;
+}
+
+static void pace_picture(int bad)
+{
+    if (!P.t0) P.t0 = now_us();
+    else if (bad) P.broken++;
+    else P.whole++;
+    P.last = P.last << 1 | (uint32_t)bad;
+    if (P.trying || !P.k || __builtin_popcount(P.last & 0xfffff) < 4) return;
+    cam_log("too many broken pictures: the camera is asked %d times less often than it says from now on, not %d", 1 << (P.k - 1), 1 << P.k);
+    if (!pace_to(P.k - 1)) pace_keep(P.k);
+}
+
+static void pace_look(int64_t t)                  /* while it is tried */
+{
+    if (!P.trying) return;
+    if (V.frozen) { P.t0 = 0; P.whole = P.broken = 0; return; }
+    int none = t - g_got_us > 1200000 && P.k, breaks = P.k && P.broken >= 4 && P.broken * 3 > P.whole;
+    double s = P.t0 ? (double)(t - P.t0) * 1e-6 : 0;
+    if (!none && !breaks && s < 2.5) return;
+    P.rate[P.k] = none || breaks ? 0 : P.whole / s;
+    cam_log("asked %d times less often than it says: %.1f whole pictures a second, %u broken%s", 1 << P.k, P.rate[P.k], P.broken, none ? "; none comes" : breaks ? "; too many" : "");
+    if (!none && !breaks && P.k + 1 < CAM_PACES) {
+        if (!P.k) say(1, "The best speed for this camera is being found\xe2\x80\xa6");
+        if (!pace_to(P.k + 1)) return;
+    }
+    int best = 0;
+    for (int k = 1; k < CAM_PACES; k++) if (P.rate[k] > P.rate[best]) best = k;
+    for (int k = best + 1; k < CAM_PACES; k++) if (P.rate[k] > 0.95 * P.rate[best]) best = k;      /* as good, and less work */
+    cam_log("the pace for this camera: %d times less often than it says", 1 << best);
+    if (best != P.k && pace_to(best)) { P.trying = 0; return; }
+    pace_keep(best);
+}
+
 static void picture(const uint8_t *d, size_t n)
 {
     static int64_t shown[8];                      /* when the last ones came */
@@ -239,7 +329,7 @@ static void picture(const uint8_t *d, size_t n)
     mj_view_t v;
     mj_info_t i;
     int w, h;
-    if (mj_size(d, n, &w, &h)) { g_broken++; G.broken++; g_run++; return; }
+    if (mj_size(d, n, &w, &h)) { g_broken++; G.broken++; g_run++; pace_picture(1); return; }
     V.w = w; V.h = h;
     int64_t t0 = now_us();
     view_of(&v);
@@ -249,6 +339,7 @@ static void picture(const uint8_t *d, size_t n)
     if (t1 - t0 > G.dec_max) G.dec_max = t1 - t0;
     /* a lost packet leaves a hole of about 1000 bytes: the picture ends too early, or some are left over */
     int bad = r || i.left > 8;
+    pace_picture(bad);
     if (bad) {
         g_broken++; G.broken++;
         if (g_broken <= 5) cam_log("a broken picture: %zu bytes, %d of %d blocks, %d bytes left over", n, i.good, i.mcus, i.left);
@@ -270,7 +361,7 @@ static void picture(const uint8_t *d, size_t n)
 
 /* ------------------------------------------------------------- the camera */
 static int g_place, g_tries;
-static int64_t g_open_us, g_got_us;
+static int64_t g_open_us;
 static int g_dead_vid, g_dead_pid;                /* this one failed; until it is pulled out */
 
 static void inputs(void)                          /* again: the camera's button is an input device too */
@@ -299,11 +390,12 @@ static int on(void)
     g_dirty = 1;
     for (int k = 0; k < 40 && cam_node(node, sizeof node); k++) { if (k == 39) { snprintf(V.why, sizeof V.why, "The driver does not know this camera."); return -1; } usleep(100000); }
     if (cam_place(g_place)) cam_log("no buffer for it (place %d)", g_place);
+    pace_first();
     if (cam_open(&C, node, err, sizeof err)) {
         snprintf(V.why, sizeof V.why, "%c%s.", err[0] >= 'a' && err[0] <= 'z' ? err[0] - 32 : err[0], err + 1);
         return -1;
     }
-    for (int k = 0; k < CC_N; k++) if (S_ctl[k] >= 0) cam_set(&C, k, S_ctl[k]);
+    if (S_mains >= 0) cam_mains(&C, S_mains);
     g_shown = g_broken = g_run = 0;
     memset(&G, 0, sizeof G);
     stats(1);
@@ -379,8 +471,10 @@ static void live(void)
 {
     const uint8_t *d = NULL;
     size_t n = 0;
-    int r = cam_next(&C, 50, &d, &n);
     int64_t t = now_us();
+    if (V.frozen && V.state == CS_LIVE) { g_got_us = t; pace_look(t); return; }       /* none is taken, so the camera is asked for none */
+    int r = cam_next(&C, 50, &d, &n);
+    t = now_us();
     if (r < 0) { cam_log("the camera's pictures end: %s", strerror(errno)); off(); usleep(300000); look(1); if (V.usb.there) { V.state = CS_START; g_dirty = 1; } return; }
     if (r > 0) {
         g_got_us = t;
@@ -392,12 +486,18 @@ static void live(void)
             show_bar();
             g_dirty = 1;
         }
-        if (!V.frozen) picture(d, n);
+        picture(d, n);
+    } else if (t - g_got_us > 1500000 && P.k && !P.trying) {      /* with the pace that was right before */
+        cam_log("no picture for %.1f s: the camera is asked as often as it says", (double)(t - g_got_us) * 1e-6);
+        S_cam[0] = 0;
+        if (pace_to(0)) { failed(1); return; }
+        P.trying = 1;
     } else if (t - g_got_us > 3000000) {
         cam_log("no picture for %.1f s", (double)(t - g_got_us) * 1e-6);
         failed(1);
         return;
     }
+    pace_look(t);
     stats(0);
     static int64_t kept;                          /* once, after a while: the log is safe if the power goes */
     if (g_shown > 20 && t - g_open_us > 15000000 && kept != g_open_us) { kept = g_open_us; cam_log_system(); cam_log_keep(); }
@@ -408,20 +508,19 @@ enum { A_NONE, A_LIVE, A_ZOOM, A_BRIGHT, A_CONTRAST, A_COLOR, A_MAINS, A_SAVE, A
 static const uint8_t MENU[2][MENU_ITEMS] = { { A_LIVE, A_ZOOM, A_BRIGHT, A_SAVE, A_CLOSE }, { A_CONTRAST, A_COLOR, A_MAINS, A_TURN, A_USB } };
 static const char *const LABEL[] = { "", "Picture", "Zoom", "Brightness", "Contrast", "Color", "Flicker", "Save", "Close", "Turn", "To USB" };
 
-static int ctl_of(int a) { return a == A_BRIGHT ? CC_BRIGHT : a == A_CONTRAST ? CC_CONTRAST : a == A_COLOR ? CC_COLOR : a == A_MAINS ? CC_MAINS : -1; }
+static int pic_of(int a) { return a == A_BRIGHT ? P_BRIGHT : a == A_CONTRAST ? P_CONTRAST : a == A_COLOR ? P_COLOR : -1; }
 
 static int choices(int a, int *cur, char t[MENU_LIST][20])
 {
-    int n = 0, k = ctl_of(a), v;
+    int n = 0, v;
     switch (a) {
     case A_LIVE: snprintf(t[0], 20, "Live"); snprintf(t[1], 20, "Frozen"); *cur = V.frozen; return 2;
     case A_ZOOM: for (n = 0; n < 3; n++) snprintf(t[n], 20, "%dx", 1 << n); *cur = V.zoom == 4 ? 2 : V.zoom - 1; return 3;
     case A_TURN: snprintf(t[0], 20, "Off"); snprintf(t[1], 20, "180\xc2\xb0"); *cur = V.turn; return 2;
-    case A_MAINS: snprintf(t[0], 20, "Off"); snprintf(t[1], 20, "50 Hz"); snprintf(t[2], 20, "60 Hz"); *cur = (v = cam_get(&C, k)) < 0 || v > 2 ? 0 : v; return 3;
+    case A_MAINS: snprintf(t[0], 20, "Off"); snprintf(t[1], 20, "50 Hz"); snprintf(t[2], 20, "60 Hz"); *cur = (v = cam_mains_now(&C)) < 0 || v > 2 ? 0 : v; return 3;
     case A_BRIGHT: case A_CONTRAST: case A_COLOR:
         for (n = 0; n < 11; n++) snprintf(t[n], 20, "%d %%", n * 10);
-        v = cam_get(&C, k);
-        *cur = v < 0 ? 5 : (v + 5) / 10;
+        *cur = (S_pic[pic_of(a)] + 5) / 10;
         return 11;
     }
     return 0;
@@ -439,7 +538,7 @@ static void menu_fill(void)
     for (int i = 0; i < MENU_ITEMS; i++) {
         int a = MENU[g_page][i], n;
         memset(&m->it[i], 0, sizeof m->it[i]);
-        m->it[i].on = a == A_CLOSE || a == A_USB || (V.state == CS_LIVE && (ctl_of(a) < 0 || C.ctl[ctl_of(a)].have));
+        m->it[i].on = a == A_CLOSE || a == A_USB || (V.state == CS_LIVE && (a != A_MAINS || C.mains));
         snprintf(m->it[i].label, sizeof m->it[i].label, "%s", LABEL[a]);
         if (!m->it[i].on || !(n = choices(a, &cur, t))) continue;
         snprintf(m->it[i].value, sizeof m->it[i].value, "%s", t[cur]);
@@ -451,13 +550,9 @@ static void menu_fill(void)
 
 static void choose(int a, int k)
 {
-    int c = ctl_of(a);
-    if (c >= 0) {
-        int v = a == A_MAINS ? k : k * 10;
-        S_ctl[c] = v;
-        cam_set(&C, c, v);
-    }
     switch (a) {
+    case A_BRIGHT: case A_CONTRAST: case A_COLOR: S_pic[pic_of(a)] = k * 10; again(); break;
+    case A_MAINS: S_mains = k; cam_mains(&C, k); break;
     case A_LIVE: V.frozen = k; V.fps = 0; break;
     case A_ZOOM: V.zoom = 1 << k; again(); break;
     case A_TURN: V.turn = S_turn = k; again(); break;
@@ -549,7 +644,7 @@ static void click(void)
     int id = g_in.hit;
     if (g_in.ptype == PTR_WHEEL) {
         int up = g_in.pwheel > 0;
-        if (id >= MS_KEY && id < MS_KEY + MENU_ITEMS && ctl_of(MENU[g_page][id - MS_KEY]) >= 0) { if (V.m.sel != id - MS_KEY) key(2 + id - MS_KEY); key(up ? 46 : 45); }
+        if (id >= MS_KEY && id < MS_KEY + MENU_ITEMS && (pic_of(MENU[g_page][id - MS_KEY]) >= 0 || MENU[g_page][id - MS_KEY] == A_MAINS)) { if (V.m.sel != id - MS_KEY) key(2 + id - MS_KEY); key(up ? 46 : 45); }
         else if (V.m.sel >= 0) key(up ? 46 : 45);
         else if (id == MS_CAM_PIC) zoom(up);
         return;

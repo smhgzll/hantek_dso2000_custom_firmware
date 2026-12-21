@@ -15,6 +15,7 @@ typedef struct {
     int step;                /* 1; 2, 4: every 2nd, 4th pixel */
     int zoom;                /* 1; 2, 4: each pixel this large */
     int turn;                /* 1: half a turn (around the window's middle) */
+    int bright, contrast, color;     /* -50 .. 50; 0: as the camera sent it. In the tables: nothing extra per pixel */
 } mj_view_t;
 
 typedef struct {

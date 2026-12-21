@@ -186,6 +186,14 @@ int cam_place(int k)
     return 0;
 }
 
+int cam_pace(int k)
+{
+    FILE *f = fopen("/sys/module/uvcvideo/parameters/sparse", "w");      /* (kernel/cam/uvcvideo-pace.patch) */
+    if (!f) return -1;
+    int bad = fprintf(f, "%d\n", k) < 0;
+    return fclose(f) || bad ? -1 : 0;
+}
+
 int cam_node(char *path, size_t n)
 {
     DIR *d = opendir(V4L);
@@ -219,7 +227,6 @@ static int xioctl(int fd, unsigned long rq, void *a)
     return r;
 }
 
-static const uint32_t CID[CC_N] = { V4L2_CID_BRIGHTNESS, V4L2_CID_CONTRAST, V4L2_CID_SATURATION, V4L2_CID_POWER_LINE_FREQUENCY };
 
 static void size_of(cam_t *c, uint32_t fmt)          /* 640 wide, or the next one above, or the largest */
 {
@@ -260,11 +267,8 @@ int cam_open(cam_t *c, const char *node, char *err, size_t el)
     p.parm.capture.timeperframe.denominator = 15;
     if (!xioctl(c->fd, VIDIOC_S_PARM, &p) && p.parm.capture.timeperframe.numerator)
         c->rate = (double)p.parm.capture.timeperframe.denominator / p.parm.capture.timeperframe.numerator;
-    for (int k = 0; k < CC_N; k++) {
-        struct v4l2_queryctrl q = { .id = CID[k] };
-        if (xioctl(c->fd, VIDIOC_QUERYCTRL, &q) || (q.flags & V4L2_CTRL_FLAG_DISABLED) || q.maximum <= q.minimum) continue;
-        c->ctl[k] = (cam_ctl_t){ 1, q.minimum, q.maximum, q.default_value };
-    }
+    struct v4l2_queryctrl q = { .id = V4L2_CID_POWER_LINE_FREQUENCY };
+    c->mains = !xioctl(c->fd, VIDIOC_QUERYCTRL, &q) && !(q.flags & V4L2_CTRL_FLAG_DISABLED) && q.maximum > q.minimum;
     struct v4l2_requestbuffers r = { .count = CAM_BUFS, .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP };
     if (xioctl(c->fd, VIDIOC_REQBUFS, &r) || r.count < 2) { snprintf(err, el, "no memory for the camera's pictures: %s", strerror(errno)); goto bad; }
     for (uint32_t i = 0; i < r.count && i < CAM_BUFS; i++) {
@@ -332,20 +336,27 @@ int cam_next(cam_t *c, int ms, const uint8_t **d, size_t *n)
     return c->held >= 0;
 }
 
-void cam_set(cam_t *c, int k, int v)
+int cam_restart(cam_t *c)
 {
-    const cam_ctl_t *q = &c->ctl[k];
-    if (!q->have) return;
-    struct v4l2_control a = { .id = CID[k], .value = k == CC_MAINS ? v : q->lo + (int)((long)(q->hi - q->lo) * v / 100) };
-    if (xioctl(c->fd, VIDIOC_S_CTRL, &a)) cam_log("setting %d to %d: %s", k, a.value, strerror(errno));
+    int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    xioctl(c->fd, VIDIOC_STREAMOFF, &type);          /* (every buffer comes back) */
+    c->held = -1;
+    for (int i = 0; i < c->nbuf; i++) give_back(c, i);
+    if (!xioctl(c->fd, VIDIOC_STREAMON, &type)) return 0;
+    cam_log("the pictures do not start again: %s", strerror(errno));
+    return -1;
 }
 
-int cam_get(const cam_t *c, int k)
+void cam_mains(cam_t *c, int v)
 {
-    const cam_ctl_t *q = &c->ctl[k];
-    struct v4l2_control a = { .id = CID[k] };
-    if (!q->have || xioctl(c->fd, VIDIOC_G_CTRL, &a)) return -1;
-    return k == CC_MAINS ? a.value : (int)(((long)(a.value - q->lo) * 100 + (q->hi - q->lo) / 2) / (q->hi - q->lo));
+    struct v4l2_control a = { .id = V4L2_CID_POWER_LINE_FREQUENCY, .value = v };
+    if (c->mains && xioctl(c->fd, VIDIOC_S_CTRL, &a)) cam_log("the lamps' flicker (%d): %s", v, strerror(errno));
+}
+
+int cam_mains_now(const cam_t *c)
+{
+    struct v4l2_control a = { .id = V4L2_CID_POWER_LINE_FREQUENCY };
+    return !c->mains || xioctl(c->fd, VIDIOC_G_CTRL, &a) ? -1 : a.value;
 }
 
 /* --------------------------------------------------------------- saving */

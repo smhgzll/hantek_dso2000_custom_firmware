@@ -22,11 +22,11 @@ def check(name, ok, detail=''):
     print('%s  %s%s' % ('PASS' if ok else 'FAIL', name, '  (%s)' % detail if detail else ''))
 
 
-def dec(jpg, bpp=32, step=1, zoom=1, turn=0, x0=0, y0=0, w=None, h=None):
+def dec(jpg, bpp=32, step=1, zoom=1, turn=0, x0=0, y0=0, w=None, h=None, look=(0, 0, 0)):
     p = os.path.join(TMP, 'a.jpg')
     open(p, 'wb').write(jpg)
     W, H = Image.open(io.BytesIO(jpg)).size if w is None else (w, h)
-    r = subprocess.run([BIN, 'dec', p] + [str(v) for v in (bpp, step, zoom, turn, x0, y0, W, H)], capture_output=True)
+    r = subprocess.run([BIN, 'dec', p] + [str(v) for v in (bpp, step, zoom, turn, x0, y0, W, H) + tuple(look)], capture_output=True)
     info = r.stderr.decode().split('\n')
     if r.returncode:
         raise RuntimeError(info)
@@ -121,6 +121,30 @@ b, _ = dec(j, zoom=4, turn=1, x0=100, y0=100, w=640, h=480)
 check('4 times, upside down', (b == a[100:220, 100:260].repeat(4, 0).repeat(4, 1)[::-1, ::-1]).all())
 b, _ = dec(j, x0=-20, y0=-10, w=680, h=500)
 check('a window larger than the picture', (b[10:490, 20:660] == a).all() and not b[:10].any() and not b[:, :20].any())
+for bpp in (32, 16):
+    s, _ = dec(j, bpp=bpp)
+    t = '%d bits, ' % bpp
+    # brightness: 25 steps are 64 of 256; contrast: 25 steps are twice, -50 a third, around 128
+    b, _ = dec(j, bpp=bpp, look=(25, 0, 0))
+    check(t + 'brighter', psnr(b, np.clip(s + 64, 0, 255)) > 32, '%.1f dB' % psnr(b, np.clip(s + 64, 0, 255)))
+    b, _ = dec(j, bpp=bpp, look=(-25, 0, 0))
+    check(t + 'darker', psnr(b, np.clip(s - 64, 0, 255)) > 32, '%.1f dB' % psnr(b, np.clip(s - 64, 0, 255)))
+    b, _ = dec(j, bpp=bpp, look=(0, 25, 0))
+    e = np.clip((a - 128) * 2 + 128, 0, 255)
+    check(t + 'more contrast', psnr(b, e) > 28, '%.1f dB' % psnr(b, e))
+    b, _ = dec(j, bpp=bpp, look=(0, -50, 0))
+    e = (a - 128) / 3 + 128
+    check(t + 'less contrast', psnr(b, e) > 32, '%.1f dB' % psnr(b, e))
+    b, _ = dec(j, bpp=bpp, look=(0, 0, -50))
+    check(t + 'no color: grey', np.abs(b - b.mean(-1, keepdims=True)).max() < (2 if bpp == 32 else 12), 'most %.1f' % np.abs(b - b.mean(-1, keepdims=True)).max())
+    y = a @ np.array([0.299, 0.587, 0.114])
+    check(t + 'grey: as bright', abs((b @ np.array([0.299, 0.587, 0.114]) - y).mean()) < 2)
+    b, _ = dec(j, bpp=bpp, look=(0, 0, 50))
+    e = np.clip(y[..., None] + 2 * (a - y[..., None]), 0, 255)
+    check(t + 'twice the color', psnr(b, e) > 26, '%.1f dB' % psnr(b, e))
+    b, _ = dec(j, bpp=bpp, look=(50, 50, 50))
+    e = np.clip((y[..., None] + 2 * (a - y[..., None]) - 128) * 3 + 256, 0, 255)
+    check(t + 'all three at once', psnr(b, e) > 24, '%.1f dB' % psnr(b, e))
 _, info = dec(j[:len(j) // 2], w=640, h=480)
 check('half of the data: it says so', info[0] == 1 and 0 < info[4] < info[3], 'good up to %d of %d' % (info[4], info[3]))
 r = subprocess.run([BIN, 'fuzz', p, '4000'], capture_output=True)

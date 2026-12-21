@@ -7,8 +7,9 @@ Status (version 0.15.0):
 * It works **in the emulator**, with a virtual camera that sends the recorded pictures of a real one ("DV15 USB", `4c4a:4755`, a cheap microscope camera): 15 pictures a second, all keys, saving, pulling out and plugging in, lost packets, a camera that sends nothing.
 * The picture decoder was compared with a PC's on made-up pictures, damaged ones and the real camera's own ([how it was tested](#how-it-was-tested)).
 * **On a real DSO2D15** (2026-12-21) with that same camera alone in the front port: the picture came 0.8 s after the driver had started, and in 199 seconds 1138 pictures were shown, 5 to 7.5 a second, none of them broken. The port's power was enough for this camera.
+  Since then the driver asks the camera for fewer packets ([below](#fewer-packets)), which should make it faster. That is installed on the same scope, but so far measured in the emulator only.
   Not tried there yet: saving a picture, the button on the cable, other cameras, a hub.
-* **This camera may ignore Brightness, Contrast and Color.** It answers none of the driver's questions about them, neither at the scope nor at a PC. Whether the picture changes has not been checked.
+* **Brightness, Contrast and Color are computed in the scope**, so they work with every camera. That real camera, for example, offers the three settings but answers none of the driver's questions about them, neither at the scope nor at a PC.
 
 ## What you need
 
@@ -52,10 +53,10 @@ The file is exactly what the camera sent, 640 × 480, whatever the zoom is.
 |---|---|
 | **F1** Picture | `Live` or `Frozen`: the picture stops, so that you can look at it in peace and zoom into it |
 | **F2** Zoom | `1x`, `2x`, `4x` |
-| **F3** Brightness | 0 to 100 %, as the camera has it. Press again for the next value, or turn **V0** |
+| **F3** Brightness | 0 to 100 %; at 50 % the picture is as the camera sent it. Press again for the next value, or turn **V0** |
 | **F4** Save | saves the picture |
 | **F5** Close | back to the oscilloscope |
-| page button | the second page: **Contrast**, **Color**, **Flicker** (`Off`, `50 Hz`, `60 Hz`: against stripes from lamps on the mains), **Turn** (`180°`: upside down, when the camera stands the other way round) and **To USB**. A control that the camera does not have is not there |
+| page button | the second page: **Contrast** and **Color** (50 %: as the camera sent it; Color 0 % is black and white), **Flicker** (`Off`, `50 Hz`, `60 Hz`: against stripes from lamps on the mains), **Turn** (`180°`: upside down, when the camera stands the other way round) and **To USB**. Flicker is a setting of the camera's; a camera that does not have it leaves the key empty |
 | **Run/Stop**, **Single**, pressing **V0** | freeze and go on |
 | **time base** or **V0** knob | zoom in and out |
 | **horizontal** and **vertical position** knobs | move the part you see, when zoomed |
@@ -66,6 +67,10 @@ The file is exactly what the camera sent, 640 × 480, whatever the zoom is.
 With a [mouse](USB_INPUT.md) on a hub: the wheel zooms, dragging moves the picture, a double click goes back to 1x, and the keys can be clicked.
 
 The bar at the top (pictures a second, zoom, `LIVE` or `FROZEN`) goes away after a few seconds, so that nothing covers the picture; any key brings it back. Turn, Brightness, Contrast, Color and Flicker are remembered.
+
+Brightness, Contrast and Color change **what you see on the LCD**. A saved picture and the one on the web page stay exactly as the camera sent them, and a frozen picture can still be changed. They cannot bring back what the camera did not see: when it is too dark, more light helps more.
+
+With a camera that the scope sees for the first time, the line at the bottom says `The best speed for this camera is being found…` for some seconds. The picture goes on meanwhile; it may stand still for a moment.
 
 ## The web page
 
@@ -99,7 +104,7 @@ So what the tab is good for today: opening the screen from the PC, and the list 
 | `/tmp/dsomod-cam.log` | what happened since the screen was opened: the device, the buffer, every 5 s the pictures a second, lost ones, the time for decoding, the processor |
 | `/etc/dsomod/cam-last.log` | the same, kept in the flash when the camera is pulled out, when it fails and when the screen closes. No serial number in it |
 | `/etc/dsomod/pictures/cam_NNN.jpg` | the pictures saved in the scope |
-| `/etc/dsomod/cam.conf` | Turn, Brightness, Contrast, Color, Flicker |
+| `/etc/dsomod/cam.conf` | Turn, Brightness, Contrast, Color, Flicker; `CAMERA` and `PACE`: the last camera and how much less often it is asked for packets (0 to 3). Without these two lines the speed is found again |
 
 Over [SSH](../README.md):
 
@@ -117,8 +122,8 @@ dsomod cam off               # closes the screen
 phoenix, Hantek's program, does not run while the camera's screen is open, as with the [Logic Analyzer](LOGIC_ANALYZER.md): the processor is needed, and so is the memory.
 
 1. The kernel's own driver **uvcvideo** (with videodev and videobuf2, all from the network kernel's source, 5.2.0) is loaded when the screen opens and taken out again when it closes. Nothing of it stays in memory, and the kernel on the flash is not changed.
-2. [`cam.c`](../workspace/custom_fw/src/dsomod/cam.c) asks for Motion-JPEG pictures at 15 a second (some cameras send 30 all the same) and always takes the newest one. If drawing takes longer, pictures are passed over, so what you see is never old.
-3. [`mjpeg.c`](../workspace/custom_fw/src/dsomod/mjpeg.c) decodes them: a JPEG decoder of dsomod's own, integers only, straight into the LCD's 16 bit pixels. Zoomed, only the part that is seen is computed. A picture in which data is missing is found by its length and not shown.
+2. [`cam.c`](../workspace/custom_fw/src/dsomod/cam.c) asks for Motion-JPEG pictures at 15 a second (some cameras send 30 all the same). It has two buffers: while one picture is drawn, the next one is fetched, and those in between are passed over.
+3. [`mjpeg.c`](../workspace/custom_fw/src/dsomod/mjpeg.c) decodes them: a JPEG decoder of dsomod's own, integers only, straight into the LCD's 16 bit pixels. Zoomed, only the part that is seen is computed. A picture in which data is missing is found by its length and not shown. Brightness, contrast and color are in its tables, so they cost nothing per pixel.
 4. The picture goes to the LCD by itself; the menu beside it is drawn only when it changes.
 
 ### Room for the packets
@@ -131,20 +136,30 @@ The registers get their old values back when the module is taken out, and at the
 Read on a real DSO2D15: Linux believes that this chip has **five** endpoints, but only 1, 2 and 3 exist. The size and address registers of 4 and 5 read 0 after the driver has written them. While the module is loaded, the kernel does not choose the two that are not there.
 Endpoint 1 is kept for bulk transfers, so two are left, and an AR9271 WiFi adapter receives on both of them. A camera needs two as well: one for its pictures and one for its button.
 
-The controller has no DMA for this, so the processor fetches each packet itself, 8000 times a second. That is why the scope draws fewer pictures than the camera sends.
+### Fewer packets
+
+The controller has no DMA for this, so the processor fetches each packet itself. The camera wants to be asked 8000 times a second, each time is an interrupt of about 70 µs, and nine of ten packets are empty: on the real scope that took more than half of the processor, and decoding a picture took twice as long as without it.
+
+So the driver, a copy of the kernel's with [a small patch](../workspace/custom_fw/kernel/cam/uvcvideo-pace.patch), asks less often, in two ways:
+
+* **While no buffer waits, it asks for nothing.** The next picture is fetched while the last one is being decoded; then the camera is left alone until the program has a buffer again. After such a rest the driver begins with the next picture's start, never in the middle of one. While the picture is frozen there are no packets at all.
+* **It asks 2, 4 or 8 times less often than the camera says**, if the camera puts up with it. Between two questions the camera must keep what it has made, and how much it can keep is written nowhere. So a new camera is tried: 2.5 s as often as it says, then half as often, and so on until too many pictures break. The pace with the most whole pictures stays and is remembered.
+  If more than a few pictures break later, because a sharper picture has more bytes, the scope goes one step back by itself.
 
 ## How it was tested
 
-* **The decoder** (`make test-cam`): made-up pictures with full, half and quarter color resolution, grey, with restart marks, odd sizes and without Huffman tables, against the PC's decoder (Pillow, libjpeg); parts of a picture, zoomed, turned; 4000 damaged pictures without a crash;
+* **The decoder** (`make test-cam`): made-up pictures with full, half and quarter color resolution, grey, with restart marks, odd sizes and without Huffman tables, against the PC's decoder (Pillow, libjpeg); parts of a picture, zoomed, turned, with other brightness, contrast and color; 4000 damaged pictures without a crash;
   and a real camera's stream: 34 of 34 pictures of 640 × 480 and 30 of 30 of 1920 × 1080.
-* **The reader** (`cam.c`) on a PC with the real camera ([`cam_host.c`](../workspace/custom_fw/tests/cam/cam_host.c)): controls read and set, 281 of 282 pictures whole; the one that was not is the first after plugging in, which the camera cuts off. It sends 30 pictures a second even when asked for 15.
+* **The reader** (`cam.c`) on a PC with the real camera ([`cam_host.c`](../workspace/custom_fw/tests/cam/cam_host.c)): 281 of 282 pictures whole; the one that was not is the first after plugging in, which the camera cuts off. It sends 30 pictures a second even when asked for 15.
 * **The screen**: drawn in every theme on a PC and looked at.
 * **The emulator** has a virtual camera (`UVCCAM=FILE`, [emulator README](../workspace/custom_fw/emu/suniv/README.md)) with the same USB descriptors as the real one, and its USB controller has the same three endpoints and cuts packets that are longer than the endpoint's buffer, as the real one would. Tried there: swapping the network adapter for the camera
   and back while the screen is open, every key, the camera's button, saving, one packet in 700 lost (the pictures with holes are left out), a camera that sends nothing (four buffers, then the message), and that phoenix and the network come back.
+* **Fewer packets, in the emulator**: a camera that waits for the host ends at 8 times less often, 915 interrupts a second in place of 7350, no picture broken. One that sends 60 pictures a second and can keep 8000 bytes: 4 times less often broke its pictures, so it ended at half as often, with 29 whole pictures a second (23 at the camera's own pace) and none broken in 275.
+  The same with a wrong pace in `cam.conf`: corrected after 0.4 s. With the rests switched off, a similar camera gave 13 to 15 pictures a second in place of 19 to 22. The emulator's processor is faster than the scope's, so these numbers show that it works, not how fast the scope is.
 * **A real DSO2D15** (2026-12-21), without a camera: the modules load into the network kernel that was on it and leave no trace when they are taken out, all four buffers are accepted by the chip (with the WiFi driver released for some seconds) and put back, the screen opens beside a plugged-in WiFi adapter and says so, phoenix comes back.
   `mjpeg.c` decoded 14 pictures of 640 × 480 a second there.
-* **The same scope with the camera** (2026-12-21, by its owner, from the log): 16 to 22 pictures a second arrived, every third one was shown, 5 to 7.5 a second. A sharp picture has 40 to 53 KB and takes 140 to 165 ms to decode, 70 ms without the camera's interrupts: 8000 of them a second take more than half of the processor. No error of the driver's in 199 s; the first buffer was the right one.
+* **The same scope with the camera** (2026-12-21, by its owner, from the log, before the driver asked for fewer packets): 16 to 22 pictures a second arrived, every third one was shown, 5 to 7.5 a second. A sharp picture has 40 to 53 KB and takes 140 to 165 ms to decode, 70 ms without the camera's interrupts: 8000 of them a second take more than half of the processor. No error of the driver's in 199 s; the first buffer was the right one.
 
 ## Licence
 
-The driver modules are built from the Linux kernel's source (GPL-2.0) with [`build_cam.sh`](../workspace/custom_fw/kernel/build_cam.sh); `dsomod_usbfifo` is dsomod's own, GPL-2.0 as well.
+The driver modules are built from the Linux kernel's source (GPL-2.0) with [`build_cam.sh`](../workspace/custom_fw/kernel/build_cam.sh), uvcvideo with dsomod's patch; `dsomod_usbfifo` is dsomod's own, GPL-2.0 as well.

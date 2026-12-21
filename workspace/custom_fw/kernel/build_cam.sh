@@ -16,6 +16,7 @@ cp "$S"/drivers/media/v4l2-core/{v4l2-dev,v4l2-ioctl,v4l2-device,v4l2-fh,v4l2-ev
 cp "$S"/drivers/media/common/videobuf2/videobuf2-{core,v4l2,memops,vmalloc}.c "$W/"
 cp "$S"/drivers/media/usb/uvc/*.[ch] "$W/"
 rm -f "$W/uvc_entity.c"
+patch -s -p1 -d "$W" < cam/uvcvideo-pace.patch      # fewer packets, see its head
 cp "$S"/mm/frame_vector.c "$W/"          # (CONFIG_FRAME_VECTOR, which only videobuf2 asks for)
 echo '#include <linux/module.h>
 MODULE_LICENSE("GPL v2");' >> "$W/frame_vector.c"

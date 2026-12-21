@@ -319,24 +319,39 @@ static void idct(int32_t *b, int last, uint8_t *o, int os)
 /* ------------------------------------------------------------ the colours */
 #define OFF 256
 static struct {
-    int bpp, swap;                                           /* made for these; 0: not yet */
+    int bpp, swap, bright, contrast, color;                  /* made for these; bpp 0: not yet */
     int16_t rv[256], gu[256], gv[256], bu[256];
     uint16_t r16[3 * OFF], g16[3 * OFF], b16[3 * OFF];
     uint32_t r32[3 * OFF], g32[3 * OFF], b32[3 * OFF];
 } T;
 
-static void tables(int bpp, int swap)
+static int within(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* The picture's settings are in here too, for every camera alike (some take
+ * them and do nothing): color stretches the colour differences, 0 .. 2 times;
+ * contrast stretches around the middle grey, a third to three times;
+ * brightness moves by up to half the range. */
+static void tables(int bpp, int swap, const mj_view_t *w)
 {
-    if (T.bpp == bpp && T.swap == swap) return;
+    int bright = within(w->bright, -50, 50), contrast = within(w->contrast, -50, 50), color = within(w->color, -50, 50);
+    if (T.bpp == bpp && T.swap == swap && T.bright == bright && T.contrast == contrast && T.color == color) return;
+    int gain = contrast >= 0 ? 256 + 512 * contrast / 50 : 256 * 50 / (50 - 2 * contrast);        /* of 256 */
     for (int i = 0; i < 256; i++) {
-        int c = i - 128;
+        int c = (i - 128) * (50 + color) / 50;
         T.rv[i] = (int16_t)(OFF + ((91881 * c + 32768) >> 16));
         T.bu[i] = (int16_t)(OFF + ((116130 * c + 32768) >> 16));
         T.gu[i] = (int16_t)(OFF - ((22554 * c) >> 16));
         T.gv[i] = (int16_t)(-((46802 * c) >> 16));
+        /* twice the colour would leave the tables below, and is long past white or black there */
+        T.rv[i] = (int16_t)within(T.rv[i], OFF - 240, OFF + 240);
+        T.bu[i] = (int16_t)within(T.bu[i], OFF - 240, OFF + 240);
+        T.gu[i] = (int16_t)within(T.gu[i], OFF - 80, OFF + 80);
+        T.gv[i] = (int16_t)within(T.gv[i], -160, 160);
     }
     for (int i = 0; i < 3 * OFF; i++) {
-        int v = i - OFF, g = bpp == 16 ? 2 * v - 3 : 2 * v;  /* the dither (0 .. 7) suits 5 bits: 1.5 too much for 6 */
+        int v = i - OFF;
+        if (gain != 256 || bright) v = 128 + bright * 128 / 50 + ((v - 128) * gain >> 8);
+        int g = bpp == 16 ? 2 * v - 3 : 2 * v;               /* the dither (0 .. 7) suits 5 bits: 1.5 too much for 6 */
         v = v < 0 ? 0 : v > 255 ? 255 : v;
         g = g < 0 ? 0 : g > 510 ? 255 : g / 2;
         int v5 = v * 31 / 255;
@@ -347,7 +362,7 @@ static void tables(int bpp, int swap)
         T.b32[i] = (uint32_t)v << (swap ? 16 : 0);
         T.g32[i] = (uint32_t)g << 8;
     }
-    T.bpp = bpp; T.swap = swap;
+    T.bpp = bpp; T.swap = swap; T.bright = bright; T.contrast = contrast; T.color = color;
 }
 
 static const uint8_t DITHER[4][4] = { { 0, 4, 1, 5 }, { 6, 2, 7, 3 }, { 1, 5, 0, 4 }, { 7, 3, 6, 2 } };
@@ -449,7 +464,7 @@ int mj_decode(const uint8_t *d, size_t n, const mj_view_t *v, mj_info_t *info)
         raw_n = m.scan_n + 4096;
     }
     int bpp = v->bpp == 16 ? 16 : 32, bytes = bpp / 8;
-    tables(bpp, !!v->swap);
+    tables(bpp, !!v->swap, v);
     int mw = 8 * m.hm, mh = 8 * m.vm, nx = (m.w + mw - 1) / mw, ny = (m.h + mh - 1) / mh;
     info->w = m.w; info->h = m.h;
     info->mcus = nx * ny;

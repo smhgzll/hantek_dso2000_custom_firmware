@@ -1,0 +1,229 @@
+uvcvideo: ask the camera for fewer packets (dsomod, docs/CAMERA.md)
+
+On the F1C200s each isochronous packet is an interrupt of about 70 us, 8000 a
+second with a high-speed camera, nine of ten of them empty: more than half of
+the processor. Two things against it, for the copy of the driver that
+kernel/build_cam.sh makes (the kernel tree is not changed):
+
+- no buffer in the queue, no packets (parameter rest, on): a program that is
+  busy with the last picture does not pay for one that it cannot take;
+- parameter sparse=n: ask 2^n times less often than the camera says. Whether
+  a camera puts up with that depends on its buffer; dsomod tries it.
+
+--- a/uvc_driver.c
++++ b/uvc_driver.c
+@@ -30,6 +30,8 @@
+ unsigned int uvc_clock_param = CLOCK_MONOTONIC;
+ unsigned int uvc_hw_timestamps_param;
+ unsigned int uvc_no_drop_param;
++unsigned int uvc_sparse_param;
++unsigned int uvc_rest_param = 1;
+ static unsigned int uvc_quirks_param = -1;
+ unsigned int uvc_trace_param;
+ unsigned int uvc_timeout_param = UVC_CTRL_STREAMING_TIMEOUT;
+@@ -2353,6 +2355,10 @@
+ MODULE_PARM_DESC(hwtimestamps, "Use hardware timestamps");
+ module_param_named(nodrop, uvc_no_drop_param, uint, S_IRUGO|S_IWUSR);
+ MODULE_PARM_DESC(nodrop, "Don't drop incomplete frames");
++module_param_named(sparse, uvc_sparse_param, uint, S_IRUGO|S_IWUSR);
++MODULE_PARM_DESC(sparse, "Ask for isochronous packets 2^n times less often than the camera says (from the next start on)");
++module_param_named(rest, uvc_rest_param, uint, S_IRUGO|S_IWUSR);
++MODULE_PARM_DESC(rest, "Ask for no packets while no buffer waits for them");
+ module_param_named(quirks, uvc_quirks_param, uint, S_IRUGO|S_IWUSR);
+ MODULE_PARM_DESC(quirks, "Forced device quirks");
+ module_param_named(trace, uvc_trace_param, uint, S_IRUGO|S_IWUSR);
+--- a/uvc_queue.c
++++ b/uvc_queue.c
+@@ -134,9 +134,11 @@
+ 	struct uvc_video_queue *queue = vb2_get_drv_priv(vb->vb2_queue);
+ 	struct uvc_buffer *buf = uvc_vbuf_to_buffer(vbuf);
+ 	unsigned long flags;
++	bool wake = false;
+ 
+ 	spin_lock_irqsave(&queue->irqlock, flags);
+ 	if (likely(!(queue->flags & UVC_QUEUE_DISCONNECTED))) {
++		wake = queue->queue.type == V4L2_BUF_TYPE_VIDEO_CAPTURE;
+ 		kref_init(&buf->ref);
+ 		list_add_tail(&buf->queue, &queue->irqqueue);
+ 	} else {
+@@ -148,6 +150,8 @@
+ 	}
+ 
+ 	spin_unlock_irqrestore(&queue->irqlock, flags);
++	if (wake)
++		uvc_video_wake(uvc_queue_to_stream(queue));
+ }
+ 
+ static void uvc_buffer_finish(struct vb2_buffer *vb)
+--- a/uvc_video.c
++++ b/uvc_video.c
+@@ -1017,6 +1017,20 @@
+ 
+ 	fid = data[1] & UVC_STREAM_FID;
+ 
++	/* After a rest the stream may be anywhere in a frame, and the FID says
++	 * nothing: it toggled an unknown number of times. The start of a JPEG
++	 * is known by its first bytes; else wait for the next toggle.
++	 */
++	if (stream->resync && buf != NULL) {
++		if (len < data[0] + 2)
++			return -ENODATA;
++		if (data[data[0]] == 0xff && data[data[0] + 1] == 0xd8)
++			stream->last_fid = fid ^ UVC_STREAM_FID;
++		else
++			stream->last_fid = fid;
++		stream->resync = false;
++	}
++
+ 	/* Increase the sequence number regardless of any buffer states, so
+ 	 * that discontinuous sequence numbers always indicate lost frames.
+ 	 */
+@@ -1098,6 +1112,54 @@
+ }
+ 
+ /*
++ * Every isochronous packet costs an interrupt, full or empty, and on a slow
++ * host they eat the time that the pictures need. So with no buffer in the
++ * queue an URB is not submitted again: it rests until the next one is queued.
++ */
++static bool uvc_video_rest(struct uvc_urb *uvc_urb)
++{
++	struct uvc_streaming *stream = uvc_urb->stream;
++	unsigned long flags;
++	bool rest;
++
++	if (!uvc_rest_param || !usb_pipeisoc(uvc_urb->urb->pipe))
++		return false;
++
++	spin_lock_irqsave(&stream->queue.irqlock, flags);
++	rest = list_empty(&stream->queue.irqqueue);
++	if (rest)
++		stream->resting |= BIT(uvc_urb_index(uvc_urb));
++	spin_unlock_irqrestore(&stream->queue.irqlock, flags);
++
++	return rest;
++}
++
++/* A buffer has been queued. */
++void uvc_video_wake(struct uvc_streaming *stream)
++{
++	struct uvc_urb *uvc_urb;
++	unsigned long flags, resting;
++	int ret;
++
++	spin_lock_irqsave(&stream->queue.irqlock, flags);
++	resting = stream->resting;
++	stream->resting = 0;
++	if (resting)
++		stream->resync = true;
++	spin_unlock_irqrestore(&stream->queue.irqlock, flags);
++
++	for_each_uvc_urb(uvc_urb, stream) {
++		if (!(resting & BIT(uvc_urb_index(uvc_urb))) || !uvc_urb->urb)
++			continue;
++		ret = usb_submit_urb(uvc_urb->urb, GFP_ATOMIC);
++		if (ret < 0 && ret != -EPERM)
++			uvc_printk(KERN_ERR,
++				   "Failed to resubmit video URB (%d).\n",
++				   ret);
++	}
++}
++
++/*
+  * uvc_video_decode_data_work: Asynchronous memcpy processing
+  *
+  * Copy URB data to video buffers in process context, releasing buffer
+@@ -1118,6 +1180,9 @@
+ 		uvc_queue_buffer_release(op->buf);
+ 	}
+ 
++	if (uvc_video_rest(uvc_urb))
++		return;
++
+ 	ret = usb_submit_urb(uvc_urb->urb, GFP_KERNEL);
+ 	if (ret < 0)
+ 		uvc_printk(KERN_ERR, "Failed to resubmit video URB (%d).\n",
+@@ -1543,6 +1608,8 @@
+ 
+ 	/* If no async work is needed, resubmit the URB immediately. */
+ 	if (!uvc_urb->async_operations) {
++		if (uvc_video_rest(uvc_urb))
++			return;
+ 		ret = usb_submit_urb(uvc_urb->urb, GFP_ATOMIC);
+ 		if (ret < 0)
+ 			uvc_printk(KERN_ERR,
+@@ -1665,6 +1732,13 @@
+ 		uvc_urb->urb = NULL;
+ 	}
+ 
++	stream->resting = 0;
++	stream->resync = false;
++	if (stream->paced) {
++		stream->paced->desc.bInterval = stream->own_interval;
++		stream->paced = NULL;
++	}
++
+ 	if (free_buffers)
+ 		uvc_free_urb_buffers(stream);
+ }
+@@ -1715,6 +1789,18 @@
+ 	if (npackets == 0)
+ 		return -ENOMEM;
+ 
++	/* Host controllers take the interval from the descriptor, so it goes in
++	 * there until the stream stops. An URB covers 4 ms of the bus at any
++	 * interval (high speed: 32 microframes): the end of a picture is
++	 * not known before its URB is full.
++	 */
++	stream->paced = ep;
++	stream->own_interval = ep->desc.bInterval;
++	ep->desc.bInterval = clamp_t(unsigned int, max_t(u8, ep->desc.bInterval, 1) +
++				     min(uvc_sparse_param, 8U), 1, 16);
++	i = ep->desc.bInterval - 1 + (stream->dev->udev->speed < USB_SPEED_HIGH ? 3 : 0);
++	npackets = max(npackets >> i, min(npackets, 4U));
++
+ 	size = npackets * psize;
+ 
+ 	for_each_uvc_urb(uvc_urb, stream) {
+--- a/uvcvideo.h
++++ b/uvcvideo.h
+@@ -173,7 +173,7 @@
+ #define DRIVER_VERSION		"1.1.1"
+ 
+ /* Number of isochronous URBs. */
+-#define UVC_URBS		5
++#define UVC_URBS		3	/* of 4 ms each, see uvc_init_video_isoc() */
+ /* Maximum number of packets per URB. */
+ #define UVC_MAX_PACKETS		32
+ /* Maximum status buffer size in bytes of interrupt URB. */
+@@ -586,6 +586,13 @@
+ 	u32 sequence;
+ 	u8 last_fid;
+ 
++	/* no buffer waits: these URBs (bits) rest; under queue.irqlock */
++	unsigned long resting;
++	bool resync;			/* packets were left out */
++	/* asked less often than it says: the endpoint and what it said */
++	struct usb_host_endpoint *paced;
++	u8 own_interval;
++
+ 	/* debugfs */
+ 	struct dentry *debugfs_dir;
+ 	struct {
+@@ -714,6 +721,8 @@
+ 
+ extern unsigned int uvc_clock_param;
+ extern unsigned int uvc_no_drop_param;
++extern unsigned int uvc_sparse_param;
++extern unsigned int uvc_rest_param;
+ extern unsigned int uvc_trace_param;
+ extern unsigned int uvc_timeout_param;
+ extern unsigned int uvc_hw_timestamps_param;
+@@ -790,6 +799,7 @@
+ 
+ /* Video */
+ int uvc_video_init(struct uvc_streaming *stream);
++void uvc_video_wake(struct uvc_streaming *stream);
+ int uvc_video_suspend(struct uvc_streaming *stream);
+ int uvc_video_resume(struct uvc_streaming *stream, int reset);
+ int uvc_video_start_streaming(struct uvc_streaming *stream);

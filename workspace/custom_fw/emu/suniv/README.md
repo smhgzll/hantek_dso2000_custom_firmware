@@ -106,7 +106,8 @@ make suniv-stop
   camera with `ffmpeg -f v4l2 -input_format mjpeg -video_size 640x480 -i /dev/video0 -c copy -t 5 -f mjpeg FILE`
   (inside the workspace). It must be alone on the port, so not with `USB=`/`USBNET=`. To swap it in while the guest runs, as with
   the scope's one port, use the QEMU monitor: `device_del usbnet0`, then `device_add usb-uvccam,id=uvccam0,port=1,file=FILE`;
-  `drop=N` loses every Nth packet, `qom-set /machine/peripheral/uvccam0 button true` presses its button.
+  `drop=N` loses every Nth packet, `fifo=BYTES` makes a camera that keeps only so much and loses what is fetched too late,
+  `fps=N` one that sends so many pictures whatever it is asked for, `qom-set /machine/peripheral/uvccam0 button true` presses its button.
   See `docs/CAMERA.md` in the repository root.
 * `HOSTUSB=<vid:pid>`: passes a real USB device plugged into the PC (e.g. the WiFi dongles `0cf3:9271`
   AR9271, `148f:5370` RT5370) to the scope's USB port with QEMU `usb-host` (libusb). It takes root
