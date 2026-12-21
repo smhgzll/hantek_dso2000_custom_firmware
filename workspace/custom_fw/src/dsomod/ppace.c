@@ -184,13 +184,15 @@ static void before_capture(const void *t, int mode)
         if (gap < least) gap = least;
         int64_t most = 150000;                  /* never slower than about 7 a second by this */
         if (gap > most) gap = most;
-        if (proll_on()) gap = most = 300000;    /* the receiver streams in roll mode and covers the screen: nobody sees these, and
+        int wide = proll_on() > 1;
+        if (proll_on()) gap = most = wide ? 2000000 : 300000;     /* the receiver streams in roll mode and covers the screen: nobody sees these, and
                                                  * each of them holds up the reader of the FPGA's ring */
+        long look = wide ? 25000 : 5000;        /* (each look empties the processor's cache) */
         for (int64_t t1 = now; now - t1 < most; now = clock_us(CLOCK_MONOTONIC)) {
             int64_t left = start + gap - now;
             if (asked_to_pause(t)) break;       /* a new setting: the capture after it starts at once */
             if (left <= 0) { if (!queued()) break; left = 2000; }
-            nap_us(left > 5000 ? 5000 : left < 500 ? 500 : (long)left);
+            nap_us(left > look ? look : left < 500 ? 500 : (long)left);
         }
     }
     start = now;
@@ -207,7 +209,7 @@ static void before_frame(const void *task, int mode)
     while (mode != PC_STOCK && now - t0 < 100000) {
         int n = *(volatile int *)&g_frames;
         if (queued() || commands() || (t && asked_to_pause(t))) break;
-        struct timespec look = { 0, 5000000 };  /* a frame ends the wait at once, the others are looked for */
+        struct timespec look = { 0, proll_on() > 1 ? 25000000 : 5000000 };  /* a frame ends the wait at once, the others are looked for */
         syscall(SYS_futex, &g_frames, FUTEX_WAIT | FUTEX_PRIVATE_FLAG, n, &look, 0, 0);
         now = clock_us(CLOCK_MONOTONIC);
     }

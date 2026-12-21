@@ -105,15 +105,22 @@ typedef struct {
     double t, fold;                         /* seconds of sound; dB over the rest */
     double out;                             /* pairs a second */
     int div;                                /* the rate is 250 MSa/s by this, not the one that goes with depth and tdiv; 0: it is that */
+    int wide;                               /* sdr_gapless(): mixed by ddcw.h, with so many blocks of eight samples in its table; 0: ddc.h */
+    double mid;                             /* sdr_gapless(): the middle of the pairs' band in the sampled one, Hz */
 } sdr_rec_t;
 /* what the scope really took for a setting, when it is another rate than that expected: sdr_choose() goes by it from then on */
 void sdr_rate_is(int depth, double tdiv, double fs);
 int sdr_choose(const float *p, int nbins, double df, double fc, double bw, int mode, int how, double per, int anydiv, sdr_rec_t *r);
 /* Gapless: no record, a stream (proll.c reads the FPGA's ring in roll mode as
  * it is written) at 250 MHz / r->div, at most fsmax: the divider where the
- * least falls onto the station, and ddc.h's factors for it. r->depth, tdiv,
- * n, t are 0. -1: none */
-int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, sdr_rec_t *r);
+ * least falls onto the station, and ddc.h's factors for it. Or a faster one, up
+ * to fswide (0: none), mixed by ddcw.h (r->wide), when less falls onto the
+ * station there. r->depth, tdiv, n, t are 0. -1: none */
+int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, double fswide, uint64_t skip, sdr_rec_t *r);      /* skip: a bit for each divider under 64 not to take */
+/* the fast stream at 250 MHz / div for this station (without fold); -1: too slow for the bandwidth */
+int sdr_wide_plan(double fc, double bw, int mode, int div, sdr_rec_t *r);
+/* ddcw.h's table for r->wide: its words (blocks * 10) */
+void sdr_wide_table(const sdr_rec_t *r, int32_t *tab);
 /* the record that shows lo..hi for t seconds at a rate under twice that (a
  * long record has 250 MSa/s at most): the range folds down, between two
  * multiples of fs / 2, where the least falls onto it. p, nbins, df: as for

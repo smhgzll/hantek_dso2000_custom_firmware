@@ -4,6 +4,7 @@
  *   sdr_host test                                  made-up signals (make test-sdr)
  */
 #include "../../src/dsomod/ddc.h"
+#include "../../src/dsomod/ddcw.h"
 #include "../../src/dsomod/rds.h"
 #include "../../src/dsomod/sdr.h"
 #include <math.h>
@@ -38,6 +39,31 @@ static int pairs(const uint8_t *x, int n, double fs, double fc, double bw, int16
     for (int i = DDC_SETTLE; i < k; i++) { (*iq)[2 * (i - DDC_SETTLE)] = (int16_t)lrint(t[2 * i] * g); (*iq)[2 * (i - DDC_SETTLE) + 1] = (int16_t)lrint(t[2 * i + 1] * g); }
     free(t);
     p->fs = fs / D; p->mirror = mirror; p->off = fa - step * fs / DDC_TAB;
+    return k - DDC_SETTLE;
+}
+
+/* the same out of a fast stream (proll.c, mix_wide()): the plan is r's */
+static int pairs_wide(const uint8_t *x, int n, const sdr_rec_t *r, double fc, int16_t **iq, sdr_t *p)
+{
+    static int32_t tab[DDCW_BLOCKS * DDCW_ROW];
+    static ddcw_t d;
+    sdr_wide_table(r, tab);
+    ddcw_start(&d, tab, r->wide, r->d2);
+    int max = n / (8 * r->d2) + 8, k = 0;
+    int32_t *t = malloc((size_t)max * 8);
+    for (int at = 0, c = 0; at < n - 7; at += c) {       /* in the pieces that the ring gives */
+        c = n - at < 2048 ? (n - at) & ~7 : at % 81920 == 79776 ? 2016 : 2048;
+        k += ddcw_run(&d, x + at, c, t + 2 * k, max - k);
+    }
+    *iq = malloc((size_t)k * 4);
+    double top = 0;
+    for (int i = DDC_SETTLE; i < k; i++) { double e = hypot(t[2 * i], t[2 * i + 1]); if (e > top) top = e; }
+    double g = top > 0 ? 12000 / top : 1;
+    for (int i = DDC_SETTLE; i < k; i++) { (*iq)[2 * (i - DDC_SETTLE)] = (int16_t)lrint(t[2 * i] * g); (*iq)[2 * (i - DDC_SETTLE) + 1] = (int16_t)lrint(t[2 * i + 1] * g); }
+    free(t);
+    p->fs = r->out; p->off = sdr_alias(fc, r->fs, &p->mirror) - r->mid;
+    /* what a sine of 100 codes should give, by the job's rule (sdr_job.c, sound()) */
+    p->deemph = top / (100 / 2.0 * 16384 * 8 * r->d2 * r->d2 * r->d2 * ldexp(1, -ddcw_shift(r->d2)));
     return k - DDC_SETTLE;
 }
 
@@ -393,6 +419,61 @@ static void test_fm_stream(void)
     }
 }
 
+/* FM radio in a fast stream (ddcw.h): against ddc.h on the same samples, wherever the station falls to */
+static void test_wide(void)
+{
+    static const double T1000[] = { 1000 };
+    static sdr_cont_t ct;
+    const double df = 500e6 / 8192;
+    const int n = 3000000;
+    const struct { const char *name; double f, noise; int div, others; double least; } C[] = {
+        { "2.4 MHz at 10 MSa/s", 102.4e6, 0, 25, 0, 44 },
+        { "0.3 MHz at 10 MSa/s", 100.3e6, 0, 25, 0, 44 },
+        { "4.6 MHz, the band turned round", 95.4e6, 0, 25, 0, 44 },
+        { "at 8.62 MSa/s", 101.7e6, 0, 29, 0, 44 },
+        { "between stations twice as strong 0.4 MHz away", 97.5e6, 0, 25, 1, 40 },
+        { "another station 9 dB weaker on its place", 102.4e6, 0, 25, 2, 30 },
+    };
+    for (unsigned c = 0; c < sizeof C / sizeof C[0]; c++) {
+        double fs = 250e6 / C[c].div, q[2], a[1];
+        air_t st[4] = { { SDR_FM, C[c].f, 20 }, { SDR_NFM, C[c].f + 400e3, 40 }, { SDR_NFM, C[c].f - 400e3, 40 }, { SDR_NFM, C[c].f - 1250e3, 40 } };
+        if (C[c].others == 2) st[1] = (air_t){ SDR_NFM, C[c].f - fs + 30e3, 7 };
+        air(g_x, n, fs, st, C[c].others == 1 ? 4 : 1 + C[c].others / 2, C[c].noise, 0);
+        sdr_rec_t r;
+        if (sdr_wide_plan(C[c].f, 200e3, SDR_FM, C[c].div, &r)) { check(0, "FM in a fast stream, %s: no plan", C[c].name); continue; }
+        double size = 0;
+        sdr_res_t s[2];
+        for (int w = 0; w < 2; w++) {
+            sdr_t p = { 0 };
+            double g = 0;
+            int16_t *iq;
+            p.mode = SDR_FM; p.bw = 200e3; p.lite = 1;
+            int k = w ? pairs_wide(g_x, n, &r, C[c].f, &iq, &p) : pairs(g_x, n, fs, C[c].f, p.bw, &iq, &p);
+            if (w) size = p.deemph;
+            p.deemph = 50e-6;
+            if (sdr_plan(&p)) { check(0, "FM in a fast stream, %s: no plan", C[c].name); free(iq); return; }
+            p.cont = &ct;
+            memset(&ct, 0, sizeof ct);
+            int o = sdr_run(&p, iq, k, g_pcm, g_tmp, 200000, &g, &s[w], NULL, NULL);
+            q[w] = tone(g_pcm, o, p.rate, T1000, 1, a);
+            free(iq);
+        }
+        check(q[1] > C[c].least && (q[1] > q[0] - 1.5 || q[0] > 45) && fabs(s[1].offset - s[0].offset) < 300 && (C[c].others || fabs(size * 100 / 20 - 1) < 0.12),
+              "FM in a fast stream, %s: the tone %.1f dB over the rest (%.1f by ddc.h), offset %.0f Hz (%.0f), deviation %.1f kHz (%.1f); m 8, d2 %d, %d blocks, middle %.4f MHz, %.0f pairs a second, level %.2f", C[c].name,
+              q[1], q[0], s[1].offset, s[0].offset, s[1].dev / 1e3, s[0].dev / 1e3, r.d2, r.wide, r.mid / 1e6, r.out, size * 100 / 20);
+    }
+    /* which of them: a band full of stations asks for the fast one, a station that stands alone does not */
+    for (int full = 0; full < 2; full++) {
+        for (int i = 0; i < 8192; i++) g_p[i] = 1e-6f;
+        for (double f = 88.1e6; full && f < 108e6; f += df) g_p[lrint(f / df)] = 0.02f;
+        g_p[lrint(102.4e6 / df)] = 1;
+        sdr_rec_t r;
+        int rc = sdr_gapless(g_p, 8192, df, 102.4e6, 200e3, SDR_FM, 1.6e6, 10.5e6, 0, &r);
+        check(!rc && (full ? r.wide && r.fs > 5e6 : !r.wide && r.fs <= 1.6e6) && r.fold > 6 && r.out >= 250e3, "FM Gapless, %s: %.2f MSa/s (%s), %.0f dB over what falls onto it, %.0f pairs a second",
+              full ? "a full band" : "the station alone", r.fs / 1e6, r.wide ? "fast" : "slow", r.fold, r.out);
+    }
+}
+
 static void test_gapless(void)
 {
     static const double T800[] = { 800 }, T1000[] = { 1000 };
@@ -447,11 +528,11 @@ static void test_gapless(void)
     for (int i = 0; i < 8192; i++) g_p[i] = 1e-5f;
     g_p[lrint(1.008e6 / df)] = 1;                        /* (a bin is at k df) */
     for (double f = 88.1e6; f < 108e6; f += 1.3e6) g_p[lrint(f / df)] = 3;
-    int rc = sdr_gapless(g_p, 8192, df, 1.008e6, 10e3, SDR_AM, 1.6e6, &r);
+    int rc = sdr_gapless(g_p, 8192, df, 1.008e6, 10e3, SDR_AM, 1.6e6, 0, 0, &r);
     check(!rc && r.fs <= 1.6e6 && fabs(250e6 / r.div - r.fs) < 1 && r.fold > 20 && r.out >= 40e3 && fabs(r.out * r.m * r.d2 / r.fs - 1) < 1e-9 && !r.depth && !r.n,
           "Gapless AM 1008 kHz: 250 MHz / %d = %.0f kSa/s, %.0f dB over what falls onto it, %.0f pairs a second (m %d, d2 %d)", r.div, r.fs / 1e3, r.fold, r.out, r.m, r.d2);
     g_p[lrint(145.5e6 / df)] = 1;
-    rc = sdr_gapless(g_p, 8192, df, 145.5e6, 12.5e3, SDR_NFM, 1.6e6, &r);
+    rc = sdr_gapless(g_p, 8192, df, 145.5e6, 12.5e3, SDR_NFM, 1.6e6, 0, 0, &r);
     check(!rc && r.fs <= 1.6e6 && r.fold > 20 && r.out >= 50e3, "Gapless NFM 145.5 MHz: %.0f kSa/s, %.0f dB, %.0f pairs a second", r.fs / 1e3, r.fold, r.out);
 }
 
@@ -466,7 +547,7 @@ static int test(void)
         if (fabs(d) > worst) worst = fabs(d);
     }
     check(worst < 1.6, "atan2: wrong by %.2f of 65536 at most", worst);
-    test_rds(); test_choose(); test_stations(); test_modes(); test_gapless(); test_fm_stream();
+    test_rds(); test_choose(); test_stations(); test_modes(); test_gapless(); test_fm_stream(); test_wide();
     printf(g_bad ? "%d FAILED\n" : "all passed\n", g_bad);
     return g_bad != 0;
 }

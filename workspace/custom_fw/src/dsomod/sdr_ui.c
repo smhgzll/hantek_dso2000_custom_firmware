@@ -215,18 +215,35 @@ static void spectrum(const sdr_set_t *s, const sdr_view_t *v)
     }
 }
 
+static void sound_card(const sdr_view_t *v)
+{
+    char b[48];
+    card(SX, LY, SV_SND + 4, LH);
+    text(DFACE_UI12, SX + 10, LY + 13, "Sound", dim());
+    int y = LY + 18, h = LH - 22, mid = y + h / 2, amp = h / 2 - 2;
+    fb_fill(&g_fb, SX + 2, y, SV_SND, h, K(TC_BG));
+    fb_fill(&g_fb, SX + 2, mid, SV_SND, 1, K(TC_GRID));
+    if (!v->have) return;
+    uint32_t c = K(v->quiet ? TC_TEXT_DIM : TC_MATH);
+    for (int i = 0; i < SV_SND; i++) {
+        int a = mid - v->hi[i] * amp / 128, e = mid - v->lo[i] * amp / 128;
+        fb_fill(&g_fb, SX + 2 + i, a, 1, e - a + 1, c);
+    }
+    if (v->quiet) snprintf(b, sizeof b, "squelch");
+    else if (v->gap) snprintf(b, sizeof b, v->gaps ? "gapless, %u gaps" : "gapless", v->gaps);
+    else snprintf(b, sizeof b, "piece %u, %.2f s", v->piece, v->secs);
+    text_r(DFACE_UI12, SX + SV_SND - 6, LY + 13, b, dim());
+}
+
 static void channel(const sdr_set_t *s, const sdr_view_t *v)
 {
     char b[48];
+    sound_card(v);
     card(CX, LY, SV_CH + 4, LH);
-    card(SX, LY, SV_SND + 4, LH);
     uint32_t bg = K(TC_BG);
     int gh = LH - 22 - SV_CWH, x = CX + 2, y = LY + 18;
     text(DFACE_UI12, CX + 10, LY + 13, "Channel", dim());
-    text(DFACE_UI12, SX + 10, LY + 13, "Sound", dim());
     fb_fill(&g_fb, x, y, SV_CH, gh + SV_CWH, bg);
-    fb_fill(&g_fb, SX + 2, y, SV_SND, gh + SV_CWH, bg);
-    fb_fill(&g_fb, SX + 2, y + (gh + SV_CWH) / 2, SV_SND, 1, K(TC_GRID));
     if (!v->have) return;
     if (v->chw > 0) {
         int half = (int)(s->bw / v->chw * SV_CH / 2);
@@ -240,16 +257,6 @@ static void channel(const sdr_set_t *s, const sdr_view_t *v)
     }
     snprintf(b, sizeof b, "%.0f kHz wide", v->chw / 1e3);
     text_r(DFACE_UI12, CX + SV_CH - 6, LY + 13, b, dim());
-    int mid = y + (gh + SV_CWH) / 2, amp = (gh + SV_CWH) / 2 - 2;
-    uint32_t c = K(v->quiet ? TC_TEXT_DIM : TC_MATH);
-    for (int i = 0; i < SV_SND; i++) {
-        int a = mid - v->hi[i] * amp / 128, e = mid - v->lo[i] * amp / 128;
-        fb_fill(&g_fb, SX + 2 + i, a, 1, e - a + 1, c);
-    }
-    if (v->quiet) snprintf(b, sizeof b, "squelch");
-    else if (v->gap) snprintf(b, sizeof b, v->gaps ? "gapless, %u gaps" : "gapless", v->gaps);
-    else snprintf(b, sizeof b, "piece %u, %.2f s", v->piece, v->secs);
-    text_r(DFACE_UI12, SX + SV_SND - 6, LY + 13, b, dim());
 }
 
 /* the line at the bottom: how far the next piece is, and the message */
@@ -282,15 +289,21 @@ void sui_draw(const sdr_set_t *s, const sdr_view_t *v, int what)
         fb_flush(&g_fb);
         return;
     }
-    topbar(s, v);
-    foot(s, v);
     if (what & SD_PIECE) {                       /* the spectrum, the waterfall and the menu are as they were */
         head(s, v);
-        background(LY - 4, LH + 8);
-        channel(s, v);
-        fb_flush_rows(&g_fb, HY - 6, HH + 12);
-        fb_flush_rows(&g_fb, LY - 4, LH + 6);
+        fb_flush_part(&g_fb, CX, HY, CW, HH);
+        if (v->slim) {
+            sound_card(v);
+            fb_flush_part(&g_fb, SX, LY, SV_SND + 4, LH);
+        } else {
+            background(LY - 4, LH + 8);
+            channel(s, v);
+            fb_flush_rows(&g_fb, LY - 4, LH + 6);
+        }
+        if (v->slim && !(what & SD_STATE)) return;
     }
+    topbar(s, v);
+    foot(s, v);
     fb_flush_rows(&g_fb, 0, 40);
     fb_flush_rows(&g_fb, LY + LH + 2, 480 - LY - LH - 2);
 }

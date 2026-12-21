@@ -20,6 +20,13 @@
  * starts it. phoenix goes on with roll mode for its own screen, which the
  * receiver covers meanwhile.
  *
+ * A fast stream (dreq.wide; 8 to 10 MSa/s, where the ring is full after 8 to
+ * 10 ms) goes another way: a third of the ring in one go (pbulk_lstart(): 12 of
+ * the wire's 12.5 MB a second), ddcw.h instead of ddc.h, and the thread sleeps
+ * while the next piece flies and there is nothing to mix. Each time it wakes up
+ * the CPU empties its cache (it does so between any two programs), so the
+ * pieces are as long as the memory allows.
+ *
  * It takes care of itself: more than 80 % of the processor for two seconds,
  * and it stops (sq_state -1, the reason in the hooks' report).
  */
@@ -32,8 +39,10 @@
 #include <unistd.h>
 #include "spec_shm.h"
 #include "ddc.h"
+#include "ddcw.h"
 #include "pbulk.h"
 
+_Static_assert(sizeof(((spec_shm_t *)0)->wtab) == sizeof(((ddcw_t *)0)->tab), "ddcw.h's table");
 _Static_assert(__builtin_offsetof(spec_shm_t, liq) % 8 == 0 && sizeof(((spec_shm_t *)0)->liq) == (size_t)SPEC_RING * 8, "the stream's ring");
 
 #define HIDDEN __attribute__((visibility("hidden")))
@@ -74,9 +83,11 @@ static volatile int g_streams;
 HIDDEN int proll_on(void);
 int proll_on(void) { return g_streams; }
 
-static uint8_t g_buf[2][PIECE + 16] __attribute__((aligned(4)));
+static union { uint8_t b[2][PIECE + 16]; uint32_t w[1]; } g_u __attribute__((aligned(32)));
+#define g_buf g_u.b
 static int32_t g_iq[2 * (PIECE / 2 + 8)];
 static ddc_t g_dd;
+static ddcw_t g_dw;
 static int g_lo, g_hi, g_clip;
 
 /* a piece as the FPGA wrote it: mixed down, into the ring */
@@ -99,11 +110,47 @@ static void mix(spec_shm_t *s, const uint8_t *x, uint32_t n)
     s->sq_w = w;
 }
 
-static void fail(spec_shm_t *s, uint32_t id, const char *why)
+static void fail_as(spec_shm_t *s, uint32_t id, int state, const char *why)
 {
     s->sq_id = id;
-    s->sq_state = -1;
+    s->sq_state = state;
     phook_report("roll", "off", why);
+}
+static void fail(spec_shm_t *s, uint32_t id, const char *why) { fail_as(s, id, -1, why); }
+
+/* bytes out of memory that the cache does not know, 32 at a time: one of them costs as much as all */
+static __attribute__((naked, noinline)) void lines(void *to, const void *from, int n)
+{
+    __asm__ volatile("push {r4-r10, lr}\n1: ldm r1!, {r3-r10}\n subs r2, r2, #32\n stm r0!, {r3-r10}\n bgt 1b\n pop {r4-r10, pc}\n");
+    (void)to; (void)from; (void)n;
+}
+
+/* a long piece: n bytes, a multiple of 8, 2 KB of them at a time so that they stay in the small cache */
+#define GO 2048
+static void mix_wide(spec_shm_t *s, const uint8_t *x, uint32_t n)
+{
+    uint8_t *b = g_buf[0];
+    int32_t *ring = (int32_t *)(void *)&s->liq[0][0];
+    for (uint32_t i = 0; i < n; i += GO) {
+        uint32_t m = n - i < GO ? n - i : GO;
+        lines(b, x + i, (int)m);
+        if (!i) for (uint32_t j = 0; j < m; j += 16) {   /* (of the first 2 KB of a piece one sample in 16) */
+            int v = b[j];
+            if (v < g_lo) g_lo = v;
+            if (v > g_hi) g_hi = v;
+            if (v == 0 || v == 255) g_clip += 8;
+        }
+        uint32_t w = s->sq_w, at = w & (SPEC_RING - 1);
+        int straight = at + GO / DDCW_M <= SPEC_RING;    /* right into the ring, except at its end */
+        int k = ddcw_run(&g_dw, b, (int)m, straight ? ring + 2 * at : g_iq, GO / DDCW_M);
+        if (straight) w += (uint32_t)k;
+        else for (int j = 0; j < 2 * k; j += 2, w++) {
+            int32_t *o = ring + 2 * (w & (SPEC_RING - 1));
+            o[0] = g_iq[j]; o[1] = g_iq[j + 1];
+        }
+        __sync_synchronize();
+        s->sq_w = w;
+    }
 }
 
 static int wanted(spec_shm_t *s, uint32_t id)
@@ -111,52 +158,47 @@ static int wanted(spec_shm_t *s, uint32_t id)
     return s->dreq.seq == id && s->on && s->full == 2 && clk(CLOCK_MONOTONIC) - s->alive_us < SPEC_ALIVE_US && in_roll();
 }
 
-static void stream(spec_shm_t *s)
+/* once a second: how it goes. 1 = it takes too much of the processor */
+static struct { int64_t t, c; uint32_t fill; int hot; } g_sec;
+static void second_start(void) { g_sec.t = clk(CLOCK_MONOTONIC); g_sec.c = clk(CLOCK_THREAD_CPUTIME_ID); g_sec.fill = 0; g_sec.hot = 0; g_lo = 255; g_hi = 0; g_clip = 0; }
+static int second(spec_shm_t *s)
 {
-    spec_dreq_t q = s->dreq;
-    __sync_synchronize();
-    int same = s->sq_id == q.seq;                       /* (again after phoenix left roll mode for a moment) */
-    if (!q.seq || (q.seq & 1) || s->dreq.seq != q.seq || !q.roll || (same && s->sq_state < 0)) return;
-    if (q.m < 2 || q.m > DDC_MAXM || q.d2 < 1 || q.d2 > SPEC_LONG_D2 || q.div < 20 || q.div > 25000 || !(q.fs > 0)) {
-        fail(s, q.seq, "the receiver asked for a stream that cannot be had");
-        return;
-    }
-    if (!in_roll()) return;                              /* (the receiver switches phoenix to roll mode: soon) */
-    if (pdeep_rearm((uint32_t)q.div)) { fail(s, q.seq, "the rate could not be written to the FPGA"); return; }
-    nap(5000);
-    double fs = 250e6 / q.div;
-    ddc_start(&g_dd, s->mix, q.step, q.m, q.d2);
-    if (!same) s->sq_w = s->sq_over = 0;
-    else s->sq_over++;
+    int64_t t = clk(CLOCK_MONOTONIC);
+    if (t - g_sec.t < 1000000) return 0;
+    int64_t c = clk(CLOCK_THREAD_CPUTIME_ID);
+    int cpu = (int)((c - g_sec.c) * 1000 / (t - g_sec.t));
+    s->sq_cpu = cpu;
+    s->sq_fill = (int32_t)((uint64_t)g_sec.fill * 1000 / RING);
+    s->sq_lo = g_lo - 128; s->sq_hi = g_hi - 128; s->sq_clip = g_clip * 16;
+    g_lo = 255; g_hi = 0; g_clip = 0; g_sec.fill = 0;
+    g_sec.t = t; g_sec.c = c;
+    g_sec.hot = cpu > 800 ? g_sec.hot + 1 : 0;
+    return g_sec.hot > 1;
+}
+
+/* the writer came round to where this reads, or is about to: start again behind it */
+static uint32_t lost(spec_shm_t *s, uint32_t wp)
+{
+    s->sq_over++;
     s->sq_gap = s->sq_w;
-    s->sq_fill = s->sq_cpu = 0;
-    s->sq_state = 1;
-    __sync_synchronize();
-    s->sq_id = q.seq;
-    phook_report("roll", "on", "the receiver's stream without gaps: roll mode, its ring read as it is written");
-    prio(1);
-    g_streams = 1;
-    pbulk_begin();
-    uint32_t rd = writer() & ~7u, fill = 0;
-    int first = 1, nb = 0, hot = 0;
-    int64_t t0 = clk(CLOCK_MONOTONIC), c0 = clk(CLOCK_THREAD_CPUTIME_ID);
-    g_lo = 255; g_hi = 0; g_clip = 0;
-    while (wanted(s, q.seq)) {
+    return wp & ~31u;
+}
+
+/* what is there, a piece at a time; the next one flies while this one is mixed. While the first one flies there is
+ * nothing to mix, so others get the processor. (Woken for every single piece, it waited for each of them: 45 % of a
+ * real scope's processor at 1.55 MSa/s) */
+static int slow_loop(spec_shm_t *s, uint32_t id, double fs)
+{
+    uint32_t rd = writer() & ~7u;
+    int first = 1, nb = 0;
+    while (wanted(s, id)) {
         uint32_t wp = writer(), lag = (wp + RING - rd) % RING;
-        if (lag > fill) fill = lag;
-        if (lag > RING - 2 * PIECE) {                    /* the writer is about to come round: start again behind it */
-            s->sq_over++;
-            s->sq_gap = s->sq_w;
-            rd = wp & ~7u;
-            continue;
-        }
+        if (lag > g_sec.fill) g_sec.fill = lag;
+        if (lag > RING - 2 * PIECE) { rd = lost(s, wp); continue; }
         if (lag < BATCH) {
             long us = (long)((BATCH - lag) * 1e6 / fs);
             nap(us < 1000 ? 1000 : us > 20000 ? 20000 : us);
         } else {
-            /* what is there, a piece at a time; the next one flies while this one is mixed. While the
-             * first one flies there is nothing to mix, so others get the processor. (Woken for every
-             * single piece, it waited for each of them: 45 % of a real scope's processor at 1.55 MSa/s) */
             uint32_t fly = 0, got = 0;
             int fb = 0, gb = 0;
             while (lag >= PIECE || fly) {
@@ -174,23 +216,126 @@ static void stream(spec_shm_t *s)
                 else if (fly && pbulk_mhz() >= 100) nap(200);
             }
         }
-        int64_t t = clk(CLOCK_MONOTONIC);
-        if (t - t0 >= 1000000) {                         /* once a second: how it goes */
-            int64_t c = clk(CLOCK_THREAD_CPUTIME_ID);
-            int cpu = (int)((c - c0) * 1000 / (t - t0));
-            s->sq_cpu = cpu;
-            s->sq_fill = (int32_t)((uint64_t)fill * 1000 / RING);
-            s->sq_lo = g_lo - 128; s->sq_hi = g_hi - 128; s->sq_clip = g_clip * 16;
-            g_lo = 255; g_hi = 0; g_clip = 0; fill = 0;
-            t0 = t; c0 = c;
-            if (cpu > 800 && ++hot >= 2) { pbulk_end(); g_streams = 0; prio(0); fail(s, q.seq, "the processor could not keep up: the stream stopped"); return; }
-            if (cpu <= 800) hot = 0;
-        }
+        if (second(s)) return 1;
     }
+    return 0;
+}
+
+/* the fast stream, in pieces of `piece` bytes. The writer's place is a register, and the port is taken while a piece
+ * flies, so it is asked for between two pieces, and not every time: it is known what the FPGA writes in a while.
+ *
+ * Whoever else in phoenix wants the port sleeps for its lock meanwhile and would find it taken again each time it
+ * wakes up: the lock goes to who comes first, and that is this thread. (On a real scope phoenix's main thread stood
+ * still for a minute, until the watchdog ended it.) So when somebody waits this one sleeps for a moment before it
+ * takes the port again, unless the ring is half full.
+ *
+ * 0 = not wanted any more, 1 = too much of the processor, -1 = the port did not answer */
+static int wide_loop(spec_shm_t *s, uint32_t id, double fs, uint32_t piece)
+{
+    const uint32_t a_ms = (uint32_t)(fs * 0.001024 * 0.999);     /* bytes written in 1024 us, rather too few */
+    uint32_t rd = writer() & ~31u, fly = 0, got = 0, seen = rd;
+    const uint8_t *x = NULL;
+    int slot = 0, waits = 0, r = 0, behind = 0;          /* (behind: each sleep is longer than asked for, and the port idle meanwhile. So none until it has caught up) */
+    int64_t end = 0, asked = 0;                          /* when the piece on its way is there; when seen was read */
+    while (wanted(s, id)) {
+        int64_t t = clk(CLOCK_MONOTONIC);
+        if (fly) {
+            if (end - t > 40 && !behind) nap((long)(end - t));
+            if (!(x = pbulk_lend(&waits))) return -1;
+            got = fly; fly = 0;
+            t = clk(CLOCK_MONOTONIC);
+        }
+        if (t - asked > 6000) { pbulk_clear(); seen = writer(); asked = t = clk(CLOCK_MONOTONIC); }
+        uint32_t wp = seen + ((uint32_t)(t - asked) * a_ms >> 10), lag = (wp + RING - rd) % RING;
+        if (lag > g_sec.fill) g_sec.fill = lag;
+        if (lag > RING - PIECE) {
+            if (got) { mix_wide(s, x, got); got = 0; }           /* (it is from before the gap) */
+            asked = 0; rd = lost(s, writer()); lag = 0;
+        }
+        behind = lag > RING / 8 * 5;
+        uint32_t n = RING - rd < piece ? RING - rd : piece;
+        if (lag >= n) {
+            if (waits && lag < RING / 2 + n / 4) nap(50);
+            waits = 0;
+            if (pbulk_lstart(rd, n, slot)) return -1;
+            end = clk(CLOCK_MONOTONIC) + n * 5 / 61;     /* 12.2 bytes a us */
+            fly = n; slot ^= 1;
+            rd = (rd + n) % RING;
+        }
+        if (got) { mix_wide(s, x, got); got = 0; }
+        else if (!fly) { long us = (long)((n - lag) * 1e6 / fs); nap(us < 60 ? 60 : us); }
+        if (second(s)) { r = 1; break; }
+    }
+    if (fly) pbulk_lend(&waits);
+    return r;
+}
+
+/* before it: the long pieces are compared with short ones, in the ring while it is written slowly. 0 = they work,
+ * and the port stays open (pbulk_begin()) */
+static int wide_ready(uint32_t piece)
+{
+    int ok = 0, tries = 0;
+    if (!piece) return -1;
+    pbulk_begin();
+    for (int k = 0; k < 60 && !ok && tries < 6; k++) {
+        /* 200 kSa/s: once round in 0.4 s. (Again each time: phoenix may arm roll mode itself, with the stream's rate) */
+        if ((!k || tries) && pdeep_rearm(1250)) break;
+        if (!k || tries) nap(3000);
+        uint32_t w = writer();
+        if (w < piece + 1000 || w > RING - 6000) { nap(20000); continue; }
+        uint32_t at = (w + 6000 + piece < RING ? w + 6000 : w - 500 - piece) & ~31u;       /* what is written next but 6000, or what was */
+        if (!tries) pbulk_check(at, g_buf[0], PIECE, 0);
+        ok = !pbulk_long(at);
+        if (!ok) nap(tries * 10000);
+        tries++;
+    }
+    if (!ok) pbulk_end();
+    return ok ? 0 : -1;
+}
+
+static void stream(spec_shm_t *s)
+{
+    spec_dreq_t q = s->dreq;
+    __sync_synchronize();
+    int same = s->sq_id == q.seq;                       /* (again after phoenix left roll mode for a moment) */
+    if (!q.seq || (q.seq & 1) || s->dreq.seq != q.seq || !q.roll || (same && s->sq_state < 0)) return;
+    int wide = q.wide;
+    if ((wide ? q.m != DDCW_M || q.d2 < 2 || q.d2 > DDCW_MAXD2 || wide < 1 || wide > DDCW_BLOCKS : q.m < 2 || q.m > DDC_MAXM || q.d2 < 1 || q.d2 > SPEC_LONG_D2) ||
+        q.div < 20 || q.div > 25000 || !(q.fs > 0)) {
+        fail(s, q.seq, "the receiver asked for a stream that cannot be had");
+        return;
+    }
+    if (!in_roll()) return;                              /* (the receiver switches phoenix to roll mode: soon) */
+    uint32_t piece = wide ? pbulk_lprepare() : 0;
+    if (wide) prio(1);
+    if (wide && wide_ready(piece)) { prio(0); fail_as(s, q.seq, -2, "no long pieces of the FPGA's ring: slower streams only"); return; }
+    if (wide) ddcw_start(&g_dw, s->wtab, wide, q.d2);
+    else ddc_start(&g_dd, s->mix, q.step, q.m, q.d2);
+    __sync_synchronize();
+    if (s->dreq.seq != q.seq) { pbulk_end(); prio(0); return; }      /* (another request came meanwhile, perhaps with another table) */
+    if (pdeep_rearm((uint32_t)q.div)) { pbulk_end(); prio(0); fail(s, q.seq, "the rate could not be written to the FPGA"); return; }
+    nap(5000);
+    double fs = 250e6 / q.div;
+    if (!same) s->sq_w = s->sq_over = 0;
+    else s->sq_over++;
+    s->sq_gap = s->sq_w;
+    s->sq_fill = s->sq_cpu = 0;
+    s->sq_state = 1;
+    __sync_synchronize();
+    s->sq_id = q.seq;
+    phook_report("roll", "on", wide ? "the receiver's fast stream without gaps: roll mode, its ring read in long pieces as it is written"
+                                    : "the receiver's stream without gaps: roll mode, its ring read as it is written");
+    prio(1);
+    g_streams = wide ? 2 : 1;
+    if (!wide) pbulk_begin();
+    second_start();
+    int r = wide ? wide_loop(s, q.seq, fs, piece) : slow_loop(s, q.seq, fs);
     pbulk_end();
     g_streams = 0;
     prio(0);
-    s->sq_state = 0;
+    if (r > 0) fail(s, q.seq, "the processor could not keep up: the stream stopped");
+    else if (r < 0) fail_as(s, q.seq, -2, "a long piece did not come: slower streams only");
+    else s->sq_state = 0;
 }
 
 static void *main_loop(void *u)

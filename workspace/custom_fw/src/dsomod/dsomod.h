@@ -60,6 +60,7 @@ int  fb_open(fb_t *fb, const char *dev);
 void fb_close(fb_t *fb);
 void fb_flush(fb_t *fb);
 void fb_flush_rows(fb_t *fb, int y, int h);      /* only these rows */
+void fb_flush_part(fb_t *fb, int x, int y, int w, int h);
 void fb_fill(fb_t *fb, int x, int y, int w, int h, uint32_t rgb);
 void fb_rect(fb_t *fb, int x, int y, int w, int h, uint32_t rgb);
 int  fb_text(fb_t *fb, int x, int y, const char *s, uint32_t rgb, int scale);

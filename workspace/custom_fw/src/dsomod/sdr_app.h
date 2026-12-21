@@ -60,6 +60,7 @@ typedef struct {
     float ctop, cbot;
     uint8_t cwf[SV_CWH][SV_CH];           /* through the piece, its start at the top */
     int8_t lo[SV_SND], hi[SV_SND];        /* the sound */
+    int slim;                             /* the processor is needed for the stream: only what has changed is drawn */
     int gap, joined, cpu;                 /* Gapless: streaming; the last piece follows the one before; the reader's per mille of the processor */
     uint32_t gaps;                        /* Gapless: gaps so far */
     int read_ms, wire_ms, ddc_ms, mhz, smp;   /* the last piece: reading it, of that on the wire and in the mixer, the wire's clock (0: phoenix's way), samples */

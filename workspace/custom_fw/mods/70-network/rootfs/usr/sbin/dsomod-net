@@ -792,7 +792,9 @@ cmd_daemon() {
     # status file: on change, when someone is looking (menu / "status"), else once a minute
     want=""; [ -f "$RUN/want_status" ] && { rm -f "$RUN/want_status"; want=1; }
     if [ "$ST" != "$last" ] || [ -n "$want" ] || [ $((n % 30)) = 0 ]; then write_status "$ST"; last=$ST; fi
-    read -t 2 _x <&3
+    # (the receiver streams: it needs the processor)
+    t=2; [ -e /tmp/dsomod-sdr.json ] && t=6
+    read -t $t _x <&3
   done
 }
 

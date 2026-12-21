@@ -47,7 +47,7 @@ $(OUT)/version.stamp: FORCE | $(OUT)
 $(OUT)/%.o: %.c dsomod.h ui.h overlay.h font8x16.h theme.h dfonts.h $(OUT)/version.stamp | $(OUT)
 	$(CC) $(CFLAGS) -c $< -o $@
 $(OUT)/mcalc.o $(OUT)/mpart.o $(OUT)/meter.o $(OUT)/meter_sweep.o $(OUT)/meter_part.o $(OUT)/meter_ui.o: mcalc.h mpart.h meter.h meter_int.h mfonts.h spec_shm.h mui.h mouse.h ptr.h
-$(OUT)/sdr.o $(OUT)/rds.o $(OUT)/sdr_job.o $(OUT)/sdr_band.o $(OUT)/sdr_ui.o: sdr.h rds.h sdr_app.h mui.h mouse.h ptr.h spec_shm.h spec_dsp.h sfft.h ddc.h mcalc.h instr.h
+$(OUT)/sdr.o $(OUT)/rds.o $(OUT)/sdr_job.o $(OUT)/sdr_band.o $(OUT)/sdr_ui.o: sdr.h rds.h sdr_app.h mui.h mouse.h ptr.h spec_shm.h spec_dsp.h sfft.h ddc.h ddcw.h pairs16.h mcalc.h instr.h
 # the sound's loops run per sample
 $(OUT)/sdr.o $(OUT)/rds.o: CFLAGS += -O2
 $(OUT)/la_lanes.o: lanes.h
@@ -106,7 +106,7 @@ SHIM_SRCS := nograb.c phook.c pscpi.c menuext.c povl.c ptheme.c pwave.c ptext.c 
 SHIM_SRCS += pspec.c
 # the analyzer's records from the FPGA's memory
 SHIM_SRCS += pdeep.c pbulk.c proll.c
-$(OUT)/nograb.so: spec_shm.h ddc.h pbulk.h
+$(OUT)/nograb.so: spec_shm.h ddc.h ddcw.h pbulk.h
 SHIM_SRCS += pla.c
 SHIM_SRCS += povlui.c
 SHIM_SRCS += ptrig.c

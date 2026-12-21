@@ -56,12 +56,17 @@ void fb_close(fb_t *fb)
  * blue (panel_rb_swap), so the framebuffer gets them swapped */
 void fb_flush(fb_t *fb) { fb_flush_rows(fb, 0, fb->h); }
 
-void fb_flush_rows(fb_t *fb, int y0, int h)
+void fb_flush_rows(fb_t *fb, int y0, int h) { fb_flush_part(fb, 0, y0, fb->w, h); }
+
+void fb_flush_part(fb_t *fb, int x0, int y0, int w, int h)
 {
     int sw = panel_rb_swap();
     int rs = sw ? 0 : 16, bs = sw ? 16 : 0;       /* where red / blue come from */
     if (y0 < 0) { h += y0; y0 = 0; }
     if (y0 + h > fb->h) h = fb->h - y0;
+    if (x0 < 0) { w += x0; x0 = 0; }
+    int x1 = x0 + w > fb->w ? fb->w : x0 + w;
+    if (x1 <= x0) return;
     /* the mouse pointer stays on top, and can move between two blocks of lines */
     ptr_shm_t *ptr = mouse_shm();
     for (int y = y0; y < y0 + h; y++) {
@@ -70,11 +75,11 @@ void fb_flush_rows(fb_t *fb, int y0, int h)
         uint8_t *d = fb->mem + (size_t)y * fb->stride;
         switch (fb->bpp) {
         case 32:
-            if (!sw) { memcpy(d, s, (size_t)fb->w * 4); break; }
-            for (int x = 0; x < fb->w; x++) ((uint32_t *)d)[x] = rb_swap(s[x]);
+            if (!sw) { memcpy(d + (size_t)x0 * 4, s + x0, (size_t)(x1 - x0) * 4); break; }
+            for (int x = x0; x < x1; x++) ((uint32_t *)d)[x] = rb_swap(s[x]);
             break;
         case 24:
-            for (int x = 0; x < fb->w; x++) {
+            for (int x = x0; x < x1; x++) {
                 d[3*x] = s[x] >> bs; d[3*x+1] = s[x] >> 8; d[3*x+2] = s[x] >> rs;
             }
             break;
@@ -82,7 +87,7 @@ void fb_flush_rows(fb_t *fb, int y0, int h)
             /* ordered dithering (4 x 4 Bayer): gradients show no bands */
             static const uint8_t BAYER[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
             uint16_t *d16 = (uint16_t *)d;
-            for (int x = 0; x < fb->w; x++) {
+            for (int x = x0; x < x1; x++) {
                 uint32_t c = sw ? rb_swap(s[x]) : s[x];
                 unsigned t = BAYER[y & 3][x & 3];
                 unsigned r = (c >> 16 & 255) + (t >> 1), g = (c >> 8 & 255) + (t >> 2), b = (c & 255) + (t >> 1);

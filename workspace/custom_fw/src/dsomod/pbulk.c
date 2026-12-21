@@ -21,12 +21,21 @@
  * piece, pbulk_finish() waits for it, and in between the caller works on the
  * piece before. At 100 MHz the controller takes each bit half a cycle later
  * (TCR bit 11), and the first byte of a read is wrong: the read begins 8
- * bytes early, and those are dropped. The DMA writes into one page of
+ * bytes early, and those are dropped (one of them comes with the command, so
+ * that the piece begins at a whole word). The DMA writes into one page of
  * memory, locked and never shared with a child process; its place is looked
  * up before every record, and mlocked pages are kept out of the kernel's
  * compaction (/proc/sys/vm/compact_unevictable_allowed = 0), so that it
  * cannot move. Measured on a real DSO2D15: 0 wrong bytes in 16 MB, 0.5 ms
  * for 4000 bytes instead of 1.3.
+ *
+ * Without a pause: between two pieces the wire waits 30 us for the command and
+ * whatever else there is to do. pbulk_lstart() reads a third, a quarter or a
+ * fifth of the small memory in one go, 12 MB a second with everything
+ * (measured there too: 16352 bytes in 1.31 ms), into pages that lie in a row;
+ * such pages are looked for among a few hundred that the kernel gives. That is
+ * for the receiver's fast stream (proll.c), which takes the bytes out of those
+ * pages itself.
  *
  * phoenix's own block reads (the screen, zoom, saving, SCPI) go by DMA too,
  * at the kernel's clock: pbulk_ioctl() takes them where nograb.c hooks ioctl().
@@ -50,6 +59,7 @@
  */
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -61,6 +71,7 @@
 
 #define HIDDEN __attribute__((visibility("hidden")))
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
+int proll_on(void) HIDDEN;                                             /* proll.c: 2 = a fast stream runs */
 int pdeep_on(void) HIDDEN;                                             /* pdeep.c: phoenix checked */
 
 #define BULK      0xbf238u              /* phoenix: int (0, address, buffer, bytes, kind, 0): data at buffer + 16 */
@@ -90,7 +101,8 @@ enum { GCR = 0x04 / 4, TCR = 0x08 / 4, IER = 0x10 / 4, ISR = 0x14 / 4, FCR = 0x1
 #define FIFO      64
 #define HEAD      16
 #define LEAD      8                     /* bytes read before the piece at 100 MHz */
-#define SKIP      (LEAD + 1)            /* and where the piece begins in what came */
+#define SKIP      LEAD                  /* and where the piece begins in what came: one of the 8 is taken with the command, and the
+                                         * bytes at 100 MHz are one late */
 
 static volatile uint32_t *g_r;
 static int g_off, g_slow, g_ready;      /* not usable; the way (WAYS); this record's port is open */
@@ -224,6 +236,30 @@ static int burst(uint32_t tcr, const uint8_t *out, unsigned tx, uint8_t *in, uns
 
 static uint32_t clock_of(int way) { return g_ccr + (uint32_t)WAYS[way].add; }
 
+/* phoenix's SPI lock. The reader of a stream has real-time priority, but who has the lock may have lost the processor in
+ * the middle of its few words to the FPGA to a program that computes, for some ms: longer than the FPGA's small memory
+ * lasts. So it is lent the priority until it gives the lock back */
+HIDDEN int64_t pbulk_waited;            /* for the lock, the longest wait since it was set to 0 (us) */
+static void port_take(void)
+{
+    pthread_mutex_t *lock = (pthread_mutex_t *)(uintptr_t)SPI_LOCK;
+    if (!*(volatile int *)(uintptr_t)SPI_LOCK) { pthread_mutex_lock(lock); return; }      /* (glibc's 0: free) */
+    int me = proll_on() > 1, who = me ? *(volatile int *)(uintptr_t)(SPI_LOCK + 8) : 0;      /* (glibc: the owner's thread number) */
+    int64_t t = me ? now_us() : 0;
+    struct sched_param p = { .sched_priority = 9 }, q = { .sched_priority = 0 };
+    if (who > 0 && syscall(SYS_sched_getscheduler, who) == SCHED_OTHER) syscall(SYS_sched_setscheduler, who, SCHED_FIFO, &p); else who = 0;
+    pthread_mutex_lock(lock);
+    if (who) syscall(SYS_sched_setscheduler, who, SCHED_OTHER, &q);
+    if (me && (t = now_us() - t) > pbulk_waited) pbulk_waited = t;
+}
+
+/* before phoenix's own functions are used in such a stream */
+HIDDEN void pbulk_clear(void)
+{
+    port_take();
+    pthread_mutex_unlock((pthread_mutex_t *)(uintptr_t)SPI_LOCK);
+}
+
 /* n bytes from at on into to (aligned to 4), as BULK does it; kind 0 or 1;
  * by the processor, the clock of the way given (one that is not by DMA) */
 static int fast_at(uint32_t at, uint8_t *to, unsigned n, int deep, int way)
@@ -232,7 +268,7 @@ static int fast_at(uint32_t at, uint8_t *to, unsigned n, int deep, int way)
     pthread_mutex_t *lock = (pthread_mutex_t *)(uintptr_t)SPI_LOCK;
     int (*cs)(int, int) = (int (*)(int, int))GPIO_OUT;
     volatile uint32_t *r = g_r;
-    pthread_mutex_lock(lock);
+    port_take();
     uint32_t was = r[TCR] & ~TCR_XCH, tcr = was & ~(TCR_SS | TCR_DHB), ccr = r[CCR];
     r[IER] = 0;
     r[ISR] = ~0u;
@@ -253,31 +289,31 @@ static int fast_at(uint32_t at, uint8_t *to, unsigned n, int deep, int way)
 
 /* a piece by DMA: started here with phoenix's SPI lock taken, finished by
  * dma_end(), which gives the lock back. -1 = not started (nothing held) */
-static int dma_begin(uint32_t at, uint8_t *to, unsigned n, int deep, int slot)
+static int dma_begin(uint32_t at, uint8_t *to, unsigned n, int deep, int slot, uint32_t phys, unsigned room)
 {
     uint32_t ring = deep ? 0x800000u : 0x14000u;
-    if (at < LEAD || at >= ring || n + SKIP + 15 > 4096) return -1;
-    uint8_t head[HEAD] = { deep ? 0xa2 : 0xa1, (uint8_t)((at - LEAD) >> 16), (uint8_t)((at - LEAD) >> 8), (uint8_t)(at - LEAD) };
-    pthread_mutex_t *lock = (pthread_mutex_t *)(uintptr_t)SPI_LOCK;
+    /* (a long piece begins where it is wanted, and its first bytes are read once more: pbulk_lstart()) */
+    unsigned lead = to ? LEAD : 0, len = (n + lead + 15) & ~15u;
+    if (at < lead || at >= ring || len > room) return -1;
+    uint8_t head[HEAD] = { deep ? 0xa2 : 0xa1, (uint8_t)((at - lead) >> 16), (uint8_t)((at - lead) >> 8), (uint8_t)(at - lead) };
     int (*cs)(int, int) = (int (*)(int, int))GPIO_OUT;
     volatile uint32_t *r = g_r, *d = g_dma + 0x100 / 4;
-    pthread_mutex_lock(lock);
+    port_take();
     uint32_t was = r[TCR] & ~TCR_XCH, tcr = was & ~(TCR_SS | TCR_DHB), ccr = r[CCR], fcr = r[FCR] & ~FCR_RESET;
-    unsigned len = (n + SKIP + 15) & ~15u;
     r[IER] = 0;
     r[ISR] = ~0u;
     r[FCR] = fcr | FCR_RESET;
     r[CCR] = g_ccr;                                       /* the command at the kernel's clock */
     cs(PIN_CS, 0);
     r[TCR] = tcr;
-    int bad = burst(tcr, head, HEAD, NULL, HEAD);
+    int bad = burst(tcr, head, HEAD, NULL, HEAD + 1);
     if (!bad) {
         r[CCR] = clock_of(0);
         tcr |= TCR_SDC;
         r[TCR] = tcr;
         r[FCR] = (fcr & ~0x1ffu) | 1u << 8 | 16;          /* a request to the DMA for each 16 bytes */
         g_dma[1] = 3;                                     /* channel 0's old flags away */
-        d[1] = SPI1 + 0x300; d[2] = g_phys[slot]; d[3] = len;
+        d[1] = SPI1 + 0x300; d[2] = phys; d[3] = len;
         /* load; from SPI1's FIFO (5), one address, bursts of 4, 32 bits; to memory (0x11), counting up, bursts of 4, 32 bits */
         d[0] = 1u << 31 | 5u | 1u << 5 | 1u << 7 | 2u << 8 | 0x11u << 16 | 1u << 23 | 2u << 24;
         r[MBC] = len; r[MTC] = 0; r[BCC] = 0;
@@ -317,7 +353,7 @@ static int dma_end(int bad)
     r[ISR] = ~0u;
     r[CCR] = g_fly.ccr;
     /* out of the page before the lock goes: phoenix's own reads use page 0 (io_dma) */
-    if (!bad) memcpy(g_fly.to, (const uint8_t *)g_pv[g_fly.slot] + SKIP, g_fly.n);
+    if (!bad && g_fly.to) memcpy(g_fly.to, (const uint8_t *)g_pv[g_fly.slot] + SKIP, g_fly.n);
     pthread_mutex_unlock((pthread_mutex_t *)(uintptr_t)SPI_LOCK);
     g_fly.on = 0;
     return bad ? -1 : 0;
@@ -327,7 +363,7 @@ static int dma_end(int bad)
 static int fast(uint32_t at, uint8_t *to, unsigned n, int deep)
 {
     if (WAYS[g_slow].dma) {
-        int b = dma_begin(at, to, n, deep, 0);
+        int b = dma_begin(at, to, n, deep, 0, g_phys[0], 4096);
         if (b >= 0) return dma_end(b);
         return fast_at(at, to, n, deep, 1);               /* too near the start of the memory: the kernel's clock */
     }
@@ -443,7 +479,7 @@ HIDDEN void pbulk_start(uint32_t at, uint8_t *buf, unsigned n, int deep)
     static int slot;
     if (g_ready && g_ccr && n <= PBULK_PIECE && WAYS[g_slow].dma) {
         slot ^= 1;
-        int b = dma_begin(at, buf + HEAD, n, deep, slot);
+        int b = dma_begin(at, buf + HEAD, n, deep, slot, g_phys[slot], 4096);
         if (b == 0) return;
         if (b > 0 && !dma_end(b)) return;
     }
@@ -458,7 +494,125 @@ HIDDEN void pbulk_finish(void)
     if (!dma_end(0)) return;
     g_slow = 1;
     phook_report("fpga-dma", "off", "the DMA did not finish: the processor reads");
-    stock(at, to - HEAD, n, deep);
+    if (to) stock(at, to - HEAD, n, deep);
+}
+
+/* --------------------------------------------- long pieces of the small memory */
+#define LLOOK  512                      /* pages to look among */
+#define LMAX   7                        /* in a row, at most */
+static struct { int ok, tries, bad, pages; unsigned n; uint32_t phys[2]; volatile uint8_t *pv[2]; uint32_t first[2]; } g_l;
+
+/* two times so many pages in a row, by their places in memory (their order in
+ * ours does not matter: they are only seen through /dev/mem). 0 = there */
+static int long_pages(int run)
+{
+    static uint32_t at[LLOOK];
+    static int8_t use[LLOOK];
+    long m = syscall(SYS_mmap2, 0, LLOOK * 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (m < 0 && m > -4096) return -1;
+    uint8_t *p = (uint8_t *)m;
+    int got = 0, own[2][LMAX];
+    syscall(SYS_madvise, p, LLOOK * 4096, MADV_DONTFORK);
+    for (int i = 0; i < LLOOK; i++) { p[i * 4096] = 1; use[i] = 0; at[i] = phys_of(p + i * 4096); }
+    for (int i = 0; i < LLOOK && got < 2; i++) {
+        int k = 0;
+        for (; at[i] && k < run; k++) {
+            int j = 0;
+            while (j < LLOOK && (use[j] || at[j] != at[i] + 4096u * (unsigned)k)) j++;
+            if (j == LLOOK) break;
+            own[got][k] = j;
+        }
+        if (k < run) continue;
+        for (k = 0; k < run; k++) use[own[got][k]] = 1;
+        got++;
+    }
+    int bad = got < 2;
+    for (int g = 0; g < 2 && !bad; g++) {
+        for (int k = 0; k < run; k++) {
+            uint8_t *q = p + own[g][k] * 4096;
+            if (syscall(SYS_mlock, q, 4096)) bad = 1;
+            for (int i = 0; i < 4096; i++) q[i] = pattern(2 + g * LMAX + k, i);
+            syscall(0xf0002, q, q + 4096, 0);
+        }
+        g_l.phys[g] = at[own[g][0]];
+        int fd = syscall(SYS_open, "/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC);
+        long v = fd < 0 ? -1 : syscall(SYS_mmap2, 0, run * 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, g_l.phys[g] >> 12);
+        if (fd >= 0) syscall(SYS_close, fd);
+        if (v < 0 && v > -4096) { bad = 1; break; }
+        g_l.pv[g] = (volatile uint8_t *)v;
+        for (int k = 0; k < run; k++) for (int i = 0; i < 4096; i++) if (g_l.pv[g][k * 4096 + i] != pattern(2 + g * LMAX + k, i)) bad = 1;
+        for (int k = 0; k < run; k++) if (phys_of(p + own[g][k] * 4096) != g_l.phys[g] + 4096u * (unsigned)k) bad = 1;
+        if (bad) syscall(SYS_munmap, v, run * 4096);
+    }
+    for (int i = 0; i < LLOOK; i++) if (bad || !use[i]) syscall(SYS_munmap, p + i * 4096, 4096);
+    return bad ? -1 : 0;
+}
+
+/* the pages for long pieces, once: as many in a row as there are, which makes
+ * 3, 4 or 5 pieces of the small memory. The kernel is asked to move its pages
+ * together first (without that there were hardly two in a row on a real scope
+ * after some hours). Takes a while: not from a real-time thread. The bytes of
+ * a piece, 0: none */
+HIDDEN unsigned pbulk_lprepare(void)
+{
+    static const struct { int pages; unsigned n; } L[] = { { 7, 27328 }, { 5, 20480 }, { 4, 16384 } };
+    if (g_l.ok < 0) return 0;
+    if (g_l.ok) return g_l.n;
+    if (g_l.tries >= 4 || dma_setup()) return 0;
+    put("/proc/sys/vm/compact_memory", "1");
+    for (unsigned i = 0; i < sizeof L / sizeof L[0]; i++)
+        if (!long_pages(L[i].pages)) { g_l.ok = 1; g_l.pages = L[i].pages; g_l.n = L[i].n; return g_l.n; }
+    if (++g_l.tries >= 4) phook_report("fpga-long", "off", "no pages in a row");
+    return 0;
+}
+
+/* a long piece of the small memory: starts it (phoenix's SPI lock is held
+ * until pbulk_lend()); at and n multiples of 16, slot 0 or 1. -1: not started */
+HIDDEN int pbulk_lstart(uint32_t at, unsigned n, int slot)
+{
+    if (!g_ready || !g_ccr || g_l.ok <= 0 || !WAYS[g_slow].dma) return -1;
+    if (fast_at(at, (uint8_t *)g_l.first, 8, 0, 1)) return -1;      /* the two that come wrong at 100 MHz, and six more */
+    int b = dma_begin(at, NULL, n, 0, slot, g_l.phys[slot], (unsigned)g_l.pages * 4096);
+    if (b > 0) dma_end(b);
+    return b ? -1 : 0;
+}
+
+/* waits for it; where its bytes are (in memory that the cache does not know:
+ * take them out 32 at a time), NULL: it did not finish. *waits: somebody else
+ * wants the port */
+HIDDEN const uint8_t *pbulk_lend(int *waits)
+{
+    int slot = g_fly.slot;
+    *waits = 0;
+    if (!g_fly.on) return NULL;
+    *waits = *(const volatile int *)(uintptr_t)SPI_LOCK > 1;        /* (glibc's lock: 2 = taken, and others sleep for it) */
+    if (dma_end(0)) { g_slow = 1; phook_report("fpga-dma", "off", "the DMA did not finish: the processor reads"); return NULL; }
+    for (int i = 0; i < 2; i++) ((volatile uint32_t *)g_l.pv[slot])[i] = g_l.first[i];
+    return (const uint8_t *)g_l.pv[slot];
+}
+
+/* 0 = long pieces work: two of them are the same as in short ones, at the
+ * start of the small memory and at another place, at. Nothing may be written
+ * to both for the next 20 ms. After pbulk_lprepare(), pbulk_begin() and a
+ * pbulk_check() */
+HIDDEN int pbulk_long(uint32_t at)
+{
+    if (!g_ready || !g_ccr || !WAYS[g_slow].dma || g_l.ok <= 0) return -1;
+    for (int slot = 0, w; slot < 2; slot++, at = 0) {
+        const uint8_t *x = pbulk_lstart(at, g_l.n, slot) ? NULL : pbulk_lend(&w);
+        int same = x != NULL;
+        for (unsigned i = 0; i < g_l.n && same; i += PBULK_PIECE) {
+            unsigned n = g_l.n - i < PBULK_PIECE ? g_l.n - i : PBULK_PIECE;
+            if (fast(at + i, g_rx, n, 0) || memcmp(g_rx, x + i, n)) same = 0;
+        }
+        if (!same) {
+            if (++g_l.bad >= 40) { g_l.ok = -1; phook_report("fpga-long", "off", "a long piece differs from short ones"); }
+            return -1;
+        }
+    }
+    phook_report("fpga-long", "on", g_l.pages == 7 ? "the receiver's fast stream: a third of the ring at a time"
+                                  : g_l.pages == 5 ? "the receiver's fast stream: a quarter of the ring at a time" : "the receiver's fast stream: a fifth of the ring at a time");
+    return 0;
 }
 
 /* ------------------------------------------------ phoenix's own block reads */

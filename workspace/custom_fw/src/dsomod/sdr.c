@@ -1,4 +1,5 @@
 /* sdr.c - a station's I/Q pairs to sound (sdr.h, docs/SDR.md) */
+#include "ddcw.h"
 #include "sdr.h"
 #include "fir16.h"
 #include "spec_dsp.h"
@@ -133,10 +134,13 @@ static int plan_lite(sdr_t *p)
     p->n1 = (int)ceil(47 / (14.36 * 0.25 * p->bw / p->fs) / 4) * 4;
     if (p->n1 > SDR_MAXT1) p->n1 = SDR_MAXT1;
     half_taps(p->h1, p->n1, p->fs, p->bw / 2, 1);
-    double fa = 13000, tw = 6000;                    /* (the 19 kHz pilot stays out) */
-    p->d2 = (int)(p->r1 / (2 * (fa + tw)) * 1.0001) & ~1;
+    /* 13 kHz of sound at 31 kSa/s and a little more: what folds back lands above it (and the 19 kHz pilot stays out). Less to
+     * filter here and to send over the air than with room for both slopes */
+    double fa = 13000;
+    p->d2 = (int)(p->r1 / (2 * fa + 5000) * 1.0001) & ~1;
     if (p->d2 < 2) return -1;
     p->rate = p->r1 / p->d2;
+    double tw = p->rate - 2 * fa < 5500 ? p->rate - 2 * fa : 5500;
     p->n2 = (int)ceil(47 / (14.36 * tw / p->r1) / 8) * 8;
     if (p->n2 > SDR_MAXT2 - 8) p->n2 = SDR_MAXT2 - 8;
     half_taps(p->h2[0], p->n2, p->r1, fa + tw / 2, 0);
@@ -615,9 +619,64 @@ int sdr_choose(const float *p, int nbins, double df, double fc, double bw, int m
     return best > 0 ? 0 : -1;
 }
 
-int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, sdr_rec_t *r)
+/* the place f (of the rate, 0 .. 0.5) in ddcw.h's table: the nearest k / (8 blocks); returns that */
+static double wide_near(double f, int *blocks)
 {
-    double best = -1e9;
+    double best = 1, at = 0;
+    for (int b = 4; b <= DDCW_BLOCKS; b++) {
+        double k = floor(f * 8 * b + 0.5) / (8 * b), e = fabs(f - k);
+        if (e < best * 0.999) { best = e; at = k; *blocks = b; }
+        if (best < 1e-9) break;
+    }
+    return at;
+}
+
+void sdr_wide_table(const sdr_rec_t *r, int32_t *tab)
+{
+    int len = 8 * r->wide, k = (int)lrint(r->mid / r->fs * len);
+    for (int b = 0; b < r->wide; b++, tab += DDCW_ROW) {
+        int32_t si = 0, sq = 0;
+        for (int j = 0; j < DDCW_M; j++) {
+            double a = 2 * M_PI * ((8 * b + j) * k % len) / len;
+            int32_t c = (int32_t)lrint(16383 * cos(a)), s = (int32_t)lrint(-16383 * sin(a));
+            tab[2 + j] = (int32_t)((uint32_t)s << 16 | (uint16_t)c);
+            si += c; sq += s;
+        }
+        tab[0] = -128 * si; tab[1] = -128 * sq;
+    }
+}
+
+int sdr_wide_plan(double fc, double bw, int mode, int div, sdr_rec_t *r)
+{
+    double fs = 250e6 / div, fa = sdr_alias(fc, fs, NULL);
+    int blocks = 0;
+    double mid = wide_near(fa / fs, &blocks) * fs, out = (mode == SDR_FM ? 1.25 : 4) * bw + 4 * fabs(fa - mid);
+    if (out < 20000) out = 20000;
+    int d2 = (int)(fs / 8 / out);
+    if (d2 > DDCW_MAXD2) d2 = DDCW_MAXD2;
+    if (fs < 32 * bw || d2 < 2) return -1;               /* (a sum of 8 samples has to be short beside the channel) */
+    *r = (sdr_rec_t){ .fs = fs, .m = DDCW_M, .d2 = d2, .out = fs / 8 / d2, .div = div, .wide = blocks, .mid = mid };
+    return 0;
+}
+
+int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, double fswide, uint64_t skip, sdr_rec_t *r)
+{
+    /* what is enough: FM's sound gets no better from there on */
+    double best = -1e9, most = mode == SDR_FM ? 25 : 40;
+    /* the fast ones first */
+    for (int q = fswide > fsmax ? (int)ceil(250e6 / fswide - 1e-9) : 20; fswide > fsmax && q >= 20; q++) {
+        double fs = 250e6 / q, f;
+        if (fs < fsmax * 1.001) break;
+        if (q < 64 && skip >> q & 1) continue;
+        if ((f = sdr_fold(p, nbins, df, fc, bw, fs)) < -90) continue;
+        /* a fast stream takes more of the processor: it has to be worth it */
+        double score = (f > most ? most : f) - 3 - 0.6 * log2(fs / 1e6);
+        sdr_rec_t c;
+        if (score <= best || sdr_wide_plan(fc, bw, mode, q, &c)) continue;
+        best = score;
+        c.fold = f;
+        *r = c;
+    }
     int lo = (int)ceil(250e6 / fsmax - 1e-9);
     if (lo < 20) lo = 20;
     for (int q = lo; q <= 25000 && q <= 4 * lo; q += q / 128 > 1 ? q / 128 : 1) {       /* (slower still: more falls onto it) */
@@ -629,11 +688,11 @@ int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int 
         if (out < 20000) out = 20000;
         int m, d2, D = sdr_split((int)(fs / out), &m, &d2);
         if (D < 2) continue;
-        /* the least that falls onto it, up to 40 dB under it; then the lower rate: less for the processor */
-        double score = (f > 40 ? 40 : f) - 0.3 * log2(fs / 1e5);
+        /* the least that falls onto it, as far as that is heard; then the lower rate: less for the processor */
+        double score = (f > most ? most : f) - 0.3 * log2(fs / 1e5);
         if (score <= best) continue;
         best = score;
-        sdr_rec_t c = { .fs = fs, .m = m, .d2 = d2, .step = (uint32_t)step, .fold = f, .out = fs / D, .div = q };
+        sdr_rec_t c = { .fs = fs, .m = m, .d2 = d2, .step = (uint32_t)step, .fold = f, .out = fs / D, .div = q, .mid = step * fs / 4096 };
         *r = c;
     }
     return best > -1e8 ? 0 : -1;

@@ -29,7 +29,7 @@
 
 #define SPEC_SHM        "/tmp/dsomod-spec.shm"
 #define SPEC_MAGIC      0x43455053u      /* "SPEC" */
-#define SPEC_VERSION    8
+#define SPEC_VERSION    9
 #define SPEC_FRAMES     4                /* the ring */
 #define SPEC_MAXPTS     16384            /* samples a channel a frame */
 #define SPEC_IMG_W      800
@@ -75,6 +75,8 @@ typedef struct {
     int32_t div;                         /* the captures at 250 MSa/s / div instead of the rate phoenix chose, 2 at least; 0: phoenix's */
     int32_t roll;                        /* 1: no records, a stream without gaps: phoenix in roll mode, its ring read as the
                                           * FPGA writes it (proll.c); ddc.h's pairs go to liq[] as one ring (sq_* below) */
+    int32_t wide;                        /* with roll: a fast stream, read in long pieces and mixed by ddcw.h (m = 8, d2) with
+                                          * this many blocks of wtab[]; 0: ddc.h */
 } spec_dreq_t;
 
 /* a record, in answer to the request */
@@ -144,7 +146,7 @@ typedef struct {
     volatile uint32_t sq_w;              /* pairs written so far; the next goes to pair sq_w % SPEC_RING of liq[] taken as int32_t[][2] */
     volatile uint32_t sq_gap;            /* sq_w where the last gap was: the ring overran, or the stream began */
     volatile uint32_t sq_over;           /* gaps so far */
-    volatile int32_t sq_state;           /* 1 running, 0 not, -1 it could not (the reason in the hooks' report) */
+    volatile int32_t sq_state;           /* 1 running, 0 not, -1 it could not (the reason in the hooks' report), -2: and a fast one never can */
     volatile int32_t sq_cpu;             /* per mille of the processor the reader takes (diagnostics) */
     volatile int32_t sq_fill;            /* the FPGA's ring: the fullest it got in the last second, per mille */
     volatile int32_t sq_lo, sq_hi, sq_clip;      /* the last second's samples: lowest, highest code (around 0), how many at the ends */
@@ -153,5 +155,6 @@ typedef struct {
     uint16_t img[2][SPEC_IMG_W * SPEC_IMG_H];
     spec_deep_t deep[2];
     int16_t mix[2 * 4096];               /* the job: ddc.h's mixer table */
+    int32_t wtab[640];                   /* the job: ddcw.h's, for dreq.wide */
     int16_t liq[2][2 * SPEC_LONG];       /* long records, beside deep[0] and deep[1] (memory only once they are used) */
 } spec_shm_t;

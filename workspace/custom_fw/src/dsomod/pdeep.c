@@ -147,6 +147,17 @@ void pdeep_before(int fd, const void *xfer)
     if (tx[1] == 2 || tx[1] == 3) {
         int h = tx[1] == 3;
         uint32_t v = (uint32_t)tx[2] << 8 | tx[3];
+        /* the receiver streams in roll mode, or is about to: its rate stays. phoenix writes its own there a second or so
+         * after it went to roll mode, without a new start, and the FPGA takes it at once: at 1 ms/div 12.5 MSa/s, more than
+         * can be read */
+        spec_shm_t *s = pspec_hold();
+        uint32_t d = s && s->full == 2 && s->dreq.roll && s->dreq.div >= 2 && s->dreq.div <= 25000 ? (uint32_t)s->dreq.div : 0;
+        pspec_drop();
+        if (d) {
+            uint8_t *w = (uint8_t *)(uintptr_t)x->tx_buf;
+            v = h ? d >> 16 : d & 0xffff;
+            w[2] = (uint8_t)(v >> 8); w[3] = (uint8_t)v;
+        }
         g_div = h ? (g_div & 0xffff) | v << 16 : (g_div & 0xffff0000u) | v;
         g_div_known |= 1 << h;
         return;

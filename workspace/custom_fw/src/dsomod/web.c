@@ -420,6 +420,8 @@ typedef struct {
     int handed;                       /* a child process answers: just close */
     int tls;                          /* came in over HTTPS (through the TLS process) */
     long long last;
+    int paced;                        /* the receiver runs: a little at a time, */
+    long long next;                   /* and the next bit not before this */
 } client_t;
 
 static client_t g_cl[MAX_CLIENTS];
@@ -2298,6 +2300,8 @@ static int try_request(client_t *c)
     int extra = c->inlen - hlen - (int)blen;
     char rest[REQ_MAX + 1];
     if (extra > 0) memcpy(rest, c->in + hlen + blen, extra);   /* pipelined next request */
+    c->paced = sdr_busy();
+    c->next = 0;
     handle(c, hend, (int)blen);
     if (c->handed) { client_close(c); return 1; }  /* a child answers this one */
     if (extra > 0) memcpy(c->in, rest, extra);
@@ -2312,6 +2316,12 @@ static void client_close(client_t *c)
     memset(c, 0, sizeof *c);
     c->fd = -1;
 }
+
+/* While the receiver streams without gaps, the FPGA's small memory has to be emptied every few ms. A piece of its sound
+ * in one go is some 60 packets, and the kernel makes them one after the other in an interrupt: up to 10 ms on a real
+ * scope in which no program runs, and the sound had a gap. So answers go out three packets at a time then */
+#define PACE_BYTES 4344
+#define PACE_MS    8
 
 static volatile sig_atomic_t g_stop;
 static void on_term(int s) { g_stop = s; }
@@ -2397,7 +2407,8 @@ int cmd_web(int argc, char **argv)
     while (!g_stop) {
         if (g_tls_ls >= 0 && !g_tls_pid && now_ms() >= g_tls_next) tls_spawn();
         struct pollfd pf[MAX_CLIENTS + 3];
-        int map[MAX_CLIENTS + 3], n = 0;
+        int map[MAX_CLIENTS + 3], n = 0, soon = 1000;
+        long long now = 0;
         pf[n].fd = ls; pf[n].events = POLLIN; map[n++] = -1;
         if (g_sls >= 0) { pf[n].fd = g_sls; pf[n].events = POLLIN; map[n++] = -2; }
         if (g_tls_ls >= 0) { pf[n].fd = g_tls_ls; pf[n].events = POLLIN; map[n++] = -3; }
@@ -2406,10 +2417,15 @@ int cmd_web(int argc, char **argv)
             if (c->fd < 0) continue;
             pf[n].fd = c->fd;
             pf[n].events = c->outpos < c->outlen ? POLLOUT : POLLIN;
+            if (c->paced && c->outpos < c->outlen) {
+                long long left = c->next - (now ? now : (now = now_ms()));
+                if (left > 0) { pf[n].events = 0; if (left < soon) soon = (int)left; }
+            }
             map[n++] = i;
         }
         int kt = kq_run();
         int to = kt >= 0 ? kt : 1000;
+        if (to > soon) to = soon;
         int pr = poll(pf, n, to), perr = errno;
         kids_reap();                                /* (sets errno) */
         if (pr < 0) {
@@ -2452,8 +2468,11 @@ int cmd_web(int argc, char **argv)
             client_t *c = &g_cl[map[k]];
             if (pf[k].revents & (POLLERR | POLLHUP | POLLNVAL) && !(pf[k].revents & POLLIN)) { client_close(c); continue; }
             if (pf[k].revents & POLLOUT) {
-                ssize_t w = write(c->fd, c->out + c->outpos, c->outlen - c->outpos);
+                size_t left = c->outlen - c->outpos;
+                if (c->paced && left > PACE_BYTES) left = PACE_BYTES;
+                ssize_t w = write(c->fd, c->out + c->outpos, left);
                 if (w < 0 && errno != EAGAIN) { client_close(c); continue; }
+                if (c->paced) c->next = now_ms() + PACE_MS;
                 if (w > 0) { c->outpos += w; c->last = t; }
                 if (c->outpos >= c->outlen) {
                     c->outpos = c->outlen = 0;
