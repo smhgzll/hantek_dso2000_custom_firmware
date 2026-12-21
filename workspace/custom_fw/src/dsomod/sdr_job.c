@@ -177,6 +177,7 @@ static int g_depth, g_vd;                /* what phoenix has been told: points; 
 static double g_tdiv;
 static int g_bwl, g_chan;                /* the 20 MHz limit; the channel that is on */
 static int64_t g_set_us;                 /* the last change: records started before it do not count */
+static int g_again;                      /* phoenix has other settings than the ones that were sent */
 
 static int setf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static int setf(const char *fmt, ...)
@@ -349,6 +350,12 @@ static const spec_deep_t *take(void)
         sdr_rate_is(g_depth, g_tdiv, d->fs);
         g_retune = 1;
     }
+    /* started well after the settings were sent, and with others: phoenix did
+     * not keep them. (It leaves roll mode in its own time, and then sets a
+     * time base of its own: a :TIMebase:SCALe right after the :TIMebase:MODE
+     * MAIN is lost.) They are sent once more, step() */
+    if (!ok && !(d->seq & 1) && d->id == R.seq && g_depth > 0 && g_tdiv > 0 && d->armed_us > g_set_us + 500000 &&
+        (d->depth != g_depth || fabs(d->tb_ps * 1e-12 / g_tdiv - 1) > 0.01)) g_again = 1;
     if (ok) R.at = now_us();
     return ok ? d : NULL;
 }
@@ -1378,6 +1385,7 @@ static void work(void)
     if (g_resetup) { g_resetup = 0; g_retune = 0; V.phase = SP_SETUP; asked = tries = 0; g_nsur = 0; V.over = 0; G.on = V.gap = 0; }
     if (g_retune) { g_retune = 0; asked = nview = 0; G.on = V.gap = 0; if (V.phase != SP_SETUP && V.phase != SP_SCAN) V.phase = SP_VIEW; }
     if (G.roll && !G.on && V.phase != SP_PLAN) roll_to(0);     /* records need phoenix's normal mode */
+    if (g_again) { g_again = 0; if (asked && !G.on) { DBG("other settings than asked for: sent again\n"); asked = 0; g_depth = 0; g_tdiv = 0; } }
     /* no answer for long: a command was lost, phoenix takes its time */
     if (asked && now_us() - R.at > 12000000 + (int64_t)(R.n * g_per * 2e6)) { DBG("no record\n"); asked = 0; g_depth = 0; g_tdiv = 0; R.at = now_us(); setf(":RUNning ON"); }
     switch (V.phase) {
@@ -1579,7 +1587,10 @@ static int job(void)
 back:
     mui_status("Closing\xe2\x80\xa6");
     g_shm->dreq.seq = 0;
-    if (!phoenix_away()) settings_back(0);
+    if (!phoenix_away()) {
+        if (G.roll) { setf(":TIMebase:MODE MAIN"); usleep(300000); }   /* (it leaves roll mode in its own time: the rest after that) */
+        settings_back(0);
+    }
 out:
     g_shm->on = 0; g_shm->full = 0; g_shm->keys_on = 0;
     mouse_close(&g_mouse);

@@ -116,7 +116,18 @@ Made after a wish of this scope's owner: the spectrum analyzer's picture, with t
   nothing above 250 MHz ([what it cannot do](docs/SDR.md#what-it-can-receive)).
 * **Without gaps for everything but FM radio:** with **Pieces → Gapless** the sound of AM, side band, Morse code and narrow FM goes on without a break ([step by step](#5-sound-without-gaps-am-side-band-narrow-fm)).
 
-**Tested** on a real DSO2D15 with about a metre of wire: FM stations with their names, and the sound on the web page. All six modes on a PC and in the emulator, with made-up stations. **Gapless has run in the emulator only.**
+**Tested** on a real DSO2D15 with about a metre of wire: FM stations with their names, and the sound on the web page. All six modes on a PC and in the emulator, with made-up stations. Gapless ran on the real scope for over a minute without a gap, with a strong steady carrier; its sound was checked in the emulator only.
+
+**The oscilloscope itself moves faster too.** Measured on a real DSO2D15, both channels on:
+
+| | Before | 0.15.0 |
+|---|---|---|
+| nothing at the inputs, 10 ns/div | 21 pictures a second | 33 |
+| a fast sine on both channels, 2 ns/div | 18 | 25 |
+| the whole screen filled by the traces, 1 µs/div | 5 | 15 |
+
+That is with **Display → Refresh → Stock** (page 3 of the Display menu), the quickest choice now. **Smooth**, the default, stops at 80 % of the processor, so the menus and the web page keep some time: about 21 pictures a second in the second row.
+[All numbers](docs/BENCHMARKS.md#0150-against-0140-a-real-scope-2026-12-21) and [what was changed](docs/PERFORMANCE.md#what-phoenix-wasted).
 
 How to use it: [SDR, step by step](#sdr-step-by-step). Everything else: [docs/SDR.md](docs/SDR.md).
 
@@ -1218,7 +1229,7 @@ Everything else, with how it works and what it cannot tell: [METER.md](docs/METE
 
 ### SDR, step by step
 
-Since 0.15.0. FM radio was tried on a real DSO2D15, the other modes and Gapless in the emulator with made-up stations.
+Since 0.15.0. FM radio was tried on a real DSO2D15, the other modes in the emulator with made-up stations. Gapless has run on both, but its sound was checked in the emulator only.
 
 **You need** one or two metres of wire, and for the sound the scope's [web page](#first-installation) (WiFi or Ethernet). Without a network you can still see the stations, read their names and save the sound to a USB stick.
 

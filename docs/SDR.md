@@ -13,7 +13,7 @@ Status (version 0.15.0):
 * All modes, RDS, the web page and the keys have run **in the emulator**, with made-up stations at the input, and the arithmetic [on a PC](#how-it-was-tested).
 * The arithmetic has also worked on **recordings of a real DSO2D15** with a wire at CH1: five FM stations gave clear speech and music, two of them a station name or parts of it. The recordings were turned into sound on a PC,
   before the app existed.
-* **Gapless** has run in the emulator only (2026-12-21). On a real DSO2D15 its way of reading was tried at 1.5 MSa/s, before it was part of the app.
+* **Gapless** has run on a real DSO2D15 (2026-12-21) with a strong steady carrier at the input: narrow FM, USB and AM at about 1.2 MSa/s without a gap. The sound from there was not checked yet, only in the emulator. [What was measured](#how-it-was-tested).
 * **It runs on a real DSO2D15** (2026-12-20, about a metre of wire in CH1, over WiFi): FM radio with the stations' names by RDS, and the sound on the web page. [What was measured](#how-it-was-tested).
 
 ## What it can receive
@@ -288,4 +288,7 @@ The job is a process of its own; phoenix goes on underneath. Before it changes a
   Squelch, the knobs, the menu, the web page with Play and Fill the gaps, and closing with every setting as before. Save Sound on a stick, also with the stick pulled out in the middle. A mouse: a click into the spectrum tunes, a click on a key opens its list.
 * **On a real DSO2D15** (2026-12-20), CH1 at 1X with about a metre of wire, in a full FM band, with a station every 200 kHz: 19 to 22 FM stations in the list, at their frequencies; the name came after three to ten pieces; with the rate chosen by Auto nearly every RDS block was right (at three stations 40 of 41, 41 of 41 and 20 of 20).
   The web page had each piece within 0.1 s. After closing, all 32 settings that were compared were as before. Air band: one carrier; what it was is not known. Medium wave: only the hum of switching power supplies, 100 times a second, which the list shows as stations. Nothing on shortwave, CB and long wave with that wire.
-* **Not tried yet:** Gapless on a real scope, a better antenna, speech on the air band, amateur stations, Save Sound on a real scope.
+* **Gapless on a real DSO2D15** (2026-12-21), a strong steady carrier at the input: narrow FM for more than a minute at 1.24 MSa/s, no gap, signal-to-noise 51 dB; USB at 1.16 and AM at 1.24 MSa/s, shorter, no gap; CW began at 683 kSa/s.
+  The thread that reads the ring took 30 to 34 % of the processor, and with the rest of the receiver and phoenix nothing was left idle.
+  A change of the mode first took about 14 s: phoenix leaves roll mode in its own time and then overwrites the time base and depth it was just sent. The receiver now notices that and sends them again: 2.2 to 2.8 s. Closing brought the time base, the mode and the sample rate back.
+* **Not tried yet:** the sound of Gapless from a real scope, rates above 1.24 MSa/s there, a better antenna, speech on the air band, amateur stations, Save Sound on a real scope.
