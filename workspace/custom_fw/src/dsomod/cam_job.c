@@ -248,8 +248,9 @@ static void to_file(const char *path, const void *d, size_t n)
  * asked depends on its own buffer, and nothing says how large that is. So a
  * camera that is seen for the first time is tried: as often as it says, then
  * half as often, and so on, a few seconds each, live all the while; the pace
- * with the most whole pictures stays, and cam.conf remembers it. When too
- * many break later (a sharper picture has more bytes), one step back. */
+ * with the most whole pictures stays, the most frequent one of those that are
+ * about as good, and cam.conf remembers it. When too many break later (a
+ * sharper picture has more bytes), one step back. */
 static struct {
     int k, trying;                                /* the pace now */
     int64_t t0;                                   /* since when it is judged; 0: from the next picture on */
@@ -316,7 +317,7 @@ static void pace_look(int64_t t)                  /* while it is tried */
     }
     int best = 0;
     for (int k = 1; k < CAM_PACES; k++) if (P.rate[k] > P.rate[best]) best = k;
-    for (int k = best + 1; k < CAM_PACES; k++) if (P.rate[k] > 0.95 * P.rate[best]) best = k;      /* as good, and less work */
+    for (int k = 0; k < best; k++) if (P.rate[k] > 0.95 * P.rate[best]) best = k;     /* as good, and it has room for pictures with more bytes */
     cam_log("the pace for this camera: %d times less often than it says", 1 << best);
     if (best != P.k && pace_to(best)) { P.trying = 0; return; }
     pace_keep(best);

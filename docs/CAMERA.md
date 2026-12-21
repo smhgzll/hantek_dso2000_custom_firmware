@@ -6,9 +6,9 @@ Status (version 0.15.0):
 
 * It works **in the emulator**, with a virtual camera that sends the recorded pictures of a real one ("DV15 USB", `4c4a:4755`, a cheap microscope camera): 15 pictures a second, all keys, saving, pulling out and plugging in, lost packets, a camera that sends nothing.
 * The picture decoder was compared with a PC's on made-up pictures, damaged ones and the real camera's own ([how it was tested](#how-it-was-tested)).
-* **On a real DSO2D15** (2026-12-21) with that same camera alone in the front port: the picture came 0.8 s after the driver had started, and in 199 seconds 1138 pictures were shown, 5 to 7.5 a second, none of them broken. The port's power was enough for this camera.
-  Since then the driver asks the camera for fewer packets ([below](#fewer-packets)), which should make it faster. That is installed on the same scope, but so far measured in the emulator only.
-  Not tried there yet: saving a picture, the button on the cable, other cameras, a hub.
+* **On a real DSO2D15** (2026-12-21) with that same camera alone in the front port: **9 sharp pictures a second**, 11 when there is little to see in them, for 220 seconds: 1982 pictures shown, 7 broken ones left out, 6 of them while the best speed was being found. A picture was saved in the scope. The port's power was enough for this camera.
+  Before the driver asked the camera for [fewer packets](#fewer-packets) it was 5 to 7.5 a second.
+  Not tried there yet: the button on the cable, other cameras, a hub.
 * **Brightness, Contrast and Color are computed in the scope**, so they work with every camera. That real camera, for example, offers the three settings but answers none of the driver's questions about them, neither at the scope nor at a PC.
 
 ## What you need
@@ -143,7 +143,7 @@ The controller has no DMA for this, so the processor fetches each packet itself.
 So the driver, a copy of the kernel's with [a small patch](../workspace/custom_fw/kernel/cam/uvcvideo-pace.patch), asks less often, in two ways:
 
 * **While no buffer waits, it asks for nothing.** The next picture is fetched while the last one is being decoded; then the camera is left alone until the program has a buffer again. After such a rest the driver begins with the next picture's start, never in the middle of one. While the picture is frozen there are no packets at all.
-* **It asks 2, 4 or 8 times less often than the camera says**, if the camera puts up with it. Between two questions the camera must keep what it has made, and how much it can keep is written nowhere. So a new camera is tried: 2.5 s as often as it says, then half as often, and so on until too many pictures break. The pace with the most whole pictures stays and is remembered.
+* **It asks 2, 4 or 8 times less often than the camera says**, if the camera puts up with it. Between two questions the camera must keep what it has made, and how much it can keep is written nowhere. So a new camera is tried: 2.5 s as often as it says, then half as often, and so on until too many pictures break. The pace with the most whole pictures stays and is remembered; of those that are about as good, the one that asks most often, because it has room for pictures with more bytes.
   If more than a few pictures break later, because a sharper picture has more bytes, the scope goes one step back by itself.
 
 ## How it was tested
@@ -154,11 +154,13 @@ So the driver, a copy of the kernel's with [a small patch](../workspace/custom_f
 * **The screen**: drawn in every theme on a PC and looked at.
 * **The emulator** has a virtual camera (`UVCCAM=FILE`, [emulator README](../workspace/custom_fw/emu/suniv/README.md)) with the same USB descriptors as the real one, and its USB controller has the same three endpoints and cuts packets that are longer than the endpoint's buffer, as the real one would. Tried there: swapping the network adapter for the camera
   and back while the screen is open, every key, the camera's button, saving, one packet in 700 lost (the pictures with holes are left out), a camera that sends nothing (four buffers, then the message), and that phoenix and the network come back.
-* **Fewer packets, in the emulator**: a camera that waits for the host ends at 8 times less often, 915 interrupts a second in place of 7350, no picture broken. One that sends 60 pictures a second and can keep 8000 bytes: 4 times less often broke its pictures, so it ended at half as often, with 29 whole pictures a second (23 at the camera's own pace) and none broken in 275.
+* **Fewer packets, in the emulator**: a camera that waits for the host gives the same 15 pictures a second at every pace, with 7350 to 915 interrupts a second, none broken. One that sends 60 pictures a second and can keep 8000 bytes: 4 times less often broke its pictures, so it ended at half as often, with 29 whole pictures a second (23 at the camera's own pace) and none broken in 275.
   The same with a wrong pace in `cam.conf`: corrected after 0.4 s. With the rests switched off, a similar camera gave 13 to 15 pictures a second in place of 19 to 22. The emulator's processor is faster than the scope's, so these numbers show that it works, not how fast the scope is.
 * **A real DSO2D15** (2026-12-21), without a camera: the modules load into the network kernel that was on it and leave no trace when they are taken out, all four buffers are accepted by the chip (with the WiFi driver released for some seconds) and put back, the screen opens beside a plugged-in WiFi adapter and says so, phoenix comes back.
   `mjpeg.c` decoded 14 pictures of 640 × 480 a second there.
-* **The same scope with the camera** (2026-12-21, by its owner, from the log, before the driver asked for fewer packets): 16 to 22 pictures a second arrived, every third one was shown, 5 to 7.5 a second. A sharp picture has 40 to 53 KB and takes 140 to 165 ms to decode, 70 ms without the camera's interrupts: 8000 of them a second take more than half of the processor. No error of the driver's in 199 s; the first buffer was the right one.
+* **The same scope with the camera** (2026-12-21, by its owner, from the log), first before the driver asked for fewer packets: 16 to 22 pictures a second arrived, every third one was shown, 5 to 7.5 a second. A sharp picture has 40 to 53 KB and takes 140 to 165 ms to decode, 70 ms without the camera's interrupts: 8000 of them a second take more than half of the processor. No error of the driver's in 199 s; the first buffer was the right one.
+  Then with fewer packets: 1900 interrupts a second, 103 ms for the same sharp pictures of 50 KB, 9 of them a second. Four paces were tried live (11.0, 11.9, 12.1 and 11.8 pictures a second, with a plain picture of 20 to 28 KB). The scope took the last one, 8 times less often, as it was about as good.
+  When the picture became sharp 25 seconds later, the camera sent nothing for 1.5 s at that pace; the scope searched again and stayed at half as often, with one more broken picture in the last 170 s. That is why it now takes the most frequent of the paces that are about as good (this rule was tried in the emulator only).
 
 ## Licence
 
