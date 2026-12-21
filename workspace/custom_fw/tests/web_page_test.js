@@ -535,5 +535,29 @@ for (const w of Object.keys(WINDOWS)) {
   let bad = 0; for (const b of [new ArrayBuffer(10), mk(0, [[1, 2]], 3)]) try { dsptParse(b); } catch (e) { bad++; }
   ok(bad === 2, "spectrum trace: a short file is refused");
 }
+{ // the receiver's Gapless with parts left out: the page tells them from the rest (dFiller). Made-up speech: hums with formants, and breath
+  const i = src.indexOf("function dFiller("), dFiller = require("vm").runInThisContext("(" + src.slice(i, src.indexOf("\n}\n", i) + 2) + ")");
+  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const R = 31250, n = 3 * R, x = new Float64Array(n), ph = new Float64Array(40);
+  for (let t = 0; t < n; t++) {
+    const f0 = 130 + 30 * Math.sin(t / R * 5), f1 = 600 + 250 * Math.sin(t / R * 7), f2 = 1500 + 500 * Math.sin(t / R * 4);
+    let v = 0; for (let k = 1; k < 40; k++) { const f = k * f0; ph[k] += f / R; v += Math.sin(2 * Math.PI * ph[k]) / (1 + ((f - f1) / 150) ** 2) + .5 * Math.sin(2 * Math.PI * ph[k]) / (1 + ((f - f2) / 200) ** 2); }
+    x[t] = .15 * v * (.6 + .4 * Math.sin(t / R * 9)) + .002 * (rnd() - .5);
+  }
+  for (const [share, run, out, least, more] of [[74, 23, 8, 18, 5], [56, 23, 18, 12, 5]]) {
+    const m = new Uint8Array(n), y = new Float64Array(n);
+    for (let t = 0; t < n;) { for (let k = 0; k < run && t < n; k++, t++) { m[t] = 1; y[t] = x[t]; } const g = out - 3 + Math.floor(7 * rnd()); for (let k = 0; k < g && t < n; k++, t++) y[t] = 0; }
+    const f = dFiller(true), o = []; for (let at = 0; at < n; at += 9000) o.push(...f.push(y.slice(at, at + 9000), m.slice(at, at + 9000)));
+    let s = 0, e = 0, l = 0, last = 0, keep = 0;
+    for (let t = 0; t < o.length; t++) {
+      if (m[t]) { last = t; if (t > 2000) keep = Math.max(keep, Math.abs(o[t] - x[t])); }
+      if (t < 2000 || t > o.length - 2000) continue;
+      let b = t; while (!m[b]) b++;
+      const li = b === last ? x[t] : x[last] + (x[b] - x[last]) * (t - last) / (b - last); s += x[t] ** 2; e += (o[t] - x[t]) ** 2; l += (li - x[t]) ** 2;
+    }
+    const q = 10 * Math.log10(s / e), ql = 10 * Math.log10(s / l);
+    ok(o.length > n - 2048 && q > least && q > ql + more && keep < .03, "radio, " + share + " % of the sound received: filled in " + q.toFixed(1) + " dB clean, by straight lines " + ql.toFixed(1) + "; the received part stays (" + keep.toFixed(3) + ")");
+  }
+}
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

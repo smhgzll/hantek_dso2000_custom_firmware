@@ -221,6 +221,17 @@ static void sound_card(const sdr_view_t *v)
     card(SX, LY, SV_SND + 4, LH);
     text(DFACE_UI12, SX + 10, LY + 13, "Sound", dim());
     int y = LY + 18, h = LH - 22, mid = y + h / 2, amp = h / 2 - 2;
+    if (v->calm) {                               /* the processor works for the sound itself: what is worth knowing in words, once */
+        int x = SX + 10;
+        text(DFACE_UI18, x, LY + 38, v->quiet ? "Squelch" : v->have ? "Gapless" : "Gapless, starting\xe2\x80\xa6", v->quiet ? dim() : ink(TC_RUN));
+        if (v->share < 1) snprintf(b, sizeof b, "%.0f %% received, the web page fills in the rest", 100 * v->share);
+        else snprintf(b, sizeof b, "all of the sound is received");
+        text(DFACE_UI14, x, LY + 60, b, K(TC_TEXT));
+        if (v->gaps) snprintf(b, sizeof b, v->gaps == 1 ? "1 gap so far" : "%u gaps so far", v->gaps);
+        else snprintf(b, sizeof b, "no gaps so far");
+        text(DFACE_UI14, x, LY + 80, b, dim());
+        return;
+    }
     fb_fill(&g_fb, SX + 2, y, SV_SND, h, K(TC_BG));
     fb_fill(&g_fb, SX + 2, mid, SV_SND, 1, K(TC_GRID));
     if (!v->have) return;
@@ -274,11 +285,14 @@ static void foot(const sdr_set_t *s, const sdr_view_t *v)
 void sui_draw(const sdr_set_t *s, const sdr_view_t *v, int what)
 {
     static int was_list;
+    static uint32_t was_snd;
+    uint32_t snd = !v->calm ? 0 : 1u + 2u * (v->have != 0) + 4u * (v->quiet != 0) + 8u * (uint32_t)lrintf(100 * v->share) + 1024u * v->gaps;      /* what the card says */
     if (!g_fb.back) return;
     mui_begin();
     if (v->m.sel >= 0 || was_list) what |= SD_ALL;
     was_list = v->m.sel >= 0;
     if (what & SD_ALL) {
+        was_snd = snd;
         topbar(s, v);
         background(40, 440);
         head(s, v);
@@ -293,13 +307,16 @@ void sui_draw(const sdr_set_t *s, const sdr_view_t *v, int what)
         head(s, v);
         fb_flush_part(&g_fb, CX, HY, CW, HH);
         if (v->slim) {
-            sound_card(v);
-            fb_flush_part(&g_fb, SX, LY, SV_SND + 4, LH);
+            if (!snd || snd != was_snd) {
+                sound_card(v);
+                fb_flush_part(&g_fb, SX, LY, SV_SND + 4, LH);
+            }
         } else {
             background(LY - 4, LH + 8);
             channel(s, v);
             fb_flush_rows(&g_fb, LY - 4, LH + 6);
         }
+        was_snd = snd;
         if (v->slim && !(what & SD_STATE)) return;
     }
     topbar(s, v);

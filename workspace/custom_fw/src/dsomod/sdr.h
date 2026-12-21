@@ -31,9 +31,22 @@ typedef struct {
     int have, skip, nx, skx;                /* in bz, bx: what is kept, where the next output starts */
     int32_t li, lq;                         /* FM: the last pair (lite: li, its phase) */
     int64_t y, dc;                          /* de-emphasis; the sound's middle, << 16 */
+    uint32_t u; int32_t v;                  /* runs: the sound sample behind the last known one, and that one's value */
     int32_t bz[SDR_BLOCK + SDR_MAXT1];
     int16_t bx[SDR_BLOCK + SDR_MAXT2] __attribute__((aligned(4)));
 } sdr_cont_t;
+
+/* a stream with parts left out (spec_shm.h, dreq.run): the pairs are runs of
+ * SDR_RUNS_HOP * k of them, each started at a sound sample of its own (at[]).
+ * The sound has every sample; those that nothing was received for lie on
+ * straight lines, and marks[] says which ones are real: first sample, how many */
+#define SDR_RUNS_HOP 8                      /* pairs a sound sample */
+typedef struct {
+    int n, pairs;                           /* runs; pairs in each */
+    const uint32_t *at;
+    int16_t (*marks)[2]; int nmarks, max;
+    uint32_t from;                          /* the first sample of this call, on the runs' own scale */
+} sdr_runs_t;
 
 typedef struct {
     int mode;
@@ -50,6 +63,7 @@ typedef struct {
     double shift;                           /* USB, LSB: the side band's middle, Hz */
     void (*tick)(void);                     /* called every SDR_BLOCK pairs (the job's keys), or NULL */
     sdr_cont_t *cont;                       /* NULL: each call is a piece of its own; else Gapless */
+    sdr_runs_t *runs;                       /* lite with cont: runs, not a stream without gaps; or NULL */
 } sdr_t;
 
 typedef struct {
@@ -107,6 +121,8 @@ typedef struct {
     int div;                                /* the rate is 250 MSa/s by this, not the one that goes with depth and tdiv; 0: it is that */
     int wide;                               /* sdr_gapless(): mixed by ddcw.h, with so many blocks of eight samples in its table; 0: ddc.h */
     double mid;                             /* sdr_gapless(): the middle of the pairs' band in the sampled one, Hz */
+    int run, unit;                          /* sdr_gapless(): faster than the wire: only runs of so many samples, each at a multiple of unit; 0: all */
+    double share, clean;                    /* of the time that is received then (else 1); how clean the sound should be, dB */
 } sdr_rec_t;
 /* what the scope really took for a setting, when it is another rate than that expected: sdr_choose() goes by it from then on */
 void sdr_rate_is(int depth, double tdiv, double fs);
@@ -115,10 +131,16 @@ int sdr_choose(const float *p, int nbins, double df, double fc, double bw, int m
  * it is written) at 250 MHz / r->div, at most fsmax: the divider where the
  * least falls onto the station, and ddc.h's factors for it. Or a faster one, up
  * to fswide (0: none), mixed by ddcw.h (r->wide), when less falls onto the
- * station there. r->depth, tdiv, n, t are 0. -1: none */
-int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, double fswide, uint64_t skip, sdr_rec_t *r);      /* skip: a bit for each divider under 64 not to take */
+ * station there. Or, up to fsrun (0: none; FM only), one that is faster than
+ * the wire, with short parts left out (r->run). r->depth, tdiv, n, t are 0.
+ * -1: none */
+/* how clean FM radio's sound is, dB, less what its ticks cost: the others on its place so far below it, that part of it received */
+double sdr_clean(double fold, double share);
+int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, double fswide, double fsrun, uint64_t skip, sdr_rec_t *r);      /* skip: a bit for each divider under 64 not to take */
 /* the fast stream at 250 MHz / div for this station (without fold); -1: too slow for the bandwidth */
 int sdr_wide_plan(double fc, double bw, int mode, int div, sdr_rec_t *r);
+/* the same with parts left out (without fold and clean) */
+int sdr_runs_plan(double fc, double bw, int mode, int div, sdr_rec_t *r);
 /* ddcw.h's table for r->wide: its words (blocks * 10) */
 void sdr_wide_table(const sdr_rec_t *r, int32_t *tab);
 /* the record that shows lo..hi for t seconds at a rate under twice that (a
@@ -144,3 +166,5 @@ double sdr_alias(double fc, double fs, int *mirror);
 
 /* atan2 in 1/65536 turns, |error| < 1/65536 turn; for the tests */
 int sdr_atan2(int32_t y, int32_t x);
+/* the quicker one of the streams, at most 16 bits: |error| < 20/65536 turn */
+int sdr_phase(int32_t y, int32_t x);

@@ -6,8 +6,8 @@ The sound plays on the scope's [web page](#hearing-it-the-web-page), because the
 **The sound comes in pieces.** The scope takes up to 0.8 s of the signal, reads it out of the FPGA's memory, which takes several times as long, and makes the sound. So this is for finding out what is
 there, who is on it and what is being said at the moment; it is not for listening to a song. [Why](#why-there-are-gaps).
 
-**Without gaps: Pieces → Gapless.** AM, USB, LSB, CW and narrow FM go on without a break. So does FM radio (WFM) if the station stands out from the others: with a plain wire that was the strongest few of a full band, with [a tuned antenna](#fm-radio-without-gaps) it should be nearly all.
-The receiver finds out by itself and stays in pieces otherwise. [How to turn it on](#gapless-step-by-step).
+**Without gaps: Pieces → Gapless.** AM, USB, LSB, CW and narrow FM go on without a break. So does FM radio (WFM), for most stations with [short parts left out](#fm-radio-with-parts-left-out) that the web page fills in: with a plain wire 22 of a full band's stations went on without a gap, some of them clean, some with noise. [A tuned antenna](#fm-radio-without-gaps) should make it better.
+The receiver finds out by itself and stays in pieces where a station is not heard that way. [How to turn it on](#gapless-step-by-step).
 
 Status (version 0.15.0):
 
@@ -15,6 +15,7 @@ Status (version 0.15.0):
 * The arithmetic has also worked on **recordings of a real DSO2D15** with a wire at CH1: five FM stations gave clear speech and music, two of them a station name or parts of it. The recordings were turned into sound on a PC,
   before the app existed.
 * **Gapless** has run on a real DSO2D15 (2026-12-21): **FM radio with a plain wire at 10 MSa/s, 95 s without a gap** while the web page's way of playing took every piece; narrow FM, USB and AM at about 1.2 MSa/s with a strong steady carrier. [What was measured](#how-it-was-tested).
+* **FM radio with parts left out** has run on a real DSO2D15 (2026-12-21), up to 25 MSa/s: 22 stations with a plain wire, 14 s each and one for over a minute, no gap. How good it sounds depends on the station: [what is left out](#fm-radio-with-parts-left-out).
 * **It runs on a real DSO2D15** (2026-12-20, about a metre of wire in CH1, over WiFi): FM radio with the stations' names by RDS, and the sound on the web page. [What was measured](#how-it-was-tested).
 
 ## What it can receive
@@ -75,25 +76,37 @@ Push **Auto** at any time to go to the strongest station again, and turn the **t
 4. The scope looks at the spectrum once more and switches to roll mode by itself. After about two seconds **gapless** stands over the picture of the sound at the bottom right.
 5. On the web page click **Play**. The sound starts 1.5 seconds late, on purpose: that time covers a piece that comes late over WiFi. From then on it goes on without a break.
    The page has the same setting: **Pieces → Gapless**.
-   On FM radio the receiver listens for a second or two first. If the station is covered by others at that rate, it tries up to two more rates, and if none is good enough it goes on in pieces and [says so](#fm-radio-without-gaps).
+   On FM radio the receiver listens for a second or two first. If the sound is not clean at that rate, it tries up to three more and keeps the cleanest, which takes some seconds. If the station is heard at none of them, it goes on in pieces and [says so](#fm-radio-without-gaps).
+   After an update of dsomod load the page again (**F5**): the part that fills in what is missing is in the page.
 6. To go back, choose **Auto** or **Long** under Pieces. Tuning to another station or closing the receiver ends roll mode too; the scope's own time base comes back.
 
 What is different meanwhile:
 
-* The upper spectrum and its waterfall stand still, because the scope cannot record them while it streams. They are taken anew each time you tune. The picture of the channel goes on, on FM radio only every eight seconds: the processor is needed for the sound.
+* The upper spectrum and its waterfall stand still, because the scope cannot record them while it streams. They are taken anew each time you tune. The picture of the channel goes on, on FM radio only every 20 seconds: the processor is needed for the sound.
+* On FM radio the card at the bottom right has no picture of the sound, for the same reason. It says in words how it goes: `Gapless`, then `all of the sound is received` or, for example, `48 % received, the web page fills in the rest`, and `no gaps so far` or how many there were.
 * `gapless, 3 gaps` means that three times something was lost. One gap is about a hundredth of a second. After four gaps within a quarter of a minute, or when the processor is busy for more than 80 %, the receiver halves the rate by itself (from at most 1.6 MSa/s down to 200 kSa/s at the lowest). FM radio's fast stream goes down in steps of 5 % from 10.4 to 7 MSa/s when there are four gaps within six seconds.
 * A lower rate lets [more other stations fall onto yours](#which-rate). If a station is clear with Clean and has whistles or a second voice with Gapless, it cannot be had without gaps at that place on the band.
 
 | Message | What it means |
 |---|---|
-| `In pieces: this station needs a tuned antenna for Gapless (now -3 dB, 4 needed)` | You are on FM radio, and at the rate that can be read without gaps the other stations together are as strong as this one, or stronger. It goes on in pieces and looks again: after half a minute if the spectrum said so, after five if the sound did ([what helps](#fm-radio-without-gaps)) |
+| `In pieces: this station needs a tuned antenna for Gapless (now -3 dB, 4 needed)` | You are on FM radio, and at every rate that can be used without gaps the other stations together are about as strong as this one, or stronger. It goes on in pieces and looks again: after half a minute if the spectrum said so, after five if the sound did ([what helps](#fm-radio-without-gaps)) |
 | `Gapless did not start: Pieces is Long for now (…)` | dsomod's part in the scope's program did not answer. Restart the scope and choose Gapless again |
 | `Gapless stopped: the scope's processor could not keep up. Pieces is Long for now` | Not even the lowest rate went through. Close other things that work in the background (web pages, the logger), then choose Gapless again |
 
 ### FM radio without gaps
 
-Gapless can read up to 10.4 million samples a second. The FM band is 20 MHz wide, so at that rate it lies [about four times over itself](#which-rate), and a station is heard as long as it is stronger than all that lies on top of it: 4 dB are enough for speech with some noise, from 5 dB on the sound is clean (calculated for three other stations).
-With about a metre of plain wire and a full band the strongest station had 10 dB, four others 5 to 7 (measured on a real DSO2D15), and by calculation most of the rest are at 0 to -8. For those the other stations have to go **before** they reach the scope. Three ways:
+Gapless can read up to 10.4 million samples a second. The FM band is 20 MHz wide, so at that rate it lies [about four times over itself](#which-rate), and a station is heard as long as it is stronger than all that lies on top of it. For most stations a higher rate is better: up to 27.8 million, faster than the wire, with [short parts left out](#fm-radio-with-parts-left-out). The receiver takes what should sound best.
+
+What to expect with about a metre of plain wire and a full band (measured on a real DSO2D15):
+
+| How strong it is over the rest | How it sounds |
+|---|---|
+| 10 dB and more | no ticks. With all of the sound received it is clean; with parts left out the low tones are, and the high ones are rough, the more the less is received |
+| 7 to 10 dB | now and then a tick; at 7 dB about 60 a second (calculated) |
+| 4 to 7 dB | noise and ticks all the time; speech can be understood |
+| under 4 dB | not heard: it goes on in pieces |
+
+How strong a station is changes with the place of the wire and with who stands next to it: one of them had 7.6 dB and ten minutes later 3.8. So move the wire first. If that does not help, the other stations have to go **before** they reach the scope. Three ways:
 
 * **A tuned loop antenna**, the ring below: antenna and filter in one. By calculation, on the spectrum of a full FM band measured with a real scope, a ring of quality 20 brings 20 of the band's 30 strongest stations over 4 dB, one of 30 brings 28, one of 50 all of them (without it: 7). A ring as below should reach 50 easily. **Nobody has built it yet.**
 * **A signal that is alone**, for example a small FM transmitter next to the probe.
@@ -107,7 +120,7 @@ The loop, step by step:
 4. Hang the small ring inside the large one, at its edge. Closer gives more signal but makes the filter less sharp.
 5. Connect the probe to **CH1**. Open **SDR**, band **FM Radio**, tune to the station and leave **Pieces** on **Auto** for now.
 6. Turn the trimmer slowly, with a plastic or wooden tool (metal and your hand detune it), until the **dBm** number at the top is highest.
-7. Page 2 → **F3** (**Pieces**) → **Gapless**. The scope measures the input again and starts if the station stands out by 4 dB. If not, the line at the bottom says how much it has, for example `now +2 dB, 4 needed`. Turn the trimmer a little further, move the small ring away, and choose **Gapless** once more. It also tries by itself about every 30 seconds.
+7. Page 2 → **F3** (**Pieces**) → **Gapless**. The scope measures the input again and starts if the station stands out. If not, the line at the bottom says how much it has, for example `now +2 dB, 4 needed`. Turn the trimmer a little further, move the small ring away, and choose **Gapless** once more. It also tries by itself about every 30 seconds.
 8. For another station turn the trimmer again.
 
 Meanwhile there is no station name (RDS), the sound goes up to 13 kHz and is mono.
@@ -257,16 +270,40 @@ For FM radio straight from a wire this is not enough. At 1.5 MSa/s the whole FM 
 At 10 MSa/s the ring is full after 8 ms, and the wire gives 12 MB a second at most. What it took, each measured on a real DSO2D15:
 
 1. **Long pieces.** The DMA fetches a third of the ring at a time (27 KB, seven pages of memory in a row) instead of 4 KB. The wire is busy 90 % of the time, and the reader wakes up 370 times a second instead of 2,500. At 100 MHz the first two bytes of a piece come wrong, so the first eight are read once more by the processor.
-2. **A mixer that takes eight samples at once** ([`ddcw.h`](../workspace/custom_fw/src/dsomod/ddcw.h)): 19 ns a sample with its second stage, against 60 to 74 with the usual one. Its table repeats after 512 samples at most, so it can only sit within a few hundred Hz of a station; the demodulator takes the rest out.
+2. **A mixer that takes eight samples at once** ([`ddcw.h`](../workspace/custom_fw/src/dsomod/ddcw.h)): 18 to 19 ns a sample with its second stage, against 60 to 74 with the usual one. Its table repeats after 512 samples at most, so it can only sit within a few hundred Hz of a station; the demodulator takes the rest out.
 3. **Nobody may hold up the reader for more than 4 ms.** phoenix's threads share the FPGA's port: who has it is lent the reader's priority until it is done, and the reader lets them in between two pieces (without that, phoenix's main thread stood still for a minute). The web server sends three packets at a time while the receiver runs: a piece of sound in one go kept the kernel's network code busy for up to 10 ms, and nothing else ran.
 4. **phoenix keeps its hands off the rate.** A second after it went to roll mode it writes its own sample rate into the FPGA, at 1 ms/div 12.5 MSa/s, more than can be read. The receiver's rate goes out in its place ([`pdeep.c`](../workspace/custom_fw/src/dsomod/pdeep.c)).
-5. **Less of everything else.** phoenix makes a capture every two seconds and naps longer, the receiver draws only the card with the sound and the strength, every 2.5 seconds, and the sound has 31,000 samples a second, enough for its 13 kHz.
+5. **Less of everything else.** phoenix makes a capture every two seconds and naps longer, the receiver draws only the card with the sound and the strength, every five seconds and in words, and the sound has 31,000 samples a second, enough for its 13 kHz.
 
 The reader takes 36 to 41 % of the processor then, the demodulator about 18 %, and 9 % are left with a web page listening.
 
 The spectrum tells which rate should be good for a station. That is not always so: what a strong neighbour has beside its own place counts for a weak station as well. So the first sounds decide, from how steady their strength is, and nothing of them is played before.
+If the sound is not clean, the next best rate is tried, four at most, and the cleanest is kept (`try_next()` in [`sdr_job.c`](../workspace/custom_fw/src/dsomod/sdr_job.c)).
 
 A signal that is already filtered needs none of this: for example the 10.7 MHz intermediate frequency of an FM radio, behind its ceramic filter.
+
+### FM radio: with parts left out
+
+At 10 MSa/s only the strongest stations stand out. At 13 to 28 MSa/s many more do, but that is more than the wire carries. So the receiver does not take all of it: it reads a **run** of 13,600 samples from the ring, leaves out what the FPGA writes meanwhile, and reads the next run. Each run lasts about half a millisecond, and the holes between them up to a millisecond.
+
+| Rate | Of the sound received |
+|---|---|
+| 13.2 MSa/s (250 / 19) | 72 % |
+| 15.6 | 58 % |
+| 17.9 | 50 % |
+| 20.8 | 44 % |
+| 25.0 | 35 % |
+| 27.8 (the highest that is used) | 30 to 32 % |
+
+1. **The scope** knows to the sample where each run began, so the sound stays in step. Every run is demodulated by itself (`fm_runs()` in [`sdr.c`](../workspace/custom_fw/src/dsomod/sdr.c)): a sound sample is how far the phase went in 1/19,000 s, which takes the stereo pilot, the stereo signal and RDS out without a long filter. The length of the holes changes at random, so that no tone comes from their rhythm.
+2. **The WAV file** of a piece says which of its samples are real ([the chunk `dsmd`](WEB_API.md#sdr-apisdr)); between them there are straight lines.
+3. **The web page** fills the holes (`dFiller()` in [`web_index.html`](../workspace/custom_fw/src/dsomod/web_index.html)). It takes the sound as noise with a spectrum of its own, and learns that spectrum in turns: guess it, find the likeliest sound that goes through every real sample, take its spectrum, again. It works on 63 ms at a time and takes less than half of one core of a PC; a slower computer takes fewer turns.
+
+**What it can do and what not.** With 74 % received, made-up speech comes out 26 dB clean, with 56 % 17 dB (straight lines: 14 and 5). With 35 %, on recordings of music and speech from the scope with holes cut into them: 11 dB over all, 12 to 13 below 1 kHz, 5 from 1 to 3 kHz, and only 2 to 3 above that. So the low tones and a voice come through, and high tones, cymbals and an s are rough. That is not a fault of the page: fewer samples arrive than such a sound has.
+
+**Which rate is best** is therefore a balance (`sdr_clean()`): a higher one leaves more out, a lower one lets more stations fall onto this one. Below 10 dB FM **ticks**, because for a moment the others are stronger together and the phase slips by a turn. By calculation with music and with noise on top: none a second at 10 dB, 20 at 8, 60 at 7, 280 at 5. An ear forgives a tick much less than something missing in the high tones. The first version counted only the power of what is wrong and took 22.7 MSa/s for a station that had 8 dB there; it ticked. At 25 MSa/s the same station had 14 dB, with 35 % received in place of 40, and no ticks.
+
+What a station of 5 dB in a whole stream had above 4 kHz was 13 to 16 dB more noise than at 9 dB with half of it left out, on a real DSO2D15. So parts left out are not only for the weak ones.
 
 ### Which rate
 
@@ -337,4 +374,7 @@ The job is a process of its own; phoenix goes on underneath. Before it changes a
 * **FM radio in the fast stream** (2026-12-21). On a PC: the tone 45 to 50 dB above everything else at dividers 24 to 30, as clean as with the usual mixer, 37 dB with another station 9 dB weaker on the same place. On a real DSO2D15 the assembly gives the same numbers as the C in 3,348 runs.
   With about a metre of wire, a full FM band, and a program that takes every piece from the web page as a browser does: 39 s and 95 s without a gap at 10 MSa/s, 99 % of the time heard, signal-to-noise 10 dB (before the changes above: a gap every 6 s). The same station in one record of 0.8 s at 10 MSa/s: also 10 dB, and 21 to 32 of 35 RDS blocks right, so what is heard is the station.
   At four more places of the band the sound went on without gaps at 5 to 7 dB; weaker stations stayed in pieces by themselves. Nobody has listened to it by ear for this text; the sound was judged by numbers.
+* **FM radio with parts left out** (2026-12-21). On a PC: a tone is 42 to 49 dB above the rest within the runs at 13.9 to 31.3 MSa/s, and in step to a thousandth of a turn over all of them. On a real DSO2D15 with about a metre of wire and a full band: 22 stations went on without a gap, 13 to 14 s each, where five did before; eight stayed in pieces by themselves. One of them at 25 MSa/s for 74 s: no gap, 35 % received, signal-to-noise 14 dB.
+  The owner listened to that one: at 22.7 MSa/s it ticked and jumped. The ticks were in the signal, which had 8 dB there; how the rate is chosen was changed for that. The way of filling in was made better the same day, by 2.5 dB on recordings.
+  The reader takes 53 to 55 % of the processor, the demodulator 19 to 21 %, and with a web page listening 1 to 8 % are left idle.
 * **Not tried yet:** a loop antenna, a better antenna, speech on the air band, amateur stations, Save Sound on a real scope.

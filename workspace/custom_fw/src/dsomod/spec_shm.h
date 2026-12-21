@@ -29,7 +29,7 @@
 
 #define SPEC_SHM        "/tmp/dsomod-spec.shm"
 #define SPEC_MAGIC      0x43455053u      /* "SPEC" */
-#define SPEC_VERSION    9
+#define SPEC_VERSION    10
 #define SPEC_FRAMES     4                /* the ring */
 #define SPEC_MAXPTS     16384            /* samples a channel a frame */
 #define SPEC_IMG_W      800
@@ -40,6 +40,7 @@
 #define SPEC_LONG       (1 << 19)        /* 16-bit pairs of a long record (the receiver, sdr_job.c): 0.8 s of 600 kS/s */
 #define SPEC_LONG_D2    1024             /* ddc.h's d2 for those, at most */
 #define SPEC_RING       SPEC_LONG        /* pairs of the gapless stream: all of liq[] as one ring of ddc.h's int32 pairs */
+#define SPEC_RUNS       2048             /* the last runs of a stream with parts left out (dreq.run) */
 #define SPEC_ALIVE_US   3000000          /* the job's heartbeat: older = not there */
 
 typedef struct {
@@ -77,6 +78,8 @@ typedef struct {
                                           * FPGA writes it (proll.c); ddc.h's pairs go to liq[] as one ring (sq_* below) */
     int32_t wide;                        /* with roll: a fast stream, read in long pieces and mixed by ddcw.h (m = 8, d2) with
                                           * this many blocks of wtab[]; 0: ddc.h */
+    int32_t run, unit;                   /* with wide: faster than the wire, so only runs of this many samples are read, and what is
+                                          * between them is left out. Every run starts at a multiple of unit samples; 0: all of it */
 } spec_dreq_t;
 
 /* a record, in answer to the request */
@@ -150,6 +153,8 @@ typedef struct {
     volatile int32_t sq_cpu;             /* per mille of the processor the reader takes (diagnostics) */
     volatile int32_t sq_fill;            /* the FPGA's ring: the fullest it got in the last second, per mille */
     volatile int32_t sq_lo, sq_hi, sq_clip;      /* the last second's samples: lowest, highest code (around 0), how many at the ends */
+    volatile uint32_t sq_nrun;           /* dreq.run: runs written; each has as many pairs, one after the other in the ring */
+    volatile uint32_t sq_run[SPEC_RUNS]; /* where run r started, in units since the stream did: sq_run[r % SPEC_RUNS] */
     spec_key_t keys[SPEC_KEYS];
     spec_frame_t fr[SPEC_FRAMES];
     uint16_t img[2][SPEC_IMG_W * SPEC_IMG_H];

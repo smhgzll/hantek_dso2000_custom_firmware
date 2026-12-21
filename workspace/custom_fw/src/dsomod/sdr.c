@@ -23,7 +23,7 @@ const double SDR_BW[SDR_MODES] = { 200e3, 12.5e3, 10e3, 2.8e3, 2.8e3, 500 };
 static int16_t g_cs[1024 + 256];            /* sin, Q15; cos 256 further */
 static uint32_t g_at[258];                  /* atan(k / 256), 1/16 of 1/65536 turn */
 static uint32_t g_rec[258];                 /* 2^34 / (32768 + 128 k): no division for each sample */
-static uint16_t g_rec2[512], g_at2[1024];   /* the same two for phase(): 1 / (512.5 + k), atan((k + 0.5) / 1024) */
+static uint16_t g_rec2[512], g_at2[1025];   /* the same two for phase(): 1 / (512.5 + k), atan((k + 0.5) / 1024) */
 
 static void tables(void)
 {
@@ -32,7 +32,7 @@ static void tables(void)
     for (int i = 0; i < 258; i++) g_rec[i] = (uint32_t)llrint(17179869184.0 / (32768 + 128 * i));
     for (int i = 0; i < 258; i++) g_at[i] = (uint32_t)lrint(atan(i / 256.0) / (2 * M_PI) * TURN * 16);
     for (int i = 0; i < 512; i++) g_rec2[i] = (uint16_t)lrint(512 * 65535 / (512.5 + i));
-    for (int i = 0; i < 1024; i++) g_at2[i] = (uint16_t)lrint(atan((i + 0.5) / 1024) / (2 * M_PI) * TURN);
+    for (int i = 0; i < 1025; i++) g_at2[i] = (uint16_t)lrint(atan((i + 0.5) / 1024) / (2 * M_PI) * TURN);
 }
 
 int sdr_atan2(int32_t y, int32_t x)
@@ -63,12 +63,14 @@ static inline int32_t phase(int32_t y, int32_t x)
     if (swap) { t = ax; ax = ay; ay = t; }
     if (!ax) return 0;
     int s = __builtin_clz(ax) - 16;                  /* to 32768 .. 65535 */
-    t = (ay << s) * g_rec2[((ax << s) >> 6) - 512] >> 22;     /* the ratio, 0 .. 1023 */
+    t = (ay << s) * g_rec2[((ax << s) >> 6) - 512] >> 21;     /* the ratio, 0 .. 1024 */
     int32_t r = g_at2[t];
     if (swap) r = TURN / 4 - r;
     if (x < 0) r = TURN / 2 - r;
     return y < 0 ? -r : r;
 }
+
+int sdr_phase(int32_t y, int32_t x) { tables(); return phase(y, x); }
 
 static uint32_t isqrt(uint32_t v)
 {
@@ -133,6 +135,11 @@ static int plan_lite(sdr_t *p)
     p->d1 = 1; p->r1 = p->fs; p->shift = 0;
     p->n1 = (int)ceil(47 / (14.36 * 0.25 * p->bw / p->fs) / 4) * 4;
     if (p->n1 > SDR_MAXT1) p->n1 = SDR_MAXT1;
+    if (p->runs) {                                   /* short ones: each run loses their length (fm_runs(); n2: the pairs of 1/19000 s) */
+        p->n1 = 8; p->n2 = (int)lrint(p->fs / 19000); p->d2 = SDR_RUNS_HOP; p->rate = p->fs / SDR_RUNS_HOP;
+        half_taps(p->h1, p->n1, p->fs, p->bw / 2, 1);
+        return 0;
+    }
     half_taps(p->h1, p->n1, p->fs, p->bw / 2, 1);
     /* 13 kHz of sound at 31 kSa/s and a little more: what folds back lands above it (and the 19 kHz pilot stays out). Less to
      * filter here and to send over the air than with room for both slopes */
@@ -266,6 +273,73 @@ static int fm_lite(const sdr_t *p, const int16_t *iq, int n, int32_t *tmp, int m
     return out;
 }
 
+/* the same for runs with parts left out between them (p->runs). There is no
+ * time for a long filter at both ends of each run: a sound sample is how far
+ * the phase went in 1/19000 s. Such a sum is zero at 19 kHz, where the pilot
+ * is, and at 38 and 57 kHz, in the middle of what stereo and RDS add */
+static int fm_runs(const sdr_t *p, const int16_t *iq, int32_t *tmp, int max, sdr_res_t *r)
+{
+    static uint32_t hist[256];
+    static int32_t sum[1024];
+    sdr_runs_t *u = p->runs;
+    sdr_cont_t *c = p->cont;
+    int len = p->n2, n1 = p->n1, k1 = u->pairs - n1, each = (k1 - 2 - len) / SDR_RUNS_HOP + 1, out = 0;     /* (2: the pairs until the mixer is full) */
+    int64_t pow2 = 0, env1 = 0, env2 = 0, sumx = 0;
+    uint32_t ne = 0, nsx = 0;
+    int32_t scale = (FRAC << 16) / len;
+    memset(hist, 0, sizeof hist);
+    u->nmarks = 0;
+    if (k1 >= 1024 || each < 1 || u->n < 1) return 0;
+    uint32_t at = c->on ? c->u : u->at[0];               /* the sample that tmp[0] is */
+    int32_t v0 = c->v;
+    int any = c->on;
+    u->from = at;
+    for (int i = 0; i < u->n; i++, iq += 2 * u->pairs) {
+        int o = (int)(u->at[i] - at);
+        if (p->tick && !(i & 31)) p->tick();
+        if (o < out || o + each > max || u->nmarks >= u->max) continue;
+        memcpy(c->bz, iq, (size_t)u->pairs * 4);
+        const int32_t *z = c->bz;
+        int32_t last = 0, s = 0;
+        for (int k = 2; k <= k1; k++) {
+            int32_t si = 16384, sq = 16384;
+            fir16_iq_even(z + k, p->h1, n1 / 2, &si, &sq);
+            si >>= 15; sq >>= 15;
+            int32_t a = phase(sq, si);
+            if (k > 2) s += (int16_t)(a - last);
+            last = a;
+            sum[k - 2] = s;
+            if (k & 15) continue;
+            uint32_t e2 = (uint32_t)(si * si) + (uint32_t)(sq * sq), e = isqrt(e2);
+            pow2 += e2; env1 += e; env2 += (int64_t)e * e; ne++;
+            hist[((sum[k - 2] - sum[k - 3]) + TURN / 2) >> 8 & 255]++;
+        }
+        sumx += s; nsx += (uint32_t)(k1 - 2);
+        int32_t *t = tmp + o;
+        for (int j = 0; j < each; j++) {
+            int64_t v = (int64_t)(sum[SDR_RUNS_HOP * j + len] - sum[SDR_RUNS_HOP * j]) * scale >> 16;
+            t[j] = p->mirror ? -(int32_t)v : (int32_t)v;
+        }
+        /* a straight line from the last sample that is known */
+        if (!any) { v0 = t[0]; any = 1; }
+        for (int j = out, m = o - out + 1; j < o; j++) tmp[j] = v0 + (int32_t)((int64_t)(t[0] - v0) * (j - out + 1) / m);
+        v0 = t[each - 1];
+        u->marks[u->nmarks][0] = (int16_t)o; u->marks[u->nmarks++][1] = (int16_t)each;
+        out = o + each;
+    }
+    c->u = at + (uint32_t)out; c->v = v0;
+    if (!out || !ne) return 0;
+    double hz = p->r1 / TURN, mean = (double)env1 / ne, var = (double)env2 / ne - mean * mean;
+    r->level = sqrt((double)pow2 / ne);
+    r->snr = var > 0 && mean > 0 ? 10 * log10(mean * mean / (2 * var)) : 60;
+    if (r->snr > 60) r->snr = 60;
+    r->offset = (double)sumx / nsx * hz - p->off;
+    if (p->mirror) r->offset = -r->offset;
+    r->dev = (hist_q(hist, 256, 0.99) - hist_q(hist, 256, 0.01)) * 256 * hz / 2;
+    r->pilot = 0;
+    return out;
+}
+
 #define PAIR(i, q) (int32_t)((uint32_t)(q) << 16 | (uint16_t)(i))
 int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp, int max, double *gain, sdr_res_t *r,
             sdr_mpx_t mpx, void *arg)
@@ -298,7 +372,7 @@ int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp
     tables();
     double hz = p->r1 / TURN;
     if (p->lite) {
-        out = c ? fm_lite(p, iq, n, tmp, max, r) : 0;
+        out = !c ? 0 : p->runs ? fm_runs(p, iq, tmp, max, r) : fm_lite(p, iq, n, tmp, max, r);
         if (!out) return 0;
         r->n = out;
         goto sound;
@@ -416,11 +490,11 @@ sound:;
     int32_t a = p->deemph > 0 ? (int32_t)lrint(32768 * (1 - exp(-1 / (p->deemph * p->rate)))) : 0, top = 0;
     int64_t y = go ? c->y : 0;
     /* Gapless: the middle followed at 20 Hz, from the first piece's on */
-    int32_t ad = (int32_t)lrint(32768 * (1 - exp(-2 * M_PI * 20 / p->rate)));
+    int64_t ad = llrint(8388608 * (1 - exp(-2 * M_PI * (p->runs ? 2 : 20) / p->rate)));       /* (with parts left out: slower, a tone and the parts beat) */
     int64_t dc = go ? c->dc : (int64_t)mean * 65536;
     for (int i = 0; i < out; i++) {
         int32_t v = tmp[i] - mean;
-        if (c) { v = tmp[i] - (int32_t)(dc >> 16); dc += ((int64_t)tmp[i] * 65536 - dc) * ad >> 15; }
+        if (c) { v = tmp[i] - (int32_t)(dc >> 16); dc += ((int64_t)tmp[i] * 65536 - dc) * ad >> 23; }
         if (a) { y += ((int64_t)v * 256 - y) * a >> 15; v = (int32_t)(y >> 8); }
         tmp[i] = v;
         if (v < 0) v = -v;
@@ -659,7 +733,56 @@ int sdr_wide_plan(double fc, double bw, int mode, int div, sdr_rec_t *r)
     return 0;
 }
 
-int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, double fswide, uint64_t skip, sdr_rec_t *r)
+/* how clean FM radio's sound is, dB, when all that falls onto its place is so far below it: calculated with music as the
+ * programme, for three and for ten other stations and for noise, and the mean of the three */
+static double by_line(const double (*a)[2], int n, double x)
+{
+    if (x <= a[0][0]) return a[0][1];
+    for (int i = 1; i < n; i++) if (x < a[i][0]) return a[i - 1][1] + (a[i][1] - a[i - 1][1]) * (x - a[i - 1][0]) / (a[i][0] - a[i - 1][0]);
+    return a[n - 1][1];
+}
+static double fm_clean(double fold)
+{
+    static const double A[][2] = { { -10, 0 }, { 1, 5 }, { 2, 8 }, { 3, 12 }, { 4, 15 }, { 5, 20 }, { 6, 25 }, { 7, 30 }, { 8, 34.5 }, { 10, 40 }, { 14, 44 }, { 17, 47 } };
+    return by_line(A, 12, fold);
+}
+
+/* Below 10 dB FM ticks: for a moment the others are stronger together, and the phase slips by a turn. So many a second:
+ * 2 at 9 dB, 20 at 8, 60 at 7, 150 at 6, 280 at 5. An ear forgives a tick much less than its power says; what they cost
+ * here, 10 log10(1 + ticks / 10), agrees with a real scope: the same station at 5 dB in a whole stream had 13 to 16 dB
+ * more above 4 kHz than at 9 dB with half of it left out, and at 8 dB with 40 % received it ticked, at 14 with 35 not */
+static double fm_ticks(double fold)
+{
+    static const double A[][2] = { { 3, 15 }, { 4, 15 }, { 5, 14.5 }, { 6, 12 }, { 7, 8.5 }, { 8, 4.8 }, { 9, 1 }, { 10, 0 } };
+    return by_line(A, 8, fold);
+}
+
+/* and with what the parts left out cost (sound with a spectrum learnt from itself in them, tried on a PC: 24 dB with
+ * 78 % received, 18 with 58, 11 with 39, 7 with 31). 3 dB less than that, since what is wrong there is like the sound itself */
+double sdr_clean(double fold, double share)
+{
+    double c = fm_clean(fold);
+    if (share < 1) c = -10 * log10(pow(10, -c / 10) + pow(10, -(35 * share - 0.3) / 10));
+    return c - fm_ticks(fold);
+}
+
+/* a stream with parts left out: runs of 13.6 KB, a sound sample every eight pairs. A longer run leaves longer parts out,
+ * which are harder to fill in; a shorter one loses more at its ends */
+#define RUN_BYTES 13600
+#define RUNS_SHARE 0.29                                  /* less than that received is not worth it: up to 27.8 MSa/s */
+int sdr_runs_plan(double fc, double bw, int mode, int div, sdr_rec_t *r)
+{
+    if (mode != SDR_FM || sdr_wide_plan(fc, bw, mode, div, r)) return -1;
+    r->unit = SDR_RUNS_HOP * DDCW_M * r->d2;
+    r->run = RUN_BYTES / r->unit * r->unit;
+    int pairs = r->run / (DDCW_M * r->d2), each = (pairs - 8 - 2 - (int)lrint(r->out / 19000)) / SDR_RUNS_HOP + 1;       /* (fm_runs()) */
+    r->share = each * r->unit / r->fs / (r->run / 12.2e6 + 230e-6);       /* (between two runs, measured: the reader wakes up, the ring's end in a run) */
+    if (each < 4 || r->share <= 0) return -1;
+    if (r->share > 1) r->share = 1;
+    return 0;
+}
+
+int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, double fswide, double fsrun, uint64_t skip, sdr_rec_t *r)
 {
     /* what is enough: FM's sound gets no better from there on */
     double best = -1e9, most = mode == SDR_FM ? 25 : 40;
@@ -674,7 +797,7 @@ int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int 
         sdr_rec_t c;
         if (score <= best || sdr_wide_plan(fc, bw, mode, q, &c)) continue;
         best = score;
-        c.fold = f;
+        c.fold = f; c.share = 1; c.clean = sdr_clean(f, 1);
         *r = c;
     }
     int lo = (int)ceil(250e6 / fsmax - 1e-9);
@@ -692,9 +815,23 @@ int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int 
         double score = (f > most ? most : f) - 0.3 * log2(fs / 1e5);
         if (score <= best) continue;
         best = score;
-        sdr_rec_t c = { .fs = fs, .m = m, .d2 = d2, .step = (uint32_t)step, .fold = f, .out = fs / D, .div = q, .mid = step * fs / 4096 };
+        sdr_rec_t c = { .fs = fs, .m = m, .d2 = d2, .step = (uint32_t)step, .fold = f, .out = fs / D, .div = q, .mid = step * fs / 4096, .share = 1, .clean = sdr_clean(f, 1) };
         *r = c;
     }
+    /* faster than the wire: when that is cleaner. Compared by what is left when the spectrum promises 1.5 dB too much:
+     * from 5 to 3 dB FM falls off a cliff */
+    double sure = best > -1e8 ? sdr_clean(r->fold - 1.5, 1) : -99;
+    if (mode == SDR_FM && fsrun > 0 && sure < 26)
+        for (int q = (int)ceil(250e6 / fsrun - 1e-9); q < 20 && q >= 5; q++) {
+            double f;
+            sdr_rec_t c;
+            if (skip >> q & 1 || (f = sdr_fold(p, nbins, df, fc, bw, 250e6 / q)) < -90 || sdr_runs_plan(fc, bw, mode, q, &c) || c.share < RUNS_SHARE) continue;
+            c.fold = f;
+            c.clean = sdr_clean(f, c.share);
+            double s = sdr_clean(f - 1.5, c.share);
+            if (s <= sure) continue;
+            best = 0; sure = s; *r = c;
+        }
     return best > -1e8 ? 0 : -1;
 }
 

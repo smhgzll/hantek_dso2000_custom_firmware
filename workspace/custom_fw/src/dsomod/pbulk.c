@@ -500,7 +500,7 @@ HIDDEN void pbulk_finish(void)
 /* --------------------------------------------- long pieces of the small memory */
 #define LLOOK  512                      /* pages to look among */
 #define LMAX   7                        /* in a row, at most */
-static struct { int ok, tries, bad, pages; unsigned n; uint32_t phys[2]; volatile uint8_t *pv[2]; uint32_t first[2]; } g_l;
+static struct { int ok, tries, bad, known, pages; unsigned n; uint32_t phys[2]; volatile uint8_t *pv[2]; uint32_t first[2]; } g_l;
 
 /* two times so many pages in a row, by their places in memory (their order in
  * ours does not matter: they are only seen through /dev/mem). 0 = there */
@@ -610,10 +610,15 @@ HIDDEN int pbulk_long(uint32_t at)
             return -1;
         }
     }
+    g_l.bad = 0;                         /* (now and then phoenix starts the ring anew in the middle of it: only many in a row mean something) */
+    g_l.known = 1 + g_slow;
     phook_report("fpga-long", "on", g_l.pages == 7 ? "the receiver's fast stream: a third of the ring at a time"
                                   : g_l.pages == 5 ? "the receiver's fast stream: a quarter of the ring at a time" : "the receiver's fast stream: a fifth of the ring at a time");
     return 0;
 }
+
+/* 1: they were found to work since phoenix started, the same way as now */
+HIDDEN int pbulk_long_known(void) { return g_ready && g_ccr && WAYS[g_slow].dma && g_l.ok > 0 && g_l.known == 1 + g_slow; }
 
 /* ------------------------------------------------ phoenix's own block reads */
 static void io_off(const char *why)

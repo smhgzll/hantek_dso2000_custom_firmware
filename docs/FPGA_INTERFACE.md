@@ -539,6 +539,7 @@ Seen on a real DSO2D15 (2026-12-21), at 1 to 50 MSa/s, with dsomod's own reads b
 * **The long memory (bulk `A2`) cannot be read while a capture runs.** At 32 places, looked at 31 times, there was old or other data; after "ready" all of it was the new record. So a long record cannot be fetched while it is being taken.
 * **The small ring (bulk `A1`) can.** The FPGA writes it at the same time as the long memory, and what was read from it during a normal capture was the same as in the long memory afterwards: 19 of 19 pieces of 4,000 bytes that could be compared.
 * **One transfer can be long.** With the DMA controller 27,328 bytes in one go took 2.24 ms at 100 MHz, 12.2 MB a second. At 100 MHz the first two bytes come wrong, so dsomod reads the first eight again by hand. The memory behind it must lie in one row of pages.
+* **Roll mode works far above the wire's rate.** The ring was written at every rate that was tried, up to 27.8 MSa/s, and runs of 13 KB could be read out of it while the writer went on. phoenix writes the same rate class into W 0x01 for every rate up to 62.5 MSa/s, so the divider alone has to change (the class: from its code).
 * **In roll mode phoenix writes its divider late.** About a second after it went to roll mode it writes W 0x02 and W 0x03 for the time base on the screen, without arming anew, and the FPGA takes the new rate at once. Whoever streams at a rate of their own has to put it back or keep phoenix's from getting there.
 
 ### Acquisition: write registers

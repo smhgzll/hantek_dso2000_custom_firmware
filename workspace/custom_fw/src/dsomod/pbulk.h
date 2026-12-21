@@ -14,6 +14,7 @@ void pbulk_start(uint32_t at, uint8_t *buf, unsigned n, int deep) __attribute__(
 void pbulk_finish(void) __attribute__((visibility("hidden")));
 unsigned pbulk_lprepare(void) __attribute__((visibility("hidden")));
 int pbulk_long(uint32_t at) __attribute__((visibility("hidden")));
+int pbulk_long_known(void) __attribute__((visibility("hidden")));
 int pbulk_lstart(uint32_t at, unsigned n, int slot) __attribute__((visibility("hidden")));
 const uint8_t *pbulk_lend(int *waits) __attribute__((visibility("hidden")));
 void pbulk_clear(void) __attribute__((visibility("hidden")));

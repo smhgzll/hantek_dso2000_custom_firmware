@@ -27,6 +27,12 @@
  * the CPU empties its cache (it does so between any two programs), so the
  * pieces are as long as the memory allows.
  *
+ * A stream with parts left out (dreq.run; 13 to 32 MSa/s) is faster than the
+ * wire, for stations that others cover at 10 MSa/s: a run of half a millisecond
+ * is read, then as much is left out as the FPGA writes in that time, and so on.
+ * Every run is mixed as a stream of its own, and where it began is noted
+ * (sq_run), so the receiver knows to the sample what is missing.
+ *
  * It takes care of itself: more than 80 % of the processor for two seconds,
  * and it stops (sq_state -1, the reason in the hooks' report).
  */
@@ -125,9 +131,10 @@ static __attribute__((naked, noinline)) void lines(void *to, const void *from, i
     (void)to; (void)from; (void)n;
 }
 
-/* a long piece: n bytes, a multiple of 8, 2 KB of them at a time so that they stay in the small cache */
+/* a long piece: n bytes, a multiple of 8, 2 KB of them at a time so that they stay in the small cache. The pairs go to
+ * place w0 of the ring and on; returns the place after them */
 #define GO 2048
-static void mix_wide(spec_shm_t *s, const uint8_t *x, uint32_t n)
+static uint32_t mix_at(spec_shm_t *s, const uint8_t *x, uint32_t n, uint32_t w)
 {
     uint8_t *b = g_buf[0];
     int32_t *ring = (int32_t *)(void *)&s->liq[0][0];
@@ -140,7 +147,7 @@ static void mix_wide(spec_shm_t *s, const uint8_t *x, uint32_t n)
             if (v > g_hi) g_hi = v;
             if (v == 0 || v == 255) g_clip += 8;
         }
-        uint32_t w = s->sq_w, at = w & (SPEC_RING - 1);
+        uint32_t at = w & (SPEC_RING - 1);
         int straight = at + GO / DDCW_M <= SPEC_RING;    /* right into the ring, except at its end */
         int k = ddcw_run(&g_dw, b, (int)m, straight ? ring + 2 * at : g_iq, GO / DDCW_M);
         if (straight) w += (uint32_t)k;
@@ -148,10 +155,11 @@ static void mix_wide(spec_shm_t *s, const uint8_t *x, uint32_t n)
             int32_t *o = ring + 2 * (w & (SPEC_RING - 1));
             o[0] = g_iq[j]; o[1] = g_iq[j + 1];
         }
-        __sync_synchronize();
-        s->sq_w = w;
     }
+    __sync_synchronize();
+    return w;
 }
+static void mix_wide(spec_shm_t *s, const uint8_t *x, uint32_t n) { s->sq_w = mix_at(s, x, n, s->sq_w); }
 
 static int wanted(spec_shm_t *s, uint32_t id)
 {
@@ -270,13 +278,91 @@ static int wide_loop(spec_shm_t *s, uint32_t id, double fs, uint32_t piece)
     return r;
 }
 
-/* before it: the long pieces are compared with short ones, in the ring while it is written slowly. 0 = they work,
- * and the port stays open (pbulk_begin()) */
+/* faster than the wire: runs of `run` samples, each started at a multiple of `unit`, and as much left out between two as
+ * the FPGA writes meanwhile. Places are counted from the stream's start, 64 bits. A run that the writer came too near to
+ * is thrown away: only the part left out gets longer then.
+ *
+ * The runs do not follow each other in step but a few units earlier or later, by chance: what is left out can be told
+ * from the rest then, for every tone (docs/SDR.md) */
+static int skip_loop(spec_shm_t *s, uint32_t id, double fs, uint32_t piece, uint32_t run, uint32_t unit)
+{
+    const uint32_t a_ms = (uint32_t)(fs * 0.001024), pairs = run / (DDCW_M * (uint32_t)g_dw.d2);
+    const uint32_t safe = RING - (uint32_t)(fs * 200e-6);        /* the writer may be so far ahead when a piece is started */
+    const uint32_t back = RING / 5;                              /* a run begins about so far behind it */
+    const uint32_t out = (uint32_t)(run * (fs / 12.2e6 - 1)) / unit, play = out / 3 > 4 ? 4 : out > 3 ? out / 3 : 1;
+    struct { uint32_t n, u; int first, last, bad; } fly = { 0 }, got = { 0 };       /* a piece on its way, and the one to mix; n = 0: none */
+    uint32_t base = writer() & ~31u, u = 0, left = 0, w = s->sq_w, r = 0, dice = 1;
+    uint64_t wabs = 0, end = 0, at = 0;                  /* where the writer was at `asked`; the last run's end; the next piece */
+    int slot = 0, waits = 0, first = 0, bad = 0, ret = 0;
+    const uint8_t *x = NULL;
+    int64_t done = 0, asked = clk(CLOCK_MONOTONIC);
+    while (wanted(s, id)) {
+        int64_t t = clk(CLOCK_MONOTONIC);
+        if (fly.n) {
+            if (done - t > 100) nap((long)(done - t - 60));      /* (it sleeps longer than asked for, and the port stands idle then) */
+            if (!(x = pbulk_lend(&waits))) return -1;
+            got = fly; fly.n = 0;
+            t = clk(CLOCK_MONOTONIC);
+        }
+        if (t - asked > 6000) {                          /* (how often the writer went round is known from the clock) */
+            pbulk_clear();
+            uint32_t wp = writer();
+            t = clk(CLOCK_MONOTONIC);
+            uint64_t about = wabs + ((uint64_t)(t - asked) * a_ms >> 10);
+            int32_t off = (int32_t)((wp + RING - (uint32_t)((about + base) % RING)) % RING);
+            wabs = about + (uint64_t)(int64_t)(off > (int32_t)RING / 2 ? off - (int32_t)RING : off);
+            asked = t;
+        }
+        uint64_t now = wabs + ((uint64_t)(t - asked) * a_ms >> 10);
+        if (!left || bad) {                              /* a new run, not before the last one's end */
+            uint32_t least = (uint32_t)((end + unit - 1) / unit);
+            dice = dice * 1103515245u + 12345u;
+            u = (uint32_t)((now > back ? now - back : 0) / unit) + (dice >> 16) % (2 * play + 1);
+            u = u > least + play ? u - play : least;
+            at = (uint64_t)u * unit;
+            if (r > 8 && at > end + (uint64_t)(fs * 0.01)) s->sq_over++;       /* 10 ms and more: something held it up */
+            left = run; first = 1; bad = 0;
+        }
+        uint32_t lag = now > at ? (uint32_t)(now - at) : 0;
+        if (lag > g_sec.fill) g_sec.fill = lag > RING ? RING : lag;
+        if (lag >= 4096) {
+            uint32_t rd = (uint32_t)((base + at) % RING), n = RING - rd < left ? RING - rd : left;
+            if (n > piece) n = piece;
+            if (waits) nap(50);
+            waits = 0;
+            if (pbulk_lstart(rd, n, slot)) return -1;
+            t = clk(CLOCK_MONOTONIC);
+            bad = wabs + ((uint64_t)(t - asked) * a_ms >> 10) - at > safe;     /* where the writer was when it began */
+            done = t + n * 10 / 124;
+            at += n; left -= n; slot ^= 1;
+            fly.n = n; fly.u = u; fly.first = first; fly.last = !left; fly.bad = bad;
+            first = 0;
+            if (!left) end = at;
+        }
+        if (got.n) {
+            if (got.first) { ddcw_again(&g_dw); w = s->sq_w; }
+            if (!got.bad) w = mix_at(s, x, got.n, w);
+            if (got.last && w - s->sq_w == pairs) {      /* (all of it came in time) */
+                s->sq_run[r % SPEC_RUNS] = got.u;
+                __sync_synchronize();
+                s->sq_w = w; s->sq_nrun = ++r;
+            }
+            got.n = 0;
+        } else if (!fly.n) nap(100);
+        if (second(s)) { ret = 1; break; }
+    }
+    if (fly.n) pbulk_lend(&waits);
+    return ret;
+}
+
+/* before it: the long pieces are compared with short ones, in the ring while it is written slowly; once is enough as
+ * long as phoenix runs. 0 = they work, and the port stays open (pbulk_begin()) */
 static int wide_ready(uint32_t piece)
 {
     int ok = 0, tries = 0;
     if (!piece) return -1;
     pbulk_begin();
+    if (pbulk_long_known()) return 0;
     for (int k = 0; k < 60 && !ok && tries < 6; k++) {
         /* 200 kSa/s: once round in 0.4 s. (Again each time: phoenix may arm roll mode itself, with the stream's rate) */
         if ((!k || tries) && pdeep_rearm(1250)) break;
@@ -301,7 +387,8 @@ static void stream(spec_shm_t *s)
     if (!q.seq || (q.seq & 1) || s->dreq.seq != q.seq || !q.roll || (same && s->sq_state < 0)) return;
     int wide = q.wide;
     if ((wide ? q.m != DDCW_M || q.d2 < 2 || q.d2 > DDCW_MAXD2 || wide < 1 || wide > DDCW_BLOCKS : q.m < 2 || q.m > DDC_MAXM || q.d2 < 1 || q.d2 > SPEC_LONG_D2) ||
-        q.div < 20 || q.div > 25000 || !(q.fs > 0)) {
+        q.div < (wide && q.run ? 8 : 20) || q.div > 25000 || !(q.fs > 0) ||
+        (q.run && (q.unit < 64 || q.unit % 32 || q.run < 4096 || q.run > (int)RING / 4 || q.run % q.unit || q.unit % (DDCW_M * q.d2)))) {
         fail(s, q.seq, "the receiver asked for a stream that cannot be had");
         return;
     }
@@ -316,20 +403,21 @@ static void stream(spec_shm_t *s)
     if (pdeep_rearm((uint32_t)q.div)) { pbulk_end(); prio(0); fail(s, q.seq, "the rate could not be written to the FPGA"); return; }
     nap(5000);
     double fs = 250e6 / q.div;
-    if (!same) s->sq_w = s->sq_over = 0;
+    if (!same || q.run) s->sq_w = s->sq_over = 0;
     else s->sq_over++;
     s->sq_gap = s->sq_w;
     s->sq_fill = s->sq_cpu = 0;
+    s->sq_nrun = 0;
     s->sq_state = 1;
     __sync_synchronize();
     s->sq_id = q.seq;
-    phook_report("roll", "on", wide ? "the receiver's fast stream without gaps: roll mode, its ring read in long pieces as it is written"
+    phook_report("roll", "on", q.run ? "the receiver's fast stream with short parts left out: roll mode, its ring read in long pieces" : wide ? "the receiver's fast stream without gaps: roll mode, its ring read in long pieces as it is written"
                                     : "the receiver's stream without gaps: roll mode, its ring read as it is written");
     prio(1);
     g_streams = wide ? 2 : 1;
     if (!wide) pbulk_begin();
     second_start();
-    int r = wide ? wide_loop(s, q.seq, fs, piece) : slow_loop(s, q.seq, fs);
+    int r = q.run ? skip_loop(s, q.seq, fs, piece, (uint32_t)q.run, (uint32_t)q.unit) : wide ? wide_loop(s, q.seq, fs, piece) : slow_loop(s, q.seq, fs);
     pbulk_end();
     g_streams = 0;
     prio(0);

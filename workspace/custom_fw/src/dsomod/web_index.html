@@ -5107,15 +5107,132 @@ function dOpen(rate) {                                  /* the way to the loudsp
   D.gain = D.ctx.createGain(); D.gain.gain.value = (+$("#dvol").value / 100) ** 2; D.gain.connect(D.ctx.destination); D.ctx.resume();
   D.crate = rate; D.node = null; D.end = 0;
 }
+/* A stream with short parts left out (docs/SDR.md, "FM radio: with parts left out"): what is missing is told from the rest. The sound is taken as noise with a
+ * spectrum of its own, learnt in turns: guess the spectrum, find the likeliest sound that goes through every real sample, take its spectrum, again. What is
+ * found that way is too weak where little is known, so a part of the guess before stays in the next one. The step in between is a linear system of a frame's
+ * size, solved by conjugate gradients with FFTs. push(x, m): samples and which of them are real; returns the sound, 2048 samples later. Runs in a worker; takes less care when the computer is slow */
+function dFiller(fixed) {
+  const F = 2048, N = 2 * F, H = F / 2, B = 1024, cos = new Float64Array(N), sin = new Float64Array(N), pos = new Uint16Array(F + 1);
+  for (let i = 0; i < N; i++) { cos[i] = Math.cos(2 * Math.PI * i / N); sin[i] = Math.sin(2 * Math.PI * i / N); }
+  for (let i = 0; i < F; i++) { let r = 0; for (let b = 0; b < 10; b += 2) r |= (i >> b + 1 & 3) << 8 - b; pos[i] = r + (i & 1) * B; }      /* (pos[F] = 0: F is 0 again) */
+  const zr = new Float64Array(F), zi = new Float64Array(F);
+  /* 2048 points in place, two and then four at a time: there (frequency k at pos[k]), and back from there */
+  const fft = () => {
+    for (let i = 0; i < B; i++) { const j = i + B, a = zr[i] - zr[j], b = zi[i] - zi[j], c = cos[2 * i], s = sin[2 * i]; zr[i] += zr[j]; zi[i] += zi[j]; zr[j] = a * c + b * s; zi[j] = b * c - a * s; }
+    for (let n = B; n > 1; n >>= 2) for (let q = n >> 2, st = N / n, k = 0; k < q; k++) {
+      const c1 = cos[k * st], s1 = sin[k * st], c2 = cos[2 * k * st], s2 = sin[2 * k * st], c3 = cos[3 * k * st], s3 = sin[3 * k * st];
+      for (let a = k; a < F; a += n) {
+        const b = a + q, c = b + q, d = c + q, ar = zr[a] + zr[c], ai = zi[a] + zi[c], br = zr[a] - zr[c], bi = zi[a] - zi[c], cr = zr[b] + zr[d], ci = zi[b] + zi[d], dr = zi[b] - zi[d], di = zr[d] - zr[b];
+        zr[a] = ar + cr; zi[a] = ai + ci;
+        const ur = br + dr, ui = bi + di, vr = ar - cr, vi = ai - ci, wr = br - dr, wi = bi - di;
+        zr[b] = ur * c1 + ui * s1; zi[b] = ui * c1 - ur * s1; zr[c] = vr * c2 + vi * s2; zi[c] = vi * c2 - vr * s2; zr[d] = wr * c3 + wi * s3; zi[d] = wi * c3 - wr * s3;
+      }
+    }
+  };
+  const ifft = () => {
+    for (let n = 4; n <= B; n <<= 2) for (let q = n >> 2, st = N / n, k = 0; k < q; k++) {
+      const c1 = cos[k * st], s1 = sin[k * st], c2 = cos[2 * k * st], s2 = sin[2 * k * st], c3 = cos[3 * k * st], s3 = sin[3 * k * st];
+      for (let a = k; a < F; a += n) {
+        const b = a + q, c = b + q, d = c + q, ur = zr[b] * c1 - zi[b] * s1, ui = zi[b] * c1 + zr[b] * s1, vr = zr[c] * c2 - zi[c] * s2, vi = zi[c] * c2 + zr[c] * s2, wr = zr[d] * c3 - zi[d] * s3, wi = zi[d] * c3 + zr[d] * s3;
+        const ar = zr[a] + vr, ai = zi[a] + vi, br = zr[a] - vr, bi = zi[a] - vi, cr = ur + wr, ci = ui + wi, dr = wi - ui, di = ur - wr;
+        zr[a] = ar + cr; zi[a] = ai + ci; zr[b] = br + dr; zi[b] = bi + di; zr[c] = ar - cr; zi[c] = ai - ci; zr[d] = br - dr; zi[d] = bi - di;
+      }
+    }
+    for (let i = 0; i < B; i++) { const j = i + B, c = cos[2 * i], s = sin[2 * i], a = zr[j] * c - zi[j] * s, b = zi[j] * c + zr[j] * s; zr[j] = zr[i] - a; zi[j] = zi[i] - b; zr[i] += a; zi[i] += b; }
+  };
+  /* F real values and F zeros behind them, as 2048 pairs; then the spectrum of the real ones at k and F - k: E +- P */
+  const load = v => { for (let i = 0; i < H; i++) { zr[i] = v[2 * i]; zi[i] = v[2 * i + 1]; } zr.fill(0, H); zi.fill(0, H); fft(); };
+  const power = (v, o) => {
+    load(v);
+    for (let k = 0; k <= H; k++) {
+      const a = pos[k], b = pos[F - k], er = (zr[a] + zr[b]) / 2, ei = (zi[a] - zi[b]) / 2, or = (zi[a] + zi[b]) / 2, oi = (zr[b] - zr[a]) / 2, c = cos[k], s = sin[k], pr = or * c + oi * s, pi = oi * c - or * s;
+      o[k] = (er + pr) ** 2 + (ei + pi) ** 2; o[F - k] = (er - pr) ** 2 + (ei - pi) ** 2;
+    }
+  };
+  const han = new Float64Array(F), pr = new Float64Array(F + 1), S = new Float64Array(F + 1), E = new Float64Array(F + 1);
+  for (let i = 0; i < F; i++) han[i] = .5 - .5 * Math.cos(2 * Math.PI * i / F);
+  for (let k = 0, t = 0; k <= F; k++) { const f = k * 32000 / N; pr[k] = (1 + (f / 3183) ** 2) / (1 + (f / 600) ** 2) ** 1.3 + 1e-5; t += 2 * pr[k]; if (k === F) for (let i = 0; i <= F; i++) pr[i] /= t; }
+  S.set(pr);
+  const y = new Float64Array(F), m = new Uint8Array(F), al = new Float64Array(F), r = new Float64Array(F), p = new Float64Array(F), q = new Float64Array(F), x = new Float64Array(F);
+  let bx = new Float64Array(0), bm = new Uint8Array(0), tail = new Float64Array(H), rounds = 5, ms = 0;
+  const T = (v, o, g) => {                               /* v through the filter S g: o, the first F */
+    load(v);
+    for (let k = 0; k <= H; k++) {
+      const a = pos[k], b = pos[F - k], er = (zr[a] + zr[b]) / 2, ei = (zi[a] - zi[b]) / 2, or = (zi[a] + zi[b]) / 2, oi = (zr[b] - zr[a]) / 2, c = cos[k], s = sin[k], pr = or * c + oi * s, pi = oi * c - or * s;
+      const A = (S[k] + S[F - k]) * g / 2, B = (S[k] - S[F - k]) * g / 2, fr = A * er + B * pr, fi = A * ei + B * pi, ur = A * pr + B * er, ui = A * pi + B * ei, wr = ur * c - ui * s, wi = ui * c + ur * s;
+      zr[a] = fr - wi; zi[a] = fi + wr; zr[b] = fr + wi; zi[b] = wr - fi;
+    }
+    ifft();
+    for (let i = 0; i < H; i++) { o[2 * i] = zr[i] / F; o[2 * i + 1] = zi[i] / F; }
+  };
+  const frame = () => {                                  /* y, m to x */
+    let e0 = 0, n = 0; for (let i = 0; i < F; i++) { if (!m[i]) y[i] = 0; e0 += y[i] * y[i]; n += m[i]; }
+    if (e0 < 1e-9 || n < 8) { x.fill(0); S.set(pr); return; }
+    const pw = e0 / n; al.fill(0);
+    let t = 0; for (let k = 0; k <= F; k++) t += k && k < F ? 2 * S[k] : S[k];
+    for (let k = 0; k <= F; k++) S[k] = .4 * S[k] / t + .6 * pr[k];
+    for (let em = 0; em < rounds; em++) {
+      const g = pw * N, ns = pw * 1e-3;
+      T(al, q, g); let rr = 0; for (let i = 0; i < F; i++) { r[i] = m[i] ? y[i] - q[i] - ns * al[i] : 0; p[i] = r[i]; rr += r[i] * r[i]; }
+      for (let it = 0; it < 25 && rr > 1e-4 * e0; it++) {
+        T(p, q, g); let pq = 1e-30; for (let i = 0; i < F; i++) if (m[i]) { q[i] += ns * p[i]; pq += p[i] * q[i]; }
+        const a = rr / pq; let r2 = 0; for (let i = 0; i < F; i++) if (m[i]) { al[i] += a * p[i]; r[i] -= a * q[i]; r2 += r[i] * r[i]; }
+        const b = r2 / rr; for (let i = 0; i < F; i++) p[i] = r[i] + b * p[i]; rr = r2;
+      }
+      T(al, x, g);
+      for (let i = 0; i < F; i++) q[i] = x[i] * han[i];
+      power(q, E); const u = 1 / (.375 * F * N * pw);
+      for (let k = 0; k <= F; k++) E[k] = E[k] * u + (1 - .2) * S[k];
+      for (let k = 0; k <= F; k++) S[k] = .5 * E[k] + .25 * (E[k ? k - 1 : 1] + E[k < F ? k + 1 : F - 1]) + .02 * pr[k];
+    }
+  };
+  return {
+    push(nx, nm) {
+      const a = new Float64Array(bx.length + nx.length), b = new Uint8Array(a.length), out = []; a.set(bx); a.set(nx, bx.length); b.set(bm); b.set(nm, bm.length);
+      let at = 0;
+      for (; at + F <= a.length; at += H) {
+        const t0 = Date.now(); y.set(a.subarray(at, at + F)); m.set(b.subarray(at, at + F)); frame();
+        const o = new Float64Array(H); for (let i = 0; i < H; i++) { o[i] = tail[i] + x[i] * han[i]; tail[i] = x[i + H] * han[i + H]; } out.push(o);
+        ms += .1 * (Date.now() - t0 - ms); if (!fixed) rounds = ms > 18 && rounds > 1 ? (ms = 12, rounds - 1) : ms < 8 && rounds < 5 ? (ms = 12, rounds + 1) : rounds;      /* (a frame is 32 ms of sound) */
+      }
+      bx = a.slice(at); bm = b.slice(at);
+      const all = new Float64Array(out.length * H); out.forEach((o, i) => all.set(o, i * H)); return all;
+    }, rounds: () => rounds };
+}
+/* the missing parts of piece x filled in: the scope sent straight lines there and says which samples are real (a chunk of its own behind the sound, docs/WEB_API.md) */
+function dFill(x, w, joined) {
+  const v = new DataView(w), at = 44 + 2 * x.length, n = v.getUint16(at + 10, true), a = v.getInt32(at + 12, true) / 32768 || 1, m = new Uint8Array(x.length), y = new Float64Array(x.length);
+  for (let i = 0; i < n; i++) { const s = v.getInt16(at + 16 + 4 * i, true); m.fill(1, s, s + v.getInt16(at + 18 + 4 * i, true)); }
+  if (!joined || !D.fill) {
+    if (D.fill) D.fill.w.terminate();
+    const W = new Worker(URL.createObjectURL(new Blob(["const f=(" + dFiller + ")();onmessage=e=>{const y=f.push(e.data[0],e.data[1]);postMessage(y,[y.buffer])}"], { type: "text/javascript" })));
+    D.fill = { w: W, last: 0, de: 0, h: [0, 0] };
+  }
+  const f = D.fill;
+  for (let i = 0; i < x.length; i++) { const u = x[i] / 32768; y[i] = f.last + (u - f.last) / a; f.last = u; }      /* before the de-emphasis: that would smear them */
+  return new Promise((ok, no) => {
+    f.w.onerror = e => no(new Error("The missing parts could not be filled in: " + e.message));
+    f.w.onmessage = e => {
+      const z = e.data, o = new Float32Array(z.length);
+      for (let i = 0; i < z.length; i++) { const u = 1.3 * f.h[1] - .15 * (f.h[0] + z[i]); f.h[0] = f.h[1]; f.h[1] = z[i]; f.de += (u - f.de) * a; o[i] = Math.max(-1, Math.min(1, f.de)); }       /* (1.3, .15: what the scope's short sums took from the high tones) */
+      ok(o);
+    };
+    f.w.postMessage([y, m], [y.buffer, m.buffer]);
+  });
+}
 /* Gapless: piece n goes on where the last one ended, to the sample; the first one waits a moment, so that a late one is still in time */
 async function dJoin(n) {
   const r = await fetch("/api/sdr/audio?n=" + n, { cache: "no-store" });
   if (!r.ok || !D.on) return;
-  const w = await r.arrayBuffer(), rate = new DataView(w).getUint32(24, true), x = new Int16Array(w, 44);
-  if (!D.on || !x.length) return;
+  const w = await r.arrayBuffer(), h = new DataView(w), rate = h.getUint32(24, true), len = Math.min(h.getUint32(40, true), w.byteLength - 44) >> 1;
+  let x = new Int16Array(w, 44, len);
+  if (!D.on || !len) return;
+  const joined = D.last === n - 1 && D.crate === rate; D.last = n;
   if (D.crate !== rate) dOpen(rate);
+  if (w.byteLength >= 60 + 2 * len && h.getUint32(44 + 2 * len, true) === 0x646d7364) x = await dFill(x, w, joined); else x = Float32Array.from(x, v => v / 32768);
+  if (!D.on || !x.length) return;
   const b = D.ctx.createBuffer(1, x.length, rate), y = b.getChannelData(0), now = D.ctx.currentTime, s = D.ctx.createBufferSource();
-  for (let i = 0; i < x.length; i++) y[i] = x[i] / 32768;
+  y.set(x);
   D.parts.push([y.slice(), rate]); while (D.parts.length > 900) D.parts.shift();
   if (D.end < now + .02) {
     if (D.end && !D.pause) D.lead = Math.min(3, D.lead + .4);   /* it ran dry: more of it from now on */
@@ -5136,7 +5253,7 @@ async function dPlay(n) {                               /* one piece, after what
   if (D.node && D.node.loop) { D.node.v.gain.setTargetAtTime(0, now, .01); D.node.stop(now + .08); at = now + .04; } else if (D.end > at) at = D.end;
   s.buffer = b; s.loop = $("#dfill").checked; s.v = v; s.connect(v); v.connect(D.gain); s.start(at); D.node = s; D.end = at + b.duration;
 }
-function dStop() { D.on = false; if (D.node) { try { D.node.stop(); } catch (e) { /* ended */ } D.node = null; } if (D.ctx) { D.ctx.close(); D.ctx = null; } dShow(); }
+function dStop() { D.on = false; if (D.fill) { D.fill.w.terminate(); D.fill = null; } if (D.node) { try { D.node.stop(); } catch (e) { /* ended */ } D.node = null; } if (D.ctx) { D.ctx.close(); D.ctx = null; } dShow(); }
 async function dTick() {
   clearTimeout(D.t);
   const there = $("#sdr").classList.contains("act");

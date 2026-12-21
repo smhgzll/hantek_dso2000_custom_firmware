@@ -286,7 +286,7 @@ static void input_to(void)
 }
 
 /* ============================================================ records */
-static struct { double fs, mid; int n, m, d2, lng, wide; uint32_t step, seq; int64_t at; } R;       /* the one asked for */
+static struct { double fs, mid, share; int n, m, d2, lng, wide, run; uint32_t step, seq; int64_t at; } R;       /* the one asked for */
 
 /* gap: Gapless, the stream's plan; NULL: records */
 static void post_as(double fs, int n, int m, int d2, uint32_t step, int lng, int div, const sdr_rec_t *gap)
@@ -297,11 +297,12 @@ static void post_as(double fs, int n, int m, int d2, uint32_t step, int lng, int
     __sync_synchronize();
     q->chans = 1 << S.ch;
     q->n = n; q->m = m; q->d2 = d2; q->step = step; q->lng = lng; q->div = div; q->roll = gap != NULL; q->wide = gap ? gap->wide : 0;
+    q->run = gap ? gap->run : 0; q->unit = gap ? gap->unit : 0;
     if (q->wide) sdr_wide_table(gap, g_shm->wtab);
     q->fs = m > 1 ? fs : 0;
     __sync_synchronize();
     q->seq = ++id ? id : (id = 2);
-    R.fs = fs; R.n = n; R.m = m; R.d2 = d2; R.step = step; R.lng = lng; R.wide = gap ? gap->wide : 0; R.mid = gap ? gap->mid : step * fs / DDC_TAB; R.seq = id; R.at = now_us();
+    R.fs = fs; R.n = n; R.m = m; R.d2 = d2; R.step = step; R.lng = lng; R.wide = gap ? gap->wide : 0; R.run = gap ? gap->run / (m * d2) : 0; R.share = gap && gap->run ? gap->share : 1; R.mid = gap ? gap->mid : step * fs / DDC_TAB; R.seq = id; R.at = now_us();
     V.of = n;
 }
 static void post(double fs, int n, int m, int d2, uint32_t step, int lng, int div) { post_as(fs, n, m, d2, step, lng, div, NULL); }
@@ -309,22 +310,26 @@ static void post(double fs, int n, int m, int d2, uint32_t step, int lng, int di
 /* ============================================================ Gapless */
 #define GAP_FS    1.6e6                  /* the highest rate: proll.c read 1.5 MSa/s without a loss on a real DSO2D15 */
 #define GAP_WIDE  10.5e6                 /* and of a fast stream (ddcw.h, dreq.wide): 12 MB a second is what the wire gives */
+#define GAP_RUNS  32e6                   /* and of one that is faster than the wire, with short parts left out (dreq.run) */
 #define GAP_LEAST 190e3                  /* and the lowest that is tried when it cannot keep up */
 #define GAP_MIN   0.45                   /* seconds of sound at a time, at least .. */
 #define GAP_MINW  0.8                    /* a fast stream leaves less of the processor: fewer, longer pieces, so less around them */
 #define GAP_MAX   1.0                    /* .. and at most */
 #define GAP_PAIRS 280000                 /* (room for that) */
-#define GAP_FM    4.0                    /* FM radio: dB over all that falls onto the station at such a rate, at least. With three others there
-                                          * a tone is 27 dB clean at 6 and 5, 13 at 4, 8 at 3 (calculated). A bare wire gave up to 11 at
+#define GAP_FM    4.0                    /* FM radio: dB over all that falls onto the station at such a rate, at least. The sound is 25 dB
+                                          * clean at 6, 15 at 4, 12 at 3 (calculated, sdr.c, fm_clean()). A bare wire gave up to 11 at
                                           * 10 MSa/s for the strongest stations and about -6 at 1.6 */
-#define GAP_SNR   4.8                    /* and what its sound has to show then, by its strength from sample to sample: 3.7 is as strong as three
-                                          * others together, 4.8 is 3 dB more, 5.4 is 4, from 7 on it is the ratio itself (calculated) */
+#define GAP_TRY   3.3                    /* and how much it has to be to be tried (the spectrum shows it to a dB or so) */
+#define GAP_GOOD  20.0                   /* clean enough: no other rate is tried */
+#define GAP_SNR   4.8                    /* and what its sound has to show then, by its strength from sample to sample: 4.9 is 3 dB over
+                                          * the others, 5.5 is 4, 6.1 is 5, 7.7 is 7, from 10 on it is the ratio itself (calculated) */
 #define GAP_AGAIN 30000000               /* us until the input is looked at again when it was not: the antenna may be tuned by then */
 static struct {
     int on;                              /* the stream is asked for (phase SP_READ) */
     int roll;                            /* phoenix was told roll mode */
     int js;                              /* the ring's pairs >> this for sdr.c; -1: not chosen yet */
     uint32_t rd, last_w;                 /* the next pair to take; sq_w when it last moved */
+    uint32_t run;                        /* parts left out: the next run to take (rd = run * R.run) */
     int look;                            /* FM radio: this many more sounds may be bad before it is not the station */
     uint32_t gap; int cut;               /* the last sq_gap that was dealt with; 1: this sound ends at a gap */
     int64_t start_us, last_us, look_us, gap_us[3];       /* gap_us: when the last gaps were */
@@ -335,11 +340,18 @@ static sdr_cont_t g_cont;
 static int g_nogap;                      /* Gapless failed: Long until Pieces is chosen again */
 static double g_gapfs = GAP_FS;          /* the highest rate that this scope keeps up with, as far as is known */
 static double g_widefs = GAP_WIDE;       /* the same for a fast stream; 0: it cannot */
+static double g_runsfs = GAP_RUNS;       /* and with parts left out */
+#define MARKS_MAX 1500
+static int16_t g_marks[MARKS_MAX][2];    /* the last sound's real samples when parts were left out (sdr.h) */
+static sdr_runs_t g_runs = { .marks = g_marks, .max = MARKS_MAX };
 
 static int64_t g_unfit_us;               /* FM radio, Gapless: when the station did not stand out enough; 0: it did */
 static double g_unfit_db;                /* by how much it did */
 static double g_unheard;                 /* the station that did not come through in a stream although it should have */
-static uint64_t g_skip;                  /* dividers under 64 at which it did not */
+static uint64_t g_skip;                  /* dividers under 64 that were tried (try_next()) */
+static int g_div, g_best_div;            /* the one that was chosen of them, 0: none yet; the cleanest up to now */
+static double g_cleanest = -99;          /* how clean, dB */
+static void tries_reset(void);
 
 static int gapless(void) { return S.how == SDR_GAPLESS && !g_nogap; }
 
@@ -402,16 +414,18 @@ static void retune(void)
 }
 
 static int g_fine;                       /* 1 + the station that is looked at closely for its frequency */
+static int g_check;                      /* 1 + the station whose sound tells whether its frequency is right */
 static void tune(double f)
 {
     if (g_fine) { g_fine = 0; if (V.phase == SP_SCAN) V.phase = SP_VIEW; }
+    g_check = 0;
     if (f < band_lo()) f = band_lo();
     if (f > band_hi()) f = band_hi();
     if (fabs(f - V.f) < 0.5) return;
     if ((f < SDR_BWL) != (V.f < SDR_BWL)) g_resetup = 1;
     V.f = S.f[S.band] = f;
     if (g_widefs > 0) g_widefs = GAP_WIDE;               /* (another station, another try) */
-    g_skip = 0; g_unheard = 0;
+    tries_reset();
     retune();
 }
 
@@ -461,6 +475,7 @@ static uint64_t g_known;                 /* stations whose frequency has been lo
 static void to_station(int at)
 {
     tune(V.st[at].f);
+    g_check = at + 1;
     if (g_res <= 0.4 * S.step || g_known >> at & 1) return;
     g_fine = at + 1; V.phase = SP_SCAN; g_retune = 1;
 }
@@ -654,47 +669,70 @@ static void scan_range(double *lo, double *hi)
     if (*hi > band_hi()) *hi = band_hi();
 }
 
-/* the channel beside the one that the list gave, with all that can be it */
-static double fine_half(void) { return 1.5 * g_res + S.bw; }
-static void fine_take_in(const spec_deep_t *d)
-{
-    double f0, df, rbw = V.rbw, half = fine_half();
-    sdr_st_t st[8];
-    int at = g_fine - 1, nb = range_power(d, &f0, &df), b = -1;
-    V.rbw = rbw;
-    g_fine = 0;
-    int n = nb ? sdr_stations(g_p, nb, f0, df, V.f - half + S.bw / 2, V.f + half - S.bw / 2, SB_BAND[S.band].base, S.step, S.bw, side(), -100, st, 8) : 0;      /* (the strongest: there may be no quiet channel beside it) */
-    for (int i = 0; i < n; i++) if (b < 0 || st[i].p > st[b].p) b = i;
-    DBG("closer: %d found, df %g: %.1f is at %.1f\n", n, df, V.f, b < 0 ? 0 : st[b].f);
-    if (b < 0 || at >= V.nst) return;
-    V.st[at].f = st[b].f;
-    g_known |= 1ull << at;
-    tune(st[b].f);
-}
-
 /* One record is an instant of 0.1 ms, and there an FM station is a thin line
  * wherever its sound has it at the moment, up to 75 kHz beside its frequency.
  * The mean of several records is a hump around the right place, 60 % as wide as
  * the channel, so that stations 200 kHz apart stay two. The others get a
- * smoother noise out of it. 1 = the list is there */
-static int scan_take_in(const spec_deep_t *d)
+ * smoother noise out of it. g_p of `want` answers to the same request, in g_p;
+ * how many there are so far */
+static int mean_of(int nb, double f0, double df, uint32_t request, int want)
 {
     static float *sum;
     static int bins, have;
     static uint32_t id;
-    static double at;
-    double f0, df, lo, hi, rbw = V.rbw;
-    int nb = range_power(d, &f0, &df), want = S.mode == SDR_FM ? 8 : 4;
+    static double at, res;
+    if (!nb || (!sum && !(sum = malloc(16384 * sizeof *sum)))) return want;
+    if (nb != bins || f0 != at || df != res || have >= want || request != id) have = 0;
+    bins = nb; at = f0; res = df; id = request;
+    for (int i = 0; i < nb; i++) sum[i] = have ? sum[i] + g_p[i] : g_p[i];
+    if (++have == want) for (int i = 0; i < nb; i++) g_p[i] = sum[i] / (float)want;
+    return have;
+}
+
+/* the channel beside the one that the list gave, with all that can be it. 1 = done */
+static double fine_half(void) { return 1.5 * g_res + S.bw; }
+static int fine_take_in(const spec_deep_t *d)
+{
+    double f0, df, rbw = V.rbw, half = fine_half(), near = (g_res > S.step ? g_res : S.step) * 1.01;
+    sdr_st_t st[8];
+    int at = g_fine - 1, nb = range_power(d, &f0, &df), b = -1, want = S.mode == SDR_FM ? 8 : 1;
     V.rbw = rbw;
-    if (nb && (sum || (sum = malloc(16384 * sizeof *sum)))) {
-        if (nb != bins || f0 != at || have >= want || d->id != id) have = 0;
-        bins = nb; at = f0; id = d->id;
-        for (int i = 0; i < nb; i++) sum[i] = have ? sum[i] + g_p[i] : g_p[i];
-        if (++have < want) {
-            if (g_best) say(0, 1500, "Looking for stations\xe2\x80\xa6 %d of %d", have, want);
-            return 0;
-        }
-        for (int i = 0; i < nb; i++) g_p[i] = sum[i] / (float)want;
+    if (mean_of(nb, f0, df, d->id, want) < want) return 0;
+    g_fine = 0;
+    int n = nb ? sdr_stations(g_p, nb, f0, df, V.f - half + S.bw / 2, V.f + half - S.bw / 2, SB_BAND[S.band].base, S.step, S.mode == SDR_FM ? 0.6 * S.bw : S.bw, side(), -100, st, 8) : 0;      /* (there may be no quiet channel beside it) */
+    for (int i = 0; i < n; i++) if (fabs(st[i].f - V.f) <= near && (b < 0 || st[i].p > st[b].p)) b = i;      /* (not the neighbour, if that is stronger) */
+    DBG("closer: %d found, df %g: %.1f is at %.1f\n", n, df, V.f, b < 0 ? 0 : st[b].f);
+    if (b < 0 || at >= V.nst) return 1;
+    V.st[at].f = st[b].f;
+    g_known |= 1ull << at;
+    tune(st[b].f);
+    g_check = at + 1;
+    return 1;
+}
+
+/* the station came out of the list, and its sound says that the carrier is more than half a channel step beside it: go
+ * there, once. (Tuned by hand it stays where it is) */
+static void carrier_take_in(void)
+{
+    int at = g_check - 1;
+    double n = floor(V.r.offset / S.step + 0.5);
+    if (!g_check || (S.mode != SDR_FM && S.mode != SDR_NFM) || !(V.r.snr > 4.5)) return;
+    g_check = 0;
+    if (!n || fabs(V.r.offset) < 0.6 * S.step || fabs(n) > 2 || at >= V.nst) return;
+    DBG("closer: %.1f is %.0f Hz off, so %.1f\n", V.f, V.r.offset, V.f + n * S.step);
+    V.st[at].f = V.f + n * S.step;
+    tune(V.st[at].f);
+}
+
+/* 1 = the list is there */
+static int scan_take_in(const spec_deep_t *d)
+{
+    double f0, df, lo, hi, rbw = V.rbw;
+    int nb = range_power(d, &f0, &df), want = S.mode == SDR_FM ? 8 : 4, have;
+    V.rbw = rbw;
+    if ((have = mean_of(nb, f0, df, d->id, want)) < want) {
+        if (g_best) say(0, 1500, "Looking for stations\xe2\x80\xa6 %d of %d", have, want);
+        return 0;
     }
     scan_range(&lo, &hi);
     double step = S.step;                /* a grid as fine as the spectrum can tell, at least */
@@ -863,7 +901,7 @@ static void channel_look(const int16_t *iq, int n, double fs, double off, int mi
 /* n pairs to sound, from a record at fsr with ddc.h's m, d2 and the band's
  * middle at mid, its pairs >> lsh. cont: a piece of the Gapless stream, on
  * from the last one (wide: mixed by ddcw.h) */
-static int sound(const int16_t *iq, int n, double fsr, int m, int d2, double mid, int lsh, int cont, int wide)
+static int sound(const int16_t *iq, int n, double fsr, int m, int d2, double mid, int lsh, int cont, int wide)      /* (R.run: runs, in g_runs) */
 {
     static sdr_t p;
     double f = V.f, full;
@@ -877,6 +915,7 @@ static int sound(const int16_t *iq, int n, double fsr, int m, int d2, double mid
         p.deemph = S.mode == SDR_FM ? (S.deemph == 1 ? 50e-6 : S.deemph == 2 ? 75e-6 : 0) : 0;
         p.tick = pump_tick;
         p.lite = cont && S.mode == SDR_FM;
+        p.runs = p.lite && R.run ? &g_runs : NULL;
         if (sdr_plan(&p)) { say(3, 4000, "This bandwidth is too wide"); return -1; }
     }
     p.cont = cont ? &g_cont : NULL;
@@ -884,8 +923,8 @@ static int sound(const int16_t *iq, int n, double fsr, int m, int d2, double mid
      * of m, not a CIC of the third order */
     full = 2 * vpc() * ldexp(1.0 / (16384.0 * D * d2 * d2 * (wide ? 1 : m * m)), sh + lsh);
     int64_t t0 = now_us();
-    if (!cont || t0 - G.look_us > (wide ? 8000000 : p.lite ? 3000000 : 1500000)) {      /* (Gapless: it costs a tenth of a second and more) */
-        channel_look(iq, n, p.fs, p.off, p.mirror, full);
+    if (!cont || t0 - G.look_us > (wide ? 20000000 : p.lite ? 3000000 : 1500000)) {      /* (Gapless: it costs a tenth of a second and more) */
+        channel_look(iq, p.runs ? R.run * 2 : n, p.fs, p.off, p.mirror, full);
         G.look_us = t0;
         V.slim = 0;
     }
@@ -898,6 +937,7 @@ static int sound(const int16_t *iq, int n, double fsr, int m, int d2, double mid
     if (fm) rds_end(&V.rds);
     if (p.lite) V.snr = V.r.snr;                     /* (its pairs show nothing beside the channel) */
     V.rate = p.rate; V.secs = o / p.rate; V.fs = fsr; V.joined = joined;
+    if (g_check) { carrier_take_in(); if (g_retune) return -1; }
     DBG("%s: %d pairs, look %lld ms, sound %lld ms, %.2f s at %.0f, %.1f dBm snr %.1f, offset %.0f, pilot %.0f, rds %d/%d\n", cont ? "gapless" : "piece", n, (long long)(t1 - t0) / 1000,
         (long long)(now_us() - t1) / 1000, V.secs, V.rate, V.dbm, V.snr, V.r.offset, V.r.pilot, V.rds.last, V.rds.total);
     return o;
@@ -909,7 +949,7 @@ static void sound_out(int o)
     static int shut;                                 /* the last one was not sent */
     V.lock = V.snr < 4 ? 0 : S.mode == SDR_FM && V.r.pilot > 0 ? 2 : 1;
     V.quiet = S.squelch && !(V.snr >= S.squelch);
-    for (int i = 0; i < SV_SND; i++) {
+    for (int i = 0; i < SV_SND && !(V.gap && R.wide); i++) {
         int a = (int)((int64_t)o * i / SV_SND), b = (int)((int64_t)o * (i + 1) / SV_SND), l = 0, h = 0;
         for (int k = a; k < b; k++) { if (g_pcm[k] < l) l = g_pcm[k]; if (g_pcm[k] > h) h = g_pcm[k]; }
         V.lo[i] = (int8_t)(V.quiet ? 0 : l >> 8); V.hi[i] = (int8_t)(V.quiet ? 0 : h >> 8);
@@ -927,10 +967,18 @@ static void sound_out(int o)
     uint32_t h[11];
     char name[48];
     wav_head(h, (uint32_t)lrint(V.rate), (uint32_t)o * 2);
+    /* parts were left out: which samples are real, behind the sound, for the web page (docs/WEB_API.md); others leave it alone */
+    struct { uint32_t id, bytes; uint16_t version, n; int32_t deemph; } k = { 0x646d7364, 0, 1, 0, 0 };
+    if (V.runs) {
+        k.n = (uint16_t)g_runs.nmarks; k.bytes = 8 + 4u * k.n;
+        k.deemph = S.deemph ? (int32_t)lrint(32768 * (1 - exp(-1 / ((S.deemph == 1 ? 50e-6 : 75e-6) * V.rate)))) : 0;
+        h[1] += 8 + k.bytes;
+    }
     snprintf(name, sizeof name, "/tmp/dsomod-sdr-%u.wav", (V.piece + 1) % SDR_WAVS);
     FILE *w = fopen(SDR_JSON ".wav", "w");
     if (w) {
         int ok = fwrite(h, 44, 1, w) == 1 && fwrite(g_pcm, 2, (size_t)o, w) == (size_t)o;
+        if (V.runs) ok = ok && fwrite(&k, sizeof k, 1, w) == 1 && fwrite(g_marks, 4, k.n, w) == k.n;
         if (fclose(w) || !ok || rename(SDR_JSON ".wav", name)) unlink(SDR_JSON ".wav"); else V.piece++;
     }
     if (V.rec) rec_piece(o, V.rate);
@@ -940,6 +988,7 @@ static void piece(const spec_deep_t *d)
 {
     int o = sound(g_shm->liq[d - g_shm->deep] + 2 * DDC_SETTLE, d->nlq - DDC_SETTLE, d->fs, d->m, d->d2, d->step * d->fs / DDC_TAB, d->lsh, 0, 0);
     if (o < 0) return;
+    V.runs = 0;
     V.read_ms = d->read_us / 1000; V.wire_ms = d->wire_us / 1000; V.ddc_ms = d->ddc_us / 1000; V.mhz = d->mhz; V.smp = d->n;
     DBG("read %d ms (wire %d ms at %d MHz)\n", d->read_us / 1000, d->wire_us / 1000, d->mhz);
     sound_out(o);
@@ -956,6 +1005,14 @@ static void gap_fail(const char *why)
 /* it cannot keep up: half the rate. 0: it is the lowest already */
 static int gap_slower(void)
 {
+    tries_reset();
+    if (R.run) {                                         /* parts left out: the reader has the same to do at every rate */
+        g_runsfs = 0;
+        DBG("gapless: no parts left out here\n");
+        G.on = 0;
+        V.phase = SP_PLAN;
+        return 1;
+    }
     if (R.wide) {                                        /* a fast stream: a little slower, then only the others */
         g_widefs = R.fs * 0.95 > 7e6 ? R.fs * 0.95 : 0;
         DBG("gapless: too fast, now %.2f MSa/s at most\n", g_widefs / 1e6);
@@ -971,6 +1028,11 @@ static int gap_slower(void)
     V.phase = SP_PLAN;
     return 1;
 }
+/* the envelope's variation to dB over what falls onto the station (calculated, fm_clean(); GAP_SNR) */
+static double fold_heard(double snr)
+{
+    return snr >= 10 ? snr : snr >= 7.7 ? 7 + (snr - 7.7) * 1.3 : snr >= 6.1 ? 5 + (snr - 6.1) * 1.25 : 5 + (snr - 6.1) * 1.67;
+}
 static void gap_seen(const char *why)
 {
     int64_t t = now_us(), third = G.gap_us[2];
@@ -982,20 +1044,32 @@ static void gap_seen(const char *why)
                                                           * slower one that is as clean: with a gap now and then it still is far more than pieces) */
 }
 
-/* The spectrum said that the station stands out, but its sound says that it does not: what a neighbour has beside its
- * own place counted for the station, or the spectrum was another one at that moment. At another rate other stations fall
- * onto this one, so the next best is tried, three at most. Then it goes on in pieces, and starts over in five minutes */
-static void not_heard(void)
+/* What the spectrum says about a rate is a guess: the stations beside this one count for less or more than they should,
+ * or they were weaker at that moment. So the sound decides. A rate at which it is not clean is left for the next best one,
+ * as long as that promises more, four at most; then the cleanest of them is taken. When the station was heard at none, it
+ * goes on in pieces and starts over in five minutes. clean: this one's, dB, NOT_HEARD. 0: it stays */
+#define NOT_HEARD -99
+static int try_next(double clean)
 {
     int n = __builtin_popcountll(g_skip), div = (int)lrint(250e6 / R.fs);
-    g_unfit_db = V.r.snr > 6.5 ? V.r.snr : (V.r.snr - 3.7) * 2.2;       /* (calculated for three stations and more on one place) */
-    DBG("gapless FM: by %d it is not heard, snr %.1f, about %.0f dB over the rest\n", div, V.r.snr, g_unfit_db);
+    sdr_rec_t r;
+    if (clean > g_cleanest) { g_cleanest = clean; g_best_div = div; }
+    if (div < 64) g_skip |= 1ull << div;
+    DBG("gapless FM: by %d snr %.1f, %.0f dB clean\n", div, V.r.snr, clean);
+    if (R.wide && div < 64 && n < 3 && !sdr_gapless(g_sur, SUR_N / 2 + 1, SUR_DF, V.f, S.bw, S.mode, g_gapfs, g_widefs, g_runsfs, g_skip, &r) &&
+        r.wide && r.fold >= GAP_TRY && r.clean > g_cleanest + 2) ;
+    else if (g_best_div == div) return 0;
+    else if (g_best_div) g_div = g_best_div;
+    else {
+        g_unfit_db = fold_heard(V.r.snr);
+        g_unheard = V.f;
+        g_unfit_us = now_us() + 300000000 - GAP_AGAIN;
+    }
     G.on = 0;
     V.phase = SP_PLAN;
-    if (R.wide && div < 64 && n < 2) { g_skip |= 1ull << div; return; }
-    g_unheard = V.f;
-    g_unfit_us = now_us() + 300000000 - GAP_AGAIN;
+    return 1;
 }
+static void tries_reset(void) { g_skip = 0; g_div = g_best_div = 0; g_cleanest = NOT_HEARD; g_unheard = 0; }
 
 static void stream_take(void)
 {
@@ -1005,7 +1079,7 @@ static void stream_take(void)
         if (t - G.start_us > 8000000) gap_fail("Gapless did not start: Pieces is Long for now (it needs phoenix 20250418 with dsomod's hooks)");
         return;
     }
-    if (s->sq_state == -2) { g_widefs = 0; G.on = 0; V.phase = SP_PLAN; DBG("gapless: no fast streams here\n"); return; }
+    if (s->sq_state == -2) { g_widefs = g_runsfs = 0; G.on = 0; V.phase = SP_PLAN; DBG("gapless: no fast streams here\n"); return; }
     if (s->sq_state < 0) { if (!gap_slower()) gap_fail("Gapless stopped: the scope's processor could not keep up. Pieces is Long for now"); return; }
     uint32_t w = s->sq_w;
     __sync_synchronize();
@@ -1014,9 +1088,20 @@ static void stream_take(void)
     V.cpu = s->sq_cpu;
     V.over = s->sq_clip > R.fs / 500;
     if (V.over && !S.vdiv) { g_resetup = 1; return; }
-    double out = R.fs / (R.m * R.d2);
+    double out = R.fs / (R.m * R.d2) * R.share;
     uint32_t gap = s->sq_gap, have = w - G.rd;
     G.cut = 0;
+    if (R.run) {                                         /* whole runs, and none is lost without a note: a long pause is one between two of them */
+        uint32_t nr = s->sq_nrun;
+        __sync_synchronize();
+        have = (nr - G.run) * (uint32_t)R.run;
+        gap = G.gap;
+        if (have > SPEC_RING - out / 4 || nr - G.run > SPEC_RUNS - 100) {
+            G.run = nr - (uint32_t)(out * GAP_MINW / R.run); G.rd = G.run * (uint32_t)R.run; have = (nr - G.run) * (uint32_t)R.run;
+            gap_seen("the receiver was late");
+            if (!G.on) return;
+        }
+    }
     if (gap != G.gap) {                                  /* the FPGA's ring overran there: the sound before it first, if there is enough of it */
         int32_t left = (int32_t)(gap - G.rd);
         if (left < out / 10 || have > SPEC_RING - out / 4) {
@@ -1035,6 +1120,18 @@ static void stream_take(void)
     if (have < out * (R.wide && g_cont.on ? GAP_MINW : GAP_MIN) && !G.cut) return;
     int n = have > out * GAP_MAX ? (int)(out * GAP_MAX) : (int)have;
     if (n > GAP_PAIRS) n = GAP_PAIRS;
+    if (R.run) {
+        static uint32_t at[MARKS_MAX];
+        n = n / R.run < MARKS_MAX ? n / R.run : MARKS_MAX;
+        for (int i = 0; i < n; i++) at[i] = s->sq_run[(G.run + (uint32_t)i) % SPEC_RUNS];
+        /* a tenth of a second and more was not read: the sound starts anew behind it */
+        double most = R.fs / (R.m * R.d2) / SDR_RUNS_HOP / 10;
+        if (g_cont.on && at[0] - g_cont.u > most) { gap_seen("the reader was held up"); if (!G.on) return; }
+        for (int i = 1; i < n; i++) if (at[i] - at[i - 1] > most) n = i;
+        g_runs.at = at; g_runs.n = n; g_runs.pairs = R.run;
+        G.run += (uint32_t)n;
+        n *= R.run;
+    }
     if (n < (int)have) G.cut = 0;                        /* (not its last part yet) */
     const int32_t *ring = (const int32_t *)(const void *)&s->liq[0][0];
     /* 16 bits for sdr.c: room for 4 times as strong at first; stronger later: smaller from then on */
@@ -1067,12 +1164,17 @@ static void stream_take(void)
     G.js = js;
     G.rd += (uint32_t)n;
     R.at = t;
+    V.runs = R.run > 0;
     int o = sound(G.iq, n, R.fs, R.m, R.d2, R.mid, js, 1, R.wide);
     if (o < 0) return;
     V.read_ms = V.wire_ms = V.ddc_ms = 0; V.mhz = 0; V.smp = (int)(n * (double)R.m * R.d2);
     if (G.look && V.r.snr < GAP_SNR) {                   /* nothing of it is heard before it is known to be the station */
-        if (!--G.look) not_heard();
+        if (!--G.look) try_next(NOT_HEARD);
         return;
+    }
+    if (G.look) {
+        double c = sdr_clean(fold_heard(V.r.snr), R.share);
+        if (c < GAP_GOOD && try_next(c)) return;
     }
     G.look = 0;
     sound_out(o);
@@ -1108,7 +1210,7 @@ static void status_write(int now)
     fprintf(f, ",\"phase\":\"%s\",\"at\":%d,\"of\":%d,\"piece\":%u,\"quiet\":%d,\"lock\":%d,\"over\":%d", PH[V.phase], V.at, V.of, V.piece, V.quiet, V.lock, V.over);
     jnum(f, "rate", V.have ? V.rate : NAN, "%.0f"); jnum(f, "secs", V.have ? V.secs : NAN, "%.3f");
     fprintf(f, ",\"samples\":%d,\"read_ms\":%d,\"wire_ms\":%d,\"ddc_ms\":%d,\"wire_mhz\":%d", V.smp, V.read_ms, V.wire_ms, V.ddc_ms, V.mhz);
-    fprintf(f, ",\"gapless\":%d,\"joined\":%d,\"gaps\":%u,\"reader_cpu\":%.1f", V.gap, V.joined, V.gaps, V.cpu / 10.0);
+    fprintf(f, ",\"gapless\":%d,\"joined\":%d,\"gaps\":%u,\"reader_cpu\":%.1f,\"share\":%.2f", V.gap, V.joined, V.gaps, V.cpu / 10.0, V.gap ? V.share : 1.0);
     jnum(f, "dbm", V.dbm, "%.1f"); jnum(f, "snr", V.snr, "%.1f"); jnum(f, "offset", V.have && (S.mode == SDR_FM || S.mode == SDR_NFM) ? V.r.offset : NAN, "%.0f");
     jnum(f, "dev", V.have && V.r.dev > 0 ? V.r.dev : NAN, "%.0f"); jnum(f, "depth", V.have ? V.r.depth : NAN, "%.3f"); jnum(f, "fs", V.have ? V.fs : NAN, "%.0f");
     const rds_t *r = &V.rds;
@@ -1193,7 +1295,7 @@ static void choose(int a, int k)
     case A_SPAN: S.span = SPANS[k]; retune(); break;
     case A_LISTEN: S.listen = k; g_retune = 1; break;
     case A_REC: rec_to(k); if (V.rec && !S.listen) { S.listen = 1; g_retune = 1; } break;
-    case A_HOW: S.how = k; g_nogap = 0; g_gapfs = GAP_FS; g_widefs = GAP_WIDE; g_unfit_us = 0; g_unheard = 0; g_skip = 0; g_retune = 1;
+    case A_HOW: S.how = k; g_nogap = 0; g_gapfs = GAP_FS; g_widefs = GAP_WIDE; g_runsfs = GAP_RUNS; g_unfit_us = 0; tries_reset(); g_retune = 1;
         if (k == SDR_GAPLESS) g_resetup = 1;                 /* the rate goes by what is at the input: now, not when the receiver was opened */
         break;
     case A_SQ: S.squelch = SQ[k]; break;
@@ -1440,12 +1542,13 @@ static void pump(int all)
     if (at != V.at) { V.at = at; R.at = t; if (t - drawn > 400000 && !(G.on && R.wide)) g_dirty |= SD_STATE; }
     if (V.m.sel >= 0 && t - g_list_us > 4000000) list_close();
     int what = g_dirty & (all || g_retune ? SD_ALL | SD_PIECE | SD_STATE : SD_STATE);
-    /* (Gapless: the sound comes first, the screen follows twice a second at most, with a fast stream every 2.5 seconds) */
-    if (!what || t - drawn < (cost > 40000 ? 2 * cost : 60000) + (!G.on || what & SD_ALL ? 0 : !R.wide ? 400000 : what & SD_STATE ? 1000000 : 2500000)) return;
+    /* (Gapless: the sound comes first, the screen follows twice a second at most, with a fast stream every five seconds) */
+    if (!what || t - drawn < (cost > 40000 ? 2 * cost : 60000) + (!G.on || what & SD_ALL ? 0 : !R.wide ? 400000 : what & SD_STATE ? 1000000 : 5000000)) return;
     g_dirty &= what & SD_ALL ? 0 : ~what;
     if (g_told_us && t > g_told_us) { g_told_us = 0; V.msg[0] = 0; V.msg_kind = 0; }
     menu_fill();
-    if (!(G.on && R.wide)) V.slim = 0;
+    V.calm = G.on && R.wide;
+    if (!V.calm) V.slim = 0;
     sui_draw(&S, &V, what);
     V.slim = 1;                                          /* (until the channel was looked at again) */
     sui_spots(&g_mouse, &S, &V);
@@ -1527,10 +1630,9 @@ static void work(void)
             return;
         }
         if (!(d = take())) return;
-        if (!g_fine && !scan_take_in(d)) return;             /* (the same request: the next record answers it) */
+        if (!(g_fine ? fine_take_in(d) : scan_take_in(d))) return;       /* (the same request: the next record answers it) */
         V.phase = SP_VIEW;
         asked = 0;
-        if (g_fine) fine_take_in(d);
         return;
     case SP_VIEW:
         if (!asked) {
@@ -1546,12 +1648,19 @@ static void work(void)
         return;
     case SP_PLAN: {
         sdr_rec_t r;
-        int fits = gapless() && !sdr_gapless(g_sur, SUR_N / 2 + 1, SUR_DF, V.f, S.bw, S.mode, g_gapfs, g_widefs, g_skip, &r);
+        int fits = gapless() && !sdr_gapless(g_sur, SUR_N / 2 + 1, SUR_DF, V.f, S.bw, S.mode, g_gapfs, g_widefs, g_runsfs, g_skip, &r);
         if (gapless() && S.mode == SDR_FM) {                 /* a band full of stations does not fit into the rate: only one that stands out does */
             double db = fits ? r.fold : -99;
-            if (g_unheard == V.f && now_us() < g_unfit_us + GAP_AGAIN) { fits = 0; db = g_unfit_db; }
-            fits = fits && (db >= GAP_FM || file_exists("/tmp/dsomod-sdr-anyway"));      /* (the file: to see what the processor does) */
+            if (g_unheard && now_us() > g_unfit_us + GAP_AGAIN) { tries_reset(); fits = !sdr_gapless(g_sur, SUR_N / 2 + 1, SUR_DF, V.f, S.bw, S.mode, g_gapfs, g_widefs, g_runsfs, 0, &r); db = fits ? r.fold : -99; }
+            if (g_unheard == V.f) { fits = 0; db = g_unfit_db; }
+            int div;
+            FILE *t = fopen("/tmp/dsomod-sdr-div", "r");          /* (for trials: this divider) */
+            if (t) { if (fscanf(t, "%d", &div) == 1 && !(div < 20 ? sdr_runs_plan : sdr_wide_plan)(V.f, S.bw, S.mode, div, &r)) { fits = 1; db = r.fold = 99; r.clean = 99; if (div >= 20) r.share = 1; } fclose(t); }
+            if (g_div && !(g_div < 20 ? sdr_runs_plan : sdr_wide_plan)(V.f, S.bw, S.mode, g_div, &r)) { fits = 1; r.fold = db = GAP_FM; r.clean = g_cleanest; if (g_div >= 20) r.share = 1; }
+            else fits = fits && (db >= GAP_TRY || file_exists("/tmp/dsomod-sdr-anyway"));      /* (the file: to see what the processor does) */
             DBG("gapless FM: %.1f dB over the rest at best, %s\n", db, fits ? "go" : "not enough");
+            sdr_rec_t all;                                   /* (what is said about it: without parts left out) */
+            if (!fits && r.run && !sdr_gapless(g_sur, SUR_N / 2 + 1, SUR_DF, V.f, S.bw, S.mode, g_gapfs, g_widefs, 0, g_skip, &all)) db = all.fold;
             g_unfit_db = db;
             if (fits) g_unfit_us = 0; else if (g_unheard != V.f) g_unfit_us = now_us();
         }
@@ -1561,15 +1670,16 @@ static void work(void)
                 V.phase = SP_VIEW; asked = 0; g_moved_us = now_us() + 3000000;
                 return;
             }
-            DBG("gapless: fs %g (by %d%s), %.1f dB over the rest, m %d d2 %d, %.0f pairs a second\n", r.fs, r.div, r.wide ? ", fast" : "", r.fold, r.m, r.d2, r.out);
+            DBG("gapless: fs %g (by %d%s), %.1f dB over the rest, m %d d2 %d, %.0f pairs a second, %.0f %% received, %.0f dB clean\n", r.fs, r.div, r.run ? ", parts left out" : r.wide ? ", fast" : "",
+                r.fold, r.m, r.d2, r.out, 100 * r.share, r.clean);
             V.fold = r.fold;
             roll_to(1);
             post_as(r.fs, 0, r.m, r.d2, r.step, 0, r.div, &r);
-            V.of = (int)(r.out * GAP_MIN);
-            g_cont.on = 0; G.on = 1; G.js = -1; G.rd = G.last_w = G.gap = 0; G.cut = 0; G.gain = 0;
+            V.of = (int)(r.out * r.share * GAP_MIN); V.share = r.share;
+            g_cont.on = 0; G.on = 1; G.js = -1; G.rd = G.last_w = G.gap = G.run = 0; G.cut = 0; G.gain = 0;
             G.start_us = G.last_us = now_us(); G.look_us = 0;
             memset(G.gap_us, 0, sizeof G.gap_us);
-            G.look = S.mode == SDR_FM && !file_exists("/tmp/dsomod-sdr-anyway") ? 2 : 0;
+            G.look = S.mode == SDR_FM && !g_div && !file_exists("/tmp/dsomod-sdr-anyway") ? 2 : 0;
             V.gap = 1; V.gaps = 0;
             g_heard_us = now_us();
             V.phase = SP_READ; asked = 1;

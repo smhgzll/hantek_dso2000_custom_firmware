@@ -258,9 +258,11 @@ The [radio receiver](SDR.md) and the page's SDR tab.
 
 * `GET /api/sdr`: JSON. Closed: `{"open":0,"bands":[...]}`. Open: `f` (Hz), `band` and `seg` (places in `bands` and its `parts`, −1: none), `mode`, `bw`, `step`, `span`, the other settings, `phase` (`setup`, `view`, `scan`, `plan`, `read`),
   `at` and `of` (samples read of the piece), `piece` (pieces so far), `secs`, `rate`, `dbm`, `snr`, `lock`, `rds` (`pi`, `name`, `text`, `kind`, `clock` ...), `stations` as `[Hz, dB]`, and the spectrum `trace` in dBm between `t0` and `t1` Hz.
-  With Pieces on Gapless: `gapless` 1 while it streams, `joined` 1 when the last piece goes on where the one before it ended, `gaps` so far, `reader_cpu` in percent. Then a new piece comes every 0.45 to 1 s, and every one of them has to be fetched.
+  With Pieces on Gapless: `gapless` 1 while it streams, `joined` 1 when the last piece goes on where the one before it ended, `gaps` so far, `reader_cpu` in percent, `share` how much of the time is received, 0 to 1 (under 1: [parts are left out](SDR.md#fm-radio-with-parts-left-out)). Then a new piece comes every 0.45 to 1 s, and every one of them has to be fetched.
   A value that is not known is `null`. With `?listen=1` the scope's screen shows that a page is listening; ask every few seconds.
 * `GET /api/sdr/audio?n=N`: piece `N` as a WAV file (mono, 16 bits, 8 to 42 kHz). The last eight are kept; an older one answers with a newer one of the eight, a missing one with 404.
+  When parts were left out, straight lines stand in their places, and a chunk of its own behind the sound says which samples are real. Programs that play WAV files skip it. Little endian: `dsmd` (4 bytes), the length of what follows (32 bits),
+  version 1 (16 bits), the number of runs (16 bits), the de-emphasis' factor a of the file as a ÷ 32768 (32 bits, `y += a (x - y)`; 0: none), then for each run its first sample and how many (two of 16 bits). The page takes the de-emphasis out, fills the parts in, and puts it back.
 * `POST /api/sdr` with `name=NAME&value=VALUE`: what `dsomod sdr set` takes ([commands](SDR.md#files-and-commands)), `name=do` with `best`, `next`, `prev` or `scan`, or `name=open` with `1` or `0`.
 
 ```sh
