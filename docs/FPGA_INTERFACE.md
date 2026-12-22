@@ -702,7 +702,7 @@ Written by `dds_hw_apply` (`0x78464`) and `dds_hw_load_wave` (`0x77bbc`) on gene
 | W 0x51 bit 6 | set, then cleared 50 µs later, by the generator menu and `:DDS:BURSt:TRIGger` (`0xbc8e8`); a manual burst trigger (inferred) |
 | W 0x52, 48 bits | frequency word: frequency in Hz × 1 407 374 (`0xbc6d0`) |
 | W 0x4c, 48 bits | the modulation's frequency word, same scale (`0x75b7c`) |
-| W 0x4f | burst count − 1 (`0xbc8dc`) |
+| W 0x4f | burst count − 1 (`0xbc8dc`); 0xffff gives 65,536 periods (real scope) |
 | W 0x56 | 1 before a wave table is sent, 0 after it (`0xbc6ac`, `0xbc6b8`) |
 | W 0x57 | amplitude: (Vpp ÷ 2) ÷ 3.5 V × 2048 × a calibration factor; 0 for wave type 5 (`0x759b8`) |
 | W 0x58, 32 bits | offset: offset ÷ 3.5 V × 2048 × a calibration factor, plus a calibration term (`0x75914`) |
@@ -713,6 +713,36 @@ Written by `dds_hw_apply` (`0x78464`) and `dds_hw_load_wave` (`0x77bbc`) on gene
 1 407 374 is 2⁴⁸ ÷ 200 MHz rounded down: a 48-bit phase accumulator clocked at 200 MHz
 (inferred). The wave table points are 12-bit values (inferred: phoenix computes them in the
 range ±2047).
+
+#### The table while it plays
+
+Seen on a real DSO2D15 (2026-12-22/23), in the generator's crosstalk at an open CH2 and with the
+sound of the radio receiver ([SDR.md](SDR.md#sound-out-of-the-generator)):
+
+* The table may be written while the output runs, in quarters of 1024 points: each an `A9` frame
+  of its own, `A9`, a byte that is 1 for the first quarter and 0 for the three after it, then
+  2048 bytes, each point 12 bits in two's complement, low byte first. The four go one after the
+  other; other traffic, also reading the ring, may come between them. W 0x56 stays 1 meanwhile.
+* A burst by hand (W 0x51 bit 6) starts at the table's first point. A trigger while a burst runs
+  does nothing. No register that was looked at tells where in the table the output is.
+* phoenix carries out the `:DDS:` commands some time after it has answered them: the table first,
+  then the burst's mode, the output last. Who writes registers after it has to wait for that.
+* `A9` frames every 27 ms keep the FPGA from ever ending its
+  [small picture of a long record](#the-small-picture-of-a-long-record).
+
+#### The small picture of a long record
+
+With more samples in the screen window than fit, phoenix lets the FPGA make 4000 values of them:
+`A5` with the address, then W 0x7e starts it, R 0x0d bit 5 tells that it is done, `A3` reads the
+result (code: `0xb5b74`, `0xb5c54`). For 8M points that takes 55 to 65 ms (real scope).
+
+phoenix has no way out when the bit does not come: `0xb5c54` answers −5, the capture loop asks
+again without a pause, and neither a new capture nor a command that changes the time base, the
+depth or Run gets through. That happened on the real scope with the table being written every
+27 ms, in about one of seven changes of the radio receiver from its stream to long records: bit 5 stayed 0, also after the start was
+repeated, until the writing paused; then the same start was done after 65 ms. Which part of the
+frames stops it was not found out. dsomod leaves the picture out while the radio receiver has the
+screen, and starts it again when it is not done after half a second (`picture()` in `pdeep.c`).
 
 **Frequency limits** (code: `0x75140`, called by `dds_set_freq` and `dds_set_wave_type`;
 2026-12-12). phoenix keeps the frequency inside a range for each wave type. The ranges are the

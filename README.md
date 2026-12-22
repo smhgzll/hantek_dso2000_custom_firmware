@@ -235,9 +235,9 @@ You need one or two metres of wire, and for the sound the scope's [web page](#ne
 
 1. Put the bare end of the wire into the middle contact of the **CH1** socket. Hang it near a window.
 2. **Utility → Apps**, second page, **SDR**. The scope looks for stations and goes to the strongest one. After a few pieces of sound the station's name appears.
-3. Open the scope's web page, click **SDR**, then **Play**.
+3. Open the scope's web page, click **SDR**, then **Play**. On a DSO2D model you can also connect headphones or an amplifier to **GEN OUT**: page 2, **F2** (**Gen Sound**) until `0.2 Vpp` is marked ([how to connect them](docs/guides/sdr.md#without-a-pc-headphones-at-gen-out)).
 4. For another station press **Auto** (the strongest) or turn the **trigger level** knob (the next one). **F1** changes the band.
-5. For sound without a break: page 2, **F3** (**Pieces**) until **Gapless** is marked. The sound goes on after about two seconds, on FM radio after up to twelve.
+5. For sound without a break: page 3, **F1** (**Pieces**) until **Gapless** is marked. The sound goes on after about two seconds, on FM radio after up to twelve.
 
 There is no DAB+, and nothing above 250 MHz. A weak station has noise.
 **[The whole guide](docs/guides/sdr.md)** · [how it works, and why there are gaps](docs/SDR.md)

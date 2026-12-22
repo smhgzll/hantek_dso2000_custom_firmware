@@ -51,7 +51,7 @@ $(OUT)/version.stamp: FORCE | $(OUT)
 $(OUT)/%.o: %.c dsomod.h ui.h overlay.h font8x16.h theme.h dfonts.h $(OUT)/version.stamp | $(OUT)
 	$(CC) $(CFLAGS) -c $< -o $@
 $(OUT)/mcalc.o $(OUT)/mpart.o $(OUT)/meter.o $(OUT)/meter_sweep.o $(OUT)/meter_part.o $(OUT)/meter_ui.o: mcalc.h mpart.h meter.h meter_int.h mfonts.h spec_shm.h mui.h mouse.h ptr.h
-$(OUT)/sdr.o $(OUT)/fmh.o $(OUT)/rds.o $(OUT)/sdr_job.o $(OUT)/sdr_band.o $(OUT)/sdr_ui.o: sdr.h fmh.h ddch.h rds.h sdr_app.h mui.h mouse.h ptr.h spec_shm.h spec_dsp.h sfft.h ddc.h ddcw.h pairs16.h mcalc.h instr.h
+$(OUT)/sdr.o $(OUT)/fmh.o $(OUT)/rds.o $(OUT)/sdr_job.o $(OUT)/sdr_band.o $(OUT)/sdr_ui.o: gensnd.h sdr.h fmh.h ddch.h rds.h sdr_app.h mui.h mouse.h ptr.h spec_shm.h spec_dsp.h sfft.h ddc.h ddcw.h pairs16.h mcalc.h instr.h
 $(OUT)/cam.o $(OUT)/cam_job.o $(OUT)/cam_ui.o $(OUT)/mjpeg.o $(OUT)/main.o $(OUT)/views.o $(OUT)/web.o: cam.h cam_app.h mjpeg.h mui.h mouse.h ptr.h
 # the pictures' loops run per pixel
 $(OUT)/mjpeg.o: CFLAGS += -O2
@@ -115,8 +115,8 @@ $(OUT)/dsomod: $(OBJS) $(OUT)/libbearssl.a
 SHIM_SRCS := nograb.c phook.c pscpi.c menuext.c povl.c ptheme.c pwave.c ptext.c pdraw.c pui.c pnet.c
 SHIM_SRCS += pspec.c
 # the analyzer's records from the FPGA's memory
-SHIM_SRCS += pdeep.c pbulk.c proll.c
-$(OUT)/nograb.so: spec_shm.h ddc.h ddcw.h ddch.h fmh.h ../../kernel/ring/dsomod_ring.h pbulk.h
+SHIM_SRCS += pdeep.c pbulk.c proll.c pgen.c
+$(OUT)/nograb.so: gensnd.h spec_shm.h ddc.h ddcw.h ddch.h fmh.h ../../kernel/ring/dsomod_ring.h pbulk.h
 SHIM_SRCS += pla.c
 SHIM_SRCS += povlui.c
 SHIM_SRCS += ptrig.c

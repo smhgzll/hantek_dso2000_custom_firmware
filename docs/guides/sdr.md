@@ -31,6 +31,19 @@ Since 0.15.0. FM radio was tried on a real DSO2D15, the other modes in the emula
 
 You can also open the receiver from here, with **Open the SDR on the scope**.
 
+### Without a PC: headphones at GEN OUT
+
+Only on models with a signal generator (DSO2D10, DSO2D15). You need headphones or an amplifier, and a way from the BNC socket to their plug (a BNC to RCA adapter, or the BNC cable with two clips).
+
+1. Turn the volume of the headphones or the amplifier down. Take the generator's cable off your circuits.
+2. Connect the middle of the **GEN OUT** socket to the tip of the plug (for both ears: to the tip and the middle ring), and the outside of the socket to the long sleeve of the plug. A loudspeaker needs an amplifier in between.
+3. Press the page button under the menu until the top shows page 2, then **F2** (**Gen Sound**) until `0.2 Vpp` is marked for headphones, or `0.5 Vpp` for an amplifier. The list closes by itself.
+4. **GEN OUT** appears at the top right, and after about half a second the generator plays. Turn the volume up slowly.
+5. For sound without breaks go on with [Gapless](#5-sound-without-gaps); otherwise each piece plays once and it is quiet until the next.
+6. **Gen Sound** → `Off`, or closing the receiver, gives the generator its own settings back.
+
+`Gen Sound: this scope has no signal generator` stands there on the other models. `Gen Sound: the generator did not start …`: choose `Off`, then the voltage again; if it stays so, restart the scope. ([More](../SDR.md#sound-at-gen-out))
+
 ## 4. Go to another station
 
 | On the scope | On the web page | What happens |
@@ -48,7 +61,7 @@ Bands to try: **Medium Wave** after dark with as much wire as you have, **Shortw
 ## 5. Sound without gaps
 
 1. Press **F1** (**Band**) until, for example, **FM Radio** or **Medium Wave** is marked, then **Auto** for the strongest station.
-2. Press the page button under the menu once: the top shows page 2. Press **F3** (**Pieces**) until **Gapless** is marked, then leave the buttons alone: the list closes by itself.
+2. Press the page button under the menu twice: the top shows page 3. Press **F1** (**Pieces**) until **Gapless** is marked, then leave the buttons alone: the list closes by itself.
 3. The spectrum is drawn once more, and after about two seconds `gapless` stands above the sound at the bottom right. On FM radio it can take up to ten seconds longer: the receiver listens first, tries up to four rates and keeps the cleanest. There the place at the bottom right has no picture of the sound but says how it goes, for example `48 % received, the web page fills in the rest` and `no gaps so far`.
 4. On the web page click **Play**. (After an update of dsomod load the page again first, with **F5**.) The first sound comes after 1.5 seconds, then it goes on without a break. You can also choose **Pieces → Gapless** there.
 5. The upper spectrum stands still meanwhile; that is right. To go back, choose **Auto** in **Pieces**.
@@ -73,7 +86,7 @@ You need: 35 cm of copper wire 2 to 3 mm thick, 10 cm of thin wire, a trimmer ca
 4. Hang the small ring inside the large one, at its edge. Closer gives more signal but makes the filter less sharp.
 5. Connect the probe to **CH1**. Open **SDR**, band **FM Radio**, tune to the station and leave **Pieces** on **Auto** for now.
 6. Turn the trimmer slowly, with a plastic or wooden tool (metal and your hand detune it), until the **dBm** number at the top is highest.
-7. Page 2 → **F3** (**Pieces**) → **Gapless**. The scope measures the input again and starts if the station stands out. If not, the line at the bottom says how much it has, for example `now +2 dB, 4 needed`. Turn the trimmer a little further, move the small ring away, and choose **Gapless** once more. It also tries by itself about every 30 seconds.
+7. Page 3 → **F1** (**Pieces**) → **Gapless**. The scope measures the input again and starts if the station stands out. If not, the line at the bottom says how much it has, for example `now +2 dB, 4 needed`. Turn the trimmer a little further, move the small ring away, and choose **Gapless** once more. It also tries by itself about every 30 seconds.
 8. For another station turn the trimmer again.
 
 ([Why it is like that, and other ways](../SDR.md#fm-radio-without-gaps))
@@ -84,7 +97,7 @@ Plug a FAT32 stick into the front port and press **Save**: a red **REC** appears
 
 ## 7. Close it
 
-Press **Menu**, or **Close** on page 3. The scope has all its settings back.
+Press **Menu**, or **Close** on page 4. The scope has all its settings back.
 
 ## If something does not work
 
@@ -97,7 +110,7 @@ Press **Menu**, or **Close** on page 3. The scope has all its settings back.
 | `Waiting for the first piece of sound…` for more than half a minute | Press **Run/Stop** twice. If that does not help, close the receiver and open it again |
 | `In pieces: this station needs a tuned antenna for Gapless (now … dB, 4 needed)` | You are on FM radio, and other stations cover this one. It goes on in pieces. What helps: [FM radio without gaps](#fm-radio-without-gaps) |
 | `Gapless stopped: …` or `Gapless did not start: …` | The receiver goes on in pieces. Close other web pages of the scope and choose **Gapless** again; if it does not start, restart the scope |
-| The station is loud but noisy | **Pieces** (page 2) to `Clean`: shorter pieces, less of the other stations in them |
+| The station is loud but noisy | **Pieces** (page 3) to `Clean`: shorter pieces, less of the other stations in them |
 | No name on an FM station | The name needs a station about 13 dB over the noise (tried on a PC), the sound much less. Some small stations send none |
 | The voice on an amateur band is too high or too low | Turn the **horizontal position** knob until it sounds right. If it never does, change **Mode** from `LSB` to `USB` or back |
 | The web page plays nothing, but counts pieces | The volume of the page, the browser or the PC; click **Stop** and **Play** once more |

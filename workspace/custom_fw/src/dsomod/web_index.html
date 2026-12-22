@@ -5232,6 +5232,7 @@ function dBuild(j) {                                    /* the settings */
     sel("band", "Band", j.bands.map(x => [x.name, x.name]), b.name) + (b.parts.length ? sel("part", "Part", (j.seg < 0 ? [["", "—"]] : []).concat(b.parts.map(x => [x, x])), j.seg < 0 ? "" : b.parts[j.seg]) : "") +
     sel("mode", "Mode", DMODE, j.mode) + sel("bw", "Bandwidth", hz(DBW[j.mode]), near(DBW[j.mode], j.bw)) + sel("step", "Step", hz(DSTEP), near(DSTEP, j.step)) + sel("span", "Span", hz(DSPAN), near(DSPAN, j.span)) + "</div>" +
     '<div class="card2"><h4>Sound</h4>' + sel("listen", "Listen", [["on", "On"], ["off", "Off: only the spectrum"]], j.listen ? "on" : "off") +
+    sel("gen", "At GEN OUT too", [["off", "Off"], ["0.1 Vpp", "0.1 Vpp"], ["0.2 Vpp", "0.2 Vpp"], ["0.5 Vpp", "0.5 Vpp"], ["1 Vpp", "1 Vpp"], ["2 Vpp", "2 Vpp"]], ["off", "0.1 Vpp", "0.2 Vpp", "0.5 Vpp", "1 Vpp", "2 Vpp"][j.gen || 0]) +
     sel("pieces", "Pieces", [["auto", "Auto"], ["long", "Long, less clean"], ["clean", "Clean, shorter"], ["smooth", "Smooth: less clean, no RDS"], ["gapless", "Gapless"]], ["auto", "long", "clean", "smooth", "gapless"][j.sound]) +
     sel("squelch", "Squelch", [["off", "Off"], ["3 dB", "3 dB"], ["6 dB", "6 dB"], ["10 dB", "10 dB"], ["15 dB", "15 dB"]], j.squelch ? j.squelch + " dB" : "off") +
     (j.mode === "wfm" ? sel("deemph", "De-emphasis", [["50", "50 µs (Europe)"], ["75", "75 µs (America)"], ["off", "Off"]], ["off", "50", "75"][j.deemph]) : "") +
@@ -5269,7 +5270,7 @@ function dShow() {
   $("#dname").textContent = j.rds.name; $("#dkind").textContent = [j.rds.kind, j.rds.ta ? "traffic announcement" : "", j.rds.clock].filter(x => x).join(", ");
   $("#dtext").textContent = j.rds.text || (j.mode === "wfm" && j.rds.all ? "RDS: collecting the station's texts…" : "");
   $("#dlev").textContent = j.dbm === null ? "" : j.dbm.toFixed(0) + " dBm, " + (j.lock ? Math.max(0, j.snr).toFixed(0) + " dB over the noise" : "only noise");
-  const sig = [j.band, j.seg, j.mode, j.bw, j.step, j.span, j.listen, j.sound, j.squelch, j.deemph, j.rec, j.input].join();
+  const sig = [j.band, j.seg, j.mode, j.bw, j.step, j.span, j.listen, j.gen, j.sound, j.squelch, j.deemph, j.rec, j.input].join();
   if (sig !== D.sig && !$("#dset").contains(document.activeElement)) { D.sig = sig; dBuild(j); } else if (sig !== D.sig && document.activeElement.tagName === "SELECT") { document.activeElement.blur(); }
   const ss = j.stations.map(s => s[0]).join() + j.f;
   if (ss !== D.ss) {

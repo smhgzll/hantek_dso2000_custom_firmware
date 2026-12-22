@@ -33,6 +33,7 @@ typedef struct {
     int ch;                               /* the input: 0 CH1, 1 CH2 */
     int vdiv;                             /* 0 auto, else MC_VD's step + 1 */
     int listen;                           /* 0: the spectrum only */
+    int gen;                              /* the sound at GEN OUT too: 0 off, else how strong (sdr_job.c, GENV) */
 } sdr_set_t;
 
 #define SV_TR 643                         /* points of the spectrum */
@@ -77,6 +78,7 @@ typedef struct {
     sdr_st_t st[SV_ST];
     int nst;
     int web;                              /* a web page is listening */
+    int gen;                              /* the generator plays the sound: 1, -1 it cannot */
     int rec;                              /* pieces go to the USB stick */
     double rec_s;                         /* seconds in it */
     int over;                             /* the input is too strong */

@@ -1,7 +1,7 @@
 # SDR: a radio receiver in the scope
 
 **Utility → Apps → SDR** tunes to a radio station, shows its spectrum and turns it into sound: FM radio with its station name and texts (RDS), narrow FM, AM, upper and lower side band, and Morse code (CW).
-The sound plays on the scope's [web page](#hearing-it-the-web-page), because the scope has no loudspeaker, or goes to the USB stick as a WAV file.
+The sound plays on the scope's [web page](#hearing-it-the-web-page), because the scope has no loudspeaker, comes out of the signal generator's socket ([Sound at GEN OUT](#sound-at-gen-out), DSO2D models), or goes to the USB stick as a WAV file.
 
 **The sound comes in pieces.** The scope takes up to 0.8 s of the signal, reads it out of the FPGA's memory, which takes several times as long, and makes the sound. So this is for finding out what is
 there, who is on it and what is being said at the moment; it is not for listening to a song. [Why](#why-there-are-gaps).
@@ -72,7 +72,7 @@ Push **Auto** at any time to go to the strongest station again, and turn the **t
 
 1. [Open the receiver](#the-first-station-step-by-step) and choose the band with **F1**, for example **FM Radio** or **Medium Wave**.
 2. Press **Auto** for the strongest station, or tune with **V0**.
-3. Go to page 2 of the menu with the key under it and press **F3** (Pieces) until **Gapless** is marked. The list closes by itself after a few seconds.
+3. Go to page 3 of the menu with the key under it and press **F1** (Pieces) until **Gapless** is marked. The list closes by itself after a few seconds.
 4. The scope looks at the spectrum once more and switches to roll mode by itself. After about two seconds **gapless** stands over the picture of the sound at the bottom right.
 5. On the web page click **Play**. The sound starts 1.5 seconds late, on purpose: that time covers a piece that comes late over WiFi. From then on it goes on without a break.
    The page has the same setting: **Pieces → Gapless**.
@@ -120,7 +120,7 @@ The loop, step by step:
 4. Hang the small ring inside the large one, at its edge. Closer gives more signal but makes the filter less sharp.
 5. Connect the probe to **CH1**. Open **SDR**, band **FM Radio**, tune to the station and leave **Pieces** on **Auto** for now.
 6. Turn the trimmer slowly, with a plastic or wooden tool (metal and your hand detune it), until the **dBm** number at the top is highest.
-7. Page 2 → **F3** (**Pieces**) → **Gapless**. The scope measures the input again and starts if the station stands out. If not, the line at the bottom says how much it has, for example `now +2 dB, 4 needed`. Turn the trimmer a little further, move the small ring away, and choose **Gapless** once more. It also tries by itself about every 30 seconds.
+7. Page 3 → **F1** (**Pieces**) → **Gapless**. The scope measures the input again and starts if the station stands out. If not, the line at the bottom says how much it has, for example `now +2 dB, 4 needed`. Turn the trimmer a little further, move the small ring away, and choose **Gapless** once more. It also tries by itself about every 30 seconds.
 8. For another station turn the trimmer again.
 
 Meanwhile there is no station name (RDS), the sound goes up to 13 kHz and is mono.
@@ -134,7 +134,7 @@ Meanwhile there is no station name (RDS), the sound goes up to 13 kHz and is mon
 * **Sound:** the loudness over the piece. It is grey when the squelch is shut.
 * **The bar** shows how far the next piece has been read, and the line under it says what to do.
 
-The pills at the top: **CH1** or **CH2** is the input, **WEB** means that a web page is playing the sound, **REC** how much has been saved, and the last one what it is doing (INPUT, SCAN, SPECTRUM, LISTENING, QUIET).
+The pills at the top: **CH1** or **CH2** is the input, **WEB** means that a web page is playing the sound, **GEN OUT** that it comes out of the generator, **REC** how much has been saved, and the last one what it is doing (INPUT, SCAN, SPECTRUM, LISTENING, QUIET).
 
 ## Keys and knobs
 
@@ -167,6 +167,7 @@ With a [USB mouse](USB_INPUT.md#mouse): click a station's triangle or any place 
 | **Bandwidth** | how wide the channel is. Narrower: less noise and fewer neighbours, but a duller sound |
 | **Step** | of the V0 knob |
 | **Listen** | Off: only the spectrum, live |
+| **Gen Sound** | the sound at the generator's socket too, 0.1 to 2 Vpp, or Off ([step by step](#sound-at-gen-out)). DSO2D models |
 | **Strongest** | goes to the strongest station; looks for the stations first when the list is empty |
 | **Pieces** | **Auto**; **Long**: longer pieces that may have more noise; **Clean**: shorter ones with as little as possible from other stations; **Smooth**: the largest share of the time heard, at a lower rate, so much less clean, and without RDS ([why](#which-rate)); **Gapless**: no gaps; WFM where the station stands out, else it stays in pieces ([step by step](#gapless-step-by-step)) |
 | **Squelch** | no sound as long as the station is weaker than this above the noise. For radio traffic with breaks: 6 or 10 dB |
@@ -199,6 +200,34 @@ settings at the right are those of the scope's menu.
 | Nothing is heard, but pieces are counted | The volume of the page, the browser tab or the PC; a browser may also mute a page until you click something |
 | `Squelch: too weak to open` | The station is weaker than Squelch asks. Choose Off |
 
+### Sound at GEN OUT
+
+The scope has no loudspeaker, but the models with a signal generator (DSO2D10, DSO2D15) have an output that can play: **Gen Sound** sends the sound to the **GEN OUT** socket, in mono, with or without a web page.
+
+You need: headphones or an amplifier (active PC speakers, a stereo's AUX input), and a way from the BNC socket to its plug, for example a BNC to RCA adapter, or the BNC cable with two clips.
+
+1. Turn the volume of the headphones or the amplifier **down**.
+2. Connect the BNC's middle contact to the plug's tip (for both ears: to its tip and its middle ring), and the BNC's outside to the plug's long sleeve. Do not connect a loudspeaker without an amplifier: the output is too weak for it.
+3. Open the receiver and tune to a station that you can hear on the web page or see in the list.
+4. Go to page 2 of the menu with the key under it and press **F2** (Gen Sound). The list opens; press F2 again until the voltage is marked: **0.2 Vpp** for headphones, **0.5** or **1 Vpp** for an amplifier. It closes by itself.
+5. **GEN OUT** appears at the top right of the screen, and the line at the bottom says `The sound is at GEN OUT, up to 0.5 Vpp: headphones or an amplifier`. The generator comes on about half a second later.
+6. Turn the volume up slowly.
+7. For sound without breaks choose **Pieces → Gapless** (page 3, F1). In pieces it plays each piece once and is silent until the next.
+
+To end it choose **Off**. The generator then has its earlier wave, frequency, voltage, offset and burst settings back, and it is on again if it was on. The same happens when the receiver is closed, and also if its program dies.
+
+* While Gen Sound is on, the generator belongs to the receiver: what you set in the Wave Gen menu is overwritten.
+* The voltage is the largest the sound can reach, from peak to peak, with nothing connected. Headphones make it less.
+* The sound comes 1.1 seconds late in Gapless, so that a piece that takes longer leaves no hole.
+* The option stays on for the next time, as the other settings do.
+
+| Message | What it means |
+|---|---|
+| `Gen Sound: this scope has no signal generator` | phoenix did not answer the generator's commands: a model without a D in its name |
+| `Gen Sound: the generator did not start (dsomod report tells why)` | dsomod's part in the scope's program could not take it over. Choose Off, then the voltage again. If it stays so, restart the scope |
+
+[How the generator plays sound](#sound-out-of-the-generator)
+
 ## Messages on the scope
 
 | Message | What to do |
@@ -210,7 +239,7 @@ settings at the right are those of the scope's menu.
 | `The input is too strong: choose a larger Range or a shorter antenna` | With Range on Auto it is set by itself after a moment. It stays when a fixed Range is too small |
 | `Squelch: too weak to open` | Squelch: Off, or wait for someone to talk |
 | `Listen is off: press Run/Stop to hear this station` | Press Run/Stop |
-| `To hear it: open the scope's web page, SDR, and press Play` | [Hearing it](#hearing-it-the-web-page) |
+| `To hear it: the scope's web page, SDR, Play. Or Gen Sound: at GEN OUT` | [Hearing it](#hearing-it-the-web-page), [Sound at GEN OUT](#sound-at-gen-out) |
 | `Save Sound: no USB stick` | Put a FAT32 stick into the front port |
 | `Save Sound is off: the USB stick did not take it` | The stick is full or write-protected |
 | `Save Sound is off: the USB stick was pulled out` | What was saved up to then is on it. Plug it in again and turn Save Sound on: the next pieces go to a new file |
@@ -354,6 +383,14 @@ On a PC with made-up stations every block is right at 15 dB over the noise, two 
 
 Decoded are the name, the radio text, the kind of programme, the traffic signs and the station's clock. Not decoded: the list of other frequencies, and TMC.
 
+### Sound out of the generator
+
+The generator repeats a table of 4096 points, at most as fast as it is told to: with 9.5 repetitions a second it is a converter for 39,000 samples a second. The table can be written while it is being played ([seen on a real scope](FPGA_INTERFACE.md#the-table-while-it-plays)), so `pgen.c` in phoenix writes the quarter that was played last, over and over. A quarter lasts 26 to 35 ms and there are 60 to 80 ms to replace it.
+
+Nothing tells where in the table the generator is. So the start has to be exact: a burst "by hand" begins at the table's first point, and from then on the place is counted by the FPGA's own clock, which the stream from the ring shows as well. A burst has at most 65,536 repetitions, about two hours; before that, in a pause of the sound, a new one is started. Where no stream tells the clock (in pieces), that happens after a minute and a half.
+
+Writing takes 0.33 ms for a quarter, about 1 % of the wire. It has one side effect: the FPGA cannot make its [small picture of a long record](FPGA_INTERFACE.md#the-small-picture-of-a-long-record) meanwhile, and phoenix waits for that for ever. Behind the receiver's screen nobody sees the picture, so it is left out there.
+
 ### Files and commands
 
 | File | What it is |
@@ -367,10 +404,10 @@ dsomod sdr on                       open it (off: close it)
 dsomod sdr status                   everything it knows, as JSON
 dsomod sdr do best                  the strongest station; next, prev, scan
 dsomod sdr set freq 102.6M          also: band fm (air, lw, mw, sw, ham, ...), part 49m, mode am, bw 10k, step 9k, span 5M,
-                                    listen off, pieces gapless, squelch 6, input ch2, range auto, deemph 75, save on
+                                    listen off, gen 0.5, pieces gapless, squelch 6, input ch2, range auto, deemph 75, save on
 ```
 
-The job is a process of its own; phoenix goes on underneath. Before it changes anything it writes the scope's settings to `/tmp/dsomod-sdr.saved`, and a second process puts them back if the job dies.
+The job is a process of its own; phoenix goes on underneath. Before it changes anything it writes the scope's settings to `/tmp/dsomod-sdr.saved`, and a second process puts them back if the job dies. The generator's settings are in `/tmp/dsomod-sdr.gen` while Gen Sound is on.
 
 ## How it was tested
 
@@ -398,4 +435,6 @@ The job is a process of its own; phoenix goes on underneath. Before it changes a
   The reader takes 53 to 55 % of the processor, the demodulator 19 to 21 %, and with a web page listening 1 to 8 % are left idle.
 * **FM radio with short holes** (2026-12-22). On a PC: a tone is 43 to 52 dB above the rest at 8 to 25 MSa/s; with noise, with runs that were cut short, and with runs that were lost it goes on in step (`make test-sdr`).
   On a real DSO2D15 with a plain wire at 25 MSa/s: no run lost in 20 s but for one moment, both with 9,800 and with 19,500 runs a second. The processor is as busy as with parts left out (82 to 84 %): the reader takes less and the decoder more. The reader's first version lost 1 to 14 % of the runs, because it sometimes finished its arithmetic before it started the next list; now a list never waits for that.
+* **Sound at GEN OUT** (2026-12-23). On a PC (`gen_host`, part of `make test-sdr`) a model of the generator plays what the thread writes: 15 minutes with clocks 80 ppm apart, 5 minutes with hold-ups of 45 ms, and 40 separate pieces came out sample for sample, whole and in order.
+  On a real DSO2D15 it played FM radio in Gapless for minutes with no quarter too late and no gap in the stream, and in pieces through 30 changes between the two. Switching it off and killing the receiver's program both brought the generator's ten settings back. That was judged by the program's own numbers: nobody has reported yet how it sounds.
 * **Not tried yet:** a loop antenna, a better antenna, speech on the air band, amateur stations, Save Sound on a real scope.

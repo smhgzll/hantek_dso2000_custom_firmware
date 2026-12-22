@@ -88,6 +88,34 @@ static int64_t clk(int c)
 }
 static void nap(long us) { struct timespec t = { us / 1000000, (us % 1000000) * 1000 }; syscall(SYS_nanosleep, &t, 0); }
 static uint32_t writer(void) { uint16_t v = 0; ((int (*)(int, uint16_t *))READ16)(0x0e, &v); return ((uint32_t)v << 3) % RING; }
+
+/* the FPGA's clock against the processor's, for the generator (pgen.c): how much the writer has written since the stream
+ * began, from its place in the ring and the time that went by. t: when it was there */
+static struct { volatile uint32_t seq; uint32_t ep; int64_t t; uint64_t n; double fs; } g_ck;
+static void clock_new(double fs) { g_ck.seq++; __sync_synchronize(); g_ck.t = 0; g_ck.fs = fs; if (!++g_ck.ep) g_ck.ep = 1; __sync_synchronize(); g_ck.seq++; }
+static void clock_at(uint32_t wp, int64_t t)
+{
+    uint64_t n = wp;
+    if (g_ck.t) {
+        uint64_t about = g_ck.n + (uint64_t)((double)(t - g_ck.t) * 1e-6 * g_ck.fs);
+        int32_t off = (int32_t)((wp + RING - (uint32_t)(about % RING)) % RING);
+        n = about + (uint64_t)(int64_t)(off > (int32_t)RING / 2 ? off - (int32_t)RING : off);
+    }
+    g_ck.seq++; __sync_synchronize();
+    g_ck.n = n; g_ck.t = t;
+    __sync_synchronize(); g_ck.seq++;
+}
+/* the stream's number and the seconds it has run at *t; 0: there is none, or it is being written just now */
+HIDDEN uint32_t proll_clock(double *sec, int64_t *t);
+uint32_t proll_clock(double *sec, int64_t *t)
+{
+    uint32_t q = g_ck.seq, ep = g_ck.ep;
+    __sync_synchronize();
+    *t = g_ck.t; *sec = g_ck.fs > 0 ? (double)g_ck.n / g_ck.fs : 0;
+    __sync_synchronize();
+    return (q & 1) || g_ck.seq != q || !*t || !g_ck.fs ? 0 : ep;
+}
+
 static int in_roll(void)
 {
     return (((const volatile uint16_t *)(uintptr_t)REGS)[0x2c] >> 1 & 3) == 1 && *(const volatile uint8_t *)(uintptr_t)RUNNING;
@@ -239,6 +267,7 @@ static int slow_loop(spec_shm_t *s, uint32_t id, double fs)
     int first = 1, nb = 0;
     while (wanted(s, id)) {
         uint32_t wp = writer(), lag = (wp + RING - rd) % RING;
+        clock_at(wp, clk(CLOCK_MONOTONIC));
         if (lag > g_sec.fill) g_sec.fill = lag;
         if (lag > RING - 2 * PIECE) { rd = lost(s, wp); continue; }
         if (lag < BATCH) {
@@ -291,7 +320,7 @@ static int wide_loop(spec_shm_t *s, uint32_t id, double fs, uint32_t piece)
             got = fly; fly = 0;
             t = clk(CLOCK_MONOTONIC);
         }
-        if (t - asked > 6000) { pbulk_clear(); seen = writer(); asked = t = clk(CLOCK_MONOTONIC); }
+        if (t - asked > 6000) { pbulk_clear(); seen = writer(); asked = t = clk(CLOCK_MONOTONIC); clock_at(seen, t); }
         uint32_t wp = seen + ((uint32_t)(t - asked) * a_ms >> 10), lag = (wp + RING - rd) % RING;
         if (lag > g_sec.fill) g_sec.fill = lag;
         if (lag > RING - PIECE) {
@@ -346,6 +375,7 @@ static int skip_loop(spec_shm_t *s, uint32_t id, double fs, uint32_t piece, uint
             pbulk_clear();
             uint32_t wp = writer();
             t = clk(CLOCK_MONOTONIC);
+            clock_at(wp, t);
             uint64_t about = wabs + ((uint64_t)(t - asked) * a_ms >> 10);
             int32_t off = (int32_t)((wp + RING - (uint32_t)((about + base) % RING)) % RING);
             wabs = about + (uint64_t)(int64_t)(off > (int32_t)RING / 2 ? off - (int32_t)RING : off);
@@ -433,6 +463,7 @@ static int hole_loop(spec_shm_t *s, uint32_t id, double fs, uint32_t size, const
                 pbulk_clear();
                 uint32_t wp = writer();
                 t = clk(CLOCK_MONOTONIC);
+                clock_at(wp, t);
                 uint64_t about = wabs + ((uint64_t)(t - asked) * a_ms >> 10);
                 int32_t off = (int32_t)((wp + RING - (uint32_t)(about % RING)) % RING);
                 wabs = about + (uint64_t)(int64_t)(off > (int32_t)RING / 2 ? off - (int32_t)RING : off);
@@ -577,8 +608,10 @@ static void stream(spec_shm_t *s)
     g_streams = wide ? 2 : 1;
     if (!wide) pbulk_begin();
     second_start();
+    clock_new(fs);
     int r = holes ? hole_loop(s, q.seq, fs, (uint32_t)pbulk_ring_open(), &q) : q.run ? skip_loop(s, q.seq, fs, piece, (uint32_t)q.run, (uint32_t)q.unit) : wide ? wide_loop(s, q.seq, fs, piece) : slow_loop(s, q.seq, fs);
     pbulk_end();
+    clock_new(0);
     g_streams = 0;
     g_raw = 0;
     prio(0);

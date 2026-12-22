@@ -59,6 +59,10 @@ void pspec_drop(void) HIDDEN;
 #define SITE_BL   0xebfffe39u
 #define BUILD     0x5d03cu              /* void *acq_build_display_frame(void) */
 #define VENEER    0xe000u               /* a page under phoenix for the jump, as pla.c's */
+#define PICT_SITE 0xb5cf0u              /* acq_read_compressed: bl compress_step */
+#define PICT      0xb5b74u              /* int (int ch, void *, void *): 0 = the FPGA still works, 1 = done now, 2 = was done */
+#define PICT_STATE 0x9bf714u            /* u8[4]: 0 = to be started, 1 = started, 2 = done */
+#define PICT_VENEER 0xd000u
 #define BULK      0xbf238u              /* int fpga_bulk_read(0, address, buffer, bytes, kind, 0): data at buffer + 16 */
 #define READ16    0xbf3f0u              /* int (int reg, uint16_t *) */
 #define READ32    0xbf43cu              /* int (int reg, uint32_t *) */
@@ -80,6 +84,8 @@ void pspec_drop(void) HIDDEN;
 #define I32(a) (*(const volatile int32_t *)(uintptr_t)(a))
 
 static int g_on;
+static int g_pict;                      /* phoenix's wait for the FPGA's small picture goes through picture() */
+HIDDEN int pdeep_pict(void); int pdeep_pict(void) { return g_pict; }
 HIDDEN int pdeep_on(void); int pdeep_on(void) { return g_on; }   /* phoenix known: its functions may be called */
 /* the captures started last: what with */
 static struct arm { uint32_t no; int ok, deep, nch, chans, depth; double fs; int64_t tb, vdiv[2], us; } g_arm[2];
@@ -134,6 +140,23 @@ int pdeep_rearm(uint32_t div)
     if (!bad) bad = wreg(g_fd, &g_like, 0x7f, g_armw);
     pthread_mutex_unlock(lock);
     return bad ? -1 : 0;
+}
+
+/* n bytes to the FPGA in one transfer, by the kernel. 0 = sent */
+HIDDEN int pdeep_send(const uint8_t *b, unsigned n);
+int pdeep_send(const uint8_t *b, unsigned n)
+{
+    if (!g_on || g_fd < 0) return -1;
+    int (*cs)(int, int) = (int (*)(int, int))GPIO_OUT;
+    pthread_mutex_t *lock = (pthread_mutex_t *)(uintptr_t)SPI_LOCK;
+    struct spi_ioc_transfer t = g_like;
+    t.tx_buf = (uintptr_t)b; t.rx_buf = 0; t.len = n;
+    pthread_mutex_lock(lock);
+    cs(PIN_CS, 1); cs(PIN_CS, 0);
+    long r = syscall(SYS_ioctl, g_fd, SPI_IOC_MESSAGE(1), &t);
+    cs(PIN_CS, 1);
+    pthread_mutex_unlock(lock);
+    return r < 0 ? -1 : 0;
 }
 
 /* from nograb.c's ioctl, before a transfer (phoenix's SPI lock held, the chip
@@ -357,6 +380,27 @@ static void *build(void)
     return ((void *(*)(void))BUILD)();
 }
 
+/* A record too long for the screen is made small by the FPGA itself: phoenix starts that and waits for R 0x0d bit 5, for 8M
+ * points 65 ms - and for ever when it never comes: it does not start it again, takes no more records and no more commands.
+ * The generator's table (A9) going to the FPGA in between ends it so, and pgen.c sends a quarter of one every 27 ms.
+ *
+ * While the receiver has the screen nobody sees that picture, so it is left out: that is also 65 ms more for the records.
+ * And whatever else ended one: after half a second it is started again */
+HIDDEN int pgen_busy(void);                                            /* pgen.c */
+static int picture(int ch, void *a, void *b) __attribute__((used, noinline));
+static int picture(int ch, void *a, void *b)
+{
+    static int64_t since[4];
+    volatile uint8_t *st = (volatile uint8_t *)(uintptr_t)PICT_STATE + (ch & 3);
+    spec_shm_t *s = pspec_hold();
+    int out = (s && s->full == 2) || pgen_busy();
+    pspec_drop();
+    if (out && *st < 2) { *st = 2; return 1; }
+    if (*st == 1 && now_us() - since[ch & 3] > 500000) *st = 0;
+    if (!*st) since[ch & 3] = now_us();
+    return ((int (*)(int, void *, void *))PICT)(ch, a, b);
+}
+
 static uint32_t fnv1a(uint32_t at, uint32_t n)
 {
     const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)at;
@@ -386,4 +430,7 @@ void pdeep_start(void)
     }
     g_on = 1;
     phook_report("deep", "on", "whole records from the FPGA for the spectrum");
+    if (fnv1a(PICT, 212) != 0x19e12266 || fnv1a(PICT_SITE - 16, 44) != 0x26c44359 || pla_call_hook(PICT_SITE, PICT_VENEER, (void *)picture))
+        phook_report("picture", "stock", "the FPGA's small picture of a long record: phoenix waits for it as ever");
+    else { g_pict = 1; phook_report("picture", "on", "the FPGA's small picture of a long record: not made while the receiver has the screen, started again when it does not end"); }
 }

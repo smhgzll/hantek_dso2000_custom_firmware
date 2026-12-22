@@ -53,6 +53,7 @@ static void topbar(const sdr_set_t *s, const sdr_view_t *v)
     static const char *const PH[] = { "INPUT", "SPECTRUM", "SCAN", "LISTENING", "LISTENING" };
     x -= pill(x, 9, v->phase == SP_READ && v->quiet ? "QUIET" : PH[v->phase], K(v->phase >= SP_READ ? TC_RUN : TC_TEXT_DIM), 1) + 6;
     if (v->web) x -= pill(x, 9, "WEB", K(TC_ACCENT), 1) + 6;
+    if (v->gen > 0) x -= pill(x, 9, "GEN OUT", K(TC_ACCENT), 1) + 6;
     if (v->rec) { char b[24]; snprintf(b, sizeof b, "REC %.1f s", v->rec_s); x -= pill(x, 9, b, K(TC_STOP), 1) + 6; }
     pill(x, 9, s->ch ? "CH2" : "CH1", K(s->ch ? TC_CH2 : TC_CH1), 1);
 }

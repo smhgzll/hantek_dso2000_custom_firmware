@@ -23,5 +23,6 @@ int pbulk_rstart(const uint32_t *at, int n, unsigned bytes, int half) __attribut
 const uint8_t *pbulk_rend(int *waits) __attribute__((visibility("hidden")));
 void pbulk_clear(void) __attribute__((visibility("hidden")));
 extern int64_t pbulk_waited __attribute__((visibility("hidden")));
+int pbulk_table(const uint8_t *b, unsigned n) __attribute__((visibility("hidden")));
 int pbulk_ioctl(int fd, const void *xfer) __attribute__((visibility("hidden")));
 #endif

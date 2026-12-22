@@ -858,6 +858,35 @@ static int reg_try(int fd)
     return bad ? -1 : 0;
 }
 
+/* n bytes to the FPGA in one transfer, the generator's table (pgen.c), at the kernel's clock and filled up by hand: 2050 in
+ * 0.33 ms. 0 = sent, 1 = this way is not open, -1 = it did not get all of them */
+HIDDEN int pbulk_table(const uint8_t *b, unsigned n)
+{
+    volatile uint32_t *r = g_r;
+    int (*cs)(int, int) = (int (*)(int, int))GPIO_OUT;
+    if (g_reg != 1 || !r) return 1;
+    port_take();
+    if ((r[GCR] & 3) != 3 || !(r[CCR] & CCR_DRS)) { pthread_mutex_unlock((pthread_mutex_t *)(uintptr_t)SPI_LOCK); return 1; }
+    uint32_t was = r[TCR] & ~TCR_XCH, tcr = (was & ~TCR_SS) | TCR_DHB;
+    unsigned k = 0;
+    cs(PIN_CS, 1); cs(PIN_CS, 0);
+    r[IER] = 0;
+    r[ISR] = ~0u;
+    r[FCR] = r[FCR] | FCR_RESET;
+    r[TCR] = tcr;
+    r[MBC] = n; r[MTC] = n; r[BCC] = n;
+    while (k < n && k < FIFO) *(volatile uint8_t *)&r[TXD] = b[k++];
+    r[TCR] = tcr | TCR_XCH;
+    for (unsigned i = 0; (r[TCR] & TCR_XCH) && i < 400000; i++) for (unsigned f = r[FSR] >> 16 & 0x7f; f < FIFO && k < n; f++) *(volatile uint8_t *)&r[TXD] = b[k++];
+    int bad = k < n || (r[TCR] & TCR_XCH);
+    r[TCR] = was;
+    cs(PIN_CS, 1);
+    r[FCR] = r[FCR] | FCR_RESET;
+    r[ISR] = ~0u;
+    pthread_mutex_unlock((pthread_mutex_t *)(uintptr_t)SPI_LOCK);
+    return bad ? -1 : 0;
+}
+
 /* from nograb.c's ioctl(): 1 = this read or write of a register was done here */
 HIDDEN int pbulk_short(int fd, const void *xfer)
 {

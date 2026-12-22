@@ -578,6 +578,7 @@ void pmeas_tick(void) HIDDEN;
 void pgpio_start(void) HIDDEN;
 void pdeep_start(void) HIDDEN;
 void proll_start(void) HIDDEN;
+void pgen_start(void) HIDDEN;
 void pcol_start(void) HIDDEN;
 #include "pcover.h"
 #include "pcopy.h"
@@ -595,6 +596,7 @@ int anolis_wave_plot_backgroud(void *plot)
     if (g_phoenix) pgpio_start();              /* the FPGA's and the USB pin, the short way (pgpio.c), once */
     if (g_phoenix) pdeep_start();              /* whole records for the spectrum (pdeep.c), once */
     if (g_phoenix) proll_start();              /* the receiver's stream without gaps (proll.c), once */
+    if (g_phoenix) pgen_start();               /* its sound out of the generator (pgen.c), once */
     if (g_phoenix) pcol_start();               /* the traces' pixels in integers (pcol.c), once */
     if (g_phoenix) pcover_start();             /* no work for covered pictures (pcover.c), once */
     if (g_phoenix) pcopy_start();              /* only what changed is copied (pcopy.c), once */

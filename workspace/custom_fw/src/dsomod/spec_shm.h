@@ -29,7 +29,7 @@
 
 #define SPEC_SHM        "/tmp/dsomod-spec.shm"
 #define SPEC_MAGIC      0x43455053u      /* "SPEC" */
-#define SPEC_VERSION    12
+#define SPEC_VERSION    13
 #define SPEC_FRAMES     4                /* the ring */
 #define SPEC_MAXPTS     16384            /* samples a channel a frame */
 #define SPEC_IMG_W      800
@@ -170,4 +170,15 @@ typedef struct {
     int16_t mix[2 * 4096];               /* the job: ddc.h's mixer table */
     int32_t wtab[640];                   /* the job: ddcw.h's, for dreq.wide */
     int16_t liq[2][2 * SPEC_LONG];       /* long records, beside deep[0] and deep[1] (memory only once they are used) */
+    /* the receiver's sound for the generator (pgen.c, gensnd.h) */
+    volatile uint32_t gs_on;             /* the job: phoenix's generator waits as a burst by hand, play; another number each time. 0: no */
+    volatile uint32_t gs_done;           /* pgen.c: the one it ended */
+    volatile int32_t gs_state;           /* pgen.c: 1 plays, 0 not, -1 it could not (the reason in the hooks' report) */
+    volatile uint32_t gs_w;              /* the job: samples written so far; the next goes to gs_pcm[gs_w % its size] */
+    volatile uint32_t gs_flush;          /* the job: all before this one is not wanted any more */
+    volatile uint32_t gs_pre;            /* the job: so many are kept back before it begins (Gapless) */
+    volatile uint32_t gs_nseg;           /* the job: rates so far; from sample gs_at[i % 8] on gs_rate[i % 8] mHz */
+    volatile uint32_t gs_at[8], gs_rate[8];
+    volatile uint32_t gs_rd, gs_under, gs_late;      /* pgen.c: samples taken; how often it ran dry; quarters written too late */
+    int16_t gs_pcm[1 << 17];
 } spec_shm_t;

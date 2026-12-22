@@ -25,6 +25,7 @@
  * over SCPI, are read first and put back at the end; a second process does
  * that if the job dies.
  */
+#include "gensnd.h"
 #include "sdr_app.h"
 #include "instr.h"
 #include "mcalc.h"
@@ -65,6 +66,7 @@ static const double BWS[SDR_MODES][5] = {
     [SDR_USB] = { 1.8e3, 2.4e3, 2.8e3, 3.5e3, 5e3 }, [SDR_LSB] = { 1.8e3, 2.4e3, 2.8e3, 3.5e3, 5e3 }, [SDR_CW] = { 100, 200, 500, 1e3, 2e3 } };
 static const int SQ[5] = { 0, 3, 6, 10, 15 };
 static const char *const HOW[SDR_HOWS] = { "Auto", "Long", "Clean", "Smooth", "Gapless" };
+static const char *const GENV[6] = { "Off", "0.1 Vpp", "0.2 Vpp", "0.5 Vpp", "1 Vpp", "2 Vpp" };
 static const char *const DEEMPH[3] = { "Off", "50 \xc2\xb5s", "75 \xc2\xb5s" };
 
 static sdr_set_t S, S_was;
@@ -140,6 +142,8 @@ static void set_load(void)
     S.vdiv = (int)conf_int(&c, "RANGE", 0);
     if (S.vdiv < 0 || S.vdiv > MC_NS) S.vdiv = 0;
     S.listen = conf_int(&c, "LISTEN", 1) != 0;
+    S.gen = (int)conf_int(&c, "GEN_SOUND", 0);
+    if (S.gen < 0 || S.gen > 5) S.gen = 0;
     S_was = S;
     if (fresh) S_was.band = -1;
 }
@@ -161,6 +165,7 @@ static void set_save(void)
     conf_set_int(&c, "INPUT", S.ch + 1);
     conf_set_int(&c, "RANGE", S.vdiv);
     conf_set_int(&c, "LISTEN", S.listen);
+    conf_set_int(&c, "GEN_SOUND", S.gen);
     conf_save(&c, SDR_CONF, "# dsomod sdr: the receiver's settings (docs/SDR.md)\n");
 }
 
@@ -203,6 +208,97 @@ static int setf(const char *fmt, ...)
     if (g_shm) g_shm->alive_us = now_us();
     g_dead = rc ? g_dead + 1 : 0;
     return rc;
+}
+
+/* ------------------------------------------- the sound at GEN OUT (pgen.c)
+ * phoenix sets its generator to a burst that waits for its start; from then on nograb.so plays the sound with it. What was
+ * set before is asked for when it is first used, kept in a file until it is back, and the last line switches the output
+ * on again if it was on. (Not with the other settings: a scope without a generator does not know them) */
+#define GEN_SAVED "/tmp/dsomod-sdr.gen"
+static const char *const GENS[] = { ":DDS:WAVE:MODE", ":DDS:TYPE", ":DDS:FREQ", ":DDS:AMP", ":DDS:OFFSet", ":DDS:BURSt:TYPE", ":DDS:BURSt:CNT", ":DDS:BURSt:SRC", ":DDS:BURSt:SWITch", ":DDS:SWITch" };
+#define NGENS ((int)(sizeof GENS / sizeof *GENS))
+static struct { int on, level, bad; uint32_t id; int64_t at; } g_gen;      /* on: it was set up, with this level; bad: it could not */
+
+static int gen_save(void)
+{
+    char v[NGENS][40], q[48];
+    if (file_exists(GEN_SAVED)) return 0;                    /* (left behind by a job that died: those are the ones) */
+    for (int i = 0; i < NGENS; i++) {
+        snprintf(q, sizeof q, "%s?", GENS[i]);
+        if ((ins_ask(q, v[i], sizeof v[i]) && ins_ask(q, v[i], sizeof v[i])) || !v[i][0]) return -1;
+        g_shm->alive_us = now_us();
+    }
+    FILE *f = fopen(GEN_SAVED ".new", "w");
+    if (!f) return -1;
+    for (int i = 0; i < NGENS; i++) fprintf(f, "%s %s\n", GENS[i], v[i]);
+    if (fclose(f) || rename(GEN_SAVED ".new", GEN_SAVED)) return -1;
+    return 0;
+}
+
+static void gen_back(void)
+{
+    char l[96];
+    FILE *f = fopen(GEN_SAVED, "r");
+    if (!f) return;
+    setf(":DDS:SWITch OFF");
+    while (fgets(l, sizeof l, f)) { l[strcspn(l, "\n")] = 0; if (!strncmp(l, ":DDS:", 5)) setf("%s", l); }
+    fclose(f);
+    unlink(GEN_SAVED);
+}
+
+static void gen_off(void)
+{
+    if (!g_gen.on) return;
+    g_shm->gs_on = 0;
+    for (int i = 0; i < 40 && g_shm->gs_done != g_gen.id && g_shm->gs_state >= 0; i++) { g_shm->alive_us = now_us(); ins_pause(10); }
+    gen_back();
+    g_gen.on = 0;
+    V.gen = 0;
+}
+
+static void gen_on(int level)
+{
+    if (gen_save()) { g_gen.bad = 1; V.gen = -1; say(2, 6000, "Gen Sound: this scope has no signal generator"); return; }
+    setf(":DDS:SWITch OFF"); setf(":DDS:WAVE:MODE OFF"); setf(":DDS:TYPE SINE"); setf(":DDS:FREQ 8"); setf(":DDS:OFFSet 0"); setf(":DDS:AMP %.*s", (int)strcspn(GENV[level], " "), GENV[level]);
+    setf(":DDS:BURSt:TYPE N_CYCLE"); setf(":DDS:BURSt:CNT 1"); setf(":DDS:BURSt:SRC MANU"); setf(":DDS:BURSt:SWITch ON"); setf(":DDS:SWITch ON");
+    static uint32_t id;
+    if (!++id) id = 1;
+    g_gen.on = 1; g_gen.level = level; g_gen.id = id; g_gen.at = now_us();
+    g_shm->gs_flush = g_shm->gs_w;
+    g_shm->gs_state = 0;
+    __sync_synchronize();
+    g_shm->gs_on = id;
+    V.gen = 1;
+}
+
+/* now and then: is it as it should be? */
+static void gen_tend(void)
+{
+    int want = S.listen && !g_gen.bad ? S.gen : 0;
+    if (g_gen.on && (g_shm->gs_state < 0 || (!g_shm->gs_state && now_us() - g_gen.at > 5000000))) {
+        g_gen.bad = 1;
+        gen_off();
+        V.gen = -1;
+        say(3, 8000, "Gen Sound: the generator did not start (dsomod report tells why)");
+        g_dirty |= SD_ALL;
+        return;
+    }
+    if (g_gen.on && want != g_gen.level) { gen_off(); g_dirty |= SD_ALL; }
+    if (want && !g_gen.on) { gen_on(want); g_dirty |= SD_ALL; }
+    if (!g_gen.bad) V.gen = g_gen.on;
+}
+
+/* a piece of sound for it. A rate is said when it changes; Gapless begins with more than a second in hand, since the pieces are not all of one length */
+static void gen_feed(const int16_t *pcm, int n, double rate, int gap)
+{
+    spec_shm_t *s = g_shm;
+    uint32_t w = s->gs_w, mhz = (uint32_t)lrint(rate * 1000), k = s->gs_nseg;
+    if (!g_gen.on || n < 1 || n > (int)GS_RING / 2) return;
+    if (!k || s->gs_rate[(k - 1) % GS_SEGS] != mhz) { s->gs_at[k % GS_SEGS] = w; s->gs_rate[k % GS_SEGS] = mhz; __sync_synchronize(); s->gs_nseg = k + 1; }
+    s->gs_pre = gap ? (uint32_t)(1.1 * rate) : 0;
+    for (int i = 0; i < n; i++) s->gs_pcm[(w + (uint32_t)i) % GS_RING] = pcm[i];
+    __sync_synchronize();
+    s->gs_w = w + (uint32_t)n;
 }
 
 static int saved_read(void)              /* left behind by a job that died */
@@ -347,7 +443,7 @@ static double g_widefs = GAP_WIDE;       /* the same for a fast stream; 0: it ca
 static double g_runsfs = GAP_RUNS;       /* and with parts left out */
 static int g_holes;                      /* short holes (dsomod_ring.ko): 1 the module is there, -1 it is not or it did not work, 0 not looked yet */
 static int g_dense;                      /* twice as many of them, half as long (dense_pick()) */
-static struct { double doubt, was, secs; int64_t again; } D;
+static struct { double doubt, was, secs; int64_t again; int vain; } D;   /* vain: how often in a row the denser runs were of no use */
 static fmh_t g_fmh;
 
 static int holes(void)
@@ -430,6 +526,7 @@ static void forget(void)                 /* what was heard belongs to another st
     V.have = 0; V.lock = 0; V.quiet = 0;
     V.r = (sdr_res_t){ .snr = NAN, .depth = NAN };
     V.dbm = V.snr = NAN;
+    if (g_shm) g_shm->gs_flush = g_shm->gs_w;
 }
 
 static void retune(void)
@@ -1000,6 +1097,7 @@ static void sound_out(int o)
         if (!V.gap || G.cut) g_pcm[o - 1 - i] = (int16_t)(g_pcm[o - 1 - i] * i / fade);
     }
     shut = 0;
+    gen_feed(g_pcm, o, V.rate, V.gap);
     uint32_t h[11];
     char name[48];
     wav_head(h, (uint32_t)lrint(V.rate), (uint32_t)o * 2);
@@ -1136,8 +1234,8 @@ static int dense_pick(void)
     if (D.secs < 2.5 || t < D.again) return 0;
     int go = 0;
     if (!g_dense) { if ((go = D.doubt > 0.1 && V.r.snr >= DENSE_SNR)) D.was = D.doubt; }
-    else if (D.doubt > 0.8 * D.was) { go = 1; D.again = t + 60000000; }
-    else if (D.secs > 60 && D.doubt < 0.05) { go = 1; D.again = t + 20000000; }
+    else if (D.doubt > 0.8 * D.was) { go = 1; D.again = t + (60000000LL << D.vain); if (D.vain < 4) D.vain++; }      /* (each change is heard: a second of silence) */
+    else if (D.secs > 60 && D.doubt < 0.05) { go = 1; D.again = t + 20000000; D.vain = 0; }
     if (!go) return 0;
     g_dense ^= 1;
     DBG("gapless: %.1f %% of the turns not sure, now %s\n", 100 * D.doubt, g_dense ? "twice as many short holes" : "half as many short holes");
@@ -1294,6 +1392,7 @@ static void status_write(int now)
     fprintf(f, ",\"phase\":\"%s\",\"at\":%d,\"of\":%d,\"piece\":%u,\"quiet\":%d,\"lock\":%d,\"over\":%d", PH[V.phase], V.at, V.of, V.piece, V.quiet, V.lock, V.over);
     jnum(f, "rate", V.have ? V.rate : NAN, "%.0f"); jnum(f, "secs", V.have ? V.secs : NAN, "%.3f");
     fprintf(f, ",\"samples\":%d,\"read_ms\":%d,\"wire_ms\":%d,\"ddc_ms\":%d,\"wire_mhz\":%d", V.smp, V.read_ms, V.wire_ms, V.ddc_ms, V.mhz);
+    fprintf(f, ",\"gen\":%d,\"gen_state\":%d,\"gen_dry\":%u,\"gen_late\":%u", S.gen, V.gen, g_shm->gs_under, g_shm->gs_late);
     fprintf(f, ",\"gapless\":%d,\"joined\":%d,\"gaps\":%u,\"reader_cpu\":%.1f,\"share\":%.2f", V.gap, V.joined, V.gaps, V.cpu / 10.0, V.gap ? V.share : 1.0);
     jnum(f, "dbm", V.dbm, "%.1f"); jnum(f, "snr", V.snr, "%.1f"); jnum(f, "offset", V.have && (S.mode == SDR_FM || S.mode == SDR_NFM) ? V.r.offset : NAN, "%.0f");
     jnum(f, "dev", V.have && V.r.dev > 0 ? V.r.dev : NAN, "%.0f"); jnum(f, "depth", V.have ? V.r.depth : NAN, "%.3f"); jnum(f, "fs", V.have ? V.fs : NAN, "%.0f");
@@ -1323,15 +1422,15 @@ static void status_write(int now)
 }
 
 /* ======================================================= the soft keys */
-enum { A_NONE, A_BAND, A_PART, A_MODE, A_BW, A_STEP, A_LISTEN, A_BEST, A_HOW, A_SQ, A_REC, A_SPAN, A_IN, A_VD, A_DE, A_CLOSE };
+enum { A_NONE, A_BAND, A_PART, A_MODE, A_BW, A_STEP, A_LISTEN, A_GEN, A_BEST, A_HOW, A_SQ, A_REC, A_SPAN, A_IN, A_VD, A_DE, A_CLOSE };
 static const struct { const char *label; int lists; } ITEM[] = {
     [A_BAND] = { "Band", 1 }, [A_PART] = { "Part", 1 }, [A_MODE] = { "Mode", 1 }, [A_BW] = { "Bandwidth", 1 }, [A_STEP] = { "Step", 1 },
-    [A_LISTEN] = { "Listen", 1 }, [A_BEST] = { "Strongest", 0 }, [A_HOW] = { "Pieces", 1 }, [A_SQ] = { "Squelch", 1 }, [A_REC] = { "Save Sound", 1 },
+    [A_LISTEN] = { "Listen", 1 }, [A_GEN] = { "Gen Sound", 1 }, [A_BEST] = { "Strongest", 0 }, [A_HOW] = { "Pieces", 1 }, [A_SQ] = { "Squelch", 1 }, [A_REC] = { "Save Sound", 1 },
     [A_SPAN] = { "Span", 1 }, [A_IN] = { "Input", 1 }, [A_VD] = { "Range", 1 }, [A_DE] = { "De-emphasis", 1 }, [A_CLOSE] = { "Close", 0 },
 };
-#define PAGES 3
+#define PAGES 4
 static const uint8_t MENU[PAGES][MENU_ITEMS] = {
-    { A_BAND, A_PART, A_MODE, A_BW, A_STEP }, { A_LISTEN, A_BEST, A_HOW, A_SQ, A_REC }, { A_SPAN, A_IN, A_VD, A_DE, A_CLOSE } };
+    { A_BAND, A_PART, A_MODE, A_BW, A_STEP }, { A_LISTEN, A_GEN, A_BEST, A_SQ, A_REC }, { A_HOW, A_SPAN, A_IN, A_VD, A_DE }, { A_CLOSE } };
 static int g_page;
 static int64_t g_list_us;
 
@@ -1354,6 +1453,7 @@ static int choices(int a, int *cur, char t[MENU_LIST][20])
     case A_STEP: for (; n < 13; n++) sui_hz(STEPS[n], t[n], 20); *cur = near(STEPS, 13, S.step); break;
     case A_SPAN: for (; n < 12; n++) sui_hz(SPANS[n], t[n], 20); *cur = near(SPANS, 12, S.span); break;
     case A_LISTEN: snprintf(t[0], 20, "Off"); snprintf(t[1], 20, "On"); n = 2; *cur = S.listen; break;
+    case A_GEN: for (; n < 6; n++) snprintf(t[n], 20, "%s", GENV[n]); *cur = S.gen; break;
     case A_REC: snprintf(t[0], 20, "Off"); snprintf(t[1], 20, "On"); n = 2; *cur = V.rec; break;
     case A_HOW: for (; n < SDR_HOWS; n++) snprintf(t[n], 20, "%s", HOW[n]); *cur = S.how; break;
     case A_SQ: for (; n < 5; n++) { if (n) snprintf(t[n], 20, "%d dB", SQ[n]); else snprintf(t[n], 20, "Off"); if (SQ[n] == S.squelch) *cur = n; } break;
@@ -1378,6 +1478,7 @@ static void choose(int a, int k)
     case A_STEP: S.step = STEPS[k]; break;
     case A_SPAN: S.span = SPANS[k]; retune(); break;
     case A_LISTEN: S.listen = k; g_retune = 1; break;
+    case A_GEN: S.gen = k; g_gen.bad = 0; if (k && !S.listen) { S.listen = 1; g_retune = 1; } break;
     case A_REC: rec_to(k); if (V.rec && !S.listen) { S.listen = 1; g_retune = 1; } break;
     case A_HOW: S.how = k; g_nogap = 0; g_gapfs = GAP_FS; g_widefs = GAP_WIDE; g_runsfs = GAP_RUNS; g_holes = 0; g_unfit_us = 0; tries_reset(); g_retune = 1;
         if (k == SDR_GAPLESS) g_resetup = 1;                 /* the rate goes by what is at the input: now, not when the receiver was opened */
@@ -1407,7 +1508,7 @@ static void menu_fill(void)
     for (int i = 0; i < MENU_ITEMS; i++) {
         int a = MENU[g_page][i], cur = 0;
         memset(&m->it[i], 0, sizeof m->it[i]);
-        if (a == A_PART && !SB_BAND[S.band].nseg) continue;
+        if (!a || (a == A_PART && !SB_BAND[S.band].nseg)) continue;
         if (a == A_DE && S.mode != SDR_FM) continue;
         m->it[i].on = 1;
         m->it[i].action = !ITEM[a].lists;
@@ -1511,7 +1612,7 @@ static void clicks(void)
 /* ============================================================ commands */
 static const struct { const char *name; int a; } NAMES[] = {
     { "freq", 0 }, { "band", A_BAND }, { "part", A_PART }, { "mode", A_MODE }, { "bw", A_BW }, { "step", A_STEP }, { "span", A_SPAN },
-    { "listen", A_LISTEN }, { "pieces", A_HOW }, { "squelch", A_SQ }, { "save", A_REC }, { "input", A_IN }, { "range", A_VD }, { "deemph", A_DE }, { "do", -1 },
+    { "listen", A_LISTEN }, { "gen", A_GEN }, { "pieces", A_HOW }, { "squelch", A_SQ }, { "save", A_REC }, { "input", A_IN }, { "range", A_VD }, { "deemph", A_DE }, { "do", -1 },
 };
 #define NNAMES ((int)(sizeof NAMES / sizeof *NAMES))
 static const char *const DO[4] = { "best", "next", "prev", "scan" };
@@ -1650,7 +1751,8 @@ static void hint(void)                   /* nothing else to say */
     else if (gapless() && S.mode == SDR_FM && g_unfit_us) say(2, 0, "In pieces: this station needs a tuned antenna for Gapless (now %+.0f dB, %.0f needed)", g_unfit_db, GAP_FM);
     else if (V.have && !V.lock) say(0, 0, "Only noise here. Auto goes to the strongest station, the Level knob to the next one");
     else if (V.quiet) say(0, 0, "Squelch: too weak to open");
-    else if (V.have && !V.web) say(0, 0, "To hear it: open the scope's web page, SDR, and press Play");
+    else if (V.gen > 0) say(0, 0, "The sound is at GEN OUT, up to %s: headphones or an amplifier", GENV[g_gen.level]);
+    else if (V.have && !V.web) say(0, 0, "To hear it: the scope's web page, SDR, Play. Or Gen Sound: at GEN OUT");
     else if (V.have) say(0, 0, "Auto: strongest station.  Level: next station.  V0: step.  T/DIV: span");
     else say(0, 0, "Waiting for the first piece of sound\xe2\x80\xa6");
 }
@@ -1868,6 +1970,7 @@ static int job(void)
     setf(":RUNning ON");
     for (int i = 0; i < 60 && !g_shm->deep_ok && !g_term; i++) { g_shm->alive_us = now_us(); ins_pause(50); }
     if (!g_shm->deep_ok) { toast_post("SDR needs phoenix 20250418 with dsomod's hooks"); rc = 1; goto back; }
+    if (file_exists(GEN_SAVED)) gen_back();                  /* (left behind by a job that died) */
     setf(":ACQuire:TYPE NORMal");
     setf(":TIMebase:POSition 0");
     setf(":TRIGger:MODE EDGE");
@@ -1877,6 +1980,7 @@ static int job(void)
         if (g_kick) { g_kick = 0; cmds(); status_write(1); }
         if (g_dead > 6) { toast_post("SDR: the scope stopped answering"); rc = 1; break; }
         work();
+        gen_tend();
         /* Gapless: before the other programs, or whatever starts beside it (a shell script, a page of the
          * web server) breaks the sound; the FPGA's reader in phoenix has real-time priority anyway */
         static int first;
@@ -1888,6 +1992,7 @@ static int job(void)
         nanosleep(&n, NULL);
     }
     if (V.rec) rec_to(0);
+    if (!phoenix_away()) gen_off();
 back:
     mui_status("Closing\xe2\x80\xa6");
     g_shm->dreq.seq = 0;
@@ -1934,6 +2039,7 @@ static int guard(void)                   /* the job in a process of its own; whe
     if (WIFSIGNALED(st)) {
         unlink(SPEC_SHM);
         unlink(SDR_JSON);
+        gen_back();
         if (saved_read()) settings_back(1);
         toast_post("The receiver stopped with an error; the settings are back");
         return 1;
@@ -2010,6 +2116,7 @@ int cmd_sdr(int argc, char **argv)
     if (!strcmp(c, "run")) return guard();
     fprintf(stderr, "usage: dsomod sdr on | off | status | do best|next|prev|scan | run |\n"
                     "       set freq 102.6M | band fm|mw|sw|lw|air... | part 49m | mode wfm|nfm|am|usb|lsb|cw | bw 10k | step 9k | span 5M |\n"
-                    "           listen on|off | pieces auto|long|clean|smooth|gapless | squelch off|6 | input ch1|ch2 | range auto | deemph off|50|75 | save on|off\n");
+                    "           listen on|off | pieces auto|long|clean|smooth|gapless | squelch off|6 | input ch1|ch2 | range auto | deemph off|50|75 | save on|off |\n"
+                    "           gen off|0.1|0.2|0.5|1|2   (the sound at GEN OUT, Vpp)\n");
     return 2;
 }
