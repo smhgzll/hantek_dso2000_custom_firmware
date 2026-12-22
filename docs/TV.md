@@ -237,7 +237,8 @@ The processor was busy all the time (0 % idle): the job, phoenix and the kernel 
 
 | | E3 colour (20.83 MSa/s, runs) | E7 Gapless (10.42 MSa/s) |
 |---|---|---|
-| picture | 448 ns | 502 ns |
+| picture, as committed first | 448 ns | 502 ns |
+| picture now | 374 ns | 316 ns |
 | sound, as committed first | 61 ns | 69 ns |
 | sound now | 48 ns | 55 ns |
 
@@ -245,7 +246,13 @@ About 50 times what a PC takes. The picture's steps (ns a sample, E3 / E7): the 
 
 What the processor is like (small tests on the scope): a simple instruction a cycle at 408 MHz, a taken branch three; reading memory that the cache does not hold costs about 8 ns a byte (a 32-byte line about 250 ns), and a store to memory the cache does not hold waits for the memory, because the cache takes lines in only on reads. So the code has to read each sample once and keep what it makes in few, small places.
 
-**The sound** now multiplies two halves of a register at a time (ARMv5's one-cycle 16 × 16 multiplies, two samples in one word, the coefficients a pair in one word) and gives byte for byte what it gave before. Two other ways were tried and were slower on the scope: the turn in a loop of its own (a buffer between the loops), and all three steps in one loop (too few registers).
+**What was made faster**, each giving byte for byte the picture and the sound it gave before (checked on four recordings, on a PC and under `qemu-arm`):
+
+* the sound's first step and the envelope multiply two halves of a register at a time (ARMv5's one-cycle 16 × 16 multiplies: two samples in one word, two coefficients in one word); the envelope's 32-bit multiplies became 16-bit ones where every value provably fits;
+* the sync pulses with a sum that runs along instead of an array of 160 KB; the line syncs paired in integers instead of doubles, which this processor does in software;
+* the luminance of each sample once instead of twice a pixel, two pixels in one store.
+
+Tried and slower on the scope, so left out: the sound's turn in a loop of its own and all its steps in one loop; fewer, 32-bit stores in the envelope; the luminance made as the pixels go without a buffer. On this processor, what helps is what saves instructions in the loops that run for every sample; a buffer that the cache holds costs little.
 
 **Still to measure:** a real station (picture and sound), recorded with `record` and decoded on a PC as well.
 

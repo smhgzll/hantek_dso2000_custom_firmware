@@ -302,18 +302,25 @@ enum { PK_NONE, PK_H, PK_E, PK_B };
 #define MAXP 96
 
 /* the pulses above thr (envelope, 16ths) in the mean of B samples (about half a microsecond: the noise sqrt(B)
- * times smaller, the pulses hardly wider): leading and trailing edge; those cut by the run's ends are left out */
-static int32_t g_cs[TV_ENV_MAX + 2];
+ * times smaller, the pulses hardly wider): leading and trailing edge; those cut by the run's ends are left out. The
+ * window's sum runs along (one sample in, one out); where an edge is, it is counted again backwards. (It was a
+ * prefix sum in an array of 160 KB, which the cache does not hold: three times the time on the scope) */
+static inline int win_sum(const int16_t *e, int a, int B)
+{
+    int v = 0;
+    for (int i = 0; i < B; i++) v += e[a + i];
+    return v;
+}
+
 static int find_pulses(const int16_t *e, int m, int thr, int hy, double fe, int B, pulse_t *p)
 {
-    g_cs[0] = 0;
-    for (int k = 0; k < m; k++) g_cs[k + 1] = g_cs[k] + e[k];
     int h = B / 2, n = 0, in = 0, lo = h + 1, hi = m - B + h;
     float t0 = 0, mid = (float)(B - 1) / 2.f - (float)h;      /* (the window's middle against k) */
     int T = thr * B, H = hy * B;
-#define SUM(k) (g_cs[(k) - h + B] - g_cs[(k) - h])
-    for (int k = lo + 1; k < hi; k++) {
-        int v = SUM(k);
+#define SUM(k) win_sum(e, (k) - h, B)
+    if (lo + 1 >= hi) return 0;
+    int v = SUM(lo + 1);
+    for (int k = lo + 1; k < hi; v += e[k + 1 - h + B - 1] - e[k - h], k++) {
         if (!in && v > T + H) {
             int j = k;
             while (j > lo + 1 && SUM(j - 1) > T) j--;
@@ -351,10 +358,12 @@ static float mean_at(const int16_t *e, int m, double from, double to)
 
 /* ---------------------------------------------------------------- colour */
 static int16_t g_sin[1024];                      /* sin, Q14 */
+static uint16_t g_g565[256];
 static void sin_init(void)
 {
     if (g_sin[256]) return;
     for (int i = 0; i < 1024; i++) g_sin[i] = (int16_t)lrint(sin(2 * M_PI * i / 1024.0) * 16384.0);
+    for (int v = 0; v < 256; v++) g_g565[v] = (uint16_t)((v >> 3) << 11 | (v >> 2) << 5 | (v >> 3));
 }
 
 /* the chroma demodulated around position c (envelope samples), w samples: Sc - j Ss of (e - its own low part) e^-j psi */
@@ -410,8 +419,37 @@ typedef struct {
     uint32_t th;                                 /* that phase, Q32, as the mean of five lines */
 } line_t;
 
+/* the luminance of a line's samples k (k - kA in g_yf), 4 times the envelope, the notch on the subcarrier in it (na);
+ * then a pixel's Y: between two samples, the blanking level taken off, times the gain (Q18; SMLAWB, one cycle, where
+ * the gain fits 16 bits: (a * g) >> 16 >> 2 is the same as (a * g) >> 18) */
+#if defined(__arm__) && defined(__ARM_FEATURE_DSP)
+#define M_WB(a, b) __smlawb((int32_t)(a), (int32_t)(b), 0)
+#else
+#define M_WB(a, b) ((int32_t)(((int64_t)(int32_t)(a) * (int16_t)(b)) >> 16))
+#endif
+static inline __attribute__((always_inline)) int lum_y(const int32_t *yf, int32_t pos, int lb, int gq, int boff, const int fast)
+{
+    int k = pos >> 16, fr = pos >> 8 & 255;
+    int y0 = yf[k], y1 = yf[k + 1];
+    int yv = y0 + (((y1 - y0) * fr) >> 8);
+    return fast ? (M_WB(lb - yv, gq) >> 2) + boff : (int)(((int64_t)(lb - yv) * gq >> 18) + boff);
+}
+
+/* a black and white row: two pixels a store (o 4-aligned) */
+static inline __attribute__((always_inline)) void row_grey(uint16_t *o, const int32_t *yf, int32_t pos, int32_t ds, int lb, int gq, int boff, const int fast)
+{
+    for (int xx = 0; xx < TV_W; xx += 2, pos += 2 * ds) {
+        int a = clamp8(lum_y(yf, pos, lb, gq, boff, fast)), b = clamp8(lum_y(yf, pos + ds, lb, gq, boff, fast));
+        uint32_t w = g_g565[a] | (uint32_t)g_g565[b] << 16;
+        memcpy(__builtin_assume_aligned(o + xx, 4), &w, 4);
+    }
+}
+
 #define MAXL 128
 static line_t g_l[MAXL];
+#define CH_MAX 1100                              /* the chroma's running sums over a line (tv_run()) */
+static uint32_t g_pc[CH_MAX + 1], g_ps[CH_MAX + 1];
+static int32_t g_yf[CH_MAX + 2];
 static int16_t g_ch[2][TV_W / 4 + 2][2];        /* the chroma (U, V) of the last line and this one, a cell of 4 pixels */
 
 void tv_run(tv_t *tv, const uint8_t *x, int n, uint64_t abs0)
@@ -458,10 +496,15 @@ void tv_run(tv_t *tv, const uint8_t *x, int n, uint64_t abs0)
     if (nh < 2) { st->lost += nh > 0; return; }
     int best = 0, bc = 0;
     double tol = 0.5 * us + 1.0;
-    for (int i = 0; i < nh; i++) {
-        int c = 0;
-        for (int j = 0; j < nh; j++) { double d = fabs(ph[i] - ph[j]); if (d > P / 2) d = P - d; c += d < tol; }
-        if (c > bc) { bc = c; best = i; }
+    {   /* (every pair: in integers, 65536ths of a sample; in doubles, which the processor does in software, this was
+         * a tenth of the picture's time with the long pieces of Gapless) */
+        int32_t pq[MAXP], Pq = (int32_t)lrint(P * 65536.0), Ph = (int32_t)lrint(P / 2 * 65536.0), tq = (int32_t)lrint(tol * 65536.0);
+        for (int i = 0; i < nh; i++) pq[i] = (int32_t)lrint(ph[i] * 65536.0);
+        for (int i = 0; i < nh; i++) {
+            int c = 0;
+            for (int j = 0; j < nh; j++) { int32_t d = pq[i] - pq[j]; if (d < 0) d = -d; if (d > Ph) d = Pq - d; c += d < tq; }
+            if (c > bc) { bc = c; best = i; }
+        }
     }
     if (bc < 2) { st->lost++; return; }
     /* a straight line through them: where line k of the run starts, a + b k */
@@ -616,7 +659,7 @@ void tv_run(tv_t *tv, const uint8_t *x, int n, uint64_t abs0)
     double step = 52.0 * us / TV_W;
     uint32_t fld = 0;
     int prev_n = -1000;
-    static int32_t ybuf[TV_W], ucell[TV_W / 4 + 2], vcell[TV_W / 4 + 2];
+    static int32_t ucell[TV_W / 4 + 2], vcell[TV_W / 4 + 2];
     for (int i = 0; i < nl; i++) {
         line_t *L = &g_l[i];
         int ln = L->line;
@@ -626,19 +669,16 @@ void tv_run(tv_t *tv, const uint8_t *x, int n, uint64_t abs0)
         fld = (uint32_t)(nf < 0 ? 0 : nf);
         double p0 = L->s + 10.5 * us;
         if (p0 + TV_W * step + 2 >= m) continue;
-        /* luminance, 0 .. 255 */
+        /* luminance: each sample once (it was twice a pixel), the pixels from those below */
         int32_t pos = (int32_t)lrint(p0 * 65536.0), ds = (int32_t)lrint(step * 65536.0);
         int lb = (int)lrintf(bl * 4.f);           /* (the filtered samples are 4 times as large) */
-        for (int xx = 0; xx < TV_W; xx++, pos += ds) {
-            int k = pos >> 16, fr = pos >> 8 & 255;
-            int y0, y1;
-            if (na) {
-                y0 = (na * (e[k - 1] + e[k + 1]) + (256 - 2 * na) * e[k]) >> 6;
-                y1 = (na * (e[k] + e[k + 2]) + (256 - 2 * na) * e[k + 1]) >> 6;
-            } else { y0 = e[k] << 2; y1 = e[k + 1] << 2; }
-            int yv = y0 + (((y1 - y0) * fr) >> 8);
-            ybuf[xx] = ((int64_t)(lb - yv) * gq >> 18) + boff;
-        }
+        int kA = pos >> 16, kB = ((pos + (TV_W - 1) * ds) >> 16) + 2;
+        if (kB - kA > CH_MAX) continue;          /* (cannot be: 600 pixels of 1.35 samples at most) */
+        if (na) for (int k = kA; k < kB; k++) g_yf[k - kA] = (na * (e[k - 1] + e[k + 1]) + (256 - 2 * na) * e[k]) >> 6;
+        else for (int k = kA; k < kB; k++) g_yf[k - kA] = e[k] << 2;
+        const int32_t *yf = g_yf;
+        pos -= (int32_t)((uint32_t)kA << 16);    /* (pos from sample kA on: yf's own index; the fraction stays) */
+        const int fastg = gq > 0 && gq < 32768;
         PROF(7);
         int col = tv->colour && L->sw && (L->burst.c || L->burst.s);
         if (col) {
@@ -653,15 +693,27 @@ void tv_run(tv_t *tv, const uint8_t *x, int n, uint64_t abs0)
                 int64_t kq = (int64_t)llrint(kc * 16777216.0), ks = kq * L->sw;
                 /* the subcarrier's phase psi + theta: A e^-j theta = Vr + j Vi right away, Vr the sum with the cosine */
                 int32_t pc = (int32_t)lrint((p0 + 1.5 * step - (W - 1) / 2.0) * 65536.0) + 32768, dc = (int32_t)lrint(4 * step * 65536.0);
-                for (int c = 0; c < TV_W / 4; c++, pc += dc) {
-                    int j0 = pc >> 16;
-                    int32_t sc = 0, ss = 0;
-                    uint32_t psi = (uint32_t)j0 * dpsi + L->th;
-                    for (int j = j0; j < j0 + W; j++, psi += dpsi) {
+                /* the phase of sample j is j dpsi + theta whichever cell it is summed for, so each sample's products
+                 * are made once and a cell's sums are differences of running sums (in uint32: the differences are
+                 * right even where the running sums wrap). Where cells are 3.6 samples apart and W is 10, that is
+                 * a third of the multiplies; on the scope hardly faster than a sum per window, the running sums'
+                 * stores costing about what the multiplies saved */
+                int jA = pc >> 16, jB = ((pc + (TV_W / 4 - 1) * dc) >> 16) + W;
+                if (jB - jA >= CH_MAX) jB = jA;  /* (cannot be: 600 pixels of 1.35 samples at most, and W <= 24) */
+                {
+                    uint32_t psi = (uint32_t)jA * dpsi + L->th, ac = 0, as = 0;
+                    g_pc[0] = g_ps[0] = 0;
+                    for (int j = jA; j < jB; j++, psi += dpsi) {
                         int v = 2 * e[j] - e[j - 1] - e[j + 1];          /* (the subcarrier, without the luminance below it) */
-                        sc += (v * g_sin[((psi >> 22) + 256) & 1023]) >> 4;
-                        ss += (v * g_sin[psi >> 22]) >> 4;
+                        ac += (uint32_t)((v * g_sin[((psi >> 22) + 256) & 1023]) >> 4);
+                        as += (uint32_t)((v * g_sin[psi >> 22]) >> 4);
+                        g_pc[j - jA + 1] = ac; g_ps[j - jA + 1] = as;
                     }
+                }
+                for (int c = 0; c < TV_W / 4; c++, pc += dc) {
+                    int j0 = (pc >> 16) - jA;
+                    if (jB == jA) { ucell[c] = vcell[c] = 0; continue; }
+                    int32_t sc = (int32_t)(g_pc[j0 + W] - g_pc[j0]), ss = (int32_t)(g_ps[j0 + W] - g_ps[j0]);
                     ucell[c] = (int32_t)((ss * kq) >> 24);                /* U = -Vi, Vi = -Ss */
                     vcell[c] = (int32_t)((sc * ks) >> 24);
                 }
@@ -682,14 +734,17 @@ void tv_run(tv_t *tv, const uint8_t *x, int n, uint64_t abs0)
         PROF(8);
         uint16_t *o = tv->pix[row];
         if (col) {
-            for (int xx = 0; xx < TV_W; xx++) {
+            for (int xx = 0; xx < TV_W; xx++, pos += ds) {
                 int c = xx >> 2, f = xx & 3;
                 int U = ucell[c] + (((ucell[c + 1] - ucell[c]) * f) >> 2), V = vcell[c] + (((vcell[c + 1] - vcell[c]) * f) >> 2);
-                int Y = ybuf[xx];
+                int Y = fastg ? lum_y(yf, pos, lb, gq, boff, 1) : lum_y(yf, pos, lb, gq, boff, 0);
                 o[xx] = rgb565(Y + ((V * 1167) >> 10), Y - ((U * 404 + V * 595) >> 10), Y + ((U * 2081) >> 10), tv->swap);
             }
+        } else if (!((uintptr_t)o & 3)) {
+            if (fastg) row_grey(o, yf, pos, ds, lb, gq, boff, 1);
+            else row_grey(o, yf, pos, ds, lb, gq, boff, 0);
         } else {
-            for (int xx = 0; xx < TV_W; xx++) { int Y = ybuf[xx]; o[xx] = rgb565(Y, Y, Y, 0); }
+            for (int xx = 0; xx < TV_W; xx++, pos += ds) o[xx] = g_g565[clamp8(lum_y(yf, pos, lb, gq, boff, 0))];
         }
         tv->age[row] = fld + 1;
         tv->dirty[row] = 1;
