@@ -1,17 +1,17 @@
 /* views.c - one dsomod screen at a time in phoenix's wave area.
  *
  * The spectrum analyzer, the Bode plot, the curve tracer, Harmonics,
- * Segments, the logic lanes, the meter and the receiver are jobs of their own. Each changes the time
+ * Segments, the logic lanes, the meter, the receiver and the TV are jobs of their own. Each changes the time
  * base, the trigger or the generator, or reads records again and again, so
  * two of them disturb each other, and the one underneath works for nothing.
  * Opening one now closes those it cannot share the wave area with, as their
  * own menu item would:
  *
  *   opened                         closed
- *   LCR Meter, Impedance, Part Tester, Voltmeter, SDR   all the others (they fill the whole LCD)
+ *   LCR Meter, Impedance, Part Tester, Voltmeter, SDR, TV   all the others (they fill the whole LCD)
  *   Spectrum, Bode, Curve Tracer   all the others
- *   Harmonics, Segments            Spectrum, Bode, Curve Tracer, the meter, the receiver and each other
- *   logic lanes                    Spectrum, Bode, Curve Tracer, the meter, the receiver
+ *   Harmonics, Segments            Spectrum, Bode, Curve Tracer, the meter, the receiver, the TV and each other
+ *   logic lanes                    Spectrum, Bode, Curve Tracer, the meter, the receiver, the TV
  *
  * The Logger and the MQTT client go on: they record, they have no screen.
  *
@@ -32,15 +32,16 @@ static const struct {
     void (*close)(void);
     const char *name;
 } VIEWS[] = {
-    { VIEW_METER, VIEW_SDR | VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES, meter_busy, meter_close, "the meter" },
-    { VIEW_SDR, VIEW_METER | VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES, sdr_busy, sdr_close, "the receiver" },
-    { VIEW_SPECTRUM, VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES | VIEW_METER | VIEW_SDR, spec_busy, spec_close, "the spectrum analyzer" },
-    { VIEW_BODE, VIEW_SPECTRUM | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES | VIEW_METER | VIEW_SDR, bode_busy, bode_close, "the Bode plot" },
-    { VIEW_CURVE, VIEW_SPECTRUM | VIEW_BODE | VIEW_HARM | VIEW_SEG | VIEW_LANES | VIEW_METER | VIEW_SDR, curve_busy, curve_close, "the curve tracer" },
-    { VIEW_HARM, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_SEG | VIEW_METER | VIEW_SDR, harm_busy, harm_close, "Harmonics" },
-    { VIEW_SEG, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_METER | VIEW_SDR, seg_busy, seg_close, "Segments" },
-    { VIEW_CAM, VIEW_METER | VIEW_SDR | VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES, cam_busy, cam_stop, "the camera" },
-    { VIEW_LANES, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_METER | VIEW_SDR, lanes_running, lanes_close, "the logic lanes" },
+    { VIEW_METER, VIEW_SDR | VIEW_TV | VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES, meter_busy, meter_close, "the meter" },
+    { VIEW_SDR, VIEW_TV | VIEW_METER | VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES, sdr_busy, sdr_close, "the receiver" },
+    { VIEW_TV, VIEW_SDR | VIEW_METER | VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES, tv_busy, tv_close, "the TV" },
+    { VIEW_SPECTRUM, VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES | VIEW_METER | VIEW_SDR | VIEW_TV, spec_busy, spec_close, "the spectrum analyzer" },
+    { VIEW_BODE, VIEW_SPECTRUM | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES | VIEW_METER | VIEW_SDR | VIEW_TV, bode_busy, bode_close, "the Bode plot" },
+    { VIEW_CURVE, VIEW_SPECTRUM | VIEW_BODE | VIEW_HARM | VIEW_SEG | VIEW_LANES | VIEW_METER | VIEW_SDR | VIEW_TV, curve_busy, curve_close, "the curve tracer" },
+    { VIEW_HARM, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_SEG | VIEW_METER | VIEW_SDR | VIEW_TV, harm_busy, harm_close, "Harmonics" },
+    { VIEW_SEG, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_METER | VIEW_SDR | VIEW_TV, seg_busy, seg_close, "Segments" },
+    { VIEW_CAM, VIEW_METER | VIEW_SDR | VIEW_TV | VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES, cam_busy, cam_stop, "the camera" },
+    { VIEW_LANES, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_METER | VIEW_SDR | VIEW_TV, lanes_running, lanes_close, "the logic lanes" },
 };
 #define NVIEWS ((int)(sizeof VIEWS / sizeof VIEWS[0]))
 

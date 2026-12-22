@@ -33,6 +33,9 @@
  * Every run is mixed as a stream of its own, and where it began is noted
  * (sq_run), so the receiver knows to the sample what is missing.
  *
+ * The TV (dreq.raw) wants the samples themselves, at 17 to 32 MSa/s with parts
+ * left out: they go to the shared memory as they are, a ring of bytes.
+ *
  * It takes care of itself: more than 80 % of the processor for two seconds,
  * and it stops (sq_state -1, the reason in the hooks' report).
  */
@@ -95,6 +98,7 @@ static int32_t g_iq[2 * (PIECE / 2 + 8)];
 static ddc_t g_dd;
 static ddcw_t g_dw;
 static int g_lo, g_hi, g_clip;
+static int g_raw;                       /* dreq.raw: the samples themselves (raw_at()) */
 
 /* a piece as the FPGA wrote it: mixed down, into the ring */
 static void mix(spec_shm_t *s, const uint8_t *x, uint32_t n)
@@ -131,11 +135,34 @@ static __attribute__((naked, noinline)) void lines(void *to, const void *from, i
     (void)to; (void)from; (void)n;
 }
 
+/* dreq.raw: the samples themselves into liq[] as a ring of bytes, from place w on (n and w multiples of 32); returns the
+ * place after them */
+static uint32_t raw_at(spec_shm_t *s, const uint8_t *x, uint32_t n, uint32_t w)
+{
+    uint8_t *ring = (uint8_t *)(void *)&s->liq[0][0];
+    const uint8_t *seen = ring + (w & (SPEC_RAW - 1));
+    uint32_t look = n < 2048 ? n : 2048;
+    while (n) {
+        uint32_t at = w & (SPEC_RAW - 1), k = SPEC_RAW - at < n ? SPEC_RAW - at : n;
+        lines(ring + at, x, (int)k);
+        x += k; w += k; n -= k;
+    }
+    for (uint32_t j = 0; j < look && seen + j < ring + SPEC_RAW; j += 16) {    /* (of the first 2 KB one sample in 16) */
+        int v = seen[j];
+        if (v < g_lo) g_lo = v;
+        if (v > g_hi) g_hi = v;
+        if (v == 0 || v == 255) g_clip += 8;
+    }
+    __sync_synchronize();
+    return w;
+}
+
 /* a long piece: n bytes, a multiple of 8, 2 KB of them at a time so that they stay in the small cache. The pairs go to
  * place w0 of the ring and on; returns the place after them */
 #define GO 2048
 static uint32_t mix_at(spec_shm_t *s, const uint8_t *x, uint32_t n, uint32_t w)
 {
+    if (g_raw) return raw_at(s, x, n, w);
     uint8_t *b = g_buf[0];
     int32_t *ring = (int32_t *)(void *)&s->liq[0][0];
     for (uint32_t i = 0; i < n; i += GO) {
@@ -286,7 +313,7 @@ static int wide_loop(spec_shm_t *s, uint32_t id, double fs, uint32_t piece)
  * from the rest then, for every tone (docs/SDR.md) */
 static int skip_loop(spec_shm_t *s, uint32_t id, double fs, uint32_t piece, uint32_t run, uint32_t unit)
 {
-    const uint32_t a_ms = (uint32_t)(fs * 0.001024), pairs = run / (DDCW_M * (uint32_t)g_dw.d2);
+    const uint32_t a_ms = (uint32_t)(fs * 0.001024), pairs = g_raw ? run : run / (DDCW_M * (uint32_t)g_dw.d2);
     const uint32_t safe = RING - (uint32_t)(fs * 200e-6);        /* the writer may be so far ahead when a piece is started */
     const uint32_t back = RING / 5;                              /* a run begins about so far behind it */
     const uint32_t out = (uint32_t)(run * (fs / 12.2e6 - 1)) / unit, play = out / 3 > 4 ? 4 : out > 3 ? out / 3 : 1;
@@ -385,10 +412,10 @@ static void stream(spec_shm_t *s)
     __sync_synchronize();
     int same = s->sq_id == q.seq;                       /* (again after phoenix left roll mode for a moment) */
     if (!q.seq || (q.seq & 1) || s->dreq.seq != q.seq || !q.roll || (same && s->sq_state < 0)) return;
-    int wide = q.wide;
-    if ((wide ? q.m != DDCW_M || q.d2 < 2 || q.d2 > DDCW_MAXD2 || wide < 1 || wide > DDCW_BLOCKS : q.m < 2 || q.m > DDC_MAXM || q.d2 < 1 || q.d2 > SPEC_LONG_D2) ||
+    int wide = q.wide, raw = q.raw != 0;
+    if ((raw ? !wide : wide ? q.m != DDCW_M || q.d2 < 2 || q.d2 > DDCW_MAXD2 || wide < 1 || wide > DDCW_BLOCKS : q.m < 2 || q.m > DDC_MAXM || q.d2 < 1 || q.d2 > SPEC_LONG_D2) ||
         q.div < (wide && q.run ? 8 : 20) || q.div > 25000 || !(q.fs > 0) ||
-        (q.run && (q.unit < 64 || q.unit % 32 || q.run < 4096 || q.run > (int)RING / 4 || q.run % q.unit || q.unit % (DDCW_M * q.d2)))) {
+        (q.run && (q.unit < 64 || q.unit % 32 || q.run < 4096 || q.run > (int)RING / 4 || q.run % q.unit || (!raw && q.unit % (DDCW_M * q.d2))))) {
         fail(s, q.seq, "the receiver asked for a stream that cannot be had");
         return;
     }
@@ -396,7 +423,9 @@ static void stream(spec_shm_t *s)
     uint32_t piece = wide ? pbulk_lprepare() : 0;
     if (wide) prio(1);
     if (wide && wide_ready(piece)) { prio(0); fail_as(s, q.seq, -2, "no long pieces of the FPGA's ring: slower streams only"); return; }
-    if (wide) ddcw_start(&g_dw, s->wtab, wide, q.d2);
+    g_raw = raw;
+    if (raw) memset(&g_dw, 0, sizeof g_dw);
+    else if (wide) ddcw_start(&g_dw, s->wtab, wide, q.d2);
     else ddc_start(&g_dd, s->mix, q.step, q.m, q.d2);
     __sync_synchronize();
     if (s->dreq.seq != q.seq) { pbulk_end(); prio(0); return; }      /* (another request came meanwhile, perhaps with another table) */
@@ -411,7 +440,8 @@ static void stream(spec_shm_t *s)
     s->sq_state = 1;
     __sync_synchronize();
     s->sq_id = q.seq;
-    phook_report("roll", "on", q.run ? "the receiver's fast stream with short parts left out: roll mode, its ring read in long pieces" : wide ? "the receiver's fast stream without gaps: roll mode, its ring read in long pieces as it is written"
+    phook_report("roll", "on", raw ? "the TV's samples, with short parts left out or without: roll mode, its ring read in long pieces"
+                               : q.run ? "the receiver's fast stream with short parts left out: roll mode, its ring read in long pieces" : wide ? "the receiver's fast stream without gaps: roll mode, its ring read in long pieces as it is written"
                                     : "the receiver's stream without gaps: roll mode, its ring read as it is written");
     prio(1);
     g_streams = wide ? 2 : 1;
@@ -420,6 +450,7 @@ static void stream(spec_shm_t *s)
     int r = q.run ? skip_loop(s, q.seq, fs, piece, (uint32_t)q.run, (uint32_t)q.unit) : wide ? wide_loop(s, q.seq, fs, piece) : slow_loop(s, q.seq, fs);
     pbulk_end();
     g_streams = 0;
+    g_raw = 0;
     prio(0);
     if (r > 0) fail(s, q.seq, "the processor could not keep up: the stream stopped");
     else if (r < 0) fail_as(s, q.seq, -2, "a long piece did not come: slower streams only");

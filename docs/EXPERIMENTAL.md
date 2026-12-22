@@ -380,7 +380,8 @@ real data), events that come faster than the dead time.
 
 ## Analog TV
 
-Feature `TV`. The web Analyzer's **TV** row (under the FFT and the SDR) turns one record
+Feature `TV`. (A live television from an antenna is another thing: Utility → Apps → TV,
+[TV.md](TV.md).) The web Analyzer's **TV** row (under the FFT and the SDR) turns one record
 of a composite video signal (CVBS: PAL, SECAM or NTSC, from a camera, a VCR, a game
 console, a test pattern generator) into its picture, in **black and white**. It is not
 live: one picture per record read.

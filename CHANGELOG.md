@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased: an analog TV
+
+### Added
+
+* **Utility → Apps → TV**: an analog PAL B/G station from VHF (channels E2 to E12) at CH1 or CH2, on the scope's screen ([docs/TV.md](docs/TV.md)). There is no tuner: the scope samples the channel at a rate where it folds down whole (band-pass sampling), and the processor turns it into a picture and FM sound, in integers.
+  * **Colour**: 17.9 to 31.25 MSa/s, more than the FPGA's wire carries, read in runs of 20,480 samples with the samples between them left out. The whole channel, in colour; a still picture is complete after a few fields; the sound in pieces. E6 and E7 do not fit at any rate and stay black and white.
+  * **Gapless**: 8 to 10.4 MSa/s, every sample. Black and white, 1.6 to 2.8 MHz wide; the sound without gaps.
+  * Channel, mode, input, range, sound, colour, brightness, contrast, saturation, rate, hold; mouse and knobs as on the other screens.
+* **The web page's tab TV**: the picture once a second and the sound, in pieces of half a second. `GET` and `POST /api/tv`, `GET /api/tv/audio`, `GET /api/tv/frame` ([docs/WEB_API.md](docs/WEB_API.md#tv-apitv)).
+* `dsomod tv` on the console: `on`, `off`, `status`, `set`; `set record FILE` keeps up to 8 MB of what the stream brings, `play FILE` shows such a recording instead of the antenna, `bench FILE` times the decoder on the scope's processor.
+* The reader in phoenix (`proll.c`) hands over the samples themselves, unmixed, into a ring of 4 MiB (`dreq.raw`).
+* The emulator has a PAL station: `air` kind `pal` ([README](workspace/custom_fw/emu/suniv/README.md)). `make test-tv` is new: a made-up station through a model of the converter, eleven cases, picture and sound checked.
+
+**Tested on a PC and in the emulator only.** The emulator has no DMA, so the live stream cannot run there; the screen, the keys and the web page ran with recordings. How fast a real scope decodes is not measured yet ([what to measure](docs/TV.md#measuring-on-a-real-scope)).
+The SPI wire above 100 MHz, which a whole channel without gaps would need, was not tried: it means raising the processor's bus clock, which waits for the owner's decision ([what was tried and what not](docs/TV.md#a-faster-wire-what-was-tried-and-what-not)).
+
 ## 0.15.0 (2026-12-21, pre-release): SDR, a radio receiver, and a USB camera
 
 ### Added

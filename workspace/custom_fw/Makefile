@@ -22,6 +22,7 @@
 #   make test-sdr    the receiver: made-up stations to sound, RDS, the choice of the sample rate;
 #                   its screens in every theme, drawn on the host (cc)
 #   make test-cam    the camera: its pictures' decoder, its screen in every theme (cc, python3 with Pillow)
+#   make test-tv     the PAL TV decoder on a made-up station sampled in runs, with pictures (cc)
 #   make test-mouse  the mouse pointer: pixels, clicks and keys, on a framebuffer that is a file (cc)
 #   make test-la    the logic analyzer's decoders against test vectors, the Kingst protocol and
 #                   KingstVIS's files (cc, node, python3; rcc and g++ if there)
@@ -276,6 +277,11 @@ test-meter:
 test-cam:
 	sh tests/cam/run.sh build/cam
 
+# the PAL TV: a made-up station (colour bars, grey steps, gratings, sound
+# carrier) sampled in runs as the roll ring gives them; pictures to build/tv
+test-tv:
+	sh tests/tv/run.sh build/tv
+
 # the receiver: FM, NFM, AM, USB, LSB and CW stations made up, sampled as the
 # scope does it and turned into sound; RDS; the screens go to build/sdr/THEME/*.png
 test-sdr:
@@ -330,4 +336,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-menu test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand test-meter test-sdr test-cam test-mouse plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-menu test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand test-meter test-sdr test-cam test-tv test-mouse plugins plugin-sign test-plugins emu shell clean

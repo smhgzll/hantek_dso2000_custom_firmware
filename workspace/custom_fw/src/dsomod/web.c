@@ -42,6 +42,8 @@
  *         the job), GET /api/spec/trace (the job's trace file, "DSPT").
  * SDR:    GET /api/sdr, GET /api/sdr/audio?n=N, POST /api/sdr (the receiver,
  *         sdr_job.c).
+ * TV:     GET /api/tv, GET /api/tv/audio?n=N, GET /api/tv/frame, POST /api/tv
+ *         (the analog TV, tv_job.c)
  * Camera: GET /api/cam, GET /api/cam/picture, POST /api/cam (the USB camera's
  *         screen, cam_job.c).
  * Terminal: -x: POST /api/term (cols=C&rows=R) starts a root shell; its
@@ -2185,6 +2187,68 @@ static void api_sdr_post(client_t *c, char *body)           /* in a child */
     else reply_text(c, 200, "OK", "ok\n");
 }
 
+/* ------------------------------------------------------------------- TV
+ * GET  /api/tv           JSON: what it receives (tv_json); ?live=1: the page
+ *                        plays its sound and shows its picture (the job makes
+ *                        them only then)
+ * GET  /api/tv/audio?n=N piece N of the sound, a WAV file (the last eight are kept)
+ * GET  /api/tv/frame     the picture, a BMP of 600 x 576 (16 bits), once a second
+ * POST /api/tv           name=NAME&value=VALUE as in "dsomod tv set", or
+ *                        name=open&value=1|0 */
+static void api_tv_get(client_t *c, const char *query)
+{
+    if (query && strstr(query, "live=1")) {
+        int fd = open("/tmp/dsomod-tv.web", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+        if (fd >= 0) { if (write(fd, "1", 1)) {} close(fd); }
+    }
+    char *j = tv_json();
+    if (!j) { reply_text(c, 500, "Internal Server Error", "no memory\n"); return; }
+    reply(c, 200, "OK", "application/json", j, strlen(j), NULL);
+    free(j);
+}
+
+static void api_tv_file(client_t *c, const char *path, const char *type, off_t least)
+{
+    struct stat st;
+    int fd = tv_busy() ? open(path, O_RDONLY | O_CLOEXEC) : -1;
+    if (fd < 0 || fstat(fd, &st) || st.st_size < least || st.st_size > 1 << 20) {
+        if (fd >= 0) close(fd);
+        reply_text(c, 404, "Not Found", "not there\n");
+        return;
+    }
+    char *b = malloc((size_t)st.st_size);
+    ssize_t n = b ? read(fd, b, (size_t)st.st_size) : -1;
+    close(fd);
+    if (n < least) reply_text(c, 404, "Not Found", "not there\n"); else reply(c, 200, "OK", type, b, (size_t)n, NULL);
+    free(b);
+}
+
+static void api_tv_audio(client_t *c, const char *query)
+{
+    const char *q = query ? strstr(query, "n=") : NULL;
+    char path[48];
+    snprintf(path, sizeof path, "/tmp/dsomod-tv-%lu.wav", q ? strtoul(q + 2, NULL, 10) % 8 : 0);
+    if (!q) { reply_text(c, 404, "Not Found", "n=N\n"); return; }
+    api_tv_file(c, path, "audio/wav", 44);
+}
+
+static void api_tv_post(client_t *c, char *body)            /* in a child */
+{
+    char name[16], val[32], msg[128] = "";
+    if (!form_get(body, "name", name, sizeof name) || !form_get(body, "value", val, sizeof val) || !name[0] || !val[0]) {
+        reply_text(c, 400, "Bad Request", "name=NAME&value=VALUE\n");
+        return;
+    }
+    if (!strcmp(name, "open")) {
+        if (val[0] == '0') tv_close();
+        else if (!scpi_available() || tv_start()) { reply_text(c, 409, "Conflict", "TV: phoenix's SCPI hook is not running\n"); return; }
+        reply_text(c, 200, "OK", "ok\n");
+        return;
+    }
+    if (tv_tell(name, val, msg, sizeof msg - 1)) { strcat(msg, "\n"); reply_text(c, 400, "Bad Request", msg); }
+    else reply_text(c, 200, "OK", "ok\n");
+}
+
 /* --------------------------------------------------------------- camera
  * GET  /api/cam          JSON: the camera's screen, the pictures saved in the scope (cam_json)
  * GET  /api/cam/picture  the camera's last picture (JPEG); ?n=cam_001.jpg: a saved one
@@ -2303,6 +2367,10 @@ static void handle(client_t *c, char *hend, int blen)
     else if (get && !strcmp(path, "/api/sdr")) api_sdr_get(c, query);
     else if (get && !strcmp(path, "/api/sdr/audio")) api_sdr_audio(c, query);
     else if (post && !strcmp(path, "/api/sdr")) in_child(c, api_sdr_post, body);
+    else if (get && !strcmp(path, "/api/tv")) api_tv_get(c, query);
+    else if (get && !strcmp(path, "/api/tv/audio")) api_tv_audio(c, query);
+    else if (get && !strcmp(path, "/api/tv/frame")) api_tv_file(c, "/tmp/dsomod-tv.bmp", "image/bmp", 66);
+    else if (post && !strcmp(path, "/api/tv")) in_child(c, api_tv_post, body);
     else if (get && !strcmp(path, "/api/cam")) api_cam_get(c);
     else if (get && !strcmp(path, "/api/cam/picture")) api_cam_picture(c, query);
     else if (post && !strcmp(path, "/api/cam")) in_child(c, api_cam_post, body);

@@ -80,6 +80,13 @@ type = button
 text = SDR
 exec = /usr/bin/dsomod native sdr
 
+# an analog PAL television, VHF E2 to E12 (dsomod tv; docs/TV.md)
+item
+menu = apps
+type = button
+text = TV
+exec = /usr/bin/dsomod native tv
+
 # a USB microscope camera on the front port (dsomod cam screen; docs/CAMERA.md);
 # phoenix stops while it is open, as with the Logic Analyzer
 item

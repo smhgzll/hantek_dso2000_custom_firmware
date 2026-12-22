@@ -48,6 +48,7 @@ tested on a real scope.**
 | `GET`, `POST /api/seg` | the records of Acquire → Segments ([below](#segmented-memory-apiseg)) |
 | `GET`, `POST /api/spec`, `GET /api/spec/trace` | the spectrum analyzer: settings, results, traces ([below](#spectrum-analyzer-apispec)) |
 | `GET`, `POST /api/sdr`, `GET /api/sdr/audio` | the radio receiver: what it hears, its settings, its sound ([below](#sdr-apisdr)) |
+| `GET`, `POST /api/tv`, `GET /api/tv/audio`, `GET /api/tv/frame` | the TV: what it receives, its settings, its sound and its picture ([below](#tv-apitv)) |
 | `GET`, `POST /api/ext` | the external module: its readings, a command ([below](#external-module-apiext)) |
 | `GET /api/arb` | the generator's arbitrary waveform slots ([below](#arbitrary-waveforms-apiarb)) |
 | `POST /api/arb` | write a slot |
@@ -282,6 +283,25 @@ The [radio receiver](SDR.md) and the page's SDR tab.
 curl -u admin:PASSWORD -H X-DSO:1 -d 'name=open&value=1' http://SCOPE/api/sdr
 curl -u admin:PASSWORD -H X-DSO:1 -d 'name=freq&value=102.6M' http://SCOPE/api/sdr
 curl -u admin:PASSWORD -o piece.wav 'http://SCOPE/api/sdr/audio?n=1'
+```
+
+## TV: /api/tv
+
+The [TV](TV.md) and the page's TV tab.
+
+* `GET /api/tv`: JSON. Always `open` (0 or 1) and `channels` (the names for `channel`). While it is open: `channel`, `f` (the picture's carrier, Hz), `mode` (`colour` or `gapless`), `input`, `colour` (1 when the picture is in colour now), `sound`, `rate` and `range` (0: auto), `fs` (the sample rate), `div`, `bw` (Gapless: the picture's width, Hz), `folded`, `offset` (where the carrier lies from a quarter of the rate, Hz),
+  `stream`, `lock` (0: no syncs, 1: locked, 2: no vertical sync), `snr` (dB), `level`, `share` (of the time read, 0 to 1), `samples_s`, `picture_s` and `sound_s` (samples a second that came, went into the picture, into the sound), `lines_s`, `job_cpu` and `reader_cpu` (percent), `live`, `piece` (sound pieces made), `audio_rate`, `sound_offset` (Hz),
+  `bright`, `contrast`, `saturation`, `runs`, `skipped`, `gaps`, `lost`, `vsync`, `lost_runs`, `colour_lines`, `line_us`, `play` (1: a recording plays), `loops`, `record` (bytes recorded so far), `message`.
+  With `?live=1` the scope makes the sound and the picture for the page; ask at least every few seconds, else it stops making them.
+* `GET /api/tv/audio?n=N`: sound piece `N` (counted from 1, up to `piece`) as a WAV file, mono, 16 bits, 31 to 33 kHz, half a second. The last eight are kept in eight places, `N` modulo 8: ask only for `piece` − 7 to `piece`, any other number gets what lies in its place, and 404 when nothing does.
+* `GET /api/tv/frame`: the picture as a BMP, 600 × 576, 16 bits a pixel (RGB565 with its masks), rows from the top. A new one once a second while `?live=1` is asked for; 404 before the first.
+* `POST /api/tv` with `name=NAME&value=VALUE`: what `dsomod tv set` takes ([commands](TV.md#files-and-commands)), or `name=open` with `1` or `0`.
+
+```sh
+curl -u admin:PASSWORD -H X-DSO:1 -d 'name=open&value=1' http://SCOPE/api/tv
+curl -u admin:PASSWORD -H X-DSO:1 -d 'name=channel&value=E3' http://SCOPE/api/tv
+curl -u admin:PASSWORD 'http://SCOPE/api/tv?live=1'
+curl -u admin:PASSWORD -o picture.bmp http://SCOPE/api/tv/frame
 ```
 
 ## Spectrum analyzer: /api/spec

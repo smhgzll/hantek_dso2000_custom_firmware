@@ -465,6 +465,9 @@ amplitude `sine-mv` (1.5 V), on CH2 a square between 0 V and `square-mv` (2 V), 
 * `air`: radio stations at CH1, added to what else is there, for the [SDR](../../../../docs/SDR.md). Up to 16, as `KIND:HZ:MILLIVOLTS` with a blank between two;
   `""` turns them off. `fm`: a tone (440 Hz or 1 kHz by turns), the 19 kHz pilot and RDS with a name (`DSO 1`), a radio text and the kind Pop music. `nfm`: 1 kHz at 2.5 kHz of deviation.
   `am`: 800 Hz, 60 %. `usb`, `lsb`: 700 and 1900 Hz. `cw`: dots, ten a second. They go through the converter like any signal: V/div, rate and folding are real.
+  `pal`: an analog TV station for the [TV](../../../../docs/TV.md) (PAL B/G; HZ is the picture's carrier, MILLIVOLTS its height at the sync tip): colour bars,
+  grey steps, gratings of 1 to 4 MHz and a moving white square; the sound 1 kHz at 30 kHz deviation, 5.5 MHz higher and 14 dB under it. The same station
+  as the TV's tests make on a PC (`tests/tv/tvgen.h`). Example: `pal:55.25e6:300`.
 * With `dut-diode-ohm` set as well (`DUT_DIODE=`), CH2 is the voltage across that resistor in a
   series circuit generator → silicon diode → resistor → ground: the diode is
   Is(e^(Vd/Vt) − 1) with Is = 1e-14 A, n = 1, Vt = 25.85 mV (about 0.655 V at 1 mA and 0.714 V

@@ -29,7 +29,7 @@
 
 #define SPEC_SHM        "/tmp/dsomod-spec.shm"
 #define SPEC_MAGIC      0x43455053u      /* "SPEC" */
-#define SPEC_VERSION    10
+#define SPEC_VERSION    11
 #define SPEC_FRAMES     4                /* the ring */
 #define SPEC_MAXPTS     16384            /* samples a channel a frame */
 #define SPEC_IMG_W      800
@@ -41,6 +41,7 @@
 #define SPEC_LONG_D2    1024             /* ddc.h's d2 for those, at most */
 #define SPEC_RING       SPEC_LONG        /* pairs of the gapless stream: all of liq[] as one ring of ddc.h's int32 pairs */
 #define SPEC_RUNS       2048             /* the last runs of a stream with parts left out (dreq.run) */
+#define SPEC_RAW        (SPEC_RING * 8)  /* bytes of liq[] as one ring of the samples themselves (dreq.raw, the TV) */
 #define SPEC_ALIVE_US   3000000          /* the job's heartbeat: older = not there */
 
 typedef struct {
@@ -80,6 +81,8 @@ typedef struct {
                                           * this many blocks of wtab[]; 0: ddc.h */
     int32_t run, unit;                   /* with wide: faster than the wire, so only runs of this many samples are read, and what is
                                           * between them is left out. Every run starts at a multiple of unit samples; 0: all of it */
+    int32_t raw;                         /* with wide: no mixer, the samples themselves go to liq[] as one ring of SPEC_RAW bytes, and
+                                          * sq_w counts bytes (the TV, tv_job.c); m, d2 and wtab[] do not count */
 } spec_dreq_t;
 
 /* a record, in answer to the request */

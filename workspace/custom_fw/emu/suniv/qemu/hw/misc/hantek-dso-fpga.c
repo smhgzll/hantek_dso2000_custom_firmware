@@ -1117,12 +1117,106 @@ static void fpga_source(HantekDsoFpgaState *s, unsigned ch, FpgaSource *src)
  * /machine/fpga air "fm:103.6e6:8 am:1.008e6:5 usb:7.1e6:2" (kind, Hz, mV
  * peak), "" turns them off. fm: 440 Hz and 1 kHz, the 19 kHz pilot and RDS
  * (name "DSO n", a radio text); nfm: 1 kHz, 2.5 kHz deviation; am: 800 Hz,
- * 60 %; usb, lsb: 700 and 1900 Hz; cw: dots, 10 a second.
+ * 60 %; usb, lsb: 700 and 1900 Hz; cw: dots, 10 a second; pal: an analog TV
+ * station (PAL B/G, HZ the picture's carrier, MILLIVOLTS at the sync tip) for
+ * dsomod tv, the same as the TV's tests make (tests/tv/tvgen.h).
  */
-enum { AIR_FM, AIR_NFM, AIR_AM, AIR_USB, AIR_LSB, AIR_CW };
+enum { AIR_FM, AIR_NFM, AIR_AM, AIR_USB, AIR_LSB, AIR_CW, AIR_PAL };
 #define AIR_GROUPS 32
 #define AIR_BITS   (AIR_GROUPS * 104)
-static const char *const air_kinds[] = { "fm", "nfm", "am", "usb", "lsb", "cw" };
+static const char *const air_kinds[] = { "fm", "nfm", "am", "usb", "lsb", "cw", "pal" };
+
+/*
+ * The TV station: 75 % colour bars in the upper half, six grey steps and
+ * gratings of 1 to 4 MHz below them, and a white square that crosses the
+ * lowest part every 4 s; the sound 1 kHz at 30 kHz deviation, 5.5 MHz above
+ * the picture's carrier and 14 dB under it. Negative modulation. What is high
+ * in the picture's band (the colour, the gratings) goes in the upper side band
+ * only, at twice the strength, as a station's filter leaves it.
+ *
+ * The video in volts (-0.3 sync, 0 blanking, 0.7 white), without the colour
+ * (u sin + v cos of the subcarrier) and the gratings (ga sin gph).
+ */
+#define PAL_LINE 64e-6
+#define PAL_FSC  4433618.75
+
+static double fpga_pal_video(double t, double *u, double *v, double *ga, double *gph)
+{
+    static const double bar[8][3] = { { .75, .75, .75 }, { .75, .75, 0 }, { 0, .75, .75 }, { 0, .75, 0 },
+                                      { .75, 0, .75 }, { .75, 0, 0 }, { 0, 0, .75 }, { 0, 0, 0 } };
+    static const double grating[4] = { 1e6, 2e6, 3e6, 4e6 };
+    double nl = floor(t / PAL_LINE), tau = t - nl * PAL_LINE, h = PAL_LINE / 2;
+    long n = (long)nl;
+    int line = (int)(n % 625) + 1, sw = (n & 1) ? -1 : 1;
+    int k1 = (line - 1) * 2 + (tau >= h);                 /* half lines since line 1 */
+    double ht = tau >= h ? tau - h : tau, cu = 0, cv = 0, y = 0;
+    bool eq = (k1 >= 1245 && k1 <= 1249) || (k1 >= 5 && k1 <= 9) || (k1 >= 620 && k1 <= 624) || (k1 >= 630 && k1 <= 634);
+    bool br = (k1 >= 0 && k1 <= 4) || (k1 >= 625 && k1 <= 629);
+    bool vb = (line >= 311 && line <= 318) || line >= 623 || line <= 6;
+
+    *u = *v = *ga = *gph = 0;
+    if (eq) {
+        return ht < 2.35e-6 ? -0.3 : 0;
+    }
+    if (br) {
+        return ht < 27.3e-6 ? -0.3 : 0;
+    }
+    if (tau < 4.7e-6) {
+        return -0.3;
+    }
+    if (tau >= 5.6e-6 && tau < 7.85e-6 && !vb) {          /* the burst */
+        cu = -0.15 / sqrt(2);
+        cv = 0.15 / sqrt(2);
+    }
+    if (((line >= 23 && line <= 310) || (line >= 336 && line <= 623)) && tau >= 10.5e-6 && tau < 62.5e-6) {
+        int row = line <= 310 ? 2 * (line - 23) : 2 * (line - 336) + 1;
+        double x = (tau - 10.5e-6) / 52e-6, r, g, b;
+
+        if (row < 288) {
+            int k = (int)(x * 8);
+
+            r = bar[k][0];
+            g = bar[k][1];
+            b = bar[k][2];
+        } else if (row < 384) {
+            if (x < 0.5) {
+                int k = (int)(x * 12);
+
+                r = g = b = k / 5.0 > 1 ? 1 : k / 5.0;
+            } else {
+                r = g = b = 0.5;
+                *ga = 0.4 * 0.7;
+                *gph = 2 * M_PI * grating[(int)((x - 0.5) * 8)] * (tau - 10.5e-6);
+            }
+        } else {
+            double pos = fmod(floor(n / 625.0) / 100.0, 1.0);
+            bool in = x >= pos && x < pos + 0.09 && row >= 440 && row < 520;
+
+            r = g = b = in ? 1 : 0.1;
+        }
+        y = 0.299 * r + 0.587 * g + 0.114 * b;
+        cu = 0.493 * (b - y) * 0.7;
+        cv = 0.877 * (r - y) * 0.7;
+        y *= 0.7;
+    }
+    *u = cu;
+    *v = sw * cv;
+    return y;
+}
+
+/* the station with its picture's carrier at f: 1 at the sync tip */
+static double fpga_pal(double f, double t)
+{
+    double u, v, ga, gph, y = fpga_pal_video(t, &u, &v, &ga, &gph), env = 1 - 0.875 * (y + 0.3);
+    double ph = 2 * M_PI * fpga_phase(f, t), pc = 2 * M_PI * fpga_phase(f + PAL_FSC, t);
+    double fm = 2 * M_PI * fpga_phase(f + 5.5e6, t) - 30 * cos(2 * M_PI * 1e3 * t);
+    double r = env * cos(ph) - 0.875 * (u * sin(pc) + v * cos(pc));
+
+    if (ga != 0) {
+        r -= 0.875 * ga * sin(ph + gph);
+    }
+    return r + 0.2 * cos(fm);
+}
 
 static uint32_t fpga_rds_word(uint16_t data, uint16_t offset)
 {
@@ -1205,6 +1299,9 @@ static double fpga_air(HantekDsoFpgaState *s, double t)
         case AIR_CW:
             v += fmod(t, 0.1) < 0.05 ? a * cos(2 * M_PI * fpga_phase(f, t)) : 0;
             break;
+        case AIR_PAL:
+            v += a * fpga_pal(f, t);
+            break;
         }
     }
     return v;
@@ -1230,7 +1327,7 @@ static void fpga_set_air(Object *obj, const char *str, Error **errp)
             continue;
         }
         if (kind < 0 || !q[1] || !q[2]) {
-            error_setg(errp, "air: fm|nfm|am|usb|lsb|cw:HZ:MILLIVOLTS ...");
+            error_setg(errp, "air: fm|nfm|am|usb|lsb|cw|pal:HZ:MILLIVOLTS ...");
             return;
         }
         s->air[n].kind = kind;

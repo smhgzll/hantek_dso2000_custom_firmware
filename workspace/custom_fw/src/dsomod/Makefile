@@ -24,6 +24,8 @@ SRCS += mcalc.c mpart.c meter.c meter_sweep.c meter_part.c meter_ui.c
 SRCS += sdr.c rds.c sdr_job.c sdr_band.c sdr_ui.c
 # the USB camera (docs/CAMERA.md; make test-cam)
 SRCS += cam.c mjpeg.c cam_job.c cam_ui.c
+# the analog TV (docs/TV.md; make test-tv)
+SRCS += tv.c tv_job.c
 # instruments (docs/TRIGGER.md)
 SRCS += instr.c trig.c jitter.c
 SRCS += smooth.c
@@ -55,6 +57,9 @@ $(OUT)/cam.o $(OUT)/cam_job.o $(OUT)/cam_ui.o $(OUT)/mjpeg.o $(OUT)/main.o $(OUT
 $(OUT)/mjpeg.o: CFLAGS += -O2
 # the sound's loops run per sample
 $(OUT)/sdr.o $(OUT)/rds.o: CFLAGS += -O2
+$(OUT)/tv.o $(OUT)/tv_job.o: tv.h mui.h mouse.h ptr.h spec_shm.h mcalc.h instr.h
+# the TV's run for every sample
+$(OUT)/tv.o: CFLAGS += -O2
 $(OUT)/la_lanes.o: lanes.h
 $(OUT)/la.o $(OUT)/la_ui.o $(OUT)/la_view.o $(OUT)/la_decode.o: la_view.h
 # the mouse pointer
