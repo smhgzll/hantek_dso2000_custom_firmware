@@ -67,6 +67,7 @@
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
+#include "../../kernel/ring/dsomod_ring.h"
 #include "pbulk.h"
 
 #define HIDDEN __attribute__((visibility("hidden")))
@@ -619,6 +620,70 @@ HIDDEN int pbulk_long(uint32_t at)
 
 /* 1: they were found to work since phoenix started, the same way as now */
 HIDDEN int pbulk_long_known(void) { return g_ready && g_ccr && WAYS[g_slow].dma && g_l.ok > 0 && g_l.known == 1 + g_slow; }
+
+/* ------------------------------------------------ many short reads in a row
+ * by dsomod_ring.ko (kernel/ring): a list of them, chained by the port's
+ * interrupt, with one DMA transfer for all. The lock is held while one runs */
+static struct { int fd, ok; unsigned size; const uint8_t *buf; struct ring_list l; } g_ring = { .fd = -1 };
+
+/* the bytes of a list, at most; 0: the module is not there, or it did not work */
+HIDDEN int pbulk_ring_open(void)
+{
+    if (g_ring.ok < 0) return 0;
+    if (g_ring.fd >= 0) return (int)g_ring.size;
+    struct ring_info i;
+    int fd = syscall(SYS_open, "/dev/dsomod-ring", O_RDWR | O_CLOEXEC);
+    if (fd < 0) return 0;                                /* (it may be loaded later) */
+    if (syscall(SYS_ioctl, fd, RING_INFO, &i) < 0 || i.version != RING_VERSION || i.size < 16384) { syscall(SYS_close, fd); g_ring.ok = -1; return 0; }
+    long m = syscall(SYS_mmap2, 0, 2 * i.size, PROT_READ, MAP_SHARED, fd, 0);
+    if (m < 0 && m > -4096) { syscall(SYS_close, fd); g_ring.ok = -1; return 0; }
+    g_ring.fd = fd; g_ring.size = i.size; g_ring.buf = (const uint8_t *)m;
+    return (int)i.size;
+}
+
+/* n reads of `bytes` on the wire (a multiple of 16) into one half of its buffers; what is wanted begins RING_HEAD bytes into
+ * each of them when the read begins 7 bytes before it. 0: they are on their way, until pbulk_rend() */
+HIDDEN int pbulk_rstart(const uint32_t *at, int n, unsigned bytes, int half)
+{
+    if (!g_ready || g_ring.fd < 0 || n < 1 || n > RING_MAX) return -1;
+    g_ring.l.n = (uint32_t)n; g_ring.l.bytes = bytes; g_ring.l.half = (uint32_t)half;
+    for (int i = 0; i < n; i++) g_ring.l.at[i] = at[i];
+    port_take();
+    if (syscall(SYS_ioctl, g_ring.fd, RING_START, &g_ring.l) >= 0) return 0;
+    pthread_mutex_unlock((pthread_mutex_t *)(uintptr_t)SPI_LOCK);
+    return -1;
+}
+
+/* waits for them; where they are (memory that the cache does not know), NULL: the port did not finish. *waits: as in pbulk_lend() */
+HIDDEN const uint8_t *pbulk_rend(int *waits)
+{
+    long r = syscall(SYS_ioctl, g_ring.fd, RING_WAIT, 0);
+    *waits = *(const volatile int *)(uintptr_t)SPI_LOCK > 1;
+    pthread_mutex_unlock((pthread_mutex_t *)(uintptr_t)SPI_LOCK);
+    return r < 0 ? NULL : g_ring.buf + g_ring.l.half * g_ring.size;
+}
+
+/* 0: lists give the same bytes as short reads by themselves: PBULK_PIECE of them from at on, where nothing may be written for the next
+ * 20 ms, in runs of three lengths and in both halves. After pbulk_begin(); once is enough as long as phoenix runs */
+HIDDEN int pbulk_ring_check(uint32_t at)
+{
+    static int bad;
+    if (g_ring.ok) return g_ring.ok > 0 ? 0 : -1;
+    if (!g_ready || !g_ccr || !pbulk_ring_open()) return -1;
+    int same = !fast(at, g_rx, PBULK_PIECE, 0);
+    for (int k = 0; k < 6 && same; k++) {
+        static const unsigned LEN[3] = { 288, 656, 1312 };
+        unsigned len = LEN[k / 2], n = (PBULK_PIECE - 8) / len, w;
+        uint32_t from[16];
+        for (unsigned i = 0; i < n; i++) from[i] = at + 8 + (n - 1 - i) * len - 7;       /* (backwards: each has its own address) */
+        const uint8_t *x = pbulk_rstart(from, (int)n, len, k & 1) ? NULL : pbulk_rend((int *)&w);
+        if (!x) same = 0;
+        for (unsigned i = 0; i < n && same; i++) same = !memcmp(x + i * len + RING_HEAD, g_rx + from[i] + 7 - at, len - RING_HEAD - 8);
+    }
+    if (same) { g_ring.ok = 1; phook_report("fpga-lists", "on", "FM radio: thousands of short reads a second in a row (dsomod_ring.ko)"); return 0; }
+    if (++bad >= 40) { g_ring.ok = -1; phook_report("fpga-lists", "off", "a list of short reads differs from single ones"); }
+    return -1;
+}
 
 /* ------------------------------------------------ phoenix's own block reads */
 static void io_off(const char *why)

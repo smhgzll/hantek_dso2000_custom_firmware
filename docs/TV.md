@@ -209,12 +209,13 @@ The wish was 7 to 8 MHz of the air without gaps: a whole channel, in colour, wit
 | **Fewer bits a sample, faster read modes** | none known | phoenix reads the ring only as bytes, one sample each (bulk `A1`); nothing in its code writes another format, and the registers it never writes are listed in [FPGA_INTERFACE.md](FPGA_INTERFACE.md#unused-registers). The bitstream is decoded down to the SPI port's read side, not its sample paths ([Unknown](FPGA_INTERFACE.md#unknown)). Writing unknown registers was not tried: they may drive the input stage or the generator |
 | **One channel** | done | the other channel is switched off, so the ring holds only the antenna's samples |
 | **Undersampling** | done | the whole TV works this way ([Which rate](#which-rate)) |
-| **SPI above 100 MHz** | **not tried: needs the owner's yes** | below |
+| **SPI above 100 MHz** | 200 MHz tried later that day with the owner's yes: [the FPGA cannot follow](FPGA_INTERFACE.md#reading-while-the-fpga-writes) | below |
 | **A tuner or an IF from outside** | not in scope | it needs other hardware |
 
 **The SPI clock.** The port's clock comes from a 200 MHz source (inferred: the kernel's 50 MHz is divider value 1, 200 ÷ (2 × 2)). The port divides it by 2 × (n + 1) or by 2ⁿ: 100 MHz is the highest of the first kind, and the only step above it is 200 MHz itself. 120, 125, 133, 150 or 166 MHz would need that source, the processor's bus clock, at 240 to 333 MHz, which moves every device that hangs on it (the DMA controller, USB, the display, the serial console behind it).
 The gain, by calculation: at 125 MHz about 15 MB a second, enough for 14.2 MSa/s, the least that takes a whole channel without gaps; at 150 MHz about 18. At 100 MHz the first bytes come wrong already, so a faster clock may need a longer lead or a different sampling point, and each step must be checked against the slow way as `pbulk.c` does now (it falls back by itself when they differ).
 Nothing of this raises a voltage or writes to the flash, and a reboot undoes it; but it is a change of clocks that the scope was not made for, so it is not done without the owner's decision.
+200 MHz itself needs no other bus clock. It was tried on the real scope: the FPGA misses its own signal for the end of a byte, so most reads are wrong ([what was seen](FPGA_INTERFACE.md#reading-while-the-fpga-writes)). The steps between would meet the same limit.
 
 ## Measured on a real scope
 

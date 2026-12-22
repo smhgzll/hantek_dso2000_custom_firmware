@@ -6,7 +6,7 @@ The sound plays on the scope's [web page](#hearing-it-the-web-page), because the
 **The sound comes in pieces.** The scope takes up to 0.8 s of the signal, reads it out of the FPGA's memory, which takes several times as long, and makes the sound. So this is for finding out what is
 there, who is on it and what is being said at the moment; it is not for listening to a song. [Why](#why-there-are-gaps).
 
-**Without gaps: Pieces → Gapless.** AM, USB, LSB, CW and narrow FM go on without a break. So does FM radio (WFM), for most stations with [short parts left out](#fm-radio-with-parts-left-out) that the web page fills in: with a plain wire 22 of a full band's stations went on without a gap, some of them clean, some with noise. [A tuned antenna](#fm-radio-without-gaps) should make it better.
+**Without gaps: Pieces → Gapless.** AM, USB, LSB, CW and narrow FM go on without a break. So does FM radio (WFM), for most stations at a rate that is faster than the wire, with [short holes](#fm-radio-short-holes) that are calculated from the signal, or without dsomod's kernel module with [longer ones](#fm-radio-with-parts-left-out) that the web page fills in: with a plain wire 22 of a full band's stations went on without a gap, some of them clean, some with noise. [A tuned antenna](#fm-radio-without-gaps) should make it better.
 The receiver finds out by itself and stays in pieces where a station is not heard that way. [How to turn it on](#gapless-step-by-step).
 
 Status (version 0.15.0):
@@ -95,13 +95,13 @@ What is different meanwhile:
 
 ### FM radio without gaps
 
-Gapless can read up to 10.4 million samples a second. The FM band is 20 MHz wide, so at that rate it lies [about four times over itself](#which-rate), and a station is heard as long as it is stronger than all that lies on top of it. For most stations a higher rate is better: up to 27.8 million, faster than the wire, with [short parts left out](#fm-radio-with-parts-left-out). The receiver takes what should sound best.
+Gapless can read up to 10.4 million samples a second. The FM band is 20 MHz wide, so at that rate it lies [about four times over itself](#which-rate), and a station is heard as long as it is stronger than all that lies on top of it. For most stations a higher rate is better: up to 27.8 million, faster than the wire, with [short holes](#fm-radio-short-holes) or [longer parts left out](#fm-radio-with-parts-left-out). The receiver takes what should sound best.
 
 What to expect with about a metre of plain wire and a full band (measured on a real DSO2D15):
 
 | How strong it is over the rest | How it sounds |
 |---|---|
-| 10 dB and more | no ticks. With all of the sound received it is clean; with parts left out the low tones are, and the high ones are rough, the more the less is received |
+| 10 dB and more | no ticks. With all of the sound received it is clean; with parts left out the low tones are, and the high ones are rough, the more the less is received; with short holes only very loud high tones are rough |
 | 7 to 10 dB | now and then a tick; at 7 dB about 60 a second (calculated) |
 | 4 to 7 dB | noise and ticks all the time; speech can be understood |
 | under 4 dB | not heard: it goes on in pieces |
@@ -305,6 +305,25 @@ At 10 MSa/s only the strongest stations stand out. At 13 to 28 MSa/s many more d
 
 What a station of 5 dB in a whole stream had above 4 kHz was 13 to 16 dB more noise than at 9 dB with half of it left out, on a real DSO2D15. So parts left out are not only for the weak ones.
 
+### FM radio: short holes
+
+The holes above are long: in half a millisecond a sound does what it likes, and the web page has to guess. When the holes are shorter than what a sound can do in them, nothing has to be guessed. That is what the receiver does since 2026-12-22, when the kernel module `dsomod_ring.ko` is there (it comes with the network kernel's modules); without it, it goes on [as above](#fm-radio-with-parts-left-out).
+
+At 25 MSa/s it reads **992 samples of every 2,560, about 9,800 times a second**. 40 µs are read, 62 µs are not.
+
+1. **The module** ([`dsomod_ring.c`](../workspace/custom_fw/kernel/ring/dsomod_ring.c)) gets a list of up to 128 places in the ring. One DMA transfer takes the bytes of all of them, and the interrupt at the end of a read starts the next one. A program that started each read by itself would have to wake up 9,800 times a second.
+2. **The reader** in phoenix's process (`hole_loop()` in [`proll.c`](../workspace/custom_fw/src/dsomod/proll.c)) mixes each run down and makes nine points of it, 3.8 µs apart ([`ddch.h`](../workspace/custom_fw/src/dsomod/ddch.h)). When something held it up, it reads shorter runs until it has caught up, so none is lost.
+3. **The decoder** ([`fmh.c`](../workspace/custom_fw/src/dsomod/fmh.c)) knows from a run's points where the station's phase is and how fast it turns. Between two runs the phase goes on by an amount that is known but for whole turns, and how many of those there were follows from the speed before and after the hole. So the phase is followed through all holes, and with it the sound: 29,300 samples a second, all of them calculated from the signal. The stereo pilot and the stereo signal, which would look like sound in so short a run, are taken out by their place in the pilot's turn. RDS is not decoded this way.
+
+**How good it is** (a record of a full FM band from a real DSO2D15, with every sample; from it only the runs were used, and the sound was compared with the one from all samples):
+
+| Station | With parts left out, long holes | Short holes |
+|---|---|---|
+| the five clearest | 4 to 8 dB | 15, 23, 24, 25 and 32 dB |
+| one with very loud high tones | about 4 dB | 4 dB |
+
+**Loud high tones are its limit.** A cymbal or an s can turn the phase by more than a whole turn within a hole, and then nobody can tell which turn it was. The receiver counts how often that was not sure. Above a tenth it changes to runs **half as long, twice as often** (480 of 1,280 samples, 19,500 times a second), where a hole is 32 µs, looks whether that helped, and goes back if it did not, or when the music has become quiet. On made-up stations with loud high tones: 20 dB in place of 12, and 10 in place of 7. On a real DSO2D15 at one very loud station: 12 to 18 % not sure in place of 27.
+
 ### Which rate
 
 Nothing in front of the converter keeps other frequencies out. At 50 MSa/s a station at 103.6 MHz shows up at 3.6 MHz, which is useful: a low rate makes the piece long. But every other station at the same distance from a multiple of 50 MHz shows up there too, together
@@ -377,4 +396,6 @@ The job is a process of its own; phoenix goes on underneath. Before it changes a
 * **FM radio with parts left out** (2026-12-21). On a PC: a tone is 42 to 49 dB above the rest within the runs at 13.9 to 31.3 MSa/s, and in step to a thousandth of a turn over all of them. On a real DSO2D15 with about a metre of wire and a full band: 22 stations went on without a gap, 13 to 14 s each, where five did before; eight stayed in pieces by themselves. One of them at 25 MSa/s for 74 s: no gap, 35 % received, signal-to-noise 14 dB.
   The owner listened to that one: at 22.7 MSa/s it ticked and jumped. The ticks were in the signal, which had 8 dB there; how the rate is chosen was changed for that. The way of filling in was made better the same day, by 2.5 dB on recordings.
   The reader takes 53 to 55 % of the processor, the demodulator 19 to 21 %, and with a web page listening 1 to 8 % are left idle.
+* **FM radio with short holes** (2026-12-22). On a PC: a tone is 43 to 52 dB above the rest at 8 to 25 MSa/s; with noise, with runs that were cut short, and with runs that were lost it goes on in step (`make test-sdr`).
+  On a real DSO2D15 with a plain wire at 25 MSa/s: no run lost in 20 s but for one moment, both with 9,800 and with 19,500 runs a second. The processor is as busy as with parts left out (82 to 84 %): the reader takes less and the decoder more. The reader's first version lost 1 to 14 % of the runs, because it sometimes finished its arithmetic before it started the next list; now a list never waits for that.
 * **Not tried yet:** a loop antenna, a better antenna, speech on the air band, amateur stations, Save Sound on a real scope.

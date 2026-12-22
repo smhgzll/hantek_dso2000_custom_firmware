@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased: an analog TV
+## Unreleased: an analog TV, FM radio with short holes
 
 ### Added
 
+* **FM radio in Gapless sounds much better** ([docs/SDR.md](docs/SDR.md#fm-radio-short-holes)). The scope now reads about 9,800 short runs a second in place of 1,000 long ones, and calculates the sound through the holes between them from the signal; the web page has nothing left to guess. On a record of a real band the five clearest stations have 15 to 32 dB in place of 4 to 8.
+  With very loud high tones it reads twice as many runs. It needs the new kernel module `dsomod_ring.ko`, part of the network kernel's modules; without it the receiver works as before.
 * **Utility → Apps → TV**: an analog PAL B/G station from VHF (channels E2 to E12) at CH1 or CH2, on the scope's screen ([docs/TV.md](docs/TV.md)). There is no tuner: the scope samples the channel at a rate where it folds down whole (band-pass sampling), and the processor turns it into a picture and FM sound, in integers.
   * **Colour**: 17.9 to 31.25 MSa/s, more than the FPGA's wire carries, read in runs of 20,480 samples with the samples between them left out. The whole channel, in colour; a still picture is complete after a few fields; the sound in pieces. E6 and E7 do not fit at any rate and stay black and white.
   * **Gapless**: 8 to 10.4 MSa/s, every sample. Black and white, 1.6 to 2.8 MHz wide; the sound without gaps.
@@ -14,7 +16,7 @@
 * The emulator has a PAL station: `air` kind `pal` ([README](workspace/custom_fw/emu/suniv/README.md)). `make test-tv` is new: a made-up station through a model of the converter, eleven cases, picture and sound checked.
 
 **Tested on a PC, in the emulator, and on a real DSO2D15 without an antenna.** The emulator has no DMA, so the live stream cannot run there; the screen, the keys and the web page ran with recordings. On the real scope the stream came without a loss (Gapless 9.62 MSa/s all the time, Colour 52 % of the time), but its processor decodes the picture from only about one sample in five or six: by the numbers the frame is renewed three to four times a second, in bands (no station was there to see it). With the sound on in Gapless, part of the stream is lost. The decoder was made faster there with the same result byte for byte: the picture 448 to 374 ns a sample in Colour and 502 to 316 in Gapless, the sound 61 to 48 and 69 to 55 ([measured](docs/TV.md#measured-on-a-real-scope)).
-The SPI wire above 100 MHz, which a whole channel without gaps would need, was not tried: it means raising the processor's bus clock, which waits for the owner's decision ([what was tried and what not](docs/TV.md#a-faster-wire-what-was-tried-and-what-not)).
+The SPI wire above 100 MHz, which a whole channel without gaps would need: 200 MHz was tried on a real scope, and the FPGA cannot follow ([what was seen](docs/FPGA_INTERFACE.md#reading-while-the-fpga-writes), [what was tried and what not](docs/TV.md#a-faster-wire-what-was-tried-and-what-not)).
 
 ## 0.15.0 (2026-12-21, pre-release): SDR, a radio receiver, and a USB camera
 

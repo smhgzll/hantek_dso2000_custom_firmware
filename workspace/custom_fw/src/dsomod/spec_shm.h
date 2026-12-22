@@ -29,7 +29,7 @@
 
 #define SPEC_SHM        "/tmp/dsomod-spec.shm"
 #define SPEC_MAGIC      0x43455053u      /* "SPEC" */
-#define SPEC_VERSION    11
+#define SPEC_VERSION    12
 #define SPEC_FRAMES     4                /* the ring */
 #define SPEC_MAXPTS     16384            /* samples a channel a frame */
 #define SPEC_IMG_W      800
@@ -83,6 +83,10 @@ typedef struct {
                                           * between them is left out. Every run starts at a multiple of unit samples; 0: all of it */
     int32_t raw;                         /* with wide: no mixer, the samples themselves go to liq[] as one ring of SPEC_RAW bytes, and
                                           * sq_w counts bytes (the TV, tv_job.c); m, d2 and wtab[] do not count */
+    int32_t period, hop, half;           /* with wide and run: short holes (ddch.h): a run of `run` samples every `period` of them, `hop` pairs
+                                          * from point to point, and the filter's first half; only the points go to liq[], those of a run that was
+                                          * not read in time as zeros. m, d2 and unit do not count. 0: not so */
+    int16_t taps[16];
 } spec_dreq_t;
 
 /* a record, in answer to the request */
@@ -152,6 +156,7 @@ typedef struct {
     volatile uint32_t sq_w;              /* pairs written so far; the next goes to pair sq_w % SPEC_RING of liq[] taken as int32_t[][2] */
     volatile uint32_t sq_gap;            /* sq_w where the last gap was: the ring overran, or the stream began */
     volatile uint32_t sq_over;           /* gaps so far */
+    volatile uint32_t sq_cut;            /* short holes: lists of runs that were cut short to catch up */
     volatile int32_t sq_state;           /* 1 running, 0 not, -1 it could not (the reason in the hooks' report), -2: and a fast one never can */
     volatile int32_t sq_cpu;             /* per mille of the processor the reader takes (diagnostics) */
     volatile int32_t sq_fill;            /* the FPGA's ring: the fullest it got in the last second, per mille */

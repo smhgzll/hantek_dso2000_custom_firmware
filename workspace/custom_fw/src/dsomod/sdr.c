@@ -1,5 +1,6 @@
 /* sdr.c - a station's I/Q pairs to sound (sdr.h, docs/SDR.md) */
 #include "ddcw.h"
+#include "ddch.h"
 #include "sdr.h"
 #include "fir16.h"
 #include "spec_dsp.h"
@@ -131,6 +132,11 @@ static void half_taps(int16_t *h, int n, double fs, double fc, int droop)
  * Taps the same from both ends and an even d2: fir16_even() needs that */
 static int plan_lite(sdr_t *p)
 {
+    if (p->mode == SDR_FM && p->holes) {
+        p->d1 = 1; p->d2 = 1; p->shift = 0;
+        p->r1 = 1 / p->Tr; p->rate = fmh_out(p->Tr) / p->Tr;          /* (r1: the sound is in turns a run) */
+        return fmh_plan(p->holes, p->points, 1 / p->fs, p->Tr, p->off, p->mirror);
+    }
     if (p->mode != SDR_FM || p->fs < 1.2 * p->bw || p->fs < 70000) return -1;
     p->d1 = 1; p->r1 = p->fs; p->shift = 0;
     p->n1 = (int)ceil(47 / (14.36 * 0.25 * p->bw / p->fs) / 4) * 4;
@@ -340,6 +346,16 @@ static int fm_runs(const sdr_t *p, const int16_t *iq, int32_t *tmp, int max, sdr
     return out;
 }
 
+/* and for short ones with short holes: fmh.h has it all */
+static int fm_holes(const sdr_t *p, const int16_t *iq, int n, int32_t *tmp, int max, sdr_res_t *r)
+{
+    fmh_res_t h;
+    int out = fmh_run(p->holes, iq, n / p->points, tmp, max, &h);
+    for (int i = 0; i < out; i++) tmp[i] *= TURN * FRAC / (1 << 20);
+    r->level = h.level; r->snr = h.snr; r->offset = h.offset; r->dev = h.dev; r->pilot = h.pilot; r->doubt = h.doubt; r->missing = h.missing; r->cut = h.cut;
+    return out;
+}
+
 #define PAIR(i, q) (int32_t)((uint32_t)(q) << 16 | (uint16_t)(i))
 int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp, int max, double *gain, sdr_res_t *r,
             sdr_mpx_t mpx, void *arg)
@@ -372,7 +388,7 @@ int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp
     tables();
     double hz = p->r1 / TURN;
     if (p->lite) {
-        out = !c ? 0 : p->runs ? fm_runs(p, iq, tmp, max, r) : fm_lite(p, iq, n, tmp, max, r);
+        out = !c ? 0 : p->holes ? fm_holes(p, iq, n, tmp, max, r) : p->runs ? fm_runs(p, iq, tmp, max, r) : fm_lite(p, iq, n, tmp, max, r);
         if (!out) return 0;
         r->n = out;
         goto sound;
@@ -782,8 +798,59 @@ int sdr_runs_plan(double fc, double bw, int mode, int div, sdr_rec_t *r)
     return 0;
 }
 
-int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, double fswide, double fsrun, uint64_t skip, sdr_rec_t *r)
+/* Short holes: the read of a run costs the wire 2 us more than its bytes, 24 of which come before the samples, and the
+ * interrupt between two takes 2 (measured). Of the time that is left 6 % stay for the rest: phoenix wants the port as
+ * well. The period: a part of the ring, so that no run goes over its end, near to 92 us. Longer ones have longer holes,
+ * shorter ones lose more at the runs' ends, and there are more interrupts */
+#ifndef HOLES_WIRE
+#define HOLES_WIRE 0.88     /* the share of the time that the port is to be busy: other interrupts want theirs */
+#endif
+int sdr_holes_plan(double fc, double bw, int mode, int div, int dense, sdr_rec_t *r)
 {
+    static const int PERIOD[] = { 640, 1024, 1280, 2048, 2560, 4096 };
+    double fs = 250e6 / div, fa = sdr_alias(fc, fs, NULL), best = 1e9, T = dense ? 48e-6 : 92e-6;
+    int blocks = 0;
+    if (mode != SDR_FM || div < 8 || div > 31 || fs < 32 * bw || fs > 32e6) return -1;
+    *r = (sdr_rec_t){ .fs = fs, .m = DDCW_M, .d2 = 1, .div = div, .mid = wide_near(fa / fs, &blocks) * fs };
+    r->wide = blocks;
+    for (unsigned i = 0; i < sizeof PERIOD / sizeof PERIOD[0]; i++) {
+        double e = fabs(log(PERIOD[i] / fs / T));
+        if (e < best) { best = e; r->period = PERIOD[i]; }
+    }
+    int bytes = (int)((HOLES_WIRE * r->period / fs * 1e6 - 3.8) / 0.08) & ~15, least = r->period / 16 * 13;
+    r->run = (bytes - 24) & ~7;
+    if (r->run > least) r->run = least & ~7;             /* (slow enough to be read whole: three quarters say as much, for less work) */
+    if (r->run > 8 * DDCH_MAXN) r->run = 8 * DDCH_MAXN;
+    /* the filter: 9 us, less for a short run, a window without sharp ends; a point every 3.8 us or less */
+    T = r->period / fs;
+    r->half = (int)lrint((T > 72e-6 ? 9e-6 : T / 8) * fs / 8 / 4) * 2;
+    if (r->half > DDCH_HALF) r->half = DDCH_HALF;
+    if (r->half < 2) r->half = 2;
+    r->hop = (int)lrint((T > 76.8e-6 ? 3.84e-6 : T / 20) * fs / 8);
+    if (r->hop < 2) r->hop = 2;
+    double w[DDCH_HALF], sum = 0;
+    for (int i = 0; i < r->half; i++) { double u = 2.0 * i / (2 * r->half - 1) - 1; w[i] = bessel0(2.2 * sqrt(1 - u * u)); sum += 2 * w[i]; }
+    for (int i = 0; i < r->half; i++) r->taps[i] = (int16_t)lrint(w[i] / sum * 32768);
+    while ((r->points = (r->run / 8 - 2 * r->half) / r->hop + 1) > FMH_MAXM) r->hop++;
+    if (r->points < 5) return -1;
+    r->run = 8 * (2 * r->half + (r->points - 1) * r->hop);
+    r->out = fs / 8 / r->hop;
+    r->share = (double)r->run / r->period;
+    return 0;
+}
+
+/* a third of the noise less heard in a run of half the time, and the whole turns are less sure: 1.5 dB at 45 %. What is
+ * lost in the holes themselves of a programme as loud as they are: about 35 dB with 45 % received (a real record) */
+double sdr_clean_holes(double fold, double share)
+{
+    double f = fold - 2.7 * (1 - share), c = -10 * log10(pow(10, -fm_clean(f) / 10) + pow(10, -(26 + 20 * share) / 10));
+    return c - fm_ticks(f);
+}
+
+int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, double fswide, double fsrun, int holes, uint64_t skip, sdr_rec_t *r)
+{
+    if (mode != SDR_FM) holes = 0;
+    if (holes) fswide = fsrun = 0;
     /* what is enough: FM's sound gets no better from there on */
     double best = -1e9, most = mode == SDR_FM ? 25 : 40;
     /* the fast ones first */
@@ -817,6 +884,20 @@ int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int 
         best = score;
         sdr_rec_t c = { .fs = fs, .m = m, .d2 = d2, .step = (uint32_t)step, .fold = f, .out = fs / D, .div = q, .mid = step * fs / 4096, .share = 1, .clean = sdr_clean(f, 1) };
         *r = c;
+    }
+    if (holes) {                                             /* (compared as below) */
+        double sure = best > -1e8 ? sdr_clean(r->fold - 1.5, 1) : -99;
+        for (int q = 8; q < 32; q++) {
+            double f;
+            sdr_rec_t c;
+            if (skip >> q & 1 || (f = sdr_fold(p, nbins, df, fc, bw, 250e6 / q)) < -90 || sdr_holes_plan(fc, bw, mode, q, holes == 2, &c)) continue;
+            c.fold = f;
+            c.clean = sdr_clean_holes(f, c.share);
+            double s = sdr_clean_holes(f - 1.5, c.share);
+            if (s <= sure) continue;
+            best = 0; sure = s; *r = c;
+        }
+        return best > -1e8 ? 0 : -1;
     }
     /* faster than the wire: when that is cleaner. Compared by what is left when the spectrum promises 1.5 dB too much:
      * from 5 to 3 dB FM falls off a cliff */

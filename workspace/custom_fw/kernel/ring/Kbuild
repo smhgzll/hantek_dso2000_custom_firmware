@@ -1,0 +1,2 @@
+# dsomod_ring.ko (kernel/build_ring.sh, docs/SDR.md "Short holes")
+obj-m += dsomod_ring.o

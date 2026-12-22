@@ -33,6 +33,14 @@
  * Every run is mixed as a stream of its own, and where it began is noted
  * (sq_run), so the receiver knows to the sample what is missing.
  *
+ * With short holes (dreq.period; the kernel's module dsomod_ring) the same rates
+ * are read in runs of about a thousand samples, ten thousand times a second: a
+ * list of up to 64 reads goes to the module at once, and the port's interrupt
+ * starts one after the other. Between two of them the signal goes unheard for
+ * 60 us only, so short that the receiver can follow a station's phase through it
+ * (fmh.c): nothing is missing in the sound. Each run becomes a handful of points
+ * here (ddch.h).
+ *
  * The TV (dreq.raw) wants the samples themselves, at 17 to 32 MSa/s with parts
  * left out: they go to the shared memory as they are, a ring of bytes.
  *
@@ -49,7 +57,10 @@
 #include "spec_shm.h"
 #include "ddc.h"
 #include "ddcw.h"
+#include "ddch.h"
+#include "fmh.h"
 #include "pbulk.h"
+#include "../../kernel/ring/dsomod_ring.h"
 
 _Static_assert(sizeof(((spec_shm_t *)0)->wtab) == sizeof(((ddcw_t *)0)->tab), "ddcw.h's table");
 _Static_assert(__builtin_offsetof(spec_shm_t, liq) % 8 == 0 && sizeof(((spec_shm_t *)0)->liq) == (size_t)SPEC_RING * 8, "the stream's ring");
@@ -382,14 +393,126 @@ static int skip_loop(spec_shm_t *s, uint32_t id, double fs, uint32_t piece, uint
     return ret;
 }
 
+/* short holes: run k begins at sample k * period + 8, counted from the ring's start (8: a read begins 7 bytes early, and never
+ * before the ring's own start). A list of them is on its way while the last one is mixed. The writer goes on meanwhile; the
+ * reads are a little faster than it is, so a list begins as many samples behind it as it catches up. A list that the writer
+ * came too near to is given up: its runs become zeros, the time goes on */
+static ddch_t g_dh;
+static int hole_loop(spec_shm_t *s, uint32_t id, double fs, uint32_t size, const spec_dreq_t *q)
+{
+    enum { LIST = 128, FIRST = 8 };                              /* (size - 32: lines() takes up to 31 bytes more than a run has) */
+    /* a run as it should be, and one that is cut short at both ends: with those the reader catches up */
+    struct shape { uint32_t skip, run, bytes, wire, list, ahead; } sh[2];
+    const uint32_t period = (uint32_t)q->period, m = (uint32_t)g_dh.points, a_ms = (uint32_t)(fs * 0.001024), safe = RING - (uint32_t)(fs * 250e-6);
+    for (int i = 0; i < 2; i++) {
+        struct shape *h = &sh[i];
+        h->skip = i ? (uint32_t)fmh_cut((int)m) : 0;
+        h->run = (uint32_t)q->run - 2 * h->skip * (uint32_t)q->hop * DDCW_M;
+        h->bytes = (h->run + RING_HEAD + 15) & ~15u;
+        h->wire = (uint32_t)(fs * (h->bytes * 0.08e-6 + 3.8e-6));
+        h->list = (size - 32) / h->bytes; if (h->list > LIST) h->list = LIST;
+        h->ahead = h->run + 64 + (period > h->wire ? (period - h->wire) * h->list : 0);
+    }
+    const uint32_t behind = sh[0].ahead + (uint32_t)(fs * 500e-6);
+    struct { uint32_t n, k, i; int bad; const struct shape *h; } fly = { 0 }, got = { 0 };      /* the list on its way; the one that is mixed, up to run i */
+    uint32_t at[LIST], w = s->sq_w;
+    int32_t *ring = (int32_t *)(void *)&s->liq[0][0], pt[2 * 64];
+    int half = 0, waits = 0, ret = 0;
+    const uint8_t *x = NULL;
+    uint64_t wabs = writer();
+    int64_t asked = clk(CLOCK_MONOTONIC);
+    uint32_t k = (uint32_t)(wabs / period) + 1;                 /* the next run to read; k * period stays under 2^32 * period */
+    while (wanted(s, id)) {
+        if (fly.n && got.i == got.n) {
+            if (!(x = pbulk_rend(&waits))) return -1;
+            got = fly; fly.n = 0; half ^= 1;
+        }
+        int64_t t = clk(CLOCK_MONOTONIC), due = INT64_MAX;      /* due: when the next list can begin */
+        if (!fly.n) {
+            if (t - asked > 50000) {                            /* (the clock says how far it is until then) */
+                pbulk_clear();
+                uint32_t wp = writer();
+                t = clk(CLOCK_MONOTONIC);
+                uint64_t about = wabs + ((uint64_t)(t - asked) * a_ms >> 10);
+                int32_t off = (int32_t)((wp + RING - (uint32_t)(about % RING)) % RING);
+                wabs = about + (uint64_t)(int64_t)(off > (int32_t)RING / 2 ? off - (int32_t)RING : off);
+                asked = t;
+            }
+            uint64_t now = wabs + ((uint64_t)(t - asked) * a_ms >> 10), from = (uint64_t)k * period + FIRST;
+            uint32_t lag = now > from ? now - from > RING ? RING : (uint32_t)(now - from) : 0;
+            if (lag > g_sec.fill) g_sec.fill = lag;
+            if (lag > safe) {                                   /* held up: on with what comes next, behind what the last list had */
+                if (got.i == got.n) {
+                    uint32_t next = (uint32_t)(now / period) + 1, lost = next - k;
+                    k = next;
+                    s->sq_over++;
+                    if (lost > 1000) { s->sq_gap = w; lost = 0; }       /* a tenth of a second: a gap */
+                    for (uint32_t j = 0; j < lost * m; j++, w++) { int32_t *o = ring + 2 * (w & (SPEC_RING - 1)); o[0] = o[1] = 0; }
+                    __sync_synchronize();
+                    s->sq_w = w;
+                    continue;
+                }
+            } else if (lag >= sh[0].ahead) {
+                const struct shape *h = &sh[0];
+                uint32_t list = h->list;
+                if (lag > behind && sh[1].skip) {               /* (as many as have come in by the time they are read) */
+                    h = &sh[1];
+                    list = period > h->wire ? (lag - h->run - 64) / (period - h->wire) : h->list;
+                    if (list > h->list) list = h->list;
+                    s->sq_cut++;
+                }
+                if (waits) nap(50);
+                waits = 0;
+                for (uint32_t i = 0; i < list; i++) at[i] = (uint32_t)(((uint64_t)(k + i) * period) % RING) + FIRST - 7 + h->skip * (uint32_t)q->hop * DDCW_M;
+                if (pbulk_rstart(at, (int)list, h->bytes, half)) return -1;
+                t = clk(CLOCK_MONOTONIC);
+                fly.n = list; fly.i = 0; fly.k = k; fly.h = h; fly.bad = wabs + ((uint64_t)(t - asked) * a_ms >> 10) > from + safe + (uint64_t)(fs * 100e-6);
+                k += list;
+            } else due = t + (int64_t)((sh[0].ahead - lag) * 1e6 / fs) + 1;
+        }
+        /* the list before this one, a few runs at a time while the port has nothing to do */
+        while (got.i < got.n) {
+            const uint32_t run = got.h->run, skip = got.h->skip;
+            uint8_t *b = g_buf[0];
+            if (!got.bad) {
+                lines(b, x + RING_HEAD, (int)((run + 31) & ~31u));
+                if (!(got.i & 7)) for (uint32_t j = 0; j < run; j += 16) {
+                    int v = b[j];
+                    if (v < g_lo) g_lo = v;
+                    if (v > g_hi) g_hi = v;
+                    if (v == 0 || v == 255) g_clip += 8;
+                }
+                ddch_run(&g_dh, b, got.k + got.i, (int)skip, pt + 2 * skip);
+            }
+            for (uint32_t j = 0; j < m; j++, w++) {
+                int32_t *o = ring + 2 * (w & (SPEC_RING - 1));
+                const int no = got.bad || j < skip || j >= m - skip;
+                o[0] = no ? 0 : pt[2 * j]; o[1] = no ? 0 : pt[2 * j + 1];
+            }
+            x += got.h->bytes; got.i++;
+            if (due != INT64_MAX && !(got.i & 1) && clk(CLOCK_MONOTONIC) >= due) break;
+        }
+        __sync_synchronize();
+        s->sq_w = w;
+        if (!fly.n && got.i == got.n) {
+            long us = (long)(due - clk(CLOCK_MONOTONIC));
+            if (us > 0) nap(us < 60 ? 60 : us > 5000 ? 5000 : us);
+        }
+        if (second(s)) { ret = 1; break; }
+    }
+    if (fly.n) pbulk_rend(&waits);
+    return ret;
+}
+
 /* before it: the long pieces are compared with short ones, in the ring while it is written slowly; once is enough as
- * long as phoenix runs. 0 = they work, and the port stays open (pbulk_begin()) */
+ * long as phoenix runs. 0 = they work, and the port stays open (pbulk_begin()). piece 0: the lists of short holes */
 static int wide_ready(uint32_t piece)
 {
-    int ok = 0, tries = 0;
-    if (!piece) return -1;
+    int ok = 0, tries = 0, lists = !piece;
+    if (lists && !pbulk_ring_open()) return -1;
     pbulk_begin();
-    if (pbulk_long_known()) return 0;
+    if (lists ? !pbulk_ring_check(RING) : pbulk_long_known()) return 0;
+    if (lists) piece = PIECE;
     for (int k = 0; k < 60 && !ok && tries < 6; k++) {
         /* 200 kSa/s: once round in 0.4 s. (Again each time: phoenix may arm roll mode itself, with the stream's rate) */
         if ((!k || tries) && pdeep_rearm(1250)) break;
@@ -398,7 +521,7 @@ static int wide_ready(uint32_t piece)
         if (w < piece + 1000 || w > RING - 6000) { nap(20000); continue; }
         uint32_t at = (w + 6000 + piece < RING ? w + 6000 : w - 500 - piece) & ~31u;       /* what is written next but 6000, or what was */
         if (!tries) pbulk_check(at, g_buf[0], PIECE, 0);
-        ok = !pbulk_long(at);
+        ok = lists ? !pbulk_ring_check(at) : !pbulk_long(at);
         if (!ok) nap(tries * 10000);
         tries++;
     }
@@ -412,19 +535,25 @@ static void stream(spec_shm_t *s)
     __sync_synchronize();
     int same = s->sq_id == q.seq;                       /* (again after phoenix left roll mode for a moment) */
     if (!q.seq || (q.seq & 1) || s->dreq.seq != q.seq || !q.roll || (same && s->sq_state < 0)) return;
-    int wide = q.wide, raw = q.raw != 0;
-    if ((raw ? !wide : wide ? q.m != DDCW_M || q.d2 < 2 || q.d2 > DDCW_MAXD2 || wide < 1 || wide > DDCW_BLOCKS : q.m < 2 || q.m > DDC_MAXM || q.d2 < 1 || q.d2 > SPEC_LONG_D2) ||
+    int wide = q.wide, raw = q.raw != 0, holes = !raw && wide && q.period;
+    if (holes ? wide < 1 || wide > DDCW_BLOCKS || q.div < 8 || q.div > 31 || !(q.fs > 0) || q.period < 256 || q.period > 8192 || q.period % 8 || RING % q.period ||
+                q.run < 256 || q.run > 8 * DDCH_MAXN || q.run % 8 || q.run + RING_HEAD + 16 > q.period || q.half < 2 || q.half > DDCH_HALF || q.half & 1 || q.hop < 2 ||
+                q.run / 8 < 2 * q.half || (q.run / 8 - 2 * q.half) / q.hop >= 64
+              : (raw ? !wide : wide ? q.m != DDCW_M || q.d2 < 2 || q.d2 > DDCW_MAXD2 || wide < 1 || wide > DDCW_BLOCKS : q.m < 2 || q.m > DDC_MAXM || q.d2 < 1 || q.d2 > SPEC_LONG_D2) ||
         q.div < (wide && q.run ? 8 : 20) || q.div > 25000 || !(q.fs > 0) ||
         (q.run && (q.unit < 64 || q.unit % 32 || q.run < 4096 || q.run > (int)RING / 4 || q.run % q.unit || (!raw && q.unit % (DDCW_M * q.d2))))) {
         fail(s, q.seq, "the receiver asked for a stream that cannot be had");
         return;
     }
     if (!in_roll()) return;                              /* (the receiver switches phoenix to roll mode: soon) */
-    uint32_t piece = wide ? pbulk_lprepare() : 0;
+    uint32_t piece = wide && !holes ? pbulk_lprepare() : 0;
+    if (wide && !holes && !piece) { fail_as(s, q.seq, -2, "no long pieces of the FPGA's ring: slower streams only"); return; }
     if (wide) prio(1);
-    if (wide && wide_ready(piece)) { prio(0); fail_as(s, q.seq, -2, "no long pieces of the FPGA's ring: slower streams only"); return; }
+    if (holes && wide_ready(0)) { pbulk_end(); prio(0); fail_as(s, q.seq, -3, "no lists of short reads (dsomod_ring.ko): FM radio with longer parts left out"); return; }
+    if (wide && !holes && wide_ready(piece)) { prio(0); fail_as(s, q.seq, -2, "no long pieces of the FPGA's ring: slower streams only"); return; }
     g_raw = raw;
     if (raw) memset(&g_dw, 0, sizeof g_dw);
+    else if (holes) ddch_start(&g_dh, s->wtab, wide, q.run, q.period, q.taps, q.half, q.hop);
     else if (wide) ddcw_start(&g_dw, s->wtab, wide, q.d2);
     else ddc_start(&g_dd, s->mix, q.step, q.m, q.d2);
     __sync_synchronize();
@@ -432,7 +561,7 @@ static void stream(spec_shm_t *s)
     if (pdeep_rearm((uint32_t)q.div)) { pbulk_end(); prio(0); fail(s, q.seq, "the rate could not be written to the FPGA"); return; }
     nap(5000);
     double fs = 250e6 / q.div;
-    if (!same || q.run) s->sq_w = s->sq_over = 0;
+    if (!same || q.run) s->sq_w = s->sq_over = s->sq_cut = 0;
     else s->sq_over++;
     s->sq_gap = s->sq_w;
     s->sq_fill = s->sq_cpu = 0;
@@ -441,19 +570,20 @@ static void stream(spec_shm_t *s)
     __sync_synchronize();
     s->sq_id = q.seq;
     phook_report("roll", "on", raw ? "the TV's samples, with short parts left out or without: roll mode, its ring read in long pieces"
+                               : holes ? "the receiver's fast stream with short holes: roll mode, its ring read in lists of short runs"
                                : q.run ? "the receiver's fast stream with short parts left out: roll mode, its ring read in long pieces" : wide ? "the receiver's fast stream without gaps: roll mode, its ring read in long pieces as it is written"
                                     : "the receiver's stream without gaps: roll mode, its ring read as it is written");
     prio(1);
     g_streams = wide ? 2 : 1;
     if (!wide) pbulk_begin();
     second_start();
-    int r = q.run ? skip_loop(s, q.seq, fs, piece, (uint32_t)q.run, (uint32_t)q.unit) : wide ? wide_loop(s, q.seq, fs, piece) : slow_loop(s, q.seq, fs);
+    int r = holes ? hole_loop(s, q.seq, fs, (uint32_t)pbulk_ring_open(), &q) : q.run ? skip_loop(s, q.seq, fs, piece, (uint32_t)q.run, (uint32_t)q.unit) : wide ? wide_loop(s, q.seq, fs, piece) : slow_loop(s, q.seq, fs);
     pbulk_end();
     g_streams = 0;
     g_raw = 0;
     prio(0);
     if (r > 0) fail(s, q.seq, "the processor could not keep up: the stream stopped");
-    else if (r < 0) fail_as(s, q.seq, -2, "a long piece did not come: slower streams only");
+    else if (r < 0) fail_as(s, q.seq, holes ? -3 : -2, holes ? "a list of short reads did not come: FM radio with longer parts left out" : "a long piece did not come: slower streams only");
     else s->sq_state = 0;
 }
 

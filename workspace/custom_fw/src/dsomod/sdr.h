@@ -12,6 +12,7 @@
 #pragma once
 #include <stdint.h>
 #include "spec_dsp.h"
+#include "fmh.h"
 
 enum { SDR_FM, SDR_NFM, SDR_AM, SDR_USB, SDR_LSB, SDR_CW, SDR_MODES };
 extern const char *const SDR_NAMES[SDR_MODES];
@@ -64,6 +65,9 @@ typedef struct {
     void (*tick)(void);                     /* called every SDR_BLOCK pairs (the job's keys), or NULL */
     sdr_cont_t *cont;                       /* NULL: each call is a piece of its own; else Gapless */
     sdr_runs_t *runs;                       /* lite with cont: runs, not a stream without gaps; or NULL */
+    fmh_t *holes;                           /* the same for short holes: the pairs are fmh.h's points, planned by sdr_plan() from points
+                                             * and Tr, the period (fs: the points that a second has room for, 1 / their distance); or NULL */
+    int points; double Tr;
 } sdr_t;
 
 typedef struct {
@@ -75,6 +79,8 @@ typedef struct {
     double pilot;                           /* FM: deviation of the 19 kHz pilot, Hz; 0 none */
     double depth;                           /* AM: 0 .. 1 and more */
     double peak;                            /* the sound before the gain: Hz of deviation, or units of the pairs */
+    int missing, cut;                            /* short holes: runs that were not read in time */
+    double doubt;                           /* short holes: the share of them whose turns were not sure (fmh.h); a third: nothing was */
 } sdr_res_t;
 
 /* takes an FM station's signal before the sound's filter, for RDS (rds.h): x
@@ -121,6 +127,8 @@ typedef struct {
     int div;                                /* the rate is 250 MSa/s by this, not the one that goes with depth and tdiv; 0: it is that */
     int wide;                               /* sdr_gapless(): mixed by ddcw.h, with so many blocks of eight samples in its table; 0: ddc.h */
     double mid;                             /* sdr_gapless(): the middle of the pairs' band in the sampled one, Hz */
+    int period, hop, half, points;          /* sdr_gapless(): short holes (ddch.h): a run of `run` samples every `period`, its points; 0: not so */
+    int16_t taps[16];
     int run, unit;                          /* sdr_gapless(): faster than the wire: only runs of so many samples, each at a multiple of unit; 0: all */
     double share, clean;                    /* of the time that is received then (else 1); how clean the sound should be, dB */
 } sdr_rec_t;
@@ -136,11 +144,17 @@ int sdr_choose(const float *p, int nbins, double df, double fc, double bw, int m
  * -1: none */
 /* how clean FM radio's sound is, dB, less what its ticks cost: the others on its place so far below it, that part of it received */
 double sdr_clean(double fold, double share);
-int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, double fswide, double fsrun, uint64_t skip, sdr_rec_t *r);      /* skip: a bit for each divider under 64 not to take */
+/* the same with short holes */
+double sdr_clean_holes(double fold, double share);
+/* skip: a bit for each divider under 64 not to take; holes: the scope can read short runs in a row (dsomod_ring.ko): instead of the fast
+ * streams, whole or with parts left out */
+int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, double fswide, double fsrun, int holes, uint64_t skip, sdr_rec_t *r);
 /* the fast stream at 250 MHz / div for this station (without fold); -1: too slow for the bandwidth */
 int sdr_wide_plan(double fc, double bw, int mode, int div, sdr_rec_t *r);
 /* the same with parts left out (without fold and clean) */
 int sdr_runs_plan(double fc, double bw, int mode, int div, sdr_rec_t *r);
+/* the same with short holes: r->period, run, hop, taps */
+int sdr_holes_plan(double fc, double bw, int mode, int div, int dense, sdr_rec_t *r);
 /* ddcw.h's table for r->wide: its words (blocks * 10) */
 void sdr_wide_table(const sdr_rec_t *r, int32_t *tab);
 /* the record that shows lo..hi for t seconds at a rate under twice that (a
