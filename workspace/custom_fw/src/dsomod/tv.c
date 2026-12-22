@@ -75,39 +75,103 @@ static inline int isq(uint32_t v)                /* sqrt(v), 10 bits of it right
 #define W2 308
 #define W3 131
 
+/* the half-band's taps on the odd samples o[k-4] .. o[k+3] (W3, W2, W1, W0, -W0, -W1, -W2, -W3), a pair a word */
+#define PK2(lo, hi) ((uint32_t)(uint16_t)(int16_t)(hi) << 16 | (uint16_t)(int16_t)(lo))
+static const uint32_t g_qc[4] = { PK2(W3, W2), PK2(W1, W0), PK2(-W0, -W1), PK2(-W2, -W3) };
+
+/* Q of envelope sample k one at a time: at the ends the nearest odd sample in place of what is not there */
+static int q_one(const uint8_t *x, int m, int k)
+{
+    int d0, d1, d2, d3;
+    if (k >= 4 && k + 4 <= m) {
+        const uint8_t *p = x + 2 * k + 1;
+        d0 = p[-2] - p[0]; d1 = p[-4] - p[2]; d2 = p[-6] - p[4]; d3 = p[-8] - p[6];
+    } else {
+        int q[8];
+        for (int i = 0; i < 8; i++) {
+            int j = k - 4 + i;
+            j = j < 0 ? 0 : j > m - 1 ? m - 1 : j;
+            q[i] = x[2 * j + 1];
+        }
+        d0 = q[3] - q[4]; d1 = q[2] - q[5]; d2 = q[1] - q[6]; d3 = q[0] - q[7];
+    }
+    return (W0 * d0 + W1 * d1 + W2 * d2 + W3 * d3) >> 8;
+}
+
+/* Q of envelope samples k0 .. k0 + cnt - 1 into q. Two at a time where it can (x 4-aligned): five words hold the
+ * odd samples o[k-4] .. o[k+4] in their halves ((w >> 8) & 0x00FF00FF), 16 one-cycle multiplies give both, the same
+ * sums as q_one() */
+static void env_q(int16_t *q, const uint8_t *x, int m, int k0, int cnt, int fast)
+{
+    int k = k0, end = k0 + cnt;
+    for (; k < end && (!fast || k < 4 || (k & 1)); k++) q[k - k0] = (int16_t)q_one(x, m, k);
+    const uint32_t M = 0x00FF00FFu, C01 = g_qc[0], C23 = g_qc[1], C45 = g_qc[2], C67 = g_qc[3];
+    for (; k + 2 <= end && k + 5 <= m; k += 2) {
+        const uint8_t *p = x + 2 * k - 8;        /* the word with o[k-4] and o[k-3] */
+        uint32_t a = (ld4(p) >> 8) & M, b = (ld4(p + 4) >> 8) & M, c = (ld4(p + 8) >> 8) & M, d = (ld4(p + 12) >> 8) & M;
+        uint32_t f = (ld4(p + 16) >> 8) & M;
+        int32_t q0 = M_BB(a, C01, 0), q1 = M_TB(a, C01, 0);
+        q0 = M_TT(a, C01, q0); q1 = M_BT(b, C01, q1);
+        q0 = M_BB(b, C23, q0); q1 = M_TB(b, C23, q1);
+        q0 = M_TT(b, C23, q0); q1 = M_BT(c, C23, q1);
+        q0 = M_BB(c, C45, q0); q1 = M_TB(c, C45, q1);
+        q0 = M_TT(c, C45, q0); q1 = M_BT(d, C45, q1);
+        q0 = M_BB(d, C67, q0); q1 = M_TB(d, C67, q1);
+        q0 = M_TT(d, C67, q0); q1 = M_BT(f, C67, q1);
+        q[k - k0] = (int16_t)(q0 >> 8); q[k + 1 - k0] = (int16_t)(q1 >> 8);
+    }
+    for (; k < end; k++) q[k - k0] = (int16_t)q_one(x, m, k);
+}
+
+#define ENV_B 512                                /* envelope samples a batch (their Q in a buffer that stays in the cache) */
+
+/* The same arithmetic as one loop with everything in it would do, in two: Q a batch at a time (env_q()), then the
+ * zero at the sound, the notch and the length. (On the scope it was 152 to 209 ns a sample in one loop: eight byte
+ * loads, the constants as chains of shifts and adds, 32-bit multiplies and too few registers) */
 int tv_env(int16_t *e, const uint8_t *x, int n, int dc16, int sr, int si, const tv_notch_t *nz)
 {
-    int m = n / 2, pi = 0, pq = 0;
-    int32_t xr = 0, xi = 0, yr = 0, yi = 0;
+    int m = n / 2;
+    if (m <= 0) return 0;
     sq_init();
-    for (int k = 0; k < m; k++) {
-        int d0, d1, d2, d3;
-        if (k >= 4 && k + 4 <= m) {
-            const uint8_t *p = x + 2 * k + 1;
-            d0 = p[-2] - p[0]; d1 = p[-4] - p[2]; d2 = p[-6] - p[4]; d3 = p[-8] - p[6];
-        } else {                                 /* at the ends: the nearest odd sample in place of what is not there */
-            int q[8];
-            for (int i = 0; i < 8; i++) {
-                int j = k - 4 + i;
-                j = j < 0 ? 0 : j > m - 1 ? m - 1 : j;
-                q[i] = x[2 * j + 1];
+    int16_t q[ENV_B];
+    const int fast = !((uintptr_t)x & 3), nsi = -si;
+    /* the first sample's I and Q start the filters, as if it had been there before */
+    int I = (x[0] << 4) - dc16, Q = q_one(x, m, 0);
+    int pi = I, pq = Q;
+    int32_t xr = I, xi = Q, yr, yi;
+    if (sr | si) { xr = I - ((sr * I - si * Q) >> 14); xi = Q - ((sr * Q + si * I) >> 14); }
+    yr = xr; yi = xi;
+    for (int k0 = 0; k0 < m; k0 += ENV_B) {
+        int cnt = m - k0 < ENV_B ? m - k0 : ENV_B;
+        env_q(q, x, m, k0, cnt, fast);
+        const uint8_t *xe = x + 2 * k0;
+        int16_t *ee = e + k0;
+        if (nz) {                                /* Gapless: the zero, then a narrow notch (z - e^jw z_-1 + r e^jw y_-1) */
+            /* 16-bit products here too: |(I, Q)| <= 5553 (4080 and 3767), the zero at most doubles it (11106), the
+             * notch's impulse response sums to 2 at most (22212): every value fits 16 bits, the squares' sum 31 */
+            const int zr = nz->zr, zi = nz->zi, nzi = -nz->zi, pr = nz->pr, pim = nz->pi, npi = -nz->pi;
+            for (int j = 0; j < cnt; j++) {
+                int i0 = (xe[2 * j] << 4) - dc16, q0 = q[j];
+                int ar = i0 - (M_BB(sr, pi, M_BB(nsi, pq, 0)) >> 14), ai = q0 - (M_BB(sr, pq, M_BB(si, pi, 0)) >> 14);
+                pi = i0; pq = q0;
+                int32_t ur = ar - (M_BB(zr, xr, M_BB(nzi, xi, 0)) >> 14) + (M_BB(pr, yr, M_BB(npi, yi, 0)) >> 14);
+                int32_t ui = ai - (M_BB(zr, xi, M_BB(zi, xr, 0)) >> 14) + (M_BB(pr, yi, M_BB(pim, yr, 0)) >> 14);
+                xr = ar; xi = ai; yr = ur; yi = ui;
+                ee[j] = (int16_t)isq((uint32_t)M_BB(ui, ui, M_BB(ur, ur, 0)));
             }
-            d0 = q[3] - q[4]; d1 = q[2] - q[5]; d2 = q[1] - q[6]; d3 = q[0] - q[7];
+        } else if (sr | si) {                    /* Colour: the zero at the sound carrier (z - e^jw z_-1), 16-bit products */
+            for (int j = 0; j < cnt; j++) {
+                int i0 = (xe[2 * j] << 4) - dc16, q0 = q[j];
+                int ar = i0 - (M_BB(sr, pi, M_BB(nsi, pq, 0)) >> 14), ai = q0 - (M_BB(sr, pq, M_BB(si, pi, 0)) >> 14);
+                pi = i0; pq = q0;
+                ee[j] = (int16_t)isq((uint32_t)M_BB(ai, ai, M_BB(ar, ar, 0)));
+            }
+        } else {
+            for (int j = 0; j < cnt; j++) {
+                int i0 = (xe[2 * j] << 4) - dc16, q0 = q[j];
+                ee[j] = (int16_t)isq((uint32_t)M_BB(q0, q0, M_BB(i0, i0, 0)));
+            }
         }
-        int I = (x[2 * k] << 4) - dc16;
-        int Q = (W0 * d0 + W1 * d1 + W2 * d2 + W3 * d3) >> 8;
-        if (sr | si) {                           /* the sound out: z - e^jw z_-1 */
-            if (!k) { pi = I; pq = Q; }
-            int yr = I - ((sr * pi - si * pq) >> 14), yi = Q - ((sr * pq + si * pi) >> 14);
-            pi = I; pq = Q; I = yr; Q = yi;
-        }
-        if (nz) {                                /* a narrow notch: z - e^jw z_-1 + r e^jw y_-1 */
-            if (!k) { xr = yr = I; xi = yi = Q; }
-            int32_t ur = I - ((nz->zr * xr - nz->zi * xi) >> 14) + ((nz->pr * yr - nz->pi * yi) >> 14);
-            int32_t ui = Q - ((nz->zr * xi + nz->zi * xr) >> 14) + ((nz->pr * yi + nz->pi * yr) >> 14);
-            xr = I; xi = Q; yr = ur; yi = ui; I = ur; Q = ui;
-        }
-        e[k] = (int16_t)isq((uint32_t)(I * I + Q * Q));
     }
     return m;
 }
