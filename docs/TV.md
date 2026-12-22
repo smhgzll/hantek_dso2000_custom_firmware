@@ -10,7 +10,7 @@ Status (2026-12-22, not in a release yet):
 * **On a PC** the decoder turned a made-up PAL station into its picture and its sound, in both modes, on eleven channels, with noise, with a station whose clock is 40 ppm off, and without a sound carrier ([how it was tested](#how-it-was-tested)).
   The same code built for the scope's processor and run under `qemu-arm` gave byte for byte the same pictures.
 * **In the emulator** the screen, its keys, the web page's picture and its sound have run with recordings of that station (`dsomod tv play`). The emulator cannot stream: it has no DMA controller, so the stream stops with `no long pieces of the FPGA's ring`.
-* **On a real DSO2D15** (2026-12-22, without an antenna, so without a picture): the stream comes without a loss in both modes, but the processor is too slow for all of it. It decodes the picture from about one sample in seven: by the numbers the frame is renewed two to three times a second, in bands; with the sound on in Gapless the sound alone takes half of what is left, and part of the stream is lost ([Measured on a real scope](#measured-on-a-real-scope)).
+* **On a real DSO2D15** (2026-12-22, without an antenna, so without a picture): the stream comes without a loss in both modes, but the processor is too slow for all of it. After the speed-ups it decodes the picture from about one sample in five (Colour) or six (Gapless): by the numbers the frame is renewed about three times a second in Colour and four in Gapless, in bands; with the sound on in Gapless the sound takes nearly all of what is left, and part of the stream is lost ([Measured on a real scope](#measured-on-a-real-scope)).
 * Most countries have switched analog television off. What is left to receive may be a local low-power transmitter, a cable network, or an RF modulator (of an old game console, a video recorder or a test generator) set to a VHF channel. UHF (channel 21 and up) is out of reach: the scope's converter takes 250 MHz at most.
 
 ## Two modes
@@ -227,9 +227,10 @@ On the owner's DSO2D15 (2026-12-22), with the TV installed and no antenna at CH1
 | came | 10.8 million samples a second, 52 % of the time | 9.62 million, 100 % of the time |
 | lost, gaps | 0, 0 | 0, 0 |
 | the reader (phoenix's thread) | 28 % of the processor | 20.5 % |
-| the TV's job | 48 % | 55 % |
-| picture decoded from | 1.67 million samples a second (15 %) | 1.3 million (13.5 %) |
-| with the sound on (the web page listening) | | sound from 5.5 million a second; about 4 million a second lost |
+| the TV's job | 48 % | 54 % |
+| picture decoded from, first build | 1.67 million samples a second (15 %) | 1.3 million (13.5 %) |
+| picture decoded from, after the speed-ups below | 2.3 million (21 %) | 1.67 million (17 %) |
+| with the sound on (the web page listening) | | first build: sound from 5.5 million a second, about 4 million a second lost; now: sound from 6.7 million, the picture almost none, about 3 million a second lost |
 
 The processor was busy all the time (0 % idle): the job, phoenix and the kernel share it. After the TV, phoenix's settings came back as they were (time base, trigger, channel 1's range, coupling and offset).
 
@@ -242,7 +243,7 @@ The processor was busy all the time (0 % idle): the job, phoenix and the kernel 
 | sound, as committed first | 61 ns | 69 ns |
 | sound now | 48 ns | 55 ns |
 
-About 50 times what a PC takes. The picture's steps (ns a sample, E3 / E7): the envelope 152 / 209, the luminance 54 / 97, the chroma 86 / 7, the pixels 54 / 40, the sync pulses 48 / 51, the levels 21 / 20, the line lattice 12 / 55, the rest under 25 each. The same with phoenix stopped, so the time is the code's, not phoenix's.
+About 40 to 50 times what a PC takes. The picture's steps now (ns a sample, E3 / E7, timed with a clock read at every step, which adds 5 to 8 %): the envelope 94 / 137, the pixels with the luminance's gain 89 / 64, the chroma 87 / 7, the sync pulses 32 / 34, the luminance's filter 28 / 32, the levels 21 / 20, the lines 14 / 23, the rest under 15 each. As committed first they were: the envelope 152 / 209, the luminance 54 / 97, the chroma 86 / 7, the pixels 54 / 40, the sync pulses 48 / 51, the levels 21 / 20, the line lattice 12 / 55. The same with phoenix stopped, so the time is the code's, not phoenix's.
 
 What the processor is like (small tests on the scope): a simple instruction a cycle at 408 MHz, a taken branch three; reading memory that the cache does not hold costs about 8 ns a byte (a 32-byte line about 250 ns), and a store to memory the cache does not hold waits for the memory, because the cache takes lines in only on reads. So the code has to read each sample once and keep what it makes in few, small places.
 
@@ -278,7 +279,7 @@ Tried and slower on the scope, so left out: the sound's turn in a loop of its ow
 **In the emulator** (2026-12-22), [`air` = `pal:55.25e6:300`](../workspace/custom_fw/emu/suniv/README.md): the live stream stops at once (no DMA), as it should. With `dsomod tv play` and 4 MB recordings of E3 (Colour) and E7 (Gapless):
 
 * the syncs locked at once, the colour bars, the steps, the gratings and the square in their places, Gapless 2.8 MHz wide; Channel, Mode, Input, Range and Rate showed the recording's values;
-* the emulator decoded 0.7 to 2 million samples a second of the 7 to 8 that came, so the picture stood in bands (the real scope is not faster: 1.3 to 1.7 million, [Measured on a real scope](#measured-on-a-real-scope));
+* the emulator decoded 0.7 to 2 million samples a second of the 7 to 8 that came, so the picture stood in bands (the real scope is not much faster: 1.7 to 2.3 million, [Measured on a real scope](#measured-on-a-real-scope));
 * the web page's picture (BMP, 600 × 576, colours right) and the sound pieces (WAV, 32,552 samples a second, the 1 kHz tone at the right level);
 * the keys: pages, lists with **V0**, brightness, a list over the picture without the picture drawn over it, Close.
 
