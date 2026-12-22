@@ -10,7 +10,7 @@ Status (2026-12-22, not in a release yet):
 * **On a PC** the decoder turned a made-up PAL station into its picture and its sound, in both modes, on eleven channels, with noise, with a station whose clock is 40 ppm off, and without a sound carrier ([how it was tested](#how-it-was-tested)).
   The same code built for the scope's processor and run under `qemu-arm` gave byte for byte the same pictures.
 * **In the emulator** the screen, its keys, the web page's picture and its sound have run with recordings of that station (`dsomod tv play`). The emulator cannot stream: it has no DMA controller, so the stream stops with `no long pieces of the FPGA's ring`.
-* **Not tried on a real scope yet.** How fast the scope's processor decodes, and so how many lines a second it shows, is not measured; `dsomod tv bench` is there for that ([Measuring on a real scope](#measuring-on-a-real-scope)).
+* **On a real DSO2D15** (2026-12-22, without an antenna, so without a picture): the stream comes without a loss in both modes, but the processor is too slow for all of it. It decodes the picture from about one sample in seven: by the numbers the frame is renewed two to three times a second, in bands; with the sound on in Gapless the sound alone takes half of what is left, and part of the stream is lost ([Measured on a real scope](#measured-on-a-real-scope)).
 * Most countries have switched analog television off. What is left to receive may be a local low-power transmitter, a cable network, or an RF modulator (of an old game console, a video recorder or a test generator) set to a VHF channel. UHF (channel 21 and up) is out of reach: the scope's converter takes 250 MHz at most.
 
 ## Two modes
@@ -24,7 +24,7 @@ The FPGA's wire to the processor carries about 12 million samples a second. A PA
 | Picture | the whole channel: colour and full sharpness (5 MHz). A still picture is complete after a few fields; one that moves is put together from bands of lines of different moments | black and white, 1.6 to 2.8 MHz wide (depending on the channel): about half the sharpness of a TV set |
 | Sound | in pieces, as the runs come | without gaps |
 
-The receiver's [FM radio with parts left out](SDR.md#fm-radio-with-parts-left-out) read 50 % of the time at 17.9 MSa/s and 30 % at 27.8 MSa/s with runs of 13,600 samples, on a real DSO2D15. The TV's runs are longer; their share on a real scope is not measured yet.
+The receiver's [FM radio with parts left out](SDR.md#fm-radio-with-parts-left-out) read 50 % of the time at 17.9 MSa/s and 30 % at 27.8 MSa/s with runs of 13,600 samples, on a real DSO2D15. The TV's runs (20,480 samples) came 52 % of the time at 20.8 MSa/s on a real DSO2D15.
 
 The rate is chosen for each channel so that the channel lands where the arithmetic wants it ([Which rate](#which-rate)):
 
@@ -216,13 +216,38 @@ The wish was 7 to 8 MHz of the air without gaps: a whole channel, in colour, wit
 The gain, by calculation: at 125 MHz about 15 MB a second, enough for 14.2 MSa/s, the least that takes a whole channel without gaps; at 150 MHz about 18. At 100 MHz the first bytes come wrong already, so a faster clock may need a longer lead or a different sampling point, and each step must be checked against the slow way as `pbulk.c` does now (it falls back by itself when they differ).
 Nothing of this raises a voltage or writes to the flash, and a reboot undoes it; but it is a change of clocks that the scope was not made for, so it is not done without the owner's decision.
 
-## Measuring on a real scope
+## Measured on a real scope
 
-What is not known yet, and how to find it out:
+On the owner's DSO2D15 (2026-12-22), with the TV installed and no antenna at CH1, so no picture to lock to: what was measured is the stream and the processor's time.
 
-1. **The decoder's speed.** `dsomod tv bench FILE` with the recordings from the tests (or one made with `record`): `picture_ns` and `sound_ns` are the processor's time a sample. At 20.8 MSa/s with 38 % read, 8 million samples a second come; the picture keeps up when `picture_ns` is under about 100, with the reader's share of the processor taken off.
-2. **The stream.** With `/tmp/dsomod-tv.debug`, the log's `came`, `of the time`, `skipped`, `lost`, `gaps`, `job` and `reader` at each rate. `skipped` counts runs the picture left out because it was behind, `lost` bytes that the ring wrote over before the TV read them, `gaps` the reader's own breaks.
-3. **A real station**, recorded with `record` and decoded on a PC, where every step can be looked at.
+**The stream** (the log of `/tmp/dsomod-tv.debug`, E3, 20 s each):
+
+| | Colour, 20.83 MSa/s | Gapless, 9.62 MSa/s |
+|---|---|---|
+| came | 10.8 million samples a second, 52 % of the time | 9.62 million, 100 % of the time |
+| lost, gaps | 0, 0 | 0, 0 |
+| the reader (phoenix's thread) | 28 % of the processor | 20.5 % |
+| the TV's job | 48 % | 55 % |
+| picture decoded from | 1.67 million samples a second (15 %) | 1.3 million (13.5 %) |
+| with the sound on (the web page listening) | | sound from 5.5 million a second; about 4 million a second lost |
+
+The processor was busy all the time (0 % idle): the job, phoenix and the kernel share it. After the TV, phoenix's settings came back as they were (time base, trigger, channel 1's range, coupling and offset).
+
+**The decoder's time** (`dsomod tv bench` on the PC test recordings, processor time a sample):
+
+| | E3 colour (20.83 MSa/s, runs) | E7 Gapless (10.42 MSa/s) |
+|---|---|---|
+| picture | 448 ns | 502 ns |
+| sound, as committed first | 61 ns | 69 ns |
+| sound now | 48 ns | 55 ns |
+
+About 50 times what a PC takes. The picture's steps (ns a sample, E3 / E7): the envelope 152 / 209, the luminance 54 / 97, the chroma 86 / 7, the pixels 54 / 40, the sync pulses 48 / 51, the levels 21 / 20, the line lattice 12 / 55, the rest under 25 each. The same with phoenix stopped, so the time is the code's, not phoenix's.
+
+What the processor is like (small tests on the scope): a simple instruction a cycle at 408 MHz, a taken branch three; reading memory that the cache does not hold costs about 8 ns a byte (a 32-byte line about 250 ns), and a store to memory the cache does not hold waits for the memory, because the cache takes lines in only on reads. So the code has to read each sample once and keep what it makes in few, small places.
+
+**The sound** now multiplies two halves of a register at a time (ARMv5's one-cycle 16 × 16 multiplies, two samples in one word, the coefficients a pair in one word) and gives byte for byte what it gave before. Two other ways were tried and were slower on the scope: the turn in a loop of its own (a buffer between the loops), and all three steps in one loop (too few registers).
+
+**Still to measure:** a real station (picture and sound), recorded with `record` and decoded on a PC as well.
 
 ## How it was tested
 
@@ -246,7 +271,7 @@ What is not known yet, and how to find it out:
 **In the emulator** (2026-12-22), [`air` = `pal:55.25e6:300`](../workspace/custom_fw/emu/suniv/README.md): the live stream stops at once (no DMA), as it should. With `dsomod tv play` and 4 MB recordings of E3 (Colour) and E7 (Gapless):
 
 * the syncs locked at once, the colour bars, the steps, the gratings and the square in their places, Gapless 2.8 MHz wide; Channel, Mode, Input, Range and Rate showed the recording's values;
-* the emulator decoded 0.7 to 2 million samples a second of the 7 to 8 that came, so the picture stood in bands (a scope is much faster: it has to be measured);
+* the emulator decoded 0.7 to 2 million samples a second of the 7 to 8 that came, so the picture stood in bands (the real scope is not faster: 1.3 to 1.7 million, [Measured on a real scope](#measured-on-a-real-scope));
 * the web page's picture (BMP, 600 × 576, colours right) and the sound pieces (WAV, 32,552 samples a second, the 1 kHz tone at the right level);
 * the keys: pages, lists with **V0**, brightness, a list over the picture without the picture drawn over it, Close.
 

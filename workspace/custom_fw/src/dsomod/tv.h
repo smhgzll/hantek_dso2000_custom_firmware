@@ -102,6 +102,7 @@ typedef struct {
     int r2, r3, inv3, gain;              /* steps 2 and 3; 1 / r3^2 (Q16); the discriminator's scale (Q12) */
     int16_t cr[8], ci[8];                /* step 1: e^-jwj, j = 0 .. 7, Q14 (8 samples summed, then turned by the phase) */
     int32_t cr0, ci0;                    /* their sums (the zero's share) */
+    uint32_t pk[8];                      /* ci << 16 | cr, a pair in one word (tv_snd_run()'s halves multiplied) */
     uint32_t a2[2][3], c2[2][3]; int k2; /* step 2 (CIC 3 by r2) */
     uint32_t a3[2], c3[2]; int k3;       /* step 3 (CIC 2 by r3) */
     int warm;                            /* outputs of step 2 still to throw away (the filters filling up) */
@@ -136,3 +137,7 @@ typedef struct {
     int sound;                           /* sound samples made (in pcm) */
 } tv_bench_t;
 int tv_replay(const char *path, tv_t *tv, tv_snd_t *snd, int16_t *pcm, int pcm_max, tv_bench_t *b);
+#ifdef TV_PROF
+#define TV_PROF_N 12                     /* the steps of tv_run(): zero, envelope, levels, pulses, lattice, lines, bursts, luminance, chroma, pixels */
+extern int64_t tv_prof[TV_PROF_N];
+#endif

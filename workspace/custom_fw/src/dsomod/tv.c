@@ -9,6 +9,44 @@
 #include <string.h>
 #include <time.h>
 
+/* -DTV_PROF: the processor's time of each step of tv_run(), in tv_prof[] (ns; docs/TV.md, "Measured") */
+#ifdef TV_PROF
+int64_t tv_prof[TV_PROF_N];
+static int64_t g_pt;
+static int64_t prof_now(void) { struct timespec t; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t); return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec; }
+#define PROF0() (g_pt = prof_now())
+#define PROF(i) do { int64_t t_ = prof_now(); tv_prof[i] += t_ - g_pt; g_pt = t_; } while (0)
+#else
+#define PROF0() do {} while (0)
+#define PROF(i) do {} while (0)
+#endif
+
+/* The processor (ARM926, ARMv5TE) multiplies two halves of registers and adds in one cycle (SMLAxy), where a whole
+ * 32-bit multiply takes two to four. M_BT(a, b, c) = c + a's bottom half times b's top half (signed 16 bits each).
+ * Elsewhere (the tests on a PC) the same in plain C */
+#if defined(__arm__) && defined(__ARM_FEATURE_DSP)
+#include <arm_acle.h>
+#define M_BB(a, b, c) __smlabb((int32_t)(a), (int32_t)(b), (c))
+#define M_BT(a, b, c) __smlabt((int32_t)(a), (int32_t)(b), (c))
+#define M_TB(a, b, c) __smlatb((int32_t)(a), (int32_t)(b), (c))
+#define M_TT(a, b, c) __smlatt((int32_t)(a), (int32_t)(b), (c))
+#else
+static inline int32_t h_lo(uint32_t v) { return (int16_t)(uint16_t)v; }
+static inline int32_t h_hi(uint32_t v) { return (int16_t)(uint16_t)(v >> 16); }
+#define M_BB(a, b, c) ((c) + h_lo(a) * h_lo(b))
+#define M_BT(a, b, c) ((c) + h_lo(a) * h_hi(b))
+#define M_TB(a, b, c) ((c) + h_hi(a) * h_lo(b))
+#define M_TT(a, b, c) ((c) + h_hi(a) * h_hi(b))
+#endif
+
+/* 4 samples at p (p 4-aligned), as one word: the first in the lowest byte */
+static inline uint32_t ld4(const uint8_t *p)
+{
+    uint32_t v;
+    memcpy(&v, __builtin_assume_aligned(p, 4), 4);
+    return v;
+}
+
 /* ------------------------------------------------------------ envelope
  * The carrier near fs / 4: the samples times 1, -j, -1, j make it complex and
  * bring it near 0 Hz. Every even sample is then the real part, every odd one
@@ -321,8 +359,11 @@ void tv_run(tv_t *tv, const uint8_t *x, int n, uint64_t abs0)
     sin_init();
     at_init();
     st->runs++;
+    PROF0();
     tv_dc(tv, x, n);
+    PROF(0);
     int m = tv_env(tv->env, x, n, tv->dc16, tv->scr, tv->sci, tv->colour || !tv->cn.zr ? NULL : &tv->cn);
+    PROF(1);
     const int16_t *e = tv->env;
     double fe = tv->fe, P = tv->P, us = fe * 1e-6;
     double base = (double)(abs0 / 2);            /* the run's first envelope sample, absolute */
@@ -338,10 +379,12 @@ void tv_run(tv_t *tv, const uint8_t *x, int n, uint64_t abs0)
     float blank = tv->blank > 0 && tv->tip > 0 && fabsf(tv->tip / tip - 1) < 0.3f ? tv->blank * tip / tv->tip : tip * 0.75f;
     int thr = (int)(blank + 0.55f * (tip - blank)), hy = (int)((tip - blank) * 0.08f) + 2;
     if (tip < 64) return;                        /* nothing there (4 codes) */
+    PROF(2);
 
     static pulse_t p[MAXP];
     int B = (int)lrint(0.5 * us);
     int np = find_pulses(e, m, thr, hy, fe, B < 3 ? 3 : B, p);
+    PROF(3);
 
     /* the line syncs that belong together: the same place within a line */
     double ph[MAXP];
@@ -404,6 +447,7 @@ void tv_run(tv_t *tv, const uint8_t *x, int n, uint64_t abs0)
     }
 
     /* the run's lines */
+    PROF(4);
     int nl = 0;
     double end = m - 63.0 * us;
     float tips = 0, blanks = 0, nse = 0;
@@ -440,6 +484,7 @@ void tv_run(tv_t *tv, const uint8_t *x, int n, uint64_t abs0)
         tv->noise = tv->noise > 0 ? tv->noise + (nse - tv->noise) * 0.25f : nse;
     }
     float S = tv->tip - tv->blank;
+    PROF(5);
     if (S < 8) return;
     st->level = tv->tip / 2048.f;
     st->snr = 20.f * log10f(S / (tv->noise > 0.5f ? tv->noise : 0.5f));
@@ -495,6 +540,7 @@ void tv_run(tv_t *tv, const uint8_t *x, int n, uint64_t abs0)
         }
     }
 
+    PROF(6);
     /* the luminance's filter: a notch on the subcarrier (3 taps a, 1 - 2a, a) in colour; the chroma's window */
     double cw = tv->cw;
     int na = tv->colour ? (int)lrint(256.0 / (2 * (1 - cw))) : 0, W = tv->W;
@@ -529,6 +575,7 @@ void tv_run(tv_t *tv, const uint8_t *x, int n, uint64_t abs0)
             int yv = y0 + (((y1 - y0) * fr) >> 8);
             ybuf[xx] = ((int64_t)(lb - yv) * gq >> 18) + boff;
         }
+        PROF(7);
         int col = tv->colour && L->sw && (L->burst.c || L->burst.s);
         if (col) {
             /* the chroma, a cell of 4 pixels: (e - luminance) e^-j psi summed over W samples, turned by -theta */
@@ -568,6 +615,7 @@ void tv_run(tv_t *tv, const uint8_t *x, int n, uint64_t abs0)
             }
         }
         if (!col) prev_n = -1000;
+        PROF(8);
         uint16_t *o = tv->pix[row];
         if (col) {
             for (int xx = 0; xx < TV_W; xx++) {
@@ -588,6 +636,7 @@ void tv_run(tv_t *tv, const uint8_t *x, int n, uint64_t abs0)
             tv->age[other] = fld > 3 ? fld - 3 : 1;
             tv->dirty[other] = 1;
         }
+        PROF(9);
     }
     tv->field = fld;
 }
@@ -609,6 +658,7 @@ int tv_snd_init(tv_snd_t *s, double fs, double fv)
     for (int j = 0; j < 8; j++) {
         s->cr[j] = (int16_t)lrint(cos(2 * M_PI * s->fa / fs * j) * 16384); s->ci[j] = (int16_t)lrint(-sin(2 * M_PI * s->fa / fs * j) * 16384);
         s->cr0 += s->cr[j]; s->ci0 += s->ci[j];
+        s->pk[j] = (uint32_t)(uint16_t)s->ci[j] << 16 | (uint16_t)s->cr[j];
     }
     s->dc = 128;
     s->r2 = (int)lrint(fs / 8 / 330e3);
@@ -642,56 +692,88 @@ double tv_snd_offset(const tv_snd_t *s)
     return s->hp / 256.0 / 16384.0 * 50e3 * s->sign;
 }
 
+/* Step 1 for cnt blocks of 8 samples (x 4-aligned): each times e^-jwj (j = 0 .. 7) summed, less the zero's share,
+ * >> 9, into bs as pairs. Two samples a word in halves (bytes 0 and 2, 1 and 3), the coefficients a pair a word: 16
+ * one-cycle multiplies a block and nothing loaded but the samples, where the plain sums took 16 loads of coefficients
+ * and of samples each. (On the scope 48 to 55 ns a sample for all of the sound, from 61 to 69. Tried and slower: the
+ * turn in a loop of its own, and all three steps in one loop: a store to memory the cache does not hold waits for the
+ * memory, the cache taking lines in only on reads, and one loop runs out of registers) */
+static void snd_blocks(int32_t *bs, const uint8_t *x, int cnt, const uint32_t *pk, int32_t r0, int32_t i0)
+{
+    const uint32_t k0 = pk[0], k1 = pk[1], k2 = pk[2], k3 = pk[3], k4 = pk[4], k5 = pk[5], k6 = pk[6], k7 = pk[7], M = 0x00FF00FFu;
+    for (int b = 0; b < cnt; b++, x += 8) {
+        uint32_t w0 = ld4(x), w1 = ld4(x + 4);
+        uint32_t e0 = w0 & M, o0 = (w0 >> 8) & M, e1 = w1 & M, o1 = (w1 >> 8) & M;
+        int32_t br = M_BB(e0, k0, -r0), bi = M_BT(e0, k0, -i0);
+        br = M_BB(o0, k1, br); bi = M_BT(o0, k1, bi);
+        br = M_TB(e0, k2, br); bi = M_TT(e0, k2, bi);
+        br = M_TB(o0, k3, br); bi = M_TT(o0, k3, bi);
+        br = M_BB(e1, k4, br); bi = M_BT(e1, k4, bi);
+        br = M_BB(o1, k5, br); bi = M_BT(o1, k5, bi);
+        br = M_TB(e1, k6, br); bi = M_TT(e1, k6, bi);
+        br = M_TB(o1, k7, br); bi = M_TT(o1, k7, bi);
+        bs[2 * b] = br >> 9; bs[2 * b + 1] = bi >> 9;
+    }
+}
+
+#define SND_B 256                                /* blocks of 8 samples through step 1 at a time */
+
 int tv_snd_run(tv_snd_t *s, const uint8_t *x, int n, int16_t *out, int max)
 {
     uint32_t ph = s->ph, dph8 = s->dph * 8;
-    const int16_t *cr = s->cr, *ci = s->ci;
     const int32_t r0 = s->cr0 * s->dc, i0 = s->ci0 * s->dc;
-    int o = 0;
-    for (int b = 0; b + 8 <= n; b += 8) {
-        /* step 1: 8 samples times e^-jwj (j = 0 .. 7) summed, less the zero's share; turned by e^-jwb */
-        const uint8_t *p = x + b;
-        int32_t br = p[0] * cr[0] + p[1] * cr[1] + p[2] * cr[2] + p[3] * cr[3] + p[4] * cr[4] + p[5] * cr[5] + p[6] * cr[6] + p[7] * cr[7] - r0;
-        int32_t bi = p[0] * ci[0] + p[1] * ci[1] + p[2] * ci[2] + p[3] * ci[3] + p[4] * ci[4] + p[5] * ci[5] + p[6] * ci[6] + p[7] * ci[7] - i0;
-        br >>= 9; bi >>= 9;
-        unsigned k = ph >> 22;
-        int co = g_sin[(k + 256) & 1023], sn = g_sin[k];
-        ph += dph8;
-        int32_t zi = (br * co + bi * sn) >> 14, zq = (bi * co - br * sn) >> 14;
-        /* step 2 */
-        uint32_t *A = s->a2[0], *B = s->a2[1];
-        A[0] += (uint32_t)zi; A[1] += A[0]; A[2] += A[1];
-        B[0] += (uint32_t)zq; B[1] += B[0]; B[2] += B[1];
-        if (++s->k2 < s->r2) continue;
-        s->k2 = 0;
-        uint32_t ui = A[2], uq = B[2];
-        for (int c = 0; c < 3; c++) {
-            uint32_t ti = ui - s->c2[0][c], tq = uq - s->c2[1][c];
-            s->c2[0][c] = ui; s->c2[1][c] = uq;
-            ui = ti; uq = tq;
+    int32_t bs[2 * SND_B];
+    uint32_t al[2 * SND_B];                      /* (the samples moved to a word boundary, where they are not on one) */
+    uint32_t A0 = s->a2[0][0], A1 = s->a2[0][1], A2 = s->a2[0][2], B0 = s->a2[1][0], B1 = s->a2[1][1], B2 = s->a2[1][2];
+    int k2 = s->k2, r2 = s->r2, o = 0, nb = n / 8;
+    for (int b0 = 0; b0 < nb; b0 += SND_B) {
+        int cnt = nb - b0 < SND_B ? nb - b0 : SND_B;
+        const uint8_t *src = x + 8 * b0;
+        if ((uintptr_t)src & 3) { memcpy(al, src, (size_t)cnt * 8); src = (const uint8_t *)al; }
+        snd_blocks(bs, src, cnt, s->pk, r0, i0);
+        for (int b = 0; b < cnt; b++) {
+            /* turned by e^-jwb */
+            int32_t br = bs[2 * b], bi = bs[2 * b + 1];
+            unsigned k = ph >> 22;
+            int co = g_sin[(k + 256) & 1023], sn = g_sin[k];
+            ph += dph8;
+            int32_t zi = (br * co + bi * sn) >> 14, zq = (bi * co - br * sn) >> 14;
+            /* step 2 */
+            A0 += (uint32_t)zi; A1 += A0; A2 += A1;
+            B0 += (uint32_t)zq; B1 += B0; B2 += B1;
+            if (++k2 < r2) continue;
+            k2 = 0;
+            uint32_t ui = A2, uq = B2;
+            for (int c = 0; c < 3; c++) {
+                uint32_t ti = ui - s->c2[0][c], tq = uq - s->c2[1][c];
+                s->c2[0][c] = ui; s->c2[1][c] = uq;
+                ui = ti; uq = tq;
+            }
+            uint16_t th = iatan2((int32_t)uq, (int32_t)ui);
+            int d = (int16_t)(uint16_t)(th - s->th);
+            s->th = th;
+            if (s->warm) { s->warm--; continue; }
+            int f = (d * s->gain) >> 12;         /* 16384: 50 kHz */
+            if (f < s->lo) s->lo = f;
+            if (f > s->hi) s->hi = f;
+            s->de += (int32_t)(((int64_t)(f * 256 - s->de) * s->ade) >> 15);
+            /* step 3 */
+            s->a3[0] += (uint32_t)s->de; s->a3[1] += s->a3[0];
+            if (++s->k3 < s->r3) continue;
+            s->k3 = 0;
+            uint32_t u = s->a3[1], t = u - s->c3[0];
+            s->c3[0] = u;
+            uint32_t w = t - s->c3[1];
+            s->c3[1] = t;
+            int32_t y = (int32_t)(((int64_t)(int32_t)w * s->inv3) >> 16);  /* (it was Q8 * r3 * r3) */
+            s->hp += (int32_t)(((int64_t)(y - s->hp) * s->ahp) >> 15);
+            int v = ((y - s->hp) >> 8) * s->sign;
+            if (o < max) out[o++] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
         }
-        uint16_t th = iatan2((int32_t)uq, (int32_t)ui);
-        int d = (int16_t)(uint16_t)(th - s->th);
-        s->th = th;
-        if (s->warm) { s->warm--; continue; }
-        int f = (d * s->gain) >> 12;             /* 16384: 50 kHz */
-        if (f < s->lo) s->lo = f;
-        if (f > s->hi) s->hi = f;
-        s->de += (int32_t)(((int64_t)(f * 256 - s->de) * s->ade) >> 15);
-        /* step 3 */
-        s->a3[0] += (uint32_t)s->de; s->a3[1] += s->a3[0];
-        if (++s->k3 < s->r3) continue;
-        s->k3 = 0;
-        uint32_t u = s->a3[1], t = u - s->c3[0];
-        s->c3[0] = u;
-        uint32_t w = t - s->c3[1];
-        s->c3[1] = t;
-        int32_t y = (int32_t)(((int64_t)(int32_t)w * s->inv3) >> 16);      /* (it was Q8 * r3 * r3) */
-        s->hp += (int32_t)(((int64_t)(y - s->hp) * s->ahp) >> 15);
-        int v = ((y - s->hp) >> 8) * s->sign;
-        if (o < max) out[o++] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
     }
     s->ph = ph;
+    s->a2[0][0] = A0; s->a2[0][1] = A1; s->a2[0][2] = A2; s->a2[1][0] = B0; s->a2[1][1] = B1; s->a2[1][2] = B2;
+    s->k2 = k2;
     return o;
 }
 
@@ -723,7 +805,6 @@ int tv_replay(const char *path, tv_t *tv, tv_snd_t *snd, int16_t *pcm, int pcm_m
     uint32_t n;
     while (fread(&a, sizeof a, 1, f) == 1 && fread(&n, sizeof n, 1, f) == 1 && n <= 2 * TV_ENV_MAX && fread(x, 1, n, f) == n) {
         int64_t t0 = cpu_ns();
-        tv_dc(tv, x, (int)n);
         tv_run(tv, x, (int)n, a);
         int64_t t1 = cpu_ns();
         if (!(fl & 1) || a != last) tv_snd_reset(snd);               /* (a recording of the stream: where something was lost) */
