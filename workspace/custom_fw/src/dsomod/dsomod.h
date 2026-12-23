@@ -496,7 +496,7 @@ void harm_close(void);
 
 /* ----------------------------------------------------------------- views.c */
 /* one screen at a time in the wave area */
-enum { VIEW_SPECTRUM = 1, VIEW_BODE = 2, VIEW_CURVE = 4, VIEW_HARM = 8, VIEW_SEG = 16, VIEW_LANES = 32, VIEW_METER = 64, VIEW_SDR = 128, VIEW_CAM = 256, VIEW_TV = 512 };
+enum { VIEW_SPECTRUM = 1, VIEW_BODE = 2, VIEW_CURVE = 4, VIEW_HARM = 8, VIEW_SEG = 16, VIEW_LANES = 32, VIEW_METER = 64, VIEW_SDR = 128, VIEW_CAM = 256, VIEW_TV = 512, VIEW_DAB = 1024 };
 /* While a job has phoenix's settings changed for its own use, between reading
  * them and putting them back: phoenix does not save them (pkey.c), so a
  * power-off in between leaves the user's. Ends with the process as well. */
@@ -531,6 +531,15 @@ int  sdr_busy(void);
 void sdr_close(void);
 char *sdr_json(void);                    /* GET /api/sdr, malloc'd */
 int  sdr_tell(const char *name, const char *v, char *msg, size_t ml);   /* a setting or "do"; 0 ok, else msg */
+
+/* ---------------------------------------------------------------- dab_job.c */
+/* the digital radio stations that are on the air, on the whole LCD (docs/DAB.md) */
+int  cmd_dab(int argc, char **argv);
+int  dab_start(void);                    /* from the menu */
+int  dab_busy(void);
+void dab_close(void);
+char *dab_json(void);                    /* GET /api/dab, malloc'd */
+int  dab_tell(const char *name, const char *v, char *msg, size_t ml);   /* a setting; 0 ok, else msg */
 
 /* ---------------------------------------------------------------- tv_job.c */
 /* the analog TV, on the whole LCD (docs/TV.md) */

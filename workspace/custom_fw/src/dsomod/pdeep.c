@@ -322,8 +322,18 @@ static void record(spec_shm_t *s)
     if (!(r & 2)) return;
     int64_t t0 = now_us();
     uint32_t end = 0;
+    int n = q.n, skip = 0;
+    if (q.per_us > 0) {                  /* a piece of it: is it in this record? */
+        double us = a.fs * 1e-6;
+        int64_t to = q.win_us - a.us;
+        to = to >= 0 ? to % q.per_us : q.per_us - 1 - (-to - 1) % q.per_us;      /* from the record's start to the next one's */
+        n = q.len_us > 0 && q.len_us < 1000000 ? (int)(q.len_us * us) & ~7 : 0;
+        skip = to < 1000000 ? a.depth - 16 - (int)((double)to * us) - n : -1;
+        if (n < 64 || skip < 0) { last_arm = a.no; last_req = q.seq; return; }
+    }
     if (a.deep) { ((int (*)(int, uint32_t *))READ32)(0x1c, &end); end &= DEEP - 1; }
     else { uint16_t e = 0; ((int (*)(int, uint16_t *))READ16)(0x0e, &e); end = (uint32_t)e << 3; if (end >= SMALL) end -= SMALL; }
+    if (skip) { uint32_t ring = a.deep ? DEEP : SMALL; end = (end + ring - (uint32_t)skip * (uint32_t)a.nch % ring) % ring; }
     spec_deep_t *d = &s->deep[s->deep_w & 1];
     d->seq |= 1;
     __sync_synchronize();
@@ -331,7 +341,6 @@ static void record(spec_shm_t *s)
     d->m = band ? q.m : 1;
     d->d2 = band ? q.d2 : 1;
     d->step = band ? q.step : 0;
-    int n = q.n;
     if (n > a.depth) n = a.depth;
     if (!band && n > SPEC_MAXPTS) n = SPEC_MAXPTS;
     if (n < 64) n = 64;
@@ -358,7 +367,7 @@ static void record(spec_shm_t *s)
     d->id = q.seq; d->arms = a.no; d->chans = chans;
     d->depth = a.depth;
     d->running = U8(RUNNING) != 0;
-    d->fs = a.fs; d->tb_ps = a.tb; d->armed_us = a.us;
+    d->fs = a.fs; d->tb_ps = a.tb; d->armed_us = a.us; d->skip = skip;
     d->t_us = now_us();
     d->read_us = (int32_t)(d->t_us - t0);
     __sync_synchronize();

@@ -239,7 +239,7 @@ You need one or two metres of wire, and for the sound the scope's [web page](#ne
 4. For another station press **Auto** (the strongest) or turn the **trigger level** knob (the next one). **F1** changes the band.
 5. For sound without a break: page 3, **F1** (**Pieces**) until **Gapless** is marked. The sound goes on after about two seconds, on FM radio after up to twelve.
 
-There is no DAB+, and nothing above 250 MHz. A weak station has noise.
+Of digital radio (DAB+) the scope can only list the stations ([Apps → DAB](docs/DAB.md)), and there is nothing above 250 MHz. A weak station has noise.
 **[The whole guide](docs/guides/sdr.md)** · [how it works, and why there are gaps](docs/SDR.md)
 
 ### USB microscope (Camera)

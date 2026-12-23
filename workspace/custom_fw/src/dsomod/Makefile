@@ -26,6 +26,8 @@ SRCS += sdr.c fmh.c rds.c sdr_job.c sdr_band.c sdr_ui.c
 SRCS += cam.c mjpeg.c cam_job.c cam_ui.c
 # the analog TV (docs/TV.md; make test-tv)
 SRCS += tv.c tv_job.c
+# the DAB list (docs/DAB.md; make test-dab)
+SRCS += dab.c dab_job.c dab_ui.c
 # instruments (docs/TRIGGER.md)
 SRCS += instr.c trig.c jitter.c
 SRCS += smooth.c
@@ -58,6 +60,9 @@ $(OUT)/mjpeg.o: CFLAGS += -O2
 # the sound's loops run per sample
 $(OUT)/sdr.o $(OUT)/fmh.o $(OUT)/rds.o: CFLAGS += -O2
 $(OUT)/tv.o $(OUT)/tv_job.o: tv.h mui.h mouse.h ptr.h spec_shm.h mcalc.h instr.h
+$(OUT)/dab.o $(OUT)/dab_job.o $(OUT)/dab_ui.o: dab.h dabtab.h dab_app.h rds.h sdr.h sfft.h spec_dsp.h ddc.h fir16.h mui.h mouse.h ptr.h spec_shm.h mcalc.h instr.h
+# its loops run for every pair of a record
+$(OUT)/dab.o: CFLAGS += -O2
 # the TV's run for every sample
 $(OUT)/tv.o: CFLAGS += -O2
 $(OUT)/la_lanes.o: lanes.h

@@ -48,6 +48,7 @@ tested on a real scope.**
 | `GET`, `POST /api/seg` | the records of Acquire → Segments ([below](#segmented-memory-apiseg)) |
 | `GET`, `POST /api/spec`, `GET /api/spec/trace` | the spectrum analyzer: settings, results, traces ([below](#spectrum-analyzer-apispec)) |
 | `GET`, `POST /api/sdr`, `GET /api/sdr/audio` | the radio receiver: what it hears, its settings, its sound ([below](#sdr-apisdr)) |
+| `GET`, `POST /api/dab` | DAB: the blocks, their stations, its settings ([below](#dab-apidab)) |
 | `GET`, `POST /api/tv`, `GET /api/tv/audio`, `GET /api/tv/frame` | the TV: what it receives, its settings, its sound and its picture ([below](#tv-apitv)) |
 | `GET`, `POST /api/ext` | the external module: its readings, a command ([below](#external-module-apiext)) |
 | `GET /api/arb` | the generator's arbitrary waveform slots ([below](#arbitrary-waveforms-apiarb)) |
@@ -284,6 +285,20 @@ The [radio receiver](SDR.md) and the page's SDR tab.
 curl -u admin:PASSWORD -H X-DSO:1 -d 'name=open&value=1' http://SCOPE/api/sdr
 curl -u admin:PASSWORD -H X-DSO:1 -d 'name=freq&value=102.6M' http://SCOPE/api/sdr
 curl -u admin:PASSWORD -o piece.wav 'http://SCOPE/api/sdr/audio?n=1'
+```
+
+## DAB: /api/dab
+
+The [DAB screen](DAB.md) and the page's DAB tab.
+
+* `GET /api/dab`: JSON. Always `open` (0 or 1). While it is open: `phase` (`setup`, `look`, `read` or `idle`), `block` (the chosen one), `now` (the one that is looked at or read, or empty), `stay`, `input`, `range` (0: auto) and `vdiv` (V), `over` (1: the input is too strong), `fs` (the last record's rate), `calc_ms` (what working out the last list took), `message` and its `kind` (0 a hint, 1 good, 2 a warning), and `blocks`, all 38 from 5A to 13F:
+  * `name`, `f` (its middle, Hz), `state` (`new`, `none`, `weak`, `signal`, `list` or `done`), `level` (dB over the quietest place of the band); once looked at `cn` (dB over the noise and all that falls onto it); once read `reads` and `lists`;
+  * with a list: `eid`, `ensemble`, `time` (the ensemble's, local), `offset` (Hz), `cu` (of 864 capacity units), `fibs` and `bad` (blocks of the list with a right and a wrong checksum), and `services`: `sid`, `name` (empty until it came), `data` (1: no sound), `kbps`, `codec` (`DAB+` or `DAB`), `protection`, `kind`, `language`.
+* `POST /api/dab` with `name=NAME&value=VALUE`: what `dsomod dab set` takes ([commands](DAB.md#files-and-commands)), or `name=open` with `1` or `0`.
+
+```sh
+curl -u admin:PASSWORD -H X-DSO:1 -d 'name=open&value=1' http://SCOPE/api/dab
+curl -u admin:PASSWORD http://SCOPE/api/dab
 ```
 
 ## TV: /api/tv

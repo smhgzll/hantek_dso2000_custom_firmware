@@ -29,7 +29,7 @@
 
 #define SPEC_SHM        "/tmp/dsomod-spec.shm"
 #define SPEC_MAGIC      0x43455053u      /* "SPEC" */
-#define SPEC_VERSION    13
+#define SPEC_VERSION    14
 #define SPEC_FRAMES     4                /* the ring */
 #define SPEC_MAXPTS     16384            /* samples a channel a frame */
 #define SPEC_IMG_W      800
@@ -87,6 +87,10 @@ typedef struct {
                                           * from point to point, and the filter's first half; only the points go to liq[], those of a run that was
                                           * not read in time as zeros. m, d2 and unit do not count. 0: not so */
     int16_t taps[16];
+    int32_t per_us, len_us;              /* of a record only what comes round every per_us: len_us of it, once from win_us on (CLOCK_MONOTONIC,
+                                          * counted as armed_us is); a record that does not have it whole is not read. n does not count then;
+                                          * per_us 0: not so (the DAB list, dab_job.c) */
+    int64_t win_us;
 } spec_dreq_t;
 
 /* a record, in answer to the request */
@@ -103,6 +107,7 @@ typedef struct {
     double fs;                           /* Sa/s, from the registers of that capture */
     int64_t tb_ps, vdiv[2];              /* as in spec_frame_t, when it was armed */
     int64_t t_us, armed_us;              /* read, and started */
+    int32_t skip;                        /* samples between the last one that was read and the record's end (dreq.per_us) */
     int32_t read_us;                     /* what reading took */
     int32_t wire_us, mhz;                /* of it on the wire; the wire's clock, 0: phoenix's own way (pbulk.c) */
     int32_t ddc_us;                      /* of it in the mixer (ddc.h) */

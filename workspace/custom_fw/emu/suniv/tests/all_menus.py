@@ -98,11 +98,14 @@ def run(c):
         for f in range(1, 6):
             N.sh(c, ': > %s' % N.LOG)
             if not opened and item_at(c, page, f) == 'Logic Analyzer':
-                N.key('menu wait1000 decode wait2000 ' + 'page wait1500 ' * page + 'f%d' % f)
-                t0 = time.time()
-                while time.time() - t0 < 25 and not opened:
-                    time.sleep(1)
-                    opened = screen_open(c)
+                for again in range(3):      # (the emulated panel loses a key now and then)
+                    N.key('menu wait1000 decode wait2000 ' + 'page wait1500 ' * page + 'f%d' % f)
+                    t0 = time.time()
+                    while time.time() - t0 < 25 and not opened:
+                        time.sleep(1)
+                        opened = screen_open(c)
+                    if opened:
+                        break
     N.check('Decode > Logic Analyzer opens its screen', opened)
     if opened:
         N.key('wait2000 menu')

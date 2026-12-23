@@ -468,6 +468,8 @@ amplitude `sine-mv` (1.5 V), on CH2 a square between 0 V and `square-mv` (2 V), 
   `pal`: an analog TV station for the [TV](../../../../docs/TV.md) (PAL B/G; HZ is the picture's carrier, MILLIVOLTS its height at the sync tip): colour bars,
   grey steps, gratings of 1 to 4 MHz and a moving white square; the sound 1 kHz at 30 kHz deviation, 5.5 MHz higher and 14 dB under it. The same station
   as the TV's tests make on a PC (`tests/tv/tvgen.h`). Example: `pal:55.25e6:300`.
+  `dab`: a DAB block for the [DAB screen](../../../../docs/DAB.md) (HZ is its middle, MILLIVOLTS rms), one of three made-up ensembles by turns
+  (eight, three and five stations); the same transmitter as in the tests (`tests/dab/dabgen.h`). Example: `dab:223.936e6:3 dab:227.36e6:2`.
 * With `dut-diode-ohm` set as well (`DUT_DIODE=`), CH2 is the voltage across that resistor in a
   series circuit generator → silicon diode → resistor → ground: the diode is
   Is(e^(Vd/Vt) − 1) with Is = 1e-14 A, n = 1, Vt = 25.85 mV (about 0.655 V at 1 mA and 0.714 V

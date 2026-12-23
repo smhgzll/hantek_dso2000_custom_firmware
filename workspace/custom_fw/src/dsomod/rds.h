@@ -35,6 +35,7 @@ void rds_start(rds_t *r, double r1);                        /* a new piece, r1 s
 void rds_feed(void *r, const int16_t *x, int n);            /* its signal (sdr_mpx_t) */
 int  rds_end(rds_t *r);                                     /* blocks that were right */
 void rds_plain(const char *s, char *o, size_t n);           /* a UTF-8 text in plain letters */
+size_t rds_letter(char *o, int c);                          /* one of EBU's letters in UTF-8 (1 to 3 bytes); DAB has the same ones */
 const char *rds_pty(int pty);                               /* Europe's names; "" for none */
 /* for the tests: bits (0, 1) as they came over the air, differential code undone */
 int  rds_bits(rds_t *r, const uint8_t *b, int n);

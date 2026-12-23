@@ -80,6 +80,13 @@ type = button
 text = SDR
 exec = /usr/bin/dsomod native sdr
 
+# the digital radio stations that are on the air (dsomod dab; docs/DAB.md)
+item
+menu = apps
+type = button
+text = DAB
+exec = /usr/bin/dsomod native dab
+
 # an analog PAL television, VHF E2 to E12 (dsomod tv; docs/TV.md)
 item
 menu = apps

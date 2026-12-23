@@ -63,6 +63,8 @@ static void usage(void)
         "                            LCR meter, impedance graph, part tester (generator and one resistor), voltmeter\n"
         "  dsomod sdr on|off|status|set NAME VALUE|do best|next|prev|scan\n"
         "                            a receiver: FM with RDS, AM, SSB, CW; the sound on the web page\n"
+        "  dsomod dab on|off|status|set NAME VALUE\n"
+        "                            the digital radio stations (DAB, DAB+) that are on the air: their list, no sound\n"
         "  dsomod tv on|off|status|set NAME VALUE|play FILE|bench FILE\n"
         "                            an analog PAL TV (VHF E2-E12) at CH1 or CH2, the picture on the LCD,\n"
         "                            the sound on the web page\n"
@@ -210,6 +212,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "meter"))       return cmd_meter(argc, argv);
     if (!strcmp(c, "sdr"))         return cmd_sdr(argc, argv);
     if (!strcmp(c, "tv"))          return cmd_tv(argc, argv);
+    if (!strcmp(c, "dab"))         return cmd_dab(argc, argv);
     if (!strcmp(c, "cam"))         return cmd_cam(argc, argv);
     if (!strcmp(c, "harmonics"))   return cmd_harmonics(argc, argv);
     if (!strcmp(c, "spectrum"))    return cmd_spectrum(argc, argv);

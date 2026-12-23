@@ -117,6 +117,8 @@
 #include "hw/core/irq.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/misc/hantek-dso-fpga.h"
+#include "hw/misc/dabgen.h"
+#include "hw/misc/dabtab.h"
 
 #define GW_READ_ID          0x11
 #define GW_ENABLE_CONFIG    0x15
@@ -1119,12 +1121,14 @@ static void fpga_source(HantekDsoFpgaState *s, unsigned ch, FpgaSource *src)
  * (name "DSO n", a radio text); nfm: 1 kHz, 2.5 kHz deviation; am: 800 Hz,
  * 60 %; usb, lsb: 700 and 1900 Hz; cw: dots, 10 a second; pal: an analog TV
  * station (PAL B/G, HZ the picture's carrier, MILLIVOLTS at the sync tip) for
- * dsomod tv, the same as the TV's tests make (tests/tv/tvgen.h).
+ * dsomod tv, the same as the TV's tests make (tests/tv/tvgen.h); dab: a DAB
+ * block (HZ its middle, MILLIVOLTS rms) for dsomod dab, as its tests make it
+ * (tests/dab/dabgen.h), one of three ensembles by turns.
  */
-enum { AIR_FM, AIR_NFM, AIR_AM, AIR_USB, AIR_LSB, AIR_CW, AIR_PAL };
+enum { AIR_FM, AIR_NFM, AIR_AM, AIR_USB, AIR_LSB, AIR_CW, AIR_PAL, AIR_DAB };
 #define AIR_GROUPS 32
 #define AIR_BITS   (AIR_GROUPS * 104)
-static const char *const air_kinds[] = { "fm", "nfm", "am", "usb", "lsb", "cw", "pal" };
+static const char *const air_kinds[] = { "fm", "nfm", "am", "usb", "lsb", "cw", "pal", "dab" };
 
 /*
  * The TV station: 75 % colour bars in the upper half, six grey steps and
@@ -1264,6 +1268,43 @@ static void fpga_air_rds(HantekDsoFpgaState *s, unsigned k, uint8_t *bit)
     }
 }
 
+/*
+ * The DAB blocks: made once, four frames that repeat. All of them have their
+ * silence at the same moment, as those of one network do.
+ */
+static const dg_srv_t dab_srv[3][8] = {
+    { { 0x1201, "Radio One", 1, 0, 72, 96, 1, 10, 9 },
+      { 0x1202, "Jazz & More", 2, 72, 66, 88, 1, 24, 9 },
+      { 0x1203, "Talk 24", 3, 138, 48, 64, 1, 3, 8 },
+      { 0x1204, "Klassik", 4, 186, 96, 128, 0, 14, 8 },
+      { 0x1205, "Turku FM", 5, 282, 54, 72, 1, 25, 41 },
+      { 0x1206, "Sport", 6, 336, 36, 48, 1, 4, 9 },
+      { 0x1207, "Oldies", 7, 372, 66, 88, 1, 27, 9 },
+      { 0x1208, "News Now", 8, 438, 48, 64, 1, 1, 9 } },
+    { { 0x2201, "Rock Hour", 1, 0, 72, 96, 1, 11, 9 },
+      { 0x2202, "Kids Radio", 2, 72, 48, 64, 1, 20, 9 },
+      { 0x2203, "Harbour FM", 3, 120, 54, 72, 1, 0, 9 } },
+    { { 0x3201, "Folk", 1, 0, 60, 80, 1, 28, 9 },
+      { 0x3202, "Science", 2, 60, 36, 48, 1, 8, 9 },
+      { 0x3203, "Travel", 3, 96, 36, 48, 1, 22, 9 },
+      { 0x3204, "Drama", 4, 132, 36, 48, 1, 6, 9 },
+      { 0x3205, "Weather", 5, 168, 24, 32, 1, 16, 9 } },
+};
+static const dg_ens_t dab_ens[3] = {
+    { 0x1234, "Test Ensemble", 8, dab_srv[0] },
+    { 0x2234, "Second Mux", 3, dab_srv[1] },
+    { 0x3234, "Third Mux", 5, dab_srv[2] },
+};
+static float complex *dab_z[3];
+
+static double fpga_dab(unsigned k, double f, double t)
+{
+    float complex z = dg_at(dab_z[k % 3], t);
+    double p = 2 * M_PI * fpga_phase(f, t);
+
+    return M_SQRT2 * (crealf(z) * cos(p) - cimagf(z) * sin(p));
+}
+
 static double fpga_air(HantekDsoFpgaState *s, double t)
 {
     double v = 0;
@@ -1302,6 +1343,9 @@ static double fpga_air(HantekDsoFpgaState *s, double t)
         case AIR_PAL:
             v += a * fpga_pal(f, t);
             break;
+        case AIR_DAB:
+            v += a * fpga_dab(k, f, t);
+            break;
         }
     }
     return v;
@@ -1327,8 +1371,11 @@ static void fpga_set_air(Object *obj, const char *str, Error **errp)
             continue;
         }
         if (kind < 0 || !q[1] || !q[2]) {
-            error_setg(errp, "air: fm|nfm|am|usb|lsb|cw|pal:HZ:MILLIVOLTS ...");
+            error_setg(errp, "air: fm|nfm|am|usb|lsb|cw|pal|dab:HZ:MILLIVOLTS ...");
             return;
+        }
+        if (kind == AIR_DAB && !dab_z[n % 3]) {
+            dab_z[n % 3] = dg_make(&dab_ens[n % 3], dab_tab, n + 1);
         }
         s->air[n].kind = kind;
         s->air[n].hz = g_ascii_strtod(q[1], NULL);

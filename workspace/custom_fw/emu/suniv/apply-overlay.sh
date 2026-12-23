@@ -13,6 +13,10 @@ SRC=${1:?usage: $0 <qemu-src-dir>}
   mkdir -p "$SRC/$(dirname "$f")"
   cmp -s "$HERE/qemu/$f" "$SRC/$f" || cp "$HERE/qemu/$f" "$SRC/$f"
 done
+# the made-up DAB transmitter of the tests (air kind dab)
+for f in tests/dab/dabgen.h src/dsomod/dabtab.h; do
+  cmp -s "$HERE/../../$f" "$SRC/include/hw/misc/$(basename "$f")" || cp "$HERE/../../$f" "$SRC/include/hw/misc/"
+done
 
 # 2. build glue: one block per file, appended at its end after a marker line.
 #    Re-running replaces a block whose text changed (marker line .. EOF) and

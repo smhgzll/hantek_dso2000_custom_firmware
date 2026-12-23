@@ -144,7 +144,7 @@ void rds_plain(const char *s, char *o, size_t n)
     o[k] = 0;
 }
 
-static size_t letter(char *o, int c)
+size_t rds_letter(char *o, int c)
 {
     if (c >= 0x80) { size_t n = strlen(HIGH[c - 0x80]); memcpy(o, HIGH[c - 0x80], n); return n; }
     *o = (char)(c < 0x20 || c == 0x7f ? ' ' : c);
@@ -165,7 +165,7 @@ static void texts(rds_t *r)
     const uint8_t *p = r->psok == 15 ? r->ps : r->psn;
     int ok = r->psok == 15 ? 15 : r->psnok;
     for (int i = 0; i < 8; i++) {
-        if (ok >> (i / 2) & 1) n += letter(r->name + n, p[i]);
+        if (ok >> (i / 2) & 1) n += rds_letter(r->name + n, p[i]);
         else if (ok && !(i & 1) && !(i && !(ok >> (i / 2 - 1) & 1))) n += gap(r->name + n);
     }
     trim(r->name, n);
@@ -175,7 +175,7 @@ static void texts(rds_t *r)
     for (int i = 0; i < end; i++) if (r->rtb[i]) any = i + 1;
     if (end == 64) end = any;
     for (int i = 0; i < end; i++) {
-        if (r->rtb[i]) n += letter(r->text + n, r->rt[i]);
+        if (r->rtb[i]) n += rds_letter(r->text + n, r->rt[i]);
         else if (!i || r->rtb[i - 1]) n += gap(r->text + n);      /* not here yet */
     }
     trim(r->text, n);

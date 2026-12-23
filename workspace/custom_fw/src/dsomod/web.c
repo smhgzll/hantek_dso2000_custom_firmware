@@ -42,6 +42,7 @@
  *         the job), GET /api/spec/trace (the job's trace file, "DSPT").
  * SDR:    GET /api/sdr, GET /api/sdr/audio?n=N, POST /api/sdr (the receiver,
  *         sdr_job.c).
+ * DAB:    GET /api/dab, POST /api/dab (the digital radio stations, dab_job.c)
  * TV:     GET /api/tv, GET /api/tv/audio?n=N, GET /api/tv/frame, POST /api/tv
  *         (the analog TV, tv_job.c)
  * Camera: GET /api/cam, GET /api/cam/picture, POST /api/cam (the USB camera's
@@ -2187,6 +2188,35 @@ static void api_sdr_post(client_t *c, char *body)           /* in a child */
     else reply_text(c, 200, "OK", "ok\n");
 }
 
+/* ------------------------------------------------------------------ DAB
+ * GET  /api/dab          JSON: the blocks and their stations (dab_json)
+ * POST /api/dab          name=NAME&value=VALUE as in "dsomod dab set", or
+ *                        name=open&value=1|0 */
+static void api_dab_get(client_t *c)
+{
+    char *j = dab_json();
+    if (!j) { reply_text(c, 500, "Internal Server Error", "no memory\n"); return; }
+    reply(c, 200, "OK", "application/json", j, strlen(j), NULL);
+    free(j);
+}
+
+static void api_dab_post(client_t *c, char *body)           /* in a child */
+{
+    char name[16], val[32], msg[128] = "";
+    if (!form_get(body, "name", name, sizeof name) || !form_get(body, "value", val, sizeof val) || !name[0] || !val[0]) {
+        reply_text(c, 400, "Bad Request", "name=NAME&value=VALUE\n");
+        return;
+    }
+    if (!strcmp(name, "open")) {
+        if (val[0] == '0') dab_close();
+        else if (!scpi_available() || dab_start()) { reply_text(c, 409, "Conflict", "DAB: phoenix's SCPI hook is not running\n"); return; }
+        reply_text(c, 200, "OK", "ok\n");
+        return;
+    }
+    if (dab_tell(name, val, msg, sizeof msg - 1)) { strcat(msg, "\n"); reply_text(c, 400, "Bad Request", msg); }
+    else reply_text(c, 200, "OK", "ok\n");
+}
+
 /* ------------------------------------------------------------------- TV
  * GET  /api/tv           JSON: what it receives (tv_json); ?live=1: the page
  *                        plays its sound and shows its picture (the job makes
@@ -2367,6 +2397,8 @@ static void handle(client_t *c, char *hend, int blen)
     else if (get && !strcmp(path, "/api/sdr")) api_sdr_get(c, query);
     else if (get && !strcmp(path, "/api/sdr/audio")) api_sdr_audio(c, query);
     else if (post && !strcmp(path, "/api/sdr")) in_child(c, api_sdr_post, body);
+    else if (get && !strcmp(path, "/api/dab")) api_dab_get(c);
+    else if (post && !strcmp(path, "/api/dab")) in_child(c, api_dab_post, body);
     else if (get && !strcmp(path, "/api/tv")) api_tv_get(c, query);
     else if (get && !strcmp(path, "/api/tv/audio")) api_tv_audio(c, query);
     else if (get && !strcmp(path, "/api/tv/frame")) api_tv_file(c, "/tmp/dsomod-tv.bmp", "image/bmp", 66);

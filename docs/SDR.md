@@ -39,7 +39,7 @@ Each band keeps its last frequency. The ranges are those of Europe; with **Free*
 **What it cannot receive:**
 
 * **Above 250 MHz**: no PMR446, no LoRa, no mobile phones, no digital television.
-* **DAB+** (174 to 240 MHz). It starts above the 150 MHz of the fastest models, it cannot be decoded in pieces, and it takes far more than this processor has.
+* **DAB+** (174 to 240 MHz), as sound: it needs half a second and more without a gap, at a rate where nothing else falls onto the block, and the wire between the scope's chips is too slow for that ([why](DAB.md#why-there-is-no-sound)). The **names** of the digital stations are another matter: [Utility → Apps → DAB](DAB.md).
 * **Weak stations.** The scope's input is made for volts, and has eight bits. A cheap RTL-SDR stick, with its amplifier and its tuner, hears far weaker signals. Local FM stations are strong enough with a metre of wire; for shortwave you
   need a long wire outside, and the air band needs a plane or a tower nearby.
 * **Digital speech** (DMR, TETRA and others) and data. You see them in the spectrum and hear a buzz.
