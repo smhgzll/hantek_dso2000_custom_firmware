@@ -26,6 +26,13 @@ state = /etc/dsomod/clock.conf ZONE_MENU
 default = -
 exec = /usr/bin/dsomod clock tz {}
 
+# System > Display Off: the display goes dark until the next key (docs/DISPLAY_OFF.md)
+item
+menu = system
+type = button
+text = Display Off
+exec = /usr/bin/dsomod display off
+
 # System > USB Devices: what is plugged into the front USB port
 item
 menu = system

@@ -414,6 +414,7 @@ void la_dec_from_conf(const conf_t *c, la_dec_cfg_t *d); /* la.conf: the screen'
 int  cmd_la_decode(int argc, char **argv);
 
 /* ------------------------------------------------------------------ usbkeys.c */
+int  cmd_display(int argc, char **argv);
 int  cmd_usbkeys(int argc, char **argv);
 int  panel_key_code(const char *name);   /* web.c: "f1", "multi+" ... -> evdev code, -1 */
 

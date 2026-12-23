@@ -205,6 +205,10 @@ def run(c):
         lg = log(c)
         ok = lg.count('/ %s: exit 0' % text) > 0 and lg.count('/ %s:' % text) > before
         check('button "%s" runs its command' % text, ok, lg.strip().splitlines()[-1])
+        if text == 'Display Off':           # dark.h: the next key switches it on and does nothing else
+            check('the display is off', 'off' in sh(c, 'dsomod display status').split())
+            key('menu wait1000')
+            check('a key switches it on', 'on' in sh(c, 'dsomod display status').split())
         time.sleep(6)                       # until its toast is gone (2.5 to 5 s)
 
     names = [t for t, _ in items]

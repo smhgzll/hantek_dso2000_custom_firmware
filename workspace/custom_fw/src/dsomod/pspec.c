@@ -35,6 +35,7 @@
 #include <sys/mman.h>
 #include <sys/syscall.h>
 #include <linux/input.h>
+#include "dark.h"
 #include "spec_shm.h"
 #include "pcover.h"
 #include "pcopy.h"
@@ -393,6 +394,20 @@ static void note_keys(const struct input_event *ev, ssize_t r)
     }
 }
 
+/* the display that is switched off (dark.h): the key that switches it on is for nobody, and phoenix sees no marks */
+static ssize_t dark_keys(struct input_event *ev, ssize_t r, int64_t now)
+{
+    static dark_t d;
+    int n = (int)(r / (ssize_t)sizeof *ev), j = 0;
+    for (int i = 0; i < n; i++) {
+        int c = ev[i].code;
+        if (dark_event(&d, ev[i].type, c, ev[i].value, 1, c >= 0x25 && c <= 0x34, now / 1000)) continue;
+        if (j != i) ev[j] = ev[i];
+        j++;
+    }
+    return (ssize_t)j * (ssize_t)sizeof *ev;
+}
+
 /* phoenix reads its front panel one key at a time (pkey.c) */
 ssize_t read(int fd, void *buf, size_t len)
 {
@@ -402,9 +417,12 @@ ssize_t read(int fd, void *buf, size_t len)
         if (fd != g_keyfd || r < (ssize_t)sizeof(struct input_event)) return r;
         int64_t now = now_us();
         spec_shm_t *s = g_s;
-        if (!s || !live(s, now) || !s->keys_on) { note_keys(buf, r); return pkey_give(fd, buf, r, len); }
-        ssize_t left = take_keys(s, buf, r, now);
-        if (left > 0) { note_keys(buf, left); return pkey_give(fd, buf, left, len); }
+        r = dark_keys(buf, r, now);
+        if (r > 0) {
+            if (!s || !live(s, now) || !s->keys_on) { note_keys(buf, r); return pkey_give(fd, buf, r, len); }
+            ssize_t left = take_keys(s, buf, r, now);
+            if (left > 0) { note_keys(buf, left); return pkey_give(fd, buf, left, len); }
+        }
         /* everything was the job's: a blocking fd waits for the next event,
          * a non-blocking one says "nothing yet" */
         if (g_keyfd_nb < 0) {

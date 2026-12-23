@@ -1,6 +1,7 @@
 /* evdev input: all /dev/input/event* devices, keys mapped through config */
 #include "dsomod.h"
 #include "mouse.h"
+#include "dark.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -153,6 +154,9 @@ int input_raw(input_t *in, int timeout_ms, int *type, int *code, int *value)
         for (int i = 0; i < in->n; i++) {
             struct input_event ev;
             while (read(in->fds[i], &ev, sizeof ev) == sizeof ev) {
+                static dark_t dark;
+                int knob = in->panel[i] && ev.code >= PANEL_KNOB_FIRST && ev.code <= PANEL_KNOB_LAST;
+                if (dark_event(&dark, ev.type, ev.code, ev.value, in->panel[i], knob, now_ms())) continue;
                 if (ev.type != EV_KEY && ev.type != EV_REL) continue;
                 *type = ev.type; *code = ev.code; *value = ev.value;
                 in->last_panel = in->panel[i];

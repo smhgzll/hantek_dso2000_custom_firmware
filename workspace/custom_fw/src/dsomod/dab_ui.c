@@ -194,6 +194,32 @@ void dui_draw(const dab_view_t *v)
     dui_top(v);
 }
 
+/* Black in every theme, and letters of one colour with hard edges, in which a single wire of the display's cable moves
+ * (green's highest bit): measured, they cost the reception nothing. White or smooth ones cost it 0.6 dB (docs/DAB.md) */
+#define NAME_INK  0x008000
+void dui_name(const dab_view_t *v, int all)
+{
+    if (!g_fb.back) return;
+    mui_begin();
+    char b[64];
+    int y = all ? 0 : 262, h = all ? 480 : 36;
+    fb_fill(&g_fb, 0, y, 800, h, 0);
+    if (all) {
+        int w = fb_atext_big_w(DFACE_UI25, 2, v->pname);
+        if (w <= 780) fb_atext_big(&g_fb, DFACE_UI25, 2, (800 - w) / 2, 236, v->pname, NAME_INK);
+        else text_c(DFACE_UI25, 400, 236, v->pname, NAME_INK);
+        snprintf(b, sizeof b, "Block %s \xc2\xb7 %d kbit/s \xc2\xb7 any key: the menu", DAB_NAME[v->now >= 0 ? v->now : v->sel], v->kbps);
+        text_c(DFACE_UI15, 400, 326, b, NAME_INK);
+    }
+    if (v->play < 2 || v->pcn < -90) snprintf(b, sizeof b, "looking for it\xe2\x80\xa6");
+    else if (v->quality < 0) snprintf(b, sizeof b, "%.1f dB", v->pcn);
+    else snprintf(b, sizeof b, "%.1f dB \xc2\xb7 %d %% right", v->pcn, v->quality);
+    text_c(DFACE_UI25, 400, 288, b, NAME_INK);
+    uint32_t *p = g_fb.back + (size_t)y * (size_t)g_fb.w;
+    for (int k = 0; k < h * g_fb.w; k++) if (p[k]) p[k] = (p[k] >> 8 & 255) >= 0x48 ? NAME_INK : 0;
+    if (all) fb_flush(&g_fb); else fb_flush_part(&g_fb, 0, y, 800, h);
+}
+
 void dui_spots(mouse_t *m, const dab_view_t *v)
 {
     mouse_clear(m);

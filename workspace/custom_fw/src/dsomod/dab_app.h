@@ -38,6 +38,8 @@ typedef struct {
     float spec[DV_SPEC], hi, lo;            /* Band III, dB; NAN: nothing; the picture's top and bottom */
     int have;                               /* it is there */
     double fs;                              /* the rate it was read at */
+    int screen;                             /* DN_*: what the scope's screen shows */
+    char pname[49]; float pcn; int kbps;    /* the station that plays: its name, signal and bit rate */
     char msg[112];
     int kind;                               /* of the message: 0 a hint, 1 good, 2 a warning, 3 an error */
     menu_t m;
@@ -45,6 +47,9 @@ typedef struct {
 
 void dui_draw(const dab_view_t *v);         /* all of it */
 void dui_top(const dab_view_t *v);          /* only the line at the top */
+/* While a station plays: what is drawn is data on the display's lines, and that disturbs the reception (docs/DAB.md) */
+enum { DN_FULL, DN_NAME };                  /* all of it; black with the station's name */
+void dui_name(const dab_view_t *v, int all);        /* the second one; all: not only its line with the signal */
 enum { DS_BLOCK = 100, DS_LIST = 150, DS_ROW = 160 };       /* the mouse: + block; the stations, + their row */
 void dui_spots(mouse_t *m, const dab_view_t *v);
 int  dui_rows(const dab_ens_t *e);          /* stations of an ensemble */

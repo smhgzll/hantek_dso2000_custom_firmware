@@ -58,6 +58,7 @@ Step by step, for using the scope:
 | [METER.md](METER.md) | Utility → Apps → LCR Meter, Impedance, Part Tester and Voltmeter: wiring, which resistor and frequency, transistors step by step, the calibration, accuracy, every message, how it works |
 | [SDR.md](SDR.md) | Utility → Apps → SDR, a radio receiver: the bands, the antenna, the first station step by step, keys, the web page with the sound, station names and radio texts (RDS), every message, how it works and what it cannot do |
 | [DAB.md](DAB.md) | Utility → Apps → DAB, digital radio: the stations that are on the air, and their sound on the web page: step by step, the screen, every message, how it works |
+| [DISPLAY_OFF.md](DISPLAY_OFF.md) | The scope's display off and on, on every screen, from the web page, a key or a menu; what the display disturbs, measured |
 | [TV.md](TV.md) | Utility → Apps → TV, an analog PAL television (VHF E2 to E12): the two modes, step by step, keys, the web page with the sound, every message, recordings, how it works, and what was tried for a faster wire |
 | [CAMERA.md](CAMERA.md) | Utility → Apps → Camera, a USB microscope on the LCD: which cameras, with one port and with a hub, step by step, the keys, saving, every message, how the packets get their room in the USB controller |
 | [HARMONICS.md](HARMONICS.md) | Math → Harmonics: THD, THD+N and the harmonics of a channel, how they are computed |

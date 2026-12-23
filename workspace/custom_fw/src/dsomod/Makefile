@@ -130,6 +130,7 @@ SHIM_SRCS := nograb.c phook.c pscpi.c menuext.c povl.c ptheme.c pwave.c ptext.c 
 SHIM_SRCS += pspec.c
 # the analyzer's records from the FPGA's memory
 SHIM_SRCS += pdeep.c pbulk.c proll.c pgen.c
+$(OUT)/input.o $(OUT)/usbkeys.o $(OUT)/web.o $(OUT)/dab_job.o $(OUT)/nograb.so: dark.h
 $(OUT)/nograb.so: gensnd.h spec_shm.h ddc.h ddcw.h ddch.h fmh.h ../../kernel/ring/dsomod_ring.h pbulk.h
 SHIM_SRCS += pla.c
 SHIM_SRCS += povlui.c

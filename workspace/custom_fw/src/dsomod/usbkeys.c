@@ -29,6 +29,7 @@
  * sleeps while nothing happens. USB_KEYS=0 in dsomod.conf turns it off.
  */
 #include "dsomod.h"
+#include "dark.h"
 #include "ptrd.h"
 #include <dirent.h>
 #include <errno.h>
@@ -312,6 +313,21 @@ static void handle(const struct input_event *ev)
     }
 }
 
+/* dsomod display on|off|status (dark.h) */
+int cmd_display(int argc, char **argv)
+{
+    const char *c = argc > 1 ? argv[1] : "status";
+    int off = !strcmp(c, "off");
+    if (off || !strcmp(c, "on")) {
+        if (dark_set(off)) { puts("The display does not take the command"); return 1; }
+        puts(off ? "Display off: any key switches it on" : "Display on");
+        return 0;
+    }
+    if (strcmp(c, "status")) { fprintf(stderr, "usage: dsomod display on | off | status\n"); return 2; }
+    puts(dark_on() ? "off" : "on");
+    return 0;
+}
+
 int cmd_usbkeys(int argc, char **argv)
 {
     conf_t c;
@@ -369,8 +385,14 @@ int cmd_usbkeys(int argc, char **argv)
                 drop(i);
                 continue;
             }
-            for (size_t k = 0; k < (size_t)r / sizeof ev[0] && !theirs(i); k++)
+            for (size_t k = 0; k < (size_t)r / sizeof ev[0] && !theirs(i); k++) {
+                static int ate;                          /* the key or button that switched the display on (dark.h) */
+                if (ev[k].type == EV_KEY) {
+                    if (ev[k].value == 1) { ate = dark_wake() ? ev[k].code + 1 : 0; }
+                    if (ate == ev[k].code + 1) { if (!ev[k].value) ate = 0; continue; }
+                }
                 if (!pointer(i, &ev[k])) handle(&ev[k]);
+            }
         }
     }
 }

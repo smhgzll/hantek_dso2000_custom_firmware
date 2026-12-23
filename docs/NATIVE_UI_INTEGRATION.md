@@ -44,6 +44,7 @@ there yet, or that only shows "not implemented", is not allowed.
 | Utility → System | `Net Info` | button | network state, address, web page, SSH, in one line | 70-network |
 | Utility → System | `Time Sync` | button | sets the clock from the time server now, also with `NTP=0`; a second message gives the result. Needs a WiFi or wired connection; otherwise it says what is missing ([CLOCK.md](CLOCK.md#time-server)) | 70-network |
 | Utility → System | `Zone East`, `Zone West` | choice `-` and 15 or 14 offsets | the clock's time zone; the message gives the new time. `-`: the zone is in the other list, not set, or a summer time rule ([CLOCK.md](CLOCK.md#time-zone)) | 60-dsomod |
+| Utility → System | `Display Off` | button | switches the display off until the next key ([DISPLAY_OFF.md](DISPLAY_OFF.md)) | 60-dsomod |
 | Utility → System | `USB Devices` | button | lists the USB devices on the front port, in one line, and counts USB errors in the kernel log | 60-dsomod |
 | Utility → System | `Flash Health` | button | NAND bad blocks, ECC errors since boot, highest erase count | 60-dsomod |
 | Utility → System | `Cal Info` | button | the channels' calibration: when Self Cal was stored, whether it is still the shipped default, whether the gains equal the EEPROM's; only reads ([CALIBRATION.md](CALIBRATION.md#dsomod-cal)) | 60-dsomod |
@@ -161,7 +162,7 @@ Save SigMF.
 Until 2026-12-13 these were spread over Math, Acquire, Measure, Display, Wave Gen and
 Save/Recall, each with "Spec" in its name.
 
-**System** has dsomod Menu, Network, Web Server, Net Info, Time Sync, Zone East, Zone West, USB Devices,
+**System** has dsomod Menu, Network, Web Server, Net Info, Time Sync, Zone East, Zone West, Display Off, USB Devices,
 Flash Health, Cal Info, Gen Cal (D models), SCPI Lock, Hook Report and Renderer, and with their
 features on Ext Module, Unsigned, MQTT and MQTT Info. Until 2026-12-13 they were
 in Utility itself, on its pages 2 to 5.

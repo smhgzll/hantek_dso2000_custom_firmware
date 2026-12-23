@@ -78,6 +78,7 @@
  *         is read again when it changes (dsomod password, a USB import).
  */
 #include "dsomod.h"
+#include "dark.h"
 #include "cam.h"
 #include "clock.h"
 #include "menud.h"
@@ -181,10 +182,11 @@ static int kbd_open(void)
 static void kbd_send(int code, int value)
 {
     if (kbd_open() < 0) return;
-    struct input_event ev[2];
+    struct input_event ev[3];                  /* the mark: a display that is off stays off (dark.h) */
     memset(ev, 0, sizeof ev);
-    ev[0].type = EV_KEY; ev[0].code = code; ev[0].value = value;
-    ev[1].type = EV_SYN; ev[1].code = SYN_REPORT;
+    ev[0].type = EV_SYN; ev[0].code = SYN_CONFIG; ev[0].value = DARK_MARK;
+    ev[1].type = EV_KEY; ev[1].code = code; ev[1].value = value;
+    ev[2].type = EV_SYN; ev[2].code = SYN_REPORT;
     if (write(g_kbd, ev, sizeof ev) < 0) { close(g_kbd); g_kbd = -1; }
 }
 
@@ -769,6 +771,7 @@ static void api_status(client_t *c)
         sb_add(&s, ",\"sha256\":"); sb_str(&s, tls_fingerprint());
         sb_add(&s, ",\"this\":%s}", c->tls ? "true" : "false");
     } else sb_add(&s, ",\"https\":null");
+    sb_add(&s, ",\"display\":%s", dark_on() ? "false" : "true");
     sb_add(&s, ",\"uptime\":%ld,\"phoenix\":%s,\"scpi\":%s,\"scpi_port\":%d,\"net\":{", (long)up,
            proc_running("phoenix") ? "true" : "false", scpi_available() ? "true" : "false", g_sport);
     f = fopen(NET_STATUS, "r");
@@ -1292,6 +1295,22 @@ static void api_restart(client_t *c)
     phoenix_start();
     signal(SIGPIPE, SIG_IGN);
     reply_text(c, 200, "OK", "phoenix restarted\n");
+}
+
+/* the scope's display, on every screen (dark.h) */
+static void api_display_get(client_t *c)
+{
+    sbuf_t s = {0};
+    sb_add(&s, "{\"on\":%s}", dark_on() ? "false" : "true");
+    reply_json(c, &s);
+}
+
+static void api_display_set(client_t *c, const char *body)
+{
+    char v[8];
+    if (!form_get(body, "on", v, sizeof v) || (strcmp(v, "0") && strcmp(v, "1"))) { reply_text(c, 400, "Bad Request", "on=0 or on=1\n"); return; }
+    if (dark_set(*v == '0')) { reply_text(c, 503, "Unavailable", "the display does not take the command\n"); return; }
+    api_display_get(c);
 }
 
 static void api_key(client_t *c, const char *body)
@@ -2509,6 +2528,8 @@ static void handle(client_t *c, char *hend, int blen)
     else if (get && !strcmp(path, "/api/colors")) api_colors_get(c);
     else if (post && !strcmp(path, "/api/colors")) api_colors_set(c, body);
     else if (post && !strcmp(path, "/api/key")) api_key(c, body);
+    else if (get && !strcmp(path, "/api/display")) api_display_get(c);
+    else if (post && !strcmp(path, "/api/display")) api_display_set(c, body);
     else if (post && !strcmp(path, "/api/restart")) api_restart(c);
     else if (post && !strcmp(path, "/api/term")) api_term_open(c, body);
     else if (post && !strcmp(path, "/api/term/in")) api_term_in(c, query, body, blen);

@@ -3,7 +3,7 @@
 **Utility → Apps → DAB** looks through Band III (174 to 240 MHz) and shows which blocks have digital radio (DAB, DAB+), how strong each one is, and the stations in it: name, bit rate, codec, kind of programme, and the ensemble's own clock.
 The antenna goes into CH1 or CH2; no tuner and no other hardware is needed.
 
-**The sound comes out of the web page.** The scope receives one station, puts its errors right and sends the packets on; the browser of a computer or phone in the same network decodes and plays them. While a station plays the scope's screen is dark, because the picture's data on its way to the display disturbs the reception ([why](#why-the-screen-goes-dark)); a key lights it. Only DAB+ stations play, not the old DAB ones (MP2). There is no sound at GEN OUT: the scope's processor has nothing left to decode it with.
+**The sound comes out of the web page.** The scope receives one station, puts its errors right and sends the packets on; the browser of a computer or phone in the same network decodes and plays them. While a station plays the scope's screen is black with only the station's name on it, because its display disturbs the reception ([why](#while-a-station-plays-only-its-name)); a key brings the picture back. Only DAB+ stations play, not the old DAB ones (MP2). There is no sound at GEN OUT: the scope's processor has nothing left to decode it with.
 
 Status (2026-12-23, not in a release yet):
 
@@ -37,13 +37,14 @@ Status (2026-12-23, not in a release yet):
 
 1. Open the scope's web page on a computer or a phone (`http://` and the scope's address, [how to find it](../README.md#network-and-web-page)), enter the name `admin` and your password, and choose the tab **DAB**.
 2. If DAB is not open yet, press **Open DAB on the scope** there and wait until stations stand in the tables. That takes about a minute; the block with your station can be chosen with a click on its bar.
-3. Press **▶** before the station's name. The scope's screen goes dark. After about 5 seconds the sound begins; until then `looking for it…` stands beside the name.
+3. Press **▶** before the station's name. On the scope's screen only the station's name stays. After about 5 seconds the sound begins; until then `looking for it…` stands beside the name.
 4. While it plays the page shows `96 kbit/s · stereo · 100 % right · 8.4 dB`: how many of the packets come right, and the signal. The slider is the volume.
-5. Another **▶** changes the station, **■** stops it. The screen comes back then.
+5. Another **▶** changes the station, **■** stops it. The scope's picture comes back then.
+6. To hear and see what the display does to the reception: **Scope shows: name** in the same line changes to `everything` and back, and **Display: on** at the top of the page switches the display off and on ([DISPLAY_OFF.md](DISPLAY_OFF.md)). Watch the dB for some seconds after each change.
 
 At the scope: choose the station with **time/div** and press **F1** (Play), then open the page's DAB tab and press **▶** there. A browser makes no sound before somebody has clicked into the page.
 If it breaks up, the signal is too weak or something disturbs it: move the antenna away from the scope, its WiFi adapter and its screen, and look at `% right`. Up to three pages can listen at once; one disturbs the reception least ([why](#one-connection-between-the-records)).
-When no page has listened for five minutes the station stops by itself, and the screen comes back.
+When no page has listened for five minutes the station stops by itself, and the picture comes back.
 
 **To aim the antenna:** choose the block with V0 and set **Stay Here** to **On**. That block alone is then looked at and read again and again, and **Signal** follows the antenna.
 
@@ -55,12 +56,13 @@ When no page has listened for five minutes the station stops by itself, and the 
 
 | Key | What it does |
 |---|---|
-| **F1** Play, Stop | the chosen station plays on the web page; the screen goes dark 2.5 s later. Any key lights it for 12 s, and does nothing else then |
+| **F1** Play, Stop | the chosen station plays on the web page; 2.5 s later only its name stays on the screen. Any key brings the picture back for 12 s, and does nothing else then |
 | **F2** Scan Again | everything from the start |
 | **F3** Stay Here | `On`: only the chosen block, again and again |
-| **F4** Input | `CH1` or `CH2`; the other channel is switched off |
+| **F4** Display Off | the display goes dark until the next key ([DISPLAY_OFF.md](DISPLAY_OFF.md)) |
 | **F5** Close | back to the oscilloscope |
-| page 2, **F1** Range | `Auto`, or a V/div from 2 mV to 10 V |
+| page 2, **F1** Input | `CH1` or `CH2`; the other channel is switched off |
+| page 2, **F2** Range | `Auto`, or a V/div from 2 mV to 10 V |
 | **V0** | the next or the previous block; while a list is open: the next or the one before in it |
 | **trigger level** knob | the next or the previous block with a signal |
 | **time/div** knob | the next or the previous station |
@@ -88,7 +90,8 @@ The tab **DAB** opens and closes the screen, shows the blocks as bars (a click c
 | `The list of block 7B comes first, then it plays` | **▶** was pressed before the scope knew where the station is in its block: it waits, up to a minute |
 | `Its block's list did not say where it is` | the minute is over. Too weak, or the list has changed: **Scan Again** |
 | `Radio One: looking for its place in the block…` | the first 3 to 4 s |
-| `Radio One plays on the web page, tab DAB. Dark screen: less noise. A key lights it` | it plays |
+| `Radio One plays on the web page, tab DAB. Soon only its name stays here: less noise` | it plays |
+| `The display does not take the command` | **Display Off** did not work: the kernel has no such switch |
 | `Radio One: at 50 MSa/s, the rate for its sound, other signals cover block 7B` | this block's list can be read, its sound can't, and another station of the same block will say the same: [why](#which-stations-can-be-played). Choose a station of another block |
 | `Stopped: no web page has listened for five minutes` | press **▶** on the page to go on |
 | `Stopped: Radio One is gone` | it played, and then nothing was heard of it for two minutes: antenna, or the transmitter |
@@ -117,6 +120,7 @@ dsomod dab set input ch2
 dsomod dab set range auto        # "20 mV" ...
 dsomod dab set scan 1
 dsomod dab set play 7B:1201      # a station's identifier in block 7B; 1201 alone: in the block that has it; off
+dsomod dab set screen full       # the whole picture while a station plays, for a comparison; name: only its name
 dsomod dab off
 ```
 
@@ -152,21 +156,29 @@ The scope's processor is nearly full with that: a station of 48 kbit/s takes abo
 
 #### Which stations can be played
 
-The list needs one record now and then, so it is read at 250 MSa/s, where every block stands alone. The sound needs one every 24 ms, and at 250 MSa/s such a record would take 77 ms to read. At 50 MSa/s it takes 16, but there everything between 0 and 500 MHz lies folded onto 25 MHz, and whether a block is clean is a matter of its frequency. The FM band alone covers 12.5 of the 25. The block that could not be played on the real scope was beside that; a broad noise some 90 MHz below it, as strong as the block itself, fell onto it (where that comes from is not known). At 83 MSa/s it would have been clean, but there a record takes 26 ms to read.
+The list needs one record now and then, so it is read at 250 MSa/s, where every block stands alone. The sound needs one every 24 ms, and at 250 MSa/s such a record would take 77 ms to read. At 50 MSa/s it takes 16, but there everything between 0 and 500 MHz lies folded onto 25 MHz, and whether a block is clean is a matter of its frequency. The FM band alone covers 12.5 of the 25. The block that could not be played on the real scope was beside that. A broad noise some 90 MHz below it, four times as strong as the block itself, fell onto it: the data of the scope's own display ([DISPLAY_OFF.md](DISPLAY_OFF.md#what-the-display-disturbs)). With the display off that was 11 dB less, but another signal 9 MHz above it, which falls onto it as well, was still as strong as the block: about -2 dB, and it did not play. At 83 MSa/s it would have been clean, but there a record takes 26 ms to read.
 From the spectrum of the scan the scope works out how far the block stands over all that falls onto it at each rate. On the real scope what was measured then was some 7 dB better than that estimate in both blocks: 0 dB gave 8, and it played; -8 dB gave about -1, and nothing could be heard. About 7 dB are needed. So with less than -4 dB a station is not tried, and the message says so; one that is tried and not found is given up after 25 s.
 A filter before the input that lets only Band III pass should change this. It has not been tried.
 
-#### Why the screen goes dark
+#### While a station plays only its name
 
-What disturbs Band III is the picture's data on its way to the display, not the display's light. In a record it is a broad hump at 118 to 125 MHz that pulses with 31.25 kHz, the rate of the display's lines, and changes with what is drawn. Measured on the real scope, one block at 50 MSa/s, one after the other:
+The display disturbs Band III in two ways: with the picture's data on their way to it, and with its light. In a record the data are a broad hump at 118 to 125 MHz that pulses with 31.25 kHz, the rate of the display's lines, and changes with what is drawn. Measured on the real scope, one station of 96 kbit/s, one state after the other in turns, some 10 s each:
 
-| Display | Signal of the block |
-|---|---|
-| the usual picture | -1.0 to 0.9 dB |
-| all black, the light still on | 1.9 to 3.0 dB (one of six at -0.6) |
-| switched off | 2.0 to 2.6 dB |
+| Display | Signal | Packets right |
+|---|---|---|
+| switched off | 8.1 to 8.25 dB | all of 732 |
+| black, the light off | 8.0 dB | all of 261 |
+| black with the name in dark green, the light at 10 or 25 % | 7.7 dB | 418 of 423 |
+| the same, the light at its usual 80 % | 7.0 dB | 294 of 327 |
+| black with the name in white | 6.4 dB | 156 of 429 |
+| black with the name in grey, smooth letters | 6.2 dB | 171 of 291 |
+| the usual picture | 4.2 dB | 73 of 141, lost twice |
+| the usual picture, the light off | 4.7 dB | 18 of 72, lost twice |
 
-A black picture is as good as none, and about 3 dB better than the usual one. (The receiver that plays now reads more out of the same signal than the one these numbers are from.) The display is switched off while a station plays (`/sys/class/graphics/fb0/blank`), and comes back when it stops, when DAB closes, and when the program ends in any other way.
+So the usual picture costs about 3 dB and the light about 1. Black costs nothing: no data line moves. The letters are therefore dark green (`0x008000`) with hard edges: that is one of the display's 16 data lines, and it cannot be told from black. The light goes down to a quarter meanwhile.
+The name, the signal and the share of right packets are what stays; only the line with the numbers is drawn again, when they change. The picture and the light come back when the station stops, when DAB closes, and when the program ends in any other way (what the light was is in `/tmp/dsomod-light` until then).
+
+For the last half dB: [switch the display off](DISPLAY_OFF.md).
 
 #### One connection, between the records
 

@@ -240,6 +240,7 @@ You need one or two metres of wire, and for the sound the scope's [web page](#ne
 5. For sound without a break: page 3, **F1** (**Pieces**) until **Gapless** is marked. The sound goes on after about two seconds, on FM radio after up to twelve.
 
 Digital radio (DAB+) has a screen of its own: [Apps → DAB](docs/DAB.md) lists the stations, and the web page plays those whose block is clean at the lower rate the sound needs. There is nothing above 250 MHz. A weak station has noise.
+The scope's own display disturbs an antenna: **Display: on** at the top of the web page switches it off, any key at the scope on again ([DISPLAY_OFF.md](docs/DISPLAY_OFF.md)).
 **[The whole guide](docs/guides/sdr.md)** · [how it works, and why there are gaps](docs/SDR.md)
 
 ### USB microscope (Camera)

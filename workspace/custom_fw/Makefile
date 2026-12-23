@@ -172,6 +172,9 @@ test-keys:
 	mkdir -p build
 	cc -O2 -Wall -Wextra -o build/keys_test tests/keys/keys_test.c
 	build/keys_test
+	mkdir -p build/test-dark
+	cc -O2 -Wall -Wextra -D_GNU_SOURCE -DDARK_DIR='"$(CURDIR)/build/test-dark"' -DDARK_BLANK='"$(CURDIR)/build/test-dark/blank"' -Isrc/dsomod -o build/dark_test tests/keys/dark_test.c
+	build/dark_test
 
 # the mouse pointer (docs/USB_INPUT.md): pixels, clicks, keys, on a framebuffer that is a file
 test-mouse:

@@ -40,6 +40,7 @@ tested on a real scope.**
 | `GET /` | the web page |
 | `GET /api/status` | JSON: `model`, `version`, `serial`, `features` (the [experimental features](EXPERIMENTAL.md) that are on), `net_allow` (the `NET_ALLOW` list in use, empty = everyone), `https` ([below](#https); `null` when off), `uptime`, `net`, `phoenix`, `scpi`, `scpi_port`, `default_password`, `terminal` (whether `/api/term` is on). It includes the serial number |
 | `GET /api/screen?h=HASH` | the screen, run-length coded ([below](#screen)); `204` when it still has hash `HASH` |
+| `GET`, `POST /api/display` | the scope's own display: `{"on":true}`; `on=0` switches it off, `on=1` on, on every screen ([DISPLAY_OFF.md](DISPLAY_OFF.md)). `GET /api/status` has it as `display` |
 | `POST /api/key` | `k=NAME&n=COUNT&hold=MS`: a front panel key or knob ([names](#keys)) |
 | `POST /api/scpi` | `c=COMMAND`: one SCPI command through phoenix's own parser; the raw answer (`X-SCPI-Ms` header: how long it took) |
 | `POST /api/scpi/batch` | text body, one command per line (at most 48): JSON `{"a": [answer or null, ...]}` |
@@ -233,7 +234,8 @@ the knob pushes `ch1pos.push ch2pos.push hpos.push level.push multi.push ch1scal
 ch2scale.push tbase.push`; the knob turns `ch1pos+ ch1pos- ch2pos+ ch2pos- hpos+ hpos-
 level+ level- multi+ multi- ch1scale+ ch1scale- ch2scale+ ch2scale- tbase+ tbase-`.
 `n` (1–20) presses it that many times, 250 ms apart. `hold` (ms, up to 6000) holds a key
-down; holding Menu for 3.5 s opens the dsomod menu.
+down; holding Menu for 3.5 s opens the dsomod menu. A display that is off stays off
+([DISPLAY_OFF.md](DISPLAY_OFF.md)).
 
 ## Segmented memory: /api/seg
 
@@ -291,7 +293,7 @@ curl -u admin:PASSWORD -o piece.wav 'http://SCOPE/api/sdr/audio?n=1'
 
 The [DAB screen](DAB.md) and the page's DAB tab.
 
-* `GET /api/dab`: JSON. Always `open` (0 or 1). While it is open: `phase` (`setup`, `look`, `read`, `idle` or `play`), `block` (the chosen one), `now` (the one that is looked at or read, or empty), `stay`, `input`, `range` (0: auto) and `vdiv` (V), `over` (1: the input is too strong), `fs` (the last record's rate), `calc_ms` (what working out the last list took), `message` and its `kind` (0 a hint, 1 good, 2 a warning), and `blocks`, all 38 from 5A to 13F:
+* `GET /api/dab`: JSON. Always `open` (0 or 1). While it is open: `phase` (`setup`, `look`, `read`, `idle` or `play`), `block` (the chosen one), `now` (the one that is looked at or read, or empty), `stay`, `input`, `range` (0: auto) and `vdiv` (V), `over` (1: the input is too strong), `fs` (the last record's rate), `calc_ms` (what working out the last list took), `message` and its `kind` (0 a hint, 1 good, 2 a warning), `screen` (`full`, or `name` while only a station's name is on it), and `blocks`, all 38 from 5A to 13F:
   * `name`, `f` (its middle, Hz), `state` (`new`, `none`, `weak`, `signal`, `list` or `done`), `level` (dB over the quietest place of the band); once looked at `cn` (dB over the noise and all that falls onto it); once read `reads` and `lists`;
   * with a list: `eid`, `ensemble`, `time` (the ensemble's, local), `offset` (Hz), `cu` (of 864 capacity units), `fibs` and `bad` (blocks of the list with a right and a wrong checksum), and `services`: `sid`, `name` (empty until it came), `data` (1: no sound), `kbps`, `codec` (`DAB+` or `DAB`), `protection`, `kind`, `language`.
 * While a station plays `GET /api/dab` has `play` as well: `state` (`base`, `find`, `learn`, then `on`), `block`, `sid`, `name`, `kbps`, `right` (% of the packets of the last 2 s that came right, −1: not known yet), `cn` (dB), `run` (another number each time something starts to play), `piece` (the newest piece's number), `rate` (48000 or 32000), `sbr`, `ps`, `stereo` (how it is coded) and `fs` (samples a second).

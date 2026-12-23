@@ -18,6 +18,7 @@ header h1 #model{font-weight:400;color:var(--dim)}
 header h1 b{color:var(--acc)}
 .pill{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--dim);background:var(--panel2);white-space:nowrap}
 .pill.run{color:#06140b;background:var(--ok);border-color:var(--ok);font-weight:600;cursor:pointer}
+button.pill{font-family:inherit;line-height:inherit;cursor:pointer}
 .pill.stop{color:#fff;background:var(--err);border-color:var(--err);font-weight:600;cursor:pointer}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--err);display:inline-block;margin-right:6px;vertical-align:middle}
 .dot.on{background:var(--ok)}
@@ -286,6 +287,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
   <h1><svg viewBox='0 0 100 100' class='mark' aria-hidden='true'><linearGradient id='bm-t' x2='0' y2='1'><stop stop-color='#3E4979'/><stop offset='1' stop-color='#19243B'/></linearGradient><linearGradient id='bm-w' x1='16' x2='84' gradientUnits='userSpaceOnUse'><stop stop-color='#38E5FF'/><stop offset='1' stop-color='#9B8CFF'/></linearGradient><rect x='4' y='4' width='92' height='92' rx='24' fill='url(#bm-t)'/><rect x='4.75' y='4.75' width='90.5' height='90.5' rx='23.3' fill='none' stroke='#6263AE' stroke-opacity='.45' stroke-width='1.5'/><path d='M16 50C18.58 41.1 21.17 33 23.75 33C26.33 33 28.92 41.1 31.5 50C34.08 58.9 36.67 67 39.25 67C41.83 67 44.42 58.9 47 50V33H67V67H84' fill='none' stroke='url(#bm-w)' stroke-width='9' stroke-linejoin='round' stroke-linecap='round'/></svg><span>dso<b>mod</b></span><span id="model">scope</span></h1>
   <span class="pill" id="runpill" title="Run / Stop" hidden>-</span>
   <span class="pill" id="trigpill" title="Trigger status" hidden>-</span>
+  <button class="pill" id="disp" title="Switches the scope's own display off and on, whatever it shows: this page goes on. Any key at the scope switches it on again">Display: on</button>
   <span id="conn"><span class="dot" id="dot"></span><span id="conntxt">connecting</span></span>
   <nav>
     <button data-tab="scope" class="act">Scope</button>
@@ -627,6 +629,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    <p class="note" id="xbinfo"></p>
    <div class="card2" id="xbplay" hidden><h4><b id="xbname"></b> <span id="xbhow"></span><span class="sp"></span>
      <label class="ck">Volume <input type="range" id="xbvol" min="0" max="100" value="70" style="width:90px"></label>
+     <button class="btn sm" id="xbscr" title="What the scope's own screen shows while a station plays. Its picture disturbs the reception: compare the dB">Scope shows: name</button>
      <button class="btn sm" id="xbstop" title="Stops the sound, and the scope goes on">Stop</button></h4></div>
    <div id="xblist"></div>
   </div>
@@ -634,7 +637,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    <div id="xbset"></div>
    <div class="wfoot"><p class="note">The digital radio (DAB, DAB+) that is on the air: which blocks have it, how strong it is, and the stations in them.
      The antenna goes to CH1 or CH2; a wire of 32 cm, upright and at the window, is the right length for Band III. A block needs about 5 dB for its list.
-     ▶ plays a DAB+ station here, in the browser; the scope stops measuring and its screen goes dark meanwhile, because the screen's noise disturbs the reception.
+     ▶ plays a DAB+ station here, in the browser; the scope stops measuring and its screen shows only the station's name on black meanwhile, because the display's data and its light disturb the reception.
      The sound is decoded with FAAD2. Code from FAAD2 is copyright (c) Nero AG, www.nero.com.</p></div>
   </aside>
  </div>
@@ -2196,6 +2199,18 @@ $("#plinst").addEventListener("click", async () => {
 /* ---------------------------------------------------------------- info */
 function fmtUp(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + "d " : "") + h + "h " + m + "m"; }
 let built = false, scopeVer = "";
+/* the scope's display (dark.h): looked at every 10 s with the status, every 2 s while it is off - a key at the scope switches it on */
+const DP = { on: true, t: 0 };
+function dpShow(on) {
+  DP.on = on; clearTimeout(DP.t);
+  const b = $("#disp"); b.textContent = "Display: " + (on ? "on" : "off"); b.classList.toggle("stop", !on);
+  if (!on) DP.t = setTimeout(async () => {
+    try { const r = document.hidden ? null : await fetch("/api/display", { cache: "no-store" }); dpShow(r && r.ok ? (await r.json()).on : false); } catch (e) { dpShow(false); }
+  }, 2000);
+}
+$("#disp").addEventListener("click", async () => {
+  try { dpShow((await (await post("/api/display", "on=" + (DP.on ? 0 : 1))).json()).on); } catch (e) { toast(e.message); }
+});
 async function loadStatus() {
   try {
     const r = await fetch("/api/status", { cache: "no-store" });
@@ -2205,7 +2220,9 @@ async function loadStatus() {
     scopeVer = s.version || "";
     if (s.features) { FEAT = new Set(s.features); applyFeat(); }
     showGate(!!s.default_password);
+    $("#disp").hidden = s.display === undefined;
     if (gated) return;
+    if (s.display !== undefined && s.display !== DP.on) dpShow(s.display);
     const was = scpiOK;
     scpiOK = !!s.scpi;
     isD = !s.model || /D/i.test(s.model.replace(/^DSO/i, ""));
@@ -5279,10 +5296,12 @@ function xaShow() {
   $("#xbplay").hidden = !p;
   if (!p) return;
   $("#xbname").textContent = p.name || p.sid;
+  $("#xbscr").textContent = "Scope shows: " + (p.screen === "full" ? "everything" : "name");
   $("#xbhow").textContent = p.state !== "on" ? "looking for it…" : p.kbps + " kbit/s · " + (p.stereo || p.ps ? "stereo" : "mono") + " · " + (p.right < 0 ? "" : p.right + " % right · ") + p.cn.toFixed(1) + " dB" + (XA.run ? "" : " · press ▶ to hear it here");
 }
 $("#xbvol").addEventListener("input", () => { if (XA.gain) XA.gain.gain.value = (+$("#xbvol").value / 100) ** 2; store.set("dabvol", $("#xbvol").value); });
 $("#xbvol").value = store.get("dabvol", 70);
+$("#xbscr").addEventListener("click", () => { const p = XB.j && XB.j.play; if (p) xbSet("screen", p.screen === "full" ? "name" : "full"); });
 $("#xbstop").addEventListener("click", () => { xaStop(); xbSet("play", "off"); });
 $("#xblist").addEventListener("click", e => {
   const b = e.target.closest("[data-play]"), v = b && b.dataset.play;

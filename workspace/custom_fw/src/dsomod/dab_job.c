@@ -4,7 +4,8 @@
  *   dsomod dab on                  open the screen (the menu item)
  *   dsomod dab off                 close it
  *   dsomod dab set NAME VALUE      block 7B|next|prev, play SID|BLOCK:SID|off,
- *                                  stay on|off, input ch1, range auto, scan 1
+ *                                  stay on|off, input ch1, range auto, scan 1,
+ *                                  screen name|full
  *   dsomod dab status              what it found, as JSON
  *   dsomod dab run                 the job, in the foreground
  *
@@ -25,6 +26,7 @@
  * that if the job dies.
  */
 #include "dab_app.h"
+#include "dark.h"
 #include "rds.h"
 #include "instr.h"
 #include "mcalc.h"
@@ -311,7 +313,7 @@ static double g_calc_ms;                        /* the last list's */
 /* ============================================================ the sound
  * A station's sound is in a symbol or two of every 24 ms. phoenix stands still while it plays; proll.c takes a short record of just those
  * symbols each time (dreq.roll 2), dabsnd.c makes AAC units of them, and the web page makes the sound of these: /tmp/dsomod-dab-N.aac,
- * the last DAB_PIECES of them. The screen's own noise is stronger than the station at the end of a wire, so it goes dark. */
+ * the last DAB_PIECES of them. The display's own noise is as strong as the station at the end of a wire, so only a name is on it. */
 #define DAB_PIECES   16
 #define PIECE_UNITS  12                         /* 0.48 s of three units a superframe */
 #define SILENT_US    1900                       /* the silence, and a bit on both sides */
@@ -326,7 +328,7 @@ static double g_calc_ms;                        /* the last list's */
 #define LATE_US      2573                       /* a list's time out of phoenix's records is that much too early: its automatic trigger waits (measured) */
 enum { PL_OFF, PL_BASE, PL_FIND, PL_LEARN, PL_ON };
 static struct {
-    int state, block, div, dark;
+    int state, block, div;
     uint32_t sid;
     char name[16 * 3 + 1];
     dab_sub_t sub;
@@ -347,13 +349,21 @@ static struct {
 } P;
 #define PIECE_MAX (PIECE_UNITS * 1400)
 
-static void blank(int on)
+/* The display's light at a quarter while only the station's name is on it: at full light it disturbs too (docs/DAB.md).
+ * What it was is in a file, for the case that this program dies meanwhile */
+#define LIGHT     "/sys/class/backlight/backlight/brightness"
+#define LIGHT_WAS "/tmp/dsomod-light"
+#define LIGHT_DIM 25
+static int num(const char *file) { int v = -1; FILE *f = fopen(file, "r"); if (f) { if (fscanf(f, "%d", &v) != 1) v = -1; fclose(f); } return v; }
+static int num_put(const char *file, int v) { FILE *f = fopen(file, "w"); if (!f) return -1; int r = fprintf(f, "%d\n", v) < 0; return fclose(f) || r ? -1 : 0; }
+static void dim(int on)
 {
-    if (on == P.dark) return;
-    FILE *f = fopen("/sys/class/graphics/fb0/blank", "w");
-    if (!f) return;
-    fputs(on ? "4" : "0", f);
-    if (!fclose(f)) P.dark = on;
+    int was = num(LIGHT_WAS), is = num(LIGHT);
+    if (on && was < 0 && is > LIGHT_DIM && !num_put(LIGHT_WAS, is)) num_put(LIGHT, LIGHT_DIM);
+    if (!on && was >= 0) {
+        if (is == LIGHT_DIM) num_put(LIGHT, was);          /* (else somebody has set it since) */
+        unlink(LIGHT_WAS);
+    }
 }
 
 static void piece_out(void)
@@ -446,13 +456,25 @@ static void find_list(void)                                 /* the list behind t
     cuts(1, &at, NEED_US + 2 * EDGE_US, P.per);
 }
 
+/* What the scope's screen shows. While a station plays: black with its name, and all of it for LIT_US after a key.
+ * pump() draws what screen() decides. (Switching the display off is not DAB's own: dark.h) */
+static int g_full;                              /* all of it, for a comparison (dsomod dab set screen full) */
+static void screen(void)
+{
+    int is = P.state && !g_full && now_us() - P.lit_us > LIT_US ? DN_NAME : DN_FULL;
+    if (is == V.screen) return;
+    V.screen = is;
+    dim(is == DN_NAME);
+    g_dirty |= 1;
+}
+
 static void play_stop(void)
 {
     if (P.state == PL_OFF) return;
     P.state = PL_OFF;
     setpriority(PRIO_PROCESS, 0, JOB_NICE);
     drop();
-    blank(0);
+    g_full = 0;
     g_shm->dreq.roll = 0;
     if (P.d) { dabs_shut(P.d); free(P.d); P.d = NULL; }
     free(P.b); P.b = NULL;
@@ -496,7 +518,9 @@ static void play_start(int b, uint32_t sid, int lit)     /* lit: the screen stay
     const char *codec = "";
     char prot[8];
     double cn = 0;
+    int full = g_full;
     play_stop();
+    g_full = full;                              /* (from one station to the next it stays as it is) */
     for (int i = 0; k->e && i < k->e->nsrv; i++) if (k->e->srv[i].sid == sid) s = &k->e->srv[i];
     if (s && s->data) { say(2, 4000, "That is not a station with sound"); return; }
     if (!s || !k->lists || !(u = dab_sound(k->e, s, &codec, prot)) || !u->known || (!s->named && k->lists < 6)) {      /* its block's list comes first: as soon as it says where the station is, it plays */
@@ -535,7 +559,7 @@ static void play_start(int b, uint32_t sid, int lit)     /* lit: the screen stay
     DBG("play %s: %d kbit/s, %s, CU %d + %d, %.4g MSa/s, block at %.0f Hz%s in the pairs, %.1f dB over what falls onto it\n", P.name, u->kbps, prot, u->start, u->size, P.fs / 1e6, P.off,
         P.mirror ? ", mirrored" : "", cn);
     if (play_base()) { say(3, 5000, "No time base for this station"); play_stop(); return; }
-    if (!lit) blank(1);
+    snprintf(V.pname, sizeof V.pname, "%s", P.name); V.kbps = u->kbps; V.pcn = -99;
     P.per = FRAME_US * (1 + P.ppm * 1e-6);
     P.epoch = (double)(k->frame_us ? k->frame_us : now_us()) + LATE_US;
     V.phase = DP_PLAY; V.now = b; V.play = 1; V.psid = sid; V.quality = -1;
@@ -623,7 +647,6 @@ static void play(void)
         double f = no / 4;
         g_shm->cut_shift = (int32_t)lrint(P.d->epoch + f * P.d->per - ((double)P.win + f * g_shm->dreq.per));
     }
-    if (!P.dark && t - P.lit_us > LIT_US) blank(1);
     if (P.state != PL_ON) {
         if (t - P.seek_us > (P.heard ? AGAIN_US : SEEK_US)) {      /* (its list can be read all the same: that is at another rate, one frame at a time) */
             if (P.heard) say(2, 60000, "Stopped: %s is gone", P.name);
@@ -636,12 +659,12 @@ static void play(void)
     if (t - P.told_us > 2000000) {
         struct stat st;
         if (!stat(DAB_EAR, &st) && (st.st_mtim.tv_sec != P.ear.tv_sec || st.st_mtim.tv_nsec != P.ear.tv_nsec)) { P.ear = st.st_mtim; P.ear_us = t; }
-        if (t - P.ear_us > EAR_US) { say(2, 60000, "Stopped: no web page has listened for five minutes"); play_stop(); return; }       /* (a dark screen for nobody) */
+        if (t - P.ear_us > EAR_US) { say(2, 60000, "Stopped: no web page has listened for five minutes"); play_stop(); return; }
         P.share = V.quality = P.units ? (P.units - P.bad) * 100 / P.units : t - P.right_us > 2500000 ? 0 : -1;
         DBG("play: %d of %d units, %.1f dB, %u records, %u left out, %d not taken, clock %.2f ppm, block at %.0f Hz, off by %.2f us, %d bytes put right, %d clicks, %d of %d symbols noisy, reader %d of 1000, codes %d..%d\n",
             P.units - P.bad, P.units, P.d->cn, w, g_shm->cut_lost, P.lost, (P.d->per / FRAME_US - 1) * 1e6, P.d->fc, P.d->slip, P.d->fixed, P.d->clicks, P.d->noisy, P.d->syms, g_shm->sq_cpu, g_shm->cut[(w - 1) % SPEC_CUTS].lo, g_shm->cut[(w - 1) % SPEC_CUTS].hi);
         P.units = P.bad = P.d->fixed = P.d->clicks = P.d->noisy = P.d->syms = 0; P.told_us = t;
-        V.b[P.block].cn = (float)P.d->cn;
+        V.b[P.block].cn = V.pcn = (float)P.d->cn;
         g_dirty |= 2;
     }
     if (t - P.right_us > 5000000) { DBG("play: lost it\n"); P.right_us = t; P.epoch = P.d->epoch; find(); }     /* once more from the list on */
@@ -950,7 +973,7 @@ static void hint(void)
     if (P.state) {
         if (P.state != PL_ON) say(0, 0, "%s: looking for its place in the block\xe2\x80\xa6", P.name);
         else if (P.share < 60 && now_us() - P.told_us < 2000000 && V.quality >= 0) say(2, 0, "%s: too weak, %d %% comes right. Move the antenna", P.name, P.share);
-        else say(1, 0, "%s plays on the web page, tab DAB. Dark screen: less noise. A key lights it", P.name);
+        else say(1, 0, "%s plays on the web page, tab DAB. Soon only its name stays here: less noise", P.name);
         return;
     }
     if (V.over) say(2, 0, "The input is too strong: choose a larger Range or a shorter antenna");
@@ -968,12 +991,12 @@ static void hint(void)
 }
 
 /* ============================================================ the keys */
-enum { A_NONE, A_PLAY, A_SCAN, A_STAY, A_INPUT, A_RANGE, A_CLOSE };
+enum { A_NONE, A_PLAY, A_SCAN, A_STAY, A_INPUT, A_RANGE, A_OFF, A_CLOSE };
 static const struct { const char *label; int lists; } ITEM[] = {
-    [A_NONE] = { "", 0 }, [A_PLAY] = { "Play", 0 }, [A_SCAN] = { "Scan Again", 0 }, [A_STAY] = { "Stay Here", 1 }, [A_INPUT] = { "Input", 1 }, [A_RANGE] = { "Range", 1 }, [A_CLOSE] = { "Close", 0 },
+    [A_NONE] = { "", 0 }, [A_PLAY] = { "Play", 0 }, [A_SCAN] = { "Scan Again", 0 }, [A_STAY] = { "Stay Here", 1 }, [A_INPUT] = { "Input", 1 }, [A_RANGE] = { "Range", 1 }, [A_OFF] = { "Display Off", 0 }, [A_CLOSE] = { "Close", 0 },
 };
 #define PAGES 2
-static const uint8_t MENUS[PAGES][MENU_ITEMS] = { { A_PLAY, A_SCAN, A_STAY, A_INPUT, A_CLOSE }, { A_RANGE } };
+static const uint8_t MENUS[PAGES][MENU_ITEMS] = { { A_PLAY, A_SCAN, A_STAY, A_OFF, A_CLOSE }, { A_INPUT, A_RANGE } };
 static int g_page;
 #define MENU (MENUS[g_page])
 static int64_t g_list_us;
@@ -1020,6 +1043,7 @@ static void act(int a)
 {
     if (a == A_PLAY) play_key(V.cur);
     if (a == A_CLOSE) g_quit = 1;
+    if (a == A_OFF && dark_set(1)) say(2, 4000, "The display does not take the command");
     if (a == A_SCAN) { g_setup = 1; g_user_us = 0; }
 }
 
@@ -1097,13 +1121,12 @@ static void key(int code, int value)
     }
 }
 
-/* while a station plays: a key lights the screen, and does nothing else then */
+/* the screen shows only the station's name: a key brings all of it back, and does nothing else then */
 static int lit(void)
 {
     P.lit_us = now_us();
-    if (!P.dark) return 0;
-    blank(0);
-    g_dirty |= 1;
+    if (V.screen == DN_FULL) return 0;
+    screen();
     return 1;
 }
 
@@ -1146,21 +1169,22 @@ static void jtext(FILE *f, const char *k, const char *s)
 static void status_write(void)
 {
     static const char *const PHASE[] = { "setup", "look", "read", "idle", "play" };
+    static const char *const SCREEN[] = { "full", "name" };
     static const char *const STATE[] = { "new", "none", "weak", "signal", "list", "done" };
     static int64_t at;
-    static int was;
+    static int was, scr;
     int64_t t = now_us();
-    if (t - at < 1000000 && P.state == was) return;
-    at = t; was = P.state;
+    if (t - at < 1000000 && P.state == was && V.screen == scr) return;
+    at = t; was = P.state; scr = V.screen;
     FILE *f = fopen(DAB_JSON ".new", "w");
     if (!f) return;
-    fprintf(f, "{\"open\":1,\"phase\":\"%s\",\"block\":\"%s\",\"now\":\"%s\",\"stay\":%d,\"input\":%d,\"range\":%d,\"vdiv\":%g,\"over\":%d,\"fs\":%.0f,\"calc_ms\":%.0f,\"kind\":%d",
-            PHASE[V.phase], DAB_NAME[V.sel], V.now >= 0 ? DAB_NAME[V.now] : "", S.stay, S.input + 1, S.vdiv, g_vd >= 0 ? MC_VD[g_vd] : 0, V.over, V.fs, g_calc_ms, V.kind);
+    fprintf(f, "{\"open\":1,\"phase\":\"%s\",\"block\":\"%s\",\"now\":\"%s\",\"stay\":%d,\"input\":%d,\"range\":%d,\"vdiv\":%g,\"over\":%d,\"fs\":%.0f,\"calc_ms\":%.0f,\"kind\":%d,\"screen\":\"%s\"",
+            PHASE[V.phase], DAB_NAME[V.sel], V.now >= 0 ? DAB_NAME[V.now] : "", S.stay, S.input + 1, S.vdiv, g_vd >= 0 ? MC_VD[g_vd] : 0, V.over, V.fs, g_calc_ms, V.kind, SCREEN[V.screen]);
     jtext(f, "message", V.msg);
     if (P.state) {
         static const char *const HOW[] = { "", "base", "find", "learn", "on" };
-        fprintf(f, ",\"play\":{\"state\":\"%s\",\"block\":\"%s\",\"sid\":\"%04X\",\"kbps\":%d,\"right\":%d,\"cn\":%.1f,\"run\":%u,\"piece\":%u,\"rate\":%d,\"sbr\":%d,\"ps\":%d,\"stereo\":%d,\"fs\":%.0f",
-                HOW[P.state], DAB_NAME[P.block], (unsigned)P.sid, P.sub.kbps, P.share, P.d->cn, P.run, P.piece, P.au.rate48 ? 48000 : 32000, P.au.sbr, P.au.ps, P.au.stereo, P.fs);
+        fprintf(f, ",\"play\":{\"state\":\"%s\",\"block\":\"%s\",\"sid\":\"%04X\",\"kbps\":%d,\"right\":%d,\"cn\":%.1f,\"run\":%u,\"piece\":%u,\"rate\":%d,\"sbr\":%d,\"ps\":%d,\"stereo\":%d,\"fs\":%.0f,\"screen\":\"%s\"",
+                HOW[P.state], DAB_NAME[P.block], (unsigned)P.sid, P.sub.kbps, P.share, P.d->cn, P.run, P.piece, P.au.rate48 ? 48000 : 32000, P.au.sbr, P.au.ps, P.au.stereo, P.fs, SCREEN[V.screen]);
         jtext(f, "name", P.name);
         fputc('}', f);
     }
@@ -1227,6 +1251,12 @@ static int command(const char *n, const char *v, int go)
         play_start(b, (uint32_t)sid, 0);
         return 0;
     }
+    if (!strcasecmp(n, "screen")) {                     /* what it shows while a station plays: its name only, or all */
+        int full = !strcasecmp(v, "full");
+        if (!full && strcasecmp(v, "name")) return -1;
+        if (go) { g_full = full; P.lit_us = now_us() - LIT_US - 1; }
+        return 0;
+    }
     if (!strcasecmp(n, "scan")) { if (go) act(A_SCAN); return 0; }
     for (unsigned i = 0; i < sizeof NAMES / sizeof *NAMES; i++) {
         if (strcasecmp(n, NAMES[i].name)) continue;
@@ -1281,9 +1311,17 @@ static void pump(void)
     else if (t - tried > 3000000) { tried = t; if (!mouse_open(&g_mouse, 0, 0, 800, 480, 0)) g_dirty |= 1; }
     if (V.m.sel >= 0 && t - g_list_us > 4000000) list_close();
     if (g_told_us && t > g_told_us) g_told_us = 0;
+    screen();
     if (!g_dirty || t - drawn < (cost > 40000 ? 2 * cost : 60000)) return;
     int all = g_dirty & 1;
     g_dirty = 0;
+    if (V.screen == DN_NAME) {
+        static float cn;
+        static int right;                                    /* (only what is another now: each drawing takes the processor from the sound) */
+        if (all || fabsf(V.pcn - cn) >= 0.05f || V.quality != right) { dui_name(&V, all); drawn = now_us(); }
+        cn = V.pcn; right = V.quality;
+        return;
+    }
     menu_fill();
     if (all) { dui_draw(&V); dui_spots(&g_mouse, &V); } else dui_top(&V);
     drawn = now_us();
@@ -1367,6 +1405,7 @@ static int job(void)
     }
 back:
     if (P.state) play_stop();
+    dim(0);
     mui_status("Closing\xe2\x80\xa6");
     g_shm->dreq.seq = 0;
     if (!phoenix_away()) settings_back(0);
@@ -1437,7 +1476,7 @@ static int guard(void)                   /* the job in a process of its own; whe
         unlink(SPEC_SHM);
         unlink(DAB_JSON);
         pieces_away();
-        P.dark = 1; blank(0);
+        dim(0);
         if (saved_read()) settings_back(1);
         toast_post("DAB stopped with an error; the settings are back");
         return 1;
@@ -1480,6 +1519,6 @@ int cmd_dab(int argc, char **argv)
     }
     if (!strcmp(c, "run")) return guard();
     fprintf(stderr, "usage: dsomod dab on | off | status | run |\n"
-                    "       set block 7B|next|prev | play SID|off | stay on|off | input ch1|ch2 | range auto|\"20 mV\" | scan 1\n");
+                    "       set block 7B|next|prev | play SID|off | stay on|off | input ch1|ch2 | range auto|\"20 mV\" | scan 1 | screen name|full\n");
     return 2;
 }

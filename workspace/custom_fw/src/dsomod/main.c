@@ -48,6 +48,7 @@ static void usage(void)
         "  dsomod term [--no-stop]   a shell on the scope's screen, with a USB keyboard\n"
         "                            (docs/TERMINAL.md; also Ctrl+Alt+T)\n"
         "  dsomod watch              daemon: opens the menu on hotkey / USB trigger file\n"
+        "  dsomod display on|off|status   the scope's display, whatever is on it; any key: on\n"
         "  dsomod usbkeys            daemon: USB keyboards and mice work the front panel\n"
         "  dsomod usbport [console|ecm|rndis|usbtmc]\n"
         "                            back USB port: serial console OR network (not both)\n"
@@ -203,6 +204,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "ntp"))         return cmd_ntp(argc, argv);
     if (!strcmp(c, "clock"))       return cmd_clock(argc, argv);
     if (!strcmp(c, "mqtt"))        return cmd_mqtt(argc, argv);
+    if (!strcmp(c, "display"))     return cmd_display(argc, argv);
     if (!strcmp(c, "usbkeys"))     return cmd_usbkeys(argc, argv);
     if (!strcmp(c, "usbport"))     return cmd_usbport(argc, argv);
     if (!strcmp(c, "la"))          return cmd_la(argc, argv);
