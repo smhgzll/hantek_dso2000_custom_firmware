@@ -124,15 +124,30 @@ static double passed(void)
     return d < 0 ? 0 : d;
 }
 
+static int wanted(const spec_shm_t *s, uint32_t id) { return s->gs_on == id && s->on && s->full == 2 && now_us() - s->alive_us < SPEC_ALIVE_US; }
+
+/* phoenix answers the command and sets the generator later: its table first, then the burst by hand and the output. While the
+ * receiver's stream runs that takes about two seconds (docs/FPGA_INTERFACE.md) */
+#define WAIT_S   10
+static int set_up(const spec_shm_t *s, uint32_t id)
+{
+    const volatile uint16_t *reg = (const volatile uint16_t *)(uintptr_t)REGS;
+    int64_t t = now_us();
+    while ((reg[0x51] & 7) != 4 || (reg[0x50] & 3)) {
+        if (!wanted(s, id) || now_us() - t > WAIT_S * 1000000) return -1;
+        nap(20000);
+    }
+    nap(50000);
+    return 0;
+}
+
 static int start(const spec_shm_t *s)
 {
     gs_in_t in;
     int16_t x[GS_Q];
     const volatile uint16_t *reg = (const volatile uint16_t *)(uintptr_t)REGS;
-    uint16_t mode;
-    /* phoenix answers the command and sets the generator a little later: its table first, then the burst by hand, the output last */
-    for (int i = 0; ((mode = reg[0x51] & 0xffbf) & 7) != 4 || (reg[0x50] & 3); i++) { if (i > 100) return -1; nap(20000); }
-    nap(50000);
+    uint16_t mode = reg[0x51] & 0xffbf;
+    if ((mode & 7) != 4 || (reg[0x50] & 3)) return -1;
     prio(1);
     wr(0x56, 1);
     silence();
@@ -150,8 +165,6 @@ static int start(const spec_shm_t *s)
     return g_bad ? -1 : 0;
 }
 
-static int wanted(const spec_shm_t *s, uint32_t id) { return s->gs_on == id && s->on && s->full == 2 && now_us() - s->alive_us < SPEC_ALIVE_US; }
-
 static void play(spec_shm_t *s)
 {
     const uint32_t id = s->gs_on;
@@ -162,7 +175,10 @@ static void play(spec_shm_t *s)
     G.rd = s->gs_flush;
     g_bad = 0;
     g_busy = 1;
-    int bad = start(s);
+    int bad = set_up(s, id);
+    uint32_t w = s->gs_w, pre = s->gs_pre;
+    if (pre && w - G.rd > pre && (int32_t)(w - pre - G.rd) > 0) G.rd = w - pre;      /* (what came meanwhile would only make it later) */
+    if (!bad) bad = start(s);
     int64_t since = now_us();
     s->gs_state = bad ? -1 : 1;
     while (!bad && wanted(s, id)) {

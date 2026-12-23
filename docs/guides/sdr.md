@@ -38,7 +38,7 @@ Only on models with a signal generator (DSO2D10, DSO2D15). You need headphones o
 1. Turn the volume of the headphones or the amplifier down. Take the generator's cable off your circuits.
 2. Connect the middle of the **GEN OUT** socket to the tip of the plug (for both ears: to the tip and the middle ring), and the outside of the socket to the long sleeve of the plug. A loudspeaker needs an amplifier in between.
 3. Press the page button under the menu until the top shows page 2, then **F2** (**Gen Sound**) until `0.2 Vpp` is marked for headphones, or `0.5 Vpp` for an amplifier. The list closes by itself.
-4. **GEN OUT** appears at the top right, and after about half a second the generator plays. Turn the volume up slowly.
+4. After one to three seconds **GEN OUT** appears at the top right: the generator plays. Turn the volume up slowly.
 5. For sound without breaks go on with [Gapless](#5-sound-without-gaps); otherwise each piece plays once and it is quiet until the next.
 6. **Gen Sound** → `Off`, or closing the receiver, gives the generator its own settings back.
 

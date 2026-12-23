@@ -268,14 +268,14 @@ static void gen_on(int level)
     g_shm->gs_state = 0;
     __sync_synchronize();
     g_shm->gs_on = id;
-    V.gen = 1;
+    V.gen = 0;
 }
 
 /* now and then: is it as it should be? */
 static void gen_tend(void)
 {
     int want = S.listen && !g_gen.bad ? S.gen : 0;
-    if (g_gen.on && (g_shm->gs_state < 0 || (!g_shm->gs_state && now_us() - g_gen.at > 5000000))) {
+    if (g_gen.on && (g_shm->gs_state < 0 || (!g_shm->gs_state && now_us() - g_gen.at > 13000000))) {
         g_gen.bad = 1;
         gen_off();
         V.gen = -1;
@@ -285,7 +285,7 @@ static void gen_tend(void)
     }
     if (g_gen.on && want != g_gen.level) { gen_off(); g_dirty |= SD_ALL; }
     if (want && !g_gen.on) { gen_on(want); g_dirty |= SD_ALL; }
-    if (!g_gen.bad) V.gen = g_gen.on;
+    if (!g_gen.bad) { int on = g_gen.on && g_shm->gs_state > 0; if (on != V.gen) { V.gen = on; g_dirty |= SD_ALL; } }      /* (said when it plays) */
 }
 
 /* a piece of sound for it. A rate is said when it changes; Gapless begins with more than a second in hand, since the pieces are not all of one length */
@@ -1751,6 +1751,7 @@ static void hint(void)                   /* nothing else to say */
     else if (gapless() && S.mode == SDR_FM && g_unfit_us) say(2, 0, "In pieces: this station needs a tuned antenna for Gapless (now %+.0f dB, %.0f needed)", g_unfit_db, GAP_FM);
     else if (V.have && !V.lock) say(0, 0, "Only noise here. Auto goes to the strongest station, the Level knob to the next one");
     else if (V.quiet) say(0, 0, "Squelch: too weak to open");
+    else if (g_gen.on && !V.gen) say(0, 0, "Gen Sound: the generator is being set, a few seconds\xe2\x80\xa6");
     else if (V.gen > 0) say(0, 0, "The sound is at GEN OUT, up to %s: headphones or an amplifier", GENV[g_gen.level]);
     else if (V.have && !V.web) say(0, 0, "To hear it: the scope's web page, SDR, Play. Or Gen Sound: at GEN OUT");
     else if (V.have) say(0, 0, "Auto: strongest station.  Level: next station.  V0: step.  T/DIV: span");

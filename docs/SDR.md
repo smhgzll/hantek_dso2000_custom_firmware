@@ -210,7 +210,7 @@ You need: headphones or an amplifier (active PC speakers, a stereo's AUX input),
 2. Connect the BNC's middle contact to the plug's tip (for both ears: to its tip and its middle ring), and the BNC's outside to the plug's long sleeve. Do not connect a loudspeaker without an amplifier: the output is too weak for it.
 3. Open the receiver and tune to a station that you can hear on the web page or see in the list.
 4. Go to page 2 of the menu with the key under it and press **F2** (Gen Sound). The list opens; press F2 again until the voltage is marked: **0.2 Vpp** for headphones, **0.5** or **1 Vpp** for an amplifier. It closes by itself.
-5. **GEN OUT** appears at the top right of the screen, and the line at the bottom says `The sound is at GEN OUT, up to 0.5 Vpp: headphones or an amplifier`. The generator comes on about half a second later.
+5. **GEN OUT** appears at the top right of the screen, and the line at the bottom says `The sound is at GEN OUT, up to 0.5 Vpp: headphones or an amplifier`. It appears when the generator plays; until then, for up to a few seconds, the line says `Gen Sound: the generator is being set, a few seconds…`.
 6. Turn the volume up slowly.
 7. For sound without breaks choose **Pieces → Gapless** (page 3, F1). In pieces it plays each piece once and is silent until the next.
 
@@ -224,6 +224,7 @@ To end it choose **Off**. The generator then has its earlier wave, frequency, vo
 | Message | What it means |
 |---|---|
 | `Gen Sound: this scope has no signal generator` | phoenix did not answer the generator's commands: a model without a D in its name |
+| `Gen Sound: the generator is being set, a few seconds…` | Nothing to do: the scope's program sets its generator one to three seconds after it was asked |
 | `Gen Sound: the generator did not start (dsomod report tells why)` | dsomod's part in the scope's program could not take it over. Choose Off, then the voltage again. If it stays so, restart the scope |
 
 [How the generator plays sound](#sound-out-of-the-generator)

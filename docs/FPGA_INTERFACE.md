@@ -726,7 +726,9 @@ sound of the radio receiver ([SDR.md](SDR.md#sound-out-of-the-generator)):
 * A burst by hand (W 0x51 bit 6) starts at the table's first point. A trigger while a burst runs
   does nothing. No register that was looked at tells where in the table the output is.
 * phoenix carries out the `:DDS:` commands some time after it has answered them: the table first,
-  then the burst's mode, the output last. Who writes registers after it has to wait for that.
+  then the burst's mode and the output, in either order. While the radio receiver's stream runs, the
+  burst's mode came 1.4 to 2 s after the last command, and the output 1 s before it (real scope,
+  measured twice). Who writes registers after it has to wait for both.
 * `A9` frames every 27 ms keep the FPGA from ever ending its
   [small picture of a long record](#the-small-picture-of-a-long-record).
 
