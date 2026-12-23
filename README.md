@@ -240,8 +240,27 @@ You need one or two metres of wire, and for the sound the scope's [web page](#ne
 5. For sound without a break: page 3, **F1** (**Pieces**) until **Gapless** is marked. The sound goes on after about two seconds, on FM radio after up to twelve.
 
 Digital radio (DAB+) has a screen of its own: [Apps → DAB](docs/DAB.md) lists the stations, and the web page plays those whose block is clean at the lower rate the sound needs. There is nothing above 250 MHz. A weak station has noise.
-The scope's own display disturbs an antenna: **Display: on** at the top of the web page switches it off, any key at the scope on again ([DISPLAY_OFF.md](docs/DISPLAY_OFF.md)).
+The scope's own display disturbs an antenna ([below](#the-display-disturbs-antennas)).
 **[The whole guide](docs/guides/sdr.md)** · [how it works, and why there are gaps](docs/SDR.md)
+
+### The display disturbs antennas
+
+The scope's display sends out noise that a wire at the input picks up. Measured on a real DSO2D15:
+
+| | Usual picture | Display off |
+|---|---|---|
+| Digital radio (DAB+) | 4.2 dB, the sound breaks up | 8.1 dB, clean |
+| The same with only the station's name on the screen, as it is while a station plays | 7.7 dB, clean | 8.1 dB |
+| FM radio, average of 58 stations | | 1.2 dB better |
+| Noise of an input with nothing connected | 1.13 codes | 1.12 codes: no difference |
+
+So ordinary measurements are not affected, radio is. To switch the display off on any screen:
+
+1. On the web page press **Display: on** at the top. It turns red and says **Display: off**; the page goes on showing the scope's picture.
+2. Or at the scope hold the **Display** key for two seconds and let go, or choose **Utility → System → Display Off**.
+3. Any key at the scope switches it on again, and does nothing else that time. The keys on the web page leave it off. After a restart of the scope the display is always on.
+
+**[Where the noise comes from, all the numbers, how to compare it yourself, and what a filter could gain](docs/DISPLAY_OFF.md#what-the-display-disturbs)**
 
 ### USB microscope (Camera)
 

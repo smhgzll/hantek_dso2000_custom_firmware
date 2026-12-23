@@ -346,6 +346,11 @@ Measured on one DSO2D15 (2026-12-17); other scopes may differ. Firmware cannot c
 * **The probes pick up radio.** Stations between 88 and 108 MHz were about 3 mV rms with the probes
   at 10X and the channels at 1X (30 mV at the probe's tip), enough to trigger on at 20 mV/div. The short ground spring in place of the long
   clip makes the loop smaller (general practice; not measured here).
+* **The display is heard by antennas at the input.** Its pixel clock (33.3 MHz) and the picture's data make lines at 66.7, 100.0,
+  133.3, 166.7 and 200.0 MHz and broad noise between them, up to 32 dB over the rest at 133.3 MHz with a wire at CH1; at 250 MSa/s and
+  slower these fold onto other frequencies too. DAB needs the display off or nearly black for its sound, FM radio loses about 1 dB. An
+  input with nothing connected has the same noise with the display on and off. It is the display's cable through the air, so distance
+  helps; the display can be switched off on every screen. Everything about it, with a way to compare it yourself: [DISPLAY_OFF.md](DISPLAY_OFF.md#what-the-display-disturbs).
 * **The sampling clock moves** by ±0.26 ns, about 1.48 million times a second
   ([TRIGGER.md](TRIGGER.md#what-is-left-the-scopes-clock)).
 
