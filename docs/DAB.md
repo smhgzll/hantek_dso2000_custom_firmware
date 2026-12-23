@@ -3,7 +3,7 @@
 **Utility → Apps → DAB** looks through Band III (174 to 240 MHz) and shows which blocks have digital radio (DAB, DAB+), how strong each one is, and the stations in it: name, bit rate, codec, kind of programme, and the ensemble's own clock.
 The antenna goes into CH1 or CH2; no tuner and no other hardware is needed.
 
-**The sound comes out of the web page.** The scope receives one station, puts its errors right and sends the packets on; the browser of a computer or phone in the same network decodes and plays them. While a station plays the scope's screen is dark, because its light disturbs the reception ([why](#why-the-screen-goes-dark)); a key lights it. Only DAB+ stations play, not the old DAB ones (MP2). There is no sound at GEN OUT: the scope's processor has nothing left to decode it with.
+**The sound comes out of the web page.** The scope receives one station, puts its errors right and sends the packets on; the browser of a computer or phone in the same network decodes and plays them. While a station plays the scope's screen is dark, because the picture's data on its way to the display disturbs the reception ([why](#why-the-screen-goes-dark)); a key lights it. Only DAB+ stations play, not the old DAB ones (MP2). There is no sound at GEN OUT: the scope's processor has nothing left to decode it with.
 
 Status (2026-12-23, not in a release yet):
 
@@ -158,7 +158,15 @@ A filter before the input that lets only Band III pass should change this. It ha
 
 #### Why the screen goes dark
 
-The scope's display disturbs Band III. With it on, a block of 8.5 dB had 0 to 3 dB at the same antenna. So it is switched off while a station plays (`/sys/class/graphics/fb0/blank`), and comes back when it stops, when DAB closes, and when the program ends in any other way.
+What disturbs Band III is the picture's data on its way to the display, not the display's light. In a record it is a broad hump at 118 to 125 MHz that pulses with 31.25 kHz, the rate of the display's lines, and changes with what is drawn. Measured on the real scope, one block at 50 MSa/s, one after the other:
+
+| Display | Signal of the block |
+|---|---|
+| the usual picture | -1.0 to 0.9 dB |
+| all black, the light still on | 1.9 to 3.0 dB (one of six at -0.6) |
+| switched off | 2.0 to 2.6 dB |
+
+A black picture is as good as none, and about 3 dB better than the usual one. (The receiver that plays now reads more out of the same signal than the one these numbers are from.) The display is switched off while a station plays (`/sys/class/graphics/fb0/blank`), and comes back when it stops, when DAB closes, and when the program ends in any other way.
 
 #### One connection, between the records
 
