@@ -26,10 +26,11 @@
  */
 #pragma once
 #include <stdint.h>
+#include "ddcb.h"
 
 #define SPEC_SHM        "/tmp/dsomod-spec.shm"
 #define SPEC_MAGIC      0x43455053u      /* "SPEC" */
-#define SPEC_VERSION    14
+#define SPEC_VERSION    16
 #define SPEC_FRAMES     4                /* the ring */
 #define SPEC_MAXPTS     16384            /* samples a channel a frame */
 #define SPEC_IMG_W      800
@@ -42,6 +43,8 @@
 #define SPEC_RING       SPEC_LONG        /* pairs of the gapless stream: all of liq[] as one ring of ddc.h's int32 pairs */
 #define SPEC_RUNS       2048             /* the last runs of a stream with parts left out (dreq.run) */
 #define SPEC_RAW        (SPEC_RING * 8)  /* bytes of liq[] as one ring of the samples themselves (dreq.raw, the TV) */
+#define SPEC_CUTS       64               /* the last short records of dreq.roll 2 */
+#define SPEC_CUTRING    (1 << 19)        /* pairs of theirs that liq[] holds, a word each: 2 MB of it, more than a second */
 #define SPEC_ALIVE_US   3000000          /* the job's heartbeat: older = not there */
 
 typedef struct {
@@ -75,7 +78,7 @@ typedef struct {
     double fs;                           /* m and step are meant for this sample rate; another one: samples */
     int32_t lng;                         /* 1: the pairs go to liq[], 16 bits each, SPEC_LONG at most; one channel */
     int32_t div;                         /* the captures at 250 MSa/s / div instead of the rate phoenix chose, 2 at least; 0: phoenix's */
-    int32_t roll;                        /* 1: no records, a stream without gaps: phoenix in roll mode, its ring read as the
+    int32_t roll;                        /* 2: see per, below. 1: no records, a stream without gaps: phoenix in roll mode, its ring read as the
                                           * FPGA writes it (proll.c); ddc.h's pairs go to liq[] as one ring (sq_* below) */
     int32_t wide;                        /* with roll: a fast stream, read in long pieces and mixed by ddcw.h (m = 8, d2) with
                                           * this many blocks of wtab[]; 0: ddc.h */
@@ -91,6 +94,9 @@ typedef struct {
                                           * counted as armed_us is); a record that does not have it whole is not read. n does not count then;
                                           * per_us 0: not so (the DAB list, dab_job.c) */
     int64_t win_us;
+    double per;                          /* with roll 2: short records at set times (cuts() in proll.c), mixed by block, ncut of them every per us: the first
+                                          * at win_us (CLOCK_MONOTONIC), each cut_us[] after the round's start; len_us long. phoenix is stopped then */
+    int32_t ncut, cut_us[4];
 } spec_dreq_t;
 
 /* a record, in answer to the request */
@@ -168,11 +174,17 @@ typedef struct {
     volatile int32_t sq_lo, sq_hi, sq_clip;      /* the last second's samples: lowest, highest code (around 0), how many at the ends */
     volatile uint32_t sq_nrun;           /* dreq.run: runs written; each has as many pairs, one after the other in the ring */
     volatile uint32_t sq_run[SPEC_RUNS]; /* where run r started, in units since the stream did: sq_run[r % SPEC_RUNS] */
+    /* short records at set times (dreq.roll 2): ddcb.h's pairs in liq[] as a ring of words, SPEC_CUTRING of them */
+    volatile int32_t cut_shift;          /* the job: so many us later than dreq says (it follows the station) */
+    volatile uint32_t cut_due;          /* the start of the one that is taken or waited for (CLOCK_MONOTONIC, us, the lower half): the web server sends between them */
+    volatile uint32_t cut_w, cut_lost;   /* records written; left out, because the one before took too long */
+    struct { uint32_t at, n; int32_t no, lo, hi, late; int64_t t_us; } cut[SPEC_CUTS];     /* its first pair in the ring, how many; which one it is, counted from win_us; when it was started */
     spec_key_t keys[SPEC_KEYS];
     spec_frame_t fr[SPEC_FRAMES];
     uint16_t img[2][SPEC_IMG_W * SPEC_IMG_H];
     spec_deep_t deep[2];
     int16_t mix[2 * 4096];               /* the job: ddc.h's mixer table */
+    ddcb_t block;                        /* the job: the filter for dreq.roll 2 */
     int32_t wtab[640];                   /* the job: ddcw.h's, for dreq.wide */
     int16_t liq[2][2 * SPEC_LONG];       /* long records, beside deep[0] and deep[1] (memory only once they are used) */
     /* the receiver's sound for the generator (pgen.c, gensnd.h) */

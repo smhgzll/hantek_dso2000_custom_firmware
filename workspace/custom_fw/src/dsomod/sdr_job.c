@@ -2089,14 +2089,14 @@ static int job(void)
     g_pcm = malloc(PCM_MAX * sizeof *g_pcm);
     g_tmp = malloc(PCM_MAX * sizeof *g_tmp);
     G.iq = malloc(GAP_PAIRS * 2 * sizeof *G.iq);
-    g_shm = shm_make();
-    if (!g_p || !g_sur || !g_map || !g_pcm || !g_tmp || !G.iq || !g_shm || mui_open()) { fprintf(stderr, "sdr: no screen or no memory\n"); unlink(SPEC_SHM); return 1; }
-    g_shm->keys_on = 1; g_shm->full = 2; g_shm->on = 1;
+    if (!g_p || !g_sur || !g_map || !g_pcm || !g_tmp || !G.iq || mui_open()) { fprintf(stderr, "sdr: no screen or no memory\n"); return 1; }
     mui_status("Starting\xe2\x80\xa6");
     int rc = 0;
     const char *who = NULL;
-    for (int i = 0; i < 24 && (who = view_wait(VIEW_SDR, 500)) && !g_term; i++) g_shm->alive_us = now_us();
+    for (int i = 0; i < 24 && (who = view_wait(VIEW_SDR, 500)) && !g_term; i++) {}      /* it puts its settings back first */
     if (who) { toast_post("SDR: another screen is still closing"); rc = 1; goto out; }
+    if (!(g_shm = shm_make())) { toast_post("SDR: not enough memory"); rc = 1; goto out; }      /* (the shared memory only after that: the other screen removes its file as the last thing it does, and phoenix would not find ours) */
+    g_shm->keys_on = 1; g_shm->full = 2; g_shm->on = 1;
     if (settings_save()) { toast_post("SDR: the scope does not answer"); rc = 1; goto out; }
     for (int i = 0; i < 40 && !g_shm->deep_ok && !g_term; i++) { g_shm->alive_us = now_us(); ins_pause(50); }      /* (pdeep.c sees the file with phoenix's next round) */
     setf(":RUNning ON");
@@ -2133,10 +2133,10 @@ back:
         settings_back(0);
     }
 out:
-    g_shm->on = 0; g_shm->full = 0; g_shm->keys_on = 0;
+    if (g_shm) { g_shm->on = 0; g_shm->full = 0; g_shm->keys_on = 0; }
     mouse_close(&g_mouse);
     mui_close();
-    unlink(SPEC_SHM);
+    if (g_shm) unlink(SPEC_SHM);
     unlink(SDR_JSON);
     for (int i = 0; i < SDR_WAVS; i++) { char b[48]; snprintf(b, sizeof b, "/tmp/dsomod-sdr-%d.wav", i); unlink(b); }
     if (ftruncate(lk, 0)) {}

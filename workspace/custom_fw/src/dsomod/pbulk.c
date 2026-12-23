@@ -288,6 +288,35 @@ static int fast_at(uint32_t at, uint8_t *to, unsigned n, int deep, int way)
     return bad;
 }
 
+/* a register of the FPGA, 4 bytes, without the kernel: it is there a few us after the call, and not some hundred now and then.
+ * At the kernel's clock. After a pbulk_check(). Sent at due (CLOCK_MONOTONIC, soon), and with the lock held before; *t: when it was. 0 = done */
+HIDDEN int pbulk_write(const uint8_t b[4], int64_t due, int64_t *t, int64_t *sure)
+{
+    if (!g_ready || !g_ccr) return -1;
+    int (*cs)(int, int) = (int (*)(int, int))GPIO_OUT;
+    volatile uint32_t *r = g_r;
+    port_take();
+    uint32_t was = r[TCR] & ~TCR_XCH, tcr = was & ~(TCR_SS | TCR_DHB), ccr = r[CCR];
+    r[IER] = 0;
+    r[ISR] = ~0u;
+    r[FCR] = r[FCR] | FCR_RESET;
+    r[CCR] = g_ccr;
+    cs(PIN_CS, 0);
+    r[TCR] = tcr;
+    int64_t was_us;
+    while ((was_us = now_us()) < due) ;
+    int bad = burst(tcr, b, 4, NULL, 4);
+    *t = now_us();
+    *sure = *t - was_us;
+    r[TCR] = was;
+    cs(PIN_CS, 1);
+    if (bad) r[FCR] = r[FCR] | FCR_RESET;
+    r[ISR] = ~0u;
+    r[CCR] = ccr;
+    pthread_mutex_unlock((pthread_mutex_t *)(uintptr_t)SPI_LOCK);
+    return bad;
+}
+
 /* a piece by DMA: started here with phoenix's SPI lock taken, finished by
  * dma_end(), which gives the lock back. -1 = not started (nothing held) */
 static int dma_begin(uint32_t at, uint8_t *to, unsigned n, int deep, int slot, uint32_t phys, unsigned room)
@@ -332,8 +361,9 @@ static int dma_end(int bad)
     int (*cs)(int, int) = (int (*)(int, int))GPIO_OUT;
     if (!bad) {
         int64_t t0 = now_us();
+        int late = 0;                                     /* (another program may have had the processor all the while, and the transfer is long done: looked at once more) */
         for (unsigned i = 0; (d[0] >> 31) || (r[TCR] & TCR_XCH); i++)
-            if ((i & 63) == 63 && now_us() - t0 > 30000) { bad = -1; break; }     /* 4000 bytes take 0.35 ms */
+            if ((i & 63) == 63 && now_us() - t0 > 30000) { if (late++) { bad = -1; break; } t0 = now_us(); }     /* 4000 bytes take 0.35 ms */
     }
     d[0] = 0;
     if (bad) {
@@ -567,13 +597,13 @@ HIDDEN unsigned pbulk_lprepare(void)
     return 0;
 }
 
-/* a long piece of the small memory: starts it (phoenix's SPI lock is held
+/* a long piece of the small memory (deep: of the long one): starts it (phoenix's SPI lock is held
  * until pbulk_lend()); at and n multiples of 16, slot 0 or 1. -1: not started */
-HIDDEN int pbulk_lstart(uint32_t at, unsigned n, int slot)
+HIDDEN int pbulk_lstart(uint32_t at, unsigned n, int slot, int deep)
 {
     if (!g_ready || !g_ccr || g_l.ok <= 0 || !WAYS[g_slow].dma) return -1;
-    if (fast_at(at, (uint8_t *)g_l.first, 8, 0, 1)) return -1;      /* the two that come wrong at 100 MHz, and six more */
-    int b = dma_begin(at, NULL, n, 0, slot, g_l.phys[slot], (unsigned)g_l.pages * 4096);
+    if (fast_at(at, (uint8_t *)g_l.first, 8, deep, 1)) return -1;      /* the two that come wrong at 100 MHz, and six more */
+    int b = dma_begin(at, NULL, n, deep, slot, g_l.phys[slot], (unsigned)g_l.pages * 4096);
     if (b > 0) dma_end(b);
     return b ? -1 : 0;
 }
@@ -596,15 +626,15 @@ HIDDEN const uint8_t *pbulk_lend(int *waits)
  * start of the small memory and at another place, at. Nothing may be written
  * to both for the next 20 ms. After pbulk_lprepare(), pbulk_begin() and a
  * pbulk_check() */
-HIDDEN int pbulk_long(uint32_t at)
+HIDDEN int pbulk_long(uint32_t at, int deep)
 {
     if (!g_ready || !g_ccr || !WAYS[g_slow].dma || g_l.ok <= 0) return -1;
     for (int slot = 0, w; slot < 2; slot++, at = 0) {
-        const uint8_t *x = pbulk_lstart(at, g_l.n, slot) ? NULL : pbulk_lend(&w);
+        const uint8_t *x = pbulk_lstart(at, g_l.n, slot, deep) ? NULL : pbulk_lend(&w);
         int same = x != NULL;
         for (unsigned i = 0; i < g_l.n && same; i += PBULK_PIECE) {
             unsigned n = g_l.n - i < PBULK_PIECE ? g_l.n - i : PBULK_PIECE;
-            if (fast(at + i, g_rx, n, 0) || memcmp(g_rx, x + i, n)) same = 0;
+            if (fast(at + i, g_rx, n, deep) || memcmp(g_rx, x + i, n)) same = 0;
         }
         if (!same) {
             if (++g_l.bad >= 40) { g_l.ok = -1; phook_report("fpga-long", "off", "a long piece differs from short ones"); }
@@ -714,8 +744,9 @@ static int io_dma(const uint8_t *tx, uint8_t *rx, unsigned n)
         r[MBC] = len; r[MTC] = 0; r[BCC] = 0;
         r[TCR] = tcr | TCR_XCH;
         int64_t t0 = now_us();
+        int late = 0;                                     /* (another program may have had the processor all the while, and the transfer is long done: looked at once more) */
         for (unsigned i = 0; (d[0] >> 31) || (r[TCR] & TCR_XCH); i++) {
-            if ((i & 63) == 63 && now_us() - t0 > 30000) { bad = -1; break; }   /* 0.7 ms; giving the processor away meanwhile made phoenix slower */
+            if ((i & 63) == 63 && now_us() - t0 > 30000) { if (late++) { bad = -1; break; } t0 = now_us(); }   /* 0.7 ms; giving the processor away meanwhile made phoenix slower */
         }
     }
     d[0] = 0;

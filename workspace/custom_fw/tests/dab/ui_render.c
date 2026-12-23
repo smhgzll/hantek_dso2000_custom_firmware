@@ -51,8 +51,8 @@ int main(int argc, char **argv)
     b->w = 800; b->h = 480; b->bpp = 32; b->stride = 3200;
     b->back = calloc(800 * 480, 4); b->mem = calloc(800 * 480, 4);
     if (mui_open()) return 1;
-    static const char *const L[5][2] = { { "Scan Again", "" }, { "Stay Here", "Off" }, { "Input", "CH1" }, { "Range", "Auto" }, { "Close", "" } };
-    v.m.sel = -1; snprintf(v.m.title, sizeof v.m.title, "DAB"); snprintf(v.m.page, sizeof v.m.page, "1/1");
+    static const char *const L[5][2] = { { "Play", "" }, { "Scan Again", "" }, { "Stay Here", "Off" }, { "Input", "CH1" }, { "Close", "" } };
+    v.m.sel = -1; snprintf(v.m.title, sizeof v.m.title, "DAB"); snprintf(v.m.page, sizeof v.m.page, "1/2");
     for (int i = 0; i < 5; i++) { v.m.it[i].on = 1; v.m.it[i].action = !L[i][1][0]; snprintf(v.m.it[i].label, 20, "%s", L[i][0]); snprintf(v.m.it[i].value, 20, "%s", L[i][1]); }
     v.now = -1; v.sel = 0;
     for (int i = 0; i < DAB_BLOCKS; i++) v.b[i].cn = -99;
@@ -82,9 +82,16 @@ int main(int argc, char **argv)
     v.top = 3;
     v.b[28].e->srv[9].named = 1; v.b[28].state = DB_DONE; v.b[29].state = DB_DONE; v.b[30].state = DB_DONE; v.b[26].state = v.b[27].state = v.b[31].state = DB_WEAK;
     v.now = -1; v.phase = DP_IDLE; v.kind = 1;
-    snprintf(v.msg, sizeof v.msg, "3 ensembles, 35 stations. The list only: the sound needs more than the scope can read");
+    snprintf(v.msg, sizeof v.msg, "3 ensembles, 35 stations. T/DIV chooses one, F1 plays it on the web page");
     dui_draw(&v); ppm(argv[1], "6-done");
-    v.m.sel = 3; v.m.nlist = 13; v.m.cur = 0;
+    /* a station plays */
+    v.phase = DP_PLAY; v.now = v.sel; v.play = 2; v.psid = v.b[28].e->srv[5].sid; v.cur = 5; v.top = 0; v.quality = 98; v.kind = 1;
+    snprintf(v.m.it[0].label, 20, "Stop"); snprintf(v.msg, sizeof v.msg, "Sport Extra plays on the web page, tab DAB. Dark screen: less noise. A key lights it");
+    dui_draw(&v); ppm(argv[1], "8-play");
+    v.phase = DP_IDLE; v.now = -1; v.play = 0; v.psid = 0;
+    snprintf(v.m.it[0].label, 20, "Range"); snprintf(v.m.it[0].value, 20, "Auto"); v.m.it[0].action = 0; snprintf(v.m.page, sizeof v.m.page, "2/2");
+    for (int i = 1; i < 5; i++) v.m.it[i].on = 0;
+    v.m.sel = 0; v.m.nlist = 13; v.m.cur = 0;
     static const char *const RG[13] = { "Auto", "2 mV", "5 mV", "10 mV", "20 mV", "50 mV", "100 mV", "200 mV", "500 mV", "1 V", "2 V", "5 V", "10 V" };
     for (int i = 0; i < 13; i++) snprintf(v.m.list[i], 20, "%s", RG[i]);
     dui_draw(&v); ppm(argv[1], "7-range");

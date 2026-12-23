@@ -26,12 +26,13 @@ typedef struct {
     int npt; int8_t pt[2 * DAB_PTS];        /* the carriers' turns in the last frame, for the picture */
 } dab_blk_t;
 
-enum { DP_SETUP, DP_LOOK, DP_READ, DP_IDLE };
+enum { DP_SETUP, DP_LOOK, DP_READ, DP_IDLE, DP_PLAY };
 typedef struct {
     int phase;
     dab_blk_t b[DAB_BLOCKS];
     int sel, now;                           /* the block that is shown; the one that is looked at or read, -1 none */
-    int top;                                /* the first station on the screen */
+    int top, cur;                           /* the first station on the screen; the one that is chosen */
+    int play, quality; uint32_t psid;       /* a station of block now: 1 is looked for, 2 plays; % of its packets that come right, -1 not known yet; which one */
     int input;                              /* 0 CH1, 1 CH2 */
     int over;                               /* the input is too strong */
     float spec[DV_SPEC], hi, lo;            /* Band III, dB; NAN: nothing; the picture's top and bottom */
@@ -44,6 +45,6 @@ typedef struct {
 
 void dui_draw(const dab_view_t *v);         /* all of it */
 void dui_top(const dab_view_t *v);          /* only the line at the top */
-enum { DS_BLOCK = 100, DS_LIST = 150 };     /* the mouse: + block; the stations */
+enum { DS_BLOCK = 100, DS_LIST = 150, DS_ROW = 160 };       /* the mouse: + block; the stations, + their row */
 void dui_spots(mouse_t *m, const dab_view_t *v);
 int  dui_rows(const dab_ens_t *e);          /* stations of an ensemble */

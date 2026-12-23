@@ -538,6 +538,7 @@ int  cmd_dab(int argc, char **argv);
 int  dab_start(void);                    /* from the menu */
 int  dab_busy(void);
 void dab_close(void);
+#define DAB_EAR "/tmp/dsomod-dab.ear"    /* its time: when a web page last took a piece of the sound */
 char *dab_json(void);                    /* GET /api/dab, malloc'd */
 int  dab_tell(const char *name, const char *v, char *msg, size_t ml);   /* a setting; 0 ok, else msg */
 

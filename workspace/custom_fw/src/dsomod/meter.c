@@ -1887,15 +1887,15 @@ static int job(int mode)
     sweep_range(0, 0);
     sweep_again();
     part_again();
-    g_shm = shm_make();
-    if (!g_shm || mui_open()) { fprintf(stderr, "meter: no screen\n"); unlink(SPEC_SHM); return 1; }
-    g_frame_r = g_shm->frame_w;
-    g_shm->keys_on = 1; g_shm->full = 1; g_shm->on = 1;
+    if (mui_open()) { fprintf(stderr, "meter: no screen\n"); return 1; }
     mui_status("Starting\xe2\x80\xa6");
     int rc = 0;
     const char *who = NULL;
-    for (int i = 0; i < 24 && (who = view_wait(VIEW_METER, 500)) && !g_term; i++) g_shm->alive_us = now_us();   /* (they put their settings back first) */
+    for (int i = 0; i < 24 && (who = view_wait(VIEW_METER, 500)) && !g_term; i++) {}      /* it puts its settings back first */
     if (who) { toast_post("Meter: another screen is still closing"); rc = 1; goto out; }
+    if (!(g_shm = shm_make())) { toast_post("Meter: not enough memory"); rc = 1; goto out; }      /* (the shared memory only after that: the other screen removes its file as the last thing it does, and phoenix would not find ours) */
+    g_shm->keys_on = 1; g_shm->full = 1; g_shm->on = 1;
+    g_frame_r = g_shm->frame_w;
     int old = settings_save();
     if (old < 0) { toast_post("Meter: the scope does not answer"); rc = 1; goto out; }
     for (int c = 0; c < 2; c++) {
@@ -1958,10 +1958,10 @@ static int job(int mode)
     if (!phoenix_away()) settings_back(0);
     DBG("settings back in %lld ms\n", (long long)(now_us() - t0) / 1000);
 out:
-    g_shm->on = 0; g_shm->full = 0; g_shm->keys_on = 0;
+    if (g_shm) { g_shm->on = 0; g_shm->full = 0; g_shm->keys_on = 0; }
     mouse_close(&g_mouse);
     mui_close();
-    unlink(SPEC_SHM);
+    if (g_shm) unlink(SPEC_SHM);
     unlink(METER_LAST);
     if (ftruncate(lk, 0)) {}
     close(lk);

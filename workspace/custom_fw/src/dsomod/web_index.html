@@ -585,7 +585,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    <div class="wfoot"><p class="note">The antenna (a wire of a metre or two will do) goes to CH1 or CH2. The scope takes one piece of the signal, reads it, and makes the sound:
      a piece is a fraction of a second long and the next one comes some seconds later, so this is for finding and identifying stations, not for listening to music.
      Pieces: Gapless plays without breaks. For WFM the station has to stand out: with a plain wire the strongest ones do, with a tuned antenna nearly all; the others stay in pieces.
-     It hears up to 250 MHz, with full sensitivity up to the scope's bandwidth. Of digital radio (DAB) it shows the stations, on the tab DAB, without their sound.</p></div>
+     It hears up to 250 MHz, with full sensitivity up to the scope's bandwidth. Digital radio (DAB+) has a tab of its own, DAB.</p></div>
   </aside>
  </div>
 </section>
@@ -625,13 +625,17 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    </div>
    <div class="card2"><h4>Band III</h4><div id="xbband" style="display:flex;gap:2px;align-items:flex-end;height:96px"></div></div>
    <p class="note" id="xbinfo"></p>
+   <div class="card2" id="xbplay" hidden><h4><b id="xbname"></b> <span id="xbhow"></span><span class="sp"></span>
+     <label class="ck">Volume <input type="range" id="xbvol" min="0" max="100" value="70" style="width:90px"></label>
+     <button class="btn sm" id="xbstop" title="Stops the sound, and the scope goes on">Stop</button></h4></div>
    <div id="xblist"></div>
   </div>
   <aside>
    <div id="xbset"></div>
    <div class="wfoot"><p class="note">The digital radio (DAB, DAB+) that is on the air: which blocks have it, how strong it is, and the stations in them.
      The antenna goes to CH1 or CH2; a wire of 32 cm, upright and at the window, is the right length for Band III. A block needs about 5 dB for its list.
-     There is no sound: it would take all of the signal without a gap, at more samples a second than the scope can hand over.</p></div>
+     ▶ plays a DAB+ station here, in the browser; the scope stops measuring and its screen goes dark meanwhile, because the screen's noise disturbs the reception.
+     The sound is decoded with FAAD2. Code from FAAD2 is copyright (c) Nero AG, www.nero.com.</p></div>
   </aside>
  </div>
 </section>
@@ -5161,12 +5165,18 @@ async function xbSet(name, value) {
   clearTimeout(XB.t); XB.t = setTimeout(xbTick, 300);
 }
 const XB_STATE = { new: "not looked at yet", none: "no DAB", weak: "too weak", signal: "waiting for its list", list: "reading its list", done: "all read" };
+/* what plays a station, or stops it */
+function xbButton(j, b, s) {
+  if (s.data || !s.codec) return "";
+  const on = j.play && j.play.block === b.name && j.play.sid === s.sid, can = s.codec === "DAB+";
+  return '<button class="btn sm" style="margin-right:6px" data-play="' + (on ? "off" : esc(b.name + ":" + s.sid)) + '" title="' + (on ? "Stop" : can ? "Play it here" : "Only DAB+ can be played") + '"' + (can ? "" : " disabled") + ">" + (on ? "■" : "▶") + "</button>";
+}
 /* the ensembles as tables; the text that goes into the page */
 function xbTables(j) {
   return j.blocks.filter(b => b.services).map(b => '<div class="card2"><h4>' + esc(b.name) + " " + (b.f / 1e6).toFixed(3) + ' MHz <span>' + esc(b.ensemble || "…") + '</span><span class="sp"></span><span class="note">' +
     esc((b.time ? b.time + " · " : "") + b.eid + " · " + b.cn.toFixed(1) + " dB · " + Math.round(b.cu / 8.64) + " % full") + "</span></h4>" +
     '<table class="t dt"><tr><th>Station</th><th>kbit/s</th><th>Codec</th><th>Protection</th><th>Kind</th><th>Language</th></tr>' +
-    b.services.map(s => "<tr><td>" + esc(s.name || s.sid + " …") + "</td><td>" + (s.kbps || "") + "</td><td>" + esc(s.data ? "data" : s.codec) + "</td><td>" + esc(s.protection) + "</td><td>" + esc(s.kind) + "</td><td>" + esc(s.language) + "</td></tr>").join("") + "</table></div>").join("");
+    b.services.map(s => "<tr><td>" + xbButton(j, b, s) + esc(s.name || s.sid + " …") + "</td><td>" + (s.kbps || "") + "</td><td>" + esc(s.data ? "data" : s.codec) + "</td><td>" + esc(s.protection) + "</td><td>" + esc(s.kind) + "</td><td>" + esc(s.language) + "</td></tr>").join("") + "</table></div>").join("");
 }
 function xbCsv(j) {
   const q = s => '"' + String(s).replace(/"/g, '""') + '"';
@@ -5182,6 +5192,7 @@ function xbShow() {
     return '<button data-b="' + b.name + '" title="' + b.name + ", " + (b.f / 1e6).toFixed(3) + " MHz: " + XB_STATE[b.state] + (b.cn > -5 ? ", " + b.cn.toFixed(1) + " dB" : "") + '" style="flex:1;min-width:0;padding:0;border:0;background:none;cursor:pointer;height:96px;display:flex;flex-direction:column;justify-content:flex-end;color:' +
       (b.name === j.block ? "var(--text)" : "var(--dim)") + ';font-size:10px"><i style="display:block;height:' + h.toFixed(0) + "px;background:" + c + ";border-radius:2px 2px 0 0" + (b.name === j.block ? ";outline:1px solid var(--text)" : "") + '"></i>' + b.name + "</button>";
   }).join("");
+  xaShow();
   const l = full ? xbTables(j) : "";
   if (l !== XB.list) { XB.list = l; $("#xblist").innerHTML = l; }
   const sig = full ? [j.stay, j.input, j.range].join() : "x";
@@ -5197,20 +5208,103 @@ function xbShow() {
   if (XB.err) return;
   xbInfo(!j ? "" : !open ? "Put the antenna on CH1 or CH2, then open DAB. The scope's own screen stops meanwhile." : full ? j.message : "Starting…");
 }
+/* the sound: pieces of AAC units (/api/dab/audio, 0.48 s each), decoded here (/aac.wasm) and played one after the other */
+const XA = { on: 0, ctx: null, gain: null, mod: null, stop: null, w: null, how: -1, end: 0, lead: .8, t: 0, away: 0 };
+function xaStart(other) {                               /* other: not what plays now. (Called by a click: only then a browser lets a page make sound) */
+  xaStop();
+  const A = window.AudioContext || window.webkitAudioContext;
+  if (!A || !window.WebAssembly) { XB.err = "This browser cannot play it."; xbInfo(XB.err, true); return; }
+  XA.ctx = new A(); XA.gain = XA.ctx.createGain(); XA.gain.gain.value = (+$("#xbvol").value / 100) ** 2; XA.gain.connect(XA.ctx.destination); XA.ctx.resume();
+  XA.on++; XA.run = XA.on; XA.not = other && XB.j && XB.j.play ? XB.j.play.run : -1; XA.id = -1; XA.w = null; XA.how = -1; XA.end = 0; XA.lead = .8; XA.away = 0;
+  clearTimeout(XA.t); xaTick(XA.run);
+}
+function xaStop() { XA.run = 0; clearTimeout(XA.t); if (XA.stop) { XA.stop.abort(); XA.stop = null; } if (XA.ctx) { XA.ctx.close(); XA.ctx = null; } }
+/* the units of a piece as sound: [left, right] */
+function xaDecode(b) {
+  const v = new Uint8Array(b), L = [], n0 = 1920;
+  for (let p = 4; p + 4 <= v.length;) {
+    const n = v[p] << 8 | v[p + 1], f = v[p + 2]; p += 4;
+    if (!XA.w || f !== XA.how) { XA.w = new WebAssembly.Instance(XA.mod, { env: Math }).exports; XA.how = f; if (XA.w.start(f & 1, f >> 1 & 1, f >> 3 & 1, f >> 2 & 1)) { XA.w = null; throw new Error("The station's sound is of an unknown kind."); } }
+    let k = -1;
+    try { if (n) { new Uint8Array(XA.w.memory.buffer).set(v.subarray(p, p + n), XA.w.input()); k = XA.w.unit(n); } } catch (e) { XA.w = null; }
+    p += n;
+    L.push(k > 0 ? new Float32Array(XA.w.memory.buffer, XA.w.output(), 2 * k).slice() : k ? new Float32Array(2 * (XA.len || n0)) : new Float32Array(0));       /* one that did not come right: silence as long */
+    if (k > 0) XA.len = k;
+  }
+  const all = L.reduce((a, x) => a + x.length / 2, 0), l = new Float32Array(all), r = new Float32Array(all);
+  let i = 0;
+  for (const x of L) for (let k = 0; k < x.length; k += 2, i++) { l[i] = x[k]; r[i] = x[k + 1]; }
+  return [l, r, v[6] & 1 ? 48000 : 32000];
+}
+function xaPiece(b) {                                   /* plays it behind the one before */
+  const [l, q, rate] = xaDecode(b);
+  if (!l.length) return;
+  const a = XA.ctx.createBuffer(2, l.length, rate), s = XA.ctx.createBufferSource(), now = XA.ctx.currentTime;
+  a.getChannelData(0).set(l); a.getChannelData(1).set(q);
+  if (XA.end < now + .02) { if (XA.end) XA.lead = Math.min(3, XA.lead + .4); XA.end = Math.ceil((now + XA.lead) * rate) / rate; }    /* the first one, or it ran dry: more of it from now on */
+  s.buffer = a; s.connect(XA.gain); s.start(XA.end); XA.end += l.length / rate;
+}
+const xaGet = () => XA.load = XA.load || fetch("/aac.wasm").then(r => r.arrayBuffer()).then(b => WebAssembly.compile(b)).catch(e => { XA.load = null; throw e; });       /* the decoder, once */
+async function xaTick(run) {                            /* one connection for all: S what plays, A a piece of it */
+  try {
+    XA.mod = await xaGet();
+    XA.stop = new AbortController();
+    const r = await fetch("/api/dab/audio", { cache: "no-store", signal: XA.stop.signal });
+    if (r.ok) {
+      const rd = r.body.getReader();
+      let b = new Uint8Array(0);
+      for (;;) {
+        const { done, value } = await rd.read();
+        if (done || run !== XA.run) break;
+        const t = new Uint8Array(b.length + value.length); t.set(b); t.set(value, b.length); b = t;
+        for (let n; b.length >= 4 && b.length >= 4 + (n = b[1] << 16 | b[2] << 8 | b[3]); b = b.slice(4 + n)) {
+          const v = b.slice(4, 4 + n);
+          if (b[0] === 83) {
+            const p = JSON.parse(new TextDecoder().decode(v));
+            if (XB.j) { XB.j.play = p || undefined; xaShow(); }
+            if (p) XA.away = 0; else if (++XA.away > 40) { xaStop(); return; }      /* the scope stopped it: nothing for 80 s */
+            if (p && p.run !== XA.id) { XA.id = p.run; XA.w = null; }
+          } else if (b[0] === 65 && XA.id !== XA.not && XA.id >= 0) {
+            try { xaPiece(v.buffer); } catch (e) { xbInfo(e.message, true); XA.w = null; }
+          }
+        }
+      }
+    } else if (r.status === 503) xbInfo("Three pages listen already: close one of them.", true);
+    if ((XA.away += 1) > 40) { xaStop(); return; }
+  } catch (e) { if (run === XA.run && e.name !== "AbortError" && ++XA.away > 40) { xaStop(); return; } }
+  if (run === XA.run) XA.t = setTimeout(xaTick, 1000, run);     /* the connection ended: once more */
+}
+function xaShow() {
+  const p = XB.j && XB.j.play;
+  $("#xbplay").hidden = !p;
+  if (!p) return;
+  $("#xbname").textContent = p.name || p.sid;
+  $("#xbhow").textContent = p.state !== "on" ? "looking for it…" : p.kbps + " kbit/s · " + (p.stereo || p.ps ? "stereo" : "mono") + " · " + (p.right < 0 ? "" : p.right + " % right · ") + p.cn.toFixed(1) + " dB" + (XA.run ? "" : " · press ▶ to hear it here");
+}
+$("#xbvol").addEventListener("input", () => { if (XA.gain) XA.gain.gain.value = (+$("#xbvol").value / 100) ** 2; store.set("dabvol", $("#xbvol").value); });
+$("#xbvol").value = store.get("dabvol", 70);
+$("#xbstop").addEventListener("click", () => { xaStop(); xbSet("play", "off"); });
+$("#xblist").addEventListener("click", e => {
+  const b = e.target.closest("[data-play]"), v = b && b.dataset.play;
+  if (!b) return;
+  if (v === "off" && !XA.run) { xaStart(); xbShow(); return; }       /* it plays already, but not here */
+  if (v === "off") xaStop(); else xaStart(true);
+  xbSet("play", v);
+});
 async function xbTick() {
   clearTimeout(XB.t);
-  if (!$("#dab").classList.contains("act")) return;
-  if (!XB.busy && !document.hidden) {
+  if (!$("#dab").classList.contains("act") && !XA.run) return;
+  if (!XB.busy && (!document.hidden || XA.run)) {
     try { XB.j = await (await fetch("/api/dab", { cache: "no-store" })).json(); xbShow(); }
     catch (e) { XB.j = null; XB.err = ""; xbInfo("The scope does not answer.", true); }
   }
-  XB.t = setTimeout(xbTick, XB.j && XB.j.open ? 1000 : 2000);
+  XB.t = setTimeout(xbTick, XB.j && XB.j.open ? XA.run && XA.end ? 10000 : 1000 : 2000);       /* (while it plays, what the network sends disturbs the reception: the sound brings its own news) */
 }
 $("#xbopen").addEventListener("click", () => xbSet("open", XB.j && XB.j.open ? "0" : "1"));
 $("#xbscan").addEventListener("click", () => xbSet("scan", "1"));
 $("#xbband").addEventListener("click", e => { const b = e.target.closest("[data-b]"); if (b) xbSet("block", b.dataset.b); });
 $("#xbcsv").addEventListener("click", () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + xbCsv(XB.j)], { type: "text/csv" })); a.download = "dsomod-dab.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); });
-$$("nav button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "dab") setTimeout(() => { XB.err = ""; xbShow(); xbTick(); }, 0); }));
+$$("nav button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "dab") setTimeout(() => { XB.err = ""; xbShow(); xbTick(); if (window.WebAssembly) xaGet().catch(() => {}); }, 0); }));
 
 /* ------------------------------------------------------------------- TV
  * The analog TV on the scope (tv_job.c) over /api/tv: its picture twice a

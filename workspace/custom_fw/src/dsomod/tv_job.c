@@ -1079,14 +1079,14 @@ static int job(void)
     g_debug = getenv("TV_DEBUG") != NULL;
     if (file_exists("/tmp/dsomod-tv.debug") && freopen(TV_LOG, "a", stderr)) { setvbuf(stderr, NULL, _IOLBF, 0); g_debug = 1; }
     set_load();
-    g_shm = shm_make();
-    if (!g_shm || mui_open()) { fprintf(stderr, "tv: no screen or no memory\n"); unlink(SPEC_SHM); return 1; }
-    g_shm->keys_on = 1; g_shm->full = 2; g_shm->on = 1;
+    if (mui_open()) { fprintf(stderr, "tv: no screen\n"); return 1; }
     mui_status("Starting\xe2\x80\xa6");
     int rc = 0;
     const char *who = NULL;
-    for (int i = 0; i < 24 && (who = view_wait(VIEW_TV, 500)) && !g_term; i++) g_shm->alive_us = now_us();
+    for (int i = 0; i < 24 && (who = view_wait(VIEW_TV, 500)) && !g_term; i++) {}      /* it puts its settings back first */
     if (who) { toast_post("TV: another screen is still closing"); rc = 1; goto out; }
+    if (!(g_shm = shm_make())) { toast_post("TV: not enough memory"); rc = 1; goto out; }      /* (the shared memory only after that: the other screen removes its file as the last thing it does, and phoenix would not find ours) */
+    g_shm->keys_on = 1; g_shm->full = 2; g_shm->on = 1;
     if (!P.path[0]) {                           /* (a recording played: phoenix is left as it is) */
         if (settings_save()) { toast_post("TV: the scope does not answer"); rc = 1; goto out; }
         for (int i = 0; i < 40 && !g_shm->deep_ok && !g_term; i++) { g_shm->alive_us = now_us(); ins_pause(50); }
@@ -1138,10 +1138,10 @@ back:
         settings_back(0);
     }
 out:
-    g_shm->on = 0; g_shm->full = 0; g_shm->keys_on = 0;
+    if (g_shm) { g_shm->on = 0; g_shm->full = 0; g_shm->keys_on = 0; }
     mouse_close(&g_mouse);
     mui_close();
-    unlink(SPEC_SHM);
+    if (g_shm) unlink(SPEC_SHM);
     unlink(TV_JSON);
     unlink(TV_BMP);
     for (int i = 0; i < 8; i++) { char b[48]; snprintf(b, sizeof b, TV_WAV, i); unlink(b); }

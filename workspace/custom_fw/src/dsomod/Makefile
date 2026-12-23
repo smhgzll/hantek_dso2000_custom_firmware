@@ -27,7 +27,7 @@ SRCS += cam.c mjpeg.c cam_job.c cam_ui.c
 # the analog TV (docs/TV.md; make test-tv)
 SRCS += tv.c tv_job.c
 # the DAB list (docs/DAB.md; make test-dab)
-SRCS += dab.c dab_job.c dab_ui.c
+SRCS += dab.c dabsnd.c dab_job.c dab_ui.c
 # instruments (docs/TRIGGER.md)
 SRCS += instr.c trig.c jitter.c
 SRCS += smooth.c
@@ -63,6 +63,10 @@ $(OUT)/tv.o $(OUT)/tv_job.o: tv.h mui.h mouse.h ptr.h spec_shm.h mcalc.h instr.h
 $(OUT)/dab.o $(OUT)/dab_job.o $(OUT)/dab_ui.o: dab.h dabtab.h dab_app.h rds.h sdr.h sfft.h spec_dsp.h ddc.h fir16.h mui.h mouse.h ptr.h spec_shm.h mcalc.h instr.h
 # its loops run for every pair of a record
 $(OUT)/dab.o: CFLAGS += -O2
+$(OUT)/dabsnd.o: dab.h dabsnd.h
+$(OUT)/dabsnd.o: CFLAGS += -O3
+$(OUT)/dab_job.o $(OUT)/nograb.so: ddcb.h
+$(OUT)/dab_job.o: dabsnd.h
 # the TV's run for every sample
 $(OUT)/tv.o: CFLAGS += -O2
 $(OUT)/la_lanes.o: lanes.h
@@ -87,7 +91,12 @@ $(OUT)/web_html.h: web_index.html scpi_cmds.txt web_font.css | $(OUT)
 	  sed -e '/^@SCPI_LIST@$$/{r scpi_cmds.txt' -e 'd;}' -e '/^@TERM_FONT@$$/{r web_font.css' -e 'd;}' $< | \
 	  sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/^/"/' -e 's/$$/\\n"/'; echo ';'; } > $@
 
-$(OUT)/web.o: web.c web_tls.h $(OUT)/web_html.h dsomod.h $(OUT)/version.stamp | $(OUT)
+# FAAD2 for the browser (GPL-2.0-or-later; ../faad2 has its source and build.sh): the DAB tab's sound
+FAAD2 ?= $(firstword $(wildcard ../faad2 /work/custom_fw/src/faad2) ../faad2)
+$(OUT)/web_aac.h: $(FAAD2)/aac.wasm.gz | $(OUT)
+	{ echo 'static const unsigned char WEB_AAC[] = {'; od -An -v -tu1 $< | sed -e 's/[0-9][0-9]*/&,/g'; echo '};'; } > $@
+
+$(OUT)/web.o: web.c web_tls.h spec_shm.h $(OUT)/web_html.h $(OUT)/web_aac.h dsomod.h $(OUT)/version.stamp | $(OUT)
 	$(CC) $(CFLAGS) -I$(OUT) -c $< -o $@
 
 # HTTPS for dsomod web (web_tls.c): BearSSL (MIT; ../bearssl, docs/licenses/BearSSL.txt),

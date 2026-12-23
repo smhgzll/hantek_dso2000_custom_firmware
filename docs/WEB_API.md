@@ -48,7 +48,7 @@ tested on a real scope.**
 | `GET`, `POST /api/seg` | the records of Acquire → Segments ([below](#segmented-memory-apiseg)) |
 | `GET`, `POST /api/spec`, `GET /api/spec/trace` | the spectrum analyzer: settings, results, traces ([below](#spectrum-analyzer-apispec)) |
 | `GET`, `POST /api/sdr`, `GET /api/sdr/audio` | the radio receiver: what it hears, its settings, its sound ([below](#sdr-apisdr)) |
-| `GET`, `POST /api/dab` | DAB: the blocks, their stations, its settings ([below](#dab-apidab)) |
+| `GET`, `POST /api/dab`, `GET /api/dab/audio` | DAB: the blocks, their stations, its settings, a station's sound ([below](#dab-apidab)) |
 | `GET`, `POST /api/tv`, `GET /api/tv/audio`, `GET /api/tv/frame` | the TV: what it receives, its settings, its sound and its picture ([below](#tv-apitv)) |
 | `GET`, `POST /api/ext` | the external module: its readings, a command ([below](#external-module-apiext)) |
 | `GET /api/arb` | the generator's arbitrary waveform slots ([below](#arbitrary-waveforms-apiarb)) |
@@ -291,9 +291,16 @@ curl -u admin:PASSWORD -o piece.wav 'http://SCOPE/api/sdr/audio?n=1'
 
 The [DAB screen](DAB.md) and the page's DAB tab.
 
-* `GET /api/dab`: JSON. Always `open` (0 or 1). While it is open: `phase` (`setup`, `look`, `read` or `idle`), `block` (the chosen one), `now` (the one that is looked at or read, or empty), `stay`, `input`, `range` (0: auto) and `vdiv` (V), `over` (1: the input is too strong), `fs` (the last record's rate), `calc_ms` (what working out the last list took), `message` and its `kind` (0 a hint, 1 good, 2 a warning), and `blocks`, all 38 from 5A to 13F:
+* `GET /api/dab`: JSON. Always `open` (0 or 1). While it is open: `phase` (`setup`, `look`, `read`, `idle` or `play`), `block` (the chosen one), `now` (the one that is looked at or read, or empty), `stay`, `input`, `range` (0: auto) and `vdiv` (V), `over` (1: the input is too strong), `fs` (the last record's rate), `calc_ms` (what working out the last list took), `message` and its `kind` (0 a hint, 1 good, 2 a warning), and `blocks`, all 38 from 5A to 13F:
   * `name`, `f` (its middle, Hz), `state` (`new`, `none`, `weak`, `signal`, `list` or `done`), `level` (dB over the quietest place of the band); once looked at `cn` (dB over the noise and all that falls onto it); once read `reads` and `lists`;
   * with a list: `eid`, `ensemble`, `time` (the ensemble's, local), `offset` (Hz), `cu` (of 864 capacity units), `fibs` and `bad` (blocks of the list with a right and a wrong checksum), and `services`: `sid`, `name` (empty until it came), `data` (1: no sound), `kbps`, `codec` (`DAB+` or `DAB`), `protection`, `kind`, `language`.
+* While a station plays `GET /api/dab` has `play` as well: `state` (`base`, `find`, `learn`, then `on`), `block`, `sid`, `name`, `kbps`, `right` (% of the packets of the last 2 s that came right, −1: not known yet), `cn` (dB), `run` (another number each time something starts to play), `piece` (the newest piece's number), `rate` (48000 or 32000), `sbr`, `ps`, `stereo` (how it is coded) and `fs` (samples a second).
+* `GET /api/dab/audio`: the sound, for as long as the connection is open. A row of messages: a letter, a length (three bytes, the highest first), then that many bytes.
+  `S`: `play` as above in JSON, or `null`, every 2 s and when it changes. `A`: a piece, 12 packets: 0.24 to 0.72 s of sound, 0.48 with most stations.
+  A piece is its number (four bytes, the highest first), then for each packet its length (two bytes; 0: it did not come right, play silence as long), how it is coded (1: 48 kHz, else 32; 2: SBR; 4: stereo; 8: parametric stereo; from 16 on the MPEG surround mode), how many packets are in 120 ms, and the packet: an AAC access unit with 960 samples a frame.
+  At most three such connections; the fourth is refused with 503, and with 409 when DAB is not open. The connection ends when DAB closes.
+* `GET /api/dab/audio?n=N`: piece `N` alone; the last 16 are kept, others are a 404. Every request disturbs the reception, so the connection above is better.
+* `GET /aac.wasm`: the page's decoder for the packets ([faad2](../workspace/custom_fw/src/faad2/README.md)).
 * `POST /api/dab` with `name=NAME&value=VALUE`: what `dsomod dab set` takes ([commands](DAB.md#files-and-commands)), or `name=open` with `1` or `0`.
 
 ```sh

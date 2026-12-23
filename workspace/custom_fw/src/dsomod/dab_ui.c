@@ -165,7 +165,9 @@ static void stations(const dab_view_t *v)
         const dab_srv_t *s = &e->srv[top + i];
         const char *codec = "data";
         const dab_sub_t *u = dab_sound(e, s, &codec, prot);
-        int y = RY + (i + 1) * RH - 5;
+        int y = RY + (i + 1) * RH - 5, on = v->play && v->now == v->sel && s->sid == v->psid;
+        if (top + i == v->cur) fb_rrect(&g_fb, RX + 8, y - RH + 6, RW - 20, RH - 1, 4, ui_mix(K(TC_PANEL), K(TC_ACCENT), 70), ui_mix(K(TC_PANEL), K(TC_ACCENT), 70), 256);
+        if (on) for (int j = 0; j < 9; j++) fb_fill(&g_fb, RX + RW - 26 + j, y - 10 + (j + 1) / 2, 1, 10 - (j + 1) / 2 * 2, ink(TC_RUN));
         if (s->named) rds_plain(s->name, b, sizeof b); else snprintf(b, sizeof b, "%0*X \xe2\x80\xa6", s->data ? 8 : 4, (unsigned)s->sid);
         text_wrap(DFACE_UI15, c1, y, c2 - c1 - 4, RH, 1, b, s->named ? K(TC_TEXT) : dim());
         if (u && u->kbps) { snprintf(b, sizeof b, "%d", u->kbps); text_r(DFACE_UI15, c2 + 42, y, b, K(TC_TEXT)); }
@@ -200,5 +202,7 @@ void dui_spots(mouse_t *m, const dab_view_t *v)
         mouse_spot(m, x0, PY, x1 - x0, AH - 10, DS_BLOCK + i);
     }
     mouse_spot(m, RX, LY, RW, LH, DS_LIST);
+    const dab_ens_t *e = v->b[v->sel].e;
+    for (int i = 0; i < DV_ROWS && e && v->top + i < e->nsrv; i++) mouse_spot(m, RX, RY + i * RH, RW, RH, DS_ROW + i);
     mui_menu_spots(m, &v->m);
 }

@@ -1,7 +1,7 @@
 /* dab.h - digital radio (DAB, DAB+; EN 300 401, transmission mode I): the
  * pairs of one block to the list of its stations. Only the part that tells
- * what is there (the Fast Information Channel), no sound: docs/DAB.md says
- * why. Pure C without phoenix or dsomod: tests/dab runs it on a PC. The
+ * what is there (the Fast Information Channel); the sound is dabsnd.h's.
+ * Pure C without phoenix or dsomod: tests/dab runs it on a PC. The
  * samples go through integers only: the scope's CPU has no floating point
  * unit.
  *

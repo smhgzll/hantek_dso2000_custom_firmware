@@ -71,9 +71,12 @@ spec_shm_t *pspec_hold(void) HIDDEN;
 void pspec_drop(void) HIDDEN;
 int pdeep_on(void) HIDDEN;
 int pdeep_rearm(uint32_t div) HIDDEN;
+int pdeep_regs(uint8_t reg, const uint16_t *v, int n) HIDDEN;
+int pdeep_arm(int64_t *t) HIDDEN;
 
 #define THREAD   0x1a998u               /* pthread_create@plt */
 #define READ16   0xbf3f0u               /* int (int reg, uint16_t *) */
+#define READ32   0xbf43cu               /* int (int reg, uint32_t *) */
 #define REGS     0x9bffacu              /* uint16_t[]: each W register as written last */
 #define RUNNING  0x98d164u              /* u8 */
 #define RING     0x14000u               /* the small memory, bytes */
@@ -135,6 +138,7 @@ static union { uint8_t b[2][PIECE + 16]; uint32_t w[1]; } g_u __attribute__((ali
 #define g_buf g_u.b
 static int32_t g_iq[2 * (PIECE / 2 + 8)];
 static ddc_t g_dd;
+static ddcb_t g_block;
 static ddcw_t g_dw;
 static int g_lo, g_hi, g_clip;
 static int g_raw;                       /* dreq.raw: the samples themselves (raw_at()) */
@@ -332,7 +336,7 @@ static int wide_loop(spec_shm_t *s, uint32_t id, double fs, uint32_t piece)
         if (lag >= n) {
             if (waits && lag < RING / 2 + n / 4) nap(50);
             waits = 0;
-            if (pbulk_lstart(rd, n, slot)) return -1;
+            if (pbulk_lstart(rd, n, slot, 0)) return -1;
             end = clk(CLOCK_MONOTONIC) + n * 5 / 61;     /* 12.2 bytes a us */
             fly = n; slot ^= 1;
             rd = (rd + n) % RING;
@@ -398,7 +402,7 @@ static int skip_loop(spec_shm_t *s, uint32_t id, double fs, uint32_t piece, uint
             if (n > piece) n = piece;
             if (waits) nap(50);
             waits = 0;
-            if (pbulk_lstart(rd, n, slot)) return -1;
+            if (pbulk_lstart(rd, n, slot, 0)) return -1;
             t = clk(CLOCK_MONOTONIC);
             bad = wabs + ((uint64_t)(t - asked) * a_ms >> 10) - at > safe;     /* where the writer was when it began */
             done = t + n * 10 / 124;
@@ -552,7 +556,7 @@ static int wide_ready(uint32_t piece)
         if (w < piece + 1000 || w > RING - 6000) { nap(20000); continue; }
         uint32_t at = (w + 6000 + piece < RING ? w + 6000 : w - 500 - piece) & ~31u;       /* what is written next but 6000, or what was */
         if (!tries) pbulk_check(at, g_buf[0], PIECE, 0);
-        ok = lists ? !pbulk_ring_check(at) : !pbulk_long(at);
+        ok = lists ? !pbulk_ring_check(at) : !pbulk_long(at, 0);
         if (!ok) nap(tries * 10000);
         tries++;
     }
@@ -565,7 +569,7 @@ static void stream(spec_shm_t *s)
     spec_dreq_t q = s->dreq;
     __sync_synchronize();
     int same = s->sq_id == q.seq;                       /* (again after phoenix left roll mode for a moment) */
-    if (!q.seq || (q.seq & 1) || s->dreq.seq != q.seq || !q.roll || (same && s->sq_state < 0)) return;
+    if (!q.seq || (q.seq & 1) || s->dreq.seq != q.seq || q.roll != 1 || (same && s->sq_state < 0)) return;
     int wide = q.wide, raw = q.raw != 0, holes = !raw && wide && q.period;
     if (holes ? wide < 1 || wide > DDCW_BLOCKS || q.div < 8 || q.div > 31 || !(q.fs > 0) || q.period < 256 || q.period > 8192 || q.period % 8 || RING % q.period ||
                 q.run < 256 || q.run > 8 * DDCH_MAXN || q.run % 8 || q.run + RING_HEAD + 16 > q.period || q.half < 2 || q.half > DDCH_HALF || q.half & 1 || q.hop < 2 ||
@@ -620,13 +624,146 @@ static void stream(spec_shm_t *s)
     else s->sq_state = 0;
 }
 
+/* ------------------------------------------------ short records at set times
+ * (dreq.roll 2). What is wanted of a broadcast in time slices comes at known times and is short: 2.5 to 4 ms of every 24. So
+ * phoenix stands still, and this starts the captures itself: long enough before, triggered at once (W 0x2f = 0x80), into the
+ * long memory, where each begins at address 0. When it is ready it is read in long pieces and mixed down (ddcb.h). */
+#define DEEP_BIT 0x100
+static int still(void)
+{
+    const volatile uint16_t *r = (const volatile uint16_t *)(uintptr_t)REGS;
+    return !*(const volatile uint8_t *)(uintptr_t)RUNNING && !(r[0x2c] >> 1 & 3) && (r[0] & DEEP_BIT);
+}
+static int cuts_wanted(spec_shm_t *s, uint32_t id)
+{
+    return s->dreq.seq == id && s->on && s->full == 2 && clk(CLOCK_MONOTONIC) - s->alive_us < SPEC_ALIVE_US && still();
+}
+static int ready(void) { uint16_t v = 0; ((int (*)(int, uint16_t *))READ16)(0x0d, &v); return v >> 1 & 1; }
+
+static uint8_t g_cutb[256 + GO] __attribute__((aligned(32)));    /* a filter's length of the samples before, then new ones */
+static int cut_take(spec_shm_t *s, uint32_t n, uint32_t piece, uint32_t *w)
+{
+    uint32_t rd = 0, fly = 0, got = 0, slot = 0;
+    const uint8_t *x = NULL;
+    int waits, p = 256;                                 /* the next pair's first sample in g_cutb */
+    int64_t end = 0;
+    uint32_t *ring = (uint32_t *)(void *)&s->liq[0][0];
+    while (rd < n || fly) {
+        if (fly) {
+            int64_t t = clk(CLOCK_MONOTONIC);
+            if (end - t > 60) nap((long)(end - t - 40));
+            if (!(x = pbulk_lend(&waits))) return -1;
+            got = fly; fly = 0;
+        }
+        if (rd < n) {
+            uint32_t m = n - rd < piece ? n - rd : piece;
+            if (pbulk_lstart(rd, m, (int)slot, 1)) return -1;
+            end = clk(CLOCK_MONOTONIC) + m * 5 / 61;
+            fly = m; slot ^= 1; rd += m;
+        }
+        for (uint32_t i = 0; i < got; i += GO) {
+            uint32_t m = got - i < GO ? got - i : GO;
+            uint8_t *b = g_cutb + 256;
+            lines(b, x + i, (int)m);
+            for (uint32_t j = 0; j < m; j += 32) { int v = b[j]; if (v < g_lo) g_lo = v; if (v > g_hi) g_hi = v; }
+            uint32_t at = *w & (SPEC_CUTRING - 1), room = SPEC_CUTRING - at;
+            int k = ddcb_run(&g_block, g_cutb, &p, (int)(256 + m), ring + at, room > GO ? GO : (int)room);
+            *w += (uint32_t)k;
+            if ((uint32_t)k == room) *w += (uint32_t)ddcb_run(&g_block, g_cutb, &p, (int)(256 + m), ring, GO);
+            p -= (int)m;                                /* what is left goes in front of the next ones */
+            for (int j = p & ~3; j < 256; j += 4) *(uint32_t *)(void *)(g_cutb + j) = *(const uint32_t *)(const void *)(g_cutb + m + j);
+        }
+        got = 0;
+    }
+    return 0;
+}
+static void regs48(uint8_t reg, uint64_t v) { uint16_t r[3] = { (uint16_t)v, (uint16_t)(v >> 16), (uint16_t)(v >> 32) }; pdeep_regs(reg, r, 3); }
+
+static void cuts(spec_shm_t *s)
+{
+    spec_dreq_t q = s->dreq;
+    __sync_synchronize();
+    if (!q.seq || (q.seq & 1) || s->dreq.seq != q.seq || q.roll != 2 || s->sq_id == q.seq) return;
+    if (s->block.dec < 4 || s->block.dec > DDCB_MAXD || s->block.taps < 8 || s->block.taps > DDCB_TAPS || s->block.taps & 7 || q.div < 2 || q.div > 250 || q.ncut < 1 || q.ncut > 4 || !(q.per > 1000) || q.len_us < 100 || q.len_us > 50000) {
+        fail(s, q.seq, "short records were asked for that cannot be had");
+        return;
+    }
+    if (!cuts_wanted(s, q.seq)) return;
+    uint32_t piece = pbulk_lprepare();
+    if (!piece) { fail(s, q.seq, "no long pieces of the FPGA's memory: no short records"); return; }
+    g_block = s->block;
+    double fs = 250e6 / q.div;
+    uint32_t n = ((uint32_t)(q.len_us * 1e-6 * fs) + 127) & ~127u;
+    const volatile uint16_t *shadow = (const volatile uint16_t *)(uintptr_t)REGS;
+    uint16_t div[2] = { (uint16_t)q.div, 0 }, force = (uint16_t)((shadow[0x2f] & 0xff00) | 0x80);
+    pdeep_regs(2, div, 2);
+    regs48(0x0d, (uint64_t)(32 * 125e6 / fs));
+    regs48(0x10, (uint64_t)((n + 64) * 125e6 / fs));
+    pdeep_regs(0x2f, &force, 1);
+    pbulk_begin();
+    int bad = 0, first = 1, state = 0;
+    uint8_t armw[4] = { 0xa8, 0x7f, (uint8_t)(shadow[0x7f] >> 8), (uint8_t)shadow[0x7f] };
+    uint32_t w = 0, no = 0;
+    s->cut_w = s->cut_lost = 0;
+    s->sq_w = 0;
+    prio(1);
+    g_streams = 2;
+    int64_t cpu0 = clk(CLOCK_THREAD_CPUTIME_ID), wall0 = clk(CLOCK_MONOTONIC);
+    while (!bad && cuts_wanted(s, q.seq)) {
+        double at = (double)(q.win_us + s->cut_shift) + q.per * (no / (uint32_t)q.ncut) + q.cut_us[no % (uint32_t)q.ncut];
+        int64_t t = clk(CLOCK_MONOTONIC), due = (int64_t)at, t0, sure = 0;
+        if (due < t + 60) { if (no && !first) s->cut_lost++; no++; continue; }
+        s->cut_due = (uint32_t)due;
+        while ((t = clk(CLOCK_MONOTONIC)) < due - 200) nap((long)(due - t > 200000 ? 200000 : due - t - 170));
+        if (first ? pdeep_arm(&t0) : pbulk_write(armw, due, &t0, &sure)) { bad = 1; break; }
+        if (sure > 15) { s->cut_lost++; no++; continue; }      /* something came in between (about 1 of 200): when it began is not known */
+        nap(q.len_us);
+        int k = 0;
+        while (!ready() && ++k < 100) nap(60);
+        if (k >= 100) { bad = 2; break; }
+        if (first) {
+            uint32_t end = 0, tr = 0;
+            ((int (*)(int, uint32_t *))READ32)(0x1c, &end); ((int (*)(int, uint32_t *))READ32)(0x1a, &tr);
+            s->tapdbg[0] = end; s->tapdbg[1] = tr; s->tapdbg[2] = n; s->tapdbg[3] = (uint32_t)k;
+            if (pbulk_check(4096, g_buf[0], PIECE, 1) || pbulk_check(16384, g_buf[0], PIECE, 1)) { bad = 3; break; }
+            if (!pbulk_long_known() && pbulk_long(8192, 1)) { bad = 4; break; }
+            first = 0; no++;
+            s->sq_state = 1; s->sq_id = q.seq; state = 1;
+            continue;
+        }
+        g_lo = 255; g_hi = 0;
+        uint32_t w0 = w, i = s->cut_w % SPEC_CUTS;
+        if (cut_take(s, n, piece, &w)) { bad = 5; break; }
+        s->cut[i].at = w0; s->cut[i].n = w - w0; s->cut[i].no = (int32_t)no; s->cut[i].lo = g_lo - 128; s->cut[i].hi = g_hi - 128;
+        s->cut[i].late = (int32_t)(t0 - due); s->cut[i].t_us = t0;
+        __sync_synchronize();
+        s->sq_w = w; s->cut_w++;
+        no++;
+        t = clk(CLOCK_MONOTONIC);
+        if (t - wall0 > 1000000) { int64_t c = clk(CLOCK_THREAD_CPUTIME_ID); s->sq_cpu = (int32_t)((c - cpu0) * 1000 / (t - wall0)); cpu0 = c; wall0 = t; }
+    }
+    pbulk_end();
+    g_streams = 0;
+    prio(0);
+    /* phoenix's own numbers again, as it wrote them last */
+    uint16_t r[6];
+    for (int i = 0; i < 6; i++) r[i] = shadow[0x0d + i];
+    pdeep_regs(0x0d, r, 6);
+    r[0] = shadow[0x2f]; pdeep_regs(0x2f, r, 1);
+    r[0] = shadow[2]; r[1] = shadow[3]; pdeep_regs(2, r, 2);
+    static const char *const WHY[] = { "", "a capture could not be started", "a short record did not become ready", "short pieces of the long memory differ", "long pieces of the long memory differ", "a long piece did not come" };
+    if (bad) fail(s, q.seq, WHY[bad]);
+    else if (state) s->sq_state = 0;
+}
+
 static void *main_loop(void *u)
 {
     for (;;) {
         nap(50000);
         if (!pdeep_on()) continue;
         spec_shm_t *s = pspec_hold();
-        if (s && s->full == 2 && s->dreq.roll) stream(s);
+        if (s && s->full == 2 && s->dreq.roll == 1) stream(s);
+        else if (s && s->full == 2 && s->dreq.roll == 2) cuts(s);
         pspec_drop();
     }
     return u;

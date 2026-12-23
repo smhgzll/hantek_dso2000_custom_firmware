@@ -239,7 +239,7 @@ You need one or two metres of wire, and for the sound the scope's [web page](#ne
 4. For another station press **Auto** (the strongest) or turn the **trigger level** knob (the next one). **F1** changes the band.
 5. For sound without a break: page 3, **F1** (**Pieces**) until **Gapless** is marked. The sound goes on after about two seconds, on FM radio after up to twelve.
 
-Of digital radio (DAB+) the scope can only list the stations ([Apps → DAB](docs/DAB.md)), and there is nothing above 250 MHz. A weak station has noise.
+Digital radio (DAB+) has a screen of its own: [Apps → DAB](docs/DAB.md) lists the stations, and the web page plays those whose block is clean at the lower rate the sound needs. There is nothing above 250 MHz. A weak station has noise.
 **[The whole guide](docs/guides/sdr.md)** · [how it works, and why there are gaps](docs/SDR.md)
 
 ### USB microscope (Camera)
@@ -359,7 +359,7 @@ With the [network kernel](#packages) and a USB WiFi adapter the scope is in your
 | ![The web page with the front panel of the scope](gallery/web-front-panel.png) | ![The web page with spectrum and waterfall](gallery/web-spectrum.png) |
 | **Scope**: the front panel with keys and knobs that work, and the live screen | **Spectrum**: the scope's spectrum analyzer with a waterfall |
 
-- **Tabs:** Scope, Analyzer (the record with cursors, FFT and a report), Spectrum, SDR, Camera, Logic, Logger, Arb (D models), SCPI, Terminal, Colors, Info.
+- **Tabs:** Scope, Analyzer (the record with cursors, FFT and a report), Spectrum, SDR, DAB, TV, Camera, Logic, Logger, Arb (D models), SCPI, Terminal, Colors, Info.
 - **WiFi adapter:** only the TP-Link **TL-WN722N v1** (Atheros AR9271) has been tried. Versions v2 and v3 have another chip and do not work. Drivers for some Ralink, Realtek and MediaTek chips and for USB Ethernet adapters are included, but nobody has tried them on a real scope.
 - **Without a router** the scope can be its own access point (`MODE=ap`).
 - **For programs:** SCPI on TCP port 5025, a [web API](docs/WEB_API.md) and a [Python module](workspace/sdk/python/README.md).
@@ -463,6 +463,8 @@ ls -l out/
   the network kernel's own source ([docs/CAMERA.md](docs/CAMERA.md#licence)).
 - **Other upstream projects:** QEMU, Linux, linux-firmware (the open ath9k_htc firmware
   and the Ralink RT2870 firmware), wireless-regdb, and the Terminus font used by the menu.
+- **FAAD2** (GPL-2.0-or-later): the web page's decoder for DAB+ sound, unmodified in `workspace/custom_fw/src/faad2/`.
+  Code from FAAD2 is copyright (c) Nero AG, www.nero.com
 - **BearSSL** (Thomas Pornin, MIT): TLS for the optional HTTPS, unmodified in
   `workspace/custom_fw/src/bearssl/`.
 - **Inter** and **JetBrains Mono** fonts (SIL OFL 1.1) for the graphics engine
@@ -480,6 +482,7 @@ GPL-2.0; see [LICENSE](LICENSE).
     are next to them);
   - the binaries and original scripts of DavidAlfa's mods (their author's terms);
   - the Terminus, Inter and JetBrains Mono fonts (SIL OFL 1.1; texts in `docs/licenses/`);
-  - BearSSL (MIT; `docs/licenses/BearSSL.txt`).
+  - BearSSL (MIT; `docs/licenses/BearSSL.txt`);
+  - FAAD2 (GPL-2.0-or-later; `workspace/custom_fw/src/faad2/COPYING`).
 - **Hantek's firmware, kernels and logos** are not part of this repository and are not
   covered by this licence.

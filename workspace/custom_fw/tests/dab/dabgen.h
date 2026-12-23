@@ -1,6 +1,7 @@
 /* dabgen.h - a made-up DAB block (EN 300 401, transmission mode I) for the
  * tests and for the emulator's antenna (hantek-dso-fpga.c, air kind dab): its
- * list of stations is real, its sound is noise. Written from the standard's
+ * list of stations is real, its sound is noise, or what a test makes of it
+ * (dg_frames(), msc: the 55296 bits of a part of 24 ms). Written from the standard's
  * side of the sender, apart from dab.c, so that the two check each other;
  * only the reference symbol's table is the same one. Floating point: PC only.
  */
@@ -113,15 +114,15 @@ static inline void dg_ifft(float complex *x)
 /* the reference symbol in quarter turns, and the carriers' order: dab.c's dab_tables() */
 typedef void (*dg_tables_t)(int16_t *car, uint8_t *ref);
 
-/* DG_FRAMES frames at 2.048 MSa/s, rms 1 in the symbols; free() it */
-static inline float complex *dg_make(const dg_ens_t *e, dg_tables_t tables, unsigned seed)
+/* frames at 2.048 MSa/s, rms 1 in the symbols; free() it */
+static inline float complex *dg_frames(const dg_ens_t *e, dg_tables_t tables, unsigned seed, int frames, void (*msc)(void *who, int cif, uint8_t *bits), void *who)
 {
-    float complex *z = calloc(DG_FRAMES * DG_FRAME, sizeof *z), y[DG_T], x[DG_T];
+    float complex *z = calloc((size_t)frames * DG_FRAME, sizeof *z), y[DG_T], x[DG_T];
     int16_t car[DG_K]; uint8_t ref[DG_T];
     static uint8_t bits[75 * 2 * DG_K];
     if (!z) return NULL;
     tables(car, ref);
-    for (int no = 0; no < DG_FRAMES; no++) {
+    for (int no = 0; no < frames; no++) {
         uint8_t l[4][96];
         dg_list(e, no, l);
         int k = 0;
@@ -145,6 +146,7 @@ static inline float complex *dg_make(const dg_ens_t *e, dg_tables_t tables, unsi
             }
         }
         for (; k < (int)sizeof bits; k++) { seed = seed * 1103515245u + 12345; bits[k] = seed >> 16 & 1; }
+        if (msc) for (int i = 0; i < 4; i++) msc(who, 4 * no + i, bits + 9216 + 55296 * i);
         float complex *o = z + no * DG_FRAME + DG_NULL;
         for (int i = 0; i < DG_T; i++) y[i] = ref[i] < 4 ? (float complex[4]){ 1, I, -1, -I }[ref[i]] : 0;
         for (int s = 0; s < 76; s++) {
@@ -163,8 +165,11 @@ static inline float complex *dg_make(const dg_ens_t *e, dg_tables_t tables, unsi
     return z;
 }
 
+/* DG_FRAMES of them: they repeat after that */
+static inline float complex *dg_make(const dg_ens_t *e, dg_tables_t tables, unsigned seed) { return dg_frames(e, tables, seed, DG_FRAMES, NULL, NULL); }
+
 /* its value at t seconds, between the pairs */
-static inline float complex dg_at(const float complex *z, double t)
+static inline float complex dg_atn(const float complex *z, double t, int frames)
 {
     static float h[257][16];
     if (h[0][7] == 0)
@@ -176,11 +181,12 @@ static inline float complex dg_at(const float complex *z, double t)
     double x = t * 2048000;
     long long n = (long long)floor(x);
     int p = (int)((x - (double)n) * 256 + 0.5);
-    int m = (int)(((n - 7) % (DG_FRAMES * DG_FRAME) + DG_FRAMES * DG_FRAME) % (DG_FRAMES * DG_FRAME));
+    int all = frames * DG_FRAME, m = (int)(((n - 7) % all + all) % all);
     float re = 0, im = 0;
     for (int i = 0; i < 16; i++, m++) {
-        if (m == DG_FRAMES * DG_FRAME) m = 0;
+        if (m == all) m = 0;
         re += h[p][i] * crealf(z[m]); im += h[p][i] * cimagf(z[m]);
     }
     return re + im * I;
 }
+static inline float complex dg_at(const float complex *z, double t) { return dg_atn(z, t, DG_FRAMES); }

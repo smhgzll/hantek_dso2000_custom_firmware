@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: an analog TV, the list of DAB stations, FM radio with short holes
+## Unreleased: an analog TV, digital radio (DAB+), FM radio with short holes
 
 ### Added
 
@@ -10,8 +10,13 @@
   55 of 64 came through when all of them were tried. **Auto** and the knob leave out those that did not, for ten minutes. The marks over the spectrum get smaller when there are many.
 * **The radio's sound at GEN OUT** ([docs/SDR.md](docs/SDR.md#sound-at-gen-out), [step by step](docs/guides/sdr.md#without-a-pc-headphones-at-gen-out)): **Gen Sound** in the receiver's menu, 0.1 to 2 Vpp, for headphones or an amplifier at the signal generator's socket (DSO2D models). Mono, in every mode, without breaks in Gapless. The generator's own settings come back afterwards. Also on the web page (**At GEN OUT too**) and as `dsomod sdr set gen 0.5`.
   It played on a real DSO2D15 with a loudspeaker at the socket, on FM radio in Gapless without a break in three minutes. The menu has four pages now: Pieces moved to page 3, Close to page 4.
-* **Utility → Apps → DAB**: the digital radio stations that are on the air ([docs/DAB.md](docs/DAB.md)). It looks at the 38 blocks of Band III, measures how strong each one is, and reads the list of stations of those that are strong enough: names, bit rates, DAB or DAB+, protection, kind, language, the ensemble's clock. No sound: that needs more than the scope's wire carries ([why](docs/DAB.md#why-there-is-no-sound)).
+* **Utility → Apps → DAB**: the digital radio stations that are on the air ([docs/DAB.md](docs/DAB.md)). It looks at the 38 blocks of Band III, measures how strong each one is, and reads the list of stations of those that are strong enough: names, bit rates, DAB or DAB+, protection, kind, language, the ensemble's clock.
   Also as the web page's tab DAB with a `.csv` of all stations, `GET` and `POST /api/dab`, and `dsomod dab`. Tested on a PC (`make test-dab`) and in the emulator, which has a DAB transmitter now (`air` kind `dab`), and on a real DSO2D15 with a plain wire: two blocks with 19 stations, read completely in 38 to 63 s.
+* **The sound of DAB+ stations, on the web page** ([docs/DAB.md](docs/DAB.md#listen-to-a-station)): **▶** in the tab DAB, or **Play** on the scope. The scope records only the station's own symbols, 41.7 times a second at exactly the right time, corrects the errors and sends the packets on; the browser decodes them with FAAD2. The scope's screen is dark meanwhile, because its light disturbs the reception.
+  On a real DSO2D15 with a plain wire: stations of 24, 48 and 96 kbit/s, first sound after 4 to 5 s, 18 of 7416 packets missing in five minutes. It depends on the block's frequency: of two blocks received there, equally strong, one can be played, the other is covered by noise at the rate the sound needs, and the scope says so.
+  DAB's menu has two pages now: Play is on F1, Range on page 2.
+* `GET /api/dab/audio`, one connection that brings a station's packets as they come ([docs/WEB_API.md](docs/WEB_API.md#dab-apidab)), and `dsomod dab set play`.
+* The reader in phoenix takes short records at given times without phoenix (`dreq.roll` 2, `cuts()` in `proll.c`).
 * The reader in phoenix can take only a piece of a record that comes round regularly, and leave out the records that do not have it (`dreq.per_us`).
 * **Utility → Apps → TV**: an analog PAL B/G station from VHF (channels E2 to E12) at CH1 or CH2, on the scope's screen ([docs/TV.md](docs/TV.md)). There is no tuner: the scope samples the channel at a rate where it folds down whole (band-pass sampling), and the processor turns it into a picture and FM sound, in integers.
   * **Colour**: 17.9 to 31.25 MSa/s, more than the FPGA's wire carries, read in runs of 20,480 samples with the samples between them left out. The whole channel, in colour; a still picture is complete after a few fields; the sound in pieces. E6 and E7 do not fit at any rate and stay black and white.
@@ -24,6 +29,10 @@
 
 **Tested on a PC, in the emulator, and on a real DSO2D15 without an antenna.** The emulator has no DMA, so the live stream cannot run there; the screen, the keys and the web page ran with recordings. On the real scope the stream came without a loss (Gapless 9.62 MSa/s all the time, Colour 52 % of the time), but its processor decodes the picture from only about one sample in five or six: by the numbers the frame is renewed three to four times a second, in bands (no station was there to see it). With the sound on in Gapless, part of the stream is lost. The decoder was made faster there with the same result byte for byte: the picture 448 to 374 ns a sample in Colour and 502 to 316 in Gapless, the sound 61 to 48 and 69 to 55 ([measured](docs/TV.md#measured-on-a-real-scope)).
 The SPI wire above 100 MHz, which a whole channel without gaps would need: 200 MHz was tried on a real scope, and the FPGA cannot follow ([what was seen](docs/FPGA_INTERFACE.md#reading-while-the-fpga-writes), [what was tried and what not](docs/TV.md#a-faster-wire-what-was-tried-and-what-not)).
+
+### Fixed
+
+* An app opened straight from another one (SDR, meters, DAB, TV) could stay at its first message for ever: it opened the memory it shares with the scope's program before the other app had closed, and that one removes it as the last thing it does. Now it waits first. Seen on a real scope with DAB opened while the radio played; SDR in 0.15.0 and the meters since 0.13.0 had the same order.
 
 ## 0.15.0 (2026-12-21, pre-release): SDR, a radio receiver, and a USB camera
 

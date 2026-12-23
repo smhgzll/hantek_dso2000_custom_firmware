@@ -579,6 +579,15 @@ All are written by `dso_acq_control` (`0xb61f8`) unless another function is name
 | W 0x7f | 16 | start a capture; phoenix sends its stored copy of the register, which nothing else changes (`0xb5f44`) | code |
 | W 0x7f | | in roll mode phoenix arms once, when it enters it. A new divider in W 0x02, W 0x03 followed by phoenix's own arm word again starts it anew at that rate, and phoenix goes on with it (`pdeep_rearm()` in [`pdeep.c`](../workspace/custom_fw/src/dsomod/pdeep.c)) | real scope |
 
+#### Short records at a given time
+
+Used by [DAB's sound](DAB.md#the-sound) (`cuts()` in [proll.c](../workspace/custom_fw/src/dsomod/proll.c)); seen on a real DSO2D15.
+
+* With phoenix stopped, five writes are enough for a record: the divider (0x02), the samples before the trigger (0x0d) and after it (0x10), 0x80 in the low byte of 0x2f (Force), and the start (0x7f). It triggers at once, status bit 1 of R 0x0d says that it is complete, and the long memory has it from address 0 on.
+* After that the start alone (0x7f) makes the next record. 42 a second, each read before the next one, went on for minutes. The first one after the change is not the one that was asked for.
+* The start counts from the last clock of the write. Between two readings of the processor's clock around it are 5 to 12 µs; in about 1 of 200 an interrupt came in between, and then it is not known when the record began.
+* For another kind of divider phoenix writes more than the divider. So it has to take one record at the wanted rate first.
+
 ### Trigger
 
 **Common registers.**

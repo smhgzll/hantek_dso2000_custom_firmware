@@ -142,6 +142,31 @@ int pdeep_rearm(uint32_t div)
     return bad ? -1 : 0;
 }
 
+/* for short records at set times (proll.c): n registers from reg on; and a capture started, *t: when. 0 = done */
+HIDDEN int pdeep_regs(uint8_t reg, const uint16_t *v, int n);
+int pdeep_regs(uint8_t reg, const uint16_t *v, int n)
+{
+    if (!g_on || g_fd < 0) return -1;
+    pthread_mutex_t *lock = (pthread_mutex_t *)(uintptr_t)SPI_LOCK;
+    int bad = 0;
+    pthread_mutex_lock(lock);
+    for (int i = 0; i < n && !bad; i++) bad = wreg(g_fd, &g_like, (uint8_t)(reg + i), v[i]);
+    if (reg == 2 && n == 2) { if (!bad) { g_div = v[0] | (uint32_t)v[1] << 16; g_div_known = 3; } g_div_bad = bad; }
+    pthread_mutex_unlock(lock);
+    return bad ? -1 : 0;
+}
+HIDDEN int pdeep_arm(int64_t *t);
+int pdeep_arm(int64_t *t)
+{
+    if (!g_on || g_fd < 0) return -1;
+    pthread_mutex_t *lock = (pthread_mutex_t *)(uintptr_t)SPI_LOCK;
+    pthread_mutex_lock(lock);
+    int bad = wreg(g_fd, &g_like, 0x7f, g_armw);
+    *t = now_us();
+    pthread_mutex_unlock(lock);
+    return bad;
+}
+
 /* n bytes to the FPGA in one transfer, by the kernel. 0 = sent */
 HIDDEN int pdeep_send(const uint8_t *b, unsigned n);
 int pdeep_send(const uint8_t *b, unsigned n)

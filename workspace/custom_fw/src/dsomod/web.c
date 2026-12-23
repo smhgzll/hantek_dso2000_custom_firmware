@@ -81,6 +81,7 @@
 #include "cam.h"
 #include "clock.h"
 #include "menud.h"
+#include "spec_shm.h"
 #include "term.h"
 #include <ctype.h>
 #include <dirent.h>
@@ -100,6 +101,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <netinet/tcp.h>
@@ -108,6 +110,7 @@
 #include <linux/fb.h>
 #include <linux/input.h>
 #include "web_html.h"                 /* WEB_HTML: web_index.html */
+#include "web_aac.h"                  /* WEB_AAC: ../faad2/aac.wasm.gz */
 #include "web_tls.h"
 
 #define NET_STATUS        "/tmp/dsomod-net/status"
@@ -423,7 +426,7 @@ typedef struct {
     char *out;
     size_t outlen, outpos, outcap;
     int keep;
-    int handed;                       /* a child process answers: just close */
+    int handed, slot;                 /* a child process answers: just close; which one of g_kid[] */
     int tls;                          /* came in over HTTPS (through the TLS process) */
     long long last;
     int paced;                        /* the receiver runs: a little at a time, */
@@ -435,6 +438,7 @@ static char g_password[64];
 static int g_default;                 /* g_password is WEB_DEFAULT_PASSWORD */
 static int g_ls = -1, g_sls = -1;     /* HTTP, SCPI TCP listeners */
 static pid_t g_kid[MAX_KIDS];
+static unsigned char g_kid_live[MAX_KIDS];  /* it sends until the page closes (DAB's sound) */
 static pid_t g_tkid[MAX_SCPI_TCP];
 static struct { pid_t pid; int ctl; char id[17]; } g_term[MAX_TERM];   /* term_web.c */
 static int g_term_on;                 /* -x */
@@ -1438,7 +1442,7 @@ static void in_child(client_t *c, void (*fn)(client_t *, char *), char *body)
     c->keep = 0;                                /* the child closes it after the answer */
     pid_t p = fork();
     if (p < 0) { reply_text(c, 503, "Busy", "fork failed\n"); return; }
-    if (p) { g_kid[slot] = p; c->handed = 1; return; }
+    if (p) { g_kid[slot] = p; g_kid_live[slot] = 0; c->handed = 1; c->slot = slot; return; }
     child_setup(c->fd);
     fn(c, body);
     fcntl(c->fd, F_SETFL, fcntl(c->fd, F_GETFL) & ~O_NONBLOCK);
@@ -2190,8 +2194,140 @@ static void api_sdr_post(client_t *c, char *body)           /* in a child */
 
 /* ------------------------------------------------------------------ DAB
  * GET  /api/dab          JSON: the blocks and their stations (dab_json)
+ * GET  /api/dab/audio?n=N   piece N of the station's sound (the last 16 are
+ *                        kept): N, four bytes, the highest first; then AAC
+ *                        units, each with four bytes in front: its
+ *                        length (two, 0: it did not come right), how it is
+ *                        coded, how many there are in a superframe (120 ms)
+ * GET  /api/dab/audio    without n: all of them as they come, until the page
+ *                        closes it: a letter and a length (three bytes),
+ *                        then S: what plays, as "play" in /api/dab, or
+ *                        null; or A: a piece as above
+ * GET  /aac.wasm         the page's decoder for them (../faad2)
  * POST /api/dab          name=NAME&value=VALUE as in "dsomod dab set", or
  *                        name=open&value=1|0 */
+static unsigned char *dab_sound_piece(unsigned long n, size_t *len)       /* malloc'd; NULL: it is not there */
+{
+    char path[48];
+    struct stat st;
+    snprintf(path, sizeof path, "/tmp/dsomod-dab-%lu.aac", n % 16);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    unsigned char *b = NULL, h[4];
+    if (fd < 0) return NULL;
+    if (read(fd, h, 4) == 4 && n == ((unsigned long)h[0] << 24 | (unsigned long)h[1] << 16 | (unsigned long)h[2] << 8 | h[3])     /* (its number is in front) */
+        && !fstat(fd, &st) && st.st_size > 7 && st.st_size < 1 << 17 && (b = malloc((size_t)st.st_size + 4))) {
+        memcpy(b + 4, h, 4);                    /* (room for a letter and a length in front) */
+        if (read(fd, b + 8, (size_t)st.st_size - 4) != (ssize_t)st.st_size - 4) { free(b); b = NULL; }
+        *len = (size_t)st.st_size;
+    }
+    close(fd);
+    if (b && utimensat(AT_FDCWD, DAB_EAR, NULL, 0) && (fd = open(DAB_EAR, O_WRONLY | O_CREAT | O_CLOEXEC, 0600)) >= 0) close(fd);      /* somebody listens (dab_job.c) */
+    return b;
+}
+
+/* "play" out of DAB's status: its text ({...}), its number and its newest piece. 0: nothing plays */
+static size_t dab_plays(char *out, size_t max, unsigned long *run, unsigned long *piece)
+{
+    char *j = dab_json(), *p = j ? strstr(j, "\"play\":{") : NULL, *q;
+    size_t n = 0;
+    if (p) {
+        int str = 0;
+        for (q = p += 7; *q; q++) {
+            if (*q == '\\' && q[1]) q++;
+            else if (*q == '"') str = !str;
+            else if (*q == '}' && !str) { n = (size_t)(q + 1 - p); break; }
+        }
+        if (n >= max) n = 0;
+        if (n) {
+            memcpy(out, p, n); out[n] = 0;
+            q = strstr(out, "\"run\":"); *run = q ? strtoul(q + 6, NULL, 10) : 0;
+            q = strstr(out, "\"piece\":"); *piece = q ? strtoul(q + 8, NULL, 10) : 0;
+        }
+    }
+    free(j);
+    return n;
+}
+
+/* What the radio and the cable send is heard by the antenna (measured on a real scope: five times as many errors with a page that asked for
+ * each piece). So all goes in one connection, and only between two of the records that the station is read with: those are at cut_due */
+static void between(const spec_shm_t *s)
+{
+    for (int i = 0; s && i < 40; i++) {
+        struct timespec t;
+        clock_gettime(CLOCK_MONOTONIC, &t);
+        uint32_t per = (uint32_t)(s->dreq.per / (s->dreq.ncut > 0 ? s->dreq.ncut : 1)), len = (uint32_t)s->dreq.len_us + 300;
+        int32_t d = (int32_t)((uint32_t)((int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000) - s->cut_due);
+        if (d > 500000 || d < -500000 || per < 12000 || len > per / 2) return;      /* none are taken */
+        uint32_t at = (uint32_t)(d + (int32_t)per * 50) % per;
+        if (at >= len && at < per / 2) return;
+        usleep(1000);
+    }
+}
+
+static int dab_send(client_t *c, const spec_shm_t *s, unsigned char *b, char kind, size_t n)      /* b: four bytes more in front */
+{
+    b[0] = (unsigned char)kind; b[1] = (unsigned char)(n >> 16); b[2] = (unsigned char)(n >> 8); b[3] = (unsigned char)n;
+    between(s);
+    return write_all(c->fd, b, n + 4);
+}
+
+static void api_dab_live(client_t *c, char *query)      /* in a child */
+{
+    static const char H[] = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n";
+    static unsigned char st[600];
+    unsigned long run = 0, was = ~0ul, piece = 0, got = 0;
+    int fd = open(SPEC_SHM, O_RDONLY | O_CLOEXEC), one = 1, told = 1 << 20;
+    const spec_shm_t *s = fd >= 0 ? mmap(NULL, sizeof *s, PROT_READ, MAP_SHARED, fd, 0) : MAP_FAILED;
+    struct stat is;
+    struct timeval tv = { 10, 0 };
+    (void)query;
+    if (s == MAP_FAILED || fstat(fd, &is) || is.st_size < (off_t)sizeof *s || s->version != SPEC_VERSION) s = NULL;
+    fcntl(c->fd, F_SETFL, fcntl(c->fd, F_GETFL) & ~O_NONBLOCK);
+    setsockopt(c->fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    setsockopt(c->fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+    setpriority(PRIO_PROCESS, 0, -10);                  /* little to do, but in time: the player beside it needs most of the processor */
+    if (write_all(c->fd, H, sizeof H - 1)) return;
+    for (int k = 0; !la_gone(&c->fd, 0, 0); k++) {
+        if (k % 8 == 0) {                               /* three times a second: what plays */
+            size_t n = dab_plays((char *)st + 4, sizeof st - 4, &run, &piece);
+            if (!n) { run = 0; memcpy(st + 4, "null", n = 4); if (!dab_busy()) { dab_send(c, s, st, 'S', n); return; } }
+            told += 8;
+            if (run != was || told > 48) {              /* another station, or two seconds later */
+                if (run != was) got = piece ? piece - 1 : 0;
+                was = run; told = 0;
+                if (dab_send(c, s, st, 'S', n)) return;
+            }
+            if (piece > got + 12) got = piece - 1;
+        }
+        size_t n = 0;
+        unsigned char *b = run ? dab_sound_piece(got + 1, &n) : NULL;
+        if (!b) { usleep(40000); continue; }
+        int bad = dab_send(c, s, b, 'A', n);
+        free(b);
+        if (bad) return;
+        got++;
+    }
+}
+
+static void api_dab_audio(client_t *c, const char *query)
+{
+    const char *q = query ? strstr(query, "n=") : NULL;
+    if (!q) {
+        int live = 0;
+        for (int i = 0; i < MAX_KIDS; i++) live += g_kid[i] && g_kid_live[i];
+        if (!dab_busy()) { reply_text(c, 409, "Conflict", "DAB is not open\n"); return; }
+        if (live >= 3) { reply_text(c, 503, "Busy", "three pages listen already\n"); return; }
+        in_child(c, api_dab_live, NULL);
+        if (c->handed) g_kid_live[c->slot] = 1;
+        return;
+    }
+    size_t n;
+    unsigned char *b = dab_busy() ? dab_sound_piece(strtoul(q + 2, NULL, 10), &n) : NULL;
+    if (!b) reply_text(c, 404, "Not Found", "no such piece\n");
+    else reply(c, 200, "OK", "application/octet-stream", b + 4, n, NULL);
+    free(b);
+}
+
 static void api_dab_get(client_t *c)
 {
     char *j = dab_json();
@@ -2398,6 +2534,8 @@ static void handle(client_t *c, char *hend, int blen)
     else if (get && !strcmp(path, "/api/sdr/audio")) api_sdr_audio(c, query);
     else if (post && !strcmp(path, "/api/sdr")) in_child(c, api_sdr_post, body);
     else if (get && !strcmp(path, "/api/dab")) api_dab_get(c);
+    else if (get && !strcmp(path, "/aac.wasm")) reply(c, 200, "OK", "application/wasm", WEB_AAC, sizeof WEB_AAC, "Content-Encoding: gzip\r\n");
+    else if (get && !strcmp(path, "/api/dab/audio")) api_dab_audio(c, query);
     else if (post && !strcmp(path, "/api/dab")) in_child(c, api_dab_post, body);
     else if (get && !strcmp(path, "/api/tv")) api_tv_get(c, query);
     else if (get && !strcmp(path, "/api/tv/audio")) api_tv_audio(c, query);
