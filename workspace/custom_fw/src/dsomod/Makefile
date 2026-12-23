@@ -22,6 +22,9 @@ SRCS += la_lanes.c
 SRCS += mcalc.c mpart.c meter.c meter_sweep.c meter_part.c meter_ui.c
 # the receiver (docs/SDR.md; make test-sdr)
 SRCS += sdr.c fmh.c rds.c sdr_job.c sdr_band.c sdr_ui.c
+# an RTL-SDR stick as its source (docs/RTLSDR.md); the tuner's driver is rtl-sdr's
+SRCS += rtl.c rtlrx.c rtl_test.c tuner_r82xx.c
+vpath tuner_r82xx.c ../rtlsdr
 # the USB camera (docs/CAMERA.md; make test-cam)
 SRCS += cam.c mjpeg.c cam_job.c cam_ui.c
 # the analog TV (docs/TV.md; make test-tv)
@@ -59,6 +62,11 @@ $(OUT)/cam.o $(OUT)/cam_job.o $(OUT)/cam_ui.o $(OUT)/mjpeg.o $(OUT)/main.o $(OUT
 $(OUT)/mjpeg.o: CFLAGS += -O2
 # the sound's loops run per sample
 $(OUT)/sdr.o $(OUT)/fmh.o $(OUT)/rds.o: CFLAGS += -O2
+$(OUT)/rtl.o $(OUT)/rtlrx.o $(OUT)/rtl_test.o $(OUT)/sdr_job.o: rtl.h rtlrx.h rdec.h
+$(OUT)/rtl.o $(OUT)/tuner_r82xx.o: $(wildcard ../rtlsdr/*.h)
+$(OUT)/rtlrx.o $(OUT)/rtl_test.o: CFLAGS += -O2
+# (as it came: its warnings are not ours)
+$(OUT)/tuner_r82xx.o: CFLAGS += -w
 $(OUT)/tv.o $(OUT)/tv_job.o: tv.h mui.h mouse.h ptr.h spec_shm.h mcalc.h instr.h
 $(OUT)/dab.o $(OUT)/dab_job.o $(OUT)/dab_ui.o: dab.h dabtab.h dab_app.h rds.h sdr.h sfft.h spec_dsp.h ddc.h fir16.h mui.h mouse.h ptr.h spec_shm.h mcalc.h instr.h
 # its loops run for every pair of a record

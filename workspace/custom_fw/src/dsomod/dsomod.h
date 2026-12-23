@@ -527,7 +527,8 @@ void meter_close(void);
 /* --------------------------------------------------------------- sdr_job.c */
 /* the receiver, on the whole LCD (docs/SDR.md) */
 int  cmd_sdr(int argc, char **argv);
-int  sdr_start(void);                    /* from the menu */
+int  sdr_start(int rtl);                 /* from the menu; rtl: an RTL-SDR stick is the source */
+int  cmd_rtl_test(int argc, char **argv);        /* rtl_test.c */
 int  sdr_busy(void);
 void sdr_close(void);
 char *sdr_json(void);                    /* GET /api/sdr, malloc'd */

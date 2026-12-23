@@ -1,5 +1,9 @@
-/* sdr_job.c - Utility > Apps > SDR, a receiver (docs/SDR.md).
+/* sdr_job.c - Utility > Apps > SDR and RTL-SDR, a receiver (docs/SDR.md,
+ * docs/RTLSDR.md).
  *
+ *   dsomod rtl ...                the same commands for a receiver whose signal comes from an
+ *                                  RTL-SDR stick at the USB port (rtlrx.c), not from CH1 or CH2:
+ *                                  one job, one screen, other bands and settings of its own
  *   dsomod sdr on                  open the screen (the menu item)
  *   dsomod sdr off                 close it
  *   dsomod sdr set NAME VALUE      a setting of the open receiver: freq 102.6M,
@@ -26,6 +30,7 @@
  * that if the job dies.
  */
 #include "gensnd.h"
+#include "rtlrx.h"
 #include "sdr_app.h"
 #include "instr.h"
 #include "mcalc.h"
@@ -55,7 +60,7 @@
 #define SDR_JSON  "/tmp/dsomod-sdr.json"         /* what it hears (GET /api/sdr) */
 #define SDR_SAVED "/tmp/dsomod-sdr.saved"        /* phoenix's settings, until they are back */
 #define SDR_CMD   "/tmp/dsomod-sdr.cmd"          /* NAME VALUE lines for the job (SIGUSR1) */
-#define SDR_CONF  CONF_DIR "/sdr.conf"
+#define SDR_CONF  (g_rtl ? CONF_DIR "/rtl.conf" : CONF_DIR "/sdr.conf")
 #define SDR_WAVS  8                              /* the last pieces kept for the web page (web.c) */
 #define SDR_BWL   15e6                           /* below this the scope's 20 MHz limit is on: FM stations stay out */
 
@@ -67,6 +72,7 @@ static const double BWS[SDR_MODES][5] = {
 static const int SQ[5] = { 0, 3, 6, 10, 15 };
 static const char *const HOW[SDR_HOWS] = { "Auto", "Long", "Clean", "Smooth", "Gapless" };
 static const char *const GENV[6] = { "Off", "0.1 Vpp", "0.2 Vpp", "0.5 Vpp", "1 Vpp", "2 Vpp" };
+static const int RFG[12] = { 0, 37, 87, 125, 157, 197, 229, 280, 338, 386, 421, 496 };       /* the stick's gains that are offered, tenths of a dB */
 static const char *const DEEMPH[3] = { "Off", "50 \xc2\xb5s", "75 \xc2\xb5s" };
 
 static sdr_set_t S, S_was;
@@ -79,6 +85,9 @@ static int g_resetup;                    /* the input changed: level and survey 
 static int64_t g_moved_us;               /* the last turn of a knob */
 static mouse_t g_mouse;
 static int g_debug;
+static int g_rtl;                        /* the source: 0 CH1 or CH2, 1 a stick (rtlrx.c) */
+#define WHO (g_rtl ? "RTL-SDR" : "SDR")
+static void toast(const char *what) { char b[96]; snprintf(b, sizeof b, "%s%s", WHO, what); toast_post(b); }
 
 static void on_term(int s) { (void)s; g_term = 1; }
 static void on_kick(int s) { (void)s; g_kick = 1; }
@@ -144,6 +153,11 @@ static void set_load(void)
     S.listen = conf_int(&c, "LISTEN", 1) != 0;
     S.gen = (int)conf_int(&c, "GEN_SOUND", 0);
     if (S.gen < 0 || S.gen > 5) S.gen = 0;
+    S.rf = (int)conf_int(&c, "GAIN", 0);
+    if (S.rf < 0 || S.rf > 12) S.rf = 0;
+    S.ppm = (int)conf_int(&c, "PPM", 0);
+    if (S.ppm < -200 || S.ppm > 200) S.ppm = 0;
+    if (g_rtl) { S.how = S.ch = S.vdiv = 0; if (S.span > 20e6) S.span = 20e6; }
     S_was = S;
     if (fresh) S_was.band = -1;
 }
@@ -159,11 +173,10 @@ static void set_save(void)
     conf_set_int(&c, "BW", lrint(S.bw));
     for (int i = 0; i < 13; i++) if (fabs(STEPS[i] - S.step) < 1) conf_set_int(&c, "STEP", i);
     conf_set_int(&c, "SPAN", lrint(S.span));
-    conf_set_int(&c, "SOUND", S.how);
+    if (g_rtl) { conf_set_int(&c, "GAIN", S.rf); conf_set_int(&c, "PPM", S.ppm); }
+    else { conf_set_int(&c, "SOUND", S.how); conf_set_int(&c, "INPUT", S.ch + 1); conf_set_int(&c, "RANGE", S.vdiv); }
     conf_set_int(&c, "DEEMPHASIS", S.deemph);
     conf_set_int(&c, "SQUELCH", S.squelch);
-    conf_set_int(&c, "INPUT", S.ch + 1);
-    conf_set_int(&c, "RANGE", S.vdiv);
     conf_set_int(&c, "LISTEN", S.listen);
     conf_set_int(&c, "GEN_SOUND", S.gen);
     conf_save(&c, SDR_CONF, "# dsomod sdr: the receiver's settings (docs/SDR.md)\n");
@@ -517,8 +530,8 @@ static const spec_deep_t *take(void)
 }
 
 /* ============================================================= tuning */
-static double band_lo(void) { return S.band == SB_FREE ? 5e3 : SB_BAND[S.band].lo; }
-static double band_hi(void) { return S.band == SB_FREE ? SB_TOP : SB_BAND[S.band].hi; }
+static double band_lo(void) { return SB_BAND[S.band].lo; }
+static double band_hi(void) { return SB_BAND[S.band].hi; }
 
 static void forget(void)                 /* what was heard belongs to another station */
 {
@@ -541,6 +554,7 @@ static void retune(void)
 
 static int g_fine;                       /* 1 + the station that is looked at closely for its frequency */
 static int g_check;                      /* 1 + the station whose sound tells whether its frequency is right */
+static int stick_near(double f);
 static void tune(double f)
 {
     if (g_fine) { g_fine = 0; if (V.phase == SP_SCAN) V.phase = SP_VIEW; }
@@ -550,6 +564,7 @@ static void tune(double f)
     if (fabs(f - V.f) < 0.5) return;
     if ((f < SDR_BWL) != (V.f < SDR_BWL)) g_resetup = 1;
     V.f = S.f[S.band] = f;
+    if (g_rtl && stick_near(f)) return;                  /* (within what the stick sends already: the sound goes on) */
     if (g_widefs > 0) g_widefs = GAP_WIDE;               /* (another station, another try) */
     tries_reset();
     retune();
@@ -1473,6 +1488,232 @@ static void stream_take(void)
     dense_pick();
 }
 
+/* ================================================= the RTL-SDR stick
+ * Its pairs come without a gap, whatever the station: no rate to choose, nothing folds. What takes time is another frequency
+ * (30 ms). A sweep over the band makes the map: the spectrum, and the list of stations out of it; the middle of the map is
+ * renewed from what is heard. */
+#define UNIT 0.05                        /* dbm() of it is 0: levels are dB under a full converter, less the gain */
+#define STICK_PIECE 0.5                  /* seconds of sound at a time, */
+#define STICK_FIRST 0.3                  /* and of the first */
+static struct {
+    int on, sweeping, have, m, tight;    /* have: pairs in G.iq; tight: the processor did not keep up: FM radio without RDS */
+    double fs, off, bw; int mode;
+    int64_t again_us, view_us, look_us;
+    char err[96];
+} K;
+
+/* the spectrum on the screen. fresh: only with something new from the stick */
+static void stick_view(int fresh)
+{
+    static float o[SV_TR];
+    double lo = V.f - S.span / 2, hi = V.f + S.span / 2, f0 = 0, w;
+    int n = 0, map = S.span > RX_WIDE * 1.001;
+    if (fresh) { if (!((w = rx_live(lo, hi, map ? 0 : SV_TR, o)) > 0)) return; }
+    else map = 1;
+    if (map) {
+        const float *m = rx_map(&f0, &n);
+        if (!m) { if (!fresh) { fall_to(lo, hi); for (int i = 0; i < SV_TR; i++) V.tr[i] = NAN; V.t0 = lo; V.t1 = hi; } return; }
+        double k0 = (lo - f0) / RX_DF, k1 = (hi - f0) / RX_DF;
+        if (k1 - k0 > SV_TR) sfft_detect(m, n, k0, k1, SV_TR, SD_POS, o); else sfft_curve(m, n, k0, k1, SV_TR, o);
+        for (int i = 0; i < SV_TR; i++) { double k = k0 + (i + 0.5) * (k1 - k0) / SV_TR; if (k < -0.5 || k > n - 0.5) o[i] = NAN; }
+        w = 1.5 * RX_DF;
+        if (!K.on || !S.listen) {
+            memcpy(g_p, m, (size_t)n * sizeof *g_p);
+            for (int i = 0; i < n; i++) g_p[i] *= (float)(1.5 * UNIT);
+            view_level(n, f0, RX_DF);
+        }
+    }
+    for (int i = 0; i < SV_TR; i++) V.tr[i] = isnan(o[i]) ? NAN : dbm_fast(o[i] * (float)UNIT);
+    fall_to(lo, hi);
+    V.t0 = lo; V.t1 = hi; V.rbw = w;
+    scale(V.tr, SV_TR, &V.top, &V.bot, 40);
+    memmove(V.wf[1], V.wf[0], sizeof V.wf - sizeof V.wf[0]);
+    for (int i = 0; i < SV_TR; i++) V.wf[0][i] = isfinite(V.tr[i]) ? shade(V.tr[i], V.top, V.bot) : 0;
+    g_trace++;
+    g_dirty |= fresh ? SD_VIEW : SD_ALL;
+}
+
+/* Where the stick's middle has to be for the station, and what its pairs are made fewer by. In its middle the stick has a thin
+ * line of its own: FM does not mind, for the others it stays outside of the channel */
+static double stick_off(double *reach)
+{
+    double w = S.bw / 2, off = S.mode == SDR_FM || S.mode == SDR_NFM ? 0 : S.mode == SDR_USB ? 1500 : S.mode == SDR_LSB ? -1500 : w + 1500;
+    *reach = fabs(off) + (S.mode == SDR_USB || S.mode == SDR_LSB ? S.bw : w);
+    return off;
+}
+static int stick_listen(void)
+{
+    double reach, off = stick_off(&reach);
+    K.on = K.sweeping = K.have = 0;
+    K.m = S.mode == SDR_FM ? 3 : reach <= 14e3 ? 24 : 12;
+    K.fs = RX_FS / K.m; K.off = off; K.mode = S.mode; K.bw = S.bw;
+    if (rx_listen(V.f - off, K.m)) return -1;
+    if (!rx_locked()) say(2, 5000, "The stick's tuner does not reach this frequency");
+    K.on = 1; g_cont.on = 0; G.gain = 0; G.cut = 0;
+    K.look_us = 0; K.view_us = now_us();
+    memset(G.gap_us, 0, sizeof G.gap_us);
+    V.of = (int)(STICK_PIECE * K.fs); V.fs = RX_FS;
+    V.gap = S.listen; V.gaps = 0; V.share = 1; V.runs = 0; V.fold = NAN;
+    return 0;
+}
+/* a turn of the knob inside of what comes already (not FM radio): only the mixer moves, and the sound goes on */
+static int stick_near(double f)
+{
+    if (!K.on || V.phase != SP_READ || g_retune || K.mode != S.mode || K.bw != S.bw || S.mode == SDR_FM) return 0;
+    double off = f - rx_middle(), pass = K.m == 24 ? 14e3 : 25e3, lo, hi;
+    lo = off + (S.mode == SDR_USB ? 0 : S.mode == SDR_LSB ? -S.bw : -S.bw / 2); hi = lo + S.bw;
+    if (lo < -pass || hi > pass || (S.mode != SDR_NFM && lo < 700 && hi > -700)) return 0;
+    K.off = off;
+    g_moved_us = now_us();
+    stick_view(0);
+    return 1;
+}
+
+/* n pairs of G.iq to sound */
+static int stick_sound(int n)
+{
+    static sdr_t p;
+    const int joined = g_cont.on, fm = S.mode == SDR_FM;
+    if (!joined) {
+        memset(&p, 0, sizeof p);
+        p.mode = S.mode; p.bw = S.bw; p.fs = K.fs; p.off = K.off; p.tick = pump_tick;
+        p.deemph = fm ? (S.deemph == 1 ? 50e-6 : S.deemph == 2 ? 75e-6 : 0) : 0;
+        p.lite = fm; p.hifi = !K.tight;
+        if (sdr_plan(&p)) { say(3, 4000, "This bandwidth is too wide"); return -1; }
+    }
+    p.off = K.off;
+    p.cont = &g_cont;
+    int64_t t0 = now_us();
+    const double full = sqrt(2 * UNIT) / RX_FULL / pow(10, rx_gain() / 200.0);
+    if (t0 - K.look_us > 900000) { channel_look(G.iq, n, p.fs, p.off, 0, full); K.look_us = t0; }
+    if (g_retune || g_term) return -1;
+    int64_t t1 = now_us();
+    const int rds = fm && !K.tight;
+    if (rds) rds_start(&V.rds, p.r1);
+    int o = sdr_run(&p, G.iq, n, g_pcm, g_tmp, PCM_MAX, &G.gain, &V.r, rds ? rds_feed : NULL, &V.rds);
+    if (g_retune || g_term || o < 100) return -1;
+    if (rds) rds_end(&V.rds);
+    if (fm) { V.snr = V.r.snr; V.dbm = dbm(V.r.level * full * V.r.level * full / 2); }      /* (beside the channel are the neighbours) */
+    V.rate = p.rate; V.secs = o / p.rate; V.joined = joined;
+    if (g_check) { carrier_take_in(); if (g_retune) return -1; }
+    DBG("stick: %d pairs, look %d ms, sound %d ms, %.2f s at %.0f, %.1f dB snr %.1f, offset %.0f, pilot %.0f, rds %d/%d, gain %.1f\n", n, (int)((t1 - t0) / 1000), (int)((now_us() - t1) / 1000), V.secs, V.rate,
+        V.dbm, V.snr, V.r.offset, V.r.pilot, V.rds.last, V.rds.total, rx_gain() / 10.0);
+    return o;
+}
+
+static void stick_gone(const char *why)
+{
+    K.on = K.sweeping = 0; V.gap = 0; V.rtl = -1;
+    V.phase = SP_SETUP;
+    K.again_us = now_us() + 1000000;
+    snprintf(K.err, sizeof K.err, "%s", why);
+    forget();
+    DBG("stick: %s\n", why);
+    g_dirty |= SD_ALL;
+}
+
+static void stick_take(void)
+{
+    int lost, n = rx_pairs(G.iq + 2 * K.have, GAP_PAIRS - K.have, &lost);
+    int64_t t = now_us();
+    if (n < 0) { stick_gone("The RTL-SDR stick was pulled out"); return; }
+    K.have += n;
+    V.over = rx_over();
+    if (V.gain != rx_gain()) { V.gain = rx_gain(); g_dirty |= SD_STATE; }
+    if (lost) {                                          /* a click, and on it goes */
+        int64_t third = G.gap_us[2];
+        G.gap_us[2] = G.gap_us[1]; G.gap_us[1] = G.gap_us[0]; G.gap_us[0] = t;
+        V.gaps++;
+        DBG("stick: a gap, %u\n", V.gaps);
+        if (third && t - third < 15000000 && S.mode == SDR_FM && !K.tight) { K.tight = 1; g_cont.on = 0; rds_clear(&V.rds); DBG("stick: too much to do, now the short way without RDS\n"); }
+    }
+    if (!S.listen) { K.have = 0; if (t - K.view_us > 200000) { K.view_us = t; stick_view(1); } return; }
+    if (K.have < (g_cont.on ? STICK_PIECE : STICK_FIRST) * K.fs) return;
+    n = K.have; K.have = 0;
+    int o = stick_sound(n);
+    if (o < 0) return;
+    sound_out(o);
+    if (now_us() - K.view_us > 450000 && !V.calm) { K.view_us = now_us(); stick_view(1); }
+}
+
+/* what to do next, as work() */
+static void stick_work(void)
+{
+    int64_t t = now_us();
+    if (!rx_is()) {
+        if (V.rtl > 0) stick_gone("The RTL-SDR stick was pulled out");
+        if (t < K.again_us) return;
+        K.again_us = t + 1000000;
+        g_shm->alive_us = t;
+        rx_set(S.rf ? RFG[S.rf - 1] : -1, S.ppm);
+        if (rx_open(K.err, sizeof K.err)) { if (!V.rtl) g_dirty |= SD_ALL; V.rtl = -1; return; }
+        DBG("stick: %s, open in %d ms\n", rx_tuner(), (int)((now_us() - t) / 1000));
+        V.rtl = 1; V.gain = rx_gain(); K.err[0] = 0; K.tight = 0;
+        V.phase = SP_SCAN; g_retune = 0;
+        g_dirty |= SD_ALL;
+    }
+    if (g_resetup) { g_resetup = 0; g_retune = 1; }
+    if (g_retune) { g_retune = 0; K.on = K.sweeping = 0; V.gap = 0; if (V.phase != SP_SCAN) V.phase = SP_VIEW; }
+    switch (V.phase) {
+    case SP_SCAN: {                                          /* the band, for the list of its stations */
+        static double lo, hi;
+        static int64_t at;
+        static int hops;
+        if (!K.sweeping) {
+            scan_range(&lo, &hi);
+            if (hi - lo > 22e6) { lo = V.f - 11e6 > lo ? V.f - 11e6 : lo; hi = lo + 22e6 < hi ? lo + 22e6 : hi; }
+            double more = (RX_MOST - (hi - lo)) / 2;         /* and what the screen shows beside its ends */
+            if (more > S.span / 2) more = S.span / 2;
+            K.sweeping = 1; at = t;
+            hops = rx_sweep(lo - more, hi + more);
+            if (hops < 1) { stick_gone("The RTL-SDR stick does not answer"); return; }
+        }
+        int left = rx_step();
+        if (left < 0) { stick_gone("The RTL-SDR stick does not answer"); return; }
+        if (V.gain != rx_gain()) { V.gain = rx_gain(); g_dirty |= SD_STATE; }
+        if (left) { if (hops > 4) say(0, 300, "Looking for stations\xe2\x80\xa6 %d %%", 100 - 100 * left / hops); return; }
+        double f0;
+        int n;
+        const float *m = rx_map(&f0, &n);
+        K.sweeping = 0;
+        V.phase = SP_VIEW;
+        if (!m) return;
+        double step = S.step, bw = S.bw;
+        if (S.mode == SDR_FM) { step = 100e3; bw = 120e3; }
+        while (step < 0.4 * RX_DF) step *= 2;
+        V.nst = sdr_stations(m, n, f0, RX_DF, lo, hi, SB_BAND[S.band].base, step, bw, side(), S.mode == SDR_FM ? 7 : 10, V.st, SV_ST);
+        g_res = 0; g_known = 0;                              /* (they are where they are: no closer look) */
+        DBG("stick: %d hops in %d ms, %d stations, gain %.1f\n", hops, (int)((now_us() - at) / 1000), V.nst, rx_gain() / 10.0);
+        if (g_best) {
+            g_best = 0;
+            if (V.nst) station(0); else say(2, 4000, "No station found in this band");
+        } else if (!V.nst && S.band != SB_FREE) say(0, 2500, "No station found in this band");
+        return; }
+    case SP_VIEW: {
+        double lo = V.f - S.span / 2, hi = V.f + S.span / 2;
+        const int wide = S.span > RX_WIDE * 1.001;
+        if (wide && (K.sweeping || !rx_covers(lo, hi))) {
+            if (!K.sweeping) { if (t < g_still_us) { stick_view(0); return; } K.sweeping = 1; if (rx_sweep(lo, hi) < 1) { stick_gone("The RTL-SDR stick does not answer"); return; } }
+            int left = rx_step();
+            if (left < 0) { stick_gone("The RTL-SDR stick does not answer"); return; }
+            if (left) return;
+            K.sweeping = 0;
+        }
+        stick_view(0);
+        if (S.listen || !wide) V.phase = SP_PLAN;
+        else rx_forget();                                    /* the same once more: a spectrum that lives */
+        return; }
+    case SP_PLAN:
+        if (t < g_still_us) return;                          /* (a knob that is being turned) */
+        if (stick_listen()) { stick_gone("The RTL-SDR stick does not answer"); return; }
+        V.phase = SP_READ;
+        g_dirty |= SD_STATE;
+        return;
+    default:
+        stick_take();
+    }
+}
+
 /* ============================================================== status */
 static void jtext(FILE *f, const char *s)
 {
@@ -1504,6 +1745,7 @@ static void status_write(int now)
     jnum(f, "rate", V.have ? V.rate : NAN, "%.0f"); jnum(f, "secs", V.have ? V.secs : NAN, "%.3f");
     fprintf(f, ",\"samples\":%d,\"read_ms\":%d,\"wire_ms\":%d,\"ddc_ms\":%d,\"wire_mhz\":%d", V.smp, V.read_ms, V.wire_ms, V.ddc_ms, V.mhz);
     fprintf(f, ",\"gen\":%d,\"gen_state\":%d,\"gen_dry\":%u,\"gen_late\":%u", S.gen, V.gen, g_shm->gs_under, g_shm->gs_late);
+    if (g_rtl) { fprintf(f, ",\"rtl\":%d,\"tuner\":\"%s\",\"gain\":%d,\"gain_db\":%.1f,\"ppm\":%d", V.rtl, rx_tuner(), S.rf, V.gain / 10.0, S.ppm); }
     fprintf(f, ",\"gapless\":%d,\"joined\":%d,\"gaps\":%u,\"reader_cpu\":%.1f,\"share\":%.2f,\"dense\":%d,\"idle\":%.1f", V.gap, V.joined, V.gaps, V.cpu / 10.0, V.gap ? V.share : 1.0, V.gap && g_dense, D.idle / 10.0);
     jnum(f, "dbm", V.dbm, "%.1f"); jnum(f, "snr", V.snr, "%.1f"); jnum(f, "offset", V.have && (S.mode == SDR_FM || S.mode == SDR_NFM) ? V.r.offset : NAN, "%.0f");
     jnum(f, "dev", V.have && V.r.dev > 0 ? V.r.dev : NAN, "%.0f"); jnum(f, "depth", V.have ? V.r.depth : NAN, "%.3f"); jnum(f, "fs", V.have ? V.fs : NAN, "%.0f");
@@ -1533,15 +1775,18 @@ static void status_write(int now)
 }
 
 /* ======================================================= the soft keys */
-enum { A_NONE, A_BAND, A_PART, A_MODE, A_BW, A_STEP, A_LISTEN, A_GEN, A_BEST, A_HOW, A_SQ, A_REC, A_SPAN, A_IN, A_VD, A_DE, A_CLOSE };
+enum { A_NONE, A_BAND, A_PART, A_MODE, A_BW, A_STEP, A_LISTEN, A_GEN, A_BEST, A_HOW, A_SQ, A_REC, A_SPAN, A_IN, A_VD, A_DE, A_RF, A_PPM, A_CLOSE };
 static const struct { const char *label; int lists; } ITEM[] = {
     [A_BAND] = { "Band", 1 }, [A_PART] = { "Part", 1 }, [A_MODE] = { "Mode", 1 }, [A_BW] = { "Bandwidth", 1 }, [A_STEP] = { "Step", 1 },
     [A_LISTEN] = { "Listen", 1 }, [A_GEN] = { "Gen Sound", 1 }, [A_BEST] = { "Strongest", 0 }, [A_HOW] = { "Pieces", 1 }, [A_SQ] = { "Squelch", 1 }, [A_REC] = { "Save Sound", 1 },
-    [A_SPAN] = { "Span", 1 }, [A_IN] = { "Input", 1 }, [A_VD] = { "Range", 1 }, [A_DE] = { "De-emphasis", 1 }, [A_CLOSE] = { "Close", 0 },
+    [A_SPAN] = { "Span", 1 }, [A_IN] = { "Input", 1 }, [A_VD] = { "Range", 1 }, [A_DE] = { "De-emphasis", 1 }, [A_RF] = { "Gain", 1 }, [A_CLOSE] = { "Close", 0 },
 };
-#define PAGES 4
-static const uint8_t MENU[PAGES][MENU_ITEMS] = {
-    { A_BAND, A_PART, A_MODE, A_BW, A_STEP }, { A_LISTEN, A_GEN, A_BEST, A_SQ, A_REC }, { A_HOW, A_SPAN, A_IN, A_VD, A_DE }, { A_CLOSE } };
+static const uint8_t MENUS[2][4][MENU_ITEMS] = {
+    { { A_BAND, A_PART, A_MODE, A_BW, A_STEP }, { A_LISTEN, A_GEN, A_BEST, A_SQ, A_REC }, { A_HOW, A_SPAN, A_IN, A_VD, A_DE }, { A_CLOSE } },
+    { { A_BAND, A_PART, A_MODE, A_BW, A_STEP }, { A_LISTEN, A_GEN, A_BEST, A_SQ, A_REC }, { A_RF, A_SPAN, A_DE, A_NONE, A_CLOSE } } };
+#define PAGES (g_rtl ? 3 : 4)
+#define MENU MENUS[g_rtl]
+#define NSPANS (g_rtl ? 9 : 12)          /* (a stick's spectrum is put together: 20 MHz take it 1.7 s) */
 static int g_page;
 static int64_t g_list_us;
 
@@ -1562,7 +1807,8 @@ static int choices(int a, int *cur, char t[MENU_LIST][20])
     case A_MODE: for (; n < SDR_MODES; n++) snprintf(t[n], 20, "%s", SUI_MODE[n]); *cur = S.mode; break;
     case A_BW: for (; n < 5; n++) sui_hz(BWS[S.mode][n], t[n], 20); *cur = near(BWS[S.mode], 5, S.bw); break;
     case A_STEP: for (; n < 13; n++) sui_hz(STEPS[n], t[n], 20); *cur = near(STEPS, 13, S.step); break;
-    case A_SPAN: for (; n < 12; n++) sui_hz(SPANS[n], t[n], 20); *cur = near(SPANS, 12, S.span); break;
+    case A_SPAN: for (; n < NSPANS; n++) sui_hz(SPANS[n], t[n], 20); *cur = near(SPANS, NSPANS, S.span); break;
+    case A_RF: snprintf(t[n++], 20, "Auto"); for (; n < 13; n++) snprintf(t[n], 20, "%.1f dB", RFG[n - 1] / 10.0); *cur = S.rf; break;
     case A_LISTEN: snprintf(t[0], 20, "Off"); snprintf(t[1], 20, "On"); n = 2; *cur = S.listen; break;
     case A_GEN: for (; n < 6; n++) snprintf(t[n], 20, "%s", GENV[n]); *cur = S.gen; break;
     case A_REC: snprintf(t[0], 20, "Off"); snprintf(t[1], 20, "On"); n = 2; *cur = V.rec; break;
@@ -1597,7 +1843,8 @@ static void choose(int a, int k)
     case A_SQ: S.squelch = SQ[k]; break;
     case A_IN: if (k != S.ch) { S.ch = k; g_resetup = 1; V.nst = 0; retune(); } break;
     case A_VD: S.vdiv = k; g_resetup = 1; retune(); break;
-    case A_DE: S.deemph = k; break;
+    case A_DE: S.deemph = k; if (g_rtl) g_retune = 1; break;
+    case A_RF: S.rf = k; rx_set(k ? RFG[k - 1] : -1, S.ppm); rx_forget(); break;
     }
     g_dirty |= SD_ALL;
 }
@@ -1614,7 +1861,7 @@ static void menu_fill(void)
 {
     menu_t *m = &V.m;
     static char t[MENU_LIST][20];
-    snprintf(m->title, sizeof m->title, "SDR");
+    snprintf(m->title, sizeof m->title, "%s", WHO);
     snprintf(m->page, sizeof m->page, "%d/%d", (g_page + 1) & 7, PAGES);
     for (int i = 0; i < MENU_ITEMS; i++) {
         int a = MENU[g_page][i], cur = 0;
@@ -1666,8 +1913,8 @@ static void key(int code, int value)
     case 41: case 42: tune(V.f + (code == 41 ? 1 : -1) * S.step / 10); break;          /* between the channels */
     case 43: case 44: station(code == 43 ? 1 : -1); break;
     case 51: case 52: {
-        int k = near(SPANS, 12, S.span) + (code == 51 ? -1 : 1);
-        if (k >= 0 && k < 12) { S.span = SPANS[k]; g_retune = 1; g_moved_us = now; g_dirty |= SD_ALL; }
+        int k = near(SPANS, NSPANS, S.span) + (code == 51 ? -1 : 1);
+        if (k >= 0 && k < NSPANS) { S.span = SPANS[k]; g_retune = 1; g_moved_us = now; g_dirty |= SD_ALL; }
         break; }
     case 36: S.span = SB_BAND[S.band].span; g_retune = 1; g_dirty |= SD_ALL; break;
     case 31: tune_by(S.step, 0); break;
@@ -1675,7 +1922,7 @@ static void key(int code, int value)
     case 19: case 32: station(0); break;                     /* Auto, Level push */
     case 21: choose(A_LISTEN, !S.listen); break;             /* Run/Stop */
     case 9: choose(A_REC, !V.rec); break;                    /* Save */
-    case 15: case 16: choose(A_IN, code - 15); break;        /* CH1, CH2 */
+    case 15: case 16: if (!g_rtl) choose(A_IN, code - 15); break;        /* CH1, CH2 */
     case 7: g_page = (g_page + 1) % PAGES; V.m.sel = -1; g_dirty |= SD_ALL; break;
     case 1: if (V.m.sel >= 0) list_close(); else g_quit = 1; break;
     }
@@ -1723,7 +1970,7 @@ static void clicks(void)
 /* ============================================================ commands */
 static const struct { const char *name; int a; } NAMES[] = {
     { "freq", 0 }, { "band", A_BAND }, { "part", A_PART }, { "mode", A_MODE }, { "bw", A_BW }, { "step", A_STEP }, { "span", A_SPAN },
-    { "listen", A_LISTEN }, { "gen", A_GEN }, { "pieces", A_HOW }, { "squelch", A_SQ }, { "save", A_REC }, { "input", A_IN }, { "range", A_VD }, { "deemph", A_DE }, { "do", -1 },
+    { "listen", A_LISTEN }, { "gen", A_GEN }, { "pieces", A_HOW }, { "squelch", A_SQ }, { "save", A_REC }, { "input", A_IN }, { "range", A_VD }, { "deemph", A_DE }, { "gain", A_RF }, { "ppm", A_PPM }, { "do", -1 },
 };
 #define NNAMES ((int)(sizeof NAMES / sizeof *NAMES))
 static const char *const DO[4] = { "best", "next", "prev", "scan" };
@@ -1759,9 +2006,17 @@ static int command(const char *n, const char *v, int go)
     int i = 0, cur, k = -1;
     while (i < NNAMES && strcasecmp(n, NAMES[i].name)) i++;
     if (i == NNAMES) return -1;
+    if (g_rtl ? NAMES[i].a == A_IN || NAMES[i].a == A_VD || NAMES[i].a == A_HOW : NAMES[i].a == A_RF || NAMES[i].a == A_PPM) return -1;       /* (the other source's) */
+    if (NAMES[i].a == A_PPM) {
+        char *e;
+        long x = strtol(v, &e, 10);
+        if (e == v || *e || x < -200 || x > 200) return -1;
+        if (go && x != S.ppm) { S.ppm = (int)x; rx_set(S.rf ? RFG[S.rf - 1] : -1, S.ppm); V.phase = SP_SCAN; g_retune = 1; }
+        return 0;
+    }
     if (!NAMES[i].a) {
         double f = freq_of(v);
-        if (!(f >= 5e3 && f <= SB_TOP)) return -1;
+        if (!(f >= SB_BAND[SB_FREE].lo && f <= SB_BAND[SB_FREE].hi)) return -1;
         if (go) { if (f < band_lo() || f > band_hi()) { S.f[SB_FREE] = f; band_to(SB_FREE, -1); return 0; }
             for (i = 0; i < V.nst && fabs(V.st[i].f - f) > 1; i++) {}
             if (i < V.nst) to_station(i); else tune(f); }
@@ -1778,7 +2033,7 @@ static int command(const char *n, const char *v, int go)
         double x = strtod(v, &e);
         if (e == v || !(x > 0)) return -1;
         if (*e == 'k' || *e == 'K') x *= 1e3; else if (*e == 'M' || *e == 'm') x *= 1e6;
-        if (go) choose(NAMES[i].a, NAMES[i].a == A_BW ? near(BWS[S.mode], 5, x) : NAMES[i].a == A_SPAN ? near(SPANS, 12, x) : near(STEPS, 13, x));
+        if (go) choose(NAMES[i].a, NAMES[i].a == A_BW ? near(BWS[S.mode], 5, x) : NAMES[i].a == A_SPAN ? near(SPANS, NSPANS, x) : near(STEPS, 13, x));
         return 0;
     }
     if (!go && NAMES[i].a == A_PART) return 0;               /* (its list is the band's) */
@@ -1834,10 +2089,10 @@ static void pump(int all)
     }
     if (g_mouse.fd > 0) clicks();
     else if (t - tried > 3000000) { tried = t; if (!mouse_open(&g_mouse, 0, 0, 800, 480, 0)) g_dirty |= SD_ALL; }
-    int at = V.phase != SP_READ ? 0 : G.on ? (int)(g_shm->sq_id == R.seq ? g_shm->sq_w - G.rd : 0) : g_shm->deep_at;
+    int at = V.phase != SP_READ ? 0 : g_rtl ? K.have : G.on ? (int)(g_shm->sq_id == R.seq ? g_shm->sq_w - G.rd : 0) : g_shm->deep_at;
     if (at != V.at) { V.at = at; R.at = t; if (t - drawn > 400000 && !(G.on && R.wide)) g_dirty |= SD_STATE; }
     if (V.m.sel >= 0 && t - g_list_us > 4000000) list_close();
-    int what = g_dirty & (all || g_retune ? SD_ALL | SD_PIECE | SD_STATE : SD_STATE);
+    int what = g_dirty & (all || g_retune ? SD_ALL | SD_PIECE | SD_VIEW | SD_STATE : SD_STATE);
     /* (Gapless: the sound comes first, the screen follows twice a second at most, with a fast stream every five seconds) */
     if (!what || t - drawn < (cost > 40000 ? 2 * cost : 60000) + (!G.on || what & SD_ALL ? 0 : !R.wide ? 400000 : what & SD_STATE ? 1000000 : 5000000)) return;
     g_dirty &= what & SD_ALL ? 0 : ~what;
@@ -1850,14 +2105,15 @@ static void pump(int all)
     sui_spots(&g_mouse, &S, &V);
     drawn = now_us();
     cost = (int)(drawn - t);
-    DBG("drawn in %d ms, %s\n", cost / 1000, what & SD_ALL ? "all" : what & SD_PIECE ? "piece" : "state");
+    DBG("drawn in %d ms, %s\n", cost / 1000, what & SD_ALL ? "all" : what & SD_PIECE ? "piece" : what & SD_VIEW ? "spectrum" : "state");
 }
 
 static void pump_tick(void) { if (now_us() - g_pumped > 60000) pump(0); }
 
 static void hint(void)                   /* nothing else to say */
 {
-    if (V.over) say(2, 0, "The input is too strong: choose a larger Range or a shorter antenna");
+    if (g_rtl && V.rtl <= 0) say(2, 0, "%s: plug it in, it is found by itself", K.err[0] ? K.err : "Looking for the RTL-SDR stick");
+    else if (V.over) say(2, 0, g_rtl ? "The signal is too strong for the stick: choose a lower Gain or a shorter antenna" : "The input is too strong: choose a larger Range or a shorter antenna");
     else if (!S.listen) say(0, 0, "Listen is off: press Run/Stop to hear this station");
     else if (gapless() && S.mode == SDR_FM && g_unfit_us) say(2, 0, "In pieces: this station needs a tuned antenna for Gapless (now %+.0f dB, %.0f needed)", g_unfit_db, GAP_FM);
     else if (V.have && !V.lock) say(0, 0, "Only noise here. Auto goes to the strongest station, the Level knob to the next one");
@@ -2057,12 +2313,17 @@ static spec_shm_t *shm_make(void)
     return s;
 }
 
+static int job_pid(void);
+static int job_source(void);
 static int job(void)
 {
     int lk = open(SDR_LOCK, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-    if (lk < 0 || flock(lk, LOCK_EX | LOCK_NB)) { fprintf(stderr, "sdr: it is open already\n"); return 1; }
+    for (int i = 0; lk < 0 || flock(lk, LOCK_EX | LOCK_NB); i++) {      /* (with the other source: it is being closed) */
+        if (lk < 0 || job_source() == g_rtl || i > 300) { fprintf(stderr, "sdr: it is open already\n"); return 1; }
+        usleep(50000);
+    }
     if (ftruncate(lk, 0)) {}
-    dprintf(lk, "%d\n", (int)getpid());
+    dprintf(lk, "%d %d\n", (int)getpid(), g_rtl);
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = on_term;
@@ -2094,10 +2355,15 @@ static int job(void)
     int rc = 0;
     const char *who = NULL;
     for (int i = 0; i < 24 && (who = view_wait(VIEW_SDR, 500)) && !g_term; i++) {}      /* it puts its settings back first */
-    if (who) { toast_post("SDR: another screen is still closing"); rc = 1; goto out; }
-    if (!(g_shm = shm_make())) { toast_post("SDR: not enough memory"); rc = 1; goto out; }      /* (the shared memory only after that: the other screen removes its file as the last thing it does, and phoenix would not find ours) */
+    if (who) { toast(": another screen is still closing"); rc = 1; goto out; }
+    if (!(g_shm = shm_make())) { toast(": not enough memory"); rc = 1; goto out; }      /* (the shared memory only after that: the other screen removes its file as the last thing it does, and phoenix would not find ours) */
     g_shm->keys_on = 1; g_shm->full = 2; g_shm->on = 1;
-    if (settings_save()) { toast_post("SDR: the scope does not answer"); rc = 1; goto out; }
+    if (settings_save()) { toast(": the scope does not answer"); rc = 1; goto out; }
+    if (g_rtl) {                                             /* nothing of the scope's inputs is used: it has less to do then */
+        setf(":RUNning STOP");
+        if (file_exists(GEN_SAVED)) gen_back();
+        goto loop;
+    }
     for (int i = 0; i < 40 && !g_shm->deep_ok && !g_term; i++) { g_shm->alive_us = now_us(); ins_pause(50); }      /* (pdeep.c sees the file with phoenix's next round) */
     setf(":RUNning ON");
     for (int i = 0; i < 60 && !g_shm->deep_ok && !g_term; i++) { g_shm->alive_us = now_us(); ins_pause(50); }
@@ -2107,25 +2373,27 @@ static int job(void)
     setf(":TIMebase:POSition 0");
     setf(":TRIGger:MODE EDGE");
     setf(":TRIGger:SWEep AUTO");
+loop:
     g_dirty = SD_ALL;
     while (!g_term && !g_quit) {
         if (g_kick) { g_kick = 0; cmds(); status_write(1); }
-        if (g_dead > 6) { toast_post("SDR: the scope stopped answering"); rc = 1; break; }
-        work();
+        if (g_dead > 6) { toast(": the scope stopped answering"); rc = 1; break; }
+        if (g_rtl) stick_work(); else work();
         gen_tend();
         /* Gapless: before the other programs, or whatever starts beside it (a shell script, a page of the
          * web server) breaks the sound; the FPGA's reader in phoenix has real-time priority anyway */
         static int first;
-        if (first != G.on) { first = G.on; setpriority(PRIO_PROCESS, 0, first ? -8 : 0); }
+        if (first != (G.on || K.on)) { first = !first; setpriority(PRIO_PROCESS, 0, first ? -8 : 0); }
         hint();
         pump(1);
         status_write(0);
-        struct timespec n = { 0, G.on && R.wide ? 40000000 : 12000000 };      /* (a fast stream needs the processor, and each look empties its cache) */
+        struct timespec n = { 0, G.on && R.wide ? 40000000 : K.on ? 25000000 : K.sweeping ? 1000000 : 12000000 };      /* (a fast stream needs the processor, and each look empties its cache) */
         nanosleep(&n, NULL);
     }
     if (V.rec) rec_to(0);
     if (!phoenix_away()) gen_off();
 back:
+    rx_close();
     mui_status("Closing\xe2\x80\xa6");
     g_shm->dreq.seq = 0;
     if (!phoenix_away()) {
@@ -2157,6 +2425,13 @@ static int job_pid(void)
     return n > 0 ? atoi(b) : 0;
 }
 
+static int job_source(void)              /* of the open receiver: 1 the stick */
+{
+    char b[24] = "";
+    int p = 0, s = 0;
+    return read_file(SDR_LOCK, b, sizeof b) > 0 && sscanf(b, "%d %d", &p, &s) == 2 && s == 1;
+}
+
 int sdr_busy(void) { return job_pid() > 1; }
 void sdr_close(void) { int p = job_pid(); if (p > 1) kill(p, SIGTERM); }
 
@@ -2180,12 +2455,12 @@ static int guard(void)                   /* the job in a process of its own; whe
 }
 
 /* from the menu: on phoenix's UI thread, so it only starts the job */
-int sdr_start(void)
+int sdr_start(int rtl)
 {
     if (!scpi_available()) { puts("SDR: phoenix's SCPI hook is not running"); return 1; }
-    if (job_pid() > 1) return 0;
+    if (job_pid() > 1) { if (job_source() == rtl) return 0; sdr_close(); }
     view_take(VIEW_SDR);
-    const char *const a[] = { "dsomod", "sdr", "run", "--bg", NULL };
+    const char *const a[] = { "dsomod", rtl ? "rtl" : "sdr", "run", "--bg", NULL };
     if (ins_detach(a)) { puts("SDR: cannot start"); return 1; }
     return 0;
 }
@@ -2197,6 +2472,7 @@ int sdr_tell(const char *name, const char *v, char *msg, size_t ml)
     if (pid < 2) { snprintf(msg, ml, "SDR: it is not open"); return 1; }
     for (const char *s = v; *s; s++) if ((unsigned char)*s < 32) { snprintf(msg, ml, "SDR: not a value"); return 2; }
     g_probe[0] = g_probe[1] = 1;
+    sb_use(g_rtl = job_source());
     if (strlen(v) > 23 || command(name, v, 0)) { snprintf(msg, ml, "SDR: no %.20s %.30s", name, v); return 2; }
     FILE *f = fopen(SDR_CMD, "a");
     if (!f || flock(fileno(f), LOCK_EX)) { if (f) fclose(f); snprintf(msg, ml, "SDR: no room in /tmp"); return 1; }
@@ -2211,7 +2487,8 @@ char *sdr_json(void)
     char *b = NULL;
     size_t n = 0;
     static char cur[24000];
-    int got = sdr_busy() ? read_file(SDR_JSON, cur, sizeof cur) : 0;
+    int busy = sdr_busy(), got = busy ? read_file(SDR_JSON, cur, sizeof cur) : 0;
+    sb_use(busy && job_source());
     FILE *f = open_memstream(&b, &n);
     if (!f) return NULL;
     char *e = got > 0 ? strrchr(cur, '}') : NULL;
@@ -2232,7 +2509,10 @@ int cmd_sdr(int argc, char **argv)
 {
     const char *c = argc > 1 ? argv[1] : "status";
     char msg[96];
-    if (!strcmp(c, "on")) return sdr_start();
+    g_rtl = !strcmp(argv[0], "rtl");
+    if (g_rtl && !strcmp(c, "test")) return cmd_rtl_test(argc - 1, argv + 1);
+    sb_use(g_rtl);
+    if (!strcmp(c, "on")) return sdr_start(g_rtl);
     if (!strcmp(c, "off")) {
         sdr_close();
         for (int i = 0; i < 200 && sdr_busy(); i++) ins_pause(50);
@@ -2246,7 +2526,9 @@ int cmd_sdr(int argc, char **argv)
         return rc;
     }
     if (!strcmp(c, "run")) return guard();
-    fprintf(stderr, "usage: dsomod sdr on | off | status | do best|next|prev|scan | run |\n"
+    if (g_rtl) fprintf(stderr, "usage: dsomod rtl on | off | status | do best|next|prev|scan | run | test [SECONDS] [wait] |\n"
+                               "       set freq 98.1M | band free|fm|air...|marine|pmr446 | gain auto|0|28... | ppm N | ... (as dsomod sdr, without input, range, pieces)\n");
+    else fprintf(stderr, "usage: dsomod sdr on | off | status | do best|next|prev|scan | run |\n"
                     "       set freq 98.1M | band fm|mw|sw|lw|air... | part 49m | mode wfm|nfm|am|usb|lsb|cw | bw 10k | step 9k | span 5M |\n"
                     "           listen on|off | pieces auto|long|clean|smooth|gapless | squelch off|6 | input ch1|ch2 | range auto | deemph off|50|75 | save on|off |\n"
                     "           gen off|0.1|0.2|0.5|1|2   (the sound at GEN OUT, Vpp)\n");

@@ -566,6 +566,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
   <div class="left">
    <div class="atool">
      <button class="btn pri" id="dopen" title="Opens the receiver's screen on the scope, or closes it">Open the SDR on the scope</button>
+     <button class="btn" id="dopenr" title="The same receiver with an RTL-SDR stick at the scope's front USB port instead of an antenna at CH1 or CH2">Open RTL-SDR</button>
      <button class="btn" id="dplay" title="Plays the pieces of sound as they come" disabled>Play</button>
      <label class="ck" title="Repeats the last piece until the next one is there"><input type="checkbox" id="dfill"> Fill the gaps</label>
      <label class="ck">Volume <input type="range" id="dvol" min="0" max="100" value="70" style="width:90px"></label>
@@ -587,7 +588,8 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
    <div class="wfoot"><p class="note">The antenna (a wire of a metre or two will do) goes to CH1 or CH2. The scope takes one piece of the signal, reads it, and makes the sound:
      a piece is a fraction of a second long and the next one comes some seconds later, so this is for finding and identifying stations, not for listening to music.
      Pieces: Gapless plays without breaks. For WFM the station has to stand out: with a plain wire the strongest ones do, with a tuned antenna nearly all; the others stay in pieces.
-     It hears up to 250 MHz, with full sensitivity up to the scope's bandwidth. Digital radio (DAB+) has a tab of its own, DAB.</p></div>
+     It hears up to 250 MHz, with full sensitivity up to the scope's bandwidth.
+     RTL-SDR: with such a stick at the scope's front USB port every station plays without breaks and much cleaner, from 24 to 1766 MHz. Digital radio (DAB+) has a tab of its own, DAB.</p></div>
   </aside>
  </div>
 </section>
@@ -5414,7 +5416,11 @@ const D = { j: null, ctx: null, gain: null, on: false, got: 0, node: null, end: 
 const DMODE = [["wfm", "WFM (FM radio)"], ["nfm", "NFM"], ["am", "AM"], ["usb", "USB"], ["lsb", "LSB"], ["cw", "CW"]];
 const DBW = { wfm: [120e3, 150e3, 180e3, 200e3, 250e3], nfm: [8e3, 12.5e3, 16e3, 25e3, 40e3], am: [4e3, 6e3, 8e3, 10e3, 16e3], usb: [1.8e3, 2.4e3, 2.8e3, 3.5e3, 5e3], lsb: [1.8e3, 2.4e3, 2.8e3, 3.5e3, 5e3], cw: [100, 200, 500, 1e3, 2e3] };
 const DSTEP = [10, 100, 500, 1e3, 5e3, 8333.33, 9e3, 10e3, 12.5e3, 25e3, 50e3, 100e3, 1e6], DSPAN = [50e3, 100e3, 200e3, 500e3, 1e6, 2e6, 5e6, 10e6, 20e6, 50e6, 100e6, 200e6];
+const DGAIN = ["Auto", 0, 3.7, 8.7, 12.5, 15.7, 19.7, 22.9, 28, 33.8, 38.6, 42.1, 49.6].map(x => x === "Auto" ? x : x.toFixed(1) + " dB"), dRtl = j => !!(j && j.rtl), dSpans = j => dRtl(j) ? DSPAN.slice(0, 9) : DSPAN;
 const dHz = f => f >= 1e6 ? (f / 1e6).toFixed(Math.abs(f / 1e5 - Math.round(f / 1e5)) < 1e-6 ? 1 : 3) + " MHz" : +(f / 1e3).toFixed(2) + " kHz";
+/* a broadcaster is where it says: what it is beside its frequency is the stick's crystal */
+const dPpm = j => { const p = j.mode === "wfm" && j.lock && j.snr > 12 && j.offset !== null ? Math.max(-200, Math.min(200, Math.round(j.ppm - j.offset / (j.f / 1e6)))) : null;
+  return p === null ? "" : p === j.ppm ? "This station is where it should be." : "This station is " + Math.abs(j.offset) + " Hz too " + (j.offset > 0 ? "high" : "low") + ": " + p + " would be right."; };
 function dInfo(m, bad) { const e = $("#dinfo"); e.textContent = m; e.classList.toggle("bad", !!bad); }
 async function dSet(name, value) {
   D.busy++;
@@ -5430,13 +5436,15 @@ function dBuild(j) {                                    /* the settings */
   $("#dset").innerHTML = '<div class="card2"><h4>Station</h4><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="btn sm" data-do="prev">&larr; Previous</button><button class="btn sm" data-do="next">Next &rarr;</button>' +
     '<button class="btn sm" data-do="best">Strongest</button><button class="btn sm" data-do="scan">Look again</button></div>' +
     sel("band", "Band", j.bands.map(x => [x.name, x.name]), b.name) + (b.parts.length ? sel("part", "Part", (j.seg < 0 ? [["", "—"]] : []).concat(b.parts.map(x => [x, x])), j.seg < 0 ? "" : b.parts[j.seg]) : "") +
-    sel("mode", "Mode", DMODE, j.mode) + sel("bw", "Bandwidth", hz(DBW[j.mode]), near(DBW[j.mode], j.bw)) + sel("step", "Step", hz(DSTEP), near(DSTEP, j.step)) + sel("span", "Span", hz(DSPAN), near(DSPAN, j.span)) + "</div>" +
+    sel("mode", "Mode", DMODE, j.mode) + sel("bw", "Bandwidth", hz(DBW[j.mode]), near(DBW[j.mode], j.bw)) + sel("step", "Step", hz(DSTEP), near(DSTEP, j.step)) + sel("span", "Span", hz(dSpans(j)), near(dSpans(j), j.span)) + "</div>" +
     '<div class="card2"><h4>Sound</h4>' + sel("listen", "Listen", [["on", "On"], ["off", "Off: only the spectrum"]], j.listen ? "on" : "off") +
     sel("gen", "At GEN OUT too", [["off", "Off"], ["0.1 Vpp", "0.1 Vpp"], ["0.2 Vpp", "0.2 Vpp"], ["0.5 Vpp", "0.5 Vpp"], ["1 Vpp", "1 Vpp"], ["2 Vpp", "2 Vpp"]], ["off", "0.1 Vpp", "0.2 Vpp", "0.5 Vpp", "1 Vpp", "2 Vpp"][j.gen || 0]) +
-    sel("pieces", "Pieces", [["auto", "Auto"], ["long", "Long, less clean"], ["clean", "Clean, shorter"], ["smooth", "Smooth: less clean, no RDS"], ["gapless", "Gapless"]], ["auto", "long", "clean", "smooth", "gapless"][j.sound]) +
+    (dRtl(j) ? "" : sel("pieces", "Pieces", [["auto", "Auto"], ["long", "Long, less clean"], ["clean", "Clean, shorter"], ["smooth", "Smooth: less clean, no RDS"], ["gapless", "Gapless"]], ["auto", "long", "clean", "smooth", "gapless"][j.sound])) +
     sel("squelch", "Squelch", [["off", "Off"], ["3 dB", "3 dB"], ["6 dB", "6 dB"], ["10 dB", "10 dB"], ["15 dB", "15 dB"]], j.squelch ? j.squelch + " dB" : "off") +
     (j.mode === "wfm" ? sel("deemph", "De-emphasis", [["50", "50 µs (Europe)"], ["75", "75 µs (America)"], ["off", "Off"]], ["off", "50", "75"][j.deemph]) : "") +
-    sel("save", "Save on the scope's stick", [["off", "Off"], ["on", "On"]], j.rec ? "on" : "off") + '</div><div class="card2"><h4>Input</h4>' + sel("input", "Antenna at", [["ch1", "CH1"], ["ch2", "CH2"]], "ch" + j.input) + "</div>";
+    sel("save", "Save on the scope's stick", [["off", "Off"], ["on", "On"]], j.rec ? "on" : "off") + '</div><div class="card2"><h4>' + (dRtl(j) ? "RTL-SDR" : "Input") + "</h4>" +
+    (dRtl(j) ? sel("gain", "Gain", DGAIN.map(x => [x, x]), DGAIN[j.gain]) + (j.gain ? "" : '<p class="note" id="dgain"></p>') +
+      '<div class="row"><label title="The stick\'s crystal is so much too fast">Correction, ppm</label><div class="ctl"><input type="number" min="-200" max="200" step="1" data-d="ppm" value="' + j.ppm + '" style="width:5.5em"></div></div><p class="note" id="dppm"></p>' : sel("input", "Antenna at", [["ch1", "CH1"], ["ch2", "CH2"]], "ch" + j.input)) + "</div>";
   $$("#dset [data-d]").forEach(e => e.addEventListener("change", () => dSet(e.dataset.d, e.value)));
   $$("#dset [data-do]").forEach(e => e.addEventListener("click", () => dSet("do", e.dataset.do)));
 }
@@ -5462,16 +5470,18 @@ function dDraw() {
 }
 function dShow() {
   const j = D.j, open = !!(j && j.open && j.mode);
-  $("#dopen").textContent = open ? "Close it on the scope" : "Open the SDR on the scope"; $("#dopen").classList.toggle("pri", !open);
+  $("#dopen").textContent = open ? "Close it on the scope" : "Open the SDR on the scope"; $("#dopen").classList.toggle("pri", !open); $("#dopenr").textContent = dRtl(j) && open ? "Open the SDR at CH1" : "Open RTL-SDR";
   $("#dplay").disabled = !open; $("#dplay").textContent = D.on ? "Stop" : "Play"; $("#dplay").classList.toggle("pri", open && !D.on); $("#dwav").disabled = !D.parts.length;
   $("#dhead").hidden = $("#dplot").hidden = !open;
-  if (!open) { $("#dset").innerHTML = '<p class="note">The settings appear when the receiver is open.</p>'; $("#dst").innerHTML = ""; $("#dbar").style.width = 0; D.sig = ""; if (!D.err) dInfo("Connect an antenna to CH1, then open the receiver. Other screens that use the scope close."); return; }
+  if (!open) { $("#dset").innerHTML = '<p class="note">The settings appear when the receiver is open.</p>'; $("#dst").innerHTML = ""; $("#dbar").style.width = 0; D.sig = ""; if (!D.err) dInfo("Connect an antenna to CH1, then open the receiver. Or plug an RTL-SDR stick into the scope's front USB port and open RTL-SDR. Other screens that use the scope close."); return; }
   if (document.activeElement !== $("#dfreq")) $("#dfreq").value = j.f >= 1e6 ? +(j.f / 1e6).toFixed(6) + (Number.isInteger(+(j.f / 1e6).toFixed(6)) ? ".0" : "") + " MHz" : +(j.f / 1e3).toFixed(3) + " kHz";
   $("#dname").textContent = j.rds.name; $("#dkind").textContent = [j.rds.kind, j.rds.ta ? "traffic announcement" : "", j.rds.clock].filter(x => x).join(", ");
   $("#dtext").textContent = j.rds.text || (j.mode === "wfm" && j.rds.all ? "RDS: collecting the station's texts…" : "");
-  $("#dlev").textContent = j.dbm === null ? "" : j.dbm.toFixed(0) + " dBm, " + (j.lock ? Math.max(0, j.snr).toFixed(0) + " dB over the noise" : "only noise");
-  const sig = [j.band, j.seg, j.mode, j.bw, j.step, j.span, j.listen, j.gen, j.sound, j.squelch, j.deemph, j.rec, j.input].join();
+  $("#dlev").textContent = j.dbm === null ? "" : j.dbm.toFixed(0) + (dRtl(j) ? " dB, " : " dBm, ") + (j.lock ? Math.max(0, j.snr).toFixed(0) + " dB over the noise" : "only noise");
+  const sig = [j.band, j.seg, j.mode, j.bw, j.step, j.span, j.listen, j.gen, j.sound, j.squelch, j.deemph, j.rec, j.input, j.rtl, j.gain, j.ppm].join();
   if (sig !== D.sig && !$("#dset").contains(document.activeElement)) { D.sig = sig; dBuild(j); } else if (sig !== D.sig && document.activeElement.tagName === "SELECT") { document.activeElement.blur(); }
+  if ($("#dgain")) $("#dgain").textContent = j.rtl > 0 ? "Now " + j.gain_db.toFixed(1) + " dB" : "";
+  if ($("#dppm")) $("#dppm").textContent = dPpm(j);
   const ss = j.stations.map(s => s[0]).join() + j.f;
   if (ss !== D.ss) {
     D.ss = ss;
@@ -5662,6 +5672,7 @@ async function dTick() {
   D.t = setTimeout(dTick, D.on && D.j && D.j.gapless ? 400 : 600);
 }
 $("#dopen").addEventListener("click", async () => { const o = !!(D.j && D.j.open); D.err = ""; dInfo(o ? "Closing…" : "Opening…"); if (o) dStop(); await dSet("open", o ? 0 : 1); });
+$("#dopenr").addEventListener("click", async () => { const r = dRtl(D.j) && D.j.open; D.err = ""; dInfo("Opening…"); if (D.on) dStop(); await dSet("open", r ? 1 : "rtl"); });
 $("#dplay").addEventListener("click", () => {
   if (D.on) { dStop(); return; }
   dOpen(0); D.lead = 1.5; D.chain = Promise.resolve();
@@ -5683,7 +5694,7 @@ $("#ds").addEventListener("click", e => {
   const s = j.stations.filter(x => Math.abs(x[0] - f) < j.span * .01).sort((a, b) => b[1] - a[1])[0], lo = j.bands[j.band].lo;
   dSet("freq", Math.round(s ? s[0] : Math.round((f - (j.band ? lo : 0)) / j.step) * j.step + (j.band ? lo : 0)) + "Hz");
 });
-$("#ds").addEventListener("wheel", e => { const j = D.j; if (!j || !j.open) return; e.preventDefault(); if (D.busy) return; const k = DSPAN.findIndex(x => Math.abs(x / j.span - 1) < .01) + (e.deltaY < 0 ? -1 : 1); if (k >= 0 && k < DSPAN.length) dSet("span", DSPAN[k]); }, { passive: false });
+$("#ds").addEventListener("wheel", e => { const j = D.j; if (!j || !j.open) return; e.preventDefault(); if (D.busy) return; const k = DSPAN.findIndex(x => Math.abs(x / j.span - 1) < .01) + (e.deltaY < 0 ? -1 : 1); if (k >= 0 && k < dSpans(j).length) dSet("span", DSPAN[k]); }, { passive: false });
 $("#dwav").addEventListener("click", () => {
   if (!D.parts.length) return;
   const fs = D.parts[D.parts.length - 1][1], y = D.parts.filter(p => p[1] === fs).map(p => Int16Array.from(p[0], x => Math.round(x * 32767))), all = new Int16Array(y.reduce((a, p) => a + p.length, 0));

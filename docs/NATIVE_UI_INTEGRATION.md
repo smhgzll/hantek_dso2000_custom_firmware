@@ -36,7 +36,7 @@ there yet, or that only shows "not implemented", is not allowed.
 
 | Menu | Item | Kind | What it does | Comes with |
 |---|---|---|---|---|
-| Utility (page 1, after Sound) | `Apps` | menu | opens the [Apps menu](#the-apps-spectrum-and-system-menus): Spectrum, Logic Analyzer, LCR Meter, Impedance, Part Tester, Voltmeter, SDR, DAB, TV, Camera, Bode Plot, Harmonics, Curve Tracer, Segments, Logger, Log Every, Quick Save; phoenix keeps running | 60-dsomod |
+| Utility (page 1, after Sound) | `Apps` | menu | opens the [Apps menu](#the-apps-spectrum-and-system-menus): Spectrum, Logic Analyzer, LCR Meter, Impedance, Part Tester, Voltmeter, SDR, RTL-SDR, DAB, TV, Camera, Bode Plot, Harmonics, Curve Tracer, Segments, Logger, Log Every, Quick Save; phoenix keeps running | 60-dsomod |
 | Utility (page 1, after Apps) | `System` | menu | opens the [System menu](#the-apps-spectrum-and-system-menus): the items below, the scope itself rather than its measurements | 60-dsomod |
 | Utility → System | `dsomod Menu` | button | opens the dsomod menu (phoenix stops, and starts again when the menu is left; a reboot only after a change that needs one, `EXIT_ACTION` in `dsomod.conf`) | 60-dsomod |
 | Utility → System | `Network` | choice Off/On | turns the network service off or on (`dsomod-net disable/enable`) | 70-network |
@@ -138,6 +138,7 @@ last item is phoenix's own Return (the return arrow), which goes back to the men
 | `Part Tester` (D models) | button | only here: the part tester on the whole screen ([METER.md](METER.md#part-tester)) |
 | `Voltmeter` | button | only here: the voltmeter on the whole screen ([METER.md](METER.md)) |
 | `SDR` | button | only here: the radio receiver on the whole screen ([SDR.md](SDR.md)) |
+| `RTL-SDR` | button | only here: the same receiver with an RTL-SDR stick at the USB port ([RTLSDR.md](RTLSDR.md)) |
 | `DAB` | button | only here: the digital radio stations that are on the air, on the whole screen ([DAB.md](DAB.md)) |
 | `TV` | button | only here: an analog PAL television on the whole screen ([TV.md](TV.md)) |
 | `Camera` | button | only here: a USB microscope camera on the whole screen ([CAMERA.md](CAMERA.md)) |

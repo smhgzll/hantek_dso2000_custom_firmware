@@ -38,9 +38,9 @@ Each band keeps its last frequency. The ranges are those of Europe; with **Free*
 
 **What it cannot receive:**
 
-* **Above 250 MHz**: no PMR446, no LoRa, no mobile phones, no digital television.
+* **Above 250 MHz**: no PMR446, no LoRa, no mobile phones, no digital television. With an RTL-SDR stick at the USB port [Apps → RTL-SDR](RTLSDR.md) goes up to 1766 MHz.
 * **DAB+** (174 to 240 MHz): that has a screen of its own, [Utility → Apps → DAB](DAB.md), with the list of stations and their sound on the web page.
-* **Weak stations.** The scope's input is made for volts, and has eight bits. A cheap RTL-SDR stick, with its amplifier and its tuner, hears far weaker signals. Local FM stations are strong enough with a metre of wire; for shortwave you
+* **Weak stations.** The scope's input is made for volts, and has eight bits. A cheap [RTL-SDR stick](RTLSDR.md), with its amplifier and its tuner, hears far weaker signals. Local FM stations are strong enough with a metre of wire; for shortwave you
   need a long wire outside, and the air band needs a plane or a tower nearby.
 * **Digital speech** (DMR, TETRA and others) and data. You see them in the spectrum and hear a buzz.
 
@@ -425,7 +425,7 @@ Writing takes 0.33 ms for a quarter, about 1 % of the wire. It has one side effe
 dsomod sdr on                       open it (off: close it)
 dsomod sdr status                   everything it knows, as JSON
 dsomod sdr do best                  the strongest station; next, prev, scan
-dsomod sdr set freq 102.6M          also: band fm (air, lw, mw, sw, ham, ...), part 49m, mode am, bw 10k, step 9k, span 5M,
+dsomod sdr set freq 98.1M           also: band fm (air, lw, mw, sw, ham, ...), part 49m, mode am, bw 10k, step 9k, span 5M,
                                     listen off, gen 0.5, pieces gapless, squelch 6, input ch2, range auto, deemph 75, save on
 ```
 

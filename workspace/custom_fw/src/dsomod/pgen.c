@@ -17,7 +17,8 @@
  * The rate is the FPGA's, and in Gapless the sound comes at the FPGA's pace
  * too, so it never runs dry. The place in the table goes by the processor's
  * clock, corrected by what the stream's reader sees of the FPGA's
- * (proll_clock()).
+ * (proll_clock()). An RTL-SDR stick's sound comes without a stream: then it
+ * starts again now and then, in a quiet moment (again()).
  */
 #define _GNU_SOURCE
 #include <math.h>
@@ -141,7 +142,19 @@ static int set_up(const spec_shm_t *s, uint32_t id)
     return 0;
 }
 
-static int start(const spec_shm_t *s)
+/* does a stream tell the FPGA's clock now? (its reader may just be writing it) */
+static int clocked(void)
+{
+    double sec;
+    int64_t at;
+    for (int i = 0; i < 5; i++) { if (proll_clock(&sec, &at)) return 1; nap(300); }
+    return 0;
+}
+
+/* how long it can play until the clocks may be a quarter's third apart, s: not known, or from a stream some time ago */
+static double again(void) { return C.ep ? 600 : 60; }
+
+static int start(const spec_shm_t *s, int first)
 {
     gs_in_t in;
     int16_t x[GS_Q];
@@ -149,13 +162,16 @@ static int start(const spec_shm_t *s)
     uint16_t mode = reg[0x51] & 0xffbf;
     if ((mode & 7) != 4 || (reg[0x50] & 3)) return -1;
     prio(1);
+    G.p += passed() * G.rate;
+    gs_again(&G);                                                     /* (as far as it played) */
     wr(0x56, 1);
     silence();
     wr(0x4f, 0xffff);
     input(s, &in);
     double r = gs_rate_at(&in, G.rd);
     G.rate = r > 0 ? r : 32000;
-    G.p = 0; G.k = G.still = 0; G.run = G.last = G.err = 0;
+    if (first) G.run = 0;
+    G.wait = clocked() ? GS_WAIT : GS_FREE;
     word(G.rate / (4 * GS_Q));
     for (int i = 0; i < 4; i++) { uint32_t k = G.k; gs_fill(&G, &in, x); G.next = 0; quarter(k, x); }
     wr(0x51, mode | 0x40);
@@ -178,7 +194,7 @@ static void play(spec_shm_t *s)
     int bad = set_up(s, id);
     uint32_t w = s->gs_w, pre = s->gs_pre;
     if (pre && w - G.rd > pre && (int32_t)(w - pre - G.rd) > 0) G.rd = w - pre;      /* (what came meanwhile would only make it later) */
-    if (!bad) bad = start(s);
+    if (!bad) bad = start(s, 1);
     int64_t since = now_us();
     s->gs_state = bad ? -1 : 1;
     while (!bad && wanted(s, id)) {
@@ -199,11 +215,11 @@ static void play(spec_shm_t *s)
         }
         s->gs_under = G.under; s->gs_late = G.late; s->gs_rd = G.rd;
         if (g_bad > 3) { bad = 1; break; }
-        /* again from the table's start: before the burst is over, and where no stream tells the FPGA's clock now and then, while nothing is heard */
-        double min = (double)(now_us() - since) / 60e6;
+        /* again from the table's start: before the burst is over, and where no stream tells the FPGA's clock now and then */
+        double sec = (double)(now_us() - since) / 1e6;
         int still = !G.run && G.p >= (double)GS_Q * G.still;
-        if (G.p > (ROUNDS - (still ? 6000 : 100)) * 4 * GS_Q || (still && min > 1.5 && s->gs_w == G.rd && !proll_clock(&(double){ 0 }, &(int64_t){ 0 }))) {
-            bad = start(s);
+        if (G.p > (ROUNDS - (still ? 6000 : 100)) * 4 * GS_Q || ((still ? sec > 90 && s->gs_w == G.rd : gs_quiet(&G, sec, again())) && !clocked())) {
+            bad = start(s, 0);
             since = now_us();
         }
     }

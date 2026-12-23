@@ -57,6 +57,7 @@ typedef struct {
     int mirror;                             /* the pairs have the band turned round (an odd fold) */
     double deemph;                          /* s; 0 none */
     int lite;                               /* FM with cont only: a third of the work, for a stream (sdr.c, fm_lite()) */
+    int hifi;                               /* lite: 15 kHz of sound, not 13 */
     /* from sdr_plan() */
     int d1, n1, d2, n2;
     int16_t h1[SDR_MAXT1] __attribute__((aligned(4))), h2[2][SDR_MAXT2] __attribute__((aligned(4)));      /* Q15 in sum; h2[1]: one place later (fir16.h) */

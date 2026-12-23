@@ -17,11 +17,12 @@ typedef struct {
 } sb_band_t;
 typedef struct { const char *name; double lo, hi; int mode; } sb_seg_t;
 enum { SB_FREE, SB_VLF, SB_LW, SB_MW, SB_SW, SB_HAM, SB_CB, SB_FM, SB_AIR, SB_SAT, SB_SEA, SB_N };
-extern const sb_band_t SB_BAND[SB_N];
-extern const sb_seg_t SB_SEG[];
-#define SB_TOP 250e6                      /* the highest frequency there is */
+/* an RTL-SDR stick has a table of its own, as long; the same at SB_FREE, SB_FM (docs/RTLSDR.md) */
+extern const sb_band_t *SB_BAND;
+extern const sb_seg_t *SB_SEG;
+void sb_use(int rtl);                     /* 0: CH1 or CH2 (as at the start), 1: the stick */
 
-/* /etc/dsomod/sdr.conf */
+/* /etc/dsomod/sdr.conf, rtl.conf */
 typedef struct {
     int band;
     double f[SB_N];                       /* the frequency of each band, kept */
@@ -34,6 +35,7 @@ typedef struct {
     int vdiv;                             /* 0 auto, else MC_VD's step + 1 */
     int listen;                           /* 0: the spectrum only */
     int gen;                              /* the sound at GEN OUT too: 0 off, else how strong (sdr_job.c, GENV) */
+    int rf, ppm;                          /* the stick: its gain, 0 auto, else sdr_job.c, RFG; its crystal's error */
 } sdr_set_t;
 
 #define SV_TR 643                         /* points of the spectrum */
@@ -45,6 +47,7 @@ typedef struct {
 enum { SP_SETUP, SP_VIEW, SP_SCAN, SP_READ, SP_PLAN };
 typedef struct {
     double f;                             /* tuned to */
+    int rtl, gain;                        /* from an RTL-SDR stick: 1 it is there, -1 it is not; its gain now, tenths of a dB */
     int phase;                            /* what is being done */
     int at, of;                           /* samples read, of the piece being read */
     /* the spectrum: dBm, NAN where nothing is known */
@@ -88,7 +91,7 @@ typedef struct {
 } sdr_view_t;
 
 /* sdr_ui.c. what: SD_* */
-enum { SD_STATE = 1, SD_ALL = 2, SD_PIECE = 4 };      /* the bars at the top and the bottom; everything; what a new piece of sound changes */
+enum { SD_STATE = 1, SD_ALL = 2, SD_PIECE = 4, SD_VIEW = 8 };      /* the bars at the top and the bottom; everything; what a new piece of sound changes; the spectrum */
 void sui_draw(const sdr_set_t *s, const sdr_view_t *v, int what);
 /* a click: mui.h's, and the spectrum (MS_PLOT), the channel (MS_RES), the cards: frequency, mode, bandwidth, step (MS_CARD + 0 ..) */
 void sui_spots(mouse_t *m, const sdr_set_t *s, const sdr_view_t *v);

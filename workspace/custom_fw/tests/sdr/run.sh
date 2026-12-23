@@ -18,6 +18,8 @@ cc -O2 -Wall -Wextra -fsanitize=undefined -fsanitize-undefined-trap-on-error -o 
 "$OUT/sdr_host" test
 cc -O2 -Wall -Wextra -fsanitize=undefined -fsanitize-undefined-trap-on-error -o "$OUT/gen_host" "$H/gen_host.c" -lm
 "$OUT/gen_host"
+cc -O2 -Wall -Wextra -fsanitize=undefined -fsanitize-undefined-trap-on-error -I"$S" -o "$OUT/rdec_host" "$H/rdec_host.c" -lm
+"$OUT/rdec_host"
 cc -O2 -Wall -Wextra -D_GNU_SOURCE -Wno-unused-parameter -Wno-missing-field-initializers -I"$S" \
   -DUI_THEME_ROOT="\"$ROOT\"" -o "$OUT/ui_render" "$H/ui_render.c" "$S/sdr_ui.c" "$S/sdr_band.c" "$S/sdr.c" "$S/fmh.c" "$S/rds.c" "$S/spec_dsp.c" "$S/sfft.c" \
   "$S/meter_ui.c" "$S/mcalc.c" "$S/mpart.c" "$S/fb.c" "$S/mouse.c" "$S/uitheme.c" "$S/conf.c" "$S/brand.c" -lm

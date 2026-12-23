@@ -80,6 +80,14 @@ type = button
 text = SDR
 exec = /usr/bin/dsomod native sdr
 
+# the same receiver with an RTL-SDR stick at the front USB port as its source
+# (dsomod rtl; docs/RTLSDR.md)
+item
+menu = apps
+type = button
+text = RTL-SDR
+exec = /usr/bin/dsomod native rtl
+
 # the digital radio stations that are on the air (dsomod dab; docs/DAB.md)
 item
 menu = apps

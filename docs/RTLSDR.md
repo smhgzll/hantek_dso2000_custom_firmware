@@ -1,0 +1,156 @@
+# RTL-SDR: a radio stick at the scope's USB port
+
+**Utility → Apps → RTL-SDR** is the [radio receiver](SDR.md) with another source: an RTL-SDR stick at the front USB port in place of a wire at CH1. The screen, the knobs, the web page and the sound at GEN OUT are the same.
+
+| | SDR (a wire at CH1) | RTL-SDR (the stick) |
+|---|---|---|
+| Range | 5 kHz to 250 MHz | 24 to 1766 MHz |
+| FM radio | with [holes that are calculated](SDR.md#fm-radio-short-holes), or in pieces | every sample is there: no holes, no pieces |
+| Weak stations | the input is made for volts | an amplifier and a tuner in the stick |
+| Below 24 MHz (short, medium, long wave) | yes | no |
+| The scope's channels | are used | are free, but the screen is the radio's |
+| Costs | nothing | a stick, about 10 to 40 € |
+
+> [!NOTE]
+> **Status: tried with a real stick at a PC and in the emulator, not on a real scope yet.** What a real scope's USB port and processor make of it is not known. `dsomod rtl test` [measures it](#dsomod-rtl-test).
+
+> [!IMPORTANT]
+> What you may listen to depends on the country you are in. Broadcasts and radio amateurs are for everybody. In many countries it is not allowed to listen to the radio of ships, planes, the police or companies, or to tell others what you heard.
+
+## Which sticks work
+
+Sticks with an **RTL2832U** and one of the tuners **R820T, R820T2, R860 or R828D**. Nearly all that are sold as "RTL-SDR" are of this kind; Linux shows them as `0bda:2838` or `0bda:2832`, and about forty other names are known as well.
+
+* **Other tuners** (E4000, FC0012, FC0013, FC2580) do not work: `This stick has a tuner that dsomod does not know (R820T, R820T2 and R828D work)`.
+* **Not tried:** any other stick than one `0bda:2838` with an R820T. The additions of the RTL-SDR Blog V4 (short wave through an upconverter) are not supported.
+* Airspy, HackRF, SDRplay and others are different devices.
+
+## Plug it in
+
+The scope has one USB port at the front, and WiFi adapters use it too.
+
+**Without a hub, the simple way:**
+
+1. Take the WiFi adapter out.
+2. Connect the antenna to the stick, then put the stick into the scope's **front** USB port.
+3. Open **Utility → Apps → RTL-SDR** ([the first station](#the-first-station)).
+4. The web page is not reachable meanwhile. Listen at [GEN OUT](SDR.md#sound-at-gen-out) (DSO2D models), or look at the spectrum, the station's name and its texts on the scope.
+5. Afterwards take the stick out and put the WiFi adapter back. It connects by itself, as after a start.
+
+**With a hub**, for the web page and the stick together: take one **with its own power supply**, since a stick needs about 300 mA and gets warm. Put the hub into the front port, and the WiFi adapter and the stick into the hub. This has not been tried. The scope's USB controller has [few endpoints](USB_INPUT.md#limits) and moves all data by the processor, so both together may be more than it can do; the screen then shows gaps.
+
+The stick may be plugged in before or after the screen is opened. When it is pulled out the screen says so and goes on by itself when it is back.
+
+## The antenna
+
+* The small antenna that comes with most sticks is enough for FM radio near a window. Pull it out to 75 cm for FM radio, to about 50 cm for 145 MHz, 17 cm for 433 MHz and 8 cm for 868 MHz.
+* Keep it away from the scope: [the scope's own display makes noise](DISPLAY_OFF.md) around 100 and 133 MHz. An extension cable for the stick, or two metres of antenna cable, are better than the stick right at the port.
+* **Never connect an antenna outside during a thunderstorm**, and never a transmitter to the stick. It takes far less than the scope's input does: a hand-held radio beside the antenna can destroy it.
+
+## The first station
+
+1. Press **Utility**, then **Apps**, then the page button under the menu until the top shows page 2, then the button next to **RTL-SDR** (F3). `Starting…` stands on the screen for a moment.
+2. The title says **RTL-SDR**. The pill at the top right says **GAIN** while the stick is started, then **SCAN**, and at the bottom stands `Looking for stations… 40 %`. The FM band takes about two seconds.
+3. It opens the band it had last time, the first time **FM Radio**, and goes to the strongest station. The pill says **LISTENING**.
+4. After about a second the station's name stands at the top right, and after some more its radio text under the frequency.
+5. To hear it: **page 2, F2 (Gen Sound)** with headphones or an amplifier at GEN OUT ([how to connect them](guides/sdr.md#without-a-pc-headphones-at-gen-out)), or, with a hub, **Play** on the [web page](SDR.md#hearing-it-the-web-page). A note says so as long as nobody listens.
+6. Turn the **trigger level** knob for the next station, **V0** for one step.
+7. **F5** on page 3 (**Close**), or the **Menu** key with no list open, closes it. The scope was stopped meanwhile and goes on as before.
+
+If the screen says `No RTL-SDR stick at the USB port: plug it in, it is found by itself`, look at [the messages](#messages).
+
+## The bands
+
+| Band | Range | Starts with |
+|---|---|---|
+| Free | 24 to 1766 MHz | NFM, 12.5 kHz |
+| CB Radio | 26.965 to 27.405 MHz | NFM; some use AM: set Mode |
+| Amateur | 28 to 1300 MHz, six parts (10, 6, 2 m, 70, 23 cm …) | the usual mode of each part |
+| PMR 446 | 446.0 to 446.2 MHz | NFM, 12.5 kHz steps |
+| 433 MHz | 433.05 to 434.79 MHz | NFM: sensors, remote controls, small radios |
+| 868 MHz | 863 to 870 MHz | NFM: sensors, alarm systems |
+| Air Band UHF | 225 to 400 MHz | AM, 25 kHz steps |
+| FM Radio | 87.5 to 108 MHz | WFM with RDS |
+| Air Band | 118 to 137 MHz | AM, 8.33 kHz steps |
+| Weather Sat | 137 to 138 MHz | NFM, 40 kHz |
+| Marine | 156 to 162.025 MHz | NFM, 25 kHz steps |
+
+The ranges are those of Europe. With **Free** you can go anywhere from 24 to 1766 MHz. Digital speech (DMR, TETRA), data and pictures are seen in the spectrum but not decoded.
+
+## The menu
+
+| Page | F1 | F2 | F3 | F4 | F5 |
+|---|---|---|---|---|---|
+| 1 | Band | Part (Amateur) | Mode | Bandwidth | Step |
+| 2 | Listen | Gen Sound | Auto | Squelch | Save Sound |
+| 3 | **Gain** | Span | De-emphasis (FM radio) | | Close |
+
+Pages 1 and 2 are [the receiver's](SDR.md#the-menu). There is no Pieces, Input and Range: the stick has no use for them.
+
+* **Gain** is the stick's amplifier. **Auto** starts at 40 dB, goes down as soon as the stick's converter is overdriven, and up when nearly nothing arrives. Choose a fixed value, `0.0 dB` to `49.6 dB`, when a strong station nearby makes others appear all over the band: less gain helps there.
+* **Span** goes up to 20 MHz. A spectrum wider than 750 kHz is put together from steps of 750 kHz, about 60 ms each: 20 MHz take 1.7 s. While you listen only the 750 kHz around the station are live; the rest is as it was when you tuned. With **Listen** off all of it is renewed again and again.
+* **Save Sound** writes to a USB stick, and that needs the port too: only with a hub.
+* The levels are dB under the largest signal the stick can take, less the gain. They are good for comparing, not for measuring: a stick is not calibrated.
+
+### If all stations are a bit beside their frequency
+
+The crystal of a cheap stick can be off by up to 100 ppm: 10 kHz at 100 MHz, 43 kHz at 433 MHz. Sticks with "TCXO" on the case are within 1 or 2.
+
+1. Tune to a strong FM station. Under **Correction, ppm** the web page says what is right: `This station is 2600 Hz too high: -26 would be right.` Type that number in. It is kept.
+2. Without the page: `dsomod rtl status` on the scope's console shows `offset`, how many Hz the station is too high. Divide it by the frequency in MHz (2600 Hz at 100 MHz: 26), take the other sign, and add what is set already: `dsomod rtl set ppm -26`.
+
+## Messages
+
+| Message | What it means |
+|---|---|
+| `No RTL-SDR stick at the USB port: plug it in, it is found by itself` | Nothing the scope knows is there. Is it the **front** port? Take the stick out, wait two seconds, put it in again. In a hub: does the hub have power? |
+| `The RTL-SDR stick has stuck: take it out and put it in again` | Its converter stands still, so there would be nothing but the same noise. Take it out for two seconds ([why](#how-it-works)) |
+| `This stick has a tuner that dsomod does not know (…)` | [See above](#which-sticks-work) |
+| `The RTL-SDR stick does not answer`, `The stick's tuner does not start`, `The RTL-SDR stick gives no samples` | Take it out and put it in again. If it stays so: not enough power, or a bad cable or hub |
+| `Another program uses the RTL-SDR stick` | `dsomod rtl test`, or a program of your own. End it; the receiver tries again every second |
+| `The RTL-SDR stick cannot be opened (…)` | The words in brackets are the system's reason |
+| `The stick's tuner does not reach this frequency` | At the ends of the range that depends on the stick, and on how warm it is |
+| `The RTL-SDR stick was pulled out` | Or it lost its power for a moment. It goes on by itself when it is back |
+| `No station found in this band` | Nothing was 10 dB over the noise (FM radio: 7 dB). On the air band and with radio amateurs that is normal: they are there only while they speak |
+| `gapless, 2 gaps` beside the sound | Two times the scope did not take the samples in time. A click each. After four gaps within a quarter of a minute the receiver goes the short way on FM radio: without RDS, and with a little less treble |
+
+## How it works
+
+* **The stick** mixes the wanted frequency down, samples it with 8 bits and sends pairs over USB. dsomod takes **960,000 pairs a second**, 1.9 MB/s. The stick could go down to 240,000, but its filter is poor there: a strong neighbour 200 kHz away leaves an FM station 7 dB instead of 21.
+* **The driver** ([`rtl.c`](../workspace/custom_fw/src/dsomod/rtl.c)) talks to it over Linux' usbfs: no kernel module and no library. Up to 0.8 s wait in the kernel, so the scope may do something else for a moment.
+* **A stick that has stuck** sends the same bytes after every start, whatever it is tuned to. It was made to happen on a PC by a USB reset; a scope that is restarted with the stick in may do the same, that was not tried. dsomod starts the stick twice when it opens it: real samples have noise, so two starts are never alike. If they are, the screen says so. Only taking it out helped, or the PC's own driver for television sticks, which the scope does not have.
+* **The first filter** ([`rdec.h`](../workspace/custom_fw/src/dsomod/rdec.h)) makes 320,000 pairs of it: ±100 kHz within 0.1 dB, from 220 kHz on 41 dB less. For the narrow modes a second one makes 80,000 or 40,000. From there on it is the [receiver's own](SDR.md#from-samples-to-sound).
+* **The scan** ([`rtlrx.c`](../workspace/custom_fw/src/dsomod/rtlrx.c)) looks at the band in steps of 750 kHz for 20 ms each. The FM band is 28 steps.
+* **Gaps** are found by the clock: the stick sends evenly, so when fewer pairs came than time went by, some are lost.
+* **At GEN OUT** nothing tells the generator's clock, since the scope itself records nothing. It is followed by the processor's clock, and to keep the two from drifting apart the generator starts again every one to four minutes, in a quiet moment of the sound. That is a break of some milliseconds.
+* **The scope** is stopped while the screen is open, and starts again when it closes, if it ran before.
+
+### `dsomod rtl test`
+
+On the scope's console (close the screen first): what the receiver's arithmetic takes of the processor, then for six rates from 240,000 to 2.4 million pairs a second how much of them came, with how much of the processor, then the time a scan takes. `dsomod rtl test 10` measures 10 seconds each. Send the output with a report: it holds nothing personal but the stick's USB name.
+
+Without a hub the console is gone as soon as the WiFi adapter is out. So start it with `wait`: it waits up to a quarter of an hour for a stick, measures for half a minute, and then the screen opens by itself.
+
+```sh
+nohup sh -c 'dsomod rtl test wait > /tmp/rtl-test.txt 2>&1; dsomod native rtl' > /dev/null 2>&1 &
+```
+
+Now change the adapter for the stick. Afterwards, with the adapter back in: `cat /tmp/rtl-test.txt`. It is gone when the scope is switched off.
+
+### Files and commands
+
+* `/etc/dsomod/rtl.conf`: the settings, separate from those of the SDR screen.
+* `dsomod rtl on | off | status`, `dsomod rtl do best|next|prev|scan`, `dsomod rtl set NAME VALUE` as [`dsomod sdr set`](SDR.md#files-and-commands), without `input`, `range` and `pieces`, and with `gain auto|0|28…` and `ppm -200…200`.
+* The web page's tab **SDR** has a button **Open RTL-SDR**; `POST /api/sdr` with `name=open&value=rtl` does the same ([WEB_API.md](WEB_API.md#sdr-apisdr)).
+* The two receivers are one program: opening one closes the other.
+
+## How it was tested
+
+* **On a PC with a real stick** (`0bda:2838`, R820T; [`tests/sdr/rtl_live.c`](../workspace/custom_fw/tests/sdr/rtl_live.c), the scope's own driver, filters and demodulator): the FM band was scanned in 1.7 s. All 76 stations of the list that were 8 dB over the noise came through when each was tuned to, with 14 to 29 dB, nearly all of them stereo stations whose pilot tone was found. One minute of one station: no gap, 22 of 22 RDS blocks right. A pause of 2.5 s of the reader was counted as one gap.
+* **In the emulator with the same stick passed through:** the screen, the scan, names and texts, all modes and bands, gain, spans, Listen off, the correction in ppm, the stick pulled out and put back, opening and closing three times, and the generator told to play the sound. The emulated USB port is slower than a real one and loses samples now and then; it says nothing about a real scope's processor.
+* **Without a stick** (`make test-sdr`): the filters, the drawn screens, and the generator's sound without a stream: 15 minutes with clocks 80 and 100 ppm apart, at most 19 ms left out or repeated when it starts again.
+* **Not tried yet:** a real scope, a hub with WiFi, other sticks, speech on the air band and from amateurs.
+
+## Licence
+
+`tuner_r82xx.c` and its headers in [`src/rtlsdr`](../workspace/custom_fw/src/rtlsdr/README.md) are unmodified files of [rtl-sdr](https://github.com/osmocom/rtl-sdr) (Copyright (C) Mauro Carvalho Chehab, Steve Markgraf and others, GPL-2.0-or-later), and `rtl.c` follows its `librtlsdr.c`. RTL-SDR is what people call these sticks; dsomod has nothing to do with Realtek, Rafael Micro, osmocom or RTL-SDR Blog.

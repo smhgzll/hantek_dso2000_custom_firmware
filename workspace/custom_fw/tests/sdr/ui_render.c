@@ -140,5 +140,29 @@ int main(int argc, char **argv)
     snprintf(v.m.it[0].value, 20, "FM Radio");
     air(&v, 98.1e6, 20e6, 150e3, (const double (*)[2])B, 100); v.phase = SP_VIEW;
     sui_draw(&s, &v, SD_ALL); ppm(dir, "9_full");
+
+    /* the RTL-SDR stick: other bands, its gain at the top; the spectrum alone; no stick */
+    static const char *const R1[5][2] = { { "Band", "FM Radio" }, { "", "" }, { "Mode", "WFM" }, { "Bandwidth", "200 kHz" }, { "Step", "100 kHz" } };
+    static const char *const R3[5][2] = { { "Gain", "Auto" }, { "Span", "5 MHz" }, { "De-emphasis", "50 \xc2\xb5s" }, { "", "" }, { "Close", "" } };
+    sb_use(1);
+    keys(&v.m, "1/3", R1); snprintf(v.m.title, sizeof v.m.title, "RTL-SDR");
+    s = (sdr_set_t){ .band = SB_FM, .mode = SDR_FM, .bw = 200e3, .step = 100e3, .span = 5e6, .deemph = 1, .listen = 1 };
+    v.rtl = 1; v.gain = 402; v.web = 1; v.gen = 1; v.gap = 1; v.share = 1;
+    air(&v, 103.6e6, 5e6, 150e3, F, 6);
+    v.phase = SP_READ; v.at = 90000; v.of = 160000; v.t0 = v.f - 2.5e6;
+    piece(&v, 320e3, 200e3, 0.5, 40000, -52, 25);
+    v.lock = 2; v.r.dev = 61e3; v.r.pilot = 6700;
+    snprintf(v.rds.name, sizeof v.rds.name, "RADYO 1"); v.rds.pty = 10;
+    say(&v, 0, "Auto: strongest station.  Level: next station.  V0: step.  T/DIV: span");
+    sui_draw(&s, &v, SD_ALL); ppm(dir, "10_rtl");
+    fb_t *w = mui_fb();                                  /* drawn alone, the spectrum has to look as it did in the whole picture */
+    static uint32_t all[800 * 480];
+    memcpy(all, w->back, sizeof all);
+    sui_draw(&s, &v, SD_VIEW);
+    if (memcmp(all, w->back, sizeof all)) { puts("FAILED: the spectrum drawn alone is not the same"); return 1; }
+    keys(&v.m, "3/3", R3); snprintf(v.m.title, sizeof v.m.title, "RTL-SDR");
+    v.rtl = -1; v.phase = SP_SETUP; v.have = v.lock = v.gen = 0; v.nst = 0; v.dbm = v.snr = NAN; rds_clear(&v.rds);
+    say(&v, 2, "No RTL-SDR stick at the USB port: plug it in, it is found by itself");
+    sui_draw(&s, &v, SD_ALL); ppm(dir, "11_rtl_none");
     return 0;
 }

@@ -47,7 +47,7 @@ static void topbar(const sdr_set_t *s, const sdr_view_t *v)
     fb_fill(&g_fb, 0, 39, MX, 1, K(TC_ACCENT));
     brand_mark_small(&g_fb, 12, (40 - BRAND_MARK_SMALL_PX) / 2);
     int x = 20 + BRAND_MARK_SMALL_PX;
-    x += text(DFACE_UI25, x, 28, "SDR", K(TC_TEXT)) + 12;
+    x += text(DFACE_UI25, x, 28, v->rtl ? "RTL-SDR" : "SDR", K(TC_TEXT)) + 12;
     text(DFACE_UI18, x, 27, SB_BAND[s->band].name, dim());
     x = MX - 12;
     static const char *const PH[] = { "INPUT", "SPECTRUM", "SCAN", "LISTENING", "LISTENING" };
@@ -55,7 +55,9 @@ static void topbar(const sdr_set_t *s, const sdr_view_t *v)
     if (v->web) x -= pill(x, 9, "WEB", K(TC_ACCENT), 1) + 6;
     if (v->gen > 0) x -= pill(x, 9, "GEN OUT", K(TC_ACCENT), 1) + 6;
     if (v->rec) { char b[24]; snprintf(b, sizeof b, "REC %.1f s", v->rec_s); x -= pill(x, 9, b, K(TC_STOP), 1) + 6; }
-    pill(x, 9, s->ch ? "CH2" : "CH1", K(s->ch ? TC_CH2 : TC_CH1), 1);
+    if (!v->rtl) pill(x, 9, s->ch ? "CH2" : "CH1", K(s->ch ? TC_CH2 : TC_CH1), 1);
+    else if (v->rtl < 0) pill(x, 9, "NO STICK", K(TC_STOP), 1);
+    else { char b[24]; snprintf(b, sizeof b, "GAIN %.0f dB", v->gain / 10.0); pill(x, 9, b, K(TC_CH1), 1); }
 }
 
 static void bar(int x, int y, int w, int h, double q, uint32_t c)
@@ -90,7 +92,7 @@ static void head(const sdr_set_t *s, const sdr_view_t *v)
     x = CX + 316;
     int w = CW - 316 - 14;
     if (isfinite(v->dbm)) {
-        snprintf(b, sizeof b, "%.0f dBm", v->dbm);
+        snprintf(b, sizeof b, v->rtl ? "%.0f dB" : "%.0f dBm", v->dbm);
         text(DFACE_UI18, x, HY + 24, b, K(TC_TEXT));
         snprintf(b, sizeof b, "%.0f dB over the noise", v->snr < 0 ? 0 : v->snr);
         text_r(DFACE_UI14, x + w, HY + 23, v->lock ? b : "noise", v->lock ? ink(TC_RUN) : dim());
@@ -156,6 +158,7 @@ static void trace(const float *v, int n, int x, int y, int h, float top, float b
 static void spectrum(const sdr_set_t *s, const sdr_view_t *v)
 {
     char b[40];
+    background(GY + GH, WY - GY - GH);
     uint32_t bg = K(TC_BG);
     fb_fill(&g_fb, CX, GY, SV_TR, GH, bg);
     for (int i = 1; i < 10; i++) fb_fill(&g_fb, CX + i * SV_TR / 10, GY, 1, GH, K(TC_GRID));
@@ -244,7 +247,7 @@ static void sound_card(const sdr_view_t *v)
         fb_fill(&g_fb, SX + 2 + i, a, 1, e - a + 1, c);
     }
     if (v->quiet) snprintf(b, sizeof b, "squelch");
-    else if (v->gap) snprintf(b, sizeof b, v->gaps ? "gapless, %u gaps" : "gapless", v->gaps);
+    else if (v->gap) snprintf(b, sizeof b, v->gaps == 1 ? "gapless, 1 gap" : v->gaps ? "gapless, %u gaps" : "gapless", v->gaps);
     else snprintf(b, sizeof b, "piece %u, %.2f s", v->piece, v->secs);
     text_r(DFACE_UI12, SX + SV_SND - 6, LY + 13, b, dim());
 }
@@ -305,6 +308,11 @@ void sui_draw(const sdr_set_t *s, const sdr_view_t *v, int what)
         menu(&v->m);
         fb_flush(&g_fb);
         return;
+    }
+    if (what & SD_VIEW) {
+        spectrum(s, v);
+        fb_flush_part(&g_fb, CX, GY, SV_TR, WY + SV_WFH - GY);
+        if (!(what & (SD_PIECE | SD_STATE))) return;
     }
     if (what & SD_PIECE) {                       /* the spectrum, the waterfall and the menu are as they were */
         head(s, v);

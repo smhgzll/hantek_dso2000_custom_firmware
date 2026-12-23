@@ -2162,7 +2162,7 @@ static void api_spec_trace(client_t *c)
  *                        plays the sound (the scope's screen shows WEB)
  * GET  /api/sdr/audio?n=N   piece N of the sound, a WAV file (the last eight are kept)
  * POST /api/sdr          name=NAME&value=VALUE as in "dsomod sdr set", "do",
- *                        or name=open&value=1|0 */
+ *                        or name=open&value=1|0, rtl: with an RTL-SDR stick */
 static void api_sdr_get(client_t *c, const char *query)
 {
     if (query && strstr(query, "listen=1")) {
@@ -2203,7 +2203,7 @@ static void api_sdr_post(client_t *c, char *body)           /* in a child */
     }
     if (!strcmp(name, "open")) {
         if (val[0] == '0') sdr_close();
-        else if (!scpi_available() || sdr_start()) { reply_text(c, 409, "Conflict", "SDR: phoenix's SCPI hook is not running\n"); return; }
+        else if (!scpi_available() || sdr_start(!strcmp(val, "rtl"))) { reply_text(c, 409, "Conflict", "SDR: phoenix's SCPI hook is not running\n"); return; }
         reply_text(c, 200, "OK", "ok\n");
         return;
     }

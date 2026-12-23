@@ -149,11 +149,11 @@ static int plan_lite(sdr_t *p)
     half_taps(p->h1, p->n1, p->fs, p->bw / 2, 1);
     /* 13 kHz of sound at 31 kSa/s and a little more: what folds back lands above it (and the 19 kHz pilot stays out). Less to
      * filter here and to send over the air than with room for both slopes */
-    double fa = 13000;
-    p->d2 = (int)(p->r1 / (2 * fa + 5000) * 1.0001) & ~1;
+    double fa = p->hifi ? 15000 : 13000;
+    p->d2 = (int)(p->r1 / (2 * fa + (p->hifi ? 8000 : 5000)) * 1.0001) & ~1;
     if (p->d2 < 2) return -1;
     p->rate = p->r1 / p->d2;
-    double tw = p->rate - 2 * fa < 5500 ? p->rate - 2 * fa : 5500;
+    double tw = p->hifi ? 4000 : p->rate - 2 * fa < 5500 ? p->rate - 2 * fa : 5500;
     p->n2 = (int)ceil(47 / (14.36 * tw / p->r1) / 8) * 8;
     if (p->n2 > SDR_MAXT2 - 8) p->n2 = SDR_MAXT2 - 8;
     half_taps(p->h2[0], p->n2, p->r1, fa + tw / 2, 0);
@@ -207,7 +207,7 @@ static int hist_q(const uint32_t *h, int n, double q)
  * its middle; a pair's phase less the last one's in place of a product of
  * both; the reports are worked out from some of the pairs. The pairs have to
  * stay under 16384 */
-static int fm_lite(const sdr_t *p, const int16_t *iq, int n, int32_t *tmp, int max, sdr_res_t *r)
+static int fm_lite(const sdr_t *p, const int16_t *iq, int n, int32_t *tmp, int max, sdr_res_t *r, sdr_mpx_t mpx, void *arg)
 {
     static uint32_t hist[256];
     sdr_cont_t *c = p->cont;
@@ -249,6 +249,7 @@ static int fm_lite(const sdr_t *p, const int16_t *iq, int n, int32_t *tmp, int m
         }
         if (cnt > 0) {
             if (p->mirror) for (k = 0; k < cnt; k++) o[k] = (int16_t)-o[k];
+            if (mpx) mpx(arg, o, cnt);
             sumx += s; nsx += (uint32_t)cnt;
             memmove(c->bz, c->bz + cnt, (size_t)(have - cnt) * 4);
             have -= cnt; nx += cnt;
@@ -388,7 +389,7 @@ int sdr_run(const sdr_t *p, const int16_t *iq, int n, int16_t *pcm, int32_t *tmp
     tables();
     double hz = p->r1 / TURN;
     if (p->lite) {
-        out = !c ? 0 : p->holes ? fm_holes(p, iq, n, tmp, max, r) : p->runs ? fm_runs(p, iq, tmp, max, r) : fm_lite(p, iq, n, tmp, max, r);
+        out = !c ? 0 : p->holes ? fm_holes(p, iq, n, tmp, max, r) : p->runs ? fm_runs(p, iq, tmp, max, r) : fm_lite(p, iq, n, tmp, max, r, mpx, arg);
         if (!out) return 0;
         r->n = out;
         goto sound;

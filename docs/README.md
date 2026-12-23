@@ -57,6 +57,7 @@ Step by step, for using the scope:
 | [BODE.md](BODE.md) | Wave Gen → Bode Plot: the sweep, how each point is measured, the emulator's test circuit |
 | [METER.md](METER.md) | Utility → Apps → LCR Meter, Impedance, Part Tester and Voltmeter: wiring, which resistor and frequency, transistors step by step, the calibration, accuracy, every message, how it works |
 | [SDR.md](SDR.md) | Utility → Apps → SDR, a radio receiver: the bands, the antenna, the first station step by step, keys, the web page with the sound, station names and radio texts (RDS), every message, how it works and what it cannot do |
+| [RTLSDR.md](RTLSDR.md) | Utility → Apps → RTL-SDR, the same receiver with an RTL-SDR stick at the front USB port, 24 to 1766 MHz: which sticks, the port and WiFi, the antenna, step by step, gain, correction, every message, how it works |
 | [DAB.md](DAB.md) | Utility → Apps → DAB, digital radio: the stations that are on the air, and their sound on the web page: step by step, the screen, every message, how it works |
 | [DISPLAY_OFF.md](DISPLAY_OFF.md) | The scope's display off and on, on every screen, from the web page, a key or a menu; what the display disturbs, measured |
 | [TV.md](TV.md) | Utility → Apps → TV, an analog PAL television (VHF E2 to E12): the two modes, step by step, keys, the web page with the sound, every message, recordings, how it works, and what was tried for a faster wire |

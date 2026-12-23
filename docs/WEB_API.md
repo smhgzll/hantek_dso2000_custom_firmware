@@ -281,11 +281,13 @@ The [radio receiver](SDR.md) and the page's SDR tab.
 * `GET /api/sdr/audio?n=N`: piece `N` as a WAV file (mono, 16 bits, 8 to 42 kHz). The last eight are kept; an older one answers with a newer one of the eight, a missing one with 404.
   When parts were left out, straight lines stand in their places, and a chunk of its own behind the sound says which samples are real. Programs that play WAV files skip it. Little endian: `dsmd` (4 bytes), the length of what follows (32 bits),
   version 1 (16 bits), the number of runs (16 bits), the de-emphasis' factor a of the file as a ÷ 32768 (32 bits, `y += a (x - y)`; 0: none), then for each run its first sample and how many (two of 16 bits). The page takes the de-emphasis out, fills the parts in, and puts it back.
-* `POST /api/sdr` with `name=NAME&value=VALUE`: what `dsomod sdr set` takes ([commands](SDR.md#files-and-commands)), `name=do` with `best`, `next`, `prev` or `scan`, or `name=open` with `1` or `0`.
+* `POST /api/sdr` with `name=NAME&value=VALUE`: what `dsomod sdr set` takes ([commands](SDR.md#files-and-commands)), `name=do` with `best`, `next`, `prev` or `scan`, or `name=open` with `1` or `0`, or `rtl` for [an RTL-SDR stick](RTLSDR.md) as the source.
+* With the stick `GET /api/sdr` has `rtl` (1: it runs, 0: not looked for yet, −1: no stick, `message` says why), `tuner`, `gain` (0: auto, 1 to 12: a fixed one), `gain_db` (the one that is set now) and `ppm`. Its levels are dB under a full converter less the gain, not dBm.
+  `set` takes `gain` (`auto` or dB) and `ppm` (−200 to 200) then, and refuses `input`, `range` and `pieces`. `offset` is how many Hz an FM station is above its frequency.
 
 ```sh
 curl -u admin:PASSWORD -H X-DSO:1 -d 'name=open&value=1' http://SCOPE/api/sdr
-curl -u admin:PASSWORD -H X-DSO:1 -d 'name=freq&value=102.6M' http://SCOPE/api/sdr
+curl -u admin:PASSWORD -H X-DSO:1 -d 'name=freq&value=98.1M' http://SCOPE/api/sdr
 curl -u admin:PASSWORD -o piece.wav 'http://SCOPE/api/sdr/audio?n=1'
 ```
 

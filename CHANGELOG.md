@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased: an analog TV, digital radio (DAB+), FM radio with short holes
+## Unreleased: an analog TV, digital radio (DAB+), FM radio with short holes, RTL-SDR sticks
 
 ### Added
 
+* **Utility → Apps → RTL-SDR**: the radio receiver with an RTL-SDR stick at the front USB port in place of a wire at CH1 ([docs/RTLSDR.md](docs/RTLSDR.md)). 24 to 1766 MHz, every sample is there, so FM radio has no holes and no pieces; new bands PMR 446, 433 MHz, 868 MHz, Air Band UHF and amateur bands up to 23 cm; **Gain** by itself or fixed; a correction for the stick's crystal.
+  Sticks with an RTL2832U and an R820T, R820T2 or R828D tuner. The driver needs no kernel module: it talks over usbfs. On the web page: **Open RTL-SDR** in the tab SDR. `dsomod rtl` on the console, and `dsomod rtl test` measures what the scope's USB port and processor make of a stick.
+  Tested with a real stick at a PC (76 of 76 FM stations came through) and passed through into the emulator, **not on a real scope yet**. In Apps, DAB and TV moved down one place, and Camera to page 3.
+* The sound at GEN OUT without a stream from the FPGA: the generator starts again now and then, in a quiet moment, before its clock and the processor's are too far apart (`gensnd.h`).
 * **FM radio in Gapless sounds much better** ([docs/SDR.md](docs/SDR.md#fm-radio-short-holes)). The scope now reads about 9,800 short runs a second in place of 1,000 long ones, and calculates the sound through the holes between them from the signal; the web page has nothing left to guess. On a record of a real band the five clearest stations have 15 to 32 dB in place of 4 to 8.
   With very loud high tones it reads twice as many runs, if the processor has the time. It needs the new kernel module `dsomod_ring.ko`, part of the network kernel's modules; without it the receiver works as before.
 * **FM radio finds the whole band, and changes stations in about a second** ([docs/SDR.md](docs/SDR.md#fm-radio-the-map-of-the-band)). One record is the map of the band now: it gives the list of stations and the rate for each of them, so nothing has to be measured again after a change. On a real DSO2D15 with a plain wire in a full band: 62 to 69 stations in the list in place of 22, the first sound of a new station 1.1 s after the change in place of 3 to 9.

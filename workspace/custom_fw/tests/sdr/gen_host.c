@@ -18,9 +18,10 @@ static int16_t *g_out; static size_t g_nout, g_cap;
 static int g_fail;
 #define CHECK(c, ...) do { if (!(c)) { g_fail++; printf("  FAILED: " __VA_ARGS__); puts(""); } } while (0)
 
+static double g_quiet;                   /* s from one pause in the talk to the next, 0: none (alone()) */
 static double rnd(void) { return rand() / (double)RAND_MAX; }
 /* the sound is noise, loud enough that no two places are alike; 0 stays free: it means nothing is played */
-static int16_t src(uint32_t i) { uint32_t h = i * 2654435761u; h ^= h >> 15; h *= 0x85ebca6bu; h ^= h >> 13; int v = (int)(h % 56000) - 28000; return (int16_t)(v >= 0 ? v + 400 : v - 400); }
+static int16_t src(uint32_t i) { uint32_t h = i * 2654435761u; h ^= h >> 15; h *= 0x85ebca6bu; h ^= h >> 13; int v = (int)(h % 56000) - 28000; if (g_quiet > 0 && fmod(i / 40000.0, g_quiet) < 0.12) v /= 200; return (int16_t)(v >= 0 ? v + 400 : v - 400); }
 
 static void play(double s)               /* s seconds of the generator's own time */
 {
@@ -42,7 +43,7 @@ static void feed(int n, double rate)
 static void begin(double rate, uint32_t pre)
 {
     int16_t x[GS_Q];
-    memset(&g, 0, sizeof g); memset(&in, 0, sizeof in); memset(g_table, 0, sizeof g_table);
+    memset(&g, 0, sizeof g); memset(&in, 0, sizeof in); g.wait = GS_WAIT; memset(g_table, 0, sizeof g_table);
     in.pcm = g_ring; in.seg_at = g_at; in.seg_rate = g_rt; in.pre = pre;
     g_nout = 0; g_pos = 0; g_hz = g.rate = rate;
     for (int i = 0; i < 4; i++) { uint32_t k = g.k; gs_fill(&g, &in, x); put(k, x); }
@@ -96,8 +97,58 @@ static void gapless(const char *name, double rate, double off, int known, double
     printf("%s: %.0f s, begins after %.2f s, %u samples one after the other\n", name, secs, at / rate, g.rd);
 }
 
+/* no stream, an RTL-SDR stick: nothing tells the generator's clock, and it starts again now and then as pgen.c does. What is left out or comes
+ * twice there, and how loud it was */
+static void alone(const char *name, double off, double pause, double secs)
+{
+    const double rate = 40000;
+    int16_t x[GS_Q];
+    g_quiet = pause;
+    begin(rate, (uint32_t)(1.1 * rate));
+    g.wait = GS_FREE;
+    double t = 0, got = 0.55, since = 0, longest = 0, jump = 0, loudest = 0;
+    int n = 0, bad = 0;
+    uint32_t first = 0;                              /* the sample at the table's first point */
+    while (t < secs) {
+        double d = 0.006 * (0.9 + 0.5 * rnd()) + (rnd() < 0.01 ? 0.015 * rnd() : 0);
+        t += d;
+        look(d, off, 0);
+        if (t >= got) { feed(22000, rate); got += 0.55; }
+        if (g.run && !first) first = 1;
+        if (!gs_quiet(&g, t - since, 60)) continue;
+        uint32_t was = g.rd, q = (uint32_t)(g.p / GS_Q);
+        double est = g.p, l = g.loud[q & 7] / (g.usual > 0 ? g.usual : 1);
+        /* all of the last seconds in order? */
+        size_t end = g_nout; long from = -1;
+        if (end > 100000) {
+            uint32_t s0 = was - 4 * GS_Q - 40000; size_t keep = g_nout; int16_t *o = g_out;
+            g_out += end - 60000; g_nout = 60000; from = find(s0, s0 + 30000); g_out = o; g_nout = keep;
+            if (from < 0) bad++;
+        }
+        gs_again(&g);
+        double j = fabs(g_pos - est);                /* so far is its place from the true one: that much is lost or repeated */
+        if (j > jump) jump = j;
+        if (l > loudest) loudest = l;
+        if (t - since > longest) longest = t - since;
+        since = t; n++;
+        if ((int32_t)(was - g.rd) > 3 * GS_Q || (int32_t)(was - g.rd) < 0) bad++;
+        memset(g_table, 0, sizeof g_table);
+        g_pos = 0; g_nout = 0;
+        for (int i = 0; i < 4; i++) { uint32_t k = g.k; gs_fill(&g, &in, x); put(k, x); }
+    }
+    g_quiet = 0;
+    CHECK(!bad && !g.under && !g.late && n >= (int)(secs / 245), "%s: %d starts, %d bad, dry %u, late %u", name, n, bad, g.under, g.late);
+    CHECK(pause <= 0 || loudest < 0.1, "%s: it starts again where it is loud (%.2f of the usual)", name, loudest);
+    printf("%s: %.0f s, %d starts, the longest after %.0f s, at most %.0f ms out, %.2f of the usual loudness\n", name, secs, n, longest, jump / rate * 1000, loudest);
+}
+
 int main(void)
 {
+    alone("No stream, talk, 100 ppm", 100e-6, 5.3, 900);
+    alone("No stream, talk, -100 ppm", -100e-6, 5.3, 900);
+    alone("No stream, never quiet, 80 ppm", 80e-6, 0, 900);
+    alone("No stream, never quiet, -80 ppm", -80e-6, 0, 900);
+
     gapless("Gapless 32 kHz, clocks 80 ppm apart", 32000, 80e-6, 1, 900, 0.02, 0.006);
     gapless("Gapless 39.06 kHz, 45 ms held up now and then", 39062.5, -60e-6, 1, 300, 0.045, 0.006);
     gapless("Gapless 29.3 kHz, the clock not known, 100 ppm", 29296.875, 100e-6, 0, 150, 0.02, 0.006);

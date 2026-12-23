@@ -63,6 +63,7 @@ static void usage(void)
         "  dsomod meter lcr|sweep|part|volt|off|status|set NAME VALUE|do save|again|zoom-in|zoom-out\n"
         "                            LCR meter, impedance graph, part tester (generator and one resistor), voltmeter\n"
         "  dsomod sdr on|off|status|set NAME VALUE|do best|next|prev|scan\n"
+        "  dsomod rtl ...  (the same with an RTL-SDR stick)|test [SECONDS]\n"
         "                            a receiver: FM with RDS, AM, SSB, CW; the sound on the web page\n"
         "  dsomod dab on|off|status|set NAME VALUE\n"
         "                            the digital radio stations (DAB, DAB+) that are on the air: their list, no sound\n"
@@ -212,7 +213,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "logger"))      return cmd_logger(argc, argv);
     if (!strcmp(c, "bode"))        return cmd_bode(argc, argv);
     if (!strcmp(c, "meter"))       return cmd_meter(argc, argv);
-    if (!strcmp(c, "sdr"))         return cmd_sdr(argc, argv);
+    if (!strcmp(c, "sdr") || !strcmp(c, "rtl")) return cmd_sdr(argc, argv);
     if (!strcmp(c, "tv"))          return cmd_tv(argc, argv);
     if (!strcmp(c, "dab"))         return cmd_dab(argc, argv);
     if (!strcmp(c, "cam"))         return cmd_cam(argc, argv);
