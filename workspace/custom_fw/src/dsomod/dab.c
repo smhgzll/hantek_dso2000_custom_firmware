@@ -354,10 +354,11 @@ static int resample(dab_t *d, const int16_t *iq, int n, double fs, double off, i
  * station is as alike everywhere in it, so what the rest of the symbol shows is taken off */
 static void guard(const int16_t *z, int n, dab_res_t *r)
 {
-    static int64_t c[GBINS][2], p[GBINS];
-    memset(c, 0, sizeof c); memset(p, 0, sizeof p);
-    int b = 0;
+    static int64_t h[2][GBINS][2], p[GBINS];                /* the record's first half and its second */
+    memset(h, 0, sizeof h); memset(p, 0, sizeof p);
+    int b = 0, mid = (n - DAB_T) / 2;
     for (int t = 0; t + DAB_T + GB <= n; t += GB) {
+        int64_t (*c)[2] = h[t >= mid];
         const int16_t *a = z + 2 * t, *e = a + 2 * DAB_T;
         int64_t i = 0, q = 0, w = 0;
         for (int j = 0; j < 2 * GB; j += 2) {
@@ -368,19 +369,29 @@ static void guard(const int16_t *z, int n, dab_res_t *r)
         c[b][0] += i; c[b][1] += q; p[b] += w;
         if (++b == GBINS) b = 0;
     }
-    int64_t i = 0, q = 0, w = 0, ai = 0, aq = 0, aw = 0;
-    double best = 0;
-    for (int k = 0; k < GBINS; k++) { ai += c[k][0]; aq += c[k][1]; aw += p[k]; }
-    for (int k = 0; k < DAB_G / GB; k++) { i += c[k][0]; q += c[k][1]; w += p[k]; }
+    int64_t i[2] = { 0, 0 }, q[2] = { 0, 0 }, w = 0, ai[2] = { 0, 0 }, aq[2] = { 0, 0 }, aw = 0;
+    double best = 0, both = 0;
+    for (int k = 0; k < GBINS; k++) { for (int s = 0; s < 2; s++) { ai[s] += h[s][k][0]; aq[s] += h[s][k][1]; } aw += p[k]; }
+    for (int k = 0; k < DAB_G / GB; k++) { for (int s = 0; s < 2; s++) { i[s] += h[s][k][0]; q[s] += h[s][k][1]; } w += p[k]; }
     for (int k = 0; k < GBINS; k++) {
-        double o = aw > w ? (double)w / (double)(aw - w) : 0, v = w > 0 ? 2 * hypot((double)i - o * (double)(ai - i), (double)q - o * (double)(aq - q)) / (double)w : 0;
+        /* a transmitter's symbols are alike at the same place, with the same turn, from the record's start to its end; the harmonic of
+         * an FM station is alike here and there for a millisecond or two: what both halves have in common tells them apart. (In a short
+         * record a frame's silence may fill one half, so a strong signal is not judged by that) */
+        double o = aw > w ? (double)w / (double)(aw - w) : 0, d[2][2];
+        for (int s = 0; s < 2; s++) { d[s][0] = (double)i[s] - o * (double)(ai[s] - i[s]); d[s][1] = (double)q[s] - o * (double)(aq[s] - q[s]); }
+        double m = d[0][0] * d[1][0] + d[0][1] * d[1][1], u = w > 0 && m > 0 ? 4 * sqrt(m) / (double)w : 0;
+        double v = w > 0 ? 2 * hypot(d[0][0] + d[1][0], d[0][1] + d[1][1]) / (double)w : 0;
         if (v > best) best = v;
+        if (u > both) both = u;
         int l = (k + DAB_G / GB) % GBINS;
-        i += c[l][0] - c[k][0]; q += c[l][1] - c[k][1]; w += p[l] - p[k];
+        for (int s = 0; s < 2; s++) { i[s] += h[s][l][0] - h[s][k][0]; q[s] += h[s][l][1] - h[s][k][1]; }
+        w += p[l] - p[k];
     }
     r->guard = best;
     if (best > 0.999) best = 0.999;
+    if (both > 0.999) both = 0.999;
     r->cn = best > 0.005 ? 10 * log10(best / (1 - best)) + 1.2 : -20;       /* (the filter is that much wider than the block) */
+    r->both = both > 0.005 ? 10 * log10(both / (1 - both)) + 1.2 : -20;
 }
 
 /* DAB_T pairs from at on, turned back by dph a pair, to the carriers: 16 bits, the largest between 2^13 and 2^15 */

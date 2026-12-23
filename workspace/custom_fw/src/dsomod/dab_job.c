@@ -3,7 +3,7 @@
  *
  *   dsomod dab on                  open the screen (the menu item)
  *   dsomod dab off                 close it
- *   dsomod dab set NAME VALUE      block 11C|next|prev, stay on|off, input ch1,
+ *   dsomod dab set NAME VALUE      block 7B|next|prev, stay on|off, input ch1,
  *                                  range auto, scan 1
  *   dsomod dab status              what it found, as JSON
  *   dsomod dab run                 the job, in the foreground
@@ -66,7 +66,7 @@
 #define NSUR      4                             /* records for the picture of the band */
 #define WEAK      2.0                           /* dB: under that no list is waited for */
 #define QUIET     3.0                           /* dB over the quietest place: blocks under it are looked at last */
-#define THERE     -6.0                          /* dB: under that a look shows nothing */
+#define THERE     -3.0                          /* dB: under that a look shows nothing */
 
 /* dab.conf */
 static struct { int block, stay, input, vdiv; } S, S_was;       /* vdiv: 0 auto, else MC_VD's step + 1 */
@@ -262,7 +262,7 @@ static void input_to(void)
 /* ============================================================ records */
 static struct { uint32_t seq; int block, div; double fs; int lng; int64_t win_us, at; dab_plan_t p; } R;      /* the one asked for; block -1: the survey */
 
-static void post(int block, const dab_plan_t *p, int64_t win_us)
+static void post(int block, const dab_plan_t *p, int64_t win_us, int len_us)     /* win_us, len_us: only that part of it; 0: all */
 {
     spec_dreq_t *q = &g_shm->dreq;
     uint32_t id = q->seq | 1;
@@ -272,7 +272,7 @@ static void post(int block, const dab_plan_t *p, int64_t win_us)
     q->roll = q->wide = q->run = q->unit = q->raw = q->period = 0;
     q->n = p ? p->n : SPEC_MAXPTS; q->m = p ? p->m : 1; q->d2 = p ? p->d2 : 1; q->step = p ? p->step : 0;
     q->lng = p != NULL; q->div = p && !p->own ? p->div : 0; q->fs = p ? p->fs : 0;
-    q->win_us = win_us; q->per_us = win_us ? FRAME_US : 0; q->len_us = win_us ? NEED_US + 2 * EDGE_US : 0;
+    q->win_us = win_us; q->per_us = win_us ? FRAME_US : 0; q->len_us = win_us ? len_us : 0;
     __sync_synchronize();
     q->seq = ++id ? id : (id = 2);
     memset(&R, 0, sizeof R);
@@ -379,6 +379,34 @@ static int choose_next(void)
 
 static void tick(void);
 
+/* a strong block beside this one, whose edge is heard here (measured: 6 to 7 dB under it, with its symbols' timing) */
+static int edge(int i)
+{
+    for (int j = i - 1; j <= i + 1; j += 2)
+        if (j >= 0 && j < DAB_BLOCKS && V.b[j].state >= DB_SIGNAL && V.b[j].level > V.b[i].level + 3) return 1;
+    return 0;
+}
+
+/* The list of a block that is heard well but whose record had none: it begins at another moment of the 96 ms. Records may follow
+ * each other at a multiple of 96 ms, and then all of them have the same gap (seen on a real scope: 17 in a row). So only those are
+ * read that show a part which was not looked at yet, half of what one can show, and that part only. 0: any will do */
+static int64_t hunt(dab_blk_t *k, double rec_us, int *len_us)
+{
+    int best = 0, at = 0, had = 0, w = (int)((rec_us - NEED_US) / 2000);
+    for (int i = 0; i < 96; i++) {
+        had |= k->none[i];
+        int n = 0;
+        while (n < 96 && !k->none[(i + n) % 96]) n++;
+        if (n > best) { best = n; at = i; }
+    }
+    if (!had || w < 2) return 0;
+    if (!best) { memset(k->none, 0, sizeof k->none); return 0; }
+    if (w > best) w = best;
+    if (w < 2) w = 2;                                               /* (a gap of one: with its neighbour) */
+    *len_us = w * 1000 + NEED_US + 100;
+    return at * 1000 + FRAME_US;
+}
+
 static void work(void)
 {
     static int asked, look, tries, nlook;
@@ -399,7 +427,7 @@ static void work(void)
     if (asked && g_shm->deep_at) R.at = now_us();        /* (it is being read) */
     if (asked && now_us() - R.at > 12000000) {      /* a command was lost, phoenix takes its time, or no list comes where it was expected */
         DBG("no record\n");
-        if (R.win_us && R.block >= 0) V.b[R.block].frame_us = 0;
+        if (R.block >= 0) { V.b[R.block].frame_us = 0; memset(V.b[R.block].none, 0, sizeof V.b[0].none); }
         asked = 0; g_depth = 0; g_tdiv = 0; R.at = now_us();
         setf(":RUNning ON");
     }
@@ -414,7 +442,7 @@ static void work(void)
             input_to();
             scope(40000, 2e-6);
             g_set_us = now_us() + 100000;
-            post(-1, NULL, 0);
+            post(-1, NULL, 0, 0);
             asked = 1;
             say(0, 0, "Setting the input\xe2\x80\xa6");
             return;
@@ -448,10 +476,10 @@ static void work(void)
             for (int i = 0; i < DAB_BLOCKS; i++) if (V.b[i].state == DB_NEW && (look < 0 || V.b[i].level > V.b[look].level)) look = i;
             if (S.stay) look = V.b[V.sel].state == DB_NEW ? V.sel : -1;
             if (look < 0 || (!S.stay && V.b[look].level < QUIET && choose_next() >= 0)) { V.phase = DP_READ; V.now = -1; g_dirty |= 1; return; }
-            nlook++;
+            if (!V.b[look].looks) nlook++;
             if (dab_plan(g_sur, SUR_N / 2 + 1, SUR_DF, dab_freq(look), NULL, LOOK, g_per, &p)) { V.b[look].state = DB_NONE; return; }
             scope(p.depth, p.tdiv);
-            post(look, &p, 0);
+            post(look, &p, 0, 0);
             V.now = look; asked = 1;
             g_dirty |= 1;
             if (S.stay) say(0, 0, "Looking for DAB: block %s", DAB_NAME[look]);
@@ -463,8 +491,11 @@ static void work(void)
         if (d->n > 100000) g_per = 0.7 * g_per + 0.3 * d->read_us * 1e-6 / d->n;
         dab_piece(&g_d, g_shm->liq[d - g_shm->deep], d->nlq, d->fs / (d->m * d->d2), R.p.off, R.p.mirror, &g_r, NULL);
         k->cn = k->seen[1] = (float)g_r.cn;
-        k->state = g_r.cn > WEAK ? DB_SIGNAL : g_r.cn > THERE ? DB_WEAK : DB_NONE;
-        DBG("%s: guard %.3f, %.1f dB, level %.1f dB; read %d in %d ms (wire %d, mixer %d)\n", DAB_NAME[look], g_r.guard, g_r.cn, k->level, d->n, d->read_us / 1000,
+        /* something faint counts when it is there in both halves of two records, and is not the edge of a strong block beside it */
+        if (g_r.cn > WEAK) k->state = DB_SIGNAL;
+        else if (g_r.cn > THERE && g_r.both > THERE && !edge(look)) { if (k->looks++) k->state = DB_WEAK; }
+        else k->state = DB_NONE;
+        DBG("%s: guard %.3f, %.1f dB (both halves %.1f), level %.1f dB; read %d in %d ms (wire %d, mixer %d)\n", DAB_NAME[look], g_r.guard, g_r.cn, g_r.both, k->level, d->n, d->read_us / 1000,
             d->wire_us / 1000, d->ddc_us / 1000);
         asked = 0;
         g_dirty |= 1;
@@ -475,17 +506,26 @@ static void work(void)
             if (b >= 0 && b != V.now) V.b[b].since = V.b[b].reads;
             V.now = b;
             for (int i = 0; b < 0 && i < DAB_BLOCKS; i++) if (V.b[i].state == DB_NEW) { V.phase = DP_LOOK; return; }
-            if (b < 0) { V.phase = DP_IDLE; idle_us = now_us(); g_dirty |= 1; return; }
+            if (b < 0) {
+                V.phase = DP_IDLE; idle_us = now_us(); g_dirty |= 1;
+                for (int i = 0; i < DAB_BLOCKS; i++)        /* what is shown: a block that has stations, the strongest */
+                    if (!g_user_us && V.b[i].lists && (b < 0 || V.b[i].cn > V.b[b].cn)) b = i;
+                if (b >= 0) select_block(b, 0);
+                return;
+            }
             if (!g_user_us || now_us() - g_user_us > 60000000) { g_user_us = 0; select_block(b, 0); }
             dab_blk_t *k = &V.b[b];
             dab_plan_t p;
             if (dab_plan(g_sur, SUR_N / 2 + 1, SUR_DF, dab_freq(b), k->seen, 0, g_per, &p)) { k->state = DB_WEAK; g_dirty |= 1; if (S.stay) { V.phase = DP_IDLE; idle_us = now_us(); } return; }
             if (k->frame_us && k->vain > 2) k->frame_us = 0;             /* (not where it was expected: all of a record again) */
-            int64_t win = k->frame_us;
+            int64_t win = k->frame_us ? k->frame_us - EDGE_US : 0;
+            int len = NEED_US + 2 * EDGE_US;
+            if (!win) win = hunt(k, p.n / p.fs * 1e6, &len);
             DBG("%s: %.4g MSa/s (by %d%s), %d points %g s/div, n %d, m %d d2 %d, %.1f dB expected%s\n", DAB_NAME[b], p.fs / 1e6, p.div, p.own ? ", its own" : "", p.depth,
-                p.tdiv, p.n, p.m, p.d2, p.cn, win ? ", only the list" : "");
+                p.tdiv, p.n, p.m, p.d2, p.cn, k->frame_us ? ", only the list" : win ? ", where it was not looked yet" : "");
             scope(p.depth, p.tdiv);
-            post(b, &p, win ? win - EDGE_US : 0);
+            post(b, &p, win, len);
+            if (!k->frame_us) R.win_us = 0;                             /* (it means: the list is expected there) */
             asked = 1;
             g_dirty |= 1;
             return;
@@ -505,9 +545,11 @@ static void work(void)
         if (g_r.guard > 0) { float c = (float)g_r.cn; k->seen[R.div] = k->seen[R.div] > -90 ? 0.6f * k->seen[R.div] + 0.4f * c : c; k->cn = k->seen[R.div]; }
         V.fs = d->fs;
         if (g_r.frames) { k->npt = g_r.npt; memcpy(k->pt, g_r.pt, sizeof k->pt); } else if (k->vain > 4) k->npt = 0;
+        int64_t t0us = d->armed_us + (int64_t)((d->depth - d->skip - d->n) / d->fs * 1e6);       /* the piece's start */
         if (g_r.good) {
+            memset(k->none, 0, sizeof k->none);
             /* where the silence before it began, in the scope's time */
-            int64_t f = d->armed_us + (int64_t)((d->depth - d->skip - d->n) / d->fs * 1e6 + (g_r.at - DAB_G - DAB_NULL) / (double)DAB_RATE * 1e6);
+            int64_t f = t0us + (int64_t)((g_r.at - DAB_G - DAB_NULL) / (double)DAB_RATE * 1e6);
             int moved = 0;
             if (k->frame_us) { int64_t q = (f - k->frame_us) % FRAME_US; moved = (int)(q > FRAME_US / 2 ? q - FRAME_US : q < -FRAME_US / 2 ? q + FRAME_US : q); }
             DBG("%s: the list's time moved by %d us\n", DAB_NAME[R.block], moved);
@@ -516,11 +558,20 @@ static void work(void)
             k->frame_us = f;
             if (!R.win_us || abs(moved) > 400) asked = 0;        /* from now on only that part; or it wandered off */
             k->state = complete(k) ? DB_DONE : DB_LIST;
-        } else k->vain++;
+        } else {
+            k->vain++;
+            if (!g_r.frames && !R.win_us && g_r.cn > WEAK) {        /* it does not begin in there: elsewhere the next time */
+                for (int64_t t = (t0us + 999) / 1000; (t + 1) * 1000 + NEED_US <= t0us + (int64_t)(d->n / d->fs * 1e6); t++) k->none[t % 96] = 1;
+                asked = 0;
+            }
+        }
         DBG("%s: %.1f dB, %d frames, sync %.2f, %d of %d right, %d services, %d named; read %d in %d ms, worked out in %.0f ms\n", DAB_NAME[R.block], g_r.cn, g_r.frames, g_r.sync,
             g_r.good, g_r.fibs, k->e->nsrv, dab_named(k->e, NULL), d->n, d->read_us / 1000, g_calc_ms);
         /* no list although it was there several times, or no signal any more: the others first */
-        if (!k->lists) k->state = k->reads >= 25 || k->frames >= 4 || k->cn <= WEAK ? k->cn > THERE ? DB_WEAK : DB_NONE : DB_SIGNAL;
+        double top = -99;                                          /* (at the rate where it was heard best) */
+        for (int i = 1; i <= DAB_DIVS; i++) if (k->seen[i] > top) top = k->seen[i];
+        if (!k->lists) k->state = k->reads >= 25 || k->frames >= 4 || (k->reads >= 3 && top <= WEAK) ? top > THERE && !edge(R.block) ? DB_WEAK : DB_NONE : DB_SIGNAL;
+        if (k->state <= DB_WEAK || top <= WEAK) asked = 0;
         if (k->vain > 2 && R.win_us) asked = 0;
         int b = choose_next();
         if (b != R.block || k->state == DB_DONE) asked = 0;
@@ -1011,6 +1062,6 @@ int cmd_dab(int argc, char **argv)
     }
     if (!strcmp(c, "run")) return guard();
     fprintf(stderr, "usage: dsomod dab on | off | status | run |\n"
-                    "       set block 11C|next|prev | stay on|off | input ch1|ch2 | range auto|\"20 mV\" | scan 1\n");
+                    "       set block 7B|next|prev | stay on|off | input ch1|ch2 | range auto|\"20 mV\" | scan 1\n");
     return 2;
 }

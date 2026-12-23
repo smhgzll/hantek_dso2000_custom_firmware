@@ -742,7 +742,8 @@ depth or Run gets through. That happened on the real scope with the table being 
 27 ms, in about one of seven changes of the radio receiver from its stream to long records: bit 5 stayed 0, also after the start was
 repeated, until the writing paused; then the same start was done after 65 ms. Which part of the
 frames stops it was not found out. dsomod leaves the picture out while the radio receiver has the
-screen, and starts it again when it is not done after half a second (`picture()` in `pdeep.c`).
+screen, and starts it again when it is not done after five seconds (`picture()` in `pdeep.c`). Not sooner: on a stopped scope
+8M points take a second and more, and while it is started again and again, what is read of the record is scrambled.
 
 **Frequency limits** (code: `0x75140`, called by `dds_set_freq` and `dds_set_wave_type`;
 2026-12-12). phoenix keeps the frequency inside a range for each wave type. The ranges are the

@@ -18,6 +18,8 @@ typedef struct {
     int lists, reads, vain;                 /* lists that came out right; records read; in a row without one */
     int frames, since;                      /* lists that were looked at; reads when its turn began */
     int still;                              /* lists in a row that brought nothing new */
+    int looks;                              /* that showed something faint */
+    uint8_t none[96];                       /* milliseconds of the 96 of a frame at which no list begins */
     int64_t frame_us, last_us;              /* when a list was sent, CLOCK_MONOTONIC as the records count it, 0 not known; when it was read last */
     double offset;                          /* Hz */
     dab_ens_t *e;                           /* once a list was read */

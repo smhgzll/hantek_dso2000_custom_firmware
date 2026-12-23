@@ -79,6 +79,7 @@ typedef struct {
     int n;                                  /* pairs at DAB_RATE */
     double guard;                           /* how alike the guard intervals and the symbols' ends are, 0..1: a block is there from about 0.1 on */
     double cn;                              /* dB over the noise, from it */
+    double both;                            /* the same out of what both halves of the record have in common: a harmonic of FM has little */
     int frames;                             /* starts of a frame that were looked at */
     int at;                                 /* the last one's reference symbol, pairs from the start; -1 none */
     double offset;                          /* the signal's frequency less the expected one, Hz */

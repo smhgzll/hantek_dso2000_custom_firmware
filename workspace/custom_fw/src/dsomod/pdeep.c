@@ -394,7 +394,8 @@ static void *build(void)
  * The generator's table (A9) going to the FPGA in between ends it so, and pgen.c sends a quarter of one every 27 ms.
  *
  * While the receiver has the screen nobody sees that picture, so it is left out: that is also 65 ms more for the records.
- * And whatever else ended one: after half a second it is started again */
+ * And whatever else ended one: after five seconds it is started again. Not sooner: on a stopped scope 8M points take a second and more,
+ * and one that is started again and again never ends; as long as it goes on, what is read of the record is not the record */
 HIDDEN int pgen_busy(void);                                            /* pgen.c */
 static int picture(int ch, void *a, void *b) __attribute__((used, noinline));
 static int picture(int ch, void *a, void *b)
@@ -405,9 +406,10 @@ static int picture(int ch, void *a, void *b)
     int out = (s && s->full == 2) || pgen_busy();
     pspec_drop();
     if (out && *st < 2) { *st = 2; return 1; }
-    if (*st == 1 && now_us() - since[ch & 3] > 500000) *st = 0;
     if (!*st) since[ch & 3] = now_us();
-    return ((int (*)(int, void *, void *))PICT)(ch, a, b);
+    int r = ((int (*)(int, void *, void *))PICT)(ch, a, b);
+    if (!r && *st == 1 && now_us() - since[ch & 3] > 5000000) *st = 0;
+    return r;
 }
 
 static uint32_t fnv1a(uint32_t at, uint32_t n)
