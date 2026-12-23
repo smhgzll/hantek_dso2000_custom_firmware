@@ -171,9 +171,15 @@ int sdr_split(int d, int *m, int *d2);
  * station's frequency (a side band); those at least min_db over the quiet
  * ones, the strongest of its neighbours (of several as strong the middle
  * one). Two bins apart is one station. Returns how many, low to high */
-typedef struct { double f, p, db; } sdr_st_t;      /* p: power in the units of p; db: over the quiet channels */
+typedef struct { double f, p, db, q; } sdr_st_t;   /* p: power in the units of p; db: over the quiet channels; q: sdr_band()'s, else 0 */
 int sdr_stations(const float *p, int nbins, double f0, double df, double lo, double hi, double base, double step, double bw,
                  double mid, double min_db, sdr_st_t *st, int max);
+
+/* The stations of a band that may be full (FM radio: one every 200 kHz), out of a spectrum with bins well under a channel and many
+ * looks in it. There may be no quiet channel, so what counts is not how far one stands out: a station is stronger than what is a
+ * step beside it, and there is a rate (250 MSa/s by 8 to 31) at which it is heard over all that folds onto it: q dB at the best
+ * one, at least min_q. Returns how many */
+int sdr_band(const float *p, int nbins, double df, double lo, double hi, double base, double step, double bw, double min_q, sdr_st_t *st, int max);
 
 /* fc's place after sampling at fs; *mirror: the band is turned round */
 double sdr_alias(double fc, double fs, int *mirror);

@@ -133,5 +133,12 @@ int main(int argc, char **argv)
     snprintf(v.m.it[0].value, 20, "Free");
     air(&v, 60.0125e6, 200e6, 400e3, (const double (*)[2])A, 64); v.phase = SP_SCAN;
     sui_draw(&s, &v, SD_ALL); ppm(dir, "8_free");
+
+    static double B[100][2];                             /* a full FM band in 20 MHz: marks that do not run into one another */
+    for (int k = 0; k < 100; k++) { B[k][0] = 88.1e6 + 200e3 * k; B[k][1] = -70 + 30 * rnd(); }
+    s = (sdr_set_t){ .band = SB_FM, .mode = SDR_FM, .bw = 200e3, .step = 100e3, .span = 20e6, .listen = 1 };
+    snprintf(v.m.it[0].value, 20, "FM Radio");
+    air(&v, 98.1e6, 20e6, 150e3, (const double (*)[2])B, 100); v.phase = SP_VIEW;
+    sui_draw(&s, &v, SD_ALL); ppm(dir, "9_full");
     return 0;
 }

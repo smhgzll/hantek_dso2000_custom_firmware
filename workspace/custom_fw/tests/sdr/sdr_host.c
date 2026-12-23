@@ -362,6 +362,62 @@ static void test_stations(void)
     check(n == 1 && fabs(st[0].f - 14.2001e6) < 300, "a voice in the upper side band: %d found, %.4f MHz", n, st[0].f / 1e6);
 }
 
+/* sdr_band(): a band with a station every 200 kHz, no quiet channel in it, of many strengths; bins of 31 kHz with the evenness of a
+ * hundred looks. And the rate that sdr_gapless() chooses out of the same bins, with their sums, is as good as it says: sdr_fold()
+ * without the sums weighs the bins at a channel's ends a little differently, up to 0.3 dB. (The other tests keep their random numbers) */
+static void test_band(void)
+{
+    enum { N = 4097 };
+    static float p[N];
+    const double df = 250e6 / 8192;
+    int wrong = 0, missed = 0, weak = 0, all = 0, most = 0;
+    double off = 0;
+    const uint32_t seed0 = g_seed;
+    for (int seed = 0; seed < 8; seed++) {
+        static double at[103], db[103];
+        int ns = 0;
+        for (int i = 0; i < N; i++) p[i] = 0.02f;
+        for (double f = 87.6e6; f < 107.95e6; f += 200e3) {
+            at[ns] = f; db[ns] = rnd() < 0.15 ? 0 : 5 + 20 * rnd(); ns++;
+            double w = 30e3 + 15e3 * rnd(), sum = 0;             /* how wide its sound makes it at the moment */
+            for (int go = 0; go < 2; go++) for (int i = (int)((f - 2e5) / df); i <= (int)((f + 2e5) / df); i++) {
+                double x = (i * df - f) / w, h = exp(-x * x / 2);
+                if (go) p[i] += (float)(pow(10, db[ns - 1] / 10) * h / sum); else sum += h;
+            }
+        }
+        for (int i = 0; i < N; i++) { double g = 0; for (int k = 0; k < 12; k++) g += rnd(); p[i] *= (float)(1 + 0.1 * (g - 6)); }
+        sdr_st_t st[110];
+        int n = sdr_band(p, N, df, 87.5e6, 108e6, 87.5e6, 100e3, 200e3, 4, st, 110);
+        all += n;
+        if (n > most) most = n;
+        for (int i = 0; i < n; i++) {
+            int k = (int)lrint((st[i].f - 87.6e6) / 200e3);
+            if (fabs(st[i].f - at[k < 0 ? 0 : k > 102 ? 102 : k]) > 1e3) wrong++;
+            sdr_rec_t r = { .fold = -99 };
+            double best = -99;
+            for (int q = 8; q < 32; q++) { double f = sdr_fold(p, N, df, st[i].f, 200e3, 250e6 / q); if (f > best) best = f; }
+            if (fabs(best - st[i].q) > off) off = fabs(best - st[i].q);
+            if (best < 3.6) weak++;
+            if (sdr_gapless(p, N, df, st[i].f, 200e3, SDR_FM, 1.6e6, 0, 0, 1, 0, &r) || fabs(r.fold - sdr_fold(p, N, df, st[i].f, 200e3, r.fs)) > 0.35) wrong++;
+        }
+        for (int k = 0; k < ns; k++) {                           /* one that is heard at some rate has to be there, but not next to one of 7 dB more */
+            double best = -99;
+            int there = 0;
+            for (int q = 8; q < 32; q++) { double f = sdr_fold(p, N, df, at[k], 200e3, 250e6 / q); if (f > best) best = f; }
+            for (int i = 0; i < n; i++) there |= fabs(st[i].f - at[k]) < 1e3;
+            if (db[k] > 8 && best > 5 && !there && (!k || db[k - 1] < db[k] + 7) && (k == ns - 1 || db[k + 1] < db[k] + 7)) missed++;
+        }
+    }
+    check(!wrong && !weak && !missed && all > 8 * 30 && off < 0.35, "a band full of stations: %d found in 8 bands (%d at most), %d wrong, %d too weak, %d missed, dB off by %.2f", all, most, wrong, weak, missed, off);
+    for (int i = 0; i < N; i++) p[i] = (float)(1 + 0.1 * (rnd() - 0.5));
+    sdr_st_t st[110];
+    int n = sdr_band(p, N, df, 87.5e6, 108e6, 87.5e6, 100e3, 200e3, 4, st, 110);
+    memset(p, 0, sizeof p);
+    int z = sdr_band(p, N, df, 87.5e6, 108e6, 87.5e6, 100e3, 200e3, 4, st, 110);
+    check(!n && !z, "noise alone, and nothing at all: %d and %d stations", n, z);
+    g_seed = seed0;
+}
+
 /* Gapless: a stream in pieces of all sizes is the same sound as all of it at
  * once, the joints cannot be heard, and a stronger signal (pairs 2x smaller
  * from the middle on) does not make it quieter */
@@ -702,7 +758,7 @@ static int test(void)
         if (fabs(d) > worst) worst = fabs(d);
     }
     check(worst < 20, "the streams' quicker one: wrong by %.1f of 65536 at most", worst);
-    test_rds(); test_choose(); test_stations(); test_modes(); test_gapless(); test_fm_stream(); test_wide(); test_runs(); test_holes();
+    test_rds(); test_choose(); test_stations(); test_band(); test_modes(); test_gapless(); test_fm_stream(); test_wide(); test_runs(); test_holes();
     printf(g_bad ? "%d FAILED\n" : "all passed\n", g_bad);
     return g_bad != 0;
 }

@@ -66,17 +66,17 @@ same, because at 10X only a tenth of the voltage arrives.
 5. Now [open the web page and press Play](#hearing-it-the-web-page).
 6. After one to three pieces the station's name stands at the top right, after some more its radio text under the frequency.
 
-Push **Auto** at any time to go to the strongest station again, and turn the **trigger level** knob to go to the next one.
+Push **Auto** at any time to go to the strongest station again, and turn the **trigger level** knob to go to the next one. On FM radio both leave out a station that did not come through in Gapless, for ten minutes; tuning to it by hand always works.
 
 ## Gapless, step by step
 
 1. [Open the receiver](#the-first-station-step-by-step) and choose the band with **F1**, for example **FM Radio** or **Medium Wave**.
 2. Press **Auto** for the strongest station, or tune with **V0**.
 3. Go to page 3 of the menu with the key under it and press **F1** (Pieces) until **Gapless** is marked. The list closes by itself after a few seconds.
-4. The scope looks at the spectrum once more and switches to roll mode by itself. After about two seconds **gapless** stands over the picture of the sound at the bottom right.
+4. The scope switches to roll mode by itself; on the other bands than FM radio it looks at the spectrum once more before that. After one to two seconds **gapless** stands over the picture of the sound at the bottom right.
 5. On the web page click **Play**. The sound starts 1.5 seconds late, on purpose: that time covers a piece that comes late over WiFi. From then on it goes on without a break.
    The page has the same setting: **Pieces → Gapless**.
-   On FM radio the receiver listens for a second or two first. If the sound is not clean at that rate, it tries up to three more and keeps the cleanest, which takes some seconds. If the station is heard at none of them, it goes on in pieces and [says so](#fm-radio-without-gaps).
+   On FM radio another station is there after about a second (at GEN OUT and on the web page one to one and a half later). If it is not heard at the rate that was [chosen for it](#fm-radio-the-map-of-the-band), the receiver tries one more. If it is heard at neither, it goes on in pieces and [says so](#fm-radio-without-gaps).
    After an update of dsomod load the page again (**F5**): the part that fills in what is missing is in the page.
 6. To go back, choose **Auto** or **Long** under Pieces. Tuning to another station or closing the receiver ends roll mode too; the scope's own time base comes back.
 
@@ -189,7 +189,7 @@ The settings are kept in `/etc/dsomod/sdr.conf`.
 5. Set the **Volume**. The sound of weak and strong stations is already about equally loud.
 6. **.wav** saves everything that this page has played since **Play** in one file, without the gaps.
 
-To tune, type a frequency into the large number and press Enter (`102.6`, `1008k`, `14.074M`; a number under 1000 alone means MHz), click a station under the spectrum, click into the spectrum, or turn the mouse wheel over it for the span. The
+To tune, type a frequency into the large number and press Enter (`98.1`, `1008k`, `14.074M`; a number under 1000 alone means MHz), click a station under the spectrum, click into the spectrum, or turn the mouse wheel over it for the span. The
 settings at the right are those of the scope's menu.
 
 | What you see | What it means |
@@ -352,7 +352,28 @@ At 25 MSa/s it reads **992 samples of every 2,560, about 9,800 times a second**.
 | the five clearest | 4 to 8 dB | 15, 23, 24, 25 and 32 dB |
 | one with very loud high tones | about 4 dB | 4 dB |
 
-**Loud high tones are its limit.** A cymbal or an s can turn the phase by more than a whole turn within a hole, and then nobody can tell which turn it was. The receiver counts how often that was not sure. Above a tenth it changes to runs **half as long, twice as often** (480 of 1,280 samples, 19,500 times a second), where a hole is 32 µs, looks whether that helped, and goes back if it did not, or when the music has become quiet. On made-up stations with loud high tones: 20 dB in place of 12, and 10 in place of 7. On a real DSO2D15 at one very loud station: 12 to 18 % not sure in place of 27. It only does so when a fifth of the processor is idle: with the sound at GEN OUT it is not, and on a real scope the sound then broke off every few seconds. Rough high tones are the smaller evil. If the sound breaks twice within half a minute all the same, it goes back at once and stays there.
+**Loud high tones are its limit.** A cymbal or an s can turn the phase by more than a whole turn within a hole, and then nobody can tell which turn it was. The receiver counts how often that was not sure. Above a tenth it changes to runs **half as long, twice as often** (480 of 1,280 samples, 19,500 times a second), where a hole is 32 µs, looks whether that helped, and goes back if it did not, or when the music has become quiet. On made-up stations with loud high tones: 20 dB in place of 12, and 10 in place of 7. On a real DSO2D15 at one very loud station: 12 to 18 % not sure in place of 27. It only does so when a quarter of the processor is idle: with the sound at GEN OUT it is not, and on a real scope the sound then broke off every few seconds. Rough high tones are the smaller evil. If the sound breaks twice within half a minute all the same, it goes back at once and stays there.
+
+### FM radio: the map of the band
+
+A city's FM band has a station on nearly every second channel. The receiver used to look for stations in a coarse spectrum and listed those that stood out from the quiet channels. In a full band there are hardly any quiet ones, so most stations were missing, and after each change it took a new spectrum twice before it chose a rate.
+
+Now **one record of 1.6 ms at 250 MSa/s** is the map for everything. It takes 0.8 s, when the receiver opens the FM band and whenever it looks for the stations again:
+
+1. The hook in phoenix hands the record over at an eighth of its rate, in overlapping parts around the band and around what folds onto it. 96 spectra are averaged, with a line every 30.5 kHz. How strong a channel is comes out the same to within 0.7 dB from record to record.
+2. **What a station is** (`sdr_band()` in [`sdr.c`](../workspace/custom_fw/src/dsomod/sdr.c)): a channel that is stronger than the ones beside it, 3 dB over the quietest four of the band, and 4 dB over everything that falls onto it at the best of the 24 rates that short holes can be read at. The last point is what counts in a full band: a strong station that others cover at every rate cannot be heard, a weaker one with a free rate can.
+3. **The rate** for a station comes out of the same map, in about 0.15 s. No new spectrum is taken, and the scope does not leave roll mode: only the divider and the mixer change.
+
+Measured on a real DSO2D15 with a plain wire (2026-12-23), a full band:
+
+| | Before | With the map |
+|---|---|---|
+| Stations in the list | 22 | 62 to 69 |
+| The new station's first sound is ready | 3 s after the change, up to 9 s when several rates were tried | 1.1 s (nine of ten within 1.4 s, the slowest 1.6 s) |
+
+**Not each of them is a pleasure to hear.** All 64 of the list were tuned to, one after the other, for 2.3 s each: 55 came through, 44 of them with a signal-to-noise of 6 dB or more, 25 with 8 or more. The nine others are weak or disturbed at the place of the wire already, also in a record that nothing folds onto. The receiver tries one other rate, says so, and leaves them out with **Auto** and the knob.
+
+The map is as old as the last look at the band. When the wire has moved, click **Look again** on the web page's tab SDR (in the box **Station**, next to **Strongest**); on the scope press **Close** on page 4 of the menu and open the receiver again. On the console it is `dsomod sdr do scan`.
 
 ### Which rate
 

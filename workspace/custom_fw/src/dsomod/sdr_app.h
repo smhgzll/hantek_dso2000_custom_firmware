@@ -41,7 +41,7 @@ typedef struct {
 #define SV_SND 309                        /* columns of the sound */
 #define SV_WFH 46                         /* rows of the waterfall; of the channel's, a piece */
 #define SV_CWH 48
-#define SV_ST 64
+#define SV_ST 110                        /* (one FM station every 200 kHz makes 102) */
 enum { SP_SETUP, SP_VIEW, SP_SCAN, SP_READ, SP_PLAN };
 typedef struct {
     double f;                             /* tuned to */

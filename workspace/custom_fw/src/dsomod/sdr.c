@@ -567,6 +567,29 @@ double sdr_alias(double fc, double fs, int *mirror)
     return m ? fs - f : f;
 }
 
+/* the power between two places (bins << 28), out of the running sum */
+static uint64_t between(const uint64_t *sum, int nbins, int64_t from, int64_t to)
+{
+    int64_t a = (from + (1 << 28) - 1) >> 28, b = (to >> 28) + 1;
+    if (a < 0) a = 0;
+    if (b > nbins) b = nbins;
+    return b > a ? sum[b] - sum[a] : 0;
+}
+
+/* a spectrum as whole numbers and their running sum: a place is one subtraction, however many bins it has. NULL: not to be had */
+static uint64_t *sum_of(const float *p, int nbins, float *unit)
+{
+    float big = 0;
+    for (int i = 0; i < nbins; i++) if (p[i] > big) big = p[i];
+    uint64_t *sum = big > 0 ? malloc((size_t)(nbins + 1) * sizeof *sum) : NULL;
+    if (!sum) return NULL;
+    *unit = 1.7592186e13f / big;                                     /* 2^44 */
+    sum[0] = 0;
+    for (int i = 0; i < nbins; i++) sum[i + 1] = sum[i] + (p[i] > 0 ? (uint64_t)(p[i] * *unit) : 0);
+    return sum;
+}
+static struct { const float *p; uint64_t *sum; } F;                  /* sdr_gapless() asks for hundreds of rates */
+
 double sdr_fold(const float *p, int nbins, double df, double fc, double bw, double fs)
 {
     double own = 0, all = 0, fa = sdr_alias(fc, fs, NULL), end = nbins * df;
@@ -575,6 +598,17 @@ double sdr_fold(const float *p, int nbins, double df, double fc, double bw, doub
     const double Q = 268435456;
     int64_t two = llrint(2 * fa / df * Q), next = llrint(fs / df * Q), half = llrint(bw / 2 / df * Q), last = llrint((end + bw) / df * Q);
     int64_t mine = llrint(fc / df * Q), near = half / 2;
+    if (F.sum && F.p == p && half > (2 << 28)) {             /* (bins well under a channel) */
+        uint64_t me = 0, sum = 0;
+        for (int64_t k = -llrint(fa / df * Q); k < last; k += next)
+            for (int side = 0; side < 2; side++) {
+                int64_t f = side ? k + two : k;
+                if (f < 0) continue;
+                uint64_t v = between(F.sum, nbins, f - half, f + half);
+                if (f - mine < near && mine - f < near) me = v; else sum += v;
+            }
+        return !me ? -99 : sum ? 10 * log10((double)me / (double)sum) : 99;
+    }
     float part[2] = { 0, 0 };                                /* what falls onto it, by whether the place has an even number of bins */
     int num[2] = { 0, 0 };                                   /* that number (there are two: the bins between its ends are n or n + 1) */
     for (int64_t k = -llrint(fa / df * Q); k < last; k += next)
@@ -847,7 +881,7 @@ double sdr_clean_holes(double fold, double share)
     return c - fm_ticks(f);
 }
 
-int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, double fswide, double fsrun, int holes, uint64_t skip, sdr_rec_t *r)
+static int gapless_pick(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, double fswide, double fsrun, int holes, uint64_t skip, sdr_rec_t *r)
 {
     if (mode != SDR_FM) holes = 0;
     if (holes) fswide = fsrun = 0;
@@ -869,7 +903,10 @@ int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int 
     }
     int lo = (int)ceil(250e6 / fsmax - 1e-9);
     if (lo < 20) lo = 20;
-    for (int q = lo; q <= 25000 && q <= 4 * lo; q += q / 128 > 1 ? q / 128 : 1) {       /* (slower still: more falls onto it) */
+    /* hundreds of rates: in a band full of stations all of them are hopeless, and one in 16 tells that */
+    double some = holes ? -99 : 99;
+    for (int q = lo; holes && q <= 25000 && q <= 4 * lo; q += q / 16) { double f = 250e6 / q < 4 * bw ? -99 : sdr_fold(p, nbins, df, fc, bw, 250e6 / q); if (f > some) some = f; }
+    for (int q = lo; some > 3 && q <= 25000 && q <= 4 * lo; q += q / 128 > 1 ? q / 128 : 1) {       /* (slower still: more falls onto it) */
         double fs = 250e6 / q, f;
         if (fs < 4 * bw) break;
         if ((f = sdr_fold(p, nbins, df, fc, bw, fs)) < -90) continue;
@@ -916,6 +953,17 @@ int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int 
     return best > -1e8 ? 0 : -1;
 }
 
+int sdr_gapless(const float *p, int nbins, double df, double fc, double bw, int mode, double fsmax, double fswide, double fsrun, int holes, uint64_t skip, sdr_rec_t *r)
+{
+    float unit;
+    F.p = p;
+    F.sum = bw > 4 * df ? sum_of(p, nbins, &unit) : NULL;
+    int rc = gapless_pick(p, nbins, df, fc, bw, mode, fsmax, fswide, fsrun, holes, skip, r);
+    free(F.sum);
+    F.sum = NULL;
+    return rc;
+}
+
 static int by_value(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
 
 int sdr_stations(const float *p, int nbins, double f0, double df, double lo, double hi, double base, double step, double bw,
@@ -946,8 +994,51 @@ int sdr_stations(const float *p, int nbins, double f0, double df, double lo, dou
         if (!top) continue;
         int e = k;
         while (e + 1 < n && e < k + near && c[e + 1] > 0.98f * c[k]) e++;
-        st[got++] = (sdr_st_t){ base + (k0 + (k + e) / 2) * step, c[k], db };
+        st[got++] = (sdr_st_t){ base + (k0 + (k + e) / 2) * step, c[k], db, 0 };
     }
     free(c);
+    return got;
+}
+
+int sdr_band(const float *p, int nbins, double df, double lo, double hi, double base, double step, double bw, double min_q, sdr_st_t *st, int max)
+{
+    const double Q = 268435456;
+    int k0 = (int)ceil((lo - base) / step - 1e-6), k1 = (int)floor((hi - base) / step + 1e-6), n = k1 - k0 + 1, got = 0;
+    if (n < 5 || n > 20000 || nbins < 16 || max < 1) return 0;
+    float unit = 1;
+    uint64_t *sum = sum_of(p, nbins, &unit), *c = malloc((size_t)n * sizeof *c);
+    if (!sum || !c) { free(sum); free(c); return 0; }
+    int64_t narrow = llrint(0.225 * bw / df * Q), half = llrint(bw / 2 / df * Q), end = (int64_t)nbins << 28;
+    uint64_t low[4] = { UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX };
+    for (int k = 0; k < n; k++) {
+        int64_t at = llrint((base + (k0 + k) * step) / df * Q);
+        c[k] = between(sum, nbins, at - narrow, at + narrow);
+        for (int i = 0; i < 4; i++) if (c[k] < low[i]) { for (int j = 3; j > i; j--) low[j] = low[j - 1]; low[i] = c[k]; break; }
+    }
+    uint64_t quiet = (low[0] / 4 + low[1] / 4 + low[2] / 4 + low[3] / 4) + 1;
+    for (int k = 0; k < n && got < max; k++) {
+        if (c[k] < 2 * quiet || (k && c[k] < c[k - 1]) || (k + 1 < n && c[k] <= c[k + 1])) continue;
+        double f = base + (k0 + k) * step;
+        int64_t at = llrint(f / df * Q);
+        uint64_t own = between(sum, nbins, at - half, at + half);
+        double best = 0;
+        for (int q = 8; q < 32; q++) {
+            double fs = 250e6 / q, fa = sdr_alias(f, fs, NULL);
+            if (fa < bw / 2 || fa > fs / 2 - bw / 2) continue;
+            int64_t two = llrint(2 * fa / df * Q), next = llrint(fs / df * Q);
+            uint64_t all = 0;
+            for (int64_t x = -llrint(fa / df * Q); x < end + half; x += next) {
+                all += between(sum, nbins, x - half, x + half);
+                all += between(sum, nbins, x + two - half, x + two + half);
+            }
+            all = all > own ? all - own : 1;                         /* (its own place is among them) */
+            double r = (double)own / (double)all;
+            if (r > best) best = r;
+        }
+        double d = best > 0 ? 10 * log10(best) : -99;
+        if (d < min_q) continue;
+        st[got++] = (sdr_st_t){ f, (double)own / unit, 10 * log10((double)c[k] / (double)quiet), d };
+    }
+    free(sum); free(c);
     return got;
 }

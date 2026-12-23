@@ -62,11 +62,11 @@ Bands to try: **Medium Wave** after dark with as much wire as you have, **Shortw
 
 1. Press **F1** (**Band**) until, for example, **FM Radio** or **Medium Wave** is marked, then **Auto** for the strongest station.
 2. Press the page button under the menu twice: the top shows page 3. Press **F1** (**Pieces**) until **Gapless** is marked, then leave the buttons alone: the list closes by itself.
-3. The spectrum is drawn once more, and after about two seconds `gapless` stands above the sound at the bottom right. On FM radio it can take up to ten seconds longer: the receiver listens first, tries up to four rates and keeps the cleanest. There the place at the bottom right has no picture of the sound but says how it goes, for example `48 % received, the web page fills in the rest` and `no gaps so far`.
+3. After one to two seconds `gapless` stands above the sound at the bottom right. On FM radio the place at the bottom right has no picture of the sound but says how it goes, for example `48 % received, the web page fills in the rest` and `no gaps so far`.
 4. On the web page click **Play**. (After an update of dsomod load the page again first, with **F5**.) The first sound comes after 1.5 seconds, then it goes on without a break. You can also choose **Pieces → Gapless** there.
 5. The upper spectrum stands still meanwhile; that is right. To go back, choose **Auto** in **Pieces**.
 
-If the line at the bottom says `In pieces: this station needs a tuned antenna for Gapless`, other FM stations cover this one, and the sound goes on in pieces. Move the wire, or try a stronger station: with a plain wire 22 stations of a full band worked and eight did not. For the others: [FM radio without gaps](#fm-radio-without-gaps).
+If the line at the bottom says `In pieces: this station needs a tuned antenna for Gapless`, other FM stations cover this one, and the sound goes on in pieces. Move the wire, click **Look again** on the web page (on the scope: close the receiver and open it again) and try another station: with a plain wire 55 of the 64 stations that the list had in a full band came through ([measured](../SDR.md#fm-radio-the-map-of-the-band)). For the others: [FM radio without gaps](#fm-radio-without-gaps).
 
 If it **ticks** or hisses, the station is too weak for the place of the wire: move the wire, or stand elsewhere. Look at **SNR**: from 10 dB on there are no ticks. If high tones and an "s" sound **rough** although it does not tick, that comes from the part of the sound that is not received ([why](../SDR.md#fm-radio-with-parts-left-out)); a stronger signal lets the receiver take more of it.
 

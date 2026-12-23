@@ -185,12 +185,14 @@ static void spectrum(const sdr_set_t *s, const sdr_view_t *v)
         }
     }
     fb_fill(&g_fb, CX + SV_TR / 2, GY, 1, GH, K(TC_ACCENT));
-    /* the stations that were found */
+    /* the stations that were found; marks that do not run into one another */
+    int mark = 5;
+    for (int i = 1; i < v->nst; i++) { double d = fabs(v->st[i].f - v->st[i - 1].f) / s->span * SV_TR; if (d >= 1 && d < 2 * mark + 2) mark = d < 6 ? 2 : (int)(d / 2) - 1; }
     for (int i = 0; i < v->nst; i++) {
         double q = (v->st[i].f - v->f) / s->span + 0.5;
         if (q < 0.005 || q > 0.995) continue;
         int x = CX + (int)(q * SV_TR), on = fabs(v->st[i].f - v->f) < s->step / 2;
-        for (int j = 0; j < 6; j++) fb_fill(&g_fb, x - 5 + j, GY + j, 11 - 2 * j, 1, K(on ? TC_ACCENT : TC_TEXT_DIM));
+        for (int j = 0, h = on ? 5 : mark; j <= h; j++) fb_fill(&g_fb, x - h + j, GY + j, 2 * h + 1 - 2 * j, 1, K(on ? TC_ACCENT : TC_TEXT_DIM));
     }
     for (float q = ceilf(v->bot / st) * st; q < v->top; q += st) {
         int y = ypos(q, v->top, v->bot, GY, GH);

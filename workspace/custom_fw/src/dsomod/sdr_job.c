@@ -529,10 +529,12 @@ static void forget(void)                 /* what was heard belongs to another st
     if (g_shm) g_shm->gs_flush = g_shm->gs_w;
 }
 
+static int64_t g_still_us;               /* the frequency is changing: wait until then */
 static void retune(void)
 {
     forget();
     g_retune = 1;
+    g_still_us = now_us() + (now_us() - g_moved_us < 700000 ? 300000 : 0);
     g_moved_us = now_us();
     g_dirty |= SD_ALL;
 }
@@ -595,6 +597,17 @@ static int seg_now(void)
     return -1;
 }
 
+/* stations that turned out not to be heard, although the spectrum promised it (two on one frequency): Next goes past them for ten
+ * minutes */
+static struct { double f; int64_t us; } g_deaf[16];
+static int g_ndeaf;
+static int gapless(void);
+static int unheard(double f)
+{
+    for (int i = 0; i < 16; i++) if (g_deaf[i].us && fabs(g_deaf[i].f - f) < 1e3 && now_us() - g_deaf[i].us < 600000000) return gapless();
+    return 0;
+}
+
 static uint64_t g_known;                 /* stations whose frequency has been looked at closely */
 static void to_station(int at)
 {
@@ -608,9 +621,14 @@ static void station(int dir)             /* 0: the strongest */
 {
     if (!V.nst) { g_best = !dir; V.phase = SP_SCAN; g_retune = 1; say(0, 2500, "Looking for stations\xe2\x80\xa6"); return; }
     int at = -1;
-    if (!dir) { for (int i = 0; i < V.nst; i++) if (at < 0 || V.st[i].p > V.st[at].p) at = i; }
-    else if (dir > 0) { for (int i = 0; i < V.nst && at < 0; i++) if (V.st[i].f > V.f + 0.3 * S.step) at = i; if (at < 0) at = 0; }
-    else { for (int i = V.nst - 1; i >= 0 && at < 0; i--) if (V.st[i].f < V.f - 0.3 * S.step) at = i; if (at < 0) at = V.nst - 1; }
+    if (!dir) {                          /* (of a full band those that can be heard over the rest: within 4 dB of the best) */
+        double top = -99;
+        for (int i = 0; i < V.nst; i++) if (!unheard(V.st[i].f) && V.st[i].q > top) top = V.st[i].q;
+        for (int i = 0; i < V.nst; i++) if (!unheard(V.st[i].f) && V.st[i].q >= top - 4 && (at < 0 || V.st[i].p > V.st[at].p)) at = i;
+        if (at < 0) at = 0;
+    }
+    else if (dir > 0) { for (int i = 0; i < V.nst && at < 0; i++) if (V.st[i].f > V.f + 0.3 * S.step && !unheard(V.st[i].f)) at = i; if (at < 0) at = 0; }
+    else { for (int i = V.nst - 1; i >= 0 && at < 0; i--) if (V.st[i].f < V.f - 0.3 * S.step && !unheard(V.st[i].f)) at = i; if (at < 0) at = V.nst - 1; }
     to_station(at);
 }
 
@@ -619,6 +637,23 @@ static float *g_sur;                     /* the survey: V^2 a bin, 0 .. 500 MHz,
 static int g_nsur;
 #define SUR_N 8192
 #define SUR_DF (1e9 / SUR_N)
+
+/* FM radio: the band in detail. The survey above looks for 66 us in all, with bins of 122 kHz: too rough where there is a station
+ * every 200 kHz, and it was wrong by 2 dB and more about what falls onto one. This is 1.6 ms at 250 MSa/s with bins of 31 kHz
+ * (0.9 dB, on records of a real band; more does not help), and the survey for all that is outside. Stations do not change their
+ * strength, so it stays right, and a change of the station needs no record: straight to the next stream (work()) */
+#define MAP_DF    (250e6 / 8192)
+#define MAP_N     16384                  /* bins, to 500 MHz: four for one of the survey's */
+#define MAP_STEP  1600                   /* the mixer's: 97.66 MHz */
+#define MAP_M     8
+#define MAP_SEG   1024                   /* pairs at 250 MHz / 8: the same bins, from MAP_AT on */
+#define MAP_AT    2688
+#define MAP_LO    87.2e6
+#define MAP_HI    108.3e6
+static float *g_map;
+static int64_t g_map_us;                 /* when it was made; 0: there is none */
+static int map_on(void) { return g_map_us && S.mode == SDR_FM && V.f > MAP_LO + 2e5 && V.f < MAP_HI - 2e5; }
+#define BAND map_on() ? g_map : g_sur, map_on() ? MAP_N + 1 : SUR_N / 2 + 1, map_on() ? MAP_DF : SUR_DF
 
 static double dbm(double v2) { return v2 > 0 ? 10 * log10(v2 / 50 / 1e-3) : -200; }
 /* the same to 0.02 dB for thousands of values: a logarithm takes this CPU 10 us */
@@ -781,6 +816,57 @@ static void view_take_in(const spec_deep_t *d)
     g_dirty |= SD_ALL;
 }
 
+/* the spectrum around the station out of the map (as good as it can be without a record) */
+static void view_from_map(void)
+{
+    double lo = V.f - S.span / 2, hi = V.f + S.span / 2;
+    static float o[SV_TR];
+    sfft_curve(g_map, MAP_N + 1, lo / MAP_DF, hi / MAP_DF, SV_TR, o);
+    for (int i = 0; i < SV_TR; i++) { double f = lo + (i + 0.5) * S.span / SV_TR; V.tr[i] = f < 0 ? NAN : (float)dbm(o[i]); }
+    fall_to(lo, hi);
+    V.t0 = lo; V.t1 = hi; V.rbw = 1.5 * MAP_DF;
+    scale(V.tr, SV_TR, &V.top, &V.bot, 40);
+    memmove(V.wf[1], V.wf[0], sizeof V.wf - sizeof V.wf[0]);
+    for (int i = 0; i < SV_TR; i++) V.wf[0][i] = isfinite(V.tr[i]) ? shade(V.tr[i], V.top, V.bot) : 0;
+    g_trace++;
+    g_dirty |= SD_ALL;
+}
+
+/* the record for the map: 1 done */
+static int map_take_in(const spec_deep_t *d)
+{
+    static int32_t z[2 * (MAP_SEG + DDC_SETTLE)];
+    const int16_t *x = g_shm->liq[d - g_shm->deep];
+    int64_t t = now_us();
+    int looks = 0;
+    if (plan_cplx(MAP_SEG, MAP_SEG)) return 0;
+    spd_info_t in;
+    spd_cfg_t c = { .fs = 250e6, .vpc = vpc(), .overlap = 50, .max_seg = 1, .dc = 0, .clip_lo = -128, .clip_hi = 127 };
+    for (int i = 0; i <= MAP_N; i++) g_map[i] = g_sur[(i + 2) / 4] / (float)(4 * (g_nsur ? g_nsur : 1));
+    const int from = (int)ceil(MAP_LO / MAP_DF), to = (int)floor(MAP_HI / MAP_DF);
+    for (int a = 0; a + MAP_SEG + DDC_SETTLE <= d->nlq; a += MAP_SEG / 2) {
+        for (int i = 0; i < 2 * (MAP_SEG + DDC_SETTLE); i++) z[i] = (int32_t)((uint32_t)(int32_t)x[2 * a + i] << d->lsh);
+        if (!spd_iq(&g_cplx, &c, z, MAP_SEG + DDC_SETTLE, MAP_M, 1, MAP_STEP, g_shm->mix, g_p, &in)) return 0;
+        for (int i = from; i <= to; i++) g_map[i] = looks ? g_map[i] + g_p[i - MAP_AT] : g_p[i - MAP_AT];
+        looks++;
+        if (!(looks & 15)) g_shm->alive_us = now_us();
+    }
+    if (looks < 8) return 0;
+    for (int i = from; i <= to; i++) g_map[i] /= (float)looks;
+    g_map_us = now_us();
+    int64_t t1 = g_map_us;
+    V.nst = sdr_band(g_map, MAP_N + 1, MAP_DF, band_lo(), band_hi(), SB_BAND[S.band].base, 100e3, 200e3, GAP_FM, V.st, SV_ST);       /* (whatever the knob's step is) */
+    g_res = 0; g_known = 0;                                  /* (no closer look: they are where they are) */
+    DBG("map: %d looks, read %d ms, spectrum in %d ms, %d stations in %d ms\n", looks, d->read_us / 1000, (int)((t1 - t) / 1000), V.nst, (int)((now_us() - t1) / 1000));
+    if (g_debug) for (int i = 0; i < V.nst; i++) DBG("map: %.1f %.1f dB, %.1f over the rest at its best\n", V.st[i].f / 1e6, V.st[i].db, V.st[i].q);
+    if (g_debug) { FILE *f = fopen("/tmp/dsomod-sdr.map", "w"); if (f) { fwrite(g_map, 4, MAP_N + 1, f); fclose(f); } }
+    if (g_best) {
+        g_best = 0;
+        if (V.nst) station(0); else say(2, 4000, "No station found in this band");
+    } else if (!V.nst) say(0, 2500, "No station found in this band");
+    return 1;
+}
+
 /* the whole band for the list of its stations (Free: what the spectrum shows) */
 static void scan_range(double *lo, double *hi)
 {
@@ -861,7 +947,7 @@ static int scan_take_in(const spec_deep_t *d)
     scan_range(&lo, &hi);
     double step = S.step;                /* a grid as fine as the spectrum can tell, at least */
     while (step < 0.4 * df) step *= 2;
-    V.nst = nb ? sdr_stations(g_p, nb, f0, df, lo, hi, SB_BAND[S.band].base, step, S.mode == SDR_FM ? 0.6 * S.bw : S.bw, side(), S.mode == SDR_FM ? 8 : 10, V.st, SV_ST) : 0;
+    V.nst = nb ? sdr_stations(g_p, nb, f0, df, lo, hi, SB_BAND[S.band].base, step, S.mode == SDR_FM ? 0.6 * S.bw : S.bw, side(), S.mode == SDR_FM ? 8 : 10, V.st, 64) : 0;      /* (g_known has a bit for each) */
     g_res = df;
     g_known = 0;
     DBG("%d stations, df %g\n", V.nst, df);
@@ -1206,13 +1292,14 @@ static int try_next(double clean)
     if (clean > g_cleanest) { g_cleanest = clean; g_best_div = div; }
     if (div < 64) g_skip |= 1ull << div;
     DBG("gapless FM: by %d snr %.1f, %.0f dB clean\n", div, V.r.snr, clean);
-    if (R.wide && div < 64 && n < 3 && !sdr_gapless(g_sur, SUR_N / 2 + 1, SUR_DF, V.f, S.bw, S.mode, g_gapfs, g_widefs, g_runsfs, S.mode == SDR_FM ? holes() : 0, g_skip, &r) &&
+    if (R.wide && div < 64 && n < (map_on() ? 1 : 3) && !sdr_gapless(BAND, V.f, S.bw, S.mode, g_gapfs, g_widefs, g_runsfs, S.mode == SDR_FM ? holes() : 0, g_skip, &r) &&
         r.wide && r.fold >= GAP_TRY && r.clean > g_cleanest + 2) ;
     else if (g_best_div == div) return 0;
     else if (g_best_div) g_div = g_best_div;
     else {
         g_unfit_db = fold_heard(V.r.snr);
         g_unheard = V.f;
+        g_deaf[g_ndeaf].f = V.f; g_deaf[g_ndeaf].us = now_us(); g_ndeaf = (g_ndeaf + 1) % 16;
         g_unfit_us = now_us() + 300000000 - GAP_AGAIN;
     }
     G.on = 0;
@@ -1225,7 +1312,7 @@ static void tries_reset(void) { g_dense = 0; memset(&D, 0, sizeof D); g_skip = 0
  * long, twice as often, have holes half as long: more of the turns are sure then. They cost the processor more, and a weak
  * station has too little in each of them, so they are taken only when they are needed and do help. 1: the stream starts afresh */
 #define DENSE_SNR 11.5
-#define DENSE_IDLE 200                   /* per mille of the processor that have to be idle: they take 120 to 150 */
+#define DENSE_IDLE 250                   /* per mille of the processor that have to be idle: they take 120 to 150 */
 
 /* how much of the processor nobody used since the last call, per mille; at least two seconds, -1: not known yet */
 static int idle_part(void)
@@ -1373,13 +1460,13 @@ static void stream_take(void)
     if (o < 0) return;
     V.read_ms = V.wire_ms = V.ddc_ms = 0; V.mhz = 0; V.smp = (int)(R.points ? n / R.points * (double)R.period : n * (double)R.m * R.d2);
     if (G.look && V.r.snr < GAP_SNR) {                   /* nothing of it is heard before it is known to be the station */
-        if (!--G.look) try_next(NOT_HEARD);
+        if (!--G.look || (map_on() && V.r.snr < GAP_SNR - 1)) try_next(NOT_HEARD);
         return;
     }
     if (G.look) {
         double c = (R.points ? sdr_clean_holes : sdr_clean)(fold_heard(V.r.snr), R.share);
         if (R.points && V.r.doubt > 0.1 && (g_dense || V.r.snr < DENSE_SNR)) c -= 60 * (V.r.doubt - 0.1);        /* (a third: nothing was sure) */
-        if (c < GAP_GOOD && try_next(c)) return;
+        if (c < GAP_GOOD && !map_on() && try_next(c)) return;       /* (the map chose the best rate: no silence for another) */
     }
     G.look = 0;
     sound_out(o);
@@ -1641,7 +1728,7 @@ static const struct { const char *name; int a; } NAMES[] = {
 #define NNAMES ((int)(sizeof NAMES / sizeof *NAMES))
 static const char *const DO[4] = { "best", "next", "prev", "scan" };
 
-/* "102.6M", "1008k", "102.6" (below 1000: MHz), "102600000"; 0: no number */
+/* "98.1M", "1008k", "98.1" (below 1000: MHz), "98100000"; 0: no number */
 static double freq_of(const char *s)
 {
     char *e;
@@ -1782,14 +1869,17 @@ static void hint(void)                   /* nothing else to say */
     else say(0, 0, "Waiting for the first piece of sound\xe2\x80\xa6");
 }
 
+/* FM radio in Gapless with the map there: no record is needed for another station */
+static int straight(void) { return S.listen && gapless() && map_on() && g_unheard != V.f; }
+
 /* what to do next; called again and again */
 static void work(void)
 {
     static int asked, tries, nview;
     static int64_t view_us;
     const spec_deep_t *d;
-    if (g_resetup) { g_resetup = 0; g_retune = 0; V.phase = SP_SETUP; asked = tries = 0; g_nsur = 0; V.over = 0; G.on = V.gap = 0; }
-    if (g_retune) { g_retune = 0; asked = nview = 0; G.on = V.gap = 0; if (V.phase != SP_SETUP && V.phase != SP_SCAN) V.phase = SP_VIEW; }
+    if (g_resetup) { g_resetup = 0; g_retune = 0; V.phase = SP_SETUP; asked = tries = 0; g_nsur = 0; g_map_us = 0; V.over = 0; G.on = V.gap = 0; }
+    if (g_retune) { g_retune = 0; asked = nview = 0; G.on = V.gap = 0; if (V.phase != SP_SETUP && V.phase != SP_SCAN) V.phase = straight() ? SP_PLAN : SP_VIEW; if (V.phase == SP_PLAN) { int64_t t = now_us(); view_from_map(); DBG("spectrum out of the map in %d ms\n", (int)((now_us() - t) / 1000)); } }
     if (G.roll && !G.on && V.phase != SP_PLAN) roll_to(0);     /* records need phoenix's normal mode */
     if (g_again) { g_again = 0; if (asked && !G.on) { DBG("other settings than asked for: sent again\n"); asked = 0; g_depth = 0; g_tdiv = 0; } }
     /* no answer for long: a command was lost, phoenix takes its time */
@@ -1823,10 +1913,24 @@ static void work(void)
             if (++g_nsur < 4) return;
             if (g_debug) { FILE *f = fopen("/tmp/dsomod-sdr.sur", "w"); if (f) { fwrite(g_sur, 4, SUR_N / 2 + 1, f); fclose(f); } }
         }
-        V.phase = !g_fine && (V.nst || S.band == SB_FREE) ? SP_VIEW : SP_SCAN;
+        V.phase = !g_fine && (V.nst || S.band == SB_FREE) && !(S.band == SB_FM && S.mode == SDR_FM) ? SP_VIEW : SP_SCAN;
         asked = 0;
         return;
     case SP_SCAN:
+        if (S.band == SB_FM && S.mode == SDR_FM && !g_fine) {        /* FM radio: the map */
+            if (!asked) {
+                scope(400000, 1e-4);
+                post(250e6, 399984, MAP_M, 1, MAP_STEP, 1, 1);
+                asked = 1;
+                return;
+            }
+            if (!(d = take()) || !map_take_in(d)) return;
+            asked = 0;
+            if (g_retune) { V.phase = SP_VIEW; return; }     /* (to the strongest one) */
+            V.phase = straight() ? SP_PLAN : SP_VIEW;
+            if (V.phase == SP_PLAN) view_from_map();
+            return;
+        }
         if (!asked) {
             double lo, hi;
             scan_range(&lo, &hi);
@@ -1859,19 +1963,21 @@ static void work(void)
         return;
     case SP_PLAN: {
         sdr_rec_t r;
-        int fits = gapless() && !sdr_gapless(g_sur, SUR_N / 2 + 1, SUR_DF, V.f, S.bw, S.mode, g_gapfs, g_widefs, g_runsfs, S.mode == SDR_FM ? holes() : 0, g_skip, &r);
+        if (straight() && now_us() < g_still_us) return;     /* (a knob that is being turned) */
+        int64_t plan_us = now_us();
+        int fits = gapless() && !sdr_gapless(BAND, V.f, S.bw, S.mode, g_gapfs, g_widefs, g_runsfs, S.mode == SDR_FM ? holes() : 0, g_skip, &r);
         if (gapless() && S.mode == SDR_FM) {                 /* a band full of stations does not fit into the rate: only one that stands out does */
             double db = fits ? r.fold : -99;
-            if (g_unheard && now_us() > g_unfit_us + GAP_AGAIN) { tries_reset(); fits = !sdr_gapless(g_sur, SUR_N / 2 + 1, SUR_DF, V.f, S.bw, S.mode, g_gapfs, g_widefs, g_runsfs, holes(), 0, &r); db = fits ? r.fold : -99; }
+            if (g_unheard && now_us() > g_unfit_us + GAP_AGAIN) { tries_reset(); fits = !sdr_gapless(BAND, V.f, S.bw, S.mode, g_gapfs, g_widefs, g_runsfs, holes(), 0, &r); db = fits ? r.fold : -99; }
             if (g_unheard == V.f) { fits = 0; db = g_unfit_db; }
             int div;
             FILE *t = fopen("/tmp/dsomod-sdr-div", "r");          /* (for trials: this divider) */
             if (t) { if (fscanf(t, "%d", &div) == 1 && !plan_div(div, &r)) { fits = 1; db = r.fold = 99; r.clean = 99; } fclose(t); }
             if (g_div && !plan_div(g_div, &r)) { fits = 1; r.fold = db = GAP_FM; r.clean = g_cleanest; }
             else fits = fits && (db >= GAP_TRY || file_exists("/tmp/dsomod-sdr-anyway"));      /* (the file: to see what the processor does) */
-            DBG("gapless FM: %.1f dB over the rest at best, %s\n", db, fits ? "go" : "not enough");
+            DBG("gapless FM: %.1f dB over the rest at best, %s (chosen in %d ms, %d ms after the change)\n", db, fits ? "go" : "not enough", (int)((now_us() - plan_us) / 1000), (int)((now_us() - g_moved_us) / 1000));
             sdr_rec_t all;                                   /* (what is said about it: without parts left out) */
-            if (!fits && r.run && !sdr_gapless(g_sur, SUR_N / 2 + 1, SUR_DF, V.f, S.bw, S.mode, g_gapfs, g_widefs, 0, holes(), g_skip, &all)) db = all.fold;
+            if (!fits && r.run && !sdr_gapless(BAND, V.f, S.bw, S.mode, g_gapfs, g_widefs, 0, holes(), g_skip, &all)) db = all.fold;
             g_unfit_db = db;
             if (fits) g_unfit_us = 0; else if (g_unheard != V.f) g_unfit_us = now_us();
         }
@@ -1979,11 +2085,12 @@ static int job(void)
     g_resetup = 1;
     g_p = malloc(16385 * sizeof *g_p);
     g_sur = malloc((SUR_N / 2 + 1) * sizeof *g_sur);
+    g_map = malloc((MAP_N + 1) * sizeof *g_map);
     g_pcm = malloc(PCM_MAX * sizeof *g_pcm);
     g_tmp = malloc(PCM_MAX * sizeof *g_tmp);
     G.iq = malloc(GAP_PAIRS * 2 * sizeof *G.iq);
     g_shm = shm_make();
-    if (!g_p || !g_sur || !g_pcm || !g_tmp || !G.iq || !g_shm || mui_open()) { fprintf(stderr, "sdr: no screen or no memory\n"); unlink(SPEC_SHM); return 1; }
+    if (!g_p || !g_sur || !g_map || !g_pcm || !g_tmp || !G.iq || !g_shm || mui_open()) { fprintf(stderr, "sdr: no screen or no memory\n"); unlink(SPEC_SHM); return 1; }
     g_shm->keys_on = 1; g_shm->full = 2; g_shm->on = 1;
     mui_status("Starting\xe2\x80\xa6");
     int rc = 0;
@@ -2140,7 +2247,7 @@ int cmd_sdr(int argc, char **argv)
     }
     if (!strcmp(c, "run")) return guard();
     fprintf(stderr, "usage: dsomod sdr on | off | status | do best|next|prev|scan | run |\n"
-                    "       set freq 102.6M | band fm|mw|sw|lw|air... | part 49m | mode wfm|nfm|am|usb|lsb|cw | bw 10k | step 9k | span 5M |\n"
+                    "       set freq 98.1M | band fm|mw|sw|lw|air... | part 49m | mode wfm|nfm|am|usb|lsb|cw | bw 10k | step 9k | span 5M |\n"
                     "           listen on|off | pieces auto|long|clean|smooth|gapless | squelch off|6 | input ch1|ch2 | range auto | deemph off|50|75 | save on|off |\n"
                     "           gen off|0.1|0.2|0.5|1|2   (the sound at GEN OUT, Vpp)\n");
     return 2;
