@@ -443,7 +443,7 @@ static double g_widefs = GAP_WIDE;       /* the same for a fast stream; 0: it ca
 static double g_runsfs = GAP_RUNS;       /* and with parts left out */
 static int g_holes;                      /* short holes (dsomod_ring.ko): 1 the module is there, -1 it is not or it did not work, 0 not looked yet */
 static int g_dense;                      /* twice as many of them, half as long (dense_pick()) */
-static struct { double doubt, was, secs; int64_t again; int vain; } D;   /* vain: how often in a row the denser runs were of no use */
+static struct { double doubt, was, secs; int64_t again; int vain, idle; } D;   /* vain: how often in a row the denser runs were of no use */
 static fmh_t g_fmh;
 
 static int holes(void)
@@ -1184,11 +1184,12 @@ static double fold_heard(double snr)
 }
 static void gap_seen(const char *why)
 {
-    int64_t t = now_us(), third = G.gap_us[2];
+    int64_t t = now_us(), third = G.gap_us[2], last = G.gap_us[0];
     G.gap_us[2] = G.gap_us[1]; G.gap_us[1] = G.gap_us[0]; G.gap_us[0] = t;
     V.gaps += g_cont.on != 0;                            /* (before the first sound there is nothing to break) */
     g_cont.on = 0;
     DBG("gapless: a gap, %u: %s (the FPGA's ring was %d per mille full)\n", V.gaps, why, (int)g_shm->sq_fill);
+    if (g_dense && R.points && last && t - last < 30000000) { gap_slower(); return; }      /* twice as many short holes are worth less than a sound without breaks */
     if (third && t - third < (R.wide ? 6000000 : 15000000)) gap_slower();     /* the fourth in a quarter of a minute. (A fast stream has no
                                                           * slower one that is as clean: with a gap now and then it still is far more than pieces) */
 }
@@ -1224,21 +1225,44 @@ static void tries_reset(void) { g_dense = 0; memset(&D, 0, sizeof D); g_skip = 0
  * long, twice as often, have holes half as long: more of the turns are sure then. They cost the processor more, and a weak
  * station has too little in each of them, so they are taken only when they are needed and do help. 1: the stream starts afresh */
 #define DENSE_SNR 11.5
+#define DENSE_IDLE 200                   /* per mille of the processor that have to be idle: they take 120 to 150 */
+
+/* how much of the processor nobody used since the last call, per mille; at least two seconds, -1: not known yet */
+static int idle_part(void)
+{
+    static int64_t at;
+    static unsigned long long was_all, was_idle;
+    static int part = -1;
+    int64_t t = now_us();
+    if (t - at < 2000000) return part;
+    unsigned long long v[8] = { 0 }, all = 0;
+    FILE *f = fopen("/proc/stat", "r");
+    int n = f ? fscanf(f, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7) : 0;
+    if (f) fclose(f);
+    if (n < 4) return part = -1;
+    for (int i = 0; i < 8; i++) all += v[i];
+    part = t - at < 6000000 && all > was_all ? (int)((v[3] - was_idle) * 1000 / (all - was_all)) : -1;
+    at = t; was_all = all; was_idle = v[3];
+    return part;
+}
+
 static int dense_pick(void)
 {
     int64_t t = now_us();
+    const int idle = idle_part();
     double by = V.secs / 3;
     if (!R.points) return 0;
     D.doubt = D.secs > 0 ? D.doubt + (V.r.doubt - D.doubt) * (by < 1 ? by : 1) : V.r.doubt;
     D.secs += V.secs;
+    D.idle = idle < 0 || D.secs < 3 ? idle : (3 * D.idle + idle) / 4;
     if (D.secs < 2.5 || t < D.again) return 0;
     int go = 0;
-    if (!g_dense) { if ((go = D.doubt > 0.1 && V.r.snr >= DENSE_SNR)) D.was = D.doubt; }
+    if (!g_dense) { if ((go = D.doubt > 0.1 && V.r.snr >= DENSE_SNR && D.idle >= DENSE_IDLE)) D.was = D.doubt; }
     else if (D.doubt > 0.8 * D.was) { go = 1; D.again = t + (60000000LL << D.vain); if (D.vain < 4) D.vain++; }      /* (each change is heard: a second of silence) */
     else if (D.secs > 60 && D.doubt < 0.05) { go = 1; D.again = t + 20000000; D.vain = 0; }
     if (!go) return 0;
     g_dense ^= 1;
-    DBG("gapless: %.1f %% of the turns not sure, now %s\n", 100 * D.doubt, g_dense ? "twice as many short holes" : "half as many short holes");
+    DBG("gapless: %.1f %% of the turns not sure, %d per mille idle, now %s\n", 100 * D.doubt, D.idle, g_dense ? "twice as many short holes" : "half as many short holes");
     D.secs = 0;
     g_div = (int)lrint(250e6 / R.fs);
     G.on = 0;
@@ -1393,7 +1417,7 @@ static void status_write(int now)
     jnum(f, "rate", V.have ? V.rate : NAN, "%.0f"); jnum(f, "secs", V.have ? V.secs : NAN, "%.3f");
     fprintf(f, ",\"samples\":%d,\"read_ms\":%d,\"wire_ms\":%d,\"ddc_ms\":%d,\"wire_mhz\":%d", V.smp, V.read_ms, V.wire_ms, V.ddc_ms, V.mhz);
     fprintf(f, ",\"gen\":%d,\"gen_state\":%d,\"gen_dry\":%u,\"gen_late\":%u", S.gen, V.gen, g_shm->gs_under, g_shm->gs_late);
-    fprintf(f, ",\"gapless\":%d,\"joined\":%d,\"gaps\":%u,\"reader_cpu\":%.1f,\"share\":%.2f", V.gap, V.joined, V.gaps, V.cpu / 10.0, V.gap ? V.share : 1.0);
+    fprintf(f, ",\"gapless\":%d,\"joined\":%d,\"gaps\":%u,\"reader_cpu\":%.1f,\"share\":%.2f,\"dense\":%d,\"idle\":%.1f", V.gap, V.joined, V.gaps, V.cpu / 10.0, V.gap ? V.share : 1.0, V.gap && g_dense, D.idle / 10.0);
     jnum(f, "dbm", V.dbm, "%.1f"); jnum(f, "snr", V.snr, "%.1f"); jnum(f, "offset", V.have && (S.mode == SDR_FM || S.mode == SDR_NFM) ? V.r.offset : NAN, "%.0f");
     jnum(f, "dev", V.have && V.r.dev > 0 ? V.r.dev : NAN, "%.0f"); jnum(f, "depth", V.have ? V.r.depth : NAN, "%.3f"); jnum(f, "fs", V.have ? V.fs : NAN, "%.0f");
     const rds_t *r = &V.rds;

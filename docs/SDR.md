@@ -352,7 +352,7 @@ At 25 MSa/s it reads **992 samples of every 2,560, about 9,800 times a second**.
 | the five clearest | 4 to 8 dB | 15, 23, 24, 25 and 32 dB |
 | one with very loud high tones | about 4 dB | 4 dB |
 
-**Loud high tones are its limit.** A cymbal or an s can turn the phase by more than a whole turn within a hole, and then nobody can tell which turn it was. The receiver counts how often that was not sure. Above a tenth it changes to runs **half as long, twice as often** (480 of 1,280 samples, 19,500 times a second), where a hole is 32 µs, looks whether that helped, and goes back if it did not, or when the music has become quiet. On made-up stations with loud high tones: 20 dB in place of 12, and 10 in place of 7. On a real DSO2D15 at one very loud station: 12 to 18 % not sure in place of 27.
+**Loud high tones are its limit.** A cymbal or an s can turn the phase by more than a whole turn within a hole, and then nobody can tell which turn it was. The receiver counts how often that was not sure. Above a tenth it changes to runs **half as long, twice as often** (480 of 1,280 samples, 19,500 times a second), where a hole is 32 µs, looks whether that helped, and goes back if it did not, or when the music has become quiet. On made-up stations with loud high tones: 20 dB in place of 12, and 10 in place of 7. On a real DSO2D15 at one very loud station: 12 to 18 % not sure in place of 27. It only does so when a fifth of the processor is idle: with the sound at GEN OUT it is not, and on a real scope the sound then broke off every few seconds. Rough high tones are the smaller evil. If the sound breaks twice within half a minute all the same, it goes back at once and stays there.
 
 ### Which rate
 
