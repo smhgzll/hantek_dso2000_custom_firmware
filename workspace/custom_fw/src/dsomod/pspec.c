@@ -274,6 +274,15 @@ HIDDEN int pspec_full(void)
     return live(s, now) && s->full;
 }
 
+/* for ppace.c: such a screen that never asked for a record of the FPGA's
+ * memory nor looks at phoenix's samples (the radio with a USB stick) */
+HIDDEN int pspec_still(void)
+{
+    int64_t now = now_us();
+    spec_shm_t *s = shm(now);
+    return live(s, now) && s->full == 2 && !s->dreq.seq;
+}
+
 /* for psmooth.c: the analyzer is taking samples, picture or not */
 HIDDEN int pspec_live(void)
 {

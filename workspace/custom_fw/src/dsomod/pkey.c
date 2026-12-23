@@ -160,10 +160,17 @@ HIDDEN int pkey_waiting(int fd)
 }
 
 static void lent_poll(void);
+int pspec_still(void) HIDDEN;           /* pspec.c */
 int select(int nfds, fd_set *rd, fd_set *wr, fd_set *ex, struct timeval *tv)
 {
     int fd = g_fd;
+    struct timeval slow = { 0, 50000 };
     if (rd && fd >= 0 && fd < nfds && FD_ISSET(fd, rd)) lent_poll();     /* phoenix's main loop */
+    if (rd && (fd < 0 || (fd < nfds && FD_ISSET(fd, rd)))) {   /* (no key was read yet: any loop of its) */
+        /* it goes round a hundred times a second; behind the radio with a USB stick, which wants the
+         * processor, twenty are enough (a key ends the wait at once as always) */
+        if (tv && !tv->tv_sec && tv->tv_usec > 0 && tv->tv_usec < slow.tv_usec && pspec_still()) tv = &slow;
+    }
     if (!g_n || fd < 0 || fd >= nfds || !rd || !FD_ISSET(fd, rd))
         return (int)syscall(SYS__newselect, nfds, rd, wr, ex, tv);
     struct timeval now = { 0, 0 };

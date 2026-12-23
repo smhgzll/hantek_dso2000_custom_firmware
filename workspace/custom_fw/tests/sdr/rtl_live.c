@@ -21,8 +21,8 @@ static double one(double f, sdr_res_t *r)        /* seconds until it was known *
     double t = now(), gain = 0;
     int have = 0, lost;
     cont.on = 0;
-    p.mode = SDR_FM; p.bw = 200e3; p.fs = RX_FS / 3; p.deemph = 50e-6; p.cont = &cont; p.lite = p.hifi = 1;
-    if (sdr_plan(&p) || rx_listen(f, 3)) return -1;
+    p.mode = SDR_FM; p.bw = 200e3; p.fs = RX_FS / RD_FM; p.clean = 1; p.deemph = 50e-6; p.cont = &cont; p.lite = p.hifi = 1;
+    if (sdr_plan(&p) || rx_listen(f, RD_FM)) return -1;
     while (have < 0.3 * p.fs) { int n = rx_pairs(iq + 2 * have, 320000 - have, &lost); if (n < 0) return -1; have += n; usleep(5000); }
     sdr_run(&p, iq, have, pcm, tmp, 80000, &gain, r, NULL, NULL);
     return now() - t;
@@ -66,9 +66,9 @@ int main(int c, char **v)
     if (c < 3) return 2;
     static rds_t rds; static float pic[643];
     double f = atof(v[2]), secs = c > 3 ? atof(v[3]) : 10, gain = 0;
-    p.mode = SDR_FM; p.bw = 200e3; p.fs = RX_FS / 3; p.deemph = 50e-6; p.cont = &cont; p.lite = p.hifi = 1;
+    p.mode = SDR_FM; p.bw = 200e3; p.fs = RX_FS / RD_FM; p.clean = 1; p.deemph = 50e-6; p.cont = &cont; p.lite = p.hifi = 1;
     t = now();
-    if (sdr_plan(&p) || rx_listen(f, 3)) return 1;
+    if (sdr_plan(&p) || rx_listen(f, RD_FM)) return 1;
     printf("tuned in %.0f ms\n", 1e3 * (now() - t));
     rds_clear(&rds); rds_start(&rds, p.r1);
     int have = 0, gaps = 0, pieces = 0; uint64_t all = 0;

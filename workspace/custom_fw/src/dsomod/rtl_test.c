@@ -52,7 +52,18 @@ static void rate(rtl_t *r, double fs, double secs)
     printf("%8.0f a second: %.2f MB/s, %.1f %% of them came, %u blocks bad, processor %.0f %% busy (%.0f %% by reading)\n", is, got / dt / 1e6, 100 * got / want, c1.bad - c0.bad,
            a1 > a0 ? 100 * (1 - (i1 - i0) / (a1 - a0)) : 0, 100 * (mine() - p0) / dt);
     fflush(stdout);
+    if (fs == RX_FS) {                                                   /* how commands do while samples come: rtl.c, enter() */
+        int n, k = rtl_poke(r, 60, &n);
+        rtl_count_t c;
+        rtl_counts(r, &c);
+        printf("  commands while samples come: %d of %d failed (%s)\n", k, n, k ? strerror(c.ctl_err) : "none");
+    }
     rtl_stop(r);
+    if (fs == RX_FS) {
+        int n, k = rtl_poke(r, 60, &n);
+        printf("  without samples: %d of %d failed\n", k, n);
+    }
+    fflush(stdout);
 }
 
 /* half a second of a made-up FM station through all that the receiver does */
@@ -60,7 +71,7 @@ static void work(void)
 {
     enum { N = 480000 };
     uint8_t *in = malloc(2 * N);
-    int16_t *iq = malloc((N / 3 + 16) * 4), *pcm = malloc(40000 * 2);
+    int16_t *iq = malloc((N / RD_FM + 16) * 4), *pcm = malloc(40000 * 2);
     int32_t *tmp = malloc(40000 * 4);
     static rdec_t d; static sdr_t p; static sdr_cont_t cont; static rds_t rds;
     if (!in || !iq || !pcm || !tmp) { puts("not enough memory"); goto out; }
@@ -69,11 +80,11 @@ static void work(void)
         int16_t s[1024];
         for (int i = 0; i < 1024; i++) s[i] = (int16_t)lrint(80 * sin(2 * M_PI * i / 1024));
         for (int i = 0; i < N; i++) { ph += 40 * s[(i * 3) & 1023] / 80.0; int k = (int)ph & 1023; in[2 * i] = (uint8_t)(128 + s[(k + 256) & 1023]); in[2 * i + 1] = (uint8_t)(128 + s[k]); }
-        rdec_open(&d);
+        rdec_open(&d, RD_FM);
         double t = mine();
         int n = rdec_run(&d, in, N, iq);
         double a = mine() - t, g = 0;
-        p.mode = SDR_FM; p.bw = 200e3; p.fs = RX_FS / RD_D; p.deemph = 50e-6; p.cont = &cont; p.lite = p.hifi = 1;
+        p.mode = SDR_FM; p.bw = 200e3; p.fs = RX_FS / RD_FM; p.clean = 1; p.deemph = 50e-6; p.cont = &cont; p.lite = p.hifi = 1;
         if (sdr_plan(&p)) goto out;
         rds_clear(&rds); rds_start(&rds, p.r1);
         sdr_res_t r;
@@ -84,7 +95,7 @@ static void work(void)
         cont.on = 0; p.hifi = 0; g = 0;
         double l = 0;
         if (!sdr_plan(&p)) { t = mine(); sdr_run(&p, iq, n, pcm, tmp, 40000, &g, &r, NULL, NULL); l = mine() - t; }
-        printf("the receiver's work, of the processor: 960,000 to 320,000 pairs %.1f %%, FM radio with RDS %.1f %%, the short way without %.1f %%\n", 200 * a, 200 * b, 200 * l);
+        printf("the receiver's work, of the processor: 960,000 to 240,000 pairs %.1f %%, FM radio with RDS %.1f %%, the short way without %.1f %%\n", 200 * a, 200 * b, 200 * l);
     }
 out:
     free(in); free(iq); free(pcm); free(tmp);
@@ -93,7 +104,7 @@ out:
 int cmd_rtl_test(int argc, char **argv)
 {
     const int wait = argc > 1 && !strcmp(argv[argc - 1], "wait");
-    double secs = argc > 1 + wait ? atof(argv[1]) : 4;
+    double secs = argc > 1 + wait ? atof(argv[1]) : 3;
     char name[96], err[96];
     if (!(secs >= 1 && secs <= 60)) { puts("1 to 60 seconds"); return 1; }
     if (sdr_busy()) { puts("Close SDR / RTL-SDR first"); return 1; }
@@ -107,7 +118,8 @@ int cmd_rtl_test(int argc, char **argv)
     rtl_t *r = rtl_open(err, sizeof err);
     if (!r) { puts(err); return 1; }
     printf("tuner %s, open in %.0f ms\n", rtl_tuner(r), 1e3 * (now() - t));
-    static const double FS[] = { 240e3, 960e3, 1.2e6, 1.6e6, 2.048e6, 2.4e6 };
+    fflush(stdout);
+    static const double FS[] = { RX_FS, 2.048e6 };
     for (unsigned i = 0; i < sizeof FS / sizeof *FS; i++) rate(r, FS[i], secs);
     rtl_close(r);
     if (rx_open(err, sizeof err)) { puts(err); return 1; }
@@ -115,6 +127,18 @@ int cmd_rtl_test(int argc, char **argv)
     int h = rx_sweep(87.5e6, 108e6), k;
     while ((k = rx_step()) > 0) {}
     printf("87.5 to 108 MHz in %.1f s (%d hops), gain %.1f dB%s\n", now() - t, h, rx_gain() / 10.0, k < 0 ? ", the stick stopped answering" : "");
+    double worst = 0, sum = 0;
+    int bad = 0, n = 0;
+    for (; k == 0 && n < 20; n++) {                                      /* from station to station */
+        t = now();
+        bad += rx_listen(n & 1 ? 95e6 : 98e6, RD_FM) != 0;
+        if (!rx_is()) break;
+        double d = now() - t;
+        sum += d; if (d > worst) worst = d;
+    }
+    unsigned c, a, f; int e;
+    rx_trouble(&c, &a, &f, &e);
+    printf("%d changes of the frequency: %.0f ms each, %.0f at most, %d failed; %u commands, %u of them again, %u failed%s%s\n", n, n ? 1e3 * sum / n : 0, 1e3 * worst, bad, c, a, f, e ? ", " : "", e ? strerror(e) : "");
     rx_close();
     return 0;
 }

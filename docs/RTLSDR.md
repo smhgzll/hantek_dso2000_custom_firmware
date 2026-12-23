@@ -12,7 +12,7 @@
 | Costs | nothing | a stick, about 10 to 40 € |
 
 > [!NOTE]
-> **Status: tried with a real stick at a PC and in the emulator, not on a real scope yet.** What a real scope's USB port and processor make of it is not known. `dsomod rtl test` [measures it](#dsomod-rtl-test).
+> **Status: runs on a real DSO2D15 since 2026-12-23, with one stick.** FM radio plays there at GEN OUT without a gap ([the figures](#how-it-was-tested)). The other bands and modes were only tried in the emulator.
 
 > [!IMPORTANT]
 > What you may listen to depends on the country you are in. Broadcasts and radio amateurs are for everybody. In many countries it is not allowed to listen to the radio of ships, planes, the police or companies, or to tell others what you heard.
@@ -35,7 +35,7 @@ The scope has one USB port at the front, and WiFi adapters use it too.
 4. The web page is not reachable meanwhile. Listen at [GEN OUT](SDR.md#sound-at-gen-out) (DSO2D models), or look at the spectrum, the station's name and its texts on the scope.
 5. Afterwards take the stick out and put the WiFi adapter back. It connects by itself, as after a start.
 
-**Not through a hub.** The scope's USB chip can receive in three places at a time, and one of them is kept for bulk transfers ([measured for the camera](CAMERA.md#room-for-the-packets)). Every hub takes one place for itself for good, hubs with seven ports are often two hubs in one case, and a WiFi adapter with the AR9271 chip needs two. So the adapter does not work behind a hub, with or without its own power supply: on a real DSO2D15 a 7-port hub with a power supply was tried, and the scope did not see the adapter. The stick may get no place there either.
+**With a hub, the stick and WiFi together:** that needs dsomod's kernel module [`dsomod_usbhub`](#a-hub-at-the-scopes-port), which no package installs yet. With it, a WiFi adapter (AR9271) and the stick ran side by side on a real DSO2D15, in a 7-port hub with its own power supply. Without it the adapter does not work behind such a hub.
 
 The stick may be plugged in before or after the screen is opened. When it is pulled out the screen says so and goes on by itself when it is back.
 
@@ -101,10 +101,10 @@ The crystal of a cheap stick can be off by up to 100 ppm: 10 kHz at 100 MHz, 43 
 
 | Message | What it means |
 |---|---|
-| `No RTL-SDR stick at the USB port: plug it in, it is found by itself` | Nothing the scope knows is there. Is it the **front** port? Take the stick out, wait two seconds, put it in again. Not in a hub ([why](#plug-it-in)) |
+| `No RTL-SDR stick at the USB port: plug it in, it is found by itself` | Nothing the scope knows is there. Is it the **front** port? Take the stick out, wait two seconds, put it in again |
 | `The RTL-SDR stick has stuck: take it out and put it in again` | Its converter stands still, so there would be nothing but the same noise. Take it out for two seconds ([why](#how-it-works)) |
 | `This stick has a tuner that dsomod does not know (…)` | [See above](#which-sticks-work) |
-| `The RTL-SDR stick does not answer`, `The stick's tuner does not start`, `The RTL-SDR stick gives no samples` | Take it out and put it in again. If it stays so: not enough power, or a bad cable. Not in a hub ([why](#plug-it-in)) |
+| `The RTL-SDR stick does not answer`, `The stick's tuner does not start`, `The RTL-SDR stick gives no samples` | Take it out and put it in again. If it stays so: not enough power, or a bad cable |
 | `Another program uses the RTL-SDR stick` | `dsomod rtl test`, or a program of your own. End it; the receiver tries again every second |
 | `The RTL-SDR stick cannot be opened (…)` | The words in brackets are the system's reason |
 | `The stick's tuner does not reach this frequency` | At the ends of the range that depends on the stick, and on how warm it is |
@@ -117,15 +117,30 @@ The crystal of a cheap stick can be off by up to 100 ppm: 10 kHz at 100 MHz, 43 
 * **The stick** mixes the wanted frequency down, samples it with 8 bits and sends pairs over USB. dsomod takes **960,000 pairs a second**, 1.9 MB/s. The stick could go down to 240,000, but its filter is poor there: a strong neighbour 200 kHz away leaves an FM station 7 dB instead of 21.
 * **The driver** ([`rtl.c`](../workspace/custom_fw/src/dsomod/rtl.c)) talks to it over Linux' usbfs: no kernel module and no library. Up to 0.8 s wait in the kernel, so the scope may do something else for a moment.
 * **A stick that has stuck** sends the same bytes after every start, whatever it is tuned to. It was made to happen on a PC by a USB reset; a scope that is restarted with the stick in may do the same, that was not tried. dsomod starts the stick twice when it opens it: real samples have noise, so two starts are never alike. If they are, the screen says so. Only taking it out helped, or the PC's own driver for television sticks, which the scope does not have.
-* **The first filter** ([`rdec.h`](../workspace/custom_fw/src/dsomod/rdec.h)) makes 320,000 pairs of it: ±100 kHz within 0.1 dB, from 220 kHz on 41 dB less. For the narrow modes a second one makes 80,000 or 40,000. From there on it is the [receiver's own](SDR.md#from-samples-to-sound).
+* **Commands and samples at the same time do not go together** on the scope's USB port: up to one command in three failed there ([the reason, most likely](#a-hub-at-the-scopes-port)). So the driver stops the samples for each change of the frequency or the gain, about 60 ms.
+* **The first filter** ([`rdec.h`](../workspace/custom_fw/src/dsomod/rdec.h)) works in two steps and makes 240,000 pairs of it for FM radio, 80,000 or 40,000 for the narrow modes. It takes 14 % of the scope's processor. For FM radio nothing else is filtered before the demodulator; from there on it is the [receiver's own](SDR.md#from-samples-to-sound).
+* **The scope's own program** waits longer between its rounds while this screen covers it, which leaves a tenth of the processor to the radio.
 * **The scan** ([`rtlrx.c`](../workspace/custom_fw/src/dsomod/rtlrx.c)) looks at the band in steps of 750 kHz for 20 ms each. The FM band is 28 steps.
 * **Gaps** are found by the clock: the stick sends evenly, so when fewer pairs came than time went by, some are lost.
 * **At GEN OUT** nothing tells the generator's clock, since the scope itself records nothing. It is followed by the processor's clock, and to keep the two from drifting apart the generator starts again every one to four minutes, in a quiet moment of the sound. That is a break of some milliseconds.
 * **The scope** is stopped while the screen is open, and starts again when it closes, if it ran before.
 
+### A hub at the scope's port
+
+The scope's USB chip can receive on three endpoints besides the one for commands. The kernel believes in five and gives a hub one of them for good, only to hear when something is plugged in; a 7-port hub is often two hubs in one case and takes two. A WiFi adapter then gets numbers that do not exist, and never hears an answer (`Target is unresponsive` in the kernel's log).
+
+The module [`dsomod_usbhub`](../workspace/custom_fw/kernel/hub/dsomod_usbhub.c) (built with [`build_hub.sh`](../workspace/custom_fw/kernel/build_hub.sh)) does four things:
+
+* It takes the endpoints that do not exist out of the kernel's choice.
+* It gives the hubs' endpoints back and asks their sockets itself, twice a second.
+* It shares the chip's buffer memory out again. The kernel lays out 5 KB. The chip seems to have 2 KB, so that some buffers lie on top of each other: that fits the failed commands above, and WiFi messages that came garbled while the stick sent. With the new layout none came garbled in the minutes that were watched.
+* It runs a check of the port that the kernel makes at every USB interrupt, thousands a second, only twice a second. That was 11 % of the processor.
+
+Nothing is written to the flash, and it is gone when the scope is switched off. The buffers can only be moved while no other device uses them: load it before the WiFi adapter's driver.
+
 ### `dsomod rtl test`
 
-On the scope's console (close the screen first): what the receiver's arithmetic takes of the processor, then for six rates from 240,000 to 2.4 million pairs a second how much of them came, with how much of the processor, then the time a scan takes. `dsomod rtl test 10` measures 10 seconds each. Send the output with a report: it holds nothing personal but the stick's USB name.
+On the scope's console (close the screen first): what the receiver's arithmetic takes of the processor, then for 960,000 and 2,048,000 pairs a second how much of them came, with how much of the processor (the scope's own program draws meanwhile, and that is counted too), how many commands failed with and without samples on the way, the time a scan takes, and twenty changes of the frequency. `dsomod rtl test 10` measures 10 seconds each. Send the output with a report: it holds nothing personal but the stick's USB name.
 
 The console is gone as soon as the WiFi adapter is out. So start it with `wait`: it waits up to a quarter of an hour for a stick, measures for half a minute, and then the screen opens by itself.
 
@@ -144,10 +159,11 @@ Now change the adapter for the stick. Afterwards, with the adapter back in: `cat
 
 ## How it was tested
 
+* **On a real DSO2D15** (2026-12-23, `0bda:2838` with an R820T, beside an AR9271 WiFi adapter in a powered hub): 99 % of 960,000 pairs a second came, and 4.2 MB/s went through at 2,048,000. FM radio at GEN OUT: 81 seconds of sound in 81 seconds and no gap, with 12 % of the processor left. After a change of the station the next sound was there after 1.0 to 1.4 s. Before the filter and the module above were written, the processor managed little more than half of the samples.
 * **On a PC with a real stick** (`0bda:2838`, R820T; [`tests/sdr/rtl_live.c`](../workspace/custom_fw/tests/sdr/rtl_live.c), the scope's own driver, filters and demodulator): the FM band was scanned in 1.7 s. All 76 stations of the list that were 8 dB over the noise came through when each was tuned to, with 14 to 29 dB, nearly all of them stereo stations whose pilot tone was found. One minute of one station: no gap, 22 of 22 RDS blocks right. A pause of 2.5 s of the reader was counted as one gap.
 * **In the emulator with the same stick passed through:** the screen, the scan, names and texts, all modes and bands, gain, spans, Listen off, the correction in ppm, the stick pulled out and put back, opening and closing three times, and the generator told to play the sound. The emulated USB port is slower than a real one and loses samples now and then; it says nothing about a real scope's processor.
 * **Without a stick** (`make test-sdr`): the filters, the drawn screens, and the generator's sound without a stream: 15 minutes with clocks 80 and 100 ppm apart, at most 19 ms left out or repeated when it starts again.
-* **Not tried yet:** a real scope, other sticks, speech on the air band and from amateurs.
+* **Not tried yet:** other sticks, speech on the air band and from amateurs.
 
 ## Licence
 

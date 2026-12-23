@@ -30,17 +30,19 @@ const float *rx_map(double *f0, int *n);  /* power a bin; NULL: none */
 int  rx_covers(double lo, double hi);     /* the map does */
 void rx_forget(void);
 
-/* one channel: lo is the frequency in the middle of the pairs, m = 3, 12 or
- * 24 the factor. rx_pairs(): what came since the last call, at most max pairs,
- * -1: the stick is gone; *lost: some of the signal is missing before them.
- * RX_FULL: the pairs' size for a sine that fills the converter */
+/* one channel: lo is the frequency in the middle of the pairs, m = 4 (an FM
+ * station, and nothing beside it), 12 or 24 the factor. rx_pairs(): what came since the last call, at most max pairs,
+ * -1: the stick is gone; *lost: some of the signal is missing before them
+ * (2: a few ms, for a change of the gain).
+ * rx_full(): the pairs' size for a sine that fills the converter */
 int  rx_listen(double lo, int m);
 int  rx_pairs(int16_t *iq, int max, int *lost);
-#define RX_FULL  12700.0
+double rx_full(void);
 int  rx_waiting(void);                    /* the stream runs (rx_listen()) */
 double rx_middle(void);
 /* the spectrum of what came last: n points from lo to hi, power a bin (of the
  * width that it returns; 0: nothing new), NAN outside of +-375 kHz. What the map
  * has there is renewed too; n = 0: only that */
 double rx_live(double lo, double hi, int n, float *out);
+void rx_trouble(unsigned *cmds, unsigned *again, unsigned *failed, int *err);      /* commands to the stick, those given again, those that failed, errno */
 int  rx_over(void);                       /* the converter is overdriven, and the gain cannot help it */

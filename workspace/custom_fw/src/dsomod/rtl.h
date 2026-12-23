@@ -29,13 +29,21 @@ int rtl_locked(const rtl_t *r);
 extern const int rtl_gains[RTL_GAINS];
 int rtl_gain(rtl_t *r, int tenths);
 
-/* the stream. rtl_start() drops what is old; ms: how long the reader may be
+/* Each of these stops the stream for a moment, and it goes on by itself: the
+ * samples of that time are missing (rtl.c, enter()).
+ *
+ * the stream. rtl_start() drops what is old; ms: how long the reader may be
  * away without a loss. rtl_read() does not wait: up to max bytes (I, Q, I, Q
  * .. , 127.5 is nothing), -1: the stick is gone. rtl_fd(): poll() it for POLLOUT */
 int rtl_start(rtl_t *r, int ms);
 void rtl_stop(rtl_t *r);
 int rtl_read(rtl_t *r, uint8_t *b, int max);
+/* from the next change of a setting on the reader is away for no more than ms (not more than at the start) */
+void rtl_hold(rtl_t *r, int ms);
+/* no samples until then: the processor is free */
+void rtl_quiet(rtl_t *r);
 int rtl_fd(const rtl_t *r);
 /* bytes that came since rtl_start() (the caller compares them with the clock), transfers with an error, and blocks waiting */
-typedef struct { uint64_t bytes; uint32_t bad; int waiting, room, block, last_err; } rtl_count_t;
-void rtl_counts(rtl_t *r, rtl_count_t *c);
+typedef struct { uint64_t bytes; uint32_t bad; int waiting, room, block, last_err; unsigned cmds, again, failed; int ctl_err; } rtl_count_t;
+void rtl_counts(rtl_t *r, rtl_count_t *c);      /* and the commands: all, those that had to be given again, those that failed for good, the last errno */
+int rtl_poke(rtl_t *r, int n, int *done);

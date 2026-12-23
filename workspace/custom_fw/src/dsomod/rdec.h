@@ -1,116 +1,89 @@
 /* rdec.h - an RTL-SDR stick's pairs made fewer (docs/RTLSDR.md): 960,000 a
- * second of 8 bits to 320,000 of 16, and for the narrow kinds of radio on to
- * 80,000 or 40,000. Integers only; tests/sdr/rtl_host.c runs it on a PC.
+ * second of 8 bits to 240,000 of 16 for FM radio, to 80,000 or 40,000 for the
+ * narrow kinds of radio. Integers only; tests/sdr/rdec_host.c runs it on a PC.
  *
- * The first step sees every byte, so I and Q go through the filter together:
- * I + 65536 Q in one word, a multiplication for both. The low half is right
- * as long as its sum stays within 16 bits; hence the groups of taps, each
- * with |c| summing up to 255 at most. */
+ * The first step sees every byte, so it is the cheapest that there is: every
+ * second pair, out of seven, with shifts and additions, I and Q in one word.
+ * What it lets through at the far end is 30 dB down or more where it would
+ * fold into the channel. The second step is one filter to the last rate. */
 #pragma once
+#include "fir16.h"
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
 
-#define RD_D 3
-#define RD_T 24                          /* taps, symmetric */
-#define RD_BLK 1536                      /* pairs at a time, a multiple of RD_D */
+#define RD_FM 4                          /* FM radio: the station, and nothing beside it */
+#define RD_T 160                         /* taps at most */
+#define RD_BLK 1024
+#define RD_GAIN 96.0                     /* units of the output for a step of the converter: a sine that fills it is 12240 */
 
 static inline double rd_bessel(double x) { double s = 1, t = 1; for (int k = 1; k < 30; k++) { t *= x / (2 * k); s += t * t; } return s; }
-/* a low-pass with its -6 dB at fc (of the rate), a Kaiser window; the sum is 1 */
-static inline void rd_lowpass(double *h, int n, double fc, double beta)
-{
-    double sum = 0;
-    for (int i = 0; i < n; i++) {
-        double t = i - (n - 1) / 2.0, u = 2 * t / (n - 1), a = 2 * M_PI * fc * t;
-        h[i] = (fabs(t) < 1e-9 ? 1 : sin(a) / a) * rd_bessel(beta * sqrt(1 - u * u > 0 ? 1 - u * u : 0));
-        sum += h[i];
-    }
-    for (int i = 0; i < n; i++) h[i] /= sum;
-}
 
 typedef struct {
-    int32_t c[RD_T / 2];                 /* from the outside in; the last one, then the one before it .. are in groups of their own */
-    double gain;                         /* what a pair of (1, 0) makes: units of the output for a step of the converter */
-    int left;                            /* words kept in b[] */
-    uint32_t b[RD_T + RD_BLK + RD_D];
+    int m, t;                            /* every m-th of the second step; its taps, the same from both ends */
+    uint32_t e1, e2, e3, o1, o2;         /* the first step: the even pairs before, the odd ones */
+    int odd; uint8_t last[2];            /* half of a two is here */
+    int left;
+    int16_t h[RD_T / 2] __attribute__((aligned(4)));
+    int32_t b[RD_T + RD_BLK];
 } rdec_t;
 
-static inline void rdec_open(rdec_t *d)
+/* m: RD_FM; 12: +-25 kHz stay; 24: +-14 kHz */
+static inline void rdec_open(rdec_t *d, int m)
 {
-    double h[RD_T];
+    double h[RD_T / 2], sum = 0;
     memset(d, 0, sizeof *d);
-    rd_lowpass(h, RD_T, 0.5 * (100e3 + 220e3) / 960e3, 4.6);
-    /* groups: the middle tap (both sides: 2 |c| <= 255), the next one, all the others */
-    double k = 127.0 / h[RD_T / 2 - 1], rest = 0;
-    for (int i = 0; i < RD_T / 2 - 2; i++) rest += 2 * fabs(h[i]);
-    if (rest * k > 250) k = 250 / rest;
-    double sum = 0;
-    for (int i = 0; i < RD_T / 2; i++) { d->c[i] = (int32_t)lrint(h[i] * k); sum += 2 * d->c[i]; }
-    d->gain = sum / 4;                   /* (>> 2 below) */
+    d->m = m / 2;
+    d->t = m == RD_FM ? 24 : m == 12 ? 60 : 148;
+    d->e1 = d->e2 = d->e3 = d->o1 = d->o2 = 0x00800080;
+    const double fc = m == RD_FM ? 116e3 / 480e3 : 1.0 / m, beta = m == RD_FM ? 3.6 : 5.6;      /* -6 dB there, of 480,000 */
+    for (int i = 0; i < d->t / 2; i++) {
+        double t = i - (d->t - 1) / 2.0, u = 2 * t / (d->t - 1);
+        h[i] = sin(2 * M_PI * fc * t) / t * rd_bessel(beta * sqrt(1 - u * u));
+        sum += 2 * h[i];
+    }
+    for (int i = 0; i < d->t / 2; i++) d->h[i] = (int16_t)lrint(h[i] / sum * 32768 * RD_GAIN / 128);
 }
 
-static inline void rd_put(int16_t *o, uint32_t a, uint32_t b, uint32_t c)
-{
-    int32_t i = (int16_t)a + (int16_t)b + (int16_t)c;
-    int32_t q = ((int32_t)(a - (uint32_t)(int32_t)(int16_t)a) >> 16) + ((int32_t)(b - (uint32_t)(int32_t)(int16_t)b) >> 16) + ((int32_t)(c - (uint32_t)(int32_t)(int16_t)c) >> 16);
-    o[0] = (int16_t)(i >> 2); o[1] = (int16_t)(q >> 2);
-}
-
-/* n pairs of bytes to pairs of 16 bits; returns how many (about n / RD_D) */
+/* n pairs of bytes to pairs of 16 bits; returns how many (about n / m) */
 static inline int rdec_run(rdec_t *d, const uint8_t *in, int n, int16_t *out)
 {
     int o = 0;
     while (n > 0) {
-        int m = n < RD_BLK ? n : RD_BLK, k = d->left;
-        uint32_t *w = d->b + k;
-        const uint8_t *e = in + 2 * m;
-        for (; in < e; in += 2) *w++ = (uint32_t)in[0] + ((uint32_t)in[1] << 16) - 0x00800080u;      /* (a borrow of I's is taken back in rd_put()) */
-        n -= m; k += m;
-        const uint32_t *x = d->b;
-        const int32_t *c = d->c;
-        for (; k >= RD_T; k -= RD_D, x += RD_D, o++) {
-#define RD(i) (uint32_t)c[i] * (x[i] + x[RD_T - 1 - i])
-            uint32_t a = RD(0) + RD(1) + RD(2) + RD(3) + RD(4) + RD(5) + RD(6) + RD(7) + RD(8) + RD(9);
-            rd_put(out + 2 * o, a, RD(10), RD(11));
-#undef RD
+        int32_t *w = d->b + d->left;
+        uint32_t e1 = d->e1, e2 = d->e2, e3 = d->e3, o1 = d->o1, o2 = d->o2;
+        /* a borrow from the lower half makes the upper one wrong by 1 of 4096 */
+#define RD_STEP(e0, o0) do { \
+            uint32_t a_ = e1 + e2; \
+            *w++ = (int32_t)((o2 << 4) + (a_ << 3) + a_ - (e0) - e3 - 0x10001000u); \
+            e3 = e2; e2 = e1; e1 = (e0); o2 = o1; o1 = (o0); } while (0)
+        if (d->odd) {
+            RD_STEP((uint32_t)d->last[0] | (uint32_t)d->last[1] << 16, (uint32_t)in[0] | (uint32_t)in[1] << 16);
+            in += 2; n--; d->odd = 0;
         }
-        memmove(d->b, x, (size_t)k * sizeof *x);
-        d->left = k;
-    }
-    return o;
-}
-
-/* pairs of 16 bits, every m-th: what lies within pass (of the rate) stays, from 1 / m - pass on nothing does */
-#define RF_T 128
-#define RF_BLK 1024
-typedef struct { int m, n, left; int16_t h[RF_T]; int16_t b[2 * (RF_T + RF_BLK)]; } rfir_t;
-static inline void rfir_open(rfir_t *f, int m, double pass)
-{
-    double h[RF_T], tw = 1.0 / m - 2 * pass;
-    memset(f, 0, sizeof *f);
-    f->m = m;
-    f->n = (int)(52 / (14.36 * tw)) + 1;
-    if (f->n > RF_T) f->n = RF_T;
-    f->n &= ~1;
-    rd_lowpass(h, f->n, 0.5 / m, 5.6);
-    for (int i = 0; i < f->n; i++) f->h[i] = (int16_t)lrint(h[i] * 32768);
-}
-static inline int rfir_run(rfir_t *f, const int16_t *in, int n, int16_t *out)
-{
-    int o = 0;
-    while (n > 0) {
-        int m = n < RF_BLK ? n : RF_BLK, k = f->left;
-        memcpy(f->b + 2 * k, in, (size_t)m * 4);
-        in += 2 * m; n -= m; k += m;
-        const int16_t *x = f->b;
-        for (; k >= f->n; k -= f->m, x += 2 * f->m, o++) {
-            int32_t a = 1 << 14, b = 1 << 14;
-            const int16_t *p = x;
-            for (int i = 0; i < f->n; i++, p += 2) { a += f->h[i] * p[0]; b += f->h[i] * p[1]; }
-            out[2 * o] = (int16_t)(a >> 15); out[2 * o + 1] = (int16_t)(b >> 15);
+        int k = n / 2 < RD_BLK - 1 ? n / 2 : RD_BLK - 1;
+        n -= 2 * k;
+        if (!((uintptr_t)in & 3)) for (; k; k--, in += 4) {
+            uint32_t p;
+            memcpy(&p, __builtin_assume_aligned(in, 4), 4);
+            uint32_t e0 = (p & 0xff) | (p & 0xff00) << 8, q = p >> 16;
+            q = (q & 0xff) | (q & 0xff00) << 8;
+            RD_STEP(e0, q);
+        } else for (; k; k--, in += 4) RD_STEP((uint32_t)in[0] | (uint32_t)in[1] << 16, (uint32_t)in[2] | (uint32_t)in[3] << 16);
+#undef RD_STEP
+        if (n == 1) { d->last[0] = in[0]; d->last[1] = in[1]; d->odd = 1; n = 0; }
+        d->e1 = e1; d->e2 = e2; d->e3 = e3; d->o1 = o1; d->o2 = o2;
+        int have = (int)(w - d->b);
+        const int32_t *x = d->b;
+        const int t = d->t, m = d->m;
+        for (; have >= t; have -= m, x += m, o++) {
+            int32_t i = 4096, q = 4096;
+            fir16_iq_even(x, d->h, t / 2, &i, &q);
+            out[2 * o] = (int16_t)(i >> 13); out[2 * o + 1] = (int16_t)(q >> 13);
         }
-        memmove(f->b, x, (size_t)k * 4);
-        f->left = k;
+        if (have < 0) have = 0;
+        memmove(d->b, x, (size_t)have * sizeof *x);
+        d->left = have;
     }
     return o;
 }

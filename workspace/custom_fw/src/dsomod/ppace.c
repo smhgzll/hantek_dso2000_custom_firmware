@@ -76,6 +76,7 @@ void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 unsigned pgpio_transfers(void) HIDDEN;           /* pgpio.c: FPGA transfers so far */
 int theme_pace(void) HIDDEN;                    /* ptheme.c: PACE= in theme.conf */
 int pspec_full(void) HIDDEN;                    /* pspec.c: the whole LCD is dsomod's */
+int pspec_still(void) HIDDEN;                   /* and it wants no records */
 int proll_on(void) HIDDEN;                      /* proll.c: the receiver's stream runs */
 
 #define P_ACQ        (0x98d150u + 0x2dc)        /* util_thread *: the acquisition thread */
@@ -184,9 +185,10 @@ static void before_capture(const void *t, int mode)
         if (gap < least) gap = least;
         int64_t most = 150000;                  /* never slower than about 7 a second by this */
         if (gap > most) gap = most;
-        int wide = proll_on() > 1;
-        if (proll_on()) gap = most = wide ? 2000000 : 300000;     /* the receiver streams in roll mode and covers the screen: nobody sees these, and
-                                                 * each of them holds up the reader of the FPGA's ring */
+        int wide = proll_on() > 1 || pspec_still();
+        if (wide || proll_on()) gap = most = wide ? 2000000 : 300000;     /* the receiver streams in roll mode and covers the screen: nobody sees these, and
+                                                 * each of them holds up the reader of the FPGA's ring. The radio with a USB
+                                                 * stick wants the processor */
         long look = wide ? 25000 : 5000;        /* (each look empties the processor's cache) */
         for (int64_t t1 = now; now - t1 < most; now = clock_us(CLOCK_MONOTONIC)) {
             int64_t left = start + gap - now;
@@ -209,7 +211,7 @@ static void before_frame(const void *task, int mode)
     while (mode != PC_STOCK && now - t0 < 100000) {
         int n = *(volatile int *)&g_frames;
         if (queued() || commands() || (t && asked_to_pause(t))) break;
-        struct timespec look = { 0, proll_on() > 1 ? 25000000 : 5000000 };  /* a frame ends the wait at once, the others are looked for */
+        struct timespec look = { 0, proll_on() > 1 || pspec_still() ? 25000000 : 5000000 };  /* a frame ends the wait at once, the others are looked for */
         syscall(SYS_futex, &g_frames, FUTEX_WAIT | FUTEX_PRIVATE_FLAG, n, &look, 0, 0);
         now = clock_us(CLOCK_MONOTONIC);
     }
@@ -245,10 +247,12 @@ static int wait_ready(void)
     }
     long us = (long)((now - since) / 8);
     us = us < 500 ? 500 : us > 2000 ? 2000 : us;
+    int still = pspec_still();
+    if (still) us = 20000;                      /* (nobody waits for this record) */
     nap_us(us);
     last = clock_us(CLOCK_MONOTONIC);
     static int slow;
-    if (last - now > us + 6000) { if (++slow > 20) coarse = 1; } else slow = 0;
+    if (last - now > us + 6000 && !still) { if (++slow > 20) coarse = 1; } else slow = 0;
     v = 0;
     read16(0x0d, &v);
     if (v & 2) last = 0;
@@ -309,6 +313,11 @@ int usleep(useconds_t us)
     if (g_on && (lr == LR_NONE || lr == LR_NONE2) && pace_now() != PC_STOCK) { nap_no_frame(us); return 0; }
     if (g_on && (lr == LR_DRAW || lr == LR_FULL) && pace_now() != PC_STOCK) {
         if (lr == LR_DRAW) return 0;            /* before_frame() has waited */
+        /* A screen of dsomod's covers all and wants nothing from the FPGA (the
+         * radio with a USB stick): phoenix has a record that nobody will draw,
+         * and only looks again and again whether it may go on. That took a
+         * tenth of the processor; ten times a second is enough. */
+        if (pspec_still()) { for (int i = 0; i < 10 && queue_full() && !*(const volatile uint8_t *)(uintptr_t)P_STOPPING; i++) nap_us(10000); return 0; }
         for (unsigned i = 0; i < us / 2000 && queue_full() && !*(const volatile uint8_t *)(uintptr_t)P_STOPPING; i++) nap_us(2000);
         return 0;
     }

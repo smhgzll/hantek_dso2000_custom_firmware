@@ -29,7 +29,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | | | More |
 |---|---|---|
 | **Radio receiver** | FM with station names, AM, side band and Morse code from 5 kHz to 250 MHz, with a piece of wire. You hear it on the web page | [guide](docs/guides/sdr.md) |
-| **Radio with an RTL-SDR stick** | the same receiver from 24 to 1766 MHz, FM radio without holes, with such a stick at the front USB port. Not tried on a real scope yet | [document](docs/RTLSDR.md) |
+| **Radio with an RTL-SDR stick** | the same receiver from 24 to 1766 MHz, FM radio without holes, with such a stick at the front USB port. FM radio runs on a real scope | [document](docs/RTLSDR.md) |
 | **USB microscope** | the picture of a USB camera live on the scope's screen: freeze, zoom, save | [guide](docs/guides/camera.md) |
 | **Spectrum analyzer** | shows more the closer you zoom in, numbers the harmonics, waterfall, markers; EMI pre-scan; tracking generator (D models) | [guide](docs/guides/spectrum.md) |
 | **LCR meter** (D models) | capacitors, coils and resistors with one 1 kΩ resistor, and how far off each reading can be | [guide](docs/guides/lcr-meter.md) |
@@ -241,7 +241,7 @@ You need one or two metres of wire, and for the sound the scope's [web page](#ne
 5. For sound without a break: page 3, **F1** (**Pieces**) until **Gapless** is marked. The sound goes on after about two seconds, on FM radio after up to twelve.
 
 Digital radio (DAB+) has a screen of its own: [Apps → DAB](docs/DAB.md) lists the stations, and the web page plays those whose block is clean at the lower rate the sound needs. There is nothing above 250 MHz. A weak station has noise.
-With an **RTL-SDR stick** at the front USB port, [Apps → RTL-SDR](docs/RTLSDR.md) is the same receiver from 24 to 1766 MHz (tried with a real stick in the emulator, not on a real scope yet).
+With an **RTL-SDR stick** at the front USB port, [Apps → RTL-SDR](docs/RTLSDR.md) is the same receiver from 24 to 1766 MHz (FM radio runs on a real scope, the other bands were only tried in the emulator).
 The scope's own display disturbs an antenna ([below](#the-display-disturbs-antennas)).
 **[The whole guide](docs/guides/sdr.md)** · [how it works, and why there are gaps](docs/SDR.md)
 

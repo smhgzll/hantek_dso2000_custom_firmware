@@ -1499,6 +1499,7 @@ static struct {
     int on, sweeping, have, m, tight;    /* have: pairs in G.iq; tight: the processor did not keep up: FM radio without RDS */
     double fs, off, bw; int mode;
     int64_t again_us, view_us, look_us;
+    unsigned rds_n;                      /* pieces since the last change */
     char err[96];
 } K;
 
@@ -1545,7 +1546,7 @@ static int stick_listen(void)
 {
     double reach, off = stick_off(&reach);
     K.on = K.sweeping = K.have = 0;
-    K.m = S.mode == SDR_FM ? 3 : reach <= 14e3 ? 24 : 12;
+    K.m = S.mode == SDR_FM ? 4 : reach <= 14e3 ? 24 : 12;
     K.fs = RX_FS / K.m; K.off = off; K.mode = S.mode; K.bw = S.bw;
     if (rx_listen(V.f - off, K.m)) return -1;
     if (!rx_locked()) say(2, 5000, "The stick's tuner does not reach this frequency");
@@ -1578,17 +1579,20 @@ static int stick_sound(int n)
         memset(&p, 0, sizeof p);
         p.mode = S.mode; p.bw = S.bw; p.fs = K.fs; p.off = K.off; p.tick = pump_tick;
         p.deemph = fm ? (S.deemph == 1 ? 50e-6 : S.deemph == 2 ? 75e-6 : 0) : 0;
-        p.lite = fm; p.hifi = !K.tight;
+        p.lite = fm; p.hifi = !K.tight; p.clean = fm;
         if (sdr_plan(&p)) { say(3, 4000, "This bandwidth is too wide"); return -1; }
     }
     p.off = K.off;
     p.cont = &g_cont;
     int64_t t0 = now_us();
-    const double full = sqrt(2 * UNIT) / RX_FULL / pow(10, rx_gain() / 200.0);
-    if (t0 - K.look_us > 900000) { channel_look(G.iq, n, p.fs, p.off, 0, full); K.look_us = t0; }
+    const double full = sqrt(2 * UNIT) / rx_full() / pow(10, rx_gain() / 200.0);
+    if (t0 - K.look_us > (fm && V.calm ? 10000000 : 900000)) {      /* (150 ms of work, for the picture that the words are there instead of) */ channel_look(G.iq, n, p.fs, p.off, 0, full); K.look_us = t0; }
     if (g_retune || g_term) return -1;
     int64_t t1 = now_us();
-    const int rds = fm && !K.tight;
+    /* its name and text are known soon, and change seldom: then every fourth piece is enough, and every second one until then */
+    if (!joined) K.rds_n = 0;
+    const int rds = fm && !K.tight && (K.rds_n < 40 ? K.rds_n % 2 == 0 : K.rds_n % 4 == 0);
+    K.rds_n++;
     if (rds) rds_start(&V.rds, p.r1);
     int o = sdr_run(&p, G.iq, n, g_pcm, g_tmp, PCM_MAX, &G.gain, &V.r, rds ? rds_feed : NULL, &V.rds);
     if (g_retune || g_term || o < 100) return -1;
@@ -1620,11 +1624,11 @@ static void stick_take(void)
     K.have += n;
     V.over = rx_over();
     if (V.gain != rx_gain()) { V.gain = rx_gain(); g_dirty |= SD_STATE; }
-    if (lost) {                                          /* a click, and on it goes */
+    if (lost == 1) {                                     /* a click, and on it goes */
         int64_t third = G.gap_us[2];
         G.gap_us[2] = G.gap_us[1]; G.gap_us[1] = G.gap_us[0]; G.gap_us[0] = t;
         V.gaps++;
-        DBG("stick: a gap, %u\n", V.gaps);
+        DBG("stick: a gap, %u, after %.1f s\n", V.gaps, (t - G.gap_us[1]) * 1e-6);
         if (third && t - third < 15000000 && S.mode == SDR_FM && !K.tight) { K.tight = 1; g_cont.on = 0; rds_clear(&V.rds); DBG("stick: too much to do, now the short way without RDS\n"); }
     }
     if (!S.listen) { K.have = 0; if (t - K.view_us > 200000) { K.view_us = t; stick_view(1); } return; }
@@ -1633,7 +1637,7 @@ static void stick_take(void)
     int o = stick_sound(n);
     if (o < 0) return;
     sound_out(o);
-    if (now_us() - K.view_us > 450000 && !V.calm) { K.view_us = now_us(); stick_view(1); }
+    if (now_us() - K.view_us > (V.calm ? 1500000 : 450000)) { K.view_us = now_us(); stick_view(1); }
 }
 
 /* what to do next, as work() */
@@ -1684,6 +1688,7 @@ static void stick_work(void)
         V.nst = sdr_stations(m, n, f0, RX_DF, lo, hi, SB_BAND[S.band].base, step, bw, side(), S.mode == SDR_FM ? 7 : 10, V.st, SV_ST);
         g_res = 0; g_known = 0;                              /* (they are where they are: no closer look) */
         DBG("stick: %d hops in %d ms, %d stations, gain %.1f\n", hops, (int)((now_us() - at) / 1000), V.nst, rx_gain() / 10.0);
+        if (g_debug) { unsigned c, a, b; int e; rx_trouble(&c, &a, &b, &e); DBG("stick: %u commands, %u again, %u failed (%d)\n", c, a, b, e); }
         if (g_best) {
             g_best = 0;
             if (V.nst) station(0); else say(2, 4000, "No station found in this band");
@@ -2090,15 +2095,15 @@ static void pump(int all)
     if (g_mouse.fd > 0) clicks();
     else if (t - tried > 3000000) { tried = t; if (!mouse_open(&g_mouse, 0, 0, 800, 480, 0)) g_dirty |= SD_ALL; }
     int at = V.phase != SP_READ ? 0 : g_rtl ? K.have : G.on ? (int)(g_shm->sq_id == R.seq ? g_shm->sq_w - G.rd : 0) : g_shm->deep_at;
-    if (at != V.at) { V.at = at; R.at = t; if (t - drawn > 400000 && !(G.on && R.wide)) g_dirty |= SD_STATE; }
+    if (at != V.at) { V.at = at; R.at = t; if (t - drawn > 400000 && !(G.on && R.wide) && !(g_rtl && V.calm)) g_dirty |= SD_STATE; }
     if (V.m.sel >= 0 && t - g_list_us > 4000000) list_close();
     int what = g_dirty & (all || g_retune ? SD_ALL | SD_PIECE | SD_VIEW | SD_STATE : SD_STATE);
     /* (Gapless: the sound comes first, the screen follows twice a second at most, with a fast stream every five seconds) */
-    if (!what || t - drawn < (cost > 40000 ? 2 * cost : 60000) + (!G.on || what & SD_ALL ? 0 : !R.wide ? 400000 : what & SD_STATE ? 1000000 : 5000000)) return;
+    if (!what || t - drawn < (cost > 40000 ? 2 * cost : 60000) + (g_rtl && V.calm && !(what & SD_ALL) ? 10 * cost : 0) + (!G.on || what & SD_ALL ? 0 : !R.wide ? 400000 : what & SD_STATE ? 1000000 : 5000000)) return;
     g_dirty &= what & SD_ALL ? 0 : ~what;
     if (g_told_us && t > g_told_us) { g_told_us = 0; V.msg[0] = 0; V.msg_kind = 0; }
     menu_fill();
-    V.calm = G.on && R.wide;
+    V.calm = (G.on && R.wide) || (g_rtl && K.on && S.listen && S.mode == SDR_FM);
     if (!V.calm) V.slim = 0;
     sui_draw(&S, &V, what);
     V.slim = 1;                                          /* (until the channel was looked at again) */

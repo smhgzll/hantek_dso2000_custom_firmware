@@ -1,0 +1,3 @@
+# dsomod_usbhub.ko (kernel/build_hub.sh, docs/USB_HUB.md)
+ccflags-y += -I$(srctree)/drivers/usb/musb -I$(srctree)/drivers/usb/core
+obj-m += dsomod_usbhub.o

@@ -55,7 +55,10 @@ struct rtl {
     struct r82xx_config cfg;
     struct r82xx_priv tun;
     struct usbdevfs_urb *urb[URBS_MAX];
-    int nurb, running;
+    int nurb, use, next, head, running;  /* how many there are, take part, will at the next start; the next to come back; on the way */
+    int on, want, depth;                 /* the stream runs; it should; inside of so many enter() */
+    int tries;
+    unsigned cmds, again, failed; int ctl_err;
     struct usbdevfs_urb *have; int at;   /* one that is being read, from this byte on */
     rtl_count_t n;
 };
@@ -121,10 +124,42 @@ static int node(const char *dev)
 static int ctl(rtl_t *r, int in, uint16_t val, uint16_t idx, void *b, int n)
 {
     struct usbdevfs_ctrltransfer c = { .bRequestType = in ? 0xc0 : 0x40, .bRequest = 0, .wValue = val, .wIndex = idx, .wLength = (uint16_t)n, .timeout = 300, .data = b };
-    int k = ioctl(r->fd, USBDEVFS_CONTROL, &c);
-    if (k < 0) { r->bad_ctl++; if (errno == ENODEV || errno == ESHUTDOWN) r->gone = 1; }
+    int k;
+    for (int i = 0; ; i++) {                                             /* (every one of them may be given twice) */
+        r->cmds++;
+        if ((k = ioctl(r->fd, USBDEVFS_CONTROL, &c)) >= 0) return k;
+        if (errno == ENODEV || errno == ESHUTDOWN) { r->gone = 1; break; }
+        r->ctl_err = errno;
+        if (i >= r->tries) break;
+        r->again++;
+        usleep(1000);
+    }
+    r->bad_ctl++; r->failed++;
     return k;
 }
+
+/* On a real scope (2026-12-23) about every third command failed, with a stall or without an answer, while transfers for the
+ * samples were on the way, and none without them; a PC's USB port does not mind. So a setting is changed with the stream
+ * stopped: enter() stops it, leave() has it go on. The samples of that time are missing */
+static int go(rtl_t *r);
+static void hush(rtl_t *r)
+{
+    if (!r->on) return;
+    r->on = 0;
+    /* the last one first: otherwise the controller starts each of them, just to stop it */
+    for (int i = r->use; !r->gone && i-- > 0; ) ioctl(r->fd, USBDEVFS_DISCARDURB, r->urb[(r->head + i) % r->use]);
+    for (int k = 0; r->running > 0 && k < 800; ) {
+        struct usbdevfs_urb *u;
+        if (ioctl(r->fd, USBDEVFS_REAPURBNDELAY, &u) == 0) { r->running--; continue; }
+        if (errno != EAGAIN) break;
+        usleep(500); k++;
+    }
+    if (r->running > 0) r->gone = 1;                                     /* (never seen) */
+    r->have = NULL;
+}
+static void enter(rtl_t *r) { if (!r->depth++) hush(r); }
+static int leave(rtl_t *r) { return --r->depth || !r->want ? 0 : go(r); }
+void rtl_quiet(rtl_t *r) { hush(r); }
 
 static int wr(rtl_t *r, int block, uint16_t a, uint16_t v, int n)
 {
@@ -200,11 +235,12 @@ static int if_freq(rtl_t *r, double f)
 int rtl_freq(rtl_t *r, double f)
 {
     if (!(f >= RTL_LO - 1e6 && f <= RTL_HI)) return -1;
+    enter(r);
     repeater(r, 1);
     int k = r82xx_set_freq(&r->tun, (uint32_t)lrint(f));
     repeater(r, 0);
     r->f = k ? 0 : f;
-    return k ? -1 : 0;
+    return leave(r) || k ? -1 : 0;
 }
 
 static int corr(rtl_t *r)
@@ -227,11 +263,12 @@ double rtl_rate(rtl_t *r, double fs, double bw)
     uint32_t q = (uint32_t)(XTAL * 4194304.0 / fs) & 0x0ffffffc;
     r->fs = XTAL * 4194304.0 / (q | (q & 0x08000000) << 1);
     r->bw = bw;
+    enter(r);
     int k = filter(r);
     k |= dem(r, 1, 0x9f, q >> 16, 2) | dem(r, 1, 0xa1, q & 0xffff, 2) | corr(r);
     k |= dem(r, 1, 0x01, 0x14, 1) | dem(r, 1, 0x01, 0x10, 1);
     if (r->f > 0) k |= rtl_freq(r, r->f);
-    return k ? 0 : r->fs;
+    return leave(r) || k ? 0 : r->fs;
 }
 
 int rtl_locked(const rtl_t *r) { return r->tun.has_lock; }
@@ -241,16 +278,36 @@ int rtl_ppm(rtl_t *r, int ppm)
     r->ppm = ppm;
     r->xtal = XTAL * (1 + ppm * 1e-6);
     r->cfg.xtal = rtlsdr_get_tuner_clock(r);
+    enter(r);
     int k = r->fs > 0 ? corr(r) | filter(r) : 0;
-    return r->f > 0 ? k | rtl_freq(r, r->f) : k;
+    if (r->f > 0) k |= rtl_freq(r, r->f);
+    return leave(r) || k ? -1 : 0;
 }
 
 int rtl_gain(rtl_t *r, int tenths)
 {
+    enter(r);
     repeater(r, 1);
     int k = r82xx_set_gain(&r->tun, tenths >= 0, tenths < 0 ? 0 : tenths);
     repeater(r, 0);
-    return k < 0 ? -1 : 0;
+    return leave(r) || k < 0 ? -1 : 0;
+}
+
+/* n commands, with the samples on the way as they are now and none given twice: how many failed (dsomod rtl test) */
+int rtl_poke(rtl_t *r, int n, int *done)
+{
+    const int tries = r->tries;
+    const unsigned f0 = r->failed;
+    int slow = 0;
+    uint8_t v = rd(r, SYSB, GPD);
+    r->tries = 0;
+    for (*done = 0; *done < n && slow < 5 && !r->gone; ++*done) {
+        const unsigned f = r->failed;
+        if (*done & 1) wr(r, SYSB, GPD, v, 1); else rd(r, SYSB, GPD);
+        slow += r->failed != f && r->ctl_err == ETIMEDOUT;
+    }
+    r->tries = tries;
+    return (int)(r->failed - f0);
 }
 
 const char *rtl_tuner(const rtl_t *r) { return r->v4 ? "R828D (Blog V4)" : r->r828 ? "R828D" : "R820T"; }
@@ -268,10 +325,13 @@ rtl_t *rtl_open(char *err, size_t n)
     if ((r->fd = node(dev)) < 0) { snprintf(err, n, "The RTL-SDR stick cannot be opened (%s)", strerror(errno)); free(r); return NULL; }
     if (ioctl(r->fd, USBDEVFS_CLAIMINTERFACE, &ifc)) {                   /* (a PC's kernel takes it for a television receiver) */
         struct usbdevfs_ioctl dc = { .ifno = 0, .ioctl_code = USBDEVFS_DISCONNECT, .data = NULL };
-        ioctl(r->fd, USBDEVFS_IOCTL, &dc);
-        if (ioctl(r->fd, USBDEVFS_CLAIMINTERFACE, &ifc)) { snprintf(err, n, "Another program uses the RTL-SDR stick"); close(r->fd); free(r); return NULL; }
+        struct usbdevfs_getdriver by = { .interface = 0 };
+        const int used = !ioctl(r->fd, USBDEVFS_GETDRIVER, &by) && !strcmp(by.driver, "usbfs");      /* by a program: it is not taken away from that */
+        if (!used) ioctl(r->fd, USBDEVFS_IOCTL, &dc);
+        if (used || ioctl(r->fd, USBDEVFS_CLAIMINTERFACE, &ifc)) { snprintf(err, n, "Another program uses the RTL-SDR stick"); close(r->fd); free(r); return NULL; }
     }
     r->xtal = r->txtal = XTAL;
+    r->tries = 2;
     if (wr(r, USBB, USB_SYSCTL, 0x09, 1)) { ioctl(r->fd, USBDEVFS_RESET, NULL); ioctl(r->fd, USBDEVFS_CLAIMINTERFACE, &ifc); }
     r->bad_ctl = 0;
     baseband(r);
@@ -318,48 +378,62 @@ void rtl_close(rtl_t *r)
 }
 
 /* ----------------------------------------------------------- the stream */
+static int go(rtl_t *r)
+{
+    unsigned ep = EP_IN;
+    int k = wr(r, USBB, USB_EPA_CTL, 0x1002, 2) | wr(r, USBB, USB_EPA_CTL, 0x0000, 2);     /* what it holds is dropped */
+    ioctl(r->fd, USBDEVFS_CLEAR_HALT, &ep);
+    r->use = r->next;
+    r->head = r->running = 0;
+    r->on = 1;
+    while (r->running < r->use) {
+        struct usbdevfs_urb *u = r->urb[r->running];
+        u->actual_length = 0; u->status = 0;
+        if (ioctl(r->fd, USBDEVFS_SUBMITURB, u)) { r->n.last_err = errno; if (errno == ENODEV) r->gone = 1; r->use = r->running; break; }
+        r->running++;
+    }
+    if (!k && r->running >= 4) return 0;
+    if (r->use) hush(r); else r->on = 0;
+    return -1;
+}
+
+static int blocks(const rtl_t *r, int ms) { int n = (int)ceil(r->fs * 2 * ms / 1000 / URB_N) + 1; return n < 4 ? 4 : n > URBS_MAX ? URBS_MAX : n; }
+
+void rtl_hold(rtl_t *r, int ms) { int n = blocks(r, ms); r->next = n < r->nurb ? n : r->nurb; }
+
 int rtl_start(rtl_t *r, int ms)
 {
     rtl_stop(r);
-    int n = (int)ceil(r->fs * 2 * ms / 1000 / URB_N) + 1;
-    n = n < 4 ? 4 : n > URBS_MAX ? URBS_MAX : n;
+    const int n = blocks(r, ms);
     memset(&r->n, 0, sizeof r->n);
-    r->have = NULL;
-    unsigned ep = EP_IN;
-    int k = wr(r, USBB, USB_EPA_CTL, 0x1002, 2) | wr(r, USBB, USB_EPA_CTL, 0x0000, 2);     /* what it holds is dropped (before the transfers: it refuses them in between) */
-    ioctl(r->fd, USBDEVFS_CLEAR_HALT, &ep);
     for (r->nurb = 0; r->nurb < n; r->nurb++) {
         struct usbdevfs_urb *u = calloc(1, sizeof *u);
         if (!u || !(u->buffer = malloc(URB_N))) { free(u); break; }
         u->type = USBDEVFS_URB_TYPE_BULK; u->endpoint = EP_IN; u->buffer_length = URB_N;
-        if (ioctl(r->fd, USBDEVFS_SUBMITURB, u)) { r->n.last_err = errno; free(u->buffer); free(u); break; }
         r->urb[r->nurb] = u;
     }
-    r->running = r->nurb;
-    if (k || r->nurb < 4) { rtl_stop(r); return -1; }
-    return 0;
+    r->next = r->nurb;
+    r->want = 1;
+    if (!go(r)) return 0;
+    rtl_stop(r);
+    return -1;
 }
 
 void rtl_stop(rtl_t *r)
 {
+    r->want = 0;
     if (!r->nurb) return;
+    hush(r);
     if (!r->gone) wr(r, USBB, USB_EPA_CTL, 0x1002, 2);
-    for (int i = 0; i < r->nurb; i++) ioctl(r->fd, USBDEVFS_DISCARDURB, r->urb[i]);
-    for (int64_t k = 0; r->running > 0 && k < 200; k++) {
-        struct usbdevfs_urb *u;
-        if (ioctl(r->fd, USBDEVFS_REAPURBNDELAY, &u) == 0) { r->running--; k--; continue; }
-        if (errno != EAGAIN) break;
-        usleep(2000);
-    }
-    /* (one that did not come back stays: the kernel may still write to it) */
-    if (r->running <= 0 || r->gone) for (int i = 0; i < r->nurb; i++) { free(r->urb[i]->buffer); free(r->urb[i]); }
-    r->nurb = r->running = 0;
-    r->have = NULL;
+    for (int i = 0; i < r->nurb; i++) { free(r->urb[i]->buffer); free(r->urb[i]); }      /* (the kernel writes to them only when they are asked for) */
+    r->nurb = r->use = r->next = r->running = 0;
 }
 
 int rtl_read(rtl_t *r, uint8_t *b, int max)
 {
     int got = 0;
+    if (r->gone) return -1;
+    if (!r->on) return 0;
     while (got < max) {
         if (!r->have) {
             struct usbdevfs_urb *u;
@@ -368,6 +442,7 @@ int rtl_read(rtl_t *r, uint8_t *b, int max)
                 break;
             }
             r->running--;
+            for (int i = 0; i < r->use; i++) if (r->urb[(r->head + i) % r->use] == u) { r->head = (r->head + i + 1) % r->use; break; }      /* (the first one) */
             r->at = 0;
             r->have = u;
             if (u->status) { r->n.bad++; r->n.last_err = -u->status; if (u->status == -ENODEV || u->status == -ESHUTDOWN) r->gone = 1; }
@@ -386,4 +461,4 @@ int rtl_read(rtl_t *r, uint8_t *b, int max)
 }
 
 int rtl_fd(const rtl_t *r) { return r->fd; }
-void rtl_counts(rtl_t *r, rtl_count_t *c) { *c = r->n; c->waiting = r->running; c->room = r->nurb; c->block = URB_N; }
+void rtl_counts(rtl_t *r, rtl_count_t *c) { *c = r->n; c->waiting = r->running; c->room = r->use; c->block = URB_N; c->cmds = r->cmds; c->again = r->again; c->failed = r->failed; c->ctl_err = r->ctl_err; }

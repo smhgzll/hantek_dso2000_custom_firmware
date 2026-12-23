@@ -139,14 +139,15 @@ static int plan_lite(sdr_t *p)
     }
     if (p->mode != SDR_FM || p->fs < 1.2 * p->bw || p->fs < 70000) return -1;
     p->d1 = 1; p->r1 = p->fs; p->shift = 0;
-    p->n1 = (int)ceil(47 / (14.36 * 0.25 * p->bw / p->fs) / 4) * 4;
+    if (p->clean) p->n1 = 1;
+    else p->n1 = (int)ceil(47 / (14.36 * 0.25 * p->bw / p->fs) / 4) * 4;
     if (p->n1 > SDR_MAXT1) p->n1 = SDR_MAXT1;
     if (p->runs) {                                   /* short ones: each run loses their length (fm_runs(); n2: the pairs of 1/19000 s) */
         p->n1 = 8; p->n2 = (int)lrint(p->fs / 19000); p->d2 = SDR_RUNS_HOP; p->rate = p->fs / SDR_RUNS_HOP;
         half_taps(p->h1, p->n1, p->fs, p->bw / 2, 1);
         return 0;
     }
-    half_taps(p->h1, p->n1, p->fs, p->bw / 2, 1);
+    if (!p->clean) half_taps(p->h1, p->n1, p->fs, p->bw / 2, 1);
     /* 13 kHz of sound at 31 kSa/s and a little more: what folds back lands above it (and the 19 kHz pilot stays out). Less to
      * filter here and to send over the air than with room for both slopes */
     double fa = p->hifi ? 15000 : 13000;
@@ -231,13 +232,14 @@ static int fm_lite(const sdr_t *p, const int16_t *iq, int n, int32_t *tmp, int m
         int32_t s = 0;
         if (first && cnt > 0) {
             int32_t si = 16384, sq = 16384;
-            fir16_iq_even(z, p->h1, n1 / 2, &si, &sq);
-            last = phase(sq >> 15, si >> 15); first = 0;
+            if (p->clean) last = phase(z[0] >> 16, (int16_t)z[0]);
+            else { fir16_iq_even(z, p->h1, n1 / 2, &si, &sq); last = phase(sq >> 15, si >> 15); }
+            first = 0;
         }
         for (; k < cnt; k++) {
             int32_t si = 16384, sq = 16384;
-            fir16_iq_even(z + k, p->h1, n1 / 2, &si, &sq);
-            si >>= 15; sq >>= 15;
+            if (p->clean) { si = (int16_t)z[k]; sq = z[k] >> 16; }
+            else { fir16_iq_even(z + k, p->h1, n1 / 2, &si, &sq); si >>= 15; sq >>= 15; }
             int32_t a = phase(sq, si), v = (int16_t)(a - last);
             last = a;
             s += v;

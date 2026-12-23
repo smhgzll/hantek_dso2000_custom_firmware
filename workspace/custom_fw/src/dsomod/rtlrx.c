@@ -28,16 +28,16 @@ static struct {
     int hop, hops, tries;
     /* a channel */
     int m, on;
-    rdec_t dec; rfir_t fir;
-    int16_t *tmp;
+    rdec_t dec;
     uint8_t *keep; int at; uint32_t fresh;
     /* what is missing: bytes against the clock */
     int64_t t0; uint64_t bytes; double base, low; int nlow; uint32_t bad;
+    int paused;                          /* by a change of the gain: that is known */
 } X = { .want = -1, .auto_i = 22 };
 
 static int64_t now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000; }
 
-static void gain_to(int tenths) { if (X.r && tenths != X.gain) { rtl_gain(X.r, tenths); X.gain = tenths; } }
+static void gain_to(int tenths) { if (X.r && tenths != X.gain) { rtl_gain(X.r, tenths); X.gain = tenths; X.t0 = 0; X.paused = 1; } }
 static void gain_now(void) { gain_to(X.want >= 0 ? X.want : rtl_gains[X.auto_i]); }
 
 int rx_is(void) { return X.r != NULL; }
@@ -79,8 +79,7 @@ static int open_it(char *err, size_t n)
 {
     if (!X.map) X.map = malloc(((size_t)(RX_MOST / RX_DF) + 2 * RX_N) * sizeof *X.map);
     if (!X.keep) X.keep = malloc(KEEP * 2);
-    if (!X.tmp) X.tmp = malloc((CHUNK / 2 / RD_D + 2) * 4);
-    if (!X.map || !X.keep || !X.tmp) { snprintf(err, n, "Not enough memory"); return -1; }
+    if (!X.map || !X.keep) { snprintf(err, n, "Not enough memory"); return -1; }
     if (!(X.r = rtl_open(err, n))) return -1;
     X.gain = -2; X.on = 0; X.have = 0; X.lo = 0;
     rtl_ppm(X.r, X.ppm);
@@ -208,6 +207,7 @@ int rx_sweep(double lo, double hi)
     X.n = X.hops * RX_HOP;
     X.f0 = floor(((lo + hi) / 2 - X.n / 2 * RX_DF) / RX_DF + 0.5) * RX_DF;      /* (on a grid of its own bins: two maps of a place are alike) */
     X.hop = X.have = X.tries = 0;
+    rtl_hold(X.r, 100);
     return X.hops;
 }
 
@@ -221,6 +221,7 @@ int rx_step(void)
     if (X.hop >= X.hops) return 0;
     if (tune(X.f0 + (X.hop + 0.5) * RX_WIDE)) { rx_close(); return -1; }
     if (wait_for(b, CHUNK) || wait_for(b, sizeof b)) { rx_close(); return -1; }      /* (the block that was being filled is dropped) */
+    rtl_quiet(X.r);                      /* (a scope's processor cannot count and receive at a time) */
     level_clear();
     level(b, sizeof b);
     if (clipped() && X.want < 0 && X.auto_i > 2 && X.tries < 9) {      /* less gain, and all of it again: a map has one gain */
@@ -255,11 +256,11 @@ int rx_listen(double lo, int m)
 {
     if (!X.r) return -1;
     gain_now();
+    rtl_hold(X.r, 1600);
     if (tune(lo)) { rx_close(); return -1; }
-    rdec_open(&X.dec);
-    if (m > RD_D) rfir_open(&X.fir, m / RD_D, (m / RD_D <= 4 ? 25e3 : 14e3) / (RX_FS / RD_D));
+    rdec_open(&X.dec, m);
     X.m = m; X.on = 1; X.at = 0; X.fresh = 0;
-    X.t0 = 0; X.nlow = 0; X.base = NAN;
+    X.t0 = 0; X.nlow = 0; X.base = NAN; X.paused = 0;
     level_clear(); X.look_us = X.low_us = now_us(); X.over = 0;
     return 0;
 }
@@ -290,6 +291,7 @@ static int missing(int drained)
     if (!X.t0) { X.t0 = t; X.bytes = c.bytes; X.bad = c.bad; X.nlow = 0; X.base = NAN; return 0; }
     double lag = (double)(t - X.t0) * 1e-3 - (double)(c.bytes - X.bytes) / (2 * RX_FS) * 1e3;       /* ms */
     if (!drained) {                                                  /* the reader does not catch up: more than the transfers hold is gone */
+        if (isnan(X.base)) X.base = 0;                               /* (it was never through with all: slow from the start) */
         double most = X.base + c.room * (c.block / (2 * RX_FS) * 1e3);
         if (!(lag > most + 5)) return 0;
         X.base += lag - most; X.nlow = 0;
@@ -307,12 +309,14 @@ static int missing(int drained)
 
 int rx_pairs(int16_t *iq, int max, int *lost)
 {
-    static uint8_t b[CHUNK];
+    static uint8_t b[CHUNK] __attribute__((aligned(4)));
     int o = 0;
     *lost = 0;
     if (!X.r || !X.on) return -1;
+    const int paused = X.paused;
+    X.paused = 0;
     for (;;) {
-        if (o + CHUNK / 2 / RD_D + 2 > max) { *lost = missing(0); break; }
+        if (o + CHUNK / 2 / RD_FM + 2 > max) { *lost = missing(0); break; }
         int n = rtl_read(X.r, b, sizeof b);
         if (n < 0) { rx_close(); return -1; }
         if (!n) { *lost = missing(1); break; }
@@ -323,12 +327,21 @@ int rx_pairs(int16_t *iq, int max, int *lost)
         memcpy(X.keep, b + k, (size_t)(n - k));
         X.at = (X.at + n) % (KEEP * 2);
         X.fresh += (uint32_t)n;
-        if (X.m == RD_D) o += rdec_run(&X.dec, b, n / 2, iq + 2 * o);
-        else o += rfir_run(&X.fir, X.tmp, rdec_run(&X.dec, b, n / 2, X.tmp), iq + 2 * o);
+        o += rdec_run(&X.dec, b, n / 2, iq + 2 * o);
     }
+    if (paused) *lost = 2;
     gain_look();
     return o;
 }
+
+void rx_trouble(unsigned *cmds, unsigned *again, unsigned *failed, int *err)
+{
+    rtl_count_t c = { 0 };
+    if (X.r) rtl_counts(X.r, &c);
+    *cmds = c.cmds; *again = c.again; *failed = c.failed; *err = c.ctl_err;
+}
+
+double rx_full(void) { return 127.5 * RD_GAIN; }
 
 double rx_live(double lo, double hi, int n, float *out)
 {
