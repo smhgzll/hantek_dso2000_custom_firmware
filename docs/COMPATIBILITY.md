@@ -114,7 +114,7 @@ the back port (`USB_NET`) uses it as device.
 | TP-Link TL-WN722N v2 / v3, TL-WN725N (Realtek RTL8188EUS) | — | **does not work**: kernel 5.2 has only a staging driver that needs a different network kernel |
 | USB Ethernet: ASIX AX88xxx, AX88179, Realtek RTL8152/8153, CDC Ethernet | asix, ax88179_178a, r8152, cdc_ether | emulator only (QEMU usb-net = CDC Ethernet) |
 | USB stick (FAT) | usb-storage | works (updates and backups use it) |
-| USB hub | hub | emulator (QEMU usb-hub with stick and network). On a real DSO2D15 an AR9271 WiFi adapter does not work behind a 7-port hub, except with dsomod's module `dsomod_usbhub`, which no package installs yet ([why](RTLSDR.md#a-hub-at-the-scopes-port)) |
+| USB hub | hub | emulator (QEMU usb-hub with stick and network). On a real DSO2D15 an AR9271 WiFi adapter and an RTL-SDR stick work together in a powered 7-port hub, with versions after 0.15.0; before, the adapter did not work behind it ([why](RTLSDR.md#a-hub-at-the-scopes-port)) |
 | USB keyboard, mouse | usbhid (stock kernel) | emulator only (QEMU usb-kbd, usb-mouse, usb-tablet; [USB_INPUT.md](USB_INPUT.md)) |
 | USB logic analyzers with the Cypress FX2: `0925:3881` (Saleae Logic clones), `08a9:0014` (USBee AX clones), `04b4:8613`, `1d50:608c` | usbfs (`dsomod la`, fx2lafw firmware loaded by dsomod) | a real `0925:3881` clone works on a PC (every rate up to 24 MHz) and passed through to the emulator; not yet on a real scope; the other IDs not tried ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) |
 | PC on the back port, network (`USB_NET=ecm` / `rndis`) | ECM / RNDIS gadget (network kernel) | not tested with a PC; not together with the USB serial console (turning one on turns the other off) |

@@ -160,6 +160,8 @@ int cam_driver(char *err, size_t el)
     return 0;
 }
 
+static int g_hub;                       /* dsomod_usbhub was taken out for the camera */
+
 void cam_driver_off(void)
 {
     static const char *const M[] = { "uvcvideo", "dsomod_usbfifo", "videobuf2_v4l2", "videobuf2_common", "videobuf2_vmalloc", "videobuf2_memops",
@@ -171,6 +173,7 @@ void cam_driver_off(void)
         snprintf(c, sizeof c, "rmmod %s 2>&1", M[i]);
         run(c);
     }
+    if (g_hub) { g_hub = 0; run("modprobe dsomod_usbhub 2>&1"); }
 }
 
 int cam_place(int k)
@@ -179,6 +182,8 @@ int cam_place(int k)
     char c[96], b[16] = "";
     if (file_exists("/sys/module/dsomod_usbfifo") && run("rmmod dsomod_usbfifo 2>&1")) return -1;
     if (k < 0 || k >= CAM_PLACES) return -1;
+    /* it has shared the same buffers out in its own way (kernel/hub); it comes back with cam_driver_off() */
+    if (file_exists("/sys/module/dsomod_usbhub") && !run("rmmod dsomod_usbhub 2>&1")) g_hub = 1;
     snprintf(c, sizeof c, "modprobe dsomod_usbfifo %s 2>&1", HOW[k]);
     if (run(c)) return -1;
     read_file("/sys/module/dsomod_usbfifo/parameters/ep", b, sizeof b);

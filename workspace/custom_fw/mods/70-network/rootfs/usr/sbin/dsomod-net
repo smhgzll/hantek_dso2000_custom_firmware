@@ -33,7 +33,7 @@ TICK=$RUN/tick
 USB=${DSOMOD_USB:-/mnt/udisk}
 SHARE=/usr/share/dsomod-net
 DEFAULT_DRIVERS="ath9k_htc rt2800usb rtl8xxxu mt7601u asix ax88179_178a r8152 cdc_ether"
-CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT WEB_TERMINAL SCPI_PORT NTP NTP_SERVER TIMEZONE MDNS USB_NET USB_NET_IP NET_ALLOW HTTPS HTTPS_PORT HTTPS_REDIRECT FIREWALL"
+CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS USB_HUB IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT WEB_TERMINAL SCPI_PORT NTP NTP_SERVER TIMEZONE MDNS USB_NET USB_NET_IP NET_ALLOW HTTPS HTTPS_PORT HTTPS_REDIRECT FIREWALL"
 WEB_PASSWORD_FILE=$CONF_DIR/web_password
 mkdir -p "$RUN"
 
@@ -428,6 +428,15 @@ load_drivers() {
     *@dsomod-fw\)*) grep -q " /lib/modules/$kv " /proc/mounts || { log "firewall kernel without its module set: no drivers loaded"; return; } ;;
   esac
   [ -f "/lib/modules/$kv/modules.dep" ] || { log "no modules for kernel $kv (built-in drivers only)"; return; }
+  # before the adapters' drivers: it shares the USB chip's buffers out again,
+  # which it only can while nothing uses them, and makes room for a hub
+  # (docs/RTLSDR.md#a-hub-at-the-scopes-port); USB_HUB=0 leaves it out
+  if [ "${C_USB_HUB:-1}" != 0 ] && [ ! -d /sys/module/dsomod_usbhub ]; then
+    if modprobe dsomod_usbhub >> "$LOG" 2>&1; then
+      i=0; while [ $i -lt 4 ] && [ "$(cat /sys/module/dsomod_usbhub/parameters/shared 2>/dev/null)" != Y ]; do sleep 1; i=$((i+1)); done
+      log "loaded dsomod_usbhub (buffers within 2 KB: $(cat /sys/module/dsomod_usbhub/parameters/shared 2>/dev/null))"
+    else log "modprobe dsomod_usbhub failed: no WiFi adapter behind a hub"; fi
+  fi
   for m in $(echo "${C_DRIVERS:-$DEFAULT_DRIVERS}" | tr ',' ' '); do
     [ "$m" = none ] && continue
     modprobe "$m" >> "$LOG" 2>&1 && log "loaded $m" || log "modprobe $m failed"

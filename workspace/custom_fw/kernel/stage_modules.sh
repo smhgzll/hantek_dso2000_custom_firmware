@@ -34,7 +34,7 @@ KVER=$(cat "$O/include/config/kernel.release")
 WANT="cfg80211 mac80211 ath ath9k_hw ath9k_common ath9k_htc
       crc-ccitt rt2x00lib rt2x00usb rt2800lib rt2800usb rtl8xxxu mt7601u
       mii usbnet asix ax88179_178a r8152 cdc_ether libphy
-      uvcvideo dsomod_usbfifo dsomod_ring"
+      uvcvideo dsomod_usbfifo dsomod_ring dsomod_usbhub"
 # the firewall kernel (fw.config): the packet filter's modules (iptables loads
 # the rest by itself) and the RTL8188EU(S) driver
 [ "$FLAVOR" = fw ] && WANT="$WANT x_tables ip_tables iptable_filter nf_conntrack
@@ -55,6 +55,10 @@ cp "build/cam-$FLAVOR"/*.ko "$M/kernel/drivers/media/"
 [ -f "build/ring-$FLAVOR/dsomod_ring.ko" ] || ./build_ring.sh "$FLAVOR"
 mkdir -p "$M/kernel/drivers/spi"
 cp "build/ring-$FLAVOR"/*.ko "$M/kernel/drivers/spi/"
+# room for a hub at the USB port (build_hub.sh)
+[ -f "build/hub-$FLAVOR/dsomod_usbhub.ko" ] || ./build_hub.sh "$FLAVOR"
+mkdir -p "$M/kernel/drivers/usb"
+cp "build/hub-$FLAVOR"/*.ko "$M/kernel/drivers/usb/"
 
 # Dependencies come from the whole build's modules.dep: depmod run on the
 # shipped subset alone just leaves out a module that is not there (rfkill

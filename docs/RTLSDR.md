@@ -35,7 +35,9 @@ The scope has one USB port at the front, and WiFi adapters use it too.
 4. The web page is not reachable meanwhile. Listen at [GEN OUT](SDR.md#sound-at-gen-out) (DSO2D models), or look at the spectrum, the station's name and its texts on the scope.
 5. Afterwards take the stick out and put the WiFi adapter back. It connects by itself, as after a start.
 
-**With a hub, the stick and WiFi together:** that needs dsomod's kernel module [`dsomod_usbhub`](#a-hub-at-the-scopes-port), which no package installs yet. With it, a WiFi adapter (AR9271) and the stick ran side by side on a real DSO2D15, in a 7-port hub with its own power supply. Without it the adapter does not work behind such a hub.
+**With a hub, the stick and WiFi together:** put both into a USB hub with its own power supply, any sockets, and the hub's cable into the front port. The web page stays reachable, and you can listen there too. This was done on a real DSO2D15 with an AR9271 WiFi adapter and a 7-port hub. It takes dsomod's network kernel and a version after 0.15.0, which loads a [module for the hub](#a-hub-at-the-scopes-port) at each start; with older versions the adapter does not work behind such a hub.
+
+**After the scope was switched off or restarted with the stick in a powered hub**, the screen says `The RTL-SDR stick has stuck: take it out and put it in again`. Do that once: take the stick out of the hub, wait two seconds, put it in again. The hub had kept it under power, and the scope's start does [what makes it stick](#how-it-works).
 
 The stick may be plugged in before or after the screen is opened. When it is pulled out the screen says so and goes on by itself when it is back.
 
@@ -116,7 +118,7 @@ The crystal of a cheap stick can be off by up to 100 ppm: 10 kHz at 100 MHz, 43 
 
 * **The stick** mixes the wanted frequency down, samples it with 8 bits and sends pairs over USB. dsomod takes **960,000 pairs a second**, 1.9 MB/s. The stick could go down to 240,000, but its filter is poor there: a strong neighbour 200 kHz away leaves an FM station 7 dB instead of 21.
 * **The driver** ([`rtl.c`](../workspace/custom_fw/src/dsomod/rtl.c)) talks to it over Linux' usbfs: no kernel module and no library. Up to 0.8 s wait in the kernel, so the scope may do something else for a moment.
-* **A stick that has stuck** sends the same bytes after every start, whatever it is tuned to. It was made to happen on a PC by a USB reset; a scope that is restarted with the stick in may do the same, that was not tried. dsomod starts the stick twice when it opens it: real samples have noise, so two starts are never alike. If they are, the screen says so. Only taking it out helped, or the PC's own driver for television sticks, which the scope does not have.
+* **A stick that has stuck** sends the same bytes after every start, whatever it is tuned to. A USB reset makes that happen: on a PC, and at each start of the scope when a powered hub has kept the stick awake. Switching the hub's socket off by command did not help: the one that was tried says that it can, and leaves the power on. dsomod starts the stick twice when it opens it: real samples have noise, so two starts are never alike. If they are, the screen says so. Only taking it out helped, or the PC's own driver for television sticks, which the scope does not have.
 * **Commands and samples at the same time do not go together** on the scope's USB port: up to one command in three failed there ([the reason, most likely](#a-hub-at-the-scopes-port)). So the driver stops the samples for each change of the frequency or the gain, about 60 ms.
 * **The first filter** ([`rdec.h`](../workspace/custom_fw/src/dsomod/rdec.h)) works in two steps and makes 240,000 pairs of it for FM radio, 80,000 or 40,000 for the narrow modes. It takes 14 % of the scope's processor. For FM radio nothing else is filtered before the demodulator; from there on it is the [receiver's own](SDR.md#from-samples-to-sound).
 * **The scope's own program** waits longer between its rounds while this screen covers it, which leaves a tenth of the processor to the radio.
@@ -136,7 +138,7 @@ The module [`dsomod_usbhub`](../workspace/custom_fw/kernel/hub/dsomod_usbhub.c) 
 * It shares the chip's buffer memory out again. The kernel lays out 5 KB. The chip seems to have 2 KB, so that some buffers lie on top of each other: that fits the failed commands above, and WiFi messages that came garbled while the stick sent. With the new layout none came garbled in the minutes that were watched.
 * It runs a check of the port that the kernel makes at every USB interrupt, thousands a second, only twice a second. That was 11 % of the processor.
 
-Nothing is written to the flash, and it is gone when the scope is switched off. The buffers can only be moved while no other device uses them: load it before the WiFi adapter's driver.
+The network script loads it at each start, before the adapters' drivers, because the buffers can only be moved while nothing uses them. A line `USB_HUB=0` in `/etc/dsomod/network.conf` leaves it out. The camera screen takes it out while it is open, since the camera needs [another layout](CAMERA.md#room-for-the-packets), and puts it back afterwards. `cat /sys/module/dsomod_usbhub/parameters/hubs` says how many hubs it looks after.
 
 ### `dsomod rtl test`
 
