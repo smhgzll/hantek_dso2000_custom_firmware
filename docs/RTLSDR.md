@@ -29,15 +29,13 @@ Sticks with an **RTL2832U** and one of the tuners **R820T, R820T2, R860 or R828D
 
 The scope has one USB port at the front, and WiFi adapters use it too.
 
-**Without a hub, the simple way:**
-
 1. Take the WiFi adapter out.
 2. Connect the antenna to the stick, then put the stick into the scope's **front** USB port.
 3. Open **Utility → Apps → RTL-SDR** ([the first station](#the-first-station)).
 4. The web page is not reachable meanwhile. Listen at [GEN OUT](SDR.md#sound-at-gen-out) (DSO2D models), or look at the spectrum, the station's name and its texts on the scope.
 5. Afterwards take the stick out and put the WiFi adapter back. It connects by itself, as after a start.
 
-**With a hub**, for the web page and the stick together: take one **with its own power supply**, since a stick needs about 300 mA and gets warm. Put the hub into the front port, and the WiFi adapter and the stick into the hub. This has not been tried. The scope's USB controller has [few endpoints](USB_INPUT.md#limits) and moves all data by the processor, so both together may be more than it can do; the screen then shows gaps.
+**Not through a hub.** The scope's USB chip can receive in three places at a time, and one of them is kept for bulk transfers ([measured for the camera](CAMERA.md#room-for-the-packets)). Every hub takes one place for itself for good, hubs with seven ports are often two hubs in one case, and a WiFi adapter with the AR9271 chip needs two. So the adapter does not work behind a hub, with or without its own power supply: on a real DSO2D15 a 7-port hub with a power supply was tried, and the scope did not see the adapter. The stick may get no place there either.
 
 The stick may be plugged in before or after the screen is opened. When it is pulled out the screen says so and goes on by itself when it is back.
 
@@ -53,7 +51,7 @@ The stick may be plugged in before or after the screen is opened. When it is pul
 2. The title says **RTL-SDR**. The pill at the top right says **GAIN** while the stick is started, then **SCAN**, and at the bottom stands `Looking for stations… 40 %`. The FM band takes about two seconds.
 3. It opens the band it had last time, the first time **FM Radio**, and goes to the strongest station. The pill says **LISTENING**.
 4. After about a second the station's name stands at the top right, and after some more its radio text under the frequency.
-5. To hear it: **page 2, F2 (Gen Sound)** with headphones or an amplifier at GEN OUT ([how to connect them](guides/sdr.md#without-a-pc-headphones-at-gen-out)), or, with a hub, **Play** on the [web page](SDR.md#hearing-it-the-web-page). A note says so as long as nobody listens.
+5. To hear it: **page 2, F2 (Gen Sound)** with headphones or an amplifier at GEN OUT ([how to connect them](guides/sdr.md#without-a-pc-headphones-at-gen-out)), or **Play** on the [web page](SDR.md#hearing-it-the-web-page), if the scope has a network some other way than over the front port. A note says so as long as nobody listens.
 6. Turn the **trigger level** knob for the next station, **V0** for one step.
 7. **F5** on page 3 (**Close**), or the **Menu** key with no list open, closes it. The scope was stopped meanwhile and goes on as before.
 
@@ -89,7 +87,7 @@ Pages 1 and 2 are [the receiver's](SDR.md#the-menu). There is no Pieces, Input a
 
 * **Gain** is the stick's amplifier. **Auto** starts at 40 dB, goes down as soon as the stick's converter is overdriven, and up when nearly nothing arrives. Choose a fixed value, `0.0 dB` to `49.6 dB`, when a strong station nearby makes others appear all over the band: less gain helps there.
 * **Span** goes up to 20 MHz. A spectrum wider than 750 kHz is put together from steps of 750 kHz, about 60 ms each: 20 MHz take 1.7 s. While you listen only the 750 kHz around the station are live; the rest is as it was when you tuned. With **Listen** off all of it is renewed again and again.
-* **Save Sound** writes to a USB stick, and that needs the port too: only with a hub.
+* **Save Sound** writes to a USB stick, and that needs the port too: not possible while the RTL-SDR stick is in.
 * The levels are dB under the largest signal the stick can take, less the gain. They are good for comparing, not for measuring: a stick is not calibrated.
 
 ### If all stations are a bit beside their frequency
@@ -103,10 +101,10 @@ The crystal of a cheap stick can be off by up to 100 ppm: 10 kHz at 100 MHz, 43 
 
 | Message | What it means |
 |---|---|
-| `No RTL-SDR stick at the USB port: plug it in, it is found by itself` | Nothing the scope knows is there. Is it the **front** port? Take the stick out, wait two seconds, put it in again. In a hub: does the hub have power? |
+| `No RTL-SDR stick at the USB port: plug it in, it is found by itself` | Nothing the scope knows is there. Is it the **front** port? Take the stick out, wait two seconds, put it in again. Not in a hub ([why](#plug-it-in)) |
 | `The RTL-SDR stick has stuck: take it out and put it in again` | Its converter stands still, so there would be nothing but the same noise. Take it out for two seconds ([why](#how-it-works)) |
 | `This stick has a tuner that dsomod does not know (…)` | [See above](#which-sticks-work) |
-| `The RTL-SDR stick does not answer`, `The stick's tuner does not start`, `The RTL-SDR stick gives no samples` | Take it out and put it in again. If it stays so: not enough power, or a bad cable or hub |
+| `The RTL-SDR stick does not answer`, `The stick's tuner does not start`, `The RTL-SDR stick gives no samples` | Take it out and put it in again. If it stays so: not enough power, or a bad cable. Not in a hub ([why](#plug-it-in)) |
 | `Another program uses the RTL-SDR stick` | `dsomod rtl test`, or a program of your own. End it; the receiver tries again every second |
 | `The RTL-SDR stick cannot be opened (…)` | The words in brackets are the system's reason |
 | `The stick's tuner does not reach this frequency` | At the ends of the range that depends on the stick, and on how warm it is |
@@ -129,7 +127,7 @@ The crystal of a cheap stick can be off by up to 100 ppm: 10 kHz at 100 MHz, 43 
 
 On the scope's console (close the screen first): what the receiver's arithmetic takes of the processor, then for six rates from 240,000 to 2.4 million pairs a second how much of them came, with how much of the processor, then the time a scan takes. `dsomod rtl test 10` measures 10 seconds each. Send the output with a report: it holds nothing personal but the stick's USB name.
 
-Without a hub the console is gone as soon as the WiFi adapter is out. So start it with `wait`: it waits up to a quarter of an hour for a stick, measures for half a minute, and then the screen opens by itself.
+The console is gone as soon as the WiFi adapter is out. So start it with `wait`: it waits up to a quarter of an hour for a stick, measures for half a minute, and then the screen opens by itself.
 
 ```sh
 nohup sh -c 'dsomod rtl test wait > /tmp/rtl-test.txt 2>&1; dsomod native rtl' > /dev/null 2>&1 &
@@ -149,7 +147,7 @@ Now change the adapter for the stick. Afterwards, with the adapter back in: `cat
 * **On a PC with a real stick** (`0bda:2838`, R820T; [`tests/sdr/rtl_live.c`](../workspace/custom_fw/tests/sdr/rtl_live.c), the scope's own driver, filters and demodulator): the FM band was scanned in 1.7 s. All 76 stations of the list that were 8 dB over the noise came through when each was tuned to, with 14 to 29 dB, nearly all of them stereo stations whose pilot tone was found. One minute of one station: no gap, 22 of 22 RDS blocks right. A pause of 2.5 s of the reader was counted as one gap.
 * **In the emulator with the same stick passed through:** the screen, the scan, names and texts, all modes and bands, gain, spans, Listen off, the correction in ppm, the stick pulled out and put back, opening and closing three times, and the generator told to play the sound. The emulated USB port is slower than a real one and loses samples now and then; it says nothing about a real scope's processor.
 * **Without a stick** (`make test-sdr`): the filters, the drawn screens, and the generator's sound without a stream: 15 minutes with clocks 80 and 100 ppm apart, at most 19 ms left out or repeated when it starts again.
-* **Not tried yet:** a real scope, a hub with WiFi, other sticks, speech on the air band and from amateurs.
+* **Not tried yet:** a real scope, other sticks, speech on the air band and from amateurs.
 
 ## Licence
 
