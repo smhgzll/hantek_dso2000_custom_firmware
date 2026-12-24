@@ -398,6 +398,38 @@ if_down() {       # $1 = iface (also after the device disappeared)
   log "$ifc: down"
 }
 
+# An adapter can stop to send while it still receives (AR9271, seen when the
+# scope was busy and sent much): it stays joined, nothing in the kernel's log,
+# and it came back only when it was taken down and up. So the router is asked
+# now and then, and when it does not answer any more the adapter starts again.
+# A router that never answered is left alone; one that stays silent is tried
+# less and less often.
+gw_read() {       # $1 = iface, $2 = the kernel's table; sets GW, empty without a router (no subshell)
+  GW=""
+  while read -r _i _d _g _x; do
+    [ "$_i" = "$1" ] && [ "$_d" = 00000000 ] && [ "$_g" != 00000000 ] || continue
+    _b=${_g#??????}; _c=${_g#????}; _c=${_c%??}; _e=${_g#??}; _e=${_e%????}; _f=${_g%??????}
+    GW=$((0x$_b)).$((0x$_c)).$((0x$_e)).$((0x$_f)); return
+  done < "$2"
+}
+GD_NEXT=0; GD_OK=""; GD_MISS=0; GD_NEED=4
+wifi_guard() {    # $1 = loop counter
+  [ "$1" -ge "$GD_NEXT" ] || return 0
+  _x=""; { read -r _x < "/sys/class/net/$WIFI_IF/carrier"; } 2>/dev/null
+  [ "$_x" = 1 ] || { GD_MISS=0; return 0; }     # not joined: wpa_supplicant's work
+  gw_read "$WIFI_IF" /proc/net/route
+  [ -n "$GW" ] || { GD_NEXT=$(($1 + 10)); return 0; }
+  if ping -c 1 -W 2 "$GW" >/dev/null 2>&1; then
+    [ $GD_NEED -gt 4 ] && log "$WIFI_IF: the router answers again"
+    GD_OK=1; GD_MISS=0; GD_NEED=4; GD_NEXT=$(($1 + 10)); return 0
+  fi
+  [ -n "$GD_OK" ] || { GD_NEXT=$(($1 + 30)); return 0; }
+  GD_MISS=$((GD_MISS + 1)); [ $GD_MISS -ge $GD_NEED ] || return 0
+  log "$WIFI_IF: joined, but the router does not answer any more: starting the adapter again"
+  GD_MISS=0; GD_NEED=$((GD_NEED * 2)); [ $GD_NEED -gt 150 ] && GD_NEED=150
+  if_down "$WIFI_IF"                            # the next pass brings it up
+}
+
 all_down() {
   [ -n "$WIFI_IF" ] && if_down "$WIFI_IF"
   for f in "$RUN"/eth.*; do [ -f "$f" ] && if_down "${f#$RUN/eth.}"; done
@@ -793,7 +825,8 @@ cmd_daemon() {
     else
       active=1; step
       case "$ST" in
-        connected|wired) [ "$ST" != "$last" ] && { NTP_NEXT=$((n + 3)); NTP_BAD=0; }; ntp_check $n; mdns_check ;;
+        connected|wired) [ "$ST" != "$last" ] && { NTP_NEXT=$((n + 3)); NTP_BAD=0; }; ntp_check $n; mdns_check
+          [ -n "$WIFI_IF" ] && [ "${C_MODE:-client}" = client ] && [ -f "$RUN/ip.$WIFI_IF" ] && wifi_guard $n ;;
         ap) mdns_check ;;
         *) if [ -f "$RUN/usbnet" ]; then mdns_check; else mdns_stop; fi ;;
       esac

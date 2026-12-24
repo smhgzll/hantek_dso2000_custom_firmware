@@ -43,6 +43,7 @@
  * SDR:    GET /api/sdr, GET /api/sdr/audio?n=N, POST /api/sdr (the receiver,
  *         sdr_job.c).
  * DAB:    GET /api/dab, POST /api/dab (the digital radio stations, dab_job.c)
+ * screen saver: GET /api/saver, POST /api/saver (saver.c)
  * TV:     GET /api/tv, GET /api/tv/audio?n=N, GET /api/tv/frame, POST /api/tv
  *         (the analog TV, tv_job.c)
  * Camera: GET /api/cam, GET /api/cam/picture, POST /api/cam (the USB camera's
@@ -1669,6 +1670,14 @@ static void api_screen(client_t *c, const char *query, const char *hdrs)
     uint32_t h; size_t len;
     char since[16] = "";
     if (query) form_get(query, "h", since, sizeof since);
+    /* A screen saver is another picture at every look, of a megabyte: sent as fast as the page asks, they took all of the
+     * processor, and a WiFi adapter that stopped to send within two minutes. So one in three seconds */
+    static int64_t saver_us;
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    int64_t t = now.tv_sec * 1000000LL + now.tv_nsec / 1000;
+    if (since[0] && t - saver_us < 3000000 && saver_on()) { reply(c, 204, "No Content", NULL, NULL, 0, NULL); return; }
+    saver_us = t;
     if (screen_rle(&h, &len)) { reply_text(c, 503, "Unavailable", "no framebuffer\n"); return; }
     char hx[16]; snprintf(hx, sizeof hx, "%08x", h);
     if (!strcmp(hx, since)) { reply(c, 204, "No Content", NULL, NULL, 0, NULL); return; }
@@ -2347,6 +2356,38 @@ static void api_dab_audio(client_t *c, const char *query)
     free(b);
 }
 
+/* GET  /api/saver   JSON: the settings, whether it is on, the last weather (saver_json)
+ * POST /api/saver   name=NAME&value=VALUE as in "dsomod saver set", show=1|0, or
+ *                   city=NAME (empty: none; asks the internet, up to half a minute) */
+static void measures(void)              /* somebody measures over the web: no screen saver now */
+{
+    static time_t last;
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    if (last && t.tv_sec - last < 5) return;
+    last = t.tv_sec;
+    int fd = open(WEB_MEASURES, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0) return;
+    dprintf(fd, "%ld\n", (long)t.tv_sec);
+    close(fd);
+}
+static void api_saver_get(client_t *c)
+{
+    char *j = saver_json();
+    if (!j) { reply_text(c, 500, "Internal Server Error", "no memory\n"); return; }
+    reply(c, 200, "OK", "application/json", j, strlen(j), NULL);
+    free(j);
+}
+static void api_saver_post(client_t *c, char *body)         /* in a child */
+{
+    char name[16], val[80] = "", msg[160] = "";
+    if (!form_get(body, "name", name, sizeof name) || !name[0]) { reply_text(c, 400, "Bad Request", "name=NAME&value=VALUE\n"); return; }
+    form_get(body, "value", val, sizeof val);
+    int r = saver_set(name, val, msg, sizeof msg - 2);
+    if (!msg[0]) snprintf(msg, sizeof msg, "%s", r ? "Screen saver: phoenix's hooks are not running" : "ok");
+    strcat(msg, "\n");
+    reply_text(c, r ? 400 : 200, r ? "Bad Request" : "OK", msg);
+}
 static void api_dab_get(client_t *c)
 {
     char *j = dab_json();
@@ -2536,8 +2577,8 @@ static void handle(client_t *c, char *hend, int blen)
     else if (post && !strcmp(path, "/api/password")) api_password(c, body);
     else if (post && !strcmp(path, "/api/scpi")) in_child(c, api_scpi, body);
     else if (post && !strcmp(path, "/api/scpi/batch")) in_child(c, api_scpi_batch, body);
-    else if (get && !strcmp(path, "/api/meas")) in_child(c, api_meas, query);
-    else if (get && !strcmp(path, "/api/wave")) in_child(c, api_wave, query);
+    else if (get && !strcmp(path, "/api/meas")) { measures(); in_child(c, api_meas, query); }
+    else if (get && !strcmp(path, "/api/wave")) { measures(); in_child(c, api_wave, query); }
     else if (get && !strcmp(path, "/api/arb")) api_arb_get(c, query);
     else if (post && !strcmp(path, "/api/arb")) in_child(c, api_arb_put, body);
     else if (get && !strcmp(path, "/api/la")) api_la_get(c);
@@ -2555,6 +2596,8 @@ static void handle(client_t *c, char *hend, int blen)
     else if (get && !strcmp(path, "/api/sdr/audio")) api_sdr_audio(c, query);
     else if (post && !strcmp(path, "/api/sdr")) in_child(c, api_sdr_post, body);
     else if (get && !strcmp(path, "/api/dab")) api_dab_get(c);
+    else if (get && !strcmp(path, "/api/saver")) api_saver_get(c);
+    else if (post && !strcmp(path, "/api/saver")) in_child(c, api_saver_post, body);
     else if (get && !strcmp(path, "/aac.wasm")) reply(c, 200, "OK", "application/wasm", WEB_AAC, sizeof WEB_AAC, "Content-Encoding: gzip\r\n");
     else if (get && !strcmp(path, "/api/dab/audio")) api_dab_audio(c, query);
     else if (post && !strcmp(path, "/api/dab")) in_child(c, api_dab_post, body);

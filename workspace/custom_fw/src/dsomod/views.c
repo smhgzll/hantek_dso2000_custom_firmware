@@ -13,6 +13,8 @@
  *   Harmonics, Segments            Spectrum, Bode, Curve Tracer, the meter, the receiver, the TV, DAB and each other
  *   logic lanes                    Spectrum, Bode, Curve Tracer, the meter, the receiver, the TV, DAB
  *
+ * The screen saver (saver.c) closes for each of them, and comes to none.
+ *
  * The Logger and the MQTT client go on: they record, they have no screen.
  *
  * A menu command only tells the others to stop (view_take): it runs on
@@ -43,12 +45,13 @@ static const struct {
     { VIEW_SEG, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_METER | VIEW_SDR | VIEW_TV | VIEW_DAB, seg_busy, seg_close, "Segments" },
     { VIEW_CAM, VIEW_METER | VIEW_SDR | VIEW_TV | VIEW_DAB | VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_HARM | VIEW_SEG | VIEW_LANES, cam_busy, cam_stop, "the camera" },
     { VIEW_LANES, VIEW_SPECTRUM | VIEW_BODE | VIEW_CURVE | VIEW_METER | VIEW_SDR | VIEW_TV | VIEW_DAB, lanes_running, lanes_close, "the logic lanes" },
+    { VIEW_SAVER, 0, saver_busy, saver_close, "the screen saver" },
 };
 #define NVIEWS ((int)(sizeof VIEWS / sizeof VIEWS[0]))
 
 static unsigned closes(unsigned me)
 {
-    for (int i = 0; i < NVIEWS; i++) if (VIEWS[i].me == me) return VIEWS[i].closes;
+    for (int i = 0; i < NVIEWS; i++) if (VIEWS[i].me == me) return me == VIEW_SAVER ? 0 : VIEWS[i].closes | VIEW_SAVER;
     return 0;
 }
 
@@ -71,6 +74,12 @@ const char *view_wait(unsigned me, int ms)
         struct timespec n = { 0, 50 * 1000000L };
         nanosleep(&n, NULL);
     }
+}
+
+const char *view_open(void)
+{
+    for (int i = 0; i < NVIEWS; i++) if (VIEWS[i].me != VIEW_SAVER && VIEWS[i].busy()) return VIEWS[i].name;
+    return NULL;
 }
 
 void settings_lent(int on)

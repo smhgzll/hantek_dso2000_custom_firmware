@@ -28,7 +28,7 @@ import native_menu as N         # noqa: E402
 LIST = 'f1 wait1000 %smulti.push wait2000'
 WALK = ['acquire', 'display', 'measure', 'save', 'wavegen', 'utility', 'ch1', 'ch2']
 TYPES = [('trigger', 'trig_', 'trig_decode_'), ('math', 'math_', None), ('decode', 'trig_decode_', None)]
-OWN = ('apps', 'system', 'spectrum')    # dsomod's own menus: apps_menu.py
+OWN = ('apps', 'system', 'spectrum', 'saver')     # dsomod's own menus: apps_menu.py, saver.py
 
 
 def wanted(c):

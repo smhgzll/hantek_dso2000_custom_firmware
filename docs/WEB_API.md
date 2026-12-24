@@ -39,8 +39,9 @@ tested on a real scope.**
 |---|---|
 | `GET /` | the web page |
 | `GET /api/status` | JSON: `model`, `version`, `serial`, `features` (the [experimental features](EXPERIMENTAL.md) that are on), `net_allow` (the `NET_ALLOW` list in use, empty = everyone), `https` ([below](#https); `null` when off), `uptime`, `net`, `phoenix`, `scpi`, `scpi_port`, `default_password`, `terminal` (whether `/api/term` is on). It includes the serial number |
-| `GET /api/screen?h=HASH` | the screen, run-length coded ([below](#screen)); `204` when it still has hash `HASH` |
+| `GET /api/screen?h=HASH` | the screen, run-length coded ([below](#screen)); `204` when it still has hash `HASH`. While a [screen saver](SCREENSAVER.md) is on, a request with `h` gets one picture in three seconds and `204` in between |
 | `GET`, `POST /api/display` | the scope's own display: `{"on":true}`; `on=0` switches it off, `on=1` on, on every screen ([DISPLAY_OFF.md](DISPLAY_OFF.md)). `GET /api/status` has it as `display` |
+| `GET`, `POST /api/saver` | the [screen saver](SCREENSAVER.md): `open`, the settings, `city` and the last weather as `now` (`temp10` in 1/10 °C, `text`, `age` in s); `POST` with `name=NAME&value=VALUE`: `after`, `saver`, `when`, `weather`, `hours` as in `dsomod saver set`, `show` with `1` or `0`, `city` with a name (answers when the city was looked up, up to half a minute) or nothing |
 | `POST /api/key` | `k=NAME&n=COUNT&hold=MS`: a front panel key or knob ([names](#keys)) |
 | `POST /api/scpi` | `c=COMMAND`: one SCPI command through phoenix's own parser; the raw answer (`X-SCPI-Ms` header: how long it took) |
 | `POST /api/scpi/batch` | text body, one command per line (at most 48): JSON `{"a": [answer or null, ...]}` |

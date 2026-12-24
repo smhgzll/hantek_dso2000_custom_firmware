@@ -33,6 +33,13 @@ type = button
 text = Display Off
 exec = /usr/bin/dsomod display off
 
+# System > Screen Saver: its own menu (74-saver.menu)
+item
+menu = system
+type = menu
+text = Screen Saver
+open = saver
+
 # System > USB Devices: what is plugged into the front USB port
 item
 menu = system

@@ -31,6 +31,8 @@ SRCS += cam.c mjpeg.c cam_job.c cam_ui.c
 SRCS += tv.c tv_job.c
 # the DAB list (docs/DAB.md; make test-dab)
 SRCS += dab.c dabsnd.c dab_job.c dab_ui.c
+# the screen savers (docs/SCREENSAVER.md; make test-saver)
+SRCS += saver.c saver_draw.c vg.c weather.c
 # instruments (docs/TRIGGER.md)
 SRCS += instr.c trig.c jitter.c
 SRCS += smooth.c
@@ -75,6 +77,12 @@ $(OUT)/dabsnd.o: dab.h dabsnd.h
 $(OUT)/dabsnd.o: CFLAGS += -O3
 $(OUT)/dab_job.o $(OUT)/nograb.so: ddcb.h
 $(OUT)/dab_job.o: dabsnd.h
+$(OUT)/saver.o $(OUT)/saver_draw.o $(OUT)/weather.o: saver.h vg.h spec_shm.h mui.h mouse.h ptr.h instr.h
+# these paint
+$(OUT)/saver_draw.o $(OUT)/vg.o: CFLAGS += -O2
+$(OUT)/vg.o: vg.h vfonts.h
+$(OUT)/weather.o: CFLAGS += -I$(BEARSSL)/inc
+$(OUT)/weather.o: wx_ca.h
 # the TV's run for every sample
 $(OUT)/tv.o: CFLAGS += -O2
 $(OUT)/la_lanes.o: lanes.h

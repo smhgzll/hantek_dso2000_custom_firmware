@@ -66,6 +66,7 @@ static void usage(void)
         "  dsomod rtl ...  (the same with an RTL-SDR stick)|test [SECONDS]\n"
         "                            a receiver: FM with RDS, AM, SSB, CW; the sound on the web page\n"
         "  dsomod dab on|off|status|set NAME VALUE\n"
+        "  dsomod saver show|off|status|city NAME|set NAME VALUE\n"
         "                            the digital radio stations (DAB, DAB+) that are on the air: their list, no sound\n"
         "  dsomod tv on|off|status|set NAME VALUE|play FILE|bench FILE\n"
         "                            an analog PAL TV (VHF E2-E12) at CH1 or CH2, the picture on the LCD,\n"
@@ -216,6 +217,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "sdr") || !strcmp(c, "rtl")) return cmd_sdr(argc, argv);
     if (!strcmp(c, "tv"))          return cmd_tv(argc, argv);
     if (!strcmp(c, "dab"))         return cmd_dab(argc, argv);
+    if (!strcmp(c, "saver"))       return cmd_saver(argc, argv);
     if (!strcmp(c, "cam"))         return cmd_cam(argc, argv);
     if (!strcmp(c, "harmonics"))   return cmd_harmonics(argc, argv);
     if (!strcmp(c, "spectrum"))    return cmd_spectrum(argc, argv);

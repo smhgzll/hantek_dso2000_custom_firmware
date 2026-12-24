@@ -22,6 +22,8 @@
 #   make test-sdr    the receiver: made-up stations to sound, RDS, the choice of the sample rate;
 #                   its screens in every theme, drawn on the host (cc)
 #   make test-cam    the camera: its pictures' decoder, its screen in every theme (cc, python3 with Pillow)
+#   make test-net    the guard for a WiFi adapter that stops to send (sh)
+#   make test-saver  the screen savers as pictures, and reading the weather (cc)
 #   make test-dab    the DAB list: made-up blocks through noise, echoes and the scope's converter, and its screens (cc)
 #   make test-tv     the PAL TV decoder on a made-up station sampled in runs, with pictures (cc)
 #   make test-mouse  the mouse pointer: pixels, clicks and keys, on a framebuffer that is a file (cc)
@@ -286,6 +288,14 @@ test-cam:
 test-tv:
 	sh tests/tv/run.sh build/tv
 
+# the screen savers as pictures (build/saver/pictures/*.png), and the weather's answer, whole and broken
+test-saver:
+	sh tests/saver/run.sh build/saver
+
+# the network program's guard for a WiFi adapter that stops to send
+test-net:
+	sh tests/net/run.sh
+
 # DAB: made-up blocks of Band III to their stations; the screens go to build/dab/THEME/*.png
 test-dab:
 	sh tests/dab/run.sh build/dab
@@ -344,4 +354,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-menu test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand test-meter test-sdr test-cam test-tv test-dab test-mouse plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-menu test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand test-meter test-sdr test-cam test-tv test-dab test-saver test-net test-mouse plugins plugin-sign test-plugins emu shell clean

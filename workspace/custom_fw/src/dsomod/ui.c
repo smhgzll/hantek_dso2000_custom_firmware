@@ -1273,15 +1273,17 @@ int cmd_watch(int argc, char **argv)
     oom_adj(OOM_WATCHER);               /* the last to go when memory runs out */
     wd_init(&cf);                       /* phoenix watchdog (watchdog.c) */
     long last_wd = 0;
+    int see = 0;                        /* the keys are looked at although there is no hotkey */
 
     for (;;) {
+        saver_watch(1);                 /* (after a screen of ours the time starts again) */
         input_t in; int ndev = count_event_devs();
         int have_in = !input_open(&in, &cf), opened = in.n;
         long down = 0, last_usb = 0, last_scan = now_ms();
         int launch = 0;
         while (!launch) {
             int t, c, v;
-            if (hot && now_ms() - last_scan > 2000) {
+            if ((hot | see) && now_ms() - last_scan > 2000) {
                 last_scan = now_ms();
                 int nd = count_event_devs();
                 if (nd != ndev || in.n != opened) {     /* devices appeared / went away (or one for another: input_raw()) */
@@ -1292,9 +1294,12 @@ int cmd_watch(int argc, char **argv)
                     klog("watcher: %d input device(s)", have_in ? in.n : 0);
                 }
             }
-            if (have_in && hot && input_raw(&in, 250, &t, &c, &v)) {
-                if (t == EV_KEY && c == hot) down = v ? (down ? down : now_ms()) : 0;
-            } else if (!have_in || !hot) usleep(250000);
+            int pressed = 0;
+            if (have_in && (hot | see) && input_raw(&in, 250, &t, &c, &v)) {
+                pressed = 1;
+                if (hot && t == EV_KEY && c == hot) down = v ? (down ? down : now_ms()) : 0;
+            } else if (!have_in || !(hot | see)) usleep(250000);
+            see = saver_watch(pressed);         /* the screen saver's idle time (saver.c) */
             long now = now_ms();
             if (now - last_wd >= 2000) {
                 last_wd = now;

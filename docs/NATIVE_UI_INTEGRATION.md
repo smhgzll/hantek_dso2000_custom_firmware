@@ -163,7 +163,7 @@ Save SigMF.
 Until 2026-12-13 these were spread over Math, Acquire, Measure, Display, Wave Gen and
 Save/Recall, each with "Spec" in its name.
 
-**System** has dsomod Menu, Network, Web Server, Net Info, Time Sync, Zone East, Zone West, Display Off, USB Devices,
+**System** has dsomod Menu, Network, Web Server, Net Info, Time Sync, Zone East, Zone West, Display Off, Screen Saver (a menu of its own, [SCREENSAVER.md](SCREENSAVER.md)), USB Devices,
 Flash Health, Cal Info, Gen Cal (D models), SCPI Lock, Hook Report and Renderer, and with their
 features on Ext Module, Unsigned, MQTT and MQTT Info. Until 2026-12-13 they were
 in Utility itself, on its pages 2 to 5.

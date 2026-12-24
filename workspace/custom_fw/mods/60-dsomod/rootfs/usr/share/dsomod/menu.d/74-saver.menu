@@ -1,0 +1,65 @@
+# Utility > System > Screen Saver (opened by 71-system.menu): a clock, the
+# weather or a winter's night when the scope has nothing to do (dsomod saver,
+# docs/SCREENSAVER.md). Format: docs/NATIVE_UI_INTEGRATION.md. The city of the
+# weather is set on the web page (Info tab) or with "dsomod saver city NAME".
+
+# after so long without a key, a knob or the mouse
+item
+menu = saver
+type = choose
+text = Start After
+units = Off,1 min,2 min,5 min,10 min,15 min,30 min,60 min
+values = 0,1,2,5,10,15,30,60
+state = /etc/dsomod/saver.conf AFTER
+default = 0
+exec = /usr/bin/dsomod saver set after {}
+
+# Mix: another one every 10 minutes
+item
+menu = saver
+type = choose
+text = Saver
+units = Flip Clock,Metal Dial,Weather,Winter,Scope Clock,Mix
+values = flip,dial,weather,winter,scope,mix
+state = /etc/dsomod/saver.conf SAVER
+default = flip
+exec = /usr/bin/dsomod saver set saver {}
+
+# No Signal: no channel that is on has a signal; Channels Off: none is on;
+# Always: whatever is on the screen
+item
+menu = saver
+type = choose
+text = Start When
+units = No Signal,Channels Off,Always
+values = signal,channels,always
+state = /etc/dsomod/saver.conf WHEN
+default = signal
+exec = /usr/bin/dsomod saver set when {}
+
+item
+menu = saver
+type = button
+text = Show Now
+exec = /usr/bin/dsomod saver show
+
+# degrees Celsius or Fahrenheit; Off: nothing is asked from the internet
+item
+menu = saver
+type = choose
+text = Weather
+units = Off,Celsius,Fahrenheit
+values = off,c,f
+state = /etc/dsomod/saver.conf WEATHER
+default = c
+exec = /usr/bin/dsomod saver set weather {}
+
+item
+menu = saver
+type = choose
+text = Hours
+units = 24 h,12 h
+values = 24,12
+state = /etc/dsomod/saver.conf HOURS
+default = 24
+exec = /usr/bin/dsomod saver set hours {}

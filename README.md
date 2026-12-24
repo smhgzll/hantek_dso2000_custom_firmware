@@ -41,6 +41,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | **A better scope** | exact frequency and time measurements, a trigger that holds, smoothing filters, more pictures a second, themes | [what is fixed](docs/FIXES.md) |
 | **Network** | with a USB WiFi adapter: the scope in your browser, SCPI, SSH, the clock from the internet | [below](#network-and-web-page) |
 | **Mouse and keyboard** | plug them into the front port; the mouse has a pointer on the scope's screen | [guide](docs/guides/mouse.md) |
+| **Screen saver** (not in 0.16.0 yet) | a clock with metal flaps, a dial, the weather, a winter's night with snow, when the scope has nothing to do | [document](docs/SCREENSAVER.md) |
 | **Service** | full backup and restore, checks of the flash and the calibration, a watchdog, a safe mode | [below](#backups) |
 
 "D models" are the DSO2D10 and DSO2D15, the ones with a signal generator. Most instruments are in one menu, **Utility → Apps**; what concerns the scope itself is in **Utility → System**.
@@ -59,6 +60,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | RTL-SDR stick | FM radio, with one stick. Not the other bands | all bands and modes, with that stick |
 | USB hub with its own power supply | one 7-port hub: WiFi (AR9271) and the RTL-SDR stick together | yes |
 | A keyboard or mouse in the hub as well | a wireless keyboard's receiver, WiFi and the RTL-SDR stick together | keyboard, mouse, network and a USB stick at once |
+| Screen saver | the pictures and the start by itself; [WiFi can stop meanwhile](docs/SCREENSAVER.md#wifi-and-the-saver) | yes |
 | Digital radio (DAB+) | the list of 19 stations; the sound of those in one of two blocks | yes, with made-up stations |
 | Analog TV | **no picture seen yet**: no station to receive, and the processor is slow | from recordings of a made-up station |
 | Switching the display off | yes | yes |
@@ -513,8 +515,10 @@ ls -l out/
   `workspace/custom_fw/src/rtlsdr/`, and the model for the rest of the stick's driver ([docs/RTLSDR.md](docs/RTLSDR.md#licence)).
 - **BearSSL** (Thomas Pornin, MIT): TLS for the optional HTTPS, unmodified in
   `workspace/custom_fw/src/bearssl/`.
-- **Inter** and **JetBrains Mono** fonts (SIL OFL 1.1) for the graphics engine
+- **Inter** and **JetBrains Mono** fonts (SIL OFL 1.1) for the graphics engine and the screen savers
   ([docs/FONTS.md](docs/FONTS.md)).
+- **[Open-Meteo.com](https://open-meteo.com/)** (data under CC BY 4.0): the weather of the screen savers
+  ([docs/SCREENSAVER.md](docs/SCREENSAVER.md#the-weather)).
 
 ## License
 

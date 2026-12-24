@@ -66,6 +66,14 @@ python3 scripts/mkfont.py src/dsomod/dfonts.h INTER_DIR JBMONO_DIR
 the faces and their size in bytes. Check the archives' SHA-256 first, as listed above.
 With the same archives and Pillow the output is the same.
 
+The [screen savers](SCREENSAVER.md) draw letters at any size, so they have the outlines themselves in place of pixels: Inter Light,
+Medium (with the letters of Europe's languages, for the names of cities) and Bold, in `src/dsomod/vfonts.h`. `INTER_DIR` needs
+`Inter-Light.ttf`, `Inter-Medium.ttf` and `Inter-Bold.ttf`, Python needs fontTools:
+
+```sh
+python3 scripts/mkfont.py --outline src/dsomod/vfonts.h INTER_DIR
+```
+
 The [meter's](METER.md) large figures are Inter too, in three sizes, with only the characters that they need. 4 bits a pixel, in
 `src/dsomod/mfonts.h`, about 57 KB of the program:
 

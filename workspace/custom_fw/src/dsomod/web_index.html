@@ -235,6 +235,7 @@ select.win{flex:1;min-width:0}
 #slog{height:calc(100vh - 290px);min-height:240px;overflow:auto;background:#07090d;border:1px solid var(--line);border-radius:6px;padding:8px;font:13px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
 #slog .c{color:var(--acc)}#slog .a{color:var(--text)}#slog .e{color:var(--err)}#slog .m{color:var(--dim)}
 #slog a{color:#7ab8ff}
+#svform input{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px}#svform~.note a{color:#7ab8ff}
 .sform{display:flex;gap:6px;margin-top:8px;position:relative}
 /* Terminal (web_font.css goes in here: JetBrains Mono, as on the scope's own Terminal screen) */
 @TERM_FONT@
@@ -899,6 +900,18 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
       <p class="note" id="ckmsg"></p>
       <p class="note">Utility &rarr; System &rarr; Zone East or Zone West on the scope sets a fixed offset. A DS3231 or DS1307 module on the scope's I&sup2;C bus
         keeps the time without power; it is found by itself (docs/CLOCK.md).</p>
+    </div>
+    <div class="card"><h2>Screen saver</h2><table class="t" id="svtab"></table>
+      <p><label class="note">Saver <select id="svface"><option value="flip">Flip Clock<option value="dial">Metal Dial<option value="weather">Weather<option value="winter">Winter<option value="scope">Scope Clock<option value="mix">Mix</select></label>
+        <label class="note">after <select id="svafter"><option value="0">Off<option value="1">1 min<option value="2">2 min<option value="5">5 min<option value="10">10 min<option value="15">15 min<option value="30">30 min<option value="60">60 min</select></label>
+        <label class="note">when <select id="svwhen"><option value="signal">no channel has a signal<option value="channels">all channels are off<option value="always">whatever is on the screen</select></label></p>
+      <p><button class="btn sm" id="svshow">Show it now</button></p>
+      <form id="svform"><p><label class="note">City for the weather <input id="svcity" size="20" maxlength="60" autocomplete="off" placeholder="none"></label>
+        <button class="btn sm">Save</button></p></form>
+      <p class="note" id="svmsg"></p>
+      <p class="note">The scope asks <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> for the weather, and only when a city is set:
+        the city's name once, then its place to about 10 km, every half an hour while a saver is on. An empty field: it asks nothing.
+        On the scope: Utility &rarr; System &rarr; Screen Saver.</p>
     </div>
     <div class="card"><h2>Keyboard (Scope tab)</h2><table class="t" id="ktab"></table></div>
     <div class="card"><h2>Features</h2><table class="t" id="ftab"></table>
@@ -2032,6 +2045,37 @@ $("#cksync").addEventListener("click", async () => { await ckPost("sync=1"); set
 $("#ckntp").addEventListener("change", e => ckPost("ntp=" + (e.target.checked ? 1 : 0)));
 setInterval(ckDraw, 1000);
 
+/* ------------------------------------------------------------ screen saver */
+const SV = { j: null };
+async function svLoad() {
+  if (!$("#info").classList.contains("act")) return;
+  try {
+    const r = await fetch("/api/saver", { cache: "no-store" });
+    if (authGone(r) || !r.ok) return;
+    const j = SV.j = await r.json(), deg = t => j.weather === "f" ? Math.round(t * .18 + 32) + " °F" : Math.round(t / 10) + " °C";
+    $("#svtab").innerHTML = [
+      ["Now", j.open ? "on the scope's screen" : j.after ? "comes after " + j.after + " min" : "does not come by itself"],
+      ["Weather", j.weather === "off" ? "off (Utility → System → Screen Saver)" : !j.city ? "no city is set" : j.city + (j.now ? ": " + deg(j.now.temp10) + ", " + j.now.text : "")],
+    ].map(([a, b]) => "<tr><th>" + a + "</th><td>" + esc(b) + "</td></tr>").join("");
+    for (const [id, v] of [["#svface", j.saver], ["#svafter", String(j.after)], ["#svwhen", j.when]]) if (document.activeElement !== $(id)) $(id).value = v;
+    if (document.activeElement !== $("#svcity") && !SV.busy) $("#svcity").value = j.city;
+    $("#svshow").textContent = j.open ? "Close it" : "Show it now";
+  } catch (e) { /* again in a moment */ }
+}
+async function svPost(name, value) {
+  SV.busy = true;
+  $("#svmsg").textContent = name === "city" && value ? "Looking for it…" : "";
+  try {
+    const m = (await (await post("/api/saver", "name=" + name + "&value=" + encodeURIComponent(value))).text()).trim();
+    $("#svmsg").textContent = m === "ok" ? "" : m;
+  } catch (e) { $("#svmsg").textContent = e.message; } finally { SV.busy = false; }
+  await svLoad();
+}
+for (const [id, name] of [["#svface", "saver"], ["#svafter", "after"], ["#svwhen", "when"]]) $(id).addEventListener("change", e => svPost(name, e.target.value));
+$("#svshow").addEventListener("click", async () => { await svPost("show", SV.j && SV.j.open ? 0 : 1); setTimeout(svLoad, 3000); });
+$("#svform").addEventListener("submit", e => { e.preventDefault(); svPost("city", $("#svcity").value.trim()); });
+setInterval(svLoad, 5000);
+
 /* ------------------------------------------- external module (feature EXT) */
 const X = { shown: false, t: 0, busy: false };
 async function extLoad() {
@@ -2268,7 +2312,7 @@ $$("nav button").forEach(b => b.addEventListener("click", () => {
   $$("nav button").forEach(x => x.classList.toggle("act", x === b));
   $$("section").forEach(s => s.classList.toggle("act", s.id === b.dataset.tab));
   if (b.dataset.tab === "colors") loadColors().catch(e => toast(e.message));
-  if (b.dataset.tab === "info") { loadStatus(); loadFeatures(); ckLoad(); extLoad(); if (FEAT.has("PLUGINS")) plugList(); }
+  if (b.dataset.tab === "info") { loadStatus(); loadFeatures(); ckLoad(); svLoad(); extLoad(); if (FEAT.has("PLUGINS")) plugList(); }
   if (b.dataset.tab === "scpi") { sin.focus(); if (!slog.childNodes.length) logLine("m", scpiOK ? "Type a command, e.g. *IDN?" : "SCPI is not available right now.", ""); }
 }));
 loadStatus(); setInterval(loadStatus, 10000);

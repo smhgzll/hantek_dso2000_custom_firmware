@@ -126,6 +126,8 @@ static int logger_alive(void)
     return busy;
 }
 
+int logger_running(void) { return logger_alive(); }
+
 /* Is the stick still there? A pulled stick stays mounted while a file on it
  * is open (phoenix's umount fails: busy), and writes go on into the page
  * cache, so look at the device: /proc/mounts names it, sysfs has it while

@@ -60,6 +60,7 @@ Step by step, for using the scope:
 | [RTLSDR.md](RTLSDR.md) | Utility → Apps → RTL-SDR, the same receiver with an RTL-SDR stick at the front USB port, 24 to 1766 MHz: which sticks, the port and WiFi, the antenna, step by step, gain, correction, every message, how it works |
 | [DAB.md](DAB.md) | Utility → Apps → DAB, digital radio: the stations that are on the air, and their sound on the web page: step by step, the screen, every message, how it works |
 | [DISPLAY_OFF.md](DISPLAY_OFF.md) | The scope's display off and on, on every screen, from the web page, a key or a menu; what the display disturbs, measured |
+| [SCREENSAVER.md](SCREENSAVER.md) | Utility → System → Screen Saver: clocks, the weather, a winter's night when the scope has nothing to do; step by step, what leaves the scope for the weather, every message |
 | [TV.md](TV.md) | Utility → Apps → TV, an analog PAL television (VHF E2 to E12): the two modes, step by step, keys, the web page with the sound, every message, recordings, how it works, and what was tried for a faster wire |
 | [CAMERA.md](CAMERA.md) | Utility → Apps → Camera, a USB microscope on the LCD: which cameras, with one port and with a hub, step by step, the keys, saving, every message, how the packets get their room in the USB controller |
 | [HARMONICS.md](HARMONICS.md) | Math → Harmonics: THD, THD+N and the harmonics of a channel, how they are computed |

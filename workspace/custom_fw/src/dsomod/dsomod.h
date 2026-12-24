@@ -497,7 +497,7 @@ void harm_close(void);
 
 /* ----------------------------------------------------------------- views.c */
 /* one screen at a time in the wave area */
-enum { VIEW_SPECTRUM = 1, VIEW_BODE = 2, VIEW_CURVE = 4, VIEW_HARM = 8, VIEW_SEG = 16, VIEW_LANES = 32, VIEW_METER = 64, VIEW_SDR = 128, VIEW_CAM = 256, VIEW_TV = 512, VIEW_DAB = 1024 };
+enum { VIEW_SPECTRUM = 1, VIEW_BODE = 2, VIEW_CURVE = 4, VIEW_HARM = 8, VIEW_SEG = 16, VIEW_LANES = 32, VIEW_METER = 64, VIEW_SDR = 128, VIEW_CAM = 256, VIEW_TV = 512, VIEW_DAB = 1024, VIEW_SAVER = 2048 };
 /* While a job has phoenix's settings changed for its own use, between reading
  * them and putting them back: phoenix does not save them (pkey.c), so a
  * power-off in between leaves the user's. Ends with the process as well. */
@@ -506,6 +506,19 @@ void settings_lent(int on);
 void view_take(unsigned me);             /* tell the others to stop; does not wait, prints nothing */
 #define VIEW_WAIT_MS 12000
 const char *view_wait(unsigned me, int ms);   /* in me's job: until they have; NULL, or who has not */
+const char *view_open(void);             /* one that is open now (not the screen saver), NULL: none */
+
+/* ----------------------------------------------------------------- saver.c */
+/* the screen savers (saver.h, docs/SCREENSAVER.md) */
+int  cmd_saver(int argc, char **argv);
+int  saver_on(void);                        /* one is on the screen now */
+int  saver_show(void);                   /* from the menu */
+int  saver_busy(void);
+#define WEB_MEASURES "/tmp/dsomod-web.meas"   /* touched while the web page or a program there reads measurements or records */
+void saver_close(void);
+int  saver_watch(int pressed);           /* the watcher's idle time; 1: it wants to see the keys */
+char *saver_json(void);                  /* GET /api/saver, malloc'd */
+int  saver_set(const char *name, const char *value, char *msg, size_t n);   /* POST /api/saver; 0 ok */
 
 /* ------------------------------------------------------------------ spec.c */
 /* the spectrum analyzer (spec.h, docs/SPECTRUM_ARCHITECTURE.md) */
@@ -629,6 +642,7 @@ int  arb_put(int slot, const uint8_t *b, const char *name, char *msg, size_t mn)
 /* ------------------------------------------------------------------ logger.c */
 int  cmd_logger(int argc, char **argv);
 int  logger_start(void);
+int  logger_running(void);
 int  logger_stop(void);
 int  logger_set_every(const char *v);
 

@@ -44,6 +44,8 @@ Without any setting:
 - The **display can be switched off** on every screen, from the web page or by holding the Display
   key for two seconds; any key switches it on. For antennas at the input, which hear the display
   ([docs/DISPLAY_OFF.md](DISPLAY_OFF.md)).
+- A **screen saver** (off until you switch it on, after 0.16.0): a clock with metal flaps, a dial, the weather, a winter's
+  night with snow, when the scope has nothing to do ([docs/SCREENSAVER.md](SCREENSAVER.md)).
 - A **Terminal**, a root shell on the scope's screen: Ctrl+Alt+T on a USB keyboard, or the dsomod
   menu → Terminal; also a tab on the web page. `dsomod top` shows what runs on the scope
   ([docs/TERMINAL.md](TERMINAL.md)).
