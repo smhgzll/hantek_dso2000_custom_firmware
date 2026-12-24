@@ -63,7 +63,10 @@ every package it builds, and there is no reason to edit it:
 
 1. You select the file in Utility → Update → Update Firmware and press Start update.
 2. The updater in phoenix (the scope application) decrypts the file and unpacks
-   `package/` to `/dso/var/run/package/`.
+   `package/` to `/dso/var/run/package/`. The `.upk`, the decrypted archive, the tar and
+   the folder are all on the flash for a moment, so it needs about four times the size of
+   the package. Without that room it says `Updated Failed! Error code is -5`, runs nothing
+   and leaves its files in `/dso/var/run`; dsomod deletes them at the next start.
 3. It runs the `<cmd>` lines of `Manifest.xml` in order. In practice it runs
    `do_update.sh` as root.
 4. When the script returns, the updater carries on with its own final steps. These

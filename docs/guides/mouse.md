@@ -63,7 +63,7 @@ The **right button** is the **MENU** key: it closes the side menu, or goes one s
 | What you see | What to do |
 |---|---|
 | No pointer when you move the mouse | Unplug it and plug it in again. If there is a hub: try the mouse alone in the front port |
-| It works alone, but not with the other things on the hub | The scope's USB controller has only a few channels for all devices together. Unplug one: a network adapter takes the most of them, and a keyboard with a touchpad counts as two devices |
+| It works alone, but not with the other things on the hub | The scope's USB controller has only a few channels for all devices together. From 0.16.0 keyboards and mice share one of them, if the network is set up. With an older version, or without the network, unplug one: a network adapter takes the most of them, and a keyboard with a touchpad counts as two devices |
 | No pointer, also alone | Is `USB_KEYS=0` or `MOUSE_POINTER=0` in `/etc/dsomod/dsomod.conf`? Otherwise please report it, with the mouse's name |
 | A click on a value in a list does nothing | The scope closes its own lists 3 seconds after the last key or turn of the wheel. Open the list again. A grey value cannot be chosen |
 | You do not want a pointer | `MOUSE_POINTER=0` in `/etc/dsomod/dsomod.conf`, then restart: the wheel is the V0 knob and the left button its push, as before 0.14.0 |

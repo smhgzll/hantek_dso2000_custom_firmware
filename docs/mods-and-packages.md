@@ -86,18 +86,36 @@ The mods in this repository:
    symbolic links only, no folders, so folders that already exist on the scope keep their
    owner and permissions. `tar` creates missing folders when it unpacks.
 
+Then everything in the main package but `do_update.sh` and `Manifest.xml` (Hantek's files,
+the mods, `tools/`) goes into one file, `payload.tar.xz` (since 0.16.0). The scope's updater
+keeps the `.upk`, what it decrypts, the tar and the unpacked folder on the flash at the same
+time, about four times the size of the package. With 6.1 MB (0.15.0) that was about 24 MB,
+more than some scopes have free, and the updater stopped with error -5; with 3.6 MB it is
+about 14. `mkpkg.sh` unpacks the file again and compares it, and writes its MD5 into
+`do_update.sh`. BusyBox's `xz` on the scope reads it: CRC32 only, no filters.
+Unpacked the contents are 20 MB, about 12 MB on the scope's flash, which packs its files itself.
+With the copies that phoenix keeps meanwhile the whole installation needs about 18 MB free: in the
+emulator 0.16.0 went over 0.15.0 with 17.5 MB free, 1.6 MB of them left at the lowest point; with
+15.5 MB it refused and changed nothing.
+
 ## What the main package does on the scope
 
 `templates/do_update_install.sh`, in order:
 
-1. Takes the package lock (waits up to 10 minutes for another package; changes nothing
+1. Deletes the updater's `.upk` and tar, which are not needed any more, checks
+   `payload.tar.xz` against its MD5 and unpacks it into the package's folder. If that
+   fails, it writes `FAILED:` with the reason and `Nothing was changed.` to the log,
+   deletes `/dso/var/run` and reboots.
+   Then it takes the package lock (waits up to 10 minutes for another package; changes nothing
    if it stays taken), copies `tools/dsomod` to `/tmp/dsomod_ui`, stops phoenix and
    D-Bus, and stops any running `dsomod`. Then checks the board, the flash layout and
    the model; a refusal changes nothing.
 2. Puts `dsomod-switch` and its start script `S03dsomod-switch.sh` in place (each synced
    before its rename), and lets it finish anything an earlier install left.
 3. **[1/5] Free space.** The mods' files are unpacked next to the package before they
-   are switched; without room for them the install stops here and changes nothing.
+   are switched, one mod after the other, and each mod's `rootfs.tar` is deleted as soon
+   as it is unpacked. So there must be room for the largest one; without it the install
+   stops here and changes nothing.
 4. **[2/5] Staging.**
    - Hantek's files: `mkpkg.sh` turns the steps of Hantek's `do_update.sh` into
      `official/files.list` (`scripts/official_files.py`, which refuses a script with

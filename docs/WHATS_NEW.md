@@ -2,6 +2,49 @@
 
 [← Back to the README](../README.md) · [Warnings](../README.md#-warnings-and-risks-read-this-first) · unofficial, AI-generated firmware
 
+## What is new in 0.16.0: RTL-SDR sticks, a USB hub, DAB+, better FM radio
+
+**Utility → Apps → RTL-SDR: the radio with a stick.** An RTL-SDR stick at the front USB port takes the place of the wire at CH1. It receives from 24 to 1766 MHz, and FM radio has no holes and no pieces, because every sample arrives.
+
+* The screen, the knobs, the web page and the sound at GEN OUT are the same as in **SDR**. New bands: PMR 446, 433 MHz, 868 MHz, Air Band UHF, amateur radio up to 23 cm.
+* **Sticks** with an RTL2832U and one of the tuners R820T, R820T2 or R828D. No driver has to be installed.
+* On a real DSO2D15 one stick was tried, with FM radio: one short gap in about six minutes, and a new station's sound after a good second. The other bands and modes were tried in the emulator only.
+* How to use it: [the first station](RTLSDR.md#the-first-station). Which sticks, the antenna, every message: [RTLSDR.md](RTLSDR.md).
+
+**A USB hub at the front port.** The WiFi adapter now works in a hub, and an RTL-SDR stick beside it, so the web page stays reachable. Tried on a real DSO2D15 with an AR9271 adapter and one 7-port hub that has its own power supply. A keyboard and a mouse fit in as well; that ran in the emulator only.
+
+* It needs dsomod's network kernel. Nothing has to be set.
+* **After each start of the scope** the stick has to be taken out of the hub and put in again once: the scope says so ([why](RTLSDR.md#plug-it-in)).
+* The USB camera still needs the port for itself.
+
+**FM radio with a wire is much better.** Nothing to buy and nothing to set: **Utility → Apps → SDR** as before. Measured on a real DSO2D15 with a plain wire, in a full FM band:
+
+| | 0.15.0 | 0.16.0 |
+|---|---|---|
+| Stations in the list | 22 | 62 to 69 |
+| From one station to the first sound of the next | 3 to 9 s | about 1.1 s |
+| Signal to noise of the five clearest stations (from one record) | 4 to 8 dB | 15 to 32 dB |
+
+Of 64 stations that were tried one after the other 55 came through. High tones are still a little rough: about 40 % of the signal is received, and the rest is calculated from it ([how](SDR.md#fm-radio-short-holes)).
+
+**The radio's sound at GEN OUT** (D models). Headphones or an amplifier at the signal generator's socket, no PC needed: page 2, **F2** (**Gen Sound**). [Step by step](guides/sdr.md#without-a-pc-headphones-at-gen-out).
+
+**Utility → Apps → DAB: digital radio.** The scope looks through Band III (174 to 240 MHz), shows which blocks there are and how strong they are, and lists their stations with bit rate, kind and language. **▶** in the web page's tab **DAB** plays a DAB+ station.
+
+* On a real DSO2D15 with a plain wire: 19 stations in two blocks, found in 38 to 63 s. The stations of one block played, those of the other did not, because other signals cover it at the lower rate the sound needs.
+* There is no DAB sound at GEN OUT: the scope's processor has no time left to decode it.
+* [Step by step](DAB.md#step-by-step) and [which stations can be played](DAB.md#which-stations-can-be-played).
+
+**The display off, on every screen.** The scope's own display disturbs an antenna at the input: a digital station had 4.2 dB with the usual picture and 8.1 dB without. Switch it off with **Display: on** on the web page, by holding the **Display** key for two seconds, or with **Utility → System → Display Off**; any key brings it back.
+An input without an antenna shows no difference. [What the display disturbs, and how to see it yourself](DISPLAY_OFF.md#what-the-display-disturbs).
+
+**Utility → Apps → TV: analog television, an experiment.** A PAL station from VHF (channels E2 to E12) in colour or black and white. It works with recordings of a made-up station. **On a real scope no picture has been seen yet**: there was no such station, and the processor is too slow for a smooth picture. [TV.md](TV.md).
+
+**Repaired:**
+
+* An app that was opened straight from another one (for example the voltmeter from the radio) could stay at its first message for ever.
+* The main package needs less room while it is installed: about 18 MB of the scope's memory in place of about 24. With too little the scope says `Updated Failed! Error code is -5`, or the bar stands still, or the installation stops and the scope restarts; nothing is changed.
+
 ## What is new in 0.15.0: SDR, a radio receiver
 
 **Utility → Apps → SDR** turns the scope into a radio receiver. Put a metre of wire into CH1, and it finds the stations, shows the strongest one in the middle of the spectrum and makes sound out of it, which you hear on the scope's web page.

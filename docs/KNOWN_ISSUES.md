@@ -171,9 +171,12 @@ Problems reported with Hantek's own software are in [STOCK_ISSUES.md](STOCK_ISSU
 
 ## USB keyboard and mouse
 
-* The USB controller has five endpoints for all devices. A hub with a USB stick, a USB
-  network adapter, a keyboard and a mouse was one device too many in the emulator
-  (`int hwep alloc failed`): the last one plugged in got no endpoint and does nothing.
+* Before 0.16.0 a hub with a USB stick, a USB network adapter, a keyboard and a mouse was one
+  device too many (`int hwep alloc failed`): the last one plugged in got no endpoint and did
+  nothing. On a real scope a wireless keyboard's receiver beside the WiFi adapter and an
+  RTL-SDR stick made the network break off. Now they [share an
+  endpoint](RTLSDR.md#a-hub-at-the-scopes-port), but only while the network kernel runs and
+  a network is set up, and so far only the emulator has shown it.
 * After phoenix builds a menu again, the first "next page" press (F6, or the panel's own
   key) is ignored. Press it again.
 * Also too many in the emulator: hub, USB stick, network adapter, logic analyzer and mouse. Without the stick the other four work together.
@@ -193,8 +196,8 @@ Problems reported with Hantek's own software are in [STOCK_ISSUES.md](STOCK_ISSU
   A USB 2.0 hub has not been tried on the scope. The web page's Logic tab with a WiFi
   dongle or a wired USB adapter needs a hub, as both sit on the front port; only a network
   over the back port (`USB_NET`) leaves the front port to the analyzer.
-* The analyzer needs one of the USB controller's five endpoints (see the keyboard section
-  below). With a hub full of other devices it may get none.
+* The analyzer needs one of the USB controller's three receive endpoints (see the keyboard
+  section above). With a hub full of other devices it may get none.
 * phoenix is stopped while the analyzer screen is open; the analog channels do not run
   then.
 * EXT sync of the D0–D7 lanes was tested in the emulator only. fx2lafw's delay from PA1

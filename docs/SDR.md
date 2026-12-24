@@ -9,7 +9,7 @@ there, who is on it and what is being said at the moment; it is not for listenin
 **Without gaps: Pieces → Gapless.** AM, USB, LSB, CW and narrow FM go on without a break. So does FM radio (WFM), for most stations at a rate that is faster than the wire, with [short holes](#fm-radio-short-holes) that are calculated from the signal, or without dsomod's kernel module with [longer ones](#fm-radio-with-parts-left-out) that the web page fills in: with a plain wire 22 of a full band's stations went on without a gap, some of them clean, some with noise. [A tuned antenna](#fm-radio-without-gaps) should make it better.
 The receiver finds out by itself and stays in pieces where a station is not heard that way. [How to turn it on](#gapless-step-by-step).
 
-Status (version 0.15.0):
+Status (version 0.16.0):
 
 * All modes, RDS, the web page and the keys have run **in the emulator**, with made-up stations at the input, and the arithmetic [on a PC](#how-it-was-tested).
 * The arithmetic has also worked on **recordings of a real DSO2D15** with a wire at CH1: five FM stations gave clear speech and music, two of them a station name or parts of it. The recordings were turned into sound on a PC,

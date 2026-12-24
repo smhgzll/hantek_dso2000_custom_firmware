@@ -5,7 +5,7 @@ The antenna goes into CH1 or CH2. There is no tuner: the scope's converter takes
 
 This is a different thing from the web Analyzer's [Analog TV](EXPERIMENTAL.md#analog-tv), which turns one record of a composite video signal (from a camera or a VCR's video output, not from an antenna) into one black-and-white picture.
 
-Status (2026-12-22, not in a release yet):
+Status (version 0.16.0, an experiment):
 
 * **On a PC** the decoder turned a made-up PAL station into its picture and its sound, in both modes, on eleven channels, with noise, with a station whose clock is 40 ppm off, and without a sound carrier ([how it was tested](#how-it-was-tested)).
   The same code built for the scope's processor and run under `qemu-arm` gave byte for byte the same pictures.
@@ -49,7 +49,7 @@ Band III (E5 to E12) lies above the bandwidth of every model (100 or 150 MHz): t
 ## What you need
 
 * **An antenna or a wire** at CH1 or CH2. For band I (E2 to E4) about 1.4 m of wire, for band III (E5 to E12) about 0.4 m, into the middle of the BNC socket; a probe with only a wire at its tip works too, with its switch at **1X**. An outdoor TV antenna for that band with a 75 Ω cable is much better.
-* The same as the [SDR](SDR.md): phoenix 20250418 with dsomod's hooks (any dsomod package installs them), and a dsomod package with the TV in it (none is released yet). For the sound: the scope in the network ([network and web page](../README.md#network-and-web-page)) and a browser.
+* The same as the [SDR](SDR.md): phoenix 20250418 with dsomod's hooks (any dsomod package installs them), and dsomod 0.16.0 or later. For the sound: the scope in the network ([network and web page](../README.md#network-and-web-page)) and a browser.
 * **Never connect a transmitter's output**, and no outdoor antenna during a thunderstorm.
 
 ## Step by step

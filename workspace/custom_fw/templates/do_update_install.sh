@@ -4,6 +4,39 @@
 #   mods                   : @MODS@
 # Runs on the scope from Utility -> Update, package unpacked in /dso/var/run/package
 PKG=/dso/var/run/package
+PATH=${PATH:+$PATH:}/sbin:/usr/sbin:/bin:/usr/bin
+export PATH
+
+# ---------------------------------------------------------------- the contents
+# They come as one packed file. The updater keeps the .upk, the tar out of it and
+# this folder on the flash at the same time, so the package takes its own size
+# three times before this script runs (docs/mods-and-packages.md). Its first two
+# are not needed any more and make room for the contents. Nothing of the scope is
+# changed here.
+if [ -f "$PKG/payload.tar.xz" ]; then
+  rm -f /dso/var/run/dso3kb.upk /dso/var/run/dso3kb.upk.tar /dso/var/run/dso3kb.upk.tar.gz
+  sync
+  have=$(df -k /dso 2>/dev/null | tail -1 | awk '{print $(NF-2)}')
+  why=""
+  if [ "$(md5sum < "$PKG/payload.tar.xz" | cut -c1-32)" != "@PAYLOAD_MD5@" ]; then
+    why="the package did not arrive whole"
+  elif ! command -v xz > /dev/null; then
+    why="this scope has no xz to unpack the package"
+  elif ! xz -dc "$PKG/payload.tar.xz" | tar -xf - -C "$PKG" || [ ! -f "$PKG/payload.end" ]; then
+    why="not enough room on the flash to unpack the package ($have KB were free)"
+  fi
+  if [ -n "$why" ]; then
+    { echo "@FW_NAME@ @FW_VERSION@ (base @BASE_FW@)"; echo "FAILED: $why"; echo "Nothing was changed."; } > /tmp/dsomod_install.log
+    sed 's/^/dsomod-install: /' /tmp/dsomod_install.log > /dev/kmsg 2>/dev/null
+    mount | grep -q " /mnt/udisk " && cp /tmp/dsomod_install.log /mnt/udisk/dsomod_install.log
+    cd /; rm -rf /dso/var/run; sync
+    umount /mnt/udisk 2>/dev/null
+    reboot -f
+    exit 1
+  fi
+  rm -f "$PKG/payload.tar.xz" "$PKG/payload.end"
+fi
+
 # one package or recovery command at a time; a busy scope is left as it is
 . "$PKG/tools/pkgcheck.sh"
 pkg_lock "@FW_NAME@ install package" || exit 1
@@ -46,9 +79,15 @@ put_tool "$PKG/tools/S03dsomod-switch.sh" /etc/init.d/S03dsomod-switch.sh
 $SWITCH finish | while read l; do log "    $l"; done   # an earlier install cut short
 
 # ---------------------------------------------------------------- 1. room on the flash
-# the mods' files are unpacked next to the package before they are switched
-need=1024
-for t in "$PKG"/mods/*/rootfs.tar; do [ -f "$t" ] && need=$((need + $(wc -c < "$t") / 1024 * 11 / 10)); done
+# the mods' files are unpacked next to the package before they are switched, one
+# mod after the other, and each one's tar goes as soon as it is unpacked: so there
+# must be room for the largest
+need=0
+for t in "$PKG"/mods/*/rootfs.tar; do
+  [ -f "$t" ] || continue
+  n=$(($(wc -c < "$t") / 1024 * 11 / 10)); [ $n -gt $need ] && need=$n
+done
+need=$((need + 1024))
 free=$(df -k /dso 2>/dev/null | tail -1 | awk '{print $(NF-2)}')
 case "$free" in
   ''|*[!0-9]*) log "[1/5] Free space: unknown, going on" ;;
@@ -82,6 +121,7 @@ if [ -z "$failed" ]; then
     if [ -f "$m/rootfs.tar" ]; then
       mkdir -p "$STAGE/$name" && tar -xf "$m/rootfs.tar" -C "$STAGE/$name" \
         || { failed="cannot unpack $name"; break; }
+      rm -f "$m/rootfs.tar"
       (cd "$STAGE/$name" && find . ! -type d) | while IFS= read -r f; do
         printf '%s\t%s\t%s\n' "$STAGE/$name/${f#./}" "/${f#./}" own
       done >> $LIST

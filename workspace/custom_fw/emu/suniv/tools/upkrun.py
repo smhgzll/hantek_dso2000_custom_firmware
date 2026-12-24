@@ -14,7 +14,7 @@ The scope must show the stock look ("dsomod theme set stock"): the steps are
 recognised by its colours.
 
 Exit status 0 when phoenix started the update (it lists the package's files
-on the console) and, with --wait, PATTERN (a regular expression) appeared on
+on the console, or the package's own script writes there) and, with --wait, PATTERN (a regular expression) appeared on
 the console within --time seconds (default 900).
 """
 import argparse, os, re, shutil, subprocess, sys, time
@@ -145,11 +145,13 @@ def start_update(e, ndirs):
     else:
         return "no 'Start update' after the file was selected"
     # phoenix hides the side menu after a while, and then the first F3 only
-    # shows it again; the update has started when phoenix lists the package
+    # shows it again; the update has started when phoenix lists the package. A
+    # short list stays in phoenix's output buffer: then the script's first line
+    # tells it (dsomod's packages write to the kernel log)
     for k in ('f3', 'f3 wait1200 f3', 'f3 wait1200 f3'):
         off = e.log_size()
         e.key(k)
-        if e.wait_log(r'package/', off, 120):     # (60 s is too short on a busy PC)
+        if e.wait_log(r'package/|\] dsomod-(?!boot)[a-z]+: ', off, 150):   # (60 s is too short on a busy PC)
             return None
     return 'the update did not start'
 

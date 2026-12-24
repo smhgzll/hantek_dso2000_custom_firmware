@@ -1,13 +1,14 @@
 # Changelog
 
-## Unreleased: an analog TV, digital radio (DAB+), FM radio with short holes, RTL-SDR sticks
+## 0.16.0 (2026-12-24, pre-release): RTL-SDR sticks, a USB hub, digital radio (DAB+), much better FM radio
 
 ### Added
 
 * **Utility → Apps → RTL-SDR**: the radio receiver with an RTL-SDR stick at the front USB port in place of a wire at CH1 ([docs/RTLSDR.md](docs/RTLSDR.md)). 24 to 1766 MHz, every sample is there, so FM radio has no holes and no pieces; new bands PMR 446, 433 MHz, 868 MHz, Air Band UHF and amateur bands up to 23 cm; **Gain** by itself or fixed; a correction for the stick's crystal.
   Sticks with an RTL2832U and an R820T, R820T2 or R828D tuner. The driver needs no kernel module: it talks over usbfs. On the web page: **Open RTL-SDR** in the tab SDR. `dsomod rtl` on the console, and `dsomod rtl test` measures what the scope's USB port and processor make of a stick.
-* **A USB hub at the front port, with the WiFi adapter in it**: the network script loads the new kernel module `dsomod_usbhub` at each start ([how it works](docs/RTLSDR.md#a-hub-at-the-scopes-port)). An AR9271 adapter and an RTL-SDR stick ran together in a powered 7-port hub on a real DSO2D15. `USB_HUB=0` in the network settings leaves the module out.
-  Tested with a real stick at a PC (76 of 76 FM stations came through) and passed through into the emulator, **not on a real scope yet**. In Apps, DAB and TV moved down one place, and Camera to page 3.
+  With one stick (R820T) on a real DSO2D15, beside the WiFi adapter in a hub: FM radio at GEN OUT, one short gap in about six minutes, a new station's sound after 1.0 to 1.4 s. The other bands and modes were tried in the emulator only, with the real stick passed through. In Apps, DAB and TV moved down one place, and Camera to page 3.
+* **A USB hub at the front port, with the WiFi adapter in it**: the network script loads the new kernel module `dsomod_usbhub` at each start ([how it works](docs/RTLSDR.md#a-hub-at-the-scopes-port)). An AR9271 adapter and an RTL-SDR stick ran together in a powered 7-port hub on a real DSO2D15. With the receiver of a wireless keyboard in the hub as well the network broke off there as soon as the radio played; all keyboards, mice and the adapter's messages share one of the USB chip's three receive endpoints now, so that there is room again (tried in the emulator with a keyboard, a mouse, a network adapter and a USB stick at once: no key lost). `USB_HUB=0` in the network settings leaves the module out.
+  After each start of the scope a stick in a powered hub has to be pulled out and put in again once ([why](docs/RTLSDR.md#plug-it-in)). The camera and a network adapter still do not work at once.
 * The sound at GEN OUT without a stream from the FPGA: the generator starts again now and then, in a quiet moment, before its clock and the processor's are too far apart (`gensnd.h`).
 * **FM radio in Gapless sounds much better** ([docs/SDR.md](docs/SDR.md#fm-radio-short-holes)). The scope now reads about 9,800 short runs a second in place of 1,000 long ones, and calculates the sound through the holes between them from the signal; the web page has nothing left to guess. On a record of a real band the five clearest stations have 15 to 32 dB in place of 4 to 8.
   With very loud high tones it reads twice as many runs, if the processor has the time. It needs the new kernel module `dsomod_ring.ko`, part of the network kernel's modules; without it the receiver works as before.
@@ -37,9 +38,20 @@
 **Tested on a PC, in the emulator, and on a real DSO2D15 without an antenna.** The emulator has no DMA, so the live stream cannot run there; the screen, the keys and the web page ran with recordings. On the real scope the stream came without a loss (Gapless 9.62 MSa/s all the time, Colour 52 % of the time), but its processor decodes the picture from only about one sample in five or six: by the numbers the frame is renewed three to four times a second, in bands (no station was there to see it). With the sound on in Gapless, part of the stream is lost. The decoder was made faster there with the same result byte for byte: the picture 448 to 374 ns a sample in Colour and 502 to 316 in Gapless, the sound 61 to 48 and 69 to 55 ([measured](docs/TV.md#measured-on-a-real-scope)).
 The SPI wire above 100 MHz, which a whole channel without gaps would need: 200 MHz was tried on a real scope, and the FPGA cannot follow ([what was seen](docs/FPGA_INTERFACE.md#reading-while-the-fpga-writes), [what was tried and what not](docs/TV.md#a-faster-wire-what-was-tried-and-what-not)).
 
+### Changed
+
+* The main package is 3.6 MB in place of 6.1, with the same files in it: they are packed a second time, and the installation unpacks them ([how](docs/mods-and-packages.md#how-mkpkgsh-packs-a-mod)). The installation also deletes what it has unpacked as it goes on.
+
 ### Fixed
 
+* **`Updated Failed! Error code is -5`** when the main package was installed on a scope with too little free memory. Hantek's updater keeps about four copies of a package on the flash while it unpacks it: 0.15.0 needed about 24 MB for that and failed with 21.7 MB free (in the emulator; nothing was changed, and the next start frees the room again). 0.16.0 needs about 18 MB for the whole installation: over 0.15.0 it ran through with 17.5 MB free; with 15.5 and with 10 MB it did not, and nothing was changed.
 * An app opened straight from another one (SDR, meters, DAB, TV) could stay at its first message for ever: it opened the memory it shares with the scope's program before the other app had closed, and that one removes it as the last thing it does. Now it waits first. Seen on a real scope with DAB opened while the radio played; SDR in 0.15.0 and the meters since 0.13.0 had the same order.
+
+### Tested
+
+* The package was installed over 0.15.0 in the emulator, through the scope's own Update menu; all settings stayed. It was also removed with the uninstall package there and installed anew.
+* On a real DSO2D15 the same program and modules run since 2026-12-24, installed over the network file by file, not as a package.
+* `make test-native`, the display's test and all test groups on a PC.
 
 ## 0.15.0 (2026-12-21, pre-release): SDR, a radio receiver, and a USB camera
 

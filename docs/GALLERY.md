@@ -10,6 +10,10 @@ Photos of the owner's DSO2D15, from December 2026.
 |---|---|
 | ![The spectrum of a 20 MHz signal from 0 to 150 MHz, harmonics numbered H1 to H7](../gallery/dso2d15-spectrum-harmonics.jpeg) | ![The spectrum around 75 MHz, one MHz wide, with a mouse pointer on the screen](../gallery/dso2d15-spectrum-zoom-mouse.jpeg) |
 | Spectrum of a 20 MHz signal, theme Amber Phosphor: the scope numbers the harmonics H1 to H7 | Zoomed in to 1 MHz around the third harmonic of 25 MHz. A wireless mouse is in the front port, its pointer beside the peak |
+| ![The scope's RTL-SDR screen: FM radio, 21 dB over the noise, Gapless, no gaps so far](../gallery/dso2d15-rtl-sdr.jpeg) | ![A 7-port USB hub with the WiFi adapter, the receiver of a wireless keyboard and the RTL-SDR stick](../gallery/dso2d15-usb-hub.jpeg) |
+| FM radio with an RTL-SDR stick (0.16.0). The station's name and frequency are blurred here and in the next three pictures; the pointer is the wireless keyboard's touchpad | The hub at the scope's front port: WiFi adapter, the keyboard's receiver, the stick |
+| ![The bench by day: the scope plays FM radio, in front of it the hub, a speaker and a keyboard](../gallery/dso2d15-rtl-sdr-bench.jpeg) | ![The bench in the evening, the RTL-SDR screen in a red theme](../gallery/dso2d15-rtl-sdr-evening.jpeg) |
+| The whole set-up. The sound goes from GEN OUT to the speaker | The evening before, without the keyboard, in another theme |
 | ![A USB microscope over a small board; the scope above it shows the chip with its print](../gallery/dso2d15-camera.jpeg) | ![The same microscope from another side, the chip fills the scope's screen](../gallery/dso2d15-camera-microscope.jpeg) |
 | Camera: a USB microscope over a small board, the print of its chip on the scope | The same from the other side. The WiFi adapter lies on the mat: the camera needs its port |
 | ![The LCR meter on the scope shows 102.6 nF with an error of at most 1.9 percent](../gallery/dso2d15-lcr-100nf.jpeg) | ![Cables with clips, one resistor and a green capacitor](../gallery/dso2d15-lcr-wiring.jpeg) |

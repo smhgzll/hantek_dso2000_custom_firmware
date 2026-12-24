@@ -136,12 +136,14 @@ alone, and there is no pointer.
 
 ## Limits
 
-* **USB controller endpoints.** The scope's USB controller (MUSB) has five endpoints for
-  all devices together. A keyboard and a mouse each need an interrupt endpoint. In the
-  emulator, a hub with a USB stick, a USB network adapter, a keyboard and a mouse was one
-  device too many: the kernel said `int hwep alloc failed for 1x4` and the last device
-  got no endpoint. The same kernel driver runs on the real scope. A keyboard with a
-  built-in touchpad counts as both.
+* **USB controller endpoints.** The scope's USB controller (MUSB) can receive on three
+  endpoints for all devices together, and the kernel gives each keyboard and each mouse one
+  for good. Before 0.16.0 a hub with a USB stick, a USB network adapter, a keyboard and a
+  mouse was one device too many: `int hwep alloc failed for 1x4` in the kernel's log, and the
+  last one got none. Since 0.16.0 they [share one](RTLSDR.md#a-hub-at-the-scopes-port), if
+  the network kernel runs and WiFi or a USB network is set up (the network script loads the
+  module). In the emulator all four worked at once and no key was lost; it has not run on a
+  real scope yet.
 * **First page press.** After a menu has been built again, phoenix ignores the first
   "next page" press (F6 or the panel's own key). Press it once more.
 * Up to 8 keyboards and mice at once.

@@ -13,9 +13,9 @@ on a real scope**, unless it says otherwise in
 |---|---|
 | **Utility → Apps** | the instruments in one menu: Spectrum, Logic Analyzer, LCR Meter, Impedance, Part Tester, Voltmeter, SDR, RTL-SDR, DAB, TV, Camera, Bode Plot, Harmonics, Logger, Quick Save |
 | **Apps → SDR** | a radio receiver from 5 kHz to 250 MHz: FM radio with station names and texts, narrow FM, AM, USB, LSB, CW; the sound in pieces on the web page or the USB stick ([docs/SDR.md](SDR.md)) |
-| **Apps → RTL-SDR** | the same receiver with an RTL-SDR stick at the front USB port: 24 to 1766 MHz, no gaps ([docs/RTLSDR.md](RTLSDR.md)); not on a real scope yet |
+| **Apps → RTL-SDR** | the same receiver with an RTL-SDR stick at the front USB port: 24 to 1766 MHz, no gaps ([docs/RTLSDR.md](RTLSDR.md)); FM radio runs on a real scope |
 | **Apps → DAB** | which blocks of Band III have digital radio, how strong they are, and their stations: names, bit rates, codecs, kinds; the web page plays DAB+ stations ([docs/DAB.md](DAB.md)) |
-| **Apps → TV** | an analog PAL B/G station from VHF (E2 to E12) on the LCD: in colour with the sound in pieces, or black and white with the sound without gaps; the sound on the web page ([docs/TV.md](TV.md); not tried on a real scope yet) |
+| **Apps → TV** | an analog PAL B/G station from VHF (E2 to E12) on the LCD: in colour with the sound in pieces, or black and white with the sound without gaps; the sound on the web page ([docs/TV.md](TV.md); no picture seen on a real scope yet) |
 | **Apps → Camera** | a USB microscope camera on the front port, live on the LCD: freeze, zoom, turn, save ([docs/CAMERA.md](CAMERA.md)) |
 | **Apps → LCR Meter** | capacitors, coils and resistors through a resistor you know, with the estimated error of each reading and its own calibration (D models, [docs/METER.md](METER.md)) |
 | **Apps → Impedance** | a part's impedance from 20 Hz to 10 MHz as a graph, with its resonances and their Q (D models, [docs/METER.md](METER.md#impedance-graph)) |

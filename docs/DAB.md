@@ -5,7 +5,7 @@ The antenna goes into CH1 or CH2; no tuner and no other hardware is needed.
 
 **The sound comes out of the web page.** The scope receives one station, puts its errors right and sends the packets on; the browser of a computer or phone in the same network decodes and plays them. While a station plays the scope's screen is black with only the station's name on it, because its display disturbs the reception ([why](#while-a-station-plays-only-its-name)); a key brings the picture back. Only DAB+ stations play, not the old DAB ones (MP2). There is no sound at GEN OUT: the scope's processor has nothing left to decode it with.
 
-Status (2026-12-23, not in a release yet):
+Status (version 0.16.0):
 
 * **On a PC** the decoder read made-up blocks completely, down to about 5 dB over the noise: with echoes, 8 kHz off, among FM stations, and beside blocks four times as strong ([how it was tested](#how-it-was-tested)).
 * **In the emulator** the whole screen ran with made-up blocks on its antenna: found, read, all names right.
@@ -17,7 +17,7 @@ Status (2026-12-23, not in a release yet):
 * **An antenna for Band III** at CH1 or CH2: a wire of about 32 cm (a quarter of the wave), upright, in the middle of the BNC socket or at the tip of a probe that is switched to **1X**, near a window. A rooftop antenna for this band is much better.
 * A signal about 5 dB over the noise. Band III lies above the bandwidth of every model (100 or 150 MHz), so the scope hears it more faintly than FM radio.
 * For the sound about 8 dB instead (measured: at 5 dB nothing plays, at 8.3 dB nearly every packet comes right), the scope in the network ([how](../README.md#network-and-web-page)), and a browser with WebAssembly: every current one.
-* phoenix 20250418 with dsomod's hooks (any dsomod package installs them), and a dsomod package with DAB in it (none is released yet).
+* phoenix 20250418 with dsomod's hooks (any dsomod package installs them), and dsomod 0.16.0 or later.
 * **Never connect a transmitter's output**, and no outdoor antenna during a thunderstorm.
 
 ## Step by step

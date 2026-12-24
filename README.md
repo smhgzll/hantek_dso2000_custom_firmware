@@ -20,7 +20,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 *A real DSO2D15 with dsomod: the spectrum of a 20 MHz signal. The scope finds the harmonics and numbers them.*
 
 **On this page:** [What you get](#what-you-get) · [What has been tried](#what-has-been-tried) · [Warnings](#-warnings-and-risks-read-this-first) ·
-[New in 0.15.0](#what-is-new-in-0150) · [Installation](#installation) · [First steps](#first-steps) ·
+[New in 0.16.0](#what-is-new-in-0160) · [Installation](#installation) · [First steps](#first-steps) ·
 [The instruments, one by one](#the-instruments-one-by-one) · [Network and web page](#network-and-web-page) · [Gallery](#gallery) ·
 [Backups](#backups) · [Problems, uninstall](#uninstall-and-recovery) · [Building](#building-from-source) · [All documents](#documentation)
 
@@ -30,6 +30,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 |---|---|---|
 | **Radio receiver** | FM with station names, AM, side band and Morse code from 5 kHz to 250 MHz, with a piece of wire. You hear it on the web page | [guide](docs/guides/sdr.md) |
 | **Radio with an RTL-SDR stick** | the same receiver from 24 to 1766 MHz, FM radio without holes, with such a stick at the front USB port. FM radio runs on a real scope | [document](docs/RTLSDR.md) |
+| **Digital radio (DAB+)** | the list of the stations with a piece of wire; the web page plays those that come in clean enough | [document](docs/DAB.md) |
 | **USB microscope** | the picture of a USB camera live on the scope's screen: freeze, zoom, save | [guide](docs/guides/camera.md) |
 | **Spectrum analyzer** | shows more the closer you zoom in, numbers the harmonics, waterfall, markers; EMI pre-scan; tracking generator (D models) | [guide](docs/guides/spectrum.md) |
 | **LCR meter** (D models) | capacitors, coils and resistors with one 1 kΩ resistor, and how far off each reading can be | [guide](docs/guides/lcr-meter.md) |
@@ -47,7 +48,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 ## What has been tried
 
 > [!IMPORTANT]
-> **Early stage.** [Version 0.15.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.15.0) is a pre-release. One person's scope, a DSO2D15 made in 2024, is the only real one it was developed on.
+> **Early stage.** [Version 0.16.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.16.0) is a pre-release. One person's scope, a DSO2D15 made in 2024, is the only real one it was developed on.
 > Everything runs in an emulator of the scope first, and much of it has run only there. Expect bugs, and use it only if you are ready to recover your scope yourself.
 
 | Part | On a real scope (DSO2D15) | In the emulator |
@@ -55,6 +56,12 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | Installing, WiFi (TP-Link TL-WN722N v1), web page, themes, terminal | yes | yes |
 | Trigger and measurements | yes, measured with signals from 10 to 300 MHz | yes |
 | Radio receiver | FM radio: names, sound, without gaps. Not the other modes | all modes, with made-up stations |
+| RTL-SDR stick | FM radio, with one stick. Not the other bands | all bands and modes, with that stick |
+| USB hub with its own power supply | one 7-port hub: WiFi (AR9271) and the RTL-SDR stick together | yes |
+| A keyboard or mouse in the hub as well | keyboard and stick yes. With WiFi as the third the network broke off; this version has a fix that has not run on a real scope yet | keyboard, mouse, network and a USB stick at once |
+| Digital radio (DAB+) | the list of 19 stations; the sound of those in one of two blocks | yes, with made-up stations |
+| Analog TV | **no picture seen yet**: no station to receive, and the processor is slow | from recordings of a made-up station |
+| Switching the display off | yes | yes |
 | USB camera | yes, with one microscope: 9 sharp pictures a second, saving | yes |
 | Spectrum analyzer | spectrum, zoom, harmonics | also waterfall, EMI, tracking generator, VSA |
 | LCR meter | a 100 nF capacitor and a small coil, close to what a handheld meter says | yes |
@@ -66,7 +73,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | Restore, generator calibration, USB fix, firewall kernel | no | yes |
 | Overclocking | no | the menu and its safety net |
 
-The parts of 0.15.0 went onto the real scope one by one over the network; the package itself was installed in the emulator only. **Other models** use the same firmware and should work, but nobody has confirmed them.
+The parts of 0.16.0 went onto the real scope one by one over the network; the package itself was installed in the emulator only. **Other models** use the same firmware and should work, but nobody has confirmed them.
 Did you try something that is marked "no"? Please [tell how it went](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues), also when it works. More about it: [which version ran where](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where).
 
 **Unofficial project.** It is not made, endorsed or supported by Hantek. Hantek and the model names are trademarks of their owners.
@@ -86,26 +93,30 @@ Did you try something that is marked "no"? Please [tell how it went](https://git
   - The web page is plain HTTP with a password. Until you set one, whoever opens the page first can choose it.
   - The SSH user `admin` has root rights. It takes no password until one is set.
   - SCPI on TCP port 5025 has no password, like most LAN instruments, until you set one (**Utility → System → SCPI Lock**).
-- **USB power:** nobody knows how much current the front USB port can give. A WiFi adapter takes 250 to 300 mA while it sends.
+- **USB power:** nobody knows how much current the front USB port can give. A WiFi adapter takes 250 to 300 mA while it sends, and an RTL-SDR stick is said to take about as much all the time. If the scope restarts or a device drops out, use a hub with its own power supply.
 
-## What is new in 0.15.0
+## What is new in 0.16.0
 
-- **[Radio receiver (SDR)](docs/guides/sdr.md):** a metre of wire in CH1, and the scope finds the stations, shows their names and plays them on its web page. Eleven bands from 5 kHz to 250 MHz. On a real scope most FM stations play without a break: with a plain wire 22 of a full band.
-- **[USB microscope (Camera)](docs/guides/camera.md):** the camera's picture on the scope's screen, about 9 sharp pictures a second, saved with one key.
-- **The oscilloscope itself draws faster.** Measured on a real DSO2D15 with both channels on and **Display → Refresh → Stock**:
+- **[Radio with an RTL-SDR stick](docs/RTLSDR.md):** 24 to 1766 MHz with such a stick at the front USB port, FM radio without holes. FM radio was tried on a real scope, the rest in the emulator.
+- **A USB hub at the front port:** the WiFi adapter and the stick work together in a hub with its own power supply. It needs the network kernel.
+- **FM radio with a wire is much better.** Measured on a real DSO2D15 with a plain wire, in a full band:
 
-  | | Before | 0.15.0 |
+  | | 0.15.0 | 0.16.0 |
   |---|---|---|
-  | nothing at the inputs, 10 ns/div | 21 pictures a second | 33 |
-  | a fast sine on both channels, 2 ns/div | 18 | 25 |
-  | the traces fill the whole screen, 1 µs/div | 5 | 15 |
+  | Stations in the list | 22 | 62 to 69 |
+  | From one station to the first sound of the next | 3 to 9 s | about 1.1 s |
 
-- **The spectrum analyzer reads long records three to four times as fast,** so a narrow span is quicker.
+- **[The radio's sound at GEN OUT](docs/guides/sdr.md#without-a-pc-headphones-at-gen-out)** (D models): headphones or an amplifier at the generator's socket, no PC needed.
+- **[Digital radio (DAB+)](docs/DAB.md):** the list of the stations on the scope, their sound on the web page.
+- **[The display off](#the-display-disturbs-antennas)** on every screen, because it disturbs antennas.
+- **[Analog TV](docs/TV.md), an experiment:** no picture has been seen on a real scope yet.
+- **Repaired:** an app opened straight from another one could stay at its first message for ever.
 
-Everything about these: [What is new in 0.15.0](docs/WHATS_NEW.md#what-is-new-in-0150-sdr-a-radio-receiver).
+Everything about these: [What is new in 0.16.0](docs/WHATS_NEW.md#what-is-new-in-0160-rtl-sdr-sticks-a-usb-hub-dab-better-fm-radio).
 
 | Older version | What it brought |
 |---|---|
+| [0.15.0](docs/WHATS_NEW.md#what-is-new-in-0150-sdr-a-radio-receiver) | radio receiver (SDR), USB microscope, more pictures a second |
 | [0.14.0](docs/WHATS_NEW.md#what-is-new-in-0140-impedance-graph-part-tester-spectrum-zoom) | impedance graph, part tester, spectrum zoom with numbered harmonics, long captures on the logic analyzer, mouse pointer |
 | [0.13.0](docs/WHATS_NEW.md#what-is-new-in-0130-lcr-meter-and-voltmeter) | LCR meter and voltmeter with their own calibration |
 | [0.12.5, 0.12.6](docs/WHATS_NEW.md#what-is-new-in-0126-and-0125-auto-keeps-your-smoothing) | the Auto key keeps your smoothing settings |
@@ -121,13 +132,13 @@ Every single change: [CHANGELOG.md](CHANGELOG.md).
 
 ### Packages
 
-Download them from [release 0.15.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.15.0), or [build them yourself](#building-from-source).
+Download them from [release 0.16.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.16.0), or [build them yourself](#building-from-source).
 (0.1.0 on the same page is the small network firmware of the `main` branch.)
 
 | File | What it does |
 |---|---|
 | `dso3kb_dsomod_backup.upk` | Changes nothing. Writes a full backup to `USB:/dsomod_backup/<serial>_<date>_full/`: flash, files, EEPROM and check sums. Needs 256 MB free and takes a few minutes. |
-| `dso3kb_dsomod_0.15.0.upk` | **The main package**, for the first installation and for updates. Installs the official firmware 20250418 and dsomod, then reboots. Files that are already the same are not written; a power cut leaves the old or the new version, never a mix. The log goes to `USB:/dsomod_install.log`. |
+| `dso3kb_dsomod_0.16.0.upk` | **The main package**, for the first installation and for updates. Installs the official firmware 20250418 and dsomod, then reboots. Files that are already the same are not written; a power cut leaves the old or the new version, never a mix. The log goes to `USB:/dsomod_install.log`. |
 | `dso3kb_dsomod_kernel_net.upk` | Optional. The network kernel: WiFi, Ethernet, the web page and the USB camera need it. Read the [warnings](#-warnings-and-risks-read-this-first) first. |
 | `dso3kb_dsomod_kernel_stock.upk` | Writes the original kernel back. |
 | `dso3kb_dsomod_uninstall.upk` | Removes dsomod. The official firmware and the kernel stay. |
@@ -164,13 +175,16 @@ A package checks the scope's model and the free space first. When something is w
 |---|---|
 | **Update** does nothing when you press it | The scope has not noticed the stick: there is no stick symbol at the bottom right. Switch the scope off and on with the stick plugged in. (dsomod up to 0.13.0 needs that after its menu or the logic analyzer has been open) |
 | The list stays empty | Is the stick FAT32? Is the file outside of folders, and does its name end in `.upk`? |
-| Error -3 | A file or folder on the stick has a space or a special character in its name |
+| `Updated Failed! Error code is -3` | A file or folder on the stick has a space or a special character in its name |
+| `Updated Failed! Error code is -5` | The updater could not unpack the package, as a rule because there is not enough room in the scope's own memory. Nothing was changed. Switch the scope off and on: dsomod then clears what the updater left behind. 0.16.0 needs about 18 MB free; 0.15.0 needed about 24 MB, so take 0.16.0 rather than that one. How much is free: `df -h /` in the [Terminal](docs/TERMINAL.md) |
+| `Updating…` stands still, for example at 11 or 35 %, for more than three minutes | The same: not enough room. Switch the scope off and on. Nothing was changed |
+| The scope restarts with the old version, and `dsomod_install.log` on the stick says `FAILED: not enough room on the flash` | The package could be unpacked, but there was not enough room to install it. Nothing was changed. It needs about 18 MB free |
 | The scope does not see any stick until you press Update | That is a known fault of Hantek's software: [the USB fix](docs/COMMUNITY_MODS.md#dsomods-usb-fix-dso3kb_dsomod_usbfixupk-090) |
 
 ### First installation
 
 1. **Backup.** Install `dso3kb_dsomod_backup.upk`. The scope shows the progress and reboots when it is done. Copy the folder `dsomod_backup` to your PC and [check the copy](docs/guides/backup-and-recovery.md#check-the-copy). Do not go on until you have a good copy.
-2. **Main package.** Install `dso3kb_dsomod_0.15.0.upk`. It takes a few minutes. The log is on the stick afterwards, as `dsomod_install.log`.
+2. **Main package.** Install `dso3kb_dsomod_0.16.0.upk`. It takes a few minutes. The log is on the stick afterwards, as `dsomod_install.log`.
 3. **Try it.** Do the [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run): nine steps, about half an hour. It also shows you the way back before you need it. Turn V/div through all its steps as well: since 0.12.0 dsomod talks to the front end with shorter pauses ([what to look at](docs/HARDWARE_TEST_PLAN.md#113-the-quicker-drawing-smoothing-and-the-500-mhz-range-from-0120)).
 4. **Network kernel** (optional). Read the [warnings](#-warnings-and-risks-read-this-first) again, then install `dso3kb_dsomod_kernel_net.upk` with the stick left in. This package:
    - refuses to run without a USB stick;
@@ -194,7 +208,7 @@ A package checks the scope's model and the free space first. When something is w
    - to `dsomod_wifi.txt.failed` if something is wrong, with the reason on the first line.
 
    For a root login with a key, put an `authorized_keys` file next to it: an ECDSA or RSA key; ed25519 is not supported.
-6. **Connect.** Take the stick out and plug in the WiFi adapter, or a USB Ethernet adapter. With a hub both fit. **Utility → System → Net Info** shows the IP address. Then:
+6. **Connect.** Take the stick out and plug in the WiFi adapter, or a USB Ethernet adapter. With a USB hub that has its own power supply both fit (0.16.0 or later). **Utility → System → Net Info** shows the IP address. Then:
    - in a browser: `http://<ip>/`, user `admin`
    - SSH: `ssh admin@<ip>`
    - SCPI: TCP port 5025
@@ -205,14 +219,14 @@ Install the new main package over the old one. You do not need to uninstall anyt
 
 1. **Overclocking back to stock**, if you use it: dsomod menu → Overclock → Restore stock clocks.
 2. **Make a new backup** with the new `dso3kb_dsomod_backup.upk`. Keep the old one too: it holds the state before dsomod.
-3. **Install `dso3kb_dsomod_0.15.0.upk`.** Your settings stay: WiFi, passwords, colours, the calibration of the LCR meter, the features you turned on.
+3. **Install `dso3kb_dsomod_0.16.0.upk`.** Your settings stay: WiFi, passwords, colours, the calibration of the LCR meter, the features you turned on.
 4. **Check it.** The [dsomod menu](docs/FEATURES.md#dsomod-menu-on-the-scope) shows the new version at the top right. **Utility → System → Hook Report** should say that none is stock.
 5. **Load the web page again** with **F5**, so that your browser takes the new one.
 
 - **The network kernel needs no update.** One exception: if the picture while the scope starts is full of noise, it has the very first network kernel (`uname -v` shows `#6`); the kernel package of this release (`#7`) draws a clean one.
 - **From 0.1.0 or 0.2.0:** if you still use `admin`/`admin`, the web page asks for a new password on the next visit, and SSH takes no password until you have set it.
 - **From 0.10.0, 0.12.2 or 0.12.3:** please update. In 0.10.0 USB keyboards and mice do nothing after a normal start; in the other two most of dsomod's menu items do nothing.
-- **Tested in the emulator:** 0.14.0 to 0.15.0, and the steps before it since 0.9.0 ([the list](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where)). Not tested: straight from 0.1.0.
+- **Tested in the emulator:** 0.15.0 to 0.16.0, and the steps before it since 0.9.0 ([the list](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where)). Not tested: straight from 0.1.0.
 
 ## First steps
 
@@ -241,7 +255,13 @@ You need one or two metres of wire, and for the sound the scope's [web page](#ne
 5. For sound without a break: page 3, **F1** (**Pieces**) until **Gapless** is marked. The sound goes on after about two seconds, on FM radio after up to twelve.
 
 Digital radio (DAB+) has a screen of its own: [Apps → DAB](docs/DAB.md) lists the stations, and the web page plays those whose block is clean at the lower rate the sound needs. There is nothing above 250 MHz. A weak station has noise.
-With an **RTL-SDR stick** at the front USB port, [Apps → RTL-SDR](docs/RTLSDR.md) is the same receiver from 24 to 1766 MHz (FM radio runs on a real scope, the other bands were only tried in the emulator).
+![The scope's RTL-SDR screen: FM radio, 21 dB over the noise, Gapless, no gaps so far; a mouse pointer on the screen](gallery/dso2d15-rtl-sdr.jpeg)
+
+![A 7-port USB hub on the bench with the WiFi adapter, the receiver of a wireless keyboard and the RTL-SDR stick; the scope above it plays FM radio](gallery/dso2d15-usb-hub.jpeg)
+
+*FM radio with an RTL-SDR stick on the real scope, and the hub at its front port: WiFi adapter, the receiver of a wireless keyboard, stick. The sound comes out of GEN OUT into the speaker. The station's name and frequency are blurred.*
+
+With an **RTL-SDR stick** at the front USB port, [Apps → RTL-SDR](docs/RTLSDR.md#the-first-station) is the same receiver from 24 to 1766 MHz (FM radio runs on a real scope, the other bands were only tried in the emulator). The stick takes the WiFi adapter's place, or both go [into a hub with its own power supply](docs/RTLSDR.md#plug-it-in).
 The scope's own display disturbs an antenna ([below](#the-display-disturbs-antennas)).
 **[The whole guide](docs/guides/sdr.md)** · [how it works, and why there are gaps](docs/SDR.md)
 
@@ -394,6 +414,8 @@ More: [the network in detail](docs/FEATURES.md#network-needs-the-network-kernel)
 |---|---|
 | ![A workbench with the scope on top of the drawers, the LCR meter on its screen](gallery/dso2d15-lcr-bench.jpeg) | ![Nine pictures of the same waveforms, one for each theme](gallery/scope-themes.png) |
 | The owner's bench, with the LCR meter at work | Themes (emulator) |
+| ![The bench by day: the scope plays FM radio, in front of it the hub with a WiFi adapter and the RTL-SDR stick, a speaker and a keyboard](gallery/dso2d15-rtl-sdr-bench.jpeg) | ![The bench in the evening, the RTL-SDR screen in a red theme](gallery/dso2d15-rtl-sdr-evening.jpeg) |
+| FM radio with an RTL-SDR stick, a USB hub, and a speaker at GEN OUT | The same in the evening, in another theme |
 | ![The Logic Analyzer screen with eight channels, UART decoded](gallery/scope-logic-analyzer.png) | ![The part of the web page that shows a record, its values and its FFT](gallery/web-analyzer.png) |
 | Logic analyzer, UART decoded (emulator) | The web page's Analyzer: the record, its values and its FFT |
 

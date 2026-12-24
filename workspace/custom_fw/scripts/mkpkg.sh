@@ -76,6 +76,23 @@ install)
         tar --owner=0 --group=0 --numeric-owner --no-recursion --null -T - -cf "$DST/rootfs.tar")
     fi
   done
+  # Everything but the script goes into one packed file: the updater has the .upk,
+  # its tar and the unpacked folder on the flash at once. xz as BusyBox reads it
+  # (CRC32, no filters). The order matters twice: tools/dsomod is also in
+  # mods/60-dsomod, and the 8 MiB window sees that only while the two are close
+  # together; payload.end is last and tells that the unpacking came to its end.
+  : > "$P/payload.end"
+  parts=(mods tools payload.end); [ -d "$P/official" ] && parts=(official "${parts[@]}")
+  (cd "$P" && tar --owner=0 --group=0 --numeric-owner -cf - "${parts[@]}") \
+    | xz --check=crc32 --lzma2=preset=9e,dict=8MiB > "$B/payload.tar.xz"
+  # the round trip, before the tree goes
+  rm -rf "$B/verify_payload"; mkdir -p "$B/verify_payload"
+  xz -dc "$B/payload.tar.xz" | tar -xf - -C "$B/verify_payload"
+  for d in official mods tools payload.end; do [ ! -e "$P/$d" ] || diff -r "$P/$d" "$B/verify_payload/$d"; done
+  echo "[ok] contents: $(du -sk "$P" | cut -f1) KB, packed $(($(stat -c %s "$B/payload.tar.xz") / 1024)) KB"
+  rm -rf "$B/verify_payload" "$P/official" "$P/mods" "$P/tools" "$P/payload.end"
+  mv "$B/payload.tar.xz" "$P/payload.tar.xz"
+  sed -i "s|@PAYLOAD_MD5@|$(md5sum < "$P/payload.tar.xz" | cut -c1-32)|" "$P/do_update.sh"
   NAME="dso3kb_${FW_NAME}_${FW_VERSION}"
   ;;
 uninstall)
