@@ -58,7 +58,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | Radio receiver | FM radio: names, sound, without gaps. Not the other modes | all modes, with made-up stations |
 | RTL-SDR stick | FM radio, with one stick. Not the other bands | all bands and modes, with that stick |
 | USB hub with its own power supply | one 7-port hub: WiFi (AR9271) and the RTL-SDR stick together | yes |
-| A keyboard or mouse in the hub as well | keyboard and stick yes. With WiFi as the third the network broke off; this version has a fix that has not run on a real scope yet | keyboard, mouse, network and a USB stick at once |
+| A keyboard or mouse in the hub as well | a wireless keyboard's receiver, WiFi and the RTL-SDR stick together | keyboard, mouse, network and a USB stick at once |
 | Digital radio (DAB+) | the list of 19 stations; the sound of those in one of two blocks | yes, with made-up stations |
 | Analog TV | **no picture seen yet**: no station to receive, and the processor is slow | from recordings of a made-up station |
 | Switching the display off | yes | yes |
@@ -261,7 +261,7 @@ Digital radio (DAB+) has a screen of its own: [Apps → DAB](docs/DAB.md) lists 
 
 *FM radio with an RTL-SDR stick on the real scope, and the hub at its front port: WiFi adapter, the receiver of a wireless keyboard, stick. The sound comes out of GEN OUT into the speaker. The station's name and frequency are blurred.*
 
-With an **RTL-SDR stick** at the front USB port, [Apps → RTL-SDR](docs/RTLSDR.md#the-first-station) is the same receiver from 24 to 1766 MHz (FM radio runs on a real scope, the other bands were only tried in the emulator). The stick takes the WiFi adapter's place, or both go [into a hub with its own power supply](docs/RTLSDR.md#plug-it-in).
+With an **RTL-SDR stick** at the front USB port, [Apps → RTL-SDR](docs/RTLSDR.md#the-first-station) is the same receiver from 24 to 1766 MHz (FM radio runs on a real scope, the other bands were only tried in the emulator). The stick takes the WiFi adapter's place, or both go [into a hub with its own power supply](docs/RTLSDR.md#plug-it-in). Close the web page's tab **Scope** while you listen: its live picture takes processor time that the radio needs.
 The scope's own display disturbs an antenna ([below](#the-display-disturbs-antennas)).
 **[The whole guide](docs/guides/sdr.md)** · [how it works, and why there are gaps](docs/SDR.md)
 

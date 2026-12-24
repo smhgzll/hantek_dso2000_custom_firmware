@@ -176,7 +176,7 @@ Problems reported with Hantek's own software are in [STOCK_ISSUES.md](STOCK_ISSU
   nothing. On a real scope a wireless keyboard's receiver beside the WiFi adapter and an
   RTL-SDR stick made the network break off. Now they [share an
   endpoint](RTLSDR.md#a-hub-at-the-scopes-port), but only while the network kernel runs and
-  a network is set up, and so far only the emulator has shown it.
+  a network is set up.
 * After phoenix builds a menu again, the first "next page" press (F6, or the panel's own
   key) is ignored. Press it again.
 * Also too many in the emulator: hub, USB stick, network adapter, logic analyzer and mouse. Without the stick the other four work together.

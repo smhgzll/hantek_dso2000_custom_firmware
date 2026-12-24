@@ -11,7 +11,7 @@
 * On a real DSO2D15 one stick was tried, with FM radio: one short gap in about six minutes, and a new station's sound after a good second. The other bands and modes were tried in the emulator only.
 * How to use it: [the first station](RTLSDR.md#the-first-station). Which sticks, the antenna, every message: [RTLSDR.md](RTLSDR.md).
 
-**A USB hub at the front port.** The WiFi adapter now works in a hub, and an RTL-SDR stick beside it, so the web page stays reachable. Tried on a real DSO2D15 with an AR9271 adapter and one 7-port hub that has its own power supply. A keyboard and a mouse fit in as well; that ran in the emulator only.
+**A USB hub at the front port.** The WiFi adapter now works in a hub, and an RTL-SDR stick beside it, so the web page stays reachable. Tried on a real DSO2D15 with an AR9271 adapter and one 7-port hub that has its own power supply. The receiver of a wireless keyboard fits in as well.
 
 * It needs dsomod's network kernel. Nothing has to be set.
 * **After each start of the scope** the stick has to be taken out of the hub and put in again once: the scope says so ([why](RTLSDR.md#plug-it-in)).
