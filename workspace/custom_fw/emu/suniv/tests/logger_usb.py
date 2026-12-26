@@ -75,7 +75,11 @@ def mounted(c):
 
 def csv(c, name):
     lines = sh(c, 'cat /mnt/udisk/%s 2>/dev/null | tr -d "\\r"' % name).split('\n')
-    return [l for l in lines if l]
+    # the console brings more than the file: the command's echo, wrapped, and what
+    # phoenix writes there now and then ("trig_addr =0,end_addr =0, ...")
+    lines = [l for l in lines if l and not l.startswith('trig_addr')]
+    head = [i for i, l in enumerate(lines) if l.startswith('time,')]
+    return lines[head[0]:] if head else []
 
 
 def rows_ok(lines):

@@ -2,6 +2,24 @@
 
 [← Back to the README](../README.md) · [Warnings](../README.md#-warnings-and-risks-read-this-first) · unofficial, AI-generated firmware
 
+## What is new in 0.17.0: screen savers, WiFi that stays
+
+**Utility → System → Screen Saver** (on page 2). When the scope has nothing to do it can show a large clock in place of an empty grid. It is off until you choose a time under **Start After**.
+
+* **Flip Clock:** metal flaps that fall over. **Metal Dial:** a wrist watch's dial in brushed blue metal. **Weather:** the sky as it is outside, with five days. **Winter:** falling snow, a snowman, a decorated tree, and the days until the new year. **Scope Clock:** drawn with a green beam. **Mix** takes another one every ten minutes.
+* They come after 1 to 60 minutes without a key: when no channel has a signal, when both channels are off, or always. Never while a trigger is waited for, the logger writes or a program measures.
+* **V0** takes another one, any other key goes back to the scope. No setting changes.
+* The weather needs the network and a city, which you type in on the web page (tab **Info**). Without a city nothing is asked.
+* On a real DSO2D15 all pictures, the start by itself with both channels off, V0 and the menu were tried, with keys sent through the web page. Coming when no channel has a signal ran in the emulator only. [Step by step, and every message](SCREENSAVER.md).
+
+**WiFi stays connected.** With 0.16.0 a WiFi adapter could stop to send when much was sent at once. The scope went on, but the web page, SSH and SCPI were gone until the adapter was taken out and put in again.
+
+* It was a mistake in the kernel's USB driver that the new hub module of 0.16.0 brought to light, also without a hub. The module puts it right now ([how](RTLSDR.md#a-hub-at-the-scopes-port)).
+* On the real scope that had lost its network this way, whole pictures were sent as fast as they went for 80 and for 90 seconds: nothing was lost, though the adapter had been too slow for the old driver 26 times.
+* That was with the adapter plugged in directly. The corrected module with a hub, an RTL-SDR stick and a keyboard has run in the emulator only.
+
+**A guard for the network.** The scope asks the router every 20 seconds. When it does not answer four times in a row, the scope starts the WiFi adapter again.
+
 ## What is new in 0.16.0: RTL-SDR sticks, a USB hub, DAB+, better FM radio
 
 **Utility → Apps → RTL-SDR: the radio with a stick.** An RTL-SDR stick at the front USB port takes the place of the wire at CH1. It receives from 24 to 1766 MHz, and FM radio has no holes and no pieces, because every sample arrives.

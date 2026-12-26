@@ -156,13 +156,17 @@ static void write_failed(char *why, size_t n)
 /* ------------------------------------------------------------- #MEAS */
 /* (no item masks asked for: the items on the screen are computed anyway,
  * and asking would keep one computed after it left the screen) */
-void meas_read(meas_t *m)
+void meas_read(meas_t *m) { meas_read_items(m, NULL); }
+
+void meas_read_items(meas_t *m, const uint32_t want[MEAS_CH])
 {
-    char *a = NULL;
+    char *a = NULL, q[16 + 9 * MEAS_CH] = "#MEAS";
+    int k = 5;
+    for (int ch = 0; want && ch < MEAS_CH; ch++) k += snprintf(q + k, sizeof q - (size_t)k, " %x", (unsigned)want[ch]);
     size_t n = 0;
     memset(m, 0, sizeof *m);
     m->status = -1;
-    if (scpi_call("#MEAS", 5, &a, &n, 5000)) return;
+    if (scpi_call(q, (size_t)k, &a, &n, 5000)) return;
     const uint8_t *p = (const uint8_t *)a;
     m->status = n ? p[0] : -1;
     size_t at = 1 + MEAS_CH * MEAS_BLOCK;

@@ -13,7 +13,7 @@ Test columns:
 * **Real scope**: confirmed on a real scope, which so far means one DSO2D15. "not yet"
   means nobody has reported it. An emulator test does not count as a hardware test.
 
-The tables below were last gone through on 2026-12-17, for 0.12.1; the next section goes up to 0.16.0.
+The tables below were last gone through on 2026-12-17, for 0.12.1; the next section goes up to 0.17.0.
 
 ## Which version ran where
 
@@ -40,10 +40,11 @@ The tables below were last gone through on 2026-12-17, for 0.12.1; the next sect
   yet.
 - **0.15.0:** its parts were put on the real scope one by one over the network on 2026-12-20 and 21: the receiver with FM radio, the faster screen, a USB microscope. The package was installed over 0.14.0 in the emulator on 2026-12-21: the installed files are the tested ones, and all settings stayed. A wireless mouse was used on the real scope's spectrum analyzer: the pointer works there; its other uses have been tried in the emulator only.
 - **0.16.0:** its parts were put on the real scope one by one over the network from 2026-12-22 to 24: the better FM radio, the sound at GEN OUT, DAB with its sound, the display's switch, an RTL-SDR stick, and a hub with the WiFi adapter, the stick and a wireless keyboard's receiver. TV ran there without an antenna only. The package was installed in the emulator on 2026-12-24, over 0.15.0 and anew after an uninstall.
+- **0.17.0:** the screen savers and the correction for WiFi were tried on the real scope on 2026-12-24 and 26 and are installed there since 2026-12-26, file by file over the network, with the WiFi adapter plugged in directly. How the saver tells a signal from none was improved after that, in the emulator only. The package was installed over 0.16.0 in the emulator on 2026-12-26.
 
 **Updates tried.**
 
-- **Tested in the emulator:** 0.15.0 to 0.16.0, 0.14.0 to 0.15.0, 0.13.0 to 0.14.0, 0.12.6 to 0.13.0, 0.12.5 to 0.12.6, 0.12.4 to 0.12.5, 0.12.3 to 0.12.4, 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
+- **Tested in the emulator:** 0.16.0 to 0.17.0, 0.15.0 to 0.16.0, 0.14.0 to 0.15.0, 0.13.0 to 0.14.0, 0.12.6 to 0.13.0, 0.12.5 to 0.12.6, 0.12.4 to 0.12.5, 0.12.3 to 0.12.4, 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
   0.11.0, uninstall, and 0.11.0 on the stock firmware with the network kernel. The last three ran
   on a copy of a real DSO2D15's flash, and its calibration files stayed the same to the byte. Not
   tested yet: straight from 0.1.0. On a real scope 0.11.0 was installed once, on a DSO2D15, and 0.12.0
@@ -124,7 +125,7 @@ The tables below were last gone through on 2026-12-17, for 0.12.1; the next sect
 | TV: an analog PAL station on the LCD (0.16.0, an experiment, [TV.md](TV.md)) | Utility → Apps → TV; web page → TV; `dsomod tv` | recordings only (no DMA there); `make test-tv` | the stream without an antenna; no picture seen yet, the processor is too slow for a smooth one | 60-dsomod |
 | The radio's sound at the signal generator's socket (0.16.0, [SDR.md](SDR.md#sound-at-gen-out)); D models only | Apps → SDR or RTL-SDR → page 2, Gen Sound; web page | yes | yes (DSO2D15, with a loudspeaker) | 60-dsomod |
 | The display off on every screen (0.16.0, [DISPLAY_OFF.md](DISPLAY_OFF.md)) | web page → Display; the Display key held for two seconds; Utility → System → Display Off; `dsomod display` | yes | yes (DSO2D15), the keys over the network only | 60-dsomod |
-| Screen savers: flip clock, dial, weather, winter, scope clock (after 0.16.0, [SCREENSAVER.md](SCREENSAVER.md)) | Utility → System → Screen Saver; web page → Info; `dsomod saver` | yes, with the real weather service; `make test-saver`, `saver.py` | all pictures, the start by itself, V0 and the menu (keys sent through the web page); the web card not yet; [WiFi beside it](SCREENSAVER.md#wifi-and-the-saver) | 60-dsomod + the network for the weather |
+| Screen savers: flip clock, dial, weather, winter, scope clock (0.17.0, [SCREENSAVER.md](SCREENSAVER.md)) | Utility → System → Screen Saver; web page → Info; `dsomod saver` | yes, with the real weather service; `make test-saver`, `saver.py` | all pictures, the start by itself, V0 and the menu (keys sent through the web page); the web card not yet; [WiFi beside it](SCREENSAVER.md#wifi-and-the-saver) | 60-dsomod + the network for the weather |
 | Camera, a USB microscope on the LCD: live, freeze, zoom, turn, save; web tab (0.15.0, [CAMERA.md](CAMERA.md)) | Utility → Apps → Camera; web page → Camera | yes (a virtual camera with a real one's pictures) | yes (DSO2D15, 2026-12-21, one camera): 9 sharp pictures a second, one saved; not yet: the button, other cameras, a hub | 60-dsomod + the network kernel's modules (70-network) |
 | phoenix does not store settings that a dsomod measurement has changed for a while (meter, Bode plot, curve tracer, `dsomod cal`; [PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#settings-that-are-only-lent-pkeyc)) | always on; `dsomod report` (`lent`) | yes | not yet | 60-dsomod |
 | Harmonics: THD, THD+N, harmonics 2–10 of CH1 or CH2 in the wave area ([HARMONICS.md](HARMONICS.md)) | Math → Harmonics (page 2; page 3 with FFT); `dsomod harmonics` | yes (the emulator's ideal sine and square, 4K memory) | not yet | 60-dsomod |

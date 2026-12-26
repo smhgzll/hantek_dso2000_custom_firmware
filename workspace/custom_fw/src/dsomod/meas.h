@@ -23,5 +23,8 @@ extern const char *const meas_item_unit[MEAS_ITEMS];
 extern const char *const meas_ch_name[MEAS_CH];
 
 void meas_read(meas_t *m);               /* one "#MEAS" (no item masks asked for) */
+/* the same, and phoenix is to work out these items too (a bit each, NULL: none), on the
+ * screen or not. It goes on doing so until it starts again */
+void meas_read_items(meas_t *m, const uint32_t want[MEAS_CH]);
 
 #endif

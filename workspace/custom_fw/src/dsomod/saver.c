@@ -45,7 +45,7 @@
 #define WX_EVERY   1800                         /* s between two questions for the weather */
 #define WX_RETRY   300                          /* s after one without an answer */
 #define WX_OLD     (4 * 3600)                   /* s: too old to be shown */
-#define QUIET_DIV  0.5                          /* a channel with less than so many divisions peak to peak has no signal */
+#define QUIET_DIV  0.5                          /* a channel that moves by less than so many divisions has no signal */
 
 /* ============================================================= settings */
 typedef struct { int after, face, when, weather, h12; } saver_set_t;
@@ -485,15 +485,28 @@ static const char *busy(const saver_set_t *s)
         snprintf(q, sizeof q, ":CHANnel%d:SCALe?", c + 1);
         if (ins_askd(q, &div[c]) || div[c] <= 0) return "no answer";
     }
-    int vpp = 0, seen = 0;
-    while (vpp < MEAS_ITEMS && strcmp(meas_item_name[vpp], "PKPk")) vpp++;
-    if (vpp == MEAS_ITEMS) return "no measurement";
+    int top = 0, low = 0, seen = 0;
+    while (top < MEAS_ITEMS && strcmp(meas_item_name[top], "Vmax")) top++;
+    while (low < MEAS_ITEMS && strcmp(meas_item_name[low], "Vmin")) low++;
+    if (top == MEAS_ITEMS || low == MEAS_ITEMS) return "no measurement";
+    /* phoenix works out only what is on its screen or was asked for: so ask, and a channel
+     * without a value is one that nothing is known about, not a quiet one.
+     * The highest and the lowest of several records together: a slow signal, or one that is
+     * far too fast for the time base, is nearly flat in each of them, but at another height */
+    const uint32_t both = 1u << top | 1u << low, want[MEAS_CH] = { on[0] ? both : 0, on[1] ? both : 0 };
+    double hi[2] = { -1e30, -1e30 }, lo[2] = { 1e30, 1e30 };
     for (int i = 0; i < 14 && seen < 4; i++) {
         static meas_t m;
-        meas_read(&m);
+        meas_read_items(&m, want);
         if (m.status == 1) {
-            seen++;
-            for (int c = 0; c < 2; c++) if (on[c] && (m.mask[c] >> vpp & 1) && m.v[c][vpp] > QUIET_DIV * div[c]) return c ? "CH2 has a signal" : "CH1 has a signal";
+            int known = 1;
+            for (int c = 0; c < 2; c++) if (on[c]) {
+                if ((m.mask[c] & both) != both) { known = 0; continue; }
+                if (m.v[c][top] > hi[c]) hi[c] = m.v[c][top];
+                if (m.v[c][low] < lo[c]) lo[c] = m.v[c][low];
+                if (hi[c] - lo[c] > QUIET_DIV * div[c]) return c ? "CH2 has a signal" : "CH1 has a signal";
+            }
+            seen += known;
         }
         ins_pause(250);
     }

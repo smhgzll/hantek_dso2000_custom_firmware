@@ -2,7 +2,8 @@
 """The screen savers (docs/SCREENSAVER.md), with the front panel's keys in the
 emulator:
 
-  1. when one may come: a signal, a channel that is on, a trigger that is waited
+  1. when one may come: a signal (also one that is far too fast for the time
+     base, and with no measurement on the screen), a channel that is on, a trigger that is waited
      for, another screen of dsomod, the display off
   2. it comes by itself a minute after the last key, and not before
   3. V0 changes it; a key, a knob and "dsomod saver off" close it, the key does
@@ -13,7 +14,7 @@ emulator:
 
   podman exec dsomod-suniv python3 -u suniv/tests/saver.py
 
-About four minutes. Needs no network: the weather is switched off for the test.
+About five minutes. Needs no network: the weather is switched off for the test.
 """
 import re
 import sys
@@ -104,6 +105,15 @@ def run(c):
     time.sleep(2)
     w = why(c)
     check('No Signal: not with a signal', w == 'CH1 has a signal', w)
+    # too slow a time base for the signal: each record is nearly flat, at another height
+    was = sh(c, 'dsomod scpi ":TIMebase:SCALe?"')
+    was = (re.findall(r'(\d\.\d+e[-+]\d+)', was) or ['5e-4'])[-1]
+    for s in ('5e-7', '5e-4', '5e-3'):
+        scpi(c, ':TIMebase:SCALe ' + s)
+        time.sleep(1)
+        w = why(c)
+        check('No Signal: not with a signal at %s s/div' % s, w == 'CH1 has a signal', w)
+    scpi(c, ':TIMebase:SCALe ' + was)
     scpi(c, ':CHANnel1:SCALe 10')
     time.sleep(2)
     w = why(c)

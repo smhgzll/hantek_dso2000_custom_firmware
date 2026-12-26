@@ -1,14 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.17.0 (2026-12-26, pre-release): screen savers, WiFi that stays
 
 ### Added
 
 * **Screen savers** ([docs/SCREENSAVER.md](docs/SCREENSAVER.md)), off until you switch them on: **Utility → System → Screen Saver**. A clock with metal flaps that fall over, a dial in brushed metal, the weather with its sky, a winter's night with falling snow, a snowman and a tree, a clock drawn by a scope's beam, or a mix. They come after 1 to 60 minutes without a key when no channel has a signal, when both channels are off, or always; never while a trigger is waited for, the logger writes or a program is connected. V0 takes another one, any other key goes back, and no setting changes.
   The weather is from Open-Meteo.com, for a city that you set on the web page (tab Info); without a city nothing is asked. `GET` and `POST /api/saver`, `dsomod saver`, `make test-saver`.
   On a real scope: all pictures and the start by itself. V0, closing with a key and the menu were tried there with keys sent through the web page; the web card in the emulator only.
+* **A guard for a WiFi adapter that stops to send**: `dsomod-net` asks the router every 20 seconds, and starts the adapter again when it does not answer four times in a row. The second line of defence behind the correction below ([docs/SCREENSAVER.md](docs/SCREENSAVER.md#wifi-and-the-saver)). `make test-net`.
+* `USB_BUSY=N` in the emulator: a USB device that takes nothing for a while again and again ([README](workspace/custom_fw/emu/suniv/README.md)).
+
+### Fixed
+
 * **WiFi stopped to send when much was sent at once** (0.16.0; seen with an AR9271 while a screen saver's pictures went to the web page). The kernel's USB driver never sends a device anything again that takes longer than 16 ms for a packet, and since the hub module of 0.16.0 that limit held for the WiFi adapter. The module `dsomod_usbhub` puts it right ([how](docs/RTLSDR.md#a-hub-at-the-scopes-port)). Tried on a real DSO2D15 with the adapter that had stopped, and in the emulator, whose USB chip knows the limit now (`USB_BUSY=200`).
-* **A guard for a WiFi adapter that stops to send**: `dsomod-net` asks the router every 20 seconds, and starts the adapter again when it does not answer four times in a row. The second line of defence behind the correction above ([docs/SCREENSAVER.md](docs/SCREENSAVER.md#wifi-and-the-saver)). `make test-net`.
+
+### Tested
+
+* The package was installed over 0.16.0 in the emulator, through the scope's own Update menu; all settings stayed. It was also removed with the uninstall package there and installed anew.
+* On a real DSO2D15 the savers and the corrected module run since 2026-12-26, installed over the network file by file, not as a package. One later change ran in the emulator only: how **No Signal** tells a signal from none (over several records, so that a slow signal, or one too fast for the time base, counts too). The corrected hub module ran there with the WiFi adapter plugged in directly; with a hub, a stick and a keyboard in the emulator only.
+* `make test-native`, the display's and the savers' tests, and all test groups on a PC.
 
 ## 0.16.0 (2026-12-24, pre-release): RTL-SDR sticks, a USB hub, digital radio (DAB+), much better FM radio
 

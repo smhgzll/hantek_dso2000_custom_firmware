@@ -4,8 +4,8 @@
 
 When the scope has nothing to do it can show a large clock in place of an empty grid. It is off
 until you switch it on. On a real DSO2D15 all five pictures and the start by itself were seen on
-one evening (2026-12-24). A WiFi adapter stopped to send several times meanwhile: read
-[WiFi and the saver](#wifi-and-the-saver) first.
+one evening (2026-12-24). A WiFi adapter stopped to send several times that
+evening; that is repaired ([WiFi and the saver](#wifi-and-the-saver)). It came with 0.17.0.
 
 | Saver | What it shows |
 |---|---|
@@ -28,7 +28,7 @@ one evening (2026-12-24). A WiFi adapter stopped to send several times meanwhile
 
    | Choice | It comes when |
    |---|---|
-   | `No Signal` | every channel that is on has less than half a division of signal, or the scope is stopped |
+   | `No Signal` | every channel that is on moves by less than half a division, over several records, or the scope is stopped |
    | `Channels Off` | CH1 and CH2 are both off |
    | `Always` | whatever is on the screen |
 
@@ -47,6 +47,7 @@ All of it is on the web page too: tab **Info**, card **Screen saver**.
 * while a trigger is waited for (sweep Normal or Single, running)
 * while a program is connected to the SCPI port 5025, or the web page or a program there reads measurements or records
 * while the logger writes, or MQTT sends the readings
+* with `No Signal`, while the scope's measurements are switched off (`:MEASure:ENABle OFF`): it judges by them
 * over another screen of dsomod (spectrum, radio, meter, logic analyzer, camera and so on)
 * while the [display is switched off](DISPLAY_OFF.md)
 
@@ -100,10 +101,10 @@ program one after the other: the web page's **Scope** tab does that. Other data 
 the adapter, neither with a saver nor without.
 
 The cause is not the saver but a mistake in the kernel's USB driver. A device that takes longer than 16 ms
-for a packet was never sent anything again. Since 0.16.0, whose hub module lays the USB chip's
+for a packet was never sent anything again. With 0.16.0, whose hub module lays the USB chip's
 buffers out in another way, this could happen to a WiFi adapter ([how](RTLSDR.md#a-hub-at-the-scopes-port)).
 
-Three things are there against it:
+Since 0.17.0 three things are there against it:
 
 * The hub module puts that mistake right. On the real scope whole pictures were sent as fast as they went, 0.8 MB a second,
   while savers were on: in two runs of 80 and 90 seconds the network was never gone, and the adapter had taken too long
