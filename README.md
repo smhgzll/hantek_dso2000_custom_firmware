@@ -31,6 +31,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | **Radio receiver** | FM with station names, AM, side band and Morse code from 5 kHz to 250 MHz, with a piece of wire. You hear it on the web page | [guide](docs/guides/sdr.md) |
 | **Radio with an RTL-SDR stick** | the same receiver from 24 to 1766 MHz, FM radio without holes, with such a stick at the front USB port. FM radio runs on a real scope | [document](docs/RTLSDR.md) |
 | **Digital radio (DAB+)** | the list of the stations with a piece of wire; the web page plays those that come in clean enough | [document](docs/DAB.md) |
+| **Composite video on the screen** | the picture of a home computer, console or camera: PAL, NTSC, SECAM, black and white, with its lines, frequencies and sync level for repairs. **Newer than 0.17.0, and not tried on a real scope yet** | [below](#composite-video-video-in) |
 | **USB microscope** | the picture of a USB camera live on the scope's screen: freeze, zoom, save | [guide](docs/guides/camera.md) |
 | **Spectrum analyzer** | shows more the closer you zoom in, numbers the harmonics, waterfall, markers; EMI pre-scan; tracking generator (D models) | [guide](docs/guides/spectrum.md) |
 | **LCR meter** (D models) | capacitors, coils and resistors with one 1 kΩ resistor, and how far off each reading can be | [guide](docs/guides/lcr-meter.md) |
@@ -63,7 +64,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | Screen saver | the pictures, the start by itself, V0, the menu; [WiFi beside it](docs/SCREENSAVER.md#wifi-and-the-saver) | yes |
 | Digital radio (DAB+) | the list of 19 stations; the sound of those in one of two blocks | yes, with made-up stations |
 | Analog TV | **no picture seen yet**: no station to receive, and the processor is slow | from recordings of a made-up station |
-| Composite video in (after 0.17.0, [not in a release yet](docs/VIDEO_IN.md)) | **not tried yet** | from recordings of made-up signals |
+| Composite video in (after 0.17.0, [not in a release yet](#composite-video-video-in)) | **not tried yet** | from recordings of made-up signals |
 | Switching the display off | yes | yes |
 | USB camera | yes, with one microscope: 9 sharp pictures a second, saving | yes |
 | Spectrum analyzer | spectrum, zoom, harmonics | also waterfall, EMI, tracking generator, VSA |
@@ -112,6 +113,8 @@ Did you try something that is marked "no"? Please [tell how it went](https://git
 | **Flip Clock** (emulator) | **Winter** (emulator): the snow falls, the lights change |
 
 Everything about these: [What is new in 0.17.0](docs/WHATS_NEW.md#what-is-new-in-0170-screen-savers-wifi-that-stays).
+
+**On this branch since then, not in a release yet:** [composite video on the scope's screen](#composite-video-video-in), a wish of a user who repairs 8-bit computers. The TV screen has a second source for it, **Video in**. In that screen **Source** is now the first key and the others moved down by one.
 
 | Older version | What it brought |
 |---|---|
@@ -304,6 +307,52 @@ You need a USB microscope or webcam that works on a PC without a driver of its o
 The scope's USB chip does not manage the camera and the WiFi adapter at the same time, not even on a hub.
 **[The whole guide](docs/guides/camera.md)** · [which cameras, and how it works](docs/CAMERA.md)
 
+### Composite video (Video in)
+
+<a name="video-in-step-by-step"></a>
+
+The scope shows the picture of a composite video output: the yellow socket of a home computer, a console, a camera or a recorder. It finds PAL, NTSC, SECAM or black and white by itself, and says how many lines the picture has and how high its syncs are.
+
+> [!NOTE]
+> **This is not in version 0.17.0.** Until the next release you have to [build it from this branch](#building-from-source).
+> It was tested with made-up signals only, on a PC and in the emulator. It has not seen a real signal or run on a real scope, so nobody knows yet how many pictures a second it reaches there. Moving pictures will not be smooth.
+
+**Connect it:**
+
+1. Join the video output to **CH1**: an RCA cable with an RCA to BNC adapter, or a probe on the signal with its clip on the device's ground.
+2. If you have them, put a BNC T-piece and a **75 Ω terminator** at CH1. A video output expects 75 Ω; without them the signal is twice as high. The picture comes either way. When a monitor stays connected to the same cable, it has the 75 Ω already.
+3. Set the channel's **Probe** to `1X` for a cable, or to what the switch on your probe says. The voltages are wrong otherwise, the picture is not.
+
+**Never clip the probe's ground to the chassis of an old television set or monitor:** it can be connected straight to the mains. The aerial socket of a home computer is not a video output; take the signal before the modulator.
+
+**Show the picture:**
+
+1. Switch the device on.
+2. **Utility → Apps**, second page, **TV**. `Starting…` stands on the screen for a moment.
+3. Press **F1** (**Source**). A list opens; turn **V0** to **Video in**, or press **F1** once more. The top line now begins with `Video CH1`.
+4. Wait up to six seconds while the scope looks for the right V/div. Then the picture appears, and the top line says something like `PAL · 312 lines · 50.08 Hz · 15.63 kHz · 9 fields/s · sync 0.30 V`.
+5. **Run/Stop** holds the picture and lets it go again. The page button leads to the other keys. To leave, press **F2** (**Close**) on page 3; the scope is as it was before.
+
+| Page | F1 | F2 | F3 | F4 | F5 |
+|---|---|---|---|---|---|
+| 1 | **Source**: Antenna, Video in | **System**: Auto, PAL, NTSC, SECAM, B/W | **Mode**: Fast (whole fields), Sharp (finer detail, for pictures that stand still) | **Input**: CH1, CH2 | **Range**: Auto, or a V/div |
+| 2 | **Tint**: turns the colours, for NTSC | **Brightness** | **Contrast** | **Saturation** | |
+| 3 | **Hold** | **Close** | | | |
+
+| The top line says | What to do |
+|---|---|
+| `No signal at CH1` | check the cable and the device's switch; **F4** chooses the other channel |
+| `… looking for the picture's syncs`, and it stays | there is a signal, but not a video picture: is it the sound, the aerial socket, or RGB without a sync? If the signal jumps, set **Range** by hand |
+| `… looking for the vertical sync`, and it stays, or `no vertical sync` | the lines are there, the pulses between the pictures are missing. The picture may roll. On a board: the vertical sync does not reach the output |
+| `sync 0.60 V: 75 Ω missing?` | put the 75 Ω terminator at the scope. Only a hint, the picture is right |
+| `B/W`, though the device sends colour | set **System** by hand. When that does not help, the colour part of the device does not work |
+| `The stream stopped: …` or `No stream: …` | close the TV and open it again; [all messages](docs/TV.md#messages) |
+
+**For repairs:** the sync should be about 0.3 V. The web page's **TV** tab has more numbers: the brightest part (0.7 V for full white), the colour burst (0.3 V) and the colour carrier's frequency, for example to turn a crystal's trimmer. [What each number should be](docs/VIDEO_IN.md#what-the-numbers-say).
+
+Did you try it? Please [tell how it went](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues), with a photo and the text of the top line.
+**[The whole document](docs/VIDEO_IN.md)**: Fast and Sharp, the commands, recordings, how it works · [the same screen with an antenna](docs/TV.md)
+
 ### Spectrum analyzer
 
 <a name="spectrum-zoom-and-harmonics-step-by-step"></a>
@@ -488,7 +537,7 @@ ls -l out/
 
 | For | Read |
 |---|---|
-| using it | the guides: [radio](docs/guides/sdr.md), [camera](docs/guides/camera.md), [spectrum](docs/guides/spectrum.md), [LCR meter and voltmeter](docs/guides/lcr-meter.md), [impedance and part tester](docs/guides/impedance-and-part-tester.md), [long logic captures](docs/guides/logic-analyzer-long-capture.md), [Kingst LA1010](docs/guides/kingst-la1010.md), [mouse](docs/guides/mouse.md), [backup and recovery](docs/guides/backup-and-recovery.md) |
+| using it | the guides: [radio](docs/guides/sdr.md), [camera](docs/guides/camera.md), [spectrum](docs/guides/spectrum.md), [LCR meter and voltmeter](docs/guides/lcr-meter.md), [impedance and part tester](docs/guides/impedance-and-part-tester.md), [long logic captures](docs/guides/logic-analyzer-long-capture.md), [Kingst LA1010](docs/guides/kingst-la1010.md), [mouse](docs/guides/mouse.md), [composite video](docs/VIDEO_IN.md), [backup and recovery](docs/guides/backup-and-recovery.md) |
 | an overview | [all features](docs/FEATURES.md), [what was new in each version](docs/WHATS_NEW.md), [gallery](docs/GALLERY.md), [what is fixed in Hantek's software](docs/FIXES.md), [known problems](docs/KNOWN_ISSUES.md), [what works where](docs/IMPLEMENTATION_STATUS.md) |
 | a first run on your scope | [the hardware test plan](docs/HARDWARE_TEST_PLAN.md), safest first, and what to report |
 | changing it | [building](docs/BUILDING.md), [the emulator](docs/emulator.md), [mods and packages](docs/mods-and-packages.md), [the kernel](docs/kernel.md), [plugins](docs/PLUGINS.md), [Hantek's update files](docs/upk-format.md) |
