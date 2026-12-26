@@ -583,7 +583,35 @@ void pcol_start(void) HIDDEN;
 #include "pcover.h"
 #include "pcopy.h"
 void psmooth_tick(const void *plot) HIDDEN;
+#include "phook_ui.h"
 void menuext_tick(void) __attribute__((visibility("hidden")));
+
+/* phook_ui.h: work for the thread of phoenix's windows */
+static volatile unsigned g_ui_due;
+static volatile int g_ui_runs;
+
+HIDDEN int phook_ui(unsigned what)
+{
+    if (!g_ui_runs) return 0;
+    __sync_fetch_and_or(&g_ui_due, what);
+    return 1;
+}
+
+/* libanolis's event loop calls this in every round (10 ms), with the event
+ * lock held, between two events: nothing is being painted then */
+void util_timer_manager_run(void)
+{
+    static void (*real)(void);
+    if (!real) real = (void (*)(void))real_fn("libanolis", "util_timer_manager_run");
+    if (real) real();
+    if (!g_exe_phoenix) return;
+    g_ui_runs = 1;
+    if (!g_ui_due) return;
+    unsigned due = __sync_fetch_and_and(&g_ui_due, 0);
+    if (due & UI_MENUS) menuext_ui();
+    if (due & UI_FRAME) pui_frame();
+    if (due & UI_SECOND) pui_tick();
+}
 
 int anolis_wave_plot_backgroud(void *plot)
 {

@@ -573,6 +573,13 @@ message is taken. Each step waits for the shim's `state: ...` log line. Keys are
 300 ms (`KEY_HOLD`): with the host busy, phoenix lost the panel's 100 ms presses now and
 then, in this test and in `apps_menu.py`.
 
+A fourth one presses items that show a message, one after the other for a minute a round,
+and looks whether phoenix lives ([why](PHOENIX_HOOKS.md#two-threads-phook_uih)):
+
+```bash
+podman exec dsomod-suniv python3 -u suniv/tests/menu_stress.py
+```
+
 The Network parts need `/etc/dsomod/network.conf`, which a fresh install does not have;
 the tests skip them without it. Make it the way a user does, with `dsomod-net import` and a
 `dsomod_wifi.txt` (`MODE=client` is enough in the emulator). `native_menu.py` presses the

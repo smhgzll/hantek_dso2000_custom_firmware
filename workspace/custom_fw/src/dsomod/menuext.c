@@ -87,6 +87,7 @@
 #include <sys/wait.h>
 #include "menud.h"
 #include "menuxml.h"
+#include "phook_ui.h"
 
 #define HIDDEN __attribute__((visibility("hidden")))
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
@@ -735,6 +736,18 @@ static int run_item(int idx, void *item)
 #define TOAST_FILE "/tmp/dsomod-toast"   /* dsomod.h: "dsomod toast", watchdog.c */
 #define MENU_SYNC  "/tmp/dsomod-menusync" /* dsomod.h MENU_SYNC_FILE, menu_sync() */
 
+/* a state file gives another choice than when it was last read? (from the draw
+ * task: looks only, nothing of phoenix's is touched) */
+static int sync_due(void)
+{
+    for (int i = 0; i < g_nlive; i++) {
+        const struct ext_item *o = &g_items[g_live[i].idx];
+        int u = o->type == T_CHOOSE ? md_unit(o) : -1;
+        if (u >= 0 && u != g_live[i].seen) return 1;
+    }
+    return 0;
+}
+
 /* The choice items of the menus built so far follow their state files.
  * all = 0 (about once a second): only an item whose state file now gives
  * another choice than when it was last read. Whatever changed the file (the
@@ -762,33 +775,29 @@ static void sync_items(int all)
     }
 }
 
-/* a message from another part of nograb.so in the same thread: shown by the
- * next menuext_tick */
+/* a message from another part of nograb.so: shown after the next menuext_tick */
 static char g_say[160];
+static volatile int g_said, g_sync_all;
 HIDDEN void menuext_say(const char *msg);
-HIDDEN void menuext_say(const char *msg) { md_copy(g_say, sizeof g_say, msg); }
-
-/* phook.c calls this for every frame phoenix draws (also in safe mode, and
- * with the scope stopped: phoenix keeps drawing). Once phoenix has drawn for
- * 8 s, about once a second: TOAST_FILE's text is shown as a toast and the
- * file removed (background jobs such as the watchdog and Quick Save tell the
- * user this way), and the choice items follow their state files (all of them
- * when MENU_SYNC is there; it is removed). */
-HIDDEN void menuext_tick(void);
-void menuext_tick(void)
+HIDDEN void menuext_say(const char *msg)
 {
-    static struct timespec t0;
-    static long last;
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    if (!t0.tv_sec && !t0.tv_nsec) { t0 = t; return; }
-    long ms = (t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000;
-    if (ms < 8000 || ms - last < 1000) return;
-    last = ms;
-    if (g_nlive) sync_items(!unlink(MENU_SYNC));
-    if (g_say[0]) {
-        if (LOOKUP(toast, "anolis_make_toast")) show(g_say);
-        g_say[0] = 0;
+    md_copy(g_say, sizeof g_say, msg);
+    __sync_synchronize();
+    g_said = 1;
+}
+
+/* in the windows' thread (phook_ui.h) */
+HIDDEN void menuext_ui(void)
+{
+    int all = g_sync_all;
+    g_sync_all = 0;
+    if (g_nlive) sync_items(all);
+    if (g_said) {
+        char m[sizeof g_say];
+        g_said = 0;
+        __sync_synchronize();
+        md_copy(m, sizeof m, g_say);
+        if (LOOKUP(toast, "anolis_make_toast")) show(m);
     }
     int fd = open(TOAST_FILE, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return;
@@ -800,6 +809,29 @@ void menuext_tick(void)
     msg[n] = 0;
     char *m = md_trim(msg);
     if (*m && LOOKUP(toast, "anolis_make_toast")) show(m);
+}
+
+/* phook.c calls this for every frame phoenix draws (also in safe mode, and
+ * with the scope stopped: phoenix keeps drawing). Once phoenix has drawn for
+ * 8 s, about once a second: TOAST_FILE's text is shown as a toast and the
+ * file removed (background jobs such as the watchdog and Quick Save tell the
+ * user this way), and the choice items follow their state files (all of them
+ * when MENU_SYNC is there; it is removed). Here it is only seen that there is
+ * something to do: phoenix's windows are not this thread's (phook_ui.h). */
+HIDDEN void menuext_tick(void);
+void menuext_tick(void)
+{
+    static struct timespec t0;
+    static long last;
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    if (!t0.tv_sec && !t0.tv_nsec) { t0 = t; return; }
+    long ms = (t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000;
+    if (ms < 8000 || ms - last < 1000) return;
+    last = ms;
+    if (g_nlive && !unlink(MENU_SYNC)) g_sync_all = 1;
+    if (!g_sync_all && !g_said && access(TOAST_FILE, F_OK) && !sync_due()) return;
+    if (!phook_ui(UI_MENUS)) menuext_ui();
 }
 
 /* ------------------------------------------------------------ status */

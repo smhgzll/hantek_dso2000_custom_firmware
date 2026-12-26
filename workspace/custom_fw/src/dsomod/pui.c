@@ -1731,8 +1731,8 @@ int pui_windows(int (*r)[4], int max, int *rows)         /* rows: the values of 
 HIDDEN int pui_cards(void);
 int pui_cards(void) { return g_layout > 0; }
 
-/* every frame (ptheme.c's theme_tick): the record bar again when what it
- * shows changed */
+/* every frame (ptheme.c's theme_tick, in the windows' thread: phook_ui.h):
+ * the record bar again when what it shows changed */
 HIDDEN void pui_frame(void)
 {
     watch_poll();
@@ -1743,8 +1743,8 @@ HIDDEN void pui_frame(void)
     g_inv(g_main_win, a);
 }
 
-/* from ptheme.c's theme_tick (about once a second, phoenix's own thread,
- * while it draws the wave area): the network sign's state; when it changes
+/* from ptheme.c's theme_tick (about once a second while phoenix draws the wave
+ * area; in the windows' thread: phook_ui.h): the network sign's state; when it changes
  * its two places are invalidated, so phoenix repaints them. phoenix calls
  * anolis_window_update only when something on the window changes. */
 /* the clock's box again when its text changed (pui_tick while phoenix

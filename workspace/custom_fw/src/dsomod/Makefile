@@ -185,7 +185,7 @@ SHIM_SRCS += pcopy.c
 $(OUT)/nograb.so: pcopy.h
 # the mouse pointer over phoenix
 SHIM_SRCS += pptr.c
-$(OUT)/nograb.so: ptr.h
+$(OUT)/nograb.so: ptr.h phook_ui.h
 $(OUT)/nograb.so: smooth.h menuxml.h
 $(OUT)/nograb.so: $(SHIM_SRCS) overlay.h font8x16.h theme.h dfonts.h tfield.h mexact.h pdraw.h lanes.h | $(OUT)
 	$(CC) -O2 -Wall -Wextra -march=armv5te -marm -mfloat-abi=soft -fPIC -shared \

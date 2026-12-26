@@ -52,7 +52,8 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | `ioctl` | nograb.c | `EVIOCGRAB` returns 0 without grabbing the keypad. Everything else goes to the kernel; afterwards phoenix's FPGA transfers (`SPI_IOC_MESSAGE(1)`) are sent on, the register reads in two parts ([why](FPGA_INTERFACE.md#the-first-bits-of-a-register-read), `pgpio_split()` in pgpio.c), and shown to pla.c, which counts the arms of the next capture (`A8 7F`) and the reads of a capture (`A1`) for the D0–D7 lanes' EXT sync ([below](#ext-sync-phoenixs-frame-queue)) | never (needed for the menu hotkey); pla.c: safe mode |
 | `read`, `select` | pspec.c, pkey.c | on the front panel's file only: phoenix gets one press, one release or one knob's steps per read ([below](#lost-keys-and-the-settings-save-pkeyc)); while the spectrum screen is on, the keys it uses go to it. Every other file: straight to the kernel | never |
 | `anolis_wave_plot_create` | phook.c | sets the grid color on each new wave area (white with a theme's grid style, which ptheme.c then colours) | no `GRID=` in colors.conf and no theme |
-| `anolis_wave_plot_backgroud` | phook.c | paints the black pixels of the wave background with `BG`, or with a theme redraws the background picture (`plot + 0xb0`: gradient, grid style; ptheme.c `theme_bg()`) once per new picture; reads theme.conf's live settings; starts the SCPI thread once; shows `/tmp/dsomod-toast` (`menuext_tick()`, about once a second) | no `BG=` and no theme; SCPI: checks below; the toast file is read even in safe mode |
+| `anolis_wave_plot_backgroud` | phook.c | paints the black pixels of the wave background with `BG`, or with a theme redraws the background picture (`plot + 0xb0`: gradient, grid style; ptheme.c `theme_bg()`) once per new picture; reads theme.conf's live settings; starts the SCPI thread once; looks about once a second whether `/tmp/dsomod-toast` or a menu's choice is waiting (`menuext_tick()`) | no `BG=` and no theme; SCPI: checks below; the toast file is read even in safe mode |
+| `util_timer_manager_run` | phook.c | after phoenix's own timers: shows the messages, sets the menus' choices, repaints the clock, the network sign and the record bar, when the line above has asked for it ([two threads](#two-threads-phook_uih)) | never; not called = the line above does it itself |
 | `anolis_wave_plot_backgroud`, `anolis_wave_plot_foregroud`, `anolis_wave_plot_get_canvas_pixcels_rgb565` | pcopy.c | the main wave area only: the background goes back into the frame (`plot + 0xac`) and the frame to the screen in the tiles that changed. The panels (list at `plot + 0x260`: shown `+0x20`, x `+0x24`, y `+0x28`, picture `+0x2c`, next `+0x34`) say where they are drawn ([PERFORMANCE.md](PERFORMANCE.md#only-what-changed-is-copied-pcopyc)) | the FNV-1a hashes of the three functions (`0x5ee4c`, 56 bytes; `0x5ee84`, 600; `0x5f608`, 128) differ; `/tmp/dsomod-copy-whole`; the Zoom view's plot |
 | `anolis_wave_plot_foregroud` | povl.c | before phoenix's own call: the theme's trace effects on libanolis's traces (soft, glow, phosphor; ptheme.c `theme_fx()`, renderer Stock only). After it: draws dsomod's overlay (text boxes, graphs: `overlay.h`) into the wave area's RGB565 frame, `plot + 0xac`, before phoenix copies it to the screen | no live overlay panel; libanolis check below fails; plot smaller than 400 × 200 |
 | `anolis_mmap_create` | phook.c | recolors channel pictures in `res_drawable.bin` while it is mapped, and with a theme the menu, badge and logo pictures (ptheme.c `theme_picture()`); remembers where each known picture is (for pui.c) | no channel color set and no theme |
@@ -208,6 +209,27 @@ changed a setting takes only captures that were started after the change.
 **Trigger levels.** phoenix keeps a level for each of CH1 and CH2, as a place on the screen: volts = place × V/div − offset. The FPGA's two frequency
 counters use each channel's own level, also that of the channel that is not the source. The meter reads both before it changes a V/div or an
 offset, and puts them back last.
+
+## Two threads (phook_ui.h)
+
+Two of phoenix's threads run through dsomod's hooks:
+
+| Thread | What it does | What belongs to it |
+|---|---|---|
+| libanolis's event loop (the process's first thread) | keys, menus, dialogs, everything that is painted outside the wave area; in each round, about every 10 ms, `util_timer_manager_run()` | the windows, their lists of dirty places, their canvases |
+| the draw task (`sing_wnd_draw_task`) | draws the waves; calls `anolis_wave_plot_backgroud` for every frame | the wave plot |
+
+libanolis has no lock around a window. Its drawing functions keep their place in the
+canvas's clip list in the canvas itself (`canvas + 0x28`) and leave NULL there when they
+are done. When a second thread draws on the same canvas meanwhile, the first one goes on
+with that NULL: `SIGSEGV` at libanolis `0x23f44`, in the text drawer.
+
+`anolis_make_toast()` closes the message before it, and that paints the window behind it at
+once. `anolis_window_invalidate()` paints at once as well when more than seven places are
+waiting. Up to 0.18.0 dsomod called both from the draw task. Now `phook_ui()` only notes
+what is due, and the event loop does it after its own timers, between two events. The test
+is `emu/suniv/tests/menu_stress.py`. New code in a hook of the draw task must not call
+anything of a window, a menu or a dialog.
 
 ## The overlay (povl.c)
 

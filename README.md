@@ -64,7 +64,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | Screen saver | the pictures, the start by itself, V0, the menu; [WiFi beside it](docs/SCREENSAVER.md#wifi-and-the-saver) | yes |
 | Digital radio (DAB+) | the list of 19 stations; the sound of those in one of two blocks | yes, with made-up stations |
 | Analog TV | **no picture seen yet**: no station to receive, and the processor is slow | from recordings of a made-up station |
-| [Composite video in](#composite-video-video-in) | a generator's NTSC and SECAM test pictures; a real computer not yet | from recordings of made-up signals |
+| [Composite video in](#composite-video-video-in) | a generator's NTSC, SECAM and PAL M test pictures; a real computer not yet | from recordings of made-up signals |
 | Switching the display off | yes | yes |
 | USB camera | yes, with one microscope: 9 sharp pictures a second, saving | yes |
 | Spectrum analyzer | spectrum, zoom, harmonics | also waterfall, EMI, tracking generator, VSA |
@@ -102,7 +102,7 @@ Did you try something that is marked "no"? Please [tell how it went](https://git
 ## What is new in 0.18.0
 
 - **[Composite video on the scope's screen](#composite-video-video-in):** the picture of a home computer, a console, a camera or a recorder at CH1 or CH2, in PAL, NTSC, SECAM or black and white. It is a wish of a user who repairs 8-bit computers, so it also says how many lines the picture has and how high its syncs are.
-  **It has only seen a generator's test pictures so far (NTSC and SECAM), no real computer.** If you have such a machine, please try it and [tell how it went](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues).
+  **It has only seen a generator's test pictures so far (NTSC, SECAM and PAL M), no real computer.** If you have such a machine, please try it and [tell how it went](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues).
 - **The TV screen's keys moved:** **Source** is the first one now, the others follow one place further down.
 
 Nothing else changed since 0.17.0. More about it: [What is new in 0.18.0](docs/WHATS_NEW.md#what-is-new-in-0180-composite-video-on-the-scopes-screen).
@@ -306,7 +306,7 @@ The scope's USB chip does not manage the camera and the WiFi adapter at the same
 The scope shows the picture of a composite video output: the yellow socket of a home computer, a console, a camera or a recorder. It finds PAL, NTSC, SECAM or black and white by itself, and says how many lines the picture has and how high its syncs are.
 
 > [!NOTE]
-> **New in 0.18.0.** On a real scope it has shown the test pictures of a video generator, NTSC and SECAM; no real computer, console or camera yet. It draws 2 to 5 fields a second in this version, so movement is not smooth. The next version is about three times as fast.
+> **New in 0.18.0.** On a real scope it has shown the test pictures of a video generator, NTSC, SECAM and PAL M; no real computer, console or camera yet. It draws 2 to 5 fields a second in this version, so movement is not smooth. The next version is about three times as fast.
 
 ![The TV screen with Video in: colour bars, grey steps and fine stripes; the top line says NTSC, 262 lines, 59.92 Hz, 15.70 kHz](gallery/scope-composite-video.png)
 

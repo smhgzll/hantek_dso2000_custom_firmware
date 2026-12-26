@@ -774,18 +774,17 @@ static void lane_bands(int *pitch, int *top)
 static long long g_tick_next;
 
 /* called by phook.c's backgroud hook every frame */
-void pui_tick(void) HIDDEN;
-void pui_frame(void) HIDDEN;
+#include "phook_ui.h"
 int pui_repaints(void) HIDDEN;
 
 HIDDEN void theme_tick(void)
 {
-    pui_frame();                                /* pui.c: the record bar */
+    if (!phook_ui(UI_FRAME)) pui_frame();       /* pui.c: the record bar */
     long long t = now_us();
     if (t < g_tick_next) return;
     g_tick_next = t + 1000000;
     read_conf();
-    pui_tick();                                 /* pui.c: the network sign */
+    if (!phook_ui(UI_SECOND)) pui_tick();       /* pui.c: the network sign */
 }
 
 /* the plot's background picture, before libanolis copies it into the frame */

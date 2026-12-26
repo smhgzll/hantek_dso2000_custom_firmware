@@ -11,10 +11,12 @@
 
 * The fast reader of the FPGA's memory could fall to a third of its speed at its first use after a start and stay there until the scope was switched off. Composite video then said `no long pieces of the FPGA's ring`; FM radio and the spectrum analyzer could be slower. It compared itself with the slow way while the FPGA was writing, and took what had changed meanwhile for an error of its own.
 * PAL with 525 lines (PAL 60, PAL M): the colours were 7 % too strong.
+* **phoenix could stop when a message came while a menu was being painted**, seen in the emulator with the Stock theme when items of **Utility → System** were pressed quickly one after the other: the screen comes back by itself after 10 to 15 seconds, and after several stops in a row in safe mode, without dsomod's menu items. The fault was dsomod's own: its messages, the network sign, the clock and the record bar were drawn from the thread that draws the waves, while the menus belong to another one. 0.18.0 has it too.
 
 ### Tested
 
-* Composite video on a real scope (DSO2D15): a generator's test pictures, NTSC with 525 lines and SECAM with 312. Not yet: PAL, a real computer, console or camera.
+* Composite video on a real scope (DSO2D15): a generator's test pictures, NTSC with 525 lines, SECAM with 312 and PAL M with 262 (12 fields a second, no gap). Not yet: PAL with 625 lines, a real computer, console or camera.
+* `emu/suniv/tests/menu_stress.py`, new: messages while the menus are painted. With 0.18.0 phoenix stops in 3 of 3 rounds, with this version in none of 3.
 * `make test-pbulk` (the reader's comparison), `make test-tv-arm` (the decoder's ARM loops against the same in C), and in `make test-tv` where fields begin and end, and holes in the stream.
 
 ## 0.18.0 (2026-12-26, pre-release): composite video on the scope's screen
