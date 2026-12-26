@@ -398,9 +398,10 @@ if_down() {       # $1 = iface (also after the device disappeared)
   log "$ifc: down"
 }
 
-# An adapter can stop to send while it still receives (AR9271, seen when the
-# scope was busy and sent much): it stays joined, nothing in the kernel's log,
-# and it came back only when it was taken down and up. So the router is asked
+# An adapter can stop to send while it still receives (AR9271: the kernel's USB
+# driver gave it up for good after 16 ms; dsomod_usbhub puts that right now, but
+# it can be switched off): it stays joined, nothing in the kernel's log, and it
+# came back only when it was taken down and up. So the router is asked
 # now and then, and when it does not answer any more the adapter starts again.
 # A router that never answered is left alone; one that stays silent is tried
 # less and less often.

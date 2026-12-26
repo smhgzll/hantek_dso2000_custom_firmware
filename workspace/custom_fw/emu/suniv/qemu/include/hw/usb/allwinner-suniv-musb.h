@@ -41,6 +41,8 @@ typedef struct AwSunivMusbXfer {
     uint8_t proto;          /* USB_ENDPOINT_XFER_* */
     int64_t period;         /* interrupt/iso polling interval (ns), else 0 */
     int64_t next_ns;        /* earliest time of the next periodic transaction */
+    int64_t nak_ns;         /* when the device first refused this packet, else 0 */
+    bool halted;            /* TX: NAK timeout, until its bit is cleared */
     uint32_t len;
     uint8_t buf[AW_MUSB_FIFO_MAX];
 } AwSunivMusbXfer;
@@ -81,6 +83,9 @@ struct AwSunivMusbState {
     uint64_t packet_id;
     uint32_t debug;
     uint32_t eps;                   /* endpoints besides 0, at most AW_MUSB_NUM_EP - 1 */
+    uint32_t busyout;       /* property: after so many bulk OUT packets the device is busy */
+    uint32_t busy_n;
+    int64_t busy_until;
 
     AwSunivMusbEp ep[AW_MUSB_NUM_EP];
 };

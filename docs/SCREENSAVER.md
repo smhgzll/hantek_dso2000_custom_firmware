@@ -97,10 +97,17 @@ On the real scope the WiFi adapter (AR9271, TP-Link TL-WN722N v1) stopped to sen
 the hub and also plugged in directly. The scope went on, but it was not reachable any more, and closing the
 saver did not help. It happened when whole pictures of the saver, 1.2 MB each, were sent to a browser or a
 program one after the other: the web page's **Scope** tab does that. Other data at 1.3 to 1.6 MB a second did not stop
-the adapter, neither with a saver nor without. Why the adapter stops is not known.
+the adapter, neither with a saver nor without.
 
-Two things are there against it:
+The cause is not the saver but a mistake in the kernel's USB driver. A device that takes longer than 16 ms
+for a packet was never sent anything again. Since 0.16.0, whose hub module lays the USB chip's
+buffers out in another way, this could happen to a WiFi adapter ([how](RTLSDR.md#a-hub-at-the-scopes-port)).
 
+Three things are there against it:
+
+* The hub module puts that mistake right. So far this was tried in the emulator only, with a USB stick that takes
+  nothing for 40 ms again and again: without the correction writing 2 MB to it stood still until the kernel reset the stick after
+  half a minute, with it the file was written in 4 to 10 seconds. A real WiFi adapter has not been tried yet.
 * While a saver is on, the web page gets one picture in three seconds. This was tried for 25 seconds only.
 * `dsomod-net` asks the router now and then. When it does not answer four times in a row, the adapter
   is started again by itself. On the real scope that brought the network back each time, within about a

@@ -169,10 +169,13 @@ Problems reported with Hantek's own software are in [STOCK_ISSUES.md](STOCK_ISSU
 * The dsomod menu's Network screen shows only the first 11 of the 32 bytes of the
   certificate's SHA-256. The whole fingerprint is in Show log and in `dsomod web --cert`.
 
-* A WiFi adapter (AR9271) can stop to send while it still receives: the scope works on but is not reachable, and
-  the kernel says nothing. Seen on a real scope while a screen saver's pictures went to the web page
-  ([more](SCREENSAVER.md#wifi-and-the-saver)). The cause is not known. After 0.16.0 `dsomod-net` notices it and
-  starts the adapter again; before, only taking the adapter out and in helped.
+* **0.16.0**: a WiFi adapter (AR9271) can stop to send while it still receives: the scope works on but is not reachable,
+  and the kernel says nothing. Seen on a real scope while a screen saver's pictures went to the web page
+  ([more](SCREENSAVER.md#wifi-and-the-saver)); anything that sends much at once may do it. It is a mistake in the kernel's
+  USB driver that the hub module of 0.16.0 brought to light. In 0.16.0 take the adapter out, wait 5 seconds and put it in again, or
+  switch the module off with a line `USB_HUB=0` in `/etc/dsomod/network.conf` and restart the scope (a hub then does not work).
+  After 0.16.0 the module puts the mistake right ([how](RTLSDR.md#a-hub-at-the-scopes-port), tried in the emulator so far), and
+  `dsomod-net` starts an adapter again whose router does not answer any more.
 
 ## USB keyboard and mouse
 

@@ -38,6 +38,18 @@ def main():
     return len(N.FAILS)
 
 
+def wait_on(c, timeout=15):
+    """the display is on again: a busy PC emulates slowly, and a key pressed before the last one was read counts as
+    the same press"""
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if status(c) == 'on':
+            time.sleep(1)
+            return True
+        time.sleep(0.3)
+    return False
+
+
 def run(c):
     sh(c, 'dsomod display on')
     check('on at the start', status(c) == 'on')
@@ -47,7 +59,7 @@ def run(c):
     check('dsomod display off', status(c) == 'off')
     n = log(c).count('utility_menu.xml')
     key('utility wait2500')
-    check('a key switches it on', status(c) == 'on')
+    check('a key switches it on', wait_on(c))
     check('and does nothing else', log(c).count('utility_menu.xml') == n)
     time.sleep(1)
     key('utility wait2500')
@@ -56,7 +68,7 @@ def run(c):
     key('display:2500 wait500')
     check('Display held for 2.5 s', status(c) == 'off')
     key('multi+ wait500')
-    check('a knob switches it on', status(c) == 'on')
+    check('a knob switches it on', wait_on(c))
     time.sleep(1)
     key('display wait1500')
     check('Display pressed shortly leaves it on', status(c) == 'on')
@@ -70,7 +82,7 @@ def run(c):
     key('display:2500 wait500')
     check('the dsomod menu: Display held', status(c) == 'off')
     key('menu wait500')                     # Back: it would leave the menu
-    check('a key switches it on', status(c) == 'on')
+    check('a key switches it on', wait_on(c))
     check('and the menu is still there', 'menu' in sh(c, 'ps w | grep "[d]somod menu"'))
     key('menu wait1000')
     t0 = time.time()

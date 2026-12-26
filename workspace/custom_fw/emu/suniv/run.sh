@@ -68,6 +68,9 @@
 #                 generator, for the curve tracer (dut-diode-ohm; qom-set too)
 #   USB_DEBUG=1   log the MUSB model's USB transactions (podman logs);
 #                 USB_DEBUG=2 also NAK retries and CSR0 writes
+#   USB_BUSY=<N>  after every N bulk packets the USB devices are sent they take
+#                 none for 40 ms, as a WiFi adapter with full buffers: longer
+#                 than the 16 ms the kernel's driver gives them
 #   GDB=<port>    QEMU gdbstub on host 127.0.0.1:<port> (gdb: set architecture
 #                 arm; target remote ...). Breakpoints are by virtual address
 #                 and do not patch guest memory.
@@ -227,6 +230,7 @@ if [ -n "${HOSTUSB:-}" ]; then
   echo "USB host device: $HVID:$HPID ($NODE)"
 fi
 [ "${USB_DEBUG:-0}" != 0 ] && ARGS+=(-global "allwinner-suniv-musb.debug=$USB_DEBUG")
+[ "${USB_BUSY:-0}" != 0 ] && ARGS+=(-global "allwinner-suniv-musb.busyout=$USB_BUSY")
 ARGS+=(-global "hantek-dso-fpga.gen-to=${GEN_TO:-1}")
 [ "${DUT_FC:-0}" != 0 ] && ARGS+=(-global "hantek-dso-fpga.dut-fc-hz=$DUT_FC")
 [ "${DUT_DIODE:-0}" != 0 ] && ARGS+=(-global "hantek-dso-fpga.dut-diode-ohm=$DUT_DIODE")

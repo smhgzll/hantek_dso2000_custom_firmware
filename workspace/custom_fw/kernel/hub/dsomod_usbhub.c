@@ -50,6 +50,16 @@
  * frames, and as its clock and the processor's come from the same crystal, the
  * place in the frame is known from one look on.
  *
+ * And it keeps the sending endpoint alive. What the devices are sent goes out
+ * over endpoint 1, where the kernel gives each 16 ms to take a packet, so that
+ * the others get their turn. When the time is over and there is no other, it
+ * means to go on with the same device, but musb_host_tx() writes a 1 to the bit
+ * that says "time over", which only a 0 clears: the endpoint stands still for
+ * good. A WiFi adapter that is sent much at once then receives, but sends no
+ * more (on a DSO2D15 after seconds to a minute; TXCSR stayed at 0x0183). The
+ * kernel writes its registers through a pointer, so that one write is put right
+ * on its way.
+ *
  * Nothing in the kernel is patched and nothing is written to the flash;
  * unloading it gives the hubs their transfers back, if there is room.
  *
@@ -57,6 +67,7 @@
  *   calm=0      leave the work item as it is
  *   share=0     leave the buffers as they are
  *   turns=0     an endpoint for each interrupt endpoint, as the kernel does it
+ *   again=0     leave the sending endpoint as it is when the time is over
  */
 #include <linux/delay.h>
 #include <linux/hrtimer.h>
@@ -82,6 +93,10 @@ static bool shared;                           /* the buffers are the new ones (t
 module_param(shared, bool, 0444);
 static bool turns = true;
 module_param(turns, bool, 0444);
+static bool again = true;
+module_param(again, bool, 0644);
+static unsigned int waited;                   /* how often a device took longer than its time and was given more */
+module_param(waited, uint, 0444);
 static unsigned int sharing;                  /* how many interrupt endpoints share one now (to be read) */
 module_param(sharing, uint, 0444);
 static unsigned int passed;                   /* how often the turn went on */
@@ -110,6 +125,44 @@ static bool ending, held;
 static int is_musb(struct device *d, void *data)
 {
 	return !strncmp(dev_name(d), "musb-hdrc", 9) && d->driver && dev_get_drvdata(d);
+}
+
+/* ---- the sending endpoint ---- */
+
+#define SEND_AGAIN (MUSB_TXCSR_H_WZC_BITS | MUSB_TXCSR_TXPKTRDY)
+
+static void (*kernel_writew)(void __iomem *addr, unsigned offset, u16 data);
+
+/* in place of the kernel's. musb_host_tx() writes just this value when the time
+ * is over (and for a further packet: then the bit is not set); what goes to the
+ * chip is what musb_bulk_nak_timeout() writes, which has it right */
+static void our_writew(void __iomem *addr, unsigned offset, u16 data)
+{
+	if (offset == MUSB_TXCSR && data == SEND_AGAIN && again) {
+		u16 csr = musb_readw(addr, offset);
+
+		if (csr & MUSB_TXCSR_H_NAKTIMEOUT) {
+			data = (csr | MUSB_TXCSR_H_WZC_BITS) & ~MUSB_TXCSR_H_NAKTIMEOUT;
+			waited++;
+		}
+	}
+	kernel_writew(addr, offset, data);
+}
+
+static void send_right(bool on)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&musb->lock, flags);
+	if (on) {
+		kernel_writew = musb_writew;
+		musb_writew = our_writew;
+	} else if (musb_writew == our_writew) {
+		musb_writew = kernel_writew;
+	}
+	spin_unlock_irqrestore(&musb->lock, flags);
+	if (!on)
+		msleep(20);                   /* one may still be in our_writew() */
 }
 
 /* The endpoints that sunxi.c lists and the chip lacks: their size registers
@@ -726,6 +779,7 @@ static int __init usbhub_init(void)
 	hrtimer_init(&pool_timer, CLOCK_MONOTONIC, HRTIMER_MODE_ABS);
 	pool_timer.function = pool_turn;
 	INIT_DELAYED_WORK(&work, turn);
+	send_right(true);
 	schedule_delayed_work(&work, 0);
 	return 0;
 }
@@ -757,6 +811,7 @@ static void __exit usbhub_exit(void)
 		usb_unlock_device(l.d[i]);
 		usb_put_dev(l.d[i]);
 	}
+	send_right(false);
 	kfree(answer);
 	put_device(dev);
 }

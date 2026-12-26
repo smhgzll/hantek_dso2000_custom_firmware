@@ -82,6 +82,11 @@ make suniv-stop
   same image: do not run both at the same time with `build/usb.img`.
 * `USB_DEBUG=1`: the MUSB model writes every USB transaction to `podman logs dsomod-suniv`
   (`USB_DEBUG=2`: NAK retries and CSR0 writes too).
+* `USB_BUSY=200`: after every 200 bulk packets the USB devices are sent they take none for 40 ms,
+  as a WiFi adapter with full buffers. The MUSB model has the chip's NAK limit for sending (`TXINTERVAL`),
+  16 ms for a fast device: the kernel's driver never goes on after it, `dsomod_usbhub` puts that right (its
+  parameters `waited`, `again`). It needs a device that shares endpoint 1, as `USB=1` alone; `usb-net` is
+  a slow one with an endpoint of its own.
 * `RTC=1`: an RTC module on TWI0 at 0x68 (QEMU's `ds1338`, machine property `rtc=on`), with
   the PC's time in UTC. The scope has none; it is for `rtc.c` (docs/CLOCK.md). The
   chip goes back to the PC's time when the guest restarts.

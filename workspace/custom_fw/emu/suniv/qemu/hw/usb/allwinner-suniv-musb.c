@@ -27,7 +27,12 @@
  * just never sees a host.
  *
  * Transactions are PIO, one packet per TXPKTRDY/REQPKT as in the hardware;
- * a NAK is retried after a frame, never reported as a NAK timeout.
+ * a NAK is retried after a frame. Bulk OUT has the chip's NAK limit
+ * (TXINTERVAL m: 2^(m-1) microframes or frames, 0 and 1: none): then NAKTIMEOUT
+ * is set and the endpoint stands still until the bit is written 0. A NAK of a
+ * bulk IN or a control packet is never reported as a timeout.
+ * "busyout=N": after every N bulk OUT packets the device takes none for 40 ms,
+ * as a WiFi adapter with full buffers does.
  * Interrupt/isochronous endpoints are polled once per RX/TXINTERVAL.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -198,6 +203,8 @@ static void musb_xfer_cancel(AwSunivMusbXfer *x)
     }
     timer_del(x->retry);
     x->state = AW_MUSB_X_IDLE;
+    x->halted = false;
+    x->nak_ns = 0;
 }
 
 static void musb_cancel_all(AwSunivMusbState *s)
@@ -215,6 +222,20 @@ static void musb_xfer_start(AwSunivMusbXfer *x)
     qemu_bh_schedule(x->s->bh);
 }
 
+/* the time a device may refuse a bulk OUT packet; 0: for ever */
+static int64_t musb_nak_limit_ns(AwSunivMusbXfer *x)
+{
+    USBDevice *dev;
+    unsigned m = x->s->ep[x->ep].txinterval;
+
+    if (x->rx || !x->ep || x->proto != USB_ENDPOINT_XFER_BULK || m < 2) {
+        return 0;
+    }
+    dev = usb_find_device(&x->s->port, x->addr);
+    return (dev && dev->speed == USB_SPEED_HIGH ? 125 * (int64_t)SCALE_US : SCALE_MS) <<
+           (MIN(m, 16) - 1);
+}
+
 static void musb_xfer_done(AwSunivMusbXfer *x)
 {
     AwSunivMusbState *s = x->s;
@@ -229,6 +250,20 @@ static void musb_xfer_done(AwSunivMusbXfer *x)
             x->addr, x->target, x->len, status, actual);
 
     if (status == USB_RET_NAK) {
+        int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL), limit = musb_nak_limit_ns(x);
+
+        if (!x->nak_ns) {
+            x->nak_ns = now;
+        }
+        if (limit && now - x->nak_ns >= limit) {
+            x->state = AW_MUSB_X_IDLE;
+            x->halted = true;
+            ep->txcsr |= TXCSR_NAKTIMEOUT;
+            s->intrtx |= 1 << x->ep;
+            DPRINTF_LVL(s, 1, "ep%d OUT: NAK timeout", x->ep);
+            musb_update_irq(s);
+            return;
+        }
         /* bulk/control: try again next frame; periodic: next interval */
         x->state = AW_MUSB_X_RETRY;
         timer_mod(x->retry, x->period ? x->next_ns :
@@ -258,6 +293,10 @@ static void musb_xfer_done(AwSunivMusbXfer *x)
         s->intrtx |= 1;
     } else if (!x->rx) {
         if (status == USB_RET_SUCCESS) {
+            if (s->busyout && x->proto == USB_ENDPOINT_XFER_BULK && ++s->busy_n >= s->busyout) {
+                s->busy_n = 0;
+                s->busy_until = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 40 * SCALE_MS;
+            }
             ep->tx_toggle = !ep->tx_toggle;
         } else {
             ep->txcsr |= status == USB_RET_STALL ? TXCSR_RXSTALL : TXCSR_ERROR;
@@ -331,6 +370,13 @@ static void musb_xfer_issue(AwSunivMusbXfer *x)
             return;
         }
         x->next_ns = now + x->period;
+    }
+    if (!x->rx && x->ep && x->proto == USB_ENDPOINT_XFER_BULK &&
+        qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) < s->busy_until) {
+        x->p.status = USB_RET_NAK;
+        x->p.actual_length = 0;
+        musb_xfer_done(x);
+        return;
     }
     uep = usb_ep_get(dev, x->pid == USB_TOKEN_SETUP ? USB_TOKEN_OUT : x->pid,
                      x->target);
@@ -600,6 +646,9 @@ static void musb_txcsr_write(AwSunivMusbState *s, int n, uint16_t v)
         return;
     }
     ep->txcsr = c;
+    if (ep->tx.halted && !(c & TXCSR_NAKTIMEOUT)) {
+        musb_xfer_start(&ep->tx);       /* the same packet again */
+    }
 }
 
 static void musb_rxcsr_write(AwSunivMusbState *s, int n, uint16_t v)
@@ -1066,6 +1115,8 @@ static const Property musb_properties[] = {
     DEFINE_PROP_UINT32("debug", AwSunivMusbState, debug, 0),
     /* endpoints besides 0. The chip has 3; Linux believes 5 (sunxi.c) */
     DEFINE_PROP_UINT32("eps", AwSunivMusbState, eps, 3),
+    /* 0: the devices take each packet at once */
+    DEFINE_PROP_UINT32("busyout", AwSunivMusbState, busyout, 0),
 };
 
 static const VMStateDescription musb_vmstate = {
