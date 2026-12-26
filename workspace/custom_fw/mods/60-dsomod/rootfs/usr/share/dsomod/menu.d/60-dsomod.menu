@@ -95,7 +95,7 @@ type = button
 text = DAB
 exec = /usr/bin/dsomod native dab
 
-# an analog PAL television, VHF E2 to E12 (dsomod tv; docs/TV.md)
+# an analog PAL television, VHF E2 to E12, and composite video (dsomod tv; docs/TV.md, docs/VIDEO_IN.md)
 item
 menu = apps
 type = button

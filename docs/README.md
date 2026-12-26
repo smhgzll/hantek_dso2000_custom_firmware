@@ -62,6 +62,7 @@ Step by step, for using the scope:
 | [DISPLAY_OFF.md](DISPLAY_OFF.md) | The scope's display off and on, on every screen, from the web page, a key or a menu; what the display disturbs, measured |
 | [SCREENSAVER.md](SCREENSAVER.md) | Utility → System → Screen Saver: clocks, the weather, a winter's night when the scope has nothing to do; step by step, what leaves the scope for the weather, every message |
 | [TV.md](TV.md) | Utility → Apps → TV, an analog PAL television (VHF E2 to E12): the two modes, step by step, keys, the web page with the sound, every message, recordings, how it works, and what was tried for a faster wire |
+| [VIDEO_IN.md](VIDEO_IN.md) | Utility → Apps → TV → Source → Video in, composite video (PAL, NTSC, SECAM) from a home computer, a console or a camera: how to connect it, step by step, keys, what the numbers say for a repair, when something is wrong, how it works |
 | [CAMERA.md](CAMERA.md) | Utility → Apps → Camera, a USB microscope on the LCD: which cameras, with one port and with a hub, step by step, the keys, saving, every message, how the packets get their room in the USB controller |
 | [HARMONICS.md](HARMONICS.md) | Math → Harmonics: THD, THD+N and the harmonics of a channel, how they are computed |
 | [AWG.md](AWG.md) | The generator's arbitrary waveforms ARB1–ARB4: the Wave Gen items, shapes, CSV files, formulas, the web editor, phoenix's slot format |

@@ -3,7 +3,9 @@
 **Utility → Apps → TV** shows an analog PAL B/G station from the VHF bands (channels E2 to E12) on the scope's LCD: the picture in colour, and its FM sound on the scope's [web page](#the-web-page), because the scope has no loudspeaker.
 The antenna goes into CH1 or CH2. There is no tuner: the scope's converter takes the whole channel and the arithmetic does the rest ([how](#how-it-works)).
 
-This is a different thing from the web Analyzer's [Analog TV](EXPERIMENTAL.md#analog-tv), which turns one record of a composite video signal (from a camera or a VCR's video output, not from an antenna) into one black-and-white picture.
+The same screen also shows a **composite video signal**, the yellow socket of a home computer, a camera or a recorder: **Source → Video in**, with a page of its own, [VIDEO_IN.md](VIDEO_IN.md) (after 0.17.0, not in a release yet). This page is about the antenna.
+
+Both are different things from the web Analyzer's [Analog TV](EXPERIMENTAL.md#analog-tv), which turns one record of a composite video signal (from a camera or a VCR's video output, not from an antenna) into one black-and-white picture.
 
 Status (version 0.16.0, an experiment):
 
@@ -58,29 +60,30 @@ Band III (E5 to E12) lies above the bandwidth of every model (100 or 150 MHz): t
 2. Press **Utility**, then the button next to **Apps**, then the page button under the menu until **TV** is there (page 2). Press the button next to it.
 3. `Starting…` stands in the middle of the screen for a moment; phoenix's settings are written down, so that they come back when the TV closes. The oscilloscope's screen goes away.
 4. The TV's screen: the picture on the left, the soft keys on the right, a line at the top. The line says `Starting the stream…`, then `20.8 MSa/s · looking for the picture's syncs`.
-5. Press **F1** (Channel). A list of the channels opens; turn **V0** to your channel, or press **F1** again for the next one. The list closes by itself after 4 seconds, or with **Menu**.
+5. Press **F2** (Channel). A list of the channels opens; turn **V0** to your channel, or press **F2** again for the next one. The list closes by itself after 4 seconds, or with **Menu**.
 6. When a station is there the line at the top shows the rate, the share of the time that is read, the lines a second and the strength of the syncs over the noise, for example `20.8 MSa/s · 38 % · 4200 lines/s · 24 dB`.
    The picture builds up over a few seconds.
-7. If the picture is noisy or the line says `no vertical sync`: move the antenna, or press **F4** (Range) and try a smaller or larger V/div. **Auto** chooses by itself: one step larger when the signal is clipped, one smaller when it uses less than a quarter of the converter.
+7. If the picture is noisy or the line says `no vertical sync`: move the antenna, or press **F5** (Range) on page 2 and try a smaller or larger V/div. **Auto** chooses by itself: one step larger when the signal is clipped, one smaller when it uses less than a quarter of the converter.
 8. For the sound, open the scope's web page, click **TV** and press **Play the sound** ([below](#the-web-page)).
-9. Press **F5** (Close) on page 3, or the **Menu** key when no list is open. `Closing…`, and the oscilloscope comes back as you left it.
+9. Press **F3** (Close) on page 3, or the **Menu** key when no list is open. `Closing…`, and the oscilloscope comes back as you left it.
 
-**Gapless:** press **F2** (Mode) and choose **Gapless**. The rate goes down to 8 to 10.4 MSa/s, the picture becomes black and white and less sharp, and the sound on the web page has no gaps.
+**Gapless:** press **F3** (Mode) and choose **Gapless**. The rate goes down to 8 to 10.4 MSa/s, the picture becomes black and white and less sharp, and the sound on the web page has no gaps.
 
 ## The screen's keys
 
 | Key | Page | What it does |
 |---|---|---|
-| **F1** Channel | 1 | E2 to E12 (the list shows each picture carrier). `dsomod tv set freq` sets any other frequency from 40 to 245 MHz |
-| **F2** Mode | 1 | `Colour` or `Gapless` ([two modes](#two-modes)) |
-| **F3** Input | 1 | `CH1` or `CH2`; the other channel is switched off |
-| **F4** Range | 1 | `Auto`, or a V/div from 2 mV to 10 V |
+| **F1** Source | 1 | `Antenna`, or `Video in`: composite video, with [other keys](VIDEO_IN.md#the-keys) (not in 0.17.0, where the keys of this page began with Channel) |
+| **F2** Channel | 1 | E2 to E12 (the list shows each picture carrier). `dsomod tv set freq` sets any other frequency from 40 to 245 MHz |
+| **F3** Mode | 1 | `Colour` or `Gapless` ([two modes](#two-modes)) |
+| **F4** Input | 1 | `CH1` or `CH2`; the other channel is switched off |
 | **F5** Sound | 1 | `Web page`: the sound is made while the web page plays it; `Off`: never, and the processor only makes the picture |
 | **F1** Colour | 2 | `On` or `Off` (black and white). In Gapless: `—`, there is no colour |
 | **F2** Brightness, **F3** Contrast, **F4** Saturation | 2 | −50 to +50 in steps of 10 |
-| **F5** Rate | 2 | `Auto`, or one of the rates of the mode. Another rate folds the channel to another place: try one when a strong signal from elsewhere lies on the picture |
-| **F1** Hold | 3 | `On`: the picture stands still (the stream goes on). **Run/Stop** does the same |
-| **F2** Close | 3 | back to the oscilloscope |
+| **F5** Range | 2 | `Auto`, or a V/div from 2 mV to 10 V |
+| **F1** Rate | 3 | `Auto`, or one of the rates of the mode. Another rate folds the channel to another place: try one when a strong signal from elsewhere lies on the picture |
+| **F2** Hold | 3 | `On`: the picture stands still (the stream goes on). **Run/Stop** does the same |
+| **F3** Close | 3 | back to the oscilloscope |
 | page button | | the next page |
 | **V0** | | while a list is open: the next or the one before; otherwise the next or the previous channel. The **trigger level** knob changes the channel too |
 | **CH1**, **CH2** | | the input |
@@ -131,7 +134,7 @@ dsomod tv bench /mnt/udisk/e3.tvr        # decoded as fast as it goes, timed (JS
 
 The top line says `Recording to …`, then `Recorded 8.0 MB to …`. Write to a USB stick where you can: `/tmp` is in the scope's 64 MB of memory. 8 MB are about 0.8 s of Gapless, or 400 runs in Colour.
 While a recording plays, the top line shows `File` and its carrier, and Channel, Mode, Input, Range and Rate show what it was made with. On a PC, `tests/tv/tv_host replay FILE OUT.ppm` makes its picture ([how it was tested](#how-it-was-tested)).
-The format: `TVR1`, the rate and the picture carrier (two doubles), flags (32 bits; 1: without gaps, 2: colour), then for each run its first sample (64 bits), its length (32 bits) and its samples, little endian ([`tv.h`](../workspace/custom_fw/src/dsomod/tv.h)).
+The format: `TVR1`, the rate and the picture carrier (two doubles), flags (32 bits; 1: without gaps, 2: colour, 4: [composite video](VIDEO_IN.md), the carrier is 0 then), then for each run its first sample (64 bits), its length (32 bits) and its samples, little endian ([`tv.h`](../workspace/custom_fw/src/dsomod/tv.h)).
 
 ## Files and commands
 
@@ -141,7 +144,8 @@ dsomod tv off                    # close it
 dsomod tv status                 # what it receives, as JSON
 dsomod tv set channel E3         # also: freq 55.25M, mode colour|gapless, colour on|off, sound on|off,
                                  # input ch1|ch2, range auto, rate auto|8..14 (gapless: 24..31),
-                                 # bright|contrast|saturation -50..50, hold on|off, record FILE|off
+                                 # bright|contrast|saturation -50..50, hold on|off, record FILE|off;
+                                 # source antenna|video, and what goes with video (VIDEO_IN.md)
 dsomod tv play FILE              # a recording instead of the antenna
 dsomod tv bench FILE             # the decoder's speed on this processor
 ```

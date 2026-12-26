@@ -28,7 +28,7 @@ vpath tuner_r82xx.c ../rtlsdr
 # the USB camera (docs/CAMERA.md; make test-cam)
 SRCS += cam.c mjpeg.c cam_job.c cam_ui.c
 # the analog TV (docs/TV.md; make test-tv)
-SRCS += tv.c tv_job.c
+SRCS += tv.c cvbs.c tv_job.c
 # the DAB list (docs/DAB.md; make test-dab)
 SRCS += dab.c dabsnd.c dab_job.c dab_ui.c
 # the screen savers (docs/SCREENSAVER.md; make test-saver)
@@ -69,6 +69,10 @@ $(OUT)/rtl.o $(OUT)/tuner_r82xx.o: $(wildcard ../rtlsdr/*.h)
 $(OUT)/rtlrx.o $(OUT)/rtl_test.o: CFLAGS += -O2
 # (as it came: its warnings are not ours)
 $(OUT)/tuner_r82xx.o: CFLAGS += -w
+$(OUT)/cvbs.o: cvbs.h tv.h tvmath.h
+# its loops run for every sample
+$(OUT)/cvbs.o: CFLAGS += -O2
+$(OUT)/tv_job.o: cvbs.h
 $(OUT)/tv.o $(OUT)/tv_job.o: tv.h mui.h mouse.h ptr.h spec_shm.h mcalc.h instr.h
 $(OUT)/dab.o $(OUT)/dab_job.o $(OUT)/dab_ui.o: dab.h dabtab.h dab_app.h rds.h sdr.h sfft.h spec_dsp.h ddc.h fir16.h mui.h mouse.h ptr.h spec_shm.h mcalc.h instr.h
 # its loops run for every pair of a record

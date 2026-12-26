@@ -2418,7 +2418,7 @@ static void api_dab_post(client_t *c, char *body)           /* in a child */
  *                        plays its sound and shows its picture (the job makes
  *                        them only then)
  * GET  /api/tv/audio?n=N piece N of the sound, a WAV file (the last eight are kept)
- * GET  /api/tv/frame     the picture, a BMP of 600 x 576 (16 bits), once a second
+ * GET  /api/tv/frame     the picture, a BMP of 600 x 576 (composite video: 486, 288, 243; 16 bits), once a second
  * POST /api/tv           name=NAME&value=VALUE as in "dsomod tv set", or
  *                        name=open&value=1|0 */
 static void api_tv_get(client_t *c, const char *query)

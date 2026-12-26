@@ -25,7 +25,7 @@
 #   make test-net    the guard for a WiFi adapter that stops to send (sh)
 #   make test-saver  the screen savers as pictures, and reading the weather (cc)
 #   make test-dab    the DAB list: made-up blocks through noise, echoes and the scope's converter, and its screens (cc)
-#   make test-tv     the PAL TV decoder on a made-up station sampled in runs, with pictures (cc)
+#   make test-tv     the TV screen's decoders on a made-up station and on made-up composite video, with pictures (cc)
 #   make test-mouse  the mouse pointer: pixels, clicks and keys, on a framebuffer that is a file (cc)
 #   make test-la    the logic analyzer's decoders against test vectors, the Kingst protocol and
 #                   KingstVIS's files (cc, node, python3; rcc and g++ if there)

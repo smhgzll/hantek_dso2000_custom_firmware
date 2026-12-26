@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+* **Composite video on the scope's screen** ([docs/VIDEO_IN.md](docs/VIDEO_IN.md)), a follower's wish: **Utility → Apps → TV → Source → Video in** shows the picture of a home computer, a console, a camera or a recorder at CH1 or CH2. PAL (also PAL 60, M and N), NTSC, SECAM and black and white, 262 to 312.5 lines a field, with or without interlace; system, lines and V/div are found by themselves. **Fast** shows whole fields, **Sharp** takes twice as many samples. The top line and the web page's TV tab say what the signal is made of: lines, frequencies, the heights of sync, white and burst, and a hint when the 75 Ω are missing.
+  Tested with made-up signals on a PC and recordings of them in the emulator. It has not run on a real scope and has not seen a real signal.
+* `dsomod tv set source|system|tint`, `mode fast|sharp`; new fields in `GET /api/tv`.
+* `make test-tv` runs 28 composite signals and the TV screen's program with a live stream in real time.
+
+### Changed
+
+* The TV screen's keys: **Source** is the first one, the others moved down by one; **Range** is on page 2, **Rate** on page 3.
+
 ## 0.17.0 (2026-12-26, pre-release): screen savers, WiFi that stays
 
 ### Added

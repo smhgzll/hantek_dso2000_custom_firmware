@@ -63,6 +63,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | Screen saver | the pictures, the start by itself, V0, the menu; [WiFi beside it](docs/SCREENSAVER.md#wifi-and-the-saver) | yes |
 | Digital radio (DAB+) | the list of 19 stations; the sound of those in one of two blocks | yes, with made-up stations |
 | Analog TV | **no picture seen yet**: no station to receive, and the processor is slow | from recordings of a made-up station |
+| Composite video in (after 0.17.0, [not in a release yet](docs/VIDEO_IN.md)) | **not tried yet** | from recordings of made-up signals |
 | Switching the display off | yes | yes |
 | USB camera | yes, with one microscope: 9 sharp pictures a second, saving | yes |
 | Spectrum analyzer | spectrum, zoom, harmonics | also waterfall, EMI, tracking generator, VSA |

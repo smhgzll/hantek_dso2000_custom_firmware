@@ -319,10 +319,12 @@ The [TV](TV.md) and the page's TV tab.
 
 * `GET /api/tv`: JSON. Always `open` (0 or 1) and `channels` (the names for `channel`). While it is open: `channel`, `f` (the picture's carrier, Hz), `mode` (`colour` or `gapless`), `input`, `colour` (1 when the picture is in colour now), `sound`, `rate` and `range` (0: auto), `fs` (the sample rate), `div`, `bw` (Gapless: the picture's width, Hz), `folded`, `offset` (where the carrier lies from a quarter of the rate, Hz),
   `stream`, `lock` (0: no syncs, 1: locked, 2: no vertical sync), `snr` (dB), `level`, `share` (of the time read, 0 to 1), `samples_s`, `picture_s` and `sound_s` (samples a second that came, went into the picture, into the sound), `lines_s`, `job_cpu` and `reader_cpu` (percent), `live`, `piece` (sound pieces made), `audio_rate`, `sound_offset` (Hz),
+  `source` (`antenna` or `video`), `tint`,
   `bright`, `contrast`, `saturation`, `runs`, `skipped`, `gaps`, `lost`, `vsync`, `lost_runs`, `colour_lines`, `line_us`, `play` (1: a recording plays), `loops`, `record` (bytes recorded so far), `message`.
+  With `source` = `video` ([composite video](VIDEO_IN.md)) also: `vmode` (`fast` or `sharp`), `system` (as set: `Auto`, `PAL`, `NTSC`, `SECAM`, `B/W`), `found` (as recognised), `vlock` (0: no field found, 1: locked, 2: no vertical sync), `lines` (a field), `interlaced`, `field_hz`, `line_hz`, `fields_s` (drawn a second), `rows` (of the picture in use), `subcarrier` (Hz), `sync_mv`, `white_mv` (the brightest, above blanking), `burst_mv` (from top to bottom), `noise_mv`, `vdiv_mv`.
   With `?live=1` the scope makes the sound and the picture for the page; ask at least every few seconds, else it stops making them.
 * `GET /api/tv/audio?n=N`: sound piece `N` (counted from 1, up to `piece`) as a WAV file, mono, 16 bits, 31 to 33 kHz, half a second. The last eight are kept in eight places, `N` modulo 8: ask only for `piece` − 7 to `piece`, any other number gets what lies in its place, and 404 when nothing does.
-* `GET /api/tv/frame`: the picture as a BMP, 600 × 576, 16 bits a pixel (RGB565 with its masks), rows from the top. A new one once a second while `?live=1` is asked for; 404 before the first.
+* `GET /api/tv/frame`: the picture as a BMP, 600 × 576 (composite video: 600 × `rows`, 243 to 576), 16 bits a pixel (RGB565 with its masks), rows from the top. A new one once a second while `?live=1` is asked for; 404 before the first.
 * `POST /api/tv` with `name=NAME&value=VALUE`: what `dsomod tv set` takes ([commands](TV.md#files-and-commands)), or `name=open` with `1` or `0`.
 
 ```sh

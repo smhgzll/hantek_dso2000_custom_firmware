@@ -661,7 +661,10 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2p
   </div>
   <aside>
    <div id="vset"></div>
-   <div class="wfoot"><p class="note">An analog PAL B/G station on VHF (channels E2 to E12). The antenna goes to CH1 or CH2.
+   <div class="wfoot"><p class="note"><b>Video in</b>: the composite video output of an old computer, a game console, a camera or a recorder at CH1 or CH2, PAL, NTSC or SECAM, with any number of lines.
+     A video output expects 75 Ω at the other end; without them the signal is twice as high (sync 0.6 V instead of 0.3 V).
+     Mode Fast shows whole fields, several a second; Sharp takes twice as many samples and puts the picture together from bands of lines.</p>
+     <p class="note"><b>Antenna</b>: an analog PAL B/G station on VHF (channels E2 to E12). The antenna goes to CH1 or CH2.
      Mode Colour reads about 40 % of the time in short runs: the picture is in colour and builds up over a few fields, and the sound comes in pieces.
      Mode Gapless reads all of the time, at up to 10.4 million samples a second: the picture is black and white and narrower, and the sound has no gaps.
      The picture here comes once a second; the scope's screen shows it as it comes. The scope makes the sound and this picture only while this tab is open.</p></div>
@@ -5372,7 +5375,7 @@ $("#xbcsv").addEventListener("click", () => { const a = document.createElement("
 $$("nav button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "dab") setTimeout(() => { XB.err = ""; xbShow(); xbTick(); if (window.WebAssembly) xaGet().catch(() => {}); }, 0); }));
 
 /* ------------------------------------------------------------------- TV
- * The analog TV on the scope (tv_job.c) over /api/tv: its picture twice a
+ * The TV on the scope (tv_job.c: a station, or composite video) over /api/tv: its picture twice a
  * second (/api/tv/frame, a BMP), its sound in pieces of half a second
  * (/api/tv/audio?n=N), played one after the other. */
 const V = { j: null, t: 0, busy: 0, err: "", url: "", ctx: null, gain: null, on: false, got: 0, at: 0, sig: "" };
@@ -5388,23 +5391,45 @@ function vBuild(j) {                                    /* the settings */
   const sel = (name, label, list, cur) => '<div class="row"><label>' + label + '</label><div class="ctl"><select data-v="' + name + '">' +
     list.map(([v, t]) => '<option value="' + esc(v) + '"' + (String(v) === String(cur) ? " selected" : "") + ">" + esc(t) + "</option>").join("") + "</select></div></div>";
   const lv = [-50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50].map(x => [x, (x > 0 ? "+" : "") + x]);
-  $("#vset").innerHTML = '<div class="card2"><h4>Station</h4>' + sel("channel", "Channel", j.channels.map(c => [c, c]), j.channel) +
+  const src = j.play ? "" : sel("source", "Source", [["antenna", "Antenna"], ["video", "Video in"]], j.source), at = sel("input", j.source === "video" ? "Video at" : "Antenna at", [["ch1", "CH1"], ["ch2", "CH2"]], "ch" + j.input);
+  const look = tint => '<div class="card2"><h4>Picture</h4>' + sel("bright", "Brightness", lv, j.bright) + sel("contrast", "Contrast", lv, j.contrast) + sel("saturation", "Saturation", lv, j.saturation) +
+    (tint ? sel("tint", "Tint (NTSC)", lv, j.tint) : "") + "</div>";
+  if (j.source === "video") $("#vset").innerHTML = '<div class="card2"><h4>Composite video</h4>' + src +
+    sel("system", "System", [["auto", "Auto"], ["pal", "PAL"], ["ntsc", "NTSC"], ["secam", "SECAM"], ["b/w", "Black and white"]], (j.system || "auto").toLowerCase()) +
+    (j.play ? "" : sel("mode", "Mode", [["fast", "Fast: whole fields"], ["sharp", "Sharp: in bands"]], j.vmode) + at) + "</div>" + look(true);
+  else $("#vset").innerHTML = '<div class="card2"><h4>Station</h4>' + src + sel("channel", "Channel", j.channels.map(c => [c, c]), j.channel) +
     sel("mode", "Mode", [["colour", "Colour, sound in pieces"], ["gapless", "Gapless: black and white, sound"]], j.mode) +
     (j.mode === "colour" ? sel("colour", "Colour", [["on", "On"], ["off", "Off"]], j.colour ? "on" : "off") : "") +
-    sel("sound", "Sound", [["on", "On"], ["off", "Off"]], j.sound ? "on" : "off") + sel("input", "Antenna at", [["ch1", "CH1"], ["ch2", "CH2"]], "ch" + j.input) + "</div>" +
-    '<div class="card2"><h4>Picture</h4>' + sel("bright", "Brightness", lv, j.bright) + sel("contrast", "Contrast", lv, j.contrast) + sel("saturation", "Saturation", lv, j.saturation) + "</div>";
+    sel("sound", "Sound", [["on", "On"], ["off", "Off"]], j.sound ? "on" : "off") + at + "</div>" + look(false);
   $$("#vset [data-v]").forEach(e => e.addEventListener("change", () => vSet(e.dataset.v, e.value)));
+}
+function vVideo(j) {                                    /* what a composite signal is, and how high its parts are */
+  if (!j.lines_s) return "looking for the picture's syncs";
+  const khz = (j.line_hz / 1e3).toFixed(3) + " kHz lines";
+  if (!j.vlock) return khz + ", looking for the vertical sync";
+  const mv = [];
+  if (j.sync_mv) {
+    mv.push("sync " + j.sync_mv + " mV" + (j.sync_mv > 470 && j.sync_mv < 800 ? " (300 is right: are the 75 Ω missing?)" : ""), "brightest " + j.white_mv + " mV");
+    if (j.burst_mv && j.found !== "B/W") mv.push((j.found === "SECAM" ? "colour carrier " : "burst ") + j.burst_mv + " mV p-p");
+    mv.push("noise " + j.noise_mv + " mV");
+  }
+  return (j.found || "…") + (j.found === "B/W" && j.system === "Auto" ? " (no colour burst)" : "") + ", " +
+    (j.vlock === 2 ? "no vertical sync" : j.interlaced ? 2 * j.lines + " lines interlaced" : j.lines + " lines, not interlaced") + (j.field_hz ? ", " + j.field_hz.toFixed(2) + " Hz" : "") + ", " + khz +
+    (j.subcarrier && j.found !== "SECAM" ? ", colour carrier " + (j.subcarrier / 1e6).toFixed(4) + " MHz" : "") + (mv.length ? "; " + mv.join(", ") : "") + "; " + Math.round(j.fields_s) + " fields drawn a second";
 }
 function vShow() {
   const j = V.j, open = !!(j && j.open);
   $("#vopen").textContent = open ? "Close it on the scope" : "Open the TV on the scope"; $("#vopen").classList.toggle("pri", !open);
-  $("#vplay").disabled = !open || !j.sound; $("#vdown").disabled = !V.url || !open;
+  const vid = open && j.source === "video";             /* (video has no sound) */
+  $("#vplay").disabled = !open || !j.sound || vid; $("#vdown").disabled = !V.url || !open;
+  $("#vplay").style.display = $("#vvol").parentElement.style.display = vid ? "none" : "";
   $("#vplay").textContent = V.on ? "Stop the sound" : "Play the sound";
-  const sig = j && open ? [j.channel, j.mode, j.colour, j.sound, j.input, j.bright, j.contrast, j.saturation].join() : "";
+  const sig = j && open ? [j.source, j.play, j.system, j.vmode, j.tint, j.channel, j.mode, j.colour, j.sound, j.input, j.bright, j.contrast, j.saturation].join() : "";
   if (sig !== V.sig) { V.sig = sig; if (open && j.channels) vBuild(j); else $("#vset").innerHTML = ""; }
   if (V.err) return;
   if (!j) { vInfo(""); return; }
-  if (!open) { vInfo("Put the antenna on CH1 or CH2, then open the TV. The scope's own screen stops meanwhile."); return; }
+  if (!open) { vInfo("Put the video signal or the antenna on CH1 or CH2, then open the TV. The scope's own screen stops meanwhile."); return; }
+  if (j.source === "video") { vInfo(j.message ? j.message : !j.stream ? "Starting the stream…" : "Video in " + (j.play ? "(a recording)" : "at CH" + j.input) + ": " + vVideo(j) + ".", false); return; }
   const f = (j.f / 1e6).toFixed(2) + " MHz", rate = (j.fs / 1e6).toFixed(2) + " MSa/s";
   vInfo(j.message ? j.message : !j.stream ? "Starting the stream…" : (j.channel ? j.channel + ", " : "") + f + ": " +
     (j.mode === "gapless" ? "gapless at " + rate + ", the picture " + (j.bw / 1e6).toFixed(1) + " MHz wide" : rate + ", " + Math.round(j.share * 100) + " % of the time") +
