@@ -91,6 +91,11 @@ static int64_t clk(int c)
 }
 static void nap(long us) { struct timespec t = { us / 1000000, (us % 1000000) * 1000 }; syscall(SYS_nanosleep, &t, 0); }
 static uint32_t writer(void) { uint16_t v = 0; ((int (*)(int, uint16_t *))READ16)(0x0e, &v); return ((uint32_t)v << 3) % RING; }
+/* R 0x0e is one late: what is read is where the writer was when the port was used last (seen on the scope: read three times 20 us
+ * apart after a pause, the third said where it was at the second one's time, the first where it was before the pause). In a stream
+ * that reads all the time that is the start of the piece before, 2.4 ms ago, and nobody noticed; after a pause it is anywhere.
+ * So twice, and 512 bytes less, never more than what is there */
+static uint32_t writer_now(void) { writer(); return (writer() + RING - 512) % RING; }
 
 /* the FPGA's clock against the processor's, for the generator (pgen.c): how much the writer has written since the stream
  * began, from its place in the ring and the time that went by. t: when it was there */
@@ -285,7 +290,7 @@ static int slow_loop(spec_shm_t *s, uint32_t id, double fs)
                 if (lag >= PIECE) {
                     uint32_t n = PIECE;
                     if (n > RING - rd) n = RING - rd;
-                    if (first) { pbulk_check(rd, g_buf[nb], n, 0); first = 0; }       /* (read at once: mixed in the next round) */
+                    if (first) { pbulk_check(rd, g_buf[nb], n, 0); first = pbulk_unsure() && first < 8 ? first + 1 : 0; }       /* (read at once: mixed in the next round) */
                     else pbulk_start(rd, g_buf[nb], n, 0);
                     fly = n; fb = nb; nb ^= 1;
                     rd = (rd + n) % RING;
@@ -300,6 +305,25 @@ static int slow_loop(spec_shm_t *s, uint32_t id, double fs)
     return 0;
 }
 
+/* what the job does not want, from place w up to b: not fetched, the port is phoenix's meanwhile. The clock says how far the
+ * FPGA is, lag bytes past w at t0; so it does no harm when this sleeps too long, or waits for the port after it. On again one
+ * piece before b, and later than that when it is late. Returns how many bytes were left out */
+static uint32_t pass_over(spec_shm_t *s, uint32_t id, uint32_t w, uint32_t b, uint32_t n, uint32_t lag, int64_t t0, double fs, int *stop)
+{
+    const uint32_t want = b - w - n, room = 4096;        /* (never ahead of the writer: the clocks differ a little) */
+    for (;;) {
+        double on = lag + (double)(clk(CLOCK_MONOTONIC) - t0) * 1e-6 * fs;
+        uint32_t k = on > room ? (uint32_t)(on - room) & ~31u : 0;
+        int end = k >= want;
+        if (end) k = on - want > RING / 2 ? (uint32_t)(on - RING / 4) & ~31u : want;
+        spec_hole(s, w, k);
+        if (second(s)) *stop = 1;
+        if (end || *stop || s->sq_sb != b || !wanted(s, id)) return k;
+        long us = (long)((want + room + 512 - on) * 1e6 / fs);
+        nap(us < 60 ? 60 : us > 8000 ? 8000 : us);
+    }
+}
+
 /* the fast stream, in pieces of `piece` bytes. The writer's place is a register, and the port is taken while a piece
  * flies, so it is asked for between two pieces, and not every time: it is known what the FPGA writes in a while.
  *
@@ -308,14 +332,18 @@ static int slow_loop(spec_shm_t *s, uint32_t id, double fs)
  * still for a minute, until the watchdog ended it.) So when somebody waits this one sleeps for a moment before it
  * takes the port again, unless the ring is half full.
  *
+ * What the job says it will not look at (sq_sa, sq_sb: the fields that go by while it decodes one) is not fetched: the
+ * places are counted on, and the processor is the job's.
+ *
  * 0 = not wanted any more, 1 = too much of the processor, -1 = the port did not answer */
 static int wide_loop(spec_shm_t *s, uint32_t id, double fs, uint32_t piece)
 {
     const uint32_t a_ms = (uint32_t)(fs * 0.001024 * 0.999);     /* bytes written in 1024 us, rather too few */
-    uint32_t rd = writer() & ~31u, fly = 0, got = 0, seen = rd;
+    uint32_t rd = (g_raw ? writer_now() : writer()) & ~31u, fly = 0, got = 0, seen = rd;
     const uint8_t *x = NULL;
     int slot = 0, waits = 0, r = 0, behind = 0;          /* (behind: each sleep is longer than asked for, and the port idle meanwhile. So none until it has caught up) */
-    int64_t end = 0, asked = 0;                          /* when the piece on its way is there; when seen was read */
+    int64_t end = 0, asked = 0, tl = clk(CLOCK_MONOTONIC);       /* when the piece on its way is there; when seen was read; the last look */
+    double far = 0;                                      /* how far the writer is ahead by the clock: more than once round shows, too */
     while (wanted(s, id)) {
         int64_t t = clk(CLOCK_MONOTONIC);
         if (fly) {
@@ -324,22 +352,45 @@ static int wide_loop(spec_shm_t *s, uint32_t id, double fs, uint32_t piece)
             got = fly; fly = 0;
             t = clk(CLOCK_MONOTONIC);
         }
-        if (t - asked > 6000) { pbulk_clear(); seen = writer(); asked = t = clk(CLOCK_MONOTONIC); clock_at(seen, t); }
+        if (t - asked > 6000) { pbulk_clear(); seen = g_raw ? writer_now() : writer(); asked = t = clk(CLOCK_MONOTONIC); clock_at(seen, t); }
         uint32_t wp = seen + ((uint32_t)(t - asked) * a_ms >> 10), lag = (wp + RING - rd) % RING;
         if (lag > g_sec.fill) g_sec.fill = lag;
-        if (lag > RING - PIECE) {
+        far += (double)(t - tl) * 1e-6 * fs; tl = t;
+        if (far - lag < RING / 2 && lag - far < RING / 2) far = lag;
+        if (lag > RING - PIECE || far > RING - PIECE) {
             if (got) { mix_wide(s, x, got); got = 0; }           /* (it is from before the gap) */
-            asked = 0; rd = lost(s, writer()); lag = 0;
+            asked = 0;
+            if (g_raw && far > RING - PIECE && s->sq_sa != s->sq_sb) {                 /* (the job knows what to do with a hole) */
+                uint32_t k = (uint32_t)(far - RING / 4) & ~31u;
+                spec_hole(s, s->sq_w, k);
+                s->sq_cut++;
+                rd = (rd + k) % RING; far -= k;
+                continue;
+            }
+            rd = lost(s, g_raw ? writer_now() : writer()); lag = 0; far = 0;
         }
         behind = lag > RING / 8 * 5;
         uint32_t n = RING - rd < piece ? RING - rd : piece;
+        if (lag >= n && g_raw) {
+            uint32_t w = s->sq_w + got, b = s->sq_sb;
+            __sync_synchronize();
+            uint32_t a = s->sq_sa;
+            if (b - a < 4u * SPEC_RAW && w - a < b - a && b - w >= 3 * n) {
+                if (got) { mix_wide(s, x, got); got = 0; }
+                uint32_t k = pass_over(s, id, w, b, n, lag, t, fs, &r);
+                rd = (rd + k) % RING; far -= k;
+                asked = 0;
+                if (r) break;
+                continue;
+            }
+        }
         if (lag >= n) {
             if (waits && lag < RING / 2 + n / 4) nap(50);
             waits = 0;
             if (pbulk_lstart(rd, n, slot, 0)) return -1;
             end = clk(CLOCK_MONOTONIC) + n * 5 / 61;     /* 12.2 bytes a us */
             fly = n; slot ^= 1;
-            rd = (rd + n) % RING;
+            rd = (rd + n) % RING; far -= n;
         }
         if (got) { mix_wide(s, x, got); got = 0; }
         else if (!fly) { long us = (long)((n - lag) * 1e6 / fs); nap(us < 60 ? 60 : us); }
@@ -554,8 +605,8 @@ static int wide_ready(uint32_t piece)
         if (!k || tries) nap(3000);
         uint32_t w = writer();
         if (w < piece + 1000 || w > RING - 6000) { nap(20000); continue; }
-        uint32_t at = (w + 6000 + piece < RING ? w + 6000 : w - 500 - piece) & ~31u;       /* what is written next but 6000, or what was */
-        if (!tries) pbulk_check(at, g_buf[0], PIECE, 0);
+        uint32_t at = (w - 500 - piece) & ~31u;          /* what was written last: the writer comes there in 0.4 s (it was the place 30 ms before it: too soon on a busy scope) */
+        if (!tries || pbulk_unsure()) pbulk_check(at, g_buf[0], PIECE, 0);
         ok = lists ? !pbulk_ring_check(at) : !pbulk_long(at, 0);
         if (!ok) nap(tries * 10000);
         tries++;
@@ -597,6 +648,7 @@ static void stream(spec_shm_t *s)
     nap(5000);
     double fs = 250e6 / q.div;
     if (!same || q.run) s->sq_w = s->sq_over = s->sq_cut = 0;
+    if (!same) spec_holes_none(s);
     else s->sq_over++;
     s->sq_gap = s->sq_w;
     s->sq_fill = s->sq_cpu = 0;

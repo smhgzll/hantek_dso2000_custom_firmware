@@ -317,6 +317,12 @@ static struct {
     uint32_t pos, over, cut;                    /* Gapless: the next byte to take; gaps seen; where the last one is, if ahead */
     int has_cut;
     uint64_t abs;                               /* Gapless: pos as a sample of the stream */
+    uint64_t f0;                                /* video: how far the stream was when the field being decoded was begun; 0: none is */
+    double fdur;                                /* samples that come while one is decoded */
+    uint32_t next;                              /* the place from which on the reader was told to fetch again */
+    int wait;                                   /* 1: nothing is decoded until that place is there */
+    int rnew;                                   /* 1: a recording was opened */
+    uint32_t end;                               /* the place where the picture being decoded is over */
     int64_t start_us, last_us;
     uint32_t last_n;
     /* the last two seconds (docs/TV.md, "Measured") */
@@ -441,6 +447,7 @@ static void rec_open(const char *path)
     if (!G.on) { say(6000, "No stream to record"); return; }
     snprintf(g_rpath, sizeof g_rpath, "%s", path);
     g_rf = fopen(g_rpath, "wb");
+    G.rnew = 1;
     if (!g_rf) { say(6000, "Cannot write %s", g_rpath); return; }
     int32_t fl = video() ? G.gap | 4 : G.gap | g_tv.colour << 1;
     double fv = video() ? 0 : S.f;
@@ -707,6 +714,22 @@ static void take_runs(int ms)
  * picture takes the newest ones, as many as there is time for */
 static void gap_now(void) { if (S.src) cv_break(&g_cv); else tv_snd_reset(&g_snd); }
 
+/* is what comes next in the ring written over, or about to be, now that place w is reached? What the reader left out after
+ * this field (spec_shm.h, sq_ha) was not written: the field stays there for longer than the ring takes to go round */
+static int written_over(uint32_t w)
+{
+    uint32_t left = G.end - G.pos;
+    if (w - G.pos <= SPEC_RAW - (S.src ? 6 : 4) * CHUNK) return 0;
+    if (!S.src || !G.f0 || left > SPEC_RAW / 2) return 1;
+    for (int i = 0; i < SPEC_HOLES; i++) {
+        uint32_t a = g_shm->sq_ha[i], b = g_shm->sq_hb[i];
+        if (b - a < 2 * CHUNK || b - a > 4u * SPEC_RAW || a - G.end > SPEC_RAW / 4) continue;
+        if ((int32_t)(w - b) <= 0) return 0;
+        uint32_t o = (b - G.pos) % SPEC_RAW;     /* the next field goes there: into what is still to be decoded, or round to it */
+        return o < left || o + (w - b) > SPEC_RAW - 5 * CHUNK;
+    }
+    return 1;
+}
 /* how far the ring is written; 0: no stream */
 static int gapless_look(int64_t t, uint32_t *w_)
 {
@@ -722,8 +745,14 @@ static int gapless_look(int64_t t, uint32_t *w_)
         if ((int32_t)(gp - G.pos) > 0 && w - G.pos <= SPEC_RAW) { G.cut = gp; G.has_cut = 1; }
         else gap_now();
     }
-    if (w - G.pos > SPEC_RAW - 4 * CHUNK) {     /* so far behind that it was written over */
+    if (written_over(w)) {
         uint32_t to = (w - 2 * CHUNK) & ~7u;
+        if (S.src) {                             /* (video: on with the start of a field) */
+            uint64_t e = cv_end(&g_cv, G.abs), q = e ? cv_next(&g_cv, e, G.abs + (w - G.pos)) : 0;
+            if (q > G.abs && q - G.abs <= w - G.pos) to = G.pos + (uint32_t)(q - G.abs);
+            if (G.f0 && G.next - G.pos <= w - G.pos) to = G.next;
+            G.f0 = 0;
+        }
         G.lost += to - G.pos;
         G.abs += to - G.pos;
         G.pos = to;
@@ -736,27 +765,105 @@ static int gapless_look(int64_t t, uint32_t *w_)
 
 /* video, fast: a field from its start to its end, then the newest one there is (cv_next()): what comes meanwhile is left
  * out. While it is recorded nothing is left out, and nothing drawn */
+/* what the reader need not fetch: from place a up to b; the same: all is wanted (spec_shm.h, sq_sa) */
+static void leave_out(uint32_t a, uint32_t b)
+{
+    spec_shm_t *s = g_shm;
+    if (a == b && s->sq_sa == s->sq_sb) return;
+    s->sq_sb = s->sq_sa;
+    __sync_synchronize();
+    s->sq_sa = a;
+    __sync_synchronize();
+    s->sq_sb = b;
+}
+/* a field is about to be decoded, and more of them go by than one before that is done: only the one that will come at
+ * about that time is wanted (rather one too early: the decoder would stand still otherwise) */
+static void field_begins(uint64_t now)
+{
+    uint64_t e = cv_end(&g_cv, G.abs);
+    double Tf = g_cv.P * g_cv.lh / 2, dur = G.fdur > 0 ? G.fdur : 6 * Tf;
+    if (!e) { leave_out(0, 0); G.f0 = 0; return; }
+    uint64_t a = e + 1024, b = cv_next(&g_cv, e, now + (uint64_t)fmax(dur - Tf / 4, 0));
+    G.f0 = now;
+    G.end = G.pos + (uint32_t)(e - G.abs);
+    G.next = (G.pos + (uint32_t)(b - G.abs)) & ~31u;
+    if (b <= a + CHUNK) leave_out(0, 0);
+    else leave_out((G.pos + (uint32_t)(a - G.abs) + 31) & ~31u, G.next);
+}
+/* is place p in a hole? *n: samples from p on that are there; *b: where the hole ends */
+static int left_out(uint32_t p, uint32_t *n, uint32_t *b)
+{
+    for (int i = 0; i < SPEC_HOLES; i++) {
+        uint32_t a = g_shm->sq_ha[i], e = g_shm->sq_hb[i];
+        if (a == e || e - a > 4u * SPEC_RAW) continue;
+        if (p - a < e - a) { *b = e; return 1; }
+        if (a - p < *n) *n = (a - p) & ~7u;
+    }
+    return 0;
+}
+
+/* on to place to, which is further on */
+static void go_to(uint32_t to)
+{
+    if ((int32_t)(to - G.pos) <= 0) return;
+    if (G.has_cut && (int32_t)(G.cut - to) <= 0) { G.has_cut = 0; gap_now(); }
+    G.abs += to - G.pos;
+    G.pos = to;
+}
+
 static void take_video(int ms)
 {
     int64_t t = now_us(), end = t + ms * 1000LL;
     uint32_t w;
     if (!gapless_look(t, &w)) return;
+    if (g_rf || g_freeze || g_cv.vlock != 1) {
+        leave_out(0, 0);
+        G.f0 = 0; G.wait = 0;
+        if (g_rf && G.rnew) go_to(g_shm->sq_hb[g_shm->sq_hn % SPEC_HOLES] & ~7u);      /* (a recording begins after what was left out before it) */
+        G.rnew = 0;
+    }
     while (now_us() < end) {
+        if (!gapless_look(now_us(), &w)) return;
+        const int whole = !g_rf && !g_freeze && g_cv.vlock == 1;                 /* it is known where fields begin and end */
+        if (G.wait) {
+            int32_t d = (int32_t)(G.next - w);
+            go_to(d > 0 ? w & ~7u : G.next);
+            if (d > 0) return;
+            G.wait = 0;
+        }
         if (!g_rf) {
             uint64_t now = G.abs + (w - G.pos), to = g_freeze ? now & ~7ull : cv_next(&g_cv, G.abs, now);
             if (g_cv.vlock != 1 && w - G.pos > 4 * CHUNK) to = (now - 2 * CHUNK) & ~7ull;
             if (to > now) to = now & ~7ull;
-            uint32_t d = to > G.abs ? (uint32_t)(to - G.abs) : 0;
-            if (d && G.has_cut && (int32_t)(G.cut - G.pos) <= (int32_t)d) { G.has_cut = 0; gap_now(); }
-            G.pos += d; G.abs += d;
+            if (to > G.abs) go_to(G.pos + (uint32_t)(to - G.abs));
         }
-        if (w - G.pos < CHUNK) return;
-        uint32_t n = CHUNK, u;
-        if (G.has_cut && G.cut - G.pos < n) n = (G.cut - G.pos) & ~7u;
+        uint32_t n = CHUNK, u, m = CHUNK, hb, last = 0, cut = 0;
+        if (left_out(G.pos, &m, &hb)) {                   /* done sooner than was thought: wait for the field that is fetched */
+            if ((int32_t)(G.next - hb) < 0) G.next = (hb + 7) & ~7u;
+            G.wait = 1;
+            continue;
+        }
+        if (whole) {                                 /* up to the picture's end and no further; the last two pieces alike, not a big and a tiny one */
+            uint64_t e = cv_end(&g_cv, G.abs), r = e ? e - G.abs : CHUNK * 2;
+            if (r <= CHUNK) { n = (uint32_t)r; last = 1; }
+            else if (r < CHUNK / 4 * 5) n = (uint32_t)(r / 2 + 7) & ~7u;
+        }
+        if (w - G.pos < n) return;
+        if (m < n && !G.has_cut) {                   /* (what is there ends within the piece: not looked at; hardly ever, a field is asked for with room) */
+            G.abs += m + 8; G.pos += m + 8;
+            continue;
+        }
+        if (whole && !G.f0) field_begins(G.abs + (w - G.pos));
+        if (G.has_cut && G.cut - G.pos < n) { n = (G.cut - G.pos) & ~7u; last = 0; cut = 1; }
         const uint8_t *x = ring_at(G.pos, n);
         if (g_rf) { rec_put(G.abs, x, n); u = n; }
-        else { u = n ? (uint32_t)cv_run(&g_cv, x, (int)n, G.abs) : 0; if (n < CHUNK) u = n; G.pic += u; }
+        else { u = n ? (uint32_t)cv_run(&g_cv, x, (int)n, G.abs) : 0; if (last || cut) u = n; G.pic += u; }
         G.pos += u; G.abs += u;
+        if (last && G.f0) {                          /* how long a field takes, in samples that came meanwhile */
+            double q = (double)(G.abs + (g_shm->sq_w - G.pos) - G.f0);
+            if (q > 0 && q < 100.0 * SPEC_RAW) G.fdur = G.fdur > 0 ? G.fdur + (q - G.fdur) / 4 : q;
+            G.f0 = 0;
+        }
         if (G.has_cut && G.pos == G.cut) { G.has_cut = 0; gap_now(); }
     }
 }
@@ -1120,8 +1227,8 @@ static void status_write(void)
     fprintf(f, ",\"play\":%d,\"loops\":%u,\"record\":%u", P.path[0] != 0, P.loops, g_rf ? g_rbytes : 0);
     fprintf(f, ",\"live\":%d,\"piece\":%u,\"audio_rate\":%.0f,\"sound_offset\":%.0f,\"bright\":%d,\"contrast\":%d,\"saturation\":%d",
             g_live, g_piece, g_snd.rate, tv_snd_offset(&g_snd), S.bright, S.contrast, S.sat);
-    fprintf(f, ",\"runs\":%u,\"skipped\":%u,\"gaps\":%u,\"lost\":%u,\"vsync\":%u,\"lost_runs\":%u,\"colour_lines\":%u,\"line_us\":%.6f,\"message\":\"%s\"}\n",
-            video() ? g_cv.st.runs : st->runs, G.skipped, g_shm->sq_over, G.lost, video() ? g_cv.st.vsync : st->vsync, video() ? g_cv.st.lost : st->lost,
+    fprintf(f, ",\"runs\":%u,\"skipped\":%u,\"gaps\":%u,\"holes\":%u,\"lost\":%u,\"vsync\":%u,\"lost_runs\":%u,\"colour_lines\":%u,\"line_us\":%.6f,\"message\":\"%s\"}\n",
+            video() ? g_cv.st.runs : st->runs, G.skipped, g_shm->sq_over, g_shm->sq_cut, G.lost, video() ? g_cv.st.vsync : st->vsync, video() ? g_cv.st.lost : st->lost,
             video() ? g_cv.st.colour : st->colour, video() ? (g_cv.P > 0 ? g_cv.P / g_cv.us : 0) : g_tv.fe > 0 ? g_tv.P / g_tv.fe * 1e6 : 0, g_msg);
     if (fclose(f) || rename(TV_JSON ".new", TV_JSON)) unlink(TV_JSON ".new");
 }
@@ -1368,7 +1475,8 @@ static int job(void)
         measure();
         if ((g_dirty & 2) || t - top > 1000000) { draw_top(); g_dirty &= ~2; top = t; }
         status_write();
-        struct timespec n = { 0, 8000000 };
+        /* (a pause for the other programs; a short one in the middle of a field: it was a sixth of the time) */
+        struct timespec n = { 0, G.on && G.gap && video() && !P.path[0] && G.f0 && !G.wait ? 1500000 : 8000000 };
         nanosleep(&n, NULL);
     }
 back:

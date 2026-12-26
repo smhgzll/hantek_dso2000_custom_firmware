@@ -1,18 +1,28 @@
 /* cvbs.c - composite video: levels, syncs, fields, colour (cvbs.h, docs/VIDEO_IN.md).
  *
  * Integers where it runs for every sample or pixel (the processor has no
- * floating point unit), floats once a line or a piece. Places within a piece
- * are samples in Q12, places in the stream doubles. */
+ * floating point unit), floats once a piece or for a few of its lines. Places
+ * within a piece are samples in Q12, places in the stream doubles.
+ *
+ * What the scope's processor (ARM926, 408 MHz) taught, measured there: a word
+ * that is not in the cache (16 KB) costs as much as 70 instructions, and
+ * writing does not bring it there. Hence few and small tables, one load a
+ * sample, a line of pixels put together in the cache and copied in one go;
+ * and three loops in its own language, each with the same thing in C beside
+ * it, bit for bit (a PC runs that one, and tests/tv/arm.sh compares them). */
 #include "cvbs.h"
 #include "tvmath.h"
 #include <math.h>
+#include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define Q     4096
 #define MAXP  160                                /* pulses in a piece (49 lines of 10 MSa/s: up to 2 a line around a vertical sync) */
 #define MAXL  96
 #define LMAX  1900                               /* samples of a line's picture at most (31 MSa/s, 52.6 us, and the filters) */
-#define CELLS (TV_W / 4)
+#define CELLS (TV_W / 4)                         /* SECAM: a colour for four pixels */
+#define PAIRS (TV_W / 2)                         /* PAL, NTSC: for two */
 
 #define FSC_PAL   4433618.75
 #define FSC_NTSC  3579545.4545
@@ -35,23 +45,25 @@ typedef struct {
     uint32_t th;                                 /* the subcarrier's phase, Q32 */
 } cline_t;
 
-static uint16_t g_px[3][1280];                   /* a pixel's red, green, blue for a value of -384 .. 895, in place in the word */
-static int g_px_swap = -1;
+/* 5 and 6 bits of a level: a pixel's luminance (-192 .. 960, 0 being 128 below black) and what the colour adds (0 .. 511, 256
+ * being nothing) added up are the place in the first half; green's table is the second one */
+#define TPX   1664
+static uint8_t g_px[2 * TPX];
+static uint32_t g_cs[512];                       /* cos in the lower half, sin in the upper one, Q15: a turn in 256; then the same with the halves changed */
 
-static void px_init(int swap)
+static void tables(void)
 {
-    if (g_px_swap == swap) return;
-    g_px_swap = swap;
-    for (int i = 0; i < 1280; i++) {
-        int v = i - 384;
+    if (g_cs[0]) return;
+    for (int i = 0; i < TPX; i++) {
+        int v = i - 192 - 128 - 256;
         v = v < 0 ? 0 : v > 255 ? 255 : v;
-        int hi = (v >> 3) << 11, lo = v >> 3;
-        g_px[0][i] = (uint16_t)(swap ? lo : hi);
-        g_px[1][i] = (uint16_t)((v >> 2) << 5);
-        g_px[2][i] = (uint16_t)(swap ? hi : lo);
+        g_px[i] = (uint8_t)(v >> 3); g_px[i + TPX] = (uint8_t)(v >> 2);
+    }
+    for (int i = 0; i < 256; i++) {
+        int c = (int)lrint(cos(2 * M_PI * i / 256) * 32767), q = (int)lrint(sin(2 * M_PI * i / 256) * 32767);
+        g_cs[i] = (uint32_t)(c & 0xFFFF) | (uint32_t)q << 16; g_cs[i + 256] = g_cs[i] << 16 | g_cs[i] >> 16;
     }
 }
-static inline int pxi(int v) { return v < -384 ? 0 : v > 895 ? 1279 : v + 384; }
 
 /* --------------------------------------------------------------- setup */
 /* the filters for the subcarrier f */
@@ -98,6 +110,7 @@ void cv_init(cv_t *c, double fs)
     c->tip = -1;
     c->cprev = -1e18;
     sin_init();
+    tables();
     at_init();
 }
 
@@ -174,8 +187,21 @@ static int find_pulses(const cv_t *c, const uint8_t *x, int n, float T, float hy
     int np = 0, in = 0, b0 = 0;
     for (int b = 0; b <= m; b++) {
         uint32_t s = hi + 1;
+        if (!in) {
+            if (D == 1) {                        /* (between two pulses every second block will do: one that counts is six long or more) */
+                const uint8_t *q = x + 4 * b, *e = x + 4 * m;
+                while (q < e && (s = sum4(q)) >= lo) q += 8;
+                b = (int)(q - x) >> 2;
+                if (b >= m) break;
+                if (b > 0 && sum4(x + 4 * (b - 1)) < lo) b--;
+                in = 1; b0 = b;
+                continue;
+            }
+            if (b < m) s = block(x, b, D);
+            if (s < lo) { in = 1; b0 = b; }
+            continue;
+        }
         if (b < m) s = block(x, b, D);
-        if (!in) { if (s < lo) { in = 1; b0 = b; } continue; }
         if (s <= hi) continue;
         in = 0;
         if (np >= MAXP) break;
@@ -313,18 +339,42 @@ static void vsync_at(cv_t *c, double v)
     c->v0 = v; c->vlock = 1; c->vbad = 0;
 }
 
+/* A picture ends only two lines before the next field's vertical sync, and the next one's lines begin 17 to 22 lines after
+ * that. So a field is taken from LEAD lines before its vertical sync on (the short pulses there tell where it is), and one
+ * whose last line has begun is over: that many lines after its vertical sync, sooner where the next field comes sooner. */
+#define LEAD 1.5
+static double over(const cv_t *c)
+{
+    int first, vis = visible(c->lh, &first);
+    double o = first / 2.0 + vis - 0.4, m = c->lh / 2.0 - LEAD - 0.1;
+    return o < m ? o : m;
+}
+/* the field whose picture that sample lies in or before, counted from the one at c->v0 */
+static double field_of(const cv_t *c, uint64_t at)
+{
+    return floor(((double)at - c->v0 - over(c) * c->P) / (c->P * c->lh / 2)) + 1;
+}
+
 uint64_t cv_next(const cv_t *c, uint64_t at, uint64_t end)
 {
     if (c->vlock != 1 || !c->lh || !(c->P > 0)) return at;
-    int first, vis = visible(c->lh, &first);
-    double Tf = c->P * c->lh / 2, lead = 3 * c->P, a = (double)at - c->v0 + lead, j = floor(a / Tf);
-    if (a - j * Tf < lead + (first / 2.0 + vis + 1.5) * c->P) return at;
+    int first;
+    double Tf = c->P * c->lh / 2, j = field_of(c, at), lead = LEAD * c->P;
+    visible(c->lh, &first);
+    if ((double)at - c->v0 - j * Tf > (first / 2.0 - 1) * c->P) return at;       /* in the midst of a picture */
     double k = floor(((double)end - c->v0 + lead) / Tf);
-    if ((c->lh & 1) && ((int64_t)(k - j) & 1) == 0) k -= 1;
-    if (k <= j) k = j + 1;
+    if (k < j) k = j;
+    if ((c->lh & 1) && ((int64_t)(k - j) & 1)) k -= 1;
     double to = c->v0 + k * Tf - lead;
     uint64_t t = to > 0 ? (uint64_t)to & ~7ull : 0;
     return t > at ? t : at;
+}
+
+uint64_t cv_end(const cv_t *c, uint64_t at)
+{
+    if (c->vlock != 1 || !c->lh || !(c->P > 0)) return 0;
+    double e = c->v0 + field_of(c, at) * c->P * c->lh / 2 + (over(c) + 1.6) * c->P;
+    return e > (double)at ? ((uint64_t)e + 7) & ~7ull : 0;
 }
 
 /* ---------------------------------------------------------------- colour */
@@ -355,33 +405,56 @@ typedef struct {
     float drift;                                 /* turns a line against the subcarrier's step (PAL, NTSC) */
 } look_t;
 
+static uint32_t isqrt(uint32_t v)
+{
+    uint32_t r = 0, b = v ? 1u << ((31 - __builtin_clz(v)) & ~1) : 0;
+    for (; b; b >>= 2) { if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1; }
+    return r;
+}
+
+/* the burst of a line: v e^-j psi summed, the mean taken off, Q3; the number of samples */
+static int burst(const uint8_t *x, int32_t a, int32_t b, uint32_t dpsi, int32_t *zr, int32_t *zi)
+{
+    int k0 = (a + Q - 1) / Q, n = b / Q - k0 + 1;
+    int32_t sx = 0, sc = 0, ss = 0, tc = 0, ts = 0;
+    uint32_t psi = (uint32_t)k0 * dpsi + (1u << 23);
+    x += k0;
+    for (int k = 0; k < n; k++, psi += dpsi) {
+        int32_t w = (int32_t)g_cs[psi >> 24], co = (int16_t)w, si = w >> 16, v = x[k];
+        sx += v; tc += co; ts += si;
+        sc += v * co; ss += v * si;
+    }
+    tc >>= 4; ts >>= 4;                          /* (sx tc: 25 x 255 x 25 x 2048 at most, 2^29) */
+    *zr = ((sc >> 4) - sx * tc / n) >> 8; *zi = -(((ss >> 4) - sx * ts / n) >> 8);
+    return n;
+}
+
 /* PAL or NTSC on fsc: the bursts of the lines, each against the one before. PAL's swing by 90 degrees to and fro */
 static int look_burst(const cv_t *c, const uint8_t *x, cline_t *l, int nl, double fsc, float S, look_t *r, int force)
 {
     const int32_t us = (int32_t)(c->us * Q);
     uint32_t dpsi = fsc == c->fsc ? c->dpsi : (uint32_t)llround(fsc / c->fs * 4294967296.0);
-    cpx_t z[MAXL], p1 = { 0, 0 }, p2 = { 0, 0 };
-    float am[MAXL], amp = 0, tot = 0;
-    int good = 0, cnt = 1, pairs = 0;
+    int32_t am[MAXL], p1r = 0, p1i = 0, p2r = 0, p2i = 0, tot = 0, amp = 0, least = 0;
+    int good = 0, pairs = 0, cnt = 1;
     for (int i = 0; i < nl; i++) {
-        z[i] = corr(x, l[i].s + us * 58 / 10, l[i].s + us * 76 / 10, dpsi, &cnt);
-        am[i] = 2 * cabs_(z[i]) / (float)cnt;
-        l[i].zr = (int32_t)(z[i].r * 64); l[i].zi = (int32_t)(z[i].i * 64);
-        if (am[i] > 0.12f * S) { amp += am[i]; good++; }
+        cnt = burst(x, l[i].s + us * 58 / 10, l[i].s + us * 76 / 10, dpsi, &l[i].zr, &l[i].zi);
+        am[i] = (int32_t)isqrt((uint32_t)(l[i].zr * l[i].zr) + (uint32_t)(l[i].zi * l[i].zi));
+        if (!i) least = (int32_t)(0.12f * S * (float)cnt * 4.f);     /* (an amplitude A is 8 A cnt / 2 here) */
+        if (am[i] > least) { amp += am[i]; good++; }
     }
-    r->amp = good ? amp / (float)good : 0;
+    r->amp = good ? (float)amp / ((float)good * 4.f * (float)cnt) : 0;
     if (good < 3 || good * 2 < nl) return 0;
     for (int i = 0; i + 1 < nl; i++) {
-        if (l[i + 1].k != l[i].k + 1 || am[i] < 0.12f * S || am[i + 1] < 0.12f * S) continue;
-        cpx_t q = { z[i + 1].r * z[i].r + z[i + 1].i * z[i].i, z[i + 1].i * z[i].r - z[i + 1].r * z[i].i };
-        float m = cabs_(q);
-        q.r /= m; q.i /= m;
-        p1.r += q.r; p1.i += q.i;
-        if (l[i].k & 1) { p2.r -= q.r; p2.i -= q.i; } else { p2.r += q.r; p2.i += q.i; }
-        tot += 1; pairs++;
+        if (l[i + 1].k != l[i].k + 1 || am[i] < least || am[i + 1] < least) continue;
+        /* (|z| is 8 x 127 x 38 / 2 at most: products of 2^29, a 64th of it from each of a piece's 96 lines) */
+        int32_t ar = l[i].zr, ai = l[i].zi, br = l[i + 1].zr, bi = l[i + 1].zi, qr = (br * ar + bi * ai) >> 6, qi = (bi * ar - br * ai) >> 6;
+        p1r += qr; p1i += qi;
+        if (l[i].k & 1) { p2r -= qr; p2i -= qi; } else { p2r += qr; p2i += qi; }
+        tot += (am[i] * am[i + 1]) >> 6; pairs++;
     }
-    if (pairs < 2) return 0;
-    float a1 = cabs_(p1) / tot, a2 = cabs_(p2) / tot;
+    if (pairs < 2 || tot < 1) return 0;
+    cpx_t p1 = { (float)p1r, (float)p1i }, p2 = { (float)p2r, (float)p2i };
+    float a1 = cabs_(p1) / (float)tot, a2 = cabs_(p2) / (float)tot;
     if (force == CV_PAL || (force != CV_NTSC && a2 > 0.6f && a1 < 0.6f)) {
         if (a2 < 0.35f) return 0;
         r->sys = CV_PAL;
@@ -501,143 +574,306 @@ static int colour_look(cv_t *c, const uint8_t *x, cline_t *l, int nl, double abs
 }
 
 /* ------------------------------------------------------------- the picture */
-static int32_t g_yf[LMAX + 2];
-static uint32_t g_pc[LMAX + 1], g_ps[LMAX + 1];
+#define SPARE 16                                 /* the loops may go on for so many samples more than asked for */
+static uint32_t g_yw[LMAX + SPARE];              /* a line's luminance at the samples: Q4, 128 added (0 .. 768), in the lower half; how much the next is above the last in the upper one */
+static uint32_t g_cc[LMAX + SPARE + 1];          /* the running sums of the chroma, turned down to 0 Hz: cos in the lower half, sin in the upper one */
+static uint32_t g_grey[PAIRS];                        /* what the colour adds, for two pixels: green (10 bits, with its table's place), red, blue (10 each) */
+_Static_assert(offsetof(cv_t, ch) == offsetof(cv_t, add) + 4 * PAIRS, "cv_t: ch[] behind add[]");
+#define NEUTRAL ((uint32_t)(256 + TPX) << 20 | 256u << 10 | 256u)
 
-typedef struct { int32_t p0, ds; int blk, gq, boff; } hgeo_t;    /* first pixel and a pixel's step, Q12; levels (Q6), gain, brightness */
+/* the three loops. k: numbers that stay; both versions do the same, bit for bit */
+typedef struct { int32_t bias; uint32_t g01; int32_t g2, y0, y1; } klum_t;       /* y0, y1: the luminance before the first sample, and there */
+typedef struct { uint32_t psi, dpsi; const uint32_t *cs; } kmix_t;
+typedef struct { int32_t pos, ds; const uint8_t *px; uint32_t *end; } kpix_t;
+/* k0, g0: what a sum's lower half is worth in the pixel's red (or blue) and in green, 65536ths; k1, g1: its upper half in blue (or
+ * red) and green. lim, out: whether both are small enough for all three to stay within 255. flip: V's half */
+typedef struct { int32_t off, dc; const uint32_t *hi; int32_t k0, k1, g0, g1; uint32_t lim, out, c, flip, *end; } kchr_t;
 
-/* the chroma of a line, a cell of 4 pixels: the samples turned down to 0 Hz, summed over W of them. Each sample's products
- * once, a cell is a difference of running sums (right even where those wrap). 0: it does not fit */
-static int chroma_sums(const cv_t *c, const uint8_t *x, int n, const hgeo_t *h, uint32_t th, int *jA_)
+static inline int32_t clip_y(int32_t v) { v >>= 8; return v < 0 ? 0 : v > 768 * 16 ? 768 * 16 : v; }
+
+/* x: the sample before the first one; luminance with the subcarrier taken out by five taps D apart. (In steps of 15 samples when D is 1) */
+static void luma_c(const uint8_t *x, uint32_t *o, uint32_t *end, const klum_t *k, int D)
 {
-    const int D = c->D, W = c->W, dc = 4 * h->ds, pc = h->p0 + h->ds * 3 / 2 - (W - 1) * Q / 2 + Q / 2;
-    int jA = pc >> 12, jB = ((pc + (CELLS - 1) * dc) >> 12) + W;
-    if (jA - D < 0 || jB + D > n || jB - jA > LMAX) return 0;
-    uint32_t dpsi = c->dpsi, psi = (uint32_t)jA * dpsi + th, ac = 0, as = 0;
-    g_pc[0] = g_ps[0] = 0;
-    for (int j = jA; j < jB; j++, psi += dpsi) {
-        int v = 2 * x[j] - x[j - D] - x[j + D];
-        ac += (uint32_t)((v * g_sin[((psi >> 22) + 256) & 1023]) >> 4);
-        as += (uint32_t)((v * g_sin[psi >> 22]) >> 4);
-        g_pc[j - jA + 1] = ac; g_ps[j - jA + 1] = as;
+    const int g0 = (int16_t)k->g01, g1 = (int32_t)k->g01 >> 16, g2 = k->g2;
+    int32_t yp = k->y0, y = k->y1;
+    for (x += 2; o < end; x++) {
+        int32_t n = clip_y(k->bias + x[0] * g0 + (x[-D] + x[D]) * g1 + (x[-2 * D] + x[2 * D]) * g2);
+        *o++ = (uint32_t)y + ((uint32_t)(n - yp) << 16);
+        yp = y; y = n;
     }
-    *jA_ = pc - jA * Q;
-    return 1;
+}
+/* x: the first sample. (In steps of 3 when D is 1) */
+static void mix_c(const uint8_t *x, uint32_t *o, uint32_t *end, const kmix_t *k, int D)
+{
+    uint32_t psi = k->psi, ac = 0, as = 0;
+    for (; o < end; x++, psi += k->dpsi) {
+        int32_t v = (2 * x[0] - x[-D] - x[D]) * 4, w = (int32_t)k->cs[psi >> 24];
+        ac += (uint32_t)(v * (int16_t)w); as += (uint32_t)(v * (w >> 16));
+        *o++ = (as & 0xFFFF0000u) | ac >> 16;
+    }
+}
+__attribute__((unused)) static void pixels_c(uint32_t *o, const uint32_t *yw, const uint32_t *add, const kpix_t *k)
+{
+    int32_t pos = k->pos;
+    while (o < k->end) {
+        uint32_t w = *add++, v = 0;
+        const uint8_t *G = k->px + (w >> 20), *R = k->px + (w << 12 >> 22), *B = k->px + (w << 22 >> 22);
+        for (int i = 0; i < 32; i += 16, pos += k->ds) {
+            uint32_t y = yw[(pos + 0x8000) >> 16];
+            int32_t Y = ((int32_t)(y << 17) + ((int32_t)y >> 16) * (int16_t)pos) >> 21;       /* from the nearest sample along the slope there */
+            v |= ((uint32_t)R[Y] << 11 | (uint32_t)G[Y] << 5 | B[Y]) << i;
+        }
+        *o++ = v;
+    }
 }
 
-/* U and V of the cells (255: white's height), into uv */
-static int chroma_uv(cv_t *c, const uint8_t *x, int n, const cline_t *l, const hgeo_t *h, float gain, double at, int16_t uv[][2])
+static inline int lim(int v, int m) { return v > m ? m : v < -m ? -m : v; }
+static inline int32_t mulw(int32_t a, int16_t b) { return (int32_t)(((int64_t)a * b) >> 16); }
+
+/* cc: the running sums; a window is the difference of two. pal: the mean with the line before, whose V is the other way round
+ * (PAL's delay line); 2: keeps this line's only */
+static void chroma_c(uint32_t *o, const uint32_t *cc, const kchr_t *k, int pal)
 {
-    int off, W = c->W, dc = 4 * h->ds;
-    if (!chroma_sums(c, x, n, h, c->csys == CV_SECAM ? 0 : l->th, &off)) return 0;
-    int whole = fabs(at - c->cprev - c->P) < 0.2 * c->P;     /* the line before is still there */
+    int32_t off = k->off;
+    for (; o < k->end; o++, off += k->dc) {
+        uint32_t t = k->hi[off >> 16] - cc[off >> 16];
+        if (pal) { uint32_t w = t ^ k->flip; if (pal == 1) t += o[PAIRS]; o[PAIRS] = w; }
+        int16_t lo = (int16_t)t, up = (int16_t)(t >> 16);
+        int32_t a = mulw(k->k0, lo), b = mulw(k->k1, up), g = mulw(k->g0, lo) + mulw(k->g1, up);
+        if ((t + k->lim) & k->out) { a = lim(a, 255); b = lim(b, 255); g = lim(g, 255); }
+        *o = k->c + (uint32_t)b + ((uint32_t)a << 10) + ((uint32_t)g << 20);
+    }
+}
+
+#if defined(__arm__) && defined(__ARM_FEATURE_DSP) && !defined(CV_PLAIN_C)
+#define ASM_FN __attribute__((naked, noinline, target("arm")))
+/* (the samples' five places and the three of the results take turns in the registers: 15 steps until all is as before) */
+#define L1(a, b, c, d, e, yp, y, n) \
+    "ldrb " e ", [r0], #1\n smlabb " n ", " c ", r4, r3\n add r2, " b ", " d "\n smlabt " n ", r2, r4, " n "\n add r2, " a ", " e "\n smlabb " n ", r2, r5, " n "\n" \
+    "mov " n ", " n ", asr #8\n bic " n ", " n ", " n ", asr #31\n cmp " n ", #0x3000\n movgt " n ", #0x3000\n" \
+    "sub r2, " n ", " yp "\n add r2, " y ", r2, lsl #16\n str r2, [r1], #4\n"
+#define L5(p, q, s) L1("r6", "r7", "r8", "r9", "r10", p, q, s) L1("r7", "r8", "r9", "r10", "r6", q, s, p) L1("r8", "r9", "r10", "r6", "r7", s, p, q) \
+    L1("r9", "r10", "r6", "r7", "r8", p, q, s) L1("r10", "r6", "r7", "r8", "r9", q, s, p)
+ASM_FN static void luma_1(const uint8_t *x, uint32_t *o, uint32_t *end, const klum_t *k)
+{
+    __asm__(
+        "stmfd sp!, {r2, r4-r11, lr}\n"
+        "ldmia r3, {r3, r4, r5, r11, r12}\n"
+        "ldrb r6, [r0], #1\n ldrb r7, [r0], #1\n ldrb r8, [r0], #1\n ldrb r9, [r0], #1\n"
+        "1:\n" L5("r11", "r12", "lr") L5("lr", "r11", "r12") L5("r12", "lr", "r11")
+        "ldr r2, [sp]\n cmp r1, r2\n blo 1b\n"
+        "ldmfd sp!, {r2, r4-r11, pc}\n");
+}
+#define M1(a, b, c) \
+    "ldrb " c ", [r0], #1\n rsb r12, " a ", " b ", lsl #1\n mov lr, r3, lsr #24\n ldr lr, [r5, lr, lsl #2]\n sub r12, r12, " c "\n mov r12, r12, lsl #2\n add r3, r3, r4\n" \
+    "smlabb r7, r12, lr, r7\n smlabt r8, r12, lr, r8\n and lr, r6, r7, lsr #16\n bic r12, r8, r6\n orr lr, lr, r12\n str lr, [r1], #4\n"
+ASM_FN static void mix_1(const uint8_t *x, uint32_t *o, uint32_t *end, const kmix_t *k)
+{
+    __asm__(
+        "stmfd sp!, {r4-r11, lr}\n"
+        "ldmia r3, {r3, r4, r5}\n"
+        "mvn r6, #0\n mov r6, r6, lsr #16\n mov r7, #0\n mov r8, #0\n"
+        "ldrb r9, [r0, #-1]\n ldrb r10, [r0], #1\n"
+        "1:\n" M1("r9", "r10", "r11") M1("r10", "r11", "r9") M1("r11", "r9", "r10")
+        "cmp r1, r2\n blo 1b\n"
+        "ldmfd sp!, {r4-r11, pc}\n");
+}
+/* r1 the luminance, r3 the place, r4 a pixel's step, r5 the table, r6 to r8 red, green, blue in it */
+#define P1 "add r10, r3, #0x8000\n mov r10, r10, asr #16\n ldr r10, [r1, r10, lsl #2]\n mov r11, r10, lsl #17\n smlatb r11, r10, r3, r11\n add r3, r3, r4\n"
+#define P2 "ldr r9, [r2], #4\n" P1 \
+    "add r7, r5, r9, lsr #20\n mov r12, r9, lsl #12\n add r6, r5, r12, lsr #22\n mov r12, r9, lsl #22\n add r8, r5, r12, lsr #22\n" \
+    "ldrb r9, [r8, r11, asr #21]\n ldrb r12, [r7, r11, asr #21]\n ldrb r10, [r6, r11, asr #21]\n orr r9, r9, r12, lsl #5\n orr r9, r9, r10, lsl #11\n" P1 \
+    "ldrb r12, [r8, r11, asr #21]\n ldrb r10, [r7, r11, asr #21]\n ldrb r11, [r6, r11, asr #21]\n orr r9, r9, r12, lsl #16\n orr r9, r9, r10, lsl #21\n orr r9, r9, r11, lsl #27\n" \
+    "str r9, [r0], #4\n"
+ASM_FN static void pixels_1(uint32_t *o, const uint32_t *yw, const uint32_t *add, const kpix_t *k)
+{
+    __asm__(
+        "stmfd sp!, {r4-r11, lr}\n"
+        "ldmia r3, {r3, r4, r5, lr}\n"
+        "1:\n" P2 P2
+        "cmp r0, lr\n blo 1b\n"
+        "ldmfd sp!, {r4-r11, pc}\n");
+}
+/* r4 the place, r5 a step, r1 and r6 the sums, r7 to r10 the factors; [sp] k->c, k->flip, k->end */
+#define C1(slow, back, PAL) \
+    "mov r12, r4, asr #16\n ldr lr, [r6, r12, lsl #2]\n ldr r3, [r1, r12, lsl #2]\n ldr r12, [sp]\n add r4, r4, r5\n sub lr, lr, r3\n" PAL \
+    "add r3, lr, r2\n tst r3, r11\n bne " slow "f\n" \
+    "smulwt r3, r8, lr\n add r12, r12, r3\n smulwb r3, r7, lr\n add r12, r12, r3, lsl #10\n smulwb r3, r9, lr\n smlawt r3, r10, lr, r3\n add r12, r12, r3, lsl #20\n" \
+    back ": str r12, [r0], #4\n"
+#define C2 "cmp r3, #255\n movgt r3, #255\n cmn r3, #255\n mvnlt r3, #254\n"
+#define C3(slow, back) \
+    slow ": smulwt r3, r8, lr\n" C2 "add r12, r12, r3\n smulwb r3, r7, lr\n" C2 "add r12, r12, r3, lsl #10\n smulwb r3, r9, lr\n smlawt r3, r10, lr, r3\n" C2 \
+    "add r12, r12, r3, lsl #20\n b " back "b\n"
+#define CDEL "ldr r12, [sp, #4]\n ldr r3, [r0, #1200]\n eor r12, lr, r12\n str r12, [r0, #1200]\n ldr r12, [sp]\n add lr, lr, r3\n"
+#define CALL(PAL) \
+    __asm__( \
+        "stmfd sp!, {r4-r11, lr}\n sub sp, sp, #12\n" \
+        "ldr r3, [r2, #36]\n str r3, [sp]\n ldr r3, [r2, #40]\n str r3, [sp, #4]\n ldr r3, [r2, #44]\n str r3, [sp, #8]\n" \
+        "ldmia r2, {r4-r10}\n ldr r11, [r2, #32]\n ldr r2, [r2, #28]\n" \
+        "1:\n" C1("11", "21", PAL) C1("12", "22", PAL) C1("13", "23", PAL) C1("14", "24", PAL) \
+        "ldr r3, [sp, #8]\n cmp r0, r3\n blo 1b\n" \
+        "add sp, sp, #12\n ldmfd sp!, {r4-r11, pc}\n" \
+        C3("11", "21") C3("12", "22") C3("13", "23") C3("14", "24"))
+_Static_assert(PAIRS == 300 && offsetof(kchr_t, end) == 44, "the numbers in C1 and CALL");
+ASM_FN static void chroma_n(uint32_t *o, const uint32_t *cc, const kchr_t *k) { CALL(""); }
+ASM_FN static void chroma_p(uint32_t *o, const uint32_t *cc, const kchr_t *k) { CALL(CDEL); }
+#else
+static void chroma_n(uint32_t *o, const uint32_t *cc, const kchr_t *k) { chroma_c(o, cc, k, 0); }
+static void chroma_p(uint32_t *o, const uint32_t *cc, const kchr_t *k) { chroma_c(o, cc, k, 1); }
+static void luma_1(const uint8_t *x, uint32_t *o, uint32_t *end, const klum_t *k) { luma_c(x, o, end, k, 1); }
+static void mix_1(const uint8_t *x, uint32_t *o, uint32_t *end, const kmix_t *k) { mix_c(x, o, end, k, 1); }
+static void pixels_1(uint32_t *o, const uint32_t *yw, const uint32_t *add, const kpix_t *k) { pixels_c(o, yw, add, k); }
+#endif
+
+typedef struct {
+    int32_t p0, ds;                              /* first pixel, Q12, and a pixel's step, Q16 */
+    int blk;                                     /* the line's blanking, codes Q6 */
+    float gain;                                  /* of the luminance: 255 a white, for a code */
+    int notch, boff;                             /* the subcarrier taken out; brightness, of 255 */
+    int32_t g0, g1, g2, gb;                      /* the luminance's filter with the gain in it, Q12 (Q4 and 8 more); gb: for a 64th of a code */
+    int32_t kr, kgu, kgv, kb;                    /* PAL, NTSC: what a pair's sums are worth in red, green, blue, Q16 */
+    int32_t kq[2], r0[2], b0, b1, a1;            /* SECAM: [0] Dr, [1] Db */
+} hgeo_t;
+
+/* what is the same for all lines of a piece. gain: of the colour, against white's normal height; bw: the burst's height, of white's */
+static void gains(const cv_t *c, hgeo_t *h, int colour, float gain, float bw)
+{
+    float g = h->gain * 4096.f, k[3] = { g * 0.75f, g * 0.125f, 0 };       /* (without colour: half of a subcarrier that is there all the same) */
+    if (h->notch) { k[0] = g * (float)c->c0 / 256.f; k[1] = g * (float)c->c1 / 256.f; k[2] = g * (float)c->c2 / 256.f; }
+    float top = fmaxf(fabsf(k[0]), fmaxf(fabsf(k[1]), fabsf(k[2])));
+    if (top > 32767.f) { float m = 32767.f / top; for (int i = 0; i < 3; i++) k[i] *= m; g *= m; }     /* (a white of 32 codes or less: not brighter than that) */
+    h->g0 = (int32_t)lrintf(k[0]); h->g1 = (int32_t)lrintf(k[1]); h->g2 = (int32_t)lrintf(k[2]);
+    h->g0 = (int32_t)lrintf(g) - 2 * (h->g1 + h->g2);
+    if (h->g0 > 32767) h->g0 = 32767;
+    h->gb = (int32_t)lrintf(g / 64.f * 64.f);
+    if (!colour) return;
+    float sat = gain * (1.f + (float)c->sat / 100.f);
     if (c->csys != CV_SECAM) {
-        /* the burst is 3 / 14 of white high in PAL, 1 / 5 in NTSC; the sums are W / 2 times the amplitude, 1024 for 1 */
-        float k = (c->csys == CV_PAL ? 3.f / 14 : 0.2f) * 255.f / c->st.burst * 2.f / ((float)W * c->hp * 1024.f) * gain * (1.f + (float)c->sat / 100.f);
-        int ku = (int)lrintf(k * 16777216.f);
-        if (ku > 32767) ku = 32767;
-        int kv = l->sw < 0 ? -ku : ku, pal = c->csys == CV_PAL && whole;
-        for (int i = 0; i < CELLS; i++, off += dc) {
-            int j = off >> 12;
-            int U = ((int32_t)(g_ps[j + W] - g_ps[j]) >> 7) * ku >> 17, V = ((int32_t)(g_pc[j + W] - g_pc[j]) >> 7) * kv >> 17;
-            /* PAL's delay line: the mean with the line before */
-            uv[i][0] = (int16_t)(pal ? (U + c->ch[i][0]) >> 1 : U); uv[i][1] = (int16_t)(pal ? (V + c->ch[i][1]) >> 1 : V);
-            c->ch[i][0] = (int16_t)U; c->ch[i][1] = (int16_t)V;
-        }
-        c->cprev = at;
+        /* the burst is half as high as the sync: 3 / 14 of white with 625 lines, 1 / 5 with 525; an amplitude A gives sums of 2 A hp W / 2 (mix_c()) */
+        float q = bw * 255.f / c->st.burst / ((float)c->W * c->hp) * sat * 65536.f;
+        h->kr = (int32_t)fminf(q * 1.1398f, 1e6f); h->kb = (int32_t)fminf(q * 2.0321f, 1e6f);
+        h->kgu = (int32_t)fminf(q * 0.3946f, 1e6f); h->kgv = (int32_t)fminf(q * 0.5806f, 1e6f);
+        return;
+    }
+    /* 65536ths of a turn a cell; the de-emphasis (85 kHz, a step of one cell, 0.35 us): Q12 */
+    double turn = 4 * h->ds / 65536.0 / c->fs, K = 2 / (2 * M_PI * 85e3) / turn;
+    for (int i = 0; i < 2; i++) {
+        float full = i ? 0.493f * 255.f / 1.505f / 230e3f : -0.877f * 255.f / 1.902f / 280e3f;
+        h->r0[i] = (int32_t)lrint(((i ? F_DB : F_DR) - FSC_SECAM) * turn * 65536);
+        h->kq[i] = (int32_t)lrintf(full * sat / (float)(turn * 65536) * 65536.f);
+    }
+    h->b0 = (int32_t)lrint((1 + K / 3) / (1 + K) * 4096); h->b1 = (int32_t)lrint((1 - K / 3) / (1 + K) * 4096); h->a1 = (int32_t)lrint((K - 1) / (1 + K) * 4096);
+}
+
+/* the mean of two of c->add's, each of the three by itself */
+static inline uint32_t half(uint32_t a, uint32_t b) { return (a & b) + (((a ^ b) & ~(1u << 20 | 1u << 10 | 1u)) >> 1); }
+
+/* The colour of a line into c->add: the samples turned down to 0 Hz, summed over W of them, for each pair of pixels (SECAM:
+ * for four). Each sample's products once, a sum is a difference of two running ones (right even where those wrap). whole:
+ * the line before was done just now. 0: it is not all there */
+static int chroma(cv_t *c, const uint8_t *x, int n, const cline_t *l, const hgeo_t *h, int whole)
+{
+    const int secam = c->csys == CV_SECAM, D = c->D, W = c->W, px = secam ? 4 : 2, N = TV_W / px, dc = px * h->ds;
+    /* (the middle of the first two or four pixels, less half a window) */
+    int32_t pc = h->p0 * 16 + h->ds * (px - 1) / 2 - (W - 1) * 32768 + 32768;
+    int jA = pc >> 16, m = ((pc + (N - 1) * dc) >> 16) + W - jA;
+    if (jA - D < 0 || jA + m + D + SPARE > n || m > LMAX) return 0;
+    kmix_t k = { (uint32_t)jA * c->dpsi + (secam ? 0 : l->th) + (1u << 23), c->dpsi, g_cs + (!secam && c->swap ? 256 : 0) };
+    g_cc[0] = 0;
+    if (D == 1) mix_1(x + jA, g_cc + 1, g_cc + 1 + m, &k); else mix_c(x + jA, g_cc + 1, g_cc + 1 + m, &k, D);
+    int32_t off = pc - jA * 65536;
+    if (!secam) {
+        /* red, green, blue = V 1.14, -U 0.395 - V 0.581, U 2.032; 256 added */
+        const int pal = c->csys == CV_PAL ? whole ? 1 : 2 : 0, two = pal == 1, up = c->swap != 0;
+        const int32_t kr = (l->sw < 0 ? -h->kr : h->kr) >> two, gv = (l->sw < 0 ? h->kgv : -h->kgv) >> two, gu = -h->kgu >> two, kb = h->kb >> two;
+        int32_t top = abs(kr) > kb ? abs(kr) : kb, e = 14;
+        if (abs(gv) - gu > top) top = abs(gv) - gu;
+        while (e > 0 && ((int64_t)top << e) > (255 << 16)) e--;
+        kchr_t q = { off, dc, g_cc + W, up ? kb : kr, up ? kr : kb, up ? gu : gv, up ? gv : gu,
+                     0x10001u << e, ~(0x10001u * ((2u << e) - 1)), NEUTRAL, up ? 0xFFFF0000u : 0xFFFFu, c->add + PAIRS };
+        if (!pal) chroma_n(c->add, g_cc, &q); else if (two) chroma_p(c->add, g_cc, &q); else chroma_c(c->add, g_cc, &q, 2);
         return 1;
     }
     /* SECAM: the subcarrier's frequency, from the angle between two cells. A line has one of the two colours, the other
      * one is the line before's */
-    double turn = dc / (double)Q / c->fs, rest = ((l->sw > 0 ? F_DB : F_DR) - FSC_SECAM) * turn * 65536;    /* 65536ths of a turn a cell */
-    float full = l->sw > 0 ? 0.493f * 255.f / 1.505f / 230e3f : -0.877f * 255.f / 1.902f / 280e3f;
-    int kq = (int)lrintf(full * gain * (1.f + (float)c->sat / 100.f) / (float)(turn * 65536) * 65536.f), r0 = (int)lrint(rest);
-    int m = l->sw > 0 ? 0 : 1, prev = 0, x1 = 0, y1 = 0;
-    /* de-emphasis (85 kHz, a step of one cell, 0.35 us): Q12 */
-    double K = 2 / (2 * M_PI * 85e3) / turn;
-    int b0 = (int)lrint((1 + K / 3) / (1 + K) * 4096), b1 = (int)lrint((1 - K / 3) / (1 + K) * 4096), a1 = (int)lrint((K - 1) / (1 + K) * 4096);
+    const int db = l->sw > 0, kq = h->kq[db], r0 = h->r0[db], b0 = h->b0, b1 = h->b1, a1 = h->a1, most = db ? 125 : 223;
+    /* red = V 1.14, green = -U 0.395 - V 0.581, blue = U 2.032: what a cell's one colour adds, as c->add has it, is kept for the next line */
+    const int ku = db ? c->swap ? 2081 * 1024 : 2081 : c->swap ? 1167 : 1167 * 1024, kg = db ? 404 : 595;
+    const int up = ku > 4096 ? 10 : 0, k1 = up ? ku >> 10 : ku;
+    /* the cells lie dc apart, but their windows begin on whole samples, one of two steps: what that is worth, Q14 */
+    const int s0 = dc >> 16, wide[2] = { dc / (4 * s0), dc / (4 * (s0 + 1)) };
+    /* (two loops: one had more to keep than the processor has registers) */
+    static int16_t dev[CELLS];                   /* how much further than at rest the subcarrier turned from cell to cell */
+    int prev = 0, x1 = 0, y1 = 0, j0 = 0;
     for (int i = 0; i < CELLS; i++, off += dc) {
-        int j = off >> 12, a = iatan2(-((int32_t)(g_ps[j + W] - g_ps[j]) >> 4), (int32_t)(g_pc[j + W] - g_pc[j]) >> 4);
-        /* the cells lie j Q12 apart, but their windows begin on whole samples: what the rounding is worth */
-        int d = i ? (int16_t)(a - prev) : r0;
-        prev = a;
-        if (i) {
-            int step = j - ((off - dc) >> 12);
-            d = (int)(((int64_t)d * dc / step) >> 12);
-        }
-        d -= r0;
-        if (d > 14000) d = 14000; else if (d < -14000) d = -14000;
-        int y = (b0 * d + b1 * x1 + a1 * y1) >> 12;
-        x1 = d; y1 = y;
-        int v = (int)(((int64_t)y * kq) >> 16);
-        v = v > 400 ? 400 : v < -400 ? -400 : v;
-        uv[i][m] = (int16_t)v; uv[i][!m] = whole ? c->ch[i][!m] : 0;
-        c->ch[i][m] = (int16_t)v;
+        int j = off >> 16;
+        uint32_t t = g_cc[j + W] - g_cc[j];
+        int a = iatan2(-((int32_t)t >> 16), (int16_t)t);
+        dev[i] = (int16_t)lim(((int16_t)(a - prev) * wide[j - j0 > s0] >> 14) - r0, 14000);
+        prev = a; j0 = j;
     }
-    c->cprev = at;
+    dev[0] = 0;
+    uint32_t was = 0, *own = c->ch + (db ? 0 : CELLS), *other = c->ch + (db ? CELLS : 0), *o = c->add;
+    for (int i = 0; i < CELLS; i++) {
+        int d = dev[i], y = (b0 * d + b1 * x1 + a1 * y1) >> 12;
+        x1 = d; y1 = y;
+        int v = lim((int)(((int64_t)y * kq) >> 16), most);
+        uint32_t w = ((uint32_t)((v * k1) >> 10) << up) - ((uint32_t)((v * kg) >> 10) << 20);
+        own[i] = w;
+        w += NEUTRAL + (whole ? other[i] : 0);
+        /* (between the two: a pair of pixels lies a quarter of a cell to either side of a cell's middle) */
+        if (i) { uint32_t m = half(was, w); o[2 * i - 1] = half(was, m); o[2 * i] = half(w, m); } else o[0] = w;
+        was = w;
+    }
+    o[PAIRS - 1] = was;
     return 1;
 }
 
-/* a line into its row. 0: it is not all there */
-static int draw_line(cv_t *c, const uint8_t *x, int n, const cline_t *l, const hgeo_t *h, int colour, float gain, double at)
+/* the brightest of the m samples in g_yw, for the gain: 8 together, without what the noise adds there; codes above blanking */
+static void brightest(cv_t *c, int m, const hgeo_t *h, double at)
 {
-    const int D = c->D, lum = c->csys == CV_PAL || c->csys == CV_NTSC || c->csys == CV_SECAM ? colour : 0;
-    int kA = h->p0 >> 12, kB = ((h->p0 + (TV_W - 1) * h->ds) >> 12) + 2;
-    if (kA - 2 * D < 0 || kB + 2 * D > n || kB - kA > LMAX) return 0;
-    if (lum) {
-        const int c0 = c->c0, c1 = c->c1, c2 = c->c2;
-        for (int k = kA; k < kB; k++)
-            g_yf[k - kA] = (c0 * x[k] + c1 * (x[k - D] + x[k + D]) + c2 * (x[k - 2 * D] + x[k + 2 * D])) >> 2;
-    } else for (int k = kA; k < kB; k++) g_yf[k - kA] = x[k] << 6;
-    if (!(l->row & 7)) {                         /* the brightest, for the gain: 8 samples together, without what the noise adds there */
-        int32_t top = 0;
-        for (int k = 0; k + 7 < kB - kA; k += 4) {
-            int32_t v = g_yf[k] + g_yf[k + 1] + g_yf[k + 2] + g_yf[k + 3] + g_yf[k + 4] + g_yf[k + 5] + g_yf[k + 6] + g_yf[k + 7];
-            if (v > top) top = v;
-        }
-        float t = (float)top / 512.f - (float)h->blk / 64.f - c->st.noise;
-        if (t > c->peak) c->peak += (t - c->peak) * 0.5f;
-        if (t > c->pkw || !c->pkn) c->pkw = t;
-        if (++c->pkn >= 36) {                    /* about a field's worth of lines: darker than before, half a second to follow, however few of the fields are decoded */
-            double dt = at > c->pkat ? (at - c->pkat) / c->fs : 0.02;
-            if (c->pkw < c->peak) c->peak += (c->pkw - c->peak) * (float)(1 - exp(-dt / 0.5));
-            c->pkn = 0; c->pkat = at;
-        }
+    int32_t top = 0;
+    for (int k = 0; k + 7 < m; k += 4) {
+        int32_t v = 0;
+        for (int i = 0; i < 8; i++) v += g_yw[k + i] & 0x7FFF;
+        if (v > top) top = v;
     }
-    int16_t uv[CELLS + 1][2];
-    int col = colour && chroma_uv(c, x, n, l, h, gain, at, uv);
-    uint16_t *o = c->pix[l->row];
-    int32_t pos = h->p0 - kA * Q, ds = h->ds;
-    const int blk = h->blk, gq = h->gq, boff = h->boff;
-#define LUMA(p) ({ int k_ = (p) >> 12, f_ = (p) & 4095, a_ = g_yf[k_]; (((a_ + (((g_yf[k_ + 1] - a_) * f_) >> 12)) - blk) * gq >> 16) + boff; })
-    if (col) {
-        const uint16_t *R = g_px[0] + 384, *G = g_px[1] + 384, *B = g_px[2] + 384;
-        uv[CELLS][0] = uv[CELLS - 1][0]; uv[CELLS][1] = uv[CELLS - 1][1];
-        int r0 = 0, g0 = 0, b0 = 0;
-        for (int i = 0; i <= CELLS; i++) {       /* (what the colour adds to red, green, blue: Q2, in a straight line from cell to cell) */
-            int U = uv[i][0], V = uv[i][1];
-            int r1 = (V * 1167) >> 8, g1 = -((U * 404 + V * 595) >> 8), b1 = (U * 2081) >> 8;
-            if (i) {
-                int dr = (r1 - r0) >> 2, dg = (g1 - g0) >> 2, db = (b1 - b0) >> 2;
-                for (int j = 0; j < 4; j++, pos += ds, r0 += dr, g0 += dg, b0 += db) {
-                    int Y = LUMA(pos), r = Y + (r0 >> 2), g = Y + (g0 >> 2), b = Y + (b0 >> 2);
-                    if ((unsigned)(r + 384) > 1279) r = pxi(r) - 384;
-                    if ((unsigned)(g + 384) > 1279) g = pxi(g) - 384;
-                    if ((unsigned)(b + 384) > 1279) b = pxi(b) - 384;
-                    *o++ = R[r] | G[g] | B[b];
-                }
-            }
-            r0 = r1; g0 = g1; b0 = b1;
-        }
-        c->st.colour++;
-    } else {
-        for (int i = 0; i < TV_W; i++, pos += ds) { int y = pxi(LUMA(pos)); *o++ = g_px[0][y] | g_px[1][y] | g_px[2][y]; }
+    float t = ((float)top / 128.f - 128.f - (float)h->boff) / h->gain - c->st.noise;
+    if (t > c->peak) c->peak += (t - c->peak) * 0.5f;
+    if (t > c->pkw || !c->pkn) c->pkw = t;
+    if (++c->pkn >= 36) {                        /* about a field's worth of lines: darker than before, half a second to follow, however few of the fields are decoded */
+        double dt = at > c->pkat ? (at - c->pkat) / c->fs : 0.02;
+        if (c->pkw < c->peak) c->peak += (c->pkw - c->peak) * (float)(1 - exp(-dt / 0.5));
+        c->pkn = 0; c->pkat = at;
     }
-#undef LUMA
+}
+
+/* a line into its row. 0: it is not all there */
+static int draw_line(cv_t *c, const uint8_t *x, int n, const cline_t *l, const hgeo_t *h, int colour, int whole, double at)
+{
+    static uint32_t row[PAIRS];
+    const int D = c->D;
+    const int32_t p = h->p0 * 16;
+    int kA = p >> 16, m = ((p + (TV_W - 1) * h->ds + 0x8000) >> 16) + 1 - kA;
+    if (kA - 1 - 2 * D < 0 || kA + m + 2 * D + SPARE > n || m > LMAX) return 0;
+    /* (the blanking level off, brightness and 128 on; what the colour's sums lose for want of rounding, 0.3 of 255) */
+    klum_t k = { (h->boff + 128) * 4096 + 128 + (colour ? 1229 : 0) - (int32_t)(((int64_t)h->blk * h->gb) >> 6), (uint32_t)(h->g0 & 0xFFFF) | (uint32_t)h->g1 << 16, h->g2, 0, 0 };
+    const uint8_t *y = x + kA;
+#define AT(q) clip_y(k.bias + (q)[0] * h->g0 + ((q)[-D] + (q)[D]) * h->g1 + ((q)[-2 * D] + (q)[2 * D]) * h->g2)
+    k.y0 = AT(y - 1); k.y1 = AT(y);
+#undef AT
+    if (D == 1) luma_1(y - 1, g_yw, g_yw + m, &k); else luma_c(y - 1, g_yw, g_yw + m, &k, D);
+    if (!(l->row & 7)) brightest(c, m, h, at);
+    int col = colour && chroma(c, x, n, l, h, whole);
+    if (!g_grey[0]) for (int i = 0; i < PAIRS; i++) g_grey[i] = NEUTRAL;
+    kpix_t q = { p - kA * 65536, h->ds, g_px + 192, row + PAIRS };
+    pixels_1(row, g_yw, col ? c->add : g_grey, &q);
+    memcpy(c->pix[l->row], row, sizeof row);
     c->age[l->row] = l->fld + 1;
     c->dirty[l->row] = 1;
     c->st.drawn++;
-    return 1;
+    c->st.colour += (uint32_t)col;
+    return 1 + col;
 }
 
 /* -------------------------------------------------------------- a piece */
@@ -649,7 +885,6 @@ int cv_run(cv_t *c, const uint8_t *x, int n, uint64_t abs0)
     const double base = (double)abs0;
     n &= ~3;
     if (n < 200 * c->us || n > (1 << 18)) return n & ~7;
-    px_init(c->swap);
     c->st.runs++;
 
     /* levels and pulses: with what is known; when that does not fit any more, from nothing */
@@ -744,8 +979,8 @@ int cv_run(cv_t *c, const uint8_t *x, int n, uint64_t abs0)
     const int l625 = P > 63.8 * c->us && !(c->lh && c->lh < 574);
     const double act0 = l625 ? 10.5 : 9.4, actw = l625 ? 52.0 : 52.6;
     int nl = 0, hp = 0, fv = 0, vis = c->lh ? visible(c->lh, &fv) : 0, done = kmax < 0 ? 0 : kmax;
-    int32_t at[MAXL + 1];
-    float lb[MAXL + 1], tk[MAXL + 1];            /* a line's own blanking; its sync's bottom */
+    int32_t at[MAXL + 1], lb[MAXL + 1];          /* a line's own blanking, codes Q6 */
+    float tk[MAXL + 1];                          /* its sync's bottom */
     if (done > MAXL) done = MAXL;
     for (int k = 0; k <= done && k <= MAXL; k++) {
         int32_t g = (int32_t)lrint(a + k * b);
@@ -753,7 +988,9 @@ int cv_run(cv_t *c, const uint8_t *x, int n, uint64_t abs0)
         while (hp < h && p[hi[hp]].t0 < g - tol) hp++;
         if (hp < h && own[hp] && p[hi[hp]].t0 <= g + tol) { at[k] = p[hi[hp]].t0; tk[k] = p[hi[hp]].tip; }
     }
-    double Tf = c->lh ? P * c->lh / 2 : 0;
+    /* where the piece begins within its field, a quarter of a line later: Q12 samples since field j's vertical sync */
+    double Tf = c->lh ? P * c->lh / 2 : 0, j0 = Tf > 0 ? floor((base - c->v0 + 0.25 * P) / Tf) : 0;
+    const int32_t Tq = (int32_t)lrint(Tf * Q), u0 = Tf > 0 ? (int32_t)((base - c->v0 + 0.25 * P - j0 * Tf) * Q) : 0, Pl = (int32_t)lrint(P * Q);
     for (int k = 0; k < done; k++) {
         cline_t *L = &l[nl];
         int32_t s = at[k];
@@ -761,12 +998,14 @@ int cv_run(cv_t *c, const uint8_t *x, int n, uint64_t abs0)
         L->s = s; L->k = k; L->row = -1; L->sw = 0; L->th = 0;
         if (s + (int32_t)((act0 + actw) * us) + (c->W + 3 * c->D + 2) * Q > n * Q) { done = k; break; }
         if (c->lh && c->vlock) {
-            double t = base + s / (double)Q - c->v0, j = floor((t + 0.25 * P) / Tf);
-            int hd = (int)floor((t - j * Tf) / P * 2 + 0.5), r = hd - fv;
+            int64_t t = (int64_t)u0 + s;
+            int32_t j = (int32_t)j0;
+            while (t >= Tq) { t -= Tq; j++; }
+            int r = (int)(2 * t / Pl) - fv;      /* half lines since the vertical sync (rounded: the quarter of a line) */
             if (!(c->lh & 1)) r >>= 1;
             if (r >= 0 && r < vis << (c->lh & 1)) {
                 L->row = r;
-                L->fld = c->field + (uint32_t)(int32_t)j;
+                L->fld = c->field + (uint32_t)j;
                 nl++;
             }
         }
@@ -784,29 +1023,37 @@ int cv_run(cv_t *c, const uint8_t *x, int n, uint64_t abs0)
     c->st.white = c->peak;
     if (c->csys != CV_SECAM && col && c->st.burst < 0.12f * S) col = 0;       /* a quarter of what it should be: no colour (the colour killer) */
     hgeo_t g;
-    g.ds = (int32_t)lrint(actw * c->us / TV_W * Q);
-    g.gq = (int)lrintf(255.f / w * (1.f + (float)c->contrast / 100.f) * 1024.f);
+    g.ds = (int32_t)lrint(actw * c->us / TV_W * 65536);
+    g.gain = 255.f / w * (1.f + (float)c->contrast / 100.f);
     g.boff = c->bright * 255 / 200;
+    g.notch = col;
+    gains(c, &g, col, wn / w, 0.5f * S / wn);
+    const int32_t a0 = us * 54 / 10, a1 = us * 90 / 10, act = (int32_t)(act0 * us), Sq = (int32_t)(S * 64.f), off = Sq * 2 / 5, bq = (int32_t)(c->blk * 64.f);
     for (int i = 0; i < nl; i++) {               /* each line's own blanking: hum, and what the AC coupling does */
-        float w0 = tk[l[i].k] >= 0 ? tk[l[i].k] + S : c->blk;
-        lb[i] = mean_at(x, n, l[i].s + us * 54 / 10, l[i].s + us * 90 / 10);
-        if (lb[i] < 0 || fabsf(lb[i] - w0) > 0.4f * S) lb[i] = w0;
+        int32_t w0 = tk[l[i].k] >= 0 ? (int32_t)(tk[l[i].k] * 64.f) + Sq : bq;
+        int p0 = (l[i].s + a0 + Q - 1) / Q, p1 = (l[i].s + a1) / Q;
+        int32_t v = 0;
+        for (int k = p0; k <= p1; k++) v += x[k];                              /* (it is there: the whole line is) */
+        v = (v << 6) / (p1 - p0 + 1);
+        lb[i] = v < w0 - off || v > w0 + off ? w0 : v;
     }
+    int prev = 0;                                /* the line before had its colour looked at */
     for (int i = 0; i < nl; i++) {
-        g.p0 = l[i].s + (int32_t)(act0 * us);
-        float sum = 0;                           /* (five lines together: less noise, no streaks) */
+        g.p0 = l[i].s + act;
+        int32_t sum = 0;                         /* (five lines together: less noise, no streaks) */
         int m = 0;
         for (int j = i - 2; j <= i + 2; j++) if (j >= 0 && j < nl) { sum += lb[j]; m++; }
-        g.blk = (int)lrintf(sum / (float)m * 64.f);
-        double at = base + l[i].s / (double)Q;
-        if (col && c->csys == CV_SECAM && i + 1 < nl && fabs(at - c->cprev - c->P) >= 0.2 * c->P) {
+        g.blk = sum / m;
+        double t = i && (l[i].row & 7) && i + 1 < nl ? 0 : base + l[i].s / (double)Q;       /* (wanted for the first and the last line, and by brightest()) */
+        int whole = !i ? fabs(t - c->cprev - c->P) < 0.2 * c->P : prev && l[i].k == l[i - 1].k + 1;
+        if (col && c->csys == CV_SECAM && !whole && i + 1 < nl && l[i + 1].k == l[i].k + 1) {
             /* SECAM's other colour comes from the line before, which is not there: the one after it has the same */
             hgeo_t g1 = g;
-            int16_t uv[CELLS + 1][2];
-            g1.p0 = l[i + 1].s + (int32_t)(act0 * us);
-            if (l[i + 1].k == l[i].k + 1 && chroma_uv(c, x, n, &l[i + 1], &g1, wn / w, at + c->P, uv)) c->cprev = at - c->P;
+            g1.p0 = l[i + 1].s + act;
+            whole = chroma(c, x, n, &l[i + 1], &g1, 0);
         }
-        draw_line(c, x, n, &l[i], &g, col, wn / w, at);
+        prev = draw_line(c, x, n, &l[i], &g, col, whole, t) == 2;
+        if (i + 1 == nl) c->cprev = prev ? t : -1e18;
     }
     return used;
 }

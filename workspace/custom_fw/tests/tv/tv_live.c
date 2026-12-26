@@ -7,13 +7,18 @@
  *
  *   tv_live CASE OUTDIR     one case, 6 to 20 seconds; exit code 1 on a failure
  *   tv_live list            how many there are, and what */
+#include <string.h>
 #include <time.h>
 #include "../../src/dsomod/cvbs.h"
 
 /* a decoder as slow as a scope's processor: 300 ns a sample at least, or the signal would never come faster than it is decoded */
 #define SLOW_NS 300
+/* what the job said it does not want is not fetched, the ring has other samples there: these, and none may get to the decoder */
+#define POISON 0x00FF00FFu
+static int t_poison;
 static int slow_run(cv_t *c, const uint8_t *x, int n, uint64_t abs0)
 {
+    for (int k = 0; k + 8 <= n; k += 32) { uint32_t v[2]; memcpy(v, x + k, 8); t_poison += v[0] == POISON && v[1] == POISON; }
     struct timespec a, b, w;
     clock_gettime(CLOCK_MONOTONIC, &a);
     int r = cv_run(c, x, n, abs0);
@@ -100,6 +105,7 @@ static uint64_t t_at;                            /* the next sample of the signa
 static uint32_t t_w;                             /* the ring's bytes written; Sharp: runs */
 static int64_t t_us, t_sec;
 static int t_lo, t_hi, t_clip, t_off;
+static uint64_t t_left;                          /* bytes not fetched */
 
 static void signal_make(const live_t *c, double fs)
 {
@@ -138,7 +144,7 @@ static void produce(const live_t *c)
     uint8_t *ring = (uint8_t *)&s->liq[0][0];
     if (!q->seq) return;
     if (s->sq_id != q->seq) {                    /* a new request: from its start */
-        s->sq_id = q->seq; s->sq_state = 1; s->sq_w = s->sq_nrun = s->sq_over = s->sq_gap = 0;
+        s->sq_id = q->seq; s->sq_state = 1; s->sq_w = s->sq_nrun = s->sq_over = s->sq_gap = 0; spec_holes_none(s);
         t_w = 0; t_us = t_sec = t; t_lo = 127; t_hi = -128; t_clip = 0;
     }
     double fs = 250e6 / q->div;
@@ -160,12 +166,24 @@ static void produce(const live_t *c)
         }
         t_at = base;
     } else {
-        for (uint64_t i = 0; i < n; i++) ring[(t_w + i) % SPEC_RAW] = one(c, t_at + i);
-        t_w += (uint32_t)n; t_at += n;
-        __sync_synchronize();
-        s->sq_w = t_w;
+        const uint32_t P = 27328;                /* (whole pieces, as proll.c's wide_loop() takes them) */
+        n -= n % P;
+        if (!n) return;
+        for (uint64_t o = 0; o < n; o += P) {
+            uint32_t b = s->sq_sb, a = s->sq_sa;
+            static int late;                     /* (now and then one does not come in time, wherever that is) */
+            if (a != b && !(b - a < 4u * SPEC_RAW && t_w - a < b - a && b - t_w >= P)) late++;
+            if ((b - a < 4u * SPEC_RAW && t_w - a < b - a && b - t_w >= P) || (a != b && late % 61 == 60)) {
+                for (uint32_t i = 0; i < P; i++) ring[(t_w + i) % SPEC_RAW] = (t_w + i) & 1 ? 0 : 255;
+                spec_hole(s, t_w, P);
+                t_left += P;
+            } else for (uint32_t i = 0; i < P; i++) ring[(t_w + i) % SPEC_RAW] = one(c, t_at + i);
+            t_w += P; t_at += P;
+            __sync_synchronize();
+            s->sq_w = t_w;
+        }
     }
-    t_us = t;
+    t_us += (int64_t)((double)n * 1e6 / fs / c->speed);
     if (t - t_sec > 1000000) { s->sq_lo = t_lo; s->sq_hi = t_hi; s->sq_clip = (int)(t_clip / c->speed); t_lo = 127; t_hi = -128; t_clip = 0; t_sec = t; }
 }
 
@@ -315,6 +333,8 @@ int main(int argc, char **argv)
     CHECK(fabs(wh / one_v - 0.7) < 0.05, "white %.3f V, not %.3f", wh, 0.7 * one_v);
     CHECK((strstr(b, "missing?") != NULL) == (one_v > 1.5), "the line at the top: %s", b);
     CHECK(G.smp_s > 1.5 * G.pic_s, "it left nothing out: the test comes too slowly (%.1f of %.1f MSa/s)", G.pic_s / 1e6, G.smp_s / 1e6);
+    printf("  %.1f fields/s; %.0f %% of the samples were not fetched\n", G.fields_s, 100.0 * (double)t_left / ((double)t_w + 1));
+    CHECK(c->sharp || t_left > t_w / 8, "nothing was left to the reader to leave out");
 
     if (c->gap) {                                /* the ring overran: 100,000 samples and a bit are missing, and nobody says how many */
         t_at += 100123;
@@ -369,6 +389,7 @@ int main(int argc, char **argv)
     choose(A_SRC, 1);                            /* there and back: each begins with its own V/div */
     tune();
     CHECK(video() && t_bwl == 1 && g_vd == 6 && ant < 5, "V/div %g after the antenna's %g", MC_VD[g_vd], MC_VD[ant]);
+    CHECK(!t_poison, "%d times samples were decoded that had not been fetched", t_poison);
     printf(g_fail ? "%d FAILED\n" : "ok\n", g_fail);
     return g_fail != 0;
 }

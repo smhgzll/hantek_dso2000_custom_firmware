@@ -53,7 +53,9 @@
  * Nothing is taken on trust: pbulk_check() reads a piece both ways and
  * compares it. When they differ the next slower way is taken (the processor
  * at 50, 33, then 25 MHz), and when that does not help phoenix's own way
- * stays for good. The file /tmp/dsomod-fpga-stock keeps this off (to measure
+ * stays for good. A way is only blamed when the kernel's own way read the same
+ * twice around it: in a ring that is being written all of them differ, which
+ * says nothing about any (pbulk_unsure()). The file /tmp/dsomod-fpga-stock keeps this off (to measure
  * one against the other), /tmp/dsomod-fpga-nodma the DMA,
  * /tmp/dsomod-fpga-noregs the registers.
  */
@@ -459,12 +461,20 @@ HIDDEN void pbulk_read(uint32_t at, uint8_t *buf, unsigned n, int deep)
     stock(at, buf, n, deep);
 }
 
+static uint32_t mark(const uint8_t *b, unsigned n)
+{
+    uint32_t h = 2166136261u;
+    for (unsigned i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+
 /* one piece both ways, phoenix's data comes to buf + 16. -1 = what was read
  * since the last check is not to be trusted: the record has to be read again */
 HIDDEN int pbulk_check(uint32_t at, uint8_t *buf, unsigned n, int deep)
 {
     stock(at, buf, n, deep);
     if (!g_ready || n > PBULK_PIECE) return 0;
+    static int moved;                                   /* so many times in a row the memory changed meanwhile */
     int first = !g_ccr;
     if (first) {
         /* what the kernel has just set */
@@ -483,9 +493,17 @@ HIDDEN int pbulk_check(uint32_t at, uint8_t *buf, unsigned n, int deep)
                 static int said;
                 if (said != g_slow + 1) phook_report("fpga-read", "on", WAYS[g_slow].say);
                 said = g_slow + 1;
+                if (!first) moved = 0;
                 return 0;
             }
-            stock(at, buf, n, deep);                    /* once more: which of them was it? */
+            uint32_t was = mark(buf + HEAD, n);         /* once more: which of them was it? */
+            stock(at, buf, n, deep);
+            if (mark(buf + HEAD, n) != was) {           /* neither: it is being written there */
+                if (first) { g_ccr = 0; return 0; }     /* the next piece is compared again (pbulk_unsure()), and read as phoenix does until then */
+                power_down();
+                g_ready = 0;
+                return ++moved > 3 ? 0 : -1;            /* (a record that changes again and again: that is how it is) */
+            }
         }
         if (!first) { if (++g_slow >= NWAYS) off("other data than the kernel's: the kernel's way"); goto shut; }
     }
@@ -495,6 +513,10 @@ shut:
     g_ready = 0;
     return first ? 0 : -1;
 }
+
+/* 1: the first comparison said nothing, as something was written there meanwhile: pbulk_check() has to be called again,
+ * for another place */
+HIDDEN int pbulk_unsure(void) { return g_ready && !g_ccr; }
 
 /* MHz of the wire for this record, 0: phoenix's way */
 HIDDEN int pbulk_mhz(void)

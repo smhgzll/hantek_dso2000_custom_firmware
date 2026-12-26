@@ -31,7 +31,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | **Radio receiver** | FM with station names, AM, side band and Morse code from 5 kHz to 250 MHz, with a piece of wire. You hear it on the web page | [guide](docs/guides/sdr.md) |
 | **Radio with an RTL-SDR stick** | the same receiver from 24 to 1766 MHz, FM radio without holes, with such a stick at the front USB port. FM radio runs on a real scope | [document](docs/RTLSDR.md) |
 | **Digital radio (DAB+)** | the list of the stations with a piece of wire; the web page plays those that come in clean enough | [document](docs/DAB.md) |
-| **Composite video on the screen** | the picture of a home computer, console or camera: PAL, NTSC, SECAM, black and white, with its lines, frequencies and sync level for repairs. **Not tried on a real scope yet** | [below](#composite-video-video-in) |
+| **Composite video on the screen** | the picture of a home computer, console or camera: PAL, NTSC, SECAM, black and white, with its lines, frequencies and sync level for repairs. It showed a generator's test pictures on a real scope, at a few pictures a second | [below](#composite-video-video-in) |
 | **USB microscope** | the picture of a USB camera live on the scope's screen: freeze, zoom, save | [guide](docs/guides/camera.md) |
 | **Spectrum analyzer** | shows more the closer you zoom in, numbers the harmonics, waterfall, markers; EMI pre-scan; tracking generator (D models) | [guide](docs/guides/spectrum.md) |
 | **LCR meter** (D models) | capacitors, coils and resistors with one 1 kΩ resistor, and how far off each reading can be | [guide](docs/guides/lcr-meter.md) |
@@ -64,7 +64,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | Screen saver | the pictures, the start by itself, V0, the menu; [WiFi beside it](docs/SCREENSAVER.md#wifi-and-the-saver) | yes |
 | Digital radio (DAB+) | the list of 19 stations; the sound of those in one of two blocks | yes, with made-up stations |
 | Analog TV | **no picture seen yet**: no station to receive, and the processor is slow | from recordings of a made-up station |
-| [Composite video in](#composite-video-video-in) | **not tried yet** | from recordings of made-up signals |
+| [Composite video in](#composite-video-video-in) | a generator's NTSC and SECAM test pictures; a real computer not yet | from recordings of made-up signals |
 | Switching the display off | yes | yes |
 | USB camera | yes, with one microscope: 9 sharp pictures a second, saving | yes |
 | Spectrum analyzer | spectrum, zoom, harmonics | also waterfall, EMI, tracking generator, VSA |
@@ -77,7 +77,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | Restore, generator calibration, USB fix, firewall kernel | no | yes |
 | Overclocking | no | the menu and its safety net |
 
-The parts of 0.17.0 run on the real scope; they were put there over the network, file by file. What 0.18.0 adds, composite video, has not run there. The packages themselves were installed in the emulator only. **Other models** use the same firmware and should work, but nobody has confirmed them.
+The parts of 0.17.0 run on the real scope; they were put there over the network, file by file. What 0.18.0 adds, composite video, ran there after the release, with a video generator. The packages themselves were installed in the emulator only. **Other models** use the same firmware and should work, but nobody has confirmed them.
 Did you try something that is marked "no"? Please [tell how it went](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues), also when it works. More about it: [which version ran where](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where).
 
 **Unofficial project.** It is not made, endorsed or supported by Hantek. Hantek and the model names are trademarks of their owners.
@@ -102,7 +102,7 @@ Did you try something that is marked "no"? Please [tell how it went](https://git
 ## What is new in 0.18.0
 
 - **[Composite video on the scope's screen](#composite-video-video-in):** the picture of a home computer, a console, a camera or a recorder at CH1 or CH2, in PAL, NTSC, SECAM or black and white. It is a wish of a user who repairs 8-bit computers, so it also says how many lines the picture has and how high its syncs are.
-  **It has only seen made-up signals so far, on a PC and in the emulator.** If you have such a machine, please try it and [tell how it went](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues).
+  **It has only seen a generator's test pictures so far (NTSC and SECAM), no real computer.** If you have such a machine, please try it and [tell how it went](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues).
 - **The TV screen's keys moved:** **Source** is the first one now, the others follow one place further down.
 
 Nothing else changed since 0.17.0. More about it: [What is new in 0.18.0](docs/WHATS_NEW.md#what-is-new-in-0180-composite-video-on-the-scopes-screen).
@@ -306,7 +306,7 @@ The scope's USB chip does not manage the camera and the WiFi adapter at the same
 The scope shows the picture of a composite video output: the yellow socket of a home computer, a console, a camera or a recorder. It finds PAL, NTSC, SECAM or black and white by itself, and says how many lines the picture has and how high its syncs are.
 
 > [!NOTE]
-> **New in 0.18.0.** It was tested with made-up signals only, on a PC and in the emulator. It has not seen a real signal or run on a real scope, so nobody knows yet how many pictures a second it reaches there. Moving pictures will not be smooth.
+> **New in 0.18.0.** On a real scope it has shown the test pictures of a video generator, NTSC and SECAM; no real computer, console or camera yet. It draws 2 to 5 fields a second in this version, so movement is not smooth. The next version is about three times as fast.
 
 ![The TV screen with Video in: colour bars, grey steps and fine stripes; the top line says NTSC, 262 lines, 59.92 Hz, 15.70 kHz](gallery/scope-composite-video.png)
 

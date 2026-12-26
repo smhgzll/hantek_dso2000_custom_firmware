@@ -58,7 +58,8 @@ typedef struct {
     int c0, c1, c2;                      /* luminance: a notch on the subcarrier, 5 taps D apart, Q8 */
     float hp;                            /* the chroma's high-pass on the subcarrier */
     uint32_t dpsi;                       /* the subcarrier's step a sample, Q32 */
-    int16_t ch[TV_W / 4 + 2][2];
+    uint32_t add[TV_W / 2];              /* what a line's colour adds, for two pixels (cvbs.c) */
+    uint32_t ch[TV_W / 2];               /* the last line's chroma: sums (PAL, its V the other way round); what Db and then Dr added (SECAM). (Right behind add[]) */
     cv_stats_t st;
 } cv_t;
 
@@ -70,6 +71,7 @@ int cv_run(cv_t *c, const uint8_t *x, int n, uint64_t abs0);
  * began in [from, at)) with everything before `end` there: at itself inside a field, else the start of the newest field, and with
  * interlace of the newest one of the other kind, so that both come in turn */
 uint64_t cv_next(const cv_t *c, uint64_t at, uint64_t end);
+uint64_t cv_end(const cv_t *c, uint64_t at);   /* where the picture that sample lies in or before is over (a line of room with it); 0: not known */
 /* what comes next does not follow on from what was there (samples lost, a recording from its start again): the fields'
  * place is looked for again, the rest stays known */
 void cv_break(cv_t *c);

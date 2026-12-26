@@ -77,6 +77,9 @@ static void run_case(const case_t *c, double *ns)
             uint64_t q = cv_next(&g_cv, p, (uint64_t)now);
             if (g_cv.vlock != 1 && now - (double)p > 3 * 32768) q = ((uint64_t)now - 65536) & ~7ull;
             p = q;
+            uint64_t e = cv_end(&g_cv, p);
+            if (e > p && e - p <= (uint64_t)n) n = (int)(e - p);
+            else if (e > p && e - p < (uint64_t)n / 4 * 5) n = (int)((e - p) / 2 + 7) & ~7;
             if ((double)(p + (uint64_t)n) > now) now = (double)(p + (uint64_t)n);
         }
         sample(c, g_x, n, p);
@@ -207,6 +210,28 @@ static void report(const case_t *c, double ns)
     }
 }
 
+/* where fields begin and end (cv_next(), cv_end()): from any sample on, to the end of a picture, and from there to the newest
+ * field that has begun, a line and a half before its vertical sync; an interlaced one's other half comes next */
+static void fields(const case_t *c)
+{
+    if (g_cv.vlock != 1) return;
+    double P = g_cv.P, Tf = P * g_cv.lh / 2;
+    int bad = 0;
+    for (double t = 0; t < 2 * Tf; t += 997) {
+        uint64_t at = (uint64_t)(g_cv.v0 + 10 * Tf + t), e = cv_end(&g_cv, at), q = cv_next(&g_cv, e, e + (uint64_t)(5.3 * Tf)), q1 = cv_next(&g_cv, e, e);
+        double a = ((double)q - g_cv.v0) / Tf, b = ((double)q1 - g_cv.v0) / Tf, near = a + 1.5 * P / Tf, k = floor(near + 0.5);
+        double in = (double)at - g_cv.v0 - floor(((double)at - g_cv.v0) / Tf) * Tf;
+        if (e <= at || (double)(e - at) > Tf + 2 * P) bad |= 1;                                 /* a picture's end is within a field */
+        if (fabs(near - k) * Tf > 10) bad |= 2;                                                 /* a field's start */
+        if ((double)(q - e) < 3.2 * Tf || (double)(q - e) > 5.3 * Tf) bad |= 4;                 /* the newest one */
+        if ((g_cv.lh & 1) && ((int64_t)(k - floor(b + 1.6 * P / Tf + 0.5)) & 1)) bad |= 8;      /* the other half */
+        if ((double)(cv_end(&g_cv, q) - q) < Tf - 6 * P) bad |= 16;                             /* all of it is wanted, not a tail */
+        if (cv_next(&g_cv, q, q + 5000) != q) bad |= 32;
+        if (in > 25 * P && in < 250 * P && cv_next(&g_cv, at, at + (uint64_t)(5 * Tf)) != at) bad |= 64;      /* never out of the midst of a picture */
+    }
+    CHECK(!bad, "%s: where fields begin and end is wrong (%d)", c->name, bad);
+}
+
 static int replay(const char *path, const char *out)
 {
     FILE *f = fopen(path, "rb");
@@ -300,6 +325,7 @@ int main(int argc, char **argv)
     for (int k = argc > 2 ? i : 0; k < (argc > 2 ? i + 1 : NC); k++) {
         run_case(&C[k], &ns);
         report(&C[k], ns);
+        fields(&C[k]);
         if (getenv("TV_PPMDIR")) { char b[512]; snprintf(b, sizeof b, "%s/video%02d.ppm", getenv("TV_PPMDIR"), k); ppm(b); }
     }
     printf(g_fail ? "%d FAILED\n" : "all checks passed\n", g_fail);

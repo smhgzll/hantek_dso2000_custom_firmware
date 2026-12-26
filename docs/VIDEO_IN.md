@@ -5,7 +5,9 @@ It also says what the signal is made of: the lines and fields a second, and how 
 
 It is the second source of the [TV screen](TV.md); the first one is an antenna.
 
-**Status (new in version 0.18.0): it has never seen a real signal.** It was tested with made-up signals on a PC and with recordings of them in the emulator ([how](#how-it-was-tested)). On a real scope it has not run at all, so how many pictures a second it reaches there is not known.
+**Status (new in version 0.18.0): it runs on a real scope.** On a DSO2D15 it showed the test pictures of a video generator, NTSC (525 lines) and SECAM (312 lines), in the right colours and with the system found by itself. A real home computer, console or camera has not been tried yet, and neither has PAL.
+
+**How fast:** it is no television. Version 0.18.0 draws 2.4 fields a second in SECAM, the slowest system, and 4 to 5 in NTSC. The version after it draws about 7.5 in SECAM (NTSC was not measured again), and 13 to 15 with **System → B/W** (measured with 312 lines). A picture that stands still, or text that is typed, is fine; movement is not smooth.
 
 ## What you need
 
@@ -145,4 +147,6 @@ The channel is set to AC coupling and its 20 MHz limit is on while **Video in** 
 * **The screen's program with a live stream** ([`tv_live.c`](../workspace/custom_fw/tests/tv/tv_live.c)): the samples come in real time and the decoder is held back to 300 ns a sample, about what the antenna's decoder took on a real scope. Six signals: the range found by itself (0.2 V/div for 1 V, 0.5 V/div without the 75 Ω, 20 mV/div with a 10X probe), fields left out, a gap in the stream, a recording without holes, Hold, no signal and back. And a recording played round and round: its length is not a whole number of fields, and the picture must not move when it begins again.
 * **In the emulator**, with recordings: the picture, the keys and lists, Hold, the stored settings and the web page's tab. The emulator cannot stream, so a live signal does not run there.
 
-**Not tested:** a real signal, a real scope, and the pictures a second there. The top line shows them (`fields/s`).
+* **On a real scope** (DSO2D15, 2026-12-26), a generator's test pictures at CH1: NTSC with 525 lines and SECAM with 312, without the 75 Ω at the end. Fields drawn a second in **Fast**, SECAM, the same signal within the same hour: 2.4 with version 0.18.0, 7.5 with what came after it; 13 to 15 in black and white. The top line shows them (`fields/s`).
+
+**Not tested:** a real computer, console, camera or recorder; PAL and **Sharp** on a real scope with a signal.

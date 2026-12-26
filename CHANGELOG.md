@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+* **Composite video is about three times as fast** ([docs/VIDEO_IN.md](docs/VIDEO_IN.md)). On a real scope SECAM goes from 2.4 to 7.5 fields a second; black and white draws 13 to 15. The decoder's loops are written for the scope's processor, and what goes by while a field is decoded is no longer read from the FPGA (22 % of the processor before, 7 % now).
+* Each picture is one whole field now. Before, the screen went on in the middle of a later field when it had fallen behind, so a moving picture was put together from pieces, and a strip could stand in the wrong place.
+
+### Fixed
+
+* The fast reader of the FPGA's memory could fall to a third of its speed at its first use after a start and stay there until the scope was switched off. Composite video then said `no long pieces of the FPGA's ring`; FM radio and the spectrum analyzer could be slower. It compared itself with the slow way while the FPGA was writing, and took what had changed meanwhile for an error of its own.
+* PAL with 525 lines (PAL 60, PAL M): the colours were 7 % too strong.
+
+### Tested
+
+* Composite video on a real scope (DSO2D15): a generator's test pictures, NTSC with 525 lines and SECAM with 312. Not yet: PAL, a real computer, console or camera.
+* `make test-pbulk` (the reader's comparison), `make test-tv-arm` (the decoder's ARM loops against the same in C), and in `make test-tv` where fields begin and end, and holes in the stream.
+
 ## 0.18.0 (2026-12-26, pre-release): composite video on the scope's screen
 
 ### Added

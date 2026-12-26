@@ -30,7 +30,7 @@
 
 #define SPEC_SHM        "/tmp/dsomod-spec.shm"
 #define SPEC_MAGIC      0x43455053u      /* "SPEC" */
-#define SPEC_VERSION    16
+#define SPEC_VERSION    17
 #define SPEC_FRAMES     4                /* the ring */
 #define SPEC_MAXPTS     16384            /* samples a channel a frame */
 #define SPEC_IMG_W      800
@@ -42,6 +42,7 @@
 #define SPEC_LONG_D2    1024             /* ddc.h's d2 for those, at most */
 #define SPEC_RING       SPEC_LONG        /* pairs of the gapless stream: all of liq[] as one ring of ddc.h's int32 pairs */
 #define SPEC_RUNS       2048             /* the last runs of a stream with parts left out (dreq.run) */
+#define SPEC_HOLES      8
 #define SPEC_RAW        (SPEC_RING * 8)  /* bytes of liq[] as one ring of the samples themselves (dreq.raw, the TV) */
 #define SPEC_CUTS       64               /* the last short records of dreq.roll 2 */
 #define SPEC_CUTRING    (1 << 19)        /* pairs of theirs that liq[] holds, a word each: 2 MB of it, more than a second */
@@ -167,11 +168,16 @@ typedef struct {
     volatile uint32_t sq_w;              /* pairs written so far; the next goes to pair sq_w % SPEC_RING of liq[] taken as int32_t[][2] */
     volatile uint32_t sq_gap;            /* sq_w where the last gap was: the ring overran, or the stream began */
     volatile uint32_t sq_over;           /* gaps so far */
-    volatile uint32_t sq_cut;            /* short holes: lists of runs that were cut short to catch up */
+    volatile uint32_t sq_cut;            /* short holes: lists of runs that were cut short to catch up; raw: holes that nobody asked for */
     volatile int32_t sq_state;           /* 1 running, 0 not, -1 it could not (the reason in the hooks' report), -2: and a fast one never can */
     volatile int32_t sq_cpu;             /* per mille of the processor the reader takes (diagnostics) */
     volatile int32_t sq_fill;            /* the FPGA's ring: the fullest it got in the last second, per mille */
     volatile int32_t sq_lo, sq_hi, sq_clip;      /* the last second's samples: lowest, highest code (around 0), how many at the ends */
+    /* a stream of the samples themselves without dreq.run: what is not wanted need not be fetched. The job: nothing from place sq_sa
+     * up to sq_sb (as sq_w counts; the same: all of it. sq_sb is set to the old sq_sa first, and last to the new end). proll.c: the last
+     * holes, the newest is number sq_hn, at sq_ha[sq_hn % SPEC_HOLES] up to sq_hb[]: the ring has older samples there. While something is
+     * not wanted, what could not be fetched in time is such a hole, too, and not a gap: the places count on */
+    volatile uint32_t sq_sa, sq_sb, sq_hn, sq_ha[SPEC_HOLES], sq_hb[SPEC_HOLES];
     volatile uint32_t sq_nrun;           /* dreq.run: runs written; each has as many pairs, one after the other in the ring */
     volatile uint32_t sq_run[SPEC_RUNS]; /* where run r started, in units since the stream did: sq_run[r % SPEC_RUNS] */
     /* short records at set times (dreq.roll 2): ddcb.h's pairs in liq[] as a ring of words, SPEC_CUTRING of them */
@@ -199,3 +205,24 @@ typedef struct {
     volatile uint32_t gs_rd, gs_under, gs_late;      /* pgen.c: samples taken; how often it ran dry; quarters written too late */
     int16_t gs_pcm[1 << 17];
 } spec_shm_t;
+
+/* proll.c: k bytes from place a on are not there; the same a again: the hole grew */
+static inline void spec_hole(spec_shm_t *s, uint32_t a, uint32_t k)
+{
+    uint32_t n = s->sq_hn, i = n % SPEC_HOLES;
+    if (s->sq_ha[i] == s->sq_hb[i] || (a != s->sq_ha[i] && a != s->sq_hb[i])) {
+        i = ++n % SPEC_HOLES;
+        s->sq_hb[i] = a;
+        __sync_synchronize();
+        s->sq_ha[i] = a;
+    }
+    s->sq_hb[i] = a + k;                         /* (before the places count on: what is not there is never taken for something) */
+    s->sq_hn = n;
+    __sync_synchronize();
+    s->sq_w = a + k;
+}
+static inline void spec_holes_none(spec_shm_t *s)
+{
+    s->sq_sb = s->sq_sa = 0;
+    for (int i = 0; i < SPEC_HOLES; i++) s->sq_ha[i] = s->sq_hb[i] = 0;
+}

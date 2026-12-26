@@ -9,6 +9,7 @@ void pbulk_begin(void) __attribute__((visibility("hidden")));
 void pbulk_end(void) __attribute__((visibility("hidden")));
 void pbulk_read(uint32_t at, uint8_t *buf, unsigned n, int deep) __attribute__((visibility("hidden")));
 int pbulk_check(uint32_t at, uint8_t *buf, unsigned n, int deep) __attribute__((visibility("hidden")));
+int pbulk_unsure(void) __attribute__((visibility("hidden")));
 int pbulk_mhz(void) __attribute__((visibility("hidden")));
 int pbulk_write(const uint8_t b[4], int64_t due, int64_t *t, int64_t *sure) __attribute__((visibility("hidden")));
 void pbulk_start(uint32_t at, uint8_t *buf, unsigned n, int deep) __attribute__((visibility("hidden")));
