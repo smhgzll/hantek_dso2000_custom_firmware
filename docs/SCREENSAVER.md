@@ -16,6 +16,17 @@ evening; that is repaired ([WiFi and the saver](#wifi-and-the-saver)). It came w
 | **Scope Clock** | a clock drawn with a green beam that fades, and a Lissajous figure that turns |
 | **Mix** | another one every ten minutes; Winter only from December to February, Weather only when there is one |
 
+| | |
+|---|---|
+| ![Flip Clock: metal flaps show 13:26, below them the date, 13 degrees and the seconds](../gallery/scope-saver-flip.png) | ![Metal Dial: a dial in brushed blue metal with three hands, the date and the weather beside it](../gallery/scope-saver-dial.png) |
+| Flip Clock | Metal Dial |
+| ![Weather: a large clock in front of a cloudy sky, below it the forecast for five days](../gallery/scope-saver-weather.png) | ![Winter: a snowy night with a snowman, a decorated tree and a house, the clock and the days until the new year](../gallery/scope-saver-winter.png) |
+| Weather | Winter |
+| ![Scope Clock: a clock and a Lissajous figure drawn in green like on an old scope](../gallery/scope-saver-scope.png) | |
+| Scope Clock | |
+
+The pictures are from the [emulator](FEATURES.md#qemu-emulator), with London as the city.
+
 ## Switch it on
 
 1. Press **Utility**, then the button beside **System**.

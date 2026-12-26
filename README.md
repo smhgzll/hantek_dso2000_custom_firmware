@@ -105,6 +105,11 @@ Did you try something that is marked "no"? Please [tell how it went](https://git
   **If you use 0.16.0 with WiFi, please update.** [What it was](docs/SCREENSAVER.md#wifi-and-the-saver).
 - **A guard for the network:** when the router does not answer any more, the scope starts the WiFi adapter again by itself.
 
+| | |
+|---|---|
+| ![Flip Clock: metal flaps show 13:26, below them the date, 13 degrees and the seconds](gallery/scope-saver-flip.png) | ![Winter: a snowy night with a snowman, a decorated tree and a house, the clock and the days until the new year](gallery/scope-saver-winter.png) |
+| **Flip Clock** (emulator) | **Winter** (emulator): the snow falls, the lights change |
+
 Everything about these: [What is new in 0.17.0](docs/WHATS_NEW.md#what-is-new-in-0170-screen-savers-wifi-that-stays).
 
 | Older version | What it brought |
@@ -413,6 +418,8 @@ More: [the network in detail](docs/FEATURES.md#network-needs-the-network-kernel)
 | FM radio with an RTL-SDR stick, a USB hub, and a speaker at GEN OUT | The same in the evening, in another theme |
 | ![The Logic Analyzer screen with eight channels, UART decoded](gallery/scope-logic-analyzer.png) | ![The part of the web page that shows a record, its values and its FFT](gallery/web-analyzer.png) |
 | Logic analyzer, UART decoded (emulator) | The web page's Analyzer: the record, its values and its FFT |
+| ![Metal Dial: a dial in brushed blue metal with three hands, the date and the weather beside it](gallery/scope-saver-dial.png) | ![Weather: a large clock in front of a cloudy sky, below it the forecast for five days](gallery/scope-saver-weather.png) |
+| Screen saver Metal Dial (emulator) | Screen saver Weather (emulator) |
 
 **[All pictures](docs/GALLERY.md)**: photos of the real scope, and every screen.
 

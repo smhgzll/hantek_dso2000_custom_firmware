@@ -34,6 +34,21 @@ Older photos:
 | ![DSO2D15 with a WiFi dongle in the front USB port](../gallery/dso2d15-wifi-dongle.jpeg) | ![The web page of version 0.1.0 in a browser](../gallery/web-ui-live-screen.jpeg) |
 | DSO2D15 on WiFi, with a USB dongle in the front port | The web page of 0.1.0, as on the `main` branch; the present one is [below](#the-web-page) |
 
+## Screen savers
+
+New in 0.17.0: [what they do and how to switch them on](SCREENSAVER.md). Screenshots from the
+[emulator](FEATURES.md#qemu-emulator), with London as the city; on a real scope they are the same pictures.
+The weather is from [Open-Meteo.com](https://open-meteo.com/).
+
+| | |
+|---|---|
+| ![Flip Clock: metal flaps show 13:26, below them the date, 13 degrees and the seconds](../gallery/scope-saver-flip.png) | ![Metal Dial: a dial in brushed blue metal with three hands, the date and the weather beside it](../gallery/scope-saver-dial.png) |
+| **Flip Clock**: metal flaps that fall over | **Metal Dial**: the hands, the date and the weather |
+| ![Weather: a large clock in front of a cloudy sky, below it the forecast for five days](../gallery/scope-saver-weather.png) | ![Winter: a snowy night with a snowman, a decorated tree and a house, the clock and the days until the new year](../gallery/scope-saver-winter.png) |
+| **Weather**: the sky as it is outside, and five days | **Winter**: snow falls, the lights on the tree change |
+| ![Scope Clock: a clock and a Lissajous figure drawn in green like on an old scope](../gallery/scope-saver-scope.png) | |
+| **Scope Clock**: drawn with a beam, the figure turns | |
+
 ## LCR meter and voltmeter
 
 New in 0.13.0. The first four are screenshots of a **real DSO2D15** (theme Amber Phosphor, 10X probes, one 1 kΩ resistor), taken on 2026-12-19.
