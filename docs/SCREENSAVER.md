@@ -105,9 +105,10 @@ buffers out in another way, this could happen to a WiFi adapter ([how](RTLSDR.md
 
 Three things are there against it:
 
-* The hub module puts that mistake right. So far this was tried in the emulator only, with a USB stick that takes
-  nothing for 40 ms again and again: without the correction writing 2 MB to it stood still until the kernel reset the stick after
-  half a minute, with it the file was written in 4 to 10 seconds. A real WiFi adapter has not been tried yet.
+* The hub module puts that mistake right. On the real scope whole pictures were sent as fast as they went, 0.8 MB a second,
+  while savers were on: in two runs of 80 and 90 seconds the network was never gone, and the adapter had taken too long
+  26 times. With the correction switched off the adapter stopped 5 seconds later in one run; in another, of 35 seconds, it did not.
+  In the emulator a USB stick that takes nothing for 40 ms again and again shows the same.
 * While a saver is on, the web page gets one picture in three seconds. This was tried for 25 seconds only.
 * `dsomod-net` asks the router now and then. When it does not answer four times in a row, the adapter
   is started again by itself. On the real scope that brought the network back each time, within about a

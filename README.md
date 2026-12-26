@@ -60,7 +60,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | RTL-SDR stick | FM radio, with one stick. Not the other bands | all bands and modes, with that stick |
 | USB hub with its own power supply | one 7-port hub: WiFi (AR9271) and the RTL-SDR stick together | yes |
 | A keyboard or mouse in the hub as well | a wireless keyboard's receiver, WiFi and the RTL-SDR stick together | keyboard, mouse, network and a USB stick at once |
-| Screen saver | the pictures and the start by itself; [WiFi can stop meanwhile](docs/SCREENSAVER.md#wifi-and-the-saver) | yes |
+| Screen saver | the pictures, the start by itself, V0, the menu; [WiFi beside it](docs/SCREENSAVER.md#wifi-and-the-saver) | yes |
 | Digital radio (DAB+) | the list of 19 stations; the sound of those in one of two blocks | yes, with made-up stations |
 | Analog TV | **no picture seen yet**: no station to receive, and the processor is slow | from recordings of a made-up station |
 | Switching the display off | yes | yes |
