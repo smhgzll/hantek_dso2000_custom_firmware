@@ -5,7 +5,7 @@ It also says what the signal is made of: the lines and fields a second, and how 
 
 It is the second source of the [TV screen](TV.md); the first one is an antenna.
 
-**Status (after version 0.17.0, not in a release yet): it has never seen a real signal.** It was tested with made-up signals on a PC and with recordings of them in the emulator ([how](#how-it-was-tested)). On a real scope it has not run at all, so how many pictures a second it reaches there is not known.
+**Status (new in version 0.18.0): it has never seen a real signal.** It was tested with made-up signals on a PC and with recordings of them in the emulator ([how](#how-it-was-tested)). On a real scope it has not run at all, so how many pictures a second it reaches there is not known.
 
 ## What you need
 

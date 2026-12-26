@@ -298,7 +298,7 @@ int main(int argc, char **argv)
     t_probe = g_probe[0] = (int)c->probe;
     signal_make(c, 250e6 / (c->sharp ? 12 : 24));
 
-    run_for(c, 6.5);
+    run_for(c, c->sharp ? 8.5 : 6.5);            /* (Sharp: its bands need up to 3 s for all rows, and that after the picture was found) */
     video_line(b, sizeof b);
     int fr = fresh(c->sharp ? 3 : 1.5), right = colours_right();
     double v = cv_volts(g_cv.st.sync), wh = cv_volts(g_cv.st.white), bu = cv_volts(2 * g_cv.st.burst);

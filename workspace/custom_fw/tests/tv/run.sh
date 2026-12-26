@@ -24,22 +24,25 @@ cc $W $U -Wno-unused-function -DDSOMOD_VERSION='"test"' -I"$T/src/dsomod" -o "$O
 wait
 for f in tv_host cv_host cv_fuzz tv_live; do [ -x "$OUT/$f" ] || { echo "$f was not built"; exit 1; }; done
 
+# (with set -e a program that fails would end its subshell before the result is written, and the one of an earlier run
+# would be read: so nothing old is left, and the result is taken with ||)
+rm -f "$OUT"/*.rc
 # side by side, four programs at a time; the live cases by themselves afterwards: they run against the clock
-(TV_PPMDIR="$OUT" "$OUT/tv_host" test > "$OUT/tv_host.txt" 2>&1; echo $? > "$OUT/tv_host.rc") &
+(TV_PPMDIR="$OUT" "$OUT/tv_host" test > "$OUT/tv_host.txt" 2>&1 && echo 0 > "$OUT/tv_host.rc" || echo 1 > "$OUT/tv_host.rc") &
 seq 0 $(($("$OUT/cv_host" list | wc -l) - 1)) | xargs -P 3 -I{} sh -c '"$1/cv_host" test "$2" > "$1/cv_$2.txt" 2>&1; echo $? > "$1/cv_$2.rc"' sh "$OUT" {}
 wait
 n=$("$OUT/tv_live" list)
-for i in 1 2; do ("$OUT/cv_fuzz" $i 12 > "$OUT/fuzz_$i.txt" 2>&1; echo $? > "$OUT/fuzz_$i.rc") & done
+for i in 1 2; do ("$OUT/cv_fuzz" $i 12 > "$OUT/fuzz_$i.txt" 2>&1 && echo 0 > "$OUT/fuzz_$i.rc" || echo 1 > "$OUT/fuzz_$i.rc") & done
 i=0
 while [ $i -lt "$n" ]; do
-  ("$OUT/tv_live" $i "$OUT/live" > "$OUT/live_$i.txt" 2>&1; echo $? > "$OUT/live_$i.rc") &
+  ("$OUT/tv_live" $i "$OUT/live" > "$OUT/live_$i.txt" 2>&1 && echo 0 > "$OUT/live_$i.rc" || echo 1 > "$OUT/live_$i.rc") &
   i=$((i + 1))
 done
 wait
 bad=0
 for f in tv_host $(cd "$OUT" && ls cv_*.rc | sed 's/\.rc$//' | sort -t_ -k2n) fuzz_1 fuzz_2 $(cd "$OUT" && ls live_*.rc | sed 's/\.rc$//'); do
   cat "$OUT/$f.txt"
-  [ "$(cat "$OUT/$f.rc")" = 0 ] || { echo "FAILED: $f"; bad=$((bad + 1)); }
+  [ "$(cat "$OUT/$f.rc" 2>/dev/null)" = 0 ] || { echo "FAILED: $f"; bad=$((bad + 1)); }
 done
 "$OUT/cv_host" pic 0 "$OUT/video_pal.ppm" > /dev/null
 if command -v magick >/dev/null 2>&1; then

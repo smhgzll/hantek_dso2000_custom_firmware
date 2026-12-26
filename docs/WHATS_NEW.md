@@ -2,6 +2,18 @@
 
 [← Back to the README](../README.md) · [Warnings](../README.md#-warnings-and-risks-read-this-first) · unofficial, AI-generated firmware
 
+## What is new in 0.18.0: composite video on the scope's screen
+
+**Utility → Apps → TV → Source → Video in.** The scope shows the picture of a composite video output at CH1 or CH2: the yellow socket of a home computer, a console, a camera or a recorder. A user who repairs 8-bit computers asked for it.
+
+* **It finds everything by itself:** PAL (also PAL 60, M and N), NTSC, SECAM or black and white, 262 to 312.5 lines a field, with or without interlace, and the right V/div.
+* **For repairs:** the top line gives the lines, the frequencies and the height of the sync, and says when the 75 Ω are missing. The web page's **TV** tab adds the brightest part, the colour burst and the colour carrier's frequency. [What each number should be](VIDEO_IN.md#what-the-numbers-say).
+* **Fast** shows whole fields, as many as the processor manages. **Sharp** takes twice as many samples, for fine text and pictures that stand still.
+* **What was tried:** made-up signals on a PC and recordings of them in the emulator. It has not run on a real scope and has not seen a real signal. How many pictures a second a scope reaches is not known; moving pictures will not be smooth.
+* How to connect it, every key and every message: [VIDEO_IN.md](VIDEO_IN.md).
+
+**The TV screen's keys moved.** **Source** (`Antenna` or `Video in`) is the first key, the others follow one place further down; **Range** is on page 2, **Rate** on page 3. The antenna's side works as before.
+
 ## What is new in 0.17.0: screen savers, WiFi that stays
 
 **Utility → System → Screen Saver** (on page 2). When the scope has nothing to do it can show a large clock in place of an empty grid. It is off until you choose a time under **Start After**.

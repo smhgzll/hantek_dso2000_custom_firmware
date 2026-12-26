@@ -3,7 +3,7 @@
 **Utility → Apps → TV** shows an analog PAL B/G station from the VHF bands (channels E2 to E12) on the scope's LCD: the picture in colour, and its FM sound on the scope's [web page](#the-web-page), because the scope has no loudspeaker.
 The antenna goes into CH1 or CH2. There is no tuner: the scope's converter takes the whole channel and the arithmetic does the rest ([how](#how-it-works)).
 
-The same screen also shows a **composite video signal**, the yellow socket of a home computer, a camera or a recorder: **Source → Video in**, with a page of its own, [VIDEO_IN.md](VIDEO_IN.md) (after 0.17.0, not in a release yet). This page is about the antenna.
+The same screen also shows a **composite video signal**, the yellow socket of a home computer, a camera or a recorder: **Source → Video in**, with a page of its own, [VIDEO_IN.md](VIDEO_IN.md) (since 0.18.0). This page is about the antenna.
 
 Both are different things from the web Analyzer's [Analog TV](EXPERIMENTAL.md#analog-tv), which turns one record of a composite video signal (from a camera or a VCR's video output, not from an antenna) into one black-and-white picture.
 
@@ -73,7 +73,7 @@ Band III (E5 to E12) lies above the bandwidth of every model (100 or 150 MHz): t
 
 | Key | Page | What it does |
 |---|---|---|
-| **F1** Source | 1 | `Antenna`, or `Video in`: composite video, with [other keys](VIDEO_IN.md#the-keys) (not in 0.17.0, where the keys of this page began with Channel) |
+| **F1** Source | 1 | `Antenna`, or `Video in`: composite video, with [other keys](VIDEO_IN.md#the-keys) (since 0.18.0; before, the keys of this page began with Channel) |
 | **F2** Channel | 1 | E2 to E12 (the list shows each picture carrier). `dsomod tv set freq` sets any other frequency from 40 to 245 MHz |
 | **F3** Mode | 1 | `Colour` or `Gapless` ([two modes](#two-modes)) |
 | **F4** Input | 1 | `CH1` or `CH2`; the other channel is switched off |

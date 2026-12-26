@@ -51,7 +51,7 @@ The weather is from [Open-Meteo.com](https://open-meteo.com/).
 
 ## Composite video
 
-Newer than 0.17.0, not in a release yet: [the TV screen's source Video in](VIDEO_IN.md). A made-up NTSC test picture,
+New in 0.18.0: [the TV screen's source Video in](VIDEO_IN.md). A made-up NTSC test picture,
 played from a recording in the [emulator](FEATURES.md#qemu-emulator); it has not run on a real scope yet.
 The fields a second in the top line are the emulator's.
 

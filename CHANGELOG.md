@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.18.0 (2026-12-26, pre-release): composite video on the scope's screen
 
 ### Added
 
@@ -12,6 +12,17 @@
 ### Changed
 
 * The TV screen's keys: **Source** is the first one, the others moved down by one; **Range** is on page 2, **Rate** on page 3.
+
+### Fixed
+
+* `make test-tv` could say "0 failed" although a part of it had failed: it read the result of the run before.
+
+### Tested
+
+* The package was installed over 0.17.0 in the emulator, through the scope's own Update menu; all settings stayed. A damaged package and too little room changed nothing. It was also removed with the uninstall package there and installed anew.
+* Against 0.17.0 only the program and one menu file differ.
+* In the emulator the installed version showed an NTSC and a PAL recording. Composite video has not run on a real scope.
+* The savers' test, the four menu tests and the logger's in the emulator, and all 30 test groups on a PC.
 
 ## 0.17.0 (2026-12-26, pre-release): screen savers, WiFi that stays
 

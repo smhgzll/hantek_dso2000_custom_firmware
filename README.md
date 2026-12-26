@@ -20,7 +20,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 *A real DSO2D15 with dsomod: the spectrum of a 20 MHz signal. The scope finds the harmonics and numbers them.*
 
 **On this page:** [What you get](#what-you-get) · [What has been tried](#what-has-been-tried) · [Warnings](#-warnings-and-risks-read-this-first) ·
-[New in 0.17.0](#what-is-new-in-0170) · [Installation](#installation) · [First steps](#first-steps) ·
+[New in 0.18.0](#what-is-new-in-0180) · [Installation](#installation) · [First steps](#first-steps) ·
 [The instruments, one by one](#the-instruments-one-by-one) · [Network and web page](#network-and-web-page) · [Gallery](#gallery) ·
 [Backups](#backups) · [Problems, uninstall](#uninstall-and-recovery) · [Building](#building-from-source) · [All documents](#documentation)
 
@@ -31,7 +31,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | **Radio receiver** | FM with station names, AM, side band and Morse code from 5 kHz to 250 MHz, with a piece of wire. You hear it on the web page | [guide](docs/guides/sdr.md) |
 | **Radio with an RTL-SDR stick** | the same receiver from 24 to 1766 MHz, FM radio without holes, with such a stick at the front USB port. FM radio runs on a real scope | [document](docs/RTLSDR.md) |
 | **Digital radio (DAB+)** | the list of the stations with a piece of wire; the web page plays those that come in clean enough | [document](docs/DAB.md) |
-| **Composite video on the screen** | the picture of a home computer, console or camera: PAL, NTSC, SECAM, black and white, with its lines, frequencies and sync level for repairs. **Newer than 0.17.0, and not tried on a real scope yet** | [below](#composite-video-video-in) |
+| **Composite video on the screen** | the picture of a home computer, console or camera: PAL, NTSC, SECAM, black and white, with its lines, frequencies and sync level for repairs. **Not tried on a real scope yet** | [below](#composite-video-video-in) |
 | **USB microscope** | the picture of a USB camera live on the scope's screen: freeze, zoom, save | [guide](docs/guides/camera.md) |
 | **Spectrum analyzer** | shows more the closer you zoom in, numbers the harmonics, waterfall, markers; EMI pre-scan; tracking generator (D models) | [guide](docs/guides/spectrum.md) |
 | **LCR meter** (D models) | capacitors, coils and resistors with one 1 kΩ resistor, and how far off each reading can be | [guide](docs/guides/lcr-meter.md) |
@@ -50,7 +50,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 ## What has been tried
 
 > [!IMPORTANT]
-> **Early stage.** [Version 0.17.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.17.0) is a pre-release. One person's scope, a DSO2D15 made in 2024, is the only real one it was developed on.
+> **Early stage.** [Version 0.18.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.18.0) is a pre-release. One person's scope, a DSO2D15 made in 2024, is the only real one it was developed on.
 > Everything runs in an emulator of the scope first, and much of it has run only there. Expect bugs, and use it only if you are ready to recover your scope yourself.
 
 | Part | On a real scope (DSO2D15) | In the emulator |
@@ -64,7 +64,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | Screen saver | the pictures, the start by itself, V0, the menu; [WiFi beside it](docs/SCREENSAVER.md#wifi-and-the-saver) | yes |
 | Digital radio (DAB+) | the list of 19 stations; the sound of those in one of two blocks | yes, with made-up stations |
 | Analog TV | **no picture seen yet**: no station to receive, and the processor is slow | from recordings of a made-up station |
-| Composite video in (after 0.17.0, [not in a release yet](#composite-video-video-in)) | **not tried yet** | from recordings of made-up signals |
+| [Composite video in](#composite-video-video-in) | **not tried yet** | from recordings of made-up signals |
 | Switching the display off | yes | yes |
 | USB camera | yes, with one microscope: 9 sharp pictures a second, saving | yes |
 | Spectrum analyzer | spectrum, zoom, harmonics | also waterfall, EMI, tracking generator, VSA |
@@ -77,7 +77,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | Restore, generator calibration, USB fix, firewall kernel | no | yes |
 | Overclocking | no | the menu and its safety net |
 
-The parts of 0.17.0 went onto the real scope over the network, file by file; the package itself was installed in the emulator only. **Other models** use the same firmware and should work, but nobody has confirmed them.
+The parts of 0.17.0 run on the real scope; they were put there over the network, file by file. What 0.18.0 adds, composite video, has not run there. The packages themselves were installed in the emulator only. **Other models** use the same firmware and should work, but nobody has confirmed them.
 Did you try something that is marked "no"? Please [tell how it went](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues), also when it works. More about it: [which version ran where](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where).
 
 **Unofficial project.** It is not made, endorsed or supported by Hantek. Hantek and the model names are trademarks of their owners.
@@ -99,25 +99,17 @@ Did you try something that is marked "no"? Please [tell how it went](https://git
   - SCPI on TCP port 5025 has no password, like most LAN instruments, until you set one (**Utility → System → SCPI Lock**).
 - **USB power:** nobody knows how much current the front USB port can give. A WiFi adapter takes 250 to 300 mA while it sends, and an RTL-SDR stick is said to take about as much all the time. If the scope restarts or a device drops out, use a hub with its own power supply.
 
-## What is new in 0.17.0
+## What is new in 0.18.0
 
-- **[Screen savers](docs/SCREENSAVER.md):** a clock with metal flaps, a dial in brushed metal, the weather, a winter's night with falling snow and a snowman, or a clock drawn by a scope's beam.
-  They are off until you choose a time: **Utility → System**, page 2, **Screen Saver**. They come only when the scope has nothing to do, and no setting changes.
-- **WiFi stays connected.** With 0.16.0 a WiFi adapter could stop to send when much was sent at once, for example the live picture on the web page. The scope went on, but it was not reachable until the adapter was taken out and put in again.
-  **If you use 0.16.0 with WiFi, please update.** [What it was](docs/SCREENSAVER.md#wifi-and-the-saver).
-- **A guard for the network:** when the router does not answer any more, the scope starts the WiFi adapter again by itself.
+- **[Composite video on the scope's screen](#composite-video-video-in):** the picture of a home computer, a console, a camera or a recorder at CH1 or CH2, in PAL, NTSC, SECAM or black and white. It is a wish of a user who repairs 8-bit computers, so it also says how many lines the picture has and how high its syncs are.
+  **It has only seen made-up signals so far, on a PC and in the emulator.** If you have such a machine, please try it and [tell how it went](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues).
+- **The TV screen's keys moved:** **Source** is the first one now, the others follow one place further down.
 
-| | |
-|---|---|
-| ![Flip Clock: metal flaps show 13:26, below them the date, 13 degrees and the seconds](gallery/scope-saver-flip.png) | ![Winter: a snowy night with a snowman, a decorated tree and a house, the clock and the days until the new year](gallery/scope-saver-winter.png) |
-| **Flip Clock** (emulator) | **Winter** (emulator): the snow falls, the lights change |
-
-Everything about these: [What is new in 0.17.0](docs/WHATS_NEW.md#what-is-new-in-0170-screen-savers-wifi-that-stays).
-
-**On this branch since then, not in a release yet:** [composite video on the scope's screen](#composite-video-video-in), a wish of a user who repairs 8-bit computers. The TV screen has a second source for it, **Video in**. In that screen **Source** is now the first key and the others moved down by one.
+Nothing else changed since 0.17.0. More about it: [What is new in 0.18.0](docs/WHATS_NEW.md#what-is-new-in-0180-composite-video-on-the-scopes-screen).
 
 | Older version | What it brought |
 |---|---|
+| [0.17.0](docs/WHATS_NEW.md#what-is-new-in-0170-screen-savers-wifi-that-stays) | [screen savers](docs/SCREENSAVER.md), and WiFi that stays connected: **if you use 0.16.0 with WiFi, please update** |
 | [0.16.0](docs/WHATS_NEW.md#what-is-new-in-0160-rtl-sdr-sticks-a-usb-hub-dab-better-fm-radio) | radio with an RTL-SDR stick, a USB hub at the front port, digital radio (DAB+), much better FM radio, its sound at GEN OUT, the display off |
 | [0.15.0](docs/WHATS_NEW.md#what-is-new-in-0150-sdr-a-radio-receiver) | radio receiver (SDR), USB microscope, more pictures a second |
 | [0.14.0](docs/WHATS_NEW.md#what-is-new-in-0140-impedance-graph-part-tester-spectrum-zoom) | impedance graph, part tester, spectrum zoom with numbered harmonics, long captures on the logic analyzer, mouse pointer |
@@ -135,13 +127,13 @@ Every single change: [CHANGELOG.md](CHANGELOG.md).
 
 ### Packages
 
-Download them from [release 0.17.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.17.0), or [build them yourself](#building-from-source).
+Download them from [release 0.18.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.18.0), or [build them yourself](#building-from-source).
 (0.1.0 on the same page is the small network firmware of the `main` branch.)
 
 | File | What it does |
 |---|---|
 | `dso3kb_dsomod_backup.upk` | Changes nothing. Writes a full backup to `USB:/dsomod_backup/<serial>_<date>_full/`: flash, files, EEPROM and check sums. Needs 256 MB free and takes a few minutes. |
-| `dso3kb_dsomod_0.17.0.upk` | **The main package**, for the first installation and for updates. Installs the official firmware 20250418 and dsomod, then reboots. Files that are already the same are not written; a power cut leaves the old or the new version, never a mix. The log goes to `USB:/dsomod_install.log`. |
+| `dso3kb_dsomod_0.18.0.upk` | **The main package**, for the first installation and for updates. Installs the official firmware 20250418 and dsomod, then reboots. Files that are already the same are not written; a power cut leaves the old or the new version, never a mix. The log goes to `USB:/dsomod_install.log`. |
 | `dso3kb_dsomod_kernel_net.upk` | Optional. The network kernel: WiFi, Ethernet, the web page and the USB camera need it. Read the [warnings](#-warnings-and-risks-read-this-first) first. |
 | `dso3kb_dsomod_kernel_stock.upk` | Writes the original kernel back. |
 | `dso3kb_dsomod_uninstall.upk` | Removes dsomod. The official firmware and the kernel stay. |
@@ -179,7 +171,7 @@ A package checks the scope's model and the free space first. When something is w
 | **Update** does nothing when you press it | The scope has not noticed the stick: there is no stick symbol at the bottom right. Switch the scope off and on with the stick plugged in. (dsomod up to 0.13.0 needs that after its menu or the logic analyzer has been open) |
 | The list stays empty | Is the stick FAT32? Is the file outside of folders, and does its name end in `.upk`? |
 | `Updated Failed! Error code is -3` | A file or folder on the stick has a space or a special character in its name |
-| `Updated Failed! Error code is -5` | The updater could not unpack the package, as a rule because there is not enough room in the scope's own memory. Nothing was changed. Switch the scope off and on: dsomod then clears what the updater left behind. 0.17.0 needs at least 18 MB free; 0.15.0 needed about 24 MB. How much is free: `df -h /` in the [Terminal](docs/TERMINAL.md) |
+| `Updated Failed! Error code is -5` | The updater could not unpack the package, as a rule because there is not enough room in the scope's own memory. Nothing was changed. Switch the scope off and on: dsomod then clears what the updater left behind. 0.18.0 needs at least 18 MB free, like 0.17.0; 0.15.0 needed about 24 MB. How much is free: `df -h /` in the [Terminal](docs/TERMINAL.md) |
 | `Updating…` stands still, for example at 11 or 35 %, for more than three minutes | The same: not enough room. Switch the scope off and on. Nothing was changed |
 | The scope restarts with the old version, and `dsomod_install.log` on the stick says `FAILED: not enough room on the flash` | The package could be unpacked, but there was not enough room to install it. Nothing was changed. It needs at least 18 MB free |
 | The scope does not see any stick until you press Update | That is a known fault of Hantek's software: [the USB fix](docs/COMMUNITY_MODS.md#dsomods-usb-fix-dso3kb_dsomod_usbfixupk-090) |
@@ -187,7 +179,7 @@ A package checks the scope's model and the free space first. When something is w
 ### First installation
 
 1. **Backup.** Install `dso3kb_dsomod_backup.upk`. The scope shows the progress and reboots when it is done. Copy the folder `dsomod_backup` to your PC and [check the copy](docs/guides/backup-and-recovery.md#check-the-copy). Do not go on until you have a good copy.
-2. **Main package.** Install `dso3kb_dsomod_0.17.0.upk`. It takes a few minutes. The log is on the stick afterwards, as `dsomod_install.log`.
+2. **Main package.** Install `dso3kb_dsomod_0.18.0.upk`. It takes a few minutes. The log is on the stick afterwards, as `dsomod_install.log`.
 3. **Try it.** Do the [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run): nine steps, about half an hour. It also shows you the way back before you need it. Turn V/div through all its steps as well: since 0.12.0 dsomod talks to the front end with shorter pauses ([what to look at](docs/HARDWARE_TEST_PLAN.md#113-the-quicker-drawing-smoothing-and-the-500-mhz-range-from-0120)).
 4. **Network kernel** (optional). Read the [warnings](#-warnings-and-risks-read-this-first) again, then install `dso3kb_dsomod_kernel_net.upk` with the stick left in. This package:
    - refuses to run without a USB stick;
@@ -222,7 +214,7 @@ Install the new main package over the old one. You do not need to uninstall anyt
 
 1. **Overclocking back to stock**, if you use it: dsomod menu → Overclock → Restore stock clocks.
 2. **Make a new backup** with the new `dso3kb_dsomod_backup.upk`. Keep the old one too: it holds the state before dsomod.
-3. **Install `dso3kb_dsomod_0.17.0.upk`.** Your settings stay: WiFi, passwords, colours, the calibration of the LCR meter, the features you turned on.
+3. **Install `dso3kb_dsomod_0.18.0.upk`.** Your settings stay: WiFi, passwords, colours, the calibration of the LCR meter, the features you turned on.
 4. **Check it.** The [dsomod menu](docs/FEATURES.md#dsomod-menu-on-the-scope) shows the new version at the top right. **Utility → System → Hook Report** should say that none is stock.
 5. **Load the web page again** with **F5**, so that your browser takes the new one.
 
@@ -230,7 +222,7 @@ Install the new main package over the old one. You do not need to uninstall anyt
 - **From 0.1.0 or 0.2.0:** if you still use `admin`/`admin`, the web page asks for a new password on the next visit, and SSH takes no password until you have set it.
 - **From 0.16.0 with a WiFi adapter:** please update. That version can lose the network when much is sent ([the reason](docs/KNOWN_ISSUES.md)).
 - **From 0.10.0, 0.12.2 or 0.12.3:** please update. In 0.10.0 USB keyboards and mice do nothing after a normal start; in the other two most of dsomod's menu items do nothing.
-- **Tested in the emulator:** 0.16.0 to 0.17.0, and the steps before it since 0.9.0 ([the list](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where)). Not tested: straight from 0.1.0.
+- **Tested in the emulator:** 0.17.0 to 0.18.0, and the steps before it since 0.9.0 ([the list](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where)). Not tested: straight from 0.1.0.
 
 ## First steps
 
@@ -314,8 +306,7 @@ The scope's USB chip does not manage the camera and the WiFi adapter at the same
 The scope shows the picture of a composite video output: the yellow socket of a home computer, a console, a camera or a recorder. It finds PAL, NTSC, SECAM or black and white by itself, and says how many lines the picture has and how high its syncs are.
 
 > [!NOTE]
-> **This is not in version 0.17.0.** Until the next release you have to [build it from this branch](#building-from-source).
-> It was tested with made-up signals only, on a PC and in the emulator. It has not seen a real signal or run on a real scope, so nobody knows yet how many pictures a second it reaches there. Moving pictures will not be smooth.
+> **New in 0.18.0.** It was tested with made-up signals only, on a PC and in the emulator. It has not seen a real signal or run on a real scope, so nobody knows yet how many pictures a second it reaches there. Moving pictures will not be smooth.
 
 ![The TV screen with Video in: colour bars, grey steps and fine stripes; the top line says NTSC, 262 lines, 59.92 Hz, 15.70 kHz](gallery/scope-composite-video.png)
 
