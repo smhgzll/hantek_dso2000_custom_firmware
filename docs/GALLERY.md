@@ -49,6 +49,14 @@ The weather is from [Open-Meteo.com](https://open-meteo.com/).
 | ![Scope Clock: a clock and a Lissajous figure drawn in green like on an old scope](../gallery/scope-saver-scope.png) | |
 | **Scope Clock**: drawn with a beam, the figure turns | |
 
+## Composite video
+
+Newer than 0.17.0, not in a release yet: [the TV screen's source Video in](VIDEO_IN.md). A made-up NTSC test picture,
+played from a recording in the [emulator](FEATURES.md#qemu-emulator); it has not run on a real scope yet.
+The fields a second in the top line are the emulator's.
+
+![The TV screen with Video in: colour bars, grey steps and fine stripes; the top line says NTSC, 262 lines, 59.92 Hz, 15.70 kHz](../gallery/scope-composite-video.png)
+
 ## LCR meter and voltmeter
 
 New in 0.13.0. The first four are screenshots of a **real DSO2D15** (theme Amber Phosphor, 10X probes, one 1 kΩ resistor), taken on 2026-12-19.

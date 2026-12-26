@@ -317,6 +317,10 @@ The scope shows the picture of a composite video output: the yellow socket of a 
 > **This is not in version 0.17.0.** Until the next release you have to [build it from this branch](#building-from-source).
 > It was tested with made-up signals only, on a PC and in the emulator. It has not seen a real signal or run on a real scope, so nobody knows yet how many pictures a second it reaches there. Moving pictures will not be smooth.
 
+![The TV screen with Video in: colour bars, grey steps and fine stripes; the top line says NTSC, 262 lines, 59.92 Hz, 15.70 kHz](gallery/scope-composite-video.png)
+
+*A made-up NTSC test picture, played from a recording in the emulator. The colours on the fine stripes are normal for composite video. The fields a second are the emulator's, not a scope's.*
+
 **Connect it:**
 
 1. Join the video output to **CH1**: an RCA cable with an RCA to BNC adapter, or a probe on the signal with its clip on the device's ground.
@@ -468,8 +472,17 @@ More: [the network in detail](docs/FEATURES.md#network-needs-the-network-kernel)
 | FM radio with an RTL-SDR stick, a USB hub, and a speaker at GEN OUT | The same in the evening, in another theme |
 | ![The Logic Analyzer screen with eight channels, UART decoded](gallery/scope-logic-analyzer.png) | ![The part of the web page that shows a record, its values and its FFT](gallery/web-analyzer.png) |
 | Logic analyzer, UART decoded (emulator) | The web page's Analyzer: the record, its values and its FFT |
-| ![Metal Dial: a dial in brushed blue metal with three hands, the date and the weather beside it](gallery/scope-saver-dial.png) | ![Weather: a large clock in front of a cloudy sky, below it the forecast for five days](gallery/scope-saver-weather.png) |
-| Screen saver Metal Dial (emulator) | Screen saver Weather (emulator) |
+
+**The five [screen savers](docs/SCREENSAVER.md)** (emulator)
+
+| | |
+|---|---|
+| ![Flip Clock: metal flaps show 13:26, below them the date, 13 degrees and the seconds](gallery/scope-saver-flip.png) | ![Metal Dial: a dial in brushed blue metal with three hands, the date and the weather beside it](gallery/scope-saver-dial.png) |
+| Flip Clock | Metal Dial |
+| ![Weather: a large clock in front of a cloudy sky, below it the forecast for five days](gallery/scope-saver-weather.png) | ![Winter: a snowy night with a snowman, a decorated tree and a house, the clock and the days until the new year](gallery/scope-saver-winter.png) |
+| Weather | Winter |
+| ![Scope Clock: a clock and a Lissajous figure drawn in green like on an old scope](gallery/scope-saver-scope.png) | |
+| Scope Clock | |
 
 **[All pictures](docs/GALLERY.md)**: photos of the real scope, and every screen.
 
