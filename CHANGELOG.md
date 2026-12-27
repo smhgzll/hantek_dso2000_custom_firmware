@@ -1,16 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.19.0 (2026-12-27, pre-release): many more adapters, phones, faster video
 
 ### Added
 
 * **Many more network adapters, and the internet of a phone over its USB cable** ([step by step](docs/guides/network-adapters.md), [all USB IDs](docs/ADAPTER_IDS.md)). Checked in the emulator without the real adapters and phones; please report what works.
-  * A new, optional package `dso3kb_dsomod_adapters.upk` with drivers for WiFi adapters with Realtek RTL8188SU/8191SU/**8192SU**/8712U, RTL8188CU/EU/FU, RTL8192CU/EU/FU, RTL8710BU (so also the TP-Link TL-WN722N v2 and v3), WiFi 5 with Realtek RTL8811AU/CU, RTL8812AU/BU/CU, RTL8814AU, RTL8821AU/CU and MediaTek MT7610U/MT7612U, **WiFi 6** with MediaTek MT7921AU, and for Ethernet adapters with Realtek RTL8155/8156/8157 (2.5 and 5 Gbit/s), AQC111, Microchip, Davicom, MosChip, Pegasus, SR9700/9800 and CH9200 chips. No new kernel is needed.
+  * A new, optional package, the driver package `dso3kb_dsomod_adapters.upk`, with drivers for WiFi adapters with Realtek RTL8188SU/8191SU/**8192SU**/8712U, RTL8188CU/EU/FU, RTL8192CU/EU/FU, RTL8710BU (so also the TP-Link TL-WN722N v2 and v3), WiFi 5 with Realtek RTL8811AU/CU, RTL8812AU/BU/CU, RTL8814AU, RTL8821AU/CU and MediaTek MT7610U/MT7612U, **WiFi 6** with MediaTek MT7921AU, and for Ethernet adapters with Realtek RTL8155/8156/8157 (2.5 and 5 Gbit/s), AQC111, Microchip, Davicom, MosChip, Pegasus, SR9700/9800 and CH9200 chips. No new kernel is needed.
   * **Android:** USB tethering, in the main package. **iPhone and iPad:** Personal Hotspot over USB, with the adapters package; the scope's screen says when to tap Trust.
   * The scope says so when an adapter needs that package.
   * **Utility → System → Adapter Report** writes what is plugged in, its driver and the kernel's messages to the USB stick, without serial numbers and addresses.
   * Adapters that first show up as a CD with a Windows driver are switched over.
-
+* The README has a [section on the driver package](README.md#the-driver-package-more-adapters-and-iphones): who needs it, every step and every message.
 
 ### Changed
 
@@ -28,6 +28,8 @@
 
 ### Tested
 
+* The packages in the emulator, through the scope's own Update menu: 0.19.0 over 0.18.0, all settings stayed; a damaged package and too little room changed nothing; the uninstall package, and installed anew. The driver package refused over 0.18.0 and changed nothing, installed over 0.19.0 with 10 MB free, and stayed when the main package was installed once more; the uninstall package removed it too. Neither package was installed on a real scope.
+* The savers' test, the logger's and the four menu tests in the emulator, and all 32 test groups on a PC. In the first run the LCR Meter was not seen to close within 30 seconds after **MENU**, while the PC was busy; it did not happen again in two more runs.
 * Composite video on a real scope (DSO2D15): a generator's test pictures, NTSC with 525 lines, SECAM with 312 and PAL M with 262 (12 fields a second, no gap). Not yet: PAL with 625 lines, a real computer, console or camera.
 * `emu/suniv/tests/menu_stress.py`, new: messages while the menus are painted. With 0.18.0 phoenix stops in 3 of 3 rounds, with this version in none of 3.
 * The drivers for more adapters: all 53 load and unload in the emulator from the installed package; `tests/net/drivers.sh` (97 checks) for the right driver, the missing package, driver CDs, the two WiFi stacks and the iPhone's messages; the WiFi 6 stack joined a WPA2 network between two made-up adapters.

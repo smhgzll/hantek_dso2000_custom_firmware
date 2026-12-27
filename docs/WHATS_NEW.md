@@ -2,6 +2,27 @@
 
 [← Back to the README](../README.md) · [Warnings](../README.md#-warnings-and-risks-read-this-first) · unofficial, AI-generated firmware
 
+## What is new in 0.19.0: many more adapters, phones, faster video
+
+**Many more WiFi and Ethernet adapters.** Until now dsomod had drivers for a few older WiFi chips and the common Ethernet ones. The new **driver package**, `dso3kb_dsomod_adapters.upk`, brings their drivers. It is a file of its own beside the main package, needs no new kernel, and is only worth installing when you have such an adapter or an iPhone.
+
+* **WiFi 4:** Realtek RTL8188, RTL8191, RTL8192SU (`0bda:8174`) and their relatives, so also the TP-Link TL-WN722N **v2 and v3**. **WiFi 5:** most Realtek and MediaTek sticks. **WiFi 6:** those with MediaTek's MT7921AU. **Ethernet** with 2.5 and 5 Gbit/s.
+* **The scope picks the driver itself,** by the adapter's USB ID, and says so on its screen when the adapter needs the driver package. Only that one driver is loaded, which left about 4 MB more memory free in the emulator.
+* **What does not work:** WiFi 7, other WiFi 6 sticks, networks that allow WPA3 only, the 6 GHz band.
+
+**The internet of a phone,** over its USB cable: USB tethering of an Android phone with the main package, Personal Hotspot of an iPhone or iPad with the driver package. The scope's screen says when to tap **Trust**. **Utility → System → Network → On** is enough, without a file on a stick.
+
+**Utility → System → Adapter Report** (last page) writes what is plugged in, its driver and what the kernel said to the USB stick, without serial numbers and addresses. If your adapter works, or does not, that file helps the next person.
+
+**None of these adapters and phones has been at a scope yet.** The drivers load in the emulator, the WiFi 6 part joined a WPA2 network there, and an Android phone's way of connecting worked up to the internet. [Every step, key and message](../README.md#the-driver-package-more-adapters-and-iphones) · [all adapters by their ID](ADAPTER_IDS.md) · [in detail](guides/network-adapters.md)
+
+**Composite video is about three times as fast.** On a real scope, with a generator's test pictures, SECAM goes from 2.4 to 7.5 fields a second, PAL M draws 12, black and white 13 to 15. Each picture is one whole field now; before, a moving picture was put together from pieces of several. [VIDEO_IN.md](VIDEO_IN.md)
+
+**Two faults repaired.**
+
+* Hantek's program could stop when a message came while a menu was being painted; the screen came back after 10 to 15 seconds. dsomod's own messages were the cause ([why](PHOENIX_HOOKS.md#two-threads-phook_uih)). In the emulator 0.18.0 stopped in 3 of 3 runs of a test made for it, this version in none of 3.
+* The fast way of reading the FPGA's memory could fall to a third of its speed at its first use after a start and stay there. Composite video then said `The stream stopped: no long pieces of the FPGA's ring`, and FM radio and the spectrum analyzer could be slower.
+
 ## What is new in 0.18.0: composite video on the scope's screen
 
 **Utility → Apps → TV → Source → Video in.** The scope shows the picture of a composite video output at CH1 or CH2: the yellow socket of a home computer, a console, a camera or a recorder. A user who repairs 8-bit computers asked for it.

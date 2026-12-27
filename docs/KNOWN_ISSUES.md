@@ -17,7 +17,7 @@ Problems reported with Hantek's own software are in [STOCK_ISSUES.md](STOCK_ISSU
   quickly one after the other (in 3 of 3 runs, after 13 to 120 seconds). The
   screen comes back by itself after 10 to 15 seconds. After several stops in a row it comes
   back in safe mode, without dsomod's menu items: switch the scope off and on. Corrected
-  after 0.18.0 ([why](PHOENIX_HOOKS.md#two-threads-phook_uih)).
+  in 0.19.0 ([why](PHOENIX_HOOKS.md#two-threads-phook_uih)).
 * **The first press on an Off/On item only selects it**, as with phoenix's own items, so
   `Network` needs two presses the first time. Items with three values or more open a list
   ([NATIVE_UI_INTEGRATION.md](NATIVE_UI_INTEGRATION.md#lists)).

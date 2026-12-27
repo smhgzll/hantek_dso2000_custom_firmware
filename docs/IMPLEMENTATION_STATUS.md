@@ -13,7 +13,7 @@ Test columns:
 * **Real scope**: confirmed on a real scope, which so far means one DSO2D15. "not yet"
   means nobody has reported it. An emulator test does not count as a hardware test.
 
-The tables below were last gone through on 2026-12-17, for 0.12.1; the next section goes up to 0.18.0.
+The tables below were last gone through on 2026-12-17, for 0.12.1; the next section goes up to 0.19.0.
 
 ## Which version ran where
 
@@ -41,11 +41,12 @@ The tables below were last gone through on 2026-12-17, for 0.12.1; the next sect
 - **0.15.0:** its parts were put on the real scope one by one over the network on 2026-12-20 and 21: the receiver with FM radio, the faster screen, a USB microscope. The package was installed over 0.14.0 in the emulator on 2026-12-21: the installed files are the tested ones, and all settings stayed. A wireless mouse was used on the real scope's spectrum analyzer: the pointer works there; its other uses have been tried in the emulator only.
 - **0.16.0:** its parts were put on the real scope one by one over the network from 2026-12-22 to 24: the better FM radio, the sound at GEN OUT, DAB with its sound, the display's switch, an RTL-SDR stick, and a hub with the WiFi adapter, the stick and a wireless keyboard's receiver. TV ran there without an antenna only. The package was installed in the emulator on 2026-12-24, over 0.15.0 and anew after an uninstall.
 - **0.17.0:** the screen savers and the correction for WiFi were tried on the real scope on 2026-12-24 and 26 and are installed there since 2026-12-26, file by file over the network, with the WiFi adapter plugged in directly. How the saver tells a signal from none was improved after that, in the emulator only. The package was installed over 0.16.0 in the emulator on 2026-12-26.
-- **0.18.0:** composite video ran on a PC and in the emulator only, with made-up signals. The package was installed over 0.17.0 in the emulator on 2026-12-26; only the program and one menu file differ from 0.17.0's.
+- **0.18.0:** composite video ran on a PC and in the emulator only when it was published, with made-up signals. The package was installed over 0.17.0 in the emulator on 2026-12-26; only the program and one menu file differ from 0.17.0's. The same evening these two files went onto the real scope over the network, and it showed a generator's test pictures.
+- **0.19.0:** the faster composite video and the corrected fast reader were tried on the real scope on 2026-12-26 and are installed there since 2026-12-27. The correction for the stop while a menu is painted, the drivers of both packages, the phones and Adapter Report have run in the emulator only, without the adapters and phones. The main package was installed over 0.18.0 and the driver package over that, in the emulator, on 2026-12-27.
 
 **Updates tried.**
 
-- **Tested in the emulator:** 0.17.0 to 0.18.0, 0.16.0 to 0.17.0, 0.15.0 to 0.16.0, 0.14.0 to 0.15.0, 0.13.0 to 0.14.0, 0.12.6 to 0.13.0, 0.12.5 to 0.12.6, 0.12.4 to 0.12.5, 0.12.3 to 0.12.4, 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
+- **Tested in the emulator:** 0.18.0 to 0.19.0, 0.17.0 to 0.18.0, 0.16.0 to 0.17.0, 0.15.0 to 0.16.0, 0.14.0 to 0.15.0, 0.13.0 to 0.14.0, 0.12.6 to 0.13.0, 0.12.5 to 0.12.6, 0.12.4 to 0.12.5, 0.12.3 to 0.12.4, 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
   0.11.0, uninstall, and 0.11.0 on the stock firmware with the network kernel. The last three ran
   on a copy of a real DSO2D15's flash, and its calibration files stayed the same to the byte. Not
   tested yet: straight from 0.1.0. On a real scope 0.11.0 was installed once, on a DSO2D15, and 0.12.0
@@ -125,6 +126,9 @@ The tables below were last gone through on 2026-12-17, for 0.12.1; the next sect
 | DAB: the blocks and stations of Band III, and the sound of DAB+ stations on the web page (0.16.0, [DAB.md](DAB.md)) | Utility → Apps → DAB; web page → DAB; `dsomod dab` | yes (made-up blocks); `make test-dab` | yes (DSO2D15, 2026-12-22 and 23): 19 stations in two blocks, those of one block play; not yet: other places and models | 60-dsomod + the network for the sound |
 | TV: an analog PAL station on the LCD (0.16.0, an experiment, [TV.md](TV.md)) | Utility → Apps → TV; web page → TV; `dsomod tv` | recordings only (no DMA there); `make test-tv` | the stream without an antenna; no picture seen yet, the processor is too slow for a smooth one | 60-dsomod |
 | Composite video in the TV screen: PAL, NTSC, SECAM, black and white (0.18.0, [VIDEO_IN.md](VIDEO_IN.md)) | Utility → Apps → TV → Source → Video in; web page → TV; `dsomod tv set source video` | recordings only (no DMA there); `make test-tv` with 28 made-up signals and a live stream in real time | yes (DSO2D15, 2026-12-26 and 27): a generator's NTSC, SECAM and PAL M test pictures, 7.5 fields a second in SECAM, 12 in PAL M; not yet: PAL with 625 lines, a real computer | 60-dsomod |
+| Drivers for many more WiFi and Ethernet adapters, chosen by the USB ID (0.19.0, [guide](guides/network-adapters.md)) | by itself; the scope says when an adapter needs the driver package | yes: all 53 modules load and unload, the WiFi 6 stack joined a WPA2 network with two made-up adapters; `make test-net` | not yet, no such adapter was tried | driver package (`dso3kb_dsomod_adapters.upk`), some in 70-network |
+| The internet of an Android phone, an iPhone or iPad over USB (0.19.0, [guide](guides/network-adapters.md#5-an-android-phone)) | Utility → System → Network → On, then on the phone | Android's way (RNDIS) up to the internet with QEMU's usb-net; iPhone: the scope's side only | not yet, no phone was tried | 70-network; iPhone: driver package |
+| Adapter Report (0.19.0) | Utility → System → page 5; `dsomod native adapters` | yes | not yet | 70-network |
 | The radio's sound at the signal generator's socket (0.16.0, [SDR.md](SDR.md#sound-at-gen-out)); D models only | Apps → SDR or RTL-SDR → page 2, Gen Sound; web page | yes | yes (DSO2D15, with a loudspeaker) | 60-dsomod |
 | The display off on every screen (0.16.0, [DISPLAY_OFF.md](DISPLAY_OFF.md)) | web page → Display; the Display key held for two seconds; Utility → System → Display Off; `dsomod display` | yes | yes (DSO2D15), the keys over the network only | 60-dsomod |
 | Screen savers: flip clock, dial, weather, winter, scope clock (0.17.0, [SCREENSAVER.md](SCREENSAVER.md)) | Utility → System → Screen Saver; web page → Info; `dsomod saver` | yes, with the real weather service; `make test-saver`, `saver.py` | all pictures, the start by itself, V0 and the menu (keys sent through the web page); the web card not yet; [WiFi beside it](SCREENSAVER.md#wifi-and-the-saver) | 60-dsomod + the network for the weather |

@@ -20,7 +20,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 *A real DSO2D15 with dsomod: the spectrum of a 20 MHz signal. The scope finds the harmonics and numbers them.*
 
 **On this page:** [What you get](#what-you-get) · [What has been tried](#what-has-been-tried) · [Warnings](#-warnings-and-risks-read-this-first) ·
-[New in 0.18.0](#what-is-new-in-0180) · [Installation](#installation) · [First steps](#first-steps) ·
+[New in 0.19.0](#what-is-new-in-0190) · [Installation](#installation) · [Driver package](#the-driver-package-more-adapters-and-iphones) · [First steps](#first-steps) ·
 [The instruments, one by one](#the-instruments-one-by-one) · [Network and web page](#network-and-web-page) · [Gallery](#gallery) ·
 [Backups](#backups) · [Problems, uninstall](#uninstall-and-recovery) · [Building](#building-from-source) · [All documents](#documentation)
 
@@ -31,7 +31,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | **Radio receiver** | FM with station names, AM, side band and Morse code from 5 kHz to 250 MHz, with a piece of wire. You hear it on the web page | [guide](docs/guides/sdr.md) |
 | **Radio with an RTL-SDR stick** | the same receiver from 24 to 1766 MHz, FM radio without holes, with such a stick at the front USB port. FM radio runs on a real scope | [document](docs/RTLSDR.md) |
 | **Digital radio (DAB+)** | the list of the stations with a piece of wire; the web page plays those that come in clean enough | [document](docs/DAB.md) |
-| **Composite video on the screen** | the picture of a home computer, console or camera: PAL, NTSC, SECAM, black and white, with its lines, frequencies and sync level for repairs. It showed a generator's test pictures on a real scope, at a few pictures a second | [below](#composite-video-video-in) |
+| **Composite video on the screen** | the picture of a home computer, console or camera: PAL, NTSC, SECAM, black and white, with its lines, frequencies and sync level for repairs. It showed a generator's test pictures on a real scope, 7 to 15 a second | [below](#composite-video-video-in) |
 | **USB microscope** | the picture of a USB camera live on the scope's screen: freeze, zoom, save | [guide](docs/guides/camera.md) |
 | **Spectrum analyzer** | shows more the closer you zoom in, numbers the harmonics, waterfall, markers; EMI pre-scan; tracking generator (D models) | [guide](docs/guides/spectrum.md) |
 | **LCR meter** (D models) | capacitors, coils and resistors with one 1 kΩ resistor, and how far off each reading can be | [guide](docs/guides/lcr-meter.md) |
@@ -40,7 +40,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | **Logic analyzer** | 8 digital channels from a cheap USB logic analyzer, with UART, I2C and SPI decoded | [document](docs/LOGIC_ANALYZER.md) |
 | **More instruments** | Bode plot, harmonics and THD, a logger to a CSV file, arbitrary waveforms, quick saving of long records | [all features](docs/FEATURES.md) |
 | **A better scope** | exact frequency and time measurements, a trigger that holds, smoothing filters, more pictures a second, themes | [what is fixed](docs/FIXES.md) |
-| **Network** | with a USB WiFi or Ethernet adapter or a phone's USB cable: the scope in your browser, SCPI, SSH, the clock from the internet | [below](#network-and-web-page), [adapters and phones](docs/guides/network-adapters.md) |
+| **Network** | with a USB WiFi or Ethernet adapter or a phone's USB cable: the scope in your browser, SCPI, SSH, the clock from the internet | [below](#network-and-web-page), [more adapters and phones](#the-driver-package-more-adapters-and-iphones) |
 | **Mouse and keyboard** | plug them into the front port; the mouse has a pointer on the scope's screen | [guide](docs/guides/mouse.md) |
 | **Screen saver** | a clock with metal flaps, a dial, the weather, a winter's night with snow, when the scope has nothing to do | [document](docs/SCREENSAVER.md) |
 | **Service** | full backup and restore, checks of the flash and the calibration, a watchdog, a safe mode | [below](#backups) |
@@ -50,7 +50,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 ## What has been tried
 
 > [!IMPORTANT]
-> **Early stage.** [Version 0.18.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.18.0) is a pre-release. One person's scope, a DSO2D15 made in 2024, is the only real one it was developed on.
+> **Early stage.** [Version 0.19.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.19.0) is a pre-release. One person's scope, a DSO2D15 made in 2024, is the only real one it was developed on.
 > Everything runs in an emulator of the scope first, and much of it has run only there. Expect bugs, and use it only if you are ready to recover your scope yourself.
 
 | Part | On a real scope (DSO2D15) | In the emulator |
@@ -60,8 +60,8 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | Radio receiver | FM radio: names, sound, without gaps. Not the other modes | all modes, with made-up stations |
 | RTL-SDR stick | FM radio, with one stick. Not the other bands | all bands and modes, with that stick |
 | USB hub with its own power supply | one 7-port hub: WiFi (AR9271) and the RTL-SDR stick together, with 0.16.0 | yes |
-| [Other WiFi and Ethernet adapters](docs/guides/network-adapters.md) (0.19.0) | **no** | the drivers load; without the adapters themselves |
-| [Internet from a phone's USB cable](docs/guides/network-adapters.md#5-an-android-phone) (0.19.0) | **no** | Android's way up to the internet; for the iPhone only the scope's side |
+| [Other WiFi and Ethernet adapters](#the-driver-package-more-adapters-and-iphones) (0.19.0) | **no** | the drivers load; without the adapters themselves |
+| [Internet from a phone's USB cable](#use-an-android-phone) (0.19.0) | **no** | Android's way up to the internet; for the iPhone only the scope's side |
 | A keyboard or mouse in the hub as well | a wireless keyboard's receiver, WiFi and the RTL-SDR stick together, with 0.16.0 | keyboard, mouse, network and a USB stick at once |
 | Screen saver | the pictures, the start by itself, V0, the menu; [WiFi beside it](docs/SCREENSAVER.md#wifi-and-the-saver) | yes |
 | Digital radio (DAB+) | the list of 19 stations; the sound of those in one of two blocks | yes, with made-up stations |
@@ -79,7 +79,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | Restore, generator calibration, USB fix, firewall kernel | no | yes |
 | Overclocking | no | the menu and its safety net |
 
-The parts of 0.17.0 run on the real scope; they were put there over the network, file by file. What 0.18.0 adds, composite video, ran there after the release, with a video generator. The packages themselves were installed in the emulator only. **Other models** use the same firmware and should work, but nobody has confirmed them.
+The parts of 0.18.0 run on the real scope; they were put there over the network, file by file, and so was the faster composite video of 0.19.0. **The other new things of 0.19.0, the drivers, the phones and the correction of the menus, have run in the emulator only,** and so have the packages themselves. **Other models** use the same firmware and should work, but nobody has confirmed them.
 Did you try something that is marked "no"? Please [tell how it went](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues), also when it works. More about it: [which version ran where](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where).
 
 **Unofficial project.** It is not made, endorsed or supported by Hantek. Hantek and the model names are trademarks of their owners.
@@ -101,16 +101,18 @@ Did you try something that is marked "no"? Please [tell how it went](https://git
   - SCPI on TCP port 5025 has no password, like most LAN instruments, until you set one (**Utility → System → SCPI Lock**).
 - **USB power:** nobody knows how much current the front USB port can give. A WiFi adapter takes 250 to 300 mA while it sends, and an RTL-SDR stick is said to take about as much all the time. If the scope restarts or a device drops out, use a hub with its own power supply.
 
-## What is new in 0.18.0
+## What is new in 0.19.0
 
-- **[Composite video on the scope's screen](#composite-video-video-in):** the picture of a home computer, a console, a camera or a recorder at CH1 or CH2, in PAL, NTSC, SECAM or black and white. It is a wish of a user who repairs 8-bit computers, so it also says how many lines the picture has and how high its syncs are.
-  **It has only seen a generator's test pictures so far (NTSC, SECAM and PAL M), no real computer.** If you have such a machine, please try it and [tell how it went](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues).
-- **The TV screen's keys moved:** **Source** is the first one now, the others follow one place further down.
+- **[Many more WiFi and Ethernet adapters](#the-driver-package-more-adapters-and-iphones),** with a second, optional package, the **driver package** `dso3kb_dsomod_adapters.upk`: Realtek RTL8192SU, RTL8188 and RTL8192 (also the TP-Link TL-WN722N v2 and v3), WiFi 5, WiFi 6 with MediaTek's MT7921AU, and Ethernet with 2.5 and 5 Gbit/s. No new kernel is needed. The scope says when an adapter needs that package.
+- **[The internet of a phone](#use-an-android-phone) over its USB cable:** Android with the main package, [iPhone and iPad](#use-an-iphone-or-ipad) with the driver package.
+- **[Composite video](#composite-video-video-in) is about three times as fast,** and each picture is one whole field.
+- **Repaired:** Hantek's program could stop when a message came while a menu was being painted; and the fast way of reading the FPGA could stay slow after a start, which slowed composite video, the radio and the spectrum analyzer. **0.18.0 has both faults: please update.**
 
-Nothing else changed since 0.17.0. More about it: [What is new in 0.18.0](docs/WHATS_NEW.md#what-is-new-in-0180-composite-video-on-the-scopes-screen).
+**The drivers and the phones were checked in the emulator, without the adapters and phones themselves.** If you have one, please [tell how it went](#tell-how-it-went). More about it: [What is new in 0.19.0](docs/WHATS_NEW.md#what-is-new-in-0190-many-more-adapters-phones-faster-video).
 
 | Older version | What it brought |
 |---|---|
+| [0.18.0](docs/WHATS_NEW.md#what-is-new-in-0180-composite-video-on-the-scopes-screen) | [composite video on the scope's screen](docs/VIDEO_IN.md): PAL, NTSC, SECAM |
 | [0.17.0](docs/WHATS_NEW.md#what-is-new-in-0170-screen-savers-wifi-that-stays) | [screen savers](docs/SCREENSAVER.md), and WiFi that stays connected: **if you use 0.16.0 with WiFi, please update** |
 | [0.16.0](docs/WHATS_NEW.md#what-is-new-in-0160-rtl-sdr-sticks-a-usb-hub-dab-better-fm-radio) | radio with an RTL-SDR stick, a USB hub at the front port, digital radio (DAB+), much better FM radio, its sound at GEN OUT, the display off |
 | [0.15.0](docs/WHATS_NEW.md#what-is-new-in-0150-sdr-a-radio-receiver) | radio receiver (SDR), USB microscope, more pictures a second |
@@ -129,15 +131,15 @@ Every single change: [CHANGELOG.md](CHANGELOG.md).
 
 ### Packages
 
-Download them from [release 0.18.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.18.0), or [build them yourself](#building-from-source).
+Download them from [release 0.19.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.19.0), or [build them yourself](#building-from-source).
 (0.1.0 on the same page is the small network firmware of the `main` branch.)
 
 | File | What it does |
 |---|---|
 | `dso3kb_dsomod_backup.upk` | Changes nothing. Writes a full backup to `USB:/dsomod_backup/<serial>_<date>_full/`: flash, files, EEPROM and check sums. Needs 256 MB free and takes a few minutes. |
-| `dso3kb_dsomod_0.18.0.upk` | **The main package**, for the first installation and for updates. Installs the official firmware 20250418 and dsomod, then reboots. Files that are already the same are not written; a power cut leaves the old or the new version, never a mix. The log goes to `USB:/dsomod_install.log`. |
+| `dso3kb_dsomod_0.19.0.upk` | **The main package**, for the first installation and for updates. Installs the official firmware 20250418 and dsomod, then reboots. Files that are already the same are not written; a power cut leaves the old or the new version, never a mix. The log goes to `USB:/dsomod_install.log`. |
 | `dso3kb_dsomod_kernel_net.upk` | Optional. The network kernel: WiFi, Ethernet, the web page and the USB camera need it. Read the [warnings](#-warnings-and-risks-read-this-first) first. |
-| `dso3kb_dsomod_adapters.upk` | Optional, from 0.19.0 on (not released yet: [build it](#building-from-source)). Drivers for many more WiFi and Ethernet adapters, and for iPhones. [Which adapter needs it](docs/guides/network-adapters.md#1-does-your-adapter-have-a-driver). Install it after the main package; it stays when you update. |
+| `dso3kb_dsomod_adapters.upk` | **The driver package**, optional, new in 0.19.0: drivers for many more WiFi and Ethernet adapters, and what an iPhone needs. Install it after the main package; it stays when you update. [Do you need it, how to install and use it](#the-driver-package-more-adapters-and-iphones). |
 | `dso3kb_dsomod_kernel_stock.upk` | Writes the original kernel back. |
 | `dso3kb_dsomod_uninstall.upk` | Removes dsomod. The official firmware and the kernel stay. |
 | `dso3kb_dsomod_restore.upk` | Puts parts of a backup back: settings, model and serial number, calibration, EEPROM, files, kernel. The first run only checks and writes a plan to the stick ([RESTORE.md](docs/RESTORE.md)). |
@@ -152,6 +154,7 @@ Download them from [release 0.18.0](https://github.com/smhgzll/hantek_dso2000_cu
 | Hantek's firmware, you do not need a network | 1. backup, 2. main package |
 | Hantek's firmware, you want WiFi, Ethernet, the web page or a camera | 1. backup, 2. main package, 3. network kernel, 4. the network settings file |
 | dsomod is already on it | 1. backup, 2. the new main package. The kernel stays as it is: [Updating](#updating-an-older-dsomod) |
+| Your WiFi or Ethernet adapter needs another driver, or you want to use an iPhone's internet | the above, then the driver package: [do you need it?](#do-you-need-it) |
 
 You can add the network kernel at any time later. Always install the main package first: then you know that dsomod works on your scope before you take the riskier step. The kernel alone gives no network, because the drivers and the network settings are in the main package.
 
@@ -174,15 +177,15 @@ A package checks the scope's model and the free space first. When something is w
 | **Update** does nothing when you press it | The scope has not noticed the stick: there is no stick symbol at the bottom right. Switch the scope off and on with the stick plugged in. (dsomod up to 0.13.0 needs that after its menu or the logic analyzer has been open) |
 | The list stays empty | Is the stick FAT32? Is the file outside of folders, and does its name end in `.upk`? |
 | `Updated Failed! Error code is -3` | A file or folder on the stick has a space or a special character in its name |
-| `Updated Failed! Error code is -5` | The updater could not unpack the package, as a rule because there is not enough room in the scope's own memory. Nothing was changed. Switch the scope off and on: dsomod then clears what the updater left behind. 0.18.0 needs at least 18 MB free, like 0.17.0; 0.15.0 needed about 24 MB. How much is free: `df -h /` in the [Terminal](docs/TERMINAL.md) |
+| `Updated Failed! Error code is -5` | The updater could not unpack the package, as a rule because there is not enough room in the scope's own memory. Nothing was changed. Switch the scope off and on: dsomod then clears what the updater left behind. 0.19.0 needs at least 18 MB free, like 0.17.0 and 0.18.0; the driver package about 10 MB. How much is free: `df -h /` in the [Terminal](docs/TERMINAL.md) |
 | `Updating…` stands still, for example at 11 or 35 %, for more than three minutes | The same: not enough room. Switch the scope off and on. Nothing was changed |
-| The scope restarts with the old version, and `dsomod_install.log` on the stick says `FAILED: not enough room on the flash` | The package could be unpacked, but there was not enough room to install it. Nothing was changed. It needs at least 18 MB free |
+| The scope restarts with the old version, and `dsomod_install.log` on the stick says `FAILED: not enough room on the flash` | The package could be unpacked, but there was not enough room to install it. Nothing was changed. The main package needs at least 18 MB free, the driver package about 10 MB |
 | The scope does not see any stick until you press Update | That is a known fault of Hantek's software: [the USB fix](docs/COMMUNITY_MODS.md#dsomods-usb-fix-dso3kb_dsomod_usbfixupk-090) |
 
 ### First installation
 
 1. **Backup.** Install `dso3kb_dsomod_backup.upk`. The scope shows the progress and reboots when it is done. Copy the folder `dsomod_backup` to your PC and [check the copy](docs/guides/backup-and-recovery.md#check-the-copy). Do not go on until you have a good copy.
-2. **Main package.** Install `dso3kb_dsomod_0.18.0.upk`. It takes a few minutes. The log is on the stick afterwards, as `dsomod_install.log`.
+2. **Main package.** Install `dso3kb_dsomod_0.19.0.upk`. It takes a few minutes. The log is on the stick afterwards, as `dsomod_install.log`.
 3. **Try it.** Do the [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run): nine steps, about half an hour. It also shows you the way back before you need it. Turn V/div through all its steps as well: since 0.12.0 dsomod talks to the front end with shorter pauses ([what to look at](docs/HARDWARE_TEST_PLAN.md#113-the-quicker-drawing-smoothing-and-the-500-mhz-range-from-0120)).
 4. **Network kernel** (optional). Read the [warnings](#-warnings-and-risks-read-this-first) again, then install `dso3kb_dsomod_kernel_net.upk` with the stick left in. This package:
    - refuses to run without a USB stick;
@@ -206,7 +209,7 @@ A package checks the scope's model and the free space first. When something is w
    - to `dsomod_wifi.txt.failed` if something is wrong, with the reason on the first line.
 
    For a root login with a key, put an `authorized_keys` file next to it: an ECDSA or RSA key; ed25519 is not supported.
-6. **Connect.** Take the stick out and plug in the WiFi adapter, or a USB Ethernet adapter. With a USB hub that has its own power supply both fit (0.16.0 or later). From 0.19.0 on an Android phone or an iPhone on its USB cable does it too: [adapters and phones, step by step](docs/guides/network-adapters.md). **Utility → System → Net Info** shows the IP address. Then:
+6. **Connect.** Take the stick out and plug in the WiFi adapter, or a USB Ethernet adapter. With a USB hub that has its own power supply both fit (0.16.0 or later). An [Android phone](#use-an-android-phone) or an [iPhone](#use-an-iphone-or-ipad) on its USB cable does it too. If the scope says that your adapter needs one more package, install [the driver package](#install-the-driver-package). **Utility → System → Net Info** shows the IP address. Then:
    - in a browser: `http://<ip>/`, user `admin`
    - SSH: `ssh admin@<ip>`
    - SCPI: TCP port 5025
@@ -217,15 +220,138 @@ Install the new main package over the old one. You do not need to uninstall anyt
 
 1. **Overclocking back to stock**, if you use it: dsomod menu → Overclock → Restore stock clocks.
 2. **Make a new backup** with the new `dso3kb_dsomod_backup.upk`. Keep the old one too: it holds the state before dsomod.
-3. **Install `dso3kb_dsomod_0.18.0.upk`.** Your settings stay: WiFi, passwords, colours, the calibration of the LCR meter, the features you turned on.
+3. **Install `dso3kb_dsomod_0.19.0.upk`.** Your settings stay: WiFi, passwords, colours, the calibration of the LCR meter, the features you turned on.
 4. **Check it.** The [dsomod menu](docs/FEATURES.md#dsomod-menu-on-the-scope) shows the new version at the top right. **Utility → System → Hook Report** should say that none is stock.
 5. **Load the web page again** with **F5**, so that your browser takes the new one.
 
 - **The network kernel needs no update.** One exception: if the picture while the scope starts is full of noise, it has the very first network kernel (`uname -v` shows `#6`); the kernel package of this release (`#7`) draws a clean one.
 - **From 0.1.0 or 0.2.0:** if you still use `admin`/`admin`, the web page asks for a new password on the next visit, and SSH takes no password until you have set it.
+- **From 0.18.0:** please update. Its menus can stop Hantek's program for 10 to 15 seconds, and its composite video is slow.
 - **From 0.16.0 with a WiFi adapter:** please update. That version can lose the network when much is sent ([the reason](docs/KNOWN_ISSUES.md)).
 - **From 0.10.0, 0.12.2 or 0.12.3:** please update. In 0.10.0 USB keyboards and mice do nothing after a normal start; in the other two most of dsomod's menu items do nothing.
-- **Tested in the emulator:** 0.17.0 to 0.18.0, and the steps before it since 0.9.0 ([the list](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where)). Not tested: straight from 0.1.0.
+- **Tested in the emulator:** 0.18.0 to 0.19.0, and the steps before it since 0.9.0 ([the list](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where)). Not tested: straight from 0.1.0.
+
+## The driver package: more adapters, and iPhones
+
+<a name="driver-package-step-by-step"></a>
+
+`dso3kb_dsomod_adapters.upk` is a second, optional package beside the main one. It brings the drivers for many more USB WiFi and Ethernet adapters, and the program that an iPhone needs before it shares its internet. It is a file of its own because most scopes do not need it, and because the scope has no room to unpack both at once.
+
+> [!NOTE]
+> **Nobody has plugged one of these adapters or phones into a scope yet.** In the emulator all drivers load, the right one is chosen by the adapter's ID, the WiFi 6 part joined a WPA2 network, and an Android phone's way of connecting worked up to the internet. The adapters and phones themselves were not there. If you try one, please [tell how it went](#tell-how-it-went), also when it works.
+
+### Do you need it?
+
+| You want to use | Driver package |
+|---|---|
+| TP-Link TL-WN722N **v1** (Atheros AR9271), WiFi sticks with Ralink RT2870, RT3070, RT5370, RT5572 or MediaTek MT7601U | no, the main package has the driver |
+| USB Ethernet with Realtek RTL8152, RTL8153 or an ASIX chip (100 Mbit/s, 1 Gbit/s) | no |
+| The internet of an **Android phone** over its USB cable | no |
+| WiFi sticks with Realtek RTL8188 or RTL8192, such as RTL8192SU (`0bda:8174`), TP-Link TL-WN722N **v2 and v3**, TL-WN725N v2 | **yes** |
+| WiFi 5 sticks with Realtek RTL8811, RTL8812, RTL8814, RTL8821, RTL8822 or MediaTek MT7610U, MT7612U, such as TP-Link Archer T2U Nano, T3U, T4U v3, Alfa AWUS036ACM | **yes** |
+| WiFi 6 sticks with MediaTek **MT7921AU**, such as Netgear A8000, Alfa AWUS036AXML, Comfast CF-952AX | **yes** |
+| USB Ethernet with 2.5 or 5 Gbit/s (Realtek RTL8155, RTL8156, RTL8157, Aquantia AQC111), or with a Microchip, Davicom, MosChip or Pegasus chip | **yes** |
+| The internet of an **iPhone or iPad** over its USB cable | **yes** |
+| Other WiFi 6 sticks, WiFi 7 sticks | they do not work, with or without it: their drivers need a much newer kernel |
+
+**Not sure which chip is in yours?** The name on the box does not tell; makers sell different chips under one name. Two ways:
+
+- **Let the scope say it.** Plug the adapter in. If it needs this package, the scope's screen says `USB adapter 0bda:8174 needs one more package: dso3kb_dsomod_adapters.upk`, with the ID of yours.
+- **Look up its USB ID**, two groups of four characters such as `0bda:8174`, in [the list of 933 IDs](docs/ADAPTER_IDS.md). The part of the list it stands in says which package it needs.
+  - Windows: Device Manager → right-click the adapter → **Properties → Details → Hardware Ids**. `USB\VID_0BDA&PID_8174` means `0bda:8174`.
+  - Linux: `lsusb`. macOS: System Information → USB, Vendor ID and Product ID.
+
+### Install the driver package
+
+**Before:** the scope must have the main package **0.19.0 or later**, and the network kernel. If one of them is missing, [install it first](#first-installation), in this order: main package, network kernel, driver package. The scope needs about 10 MB of free memory while it installs; 4.4 MB of it stay in use.
+
+1. Copy `dso3kb_dsomod_adapters.upk` from the [release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.19.0) to the USB stick, not into a folder, and do not change its name.
+2. Take the WiFi adapter out of the front port and plug the stick in. A small stick symbol appears at the bottom right.
+3. Press **Utility**, then the button beside **Update**, then the button beside **Update Firmware**.
+4. Turn **V0** until `dso3kb_dsomod_adapters.upk` is marked green, and press the knob. The scope asks `Please press F3 to update or press F5 to cancel`.
+5. Press **F3** (**Start update**) and wait. The scope shows the steps and restarts by itself. Do not switch it off before its normal screen is back.
+6. Take the stick out. Its file `dsomod_adapters_install.log` says how it went.
+
+| In `dsomod_adapters_install.log` | What to do |
+|---|---|
+| `FAILED: install dso3kb_dsomod_0.19.0.upk (or a newer one) first, then this package` | The main package is older or missing. Nothing was changed. Install the main package, then this one again |
+| `FAILED: not enough room on the flash to unpack the package`, with the free KB | Nothing was changed. Delete screenshots, waveforms and recordings that you saved on the scope, and install it again |
+| `NOTE: this kernel has no network - install the dsomod network kernel package` | The drivers are there, but the scope still runs Hantek's kernel. Install `dso3kb_dsomod_kernel_net.upk`, after reading the [warnings](#-warnings-and-risks-read-this-first) |
+| `NOTE: these drivers are for the network kernel; the firewall kernel cannot use them` | You run the firewall kernel that you built yourself. It has drivers of its own |
+
+What you see while a package is unpacked, and the updater's own errors (`Error code is -3`, `-5`): [How to install a package](#how-to-install-a-package).
+
+**You install it once.** It stays when you update the main package. When a later release has a newer one, install that over it. `dso3kb_dsomod_uninstall.upk` removes it together with dsomod.
+
+### Use a WiFi adapter
+
+1. The scope must know your WiFi. If it was in it before, with another adapter, there is nothing to do. If not, make a `dsomod_wifi.txt` with the name and the password: [step 5 of the installation](#first-installation).
+2. Plug the adapter into the front port. For a WiFi 6 stick, take any other WiFi adapter out first.
+3. Wait 10 to 20 seconds.
+4. Press **Utility → System**, then **F4** (**Net Info**). It says `WiFi`, the name of your network and the address of the web page, such as `http://192.168.1.20/`.
+
+Some adapters first show up as a CD with a Windows driver on it. The scope ejects that CD, and the adapter comes back as a network adapter a few seconds later.
+
+### Use a cable
+
+1. Plug the USB Ethernet adapter into the front port and the cable into your router.
+2. The first time only: **Utility → System**, then **F2** (**Network**) until it says **On**. The first press may only select it; then press again. The message is `Network on: for a cable or a phone (WiFi: dsomod_wifi.txt)`.
+3. Wait 10 seconds and press **F4** (**Net Info**). It says `Wired` and the address.
+4. Open the address in a browser. If you never chose a password, the page asks for one now.
+
+### Use an Android phone
+
+This needs the main package only.
+
+1. The first time only: **Utility → System**, then **F2** (**Network**) until it says **On**.
+2. Connect the phone to the front port with a cable that carries data, not only power. A phone charges from the port, and how much current the port can give is not known: a USB hub with its own power supply is better.
+3. On the phone: **Settings → Network & internet → Hotspot & tethering → USB tethering**. On Samsung phones: **Settings → Connections → Mobile Hotspot and Tethering → USB tethering**. The switch works only while the cable is in, and goes off when you pull it.
+4. Wait 10 seconds and press **F4** (**Net Info**). It says `Wired` and the address that the phone gave.
+
+### Use an iPhone or iPad
+
+This needs the driver package.
+
+1. The first time only: **Utility → System**, then **F2** (**Network**) until it says **On**.
+2. On the iPhone: **Settings → Personal Hotspot → Allow Others to Join**, on. If there is no Personal Hotspot, your mobile plan does not have it.
+3. **Unlock** the iPhone and connect it to the front port, best through a USB hub with its own power supply.
+4. The very first time the scope says `iPhone: making the keys for the pairing (once), please wait`. In the emulator that took about 25 seconds.
+5. The scope says `iPhone: unlock it and tap Trust on its screen`. Tap **Trust** on the iPhone and enter its code.
+6. The scope says `iPhone: paired`. Wait 10 seconds and press **F4** (**Net Info**): `Wired` and an address.
+
+The next time only steps 2 and 3 are needed.
+
+### If it does not work
+
+| The scope says | What to do |
+|---|---|
+| `USB adapter … needs one more package: dso3kb_dsomod_adapters.upk` | [Install the driver package](#install-the-driver-package), then plug the adapter in again |
+| `USB adapter … does not work beside the other WiFi adapter: take that one out` | A WiFi 6 stick and another WiFi adapter are plugged in. Take out the one you do not want and wait half a minute |
+| `An iPhone needs one more package: dso3kb_dsomod_adapters.upk` | [Install the driver package](#install-the-driver-package) |
+| `iPhone: unlock it, unplug it and plug it in again` | It was locked. Unlock it first, then plug it in |
+| `iPhone: not paired. Unplug it, plug it in and tap Trust` | "Don't Trust" was tapped, or nothing |
+| `iPhone: turn on Settings > Personal Hotspot > Allow Others to Join` | The iPhone trusts the scope, but its hotspot is off |
+| Net Info: `No network adapter plugged in` | The scope sees no adapter that it can use. Look its ID up in [the list](docs/ADAPTER_IDS.md). With an Android phone, USB tethering is off |
+| Net Info: `Network is off`, or `No network settings: …` | Cable and phone: **Utility → System → Network → On**. WiFi: the file `dsomod_wifi.txt` |
+| Net Info: `No TCP/IP in this kernel: install the network kernel` | Install `dso3kb_dsomod_kernel_net.upk`, after reading the [warnings](#-warnings-and-risks-read-this-first) |
+| Net Info: `Wired`, but no address | The cable has no connection, or the router gave no address |
+
+**What does not work, whatever you install**
+
+- **Networks that allow WPA3 only.** The scope's WiFi program is from 2016 and does not know WPA3. Set the router to "WPA2/WPA3", or use its guest network.
+- **The 6 GHz band** of WiFi 6E sticks. They work at 2.4 and 5 GHz.
+- **More speed.** The scope's processor and USB port are the limit, not the adapter. What a WiFi 5 or WiFi 6 stick gives you is the 5 GHz band.
+
+### Tell how it went
+
+Nobody here owns these adapters, so every report helps, good or bad.
+
+1. Plug the adapter in and wait 20 seconds. If you have no hub, take it out again: the scope remembers it until it is switched off.
+2. Plug a USB stick in. Press **Utility → System**, go to the last page (page 5) with the page button, and press **Adapter Report** (**F1**).
+3. The scope says `Adapter report saved: dsomod_adapters.txt`. If it says `Adapter report: no USB stick`, wait a moment and press again.
+4. Open an [issue](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues), write what works and what does not, and attach the file. Serial numbers, MAC addresses and the names of WiFi networks are taken out of it; look through it all the same before you send it.
+
+More about it: [adapters and phones in detail](docs/guides/network-adapters.md) · [every USB ID](docs/ADAPTER_IDS.md) · [where the drivers come from, and their licences](workspace/custom_fw/kernel/netdrv/README.md).
 
 ## First steps
 
@@ -309,7 +435,7 @@ The scope's USB chip does not manage the camera and the WiFi adapter at the same
 The scope shows the picture of a composite video output: the yellow socket of a home computer, a console, a camera or a recorder. It finds PAL, NTSC, SECAM or black and white by itself, and says how many lines the picture has and how high its syncs are.
 
 > [!NOTE]
-> **New in 0.18.0.** On a real scope it has shown the test pictures of a video generator, NTSC, SECAM and PAL M; no real computer, console or camera yet. It draws 2 to 5 fields a second in this version, so movement is not smooth. The next version is about three times as fast.
+> On a real scope it has shown the test pictures of a video generator, NTSC, SECAM and PAL M; no real computer, console or camera yet. It drew 7.5 fields a second in SECAM, 12 in PAL M and 13 to 15 in black and white, so movement is not smooth. 0.18.0 was about three times slower.
 
 ![The TV screen with Video in: colour bars, grey steps and fine stripes; the top line says NTSC, 262 lines, 59.92 Hz, 15.70 kHz](gallery/scope-composite-video.png)
 
@@ -450,8 +576,8 @@ With the [network kernel](#packages) and a USB WiFi adapter the scope is in your
 | **Scope**: the front panel with keys and knobs that work, and the live screen | **Spectrum**: the scope's spectrum analyzer with a waterfall |
 
 - **Tabs:** Scope, Analyzer (the record with cursors, FFT and a report), Spectrum, SDR, DAB, TV, Camera, Logic, Logger, Arb (D models), SCPI, Terminal, Colors, Info.
-- **WiFi adapter:** only the TP-Link **TL-WN722N v1** (Atheros AR9271) has been used on a real scope. 0.18.0 also has drivers for some Ralink, Realtek and MediaTek chips and for common USB Ethernet adapters; nobody has tried them on a real scope.
-- **Many more adapters, and phones (0.19.0, not released yet):** Realtek RTL8192SU, RTL8188 and RTL8192 (also the TL-WN722N v2 and v3), WiFi 5 sticks with Realtek or MediaTek MT7610U/MT7612U chips, WiFi 6 sticks with MediaTek's MT7921AU, 2.5 Gbit/s Ethernet, and the internet of an Android phone or an iPhone over its USB cable. They were checked in the emulator only, without the real adapters and phones. Other WiFi 6 sticks and WiFi 7 sticks do not work. **[Step by step, with every message](docs/guides/network-adapters.md)** · [is my adapter in the list?](docs/ADAPTER_IDS.md)
+- **WiFi adapter:** only the TP-Link **TL-WN722N v1** (Atheros AR9271) has been used on a real scope. The main package also has drivers for some Ralink, Realtek and MediaTek chips and for common USB Ethernet adapters.
+- **Many more adapters, and phones:** with [the driver package](#the-driver-package-more-adapters-and-iphones) also newer WiFi sticks, WiFi 5 and 6, fast Ethernet adapters and iPhones; Android phones need the main package only. All of this was checked in the emulator, without the adapters and phones. [Is my adapter in the list?](docs/ADAPTER_IDS.md)
 - **Without a router** the scope can be its own access point (`MODE=ap`).
 - **For programs:** SCPI on TCP port 5025, a [web API](docs/WEB_API.md) and a [Python module](workspace/sdk/python/README.md).
 

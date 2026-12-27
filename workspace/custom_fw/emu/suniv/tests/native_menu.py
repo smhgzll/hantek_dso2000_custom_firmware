@@ -203,7 +203,9 @@ def run(c):
             continue
         time.sleep(1)
         lg = log(c)
-        ok = lg.count('/ %s: exit 0' % text) > 0 and lg.count('/ %s:' % text) > before
+        # Adapter Report writes to the USB stick; without one it says so and ends with 1
+        rc = 1 if text == 'Adapter Report' and 'yes' not in sh(c, "grep -q ' /mnt/udisk ' /proc/mounts && echo yes") else 0
+        ok = lg.count('/ %s: exit %d' % (text, rc)) > 0 and lg.count('/ %s:' % text) > before
         check('button "%s" runs its command' % text, ok, lg.strip().splitlines()[-1])
         if text == 'Display Off':           # dark.h: the next key switches it on and does nothing else
             check('the display is off', 'off' in sh(c, 'dsomod display status').split())

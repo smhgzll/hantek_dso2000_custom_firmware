@@ -98,16 +98,18 @@ Unpacked the contents are 20 MB, about 12 MB on the scope's flash, which packs i
 With the copies that phoenix keeps meanwhile the whole installation needs about 18 MB free: in the
 emulator 0.16.0 went over 0.15.0 with 17.5 MB free, 1.6 MB of them left at the lowest point; with
 15.5 MB it refused and changed nothing. 0.17.0 went over 0.16.0 with 17.8 MB free, and only 0.1 MB was left at the
-lowest point; the same with 0.18.0 over 0.17.0. 0.19.0 over 0.18.0 needed 16.5 MB. 18 MB is the least it should have.
+lowest point; the same with 0.18.0 over 0.17.0 and with 0.19.0 over 0.18.0. 18 MB is the least it should have.
 
 ## The adapters package
+
+The README and the release call it the driver package.
 
 `make adapters` builds `dso3kb_dsomod_adapters.upk` (2.2 MB): 53 kernel modules, their firmware, the iPhone program and
 their licences ([what they are for](guides/network-adapters.md)). It is a package of its own because the main package has no
 room for them (above).
 
 * It checks that dsomod 0.19.0 or later is installed (`adapters_merge` in `/usr/sbin/dsomod-net`); otherwise it changes nothing.
-* It needed 9.5 MB of free flash while it was installed in the emulator, and takes 4.4 MB afterwards. With 6 MB free it refused
+* It needed 9 to 9.5 MB of free flash while it was installed in the emulator, and takes 4.4 MB afterwards. With 6 MB free it refused
   and changed nothing.
 * It writes with `dsomod-switch`, like the main package: all files or none, also after a power cut.
 * It is not a mod in `/etc/dsomod/installed`, so an update of the main package leaves it alone. Its remover is

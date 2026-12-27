@@ -194,8 +194,9 @@ def meter_opens(c, apps_pos, nutil, apps, text, mode):
     t0 = time.time()
     while time.time() - t0 < 30 and ('OPEN=1' in status() or 'yes' in sh(c, 'test -e /tmp/dsomod-lent && echo yes')):
         time.sleep(1)
-    check('MENU closes %s, the settings are back' % text, 'OPEN=0' in status()
-          and 'yes' not in sh(c, 'test -e /tmp/dsomod-lent && echo yes'))
+    st, lent = status(), 'yes' in sh(c, 'test -e /tmp/dsomod-lent && echo yes')
+    check('MENU closes %s, the settings are back' % text, 'OPEN=0' in st and not lent,
+          '%.0f s%s%s' % (time.time() - t0, ', settings still lent' if lent else '', '' if 'OPEN=0' in st else ', ' + ' '.join(st.split())[:60]))
     time.sleep(4)
 
 

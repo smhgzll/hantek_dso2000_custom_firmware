@@ -76,7 +76,7 @@ The chips in short:
 1. The scope needs dsomod **0.19.0 or later** and the **network kernel**. New to dsomod? Follow
    [the installation](../../README.md#installation) first. Updating? Install the new main package over the old one; the
    kernel stays as it is.
-2. If the table above says **adapters** for yours: copy `dso3kb_dsomod_adapters.upk` to the USB stick and install it like
+2. If the table above says **adapters** for yours: copy `dso3kb_dsomod_adapters.upk`, the **driver package**, from the [release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.19.0) to the USB stick and install it like
    every other package ([how](../../README.md#how-to-install-a-package)). Install it **after** the main package.
 3. The scope restarts by itself. The stick then has `dsomod_adapters_install.log`.
 
