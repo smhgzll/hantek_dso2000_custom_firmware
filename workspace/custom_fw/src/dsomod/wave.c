@@ -473,7 +473,10 @@ int cmd_wave(int argc, char **argv)
         if (!strcmp(argv[i], "--usb")) usb = 1;
         else if (!strcmp(argv[i], "--quiet")) quiet = 1;
         else if (!strcmp(argv[i], "--wav")) wav = 1;
-        else out = argv[i];
+        else if (argv[i][0] == '-' && argv[i][1]) {      /* "--help" is not a file to write 4 MB into */
+            fprintf(stderr, "usage: dsomod wave [--wav] [--quiet] FILE | --usb | -   (- = standard output)\n");
+            return 2;
+        } else out = argv[i];
     }
     if (usb) return to_usb(quiet, wav);
     FILE *f = strcmp(out, "-") ? fopen(out, "wb") : stdout;
