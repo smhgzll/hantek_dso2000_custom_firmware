@@ -294,6 +294,7 @@ int  cmd_fetch(int argc, char **argv);     /* fetch.c: the mark and what this sc
 
 /* ------------------------------------------------------------------ ntp.c */
 int  cmd_ntp(int argc, char **argv);
+int  cmd_usb_eject(int argc, char **argv);
 
 /* ------------------------------------------------------------------ clock.c (clock.h) */
 int  cmd_clock(int argc, char **argv);   /* time, time zone, RTC module */

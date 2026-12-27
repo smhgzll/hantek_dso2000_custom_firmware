@@ -40,7 +40,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | **Logic analyzer** | 8 digital channels from a cheap USB logic analyzer, with UART, I2C and SPI decoded | [document](docs/LOGIC_ANALYZER.md) |
 | **More instruments** | Bode plot, harmonics and THD, a logger to a CSV file, arbitrary waveforms, quick saving of long records | [all features](docs/FEATURES.md) |
 | **A better scope** | exact frequency and time measurements, a trigger that holds, smoothing filters, more pictures a second, themes | [what is fixed](docs/FIXES.md) |
-| **Network** | with a USB WiFi adapter: the scope in your browser, SCPI, SSH, the clock from the internet | [below](#network-and-web-page) |
+| **Network** | with a USB WiFi or Ethernet adapter or a phone's USB cable: the scope in your browser, SCPI, SSH, the clock from the internet | [below](#network-and-web-page), [adapters and phones](docs/guides/network-adapters.md) |
 | **Mouse and keyboard** | plug them into the front port; the mouse has a pointer on the scope's screen | [guide](docs/guides/mouse.md) |
 | **Screen saver** | a clock with metal flaps, a dial, the weather, a winter's night with snow, when the scope has nothing to do | [document](docs/SCREENSAVER.md) |
 | **Service** | full backup and restore, checks of the flash and the calibration, a watchdog, a safe mode | [below](#backups) |
@@ -60,6 +60,8 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | Radio receiver | FM radio: names, sound, without gaps. Not the other modes | all modes, with made-up stations |
 | RTL-SDR stick | FM radio, with one stick. Not the other bands | all bands and modes, with that stick |
 | USB hub with its own power supply | one 7-port hub: WiFi (AR9271) and the RTL-SDR stick together, with 0.16.0 | yes |
+| [Other WiFi and Ethernet adapters](docs/guides/network-adapters.md) (0.19.0) | **no** | the drivers load; without the adapters themselves |
+| [Internet from a phone's USB cable](docs/guides/network-adapters.md#5-an-android-phone) (0.19.0) | **no** | Android's way up to the internet; for the iPhone only the scope's side |
 | A keyboard or mouse in the hub as well | a wireless keyboard's receiver, WiFi and the RTL-SDR stick together, with 0.16.0 | keyboard, mouse, network and a USB stick at once |
 | Screen saver | the pictures, the start by itself, V0, the menu; [WiFi beside it](docs/SCREENSAVER.md#wifi-and-the-saver) | yes |
 | Digital radio (DAB+) | the list of 19 stations; the sound of those in one of two blocks | yes, with made-up stations |
@@ -135,6 +137,7 @@ Download them from [release 0.18.0](https://github.com/smhgzll/hantek_dso2000_cu
 | `dso3kb_dsomod_backup.upk` | Changes nothing. Writes a full backup to `USB:/dsomod_backup/<serial>_<date>_full/`: flash, files, EEPROM and check sums. Needs 256 MB free and takes a few minutes. |
 | `dso3kb_dsomod_0.18.0.upk` | **The main package**, for the first installation and for updates. Installs the official firmware 20250418 and dsomod, then reboots. Files that are already the same are not written; a power cut leaves the old or the new version, never a mix. The log goes to `USB:/dsomod_install.log`. |
 | `dso3kb_dsomod_kernel_net.upk` | Optional. The network kernel: WiFi, Ethernet, the web page and the USB camera need it. Read the [warnings](#-warnings-and-risks-read-this-first) first. |
+| `dso3kb_dsomod_adapters.upk` | Optional, from 0.19.0 on (not released yet: [build it](#building-from-source)). Drivers for many more WiFi and Ethernet adapters, and for iPhones. [Which adapter needs it](docs/guides/network-adapters.md#1-does-your-adapter-have-a-driver). Install it after the main package; it stays when you update. |
 | `dso3kb_dsomod_kernel_stock.upk` | Writes the original kernel back. |
 | `dso3kb_dsomod_uninstall.upk` | Removes dsomod. The official firmware and the kernel stay. |
 | `dso3kb_dsomod_restore.upk` | Puts parts of a backup back: settings, model and serial number, calibration, EEPROM, files, kernel. The first run only checks and writes a plan to the stick ([RESTORE.md](docs/RESTORE.md)). |
@@ -203,7 +206,7 @@ A package checks the scope's model and the free space first. When something is w
    - to `dsomod_wifi.txt.failed` if something is wrong, with the reason on the first line.
 
    For a root login with a key, put an `authorized_keys` file next to it: an ECDSA or RSA key; ed25519 is not supported.
-6. **Connect.** Take the stick out and plug in the WiFi adapter, or a USB Ethernet adapter. With a USB hub that has its own power supply both fit (0.16.0 or later). **Utility → System → Net Info** shows the IP address. Then:
+6. **Connect.** Take the stick out and plug in the WiFi adapter, or a USB Ethernet adapter. With a USB hub that has its own power supply both fit (0.16.0 or later). From 0.19.0 on an Android phone or an iPhone on its USB cable does it too: [adapters and phones, step by step](docs/guides/network-adapters.md). **Utility → System → Net Info** shows the IP address. Then:
    - in a browser: `http://<ip>/`, user `admin`
    - SSH: `ssh admin@<ip>`
    - SCPI: TCP port 5025
@@ -447,7 +450,8 @@ With the [network kernel](#packages) and a USB WiFi adapter the scope is in your
 | **Scope**: the front panel with keys and knobs that work, and the live screen | **Spectrum**: the scope's spectrum analyzer with a waterfall |
 
 - **Tabs:** Scope, Analyzer (the record with cursors, FFT and a report), Spectrum, SDR, DAB, TV, Camera, Logic, Logger, Arb (D models), SCPI, Terminal, Colors, Info.
-- **WiFi adapter:** only the TP-Link **TL-WN722N v1** (Atheros AR9271) has been tried. Versions v2 and v3 have another chip and do not work. Drivers for some Ralink, Realtek and MediaTek chips and for USB Ethernet adapters are included, but nobody has tried them on a real scope.
+- **WiFi adapter:** only the TP-Link **TL-WN722N v1** (Atheros AR9271) has been used on a real scope. 0.18.0 also has drivers for some Ralink, Realtek and MediaTek chips and for common USB Ethernet adapters; nobody has tried them on a real scope.
+- **Many more adapters, and phones (0.19.0, not released yet):** Realtek RTL8192SU, RTL8188 and RTL8192 (also the TL-WN722N v2 and v3), WiFi 5 sticks with Realtek or MediaTek MT7610U/MT7612U chips, WiFi 6 sticks with MediaTek's MT7921AU, 2.5 Gbit/s Ethernet, and the internet of an Android phone or an iPhone over its USB cable. They were checked in the emulator only, without the real adapters and phones. Other WiFi 6 sticks and WiFi 7 sticks do not work. **[Step by step, with every message](docs/guides/network-adapters.md)** · [is my adapter in the list?](docs/ADAPTER_IDS.md)
 - **Without a router** the scope can be its own access point (`MODE=ap`).
 - **For programs:** SCPI on TCP port 5025, a [web API](docs/WEB_API.md) and a [Python module](workspace/sdk/python/README.md).
 
@@ -567,6 +571,12 @@ ls -l out/
   Code from FAAD2 is copyright (c) Nero AG, www.nero.com
 - **rtl-sdr** (osmocom; Mauro Carvalho Chehab, Steve Markgraf and others; GPL-2.0-or-later): the tuner driver for RTL-SDR sticks, unmodified in
   `workspace/custom_fw/src/rtlsdr/`, and the model for the rest of the stick's driver ([docs/RTLSDR.md](docs/RTLSDR.md#licence)).
+- **Drivers for more network adapters:** r92su (Christian Lamparter and others), rtl8xxxu (Jes Sorensen and others),
+  rtw88 (Realtek, Bitterblue Smith, Hans Ulli Kroll, Fiona Klute and others; the version for older kernels kept by Larry Finger), r8152 (Realtek), mt76 (Lorenzo Bianconi, Felix Fietkau and others), the backports project of the Linux kernel (the newer WiFi stack for WiFi 6 sticks),
+  ipheth (Diego Giagio and others); origins, versions and licences in
+  [kernel/netdrv/README.md](workspace/custom_fw/kernel/netdrv/README.md). Firmware files from linux-firmware.
+- **libimobiledevice.org** (usbmuxd, libimobiledevice, libusbmuxd, libplist, libimobiledevice-glue), **libusb** and **Mbed TLS**:
+  the pairing with an iPhone ([src/iphone/README.md](workspace/custom_fw/src/iphone/README.md)).
 - **BearSSL** (Thomas Pornin, MIT): TLS for the optional HTTPS, unmodified in
   `workspace/custom_fw/src/bearssl/`.
 - **Inter** and **JetBrains Mono** fonts (SIL OFL 1.1) for the graphics engine and the screen savers

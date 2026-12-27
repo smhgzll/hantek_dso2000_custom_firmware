@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Assemble a UPK package directory and build the .upk
-#   mkpkg.sh install|uninstall|backup|restore|gencal|usbfix|kernel|kernel-fw|kernel-stock
+#   mkpkg.sh install|adapters|uninstall|backup|restore|gencal|usbfix|kernel|kernel-fw|kernel-stock
 # Reads config.mk values from the environment (exported by the Makefile).
 set -euo pipefail
-KIND="${1:?install|uninstall|backup|restore|gencal|usbfix|kernel|kernel-fw|kernel-stock}"
+KIND="${1:?install|adapters|uninstall|backup|restore|gencal|usbfix|kernel|kernel-fw|kernel-stock}"
 
 FW="$(cd "$(dirname "$0")/.." && pwd)"          # custom_fw/
 WS="$(cd "$FW/.." && pwd)"                       # workspace/
@@ -94,6 +94,28 @@ install)
   mv "$B/payload.tar.xz" "$P/payload.tar.xz"
   sed -i "s|@PAYLOAD_MD5@|$(md5sum < "$P/payload.tar.xz" | cut -c1-32)|" "$P/do_update.sh"
   NAME="dso3kb_${FW_NAME}_${FW_VERSION}"
+  ;;
+adapters)
+  # drivers for more network adapters, firmware, the iPhone program: files next
+  # to the main package's, which must be installed (its dsomod is used here)
+  G="$B/generated/adapters"
+  [ -f "$G/usr/share/dsomod-net/adapters/modules.dep" ] || { echo "adapters not staged: run 'make net-modules'" >&2; exit 1; }
+  subst "$FW/templates/do_update_adapters.sh"
+  rm "$P/tools/dsomod"
+  cp "$FW/mods/60-dsomod/rootfs/usr/sbin/dsomod-switch" "$P/tools/"
+  cp "$FW/templates/adapters_uninstall.sh" "$P/tools/adapters.uninstall"
+  sh -n "$P/tools/adapters.uninstall"
+  mkdir -p "$P/rootfs"; cp -a "$G/." "$P/rootfs/"
+  echo "$FW_VERSION ($BUILD_DATE)" > "$P/rootfs/usr/share/dsomod-net/adapters/version"
+  : > "$P/payload.end"
+  (cd "$P" && find rootfs tools payload.end ! -type d | LC_ALL=C sort | grep -v payload.end > ../list
+   echo payload.end >> ../list
+   tar --owner=0 --group=0 --numeric-owner --no-recursion -T ../list -cf - | xz --check=crc32 --lzma2=preset=9e,dict=8MiB > "$B/payload.tar.xz")
+  echo "[ok] contents: $(du -sk "$P" | cut -f1) KB, packed $(($(stat -c %s "$B/payload.tar.xz") / 1024)) KB"
+  rm -rf "$P/rootfs" "$P/tools" "$P/payload.end" "$STAGE/list"
+  mv "$B/payload.tar.xz" "$P/payload.tar.xz"
+  sed -i "s|@PAYLOAD_MD5@|$(md5sum < "$P/payload.tar.xz" | cut -c1-32)|" "$P/do_update.sh"
+  NAME="dso3kb_${FW_NAME}_adapters"
   ;;
 uninstall)
   subst "$FW/templates/do_update_uninstall.sh"

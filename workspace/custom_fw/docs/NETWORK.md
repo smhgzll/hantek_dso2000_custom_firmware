@@ -303,7 +303,64 @@ closed and emptied). Phoenix computes only the items that are enabled in a bit m
 enables the bits of the items the page shows, the same way phoenix does it (under the event lock), and does not
 touch the measurement slots on the screen. Enabled bits stay on until phoenix restarts (a little more computation).
 
+## Drivers by the adapter's ID, and phones (0.19.0)
+
+How to use it: [the guide](../../../docs/guides/network-adapters.md). Here is how it works.
+
+**No new kernel.** All drivers are modules for the network kernel that is on the scopes already; it is not built again.
+`kernel/build_netdrv.sh` builds newer drivers against it, and drivers of its own source that its configuration leaves out
+([origins and patches](../kernel/netdrv/README.md)).
+
+**Two packages.** With everything in one package the installation would have needed about 26 MB of free flash, more than
+scopes have ([why four times the size](../../../docs/mods-and-packages.md)). The main package keeps the drivers it had and
+gets the ones for Android phones; the rest is `dso3kb_dsomod_adapters.upk`.
+
+* The adapters package puts its modules next to the others and its lists into `/usr/share/dsomod-net/adapters/`.
+  `dsomod-net` merges them into `modules.dep` and `modules.alias` when it starts (`adapters_merge`), so an update of the
+  main package, which writes its own lists, does not switch them off.
+* Two drivers are in both packages: `r8152` and `rtl8xxxu`. The newer ones of the adapters package win; the old ones'
+  lines are taken out of the merged lists.
+* The main package carries the list of IDs of the other package. That is how it can say
+  `USB adapter 0bda:8174 needs one more package: dso3kb_dsomod_adapters.upk`.
+
+**Only the driver that is needed.** Until 0.18.0 `dsomod-net` loaded a fixed list. Now it looks for interfaces without a
+driver under `/sys/bus/usb/devices`, looks their `modalias` up in `modules.alias` as udev would, and loads what it finds
+(`usb_drivers`, `driver_for`). A driver that names the very device goes before one that only knows its kind, and only
+network drivers are loaded. In the emulator free RAM after the start went from 21.1 to 25.4 MB. `DRIVERS=` in
+`dsomod_wifi.txt` brings the fixed list back.
+
+**Two WiFi stacks.** The driver for WiFi 6 sticks (`mt7921u`) comes from the kernel project's backports and brings its own
+`cfg80211` and `mac80211` along ([why](../kernel/netdrv/README.md#wifi-6-wifi6)). Only one pair can be loaded. Before
+`dsomod-net` loads a WiFi driver it looks which pair that needs; if the other one is loaded and no adapter uses it, it is
+unloaded first (`wifi_stack`). If one does use it, the scope says that the two do not work together.
+
+**Adapters that start as a CD.** `dsomod usb-eject` ejects the CD (`src/dsomod/usbcd.c`), only for the USB makers of
+network adapters. A real CD drive is left alone.
+
+**Android** shows itself as RNDIS (`rndis_host`), newer phones as CDC NCM (`cdc_ncm`). The kernel's own `cdc_ether` module
+refused RNDIS (`bad CDC descriptors`), because its RNDIS half had been left out of the build; the package brings one with it.
+
+**iPhone:** `dsomod-usbmuxd` asks for the trust and switches the phone's USB configuration, `ipheth` is the network driver
+([the program](../src/iphone/README.md)). It runs only while an Apple device is plugged in. `dsomod-net` reads its messages
+and shows them on the scope's screen.
+
+**What was tried** (emulator, the network kernel, no real adapter or phone):
+
+| | |
+|---|---|
+| All the new modules load and unload in the scope's kernel | yes |
+| The right driver for a made-up device (`tests/net/drivers.sh`, about 95 checks; a stand-in for sysfs and modprobe) | yes |
+| RNDIS, as an Android phone does it (QEMU's usb-net in its second configuration) | driver loaded by itself, address by DHCP, ping, the clock from the internet |
+| iPhone | the program starts, makes its keys in about 25 s and says so on the screen; stops when the device goes. Nothing ever answered as an iPhone |
+| Eject the CD | never seen a CD |
+| The WiFi 6 stack | two made-up adapters (`w6_hwsim.ko`), one as access point with the scope's `hostapd`, one with its `wpa_supplicant`: joined with WPA2, pulled out while connected, plugged in and joined again. The first try crashed the kernel when an adapter went away: [corrected](../kernel/netdrv/README.md#wifi-6-wifi6) |
+| The change between the two WiFi stacks (the installed `dsomod-net`, the real modules, made-up sticks) | yes, in both directions; with both kinds plugged in it says so |
+| Any of the new WiFi or Ethernet chips | not tried |
+
 ## More WiFi dongles (phase 3, 0.5.0)
+
+*Since 0.19.0 the driver is chosen by the adapter's ID ([above](#drivers-by-the-adapters-id-and-phones-0190)), and the
+adapters package has a newer `rtl8xxxu` with the untested IDs and the RTL8188EUS. This chapter is about the main package's.*
 
 The network kernel always had `rtl8xxxu` and `mt7601u` built as modules (`kernel/net.config`).
 Since 0.5.0 the 70-network package ships them with their firmware, and `dsomod-net` loads

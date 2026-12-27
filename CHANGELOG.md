@@ -2,8 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+* **Many more network adapters, and the internet of a phone over its USB cable** ([step by step](docs/guides/network-adapters.md), [all USB IDs](docs/ADAPTER_IDS.md)). Checked in the emulator without the real adapters and phones; please report what works.
+  * A new, optional package `dso3kb_dsomod_adapters.upk` with drivers for WiFi adapters with Realtek RTL8188SU/8191SU/**8192SU**/8712U, RTL8188CU/EU/FU, RTL8192CU/EU/FU, RTL8710BU (so also the TP-Link TL-WN722N v2 and v3), WiFi 5 with Realtek RTL8811AU/CU, RTL8812AU/BU/CU, RTL8814AU, RTL8821AU/CU and MediaTek MT7610U/MT7612U, **WiFi 6** with MediaTek MT7921AU, and for Ethernet adapters with Realtek RTL8155/8156/8157 (2.5 and 5 Gbit/s), AQC111, Microchip, Davicom, MosChip, Pegasus, SR9700/9800 and CH9200 chips. No new kernel is needed.
+  * **Android:** USB tethering, in the main package. **iPhone and iPad:** Personal Hotspot over USB, with the adapters package; the scope's screen says when to tap Trust.
+  * The scope says so when an adapter needs that package.
+  * **Utility → System → Adapter Report** writes what is plugged in, its driver and the kernel's messages to the USB stick, without serial numbers and addresses.
+  * Adapters that first show up as a CD with a Windows driver are switched over.
+
+
 ### Changed
 
+* Only the driver that the plugged-in adapter needs is loaded, instead of all of them: about 4 MB more free RAM in the emulator. `DRIVERS=` in `dsomod_wifi.txt` still names a fixed list.
+* **Utility → System → Network → On** works without a settings file: enough for a cable or a phone.
 * **Composite video is about three times as fast** ([docs/VIDEO_IN.md](docs/VIDEO_IN.md)). On a real scope SECAM goes from 2.4 to 7.5 fields a second; black and white draws 13 to 15. The decoder's loops are written for the scope's processor, and what goes by while a field is decoded is no longer read from the FPGA (22 % of the processor before, 7 % now).
 * Each picture is one whole field now. Before, the screen went on in the middle of a later field when it had fallen behind, so a moving picture was put together from pieces, and a strip could stand in the wrong place.
 
@@ -11,12 +23,14 @@
 
 * The fast reader of the FPGA's memory could fall to a third of its speed at its first use after a start and stay there until the scope was switched off. Composite video then said `no long pieces of the FPGA's ring`; FM radio and the spectrum analyzer could be slower. It compared itself with the slow way while the FPGA was writing, and took what had changed meanwhile for an error of its own.
 * PAL with 525 lines (PAL 60, PAL M): the colours were 7 % too strong.
+* `dsomod wave --help` wrote the 4 MB record into a file called `--help`. An option it does not know now shows how to call it.
 * **phoenix could stop when a message came while a menu was being painted**, seen in the emulator with the Stock theme when items of **Utility → System** were pressed quickly one after the other: the screen comes back by itself after 10 to 15 seconds, and after several stops in a row in safe mode, without dsomod's menu items. The fault was dsomod's own: its messages, the network sign, the clock and the record bar were drawn from the thread that draws the waves, while the menus belong to another one. 0.18.0 has it too.
 
 ### Tested
 
 * Composite video on a real scope (DSO2D15): a generator's test pictures, NTSC with 525 lines, SECAM with 312 and PAL M with 262 (12 fields a second, no gap). Not yet: PAL with 625 lines, a real computer, console or camera.
 * `emu/suniv/tests/menu_stress.py`, new: messages while the menus are painted. With 0.18.0 phoenix stops in 3 of 3 rounds, with this version in none of 3.
+* The drivers for more adapters: all 53 load and unload in the emulator from the installed package; `tests/net/drivers.sh` (97 checks) for the right driver, the missing package, driver CDs, the two WiFi stacks and the iPhone's messages; the WiFi 6 stack joined a WPA2 network between two made-up adapters.
 * `make test-pbulk` (the reader's comparison), `make test-tv-arm` (the decoder's ARM loops against the same in C), and in `make test-tv` where fields begin and end, and holes in the stream.
 
 ## 0.18.0 (2026-12-26, pre-release): composite video on the scope's screen

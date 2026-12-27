@@ -1,0 +1,18 @@
+dsomod-usbmuxd: the parts it is made of and their licences
+==========================================================
+Source, with the changes made to it:
+  https://github.com/smhgzll/hantek_dso2000_custom_firmware
+  workspace/custom_fw/src/iphone
+
+  usbmuxd                 GPL-2.0 or GPL-3.0 (the program as a whole)
+  libimobiledevice        LGPL-2.1-or-later
+  libimobiledevice-glue   LGPL-2.1-or-later
+  libusbmuxd              LGPL-2.1-or-later
+  libplist                LGPL-2.1-or-later
+  libusb                  LGPL-2.1-or-later
+  Mbed TLS 2.28           Apache-2.0 or GPL-2.0-or-later (used under the GPL)
+  libcnary (in libplist)  LGPL-2.1-or-later
+
+The GNU General Public License, version 2, and the GNU Lesser General Public
+License, version 2.1: https://www.gnu.org/licenses/ and in the archives of
+workspace/custom_fw/src/iphone/src. There is NO WARRANTY.

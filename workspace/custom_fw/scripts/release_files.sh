@@ -15,7 +15,7 @@ UPKS=(dso3kb_*.upk)
 for f in "${UPKS[@]}"; do      # an old version's package would be listed as this one's
   case "$f" in
     dso3kb_${FW_NAME}_${FW_VERSION}.upk|dso3kb_${FW_NAME}_backup.upk|dso3kb_${FW_NAME}_restore.upk|dso3kb_${FW_NAME}_gencal.upk|\
-    dso3kb_${FW_NAME}_usbfix.upk|dso3kb_${FW_NAME}_uninstall.upk|\
+    dso3kb_${FW_NAME}_usbfix.upk|dso3kb_${FW_NAME}_adapters.upk|dso3kb_${FW_NAME}_uninstall.upk|\
     dso3kb_${FW_NAME}_kernel_net.upk|dso3kb_${FW_NAME}_kernel_fw.upk|dso3kb_${FW_NAME}_kernel_stock.upk) ;;
     *) echo "out/$f is not a $FW_VERSION package: move it away first" >&2; exit 1 ;;
   esac
@@ -33,6 +33,7 @@ kind_of() {
     *_gencal.upk) echo "signal generator calibration; writes only what dsomod_gencal.txt on the stick asks for" ;;
     *_restore.upk) echo "restore from a backup; writes only what dsomod_restore.txt on the stick lists" ;;
     *_usbfix.upk) echo "USB fix; changes only what dsomod_usbfix.txt on the stick asks for" ;;
+    *_adapters.upk) echo "drivers for more WiFi and Ethernet adapters and the iPhone; needs the install package first" ;;
     *_uninstall.upk) echo uninstall ;;
     *_kernel_net.upk) echo "kernel (network); writes the kernel partition" ;;
     *_kernel_fw.upk) echo "kernel (network with the packet filter) and its modules; writes the kernel partition" ;;

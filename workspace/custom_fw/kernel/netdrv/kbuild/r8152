@@ -1,0 +1,2 @@
+ccflags-y += -include $(src)/../compat.h
+obj-m := r8152.o

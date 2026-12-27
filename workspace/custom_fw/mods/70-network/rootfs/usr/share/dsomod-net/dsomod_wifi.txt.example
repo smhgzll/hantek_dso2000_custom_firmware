@@ -82,11 +82,9 @@ WEB=1
 #MODE=ap
 #AP_CHANNEL=6
 #AP_IP=192.168.4.1
-# Kernel drivers loaded at start, separated by commas or spaces. Without this
-# line the scope loads: ath9k_htc rt2800usb rtl8xxxu mt7601u asix ax88179_178a
-# r8152 cdc_ether (rtl8xxxu and mt7601u are not tested with real dongles yet)
-# A list here replaces that one; DRIVERS=none loads none. The firewall kernel
-# (dso3kb_dsomod_kernel_fw.upk) also has r8188eu, for RTL8188EU(S) dongles
-# (TL-WN722N v2/v3, TL-WN725N v2/v3): it is loaded only when named here, e.g.
-# DRIVERS=r8188eu,ath9k_htc,rt2800usb,rtl8xxxu,mt7601u,asix,ax88179_178a,r8152,cdc_ether
+# Kernel drivers. Without this line the scope loads the driver of the adapter
+# that is plugged in, by itself; that is what you want. A list here (commas or
+# spaces) is loaded at the start instead, and nothing else; DRIVERS=none loads
+# none. The firewall kernel (dso3kb_dsomod_kernel_fw.upk) also has r8188eu, a
+# second driver for RTL8188EU(S) adapters: only a list loads it.
 #DRIVERS=ath9k_htc,rt2800usb

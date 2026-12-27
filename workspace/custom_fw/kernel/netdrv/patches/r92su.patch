@@ -1,0 +1,21 @@
+--- a/r92su/rx.c
++++ b/r92su/rx.c
+@@ -580,7 +580,7 @@
+ 		
+ 		int data_offset = 0; //TODO: actually calculate
+ 		if (ieee80211_data_to_8023_exthdr(skb, &ethhdr,
+-		    wdev_address(&r92su->wdev), r92su->wdev.iftype, data_offset, false))
++		    wdev_address(&r92su->wdev), r92su->wdev.iftype, data_offset))
+ 			return RX_DROP;
+ 			
+ 
+--- a/r92su/wep.c
++++ b/r92su/wep.c
+@@ -25,7 +25,6 @@
+ 
+ #include "wep.h"
+ 
+-MODULE_IMPORT_NS(CRYPTO_INTERNAL);
+ 
+ struct crypto_cipher *ieee80211_wep_init(void)
+ {

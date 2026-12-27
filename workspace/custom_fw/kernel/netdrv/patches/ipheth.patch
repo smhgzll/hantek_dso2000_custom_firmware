@@ -1,0 +1,116 @@
+--- a/ipheth/ipheth.c
++++ b/ipheth/ipheth.c
+@@ -114,12 +114,19 @@
+ 	u8 bulk_out;
+ 	struct delayed_work carrier_work;
+ 	bool confirmed_pairing;
++	bool polling;		/* between open and close (Linux 5.2 has no disable_delayed_work) */
+ 	int (*rcvbulk_callback)(struct urb *urb);
+ 	size_t rx_buf_len;
+ };
+ 
+ static int ipheth_rx_submit(struct ipheth_device *dev, gfp_t mem_flags);
+ 
++static void ipheth_poll(struct ipheth_device *dev, unsigned long delay)
++{
++	if (READ_ONCE(dev->polling))
++		schedule_delayed_work(&dev->carrier_work, delay);
++}
++
+ static int ipheth_alloc_urbs(struct ipheth_device *iphone)
+ {
+ 	struct urb *tx_urb = NULL;
+@@ -233,7 +240,7 @@
+ 	struct usb_cdc_ncm_dpe16 *dpe;
+ 	struct ipheth_device *dev;
+ 	u16 dg_idx, dg_len;
+-	int retval = -EINVAL;
++	int retval = -EINVAL, dpe_i;
+ 	char *buf;
+ 
+ 	dev = urb->context;
+@@ -254,7 +261,7 @@
+ 		goto rx_error;
+ 
+ 	dpe = ncm0->dpe16;
+-	for (int dpe_i = 0; dpe_i < IPHETH_NDP16_MAX_DPE; ++dpe_i, ++dpe) {
++	for (dpe_i = 0; dpe_i < IPHETH_NDP16_MAX_DPE; ++dpe_i, ++dpe) {
+ 		dg_idx = le16_to_cpu(dpe->wDatagramIndex);
+ 		dg_len = le16_to_cpu(dpe->wDatagramLength);
+ 
+@@ -356,7 +363,7 @@
+ 		netif_wake_queue(dev->net);
+ 	else
+ 		// on URB error, trigger immediate poll
+-		schedule_delayed_work(&dev->carrier_work, 0);
++		ipheth_poll(dev, 0);
+ }
+ 
+ static int ipheth_carrier_set(struct ipheth_device *dev)
+@@ -400,7 +407,7 @@
+ 						 carrier_work.work);
+ 
+ 	ipheth_carrier_set(dev);
+-	schedule_delayed_work(&dev->carrier_work, IPHETH_CARRIER_CHECK_TIMEOUT);
++	ipheth_poll(dev, IPHETH_CARRIER_CHECK_TIMEOUT);
+ }
+ 
+ static int ipheth_get_macaddr(struct ipheth_device *dev)
+@@ -427,7 +434,7 @@
+ 			__func__, retval);
+ 		retval = -EINVAL;
+ 	} else {
+-		eth_hw_addr_set(net, dev->ctrl_buf);
++		memcpy(net->dev_addr, dev->ctrl_buf, ETH_ALEN);
+ 		retval = 0;
+ 	}
+ 
+@@ -490,8 +497,8 @@
+ 	if (retval)
+ 		return retval;
+ 
+-	enable_delayed_work(&dev->carrier_work);
+-	schedule_delayed_work(&dev->carrier_work, IPHETH_CARRIER_CHECK_TIMEOUT);
++	WRITE_ONCE(dev->polling, true);
++	ipheth_poll(dev, IPHETH_CARRIER_CHECK_TIMEOUT);
+ 	return retval;
+ }
+ 
+@@ -500,11 +507,13 @@
+ 	struct ipheth_device *dev = netdev_priv(net);
+ 
+ 	netif_stop_queue(net);
+-	/* A TX URB can still complete with an error after this point and
+-	 * try to re-arm the carrier work. Disable it instead of cancelling
+-	 * it, so that such a schedule_delayed_work() is a no-op.
++	/* A TX URB that completes with an error asks for a poll. With the flag
++	 * down and the URB ended nothing can start the work again.
+ 	 */
+-	disable_delayed_work_sync(&dev->carrier_work);
++	WRITE_ONCE(dev->polling, false);
++	usb_kill_urb(dev->tx_urb);
++	cancel_delayed_work_sync(&dev->carrier_work);
++	usb_kill_urb(dev->rx_urb);
+ 	return 0;
+ }
+ 
+@@ -548,7 +557,7 @@
+ 	return NETDEV_TX_OK;
+ }
+ 
+-static void ipheth_tx_timeout(struct net_device *net, unsigned int txqueue)
++static void ipheth_tx_timeout(struct net_device *net)
+ {
+ 	struct ipheth_device *dev = netdev_priv(net);
+ 
+@@ -638,10 +647,6 @@
+ 	}
+ 
+ 	INIT_DELAYED_WORK(&dev->carrier_work, ipheth_carrier_check_work);
+-	/* Armed only between ipheth_open() and ipheth_close(). Start out
+-	 * disabled so the enable/disable counts balance from the first open.
+-	 */
+-	disable_delayed_work(&dev->carrier_work);
+ 
+ 	retval = ipheth_alloc_urbs(dev);
+ 	if (retval) {

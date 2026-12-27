@@ -1,0 +1,9 @@
+# System > Adapter Report: which network adapter or phone is (or was) plugged
+# in, its driver and what the kernel said, as dsomod_adapters.txt on the USB
+# stick, for a report on GitHub. No serial numbers, no addresses
+# (docs/guides/network-adapters.md). Last in the menu, so that the others keep their places.
+item
+menu = system
+type = button
+text = Adapter Report
+exec = /usr/bin/dsomod native adapters

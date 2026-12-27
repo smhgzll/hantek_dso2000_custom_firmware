@@ -204,6 +204,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "gencal"))      return cmd_gencal(argc, argv);
     if (!strcmp(c, "cal"))         return cmd_cal(argc, argv);
     if (!strcmp(c, "ntp"))         return cmd_ntp(argc, argv);
+    if (!strcmp(c, "usb-eject"))   return cmd_usb_eject(argc, argv);
     if (!strcmp(c, "clock"))       return cmd_clock(argc, argv);
     if (!strcmp(c, "mqtt"))        return cmd_mqtt(argc, argv);
     if (!strcmp(c, "display"))     return cmd_display(argc, argv);

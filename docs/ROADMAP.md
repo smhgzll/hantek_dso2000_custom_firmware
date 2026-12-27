@@ -133,7 +133,7 @@ Left in phase 2: real-scope tests of everything above.
 
 | Item | State |
 |---|---|
-| More WiFi drivers | `rtl8xxxu` and `mt7601u` with firmware in 70-network, loaded by default; no dongle tested. RTL8188EUS needs a new network kernel: not done |
+| More WiFi drivers | `rtl8xxxu` and `mt7601u` with firmware in 70-network, loaded by default; no dongle tested. 0.19.0: many more in the adapters package, RTL8188EUS and RTL8192SU too ([guide](guides/network-adapters.md)); WiFi 6 with the MT7921AU, through the backports project; no adapter tried |
 | USB Ethernet | done before phase 3 (asix, ax88179, r8152, cdc_ether), emulator-tested |
 | USB networking gadget | done: `USB_NET=ecm` or `rndis`; the console or the network, not both (USB endpoints): dsomod menu → Tools → Back USB port switches; no PC tested |
 | USB hubs | nothing to add: the kernel has hub support, and in the emulator the USB stick and the network adapter sit behind a hub when both are plugged in; the endpoint limit is in [KNOWN_ISSUES.md](KNOWN_ISSUES.md#usb-keyboard-and-mouse). Not tested on a real scope |

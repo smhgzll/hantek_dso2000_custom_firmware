@@ -1,0 +1,116 @@
+--- a/libimobiledevice/common/userpref.c
++++ b/libimobiledevice/common/userpref.c
+@@ -26,6 +26,8 @@
+ #endif
+ 
+ #include <stdio.h>
++#include <fcntl.h>
++#include <unistd.h>
+ #include <stdint.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -385,6 +387,56 @@
+ 	return 1;
+ }
+ #elif defined(HAVE_MBEDTLS)
++/* dsomod: the scope's processor needs a minute or more for an RSA key, and the
++ * device would wait that long in the middle of the pairing. Both keys are made
++ * once, before a device is spoken to (userpref_prepare_keys), and kept.
++ */
++static int _kept_key(mbedtls_pk_context *pk, const char *name, mbedtls_ctr_drbg_context *rng)
++{
++	char *path = string_concat(userpref_get_config_dir(), DIR_SEP_S, name, NULL);
++	char *part = string_concat(path, ".new", NULL);
++	unsigned char pem[4096];
++	int ret = mbedtls_pk_parse_keyfile(pk, path, NULL);
++	if (ret == 0 && mbedtls_pk_get_type(pk) == MBEDTLS_PK_RSA) goto out;
++	mbedtls_pk_free(pk);
++	mbedtls_pk_init(pk);
++	ret = mbedtls_pk_setup(pk, mbedtls_pk_info_from_type(MBEDTLS_PK_RSA));
++	if (ret == 0) ret = mbedtls_rsa_gen_key(mbedtls_pk_rsa(*pk), mbedtls_ctr_drbg_random, rng, 2048, 65537);
++	if (ret == 0 && mbedtls_pk_write_key_pem(pk, pem, sizeof(pem)) == 0) {
++		int fd = open(part, O_WRONLY | O_CREAT | O_TRUNC, 0600);
++		size_t n = strlen((char*)pem);
++		if (fd >= 0) {
++			int ok = write(fd, pem, n) == (ssize_t)n && fsync(fd) == 0;
++			close(fd);
++			if (!ok || rename(part, path) != 0) unlink(part);
++		}
++	}
++	memset(pem, 0, sizeof(pem));
++out:
++	free(part);
++	free(path);
++	return ret;
++}
++
++int userpref_prepare_keys(void)
++{
++	mbedtls_entropy_context entropy;
++	mbedtls_ctr_drbg_context rng;
++	mbedtls_pk_context pk;
++	int ret, i;
++	mbedtls_entropy_init(&entropy);
++	mbedtls_ctr_drbg_init(&rng);
++	ret = mbedtls_ctr_drbg_seed(&rng, mbedtls_entropy_func, &entropy, (const unsigned char *)"limd", 4);
++	for (i = 0; ret == 0 && i < 2; i++) {
++		mbedtls_pk_init(&pk);
++		ret = _kept_key(&pk, i ? "host_key.pem" : "root_key.pem", &rng);
++		mbedtls_pk_free(&pk);
++	}
++	mbedtls_ctr_drbg_free(&rng);
++	mbedtls_entropy_free(&entropy);
++	return ret;
++}
++
+ static int _mbedtls_x509write_crt_set_basic_constraints_critical(mbedtls_x509write_cert *ctx, int is_ca, int max_pathlen)
+ {
+ 	int ret;
+@@ -807,7 +859,10 @@
+ 
+ 	gnutls_free(der_pub_key.data);
+ #elif defined(HAVE_MBEDTLS)
+-	time_t now = time(NULL);
++	/* dsomod: a clock that was never set must not end in a certificate of 1970,
++	 * and one that is a little fast not in one that begins tomorrow */
++	time_t now = time(NULL) - 60 * 60 * 24 * 2;
++	if (now < 1767225600) now = 1767225600; /* 2026-01-01 */
+ 	struct tm* timestamp = gmtime(&now);
+ 	char notbefore[16];
+ 	strftime(notbefore, sizeof(notbefore), "%Y%m%d%H%M%S", timestamp);
+@@ -838,15 +893,9 @@
+ 	mbedtls_ctr_drbg_seed(&ctr_drbg, mbedtls_entropy_func, &entropy, (const unsigned char *)"limd", 4);
+ 
+ 	/* ----- root key & cert ----- */
+-	ret = mbedtls_pk_setup(&root_pkey, mbedtls_pk_info_from_type(MBEDTLS_PK_RSA));
+-	if (ret != 0) {
+-		debug_info("mbedtls_pk_setup returned -0x%04x", -ret);
+-		goto cleanup;
+-	}
+-
+-	ret = mbedtls_rsa_gen_key(mbedtls_pk_rsa(root_pkey), mbedtls_ctr_drbg_random, &ctr_drbg, 2048, 65537);
++	ret = _kept_key(&root_pkey, "root_key.pem", &ctr_drbg);
+ 	if (ret != 0) {
+-		debug_info("mbedtls_rsa_gen_key returned -0x%04x", -ret);
++		debug_info("no root key: -0x%04x", -ret);
+ 		goto cleanup;
+ 	}
+ 
+@@ -895,15 +944,9 @@
+ 
+ 
+ 	/* ----- host key & cert ----- */
+-	ret = mbedtls_pk_setup(&host_pkey, mbedtls_pk_info_from_type(MBEDTLS_PK_RSA));
+-	if (ret != 0) {
+-		debug_info("mbedtls_pk_setup returned -0x%04x", -ret);
+-		goto cleanup;
+-	}
+-
+-	ret = mbedtls_rsa_gen_key(mbedtls_pk_rsa(host_pkey), mbedtls_ctr_drbg_random, &ctr_drbg, 2048, 65537);
++	ret = _kept_key(&host_pkey, "host_key.pem", &ctr_drbg);
+ 	if (ret != 0) {
+-		debug_info("mbedtls_rsa_gen_key returned -0x%04x", -ret);
++		debug_info("no host key: -0x%04x", -ret);
+ 		goto cleanup;
+ 	}
+ 

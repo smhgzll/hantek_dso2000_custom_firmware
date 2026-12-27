@@ -99,25 +99,37 @@ only in `/lib/firmware/`.
 
 ### 5. Load the module on the scope
 
-The scope does not load drivers by itself when a device is plugged in. `dsomod-net` loads
-a fixed list with `modprobe` when it starts
-(`mods/70-network/rootfs/usr/sbin/dsomod-net`):
+The kernel does not load drivers by itself when a device is plugged in. `dsomod-net` does it: since
+0.19.0 it looks the new device up in `modules.alias` and loads the module that knows it, if it
+is a network driver (a module under `/net/`). So a driver with the right IDs needs no entry
+anywhere; `stage_modules.sh` writes the lists.
 
-```sh
-DEFAULT_DRIVERS="ath9k_htc rt2800usb rtl8xxxu mt7601u asix ax88179_178a r8152 cdc_ether"
-```
+`dsomod-net adapters` shows what is plugged in, the driver of each interface and the last messages.
 
-Add your driver to this list to load it on every scope.
-
-To try a driver on one scope without a new package, add a `DRIVERS=` line to
-`dsomod_wifi.txt` and import it from the stick as usual. The list replaces the default
-one, so include the drivers you still want; commas or spaces separate the names:
+To load a fixed list instead, for a test on one scope, add a `DRIVERS=` line to
+`dsomod_wifi.txt` and import it from the stick as usual. It turns the automatic choice off, so
+include all the drivers you want; commas or spaces separate the names:
 
 ```text
 DRIVERS=ath9k_htc,rt2800usb,asix
 ```
 
 This works only if the module is already on the scope (step 3).
+
+### A driver newer than the kernel
+
+Drivers that Linux 5.2 does not have, or has in an old version, are built outside the kernel's
+tree by `kernel/build_netdrv.sh` and go into the adapters package:
+
+1. Put the source as `kernel/netdrv/src/NAME.tar.xz` (unchanged files, only what is compiled),
+   what makes it fit 5.2 into `patches/`, the list of objects into `kbuild/`, and origin and
+   licence into [`kernel/netdrv/README.md`](../workspace/custom_fw/kernel/netdrv/README.md).
+2. Add the firmware with its licence to `kernel/dl/firmware/adapters/`.
+3. Name the module in the adapters list of `kernel/stage_modules.sh`.
+4. `make adapters`, then `python3 scripts/adapter_ids.py > ../../docs/ADAPTER_IDS.md`.
+
+A WiFi driver that needs a newer `mac80211` than 5.2's goes through the backports project instead:
+`kernel/build_wifi6.sh` ([how](../workspace/custom_fw/kernel/netdrv/README.md#wifi-6-wifi6)).
 
 `dsomod-net` uses the first `wlan*` interface for WiFi (set `IFACE=` to choose another),
 and gives every `eth*` and `usb*` interface an address by DHCP, except the back port's
@@ -160,7 +172,7 @@ The RT5370 support in dsomod was added exactly this way:
    (`rt2800usb` alone would be enough; the others come from its dependencies).
 3. Firmware: `rt2870.bin` from linux-firmware, with `LICENCE.ralink-firmware.txt`, which
    allows redistribution.
-4. `dsomod-net`: `rt2800usb` in `DEFAULT_DRIVERS`.
+4. `dsomod-net`: `rt2800usb` in its list of drivers (needed until 0.18.0; now it is found by its ID).
 5. Test: a real RT5370 dongle passed to the emulator with `HOSTUSB=148f:5370`.
 
 Only the TP-Link TL-WN722N v1 (AR9271) has been tested on a real scope so far.

@@ -153,10 +153,12 @@ Problems reported with Hantek's own software are in [STOCK_ISSUES.md](STOCK_ISSU
   ([kernel.md](kernel.md#the-firewall-kernel)). mDNS, DHCP
   and programs of plugins do not check the list. Open SSH sessions stay open when the
   list changes ([SECURITY.md](SECURITY.md#who-may-connect-net_allow)).
-* Only the TP-Link TL-WN722N **v1** has been used on a real scope. RT5370 and USB Ethernet
-  adapters have only been tested in the emulator. The `rtl8xxxu` and `mt7601u` drivers
-  (0.5.0) were only loaded in the emulator, with no dongle. TL-WN722N v2/v3 and TL-WN725N
-  (Realtek RTL8188EUS) do not work: kernel 5.2 has no usable driver for them.
+* Only the TP-Link TL-WN722N **v1** has been used on a real scope. All the other WiFi and USB Ethernet
+  drivers, and the internet of phones over USB (0.19.0), were tried in the emulator only, most of them without the
+  hardware: they load and are chosen by the adapter's ID, more is not known
+  ([what was tried](guides/network-adapters.md)). WiFi 6 sticks work only with
+  MediaTek's MT7921AU chip and not beside another WiFi adapter; WiFi 7 sticks do not work.
+  Networks that allow WPA3 only do not work with any adapter.
 * **Network over the back USB port (`USB_NET`) has not been tested with a PC**, and not at
   the same time as the USB serial console: they do not fit in the USB controller together
   (see [NETWORK.md](../workspace/custom_fw/docs/NETWORK.md#network-over-the-back-usb-port-phase-3-050-not-tested-with-a-pc)).

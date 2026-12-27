@@ -8,6 +8,8 @@
 #   dsomod-net reconnect       drop and re-establish connections
 #   dsomod-net enable|disable  persistent on/off switch
 #   dsomod-net status          human readable status
+#   dsomod-net adapters [FILE] what is plugged in at the USB port, its driver and
+#                              what the kernel said (no serial numbers, no MACs)
 #   dsomod-net usb-net 0|ecm|rndis  USB_NET for the next boot ("dsomod usbport")
 #   dsomod-net ntp 0|1         time from the network, off or on
 #   dsomod-net web 0|1         the web server (the page, SCPI over the network), off or on
@@ -32,7 +34,14 @@ STATUS=$RUN/status
 TICK=$RUN/tick
 USB=${DSOMOD_USB:-/mnt/udisk}
 SHARE=/usr/share/dsomod-net
-DEFAULT_DRIVERS="ath9k_htc rt2800usb rtl8xxxu mt7601u asix ax88179_178a r8152 cdc_ether"
+SYSUSB=${DSOMOD_SYSUSB:-/sys/bus/usb/devices}
+SCSIGEN=${DSOMOD_SCSIGEN:-/sys/class/scsi_generic}
+SYSNET=${DSOMOD_SYSNET:-/sys/class/net}
+PROCMOD=${DSOMOD_PROCMOD:-/proc/modules}
+MUXD=/usr/bin/dsomod-usbmuxd
+ADP=$SHARE/adapters         # the adapters package: more drivers, the iPhone program
+ADP_UPK=dso3kb_dsomod_adapters.upk
+MODDIR=${DSOMOD_MODDIR:-/lib/modules/$(uname -r)}
 CONF_KEYS="ENABLED MODE SSID SSID_HEX PSK COUNTRY IP GATEWAY DNS HOSTNAME DRIVERS USB_HUB IFACE SSH SSH_PASSWORD AP_CHANNEL AP_IP WEB WEB_PORT WEB_TERMINAL SCPI_PORT NTP NTP_SERVER TIMEZONE MDNS USB_NET USB_NET_IP NET_ALLOW HTTPS HTTPS_PORT HTTPS_REDIRECT FIREWALL"
 WEB_PASSWORD_FILE=$CONF_DIR/web_password
 mkdir -p "$RUN"
@@ -438,6 +447,7 @@ all_down() {
   alive "$RUN/web.pid" && { killpid "$RUN/web.pid"; log "web: stopped"; }
   mqtt_stop
   mdns_stop
+  [ -n "$AP_ON" ] && apple_stop
   usbnet_down
   rm -f "$RUN/ssh_nokeys"; WEB_FAILS=0
 }
@@ -448,6 +458,23 @@ wifi_candidate() {   # sets CAND (no subshell: called every loop)
     [ -e "/sys/class/net/$C_IFACE" ] && CAND=$C_IFACE; return
   fi
   for d in /sys/class/net/wlan*; do [ -e "$d" ] && { CAND=${d##*/}; return; }; done
+}
+
+# The adapters package brings its own lines for modules.dep and modules.alias.
+# They go in front of the main package's, whose files an update of dsomod writes
+# anew: so this looks at every start whether they are still there. "replaces":
+# drivers that are in both, newer in the adapters package.
+adapters_merge() {
+  [ -s "$ADP/modules.dep" ] && [ -d "$MODDIR/kernel/drivers/net/adapters" ] || return 0
+  _v=""; read -r _v < "$ADP/version"
+  grep -qxF "# adapters $_v" "$MODDIR/modules.alias" && return 0
+  _r=""; [ -f "$ADP/replaces" ] && for m in $(cat "$ADP/replaces"); do _r="$_r;/\/$m\.ko:/d;/ $m\$/d"; done
+  for f in dep alias; do      # alias last: its mark says that both are done
+    { echo "# adapters $_v"; cat "$ADP/modules.$f"; echo "# adapters end"
+      sed "/^# adapters /,/^# adapters end/d$_r" "$MODDIR/modules.$f"; } > "$MODDIR/modules.$f.new" &&
+      sync && mv "$MODDIR/modules.$f.new" "$MODDIR/modules.$f" || { log "adapters package: cannot write modules.$f"; return 0; }
+  done
+  sync; log "drivers of the adapters package $_v added"
 }
 
 DRIVERS_DONE=""
@@ -461,6 +488,7 @@ load_drivers() {
     *@dsomod-fw\)*) grep -q " /lib/modules/$kv " /proc/mounts || { log "firewall kernel without its module set: no drivers loaded"; return; } ;;
   esac
   [ -f "/lib/modules/$kv/modules.dep" ] || { log "no modules for kernel $kv (built-in drivers only)"; return; }
+  adapters_merge
   # before the adapters' drivers: it shares the USB chip's buffers out again,
   # which it only can while nothing uses them, and makes room for a hub
   # (docs/RTLSDR.md#a-hub-at-the-scopes-port); USB_HUB=0 leaves it out
@@ -470,10 +498,200 @@ load_drivers() {
       log "loaded dsomod_usbhub (buffers within 2 KB: $(cat /sys/module/dsomod_usbhub/parameters/shared 2>/dev/null))"
     else log "modprobe dsomod_usbhub failed: no WiFi adapter behind a hub"; fi
   fi
-  for m in $(echo "${C_DRIVERS:-$DEFAULT_DRIVERS}" | tr ',' ' '); do
+  # without DRIVERS= (or with "auto") usb_drivers loads what fits a plugged-in device
+  case "$C_DRIVERS" in ''|auto) AUTO=1; return ;; esac
+  for m in $(echo "$C_DRIVERS" | tr ',' ' '); do
     [ "$m" = none ] && continue
     modprobe "$m" >> "$LOG" 2>&1 && log "loaded $m" || log "modprobe $m failed"
   done
+}
+
+# The driver follows from what is plugged in: every USB device tells the kernel
+# what it is (its "modalias"), modules.alias tells which module knows it. So only
+# the driver in use takes memory. A module that names this very device comes
+# before one that only knows its kind (cdc_ether, cdc_ncm, rndis_host ...).
+AUTO=""; USB_SEEN=" "; RPT_AT=0
+driver_for() {   # MODALIAS ALIASFILE: sets DRV_ID and DRV_KIND
+  DRV_ID=""; DRV_KIND=""
+  # the lines for this maker and for any maker: 10 to 300 of more than 1000,
+  # which the shell alone needs seconds for
+  _x=${1#usb:v}; grep " usb:v\(${_x%"${_x#????}"}\|\*\)" "$2" > "$RUN/alias"
+  while read -r _a _pat _mod _x; do
+    case "$_pat" in usb:*) ;; *) continue ;; esac
+    case "$1" in
+      $_pat)
+        case "$_pat" in
+          usb:v[0-9A-F]*) case " $DRV_ID " in *" $_mod "*) ;; *) DRV_ID="$DRV_ID $_mod" ;; esac ;;
+          *) case " $DRV_KIND " in *" $_mod "*) ;; *) DRV_KIND="$DRV_KIND $_mod" ;; esac ;;
+        esac ;;
+    esac
+  done < "$RUN/alias"
+}
+is_net_module() { grep -q "/net/.*/$1\.ko:" "$MODDIR/modules.dep"; }   # a camera's driver is not ours
+# WiFi 6 sticks need a newer WiFi stack than the kernel's; their driver brings
+# one along (w6_cfg80211, w6_mac80211), and only one of the two can be loaded.
+# The other one goes first, unless an adapter works with it right now.
+STACK_WAIT=""; WIFI_AT=-99
+wifi_in_use() { for _d in "$SYSNET"/*/phy80211; do [ -e "$_d" ] && return 0; done; return 1; }
+unload() {       # MODULE, and before it whatever uses it
+  local u
+  for u in $(sed -n "s/^$1 [0-9]* [0-9]* \([^ ]*\).*/\1/p" "$PROCMOD" | tr ',' ' '); do
+    case "$u" in -|\[*) ;; *) unload "$u" ;; esac
+  done
+  rmmod "$1" >> "$LOG" 2>&1
+}
+wifi_stack() {   # MODULE LOOP: 0 = nothing is in its way (any more), 1 = an
+                 # adapter uses the other one, 2 = perhaps, it was loaded just now
+  case "$(grep "/$1\.ko:" "$MODDIR/modules.dep")" in
+    *w6_cfg80211*) _o=cfg80211 ;; *cfg80211*) _o=w6_cfg80211 ;; *) return 0 ;;
+  esac
+  if grep -q "^$_o " "$PROCMOD"; then
+    wifi_in_use && return 1
+    [ "$2" -lt $((WIFI_AT + 8)) ] && return 2
+    unload $_o; USB_SEEN=" "      # an adapter that comes back gets its driver anew
+    grep -q "^$_o " "$PROCMOD" && return 1
+  fi
+  WIFI_AT=$2
+}
+usb_drivers() {  # $1 = loop counter; forks only when something new is plugged in
+  [ -n "$AUTO" ] || return 0
+  [ -n "$STACK_WAIT" ] && [ "$1" -ge $((WIFI_AT + 8)) ] && ! wifi_in_use && { STACK_WAIT=""; USB_SEEN=" "; }
+  for d in "$SYSUSB"/*:*; do
+    [ -f "$d/modalias" ] || continue
+    [ -e "$d/driver" ] && continue
+    ma=""; read -r ma < "$d/modalias"
+    [ -n "$ma" ] || continue
+    case "$USB_SEEN" in *" $ma "*) continue ;; esac
+    USB_SEEN="$USB_SEEN$ma "; RPT_AT=$(($1 + 6))
+    p=${d%:*}; v=""; i=""; read -r v < "$p/idVendor"; read -r i < "$p/idProduct"
+    driver_for "$ma" "$MODDIR/modules.alias"
+    got=""
+    for m in ${DRV_ID:-$DRV_KIND}; do
+      is_net_module "$m" || continue
+      wifi_stack "$m" "$1"; _r=$?
+      if [ $_r != 0 ]; then
+        STACK_WAIT=1; got=" nothing yet"
+        [ $_r = 1 ] && say "USB adapter $v:$i does not work beside the other WiFi adapter: take that one out"
+        continue
+      fi
+      case "$USB_SEEN" in *" $ma "*) ;; *) USB_SEEN="$USB_SEEN$ma " ;; esac
+      if modprobe "$m" >> "$LOG" 2>&1; then got="$got $m"; else log "modprobe $m failed"; fi
+    done
+    if [ -n "$got" ]; then log "USB $v:$i: loaded$got"
+    elif [ ! -f "$ADP/modules.dep" ] && [ -f "$SHARE/adapters.alias" ]; then
+      driver_for "$ma" "$SHARE/adapters.alias"
+      [ -n "$DRV_ID$DRV_KIND" ] && say "USB adapter $v:$i needs one more package: $ADP_UPK"
+    fi
+  done
+  # some seconds later: how it went, for "dsomod-net adapters"
+  [ $RPT_AT != 0 ] && [ "$1" -ge $RPT_AT ] && { RPT_AT=0; adapters_text > "$RUN/adapters.new" && mv "$RUN/adapters.new" "$RUN/adapters"; }
+  return 0
+}
+
+# Some WiFi and Ethernet adapters show themselves as a CD with a Windows driver
+# first and become the adapter once that CD is ejected ("dsomod usb-eject": only
+# of makers of such adapters). Asked once for each CD that appears.
+CD_SEEN=""
+cd_check() {
+  _cd=""
+  for t in "$SCSIGEN"/sg*/device/type; do
+    [ -f "$t" ] || continue
+    _x=""; read -r _x < "$t"; [ "$_x" = 5 ] && _cd="$_cd $t"
+  done
+  [ "$_cd" = "$CD_SEEN" ] && return 0
+  CD_SEEN=$_cd
+  [ -n "$_cd" ] && [ -x /usr/bin/dsomod ] && /usr/bin/dsomod usb-eject >> "$LOG" 2>&1
+  return 0
+}
+
+# An iPhone (or an iPad with a SIM) shares its internet only with a computer it
+# trusts: usbmuxd does the pairing and switches the phone to the configuration
+# with the network in it; then usb_drivers finds ipheth. It runs only while such
+# a phone is plugged in. Its log says how far it is; the user has to do
+# something on the phone, so that goes to the scope's screen (never the log's
+# own lines: the phone's number is in them).
+say() { log "$*"; [ -x /usr/bin/dsomod ] && /usr/bin/dsomod toast "$*" >/dev/null 2>&1; return 0; }
+AP_ON=""; AP_FAILS=0; AP_OK=0; AP_PART=""
+apple_there() {  # sets AP: an iPhone or iPad is plugged in (no subshell)
+  AP=""
+  for p in "$SYSUSB"/*-*; do
+    [ -f "$p/idVendor" ] || continue
+    _x=""; read -r _x < "$p/idVendor"; [ "$_x" = 05ac ] || continue
+    _x=""; read -r _x < "$p/idProduct"; case "$_x" in 129[0-9a-f]|12a[0-9a-f]) AP=1; return ;; esac
+  done
+}
+apple_check() {  # $1 = loop counter
+  apple_there
+  if [ -z "$AP" ]; then
+    [ -n "$AP_ON" ] || return 0
+    apple_stop; log "iPhone: unplugged"; return 0
+  fi
+  case "$C_DRIVERS" in ''|auto|*ipheth*) ;; *) return 0 ;; esac
+  if ! alive "$RUN/usbmuxd.pid"; then
+    [ "$AP_FAILS" -lt 3 ] || return 0
+    if [ ! -x "$MUXD" ]; then AP_FAILS=3; AP_ON=1; say "An iPhone needs one more package: $ADP_UPK"; return 0; fi
+    AP_FAILS=$((AP_FAILS + 1)); AP_ON=1; AP_OK=0; AP_PART=""
+    : > "$RUN/usbmuxd.log"; exec 5< "$RUN/usbmuxd.log"
+    mkdir -p /var/lib/lockdown; chmod 700 /var/lib/lockdown      # its keys and the phones it knows
+    "$MUXD" -v 2>> "$RUN/usbmuxd.log" >/dev/null 3<&- 5<&- &      # (its own -l keeps the lines back)
+    echo $! > "$RUN/usbmuxd.pid"; log "iPhone: pairing program started"
+    return 0
+  fi
+  while :; do
+    # (the end of the file can be in the middle of a line)
+    if read -r _l <&5; then _l=$AP_PART$_l; AP_PART=""; else AP_PART=$AP_PART$_l; break; fi
+    case "$_l" in
+      *"Keys for the pairing: being made"*) say "iPhone: making the keys for the pairing (once), please wait" ;;
+      *"Waiting for user to trust"*) say "iPhone: unlock it and tap Trust on its screen" ;;
+      *"locked with a passcode"*)    say "iPhone: unlock it, unplug it and plug it in again" ;;
+      *"Pair failed"*)               say "iPhone: not paired. Unplug it, plug it in and tap Trust" ;;
+      *"Pair success"*|*"user trusted this computer"*) say "iPhone: paired"; AP_OK=$1 ;;
+      *"StartSession success"*)      log "iPhone: paired before"; AP_OK=$1 ;;
+    esac
+  done
+  # paired, but no network from it: the phone's own switch is off
+  if [ "$AP_OK" != 0 ] && [ "$1" -ge $((AP_OK + 8)) ]; then
+    AP_OK=0
+    for _d in "$SYSUSB"/*:*/net/*; do
+      [ -e "$_d" ] || continue
+      case "$(readlink "${_d%/net/*}/driver")" in */ipheth) ;; *) continue ;; esac
+      _x=""; { read -r _x < "$_d/carrier"; } 2>/dev/null; [ "$_x" = 1 ] && return 0
+    done
+    say "iPhone: turn on Settings > Personal Hotspot > Allow Others to Join"
+  fi
+  return 0
+}
+apple_stop() { killpid "$RUN/usbmuxd.pid"; exec 5<&-; AP_ON=""; AP_FAILS=0; AP_OK=0; rm -f "$RUN/usbmuxd.log"; }
+
+# What is plugged in, for a report to somebody else: ids and names, never a
+# serial number or a MAC address
+no_private() { sed -e '/[Ss]erial *[Nn]umber/d' -e 's/\([0-9A-Fa-f][0-9A-Fa-f]:\)\{5\}[0-9A-Fa-f][0-9A-Fa-f]/<MAC>/g'; }
+one() { _v=""; [ -f "$1" ] && read -r _v < "$1"; echo "$_v"; }
+adapters_text() {
+  echo "$(one /etc/dsomod/version), kernel $(uname -r), $(date '+%Y-%m-%d %H:%M')"
+  none=1
+  for p in "$SYSUSB"/*; do
+    [ -f "$p/idVendor" ] || continue
+    case "${p##*/}" in usb*) continue ;; esac
+    none=""
+    echo "USB $(one "$p/idVendor"):$(one "$p/idProduct") rev $(one "$p/bcdDevice"), \"$(one "$p/manufacturer")\" \"$(one "$p/product")\", $(one "$p/speed") Mbit/s, configuration $(one "$p/bConfigurationValue") of $(one "$p/bNumConfigurations"), asks for $(one "$p/bMaxPower")"
+    for d in "$p"/*:*; do
+      [ -f "$d/bInterfaceClass" ] || continue
+      drv="no driver"; [ -e "$d/driver" ] && drv=$(readlink "$d/driver") && drv="driver ${drv##*/}"
+      nif=""; for e in "$d"/net/*; do [ -e "$e" ] && nif="$nif, ${e##*/}"; done
+      eps=""; for e in "$d"/ep_*; do [ -f "$e/type" ] && eps="$eps $(one "$e/type")-$(one "$e/direction")"; done
+      echo "  interface $(one "$d/bInterfaceNumber"): class $(one "$d/bInterfaceClass")/$(one "$d/bInterfaceSubClass")/$(one "$d/bInterfaceProtocol"),$eps: $drv$nif"
+    done
+  done
+  [ -n "$none" ] && echo "nothing is plugged in"
+  echo "--- network script"; grep 'USB [0-9a-f]\|^usb-eject\|iPhone\|modprobe\|loaded\|wired\|removed\|device found' "$LOG" 2>/dev/null | tail -n 15 | no_private
+  echo "--- kernel"; dmesg | grep -i 'usb \|firmware\|wlan\|eth[0-9]\|ieee80211\|[0-9]-[0-9.]*:1\.' | tail -n 40 | no_private
+}
+cmd_adapters() { # [FILE]: now, and before it the last one seen (one port: the stick took the adapter's place)
+  { [ -s "$RUN/adapters" ] && { echo "=== last new adapter"; cat "$RUN/adapters"; echo; }
+    echo "=== now"; adapters_text; } > "$RUN/adapters.out"
+  if [ -z "$1" ]; then cat "$RUN/adapters.out"; return 0; fi
+  if cp "$RUN/adapters.out" "$1" 2>/dev/null && sync; then echo "saved $1"; else echo "cannot write $1" >&2; return 1; fi
 }
 
 ssh_check() {
@@ -737,7 +955,7 @@ write_status() {
 
 # ================================================================== daemon
 step() {          # one supervisor pass while enabled; echoes nothing, sets ST
-  load_drivers
+  load_drivers; cd_check; apple_check $NPASS; usb_drivers $NPASS
   # --- WiFi: bring up the dongle when it appears, clean up when it is pulled
   if [ -n "$WIFI_IF" ]; then
     if_index "$WIFI_IF"
@@ -847,22 +1065,21 @@ cmd_stop() {
   rm -f "$RUN/daemon.pid"
 }
 
+new_conf() {     # $1 = the command: settings to start with, when there are none yet
+  [ -f "$CONF" ] && return 0
+  mkdir -p "$CONF_DIR"
+  ( umask 077; echo "# written by 'dsomod-net $1'; dsomod_wifi.txt on a USB stick sets the rest" > "$CONF" )
+}
 cmd_usbnet() {   # usb-net 0|ecm|rndis: USB_NET for the next boot; "dsomod usbport"
                  # also turns the serial console off or on, use that instead
   case "$1" in 0|ecm|rndis) ;; *) echo "usage: dsomod-net usb-net 0|ecm|rndis" >&2; return 2 ;; esac
-  if [ ! -f "$CONF" ]; then
-    mkdir -p "$CONF_DIR"
-    ( umask 077; echo "# written by 'dsomod-net usb-net'; dsomod_wifi.txt on a USB stick sets the rest" > "$CONF" )
-  fi
+  new_conf usb-net
   cfg_set USB_NET "$1" && echo "USB_NET=$1 (after a restart)"
 }
 
 cmd_ntp() {      # ntp 0|1: time from the network, on at once (no reconnect)
   case "$1" in 0|1) ;; *) echo "usage: dsomod-net ntp 0|1" >&2; return 2 ;; esac
-  if [ ! -f "$CONF" ]; then
-    mkdir -p "$CONF_DIR"
-    ( umask 077; echo "# written by 'dsomod-net ntp'; dsomod_wifi.txt on a USB stick sets the rest" > "$CONF" )
-  fi
+  new_conf ntp
   cfg_set NTP "$1" || return 1
   [ -d "$RUN" ] && { touch "$RUN/ntp_conf"; wake; }
   [ "$1" = 1 ] && echo "time from the network: on" || echo "time from the network: off"
@@ -870,7 +1087,7 @@ cmd_ntp() {      # ntp 0|1: time from the network, on at once (no reconnect)
 
 cmd_web() {      # web 0|1: the web server only; WiFi, SSH and the rest stay as they are
   case "$1" in 0|1) ;; *) echo "usage: dsomod-net web 0|1" >&2; return 2 ;; esac
-  [ -f "$CONF" ] || { echo "No network settings: put dsomod_wifi.txt on a USB stick"; return 1; }
+  [ -f "$CONF" ] || { echo "No network settings: turn on Network, or use dsomod_wifi.txt"; return 1; }
   cfg_set WEB "$1" || return 1
   touch "$RUN/web_conf"; wake
   if [ "$1" = 0 ]; then echo "Web server off (the page and SCPI over the network)"
@@ -889,11 +1106,13 @@ case "$1" in
   daemon)    cmd_daemon ;;
   stop)      cmd_stop ;;
   reconnect) touch "$RUN/reconnect"; wake; echo "reconnect requested" ;;
-  enable)    cfg_set ENABLED 1 && touch "$RUN/reload" && wake && echo "network enabled" ;;
+  enable)    m="network enabled"; [ -f "$CONF" ] || m="Network on: for a cable or a phone (WiFi: dsomod_wifi.txt)"
+             new_conf enable; cfg_set ENABLED 1 && touch "$RUN/reload" && wake && echo "$m" ;;
   disable)   cfg_set ENABLED 0 && touch "$RUN/reload" && wake && echo "network disabled" ;;
   status)    cmd_status ;;
+  adapters)  cmd_adapters "$2" ;;
   usb-net)   cmd_usbnet "$2" ;;
   ntp)       cmd_ntp "$2" ;;
   web)       cmd_web "$2" ;;
-  *) sed -n '2,17p' "$0"; exit 2 ;;
+  *) sed -n '2,19p' "$0"; exit 2 ;;
 esac

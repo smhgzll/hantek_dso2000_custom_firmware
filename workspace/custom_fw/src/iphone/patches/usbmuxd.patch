@@ -1,0 +1,23 @@
+--- a/usbmuxd/src/main.c
++++ b/usbmuxd/src/main.c
+@@ -56,6 +56,7 @@
+ #include "conf.h"
+ 
+ static const char *socket_path = "/var/run/usbmuxd";
++extern int userpref_prepare_keys(void);
+ #define DEFAULT_LOCKFILE "/var/run/usbmuxd.pid"
+ static const char *lockfile = DEFAULT_LOCKFILE;
+ 
+@@ -895,6 +896,12 @@
+ 		}
+ 	}
+ 
++	/* dsomod: the keys a pairing needs, before a device is spoken to */
++	usbmuxd_log(LL_NOTICE, "Keys for the pairing: %s", access("/var/lib/lockdown/host_key.pem", R_OK) ? "being made" : "there");
++	if (userpref_prepare_keys() != 0)
++		usbmuxd_log(LL_ERROR, "Keys for the pairing could not be made");
++	usbmuxd_log(LL_NOTICE, "Keys ready");
++
+ 	client_init();
+ 	device_init();
+ 	usbmuxd_log(LL_INFO, "Initializing USB");

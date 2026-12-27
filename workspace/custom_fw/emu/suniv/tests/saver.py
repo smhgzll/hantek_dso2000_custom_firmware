@@ -86,6 +86,11 @@ def main():
         for k, v in (('after', '0'), ('weather', 'off'), ('saver', 'flip'), ('when', 'signal')):
             sh(c, 'dsomod saver set %s %s' % (k, v))
         N.restart_phoenix(c)
+        # on a loaded computer phoenix takes a while until it answers; a setting sent before that is lost
+        for _ in range(40):
+            if re.search(r'^=[01]\r?$', sh(c, 'echo "=$(dsomod scpi ":CHANnel2:DISPlay?" 2>/dev/null)"'), re.M):
+                break
+            time.sleep(1.5)
         probe = re.findall(r'^=(.*?)\r?$', sh(c, 'echo "=$(dsomod scpi ":CHANnel1:PROBe?")"'), re.M)
         run(c)
     finally:

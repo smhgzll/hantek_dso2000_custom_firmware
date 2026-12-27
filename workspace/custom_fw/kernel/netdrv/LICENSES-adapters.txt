@@ -1,0 +1,24 @@
+The adapters package of dsomod: what is in it and under which licence
+=====================================================================
+Source of everything here, with the changes made to it:
+  https://github.com/smhgzll/hantek_dso2000_custom_firmware
+  workspace/custom_fw/kernel/netdrv, workspace/custom_fw/src/iphone
+and Linux 5.2 (GPL-2.0) as Hantek publishes it for this scope.
+
+Kernel modules (lib/modules/.../kernel/drivers/net/adapters)
+  r92su                 GPL-2.0-or-later / GPL-2.0   github.com/jschultz/rtl8192su
+  rtl8xxxu              GPL-2.0                      Linux 6.12
+  rtw_*                 GPL-2.0 OR BSD-3-Clause      github.com/lwfinger/rtw88
+  r8152                 GPL-2.0                      Realtek r8152 2.22.1
+  ipheth                BSD-3-Clause OR GPL-2.0      Linux 6.12
+  mt76*                 ISC                          Linux 5.2
+  wifi6/mt7921*, w6_mt76*   ISC                      backports 6.1.145-1
+  wifi6/w6_cfg80211, w6_mac80211, w6_compat
+                        GPL-2.0                      backports 6.1.145-1
+  the others            GPL-2.0(-or-later)           Linux 5.2
+
+Firmware for the adapters' chips (lib/firmware), from linux-firmware
+  rtlwifi/, rtw88/      Realtek, LICENCE.rtlwifi_firmware.txt (in /usr/share/dsomod-net)
+  mediatek/, mt7662*    MediaTek, LICENCE.mediatek (here)
+
+usr/bin/dsomod-usbmuxd  see LICENSES.txt (here)

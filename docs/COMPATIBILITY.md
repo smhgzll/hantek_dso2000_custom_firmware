@@ -111,14 +111,23 @@ the back port (`USB_NET`) uses it as device.
 | Ralink/MediaTek RT5370 | rt2800usb | emulator only (real dongle passed through to QEMU: detected, scans) |
 | Realtek RTL8188CUS, RTL8192CU, RTL8192EU, RTL8723AU, RTL8723BU | rtl8xxxu | not tested (0.5.0: the driver and firmware are installed and load; no dongle tried). Some RTL8188CUS/8192CU IDs are left out of kernel 5.2's driver |
 | MediaTek MT7601U | mt7601u | not tested (0.5.0: installed, loads; no dongle tried) |
-| TP-Link TL-WN722N v2 / v3, TL-WN725N (Realtek RTL8188EUS) | — | **does not work**: kernel 5.2 has only a staging driver that needs a different network kernel |
-| USB Ethernet: ASIX AX88xxx, AX88179, Realtek RTL8152/8153, CDC Ethernet | asix, ax88179_178a, r8152, cdc_ether | emulator only (QEMU usb-net = CDC Ethernet) |
+| Realtek RTL8188SU, RTL8191SU, RTL8192SU (`0bda:8174`), RTL8712U | r92su | adapters package (0.19.0); loads in the emulator, no adapter tried |
+| Realtek RTL8188CU/EU/FU, RTL8192CU/EU/FU, RTL8710BU, RTL8723AU/BU; so also the TP-Link TL-WN722N v2 / v3 and TL-WN725N v2 | rtl8xxxu of Linux 6.12 | adapters package (0.19.0); loads in the emulator, no adapter tried |
+| WiFi 5: Realtek RTL8811AU/CU, RTL8812AU/BU/CU, RTL8814AU, RTL8821AU/CU, RTL8723DU | rtw88 | adapters package (0.19.0); loads in the emulator, no adapter tried |
+| WiFi 5: MediaTek MT7610U, MT7612U | mt76x0u, mt76x2u | adapters package (0.19.0); loads in the emulator, no adapter tried |
+| WiFi 6: MediaTek MT7921AU | mt7921u of the backports project (Linux 6.1), with a WiFi stack of its own | adapters package (0.19.0); its WiFi stack joined a WPA2 network in the emulator, with made-up adapters; no adapter tried. Not together with another WiFi adapter |
+| Other WiFi 6 and WiFi 7 (MT7902, MT7925U, RTL8852, AIC8800 and others) | — | **does not work**: the drivers need a newer kernel |
+| USB Ethernet: ASIX AX88xxx, AX88179, Realtek RTL8152/8153, CDC Ethernet, CDC NCM | asix, ax88179_178a, r8152, cdc_ether, cdc_ncm | emulator only (QEMU usb-net = CDC Ethernet) |
+| USB Ethernet: Realtek RTL8155/8156/8157 (2.5 and 5 Gbit/s), AQC111, LAN75xx/78xx/95xx, DM96xx, MCS7830, Pegasus, RTL8150, SR9700/9800, CH9200 | r8152 2.22.1, aqc111, lan78xx, ... | adapters package (0.19.0); loads in the emulator, no adapter tried |
+| Android phone, USB tethering | rndis_host, cdc_ncm | 0.19.0; the RNDIS way works in the emulator up to the internet (QEMU usb-net), no phone tried |
+| iPhone, iPad, Personal Hotspot over USB | ipheth, dsomod-usbmuxd | adapters package (0.19.0); the pairing program starts and makes its keys in the emulator, no iPhone tried |
 | USB stick (FAT) | usb-storage | works (updates and backups use it) |
 | USB hub | hub | emulator (QEMU usb-hub with stick and network). On a real DSO2D15 an AR9271 WiFi adapter and an RTL-SDR stick work together in a powered 7-port hub, since 0.16.0; before, the adapter did not work behind it ([why](RTLSDR.md#a-hub-at-the-scopes-port)). With a wireless keyboard's receiver (Logitech, `046d:c52b`) in the same hub all three work |
 | USB keyboard, mouse | usbhid (stock kernel) | emulator only (QEMU usb-kbd, usb-mouse, usb-tablet; [USB_INPUT.md](USB_INPUT.md)) |
 | USB logic analyzers with the Cypress FX2: `0925:3881` (Saleae Logic clones), `08a9:0014` (USBee AX clones), `04b4:8613`, `1d50:608c` | usbfs (`dsomod la`, fx2lafw firmware loaded by dsomod) | a real `0925:3881` clone works on a PC (every rate up to 24 MHz) and passed through to the emulator; not yet on a real scope; the other IDs not tried ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) |
 | PC on the back port, network (`USB_NET=ecm` / `rndis`) | ECM / RNDIS gadget (network kernel) | not tested with a PC; not together with the USB serial console (turning one on turns the other off) |
 
+Which adapter needs which package, step by step: [guides/network-adapters.md](guides/network-adapters.md); all USB IDs: [ADAPTER_IDS.md](ADAPTER_IDS.md).
 Adding another driver: [adding-drivers.md](adding-drivers.md).
 
 ## Software on the scope

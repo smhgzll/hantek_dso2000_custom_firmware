@@ -4,6 +4,7 @@
 #   make dsomod     only the on-device tool (static armv5te)
 #   make net-modules  stage network kernel modules + firmware for 70-network
 #   make upk        dso3kb_dsomod_<ver>.upk   (official base + mods)
+#   make adapters   dso3kb_dsomod_adapters.upk (more WiFi and Ethernet drivers, iPhone)
 #   make backup     dso3kb_dsomod_backup.upk  (standalone USB system dump)
 #   make restore    dso3kb_dsomod_restore.upk (guided restore from that dump)
 #   make gencal     dso3kb_dsomod_gencal.upk  (signal generator calibration)
@@ -22,7 +23,7 @@
 #   make test-sdr    the receiver: made-up stations to sound, RDS, the choice of the sample rate;
 #                   its screens in every theme, drawn on the host (cc)
 #   make test-cam    the camera: its pictures' decoder, its screen in every theme (cc, python3 with Pillow)
-#   make test-net    the guard for a WiFi adapter that stops to send (sh)
+#   make test-net    the network program: WiFi guard, drivers for adapters, phones (sh)
 #   make test-saver  the screen savers as pictures, and reading the weather (cc)
 #   make test-dab    the DAB list: made-up blocks through noise, echoes and the scope's converter, and its screens (cc)
 #   make test-tv     the TV screen's decoders on a made-up station and on made-up composite video, with pictures (cc)
@@ -64,7 +65,7 @@ else
 RUN      :=
 endif
 
-all: dsomod upk backup restore gencal usbfix uninstall
+all: dsomod upk adapters backup restore gencal usbfix uninstall
 	@ls -la out/
 
 image:
@@ -88,12 +89,19 @@ kernel: image
 	$(RUN) env JOBS=$(or $(JOBS),4) LOGO=$(or $(LOGO),stock) ./kernel/build.sh net
 
 # 70-network ships the network kernel's modules + AR9271 firmware
-# (needs "make kernel" once)
-net-modules: image
+# (needs "make kernel" once); the adapters package more of them
+net-modules: image iphone
 	$(RUN) ./kernel/stage_modules.sh
+
+# the program that pairs an iPhone (src/iphone), for the adapters package
+iphone: image
+	$(RUN) make -s -C src/iphone -j$(or $(JOBS),4) CC=arm-linux-gnueabi-gcc CROSS=arm-linux-gnueabi-
 
 upk: dsomod $(if $(filter 70-network,$(MODS)),net-modules)
 	scripts/mkpkg.sh install
+
+adapters: dsomod $(if $(wildcard build/generated/adapters),,net-modules)
+	scripts/mkpkg.sh adapters
 
 backup: dsomod
 	scripts/mkpkg.sh backup
@@ -301,9 +309,11 @@ test-pbulk:
 test-saver:
 	sh tests/saver/run.sh build/saver
 
-# the network program's guard for a WiFi adapter that stops to send
+# the network program: the guard for a WiFi adapter that stops to send; which
+# driver an adapter or a phone gets (needs "make net-modules" once)
 test-net:
 	sh tests/net/run.sh
+	sh tests/net/drivers.sh
 
 # DAB: made-up blocks of Band III to their stations; the screens go to build/dab/THEME/*.png
 test-dab:
@@ -363,4 +373,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel net-modules kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-menu test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand test-meter test-sdr test-cam test-tv test-tv-arm test-pbulk test-dab test-saver test-net test-mouse plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel iphone net-modules adapters kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-menu test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand test-meter test-sdr test-cam test-tv test-tv-arm test-pbulk test-dab test-saver test-net test-mouse plugins plugin-sign test-plugins emu shell clean

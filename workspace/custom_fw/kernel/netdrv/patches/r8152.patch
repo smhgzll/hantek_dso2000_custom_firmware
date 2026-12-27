@@ -1,0 +1,42 @@
+--- a/r8152/r8152.c
++++ b/r8152/r8152.c
+@@ -32613,14 +32613,19 @@
+ 	__le32	ocp_data;
+ 	void	*buffer;
+ 	int	ret;
++#ifdef CONFIG_COMPAT
+ 	bool    compat = in_compat_syscall();
++#else
++	bool    compat = false;
++#endif
+ 
++#ifdef CONFIG_COMPAT
+ 	if (compat) {
+ 		struct compat_ifreq *ifr32 = (struct compat_ifreq *)ifr;
+ 		myptr = (struct rtltool_cmd *)compat_ptr(ifr32->ifr_data);
+-	} else {
++	} else
++#endif
+ 		myptr = (struct rtltool_cmd *)ifr->ifr_data;
+-	}
+ 
+ 	if (copy_from_user(&my_cmd, myptr, sizeof(my_cmd)))
+ 		return -EFAULT;
+@@ -33539,6 +33544,9 @@
+ 
+ static int rtl_hc_support_sg(struct usb_device *udev)
+ {
++#ifndef CONFIG_PCI
++	return 0;
++#else
+ 	struct device *hc_dev;
+ 	struct pci_dev *pdev;
+ 	int ret = 0;
+@@ -33577,6 +33585,7 @@
+ 
+ out:
+ 	return ret;
++#endif
+ }
+ 
+ #ifdef RTL8152_DEBUG

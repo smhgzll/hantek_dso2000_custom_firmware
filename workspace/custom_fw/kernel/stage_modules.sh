@@ -7,6 +7,10 @@
 #   -> ../build/generated/70-network/lib/firmware/rt2870.bin
 #   -> ../build/generated/70-network/lib/firmware/rtlwifi/*.bin, mt7601u.bin
 #   -> ../build/generated/70-network/lib/firmware/regulatory.db(.p7s)
+#   and, for a package of its own (dso3kb_dsomod_adapters.upk; the main one has
+#   no room for them), the drivers of build_netdrv.sh with their firmware and
+#   the iPhone program (src/iphone):
+#   -> ../build/generated/adapters/...
 #   ./stage_modules.sh fw     the firewall kernel's own set, after "./build.sh fw",
 #                             for its package (dso3kb_dsomod_kernel_fw.upk):
 #   -> ../build/generated/kernel-fw/lib/modules/dsomod-fw/<kver>/...
@@ -30,10 +34,12 @@ KVER=$(cat "$O/include/config/kernel.release")
 # firmware) and rt2800usb (Ralink RT5370 etc., rt2870.bin, Ralink's binary
 # licence allows redistribution). rtl8xxxu (RTL8188CU/8192CU/8192EU/8723AU/
 # 8723BU) and mt7601u (MT7601U) are packaged too, firmware from linux-firmware
-# 20241210, but they are not tested with real hardware (docs/NETWORK.md).
+# 20241210, but they are not tested with real hardware (docs/guides/network-adapters.md).
+# Android phones: cdc_ether, rndis_host and cdc_ncm out of build_netdrv.sh. Only
+# the driver of what is plugged in gets loaded (dsomod-net, modules.alias).
 WANT="cfg80211 mac80211 ath ath9k_hw ath9k_common ath9k_htc
       crc-ccitt rt2x00lib rt2x00usb rt2800lib rt2800usb rtl8xxxu mt7601u
-      mii usbnet asix ax88179_178a r8152 cdc_ether libphy
+      mii usbnet asix ax88179_178a r8152 cdc_ether rndis_host cdc_ncm libphy
       uvcvideo dsomod_usbfifo dsomod_ring dsomod_usbhub"
 # the firewall kernel (fw.config): the packet filter's modules (iptables loads
 # the rest by itself) and the RTL8188EU(S) driver
@@ -60,6 +66,16 @@ cp "build/ring-$FLAVOR"/*.ko "$M/kernel/drivers/spi/"
 mkdir -p "$M/kernel/drivers/usb"
 cp "build/hub-$FLAVOR"/*.ko "$M/kernel/drivers/usb/"
 
+# Android phones' drivers (build_netdrv.sh). This kernel's own cdc_ether was
+# built without what rndis_host needs from it, so it must not be there too
+[ -d "build/netdrv-$FLAVOR/ko" ] || ./build_netdrv.sh "$FLAVOR"
+PHONE="cdc_ether rndis_host cdc_ncm"
+mkdir -p "$M/kernel/drivers/net/dsomod"
+for m in $PHONE; do
+  find "$M/kernel" -name "$m.ko" -delete
+  cp "build/netdrv-$FLAVOR/ko/$m.ko" "$M/kernel/drivers/net/dsomod/"
+done
+
 # Dependencies come from the whole build's modules.dep: depmod run on the
 # shipped subset alone just leaves out a module that is not there (rfkill
 # under cfg80211 was lost that way), so the list is closed here.
@@ -80,6 +96,11 @@ cp "$M/modules.order" "$M/modules.builtin" "$D/" 2>/dev/null || true
 # another shipped module
 unres=$(/sbin/depmod -e -F "$O/System.map" -b "$GEN" "$KVER" 2>&1 | grep -v modules.builtin.modinfo || true)
 [ -z "$unres" ] || { echo "unresolved symbols in shipped modules:" >&2; echo "$unres" >&2; exit 1; }
+# modules.alias: which driver a plugged-in device gets. The staging driver
+# r8188eu has the same devices as rtl8xxxu: only DRIVERS= loads it
+sed -i '/ r8188eu$/d' "$D/modules.alias"
+# BusyBox's modprobe reads the text files only
+rm -f "$D"/modules.*.bin "$D/modules.symbols" "$D/modules.devname"
 
 if [ "$FLAVOR" = fw ]; then
   # the set's own place: S01kmodset.sh mounts it over /lib/modules/<kver>
@@ -120,6 +141,63 @@ cp dl/firmware/LICENCE.open-ath9k-htc-firmware dl/firmware/LICENCE.ralink-firmwa
    dl/firmware/LICENCE.ralink_a_mediatek_company_firmware \
    "$GEN/usr/share/dsomod-net/"
 echo "$KVER" > "$GEN/usr/share/dsomod-net/kernel_release"
-rm -rf "$TMP"
 echo "[net] staged for $KVER: $(find "$D" -name '*.ko' | wc -l) modules, $(du -sh "$GEN" | cut -f1)"
-grep -E '^kernel/.*(ath9k_htc|rt2800usb|rtl8xxxu|mt7601u|usbnet|asix)\.ko:' "$D/modules.dep"
+grep -E '^kernel/.*(ath9k_htc|rt2800usb|rtl8xxxu|mt7601u|rndis_host|asix)\.ko:' "$D/modules.dep" | cut -d: -f1
+
+# ------------------------------------------------ the adapters package's files
+# Its drivers go beside the main package's. Two are newer versions of drivers
+# in there (rtl8xxxu, r8152); dsomod-net puts the lines of its modules.dep and
+# modules.alias in front of the main package's and leaves out those two there.
+[ -x ../build/iphone/dsomod-usbmuxd ] || { echo "the iPhone program is not built: run 'make iphone'" >&2; exit 1; }
+A=../build/generated/adapters; T=build/adpstage; AD=$A/usr/share/dsomod-net/adapters
+rm -rf "$A" "$T"; mkdir -p "$A" "$AD" "$T"
+cp -r "$GEN/lib" "$T/"
+TD="$T/lib/modules/$KVER"; mkdir -p "$TD/kernel/drivers/net/adapters"
+REPL=""
+for f in "build/netdrv-$FLAVOR/ko"/*.ko; do
+  m=$(basename "$f" .ko)
+  case " $PHONE " in *" $m "*) continue ;; esac
+  old=$(find "$TD/kernel" -name "$m.ko"); [ -z "$old" ] || { rm "$old"; REPL="$REPL $m"; }
+  cp "$f" "$TD/kernel/drivers/net/adapters/"
+done
+# what they need of the kernel's build and the main package does not have
+mkdir -p "$M/kernel/drivers/net/adapters"
+for f in "$TD"/kernel/drivers/net/adapters/*.ko; do
+  find "$M/kernel" -name "${f##*/}" -delete; cp "$f" "$M/kernel/drivers/net/adapters/"
+done
+/sbin/depmod -b "$PWD/$TMP" "$KVER" 2>&1 | grep -v modules.builtin.modinfo || true
+for rel in $(grep '^kernel/drivers/net/adapters/' "$M/modules.dep" | sed 's/^[^:]*://'); do
+  [ -f "$TD/$rel" ] || cp "$M/$rel" "$TD/kernel/drivers/net/adapters/"
+done
+# WiFi 6 (build_wifi6.sh): its driver has a WiFi stack of its own, which must not
+# be mixed with the kernel's: its lines come from a tree without that one
+[ -d "build/wifi6-$FLAVOR/ko" ] || ./build_wifi6.sh "$FLAVOR"
+W6=build/w6stage; WD=$W6/lib/modules/$KVER; W6K=kernel/drivers/net/adapters/wifi6
+rm -rf "$W6"; mkdir -p "$WD"; cp -r "$M/kernel" "$WD/"; cp "$M/modules.order" "$M/modules.builtin" "$WD/" 2>/dev/null || true
+for rel in $(grep 'cfg80211\.ko' "$M/modules.dep" | cut -d: -f1); do rm -f "$WD/$rel"; done
+mkdir -p "$WD/$W6K"; cp "build/wifi6-$FLAVOR/ko"/*.ko "$WD/$W6K/"
+unres=$(/sbin/depmod -e -F "$O/System.map" -b "$W6" "$KVER" 2>&1 | grep '/wifi6/' || true)
+[ -z "$unres" ] || { echo "unresolved symbols in the WiFi 6 modules:" >&2; echo "$unres" >&2; exit 1; }
+for rel in $(grep "^$W6K/" "$WD/modules.dep" | tr ':' ' '); do
+  case "$rel" in $W6K/*) ;; *) [ -f "$TD/$rel" ] || { echo "WiFi 6 needs $rel, which is in no package" >&2; exit 1; } ;; esac
+done
+rm -rf "$TMP"
+unres=$(/sbin/depmod -e -F "$O/System.map" -b "$T" "$KVER" 2>&1 | grep -v modules.builtin.modinfo || true)
+[ -z "$unres" ] || { echo "unresolved symbols in the adapters' modules:" >&2; echo "$unres" >&2; exit 1; }
+grep '^kernel/drivers/net/adapters/' "$TD/modules.dep" > "$AD/modules.dep"
+for m in $(sed 's/:.*//; s/.*\///; s/\.ko$//; s/-/_/g' "$AD/modules.dep"); do grep " $m\$" "$TD/modules.alias" || true; done > "$AD/modules.alias"
+grep "^$W6K/" "$WD/modules.dep" >> "$AD/modules.dep"
+grep ' mt7921u$' "$WD/modules.alias" >> "$AD/modules.alias"
+mkdir -p "$TD/$W6K"; cp "$WD/$W6K"/*.ko "$TD/$W6K/"; rm -rf "$W6"
+echo $REPL > "$AD/replaces"
+mkdir -p "$A/lib/modules/$KVER/kernel/drivers/net" "$A/usr/bin"
+cp -r "$TD/kernel/drivers/net/adapters" "$A/lib/modules/$KVER/kernel/drivers/net/"
+cp ../build/iphone/dsomod-usbmuxd "$A/usr/bin/"
+mkdir -p "$A/lib/firmware"
+cp -r dl/firmware/adapters/. "$A/lib/firmware/"
+cp dl/firmware/rtlwifi/rtl8188eufw.bin "$A/lib/firmware/rtlwifi/"
+cp dl/firmware/LICENCE.mediatek ../src/iphone/LICENSES.txt netdrv/LICENSES-adapters.txt "$AD/"
+# the main package knows which devices this one is for, and says so (dsomod-net)
+cp "$AD/modules.alias" "$GEN/usr/share/dsomod-net/adapters.alias"
+rm -rf "$T"
+echo "[adapters] $(find "$A" -name '*.ko' | wc -l) modules (newer:$REPL), $(du -sh "$A" | cut -f1)"

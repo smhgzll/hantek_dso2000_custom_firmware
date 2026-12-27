@@ -1,0 +1,266 @@
+--- a/rtl8xxxu/core.c
++++ b/rtl8xxxu/core.c
+@@ -62,7 +62,7 @@
+ #define RTL8XXXU_TX_URB_LOW_WATER	25
+ #define RTL8XXXU_TX_URB_HIGH_WATER	32
+ 
+-static void rtl8xxxu_stop(struct ieee80211_hw *hw, bool suspend);
++static void rtl8xxxu_stop(struct ieee80211_hw *hw);
+ static int rtl8xxxu_submit_rx_urb(struct rtl8xxxu_priv *priv,
+ 				  struct rtl8xxxu_rx_urb *rx_urb);
+ 
+@@ -4831,21 +4831,21 @@
+ 	u16 network_type = WIRELESS_MODE_UNKNOWN;
+ 
+ 	if (hw->conf.chandef.chan->band == NL80211_BAND_5GHZ) {
+-		if (sta->deflink.vht_cap.vht_supported)
++		if (sta->vht_cap.vht_supported)
+ 			network_type = WIRELESS_MODE_AC;
+-		else if (sta->deflink.ht_cap.ht_supported)
++		else if (sta->ht_cap.ht_supported)
+ 			network_type = WIRELESS_MODE_N_5G;
+ 
+ 		network_type |= WIRELESS_MODE_A;
+ 	} else {
+-		if (sta->deflink.vht_cap.vht_supported)
++		if (sta->vht_cap.vht_supported)
+ 			network_type = WIRELESS_MODE_AC;
+-		else if (sta->deflink.ht_cap.ht_supported)
++		else if (sta->ht_cap.ht_supported)
+ 			network_type = WIRELESS_MODE_N_24G;
+ 
+-		if (sta->deflink.supp_rates[0] <= 0xf)
++		if (sta->supp_rates[0] <= 0xf)
+ 			network_type |= WIRELESS_MODE_B;
+-		else if (sta->deflink.supp_rates[0] & 0xf)
++		else if (sta->supp_rates[0] & 0xf)
+ 			network_type |= (WIRELESS_MODE_B | WIRELESS_MODE_G);
+ 		else
+ 			network_type |= WIRELESS_MODE_G;
+@@ -4937,7 +4937,7 @@
+ 
+ static void
+ rtl8xxxu_bss_info_changed(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+-			  struct ieee80211_bss_conf *bss_conf, u64 changed)
++			  struct ieee80211_bss_conf *bss_conf, u32 changed)
+ {
+ 	struct rtl8xxxu_vif *rtlvif = (struct rtl8xxxu_vif *)vif->drv_priv;
+ 	struct rtl8xxxu_priv *priv = hw->priv;
+@@ -4951,11 +4951,11 @@
+ 	rarpt = &priv->ra_report;
+ 
+ 	if (changed & BSS_CHANGED_ASSOC) {
+-		dev_dbg(dev, "Changed ASSOC: %i!\n", vif->cfg.assoc);
++		dev_dbg(dev, "Changed ASSOC: %i!\n", vif->bss_conf.assoc);
+ 
+ 		rtl8xxxu_set_linktype(priv, vif->type, rtlvif->port_num);
+ 
+-		if (vif->cfg.assoc) {
++		if (vif->bss_conf.assoc) {
+ 			u32 ramask;
+ 			int sgi = 0;
+ 			u8 highest_rate;
+@@ -4971,22 +4971,22 @@
+ 			}
+ 			macid = rtl8xxxu_get_macid(priv, sta);
+ 
+-			if (sta->deflink.ht_cap.ht_supported)
++			if (sta->ht_cap.ht_supported)
+ 				dev_info(dev, "%s: HT supported\n", __func__);
+-			if (sta->deflink.vht_cap.vht_supported)
++			if (sta->vht_cap.vht_supported)
+ 				dev_info(dev, "%s: VHT supported\n", __func__);
+ 
+ 			/* TODO: Set bits 28-31 for rate adaptive id */
+-			ramask = (sta->deflink.supp_rates[0] & 0xfff) |
+-				sta->deflink.ht_cap.mcs.rx_mask[0] << 12 |
+-				sta->deflink.ht_cap.mcs.rx_mask[1] << 20;
+-			if (sta->deflink.ht_cap.cap &
++			ramask = (sta->supp_rates[0] & 0xfff) |
++				sta->ht_cap.mcs.rx_mask[0] << 12 |
++				sta->ht_cap.mcs.rx_mask[1] << 20;
++			if (sta->ht_cap.cap &
+ 			    (IEEE80211_HT_CAP_SGI_40 | IEEE80211_HT_CAP_SGI_20))
+ 				sgi = 1;
+ 
+ 			highest_rate = fls(ramask) - 1;
+ 			if (rtl8xxxu_ht40_2g &&
+-			    (sta->deflink.ht_cap.cap & IEEE80211_HT_CAP_SUP_WIDTH_20_40))
++			    (sta->ht_cap.cap & IEEE80211_HT_CAP_SUP_WIDTH_20_40))
+ 				bw = RATE_INFO_BW_40;
+ 			else
+ 				bw = RATE_INFO_BW_20;
+@@ -5007,7 +5007,7 @@
+ 
+ 			/* joinbss sequence */
+ 			rtl8xxxu_write16(priv, REG_BCN_PSR_RPT,
+-					 0xc000 | vif->cfg.aid);
++					 0xc000 | vif->bss_conf.aid);
+ 
+ 			priv->fops->report_connect(priv, 0, H2C_MACID_ROLE_AP, true);
+ 		} else {
+@@ -5069,8 +5069,7 @@
+ 	return;
+ }
+ 
+-static int rtl8xxxu_start_ap(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+-			     struct ieee80211_bss_conf *link_conf)
++static int rtl8xxxu_start_ap(struct ieee80211_hw *hw, struct ieee80211_vif *vif)
+ {
+ 	struct rtl8xxxu_vif *rtlvif = (struct rtl8xxxu_vif *)vif->drv_priv;
+ 	struct rtl8xxxu_priv *priv = hw->priv;
+@@ -5583,12 +5582,12 @@
+ 	/* (tx_info->flags & IEEE80211_TX_CTL_AMPDU) && */
+ 	ampdu_enable = false;
+ 	if (ieee80211_is_data_qos(hdr->frame_control) && sta) {
+-		if (sta->deflink.ht_cap.ht_supported) {
++		if (sta->ht_cap.ht_supported) {
+ 			u32 ampdu, val32;
+ 			u8 *qc = ieee80211_get_qos_ctl(hdr);
+ 			u8 tid = qc[0] & IEEE80211_QOS_CTL_TID_MASK;
+ 
+-			ampdu = (u32)sta->deflink.ht_cap.ampdu_density;
++			ampdu = (u32)sta->ht_cap.ampdu_density;
+ 			val32 = ampdu << TXDESC_AMPDU_DENSITY_SHIFT;
+ 			tx_desc->txdw2 |= cpu_to_le32(val32);
+ 
+@@ -5602,7 +5601,7 @@
+ 	}
+ 
+ 	if (ieee80211_is_data_qos(hdr->frame_control) &&
+-	    sta && sta->deflink.ht_cap.cap &
++	    sta && sta->ht_cap.cap &
+ 	    (IEEE80211_HT_CAP_SGI_40 | IEEE80211_HT_CAP_SGI_20))
+ 		sgi = true;
+ 
+@@ -5649,7 +5648,7 @@
+ 				       struct ieee80211_vif *vif)
+ {
+ 	struct rtl8xxxu_priv *priv = hw->priv;
+-	struct sk_buff *skb = ieee80211_beacon_get(hw, vif, 0);
++	struct sk_buff *skb = ieee80211_beacon_get(hw, vif);
+ 	struct device *dev = &priv->udev->dev;
+ 	int retry;
+ 	u8 val8;
+@@ -5691,9 +5690,9 @@
+ 		return;
+ 	}
+ 
+-	if (vif->bss_conf.csa_active) {
+-		if (ieee80211_beacon_cntdwn_is_complete(vif, 0)) {
+-			ieee80211_csa_finish(vif, 0);
++	if (vif->csa_active) {
++		if (ieee80211_csa_is_complete(vif)) {
++			ieee80211_csa_finish(vif);
+ 			return;
+ 		}
+ 		schedule_delayed_work(&priv->update_beacon_work,
+@@ -5708,15 +5707,15 @@
+ {
+ 	return priv->vifs[port_num] &&
+ 	       priv->vifs[port_num]->type == NL80211_IFTYPE_STATION &&
+-	       priv->vifs[port_num]->cfg.assoc &&
++	       priv->vifs[port_num]->bss_conf.assoc &&
+ 	       ether_addr_equal(priv->vifs[port_num]->bss_conf.bssid, hdr->addr2);
+ }
+ 
+ static inline bool rtl8xxxu_is_sta_sta(struct rtl8xxxu_priv *priv)
+ {
+-	return (priv->vifs[0] && priv->vifs[0]->cfg.assoc &&
++	return (priv->vifs[0] && priv->vifs[0]->bss_conf.assoc &&
+ 		priv->vifs[0]->type == NL80211_IFTYPE_STATION) &&
+-	       (priv->vifs[1] && priv->vifs[1]->cfg.assoc &&
++	       (priv->vifs[1] && priv->vifs[1]->bss_conf.assoc &&
+ 		priv->vifs[1]->type == NL80211_IFTYPE_STATION);
+ }
+ 
+@@ -5897,7 +5896,7 @@
+ 			schedule_delayed_work(&priv->rx_urb_wq,
+ 					      msecs_to_jiffies(RTL8XXXU_RX_URB_RETRY_DELAY_MS));
+ 		else if (priv->rx_urb_pending_count > RTL8XXXU_RX_URB_PENDING_WATER)
+-			mod_delayed_work(system_percpu_wq, &priv->rx_urb_wq, 0);
++			mod_delayed_work(system_wq, &priv->rx_urb_wq, 0);
+ 	} else {
+ 		usb_free_urb(&rx_urb->urb);
+ 	}
+@@ -6082,8 +6081,8 @@
+ 
+ static inline bool rtl8xxxu_is_assoc(struct rtl8xxxu_priv *priv)
+ {
+-	return (priv->vifs[0] && priv->vifs[0]->cfg.assoc) ||
+-	       (priv->vifs[1] && priv->vifs[1]->cfg.assoc);
++	return (priv->vifs[0] && priv->vifs[0]->bss_conf.assoc) ||
++	       (priv->vifs[1] && priv->vifs[1]->bss_conf.assoc);
+ }
+ 
+ static
+@@ -6910,7 +6909,7 @@
+ 
+ static int rtl8xxxu_conf_tx(struct ieee80211_hw *hw,
+ 			    struct ieee80211_vif *vif,
+-			    unsigned int link_id, u16 queue,
++			    u16 queue,
+ 			    const struct ieee80211_tx_queue_params *param)
+ {
+ 	struct rtl8xxxu_priv *priv = hw->priv;
+@@ -7133,14 +7132,15 @@
+ 	switch (action) {
+ 	case IEEE80211_AMPDU_TX_START:
+ 		dev_dbg(dev, "%s: IEEE80211_AMPDU_TX_START\n", __func__);
+-		ampdu_factor = sta->deflink.ht_cap.ampdu_factor;
+-		ampdu_density = sta->deflink.ht_cap.ampdu_density;
++		ampdu_factor = sta->ht_cap.ampdu_factor;
++		ampdu_density = sta->ht_cap.ampdu_density;
+ 		rtl8xxxu_set_ampdu_factor(priv, ampdu_factor);
+ 		rtl8xxxu_set_ampdu_min_space(priv, ampdu_density);
+ 		dev_dbg(dev,
+ 			"Changed HT: ampdu_factor %02x, ampdu_density %02x\n",
+ 			ampdu_factor, ampdu_density);
+-		return IEEE80211_AMPDU_TX_START_IMMEDIATE;
++		ieee80211_start_tx_ba_cb_irqsafe(vif, sta->addr, tid);
++		break;
+ 	case IEEE80211_AMPDU_TX_STOP_CONT:
+ 	case IEEE80211_AMPDU_TX_STOP_FLUSH:
+ 	case IEEE80211_AMPDU_TX_STOP_FLUSH_CONT:
+@@ -7228,10 +7228,10 @@
+ 		int sgi = 0;
+ 		u32 rate_bitmap = 0;
+ 
+-		rate_bitmap = (sta->deflink.supp_rates[0] & 0xfff) |
+-				(sta->deflink.ht_cap.mcs.rx_mask[0] << 12) |
+-				(sta->deflink.ht_cap.mcs.rx_mask[1] << 20);
+-		if (sta->deflink.ht_cap.cap &
++		rate_bitmap = (sta->supp_rates[0] & 0xfff) |
++				(sta->ht_cap.mcs.rx_mask[0] << 12) |
++				(sta->ht_cap.mcs.rx_mask[1] << 20);
++		if (sta->ht_cap.cap &
+ 		    (IEEE80211_HT_CAP_SGI_40 | IEEE80211_HT_CAP_SGI_20))
+ 			sgi = 1;
+ 
+@@ -7529,11 +7529,11 @@
+ 	return ret;
+ 
+ error_out:
+-	rtl8xxxu_stop(hw, false);
++	rtl8xxxu_stop(hw);
+ 	return ret;
+ }
+ 
+-static void rtl8xxxu_stop(struct ieee80211_hw *hw, bool suspend)
++static void rtl8xxxu_stop(struct ieee80211_hw *hw)
+ {
+ 	struct rtl8xxxu_priv *priv = hw->priv;
+ 	unsigned long flags;
+@@ -7630,12 +7630,7 @@
+ }
+ 
+ static const struct ieee80211_ops rtl8xxxu_ops = {
+-	.add_chanctx = ieee80211_emulate_add_chanctx,
+-	.remove_chanctx = ieee80211_emulate_remove_chanctx,
+-	.change_chanctx = ieee80211_emulate_change_chanctx,
+-	.switch_vif_chanctx = ieee80211_emulate_switch_vif_chanctx,
+ 	.tx = rtl8xxxu_tx,
+-	.wake_tx_queue = ieee80211_handle_wake_tx_queue,
+ 	.add_interface = rtl8xxxu_add_interface,
+ 	.remove_interface = rtl8xxxu_remove_interface,
+ 	.config = rtl8xxxu_config,

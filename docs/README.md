@@ -15,6 +15,7 @@ Step by step, for using the scope:
 | Guide | What it covers |
 |---|---|
 | [guides/sdr.md](guides/sdr.md) | The radio receiver: the wire, the first station, the sound on the web page, without gaps, messages |
+| [guides/network-adapters.md](guides/network-adapters.md) | WiFi and Ethernet adapters, Android phones and iPhones: which driver, each step and message |
 | [guides/camera.md](guides/camera.md) | A USB microscope on the scope's screen |
 | [guides/spectrum.md](guides/spectrum.md) | Spectrum analyzer: zoom and harmonics |
 | [guides/lcr-meter.md](guides/lcr-meter.md) | LCR meter and voltmeter: the circuit, calibrating once, measuring |

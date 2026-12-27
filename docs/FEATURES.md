@@ -100,12 +100,17 @@ The menu has these pages:
 The stock kernel has no TCP/IP, so networking needs `dso3kb_dsomod_kernel_net.upk`.
 
 - **Tested WiFi adapter:** TP-Link **TL-WN722N v1** (Atheros AR9271). This is the only
-  adapter tested so far. Versions v2 and v3 of the TL-WN722N use a Realtek chip and do
-  not work.
-- **More WiFi drivers** (no adapter tried yet): Ralink RT5370, Realtek
-  RTL8188CUS/RTL8192CU/RTL8192EU/RTL8723AU/RTL8723BU (`rtl8xxxu`), MediaTek MT7601U.
-- **USB Ethernet:** drivers for ASIX, AX88179, Realtek r8152 and CDC Ethernet adapters are
-  included. So far they are tested only in the emulator, not with a real adapter.
+  adapter tested so far.
+- **More WiFi drivers** (no adapter tried yet): Ralink RT5370, MediaTek MT7601U and some Realtek
+  RTL8188/RTL8192 in the main package; since 0.19.0 many more in `dso3kb_dsomod_adapters.upk`:
+  RTL8192SU, RTL8188EU/FU (TL-WN722N v2/v3), WiFi 5 from Realtek and MediaTek
+  ([which adapter needs what](guides/network-adapters.md)).
+- **USB Ethernet:** ASIX, AX88179, Realtek and CDC Ethernet adapters, 2.5 Gbit/s ones with the adapters
+  package. So far they are tested only in the emulator, not with a real adapter.
+- **Phones** (0.19.0): the internet of an Android phone ([steps](guides/network-adapters.md#5-an-android-phone))
+  or an iPhone ([steps](guides/network-adapters.md#6-an-iphone-or-ipad)) over the USB cable. Not tried with a real phone yet.
+- **Adapter Report** (Utility → System): which adapter is plugged in, its driver and the kernel's messages, as a file
+  on the USB stick, without serial numbers and addresses.
 - **Settings** are read from a `dsomod_wifi.txt` file on a USB stick: WPA2, DHCP or a static
   IP. The scope can also create its own access point (`MODE=ap`).
 - **SSH:** `ssh admin@<ip>`. Root can log in with a key only.
