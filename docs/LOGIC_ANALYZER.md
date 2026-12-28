@@ -10,8 +10,8 @@ scope's own wave area, under CH1 and CH2 ([below](#d0d7-in-the-scopes-wave-area)
 "Saleae Logic" clone on a PC and passed through to the emulator (below). Not tried on a
 real scope yet. In particular, nobody knows yet how high a sample rate the scope's USB host
 can keep up with. Since 0.12.3 there is also an experimental driver for the
-[Kingst LA1010](#kingst-la1010-experimental), which one owner has used so far, and after
-0.19.0 one for the [Sipeed SLogic8 U2](#sipeed-slogic8-u2-experimental), which nobody has tried with a real one.
+[Kingst LA1010](#kingst-la1010-experimental), which one owner has used so far, and since
+0.20.0 one for the [Sipeed SLogic8 U2](#sipeed-slogic8-u2-experimental), which nobody has tried with a real one.
 
 ## Supported analyzers
 
@@ -131,7 +131,7 @@ how it was.
 
 ## Sipeed SLogic8 U2 (experimental)
 
-Also sold as "SLogic Combo 8". After 0.19.0 dsomod drives it with its eight channels, D0–D7. Everything else on this page works the
+Also sold as "SLogic Combo 8". Since 0.20.0 dsomod drives it with its eight channels, D0–D7. Everything else on this page works the
 same with it. **[Step by step](guides/slogic8-u2.md)**: its button and light, the wires, the first capture, every message.
 
 **Nobody has tried it with a real one.** The driver was written from what Sipeed documents about the protocol (the code is

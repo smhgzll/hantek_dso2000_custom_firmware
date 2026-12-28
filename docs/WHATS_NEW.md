@@ -2,6 +2,19 @@
 
 [← Back to the README](../README.md) · [Warnings](../README.md#-warnings-and-risks-read-this-first) · unofficial, AI-generated firmware
 
+## What is new in 0.20.0: Sipeed SLogic8 U2
+
+**The Logic Analyzer works with the Sipeed SLogic8 U2** ("SLogic Combo 8"), a small USB logic analyzer with 8 channels. It is in the main package, and the analyzer needs no file. It is experimental.
+
+* **D0–D7, 20 kHz to 20 MHz,** on the Logic Analyzer screen, as lines under CH1 and CH2, on the console and on the web page, with UART, I2C and SPI decoded.
+* **Missing samples are noticed.** This analyzer loses samples without a word when the scope reads too slowly. dsomod compares their number with the time that has passed, keeps what came before the hole, and says so. [What it can see and what not](LOGIC_ANALYZER.md#sipeed-slogic8-u2-experimental).
+* **The button.** The device has four functions and changes them with a button. When its light is not blue, the scope says what to do.
+* **Its inputs take 3.6 V at most.** Do not connect it to a 5 V circuit.
+
+**Nobody has tried it with a real one.** It was written from Sipeed's description of the protocol and checked in the emulator with a virtual one made from the same description. How fast a real scope can read it is not known: start with 1 MHz. [Step by step, with every message](guides/slogic8-u2.md)
+
+Everything else is as in 0.19.0. The driver package and the kernel packages are the same files as in that release.
+
 ## What is new in 0.19.0: many more adapters, phones, faster video
 
 **Many more WiFi and Ethernet adapters.** Until now dsomod had drivers for a few older WiFi chips and the common Ethernet ones. The new **driver package**, `dso3kb_dsomod_adapters.upk`, brings their drivers. It is a file of its own beside the main package, needs no new kernel, and is only worth installing when you have such an adapter or an iPhone.

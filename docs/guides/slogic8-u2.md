@@ -10,7 +10,7 @@ This connects a Sipeed SLogic8 U2, also sold as "SLogic Combo 8", to the scope a
 
 ## What you need
 
-- dsomod with the SLogic driver (it is in versions after 0.19.0; the version is at the top right of the dsomod menu and of the Logic Analyzer screen);
+- dsomod **0.20.0 or later** (the version is at the top right of the dsomod menu and of the Logic Analyzer screen);
 - the SLogic8 U2 and its USB cable. It needs no file and no program, and nothing is written to it;
 - if WiFi or other USB devices have to stay plugged in: a USB 2.0 hub with its own power supply.
 

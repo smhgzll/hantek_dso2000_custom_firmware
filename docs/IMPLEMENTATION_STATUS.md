@@ -13,7 +13,7 @@ Test columns:
 * **Real scope**: confirmed on a real scope, which so far means one DSO2D15. "not yet"
   means nobody has reported it. An emulator test does not count as a hardware test.
 
-The tables below were last gone through on 2026-12-17, for 0.12.1; the next section goes up to 0.19.0.
+The tables below were last gone through on 2026-12-17, for 0.12.1; the next section goes up to 0.20.0.
 
 ## Which version ran where
 
@@ -43,10 +43,11 @@ The tables below were last gone through on 2026-12-17, for 0.12.1; the next sect
 - **0.17.0:** the screen savers and the correction for WiFi were tried on the real scope on 2026-12-24 and 26 and are installed there since 2026-12-26, file by file over the network, with the WiFi adapter plugged in directly. How the saver tells a signal from none was improved after that, in the emulator only. The package was installed over 0.16.0 in the emulator on 2026-12-26.
 - **0.18.0:** composite video ran on a PC and in the emulator only when it was published, with made-up signals. The package was installed over 0.17.0 in the emulator on 2026-12-26; only the program and one menu file differ from 0.17.0's. The same evening these two files went onto the real scope over the network, and it showed a generator's test pictures.
 - **0.19.0:** the faster composite video and the corrected fast reader were tried on the real scope on 2026-12-26 and are installed there since 2026-12-27. The correction for the stop while a menu is painted, the drivers of both packages, the phones and Adapter Report have run in the emulator only, without the adapters and phones. The main package was installed over 0.18.0 and the driver package over that, in the emulator, on 2026-12-27.
+- **0.20.0:** the driver for the Sipeed SLogic8 U2 has run in the emulator only, with a virtual one. The package was installed over 0.19.0 in the emulator on 2026-12-28; only the program and the version differ from 0.19.0's.
 
 **Updates tried.**
 
-- **Tested in the emulator:** 0.18.0 to 0.19.0, 0.17.0 to 0.18.0, 0.16.0 to 0.17.0, 0.15.0 to 0.16.0, 0.14.0 to 0.15.0, 0.13.0 to 0.14.0, 0.12.6 to 0.13.0, 0.12.5 to 0.12.6, 0.12.4 to 0.12.5, 0.12.3 to 0.12.4, 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
+- **Tested in the emulator:** 0.19.0 to 0.20.0, 0.18.0 to 0.19.0, 0.17.0 to 0.18.0, 0.16.0 to 0.17.0, 0.15.0 to 0.16.0, 0.14.0 to 0.15.0, 0.13.0 to 0.14.0, 0.12.6 to 0.13.0, 0.12.5 to 0.12.6, 0.12.4 to 0.12.5, 0.12.3 to 0.12.4, 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
   0.11.0, uninstall, and 0.11.0 on the stock firmware with the network kernel. The last three ran
   on a copy of a real DSO2D15's flash, and its calibration files stayed the same to the byte. Not
   tested yet: straight from 0.1.0. On a real scope 0.11.0 was installed once, on a DSO2D15, and 0.12.0
@@ -107,7 +108,7 @@ The tables below were last gone through on 2026-12-17, for 0.12.1; the next sect
 | WiFi drivers `rtl8xxxu`, `mt7601u` (+ firmware) | plug in | the modules load; no dongle | not yet | 70-network |
 | Firewall kernel: netfilter + `r8188eu` (RTL8188EU(S)), its own module set ([kernel.md](kernel.md#the-firewall-kernel)) | `dso3kb_dsomod_kernel_fw.upk` (manual) | yes (install, boot, modules, back to the network kernel); `r8188eu` not loaded | not yet | kernel package + 70-network |
 | Firewall: `FIREWALL=1` ([SECURITY.md](SECURITY.md#the-firewall)) | `dsomod_wifi.txt`; `dsomod-firewall status` | yes | not yet | 70-network (needs the firewall kernel) |
-| USB logic analyzer, D0–D7 (FX2 + fx2lafw; since 0.12.3 the Kingst LA1010, experimental, used by one owner of a real one with 0.12.6; its files out of KingstVIS since 0.12.4; after 0.19.0 the Sipeed SLogic8 U2, experimental, never tried with a real one): capture, edge trigger, zoom; since 0.14.0 captures up to the free memory, keys to go through them, a bar with the whole capture ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) | Decode → Logic Analyzer (own screen); `dsomod la` | yes (virtual analyzers `usb-fx2la`, `usb-kingstla`, `usb-slogicla`; a real Saleae Logic clone passed through) | not yet (the real clone works on a PC up to 24 MHz) | 60-dsomod |
+| USB logic analyzer, D0–D7 (FX2 + fx2lafw; since 0.12.3 the Kingst LA1010, experimental, used by one owner of a real one with 0.12.6; its files out of KingstVIS since 0.12.4; since 0.20.0 the Sipeed SLogic8 U2, experimental, never tried with a real one): capture, edge trigger, zoom; since 0.14.0 captures up to the free memory, keys to go through them, a bar with the whole capture ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) | Decode → Logic Analyzer (own screen); `dsomod la` | yes (virtual analyzers `usb-fx2la`, `usb-kingstla`, `usb-slogicla`; a real Saleae Logic clone passed through) | not yet (the real clone works on a PC up to 24 MHz) | 60-dsomod |
 | D0–D7 lanes in phoenix's wave area, next to CH1/CH2 ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#d0d7-in-the-scopes-wave-area)) | Decode → (any decode type) → D0-D7, last page; `dsomod la lanes` | yes | not yet | 60-dsomod |
 | EXT sync: lanes lined up with CH1/CH2 through one wire, PA1 → EXT (experimental) | `dsomod la lanes set sync ext` | yes (`usb-fx2la ext=on,mirror=on`; `tests/la/ext_sync_measure.py`) | not yet | 60-dsomod |
 | UART, I2C, SPI decoding of analyzer captures | the analyzer screen; `dsomod la decode` | yes | not yet | 60-dsomod |

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20.0 (2026-12-28, pre-release): Sipeed SLogic8 U2
 
 ### Added
 
@@ -9,6 +9,18 @@
   with a real one yet. It needs no file and no extra package. The scope notices when samples are missing, which this analyzer
   does not say itself, and it says what to do when the analyzer's light is not blue.
 * The emulator has a virtual SLogic8 U2 (`SLOGICLA=1`).
+
+### Tested
+
+* The packages in the emulator, through the scope's own Update menu: 0.20.0 over 0.19.0, all settings stayed; a damaged package
+  and too little room changed nothing; the uninstall package, and installed anew. The driver package, the same file as in 0.19.0,
+  installed over 0.20.0 with 10 MB free, and stayed when the main package was installed once more. Neither package was
+  installed on a real scope.
+* The SLogic8 U2 in the emulator, with the virtual one made from the same description as the driver: every rate against a
+  known pattern, the trigger, UART, I2C and SPI, lost samples, a device that sends nothing, and the messages for the other
+  colours of the light. With the installed package, behind a USB hub: 100 kHz, 500 kHz and 1 MHz whole; at 8 MHz, which is too
+  fast there, it said that samples are missing. The virtual FX2 analyzer and Kingst LA1010 gave the same samples as before.
+* The savers' test, the logger's and the four menu tests in the emulator, and all 32 test groups on a PC.
 
 ## 0.19.0 (2026-12-27, pre-release): many more adapters, phones, faster video
 
