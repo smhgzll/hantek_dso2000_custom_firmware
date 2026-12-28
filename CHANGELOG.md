@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+* **Logic Analyzer: a driver for the Sipeed SLogic8 U2** ("SLogic Combo 8"), experimental ([step by step](docs/guides/slogic8-u2.md)).
+  Written from Sipeed's description of the protocol and tested in the emulator with a virtual one; nobody has tried it
+  with a real one yet. It needs no file and no extra package. The scope notices when samples are missing, which this analyzer
+  does not say itself, and it says what to do when the analyzer's light is not blue.
+* The emulator has a virtual SLogic8 U2 (`SLOGICLA=1`).
+
 ## 0.19.0 (2026-12-27, pre-release): many more adapters, phones, faster video
 
 ### Added

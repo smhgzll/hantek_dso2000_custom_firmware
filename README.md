@@ -73,7 +73,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | LCR meter | a 100 nF capacitor and a small coil, close to what a handheld meter says | yes |
 | Impedance graph, part tester, voltmeter | they open and close; no part was measured yet | yes |
 | Mouse | the pointer works | all clicks, with virtual mice |
-| Logic analyzer | Kingst LA1010: one owner reports that it works | FX2 and LA1010 |
+| Logic analyzer | Kingst LA1010: one owner reports that it works. SLogic8 U2: **no** | FX2, LA1010 and SLogic8 U2, all virtual |
 | Bode plot, harmonics, logger, arbitrary waveforms, keyboard, Ethernet | no | yes |
 | Backup package | yes, every file checked | yes |
 | Restore, generator calibration, USB fix, firewall kernel | no | yes |
@@ -532,14 +532,16 @@ The first two use the LCR meter's circuit and calibration. They switch Gen Out o
 
 <a name="kingst-la1010-step-by-step"></a><a name="a-long-capture-on-the-logic-analyzer-step-by-step"></a>
 
-A USB logic analyzer in the front port gives the scope 8 digital channels. Two kinds work: the cheap ones with a Cypress FX2 chip ("Saleae Logic" clones, 24 MHz), and the Kingst LA1010 (experimental).
+A USB logic analyzer in the front port gives the scope 8 digital channels. Three kinds work: the cheap ones with a Cypress FX2 chip ("Saleae Logic" clones, 24 MHz), the Kingst LA1010 (experimental), and, after 0.19.0, the Sipeed SLogic8 U2 (experimental, **not tried with a real one yet**).
+
+> **Look up what voltage your analyzer takes before you connect it.** The SLogic8 U2 takes 3.6 V at most, so a 5 V circuit can destroy it.
 
 1. Plug it in, its **GND** first onto the ground of your circuit. **Utility → Apps → Logic Analyzer**.
 2. Turn **V0** to a line on the left and the **horizontal position** knob to change it: **Rate**, **Buffer**, **Trigger**, **Decode** (UART, I2C, SPI).
 3. **RUN/STOP** captures. The **time base** knob zooms; **F1** to **F5** go through the capture.
 4. **Save to USB** writes a file for [PulseView](https://sigrok.org/wiki/PulseView).
 
-**[Setting up a Kingst LA1010](docs/guides/kingst-la1010.md)** · **[A long capture, step by step](docs/guides/logic-analyzer-long-capture.md)** · [everything about it](docs/LOGIC_ANALYZER.md)
+**[Setting up a Kingst LA1010](docs/guides/kingst-la1010.md)** · **[Setting up a Sipeed SLogic8 U2](docs/guides/slogic8-u2.md)** · **[A long capture, step by step](docs/guides/logic-analyzer-long-capture.md)** · [everything about it](docs/LOGIC_ANALYZER.md)
 
 ### The oscilloscope itself
 
@@ -689,6 +691,8 @@ ls -l out/
   in `workspace/custom_fw/firmware/fx2lafw/`), and libsigrok's fx2lafw driver as the
   reference for the analyzer's commands. libsigrok's kingst-la2016 driver is the reference for the
   Kingst LA1010's protocol (facts only, no code); sigrok-util's script can take Kingst's files out of KingstVIS.
+- **Sipeed**: its description of the SLogic protocol ([SLogic](https://github.com/sipeed/SLogic)) is the reference for the
+  SLogic8 U2's driver (facts only, no code).
 - **Linux's media drivers** (uvcvideo, videodev, videobuf2; GPL-2.0): the driver of the USB cameras, built from
   the network kernel's own source ([docs/CAMERA.md](docs/CAMERA.md#licence)).
 - **Other upstream projects:** QEMU, Linux, linux-firmware (the open ath9k_htc firmware

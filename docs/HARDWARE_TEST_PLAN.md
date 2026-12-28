@@ -67,7 +67,8 @@ For some steps you also need:
 
 - a USB keyboard;
 - an FX2 logic analyzer that runs fx2lafw (a "Saleae Logic" clone), or a Kingst LA1010 with its files
-  ([how to try it](LOGIC_ANALYZER.md#trying-it-and-reporting));
+  ([how to try it](LOGIC_ANALYZER.md#trying-it-and-reporting)), or a Sipeed SLogic8 U2
+  ([how to try it](guides/slogic8-u2.md));
 - a supported WiFi dongle or USB Ethernet adapter
   ([NETWORK.md](../workspace/custom_fw/docs/NETWORK.md)).
 

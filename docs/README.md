@@ -21,6 +21,7 @@ Step by step, for using the scope:
 | [guides/lcr-meter.md](guides/lcr-meter.md) | LCR meter and voltmeter: the circuit, calibrating once, measuring |
 | [guides/impedance-and-part-tester.md](guides/impedance-and-part-tester.md) | Impedance graph; naming parts and the pins of transistors |
 | [guides/kingst-la1010.md](guides/kingst-la1010.md) | Setting up a Kingst LA1010 logic analyzer |
+| [guides/slogic8-u2.md](guides/slogic8-u2.md) | Setting up a Sipeed SLogic8 U2 (Combo 8) logic analyzer |
 | [guides/logic-analyzer-long-capture.md](guides/logic-analyzer-long-capture.md) | Long captures on the logic analyzer |
 | [guides/mouse.md](guides/mouse.md) | The mouse: what can be clicked on each screen |
 | [guides/backup-and-recovery.md](guides/backup-and-recovery.md) | Backups, uninstalling, ways back |

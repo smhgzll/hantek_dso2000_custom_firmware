@@ -165,8 +165,9 @@ The USB logic analyzer on the scope's front port ([LOGIC_ANALYZER.md](LOGIC_ANAL
 |---|---|
 | `busy` | a capture is running (the web, the console or the analyzer's screen) |
 | `max` | the most samples a capture may take: half the free memory, at most 32M |
-| `rates` | the sample rates the analyzer plugged in can do, in Hz (a Kingst LA1010 has fewer than an FX2) |
-| `devices` | `{port, name, id, speed, fw, kingst}` for each analyzer: `id` is the USB ID (`04b4:8613`), `speed` the link in Mbit/s, `fw` whether its firmware is loaded (fx2lafw or Kingst's), `kingst` true for a Kingst |
+| `rates` | the sample rates the analyzer plugged in can do, in Hz (a Kingst LA1010 and an SLogic8 U2 have fewer than an FX2) |
+| `devices` | `{port, name, id, speed, fw, kingst, kind}` for each analyzer: `id` is the USB ID (`04b4:8613`), `speed` the link in Mbit/s, `fw` whether its firmware is loaded (fx2lafw or Kingst's; an SLogic8 U2 needs none: always true), `kind` one of `fx2`, `kingst`, `slogic`, `kingst` true for a Kingst |
+| `hint` | only when there is no analyzer, but a device that could be one: what to do, for example to press an SLogic's button until its light is blue |
 
 `POST /api/la` takes one capture:
 

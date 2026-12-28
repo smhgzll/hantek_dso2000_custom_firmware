@@ -313,11 +313,13 @@ int  cmd_overlay(int argc, char **argv);
 /* ------------------------------------------------------------------ la.c */
 #define LA_MAX_SAMPLES (32 << 20)
 enum { LA_PH_FIRMWARE, LA_PH_WAIT, LA_PH_CAPTURE };     /* progress phases */
+/* the kinds of analyzer; LA_KINGST (la_kingst.h) and LA_SLOGIC (la_slogic.h) are experimental */
+enum { LA_FX2, LA_KINGST, LA_SLOGIC };
 typedef struct {
     char port[32];                       /* sysfs name, e.g. "1-1.5" */
     uint16_t vid, pid;
     int busnum, devnum, speed, lafw;     /* lafw: fx2lafw (Kingst: Kingst's firmware) is running */
-    int kingst;                          /* a Kingst analyzer (77a1:01a2, experimental) */
+    int kind;                            /* LA_FX2 .. */
     const char *name, *fw;
 } la_dev_t;
 typedef struct { uint8_t lvl_mask, lvl_val, rise, fall, edge; } la_trig_t;
@@ -332,20 +334,22 @@ typedef struct {
     uint32_t n, trig;                    /* samples, index of the trigger sample */
     int triggered, high_speed;
     int stopped;                         /* the analyzer stopped: read too slowly */
+    int gap;                             /* (with stopped) it went on, but samples are missing after these */
     int forced;                          /* auto_ms ran out: the trigger sample is not a trigger */
     unsigned fw_major, fw_minor, revid;
     double secs_read, read_rate;         /* samples/s, from the first to the last transfer */
     uint64_t bytes_read;
-    uint32_t rate;                       /* the sample rate used (a Kingst may need a lower one) */
+    uint32_t rate;                       /* the sample rate used (not every analyzer has the one asked for) */
     char dev[96];
 } la_res_t;
 extern const uint32_t la_rates[];
 extern const int la_nrates;
 int  la_find(la_dev_t *list, int max);
 int  la_rate_ok(uint32_t rate);
-int  la_kingst_plugged(void);            /* 1: the analyzer plugged in is a Kingst */
+int  la_plugged(void);                   /* the kind of the analyzer plugged in, -1 none */
+const char *la_hint(void);               /* none, but a device that could be one: what to do; or NULL */
 int  la_kingst_missing(void);            /* 1: not all of Kingst's files are in /etc/dsomod/kingst */
-int  la_rate_fits(int kingst, uint32_t rate);   /* rate exact on that kind of analyzer */
+int  la_rate_fits(int kind, uint32_t rate);     /* rate exact on that kind of analyzer */
 typedef void (*la_tell_t)(void *ctx, const char *what, int percent);
 /* the LA1010's files from the USB stick: ready made, or out of KingstVIS (a minute): count */
 int  la_kingst_import(la_tell_t tell, void *ctx, char *msg, size_t n);

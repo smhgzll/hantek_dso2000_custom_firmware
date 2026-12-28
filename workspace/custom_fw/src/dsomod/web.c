@@ -1960,7 +1960,8 @@ static void api_arb_put(client_t *c, char *body)
 /* -------------------------------------------------------- logic analyzer
  * The analyzer on the front USB port (la.c, docs/LOGIC_ANALYZER.md).
  *   GET  /api/la   JSON: the analyzers plugged in, the rates the first one
- *                  can do (a Kingst has fewer than an FX2), the
+ *                  can do (the others have fewer than an FX2), "hint" (none
+ *                  is there, but a device that could be one), the
  *                  largest capture (half the free memory), busy (a capture
  *                  or the analyzer's screen holds it)
  *   POST /api/la   rate=HZ&n=SAMPLES&trig=T&pre=PCT&wait=S: one capture, in
@@ -1976,15 +1977,19 @@ static void api_la_get(client_t *c)
     sbuf_t s = {0};
     sb_add(&s, "{\"busy\":%s,\"max\":%d,\"rates\":[", la_busy() ? "true" : "false", la_max_samples());
     for (int i = 0, k = 0; i < la_nrates; i++)
-        if (la_rate_fits(n > 0 && d[0].kingst, la_rates[i])) sb_add(&s, "%s%u", k++ ? "," : "", (unsigned)la_rates[i]);
+        if (la_rate_fits(n > 0 ? d[0].kind : LA_FX2, la_rates[i])) sb_add(&s, "%s%u", k++ ? "," : "", (unsigned)la_rates[i]);
     sb_add(&s, "],\"devices\":[");
     for (int i = 0; i < n; i++) {
         sb_add(&s, "%s{\"port\":", i ? "," : ""); sb_str(&s, d[i].port);
         sb_add(&s, ",\"name\":"); sb_str(&s, d[i].name ? d[i].name : "");
-        sb_add(&s, ",\"id\":\"%04x:%04x\",\"speed\":%d,\"fw\":%s,\"kingst\":%s}", d[i].vid, d[i].pid, d[i].speed,
-               d[i].lafw ? "true" : "false", d[i].kingst ? "true" : "false");
+        sb_add(&s, ",\"id\":\"%04x:%04x\",\"speed\":%d,\"fw\":%s,\"kingst\":%s,\"kind\":\"%s\"}", d[i].vid, d[i].pid, d[i].speed,
+               d[i].lafw ? "true" : "false", d[i].kind == LA_KINGST ? "true" : "false",
+               d[i].kind == LA_KINGST ? "kingst" : d[i].kind == LA_SLOGIC ? "slogic" : "fx2");
     }
-    sb_add(&s, "]}");
+    sb_add(&s, "]");
+    const char *h = n ? NULL : la_hint();
+    if (h) { sb_add(&s, ",\"hint\":"); sb_str(&s, h); }
+    sb_add(&s, "}");
     reply_json(c, &s);
 }
 

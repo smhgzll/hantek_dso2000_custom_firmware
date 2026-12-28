@@ -39,6 +39,12 @@
 #                 driver, not from a real one: suniv/qemu/hw/usb/dev-kingstla.c).
 #                 It takes any firmware and FPGA file. KINGSTLA=0x04 or 0x07:
 #                 the other LA1010 versions. Same ports as FX2LA, not with it.
+#   SLOGICLA=1    virtual Sipeed SLogic8 U2 (usb-slogicla, written from Sipeed's
+#                 protocol notes, not from a real one:
+#                 suniv/qemu/hw/usb/dev-slogicla.c). SLOGICLA=realtime: what the
+#                 guest reads too late is lost, silently. SLOGICLA=OPTIONS: the
+#                 device's own, e.g. pid=0x0300 or realtime=on,deaf=1. Same
+#                 ports as FX2LA, not with it.
 #   EXTSERIAL=<port>  an FTDI USB serial adapter (QEMU usb-serial, 0403:6001)
 #                 whose other end is a socket on 127.0.0.1:<port> inside the
 #                 container, for dsomod's external module (docs/EXT_MODULE.md):
@@ -145,11 +151,12 @@ fi
 STICKPORT=1; NETPORT=1; LAPORT=1; EXTPORT=1
 [ "${FX2LA:-0}" = 0 ] && FX2LA=""
 [ "${KINGSTLA:-0}" = 0 ] && KINGSTLA=""
-[ -z "$FX2LA" ] || [ -z "$KINGSTLA" ] || { echo "FX2LA or KINGSTLA, not both" >&2; exit 1; }
+[ "${SLOGICLA:-0}" = 0 ] && SLOGICLA=""
+case "${FX2LA:+x}${KINGSTLA:+x}${SLOGICLA:+x}" in xx*) echo "one of FX2LA, KINGSTLA and SLOGICLA" >&2; exit 1 ;; esac
 NUSB=0
 [ -n "${USB:-}" ] && NUSB=$((NUSB + 1))
 [ "${USBNET:-0}" = 1 ] && NUSB=$((NUSB + 1))
-[ -n "$FX2LA$KINGSTLA" ] && NUSB=$((NUSB + 1))
+[ -n "$FX2LA$KINGSTLA$SLOGICLA" ] && NUSB=$((NUSB + 1))
 [ -n "${EXTSERIAL:-}" ] && NUSB=$((NUSB + 1))
 if [ "$NUSB" -ge 2 ]; then
   # 1.3 and 1.4 stay free for suniv/tools/usbinput.py (keyboard, mouse)
@@ -194,6 +201,16 @@ if [ -n "$KINGSTLA" ]; then
   esac
   echo "Kingst LA1010 (virtual, KINGSTLA=$KINGSTLA): port $LAPORT"
 fi
+if [ -n "$SLOGICLA" ]; then
+  case "$SLOGICLA" in
+    1) SLOGICLA="" ;;
+    realtime) SLOGICLA=",realtime=on" ;;
+    *=*) SLOGICLA=",$SLOGICLA" ;;
+    *) echo "SLOGICLA: want 1, realtime or OPTION=VALUE[,...]" >&2; exit 1 ;;
+  esac
+  ARGS+=(-device "usb-slogicla,id=slogicla0,port=$LAPORT$SLOGICLA")
+  echo "Sipeed SLogic8 U2 (virtual$SLOGICLA): port $LAPORT"
+fi
 if [ -n "${EXTSERIAL:-}" ]; then
   [[ "$EXTSERIAL" =~ ^[0-9]+$ ]] || { echo "EXTSERIAL: want a TCP port, e.g. 5556" >&2; exit 1; }
   ARGS+=(-chardev "socket,id=extser,host=127.0.0.1,port=$EXTSERIAL,server=on,wait=off"
@@ -201,7 +218,7 @@ if [ -n "${EXTSERIAL:-}" ]; then
   echo "FTDI serial adapter (external module): port $EXTPORT, other end 127.0.0.1:$EXTSERIAL in the container"
 fi
 if [ -n "${UVCCAM:-}" ]; then
-  { [ -z "${USB:-}" ] && [ "${USBNET:-0}" != 1 ] && [ -z "$FX2LA$KINGSTLA" ] && [ -z "${EXTSERIAL:-}${HOSTUSB:-}" ]; } || \
+  { [ -z "${USB:-}" ] && [ "${USBNET:-0}" != 1 ] && [ -z "$FX2LA$KINGSTLA$SLOGICLA" ] && [ -z "${EXTSERIAL:-}${HOSTUSB:-}" ]; } || \
     { echo "UVCCAM: alone on the port (it needs high speed); or swap it in later, see suniv/README.md" >&2; exit 1; }
   UVCCAM=$(realpath "$UVCCAM")
   case "$UVCCAM" in "$(cd ../.. && pwd)"/*) ;; *) echo "UVCCAM: $UVCCAM must be inside the workspace" >&2; exit 1 ;; esac
@@ -210,7 +227,7 @@ if [ -n "${UVCCAM:-}" ]; then
 fi
 DEV=()
 if [ -n "${HOSTUSB:-}" ]; then
-  { [ -z "${USB:-}" ] && [ "${USBNET:-0}" != 1 ] && [ -z "$FX2LA$KINGSTLA" ] && [ -z "${EXTSERIAL:-}" ]; } || \
+  { [ -z "${USB:-}" ] && [ "${USBNET:-0}" != 1 ] && [ -z "$FX2LA$KINGSTLA$SLOGICLA" ] && [ -z "${EXTSERIAL:-}" ]; } || \
     { echo "HOSTUSB: not with USB/USBNET/FX2LA/EXTSERIAL (one high-speed root port)" >&2; exit 1; }
   [[ "$HOSTUSB" =~ ^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$ ]] || \
     { echo "HOSTUSB: want vid:pid, e.g. 0cf3:9271" >&2; exit 1; }

@@ -29,8 +29,8 @@
 #   make test-tv     the TV screen's decoders on a made-up station and on made-up composite video, with pictures (cc)
 #   make test-pbulk  how the fast reader of the FPGA's memory decides between its ways (cc)
 #   make test-mouse  the mouse pointer: pixels, clicks and keys, on a framebuffer that is a file (cc)
-#   make test-la    the logic analyzer's decoders against test vectors, the Kingst protocol and
-#                   KingstVIS's files (cc, node, python3; rcc and g++ if there)
+#   make test-la    the logic analyzer's decoders against test vectors, the Kingst and SLogic
+#                   protocols and KingstVIS's files (cc, node, python3; rcc and g++ if there)
 #   make test-gfx   the rounded boxes' and the traces' fast paths against the plain ones (cc)
 #   make test-clock  the RTC modules' registers and the time zones, on fake chips (cc)
 #   make test-keys  the front panel's event queue against libanolis's rule (cc)
@@ -155,6 +155,8 @@ test-la:
 	mkdir -p build
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/kingst_test tests/la/kingst_test.c
 	build/kingst_test
+	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/slogic_test tests/la/slogic_test.c -lm
+	build/slogic_test
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/kvis_host tests/la/kvis_host.c src/dsomod/kvis.c
 	python3 -I tests/la/kvis_test.py build/kvis_host
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/la_view_test tests/la/view_test.c src/dsomod/la_view.c src/dsomod/la_decode.c

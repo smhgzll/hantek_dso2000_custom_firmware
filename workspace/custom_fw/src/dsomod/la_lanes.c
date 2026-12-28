@@ -449,10 +449,10 @@ static int lanes_run(void)
          * so only the part of the screen right of it is captured */
         double x_s0 = k.sync ? xt + (double)k.ext_ns * 1000.0 / (double)s.tb_ps * s.px_div : xt;
         double cap_s = span;
-        int kingst = la_kingst_plugged();
-        if (k.sync && kingst) {
-            /* EXT sync needs fx2lafw's PA1 pulse; a Kingst has none */
-            status(&w, LN_WARN, "D0\xe2\x80\x93" "D7 \xc2\xb7 EXT sync needs an FX2 analyzer (its PA1); a Kingst has none");
+        int kind = la_plugged();
+        if (k.sync && kind > LA_FX2) {
+            /* EXT sync needs fx2lafw's PA1 pulse; the others have none */
+            status(&w, LN_WARN, "D0\xe2\x80\x93" "D7 \xc2\xb7 EXT sync needs an FX2 analyzer (its PA1), not this one");
             w.ncol = 0;
             publish(m, &w);
             nap(1000);
@@ -471,7 +471,7 @@ static int lanes_run(void)
         }
         uint32_t rmax = rate_cap && rate_cap < k.rate_max ? rate_cap : k.rate_max, rate = 0;
         for (int i = la_nrates - 1; i >= 0; i--)
-            if (la_rates[i] <= rmax && la_rate_fits(kingst, la_rates[i]) &&
+            if (la_rates[i] <= rmax && la_rate_fits(kind, la_rates[i]) &&
                 (la_rates[i] * cap_s <= LANES_MAX_N || i == 0)) { rate = la_rates[i]; break; }
         double spp = rate * tb / s.px_div;                     /* samples a column */
         double need = k.sync ? cap_s * rate + 2 : spp * s.plot_w + 2;
@@ -513,7 +513,7 @@ static int lanes_run(void)
                  * while: after 20 good captures the next one up is tried) */
                 good = 0;
                 uint32_t lower = 0;
-                for (int i = 0; i < la_nrates; i++) if (la_rates[i] < rate && la_rate_fits(kingst, la_rates[i])) lower = la_rates[i];
+                for (int i = 0; i < la_nrates; i++) if (la_rates[i] < rate && la_rate_fits(kind, la_rates[i])) lower = la_rates[i];
                 if (++slow >= 2 && lower) {
                     slow = 0;
                     char a[16], b[16];
@@ -524,7 +524,7 @@ static int lanes_run(void)
                 }
                 if (lower) continue;
             }
-            if (strstr(err, "no logic analyzer")) status(&w, LN_ERR, "D0\xe2\x80\x93" "D7: no logic analyzer on the USB port");
+            if (strstr(err, "no logic analyzer (")) status(&w, LN_ERR, "D0\xe2\x80\x93" "D7: no logic analyzer on the USB port");
             else status(&w, LN_ERR, "D0\xe2\x80\x93" "D7: %.68s", err);
             w.ncol = 0;
             publish(m, &w);

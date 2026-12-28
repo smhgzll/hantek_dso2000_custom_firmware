@@ -106,6 +106,10 @@ make suniv-stop
   `FX2LA`, with the same test pattern on D0..D7. It was written from libsigrok's driver, not from a
   real analyzer. It takes any firmware and FPGA file, so made-up ones do; it refuses a start with
   wrong registers and says why on QEMU's console. `KINGSTLA=0x04` / `0x07`: the other LA1010 versions.
+* `SLOGICLA=1`: a virtual Sipeed SLogic8 U2 (`hw/usb/dev-slogicla.c`, `359f:3000`) on the same port, with the same
+  test pattern. It was written from Sipeed's protocol notes, not from a real analyzer. `SLOGICLA=realtime` makes the
+  samples at the real rate and loses what the guest reads too late, without a word, as the real one does (the
+  `lost` property counts them). `SLOGICLA=pid=0x0300`: older firmware; `SLOGICLA=deaf=1`: the first start is ignored.
 * `UVCCAM=FILE`: a virtual USB microscope camera (`hw/usb/dev-uvccam.c`, `1d6b:0102`) with the endpoints of a real one
   (Motion-JPEG in isochronous packets of 1024 bytes). It sends the JPEG pictures in FILE one after the other: record a
   camera with `ffmpeg -f v4l2 -input_format mjpeg -video_size 640x480 -i /dev/video0 -c copy -t 5 -f mjpeg FILE`

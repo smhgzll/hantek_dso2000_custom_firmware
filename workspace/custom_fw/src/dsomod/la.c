@@ -28,6 +28,10 @@
  * stream on bulk endpoint 0x82 until the next start. Everything goes
  * through Linux usbfs (/dev/bus/usb), no libusb.
  *
+ * Two others stream the same bytes and are EXPERIMENTAL (never tried on a real
+ * one): the Kingst LA1010 (la_kingst.h) and the Sipeed SLogic8 U2 (la_slogic.h;
+ * needs no firmware file; SLOGIC_GAPS=1 in la.conf: go on when samples are missing).
+ *
  * The analyzer cannot pause. If the scope reads more slowly than the sample
  * rate, the FX2's FIFO (2 KB) fills, and fx2lafw's GPIF waveform then ends
  * the acquisition and resets the FIFO: no more samples come, and the ones
@@ -60,6 +64,7 @@
 #include <linux/usbdevice_fs.h>
 #include "kvis.h"
 #include "la_kingst.h"
+#include "la_slogic.h"
 
 #define SYS_USB       "/sys/bus/usb/devices"
 #define FW_DIR        SHARE_DIR "/fx2lafw"
@@ -78,13 +83,15 @@
 static const struct {
     uint16_t vid, pid;
     const char *fw, *name;
-    int kingst;
+    int kind;
 } models[] = {
-    { 0x0925, 0x3881, "fx2lafw-saleae-logic.fw",   "Saleae Logic or clone", 0 },
-    { 0x04b4, 0x8613, "fx2lafw-cypress-fx2.fw",    "Cypress FX2 board", 0 },
-    { 0x1d50, 0x608c, "fx2lafw-sigrok-fx2-8ch.fw", "sigrok FX2 LA (8ch)", 0 },
-    { 0x08a9, 0x0014, "fx2lafw-cwav-usbeeax.fw",   "USBee AX or clone", 0 },
-    { KINGST_VID, KINGST_PID, KINGST_FW_FILE,      "Kingst LA (experimental)", 1 },
+    { 0x0925, 0x3881, "fx2lafw-saleae-logic.fw",   "Saleae Logic or clone", LA_FX2 },
+    { 0x04b4, 0x8613, "fx2lafw-cypress-fx2.fw",    "Cypress FX2 board", LA_FX2 },
+    { 0x1d50, 0x608c, "fx2lafw-sigrok-fx2-8ch.fw", "sigrok FX2 LA (8ch)", LA_FX2 },
+    { 0x08a9, 0x0014, "fx2lafw-cwav-usbeeax.fw",   "USBee AX or clone", LA_FX2 },
+    { KINGST_VID, KINGST_PID, KINGST_FW_FILE,      "Kingst LA (experimental)", LA_KINGST },
+    { SLOGIC_VID, SLOGIC_PID, "",                  "Sipeed SLogic8 U2 (experimental)", LA_SLOGIC },
+    { SLOGIC_VID, SLOGIC_PID_OLD, "",              "Sipeed SLogic Combo 8 (experimental)", LA_SLOGIC },
 };
 
 const uint32_t la_rates[] = {
@@ -140,8 +147,9 @@ static int read_dev(const char *name, la_dev_t *d)
     char man[32], prod[32];
     sysattr(name, "manufacturer", man, sizeof man);
     sysattr(name, "product", prod, sizeof prod);
-    d->kingst = models[m].kingst;
-    d->lafw = d->kingst ? iproduct_of(name) == KINGST_IPRODUCT
+    d->kind = models[m].kind;
+    d->lafw = d->kind == LA_SLOGIC ? 1                         /* its own, always there */
+            : d->kind == LA_KINGST ? iproduct_of(name) == KINGST_IPRODUCT
                         : !strcmp(man, "sigrok") && !strncmp(prod, "fx2lafw", 7);
     d->name = models[m].name;
     d->fw = models[m].fw;
@@ -160,6 +168,22 @@ int la_find(la_dev_t *list, int max)
     }
     closedir(dir);
     return n;
+}
+
+const char *la_hint(void)
+{
+    DIR *dir = opendir(SYS_USB);
+    struct dirent *e;
+    const char *h = NULL;
+    char v[16];
+    if (!dir) return NULL;
+    while (!h && (e = readdir(dir))) {
+        if (e->d_name[0] == '.' || strchr(e->d_name, ':')) continue;
+        if (sysattr(e->d_name, "idVendor", v, sizeof v) || strtoul(v, NULL, 16) != SLOGIC_VID) continue;
+        if (sysattr(e->d_name, "idProduct", v, sizeof v) == 0) h = slogic_hint((uint16_t)strtoul(v, NULL, 16));
+    }
+    closedir(dir);
+    return h;
 }
 
 /* /dev/bus/usb/BBB/DDD, made in /tmp if mdev did not make it */
@@ -341,7 +365,7 @@ static int kingst_file(const char *name, char *path, size_t n)
 static int load_firmware(la_dev_t *d, char *err, size_t el)
 {
     char path[PATH_MAX];
-    if (d->kingst) {
+    if (d->kind == LA_KINGST) {
         if (kingst_file(d->fw, path, sizeof path)) {
             snprintf(err, el, "no %s: put KingstVIS for Linux (Kingst's download) on a USB stick and open Decode > "
                      "Logic Analyzer with it", d->fw);
@@ -359,7 +383,7 @@ static int load_firmware(la_dev_t *d, char *err, size_t el)
 
     int fd = open_node(d);
     if (fd < 0) { snprintf(err, el, "cannot open the USB device: %s", strerror(errno)); return -1; }
-    if (d->kingst) {
+    if (d->kind == LA_KINGST) {
         int cfg = 1;                          /* as libsigrok's FX2 loader */
         ioctl(fd, USBDEVFS_SETCONFIGURATION, &cfg);
     }
@@ -388,7 +412,7 @@ static int load_firmware(la_dev_t *d, char *err, size_t el)
             return 0;
         }
     }
-    snprintf(err, el, d->kingst ? "the analyzer did not come back with Kingst's firmware"
+    snprintf(err, el, d->kind == LA_KINGST ? "the analyzer did not come back with Kingst's firmware"
                                 : "the analyzer did not come back with fx2lafw");
     return -1;
 }
@@ -424,16 +448,38 @@ static const kingst_model_t *la1010(void)
     return NULL;
 }
 
-int la_rate_fits(int kingst, uint32_t rate)
+int la_rate_fits(int kind, uint32_t rate)
 {
     if (!la_rate_ok(rate)) return 0;
-    return !kingst || kingst_divider(la1010(), rate) != 0;
+    if (kind == LA_SLOGIC) return slogic_rate_fits(rate);
+    return kind != LA_KINGST || kingst_divider(la1010(), rate) != 0;
 }
 
-int la_kingst_plugged(void)
+int la_plugged(void)
 {
     la_dev_t d;
-    return la_find(&d, 1) == 1 && d.kingst;
+    return la_find(&d, 1) == 1 ? d.kind : -1;
+}
+
+/* --------------------------------------------------------- SLogic device */
+
+static int slogic_run(int fd, uint32_t wire)
+{
+    uint8_t cmd[4];
+    slogic_start_cmd(wire, cmd);
+    return ctrl(fd, 0x40, SLOGIC_CMD_START, 0, cmd, sizeof cmd) == sizeof cmd ? 0 : -1;
+}
+
+/* its stop: read until nothing comes (at most 0.3 s) */
+static void slogic_drain(int fd)
+{
+    uint8_t *b = malloc(LA_URB_MAX);
+    double t0 = now_s();
+    while (b && now_s() - t0 < 0.3) {
+        struct usbdevfs_bulktransfer t = { .ep = SLOGIC_EP_DATA, .len = LA_URB_MAX, .timeout = 20, .data = b };
+        if (ioctl(fd, USBDEVFS_BULK, &t) <= 0) break;
+    }
+    free(b);
 }
 
 /* --------------------------------------------------------- Kingst device */
@@ -647,9 +693,14 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
     uint8_t cmd[3];
     uint32_t rate = cfg->rate;
     memset(res, 0, sizeof *res);
-    if (la_find(devs, 4) < 1) { snprintf(err, el, "no logic analyzer (FX2 or Kingst) on the USB port"); return -1; }
+    if (la_find(devs, 4) < 1) {
+        const char *h = la_hint();
+        snprintf(err, el, "%s", h ? h : "no logic analyzer (FX2, Kingst LA1010, SLogic8 U2) on the USB port");
+        return -1;
+    }
     la_dev_t *d = &devs[0];
-    if (!d->kingst && rate_cmd(rate, cmd)) { snprintf(err, el, "sample rate %u not possible", (unsigned)rate); return -1; }
+    const int kingst = d->kind == LA_KINGST, slogic = d->kind == LA_SLOGIC;
+    if (!kingst && rate_cmd(rate, cmd)) { snprintf(err, el, "sample rate %u not possible", (unsigned)rate); return -1; }
     if (!d->lafw) {
         if (progress && progress(ctx, LA_PH_FIRMWARE, 0)) { snprintf(err, el, "cancelled"); return -1; }
         if (load_firmware(d, err, el)) return -1;
@@ -673,9 +724,21 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
     struct usbdevfs_urb urb[LA_URBS_MAX];
     kingst_unpack_t ku;
     memset(&ku, 0, sizeof ku);
+    uint32_t wire = rate;                /* samples/s on the USB cable */
+    unsigned div = 1, skip = 0;          /* SLogic below 1 MHz: one of div is kept */
+    slogic_gap_t gap = { 0 };
+    size_t whole = 0;                    /* samples kept that surely have no gap */
+    int gaps_ok = 0;
     res->high_speed = d->speed >= 480;
-    if (d->kingst) {
+    if (kingst) {
         if (kingst_prepare(fd, d, &rate, res, progress, ctx, err, el)) goto out;
+        wire = rate;
+    } else if (slogic) {
+        conf_t c = {0};
+        conf_load(&c, LA_CONF);
+        gaps_ok = (int)conf_int(&c, "SLOGIC_GAPS", 0);
+        rate = slogic_rate(rate, &wire, &div);
+        slogic_drain(fd);                /* of a capture that was cut short */
     } else {
         uint8_t ver[2] = {0}, revid = 0;
         if (ctrl(fd, 0xc0, CMD_GET_FW_VERSION, 0, ver, 2) != 2 || ver[0] != 1) {
@@ -689,23 +752,23 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
 
     /* about 10 ms of samples per transfer, 512-byte multiples (libsigrok);
      * the Kingst's stream of 8 channels is one byte a sample too */
-    size_t usz = (rate / 100 + 511) & ~(size_t)511;
+    size_t usz = (wire / 100 + 511) & ~(size_t)511;
     if (usz < 512) usz = 512;
     if (usz > LA_URB_MAX) usz = LA_URB_MAX;
-    nurb = (int)((rate / 2) / usz);
+    nurb = (int)((wire / 2) / usz);
     if (nurb < 4) nurb = 4;
     if (nurb > LA_URBS_MAX) nurb = LA_URBS_MAX;
     mem = malloc(usz * (size_t)nurb);
-    if (d->kingst) conv = malloc(usz + 16);
-    if (!mem || (d->kingst && !conv)) { snprintf(err, el, "out of memory"); goto stop; }
-    if (d->kingst && ctrlx(fd, 0x40, KR_BULK_RESET, 0, 0, NULL, 0) != 0) {
+    if (kingst || div > 1) conv = malloc(usz + 16);
+    if (!mem || ((kingst || div > 1) && !conv)) { snprintf(err, el, "out of memory"); goto stop; }
+    if (kingst && ctrlx(fd, 0x40, KR_BULK_RESET, 0, 0, NULL, 0) != 0) {
         snprintf(err, el, "the Kingst analyzer refused a reset: %s", strerror(errno));
         goto stop;
     }
     memset(urb, 0, sizeof urb);
     for (int i = 0; i < nurb; i++) {
         urb[i].type = USBDEVFS_URB_TYPE_BULK;
-        urb[i].endpoint = d->kingst ? KINGST_EP_DATA : LA_EP_IN;
+        urb[i].endpoint = kingst ? KINGST_EP_DATA : slogic ? SLOGIC_EP_DATA : LA_EP_IN;
         urb[i].buffer = mem + usz * (size_t)i;
         urb[i].buffer_length = (int)usz;
         if (ioctl(fd, USBDEVFS_SUBMITURB, &urb[i])) {
@@ -714,7 +777,7 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
         }
         inflight++;
     }
-    if (d->kingst ? kingst_run(fd, 1) != 0 : ctrl(fd, 0x40, CMD_START, 0, cmd, 3) != 3) {
+    if (kingst ? kingst_run(fd, 1) != 0 : slogic ? slogic_run(fd, wire) != 0 : ctrl(fd, 0x40, CMD_START, 0, cmd, 3) != 3) {
         snprintf(err, el, "start command failed: %s", strerror(errno));
         goto stop;
     }
@@ -732,12 +795,16 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
     double t0 = now_s(), tfirst = 0, tlast = 0, tnext = t0;
     /* no transfer for this long after the samples started: the FIFO ran
      * over and fx2lafw stopped (4 transfers' time, at least 1 s) */
-    double stall = 4.0 * (double)usz / rate;
+    double stall = 4.0 * (double)usz / wire;
     if (stall < 1.0) stall = 1.0;
     uint64_t bytes = 0;
+    int again = slogic;              /* no samples: the start is sent once more */
+    const int gapcheck = slogic && !gaps_ok;
+    double settle = 0;               /* > 0: a full capture, but was it whole? until then */
+    int open = 0;                    /* the last look left that open */
     la_stop = 0;
 
-    while (have < n) {
+    while (have < n || settle > 0) {
         struct pollfd pf = { .fd = fd, .events = POLLOUT };
         if (poll(&pf, 1, 200) < 0 && errno != EINTR) { snprintf(err, el, "poll: %s", strerror(errno)); goto stop; }
         double now = now_s();
@@ -754,8 +821,15 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
             rc = 1;
             goto stop;
         }
+        if (again && bytes == 0 && now - t0 > 1.0) {
+            again = 0;
+            slogic_run(fd, wire);
+            t0 = now;
+        }
         if (bytes == 0 && now - t0 > 3.0) {
-            snprintf(err, el, "no samples from the analyzer within 3 s (at a high rate the "
+            snprintf(err, el, slogic ? "no samples from the analyzer within 3 s: take it out, put it in "
+                     "again and see that its light is blue" :
+                     "no samples from the analyzer within 3 s (at a high rate the "
                      "scope may read too slowly and the analyzer stops: try a lower rate)");
             goto stop;
         }
@@ -764,14 +838,18 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
             res->stopped = 1;
             snprintf(err, el, "the analyzer stopped after %llu samples: the scope read too "
                      "slowly (FIFO overflow). Choose a lower sample rate",
-                     (unsigned long long)(bytes));
+                     (unsigned long long)(bytes / div));
             goto stop;
         }
         /* at most one round of transfers per pass: with samples always
          * waiting, the checks above must still run (timeout, Ctrl-C) */
         struct usbdevfs_urb *u;
-        for (int k = 0; k < nurb && have < n && ioctl(fd, USBDEVFS_REAPURBNDELAY, &u) == 0; k++) {
+        uint64_t was = bytes;
+        double treap = now;          /* when the last transfer was taken */
+        int k;
+        for (k = 0; k < nurb && (have < n || gapcheck) && ioctl(fd, USBDEVFS_REAPURBNDELAY, &u) == 0; k++) {
             inflight--;
+            if (gapcheck) treap = now_s();
             if (u->status) {
                 snprintf(err, el, "USB transfer error %d (%s)", u->status, strerror(-u->status));
                 goto stop;
@@ -781,7 +859,8 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
             if (len && !tfirst) tfirst = now;
             if (len) tlast = now;
             bytes += len;
-            if (d->kingst) { len = kingst_unpack8(&ku, p, len, conv); p = conv; }
+            if (kingst) { len = kingst_unpack8(&ku, p, len, conv); p = conv; }
+            else if (div > 1) { len = slogic_keep(div, &skip, p, len, conv); p = conv; }
             for (size_t i = 0; i < len && have < n; i++) {
                 uint8_t s = p[i];
                 if (!triggered) {
@@ -806,13 +885,39 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
                 }
                 buf[have++] = s;
             }
-            if (have < n) {
+            if (have < n || gapcheck) {
                 if (ioctl(fd, USBDEVFS_SUBMITURB, u)) {
                     snprintf(err, el, "USB transfer refused: %s", strerror(errno));
                     goto stop;
                 }
                 inflight++;
             }
+        }
+        /* SLogic: are there as many samples as time went by? A round that did not end by itself
+         * may have left finished transfers behind */
+        double miss = 0;
+        if (gapcheck && bytes > was) {
+            double wait = k == nurb ? slogic_waiting(treap - now, wire, (double)usz, nurb) : 0;
+            int g = slogic_gap(&gap, treap - t0, wire, (double)bytes, wait, (double)usz, &miss);
+            if (g == SLG_WHOLE) whole = triggered ? have : 0;
+            open = g == SLG_OPEN;
+            /* full, but was it whole? Read on until that is settled, for half a second at most */
+            const double watch = t0 + SLOGIC_WATCH_S;
+            if (g != SLG_OPEN && treap >= watch) settle = 0;
+            else if (have >= n && settle <= 0) settle = (treap > watch ? treap : watch) + 0.5;
+        }
+        if (settle > 0 && now > settle) {
+            settle = 0;
+            if (open) miss = slogic_missing(&gap, 2);
+        }
+        if (miss > 0) {
+            char at[40] = "";
+            if (whole) snprintf(at, sizeof at, " after the first %lu", (unsigned long)whole);
+            res->n = (uint32_t)whole;
+            res->stopped = res->gap = 1;
+            snprintf(err, el, "about %.0f ms of samples are missing%s: the scope read too slowly. "
+                     "Choose a lower sample rate", miss * 1000 / wire, at);
+            goto stop;
         }
     }
     rc = 0;
@@ -821,15 +926,16 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
     res->bytes_read = bytes;
     /* bytes that arrived after the first transfer, over the time they took */
     if (res->secs_read > 0.05 && bytes > usz)
-        res->read_rate = (double)(bytes - usz) / res->secs_read;
+        res->read_rate = (double)(bytes - usz) / div / res->secs_read;
 stop:
-    if (d->kingst) kingst_run(fd, 0);
+    if (kingst) kingst_run(fd, 0);
     for (int i = 0; i < nurb && inflight > 0; i++) ioctl(fd, USBDEVFS_DISCARDURB, &urb[i]);
     while (inflight > 0) {
         struct usbdevfs_urb *u;
         if (ioctl(fd, USBDEVFS_REAPURB, &u)) break;
         inflight--;
     }
+    if (slogic) slogic_drain(fd);
     free(mem);
     free(conv);
 out:
@@ -1055,13 +1161,18 @@ static int list(void)
 {
     la_dev_t d[8];
     int n = la_find(d, 8);
-    if (!n) { puts("No logic analyzer (FX2 or Kingst) on the USB port"); return 1; }
+    if (!n) {
+        const char *h = la_hint();
+        puts(h ? h : "No logic analyzer (FX2, Kingst LA1010, SLogic8 U2) on the USB port");
+        return 1;
+    }
     for (int i = 0; i < n; i++) {
         printf("%s: %s, %04x:%04x, %s, %s\n", d[i].port, d[i].name, d[i].vid, d[i].pid,
                d[i].speed >= 480 ? "high speed" : "full speed (too slow for most rates)",
-               d[i].lafw ? (d[i].kingst ? "Kingst's firmware loaded" : "fx2lafw loaded")
+               d[i].kind == LA_SLOGIC ? "ready" :
+               d[i].lafw ? (d[i].kind == LA_KINGST ? "Kingst's firmware loaded" : "fx2lafw loaded")
                          : "no firmware yet (loaded at the first capture)");
-        if (d[i].kingst) kingst_files();
+        if (d[i].kind == LA_KINGST) kingst_files();
     }
     return 0;
 }
@@ -1202,6 +1313,12 @@ int cmd_la(int argc, char **argv)
     int rc = la_capture(&c, buf, &r, quiet ? NULL : cli_progress, NULL, err, sizeof err);
     if (rc) {
         printf("Capture failed: %s\n", err);
+        /* what came before the analyzer stopped or samples went missing is good */
+        char e2[160];
+        if (r.stopped && r.n > 1000 && path[0]) {
+            if (la_save(path, buf, &r, r.rate, e2, sizeof e2)) printf("Save failed: %s\n", e2);
+            else printf("The %u samples before that are saved in %s\n", (unsigned)r.n, path);
+        }
         free(buf);
         return 1;
     }

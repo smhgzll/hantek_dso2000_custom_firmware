@@ -775,13 +775,13 @@ static void kingst_stick(las_t *L)
     int now = read_file("/proc/mounts", m, sizeof m) >= 0 && strstr(m, " " USB_ROOT " ");
     if (now && !was) {
         if (la_kingst_import(import_tell, L, km, sizeof km) > 0)
-            set_status(L, C_OK, "%s.%s", km, la_kingst_plugged() ? "" : " Now plug in the Kingst analyzer");
+            set_status(L, C_OK, "%s.%s", km, la_plugged() == LA_KINGST ? "" : " Now plug in the Kingst analyzer");
         else if (km[0]) set_status(L, C_WARN, "%s", km);
     }
     was = now;
     /* said once for each time it is plugged in, not only after Capture */
     static int said;
-    int need = la_kingst_plugged() && la_kingst_missing();
+    int need = la_plugged() == LA_KINGST && la_kingst_missing();
     if (need && !said && !km[0])
         set_status(L, C_WARN, "%s", "Needs Kingst's own files, once: put KingstVIS for Linux on a USB stick "
                    "and plug that in here instead of the analyzer");
@@ -804,8 +804,9 @@ static void capture(las_t *L)
     L->want = c.samples;
     scan(L);
     if (!L->dev[0]) {
-        set_status(L, C_WARN, "%s", "Supported: Cypress FX2 analyzers with fx2lafw (8 channel "
-                   "\"Saleae Logic\" and USBee AX clones, bare FX2 boards); Kingst LA1010 (experimental)");
+        const char *h = la_hint();
+        set_status(L, C_WARN, "%s", h ? h : "Supported: FX2 analyzers with fx2lafw (8 channel \"Saleae Logic\" and USBee AX clones, "
+                   "FX2 boards); Kingst LA1010, Sipeed SLogic8 U2 (experimental)");
         return;
     }
     if (L->trig_i) {
@@ -850,7 +851,8 @@ static void capture(las_t *L)
     if (cut) {                                   /* what came before the analyzer stopped is worth a look */
         char t[16];
         fmt_time((double)r.n / L->rate, t, sizeof t);
-        set_status(L, C_WARN, "The analyzer stopped after %s: the scope read too slowly. Choose a lower rate", t);
+        set_status(L, C_WARN, r.gap ? "Samples are missing after the first %s: the scope read too slowly. Choose a lower rate" :
+                   "The analyzer stopped after %s: the scope read too slowly. Choose a lower rate", t);
     } else if (r.rate && r.rate != c.rate) {
         char a[16], b[16];
         fmt_rate(c.rate, a, sizeof a);

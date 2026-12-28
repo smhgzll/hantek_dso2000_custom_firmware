@@ -10,7 +10,8 @@ scope's own wave area, under CH1 and CH2 ([below](#d0d7-in-the-scopes-wave-area)
 "Saleae Logic" clone on a PC and passed through to the emulator (below). Not tried on a
 real scope yet. In particular, nobody knows yet how high a sample rate the scope's USB host
 can keep up with. Since 0.12.3 there is also an experimental driver for the
-[Kingst LA1010](#kingst-la1010-experimental), which one owner has used so far.
+[Kingst LA1010](#kingst-la1010-experimental), which one owner has used so far, and after
+0.19.0 one for the [Sipeed SLogic8 U2](#sipeed-slogic8-u2-experimental), which nobody has tried with a real one.
 
 ## Supported analyzers
 
@@ -127,6 +128,29 @@ Please report what it printed, also when it failed (the message says at which st
 `dmesg | grep la:`. There is a risk: a wrong FPGA file or register could in theory put the analyzer in a
 state that only unplugging ends. Nothing is written to its permanent memory, so unplugging it returns it to
 how it was.
+
+## Sipeed SLogic8 U2 (experimental)
+
+Also sold as "SLogic Combo 8". After 0.19.0 dsomod drives it with its eight channels, D0–D7. Everything else on this page works the
+same with it. **[Step by step](guides/slogic8-u2.md)**: its button and light, the wires, the first capture, every message.
+
+**Nobody has tried it with a real one.** The driver was written from what Sipeed documents about the protocol (the code is
+our own) and tested against a virtual SLogic8 U2 in the emulator that was written from the same source. If that
+description is wrong somewhere, both are wrong in the same way.
+
+| | |
+|---|---|
+| USB ID | `359f:3000`; `359f:0300` with older firmware. The other SLogic models (16 U3, 32 U3) use another protocol and are refused by name |
+| Files | none. It has its own firmware, so nothing has to be loaded, and there is no extra package |
+| Inputs | **0 to 3.6 V** (Sipeed); high above 2 V, low below 0.8 V. The threshold cannot be set |
+| Rates | 1, 2, 4, 5, 8, 10, 16 and 20 MHz are its own. Below 1 MHz it runs at 1 MHz and dsomod keeps one sample of 2 to 50. With 3, 6, 12 or 24 MHz set, it takes 2, 5, 10 or 20 MHz, and the screen says so |
+| Lost samples | the analyzer loses them without a word when the scope reads too slowly. dsomod compares the number of samples with the time, keeps what surely came before the hole and says `Samples are missing after the first …`. It sees holes from about 3 transfers on (30 ms at 1 MHz, 25 ms at 2 MHz, 3 ms at 16 MHz) plus 1 % of the time that has passed; a shorter one can go unnoticed. For this even a short capture takes a quarter of a second. `SLOGIC_GAPS=1` in `/etc/dsomod/la.conf` switches the check off |
+| Trigger | in software, as for the FX2 analyzers |
+| [EXT sync](#ext-sync-lanes-aligned-with-ch1ch2-one-wire-experimental) | not available: it needs a pin of the FX2 boards |
+
+What dsomod sends: vendor request `0xB1` with the rate in MHz (16 bits), 8 channels and pattern 0, once more if nothing has come after a
+second. The samples come on bulk endpoint `0x81`, one byte each, without a header. There is no stop command that can be relied on;
+the endpoint is read empty before and after a capture.
 
 ## Opening it
 
@@ -343,6 +367,8 @@ phoenix copies it to the screen, so phoenix's menus stay on top. The menu item i
 
 ## Sample rate and the USB host
 
+(This is about the FX2 analyzers. What the others do is in their sections above.)
+
 The analyzer cannot pause. It sends the samples as it takes them, and the scope must read
 them as fast. If the scope reads too slowly, the FX2's 2 KB FIFO fills and fx2lafw stops
 the acquisition. Nothing after that point arrives, and nothing before it is missing. dsomod
@@ -521,6 +547,26 @@ same steps as sigrok's driver expects: firmware, FPGA file with its zero filling
 files, so the tests used random bytes, not Kingst's. A start with a wrong register is refused, with the reason on
 QEMU's console.
 
+The virtual SLogic8 U2 (`SLOGICLA=1`, `dev-slogicla.c`) sends the same pattern too. It refuses rates and channel numbers
+that Sipeed's description does not have. With `SLOGICLA=realtime` it makes the samples at the real rate and loses what the
+guest reads too late, silently; its properties `lost` and `lost-at` say how many and from which sample on.
+
+### Results: Sipeed SLogic8 U2 (suniv emulator, 2026-12-28)
+
+None of this says how fast a real scope reads a real SLogic8 U2.
+
+* Without losses (the time check off, because the emulator is slower than the samples): 15 rates from 20 kHz to 24 MHz behind a full-speed hub,
+  and 1, 4, 8 and 16 MHz at high speed: 0 samples differ from the pattern. 3 MHz gave 2 MHz and 24 MHz gave 20 MHz, and said so.
+* With samples made at the real rate and lost silently: at 1 MHz and below, where the emulator keeps up, captures are
+  complete and none is refused for nothing. From 2 MHz on, where it does not, every capture is refused. One capture at 100 kHz was called
+  whole with a hole of 17 ms: shorter than what the check can see.
+* The check itself runs on a PC against a model of the reading loop, 23,000 checks in `make test-la`: late programs, pauses at the
+  start, in the middle and at the end, a cable that is too slow, clocks that differ by 500 ppm. Seven versions of the check that were broken on purpose are found.
+* Trigger D7 falling with 20 % before it at the right sample; UART, I2C and SPI decoded as with the FX2 model.
+* A start command that gets lost is sent again. A silent analyzer, the other functions of its button, the update mode and
+  the other SLogic models each give their own message.
+* The screen, the lanes beside CH1 and CH2 (they go down to 1 MSa/s by themselves) and the web interface (`/api/la`) captured with it.
+* The FX2 and the LA1010 models give the same samples as before with the changed code.
 ### Results: Kingst LA1010 (suniv emulator, 2026-12-19)
 
 * Captures at 20k, 500k, 1M, 2M and 16M, 200000 samples each, and two over the web (150000): 0 samples differ
