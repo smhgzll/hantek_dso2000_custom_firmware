@@ -2040,7 +2040,7 @@ static void api_la_capture(client_t *c, char *body)
     char err[200] = "";
     int fd = c->fd;
     long long t0 = now_ms();
-    int rc = la_capture(&cfg, buf, &r, la_gone, &fd, err, sizeof err);
+    int rc = la_capture_again(&cfg, buf, &r, la_gone, &fd, err, sizeof err);
     la_unlock();                                    /* the samples are in buf */
     int partial = rc && r.stopped && r.n > 0;
     if (rc && !partial) {

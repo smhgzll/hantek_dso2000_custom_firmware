@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "la_read.h"
 #include "la_slogic.h"
 
 static long checks, wrong;
@@ -87,13 +88,15 @@ typedef struct {
     double full;            /* lost when the capture was full */
 } run_t;
 
+static int reserve_ms;                  /* la.conf's RESERVE_MS */
+
 static run_t run(double rate, double secs, double ppm, double start_ms, double late_ms,
                  double stall_at, double stall_ms, double speed, double bus)
 {
-    double usz = (double)(((size_t)(rate / 100) + 511) & ~(size_t)511), n = secs * rate;
-    if (usz > 16384) usz = 16384;
-    int nurb = (int)(rate / 2 / usz), open = 0;
-    nurb = nurb < 4 ? 4 : nurb > 16 ? 16 : nurb;
+    const la_plan_t plan = la_plan((uint32_t)rate, reserve_ms);
+    double usz = (double)plan.size, n = secs * rate;
+    const int nurb = plan.n;
+    int open = 0;
     slogic_gap_t g = { 0 };
     double t = 0, came = 0, settle = 0, over = 0;
     run_t r = { 0 };
@@ -142,14 +145,16 @@ static void gaps(int rounds)
     for (int i = 0; i < 6; i++)
         for (int k = 0; k < rounds; k++) {
             double f = rates[i], late = 1 + rand() % 12, ppm = rand() % 1000 - 500, start = rand() % 3 ? 1 : rand() % 130;
-            double usz = f / 100 > 16384 ? 16384 : f / 100, hold = 16 * usz / f * 1000;     /* ms the transfers hold */
+            reserve_ms = k % 3 ? 0 : 50 + rand() % 950;
+            const la_plan_t p = la_plan((uint32_t)f, reserve_ms);
+            double usz = (double)p.size, one = usz / f * 1000, hold = la_plan_ms(p, p.n, (uint32_t)f);     /* ms a transfer holds, and all of them */
             double small = 3 * usz + 0.01 * f;  /* a hole that may go unseen */
             if (late > hold / 2) late = hold / 2;
             run_t r = run(f, 0.01 + (rand() % 8000) / 1000.0, ppm, start, late, 0, 0, 1000, 1);
             CHECK(!r.lost && !r.seen, "%.0f MHz, no loss: a gap at %.0f (lost %.0f, start %.0f, late %.0f ms, %.0f ppm)",
                   f / 1e6, r.seen, r.lost, start, late, ppm);
             /* a pause longer than the transfers can bridge by 5 transfers' time and 2 % of the time before it */
-            double at = 0.3 + (rand() % 30) / 10.0, pause = hold + 5 * hold / 16 + at * 1000 * 0.02 + rand() % 200;
+            double at = 0.3 + (rand() % 30) / 10.0, pause = hold + 5 * one + at * 1000 * 0.02 + rand() % 200;
             r = run(f, at + 2, ppm, start, late, at, pause, 1000, 1);
             CHECK(r.lost > 0 && r.seen > 0, "%.0f MHz: %.0f lost at %.1f s, not seen", f / 1e6, r.lost, at);
             CHECK(r.hole <= small, "%.0f MHz: %.0f missing in the %.0f kept", f / 1e6, r.hole, r.whole);
@@ -172,7 +177,7 @@ static void gaps(int rounds)
             r = run(f, 0.002 + (rand() % 100) / 1000.0, ppm, 1, late, 0, 0, speed, 1);
             CHECK(r.full <= small || r.seen > 0, "%.0f MHz read at %.2f, short: %.0f lost, not seen", f / 1e6, speed, r.full);
             /* a pause right at the start, longer than the transfers can bridge */
-            r = run(f, 0.5, ppm, 1, late, 0.0005, hold + 10 + 4 * hold / 16 + rand() % 120, 1000, 1);
+            r = run(f, 0.5, ppm, 1, late, 0.0005, hold + 10 + 4 * one + rand() % 120, 1000, 1);
             CHECK(r.seen > 0 && r.hole <= small, "%.0f MHz: %.0f lost at the start, not seen", f / 1e6, r.lost);
             /* a very busy scope: it looks a few times a second only */
             r = run(f, 0.002 + (rand() % 100) / 1000.0, ppm, 1, 300 + rand() % 500, 0, 0, 1000, 1);

@@ -7,11 +7,11 @@ for the same analyzer ([below](#web-page)). Since 0.9.0 D0–D7 can also be show
 scope's own wave area, under CH1 and CH2 ([below](#d0d7-in-the-scopes-wave-area)).
 
 **Status:** tested in the suniv emulator against a virtual analyzer, and with a real
-"Saleae Logic" clone on a PC and passed through to the emulator (below). Not tried on a
-real scope yet. In particular, nobody knows yet how high a sample rate the scope's USB host
-can keep up with. Since 0.12.3 there is also an experimental driver for the
+"Saleae Logic" clone on a PC and passed through to the emulator (below). One user has it running on a real
+DSO2D15 with 0.20.0, with an FX2 analyzer and an SLogic8 U2: both work [up to 2 MHz](#results-on-a-real-scope-0200-2026-12-29),
+less with the largest buffer. Since 0.12.3 there is also an experimental driver for the
 [Kingst LA1010](#kingst-la1010-experimental), which one owner has used so far, and since
-0.20.0 one for the [Sipeed SLogic8 U2](#sipeed-slogic8-u2-experimental), which nobody has tried with a real one.
+0.20.0 one for the [Sipeed SLogic8 U2](#sipeed-slogic8-u2-experimental).
 
 ## Supported analyzers
 
@@ -134,9 +134,9 @@ how it was.
 Also sold as "SLogic Combo 8". Since 0.20.0 dsomod drives it with its eight channels, D0–D7. Everything else on this page works the
 same with it. **[Step by step](guides/slogic8-u2.md)**: its button and light, the wires, the first capture, every message.
 
-**Nobody has tried it with a real one.** The driver was written from what Sipeed documents about the protocol (the code is
-our own) and tested against a virtual SLogic8 U2 in the emulator that was written from the same source. If that
-description is wrong somewhere, both are wrong in the same way.
+**One user has tried it with a real one** (an SLogic Combo 8, USB ID `359f:0300`), with 0.20.0: [up to 2 MHz](#results-on-a-real-scope-0200-2026-12-29).
+The driver was written from what Sipeed documents about the protocol (the code is our own) and tested against a virtual SLogic8 U2 in the
+emulator that was written from the same source.
 
 | | |
 |---|---|
@@ -219,6 +219,8 @@ decoder), thin where they are quiet, the trigger in orange, and a frame around t
 | Pre-trigger | 0–90 % of the samples before the trigger |
 | Decode | off, UART (RX channel, baud rate), I2C (SCL, SDA), SPI (CLK, MOSI, CS or none, mode 0–3) |
 | Zoom, Position | the view |
+| If too slow (after 0.20.0) | what to do when samples were lost: stop, or try 2 to 6 times in all. Not with a trigger ([below](#when-samples-go-missing)) |
+| Speed Test (after 0.20.0) | V0 push: finds the highest rate that loses nothing with the Buffer that is set, and sets it. The capture on the screen is lost |
 
 The settings are kept in `/etc/dsomod/la.conf`. Changing the decoder decodes the last
 capture again; there is no need to capture again.
@@ -377,10 +379,11 @@ slowly (FIFO overflow). Choose a lower sample rate", or, if nothing came at all,
 samples from the analyzer within 3 s". A capture is therefore either complete or refused;
 it never has silent gaps.
 
-How fast the scope can read is not known yet:
+How fast the scope can read:
 
 * With the analyzer straight on the front port, the link is USB 2.0 high speed (480 Mbit/s).
-  The scope's CPU (ARM9, 408 MHz) and its MUSB controller set the real limit.
+  The scope's CPU (ARM9, 408 MHz) and its MUSB controller set the real limit: the CPU copies every byte itself, since the
+  controller has no DMA here. One user measured [2 MHz, and less for the longest captures](#results-on-a-real-scope-0200-2026-12-29).
 * Behind a full-speed hub (USB 1.1, and the emulator's hub), the link is full speed
   (12 Mbit/s). That carries at most about 1 MB/s, so the highest usable rate is about 1 MHz
   or less. Behind a USB 2.0 hub the analyzer should stay at high speed, sharing it with the
@@ -390,6 +393,51 @@ How fast the scope can read is not known yet:
   a limit of QEMU's MUSB model, not a measurement of the scope.
 
 Start at 1 MHz and go up. The screen and `dsomod la capture` say when a rate is too high.
+
+**Take enough samples.** At least 4 to 5 for each period of the fastest signal, better 10. With fewer, a pulse shows up on
+one channel and not on the next one, although both are wired to the same signal.
+
+### When samples go missing
+
+(After 0.20.0, not released yet. How much it helps on a real scope is not known: it has run in the emulator only.)
+
+An analyzer sends without a pause, and the scope has other things to do as well. Between the two are
+
+1. the analyzer's own memory: 2 KB in an FX2, which is 8 ms at 250 kHz and 1 ms at 2 MHz;
+2. **the reserve**: memory that the scope's USB driver fills by itself while dsomod is busy. It holds up to a second (0.20.0: 0.13 to 0.16 seconds), 0.8 s at 2 MHz,
+   0.4 s at 4 MHz, 0.2 s at 8 MHz.
+
+The message says which of the two was too small:
+
+| Message on the screen | It means | What to do, in this order |
+|---|---|---|
+| `The scope was busy too long: a smaller Buffer or a lower Rate helps` | the reserve ran out | 1. a smaller **Buffer**. 2. a lower **Rate**. 3. `KEEP_FREE_MB` 16: the largest Buffer gets smaller, and the scope more room to work. 4. close what else runs: the web page's Scope tab, a stick that is being written |
+| `USB is too slow for this Rate: Speed Test finds one that works` | the reserve was hardly used, the samples were lost before it | 1. **Speed Test**. 2. the analyzer straight in the front port, without a hub. 3. **If too slow**: `try 3 times`, when it happens now and then |
+
+On the console the same is said with the numbers: `reserve: 786 ms, at most 467 ms used`.
+
+These settings are for trying things out. They are in `/etc/dsomod/la.conf`, and count from the next capture on, for the screen, the
+web page and the console. In the [Terminal](TERMINAL.md) or over SSH:
+
+```sh
+dsomod la settings                 # all of them, with their values and what they do
+dsomod la set KEEP_FREE_MB 16      # change one
+dsomod la set KEEP_FREE_MB default # as it was
+dsomod la speed                    # the speed test, with the numbers for each rate
+dsomod la speed -n 20M -s 10       # with a buffer of 20M samples, 10 seconds a rate at most
+```
+
+| Setting | Normal | What it does, and when to change it |
+|---|---|---|
+| `AGAIN` | 0 | **If too slow** on the screen: without a trigger, capture again up to 5 times when samples were lost |
+| `KEEP_FREE_MB` | 10 | the memory that the largest Buffer leaves free, 6 to 40 MB. Higher when long captures fail at a rate that short ones manage |
+| `RESERVE_MS` | 0 | how long the reserve lasts, in ms: 0 is as much as fits, 1000 at most. Lower (200) only if a capture does not start and says `USB transfer refused` |
+| `PREPARE` | 1 | 1 takes the memory for the samples before the analyzer starts, 0 during the capture, as 0.20.0 does |
+| `PRIORITY` | 1 | 1 reads the analyzer before the scope's other programs get their turn, 0 as 0.20.0 does |
+| `SLOGIC_GAPS` | 0 | SLogic8 U2 only: 1 switches the check for missing samples off. The times after a hole are then wrong |
+
+`PREPARE` 0, `PRIORITY` 0 and `RESERVE_MS` 164 together come close to 0.20.0. If a capture works with them and not without,
+please [report it](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues).
 
 ## Decoders
 
@@ -412,6 +460,8 @@ dsomod la capture -r 1M -n 100k -o - > raw.bin   # raw samples to stdout (one by
 dsomod la decode /mnt/udisk/spi.sr spi:5:6:7:0
 dsomod la decode capture.bin -r 1M uart:2:115200
 dsomod la decode capture.sr i2c:3:4
+dsomod la speed                            # the highest rate that loses nothing (after 0.20.0)
+dsomod la settings                         # how the analyzer is read, and "dsomod la set KEY VALUE" (after 0.20.0)
 dsomod la kingst                           # Kingst's files: take them from the stick (KingstVIS or ready made), list
 dsomod la kingst threshold 1.65            # the LA1010's input threshold, in volts
 ```
@@ -483,10 +533,14 @@ analyzer.
   back as "sigrok fx2lafw". dsomod waits for it (up to 6 s).
 * **Capture:** the same commands as libsigrok's fx2lafw driver: `0xB0` firmware version
   (major 1 required), `0xB2` chip revision, `0xB1` start (clock 48 or 30 MHz, divider). The
-  samples arrive on bulk endpoint `0x82`. dsomod queues 4–16 transfers of about 10 ms each
-  before it sends the start, as libsigrok does.
+  samples arrive on bulk endpoint `0x82`. dsomod queues transfers of about 10 ms each (16 KB at most)
+  before it sends the start, as libsigrok does: up to 96 of them, which last a second or, from 2 MHz on, 1.5 MB (`la_read.h`;
+  up to 0.20.0 it was 4 to 16). If the kernel has no room for all of them, it goes on with fewer.
+* **During a capture** (after 0.20.0) dsomod does nothing that takes long: every page of the samples' memory is touched before the start,
+  the screen writes only its status line, and the program runs at a higher priority (nice −8).
 * **Trigger:** in software, on the samples as they arrive. The pre-trigger samples come
-  from a ring buffer, so the trigger is always at `pre %` of the capture.
+  from a ring buffer, so the trigger is always at `pre %` of the capture. Up to 0.20.0 the ring was put in order as soon as the trigger came,
+  while the analyzer was sending; now that is done at the end.
 * **No libusb:** everything goes through Linux usbfs (`/dev/bus/usb`). If mdev made no
   node, dsomod makes a temporary one. The scope's own kernel registers usbfs (seen in the
   DSO2D15's boot log), so the network kernel is not needed.
@@ -551,9 +605,46 @@ The virtual SLogic8 U2 (`SLOGICLA=1`, `dev-slogicla.c`) sends the same pattern t
 that Sipeed's description does not have. With `SLOGICLA=realtime` it makes the samples at the real rate and loses what the
 guest reads too late, silently; its properties `lost` and `lost-at` say how many and from which sample on.
 
+### Results on a real scope (0.20.0, 2026-12-29)
+
+Reported by one user of a DSO2D15, with the analyzers straight in the front port (high speed). Not measured by us.
+
+| Analyzer | Buffer | Result |
+|---|---|---|
+| Sipeed SLogic Combo 8 (`359f:0300`) | every size but the largest | works up to 2 MHz |
+| | the largest (33M samples) | 1 MHz works every time, 2 MHz about every second time. A picture shows 33.2M samples at 2 MHz, 16.6 s, complete |
+| Cypress FX2 | 1M samples | works up to 2 MHz |
+| | the largest | works at 250 kHz |
+
+Why the longest captures need a lower rate is not proven. Read from the code of 0.20.0: its reserve was short (0.13 to 0.16 s), and
+three things in it took long while the analyzer was sending: new memory for the samples, the whole screen drawn four times a second, and the samples before
+the trigger put in order. The FX2 has only 2 KB of its own as well, so a longer capture has more chances to meet a pause that is too long.
+
+### Results: the longer reserve (suniv emulator, 2026-12-29)
+
+0.20.0 against the version after it, with samples made at the real rate and the program stopped for a while in the middle of the capture.
+One run for each line. The emulator's processor is not the scope's, so this shows how long a pause may be, not how long the scope's pauses are.
+
+| Virtual analyzer | Pause | 0.20.0 | After it |
+|---|---|---|---|
+| SLogic8 U2, high speed, 2 MHz, 4M samples | 200 ms | 93 ms missing | |
+| | 400 ms | 288 ms missing | complete, the same samples as without a pause |
+| | 600 ms | | complete, 680 of 786 ms used |
+| | 1300 ms | | 567 ms missing, and it says that the reserve ran out |
+| FX2, high speed, 250 kHz, 1M samples | 400 ms | stopped | complete |
+| | 800 ms | | complete, 829 of 983 ms used |
+| | 1400 ms | | stopped, and it says why |
+
+* A trigger with 90 % before it, 12M samples at 4 MHz: 0.20.0 missed 47 ms, the new version nothing. At 5 MHz both lost samples.
+* Triggered captures with 10, 60, 77 and 90 % before the trigger, on the SLogic8 U2 and the LA1010: 0 samples differ from the pattern.
+* The largest buffer on the screen (28.9M samples, 28.9 s at 1 MHz): complete, with 7.3 MB of memory left at the lowest point.
+* The virtual FX2 loses samples from 500 kHz on without any pause, in both versions: its 2 KB are too little for the emulator's timing. The reserve cannot help there.
+* Speed Test on the screen and on the console, **If too slow**, every setting with right and wrong values, the web interface and the lanes beside CH1 and CH2.
+* On a PC, `make test-la`: 2,425 checks of the reserve and of the samples' order, 0 wrong; the check for missing samples also with the longer reserve.
+
 ### Results: Sipeed SLogic8 U2 (suniv emulator, 2026-12-28)
 
-None of this says how fast a real scope reads a real SLogic8 U2.
+None of this says how fast a real scope reads a real SLogic8 U2 ([that is above](#results-on-a-real-scope-0200-2026-12-29)).
 
 * Without losses (the time check off, because the emulator is slower than the samples): 15 rates from 20 kHz to 24 MHz behind a full-speed hub,
   and 1, 4, 8 and 16 MHz at high speed: 0 samples differ from the pattern. 3 MHz gave 2 MHz and 24 MHz gave 20 MHz, and said so.
@@ -588,7 +679,6 @@ None of this says how fast a real scope reads a real SLogic8 U2.
 * In the emulator with the virtual FX2 analyzer at 500 kHz: 20M samples (40 s, 322,546 UART bytes) and max (30.6M, 61 s, 493,504 bytes).
   A capture with a trigger and 30 % before it, ended with RUN/STOP after 37 s: the trigger is at its place, and the saved file of 18.5 MB is a correct `.sr`.
 * All keys, also held, the view without the settings, capturing again with the view kept, and phoenix afterwards. With the virtual LA1010 at 4 MHz too, with I2C.
-* How fast a real scope reads a long capture from a real analyzer is not known.
 * The mouse, in the emulator with the virtual FX2 analyzer, a USB tablet and the network adapter on one hub: every line of [the table above](#with-a-mouse) but Save to USB
   (there were not enough USB channels for a stick as well).
 

@@ -4,9 +4,9 @@
 
 This connects a Sipeed SLogic8 U2, also sold as "SLogic Combo 8", to the scope and takes a first capture.
 
-> **Nobody has tried this with a real SLogic8 U2 yet.** The driver was written from Sipeed's own description of the
-> protocol and tested in the emulator with a made-up analyzer. If you have one, please
-> [tell how it went](#please-tell-how-it-went), also when nothing works.
+> **One user has tried it with a real one** (an SLogic Combo 8 on a DSO2D15, with 0.20.0): it works
+> [up to 2 MHz](#which-rates). The driver was written from Sipeed's own description of the protocol. If you have one too,
+> please [tell how it went](#please-tell-how-it-went), also when nothing works.
 
 ## What you need
 
@@ -70,8 +70,26 @@ stay below 3.6 V.
 | 1, 2, 4, 8, 16 MHz | the analyzer's own rates |
 | 3, 6, 12, 24 MHz | the analyzer does not have them. The scope takes 2, 5, 10 or 20 MHz and says so |
 
-Start with 1 MHz and go up. How fast a real scope can read the analyzer is not known. The 40 to 160 MHz in Sipeed's
-description need a PC.
+What one user measured with 0.20.0, the analyzer straight in the front port of a DSO2D15:
+
+| Buffer | Rate |
+|---|---|
+| any but the largest | works up to **2 MHz** |
+| the largest (`max`, 33M samples) | **1 MHz** always works, 2 MHz about every second time |
+
+So begin with 1 MHz. The 40 to 160 MHz in Sipeed's description need a PC.
+
+**Is the rate high enough for your signal?** Take at least 4 to 5 samples for each period of the fastest signal, better 10.
+With fewer, pulses go missing on one channel and not on the next, although both carry the same signal. That is not a fault
+of the analyzer.
+
+**After 0.20.0** (not released yet) the scope can find the rate itself:
+
+1. Set **Buffer** to the size you want to use. A rate that holds for a second need not hold for half a minute.
+2. Turn **V0** to **Speed Test** and push it. It captures at one rate after the other, for 20 seconds at most each, and says
+   which: `Speed test: 2 MHz, 40 %, 9 s left`. **MENU** cancels it. The capture on the screen is lost, so save it first.
+3. Then it says, for example, `Rate is now 2 MHz: nothing lost in 16.8 s, but at 4 MHz samples were`, and the **Rate** is set.
+   `It was close: one lower is safer` means what it says.
 
 ## What it says, and what to do
 
@@ -82,8 +100,12 @@ description need a PC.
 | `This SLogic model is not supported, only the SLogic8 U2 (Combo 8)` | it is an SLogic16 U3 or 32 U3. They speak another language |
 | `Supported: FX2 analyzers …` or `No logic analyzer` | the scope sees no analyzer at all. Try another cable, then the front port without a hub |
 | `No samples from the analyzer within 3 s: take it out, put it in again and see that its light is blue` | do that, then press **RUN/STOP** again |
-| `Samples are missing after the first …: the scope read too slowly. Choose a lower rate` | what is drawn is right, but it ends there. Set a lower **Rate** |
-| `About … ms of samples are missing: the scope read too slowly. Choose a lower sample rate` | the same, but so early that nothing could be kept: the picture before it stays. Set a lower **Rate** |
+| `Samples are missing after the first …: the scope read too slowly. Choose a lower rate` (0.20.0) | what is drawn is right, but it ends there. Set a lower **Rate** |
+| `About … ms of samples are missing: the scope read too slowly. Choose a lower sample rate` (0.20.0) | the same, but so early that nothing could be kept: the picture before it stays. Set a lower **Rate** |
+| `Samples are missing after the first …`, then one of the next two (after 0.20.0) | what is drawn is right, but it ends there |
+| `The scope was busy too long: a smaller Buffer or a lower Rate helps` | the scope did something else for longer than its reserve lasts: [what helps](../LOGIC_ANALYZER.md#when-samples-go-missing) |
+| `USB is too slow for this Rate: Speed Test finds one that works` | run **Speed Test**, and plug the analyzer in without a hub |
+| `Captured, whole at try 2` | nothing: samples were lost at first, and it captured again, as **If too slow** says |
 | `Captured at 2 MHz: 3 MHz is not possible on this analyzer` | nothing: it used the next lower rate |
 | `EXT sync needs an FX2 analyzer (its PA1), not this one` | only the FX2 boards have the pin for it. Switch EXT sync off |
 
@@ -91,8 +113,12 @@ The analyzer itself does not say when it loses samples. The scope compares how m
 by. A short hole (less than about 30 ms at 1 MHz, 25 ms at 2 MHz and 3 ms at 16 MHz) can go unnoticed. If a signal looks wrong,
 compare it with a capture at a lower rate. For this check even a very short capture takes a quarter of a second.
 
+**Samples go missing now and then?** After 0.20.0, set **If too slow** to `try 3 times`: the scope then captures again by
+itself until nothing is missing. With a trigger it does not, because what the trigger caught does not come again.
+
 **It says samples are missing even at 1 MHz?** Then the check may be wrong about a real analyzer. To switch it off, write
-`SLOGIC_GAPS=1` as a line of its own into `/etc/dsomod/la.conf` (over SSH or in the Terminal), and please report it.
+`SLOGIC_GAPS=1` as a line of its own into `/etc/dsomod/la.conf` (over SSH or in the Terminal; after 0.20.0
+`dsomod la set SLOGIC_GAPS 1` does it), and please report it.
 
 ## Please tell how it went
 
@@ -102,4 +128,5 @@ Open an [issue](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues
 2. the highest **Rate** at which a capture came out right;
 3. the exact text of any message;
 4. if you can, what `dsomod la` and `dsomod la capture -r 1M -n 1M` print in the
-   [Terminal](../TERMINAL.md), with a known signal on D0.
+   [Terminal](../TERMINAL.md), with a known signal on D0;
+5. after 0.20.0 also what `dsomod la speed` prints there. It tells how long the scope was busy at each rate.

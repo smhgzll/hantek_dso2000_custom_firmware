@@ -491,7 +491,7 @@ static int lanes_run(void)
             nap(250);
             continue;
         }
-        la_cfg_t c = { .rate = rate, .samples = n, .trig = k.trig, .pre_samples = pre, .timeout_s = 0 };
+        la_cfg_t c = { .rate = rate, .samples = n, .trig = k.trig, .pre_samples = pre, .timeout_s = 0, .low = 1 };
         if (k.sync) memset(&c.trig, 0, sizeof c.trig);      /* the first sample is the trigger */
         else if (k.trig_set) {
             c.auto_ms = (int)(span * 3000);

@@ -65,7 +65,7 @@ static uint32_t ch_col[8] = { 0xf2c230, 0x39c5cf, 0xff6ec7, 0x3fb950,
                               0xf0883e, 0xa371f7, 0x58a6ff, 0xd8dee9 };
 
 enum { I_RATE, I_SAMP, I_TRIG, I_PRE, I_DEC, I_P1, I_P2, I_P3, I_P4,
-       I_RUN, I_SAVE, I_ZOOM, I_POS, I_EXIT };
+       I_RUN, I_SAVE, I_ZOOM, I_POS, I_AGAIN, I_SPEED, I_EXIT };
 
 typedef struct {
     ui_t u;
@@ -92,6 +92,14 @@ typedef struct {
     int wx, ww;                        /* where the traces are on the LCD */
     double drag;                       /* the mouse: the sample it holds */
     uint32_t want;                     /* the capture that runs: so many samples */
+    int again;                         /* la.conf's AGAIN: start again when samples were lost */
+    int sy, sy1;                       /* the panel's device and status lines: from there, to there */
+    double told;                       /* when progress() last wrote there */
+    uint64_t got;                      /* samples at the last look, and which try this is */
+    int tryn;
+    uint32_t testing;                  /* > 0: the speed test is at this rate */
+    double test_secs;
+    char test_note[48];
 } las_t;
 
 static volatile sig_atomic_t g_stop;
@@ -177,6 +185,9 @@ static void load_conf(las_t *L)
     if (L->trig_i < 0 || L->trig_i > 16) L->trig_i = 0;
     L->pre = (int)conf_int(&c, "PRE", 10);
     if (L->pre < 0 || L->pre > 90) L->pre = 10;
+    la_opt_t o;
+    la_options(&o);
+    L->again = o.again;
     /* every protocol keeps its channels, also while another one is chosen */
     memset(&L->dec, 0, sizeof L->dec);
     L->dec.miso = -1;
@@ -201,6 +212,7 @@ static void save_conf(las_t *L)
     conf_set_int(&c, "SAMPLES", samp_opts[L->samp_i]);
     conf_set_int(&c, "TRIGGER", L->trig_i);
     conf_set_int(&c, "PRE", L->pre);
+    conf_set_int(&c, "AGAIN", L->again);
     conf_set_int(&c, "PROTO", L->dec.proto);
     conf_set_int(&c, "UART_CH", L->dec.uart_ch);
     conf_set_int(&c, "BAUD", baud_opts[L->baud_i]);
@@ -221,7 +233,8 @@ static int items(las_t *L, int *id)
     int extra = L->dec.proto == LA_DEC_UART ? 2 : L->dec.proto == LA_DEC_I2C ? 2 :
                 L->dec.proto == LA_DEC_SPI ? 4 : 0;
     for (int i = 0; i < extra; i++) id[n++] = I_P1 + i;
-    id[n++] = I_RUN; id[n++] = I_SAVE; id[n++] = I_ZOOM; id[n++] = I_POS; id[n++] = I_EXIT;
+    id[n++] = I_RUN; id[n++] = I_SAVE; id[n++] = I_ZOOM; id[n++] = I_POS;
+    id[n++] = I_AGAIN; id[n++] = I_SPEED; id[n++] = I_EXIT;
     return n;
 }
 
@@ -281,6 +294,11 @@ static void item_text(las_t *L, int id, const char **label, char *v, size_t vn)
         else snprintf(v, vn, "-");
         break;
     }
+    case I_AGAIN:
+        *label = "If too slow";
+        if (L->again) snprintf(v, vn, "try %d times", L->again + 1); else snprintf(v, vn, "stop");
+        break;
+    case I_SPEED: *label = "Speed Test"; snprintf(v, vn, "%s", L->busy ? "" : "finds the Rate"); break;
     case I_EXIT: *label = "Exit"; snprintf(v, vn, "to the scope"); break;
     }
 }
@@ -288,6 +306,8 @@ static void item_text(las_t *L, int id, const char **label, char *v, size_t vn)
 static int wrap(int v, int d, int n) { return ((v + d) % n + n) % n; }
 
 static void draw(las_t *L);
+static void speed_test(las_t *L);
+static void save_conf(las_t *L);
 
 /* la_view.c's, between two pieces of a capture: MENU ends it */
 static int decode_tell(void *ctx, uint32_t at)
@@ -441,6 +461,7 @@ static void clicked(las_t *L, const int *id, int n)
         L->sel = i;
         if (at >= 100) adjust(L, id[i], at >= 200 ? 1 : -1);
         else if (id[i] == I_SAVE) save_usb(L);
+        else if (id[i] == I_SPEED) speed_test(L);
         else if (id[i] == I_EXIT) g_stop = 1;
     }
 }
@@ -473,6 +494,7 @@ static void adjust(las_t *L, int id, int d)
         else L->dec.spi_mode = wrap(L->dec.spi_mode, d, 4);
         break;
     }
+    case I_AGAIN: L->again = wrap(L->again, d, 6); save_conf(L); break;     /* (la_capture_again() reads the file) */
     case I_ZOOM: zoom_by(L, d > 0 ? 2.0 : 0.5); break;
     case I_POS: move_by(L, d / 10.0); break;
     }
@@ -652,6 +674,74 @@ static void what_captured(const las_t *L, char a[64], char b[64])
     if (L->dec.proto != LA_DEC_OFF) snprintf(b, 64, "%u decoded", (unsigned)L->items.total);
 }
 
+/* analyzer and status lines, wrapped to the panel */
+static void draw_status(las_t *L)
+{
+    fb_t *f = &L->u.fb;
+    int y = L->sy + 4, y1 = L->sy1;
+    const char *txt[2] = { L->dev[0] ? L->dev : "No logic analyzer on the front USB port", L->status };
+    uint32_t cols[2] = { L->dev[0] ? C_DIM : C_WARN, L->status_col ? L->status_col : C_TEXT };
+    int per = (PANEL_W - 16) / FONT_W;
+    /* with a decoder's rows above there is not always room for both: the status first, then */
+    int first = (int)(strlen(txt[0]) / per + strlen(txt[1]) / per + 3) * (FONT_H + 2) > y1 - y;
+    for (int t = 0; t < 2; t++) {
+        const char *p = txt[t ^ first];
+        while (*p && y < y1 - FONT_H) {
+            int len = (int)strlen(p), k = len > per ? per : len;
+            if (len > per) { int b = k; while (b > per / 2 && p[b] != ' ') b--; if (p[b] == ' ') k = b; }
+            char line[64];
+            snprintf(line, sizeof line, "%.*s", k, p);
+            fb_text(f, 8, y, line, cols[t ^ first], 1);
+            y += FONT_H + 2;
+            p += k;
+            while (*p == ' ') p++;
+        }
+    }
+    if (L->buf) {
+        char info[2][64];
+        what_captured(L, info[0], info[1]);
+        for (int i = 0; i < 2 && y < y1 - FONT_H; i++, y += FONT_H + 2) fb_text(f, 8, y, info[i], C_DIM, 1);
+    }
+}
+
+/* the wide view's status, in the title bar: what was behind it is kept, for the next one */
+#define WS_X 246
+#define WS_Y 10
+#define WS_W 430
+#define WS_H 28
+static uint32_t ws_back[WS_W * WS_H];
+
+static void wide_status(las_t *L, const char *s, int again)
+{
+    fb_t *f = &L->u.fb;
+    if (f->w < WS_X + WS_W || f->h < WS_Y + WS_H) return;
+    for (int y = 0; y < WS_H; y++) {
+        uint32_t *p = f->back + (size_t)(WS_Y + y) * f->w + WS_X;
+        if (again) memcpy(p, ws_back + y * WS_W, WS_W * 4); else memcpy(ws_back + y * WS_W, p, WS_W * 4);
+    }
+    char one[100];
+    int face = fb_atext_w(DFACE_UI15, s) > 420 ? DFACE_UI12 : DFACE_UI15;
+    snprintf(one, sizeof one, "%.99s", s);
+    while (strlen(one) > 4 && fb_atext_w(face, one) > 420) one[strlen(one) - 1] = 0;
+    fb_atext(f, face, WS_X, 29, one, ui_readable(L->status[0] && L->status_col ? L->status_col : C_DIM, ui_theme()->c[TC_SCREEN]));
+}
+
+/* While samples come the USB port must be read again soon, and the whole
+ * screen takes long to draw: then only the status, on the screen that draw()
+ * has made before. */
+static void draw_busy(las_t *L)
+{
+    fb_t *f = &L->u.fb;
+    if (L->wide) {
+        wide_status(L, L->status, 1);
+        fb_flush_part(f, WS_X, WS_Y, WS_W, WS_H);
+        return;
+    }
+    fb_fill(f, 0, L->sy, PANEL_W, L->sy1 - L->sy, C_PANEL);
+    draw_status(L);
+    fb_flush_part(f, 0, L->sy, PANEL_W, L->sy1 - L->sy);
+}
+
 static void draw(las_t *L)
 {
     ui_t *u = &L->u;
@@ -663,66 +753,43 @@ static void draw(las_t *L)
     int y0 = ui_body_y(u) - 8, y1 = f->h - FONT_H - 16, xr = f->w - KEYS_W - 12;
     draw_keys(L);
     if (L->wide) {                               /* the status goes into the title bar */
-        char one[100], info[2][64], cap[140];
+        char info[2][64], cap[140];
         const char *s = L->status[0] ? L->status : L->dev[0] ? L->dev : "No logic analyzer on the front USB port";
         if (L->buf && !L->status[0]) {
             what_captured(L, info[0], info[1]);
             snprintf(cap, sizeof cap, "%s%s%s", info[0], info[1][0] ? ", " : "", info[1]);
             s = cap;
         }
-        int face = fb_atext_w(DFACE_UI15, s) > 420 ? DFACE_UI12 : DFACE_UI15;
-        snprintf(one, sizeof one, "%.99s", s);
-        while (strlen(one) > 4 && fb_atext_w(face, one) > 420) one[strlen(one) - 1] = 0;
-        fb_atext(f, face, 246, 29, one, ui_readable(L->status[0] && L->status_col ? L->status_col : C_DIM, ui_theme()->c[TC_SCREEN]));
+        wide_status(L, s, 0);
         draw_traces(L, 8, y0, xr, y1);
         fb_flush(f);
         return;
     }
     fb_fill(f, 0, y0 - 4, PANEL_W, y1 - y0 + 4, C_PANEL);
     int id[16], n = items(L, id);
-    int y = y0;
-    for (int i = 0; i < n; i++, y += ROW_H) {
+    int y = y0, rh = n > 13 ? FONT_H + 2 : ROW_H;    /* a decoder's rows need the room */
+    for (int i = 0; i < n; i++, y += rh) {
         const char *label = "";
         char v[48];
         item_text(L, id[i], &label, v, sizeof v);
         int s = i == L->sel;
-        if (s) fb_fill(f, 2, y - 3, PANEL_W - 4, ROW_H, C_SEL_BG);
+        if (s) fb_fill(f, 2, y - (rh - FONT_H + 1) / 2, PANEL_W - 4, rh, C_SEL_BG);
         fb_text(f, 8, y, label, s ? C_SEL_FG : C_TEXT, 1);
-        int adj = id[i] != I_RUN && id[i] != I_SAVE && id[i] != I_EXIT;
-        if (id[i] == I_RUN) input_spot_key(&u->in, 0, y - 3, PANEL_W, ROW_H, K_OTHER, PK_RUN);    /* (also ends a capture) */
-        else input_spot(&u->in, 0, y - 3, PANEL_W, ROW_H, 1 + i);
+        int adj = id[i] != I_RUN && id[i] != I_SAVE && id[i] != I_SPEED && id[i] != I_EXIT;
+        if (id[i] == I_RUN) input_spot_key(&u->in, 0, y - 3, PANEL_W, rh, K_OTHER, PK_RUN);    /* (also ends a capture) */
+        else input_spot(&u->in, 0, y - 3, PANEL_W, rh, 1 + i);
         if (adj) {
             int vw = ((int)strlen(v) + 4) * FONT_W;
-            input_spot(&u->in, PANEL_W - vw, y - 3, vw / 2, ROW_H, 100 + i);
-            input_spot(&u->in, PANEL_W - vw + vw / 2, y - 3, vw - vw / 2, ROW_H, 200 + i);
+            input_spot(&u->in, PANEL_W - vw, y - 3, vw / 2, rh, 100 + i);
+            input_spot(&u->in, PANEL_W - vw + vw / 2, y - 3, vw - vw / 2, rh, 200 + i);
         }
         char vb[56];
         snprintf(vb, sizeof vb, adj && s ? "<%s>" : "%s", v);
         fb_text(f, PANEL_W - 8 - (int)strlen(vb) * FONT_W, y, vb, s ? C_SEL_FG : C_CYAN, 1);
     }
-    /* analyzer and status lines, wrapped to the panel */
-    y += 8;
-    const char *txt[2] = { L->dev[0] ? L->dev : "No logic analyzer on the front USB port", L->status };
-    uint32_t cols[2] = { L->dev[0] ? C_DIM : C_WARN, L->status_col ? L->status_col : C_TEXT };
-    int per = (PANEL_W - 16) / FONT_W;
-    for (int t = 0; t < 2; t++) {
-        const char *p = txt[t];
-        while (*p && y < y1 - FONT_H) {
-            int len = (int)strlen(p), k = len > per ? per : len;
-            if (len > per) { int b = k; while (b > per / 2 && p[b] != ' ') b--; if (p[b] == ' ') k = b; }
-            char line[64];
-            snprintf(line, sizeof line, "%.*s", k, p);
-            fb_text(f, 8, y, line, cols[t], 1);
-            y += FONT_H + 2;
-            p += k;
-            while (*p == ' ') p++;
-        }
-    }
-    if (L->buf) {
-        char info[2][64];
-        what_captured(L, info[0], info[1]);
-        for (int i = 0; i < 2 && y < y1 - FONT_H; i++, y += FONT_H + 2) fb_text(f, 8, y, info[i], C_DIM, 1);
-    }
+    L->sy = y + 4;
+    L->sy1 = y1;
+    draw_status(L);
     draw_traces(L, PANEL_W + 10, y0, xr, y1);
     fb_flush(f);
 }
@@ -741,20 +808,38 @@ static void scan(las_t *L)
 static int progress(void *ctx, int phase, uint64_t got)
 {
     las_t *L = ctx;
-    char m[96];
-    double rate = la_rates[L->rate_i], pre = L->trig_i ? (double)L->want * L->pre / 100 : 0;
-    if (phase == LA_PH_FIRMWARE) snprintf(m, sizeof m, "Loading the analyzer's firmware...");
-    else if (phase == LA_PH_WAIT && (double)got < pre)           /* a trigger does not count before they are there */
-        snprintf(m, sizeof m, "Samples before the trigger: %d %%, %.0f s left. MENU: cancel",
-                 (int)(100.0 * (double)got / pre), ceil((pre - (double)got) / rate));
-    else if (phase == LA_PH_WAIT) snprintf(m, sizeof m, "Waiting for the trigger, %.1f s so far. MENU: cancel",
-                                          ((double)got - pre) / rate);
-    else snprintf(m, sizeof m, "Capturing: %d %%, %.0f s left. RUN/STOP: that is enough, MENU: cancel",
-                  (int)(100.0 * (double)got / L->want), ceil((L->want - (double)got) / rate));
-    set_status(L, C_WARN, "%s", m);
-    draw(L);
+    char m[120], r[16];
+    double rate = L->testing ? L->testing : la_rates[L->rate_i], pre = !L->testing && L->trig_i ? (double)L->want * L->pre / 100 : 0;
+    double t = now_s();
+    if (phase == LA_PH_CAPTURE) {                /* from the beginning: samples were lost, once more ("If too slow") */
+        if (got < L->got) L->tryn++;
+        L->got = got;
+    }
+    if (t - L->told > 0.45 || phase == LA_PH_FIRMWARE) {
+        L->told = t;
+        if (phase == LA_PH_FIRMWARE) snprintf(m, sizeof m, "Loading the analyzer's firmware...");
+        else if (phase == LA_PH_MEMORY) snprintf(m, sizeof m, "Making room for the samples...");
+        else if (L->testing) {
+            fmt_rate(L->testing, r, sizeof r);
+            snprintf(m, sizeof m, "Speed test: %s, %d %%, %.0f s left%s. MENU: cancel", r, (int)(100.0 * (double)got / rate / L->test_secs),
+                     ceil(L->test_secs - (double)got / rate), L->test_note);
+        }
+        else if (phase == LA_PH_WAIT && (double)got < pre)           /* a trigger does not count before they are there */
+            snprintf(m, sizeof m, "Samples before the trigger: %d %%, %.0f s left. MENU: cancel",
+                     (int)(100.0 * (double)got / pre), ceil((pre - (double)got) / rate));
+        else if (phase == LA_PH_WAIT) snprintf(m, sizeof m, "Waiting for the trigger, %.1f s so far. MENU: cancel",
+                                              ((double)got - pre) / rate);
+        else {
+            char n[48] = "";
+            if (L->tryn > 1) snprintf(n, sizeof n, " again (%d of %d)", L->tryn, L->again + 1);
+            snprintf(m, sizeof m, "Capturing%s: %d %%, %.0f s left. RUN/STOP: that is enough, MENU: cancel", n,
+                     (int)(100.0 * (double)got / L->want), ceil((L->want - (double)got) / rate));
+        }
+        set_status(L, C_WARN, "%s", m);
+        draw_busy(L);
+    }
     int raw = 0, k = input_wait(&L->u.in, 0, &raw);
-    if (k == K_OTHER && (raw == PK_RUN || raw == PK_SINGLE) && ui_has_panel(&L->u)) return LA_ENOUGH;
+    if (k == K_OTHER && !L->testing && (raw == PK_RUN || raw == PK_SINGLE) && ui_has_panel(&L->u)) return LA_ENOUGH;
     return k == K_BACK || g_stop;
 }
 
@@ -798,6 +883,72 @@ static void forget(las_t *L)
     L->ann_a = 1; L->ann_e = 0;
 }
 
+/* memory for *n samples. The last capture stays until the new one is there, if both fit */
+static uint8_t *take_buffer(las_t *L, uint32_t *n)
+{
+    uint8_t *buf = *n <= la_room(0) ? malloc(*n) : NULL;
+    if (!buf && L->buf) {
+        forget(L);
+        if (!samp_opts[L->samp_i]) L->want = *n = buffer_len(L);
+        buf = *n <= la_room(0) + 100000 ? malloc(*n) : NULL;
+    }
+    if (!buf) set_status(L, C_ERR, "%s", "Not enough free memory for this many samples");
+    return buf;
+}
+
+/* why samples were lost, and what helps */
+static const char *too_slow(const la_res_t *r)
+{
+    return r->late ? "The scope was busy too long: a smaller Buffer or a lower Rate helps" :
+                     "USB is too slow for this Rate: Speed Test finds one that works";
+}
+
+static void speed_tell(void *ctx, uint32_t rate, double secs)
+{
+    las_t *L = ctx;
+    char a[16];
+    if (L->testing) { fmt_rate(L->testing, a, sizeof a); snprintf(L->test_note, sizeof L->test_note, " (%s: too fast)", a); }
+    L->testing = rate;
+    L->test_secs = secs;
+    L->told = 0;
+}
+
+/* the highest rate that loses nothing for as long as the Buffer lasts, 20 s at most; it becomes the Rate */
+static void speed_test(las_t *L)
+{
+    scan(L);
+    if (!L->dev[0]) { set_status(L, C_WARN, "%s", "Speed Test needs a logic analyzer on the front USB port"); return; }
+    uint32_t n = L->want = buffer_len(L);
+    uint8_t *buf = take_buffer(L, &n);
+    if (!buf) return;
+    la_speed_t s;
+    char err[160] = "", a[16], b[16], t[16];
+    L->busy = 1;
+    L->test_note[0] = 0;
+    L->testing = 0;
+    set_status(L, C_WARN, "%s", "Speed test...");
+    draw(L);
+    int rc = la_speed(buf, n, 20, &s, speed_tell, progress, L, err, sizeof err);
+    L->busy = 0;
+    L->testing = 0;
+    free(buf);
+    scan(L);
+    if (rc) {
+        if (err[0] >= 'a' && err[0] <= 'z') err[0] -= 'a' - 'A';
+        set_status(L, strcmp(err, "Cancelled") ? C_ERR : C_WARN, "Speed test: %s", err);
+        return;
+    }
+    if (!s.ok) { set_status(L, C_ERR, "%s", "Speed test: samples were lost at every rate. Try a smaller Buffer, and the analyzer without a hub"); return; }
+    for (int i = 0; i < la_nrates; i++) if (la_rates[i] == s.ok) L->rate_i = i;
+    fmt_rate(s.ok, a, sizeof a);
+    fmt_time(s.secs, t, sizeof t);
+    b[0] = 0;
+    if (s.bad) fmt_rate(s.bad, b, sizeof b);
+    save_conf(L);
+    set_status(L, C_OK, "Rate is now %s: nothing lost in %s%s%s%s%s", a, t, b[0] ? ", but at " : "", b, b[0] ? " samples were" : "",
+               s.used > s.held / 2 ? ". It was close: one lower is safer" : "");
+}
+
 static void capture(las_t *L)
 {
     la_cfg_t c = { .rate = la_rates[L->rate_i], .samples = buffer_len(L), .pre_pct = L->pre, .timeout_s = 0 };
@@ -813,23 +964,24 @@ static void capture(las_t *L)
         uint8_t b = (uint8_t)(1u << ((L->trig_i - 1) / 2));
         if ((L->trig_i - 1) % 2) c.trig.fall = b; else c.trig.rise = b;
     }
-    /* the last capture stays until this one succeeds, if memory allows */
-    uint8_t *buf = c.samples <= la_room(0) ? malloc(c.samples) : NULL;
-    if (!buf && L->buf) {
-        forget(L);
-        if (!samp_opts[L->samp_i]) L->want = c.samples = buffer_len(L);
-        buf = c.samples <= la_room(0) + 100000 ? malloc(c.samples) : NULL;
-    }
-    if (!buf) { set_status(L, C_ERR, "%s", "Not enough free memory for this many samples"); return; }
+    uint8_t *buf = take_buffer(L, &c.samples);
+    if (!buf) return;
     char err[160];
     la_res_t r;
     L->busy = 1;
-    int rc = la_capture(&c, buf, &r, progress, L, err, sizeof err), cut = rc < 0 && r.stopped && r.n > 1000;
+    L->told = 0;
+    L->got = 0;
+    L->tryn = 1;
+    set_status(L, C_WARN, "%s", "Starting...");
+    draw(L);                                     /* all of it once; progress() writes the status only */
+    int rc = la_capture_again(&c, buf, &r, progress, L, err, sizeof err), cut = rc < 0 && r.stopped && r.n > 1000;
     L->busy = 0;
+    klog("la screen: %.0f of %.0f ms reserve used, %d tries%s", r.used_ms, r.held_ms, r.tries, rc < 0 && r.stopped ? ", samples lost" : "");
     scan(L);
     if (rc && !cut) {
         free(buf);
         if (err[0] >= 'a' && err[0] <= 'z') err[0] -= 'a' - 'A';
+        if (r.stopped) snprintf(err, sizeof err, "%s", too_slow(&r));
         set_status(L, rc > 0 || !strcmp(err, "Cancelled") ? C_WARN : C_ERR, "%s%s", err,
                    L->buf ? ". The last capture is kept." : "");
         return;
@@ -851,15 +1003,15 @@ static void capture(las_t *L)
     if (cut) {                                   /* what came before the analyzer stopped is worth a look */
         char t[16];
         fmt_time((double)r.n / L->rate, t, sizeof t);
-        set_status(L, C_WARN, r.gap ? "Samples are missing after the first %s: the scope read too slowly. Choose a lower rate" :
-                   "The analyzer stopped after %s: the scope read too slowly. Choose a lower rate", t);
+        set_status(L, C_WARN, r.gap ? "Samples are missing after the first %s. %s" : "The analyzer stopped after %s. %s", t, too_slow(&r));
     } else if (r.rate && r.rate != c.rate) {
         char a[16], b[16];
         fmt_rate(c.rate, a, sizeof a);
         fmt_rate(r.rate, b, sizeof b);
         set_status(L, C_OK, "Captured%s at %s: %s is not possible on this analyzer",
                    r.triggered ? " (triggered)" : "", b, a);
-    } else set_status(L, C_OK, "%s", r.triggered ? "Captured (triggered)" : "Captured");
+    } else if (r.tries > 1) set_status(L, C_OK, "Captured, whole at try %d", r.tries);
+    else set_status(L, C_OK, "%s", r.triggered ? "Captured (triggered)" : "Captured");
     redecode(L);
     klog("la screen: %u samples at %u Hz", (unsigned)r.n, (unsigned)L->rate);
 }
@@ -935,7 +1087,7 @@ int la_screen(void)
     input_settle(&u->in, 15000);
     klog("la screen opened");
     scan(&L);
-    set_status(&L, C_DIM, "%s", "The USB host speed limits the rate: a too high rate stops the capture");
+    set_status(&L, C_DIM, "%s", "Speed Test finds the highest Rate this analyzer works with here");
     kingst_stick(&L);
 
     while (!g_stop) {
@@ -986,6 +1138,7 @@ int la_screen(void)
         case K_OK:
             if (id[L.sel] == I_RUN) capture(&L);
             else if (id[L.sel] == I_SAVE) save_usb(&L);
+            else if (id[L.sel] == I_SPEED) speed_test(&L);
             else if (id[L.sel] == I_EXIT) g_stop = 1;
             else adjust(&L, id[L.sel], 1);
             break;

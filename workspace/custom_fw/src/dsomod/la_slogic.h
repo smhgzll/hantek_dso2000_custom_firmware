@@ -3,9 +3,9 @@
  * at rates below 1 MHz, and the check for samples that never came. la.c
  * talks to the device with them; tests/la/slogic_test.c checks them on a PC.
  *
- * EXPERIMENTAL, not tried on a real analyzer. What is here are facts about
- * the device as Sipeed documents them (slogic-protocol.md in its SLogic
- * repository); the code is our own.
+ * EXPERIMENTAL. One user has a real one running (0.20.0, up to 2 MHz). What
+ * is here are facts about the device as Sipeed documents them
+ * (slogic-protocol.md in its SLogic repository); the code is our own.
  *
  * The device (USB 359f:3000, with older firmware 359f:0300):
  *   1. It needs no firmware from the host. Its button switches between

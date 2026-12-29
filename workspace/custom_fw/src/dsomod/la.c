@@ -16,6 +16,8 @@
  *                    raw samples to stdout
  *       --usb        dsomod_la_NNN.sr on the USB stick
  *       -q           no summary
+ *   dsomod la speed [-n SAMPLES] [-s SECONDS]   the highest rate that loses nothing
+ *   dsomod la settings | la set KEY VALUE       how the analyzer is read (la.conf)
  *   dsomod la decode FILE ...       UART, I2C, SPI (la_decode.c)
  *   dsomod la lanes 0|1|status|set  D0..D7 in phoenix's wave area (la_lanes.c)
  *     Exit status 0, 1 error (also: no trigger, read too slowly), 2 usage.
@@ -28,17 +30,18 @@
  * stream on bulk endpoint 0x82 until the next start. Everything goes
  * through Linux usbfs (/dev/bus/usb), no libusb.
  *
- * Two others stream the same bytes and are EXPERIMENTAL (never tried on a real
- * one): the Kingst LA1010 (la_kingst.h) and the Sipeed SLogic8 U2 (la_slogic.h;
- * needs no firmware file; SLOGIC_GAPS=1 in la.conf: go on when samples are missing).
+ * Two others stream the same bytes and are EXPERIMENTAL: the Kingst LA1010
+ * (la_kingst.h) and the Sipeed SLogic8 U2 (la_slogic.h; works on a user's scope;
+ * needs no firmware file).
  *
  * The analyzer cannot pause. If the scope reads more slowly than the sample
  * rate, the FX2's FIFO (2 KB) fills, and fx2lafw's GPIF waveform then ends
  * the acquisition and resets the FIFO: no more samples come, and the ones
  * before have no gap. dsomod la notices the silence and says that the
  * rate was too high. (The same stop ends the stream after each capture, so
- * the next one starts clean.) How fast the scope's USB host can read has
- * not been measured on a real scope yet.
+ * the next one starts clean.) On a user's DSO2D15 with 0.20.0 an FX2 and an
+ * SLogic8 U2 worked up to 2 MHz. What keeps the reading going while the scope is
+ * busy: la_read.h.
  *
  * Kingst LA1010 (77a1:01a2), EXPERIMENTAL, not tried on a real one: Kingst's
  * FX2 firmware and FPGA file, which the user copies from a USB stick
@@ -53,10 +56,13 @@
 #include <limits.h>
 #include <poll.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <time.h>
@@ -64,6 +70,7 @@
 #include <linux/usbdevice_fs.h>
 #include "kvis.h"
 #include "la_kingst.h"
+#include "la_read.h"
 #include "la_slogic.h"
 
 #define SYS_USB       "/sys/bus/usb/devices"
@@ -76,8 +83,6 @@
 #define START_CLK_48MHZ       (1 << 6)
 #define MAX_SAMPLE_DELAY      (6 * 256)
 #define LA_EP_IN      0x82
-#define LA_URBS_MAX   16
-#define LA_URB_MAX    16384
 #define KINGST_DIR    CONF_DIR "/kingst"
 
 static const struct {
@@ -676,14 +681,45 @@ static inline int trig_hit(const la_trig_t *t, uint8_t prev, uint8_t s)
            (ch & t->edge) == t->edge;
 }
 
-/* reverse buf[a..b) */
-static void rev(uint8_t *p, size_t a, size_t b)
-{
-    while (a + 1 < b) { uint8_t x = p[a]; p[a++] = p[--b]; p[b] = x; }
-}
-
 static volatile sig_atomic_t la_stop;
 static void on_sig(int s) { (void)s; la_stop = 1; }
+
+/* la.conf's keys for the reading: everybody can turn them ("dsomod la set") */
+static const struct { const char *key; size_t at; int def, lo, hi; const char *what; } OPT[] = {
+    { "RESERVE_MS", offsetof(la_opt_t, reserve_ms), 0, 0, 1000, "how long the scope may be busy before samples are lost, in ms; 0: as much as fits, 1000 at most" },
+    { "PREPARE", offsetof(la_opt_t, prepare), 1, 0, 1, "1: take the memory for the samples before the capture; 0: while it runs (0.20.0 and older)" },
+    { "KEEP_FREE_MB", offsetof(la_opt_t, keep_mb), 10, 6, 40, "the memory that the largest Buffer leaves free, in MB" },
+    { "AGAIN", offsetof(la_opt_t, again), 0, 0, 5, "without a trigger: start again up to this many times when samples were lost" },
+    { "PRIORITY", offsetof(la_opt_t, priority), 1, 0, 1, "1: read the analyzer before the scope's other programs run" },
+    { "SLOGIC_GAPS", offsetof(la_opt_t, gaps), 0, 0, 1, "SLogic8 U2: 1: go on when samples are missing; the times after a hole are then wrong" },
+};
+#define NOPT ((int)(sizeof OPT / sizeof OPT[0]))
+
+void la_options(la_opt_t *o)
+{
+    conf_t c = {0};
+    conf_load(&c, LA_CONF);
+    for (int i = 0; i < NOPT; i++) {
+        long v = conf_int(&c, OPT[i].key, OPT[i].def);
+        *(int *)((char *)o + OPT[i].at) = v < OPT[i].lo || v > OPT[i].hi ? OPT[i].def : (int)v;
+    }
+}
+
+/* Every page of the samples' memory is touched once, before the analyzer
+ * starts. The scope has 55 MB in all: a large buffer makes the kernel throw
+ * out what other programs left behind, and that must not happen while the
+ * analyzer sends. 0, or progress's no */
+static int take_memory(uint8_t *buf, size_t n, int (*progress)(void *, int, uint64_t), void *ctx)
+{
+    double t = now_s() + 0.25;
+    for (size_t i = 0; i < n; i += 4096) {
+        ((volatile uint8_t *)buf)[i] = 0;
+        if (i & 0xfffff) continue;                           /* every MB */
+        if (la_stop) return 1;
+        if (progress && now_s() > t) { t = now_s() + 0.25; if (progress(ctx, LA_PH_MEMORY, i)) return 1; }
+    }
+    return 0;
+}
 
 int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
                int (*progress)(void *ctx, int phase, uint64_t got), void *ctx,
@@ -706,6 +742,10 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
         if (load_firmware(d, err, el)) return -1;
     }
     snprintf(res->dev, sizeof res->dev, "%s %04x:%04x on %s", d->name, d->vid, d->pid, d->port);
+    la_opt_t opt;
+    la_options(&opt);
+    la_stop = 0;
+    if (opt.prepare && !cfg->low && take_memory(buf, cfg->samples, progress, ctx)) { snprintf(err, el, "cancelled"); return -1; }
 
     int fd = open_node(d);
     if (fd < 0) { snprintf(err, el, "cannot open the analyzer: %s", strerror(errno)); return -1; }
@@ -719,7 +759,11 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
             return -1;
         }
     }
-    int inflight = 0, rc = -1, nurb = 0;
+    const int prio = getpriority(PRIO_PROCESS, 0), first_in_line = opt.priority && !cfg->low && prio > -8;
+    if (first_in_line) setpriority(PRIO_PROCESS, 0, -8);     /* (as the radio) */
+    int inflight = 0, rc = -1, nurb = 0, nidle = 0, most = 0;
+    size_t turn = 0;                     /* the samples before the trigger went round: the oldest is there */
+    struct usbdevfs_urb *idle[LA_URBS_MAX];  /* transfers the kernel had no memory for just now */
     uint8_t *mem = NULL, *conv = NULL;
     struct usbdevfs_urb urb[LA_URBS_MAX];
     kingst_unpack_t ku;
@@ -728,15 +772,12 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
     unsigned div = 1, skip = 0;          /* SLogic below 1 MHz: one of div is kept */
     slogic_gap_t gap = { 0 };
     size_t whole = 0;                    /* samples kept that surely have no gap */
-    int gaps_ok = 0;
+    const int gaps_ok = opt.gaps;
     res->high_speed = d->speed >= 480;
     if (kingst) {
         if (kingst_prepare(fd, d, &rate, res, progress, ctx, err, el)) goto out;
         wire = rate;
     } else if (slogic) {
-        conf_t c = {0};
-        conf_load(&c, LA_CONF);
-        gaps_ok = (int)conf_int(&c, "SLOGIC_GAPS", 0);
         rate = slogic_rate(rate, &wire, &div);
         slogic_drain(fd);                /* of a capture that was cut short */
     } else {
@@ -750,14 +791,10 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
     }
     res->rate = rate;
 
-    /* about 10 ms of samples per transfer, 512-byte multiples (libsigrok);
-     * the Kingst's stream of 8 channels is one byte a sample too */
-    size_t usz = (wire / 100 + 511) & ~(size_t)511;
-    if (usz < 512) usz = 512;
-    if (usz > LA_URB_MAX) usz = LA_URB_MAX;
-    nurb = (int)((wire / 2) / usz);
-    if (nurb < 4) nurb = 4;
-    if (nurb > LA_URBS_MAX) nurb = LA_URBS_MAX;
+    /* (the Kingst's stream of 8 channels is one byte a sample too) */
+    const la_plan_t plan = la_plan(wire, opt.reserve_ms);
+    const size_t usz = plan.size;
+    nurb = cfg->low && plan.n > 16 ? 16 : plan.n;
     mem = malloc(usz * (size_t)nurb);
     if (kingst || div > 1) conv = malloc(usz + 16);
     if (!mem || ((kingst || div > 1) && !conv)) { snprintf(err, el, "out of memory"); goto stop; }
@@ -772,11 +809,13 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
         urb[i].buffer = mem + usz * (size_t)i;
         urb[i].buffer_length = (int)usz;
         if (ioctl(fd, USBDEVFS_SUBMITURB, &urb[i])) {
+            if (errno == ENOMEM && i >= LA_URBS_MIN) { nurb = i; break; }    /* a smaller reserve, then */
             snprintf(err, el, "USB transfer refused: %s", strerror(errno));
             goto stop;
         }
         inflight++;
     }
+    res->held_ms = la_plan_ms(plan, nurb, wire);
     if (kingst ? kingst_run(fd, 1) != 0 : slogic ? slogic_run(fd, wire) != 0 : ctrl(fd, 0x40, CMD_START, 0, cmd, 3) != 3) {
         snprintf(err, el, "start command failed: %s", strerror(errno));
         goto stop;
@@ -802,7 +841,6 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
     const int gapcheck = slogic && !gaps_ok;
     double settle = 0;               /* > 0: a full capture, but was it whole? until then */
     int open = 0;                    /* the last look left that open */
-    la_stop = 0;
 
     while (have < n || settle > 0) {
         struct pollfd pf = { .fd = fd, .events = POLLOUT };
@@ -819,26 +857,6 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
         if (!triggered && cfg->timeout_s > 0 && now - t0 > cfg->timeout_s) {
             snprintf(err, el, "no trigger within %d s", cfg->timeout_s);
             rc = 1;
-            goto stop;
-        }
-        if (again && bytes == 0 && now - t0 > 1.0) {
-            again = 0;
-            slogic_run(fd, wire);
-            t0 = now;
-        }
-        if (bytes == 0 && now - t0 > 3.0) {
-            snprintf(err, el, slogic ? "no samples from the analyzer within 3 s: take it out, put it in "
-                     "again and see that its light is blue" :
-                     "no samples from the analyzer within 3 s (at a high rate the "
-                     "scope may read too slowly and the analyzer stops: try a lower rate)");
-            goto stop;
-        }
-        if (bytes && now - tlast > stall) {
-            res->n = (uint32_t)have;
-            res->stopped = 1;
-            snprintf(err, el, "the analyzer stopped after %llu samples: the scope read too "
-                     "slowly (FIFO overflow). Choose a lower sample rate",
-                     (unsigned long long)(bytes / div));
             goto stop;
         }
         /* at most one round of transfers per pass: with samples always
@@ -861,36 +879,60 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
             bytes += len;
             if (kingst) { len = kingst_unpack8(&ku, p, len, conv); p = conv; }
             else if (div > 1) { len = slogic_keep(div, &skip, p, len, conv); p = conv; }
-            for (size_t i = 0; i < len && have < n; i++) {
+            size_t i = 0;
+            for (; i < len && !triggered; i++) {
                 uint8_t s = p[i];
-                if (!triggered) {
-                    /* armed once the samples before the trigger are there */
-                    if (!first && seen >= pre && (force || trig_hit(t, prev, s))) {
-                        triggered = 1;
-                        res->forced = !trig_hit(t, prev, s);
-                        /* oldest pre-trigger sample first */
-                        if (seen > pre) { rev(buf, 0, ring); rev(buf, ring, pre); rev(buf, 0, pre); }
-                        have = pre;
-                        res->trig = (uint32_t)pre;
-                        res->triggered = 1;
-                        buf[have++] = s;
-                    } else if (pre) {
-                        buf[ring] = s;
-                        if (++ring == pre) ring = 0;
-                    }
-                    first = 0;
-                    prev = s;
-                    seen++;
-                    continue;
+                /* armed once the samples before the trigger are there */
+                if (!first && seen >= pre && (force || trig_hit(t, prev, s))) {
+                    triggered = 1;
+                    res->forced = !trig_hit(t, prev, s);
+                    if (seen > pre) turn = ring;             /* put in order at the end: that takes too long now */
+                    have = pre;
+                    res->trig = (uint32_t)pre;
+                    res->triggered = 1;
+                    buf[have++] = s;
+                } else if (pre) {
+                    buf[ring] = s;
+                    if (++ring == pre) ring = 0;
                 }
-                buf[have++] = s;
+                first = 0;
+                prev = s;
+                seen++;
             }
-            if (have < n || gapcheck) {
-                if (ioctl(fd, USBDEVFS_SUBMITURB, u)) {
-                    snprintf(err, el, "USB transfer refused: %s", strerror(errno));
-                    goto stop;
-                }
-                inflight++;
+            if (i < len && have < n) {
+                size_t m = len - i < n - have ? len - i : n - have;
+                memcpy(buf + have, p + i, m);
+                have += m;
+            }
+            if (have < n || gapcheck) idle[nidle++] = u;     /* handed in again */
+            while (nidle && !ioctl(fd, USBDEVFS_SUBMITURB, idle[nidle - 1])) { nidle--; inflight++; }
+            if (nidle && (errno != ENOMEM || inflight < 2)) {
+                snprintf(err, el, "USB transfer refused: %s", strerror(errno));
+                goto stop;
+            }
+        }
+        if (k > most) most = k;
+        /* nothing there. Only now: after a pause of the scope the samples of that time are waiting */
+        if (bytes == was) {
+            if (again && bytes == 0 && now - t0 > 1.0) {
+                again = 0;
+                slogic_run(fd, wire);
+                t0 = now;
+            }
+            if (bytes == 0 && now - t0 > 3.0) {
+                snprintf(err, el, slogic ? "no samples from the analyzer within 3 s: take it out, put it in "
+                         "again and see that its light is blue" :
+                         "no samples from the analyzer within 3 s (at a high rate the "
+                         "scope may read too slowly and the analyzer stops: try a lower rate)");
+                goto stop;
+            }
+            if (bytes && now - tlast > stall) {
+                res->n = (uint32_t)have;
+                res->stopped = 1;
+                snprintf(err, el, "the analyzer stopped after %llu samples: the scope read too "
+                         "slowly (FIFO overflow). Choose a lower sample rate",
+                         (unsigned long long)(bytes / div));
+                goto stop;
             }
         }
         /* SLogic: are there as many samples as time went by? A round that did not end by itself
@@ -928,6 +970,9 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
     if (res->secs_read > 0.05 && bytes > usz)
         res->read_rate = (double)(bytes - usz) / div / res->secs_read;
 stop:
+    if (first_in_line) setpriority(PRIO_PROCESS, 0, prio);
+    res->used_ms = la_plan_ms(la_plan(wire, opt.reserve_ms), most, wire);
+    res->late = nurb && most >= nurb - 1;
     if (kingst) kingst_run(fd, 0);
     for (int i = 0; i < nurb && inflight > 0; i++) ioctl(fd, USBDEVFS_DISCARDURB, &urb[i]);
     while (inflight > 0) {
@@ -938,10 +983,59 @@ stop:
     if (slogic) slogic_drain(fd);
     free(mem);
     free(conv);
+    if (res->triggered && turn) la_turn(buf, res->trig, turn);
 out:
+    if (first_in_line) setpriority(PRIO_PROCESS, 0, prio);
     ioctl(fd, USBDEVFS_RELEASEINTERFACE, &ifc);
     close(fd);
     return rc;
+}
+
+int la_capture_again(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
+                     int (*progress)(void *ctx, int phase, uint64_t got), void *ctx, char *err, size_t el)
+{
+    la_opt_t o;
+    la_options(&o);
+    if (!trig_none(&cfg->trig)) o.again = 0;                 /* what the trigger caught does not come again */
+    for (int i = 0; ; i++) {
+        int rc = la_capture(cfg, buf, res, progress, ctx, err, el);
+        res->tries = i + 1;
+        if (rc >= 0 || !res->stopped || i >= o.again) return rc;
+        klog("la: samples lost at %u Hz, once more", (unsigned)res->rate);
+    }
+}
+
+int la_speed(uint8_t *buf, uint32_t room, double secs, la_speed_t *s, void (*tell)(void *ctx, uint32_t rate, double secs),
+             int (*progress)(void *ctx, int phase, uint64_t got), void *ctx, char *err, size_t el)
+{
+    memset(s, 0, sizeof *s);
+    la_dev_t d;
+    if (la_find(&d, 1) < 1) { const char *h = la_hint(); snprintf(err, el, "%s", h ? h : "no logic analyzer on the USB port"); return -1; }
+    int from = 0, up = 0;
+    for (int i = 0; i < la_nrates; i++) if (la_rates[i] <= (d.speed >= 480 ? 8000000u : 1000000u)) from = i;
+    /* down from a rate that is most likely too high, until one holds; when the
+     * first one does already, up from there */
+    for (int i = from; i >= 0 && i < la_nrates; i += up ? 1 : -1) {
+        if (!la_rate_fits(d.kind, la_rates[i])) continue;
+        la_cfg_t c = { .rate = la_rates[i] };
+        double n = secs * la_rates[i];
+        c.samples = n > room ? room : n < 1000 ? 1000 : (uint32_t)n;
+        la_res_t r;
+        if (tell) tell(ctx, c.rate, (double)c.samples / c.rate);
+        int rc = la_capture(&c, buf, &r, progress, ctx, err, el);
+        if (rc && !r.stopped && !strstr(err, "no samples from the analyzer")) return -1;     /* cancelled, or taken out */
+        s->tested++;
+        klog("la speed: %u Hz %s, %.0f of %.0f ms used", (unsigned)c.rate, rc ? "lost samples" : "whole", r.used_ms, r.held_ms);
+        if (!rc) {
+            s->ok = c.rate; s->secs = (double)r.n / c.rate; s->used = r.used_ms; s->held = r.held_ms;
+            if (!s->bad && !up) up = 1;
+            if (!up) return 0;
+        } else {
+            s->bad = c.rate;
+            if (up) return 0;
+        }
+    }
+    return 0;
 }
 
 /* ------------------------------------------------------------------ files */
@@ -1138,7 +1232,9 @@ int la_max_samples(void)
 uint32_t la_room(uint32_t held)
 {
     long kb = mem_available_kb();
-    long max = (kb > 0 ? (kb - 10240) * 1024 : 4L << 20) + (long)held;
+    la_opt_t o;
+    la_options(&o);
+    long max = (kb > 0 ? (kb - o.keep_mb * 1024L) * 1024 : 4L << 20) + (long)held;
     max -= max / 64;                                         /* the summary and the decoder's places (la_view.c) */
     if (max > LA_MAX_SAMPLES) max = LA_MAX_SAMPLES;
     return max < 65536 ? 65536 : (uint32_t)max;
@@ -1182,6 +1278,16 @@ static int cli_progress(void *ctx, int phase, uint64_t got)
     (void)ctx; (void)got;
     if (phase == LA_PH_FIRMWARE) fprintf(stderr, "loading the analyzer's firmware...\n");
     return 0;
+}
+
+/* what the reading was like: the user can see whether a setting would help */
+static void say_reserve(const la_res_t *r)
+{
+    if (r->held_ms <= 0) return;
+    printf("reserve: %.0f ms, at most %.0f ms used\n", r->held_ms, r->used_ms);
+    if (!r->stopped) return;
+    puts(r->late ? "The scope was busy for longer than the reserve lasts. Try fewer samples, a lower rate, or AGAIN (dsomod la settings)"
+                 : "The reserve was not used up: the USB port itself was too slow. \"dsomod la speed\" finds a rate that works");
 }
 
 static void cli_tell(void *ctx, const char *what, int percent)
@@ -1249,6 +1355,71 @@ void la_unlock(void)
     if (la_lock_yielded) { la_lock_yielded = 0; lanes_resume(); }
 }
 
+/* dsomod la settings; dsomod la set KEY VALUE|default */
+static int cmd_settings(int argc, char **argv)
+{
+    conf_t c = {0};
+    conf_load(&c, LA_CONF);
+    if (argc >= 3) {
+        int k = 0;
+        while (k < NOPT && strcasecmp(argv[1], OPT[k].key)) k++;
+        char *e = NULL;
+        long v = k < NOPT && !strcmp(argv[2], "default") ? OPT[k].def : strtol(argv[2], &e, 10);
+        if (k == NOPT) { fprintf(stderr, "no such setting: %s (dsomod la settings shows them)\n", argv[1]); return 2; }
+        if ((e && (e == argv[2] || *e)) || v < OPT[k].lo || v > OPT[k].hi) {
+            fprintf(stderr, "%s: %d .. %d, or default (%d)\n", OPT[k].key, OPT[k].lo, OPT[k].hi, OPT[k].def);
+            return 2;
+        }
+        conf_set_int(&c, OPT[k].key, v);
+        if (conf_save(&c, LA_CONF, "# dsomod la screen settings (Decode > Logic Analyzer)\n")) { perror(LA_CONF); return 1; }
+        printf("%s = %ld, from the next capture\n", OPT[k].key, v);
+        return 0;
+    }
+    la_opt_t o;
+    la_options(&o);
+    printf("How the analyzer is read (dsomod la set KEY VALUE; default: as it was):\n");
+    for (int i = 0; i < NOPT; i++)
+        printf("%-13s %4d  (default %d, %d .. %d)\n              %s\n", OPT[i].key, *(int *)((char *)&o + OPT[i].at),
+               OPT[i].def, OPT[i].lo, OPT[i].hi, OPT[i].what);
+    return 0;
+}
+
+static void speed_tell(void *ctx, uint32_t rate, double secs)
+{
+    (void)ctx;
+    printf("%u Hz, %.1f s ...\n", (unsigned)rate, secs);
+    fflush(stdout);
+}
+
+/* dsomod la speed [-n SAMPLES] [-s SECONDS] */
+static int cmd_speed(int argc, char **argv)
+{
+    uint32_t n = (uint32_t)la_max_samples(), want = 0;
+    double secs = 10;
+    for (int i = 1; i < argc; i++) {
+        if (i + 1 < argc && !strcmp(argv[i], "-n") && !parse_count(argv[i + 1], &want)) i++;
+        else if (i + 1 < argc && !strcmp(argv[i], "-s") && (secs = atof(argv[i + 1])) >= 0.5 && secs <= 600) i++;
+        else { fprintf(stderr, "usage: dsomod la speed [-n SAMPLES] [-s SECONDS 0.5..600]\n"); return 2; }
+    }
+    if (want) { if (want < 1000 || want > n) { fprintf(stderr, "sample count: 1000 .. %u (free memory)\n", (unsigned)n); return 2; } n = want; }
+    if (la_lock() < 0) { puts("Another capture is running (or the Logic Analyzer screen is open)"); return 1; }
+    uint8_t *buf = malloc(n);
+    if (!buf) { puts("Out of memory"); return 1; }
+    struct sigaction sa = { .sa_handler = on_sig };
+    sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGTERM, &sa, NULL);
+    la_speed_t s;
+    char err[160] = "";
+    int rc = la_speed(buf, n, secs, &s, speed_tell, NULL, NULL, err, sizeof err);
+    free(buf);
+    if (rc) { printf("Stopped: %s\n", err); return 1; }
+    if (!s.ok) { printf("Samples were lost at every rate\n"); return 1; }
+    printf("%u Hz: nothing lost in %.1f s, %.0f of %.0f ms reserve used\n", (unsigned)s.ok, s.secs, s.used, s.held);
+    if (s.bad) printf("%u Hz: samples lost\n", (unsigned)s.bad);
+    if (s.used > s.held / 2) printf("That was close: one rate lower is safer\n");
+    return 0;
+}
+
 /* someone holds the analyzer (a capture, the screen; not the lanes, which
  * step aside); for web.c's status */
 int la_busy(void)
@@ -1268,9 +1439,13 @@ int cmd_la(int argc, char **argv)
     if (!strcmp(argv[1], "decode")) return cmd_la_decode(argc - 1, argv + 1);
     if (!strcmp(argv[1], "screen")) return la_screen();
     if (!strcmp(argv[1], "lanes")) return cmd_la_lanes(argc - 1, argv + 1);
+    if (!strcmp(argv[1], "speed")) return cmd_speed(argc - 1, argv + 1);
+    if (!strcmp(argv[1], "settings") || (!strcmp(argv[1], "set") && argc == 4)) return cmd_settings(argc - 1, argv + 1);
     if (strcmp(argv[1], "capture")) {
         fprintf(stderr, "usage: dsomod la [list] | la screen | la capture [-r RATE] [-n SAMPLES] [-t TRIGGER] [-p PRE%%]\n"
                         "                 [-w SECONDS] [-o FILE.sr|.vcd|.csv|.bin|-] [--usb] [-q]\n"
+                        "       dsomod la speed [-n SAMPLES] [-s SECONDS]   the highest rate that loses nothing\n"
+                        "       dsomod la settings | la set KEY VALUE       how the analyzer is read\n"
                         "       dsomod la lanes 0|1|status|set KEY VALUE\n"
                         "       dsomod la kingst [threshold VOLTS]   (Kingst LA1010, experimental)\n"
                         "       dsomod la decode FILE [-r RATE] uart:CH[:BAUD] | i2c:SCL:SDA | spi:CLK:MOSI[:CS[:MODE]]\n");
@@ -1310,9 +1485,11 @@ int cmd_la(int argc, char **argv)
     sigaction(SIGTERM, &sa, NULL);
 
     la_res_t r;
-    int rc = la_capture(&c, buf, &r, quiet ? NULL : cli_progress, NULL, err, sizeof err);
+    int rc = la_capture_again(&c, buf, &r, quiet ? NULL : cli_progress, NULL, err, sizeof err);
     if (rc) {
         printf("Capture failed: %s\n", err);
+        if (r.tries > 1) printf("(tried %d times)\n", r.tries);
+        say_reserve(&r);
         /* what came before the analyzer stopped or samples went missing is good */
         char e2[160];
         if (r.stopped && r.n > 1000 && path[0]) {
@@ -1344,6 +1521,8 @@ int cmd_la(int argc, char **argv)
         if (r.triggered) printf(" at sample %u", (unsigned)r.trig);
         printf("\n");
         if (r.read_rate > 0) printf("read %.0f samples/s\n", r.read_rate);
+        say_reserve(&r);
+        if (r.tries > 1) printf("whole at try %d\n", r.tries);
         uint32_t ed[8];
         la_activity(buf, r.n, ed);
         for (int i = 0; i < 8; i++)

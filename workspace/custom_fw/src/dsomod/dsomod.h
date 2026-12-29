@@ -312,7 +312,7 @@ int  cmd_overlay(int argc, char **argv);
 
 /* ------------------------------------------------------------------ la.c */
 #define LA_MAX_SAMPLES (32 << 20)
-enum { LA_PH_FIRMWARE, LA_PH_WAIT, LA_PH_CAPTURE };     /* progress phases */
+enum { LA_PH_FIRMWARE, LA_PH_WAIT, LA_PH_CAPTURE, LA_PH_MEMORY };       /* progress phases */
 /* the kinds of analyzer; LA_KINGST (la_kingst.h) and LA_SLOGIC (la_slogic.h) are experimental */
 enum { LA_FX2, LA_KINGST, LA_SLOGIC };
 typedef struct {
@@ -329,6 +329,7 @@ typedef struct {
     la_trig_t trig;
     uint32_t pre_samples;                /* > 0: samples before the trigger (instead of pre_pct) */
     int auto_ms;                         /* > 0: no trigger this long: take the next sample (res.forced) */
+    int low;                             /* 1: beside phoenix (the lanes): few transfers, not before the other programs */
 } la_cfg_t;
 typedef struct {
     uint32_t n, trig;                    /* samples, index of the trigger sample */
@@ -340,8 +341,16 @@ typedef struct {
     double secs_read, read_rate;         /* samples/s, from the first to the last transfer */
     uint64_t bytes_read;
     uint32_t rate;                       /* the sample rate used (not every analyzer has the one asked for) */
+    double held_ms, used_ms;             /* the reserve (la_read.h), and the most of it that was ever needed */
+    int late;                            /* (with stopped) 1: the reserve ran out, the scope was busy too long; 0: the USB port was too slow */
+    int tries;                           /* captures it took (la_capture_again) */
     char dev[96];
 } la_res_t;
+/* la.conf's keys for the reading, for "dsomod la set" and docs/LOGIC_ANALYZER.md */
+typedef struct { int reserve_ms, prepare, keep_mb, again, priority, gaps; } la_opt_t;
+void la_options(la_opt_t *o);
+/* the highest rate this scope reads without a loss: what la_speed() found */
+typedef struct { uint32_t ok, bad; double secs, used, held; int tested; } la_speed_t;
 extern const uint32_t la_rates[];
 extern const int la_nrates;
 int  la_find(la_dev_t *list, int max);
@@ -362,6 +371,13 @@ void la_trigger_text(const la_trig_t *t, char *out, size_t n);
 int  la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
                 int (*progress)(void *ctx, int phase, uint64_t got), void *ctx,
                 char *err, size_t el);
+/* the same; without a trigger it starts again when samples were lost, AGAIN times (la.conf) */
+int  la_capture_again(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
+                      int (*progress)(void *ctx, int phase, uint64_t got), void *ctx, char *err, size_t el);
+/* captures without a trigger at one rate after the other, each secs long or what room samples hold; tell
+ * hears the rate before each one. 0: s->ok is the highest that lost nothing (0: none did), -1: err */
+int  la_speed(uint8_t *buf, uint32_t room, double secs, la_speed_t *s, void (*tell)(void *ctx, uint32_t rate, double secs),
+              int (*progress)(void *ctx, int phase, uint64_t got), void *ctx, char *err, size_t el);
 int  la_save(const char *path, const uint8_t *buf, const la_res_t *r, uint32_t rate,
              char *err, size_t el);       /* .sr .vcd .csv, else raw */
 extern int (*la_save_tell)(int percent);  /* called while a .sr file is written, non-zero stops; NULL: none */

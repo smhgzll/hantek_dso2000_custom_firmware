@@ -11,7 +11,7 @@
 * **The button.** The device has four functions and changes them with a button. When its light is not blue, the scope says what to do.
 * **Its inputs take 3.6 V at most.** Do not connect it to a 5 V circuit.
 
-**Nobody has tried it with a real one.** It was written from Sipeed's description of the protocol and checked in the emulator with a virtual one made from the same description. How fast a real scope can read it is not known: start with 1 MHz. [Step by step, with every message](guides/slogic8-u2.md)
+When 0.20.0 came out, nobody had tried it with a real one. Since then one user has it running on a DSO2D15: up to 2 MHz, and 1 MHz to be safe with the largest buffer. Start with 1 MHz. [Step by step, with every message](guides/slogic8-u2.md)
 
 Everything else is as in 0.19.0. The driver package and the kernel packages are the same files as in that release.
 

@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+* **Logic Analyzer: Speed Test** finds the highest rate that loses nothing with the Buffer that is set, and sets it. `dsomod la speed`
+  does the same on the console and prints how much of the reserve each rate needed.
+* **If too slow**: without a trigger, the scope captures again by itself, 5 more times at most, when samples were lost.
+* `dsomod la settings` and `dsomod la set KEY VALUE`: how the analyzer is read (`RESERVE_MS`, `PREPARE`, `KEEP_FREE_MB`, `AGAIN`, `PRIORITY`,
+  `SLOGIC_GAPS`), for trying things out when samples go missing ([what helps](docs/LOGIC_ANALYZER.md#when-samples-go-missing)).
+
+### Changed
+
+* **Long logic captures.** One user's real analyzers work up to 2 MHz with 0.20.0, but need 250 kHz (FX2) or 1 MHz (SLogic8 U2) with the
+  largest buffer. The scope may now be busy for up to a second (0.8 s at 2 MHz) before samples are lost, instead of 0.13 to 0.16 s. The memory
+  for the samples is taken before the analyzer starts, the samples before the trigger are put in order after the capture, the
+  screen writes only its status line meanwhile, and the capture runs before the scope's other programs. In the emulator a pause of 600 ms at 2 MHz
+  no longer costs anything; **not tried on a real scope yet**.
+* When samples were lost, the message says whether the scope was busy too long or USB is too slow for the rate, and what to do.
+
+### Fixed
+
+* A pause of more than a second was taken for an analyzer that had stopped, before the samples that were already there had been looked at.
+
 ## 0.20.0 (2026-12-28, pre-release): Sipeed SLogic8 U2
 
 ### Added

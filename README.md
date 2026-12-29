@@ -73,13 +73,13 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | LCR meter | a 100 nF capacitor and a small coil, close to what a handheld meter says | yes |
 | Impedance graph, part tester, voltmeter | they open and close; no part was measured yet | yes |
 | Mouse | the pointer works | all clicks, with virtual mice |
-| Logic analyzer | Kingst LA1010: one owner reports that it works. SLogic8 U2: **no** | FX2, LA1010 and SLogic8 U2, all virtual |
+| Logic analyzer | reported by users: FX2 and SLogic8 U2 work [up to 2 MHz](docs/LOGIC_ANALYZER.md#results-on-a-real-scope-0200-2026-12-29), less in the longest captures; the Kingst LA1010 works | FX2, LA1010 and SLogic8 U2, all virtual |
 | Bode plot, harmonics, logger, arbitrary waveforms, keyboard, Ethernet | no | yes |
 | Backup package | yes, every file checked | yes |
 | Restore, generator calibration, USB fix, firewall kernel | no | yes |
 | Overclocking | no | the menu and its safety net |
 
-The parts of 0.18.0 run on the real scope; they were put there over the network, file by file, and so was the faster composite video of 0.19.0. **The other new things of 0.19.0, the drivers, the phones and the correction of the menus, and the SLogic8 U2 of 0.20.0 have run in the emulator only,** and so have the packages themselves. **Other models** use the same firmware and should work, but nobody has confirmed them.
+The parts of 0.18.0 run on the real scope; they were put there over the network, file by file, and so was the faster composite video of 0.19.0. **The other new things of 0.19.0, the drivers, the phones and the correction of the menus, have run in the emulator only.** The SLogic8 U2 of 0.20.0 works on one user's DSO2D15. **Other models** use the same firmware and should work, but nobody has confirmed them.
 Did you try something that is marked "no"? Please [tell how it went](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues), also when it works. More about it: [which version ran where](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where).
 
 **Unofficial project.** It is not made, endorsed or supported by Hantek. Hantek and the model names are trademarks of their owners.
@@ -105,7 +105,9 @@ Did you try something that is marked "no"? Please [tell how it went](https://git
 
 - **[A driver for the Sipeed SLogic8 U2](docs/guides/slogic8-u2.md)** ("SLogic Combo 8"), a USB logic analyzer with 8 channels, experimental. It is in the main package; the analyzer needs no file. The scope says what to do when the analyzer's light is not blue, and it notices when samples are missing, which this analyzer does not say itself.
 
-**Nobody has tried it with a real SLogic8 U2.** It was written from Sipeed's description and checked in the emulator with a virtual one. If you have one, please [tell how it went](docs/guides/slogic8-u2.md#please-tell-how-it-went). **You have no SLogic8 U2 and use 0.19.0?** Then you need not update.
+**One user has it running** on a DSO2D15: up to 2 MHz with every buffer, and 1 MHz to be safe with the largest one. If you have an SLogic8 U2 too, please [tell how it went](docs/guides/slogic8-u2.md#please-tell-how-it-went). **You have no SLogic8 U2 and use 0.19.0?** Then you need not update.
+
+**In this branch, not in a release yet:** the scope reads long logic captures in another way, so that a short pause no longer costs samples. **Speed Test** finds the highest rate that works with your analyzer, **If too slow** captures again by itself, and there are [settings to try when samples go missing](docs/LOGIC_ANALYZER.md#when-samples-go-missing). It has run in the emulator only.
 
 | Older version | What it brought |
 |---|---|
@@ -531,7 +533,7 @@ The first two use the LCR meter's circuit and calibration. They switch Gen Out o
 
 <a name="kingst-la1010-step-by-step"></a><a name="a-long-capture-on-the-logic-analyzer-step-by-step"></a>
 
-A USB logic analyzer in the front port gives the scope 8 digital channels. Three kinds work: the cheap ones with a Cypress FX2 chip ("Saleae Logic" clones, 24 MHz), the Kingst LA1010 (experimental), and, since 0.20.0, the Sipeed SLogic8 U2 (experimental, **not tried with a real one yet**).
+A USB logic analyzer in the front port gives the scope 8 digital channels. Three kinds work: the cheap ones with a Cypress FX2 chip ("Saleae Logic" clones, 24 MHz), the Kingst LA1010 (experimental), and, since 0.20.0, the Sipeed SLogic8 U2 (experimental).
 
 > **Look up what voltage your analyzer takes before you connect it.** The SLogic8 U2 takes 3.6 V at most, so a 5 V circuit can destroy it.
 
@@ -539,6 +541,15 @@ A USB logic analyzer in the front port gives the scope 8 digital channels. Three
 2. Turn **V0** to a line on the left and the **horizontal position** knob to change it: **Rate**, **Buffer**, **Trigger**, **Decode** (UART, I2C, SPI).
 3. **RUN/STOP** captures. The **time base** knob zooms; **F1** to **F5** go through the capture.
 4. **Save to USB** writes a file for [PulseView](https://sigrok.org/wiki/PulseView).
+
+**Which rate?** At least 4 to 5 times your fastest signal, better 10 times; with less, pulses go missing. And as slow as this allows, because the scope must read every sample as it comes. What works on a real DSO2D15 with 0.20.0, reported by one user:
+
+| Analyzer | Buffer 1M | The largest buffer (33M samples) |
+|---|---|---|
+| Sipeed SLogic8 U2 | 2 MHz | 1 MHz (2 MHz about every second time) |
+| Cypress FX2 | 2 MHz | 250 kHz |
+
+When the scope says that samples are missing or that the analyzer stopped, set a lower **Rate** or a smaller **Buffer**. [What else helps](docs/LOGIC_ANALYZER.md#when-samples-go-missing).
 
 **[Setting up a Kingst LA1010](docs/guides/kingst-la1010.md)** · **[Setting up a Sipeed SLogic8 U2](docs/guides/slogic8-u2.md)** · **[A long capture, step by step](docs/guides/logic-analyzer-long-capture.md)** · [everything about it](docs/LOGIC_ANALYZER.md)
 

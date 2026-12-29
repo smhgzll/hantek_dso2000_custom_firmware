@@ -94,7 +94,7 @@ $(OUT)/la.o $(OUT)/la_ui.o $(OUT)/la_view.o $(OUT)/la_decode.o: la_view.h
 # the mouse pointer
 $(OUT)/mouse.o $(OUT)/ptrd.o $(OUT)/usbkeys.o $(OUT)/fb.o $(OUT)/input.o $(OUT)/ui.o $(OUT)/term_ui.o $(OUT)/la_ui.o: ptr.h mouse.h ptrd.h
 $(OUT)/meter.o $(OUT)/meter_ui.o $(OUT)/meter_sweep.o $(OUT)/meter_part.o $(OUT)/spec_job.o $(OUT)/spec_ui.o: ptr.h mouse.h
-$(OUT)/la.o: la_kingst.h la_slogic.h kvis.h
+$(OUT)/la.o: la_kingst.h la_read.h la_slogic.h kvis.h
 $(OUT)/kvis.o: kvis.h
 $(OUT)/vt.o $(OUT)/kbmap.o $(OUT)/pty.o $(OUT)/term_ui.o $(OUT)/term_web.o $(OUT)/ui.o $(OUT)/web.o: vt.h kbmap.h term.h
 $(OUT)/term_ui.o: dtermfont.h
