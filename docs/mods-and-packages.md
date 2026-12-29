@@ -98,7 +98,7 @@ Unpacked the contents are 20 MB, about 12 MB on the scope's flash, which packs i
 With the copies that phoenix keeps meanwhile the whole installation needs about 18 MB free: in the
 emulator 0.16.0 went over 0.15.0 with 17.5 MB free, 1.6 MB of them left at the lowest point; with
 15.5 MB it refused and changed nothing. 0.17.0 went over 0.16.0 with 17.8 MB free, and only 0.1 MB was left at the
-lowest point; much the same with 0.18.0 over 0.17.0, 0.19.0 over 0.18.0 and 0.20.0 over 0.19.0. 18 MB is the least it should have.
+lowest point; much the same with 0.18.0 over 0.17.0, 0.19.0 over 0.18.0, 0.20.0 over 0.19.0 and 0.21.0 over 0.20.0. 18 MB is the least it should have.
 
 ## The adapters package
 

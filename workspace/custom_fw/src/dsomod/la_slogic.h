@@ -95,16 +95,23 @@ static inline size_t slogic_keep(unsigned div, unsigned *skip, const uint8_t *in
  * the program has not read yet (a scope that is always late never empties
  * that queue): they are not lost, so they are taken off before the
  * comparison.
- * The least of the last four values counts, and more than three transfers and
- * 1 % of the time (the two clocks differ, and a program wakes up late) is a
- * gap. A scope that is too slow from the first sample on shows it only as
- * time goes by: watch for SLOGIC_WATCH_S at least, and trust nothing before
- * SLOGIC_TRUST_S after the first look. */
+ * The two clocks differ, so the least value may creep up by 1 % of the time;
+ * every look at which nothing waits brings it back to what it really is. (Up
+ * to 0.20.0 the 1 % were counted from the start: after 16 s a hole of 0.19 s
+ * went unseen.)
+ * The least of the last four values counts, and more than three transfers for
+ * SLOGIC_SURE_S is a gap (what a slow moment of the cable holds up in the
+ * analyzer's own memory comes later; what is lost does not). A scope that is
+ * too slow from the first sample on shows it only as time goes by: watch for
+ * SLOGIC_WATCH_S at least, and trust nothing before SLOGIC_TRUST_S after the
+ * first look. */
 #define SLOGIC_START_S 0.15
 #define SLOGIC_LATE_S  0.01
 #define SLOGIC_WATCH_S 0.25
 #define SLOGIC_TRUST_S 0.1
-typedef struct { double first, least, much, last[4]; unsigned n; } slogic_gap_t;
+#define SLOGIC_CREEP   0.01
+#define SLOGIC_SURE_S  0.15
+typedef struct { double first, at, since, least, much, last[4]; unsigned n; } slogic_gap_t;
 enum { SLG_WHOLE, SLG_FINE, SLG_OPEN, SLG_GAP };
 
 /* after a round that took all transfers, some of them may be full again: what
@@ -136,15 +143,30 @@ static inline int slogic_gap(slogic_gap_t *g, double secs, double rate, double c
                              double transfer, double *miss)
 {
     double due = secs * rate, behind = due - came;
-    g->much = 3 * transfer + 0.01 * due;
+    g->much = 3 * transfer;
     if (!g->n) g->first = secs, g->least = (waiting > 0 ? SLOGIC_LATE_S : SLOGIC_START_S) * rate;
+    else g->least += SLOGIC_CREEP * rate * (secs - g->at);
+    g->at = secs;
     if (behind < g->least) g->least = behind;
     g->last[g->n++ % 4] = behind - waiting;
-    if (behind - g->least < 1.5 * transfer && secs - g->first >= SLOGIC_TRUST_S) return SLG_WHOLE;
-    if (behind - g->least <= g->much) return SLG_FINE;
-    if (g->n < 4) return SLG_OPEN;
+    if (behind - g->least <= g->much) {
+        g->since = secs;
+        return behind - g->least < 1.5 * transfer && secs - g->first >= SLOGIC_TRUST_S ? SLG_WHOLE : SLG_FINE;
+    }
+    if (g->n < 4 || secs - g->since < SLOGIC_SURE_S) return SLG_OPEN;
     *miss = slogic_missing(g, 4);
     return *miss > 0 ? SLG_GAP : SLG_OPEN;
+}
+
+/* Were all transfers full when the program came back to them? Then the next
+ * samples found no room: a hole follows, however short it is. behind: what
+ * should have come less what was taken, the most of a round. It is looked at
+ * when the round begins and again at every transfer, before that one counts
+ * as taken: the program can stand still in the midst of a round as well */
+static inline int slogic_full(const slogic_gap_t *g, double behind, double rate, double transfer, int transfers)
+{
+    double least = g->n ? g->least : SLOGIC_LATE_S * rate;
+    return behind - least >= transfer * (transfers - 1);
 }
 
 /* a Sipeed device that is not the logic analyzer: what to do about it (the

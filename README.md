@@ -20,7 +20,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 *A real DSO2D15 with dsomod: the spectrum of a 20 MHz signal. The scope finds the harmonics and numbers them.*
 
 **On this page:** [What you get](#what-you-get) · [What has been tried](#what-has-been-tried) · [Warnings](#-warnings-and-risks-read-this-first) ·
-[New in 0.20.0](#what-is-new-in-0200) · [Installation](#installation) · [Driver package](#the-driver-package-more-adapters-and-iphones) · [First steps](#first-steps) ·
+[New in 0.21.0](#what-is-new-in-0210) · [Installation](#installation) · [Driver package](#the-driver-package-more-adapters-and-iphones) · [First steps](#first-steps) ·
 [The instruments, one by one](#the-instruments-one-by-one) · [Network and web page](#network-and-web-page) · [Gallery](#gallery) ·
 [Backups](#backups) · [Problems, uninstall](#uninstall-and-recovery) · [Building](#building-from-source) · [All documents](#documentation)
 
@@ -50,7 +50,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 ## What has been tried
 
 > [!IMPORTANT]
-> **Early stage.** [Version 0.20.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.20.0) is a pre-release. One person's scope, a DSO2D15 made in 2024, is the only real one it was developed on.
+> **Early stage.** [Version 0.21.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.21.0) is a pre-release. One person's scope, a DSO2D15 made in 2024, is the only real one it was developed on.
 > Everything runs in an emulator of the scope first, and much of it has run only there. Expect bugs, and use it only if you are ready to recover your scope yourself.
 
 | Part | On a real scope (DSO2D15) | In the emulator |
@@ -79,7 +79,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | Restore, generator calibration, USB fix, firewall kernel | no | yes |
 | Overclocking | no | the menu and its safety net |
 
-The parts of 0.18.0 run on the real scope; they were put there over the network, file by file, and so was the faster composite video of 0.19.0. **The other new things of 0.19.0, the drivers, the phones and the correction of the menus, have run in the emulator only.** The SLogic8 U2 of 0.20.0 works on one user's DSO2D15. **Other models** use the same firmware and should work, but nobody has confirmed them.
+The parts of 0.18.0 run on the real scope; they were put there over the network, file by file, and so was the faster composite video of 0.19.0. **The other new things of 0.19.0, the drivers, the phones and the correction of the menus, have run in the emulator only.** The SLogic8 U2 of 0.20.0 works on one user's DSO2D15. **What is new in 0.21.0 has run in the emulator only.** **Other models** use the same firmware and should work, but nobody has confirmed them.
 Did you try something that is marked "no"? Please [tell how it went](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues), also when it works. More about it: [which version ran where](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where).
 
 **Unofficial project.** It is not made, endorsed or supported by Hantek. Hantek and the model names are trademarks of their owners.
@@ -101,16 +101,23 @@ Did you try something that is marked "no"? Please [tell how it went](https://git
   - SCPI on TCP port 5025 has no password, like most LAN instruments, until you set one (**Utility → System → SCPI Lock**).
 - **USB power:** nobody knows how much current the front USB port can give. A WiFi adapter takes 250 to 300 mA while it sends, and an RTL-SDR stick is said to take about as much all the time. If the scope restarts or a device drops out, use a hub with its own power supply.
 
-## What is new in 0.20.0
+## What is new in 0.21.0
 
-- **[A driver for the Sipeed SLogic8 U2](docs/guides/slogic8-u2.md)** ("SLogic Combo 8"), a USB logic analyzer with 8 channels, experimental. It is in the main package; the analyzer needs no file. The scope says what to do when the analyzer's light is not blue, and it notices when samples are missing, which this analyzer does not say itself.
+For USB logic analyzers, all of it from what one user measured on a real DSO2D15:
 
-**One user has it running** on a DSO2D15: up to 2 MHz with every buffer, and 1 MHz to be safe with the largest one. If you have an SLogic8 U2 too, please [tell how it went](docs/guides/slogic8-u2.md#please-tell-how-it-went). **You have no SLogic8 U2 and use 0.19.0?** Then you need not update.
+- **Longer captures.** The scope may now be busy for up to a second (0.8 seconds at 2 MHz) before samples are lost; before, it was 0.13 to 0.16 seconds.
+- **[Speed Test](#logic-analyzer)** on the Logic Analyzer screen finds the highest rate that works with your analyzer and your buffer, and sets it.
+- **If too slow** lets the scope capture again by itself when samples were lost.
+- **SLogic8 U2: the scope now sees holes in long captures** that 0.20.0 could miss, up to 0.2 seconds in 16, and a new capture no longer begins with samples of the one before.
+- **Clearer messages and settings to try:** the scope says whether it was busy or USB was too slow, and [what helps](docs/LOGIC_ANALYZER.md#when-samples-go-missing).
 
-**In this branch, not in a release yet:** the scope reads long logic captures in another way, so that a short pause no longer costs samples. **Speed Test** finds the highest rate that works with your analyzer, **If too slow** captures again by itself, and there are [settings to try when samples go missing](docs/LOGIC_ANALYZER.md#when-samples-go-missing). It has run in the emulator only.
+And one repair on the [composite video](docs/VIDEO_IN.md) screen: a colour picture could stay too bright after **Contrast** had been at −50, until the screen was opened again.
+
+**It has run in the emulator only.** How much it helps on a real scope is not known; with an FX2 analyzer expect little, because its own memory is very small. If you have an analyzer, please [tell how it went](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues), best with what `dsomod la speed` prints in the [Terminal](docs/TERMINAL.md). **You use no logic analyzer and have 0.19.0 or 0.20.0?** Then you need not update.
 
 | Older version | What it brought |
 |---|---|
+| [0.20.0](docs/WHATS_NEW.md#what-is-new-in-0200-sipeed-slogic8-u2) | a [driver for the Sipeed SLogic8 U2](docs/guides/slogic8-u2.md) logic analyzer |
 | [0.19.0](docs/WHATS_NEW.md#what-is-new-in-0190-many-more-adapters-phones-faster-video) | the [driver package](#the-driver-package-more-adapters-and-iphones) for many more WiFi and Ethernet adapters and iPhones, the [internet of an Android phone](#use-an-android-phone), composite video three times as fast, and two faults of 0.18.0 repaired: **if you use 0.18.0, please update** |
 | [0.18.0](docs/WHATS_NEW.md#what-is-new-in-0180-composite-video-on-the-scopes-screen) | [composite video on the scope's screen](docs/VIDEO_IN.md): PAL, NTSC, SECAM |
 | [0.17.0](docs/WHATS_NEW.md#what-is-new-in-0170-screen-savers-wifi-that-stays) | [screen savers](docs/SCREENSAVER.md), and WiFi that stays connected: **if you use 0.16.0 with WiFi, please update** |
@@ -131,13 +138,13 @@ Every single change: [CHANGELOG.md](CHANGELOG.md).
 
 ### Packages
 
-Download them from [release 0.20.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.20.0), or [build them yourself](#building-from-source).
+Download them from [release 0.21.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.21.0), or [build them yourself](#building-from-source).
 (0.1.0 on the same page is the small network firmware of the `main` branch.)
 
 | File | What it does |
 |---|---|
 | `dso3kb_dsomod_backup.upk` | Changes nothing. Writes a full backup to `USB:/dsomod_backup/<serial>_<date>_full/`: flash, files, EEPROM and check sums. Needs 256 MB free and takes a few minutes. |
-| `dso3kb_dsomod_0.20.0.upk` | **The main package**, for the first installation and for updates. Installs the official firmware 20250418 and dsomod, then reboots. Files that are already the same are not written; a power cut leaves the old or the new version, never a mix. The log goes to `USB:/dsomod_install.log`. |
+| `dso3kb_dsomod_0.21.0.upk` | **The main package**, for the first installation and for updates. Installs the official firmware 20250418 and dsomod, then reboots. Files that are already the same are not written; a power cut leaves the old or the new version, never a mix. The log goes to `USB:/dsomod_install.log`. |
 | `dso3kb_dsomod_kernel_net.upk` | Optional. The network kernel: WiFi, Ethernet, the web page and the USB camera need it. Read the [warnings](#-warnings-and-risks-read-this-first) first. |
 | `dso3kb_dsomod_adapters.upk` | **The driver package**, optional, since 0.19.0 and unchanged since: drivers for many more WiFi and Ethernet adapters, and what an iPhone needs. Install it after the main package; it stays when you update. [Do you need it, how to install and use it](#the-driver-package-more-adapters-and-iphones). |
 | `dso3kb_dsomod_kernel_stock.upk` | Writes the original kernel back. |
@@ -177,7 +184,7 @@ A package checks the scope's model and the free space first. When something is w
 | **Update** does nothing when you press it | The scope has not noticed the stick: there is no stick symbol at the bottom right. Switch the scope off and on with the stick plugged in. (dsomod up to 0.13.0 needs that after its menu or the logic analyzer has been open) |
 | The list stays empty | Is the stick FAT32? Is the file outside of folders, and does its name end in `.upk`? |
 | `Updated Failed! Error code is -3` | A file or folder on the stick has a space or a special character in its name |
-| `Updated Failed! Error code is -5` | The updater could not unpack the package, as a rule because there is not enough room in the scope's own memory. Nothing was changed. Switch the scope off and on: dsomod then clears what the updater left behind. 0.20.0 needs at least 18 MB free, like the versions since 0.17.0; the driver package about 10 MB. How much is free: `df -h /` in the [Terminal](docs/TERMINAL.md) |
+| `Updated Failed! Error code is -5` | The updater could not unpack the package, as a rule because there is not enough room in the scope's own memory. Nothing was changed. Switch the scope off and on: dsomod then clears what the updater left behind. 0.21.0 needs at least 18 MB free, like the versions since 0.17.0; the driver package about 10 MB. How much is free: `df -h /` in the [Terminal](docs/TERMINAL.md) |
 | `Updating…` stands still, for example at 11 or 35 %, for more than three minutes | The same: not enough room. Switch the scope off and on. Nothing was changed |
 | The scope restarts with the old version, and `dsomod_install.log` on the stick says `FAILED: not enough room on the flash` | The package could be unpacked, but there was not enough room to install it. Nothing was changed. The main package needs at least 18 MB free, the driver package about 10 MB |
 | The scope does not see any stick until you press Update | That is a known fault of Hantek's software: [the USB fix](docs/COMMUNITY_MODS.md#dsomods-usb-fix-dso3kb_dsomod_usbfixupk-090) |
@@ -185,7 +192,7 @@ A package checks the scope's model and the free space first. When something is w
 ### First installation
 
 1. **Backup.** Install `dso3kb_dsomod_backup.upk`. The scope shows the progress and reboots when it is done. Copy the folder `dsomod_backup` to your PC and [check the copy](docs/guides/backup-and-recovery.md#check-the-copy). Do not go on until you have a good copy.
-2. **Main package.** Install `dso3kb_dsomod_0.20.0.upk`. It takes a few minutes. The log is on the stick afterwards, as `dsomod_install.log`.
+2. **Main package.** Install `dso3kb_dsomod_0.21.0.upk`. It takes a few minutes. The log is on the stick afterwards, as `dsomod_install.log`.
 3. **Try it.** Do the [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run): nine steps, about half an hour. It also shows you the way back before you need it. Turn V/div through all its steps as well: since 0.12.0 dsomod talks to the front end with shorter pauses ([what to look at](docs/HARDWARE_TEST_PLAN.md#113-the-quicker-drawing-smoothing-and-the-500-mhz-range-from-0120)).
 4. **Network kernel** (optional). Read the [warnings](#-warnings-and-risks-read-this-first) again, then install `dso3kb_dsomod_kernel_net.upk` with the stick left in. This package:
    - refuses to run without a USB stick;
@@ -220,17 +227,17 @@ Install the new main package over the old one. You do not need to uninstall anyt
 
 1. **Overclocking back to stock**, if you use it: dsomod menu → Overclock → Restore stock clocks.
 2. **Make a new backup** with the new `dso3kb_dsomod_backup.upk`. Keep the old one too: it holds the state before dsomod.
-3. **Install `dso3kb_dsomod_0.20.0.upk`.** Your settings stay: WiFi, passwords, colours, the calibration of the LCR meter, the features you turned on.
+3. **Install `dso3kb_dsomod_0.21.0.upk`.** Your settings stay: WiFi, passwords, colours, the calibration of the LCR meter, the features you turned on.
 4. **Check it.** The [dsomod menu](docs/FEATURES.md#dsomod-menu-on-the-scope) shows the new version at the top right. **Utility → System → Hook Report** should say that none is stock.
 5. **Load the web page again** with **F5**, so that your browser takes the new one.
 
 - **The network kernel needs no update.** One exception: if the picture while the scope starts is full of noise, it has the very first network kernel (`uname -v` shows `#6`); the kernel package of this release (`#7`) draws a clean one.
 - **From 0.1.0 or 0.2.0:** if you still use `admin`/`admin`, the web page asks for a new password on the next visit, and SSH takes no password until you have set it.
-- **From 0.19.0:** only worth it for an SLogic8 U2. The driver package stays as it is; you need not install it again.
+- **From 0.19.0 or 0.20.0:** only worth it for a USB logic analyzer. The driver package stays as it is; you need not install it again.
 - **From 0.18.0:** please update. Its menus can stop Hantek's program for 10 to 15 seconds, and its composite video is slow.
 - **From 0.16.0 with a WiFi adapter:** please update. That version can lose the network when much is sent ([the reason](docs/KNOWN_ISSUES.md)).
 - **From 0.10.0, 0.12.2 or 0.12.3:** please update. In 0.10.0 USB keyboards and mice do nothing after a normal start; in the other two most of dsomod's menu items do nothing.
-- **Tested in the emulator:** 0.19.0 to 0.20.0, and the steps before it since 0.9.0 ([the list](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where)). Not tested: straight from 0.1.0.
+- **Tested in the emulator:** 0.20.0 to 0.21.0, and the steps before it since 0.9.0 ([the list](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where)). Not tested: straight from 0.1.0.
 
 ## The driver package: more adapters, and iPhones
 
@@ -266,7 +273,7 @@ Install the new main package over the old one. You do not need to uninstall anyt
 
 **Before:** the scope must have the main package **0.19.0 or later**, and the network kernel. If one of them is missing, [install it first](#first-installation), in this order: main package, network kernel, driver package. The scope needs about 10 MB of free memory while it installs; 4.4 MB of it stay in use.
 
-1. Copy `dso3kb_dsomod_adapters.upk` from the [release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.20.0) to the USB stick, not into a folder, and do not change its name.
+1. Copy `dso3kb_dsomod_adapters.upk` from the [release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.21.0) to the USB stick, not into a folder, and do not change its name.
 2. Take the WiFi adapter out of the front port and plug the stick in. A small stick symbol appears at the bottom right.
 3. Press **Utility**, then the button beside **Update**, then the button beside **Update Firmware**.
 4. Turn **V0** until `dso3kb_dsomod_adapters.upk` is marked green, and press the knob. The scope asks `Please press F3 to update or press F5 to cancel`.
@@ -549,7 +556,23 @@ A USB logic analyzer in the front port gives the scope 8 digital channels. Three
 | Sipeed SLogic8 U2 | 2 MHz | 1 MHz (2 MHz about every second time) |
 | Cypress FX2 | 2 MHz | 250 kHz |
 
-When the scope says that samples are missing or that the analyzer stopped, set a lower **Rate** or a smaller **Buffer**. [What else helps](docs/LOGIC_ANALYZER.md#when-samples-go-missing).
+**Let the scope find your rate** (since 0.21.0, tried in the emulator only):
+
+1. Save the capture on the screen if you still need it (**Save to USB**): the test overwrites it.
+2. Set **Buffer** to the length you want to use. The test counts for this length only; a longer buffer may need a lower rate.
+3. Turn **V0** to **Speed Test** and press **V0**. The scope tries one rate after the other, 20 seconds each at most, and shows `Speed test: …` with the seconds left. **MENU** cancels.
+4. It sets **Rate** to the highest one that lost nothing. Now capture with **RUN/STOP**.
+5. Samples still go missing now and then? Set **If too slow** to `try 3 times`: the scope then captures again by itself. This works without a trigger only.
+
+| Message | What to do |
+|---|---|
+| `Rate is now 1 MHz: nothing lost in …` (with your rate) | Done. With `It was close: one lower is safer` behind it, set **Rate** one step lower |
+| `Speed Test needs a logic analyzer on the front USB port` | Plug the analyzer in. If it is in already, take it out and put it in again |
+| `Speed test: samples were lost at every rate. Try a smaller Buffer, and the analyzer without a hub` | Set a smaller **Buffer**, plug the analyzer straight into the scope, and start the test again |
+| `The scope was busy too long: a smaller Buffer or a lower Rate helps` | Set a smaller **Buffer** first, then a lower **Rate** |
+| `USB is too slow for this Rate: Speed Test finds one that works` | Start **Speed Test** |
+
+[What else helps, and the settings to try](docs/LOGIC_ANALYZER.md#when-samples-go-missing).
 
 **[Setting up a Kingst LA1010](docs/guides/kingst-la1010.md)** · **[Setting up a Sipeed SLogic8 U2](docs/guides/slogic8-u2.md)** · **[A long capture, step by step](docs/guides/logic-analyzer-long-capture.md)** · [everything about it](docs/LOGIC_ANALYZER.md)
 

@@ -144,13 +144,16 @@ emulator that was written from the same source.
 | Files | none. It has its own firmware, so nothing has to be loaded, and there is no extra package |
 | Inputs | **0 to 3.6 V** (Sipeed); high above 2 V, low below 0.8 V. The threshold cannot be set |
 | Rates | 1, 2, 4, 5, 8, 10, 16 and 20 MHz are its own. Below 1 MHz it runs at 1 MHz and dsomod keeps one sample of 2 to 50. With 3, 6, 12 or 24 MHz set, it takes 2, 5, 10 or 20 MHz, and the screen says so |
-| Lost samples | the analyzer loses them without a word when the scope reads too slowly. dsomod compares the number of samples with the time, keeps what surely came before the hole and says `Samples are missing after the first …`. It sees holes from about 3 transfers on (30 ms at 1 MHz, 25 ms at 2 MHz, 3 ms at 16 MHz) plus 1 % of the time that has passed; a shorter one can go unnoticed. For this even a short capture takes a quarter of a second. `SLOGIC_GAPS=1` in `/etc/dsomod/la.conf` switches the check off |
+| Lost samples | the analyzer loses them without a word when the scope reads too slowly. dsomod compares the number of samples with the time, keeps what surely came before the hole and says `Samples are missing after the first …`. It sees holes from 3 to 5 transfers on (30 to 45 ms up to 1 MHz, 25 to 40 ms at 2 MHz, 3 to 8 ms at 16 MHz), however long the capture is, and any hole that comes from a reserve that was full; a shorter one can go unnoticed. (In 0.20.0 it was 3 transfers plus 1 % of the time that had passed: after 16 seconds a hole of 0.18 s could go unnoticed.) For this even a short capture takes a quarter of a second. `SLOGIC_GAPS=1` in `/etc/dsomod/la.conf` switches the check off |
 | Trigger | in software, as for the FX2 analyzers |
 | [EXT sync](#ext-sync-lanes-aligned-with-ch1ch2-one-wire-experimental) | not available: it needs a pin of the FX2 boards |
 
 What dsomod sends: vendor request `0xB1` with the rate in MHz (16 bits), 8 channels and pattern 0, once more if nothing has come after a
 second. The samples come on bulk endpoint `0x81`, one byte each, without a header. There is no stop command that can be relied on;
-the endpoint is read empty before and after a capture.
+the endpoint is read empty before and after a capture, for 0.3 seconds at most. When samples still come then, the command goes out before
+the transfers are handed in, and the first two transfers do not count (20 ms at 1 MHz): they may hold samples of the capture before.
+(Up to 0.20.0 the command came behind the transfers. In the emulator the old stream filled those first, so a capture straight after another one began with
+up to 164 ms of old samples.)
 
 ## Opening it
 
@@ -219,8 +222,8 @@ decoder), thin where they are quiet, the trigger in orange, and a frame around t
 | Pre-trigger | 0–90 % of the samples before the trigger |
 | Decode | off, UART (RX channel, baud rate), I2C (SCL, SDA), SPI (CLK, MOSI, CS or none, mode 0–3) |
 | Zoom, Position | the view |
-| If too slow (after 0.20.0) | what to do when samples were lost: stop, or try 2 to 6 times in all. Not with a trigger ([below](#when-samples-go-missing)) |
-| Speed Test (after 0.20.0) | V0 push: finds the highest rate that loses nothing with the Buffer that is set, and sets it. The capture on the screen is lost |
+| If too slow (since 0.21.0) | what to do when samples were lost: stop, or try 2 to 6 times in all. Not with a trigger ([below](#when-samples-go-missing)) |
+| Speed Test (since 0.21.0) | V0 push: finds the highest rate that loses nothing with the Buffer that is set, and sets it. The capture on the screen is lost |
 
 The settings are kept in `/etc/dsomod/la.conf`. Changing the decoder decodes the last
 capture again; there is no need to capture again.
@@ -399,7 +402,7 @@ one channel and not on the next one, although both are wired to the same signal.
 
 ### When samples go missing
 
-(After 0.20.0, not released yet. How much it helps on a real scope is not known: it has run in the emulator only.)
+(Since 0.21.0. How much it helps on a real scope is not known: it has run in the emulator only.)
 
 An analyzer sends without a pause, and the scope has other things to do as well. Between the two are
 
@@ -460,8 +463,8 @@ dsomod la capture -r 1M -n 100k -o - > raw.bin   # raw samples to stdout (one by
 dsomod la decode /mnt/udisk/spi.sr spi:5:6:7:0
 dsomod la decode capture.bin -r 1M uart:2:115200
 dsomod la decode capture.sr i2c:3:4
-dsomod la speed                            # the highest rate that loses nothing (after 0.20.0)
-dsomod la settings                         # how the analyzer is read, and "dsomod la set KEY VALUE" (after 0.20.0)
+dsomod la speed                            # the highest rate that loses nothing (since 0.21.0)
+dsomod la settings                         # how the analyzer is read, and "dsomod la set KEY VALUE" (since 0.21.0)
 dsomod la kingst                           # Kingst's files: take them from the stick (KingstVIS or ready made), list
 dsomod la kingst threshold 1.65            # the LA1010's input threshold, in volts
 ```
@@ -536,7 +539,7 @@ analyzer.
   samples arrive on bulk endpoint `0x82`. dsomod queues transfers of about 10 ms each (16 KB at most)
   before it sends the start, as libsigrok does: up to 96 of them, which last a second or, from 2 MHz on, 1.5 MB (`la_read.h`;
   up to 0.20.0 it was 4 to 16). If the kernel has no room for all of them, it goes on with fewer.
-* **During a capture** (after 0.20.0) dsomod does nothing that takes long: every page of the samples' memory is touched before the start,
+* **During a capture** (since 0.21.0) dsomod does nothing that takes long: every page of the samples' memory is touched before the start,
   the screen writes only its status line, and the program runs at a higher priority (nice −8).
 * **Trigger:** in software, on the samples as they arrive. The pre-trigger samples come
   from a ring buffer, so the trigger is always at `pre %` of the capture. Up to 0.20.0 the ring was put in order as soon as the trigger came,
@@ -622,10 +625,10 @@ the trigger put in order. The FX2 has only 2 KB of its own as well, so a longer 
 
 ### Results: the longer reserve (suniv emulator, 2026-12-29)
 
-0.20.0 against the version after it, with samples made at the real rate and the program stopped for a while in the middle of the capture.
+0.20.0 against 0.21.0, with samples made at the real rate and the program stopped for a while in the middle of the capture.
 One run for each line. The emulator's processor is not the scope's, so this shows how long a pause may be, not how long the scope's pauses are.
 
-| Virtual analyzer | Pause | 0.20.0 | After it |
+| Virtual analyzer | Pause | 0.20.0 | 0.21.0 |
 |---|---|---|---|
 | SLogic8 U2, high speed, 2 MHz, 4M samples | 200 ms | 93 ms missing | |
 | | 400 ms | 288 ms missing | complete, the same samples as without a pause |
@@ -635,7 +638,7 @@ One run for each line. The emulator's processor is not the scope's, so this show
 | | 800 ms | | complete, 829 of 983 ms used |
 | | 1400 ms | | stopped, and it says why |
 
-* A trigger with 90 % before it, 12M samples at 4 MHz: 0.20.0 missed 47 ms, the new version nothing. At 5 MHz both lost samples.
+* A trigger with 90 % before it, 12M samples at 4 MHz: 0.20.0 missed 47 ms, 0.21.0 nothing. At 5 MHz both lost samples.
 * Triggered captures with 10, 60, 77 and 90 % before the trigger, on the SLogic8 U2 and the LA1010: 0 samples differ from the pattern.
 * The largest buffer on the screen (28.9M samples, 28.9 s at 1 MHz): complete, with 7.3 MB of memory left at the lowest point.
 * The virtual FX2 loses samples from 500 kHz on without any pause, in both versions: its 2 KB are too little for the emulator's timing. The reserve cannot help there.

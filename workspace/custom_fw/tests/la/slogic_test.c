@@ -85,10 +85,15 @@ typedef struct {
     double lost;                        /* samples that never came, in all */
     double whole, hole;                 /* what the check calls whole, and how many are missing in it */
     double seen;                        /* where it called a gap (0: never) */
-    double full;            /* lost when the capture was full */
+    double full;                        /* lost when the capture was full */
+    int out;                            /* it was the reserve that ran out */
 } run_t;
 
 static int reserve_ms;                  /* la.conf's RESERVE_MS */
+static double hole_at, hole_ms;         /* the analyzer itself loses so much then */
+static double hold_at, hold_ms;         /* it keeps so much back then, for 0.1 s, and sends it later */
+static double mid_at, mid_ms;           /* the program stands still for so long, just after it took a transfer */
+static int mid_k;                       /* ... the how manieth of that round */
 
 static run_t run(double rate, double secs, double ppm, double start_ms, double late_ms,
                  double stall_at, double stall_ms, double speed, double bus)
@@ -98,18 +103,20 @@ static run_t run(double rate, double secs, double ppm, double start_ms, double l
     const int nurb = plan.n;
     int open = 0;
     slogic_gap_t g = { 0 };
-    double t = 0, came = 0, settle = 0, over = 0;
+    double t = 0, came = 0, settle = 0, over = 0, before2 = 0, within = 0;  /* within: lost before the last transfer taken */
+    int all = 0;                        /* the last round took all transfers */
     run_t r = { 0 };
     while (came < n || settle > 0) {
         double dt = (1 + (late_ms - 1) * rand() / RAND_MAX) / 1000;
         if (stall_ms > 0 && t + dt >= stall_at) { dt += stall_ms / 1000; stall_ms = 0; }
         t += dt;
-        double now = t, treap = t;
+        double now = t, treap = t, was = came, before = r.lost, behind = t * rate - came;
         int k;
         for (k = 0; k < nurb; k++) {
             double made = (t - start_ms / 1000) * rate * (1 + ppm / 1e6);
             if (made < 0) made = 0;
-            r.lost = made * (1 - bus) + over;   /* what the cable is too slow for, and what found no transfer */
+            r.lost = made * (1 - bus) + over + (hole_ms > 0 && t >= hole_at ? hole_ms / 1000 * rate : 0);
+            if (hold_ms > 0 && t >= hold_at && t < hold_at + 0.1) made -= hold_ms / 1000 * rate;   /* what the cable is too slow for, and what found no transfer */
             double wait = made - r.lost - came;
             if (wait > nurb * usz) {
                 over += wait - nurb * usz;
@@ -118,14 +125,18 @@ static run_t run(double rate, double secs, double ppm, double start_ms, double l
             }
             if (wait < usz) break;              /* no transfer is full */
             if (came < n && came + usz >= n) r.full = r.lost;
+            if (t * rate - came > behind) behind = t * rate - came;
             came += usz;
+            within = r.lost;
             treap = t;
+            if (mid_ms > 0 && t >= mid_at && k >= mid_k) { t += mid_ms / 1000; mid_ms = 0; }
             t += usz / rate / speed;            /* the work on it; it is handed in again before the next */
         }
         double miss = 0;
+        const int full = k == nurb && slogic_full(&g, behind, rate, usz, nurb), sure = !open;
         if (k) {
             int v = slogic_gap(&g, treap, rate, came, k == nurb ? slogic_waiting(treap - now, rate, usz, nurb) : 0, usz, &miss);
-            if (v == SLG_WHOLE) { r.whole = came; r.hole = r.lost; }
+            if (v == SLG_WHOLE) { r.whole = came; r.hole = within; }
             open = v == SLG_OPEN;
             if (v != SLG_OPEN && treap >= SLOGIC_WATCH_S) settle = 0;
             else if (came >= n && settle <= 0) settle = (treap > SLOGIC_WATCH_S ? treap : SLOGIC_WATCH_S) + 0.5;
@@ -135,9 +146,18 @@ static run_t run(double rate, double secs, double ppm, double start_ms, double l
             if (open) miss = slogic_missing(&g, 2);
         }
         if (miss > 0) { r.seen = came; break; }
+        if (full && came < n) { 
+            /* (as in la.c: with two full rounds in a row, what came before this one) */
+            r.seen = came; r.out = 1;
+            if (sure) { r.whole = all ? was : came; r.hole = all ? before2 : before; }
+            break;
+        }
+        all = k == nurb; before2 = before;
     }
     return r;
 }
+
+static long mids;                       /* pauses in the midst of a round that took place */
 
 static void gaps(int rounds)
 {
@@ -149,6 +169,7 @@ static void gaps(int rounds)
             const la_plan_t p = la_plan((uint32_t)f, reserve_ms);
             double usz = (double)p.size, one = usz / f * 1000, hold = la_plan_ms(p, p.n, (uint32_t)f);     /* ms a transfer holds, and all of them */
             double small = 3 * usz + 0.01 * f;  /* a hole that may go unseen */
+            double tiny = 3 * usz + 0.002 * f;  /* the same, when the scope is not always late */
             if (late > hold / 2) late = hold / 2;
             run_t r = run(f, 0.01 + (rand() % 8000) / 1000.0, ppm, start, late, 0, 0, 1000, 1);
             CHECK(!r.lost && !r.seen, "%.0f MHz, no loss: a gap at %.0f (lost %.0f, start %.0f, late %.0f ms, %.0f ppm)",
@@ -158,6 +179,44 @@ static void gaps(int rounds)
             r = run(f, at + 2, ppm, start, late, at, pause, 1000, 1);
             CHECK(r.lost > 0 && r.seen > 0, "%.0f MHz: %.0f lost at %.1f s, not seen", f / 1e6, r.lost, at);
             CHECK(r.hole <= small, "%.0f MHz: %.0f missing in the %.0f kept", f / 1e6, r.hole, r.whole);
+            CHECK(r.hole <= tiny, "%.0f MHz: %.0f missing in the %.0f kept after a pause", f / 1e6, r.hole, r.whole);
+            /* a pause that just runs over, by a transfer or more: a hole shorter than what the clock shows */
+            at = 1 + rand() % 40; pause = hold + late + (1.2 + (rand() % 40) / 10.0) * one;
+            r = run(f, at + 2, ppm, start, late, at, pause, 1000, 1);
+            CHECK(r.lost > 0 && r.seen > 0, "%.0f MHz: %.0f lost at %.1f s by a pause just too long, not seen", f / 1e6, r.lost, at);
+            CHECK(r.hole <= usz, "%.0f MHz: %.0f missing in the %.0f kept, just too long", f / 1e6, r.hole, r.whole);
+            /* and one that the reserve just bridges */
+            pause = hold - 2 * late - 3 * one;
+            if (pause > 0) {
+                r = run(f, at + 2, ppm, start, late, at, pause, 1000, 1);
+                CHECK(!r.lost && !r.seen, "%.0f MHz: a pause of %.0f of %.0f ms at %.1f s: a gap at %.0f", f / 1e6, pause, hold, at, r.seen);
+            }
+            /* the same two in the midst of a round: the clock was read before the pause then */
+            mid_at = at; mid_k = rand() % 3; mid_ms = hold + late + (1.2 + (rand() % 40) / 10.0) * one;
+            r = run(f, at + 2, ppm, start, late > 4 * one ? late : 4 * one, 0, 0, 1000, 1);
+            CHECK(mid_ms > 0 || (r.lost > 0 && r.seen > 0), "%.0f MHz: %.0f lost at %.1f s by a pause in a round, not seen", f / 1e6, r.lost, at);
+            CHECK(mid_ms > 0 || r.hole <= usz, "%.0f MHz: %.0f missing in the %.0f kept, a pause in a round", f / 1e6, r.hole, r.whole);
+            mids += !(mid_ms > 0);
+            mid_ms = hold - 2 * (late > 4 * one ? late : 4 * one) - 3 * one;
+            if (mid_ms > 0) {
+                r = run(f, at + 2, ppm, start, late > 4 * one ? late : 4 * one, 0, 0, 1000, 1);
+                CHECK(!r.lost && !r.seen, "%.0f MHz: a pause in a round that the reserve bridges (%.0f ms) at %.1f s: a gap at %.0f", f / 1e6, hold, at, r.seen);
+            }
+            mid_ms = 0;
+            /* a hole that no pause made, late in a long capture */
+            hole_at = 5 + rand() % 60; hole_ms = 4.5 * one + 3 + rand() % 30;
+            r = run(f, hole_at + 1, ppm, start, late, 0, 0, 1000, 1);
+            CHECK(r.seen > 0, "%.0f MHz: a hole of %.0f ms after %.0f s, not seen", f / 1e6, hole_ms, hole_at);
+            CHECK(r.hole <= tiny, "%.0f MHz: %.0f missing in the %.0f kept before a hole", f / 1e6, r.hole, r.whole);
+            hole_ms = 0;
+            /* it only sends late for a moment */
+            hold_at = 2 + rand() % 10; hold_ms = 20 + rand() % 60;
+            r = run(f, hold_at + 2, ppm, start, late, 0, 0, 1000, 1);
+            CHECK(r.lost || !r.seen || hold < hold_ms + 3 * one, "%.0f MHz: %.0f ms late for 0.1 s at %.0f s: a gap at %.0f", f / 1e6, hold_ms, hold_at, r.seen);
+            hold_ms = 0;
+            /* an analyzer whose clock is 0.8 % off */
+            r = run(f, 16, rand() % 2 ? 8000 : -8000, start, late, 0, 0, 1000, 1);
+            CHECK(!r.lost && !r.seen, "%.0f MHz, clock 0.8 %% off: a gap at %.0f", f / 1e6, r.seen);
             /* the same just before the end of the capture */
             r = run(f, at + 0.001, ppm, start, late, at - 0.02, pause, 1000, 1);
             CHECK(!r.lost || r.seen > 0, "%.0f MHz: %.0f lost at the end (%.1f s), not seen", f / 1e6, r.lost, at);
@@ -196,6 +255,7 @@ int main(int argc, char **argv)
     rates();
     keep();
     gaps(argc > 1 ? atoi(argv[1]) : 300);
+    CHECK(mids > 100, "only %ld pauses in a round", mids);
     CHECK(!slogic_hint(SLOGIC_PID) && !slogic_hint(SLOGIC_PID_OLD), "the analyzers need no hint");
     CHECK(strstr(slogic_hint(SLOGIC_PID_UPDATE), "update") && strstr(slogic_hint(SLOGIC_PID_16U3), "not supported") &&
           strstr(slogic_hint(0x1234), "blue"), "hints");

@@ -476,15 +476,15 @@ static int slogic_run(int fd, uint32_t wire)
 }
 
 /* its stop: read until nothing comes (at most 0.3 s) */
-static void slogic_drain(int fd)
+static int slogic_drain(int fd)
 {
-    uint8_t *b = malloc(LA_URB_MAX);
+    uint8_t b[4096];                         /* (4 ms at the lowest rate, so 20 ms without an answer are an end) */
     double t0 = now_s();
-    while (b && now_s() - t0 < 0.3) {
-        struct usbdevfs_bulktransfer t = { .ep = SLOGIC_EP_DATA, .len = LA_URB_MAX, .timeout = 20, .data = b };
-        if (ioctl(fd, USBDEVFS_BULK, &t) <= 0) break;
+    while (now_s() - t0 < 0.3) {
+        struct usbdevfs_bulktransfer t = { .ep = SLOGIC_EP_DATA, .len = sizeof b, .timeout = 20, .data = b };
+        if (ioctl(fd, USBDEVFS_BULK, &t) <= 0) return 0;
     }
-    free(b);
+    return 1;
 }
 
 /* --------------------------------------------------------- Kingst device */
@@ -770,6 +770,7 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
     memset(&ku, 0, sizeof ku);
     uint32_t wire = rate;                /* samples/s on the USB cable */
     unsigned div = 1, skip = 0;          /* SLogic below 1 MHz: one of div is kept */
+    int before = 0;                      /* SLogic: the stream of the capture before still runs */
     slogic_gap_t gap = { 0 };
     size_t whole = 0;                    /* samples kept that surely have no gap */
     const int gaps_ok = opt.gaps;
@@ -779,7 +780,7 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
         wire = rate;
     } else if (slogic) {
         rate = slogic_rate(rate, &wire, &div);
-        slogic_drain(fd);                /* of a capture that was cut short */
+        before = slogic_drain(fd);       /* of a capture that was cut short */
     } else {
         uint8_t ver[2] = {0}, revid = 0;
         if (ctrl(fd, 0xc0, CMD_GET_FW_VERSION, 0, ver, 2) != 2 || ver[0] != 1) {
@@ -803,6 +804,13 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
         goto stop;
     }
     memset(urb, 0, sizeof urb);
+    /* A start command behind the transfers is carried out only when the old stream has filled them all, up to a second
+     * of samples that are not of this capture: so it goes first then */
+    if (before && slogic_run(fd, wire)) {
+        snprintf(err, el, "start command failed: %s", strerror(errno));
+        nurb = 0;
+        goto stop;
+    }
     for (int i = 0; i < nurb; i++) {
         urb[i].type = USBDEVFS_URB_TYPE_BULK;
         urb[i].endpoint = kingst ? KINGST_EP_DATA : slogic ? SLOGIC_EP_DATA : LA_EP_IN;
@@ -816,10 +824,12 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
         inflight++;
     }
     res->held_ms = la_plan_ms(plan, nurb, wire);
-    if (kingst ? kingst_run(fd, 1) != 0 : slogic ? slogic_run(fd, wire) != 0 : ctrl(fd, 0x40, CMD_START, 0, cmd, 3) != 3) {
+    if (kingst ? kingst_run(fd, 1) != 0 : slogic ? !before && slogic_run(fd, wire) != 0 : ctrl(fd, 0x40, CMD_START, 0, cmd, 3) != 3) {
         snprintf(err, el, "start command failed: %s", strerror(errno));
         goto stop;
     }
+    /* what lies in the analyzer's own memory may still be of the stream before: these transfers do not count */
+    int mixed = before ? 2 : 0;
 
     const la_trig_t *t = &cfg->trig;
     int trig = !trig_none(t);
@@ -841,6 +851,7 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
     const int gapcheck = slogic && !gaps_ok;
     double settle = 0;               /* > 0: a full capture, but was it whole? until then */
     int open = 0;                    /* the last look left that open */
+    int all = 0;                     /* the last round took all transfers */
 
     while (have < n || settle > 0) {
         struct pollfd pf = { .fd = fd, .events = POLLOUT };
@@ -863,11 +874,17 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
          * waiting, the checks above must still run (timeout, Ctrl-C) */
         struct usbdevfs_urb *u;
         uint64_t was = bytes;
+        const size_t had = have;
         double treap = now;          /* when the last transfer was taken */
+        double late = (now - t0) * wire - (double)was;       /* the most samples that were due and not taken, in this round */
         int k;
         for (k = 0; k < nurb && (have < n || gapcheck) && ioctl(fd, USBDEVFS_REAPURBNDELAY, &u) == 0; k++) {
             inflight--;
-            if (gapcheck) treap = now_s();
+            if (gapcheck) {
+                treap = now_s();
+                const double due = (treap - t0) * wire - (double)bytes;
+                if (due > late) late = due;
+            }
             if (u->status) {
                 snprintf(err, el, "USB transfer error %d (%s)", u->status, strerror(-u->status));
                 goto stop;
@@ -877,6 +894,7 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
             if (len && !tfirst) tfirst = now;
             if (len) tlast = now;
             bytes += len;
+            if (mixed) mixed--, len = 0;
             if (kingst) { len = kingst_unpack8(&ku, p, len, conv); p = conv; }
             else if (div > 1) { len = slogic_keep(div, &skip, p, len, conv); p = conv; }
             size_t i = 0;
@@ -938,6 +956,7 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
         /* SLogic: are there as many samples as time went by? A round that did not end by itself
          * may have left finished transfers behind */
         double miss = 0;
+        const int full = gapcheck && k == nurb && slogic_full(&gap, late, wire, (double)usz, nurb), sure = !open;
         if (gapcheck && bytes > was) {
             double wait = k == nurb ? slogic_waiting(treap - now, wire, (double)usz, nurb) : 0;
             int g = slogic_gap(&gap, treap - t0, wire, (double)bytes, wait, (double)usz, &miss);
@@ -961,6 +980,16 @@ int la_capture(const la_cfg_t *cfg, uint8_t *buf, la_res_t *res,
                      "Choose a lower sample rate", miss * 1000 / wire, at);
             goto stop;
         }
+        /* The hole is behind the transfers of this round; when the last round was
+         * a full one as well, they may have run out during that one already */
+        if (full && have < n) {
+            res->n = !triggered ? 0 : (uint32_t)(!sure ? whole : all ? had : have);
+            res->stopped = res->gap = 1;
+            snprintf(err, el, "samples are missing after the first %lu: the scope was busy until there was no room left "
+                     "for them. Choose a lower sample rate", (unsigned long)res->n);
+            goto stop;
+        }
+        all = k == nurb;
     }
     rc = 0;
     res->n = (uint32_t)have;

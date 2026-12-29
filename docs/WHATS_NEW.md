@@ -2,6 +2,23 @@
 
 [← Back to the README](../README.md) · [Warnings](../README.md#-warnings-and-risks-read-this-first) · unofficial, AI-generated firmware
 
+## What is new in 0.21.0: longer captures on the logic analyzer
+
+One user has an FX2 analyzer and an SLogic8 U2 running on a real DSO2D15 with 0.20.0: up to 2 MHz, but with the largest buffer only 250 kHz (FX2) and 1 MHz (SLogic8 U2) are reliable. This version is about that.
+
+* **A longer reserve.** An analyzer sends without a pause, while the scope has other things to do as well. It may now be busy for up to a second before samples are lost, 0.8 seconds at 2 MHz; before, it was 0.13 to 0.16 seconds.
+* **Less to do meanwhile.** The memory for the samples is taken before the analyzer starts, the samples before the trigger are put in order after the capture, and the screen writes only its status line.
+* **Speed Test,** a new line on the Logic Analyzer screen, finds the highest rate that works with your analyzer and the **Buffer** you set, and sets it.
+* **If too slow:** without a trigger, the scope captures again by itself, up to six times in all, when samples were lost.
+* **SLogic8 U2: no more unnoticed holes in long captures.** In 0.20.0, up to 0.2 seconds of samples could be missing in a capture of 16 seconds without a word. Now a hole of more than about 45 ms at 1 MHz is seen, however long the capture is.
+* **The message says why** samples were lost: the scope was busy too long, or USB is too slow for the rate. [What helps, and the settings to try](LOGIC_ANALYZER.md#when-samples-go-missing).
+* **SLogic8 U2: a new capture no longer begins with the old one.** With 0.20.0 in the emulator, a capture straight after another one began with up to 0.16 seconds of samples from before. How it was on a real scope is not known.
+* **A small repair:** in composite video, a colour picture could stay too bright after **Contrast** had been at −50, until the screen was opened again.
+
+**It has run in the emulator only.** How much it helps on a real scope is not known. An FX2 analyzer has only 2 KB of memory of its own, 1 ms at 2 MHz; a longer reserve in the scope does not change that.
+
+Everything else is as in 0.20.0. The driver package and the kernel packages are the same files as in 0.19.0 and 0.20.0.
+
 ## What is new in 0.20.0: Sipeed SLogic8 U2
 
 **The Logic Analyzer works with the Sipeed SLogic8 U2** ("SLogic Combo 8"), a small USB logic analyzer with 8 channels. It is in the main package, and the analyzer needs no file. It is experimental.

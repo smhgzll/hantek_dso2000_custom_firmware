@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.21.0 (2026-12-29, pre-release): longer captures on the logic analyzer
 
 ### Added
 
@@ -22,6 +22,31 @@
 ### Fixed
 
 * A pause of more than a second was taken for an analyzer that had stopped, before the samples that were already there had been looked at.
+* **SLogic8 U2: holes in long captures went unnoticed.** This analyzer does not say when it loses samples; the scope compares their number with the
+  time. It allowed for 1 % of the time since the start, so after 16 seconds a hole of 0.18 s could pass as whole. Now the limit is the same, about
+  three to five transfers (30 to 45 ms at 1 MHz), however long the capture is, and a reserve that was full counts as lost samples, however few they are, also when the scope was held up
+  in the midst of reading.
+  Found in the tests of this version: two captures on a busy computer were called whole and were not. With holes of 40 to 62 ms made on purpose,
+  4 s into a capture in the emulator, the old rule noticed none of 8, the new one 4 of 5.
+* **SLogic8 U2: a capture straight after another one began with samples of the one before.** This analyzer cannot be stopped, and the command that
+  starts it again waited behind the transfers, until the old stream had filled them. With 0.20.0 in the emulator the first 144 to 164 ms were
+  old in 6 of 6 captures that were called whole; how it is on a real scope is not known. Now the command goes out first: 18 of 18 were right.
+* **Composite video: Contrast −50** divided by zero in a PAL or NTSC colour picture. With **Contrast** turned up again, a signal that is brighter
+  than white should be was shown too bright, until the screen was opened again. In 0.19.0 and 0.20.0; found by the test that feeds the
+  decoder with broken signals.
+
+### Tested
+
+* The packages in the emulator, through the scope's own Update menu: 0.21.0 over 0.20.0, all settings stayed; a damaged package and too little
+  room changed nothing; the uninstall package, and installed anew. The driver package, the same file as in 0.19.0 and 0.20.0, installed over 0.21.0
+  with 10 MB free, and stayed when the main package was installed once more. Neither package was installed on a real scope.
+* The savers' test, the logger's, a slow USB stick, NTSC and SECAM recordings on the composite video screen, and the SDR, DAB, TV and RTL-SDR
+  screens behind a USB hub. Of the four menu tests one had a check that failed once: **Decode → Logic Analyzer** did not open its screen. It opened in
+  the 5 tries after that, one of them the whole test again; the reason was not found.
+* The SLogic8 U2 in the emulator, with the virtual one that really loses samples, on a computer that was busy with other work: of the last 22
+  captures, 17 were reported as incomplete. 5 were called whole: 2 of them were, 3 had holes that are too short to be noticed, 28 ms at most at 1 MHz.
+  The virtual FX2 analyzer gave the same samples as before.
+* All 32 test groups on a PC. A simulation of the new rule for lost samples: none of 208313 decisions was wrong.
 
 ## 0.20.0 (2026-12-28, pre-release): Sipeed SLogic8 U2
 

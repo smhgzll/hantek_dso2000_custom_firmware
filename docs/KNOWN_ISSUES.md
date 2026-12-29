@@ -205,7 +205,7 @@ Problems reported with Hantek's own software are in [STOCK_ISSUES.md](STOCK_ISSU
 
 * **Long captures need a lower rate (0.20.0).** On one user's DSO2D15 an FX2 analyzer and an SLogic8 U2 work up to
   2 MHz, but with the largest buffer only 250 kHz (FX2) and 1 MHz (SLogic8 U2) are reliable. A rate that is too high is
-  reported, not hidden: the capture stops with a message. The code after 0.20.0 has a longer reserve and does less while
+  reported, not hidden: the capture stops with a message. 0.21.0 has a longer reserve and does less while
   the analyzer sends; whether that is enough on a real scope is not known yet
   ([LOGIC_ANALYZER.md](LOGIC_ANALYZER.md#when-samples-go-missing)).
 * Behind a full-speed (USB 1.1) hub the analyzer runs at 12 Mbit/s: about 1 MHz at most.

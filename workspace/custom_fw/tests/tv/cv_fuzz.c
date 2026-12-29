@@ -25,6 +25,9 @@ static uint32_t rnd(void) { g_r ^= g_r << 13; g_r ^= g_r >> 7; g_r ^= g_r << 17;
 static double u(void) { return (rnd() & 0xffffff) / 16777216.0; }
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 
+/* -100 .. 100; every fourth time an end of it, or 0 (Contrast -100 was a division by zero, found by chance only) */
+static int setting(void) { return rnd() % 4 ? (int)(rnd() % 201) - 100 : (int)(rnd() % 3) * 100 - 100; }
+
 static float g_tab[NT][TN];
 static float tab(int k, double i) { return g_tab[k][(uint64_t)i % TN]; }
 
@@ -60,7 +63,7 @@ int main(int argc, char **argv)
         c.pix = (void *)pix; c.age = age; c.dirty = dirty;
         cv_init(&c, 250e6 / (u() < 0.6 ? 24 : 8 + rnd() % 24));
         c.sys = u() < 0.5 ? CV_AUTO : (int)(rnd() % 5);
-        c.tint = (int)(rnd() % 201) - 100; c.bright = (int)(rnd() % 201) - 100; c.contrast = (int)(rnd() % 201) - 100; c.sat = (int)(rnd() % 201) - 100;
+        c.tint = setting(); c.bright = setting(); c.contrast = setting(); c.sat = setting();
         int kind = (int)(rnd() % 10), sig = (int)(rnd() % NT), gap = 1 + (int)(rnd() % 20);
         double rate = u() < 0.6 ? 1 : 0.3 + u() * 3, amp = 10 + u() * 300, off = u() * 256, noise = u() < 0.5 ? 1 : u() * 60;
         uint64_t at = rnd() & ~7u;

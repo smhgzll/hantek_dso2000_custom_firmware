@@ -833,6 +833,7 @@ static int chroma(cv_t *c, const uint8_t *x, int n, const cline_t *l, const hgeo
 static void brightest(cv_t *c, int m, const hgeo_t *h, double at)
 {
     int32_t top = 0;
+    if (h->gain < 1e-3f) return;                 /* Contrast all the way down: nothing of the signal is left in g_yw */
     for (int k = 0; k + 7 < m; k += 4) {
         int32_t v = 0;
         for (int i = 0; i < 8; i++) v += g_yw[k + i] & 0x7FFF;

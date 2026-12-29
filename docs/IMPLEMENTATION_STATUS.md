@@ -13,7 +13,7 @@ Test columns:
 * **Real scope**: confirmed on a real scope, which so far means one DSO2D15. "not yet"
   means nobody has reported it. An emulator test does not count as a hardware test.
 
-The tables below were last gone through on 2026-12-17, for 0.12.1; the next section goes up to 0.20.0.
+The tables below were last gone through on 2026-12-17, for 0.12.1; the next section goes up to 0.21.0.
 
 ## Which version ran where
 
@@ -43,12 +43,12 @@ The tables below were last gone through on 2026-12-17, for 0.12.1; the next sect
 - **0.17.0:** the screen savers and the correction for WiFi were tried on the real scope on 2026-12-24 and 26 and are installed there since 2026-12-26, file by file over the network, with the WiFi adapter plugged in directly. How the saver tells a signal from none was improved after that, in the emulator only. The package was installed over 0.16.0 in the emulator on 2026-12-26.
 - **0.18.0:** composite video ran on a PC and in the emulator only when it was published, with made-up signals. The package was installed over 0.17.0 in the emulator on 2026-12-26; only the program and one menu file differ from 0.17.0's. The same evening these two files went onto the real scope over the network, and it showed a generator's test pictures.
 - **0.19.0:** the faster composite video and the corrected fast reader were tried on the real scope on 2026-12-26 and are installed there since 2026-12-27. The correction for the stop while a menu is painted, the drivers of both packages, the phones and Adapter Report have run in the emulator only, without the adapters and phones. The main package was installed over 0.18.0 and the driver package over that, in the emulator, on 2026-12-27.
-- **After 0.20.0:** the logic analyzer's longer reserve, Speed Test, If too slow and its settings have run in the emulator only.
 - **0.20.0:** the driver for the Sipeed SLogic8 U2 was tested in the emulator with a virtual one. Since 2026-12-29 one user has a real one running on a DSO2D15, up to 2 MHz, and an FX2 analyzer too. The package was installed over 0.19.0 in the emulator on 2026-12-28; only the program and the version differ from 0.19.0's.
+- **0.21.0:** the logic analyzer's longer reserve, Speed Test, If too slow and its settings have run in the emulator only, with virtual analyzers. The package was installed over 0.20.0 in the emulator on 2026-12-29; only the program and the version differ from 0.20.0's.
 
 **Updates tried.**
 
-- **Tested in the emulator:** 0.19.0 to 0.20.0, 0.18.0 to 0.19.0, 0.17.0 to 0.18.0, 0.16.0 to 0.17.0, 0.15.0 to 0.16.0, 0.14.0 to 0.15.0, 0.13.0 to 0.14.0, 0.12.6 to 0.13.0, 0.12.5 to 0.12.6, 0.12.4 to 0.12.5, 0.12.3 to 0.12.4, 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
+- **Tested in the emulator:** 0.20.0 to 0.21.0, 0.19.0 to 0.20.0, 0.18.0 to 0.19.0, 0.17.0 to 0.18.0, 0.16.0 to 0.17.0, 0.15.0 to 0.16.0, 0.14.0 to 0.15.0, 0.13.0 to 0.14.0, 0.12.6 to 0.13.0, 0.12.5 to 0.12.6, 0.12.4 to 0.12.5, 0.12.3 to 0.12.4, 0.12.2 to 0.12.3, 0.12.0 to 0.12.2, 0.11.0 to 0.12.0, 0.9.0 to 0.10.0, 0.10.0 over itself, 0.10.0 to
   0.11.0, uninstall, and 0.11.0 on the stock firmware with the network kernel. The last three ran
   on a copy of a real DSO2D15's flash, and its calibration files stayed the same to the byte. Not
   tested yet: straight from 0.1.0. On a real scope 0.11.0 was installed once, on a DSO2D15, and 0.12.0
