@@ -62,3 +62,15 @@ values = off,low,medium,high
 state = /etc/dsomod/smooth.conf CH2_SPIKES
 default = off
 exec = /usr/bin/dsomod smooth 2 spikes {}
+
+# Math > Average (Operator FFT): the FFT is the mean of several frames
+# (nograb.so, pmath.c; docs/FIXES.md)
+item
+menu = math_fft_menu.xml
+type = choose
+text = Average
+units = Off,2,4,8,16,32,64,128
+values = off,2,4,8,16,32,64,128
+state = /etc/dsomod/fft.conf AVERAGE
+default = off
+exec = /usr/bin/dsomod fft average {}

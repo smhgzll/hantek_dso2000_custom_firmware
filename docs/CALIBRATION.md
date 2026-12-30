@@ -107,8 +107,22 @@ Utility → Calibrate opens the user's menu (Self Cal). phoenix opens the calibr
 with Amp instead only when the file `/dso/app/Square_cusp.tmp` exists (`0x6eba0`): a
 factory switch, used with the factory's reference equipment. Self Cal changes offsets only.
 It never writes the EEPROM.
-After any calibration phoenix writes `cali.dat` and restores the setup it saved in
+After a calibration phoenix writes `cali.dat` and restores the setup it saved in
 `/tmp/cal_setup.bk`.
+
+### Given up or failed
+
+`do_cal_amp` (`0x7fbc8`) runs once for every record. Its state (`0x9a63a8`) starts at 0 and
+ends at 10; an error goes to `0x9a63b8`. **Given up** (`:CALibrate:QUIT`, or the menu), it only
+sets the flag `0x9a63bd`, and the state becomes 10 without an error: phoenix marks the
+half-finished tables as valid, writes `cali.dat` (after Amp the EEPROM too) and says that all
+went well. **Failed**, it writes nothing, but works on with the half-finished tables until the
+next start, and with the default setup instead of yours.
+
+Since dsomod 0.22.0 (`nograb.so`, `psafe.c`) the tables (2176 bytes from `0x9bf718`) are put aside
+at the start. When the calibration ends in any other way than having gone all the way through,
+nothing is written, and the tables and your setup come back. Tested in the emulator: given up,
+failed by itself (error `510d1` there), and ended well (written as before). Not tried on a real scope.
 
 Other SCPI commands: `:CALibrate:STATus?`, `:CALibrate:QUIT`, `:CALibrate:GET:CONDition?`,
 `:CALibrate:GET:TEMPerture?` (built from a constant, 20, and phoenix's calibration

@@ -3,11 +3,14 @@
 # dsomod rewrite of DavidAlfa's "bmp2png Daemon" (same behaviour): the original
 # started 2 processes every second (ls + sleep); this one starts none while idle
 # (shell glob + "read -t" on a fifo as the sleep).
+# Since dsomod writes PNG files itself (Save > Picture > Format), it is only for
+# BMP files from elsewhere, and does nothing with Format BMP.
 T=/tmp/bmp2png.tick
+bmp() { while read -r l; do [ "$l" = PICTURE=bmp ] && return 0; done < /etc/dsomod/save.conf; return 1; }
 rm -f "$T"; mkfifo "$T"; exec 3<> "$T"
 while :; do
   set -- /mnt/udisk/*.bmp
-  if [ -e "$1" ]; then
+  if [ -e "$1" ] && ! bmp 2> /dev/null; then
     read -t 2 _x <&3                  # let the scope finish writing the file
     bmp2png -4ET /mnt/udisk/*.bmp
     sync

@@ -571,12 +571,77 @@ item, with the time between two points.
 * phoenix asks for a frequency only when there are three crossings. When the points are too few for
   the counted signal and show a line, `find()` hands it three made-up ones, so that FREQ is
   asked for; every item but FREQ and PERIOD then has no value.
+* `pmeas_round()` runs in every round of the acquisition thread, which also counts the statistics (4 × 64 bytes at `0x98cf60`), and clears them when they are switched
+  on (`0x98ce9c`). phoenix clears them only when a measurement is added.
 * `counters()` runs once a second in the GUI thread. It writes the counters' gate through phoenix's `0xbf9a0`
   when W 0x24 was never written, and the level of a channel that is not the trigger's source through `0xbf6a8`
   ([why](STOCK_ISSUES.md#the-frequency-counter-of-the-other-channel)). `0xbe6fc`, phoenix's function for a
   level, would make the channel the source as well. It reads what was written last from phoenix's
   copy of the registers (`0x9bffac` + 2 × register) and does nothing while Auto Set, a calibration, a
   test or AutoRange runs.
+
+## Stop (pstop.c)
+
+phoenix's Stop (`0x5b2a4`) tells the FPGA nothing: the function for it, `0xb5f4c`, is empty. An FPGA that waits for a
+trigger goes on waiting. While stopped, phoenix works the picture out anew several times a second (`0x587cc`,
+called at `0x5c360`) and asks each time whether there was a trigger (`0xb5f50`). With the next one it takes the new record.
+
+* `pstop_round()` runs in every round of the acquisition thread (from `pdeep.c`) and notes that the scope runs, and in which mode.
+* `stopped()` stands in for the call at `0x5c360`. In the first round after Stop it reads the FPGA's state (R 0x0d) once: nothing complete and state 1 or 2
+  (filling, waiting) means that the FPGA's next record is not wanted. Until the next Run, the question at `0x59f7c` is then answered with "no trigger".
+  In Auto nothing changes: phoenix waits for the record under way before it stops.
+* In scan mode (from 100 ms/div on) phoenix does not stop at once but notes it (`0x995ab7`) and stops when the record is complete.
+  In Normal without a trigger that never happens, and while it is noted all other keys are ignored. `pstop_round()` carries it out when the FPGA only waits.
+
+## Zoom of a stopped record (pzoom.c)
+
+phoenix can read a part of a stopped record: `acq_rewindow_stopped_frame` (`0x587cc`) does it when the time base is turned while the scope is stopped.
+`pzoom_stopped()`, called from pstop.c's place at `0x5c360`, lets the same function work once more, into a frame of dsomod's own.
+
+* For that call, and only in that thread, the getters of the main time base (`0x3e348`) and position (`0x3e768`) answer with the Zoom window's.
+* The function gives −1 while the FPGA makes the min/max summary of a longer window. The call is repeated, for at most 0.2 s, and `0x995ab4` (settings changed) makes the FPGA begin a new
+  summary before it and after it, so phoenix's own next picture is right.
+* It also writes the sample rate of the points (`0x98dd48`), which the drawing thread reads through `0x57cd0`: other threads get phoenix's own number meanwhile. Without that, Zoom with
+  the FFT on divided by zero in libanolis.
+* The drawing thread gets the points at the call of `wave_plot_set_frame_data` for the lower plot (`0x2d94c`). phoenix's own call at `0x5c360` comes last: its buffers and the FPGA's registers are left as it leaves them.
+
+## Math and the FFT (pmath.c, imath.h)
+
+`math_helper_process_data` (`0x5ef5c`) works once a frame in the acquisition thread. pcover.c has a jump there; what it lets through goes to `pmath_run()`.
+
+* The settings are asked for with phoenix's own functions: probe `0x4024c`, `0x4026c`, V/div `0x3fa3c`, offset `0x3f86c`, scale `0x5eb78`, `0x5e7cc`, the window `0x952c8` (only when it changes).
+  The numbers are in imath.h: one factor a frame in floating point, the points in integers; the FFT is the spectrum analyzer's (sfft.c).
+* Auto Set uses the FFT for itself (`0x996d90`): that stays phoenix's. So does everything with `MATH=phoenix` in `/etc/dsomod/fft.conf`.
+* `make test-math` runs phoenix's function out of phoenix's file under qemu-arm, beside imath.h, with the same made-up traces.
+* `/tmp/dsomod-math.stats` has the time a frame takes, once in 3 s while Math is on (`dsomod fft`).
+* The centre frequency (double `0x996dc0`) is limited by `0x29d54`, only while the FFT menu is open, and for good. `centre()` in the drawing thread keeps what was set, limits what is shown, and tells the
+  menu (`math_fft_freq`).
+* The vertical position (`0x996da0`) is one for all operations. `position()` changes it with the operation (`0x996d9c`) and tells the screen (`math_b`). dsomod listens for `setupl` and `setupd`: after them the values belong together as they are.
+
+## Saving (psave.c, savefmt.h)
+
+| phoenix's function | Its work | dsomod's |
+|---|---|---|
+| `0x3439c` | the Save to USB key | copies the screen (`mmap` of its own, given back afterwards) and hands it to a thread with nice 5, which writes the PNG or BMP, waits for `fsync` and shows the message |
+| `0x41b5c` | Save → Picture | the same; its callers show a message at once, which `anolis_make_toast` leaves out this one time |
+| `0x72558` | Save → CSV, `:SAVE:CSV` | reads the record in phoenix's own pieces and works each voltage out once per code; the time is counted in whole numbers |
+| `anolis_picture_save_as_bmp` | libanolis: `:SAVE:IMAGe` | the same writer, but the caller waits. A name that ends in `.png` gives a PNG |
+
+* The window "Saving..." and its bar (`0x20fe0`, `0x20e88`) paint at once, in the thread that calls them. phoenix does that in the SCPI thread too, while its draw task draws the same picture: that crashed in 2 of
+  3 tries in the emulator, without dsomod's writer. Now only the windows' thread shows them; from SCPI the capture is paused (`0x31d90`) and goes on (`0x2f5d8`).
+* zlib comes from phoenix's own process (`libz.so`); without it, or with too little memory, the file is a BMP.
+* A file that could not be written whole is deleted.
+* The texts are phoenix's, out of its table (`0xc40e4`), in the language of the scope.
+* `make test-save` compares the numbers with `printf`'s and reads the pictures back.
+
+The mod `20-bmp2png` did the PNGs until now: a program that looks for BMP files on the stick. It still turns BMP files that something else writes there into PNG, unless `PICTURE=bmp` is set.
+
+## Calibration and setup files (psafe.c)
+
+* The two calls of `do_cal_amp` (`0x5b7f4`, `0x5d4f4`) go through `cal()` ([why](CALIBRATION.md#given-up-or-failed)).
+* `setup_unpack_aslf` (`0x70a7c`) is replaced. A setup file is a row of files for `etc/aslf`, each as length, name, length, data; phoenix believed
+  every length. `psetup.h` checks the whole file first: the lengths, plain names, the CRC-16 at the end of each `*.set`, and that it ends where the last file ends.
+  Then all changed files are written beside the old ones and renamed. `make test-safety` cuts a file short at every byte and flips a bit in every byte.
 
 ## Boxes that phoenix forgets to paint (pui.c)
 
@@ -712,6 +777,9 @@ hooks (/tmp/dsomod-report.hooks):
 | `place` | first frame | the FNV-1a hashes of phoenix's level finder and its average; libanolis's table of weights `Sa_l`, `Sa_r` | `stock`: the trace is placed phoenix's way, with libanolis's weights |
 | `pace` | first frame | the code around phoenix's two waits; the FNV-1a hashes of its frame queue's put and of its question "is the record there?" | `stock`: phoenix's own rhythm |
 | `cover` | first frame | the FNV-1a hashes of the two measurement functions and of the one that sets their texts | `partly`: no drawing under a covering screen, but measurements go on |
+| `zoom` | first frame | the FNV-1a hashes of 11 functions: the main and the Zoom window's time base and position, frame allocation and release, the picture of a stopped record, the drawing's points and rate | `stock`: Zoom stretches the picture's points |
+| `math` | first frame | `cover`'s jump is there; the FNV-1a hashes of the functions and tables for Math's settings, the FFT's window, the listeners | `stock`: phoenix's floating point, no average, one position for all, the centre frequency gets lost |
+| `save` | first frame | the FNV-1a hashes of the Save to USB key's function, of Save → Picture and Save → CSV, and of all they call | `stock`: phoenix's own saving; `20-bmp2png` turns its pictures into PNG |
 | `columns` | first frame | the FNV-1a hashes of libanolis's two functions that draw a trace's columns and dots | `stock`: the same picture, fewer frames a second where a trace is dense |
 | `tiles` | first frame | the FNV-1a hashes of libanolis's three functions that fill, draw over and copy the wave area | `stock`: every frame is copied whole, the same picture. Off as well while `/tmp/dsomod-copy-whole` is there |
 | `fpga-regs` | first register after the first frame | the FPGA's version from the kernel and 32 times by hand; bits 6 and 11 of 64 statuses, and of each one later | `off`: registers go through the kernel, as before 0.15.0. Not there with `/tmp/dsomod-fpga-noregs` |

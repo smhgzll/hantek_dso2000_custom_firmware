@@ -20,7 +20,7 @@ binaries and original scripts are DavidAlfa's.
 | Community mod | dsomod mod | What it does | Default |
 |---|---|---|---|
 | USB_Console | `10-usb-console` | root shell on a USB serial port (USB-B port to a PC) | on |
-| bmp2png_Daemon | `20-bmp2png` | converts screenshots on the USB stick from BMP to PNG | on |
+| bmp2png_Daemon | `20-bmp2png` | converts BMP pictures on the USB stick to PNG. Since 0.22.0 the scope's own screenshots are PNG from the start; it does nothing with Format BMP | on |
 | Date_Daemon | `30-date-daemon` | keeps the date across reboots (the scope has no RTC); set it from a `date` file on USB | on |
 | Factory_Reset_Daemon | `35-factory-reset-daemon` | power-cycling 3 times at the second logo resets the UI settings | off |
 | Small_English_Font | `40-small-english-font` | smaller English UI font (replaces `lan_english.so`) | off |

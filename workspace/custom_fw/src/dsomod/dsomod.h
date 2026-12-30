@@ -157,6 +157,7 @@ void oom_adj(int v);
 #define TOAST_FILE      "/tmp/dsomod-toast"             /* nograb.so shows it as a toast */
 #define MENU_SYNC_FILE  "/tmp/dsomod-menusync"          /* nograb.so: choice items read their state again */
 #define WATCHDOG_LOG    CONF_DIR "/watchdog.log"
+#define CRASH_FILE      CONF_DIR "/crash.txt"      /* what phoenix was doing when it crashed (pcrash.c); .old: the one before */
 /* safe mode at boot (dsomod-boot, bootkey.c, docs/RECOVERY.md): this start
  * runs phoenix without LD_PRELOAD and without dsomod's services */
 #define SAFEBOOT_FILE   "/tmp/dsomod-safeboot"
@@ -173,6 +174,8 @@ void wd_poll(void);
 void hang_init(conf_t *cf);                /* hang.c: a phoenix that runs but no longer works */
 int  hang_poll(int pid, char *why, int len);  /* 1 = hung (HANG_SECS without work) */
 int  cmd_watchdog(int argc, char **argv);
+int  cmd_crash(int argc, char **argv);
+int  crash_brief(char *text, size_t n, int max_age);  /* "2026-12-30 14:02, SIGSEGV at phoenix 0x5b574"; 0: none (as new) */
 int  toast_post(const char *text);       /* message for phoenix's toast (menuext.c) */
 int  menu_sync(void);                    /* a job changed a choice item's state file itself */
 

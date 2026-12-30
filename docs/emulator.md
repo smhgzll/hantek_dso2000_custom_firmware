@@ -318,6 +318,11 @@ do not depend on that. While it works, other `sunivctl.py` commands for the same
 wait. What was found, what the method leaves out and how it compares with a real ARM926:
 [BENCHMARKS.md](BENCHMARKS.md#how-the-comparison-is-measured).
 
+## Slow time bases in Normal
+
+From 100 ms/div on phoenix uses the FPGA's scan mode. In Normal the FPGA model waits there for a trigger with an empty record, then the sweep begins, and the record is complete
+when the part behind the trigger is in. That follows from what phoenix's code expects; it was not compared with a real FPGA. Until after 0.21.0 the model never waited in scan mode.
+
 ## What the emulator cannot tell you
 
 - Whether the boot loader (`mtd0`) works: it is not run.

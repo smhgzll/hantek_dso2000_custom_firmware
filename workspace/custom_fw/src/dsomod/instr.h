@@ -66,6 +66,8 @@ static inline double ins_volts(const wave_hdr_t *w, int ch, int s)
 
 int  cmd_trig(int argc, char **argv);            /* trig.c */
 int  cmd_smooth(int argc, char **argv);          /* smooth.c */
+int  cmd_fft(int argc, char **argv);             /* fftset.c */
+int  cmd_save(int argc, char **argv);            /* saveset.c */
 int  trig_busy(void);                            /* a qualified capture runs */
 
 #endif

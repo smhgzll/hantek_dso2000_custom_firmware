@@ -1,5 +1,42 @@
 # Changelog
 
+## After 0.21.0 (not released yet)
+
+Several of these faults of Hantek's software were found by looking for what DavidAlfa's published change lists for this scope describe. The code is dsomod's own.
+
+### Added
+
+* **Zoom of a stopped record shows what the memory holds.** Hantek's Zoom window stretches the points of the picture (4000 a channel, however long the record is).
+  Stopped, it is now read out of the FPGA's memory: at 8M points a zoom of 1000 has thousands of points in the window instead of 4.
+* **Average of the FFT:** Math → Operator FFT → **Average**, 2 to 128 frames (`dsomod fft average 16`). The noise becomes a smooth floor and weak lines stand out of it.
+  Stop keeps the average; Run, another source, window, V/div or sample rate starts it again.
+* **Pictures are saved as PNG, in the background.** The **Save to USB** key and Save → Picture no longer stop the capture: a message says when the file is on the
+  stick. **Save → Type Picture → Format** chooses PNG or BMP (`dsomod save picture bmp`).
+* **Display → page 3 → Readouts:** how often the values of the measurements change (every picture, 0.15 s, 0.3 s, 0.5 s or 1 s), so that they can be read. **FPS** shows the pictures a
+  second in the corner.
+* **Display → page 3 → Save Colors, Load Colors:** the colours in use as `dsomod-colors.theme` on the USB stick, to change on a computer or to take to another scope.
+* **A crash record.** When Hantek's program crashes, it now writes down where: `dsomod crash` shows it, `dsomod report` and the watchdog's log name it.
+
+### Fixed
+
+* **Math and the FFT are worked out in integers.** The scope's processor has no floating point unit, and Hantek's software did all of it in floating point. The
+  results are the same (compared point by point with Hantek's own function). In the emulator an FFT takes 1 ms instead of 43 ms; what the real scope gains is not measured yet, `dsomod fft` shows it.
+* **The FFT's centre frequency is no longer lost.** After a look at a slow time base it stayed at the edge of that range; with another menu open the FFT
+  was outside the picture instead. Now it is always inside, and the frequency that was set comes back with the sample rate.
+* **The FFT has a vertical position of its own.** It shared one with A + B, A − B, A × B and A / B.
+* **Stop holds the picture in Normal and Single.** When Stop was pressed while the scope waited for a trigger, the next trigger changed the stopped picture
+  once more, however long after.
+* **Stop works at once in Normal from 100 ms/div on.** While the scope waited for a trigger there, Stop did nothing, and all other keys were dead until a trigger came.
+* **A calibration that is given up or fails leaves the old one.** Hantek's software stored a Self Cal that was given up half way as a good one, and after a failed
+  one it went on with half-finished values until the next start.
+* **A damaged setup file is refused as a whole.** One that was cut short was loaded as far as it went, over the settings in use.
+* **Statistics start again** when they are switched off and on.
+* **CSV files:** the time column counts on (Hantek's writes the same time in every line), the lines have no comma too many at the end, and a full or removed USB stick is told
+  instead of "Save Successfully". The voltages are the same as before. Eight times as fast in the emulator (40000 samples: 0.6 s instead of 4.9 s).
+* **`:SAVE:CSV` over SCPI crashed Hantek's program** now and then, because two of its threads drew the same picture.
+
+All of it was tested in the emulator only.
+
 ## 0.21.0 (2026-12-29, pre-release): longer captures on the logic analyzer
 
 ### Added

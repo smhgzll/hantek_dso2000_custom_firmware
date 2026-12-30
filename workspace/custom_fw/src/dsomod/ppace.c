@@ -68,6 +68,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 #include "theme.h"
+#include "overlay.h"
 
 #define HIDDEN __attribute__((visibility("hidden")))
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
@@ -161,6 +162,26 @@ static void stats(int64_t t, int64_t cpu, int mode)
     }
     ST.spi = pgpio_transfers();
     ST.t0 = t; ST.cpu0 = cpu; ST.captures = ST.frames = 0; ST.gap_sum = ST.gap_max = 0;
+}
+
+/* Display > FPS: the pictures drawn a second, in the wave area's corner (povl.c, once a picture) */
+int theme_fps(void) HIDDEN;                     /* ptheme.c */
+HIDDEN const ovl_panel_t *ppace_note(void);
+HIDDEN const ovl_panel_t *ppace_note(void)
+{
+    static ovl_panel_t p;
+    static int64_t t0;
+    static int n;
+    if (!theme_fps()) { t0 = 0; return NULL; }
+    int64_t t = clock_us(CLOCK_MONOTONIC);
+    if (!t0 || t - t0 > 5000000) { t0 = t; n = 0; p.nlines = 0; }
+    else if (n++, t - t0 >= 1000000) {
+        p.corner = OVL_TR; p.box = OVL_BOX_DIM; p.style = OVL_ST_PROP; p.nlines = 1;
+        p.line[0].rgb = (OC_TEXT2 + 1u) << 24 | 0xa9b4c2;
+        snprintf(p.line[0].text, OVL_COLS, "%d fps", (int)((n * 1000000ll + (t - t0) / 2) / (t - t0)));
+        t0 = t; n = 0;
+    }
+    return p.nlines ? &p : NULL;
 }
 
 static int pace_now(void) { return pspec_full() ? PC_SMOOTH : theme_pace(); }

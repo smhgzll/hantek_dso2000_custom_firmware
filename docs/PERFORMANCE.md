@@ -63,6 +63,15 @@ time, that is phoenix's rule and stays. phoenix takes 30 % of the processor mean
 `PACE=smooth|economy|stock` in `/etc/dsomod/theme.conf`, or `dsomod theme pace VALUE`.
 Code: `ppace.c`.
 
+## Readouts and FPS
+
+**Display → Readouts** (page 3): the shortest time between two values of a measurement at the bottom of the screen. A value that changes with every picture cannot be read, and each
+text that changes is drawn, scaled and copied. The default is 0.15 s; `Every Picture` is what phoenix does. The time holds only while pictures keep coming in Auto: after Stop,
+in Normal and Single, and when the list, the gate or Statistics change, the last value is shown at once. Every capture is still measured, so Statistics, SCPI and the Logger lose nothing.
+In the emulator, with a noisy average, a text changed 7.6 times a second with `Every Picture`, 3.6 with 0.15 s, and once with 1 s. `dsomod theme readout frame|150|300|500|1000`.
+
+**Display → FPS** (page 3): the pictures drawn in the last second, in the corner of the wave area. `dsomod theme fps on|off`. `/tmp/dsomod-pace.stats` has more numbers.
+
 ## What phoenix wasted
 
 Found by sampling the program counter in the emulator, and by reading the code that came up

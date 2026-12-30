@@ -31,6 +31,7 @@
 #   make test-mouse  the mouse pointer: pixels, clicks and keys, on a framebuffer that is a file (cc)
 #   make test-la    the logic analyzer's decoders against test vectors, the Kingst and SLogic
 #                   protocols and KingstVIS's files (cc, node, python3; rcc and g++ if there)
+#   make test-safety  a damaged setup file changes nothing (cc)
 #   make test-gfx   the rounded boxes' and the traces' fast paths against the plain ones (cc)
 #   make test-clock  the RTC modules' registers and the time zones, on fake chips (cc)
 #   make test-keys  the front panel's event queue against libanolis's rule (cc)
@@ -40,6 +41,8 @@
 #   make test-text  changing values that stay in their place (cc)
 #   make test-menu  the count of the items in phoenix's menu files (cc, python3)
 #   make test-smooth  the channels' smoothing on made-up traces (cc)
+#   make test-save    pictures (BMP, PNG) and CSV lines as the scope saves them (cc, zlib, python3)
+#   make test-math    Math and the FFT in integers against phoenix's own (cc; phoenix's file and qemu-arm)
 #   make test-cal   `dsomod cal` on made-up calibration files (cc)
 #   make test-jitter  `dsomod segments jitter` on made-up records (cc)
 #   make test-resp  `dsomod cal resp`'s arithmetic on made-up points (cc)
@@ -166,6 +169,11 @@ test-la:
 
 # pdraw.c's rounded boxes against the plain per-pixel versions: the same
 # pixels for random boxes, clips and backgrounds, and the time of both
+test-safety:
+	mkdir -p build/safety
+	cc -O2 -Wall -Wextra -Wno-int-to-pointer-cast -o build/psetup_test tests/safety/psetup_test.c
+	cd build/safety && ../psetup_test
+
 test-gfx:
 	mkdir -p build
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/pdraw_test tests/gfx/pdraw_test.c
@@ -226,6 +234,14 @@ test-align:
 	build/palign_test
 
 # the channels' smoothing: noise left, bandwidth, spikes, edges
+# the pictures and CSV lines a scope saves (src/dsomod/savefmt.h)
+test-save:
+	sh tests/save/run.sh
+
+# Math and the FFT in integers against phoenix's own function (docs/PHOENIX_HOOKS.md)
+test-math:
+	sh tests/math/run.sh
+
 test-smooth:
 	mkdir -p build
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/smooth_test tests/smooth/smooth_test.c -lm
@@ -377,4 +393,4 @@ shell: image
 clean:
 	rm -rf build out
 
-.PHONY: all image dsomod kernel iphone net-modules adapters kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-menu test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand test-meter test-sdr test-cam test-tv test-tv-arm test-pbulk test-dab test-saver test-net test-mouse plugins plugin-sign test-plugins emu shell clean
+.PHONY: all image dsomod kernel iphone net-modules adapters kernel-upk kernel-fw upk backup restore gencal usbfix uninstall release test-native test-web test-sdk test-la test-safety test-math test-save test-gfx test-clock test-keys test-term test-trig test-align test-meas test-smooth test-text test-menu test-cal test-jitter test-resp test-rate test-ext test-spectrum test-harm test-brand test-meter test-sdr test-cam test-tv test-tv-arm test-pbulk test-dab test-saver test-net test-mouse plugins plugin-sign test-plugins emu shell clean

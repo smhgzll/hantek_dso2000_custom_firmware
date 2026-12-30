@@ -500,6 +500,10 @@ static int64_t fpga_ring_samples(HantekDsoFpgaState *s)
 {
     int64_t dt = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - s->roll_t0;
 
+    if ((s->wreg[FPGA_W_MODE] & (FPGA_MODE_SCAN | FPGA_MODE_AUTO)) == FPGA_MODE_SCAN &&
+        isnan(s->trig_s)) {
+        return 0;                       /* Normal: it waits for the trigger */
+    }
     return MAX(dt, 0) * 1e-9 / fpga_ts(s);
 }
 
@@ -1815,6 +1819,30 @@ static uint16_t fpga_extremes(HantekDsoFpgaState *s, unsigned ch)
     return hi << 8 | lo;
 }
 
+/*
+ * Scan in Normal: the FPGA fills the pre-trigger part and waits for the
+ * trigger as ever (states 1 and 2), and the sweep that phoenix draws starts
+ * with the trigger. Ready when the part after it is in. Inferred from what
+ * phoenix does with the state (0x5b574, mode 2); not looked at on a real
+ * scope. False while it waits.
+ */
+static bool fpga_scan_poll(HantekDsoFpgaState *s)
+{
+    if ((s->wreg[FPGA_W_MODE] & (FPGA_MODE_SCAN | FPGA_MODE_AUTO)) != FPGA_MODE_SCAN) {
+        return true;
+    }
+    if (isnan(s->trig_s)) {
+        double t = fpga_next_trigger(s, fpga_pre_end(s));
+
+        if (t > fpga_now()) {
+            return false;
+        }
+        fpga_set_trigger(s, t, true);
+        s->roll_t0 = (t - fpga_part(s, FPGA_W_PRE, 0)) * 1e9;
+    }
+    return true;
+}
+
 static uint16_t fpga_read_reg(HantekDsoFpgaState *s, unsigned reg)
 {
     uint16_t v;
@@ -1831,6 +1859,16 @@ static uint16_t fpga_read_reg(HantekDsoFpgaState *s, unsigned reg)
         }
         v = (v & ~FPGA_ST_COMP_DONE) | (s->comp_done ? FPGA_ST_COMP_DONE : 0);
         if (fpga_ring_mode(s)) {
+            if (!fpga_scan_poll(s)) {
+                return (v & ~(FPGA_ST_STATE | FPGA_ST_DATA_READY | FPGA_ST_TRIGGERED)) |
+                       (fpga_now() < fpga_pre_end(s) ? FPGA_ST_STATE_PRE : FPGA_ST_STATE_WAIT);
+            }
+            if (!isnan(s->trig_s) && !(s->wreg[FPGA_W_MODE] & FPGA_MODE_AUTO)) {
+                bool all = fpga_now() >= s->trig_s + fpga_part(s, FPGA_W_POST, FPGA_POST_SAMPLES);
+
+                return (v & ~(FPGA_ST_STATE | FPGA_ST_DATA_READY)) | FPGA_ST_STATE_RING |
+                       FPGA_ST_TRIGGERED | (all ? FPGA_ST_DATA_READY : 0);
+            }
             /* scan/roll: data ready, running (no trigger) */
             return (v & ~FPGA_ST_STATE) | FPGA_ST_DATA_READY |
                    FPGA_ST_STATE_RING;

@@ -51,6 +51,9 @@ int pla_call_hook(uint32_t site, uint32_t page, void *to) HIDDEN;      /* pla.c 
 uint32_t pla_arms(void) HIDDEN;
 int64_t pla_armed_us(void) HIDDEN;
 int64_t pla_timebase(void) HIDDEN;
+void pstop_round(void) HIDDEN;                                         /* pstop.c */
+void pzoom_round(void) HIDDEN;           /* pzoom.c */
+void pmeas_round(void) HIDDEN;                                         /* pmeas.c */
 int64_t ptrig_vdiv(int ch) HIDDEN;                                     /* ptrig.c */
 spec_shm_t *pspec_hold(void) HIDDEN;                                   /* pspec.c */
 void pspec_drop(void) HIDDEN;
@@ -405,6 +408,9 @@ static void record(spec_shm_t *s)
 static void *build(void) __attribute__((used, noinline));
 static void *build(void)
 {
+    pstop_round();                      /* pstop.c: does it run, and in which mode? */
+    pzoom_round();                      /* pzoom.c: running again: the stopped record is gone */
+    pmeas_round();                      /* pmeas.c: statistics switched on: from the beginning */
     spec_shm_t *s = pspec_hold();
     if (s) {
         s->deep_ok = 2;

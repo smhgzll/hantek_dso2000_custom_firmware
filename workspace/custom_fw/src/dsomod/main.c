@@ -121,6 +121,7 @@ static void usage(void)
         "  dsomod phoenix-restart    restart the scope app (reloads colours, menu items)\n"
         "  dsomod phoenix-stop|phoenix-start   stop it (the watchdog leaves it stopped) / start it\n"
         "  dsomod watchdog           phoenix watchdog settings and its log\n"
+        "  dsomod crash [old|clear]  where phoenix crashed the last time (the time before; forget both)\n"
         "  dsomod toast 'TEXT'       show TEXT as phoenix's message (one line, ~60 chars)\n"
         "  dsomod wave [--wav] [FILE|-]|--usb  the waveform record, fast (docs/QUICK_FETCH.md);\n"
         "                            --wav: as a WAV file (CH1 left, CH2 right)\n"
@@ -136,6 +137,9 @@ static void usage(void)
         "                            trigger additions (docs/TRIGGER.md)\n"
         "  dsomod smooth [1|2 off|low|peak|edge [1-5] | 1|2 level N | 1|2 spikes off|low|medium|high]\n"
         "                            smoothing of a channel's trace (docs/SMOOTHING.md)\n"
+        "  dsomod fft [average off|2|4|8|16|32|64|128 | math integer|phoenix]\n"
+        "  dsomod save [picture png|bmp]\n"
+        "                            the FFT of the Math menu: average of several frames (docs/FIXES.md)\n"
         "  dsomod ext status|read|ask COMMAND...|devices|show 0|1|run\n"
         "                            an ESP32/RP2040 module (experimental feature EXT)\n"
         "  dsomod plugin [list]|info|install|remove|enable|disable|event|scpi|measure\n"
@@ -248,6 +252,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "phoenix-stop"))    { phoenix_stop(); return 0; }
     if (!strcmp(c, "phoenix-start"))   { if (!phoenix_pid()) phoenix_start(); return 0; }
     if (!strcmp(c, "watchdog"))        return cmd_watchdog(argc, argv);
+    if (!strcmp(c, "crash"))           return cmd_crash(argc, argv);
     if (!strcmp(c, "bootkey"))         return cmd_bootkey(argc, argv);
     if (!strcmp(c, "safe"))            return cmd_safe(argc, argv);
     if (!strcmp(c, "boot"))            return cmd_boot(argc, argv);
@@ -257,6 +262,8 @@ int main(int argc, char **argv)
     if (!strcmp(c, "segments"))        return cmd_segments(argc, argv);
     if (!strcmp(c, "trig"))            return cmd_trig(argc, argv);
     if (!strcmp(c, "smooth"))          return cmd_smooth(argc, argv);
+    if (!strcmp(c, "fft"))             return cmd_fft(argc, argv);
+    if (!strcmp(c, "save"))            return cmd_save(argc, argv);
     if (!strcmp(c, "ext"))             return cmd_ext(argc, argv);
     if (!strcmp(c, "plugin"))          return cmd_plugin(argc, argv);
     if (!strcmp(c, "toast"))           return argc > 1 ? -toast_post(argv[1]) : 2;   /* argv[0] = "toast" */

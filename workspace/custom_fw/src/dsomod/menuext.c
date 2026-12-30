@@ -98,7 +98,7 @@ void phook_report(const char *name, const char *state, const char *detail) HIDDE
 #define RUN_DIR     "/tmp/dsomod-menuext"
 #define LOG_FILE    RUN_DIR "/log"
 
-#define MAX_ITEMS   160            /* dsomod's own: 82, 93 with every optional
+#define MAX_ITEMS   160            /* dsomod's own: about 125 with every optional
                                     * feature on; the rest for mods and plugins */
 #define CMD_MS      3000
 #define OUT_MAX     400

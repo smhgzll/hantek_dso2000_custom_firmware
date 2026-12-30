@@ -258,6 +258,12 @@ static char g_conf_theme[32];
 static int g_conf_wave = -1, g_conf_grid = -1, g_conf_perf = -1, g_conf_engine = -1, g_conf_pace = -1;
 static volatile int g_pace = PC_SMOOTH;
 HIDDEN int theme_pace(void) { return g_pace; }    /* ppace.c */
+static int g_conf_readout, g_conf_fps;
+static volatile int g_readout, g_fps;
+HIDDEN int theme_readout(void);
+int theme_readout(void) { return g_readout; }           /* pcover.c: ms, 0 = every picture */
+HIDDEN int theme_fps(void);
+int theme_fps(void) { return g_fps; }                   /* ppace.c */
 
 static void conf_kv(const char *k, char *v)
 {
@@ -267,6 +273,8 @@ static void conf_kv(const char *k, char *v)
     else if (!strcmp(k, "PERF")) g_conf_perf = pick(v, THEME_PERFS, PF_N);
     else if (!strcmp(k, "ENGINE")) g_conf_engine = pick(v, THEME_ENGINES, EN_N);
     else if (!strcmp(k, "PACE")) g_conf_pace = pick(v, THEME_PACES, PC_N);
+    else if (!strcmp(k, "READOUT")) g_conf_readout = pick(v, THEME_READOUTS, RO_N);
+    else if (!strcmp(k, "FPS")) g_conf_fps = !strcmp(v, "on");
 }
 
 static char g_conf_last[512];
@@ -279,8 +287,11 @@ static int read_conf(void)
     if (!strcmp(buf, g_conf_last)) return 0;
     memcpy(g_conf_last, buf, sizeof buf);
     g_conf_theme[0] = 0;
-    g_conf_wave = g_conf_grid = g_conf_perf = g_conf_engine = g_conf_pace = -1;
+    g_conf_wave = g_conf_grid = g_conf_perf = g_conf_engine = g_conf_pace = g_conf_readout = -1;
+    g_conf_fps = 0;
     each_kv(buf, conf_kv);
+    g_readout = atoi(THEME_READOUTS[g_conf_readout >= 0 ? g_conf_readout : RO_DEFAULT]);
+    g_fps = g_conf_fps;
     g_pace = g_conf_pace >= 0 ? g_conf_pace : PC_SMOOTH;
     int grid = g_conf_grid >= 0 ? g_conf_grid : T.on ? T.grid : GS_STOCK;
     int wave = g_conf_wave >= 0 ? g_conf_wave : T.on ? T.wave : WV_CLASSIC;

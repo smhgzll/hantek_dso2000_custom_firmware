@@ -58,6 +58,7 @@ there yet, or that only shows "not implemented", is not allowed.
 | Trigger, type Edge (page 2) | `Auto Level` | choice Off/On | in Auto mode, when nothing triggers and the level misses the signal, the level goes to the signal's middle ([TRIGGER.md](TRIGGER.md#auto-level)) |
 | Trigger, type Edge (page 2) | `Sensitivity` | choice Normal/High/Noise Rej./Auto | phoenix's band around the edge level, half of it, twice it, or as wide as the noise on the edge asks ([TRIGGER.md](TRIGGER.md#sensitivity)) |
 | Save/Recall | `Quick Save` | button | writes the waveform record to the USB stick in the background; a second message says when it is done ([QUICK_FETCH.md](QUICK_FETCH.md)) | 60-dsomod |
+| Save/Recall → Save, Type Picture | `Format` | choice PNG/BMP | the files of the Save to USB key and of Save ([FIXES.md](FIXES.md#pictures-and-csv-files)) | 60-dsomod |
 | Decode (each type, last page) | `Logic Analyzer` | button | opens the USB logic analyzer screen (phoenix stops while it is open and starts again when it closes; [LOGIC_ANALYZER.md](LOGIC_ANALYZER.md)) | 60-dsomod |
 | Measure (page 2) | `Logger` | choice Off/On | writes the measurements on the screen to a CSV file on the USB stick; the overlay shows the file and the rows ([LOGGER.md](LOGGER.md)) | 60-dsomod |
 | Measure (page 2) | `Log Every` | choice 1 s … 60 s | time between the logger's rows | 60-dsomod |
@@ -71,11 +72,15 @@ there yet, or that only shows "not implemented", is not allowed.
 | Math (page 2; with operator FFT page 3) | `Spectrum` | choice Off/Spectrum/Waterfall/Density/Time/Peaks/Markers/Track Gen/EMI/VSA | opens that screen of the [spectrum analyzer](SPECTRUM_ARCHITECTURE.md), on CH1 if it was off; its settings are in Apps → Spectrum | 60-dsomod |
 | Math (page 2) | `Harmonics` | choice Off/CH1/CH2 | THD, THD+N and the harmonics 2–10 of a channel, live in a box at the top left of the wave area ([HARMONICS.md](HARMONICS.md)) | 60-dsomod |
 | Math with operator FFT (page 3) | `Harmonics` | choice Off/CH1/CH2 | the same item and setting: with FFT, phoenix uses another menu file | 60-dsomod |
+| Math with operator FFT (page 3) | `Average` | choice Off, 2 … 128 | average of the FFT ([FIXES.md](FIXES.md#math-and-the-fft)) | 60-dsomod |
 | Display (page 2) | `Theme` | choice Stock and 10 themes | picks the display theme; phoenix restarts (about 10 s) ([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md)) | 60-dsomod |
 | Display (page 2) | `Wave Look` | choice Theme/Classic/Soft/Glow/Phosphor | how traces are drawn, live | 60-dsomod |
 | Display (page 2) | `Grid Style` | choice Theme, Stock and 8 styles | the graticule, live | 60-dsomod |
 | Display (page 2) | `Effects` | choice Balanced/Fast/Quality | how much drawing time the trace effects may take ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) | 60-dsomod |
 | Display (page 3) | `Refresh` | choice Smooth/Economy/Stock | how often phoenix captures and draws, at even intervals ([PERFORMANCE.md](PERFORMANCE.md#even-frames)) | 60-dsomod |
+| Display (page 3) | `Readouts` | choice Every Picture/0.15 s/0.3 s/0.5 s/1 s | the shortest time between two values of a measurement on the screen ([PERFORMANCE.md](PERFORMANCE.md#readouts-and-fps)) | 60-dsomod |
+| Display (page 3) | `FPS` | choice Off/On | pictures a second, in the corner of the wave area | 60-dsomod |
+| Display (page 3) | `Save Colors`, `Load Colors` | buttons | the look in use as `dsomod-colors.theme` on the USB stick; back from there as the theme Custom, phoenix restarts ([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md#colours-on-a-usb-stick)) | 60-dsomod |
 
 Since 0.12.2 Apps and System stand on Utility's page 1, after Language and Sound
 (`after = 2`): page 1 is Language, Sound, Apps, System, Update; page 2 is Pass/Fail, System

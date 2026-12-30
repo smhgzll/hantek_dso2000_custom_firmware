@@ -35,7 +35,7 @@ SRCS += dab.c dabsnd.c dab_job.c dab_ui.c
 SRCS += saver.c saver_draw.c vg.c weather.c
 # instruments (docs/TRIGGER.md)
 SRCS += instr.c trig.c jitter.c
-SRCS += smooth.c
+SRCS += smooth.c fftset.c saveset.c
 # cal resp's arithmetic (docs/CALIBRATION.md)
 SRCS += resp.c
 SRCS += plugsig.c tweetnacl.c
@@ -149,7 +149,7 @@ $(OUT)/dsomod: $(OBJS) $(OUT)/libbearssl.a
 SHIM_SRCS := nograb.c phook.c pscpi.c menuext.c povl.c ptheme.c pwave.c ptext.c pdraw.c pui.c pnet.c
 SHIM_SRCS += pspec.c
 # the analyzer's records from the FPGA's memory
-SHIM_SRCS += pdeep.c pbulk.c proll.c pgen.c
+SHIM_SRCS += pdeep.c pbulk.c proll.c pgen.c pstop.c pzoom.c psafe.c pcrash.c
 $(OUT)/input.o $(OUT)/usbkeys.o $(OUT)/web.o $(OUT)/dab_job.o $(OUT)/nograb.so: dark.h
 $(OUT)/nograb.so: gensnd.h spec_shm.h ddc.h ddcw.h ddch.h fmh.h ../../kernel/ring/dsomod_ring.h pbulk.h
 SHIM_SRCS += pla.c
@@ -162,6 +162,12 @@ SHIM_SRCS += pmeas.c
 $(OUT)/nograb.so: mexact.h tlevel.h
 # no drawing and no measurements under a screen that covers them
 SHIM_SRCS += pcover.c
+# Math and the FFT in integers (make test-math)
+SHIM_SRCS += pmath.c
+$(OUT)/nograb.so: imath.h sfft.c sfft.h
+# the Save to USB key and Save CSV without the wait (make test-save)
+SHIM_SRCS += psave.c
+$(OUT)/nograb.so: savefmt.h
 # frames at even intervals, and time left for the menus
 SHIM_SRCS += ppace.c
 $(OUT)/nograb.so: pcover.h

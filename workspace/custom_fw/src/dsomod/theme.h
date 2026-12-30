@@ -56,6 +56,10 @@ static const char *const THEME_PERFS[PF_N] = { "performance", "balanced", "quali
 /* PACE= in theme.conf: how often captures are made and drawn (ppace.c) */
 enum { PC_SMOOTH, PC_ECONOMY, PC_STOCK, PC_N };
 static const char *const THEME_PACES[PC_N] = { "smooth", "economy", "stock" };
+/* READOUT=: the shortest time between two values of a measurement on the screen, ms (pcover.c); FPS=on: pictures a second in the corner (ppace.c) */
+#define RO_N 5
+static const char *const THEME_READOUTS[RO_N] = { "frame", "150", "300", "500", "1000" };
+#define RO_DEFAULT 1
 
 /* logo = dsomod | stock */
 enum { LG_DSOMOD, LG_STOCK, LG_N };

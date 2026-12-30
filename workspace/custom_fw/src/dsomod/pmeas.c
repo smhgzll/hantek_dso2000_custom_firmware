@@ -1287,6 +1287,19 @@ HIDDEN void pmeas_tick(void)
     }
 }
 
+/* pdeep.c, in every round of the acquisition thread, which counts the statistics too: phoenix clears a box's statistics
+ * only when the box is added. Switched off and on again they went on with the old least, greatest and mean. */
+HIDDEN void pmeas_round(void);
+HIDDEN void pmeas_round(void)
+{
+    static int was;
+    if (!g_boxes_ok) return;
+    const volatile int *c = (const volatile int *)D_CONFIG;
+    int on = c[0] && !c[1] && *(volatile int *)D_STATS;
+    if (on && !was) memset((void *)D_PLACES, 0, 4 * 64);
+    was = on;
+}
+
 /* called by phook.c from the GUI thread once phoenix draws */
 HIDDEN void pmeas_start(void)
 {

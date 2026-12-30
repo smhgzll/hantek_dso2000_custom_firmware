@@ -206,7 +206,10 @@ void wd_poll(void)
         mode = ", safe mode (dsomod hooks off)";
     } else if (file_exists(SAFE_MODE_FILE)) mode = ", still in safe mode";
     wd.restarts++;
-    wd_log("phoenix was gone for %ld s: restart %d%s", (now - wd.gone_since) / 1000, wd.restarts, mode);
+    char why[80] = "";
+    int crashed = crash_brief(why, sizeof why, (int)((now - wd.gone_since) / 1000) + 5);
+    wd_log("phoenix was gone for %ld s%s%s: restart %d%s", (now - wd.gone_since) / 1000,
+           crashed ? ", crashed, " : "", why, wd.restarts, mode);
     char text[120];
     snprintf(text, sizeof text, "dsomod: the scope app stopped and was restarted%s",
              file_exists(SAFE_MODE_FILE) ? " (safe mode)" : "");
@@ -215,6 +218,48 @@ void wd_poll(void)
     phoenix_start();
     wd.last_start = now_ms();
     wd.gone_since = 0;
+}
+
+/* the record nograb.so wrote when phoenix crashed (pcrash.c) */
+static int crash_read(const char *file, char *b, size_t n, char *when, size_t wn, time_t *at)
+{
+    long t;
+    if (read_file(file, b, n) < 0 || sscanf(b, "time %ld", &t) != 1) return -1;
+    *at = (time_t)t;
+    struct tm tm; localtime_r(at, &tm);
+    strftime(when, wn, "%Y-%m-%d %H:%M:%S", &tm);
+    return 0;
+}
+
+int crash_brief(char *text, size_t n, int max_age)
+{
+    char b[4096], when[32];
+    time_t at;
+    text[0] = 0;
+    if (crash_read(CRASH_FILE, b, sizeof b, when, sizeof when, &at)) return 0;
+    if (max_age && (time(NULL) < at || time(NULL) - at > max_age)) return 0;
+    char *l = strchr(b, '\n');
+    if (!l) return 0;
+    l[1 + strcspn(l + 1, "\n")] = 0;
+    if (max_age) snprintf(text, n, "%.60s", l + 1);
+    else snprintf(text, n, "%s, %.60s", when, l + 1);
+    return 1;
+}
+
+int cmd_crash(int argc, char **argv)
+{
+    const char *what = argc > 1 ? argv[1] : "";
+    if (!strcmp(what, "clear")) { unlink(CRASH_FILE); unlink(CRASH_FILE ".old"); puts("forgotten"); return 0; }
+    if (*what && strcmp(what, "old")) { fprintf(stderr, "dsomod crash [old|clear]\n"); return 2; }
+    char b[4096], when[32];
+    time_t at;
+    if (crash_read(*what ? CRASH_FILE ".old" : CRASH_FILE, b, sizeof b, when, sizeof when, &at)) {
+        puts(*what ? "no crash before the last one recorded" : "no crash recorded");
+        return 1;
+    }
+    char *l = strchr(b, '\n');
+    printf("phoenix crashed on %s\n%s", when, l ? l + 1 : "");
+    return 0;
 }
 
 /* "dsomod watchdog": settings and the log */

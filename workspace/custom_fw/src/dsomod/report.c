@@ -56,6 +56,12 @@ static const struct { const char *name, *when, *what; } HOOKS[] = {
     { "alias_note", "first frame", "FNV-1a of phoenix's 3 functions for a frame, the counter and the memory depth (pmeas.c)" },
     { "smooth",     "first frame", "the same 3 functions as alias_note; settings: /etc/dsomod/smooth.conf (psmooth.c)" },
     { "stat_digits", "first frame", "FNV-1a of phoenix's statistics getter and value text, and of its table of units (pmeas.c)" },
+    { "stop",       "first frame", "FNV-1a of phoenix's Stop, its state machine's calls and the stopped picture's function (pstop.c)" },
+    { "math",       "first frame", "FNV-1a of the functions Math's settings come from; the jump is the one of cover; the average: /etc/dsomod/fft.conf (pmath.c)" },
+    { "save",       "first frame", "FNV-1a of the Save to USB key's function, Save CSV and what they use (psave.c); PNG or BMP: /etc/dsomod/save.conf" },
+    { "zoom",       "first frame", "FNV-1a of phoenix's Zoom, its frames and the stopped picture's function (pzoom.c)" },
+    { "setup_file", "first frame", "FNV-1a of phoenix's unpacker of setup files (psafe.c)" },
+    { "cal_stop",   "first frame", "FNV-1a of the calibration's end and of its two calls (psafe.c)" },
     { "place",      "first frame", "FNV-1a of phoenix's level finder and its average, libanolis's table of weights (palign.c)" },
     { "pace",       "first frame", "the code around phoenix's two waits, FNV-1a of its frame queue's put (ppace.c)" },
     { "refresh",    "first frame", "code words of phoenix's refresh and of libanolis's task functions (ppace.c keep_start)" },
@@ -263,6 +269,8 @@ int cmd_report(int argc, char **argv)
     char m[160];
     const char *brief;
     mode(pid, ln, m, sizeof m, &brief, &cur);
+    char crash[120];
+    if (crash_brief(crash, sizeof crash, 0)) printf("%-10s %s (dsomod crash)\n", "last crash", crash);
     printf("%-10s %s\nhooks (%s):\n", "mode", m, REPORT_FILE);
     for (int i = 0; i < NHOOKS; i++) {
         if (ln[i].state[0])

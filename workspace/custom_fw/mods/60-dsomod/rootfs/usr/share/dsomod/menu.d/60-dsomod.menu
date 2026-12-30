@@ -239,6 +239,56 @@ state = /etc/dsomod/theme.conf PACE
 default = smooth
 exec = /usr/bin/dsomod theme pace {}
 
+# the values of the measurements at the bottom: how often they are written anew
+# (docs/PERFORMANCE.md)
+item
+menu = utility_disp_menu.xml
+type = choose
+text = Readouts
+units = Every Picture,0.15 s,0.3 s,0.5 s,1 s
+values = frame,150,300,500,1000
+state = /etc/dsomod/theme.conf READOUT
+default = 150
+exec = /usr/bin/dsomod theme readout {}
+
+# pictures a second, in the corner of the wave area
+item
+menu = utility_disp_menu.xml
+type = choose
+text = FPS
+units = Off,On
+values = off,on
+state = /etc/dsomod/theme.conf FPS
+default = off
+exec = /usr/bin/dsomod theme fps {}
+
+# the look in use as dsomod-colors.theme on the USB stick, and back from there
+# as the theme Custom (docs/THEME_SPECIFICATION.md)
+item
+menu = utility_disp_menu.xml
+type = button
+text = Save Colors
+exec = /usr/bin/dsomod theme to-usb
+
+item
+menu = utility_disp_menu.xml
+type = button
+text = Load Colors
+exec = /usr/bin/dsomod theme from-usb --menu
+
+# Save > Type Picture: the file's format, for the Save to USB key as well
+# (nograb.so, psave.c; docs/FIXES.md)
+item
+menu = sr_save_picture_menu.xml
+type = choose
+text = Format
+after = 3
+units = PNG,BMP
+values = png,bmp
+state = /etc/dsomod/save.conf PICTURE
+default = png
+exec = /usr/bin/dsomod save picture {}
+
 # Save/Recall > Quick Save: the whole waveform record to the USB stick, fast
 # (dsomod wave --usb; docs/QUICK_FETCH.md). Runs in the background; a message
 # says when the file is written.

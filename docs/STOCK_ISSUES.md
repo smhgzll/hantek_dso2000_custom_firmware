@@ -218,7 +218,7 @@ Over SCPI, `:TRIGger:EDGe:LEVel` on an **inverted** channel sets a level on the 
 |---|---|---|
 | *forum* (2021, DSO2D15, software 20210416): with both channels off, turning Measure → Source to a channel froze the scope | no (emulator, 2026-12-11): the list shows both channels greyed out, the knob does not select them, and phoenix kept answering | — |
 | *forum* (2021): a freeze in the automatic measurements (software 20210416), gone in 20210714 | not seen | — |
-| *forum* (2022): statistics are not reset when measurements are turned off and on | not checked | — |
+| *forum* (2022): statistics are not reset when measurements are turned off and on | yes (emulator, code): only adding a measurement clears its numbers | fixed: they start again when they are switched on (after 0.21.0) |
 | *forum*, *review*: voltages differ from a multimeter; the DVM is not zero with no signal | an 8-bit ADC has steps of 1/25 division; at 5 V/div that is 0.2 V. An offset with no signal is a calibration matter | `dsomod cal check` checks a channel against a known voltage ([CALIBRATION.md](CALIBRATION.md#dsomod-cal-check)); roadmap goal 2.5 |
 | not reported; seen in the emulator: FREQ and PERIOD of a fast signal jump in steps of one sample (20 % at 200 MHz) | yes: whole points from the first to the third crossing (code) | crossings between the samples, and the mean over all periods: within 0.1 % up to 449 MHz ([MEASUREMENTS.md](MEASUREMENTS.md)) |
 | not reported; seen in the emulator: with 40K memory or more, every signal above half the rate of the points on the screen has the same frequency (2.5 MHz at 50 µs/div) | yes: phoenix measures on the FPGA's min/max pairs (code; the pairs' format in the emulator is a guess) | FREQ and PERIOD from the FPGA's counter then |
@@ -255,14 +255,28 @@ Over SCPI, `:TRIGger:EDGe:LEVel` on an **inverted** channel sets a level on the 
 | *review*: phoenix's file browser can go anywhere in the system | no (code): the browser starts at `home`, `/mnt/udisk` or `/mnt/sd`, offers `..` only below them, and skips names that start with a dot. Its Remove asks first. Not tried in the emulator | — |
 | *forum*: a USB stick is not seen until Update is pressed | — | `dso3kb_dsomod_usbfix.upk` ([COMMUNITY_MODS.md](COMMUNITY_MODS.md#dsomods-usb-fix-dso3kb_dsomod_usbfixupk-090)) |
 | *forum* (2025, DSO2D15): saving a CSV seemed to hang for an hour, with no Cancel | a large CSV takes minutes (*forum*); not checked | Quick Save writes the record as a binary file; `dsomod_wave.py` turns it into CSV on a PC ([QUICK_FETCH.md](QUICK_FETCH.md)) |
+| found by dsomod (2026-12): in a saved CSV file every line has the same time, and the lines end with a comma that the header does not have | yes (emulator) | fixed (after 0.21.0, [FIXES.md](FIXES.md#pictures-and-csv-files)) |
+| found by dsomod (2026-12): "Save Successfully." although the USB stick was full | yes (code: no write is checked) | fixed (after 0.21.0): "Save Failed", and no half file |
+| found by dsomod (2026-12): `:SAVE:CSV` over SCPI crashes phoenix now and then | yes (emulator, 2 of 3): two threads draw one picture | fixed (after 0.21.0) |
+| *forum* (DavidAlfa, 2026): saving a picture stops the scope | yes (code): one write a pixel, eleven redraws, three shells for `sync` | fixed (after 0.21.0): in the background, as PNG |
 | *forum* (2021): Hantek's backup stops at 35 % while a cable is in the back USB port | not checked | dsomod's backup package is separate |
 | *forum*: the front USB port does not work while the back one is in use | hardware: one USB controller with few endpoints ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#usb-keyboard-and-mouse)) | — |
-| *forum* (2025): no SCPI command saves a screenshot | not checked | the web page shows the screen and has a Screenshot button ([WEB_API.md](WEB_API.md#screen)) |
+| *forum* (2025): no SCPI command saves a screenshot | **there is one** in 20250418 (emulator): `:SAVE:IMAGe`, onto the USB stick | the web page shows the screen and has a Screenshot button ([WEB_API.md](WEB_API.md#screen)) |
 
 ## Freezes and updates
 
 | Report | 20250418 | dsomod |
 |---|---|---|
+| *forum* (DavidAlfa, 2026): Normal, Stop: the picture changes once more with the next trigger | yes, in Single that is given up as well (emulator): Stop does not tell the FPGA, and the stopped picture is worked out again with what it caught | fixed (after 0.21.0, [PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#stop-pstopc)) |
+| found by dsomod (2026-12): Normal from 100 ms/div on, Stop while it waits for a trigger: it goes on waiting, and every key is dead until a trigger comes | yes (emulator, code) | fixed (after 0.21.0) |
+| *forum* (DavidAlfa, 2026): in Normal above 100 ms/div the trace changes between the wave and a flat line until the trigger is touched | **not seen** in the emulator, on six ways into that state; its FPGA model is a guess there | to be looked at on a real scope |
+| *forum* (DavidAlfa, 2026): a calibration that is given up is stored as good | yes (emulator): `cali.dat` is written | fixed (after 0.21.0, [CALIBRATION.md](CALIBRATION.md#given-up-or-failed)) |
+| *forum* (DavidAlfa, 2026): setup files that were cut short are accepted | yes (code); a name longer than 512 bytes also writes past its buffer | fixed (after 0.21.0) |
+| *forum* (DavidAlfa, 2026): Zoom on a stopped record stretches the picture's points instead of reading the memory | yes (emulator, code) | fixed (after 0.21.0, [FIXES.md](FIXES.md#zoom-of-a-stopped-record)) |
+| *forum* (DavidAlfa, 2026): the FFT's centre frequency gets lost | yes (emulator): a slower time base limits it for good, or the FFT leaves the picture | fixed (after 0.21.0) |
+| *forum* (DavidAlfa, 2026): the FFT has no vertical position of its own | yes (emulator, code) | fixed (after 0.21.0) |
+| *forum* (DavidAlfa, 2026): the FFT has no 5 dB/div | **no** in 20250418: the steps are 1, 2, 5, 10, 20, 50 and 100 dB | — |
+| *forum* (DavidAlfa, 2026): Average does not start again when the picture changes | **no** in 20250418 (emulator): after a change of V/div, position or time base the next picture is the new one. A signal that changes by itself moves the average slowly, as it should | — |
 | found by dsomod (2026-12): Normal trigger, Stop while it waits for the next trigger, then Save → Wave, a CSV file or a record read over SCPI: screen and keys are dead for good | yes, for the record read (emulator; the two others use the same function, code) | fixed: the read ends without samples ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#calls-into-phoenix-pscpic)). Save → Wave then writes a file without samples, with no message |
 | *forum* (2021, DSO2D10): freezes at fast time bases with 8M or 12M points | not checkable in the emulator; an older emulator freeze at deep memory came from its own model ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#quick-fetch)) | the watchdog restarts a phoenix whose main thread stops ([RECOVERY.md](RECOVERY.md#the-watchdogs)) |
 | *forum* (2025, overclocked scopes): set 4K, FFT, cursors and zoom off before power-off, or the scope restarts after about 12 s | not checked | dsomod's overclock steps up with a failsafe ([README](../README.md)) |

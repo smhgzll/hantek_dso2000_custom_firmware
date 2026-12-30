@@ -577,12 +577,21 @@ void palign_start(void) HIDDEN;
 void pmeas_tick(void) HIDDEN;
 void pgpio_start(void) HIDDEN;
 void pdeep_start(void) HIDDEN;
+void pstop_start(void) HIDDEN;
+void psafe_start(void) HIDDEN;
+int pstop_on(void) HIDDEN;
+void pzoom_start(int stop) HIDDEN;
+void psave_start(void) HIDDEN;
+void pcrash_init(void) HIDDEN;
 void proll_start(void) HIDDEN;
 void pgen_start(void) HIDDEN;
 void pcol_start(void) HIDDEN;
 #include "pcover.h"
 #include "pcopy.h"
 void psmooth_tick(const void *plot) HIDDEN;
+void pmath_start(int cover) HIDDEN;
+void pmath_tick(void) HIDDEN;
+int pcover_jumps(void) HIDDEN;
 #include "phook_ui.h"
 void menuext_tick(void) __attribute__((visibility("hidden")));
 
@@ -623,10 +632,15 @@ int anolis_wave_plot_backgroud(void *plot)
     if (g_phoenix) palign_start();             /* the trace still at the trigger (palign.c), once */
     if (g_phoenix) pgpio_start();              /* the FPGA's and the USB pin, the short way (pgpio.c), once */
     if (g_phoenix) pdeep_start();              /* whole records for the spectrum (pdeep.c), once */
+    if (g_phoenix) pstop_start();              /* Stop holds the record (pstop.c), once */
+    if (g_phoenix) pzoom_start(pstop_on());    /* Zoom of a stopped record out of the memory (pzoom.c), once */
+    if (g_phoenix) psave_start();              /* pictures and CSV files without the wait (psave.c), once */
+    if (g_phoenix) psafe_start();              /* a calibration given up, a damaged setup file (psafe.c), once */
     if (g_phoenix) proll_start();              /* the receiver's stream without gaps (proll.c), once */
     if (g_phoenix) pgen_start();               /* its sound out of the generator (pgen.c), once */
     if (g_phoenix) pcol_start();               /* the traces' pixels in integers (pcol.c), once */
     if (g_phoenix) pcover_start();             /* no work for covered pictures (pcover.c), once */
+    if (g_phoenix) { pmath_start(pcover_jumps()); pmath_tick(); }      /* Math and the FFT in integers (pmath.c) */
     if (g_phoenix) pcopy_start();              /* only what changed is copied (pcopy.c), once */
     if (g_phoenix) ppace_start();              /* even frames (ppace.c), once */
     if (g_phoenix) pauto_start();              /* Auto with two signals (pauto.c), once */
@@ -814,6 +828,7 @@ __attribute__((constructor)) static void phook_init(void)
     g_exe_phoenix = 1;
     /* safe mode: the dsomod watchdog saw phoenix die right after starting it,
      * twice; only the keypad fixes (nograb.c, pkey.c) stay */
+    pcrash_init();                             /* pcrash.c: a record of a crash */
     int safe = syscall(SYS_access, SAFE_MODE_FILE, 0) == 0;
     report_start(safe);
     if (safe) return;

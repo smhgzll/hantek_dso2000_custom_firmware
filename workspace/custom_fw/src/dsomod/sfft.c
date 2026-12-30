@@ -212,16 +212,22 @@ void sfft_power(const int32_t *out, int nbins, uint64_t *pw)
 
 /* ---------------------------------------------------------------- levels */
 static int32_t g_log2_tbl[257];
+#ifndef SFFT_CORE       /* (pmath.c takes the FFT and the logarithm only: the rest needs a newer glibc than the scope's) */
 static uint32_t g_exp2_tbl[257];
+#endif
 static int g_lvl_init;
 
 static void lvl_init(void)
 {
     if (g_lvl_init) return;
     for (int i = 0; i <= 256; i++) {
+#ifdef SFFT_CORE
+        g_log2_tbl[i] = (int32_t)lrint(log10(1.0 + i / 256.0) / 0.30102999566398120 * 65536.0);
+#else
         g_log2_tbl[i] = (int32_t)lrint(log2(1.0 + i / 256.0) * 65536.0);
         double e = pow(2.0, i / 256.0) * 2147483648.0;          /* Q31, 2^31 .. 2^32 */
         g_exp2_tbl[i] = e >= 4294967295.0 ? 4294967295u : (uint32_t)llround(e);
+#endif
     }
     g_lvl_init = 1;
 }
@@ -237,6 +243,7 @@ int32_t sfft_log2_q16(uint64_t v)
     return (int32_t)((uint32_t)e << 16) + a + (int32_t)(((int64_t)(b - a) * frac) >> 16);
 }
 
+#ifndef SFFT_CORE
 uint64_t sfft_exp2_q16(int32_t l)
 {
     if (l < 0) return 0;
@@ -756,3 +763,4 @@ void sfft_detrend(int16_t *x, int n, int mode)
         acc += stp;
     }
 }
+#endif  /* SFFT_CORE */

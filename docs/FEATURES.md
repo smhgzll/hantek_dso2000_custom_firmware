@@ -156,7 +156,7 @@ These mods are by DavidAlfa (EEVblog forum). They are adapted here: the bmp2png 
 daemons were rewritten so that they don't start processes while idle.
 
 - **USB serial console:** a root shell on the rear USB port (CDC-ACM).
-- **bmp2png:** converts the screenshots on the USB stick to PNG.
+- **bmp2png:** converts BMP pictures on the USB stick to PNG (the scope's own screenshots are PNG from the start since 0.22.0).
 - **Date daemon:** keeps the date, because the scope has no clock battery.
 
 Two more are available but off by default:

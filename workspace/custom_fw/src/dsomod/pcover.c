@@ -98,6 +98,44 @@ HIDDEN int pcover_mute(void)
     return at && now_ms() - at < BACK_MS;
 }
 
+/* The measurements' texts. phoenix writes them anew for each picture into a
+ * picture of their own (plot + 0x898), 20 and more times a second, which no
+ * eye can read. Here they are left as they are until the time of Display >
+ * Readouts is over. Only while pictures keep coming (Auto, running): the last
+ * one in Normal, in Single and after Stop has its own values, always. What is
+ * shown (the list, the panel, statistics, the gate) counts at once.
+ *
+ * 0: write them, 1: no texts (as pcover_mute), 2: leave them */
+int theme_readout(void) HIDDEN;                         /* ptheme.c */
+#define M_RUNNING    0x98d164u          /* u8 */
+#define M_SWEEP      0x98cbd4u          /* int: 0 = Auto */
+#define M_LIST       0x54204u           /* void (int *item, int *channel, int i) */
+#define M_STATS_ON   0x51720u           /* int (void) */
+#define M_GATE_ON    0x55a00u           /* int (void) */
+static int g_texts;                     /* the three functions are the known ones */
+
+static int pcover_texts(const char *plot, int on, int all, int ch, int n, const void *data) __attribute__((used));
+static int pcover_texts(const char *plot, int on, int all, int ch, int n, const void *data)
+{
+    static uint32_t at, what;
+    if (pcover_mute()) { what = 0; return 1; }
+    int ms = theme_readout();
+    if (!on || !g_texts || !ms || !data || !*(const volatile uint8_t *)M_RUNNING || *(const volatile int *)M_SWEEP) { what = 0; return 0; }
+    uint32_t h = 0x811c9dc5u, v[7] = { (uint32_t)(uintptr_t)plot, (uint32_t)all, (uint32_t)ch, (uint32_t)n, (uint32_t)*(const int *)(plot + 0x24),
+                                       (uint32_t)((int (*)(void))M_STATS_ON)(), (uint32_t)((int (*)(void))M_GATE_ON)() };
+    for (unsigned i = 0; i < 7; i++) h = (h ^ v[i]) * 0x01000193u;
+    for (int i = 0; i < n && i < 16; i++) {
+        int item = 0, c = 0;
+        ((void (*)(int *, int *, int))M_LIST)(&item, &c, i);
+        h = (h ^ (uint32_t)(item * 8 + c)) * 0x01000193u;
+    }
+    h |= 1;
+    uint32_t now = now_ms();
+    if (h == what && now - at < (uint32_t)ms && *(const int *)(plot + 0x880) == 1) return 2;
+    what = h; at = now;
+    return 0;
+}
+
 /* The jumps land here. Arguments and return address stay as they came; the
  * two instructions the jump took are done here, then phoenix goes on at the
  * third one (its literals: r10 from 0x525f8, r6 from 0x53c28). */
@@ -105,6 +143,8 @@ void pcover_channel(void) HIDDEN;
 void pcover_two(void) HIDDEN;
 void pcover_draw(void) HIDDEN;
 void pcover_math(void) HIDDEN;          /* 0 = done; below 0 would be "no frame" */
+/* pmath.c works it out, or calls phoenix's function past the jump, which is this */
+int pcover_stock_math(int16_t *, uint32_t *, const int16_t *, const int16_t *, const char *) HIDDEN;
 __asm__(
     ".text\n.arm\n.align 2\n"
     ".hidden pcover_channel\n.global pcover_channel\n.type pcover_channel, %function\npcover_channel:\n"
@@ -116,13 +156,17 @@ __asm__(
     "    push {r4-r11, lr}\n    ldr r6, 3f\n    ldr r6, [r6]\n    ldr pc, 4f\n"
     "3:  .word 0x53c28\n4:  .word 0x53108\n"
     ".hidden pcover_draw\n.global pcover_draw\n.type pcover_draw, %function\npcover_draw:\n"
-    "    push {r0-r3, r12, lr}\n    bl pcover_mute\n    cmp r0, #0\n    pop {r0-r3, r12, lr}\n"
-    "    movne r1, #0\n"                /* its argument "on": no texts, the panels are taken away */
+    "    push {r0-r3, r12, lr}\n    ldr r12, [sp, #24]\n    ldr lr, [sp, #28]\n    push {r12, lr}\n"      /* its fifth and sixth argument */
+    "    bl pcover_texts\n    add sp, sp, #8\n    cmp r0, #1\n    pop {r0-r3, r12, lr}\n"
+    "    bxhi lr\n"
+    "    moveq r1, #0\n"                /* its argument "on": no texts, the panels are taken away */
     "    push {r4-r11, lr}\n    cmp r1, #0\n    ldr pc, 5f\n"
     "5:  .word 0x66a28\n"
     ".hidden pcover_math\n.global pcover_math\n.type pcover_math, %function\npcover_math:\n"
-    "    push {r0-r3, r12, lr}\n    bl pcover_idle\n    cmp r0, #0\n    pop {r0-r3, r12, lr}\n"
-    "    movne r0, #0\n    bxne lr\n"
+    "    push {r0-r3, r12, lr}\n    bl pcover_idle\n    cmp r0, #0\n    bne 8f\n"
+    "    pop {r0-r3, r12, lr}\n    b pmath_run\n"        /* the same arguments, and its return value is phoenix's */
+    "8:  pop {r0-r3, r12, lr}\n    mov r0, #0\n    bx lr\n"
+    ".hidden pcover_stock_math\n.global pcover_stock_math\n.type pcover_stock_math, %function\npcover_stock_math:\n"
     "    ldr r12, 6f\n    ldr r12, [r12]\n    ldrb r12, [r12, #8]\n    ldr pc, 7f\n"
     "6:  .word 0x5fbc0\n7:  .word 0x5ef64\n");
 
@@ -156,6 +200,10 @@ static const struct { uint32_t at, n, fnv; void (*to)(void); } FN[] = {
 /* from phook.c's background hook, once. The acquisition thread may be in one
  * of these functions meanwhile: past its first two instructions it goes on
  * as before (as pmeas.c) */
+static int g_jumps;
+HIDDEN int pcover_jumps(void);
+int pcover_jumps(void) { return g_jumps; }
+
 HIDDEN void pcover_start(void)
 {
     static int started;
@@ -172,5 +220,10 @@ HIDDEN void pcover_start(void)
             phook_report("cover", "partly", "no write access to the code pages: measurements go on under the spectrum screen");
             return;
         }
+    static const struct { uint32_t at, n, fnv; } T[] = { { M_STATS_ON, 20, 0xdaf0a108 }, { M_LIST, 32, 0x81fd1c81 }, { M_GATE_ON, 12, 0x8ae05a42 } };
+    int known = 1;
+    for (unsigned i = 0; i < sizeof T / sizeof T[0]; i++) known &= fnv1a(T[i].at, T[i].n) == T[i].fnv;
+    g_texts = known;
+    g_jumps = 1;
     phook_report("cover", "on", "no grid, traces, texts, Math or measurements under a screen that covers them");
 }

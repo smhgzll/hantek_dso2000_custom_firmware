@@ -192,6 +192,12 @@ restart, or a hang (below). Failures in a row lead to:
 
 `dsomod watchdog` shows its log. `WATCHDOG=0` in `dsomod.conf` turns it off.
 
+**A crash record** (since 0.22.0). When phoenix crashes, `nograb.so` (`pcrash.c`) writes `/etc/dsomod/crash.txt` before
+the program ends: the time, the signal, the place in the program, the registers and the calls that led there. The record of the crash before is kept as
+`crash.txt.old`. `dsomod crash` shows the last one, `dsomod crash old` the one before, `dsomod crash clear` deletes both. The watchdog's log and
+`dsomod report` name the place as well. If you report a crash, please add this text. It holds no settings and no measurements. Without a record phoenix ended in another
+way: it was stopped, ran out of memory, or the watchdog ended it because it hung. Tested in the emulator only.
+
 **Out of memory.** The scope has 64 MB and no swap. When memory runs out, the kernel's
 OOM killer ends a process, usually the largest: phoenix. `dsomod watch` sets its own
 `oom_score_adj` to −900, so the kernel ends it last and it can start phoenix again.

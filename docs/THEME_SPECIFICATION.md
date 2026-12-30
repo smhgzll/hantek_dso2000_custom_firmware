@@ -188,11 +188,31 @@ dsomod theme check FILE                   validate a file
 dsomod theme import FILE [ID]             copy a checked file to /etc/dsomod/themes
 dsomod theme export ID [DIR]              copy a theme to a directory (USB stick)
 dsomod theme remove ID                    remove one of your themes
+dsomod theme to-usb                       the look in use as dsomod-colors.theme on the USB stick
+dsomod theme from-usb                     back from there, as the theme custom (phoenix restarts)
+dsomod theme readout MS|frame, fps on|off how often values change; pictures a second (PERFORMANCE.md)
 dsomod theme stats | json                 timings; all themes as JSON (web page)
 ```
 
 `check` (also run by `set` and `import`) rejects unknown keys, malformed colours, numbers
 out of range, files over 4000 bytes, and files without any colour.
+
+## Colours on a USB stick
+
+1. Plug in a USB stick and press DISPLAY, then the page key until **Save Colors** is there (page 3), and press it. The scope says **Colors saved: dsomod-colors.theme**.
+2. On a computer, open `dsomod-colors.theme` with a text editor. Each line is a colour, `ch1 = FFFF00`: red, green and blue, two digits 00 to FF each. The keys are in the table above.
+3. Back at the scope: Display → page 3 → **Load Colors**. The scope says **Theme My Colors: the screen restarts**, and the new colours are there about 10 s later. The theme is called **Custom** in the
+   list; **Theme → Stock** goes back.
+
+With the theme Stock the file has the five colours that phoenix's own look has (`ch1`, `ch2`, `math`, `grid`, `bg`), and the keys that keep everything else as it is. With another
+theme it is that theme, with the colours of `colors.conf` where one is set. The theme Custom that was there before stays as `/etc/dsomod/themes/custom.theme.bak`.
+
+| Message | What to do |
+|---|---|
+| `Save Colors: no USB stick`, `Load Colors: no USB stick` | plug one in and wait until its symbol is at the bottom of the screen |
+| `Load Colors: no dsomod-colors.theme on the USB stick` | the file must have this name and lie in no folder |
+| `Load Colors: line 11: ch2 must be a colour RRGGBB` | correct that line; nothing was changed |
+| `Save Colors: cannot write to the USB stick` | the stick is full or write protected |
 
 ## Making a theme
 

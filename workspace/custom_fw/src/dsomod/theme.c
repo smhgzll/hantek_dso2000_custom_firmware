@@ -481,6 +481,80 @@ static int theme_export(const char *id, const char *dir)
     return 0;
 }
 
+/* Display > Save Colors / Load Colors: the look in use as one file on the USB
+ * stick, and back from there as the theme "custom". */
+#define USB_COLORS "dsomod-colors.theme"
+static const char *const COLOR_KEYS[] = { "ch1", "ch2", "math", "grid", "bg" };    /* COLOR_SLOTS' order */
+
+static int colors_to_usb(void)
+{
+    char src[96] = "", dst[160], tmp[176];
+    if (!usb_mounted()) { printf("Save Colors: no USB stick\n"); return 1; }
+    conf_t c, own = {0}; const char *id, *w, *g, *p;
+    current(&c, &id, &w, &g, &p);
+    conf_load(&own, COLORS_CONF);
+    int stock = !strcmp(id, THEME_STOCK) || find_theme(id, src, sizeof src, NULL);
+    snprintf(dst, sizeof dst, "%s/%s", USB_ROOT, USB_COLORS);
+    snprintf(tmp, sizeof tmp, "%s.tmp", dst);
+    FILE *a = stock ? NULL : fopen(src, "r"), *b = fopen(tmp, "w");
+    int bad = !b || (!stock && !a);
+    if (!bad) {
+        fprintf(b, "# dsomod: the display's colours. Change them on a computer, then on the scope\n"
+                   "# Display > page 3 > Load Colors. Colours are RRGGBB. Every key, and more of them:\n"
+                   "# docs/THEME_SPECIFICATION.md in the dsomod repository.\n");
+        /* phoenix's own look is no theme file: these keys leave all but the colours as they are */
+        if (stock) fprintf(b, "name = My Colors\nui = stock\nengine = stock\nlogo = stock\nwave = classic\ngrid_style = stock\n");
+        for (int i = 0; stock && i < N_COLOR_SLOTS; i++) {
+            uint32_t v;
+            colors_get(&own, i, &v);
+            fprintf(b, "%-5s= %06X\n", COLOR_KEYS[i], v);
+        }
+        char line[256];
+        while (a && fgets(line, sizeof line, a)) {
+            char cp[256];
+            snprintf(cp, sizeof cp, "%s", line);
+            char *t = trim(cp), *eq = strchr(t, '=');
+            int done = *t == '#';                               /* the theme's own comments stay at home */
+            if (eq && !done) {
+                *eq = 0;
+                uint32_t v;
+                for (int i = 0; i < N_COLOR_SLOTS && !done; i++)
+                    if (!strcasecmp(trim(t), COLOR_KEYS[i]) && colors_get(&own, i, &v)) {     /* colors.conf wins on the screen too */
+                        fprintf(b, "%-10s = %06X\n", COLOR_KEYS[i], v);
+                        done = 1;
+                    }
+            }
+            if (!done) fputs(line, b);
+        }
+        bad = ferror(b) || fflush(b) || fsync(fileno(b));
+    }
+    if (a) fclose(a);
+    if (b && fclose(b)) bad = 1;
+    if (bad || rename(tmp, dst)) { if (b) unlink(tmp); printf("Save Colors: cannot write to the USB stick\n"); return 1; }
+    sync();
+    printf("Colors saved: %s\n", USB_COLORS);
+    return 0;
+}
+
+static int colors_from_usb(int menu)
+{
+    char src[160], dst[96], old[112], err[1024], name[40];
+    if (!usb_mounted()) { printf("Load Colors: no USB stick\n"); return 1; }
+    snprintf(src, sizeof src, "%s/%s", USB_ROOT, USB_COLORS);
+    if (access(src, R_OK)) { printf("Load Colors: no %s on the USB stick\n", USB_COLORS); return 1; }
+    if (check_file(src, name, sizeof name, err, sizeof err)) {
+        if (menu) err[strcspn(err, "\n")] = 0;                  /* one message on the screen: the first fault */
+        printf("Load Colors: %s%s", err, menu ? "\n" : "");
+        return 1;
+    }
+    mkdir(THEME_DIR_LOCAL, 0755);
+    theme_path("custom", 1, dst, sizeof dst);
+    snprintf(old, sizeof old, "%s.bak", dst);
+    if (access(dst, F_OK) == 0) rename(dst, old);
+    if (copy_file(src, dst)) { rename(old, dst); printf("Load Colors: cannot write %s\n", dst); return 1; }
+    return theme_set("custom", 1, menu);
+}
+
 static void usage(void)
 {
     fprintf(stderr,
@@ -490,8 +564,11 @@ static void usage(void)
         "       dsomod theme grid stock|solid|dotted|fine|minimal|axes|crt|lanes|hidden|theme\n"
         "       dsomod theme perf performance|balanced|quality  effects' time budget, live\n"
         "       dsomod theme pace smooth|economy|stock  how often captures are drawn, live\n"
+        "       dsomod theme readout frame|150|300|500|1000   ms between two values of a measurement, live\n"
+        "       dsomod theme fps on|off                 pictures a second in the corner of the wave area\n"
         "       dsomod theme engine dsomod|stock|theme  who draws traces, text and cards, live\n"
         "       dsomod theme show ID | check FILE | import FILE [ID] | export ID [DIR] | remove ID\n"
+        "       dsomod theme to-usb | from-usb          the look in use as " USB_COLORS " on the stick, and back\n"
         "       dsomod theme stats | json\n"
         "Themes: " THEME_DIR_STOCK ", " THEME_DIR_LOCAL " (yours). docs/THEME_SPECIFICATION.md\n");
 }
@@ -518,11 +595,14 @@ int cmd_theme(int argc, char **argv)
         }
         return theme_set(argv[2], restart, menu);
     }
-    if ((!strcmp(sub, "wave") || !strcmp(sub, "grid") || !strcmp(sub, "perf") || !strcmp(sub, "engine") || !strcmp(sub, "pace")) &&
+    if ((!strcmp(sub, "wave") || !strcmp(sub, "grid") || !strcmp(sub, "perf") || !strcmp(sub, "engine") || !strcmp(sub, "pace") ||
+         !strcmp(sub, "readout") || !strcmp(sub, "fps")) &&
         argc >= 3) {
         const char *v = argv[2];
         int ok = !strcmp(sub, "perf") ? in_list(v, THEME_PERFS, PF_N) >= 0
                : !strcmp(sub, "pace") ? in_list(v, THEME_PACES, PC_N) >= 0
+               : !strcmp(sub, "readout") ? in_list(v, THEME_READOUTS, RO_N) >= 0
+               : !strcmp(sub, "fps") ? !strcmp(v, "on") || !strcmp(v, "off")
                : !strcmp(v, "theme") || (!strcmp(sub, "wave") ? in_list(v, THEME_WAVES, WV_N) >= 0
                                          : !strcmp(sub, "engine") ? in_list(v, THEME_ENGINES, EN_N) >= 0
                                                                   : in_list(v, THEME_GRID_STYLES, GS_N) >= 0);
@@ -532,7 +612,8 @@ int cmd_theme(int argc, char **argv)
         for (char *s = k; *s; s++) *s = (char)toupper((unsigned char)*s);
         if (save_key(k, v)) { printf("cannot write %s\n", THEME_CONF); return 1; }
         printf("%s %s%s\n", !strcmp(sub, "wave") ? "Wave look" : !strcmp(sub, "grid") ? "Grid style"
-                             : !strcmp(sub, "engine") ? "Renderer" : !strcmp(sub, "pace") ? "Refresh" : "Effects",
+                             : !strcmp(sub, "engine") ? "Renderer" : !strcmp(sub, "pace") ? "Refresh"
+                             : !strcmp(sub, "readout") ? "Readouts" : !strcmp(sub, "fps") ? "FPS" : "Effects",
                v, !strcmp(v, "theme") ? ": as the theme says" : "");
         return 0;
     }
@@ -553,6 +634,8 @@ int cmd_theme(int argc, char **argv)
         return 0;
     }
     if (!strcmp(sub, "import") && argc >= 3) return theme_import(argv[2], argc >= 4 ? argv[3] : NULL);
+    if (!strcmp(sub, "to-usb")) return colors_to_usb();
+    if (!strcmp(sub, "from-usb")) return colors_from_usb(argc >= 3 && !strcmp(argv[2], "--menu"));
     if (!strcmp(sub, "export") && argc >= 3) return theme_export(argv[2], argc >= 4 ? argv[3] : NULL);
     if (!strcmp(sub, "remove") && argc >= 3) {
         char path[96];
