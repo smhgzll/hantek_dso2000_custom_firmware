@@ -56,6 +56,7 @@ static const struct { const char *name, *when, *what; } HOOKS[] = {
     { "alias_note", "first frame", "FNV-1a of phoenix's 3 functions for a frame, the counter and the memory depth (pmeas.c)" },
     { "smooth",     "first frame", "the same 3 functions as alias_note; settings: /etc/dsomod/smooth.conf (psmooth.c)" },
     { "stat_digits", "first frame", "FNV-1a of phoenix's statistics getter and value text, and of its table of units (pmeas.c)" },
+    { "meas_slow",  "first frame", "FNV-1a of phoenix's call that measures a scan or a roll (pmeas.c)" },
     { "stop",       "first frame", "FNV-1a of phoenix's Stop, its state machine's calls and the stopped picture's function (pstop.c)" },
     { "math",       "first frame", "FNV-1a of the functions Math's settings come from; the jump is the one of cover; the average: /etc/dsomod/fft.conf (pmath.c)" },
     { "save",       "first frame", "FNV-1a of the Save to USB key's function, Save CSV and what they use (psave.c); PNG or BMP: /etc/dsomod/save.conf" },

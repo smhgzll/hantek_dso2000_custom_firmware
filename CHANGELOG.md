@@ -43,6 +43,8 @@ Several of these faults of Hantek's software were found by looking for what Davi
 * **Stop works at once in Normal from 100 ms/div on.** While the scope waited for a trigger there, Stop did nothing, and all other keys were dead until a trigger came.
 * **Right values in Normal from 100 ms/div on.** Coming from a faster time base, or after a change of V/div there, Hantek's software went on with the old time base and the old V/div:
   after 2 µs/div a sine of 5 Hz read 500 kHz at 200 ms/div. Seen on a real scope, in 0.18.0 too, and right there with the repair.
+* **Steady values in Scan.** From 100 ms/div on, while the trace is being written, Hantek's software measures only the samples of its last read, 32 to a few hundred of 4000. In the emulator a
+  sine of 2 Vpp read 0.94 to 1.52 V, without a period. Now all of the screen is measured: 2.00 V and the right period, sweep after sweep. Roll is right from its first samples on as well. Emulator only.
 * **A calibration that is given up or fails leaves the old one.** Hantek's software stored a Self Cal that was given up half way as a good one, and after a failed
   one it went on with half-finished values until the next start.
 * **A damaged setup file is refused as a whole.** One that was cut short was loaded as far as it went, over the settings in use.

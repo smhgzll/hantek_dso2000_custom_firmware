@@ -41,6 +41,12 @@
  * The alias note: in the first two of these cases the wave on the screen is
  * wrong as well, not only coarse, and a note on the screen says so, after
  * three seconds in a row. A count of noise does not pass that test.
+ *
+ * Scan and Roll (100 ms/div and slower): while the trace is being written
+ * phoenix measures nothing but the samples of its last read, 32 to a few
+ * hundred of 4000, so every value jumps. filled() says which samples the
+ * screen shows: all of them are measured, here_only() keeps the edges to the
+ * longer side of the place where a scan writes, because the wave breaks there.
  */
 #define _GNU_SOURCE
 #include <fcntl.h>
@@ -94,6 +100,67 @@ HIDDEN int pmeas_back_rest(int *edge, char *falling, uint16_t *count, unsigned m
 __asm__(".text\n.arm\n.align 2\n.hidden pmeas_back_rest\n.global pmeas_back_rest\n"
         ".type pmeas_back_rest, %function\npmeas_back_rest:\n"
         "    push {r4-r11, lr}\n    cmp r2, #0\n    ldr pc, 1f\n1:  .word 0x96d98\n");
+
+/* ---- Scan and Roll: what the screen shows */
+#define P_READMODE 0x98d158u           /* int: 0 = captures with a trigger, 1 roll, 2 scan */
+#define P_RING     0x98dd60u           /* phoenix's buffer of both (pkeep.c) */
+#define P_RING_ALL (P_RING + 0x7d08u)  /* int: its length, 4000 */
+#define P_RING_FULL (P_RING + 0x7d18u) /* int: written to its end at least once */
+#define SLOW_SITE  0x5d638u            /* its call for Scan and Roll in 0x5d03c */
+#define SLOW_PAGE  0x8000u             /* ppace.c's */
+int pla_call_hook(uint32_t site, uint32_t page, void *to) HIDDEN;      /* pla.c */
+
+static const char *g_frame;            /* the one being measured */
+static struct { const int16_t *s; } g_wrote[2];            /* per channel: the first sample of the sweep before, behind the newest one, or NULL */
+
+/* the samples from, to of the drawn part (lo to hi) that were taken; at: the first one of the sweep before, or 0 */
+static void filled(const char *frame, int lo, int hi, int *from, int *to, int *at)
+{
+    int mode = *(volatile int *)P_READMODE, w = *(const uint16_t *)(frame + 0x1b4), full = *(volatile int *)P_RING_FULL;
+    *from = lo; *to = hi; *at = 0;
+    if (mode == 1 && !full) {                                  /* a roll fills from the right */
+        int first = *(volatile int *)P_RING_ALL - w;
+        if (first > lo) *from = first < hi ? first : hi;
+    } else if (mode == 2 && w + 1 < hi) {
+        if (!full) *to = w + 1 > lo ? w + 1 : lo;
+        else if (w + 1 > lo) *at = w + 1;
+    }
+}
+
+/* the longer side of the break, when there is one in s[0..n) */
+static int here_only(const int16_t **s, int n)
+{
+    for (int i = 0; i < 2; i++) {
+        const int16_t *b = g_wrote[i].s;
+        if (!b || b <= *s || b >= *s + n) continue;
+        int left = (int)(b - *s);
+        if (left >= n - left) return left;
+        *s = b;
+        return n - left;
+    }
+    return n;
+}
+
+/* the arguments of phoenix's call: r0 to r3 */
+static void slow_args(uint32_t *r) __attribute__((used, noinline));
+static void slow_args(uint32_t *r)
+{
+    double lo, len;
+    if (r[0] > 1 || !g_frame) return;
+    const char *buf = *(const char *const *)(g_frame + 0x1ac), *t = buf ? *(const char *const *)(buf + 0x24 + 4 * r[0]) : (void *)0;
+    if (!t || !*(const int16_t *const *)(t + 4)) return;
+    memcpy(&lo, t + 0x20, 8);
+    memcpy(&len, t + 0x28, 8);
+    if (!(lo >= 0 && len >= 16 && lo + len <= 4000)) return;
+    int from, to, at;
+    filled(g_frame, (int)lo, (int)lo + (int)len, &from, &to, &at);
+    r[1] = (uint32_t)(uintptr_t)(*(const int16_t *const *)(t + 4) + from);
+    r[2] = (uint32_t)(to - from);
+    r[3] = (uint32_t)from;
+}
+HIDDEN void pmeas_slow(void);
+__asm__(".text\n.arm\n.align 2\n.hidden pmeas_slow\n.global pmeas_slow\n.type pmeas_slow, %function\npmeas_slow:\n"
+        "    push {r0-r3, ip, lr}\n    mov r0, sp\n    bl slow_args\n    pop {r0-r3, ip, lr}\n    ldr pc, 1f\n1:  .word 0x51830\n");
 
 /* The levels. phoenix takes the fifth highest and fifth lowest point for top and
  * base, so five points of ringing make them the same as max and min, and
@@ -158,6 +225,9 @@ static void note_wave(const int16_t *s, unsigned n, int level);
 static int find(int *edge, char *falling, uint16_t *count, unsigned max, short top, short base, double part, const int16_t *s, unsigned n)
 {
     rest_levels(&top, &base, s, n);
+    const int16_t *all = s;
+    n = (unsigned)here_only(&s, (int)n);
+    int off = (int)(s - all);
     int rc = pmeas_find_rest(edge, falling, count, max, top, base, part, s, n), k = part > 0.8 ? 1 : part < 0.2 ? 2 : 0;
     if (k == 0) g_mx_ok = g_made = g_few = g_times.ok = 0;
     g_f[k].edge = rc ? (void *)0 : edge;
@@ -189,6 +259,10 @@ static int find(int *edge, char *falling, uint16_t *count, unsigned max, short t
             for (int i = 0; i < 3; i++) edge[i] = was[i];
             g_f[0].e0 = was[0]; g_f[0].e1 = was[1];
         }
+    }
+    if (off) {                         /* phoenix counts from the first sample that it gave */
+        for (unsigned i = 0; i < *count && i < max; i++) edge[i] += off;
+        g_f[k].e0 = edge[0]; g_f[k].e1 = edge[1];
     }
     return 0;
 }
@@ -522,8 +596,13 @@ static int shoot(double *out, const int16_t *high, const int16_t *low, int after
     if (!high || !low) return -2;
     int amp = g_lv.v.top - g_lv.v.base, falls = g_falls;
     if (amp < 2 * MX_HYST || !g_lv.s) return -3;
-    if (g_f[0].s == g_lv.s && g_f[0].edge && (g_made || counted(g_f[0].edge) != 0)) return -3;
-    if (!g_lv.shot) { mx_shoot(g_lv.s, g_lv.n, &g_lv.v, g_lv.shoot); g_lv.shot = 1; }
+    if (g_f[0].s >= g_lv.s && g_f[0].s < g_lv.s + g_lv.n && g_f[0].edge && (g_made || counted(g_f[0].edge) != 0)) return -3;
+    if (!g_lv.shot) {
+        const int16_t *s = g_lv.s;
+        int n = here_only(&s, g_lv.n);
+        mx_shoot(s, n, &g_lv.v, g_lv.shoot);
+        g_lv.shot = 1;
+    }
     if ((const char *)low - (const char *)high == 12)       /* the wave has one edge only: which? */
         falls = g_lv.shoot[MX_FALL_OVER] >= 0;
     double v = g_lv.shoot[falls ? (after ? MX_FALL_OVER : MX_FALL_PRE) : (after ? MX_RISE_OVER : MX_RISE_PRE)];
@@ -664,7 +743,6 @@ static int g_boxes_ok;                 /* this phoenix's list of boxes is where 
 #define P_VDIV     2                   /*   u16 */
 #define P_OFFSET   20                  /*   int, level codes */
 #define P_INVERT   29                  /*   u8: the screen's codes are the FPGA's, negated */
-#define P_READMODE 0x98d158u           /* int: 0 = captures with a trigger */
 #define P_TRIGTYPE 0x98cbd0u           /* int: 0 = Edge */
 #define P_TASK     0x98dd58u           /* int: Auto Set, calibration, tests */
 #define P_AUTORANGE 0x9a62f9u          /* u8 */
@@ -688,13 +766,22 @@ static const int16_t *samples(const char *frame, int ch, int *n)
 {
     const char *buf = *(const char *const *)(frame + 0x1ac), *t = buf ? *(const char *const *)(buf + 0x24 + 4 * ch) : NULL;
     double from, len;
+    g_wrote[ch].s = NULL;
     if (!t) return NULL;
     const int16_t *s = *(const int16_t *const *)(t + 4);
     memcpy(&from, t + 0x20, 8);
     memcpy(&len, t + 0x28, 8);
+    g_wrote[ch].s = NULL;
     if (!s || !(from >= 0 && from < 65536 && len >= 16 && len <= 65536)) return NULL;
-    *n = (int)len;
-    return s + (int)from;
+    int a = (int)from, b = a + (int)len, at;
+    if (*(volatile int *)P_READMODE && b <= 4000) {
+        filled(frame, a, b, &a, &b, &at);
+        if (at) g_wrote[ch].s = s + at;
+        if (b - a < 16) return NULL;
+    }
+    s += a;
+    *n = here_only(&s, b - a);
+    return s;
 }
 
 static void range(const int16_t *s, int n, int *low, int *high)
@@ -1002,6 +1089,7 @@ static void count(char *p)
 static char *frame(char *p)
 {
     palign_frame(p - 0x328);
+    g_frame = p - 0x328;
     count(p);
     psmooth_frame(p - 0x328, g_rate, g_points, g_sum);
     return pmeas_frame_rest(p);
@@ -1319,6 +1407,9 @@ HIDDEN void pmeas_start(void)
             phook_report("meas_exact", "stock", "no write access to the code pages");
             return;
         }
+    if (fnv1a(SLOW_SITE - 136, 144) != 0x20fd6b86u || pla_call_hook(SLOW_SITE, SLOW_PAGE, (void *)pmeas_slow))
+        phook_report("meas_slow", "stock", "the call at 0x5d638 differs: Scan and Roll are measured by their last few samples");
+    else phook_report("meas_slow", "on", "Scan and Roll: all samples on the screen are measured");
     g_two_on = 1;
     g_boxes_ok = 1;                            /* (the same file: its variables have their places) */
     phook_report("meas_exact", "on", "times between the samples; top and base where the wave rests");

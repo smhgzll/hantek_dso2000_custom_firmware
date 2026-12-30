@@ -620,6 +620,27 @@ reach the same pause as a changed setting, so `rec_pause()` in `pscpi.c` tells `
 * `hold()` in `pwave.c` keeps the traces from fading while stopped, in dsomod's looks and in libanolis's own drawing. It compares the stopped trace, its place and scale from picture to picture: when they
   change, the earlier traces are cleared, because they would not belong to it.
 
+## Scan and Roll: all of the screen is measured (pmeas.c)
+
+`acq_build_display_frame` (`0x5d03c`) has a second call of `meas_compute_channel` (`0x51830`) for these two, at `0x5d638`. While a sweep is under way it gives it only what the last read brought:
+the frame's `+0x1b6` samples that end at `+0x1b4`. `pmeas_slow()` stands in for this call and gives it all samples that the screen shows. `filled()` finds them:
+
+* **Scan:** the whole screen, the new part and what is left of the sweep before; in the first sweep the new part alone. The buffer (`0x98dd60`) says at `+0x7d18` whether there was a sweep before.
+* **Roll:** the whole screen; while it fills, the part at the right that has samples. phoenix looked for them at the left.
+
+Between the newest sample and the sweep before, the wave breaks. Levels, mean and RMS do not mind. FREQ, PERIOD, widths and edges take the longer side of the break (`here_only()`), at least half the screen.
+When that has less than a period, there is no value.
+
+Emulator, sine of 2 Vpp:
+
+| Scan at 200 ms/div, Auto, 5 Hz | 0.21.0 | now |
+|---|---|---|
+| Vpp | 0.94 to 1.52 V | 2.00 V |
+| period | none | 0.2 s |
+| RMS | 0.574 to 0.811 V | 0.704 to 0.712 V |
+
+Also right: 40 Hz, 0.6 Hz (Vpp; the period only when it fits), the first sweep after a change, a stopped scan, and Roll. On a real DSO2D15 the jumping values were seen, the repair not yet. Boot report line `meas_slow`.
+
 ## Roll and Scan keep their samples (pkeep.c)
 
 From 100 ms/div on, and in Roll, a picture grows over seconds. For every change phoenix pauses the capture and notes "something changed" (`0x995ab4`). When it goes on, the state machine (`0x5b574`)
@@ -834,6 +855,7 @@ hooks (/tmp/dsomod-report.hooks):
 | `meas` | first frame | `MCHECK[]`: the measurement frame queue's code | `stock`: `#MEAS` answers "measurements off" |
 | `arb` | first frame | `ACHECK[]`: `DAC16:BIN`'s handler and buffer | `stock`: lines with `DAC16:BIN` are refused |
 | `record` | first frame | `RCHECK[]`: `DATA:ALL?`'s place in a record, phoenix's own cleanup and the functions it calls | `stock`: a record read that was cut off leaves the scope in STOP until the next read ends, and a setting changed during a read can leave a wrong sample rate |
+| `meas_slow` | first frame | the FNV-1a hash of the 144 bytes around the call at `0x5d638`, and all of `meas_exact` ([above](#scan-and-roll-all-of-the-screen-is-measured-pmeasc)) | `stock`: a scan is measured by its last few samples |
 | `meas_exact` | first frame | the FNV-1a hashes of `meas_compute_channel`, phoenix's two crossing finders, its levels and its 10 small measurement functions ([above](#time-measurements-and-the-counter-pmeasc)) | `stock`: phoenix's own results, in steps of one sample |
 | `alias_note` | first frame | the FNV-1a hashes of phoenix's functions for a frame, the counter, its gate, an FPGA register and the memory depth | `stock`: the counter is not read, so a too slow sample rate gives a wrong frequency without a note |
 | `smooth` | first frame | the same functions as `alias_note` | `off`: Smooth, Level and Spikes change nothing |
