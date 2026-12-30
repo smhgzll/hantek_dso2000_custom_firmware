@@ -107,6 +107,12 @@ def run(c):
     # 1. the rules
     sh(c, 'dsomod saver set after 60')
     scpi(c, ':CHANnel2:DISPlay OFF', ':CHANnel1:DISPlay ON', ':CHANnel1:PROBe 1', ':CHANnel1:SCALe 1', ':TRIGger:SWEep AUTO', ':RUN')
+    # it judges by the measurements, which Default Setup switches off, and at a fast time base only the trigger's place is seen
+    meas = 'ON' in sh(c, 'dsomod scpi ":MEASure:ENABle?"')
+    scpi(c, ':MEASure:ENABle ON', ':TIMebase:POSition 0')
+    # and a signal that is not flat at 500 ns/div: the generator, which is on CH1 here. Off, CH1 has the emulator's own 1 kHz
+    dds = re.findall(r'^=(.*?)\r?$', sh(c, 'for q in SWITch FREQ AMP; do echo "=$(dsomod scpi ":DDS:$q?")"; done'), re.M)
+    scpi(c, ':DDS:FREQ 10000000', ':DDS:AMP 3', ':DDS:SWITch ON')
     time.sleep(2)
     w = why(c)
     check('No Signal: not with a signal', w == 'CH1 has a signal', w)
@@ -123,6 +129,10 @@ def run(c):
     time.sleep(2)
     w = why(c)
     check('No Signal: comes with less than half a division', w == 'it comes', w)
+    if not meas:
+        scpi(c, ':MEASure:ENABle OFF')
+    if len(dds) == 3:
+        scpi(c, ':DDS:FREQ ' + dds[1], ':DDS:AMP ' + dds[2], ':DDS:SWITch ' + dds[0])
     sh(c, 'dsomod saver set when channels')
     w = why(c)
     check('Channels Off: not while one is on', w == 'a channel is on', w)

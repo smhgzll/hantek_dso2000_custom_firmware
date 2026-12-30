@@ -27,7 +27,8 @@ import native_menu as N         # noqa: E402
 # a list opened with F1 (types): V0 one step back, round to its last entry
 LIST = 'f1 wait1000 %smulti.push wait2000'
 WALK = ['acquire', 'display', 'measure', 'save', 'wavegen', 'utility', 'ch1', 'ch2']
-TYPES = [('trigger', 'trig_', 'trig_decode_'), ('math', 'math_', None), ('decode', 'trig_decode_', None)]
+TYPES = [('trigger', 'trig_', 'trig_decode_'), ('math', 'math_', None), ('decode', 'trig_decode_', None),
+         ('save', 'sr_save_', None)]        # (its F1 first opens Save, then the list)
 OWN = ('apps', 'system', 'spectrum', 'saver')     # dsomod's own menus: apps_menu.py, saver.py
 
 
@@ -78,7 +79,7 @@ def run(c):
     for k, pre, but in TYPES:               # one menu file for each entry of the list
         press(k + ' wait2000')
         left = {m for m in want if m.startswith(pre) and not (but and m.startswith(but))}
-        for i in range(3 * len(left)):
+        for i in range(max(3 * len(left), 7)):
             if not left - set(got):
                 break
             press(LIST % ('multi+ wait700 ' * (1 + i % 3 // 2)))     # 1, 1, 2 steps: no short round
