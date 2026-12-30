@@ -189,6 +189,9 @@ SHIM_SRCS += pcol.c
 # only the changed parts of the wave area are copied
 SHIM_SRCS += pcopy.c
 $(OUT)/nograb.so: pcopy.h
+# the traces in a layer of the display engine
+SHIM_SRCS += phwl.c
+$(OUT)/nograb.so $(OUT)/dsomod: phwl.h
 # the mouse pointer over phoenix
 SHIM_SRCS += pptr.c
 $(OUT)/nograb.so: ptr.h phook_ui.h

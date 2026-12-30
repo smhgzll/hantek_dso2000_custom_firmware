@@ -37,6 +37,7 @@
 #include "theme.h"
 #include "pcover.h"
 #include "pcopy.h"
+#include "phwl.h"
 
 #define HIDDEN __attribute__((visibility("hidden")))
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
@@ -381,10 +382,10 @@ typedef struct {
  * above: a tall column has long runs without one */
 static int16_t g_acc[MAXH + 2];
 
-/* rows p0..p1-1 of pixel column x under the brushed line in g_br[set] */
-static void cover_col(int set, int x, int p0, int p1, int ja, int jb, const out_t *o)
+/* rows p0..p1-1 of pixel column x under the brushed line in g_br[set]: the
+ * changes in g_acc, from row *r0 to *r1 (0: none) */
+static inline __attribute__((always_inline)) int cover_acc(int set, int x, int p0, int p1, int ja, int jb, int *r0, int *r1)
 {
-    const int sh = g_sub == 4 ? 2 : g_sub == 2 ? 1 : 0, w = o->w;
     const int32_t top = p0 * 256, bot = p1 * 256;
     int rmin = MAXH, rmax = -1, j = x * g_sub, je = j + g_sub - 1;
     if (j < ja) j = ja;
@@ -402,7 +403,15 @@ static void cover_col(int set, int x, int p0, int p1, int ja, int jb, const out_
         g_acc[ra] += (int16_t)first; g_acc[ra + 1] += (int16_t)(256 - first);
         g_acc[rb] += (int16_t)(last - 256); g_acc[rb + 1] -= (int16_t)last;
     }
-    if (rmin > rmax) return;
+    *r0 = rmin; *r1 = rmax;
+    return rmin <= rmax;
+}
+
+static void cover_col(int set, int x, int p0, int p1, int ja, int jb, const out_t *o)
+{
+    const int sh = g_sub == 4 ? 2 : g_sub == 2 ? 1 : 0, w = o->w;
+    int rmin, rmax;
+    if (!cover_acc(set, x, p0, p1, ja, jb, &rmin, &rmax)) return;
     int16_t *q = g_acc + rmin, *const qe = g_acc + rmax + 1;
     int sum = 0;
     if (o->ph) {
@@ -641,6 +650,172 @@ static void paint(const paint_t *c, const out_t *o)
     }
 }
 
+/* ------------------------------------------------------------ painting into the layer */
+/* The same shapes as paint(), for a picture of the display engine's layer
+ * (phwl.c): a pixel is one byte, how much of the channel's colour it has
+ * (hwl_lut_t), and nothing of what lies under it is needed. The picture's
+ * memory is not cached, so the block's rows are made in a piece that is, and
+ * go out four words at a time. prev: the tiles where another channel has been
+ * in this frame; only there the picture is read. */
+typedef struct { hwl_pic_t *pic; const uint64_t *prev; const uint8_t *to, *from; } lay_t;
+static uint32_t g_tile[MAXH][BLK / 4];         /* (the lines use TILE rows of it) */
+
+static inline void tile_run(uint8_t *p, int n, int dw, uint8_t v) { for (; n > 0; n--, p += dw) *p = v; }
+
+/* as glow_col, rows t..e-1, col: row t in the piece */
+static void tile_glow(uint8_t *col, const ring_t *g, int G, const uint8_t *al, int t, int e)
+{
+    int y = (g->l[0] < e ? g->l[0] : e) - 1;
+    for (int d = 1; d <= G && y >= t; d++) {
+        int l = g->l[d] > t ? g->l[d] : t;
+        if (y < l) continue;
+        tile_run(col + (l - t) * BLK, y - l + 1, BLK, al[d]);
+        y = l - 1;
+    }
+    y = g->h[0] + 1 > t ? g->h[0] + 1 : t;
+    for (int d = 1; d <= G && y < e; d++) {
+        int h = g->h[d] < e ? g->h[d] : e - 1;
+        if (y > h) continue;
+        tile_run(col + (y - t) * BLK, h - y + 1, BLK, al[d]);
+        y = h + 1;
+    }
+}
+
+static void tile_cover(int set, int x, int t, int e, int ja, int jb)
+{
+    const int sh = g_sub == 4 ? 2 : g_sub == 2 ? 1 : 0;
+    int r0, r1, sum = 0;
+    if (!cover_acc(set, x, t, e, ja, jb, &r0, &r1)) return;
+    int16_t *q = g_acc + r0, *const qe = g_acc + r1 + 1;
+    uint8_t *p = (uint8_t *)g_tile[r0 - t] + x % BLK;
+    unsigned a = 0;
+    for (; q < qe; q++, p += BLK) {
+        int d = *q;
+        if (d) { *q = 0; sum += d; a = (unsigned)(sum >> sh); }
+        if (!set) *p = a >= 256 ? 128 : (uint8_t)(*p + ((128 - *p) * a >> 8));
+        else if (a >= 256) *p = 255;
+        else if (a) {
+            /* a pixel is either less transparent or on its way to the core's
+             * colour: what is nearer to both at once */
+            unsigned bare = (128u - (*p > 128 ? 128 : *p)) * (256 - a) >> 8;    /* what still shows through, of 128 */
+            *p = (uint8_t)(bare * 5 < a ? 128 + (a * 127 >> 8) : 128 - bare);
+        }
+    }
+    *qe = 0;
+}
+
+/* What is there already, of another channel (o), and the new pixel (n, v: how
+ * much of its colour it has). On a solid pixel no half transparent one can
+ * lie, or the background would show between two crossing lines: it is the one
+ * or the other. Of two faint ones the stronger. */
+static inline uint8_t over(uint8_t o, uint8_t n, uint8_t v, const uint8_t *from, const uint8_t *to)
+{
+    if (!v) return o;
+    if (!o || v >= 128) return n;
+    if (from[o] >= 112) return v >= 64 ? to[128] : o;
+    return from[o] > v ? o : n;
+}
+
+/* rows t..e-1, the first one is row at of the piece */
+static void tile_out(const lay_t *o, int x, int t, int e, int at)
+{
+    const int pitch = o->pic->pitch;
+    const uint8_t *const to = o->to;
+    uint32_t *d = (uint32_t *)(void *)(o->pic->px + t * pitch + x);
+    const uint64_t bit = 1ull << (x / BLK);
+    for (int y = t; y < e; y++, d += pitch / 4) {
+        const uint32_t *w = g_tile[y - t + at];
+        if (!(w[0] | w[1] | w[2] | w[3])) continue;
+        const uint8_t *s = (const uint8_t *)w;
+        uint32_t v[4];
+        uint8_t *b = (uint8_t *)v;
+        if (o->prev[y >> 3] & bit) {
+            uint32_t was[4] = { d[0], d[1], d[2], d[3] };
+            for (int i = 0; i < BLK; i++) b[i] = over(((const uint8_t *)was)[i], to[s[i]], s[i], o->from, to);
+        } else for (int i = 0; i < BLK; i++) b[i] = to[s[i]];
+#ifdef __arm__
+        __asm__ volatile("ldmia %1, {r2-r5}\n stmia %0, {r2-r5}\n" : : "r"(d), "r"(v) : "r2", "r3", "r4", "r5", "memory");
+#else
+        for (int i = 0; i < 4; i++) d[i] = v[i];
+#endif
+    }
+}
+
+static void lay_fill(const lay_t *o, int x, int t, int e, uint8_t v)
+{
+    const uint32_t q = v * 0x01010101u;
+    uint32_t *d = (uint32_t *)(void *)(o->pic->px + t * o->pic->pitch + x);
+    for (int n = e - t, step = o->pic->pitch; n > 0; n--, d += step / 4) {
+#ifdef __arm__
+        __asm__ volatile("mov r2, %1\n mov r3, r2\n mov r4, r2\n mov r5, r2\n stmia %0, {r2-r5}\n" : : "r"(d), "r"(q) : "r2", "r3", "r4", "r5", "memory");
+#else
+        for (int i = 0; i < 4; i++) d[i] = q;
+#endif
+    }
+}
+
+static void paint_layer(const paint_t *c, const lay_t *o, int w)
+{
+    const int xa = c->ja / g_sub, xb = c->jb / g_sub, end = c->ymax + 1;
+    const int cxa = c->ka / g_sub, cxb = c->kb / g_sub;
+    int G = c->G > GMAX ? GMAX : c->G;
+    uint8_t al[GMAX + 1];
+    for (int d = 1; d <= G; d++) {
+        unsigned q = (unsigned)(G + 1 - d) * 256 / (unsigned)(G + 1), a = c->A * (q * q >> 8) >> 8;
+        al[d] = (uint8_t)(a > 256 ? 128 : (a + 1) / 2);
+    }
+    while (G && !al[G]) G--;
+    col_rows(xa, xb, c->ja, c->jb);
+    for (int x = xa - CPAD; x < xa; x++) { if (x >= -CPAD) { g_c0[x] = 32767; g_c1[x] = -32767; } }
+    for (int x = xb + 1; x <= xb + CPAD; x++) { if (x < MAXW + CPAD) { g_c0[x] = 32767; g_c1[x] = -32767; } }
+    const int x0 = xa - G < 0 ? 0 : xa - G, x1 = xb + G >= w ? w - 1 : xb + G;
+    ring_t ring[BLK];
+    for (int x = x0, e; x <= x1; x = e + 1) {
+        const int bx = x / BLK * BLK;
+        e = bx + BLK - 1 > x1 ? x1 : bx + BLK - 1;
+        int r0 = MAXH, r1 = 0, s0 = e - x == BLK - 1 && x >= xa && e <= xb ? 0 : MAXH, s1 = MAXH, k0, k1;
+        for (int i = x; i <= e; i++) {
+            int l = g_c0[i], h = g_c1[i];
+            if (G) { ring_t *g = &ring[i - x]; rings(i, G, c->ymin, c->ymax, g); l = g->l[G]; h = g->h[G]; }
+            if (l <= h) { if (l < r0) r0 = l; if (h >= r1) r1 = h + 1; }
+            if (s0 < s1) { if (g_f0[i] > s0) s0 = g_f0[i]; if (g_f1[i] < s1) s1 = g_f1[i]; }
+        }
+        if (r0 < c->ymin) r0 = c->ymin;
+        if (r1 > end) r1 = end;
+        if (r0 >= r1) continue;
+        for (int t = r0 >> 3; t <= (r1 - 1) >> 3; t++) o->pic->mask[t] |= 1ull << (bx / BLK);
+        if (s0 < r0) s0 = r0;
+        if (s1 > r1) s1 = r1;
+        if (s1 - s0 < SOLID) s0 = s1 = r1;
+        /* whole rows of the line: the core's whole rows, or, without one, all */
+        k0 = k1 = s1;
+        if (!c->core) k0 = s0;
+        else if (s0 < s1 && x >= cxa && e <= cxb) {
+            int a = s0, b = s1;
+            for (int i = x; i <= e && a < b; i++) {
+                int f0, f1;
+                col_full(1, i, c->ka, c->kb, &f0, &f1);
+                if (f0 > a) a = f0;
+                if (f1 < b) b = f1;
+            }
+            if (b - a >= SOLID) { k0 = a; k1 = b; }
+        }
+        for (int t = r0, u; t < r1; t = u) {
+            if (t == k0 && k0 < k1) { lay_fill(o, bx, k0, k1, o->to[c->core ? 255 : 128]); u = k1; continue; }
+            u = t < k0 ? k0 : r1;
+            if (u - t > TILE) u = t + TILE;
+            for (int i = x; i <= e; i++) {
+                if (G) tile_glow((uint8_t *)g_tile + i % BLK, &ring[i - x], G, al, t, u);
+                if (g_c0[i] >= u || g_c1[i] < t) continue;
+                tile_cover(0, i, t, u, c->ja, c->jb);
+                if (c->core && i >= cxa && i <= cxb) tile_cover(1, i, t, u, c->ka, c->kb);
+            }
+            tile_out(o, bx, t, u, 0);
+            memset(g_tile, 0, (size_t)(u - t) * BLK);       /* (it is always left empty) */
+        }
+    }
+}
+
 /* sample points: each sample its own anti-aliased disc of radius r
  * (pixels * 256), centred where libanolis puts the sample; used for
  * Display > Type = Dots, and on vectors when samples are far apart */
@@ -693,6 +868,52 @@ static void dots(const void *seg, const map_t *m, int r, const out_t *o)
                 }
             }
         }
+    }
+}
+
+/* The same discs in the layer's picture, a block of 16 columns after the
+ * other: the samples come in the order of their columns. again: on the
+ * channel's own line, which is there already. */
+static int64_t floor_div(int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+
+static void dots_layer(const void *seg, const map_t *m, int r, int w, const lay_t *o, int again)
+{
+    static uint64_t all[HWL_TILES];
+    lay_t l = *o;
+    if (again) { memset(all, 0xff, sizeof all); l.prev = all; }
+    disc_table(r);
+    const int16_t *d = rd_ptr(seg, SG_DATA);
+    const int8_t *f = psmooth_rest(d, m->i0, m->i1);
+    const int R = (r + 128) / 256 + 1, top = m->ymin;
+    for (int bx = 0; bx < w; bx += BLK) {
+        int64_t a = ((int64_t)(bx - R - 1) * g_sub << 16) - m->base, b = ((int64_t)(bx + BLK + R + 1) * g_sub << 16) - m->base;
+        int64_t ia = floor_div(a, m->step), ib = floor_div(b, m->step) + 1;
+        if (ia < m->i0) ia = m->i0;
+        if (ib > m->i1) ib = m->i1;
+        int lo = MAXH, hi = -1, xe = bx + BLK > w ? w : bx + BLK;
+        for (int i = (int)ia; i <= (int)ib; i++) {
+            int32_t cx = (int32_t)((m->base + (int64_t)i * m->step) * 256 / g_sub >> 16);
+            int32_t cy = m->ybase - d[i] * m->ystep - (f ? f[i] * m->ystep >> 6 : 0);
+            int px = cx >> 8, py = cy >> 8;
+            int x0 = px - R < bx ? bx : px - R, x1 = px + R >= xe ? xe - 1 : px + R;
+            int y0 = py - R < m->ymin ? m->ymin : py - R, y1 = py + R > m->ymax ? m->ymax : py + R;
+            if (x0 > x1 || y0 > y1) continue;
+            if (y0 < lo) lo = y0;
+            if (y1 > hi) hi = y1;
+            for (int y = y0; y <= y1; y++) {
+                int dy = y * 256 + 128 - cy;
+                uint8_t *p = (uint8_t *)g_tile[y - top] - bx;
+                for (int x = x0; x <= x1; x++) {
+                    int dx = x * 256 + 128 - cx;
+                    unsigned dd = (unsigned)(dx * dx + dy * dy) >> 10;
+                    if (dd < 1024) p[x] = (uint8_t)(p[x] + ((128 - p[x]) * g_disc[dd] >> 8));
+                }
+            }
+        }
+        if (lo > hi) continue;
+        tile_out(&l, bx, lo, hi + 1, lo - top);
+        memset(g_tile[lo - top], 0, (size_t)(hi + 1 - lo) * BLK);
+        for (int t = lo >> 3; t <= hi >> 3; t++) o->pic->mask[t] |= 1ull << (bx / BLK);
     }
 }
 
@@ -798,6 +1019,29 @@ static void build_luts(void)
 
 /* a channel's colour by grade: dim and saturated when rare, its own colour,
  * then lighter when hit often */
+/* the same in the layer's picture, in the channel's own colour: what
+ * phosphor_draw() makes of a brightness as hwl_lut_t has it */
+#define PH_CORE 165                             /* chan_lut's last entry: so much of the way to white */
+static void phosphor_layer(const uint8_t *ph, int w, int h, const lay_t *o)
+{
+    static uint8_t as[256];
+    static uint32_t row[(HWL_TILES * BLK + 4) / 4];
+    if (!as[255])
+        for (int v = 1; v < 256; v++) as[v] = (uint8_t)(v < 96 ? 32 + v : v < 200 ? 128 : 128 + (v - 200) * 127 / 55);
+    for (int y = 0; y < h; y++) {
+        memcpy(row, ph + y * w, (size_t)w);     /* (the map's rows start at any address) */
+        for (int x = 0; x < w; x += BLK) {
+            const uint32_t *q = row + x / 4;
+            if (!(q[0] | q[1] | q[2] | q[3])) continue;
+            uint8_t *t = (uint8_t *)g_tile[0];
+            for (int i = 0; i < BLK; i++) t[i] = as[((const uint8_t *)q)[i]];
+            tile_out(o, x, y, y + 1, 0);
+            o->pic->mask[y >> 3] |= 1ull << (x / BLK);
+        }
+    }
+    memset(g_tile[0], 0, BLK);
+}
+
 static const uint16_t *chan_lut(int c, uint16_t col)
 {
     if (g_lut_chan_col[c] == col && g_lut_chan[c][255]) return g_lut_chan[c];
@@ -875,7 +1119,15 @@ static int understood(const uint8_t *pb)
     return 1;
 }
 
-static void draw_channel(const uint8_t *pb, int c, const wave_params_t *wp, pstate_t *ps, long long t)
+static uint16_t chan_color(const uint8_t *pb, int c)
+{
+    const uint8_t *cb = pb + P_COLOR + 4 * c;
+    return (uint16_t)((cb[2] >> 3) << 11 | (cb[1] >> 2) << 5 | cb[0] >> 3);
+}
+static int has_core(const wave_params_t *wp) { return wp->style == WV_GLOW && wp->perf != PF_PERFORMANCE && wp->width_q8 / 2 >= 160; }
+
+/* lay: into the layer's picture; NULL: into the frame */
+static void draw_channel(const uint8_t *pb, int c, const wave_params_t *wp, pstate_t *ps, long long t, const lay_t *lay)
 {
     void *wd = rd_ptr(pb, P_WD + 4 * c);
     if (!wd || !rd_ptr(wd, WD_FIRST)) {
@@ -886,8 +1138,7 @@ static void draw_channel(const uint8_t *pb, int c, const wave_params_t *wp, psta
     if (!ds) ds = pb + P_DS_DEF;
     int w = rd_int(pb, P_W), h = rd_int(pb, P_H);
     uint16_t *fr = rd_ptr(pb, P_PIX);
-    const uint8_t *cb = pb + P_COLOR + 4 * c;
-    uint16_t col = (uint16_t)((cb[2] >> 3) << 11 | (cb[1] >> 2) << 5 | cb[0] >> 3);
+    uint16_t col = chan_color(pb, c);
 
     /* the line through all of the channel's segments (Dots: no line) */
     int dotmode = rd_int(pb, P_DISP) == DISP_DOTS;
@@ -928,6 +1179,7 @@ static void draw_channel(const uint8_t *pb, int c, const wave_params_t *wp, psta
             ps->hash[c] = hs;
             ps->t_hit[c] = t;
         }
+        if (lay) { phosphor_layer(ps->ph[c], w, h, lay); return; }
         if (!g_lut_ok) build_luts();
         const uint16_t *lut = wp->palette == PL_MONO ? chan_lut(c, col) : g_lut[wp->palette];
         phosphor_draw(fr, ps->ph[c], n, lut);
@@ -936,7 +1188,10 @@ static void draw_channel(const uint8_t *pb, int c, const wave_params_t *wp, psta
     if (ps && ps->ph[c] && ps->on[c]) { free(ps->ph[c]); ps->ph[c] = NULL; ps->on[c] = 0; ps->hash[c] = 0; }
 
     if (dotmode) {
-        for (int i = 0; i < nm; i++) dots(sgs[i], &ms[i], r + 32, &o);
+        for (int i = 0; i < nm; i++) {
+            if (lay) dots_layer(sgs[i], &ms[i], r + 32, w, lay, i > 0);
+            else dots(sgs[i], &ms[i], r + 32, &o);
+        }
         return;
     }
     /* the line with its brush, on the glow (a halo that fades with the
@@ -948,10 +1203,16 @@ static void draw_channel(const uint8_t *pb, int c, const wave_params_t *wp, psta
         pt.G = wp->style == WV_SOFT ? 2 : 2 + g * (wp->perf == PF_PERFORMANCE ? 3 : wp->perf == PF_BALANCED ? 5 : 7) / 100;
         pt.A = wp->style == WV_SOFT ? 80 : (unsigned)(40 + g * 150 / 100);
     }
-    if (wp->style == WV_GLOW && wp->perf != PF_PERFORMANCE && r >= 160) {
+    if (has_core(wp)) {
         pt.core = 1;
         brush(1, r * 2 / 5, &pt.ka, &pt.kb);
         pt.cocol = lighten565(col, 120);
+    }
+    if (lay) {
+        paint_layer(&pt, lay, w);
+        for (int i = 0; i < nm; i++)
+            if (ms[i].step >= (int64_t)8 * g_sub << 16) dots_layer(sgs[i], &ms[i], r + 200, w, lay, 1);
+        return;
     }
     paint(&pt, &o);
     /* the samples themselves, once they are 8 pixels apart or more */
@@ -1178,8 +1439,39 @@ static int waves(void *plot)
     g_sub = wp.perf == PF_PERFORMANCE ? 2 : 4;
     g_ns = w * g_sub;
     pstate_t *ps = pstate(plot, w, h);
-    for (int k = 0; k < NCH; k++)
-        if (order[k] < NCH) draw_channel(pb, order[k], &wp, ps, t0);
+    lay_t lay = { .pic = NULL };
+    int lc[NCH], nl = 0;
+    /* an afterglow in the channels' own colours too; the rainbow has too many for the palette */
+    const int after = rd_int(pb, P_PERSIST) || wp.style == WV_PHOSPHOR;
+    if (!(after && (!ps || wp.palette != PL_MONO)) && w <= HWL_TILES * BLK && h <= HWL_TILES * 8) {
+        uint16_t col[NCH], core[NCH];
+        for (int k = 0; k < NCH; k++) {
+            const void *wd = order[k] < NCH ? rd_ptr(pb, P_WD + 4 * order[k]) : NULL;
+            if (!wd || !rd_ptr(wd, WD_FIRST)) continue;
+            col[nl] = chan_color(pb, order[k]);
+            core[nl] = after ? lighten565(col[nl], PH_CORE) :
+                       has_core(&wp) && rd_int(pb, P_DISP) != DISP_DOTS ? lighten565(col[nl], 120) : col[nl];
+            lc[nl++] = order[k];
+        }
+        if (nl) lay.pic = phwl_begin(plot, w, h, nl, col, core);
+    }
+    if (lay.pic) {
+        static uint64_t prev[HWL_TILES];
+        if (ps && !after) for (int c = 0; c < NCH; c++) if (ps->ph[c]) { free(ps->ph[c]); ps->ph[c] = NULL; ps->on[c] = 0; ps->hash[c] = 0; }
+        lay.prev = prev; lay.from = phwl_from();
+        for (int k = 0; k < nl; k++) {
+            memcpy(prev, lay.pic->mask, sizeof prev);
+            lay.to = phwl_lut(k)->to;
+            draw_channel(pb, lc[k], &wp, after ? ps : NULL, t0, &lay);
+        }
+        /* a channel that went off leaves no afterglow behind */
+        if (after) for (int k = 0; k < NCH; k++) {
+            const void *wd = order[k] < NCH ? rd_ptr(pb, P_WD + 4 * order[k]) : NULL;
+            if (order[k] < NCH && (!wd || !rd_ptr(wd, WD_FIRST))) draw_channel(pb, order[k], &wp, ps, t0, NULL);
+        }
+    } else for (int k = 0; k < NCH; k++)
+        if (order[k] < NCH) draw_channel(pb, order[k], &wp, ps, t0, NULL);
+    phwl_drawn(lay.pic != NULL);
     g_drew = 1;
 
     long long t2 = now_us();

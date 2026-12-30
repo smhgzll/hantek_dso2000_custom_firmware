@@ -77,6 +77,8 @@ static const struct { const char *name, *when, *what; } HOOKS[] = {
     { "fill",       "first picture", "a picture of 3 x 2 made and filled by libanolis (pfast.c)" },
     { "columns",    "first frame", "FNV-1a of libanolis's 2 functions that draw a trace's columns and dots (pcol.c)" },
     { "tiles",      "first frame", "FNV-1a of libanolis's 3 functions that copy the wave area (pcopy.c)" },
+    { "console",    "start",       "where phoenix's printed text goes: only the serial console is closed to it (phook.c)" },
+    { "layers",     "first frame", "the display engine's registers as the kernel's driver should have set them (phwl.c)" },
     { "menus",      "first menu",  "libanolis's menu functions; NATIVE_MENU in dsomod.conf (menuext.c)" },
     { "lists",      "first menu",  "FNV-1a of libanolis's choose_button and radio functions (plist.c)" },
     { "apps",       "first menu (an item opens an own menu)", "FNV-1a of phoenix's menu_open and Utility sync; menu resources" },

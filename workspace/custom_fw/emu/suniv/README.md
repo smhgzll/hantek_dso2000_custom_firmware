@@ -24,7 +24,7 @@ before it goes to a scope.
 | Front panel (MSP430, TWI0 0x37) | PE4 | `hantek-dso-kbd` (new): 36 keys + 8 knobs, code queue, PE4 interrupt, LED byte; VNC keyboard and `key` property |
 | EEPROM (24C02, TWI0 0x50) | | upstream `at24c-eeprom`, 256 bytes; **only with `EEPROM=<file>`** (`-M hantek-dso2c10,eeprom=`) (a dump taken from a scope, e.g. the backup UPK's `eeprom.bin`). Without it, 0x50 does not answer, as before |
 | UART0-2 | 0x1c25000.. / 1-3 | 16550, 4-byte register spacing |
-| TCON + DEBE | 0x1c0c000 / 29, 0x1e60000 | `allwinner-suniv-lcd` (new): 60 Hz vblank IRQ, 4 layers → 800x480 console (VNC / screendump); `rb-swap` (on in hantek-dso): swaps red and blue, like the real panel |
+| TCON + DEBE | 0x1c0c000 / 29, 0x1e60000 | `allwinner-suniv-lcd` (new): 60 Hz vblank IRQ, 4 layers through 2 pipes (RGB565, ARGB4444, 8 bits with a palette, transparency) → 800x480 console (VNC / screendump); `rb-swap` (on in hantek-dso): swaps red and blue, like the real panel |
 | USB OTG + PHY | 0x1c13000 / 26, 0x1c13400 | `allwinner-suniv-musb` (new): Mentor MUSB, **host role**, sunxi register layout (endpoint window selected with INDEX, no CONFIGDATA → 0xde), ep0 + 5 endpoints, PIO FIFOs; a QEMU USB bus behind it, a single root port. The role comes from the ID/VBUS forcing in the PHY's ISCR (`usb_bord_mount.sh` → `mode = host`). With `USB=<image>` it boots with a usb-storage stick plugged in |
 | the rest (DMA, PWM, MMC, codec...) | | `unimplemented-device`: reads return 0, writes are ignored (visible with `-d unimp`) |
 

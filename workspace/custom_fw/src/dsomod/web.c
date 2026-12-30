@@ -79,6 +79,7 @@
  *         is read again when it changes (dsomod password, a USB import).
  */
 #include "dsomod.h"
+#include "phwl.h"
 #include "dark.h"
 #include "cam.h"
 #include "clock.h"
@@ -249,6 +250,59 @@ static size_t g_fblen;
 static uint8_t *g_rle;                /* worst case: 4 bytes per pixel + header */
 static size_t g_rlecap;
 
+/* phoenix's traces may lie in a layer of the display engine, not in the
+ * framebuffer (phwl.c): its picture, mapped for one look at the screen */
+static const hwl_info_t *g_lay;
+static const uint8_t *g_laypx;
+static void layer_close(void)
+{
+    if (g_laypx) munmap((void *)g_laypx, (size_t)g_lay->pitch * g_lay->h);
+    if (g_lay) munmap((void *)g_lay, sizeof *g_lay);
+    g_laypx = NULL; g_lay = NULL;
+}
+
+static void layer_open(void)
+{
+    struct stat st;
+    int fd = open(HWL_FILE, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    /* a copy: phoenix changes it with every frame */
+    void *m = fstat(fd, &st) || st.st_size < (off_t)sizeof *g_lay ? MAP_FAILED :
+              mmap(NULL, sizeof *g_lay, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (m != MAP_FAILED && pread(fd, m, sizeof *g_lay, 0) != (ssize_t)sizeof *g_lay) { munmap(m, sizeof *g_lay); m = MAP_FAILED; }
+    close(fd);
+    if (m == MAP_FAILED) return;
+    g_lay = m;
+    if (g_lay->magic != HWL_MAGIC || !g_lay->on || kill((pid_t)g_lay->pid, 0) || g_lay->x < 0 || g_lay->y < 0 || g_lay->w <= 0 || g_lay->h <= 0 ||
+        g_lay->x + g_lay->w > 800 || g_lay->y + g_lay->h > 480 || g_lay->pitch < g_lay->w || g_lay->pitch > 1024 || g_lay->nwin < 0 || g_lay->nwin > 2) {
+        layer_close();
+        return;
+    }
+    int mem = open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC);
+    void *p = mem < 0 ? MAP_FAILED : mmap(NULL, (size_t)g_lay->pitch * g_lay->h, PROT_READ, MAP_SHARED, mem, (off_t)g_lay->phys);
+    if (mem >= 0) close(mem);
+    if (p == MAP_FAILED) { layer_close(); return; }
+    g_laypx = p;
+}
+
+static void layer_row(uint16_t *lcd, int y)
+{
+    static uint32_t row[1024 / 4];
+    const hwl_info_t *l = g_lay;
+    int ly = y - l->y;
+    if (ly < 0 || ly >= l->h || !l->mask[ly >> 3]) return;
+    memcpy(row, g_laypx + ly * l->pitch, (size_t)l->w);
+    for (int k = 0; k < l->nwin; k++) {
+        const int *q = l->win[k];
+        int a = q[0] - l->x, b = a + q[2];
+        if (y < q[1] || y >= q[1] + q[3]) continue;
+        if (a < 0) a = 0;
+        if (b > l->w) b = l->w;
+        if (a < b) memset((uint8_t *)row + a, 0, (size_t)(b - a));
+    }
+    hwl_row(lcd + l->x, (const uint8_t *)row, l->w, l->pal);
+}
+
 /* "<w u16><h u16><hash u32>" then runs of "<count u16><RGB565 u16>", little endian */
 static int screen_rle(uint32_t *hash_out, size_t *len_out)
 {
@@ -275,6 +329,7 @@ static int screen_rle(uint32_t *hash_out, size_t *len_out)
     uint32_t hash = 2166136261u;
     /* send what the panel shows: it swaps red and blue (panel_rb_swap) */
     int sw = panel_rb_swap();
+    if (bpp == 16 && w == 800 && h == 480) layer_open();
     uint16_t cur = 0; uint32_t run = 0;
     for (int y = 0; y < h; y++) {
         /* a copy of the row: the framebuffer may be uncached memory, which
@@ -282,6 +337,7 @@ static int screen_rle(uint32_t *hash_out, size_t *len_out)
         static union { uint32_t l[2048 + 4]; uint16_t s[4096 + 8]; } row;
         memcpy(&row, g_fbmem + (size_t)(v.yoffset + y) * stride + (size_t)v.xoffset * (bpp / 8),
                (size_t)w * (bpp / 8));
+        if (g_laypx) layer_row(row.s, y);
         for (int x = 0; x < w; ) {
             uint16_t p;
             int x0 = x;
@@ -319,6 +375,7 @@ static int screen_rle(uint32_t *hash_out, size_t *len_out)
         o[0] = run; o[1] = run >> 8; o[2] = cur; o[3] = cur >> 8; o += 4;
         hash = (hash ^ (run << 16 | cur)) * 16777619u;
     }
+    layer_close();
     g_rle[0] = w; g_rle[1] = w >> 8; g_rle[2] = h; g_rle[3] = h >> 8;
     for (int i = 0; i < 4; i++) g_rle[4 + i] = hash >> (8 * i);
     *hash_out = hash;

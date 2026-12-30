@@ -775,6 +775,7 @@ item is left out of Utility and nothing is called; the other menu items still wo
 | `/tmp/dsomod-lanes.log` | pla.c | at most 20 lines: hook state |
 | `/tmp/dsomod-theme/` | ptheme.c | phoenix's skin file with the theme's colours |
 | `/tmp/dsomod-wave.stats`, `/tmp/dsomod-theme.stats`, `/tmp/dsomod-ui.stats` | pwave.c, ptheme.c, pui.c | timings ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)); `dsomod bench` reads them |
+| `/tmp/dsomod-layer.stats` | phwl.c | every 5 s: frames, those with the traces in the layer, waits for the LCD, the time for clearing |
 | `/tmp/dsomod-copy.stats` | pcopy.c | every 5 s: frames, the share of the tiles put back and copied, whole copies, and with `/tmp/dsomod-copy-check` the pixels that differed |
 | `/tmp/dsomod-text.log` | ptext.c | with `/tmp/dsomod-text-debug`: each distinct string once, who drew it |
 | `/tmp/dsomod-draw.log` | pui.c | with `/tmp/dsomod-draw-debug`: each distinct shape or picture call once (function, canvas, clip, rectangle, colour, picture name) |
@@ -871,6 +872,8 @@ hooks (/tmp/dsomod-report.hooks):
 | `math` | first frame | `cover`'s jump is there; the FNV-1a hashes of the functions and tables for Math's settings, the FFT's window, the listeners | `stock`: phoenix's floating point, no average, one position for all, the centre frequency gets lost |
 | `save` | first frame | the FNV-1a hashes of the Save to USB key's function, of Save → Picture and Save → CSV, and of all they call | `stock`: phoenix's own saving; `20-bmp2png` turns its pictures into PNG |
 | `columns` | first frame | the FNV-1a hashes of libanolis's two functions that draw a trace's columns and dots | `stock`: the same picture, fewer frames a second where a trace is dense |
+| `console` | start | where phoenix's printed text goes: the serial console after a boot, `/dev/null` when dsomod started it (phook.c) | `off`: it did not go to the console, nothing to do. In safe mode, and for a phoenix started by hand in a terminal, the text stays |
+| `layers` | first frame | the display engine's registers as the kernel's driver should have set them (phwl.c, [DISPLAY_LAYERS.md](DISPLAY_LAYERS.md)) | `off`: the traces are drawn into the frame, the same picture. Off as well while `/tmp/dsomod-layer-off` is there |
 | `tiles` | first frame | the FNV-1a hashes of libanolis's three functions that fill, draw over and copy the wave area | `stock`: every frame is copied whole, the same picture. Off as well while `/tmp/dsomod-copy-whole` is there |
 | `fpga-regs` | first register after the first frame | the FPGA's version from the kernel and 32 times by hand; bits 6 and 11 of 64 statuses, and of each one later | `off`: registers go through the kernel, as before 0.15.0. Not there with `/tmp/dsomod-fpga-noregs` |
 | `lists` | first menu build | the FNV-1a hashes of libanolis's choose_button and radio functions | `stock`: a press steps to the next value |

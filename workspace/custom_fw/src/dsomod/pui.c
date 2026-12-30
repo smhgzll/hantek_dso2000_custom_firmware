@@ -47,6 +47,7 @@
 #include <sys/syscall.h>
 #include <time.h>
 #include "theme.h"
+#include "phwl.h"
 #include "pdraw.h"
 #define DFONTS_IDS_ONLY
 #include "dfonts.h"
@@ -1800,7 +1801,7 @@ int anolis_window_update(void *win, void *arg)
      * window is painted whole, as after a change of the renderer (sig) */
     static unsigned full_gen;
     static int was_full;
-    if (phook_in_phoenix() && pspec_full()) { was_full = 1; return 0; }
+    if (phook_in_phoenix() && pspec_full()) { was_full = 1; phwl_off(); return 0; }
     if (was_full) { was_full = 0; full_gen++; }
     if (win && win == g_main_win) clock_poll();
     static volatile int in_inv;               /* the thread inside our invalidate */
@@ -1810,6 +1811,7 @@ int anolis_window_update(void *win, void *arg)
         void *ptr = pptr_update();
         int r = real ? real(win, arg) : -1;
         pptr_updated(ptr);
+        phwl_windows();
         return r;
     }
     if (win && inv && rect) {
@@ -1869,6 +1871,7 @@ int anolis_window_update(void *win, void *arg)
     if (part == 2 && win == g_main_win && g_repainted) g_repaint = 0;
     int r = part ? 0 : real ? real(win, arg) : -1;
     pptr_updated(ptr);
+    phwl_windows();                           /* the windows over the traces' layer (phwl.c) */
     return r;
 }
 

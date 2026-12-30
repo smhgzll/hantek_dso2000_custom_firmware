@@ -158,7 +158,11 @@ libanolis does not cut a letter at the edge of the clip: it leaves it out, and a
 in a partial paint it took the 5 off `500.00KSa/s` in the stock look, a text 1 pixel wider on each side than its widget (until 0.13.0, after every start of phoenix). Since 0.14.0 a text at an edge is drawn whole,
 what lies around the rectangle is put back (`pdirt_text()`), and each rectangle is 4 pixels wider on both sides.
 
-`dsomod report` lists them as `gpio`, `repaint`, `fill`, `columns`, `fpga-regs` and `tiles`.
+`dsomod report` lists them as `gpio`, `repaint`, `fill`, `columns`, `fpga-regs`, `tiles` and `layers`.
+
+### The traces in the display engine's layer (`phwl.c`)
+
+The hardware mixes the traces over the grid; nothing is read back or copied for them. How, when not, and what is checked: [DISPLAY_LAYERS.md](DISPLAY_LAYERS.md). Not measured on a real scope yet.
 
 ### Only what changed is copied (`pcopy.c`)
 

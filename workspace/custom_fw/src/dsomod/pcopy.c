@@ -43,6 +43,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 #include "pcopy.h"
+#include "phwl.h"
 
 #ifndef PCOPY_TEST
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
@@ -128,6 +129,7 @@ static void all(void)
 HIDDEN void pcopy_mark(int x, int y, int w, int h)
 {
     if (!T.cur) return;
+    phwl_over(x, y, w, h);
     int x1 = x + w, y1 = y + h;
     if (x < 0) x = 0;
     if (y < 0) y = 0;
@@ -139,7 +141,7 @@ HIDDEN void pcopy_mark(int x, int y, int w, int h)
 }
 
 /* (also from the copy's own hook, when another plot may be the current one) */
-HIDDEN void pcopy_mark_all(void) { if (T.plot) all(); }
+HIDDEN void pcopy_mark_all(void) { phwl_over_all(); if (T.plot) all(); }
 HIDDEN void pcopy_lost(void) { g_lost = 1; }
 
 HIDDEN void pcopy_mark_panels(const void *plot)
@@ -206,6 +208,7 @@ static void stats(void)
 HIDDEN void pcopy_frame(const void *plot)
 {
     T.cur = 0;
+    phwl_frame(plot);
     if (g_state <= 0 || !plot || !povl_main(plot)) return;
     uint16_t *pix = rd_ptr(plot, P_PIX), *bg = rd_ptr(plot, P_BG);
     int w = rd_int(plot, P_W), h = rd_int(plot, P_H);
@@ -257,6 +260,7 @@ HIDDEN int pcopy_back(const void *plot)
 /* dst: a part of the LCD (x, y, w, h); src: the whole plot's place on it */
 HIDDEN int pcopy_screen(const void *plot, void *fb, const int *dst, const int *src)
 {
+    if (g_state > 0 && plot && src) phwl_show(plot, src);
     if (g_state <= 0 || plot != T.plot || !plot || !fb || !dst || !src) return 0;
     /* another thread's copy (a window was closed): whole, of a frame that may
      * be half drawn */

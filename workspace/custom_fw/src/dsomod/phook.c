@@ -822,6 +822,24 @@ __attribute__((visibility("hidden"))) const char *phook_pic_identify(const void 
 }
 
 /* ------------------------------------------------------------ init */
+/* phoenix prints what is left of its makers' tests (a line for each step of a
+ * cursor, for one). After a boot that goes to the serial console, 0.09 ms a
+ * character, and phoenix waits for it when the console's buffer is full. dsomod
+ * restarts phoenix without it, and so it is after a boot now. What goes to
+ * stderr (glibc's last words) stays, and so does a phoenix started by hand in a
+ * terminal, and safe mode. */
+static void quiet(void)
+{
+    char to[32];
+    int n = syscall(SYS_readlink, "/proc/self/fd/1", to, sizeof to - 1);
+    to[n > 0 ? n : 0] = 0;
+    if (!s_eq(to, "/dev/console")) { phook_report("console", "off", "phoenix's output does not go to the console"); return; }
+    int fd = syscall(SYS_open, "/dev/null", O_WRONLY | O_CLOEXEC);
+    int ok = fd >= 0 && syscall(SYS_dup2, fd, 1) == 1;
+    if (fd >= 0) syscall(SYS_close, fd);
+    phook_report("console", ok ? "on" : "failed", ok ? "phoenix's test output is kept off the serial console" : "no /dev/null");
+}
+
 __attribute__((constructor)) static void phook_init(void)
 {
     char exe[64];
@@ -837,6 +855,7 @@ __attribute__((constructor)) static void phook_init(void)
     report_start(safe);
     if (safe) return;
     g_phoenix = 1;
+    quiet();
     theme_init();                              /* ptheme.c: theme.conf, the theme file */
     pkey_init();                               /* pkey.c: the settings saved after a key */
     load_colors();

@@ -13,6 +13,11 @@
 #define P_BG  0x110
 #include <stdio.h>
 #include <stdlib.h>
+#include "phwl.h"
+void phwl_frame(const void *plot) { (void)plot; }
+void phwl_over(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
+void phwl_over_all(void) { }
+void phwl_show(const void *plot, const int *place) { (void)plot; (void)place; }
 #include "pcopy.c"
 int povl_main(const void *plot) { return ((const char *)plot)[0x300] == 0; }
 

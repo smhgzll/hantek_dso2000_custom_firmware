@@ -179,7 +179,7 @@ test-gfx:
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/pdraw_test tests/gfx/pdraw_test.c
 	build/pdraw_test
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/pwave_test tests/gfx/pwave_test.c
-	build/pwave_test
+	build/pwave_test traces & a=$$!; build/pwave_test layer && wait $$a
 	cc -O2 -Wall -Wextra -D_GNU_SOURCE -Isrc/dsomod -o build/pkeep_test tests/gfx/pkeep_test.c -lm
 	build/pkeep_test
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/pdirt_test tests/gfx/pdirt_test.c

@@ -8,6 +8,8 @@ Several of these faults of Hantek's software were found by looking for what Davi
 
 * **Zoom of a stopped record shows what the memory holds.** Hantek's Zoom window stretches the points of the picture (4000 a channel, however long the record is).
   Stopped, it is now read out of the FPGA's memory: at 8M points a zoom of 1000 has thousands of points in the window instead of 4.
+* **The traces have a picture of their own in the display engine.** The grid, the texts and the traces are mixed by the hardware while the LCD is refreshed, instead of by the
+  processor for every picture ([how](docs/DISPLAY_LAYERS.md)). Not with Zoom, XY, the rainbow afterglow (Spectrum HD) or Hantek's own look: there it is as before. Emulator only: how much faster a real scope gets is not measured yet.
 * **Average of the FFT:** Math → Operator FFT → **Average**, 2 to 128 frames (`dsomod fft average 16`). The noise becomes a smooth floor and weak lines stand out of it.
   Stop keeps the average; Run, another source, window, V/div or sample rate starts it again.
 * **Pictures are saved as PNG, in the background.** The **Save to USB** key and Save → Picture no longer stop the capture: a message says when the file is on the
@@ -50,6 +52,8 @@ Several of these faults of Hantek's software were found by looking for what Davi
 * **A damaged setup file is refused as a whole.** One that was cut short was loaded as far as it went, over the settings in use.
 * **The trigger level in the status bar** follows a change over SCPI or from the web page in Hantek's own look too. With dsomod's looks it did already.
 * **Statistics start again** when they are switched off and on.
+* **No test output on the serial console.** After a boot Hantek's program printed what is left of its makers' tests there, a line for each step of a cursor for one, and a full console
+  makes it wait (0.09 ms a character). It is thrown away now. Its error messages stay.
 * **CSV files:** the time column counts on (Hantek's writes the same time in every line), the lines have no comma too many at the end, and a full or removed USB stick is told
   instead of "Save Successfully". The voltages are the same as before. Eight times as fast in the emulator (40000 samples: 0.6 s instead of 4.9 s).
 * **`:SAVE:CSV` over SCPI crashed Hantek's program** now and then, because two of its threads drew the same picture.

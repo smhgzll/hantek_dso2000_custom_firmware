@@ -29,6 +29,14 @@ int palign_view(int ch, const int16_t *d, int n, double start, double span, doub
 { (void)ch; (void)d; (void)start; (void)span; (void)move; *valid = n; return 0; }
 void pcopy_mark(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
 void pcopy_mark_all(void) { }
+#include "phwl.h"
+#define PHWL_TEST
+#include "phwl.c"
+hwl_pic_t *phwl_begin(const void *plot, int w, int h, int n, const uint16_t *col, const uint16_t *core)
+{ (void)plot; (void)w; (void)h; (void)n; (void)col; (void)core; return NULL; }
+const hwl_lut_t *phwl_lut(int k) { (void)k; return NULL; }
+const uint8_t *phwl_from(void) { return NULL; }
+void phwl_drawn(int layer) { (void)layer; }
 /* pstop.c: the scope runs */
 int pstop_held(void) { return 0; }
 int pstop_stopping(void) { return 0; }
@@ -194,12 +202,128 @@ static uint16_t f1[W * H] __attribute__((aligned(32))), f2[W * H];
 static uint8_t p1[W * H], p2[W * H];
 static double ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 
-int main(void)
+#ifndef LAYER_RUNS
+#define LAYER_RUNS 300
+#endif
+/* ---- the layer (phwl.c): the traces as bytes of a palette, blended over the
+ * frame by the display, against the same traces drawn into the frame */
+static int d5(uint16_t a, uint16_t b)               /* the largest difference of a colour, in 1/31 */
 {
+    int r = abs((a >> 11) - (b >> 11)), g = abs((a >> 5 & 63) - (b >> 5 & 63)) / 2, u = abs((a & 31) - (b & 31));
+    return r > g ? r > u ? r : u : g > u ? g : u;
+}
+
+/* the afterglow in the layer against the one in the frame */
+static int after_test(uint16_t *f1, uint16_t *f2)
+{
+    enum { PITCH = (W + 15) / 16 * 16 };
+    static uint8_t px[PITCH * H] __attribute__((aligned(16))), ph[W * H];
+    int worst = 0;
+    for (int it = 0; it < 40; it++) {
+        uint16_t col = (uint16_t)rnd(), core = lighten565(col, PH_CORE);
+        uint32_t pal[256]; uint8_t from[256]; hwl_lut_t lut[HWL_MAXCH];
+        hwl_palette(pal, from, lut, 1, &col, &core);
+        memset(px, 0, sizeof px);
+        for (int i = 0; i < W * H; i++) { ph[i] = rnd() % 5 ? 0 : (uint8_t)rnd(); f1[i] = f2[i] = (uint16_t)rnd(); }
+        hwl_pic_t pic = { .px = px, .pitch = PITCH };
+        uint64_t prev[HWL_TILES] = { 0 };
+        lay_t lay = { &pic, prev, lut[0].to, from };
+        phosphor_layer(ph, W, H, &lay);
+        g_lut_chan_col[0] = (uint16_t)~col;
+        phosphor_draw(f1, ph, W * H, chan_lut(0, col));
+        for (int y = 0; y < H; y++) hwl_row(f2 + y * W, px + y * PITCH, W, pal);
+        for (int i = 0; i < W * H; i++) { int d = d5(f1[i], f2[i]); if (d > worst) worst = d; }
+    }
+    printf("layer, afterglow: differences up to %d/31\n", worst);
+    return worst > 2;
+}
+
+static int layer_test(int16_t *samples, void *seg, uint16_t *f1, uint16_t *f2)
+{
+    enum { PITCH = (W + 15) / 16 * 16 };
+    static uint8_t px[PITCH * (H + 1)] __attribute__((aligned(16)));
+    static uint8_t want[HWL_TILES][64];
+    long hist[4][32] = { { 0 } }, lit[4] = { 0 };       /* lines, with a core, dots; where two cross */
+    int worst[4] = { 0 }, wx[4] = { 0 }, wy[4] = { 0 }, wit[4] = { 0 };
+    for (int it = 0; it < LAYER_RUNS; it++) {
+        const int nch = 1 + (it % 3 == 2), dot = it % 5 == 4;
+        uint16_t col[2] = { (uint16_t)rnd(), (uint16_t)rnd() }, core[2];
+        const int glow = !dot && rnd() % 3 != 0;
+        uint32_t pal[256]; uint8_t from[256]; hwl_lut_t lut[HWL_MAXCH];
+        for (int c = 0; c < 2; c++) core[c] = glow ? lighten565(col[c], 120) : col[c];
+        hwl_palette(pal, from, lut, nch, col, core);
+        memset(px, 0, sizeof px);
+        hwl_pic_t pic = { .px = px, .pitch = PITCH };
+        for (int i = 0; i < W * H; i++) f1[i] = f2[i] = rnd() % 8 ? 0x0841 : (uint16_t)rnd();
+        static uint8_t two[W * H];              /* where both channels are */
+        memset(two, 0, sizeof two);
+        for (int c = 0; c < nch; c++) {
+            uint64_t prev[HWL_TILES];
+            memcpy(prev, pic.mask, sizeof prev);
+            lay_t lay = { &pic, prev, lut[c].to, from };
+            int n = dot ? rr(20, 900) : rr(2, 4000), v = 0;
+            for (int i = 0; i < n; i++) { v += rr(-6, 6) * (it % 7 == 0 ? 20 : 1); if (v > 120 || v < -120) v /= 2; samples[i] = (int16_t)v; }
+            g_sub = 1 << rnd() % 3; g_ns = W * g_sub;
+            map_t m = { .base = (int64_t)(rr(-60, 60) * g_sub) * 65536, .step = (int64_t)g_ns * 65536 / n * rr(1, 3), .ybase = rr(40, H - 40) * 256,
+                        .ystep = 256 * rr(1, 3), .i1 = n - 1, .ymax = H - 1 };
+            out_t o = { f1, W, col[c], 256, NULL, 0 };
+            int r = rr(glow ? 160 : 96, 512);
+            static uint16_t was[W * H];
+            memcpy(was, f1, sizeof was);
+            if (dot) {
+                dots(seg, &m, r + 32, &o);
+                dots_layer(seg, &m, r + 32, W, &lay, 0);
+            } else {
+                spans_reset();
+                spans_vectors(seg, &m);
+                if (g_jmax < g_jmin) continue;
+                paint_t q = { .ymin = 0, .ymax = H - 1, .G = glow ? rr(2, 9) : 0, .A = (unsigned)rr(40, 190), .core = glow, .cocol = core[c] };
+                brush(0, r, &q.ja, &q.jb);
+                if (q.core) brush(1, r * 2 / 5, &q.ka, &q.kb);
+                paint_t q2 = q;
+                paint(&q, &o);
+                brush(0, r, &q2.ja, &q2.jb);
+                if (q2.core) brush(1, r * 2 / 5, &q2.ka, &q2.kb);
+                paint_layer(&q2, &lay, W);
+            }
+            for (int i = 0; i < W * H; i++) if (was[i] != f1[i]) two[i]++;
+        }
+        for (int y = 0; y < HWL_TILES; y++) for (int b = 0; b < TILE; b++) if (g_tile[y][b % 4]) { puts("layer: the piece is not empty"); return 1; }
+        /* every byte lies in a marked tile */
+        memset(want, 0, sizeof want);
+        for (int y = 0; y < H; y++) for (int x = 0; x < PITCH; x++) {
+            if (!px[y * PITCH + x]) continue;
+            if (!(pic.mask[y >> 3] >> (x / 16) & 1)) { printf("layer: run %d: %d, %d outside the marked tiles\n", it, x, y); return 1; }
+            if (x >= W) { printf("layer: run %d: beside the picture\n", it); return 1; }
+        }
+        for (int x = 0; x < PITCH; x++) if (px[H * PITCH + x]) { puts("layer: below the picture"); return 1; }
+        for (int y = 0; y < H; y++) hwl_row(f2 + y * W, px + y * PITCH, W, pal);
+        for (int i = 0; i < W * H; i++) {
+            if (!two[i] && !px[i / W * PITCH + i % W]) { if (f1[i] != f2[i]) { puts("layer: a pixel beside the trace"); return 1; } continue; }
+            int d = d5(f1[i], f2[i]);
+            int k = two[i] > 1 ? 3 : dot ? 2 : glow;        /* (of two faint ones, one is left out) */
+            lit[k]++;
+            hist[k][d]++;
+            if (d > worst[k]) { worst[k] = d; wx[k] = i % W; wy[k] = i / W; wit[k] = it; }
+        }
+    }
+    static const char *const nm[] = { "lines", "with a core", "dots", "where two cross" };
+    for (int k = 0; k < 4; k++) {
+        printf("layer, %s: %ld pixels, differences in 1/31:", nm[k], lit[k]);
+        for (int d = 0; d < 32; d++) if (hist[k][d]) printf(" %d: %.3f %%", d, 100. * hist[k][d] / lit[k]);
+        printf("; worst in run %d at %d, %d\n", wit[k], wx[k], wy[k]);
+    }
+    return worst[0] > 2 || worst[1] > 5 || worst[2] > 2;
+}
+
+/* pwave_test [layer|traces]: one half only */
+int main(int argc, char **argv)
+{
+    const char *only = argc > 1 ? argv[1] : "";
     int16_t *sp = samples;
     memcpy(seg.b + SG_DATA, &sp, sizeof sp);
     long bad = 0, worst = 0, cols = 0, off = 0;
-    for (int it = 0; it < 6000; it++) {
+    for (int it = 0; it < (strcmp(only, "layer") ? 6000 : 0); it++) {
         int n = rnd() % 3 ? rr(2, 5000) : rr(2, 100000), segs = rr(1, 3), jmn, jmx;
         map_t m[3];
         g_sub = rnd() & 1 ? 4 : 2; g_ns = W * g_sub;
@@ -259,6 +383,9 @@ int main(void)
     printf("traces: 6000 random ones: spans at most %ld/256 of a pixel apart (%ld columns), "
            "brush and paint the same\n", worst, cols);
     (void)off;
+
+    if (strcmp(only, "traces") && (after_test(f1, f2) || layer_test(samples, &seg, f1, f2))) return 1;
+    if (!strcmp(only, "layer")) return 0;
 
     /* a trace of 4000 samples, width 1.5, glow, core */
     g_sub = 4; g_ns = W * 4;

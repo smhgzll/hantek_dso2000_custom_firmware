@@ -7,9 +7,13 @@
  *   TCON: GINT0 vblank interrupt at 60 Hz while TCON and TCON0 are enabled.
  *         Status flags (bits 15..8) are cleared by writing 0, enables are
  *         bits 31..24 (enable bit n+16 <-> flag bit n).
- *   DEBE: layers 0..3 are composed by priority onto the background colour
- *         and shown on the QEMU console. Layer address and line width are
- *         given in bits, like the hardware. The backend reads DRAM over
+ *   DEBE: layers 0..3 go through two pipes, as in the hardware: where layers
+ *         of one pipe overlap, the one with the highest priority gives the
+ *         pixel, whatever its alpha is; then pipe 1 is blended onto pipe 0 by
+ *         that pixel's alpha, and the result shown on the QEMU console. A
+ *         layer of 8 bits a pixel takes its colours (A8R8G8B8) from the
+ *         palette at 0x1000 when its palette bit is set. Layer address and
+ *         line width are given in bits. The backend reads DRAM over
  *         its own bus, where DRAM starts at 0 ("dram-base" maps it back to
  *         the CPU view). Register writes take effect immediately;
  *         REGBUFFCTL.LOADCTL clears at once.
@@ -56,6 +60,12 @@
 #define DEBE_REGBUFFCTL_LOAD BIT(0)
 #define DEBE_ATTCTL0(l)     (0x890 + 4 * (l))
 #define DEBE_ATTCTL1(l)     (0x8a0 + 4 * (l))
+#define DEBE_ATTCTL0_ALPHA_EN BIT(0)    /* bits 31..24 count for the layer */
+#define DEBE_ATTCTL0_PIPE   BIT(15)
+#define DEBE_ATTCTL0_PAL_EN BIT(22)
+#define DEBE_PALETTE        0x1000
+
+#define FMT_8BPP            3
 
 #define FMT_RGB565          5
 #define FMT_ARGB1555        7
@@ -155,6 +165,8 @@ static const MemoryRegionOps suniv_debe_ops = {
 static unsigned suniv_fmt_bpp(unsigned fmt)
 {
     switch (fmt) {
+    case FMT_8BPP:
+        return 1;
     case FMT_RGB565:
     case FMT_ARGB1555:
     case FMT_ARGB4444:
@@ -174,39 +186,44 @@ static uint32_t suniv_pixel(unsigned fmt, const uint8_t *p)
     uint32_t v, r, g, b;
 
     switch (fmt) {
-    case FMT_XRGB8888:
     case FMT_ARGB8888:
-        return ldl_le_p(p) & 0xffffff;
+        return ldl_le_p(p);
+    case FMT_XRGB8888:
+        return ldl_le_p(p) | 0xff000000u;
     case FMT_RGB888:
-        return p[0] | (p[1] << 8) | (p[2] << 16);
+        return p[0] | (p[1] << 8) | (p[2] << 16) | 0xff000000u;
     case FMT_RGB565:
         v = lduw_le_p(p);
         r = (v >> 11) & 0x1f;
         g = (v >> 5) & 0x3f;
         b = v & 0x1f;
-        return ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) |
-               (b << 3 | b >> 2);
+        return 0xff000000u | ((r << 3 | r >> 2) << 16) |
+               ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2);
     case FMT_ARGB1555:
         v = lduw_le_p(p);
         r = (v >> 10) & 0x1f;
         g = (v >> 5) & 0x1f;
         b = v & 0x1f;
-        return ((r << 3 | r >> 2) << 16) | ((g << 3 | g >> 2) << 8) |
-               (b << 3 | b >> 2);
+        return (v & 0x8000 ? 0xff000000u : 0) | ((r << 3 | r >> 2) << 16) |
+               ((g << 3 | g >> 2) << 8) | (b << 3 | b >> 2);
     case FMT_ARGB4444:
         v = lduw_le_p(p);
         r = (v >> 8) & 0xf;
         g = (v >> 4) & 0xf;
         b = v & 0xf;
-        return (r * 0x11) << 16 | (g * 0x11) << 8 | (b * 0x11);
+        return ((v >> 12) * 0x11) << 24 | (r * 0x11) << 16 | (g * 0x11) << 8 |
+               (b * 0x11);
     default:
         return 0;
     }
 }
 
+/* one layer's pixels, with their alpha, into its pipe's picture */
 static void suniv_draw_layer(AwSunivLcdState *s, int l, uint32_t *fb,
                              int stride, int dw, int dh)
 {
+    uint32_t att = DEBE(s, DEBE_ATTCTL0(l));
+    bool pal = att & DEBE_ATTCTL0_PAL_EN;
     unsigned fmt = (DEBE(s, DEBE_ATTCTL1(l)) >> 8) & 0xf;
     unsigned bpp = suniv_fmt_bpp(fmt);
     uint32_t size = DEBE(s, DEBE_LAYSIZE(l));
@@ -220,7 +237,7 @@ static void suniv_draw_layer(AwSunivLcdState *s, int l, uint32_t *fb,
     uint8_t line[MAX_W * 4];
     int xs, xe;
 
-    if (!bpp || !pitch) {
+    if (!bpp || !pitch || (fmt == FMT_8BPP && !pal)) {
         return;
     }
     xs = MAX(x0, 0);
@@ -238,9 +255,13 @@ static void suniv_draw_layer(AwSunivLcdState *s, int l, uint32_t *fb,
             return;
         }
         for (int x = 0; x < xe - xs; x++) {
-            uint32_t c = suniv_pixel(fmt, line + x * bpp);
-            dst[x] = s->rb_swap ? (c & 0x00ff00) | (c >> 16 & 0xff) | (c & 0xff) << 16
-                                : c;
+            uint32_t c = fmt == FMT_8BPP ? DEBE(s, DEBE_PALETTE + 4 * line[x])
+                                         : suniv_pixel(fmt, line + x * bpp);
+
+            if (att & DEBE_ATTCTL0_ALPHA_EN) {
+                c = (c & 0xffffff) | ((c >> 24) * (att >> 24) / 255) << 24;
+            }
+            dst[x] = c;
         }
     }
 }
@@ -282,13 +303,42 @@ static bool suniv_lcd_update(void *opaque)
                 fb[y * stride + x] = bg;
             }
         }
-        /* lower priority (PRISEL) first, then layer number */
-        for (int pri = 0; pri < 4; pri++) {
-            for (int l = 0; l < 4; l++) {
-                if ((mod & DEBE_MODCTL_LAY_EN(l)) &&
-                    ((DEBE(s, DEBE_ATTCTL0(l)) >> 10) & 3) == pri) {
-                    suniv_draw_layer(s, l, fb, stride, w, h);
+        for (int pipe = 0; pipe < 2; pipe++) {
+            g_autofree uint32_t *pic = NULL;
+
+            /* lower priority (PRISEL) first, then layer number */
+            for (int pri = 0; pri < 4; pri++) {
+                for (int l = 0; l < 4; l++) {
+                    uint32_t att = DEBE(s, DEBE_ATTCTL0(l));
+
+                    if ((mod & DEBE_MODCTL_LAY_EN(l)) &&
+                        ((att >> 10) & 3) == pri &&
+                        !!(att & DEBE_ATTCTL0_PIPE) == pipe) {
+                        if (!pic) {
+                            pic = g_new0(uint32_t, (size_t)w * h);
+                        }
+                        suniv_draw_layer(s, l, pic, w, w, h);
+                    }
                 }
+            }
+            for (int i = 0; pic && i < w * h; i++) {
+                uint32_t c = pic[i], a = c >> 24;
+                uint32_t *d = fb + i / w * stride + i % w;
+
+                if (!a) {
+                    continue;
+                }
+                if (s->rb_swap) {
+                    c = (c & 0x00ff00) | (c >> 16 & 0xff) | (c & 0xff) << 16;
+                }
+                if (a < 255) {
+                    uint32_t o = *d, rb, g;
+
+                    rb = ((c & 0xff00ff) * a + (o & 0xff00ff) * (255 - a)) >> 8;
+                    g = ((c & 0x00ff00) * a + (o & 0x00ff00) * (255 - a)) >> 8;
+                    c = (rb & 0xff00ff) | (g & 0x00ff00);
+                }
+                *d = c & 0xffffff;
             }
         }
     }

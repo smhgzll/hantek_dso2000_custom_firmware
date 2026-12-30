@@ -83,6 +83,7 @@ Step by step, for using the scope:
 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | Known problems that are not fixed yet |
 | [STOCK_ISSUES.md](STOCK_ISSUES.md) | Problems reviewers and owners reported with Hantek's own software, checked against phoenix 20250418, with what dsomod does about each; notes on the board |
 | [PERFORMANCE.md](PERFORMANCE.md) | Even frames, no work for pictures nobody sees, one dsomod screen at a time |
+| [DISPLAY_LAYERS.md](DISPLAY_LAYERS.md) | The traces in a layer of the display engine: how, when not, how to compare |
 | [BENCHMARKS.md](BENCHMARKS.md) | Measured numbers, real scope and emulator kept apart |
 | [RECOVERY.md](RECOVERY.md) | What can go wrong and every way back: safe mode, the boot menu, the watchdogs, the kept kernel, FEL |
 | [SECURITY.md](SECURITY.md) | Passwords, who may connect, HTTPS, the firewall, signed plugins |

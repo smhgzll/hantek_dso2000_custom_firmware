@@ -1,5 +1,6 @@
 /* hardware / system helpers */
 #include "dsomod.h"
+#include "phwl.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -206,6 +207,7 @@ void phoenix_stop(void)
     int fd = open(PHOENIX_STOPPED, O_WRONLY | O_CREAT, 0644);   /* the watchdog leaves it */
     if (fd >= 0) close(fd);
     system("killall -9 phoenix vga_test >/dev/null 2>&1; " BUS_STOP);
+    unlink(HWL_FILE);                                           /* the kernel has taken its layers away */
     usleep(300000);
 }
 
