@@ -44,7 +44,18 @@
 #define KNOB_FIRST 0x25                /* raw codes of the knobs: phoenix's */
 #define KNOB_LAST  0x34                /* keymap_raw_to_keysym, 0x1b380 */
 
+#define FREE_FIRST 0x2b                /* the trigger level and V0, both ways: the capture that */
+#define FREE_LAST  0x2e                /* runs goes on; every other knob's step ends it */
+
 static int is_knob(unsigned code) { return code >= KNOB_FIRST && code <= KNOB_LAST; }
+
+/* 1: among the n events is a step of a knob that ends the capture */
+HIDDEN int pkey_moves(const struct input_event *q, int n)
+{
+    for (int i = 0; i < n; i++)
+        if (q[i].type == EV_KEY && !q[i].value && is_knob(q[i].code) && (q[i].code < FREE_FIRST || q[i].code > FREE_LAST)) return 1;
+    return 0;
+}
 
 /* how many of the n waiting events phoenix may see in one read */
 HIDDEN int pkey_run(const struct input_event *q, int n)
@@ -66,6 +77,29 @@ HIDDEN int pkey_run(const struct input_event *q, int n)
     if (is_knob(code) && up) end = up;
     while (end < n && q[end].type != EV_KEY) end++;            /* its SYN */
     return end;
+}
+
+/* phoenix's acceleration, knob_accel_steps (0x27ba8): n steps of one read move
+ * a position by n, from three on by 2^(n/2), at most 200 */
+HIDDEN unsigned pkey_fast(unsigned n) { return n < 3 ? n : n / 2 > 7 ? 200 : 1u << n / 2; }
+
+/* Steps that waited for a picture come in one read, more than there would have
+ * been without the wait, and that law would make a jump of them. So they count
+ * as what was turned within BEAT_MS each: about as often as phoenix looks when
+ * nothing waits. */
+#define BEAT_MS    40
+HIDDEN unsigned pkey_total(const struct input_event *q, int n)
+{
+    unsigned sum = 0, k = 0;
+    int64_t from = 0;
+    for (int i = 0; i < n; i++) {
+        if (q[i].type != EV_KEY || q[i].value || !is_knob(q[i].code)) continue;
+        int64_t t = (int64_t)q[i].time.tv_sec * 1000 + q[i].time.tv_usec / 1000;
+        if (k && (t - from >= BEAT_MS || t < from)) { sum += pkey_fast(k); k = 0; }
+        if (!k++) from = t;
+    }
+    sum += pkey_fast(k);
+    return sum > 200 ? 200 : sum;
 }
 
 /* A knob's step is its release; the press before it means nothing to the
@@ -121,6 +155,19 @@ int  phook_conf_is(const char *line) HIDDEN;
 static struct input_event g_q[EV_MAX_Q];
 static int g_n;                        /* waiting events, the oldest first */
 static int g_fd = -1;                  /* whose they are */
+static int g_waited;                   /* the hold was on since the last read */
+static unsigned g_total;               /* what the steps just given are worth, 0: phoenix's own law */
+static int g_step;                     /* phoenix was given a step of a knob that ends the capture */
+
+static void put(const void *buf, ssize_t r)
+{
+    int n = (int)(r / (ssize_t)sizeof g_q[0]);
+    if (n > EV_MAX_Q - g_n) n = EV_MAX_Q - g_n;
+    if (n < 1) return;
+    memcpy(g_q + g_n, buf, (size_t)n * sizeof g_q[0]);
+    pkey_knobs(g_q + g_n, n);
+    g_n += n;
+}
 
 /* pspec.c's read() on the front panel, after the kernel's: buf holds r bytes
  * and has room for len. Returns the bytes to give phoenix. */
@@ -128,22 +175,23 @@ HIDDEN ssize_t pkey_give(int fd, void *buf, ssize_t r, size_t len)
 {
     const int sz = (int)sizeof(struct input_event);
     if (fd != g_fd) { g_n = 0; g_fd = fd; }                    /* opened again */
-    if (r > 0) {
-        int n = (int)(r / sz);
-        if (n > EV_MAX_Q - g_n) n = EV_MAX_Q - g_n;
-        memcpy(g_q + g_n, buf, (size_t)n * sz);
-        pkey_knobs(g_q + g_n, n);
-        g_n += n;
-    }
+    if (r > 0) put(buf, r);
     int max = (int)(len / sz);
     if (!g_n || max < 1) return r;
     int n = pkey_run(g_q, g_n);
     if (n > max) n = max;
     memcpy(buf, g_q, (size_t)n * sz);
+    g_total = g_waited ? pkey_total(g_q, n) : 0;
+    g_waited = 0;
+    if (pkey_moves(g_q, n)) g_step = 1;
     g_n -= n;
     memmove(g_q, g_q + n, (size_t)g_n * sz);
     return (ssize_t)n * sz;
 }
+
+/* in place of knob_accel_steps(); ppace.c puts it there */
+HIDDEN unsigned pkey_accel(unsigned n);
+unsigned pkey_accel(unsigned n) { return g_total ? g_total : pkey_fast(n); }
 
 /* before the kernel is asked: 1 = there are events left from the last read */
 HIDDEN int pkey_waiting(int fd)
@@ -161,6 +209,8 @@ HIDDEN int pkey_waiting(int fd)
 
 static void lent_poll(void);
 int pspec_still(void) HIDDEN;           /* pspec.c */
+void ppace_step(void) HIDDEN;           /* ppace.c: a step is done; */
+int ppace_hold(void) HIDDEN;            /* the next one waits for its picture */
 int select(int nfds, fd_set *rd, fd_set *wr, fd_set *ex, struct timeval *tv)
 {
     int fd = g_fd;
@@ -170,6 +220,22 @@ int select(int nfds, fd_set *rd, fd_set *wr, fd_set *ex, struct timeval *tv)
         /* it goes round a hundred times a second; behind the radio with a USB stick, which wants the
          * processor, twenty are enough (a key ends the wait at once as always) */
         if (tv && !tv->tv_sec && tv->tv_usec > 0 && tv->tv_usec < slow.tv_usec && pspec_still()) tv = &slow;
+    }
+    if (rd && tv && fd >= 0 && fd < nfds && FD_ISSET(fd, rd)) {
+        if (g_step) { g_step = 0; ppace_step(); }
+        if (ppace_hold()) {                                    /* the panel's events wait here: the kernel has */
+            struct timeval look = { 0, 4000 }, none = { 0, 0 };   /* room for a dozen steps only */
+            fd_set one;
+            FD_ZERO(&one); FD_SET(fd, &one);
+            if (EV_MAX_Q - g_n >= 50 && syscall(SYS__newselect, fd + 1, &one, 0, 0, &none) > 0) {
+                struct input_event e[50];
+                put(e, (ssize_t)syscall(SYS_read, fd, e, sizeof e));
+            }
+            FD_CLR(fd, rd);
+            g_waited = 1;
+            if (!tv->tv_sec && tv->tv_usec < look.tv_usec) look = *tv;
+            return (int)syscall(SYS__newselect, nfds, rd, wr, ex, &look);
+        }
     }
     if (!g_n || fd < 0 || fd >= nfds || !rd || !FD_ISSET(fd, rd))
         return (int)syscall(SYS__newselect, nfds, rd, wr, ex, tv);

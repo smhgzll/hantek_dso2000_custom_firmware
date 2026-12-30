@@ -26,10 +26,16 @@ Several of these faults of Hantek's software were found by looking for what Davi
 * **The FFT has a vertical position of its own.** It shared one with A + B, A − B, A × B and A / B.
 * **Stop holds the picture in Normal and Single.** When Stop was pressed while the scope waited for a trigger, the next trigger changed the stopped picture
   once more, however long after.
+* **The capture goes on while a position knob turns.** Hantek's software stopped it with the first step, only moved the last record about, and went on 0.2 to 0.4 s after the last
+  step. Now the wave stays live while it is moved, vertically and horizontally. In the emulator: no captures at all before, 25 to 30 a second now. It is as before where a picture takes
+  longer than 0.13 s, with Average, and with `Refresh` = `Stock`.
+* **Persistence stays on the screen at Stop.** Hantek's software cleared it, so that a rare event was gone just when one stopped to look at it. It goes with Run, Clear Persist, or
+  when the stopped trace is moved or scaled.
 * **Stop works at once in Normal from 100 ms/div on.** While the scope waited for a trigger there, Stop did nothing, and all other keys were dead until a trigger came.
 * **A calibration that is given up or fails leaves the old one.** Hantek's software stored a Self Cal that was given up half way as a good one, and after a failed
   one it went on with half-finished values until the next start.
 * **A damaged setup file is refused as a whole.** One that was cut short was loaded as far as it went, over the settings in use.
+* **The trigger level in the status bar** follows a change over SCPI or from the web page in Hantek's own look too. With dsomod's looks it did already.
 * **Statistics start again** when they are switched off and on.
 * **CSV files:** the time column counts on (Hantek's writes the same time in every line), the lines have no comma too many at the end, and a full or removed USB stick is told
   instead of "Save Successfully". The voltages are the same as before. Eight times as fast in the emulator (40000 samples: 0.6 s instead of 4.9 s).

@@ -858,6 +858,7 @@ static int fallback(const char *why)
 
 /* ------------------------------------------------------------ the hook */
 static int g_drew;                  /* the last frame was ours */
+static int g_held;                  /* this frame: stopped, the earlier traces stay as they are (pstop.c) */
 HIDDEN int wave_engine_drew(void) { return g_drew; }
 
 /* can we draw this frame? */
@@ -918,7 +919,7 @@ static void draw_channel(const uint8_t *pb, int c, const wave_params_t *wp, psta
         if (persist == 1 && tau <= 0) tau = 1000;
         uint32_t hs = samples_hash(wd);
         if (hs != ps->hash[c]) {                    /* a new acquisition */
-            long dt = ps->t_hit[c] ? (long)((t - ps->t_hit[c]) / 1000) : 0;
+            long dt = ps->t_hit[c] && !g_held ? (long)((t - ps->t_hit[c]) / 1000) : 0;
             phosphor_decay(ps->ph[c], n, dt, tau);
             o.ph = ps->ph[c];
             o.gain = 120;
@@ -1027,11 +1028,83 @@ static void view_back(void)
     g_nmoved = 0;
 }
 
+/* Persistence of a stopped picture. phoenix clears it at Stop and switches it
+ * off until the next Run; here the earlier traces stay on the screen as they
+ * were (pstop_held). They go when the stopped trace itself changes, moved or
+ * read anew with other settings: then they would not belong to it. (The
+ * first second is left out: the record under way at Stop comes then.) */
+int pstop_held(void) HIDDEN;            /* pstop.c: stopped, with persistence set */
+int pstop_stopping(void) HIDDEN;        /* pstop.c: phoenix's pause for Stop, this moment */
+typedef int (*preset_t)(void *);
+static preset_t real_reset(void)
+{
+    static preset_t real;
+    if (!real) real = (preset_t)phook_real_fn("libanolis", "anolis_wave_plot_persist_reset");
+    return real;
+}
+
+static void persist_clear(void *plot)
+{
+    for (int i = 0; i < 4; i++) if (g_ps[i].plot == plot) phosphor_clear(&g_ps[i]);
+    if (real_reset()) real_reset()(plot);
+}
+
+static uint32_t mix(uint32_t h, const void *p, int n)
+{
+    const uint8_t *b = p;
+    for (int i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+
+static void hold(uint8_t *pb)
+{
+    static struct { void *plot; uint32_t key; long long since; } H[2];
+    g_held = rd_int(pb, P_PERSIST) && pstop_held();
+    int i = H[0].plot == pb ? 0 : H[1].plot == pb ? 1 : !H[0].plot ? 0 : 1;
+    if (!g_held) { if (H[i].plot == pb) H[i].plot = NULL; return; }
+    uint32_t k = 2166136261u;
+    for (int c = 0; c < NCH; c++) {
+        void *wd = rd_ptr(pb, P_WD + 4 * c);
+        if (!wd || rd_ptr(wd, WD_FN)) continue;
+        const void *ds = rd_ptr(pb, P_DS + 4 * c);
+        uint32_t s = samples_hash(wd);
+        int n = 0;
+        k = mix(mix(k, &s, sizeof s), ds ? ds : pb + P_DS_DEF, DS_X1 + 4);
+        for (const char *sg = rd_ptr(wd, WD_FIRST); sg && n < 16; sg = rd_ptr(sg, SG_NEXT), n++) k = mix(k, sg + SG_START, SG_POS + 8 - SG_START);
+    }
+    long long t = now_us();
+    if (H[i].plot != pb) { H[i].plot = pb; H[i].since = t; }
+    else if (k != H[i].key && t - H[i].since > 1000000) persist_clear(pb);
+    H[i].key = k;
+}
+
+/* phoenix, from the drawing thread: the persistence as it is set, or off because the scope is stopped */
+void anolis_wave_plot_enable_persist(void *plot, int on, int ms)
+{
+    static void (*real)(void *, int, int);
+    if (!real) real = (void (*)(void *, int, int))phook_real_fn("libanolis", "anolis_wave_plot_enable_persist");
+    if (!real || (!on && pstop_held())) return;
+    real(plot, on, ms);
+}
+
 typedef int (*waves_t)(void *);
 static int waves(void *plot);
+/* libanolis's drawing. Every quarter of the persistence time it takes the
+ * frame into the earlier traces and drops those that are too old; not
+ * while they are held. */
+static int stock_waves(waves_t real, void *plot)
+{
+    if (!g_held) return real(plot);
+    int ms = rd_int(plot, P_PERSIST_T), never = 0x7fffffff;
+    memcpy((uint8_t *)plot + P_PERSIST_T, &never, sizeof never);
+    int r = real(plot);
+    memcpy((uint8_t *)plot + P_PERSIST_T, &ms, sizeof ms);
+    return r;
+}
+
 int anolis_wave_plot_waves(void *plot)
 {
-    if (plot) view_move(plot);
+    if (plot) { hold(plot); view_move(plot); }
     int r = waves(plot);
     view_back();
     return r;
@@ -1060,7 +1133,7 @@ static int waves(void *plot)
     if (!plot || !wp.engine || !understood(pb)) {
         if (plot && wp.engine) stats(now_us());
         pcopy_mark_all();                     /* libanolis draws into the frame */
-        return real(plot);
+        return stock_waves(real, plot);
     }
 
     int w = rd_int(pb, P_W), h = rd_int(pb, P_H), ret = 0;
@@ -1083,11 +1156,11 @@ static int waves(void *plot)
             free(scratch);
             scratch = malloc((size_t)w * h * 2);
             scratch_n = scratch ? w * h : 0;
-            if (!scratch) { pcopy_mark_all(); return real(plot); }
+            if (!scratch) { pcopy_mark_all(); return stock_waves(real, plot); }
         }
         uint16_t *fr = rd_ptr(pb, P_PIX);
         memcpy(pb + P_PIX, &scratch, sizeof scratch);
-        ret = real(plot);
+        ret = stock_waves(real, plot);
         memcpy(pb + P_PIX, &fr, sizeof fr);
     }
 #ifdef WAVE_CHECK
@@ -1119,11 +1192,8 @@ static int waves(void *plot)
 }
 
 /* phoenix clears the persistence (new settings, Clear Persist): ours too */
-typedef int (*preset_t)(void *);
 int anolis_wave_plot_persist_reset(void *plot)
 {
-    static preset_t real;
-    if (!real) real = (preset_t)phook_real_fn("libanolis", "anolis_wave_plot_persist_reset");
-    for (int i = 0; i < 4; i++) if (g_ps[i].plot == plot) phosphor_clear(&g_ps[i]);
-    return real ? real(plot) : 0;
+    if (!pstop_stopping()) persist_clear(plot);
+    return 0;
 }

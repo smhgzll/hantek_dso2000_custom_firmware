@@ -68,6 +68,29 @@ int main(void)
     r = drain(q, n, down, up, 0, 0);
     CHECK(r == 1 && up[40] == 12, "knob: %d reads, %d steps", r, up[40]);
 
+    /* steps that waited: phoenix's acceleration for each 40 ms of them, not for all at once */
+    CHECK(pkey_fast(1) == 1 && pkey_fast(2) == 2 && pkey_fast(3) == 2 && pkey_fast(4) == 4 && pkey_fast(9) == 16 && pkey_fast(15) == 128 && pkey_fast(16) == 200, "phoenix's law");
+    for (int gap = 3; gap <= 100; gap++) {
+        n = 0;
+        for (int i = 0; i < 12; i++) { n = add(q, n, 40, 1, 1000 + i * gap); n = add(q, n, 40, 0, 1000 + i * gap); }
+        unsigned t = pkey_total(q, n), one = (unsigned)(39 / gap) + 1;              /* so many fall into 40 ms */
+        CHECK(gap < 20 || t == 12, "slow: %u of 12 steps at %d ms", t, gap);
+        CHECK(t <= 200 && t >= pkey_fast(one > 12 ? 12 : one), "%u at %d ms", t, gap);
+    }
+    n = 0;
+    for (int i = 0; i < 12; i++) n = add(q, n, 40, 0, 1000 - i);                    /* the clock went back */
+    CHECK(pkey_total(q, n) == 12, "clock set back: %u", pkey_total(q, n));
+
+    /* which knobs' next step waits for a picture: positions and scales, not the level, not V0 */
+    for (int v = 37; v <= 52; v++) {
+        n = add(q, 0, v, 1, 0);
+        CHECK(!pkey_moves(q, n), "the press of knob %d is no step", v);
+        n = add(q, n, v, 0, 0);
+        CHECK(pkey_moves(q, n) == (v < 43 || v > 46), "knob %d", v);
+    }
+    n = add(q, 0, 18, 1, 0); n = add(q, n, 18, 0, 0);
+    CHECK(!pkey_moves(q, n), "a key is no knob");
+
     /* the read ends between a step's press and release */
     memset(up, 0, sizeof up); n = 0;
     for (int i = 0; i < 5; i++) { n = add(q, n, 40, 1, i); if (i < 4) n = add(q, n, 40, 0, i); }

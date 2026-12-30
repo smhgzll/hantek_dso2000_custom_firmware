@@ -1645,8 +1645,8 @@ static void watch_poll(void)
             for (int j = 0; j < g_watch[b].part[i].n; j++) k = (k ^ g_watch[b].part[i].p[j]) * 16777619u;
         if (k == g_watch[b].was) continue;
         g_watch[b].was = k;
-        if (b && g_layout <= 0) continue;
         int a[4] = { g_watch[b].x, g_watch[b].y, g_watch[b].w, g_watch[b].h };
+        if (b && g_layout <= 0) { a[0] = 668; a[2] = 118; }    /* Hantek's own look has it further right */
         g_inv(g_main_win, a);
     }
 }

@@ -187,7 +187,87 @@ HIDDEN const ovl_panel_t *ppace_note(void)
 static int pace_now(void) { return pspec_full() ? PC_SMOOTH : theme_pace(); }
 
 /* ------------------------------------------------------------ the two threads */
+void anolis_async_task_pause(void *task, int on);
 static int g_frames;                            /* futex: counts what the acquisition thread has put into the queue */
+
+/* ------------------------------------------- a picture for every step of a knob */
+/* Every step of a position, scale or trigger knob ends the capture that runs, and the
+ * next one starts with the new setting. Steps that come sooner than a capture and its
+ * picture take let none of them end: the trace stands still while the knob turns and
+ * jumps when it stops. So the next step waits (pkey.c, select()) until a picture made
+ * after the last one is on the screen; what comes meanwhile is then one step of so
+ * many clicks. It never waits longer than HOLD_MOST, nor when there are no pictures
+ * (Normal without a trigger), nor behind dsomod's own screens. */
+#define HOLD_LEAST  40                          /* ms */
+#define HOLD_MOST   300
+#define HOLD_QUIET  400                         /* no picture for so long: nothing to wait for */
+static volatile int g_drawn;                    /* the number of the last frame on the screen, counted as g_frames */
+static volatile int g_drawn_at, g_gap;          /* ms: when that was; the usual time between two, smoothed */
+static int g_hold, g_hold_no, g_hold_at, g_hold_ms;
+static int g_move;                              /* 1: the hooks below are in place */
+
+static int now_ms(void) { return (int)(uint32_t)(clock_us(CLOCK_MONOTONIC) / 1000); }
+
+/* the UI thread has carried out a step */
+HIDDEN void ppace_step(void);
+HIDDEN void ppace_step(void)
+{
+    int t = now_ms(), most = g_gap * 3 / 2;
+    g_hold = 0;
+    if (!g_move || pspec_full() || proll_on() || theme_pace() == PC_STOCK || t - g_drawn_at > HOLD_QUIET) return;
+    if (*(const volatile uint8_t *)(uintptr_t)P_STOPPING) return;        /* phoenix moves the old record itself, below */
+    g_hold_ms = most < HOLD_LEAST ? HOLD_LEAST : most > HOLD_MOST ? HOLD_MOST : most;
+    g_hold_no = g_frames;
+    g_hold_at = t;
+    g_hold = 1;
+}
+
+/* While a position knob turns, phoenix (key up, 0x31e70) keeps the capture stopped,
+ * draws the last record again at its new place after every step, and goes on when the
+ * knob has rested for 200 to 400 ms (0x2f690, in its status timer): what is on the
+ * screen is an old record for as long as somebody turns. With a capture and its picture
+ * done in less than MOVE_GAP it can go on at once, as phoenix itself does after a step
+ * of a scale knob: the next record is there sooner than the old one would be drawn
+ * again. A slower one, Average (it would start afresh with every step), roll and scan,
+ * a stopped scope and one that waits for a trigger stay with the old record. */
+#define P_TURNING    0x9812dcu                  /* int: a position knob turned, the capture stands still */
+#define P_RUNNING    0x98d164u                  /* uint8 */
+#define P_READ_MODE  0x98d158u                  /* int: 0 normal, 1 roll, 2 scan */
+#define P_ACQ_TYPE   0x98d154u                  /* int: 1 average */
+#define MOVE_REDRAW  0x31c20u                   /* void (window): the last record once more */
+#define MOVE_GO_ON   0x5abdcu                   /* void (void): acq_thread_resume() */
+#define MOVE_V       0x320d8u                   /* the two calls of MOVE_REDRAW: vertical, */
+#define MOVE_H       0x32318u                   /* horizontal */
+#define MOVE_PAGE    0x8000u
+#define ACCEL        0x27ba8u                   /* unsigned (unsigned steps): pkey_accel() */
+#define MOVE_GAP     130                        /* ms */
+int pla_call_hook(uint32_t site, uint32_t page, void *to) HIDDEN;      /* pla.c */
+unsigned pkey_accel(unsigned steps) HIDDEN;     /* pkey.c */
+
+static void knob_moved(void *window)
+{
+    if (*(const volatile uint8_t *)(uintptr_t)P_RUNNING && *(const volatile int *)(uintptr_t)P_READ_MODE == 0 &&
+        *(const volatile int *)(uintptr_t)P_ACQ_TYPE != 1 && theme_pace() != PC_STOCK && !pspec_full() && !proll_on() &&
+        g_gap && g_gap < MOVE_GAP && now_ms() - g_drawn_at < HOLD_QUIET) {
+        *(volatile int *)(uintptr_t)P_TURNING = 0;
+        ((void (*)(void))(uintptr_t)MOVE_GO_ON)();
+        anolis_async_task_pause(*(void *const volatile *)(uintptr_t)P_DRAW, 0);
+        return;
+    }
+    ((void (*)(void *))(uintptr_t)MOVE_REDRAW)(window);
+}
+
+/* 1: the next step has to wait */
+HIDDEN int ppace_hold(void);
+HIDDEN int ppace_hold(void)
+{
+    if (g_hold && g_drawn - g_hold_no > 0) g_hold = 0;
+    if (g_hold && now_ms() - g_hold_at > g_hold_ms) {
+        g_hold = 0;                             /* slower than it was (the trigger is lost: Auto waits 0.1 s): */
+        if (g_gap < HOLD_MOST) g_gap *= 2;      /* the next step waits longer */
+    }
+    return g_hold;
+}
 
 /* before a capture; the thread has no lock */
 static void before_capture(const void *t, int mode)
@@ -229,6 +309,8 @@ static void before_frame(const void *task, int mode)
 {
     const void *t = *(const void *const *)((const char *)task + 0x1c);
     int64_t t0 = clock_us(CLOCK_MONOTONIC), now = t0;
+    static int taken;                           /* the last time round there was a frame: it is on the screen now */
+    if (taken) { g_drawn = *(volatile int *)&g_frames - queued(); g_drawn_at = (int)(uint32_t)(t0 / 1000); taken = 0; }
     while (mode != PC_STOCK && now - t0 < 100000) {
         int n = *(volatile int *)&g_frames;
         if (queued() || commands() || (t && asked_to_pause(t))) break;
@@ -238,8 +320,12 @@ static void before_frame(const void *task, int mode)
     }
     if (queued()) {
         int64_t d = now - ST.last;
-        if (ST.last && d < 2000000) { ST.frames++; ST.gap_sum += d; if (d > ST.gap_max) ST.gap_max = d; }
+        if (ST.last && d < 2000000) {
+            ST.frames++; ST.gap_sum += d; if (d > ST.gap_max) ST.gap_max = d;
+            g_gap = g_gap ? (g_gap * 3 + (int)(d / 1000)) / 4 : (int)(d / 1000);
+        }
         ST.last = now;
+        taken = 1;
     }
 }
 
@@ -416,6 +502,7 @@ static void keep_start(void)
     phook_report("refresh", "on", "markers and boxes follow SCPI commands");
 }
 
+static void move_start(void);
 static uint32_t fnv1a(uint32_t at, uint32_t n)
 {
     const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)at;
@@ -445,4 +532,24 @@ HIDDEN void ppace_start(void)
     g_on = 1;
     jump(READY, (void *)wait_ready);            /* (fails: phoenix asks without a break, as before) */
     phook_report("pace", "on", "even frames, time left for the menus (Display > Refresh)");
+    move_start();
+}
+
+static void move_start(void)
+{
+    static const struct { uint32_t at, n, fnv; } C[] = {
+        { 0x320bc, 72, 0x4f400e61 }, { 0x322fc, 68, 0x91a201f4 }, { MOVE_REDRAW, 44, 0x76e35c82 },
+        { 0x2f690, 172, 0xd18870d4 }, { MOVE_GO_ON, 52, 0x5a384df5 }, { ACCEL, 56, 0xfa81bd01 },
+    };
+    for (unsigned i = 0; i < sizeof C / sizeof C[0]; i++)
+        if (fnv1a(C[i].at, C[i].n) != C[i].fnv) {
+            phook_report_at("move", "stock", "code at ", C[i].at, " differs: the trace stands still while a position knob turns");
+            return;
+        }
+    if (jump(ACCEL, (void *)pkey_accel) || pla_call_hook(MOVE_V, MOVE_PAGE, (void *)knob_moved) || pla_call_hook(MOVE_H, MOVE_PAGE, (void *)knob_moved)) {
+        phook_report("move", "stock", "no page at 0x8000: the trace stands still while a position knob turns");
+        return;
+    }
+    g_move = 1;
+    phook_report("move", "on", "captures go on while a position knob turns");
 }

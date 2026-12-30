@@ -185,6 +185,14 @@ settings. Switched off during the measurement, the scope came up with the genera
 long, a load, a jump to `0x70ec0` with `home/setup/last.pho` and that text's address. `pkey.c` compares the three and puts a jump to its own
 version there. Boot report line `lent`.
 
+### Position knobs (pkey.c, ppace.c)
+
+On the release of a position knob phoenix (`0x31e70`) pauses the capture, sets "a knob turns" (`0x9812dc`) with the time (`0x9c273c`) and draws the last record at its new place (`0x31c20`).
+`0x2f690`, called by the 200 ms timer, ends the pause when the time is more than 200 ms old. `knob_moved()` stands in for the two calls of `0x31c20` (`0x320d8` vertical, `0x32318` horizontal): it takes the note back and
+resumes the capture (`0x5abdc`), or calls phoenix's function where [the capture cannot go on](PERFORMANCE.md#a-position-knob-no-longer-stops-the-capture). `ppace_hold()` tells `select()` in `pkey.c` to keep the next steps
+back until the picture is there; meanwhile they are read into `pkey.c`'s own queue, so that the kernel's does not overflow. phoenix's rule for fast turning, `0x27ba8`, goes to `pkey_accel()`, which gets the steps of 40 ms
+at a time by their time stamps. Boot report line `move`.
+
 ## A full screen of dsomod's own
 
 The LCR meter, the impedance graph, the part tester and the voltmeter ([METER.md](METER.md)) draw on the whole LCD while phoenix goes on under them as the driver of the channels and the
@@ -593,6 +601,15 @@ called at `0x5c360`) and asks each time whether there was a trigger (`0xb5f50`).
 * In scan mode (from 100 ms/div on) phoenix does not stop at once but notes it (`0x995ab7`) and stops when the record is complete.
   In Normal without a trigger that never happens, and while it is noted all other keys are ignored. `pstop_round()` carries it out when the FPGA only waits.
 
+### Persistence at Stop
+
+phoenix clears the earlier traces at Stop (its pause for any reason does) and switches persistence off in the wave plot until the next Run. The Stop key (`0x33670`) and SCPI (`0x5b3f4`)
+reach the same pause as a changed setting, so `rec_pause()` in `pscpi.c` tells `pstop.c` its return address: `pstop_stopping()` is true for these two only.
+
+* `anolis_wave_plot_persist_reset()` does nothing during such a pause, and `anolis_wave_plot_enable_persist()` ignores "off" while the scope is stopped and persistence is set (`0x9976ec`).
+* `hold()` in `pwave.c` keeps the traces from fading while stopped, in dsomod's looks and in libanolis's own drawing. It compares the stopped trace, its place and scale from picture to picture: when they
+  change, the earlier traces are cleared, because they would not belong to it.
+
 ## Zoom of a stopped record (pzoom.c)
 
 phoenix can read a part of a stopped record: `acq_rewindow_stopped_frame` (`0x587cc`) does it when the time base is turned while the scope is stopped.
@@ -648,7 +665,7 @@ The mod `20-bmp2png` did the PNGs until now: a program that looks for BMP files 
 After a change over SCPI or from the web page two boxes of the main window kept their old text: the generator's (phoenix asks its draw task
 for that repaint under the number 10, and the function that picks the box, `0x2709c`, knows it as 5), and the trigger level in the status
 bar (the marker moves, the text stays). `pui_watch()` gets the places in phoenix's memory that such a text is made of, and
-`pui_frame()` compares them every fourth frame; after a change it invalidates the box, in the GUI thread, as phoenix does itself:
+`pui_frame()` compares them every fourth frame; after a change it invalidates the box (in Hantek's own look its place there), in the GUI thread, as phoenix does itself:
 
 | Box | Watched |
 |---|---|
@@ -776,6 +793,8 @@ hooks (/tmp/dsomod-report.hooks):
 | `stat_digits` | first frame | the FNV-1a hashes of `meas_stats_get` (0x517bc, 116 bytes), `meas_format_stat_value` (0x54544, 80 bytes) and the items' table of units (0xca290, 32 bytes) | `stock`: Measure → Statistics with phoenix's two decimals |
 | `place` | first frame | the FNV-1a hashes of phoenix's level finder and its average; libanolis's table of weights `Sa_l`, `Sa_r` | `stock`: the trace is placed phoenix's way, with libanolis's weights |
 | `pace` | first frame | the code around phoenix's two waits; the FNV-1a hashes of its frame queue's put and of its question "is the record there?" | `stock`: phoenix's own rhythm |
+| `stop` | first frame | the FNV-1a hashes of phoenix's Stop, of its picture of a stopped record, of the question for a trigger, and of the places the Stop key and SCPI pause from | `stock`: a late trigger changes the stopped picture; persistence is cleared at Stop |
+| `move` | first frame | the FNV-1a hashes of the two places in the knobs' handler, of the function that draws the last record, of the timer that ends the pause, of the resume, and of the rule for fast turning | `stock`: the capture stops while a position knob turns |
 | `cover` | first frame | the FNV-1a hashes of the two measurement functions and of the one that sets their texts | `partly`: no drawing under a covering screen, but measurements go on |
 | `zoom` | first frame | the FNV-1a hashes of 11 functions: the main and the Zoom window's time base and position, frame allocation and release, the picture of a stopped record, the drawing's points and rate | `stock`: Zoom stretches the picture's points |
 | `math` | first frame | `cover`'s jump is there; the FNV-1a hashes of the functions and tables for Math's settings, the FFT's window, the listeners | `stock`: phoenix's floating point, no average, one position for all, the centre frequency gets lost |

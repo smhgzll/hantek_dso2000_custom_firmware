@@ -63,6 +63,28 @@ time, that is phoenix's rule and stays. phoenix takes 30 % of the processor mean
 `PACE=smooth|economy|stock` in `/etc/dsomod/theme.conf`, or `dsomod theme pace VALUE`.
 Code: `ppace.c`.
 
+### A position knob no longer stops the capture
+
+With the first step of a position knob phoenix stops the capture. It draws the last record at its new place for every step, and only the timer that runs every 200 ms starts the capture
+again when the knob has rested for more than 200 ms. So the wave on the screen is an old one as long as one turns.
+
+Now the capture goes on. After a step, the next one waits until a picture that was made after it is on the screen; the steps that come meanwhile are counted together.
+The wait is at most one and a half times the usual time between two pictures, 40 to 300 ms. Without it a fast knob would send a new setting before the last capture is complete, and none ever would be.
+The knobs feel as before: phoenix's rule for fast turning (more than two steps at once count more) gets the steps of 40 ms at a time, whatever the wait was.
+
+It stays phoenix's way in Roll and Scan, with Average, while a picture takes longer than 0.13 s, and with `Refresh` = `Stock`. The level knob and V0 never wait.
+
+Emulator, 200 µs/div, one step every 40 ms for 6 s:
+
+| | phoenix | dsomod |
+|---|---|---|
+| vertical position: captures a second | 0 | 30.5 |
+| horizontal position: captures a second | 0 | 25.1 |
+| pictures of a new record a second, vertical / horizontal | 0 | 23.7 / 15.5 |
+| the trace is drawn at a new place, times a second | 25 | 12 |
+
+Not measured on a real scope yet. Code: `ppace.c` (`knob_moved()`, `ppace_hold()`), `pkey.c`.
+
 ## Readouts and FPS
 
 **Display → Readouts** (page 3): the shortest time between two values of a measurement at the bottom of the screen. A value that changes with every picture cannot be read, and each

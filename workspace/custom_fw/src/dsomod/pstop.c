@@ -27,6 +27,11 @@
  * Two places: the call of acq_rewindow_stopped_frame for a stopped scope
  * (0x5c360), and fpga_get_trig_status (0xb5f50), whose answer is changed for
  * the call inside that function only (0x59f7c).
+ *
+ * Persistence (Display > Persist): at Stop phoenix clears the earlier traces,
+ * in its pause before the setting (0x31d90; pscpi.c has the jump there), and
+ * switches persistence off until the next Run. pstop_stopping() and
+ * pstop_held() tell pwave.c, which keeps them.
  */
 #include <stdint.h>
 #include <sys/mman.h>
@@ -52,12 +57,26 @@ void pzoom_stopped(void *frame) HIDDEN; /* pzoom.c */
 #define PENDING   0x995ab7u             /* u8: Stop was asked for, and waits for the record under way */
 #define STOP_ACQ  0x5b2a4u              /* void (void): stops, and tells the screen; the state machine calls it from this thread too */
 
+#define PERSIST   0x9976ecu             /* int: Display > Persist: 0 off, -1 infinite, or ms */
+#define KEY_STOP  0x33670u              /* after bl 0x31d90: the Run/Stop key, running */
+#define CMD_STOP  0x5b3f4u              /* the same in :RUNning OFF */
+
 #define U8(a)  (*(const volatile uint8_t *)(uintptr_t)(a))
 #define I32(a) (*(const volatile int32_t *)(uintptr_t)(a))
 
 static int g_on;
 static int g_ran, g_sweep;              /* it ran in the last round, and how (Single is taken back at Stop) */
 static volatile int g_hold;             /* stopped while the FPGA waited: its next record is not ours */
+
+static int g_keep;                      /* phoenix's code around its persistence is as expected */
+static volatile int g_stopping;
+
+HIDDEN void pstop_pausing(uint32_t from);
+void pstop_pausing(uint32_t from) { g_stopping = g_keep && (from == KEY_STOP || from == CMD_STOP); }     /* pscpi.c, around phoenix's pause */
+HIDDEN int pstop_stopping(void);
+int pstop_stopping(void) { return g_stopping; }
+HIDDEN int pstop_held(void);
+int pstop_held(void) { return g_keep && !U8(RUNNING) && I32(PERSIST) != 0; }
 
 static int waits(unsigned v)            /* no record under way: bit 1 complete; bits 7-10: 1 filling, 2 waiting, more: triggered */
 {
@@ -143,6 +162,7 @@ void pstop_start(void)
             phook_report_at("stop", "stock", "the code at ", FN[i].at, " differs: in Normal a trigger after Stop changes the picture");
             return;
         }
+    g_keep = fnv1a(KEY_STOP - 4, 20) == 0x39825f63 && fnv1a(CMD_STOP - 4, 16) == 0x069506d4 && fnv1a(0x71cf4u, 16) == 0xd270a785;
     if (!pdeep_on() || jump(TRIGGERED, (void *)triggered) || pla_call_hook(SITE, VENEER, (void *)stopped)) {
         phook_report("stop", "stock", "no room for the jump: in Normal a trigger after Stop changes the picture");
         return;

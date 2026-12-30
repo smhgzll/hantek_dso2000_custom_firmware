@@ -25,6 +25,7 @@
  * plots smaller than 400 x 300 (the zoom view's halves).
  */
 #define _GNU_SOURCE
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -296,8 +297,10 @@ int pla_call_hook(uint32_t site, uint32_t page, void *fn)
     void *m = (void *)syscall(SYS_mmap2, page, 0x1000, PROT_READ | PROT_WRITE,
                               MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if ((uintptr_t)m != page) {
-        if ((unsigned long)m < (unsigned long)-4096) syscall(SYS_munmap, m, 0x1000);
-        return -1;
+        if ((unsigned long)m < (unsigned long)-4096) { syscall(SYS_munmap, m, 0x1000); return -1; }
+        const volatile uint32_t *is = (const volatile uint32_t *)(uintptr_t)page;
+        if (errno != EEXIST || is[0] != 0xe51ff004 || is[1] != (uint32_t)(uintptr_t)fn) return -1;
+        return patch_word(site, bl_to(site, page));           /* a second call of the same function */
     }
     volatile uint32_t *v = m;
     v[0] = 0xe51ff004; v[1] = (uint32_t)(uintptr_t)fn;

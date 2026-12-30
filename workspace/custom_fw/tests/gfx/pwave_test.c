@@ -29,6 +29,9 @@ int palign_view(int ch, const int16_t *d, int n, double start, double span, doub
 { (void)ch; (void)d; (void)start; (void)span; (void)move; *valid = n; return 0; }
 void pcopy_mark(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
 void pcopy_mark_all(void) { }
+/* pstop.c: the scope runs */
+int pstop_held(void) { return 0; }
+int pstop_stopping(void) { return 0; }
 #include "pwave.c"
 
 #define W 770

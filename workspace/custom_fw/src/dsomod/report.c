@@ -65,6 +65,7 @@ static const struct { const char *name, *when, *what; } HOOKS[] = {
     { "place",      "first frame", "FNV-1a of phoenix's level finder and its average, libanolis's table of weights (palign.c)" },
     { "pace",       "first frame", "the code around phoenix's two waits, FNV-1a of its frame queue's put (ppace.c)" },
     { "refresh",    "first frame", "code words of phoenix's refresh and of libanolis's task functions (ppace.c keep_start)" },
+    { "move",       "first frame", "FNV-1a of the two position knob branches (0x320bc, 0x322fc), the redraw 0x31c20, 0x2f690 and 0x5abdc (ppace.c)" },
     { "auto",       "first frame", "FNV-1a of phoenix's Auto and of its function for a time base (pauto.c)" },
     { "cover",      "first frame", "FNV-1a of phoenix's 2 measurement functions and of the one that sets their texts (pcover.c)" },
     { "gpio",       "first frame", "FNV-1a of phoenix's 2 functions for its GPIO pins (pgpio.c)" },

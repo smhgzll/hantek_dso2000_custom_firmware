@@ -453,6 +453,7 @@ __asm__(".text\n.arm\n.align 2\n.hidden rec_pause_rest\n.global rec_pause_rest\n
         ".type rec_pause_rest, %function\nrec_pause_rest:\n"
         "    push {r4, lr}\n    ldr r4, 1f\n    ldr pc, 2f\n1:  .word 0xe8838\n2:  .word 0x31d98\n");
 
+void pstop_pausing(uint32_t from) __attribute__((visibility("hidden")));
 static void rec_drop(void);
 static int g_ui_tid, g_run_tid;                /* the GUI thread; the one in run(), 0 = none, or it reads a record */
 
@@ -464,7 +465,9 @@ static void rec_pause(void)
         int tid = syscall(SYS_gettid);
         if (tid == g_run_tid || (tid == g_ui_tid && tid)) rec_drop();
     }
+    pstop_pausing((uint32_t)(uintptr_t)__builtin_return_address(0));       /* pstop.c: is it Stop? Then persistence stays */
     rec_pause_rest();
+    pstop_pausing(0);
 }
 
 static int jump(uint32_t at, void *to)
