@@ -683,7 +683,7 @@ drives them from its pins (inferred).
 | 6 / 7 | 0 only for volts/div index 2, else 1; 2 is the lowest index phoenix sets, so most likely the most sensitive step (inferred). While it is 0, the FPGA sets the full scale of the ADC converters sampling that channel to its minimum ([What the FPGA writes into the ADC](#what-the-fpga-writes-into-the-adc); decoded bitstream) |
 | 14-15 | 00 when the trigger source is EXT, 11 otherwise and when the generator is switched on |
 
-phoenix waits 5 ms after each gain change (code).
+phoenix waits 5 ms after each gain change (code). dsomod waits only when the word changed ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-inputs-waits-pinputc)).
 
 **Offsets and calibration** (code):
 

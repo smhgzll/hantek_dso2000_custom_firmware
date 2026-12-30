@@ -626,6 +626,21 @@ A scan leaves dots out in front of the place where it writes (`0x26fdc`, 21 pixe
 
 It stays out while a receiver of dsomod's uses the ring, and Stop then Run still begins with an empty screen. Emulator only; `make test-gfx` runs it against a make-believe ring with a slow bus, noise and an inverted channel.
 
+## The inputs' waits (pinput.c)
+
+With every change of a setting phoenix sends all settings again (`acq_apply_settings`, `0x57038`). A step of the time base therefore also sends the relays, the gain and the offset
+DAC of both channels, with the values they have. phoenix waits 5 ms after the gain (`0xbba10`) and 5 ms after the DAC (`0xc01c8`), for each channel: 20 ms in every step, in
+which no picture is taken.
+
+* All frames are still sent, in the same order. Only the waits are different: they last until 5 ms after the last *change* of the word for relays and gains (W 0x7a), or of
+  that channel's DAC (W 0x73, W 0x72).
+* Two functions are replaced as a whole: the one that sends the word (`0xc3580`), because it has to be seen whether it changed, and the one for the DACs (`0xc0174`).
+  The third place is the call of `usleep` in `verti_hw_set_gain`.
+* A step of V/div, a change of coupling or position, Auto and Self Cal change these values, so they wait as before.
+
+Measured in the emulator (2026-12-30), from the first to the last frame of a step: time base 35 to 39 ms before, 14 to 19 ms after, 49 frames each. V/div and position are unchanged. The
+first step after phoenix's start still waits: the hook has not seen the values yet. Not measured on a real scope.
+
 ## The beep for a USB stick (pbeep.c)
 
 `/etc/mdev/mount.sh` and `umount.sh` tell phoenix over D-Bus that a stick came or went. For every such message libanolis (`0x20eb4`) calls `anolis_event_src_sound()` with 20 ms, and phoenix's function for it sends
@@ -818,6 +833,7 @@ hooks (/tmp/dsomod-report.hooks):
 | `stop` | first frame | the FNV-1a hashes of phoenix's Stop, of its picture of a stopped record, of the question for a trigger, and of the places the Stop key and SCPI pause from | `stock`: a late trigger changes the stopped picture; persistence is cleared at Stop |
 | `move` | first frame | the FNV-1a hashes of the two places in the knobs' handler, of the function that draws the last record, of the timer that ends the pause, of the resume, and of the rule for fast turning | `stock`: the capture stops while a position knob turns |
 | `keep` | first frame | the FNV-1a hashes of the two places in the state machine that clear the buffer, of the calls that send a channel's position, of the function that sends it, of the two calls that store samples and that function, and of the scan's gap | `stock`: Roll and Scan start anew after each change |
+| `input` | first frame | the FNV-1a hashes of the functions that send the relays' word (`0xc3580`, `0xc0134`), an offset DAC (`0xc0174`), 4 bytes to the FPGA (`0xc3560`) and of `verti_hw_set_gain` (`0xbb990`); another phoenix: the waits stay |
 | `cover` | first frame | the FNV-1a hashes of the two measurement functions and of the one that sets their texts | `partly`: no drawing under a covering screen, but measurements go on |
 | `zoom` | first frame | the FNV-1a hashes of 11 functions: the main and the Zoom window's time base and position, frame allocation and release, the picture of a stopped record, the drawing's points and rate | `stock`: Zoom stretches the picture's points |
 | `math` | first frame | `cover`'s jump is there; the FNV-1a hashes of the functions and tables for Math's settings, the FFT's window, the listeners | `stock`: phoenix's floating point, no average, one position for all, the centre frequency gets lost |

@@ -579,6 +579,7 @@ void pgpio_start(void) HIDDEN;
 void pdeep_start(void) HIDDEN;
 void pstop_start(void) HIDDEN;
 void pkeep_start(void) HIDDEN;
+void pinput_start(void) HIDDEN;
 void psafe_start(void) HIDDEN;
 int pstop_on(void) HIDDEN;
 void pzoom_start(int stop) HIDDEN;
@@ -645,6 +646,7 @@ int anolis_wave_plot_backgroud(void *plot)
     if (g_phoenix) pcopy_start();              /* only what changed is copied (pcopy.c), once */
     if (g_phoenix) ppace_start();              /* even frames (ppace.c), once */
     if (g_phoenix) pkeep_start();              /* Roll and Scan keep their samples (pkeep.c), once */
+    if (g_phoenix) pinput_start();             /* no waits for inputs that did not change (pinput.c), once */
     if (g_phoenix) pauto_start();              /* Auto with two signals (pauto.c), once */
     if (g_exe_phoenix) menuext_tick();         /* the watchdog's message (menuext.c) */
     if (g_phoenix) pmeas_tick();               /* the measurement boxes have their values (pmeas.c) */

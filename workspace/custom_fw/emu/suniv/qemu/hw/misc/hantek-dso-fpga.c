@@ -309,9 +309,10 @@ static void fpga_log_frame(HantekDsoFpgaState *s)
     if (s->frame_tx[0] == 0xa0 && s->frame_len >= 4) {
         g_string_append_printf(hex, " -> 0x%04x", s->rd_value);
     }
-    qemu_log("dso-fpga: #%" PRIu64 " pe7=%d len %u tx%s%s\n", s->frames,
-             s->cs_aux, s->frame_len, hex->str,
-             s->frame_len > n ? " ..." : "");
+    qemu_log("dso-fpga: #%" PRIu64 " pe7=%d len %u tx%s%s @%" PRId64 "\n",
+             s->frames, s->cs_aux, s->frame_len, hex->str,
+             s->frame_len > n ? " ..." : "",    /* and the time, in us */
+             qemu_clock_get_us(QEMU_CLOCK_VIRTUAL));
     g_string_free(hex, true);
     memcpy(fpga_last, s->frame_tx, n);
     fpga_last_len = s->frame_len;
@@ -2471,6 +2472,9 @@ static void fpga_instance_init(Object *obj)
     object_property_add_uint32_ptr(obj, "square-mv", &s->square_mv,
                                    OBJ_PROP_FLAG_READWRITE);
     object_property_add_uint32_ptr(obj, "counter-off", &s->counter_off,
+                                   OBJ_PROP_FLAG_READWRITE);
+    /* the property "debug", but while it runs: 1 logs the frames of a moment */
+    object_property_add_uint32_ptr(obj, "log", &s->debug,
                                    OBJ_PROP_FLAG_READWRITE);
     /* a device under test on the generator (see the top of this file) */
     object_property_add_uint32_ptr(obj, "dut-fc-hz", &s->dut_fc_hz,

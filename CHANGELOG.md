@@ -34,6 +34,8 @@ Several of these faults of Hantek's software were found by looking for what Davi
 * **Roll and slow time bases keep their picture when a channel is moved.** Hantek's software froze it, threw every sample away and began with an empty screen. Now the whole trace
   moves, also the part that was taken before, and the capture goes on. A change of V/div, time base or trigger still begins anew.
 * **No black gap in a slow scan.** From 100 ms/div on, 21 pixels in front of the place where the trace is written were empty; now it is a mark of 3 pixels.
+* **A step of the time base waits 20 ms less.** With every change Hantek's software sets the relays, gains and offsets of both channels again and waits 5 ms four times for them
+  to settle, although nothing about them changed. Now it only waits after a real change. In the emulator a step takes about 15 ms at the FPGA instead of 36 ms.
 * **Persistence stays on the screen at Stop.** Hantek's software cleared it, so that a rare event was gone just when one stopped to look at it. It goes with Run, Clear Persist, or
   when the stopped trace is moved or scaled.
 * **Stop works at once in Normal from 100 ms/div on.** While the scope waited for a trigger there, Stop did nothing, and all other keys were dead until a trigger came.

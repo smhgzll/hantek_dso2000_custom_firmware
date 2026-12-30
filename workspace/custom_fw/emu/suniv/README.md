@@ -509,6 +509,7 @@ $X qom /machine/fpga dut-fc-hz 5000        # the generator through a 5 kHz RC lo
 $X qom /machine/fpga dut-diode-ohm 100     # CH2: 100 ohms in series with a diode (needs dut-fc-hz; 0 = off)
 $X qom /machine/fpga gen-to 0              # no cable from the generator (1: to CH1, 2: to CH2)
 $X qom /machine/fpga noise-mlsb 500        # half a code rms of noise
+$X qom /machine/fpga log 1                 # every frame to podman logs, with the time in us ("@..."); 0 = off
 $X qom /machine/fpga acquire false         # data ready goes low, the trace is not updated ("-global ...acquire=off")
 $X qom /machine/fpga status 0x842          # base value of 13
 $X qom /machine/fpga poke 26=0x100         # read value of any register
