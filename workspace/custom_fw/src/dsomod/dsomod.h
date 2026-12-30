@@ -22,6 +22,7 @@
 #define MENU_REQUEST  "/tmp/dsomod_menu_request"   /* watcher opens the menu (native.c) */
 #define LA_REQUEST    "/tmp/dsomod_la_request"     /* watcher opens "dsomod la screen" */
 #define CAM_REQUEST   "/tmp/dsomod_cam_request"    /* watcher opens "dsomod cam screen" */
+#define BOOT_REQUEST  "/tmp/dsomod_boot_request"   /* watcher opens "dsomod bootkey menu" */
 #define TERM_REQUEST  "/tmp/dsomod_term_request"   /* watcher opens "dsomod term" (usbkeys.c: Ctrl+Alt+T) */
 /* while the process whose number is in this file lives, USB keyboards are its
  * own: usbkeys.c lets them go and presses no panel keys (term_ui.c) */

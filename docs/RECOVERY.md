@@ -54,6 +54,8 @@ Nothing on this page ever touches Hantek's calibration, the model and serial num
 | Way | What to do | What happens |
 |---|---|---|
 | Front panel key | Hold **Help**, see [below](#the-boot-key-on-a-real-scope) | the boot menu |
+| Front panel key | Hold **Default Setup** in the same way | the boot menu, at **Factory defaults** |
+| Phoenix's menu | **Utility → System → Boot Menu** | the boot menu; it stops phoenix, and **Normal start** goes back |
 | USB keyboard (front port) | Hold **F12** for 2 s, at the same time as the Help key below | the boot menu |
 | USB stick | Put a file named `dsomod_safe` (it may be empty) in the stick's top folder. Have the stick in the front port while the scope starts | This start goes on in safe mode, with no menu. Every start does this while the stick is in |
 | By itself | Nothing. A start counts as good when phoenix has run for 45 s | After 3 starts in a row that did not get there, the next start is in safe mode. If that one fails too, the next one has all mods off |
@@ -81,7 +83,8 @@ moment while you hold the key; that does no harm.
 
 You can change the key, the hold time and the window in `/etc/dsomod/dsomod.conf`:
 `BOOTKEY` (front panel key code, 26 = Help, 0 = off), `BOOTKEY_USB` (USB keyboard key
-code, 88 = F12, 0 = off), `BOOTKEY_HOLD_MS` (2000) and `BOOTKEY_WINDOW` (20 s).
+code, 88 = F12, 0 = off), `BOOTKEY_DEFAULTS` (front panel key for the factory defaults,
+28 = Default Setup, 0 = off), `BOOTKEY_HOLD_MS` (2000) and `BOOTKEY_WINDOW` (20 s).
 
 ### The boot menu
 
@@ -92,11 +95,16 @@ code, 88 = F12, 0 = off), `BOOTKEY_HOLD_MS` (2000) and `BOOTKEY_WINDOW` (20 s).
 | F3 | Start without any mods | Restarts the scope with all mods off, for one start |
 | F4 | Reset dsomod settings | Sets dsomod's settings back to the defaults, then restarts. The network settings, WiFi, passwords and SSH keys stay |
 | F5 | Reset scope UI settings | Deletes phoenix's saved setup (`/data/setup/last.pho` and `/dso/etc/aslf/`), then restarts. Calibration, saved waveforms and setups on the stick stay |
+| F6 | Factory defaults | F4 and F5 together. The WiFi and network settings, passwords, SSH keys, the time zone, MQTT and every calibration stay |
 
-The side menu buttons F1 to F5 choose an item. You can also turn the V0 knob and push it;
-on a USB keyboard, use F1 to F5, the arrow keys and Enter. If no key is pressed for 60
-seconds, the menu picks safe mode. From the console, `dsomod bootkey menu` opens the same
-menu.
+The side menu buttons F1 to F6 choose an item. You can also turn the V0 knob and push it;
+on a USB keyboard, use F1 to F6, the arrow keys and Enter. If no key is pressed for 60
+seconds, the menu picks safe mode after the Help key or F12, and a normal start otherwise.
+From the console, `dsomod bootkey menu` opens the same menu, and `dsomod boot factory` resets
+at once, for the next start.
+
+**Back to Hantek's own software:** F3 for one start, `dsomod boot mods off` for all starts until
+`dsomod boot mods on`, and the uninstall package to remove dsomod.
 
 ### How to tell, and how to leave
 

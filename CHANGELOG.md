@@ -15,6 +15,8 @@ Several of these faults of Hantek's software were found by looking for what Davi
 * **Display → page 3 → Readouts:** how often the values of the measurements change (every picture, 0.15 s, 0.3 s, 0.5 s or 1 s), so that they can be read. **FPS** shows the pictures a
   second in the corner.
 * **Display → page 3 → Save Colors, Load Colors:** the colours in use as `dsomod-colors.theme` on the USB stick, to change on a computer or to take to another scope.
+* **Factory defaults.** Hold **Default Setup** when the scope's screen appears after switching on, or choose **Utility → System → Boot Menu**, then **F6**: the scope's settings and
+  dsomod's are back to the defaults. WiFi, passwords, the time zone and every calibration stay. The same menu starts Hantek's own software without dsomod (F3, for one start).
 * **A crash record.** When Hantek's program crashes, it now writes down where: `dsomod crash` shows it, `dsomod report` and the watchdog's log name it.
 
 ### Fixed
@@ -43,6 +45,8 @@ Several of these faults of Hantek's software were found by looking for what Davi
 * **CSV files:** the time column counts on (Hantek's writes the same time in every line), the lines have no comma too many at the end, and a full or removed USB stick is told
   instead of "Save Successfully". The voltages are the same as before. Eight times as fast in the emulator (40000 samples: 0.6 s instead of 4.9 s).
 * **`:SAVE:CSV` over SCPI crashed Hantek's program** now and then, because two of its threads drew the same picture.
+
+* **Reset dsomod settings** (boot menu) left the settings of the newer screens as they were: radio, screen saver, smoothing, saving, meters.
 
 All of it was tested in the emulator only.
 

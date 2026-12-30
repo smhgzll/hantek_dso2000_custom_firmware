@@ -1324,6 +1324,10 @@ int cmd_watch(int argc, char **argv)
                 unlink(CAM_REQUEST);
                 launch = 4; klog("camera asked for from phoenix");
             }
+            if (file_exists(BOOT_REQUEST)) {  /* phoenix's Utility > System > Boot Menu */
+                unlink(BOOT_REQUEST);
+                launch = 5; klog("boot menu asked for from phoenix");
+            }
             if (file_exists(TERM_REQUEST)) {  /* Ctrl+Alt+T on a USB keyboard (usbkeys.c) */
                 launch = 3; klog("terminal asked for from the keyboard");
             }
@@ -1343,6 +1347,7 @@ int cmd_watch(int argc, char **argv)
             oom_adj(0);                 /* the menu and the screen as any program */
             if (launch == 2) execl(self, "dsomod", "la", "screen", (char *)NULL);
             else if (launch == 4) execl(self, "dsomod", "cam", "screen", (char *)NULL);
+            else if (launch == 5) execl(self, "dsomod", "bootkey", "menu", (char *)NULL);
             else if (launch == 3) execl(self, "dsomod", "term", (char *)NULL);
             else execl(self, "dsomod", "menu", (char *)NULL);
             _exit(127);

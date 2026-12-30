@@ -17,6 +17,7 @@
 #                              factory reset daemon stay): until "on" / next start
 #   dsomod-boot reset-settings [--network]  dsomod's settings to defaults
 #   dsomod-boot ui-reset       phoenix's saved UI settings (last.pho, aslf)
+#   dsomod-boot factory        both
 #   dsomod-boot log            the last boot events
 #   dsomod-boot note TEXT      add a line to them
 #
@@ -347,9 +348,15 @@ reset_settings() {
   for f in dsomod.conf oc.conf; do
     if [ -f $S/$f ]; then cp $S/$f $D/$f.new && sync && mv -f $D/$f.new $D/$f; else rm -f $D/$f; fi
   done
-  rm -f $D/oc_pending $D/colors.conf $D/features.conf $D/theme.conf $D/arb.conf $D/bode.conf \
-        $D/curve.conf $D/la.conf $D/logger.conf $D/plugins.conf $D/usbkeys.conf $D/spectrum.conf $D/trigger.conf $D/terminal.conf \
-        $D/menu.d/*
+  # every settings file, also those of screens to come; the network's, the
+  # passwords and the time zone stay, and so does what is not a .conf (calibration)
+  for f in $D/*.conf; do
+    case "${f##*/}" in
+      dsomod.conf|oc.conf|network.conf|scpi_auth.conf|mqtt.conf|clock.conf) ;;
+      *) rm -f "$f" ;;
+    esac
+  done
+  rm -f $D/oc_pending $D/menu.d/*
   if [ "$1" = --network ]; then
     rm -f $D/network.conf $D/web_password $D/usbnet_mac $D/scpi_auth.conf
     rm -rf $D/ssh
@@ -379,7 +386,8 @@ case "$1" in
   mods)           mods "$2" ;;
   reset-settings) reset_settings "$2" ;;
   ui-reset)       ui_reset ;;
+  factory)        reset_settings; ui_reset ;;
   log)            cat $B/log 2>/dev/null ;;
   note)           shift; log "$*" ;;
-  *)              sed -n '2,25s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+  *)              sed -n '2,26s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac

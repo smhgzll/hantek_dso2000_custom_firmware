@@ -7,6 +7,7 @@
  *   dsomod native open-menu     ask the watcher ("dsomod watch") to open the
  *                               dsomod menu (it stops phoenix)
  *   dsomod native open-la       the same for the Logic Analyzer screen
+ *   dsomod native open-boot     and for the boot menu (bootkey.c)
  *   dsomod native open-cam      and for the Camera screen (cam_job.c)
  *                               (dsomod la screen, la_ui.c)
  *   dsomod native usb           USB devices on the front port
@@ -346,6 +347,7 @@ int cmd_native(int argc, char **argv)
     const char *c = argc > 1 ? argv[1] : "";
     if (!strcmp(c, "open-menu")) return open_screen(MENU_REQUEST, "dsomod menu");
     if (!strcmp(c, "open-la")) return open_screen(LA_REQUEST, "Logic Analyzer");
+    if (!strcmp(c, "open-boot")) return open_screen(BOOT_REQUEST, "boot menu");
     if (!strcmp(c, "open-cam")) return open_screen(CAM_REQUEST, "Camera");
     if (!strcmp(c, "usb"))       return usb_list();
     if (!strcmp(c, "net-info"))  return net_info();
@@ -379,6 +381,6 @@ int cmd_native(int argc, char **argv)
     if (!strcmp(c, "arb-shape")) return arb_native("shape", argc > 2 ? argv[2] : NULL);
     if (!strcmp(c, "arb-capture")) return arb_native("capture", NULL);
     if (!strcmp(c, "arb-usb"))   return arb_native("usb", NULL);
-    fprintf(stderr, "dsomod native open-menu | open-la | open-cam | usb | net-info | network 0|1 | adapters | time-sync | quick-save | save-wav | flash [-v] | logger 0|1 | logger-every N | bode 0|1 | bode-range N | curve 0|1 | curve-r OHMS | meter lcr|sweep|part|volt | segments 0|N | ext 0|1 | plugin-meas 0|1 | harmonics 0|1|2 | arb-slot N | arb-shape S | arb-capture | arb-usb\n");
+    fprintf(stderr, "dsomod native open-menu | open-la | open-cam | open-boot | usb | net-info | network 0|1 | adapters | time-sync | quick-save | save-wav | flash [-v] | logger 0|1 | logger-every N | bode 0|1 | bode-range N | curve 0|1 | curve-r OHMS | meter lcr|sweep|part|volt | segments 0|N | ext 0|1 | plugin-meas 0|1 | harmonics 0|1|2 | arb-slot N | arb-shape S | arb-capture | arb-usb\n");
     return 2;
 }

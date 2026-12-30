@@ -32,7 +32,7 @@ on a real scope**, unless it says otherwise in
 | **Trigger → On V/div, Auto Level, Sensitivity** | the level stays right when the V/div changes, finds a signal it misses, and can be finer or calmer ([docs/TRIGGER.md](TRIGGER.md)) |
 | **Save/Recall → Quick Save** | the whole record to the USB stick, for a PC to turn into CSV ([docs/QUICK_FETCH.md](QUICK_FETCH.md)) |
 | **Display → Theme, Wave Look, Grid Style** | display themes and how traces are drawn; `Stock` is Hantek's look ([docs/THEME_SPECIFICATION.md](THEME_SPECIFICATION.md)) |
-| **Utility → System** | the dsomod menu (below), Network on or off, the web server on or off, address, clock and time zone ([docs/CLOCK.md](CLOCK.md)), USB devices, the flash's health, calibration checks ([docs/CALIBRATION.md](CALIBRATION.md), [docs/GENCAL.md](GENCAL.md)), a report of what dsomod changed in phoenix ([docs/PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#check-list-and-boot-report)) |
+| **Utility → System** | the dsomod menu (below), Network on or off, the web server on or off, address, clock and time zone ([docs/CLOCK.md](CLOCK.md)), USB devices, the [boot menu](RECOVERY.md#the-boot-menu) (start without dsomod, factory defaults), the flash's health, calibration checks ([docs/CALIBRATION.md](CALIBRATION.md), [docs/GENCAL.md](GENCAL.md)), a report of what dsomod changed in phoenix ([docs/PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#check-list-and-boot-report)) |
 
 Without any setting:
 

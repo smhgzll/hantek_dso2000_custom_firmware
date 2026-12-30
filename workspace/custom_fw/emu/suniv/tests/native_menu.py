@@ -195,8 +195,8 @@ def run(c):
 
     sys_pos, nsys = first + names.index('System'), len(items) + 1      # + Return
     for n, (text, typ) in enumerate(items, 1):
-        if text == 'dsomod Menu' or typ != 'button':
-            continue                        # that one stops phoenix
+        if text in ('dsomod Menu', 'Boot Menu') or typ != 'button':
+            continue                        # these stop phoenix
         before = log(c).count('/ %s:' % text)
         if not press_system(c, n, nsys, sys_pos, nitems):
             check('button "%s": page found' % text, False)

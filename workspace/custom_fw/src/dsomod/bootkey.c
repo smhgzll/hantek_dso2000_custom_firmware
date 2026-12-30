@@ -2,7 +2,8 @@
  *
  *   dsomod bootkey          started in the background by dsomod-boot early
  *                           (S04dsomod-boot.sh) at every start; ends by itself
- *   dsomod bootkey menu     the boot menu now (stops phoenix)
+ *   dsomod bootkey menu     the boot menu now (stops phoenix); Utility >
+ *                           System > Boot Menu
  *   dsomod safe [...]       = dsomod-boot safe [...]
  *   dsomod boot [...]       = dsomod-boot [...]
  *
@@ -12,6 +13,8 @@
  * watches, for BOOTKEY_WINDOW seconds:
  *   - the front panel key BOOTKEY (default 26, Help), held BOOTKEY_HOLD_MS
  *     (default 2000): the boot menu;
+ *   - BOOTKEY_DEFAULTS (default 28, Default Setup), held as long: the boot
+ *     menu, at "Factory defaults";
  *   - the same for BOOTKEY_USB (default 88, F12) on any USB keyboard;
  *   - a file "dsomod_safe" in the USB stick's root (until 30 s after the
  *     window): this start goes on in safe mode, with no boot menu.
@@ -184,7 +187,9 @@ static const char *const ITEMS[] = {
     "Start without any mods",
     "Reset dsomod settings",
     "Reset scope UI settings",
+    "Factory defaults",
 };
+enum { I_NORMAL, I_SAFE, I_NOMODS, I_DSOMOD, I_UI, I_FACTORY };
 #define NITEMS ((int)(sizeof ITEMS / sizeof ITEMS[0]))
 static const char *const HELP[] = {
     "phoenix with dsomod, as usual",
@@ -192,28 +197,30 @@ static const char *const HELP[] = {
     "restarts; USB console and reset daemon stay",
     "dsomod's settings only; WiFi and passwords stay",
     "phoenix's saved setup; calibration stays",
+    "both of these; WiFi, passwords, time zone and calibration stay",
 };
 
-static void draw_menu(fb_t *fb, int sel, int left_s)
+static void draw_menu(fb_t *fb, int sel, int idle, int left_s)
 {
     fb_fill(fb, 0, 0, fb->w, fb->h, BM_BG);
     fb_text(fb, 32, 24, "dsomod boot menu", BM_TITLE, 3);
     for (int i = 0; i < NITEMS; i++) {
-        int y = 96 + i * 64;
-        if (i == sel) fb_fill(fb, 24, y - 8, fb->w - 48, 58, BM_SEL);
+        int y = 88 + i * 55;
+        if (i == sel) fb_fill(fb, 24, y - 6, fb->w - 48, 52, BM_SEL);
         fb_textf(fb, 40, y, i == sel ? 0xffffff : BM_TEXT, 2, "F%d  %s", i + 1, ITEMS[i]);
         const char *h = i == 0 && file_exists(SAFEBOOT_FILE) ? "restarts the scope without safe mode" : HELP[i];
-        fb_text(fb, 104, y + 30, h, i == sel ? 0xffffff : BM_DIM, 1);
+        fb_text(fb, 104, y + 28, h, i == sel ? 0xffffff : BM_DIM, 1);
     }
-    fb_textf(fb, 32, fb->h - 52, BM_DIM, 1,
-             "F1-F5, or the V0 knob and push it (USB keyboard: F1-F5, arrows, Enter).");
-    fb_textf(fb, 32, fb->h - 30, BM_DIM, 1,
-             "No key for %d s: %s.", left_s, ITEMS[1]);
+    fb_textf(fb, 32, fb->h - 48, BM_DIM, 1,
+             "F1-F6, or the V0 knob and push it (USB keyboard: F1-F6, arrows, Enter).");
+    fb_textf(fb, 32, fb->h - 26, BM_DIM, 1,
+             "No key for %d s: %s.", left_s, ITEMS[idle]);
     fb_flush(fb);
 }
 
-/* returns the item, or -1 if the screen could not be used (safe mode then) */
-static int run_menu(int timeout_s)
+/* sel: where it begins, idle: the item that is taken when nobody is there.
+ * Returns the item, or -1 if the screen could not be used (safe mode then) */
+static int run_menu(int sel, int idle, int timeout_s)
 {
     conf_t cf = {0};
     conf_load(&cf, MAIN_CONF);
@@ -221,13 +228,12 @@ static int run_menu(int timeout_s)
     if (fb_open(&fb, "/dev/fb0")) return -1;
     if (input_open(&in, &cf)) { fb_close(&fb); return -1; }
     input_settle(&in, 15000);                 /* the boot key is still held */
-    int sel = 1;
     long end = ms_now() + timeout_s * 1000L;
     int choice = -1;
     while (choice < 0) {
         long left = end - ms_now();
-        if (left <= 0) { choice = 1; break; }
-        draw_menu(&fb, sel, (int)(left / 1000) + 1);
+        if (left <= 0) { choice = idle; break; }
+        draw_menu(&fb, sel, idle, (int)(left / 1000) + 1);
         int raw = 0;
         int k = input_wait(&in, 1000, &raw);
         if (k == K_NONE) continue;
@@ -252,16 +258,16 @@ static void do_reboot(void)
     system("reboot -f");
 }
 
-static void boot_menu(void)
+static void boot_menu(int sel, int idle)
 {
     boot_log("boot menu");
     phoenix_stop();
-    int c = run_menu(60);
+    int c = run_menu(sel, idle, 60);
     char m[96];
     snprintf(m, sizeof m, "boot menu: %s", c >= 0 ? ITEMS[c] : "no screen, safe mode");
     boot_log(m);
     switch (c) {
-    case 0:
+    case I_NORMAL:
         if (!file_exists(SAFEBOOT_FILE)) { phoenix_start(); break; }
         /* this start is a safe one (dsomod safe on, the boot counter, all
          * mods off): dsomod's services did not start, so restart normally */
@@ -270,19 +276,24 @@ static void boot_menu(void)
         notice("Restarting", "The next start is a normal one.", NULL, NULL, 2000);
         do_reboot();
         break;
-    case 2:
+    case I_NOMODS:
         run_tool("mods", "once");
         notice("Restarting", "The next start runs without any mods.", NULL, NULL, 2000);
         do_reboot();
         break;
-    case 3:
+    case I_DSOMOD:
         run_tool("reset-settings", NULL);
         notice("Restarting", "dsomod's settings are back to the defaults.", NULL, NULL, 2000);
         do_reboot();
         break;
-    case 4:
+    case I_UI:
         run_tool("ui-reset", NULL);
         notice("Restarting", "phoenix's saved UI settings were removed.", NULL, NULL, 2000);
+        do_reboot();
+        break;
+    case I_FACTORY:
+        run_tool("factory", NULL);
+        notice("Restarting", "The scope's and dsomod's settings", "are back to the defaults.", NULL, 2000);
         do_reboot();
         break;
     default:
@@ -297,6 +308,7 @@ static int bootkey_watch(void)
     conf_t cf = {0};
     conf_load(&cf, MAIN_CONF);
     int key = (int)conf_int(&cf, "BOOTKEY", 26);
+    int dkey = (int)conf_int(&cf, "BOOTKEY_DEFAULTS", 28);
     int ukey = (int)conf_int(&cf, "BOOTKEY_USB", KEY_F12);
     long hold = conf_int(&cf, "BOOTKEY_HOLD_MS", 2000);
     long window = 1000L * conf_int(&cf, "BOOTKEY_WINDOW", 20);
@@ -304,7 +316,7 @@ static int bootkey_watch(void)
     if (window < 5000) window = 5000;
     int panel = -1, kbd[MAXKBD], nkbd = 0;
     char kname[MAXKBD][16];
-    long t_start = ms_now(), t0 = 0, held = 0, last_scan = 0;
+    long t_start = ms_now(), t0 = 0, held = 0, dheld = 0, last_scan = 0;
     for (;;) {
         long now = ms_now();
         if (now - last_scan >= (t0 ? 1000 : 500)) {
@@ -334,7 +346,14 @@ static int bootkey_watch(void)
             else if (!held) held = now;
             else if (now - held >= hold) {
                 klog("bootkey: boot key held %ld ms", now - held);
-                boot_menu();
+                boot_menu(I_SAFE, I_SAFE);
+                break;
+            }
+            if (dkey <= 0 || down || !key_down(panel, dkey)) dheld = 0;
+            else if (!dheld) dheld = now;
+            else if (now - dheld >= hold) {
+                klog("bootkey: defaults key held %ld ms", now - dheld);
+                boot_menu(I_FACTORY, I_NORMAL);
                 break;
             }
         }
@@ -360,7 +379,7 @@ static int exec_tool(int argc, char **argv, const char *first)
 
 int cmd_bootkey(int argc, char **argv)
 {
-    if (argc > 1 && !strcmp(argv[1], "menu")) { boot_menu(); return 0; }
+    if (argc > 1 && !strcmp(argv[1], "menu")) { boot_menu(I_NORMAL, I_NORMAL); return 0; }
     if (argc > 1 && !strcmp(argv[1], "safe-now")) { boot_safe_now(argc > 2 ? argv[2] : "dsomod bootkey safe-now"); return 0; }
     signal(SIGHUP, SIG_IGN);
     return bootkey_watch();
