@@ -9,7 +9,9 @@ Several of these faults of Hantek's software were found by looking for what Davi
 * **Zoom of a stopped record shows what the memory holds.** Hantek's Zoom window stretches the points of the picture (4000 a channel, however long the record is).
   Stopped, it is now read out of the FPGA's memory: at 8M points a zoom of 1000 has thousands of points in the window instead of 4.
 * **The traces have a picture of their own in the display engine.** The grid, the texts and the traces are mixed by the hardware while the LCD is refreshed, instead of by the
-  processor for every picture ([how](docs/DISPLAY_LAYERS.md)). Not with Zoom, XY, the rainbow afterglow (Spectrum HD) or Hantek's own look: there it is as before. Emulator only: how much faster a real scope gets is not measured yet.
+  processor for every picture ([how](docs/DISPLAY_LAYERS.md)). Not with Zoom, XY, the rainbow afterglow (Spectrum HD) or Hantek's own look: there it is as before. While the scope runs in Auto, the grid and the texts are drawn 10 times a second and only the
+  traces with every capture. On a real scope with one channel: 41 pictures a second instead of 33 at 1 kHz, 46 instead of 33 at 10 MHz ([numbers](docs/BENCHMARKS.md#the-layer-a-real-scope-2026-12-31)).
+* **Display → page 3 → Refresh → Fast:** nearly all of the processor for pictures. The web page and the network are slower meanwhile.
 * **Average of the FFT:** Math → Operator FFT → **Average**, 2 to 128 frames (`dsomod fft average 16`). The noise becomes a smooth floor and weak lines stand out of it.
   Stop keeps the average; Run, another source, window, V/div or sample rate starts it again.
 * **Pictures are saved as PNG, in the background.** The **Save to USB** key and Save → Picture no longer stop the capture: a message says when the file is on the
@@ -23,6 +25,9 @@ Several of these faults of Hantek's software were found by looking for what Davi
 
 ### Fixed
 
+* **A trace takes about half as long to draw, and values are worked out 10 times a second** instead of with every capture (all of them with Statistics, SCPI, the Logger, Normal,
+  Single, and when stopped). Counted with an emulated processor; not measured on a real scope yet.
+* **Texts in the wave area keep dsomod's font.** After a few messages there (each opening of Zoom shows one) they came in Hantek's coarse font until the next start.
 * **Math and the FFT are worked out in integers.** The scope's processor has no floating point unit, and Hantek's software did all of it in floating point. The
   results are the same (compared point by point with Hantek's own function). In the emulator an FFT takes 1 ms instead of 43 ms. On a real scope the picture with the FFT on came 17.4 times a second instead of 6.1 (`Refresh` = `Stock`).
 * **The FFT's centre frequency is no longer lost.** After a look at a slow time base it stayed at the edge of that range; with another menu open the FFT

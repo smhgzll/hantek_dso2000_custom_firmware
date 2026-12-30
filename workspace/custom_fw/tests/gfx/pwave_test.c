@@ -29,6 +29,7 @@ int palign_view(int ch, const int16_t *d, int n, double start, double span, doub
 { (void)ch; (void)d; (void)start; (void)span; (void)move; *valid = n; return 0; }
 void pcopy_mark(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
 void pcopy_mark_all(void) { }
+void pcopy_whole(const void *plot) { (void)plot; }
 #include "phwl.h"
 #define PHWL_TEST
 #include "phwl.c"
@@ -61,10 +62,10 @@ static void ref_brush(int r, int *ja, int *jb)
         int k0 = j - K < g_jmin ? g_jmin - j : -K, k1 = j + K > g_jmax ? g_jmax - j : K;
         for (int k = k0; k <= k1; k++) {
             int q = j + k;
-            if (g_lo[q] > g_hi[q]) continue;
+            if (g_ln[q].lo > g_ln[q].hi) continue;
             int e = g_ext[k < 0 ? -k : k];
-            if (g_lo[q] - e < lo) lo = g_lo[q] - e;
-            if (g_hi[q] + e > hi) hi = g_hi[q] + e;
+            if (g_ln[q].lo - e < lo) lo = g_ln[q].lo - e;
+            if (g_ln[q].hi + e > hi) hi = g_ln[q].hi + e;
         }
         g_blo[j] = lo; g_bhi[j] = hi;
     }
@@ -316,6 +317,38 @@ static int layer_test(int16_t *samples, void *seg, uint16_t *f1, uint16_t *f2)
     return worst[0] > 2 || worst[1] > 5 || worst[2] > 2;
 }
 
+/* a channel of one segment: drawn over what another trace left in g_ln, with other
+ * sub-columns too; it must be as after spans_reset() */
+static int alone_test(const void *seg)
+{
+    static span_t want[NSMAX];
+    long cols = 0;
+    for (int it = 0; it < 6000; it++) {
+        int n = rnd() % 3 ? rr(2, 5000) : rr(2, 60000), ja, jb;
+        map_t m;
+        make_samples(n);
+        if (it % 3) {                           /* the trace before it */
+            g_sub = rnd() & 1 ? 4 : 2; g_ns = W * g_sub;
+            make_map(&m, n);
+            if (it % 3 == 1) spans_alone(seg, &m); else { spans_reset(); spans_vectors(seg, &m); }
+        }
+        g_sub = rnd() & 1 ? 4 : 2; g_ns = W * g_sub;
+        make_map(&m, n);
+        spans_alone(seg, &m);
+        memcpy(want, g_ln, sizeof want); ja = g_jmin; jb = g_jmax;
+        for (int j = 0; j < NSMAX; j++) if (want[j].lo <= want[j].hi && (j < ja || j > jb)) { printf("alone: run %d: a leftover in %d\n", it, j); return 1; }
+        spans_reset();
+        spans_vectors(seg, &m);
+        if (ja != g_jmin || jb != g_jmax || memcmp(want, g_ln, sizeof want)) {
+            printf("alone: run %d: another line, %d..%d and %d..%d\n", it, ja, jb, g_jmin, g_jmax);
+            return 1;
+        }
+        cols += jb >= ja ? jb - ja + 1 : 0;
+    }
+    printf("a trace alone: 6000 over what others left, %ld columns, the same\n", cols);
+    return 0;
+}
+
 /* pwave_test [layer|traces]: one half only */
 int main(int argc, char **argv)
 {
@@ -331,15 +364,15 @@ int main(int argc, char **argv)
         for (int k = 0; k < segs; k++) make_map(&m[k], n);
         spans_reset();
         for (int k = 0; k < segs; k++) spans_vectors_slow(samples, &m[k]);
-        memcpy(lo2, g_lo, sizeof lo2); memcpy(hi2, g_hi, sizeof hi2); jmn = g_jmin; jmx = g_jmax;
+        for (int j = 0; j < NSMAX; j++) { lo2[j] = g_ln[j].lo; hi2[j] = g_ln[j].hi; } jmn = g_jmin; jmx = g_jmax;
         spans_reset();
         for (int k = 0; k < segs; k++) spans_vectors(&seg, &m[k]);
         if (g_jmin != jmn || g_jmax != jmx) { bad++; printf("range %d..%d, plain %d..%d\n", g_jmin, g_jmax, jmn, jmx); }
         for (int j = 0; j < g_ns; j++) {
-            if (lo2[j] > hi2[j] && g_lo[j] > g_hi[j]) continue;
+            if (lo2[j] > hi2[j] && g_ln[j].lo > g_ln[j].hi) continue;
             /* off the screen by far the plain version's own error is larger */
             if (lo2[j] < -H * 256 * 4 || hi2[j] > H * 256 * 4) { off++; continue; }
-            long a = labs((long)lo2[j] - g_lo[j]), b = labs((long)hi2[j] - g_hi[j]);
+            long a = labs((long)lo2[j] - g_ln[j].lo), b = labs((long)hi2[j] - g_ln[j].hi);
             cols++;
             if (a > worst) worst = a;
             if (b > worst) worst = b;
@@ -359,7 +392,7 @@ int main(int argc, char **argv)
             brush(k, k ? rk : r, &ja, &jb);
             if (ja != ja2 || jb != jb2) { puts("brush: range differs"); return 1; }
             for (int j = ja; j <= jb; j++) {
-                int32_t lo = g_br[k][0][j], hi = g_br[k][1][j];
+                int32_t lo = g_br[k][j].lo, hi = g_br[k][j].hi;
                 if (g_blo[j] < g_bhi[j] ? g_blo[j] != lo || g_bhi[j] != hi : lo < hi) { puts("brush: differs"); return 1; }
             }
             if (k) { c.ka = ja; c.kb = jb; q.col = c.cocol; }
@@ -384,6 +417,7 @@ int main(int argc, char **argv)
            "brush and paint the same\n", worst, cols);
     (void)off;
 
+    if (strcmp(only, "layer") && alone_test(&seg)) return 1;
     if (strcmp(only, "traces") && (after_test(f1, f2) || layer_test(samples, &seg, f1, f2))) return 1;
     if (!strcmp(only, "layer")) return 0;
 
@@ -431,12 +465,12 @@ int main(int argc, char **argv)
             map_t a = { 0, (int64_t)g_ns * 65536 / n, 200 * 256, 64 * rr(2, 14), 0, n - 1, 0, H - 1 }, b = a;
             b.ystep = a.ystep / 64;
             spans_reset(); g_rests = NULL; spans_vectors_slow(fine, &b);
-            memcpy(lo2, g_lo, sizeof lo2); memcpy(hi2, g_hi, sizeof hi2);
+            for (int j = 0; j < NSMAX; j++) { lo2[j] = g_ln[j].lo; hi2[j] = g_ln[j].hi; }
             spans_reset(); g_rests = rest; spans_vectors(&seg, &a); g_rests = NULL;
             for (int j = 0; j < g_ns; j++) {
-                if (lo2[j] > hi2[j] && g_lo[j] > g_hi[j]) continue;
+                if (lo2[j] > hi2[j] && g_ln[j].lo > g_ln[j].hi) continue;
                 cols2++;
-                if (labs((long)lo2[j] - g_lo[j]) > 2 || labs((long)hi2[j] - g_hi[j]) > 2) diff++;
+                if (labs((long)lo2[j] - g_ln[j].lo) > 2 || labs((long)hi2[j] - g_ln[j].hi) > 2) diff++;
             }
         }
         printf("smoothed traces: %d columns, %d differ\n", cols2, diff);

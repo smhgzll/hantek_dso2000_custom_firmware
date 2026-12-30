@@ -77,7 +77,7 @@ there yet, or that only shows "not implemented", is not allowed.
 | Display (page 2) | `Wave Look` | choice Theme/Classic/Soft/Glow/Phosphor | how traces are drawn, live | 60-dsomod |
 | Display (page 2) | `Grid Style` | choice Theme, Stock and 8 styles | the graticule, live | 60-dsomod |
 | Display (page 2) | `Effects` | choice Balanced/Fast/Quality | how much drawing time the trace effects may take ([GRAPHICS_BENCHMARKS.md](GRAPHICS_BENCHMARKS.md)) | 60-dsomod |
-| Display (page 3) | `Refresh` | choice Smooth/Economy/Stock | how often phoenix captures and draws, at even intervals ([PERFORMANCE.md](PERFORMANCE.md#even-frames)) | 60-dsomod |
+| Display (page 3) | `Refresh` | choice Fast/Smooth/Economy/Stock | how often phoenix captures and draws, at even intervals ([PERFORMANCE.md](PERFORMANCE.md#even-frames)) | 60-dsomod |
 | Display (page 3) | `Readouts` | choice Every Picture/0.15 s/0.3 s/0.5 s/1 s | the shortest time between two values of a measurement on the screen ([PERFORMANCE.md](PERFORMANCE.md#readouts-and-fps)) | 60-dsomod |
 | Display (page 3) | `FPS` | choice Off/On | pictures a second, in the corner of the wave area | 60-dsomod |
 | Display (page 3) | `Save Colors`, `Load Colors` | buttons | the look in use as `dsomod-colors.theme` on the USB stick; back from there as the theme Custom, phoenix restarts ([THEME_SPECIFICATION.md](THEME_SPECIFICATION.md#colours-on-a-usb-stick)) | 60-dsomod |

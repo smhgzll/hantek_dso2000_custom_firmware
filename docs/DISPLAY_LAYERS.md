@@ -1,6 +1,7 @@
 # The traces in a layer of the display engine
 
-State: 2026-12-30, after 0.21.0. Runs in the emulator. **Not tried on a real scope yet**: neither the speed nor the colours on the LCD are proven there.
+State: 2026-12-31, after 0.21.0. Tried for one evening on a real scope (DSO2D15): more pictures a second ([numbers](BENCHMARKS.md#the-layer-a-real-scope-2026-12-31)), no crash.
+The colours on the LCD itself were not compared there, because a screenshot does not show what the LCD shows. What was made quicker after that evening ran in the emulator only.
 Code: `src/dsomod/phwl.c` (the layers), `src/dsomod/pwave.c` (the traces as bytes of a palette).
 
 That the F1C200s can do this for phoenix's traces was shown first by DavidAlfa's published change lists for this scope. The code here is dsomod's own.
@@ -30,6 +31,28 @@ pixel by pixel, and what changed is copied to the LCD. On a real scope drawing t
 The memory and the layers come from the kernel's own driver (`/dev/dri/card0`), so the kernel takes them away when phoenix ends or crashes. The driver of kernel 5.2 has no palette
 format: dsomod writes the engine's registers for it, after it has compared them with what the driver should have set. Display off and on takes the layers off the driver's list;
 `phwl.c` notices and puts them back on.
+
+## Light pictures
+
+With the traces apart, a new record changes nothing in the picture below but the texts. So while the scope runs in Auto, only the traces are drawn for each record, and
+the rest (grid, texts, marks, the copy to the LCD) every 0.1 s, or every 0.04 s in the first second after a key, a knob or a setting. In Normal and Single, stopped, in Roll and Scan, and
+wherever the old way is used, every picture is a whole one. `touch /tmp/dsomod-light-off` makes all of them whole; `light=` in `/tmp/dsomod-copy.stats` counts them.
+
+## What a trace costs
+
+Counted with an emulated ARM9 processor and a model of its cache, one channel, a soft trace over the whole width, 8 periods, 4000 points. The model said 8.9 ms where a
+profile of the real scope said 8.6 ms:
+
+| Step | First version | Now |
+|---|---|---|
+| clearing what was there | 0.7 ms | 0.3 ms |
+| from the points to the line | 1.2 ms | 0.7 ms |
+| the line's width | 1.2 ms | 0.75 ms |
+| the palette's bytes, glow and all | 5.8 ms | 2.35 ms |
+| together | 8.9 ms | 4.1 ms |
+
+With three points and more on each pixel the line is worked out in two sub-columns a pixel instead of four (`Effects` = `Balanced`): 7 of 255 steps apart on average, 64 at most.
+`Effects` = `Quality` keeps four. With fewer points nothing changed, to the byte.
 
 ## When the old way is used
 

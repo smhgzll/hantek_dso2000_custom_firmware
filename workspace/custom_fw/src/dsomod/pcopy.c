@@ -49,6 +49,7 @@
 void *phook_real_fn(const char *lib, const char *name) HIDDEN;
 void phook_report(const char *name, const char *state, const char *detail) HIDDEN;
 int phook_in_phoenix(void) HIDDEN;
+void pcover_counts(unsigned *measured, unsigned *taken) HIDDEN;        /* pcover.c: records measured, and with the values of the one before */
 #endif
 int povl_main(const void *plot) HIDDEN;         /* povl.c: not the zoom view's plot */
 
@@ -95,7 +96,25 @@ static struct {
 static volatile int g_lost = 1;         /* nothing is known about the LCD, or the frame */
 static int g_state;                     /* 0 not looked at, 1 can be used, -1 cannot */
 static int g_whole, g_check;            /* the two files */
-static struct { long long t0; unsigned frames, whole, back, lcd, bad_back, bad_lcd; } ST;
+static struct { long long t0; unsigned frames, whole, back, lcd, bad_back, bad_lcd, light; } ST;
+
+/* Light frames. With the traces in a layer the rest of the wave area changes
+ * only when a value, a cursor or a setting does, and no eye reads more than a
+ * few values a second. So while records keep coming (Auto, running) a whole
+ * frame is drawn every 100 ms, every 40 ms for a second after a key or a knob,
+ * and at once after anything that was drawn into the frame outside of its
+ * foreground (the FFT view, the analyzer's lanes) or onto the LCD. In Normal,
+ * in Single, after Stop and in Scan and Roll every frame is a whole one: there
+ * may be no other after it. */
+#define LIGHT_MS   100
+#define LIGHT_KEY  40
+#define M_RUNNING  0x98d164u            /* u8 */
+#define M_SWEEP    0x98cbd4u            /* int: 0 = Auto */
+#define M_READMODE 0x98d158u            /* int: 0 = captures with a trigger, 1 roll, 2 scan */
+int pcover(const void *plot) HIDDEN;    /* pcover.c */
+int ppace_key_ms(void) HIDDEN;          /* ppace.c: ms since the last key, knob or setting */
+static int g_light, g_fore, g_need = 1, g_nolight;
+static long long g_whole_at;
 
 static inline int rd_int(const void *p, int off) { int v; memcpy(&v, (const char *)p + off, sizeof v); return v; }
 static inline void *rd_ptr(const void *p, int off) { void *v; memcpy(&v, (const char *)p + off, sizeof v); return v; }
@@ -128,6 +147,7 @@ static void all(void)
 
 HIDDEN void pcopy_mark(int x, int y, int w, int h)
 {
+    if (!g_fore) g_need = 1;
     if (!T.cur) return;
     phwl_over(x, y, w, h);
     int x1 = x + w, y1 = y + h;
@@ -141,7 +161,7 @@ HIDDEN void pcopy_mark(int x, int y, int w, int h)
 }
 
 /* (also from the copy's own hook, when another plot may be the current one) */
-HIDDEN void pcopy_mark_all(void) { phwl_over_all(); if (T.plot) all(); }
+HIDDEN void pcopy_mark_all(void) { g_need = 1; phwl_over_all(); if (T.plot) all(); }
 HIDDEN void pcopy_lost(void) { g_lost = 1; }
 
 HIDDEN void pcopy_mark_panels(const void *plot)
@@ -190,25 +210,57 @@ static void stats(void)
     if (!ST.t0) ST.t0 = t;
     if (t - ST.t0 < 5000000) return;
     unsigned tiles = (unsigned)(T.rows * bits(T.line)), f = ST.frames;
-    char b[200];
-    int n = snprintf(b, sizeof b, "frames=%u background_pct=%u lcd_pct=%u whole=%u bad_back=%u bad_lcd=%u%s\n",
-                     f, tiles ? ST.back / f * 100 / tiles : 0, tiles ? ST.lcd / f * 100 / tiles : 0, ST.whole,
+    char b[260];
+    int n = snprintf(b, sizeof b, "frames=%u light=%u background_pct=%u lcd_pct=%u whole=%u bad_back=%u bad_lcd=%u%s\n",
+                     f, ST.light, tiles ? ST.back / f * 100 / tiles : 0, tiles ? ST.lcd / f * 100 / tiles : 0, ST.whole,
                      ST.bad_back, ST.bad_lcd, g_whole ? " off" : g_check ? " checked" : "");
+#ifndef PCOPY_TEST
+    static unsigned was[2];
+    unsigned now[2];
+    pcover_counts(&now[0], &now[1]);
+    n += snprintf(b + n, sizeof b - (size_t)n, "measured=%u taken=%u\n", now[0] - was[0], now[1] - was[1]);
+    was[0] = now[0]; was[1] = now[1];
+#endif
     int fd = syscall(SYS_open, STATS, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd >= 0) { syscall(SYS_write, fd, b, n); syscall(SYS_close, fd); }
     int whole = syscall(SYS_access, "/tmp/dsomod-copy-whole", F_OK) == 0;
     if (whole != g_whole) g_lost = 1;
     g_whole = whole;
     g_check = syscall(SYS_access, "/tmp/dsomod-copy-check", F_OK) == 0;
+    g_nolight = syscall(SYS_access, "/tmp/dsomod-light-off", F_OK) == 0;
     unsigned bb = g_check ? ST.bad_back : 0, bl = g_check ? ST.bad_lcd : 0;     /* (they add up) */
     memset(&ST, 0, sizeof ST);
     ST.t0 = t; ST.bad_back = bb; ST.bad_lcd = bl;
 }
 
+static int light(const void *plot)
+{
+    long long t = now_us();
+    int key = ppace_key_ms();
+    if (g_state > 0 && !g_nolight && !g_need && !g_lost && !g_whole && plot && plot == T.plot && phook_in_phoenix() && povl_main(plot) && !pcover(plot) && phwl_ready() &&
+        *(const volatile uint8_t *)(uintptr_t)M_RUNNING && !*(const volatile int *)(uintptr_t)M_SWEEP && !*(const volatile int *)(uintptr_t)M_READMODE &&
+        rd_ptr(plot, P_PIX) == (void *)T.pix && rd_ptr(plot, P_BG) == (void *)T.bg && rd_int(plot, P_W) == T.w && rd_int(plot, P_H) == T.h &&
+        t - g_whole_at < (key >= 0 && key < 1000 ? LIGHT_KEY : LIGHT_MS) * 1000LL) return 1;
+    if (plot && povl_main(plot)) { g_whole_at = t; g_need = 0; }
+    return 0;
+}
+
+HIDDEN int pcopy_light(void) { return g_light; }
+HIDDEN void pcopy_fore(int on) { g_fore = on; }
+HIDDEN int pcopy_light_ms(void) { return g_state > 0 && !g_nolight && !g_need && phwl_ready() ? LIGHT_MS : 0; }
+HIDDEN void pcopy_whole(const void *plot)
+{
+    if (!g_light || plot != T.plot) return;
+    g_light = 0;
+    g_whole_at = now_us();
+    pcopy_back(plot);
+}
+
 HIDDEN void pcopy_frame(const void *plot)
 {
+    g_light = light(plot);
     T.cur = 0;
-    phwl_frame(plot);
+    phwl_frame(plot, g_light);
     if (g_state <= 0 || !plot || !povl_main(plot)) return;
     uint16_t *pix = rd_ptr(plot, P_PIX), *bg = rd_ptr(plot, P_BG);
     int w = rd_int(plot, P_W), h = rd_int(plot, P_H);
@@ -227,6 +279,7 @@ HIDDEN void pcopy_frame(const void *plot)
     /* what the last frame did not bring to the LCD had something on it */
     for (int t = 0; t < T.rows; t++) { T.c[t] |= T.line & ~T.done[t]; T.done[t] = 0; }
     if (g_lost) { g_lost = 0; all(); ST.whole++; }
+    if (g_light) { ST.light++; return; }
     /* a few rows in turn, whatever is known */
     for (int i = 0; i < TURN; i++) { T.d[T.turn] = T.c[T.turn] = T.line; if (++T.turn >= T.rows) T.turn = 0; }
 }

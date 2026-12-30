@@ -14,7 +14,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "phwl.h"
-void phwl_frame(const void *plot) { (void)plot; }
+void phwl_frame(const void *plot, int light) { (void)plot; (void)light; }
+int phwl_ready(void) { return 0; }
+int ppace_key_ms(void) { return -1; }
+int phook_in_phoenix(void) { return 0; }   /* (whole frames only: light ones read phoenix's own state) */
 void phwl_over(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
 void phwl_over_all(void) { }
 void phwl_show(const void *plot, const int *place) { (void)plot; (void)place; }

@@ -418,6 +418,8 @@ int anolis_wave_plot_foregroud(void *plot)
 {
     if (!A.fg) A.fg = (fg_t)phook_real_fn("libanolis", "anolis_wave_plot_foregroud");
     int r = 0;
+    if (pcopy_light()) return 0;        /* what is drawn here is there already (pcopy.c) */
+    pcopy_fore(1);
     if (phook_in_phoenix() && povl_main(plot)) delay_box();
     if (!pcover(plot)) {                /* (pcover.c: no effects, cursors and texts under a screen that covers them) */
         if (plot && phook_in_phoenix() && api()) theme_fx(plot);   /* ptheme.c: soft, glow, phosphor */
@@ -428,5 +430,6 @@ int anolis_wave_plot_foregroud(void *plot)
     if (!once++) dlog(phook_in_phoenix() ? "foregroud hook active" : "foregroud hook off (not phoenix 20250418)", 0, 0);
     if (plot && phook_in_phoenix() && api() && povl_main(plot)) pspec_frame(plot, g_marks);   /* pspec.c: the spectrum screen */
     if (plot && phook_in_phoenix() && povl_main(plot)) overlay_draw(plot);
+    pcopy_fore(0);
     return r;
 }

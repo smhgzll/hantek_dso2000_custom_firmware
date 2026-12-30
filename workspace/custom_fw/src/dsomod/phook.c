@@ -653,6 +653,7 @@ int anolis_wave_plot_backgroud(void *plot)
     if (plot && g_phoenix) theme_tick();       /* theme.conf's live settings */
     int cover = pcover_frame(plot);
     pcopy_frame(plot);
+    if (pcopy_light()) { psmooth_tick(plot); return 0; }       /* the background is in the frame (pcopy.c) */
     if (g_phoenix) psmooth_tick(plot);         /* the channels' smoothing (psmooth.c) */
     if (cover == COVER_ALL) return 0;          /* the spectrum screen takes every pixel */
     if (plot && g_phoenix && !theme_bg(plot) && g_bg_set) {

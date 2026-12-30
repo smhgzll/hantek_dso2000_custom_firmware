@@ -26,19 +26,20 @@ has to wait for both.
 
 | Choice | Shortest time between two captures | phoenix's share of the CPU | |
 |---|---|---|---|
+| `Fast` | 10 ms | up to 97 % | the most pictures at even intervals; the web page and the network get little |
 | `Smooth` (default) | 17 ms (33 ms until 0.14.0) | at most 80 % | each frame is drawn when it is ready, at even intervals |
 | `Economy` | 66 ms | at most 40 % | half as many frames; more time for the web page, the Logger, WiFi |
 | `Stock` | – | – | as phoenix does it |
 
-In Smooth and Economy the waiting is done without a lock, and a key or a new setting ends
+In Fast, Smooth and Economy the waiting is done without a lock, and a key or a new setting ends
 it at once. The price: fewer captures a second when the CPU is full, and a glitch that is
 not captured cannot be seen. For hunting rare glitches take Stock, or better a trigger on
 the glitch. Slow time bases, whose captures take longer than the interval, are not changed.
 
 The same for a setting that cuts a capture short. phoenix's capturing thread then sleeps for
 0.1 s, or 0.6 s when it was waiting for a trigger, although the setting is done a few
-milliseconds later: a step of the time base knob could take 0.67 s to show. In Smooth and
-Economy the sleep ends with the setting (emulator: about 0.1 s for every step).
+milliseconds later: a step of the time base knob could take 0.67 s to show. In all but
+Stock the sleep ends with the setting (emulator: about 0.1 s for every step).
 
 While the [LCR meter, the impedance graph, the part tester or the voltmeter](METER.md) covers the screen it is always Smooth. With Stock, phoenix's drawing thread
 then only sleeps, with its lock held, and a setting took 1 to 9 s on a real scope instead of 0.2 s.
@@ -47,20 +48,21 @@ Since 0.15.0 the share of the processor sets the pace in Smooth, not a fixed 30 
 second: whatever makes a frame cheaper makes the picture quicker
 ([numbers from a real scope](BENCHMARKS.md#0150-against-0140-a-real-scope-2026-12-21)).
 
-**Which one is the quickest?** `Stock`, since the frames got cheaper: with nothing to hold it back it
+**Which one is the quickest?** `Fast`. On a real scope it made 41 captures a second where Stock made 34 and Smooth 37 (1 kHz, one channel; 46, 43 and 37 at 10 MHz), because
+Stock's drawing thread sleeps for 0.1 s whenever it finds no frame. Up to 0.21.0 it was `Stock`: with nothing to hold it back it
 took 25 frames a second on a real DSO2D15 where Smooth took 21 and Economy 9 (two channels, 2 ns/div). It takes over 90 % of
 the processor for that; Smooth leaves a fifth for the menus, the web page and the rest, and its frames come at even intervals.
 
 **Waiting costs little.** While a capture runs or waits for its trigger, phoenix's capturing
 thread asks the FPGA for its status without a break, with real-time priority: 200 questions a
 capture and more, and nobody else gets the processor. Since 0.15.0 it naps between two
-questions, for an eighth of the time it has waited already, 0.5 to 2 ms (`wait_ready()`, with all three
+questions, for an eighth of the time it has waited already, 0.5 to 2 ms (`wait_ready()`, with all
 choices). `Stock` needs it most: each question through the kernel had put the thread to sleep for a moment, and that was all the time the
 drawing thread got. With the registers moved by hand and no nap a real scope drew 18 frames a second in Stock, with it 25. Without a
 trigger the number of frames stays the same, about 8 a second: Auto gives the trigger 0.1 s each
 time, that is phoenix's rule and stays. phoenix takes 30 % of the processor meanwhile, before it was 78 % (emulator).
 
-`PACE=smooth|economy|stock` in `/etc/dsomod/theme.conf`, or `dsomod theme pace VALUE`.
+`PACE=fast|smooth|economy|stock` in `/etc/dsomod/theme.conf`, or `dsomod theme pace VALUE`.
 Code: `ppace.c`.
 
 ### A position knob no longer stops the capture
@@ -109,7 +111,11 @@ It stays phoenix's way with `Refresh` = `Stock`. On a real scope with `Smooth`, 
 
 **Display → Readouts** (page 3): the shortest time between two values of a measurement at the bottom of the screen. A value that changes with every picture cannot be read, and each
 text that changes is drawn, scaled and copied. The default is 0.15 s; `Every Picture` is what phoenix does. The time holds only while pictures keep coming in Auto: after Stop,
-in Normal and Single, and when the list, the gate or Statistics change, the last value is shown at once. Every capture is still measured, so Statistics, SCPI and the Logger lose nothing.
+in Normal and Single, and when the list, the gate or Statistics change, the last value is shown at once. 
+**Not every capture is measured.** While the scope runs in Auto, one capture every 0.1 s is, and all of them for 0.4 s after a change of the settings; the others keep the
+values of the one before. Measuring took 3 ms of each capture on a real scope. Every capture is measured with Statistics on, while something asks for values over SCPI (the Logger and the web page do),
+in Normal and Single, in Roll and Scan, stopped, and during Auto. So `Every Picture` means up to 10 values a second. `measured=` and `taken=` in `/tmp/dsomod-copy.stats` count both.
+
 In the emulator, with a noisy average, a text changed 7.6 times a second with `Every Picture`, 3.6 with 0.15 s, and once with 1 s. `dsomod theme readout frame|150|300|500|1000`.
 
 **Display → FPS** (page 3): the pictures drawn in the last second, in the corner of the wave area. `dsomod theme fps on|off`. `/tmp/dsomod-pace.stats` has more numbers.

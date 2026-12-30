@@ -75,7 +75,6 @@ the next boot. It rules dsomod's hooks out as the cause of the crashes.
 | `anolis_canvas_draw_string_ex` | ptext.c | draws the string anti-aliased with dsomod's faces ([FONTS.md](FONTS.md)), into the canvas or the wave plot's RGB565 frame; pui.c picks the colour or a card | renderer Stock; another font, a line break inside the string (one at its end is dropped), a character the faces lack, a canvas with another draw-one-byte function |
 | `anolis_canvas_get_extent` | ptext.c | the width of a string in dsomod's face, so phoenix centres and aligns for it | as above |
 | `anolis_canvas_get_char_extent` | ptext.c | the width of one character in dsomod's face, so libanolis breaks toast, dialog and text view lines for it | as above |
-| `anolis_font_dot_array_create` | ptext.c | remembers fonts phoenix makes from the stock bitmap tables, so they are recognised | never changes the font |
 | `anolis_canvas_draw_picture` | pui.c | known pictures (channel and generator boxes, state badge, H/D/T, waveform icons, readout boxes) are drawn as cards and badges | renderer Stock, theme `ui = stock`, a picture pui.c does not know |
 | `anolis_canvas_draw_rect` | pui.c | fills inside the status and bottom bars get the theme's gradient, fills inside a card the card; a dialog's background (a fill of exactly its window's clip) becomes a card, its square border is left out | as above |
 | `anolis_canvas_draw_round_rect` | pui.c | the delay/offset popup's box (its 100 × 28 panel) becomes a translucent pill | as above |

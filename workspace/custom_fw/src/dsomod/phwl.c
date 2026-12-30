@@ -50,6 +50,42 @@
 /* ------------------------------------------------------------ the palette */
 /* n channels share the entries 1..255 evenly, at most 84 each: two thirds of
  * them for the colour getting less transparent, the rest for the core */
+/* n tiles side by side, rows rows of them: nothing */
+static void wipe_run(uint8_t *d, int pitch, int n, int rows)
+{
+#ifdef __arm__
+    __asm__ volatile(
+        "mov r4, #0\n mov r5, #0\n mov r6, #0\n mov r7, #0\n"
+        "1: mov ip, %3\n"
+        "2: stmia %0!, {r4-r7}\n subs ip, ip, #1\n bne 2b\n"
+        "add %0, %0, %2\n subs %1, %1, #1\n bne 1b\n"
+        : "+r"(d), "+r"(rows) : "r"(pitch - 16 * n), "r"(n) : "r4", "r5", "r6", "r7", "ip", "cc", "memory");
+#else
+    for (; rows > 0; rows--, d += pitch) memset(d, 0, (size_t)n * 16);
+#endif
+}
+
+/* the tiles that hold something, a run of them at a time */
+void hwl_wipe(hwl_pic_t *p, int h)
+{
+    for (int r = 0; r < (h + 7) >> 3; r++) {
+        const int rows = h - r * 8 < 8 ? h - r * 8 : 8;
+        if (!p->mask[r]) continue;
+        for (int half = 0; half < 2; half++) {
+            uint32_t m = (uint32_t)(p->mask[r] >> 32 * half);
+            uint8_t *d = p->px + r * 8 * p->pitch + half * 32 * 16;
+            while (m) {
+                const int a = __builtin_clz(m & -m) ^ 31;
+                const uint32_t q = ~(m >> a);           /* (0: all 32) */
+                const int n = q ? __builtin_clz(q & -q) ^ 31 : 32;
+                wipe_run(d + a * 16, p->pitch, n, rows);
+                m &= n >= 32 ? 0 : ~(((1u << n) - 1) << a);
+            }
+        }
+        p->mask[r] = 0;
+    }
+}
+
 void hwl_palette(uint32_t pal[256], uint8_t from[256], hwl_lut_t *lut, int n, const uint16_t *col, const uint16_t *core)
 {
     memset(pal, 0, 256 * sizeof *pal);
@@ -315,23 +351,10 @@ static int setup(int w, int h)
 }
 
 /* ------------------------------------------------------------ a frame */
-/* the tiles that hold something, a run of them at a time */
 static void wipe(hwl_pic_t *p)
 {
     long long t = now_us();
-    for (int r = 0; r < (g_h + 7) >> 3; r++) {
-        uint64_t m = p->mask[r];
-        p->mask[r] = 0;
-        while (m) {
-            int a = __builtin_ctzll(m);
-            uint64_t q = ~(m >> a);
-            int n = q ? __builtin_ctzll(q) : 64;
-            if (n > 64 - a) n = 64 - a;
-            m &= n >= 64 ? 0 : ~(((1ull << n) - 1) << a);
-            uint8_t *d = p->px + r * 8 * p->pitch + a * 16;
-            for (int y = r * 8; y < r * 8 + 8 && y < g_h; y++, d += p->pitch) memset(d, 0, (size_t)n * 16);
-        }
-    }
+    hwl_wipe(p, g_h);
     ST.clear_us += now_us() - t;
 }
 
@@ -372,12 +395,16 @@ static void stats(void)
     g_off = syscall(SYS_access, "/tmp/dsomod-layer-off", F_OK) == 0;
 }
 
-HIDDEN void phwl_frame(const void *plot)
+HIDDEN int phwl_ready(void) { return g_state > 0 && g_on && g_kept && g_frame == F_SHOWN && !g_off && !g_blind; }
+
+/* light: the boxes over the traces are those of the frame before */
+HIDDEN void phwl_frame(const void *plot, int light)
 {
     if (!plot || !phook_in_phoenix()) return;
     if (!povl_main(plot)) { if (g_frame == F_NEW || g_frame == F_DRAWN) g_frame = F_NONE; g_blind = 2; return; }   /* the zoom view */
     g_frame = F_NEW;
-    g_nhole = g_after = 0;
+    if (!light) g_nhole = 0;
+    g_after = 0;
     if (g_blind) g_blind--;
     stats();
 }
@@ -435,7 +462,9 @@ HIDDEN void phwl_over(int x, int y, int w, int h)
     q[0] = x; q[1] = y; q[2] = w; q[3] = h;
 }
 
-HIDDEN void phwl_over_all(void) { if (g_after) g_blind = 3; }
+/* Before the traces (the FFT view, whose labels and trace go into the frame each time): the whole
+ * frame is copied anyway, a layer would only be more work */
+HIDDEN void phwl_over_all(void) { if (g_after) g_blind = 3; else if (g_blind < 2) g_blind = 2; }
 
 /* ------------------------------------------------------------ the windows above */
 typedef void *(*wm_t)(void);

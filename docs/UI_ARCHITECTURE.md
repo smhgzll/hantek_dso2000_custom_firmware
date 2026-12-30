@@ -105,7 +105,7 @@ and baseline ([FONTS.md](FONTS.md)), so every label stays where phoenix laid it 
 phoenix centres, right-aligns and breaks lines for them (libanolis breaks the text of
 toasts, message dialogs and text views by adding up character widths; with the stock
 widths a 58-character toast broke into two lines in a box sized for one). Fonts phoenix makes itself from the same bitmap tables
-(`anolis_font_dot_array_create`: measurements, cursors) are recognised too.
+(`anolis_font_dot_array_create`: measurements, cursors, messages) are told by their functions.
 
 Text libanolis draws through a canvas's draw-one-byte function (the wave plot canvas:
 FFT dB and frequency labels go straight into the RGB565 frame) is drawn into that frame.

@@ -55,19 +55,15 @@ int pui_field(void *cv, int *x, int y, const char *s, int n, char out[24]) HIDDE
 #define MAXCP 160
 
 static void *g_default_font;
-static void *g_dot_fonts[8];          /* fonts phoenix made from lan_*.so */
-static int g_ndot;
 
 /* phoenix makes more fonts from the same lan_*.so bitmap tables (the
- * measurement and cursor texts): they are the same four faces */
-typedef void *(*dac_t)(void *, void *, void *, void *);
-void *anolis_font_dot_array_create(void *a, void *b, void *c, void *d)
+ * measurement and cursor texts, and a new one for every message in the wave
+ * area): they are the same four faces. Such a font is told by its functions
+ * (+4 .. +12: how a character is found and drawn, how the font is freed),
+ * which all fonts of anolis_font_dot_array_create() share. */
+static int dot_font(const void *f)
 {
-    static dac_t real;
-    if (!real) real = (dac_t)phook_real_fn("libanolis", "anolis_font_dot_array_create");
-    void *f = real ? real(a, b, c, d) : NULL;
-    if (f && g_ndot < 8) g_dot_fonts[g_ndot++] = f;
-    return f;
+    return f == g_default_font || (f && !memcmp((const char *)f + 4, (const char *)g_default_font + 4, 12));
 }
 
 /* touch /tmp/dsomod-text-debug and restart phoenix: /tmp/dsomod-text.log
@@ -241,10 +237,7 @@ static int mine(void *cv)
         g_default_font = df ? df() : NULL;
         if (!g_default_font) return 0;
     }
-    void *f = rd_ptr(cv, CV_FONT);
-    int known = f == g_default_font;
-    for (int i = 0; !known && i < g_ndot; i++) known = f == g_dot_fonts[i];
-    if (!known || !rd_ptr(cv, CV_PIX) || rd_int(cv, CV_W) <= 0 || rd_int(cv, CV_H) <= 0) return 0;
+    if (!dot_font(rd_ptr(cv, CV_FONT)) || !rd_ptr(cv, CV_PIX) || rd_int(cv, CV_W) <= 0 || rd_int(cv, CV_H) <= 0) return 0;
     /* a draw-one-byte function this file does not know: libanolis draws */
     return !rd_ptr(cv, CV_ONEBYTE_ARG) || plot_of(cv);
 }

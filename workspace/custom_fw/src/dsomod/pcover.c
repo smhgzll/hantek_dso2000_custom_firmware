@@ -29,8 +29,17 @@
  * worked out as always (pscpi.c, #MEAS). The texts are drawn from the first
  * frames that have values again. Each function is compared whole (FNV-1a)
  * first; with another phoenix they run as they are.
+ *
+ * A screen that is seen: in Auto the texts take a new value ten times a second
+ * at most (pcover_texts), and phoenix works out the values of every record,
+ * 30 to 60 a second. pcover_record() says which records are measured: one
+ * every 100 ms. The others get the values of the last one, so whoever reads a
+ * frame finds values in it, as ever. Every record is measured after a change
+ * of a setting, for the statistics, for SCPI (the byte above), in Normal,
+ * Single, Scan and Roll, and when the scope is stopped.
  */
 #include <stdint.h>
+#include <string.h>
 #include <time.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
@@ -41,6 +50,7 @@ void phook_report(const char *name, const char *state, const char *detail) HIDDE
 void phook_report_at(const char *name, const char *state, const char *pre, uint32_t at, const char *post) HIDDEN;
 int phook_in_phoenix(void) HIDDEN;
 int povl_main(const void *plot) HIDDEN;                 /* povl.c: not the zoom view's plot */
+int pcopy_light_ms(void) HIDDEN;                       /* pcopy.c */
 int povl_whole(void) HIDDEN;                            /* povl.c: a solid panel over the whole wave area */
 int pspec_covers(const void *plot) HIDDEN;              /* pspec.c: a finished picture of this size */
 int pmeas_has_two(void) HIDDEN;                         /* pmeas.c: M_TWO jumps there, and it asks pcover_idle() */
@@ -119,7 +129,8 @@ static int pcover_texts(const char *plot, int on, int all, int ch, int n, const 
 {
     static uint32_t at, what;
     if (pcover_mute()) { what = 0; return 1; }
-    int ms = theme_readout();
+    int ms = theme_readout(), least = pcopy_light_ms();
+    if (ms < least) ms = least;                         /* the frame takes them no oftener (pcopy.c) */
     if (!on || !g_texts || !ms || !data || !*(const volatile uint8_t *)M_RUNNING || *(const volatile int *)M_SWEEP) { what = 0; return 0; }
     uint32_t h = 0x811c9dc5u, v[7] = { (uint32_t)(uintptr_t)plot, (uint32_t)all, (uint32_t)ch, (uint32_t)n, (uint32_t)*(const int *)(plot + 0x24),
                                        (uint32_t)((int (*)(void))M_STATS_ON)(), (uint32_t)((int (*)(void))M_GATE_ON)() };
@@ -136,10 +147,71 @@ static int pcover_texts(const char *plot, int on, int all, int ch, int n, const 
     return 0;
 }
 
+/* The values of a record: 32 doubles and a word with the bits of those that
+ * were worked out, for each channel. All of this is the acquisition thread's. */
+#define VALUES     0x108
+#define EVERY_MS   100                  /* a record is measured */
+#define SETTLE_MS  400                  /* all of them, after a change */
+#define M_CHANNELS 0x98c9d8u            /* 32 bytes a channel, the first one: it is on (pmeas.c, P_CH) */
+#define M_READMODE 0x98d158u            /* int: 0 = captures with a trigger */
+#define M_TASK     0x98dd58u            /* int: Auto Set and the like */
+static struct { uint32_t what, at, changed; int have[2]; uint32_t measured, taken; char v[2][VALUES]; } g_rec;
+static int g_same;                      /* this record takes the values of the one before */
+
+static uint32_t hash_words(uint32_t h, uint32_t at, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i += 4) h = (h ^ *(const volatile uint32_t *)(uintptr_t)(at + i)) * 0x01000193u;
+    return h;
+}
+
+/* from pmeas.c: a record is in its frame, and phoenix is about to measure it.
+ * settings: what the values depend on besides phoenix's own list */
+HIDDEN void pcover_record(uint32_t settings, int special);
+void pcover_record(uint32_t settings, int special)
+{
+    int ms = theme_readout(), least = pcopy_light_ms();
+    uint32_t now = now_ms();
+    g_same = 0;
+    if (ms < least) ms = least;
+    if (!g_texts || !ms || special || !pmeas_has_two() || !*(const volatile uint8_t *)M_RUNNING || *(const volatile int *)M_SWEEP ||
+        *(const volatile int *)M_READMODE || *(const volatile int *)M_TASK || *(const volatile uint8_t *)M_TAP ||
+        ((int (*)(void))M_STATS_ON)()) { g_rec.what = 0; return; }
+    /* the measurements' settings up to the statistics' places, then the masks and the gate */
+    uint32_t h = hash_words(hash_words(settings, 0x98ce90u, 0xd0), 0x98d060u, 0x28) | 1;
+    if (h != g_rec.what) { g_rec.what = h; g_rec.changed = now; g_rec.have[0] = g_rec.have[1] = 0; }
+    int due = now - g_rec.changed < SETTLE_MS || now - g_rec.at >= EVERY_MS;
+    for (int i = 0; i < 2; i++) if (*(const volatile uint8_t *)(M_CHANNELS + 32u * (unsigned)i) && !g_rec.have[i]) due = 1;
+    if (due) { g_rec.at = now; g_rec.measured++; }
+    else { g_same = 1; g_rec.taken++; }
+}
+
+HIDDEN int pcover_same(void);
+int pcover_same(void) { return g_same; }
+HIDDEN void pcover_counts(unsigned *measured, unsigned *taken);
+void pcover_counts(unsigned *measured, unsigned *taken) { *measured = g_rec.measured; *taken = g_rec.taken; }
+
+/* the values as they are now (pmeas.c, two(), adds those between two channels) */
+HIDDEN void pcover_keep(int ch, const char *values);
+void pcover_keep(int ch, const char *values)
+{
+    if (ch < 0 || ch > 1 || !values || g_same) return;
+    memcpy(g_rec.v[ch], values, VALUES);
+    g_rec.have[ch] = 1;
+}
+
+/* meas_compute_channel; the 64-bit arguments are a mask and three doubles */
+void pcover_stock_channel(int, const int16_t *, unsigned, unsigned, uint64_t, uint64_t, uint64_t, uint64_t, int, char *) HIDDEN;
+static void channel(int ch, const int16_t *s, unsigned n, unsigned from, uint64_t mask, uint64_t rate, uint64_t scale, uint64_t one, int off, char *values)
+{
+    if (pcover_idle()) return;
+    if (g_same && ch >= 0 && ch < 2 && g_rec.have[ch]) { memcpy(values, g_rec.v[ch], VALUES); return; }
+    pcover_stock_channel(ch, s, n, from, mask, rate, scale, one, off, values);
+    pcover_keep(ch, values);
+}
+
 /* The jumps land here. Arguments and return address stay as they came; the
  * two instructions the jump took are done here, then phoenix goes on at the
  * third one (its literals: r10 from 0x525f8, r6 from 0x53c28). */
-void pcover_channel(void) HIDDEN;
 void pcover_two(void) HIDDEN;
 void pcover_draw(void) HIDDEN;
 void pcover_math(void) HIDDEN;          /* 0 = done; below 0 would be "no frame" */
@@ -147,8 +219,7 @@ void pcover_math(void) HIDDEN;          /* 0 = done; below 0 would be "no frame"
 int pcover_stock_math(int16_t *, uint32_t *, const int16_t *, const int16_t *, const char *) HIDDEN;
 __asm__(
     ".text\n.arm\n.align 2\n"
-    ".hidden pcover_channel\n.global pcover_channel\n.type pcover_channel, %function\npcover_channel:\n"
-    "    push {r0-r3, r12, lr}\n    bl pcover_idle\n    cmp r0, #0\n    pop {r0-r3, r12, lr}\n    bxne lr\n"
+    ".hidden pcover_stock_channel\n.global pcover_stock_channel\n.type pcover_stock_channel, %function\npcover_stock_channel:\n"
     "    push {r4-r11, lr}\n    ldr r10, 1f\n    ldr r10, [r10]\n    ldr pc, 2f\n"
     "1:  .word 0x525f8\n2:  .word 0x51838\n"
     ".hidden pcover_two\n.global pcover_two\n.type pcover_two, %function\npcover_two:\n"
@@ -191,7 +262,7 @@ static int jump(uint32_t at, void *to)
 }
 
 static const struct { uint32_t at, n, fnv; void (*to)(void); } FN[] = {
-    { M_CHANNEL, 6096, 0x7f209c2d, pcover_channel },
+    { M_CHANNEL, 6096, 0x7f209c2d, (void (*)(void))channel },
     { M_TWO,     2812, 0x87434ed0, pcover_two },
     { M_DRAW,    1624, 0x3797459a, pcover_draw },
     { M_MATH,    3156, 0x01a5c06d, pcover_math },

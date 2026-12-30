@@ -645,18 +645,20 @@ static void note_wave(const int16_t *s, unsigned n, int level)
 static int g_two_on;
 HIDDEN int pmeas_has_two(void) { return g_two_on; }    /* for pcover.c, which would put its jump here */
 HIDDEN int pcover_idle(void);
+HIDDEN void pcover_record(uint32_t settings, int special);      /* pcover.c: is this record measured? */
+HIDDEN int pcover_same(void);                                   /* no: it has the values of the last one */
+HIDDEN void pcover_keep(int ch, const char *values);
 
 HIDDEN int palign_moved(int ch, double *points);    /* palign.c: the independent trigger's move of this frame */
 HIDDEN void palign_frame(const char *frame);
 HIDDEN void palign_slope(int ch, const int16_t *s, int n, double points);    /* palign.c: which way the source goes at the trigger */
 
-static void two(int a, int b, uint64_t mask, double rate, char *ma, char *mb)
+static void delays(int a, int b, uint64_t mask, double rate, char *ma, char *mb)
 {
     static const struct { uint8_t item, from, to, last; } D[] = {        /* 1: up, 0: down */
         { 21, 1, 1, 0 }, { 22, 0, 0, 0 }, { 26, 1, 0, 0 }, { 27, 0, 1, 0 },
         { 28, 1, 1, 1 }, { 29, 1, 0, 1 }, { 30, 0, 1, 1 }, { 31, 0, 0, 1 } };
     mx_t m[2];
-    if (pcover_idle()) return;                              /* nobody sees or reads them */
     if (a < 0 || a > 1 || b < 0 || b > 1 || !g_wave[a].s || !g_wave[b].s) { pmeas_two_rest(a, b, mask, rate, ma, mb); return; }
     if (!*(volatile int *)(D_COUNT + 24u * (unsigned)a) || !*(volatile int *)(D_COUNT + 24u * (unsigned)b)) return;
     uint32_t want = ((uint32_t)mask | *(volatile uint32_t *)(D_MASK + 8u * (unsigned)b)) & 0xfc600000u;
@@ -696,6 +698,14 @@ static void two(int a, int b, uint64_t mask, double rate, char *ma, char *mb)
         memcpy(&v, from + 8 * item, 8);
         ((void (*)(void *, double))0x50e2c)((void *)(D_PLACES + 64u * (unsigned)i), v);
     }
+}
+
+static void two(int a, int b, uint64_t mask, double rate, char *ma, char *mb)
+{
+    if (pcover_idle() || pcover_same()) return;             /* nobody sees or reads them, or they are in the frame already */
+    delays(a, b, mask, rate, ma, mb);
+    pcover_keep(a, ma);
+    if (b != a) pcover_keep(b, mb);
 }
 
 /* The DVM box's frequency is the counter's above 2000; below, 1e9 / (8 N), where N is
@@ -1092,6 +1102,10 @@ static char *frame(char *p)
     g_frame = p - 0x328;
     count(p);
     psmooth_frame(p - 0x328, g_rate, g_points, g_sum);
+    uint32_t h = 0x811c9dc5u;
+    for (uint32_t i = 0; i < 64; i += 4) h = (h ^ *(volatile uint32_t *)(P_CH + i)) * 0x01000193u;
+    for (uint32_t i = 0; i < 24; i += 4) h = (h ^ *(volatile uint32_t *)(P_RATE + i)) * 0x01000193u;
+    pcover_record((h ^ *(volatile uint32_t *)P_ACQ) * 0x01000193u, *(volatile uint8_t *)P_AUTORANGE);
     return pmeas_frame_rest(p);
 }
 

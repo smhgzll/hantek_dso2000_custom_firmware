@@ -1135,6 +1135,7 @@ void anolis_wave_plot_grid(void *plot, int *gs, void *b)
     static gdraw_t real;
     if (!real) real = (gdraw_t)phook_real_fn("libanolis", "anolis_wave_plot_grid");
     if (!real) return;
+    pcopy_whole(plot);
     pcopy_mark_all();                           /* the FFT view: labels straight into the frame */
     if (pcover(plot) == COVER_ALL) { pcover_spoil(plot); return; }   /* nobody would see it; the labels follow */
     if (!T.on || plot != g_fft_plot || !gs || !g_gset || gs[0] < 0 || gs[0] > 100) { real(plot, gs, b); return; }

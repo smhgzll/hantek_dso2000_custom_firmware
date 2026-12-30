@@ -60,6 +60,21 @@ composite video of 0.19.0. `/tmp/dsomod-pace.stats`, the two versions one after 
 
 The shorter wait in a step of the time base ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md)), 20 ms in the emulator, does not show in this number.
 
+### The layer (a real scope, 2026-12-31)
+
+The same scope, signal and settings as on the day before, the versions one after the other. "Layer": the traces in a [layer of the display engine](DISPLAY_LAYERS.md).
+"Light": the rest of the picture only every 0.1 s. `/tmp/dsomod-pace.stats`, captures a second:
+
+| | Refresh | 1 kHz, 200 µs/div | 10 MHz, 50 ns/div | with the FFT |
+|---|---|---|---|---|
+| no layer | Stock | 32.5 | 33.4 | 17.1 |
+| layer | Stock | 37.1 | 43.8 | 15.5 |
+| layer, light | Stock | 33.8 | 43.3 | 17.1 |
+| layer, light | Smooth | 36.5 | 37.4 | 14.2 |
+| layer, light | Fast (a trial with the same numbers) | 40.6 | 46.3 | not measured |
+
+The quicker drawing of the traces, the quicker clearing and the measurements every 0.1 s came after this and are not in these numbers.
+
 ### 0.15.0 against 0.14.0 (a real scope, 2026-12-21)
 
 DSO2D15, 408 MHz, over WiFi, CH1 and CH2 on, 4K, two measurements for each channel, the theme Amber Phosphor with its glow. Only `nograb.so` was

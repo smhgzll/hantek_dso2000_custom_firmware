@@ -226,15 +226,16 @@ state = /etc/dsomod/theme.conf PERF
 default = balanced
 exec = /usr/bin/dsomod theme perf {}
 
-# how often captures are made and drawn (docs/PERFORMANCE.md). Smooth: up to
-# 60 a second at even intervals; Economy: up to 15; Stock: phoenix's own
-# rhythm, three at once and then a pause.
+# how often captures are made and drawn (docs/PERFORMANCE.md). Fast: as many
+# as the processor can; Smooth: up to 60 a second, and a fifth of the
+# processor for the rest; Economy: up to 15; Stock: phoenix's own rhythm,
+# three at once and then a pause.
 item
 menu = utility_disp_menu.xml
 type = choose
 text = Refresh
-units = Smooth,Economy,Stock
-values = smooth,economy,stock
+units = Fast,Smooth,Economy,Stock
+values = fast,smooth,economy,stock
 state = /etc/dsomod/theme.conf PACE
 default = smooth
 exec = /usr/bin/dsomod theme pace {}

@@ -150,18 +150,18 @@ static void *rd_ptr(const void *p, int off) { void *v; memcpy(&v, (const char *)
 /* one channel's trace as, for each sub-column (1/SUB of a pixel), the
  * lowest and highest y (pixels * 256) of the line through its samples */
 #define KMAX (SUBMAX * 16)                      /* the widest brush, sub-columns */
-static int32_t g_lo_[NSMAX + 2 * KMAX], g_hi_[NSMAX + 2 * KMAX];
-static int32_t *const g_lo = g_lo_ + KMAX, *const g_hi = g_hi_ + KMAX;     /* the line;
-                                                * KMAX empty columns at each side */
-static int32_t g_br[2][2][NSMAX];              /* the line drawn with a brush, lowest and
-                                                * highest y: [0] the line, [1] its core */
+typedef struct { int32_t lo, hi; } span_t;
+static span_t g_ln_[NSMAX + 2 * KMAX];
+static span_t *const g_ln = g_ln_ + KMAX;      /* the line; KMAX empty columns at each side */
+static span_t g_br[2][NSMAX] __attribute__((aligned(32)));     /* the line drawn with a brush: [0] the line, [1] its core */
 static int g_ns, g_sub, g_jmin, g_jmax;
+static int g_used0 = 0, g_used1 = NSMAX - 1;   /* the columns of g_ln that may hold something */
 
 static inline void upd(int j, int32_t a, int32_t b)
 {
     if (a > b) { int32_t t = a; a = b; b = t; }
-    if (a < g_lo[j]) g_lo[j] = a;
-    if (b > g_hi[j]) g_hi[j] = b;
+    if (a < g_ln[j].lo) g_ln[j].lo = a;
+    if (b > g_ln[j].hi) g_ln[j].hi = b;
     if (j < g_jmin) g_jmin = j;
     if (j > g_jmax) g_jmax = j;
 }
@@ -221,10 +221,14 @@ static int seg_map(const void *seg, const void *ds, int w, int h, map_t *m)
     return 0;
 }
 
+static void spans_empty(int a, int b) { for (; a <= b; a++) { g_ln[a].lo = EMPTY_LO; g_ln[a].hi = EMPTY_HI; } }
+
 static void spans_reset(void)
 {
-    for (int j = -KMAX; j < g_ns + KMAX; j++) g_lo[j] = EMPTY_LO;
-    for (int j = -KMAX; j < g_ns + KMAX; j++) g_hi[j] = EMPTY_HI;
+    static int sides;
+    if (!sides) { sides = 1; spans_empty(-KMAX, NSMAX + KMAX - 1); }
+    spans_empty(g_used0, g_used1);
+    g_used0 = 0; g_used1 = g_ns - 1;
     g_jmin = g_ns; g_jmax = -1;
 }
 
@@ -246,25 +250,28 @@ static void spans_vectors_slow(const int16_t *d, const map_t *m)
     }
 }
 
-static inline void flush(int j, int32_t lo, int32_t hi)
+static inline __attribute__((always_inline)) void flush(int j, int32_t lo, int32_t hi, int ns, int alone)
 {
-    if ((unsigned)j >= (unsigned)g_ns) return;
-    if (lo < g_lo[j]) g_lo[j] = lo;
-    if (hi > g_hi[j]) g_hi[j] = hi;
+    if ((unsigned)j >= (unsigned)ns) return;
+    if (alone || lo < g_ln[j].lo) g_ln[j].lo = lo;
+    if (alone || hi > g_ln[j].hi) g_ln[j].hi = hi;
 }
 
 /* the same line with the usual numbers: the samples are equally far apart, so
  * one division gives 1 / step for all of them, and each sub-column's lowest
- * and highest y stay in registers until the line leaves it */
-static inline __attribute__((always_inline)) void spans_core(const int16_t *d, const int8_t *f, const map_t *m)
+ * and highest y stay in registers until the line leaves it. alone: the only
+ * segment, so each sub-column is written once, whatever it held */
+static inline __attribute__((always_inline)) void spans_core(const int16_t *d, const int8_t *f, const map_t *m, const int alone)
 {
     int64_t xa = m->base + (int64_t)m->i0 * m->step, xb = m->base + (int64_t)m->i1 * m->step;
     if (m->i0 >= m->i1 || xa < -(1 << 30) || xb > (1 << 30) || m->step > (1 << 26) ||
         m->ystep > 8191 || m->ystep < -8191) {
+        if (alone) spans_reset();
         spans_vectors_slow(d, m);
         return;
     }
     const int32_t step = (int32_t)m->step, ybase = m->ybase, ystep = m->ystep;
+    const int ns = g_ns;
     /* inv / 2^(sh + 31) = 1 / step, with 31 to 32 significant bits */
     int sh = 31 - __builtin_clz((unsigned)step);
     uint32_t inv = (uint32_t)((((uint64_t)1 << (32 + sh)) - 1) / (unsigned)step);
@@ -274,8 +281,7 @@ static inline __attribute__((always_inline)) void spans_core(const int16_t *d, c
     const int16_t *p = d + m->i0 + 1, *pe = d + m->i1;
     if (f) f += m->i0 + 1;
     for (; p <= pe; p++) {
-        int32_t y = ybase - *p * ystep;
-        if (f) y -= *f++ * ystep >> 6;
+        int32_t y = f ? ybase - *p * ystep - (*f++ * ystep >> 6) : ybase - *p * ystep;
         int32_t xn = x + step;
         int jn = xn >> 16;
         if (jn != j) {
@@ -287,7 +293,7 @@ static inline __attribute__((always_inline)) void spans_core(const int16_t *d, c
                 int32_t yc = yp + (int32_t)((int64_t)dy2 * (int32_t)tt >> 32);
                 if (yc < lo) lo = yc;
                 if (yc > hi) hi = yc;
-                flush(j, lo, hi);
+                flush(j, lo, hi, ns, alone);
                 lo = hi = yc;
                 if (++j == jn) break;
                 tt += tcol;
@@ -297,20 +303,35 @@ static inline __attribute__((always_inline)) void spans_core(const int16_t *d, c
         if (y > hi) hi = y;
         x = xn; yp = y;
     }
-    flush(j, lo, hi);
-    if (j < 0 || jfirst >= g_ns) return;
+    flush(j, lo, hi, ns, alone);
+    if (j < 0 || jfirst >= ns) { if (alone) spans_reset(); return; }
     if (jfirst < 0) jfirst = 0;
-    if (j >= g_ns) j = g_ns - 1;
+    if (j >= ns) j = ns - 1;
+    if (alone) {                                /* what the last trace left beside it */
+        spans_empty(g_used0, g_used1 < jfirst - 1 ? g_used1 : jfirst - 1);
+        spans_empty(g_used0 > j + 1 ? g_used0 : j + 1, g_used1);
+        g_used0 = g_jmin = jfirst; g_used1 = g_jmax = j;
+        return;
+    }
     if (jfirst < g_jmin) g_jmin = jfirst;
     if (j > g_jmax) g_jmax = j;
 }
 
-/* (two copies of the loop: the usual one has no test for the rests in it) */
+/* (copies of the loop: the usual ones have no test for the rests in it) */
 static void spans_vectors(const void *seg, const map_t *m)
 {
     const int16_t *d = rd_ptr(seg, SG_DATA);
     const int8_t *f = psmooth_rest(d, m->i0, m->i1);
-    if (f) spans_core(d, f, m); else spans_core(d, NULL, m);
+    if (f) spans_core(d, f, m, 0); else spans_core(d, NULL, m, 0);
+}
+
+/* a channel with one segment: no spans_reset() before it */
+static void spans_alone(const void *seg, const map_t *m)
+{
+    const int16_t *d = rd_ptr(seg, SG_DATA);
+    const int8_t *f = psmooth_rest(d, m->i0, m->i1);
+    if (g_used1 >= g_ns) spans_reset();         /* (the picture was wider) */
+    if (f) spans_core(d, f, m, 1); else spans_core(d, NULL, m, 1);
 }
 
 /* ------------------------------------------------------------ brush */
@@ -331,28 +352,80 @@ static void brush_table(int r)
     g_next = k; g_ext_r = r; g_ext_sub = g_sub;
 }
 
+/* each pixel column's rows: c0..c1 have something of the line (c0 > c1: none;
+ * off the screen too), f0..f1-1 all of it */
+#define GMAX  12
+#define FAR   16000
+#define SOLID 40        /* fewer whole rows than this: filling them apart costs more than it saves */
+#define CPAD (2 * GMAX)     /* (the glow goes G columns on, and looks G further) */
+static int16_t g_c0_[MAXW + 2 * CPAD], g_c1_[MAXW + 2 * CPAD];
+static int16_t *const g_c0 = g_c0_ + CPAD, *const g_c1 = g_c1_ + CPAD;
+static int16_t g_f0[MAXW], g_f1[MAXW];
+
+static inline void col_full(int set, int x, int *f0, int *f1)
+{
+    const span_t *b = g_br[set] + x * g_sub, *const e = b + g_sub;
+    int32_t l1 = EMPTY_HI, h0 = EMPTY_LO;
+    for (; b < e; b++) {
+        if (b->lo > l1) l1 = b->lo;
+        if (b->hi < h0) h0 = b->hi;
+    }
+    if (l1 >= h0) { *f0 = MAXH; *f1 = 0; return; }
+    *f0 = l1 < 0 ? 0 : l1 > MAXH * 256 ? MAXH : (l1 + 255) >> 8;
+    *f1 = h0 < 0 ? 0 : h0 > MAXH * 256 ? MAXH : h0 >> 8;
+}
+
+/* K = g_next, sub = g_sub: numbers the compiler knows, for the usual ones */
+static inline __attribute__((always_inline)) void brush_core(int set, int xa, int xb, const int K, const int sub)
+{
+    int E[KMAX + 1];
+    for (int k = 0; k <= K; k++) E[k] = g_ext[k];
+    const span_t *l = g_ln + xa * sub;
+    span_t *o = g_br[set] + xa * sub;
+    for (int x = xa; x <= xb; x++) {
+        int32_t lmin = EMPTY_LO, hmax = EMPTY_HI;
+        for (int i = 0; i < sub; i++, l++, o++) {
+            /* a column without the line holds EMPTY_LO and EMPTY_HI: no limit for the
+             * others, and lo > hi when there is none near */
+            int32_t lo = l->lo - E[0], hi = l->hi + E[0];
+#pragma GCC unroll 8
+            for (int k = 1; k <= K; k++) {
+                const int e = E[k];
+                int32_t a = l[k].lo, b = l[k].hi, c = l[-k].lo, d = l[-k].hi;
+                if (c < a) a = c;
+                if (d > b) b = d;
+                if (a - e < lo) lo = a - e;
+                if (b + e > hi) hi = b + e;
+            }
+            o->lo = lo; o->hi = hi;
+            if (lo < hi) { if (lo < lmin) lmin = lo; if (hi > hmax) hmax = hi; }
+        }
+        if (set) continue;
+        if (lmin >= hmax) { g_c0[x] = 32767; g_c1[x] = -32767; g_f0[x] = MAXH; g_f1[x] = 0; continue; }
+        /* (a sample far off the screen: no row number of 16 bits) */
+        int r0 = lmin >> 8, r1 = (hmax - 1) >> 8, f0 = MAXH, f1 = 0;
+        g_c0[x] = (int16_t)(r0 < -FAR ? -FAR : r0 > FAR ? FAR : r0);
+        g_c1[x] = (int16_t)(r1 < -FAR ? -FAR : r1 > FAR ? FAR : r1);
+        if (hmax - lmin >= SOLID * 256) col_full(0, x, &f0, &f1);
+        g_f0[x] = (int16_t)f0; g_f1[x] = (int16_t)f1;
+    }
+}
+
+/* The brushed line in g_br[set], sub-columns *ja..*jb, and the rest of their
+ * pixels' (empty); for set 0 each pixel column's rows as well. */
 static void brush(int set, int r, int *ja, int *jb)
 {
-    int32_t *const blo = g_br[set][0], *const bhi = g_br[set][1];
     brush_table(r);
-    int K = g_next;
+    const int K = g_next;
     int a = g_jmin - K, b = g_jmax + K;
     if (a < 0) a = 0;
     if (b > g_ns - 1) b = g_ns - 1;
-    /* a column without the line holds EMPTY_LO and EMPTY_HI: no limit for the
-     * others, and lo > hi when there is none near */
-    const int e0 = g_ext[0];
-    for (int j = a; j <= b; j++) {
-        const int32_t *pl = g_lo + j, *ph = g_hi + j;
-        int32_t lo = pl[0] - e0, hi = ph[0] + e0;
-        for (int k = 1; k <= K; k++) {
-            int e = g_ext[k];
-            int32_t l = pl[k] < pl[-k] ? pl[k] : pl[-k], h = ph[k] > ph[-k] ? ph[k] : ph[-k];
-            if (l - e < lo) lo = l - e;
-            if (h + e > hi) hi = h + e;
-        }
-        blo[j] = lo; bhi[j] = hi;
-    }
+    const int xa = a / g_sub, xb = b / g_sub;
+    if (g_sub == 4 && K == 4) brush_core(set, xa, xb, 4, 4);
+    else if (g_sub == 4 && K == 3) brush_core(set, xa, xb, 3, 4);
+    else if (g_sub == 4 && K == 2) brush_core(set, xa, xb, 2, 4);
+    else if (g_sub == 4 && K == 1) brush_core(set, xa, xb, 1, 4);
+    else brush_core(set, xa, xb, K, g_sub);
     *ja = a; *jb = b;
 }
 
@@ -367,9 +440,6 @@ static void brush(int set, int r, int *ja, int *jb)
  * filled a cache line at a time. */
 #define BLK   16
 #define TILE  128
-#define GMAX  12
-#define FAR   16000
-#define SOLID 40        /* fewer whole rows than this: filling them apart costs more than it saves */
 
 typedef struct {
     uint16_t *fr; int w;
@@ -377,53 +447,59 @@ typedef struct {
     uint8_t *ph; unsigned gain;      /* phosphor: add hits there instead */
 } out_t;
 
-/* the coverage of a column's rows (box filter: the part of the pixel's area
- * under the line, 0..256 for each sub-column), as the change from the row
- * above: a tall column has long runs without one */
-static int16_t g_acc[MAXH + 2];
+/* The coverage of a column's rows (box filter: the part of the pixel's area
+ * under the line, 0..256 for each sub-column). A row where a sub-column's span
+ * begins or ends holds, in the low half, what it covers of that row more or
+ * less than of the rows above, and in the high half the change from there on.
+ * A tall column has long runs of rows with nothing. */
+static int32_t g_acc[MAXH + 2];
+#define ACC_PART(w) ((int)(int16_t)(w))
+#define ACC_ON(w)   ((int)((w) - ACC_PART(w)) >> 16)
 
-/* rows p0..p1-1 of pixel column x under the brushed line in g_br[set]: the
- * changes in g_acc, from row *r0 to *r1 (0: none) */
-static inline __attribute__((always_inline)) int cover_acc(int set, int x, int p0, int p1, int ja, int jb, int *r0, int *r1)
+/* rows p0..p1-1 of pixel column x under the brushed line in g_br[set], from
+ * row *r0 to *r1; *end: the first row where one ends. 0: none */
+static inline __attribute__((always_inline)) int cover_acc(int set, int x, int p0, int p1, int *r0, int *r1, int *end)
 {
     const int32_t top = p0 * 256, bot = p1 * 256;
-    int rmin = MAXH, rmax = -1, j = x * g_sub, je = j + g_sub - 1;
-    if (j < ja) j = ja;
-    if (je > jb) je = jb;
-    for (; j <= je; j++) {
-        int32_t lo = g_br[set][0][j], hi = g_br[set][1][j];
+    int rmin = MAXH, rmax = -1, first = MAXH;
+    const span_t *b = g_br[set] + x * g_sub, *const e = b + g_sub;
+    for (; b < e; b++) {
+        int32_t lo = b->lo, hi = b->hi;
         if (lo < top) lo = top;
         if (hi > bot) hi = bot;
         if (lo >= hi) continue;
-        int ra = lo >> 8, rb = (hi - 1) >> 8;
+        hi--;
+        const int ra = lo >> 8, rb = hi >> 8;
         if (ra < rmin) rmin = ra;
         if (rb > rmax) rmax = rb;
-        if (ra == rb) { g_acc[ra] += (int16_t)(hi - lo); g_acc[ra + 1] -= (int16_t)(hi - lo); continue; }
-        int first = ((ra + 1) << 8) - lo, last = hi - (rb << 8);
-        g_acc[ra] += (int16_t)first; g_acc[ra + 1] += (int16_t)(256 - first);
-        g_acc[rb] += (int16_t)(last - 256); g_acc[rb + 1] -= (int16_t)last;
+        if (rb < first) first = rb;
+        g_acc[ra] += (256 << 16) + 256 - (lo & 255);
+        g_acc[rb] += (hi & 255) - 255 - (256 << 16);
     }
-    *r0 = rmin; *r1 = rmax;
+    *r0 = rmin; *r1 = rmax; *end = first;
     return rmin <= rmax;
 }
 
-static void cover_col(int set, int x, int p0, int p1, int ja, int jb, const out_t *o)
+static void cover_col(int set, int x, int p0, int p1, const out_t *o)
 {
     const int sh = g_sub == 4 ? 2 : g_sub == 2 ? 1 : 0, w = o->w;
-    int rmin, rmax;
-    if (!cover_acc(set, x, p0, p1, ja, jb, &rmin, &rmax)) return;
-    int16_t *q = g_acc + rmin, *const qe = g_acc + rmax + 1;
-    int sum = 0;
+    int rmin, rmax, end;
+    if (!cover_acc(set, x, p0, p1, &rmin, &rmax, &end)) return;
+    int32_t *q = g_acc + rmin, *const qe = g_acc + rmax + 1;
+    int on = 0, again = 0;                      /* again: the row after a change has another sum */
     if (o->ph) {
         uint8_t *p = o->ph + rmin * w + x;
         unsigned add = 0;
         for (; q < qe; q++, p += w) {
-            int d = *q;
-            if (d) { *q = 0; sum += d; add = (unsigned)(sum >> sh) * o->gain >> 8; }
+            int32_t d = *q;
+            if (d | again) {
+                *q = 0;
+                add = (unsigned)((on + ACC_PART(d)) >> sh) * o->gain >> 8;
+                on += ACC_ON(d); again = d != 0;
+            }
             unsigned v = *p + add;
             *p = (uint8_t)(v > 255 ? 255 : v);
         }
-        *qe = 0;
         return;
     }
     const uint32_t irb = rb565(o->col), ig = g565(o->col), alpha = o->alpha;
@@ -431,10 +507,11 @@ static void cover_col(int set, int x, int p0, int p1, int ja, int jb, const out_
     unsigned it = 256;
     uint16_t *p = o->fr + rmin * w + x;
     for (; q < qe; q++, p += w) {
-        int d = *q;
-        if (d) {
-            *q = 0; sum += d;
-            unsigned a = (unsigned)(sum >> sh) * alpha >> 8;
+        int32_t d = *q;
+        if (d | again) {
+            *q = 0;
+            unsigned a = (unsigned)((on + ACC_PART(d)) >> sh) * alpha >> 8;
+            on += ACC_ON(d); again = d != 0;
             brb = irb * a; bg = ig * a; it = 256 - a;
             seen = ~0u;
         }
@@ -442,7 +519,6 @@ static void cover_col(int set, int x, int p0, int p1, int ja, int jb, const out_
         if (v != seen) { seen = v; now = mix_pre((uint16_t)v, brb, bg, it); }
         *p = (uint16_t)now;
     }
-    *qe = 0;
 }
 
 /* the glow: each pixel column's span of the brushed line (whole rows),
@@ -452,54 +528,34 @@ static void cover_col(int set, int x, int p0, int p1, int ja, int jb, const out_
 typedef struct { uint32_t rb, g; unsigned it; uint32_t seen, now; } glow_t;    /* .., the last pixel mixed */
 typedef struct { int16_t l[GMAX + 1], h[GMAX + 1]; } ring_t;    /* rows l[d]..h[d] at step d */
 
-/* each pixel column's rows: c0..c1 have something of the line (c0 > c1: none;
- * off the screen too), f0..f1-1 all of it */
-#define CPAD (2 * GMAX)     /* (the glow goes G columns on, and looks G further) */
-static int16_t g_c0_[MAXW + 2 * CPAD], g_c1_[MAXW + 2 * CPAD];
-static int16_t *const g_c0 = g_c0_ + CPAD, *const g_c1 = g_c1_ + CPAD;
-static int16_t g_f0[MAXW], g_f1[MAXW];
-
-static inline void col_full(int set, int x, int ja, int jb, int *f0, int *f1)
+/* rings() for G = 2 and a column that has something of the line, as most have */
+static inline __attribute__((always_inline)) void rings2(int x, int ymin, int ymax, ring_t *g)
 {
-    int32_t l1 = EMPTY_HI, h0 = EMPTY_LO;
-    int j = x * g_sub, e = j + g_sub;
-    if (j < ja || e - 1 > jb) { *f0 = MAXH; *f1 = 0; return; }
-    for (; j < e; j++) {
-        int32_t lo = g_br[set][0][j], hi = g_br[set][1][j];
-        if (lo > l1) l1 = lo;
-        if (hi < h0) h0 = hi;
-    }
-    if (l1 >= h0) { *f0 = MAXH; *f1 = 0; return; }
-    *f0 = l1 < 0 ? 0 : l1 > MAXH * 256 ? MAXH : (l1 + 255) >> 8;
-    *f1 = h0 < 0 ? 0 : h0 > MAXH * 256 ? MAXH : h0 >> 8;
-}
-
-static void col_rows(int xa, int xb, int ja, int jb)
-{
-    for (int x = xa; x <= xb; x++) {
-        int32_t lo = EMPTY_LO, hi = EMPTY_HI;
-        int j = x * g_sub, e = j + g_sub - 1, f0, f1;
-        if (j < ja) j = ja;
-        if (e > jb) e = jb;
-        for (; j <= e; j++) {
-            int32_t l = g_br[0][0][j], h = g_br[0][1][j];
-            if (l >= h) continue;
-            if (l < lo) lo = l;
-            if (h > hi) hi = h;
-        }
-        if (lo >= hi) { g_c0[x] = 32767; g_c1[x] = -32767; g_f0[x] = MAXH; g_f1[x] = 0; continue; }
-        /* (a sample far off the screen: no row number of 16 bits) */
-        int r0 = lo >> 8, r1 = (hi - 1) >> 8;
-        g_c0[x] = (int16_t)(r0 < -FAR ? -FAR : r0 > FAR ? FAR : r0);
-        g_c1[x] = (int16_t)(r1 < -FAR ? -FAR : r1 > FAR ? FAR : r1);
-        if (hi - lo < SOLID * 256) { g_f0[x] = MAXH; g_f1[x] = 0; continue; }
-        col_full(0, x, ja, jb, &f0, &f1);
-        g_f0[x] = (int16_t)f0; g_f1[x] = (int16_t)f1;
-    }
+    const int16_t *const c0 = g_c0 + x, *const c1 = g_c1 + x;
+    int lo = c0[0], hi = c1[0], a = c0[-1], b = c0[1], c = c1[-1], d = c1[1];
+    g->l[0] = (int16_t)lo; g->h[0] = (int16_t)hi;
+    if (a < lo) lo = a;
+    if (b < lo) lo = b;
+    if (c > hi) hi = c;
+    if (d > hi) hi = d;
+    int l = lo - 1, h = hi + 1;
+    if (l < ymin) l = ymin;
+    if (h > ymax) h = ymax;
+    g->l[1] = (int16_t)l; g->h[1] = (int16_t)h;
+    a = c0[-2]; b = c0[2]; c = c1[-2]; d = c1[2];
+    if (a < lo) lo = a;
+    if (b < lo) lo = b;
+    if (c > hi) hi = c;
+    if (d > hi) hi = d;
+    l = lo - 2; h = hi + 2;
+    if (l < ymin) l = ymin;
+    if (h > ymax) h = ymax;
+    g->l[2] = (int16_t)l; g->h[2] = (int16_t)h;
 }
 
 static void rings(int x, int G, int ymin, int ymax, ring_t *g)
 {
+    if (G == 2 && g_c0[x] <= g_c1[x]) { rings2(x, ymin, ymax, g); return; }
     int lo = g_c0[x], hi = g_c1[x], some = lo <= hi;
     g->l[0] = (int16_t)(some ? lo : 0); g->h[0] = (int16_t)(some ? hi : -1);
     for (int d = 1; d <= G; d++) {
@@ -594,7 +650,6 @@ static void paint(const paint_t *c, const out_t *o)
     out_t oc = *o;
     oc.col = c->cocol;
 
-    col_rows(xa, xb, c->ja, c->jb);
     for (int x = xa - CPAD; x < xa; x++) { if (x >= -CPAD) { g_c0[x] = 32767; g_c1[x] = -32767; } }
     for (int x = xb + 1; x <= xb + CPAD; x++) { if (x < MAXW + CPAD) { g_c0[x] = 32767; g_c1[x] = -32767; } }
     while (G && al[G].it == 256) G--;               /* too faint to see */
@@ -626,7 +681,7 @@ static void paint(const paint_t *c, const out_t *o)
             int a = s0, b = s1;
             for (int i = x; i <= e && a < b; i++) {
                 int f0, f1;
-                col_full(1, i, c->ka, c->kb, &f0, &f1);
+                col_full(1, i, &f0, &f1);
                 if (f0 > a) a = f0;
                 if (f1 < b) b = f1;
             }
@@ -641,10 +696,10 @@ static void paint(const paint_t *c, const out_t *o)
             for (int i = x; i <= e; i++) {
                 if (!in) {
                     if (G) glow_col(o->fr + i, w, &ring[i - x], G, al, t, u);
-                    if (g_c0[i] < u && g_c1[i] >= t) cover_col(0, i, t, u, c->ja, c->jb, o);
+                    if (g_c0[i] < u && g_c1[i] >= t) cover_col(0, i, t, u, o);
                     else continue;
                 }
-                if (c->core && i >= cxa && i <= cxb) cover_col(1, i, t, u, c->ka, c->kb, &oc);
+                if (c->core && i >= cxa && i <= cxb) cover_col(1, i, t, u, &oc);
             }
         }
     }
@@ -656,14 +711,29 @@ static void paint(const paint_t *c, const out_t *o)
  * (hwl_lut_t), and nothing of what lies under it is needed. The picture's
  * memory is not cached, so the block's rows are made in a piece that is, and
  * go out four words at a time. prev: the tiles where another channel has been
- * in this frame; only there the picture is read. */
+ * in this frame; only there the picture is read.
+ *
+ * Of a block's rows only a tenth of the pixels has something of the line, so
+ * no step may cost anything for the others: the columns put entries of the
+ * palette into the piece at once, and its rows go out as they are. Where
+ * another channel may lie the piece holds hwl_lut_t's numbers instead, and
+ * tile_out() makes the entries (over() needs both). */
 typedef struct { hwl_pic_t *pic; const uint64_t *prev; const uint8_t *to, *from; } lay_t;
 static uint32_t g_tile[MAXH][BLK / 4];         /* (the lines use TILE rows of it) */
 
-static inline void tile_run(uint8_t *p, int n, int dw, uint8_t v) { for (; n > 0; n--, p += dw) *p = v; }
+/* a piece's bytes: what is written for one of hwl_lut_t's numbers, and back */
+typedef struct { const uint8_t *to, *from; } code_t;
+static uint8_t g_same_code[256];                /* 0 .. 255: the numbers themselves */
+
+static inline __attribute__((always_inline)) uint8_t *tile_run(uint8_t *p, int n, int dw, uint8_t v)
+{
+    for (; n >= 4; n -= 4, p += 4 * dw) { p[0] = v; p[dw] = v; p[2 * dw] = v; p[3 * dw] = v; }
+    for (; n > 0; n--, p += dw) *p = v;
+    return p;
+}
 
 /* as glow_col, rows t..e-1, col: row t in the piece */
-static void tile_glow(uint8_t *col, const ring_t *g, int G, const uint8_t *al, int t, int e)
+static inline __attribute__((always_inline)) void tile_glow(uint8_t *col, const ring_t *g, int G, const uint8_t *al, int t, int e)
 {
     int y = (g->l[0] < e ? g->l[0] : e) - 1;
     for (int d = 1; d <= G && y >= t; d++) {
@@ -681,27 +751,45 @@ static void tile_glow(uint8_t *col, const ring_t *g, int G, const uint8_t *al, i
     }
 }
 
-static void tile_cover(int set, int x, int t, int e, int ja, int jb)
+/* the line itself (the glow leaves its rows empty) */
+static inline __attribute__((always_inline)) void tile_line(int x, int t, int e, const uint8_t *to)
+{
+    const int sh = g_sub == 4 ? 3 : g_sub == 2 ? 2 : 1, full = 256 * g_sub;     /* (a sum's 256ths, halved) */
+    int r0, r1, end, on = 0;
+    if (!cover_acc(0, x, t, e, &r0, &r1, &end)) return;
+    uint8_t *p = (uint8_t *)g_tile[r0 - t] + x % BLK, v = 0;
+    for (int y = r0; y <= r1; ) {
+        const int32_t d = g_acc[y];
+        if (!d) { *p = v; p += BLK; y++; continue; }
+        g_acc[y] = 0;
+        *p = to[(on + ACC_PART(d)) >> sh]; p += BLK; y++;
+        on += ACC_ON(d);
+        v = to[on >> sh];
+        if (on == full && end > y) { p = tile_run(p, end - y, BLK, v); y = end; }   /* all of the pixels, until the first one ends */
+    }
+}
+
+/* its core, over it */
+static void tile_core(int x, int t, int e, const code_t *k)
 {
     const int sh = g_sub == 4 ? 2 : g_sub == 2 ? 1 : 0;
-    int r0, r1, sum = 0;
-    if (!cover_acc(set, x, t, e, ja, jb, &r0, &r1)) return;
-    int16_t *q = g_acc + r0, *const qe = g_acc + r1 + 1;
+    int r0, r1, end, on = 0;
+    if (!cover_acc(1, x, t, e, &r0, &r1, &end)) return;
     uint8_t *p = (uint8_t *)g_tile[r0 - t] + x % BLK;
-    unsigned a = 0;
-    for (; q < qe; q++, p += BLK) {
-        int d = *q;
-        if (d) { *q = 0; sum += d; a = (unsigned)(sum >> sh); }
-        if (!set) *p = a >= 256 ? 128 : (uint8_t)(*p + ((128 - *p) * a >> 8));
-        else if (a >= 256) *p = 255;
+    const uint8_t hot = k->to[255];
+    for (int y = r0; y <= r1; y++, p += BLK) {
+        const int32_t d = g_acc[y];
+        unsigned a = (unsigned)on;
+        if (d) { g_acc[y] = 0; a = (unsigned)(on + ACC_PART(d)); on += ACC_ON(d); }
+        a >>= sh;
+        if (a >= 256) *p = hot;
         else if (a) {
             /* a pixel is either less transparent or on its way to the core's
              * colour: what is nearer to both at once */
-            unsigned bare = (128u - (*p > 128 ? 128 : *p)) * (256 - a) >> 8;    /* what still shows through, of 128 */
-            *p = (uint8_t)(bare * 5 < a ? 128 + (a * 127 >> 8) : 128 - bare);
+            unsigned was = k->from[*p], bare = (128u - (was > 128 ? 128 : was)) * (256 - a) >> 8;    /* what still shows through, of 128 */
+            *p = k->to[bare * 5 < a ? 128 + (a * 127 >> 8) : 128 - bare];
         }
     }
-    *qe = 0;
 }
 
 /* What is there already, of another channel (o), and the new pixel (n, v: how
@@ -741,6 +829,24 @@ static void tile_out(const lay_t *o, int x, int t, int e, int at)
     }
 }
 
+/* n rows of the piece, entries of the palette, nothing below them: out, and the piece is empty again */
+static void tile_flush(uint32_t *d, int step, uint32_t *w, int n)
+{
+#ifdef __arm__
+    __asm__ volatile(
+        "mov r6, #0\n mov r7, #0\n"
+        "1: ldmia %1, {r2-r5}\n orr ip, r2, r3\n orr ip, ip, r4\n orrs ip, ip, r5\n beq 2f\n"
+        "stmia %0, {r2-r5}\n strd r6, [%1]\n strd r6, [%1, #8]\n"
+        "2: add %1, %1, #16\n add %0, %0, %3\n subs %2, %2, #1\n bne 1b\n"
+        : "+r"(d), "+r"(w), "+r"(n) : "r"(step) : "r2", "r3", "r4", "r5", "r6", "r7", "ip", "cc", "memory");
+#else
+    for (; n > 0; n--, w += BLK / 4, d += step / 4) {
+        if (!(w[0] | w[1] | w[2] | w[3])) continue;
+        for (int i = 0; i < BLK / 4; i++) { d[i] = w[i]; w[i] = 0; }
+    }
+#endif
+}
+
 static void lay_fill(const lay_t *o, int x, int t, int e, uint8_t v)
 {
     const uint32_t q = v * 0x01010101u;
@@ -759,13 +865,15 @@ static void paint_layer(const paint_t *c, const lay_t *o, int w)
     const int xa = c->ja / g_sub, xb = c->jb / g_sub, end = c->ymax + 1;
     const int cxa = c->ka / g_sub, cxb = c->kb / g_sub;
     int G = c->G > GMAX ? GMAX : c->G;
-    uint8_t al[GMAX + 1];
+    uint8_t al[2][GMAX + 1];                    /* the glow's steps: entries, numbers */
+    if (!g_same_code[1]) for (int i = 0; i < 256; i++) g_same_code[i] = (uint8_t)i;
+    const code_t code[2] = { { o->to, o->from }, { g_same_code, g_same_code } };
     for (int d = 1; d <= G; d++) {
         unsigned q = (unsigned)(G + 1 - d) * 256 / (unsigned)(G + 1), a = c->A * (q * q >> 8) >> 8;
-        al[d] = (uint8_t)(a > 256 ? 128 : (a + 1) / 2);
+        al[1][d] = (uint8_t)(a > 256 ? 128 : (a + 1) / 2);
+        al[0][d] = o->to[al[1][d]];
     }
-    while (G && !al[G]) G--;
-    col_rows(xa, xb, c->ja, c->jb);
+    while (G && !al[1][G]) G--;
     for (int x = xa - CPAD; x < xa; x++) { if (x >= -CPAD) { g_c0[x] = 32767; g_c1[x] = -32767; } }
     for (int x = xb + 1; x <= xb + CPAD; x++) { if (x < MAXW + CPAD) { g_c0[x] = 32767; g_c1[x] = -32767; } }
     const int x0 = xa - G < 0 ? 0 : xa - G, x1 = xb + G >= w ? w - 1 : xb + G;
@@ -783,7 +891,12 @@ static void paint_layer(const paint_t *c, const lay_t *o, int w)
         if (r0 < c->ymin) r0 = c->ymin;
         if (r1 > end) r1 = end;
         if (r0 >= r1) continue;
-        for (int t = r0 >> 3; t <= (r1 - 1) >> 3; t++) o->pic->mask[t] |= 1ull << (bx / BLK);
+        int two = 0;                            /* another channel may be here */
+        for (int t = r0 >> 3; t <= (r1 - 1) >> 3; t++) {
+            o->pic->mask[t] |= 1ull << (bx / BLK);
+            two |= (int)(o->prev[t] >> (bx / BLK) & 1);
+        }
+        const code_t *const k = &code[two];
         if (s0 < r0) s0 = r0;
         if (s1 > r1) s1 = r1;
         if (s1 - s0 < SOLID) s0 = s1 = r1;
@@ -794,7 +907,7 @@ static void paint_layer(const paint_t *c, const lay_t *o, int w)
             int a = s0, b = s1;
             for (int i = x; i <= e && a < b; i++) {
                 int f0, f1;
-                col_full(1, i, c->ka, c->kb, &f0, &f1);
+                col_full(1, i, &f0, &f1);
                 if (f0 > a) a = f0;
                 if (f1 < b) b = f1;
             }
@@ -805,11 +918,13 @@ static void paint_layer(const paint_t *c, const lay_t *o, int w)
             u = t < k0 ? k0 : r1;
             if (u - t > TILE) u = t + TILE;
             for (int i = x; i <= e; i++) {
-                if (G) tile_glow((uint8_t *)g_tile + i % BLK, &ring[i - x], G, al, t, u);
+                if (G == 2) tile_glow((uint8_t *)g_tile + i % BLK, &ring[i - x], 2, al[two], t, u);
+                else if (G) tile_glow((uint8_t *)g_tile + i % BLK, &ring[i - x], G, al[two], t, u);
                 if (g_c0[i] >= u || g_c1[i] < t) continue;
-                tile_cover(0, i, t, u, c->ja, c->jb);
-                if (c->core && i >= cxa && i <= cxb) tile_cover(1, i, t, u, c->ka, c->kb);
+                tile_line(i, t, u, k->to);
+                if (c->core && i >= cxa && i <= cxb) tile_core(i, t, u, k);
             }
+            if (!two) { tile_flush((uint32_t *)(void *)(o->pic->px + t * o->pic->pitch + bx), o->pic->pitch, g_tile[0], u - t); continue; }
             tile_out(o, bx, t, u, 0);
             memset(g_tile, 0, (size_t)(u - t) * BLK);       /* (it is always left empty) */
         }
@@ -1126,6 +1241,20 @@ static uint16_t chan_color(const uint8_t *pb, int c)
 }
 static int has_core(const wave_params_t *wp) { return wp->style == WV_GLOW && wp->perf != PF_PERFORMANCE && wp->width_q8 / 2 >= 160; }
 
+/* Sub-columns of a pixel. Four, for the slope of a line between two samples;
+ * with three samples and more in each pixel the line is a bar from the lowest
+ * to the highest of them, and two are enough. */
+static int sub_columns(const uint8_t *pb, const void *wd, const void *ds, const wave_params_t *wp)
+{
+    if (wp->perf == PF_PERFORMANCE) return 2;
+    if (wp->perf != PF_BALANCED || rd_int(pb, P_DISP) == DISP_DOTS) return 4;
+    const int w = rd_int(ds, DS_X1) - rd_int(ds, DS_X0) + 1;
+    int k = 0;
+    for (const char *sg = rd_ptr(wd, WD_FIRST); sg && k < 16; sg = rd_ptr(sg, SG_NEXT), k++)
+        if (!(rd_double(sg + SG_SPAN) >= 3.0 * w)) return 4;
+    return 2;
+}
+
 /* lay: into the layer's picture; NULL: into the frame */
 static void draw_channel(const uint8_t *pb, int c, const wave_params_t *wp, pstate_t *ps, long long t, const lay_t *lay)
 {
@@ -1139,10 +1268,11 @@ static void draw_channel(const uint8_t *pb, int c, const wave_params_t *wp, psta
     int w = rd_int(pb, P_W), h = rd_int(pb, P_H);
     uint16_t *fr = rd_ptr(pb, P_PIX);
     uint16_t col = chan_color(pb, c);
+    g_sub = sub_columns(pb, wd, ds, wp);
+    g_ns = w * g_sub;
 
     /* the line through all of the channel's segments (Dots: no line) */
     int dotmode = rd_int(pb, P_DISP) == DISP_DOTS;
-    spans_reset();
     int ymin = h, ymax = -1, k = 0, nm = 0;
     map_t ms[16];
     const char *sgs[16];
@@ -1150,10 +1280,11 @@ static void draw_channel(const uint8_t *pb, int c, const wave_params_t *wp, psta
         map_t *m = &ms[nm];
         if (seg_map(sg, ds, w, h, m)) continue;
         sgs[nm++] = sg;
-        if (!dotmode) spans_vectors(sg, m);
         if (m->ymin < ymin) ymin = m->ymin;
         if (m->ymax > ymax) ymax = m->ymax;
     }
+    if (!dotmode && nm == 1) spans_alone(sgs[0], &ms[0]);
+    else if (!dotmode) { spans_reset(); for (int i = 0; i < nm; i++) spans_vectors(sgs[i], &ms[i]); }
     if (!nm || ymax < ymin || (!dotmode && g_jmax < g_jmin)) return;
 
     int r = wp->width_q8 / 2;
@@ -1393,6 +1524,7 @@ static int waves(void *plot)
     theme_wave_params(&wp);
     if (!plot || !wp.engine || !understood(pb)) {
         if (plot && wp.engine) stats(now_us());
+        pcopy_whole(plot);
         pcopy_mark_all();                     /* libanolis draws into the frame */
         return stock_waves(real, plot);
     }
@@ -1417,7 +1549,7 @@ static int waves(void *plot)
             free(scratch);
             scratch = malloc((size_t)w * h * 2);
             scratch_n = scratch ? w * h : 0;
-            if (!scratch) { pcopy_mark_all(); return stock_waves(real, plot); }
+            if (!scratch) { pcopy_whole(plot); pcopy_mark_all(); return stock_waves(real, plot); }
         }
         uint16_t *fr = rd_ptr(pb, P_PIX);
         memcpy(pb + P_PIX, &scratch, sizeof scratch);
@@ -1436,8 +1568,6 @@ static int waves(void *plot)
 #endif
     long long t1 = now_us();
 
-    g_sub = wp.perf == PF_PERFORMANCE ? 2 : 4;
-    g_ns = w * g_sub;
     pstate_t *ps = pstate(plot, w, h);
     lay_t lay = { .pic = NULL };
     int lc[NCH], nl = 0;
@@ -1469,8 +1599,10 @@ static int waves(void *plot)
             const void *wd = order[k] < NCH ? rd_ptr(pb, P_WD + 4 * order[k]) : NULL;
             if (order[k] < NCH && (!wd || !rd_ptr(wd, WD_FIRST))) draw_channel(pb, order[k], &wp, ps, t0, NULL);
         }
-    } else for (int k = 0; k < NCH; k++)
-        if (order[k] < NCH) draw_channel(pb, order[k], &wp, ps, t0, NULL);
+    } else {
+        pcopy_whole(plot);                    /* into the frame: over its background */
+        for (int k = 0; k < NCH; k++) if (order[k] < NCH) draw_channel(pb, order[k], &wp, ps, t0, NULL);
+    }
     phwl_drawn(lay.pic != NULL);
     g_drew = 1;
 

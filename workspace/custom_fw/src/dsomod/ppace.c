@@ -11,7 +11,7 @@
  * second for the eye. Each thread also sleeps with its own lock held, and a
  * knob has to wait for both locks (ui_acq_pause) before its change counts.
  *
- * Here (PACE=smooth, the default, or economy):
+ * Here (PACE=smooth, the default, fast or economy):
  *  - the drawing thread waits for the next frame itself, at most those 100
  *    ms, before it takes its lock: a frame is drawn when it is there, and
  *    the second copy of the last frame falls away;
@@ -36,6 +36,7 @@
  *    time it has waited already, 0.5 to 2 ms (wait_ready()).
  *
  *              shortest interval    phoenix's share of the processor
+ *   fast       10 ms                97 %
  *   smooth     17 ms (60 a second)  80 %
  *   economy    66 ms (15 a second)  40 %
  *   stock      as phoenix does it
@@ -122,7 +123,7 @@ static const struct { uint32_t at, n, fnv; } FN[] = {
     { READY, 40, 0xc6058343 },                  /* is the record there? */
 };
 
-static const struct { int min_ms, share; } MODE[PC_N] = { { 17, 80 }, { 66, 40 }, { 0, 100 } };
+static const struct { int min_ms, share; } MODE[PC_N] = { { 17, 80 }, { 66, 40 }, { 0, 100 }, { 10, 97 } };
 
 static volatile int g_on;                       /* the code is the known one */
 
@@ -286,7 +287,10 @@ static volatile int g_awake;                    /* ms: when that was */
 static volatile unsigned g_texts;               /* the overlay's state, as the drawing thread saw it last */
 
 HIDDEN void ppace_awake(void);                  /* a key, a knob (pkey.c), a setting (below) */
-HIDDEN void ppace_awake(void) { g_awake = now_ms(); }
+static volatile int g_key;                      /* the same, and nothing else sets it */
+HIDDEN void ppace_awake(void) { g_awake = g_key = now_ms(); }
+HIDDEN int ppace_key_ms(void);
+HIDDEN int ppace_key_ms(void) { return (int)((unsigned)(now_ms() - g_key) & 0x7fffffffu); }
 
 static int resting(int mode)
 {

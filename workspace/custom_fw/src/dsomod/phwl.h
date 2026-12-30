@@ -22,6 +22,9 @@ typedef struct { uint8_t to[256]; } hwl_lut_t;
 /* entries 1..255 are shared out among n channels */
 void hwl_palette(uint32_t pal[256], uint8_t from[256], hwl_lut_t *lut, int n, const uint16_t *col, const uint16_t *core) HIDDEN;
 
+/* the picture of h rows is empty again: what its mask says is cleared */
+void hwl_wipe(hwl_pic_t *p, int h) HIDDEN;
+
 /* a frame, from pwave.c: the picture to draw in, empty; NULL: draw into the frame, as before */
 hwl_pic_t *phwl_begin(const void *plot, int w, int h, int n, const uint16_t *col, const uint16_t *core) HIDDEN;
 const hwl_lut_t *phwl_lut(int k) HIDDEN;        /* of the k-th channel of phwl_begin */
@@ -30,7 +33,8 @@ void phwl_drawn(int layer) HIDDEN;              /* the traces are drawn: into th
 
 /* from pcopy.c: a new frame; something was drawn into it (over the traces, once they are drawn);
  * the frame goes to the LCD */
-void phwl_frame(const void *plot) HIDDEN;
+int  phwl_ready(void) HIDDEN;                   /* the last frame's traces are in the layer, and nothing speaks against the next one's */
+void phwl_frame(const void *plot, int light) HIDDEN;
 void phwl_over(int x, int y, int w, int h) HIDDEN;
 void phwl_over_all(void) HIDDEN;
 void phwl_show(const void *plot, const int *place) HIDDEN;
