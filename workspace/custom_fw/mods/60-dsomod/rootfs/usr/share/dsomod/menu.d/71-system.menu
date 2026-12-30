@@ -56,6 +56,18 @@ type = button
 text = USB Devices
 exec = /usr/bin/dsomod native usb
 
+# System > USB Beep: the beep when a USB stick comes or goes (pbeep.c). With Sound:
+# only while phoenix's own Utility > Sound is on
+item
+menu = system
+type = choose
+text = USB Beep
+units = With Sound,Off
+values = 1,0
+state = /etc/dsomod/sound.conf USB_BEEP
+default = 1
+exec = /usr/bin/dsomod native usb-beep {}
+
 # System > Flash Health: NAND bad blocks, ECC errors since boot, erase counts
 item
 menu = system

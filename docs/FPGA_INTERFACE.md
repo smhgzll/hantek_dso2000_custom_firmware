@@ -810,8 +810,8 @@ not clear what the EXT burst modes can be used for.
 
 ### Beeper
 
-The frame `A4 00 00` (3 bytes, no register) beeps once (code: `0xbf3bc`, called for the key
-tone and by the hardware test). W 0x00 bit 7 follows the Sound setting (code); whether the FPGA
+The frame `A4 00 00` (3 bytes, no register) beeps once (code: `0xbf3bc`). phoenix sends it when a
+USB stick comes or goes, for Pass/Fail and in the hardware test, not for the keys (emulator). W 0x00 bit 7 follows the Sound setting (code); whether the FPGA
 gates the beeper with it is unknown.
 
 ### Self test

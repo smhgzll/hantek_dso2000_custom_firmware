@@ -14,6 +14,7 @@
  *   dsomod native net-info      network state, address, web page
  *   dsomod native network 0|1   network off / on (dsomod-net disable / enable)
  *   dsomod native web-server 0|1  web server off / on (dsomod-net web)
+ *   dsomod native usb-beep 0|1  the beep when a USB stick comes or goes: never / with Utility > Sound
  *   dsomod native adapters      what is plugged in at the USB port, for a report:
  *                               dsomod_adapters.txt on the USB stick
  *   dsomod native time-sync     ask dsomod-net to set the clock from NTP now;
@@ -52,6 +53,7 @@
 #define NET_TOOL   "/usr/sbin/dsomod-net"
 #define NET_STATUS "/tmp/dsomod-net/status"
 #define NET_CONF   CONF_DIR "/network.conf"
+#define SOUND_CONF CONF_DIR "/sound.conf"
 
 /* is "dsomod watch" running? */
 static int watcher_running(void)
@@ -342,6 +344,19 @@ static int time_sync(void)
     return 0;
 }
 
+/* System > USB Beep: pbeep.c in phoenix reads the file at every beep */
+static int usb_beep(const char *v)
+{
+    conf_t c = { 0 };
+    conf_load(&c, SOUND_CONF);
+    if (!strcmp(v, "0") || !strcmp(v, "1")) {
+        conf_set(&c, "USB_BEEP", v);
+        if (conf_save(&c, SOUND_CONF, "# dsomod: beeps (dsomod native usb-beep)\n")) { puts("USB beep: cannot save the setting"); return 1; }
+    } else if (*v) { fputs("usage: dsomod native usb-beep [0|1]\n", stderr); return 2; }
+    puts(!strcmp(conf_get(&c, "USB_BEEP", "1"), "0") ? "USB beep: off" : "USB beep: with Utility > Sound");
+    return 0;
+}
+
 int cmd_native(int argc, char **argv)
 {
     const char *c = argc > 1 ? argv[1] : "";
@@ -354,6 +369,7 @@ int cmd_native(int argc, char **argv)
     if (!strcmp(c, "network"))   return network(argc > 2 ? argv[2] : "", NULL, "enable", "disable");
     if (!strcmp(c, "web-server")) return network(argc > 2 ? argv[2] : "", "web", "1", "0");
     if (!strcmp(c, "time-sync")) return time_sync();
+    if (!strcmp(c, "usb-beep"))  return usb_beep(argc > 2 ? argv[2] : "");
     if (!strcmp(c, "adapters"))  return adapter_report();
     if (!strcmp(c, "quick-save")) return wave_save_bg(0);
     if (!strcmp(c, "save-wav"))   return wave_save_bg(1);
@@ -381,6 +397,6 @@ int cmd_native(int argc, char **argv)
     if (!strcmp(c, "arb-shape")) return arb_native("shape", argc > 2 ? argv[2] : NULL);
     if (!strcmp(c, "arb-capture")) return arb_native("capture", NULL);
     if (!strcmp(c, "arb-usb"))   return arb_native("usb", NULL);
-    fprintf(stderr, "dsomod native open-menu | open-la | open-cam | open-boot | usb | net-info | network 0|1 | adapters | time-sync | quick-save | save-wav | flash [-v] | logger 0|1 | logger-every N | bode 0|1 | bode-range N | curve 0|1 | curve-r OHMS | meter lcr|sweep|part|volt | segments 0|N | ext 0|1 | plugin-meas 0|1 | harmonics 0|1|2 | arb-slot N | arb-shape S | arb-capture | arb-usb\n");
+    fprintf(stderr, "dsomod native open-menu | open-la | open-cam | open-boot | usb | net-info | network 0|1 | adapters | usb-beep 0|1 | time-sync | quick-save | save-wav | flash [-v] | logger 0|1 | logger-every N | bode 0|1 | bode-range N | curve 0|1 | curve-r OHMS | meter lcr|sweep|part|volt | segments 0|N | ext 0|1 | plugin-meas 0|1 | harmonics 0|1|2 | arb-slot N | arb-shape S | arb-capture | arb-usb\n");
     return 2;
 }

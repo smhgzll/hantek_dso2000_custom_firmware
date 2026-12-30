@@ -46,6 +46,8 @@ Several of these faults of Hantek's software were found by looking for what Davi
   instead of "Save Successfully". The voltages are the same as before. Eight times as fast in the emulator (40000 samples: 0.6 s instead of 4.9 s).
 * **`:SAVE:CSV` over SCPI crashed Hantek's program** now and then, because two of its threads drew the same picture.
 
+* **No beep for a USB stick with the sound off.** Hantek's software beeps when a stick is plugged in or taken out, also when **Utility → Sound** is off. **Utility → System → USB Beep → Off**
+  silences this beep alone and leaves the keys theirs.
 * **Reset dsomod settings** (boot menu) left the settings of the newer screens as they were: radio, screen saver, smoothing, saving, meters.
 
 All of it was tested in the emulator only.

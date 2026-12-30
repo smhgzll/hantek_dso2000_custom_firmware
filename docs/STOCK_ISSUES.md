@@ -62,6 +62,7 @@ The DSO2C10, 2C15, 2D10 and 2D15 run the same software; the D models add the gen
 | Roll, Scan | everything is thrown away when a channel is moved (*forum*, DavidAlfa 2026) | yes (code, emulator) | the samples stay and move along ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#roll-and-scan-keep-their-samples-pkeepc)) |
 | Scan | a black gap runs in front of the trace (*forum*, DavidAlfa 2026) | yes (code, emulator): 21 pixels | 3 pixels |
 | Roll | the picture stutters (*forum*, DavidAlfa 2026) | not seen with dsomod's own drawing: a new picture every 18 ms, 4 to 5 pixels further each (emulator) | nothing to do |
+| Sound | a beep when a USB stick is plugged in (*forum*, DavidAlfa 2026) | yes (code, emulator), also with Utility → Sound off | follows the Sound setting, and can be off alone (`pbeep.c`) |
 | Display | persistence is gone at Stop (*forum*, DavidAlfa 2026) | yes (code, emulator) | it stays ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#persistence-at-stop)) |
 | Knobs | lockups when knobs turn fast | not in the emulator | *scope* test |
 

@@ -155,7 +155,7 @@ $(OUT)/nograb.so: gensnd.h spec_shm.h ddc.h ddcw.h ddch.h fmh.h ../../kernel/rin
 SHIM_SRCS += pla.c
 SHIM_SRCS += povlui.c
 SHIM_SRCS += ptrig.c
-SHIM_SRCS += pkey.c
+SHIM_SRCS += pkey.c pbeep.c
 # a list to choose from for menu items with 3 values or more
 SHIM_SRCS += plist.c
 SHIM_SRCS += pmeas.c

@@ -626,6 +626,12 @@ A scan leaves dots out in front of the place where it writes (`0x26fdc`, 21 pixe
 
 It stays out while a receiver of dsomod's uses the ring, and Stop then Run still begins with an empty screen. Emulator only; `make test-gfx` runs it against a make-believe ring with a slow bus, noise and an inverted channel.
 
+## The beep for a USB stick (pbeep.c)
+
+`/etc/mdev/mount.sh` and `umount.sh` tell phoenix over D-Bus that a stick came or went. For every such message libanolis (`0x20eb4`) calls `anolis_event_src_sound()` with 20 ms, and phoenix's function for it sends
+the FPGA the frame `A4 00 00`. Utility → Sound is another way: it sets bit 7 of W 0x00, and libanolis's own key tone is never on. `pbeep.c` stands in for `anolis_event_src_sound()`: calls with
+20 ms are dropped when Utility → Sound (`0x997120`) is off, or with `USB_BEEP=0` in `/etc/dsomod/sound.conf`. The Pass/Fail beep (50 ms) goes through.
+
 ## Zoom of a stopped record (pzoom.c)
 
 phoenix can read a part of a stopped record: `acq_rewindow_stopped_frame` (`0x587cc`) does it when the time base is turned while the scope is stopped.

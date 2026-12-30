@@ -2229,6 +2229,7 @@ static int fpga_set_cs(SSIPeripheral *ss, bool level)
 
     if (level && s->frame_len) {
         s->frames++;
+        s->n_beeps += s->frame_tx[0] == 0xa4;
         fpga_frame_end(s);
         if (s->debug) {
             fpga_log_frame(s);
@@ -2418,9 +2419,9 @@ static char *fpga_get_counters(Object *obj, Error **errp)
     HantekDsoFpgaState *s = HANTEK_DSO_FPGA(obj);
 
     return g_strdup_printf("t_ns=%" PRId64 " started=%u read=%u bytes=%" PRIu64
-                           " frames=%" PRIu64,
+                           " frames=%" PRIu64 " beeps=%u",
                            qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
-                           s->n_arms, s->n_caps, s->n_bytes, s->frames);
+                           s->n_arms, s->n_caps, s->n_bytes, s->frames, s->n_beeps);
 }
 
 static bool fpga_get_acquire(Object *obj, Error **errp)
