@@ -87,6 +87,24 @@ Emulator, 200 µs/div, one step every 40 ms for 6 s:
 
 Not measured on a real scope yet. Code: `ppace.c` (`knob_moved()`, `ppace_hold()`), `pkey.c`.
 
+### A stopped scope rests
+
+After Stop, phoenix works the same record out and draws it again and again, as fast as the processor allows: 30 times a second with
+`Refresh` = `Stock` in the emulator, for 56 % of the processor. The even rhythm of `Smooth` made it 39, for 77 %.
+
+Now a stopped picture is drawn four times a second. For one second after a key, a step of a knob, a change of a setting (also over SCPI or from the web page) or Stop itself it is
+drawn at the usual rate, and the first picture with the change comes at once. A new text of dsomod's on the wave area does not wait either. With **Display → FPS** on, about 4 is
+therefore right while the scope is stopped. The time that is left goes to the web page, the network and saving.
+
+| Emulator, two channels, stopped | captures drawn a second | phoenix's share of the processor |
+|---|---|---|
+| Smooth, before, Auto | 39 | 77 % |
+| Smooth, before, Normal | 56 | 61 % |
+| now, both | 4 | 15 % |
+
+Eleven kinds of changes on a resting picture (knobs, SCPI, brightness, Math, a channel off and on) were on the screen in the first screenshot, taken right after the change, exactly as 2.5 s later.
+It stays phoenix's way with `Refresh` = `Stock`. Not measured on a real scope yet. Code: `ppace.c` (`resting()`).
+
 ## Readouts and FPS
 
 **Display → Readouts** (page 3): the shortest time between two values of a measurement at the bottom of the screen. A value that changes with every picture cannot be read, and each

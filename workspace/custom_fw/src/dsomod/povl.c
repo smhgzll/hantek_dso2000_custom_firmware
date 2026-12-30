@@ -312,6 +312,16 @@ int povl_whole(void)
     return 0;
 }
 
+/* ppace.c, in the drawing thread: another number when a panel has changed since */
+unsigned povl_changes(void) HIDDEN;
+unsigned povl_changes(void)
+{
+    const ovl_t *o = g_ovl;
+    unsigned n = 0;
+    for (int k = 0; o && k < OVL_PANELS; k++) n += (o->panel[k].seq >> 1) + o->panel[k].show * 0x10000u;
+    return n;
+}
+
 static int g_marks;                     /* something of ours was drawn on the last frame */
 
 static void overlay_draw(void *plot)

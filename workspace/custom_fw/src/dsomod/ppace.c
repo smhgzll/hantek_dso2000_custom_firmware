@@ -24,6 +24,11 @@
  *  - the nap after a capture that gave no frame (0.1 or 0.6 s) ends when a
  *    setting is done: a knob step that cut a capture short showed only then.
  *
+ *  - a stopped scope rests. phoenix works the same record out and draws it
+ *    again and again, as often as the processor allows. Here that is done 4
+ *    times a second, and at the usual rate for a second after a key, a knob,
+ *    a setting or Stop; a new text on the screen (overlay.h) comes at once.
+ *
  *  - while a capture runs or waits for its trigger, the acquisition thread
  *    asks the FPGA "is it there?" without a break: 200 times a capture and
  *    more, each time over SPI, with real-time priority, and nobody else gets
@@ -79,6 +84,7 @@ int theme_pace(void) HIDDEN;                    /* ptheme.c: PACE= in theme.conf
 int pspec_full(void) HIDDEN;                    /* pspec.c: the whole LCD is dsomod's */
 int pspec_still(void) HIDDEN;                   /* and it wants no records */
 int proll_on(void) HIDDEN;                      /* proll.c: the receiver's stream runs */
+unsigned povl_changes(void) HIDDEN;             /* povl.c: counts what is written into the overlay's panels */
 
 #define P_ACQ        (0x98d150u + 0x2dc)        /* util_thread *: the acquisition thread */
 #define P_DRAW       (0xea838u + 0x40)          /* anolis_async_task *: the drawing thread */
@@ -90,6 +96,8 @@ int proll_on(void) HIDDEN;                      /* proll.c: the receiver's strea
 #define LR_FULL      0x5d770u                   /* usleep(30000): the queue is full */
 #define LR_NONE      0x5d7b0u                   /* usleep(100000): no frame came of the capture */
 #define LR_NONE2     0x5d7c4u                   /* usleep(500000): and phoenix waits for a trigger */
+#define P_RUNNING    0x98d164u                  /* uint8: Run */
+#define P_PENDING    (0x98d150u + 0x8967)       /* uint8: Stop waits for the record under way */
 #define P_RESUMED    (0x98d150u + 0x8964)       /* uint8: a setting is done, the next capture starts afresh */
 
 #define READY        0xb6004u                   /* int (void): bit 1 of R 0x0d, the record is there */
@@ -231,7 +239,6 @@ HIDDEN void ppace_step(void)
  * again. A slower one, Average (it would start afresh with every step), roll and scan,
  * a stopped scope and one that waits for a trigger stay with the old record. */
 #define P_TURNING    0x9812dcu                  /* int: a position knob turned, the capture stands still */
-#define P_RUNNING    0x98d164u                  /* uint8 */
 #define P_READ_MODE  0x98d158u                  /* int: 0 normal, 1 roll, 2 scan */
 #define P_ACQ_TYPE   0x98d154u                  /* int: 1 average */
 #define MOVE_REDRAW  0x31c20u                   /* void (window): the last record once more */
@@ -272,6 +279,23 @@ HIDDEN int ppace_hold(void)
     return g_hold;
 }
 
+/* ------------------------------------------------------------ a stopped scope rests */
+#define REST_US     250000                      /* between two pictures of the same record */
+#define AWAKE_MS    1000                        /* the usual rate, after the last thing that happened */
+static volatile int g_awake;                    /* ms: when that was */
+static volatile unsigned g_texts;               /* the overlay's state, as the drawing thread saw it last */
+
+HIDDEN void ppace_awake(void);                  /* a key, a knob (pkey.c), a setting (below) */
+HIDDEN void ppace_awake(void) { g_awake = now_ms(); }
+
+static int resting(int mode)
+{
+    int t = now_ms();
+    if (mode == PC_STOCK || *(const volatile uint8_t *)(uintptr_t)P_RUNNING || *(const volatile uint8_t *)(uintptr_t)P_PENDING ||
+        pspec_full() || proll_on()) g_awake = t;
+    return (unsigned)(t - g_awake) > AWAKE_MS;
+}
+
 /* before a capture; the thread has no lock */
 static void before_capture(const void *t, int mode)
 {
@@ -294,9 +318,14 @@ static void before_capture(const void *t, int mode)
                                                  * each of them holds up the reader of the FPGA's ring. The radio with a USB
                                                  * stick wants the processor */
         long look = wide ? 25000 : 5000;        /* (each look empties the processor's cache) */
+        int64_t usual = gap;
+        unsigned texts = g_texts;
+        int rest = resting(mode);
+        if (rest) { gap = most = REST_US; look = 10000; }
         for (int64_t t1 = now; now - t1 < most; now = clock_us(CLOCK_MONOTONIC)) {
+            if (rest && (!resting(mode) || g_texts != texts)) { rest = 0; gap = usual; look = 5000; }
             int64_t left = start + gap - now;
-            if (asked_to_pause(t)) break;       /* a new setting: the capture after it starts at once */
+            if (asked_to_pause(t)) { ppace_awake(); break; }    /* a new setting: the capture after it starts at once */
             if (left <= 0) { if (!queued()) break; left = 2000; }
             nap_us(left > look ? look : left < 500 ? 500 : (long)left);
         }
@@ -314,10 +343,12 @@ static void before_frame(const void *task, int mode)
     int64_t t0 = clock_us(CLOCK_MONOTONIC), now = t0;
     static int taken;                           /* the last time round there was a frame: it is on the screen now */
     if (taken) { g_drawn = *(volatile int *)&g_frames - queued(); g_drawn_at = (int)(uint32_t)(t0 / 1000); taken = 0; }
-    while (mode != PC_STOCK && now - t0 < 100000) {
+    int rest;
+    while (mode != PC_STOCK && now - t0 < ((rest = resting(mode)) ? REST_US + 100000 : 100000)) {
         int n = *(volatile int *)&g_frames;
+        if (rest) g_texts = povl_changes();     /* (only here: this thread also unmaps the overlay) */
         if (queued() || commands() || (t && asked_to_pause(t))) break;
-        struct timespec look = { 0, proll_on() > 1 || pspec_still() ? 25000000 : 5000000 };  /* a frame ends the wait at once, the others are looked for */
+        struct timespec look = { 0, proll_on() > 1 || pspec_still() ? 25000000 : rest ? 10000000 : 5000000 };  /* a frame ends the wait at once, the others are looked for */
         syscall(SYS_futex, &g_frames, FUTEX_WAIT | FUTEX_PRIVATE_FLAG, n, &look, 0, 0);
         now = clock_us(CLOCK_MONOTONIC);
     }
@@ -479,6 +510,7 @@ void anolis_async_task_publish_progress(void *task, int n)
 
 void anolis_async_task_pause(void *task, int on)
 {
+    ppace_awake();                              /* a setting changes */
     if (real_pause()) real_pause()(task, on);
     if (on || !g_keep || !task || task != *(void *const volatile *)(uintptr_t)P_DRAW) return;
     int n = __sync_lock_test_and_set(&g_lost, 0);

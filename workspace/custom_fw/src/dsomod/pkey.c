@@ -113,6 +113,8 @@ HIDDEN void pkey_knobs(struct input_event *q, int n)
         if (q[i].type == EV_KEY && q[i].value && is_knob(q[i].code)) { q[i].type = EV_SYN; q[i].code = 0; q[i].value = 0; }
 }
 
+void ppace_awake(void) HIDDEN;          /* ppace.c: a stopped scope draws at its usual rate again */
+
 /* drops presses (and repeats) of keys older than STALE_MS; the clocks may
  * have been set since, so only a plain age counts. Returns what is left */
 HIDDEN int pkey_stale(struct input_event *q, int n, int64_t now_ms)
@@ -184,6 +186,7 @@ HIDDEN ssize_t pkey_give(int fd, void *buf, ssize_t r, size_t len)
     g_total = g_waited ? pkey_total(g_q, n) : 0;
     g_waited = 0;
     if (pkey_moves(g_q, n)) g_step = 1;
+    ppace_awake();
     g_n -= n;
     memmove(g_q, g_q + n, (size_t)g_n * sz);
     return (ssize_t)n * sz;
