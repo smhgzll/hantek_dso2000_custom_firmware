@@ -37,6 +37,29 @@ Planned:
 * SCPI queries per second, network vs. USB;
 * the time each native menu command takes.
 
+### After 0.21.0 against 0.18.0 (a real scope, 2026-12-30)
+
+DSO2D15, 408 MHz, over WiFi, CH1 on at 0.5 V/div with the scope's own generator (sine, 2 Vpp, probe 10X), 4K, two measurements, the theme Amber Phosphor. "Before" is 0.18.0 with the quicker
+composite video of 0.19.0. `/tmp/dsomod-pace.stats`, the two versions one after the other:
+
+| Scene | Refresh | Before: captures/s | After 0.21.0 |
+|---|---|---|---|
+| 1 kHz, 200 µs/div | Stock | 30.0 | 33.1 |
+| 10 MHz, 50 ns/div | Stock | 30.8 | 34.2 |
+| 1 kHz with the FFT | Stock | 6.1 (150 ms of processor time each) | 17.4 (53.8 ms) |
+| 1 kHz, 200 µs/div | Smooth | 24.0 | 26.0 |
+| 10 MHz, 50 ns/div | Smooth | 24.1 | 27.3 |
+| 1 kHz with the FFT | Smooth | 6.4 | 14.2 |
+
+| | Before | After 0.21.0 |
+|---|---|---|
+| stopped, phoenix's share of the processor, Stock | 95 % | 94 % (the rest is for Smooth and Economy) |
+| the same, Smooth | 81 % | 27 % |
+| a step of the time base over SCPI, median of 24 | 173 ms | 173 ms |
+| a step of V/div over SCPI | 118 ms | 129 ms |
+
+The shorter wait in a step of the time base ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md)), 20 ms in the emulator, does not show in this number.
+
 ### 0.15.0 against 0.14.0 (a real scope, 2026-12-21)
 
 DSO2D15, 408 MHz, over WiFi, CH1 and CH2 on, 4K, two measurements for each channel, the theme Amber Phosphor with its glow. Only `nograb.so` was

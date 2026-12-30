@@ -22,7 +22,7 @@ Several of these faults of Hantek's software were found by looking for what Davi
 ### Fixed
 
 * **Math and the FFT are worked out in integers.** The scope's processor has no floating point unit, and Hantek's software did all of it in floating point. The
-  results are the same (compared point by point with Hantek's own function). In the emulator an FFT takes 1 ms instead of 43 ms; what the real scope gains is not measured yet, `dsomod fft` shows it.
+  results are the same (compared point by point with Hantek's own function). In the emulator an FFT takes 1 ms instead of 43 ms. On a real scope the picture with the FFT on came 17.4 times a second instead of 6.1 (`Refresh` = `Stock`).
 * **The FFT's centre frequency is no longer lost.** After a look at a slow time base it stayed at the edge of that range; with another menu open the FFT
   was outside the picture instead. Now it is always inside, and the frequency that was set comes back with the sample rate.
 * **The FFT has a vertical position of its own.** It shared one with A + B, A − B, A × B and A / B.
@@ -37,10 +37,12 @@ Several of these faults of Hantek's software were found by looking for what Davi
 * **A stopped scope rests.** Hantek's software works the stopped record out and draws it again and again, with most of the processor. Now it does so four times a second, and at
   once after a key, a knob or a setting. In the emulator the load of a stopped scope went from 77 % to 15 %; the web page and the network get the rest.
 * **A step of the time base waits 20 ms less.** With every change Hantek's software sets the relays, gains and offsets of both channels again and waits 5 ms four times for them
-  to settle, although nothing about them changed. Now it only waits after a real change. In the emulator a step takes about 15 ms at the FPGA instead of 36 ms.
+  to settle, although nothing about them changed. Now it only waits after a real change. In the emulator a step takes about 15 ms at the FPGA instead of 36 ms. On a real scope a step over SCPI took the same 173 ms as before.
 * **Persistence stays on the screen at Stop.** Hantek's software cleared it, so that a rare event was gone just when one stopped to look at it. It goes with Run, Clear Persist, or
   when the stopped trace is moved or scaled.
 * **Stop works at once in Normal from 100 ms/div on.** While the scope waited for a trigger there, Stop did nothing, and all other keys were dead until a trigger came.
+* **Right values in Normal from 100 ms/div on.** Coming from a faster time base, or after a change of V/div there, Hantek's software went on with the old time base and the old V/div:
+  after 2 µs/div a sine of 5 Hz read 500 kHz at 200 ms/div. Seen on a real scope, in 0.18.0 too, and right there with the repair.
 * **A calibration that is given up or fails leaves the old one.** Hantek's software stored a Self Cal that was given up half way as a good one, and after a failed
   one it went on with half-finished values until the next start.
 * **A damaged setup file is refused as a whole.** One that was cut short was loaded as far as it went, over the settings in use.
@@ -54,7 +56,7 @@ Several of these faults of Hantek's software were found by looking for what Davi
   silences this beep alone and leaves the keys theirs.
 * **Reset dsomod settings** (boot menu) left the settings of the newer screens as they were: radio, screen saver, smoothing, saving, meters.
 
-All of it was tested in the emulator only.
+Tested in the emulator, and for one evening on a real scope (DSO2D15): captures a second, the FFT, a knob that turns, the values in Normal at slow time bases ([the numbers](docs/BENCHMARKS.md#after-0210-against-0180-a-real-scope-2026-12-30)). Everything else ran in the emulator only.
 
 ## 0.21.0 (2026-12-29, pre-release): longer captures on the logic analyzer
 

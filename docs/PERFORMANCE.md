@@ -85,7 +85,7 @@ Emulator, 200 µs/div, one step every 40 ms for 6 s:
 | pictures of a new record a second, vertical / horizontal | 0 | 23.7 / 15.5 |
 | the trace is drawn at a new place, times a second | 25 | 12 |
 
-Not measured on a real scope yet. Code: `ppace.c` (`knob_moved()`, `ppace_hold()`), `pkey.c`.
+On a real scope (2026-12-30, `Smooth`, the vertical position turned from the web page, about 9 steps a second) 19 captures a second went on, of 26 with the knob at rest. Code: `ppace.c` (`knob_moved()`, `ppace_hold()`), `pkey.c`.
 
 ### A stopped scope rests
 
@@ -103,7 +103,7 @@ therefore right while the scope is stopped. The time that is left goes to the we
 | now, both | 4 | 15 % |
 
 Eleven kinds of changes on a resting picture (knobs, SCPI, brightness, Math, a channel off and on) were on the screen in the first screenshot, taken right after the change, exactly as 2.5 s later.
-It stays phoenix's way with `Refresh` = `Stock`. Not measured on a real scope yet. Code: `ppace.c` (`resting()`).
+It stays phoenix's way with `Refresh` = `Stock`. On a real scope with `Smooth`, one channel, phoenix's share went from 81 % to 27 %. Code: `ppace.c` (`resting()`).
 
 ## Readouts and FPS
 

@@ -24,6 +24,14 @@
  * other key was dead with it, until the next trigger. Here such a Stop is
  * carried out at once when the FPGA is not in a record (pstop_round).
  *
+ * phoenix has a copy of the settings (V/div, time base, points a second) that
+ * the record on the screen was taken with. In Normal the measurements and the
+ * picture go by it. It is made anew when a record is complete, but not in the
+ * branch for 100 ms/div and slower, where it stayed as it was when Normal was
+ * chosen or the scope came from 50 ms/div or faster: 5 Hz at 200 ms/div read
+ * 500 kHz after 2 us/div. scanned() makes it there as well, in phoenix's own
+ * way (its "trig_m" event).
+ *
  * Two places: the call of acq_rewindow_stopped_frame for a stopped scope
  * (0x5c360), and fpga_get_trig_status (0xb5f50), whose answer is changed for
  * the call inside that function only (0x59f7c).
@@ -56,6 +64,11 @@ void pzoom_stopped(void *frame) HIDDEN; /* pzoom.c */
 #define READ_MODE 0x98d158u             /* int: 0 captures with a trigger, 1 roll, 2 scan */
 #define PENDING   0x995ab7u             /* u8: Stop was asked for, and waits for the record under way */
 #define STOP_ACQ  0x5b2a4u              /* void (void): stops, and tells the screen; the state machine calls it from this thread too */
+
+#define SCANNED   0x5c398u              /* acq_state_machine_step, a scan's record is complete: bl SET_MODE */
+#define SET_MODE  0xb51e8u              /* void (buffer *, int read mode) */
+#define LISTENERS 0x49ce4u              /* void *(void): who wants to know of the trigger */
+#define NOTIFY    0x41d68u              /* void (void *, const char *, void *) */
 
 #define PERSIST   0x9976ecu             /* int: Display > Persist: 0 off, -1 infinite, or ms */
 #define KEY_STOP  0x33670u              /* after bl 0x31d90: the Run/Stop key, running */
@@ -122,6 +135,16 @@ static int triggered(void)
     return (int)(status() & 1);
 }
 
+/* a complete record from 100 ms/div on: in Normal the settings' copy is made now, as phoenix does it below that */
+static void scanned(void *buf, int mode) __attribute__((used, noinline));
+static void scanned(void *buf, int mode)
+{
+    ((void (*)(void *, int))SET_MODE)(buf, mode);
+    int sweep = I32(SWEEP);
+    if (sweep == 1 && U8(RUNNING))
+        ((void (*)(void *, const char *, void *))NOTIFY)(((void *(*)(void))LISTENERS)(), "trig_m", &sweep);
+}
+
 static uint32_t fnv1a(uint32_t at, uint32_t n)
 {
     const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)at;
@@ -156,6 +179,7 @@ void pstop_start(void)
         { TRIGGERED, 36, 0x9a841670 }, { SITE - 16, 24, 0x7b3cf65a }, { LR_ASKED - 4, 16, 0x119b1c1c },
         { REWINDOW, 68, 0x37714fa0 }, { 0x59afcu, 24, 0xbe543b43 }, { 0x45fe4u, 16, 0x4b50ca23 }, { READ16, 76, 0x29bba7bf },
         { STOP_ACQ, 84, 0x7ef9734b }, { 0x5c578u, 24, 0x1f4060f3 }, { 0x56c20u, 104, 0x7b44a10c },
+        { SCANNED - 8, 36, 0x97499f6d }, { NOTIFY, 112, 0xd3496734 }, { LISTENERS, 8, 0xa58b0a46 },
     };
     for (unsigned i = 0; i < sizeof FN / sizeof FN[0]; i++)
         if (fnv1a(FN[i].at, FN[i].n) != FN[i].fnv) {
@@ -163,10 +187,11 @@ void pstop_start(void)
             return;
         }
     g_keep = fnv1a(KEY_STOP - 4, 20) == 0x39825f63 && fnv1a(CMD_STOP - 4, 16) == 0x069506d4 && fnv1a(0x71cf4u, 16) == 0xd270a785;
-    if (!pdeep_on() || jump(TRIGGERED, (void *)triggered) || pla_call_hook(SITE, VENEER, (void *)stopped)) {
+    if (!pdeep_on() || jump(TRIGGERED, (void *)triggered) || pla_call_hook(SITE, VENEER, (void *)stopped) ||
+        pla_call_hook(SCANNED, VENEER, (void *)scanned)) {
         phook_report("stop", "stock", "no room for the jump: in Normal a trigger after Stop changes the picture");
         return;
     }
     g_on = 1;
-    phook_report("stop", "on", "a trigger after Stop does not change the stopped picture; Normal stops at once from 100 ms/div on");
+    phook_report("stop", "on", "a trigger after Stop does not change the stopped picture; from 100 ms/div on Normal stops at once and measures with its own time base");
 }

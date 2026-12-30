@@ -601,6 +601,16 @@ called at `0x5c360`) and asks each time whether there was a trigger (`0xb5f50`).
 * In scan mode (from 100 ms/div on) phoenix does not stop at once but notes it (`0x995ab7`) and stops when the record is complete.
   In Normal without a trigger that never happens, and while it is noted all other keys are ignored. `pstop_round()` carries it out when the FPGA only waits.
 
+### The settings of the record, from 100 ms/div on
+
+phoenix keeps a second copy of three groups of settings, as they were when the record on the screen was taken: the vertical ones (`0x98c9d8`, copy at `0x98ca58`), the horizontal ones
+(time base `0x98c81c`, copy at `0x98c854`) and the points a second (`0x98dd48`, copy at `0x98dd50`). In Normal the measurements go by the copies. The event `trig_m` makes them anew,
+and the state machine sends it after every complete record, but only in its branch for up to 50 ms/div. In the scan branch (call of `0xb51e8` at `0x5c398`) the event is missing, so the copies stay old
+until the sweep mode is switched. `scanned()` stands in for that call: it does the same and sends `trig_m` in Normal while the scope runs.
+
+Checked in the emulator by reading both copies out of phoenix's memory: 2 µs to 200 ms/div, 0.5 to 2 V/div at 200 ms/div, 1 to 500 ms/div. In 0.21.0 they differ after each of these steps, now they are the same.
+On a real DSO2D15 the frequency of a 5 Hz sine went from 500 kHz to 5.00 Hz.
+
 ### Persistence at Stop
 
 phoenix clears the earlier traces at Stop (its pause for any reason does) and switches persistence off in the wave plot until the next Run. The Stop key (`0x33670`) and SCPI (`0x5b3f4`)
