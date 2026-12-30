@@ -592,6 +592,39 @@ static void fpga_input(HantekDsoFpgaState *s, unsigned ch, FpgaInput *in)
     }
 }
 
+/*
+ * Scan and roll: a sample keeps the zero it was taken with. The last moves
+ * of a channel's zero, with the time of each and the code before it.
+ */
+#define ZERO_MOVES 32
+static struct { double t; double was; } zero_move[2][ZERO_MOVES];
+static unsigned zero_moves[2];
+
+static void fpga_zero_moves(HantekDsoFpgaState *s, unsigned ch, uint16_t to)
+{
+    FpgaInput in;
+    double now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) * 1e-9;
+
+    fpga_input(s, ch, &in);
+    if (to != s->wreg[ch ? FPGA_W_ZERO2 : FPGA_W_ZERO1]) {
+        zero_move[ch][zero_moves[ch] % ZERO_MOVES].t = now;
+        zero_move[ch][zero_moves[ch]++ % ZERO_MOVES].was = in.zero;
+    }
+}
+
+static double fpga_zero_then(unsigned ch, double t, double zero)
+{
+    for (unsigned i = 1; i <= ZERO_MOVES && i <= zero_moves[ch]; i++) {
+        unsigned k = (zero_moves[ch] - i) % ZERO_MOVES;
+
+        if (zero_move[ch][k].t <= t) {
+            break;
+        }
+        zero = zero_move[ch][k].was;
+    }
+    return zero;
+}
+
 static uint8_t fpga_code(const FpgaInput *in, double volts)
 {
     return CLAMP(lround(in->zero + in->per_volt * volts), 0, 255);
@@ -1457,6 +1490,9 @@ static uint8_t fpga_signal(HantekDsoFpgaState *s, unsigned ch, double t,
     } else {
         fpga_input(s, ch, &in);
         fpga_source(s, ch, &src);
+        if (!capture) {
+            in.zero = fpga_zero_then(ch & 1, t, in.zero);
+        }
     }
     return CLAMP(lround(fpga_bend(s, in.zero +
                                      in.per_volt * (fpga_volts(s, &src, &in, t) +
@@ -2158,6 +2194,9 @@ static void fpga_frame_end(HantekDsoFpgaState *s)
              f[1] == FPGA_W_DIV + 1 || f[1] == FPGA_W_DECIM ||
              f[1] == FPGA_W_CHANNELS)) {
             fpga_capture_poll(s);
+        }
+        if (f[1] == FPGA_W_ZERO1 || f[1] == FPGA_W_ZERO2) {
+            fpga_zero_moves(s, f[1] == FPGA_W_ZERO2, (f[2] << 8) | f[3]);
         }
         s->wreg[f[1]] = (f[2] << 8) | f[3];
         if (gen) {

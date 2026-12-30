@@ -29,6 +29,9 @@ Several of these faults of Hantek's software were found by looking for what Davi
 * **The capture goes on while a position knob turns.** Hantek's software stopped it with the first step, only moved the last record about, and went on 0.2 to 0.4 s after the last
   step. Now the wave stays live while it is moved, vertically and horizontally. In the emulator: no captures at all before, 25 to 30 a second now. It is as before where a picture takes
   longer than 0.13 s, with Average, and with `Refresh` = `Stock`.
+* **Roll and slow time bases keep their picture when a channel is moved.** Hantek's software froze it, threw every sample away and began with an empty screen. Now the whole trace
+  moves, also the part that was taken before, and the capture goes on. A change of V/div, time base or trigger still begins anew.
+* **No black gap in a slow scan.** From 100 ms/div on, 21 pixels in front of the place where the trace is written were empty; now it is a mark of 3 pixels.
 * **Persistence stays on the screen at Stop.** Hantek's software cleared it, so that a rare event was gone just when one stopped to look at it. It goes with Run, Clear Persist, or
   when the stopped trace is moved or scaled.
 * **Stop works at once in Normal from 100 ms/div on.** While the scope waited for a trigger there, Stop did nothing, and all other keys were dead until a trigger came.

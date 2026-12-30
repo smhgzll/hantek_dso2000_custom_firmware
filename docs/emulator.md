@@ -322,6 +322,7 @@ wait. What was found, what the method leaves out and how it compares with a real
 
 From 100 ms/div on phoenix uses the FPGA's scan mode. In Normal the FPGA model waits there for a trigger with an empty record, then the sweep begins, and the record is complete
 when the part behind the trigger is in. That follows from what phoenix's code expects; it was not compared with a real FPGA. Until after 0.21.0 the model never waited in scan mode.
+In Roll and Scan a sample keeps the channel position it was taken with, as it must behind a converter; before, a changed position moved the samples that were in the ring already.
 
 ## What the emulator cannot tell you
 

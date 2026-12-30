@@ -180,6 +180,8 @@ test-gfx:
 	build/pdraw_test
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/pwave_test tests/gfx/pwave_test.c
 	build/pwave_test
+	cc -O2 -Wall -Wextra -D_GNU_SOURCE -Isrc/dsomod -o build/pkeep_test tests/gfx/pkeep_test.c -lm
+	build/pkeep_test
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/pdirt_test tests/gfx/pdirt_test.c
 	build/pdirt_test
 	cc -O2 -Wall -Wextra -Isrc/dsomod -o build/pcopy_test tests/gfx/pcopy_test.c

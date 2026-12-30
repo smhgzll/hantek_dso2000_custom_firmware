@@ -44,6 +44,8 @@ flash, each just what it says.
 | Normal or Single, Stop while the scope waits for a trigger: with the next trigger, however much later, the stopped picture changes once more | the stopped picture stays ([docs/PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#stop-pstopc)) |
 | Normal from 100 ms/div on, Stop while the scope waits for a trigger: it does not stop, and all other keys are dead until a trigger comes | it stops at once |
 | The wave stands still while a position knob turns: the capture stops with the first step and goes on 0.2 to 0.4 s after the last one | it goes on, the wave stays live ([docs/PERFORMANCE.md](PERFORMANCE.md#a-position-knob-no-longer-stops-the-capture)) |
+| Roll and Scan (from 100 ms/div on): moving a channel freezes the picture, then all samples are thrown away and the screen fills again from empty | the samples stay and move with the channel, the capture goes on ([docs/PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#roll-and-scan-keep-their-samples-pkeepc)) |
+| Scan: a black gap of 21 pixels in front of the place where the trace is written | 3 pixels |
 | Persistence is cleared at Stop, and with it the rare event one stopped for | it stays until Run, or until the stopped trace is moved or scaled ([docs/PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#persistence-at-stop)) |
 | A Self Cal that is given up half way is stored as a good one; one that fails leaves half-finished values in use until the next start | the old calibration stays, and the settings come back ([docs/CALIBRATION.md](CALIBRATION.md#given-up-or-failed)) |
 | A setup file that was cut short (a USB stick pulled out too early) or damaged is loaded as far as it goes | "Recall Failed", and no setting changes ([docs/PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#calibration-and-setup-files-psafec)) |

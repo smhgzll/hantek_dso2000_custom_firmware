@@ -610,6 +610,22 @@ reach the same pause as a changed setting, so `rec_pause()` in `pscpi.c` tells `
 * `hold()` in `pwave.c` keeps the traces from fading while stopped, in dsomod's looks and in libanolis's own drawing. It compares the stopped trace, its place and scale from picture to picture: when they
   change, the earlier traces are cleared, because they would not belong to it.
 
+## Roll and Scan keep their samples (pkeep.c)
+
+From 100 ms/div on, and in Roll, a picture grows over seconds. For every change phoenix pauses the capture and notes "something changed" (`0x995ab4`). When it goes on, the state machine (`0x5b574`)
+clears the buffer and arms the FPGA anew, also when only a channel was moved. The FPGA itself went on sampling into its ring (`0x14000` bytes) meanwhile.
+
+* `pkeep_round()`, at the start of a round of the acquisition thread, compares a hash of all settings the samples depend on (V/div, coupling, invert, time base, mode, zoom, depth, sample rate; in
+  Scan also the horizontal position and the trigger's type, sweep and source). The same hash: the note is taken back, and the reader goes on where it was. The samples of the pause are still in the ring.
+* `zero()` stands in for the three calls of `verti_hw_apply_chn` (`0xbba90`) in the command queue. A sample has the channel's position in it, so all samples that are there move by the difference.
+  On an inverted channel the FPGA has the position negated, and so do the samples.
+* `store()` stands in for the two calls of `acq_buf_store_raw` (`0xb59bc`). New samples from before a change move as well. The clock and the ring's write counter (`R 0x0e`) tell the place to some samples,
+  and the step in the samples themselves tells it exactly. In noise larger than the step it can be off by a few samples. A scan reads backwards at its trigger, so the changes are remembered for 4000 samples.
+
+A scan leaves dots out in front of the place where it writes (`0x26fdc`, 21 pixels); the constant at `0x26fec` is changed to 3 pixels.
+
+It stays out while a receiver of dsomod's uses the ring, and Stop then Run still begins with an empty screen. Emulator only; `make test-gfx` runs it against a make-believe ring with a slow bus, noise and an inverted channel.
+
 ## Zoom of a stopped record (pzoom.c)
 
 phoenix can read a part of a stopped record: `acq_rewindow_stopped_frame` (`0x587cc`) does it when the time base is turned while the scope is stopped.
@@ -795,6 +811,7 @@ hooks (/tmp/dsomod-report.hooks):
 | `pace` | first frame | the code around phoenix's two waits; the FNV-1a hashes of its frame queue's put and of its question "is the record there?" | `stock`: phoenix's own rhythm |
 | `stop` | first frame | the FNV-1a hashes of phoenix's Stop, of its picture of a stopped record, of the question for a trigger, and of the places the Stop key and SCPI pause from | `stock`: a late trigger changes the stopped picture; persistence is cleared at Stop |
 | `move` | first frame | the FNV-1a hashes of the two places in the knobs' handler, of the function that draws the last record, of the timer that ends the pause, of the resume, and of the rule for fast turning | `stock`: the capture stops while a position knob turns |
+| `keep` | first frame | the FNV-1a hashes of the two places in the state machine that clear the buffer, of the calls that send a channel's position, of the function that sends it, of the two calls that store samples and that function, and of the scan's gap | `stock`: Roll and Scan start anew after each change |
 | `cover` | first frame | the FNV-1a hashes of the two measurement functions and of the one that sets their texts | `partly`: no drawing under a covering screen, but measurements go on |
 | `zoom` | first frame | the FNV-1a hashes of 11 functions: the main and the Zoom window's time base and position, frame allocation and release, the picture of a stopped record, the drawing's points and rate | `stock`: Zoom stretches the picture's points |
 | `math` | first frame | `cover`'s jump is there; the FNV-1a hashes of the functions and tables for Math's settings, the FFT's window, the listeners | `stock`: phoenix's floating point, no average, one position for all, the centre frequency gets lost |

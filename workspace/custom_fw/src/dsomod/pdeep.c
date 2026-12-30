@@ -52,6 +52,7 @@ uint32_t pla_arms(void) HIDDEN;
 int64_t pla_armed_us(void) HIDDEN;
 int64_t pla_timebase(void) HIDDEN;
 void pstop_round(void) HIDDEN;                                         /* pstop.c */
+void pkeep_round(void) HIDDEN;                                         /* pkeep.c */
 void pzoom_round(void) HIDDEN;           /* pzoom.c */
 void pmeas_round(void) HIDDEN;                                         /* pmeas.c */
 int64_t ptrig_vdiv(int ch) HIDDEN;                                     /* ptrig.c */
@@ -409,6 +410,7 @@ static void *build(void) __attribute__((used, noinline));
 static void *build(void)
 {
     pstop_round();                      /* pstop.c: does it run, and in which mode? */
+    pkeep_round();                      /* pkeep.c: Roll and Scan go on after a change that the samples do not depend on */
     pzoom_round();                      /* pzoom.c: running again: the stopped record is gone */
     pmeas_round();                      /* pmeas.c: statistics switched on: from the beginning */
     spec_shm_t *s = pspec_hold();

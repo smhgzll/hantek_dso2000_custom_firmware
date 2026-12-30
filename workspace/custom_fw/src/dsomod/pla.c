@@ -298,9 +298,18 @@ int pla_call_hook(uint32_t site, uint32_t page, void *fn)
                               MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if ((uintptr_t)m != page) {
         if ((unsigned long)m < (unsigned long)-4096) { syscall(SYS_munmap, m, 0x1000); return -1; }
-        const volatile uint32_t *is = (const volatile uint32_t *)(uintptr_t)page;
-        if (errno != EEXIST || is[0] != 0xe51ff004 || is[1] != (uint32_t)(uintptr_t)fn) return -1;
-        return patch_word(site, bl_to(site, page));           /* a second call of the same function */
+        volatile uint32_t *is = (volatile uint32_t *)(uintptr_t)page;
+        if (errno != EEXIST || is[0] != 0xe51ff004) return -1;
+        unsigned i = 0;                                        /* our page: the same function again, or the next free place */
+        while (i < 1022 && is[i] == 0xe51ff004 && is[i + 1] != (uint32_t)(uintptr_t)fn) i += 2;
+        if (i >= 1022) return -1;
+        if (is[i] != 0xe51ff004) {
+            if (is[i] || syscall(SYS_mprotect, page, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC)) return -1;
+            is[i + 1] = (uint32_t)(uintptr_t)fn; is[i] = 0xe51ff004;
+            syscall(SYS_mprotect, page, 0x1000, PROT_READ | PROT_EXEC);
+            syscall(0x0f0002, page + 4 * i, page + 4 * i + 8, 0);
+        }
+        return patch_word(site, bl_to(site, page + 4 * i));
     }
     volatile uint32_t *v = m;
     v[0] = 0xe51ff004; v[1] = (uint32_t)(uintptr_t)fn;

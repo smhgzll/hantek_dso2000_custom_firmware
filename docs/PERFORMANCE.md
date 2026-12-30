@@ -72,7 +72,9 @@ Now the capture goes on. After a step, the next one waits until a picture that w
 The wait is at most one and a half times the usual time between two pictures, 40 to 300 ms. Without it a fast knob would send a new setting before the last capture is complete, and none ever would be.
 The knobs feel as before: phoenix's rule for fast turning (more than two steps at once count more) gets the steps of 40 ms at a time, whatever the wait was.
 
-It stays phoenix's way in Roll and Scan, with Average, while a picture takes longer than 0.13 s, and with `Refresh` = `Stock`. The level knob and V0 never wait.
+In Roll and Scan (from 100 ms/div on) it goes on as well, and the samples that are there move with the channel ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#roll-and-scan-keep-their-samples-pkeepc)).
+
+It stays phoenix's way for the horizontal position in Scan, with Average, while a picture otherwise takes longer than 0.13 s, and with `Refresh` = `Stock`. The level knob and V0 never wait.
 
 Emulator, 200 µs/div, one step every 40 ms for 6 s:
 

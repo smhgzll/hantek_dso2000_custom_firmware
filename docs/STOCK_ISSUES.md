@@ -59,6 +59,9 @@ The DSO2C10, 2C15, 2D10 and 2D15 run the same software; the D models add the gen
 | Measure | a wrong frequency without a word at slow time bases, with a long record, and for fast signals | yes (code, emulator) | right values and a note ([MEASUREMENTS.md](MEASUREMENTS.md)) |
 | Keys | a key does nothing, most often a few seconds after the last one | phoenix loses a press that ends while its screen stands still, and 3 s after each key it stands still to save all its settings (code, emulator) | fixed: no key is lost, only changed settings are saved ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#lost-keys-and-the-settings-save-pkeyc)) |
 | Knobs | the wave freezes while a position knob turns (*forum*, DavidAlfa 2026) | yes (code, emulator): no capture until the knob has rested for 0.2 s | captures go on ([PERFORMANCE.md](PERFORMANCE.md#a-position-knob-no-longer-stops-the-capture)) |
+| Roll, Scan | everything is thrown away when a channel is moved (*forum*, DavidAlfa 2026) | yes (code, emulator) | the samples stay and move along ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#roll-and-scan-keep-their-samples-pkeepc)) |
+| Scan | a black gap runs in front of the trace (*forum*, DavidAlfa 2026) | yes (code, emulator): 21 pixels | 3 pixels |
+| Roll | the picture stutters (*forum*, DavidAlfa 2026) | not seen with dsomod's own drawing: a new picture every 18 ms, 4 to 5 pixels further each (emulator) | nothing to do |
 | Display | persistence is gone at Stop (*forum*, DavidAlfa 2026) | yes (code, emulator) | it stays ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#persistence-at-stop)) |
 | Knobs | lockups when knobs turn fast | not in the emulator | *scope* test |
 

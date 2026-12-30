@@ -242,11 +242,14 @@ HIDDEN void ppace_step(void)
 #define ACCEL        0x27ba8u                   /* unsigned (unsigned steps): pkey_accel() */
 #define MOVE_GAP     130                        /* ms */
 int pla_call_hook(uint32_t site, uint32_t page, void *to) HIDDEN;      /* pla.c */
+int pkeep_on(void) HIDDEN;                                             /* pkeep.c: Roll and Scan keep their samples */
 unsigned pkey_accel(unsigned steps) HIDDEN;     /* pkey.c */
 
+static void knob_moved(void *window) __attribute__((noinline));
 static void knob_moved(void *window)
 {
-    if (*(const volatile uint8_t *)(uintptr_t)P_RUNNING && *(const volatile int *)(uintptr_t)P_READ_MODE == 0 &&
+    int mode = *(const volatile int *)(uintptr_t)P_READ_MODE, up_down = (uint32_t)(uintptr_t)__builtin_return_address(0) == MOVE_V + 4;
+    if (*(const volatile uint8_t *)(uintptr_t)P_RUNNING && (mode == 0 || (pkeep_on() && (mode == 1 || up_down))) &&
         *(const volatile int *)(uintptr_t)P_ACQ_TYPE != 1 && theme_pace() != PC_STOCK && !pspec_full() && !proll_on() &&
         g_gap && g_gap < MOVE_GAP && now_ms() - g_drawn_at < HOLD_QUIET) {
         *(volatile int *)(uintptr_t)P_TURNING = 0;
