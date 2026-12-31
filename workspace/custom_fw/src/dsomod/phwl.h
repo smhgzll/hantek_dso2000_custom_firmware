@@ -49,10 +49,13 @@ void phwl_off(void) HIDDEN;
 /* For other programs (the web page's screen): what the layer shows, in
  * HWL_FILE. Its picture is read through /dev/mem. */
 #define HWL_FILE  "/tmp/dsomod-layer"
-#define HWL_MAGIC 0x314c5748u           /* "HWL1" */
+#define HWL_MAGIC 0x324c5748u           /* "HWL2" */
 typedef struct {
     uint32_t magic, pid, on;
     uint32_t phys;                      /* of the picture on the screen */
+    /* A picture is drawn into again a few pictures later. begun: how many were begun so far; mine: the one on
+     * the screen, counted the same way. A copy of it is whole when begun - mine < pics after the copy. */
+    uint32_t begun, mine, pics;
     int x, y, w, h, pitch;
     int nwin, win[2][4];                /* windows above it: x, y, w, h */
     uint64_t mask[HWL_TILES];           /* hwl_pic_t's */

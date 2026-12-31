@@ -93,6 +93,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -251,38 +252,44 @@ static uint8_t *g_rle;                /* worst case: 4 bytes per pixel + header 
 static size_t g_rlecap;
 
 /* phoenix's traces may lie in a layer of the display engine, not in the
- * framebuffer (phwl.c): its picture, mapped for one look at the screen */
-static const hwl_info_t *g_lay;
-static const uint8_t *g_laypx;
+ * framebuffer (phwl.c): a copy of its picture, for one look at the screen.
+ * Packing the screen takes longer than phoenix needs until it draws into the
+ * same picture again (3 pictures, 50 ms), so the copy is made first, and once
+ * more when phoenix was faster. */
+static hwl_info_t *g_lay;
+static uint8_t *g_laypx;
 static void layer_close(void)
 {
-    if (g_laypx) munmap((void *)g_laypx, (size_t)g_lay->pitch * g_lay->h);
-    if (g_lay) munmap((void *)g_lay, sizeof *g_lay);
+    free(g_laypx); free(g_lay);
     g_laypx = NULL; g_lay = NULL;
+}
+
+/* 1 = a whole copy, 0 = phoenix drew into the picture meanwhile, -1 = no layer */
+static int layer_copy(int fd, int mem)
+{
+    hwl_info_t *l = g_lay;
+    if (pread(fd, l, sizeof *l, 0) != (ssize_t)sizeof *l || l->magic != HWL_MAGIC || !l->on || kill((pid_t)l->pid, 0) || l->x < 0 || l->y < 0 ||
+        l->w <= 0 || l->h <= 0 || l->x + l->w > 800 || l->y + l->h > 480 || l->pitch < l->w || l->pitch > 1024 || l->nwin < 0 || l->nwin > 2) return -1;
+    size_t n = (size_t)l->pitch * l->h;
+    free(g_laypx);
+    if (!(g_laypx = malloc(n))) return -1;
+    void *p = mmap(NULL, n, PROT_READ, MAP_SHARED, mem, (off_t)l->phys);
+    if (p == MAP_FAILED) return -1;
+    for (int y = 0; y < l->h; y += 8)
+        if (l->mask[y >> 3]) memcpy(g_laypx + y * l->pitch, (const uint8_t *)p + y * l->pitch, (size_t)(l->h - y < 8 ? l->h - y : 8) * l->pitch);
+    munmap(p, n);
+    uint32_t begun;
+    return pread(fd, &begun, sizeof begun, offsetof(hwl_info_t, begun)) != (ssize_t)sizeof begun || begun - l->mine < l->pics;
 }
 
 static void layer_open(void)
 {
-    struct stat st;
-    int fd = open(HWL_FILE, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return;
-    /* a copy: phoenix changes it with every frame */
-    void *m = fstat(fd, &st) || st.st_size < (off_t)sizeof *g_lay ? MAP_FAILED :
-              mmap(NULL, sizeof *g_lay, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (m != MAP_FAILED && pread(fd, m, sizeof *g_lay, 0) != (ssize_t)sizeof *g_lay) { munmap(m, sizeof *g_lay); m = MAP_FAILED; }
-    close(fd);
-    if (m == MAP_FAILED) return;
-    g_lay = m;
-    if (g_lay->magic != HWL_MAGIC || !g_lay->on || kill((pid_t)g_lay->pid, 0) || g_lay->x < 0 || g_lay->y < 0 || g_lay->w <= 0 || g_lay->h <= 0 ||
-        g_lay->x + g_lay->w > 800 || g_lay->y + g_lay->h > 480 || g_lay->pitch < g_lay->w || g_lay->pitch > 1024 || g_lay->nwin < 0 || g_lay->nwin > 2) {
-        layer_close();
-        return;
-    }
-    int mem = open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC);
-    void *p = mem < 0 ? MAP_FAILED : mmap(NULL, (size_t)g_lay->pitch * g_lay->h, PROT_READ, MAP_SHARED, mem, (off_t)g_lay->phys);
+    int fd = open(HWL_FILE, O_RDONLY | O_CLOEXEC), mem = fd < 0 ? -1 : open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC), r = -1;
+    if (mem >= 0 && (g_lay = calloc(1, sizeof *g_lay)))
+        for (int i = 0; i < 6 && (r = layer_copy(fd, mem)) == 0; i++) {}
     if (mem >= 0) close(mem);
-    if (p == MAP_FAILED) { layer_close(); return; }
-    g_laypx = p;
+    if (fd >= 0) close(fd);
+    if (r < 0) layer_close();
 }
 
 static void layer_row(uint16_t *lcd, int y)

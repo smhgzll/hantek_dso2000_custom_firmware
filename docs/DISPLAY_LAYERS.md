@@ -1,7 +1,7 @@
 # The traces in a layer of the display engine
 
-State: 2026-12-31, after 0.21.0. Tried for one evening on a real scope (DSO2D15): more pictures a second ([numbers](BENCHMARKS.md#the-layer-a-real-scope-2026-12-31)), no crash.
-The colours on the LCD itself were not compared there, because a screenshot does not show what the LCD shows. What was made quicker after that evening ran in the emulator only.
+State: 2026-12-31, after 0.21.0. Tried on a real scope (DSO2D15): 56 to 58 pictures a second instead of 33, 40 to 42 instead of 17 with the FFT
+([numbers](BENCHMARKS.md#pictures-a-second-final-state-after-0210-a-real-scope-2026-12-31)), no crash, and the right colours on the LCD.
 Code: `src/dsomod/phwl.c` (the layers), `src/dsomod/pwave.c` (the traces as bytes of a palette).
 
 That the F1C200s can do this for phoenix's traces was shown first by DavidAlfa's published change lists for this scope. The code here is dsomod's own.
@@ -40,7 +40,11 @@ wherever the old way is used, every picture is a whole one. `touch /tmp/dsomod-l
 
 The FFT's view has light pictures too. phoenix draws it in two turns, first the channels and then the FFT, and before them the graticule in dB with its 17 labels. Both turns go into the same
 picture of the layer, and in a light picture the graticule and the labels are left out (`fft_view` in `dsomod report`). A change from the FFT's view to another one or back always
-begins with a whole picture. This has not run on a real scope yet.
+begins with a whole picture.
+
+The whole pictures in between do not draw the graticule either. It was 25 ms of work ten times a second, and always the same picture. So the frame is kept as it is before the first trace
+(616 KB, taken when the FFT is first shown), and it is the background of this view from then on. It is drawn anew when the centre, the span, the scale, the unit, the reference level or the view's
+size are other ones, every 0.2 s while keys and knobs are used, and every 10 s in any case. With `/tmp/dsomod-light-off` it is drawn for every picture.
 
 ## What a trace costs
 
@@ -77,11 +81,16 @@ program has the display driver, registers that are not as expected, or no memory
 The LCD's memory no longer holds the traces. libanolis's function that copies the screen (Save, SCPI) gets a copy with the layer in it; the web page reads
 `/tmp/dsomod-layer` and mixes the layer in itself. The mouse pointer lies under the traces.
 
+A picture is drawn into again three pictures later, after 50 ms at 58 a second. The web page needs longer than that to pack the screen, so it copies the traces'
+picture first. `/tmp/dsomod-layer` counts the pictures (`begun`, `mine`, `pics`); a copy that took too long is made again. Without that, 2 of 6 pictures of
+a real scope had a piece of the trace missing (only in the browser, not on the LCD); with it 0 of 12.
+
 ## Checked in the emulator
 
 The emulator's display model (`emu/suniv/qemu/hw/display/allwinner-suniv-lcd.c`) got the second pipe, the palette and the transparency for this, from the kernel's driver and
 the registers' description, not from a real F1C200s.
 
 The same stopped record with the layer and without it: plain, a menu open and closed, 32 measurements, Dots, Zoom, the FFT with both channels (different only where traces cross).
-Retro CRT with the FFT and after Zoom: every picture in the layer. Display off and on, the Spectrum screen and
+Retro CRT with the FFT and after Zoom: every picture in the layer.
+The FFT with the kept graticule and with a new one, after changes of its unit, its centre, the time base, and off and on: the same pictures to the pixel. Display off and on, the Spectrum screen and
 back: not one pixel changed. The web page's picture and a saved PNG show the traces. Killed with `kill -9`, phoenix leaves no layer behind.

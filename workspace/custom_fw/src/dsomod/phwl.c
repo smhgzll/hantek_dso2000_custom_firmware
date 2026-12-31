@@ -171,6 +171,7 @@ static int g_newpal;
 enum { F_NONE, F_NEW, F_DRAWN, F_SHOWN };
 static int g_frame;                             /* where the frame is */
 static int g_cur = -1, g_last = -1;             /* the picture being drawn, the one shown */
+static uint32_t g_begun, g_num[NPIC];           /* the pictures begun so far; each one's own number */
 static int g_on;                                /* the layer is on */
 static int g_w, g_h, g_pitch;
 static int g_hole[32][4], g_nhole;
@@ -364,6 +365,8 @@ static void info(void)
     g_info->on = (uint32_t)g_on;
     if (g_last < 0) return;
     g_info->phys = DRAM + (B[g_last].lo >> 3 | B[g_last].hi << 29);
+    g_info->mine = g_num[g_last];
+    g_info->pics = (uint32_t)g_n;
     memcpy(g_info->mask, B[g_last].p.mask, sizeof g_info->mask);
 }
 
@@ -423,6 +426,8 @@ HIDDEN hwl_pic_t *phwl_begin(const void *plot, int w, int h, int n, const uint16
     }
     /* not the one on the screen, nor the one before it: the engine may still be reading that */
     g_cur = (g_last + 1) % g_n;
+    g_num[g_cur] = ++g_begun;
+    if (g_info) *(volatile uint32_t *)&g_info->begun = g_begun;         /* before anything is changed */
     wipe(&B[g_cur].p);
     ST.layer++;
     return &B[g_cur].p;

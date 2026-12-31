@@ -1,6 +1,16 @@
-/* pauto.c - nograb.so: the trigger's source and the time base that Auto
- * chooses with two signals (phoenix 20250418 only; docs/TRIGGER.md,
- * "Auto with two signals").
+/* pauto.c - nograb.so: the channels where Auto looks for a signal, and the
+ * trigger's source and the time base that it chooses with two signals (phoenix
+ * 20250418 only; docs/TRIGGER.md, "Auto and channels that are off" and "Auto
+ * with two signals").
+ *
+ * Auto's menu has a Source: All, or Only Display. phoenix starts with Only
+ * Display and never saves it. With both channels off Auto then ended at once
+ * and changed nothing; with a signal on the channel that is off it said "no
+ * signal". Here the channels that are on come first, as ever. When none is
+ * on, or none of them has a signal, Auto looks once more, at all of them.
+ * Without a signal there either, the channels are on and off as they were
+ * (none: CH1). Two calls inside Auto: where it makes the list of channels
+ * (channels()), and where it judges what it found (judged()).
  *
  * phoenix's Auto counts each channel's frequency, then takes the first
  * channel with a wave for the trigger and the time base, whatever the other
@@ -43,6 +53,19 @@ void phook_report_at(const char *name, const char *state, const char *pre, uint3
 #define A_FITS      0x70                /*   u8: the wave is large enough; + 1: it fits on the screen */
 #define A_SIGNAL    0x72                /*   u8; + 1: its kind, 0 = DC */
 
+#define A_STATE     0x9a6160u           /* int: Auto's step: 0 begins, 6 ends */
+#define A_WAS       0x9a6350u           /* u8 for each channel: it was on when Auto was asked for */
+#define A_SOURCE    0x9a6388u           /* u8: Source in Auto's menu: 1 All, 0 Only Display */
+#define A_LIST      0x9a6390u           /* u8 for each channel: Auto looks at it */
+#define F_CHANNELS  0x7ad94u            /* void (void): step 0: the list, and settings to begin with */
+#define F_JUDGE     0x7a878u            /* void (void): which channels have a signal; none: step 6 */
+#define F_CHN_ON    0x3f5ccu            /* int (int ch, int on) */
+#define CALL_LIST   0x7b348u            /* Auto calls F_CHANNELS */
+#define CALL_JUDGE1 0x7b3c8u            /* and F_JUDGE, in step 2 */
+#define CALL_JUDGE2 0x7c77cu            /* in step 1 */
+#define VENEER      0xc000u             /* a page under phoenix for the jumps */
+int pla_call_hook(uint32_t site, uint32_t page, void *to) HIDDEN;      /* pla.c */
+
 #define F_READ      0xbf3f0u            /* int (int reg, uint16_t *): an FPGA register; 8, 9: a channel's lowest and highest code */
 #define F_WRITE     0xbf6a8u            /* int (int reg, int value) */
 #define F_GATE      0xbf9a0u            /* int (uint32_t ms, int 0): the counters' gate, and they start anew */
@@ -53,6 +76,7 @@ void phook_report_at(const char *name, const char *state, const char *pre, uint3
 static const struct { uint32_t at, n, fnv; } FN[] = {
     { F_BASE, 616, 0x4d33f0ad },        /* the time base for a frequency */
     { 0x7afc8, 10392, 0xf48ee89a },     /* Auto */
+    { F_CHANNELS, 552, 0x042e140d }, { F_JUDGE, 612, 0x706ca20f },
     { F_COUNT, 156, 0x5b70f84b }, { F_GATE, 60, 0xaa8ec765 }, { F_WRITE, 76, 0xae655917 },
 };
 
@@ -68,6 +92,43 @@ __asm__(".text\n.arm\n.align 2\n.hidden auto_rest\n.global auto_rest\n"
         ".hidden auto_base\n.global auto_base\n"
         "auto_base:\n mov r3, sp\n mov r2, lr\n push {r4, lr}\n bl auto_pick\n pop {r4, lr}\n"
         " ldr r1, 2f\n cmp lr, r1\n addeq lr, lr, #4\n bx lr\n2: .word 0x7c24c\n");
+
+static int g_again;                     /* the channels that are on have no signal: Auto begins once more, with all */
+static int g_all;                       /* it looks at all, though Source says Only Display */
+
+static void channels(void) __attribute__((used, noinline));
+static void channels(void)
+{
+    volatile uint8_t *src = (volatile uint8_t *)(uintptr_t)A_SOURCE;
+    const volatile uint8_t *was = (const volatile uint8_t *)(uintptr_t)A_WAS;
+    uint8_t set = *src;
+    g_all = !set && (g_again || (!was[0] && !was[1]));
+    g_again = 0;
+    if (g_all) *src = 1;
+    ((void (*)(void))F_CHANNELS)();
+    *src = set;                         /* only that function asks for it */
+}
+
+static void judged(void) __attribute__((used, noinline));
+static void judged(void)
+{
+    volatile int32_t *step = (volatile int32_t *)(uintptr_t)A_STATE;
+    volatile uint8_t *list = (volatile uint8_t *)(uintptr_t)A_LIST;
+    const volatile uint8_t *was = (const volatile uint8_t *)(uintptr_t)A_WAS;
+    ((void (*)(void))F_JUDGE)();
+    if (*step != 6 || *(const volatile uint8_t *)(uintptr_t)A_SOURCE) return;
+    if (!g_all) {
+        if (was[0] && was[1]) return;
+        g_again = 1;
+        *step = 0;
+    } else if (was[0] || was[1]) {
+        for (int c = 0; c < 2; c++) {
+            if (was[c]) continue;
+            ((int (*)(int, int))F_CHN_ON)(c, 0);
+            list[c] = 0;
+        }
+    }
+}
 
 static void nap_ms(int ms)
 {
@@ -153,5 +214,8 @@ HIDDEN void pauto_start(void)
     f[0] = 0xe51ff004;                                      /* ldr pc, [pc, #-4] */
     syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_EXEC);
     syscall(0x0f0002, F_BASE, F_BASE + 8, 0);               /* __ARM_NR_cacheflush */
-    phook_report("auto", "on", "Auto triggers on the slowest of two signals");
+    int all = !pla_call_hook(CALL_LIST, VENEER, (void *)channels) && !pla_call_hook(CALL_JUDGE1, VENEER, (void *)judged) &&
+              !pla_call_hook(CALL_JUDGE2, VENEER, (void *)judged);
+    phook_report("auto", "on", all ? "Auto also looks at channels that are off; it triggers on the slowest of two signals" :
+                                     "Auto triggers on the slowest of two signals");
 }

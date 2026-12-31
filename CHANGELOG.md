@@ -10,7 +10,7 @@ Several of these faults of Hantek's software were found by looking for what Davi
   Stopped, it is now read out of the FPGA's memory: at 8M points a zoom of 1000 has thousands of points in the window instead of 4.
 * **The traces have a picture of their own in the display engine.** The grid, the texts and the traces are mixed by the hardware while the LCD is refreshed, instead of by the
   processor for every picture ([how](docs/DISPLAY_LAYERS.md)). Not with Zoom, XY, the rainbow afterglow (Spectrum HD) or Hantek's own look: there it is as before. While the scope runs in Auto, the grid and the texts are drawn 10 times a second and only the
-  traces with every capture, also with the FFT on. On a real scope with one channel: 41 pictures a second instead of 33 at 1 kHz, 46 instead of 33 at 10 MHz ([numbers](docs/BENCHMARKS.md#the-layer-a-real-scope-2026-12-31)).
+  traces with every capture, also with the FFT on. On a real scope with `Refresh` = `Fast` and one channel: 56 to 58 pictures a second instead of 33, with the FFT 40 to 42 instead of 17; the LCD itself shows 60 ([numbers](docs/BENCHMARKS.md#pictures-a-second-final-state-after-0210-a-real-scope-2026-12-31)).
 * **Display → page 3 → Refresh → Fast:** nearly all of the processor for pictures. The web page and the network are slower meanwhile.
 * **Average of the FFT:** Math → Operator FFT → **Average**, 2 to 128 frames (`dsomod fft average 16`). The noise becomes a smooth floor and weak lines stand out of it.
   Stop keeps the average; Run, another source, window, V/div or sample rate starts it again.
@@ -26,13 +26,17 @@ Several of these faults of Hantek's software were found by looking for what Davi
 ### Fixed
 
 * **A trace takes about half as long to draw, and values are worked out 10 times a second** instead of with every capture (all of them with Statistics, SCPI, the Logger, Normal,
-  Single, and when stopped). Counted with an emulated processor; not measured on a real scope yet.
+  Single, and when stopped). Counted with an emulated processor; on a real scope it is part of the pictures a second above.
 * **Texts in the wave area keep dsomod's font.** After a few messages there (each opening of Zoom shows one) they came in Hantek's coarse font until the next start.
 * **Math and the FFT are worked out in integers.** The scope's processor has no floating point unit, and Hantek's software did all of it in floating point. The
   results are the same (compared point by point with Hantek's own function). In the emulator an FFT takes 1 ms instead of 43 ms. On a real scope the picture with the FFT on came 17.4 times a second instead of 6.1 (`Refresh` = `Stock`).
 * **The FFT's centre frequency is no longer lost.** After a look at a slow time base it stayed at the edge of that range; with another menu open the FFT
   was outside the picture instead. Now it is always inside, and the frequency that was set comes back with the sample rate.
 * **The FFT has a vertical position of its own.** It shared one with A + B, A − B, A × B and A / B.
+* **Auto finds a signal on a channel that is off.** Its menu has a **Source**, which is **Only Display** after every start. With both channels off the
+  **Auto** key did nothing at all, and with a signal on the other channel it said that there is none. Now Auto looks at the channels that are on first; when they have no
+  signal, or none is on, it looks at both. Without a signal there either, the channels are on and off as before. Seen on a real scope with both channels off and
+  100 Hz on CH1; the other cases in the emulator.
 * **Stop holds the picture in Normal and Single.** When Stop was pressed while the scope waited for a trigger, the next trigger changed the stopped picture
   once more, however long after.
 * **The capture goes on while a position knob turns.** Hantek's software stopped it with the first step, only moved the last record about, and went on 0.2 to 0.4 s after the last
@@ -70,7 +74,7 @@ Several of these faults of Hantek's software were found by looking for what Davi
   silences this beep alone and leaves the keys theirs.
 * **Reset dsomod settings** (boot menu) left the settings of the newer screens as they were: radio, screen saver, smoothing, saving, meters.
 
-Tested in the emulator, and for one evening on a real scope (DSO2D15): captures a second, the FFT, a knob that turns, the values in Normal at slow time bases ([the numbers](docs/BENCHMARKS.md#after-0210-against-0180-a-real-scope-2026-12-30)). Everything else ran in the emulator only.
+Tested in the emulator, and on two days on a real scope (DSO2D15): pictures a second, the colours on the LCD, the FFT, a knob that turns, the values in Normal at slow time bases ([the numbers](docs/BENCHMARKS.md#after-0210-against-0180-a-real-scope-2026-12-30)). Everything else ran in the emulator only.
 
 ## 0.21.0 (2026-12-29, pre-release): longer captures on the logic analyzer
 

@@ -285,6 +285,27 @@ So the level is in the middle of the signal, the signal is large, and
 the band is small against it. That is enough to explain the report; it is not confirmed on
 a real scope.
 
+### Auto and channels that are off (dsomod)
+
+Auto's menu has a **Source**: **All** or **Only Display**. phoenix keeps it in one byte (`0x9a6388`, 1 = All), clears it at every start and saves it nowhere
+(code), so Auto normally looks only at the channels that are on. With none on, the function that makes the list of channels (`0x7ad94`) sets
+the step to 6, the end, and Auto changes nothing and says nothing. With CH1 on and the signal on CH2 it says that there is no signal.
+
+After 0.21.0 (`nograb.so` `pauto.c`, always on) the channels that are on still come first. When none is on, or none of them has a signal
+(`0x7a878` leaves the step at 6), Auto begins once more with the list for All. **Source** stays as it is set. What comes out:
+
+| On before Auto | Signal on | After Auto |
+|---|---|---|
+| none | CH1 | CH1 (also seen on a real scope) |
+| none | CH2 | CH2 |
+| CH1 | CH2 | CH2; CH1 is off |
+| CH1 | CH1 | CH1, as before; CH2 is not looked at |
+| none | neither | CH1, "no signal" |
+| CH2 | neither | CH2, "no signal" |
+
+Looking twice takes 1 to 3 s longer (emulator). **Cancel** brings everything back. The probe's setting cannot be found this way: the scope does not know whether the
+switch on the probe is at 1X or 10X. `emu/suniv/tests/auto_channels.py` goes through nine such cases.
+
 ### Auto with two signals (dsomod)
 
 Only one signal can stand still with an edge trigger: the source's, and those that are in step with it. phoenix's Auto
