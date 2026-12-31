@@ -38,6 +38,10 @@ With the traces apart, a new record changes nothing in the picture below but the
 the rest (grid, texts, marks, the copy to the LCD) every 0.1 s, or every 0.04 s in the first second after a key, a knob or a setting. In Normal and Single, stopped, in Roll and Scan, and
 wherever the old way is used, every picture is a whole one. `touch /tmp/dsomod-light-off` makes all of them whole; `light=` in `/tmp/dsomod-copy.stats` counts them.
 
+The FFT's view has light pictures too. phoenix draws it in two turns, first the channels and then the FFT, and before them the graticule in dB with its 17 labels. Both turns go into the same
+picture of the layer, and in a light picture the graticule and the labels are left out (`fft_view` in `dsomod report`). A change from the FFT's view to another one or back always
+begins with a whole picture. This has not run on a real scope yet.
+
 ## What a trace costs
 
 Counted with an emulated ARM9 processor and a model of its cache, one channel, a soft trace over the whole width, 8 periods, 4000 points. The model said 8.9 ms where a
@@ -57,7 +61,7 @@ With three points and more on each pixel the line is worked out in two sub-colum
 ## When the old way is used
 
 Frame by frame, and without a message: Zoom, XY, an afterglow in rainbow colours (Spectrum HD), a screen over the whole wave area
-(Spectrum, radio, screen savers), Hantek's own look (theme `stock`), and whatever draws over all of the traces at once. For good, with a reason in `dsomod report` (`layers`): another
+(Spectrum, radio, screen savers), Hantek's own look (theme `stock`), and whatever draws over all of the traces at once. The FFT's view was drawn the old way until 2026-12-31. For good, with a reason in `dsomod report` (`layers`): another
 program has the display driver, registers that are not as expected, or no memory for three pictures (308 KB each).
 
 ## To compare or switch it off
@@ -78,5 +82,6 @@ The LCD's memory no longer holds the traces. libanolis's function that copies th
 The emulator's display model (`emu/suniv/qemu/hw/display/allwinner-suniv-lcd.c`) got the second pipe, the palette and the transparency for this, from the kernel's driver and
 the registers' description, not from a real F1C200s.
 
-The same stopped record with the layer and without it: plain, a menu open and closed, 32 measurements, Dots, Zoom. Display off and on, the Spectrum screen and
+The same stopped record with the layer and without it: plain, a menu open and closed, 32 measurements, Dots, Zoom, the FFT with both channels (different only where traces cross).
+Retro CRT with the FFT and after Zoom: every picture in the layer. Display off and on, the Spectrum screen and
 back: not one pixel changed. The web page's picture and a saved PNG show the traces. Killed with `kill -9`, phoenix leaves no layer behind.

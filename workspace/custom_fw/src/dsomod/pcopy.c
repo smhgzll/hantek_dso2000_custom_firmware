@@ -162,7 +162,22 @@ HIDDEN void pcopy_mark(int x, int y, int w, int h)
 
 /* (also from the copy's own hook, when another plot may be the current one) */
 HIDDEN void pcopy_mark_all(void) { g_need = 1; phwl_over_all(); if (T.plot) all(); }
+/* our own traces, all over the frame: nothing that would lie on a layer (it may have them from the next frame on) */
+HIDDEN void pcopy_mark_traces(void) { g_need = 1; if (T.plot) all(); }
 HIDDEN void pcopy_lost(void) { g_lost = 1; }
+
+/* The FFT view. phoenix draws it by a function of its own (wave_area_draw_fft): the
+ * background, a graticule in dB and 17 labels straight into the frame, the channels'
+ * traces, Math's trace, the panels. For a light frame it goes from the background to the traces
+ * (fft_back(), below). The graticule and the labels stay in the frame, and Math's trace
+ * goes into the layer after the channels' (pwave.c). g_view: 0 the other view, 1 the
+ * FFT's, before the channels' traces, 2 the FFT's, before Math's; g_shown: 1, the
+ * last whole frame was one of the FFT's */
+static int g_view, g_shown;
+HIDDEN int pcopy_fft(void) { return g_view; }
+HIDDEN void pcopy_fft_next(void) { if (g_view == 1) g_view = 2; }
+HIDDEN void pcopy_fft_grid(void) { if (T.plot) all(); }         /* it is drawn into the frame, all over it */
+HIDDEN void pcopy_same_view(const void *plot) { if (g_light && !g_view != !g_shown) pcopy_whole(plot); }
 
 HIDDEN void pcopy_mark_panels(const void *plot)
 {
@@ -258,6 +273,8 @@ HIDDEN void pcopy_whole(const void *plot)
 
 HIDDEN void pcopy_frame(const void *plot)
 {
+    if (!g_light) g_shown = g_view != 0;
+    g_view = 0;
     g_light = light(plot);
     T.cur = 0;
     phwl_frame(plot, g_light);
@@ -365,6 +382,30 @@ static uint32_t fnv1a(const uint8_t *p, uint32_t n)
     return h;
 }
 
+#define FFT_VIEW   0x2bdacu             /* wave_area_draw_fft */
+#define FFT_BACK   0x2bdc0u             /*   its call of anolis_wave_plot_backgroud */
+#define FFT_PAGE   0x8000u              /* with ppace.c's */
+int pla_call_hook(uint32_t site, uint32_t page, void *to) HIDDEN;      /* pla.c */
+int anolis_wave_plot_backgroud(void *plot);     /* phook.c's */
+void pcopy_fft_back(void) HIDDEN;
+
+/* 1: go on with the traces */
+__attribute__((used)) static int fft_back(void *plot)
+{
+    anolis_wave_plot_backgroud(plot);
+    if (!povl_main(plot)) return 0;
+    g_view = 1;
+    pcopy_same_view(plot);
+    return g_light;
+}
+#ifdef __arm__
+/* r4 (its first argument), fp (the second) and the stack are as the code at 0x2c070 has them */
+__asm__(
+    ".text\n.arm\n.align 2\n.hidden pcopy_fft_back\n.global pcopy_fft_back\n.type pcopy_fft_back, %function\npcopy_fft_back:\n"
+    "    push {r4, lr}\n    bl fft_back\n    cmp r0, #0\n    pop {r4, lr}\n    bxeq lr\n    ldr pc, 1f\n"
+    "1:  .word 0x2c070\n");
+#endif
+
 HIDDEN void pcopy_start(void)
 {
     if (g_state || !phook_in_phoenix()) return;
@@ -377,5 +418,9 @@ HIDDEN void pcopy_start(void)
         if (fnv1a(lib - F_BACK + FN[i].at, FN[i].n) != FN[i].fnv) g_state = -1;
     phook_report("tiles", g_state > 0 ? "on" : "stock", g_state > 0 ? "only the changed parts of the wave area are copied" :
                  "libanolis's copying code differs: every frame is copied whole");
+    if (g_state > 0) {
+        int ok = fnv1a((const uint8_t *)(uintptr_t)FFT_VIEW, 768) == 0xc93e441e && !pla_call_hook(FFT_BACK, FFT_PAGE, (void *)pcopy_fft_back);
+        phook_report("fft_view", ok ? "on" : "stock", ok ? "the FFT's graticule and labels are not drawn for every picture" : "another function draws the FFT's view");
+    }
 }
 #endif

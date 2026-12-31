@@ -1136,7 +1136,7 @@ void anolis_wave_plot_grid(void *plot, int *gs, void *b)
     if (!real) real = (gdraw_t)phook_real_fn("libanolis", "anolis_wave_plot_grid");
     if (!real) return;
     pcopy_whole(plot);
-    pcopy_mark_all();                           /* the FFT view: labels straight into the frame */
+    if (pcopy_fft()) pcopy_fft_grid(); else pcopy_mark_all();   /* the FFT view: labels straight into the frame */
     if (pcover(plot) == COVER_ALL) { pcover_spoil(plot); return; }   /* nobody would see it; the labels follow */
     if (!T.on || plot != g_fft_plot || !gs || !g_gset || gs[0] < 0 || gs[0] > 100) { real(plot, gs, b); return; }
     /* the time graticule's rule (render()): phoenix's 60 % shows the colour,

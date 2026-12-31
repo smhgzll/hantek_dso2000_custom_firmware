@@ -22,6 +22,9 @@ typedef struct { uint8_t to[256]; } hwl_lut_t;
 /* entries 1..255 are shared out among n channels */
 void hwl_palette(uint32_t pal[256], uint8_t from[256], hwl_lut_t *lut, int n, const uint16_t *col, const uint16_t *core) HIDDEN;
 
+/* more traces for the picture that phwl_begin() gave for this frame, with colours it was told then; NULL: there is none */
+hwl_pic_t *phwl_more(const void *plot) HIDDEN;
+
 /* the picture of h rows is empty again: what its mask says is cleared */
 void hwl_wipe(hwl_pic_t *p, int h) HIDDEN;
 

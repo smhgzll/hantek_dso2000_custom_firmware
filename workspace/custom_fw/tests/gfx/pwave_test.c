@@ -30,6 +30,10 @@ int palign_view(int ch, const int16_t *d, int n, double start, double span, doub
 void pcopy_mark(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
 void pcopy_mark_all(void) { }
 void pcopy_whole(const void *plot) { (void)plot; }
+void pcopy_same_view(const void *plot) { (void)plot; }
+void pcopy_fft_next(void) { }
+void pcopy_mark_traces(void) { }
+int pcopy_fft(void) { return 0; }
 #include "phwl.h"
 #define PHWL_TEST
 #include "phwl.c"

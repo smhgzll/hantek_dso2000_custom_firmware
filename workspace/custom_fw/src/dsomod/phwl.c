@@ -428,6 +428,8 @@ HIDDEN hwl_pic_t *phwl_begin(const void *plot, int w, int h, int n, const uint16
     return &B[g_cur].p;
 }
 
+HIDDEN hwl_pic_t *phwl_more(const void *plot) { return g_frame == F_DRAWN && !g_blind && povl_main(plot) ? &B[g_cur].p : NULL; }
+
 HIDDEN const hwl_lut_t *phwl_lut(int k) { return &g_lut[k]; }
 HIDDEN const uint8_t *phwl_from(void) { return g_from; }
 HIDDEN void phwl_drawn(int layer) { g_after = 1; if (layer) g_frame = F_DRAWN; }
@@ -462,8 +464,7 @@ HIDDEN void phwl_over(int x, int y, int w, int h)
     q[0] = x; q[1] = y; q[2] = w; q[3] = h;
 }
 
-/* Before the traces (the FFT view, whose labels and trace go into the frame each time): the whole
- * frame is copied anyway, a layer would only be more work */
+/* Before the traces: the whole frame is copied anyway, a layer would only be more work */
 HIDDEN void phwl_over_all(void) { if (g_after) g_blind = 3; else if (g_blind < 2) g_blind = 2; }
 
 /* ------------------------------------------------------------ the windows above */

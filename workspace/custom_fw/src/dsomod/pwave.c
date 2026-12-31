@@ -88,6 +88,7 @@ void pspec_waves(void *plot) __attribute__((weak)) HIDDEN;
 #define DS_X1       0x2c
 
 #define NCH   9
+#define MATH  8
 #define MAXW  1024
 #define MAXH  600
 #define SUBMAX 4
@@ -1169,7 +1170,7 @@ static const uint16_t *chan_lut(int c, uint16_t col)
 
 static void phosphor_draw(uint16_t *fr, const uint8_t *ph, int n, const uint16_t *lut)
 {
-    pcopy_mark_all();
+    pcopy_mark_traces();
     const uint32_t *w = (const uint32_t *)ph;
     for (int q = 0; q < n / 4; q++) {
         if (!w[q]) continue;
@@ -1499,6 +1500,7 @@ int anolis_wave_plot_waves(void *plot)
     if (plot) { hold(plot); view_move(plot); }
     int r = waves(plot);
     view_back();
+    pcopy_fft_next();
     return r;
 }
 
@@ -1529,6 +1531,8 @@ static int waves(void *plot)
         return stock_waves(real, plot);
     }
 
+    const int view = pcopy_fft();             /* the FFT's: this function runs twice for a frame */
+    pcopy_same_view(plot);
     int w = rd_int(pb, P_W), h = rd_int(pb, P_H), ret = 0;
     uint8_t order[NCH];
     if (rd_int(pb, P_ORDER_ON)) memcpy(order, pb + P_ORDER, NCH);
@@ -1570,7 +1574,8 @@ static int waves(void *plot)
 
     pstate_t *ps = pstate(plot, w, h);
     lay_t lay = { .pic = NULL };
-    int lc[NCH], nl = 0;
+    int lc[NCH], nl = 0, first = 0;
+    static int math_at = -1;                  /* the FFT's view: the place of Math's colour in the layer's palette */
     /* an afterglow in the channels' own colours too; the rainbow has too many for the palette */
     const int after = rd_int(pb, P_PERSIST) || wp.style == WV_PHOSPHOR;
     if (!(after && (!ps || wp.palette != PL_MONO)) && w <= HWL_TILES * BLK && h <= HWL_TILES * 8) {
@@ -1583,25 +1588,42 @@ static int waves(void *plot)
                        has_core(&wp) && rd_int(pb, P_DISP) != DISP_DOTS ? lighten565(col[nl], 120) : col[nl];
             lc[nl++] = order[k];
         }
-        if (nl) lay.pic = phwl_begin(plot, w, h, nl, col, core);
+        int nc = nl;
+        if (view == 2) {
+            if (nl == 1 && lc[0] == MATH && math_at >= 0 && (lay.pic = phwl_more(plot)) != NULL) first = math_at;
+        } else {
+            math_at = -1;
+            if (view && nl < NCH && (!nl || lc[nl - 1] != MATH)) {
+                col[nc] = chan_color(pb, MATH);
+                core[nc] = after ? lighten565(col[nc], PH_CORE) : has_core(&wp) && rd_int(pb, P_DISP) != DISP_DOTS ? lighten565(col[nc], 120) : col[nc];
+                math_at = nc++;
+            }
+            if (nc) lay.pic = phwl_begin(plot, w, h, nc, col, core);
+            if (!lay.pic) math_at = -1;
+        }
     }
+    /* what this call does not draw at all: the other one's channels keep their afterglow */
+#define OTHERS(c) (view && (view == 2) != ((c) == MATH))
     if (lay.pic) {
         static uint64_t prev[HWL_TILES];
         if (ps && !after) for (int c = 0; c < NCH; c++) if (ps->ph[c]) { free(ps->ph[c]); ps->ph[c] = NULL; ps->on[c] = 0; ps->hash[c] = 0; }
         lay.prev = prev; lay.from = phwl_from();
         for (int k = 0; k < nl; k++) {
             memcpy(prev, lay.pic->mask, sizeof prev);
-            lay.to = phwl_lut(k)->to;
+            lay.to = phwl_lut(first + k)->to;
             draw_channel(pb, lc[k], &wp, after ? ps : NULL, t0, &lay);
         }
         /* a channel that went off leaves no afterglow behind */
         if (after) for (int k = 0; k < NCH; k++) {
             const void *wd = order[k] < NCH ? rd_ptr(pb, P_WD + 4 * order[k]) : NULL;
-            if (order[k] < NCH && (!wd || !rd_ptr(wd, WD_FIRST))) draw_channel(pb, order[k], &wp, ps, t0, NULL);
+            if (order[k] < NCH && (!wd || !rd_ptr(wd, WD_FIRST)) && !OTHERS(order[k])) draw_channel(pb, order[k], &wp, ps, t0, NULL);
         }
     } else {
         pcopy_whole(plot);                    /* into the frame: over its background */
-        for (int k = 0; k < NCH; k++) if (order[k] < NCH) draw_channel(pb, order[k], &wp, ps, t0, NULL);
+        for (int k = 0; k < NCH; k++) if (order[k] < NCH) {
+            const void *wd = rd_ptr(pb, P_WD + 4 * order[k]);
+            if ((wd && rd_ptr(wd, WD_FIRST)) || !OTHERS(order[k])) draw_channel(pb, order[k], &wp, ps, t0, NULL);
+        }
     }
     phwl_drawn(lay.pic != NULL);
     g_drew = 1;

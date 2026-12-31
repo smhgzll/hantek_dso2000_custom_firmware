@@ -16,6 +16,11 @@ void pcopy_mark_panels(const void *plot) HIDDEN;
  * (phwl.c). The background, the texts and the boxes stay as they are in the frame. */
 int  pcopy_light(void) HIDDEN;                  /* this frame is one */
 void pcopy_whole(const void *plot) HIDDEN;      /* no: the traces go into the frame after all */
+void pcopy_mark_traces(void) HIDDEN;            /* dsomod's traces are drawn all over the frame */
+int  pcopy_fft(void) HIDDEN;                    /* the FFT's view: 1 before the channels' traces, 2 before Math's; 0: the other one */
+void pcopy_fft_next(void) HIDDEN;               /* traces are drawn */
+void pcopy_fft_grid(void) HIDDEN;               /* its graticule and labels go into the frame now */
+void pcopy_same_view(const void *plot) HIDDEN;  /* a light frame needs what the last whole one of this view left */
 void pcopy_fore(int on) HIDDEN;                 /* from here on, or up to here, it is the foreground that draws */
 int  pcopy_light_ms(void) HIDDEN;               /* the usual time between two whole frames while there are light ones; 0: none now */
 /* the LCD's wave area is not what was copied last (any thread) */
