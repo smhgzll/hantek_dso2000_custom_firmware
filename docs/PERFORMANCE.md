@@ -168,7 +168,7 @@ what lies around the rectangle is put back (`pdirt_text()`), and each rectangle 
 
 ### The traces in the display engine's layer (`phwl.c`)
 
-The hardware mixes the traces over the grid; nothing is read back or copied for them. How, when not, and what is checked: [DISPLAY_LAYERS.md](DISPLAY_LAYERS.md). On a real scope: 41 pictures a second instead of 33 ([numbers](BENCHMARKS.md#the-layer-a-real-scope-2026-12-31)).
+The hardware mixes the traces over the grid; nothing is read back or copied for them. How, when not, and what is checked: [DISPLAY_LAYERS.md](DISPLAY_LAYERS.md). On a real scope: 56 to 58 pictures a second instead of 33 ([numbers](BENCHMARKS.md#pictures-a-second-final-state-after-0210-a-real-scope-2026-12-31)).
 
 ### Only what changed is copied (`pcopy.c`)
 

@@ -60,6 +60,25 @@ composite video of 0.19.0. `/tmp/dsomod-pace.stats`, the two versions one after 
 
 The shorter wait in a step of the time base ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md)), 20 ms in the emulator, does not show in this number.
 
+### Pictures a second, final state after 0.21.0 (a real scope, 2026-12-31)
+
+The same scope (DSO2D15, 408 MHz, Amber Phosphor, a sine of 2 Vpp from its own generator, WiFi on). With the quicker drawing of the traces, measurements worked out 10 times a second,
+and the FFT's graticule kept instead of drawn for every whole picture. "Before" is the state without the layer, one day older:
+
+| | Before (Stock) | Stock | Smooth | Fast |
+|---|---|---|---|---|
+| CH1, 1 kHz, 200 µs/div | 32.5 | 36.4 | 52.9 | **56 to 58** |
+| CH1, 10 MHz, 50 ns/div | 33.4 | 48.9 | 56.9 | **58.2** |
+| CH1 with its FFT | 17.1 | 34.1 | 34.1 | **40 to 42** |
+| CH1 and CH2 | not measured | | | 45.3 |
+| CH1 and CH2 with the FFT of CH1 | not measured | | | 33.6 |
+
+* The LCD itself shows 60 pictures a second, so more than that cannot be seen; with one channel 15 to 30 % of the processor is idle.
+* The longest time between two pictures in Fast: 36 to 58 ms, with the FFT 51 to 75 ms. In Stock 0.14 s, because Hantek's own waits stay.
+* What keeping the graticule brought (Fast, CH1 with its FFT): 26 to 28 pictures a second before, the longest gap 0.13 to 0.15 s.
+* Stopped, the processor is 76 to 78 % idle in Smooth and Fast, and not idle at all in Stock.
+* The colours on the LCD were right, with a menu open too (looked at by the owner of the scope).
+
 ### The layer (a real scope, 2026-12-31)
 
 The same scope, signal and settings as on the day before, the versions one after the other. "Layer": the traces in a [layer of the display engine](DISPLAY_LAYERS.md).
@@ -73,7 +92,7 @@ The same scope, signal and settings as on the day before, the versions one after
 | layer, light | Smooth | 36.5 | 37.4 | 14.2 |
 | layer, light | Fast (a trial with the same numbers) | 40.6 | 46.3 | not measured |
 
-The quicker drawing of the traces, the quicker clearing and the measurements every 0.1 s came after this and are not in these numbers.
+The quicker drawing of the traces, the quicker clearing and the measurements every 0.1 s came after this; with them: the table above.
 
 ### 0.15.0 against 0.14.0 (a real scope, 2026-12-21)
 

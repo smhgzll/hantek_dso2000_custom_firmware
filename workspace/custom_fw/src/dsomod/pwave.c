@@ -1497,6 +1497,7 @@ static int stock_waves(waves_t real, void *plot)
 
 int anolis_wave_plot_waves(void *plot)
 {
+    if (pcopy_fft() == 1) pcopy_fft_keep();
     if (plot) { hold(plot); view_move(plot); }
     int r = waves(plot);
     view_back();

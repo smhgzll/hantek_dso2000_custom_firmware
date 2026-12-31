@@ -38,6 +38,7 @@
 #include <stdint.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <sys/syscall.h>
@@ -172,8 +173,40 @@ HIDDEN void pcopy_lost(void) { g_lost = 1; }
  * (fft_back(), below). The graticule and the labels stay in the frame, and Math's trace
  * goes into the layer after the channels' (pwave.c). g_view: 0 the other view, 1 the
  * FFT's, before the channels' traces, 2 the FFT's, before Math's; g_shown: 1, the
- * last whole frame was one of the FFT's */
+ * last whole frame was one of the FFT's.
+ *
+ * And the whole frames in between: the graticule and the labels are 25 ms of work, ten
+ * times a second, and always the same. So the frame is kept as it is before the first
+ * trace (616 KB, only once the FFT was looked at), and from then on that is the background
+ * of this view. It is drawn anew when something that phoenix makes the labels from is
+ * another (g_fkey), five times a second while keys and knobs are used (another grid,
+ * another theme), and every 10 s whatever is known. */
+#define FFT_KEYS 200                            /* ms */
+#define FFT_LONG 10000
 static int g_view, g_shown;
+static uint16_t *g_fbg;                         /* the FFT view's background */
+static size_t g_fsize;
+static int g_fgood, g_fcall, g_fkeep;           /* it can be used; the FFT view asks for its background; it got this one */
+static uint32_t g_fkey, g_fnow;                 /* what it was made from, and what is so now */
+static long long g_fat;                         /* when */
+static const uint16_t *g_from;                  /* the picture that the frame was put back from */
+static int fft_kept(void)
+{
+    long long ms = (now_us() - g_fat) / 1000;
+    int key = ppace_key_ms();
+    return g_fgood && g_fbg && !g_nolight && g_fkey == g_fnow && ms < FFT_LONG && !(key >= 0 && key < 1000 && ms >= FFT_KEYS);
+}
+HIDDEN void pcopy_fft_keep(void)                /* before the first trace of a frame */
+{
+    if (g_view != 1 || g_light || g_fkeep || !T.cur || !T.plot) return;
+    size_t n = (size_t)T.w * (size_t)T.h * 2;
+    g_fgood = 0;
+    if (g_fsize != n) { free(g_fbg); g_fbg = malloc(n); g_fsize = g_fbg ? n : 0; }
+    if (!g_fbg) return;
+    memcpy(g_fbg, T.pix, n);
+    memset(T.d, 0, sizeof T.d);                 /* the frame is this picture now, all of it */
+    g_from = g_fbg; g_fkey = g_fnow; g_fat = now_us(); g_fgood = 1;
+}
 HIDDEN int pcopy_fft(void) { return g_view; }
 HIDDEN void pcopy_fft_next(void) { if (g_view == 1) g_view = 2; }
 HIDDEN void pcopy_fft_grid(void) { if (T.plot) all(); }         /* it is drawn into the frame, all over it */
@@ -289,6 +322,7 @@ HIDDEN void pcopy_frame(const void *plot)
         T.rows = (h + (1 << TYB) - 1) >> TYB;
         T.line = across(0, w);
         g_lost = 1;
+        g_fgood = 0;
     }
     T.tid = syscall(SYS_gettid);
     T.cur = 1;
@@ -308,7 +342,12 @@ HIDDEN int pcopy_back(const void *plot)
     if (pcopy_sample(T.bg, n, k) != T.sig[k]) {
         for (k = 0; k < 8; k++) T.sig[k] = pcopy_sample(T.bg, n, k);
         all();
+        g_fgood = 0;
     }
+    const uint16_t *bg = T.bg;
+    g_fkeep = 0;
+    if ((g_fcall || g_view) && fft_kept()) { bg = g_fbg; g_fkeep = 1; }
+    if (bg != g_from) { all(); g_from = bg; }
     const int st = T.w * 2;
     for (int t = 0; t < T.rows; t++) {
         uint64_t m = T.d[t];
@@ -320,10 +359,10 @@ HIDDEN int pcopy_back(const void *plot)
             int len, a = run(&m, &len), x = a << TXB, e = (a + len) << TXB;
             if (e > T.w) e = T.w;
             size_t at = (size_t)(y * T.w + x);
-            rows_copy((uint8_t *)(T.pix + at), st, (const uint8_t *)(T.bg + at), st, rows, (e - x) * 2);
+            rows_copy((uint8_t *)(T.pix + at), st, (const uint8_t *)(bg + at), st, rows, (e - x) * 2);
         }
     }
-    if (g_check) for (int i = 0; i < n; i++) ST.bad_back += T.pix[i] != T.bg[i];
+    if (g_check) for (int i = 0; i < n; i++) ST.bad_back += T.pix[i] != bg[i];
     return 1;
 }
 
@@ -385,24 +424,46 @@ static uint32_t fnv1a(const uint8_t *p, uint32_t n)
 #define FFT_VIEW   0x2bdacu             /* wave_area_draw_fft */
 #define FFT_BACK   0x2bdc0u             /*   its call of anolis_wave_plot_backgroud */
 #define FFT_PAGE   0x8000u              /* with ppace.c's */
+#define FFT_SPAN   0x2bc78u             /* what it calls for the span .. */
+#define FFT_LABEL  0x60428u             /* .. and for a label: fft_db_label_value */
+#define FFT_CENTRE 0x996dc0u           /* g_fft_center_freq */
 int pla_call_hook(uint32_t site, uint32_t page, void *to) HIDDEN;      /* pla.c */
 int anolis_wave_plot_backgroud(void *plot);     /* phook.c's */
 void pcopy_fft_back(void) HIDDEN;
 
-/* 1: go on with the traces */
-__attribute__((used)) static int fft_back(void *plot)
+/* what the graticule and the labels are made from: the view's places and steps, the FFT's
+ * centre and span, and two labels as phoenix writes them (offset, scale, unit) */
+static uint32_t fft_key(const int *v)
 {
+    typedef int (*span_t)(int);
+    typedef void (*label_t)(int, char *, int);
+    static const uint8_t AT[] = { 8, 9, 0x10, 0x12, 0x16, 0x1a, 0x1b };
+    struct { int v[sizeof AT], span; uint64_t centre; char lo[36], hi[36]; } k;
+    memset(&k, 0, sizeof k);
+    for (unsigned i = 0; i < sizeof AT; i++) k.v[i] = v[AT[i]];
+    k.span = ((span_t)(uintptr_t)FFT_SPAN)(8);
+    memcpy(&k.centre, (const void *)(uintptr_t)FFT_CENTRE, sizeof k.centre);
+    ((label_t)(uintptr_t)FFT_LABEL)(0, k.lo, 0);
+    ((label_t)(uintptr_t)FFT_LABEL)(0, k.hi, 100);
+    return fnv1a((const uint8_t *)&k, sizeof k);
+}
+
+/* 1: go on with the traces. v: the wave area (wave_area_draw_fft's first argument) */
+__attribute__((used)) static int fft_back(void *plot, const int *v)
+{
+    int mine = plot && povl_main(plot);
+    g_fkeep = 0;
+    if (mine) { g_fnow = fft_key(v); g_fcall = 1; }
     anolis_wave_plot_backgroud(plot);
-    if (!povl_main(plot)) return 0;
-    g_view = 1;
-    pcopy_same_view(plot);
-    return g_light;
+    if (mine) { g_view = 1; pcopy_same_view(plot); }
+    g_fcall = 0;
+    return mine && (g_light || g_fkeep);
 }
 #ifdef __arm__
 /* r4 (its first argument), fp (the second) and the stack are as the code at 0x2c070 has them */
 __asm__(
     ".text\n.arm\n.align 2\n.hidden pcopy_fft_back\n.global pcopy_fft_back\n.type pcopy_fft_back, %function\npcopy_fft_back:\n"
-    "    push {r4, lr}\n    bl fft_back\n    cmp r0, #0\n    pop {r4, lr}\n    bxeq lr\n    ldr pc, 1f\n"
+    "    push {r4, lr}\n    mov r1, r4\n    bl fft_back\n    cmp r0, #0\n    pop {r4, lr}\n    bxeq lr\n    ldr pc, 1f\n"
     "1:  .word 0x2c070\n");
 #endif
 

@@ -32,6 +32,7 @@ void pcopy_mark_all(void) { }
 void pcopy_whole(const void *plot) { (void)plot; }
 void pcopy_same_view(const void *plot) { (void)plot; }
 void pcopy_fft_next(void) { }
+void pcopy_fft_keep(void) { }
 void pcopy_mark_traces(void) { }
 int pcopy_fft(void) { return 0; }
 #include "phwl.h"

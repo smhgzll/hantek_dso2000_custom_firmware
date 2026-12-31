@@ -85,6 +85,17 @@ static void check(const char *what, int it)
         printf("LCD differs: %s, step %d, at %d, %d\n", what, it, i % 800, i / 800); exit(1);
     }
 }
+/* the FFT view's graticule and labels: something that depends on g_fnow, into the frame that is wanted, and
+ * into the real one when the code asks for it */
+static void graticule(int real)
+{
+    uint32_t k = g_fnow * 2654435761u;
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
+        if (y % 50 == (int)(k >> 28) || x % 50 == (int)(k >> 24 & 15) || (y % 50 < 12 && x % 50 < 20 && ((x * 7 + y * 3 + k) & 3) == 0)) {
+            want[y * W + x] = (uint16_t)k;
+            if (real) pix[y * W + x] = (uint16_t)k;
+        }
+}
 static void paint_lcd(const int *q, int whole)
 {
     uint16_t c = (uint16_t)rnd();
@@ -99,7 +110,8 @@ int main(void)
     for (int k = 0; k < 8; k++) { P(panel[k], PN_PIC, pic[k]); P(panel[k], PN_NEXT, k < 7 ? panel[k + 1] : NULL); }
     P(plot, P_PANELS, panel[0]);
     size(770, 400); new_bg();
-    long tiles = 0, copied = 0, frames = 0;
+    long tiles = 0, copied = 0, frames = 0, ffts = 0, kept = 0;
+    int fft = 0;
     for (int it = 0; it < 6000; it++) {
         int q = rr(0, 99);
         if (q < 1) { static const int Z[3][2] = { { 770, 400 }, { 770, 199 }, { 640, 333 } }; int k = rr(0, 2); size(Z[k][0], Z[k][1]); new_bg(); }
@@ -130,10 +142,20 @@ int main(void)
         }
         /* a frame */
         frames++;
+        if (rnd() % 40 == 0) fft = !fft;
+        if (fft && rnd() % 12 == 0) g_fnow = rnd();             /* another centre, another scale */
+        g_fkeep = 0; g_fcall = fft;
         pcopy_frame(plot);
         memcpy(want, bg, (size_t)W * H * 2);
         if (!pcopy_back(plot)) { puts("pcopy_back refused"); return 1; }
-        if (memcmp(pix, want, (size_t)W * H * 2)) { printf("background not back: step %d\n", it); return 1; }
+        g_fcall = 0;
+        if (fft) {
+            ffts++; kept += g_fkeep;
+            graticule(!g_fkeep);
+            if (!g_fkeep) pcopy_fft_grid();
+            g_view = 1; pcopy_fft_keep(); pcopy_fft_next();
+        }
+        if (memcmp(pix, want, (size_t)W * H * 2)) { printf("background not back: step %d%s\n", it, fft ? ", FFT" : ""); return 1; }
         for (int k = rr(0, 12); k > 0; k--) {
             int x = rr(-20, W), y = rr(-20, H), w = rr(1, 60), h = rr(1, 60);
             draw(x, y, w, h); pcopy_mark(x, y, w, h);
@@ -153,6 +175,8 @@ int main(void)
         copies();
         check("a frame", it);
     }
+    printf("the FFT's view: %ld frames, %ld without drawing the graticule\n", ffts, kept);
+    if (kept < ffts / 2 || kept == ffts) { puts("(no test of that)"); return 1; }
     printf("tiles: 6000 steps, %ld frames: the frame and the LCD as after whole copies; %ld %% of the LCD's tiles copied\n", frames, copied * 100 / tiles);
     if (copied * 100 / tiles > 70) { puts("(too much to be a test)"); return 1; }
     return 0;
