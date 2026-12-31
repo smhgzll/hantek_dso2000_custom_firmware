@@ -10,7 +10,7 @@ Several of these faults of Hantek's software were found by looking for what Davi
   Stopped, it is now read out of the FPGA's memory: at 8M points a zoom of 1000 has thousands of points in the window instead of 4.
 * **The traces have a picture of their own in the display engine.** The grid, the texts and the traces are mixed by the hardware while the LCD is refreshed, instead of by the
   processor for every picture ([how](docs/DISPLAY_LAYERS.md)). Not with Zoom, XY, the rainbow afterglow (Spectrum HD) or Hantek's own look: there it is as before. While the scope runs in Auto, the grid and the texts are drawn 10 times a second and only the
-  traces with every capture. On a real scope with one channel: 41 pictures a second instead of 33 at 1 kHz, 46 instead of 33 at 10 MHz ([numbers](docs/BENCHMARKS.md#the-layer-a-real-scope-2026-12-31)).
+  traces with every capture, also with the FFT on. On a real scope with one channel: 41 pictures a second instead of 33 at 1 kHz, 46 instead of 33 at 10 MHz ([numbers](docs/BENCHMARKS.md#the-layer-a-real-scope-2026-12-31)).
 * **Display → page 3 → Refresh → Fast:** nearly all of the processor for pictures. The web page and the network are slower meanwhile.
 * **Average of the FFT:** Math → Operator FFT → **Average**, 2 to 128 frames (`dsomod fft average 16`). The noise becomes a smooth floor and weak lines stand out of it.
   Stop keeps the average; Run, another source, window, V/div or sample rate starts it again.
@@ -61,6 +61,9 @@ Several of these faults of Hantek's software were found by looking for what Davi
   makes it wait (0.09 ms a character). It is thrown away now. Its error messages stay.
 * **CSV files:** the time column counts on (Hantek's writes the same time in every line), the lines have no comma too many at the end, and a full or removed USB stick is told
   instead of "Save Successfully". The voltages are the same as before. Eight times as fast in the emulator (40000 samples: 0.6 s instead of 4.9 s).
+* **Screen saver, When = No Signal:** now and then it came with a signal that is an exact multiple of the sample rate (10 MHz at 200 µs/div): each record is a flat line then, and
+  four of them could be at the same height. It looks at ten now.
+* **A key pressed just when a screen saver was about to come** was now and then not noticed, and it came all the same.
 * **`:SAVE:CSV` over SCPI crashed Hantek's program** now and then, because two of its threads drew the same picture.
 
 * **No beep for a USB stick with the sound off.** Hantek's software beeps when a stick is plugged in or taken out, also when **Utility → Sound** is off. **Utility → System → USB Beep → Off**

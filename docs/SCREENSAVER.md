@@ -39,7 +39,7 @@ The pictures are from the [emulator](FEATURES.md#qemu-emulator), with London as 
 
    | Choice | It comes when |
    |---|---|
-   | `No Signal` | every channel that is on moves by less than half a division, over several records, or the scope is stopped |
+   | `No Signal` | every channel that is on moves by less than half a division, over ten records in about 2.5 seconds, or the scope is stopped |
    | `Channels Off` | CH1 and CH2 are both off |
    | `Always` | whatever is on the screen |
 

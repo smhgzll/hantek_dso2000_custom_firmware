@@ -38,6 +38,7 @@
 
 #define SAVER_CONF CONF_DIR "/saver.conf"
 #define SAVER_LOCK "/tmp/dsomod-saver.lock"
+#define SAVER_KEY  "/tmp/dsomod-saver.key"      /* when a key was pressed while one got ready (the watcher writes it) */
 #define SAVER_LOG  "/tmp/dsomod-saver.log"      /* written when dsomod-saver.debug is there */
 #define SAVER_NICE 10
 #define AGAIN_MS   30000                        /* the scope was busy: look again then */
@@ -84,6 +85,16 @@ int saver_busy(void) { return job_pid() > 1; }
 void saver_close(void) { int p = job_pid(); if (p > 1) kill(p, SIGTERM); }
 static int saver_open(void) { return job_pid() > 1 && g_job_on; }
 int saver_on(void) { return saver_open(); }
+static long long g_since;                       /* the watcher started this one then; 0: not the watcher */
+static int key_since(void)
+{
+    FILE *f = g_since ? fopen(SAVER_KEY, "r") : NULL;
+    long long t = 0;
+    if (!f) return 0;
+    if (fscanf(f, "%lld", &t) != 1) t = 0;
+    fclose(f);
+    return t >= g_since;
+}
 static void saver_kick(void) { int p = job_pid(); if (p > 1) kill(p, SIGUSR1); }
 
 /* one setting, as in the menu; 0 ok */
@@ -314,6 +325,7 @@ static int job(int asked)
     sigaction(SIGALRM, &sa, NULL);
     signal(SIGPIPE, SIG_IGN);
     dprintf(lk, "%d\n", (int)getpid());         /* (from here on it can be told to stop) */
+    if (!asked && key_since()) { rc = 1; goto out; }                /* and until here a key was written down */
 
     saver_set_t s;
     sv_now_t n;
@@ -495,7 +507,7 @@ static const char *busy(const saver_set_t *s)
      * far too fast for the time base, is nearly flat in each of them, but at another height */
     const uint32_t both = 1u << top | 1u << low, want[MEAS_CH] = { on[0] ? both : 0, on[1] ? both : 0 };
     double hi[2] = { -1e30, -1e30 }, lo[2] = { 1e30, 1e30 };
-    for (int i = 0; i < 14 && seen < 4; i++) {
+    for (int i = 0; i < 24 && seen < 10; i++) {      /* a signal a multiple of the sample rate: four are at one height by chance 1 time in 60 */
         static meas_t m;
         meas_read_items(&m, want);
         if (m.status == 1) {
@@ -519,6 +531,7 @@ static int automatic(void)
     set_load(&s);
     if (!s.after || saver_busy()) return 0;
     const char *w = busy(&s);
+    if (!w && key_since()) w = "a key was pressed";
     if (file_exists("/tmp/dsomod-saver.debug")) { FILE *f = fopen(SAVER_LOG, "a"); if (f) { fprintf(f, "auto: %s\n", w ? w : "it comes"); fclose(f); } }
     if (w) return 3;
     return guard(0);
@@ -528,15 +541,20 @@ static int automatic(void)
  * event). 1: it wants to see the events */
 int saver_watch(int pressed)
 {
-    static long last, looked, tried;
+    static long last, looked, tried, begun;
     static int after = -1;
     long now = (long)ins_now_ms();
     if (!last) last = now;
     static int px, py;                          /* a mouse that moves without a click is no key */
     const ptr_shm_t *m = after > 0 ? mouse_shm() : NULL;
     if (m && m->mice && (m->x != px || m->y != py)) { px = m->x; py = m->y; pressed = 1; }
-    if (pressed) {                              /* a key while the first picture is drawn: not now */
-        if (tried && saver_busy() && !g_job_on) saver_close();
+    if (pressed) {                              /* a key while it looks for a signal or draws its first picture: not now */
+        if (begun && now - begun < 30000) {
+            FILE *f = fopen(SAVER_KEY, "w");
+            if (f) { fprintf(f, "%ld\n", now); fclose(f); }
+            if (saver_busy() && !g_job_on) saver_close();
+        }
+        begun = 0;
         last = now; tried = 0;
     }
     if (after < 0 || now - looked > 5000) {     /* the setting is another one since */
@@ -554,8 +572,10 @@ int saver_watch(int pressed)
         if (after && (dark_on() || saver_busy() || phoenix_pid() < 2)) { last = now; tried = 0; }
     }
     if (after > 0 && now - last >= after * 60000L && (!tried || now - tried >= AGAIN_MS)) {
-        const char *const a[] = { "dsomod", "saver", "auto", NULL };
-        tried = now;
+        char since[24];
+        const char *const a[] = { "dsomod", "saver", "auto", since, NULL };
+        snprintf(since, sizeof since, "%ld", now);
+        tried = begun = now;
         ins_detach(a);
     }
     return after > 0;
@@ -612,7 +632,7 @@ int cmd_saver(int argc, char **argv)
     char msg[128] = "";
     if (!strcmp(c, "show") || !strcmp(c, "on")) return saver_show();
     if (!strcmp(c, "run")) return guard(1);
-    if (!strcmp(c, "auto")) return automatic();
+    if (!strcmp(c, "auto")) { g_since = argc > 2 ? atoll(argv[2]) : 0; return automatic(); }
     if (!strcmp(c, "off")) {
         saver_close();
         for (int i = 0; i < 100 && saver_busy(); i++) ins_pause(50);

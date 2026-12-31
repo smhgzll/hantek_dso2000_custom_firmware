@@ -171,6 +171,23 @@ def run(c):
     late = is_open(c)
     time.sleep(8)
     check('a key while it gets ready: it does not come', not is_open(c), 'it was on already: no check' if late else '')
+    # and one while it looks whether there is a signal, before that
+    sh(c, 'dsomod saver set when signal')
+    was = re.findall(r'^=(.*?)\r?$', sh(c, 'for q in CHANnel1:DISPlay CHANnel1:SCALe MEASure:ENABle; do echo "=$(dsomod scpi ":$q?")"; done'), re.M)
+    scpi(c, ':CHANnel1:DISPlay ON', ':CHANnel1:SCALe 10', ':MEASure:ENABle ON')
+    sh(c, 'rm -f /tmp/dsomod-saver.key')
+    key('menu wait300')
+    t0 = time.time()
+    while time.time() - t0 < 100 and 'yes' not in sh(c, 'ps w | grep -q "saver aut[o]" && echo yes', 5):
+        time.sleep(0.1)
+    key('menu wait100')
+    late = is_open(c)
+    time.sleep(8)
+    noted = 'yes' in sh(c, '[ -s /tmp/dsomod-saver.key ] && echo yes', 5)
+    check('a key while it looks for a signal: it does not come', noted and not is_open(c), 'it was on already: no check' if late else 'noted %s' % noted)
+    if len(was) == 3:
+        scpi(c, ':MEASure:ENABle ' + was[2], ':CHANnel1:SCALe ' + was[1], ':CHANnel1:DISPlay ' + was[0])
+    sh(c, 'dsomod saver set when always')
     sh(c, 'dsomod saver show')
     wait_open(c, True, 15)
 
