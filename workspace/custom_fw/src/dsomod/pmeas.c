@@ -1295,6 +1295,35 @@ HIDDEN int pmeas_panel(void)
 }
 HIDDEN void menuext_say(const char *msg);
 
+/* Auto found a wave on these channels (bit 0 CH1, bit 1 CH2). One that has no
+ * box at all gets a FREQ box then, when boxes are shown and there is room for
+ * it: phoenix's Auto leaves the boxes as they are, and with a box for CH1 only
+ * nothing said what CH2 had. A box that the user chose is never moved or
+ * taken away. Asked for in Auto's thread, done in the GUI thread, where the
+ * Measure menu adds them too (pmeas_tick) */
+#define F_LADD  0x5430cu               /* void (int item, int ch): a box, unless it is there (four: the oldest goes) */
+#define F_LAPP  0x540e8u               /* what it calls */
+#define ITEM_FREQ 0
+static volatile unsigned g_auto_ch;
+HIDDEN void pmeas_auto(unsigned chans);
+HIDDEN void pmeas_auto(unsigned chans) { g_auto_ch = chans & 3; }
+
+static void auto_boxes(void)
+{
+    static int ok = -1;
+    unsigned want = g_auto_ch;
+    if (!want) return;
+    g_auto_ch = 0;
+    if (ok < 0) ok = fnv1a(F_LADD, 88) == 0xe61ac51bu && fnv1a(F_LAPP, 204) == 0x82bba884u;
+    if (!ok || !*(volatile int *)M_ON || *(volatile int *)M_ALL) return;
+    for (unsigned ch = 0; ch < 2; ch++) {
+        int n = *(volatile int *)M_BOXES, has = 0;
+        if (!(want >> ch & 1) || n < 0 || n > 3) continue;
+        for (int i = 0; i < n; i++) has |= *(const volatile unsigned *)(uintptr_t)(M_BOXES + 4u + 8u * (unsigned)i) == ch;
+        if (!has) ((void (*)(int, int))F_LADD)(ITEM_FREQ, (int)ch);
+    }
+}
+
 /* The counters need two things that phoenix gives them only now and then
  * (GUI thread, once a second):
  *  - a gate. They stand at 0 until W 0x24 is written, which only the DVM and
@@ -1376,6 +1405,7 @@ HIDDEN void pmeas_tick(void)
     at = t.tv_sec;
     counters();
     if (g_boxes_ok <= 0) return;
+    auto_boxes();
     int on = *(volatile int *)M_ON != 0, all = *(volatile int *)M_ALL != 0, n = *(volatile int *)M_BOXES;
     if (was && !on && (all || n > 0)) menuext_say("Measurements off. The Measure key shows them again");
     was = on;

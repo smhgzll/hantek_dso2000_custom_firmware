@@ -290,6 +290,9 @@ static int patch_word(uint32_t at, uint32_t v)
     return 0;
 }
 
+HIDDEN int pla_patch(uint32_t at, uint32_t word);
+int pla_patch(uint32_t at, uint32_t word) { return patch_word(at, word); }
+
 /* for pdeep.c: the BL at site goes to fn, by way of a jump in a page of its
  * own under phoenix. 0 = done */
 HIDDEN int pla_call_hook(uint32_t site, uint32_t page, void *fn);

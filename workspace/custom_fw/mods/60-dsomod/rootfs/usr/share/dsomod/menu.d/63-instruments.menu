@@ -74,7 +74,7 @@ text = Sensitivity
 units = Normal,High,Noise Rej.,Auto
 values = normal,high,low,auto
 state = /etc/dsomod/trigger.conf SENS
-default = normal
+default = auto
 exec = /usr/bin/dsomod trig sens {}
 
 

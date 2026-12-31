@@ -30,6 +30,8 @@
  * Auto's counts are made with a narrow band, and a wave with two humps in a period counts
  * twice. So at the end, when both waves are on the screen, they are counted once more with
  * a wide one (again(), about 50 ms; tl_humps in tlevel.h).
+ *
+ * At its end a channel with a wave and without a measurement box gets one with its frequency (pmeas_auto()).
  */
 #define _GNU_SOURCE
 #include <stdint.h>
@@ -65,6 +67,7 @@ void phook_report_at(const char *name, const char *state, const char *pre, uint3
 #define CALL_JUDGE2 0x7c77cu            /* in step 1 */
 #define VENEER      0xc000u             /* a page under phoenix for the jumps */
 int pla_call_hook(uint32_t site, uint32_t page, void *to) HIDDEN;      /* pla.c */
+void pmeas_auto(unsigned chans) HIDDEN;                                 /* pmeas.c */
 
 #define F_READ      0xbf3f0u            /* int (int reg, uint16_t *): an FPGA register; 8, 9: a channel's lowest and highest code */
 #define F_WRITE     0xbf6a8u            /* int (int reg, int value) */
@@ -182,7 +185,7 @@ int auto_pick(uint32_t lo, uint32_t hi, uint32_t lr, int *frame)
         /* at first only the rough V/div are known: both count, for a record that holds both */
         size[c] = !wave ? 0 : lr == LR_HEIGHTS ? 1 : p[A_FITS] && p[A_FITS + 1] ? (double)*(const volatile int64_t *)(p + A_SIZE) : 0;
     }
-    if (lr == LR_END) { again(hz); g_runs++; }
+    if (lr == LR_END) { again(hz); g_runs++; pmeas_auto((unsigned)(hz[0] > 0) | (unsigned)(hz[1] > 0) << 1); }
     int s = tl_source(hz, size);
     if (s >= 0) { lo = (uint32_t)(hz[s] + 0.5); hi = 0; }           /* (Auto takes none above 250 MHz) */
     if (s >= 0 && lr == LR_END) frame[FRAME_CH] = s;        /* (else as Auto stored it before the call) */

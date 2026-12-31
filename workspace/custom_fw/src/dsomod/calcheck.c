@@ -133,7 +133,7 @@ static void restore_settings(void)
 }
 
 /* ------------------------------------------------------------- measuring */
-typedef struct { double v; int clipped, periods; } meas1_t;
+typedef struct { double v; int clipped, periods, unclean; } meas1_t;
 
 /* DC: the mean, in divisions from the zero */
 static void dc_mean(const int8_t *x, int n, int zero, meas1_t *m)
@@ -146,7 +146,13 @@ static void dc_mean(const int8_t *x, int n, int zero, meas1_t *m)
     m->v = (s / n - zero) / CODES_DIV;
 }
 
-/* sine: peak-to-peak in divisions, from the RMS over whole periods */
+/* sine: peak-to-peak in divisions, of the sine that fits best over whole
+ * periods. (Until 0.21.0 from the RMS, which counts noise and another
+ * channel's signal as well: 40 mV of 97.5 MHz on 100 mV of 1 kHz made it 8 %
+ * more.) When what is left without that sine has more than 0.45 of its RMS,
+ * it is no sine (a square: 0.48), or something as large is on it, whose alias
+ * may have been taken for the reference: no value then. */
+#define REST_MAX 0.45
 static void sine_pp(const int8_t *x, int n, meas1_t *m)
 {
     int mn = 127, mx = -128;
@@ -158,7 +164,7 @@ static void sine_pp(const int8_t *x, int n, meas1_t *m)
     }
     mean /= n;
     if (mx >= CLIP || mn <= -CLIP) m->clipped = 1;
-    double h = (mx - mn) * 0.1;          /* hysteresis */
+    double h = (mx - mn) * 0.3;          /* hysteresis: what is on the sine, to 0.4 of its height, does not count as periods */
     int first = -1, last = -1, ups = 0, low = 0;
     for (int i = 0; i < n; i++) {
         if (x[i] < mean - h) low = 1;
@@ -171,11 +177,16 @@ static void sine_pp(const int8_t *x, int n, meas1_t *m)
     }
     m->periods = ups - 1;
     if (m->periods < 3 || last - first < 400) { m->v = -1; return; }
-    double s = 0, s2 = 0;
-    for (int i = first; i < last; i++) s += x[i];
-    double mu = s / (last - first);
-    for (int i = first; i < last; i++) s2 += (x[i] - mu) * (x[i] - mu);
-    m->v = 2 * sqrt(2) * sqrt(s2 / (last - first)) / CODES_DIV;
+    double re = 0, im = 0, s = 0, s2 = 0, w = 2 * M_PI * (ups - 1) / (last - first), k = last - first;
+    for (int i = first; i < last; i++) {
+        re += x[i] * cos(w * (i - first));
+        im += x[i] * sin(w * (i - first));
+        s += x[i];
+        s2 += (double)x[i] * x[i];
+    }
+    double a = 2 * sqrt(re * re + im * im) / k, rest = s2 / k - s / k * (s / k) - a * a / 2;     /* the sine's height; the power of the rest */
+    if (rest > REST_MAX * REST_MAX * a * a / 2) { m->unclean = 1; m->v = -1; return; }
+    m->v = 2 * a / CODES_DIV;
 }
 
 static int fits(int sine, double ref, double vdiv)
@@ -231,15 +242,20 @@ static int measure(int c, int sine, double vdiv, double tb, meas1_t *out, char *
             nap_ms(300);
             continue;
         }
-        meas1_t m = { 0, 0, 0 };
+        meas1_t m = { 0, 0, 0, 0 };
         if (sine) sine_pp(r.x[c], r.n, &m); else dc_mean(r.x[c], r.n, r.off[c], &m);
         wave_record_free(&r);
         if (m.clipped) out->clipped = 1;
+        out->unclean += m.unclean;
         out->periods = m.periods;
         if (m.v >= 0 || !sine) v[got++] = m.v * vdiv;
         nap_ms(100 + (long)(14 * tb * 1000));
     }
-    if (got < READS) { snprintf(err, el, sine ? "no steady sine of 3 periods or more" : "no records"); return -1; }
+    if (got < READS) {
+        snprintf(err, el, !sine ? "no records" : out->unclean ? "not a clean sine: something else is on the signal (the other channel's?)" :
+                          "no steady sine of 3 periods or more");
+        return -1;
+    }
     for (int i = 1; i < got; i++)                     /* sort for the median */
         for (int j = i; j > 0 && v[j] < v[j - 1]; j--) { double t = v[j]; v[j] = v[j - 1]; v[j - 1] = t; }
     out->v = (v[got / 2 - 1] + v[got / 2]) / 2;
@@ -315,7 +331,10 @@ int cal_check(int argc, char **argv)
             nap_ms(600 + (long)(3 * 14 * tb * 1000));
             rec_t r;
             if (wave_record(&r, err, sizeof err)) break;
-            if (r.x[c]) f = dsp_est_freq(r.x[c], r.n, r.fs);
+            int mn = 127, mx = -128;
+            for (int i = 0; r.x[c] && i < r.n; i++) { if (r.x[c][i] < mn) mn = r.x[c][i]; if (r.x[c][i] > mx) mx = r.x[c][i]; }
+            /* much smaller than the reference: something else at this time base, such as the other channel's signal */
+            if (r.x[c] && (mx - mn) * vd / CODES_DIV >= ref / 2) f = dsp_est_freq(r.x[c], r.n, r.fs);
             wave_record_free(&r);
             if (f <= 0) setf(":TIMebase:SCALe %g", round ? 1e-2 : 1e-3);   /* try others */
         }
@@ -332,13 +351,14 @@ int cal_check(int argc, char **argv)
         fputs("channel,probe,reference,reference (V),V/div,divisions,measured (V),error (%),offset (div),clipped\r\n", csv);
 
     printf("  %-8s %6s  %-12s %s\n", "V/div", "divs", "measured", ref == 0 ? "offset" : "error");
-    int tried = 0, beyond = 0;
+    int tried = 0, beyond = 0, fitted = 0;
     double worst = 0, worst_vd = 0;
     for (int i = 0; i < NSTEPS && !g_stop; i++) {
         double vd = STEPS[i] * probe;
         char vs[24], ms[24];
         fmt_v(vs, sizeof vs, vd, 0);
         if (!fits(sine, ref, vd)) continue;
+        fitted++;
         setf(":CHANnel%d:SCALe %g", ch, vd);
         meas1_t m;
         if (measure(c, sine, vd, tb, &m, err, sizeof err)) {
@@ -368,7 +388,7 @@ int cal_check(int argc, char **argv)
     if (rc) goto out;
     char wv[24];
     fmt_v(wv, sizeof wv, worst_vd, 0);
-    if (!tried) { printf("the reference fits on no V/div step\n"); rc = 1; }
+    if (!tried) { printf(fitted ? "nothing measured\n" : "the reference fits on no V/div step\n"); rc = 1; }
     else if (ref == 0) printf("largest offset: %+.3f div at %s/div, %d step(s)\n", worst, wv, tried);
     else printf("largest error: %+.2f %% at %s/div; %d of %d step(s) beyond %g %% or clipped\n",
                 worst, wv, beyond, tried, limit);
@@ -498,7 +518,7 @@ static int resp_measure(int c, double vd, double tb, double f, resp_pt_t *p, cha
         if (wave_record(&r, err, el)) return -1;
         if (!r.x[c]) { wave_record_free(&r); snprintf(err, el, "CH%d is off", c + 1); return -1; }
         if (fabs(r.vdiv[c] / vd - 1) > 0.01) { wave_record_free(&r); nap_ms(300); continue; }
-        meas1_t m = { 0, 0, 0 };
+        meas1_t m = { 0, 0, 0, 0 };
         sine_pp(r.x[c], r.n, &m);
         double rf = r.fs > 0 ? dsp_est_freq(r.x[c], r.n, r.fs) : 0;
         wave_record_free(&r);

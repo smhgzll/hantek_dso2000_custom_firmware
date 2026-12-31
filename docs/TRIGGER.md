@@ -583,10 +583,10 @@ band h [above](#the-hysteresis)):
 
 | Choice | Band | For |
 |---|---|---|
-| Normal (the default) | phoenix's: 7 to 25 codes by the V/div; 15 in place of 7 for a signal that is large enough (below) | |
+| Normal (the default up to 0.21.0) | phoenix's: 7 to 25 codes by the V/div; 15 in place of 7 for a signal that is large enough (below) | |
 | High | half of it, rounded up | signals less than about a division high |
 | Noise Rej. | twice it | noisy signals that trigger in the wrong place |
-| Auto (since 0.12.1) | phoenix's, wider when the noise on the edge asks for it ([below](#auto)) | slow signals with noise or another signal on them |
+| Auto (since 0.12.1; the default after 0.21.0) | phoenix's, wider when the noise on the edge asks for it ([below](#auto)) | slow signals with noise or another signal on them |
 
 phoenix's band is 15 codes from 5 to 50 mV/div and at 200 mV/div, but only 7 at 100 mV/div and from 500 mV/div up. On a slow
 edge that is less than the noise now and then: a 1 kHz sine of 200 mV at 100 mV/div was counted as 1013 to 1027 Hz, with 14 codes as
@@ -607,9 +607,29 @@ counters anew, and they say 0 for a second or two. The other channel's counter f
 Normal sweep, and in none with Noise Rej.'s 30 ([TRIGGER_ENGINE.md](TRIGGER_ENGINE.md#jitter-wrong-triggers-and-traces-that-jump-by-half-a-period)).
 When a slow wave jumps by half a period, Noise Rej. or Auto is the setting to try.
 
+**Why Auto is the default after 0.21.0** (real scope, 2026-12-31): the scope's generator with a 1 kHz sine on CH1, and an external generator with
+97.5 MHz on CH2, of which about 40 mV peak-to-peak also reach CH1.
+
+| CH1 | Normal: captures on the falling slope | Auto |
+|---|---|---|
+| 0.2 Vpp at 50 mV/div | 45 of 92, FREQ 0 | none, FREQ 1.009 kHz |
+| 0.5 Vpp at 100 mV/div | 47 of 180 | none of 182 |
+| 1 Vpp, 100 Hz | none | none |
+
+A scope that has a `trigger.conf` with `SENS=normal` keeps Normal: a setting that is stored is not changed by an update. Choose Auto in the
+menu once.
+
 It applies to the Edge type on CH1 and CH2, from any source of a level: the knob, SCPI, 50%,
 Auto Set (once it has finished), a restart. With High or Noise Rej. the band also follows the
 V/div step when On V/div is at Stock.
+
+**A level far outside the screen.** The FPGA's level register has 8 bits: 128 codes, 5.12 divisions, to each side of the middle. phoenix puts
+any value into it, so over SCPI a level further away came round on the other side: with CH2 at 2 V/div and its position at −4 divisions,
+`:TRIGger:EDGE:LEVel 20` landed inside the signal and triggered (real scope). After 0.21.0 it stops at the end of the register and does not trigger,
+as it should; this holds for all trigger types.
+
+**`:TRIGger:STATus?` is a moment.** It answers the FPGA's bit of that instant (code), and between two captures that bit is 0. With a slow signal
+some answers are `NOTRIG` although every capture is triggered. Ask several times.
 
 How: every writer of the edge level in phoenix calls `0xbe6fc`, which dsomod replaces
 ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-edge-level-ptrigc)).

@@ -474,7 +474,7 @@ static const choice_t EDGE[] = {
       { "On V/div: stock, as phoenix does it",
         "On V/div: the band follows the V/div step",
         "On V/div: band fixed, level in volts remembered" } },
-    { "sens", "SENS", "normal", { "normal", "high", "low", "auto" },
+    { "sens", "SENS", "auto", { "normal", "high", "low", "auto" },
       { "Sensitivity: normal, phoenix's band",
         "Sensitivity: high, half the band (small signals)",
         "Sensitivity: noise reject, twice the band",
@@ -541,7 +541,7 @@ int cmd_trig(int argc, char **argv)
         conf_t c = {0};
         conf_load(&c, TRIG_CONF);
         printf("on V/div: %s\nsensitivity: %s\nauto level: %s\nplace: %s\nalign: %s\n", conf_get(&c, "VDIV", "band"),
-               conf_get(&c, "SENS", "normal"), conf_get(&c, "AUTOLEVEL", "off"), conf_get(&c, "PLACE", "fine"),
+               conf_get(&c, "SENS", "auto"), conf_get(&c, "AUTOLEVEL", "off"), conf_get(&c, "PLACE", "fine"),
                conf_get(&c, "ALIGN", "hardware"));
         return 0;
     }

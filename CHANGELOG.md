@@ -37,6 +37,13 @@ Several of these faults of Hantek's software were found by looking for what Davi
   **Auto** key did nothing at all, and with a signal on the other channel it said that there is none. Now Auto looks at the channels that are on first; when they have no
   signal, or none is on, it looks at both. Without a signal there either, the channels are on and off as before. Seen on a real scope with both channels off and
   100 Hz on CH1; the other cases in the emulator.
+* **After Auto each channel with a signal shows its frequency.** Hantek's Auto leaves the measurement boxes alone, so a second channel's frequency was not on the screen. A
+  channel that has no box gets a FREQ box now; the boxes that are there stay. Seen on a real scope with 100 Hz and 97.5 MHz.
+* **Trigger → Sensitivity is Auto by default.** With a small slow signal beside a fast one, Normal began half of the pictures on the wrong slope (real scope: 45 of 92
+  captures, with Auto none). A scope that has the setting stored keeps it: choose Trigger → page 2 → Sensitivity → Auto once.
+* **A trigger level far outside the screen no longer triggers.** Set over SCPI, it came round and landed inside the signal.
+* **`:MEASure:CHANnel1:ITEM?` with an unknown name answers 0.** Hantek's software answered the frequency.
+* **`dsomod cal check` is not misled by the other channel.** It fits a sine instead of taking the RMS, and says so when the signal is not a clean one.
 * **Stop holds the picture in Normal and Single.** When Stop was pressed while the scope waited for a trigger, the next trigger changed the stopped picture
   once more, however long after.
 * **The capture goes on while a position knob turns.** Hantek's software stopped it with the first step, only moved the last record about, and went on 0.2 to 0.4 s after the last

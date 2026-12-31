@@ -49,6 +49,9 @@ The DSO2C10, 2C15, 2D10 and 2D15 run the same software; the D models add the gen
 | Measure | the delays between the channels jump by a period; FRF and FFR of one channel are the other's | yes (code, real scope) | the nearest edge, each channel for itself ([MEASUREMENTS.md](MEASUREMENTS.md#delays-between-the-channels)) |
 | Measure | the DVM's frequency below 2 kHz moves by 1 % | yes (code, real scope): one single period | the mean of two seconds ([MEASUREMENTS.md](MEASUREMENTS.md#the-dvms-frequency)) |
 | Display | values jump sideways when their digits change | yes: zeros at the end are dropped, and zero has another unit (code) | fixed places ([UI_ARCHITECTURE.md](UI_ARCHITECTURE.md#values-that-stay-in-their-place)) |
+| Trigger | a level set over SCPI far outside the screen triggers inside the signal | yes (code, real scope): the register has 8 bits and the value comes round | it stops at the register's end ([TRIGGER.md](TRIGGER.md#sensitivity)) |
+| Measure | after Auto the second channel's frequency is not on the screen | yes (real scope): Auto leaves the boxes alone | a FREQ box for a channel that has none ([MEASUREMENTS.md](MEASUREMENTS.md#auto-and-the-boxes)) |
+| Measure | `ITEM?` with an unknown name answers the frequency | yes (code, real scope) | answers 0 |
 | Generator | the box in the status bar keeps the old frequency and voltage after a change over SCPI | yes (code, real scope): the change asks for a repaint under a wrong number | the box is painted after every change |
 | Trigger | the level in the status bar keeps its old value after a change over SCPI | yes (real scope) | painted after every change; in Hantek's own look only since 0.22.0 |
 | Trigger | false edges on slow signals at 100 mV/div and from 500 mV/div up | yes (real scope, 100 mV/div): the band is half of the other ranges' | the wider band when the signal is large enough ([TRIGGER.md](TRIGGER.md#sensitivity)) |

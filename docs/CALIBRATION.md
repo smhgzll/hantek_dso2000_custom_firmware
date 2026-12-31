@@ -203,11 +203,13 @@ What it does:
   Quick Fetch does (25 codes per division; [QUICK_FETCH.md](QUICK_FETCH.md)) and takes their
   median. DC and 0 V: the mean of all samples, at 10 ms/div, so that a record spans several
   periods of mains hum. A sine: its frequency first, then a time base with about 10 periods,
-  and the RMS over whole periods (first to last rising crossing) times 2√2; a DFT's window
-  would be up to 15 % off between bins for an absolute level. The samples already include
+  and the height of the sine that fits the samples best over whole periods. Up to 0.21.0 it was
+  the RMS times 2√2, which counts noise and the other channel's crosstalk as signal. The samples already include
   phoenix's calibration ([above](#how-the-gains-are-applied)), so the result is what the
   screen and the measurements show.
 * A clipped step is marked, and counts as a failure.
+* When too much of a record is not the sine (the other channel's signal, a square), the step
+  says "not a clean sine" instead of a number.
 
 Output: one line per step (V/div, the reference in divisions, the measured value, the error
 in % or the offset in divisions), then the largest error. With a USB stick in, the rows also
@@ -243,6 +245,21 @@ memory depth and Run/Stop were as before. The emulator has no DC source: the squ
 stood in for one. At 1 kHz it is not a fair one: at 10 ms/div the model samples at 25 kSa/s,
 25 times a period, and the square is high for 13 of them, so its mean is 1.04 V, and the check
 reported +4.00 % at both steps. At 1.013 kHz the samples fall at every phase.
+
+### On a real scope
+
+2026-12-31, one DSO2D15, nothing written. The zero with the input at GND inside the scope: CH1 −0.01, CH2 −0.04 division at every step,
+so it needs no Self Cal. The gain of CH1 with the scope's own generator, 1 kHz, compared from step to step, since that generator is no
+reference:
+
+| V/div | Against 500 mV/div |
+|---|---|
+| 10, 20, 50, 200 mV | about −1 % |
+| 100 mV | the same |
+| 1 V, 2 V | −2.7 % |
+
+2 and 5 mV/div, 5 and 10 V/div and CH2 were not measured. Which step is the right one needs a reference. With 97.5 MHz on CH2 a sine of
+0.1 Vpp on CH1 is refused as not clean: 40 mV of it come from CH2. Take the other channel's signal off for small references.
 
 ## `dsomod cal resp`
 

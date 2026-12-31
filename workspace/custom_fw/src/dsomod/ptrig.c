@@ -60,7 +60,8 @@
  *
  * Sensitivity (SENS= in trigger.conf, docs/TRIGGER.md#sensitivity): every
  * writer of the edge level goes through 0xbe6fc(ch, level, h), three words
- * that only turn the arguments for 0xbdcb8. Its first two become a jump to
+ * that only turn the arguments for 0xbdcb8 (whose own first two go to
+ * band_regs(), which keeps the level within the registers). Its first two become a jump to
  * band_write(), which halves or doubles h for the Edge type, outside Auto
  * Set and the other special tasks. With SENS=normal it passes h on, and so
  * with SENS=auto, where the 200 ms timer then widens the source's band past
@@ -504,6 +505,16 @@ static int band_table(int ch)
     return idx <= 8 ? I32(BAND_TABLE + 4u * idx) : 7;
 }
 
+/* what 0xbdcb8 jumps to. It limits the ends of the band to the registers' 8 bits, but not the level: over
+ * SCPI one far outside the screen (20 V at 2 V/div) wrapped round into the signal and the scope triggered
+ * there. Both levels are limited here, for all trigger types, then on with its two words that were replaced */
+#define F_BANDW2    (F_BANDW + 8)
+void band_regs(void) HIDDEN;
+__asm__(".text\n.arm\n.align 2\n.hidden band_regs\n.global band_regs\n"
+        "band_regs:\n cmp r1, #127\n movgt r1, #127\n cmn r1, #128\n mvnlt r1, #127\n"
+        " cmp r2, #127\n movgt r2, #127\n cmn r2, #128\n mvnlt r2, #127\n"
+        " push {r4, r5, r6, lr}\n add r4, r1, #128\n ldr pc, 1f\n1: .word 0xbdcc0\n");
+
 /* what 0xbe6fc jumps to: any thread of phoenix */
 static int band_write(int ch, int level, int h) __attribute__((used, noinline));
 static int band_write(int ch, int level, int h)
@@ -614,7 +625,7 @@ static void tick(void)
         static const char *const O[] = { "off", "on" };
         static const char *const P[] = { "fine", "stock" };
         static const char *const A[] = { "hardware", "independent" };
-        g_sens = conf_choice("SENS", S, 4, SENS_NORMAL);
+        g_sens = conf_choice("SENS", S, 4, SENS_AUTO);
         g_auto = conf_choice("AUTOLEVEL", O, 2, 0);
         palign_set(conf_choice("PLACE", P, 2, 0), conf_choice("ALIGN", A, 2, 0));
     }
@@ -666,18 +677,22 @@ static void level_start(void)
             phook_report_at("trig_level", "stock", "code word at ", LCHECK[i].at, " differs: phoenix's own bands");
             return;
         }
-    uintptr_t pg = F_BAND & ~0xfffu;
-    if (syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC)) {
+    uintptr_t pg = F_BANDW & ~0xfffu;                /* two pages, one after the other */
+    if (syscall(SYS_mprotect, pg, 0x2000, PROT_READ | PROT_WRITE | PROT_EXEC)) {
         phook_report("trig_level", "stock", "no write access to the code page");
         return;
     }
     volatile uint32_t *f = (volatile uint32_t *)F_BAND;
     f[1] = (uint32_t)(uintptr_t)band_write;
     f[0] = 0xe51ff004;                              /* ldr pc, [pc, #-4] */
-    syscall(SYS_mprotect, pg, 0x1000, PROT_READ | PROT_EXEC);
+    f = (volatile uint32_t *)F_BANDW;
+    f[1] = (uint32_t)(uintptr_t)band_regs;
+    f[0] = 0xe51ff004;
+    syscall(SYS_mprotect, pg, 0x2000, PROT_READ | PROT_EXEC);
     syscall(0x0f0002, F_BAND, F_BAND + 8, 0);       /* __ARM_NR_cacheflush */
+    syscall(0x0f0002, F_BANDW, F_BANDW2, 0);
     g_on = 1;
-    phook_report("trig_level", "on", "0xbe6fc jumps to dsomod's band; Auto Level in the 200 ms timer");
+    phook_report("trig_level", "on", "0xbe6fc jumps to dsomod's band, 0xbdcb8 limits the level; Auto Level in the 200 ms timer");
 }
 
 /* ---- the holdoff. phoenix writes its count to the FPGA (W 0x0a: 125 MHz counts, less one)

@@ -214,6 +214,19 @@ static const struct { uint32_t at, word; } MCHECK[] = {
     { 0x9338c, 0xe5983204 }, { 0x93390, 0xe1c380d0 },
 };
 
+/* ITEM? with a name that phoenix does not know (RISE for RTIMe) answered with the frequency: its search ends
+ * with item 0, as if FREQuency had been asked for. The branch at the end of the names goes to the answer for
+ * "measurements off" now, which is 0 */
+#define I_END   0x932c0u               /* beq 0x931b4: no name fits */
+#define I_WAS   0x0affffbbu
+#define I_NOW   0x0a000007u            /* beq 0x932e4: answer 0 */
+static const struct { uint32_t at, word; } ICHECK[] = {
+    { 0x932b4, 0xe5b40004 }, { 0x932bc, 0xe3500000 }, { I_END, I_WAS }, { 0x932e0, 0xeaffffb4 },
+    { 0x932e4, 0xe1a00007 }, { 0x932e8, 0xe3a02000 }, { 0x932ec, 0xe3a03000 }, { 0x932f0, 0xeb00618b },
+    { 0x932f4, 0xe3a00001 }, { 0x932f8, 0xe28dd0d4 },
+};
+int pla_patch(uint32_t at, uint32_t word) HIDDEN;                      /* pla.c */
+
 /* ---- phoenix 20250418: DDS:ARB:DAC16:BIN (see above) */
 #define A_OFFSET  (0x9aa440u + 0x920)  /* int: bytes received so far */
 #define A_BUF     8192
@@ -856,6 +869,10 @@ __attribute__((visibility("hidden"))) void pscpi_start(void)
             g_meas_ok = 0;
         }
     if (g_meas_ok) phook_report("meas", "on", "#MEAS: all measurements at once");
+    int names = 1;
+    for (size_t i = 0; i < sizeof ICHECK / sizeof ICHECK[0]; i++) names &= *(const volatile uint32_t *)ICHECK[i].at == ICHECK[i].word;
+    if (names && !pla_patch(I_END, I_NOW)) phook_report("scpi_items", "on", "ITEM? with an unknown name answers 0, not the frequency");
+    else phook_report("scpi_items", "stock", "ITEM? with an unknown name answers the frequency");
     g_arb_ok = 1;
     for (size_t i = 0; i < sizeof ACHECK / sizeof ACHECK[0]; i++)
         if (*(const volatile uint32_t *)ACHECK[i].at != ACHECK[i].word) {
