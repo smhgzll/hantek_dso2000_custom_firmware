@@ -1,6 +1,6 @@
 # Changelog
 
-## After 0.21.0 (not released yet)
+## 0.22.0 (2026-12-31, pre-release): more pictures a second, and an Auto that finds the signal
 
 Several of these faults of Hantek's software were found by looking for what DavidAlfa's published change lists for this scope describe. The code is dsomod's own.
 
@@ -10,7 +10,7 @@ Several of these faults of Hantek's software were found by looking for what Davi
   Stopped, it is now read out of the FPGA's memory: at 8M points a zoom of 1000 has thousands of points in the window instead of 4.
 * **The traces have a picture of their own in the display engine.** The grid, the texts and the traces are mixed by the hardware while the LCD is refreshed, instead of by the
   processor for every picture ([how](docs/DISPLAY_LAYERS.md)). Not with Zoom, XY, the rainbow afterglow (Spectrum HD) or Hantek's own look: there it is as before. While the scope runs in Auto, the grid and the texts are drawn 10 times a second and only the
-  traces with every capture, also with the FFT on. On a real scope with `Refresh` = `Fast` and one channel: 56 to 58 pictures a second instead of 33, with the FFT 40 to 42 instead of 17; the LCD itself shows 60 ([numbers](docs/BENCHMARKS.md#pictures-a-second-final-state-after-0210-a-real-scope-2026-12-31)).
+  traces with every capture, also with the FFT on. On a real scope with `Refresh` = `Fast` and one channel: 56 to 58 pictures a second instead of 33, with the FFT 40 to 42 instead of 17; the LCD itself shows 60 ([numbers](docs/BENCHMARKS.md#pictures-a-second-final-state-of-0220-a-real-scope-2026-12-31)).
 * **Display → page 3 → Refresh → Fast:** nearly all of the processor for pictures. The web page and the network are slower meanwhile.
 * **Average of the FFT:** Math → Operator FFT → **Average**, 2 to 128 frames (`dsomod fft average 16`). The noise becomes a smooth floor and weak lines stand out of it.
   Stop keeps the average; Run, another source, window, V/div or sample rate starts it again.
@@ -81,7 +81,21 @@ Several of these faults of Hantek's software were found by looking for what Davi
   silences this beep alone and leaves the keys theirs.
 * **Reset dsomod settings** (boot menu) left the settings of the newer screens as they were: radio, screen saver, smoothing, saving, meters.
 
-Tested in the emulator, and on two days on a real scope (DSO2D15): pictures a second, the colours on the LCD, the FFT, a knob that turns, the values in Normal at slow time bases ([the numbers](docs/BENCHMARKS.md#after-0210-against-0180-a-real-scope-2026-12-30)). Everything else ran in the emulator only.
+Tested in the emulator, and on two days on a real scope (DSO2D15): pictures a second, the colours on the LCD, the FFT, a knob that turns, the values in Normal at slow time bases ([the numbers](docs/BENCHMARKS.md#0220-against-0180-a-real-scope-2026-12-30)). Everything else ran in the emulator only.
+
+### Tested
+
+* The packages in the emulator, through the scope's own Update menu: 0.22.0 over 0.21.0, all 17 settings files stayed; a damaged package and too little room changed nothing; with 17.8 MB
+  free it just went in; the uninstall package, and installed anew, all 118 files right. The driver package, the same file as since 0.19.0, over 0.22.0 with 10 MB free: it stayed when the main
+  package was installed once more, and 45 drivers loaded one after the other, none failed. The computer was busy with other work, so an installation took up to 13 minutes there.
+* The four menu tests, two of them once more with a USB stick in, the savers', Auto's (14 checks), the gain check's (15), the logger's, a slow USB stick, NTSC and SECAM recordings on the composite
+  video screen, and the SDR, DAB, TV and RTL-SDR screens behind a USB hub. No crash, and every change in Hantek's program was in place.
+* All 35 test groups on a PC.
+* **On a real scope (DSO2D15):** installed for good on 2026-12-31, its settings stayed. Seen there: two channels at 100 Hz and 97.5 MHz, each with its frequency after **Auto**; a small slow signal
+  beside a fast one, 45 of 92 pictures on the wrong edge with **Sensitivity: Normal** and none with **Auto**; pictures a second as in [the table](docs/BENCHMARKS.md#0220-against-0180-a-real-scope-2026-12-30).
+* The logic analyzer's code is the one of 0.21.0. Three captures with a virtual FX2 board were right to the last sample. **A weakness of both versions:** with the virtual SLogic8 U2 on a very busy computer, 5 of 10 captures were told as incomplete, and of the 5 called whole
+  2 were not. In both the reserve had been used up. When the console says `at most 983 ms used` of a reserve of 983 ms, take that capture again.
+
 
 ## 0.21.0 (2026-12-29, pre-release): longer captures on the logic analyzer
 

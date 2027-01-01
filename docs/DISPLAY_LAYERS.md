@@ -1,7 +1,7 @@
 # The traces in a layer of the display engine
 
-State: 2026-12-31, after 0.21.0. Tried on a real scope (DSO2D15): 56 to 58 pictures a second instead of 33, 40 to 42 instead of 17 with the FFT
-([numbers](BENCHMARKS.md#pictures-a-second-final-state-after-0210-a-real-scope-2026-12-31)), no crash, and the right colours on the LCD.
+State: 2026-12-31, 0.22.0. Tried on a real scope (DSO2D15): 56 to 58 pictures a second instead of 33, 40 to 42 instead of 17 with the FFT
+([numbers](BENCHMARKS.md#pictures-a-second-final-state-of-0220-a-real-scope-2026-12-31)), no crash, and the right colours on the LCD.
 Code: `src/dsomod/phwl.c` (the layers), `src/dsomod/pwave.c` (the traces as bytes of a palette).
 
 That the F1C200s can do this for phoenix's traces was shown first by DavidAlfa's published change lists for this scope. The code here is dsomod's own.

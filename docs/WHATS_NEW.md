@@ -2,6 +2,35 @@
 
 [← Back to the README](../README.md) · [Warnings](../README.md#-warnings-and-risks-read-this-first) · unofficial, AI-generated firmware
 
+## What is new in 0.22.0: more pictures a second, and an Auto that finds the signal
+
+**The screen.** The traces have a [layer of the display hardware](DISPLAY_LAYERS.md) of their own, Math and the FFT are worked out in integers, and the grid and the texts are only drawn when they change. On a real DSO2D15:
+
+| Pictures a second | Before | Smooth (the default) | Fast |
+|---|---|---|---|
+| One channel, 1 kHz | 33 | 53 | 56 to 58 |
+| One channel, 10 MHz | 33 | 57 | 58 |
+| One channel with its FFT | 17 | 34 | 40 to 42 |
+| Two channels | not measured | not measured | 45 |
+
+"Before" is a build between 0.21.0 and 0.22.0, with **Refresh** at **Stock**. With the FFT, 0.18.0 made 6. **Display → page 3 → Refresh** chooses; with **Fast** the web page and the network are slower.
+
+**Auto and the trigger.**
+
+* **Auto looks at both channels** when none is on, or when those that are on have no signal. Each channel with a signal gets a **FREQ** box, when it has no box yet.
+* **Trigger → page 2 → Sensitivity** is **Auto** on a new installation. After an update the stored setting stays: choose **Auto** once.
+* **A level far outside the screen** (over SCPI) no longer triggers inside the signal.
+
+**From [DavidAlfa's findings](../README.md#from-davidalfas-findings)**, with dsomod's own code: zoom out of the deep memory, the FFT's average and position, pictures as PNG in the background, readouts that can be read, factory defaults at the start,
+the capture going on while a knob turns, and repairs of Stop, Normal, Scan, Roll, persistence and Self Cal. The README has the whole table, with what was tried on a real scope.
+
+**Also new:** a crash of Hantek's program is written down (`dsomod crash`), and `dsomod cal check` refuses a signal that is not a clean sine.
+
+**What ran where.** On a real DSO2D15, over the network: the pictures a second, the colours on the screen, the FFT, Auto, the trigger with 1 kHz beside 97.5 MHz, the values in Normal at slow time bases, a turning position knob. The rest has run in the emulator only.
+**A step of the time base is not quicker on a real scope,** although it is in the emulator.
+
+Every change: [CHANGELOG.md](../CHANGELOG.md). The driver package and the kernel packages are the same files as in 0.19.0 to 0.21.0.
+
 ## What is new in 0.21.0: longer captures on the logic analyzer
 
 One user has an FX2 analyzer and an SLogic8 U2 running on a real DSO2D15 with 0.20.0: up to 2 MHz, but with the largest buffer only 250 kHz (FX2) and 1 MHz (SLogic8 U2) are reliable. This version is about that.

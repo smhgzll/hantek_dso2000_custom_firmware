@@ -134,7 +134,7 @@ most. All of them are in Hantek's software, with or without dsomod.
 | **A trace's pixels are worked out in floating point, one by one.** Where there are more samples than pixels, libanolis draws a vertical line for each column (`0x5bb70`), and for a dot trace a dot for each sample (`0x5b3a0`): the height times the scale in double precision, then two counters compared as doubles for a block that is one pixel big. The processor has no floating point unit | about ten calls of the soft float library for each pixel; a band of 760 × 300 pixels takes 125 ms | since 0.15.0: 1.3 ms for the same band, the same pixels, in integers with a table of heights (`pcol.c`; both times with qemu-arm on a PC). Only without dsomod's own renderer, which never used these |
 | **Every register of the FPGA takes the long way.** Two dozen transfers of 4 bytes for a capture, each through the kernel: three system calls, a second thread that does the transfer, an interrupt | 3.7 ms of a capture on a real scope | since 0.15.0: the bytes are moved by hand, the chip select is one write to its port (`pbulk_short()`, `pbulk_pin()` in `pbulk.c`) |
 | **The wave area is copied twice for every frame**: the whole background picture into the frame, then the whole frame to the screen, 616 KB each | 12 ms of a capture on a real scope; most of it is the same picture as before | since 0.15.0: only the tiles of 16 × 8 pixels that changed ([below](#only-what-changed-is-copied-pcopyc)) |
-| **A step of the time base waits for inputs that do not change**: 5 ms after the gain and 5 ms after the offset DAC, for both channels | 20 ms in every step (code) | after 0.21.0: it waits only after a real change (`pinput.c`, [PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-inputs-waits-pinputc)) |
+| **A step of the time base waits for inputs that do not change**: 5 ms after the gain and 5 ms after the offset DAC, for both channels | 20 ms in every step (code) | since 0.22.0: it waits only after a real change (`pinput.c`, [PHOENIX_HOOKS.md](PHOENIX_HOOKS.md#the-inputs-waits-pinputc)) |
 
 The functions replaced are compared whole before, and with any other phoenix or libanolis
 they stay as they are. Two checks are built in:
@@ -168,7 +168,7 @@ what lies around the rectangle is put back (`pdirt_text()`), and each rectangle 
 
 ### The traces in the display engine's layer (`phwl.c`)
 
-The hardware mixes the traces over the grid; nothing is read back or copied for them. How, when not, and what is checked: [DISPLAY_LAYERS.md](DISPLAY_LAYERS.md). On a real scope: 56 to 58 pictures a second instead of 33 ([numbers](BENCHMARKS.md#pictures-a-second-final-state-after-0210-a-real-scope-2026-12-31)).
+The hardware mixes the traces over the grid; nothing is read back or copied for them. How, when not, and what is checked: [DISPLAY_LAYERS.md](DISPLAY_LAYERS.md). On a real scope: 56 to 58 pictures a second instead of 33 ([numbers](BENCHMARKS.md#pictures-a-second-final-state-of-0220-a-real-scope-2026-12-31)).
 
 ### Only what changed is copied (`pcopy.c`)
 

@@ -37,12 +37,12 @@ Planned:
 * SCPI queries per second, network vs. USB;
 * the time each native menu command takes.
 
-### After 0.21.0 against 0.18.0 (a real scope, 2026-12-30)
+### 0.22.0 against 0.18.0 (a real scope, 2026-12-30)
 
 DSO2D15, 408 MHz, over WiFi, CH1 on at 0.5 V/div with the scope's own generator (sine, 2 Vpp, probe 10X), 4K, two measurements, the theme Amber Phosphor. "Before" is 0.18.0 with the quicker
 composite video of 0.19.0. `/tmp/dsomod-pace.stats`, the two versions one after the other:
 
-| Scene | Refresh | Before: captures/s | After 0.21.0 |
+| Scene | Refresh | Before: captures/s | 0.22.0 |
 |---|---|---|---|
 | 1 kHz, 200 µs/div | Stock | 30.0 | 33.1 |
 | 10 MHz, 50 ns/div | Stock | 30.8 | 34.2 |
@@ -51,7 +51,7 @@ composite video of 0.19.0. `/tmp/dsomod-pace.stats`, the two versions one after 
 | 10 MHz, 50 ns/div | Smooth | 24.1 | 27.3 |
 | 1 kHz with the FFT | Smooth | 6.4 | 14.2 |
 
-| | Before | After 0.21.0 |
+| | Before | 0.22.0 |
 |---|---|---|
 | stopped, phoenix's share of the processor, Stock | 95 % | 94 % (the rest is for Smooth and Economy) |
 | the same, Smooth | 81 % | 27 % |
@@ -60,7 +60,7 @@ composite video of 0.19.0. `/tmp/dsomod-pace.stats`, the two versions one after 
 
 The shorter wait in a step of the time base ([PHOENIX_HOOKS.md](PHOENIX_HOOKS.md)), 20 ms in the emulator, does not show in this number.
 
-### Pictures a second, final state after 0.21.0 (a real scope, 2026-12-31)
+### Pictures a second, final state of 0.22.0 (a real scope, 2026-12-31)
 
 The same scope (DSO2D15, 408 MHz, Amber Phosphor, a sine of 2 Vpp from its own generator, WiFi on). With the quicker drawing of the traces, measurements worked out 10 times a second,
 and the FFT's graticule kept instead of drawn for every whole picture. "Before" is the state without the layer, one day older:

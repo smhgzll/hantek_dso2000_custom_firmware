@@ -384,7 +384,7 @@ the spectrum of the record has its line at 300.00 MHz; with two on it is folded 
 ## Auto and the boxes
 
 Hantek's Auto never touches the measurement boxes. With one box, FREQ of CH1, and a signal on CH2 as well, Auto showed both waves and still
-only CH1's frequency. After 0.21.0 a channel on which Auto has found a wave, and that has no box at all, gets a **FREQ** box
+only CH1's frequency. Since 0.22.0 a channel on which Auto has found a wave, and that has no box at all, gets a **FREQ** box
 (`nograb.so` `pmeas.c`).
 
 * The boxes that are there stay, in their order. With four of them nothing is added: there is no room for a fifth.
@@ -395,7 +395,7 @@ Seen on a real scope with 100 Hz on CH1 and 97.5 MHz on CH2: `100.00 Hz` and `97
 `emu/suniv/tests/auto_channels.py`.
 
 **Over SCPI** every `:MEASure:CHANnel<n>:ITEM? NAME` also puts a box for that item on the screen, and with four of them the oldest goes (phoenix's
-design). A name that phoenix does not know (`RISE` for `RTIMe`) was answered with the frequency; after 0.21.0 the answer is 0.
+design). A name that phoenix does not know (`RISE` for `RTIMe`) was answered with the frequency; since 0.22.0 the answer is 0.
 
 ## When nothing is measured
 

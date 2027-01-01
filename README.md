@@ -20,7 +20,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 *A real DSO2D15 with dsomod: the spectrum of a 20 MHz signal. The scope finds the harmonics and numbers them.*
 
 **On this page:** [What you get](#what-you-get) · [What has been tried](#what-has-been-tried) · [Warnings](#-warnings-and-risks-read-this-first) ·
-[New in 0.21.0](#what-is-new-in-0210) · [Installation](#installation) · [Driver package](#the-driver-package-more-adapters-and-iphones) · [First steps](#first-steps) ·
+[New in 0.22.0](#what-is-new-in-0220) · [From DavidAlfa's findings](#from-davidalfas-findings) · [Installation](#installation) · [Driver package](#the-driver-package-more-adapters-and-iphones) · [First steps](#first-steps) ·
 [The instruments, one by one](#the-instruments-one-by-one) · [Network and web page](#network-and-web-page) · [Gallery](#gallery) ·
 [Backups](#backups) · [Problems, uninstall](#uninstall-and-recovery) · [Building](#building-from-source) · [All documents](#documentation)
 
@@ -50,13 +50,14 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 ## What has been tried
 
 > [!IMPORTANT]
-> **Early stage.** [Version 0.21.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.21.0) is a pre-release. One person's scope, a DSO2D15 made in 2024, is the only real one it was developed on.
+> **Early stage.** [Version 0.22.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.22.0) is a pre-release. One person's scope, a DSO2D15 made in 2024, is the only real one it was developed on.
 > Everything runs in an emulator of the scope first, and much of it has run only there. Expect bugs, and use it only if you are ready to recover your scope yourself.
 
 | Part | On a real scope (DSO2D15) | In the emulator |
 |---|---|---|
 | Installing, WiFi (TP-Link TL-WN722N v1), web page, themes, terminal | yes | yes |
 | Trigger and measurements | yes, measured with signals from 10 to 300 MHz | yes |
+| More pictures a second, FFT, Auto (0.22.0) | yes | yes; how fast they are only a real scope shows |
 | Radio receiver | FM radio: names, sound, without gaps. Not the other modes | all modes, with made-up stations |
 | RTL-SDR stick | FM radio, with one stick. Not the other bands | all bands and modes, with that stick |
 | USB hub with its own power supply | one 7-port hub: WiFi (AR9271) and the RTL-SDR stick together, with 0.16.0 | yes |
@@ -79,7 +80,7 @@ dsomod adds instruments, a web page and many fixes. You can remove it again with
 | Restore, generator calibration, USB fix, firewall kernel | no | yes |
 | Overclocking | no | the menu and its safety net |
 
-The parts of 0.18.0 run on the real scope; they were put there over the network, file by file, and so was the faster composite video of 0.19.0. **The other new things of 0.19.0, the drivers, the phones and the correction of the menus, have run in the emulator only.** The SLogic8 U2 of 0.20.0 works on one user's DSO2D15. **What is new in 0.21.0 has run in the emulator only.** **Other models** use the same firmware and should work, but nobody has confirmed them.
+The parts of 0.18.0 run on the real scope; they were put there over the network, file by file, and so was the faster composite video of 0.19.0. **The other new things of 0.19.0, the drivers, the phones and the correction of the menus, have run in the emulator only.** The SLogic8 U2 of 0.20.0 works on one user's DSO2D15. **What is new in 0.21.0 has run in the emulator only; of 0.22.0 the parts [marked "yes" here](#from-davidalfas-findings), Auto and the trigger ran on the real scope.** **Other models** use the same firmware and should work, but nobody has confirmed them.
 Did you try something that is marked "no"? Please [tell how it went](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues), also when it works. More about it: [which version ran where](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where).
 
 **Unofficial project.** It is not made, endorsed or supported by Hantek. Hantek and the model names are trademarks of their owners.
@@ -101,22 +102,56 @@ Did you try something that is marked "no"? Please [tell how it went](https://git
   - SCPI on TCP port 5025 has no password, like most LAN instruments, until you set one (**Utility → System → SCPI Lock**).
 - **USB power:** nobody knows how much current the front USB port can give. A WiFi adapter takes 250 to 300 mA while it sends, and an RTL-SDR stick is said to take about as much all the time. If the scope restarts or a device drops out, use a hub with its own power supply.
 
-## What is new in 0.21.0
+## What is new in 0.22.0
 
-For USB logic analyzers, all of it from what one user measured on a real DSO2D15:
+Most of it is about the oscilloscope itself. Much of it began with [what DavidAlfa found out about this scope](#from-davidalfas-findings).
 
-- **Longer captures.** The scope may now be busy for up to a second (0.8 seconds at 2 MHz) before samples are lost; before, it was 0.13 to 0.16 seconds.
-- **[Speed Test](#logic-analyzer)** on the Logic Analyzer screen finds the highest rate that works with your analyzer and your buffer, and sets it.
-- **If too slow** lets the scope capture again by itself when samples were lost.
-- **SLogic8 U2: the scope now sees holes in long captures** that 0.20.0 could miss, up to 0.2 seconds in 16, and a new capture no longer begins with samples of the one before.
-- **Clearer messages and settings to try:** the scope says whether it was busy or USB was too slow, and [what helps](docs/LOGIC_ANALYZER.md#when-samples-go-missing).
+- **More pictures a second.** On a real DSO2D15 with one channel: 53 to 58 instead of 33, with the FFT 34 to 42 instead of 17. The screen itself can show 60. **Display → page 3 → Refresh**: **Smooth** is the default,
+  **Fast** gives the most, **Stock** is Hantek's own way and the slowest. [The numbers](docs/BENCHMARKS.md#pictures-a-second-final-state-of-0220-a-real-scope-2026-12-31)
+- **Auto finds the signal on a channel that is off,** and each channel with a signal shows its frequency afterwards. Before, the **Auto** key did nothing at all when both channels were off.
+- **A trigger that holds beside a second signal.** With a small slow signal next to a fast one, half of the pictures began on the wrong slope; now none did. **If you update, do this once:**
+  press **Trigger**, go to page 2, and set **Sensitivity** to **Auto**. An update does not change a setting that your scope has stored.
+- **Zoom of a stopped record shows what the memory holds,** not a stretched picture.
+- **FFT:** an average of up to 128 frames, a vertical position of its own, and a centre frequency that is not lost.
+- **Pictures go to the USB stick as PNG in the background;** the capture goes on. CSV files are written faster, with a time column that counts.
+- **Factory defaults:** when the scope's screen appears after switching on, hold **Default Setup** for 3 seconds, then press **F6**. WiFi, passwords and every calibration stay. ([The boot menu](docs/RECOVERY.md#the-boot-menu))
+- **Many repairs**, among them: Stop holds the picture, right values in Normal at slow time bases, steady values in Scan, the capture goes on while a position knob turns.
 
-And one repair on the [composite video](docs/VIDEO_IN.md) screen: a colour picture could stay too bright after **Contrast** had been at −50, until the screen was opened again.
+**What ran where.** On the real scope: the pictures a second, the FFT, Auto, the trigger, the values in Normal at slow time bases, and the position knobs. Everything else has run in the emulator only.
+All the details: [What is new in 0.22.0](docs/WHATS_NEW.md#what-is-new-in-0220-more-pictures-a-second-and-an-auto-that-finds-the-signal).
 
-**It has run in the emulator only.** How much it helps on a real scope is not known; with an FX2 analyzer expect little, because its own memory is very small. If you have an analyzer, please [tell how it went](https://github.com/smhgzll/hantek_dso2000_custom_firmware/issues), best with what `dsomod la speed` prints in the [Terminal](docs/TERMINAL.md). **You use no logic analyzer and have 0.19.0 or 0.20.0?** Then you need not update.
+### From DavidAlfa's findings
+
+**DavidAlfa** publishes mods and packages for this scope in the EEVblog community. In 2026 they wrote down what is slow or wrong in Hantek's program, and what they repaired in a firmware of
+their own. For 0.22.0 each point of these lists was looked at in Hantek's program, and dsomod got its own answer to it. **The ideas and findings are DavidAlfa's; the code is dsomod's own, none of theirs is in it.** Thank you!
+
+| What DavidAlfa found or showed | What dsomod does now | Where | Tried on a real scope |
+|---|---|---|---|
+| The display hardware can mix the traces with the grid by itself | the traces have a layer of their own ([how](docs/DISPLAY_LAYERS.md)) | **Display → page 3 → Refresh** | yes: up to 58 pictures a second instead of 33 |
+| Hantek calculates in floating point, which this processor is slow at | Math and the FFT are worked out in integers, with the same results | **Math** | yes: with the FFT 40 to 42 pictures a second instead of 17 |
+| A stopped scope works as hard as a running one | it draws only when something changes, else four times a second | **Refresh** = **Smooth** or **Fast** | yes: 27 % of the processor instead of 81 % (Smooth) |
+| The wave stops while a position knob turns | the capture goes on | the position knobs; not with **Stock** | yes |
+| In Normal at 100 ms/div and slower the trace is wrong until the trigger is touched | the settings in use count. The flat line they describe was not seen here, wrong values were | **Trigger → Mode → Normal** | yes |
+| Stop in Normal: the next trigger changes the picture once more | the picture stays | **Run/Stop** | no |
+| Zoom stretches the picture instead of reading the memory | it reads the record's own points | **Horizontal → Zoom**, stopped | no |
+| The FFT has no average and no position of its own, and loses its centre | all three | **Math → Operator → FFT** | no |
+| Moving a channel throws a Roll or Scan picture away; a black gap runs before the trace | the picture moves along; the gap is a thin mark | from 100 ms/div on | no |
+| Persistence is gone at Stop | it stays until Run or **Clear Persist** | **Display → Persistence** | no |
+| Saving a picture stops the scope | PNG, in the background | **Save → Type Picture → Format** | no |
+| Readouts change too fast to be read | 0.15 to 1 s, and a counter for the pictures a second | **Display → page 3 → Readouts**, **FPS** | no |
+| Colours to take along | to and from the USB stick | **Display → page 3 → Save Colors**, **Load Colors** | no |
+| A beep for each USB stick | it follows the sound setting, or is off alone | **Utility → System → USB Beep** | no |
+| A calibration that is given up counts as good; damaged setup files are loaded | the old calibration stays; such a file is refused | **Utility → Calibrate**, **Save/Recall** | no |
+| Factory defaults and Hantek's own program at hand | both | hold **Default Setup** at the start, or **Utility → System → Boot Menu** | no |
+
+From DavidAlfa's earlier work dsomod already had the USB console, the date and PNG mods, the overclocking procedure and the way to calibrate the generator ([Credits](#credits)).
+
+**Not taken over:** a faster or reversed knob, an FFT graticule with 12 divisions, and a menu to switch single patches on and off. **DavidAlfa's own firmware is another project:** it replaces Hantek's program, and dsomod's
+changes only work with Hantek's 20250418. Install one of the two, not both.
 
 | Older version | What it brought |
 |---|---|
+| [0.21.0](docs/WHATS_NEW.md#what-is-new-in-0210-longer-captures-on-the-logic-analyzer) | USB logic analyzers: longer captures, a [Speed Test](#logic-analyzer), missing samples noticed |
 | [0.20.0](docs/WHATS_NEW.md#what-is-new-in-0200-sipeed-slogic8-u2) | a [driver for the Sipeed SLogic8 U2](docs/guides/slogic8-u2.md) logic analyzer |
 | [0.19.0](docs/WHATS_NEW.md#what-is-new-in-0190-many-more-adapters-phones-faster-video) | the [driver package](#the-driver-package-more-adapters-and-iphones) for many more WiFi and Ethernet adapters and iPhones, the [internet of an Android phone](#use-an-android-phone), composite video three times as fast, and two faults of 0.18.0 repaired: **if you use 0.18.0, please update** |
 | [0.18.0](docs/WHATS_NEW.md#what-is-new-in-0180-composite-video-on-the-scopes-screen) | [composite video on the scope's screen](docs/VIDEO_IN.md): PAL, NTSC, SECAM |
@@ -138,13 +173,13 @@ Every single change: [CHANGELOG.md](CHANGELOG.md).
 
 ### Packages
 
-Download them from [release 0.21.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.21.0), or [build them yourself](#building-from-source).
+Download them from [release 0.22.0](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.22.0), or [build them yourself](#building-from-source).
 (0.1.0 on the same page is the small network firmware of the `main` branch.)
 
 | File | What it does |
 |---|---|
 | `dso3kb_dsomod_backup.upk` | Changes nothing. Writes a full backup to `USB:/dsomod_backup/<serial>_<date>_full/`: flash, files, EEPROM and check sums. Needs 256 MB free and takes a few minutes. |
-| `dso3kb_dsomod_0.21.0.upk` | **The main package**, for the first installation and for updates. Installs the official firmware 20250418 and dsomod, then reboots. Files that are already the same are not written; a power cut leaves the old or the new version, never a mix. The log goes to `USB:/dsomod_install.log`. |
+| `dso3kb_dsomod_0.22.0.upk` | **The main package**, for the first installation and for updates. Installs the official firmware 20250418 and dsomod, then reboots. Files that are already the same are not written; a power cut leaves the old or the new version, never a mix. The log goes to `USB:/dsomod_install.log`. |
 | `dso3kb_dsomod_kernel_net.upk` | Optional. The network kernel: WiFi, Ethernet, the web page and the USB camera need it. Read the [warnings](#-warnings-and-risks-read-this-first) first. |
 | `dso3kb_dsomod_adapters.upk` | **The driver package**, optional, since 0.19.0 and unchanged since: drivers for many more WiFi and Ethernet adapters, and what an iPhone needs. Install it after the main package; it stays when you update. [Do you need it, how to install and use it](#the-driver-package-more-adapters-and-iphones). |
 | `dso3kb_dsomod_kernel_stock.upk` | Writes the original kernel back. |
@@ -192,7 +227,7 @@ A package checks the scope's model and the free space first. When something is w
 ### First installation
 
 1. **Backup.** Install `dso3kb_dsomod_backup.upk`. The scope shows the progress and reboots when it is done. Copy the folder `dsomod_backup` to your PC and [check the copy](docs/guides/backup-and-recovery.md#check-the-copy). Do not go on until you have a good copy.
-2. **Main package.** Install `dso3kb_dsomod_0.21.0.upk`. It takes a few minutes. The log is on the stick afterwards, as `dsomod_install.log`.
+2. **Main package.** Install `dso3kb_dsomod_0.22.0.upk`. It takes a few minutes. The log is on the stick afterwards, as `dsomod_install.log`.
 3. **Try it.** Do the [short first run](docs/HARDWARE_TEST_PLAN.md#the-short-first-run): nine steps, about half an hour. It also shows you the way back before you need it. Turn V/div through all its steps as well: since 0.12.0 dsomod talks to the front end with shorter pauses ([what to look at](docs/HARDWARE_TEST_PLAN.md#113-the-quicker-drawing-smoothing-and-the-500-mhz-range-from-0120)).
 4. **Network kernel** (optional). Read the [warnings](#-warnings-and-risks-read-this-first) again, then install `dso3kb_dsomod_kernel_net.upk` with the stick left in. This package:
    - refuses to run without a USB stick;
@@ -227,17 +262,17 @@ Install the new main package over the old one. You do not need to uninstall anyt
 
 1. **Overclocking back to stock**, if you use it: dsomod menu → Overclock → Restore stock clocks.
 2. **Make a new backup** with the new `dso3kb_dsomod_backup.upk`. Keep the old one too: it holds the state before dsomod.
-3. **Install `dso3kb_dsomod_0.21.0.upk`.** Your settings stay: WiFi, passwords, colours, the calibration of the LCR meter, the features you turned on.
+3. **Install `dso3kb_dsomod_0.22.0.upk`.** Your settings stay: WiFi, passwords, colours, the calibration of the LCR meter, the features you turned on.
 4. **Check it.** The [dsomod menu](docs/FEATURES.md#dsomod-menu-on-the-scope) shows the new version at the top right. **Utility → System → Hook Report** should say that none is stock.
 5. **Load the web page again** with **F5**, so that your browser takes the new one.
 
 - **The network kernel needs no update.** One exception: if the picture while the scope starts is full of noise, it has the very first network kernel (`uname -v` shows `#6`); the kernel package of this release (`#7`) draws a clean one.
 - **From 0.1.0 or 0.2.0:** if you still use `admin`/`admin`, the web page asks for a new password on the next visit, and SSH takes no password until you have set it.
-- **From 0.19.0 or 0.20.0:** only worth it for a USB logic analyzer. The driver package stays as it is; you need not install it again.
+- **From 0.19.0 to 0.21.0:** worth it for everybody who uses the oscilloscope: more pictures a second and many repairs. Set **Trigger → page 2 → Sensitivity** to **Auto** once afterwards. The driver package stays as it is; you need not install it again.
 - **From 0.18.0:** please update. Its menus can stop Hantek's program for 10 to 15 seconds, and its composite video is slow.
 - **From 0.16.0 with a WiFi adapter:** please update. That version can lose the network when much is sent ([the reason](docs/KNOWN_ISSUES.md)).
 - **From 0.10.0, 0.12.2 or 0.12.3:** please update. In 0.10.0 USB keyboards and mice do nothing after a normal start; in the other two most of dsomod's menu items do nothing.
-- **Tested in the emulator:** 0.20.0 to 0.21.0, and the steps before it since 0.9.0 ([the list](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where)). Not tested: straight from 0.1.0.
+- **Tested in the emulator:** 0.21.0 to 0.22.0, and the steps before it since 0.9.0 ([the list](docs/IMPLEMENTATION_STATUS.md#which-version-ran-where)). Not tested: straight from 0.1.0.
 
 ## The driver package: more adapters, and iPhones
 
@@ -273,7 +308,7 @@ Install the new main package over the old one. You do not need to uninstall anyt
 
 **Before:** the scope must have the main package **0.19.0 or later**, and the network kernel. If one of them is missing, [install it first](#first-installation), in this order: main package, network kernel, driver package. The scope needs about 10 MB of free memory while it installs; 4.4 MB of it stay in use.
 
-1. Copy `dso3kb_dsomod_adapters.upk` from the [release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.21.0) to the USB stick, not into a folder, and do not change its name.
+1. Copy `dso3kb_dsomod_adapters.upk` from the [release](https://github.com/smhgzll/hantek_dso2000_custom_firmware/releases/tag/v0.22.0) to the USB stick, not into a folder, and do not change its name.
 2. Take the WiFi adapter out of the front port and plug the stick in. A small stick symbol appears at the bottom right.
 3. Press **Utility**, then the button beside **Update**, then the button beside **Update Firmware**.
 4. Turn **V0** until `dso3kb_dsomod_adapters.upk` is marked green, and press the knob. The scope asks `Please press F3 to update or press F5 to cancel`.
@@ -717,7 +752,8 @@ ls -l out/
 - **DavidAlfa** and the EEVblog
   [Hacking the DSO2x1x](https://www.eevblog.com/forum/testgear/hacking-the-dso2x1x/)
   community: the USB console, bmp2png, date and factory-reset mods, the overclock
-  procedure, and the firmware collection.
+  procedure, and the firmware collection. The published change lists of DavidAlfa's own firmware are behind
+  much of 0.22.0 ([which points](#from-davidalfas-findings); findings and ideas only, no code).
 - **Hantek's GPL source release**: Linux 5.2.0-licheepi-nano, the base of the network
   kernel.
 - **sigrok**: the fx2lafw firmware for the logic analyzers (GPL-2.0-or-later; the source is
